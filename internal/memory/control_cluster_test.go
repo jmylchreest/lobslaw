@@ -55,10 +55,19 @@ func controlCluster(t *testing.T) []*RaftNode {
 	if err := nodes[0].WaitForLeader(10 * time.Second); err != nil {
 		t.Fatal(err)
 	}
+	// State() becomes Leader before synchronous observer filters finish. A
+	// barrier proves the leader loop can accept commands before a control call
+	// holds the leadership fence across enqueue.
+	if err := nodes[0].Raft.Barrier(time.Second).Error(); err != nil {
+		t.Fatal(err)
+	}
 	for _, id := range []string{"b", "c"} {
 		if err := nodes[0].AddVoter(raft.ServerID(id), raft.ServerAddress(id)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := nodes[0].Raft.Barrier(time.Second).Error(); err != nil {
+		t.Fatal(err)
 	}
 	return nodes
 }
