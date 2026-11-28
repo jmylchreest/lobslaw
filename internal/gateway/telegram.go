@@ -820,6 +820,9 @@ func (h *TelegramHandler) sendConfirmationKeyboard(chatID int64, req turn.Reques
 			labels:   resp.ConfirmationLabels,
 		}
 		h.pendingScopeMu.Unlock()
+		time.AfterFunc(time.Until(p.ExpiresAt), func() {
+			h.takePendingScope(p.ID)
+		})
 
 		if perCommand {
 			buttons = append(buttons, map[string]string{

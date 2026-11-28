@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/commandrisk"
 
@@ -71,6 +72,9 @@ func (h *SlackHandler) sendConfirmationBlocks(ctx context.Context, r *slackRespo
 			labels:   resp.ConfirmationLabels,
 		}
 		h.pendingScopeMu.Unlock()
+		time.AfterFunc(time.Until(p.ExpiresAt), func() {
+			h.takePendingScope(p.ID)
+		})
 
 		if perCommand {
 			buttons = append(buttons, button("Approve here", "prompt:approve-session:"+p.ID, ""))

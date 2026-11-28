@@ -1,7 +1,14 @@
 package gateway
 
 import (
+	"io"
+	"net/http"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
 // pendingScope remembers what a confirmation is about so an "approve
@@ -9,8 +16,8 @@ import (
 // resolves a prompt has to consume it: the plain approve and deny
 // verbs never needed it, and the grant helpers used to return early
 // when no approvals store was wired. Both left the entry behind, and
-// nothing else ever removes one — a slow leak keyed by prompts nobody
-// will tap again, on a process designed to run for months.
+// an untapped prompt's entry now goes when the prompt expires, so
+// nothing leaks on a process designed to run for months.
 
 func TestTelegramTakePendingScopeIsIdempotent(t *testing.T) {
 	t.Parallel()
@@ -75,5 +82,80 @@ func TestSlackTakePendingScopeIsIdempotent(t *testing.T) {
 	}
 	if len(h.pendingScope) != 0 {
 		t.Fatalf("map still holds %d entries", len(h.pendingScope))
+	}
+}
+
+type pendingScopeTransport struct{}
+
+func (pendingScopeTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(strings.NewReader(`{"ok":true}`)),
+		Header:     make(http.Header),
+	}, nil
+}
+
+func TestPendingScopeExpiresWithoutATap(t *testing.T) {
+	for _, channel := range []string{"telegram", "slack"} {
+		t.Run(channel, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const ttl = time.Minute
+				prompts := &fakePrompts{prompt: &Prompt{ID: "p1", ExpiresAt: time.Now().Add(ttl)}}
+				client := &http.Client{Transport: pendingScopeTransport{}}
+				req := turn.Request{TurnID: "turn-1"}
+				resp := &turn.Response{
+					ConfirmationAction: "tool:exec", ConfirmationResource: "write_file",
+					ConfirmationGrantable: true,
+				}
+				session := SessionRef{Channel: channel, ChannelID: "1", UserID: "alice"}
+				var take func(string) (scopedOperation, bool)
+				var size func() int
+				switch channel {
+				case "telegram":
+					h := &TelegramHandler{
+						cfg: TelegramConfig{Prompts: prompts}, log: discardLogger(),
+						base: "https://telegram.invalid", client: client,
+						pendingScope: make(map[string]scopedOperation),
+					}
+					h.sendConfirmationKeyboard(1, req, resp, session)
+					take = h.takePendingScope
+					size = func() int {
+						h.pendingScopeMu.Lock()
+						defer h.pendingScopeMu.Unlock()
+						return len(h.pendingScope)
+					}
+				case "slack":
+					h := &SlackHandler{
+						cfg: SlackConfig{Prompts: prompts}, log: discardLogger(),
+						api:          newSlackAPI("test", "https://slack.invalid", client),
+						pendingScope: make(map[string]scopedOperation),
+					}
+					h.sendConfirmationBlocks(
+						t.Context(),
+						&slackResponder{h: h, channel: "1"},
+						req,
+						resp,
+						session,
+					)
+					take = h.takePendingScope
+					size = func() int {
+						h.pendingScopeMu.Lock()
+						defer h.pendingScopeMu.Unlock()
+						return len(h.pendingScope)
+					}
+				}
+				synctest.Sleep(ttl - time.Nanosecond)
+				if got := size(); got != 1 {
+					t.Fatalf("before expiry: %d scope entries, want 1", got)
+				}
+				synctest.Sleep(time.Nanosecond)
+				if got := size(); got != 0 {
+					t.Fatalf("after expiry without a tap: %d scope entries, want 0", got)
+				}
+				if _, ok := take("p1"); ok {
+					t.Fatal("expired scope was available for a grant")
+				}
+			})
+		})
 	}
 }
