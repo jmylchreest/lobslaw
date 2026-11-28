@@ -68,20 +68,21 @@ func (m *Manager) Register(ctx context.Context, mount Mount) error {
 		return errors.New("storage: mount label is required")
 	}
 
+	// Publish only a started mount: Start resolves Path, and readers must never see it half set up.
 	m.mu.Lock()
 	old, exists := m.mounts[label]
-	m.mounts[label] = mount
+	delete(m.mounts, label)
 	m.mu.Unlock()
 
 	if exists {
 		_ = old.Stop(ctx)
 	}
 	if err := mount.Start(ctx); err != nil {
-		m.mu.Lock()
-		delete(m.mounts, label)
-		m.mu.Unlock()
 		return fmt.Errorf("storage: start %q: %w", label, err)
 	}
+	m.mu.Lock()
+	m.mounts[label] = mount
+	m.mu.Unlock()
 	return nil
 }
 

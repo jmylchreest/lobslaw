@@ -253,9 +253,11 @@ func (n *Node) wireStorageStage() error {
 	n.storageMgr = mgr
 	n.storageSvc = svc
 	lobslawv1.RegisterStorageServiceServer(n.server, svc)
+	n.storageChanges = make(chan struct{}, 1)
 	n.fsm.SetStorageChangeCallback(func() {
-		if rerr := svc.Reconcile(context.Background()); rerr != nil {
-			n.log.Warn("storage: reconcile failed", "err", rerr)
+		select {
+		case n.storageChanges <- struct{}{}:
+		default:
 		}
 	})
 	return nil

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -37,6 +38,8 @@ type Service struct {
 	log       *slog.Logger
 
 	applyTimeout time.Duration
+	reconcileMu  sync.Mutex
+	applied      map[string]*lobslawv1.StorageMount
 }
 
 // raftApplier is the subset of *memory.RaftNode the service uses.
@@ -87,15 +90,17 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		factories:    cfg.Factories,
 		log:          cfg.Logger,
 		applyTimeout: cfg.ApplyTimeout,
+		applied:      make(map[string]*lobslawv1.StorageMount),
 	}, nil
 }
 
-// Reconcile brings the local Manager in line with the replicated
-// storage_mounts bucket. Called once at boot + on every FSM change
-// that touches the storage bucket. Safe to call concurrently: the
-// Manager itself is thread-safe; we only need to ensure we compute
-// the desired set under a single bbolt view.
+// Reconcile serialises mount changes and leaves unchanged configurations running.
 func (s *Service) Reconcile(ctx context.Context) error {
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	desired := make(map[string]*lobslawv1.StorageMount)
 	err := s.store.ForEach(memory.BucketStorageMounts, func(_ string, raw []byte) error {
 		var m lobslawv1.StorageMount
@@ -111,16 +116,25 @@ func (s *Service) Reconcile(ctx context.Context) error {
 
 	// Drop locally-registered mounts the cluster no longer wants.
 	for _, info := range s.manager.List() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if _, keep := desired[info.Label]; !keep {
+			delete(s.applied, info.Label)
 			if err := s.manager.Unregister(ctx, info.Label); err != nil {
 				s.log.Warn("storage: reconcile unregister", "label", info.Label, "err", err)
 			}
 		}
 	}
 
-	// Add/replace mounts. Register is atomic-replace so config
-	// updates don't orphan an old backing.
+	// Remember only successful starts so failed mounts can be retried.
 	for label, cfg := range desired {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if proto.Equal(s.applied[label], cfg) {
+			continue
+		}
 		factory, ok := s.factories[cfg.Type]
 		if !ok {
 			s.log.Warn("storage: no factory for backend type; skipping",
@@ -133,10 +147,13 @@ func (s *Service) Reconcile(ctx context.Context) error {
 				"label", label, "type", cfg.Type, "err", err)
 			continue
 		}
+		delete(s.applied, label)
 		if err := s.manager.Register(ctx, mount); err != nil {
 			s.log.Warn("storage: register failed",
 				"label", label, "type", cfg.Type, "err", err)
+			continue
 		}
+		s.applied[label] = cfg
 	}
 	return nil
 }
