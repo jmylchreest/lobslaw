@@ -1,0 +1,195 @@
+package gateway
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"reflect"
+	"slices"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/jmylchreest/lobslaw/internal/turn"
+)
+
+type continuationRunner struct {
+	turn.Runner
+	resume func(context.Context, turn.Request, []turn.Message) (*turn.Response, error)
+}
+
+func (r continuationRunner) Resume(
+	ctx context.Context,
+	req turn.Request,
+	prior []turn.Message,
+) (*turn.Response, error) {
+	return r.resume(ctx, req, prior)
+}
+
+type continuationSessionStore struct {
+	SessionStore
+	appendLeg func(SessionRef, string, []turn.Message)
+}
+
+func (s continuationSessionStore) Append(
+	ctx context.Context,
+	ref SessionRef,
+	turnID string,
+	msgs []turn.Message,
+) error {
+	s.appendLeg(ref, turnID, msgs)
+	return s.SessionStore.Append(ctx, ref, turnID, msgs)
+}
+
+func TestChannelResumeHoldsConversationGateThroughPersistence(t *testing.T) {
+	for _, channel := range []string{"telegram", "slack"} {
+		for _, mode := range []QueueMode{QueueSerial, QueueLatest, QueueDebounce, QueueOff, QueueSmart} {
+			t.Run(channel+"/"+string(mode), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					ref := SessionRef{Channel: channel, ChannelID: "555.notice.thread", UserID: "alice"}
+					if channel == "slack" {
+						ref.ChannelID = "C1/123.45"
+					}
+					key := cacheKey(ref)
+					leaser := &fakeLeaser{}
+					g := NewTurnGate(mode, time.Second, discardLogger()).WithLeaser(leaser, time.Hour)
+					active, d := g.acquire(context.Background(), key, "follow-up", "text", true)
+					if d != Admitted {
+						t.Fatal(d)
+					}
+					store := newFakeSessionStore()
+					persisting := make(chan struct{})
+					finishAppend := make(chan struct{})
+					tail := []turn.Message{{Role: "assistant", Content: "approved result"}}
+					prior := []turn.Message{{Role: "user", Content: "paused request"}}
+					resumed := false
+					runner := continuationRunner{resume: func(
+						_ context.Context,
+						req turn.Request,
+						got []turn.Message,
+					) (*turn.Response, error) {
+						resumed = true
+						if req.TurnID != "paused-turn" || !reflect.DeepEqual(got, prior) {
+							t.Errorf("continuation changed: %s, %v", req.TurnID, got)
+						}
+						return &turn.Response{
+							Reply: "approved result", Messages: append(slices.Clone(prior), tail...), TurnStartIndex: len(prior),
+						}, nil
+					}}
+					durable := continuationSessionStore{SessionStore: store, appendLeg: func(
+						gotRef SessionRef,
+						turnID string,
+						msgs []turn.Message,
+					) {
+						if gotRef != ref || turnID != "paused-turn" || !reflect.DeepEqual(msgs, tail) {
+							t.Errorf("wrong persisted leg: %v, %s, %v", gotRef, turnID, msgs)
+						}
+						close(persisting)
+						<-finishAppend
+					}}
+					conv := newConversationLog(durable, nil, ConversationConfig{}, discardLogger())
+					p := &Prompt{
+						ID: "prompt", TurnID: "paused-turn", SessionID: ref.ChannelID, RaisedFor: ref.UserID,
+						ChannelID: "555", Continuation: &Continuation{Messages: prior},
+					}
+					if channel == "slack" {
+						p.ChannelID = "C1"
+					}
+					resume := channelResumeForTest(channel, g, conv, runner, p)
+					done := make(chan struct{})
+					go func() { defer close(done); resume() }()
+					synctest.Wait()
+					if resumed {
+						t.Error("resume overlapped the follow-up turn")
+					}
+					other, d := g.acquire(context.Background(), key+"-other", "other", "text", true)
+					if d != Admitted {
+						t.Fatal("unrelated conversation blocked")
+					}
+					other.Release()
+					active.Release()
+					<-persisting
+					keys, turns, handles := leaser.stats()
+					last := len(handles) - 1
+					if keys[last] != key || turns[last] != p.TurnID || handles[last].released.Load() {
+						t.Errorf("resume did not hold its cluster lease during append: %v, %v", keys, turns)
+					}
+					nextAdmitted := false
+					go func() {
+						l, d := g.acquireContinuation(context.Background(), key, "next")
+						if d != Admitted {
+							t.Errorf("next leg got %v", d)
+						}
+						nextAdmitted = true
+						l.Release()
+					}()
+					synctest.Wait()
+					if nextAdmitted {
+						t.Error("next leg started before persistence finished")
+					}
+					close(finishAppend)
+					<-done
+					synctest.Wait()
+					if !nextAdmitted || !handles[last].released.Load() {
+						t.Error("resume did not release the conversation")
+					}
+					tr, err := store.LoadTranscript(context.Background(), ref, 0)
+					if err != nil || !reflect.DeepEqual(tr.Messages, tail) {
+						t.Errorf("persisted transcript: %v, %v", tr.Messages, err)
+					}
+				})
+			})
+		}
+	}
+}
+
+func TestChannelResumeReleasesGateOnErrorOrFurtherConfirmation(t *testing.T) {
+	for _, channel := range []string{"telegram", "slack"} {
+		for _, outcome := range []string{"error", "confirmation"} {
+			t.Run(channel+"/"+outcome, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					leaser := &fakeLeaser{}
+					g := NewTurnGate(QueueSerial, 0, discardLogger()).WithLeaser(leaser, time.Hour)
+					runner := continuationRunner{resume: func(context.Context, turn.Request, []turn.Message) (*turn.Response, error) {
+						if outcome == "error" {
+							return nil, errors.New("resume failed")
+						}
+						return &turn.Response{NeedsConfirmation: true}, nil
+					}}
+					p := &Prompt{
+						ID: "prompt", TurnID: "paused-turn", ChannelID: "555",
+						SessionID: "chat", Continuation: &Continuation{},
+					}
+					channelResumeForTest(channel, g, nil, runner, p)()
+					_, _, handles := leaser.stats()
+					if len(handles) != 1 || !handles[0].released.Load() {
+						t.Fatal("resume left the cluster lease held")
+					}
+					g.mu.Lock()
+					defer g.mu.Unlock()
+					if len(g.sessions) != 0 {
+						t.Fatal("resume left the local gate held")
+					}
+				})
+			})
+		}
+	}
+}
+
+func channelResumeForTest(channel string, g *TurnGate, conv *conversationLog, runner turn.Runner, p *Prompt) func() {
+	client := &http.Client{Transport: pendingScopeTransport{}}
+	if channel == "telegram" {
+		h := &TelegramHandler{
+			gate: g, conv: conv, runner: runner, log: discardLogger(),
+			base: "https://telegram.invalid", client: client,
+			cfg: TelegramConfig{Prompts: &fakePrompts{prompt: &Prompt{ID: "next"}}},
+		}
+		return func() { h.resumeAfterApproval(context.Background(), p) }
+	}
+	h := &SlackHandler{
+		gate: g, conv: conv, runner: runner, log: discardLogger(),
+		api: newSlackAPI("test", "https://slack.invalid", client),
+		cfg: SlackConfig{Prompts: &fakePrompts{prompt: &Prompt{ID: "next"}}},
+	}
+	return func() { h.resumeAfterApproval(context.Background(), p, "123.45") }
+}

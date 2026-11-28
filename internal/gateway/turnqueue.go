@@ -233,9 +233,7 @@ func (g *TurnGate) WithJudge(j RelatednessJudge) *TurnGate {
 
 type gateState struct {
 	running bool
-	// waiters is the FIFO of turns blocked on this session. Serial
-	// keeps them all; latest keeps at most one; debounce folds into
-	// the head rather than appending.
+	// waiters keeps continuations in FIFO order alongside the mode's ordinary messages.
 	waiters []*waiter
 
 	// burstWindow is the window this conversation EARNED by having a
@@ -248,11 +246,12 @@ type gateState struct {
 
 type waiter struct {
 	// noFold keeps media and other caller-owned payloads in their own turn.
-	noFold     bool
-	ready      chan Disposition
-	turnID     string
-	batch      []string
-	superseded int
+	noFold       bool
+	continuation bool
+	ready        chan Disposition
+	turnID       string
+	batch        []string
+	superseded   int
 }
 
 // WithLeaser attaches the cluster half. Returns the gate for chaining
@@ -313,9 +312,20 @@ func (g *TurnGate) Acquire(ctx context.Context, key, turnID, text string) (*Leas
 	return g.acquire(ctx, key, turnID, text, false)
 }
 
-// acquire can keep payload-bearing requests separate while using the same
-// session lock as text turns. Dropping modes still return an explicit rejection.
+// acquireContinuation queues a resumed leg without folding or queue-policy eviction.
+func (g *TurnGate) acquireContinuation(ctx context.Context, key, turnID string) (*Lease, Disposition) {
+	if ctx.Err() != nil {
+		return nil, Dropped
+	}
+	return g.acquireTurn(ctx, key, turnID, "", true, true)
+}
+
+// acquire keeps payload-bearing requests separate; dropping modes still reject them.
 func (g *TurnGate) acquire(ctx context.Context, key, turnID, text string, noFold bool) (*Lease, Disposition) {
+	return g.acquireTurn(ctx, key, turnID, text, noFold, false)
+}
+
+func (g *TurnGate) acquireTurn(ctx context.Context, key, turnID, text string, noFold, continuation bool) (*Lease, Disposition) {
 	g.mu.Lock()
 
 	st := g.sessions[key]
@@ -346,7 +356,7 @@ func (g *TurnGate) acquire(ctx context.Context, key, turnID, text string, noFold
 			// lease.Batch and panicked.
 			return g.foldWindow(ctx, key, turnID, text, window)
 		}
-		return g.mint(ctx, key, turnID, []string{text}, 0)
+		return g.mint(ctx, key, turnID, []string{text}, 0, continuation)
 	}
 
 	// Past here the session is BUSY, so this message is the evidence a
@@ -354,6 +364,13 @@ func (g *TurnGate) acquire(ctx context.Context, key, turnID, text string, noFold
 	// one; the modes that cannot simply never read it.
 	if g.mode == QueueSmart {
 		g.noteBurst(st, time.Now())
+	}
+
+	if continuation {
+		w := &waiter{noFold: true, continuation: true, ready: make(chan Disposition, 1), turnID: turnID}
+		st.waiters = append(st.waiters, w)
+		g.mu.Unlock()
+		return g.wait(ctx, key, w)
 	}
 
 	switch g.mode {
@@ -409,13 +426,19 @@ func (g *TurnGate) acquire(ctx context.Context, key, turnID, text string, noFold
 		}
 
 	case QueueLatest:
-		// Overtake anyone queued. They have not run, so discarding
-		// them here is the whole point of the mode.
+		// Only ordinary messages can supersede one another; continuations keep their place.
+		keep := st.waiters[:0]
+		var dropped int
 		for _, w := range st.waiters {
+			if w.continuation {
+				keep = append(keep, w)
+				continue
+			}
 			w.ready <- Dropped
+			dropped++
 		}
-		dropped := len(st.waiters)
-		st.waiters = nil
+		clear(st.waiters[len(keep):])
+		st.waiters = keep
 		w := &waiter{noFold: noFold, ready: make(chan Disposition, 1), turnID: turnID, batch: []string{text}, superseded: dropped}
 		st.waiters = append(st.waiters, w)
 		g.mu.Unlock()
@@ -428,8 +451,7 @@ func (g *TurnGate) acquire(ctx context.Context, key, turnID, text string, noFold
 	return g.wait(ctx, key, w)
 }
 
-// A media waiter is an ordering barrier: text after it must not fold into
-// a preceding text turn and overtake the media.
+// Non-foldable work stops later text overtaking it by folding into an earlier turn.
 func canFoldWaiters(waiters []*waiter) bool {
 	if len(waiters) == 0 {
 		return false
@@ -460,7 +482,7 @@ func (g *TurnGate) wait(ctx context.Context, key string, w *waiter) (*Lease, Dis
 			g.release(key)
 			return nil, Dropped
 		}
-		return g.mint(ctx, key, w.turnID, w.batch, w.superseded)
+		return g.mint(ctx, key, w.turnID, w.batch, w.superseded, w.continuation)
 
 	case <-ctx.Done():
 		g.mu.Lock()
@@ -557,7 +579,7 @@ func (g *TurnGate) foldWindow(ctx context.Context, key, turnID, text string, win
 		}
 	}
 	g.mu.Unlock()
-	return g.mint(ctx, key, turnID, batch, 0)
+	return g.mint(ctx, key, turnID, batch, 0, false)
 }
 
 // release hands the session to the next waiter, or marks it idle.
@@ -639,15 +661,29 @@ type LeaseHandle interface {
 //
 // Failing to take the cluster lease means another node owns this
 // conversation, so the local slot is given back and the caller is told
-// to drop. The queue mode already decided we were willing to run —
-// this is the cluster disagreeing.
-func (g *TurnGate) mint(ctx context.Context, key, turnID string, batch []string, superseded int) (*Lease, Disposition) {
+// to drop — except for a continuation, which waits for the peer's turn
+// to finish, because an approved action must not be discarded.
+func (g *TurnGate) mint(ctx context.Context, key, turnID string, batch []string, superseded int, continuation bool) (*Lease, Disposition) {
 	l := &Lease{gate: g, key: key, log: g.log, Batch: batch, Superseded: superseded}
 	if g.leaser == nil {
 		return l, Admitted
 	}
 
 	handle, err := g.leaser.AcquireLease(ctx, key, turnID)
+	for continuation && errors.Is(err, ErrLeaseUnavailable) && ctx.Err() == nil {
+		// A peer's active turn delays an approved continuation rather than discarding it.
+		timer := time.NewTimer(continuationLeaseRetryInterval)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+		}
+		timer.Stop()
+		if ctx.Err() != nil {
+			g.release(key)
+			return nil, Dropped
+		}
+		handle, err = g.leaser.AcquireLease(ctx, key, turnID)
+	}
 	if err != nil {
 		g.log.Info("gateway: conversation is held by another node",
 			"key", key, "err", err)

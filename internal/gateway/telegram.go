@@ -1075,6 +1075,14 @@ func (h *TelegramHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 	}
 	session := resumeSessionForTelegram(p)
 
+	lease, disposition := h.gate.acquireContinuation(ctx, cacheKey(session), p.TurnID)
+	if disposition != Admitted {
+		h.log.Warn("telegram: continuation admission failed", "prompt_id", p.ID, "err", ctx.Err())
+		h.sendText(chatID, "I couldn't carry on with that after your approval — send it again.")
+		return
+	}
+	defer lease.Release()
+
 	// Tools stay nil: fillDefaults populates them from the resuming
 	// node's own registry. Serialising them onto the record would let
 	// a definition outlive the redeploy that changed it.
