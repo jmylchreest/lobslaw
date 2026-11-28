@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/node"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
@@ -113,6 +114,7 @@ func TestNodeIntegrationFullStack(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
+	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 
 	t.Cleanup(func() {
@@ -185,4 +187,10 @@ func mustSignNodeCertForIntegration(t *testing.T, dir, nodeID string) *mtls.Node
 		t.Fatalf("unexpected NodeID %q", creds.NodeID())
 	}
 	return creds
+}
+
+// releaseEgressOnCleanup clears the process-wide egress provider a started node installs, so a later test does not dial its stopped proxy.
+func releaseEgressOnCleanup(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() { egress.SetActiveProvider(nil) })
 }

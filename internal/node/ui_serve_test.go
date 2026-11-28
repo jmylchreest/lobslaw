@@ -55,6 +55,7 @@ func TestNodeServesTheWebConsoleAndAPIOnOneListener(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
+	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 	t.Cleanup(func() {
 		cancel()

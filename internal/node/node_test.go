@@ -270,6 +270,7 @@ func TestSingleNodeStartAndPolicyRoundTrip(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		started := make(chan struct{})
 		done := make(chan error, 1)
+		releaseEgressOnCleanup(t)
 		go func() {
 			close(started)
 			done <- n.Start(ctx)
@@ -352,6 +353,7 @@ func TestSingleNodeStartAndPolicyRoundTrip(t *testing.T) {
 	defer cancel()
 	started := make(chan struct{})
 	done := make(chan error, 1)
+	releaseEgressOnCleanup(t)
 	go func() {
 		close(started)
 		done <- n2.Start(ctx)
@@ -424,6 +426,7 @@ func TestNodeBootsGatewayHTTPServer(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
+	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 
 	// Wait for the gateway to bind. Gateway.Addr() returns empty until
@@ -609,6 +612,7 @@ func TestNodeGatewayTelegramChannelConstructed(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
+	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 
 	deadline := time.Now().Add(3 * time.Second)
@@ -680,6 +684,7 @@ func TestNodeGatewayUnknownChannelTypeSkipped(t *testing.T) {
 
 	ctx := t.Context()
 	done := make(chan error, 1)
+	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 
 	deadline := time.Now().Add(3 * time.Second)
@@ -758,6 +763,7 @@ func TestNodeSchedulerFiresCommitmentAfterBoot(t *testing.T) {
 	defer cancel()
 	started := make(chan struct{})
 	done := make(chan error, 1)
+	releaseEgressOnCleanup(t)
 	go func() {
 		close(started)
 		done <- n.Start(ctx)
@@ -847,6 +853,7 @@ func TestNodeStorageServiceReplicatesAndReconciles(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
+	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 
 	if err := n.Raft().WaitForLeader(5 * time.Second); err != nil {
@@ -1026,6 +1033,7 @@ emotive_style:
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
+	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 
 	// Let the watcher register the parent dir before we edit.
@@ -1194,6 +1202,7 @@ func TestNodeSchedulerDreamHandlerRegistered(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
+	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 
 	if err := n.Raft().WaitForLeader(5 * time.Second); err != nil {
@@ -1289,6 +1298,7 @@ func TestNodeAgentRoutesToSkill(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
+	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 
 	if err := n.Raft().WaitForLeader(5 * time.Second); err != nil {
@@ -1421,6 +1431,7 @@ func TestNodeSchedulerAgentTurnHandler(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
+	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 
 	if err := n.Raft().WaitForLeader(5 * time.Second); err != nil {

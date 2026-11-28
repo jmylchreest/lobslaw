@@ -177,6 +177,7 @@ func bootMockNode(t *testing.T) *mockNode {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
+	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 	t.Cleanup(func() {
 		cancel()

@@ -30,6 +30,7 @@ func TestTaskApprovalSurvivesNodeRestartOverMTLS(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
+		releaseEgressOnCleanup(t)
 		go func() { done <- n.Start(ctx) }()
 		var once sync.Once
 		stop := func() {
