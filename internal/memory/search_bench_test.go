@@ -240,6 +240,18 @@ func BenchmarkNormRecompute(b *testing.B) {
 	}
 }
 
+func BenchmarkDot(b *testing.B) {
+	for _, dim := range []int{768, 1536} {
+		b.Run(fmt.Sprint(dim), func(b *testing.B) {
+			rng := rand.New(rand.NewSource(42))
+			a, v := randVec(rng, dim), randVec(rng, dim)
+			for b.Loop() {
+				dot(a, v)
+			}
+		})
+	}
+}
+
 // BenchmarkSortAllVsTopK shows the cost of sorting every candidate before
 // truncating to limit. vectorSearch appends every passing record then
 // sort.Slice's the lot — O(N log N) time and O(N) memory for a top-3

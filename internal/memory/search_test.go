@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -9,6 +10,46 @@ import (
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
+
+func TestDotAndNormLengths(t *testing.T) {
+	for _, n := range []int{0, 1, 7, 8, 9, 15, 16, 17, 768, 1536} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			a, b := make([]float32, n), make([]float32, n)
+			var wantDot, squares float64
+			for i := range a {
+				a[i] = float32(i%7 - 3)
+				b[i] = float32(i%5 - 2)
+				wantDot += float64(a[i]) * float64(b[i])
+				squares += float64(a[i]) * float64(a[i])
+			}
+			if got := dot(a, b); got != float32(wantDot) {
+				t.Errorf("dot = %v, want %v", got, wantDot)
+			}
+			if got, want := norm(a), float32(math.Sqrt(squares)); got != want {
+				t.Errorf("norm = %v, want %v", got, want)
+			}
+			if got := norm(make([]float32, n)); got != 0 {
+				t.Errorf("zero norm = %v, want 0", got)
+			}
+		})
+	}
+}
+
+func TestDotPreservesSmallTerms(t *testing.T) {
+	a := []float32{1e8, 1, 1, 1, 1, 1, 1, 1, -1e8}
+	b := []float32{1, 1, 1, 1, 1, 1, 1, 1, 1}
+	if got := dot(a, b); got != 7 {
+		t.Errorf("dot = %v, want 7", got)
+	}
+}
+
+func TestNormPreservesSmallTerms(t *testing.T) {
+	v := []float32{4096, 1, 1, 1, 1, 1, 0, 0}
+	want := float32(math.Sqrt(4096*4096 + 5))
+	if got := norm(v); got != want {
+		t.Errorf("norm = %v, want %v", got, want)
+	}
+}
 
 // seedVector puts a VectorRecord into the store under the given id.
 // retention is the user-facing string ("session"/"episodic"/
