@@ -116,7 +116,9 @@ func NewSSETransport(ctx context.Context, cfg SSEConfig) (*SSETransport, error) 
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("Cache-Control", "no-cache")
 
-	resp, err := t.client.Do(req)
+	streamClient := *t.client
+	streamClient.Timeout = 0
+	resp, err := streamClient.Do(req)
 	if err != nil {
 		cancel()
 		return nil, fmt.Errorf("mcp: sse connect: %w", err)

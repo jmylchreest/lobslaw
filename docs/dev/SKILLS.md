@@ -337,6 +337,12 @@ At startup, `mcp.Loader.Start` walks the plugins root for `.mcp.json` files, spa
 
 Tool name collisions across servers: the first server wins; subsequent servers advertising the same tool name log a warn and are skipped. Deterministic because `DiscoverManifests` sorts by plugin directory.
 
+The loader owns server lifetimes, including servers added by `mcp_add`: ending
+the adding turn does not kill them. Removal and node shutdown close the servers
+and reap subprocesses with bounded waits. Calls to each server are serialised;
+cancellation releases a stdio receive, and late replies or notifications are
+skipped. See [MCP dispatch and lifetime](AGENT.md#mcp-tool-dispatch-and-lifetime).
+
 ### Dispatch semantics
 
 | MCP response | What the agent sees |

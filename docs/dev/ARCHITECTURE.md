@@ -26,6 +26,7 @@ flowchart TB
 
   subgraph Compute["Tool execution (Phase 4)"]
     Registry["compute.Registry<br/>tools + per-tool policy"]
+    MCP["mcp.Loader<br/>server lifetime + serialised calls"]
     Executor["compute.Executor<br/>invoke pipeline"]
     Policy["policy.Engine<br/>rule walk + conditions"]
     Hooks["hooks.Dispatcher<br/>PreToolUse / PostToolUse / etc"]
@@ -67,6 +68,7 @@ flowchart TB
   LLMClient -- HTTPS --> ExternalLLM["External LLM<br/>(OpenAI, Anthropic, Ollama)"]
 
   Executor --> Registry
+  Executor -- MCP dispatch --> MCP
   Executor --> Policy
   Executor --> Hooks
   Executor --> Sandbox
@@ -85,6 +87,7 @@ flowchart TB
 
   NodeSvc --> MemSvc
   NodeSvc --> Executor
+  NodeSvc -- owns and closes on shutdown --> MCP
   NodeSvc --> Policy
   NodeSvc --> Discovery
   NodeSvc --> MTLS

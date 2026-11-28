@@ -199,7 +199,7 @@ func (l *Loader) transportFor(ctx context.Context, name string, cfg ServerConfig
 		return nil, errors.New("needs either a command (stdio) or a url (remote)")
 	}
 	env = append(env, l.proxyEnv("mcp/"+name)...)
-	cmd := exec.CommandContext(ctx, cfg.Command, cfg.Args...)
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), cfg.Command, cfg.Args...)
 	if len(env) > 0 {
 		cmd.Env = env
 	}

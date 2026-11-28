@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // Transport is the wire between client and server. Production uses
@@ -29,14 +30,12 @@ type Transport interface {
 	Close() error
 }
 
-// Client is a minimal JSON-RPC 2.0 client over an MCP-speaking
-// transport. Single-threaded call model: Initialize → ListTools →
-// CallTool (zero-or-more). Streaming / server-initiated
-// notifications are deferred.
+// Client serialises JSON-RPC request/response exchanges over one MCP transport.
 type Client struct {
 	transport Transport
 	info      ClientInfo
 	nextID    atomic.Int64
+	callMu    sync.Mutex
 
 	mu          sync.Mutex
 	initialized bool
@@ -165,10 +164,14 @@ func (c *Client) isInitialized() bool {
 	return c.initialized
 }
 
-// call is the shared request/response primitive used by all public
-// methods. Not concurrency-safe by design — MCP-over-stdio is
-// sequential per client.
+// call holds the wire until the matching response arrives or the caller cancels.
 func (c *Client) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	c.callMu.Lock()
+	defer c.callMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
 	id := c.nextID.Add(1)
 
 	var paramsRaw json.RawMessage
@@ -193,21 +196,26 @@ func (c *Client) call(ctx context.Context, method string, params any) (json.RawM
 		return nil, fmt.Errorf("mcp: send %s: %w", method, err)
 	}
 
-	respFrame, err := c.transport.Recv(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("mcp: recv %s: %w", method, err)
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		respFrame, err := c.transport.Recv(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("mcp: recv %s: %w", method, err)
+		}
+		var resp Response
+		if err := json.Unmarshal(respFrame, &resp); err != nil {
+			return nil, fmt.Errorf("mcp: parse response: %w", err)
+		}
+		if !idMatches(resp.ID, id) {
+			continue
+		}
+		if resp.Error != nil {
+			return nil, resp.Error
+		}
+		return resp.Result, nil
 	}
-	var resp Response
-	if err := json.Unmarshal(respFrame, &resp); err != nil {
-		return nil, fmt.Errorf("mcp: parse response: %w", err)
-	}
-	if resp.Error != nil {
-		return nil, resp.Error
-	}
-	if !idMatches(resp.ID, id) {
-		return nil, fmt.Errorf("mcp: response id mismatch: got %v want %d", resp.ID, id)
-	}
-	return resp.Result, nil
 }
 
 // idMatches compares server-echoed IDs tolerantly. JSON can lose
@@ -233,10 +241,14 @@ func idMatches(gotID any, wantID int64) bool {
 // stdout. Stderr is optionally wired to a log sink so operator
 // diagnostics aren't silently dropped.
 type StdioTransport struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout *bufio.Reader
-	closed atomic.Bool
+	cmd        *exec.Cmd
+	stdin      io.WriteCloser
+	stdout     io.ReadCloser
+	frames     chan []byte
+	done       chan struct{}
+	readerDone chan struct{}
+	readErr    error
+	closed     atomic.Bool
 }
 
 // NewStdioTransport spawns cmd and wires its stdio pipes. The cmd
@@ -251,20 +263,24 @@ func NewStdioTransport(cmd *exec.Cmd) (*StdioTransport, error) {
 		_ = in.Close()
 		return nil, fmt.Errorf("mcp: stdout pipe: %w", err)
 	}
+	cmd.WaitDelay = stdioWaitDelay
 	if err := cmd.Start(); err != nil {
 		_ = in.Close()
 		return nil, fmt.Errorf("mcp: start: %w", err)
 	}
-	return &StdioTransport{
-		cmd:    cmd,
-		stdin:  in,
-		stdout: bufio.NewReader(out),
-	}, nil
+	t := &StdioTransport{
+		cmd:        cmd,
+		stdin:      in,
+		stdout:     out,
+		frames:     make(chan []byte),
+		done:       make(chan struct{}),
+		readerDone: make(chan struct{}),
+	}
+	go t.readFrames()
+	return t, nil
 }
 
-// Send writes frame + newline to stdin. The ctx deadline propagates
-// via exec.CommandContext cancellation the caller set up; per-Send
-// deadlines aren't enforced at this layer.
+// Send writes one frame to stdin; per-write deadlines are not enforced.
 func (t *StdioTransport) Send(_ context.Context, frame []byte) error {
 	if t.closed.Load() {
 		return errors.New("mcp: transport closed")
@@ -275,31 +291,57 @@ func (t *StdioTransport) Send(_ context.Context, frame []byte) error {
 	return nil
 }
 
-// Recv reads one newline-delimited frame from stdout.
-func (t *StdioTransport) Recv(_ context.Context) ([]byte, error) {
-	if t.closed.Load() {
-		return nil, errors.New("mcp: transport closed")
+// readFrames owns stdout and exits on EOF, a read failure or Close.
+func (t *StdioTransport) readFrames() {
+	defer close(t.readerDone)
+	defer close(t.frames)
+	reader := bufio.NewReader(t.stdout)
+	for {
+		line, err := reader.ReadBytes('\n')
+		if err != nil {
+			t.readErr = err
+			return
+		}
+		line = line[:len(line)-1]
+		select {
+		case t.frames <- line:
+		case <-t.done:
+			return
+		}
 	}
-	line, err := t.stdout.ReadBytes('\n')
-	if err != nil {
-		return nil, err
-	}
-	if n := len(line); n > 0 && line[n-1] == '\n' {
-		line = line[:n-1]
-	}
-	return line, nil
 }
 
-// Close shuts down the subprocess. Stdin is closed first (which
-// many MCP servers interpret as "exit cleanly"); Wait collects the
-// exit status. Idempotent.
+// Recv waits for a frame or the caller's cancellation.
+func (t *StdioTransport) Recv(ctx context.Context) ([]byte, error) {
+	select {
+	case <-t.done:
+		return nil, errors.New("mcp: transport closed")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case frame, ok := <-t.frames:
+		if !ok {
+			if t.readErr != nil {
+				return nil, t.readErr
+			}
+			return nil, io.EOF
+		}
+		return frame, nil
+	}
+}
+
+// Close gives the server a bounded chance to exit on stdin EOF, then kills and reaps it.
 func (t *StdioTransport) Close() error {
 	if !t.closed.CompareAndSwap(false, true) {
 		return nil
 	}
-	_ = t.stdin.Close()
-	if t.cmd != nil && t.cmd.Process != nil {
-		_ = t.cmd.Wait()
-	}
+	close(t.done)
+	_ = t.stdin.Close() // The process is being stopped regardless of pipe errors.
+	kill := time.AfterFunc(stdioShutdownTimeout, func() {
+		_ = t.cmd.Process.Kill() // The process may already have exited.
+	})
+	defer kill.Stop()
+	_ = t.cmd.Wait()     // Shutdown also reaps servers that fail or require killing.
+	_ = t.stdout.Close() // Unblock the reader even if a descendant retained stdout.
+	<-t.readerDone
 	return nil
 }

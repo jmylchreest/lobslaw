@@ -400,3 +400,37 @@ a policy rule evaluated per call — there is no broader handle to
 misuse. The trade: it does not appear in the audit log as a decision,
 because no decision is made.
 
+## MCP tool dispatch and lifetime
+
+The registry exposes MCP tools as `mcp:<server>.<tool>`. The executor routes them
+through `mcp.Loader`, using the same policy, hooks and budget path as other tools.
+Each client holds a mutex across Send and Recv, discarding notifications and replies
+for earlier calls until its own response arrives. Stdio has one reader goroutine;
+Recv selects between frames and the caller's cancellation without killing the server.
+
+```mermaid
+sequenceDiagram
+  participant Turn
+  participant Loader as mcp.Loader
+  participant Client as mcp.Client
+  participant Transport
+  Turn->>Loader: Invoke(ctx, tool)
+  Loader->>Client: CallTool(ctx, name, args)
+  Client->>Client: lock request/response exchange
+  Client->>Transport: Send(ctx, request)
+  loop until matching ID or cancellation
+    Client->>Transport: Recv(ctx)
+    Transport-->>Client: frame or error
+  end
+  Client->>Client: unlock exchange
+  Client-->>Loader: result or error
+  Loader-->>Turn: stdout/stderr or error
+```
+
+`mcp_add` uses the turn context for installation and handshake, but subprocesses
+run under `context.WithoutCancel` and belong to the loader. Remove or loader Close
+closes stdin, allows one second for exit, then kills and reaps an uncooperative
+server. `Cmd.WaitDelay` also bounds waits on inherited output pipes to one second.
+Close stops and joins the stdio reader. Node shutdown closes the loader before
+stopping egress. SSE GET uses a copy of the scoped egress client with no body
+lifetime timeout; POST retains the original timeout and caller context.

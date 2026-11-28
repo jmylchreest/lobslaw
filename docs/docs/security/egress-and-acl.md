@@ -30,9 +30,12 @@ A **role** is a labelled allowlist. Built-in roles:
 | `clawhub` | `clawhub_base_url` host + binary hosts | `clawhub_install` builtin |
 | `oauth/<provider>` | per-provider device + token endpoints | OAuth flow |
 | `skill/<name>` | hosts declared in skill manifest `network` | skill subprocess |
-| `mcp/<server>` | hosts declared in `[mcp.servers.<name>]` | MCP server subprocess |
+| `mcp/<server>` | hosts declared in `[mcp.servers.<name>]` | MCP server subprocess and remote SSE/POST requests |
 
 Roles are computed at boot in `internal/egress/builder.go` from the merged config. Operators don't write roles directly — they configure the upstream services and the builder synthesises the ACL.
+
+Remote MCP event streams remain open while idle; message POSTs retain the normal
+egress request timeout. Both connections use the same server role and host ACL.
 
 ## Subprocess wiring
 
