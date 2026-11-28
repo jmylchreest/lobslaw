@@ -38,6 +38,7 @@ func (n *Node) wireApprovalGates() []types.PolicyRule {
 	// until now every conditioned rule was, correctly, a defect.
 	if n.policyEngine != nil {
 		n.policyEngine.RegisterCondition(compute.CommandRiskCondition, compute.EvaluateCommandRisk)
+		n.policyEngine.RegisterCondition(compute.ApprovalModeCondition, compute.EvaluateCommandRisk)
 	}
 
 	// Ahead of ShellApprovalDefault in the slice, because the engine

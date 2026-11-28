@@ -57,6 +57,7 @@ func modeGatedExecutor(t *testing.T, approve []string, rules ...*lobslawv1.Polic
 	eng := policy.NewEngine(store, slog.New(slog.DiscardHandler))
 	// Exactly what wireApprovalGates does, in the order it does it.
 	eng.RegisterCondition(CommandRiskCondition, EvaluateCommandRisk)
+	eng.RegisterCondition(ApprovalModeCondition, EvaluateCommandRisk)
 	approved, err := ApprovedLabels(approve)
 	if err != nil {
 		t.Fatal(err)
@@ -209,6 +210,72 @@ func TestATierGrantIsScopedToItsConversation(t *testing.T) {
 	}
 }
 
+func TestSessionLabelGrantsPreserveOrdinaryCommandRiskRules(t *testing.T) {
+	t.Parallel()
+	for _, op := range []string{"in", "not_in"} {
+		t.Run(op, func(t *testing.T) {
+			t.Parallel()
+			value := "writes"
+			if op == "not_in" {
+				value = "reads"
+			}
+			e, approvals := modeGatedExecutor(t, []string{"standard"}, &lobslawv1.PolicyRule{
+				Id: "operator-deny-writes", Subject: "*",
+				Action: ShellAction, Resource: "*", Effect: "deny", Priority: 100,
+				Conditions: []*lobslawv1.Condition{{Key: CommandRiskCondition, Op: op, Value: value}},
+			})
+			ctx := turn.WithIdentity(t.Context(), turn.Identity{Channel: "telegram", ChannelID: "42"})
+			if !approvals.Grant(ctx, ShellAction, RiskGrantResource(commandrisk.LabelWrites)) {
+				t.Fatal("the writes grant was not recorded")
+			}
+			commands := []string{"touch /tmp/.probe"}
+			if op == "not_in" {
+				commands = append(commands, "uname -a; touch /tmp/.probe")
+			}
+			for _, cmd := range commands {
+				if err := checkShell(ctx, t, e, cmd); !errors.Is(err, ErrPolicyDenied) {
+					t.Errorf("%q bypassed the conditioned deny: %v", cmd, err)
+				}
+			}
+			if err := checkShell(ctx, t, e, "uname -a"); err != nil {
+				t.Errorf("the write deny matched a read: %v", err)
+			}
+		})
+	}
+}
+
+func TestSessionLabelGrantDoesNotBroadenConditionedAllow(t *testing.T) {
+	t.Parallel()
+	e, approvals := modeGatedExecutor(t, []string{"strict"}, &lobslawv1.PolicyRule{
+		Id: "operator-allow-reads", Subject: "*",
+		Action: ShellAction, Resource: "*", Effect: "allow", Priority: 20,
+		Conditions: []*lobslawv1.Condition{{Key: CommandRiskCondition, Op: "in", Value: "reads"}},
+	})
+	ctx := turn.WithIdentity(t.Context(), turn.Identity{Channel: "telegram", ChannelID: "42"})
+	if !approvals.Grant(ctx, ShellAction, RiskGrantResource(commandrisk.LabelWrites)) {
+		t.Fatal("the writes grant was not recorded")
+	}
+	if err := checkShell(ctx, t, e, "uname -a; touch /tmp/.probe"); !errors.Is(err, ErrRequireConfirm) {
+		t.Errorf("the conditioned allow matched a write: %v", err)
+	}
+}
+
+func TestSessionLabelGrantComposesWithApprovalMode(t *testing.T) {
+	t.Parallel()
+	e, approvals := modeGatedExecutor(t, []string{"standard"})
+	ctx := turn.WithIdentity(t.Context(), turn.Identity{Channel: "telegram", ChannelID: "42"})
+	const cmd = "uname -a; touch /tmp/.probe"
+	if err := checkShell(ctx, t, e, cmd); !errors.Is(err, ErrRequireConfirm) {
+		t.Fatalf("the unapproved write did not ask: %v", err)
+	}
+	if !approvals.Grant(ctx, ShellAction, RiskGrantResource(commandrisk.LabelWrites)) {
+		t.Fatal("the writes grant was not recorded")
+	}
+	if err := checkShell(ctx, t, e, cmd); err != nil {
+		t.Errorf("the mode and grant did not compose: %v", err)
+	}
+}
+
 func TestEvaluateCommandRisk(t *testing.T) {
 	t.Parallel()
 	cond := func(op, value string) types.Condition {
@@ -316,8 +383,8 @@ func TestStrictInstallsNoRules(t *testing.T) {
 	if rule.Effect != types.EffectAllow || rule.Action != ShellAction {
 		t.Errorf("rule = %s/%s, want allow/%s", rule.Effect, rule.Action, ShellAction)
 	}
-	if len(rule.Conditions) != 1 || rule.Conditions[0].Key != CommandRiskCondition {
-		t.Errorf("rule conditions = %+v, want one %q", rule.Conditions, CommandRiskCondition)
+	if len(rule.Conditions) != 1 || rule.Conditions[0].Key != ApprovalModeCondition {
+		t.Errorf("rule conditions = %+v, want one %q", rule.Conditions, ApprovalModeCondition)
 	}
 	if rule.Conditions[0].Value != "reads" {
 		t.Errorf("condition value = %q, want reads", rule.Conditions[0].Value)

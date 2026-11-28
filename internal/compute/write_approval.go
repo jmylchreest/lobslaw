@@ -183,23 +183,10 @@ func (e *Executor) CheckGate(ctx context.Context, claims *types.Claims, tool str
 		ctx = context.WithValue(ctx, commandVerdictKey{}, commandVerdict{command: params["command"], verdict: verdict})
 	}
 
-	// Labels this conversation has already approved are SUBTRACTED
-	// before policy is asked.
-	//
-	// That is what makes a tapped grant compose with a configured mode:
-	// a command carrying reads+writes where the mode approves reads and
-	// the conversation approved writes has nothing left to ask about,
-	// and the condition sees an empty remainder. Doing it the other way
-	// — checking grants after the rule refused — would need the mode's
-	// set here, which is policy's business rather than the gate's.
+	// Ordinary rules see the full classification; only the mode fallback sees unapproved labels.
 	remaining := e.unapprovedLabels(ctx, action, labels)
-
-	// On the context before the engine is asked, because that is where
-	// the condition evaluator reads it. Set from the resolver's
-	// classification of the PARAMETERS, never from anything the model
-	// wrote as prose — the same provenance rule the turn identity
-	// follows.
-	ctx = WithCommandLabels(ctx, remaining)
+	ctx = WithCommandLabels(ctx, labels)
+	ctx = context.WithValue(ctx, unapprovedCommandLabelsKey{}, remaining)
 
 	err := e.PolicyAllow(ctx, claims, action, resource)
 	if err == nil {
@@ -335,13 +322,7 @@ func MemoryWriteApprovalDefault() types.PolicyRule {
 	}
 }
 
-// unapprovedLabels drops the labels this conversation has already
-// granted, returning what is still to be asked about.
-//
-// An empty result means everything the command does was already
-// approved here, and the condition evaluator sees no labels to object
-// to. A nil approvals store subtracts nothing, so the zero value is
-// the safe one.
+// unapprovedLabels removes conversation grants for the approval-mode fallback only.
 func (e *Executor) unapprovedLabels(ctx context.Context, action string, labels []commandrisk.RiskLabel) []commandrisk.RiskLabel {
 	if len(labels) == 0 {
 		return labels

@@ -261,9 +261,12 @@ one answer, *Approve*, over and over. A label is nameable even when the command
 is not.
 
 The grant is recorded per label under the reserved resource `(risk=reads)`, and
-the gate **subtracts** what a conversation has already granted before asking
-policy. So a mode approving `reads` plus a tapped grant of `writes` satisfies a
-command doing both, without anybody having granted that exact pair.
+ordinary rules conditioned on `command_risk` always see the **full classification**.
+A conversation grant cannot hide a label from an operator's deny or change which
+ordinary rules match. Only the approval-mode fallback checks the labels remaining
+after conversation grants are subtracted. So a mode approving `reads` plus a tapped
+grant of `writes` satisfies a command doing both, without anybody having granted
+that exact pair.
 
 It is never offered when any label is `deletes`, `disrupts`, `network`,
 `privilege` or `unreadable` — including when the rest of the set would have been

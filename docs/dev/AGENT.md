@@ -125,7 +125,9 @@ sequenceDiagram
           Exec->>Policy: Evaluate(claims, tool:exec, tool)
           Policy-->>Exec: allow
           Exec->>Exec: separate sensitive-path confirmation
+          Exec->>Exec: classify command; retain full and unapproved labels
           Exec->>Policy: Evaluate(claims, gate action, per-call resource)
+          Note over Exec,Policy: command_risk sees full labels;<br/>approval-mode fallback sees unapproved labels
           Note over Exec,Policy: the per-tool gate: memory:write for<br/>memory_write, shell:run for the command
           Policy-->>Exec: allow or require_confirmation
           opt require_confirmation
@@ -267,6 +269,13 @@ The build order was: resolver (pure config logic) → promptgen (pure string bui
 The loop deliberately **doesn't** re-dispatch PreToolUse / PostToolUse hooks — those fire inside `Executor.Invoke`. Same for policy evaluation and sandbox Apply. Keeps the loop a composition site, not a reimplementation of Phase 4.
 
 The loop **does** dispatch PreLLMCall / PostLLMCall — those are agent-loop lifecycle events, not tool-invocation lifecycle events.
+
+For command approval, `CheckGate` carries the full classification as
+`command_risk` and the conversation's remaining labels separately.
+`ApprovalModeDefaults` uses `command_approval_risk`, registered to the same
+evaluator, to check only that remainder. Ordinary rules keep their full input,
+so a session label grant cannot switch off a conditioned deny. A completely
+granted command still passes policy before its confirmation is waived.
 
 ### Why tool output is wrapped in `<untrusted>`
 
