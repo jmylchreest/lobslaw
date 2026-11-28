@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -290,11 +291,7 @@ func TestPromptRegistryReapRemovesResolvedAgedOut(t *testing.T) {
 	}
 }
 
-// TestPromptRegistryReapSkipsPending — even if a Pending prompt's
-// ExpiresAt is in the past (would be unusual; the timer normally
-// resolves first), Reap does NOT remove it — the timer's job is
-// to transition it, not Reap's.
-func TestPromptRegistryReapSkipsPending(t *testing.T) {
+func TestPromptRegistryReapSkipsUnexpiredPending(t *testing.T) {
 	t.Parallel()
 	r := NewPromptRegistry()
 	p, _ := r.Create(NewPrompt{TurnID: "t", Reason: "r", Channel: "rest", TTL: longTTL})
@@ -367,4 +364,74 @@ func TestPromptRegistryConcurrentResolveOnlyOneWinner(t *testing.T) {
 		t.Errorf("all goroutines should account for: %d wins + %d losses != %d",
 			wins.Load(), losses.Load(), goroutines)
 	}
+}
+
+func TestPromptRegistryReapExpiresPendingAndUnblocksWaiters(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := NewPromptRegistry()
+		// No timer simulates a timeout callback that has not run.
+		p := &Prompt{
+			ID: "expired", ExpiresAt: time.Now().Add(-time.Second),
+			Decision: PromptPending, resolved: make(chan struct{}),
+		}
+		r.prompts[p.ID] = p
+		done := make(chan struct{})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var decision PromptDecision
+		var waitErr error
+		go func() {
+			defer close(done)
+			decision, waitErr = r.Wait(ctx, p.ID)
+		}()
+		synctest.Wait()
+		if removed := r.Reap(); removed != 1 {
+			t.Fatalf("Reap removed %d prompts, want 1", removed)
+		}
+		synctest.Wait()
+		select {
+		case <-done:
+			if waitErr != nil || decision != PromptTimedOut {
+				t.Fatalf("Wait = (%v, %v), want (timed_out, nil)", decision, waitErr)
+			}
+		default:
+			t.Fatal("Reap did not unblock the waiter")
+		}
+		if _, err := r.Get(p.ID); !errors.Is(err, ErrPromptNotFound) {
+			t.Fatalf("Get after Reap = %v, want ErrPromptNotFound", err)
+		}
+		if removed := r.Reap(); removed != 0 {
+			t.Fatalf("second Reap removed %d prompts, want 0", removed)
+		}
+		r.mu.Lock()
+		r.transitionLocked(p, PromptTimedOut)
+		r.mu.Unlock()
+	})
+}
+
+func TestPromptRegistryCreateReapsExpiredPrompts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := NewPromptRegistry()
+		for _, decision := range []PromptDecision{PromptPending, PromptApproved, PromptDenied, PromptTimedOut} {
+			id := decision.String()
+			resolved := make(chan struct{})
+			if decision != PromptPending {
+				close(resolved)
+			}
+			r.prompts[id] = &Prompt{
+				ID: id, Decision: decision,
+				ExpiresAt: time.Now().Add(-time.Second), resolved: resolved,
+			}
+		}
+		fresh, err := r.Create(NewPrompt{TTL: longTTL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(r.prompts); got != 1 {
+			t.Fatalf("after Create: %d prompts, want only the fresh prompt", got)
+		}
+		if _, err := r.Get(fresh.ID); err != nil {
+			t.Fatalf("fresh prompt was removed: %v", err)
+		}
+	})
 }

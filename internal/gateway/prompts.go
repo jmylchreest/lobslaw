@@ -253,6 +253,7 @@ func (r *PromptRegistry) Create(np NewPrompt) (*Prompt, error) {
 		Decision:     PromptPending,
 		resolved:     make(chan struct{}),
 	}
+	r.Reap()
 	r.mu.Lock()
 	r.prompts[id] = p
 	r.mu.Unlock()
@@ -283,7 +284,7 @@ func (r *PromptRegistry) Get(id string) (*Prompt, error) {
 // Returns ErrPromptResolved if the prompt has already been resolved
 // (by prior call, timeout, etc) — prevents "user approves then
 // denies" races from replaying. Decision must be Approved or
-// Denied; PromptTimedOut is set by the internal timer only.
+// Denied; PromptTimedOut is set by the timer or Reap.
 //
 // The check-and-transition is atomic under r.mu so concurrent
 // callers see exactly one winner (nil return) and all losers get
@@ -338,19 +339,15 @@ func (r *PromptRegistry) Wait(ctx context.Context, id string) (PromptDecision, e
 	return p.Decision, nil
 }
 
-// Reap drops prompts whose ExpiresAt is in the past. Called by a
-// background janitor (or tests) to keep the map bounded over long
-// uptime. Idempotent.
+// Reap drops expired prompts and releases pending waiters; Create calls it to bound retained entries.
 func (r *PromptRegistry) Reap() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := time.Now()
 	removed := 0
 	for id, p := range r.prompts {
-		// Only drop resolved/timed-out entries that have aged out;
-		// Pending prompts stay until their timeout fires (the
-		// AfterFunc handles that resolution).
-		if p.Decision != PromptPending && now.After(p.ExpiresAt) {
+		if now.After(p.ExpiresAt) {
+			r.transitionLocked(p, PromptTimedOut)
 			delete(r.prompts, id)
 			removed++
 		}
