@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
@@ -201,20 +202,22 @@ func TestWebhookPassesSkipEpisodicIngest(t *testing.T) {
 
 func TestWebhookHardTimeoutEndsAStalledTurn(t *testing.T) {
 	t.Parallel()
-	h := &WebhookHandler{
-		cfg:    WebhookConfig{Name: "x", SharedSecret: "secret", HardTimeout: 30 * time.Millisecond},
-		runner: compute.Adapt(stallingAgent(t)),
-		log:    slog.Default(),
-	}
-	r := httptest.NewRequest(http.MethodPost, "/webhook/x", strings.NewReader("hello"))
-	r.Header.Set("Authorization", "Bearer secret")
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	var body map[string]any
-	if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
-		t.Fatalf("status %d, body is not JSON: %v", w.Code, err)
-	}
-	if reply, _ := body["reply"].(string); !strings.Contains(strings.ToLower(reply), "too long") {
-		t.Errorf("reply = %q; it does not say the turn was cut short", reply)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := &WebhookHandler{
+			cfg:    WebhookConfig{Name: "x", SharedSecret: "secret", HardTimeout: 90 * time.Second},
+			runner: compute.Adapt(stallingAgent(t)),
+			log:    slog.Default(),
+		}
+		r := httptest.NewRequest(http.MethodPost, "/webhook/x", strings.NewReader("hello"))
+		r.Header.Set("Authorization", "Bearer secret")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var body map[string]any
+		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
+			t.Fatalf("status %d, body is not JSON: %v", w.Code, err)
+		}
+		if reply, _ := body["reply"].(string); !strings.Contains(strings.ToLower(reply), "too long") {
+			t.Errorf("reply = %q; it does not say the turn was cut short", reply)
+		}
+	})
 }
