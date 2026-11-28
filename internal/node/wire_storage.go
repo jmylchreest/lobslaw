@@ -4,12 +4,15 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
+
+const storageReconcileTimeout = 30 * time.Second
 
 func (n *Node) seedStorageMountsFromConfig(ctx context.Context) error {
 	// Populate the MountResolver independent of Raft leadership —
@@ -111,5 +114,24 @@ func mountToProto(m config.StorageMountConfig) *lobslawv1.StorageMount {
 		// map is about to be replicated; sharing the backing store
 		// would let a reload mutate a raft payload.
 
+	}
+}
+
+func (n *Node) reconcileStorage(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, storageReconcileTimeout)
+	defer cancel()
+	if err := n.storageSvc.Reconcile(ctx); err != nil {
+		n.log.Warn("storage: reconcile failed", "err", err)
+	}
+}
+
+func (n *Node) runStorageReconciler(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-n.storageChanges:
+			n.reconcileStorage(ctx)
+		}
 	}
 }

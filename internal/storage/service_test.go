@@ -250,3 +250,82 @@ func TestReconcileSkipsUnknownBackend(t *testing.T) {
 // is used by the watcher machinery via Manager.Watch. This silences
 // the unused warning if we ever trim back.
 var _ = durationpb.New
+
+func TestReconcileOnlyRemountsChangedLabels(t *testing.T) {
+	svc, _ := newServiceHarness(t)
+	mounts := make(map[string][]*fakeMount)
+	svc.factories["fake"] = func(cfg *lobslawv1.StorageMount) (Mount, error) {
+		m := &fakeMount{label: cfg.Label, backend: cfg.Type, path: cfg.Path}
+		mounts[cfg.Label] = append(mounts[cfg.Label], m)
+		return m, nil
+	}
+	put := func(label, path string) {
+		t.Helper()
+		_, err := svc.AddMount(t.Context(), &lobslawv1.AddMountRequest{
+			Mount: &lobslawv1.StorageMount{Label: label, Type: "fake", Path: path},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.Reconcile(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("shared", "/shared")
+	put("other", "/other")
+	put("other", "/updated")
+	if err := svc.Reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(mounts["shared"]); got != 1 {
+		t.Errorf("unchanged mount constructed %d times, want 1", got)
+	}
+	if got := mounts["shared"][0].stops.Load(); got != 0 {
+		t.Errorf("unchanged mount stopped %d times, want 0", got)
+	}
+	if got := len(mounts["other"]); got != 2 {
+		t.Errorf("changed mount constructed %d times, want 2", got)
+	}
+	if got := mounts["other"][0].stops.Load(); got != 1 {
+		t.Errorf("replaced mount stopped %d times, want 1", got)
+	}
+	if _, err := svc.RemoveMount(t.Context(), &lobslawv1.RemoveMountRequest{Label: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	put("other", "/updated")
+	if got := len(mounts["other"]); got != 3 {
+		t.Errorf("removed mount was not recreated: constructed %d times, want 3", got)
+	}
+}
+
+func TestReconcileRetriesFailedMount(t *testing.T) {
+	svc, _ := newServiceHarness(t)
+	var attempts int
+	svc.factories["fake"] = func(cfg *lobslawv1.StorageMount) (Mount, error) {
+		attempts++
+		m := &fakeMount{label: cfg.Label, backend: cfg.Type, path: cfg.Path}
+		if attempts == 1 {
+			m.startErr = context.DeadlineExceeded
+		}
+		return m, nil
+	}
+	if _, err := svc.AddMount(t.Context(), &lobslawv1.AddMountRequest{
+		Mount: &lobslawv1.StorageMount{Label: "shared", Type: "fake", Path: "/shared"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := svc.Reconcile(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if attempts != 2 {
+		t.Errorf("start attempted %d times, want 2", attempts)
+	}
+	if got, err := svc.manager.Resolve("shared"); err != nil || got != "/shared" {
+		t.Errorf("retried mount path = %q, error = %v", got, err)
+	}
+}

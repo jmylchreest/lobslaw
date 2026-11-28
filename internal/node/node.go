@@ -346,6 +346,9 @@ type Node struct {
 	planSvc          *plan.Service
 	storageSvc       *storage.Service
 	storageMgr       *storage.Manager
+	storageChanges   chan struct{}
+	storageCancel    context.CancelFunc
+	storageWG        sync.WaitGroup
 	skillRegistry    *skills.Registry
 	// jobDrivers maps a generation driver's name to its
 	// implementation. The name is embedded in every JobHandle the
@@ -759,15 +762,16 @@ func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat start
 		return err
 	}
 
-	// Initial storage reconcile. Catches the case where the cluster
-	// already has storage_mounts entries from prior sessions — the
-	// FSM change hook fires only on new writes, not on existing
-	// state. Non-fatal if it errors; the FSM hook will retry on the
-	// next write and operators can re-issue AddMount to nudge.
+	// Materialise existing mounts before starting consumers, then watch replicated edits.
 	if n.storageSvc != nil {
-		if err := n.storageSvc.Reconcile(ctx); err != nil {
-			n.log.Warn("storage: initial reconcile failed", "err", err)
-		}
+		var storageCtx context.Context
+		storageCtx, n.storageCancel = context.WithCancel(ctx)
+		defer func() {
+			n.storageCancel()
+			n.storageWG.Wait()
+		}()
+		n.reconcileStorage(storageCtx)
+		n.storageWG.Go(func() { n.runStorageReconciler(storageCtx) })
 	}
 
 	// MCP servers from top-level [mcp.servers] config. Plugin
@@ -925,6 +929,10 @@ func (n *Node) Shutdown(ctx context.Context) error {
 		n.server.Stop()
 	}
 
+	if n.storageCancel != nil {
+		n.storageCancel()
+		n.storageWG.Wait()
+	}
 	if n.storageMgr != nil {
 		for _, err := range n.storageMgr.StopAll(ctx) {
 			n.log.Warn("storage shutdown", "err", err)
