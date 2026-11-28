@@ -119,8 +119,8 @@ jobs:
         run: npm --prefix web test
 
       - name: test
-        # internal/memory runs in its own job: its Raft clusters lose leadership when they share a runner with every other package.
-        run: go test -race -cover -coverprofile=coverage.out $(go list ./... | grep -v '/internal/memory$')
+        # Packages whose tests start Raft nodes run in test-raft: they lose leadership when they share a runner with every other package.
+        run: go test -race -cover -coverprofile=coverage.out $(go list ./... | grep -vE '/internal/(memory|scheduler|policy|storage|plan|audit)$')
 
       - name: coverage summary
         run: go tool cover -func=coverage.out | tail -1
@@ -230,7 +230,7 @@ jobs:
 
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-  test-memory:
+  test-raft:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -242,8 +242,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: test memory
-        run: go test -race -cover ./internal/memory/
+      - name: test raft-backed packages
+        run: go test -race -cover -p 2 ./internal/memory/ ./internal/scheduler/ ./internal/policy/ ./internal/storage/ ./internal/plan/ ./internal/audit/
 
     needs: changes
     if: needs.changes.outputs.backend == 'true'
