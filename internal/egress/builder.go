@@ -308,6 +308,9 @@ func Build(in ACLInputs) Rules {
 		rules.Permissive["fetch_url"] = true
 	}
 
+	// Generated media is served from vendor CDNs, not the provider's API host, so it can reach any public host but never a private one.
+	rules.Permissive["artifact"] = true
+
 	return rules
 }
 

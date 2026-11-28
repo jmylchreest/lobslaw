@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/scheduler"
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -17,6 +18,29 @@ import (
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
+
+type artifactEgressProvider struct {
+	t      *testing.T
+	client egress.Client
+}
+
+func (p artifactEgressProvider) For(role string) egress.Client {
+	if role != "artifact" {
+		p.t.Errorf("artifact egress role = %q, want artifact", role)
+	}
+	return p.client
+}
+
+func TestArtifactResolverUsesArtifactEgress(t *testing.T) {
+	client := egress.For("artifact")
+	egress.SetActiveProvider(artifactEgressProvider{t: t, client: client})
+	t.Cleanup(func() { egress.SetActiveProvider(nil) })
+	n := pollNode(t, nil)
+	n.cfg.Storage.Mounts = []config.StorageMountConfig{{Label: "artifacts", Path: t.TempDir(), Mode: "rw"}}
+	if got := n.artifactResolver().HTTP; got != client.HTTPClient() {
+		t.Fatal("artifact resolver does not use the artifact egress HTTP client")
+	}
+}
 
 // The generation poll handler had no tests at all.
 //

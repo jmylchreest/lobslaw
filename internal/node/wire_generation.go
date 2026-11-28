@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/notify"
@@ -296,6 +297,7 @@ func (n *Node) artifactResolver() *compute.ArtifactResolver {
 	}
 	return &compute.ArtifactResolver{
 		Mounts:       nodeMounts{mounts: mounts},
+		HTTP:         egress.For("artifact").HTTPClient(),
 		DefaultMount: dest,
 		Retention: compute.ArtifactRetention{
 			DiskPercent: n.cfg.Compute.ArtifactDiskPercent,

@@ -43,7 +43,12 @@ func (s *Server) handleSessionCode(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		User string `json:"user"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, consoleBodyLimit)).Decode(&body); err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			s.jsonErr(w, http.StatusRequestEntityTooLarge, err.Error())
+			return
+		}
+	}
 	user, ok := s.enrolledUser(r.Context(), claims.UserID)
 	if body.User != "" && body.User != user.ID {
 		ok = false
