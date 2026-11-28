@@ -323,18 +323,26 @@ func (t *topK) sorted() []candidate {
 // dot computes the dot product of two equal-length float32 slices.
 // Assumes len(a) == len(b) — caller is responsible.
 func dot(a, b []float32) float32 {
-	var sum float32
-	for i := range a {
-		sum += a[i] * b[i]
+	// Eight independent accumulators avoid serialising additions, as in embedder.dotGeneric.
+	var s0, s1, s2, s3, s4, s5, s6, s7 float32
+	i := 0
+	for ; i+8 <= len(a); i += 8 {
+		s0 += a[i] * b[i]
+		s1 += a[i+1] * b[i+1]
+		s2 += a[i+2] * b[i+2]
+		s3 += a[i+3] * b[i+3]
+		s4 += a[i+4] * b[i+4]
+		s5 += a[i+5] * b[i+5]
+		s6 += a[i+6] * b[i+6]
+		s7 += a[i+7] * b[i+7]
 	}
-	return sum
+	for ; i < len(a); i++ {
+		s0 += a[i] * b[i]
+	}
+	return ((s0 + s1) + (s2 + s3)) + ((s4 + s5) + (s6 + s7))
 }
 
 // norm returns the L2 norm of v. Returns 0 for an empty or zero vector.
 func norm(v []float32) float32 {
-	var sum float32
-	for _, x := range v {
-		sum += x * x
-	}
-	return float32(math.Sqrt(float64(sum)))
+	return float32(math.Sqrt(float64(dot(v, v))))
 }
