@@ -3,8 +3,10 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +82,60 @@ func TestAntibotRescuesARefusedFetch(t *testing.T) {
 	}
 	if *calls != 1 {
 		t.Errorf("solver called %d times, want exactly 1", *calls)
+	}
+}
+
+type antibotTransportFunc func(*http.Request) (*http.Response, error)
+
+func (f antibotTransportFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestAntibotPassesFetchEgressProxy(t *testing.T) {
+	proxyURL := (&url.URL{Scheme: "http", User: url.UserPassword("fetch_url", "_"), Host: "127.0.0.1:12345"}).String()
+	for _, status := range []int{http.StatusOK, http.StatusProxyAuthRequired} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			client, err := newAntibotClient(AntibotConfig{
+				URL: "http://solver/v1", ProxyURL: proxyURL,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.http.Transport = antibotTransportFunc(func(req *http.Request) (*http.Response, error) {
+				var payload struct {
+					Proxy antibotProxy `json:"proxy"`
+				}
+				if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+					t.Fatal(err)
+				}
+				want := antibotProxy{URL: "http://127.0.0.1:12345", Username: "fetch_url", Password: "_"}
+				if payload.Proxy != want {
+					t.Errorf("solver proxy = %+v, want %+v", payload.Proxy, want)
+				}
+				out := antibotResponse{Status: "ok"}
+				out.Solution.Status = status
+				out.Solution.Response = "rendered page"
+				body, err := json.Marshal(out)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader(string(body))),
+					Header:     http.Header{},
+				}, nil
+			})
+			body, err := client.fetch(t.Context(), "https://example.com/challenge")
+			if status == http.StatusProxyAuthRequired {
+				if err == nil || !strings.Contains(err.Error(), "site answered HTTP 407") || body != "" {
+					t.Fatalf("want egress refusal with no body, got body=%q err=%v", body, err)
+				}
+				return
+			}
+			if err != nil || body != "rendered page" {
+				t.Fatalf("body=%q err=%v", body, err)
+			}
+		})
 	}
 }
 

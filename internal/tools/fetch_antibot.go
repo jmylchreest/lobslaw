@@ -43,6 +43,9 @@ type AntibotConfig struct {
 	// URL is the solver endpoint, e.g. "http://127.0.0.1:8191/v1".
 	URL string
 
+	// ProxyURL carries the fetch_url egress identity to the solver's browser.
+	ProxyURL string
+
 	// Timeout bounds one solve. Zero takes DefaultAntibotTimeout.
 	//
 	// Generous compared to a direct fetch because it is not comparable
@@ -75,9 +78,17 @@ func shouldRetryViaAntibot(status int) bool {
 
 // antibotRequest is the solve command.
 type antibotRequest struct {
-	Cmd        string `json:"cmd"`
-	URL        string `json:"url"`
-	MaxTimeout int    `json:"maxTimeout"`
+	Cmd        string        `json:"cmd"`
+	URL        string        `json:"url"`
+	MaxTimeout int           `json:"maxTimeout"`
+	Proxy      *antibotProxy `json:"proxy,omitempty"`
+}
+
+// antibotProxy is FlareSolverr's proxy shape; credentials go in their own fields because a browser drops them from the URL.
+type antibotProxy struct {
+	URL      string `json:"url"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
 }
 
 // antibotResponse is the reply. Only the fields that decide the
@@ -95,6 +106,7 @@ type antibotResponse struct {
 // antibotClient fetches through a challenge solver.
 type antibotClient struct {
 	endpoint string
+	proxy    *antibotProxy
 	timeout  time.Duration
 	http     *http.Client
 }
@@ -134,26 +146,43 @@ func newAntibotClient(cfg AntibotConfig) (*antibotClient, error) {
 	}
 	return &antibotClient{
 		endpoint: endpoint,
+		proxy:    solverProxy(cfg.ProxyURL),
 		timeout:  timeout,
 		http: &http.Client{
 			Timeout: timeout + solverResponseGrace,
 			Transport: &http.Transport{
-				// Pinned to the configured host. A redirect cannot
-				// walk this connection somewhere else, and neither can
-				// a DNS answer that changes between calls.
+				// Only the solver API bypasses egress; its browser receives the proxy in the solve request.
 				DialContext: (&net.Dialer{Timeout: solverDialTimeout}).DialContext,
 			},
 		},
 	}, nil
 }
 
+// solverProxy splits the egress role out of the proxy URL; nil when there is no proxy.
+func solverProxy(raw string) *antibotProxy {
+	u, err := url.Parse(raw)
+	if raw == "" || err != nil {
+		return nil
+	}
+	proxy := &antibotProxy{}
+	if u.User != nil {
+		proxy.Username = u.User.Username()
+		proxy.Password, _ = u.User.Password()
+		u.User = nil
+	}
+	proxy.URL = u.String()
+	return proxy
+}
+
 // fetch asks the solver for a page and returns its rendered body.
 func (a *antibotClient) fetch(ctx context.Context, target string) (string, error) {
-	payload, err := json.Marshal(antibotRequest{
+	command := antibotRequest{
 		Cmd:        "request.get",
 		URL:        target,
 		MaxTimeout: int(a.timeout / time.Millisecond),
-	})
+	}
+	command.Proxy = a.proxy
+	payload, err := json.Marshal(command)
 	if err != nil {
 		return "", err
 	}
