@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -115,5 +116,109 @@ func TestSearchFilesRejectsEmptyPattern(t *testing.T) {
 	_, exit, _ := searchFilesBuiltin(context.Background(), map[string]string{})
 	if exit == 0 {
 		t.Error("empty pattern should produce a tool error (exit != 0)")
+	}
+}
+
+func TestSearchFilesExcludesProtectedPaths(t *testing.T) {
+	rg, rgErr := exec.LookPath("rg")
+	for _, backend := range []string{"rg", "grep"} {
+		t.Run(backend, func(t *testing.T) {
+			binDir := t.TempDir()
+			if backend == "rg" {
+				if rgErr != nil {
+					t.Skip("ripgrep is not installed")
+				}
+				if err := os.Symlink(rg, filepath.Join(binDir, "rg")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", binDir)
+			root := t.TempDir()
+			withMounts(t, map[string]string{"workspace": root})
+			for _, name := range []string{
+				"notes.txt", "nested/notes.txt", "secret.key", "nested/secret.pem",
+				"secret.jwt", ".git-credentials", ".env", "nested/.env.local", ".envrc",
+				"state.db", ".ssh/id_rsa", ".aws/credentials", ".kube/config", ".gnupg/private",
+			} {
+				path := filepath.Join(root, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("needle\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, glob := range []string{"", "*", "*.key", "*.pem", ".env*"} {
+				t.Run("glob="+glob, func(t *testing.T) {
+					out, exit, err := searchFilesBuiltin(t.Context(), map[string]string{
+						"path": "workspace", "pattern": "needle", "glob": glob,
+					})
+					if err != nil || exit != 0 {
+						t.Fatalf("err=%v exit=%d output=%s", err, exit, out)
+					}
+					var payload struct {
+						Matches []struct {
+							Path string `json:"path"`
+							Line string `json:"line"`
+						} `json:"matches"`
+					}
+					if err := json.Unmarshal(out, &payload); err != nil {
+						t.Fatal(err)
+					}
+					want := 0
+					if glob == "" || glob == "*" {
+						want = 2
+					}
+					bin, argv := chooseSearchCommand("needle", root, glob)
+					raw, err := exec.CommandContext(t.Context(), bin, argv...).Output()
+					if err != nil {
+						if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+							t.Fatal(err)
+						}
+					}
+					if lines := strings.Count(string(raw), "\n"); lines != want {
+						t.Errorf("unfiltered search returned %d lines; want %d: %s", lines, want, raw)
+					}
+					for line := range strings.SplitSeq(string(raw), "\n") {
+						ordinaryMatch := line == filepath.Join(root, "notes.txt")+":1:needle" ||
+							line == filepath.Join(root, "nested", "notes.txt")+":1:needle"
+						if line != "" && !ordinaryMatch {
+							t.Errorf("search read a protected file: %s", line)
+						}
+					}
+					if len(payload.Matches) != want {
+						t.Fatalf("matches=%+v; want %d ordinary matches", payload.Matches, want)
+					}
+					for _, match := range payload.Matches {
+						if filepath.Base(match.Path) != "notes.txt" || match.Line != "needle" {
+							t.Errorf("unexpected match: %+v", match)
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestParseSearchOutputFiltersProtectedPaths(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	key := filepath.Join(root, "secret.key")
+	if err := os.WriteFile(key, []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "ordinary.txt")
+	if err := os.Symlink(key, alias); err != nil {
+		t.Fatal(err)
+	}
+	notes := filepath.Join(root, "notes.txt")
+	raw := key + ":1:secret\n" + alias + ":1:secret\n" +
+		filepath.Join(root, ".ssh", "id_rsa") + ":1:secret\n" + notes + ":2:ordinary\n"
+	matches := parseSearchOutput("rg", []byte(raw))
+	if len(matches) != 1 {
+		t.Fatalf("matches=%+v; want one ordinary match", matches)
+	}
+	if matches[0]["path"] != notes || matches[0]["line_number"] != 2 || matches[0]["line"] != "ordinary" {
+		t.Errorf("unexpected ordinary match: %+v", matches[0])
 	}
 }

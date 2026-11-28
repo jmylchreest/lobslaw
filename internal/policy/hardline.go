@@ -314,6 +314,22 @@ var protectedPaths = []protectedPath{
 	{name: "git-credentials", base: ".git-credentials", why: "this holds git push credentials"},
 }
 
+// SearchPathExclusions returns conservative basename globs, including confirmation carve-outs, for recursive searches.
+func SearchPathExclusions() []string {
+	patterns := make([]string, 0, len(protectedPaths))
+	for _, pp := range protectedPaths {
+		switch {
+		case pp.base != "":
+			patterns = append(patterns, pp.base)
+		case pp.dir != "":
+			patterns = append(patterns, pp.dir)
+		case pp.abs != "":
+			patterns = append(patterns, filepath.Base(pp.abs))
+		}
+	}
+	return patterns
+}
+
 // CheckPath classifies a filesystem path against the floor.
 //
 // Deliberately independent of whatever sandbox or mount policy is in
