@@ -255,20 +255,13 @@ func TestCallToolHappyPath(t *testing.T) {
 	}
 }
 
-// TestIDMismatch — a server returning an ID that doesn't match
-// our request is a protocol violation; surface cleanly rather
-// than treating it as success.
-func TestIDMismatch(t *testing.T) {
+func TestUnmatchedResponseDoesNotSucceed(t *testing.T) {
 	t.Parallel()
 	tr := &memTransport{}
 	c, _ := NewClient(Config{Transport: tr})
-	tr.queueResponse(Response{
-		ID:     float64(99), // wrong
-		Result: json.RawMessage(`{}`),
-	})
-	_, err := c.Initialize(context.Background())
-	if err == nil || !containsString(err.Error(), "id mismatch") {
-		t.Errorf("want id mismatch error; got %v", err)
+	tr.queueResponse(Response{ID: float64(99), Result: json.RawMessage(`{}`)})
+	if _, err := c.Initialize(t.Context()); !errors.Is(err, io.EOF) {
+		t.Fatalf("want EOF after skipping unmatched frame; got %v", err)
 	}
 }
 
@@ -285,15 +278,4 @@ func TestCloseIdempotent(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Errorf("second Close: %v", err)
 	}
-}
-
-// --- helpers -----------------------------------------------------------
-
-func containsString(s, sub string) bool {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
 }

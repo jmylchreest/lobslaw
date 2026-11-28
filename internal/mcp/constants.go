@@ -5,6 +5,8 @@ import (
 )
 
 const (
+	stdioWaitDelay           time.Duration = time.Second
+	stdioShutdownTimeout     time.Duration = time.Second
 	sseFrameQueueCapacity    int           = 16
 	sseErrorPreviewBytes     int64         = 512
 	sseInitialBufferBytes    int           = 64 * 1024

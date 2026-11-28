@@ -929,6 +929,12 @@ func (n *Node) Shutdown(ctx context.Context) error {
 		n.server.Stop()
 	}
 
+	if n.mcpLoader != nil {
+		if err := n.mcpLoader.Close(); err != nil {
+			n.log.Warn("MCP loader shutdown", "err", err)
+		}
+	}
+
 	if n.storageCancel != nil {
 		n.storageCancel()
 		n.storageWG.Wait()
