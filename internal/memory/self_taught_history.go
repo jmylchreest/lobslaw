@@ -151,13 +151,13 @@ func (s *SelfTaughtStore) pruneHistory(id string) error {
 // parseHistoryKey splits a history key back into its parts. Used by
 // the offline CLI, which reads the bucket directly.
 func parseHistoryKey(key string) (id string, version uint32, ok bool) {
-	at := strings.LastIndex(key, "@")
-	if at < 0 {
+	id, raw, found := strings.CutLast(key, "@")
+	if !found {
 		return "", 0, false
 	}
-	n, err := strconv.ParseUint(key[at+1:], 10, 32)
+	n, err := strconv.ParseUint(raw, 10, 32)
 	if err != nil {
 		return "", 0, false
 	}
-	return key[:at], uint32(n), true
+	return id, uint32(n), true
 }

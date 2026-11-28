@@ -292,8 +292,7 @@ func (c Catalog) Lookup(providerHint, modelName string) (Model, bool) {
 			return m, true
 		}
 	}
-	if idx := strings.LastIndex(modelName, "/"); idx >= 0 {
-		suffix := modelName[idx+1:]
+	if _, suffix, ok := strings.CutLast(modelName, "/"); ok {
 		for _, prov := range c {
 			if m, ok := prov.Models[suffix]; ok {
 				return m, true
@@ -314,8 +313,8 @@ func (c Catalog) lookupInProvider(hint, modelName string) (Model, bool) {
 		if m, ok := prov.Models[modelName]; ok {
 			return m, true
 		}
-		if idx := strings.LastIndex(modelName, "/"); idx >= 0 {
-			if m, ok := prov.Models[modelName[idx+1:]]; ok {
+		if _, suffix, ok := strings.CutLast(modelName, "/"); ok {
+			if m, ok := prov.Models[suffix]; ok {
 				return m, true
 			}
 		}
@@ -337,8 +336,7 @@ func (c Catalog) LookupAll(modelName string) []Model {
 			out = append(out, m)
 		}
 	}
-	if idx := strings.LastIndex(modelName, "/"); idx >= 0 {
-		suffix := modelName[idx+1:]
+	if _, suffix, ok := strings.CutLast(modelName, "/"); ok {
 		for _, prov := range c {
 			if m, ok := prov.Models[suffix]; ok {
 				out = append(out, m)

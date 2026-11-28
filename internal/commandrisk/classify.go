@@ -347,8 +347,8 @@ func addOperationEffects(base, effects []RiskLabel) []RiskLabel {
 // /usr/bin/ssh is ssh, the same reading ClassifyCommand takes.
 func programName(t riskToken) string {
 	name := t.text
-	if i := strings.LastIndexByte(name, '/'); i >= 0 {
-		name = name[i+1:]
+	if _, base, ok := strings.CutLast(name, "/"); ok {
+		name = base
 	}
 	return name
 }
