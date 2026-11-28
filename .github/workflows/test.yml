@@ -78,6 +78,7 @@ jobs:
         run: |
           go mod download
           go mod verify
+          go mod tidy -diff
 
       # Build the console so the integration test that boots a node and
       # fetches it actually RUNS here. It skips when the assets are
@@ -120,7 +121,7 @@ jobs:
 
       - name: test
         # Packages whose tests start Raft nodes run in test-raft: they lose leadership when they share a runner with every other package.
-        run: go test -race -cover -coverprofile=coverage.out $(go list ./... | grep -vE '/internal/(memory|scheduler|policy|storage|plan|audit|gateway|node)$')
+        run: go test -race -shuffle=on -cover -coverprofile=coverage.out $(go list ./... | grep -vE '/internal/(memory|scheduler|policy|storage|plan|audit|gateway|node)$')
 
       - name: coverage summary
         run: go tool cover -func=coverage.out | tail -1
@@ -249,7 +250,7 @@ jobs:
           path: internal/gateway/ui/dist
       - name: test raft-backed packages
         # -count=1: setup-go restores the test cache, and these integration tests must actually run.
-        run: go test -race -count=1 -cover -p 2 ./internal/memory/ ./internal/scheduler/ ./internal/policy/ ./internal/storage/ ./internal/plan/ ./internal/audit/ ./internal/gateway/ ./internal/node/
+        run: go test -race -shuffle=on -count=1 -cover -p 2 ./internal/memory/ ./internal/scheduler/ ./internal/policy/ ./internal/storage/ ./internal/plan/ ./internal/audit/ ./internal/gateway/ ./internal/node/
 
     needs: [changes, web]
     if: needs.changes.outputs.backend == 'true'

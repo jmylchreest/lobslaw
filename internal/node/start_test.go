@@ -44,6 +44,7 @@ func TestStartCancelledBeforeGatewayFailure(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		done := make(chan error, 1)
+		releaseEgressOnCleanup(t)
 		go func() { done <- n.Start(ctx) }()
 		<-mounted
 		cancel()

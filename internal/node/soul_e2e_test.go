@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	"github.com/jmylchreest/lobslaw/pkg/mtls"
@@ -57,6 +58,7 @@ func bootSoulNode(t *testing.T, cfg Config) (*Node, func()) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
+	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 	stopped := false
 	stop := func() {
@@ -286,4 +288,10 @@ func TestStandaloneSoulCannotReportVolatileEditAsDurable(t *testing.T) {
 	if n.Soul().Config.Name != "assistant" {
 		t.Fatal("failed edit changed live state")
 	}
+}
+
+// releaseEgressOnCleanup clears the process-wide egress provider a started node installs, so a later test does not dial its stopped proxy.
+func releaseEgressOnCleanup(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() { egress.SetActiveProvider(nil) })
 }
