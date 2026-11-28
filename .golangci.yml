@@ -64,6 +64,9 @@ linters:
       # code, where a repeated literal is a value that can drift.
       - path: _test\.go$
         linters: [goconst]
+      # Bare `<-done` waits for a goroutine to exit; `_ = <-done` would trip staticcheck S1005.
+      - source: '(^\s*|\{\s*|case\s+)<-\w+\s*(:|;|$)'
+        linters: [errcheck]
       # The OpenAI chat-completions vocabulary — message roles and
       # finish_reason values. These are an external protocol's fixed
       # strings, not lobslaw values that could drift, and they are

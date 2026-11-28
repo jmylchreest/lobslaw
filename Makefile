@@ -9,7 +9,7 @@ export PATH := $(GOBIN):$(PATH)
 # and google.golang.org/grpc in go.mod.
 # Keep in step with the version pinned in .github/workflows/lint.yml,
 # so a local `make lint` reports what CI will.
-GOLANGCI_LINT_VERSION      := v2.13.2
+GOLANGCI_LINT_VERSION      := v2.15.0
 
 # The Go toolchain the linter is built with AND run under, taken from
 # go.mod so it cannot drift from CI, which selects the same one via
@@ -23,7 +23,7 @@ GOLANGCI_LINT_VERSION      := v2.13.2
 # `make lint` exits non-zero having run none of the staticcheck or revive
 # checks, so a contributor on a newer Go sees a crash they assume is
 # environmental, skips it, and CI finds the real issues instead.
-LINT_TOOLCHAIN             := go$(shell awk '/^go /{print $$2; exit}' go.mod)
+LINT_TOOLCHAIN             := $(shell awk '/^go /{g="go"$$2} /^toolchain /{t=$$2} END{print t ? t : g}' go.mod)
 PROTOC_GEN_GO_VERSION      := v1.36.11
 PROTOC_GEN_GO_GRPC_VERSION := v1.5.1
 
