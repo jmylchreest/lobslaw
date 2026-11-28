@@ -37,7 +37,7 @@ type tgSentMessage struct {
 func newTGHarness(t *testing.T, agent *compute.Agent, cfg TelegramConfig) *tgServerHarness {
 	t.Helper()
 	h := &tgServerHarness{}
-	h.fakeAPI = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h.fakeAPI = httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Only /botTOKEN/sendMessage is exercised.
 		if !strings.HasSuffix(r.URL.Path, "/sendMessage") {
 			http.NotFound(w, r)
@@ -64,6 +64,9 @@ func newTGHarness(t *testing.T, agent *compute.Agent, cfg TelegramConfig) *tgSer
 	}
 	if cfg.APIBase == "" {
 		cfg.APIBase = h.fakeAPI.URL
+	}
+	if cfg.HTTPClient == nil {
+		cfg.HTTPClient = h.fakeAPI.Client()
 	}
 	handler, err := NewTelegramHandler(cfg, compute.Adapt(agent))
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
@@ -185,34 +186,34 @@ func TestTelegramOffModeTellsTheUser(t *testing.T) {
 // Folding that loses a fragment is worse than not folding.
 func TestTelegramDebounceFoldsIntoOneTurn(t *testing.T) {
 	t.Parallel()
-	prov := &overlapProvider{delay: 10 * time.Millisecond}
-	h := newTGHarness(t, agentWithProvider(t, prov), TelegramConfig{
-		UnknownUserScope: "public",
-		QueueMode:        QueueDebounce,
-		QueueDebounce:    100 * time.Millisecond,
-	})
+	synctest.Test(t, func(t *testing.T) {
+		prov := &overlapProvider{delay: 10 * time.Millisecond}
+		h := newTGHarness(t, agentWithProvider(t, prov), TelegramConfig{
+			UnknownUserScope: "public",
+			QueueMode:        QueueDebounce,
+			QueueDebounce:    100 * time.Millisecond,
+		})
 
-	var wg sync.WaitGroup
-	for i, text := range []string{"what is", "the plan", "for today"} {
-		wg.Add(1)
-		go func(i int, text string) {
-			defer wg.Done()
-			postUpdate(t, h.handler, "test-webhook-secret", tgUpdateJSON(int64(i+1), 888, text))
-		}(i, text)
-		time.Sleep(15 * time.Millisecond)
-	}
-	wg.Wait()
-
-	calls, _, prompts := prov.stats()
-	if calls != 1 {
-		t.Fatalf("provider saw %d turns, want 1 folded turn (prompts: %v)", calls, prompts)
-	}
-	joined := strings.Join(prompts, " ")
-	for _, want := range []string{"what is", "the plan", "for today"} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("folded turn lost the fragment %q; the agent saw: %q", want, joined)
+		var wg sync.WaitGroup
+		for i, text := range []string{"what is", "the plan", "for today"} {
+			wg.Go(func() {
+				postUpdate(t, h.handler, "test-webhook-secret", tgUpdateJSON(int64(i+1), 888, text))
+			})
+			synctest.Sleep(15 * time.Millisecond)
 		}
-	}
+		wg.Wait()
+
+		calls, _, prompts := prov.stats()
+		if calls != 1 {
+			t.Fatalf("provider saw %d turns, want 1 folded turn (prompts: %v)", calls, prompts)
+		}
+		joined := strings.Join(prompts, " ")
+		for _, want := range []string{"what is", "the plan", "for today"} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("folded turn lost the fragment %q; the agent saw: %q", want, joined)
+			}
+		}
+	})
 }
 
 // The parsed mode must actually reach the handler. A config value

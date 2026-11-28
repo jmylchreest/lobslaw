@@ -294,6 +294,9 @@ func TestRollingMixedBinaries(t *testing.T) {
 		nodes[i].start(t, candidate)
 	}
 	rollingWait(t, func() bool {
+		if leader = currentRollingLeader(nodes); leader == nil {
+			return false
+		}
 		_, err := leader.change(prepare)
 		if err != nil {
 			t.Log("prepare", err)
@@ -310,6 +313,9 @@ func TestRollingMixedBinaries(t *testing.T) {
 	nodes[2].start(t, candidate)
 	finalize := &pb.ChangeUpgradeRequest{Action: "finalize", TransitionId: "teams", Target: 2}
 	rollingWait(t, func() bool {
+		if leader = currentRollingLeader(nodes); leader == nil {
+			return false
+		}
 		_, err := leader.change(finalize)
 		if err != nil {
 			t.Log("finalize", err)
@@ -319,6 +325,7 @@ func TestRollingMixedBinaries(t *testing.T) {
 	for _, n := range nodes {
 		rollingWait(t, func() bool { s, err := n.status(); return err == nil && s.ActiveContract == 2 && s.Epoch == 1 })
 	}
+	rollingWait(t, func() bool { leader = currentRollingLeader(nodes); return leader != nil })
 	if _, err := leader.change(finalize); err != nil {
 		t.Fatal("finalize response retry", err)
 	}

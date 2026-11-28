@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jmylchreest/lobslaw/pkg/config"
@@ -237,21 +238,23 @@ func TestASlowJudgeFoldsRatherThanStalling(t *testing.T) {
 // without compute must not fail on queue_mode = "smart".
 func TestSmartWithoutAJudgeIsDebounce(t *testing.T) {
 	t.Parallel()
-	g := smartGate(t, nil)
-	first := make(chan *Lease, 1)
-	go func() {
-		l, _ := g.Acquire(context.Background(), "s5", "t1", "one")
-		first <- l
-	}()
-	time.Sleep(20 * time.Millisecond)
-	if d := mustReceive(t, send(g, "s5", "t2", "also cancel everything"), "no judge"); d != Folded {
-		t.Errorf("without a judge the message got %v, want Folded", d)
-	}
-	l := <-first
-	defer l.Release()
-	if len(l.Batch) != 2 {
-		t.Errorf("batch = %v", l.Batch)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		g := smartGate(t, nil)
+		first := make(chan *Lease, 1)
+		go func() {
+			l, _ := g.Acquire(context.Background(), "s5", "t1", "one")
+			first <- l
+		}()
+		synctest.Sleep(20 * time.Millisecond)
+		if d := mustReceive(t, send(g, "s5", "t2", "also cancel everything"), "no judge"); d != Folded {
+			t.Errorf("without a judge the message got %v, want Folded", d)
+		}
+		l := <-first
+		defer l.Release()
+		if len(l.Batch) != 2 {
+			t.Errorf("batch = %v", l.Batch)
+		}
+	})
 }
 
 // The mode has to survive config: a typo must not silently become it,
