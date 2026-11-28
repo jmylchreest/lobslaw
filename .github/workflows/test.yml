@@ -248,7 +248,8 @@ jobs:
           name: web-console
           path: internal/gateway/ui/dist
       - name: test raft-backed packages
-        run: go test -race -cover -p 2 ./internal/memory/ ./internal/scheduler/ ./internal/policy/ ./internal/storage/ ./internal/plan/ ./internal/audit/ ./internal/gateway/ ./internal/node/
+        # -count=1: setup-go restores the test cache, and these integration tests must actually run.
+        run: go test -race -count=1 -cover -p 2 ./internal/memory/ ./internal/scheduler/ ./internal/policy/ ./internal/storage/ ./internal/plan/ ./internal/audit/ ./internal/gateway/ ./internal/node/
 
     needs: [changes, web]
     if: needs.changes.outputs.backend == 'true'
