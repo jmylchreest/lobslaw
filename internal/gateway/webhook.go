@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -144,7 +145,7 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		UserID: "webhook:" + h.cfg.Name,
 		Scope:  h.cfg.Scope,
 	}
-	turnID := "webhook-" + time.Now().UTC().Format("20060102T150405.000")
+	turnID := "webhook-" + ids.New()
 
 	turnCtx, stop := startResponsiveness(r.Context(), nil, ResponsivenessConfig{HardTimeout: h.cfg.HardTimeout})
 	defer stop()

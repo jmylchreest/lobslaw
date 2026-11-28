@@ -222,3 +222,29 @@ func TestWebhookHardTimeoutEndsAStalledTurn(t *testing.T) {
 		}
 	})
 }
+
+func TestWebhookTurnIDsAreUnique(t *testing.T) {
+	t.Parallel()
+	h := &WebhookHandler{
+		cfg:    WebhookConfig{Name: "x", SharedSecret: "secret"},
+		runner: &capturingRunner{},
+		log:    slog.Default(),
+	}
+	seen := make(map[string]bool)
+	for range 50 {
+		r := httptest.NewRequest(http.MethodPost, "/webhook/x", strings.NewReader("hello"))
+		r.Header.Set("Authorization", "Bearer secret")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var body struct {
+			TurnID string `json:"turn_id"`
+		}
+		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
+			t.Fatalf("status %d, body is not JSON: %v", w.Code, err)
+		}
+		if seen[body.TurnID] {
+			t.Fatalf("turn id %q was given to two requests", body.TurnID)
+		}
+		seen[body.TurnID] = true
+	}
+}
