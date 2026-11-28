@@ -316,6 +316,8 @@ sequenceDiagram
   participant Slack
   participant Sock as slackSocket (WSS)
   participant Handler as gateway.SlackHandler
+  participant Gate as TurnGate + cluster lease
+  participant History as conversationLog
   participant Agent as compute.Agent
 
   Handler->>Slack: apps.connections.open (app token)
@@ -330,13 +332,25 @@ sequenceDiagram
     Handler->>Handler: firstSeen(team:channel:ts) — dedup
     Handler->>Handler: isAllowedChannel / resolveScope
     Note over Handler: both refuse SILENTLY — a refusal<br/>announced in a room is speech in that room
+    Handler->>Gate: Acquire conversation
+    Handler->>History: Load
     Handler->>Slack: assistant.threads.setStatus (or a placeholder message)
     Handler->>Agent: RunToolCallLoop
     Agent-->>Handler: resp
+    Handler->>History: Append new messages
     Handler->>Slack: chat.update — the status becomes the answer
+    Handler->>Gate: Release
   else interactive
     Handler->>Handler: mayResolve — only the person asked may answer
-    Handler->>Agent: ResumeFromConfirmation
+    opt approved with a paused turn
+      Handler->>Gate: Queue non-foldable continuation in every mode
+      Gate-->>Handler: Local admission + cluster lease
+      Handler->>Agent: ResumeFromConfirmation
+      Agent-->>Handler: reply or further confirmation
+      Handler->>History: Append resumed leg
+      Handler->>Slack: Reply or confirmation blocks
+      Handler->>Gate: Release
+    end
   else slash_commands
     Handler->>Handler: CommandSet.Dispatch (policy-gated)
     Handler->>Slack: chat.postEphemeral
@@ -397,6 +411,9 @@ sequenceDiagram
   participant TG as Telegram
   participant Handler as gateway.TelegramHandler
   participant Prompts as gateway.PromptRegistry
+  participant Gate as TurnGate + cluster lease
+  participant Agent as turn.Runner
+  participant History as conversationLog
 
   TG->>Handler: POST /telegram<br/>{update_id, callback_query{id, data:"prompt:approve:<pid>"}}
   Handler->>Handler: auth + firstSeen
@@ -413,10 +430,14 @@ sequenceDiagram
     else ok
       Handler->>TG: sendMessage("Approved <what>." / "Denied.")
       opt approved with a paused turn
+        Handler->>Gate: Queue non-foldable continuation in every mode
+        Gate-->>Handler: Local admission + cluster lease
         Handler->>Agent: ResumeFromConfirmation(ctx + turn approval, continuation)
         Note over Agent: re-runs the APPROVED tool call and replaces<br/>the refusal in the transcript with its result
         Agent-->>Handler: reply (or a further confirmation)
+        Handler->>History: Append resumed leg
         Handler->>TG: sendMessage(reply)
+        Handler->>Gate: Release
       end
     end
   end
@@ -598,10 +619,23 @@ A node with `FunctionGateway` but no `FunctionCompute` has no agent to dispatch 
 
 ## Agent auto-resume
 
-When an agent turn returns `NeedsConfirmation`, both channels now resume automatically on approval:
+When an agent turn returns `NeedsConfirmation`, the channels resume automatically on approval:
 
 - **REST:** `handleMessages` long-polls `PromptRegistry.Wait` in a loop. Approved → `agent.ResumeFromConfirmation` with a `Budget.Relax()`'d turn budget, then loop again if the resumed turn hits another confirmation. Denied / TimedOut → short "Confirmation denied/timed_out: <reason>" reply. Client sees exactly one response per `POST /v1/messages`, whether or not a confirmation was involved.
 - **Telegram:** `handleMessage` sends the inline keyboard and stores the paused turn as the prompt's `Continuation`. `handleCallbackQuery` on Approve reads it back, relaxes the budget, calls `agent.ResumeFromConfirmation`, and `sendMessage`s the final reply. Because the continuation is on the record rather than in a handler's map, the tap can land on a node that never sent the keyboard, and an approval after a restart resumes the turn instead of telling the user to resend.
+- **Slack:** Block Kit approvals restore the stored continuation and send the reply or further confirmation back to the originating thread.
+
+Telegram and Slack continuations enter the same conversation gate and cluster
+lease as new turns, using the prompt's stored session ID rather than rebuilding
+it from a callback's chat or thread. They queue in every mode, including `off`
+and `latest`, cannot be superseded, and form a barrier to text folding in
+`debounce` and `smart`. An idle continuation starts without a debounce delay.
+If a peer holds the cluster lease, admission waits and retries once a second
+until it succeeds or the callback context is cancelled. The gate and lease stay
+held through the resumed leg's transcript append, including a leg which asks
+for another confirmation; an agent error releases them as well. Cancellation
+or a lease backend failure prevents execution rather than bypassing the gate.
+Transcript writes retain the existing best-effort cache/durable-store behaviour.
 
 Caps are lifted for the remainder of the turn via `TurnBudget.Relax()` — semantically, the user's Approve means "I authorize this turn to continue however it needs to." Counters are preserved so audit records the full trail.
 

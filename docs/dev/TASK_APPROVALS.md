@@ -9,6 +9,9 @@ before resuming it. The main integration points are the typed
 The team registry's delegated and inbox runners use this mechanism. Their
 queue linkage and specialist context rules are described below. Console task
 decisions use the same owner-facing API rather than conversation prompt grants.
+Telegram and Slack conversation continuations queue through their conversation's
+turn gate and cluster lease until the resumed transcript is appended; the task
+execution claims described here remain a separate mechanism.
 
 ## Approved architecture
 

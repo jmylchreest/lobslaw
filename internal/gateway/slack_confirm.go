@@ -415,6 +415,14 @@ func (h *SlackHandler) resumeAfterApproval(ctx context.Context, p *Prompt, threa
 	channel := p.ChannelID
 	session := resumeSessionFor(p)
 
+	lease, disposition := h.gate.acquireContinuation(ctx, cacheKey(session), p.TurnID)
+	if disposition != Admitted {
+		h.log.Warn("slack: continuation admission failed", "prompt_id", p.ID, "err", ctx.Err())
+		h.sendText(context.WithoutCancel(ctx), channel, thread, "I couldn't carry on with that after your approval — send it again.")
+		return
+	}
+	defer lease.Release()
+
 	// Tools stay nil: fillDefaults repopulates them from the resuming
 	// node's own registry, so a serialised definition cannot outlive
 	// the redeploy that changed it.
