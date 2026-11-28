@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/policy"
 )
 
 // readFileLineCap prevents a malicious or overeager tool call from
@@ -465,12 +466,18 @@ func chooseSearchCommand(pattern, path, glob string) (string, []string) {
 		if glob != "" {
 			args = append(args, "--glob", glob)
 		}
+		for _, excluded := range policy.SearchPathExclusions() {
+			args = append(args, "--glob", "!"+excluded)
+		}
 		args = append(args, "--", pattern, path)
 		return rg, args
 	}
 	args := []string{"-rn"}
 	if glob != "" {
 		args = append(args, "--include="+glob)
+	}
+	for _, excluded := range policy.SearchPathExclusions() {
+		args = append(args, "--exclude="+excluded, "--exclude-dir="+excluded)
 	}
 	args = append(args, "-e", pattern, path)
 	return "/usr/bin/grep", args
@@ -488,6 +495,9 @@ func parseSearchOutput(bin string, raw []byte) []map[string]any {
 		}
 		parts := strings.SplitN(line, ":", 3)
 		if len(parts) != 3 {
+			continue
+		}
+		if verdict, _ := policy.CheckPath(parts[0]); verdict == policy.PathDenied {
 			continue
 		}
 		ln, err := strconv.Atoi(parts[1])
