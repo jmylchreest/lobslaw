@@ -4,9 +4,14 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
+	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 // The cluster half of "approved for the rest of this conversation".
@@ -76,48 +81,38 @@ func TestAGrantFromElsewhereIsHonouredHere(t *testing.T) {
 	}
 }
 
-// A replication failure must not lose an answer the user already gave.
-// It degrades to the process-local behaviour it had before, which is
-// worse than replicating and much better than re-asking mid-task.
-func TestAFailedReplicationStillGrantsLocally(t *testing.T) {
+func TestAFailedReplicationDoesNotGrantLocally(t *testing.T) {
 	t.Parallel()
 	fake := newFakeGrants()
 	fake.err = errors.New("not the leader")
 	s := NewSessionApprovals()
 	s.SetDurable(fake)
-
 	ctx := turnCtx("telegram", "42")
-	if !s.Grant(ctx, "tool:exec", "shell") {
-		t.Fatal("a replication failure lost the grant entirely")
+	if s.Grant(ctx, "tool:exec", "shell") {
+		t.Error("a failed replication reported a recorded grant")
 	}
-	if !s.Granted(ctx, "tool:exec", "shell") {
-		t.Error("the local fallback was not recorded")
+	if s.Granted(ctx, "tool:exec", "shell") {
+		t.Error("a failed replication left a local grant")
 	}
-	// And the error is retrievable for a caller that wants to say
-	// something about it.
-	if err := s.DurableGrantErr(ctx, "tool:exec", "shell"); err == nil {
-		t.Error("DurableGrantErr swallowed the replication failure")
+	if err := s.DurableGrantErr(ctx, "tool:exec", "shell"); !errors.Is(err, fake.err) {
+		t.Errorf("DurableGrantErr = %v; want %v", err, fake.err)
 	}
 }
 
-// The local map answers first, so an ordinary same-node grant does not
-// pay a store read on every policy check.
-func TestALocalGrantDoesNotConsultTheStore(t *testing.T) {
+func TestWiringADurableStoreDiscardsLocalGrants(t *testing.T) {
 	t.Parallel()
-	fake := newFakeGrants()
 	s := NewSessionApprovals()
-	s.SetDurable(fake)
 	ctx := turnCtx("telegram", "42")
-	s.Grant(ctx, "tool:exec", "shell")
-
-	before := fake.calls
-	for range 5 {
-		if !s.Granted(ctx, "tool:exec", "shell") {
-			t.Fatal("the grant stopped being honoured")
-		}
+	if !s.Grant(ctx, "tool:exec", "shell") {
+		t.Fatal("the local grant was not recorded")
 	}
-	if fake.calls != before {
-		t.Errorf("Granted wrote to the store %d times", fake.calls-before)
+	s.SetDurable(newFakeGrants())
+	if s.Granted(ctx, "tool:exec", "shell") {
+		t.Error("a local grant bypassed the durable store")
+	}
+	s.SetDurable(nil)
+	if s.Granted(ctx, "tool:exec", "shell") {
+		t.Error("an obsolete local grant reappeared after detaching the store")
 	}
 }
 
@@ -181,4 +176,84 @@ func TestANilApprovalStoreGrantsNothing(t *testing.T) {
 	if s.Granted(turnCtx("telegram", "42"), "tool:exec", "shell") {
 		t.Error("a nil store granted")
 	}
+}
+
+type durableTestGrants struct{ *memory.SessionGrantStore }
+
+func (d durableTestGrants) Grant(ctx context.Context, sessionID, action, resource, by string) error {
+	_, err := d.SessionGrantStore.Grant(ctx, memory.GrantRequest{
+		SessionID: sessionID, Action: action, Resource: resource, GrantedBy: by,
+	})
+	return err
+}
+
+func TestSameNodeGrantHonoursDurableRevocation(t *testing.T) {
+	t.Parallel()
+	for _, bySession := range []bool{false, true} {
+		name := "by ID"
+		if bySession {
+			name = "by conversation"
+		}
+		t.Run(name, func(t *testing.T) {
+			env := newTestEnv(t)
+			durable, err := memory.NewSessionGrantStore(&taskTestLog{fsm: memory.NewFSM(env.store)}, env.store, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := NewSessionApprovals()
+			s.SetDurable(durableTestGrants{SessionGrantStore: durable})
+			ctx := turnCtx("telegram", "42")
+			if !s.Grant(ctx, "tool:exec", "shell") || !s.Granted(ctx, "tool:exec", "shell") {
+				t.Fatal("the durable grant was not honoured")
+			}
+			service := policy.NewServiceWithEngine(nil, env.policy)
+			service.SetSessionGrants(durable)
+			req := &pb.RevokeSessionGrantsRequest{Ids: []string{memory.GrantKey("telegram:42", "tool:exec", "shell")}}
+			if bySession {
+				req = &pb.RevokeSessionGrantsRequest{SessionId: "telegram:42"}
+			}
+			revoked, err := service.RevokeSessionGrants(ctx, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(revoked.GetRevoked()) != 1 {
+				t.Fatalf("revoked %v; want one grant", revoked)
+			}
+			if s.Granted(ctx, "tool:exec", "shell") {
+				t.Error("the granting node still honoured a revoked grant")
+			}
+			s.SetDurable(nil)
+			if s.Granted(ctx, "tool:exec", "shell") {
+				t.Error("a durable grant left a local copy")
+			}
+		})
+	}
+}
+
+func TestSameNodeGrantExpiresWithoutASweep(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t)
+	durable, err := memory.NewSessionGrantStore(&taskTestLog{fsm: memory.NewFSM(env.store)}, env.store, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		s := NewSessionApprovals()
+		s.SetDurable(durableTestGrants{SessionGrantStore: durable})
+		ctx := turnCtx("telegram", "42")
+		if !s.Grant(ctx, "tool:exec", "shell") {
+			t.Fatal("the grant was not recorded")
+		}
+		synctest.Sleep(memory.DefaultSessionGrantTTL - time.Nanosecond)
+		if !s.Granted(ctx, "tool:exec", "shell") {
+			t.Fatal("the grant expired before its TTL")
+		}
+		synctest.Sleep(time.Nanosecond)
+		if s.Granted(ctx, "tool:exec", "shell") {
+			t.Error("the granting node honoured an expired grant")
+		}
+		if _, err := env.store.Get(memory.BucketSessionGrants, memory.GrantKey("telegram:42", "tool:exec", "shell")); err != nil {
+			t.Fatalf("expiry required removing the durable record: %v", err)
+		}
+	})
 }

@@ -493,7 +493,7 @@ The atomicity of Resolve matters: a split lock would let multiple concurrent cal
 | Scope | Effect |
 |---|---|
 | `once` | This turn only. |
-| `session` | A `SessionApprovals` grant, keyed by conversation, living only in the process — a restart ends the continuity the user was reasoning about. |
+| `session` | A conversation-scoped grant in the replicated store, expiring after `security.session_grant_ttl` (default 24h) and revocable. Process-local only when no durable store is wired. |
 | `always` | Mints a policy allow rule with `created_by = "approval:<prompt_id>"`. See [Policy Engine](/security/policy-engine) for the constraints on minting and `lobslaw policy approvals` / `revoke-approvals` for listing and undoing them. |
 
 Telegram and Slack render one button per **available** scope; REST takes `{"approve": true, "scope": "session"}`. An unrecognised scope narrows to `once` — a typo must never widen a grant.
@@ -839,19 +839,14 @@ this stops" is that it already has.
 
 ### What a node with no raft gets
 
-The in-process map is kept alongside the replicated store rather than
-replaced. Two consequences, both deliberate:
+`SessionApprovals` uses the in-process map only when no durable store is
+wired. Wiring a durable store discards existing local grants. With a durable
+store, every check reads it, so revocation and expiry take effect on the granting
+node as well as other readers. Durable grants leave no local copy.
 
-- A raft apply can fail — lost leader, timeout — and the user has
-  already tapped the button. The local grant means the conversation
-  they are in the middle of continues, degraded to what it was before
-  rather than broken.
-- A gateway on a compute-only node has no local raft, so it keeps the
-  process-local map: the behaviour it always had, confined to one
-  process, rather than a silently missing feature.
-
-The local map is also consulted first, so an ordinary same-node grant
-does not pay a store read on every policy check.
+A failed Raft apply reports that no grant was recorded and leaves no local
+fallback. The standing approval must be recorded durably before later calls can
+use it. Nodes without a durable store retain process-local approvals.
 
 ### Forgetting a conversation
 

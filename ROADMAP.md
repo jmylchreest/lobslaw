@@ -617,10 +617,10 @@ Three things worth naming:
 - **A grant with no `expires_at` is treated as expired, not as eternal.** Every path that creates
   one writes the field, so a record without it is one this code did not write — and the safe reading
   of "I do not know when this stops" is that it already has.
-- **The in-process map is kept alongside, not replaced.** A raft apply can fail and the user has
-  already tapped the button; falling back to a local grant means the conversation they are in the
-  middle of continues, degraded to what it was before rather than broken. It also means a node with
-  no local raft keeps exactly its old behaviour rather than silently losing the feature.
+- **The durable store is authoritative whenever wired.** Every grant check reads it,
+  including on the node that recorded the approval, so revocation and expiry cannot be
+  bypassed by a local hit. A failed Raft apply leaves no local fallback. The in-process
+  map is used only without a durable store, and wiring one discards existing local grants.
 
 `RevokeSession` closes the NOTE the in-process version left for whoever added a "forget this
 conversation" command: a cleared conversation must not keep privileges the user believes they

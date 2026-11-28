@@ -44,15 +44,7 @@ import (
 // again because the next message landed on a different node. That is
 // not the continuity ending; that is routing.
 //
-// So a durable backing store can be wired in, and the bound the dying
-// process used to provide becomes an explicit TTL on the grant. A
-// process exiting is a terrible TTL: it made the lifetime of a
-// security grant a function of deploy cadence, which is not a decision
-// anybody made.
-//
-// Without a backing store it stays a process-local map, which is what
-// a node with no raft gets — the same behaviour as before, confined to
-// one process, rather than a silent absence of the feature.
+// A wired durable store is authoritative; the local map is used only without one.
 type SessionApprovals struct {
 	mu      sync.RWMutex
 	granted map[string]struct{}
@@ -74,19 +66,14 @@ func NewSessionApprovals() *SessionApprovals {
 	return &SessionApprovals{granted: make(map[string]struct{})}
 }
 
-// SetDurable wires the replicated store. Once set, grants go to raft
-// and reads consult it, so an approval given on one node is honoured
-// on every other.
-//
-// The in-process map is kept as well, not replaced. A raft apply can
-// fail — a lost leader, a timeout — and the user has already tapped
-// the button: falling back to a local grant means the conversation
-// they are in the middle of continues, degraded to what it was before
-// rather than broken. The failure is logged by the caller.
+// SetDurable wires the authoritative replicated store and discards obsolete local grants.
 func (s *SessionApprovals) SetDurable(d DurableGrants) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.durable = d
+	if d != nil {
+		clear(s.granted)
+	}
 }
 
 // Grant records an approval for the conversation identified by the
@@ -100,19 +87,22 @@ func (s *SessionApprovals) Grant(ctx context.Context, action, resource string) b
 		return false
 	}
 	s.mu.Lock()
-	s.granted[key] = struct{}{}
 	durable := s.durable
+	if durable == nil {
+		s.granted[key] = struct{}{}
+	}
 	s.mu.Unlock()
 
 	if durable != nil {
 		id, _ := turn.IdentityFrom(ctx)
-		// Best-effort, and the local grant above is why that is
-		// acceptable: a failed replication degrades this to the
-		// process-local behaviour it had before rather than losing the
-		// answer the user already gave. The error is the caller's to
-		// report — this returns whether a grant was recorded, and one
-		// was.
-		_ = durable.Grant(ctx, sessionKeyOf(id), action, resource, id.Principal.String())
+		err := durable.Grant(
+			ctx,
+			sessionKeyOf(id),
+			action,
+			resource,
+			id.Principal.String(),
+		)
+		return err == nil
 	}
 	return true
 }
@@ -162,17 +152,11 @@ func (s *SessionApprovals) Granted(ctx context.Context, action, resource string)
 	_, found := s.granted[key]
 	durable := s.durable
 	s.mu.RUnlock()
-	if found {
-		return true
+	if durable != nil {
+		id, _ := turn.IdentityFrom(ctx)
+		return durable.Granted(sessionKeyOf(id), action, resource)
 	}
-	// The replicated store is consulted only when the local map misses,
-	// which is the case this whole change exists for: the grant was
-	// given on another node, or before this process started.
-	if durable == nil {
-		return false
-	}
-	id, _ := turn.IdentityFrom(ctx)
-	return durable.Granted(sessionKeyOf(id), action, resource)
+	return found
 }
 
 // approvalKey derives the grant key from the turn identity on ctx.
