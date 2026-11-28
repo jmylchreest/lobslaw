@@ -57,9 +57,14 @@ func (a Alg) String() string {
 // implementation that is slower than ChaCha20 — which is the whole
 // reason ChaCha20 exists, and why this is a runtime choice rather than
 // a build-time one. Notably absent on some ARM SBCs.
+//
+// AES alone is not enough: GCM's fast path also needs carry-less multiply,
+// which VMs often hide. This matches crypto/tls's hasAESGCMHardwareSupport.
 func hasAESHardware() bool {
-	return cpu.X86.HasAES || cpu.ARM64.HasAES || cpu.ARM.HasAES ||
-		cpu.S390X.HasAES || cpu.PPC64.IsPOWER8
+	return cpu.X86.HasAES && cpu.X86.HasPCLMULQDQ && cpu.X86.HasSSE41 && cpu.X86.HasSSSE3 ||
+		cpu.ARM64.HasAES && cpu.ARM64.HasPMULL ||
+		cpu.S390X.HasAES && cpu.S390X.HasAESCTR && cpu.S390X.HasGHASH ||
+		cpu.PPC64.IsPOWER8
 }
 
 // Cipher seals and opens values for one key. Construct it once and
