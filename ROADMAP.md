@@ -35,7 +35,7 @@ The comparison's one-line conclusion, which sets the ordering below:
 
 ## Order of work
 
-Status is the tree as of 2026-08-18 (see [Status drift](#status-drift) for detail).
+Status is the tree as of 2026-11-28 (see [Status drift](#status-drift) for detail).
 ✅ done · 🟨 partial · ⬜ not started.
 
 | # | Item | Status | Priority | Effort | Blocks |
@@ -48,7 +48,7 @@ Status is the tree as of 2026-08-18 (see [Status drift](#status-drift) for detai
 | **R4** | [Policy engine fails closed](#r4--policy-engine-fails-closed) | ✅ | 🔴 P0 | XS | — |
 | **R5** | [One trust contract + ingest scanning](#r5--one-trust-contract--ingest-scanning) | ✅ | 🔴 P0 | M | — |
 | **R21** | [Embedding outbox](#r21--embedding-outbox) — *[Retrieval](#retrieval--r6-r20-r21)* | ⬜ | 🔴 P0 | S | — |
-| **R20e** | [Minimum score floor](#r20e-minimum-score-floor) — *[Retrieval](#retrieval--r6-r20-r21)* | ⬜ | 🔴 P0 | XS | — |
+| **R20e** | [Minimum score floor](#r20e-minimum-score-floor) — *[Retrieval](#retrieval--r6-r20-r21)* | ✅ | 🔴 P0 | XS | — |
 | **R6a** | [Ranking that needs no index](#r6a--ranking-that-needs-no-index) — *[Retrieval](#retrieval--r6-r20-r21)* | ⬜ | 🟠 P1 | M | — |
 | **R6b** | [The lexical index in the FSM](#r6b--the-lexical-index-in-the-fsm) — *[Retrieval](#retrieval--r6-r20-r21)* | ⬜ | 🔵 P3 | L | — |
 | **R20** | [Vector scan cost](#r20--vector-scan-cost) — *[Retrieval](#retrieval--r6-r20-r21)* | 🟨 | 🔵 P3 | M | — |
@@ -56,7 +56,7 @@ Status is the tree as of 2026-08-18 (see [Status drift](#status-drift) for detai
 | **R8** | [Unified provider selection + fallthrough](#r8--unified-provider-selection--fallthrough) | ✅ | 🟠 P1 | M | — |
 | **R9** | [Hardline floor + protected paths](#r9--hardline-floor--protected-paths) | ✅ | 🟠 P1 | S | — |
 | **R10** | [Channel-agnostic Responder](#r10--channel-agnostic-responder) | ✅ | 🟡 P2 | M | R11 |
-| **R11** | [Channel breadth](#r11--channel-breadth) | ⬜ | 🟡 P2 | L | — |
+| **R11** | [Channel breadth](#r11--channel-breadth) | 🟨 | 🟡 P2 | L | — |
 | **R12** | [Memory transparency](#r12--memory-transparency) | ✅ | 🟡 P2 | M | — |
 | **R13** | [Progressive skill disclosure](#r13--progressive-skill-disclosure) | ✅ | 🟠 P1 | M | R15, R16 |
 | **R14** | [Pinned tier-0 memory](#r14--pinned-tier-0-memory) | ✅ | 🟠 P1 | S | — |
@@ -75,12 +75,12 @@ Status is the tree as of 2026-08-18 (see [Status drift](#status-drift) for detai
 | **R29** | [Enrolling an operator without moving a private key](#r29--enrolling-an-operator-without-moving-a-private-key) | ✅ | 🟠 P1 | M | R28 |
 | **R30** | [Cross-network node enrolment](#r30--cross-network-node-enrolment) | ⬜ | 🔵 P2 | M | R29 |
 | **R31** | [Run it before believing it](#r31--run-it-before-believing-it) | ✅ | 🔴 P0 | S | — |
-| **R32** | [MCP over SSE, off unless asked for](#r32--mcp-over-sse-off-unless-asked-for) | ⬜ | 🟡 P2 | M | — |
+| **R32** | [MCP over SSE, off unless asked for](#r32--mcp-over-sse-off-unless-asked-for) | 🟨 | 🟡 P2 | M | — |
 | **R33** | [Delegation as a primitive](#r33--delegation-as-a-primitive) | ⬜ | 🟠 P1 | M | — |
 | **R34** | [Skill bundles and the bootstrap](#r34--skill-bundles-and-the-bootstrap) | ⬜ | 🟠 P1 | M | — |
 | **R35** | [What the sandbox actually enforces](#r35--what-the-sandbox-actually-enforces) | ⬜ | 🔴 P0 | M | — |
 | **R36** | [The agent cannot say what it can do](#r36--the-agent-cannot-say-what-it-can-do) | 🟨 | 🟠 P1 | S | — |
-| **R37** | [A queue mode that reads the messages](#r37--a-queue-mode-that-reads-the-messages) | ⬜ | 🟡 P2 | M | — |
+| **R37** | [A queue mode that reads the messages](#r37--a-queue-mode-that-reads-the-messages) | 🟨 | 🟡 P2 | M | — |
 | **R38** | [A watch that only speaks when something changed](#r38--a-watch-that-only-speaks-when-something-changed) | ⬜ | 🟠 P1 | M | — |
 | **R39** | [A commitment that closes](#r39--a-commitment-that-closes) | ⬜ | 🟠 P1 | M | — |
 | **R40** | [An edit is not a new message](#r40--an-edit-is-not-a-new-message) | ⬜ | 🟠 P1 | M | — |
@@ -218,6 +218,38 @@ rebases once rather than five times.
 one of the five that costs money on every use, and the only one whose absence has a workaround the
 user can perform themselves.
 
+
+### Bookkeeping (reviewed 2026-11-28)
+
+Every open and partial row re-checked against the tree at `36de5de`. A box is ticked below only
+where a named test proves it — the same rule as 2026-08-17 — so a row can move up while some of its
+boxes stay open.
+
+- **R20e → ✅.** The floor shipped in #288/#289. All three boxes are proven by tests, and R20's "no
+  good match" box with them. **20d (the band prefilter) is still open**, so R20 stays 🟨.
+- **R36 stays 🟨, with six of seven boxes now ticked** (#150, #152, #154, #155). The last box is not
+  verified: `clawhub_install` still offers "name and version for a native catalogue", and whether
+  #361's catalogue path makes that reachable has not been checked.
+- **R37 → 🟨, from ⬜.** `queue_mode = "smart"` shipped in #156–#158 and three boxes are proven. Still
+  open: a test for an irreversible action queuing rather than folding, a test that the judge's
+  request does not grow with the conversation, and the judge's cost in the trace — the judge has no
+  span. **#454 is a live bug in it:** a message can be parked behind a turn that has already
+  finished.
+- **R32 → 🟨, from ⬜.** #258 shipped the SSE transport and the egress pinning. One box is proven.
+  `allow_remote`, the `http://` refusal and the remote `mcp_add` prompt do not exist, so a
+  configured `url` is enough to go remote — the opposite of the title. #433 tracks the client's
+  faults.
+- **R11 → 🟨, from ⬜.** Slack (#173), the web console and multi-bot teams (#348) shipped. Telegram
+  still has no edits or topics (R40), and there is no out-of-tree channel ABI.
+- **R7:** the section's note still lists gap 2 (resolution placement) as open; a36bc5f closed it.
+  Gap 1 is half closed: bindings are state (#192, #421), but there is no principal index and no
+  provenance.
+- **R21 is worse than written.** The silent skip has moved to `internal/memory/remember.go`, the one
+  door every write goes through, `memory_*` tools included — not only episodic ingest.
+- **R6a's CJK property has regressed** — #477. The word-start rule from #289 treats every Han
+  character as a letter, so passive recall no longer matches a CJK term inside a sentence.
+- **R33:** the teams `inbox_post` delegation (#348) overlaps 33c. Deciding whether it already *is*
+  the delegation primitive comes before building another.
 
 ### Status drift
 
@@ -1405,9 +1437,13 @@ It is also the cheapest correctness fix in the document — a comparison and a c
 threshold exists: float32 accumulator, measured relative error 4.6e-07 at D=4096. Fine for a floor,
 and worth writing down beside it so the next person does not re-derive it.
 
-- [ ] A query with no good match returns nothing rather than the least-bad three.
-- [ ] The floor is configurable, and its default is stated with the reasoning for the number.
-- [ ] `ContextEngine` emitting no recall block is a normal outcome, not an error path.
+- [x] A query with no good match returns nothing rather than the least-bad three. (#288:
+      `TestRecallFloorAdmitsAndRejectsByScore`, and `TestFlooredSemanticRecallDoesNotFallBackToLexical` for the
+      fallback that would otherwise undo it)
+- [x] The floor is configurable, and its default is stated with the reasoning for the number. (`min_recall_score`; the reasoning is on
+      `DefaultMinSemanticScore`, measured in `context_engine_calibration_test.go`)
+- [x] `ContextEngine` emitting no recall block is a normal outcome, not an error path. (`Assemble` has no
+      error return; the floor tests exercise the empty result)
 
 ### Also worth fixing here
 
@@ -1427,7 +1463,7 @@ and worth writing down beside it so the next person does not re-derive it.
 - [ ] Band lookup performs no `crypto.Open` on non-candidate records — asserted, not assumed.
 - [ ] Band keys are not raw content fingerprints.
 - [ ] ANN recall vs exact scan is measured, with automatic fallback on degradation.
-- [ ] A query with no good match returns nothing rather than the least-bad three.
+- [x] A query with no good match returns nothing rather than the least-bad three. (R20e, #288)
 
 ### Decrypt cost — not originally a numbered item
 
@@ -4456,8 +4492,9 @@ descriptions — an injection path that starts in a channel and ends in the mode
 - [ ] `url` and `command` on one server entry is a named config error.
 - [ ] A `url` server with `[mcp] allow_remote` unset fails boot, naming the flag.
 - [ ] Plaintext `http://` is refused, including for loopback, and there is a test.
-- [ ] `MCPServerNetworks` is populated from config — it is an empty map today — and a stdio
-      server's declared `network` reaches smokescreen as role `mcp/<name>`.
+- [x] `MCPServerNetworks` is populated from config — it is an empty map today — and a stdio
+      server's declared `network` reaches smokescreen as role `mcp/<name>`. (#258:
+      `TestStdioServerGetsItsDeclaredNetworks`, `TestRemoteServerIsPinnedToItsOwnHost`)
 - [ ] The SSE transport dials through `egress.ForMCP(name)`; a host outside `network` is refused,
       and the test asserts the refusal comes from the ACL rather than from the transport.
 - [ ] `mcp_add` exposes no `url` parameter when remote is disabled.
@@ -5075,15 +5112,19 @@ while the parts that had not were 404s. Agreement between three things you wrote
 
 ### Acceptance
 
-- [ ] Asking "what skills do you have" does not return a provider table.
+- [x] Asking "what skills do you have" does not return a provider table. (#152:
+      `TestListProvidersDescriptionDoesNotInviteSkillQuestions`)
 - [x] `learned_list` shows PROPOSED artefacts, and the count matches `lobslaw learned list` against
       the same node. (#150)
 - [x] No tool can accept or reject a proposal — asserted structurally, the way R16's write surface
       is. (#150: a test asserts no tool here names approve, accept, activate, reject or archive.)
-- [ ] The empty skills section keeps the completeness assertion, not just the fact of being empty.
-- [ ] With proposals pending and no skills installed, the prompt says so.
-- [ ] The clawhub probe is recorded: which endpoints exist, which do not, and whether the bundle
-      format matches. Written down even if the answer is "none of it".
+- [x] The empty skills section keeps the completeness assertion, not just the fact of being empty.
+      (#154: `TestBuildSkillsEmptyStillClaimsCompleteness`)
+- [x] With proposals pending and no skills installed, the prompt says so. (#154:
+      `TestBuildSkillsAnnouncesProposalsWithoutOfferingThem`)
+- [x] The clawhub probe is recorded: which endpoints exist, which do not, and whether the bundle
+      format matches. Written down even if the answer is "none of it". (#155: "The probe, run
+      2026-08-18", in this section)
 - [ ] `clawhub_install`'s description does not promise a catalogue that cannot be reached.
 ## R37 — a queue mode that reads the messages
 
@@ -5153,16 +5194,18 @@ early with no resolver, so the judge is never called. Any measurement has to sta
 
 ### Acceptance
 
-- [ ] `queue_mode = "smart"` folds a follow-up and queues a change of subject, with a test for each.
+- [x] `queue_mode = "smart"` folds a follow-up and queues a change of subject, with a test for each.
+      (#156: `TestAFollowUpIsFolded`, `TestAChangeOfSubjectIsNotFolded`)
 - [ ] A message that arrives after the running turn has taken an irreversible action is QUEUED, not
       folded, and there is a test that names the action.
 - [ ] The judge sees the in-flight prompt and the new message only — never the transcript — and a
       test asserts the request size does not grow with conversation length.
-- [ ] A judge failure or timeout degrades to `debounce` rather than failing the message.
+- [x] A judge failure or timeout degrades to `debounce` rather than failing the message.
+      (`TestAJudgeErrorFoldsLikeDebounce`, `TestASlowJudgeFoldsRatherThanStalling`)
 - [ ] The per-message cost is recorded in the trace like any other llm_call, so the trade is
       visible rather than argued about.
-- [ ] `smart` is not the default. `serial` stays the default for the reason ParseQueueMode already
-      gives: the modes that can lose a message should never be reached by a typo.
+- [x] `smart` is not the default. `serial` stays the default for the reason ParseQueueMode already
+      gives: the modes that can lose a message should never be reached by a typo. (`TestSmartParsesAndValidates`)
 
 ---
 
