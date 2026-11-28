@@ -120,7 +120,7 @@ jobs:
 
       - name: test
         # Packages whose tests start Raft nodes run in test-raft: they lose leadership when they share a runner with every other package.
-        run: go test -race -cover -coverprofile=coverage.out $(go list ./... | grep -vE '/internal/(memory|scheduler|policy|storage|plan|audit)$')
+        run: go test -race -cover -coverprofile=coverage.out $(go list ./... | grep -vE '/internal/(memory|scheduler|policy|storage|plan|audit|gateway|node)$')
 
       - name: coverage summary
         run: go tool cover -func=coverage.out | tail -1
@@ -242,10 +242,15 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      # gateway and node serve the console in their tests, so they need the web build.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: web-console
+          path: internal/gateway/ui/dist
       - name: test raft-backed packages
-        run: go test -race -cover -p 2 ./internal/memory/ ./internal/scheduler/ ./internal/policy/ ./internal/storage/ ./internal/plan/ ./internal/audit/
+        run: go test -race -cover -p 2 ./internal/memory/ ./internal/scheduler/ ./internal/policy/ ./internal/storage/ ./internal/plan/ ./internal/audit/ ./internal/gateway/ ./internal/node/
 
-    needs: changes
+    needs: [changes, web]
     if: needs.changes.outputs.backend == 'true'
   rolling-upgrade:
     runs-on: ubuntu-latest
