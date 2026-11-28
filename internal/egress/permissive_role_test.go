@@ -72,3 +72,11 @@ func TestPermissiveDoesNotMeanPrivateAddresses(t *testing.T) {
 		t.Errorf("policy = %v, want Open", got)
 	}
 }
+
+func TestArtifactRoleIsPermissive(t *testing.T) {
+	t.Parallel()
+	rules := Build(ACLInputs{})
+	if !rules.Permissive["artifact"] {
+		t.Fatal("artifact role should reach any public host; generated media is served from vendor CDNs")
+	}
+}

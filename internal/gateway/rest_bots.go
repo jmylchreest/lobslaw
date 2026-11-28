@@ -90,8 +90,7 @@ func (s *Server) handleBotCollection(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusOK, map[string]any{"bots": rows})
 	case http.MethodPost:
 		var body botJSON
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			s.jsonErr(w, http.StatusBadRequest, "malformed JSON: "+err.Error())
+		if !s.decodeConsoleJSON(w, r, &body) {
 			return
 		}
 		row, err := s.consoleOperations().CreateBot(r.Context(), claims, body)
@@ -170,8 +169,7 @@ func (s *Server) mayModifyBot(r *http.Request, botID string) bool {
 
 func (s *Server) patchBot(w http.ResponseWriter, r *http.Request, id string) {
 	var body console.BotPatch
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		s.jsonErr(w, http.StatusBadRequest, "malformed JSON: "+err.Error())
+	if !s.decodeConsoleJSON(w, r, &body) {
 		return
 	}
 	row, err := s.consoleOperations().UpdateBot(r.Context(), s.consoleClaims(r), id, body)
@@ -206,8 +204,7 @@ func (s *Server) handleBotInbox(w http.ResponseWriter, r *http.Request, botID st
 		respondJSON(w, http.StatusOK, map[string]any{"bot": botID, "items": rows})
 	case http.MethodPost:
 		var body console.InboxInput
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			s.jsonErr(w, http.StatusBadRequest, "malformed JSON: "+err.Error())
+		if !s.decodeConsoleJSON(w, r, &body) {
 			return
 		}
 		row, err := s.consoleOperations().PostInbox(r.Context(), s.consoleClaims(r), botID, body)
@@ -260,8 +257,7 @@ func (s *Server) handleInboxItem(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Action string `json:"action"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			s.jsonErr(w, http.StatusBadRequest, "malformed JSON: "+err.Error())
+		if !s.decodeConsoleJSON(w, r, &body) {
 			return
 		}
 		row, err := s.consoleOperations().ChangeInbox(r.Context(), authn.Claims, botID, itemID, body.Action)
@@ -415,4 +411,18 @@ func (s *Server) resolveTeamBot(ctx context.Context, channel, channelID, userID 
 		return ""
 	}
 	return s.cfg.TeamRouter.BotForChannel(ctx, channel, channelID, userID)
+}
+
+// decodeConsoleJSON decodes a console request body, answering 413 when it exceeds consoleBodyLimit.
+func (s *Server) decodeConsoleJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, consoleBodyLimit)).Decode(v)
+	if err == nil {
+		return true
+	}
+	code := http.StatusBadRequest
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		code = http.StatusRequestEntityTooLarge
+	}
+	s.jsonErr(w, code, "malformed JSON: "+err.Error())
+	return false
 }

@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -75,8 +74,7 @@ type groupBody = console.GroupInput
 
 func (s *Server) writeGroup(w http.ResponseWriter, r *http.Request, id string, _ uint64) {
 	var body groupBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		s.jsonErr(w, http.StatusBadRequest, "malformed JSON: "+err.Error())
+	if !s.decodeConsoleJSON(w, r, &body) {
 		return
 	}
 	if id != "" {
@@ -92,8 +90,7 @@ func (s *Server) writeGroup(w http.ResponseWriter, r *http.Request, id string, _
 
 func (s *Server) patchGroup(w http.ResponseWriter, r *http.Request, id string) {
 	var body groupBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		s.jsonErr(w, http.StatusBadRequest, "malformed JSON: "+err.Error())
+	if !s.decodeConsoleJSON(w, r, &body) {
 		return
 	}
 	row, err := s.consoleOperations().UpdateGroup(r.Context(), s.consoleClaims(r), id, body)
