@@ -119,7 +119,8 @@ jobs:
         run: npm --prefix web test
 
       - name: test
-        run: go test -race -cover -coverprofile=coverage.out ./...
+        # internal/memory runs in its own job: its Raft clusters lose leadership when they share a runner with every other package.
+        run: go test -race -cover -coverprofile=coverage.out $(go list ./... | grep -v '/internal/memory$')
 
       - name: coverage summary
         run: go tool cover -func=coverage.out | tail -1
@@ -226,6 +227,23 @@ jobs:
         env:
           LOBSLAW_EMBEDDER_MODEL: ${{ runner.temp }}/models/multilingual-e5-small
         run: go test -race -timeout 20m -count=1 -run 'TestConcurrent|TestCloseIsSafe' ./internal/embedder/...
+
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+  test-memory:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: setup go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: test memory
+        run: go test -race -cover ./internal/memory/
 
     needs: changes
     if: needs.changes.outputs.backend == 'true'

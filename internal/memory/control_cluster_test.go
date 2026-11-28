@@ -43,7 +43,8 @@ func controlCluster(t *testing.T) []*RaftNode {
 		node, err := NewRaft(RaftConfig{
 			NodeID: id, LocalAddr: raft.ServerAddress(id), DataDir: dir,
 			Transport: transports[i], Bootstrap: i == 0,
-			HeartbeatTimeout: 100 * time.Millisecond, ElectionTimeout: 100 * time.Millisecond, LeaderLeaseTimeout: 50 * time.Millisecond,
+			// Raft gives a leadership transfer ElectionTimeout to finish; leave room for a loaded -race runner.
+			HeartbeatTimeout: 500 * time.Millisecond, ElectionTimeout: 2 * time.Second, LeaderLeaseTimeout: 500 * time.Millisecond,
 		}, NewFSM(store))
 		if err != nil {
 			t.Fatal(err)
@@ -51,7 +52,7 @@ func controlCluster(t *testing.T) []*RaftNode {
 		nodes[i] = node
 		t.Cleanup(func() { _ = node.Shutdown(); _ = store.Close(); _ = transports[i].Close() })
 	}
-	if err := nodes[0].WaitForLeader(3 * time.Second); err != nil {
+	if err := nodes[0].WaitForLeader(10 * time.Second); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"b", "c"} {
@@ -67,7 +68,7 @@ func transferControlLeader(t *testing.T, from, to *RaftNode) {
 	if err := from.Raft.LeadershipTransferToServer(to.nodeID, to.localAddr).Error(); err != nil {
 		t.Fatal(err)
 	}
-	if err := to.WaitForLeader(time.Second); err != nil {
+	if err := to.WaitForLeader(10 * time.Second); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -123,7 +124,7 @@ func TestControlFenceCoversValidationToEnqueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	transfer := make(chan error, 1)
 	future, err := leader.enqueueControl(ctx, generation, func(time.Duration) raft.Future {
