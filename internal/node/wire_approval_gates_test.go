@@ -85,6 +85,22 @@ func TestBothDefaultsSurviveWiring(t *testing.T) {
 	}
 }
 
+func TestApprovalModeConditionIsRegistered(t *testing.T) {
+	t.Parallel()
+	n, _ := approvalGateNode(t, false, true)
+	if err := n.wirePolicyDefaults(); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.executor.CheckGate(
+		t.Context(),
+		&types.Claims{UserID: "alice"},
+		"shell_command",
+		map[string]string{"command": "uname -a"},
+	); err != nil {
+		t.Fatalf("the standard mode did not approve a read: %v", err)
+	}
+}
+
 // Off means ABSENT: no rule at all, rather than a rule that always
 // passes. A deployment that never opted in should carry no extra
 // check.

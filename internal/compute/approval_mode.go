@@ -158,7 +158,12 @@ func SortedLabels(set map[commandrisk.RiskLabel]bool) []commandrisk.RiskLabel {
 //	conditions = [{ key = "command_risk", op = "in", value = "reads,writes" }]
 const CommandRiskCondition = "command_risk"
 
-// EvaluateCommandRisk is the condition evaluator for CommandRiskCondition.
+// ApprovalModeCondition checks unapproved labels for the configured approval-mode fallback.
+const ApprovalModeCondition = "command_approval_risk"
+
+type unapprovedCommandLabelsKey struct{}
+
+// EvaluateCommandRisk checks full command labels, or unapproved labels for ApprovalModeCondition.
 //
 // A SUBSET CHECK: the condition holds when EVERY label the command
 // carries is named in the value. Not "the tier is one of these" —
@@ -178,6 +183,11 @@ const CommandRiskCondition = "command_risk"
 // a different question entirely.
 func EvaluateCommandRisk(ctx context.Context, cond types.Condition) (bool, error) {
 	labels, ok := CommandLabelsFrom(ctx)
+	if cond.Key == ApprovalModeCondition {
+		if remaining, present := ctx.Value(unapprovedCommandLabelsKey{}).([]commandrisk.RiskLabel); present {
+			labels = remaining
+		}
+	}
 	if !ok || len(labels) == 0 {
 		return false, nil
 	}
@@ -244,7 +254,7 @@ func ApprovalModeDefaults(approved map[commandrisk.RiskLabel]bool) []types.Polic
 		Resource: "*",
 		Effect:   types.EffectAllow,
 		Conditions: []types.Condition{{
-			Key:   CommandRiskCondition,
+			Key:   ApprovalModeCondition,
 			Op:    "in",
 			Value: strings.Join(names, ","),
 		}},
