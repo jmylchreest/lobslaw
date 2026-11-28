@@ -127,7 +127,11 @@ sequenceDiagram
           Exec->>Exec: separate sensitive-path confirmation
           Exec->>Policy: Evaluate(claims, gate action, per-call resource)
           Note over Exec,Policy: the per-tool gate: memory:write for<br/>memory_write, shell:run for the command
-          Policy-->>Exec: allow
+          Policy-->>Exec: allow or require_confirmation
+          opt require_confirmation
+            Exec->>Exec: Check session approval in durable store if wired, otherwise local map
+            Note over Exec: durable revocation and expiry apply on every check;<br/>a missing grant pauses for confirmation
+          end
           Exec->>Sandbox: Apply(cmd, policy)
           Note over Sandbox: may reexec via sandbox-exec<br/>for NoNewPrivs/Landlock/seccomp
           Sandbox-->>Exec: cmd ready
