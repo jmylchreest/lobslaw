@@ -6,6 +6,11 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -93,4 +98,34 @@ func TestExtractTarGzRejectsSymlink(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "unsupported entry") {
 		t.Errorf("expected symlink rejection, got %v", err)
 	}
+}
+
+func TestWriteTarFileReturnsCloseError(t *testing.T) {
+	t.Parallel()
+	target := filepath.Join(t.TempDir(), "handler.sh")
+	r := closeAfterCopyReader{Reader: strings.NewReader("echo hello\n")}
+	err := writeTarFile(r, target, 0o755)
+	if !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("expected wrapped close error, got %v", err)
+	}
+	if want := fmt.Sprintf("clawhub: close %q:", target); !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("expected close context %q, got %v", want, err)
+	}
+}
+
+type closeAfterCopyReader struct {
+	io.Reader
+}
+
+func (r closeAfterCopyReader) WriteTo(w io.Writer) (int64, error) {
+	n, err := io.Copy(w, r.Reader)
+	if err != nil {
+		return n, err
+	}
+	closer, ok := w.(io.Closer)
+	if !ok {
+		return n, errors.New("destination cannot be closed")
+	}
+	// Close after a successful copy so writeTarFile's own close fails deterministically.
+	return n, closer.Close()
 }

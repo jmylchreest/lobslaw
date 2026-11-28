@@ -68,9 +68,13 @@ func writeTarFile(r io.Reader, target string, mode int64) error {
 	if err != nil {
 		return fmt.Errorf("clawhub: create %q: %w", target, err)
 	}
+	// Best-effort cleanup covers copy failures; the success path checks Close below.
 	defer func() { _ = f.Close() }()
 	if _, err := io.Copy(f, r); err != nil {
 		return fmt.Errorf("clawhub: write %q: %w", target, err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("clawhub: close %q: %w", target, err)
 	}
 	return nil
 }
