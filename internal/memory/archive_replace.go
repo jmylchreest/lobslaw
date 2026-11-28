@@ -109,8 +109,8 @@ func replacementSelections(source map[archiveRecordKey]proto.Message, opts Archi
 
 func archiveRecordGroup(key archiveRecordKey) archiveRecordKey {
 	if key.kind == "session-messages" {
-		if split := strings.LastIndex(key.id, ":"); split > 0 {
-			return archiveRecordKey{"sessions", key.id[:split]}
+		if session, _, ok := strings.CutLast(key.id, ":"); ok && session != "" {
+			return archiveRecordKey{"sessions", session}
 		}
 	}
 	return key

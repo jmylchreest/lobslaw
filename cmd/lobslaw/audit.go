@@ -499,8 +499,8 @@ func auditProtoToTyped(e *lobslawv1.AuditEntry) types.AuditEntry {
 // "rpc error: code = ..." prefix is three quarters of the line and
 // none of the answer.
 func auditShortErr(err string) string {
-	if i := strings.LastIndex(err, "desc = "); i >= 0 {
-		return err[i+len("desc = "):]
+	if _, desc, ok := strings.CutLast(err, "desc = "); ok {
+		return desc
 	}
 	return err
 }

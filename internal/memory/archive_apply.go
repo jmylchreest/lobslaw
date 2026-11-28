@@ -212,11 +212,11 @@ func archiveImportGroups(records []archive.Record) ([][]archive.Record, error) {
 			}
 			if mapping.Kind == "session-messages" {
 				// Message keys end in a fixed-width sequence; session IDs can contain colons.
-				split := strings.LastIndex(mapping.DestinationId, ":")
-				if split <= 0 || len(mapping.DestinationId)-split-1 != sessionSeqWidth {
+				session, seq, ok := strings.CutLast(mapping.DestinationId, ":")
+				if !ok || session == "" || len(seq) != sessionSeqWidth {
 					return nil, errors.New("invalid mapped message key")
 				}
-				key = "1/" + mapping.DestinationId[:split]
+				key = "1/" + session
 			}
 		case "skill-installations":
 			key = "3/" + record.ID

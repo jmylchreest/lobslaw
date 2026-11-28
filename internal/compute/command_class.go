@@ -102,8 +102,8 @@ func ClassifyCommand(classes map[string]CommandClass, tokens []string) (class Co
 	}
 	// The command as invoked, not its path: /usr/bin/ssh is ssh.
 	name := tokens[0]
-	if i := strings.LastIndexByte(name, '/'); i >= 0 {
-		name = name[i+1:]
+	if _, base, ok := strings.CutLast(name, "/"); ok {
+		name = base
 	}
 	class, found := classes[name]
 	if !found || class.Action == "" {
@@ -165,8 +165,8 @@ func hostFromURL(args []string) string {
 // stripUser removes a user@ prefix. The user is not part of what is
 // being reached — an approval is about the host.
 func stripUser(tok string) string {
-	if i := strings.LastIndexByte(tok, '@'); i >= 0 {
-		return tok[i+1:]
+	if _, host, ok := strings.CutLast(tok, "@"); ok {
+		return host
 	}
 	return tok
 }

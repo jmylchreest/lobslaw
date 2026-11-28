@@ -363,8 +363,8 @@ func skipArchiveRecords(incoming []archive.Record, opts ArchiveImportOptions) ([
 		if mapping, ok := index[key].(*lobslawv1.ArchiveMapping); ok {
 			skip = selected[archiveRecordKey{mapping.Kind, mapping.DestinationId}]
 			if mapping.Kind == "session-messages" {
-				if split := strings.LastIndex(mapping.DestinationId, ":"); split > 0 {
-					skip = selected[archiveRecordKey{"sessions", mapping.DestinationId[:split]}]
+				if session, _, ok := strings.CutLast(mapping.DestinationId, ":"); ok && session != "" {
+					skip = selected[archiveRecordKey{"sessions", session}]
 				}
 			}
 		}

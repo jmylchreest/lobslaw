@@ -116,8 +116,8 @@ func shareReference(ref string) (string, string, error) {
 		return "", "", errors.New("clawhub: expected clawhub:<slug> or clawhub:<name>@<version>")
 	}
 	name, version := tail, ""
-	if at := strings.LastIndexByte(tail, '@'); at >= 0 {
-		name, version = tail[:at], tail[at+1:]
+	if before, after, ok := strings.CutLast(tail, "@"); ok {
+		name, version = before, after
 		if version == "" {
 			return "", "", errors.New("clawhub: empty version")
 		}
