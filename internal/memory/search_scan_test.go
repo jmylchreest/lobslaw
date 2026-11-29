@@ -150,7 +150,7 @@ func TestVectorSearchNormFallback(t *testing.T) {
 	put("with-norm", []float32{3, 4, 0}, 5)
 	put("without-norm", []float32{3, 4, 0}, 0)
 
-	hits, err := vectorSearch(s, []float32{3, 4, 0}, 2, Everyone(), "",
+	hits, err := vectorSearch(t.Context(), s, []float32{3, 4, 0}, 2, Everyone(), "",
 		lobslawv1.Retention_RETENTION_UNSPECIFIED)
 	if err != nil {
 		t.Fatal(err)

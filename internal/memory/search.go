@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -34,8 +35,8 @@ func (h searchHit) Score() float32 { return h.score }
 // unset one matches nothing, so a caller that forgets it gets empty
 // results rather than everyone's memories. Callers that legitimately
 // want the whole store say memory.Everyone().
-func VectorSearch(store *Store, query []float32, limit int, audience Audience, scopeFilter string, retentionFilter lobslawv1.Retention) ([]searchHit, error) {
-	return vectorSearch(store, query, limit, audience, scopeFilter, retentionFilter)
+func VectorSearch(ctx context.Context, store *Store, query []float32, limit int, audience Audience, scopeFilter string, retentionFilter lobslawv1.Retention) ([]searchHit, error) {
+	return vectorSearch(ctx, store, query, limit, audience, scopeFilter, retentionFilter)
 }
 
 // scanUnmarshal decodes VectorRecord bytes into the narrow
@@ -163,7 +164,7 @@ func (e *scanEntry) decode(b []byte) error {
 // need, keeping a bounded top-K of ids; then load the full records for
 // the K survivors. Still O(N × D) — a prefilter that avoids visiting
 // every record is separate work — but only K records decode their text.
-func vectorSearch(store *Store, query []float32, limit int, audience Audience, scopeFilter string, retentionFilter lobslawv1.Retention) ([]searchHit, error) {
+func vectorSearch(ctx context.Context, store *Store, query []float32, limit int, audience Audience, scopeFilter string, retentionFilter lobslawv1.Retention) ([]searchHit, error) {
 	if len(query) == 0 {
 		return nil, errors.New("search query embedding is empty")
 	}
@@ -180,7 +181,14 @@ func vectorSearch(store *Store, query []float32, limit int, audience Audience, s
 	// looks identical to having no memories — so count and warn.
 	var dimMismatch int
 	var entry scanEntry
+	scanned := 0
 	err := store.ForEach(BucketVectorRecords, func(key string, value []byte) error {
+		// An abandoned search stops rather than holding its read transaction to the end; checked in strides to keep the hot loop cheap.
+		if scanned++; scanned%searchCancelCheckInterval == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
 		if err := entry.decode(value); err != nil {
 			return fmt.Errorf("decode vector record %s: %w", key, err)
 		}
@@ -220,15 +228,18 @@ func vectorSearch(store *Store, query []float32, limit int, audience Audience, s
 			"skipped", dimMismatch, "query_dim", len(query))
 	}
 
-	return hydrate(store, top.sorted())
+	return hydrate(ctx, store, top.sorted())
 }
 
 // hydrate loads the full record for each survivor, in score order. A
 // candidate deleted between scan and load is skipped, not an error: the
 // scan holds no lock, so a concurrent Forget or Dream merge is expected.
-func hydrate(store *Store, cands []candidate) ([]searchHit, error) {
+func hydrate(ctx context.Context, store *Store, cands []candidate) ([]searchHit, error) {
 	hits := make([]searchHit, 0, len(cands))
 	for _, c := range cands {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		raw, err := store.Get(BucketVectorRecords, c.key)
 		if err != nil {
 			if errors.Is(err, types.ErrNotFound) {

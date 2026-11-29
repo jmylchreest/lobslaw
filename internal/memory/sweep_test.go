@@ -108,7 +108,7 @@ func TestSweep(t *testing.T) {
 			runtime.ReadMemStats(&before)
 
 			start := time.Now()
-			hits, err := vectorSearch(s, query, 3, Everyone(), "",
+			hits, err := vectorSearch(t.Context(), s, query, 3, Everyone(), "",
 				lobslawv1.Retention_RETENTION_UNSPECIFIED)
 			elapsed := time.Since(start)
 			if err != nil {

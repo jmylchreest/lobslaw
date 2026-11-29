@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -135,5 +136,19 @@ func TestRememberWithoutAnEmbedderStillStores(t *testing.T) {
 	}
 	if len(raft.entries) != 1 || raft.entries[0].GetEpisodicRecord() == nil {
 		t.Error("the episodic record was not written")
+	}
+}
+
+// #476. A caller that has already given up must not submit its write.
+func TestRememberDoesNotSubmitForACancelledCaller(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceStack(t)
+	ctx, cancel := context.WithCancel(ownedCtx())
+	cancel()
+	if _, err := Remember(ctx, svc.raft, nil, 0, &lobslawv1.EpisodicRecord{Id: "abandoned", Event: "never asked for"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Remember after cancellation = %v; want context.Canceled", err)
+	}
+	if _, err := svc.store.Get(BucketEpisodicRecords, "abandoned"); !IsNotFound(err) {
+		t.Fatalf("the abandoned write was committed: %v", err)
 	}
 }

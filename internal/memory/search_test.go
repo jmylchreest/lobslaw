@@ -1,6 +1,8 @@
 package memory
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math"
 	"testing"
@@ -85,7 +87,7 @@ func TestVectorSearchRanksBySimilarity(t *testing.T) {
 	seedVector(t, s, "orthogonal", []float32{0, 1, 0}, "", "")
 	seedVector(t, s, "opposite", []float32{-1, 0, 0}, "", "")
 
-	hits, err := vectorSearch(s, query, 10, Everyone(), "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
+	hits, err := vectorSearch(t.Context(), s, query, 10, Everyone(), "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +114,7 @@ func TestVectorSearchLimit(t *testing.T) {
 		id := "v-" + string(rune('a'+i))
 		seedVector(t, s, id, []float32{float32(i), 1, 0}, "", "")
 	}
-	hits, err := vectorSearch(s, []float32{1, 1, 0}, 5, Everyone(), "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
+	hits, err := vectorSearch(t.Context(), s, []float32{1, 1, 0}, 5, Everyone(), "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +130,7 @@ func TestVectorSearchScopeFilter(t *testing.T) {
 	seedVector(t, s, "private-1", []float32{1, 0, 0}, "private", "episodic")
 	seedVector(t, s, "public-2", []float32{0.9, 0.1, 0}, "public", "episodic")
 
-	hits, err := vectorSearch(s, []float32{1, 0, 0}, 10, Everyone(), "public", lobslawv1.Retention_RETENTION_UNSPECIFIED)
+	hits, err := vectorSearch(t.Context(), s, []float32{1, 0, 0}, 10, Everyone(), "public", lobslawv1.Retention_RETENTION_UNSPECIFIED)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +150,7 @@ func TestVectorSearchRetentionFilter(t *testing.T) {
 	seedVector(t, s, "ep-1", []float32{1, 0, 0}, "", "episodic")
 	seedVector(t, s, "lt-1", []float32{1, 0, 0}, "", "long-term")
 
-	hits, err := vectorSearch(s, []float32{1, 0, 0}, 10, Everyone(), "", lobslawv1.Retention_RETENTION_LONG_TERM)
+	hits, err := vectorSearch(t.Context(), s, []float32{1, 0, 0}, 10, Everyone(), "", lobslawv1.Retention_RETENTION_LONG_TERM)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +165,7 @@ func TestVectorSearchSkipsDimensionMismatch(t *testing.T) {
 	seedVector(t, s, "dim3", []float32{1, 0, 0}, "", "")
 	seedVector(t, s, "dim4", []float32{1, 0, 0, 0}, "", "")
 
-	hits, err := vectorSearch(s, []float32{1, 0, 0}, 10, Everyone(), "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
+	hits, err := vectorSearch(t.Context(), s, []float32{1, 0, 0}, 10, Everyone(), "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +177,7 @@ func TestVectorSearchSkipsDimensionMismatch(t *testing.T) {
 func TestVectorSearchEmptyQueryRejected(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if _, err := vectorSearch(s, nil, 10, Everyone(), "", lobslawv1.Retention_RETENTION_UNSPECIFIED); err == nil {
+	if _, err := vectorSearch(t.Context(), s, nil, 10, Everyone(), "", lobslawv1.Retention_RETENTION_UNSPECIFIED); err == nil {
 		t.Error("empty query should error")
 	}
 }
@@ -183,7 +185,26 @@ func TestVectorSearchEmptyQueryRejected(t *testing.T) {
 func TestVectorSearchZeroNormQueryRejected(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if _, err := vectorSearch(s, []float32{0, 0, 0}, 10, Everyone(), "", lobslawv1.Retention_RETENTION_UNSPECIFIED); err == nil {
+	if _, err := vectorSearch(t.Context(), s, []float32{0, 0, 0}, 10, Everyone(), "", lobslawv1.Retention_RETENTION_UNSPECIFIED); err == nil {
 		t.Error("zero-norm query should error")
+	}
+}
+
+// #476. An abandoned search stops, whether the cancellation lands during the scan or before hydration.
+func TestVectorSearchStopsWhenTheCallerGivesUp(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{3, 3 * searchCancelCheckInterval} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			t.Parallel()
+			s, _ := newTestStore(t)
+			for i := range n {
+				seedVector(t, s, fmt.Sprintf("v%04d", i), []float32{1, float32(i), 0}, "", "")
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			if hits, err := vectorSearch(ctx, s, []float32{1, 0, 0}, 10, Everyone(), "", lobslawv1.Retention_RETENTION_UNSPECIFIED); !errors.Is(err, context.Canceled) {
+				t.Fatalf("search after cancellation returned %d hits, err %v; want context.Canceled", len(hits), err)
+			}
+		})
 	}
 }

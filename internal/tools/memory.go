@@ -259,7 +259,7 @@ func runSemanticSearch(ctx context.Context, store *memory.Store, embedder comput
 		payload, _, serr := compute.RunSubstringSearch(store, audience, query, tagFilter, limit)
 		return annotateEmbeddingFailure(payload, err), 0, serr
 	}
-	hits, err := memory.VectorSearch(store, vec, limit*2,
+	hits, err := memory.VectorSearch(ctx, store, vec, limit*2,
 		audience, "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
 	if err != nil {
 		payload, _, serr := compute.RunSubstringSearch(store, audience, query, tagFilter, limit)
