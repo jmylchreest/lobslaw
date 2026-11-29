@@ -217,7 +217,7 @@ Every builtin that takes a filesystem path asks the same three questions, in thi
 2. **hardline floor** — `policy.CheckPath`. Three verdicts: allow, **confirm**, deny. No configuration reaches it.
 3. **`policy.d/<tool>.toml`** — may *this tool* touch it? Narrowing only.
 
-`read_file`, `write_file`, `edit_file` and the local side of `remote_scp` then open the file through the directory handle of the mount that authorised it (`os.Root`, opened on first use). A symlink that leads out of the mount is refused as `path_escape`; a relative one that stays inside still works. An absolute symlink is refused even when it points inside the mount, so use relative links in mounts.
+`read_file`, `write_file`, `edit_file` and the local side of `remote_scp` then open the file through the directory handle of the mount that authorised it (`os.Root`, opened when the mount is registered at startup; if the directory cannot be opened then, file tools refuse that mount until the node restarts). A symlink that leads out of the mount is refused as `path_escape`; a relative one that stays inside still works. An absolute symlink is refused even when it points inside the mount, so use relative links in mounts.
 
 Step 1 grants, step 2 refuses, step 3 subtracts. That `policy.d` can never widen is load-bearing rather than stylistic — see [the sandbox notes](https://github.com/jmylchreest/lobslaw/blob/main/docs/dev/SANDBOX.md).
 

@@ -93,7 +93,7 @@ func (m MountMode) String() string {
 type MountResolver struct {
 	mu     sync.RWMutex
 	mounts map[string]mountEntry
-	// roots holds each mount's directory handle, opened once and reused so a later symlink swap in the root path is not followed.
+	// roots holds each mount's directory handle, opened at Register so a later symlink swap in the root path is not followed.
 	roots map[string]*os.Root
 }
 
@@ -101,6 +101,7 @@ type mountEntry struct {
 	root     string
 	mode     MountMode
 	excludes []string
+	openErr  error // why the root handle could not be opened at Register; file access fails closed
 }
 
 // NewMountResolver returns an empty resolver. Populate via Register.
@@ -120,11 +121,20 @@ func (r *MountResolver) Register(label, root string, mode MountMode, excludes []
 		// Dropped, not closed: targets still using it keep it open, and os.Root closes itself when collected.
 		delete(r.roots, label)
 	}
-	r.mounts[label] = mountEntry{
+	entry := mountEntry{
 		root:     filepath.Clean(root),
 		mode:     mode,
 		excludes: excludes,
 	}
+	// Anchored now, during trusted setup, so nothing between registration and first use can re-point it.
+	if r.roots[label] == nil {
+		if h, err := os.OpenRoot(entry.root); err != nil {
+			entry.openErr = err
+		} else {
+			r.roots[label] = h
+		}
+	}
+	r.mounts[label] = entry
 }
 
 // Resolve translates a user-supplied path into a validated absolute
@@ -391,7 +401,7 @@ func relOrDot(sub string) string {
 	return sub
 }
 
-// rootHandleLocked returns the mount's directory handle, opening it on first use; r.mu must be held for writing.
+// rootHandleLocked returns the handle opened when the mount was registered; r.mu must be held.
 func (r *MountResolver) rootHandleLocked(label string) (*os.Root, error) {
 	if h := r.roots[label]; h != nil {
 		return h, nil
@@ -400,12 +410,7 @@ func (r *MountResolver) rootHandleLocked(label string) (*os.Root, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrMountNotFound, label)
 	}
-	h, err := os.OpenRoot(entry.root)
-	if err != nil {
-		return nil, err
-	}
-	r.roots[label] = h
-	return h, nil
+	return nil, fmt.Errorf("mount %q: root %s could not be opened at registration: %w", label, entry.root, entry.openErr)
 }
 
 // FileTarget is a resolved path opened through the mount that authorised it (#437).
@@ -421,8 +426,8 @@ func (r *MountResolver) ResolveTarget(p string, need MountMode) (FileTarget, err
 		return FileTarget{}, errors.New("mount: path is empty")
 	}
 	// One lock, so the handle comes from the same mount that authorised the path.
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	label, rel, full, err := r.resolveLocked(p, need)
 	if err != nil {
 		return FileTarget{}, err

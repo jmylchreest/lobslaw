@@ -371,3 +371,48 @@ func TestReplacingAMountKeepsResolvedTargetsUsable(t *testing.T) {
 		t.Fatalf("new resolve after replacement = %v, want ErrModeDenied from the read-only mount", err)
 	}
 }
+
+// Review on #509: the root is pinned at registration, so re-pointing it before the first file access is not followed.
+func TestMountRootIsAnchoredAtRegistration(t *testing.T) {
+	base, other := t.TempDir(), t.TempDir()
+	for dir, body := range map[string]string{base: "original", other: "swapped"} {
+		if err := os.WriteFile(filepath.Join(dir, "note.txt"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(t.TempDir(), "mount")
+	if err := os.Symlink(base, link); err != nil {
+		t.Fatal(err)
+	}
+	withMounts(t, map[string]string{"workspace": link})
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, link); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := readFileBuiltin(t.Context(), map[string]string{"path": "workspace/note.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(out); strings.Contains(got, "swapped") || !strings.Contains(got, "original") {
+		t.Fatalf("first read after re-pointing the root = %s; want the directory registered", got)
+	}
+}
+
+// A root that cannot be opened at registration fails closed, even if it appears later.
+func TestMountRootUnopenableAtRegistrationFailsClosed(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "later")
+	r := NewMountResolver()
+	r.Register("workspace", root, MountMode{Read: true, Write: true}, nil)
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ResolveTarget("workspace/a.txt", MountMode{Write: true}); err == nil || !strings.Contains(err.Error(), "could not be opened at registration") {
+		t.Fatalf("resolve on a root missing at registration = %v; want a fail-closed error", err)
+	}
+	r.Register("workspace", root, MountMode{Read: true, Write: true}, nil)
+	if _, err := r.ResolveTarget("workspace/a.txt", MountMode{Write: true}); err != nil {
+		t.Fatalf("re-registering did not retry the open: %v", err)
+	}
+}
