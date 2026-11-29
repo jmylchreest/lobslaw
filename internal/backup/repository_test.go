@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -178,11 +179,19 @@ func TestRepositoryServesSchema1GenerationsAndRefusesUnsupportedOnes(t *testing.
 					Records:  []archive.Record{{Kind: "documents", ID: "v", Data: []byte(`{"id":"v"}`)}},
 				}
 				writeLegacyGeneration(t, repo, snapshot, identity.Recipient(), c.version)
-				if _, err := repo.Read("unsupported", identity); err == nil {
+				_, readErr := repo.Read("unsupported", identity)
+				if readErr == nil {
 					t.Fatalf("schema %d generation accepted", c.version)
 				}
-				if _, err := repo.List(); err == nil {
+				_, listErr := repo.List()
+				if listErr == nil {
 					t.Fatalf("schema %d generation did not fail listing", c.version)
+				}
+				for _, err := range []error{readErr, listErr} {
+					unsupported, ok := errors.AsType[*archive.UnsupportedSchemaError](err)
+					if !ok || unsupported.Version != c.version || !strings.Contains(err.Error(), fmt.Sprintf("schemas %d to %d", archive.MinSchemaVersion, archive.SchemaVersion)) {
+						t.Errorf("error %v does not name schema %d and the supported range", err, c.version)
+					}
 				}
 			})
 		}
