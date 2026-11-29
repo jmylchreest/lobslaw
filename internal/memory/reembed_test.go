@@ -339,3 +339,35 @@ func TestReembedGivesConsolidationsAVector(t *testing.T) {
 		t.Errorf("source_ids = %v, want both sources", v.SourceIds)
 	}
 }
+
+// A re-embedded consolidation must not keep the old vector's norm, or every similarity against it is scaled wrongly.
+func TestReembedRecomputesTheNorm(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceStack(t)
+	svc.SetEmbedder(stubEmbedder{model: "new-model"}) // returns [1 0 0 0]
+	old := &lobslawv1.VectorRecord{
+		Id: "dream-1", Text: "a summary", SourceIds: []string{"e1", "e2"}, Embedding: []float32{3, 4, 0, 0}, Norm: 5, EmbeddingModel: "old-model",
+		Owner: "user:alice", Visibility: lobslawv1.Visibility_VISIBILITY_PRIVATE,
+	}
+	raw, err := proto.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.store.Put(BucketVectorRecords, old.Id, raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Reembed(context.Background(), &lobslawv1.ReembedRequest{}); err != nil {
+		t.Fatalf("Reembed: %v", err)
+	}
+	got, err := svc.store.Get(BucketVectorRecords, old.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v lobslawv1.VectorRecord
+	if err := proto.Unmarshal(got, &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.Norm != norm(v.Embedding) || v.Norm != 1 {
+		t.Fatalf("norm = %v for embedding %v; the old vector's norm survived", v.Norm, v.Embedding)
+	}
+}

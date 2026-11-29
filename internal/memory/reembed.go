@@ -184,6 +184,8 @@ func (s *Service) Reembed(ctx context.Context, req *lobslawv1.ReembedRequest) (*
 		// consolidation over private records is as private as they are.
 		v.Embedding = vec
 		v.EmbeddingModel = model
+		// The cached norm belongs to the old vector; zero makes the FSM derive it from the new one.
+		v.Norm = 0
 		if err := s.apply(&lobslawv1.LogEntry{
 			Op:      lobslawv1.LogOp_LOG_OP_PUT,
 			Id:      v.Id,
