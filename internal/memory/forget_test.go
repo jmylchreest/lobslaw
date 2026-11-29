@@ -7,6 +7,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -58,6 +59,149 @@ func TestForgetBySubstring(t *testing.T) {
 	}
 	if _, err := svc.Recall(ctx, &lobslawv1.RecallRequest{Id: "v-3"}); err == nil {
 		t.Error("v-3 should have been forgotten")
+	}
+}
+
+func TestForgetByQueryAfterDreamMerge(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		pending bool
+	}{
+		{name: "indexed"},
+		{name: "pending embedding", pending: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			svc := newOutboxServiceStack(t)
+			ctx := t.Context()
+			const query = "medical summary"
+			merged := mergeMemoryForForget(t, svc, tc.pending)
+			mergedID := merged.Id
+			search := &lobslawv1.SearchRequest{Embedding: []float32{1, 0, 0, 0}}
+			before, err := svc.Search(ctx, search)
+			if err != nil {
+				t.Fatal(err)
+			}
+			forgottenIDs := []string{mergedID, "derived", "derived-vector"}
+			if tc.pending {
+				if len(before.Hits) != 0 || readOutbox(t, svc.store, mergedID).RecordId != mergedID {
+					t.Fatal("merged memory should be queued without a vector")
+				}
+			} else {
+				if len(before.Hits) != 1 || before.Hits[0].Text != merged.Context {
+					t.Fatalf("merged memory should be searchable: %v", before)
+				}
+				forgottenIDs = append(forgottenIDs, before.Hits[0].Id)
+			}
+
+			// Derived text does not match the query, and partial provenance must still trigger the sweep.
+			for _, rec := range []*lobslawv1.EpisodicRecord{
+				{Id: "derived", Event: "later recollection", SourceIds: []string{mergedID, "survivor"}},
+				{Id: "survivor", Event: "grocery list"},
+			} {
+				rec.Owner = "user:alice"
+				if _, err := Remember(ctx, svc.raft, nil, 0, rec); err != nil {
+					t.Fatal(err)
+				}
+			}
+			derived := &lobslawv1.VectorRecord{Id: "derived-vector", Text: "later recollection", SourceIds: []string{mergedID}}
+			if !tc.pending {
+				derived.Embedding = search.Embedding
+			}
+			if _, err := svc.Store(ctx, &lobslawv1.StoreRequest{Record: derived}); err != nil {
+				t.Fatal(err)
+			}
+			resp, err := svc.Forget(ctx, &lobslawv1.ForgetRequest{Query: query})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.RecordsRemoved == 0 || resp.ConsolidationsReforged != 2 {
+				t.Errorf("Forget = %v; want direct matches and two derived records swept", resp)
+			}
+			for _, id := range forgottenIDs {
+				for _, bucket := range []string{BucketEpisodicRecords, BucketVectorRecords, BucketEmbedOutbox} {
+					if _, err := svc.store.Get(bucket, id); !IsNotFound(err) {
+						t.Errorf("forgotten %s/%s remains: %v", bucket, id, err)
+					}
+				}
+			}
+			after, err := svc.Search(ctx, search)
+			if err != nil || len(after.GetHits()) != 0 {
+				t.Errorf("forgotten memories still searchable: %v, err = %v", after, err)
+			}
+			if _, err := svc.store.Get(BucketEpisodicRecords, "survivor"); err != nil {
+				t.Errorf("unmatched source should survive: %v", err)
+			}
+			requireOutboxStats(t, svc.store, 1, 0)
+		})
+	}
+}
+
+func mergeMemoryForForget(t *testing.T, svc *Service, pending bool) *lobslawv1.EpisodicRecord {
+	t.Helper()
+	ctx := t.Context()
+	embedder := stubEmbedder{model: "stub"}
+	for _, rec := range []*lobslawv1.EpisodicRecord{
+		{Id: "a", Event: "visited the doctor"},
+		{Id: "b", Event: "attended an appointment"},
+	} {
+		rec.Owner = "user:alice"
+		rec.Retention = lobslawv1.Retention_RETENTION_LONG_TERM
+		if _, err := Remember(ctx, svc.raft, embedder, 0, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	adj := &stubAdjudicator{verdict: &Adjudication{Verdict: VerdictMerge, Consolidated: "private medical summary"}}
+	d := mergeRunner(t, svc, adj)
+	if pending {
+		d.embedder = nil
+	}
+	out, err := d.mergePhase(ctx, fixedNow())
+	if err != nil || out.Merged != 1 {
+		t.Fatalf("Dream merge = %+v, err = %v; want one merge", out, err)
+	}
+	for _, id := range []string{"a", "b"} {
+		if _, err := svc.store.Get(BucketEpisodicRecords, id); !IsNotFound(err) {
+			t.Fatalf("source %q survived Dream: %v", id, err)
+		}
+	}
+	log, err := ListConsolidations(svc.store, ConsolidationQuery{})
+	if err != nil || len(log) != 1 {
+		t.Fatalf("consolidation log = %v, err = %v; want one merge", log, err)
+	}
+	mergedID := log[0].ResultId
+	raw, err := svc.store.Get(BucketEpisodicRecords, mergedID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var merged lobslawv1.EpisodicRecord
+	if err := proto.Unmarshal(raw, &merged); err != nil {
+		t.Fatal(err)
+	}
+	if len(merged.SourceIds) != 2 || merged.Event != adj.verdict.Consolidated {
+		t.Fatalf("merged memory lost text or provenance: %v", &merged)
+	}
+	return &merged
+}
+
+func TestForgetByQueryMatchesConsolidatedVector(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceStack(t)
+	ctx := t.Context()
+	if _, err := svc.Store(ctx, &lobslawv1.StoreRequest{Record: &lobslawv1.VectorRecord{Id: "summary", Text: "medical summary", Embedding: []float32{1}, SourceIds: []string{"deleted-source"}}}); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := svc.Forget(ctx, &lobslawv1.ForgetRequest{Query: "medical"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.RecordsRemoved != 1 {
+		t.Errorf("direct = %d, want 1", resp.RecordsRemoved)
+	}
+	if _, err := svc.store.Get(BucketVectorRecords, "summary"); !IsNotFound(err) {
+		t.Errorf("matching consolidated vector remains: %v", err)
 	}
 }
 
