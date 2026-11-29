@@ -350,3 +350,24 @@ func TestRemoteSCPLocalEscapeIsPathEscape(t *testing.T) {
 		t.Fatal("download wrote outside the mount")
 	}
 }
+
+// A target resolved before its mount is replaced keeps the old mount's handle open (review on #509).
+func TestReplacingAMountKeepsResolvedTargetsUsable(t *testing.T) {
+	oldRoot, newRoot := t.TempDir(), t.TempDir()
+	r := NewMountResolver()
+	r.Register("workspace", oldRoot, MountMode{Read: true, Write: true}, nil)
+	target, err := r.ResolveTarget("workspace/a.txt", MountMode{Write: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Register("workspace", newRoot, MountMode{Read: true}, nil)
+	if err := target.WriteFile([]byte("x"), 0o600); err != nil {
+		t.Fatalf("write through a target resolved before the replacement: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(oldRoot, "a.txt")); err != nil {
+		t.Fatalf("write did not land in the mount that authorised it: %v", err)
+	}
+	if _, err := r.ResolveTarget("workspace/a.txt", MountMode{Write: true}); !errors.Is(err, ErrModeDenied) {
+		t.Fatalf("new resolve after replacement = %v, want ErrModeDenied from the read-only mount", err)
+	}
+}

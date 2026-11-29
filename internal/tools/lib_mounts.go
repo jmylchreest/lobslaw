@@ -117,10 +117,8 @@ func (r *MountResolver) Register(label, root string, mode MountMode, excludes []
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if old, ok := r.mounts[label]; ok && old.root != filepath.Clean(root) {
-		if h := r.roots[label]; h != nil {
-			_ = h.Close()
-			delete(r.roots, label)
-		}
+		// Dropped, not closed: targets still using it keep it open, and os.Root closes itself when collected.
+		delete(r.roots, label)
 	}
 	r.mounts[label] = mountEntry{
 		root:     filepath.Clean(root),
@@ -393,10 +391,8 @@ func relOrDot(sub string) string {
 	return sub
 }
 
-// rootHandle returns the mount's directory handle, opening it on first use.
-func (r *MountResolver) rootHandle(label string) (*os.Root, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+// rootHandleLocked returns the mount's directory handle, opening it on first use; r.mu must be held for writing.
+func (r *MountResolver) rootHandleLocked(label string) (*os.Root, error) {
 	if h := r.roots[label]; h != nil {
 		return h, nil
 	}
@@ -424,13 +420,14 @@ func (r *MountResolver) ResolveTarget(p string, need MountMode) (FileTarget, err
 	if p == "" {
 		return FileTarget{}, errors.New("mount: path is empty")
 	}
-	r.mu.RLock()
+	// One lock, so the handle comes from the same mount that authorised the path.
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	label, rel, full, err := r.resolveLocked(p, need)
-	r.mu.RUnlock()
 	if err != nil {
 		return FileTarget{}, err
 	}
-	h, err := r.rootHandle(label)
+	h, err := r.rootHandleLocked(label)
 	if err != nil {
 		return FileTarget{}, err
 	}
