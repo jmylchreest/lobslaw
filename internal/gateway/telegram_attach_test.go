@@ -409,3 +409,51 @@ func TestTelegramAttachmentUsesTurnDeadline(t *testing.T) {
 		})
 	}
 }
+
+// foldRunner records every turn's message.
+type foldRunner struct {
+	mu       sync.Mutex
+	messages []string
+}
+
+func (r *foldRunner) Run(_ context.Context, req turn.Request) (*turn.Response, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.messages = append(r.messages, req.Message)
+	return &turn.Response{Reply: "ok"}, nil
+}
+
+func (r *foldRunner) Resume(ctx context.Context, req turn.Request, _ []turn.Message) (*turn.Response, error) {
+	return r.Run(ctx, req)
+}
+
+// #455. A photo sent while a turn is still collecting under debounce must get a turn of its own; the queue merges text only, so folding it loses the image.
+func TestTelegramMediaIsNotFoldedIntoACollectingTurn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := attachHandler(t, "https://telegram.invalid")
+		runner := &foldRunner{}
+		h.runner = runner
+		h.gate = NewTurnGate(QueueDebounce, 500*time.Millisecond, nil)
+		h.cfg.UnknownUserScope = "default"
+		h.cfg.TypingInterval, h.cfg.InterimTimeout = -1, -1
+		h.client.Transport = telegramAttachmentTransport(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"ok":true}`)), Header: make(http.Header)}, nil
+		})
+		ctx := t.Context()
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			h.handleMessage(ctx, &tgMessage{MessageID: 1, Chat: tgChat{ID: 42}, From: &tgUser{ID: 42}, Text: "what is in this picture?"})
+		})
+		// The text message is now waiting in its fold window; the photo arrives inside it.
+		synctest.Wait()
+		wg.Go(func() {
+			h.handleMessage(ctx, &tgMessage{MessageID: 2, Chat: tgChat{ID: 42}, From: &tgUser{ID: 42}, Caption: "this one", Photo: []tgPhotoSize{{FileID: "photo-1", Width: 10, Height: 10}}})
+		})
+		wg.Wait()
+		runner.mu.Lock()
+		defer runner.mu.Unlock()
+		if len(runner.messages) != 2 {
+			t.Fatalf("turns run = %q; the photo was folded into the text turn and its image lost", runner.messages)
+		}
+	})
+}
