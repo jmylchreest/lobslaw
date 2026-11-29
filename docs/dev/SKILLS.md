@@ -24,7 +24,7 @@ handler_sha256: 9f86d0…  # hex SHA-256 of handler.py; required when signed
 storage:
   - label: shared
     mode: read         # default; or: write
-network: []            # declared allow-list (enforcement = Phase 8 future)
+network: []            # non-empty allow-list requires network_isolation: true
 params_schema:
   type: object
   properties:
@@ -41,6 +41,7 @@ Parse rejects manifests that violate any of:
 - **Handler** resolves to a file inside the manifest directory (blocks `../` traversal in operator-authored files). The file must exist — a manifest pointing at a missing handler fails Parse, not first invocation.
 - **handler_sha256**, when present, must match the handler's actual contents. Checked under every signing policy including `off`: the digest is a claim the manifest makes about itself, and a mismatch is tampering regardless of whether provenance was demanded. Re-checked immediately before exec — see [Manifest signing](#manifest-signing).
 - **Storage** entries: non-empty label, mode in `{read, write}` (default: read). Raw paths are never accepted — operators wire a storage mount first.
+- **Network** hosts require top-level `network_isolation: true`. With isolation false or unset, parse refuses the list: `HTTP_PROXY` is advisory and a subprocess can ignore it. An empty or omitted `network` remains valid without isolation; it does not guarantee the subprocess is offline.
 
 ---
 
@@ -53,7 +54,8 @@ flowchart LR
   mount["storage mount label: skills"]
   root["/srv/mnt/skills/"]
   scan["Registry.Scan(root)"]
-  parse["Parse(dir)"]
+  parse["Parse(dir): validate manifest<br/>network hosts require isolation"]
+  reject["Refuse invalid manifest"]
   put["Registry.Put"]
   win["byName: map[name]*Skill<br/>(highest semver wins)"]
   watch["Registry.Watch via<br/>storage.Manager.Watch"]
@@ -62,7 +64,8 @@ flowchart LR
   mount -->|Resolve| root
   root --> scan
   scan --> parse
-  parse --> put
+  parse -->|valid| put
+  parse -->|invalid| reject
   put --> win
   root --> watch
   watch --> reload
@@ -154,12 +157,12 @@ echo "{\"reply\": \"got $params\"}"
 
 ## Security model
 
-**Access control sits in the sandbox, not the invoker.** Today's invoker pipes JSON into a subprocess under the inherited security context; the next layer — integration with `internal/sandbox` — wraps the runner in a per-invocation `sandbox.Policy` computed from the manifest:
+**Access control sits in the sandbox, not the invoker.** The invoker wraps the runner in a per-invocation `sandbox.Policy` computed from the manifest:
 
-1. **Base** — no network, no filesystem outside handler dir + the runtime interpreter's path, seccomp allowlist from `DefaultSeccompPolicy` (same as tools), namespaces (CLONE_NEWNET, CLONE_NEWUSER, etc.), NoNewPrivs.
+1. **Base** — filesystem grants for the handler directory, runtime paths and scratch space; the `DefaultSeccompPolicy` deny-list (same as tools); user, PID, IPC and UTS namespaces; NoNewPrivs. Network isolation is opt-in, and required when network hosts are declared.
 2. **Manifest-declared storage** — each `storage: [{label, mode}]` entry resolves via `Manager.Resolve` and adds that absolute path to Landlock's `AllowedPaths` (with `ReadOnlyPaths` for `mode: read`). A skill declaring `storage: [{label: shared, mode: read}]` can `open(O_RDONLY)` anything under the resolved path and nothing else.
 3. **Runtime executable** — `python3` / `bash` paths are added to the exec allowlist.
-4. **Network** — declared `network: [host:port]` entries. No enforcement today; nftables or eBPF integration is a Phase 11 item.
+4. **Network** — non-empty `network: [host:port]` entries require `network_isolation: true` at parse. The invoker enables a network namespace and nftables filtering; the skill reaches smokescreen through the configured UDS, where its `skill/<name>` host ACL applies. Without isolation, proxy environment variables would be advisory. Landlock restricts filesystem access only. See [sandbox limits](SANDBOX.md#what-the-sandbox-doesnt-cover).
 
 **Raw paths are rejected in manifests.** Skill authors can't write `path: /etc/shadow` or `path: ../../secrets`. Labels only. An operator who wants a skill to read an arbitrary host path wires a `type: local` storage mount pointing there first — same Raft-replicated audit trail as every other mount.
 

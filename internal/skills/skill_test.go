@@ -91,6 +91,50 @@ func TestParseDefaultsAMissingVersionWithoutTouchingTheFile(t *testing.T) {
 	}
 }
 
+func TestParseNetworkRequiresIsolation(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		extra     string
+		wantError bool
+	}{
+		{name: "hosts with isolation", extra: "network: [api.example.com]\nnetwork_isolation: true\n"},
+		{name: "hosts with isolation disabled", extra: "network: [api.example.com]\nnetwork_isolation: false\n", wantError: true},
+		{name: "hosts with isolation unset", extra: "network: [api.example.com]\n", wantError: true},
+		{name: "no network declared"},
+		{name: "empty network without isolation", extra: "network: []\nnetwork_isolation: false\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeHandler(t, dir, "h.sh", "#!/bin/sh\n")
+			writeManifest(t, dir, "name: network-check\nruntime: bash\nhandler: h.sh\n"+tt.extra)
+			skill, err := Parse(dir)
+			if tt.wantError {
+				if err == nil {
+					t.Fatal("an advisory network allowlist loaded without isolation")
+				}
+				if skill != nil {
+					t.Error("a refused manifest returned a skill")
+				}
+				for _, want := range []string{"manifest.network", "network_isolation", "advisory", "HTTP_PROXY", "ignored", "not enforced", filepath.Join(dir, "manifest.yaml")} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("error %q does not name %q", err, want)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("a valid network declaration was refused: %v", err)
+			}
+			if strings.Contains(tt.extra, "api.example.com") && (len(skill.Manifest.Network) != 1 || skill.Manifest.Network[0] != "api.example.com" || !skill.Manifest.NetworkIsolation) {
+				t.Errorf("network declaration was not retained: %+v", skill.Manifest)
+			}
+		})
+	}
+}
+
 func TestParseRequiresAbsDir(t *testing.T) {
 	t.Parallel()
 	_, err := Parse("relative/dir")

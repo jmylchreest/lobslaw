@@ -12,7 +12,7 @@ A sandboxed tool runs with **layered defences**, each a separate kernel mechanis
 3. **Policy validation** — `Policy.Validate` rejects relative paths, read-only-outside-allowed, negative quotas. Wired.
 4. **`NoNewPrivs` + Landlock filesystem LSM + seccomp BPF deny-list** — layered enforcement via the `lobslaw sandbox-exec` reexec helper. **Wired (Phase 4.5.5).**
 5. **cgroup v2 CPU/memory limits** — deferred; `WaitDelay` already bounds wall-clock.
-6. **nftables egress control** — deferred; `CLONE_NEWNET` already isolates network by default.
+6. **nftables egress control** — wired for skills declaring `network_isolation: true`; drops non-loopback traffic inside the subprocess's own network namespace.
 
 Every layer composes with every other; none replaces any of the others.
 
@@ -43,7 +43,87 @@ Concrete attacks we want to stop, and which layer stops them:
 
 ---
 
+## Which mechanism covers which concern
+
+The parent creates the requested namespaces through `Cloneflags` and supplies
+the proxy environment. The reexec helper (`internal/sandbox/install_linux.go`)
+then installs the requested kernel restrictions before executing the tool:
+
+| # | Concern | Mechanism | Limit / role |
+|---|---|---|---|
+| 1 | Privilege escalation across `execve` | `PR_SET_NO_NEW_PRIVS` | Prerequisite for Landlock; prevents gaining privileges through exec |
+| 2 | Readable / writable paths | Landlock `RestrictPaths`, per-mount bits | `mountModeAccessFS` preserves r/w/x, so `rx` cannot grant write |
+| 3 | Executable paths | Landlock `AccessFSExecute` | Controls `execve` by path; interpreter evaluation is outside this model |
+| 4 | Egress from isolated skills | Network namespace + nftables drop-all-but-loopback | Proxy reached through a Unix-domain socket (UDS); no direct route out under the default policy |
+| 5 | Egress from non-isolated subprocesses | `HTTP_PROXY` / `HTTPS_PROXY` environment → smokescreen | Advisory: a subprocess can ignore the variables |
+| 6 | Allowed hostnames | Smokescreen ACL for `skill/<name>` or `mcp/<name>` | Requires traffic to pass through the proxy |
+| 7 | Syscalls | Seccomp BPF deny-list | Denied calls return `-EPERM`, not `SIGSYS` |
+
+**Install ordering is load-bearing:** NoNewPrivs → Landlock → nftables →
+seccomp → `execve`. NoNewPrivs is required for Landlock. Landlock comes before
+nftables so its filesystem policy also covers the `nft` binary. nftables comes
+before seccomp so `nft` can still use netlink and `setsockopt`. Seccomp is last
+so a tightened deny-list cannot block Landlock's own syscalls or filter setup.
+The network rules run only inside the subprocess's network namespace, never
+the host namespace containing lobslaw and smokescreen.
+
+In-process lobslaw HTTP clients use `egress.For(role)`: the proxy is their
+transport, rather than an optional environment setting. The `forbidigo` lint
+rule blocks direct HTTP client construction outside `internal/egress`. That
+path is enforced and is separate from subprocesses that can ignore a proxy.
+A skill manifest with non-empty `network` must set top-level
+`network_isolation: true`; parsing refuses an advisory allowlist otherwise.
+Isolation reaches the proxy through the configured UDS. Runtimes whose HTTP
+libraries cannot use `unix://` proxy URLs need an adapter; isolation does not
+make those libraries support the transport.
+
 ## What the sandbox doesn't cover
+
+### Interpreter-level execution within readable paths
+
+Landlock's `AccessFSExecute` restricts which paths can be `execve`'d. It does
+not restrict an allowed interpreter evaluating readable content: Python's
+`exec(open(path).read())`, or bash reading a script, does not execute that
+content's path through `execve`. Skills have read+exec on their handler
+directory by construction. Any content the interpreter can read can become
+code within that interpreter, including content on a mount without `x`.
+
+### Network restrictions beyond Landlock
+
+`landlock.V5.BestEffort().RestrictPaths(...)` uses only Landlock's filesystem
+half. **Landlock restricts no egress here.** Adding `RestrictNet` would permit
+TCP ports, not destination addresses: permitting the proxy's ephemeral
+loopback port would permit that port on any host. An isolated skill instead
+uses a UDS, leaving no proxy TCP connection for Landlock to restrict.
+
+Landlock network rules do not cover UDP or raw sockets. Any future Landlock-net
+work would still leave those outside its scope. The separate network namespace
+and nftables policy can block non-loopback packets, including UDP; an explicit
+DNS allowance is a packet-level exception, not a hostname ACL on DNS queries.
+Non-isolated subprocesses can ignore `HTTP_PROXY` and connect directly. Loading
+a skill without a `network` list remains allowed and does not imply it is offline.
+
+### Best-effort degradation
+
+Landlock installation uses `.BestEffort()`: older kernels enforce only the
+filesystem rights their ABI supports. Without Landlock, the call silently
+becomes a no-op and adds no filesystem restriction; the subprocess retains
+the filesystem access available to its user and namespaces. Other requested
+layers, such as seccomp, NoNewPrivs and network isolation, remain independent
+and do not replace the missing filesystem policy.
+
+`Probe()` reports host capabilities at boot, not which restrictions applied
+to each invocation. There is currently no per-invocation enforcement report
+or `[sandbox] require` switch. This best-effort behaviour does not extend to
+a configured nftables filter failing installation: that error aborts execution.
+
+### CPU and memory limits
+
+`Policy.Validate` rejects negative `CPUQuota` and `MemoryLimitMB`, but applying
+a policy does not create a cgroup, write `cpu.max` / `memory.max`, or attach
+the subprocess. These values impose no CPU or memory limit. The cgroup v2
+installer remains deliberately [deferred](../../DEFERRED.md#cgroup-v2-install-cpu--memory-limits).
+Cancellation and `WaitDelay` do not substitute for CPU or memory quotas.
 
 ### Prompt injection / tool-call legitimacy
 
@@ -117,12 +197,15 @@ sequenceDiagram
   Helper->>Helper: Decode policy from env,<br/>unset LOBSLAW_SANDBOX_POLICY
   Helper->>Kernel: prctl(PR_SET_NO_NEW_PRIVS, 1)
   Helper->>Kernel: landlock_create_ruleset + add_rule + restrict_self
+  opt network filtering requested
+    Helper->>Kernel: installNetfilter: nftables rules in child netns
+  end
   Helper->>Kernel: seccomp(SET_MODE_FILTER, TSYNC, &bpf)
   Helper->>Target: execve(/real/tool, args, env)
-  Note over Target: Tool runs with all<br/>kernel enforcement active
+  Note over Target: Tool runs with supported,<br/>requested kernel enforcement
 ```
 
-`lobslaw sandbox-exec` is a hidden subcommand of the main binary. `sandbox.Apply` rewrites any `exec.Cmd` whose Policy carries an enforcement field (NoNewPrivs, AllowedPaths, or Seccomp.Deny) to invoke `/proc/self/exe sandbox-exec --` followed by the original target path + argv. The child reads the serialised policy from `$LOBSLAW_SANDBOX_POLICY`, performs the three installs, unsets the env var so the target doesn't inherit it, then `execve`'s the actual tool. No separate binary to ship.
+`lobslaw sandbox-exec` is a hidden subcommand of the main binary. `sandbox.Apply` rewrites any `exec.Cmd` whose Policy carries an enforcement field (NoNewPrivs, AllowedPaths, or Seccomp.Deny) to invoke `/proc/self/exe sandbox-exec --` followed by the original target path + argv. The child reads the serialised policy from `$LOBSLAW_SANDBOX_POLICY`, performs the requested installs, unsets the env var so the target doesn't inherit it, then `execve`'s the actual tool. No separate binary to ship.
 
 **Namespaces stay separate:** `Apply` applies CLONE_NEW* via `SysProcAttr.Cloneflags` directly — the helper isn't involved. Policies that only ask for namespaces (e.g. for lightweight tests) don't pay reexec cost. The helper rewrite is gated by `needsReexec` — effectively "does the policy have an enforcement field set".
 
