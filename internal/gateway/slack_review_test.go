@@ -323,7 +323,7 @@ func TestSlackFilePrefixDisambiguatesSameNamedFiles(t *testing.T) {
 	}
 }
 
-// #457. An interim already past the latch check, with its write in flight, must not land after the answer.
+// #457: an interim in flight past the latch check must not land after the answer.
 func TestSlackInterimInFlightCannotLandAfterTheAnswer(t *testing.T) {
 	t.Parallel()
 	interimInFlight, release, answerArrived := make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -362,7 +362,7 @@ func TestSlackInterimInFlightCannotLandAfterTheAnswer(t *testing.T) {
 		defer close(finalDone)
 		r.writeFinal(context.Background(), "the answer", nil)
 	}()
-	// Unfixed, the answer reaches Slack while the interim is still in flight; fixed, it waits behind the interim.
+	// Unfixed, the answer lands mid-interim; fixed, it waits behind it.
 	select {
 	case <-answerArrived:
 	case <-time.After(200 * time.Millisecond):

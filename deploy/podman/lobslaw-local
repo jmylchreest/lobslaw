@@ -134,9 +134,7 @@ network_args() {
 # loopback is the host's own and binding it is both sufficient and
 # tighter.
 #
-# It sets the config field itself through the config overlay
-# (LOBSLAW__DEBUG__PPROF_ADDR is [debug] pprof_addr), because
-# LOBSLAW_PPROF_ADDR alone can no longer switch pprof on (#307).
+# Sets [debug] pprof_addr via the config overlay; LOBSLAW_PPROF_ADDR alone cannot enable pprof (#307).
 pprof_env() {
   [ -n "$PPROF_PORT" ] || return 0
   if [ "$NETWORK" = host ]; then

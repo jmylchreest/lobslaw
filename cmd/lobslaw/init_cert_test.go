@@ -56,7 +56,7 @@ func TestRunInitCertNamesLoopback(t *testing.T) {
 		}
 	}
 
-	// Hostname verification, as the CLI does it: every loopback name verifies, and the node id is still a SAN.
+	// Verify hostnames as the CLI does: every loopback name, plus the node id.
 	names := append(mtls.LoopbackDNSNames(), cert.Subject.CommonName)
 	for _, ip := range mtls.LoopbackIPs() {
 		names = append(names, ip.String())

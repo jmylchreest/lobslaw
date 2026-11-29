@@ -321,11 +321,11 @@ func (t *chatTurns) event(owner, id, event string, data json.RawMessage) error {
 		next.State = "failed"
 	case "working", "typing", "interim":
 		// Preserve the pending confirmation across heartbeat ticks.
-		// The interim progress message counts too: it fires 30 seconds in, while a person may still be reading the prompt.
+		// Interim counts too: it fires 30 s in, while the prompt may still be being read.
 		if turn.State == "waiting" {
 			return nil
 		}
-		// A heartbeat is not state recovery needs (a turn running at restart is reported interrupted), so it is kept in memory without a durable rewrite.
+		// Heartbeats stay in memory: recovery never reads them.
 		*turn = next
 		return nil
 	}

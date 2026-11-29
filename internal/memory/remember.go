@@ -124,7 +124,7 @@ func stampOwnership(ctx context.Context, rec *lobslawv1.EpisodicRecord) {
 // the memory; this is an index over it, so a failure here costs recall
 // quality rather than the memory, and a vector is never written for
 // something that failed to land.
-// At contract 3 the episodic apply also queues the index, so a failure here remains visible for Dream to retry.
+// At contract 3 the episodic apply queues this index, so Dream retries a failure.
 func indexVector(ctx context.Context, raft RaftApplier, embedder Embedder, timeout time.Duration, rec *lobslawv1.EpisodicRecord) {
 	if embedder == nil {
 		// At contract 3 the episodic apply has queued this record for when an embedder is available.

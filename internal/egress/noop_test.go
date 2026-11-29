@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// The no-op client must not share http.DefaultTransport: a parallel test closing its httptest.Server closes that transport's idle connections and breaks this client's in-flight request.
+// Sharing http.DefaultTransport let a parallel test's server Close break this client's requests.
 func TestNoopClientDoesNotShareTheDefaultTransport(t *testing.T) {
 	t.Parallel()
 	client := newNoopProvider().For("mcp/fake").HTTPClient()

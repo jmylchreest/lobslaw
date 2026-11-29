@@ -55,7 +55,7 @@ type slackResponder struct {
 	// finished turn. -race sees nothing wrong: mu is held correctly,
 	// the ORDER is what is wrong.
 	final bool
-	// out serialises interim and terminal writes across the latch check AND the HTTP write, so an interim already past the check cannot land after the answer (#457).
+	// out spans the latch check and the write, so an in-flight interim cannot land after the answer.
 	out sync.Mutex
 }
 

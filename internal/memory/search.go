@@ -261,7 +261,7 @@ type topK struct {
 }
 
 func newTopK(limit int) *topK {
-	// Capacity is capped, not taken from the caller's limit, so a huge limit costs nothing until records arrive.
+	// Capped capacity: a huge limit allocates nothing until records arrive.
 	return &topK{limit: limit, items: make([]candidate, 0, min(limit, DefaultSearchLimit))}
 }
 

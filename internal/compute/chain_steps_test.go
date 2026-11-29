@@ -408,7 +408,7 @@ func (p modelProvider) Chat(_ context.Context, req ChatRequest) (*ChatResponse, 
 	return &ChatResponse{Content: "reviewed by the spare", FinishReason: "stop"}, nil
 }
 
-// A step that fails over must not hand its own provider's model to the backup, which serves a different one.
+// A failing-over step must not send its provider's model to the backup.
 func TestAStepsBackupIsNotSentTheStepsModel(t *testing.T) {
 	t.Parallel()
 	var models []string

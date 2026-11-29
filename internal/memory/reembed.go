@@ -172,7 +172,7 @@ func (s *Service) Reembed(ctx context.Context, req *lobslawv1.ReembedRequest) (*
 	normsRepaired := 0
 	for _, v := range consolidations {
 		if v.EmbeddingModel == model && width > 0 && len(v.Embedding) == width {
-			// A current vector can still carry the norm of the one an earlier run replaced (#473): rewrite it through Raft with the norm zeroed so the FSM derives it.
+			// A current vector can keep a replaced vector's norm (#473); zero it so the FSM re-derives it.
 			if staleNorm(v) {
 				v.Norm = 0
 				if err := s.apply(&lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_PUT, Id: v.Id, Payload: &lobslawv1.LogEntry_VectorRecord{VectorRecord: v}}); err != nil {
@@ -218,7 +218,7 @@ func (s *Service) Reembed(ctx context.Context, req *lobslawv1.ReembedRequest) (*
 	return resp, nil
 }
 
-// staleNorm reports a cached norm that no longer matches its embedding; zero is not stale, since search derives it.
+// staleNorm reports a cached norm that disagrees with its embedding; zero means unset.
 func staleNorm(v *lobslawv1.VectorRecord) bool {
 	if v.Norm == 0 {
 		return false

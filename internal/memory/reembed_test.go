@@ -340,7 +340,7 @@ func TestReembedGivesConsolidationsAVector(t *testing.T) {
 	}
 }
 
-// A re-embedded consolidation must not keep the old vector's norm, or every similarity against it is scaled wrongly.
+// A re-embedded consolidation must not keep the old vector's norm.
 func TestReembedRecomputesTheNorm(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)
@@ -372,7 +372,7 @@ func TestReembedRecomputesTheNorm(t *testing.T) {
 	}
 }
 
-// #473 review: an earlier run left a current-model, correct-width consolidation with the old vector's norm. Reembed must repair it, though it skips the re-embed.
+// #473: a current consolidation left with a stale norm is repaired without re-embedding.
 func TestReembedRepairsAStaleNormOnACurrentConsolidation(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)

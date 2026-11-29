@@ -21,7 +21,7 @@ type noopProvider struct {
 
 func newNoopProvider() *noopProvider {
 	return &noopProvider{
-		// Its own transport, not http.DefaultTransport: httptest.Server.Close calls CloseIdleConnections on the default one, which broke other tests' in-flight requests.
+		// Own transport: httptest.Server.Close closes idle connections on http.DefaultTransport.
 		shared: &http.Client{Timeout: DefaultTimeout, Transport: http.DefaultTransport.(*http.Transport).Clone()},
 	}
 }

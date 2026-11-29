@@ -43,7 +43,7 @@ func SupportsSchema(v int) bool {
 	return CheckSchema(v) == nil
 }
 
-// CheckSchema is SupportsSchema with a diagnostic that names the version found and the range this build reads.
+// CheckSchema is SupportsSchema with an error naming the version and the supported range.
 func CheckSchema(v int) error {
 	if v < MinSchemaVersion || v > SchemaVersion {
 		return &UnsupportedSchemaError{Version: v}
