@@ -190,7 +190,7 @@ func capBytesMax(b []byte, max int) ([]byte, bool) {
 	return b[:max], true
 }
 
-// shellPATH lists only directories shellSystemPaths lets the shell exec, so a found command is a runnable one.
+// shellPATH holds only directories shellSystemPaths lets the shell exec.
 var shellPATH = []string{"/usr/bin", "/bin"}
 
 // shellSystemPaths is the bare-minimum read-only set the shell needs

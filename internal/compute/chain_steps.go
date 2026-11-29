@@ -107,7 +107,7 @@ func (a *Agent) runChainStep(
 	}
 
 	stepReq := req
-	// Each client already sends its own configured model; pinning the step's here would follow the request to every backup.
+	// Each client sends its own model; a pinned one would follow the request to every backup.
 	stepReq.Model = ""
 	// NO TOOLS. A step refines what the previous one said; handing it
 	// tools would reopen the whole tool-call loop once per step, and a

@@ -192,7 +192,7 @@ func TestShellFloorGrantsTheOrdinaryDeviceNodes(t *testing.T) {
 	}
 }
 
-// Every directory on the shell's PATH must be executable under the floor, or a found command fails with EACCES instead of "command not found".
+// Every PATH directory must be executable under the floor, or found commands fail with EACCES.
 func TestShellPATHIsExecutableUnderTheFloor(t *testing.T) {
 	t.Parallel()
 	executable := map[string]bool{}

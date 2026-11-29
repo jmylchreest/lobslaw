@@ -176,7 +176,7 @@ func (d *DreamRunner) Run(ctx context.Context) (*DreamResult, error) {
 	}
 
 	now := d.cfg.Now()
-	// An embedding failure must not cost the night's pruning and consolidation, so it is logged and the run continues.
+	// An embedding failure is logged, not returned, so pruning and consolidation still run.
 	if d.raft != nil {
 		if err := d.backfillEmbeddings(ctx); err != nil {
 			d.logger.Warn("dream: embedding backfill failed", "err", err)
