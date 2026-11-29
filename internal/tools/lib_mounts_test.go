@@ -253,3 +253,100 @@ func TestFileToolsStayInsideTheMountThroughSymlinks(t *testing.T) {
 		t.Errorf("write through an inside symlink = %q; want updated", got)
 	}
 }
+
+// #509 review: the mount root is anchored at first use, so re-pointing a symlink in the root path is not followed.
+func TestMountRootHandleIsAnchoredAtFirstUse(t *testing.T) {
+	base, other := t.TempDir(), t.TempDir()
+	for dir, body := range map[string]string{base: "original", other: "swapped"} {
+		if err := os.WriteFile(filepath.Join(dir, "note.txt"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(t.TempDir(), "mount")
+	if err := os.Symlink(base, link); err != nil {
+		t.Fatal(err)
+	}
+	withMounts(t, map[string]string{"workspace": link})
+	read := func() string {
+		out, _, err := readFileBuiltin(t.Context(), map[string]string{"path": "workspace/note.txt"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	if !strings.Contains(read(), "original") {
+		t.Fatal("first read did not reach the mount")
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, link); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); strings.Contains(got, "swapped") || !strings.Contains(got, "original") {
+		t.Fatalf("read after re-pointing the root symlink = %s; want the anchored directory", got)
+	}
+}
+
+// #509 review: overlapping mounts open through the mount that authorised the path, not the deepest one.
+func TestOverlappingMountsOpenThroughTheAuthorisingMount(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "shared.txt"), []byte("in A, outside B"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../shared.txt", filepath.Join(sub, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	withMounts(t, map[string]string{"a": root, "b": sub})
+	out, _, err := readFileBuiltin(t.Context(), map[string]string{"path": "a/sub/link.txt"})
+	if err != nil || !strings.Contains(string(out), "in A, outside B") {
+		t.Fatalf("a path authorised by mount a was opened under mount b: %s, %v", out, err)
+	}
+	if out, _, _ := readFileBuiltin(t.Context(), map[string]string{"path": "b/link.txt"}); !strings.Contains(string(out), "path_escape") {
+		t.Fatalf("the same link through mount b = %s; want path_escape", out)
+	}
+}
+
+// os.Root refuses absolute symlinks even when they point inside the mount; the docs say so.
+func TestAbsoluteSymlinkInsideTheMountIsRefused(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "real.txt"), []byte("inside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "real.txt"), filepath.Join(root, "abs.txt")); err != nil {
+		t.Fatal(err)
+	}
+	withMounts(t, map[string]string{"workspace": root})
+	if out, _, _ := readFileBuiltin(t.Context(), map[string]string{"path": "workspace/abs.txt"}); !strings.Contains(string(out), "path_escape") {
+		t.Fatalf("absolute symlink = %s; want path_escape", out)
+	}
+}
+
+// #509 review: remote_scp reports a local symlink out of the mount as path_escape in both directions.
+func TestRemoteSCPLocalEscapeIsPathEscape(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("SECRET"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	withMounts(t, map[string]string{"workspace": root})
+	if out, _, err := remoteUpload(t.Context(), nil, "workspace/link/secret.txt", "/tmp/x"); err != nil || !strings.Contains(string(out), "path_escape") {
+		t.Fatalf("upload through the link = %s, %v; want path_escape", out, err)
+	}
+	target, payload, exit := resolveFsTarget("workspace/link/planted.txt", true)
+	if exit != 0 {
+		t.Fatalf("resolve: %s", payload)
+	}
+	if out, _, err := writeDownload(target, []byte("x")); err != nil || !strings.Contains(string(out), "path_escape") {
+		t.Fatalf("download through the link = %s, %v; want path_escape", out, err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "planted.txt")); !os.IsNotExist(err) {
+		t.Fatal("download wrote outside the mount")
+	}
+}

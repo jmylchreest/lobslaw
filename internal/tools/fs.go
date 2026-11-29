@@ -40,12 +40,12 @@ func readFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, er
 		return compute.MarshalToolError("missing_arg", "path is required",
 			"pass path as an absolute filesystem path string")
 	}
-	resolved, errPayload, errExit := resolveFsPath(path, false)
+	target, errPayload, errExit := resolveFsTarget(path, false)
 	if errExit != 0 {
 		return errPayload, errExit, nil
 	}
-	if resolved != "" {
-		path = resolved
+	if target.Path != "" {
+		path = target.Path
 	}
 	if !filepath.IsAbs(path) {
 		return compute.MarshalToolError("relative_path", "path must be absolute OR mount-scoped (e.g. 'workspace/notes.md')",
@@ -70,7 +70,7 @@ func readFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, er
 		limit = readFileMaxLimit
 	}
 
-	f, err := mountOpen(path)
+	f, err := target.Open()
 	if err != nil {
 		if isMountEscape(err) {
 			return compute.MarshalToolError("path_escape", path+" leads outside its mount through a symlink", "use a path inside the mount")

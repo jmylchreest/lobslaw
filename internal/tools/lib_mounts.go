@@ -93,6 +93,8 @@ func (m MountMode) String() string {
 type MountResolver struct {
 	mu     sync.RWMutex
 	mounts map[string]mountEntry
+	// roots holds each mount's directory handle, opened once and reused so a later symlink swap in the root path is not followed.
+	roots map[string]*os.Root
 }
 
 type mountEntry struct {
@@ -103,7 +105,7 @@ type mountEntry struct {
 
 // NewMountResolver returns an empty resolver. Populate via Register.
 func NewMountResolver() *MountResolver {
-	return &MountResolver{mounts: make(map[string]mountEntry)}
+	return &MountResolver{mounts: make(map[string]mountEntry), roots: make(map[string]*os.Root)}
 }
 
 // Register adds or replaces a mount. Safe to call repeatedly (hot-
@@ -114,6 +116,12 @@ func (r *MountResolver) Register(label, root string, mode MountMode, excludes []
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if old, ok := r.mounts[label]; ok && old.root != filepath.Clean(root) {
+		if h := r.roots[label]; h != nil {
+			_ = h.Close()
+			delete(r.roots, label)
+		}
+	}
 	r.mounts[label] = mountEntry{
 		root:     filepath.Clean(root),
 		mode:     mode,
@@ -135,7 +143,12 @@ func (r *MountResolver) Resolve(p string, need MountMode) (string, error) {
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	_, _, full, err := r.resolveLocked(p, need)
+	return full, err
+}
 
+// resolveLocked returns the authorising mount's label, the path relative to its root, and the absolute path.
+func (r *MountResolver) resolveLocked(p string, need MountMode) (string, string, string, error) {
 	if filepath.IsAbs(p) {
 		return r.resolveAbsoluteLocked(p, need)
 	}
@@ -144,7 +157,7 @@ func (r *MountResolver) Resolve(p string, need MountMode) (string, error) {
 
 // resolveAbsoluteLocked walks the registered mounts and finds the one
 // whose root is a prefix of p. Caller holds r.mu (read).
-func (r *MountResolver) resolveAbsoluteLocked(p string, need MountMode) (string, error) {
+func (r *MountResolver) resolveAbsoluteLocked(p string, need MountMode) (string, string, string, error) {
 	clean := filepath.Clean(p)
 	var (
 		matchedLabel string
@@ -173,20 +186,20 @@ func (r *MountResolver) resolveAbsoluteLocked(p string, need MountMode) (string,
 		}
 	}
 	if matchedLabel == "" {
-		return "", fmt.Errorf("%w: %q is outside every mount root (known mounts: %s)",
+		return "", "", "", fmt.Errorf("%w: %q is outside every mount root (known mounts: %s)",
 			ErrOutsideMounts, p, strings.Join(r.labelsLocked(), ", "))
 	}
 	if err := checkMode(matchedLabel, matchedEntry.mode, need); err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	if err := checkExcludes(p, matchedSub, matchedEntry.excludes); err != nil {
-		return "", err
+		return "", "", "", err
 	}
-	return clean, nil
+	return matchedLabel, relOrDot(matchedSub), clean, nil
 }
 
 // resolveLabelLocked handles the "label/subpath" shape.
-func (r *MountResolver) resolveLabelLocked(p string, need MountMode) (string, error) {
+func (r *MountResolver) resolveLabelLocked(p string, need MountMode) (string, string, string, error) {
 	label, subpath, ok := strings.Cut(p, "/")
 	if !ok {
 		label = p
@@ -194,23 +207,23 @@ func (r *MountResolver) resolveLabelLocked(p string, need MountMode) (string, er
 	}
 	entry, ok := r.mounts[label]
 	if !ok {
-		return "", fmt.Errorf("%w: %q (known mounts: %s)", ErrMountNotFound, label, strings.Join(r.labelsLocked(), ", "))
+		return "", "", "", fmt.Errorf("%w: %q (known mounts: %s)", ErrMountNotFound, label, strings.Join(r.labelsLocked(), ", "))
 	}
 	if err := checkMode(label, entry.mode, need); err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	cleanSub := filepath.Clean(subpath)
 	if cleanSub == ".." || strings.HasPrefix(cleanSub, "../") || strings.Contains(cleanSub, "/../") {
-		return "", fmt.Errorf("%w: %q attempts to escape mount root", ErrPathEscape, p)
+		return "", "", "", fmt.Errorf("%w: %q attempts to escape mount root", ErrPathEscape, p)
 	}
 	full := filepath.Join(entry.root, cleanSub)
 	if !strings.HasPrefix(full, entry.root) {
-		return "", fmt.Errorf("%w: %q resolves outside mount root", ErrPathEscape, p)
+		return "", "", "", fmt.Errorf("%w: %q resolves outside mount root", ErrPathEscape, p)
 	}
 	if err := checkExcludes(p, cleanSub, entry.excludes); err != nil {
-		return "", err
+		return "", "", "", err
 	}
-	return full, nil
+	return label, relOrDot(cleanSub), full, nil
 }
 
 func checkMode(label string, have, need MountMode) error {
@@ -333,6 +346,12 @@ func resolveFsPathMode(p string, need MountMode) (string, []byte, int) {
 	if err == nil {
 		return resolved, nil, 0
 	}
+	payload, exit := mountErrorPayload(resolver, err)
+	return "", payload, exit
+}
+
+// mountErrorPayload maps a resolver error to the tool error the model sees.
+func mountErrorPayload(resolver *MountResolver, err error) ([]byte, int) {
 	var errType, suggestion string
 	switch {
 	case errors.Is(err, ErrMountNotFound):
@@ -355,7 +374,7 @@ func resolveFsPathMode(p string, need MountMode) (string, []byte, int) {
 		suggestion = ""
 	}
 	payload, _ := marshalErrorPayload(errType, err.Error(), suggestion)
-	return "", payload, 1
+	return payload, 1
 }
 
 // marshalErrorPayload is the non-fatal JSON encoder that mirrors
@@ -366,85 +385,94 @@ func marshalErrorPayload(errType, msg, suggestion string) ([]byte, int) {
 	return payload, exit
 }
 
-// rootForLocked returns the mount root holding an absolute path and the path relative to it. Caller holds r.mu (read).
-func (r *MountResolver) rootForLocked(p string) (string, string, bool) {
-	clean := filepath.Clean(p)
-	best := ""
-	for _, entry := range r.mounts {
-		root := entry.root
-		if clean != root && !strings.HasPrefix(clean, root+string(filepath.Separator)) {
-			continue
-		}
-		if len(root) > len(best) {
-			best = root
-		}
+// relOrDot turns an empty mount-relative path into ".", the root itself.
+func relOrDot(sub string) string {
+	if sub == "" {
+		return "."
 	}
-	if best == "" {
-		return "", "", false
-	}
-	rel, err := filepath.Rel(best, clean)
-	if err != nil {
-		return "", "", false
-	}
-	return best, rel, true
+	return sub
 }
 
-// openMountRoot opens the mount root holding a resolved path; a nil root means no mounts are configured.
-func openMountRoot(resolved string) (*os.Root, string, error) {
+// rootHandle returns the mount's directory handle, opening it on first use.
+func (r *MountResolver) rootHandle(label string) (*os.Root, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if h := r.roots[label]; h != nil {
+		return h, nil
+	}
+	entry, ok := r.mounts[label]
+	if !ok {
+		return nil, fmt.Errorf("%w: %q", ErrMountNotFound, label)
+	}
+	h, err := os.OpenRoot(entry.root)
+	if err != nil {
+		return nil, err
+	}
+	r.roots[label] = h
+	return h, nil
+}
+
+// FileTarget is a resolved path opened through the mount that authorised it (#437).
+type FileTarget struct {
+	Path string
+	root *os.Root
+	rel  string
+}
+
+// ResolveTarget resolves p like Resolve and keeps the authorising mount's handle for the open.
+func (r *MountResolver) ResolveTarget(p string, need MountMode) (FileTarget, error) {
+	if p == "" {
+		return FileTarget{}, errors.New("mount: path is empty")
+	}
+	r.mu.RLock()
+	label, rel, full, err := r.resolveLocked(p, need)
+	r.mu.RUnlock()
+	if err != nil {
+		return FileTarget{}, err
+	}
+	h, err := r.rootHandle(label)
+	if err != nil {
+		return FileTarget{}, err
+	}
+	return FileTarget{Path: full, root: h, rel: rel}, nil
+}
+
+// Open opens the target for reading; with no mounts configured it opens the host path.
+func (t FileTarget) Open() (*os.File, error) {
+	if t.root == nil {
+		return os.Open(t.Path)
+	}
+	return t.root.Open(t.rel)
+}
+
+// ReadFile reads the target, refusing a symlink that leads out of its mount.
+func (t FileTarget) ReadFile() ([]byte, error) {
+	if t.root == nil {
+		return os.ReadFile(t.Path)
+	}
+	return t.root.ReadFile(t.rel)
+}
+
+// WriteFile writes the target, refusing a symlink that leads out of its mount.
+func (t FileTarget) WriteFile(data []byte, perm os.FileMode) error {
+	if t.root == nil {
+		return os.WriteFile(t.Path, data, perm)
+	}
+	return t.root.WriteFile(t.rel, data, perm)
+}
+
+// resolveFsTarget is resolveFsPath for tools that open the file, keeping the authorising mount.
+func resolveFsTarget(p string, needWrite bool) (FileTarget, []byte, int) {
 	resolver := activeMountResolver.Load()
 	if resolver == nil {
-		return nil, resolved, nil
+		return FileTarget{Path: p}, nil, 0
 	}
-	resolver.mu.RLock()
-	root, rel, ok := resolver.rootForLocked(resolved)
-	resolver.mu.RUnlock()
-	if !ok {
-		return nil, "", fmt.Errorf("%w: %q", ErrOutsideMounts, resolved)
-	}
-	r, err := os.OpenRoot(root)
+	target, err := resolver.ResolveTarget(p, MountMode{Read: true, Write: needWrite})
 	if err != nil {
-		return nil, "", err
+		payload, exit := mountErrorPayload(resolver, err)
+		return FileTarget{}, payload, exit
 	}
-	return r, rel, nil
-}
-
-// mountOpen opens a resolved path inside its mount, refusing a symlink that leads out of it (#437).
-func mountOpen(resolved string) (*os.File, error) {
-	root, rel, err := openMountRoot(resolved)
-	if err != nil || root == nil {
-		if err != nil {
-			return nil, err
-		}
-		return os.Open(resolved)
-	}
-	defer func() { _ = root.Close() }()
-	return root.Open(rel)
-}
-
-// mountReadFile reads a resolved path inside its mount, refusing a symlink that leads out of it.
-func mountReadFile(resolved string) ([]byte, error) {
-	root, rel, err := openMountRoot(resolved)
-	if err != nil || root == nil {
-		if err != nil {
-			return nil, err
-		}
-		return os.ReadFile(resolved)
-	}
-	defer func() { _ = root.Close() }()
-	return root.ReadFile(rel)
-}
-
-// mountWriteFile writes a resolved path inside its mount, refusing a symlink that leads out of it.
-func mountWriteFile(resolved string, data []byte, perm os.FileMode) error {
-	root, rel, err := openMountRoot(resolved)
-	if err != nil || root == nil {
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(resolved, data, perm)
-	}
-	defer func() { _ = root.Close() }()
-	return root.WriteFile(rel, data, perm)
+	return target, nil, 0
 }
 
 // isMountEscape reports os.Root refusing a path that leaves the root; the os error is unexported.

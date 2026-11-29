@@ -99,12 +99,12 @@ func writeFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, e
 	if path == "" {
 		return compute.MarshalToolError("missing_arg", "path is required", "pass an absolute filesystem path")
 	}
-	resolved, errPayload, errExit := resolveFsPath(path, true)
+	target, errPayload, errExit := resolveFsTarget(path, true)
 	if errExit != 0 {
 		return errPayload, errExit, nil
 	}
-	if resolved != "" {
-		path = resolved
+	if target.Path != "" {
+		path = target.Path
 	}
 	if !filepath.IsAbs(path) {
 		return compute.MarshalToolError("relative_path", "path must be absolute OR mount-scoped",
@@ -126,7 +126,7 @@ func writeFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, e
 
 	// If the parent directory is missing, the write fails with a
 	// clear error — caller (or user) can act on it.
-	if err := mountWriteFile(path, []byte(content), 0o644); err != nil {
+	if err := target.WriteFile([]byte(content), 0o644); err != nil {
 		if isMountEscape(err) {
 			return compute.MarshalToolError("path_escape", path+" leads outside its mount through a symlink", "use a path inside the mount")
 		}
@@ -156,12 +156,12 @@ func editFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, er
 	if path == "" {
 		return compute.MarshalToolError("missing_arg", "path is required", "pass an absolute filesystem path")
 	}
-	resolved, errPayload, errExit := resolveFsPath(path, true)
+	target, errPayload, errExit := resolveFsTarget(path, true)
 	if errExit != 0 {
 		return errPayload, errExit, nil
 	}
-	if resolved != "" {
-		path = resolved
+	if target.Path != "" {
+		path = target.Path
 	}
 	if !filepath.IsAbs(path) {
 		return compute.MarshalToolError("relative_path", "path must be absolute OR mount-scoped", "use '/abs/path' or 'mount-label/subpath' where the mount is writable")
@@ -184,7 +184,7 @@ func editFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, er
 	lock.Lock()
 	defer lock.Unlock()
 
-	body, err := mountReadFile(path)
+	body, err := target.ReadFile()
 	if err != nil {
 		if isMountEscape(err) {
 			return compute.MarshalToolError("path_escape", path+" leads outside its mount through a symlink", "use a path inside the mount")
@@ -214,7 +214,7 @@ func editFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, er
 	} else {
 		updated = strings.Replace(bodyStr, oldStr, newStr, 1)
 	}
-	if err := mountWriteFile(path, []byte(updated), 0o644); err != nil {
+	if err := target.WriteFile([]byte(updated), 0o644); err != nil {
 		if isMountEscape(err) {
 			return compute.MarshalToolError("path_escape", path+" leads outside its mount through a symlink", "use a path inside the mount")
 		}
