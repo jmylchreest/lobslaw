@@ -39,6 +39,9 @@ func LoopbackIPs() []net.IP {
 	return []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback}
 }
 
+// LoopbackDNSNames is the hostname counterpart of LoopbackIPs, so a CLI dialling localhost verifies too.
+func LoopbackDNSNames() []string { return []string{"localhost"} }
+
 // LoadCA reads the CA cert + private key from disk. This function is
 // only called by the `lobslaw cluster sign-node` subcommand — the main
 // binary never invokes it.
