@@ -840,7 +840,11 @@ func lexicalEpisodicSearch(store *memory.Store, audience memory.Audience, query,
 // "running", and this package has no stemmer to recover that if the
 // match were made exact. What it no longer does is match a suffix or
 // an interior, which is where every false positive came from.
+//
+// Space-free scripts (Han, kana, Hangul, Thai) have no word boundary to
+// anchor on, so a match touching one is accepted anywhere (#477).
 func matchesAtWordStart(hay, tok string) bool {
+	first, _ := utf8.DecodeRuneInString(tok)
 	for i := 0; i+len(tok) <= len(hay); {
 		j := strings.Index(hay[i:], tok)
 		if j < 0 {
@@ -855,6 +859,9 @@ func matchesAtWordStart(hay, tok string) bool {
 		// still a letter, and treating its trailing byte as a
 		// non-letter would let "hey" match "théy".
 		prev, size := utf8.DecodeLastRuneInString(hay[:at])
+		if isSpaceFreeScript(first) || isSpaceFreeScript(prev) {
+			return true
+		}
 		if size == 0 || !(unicode.IsLetter(prev) || unicode.IsDigit(prev)) {
 			return true
 		}
@@ -863,15 +870,52 @@ func matchesAtWordStart(hay, tok string) bool {
 	return false
 }
 
-// TokeniseQuery lowercases + splits on whitespace + drops
-// stopwords and 1-2-char tokens. Preserves original word order
-// (unused today but reserved for phrase-proximity scoring later).
-func TokeniseQuery(query string) []string {
+// isSpaceFreeScript identifies scripts whose letters need no intervening word spaces.
+func isSpaceFreeScript(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul, unicode.Thai)
+}
+
+// lexicalQueryFields splits space-free script runs into overlapping character bigrams, retaining singletons.
+func lexicalQueryFields(query string) []string {
 	fields := strings.Fields(strings.ToLower(query))
+	out := make([]string, 0, len(fields))
+	for _, field := range fields {
+		for len(field) > 0 {
+			first, _ := utf8.DecodeRuneInString(field)
+			spaceFree := isSpaceFreeScript(first)
+			end := len(field)
+			for i, r := range field {
+				if isSpaceFreeScript(r) != spaceFree {
+					end = i
+					break
+				}
+			}
+			run := field[:end]
+			field = field[end:]
+			if !spaceFree {
+				out = append(out, run)
+				continue
+			}
+			runes := []rune(run)
+			if len(runes) < lexicalBigramRunes {
+				out = append(out, run)
+				continue
+			}
+			for i := 0; i+lexicalBigramRunes <= len(runes); i++ {
+				out = append(out, string(runes[i:i+lexicalBigramRunes]))
+			}
+		}
+	}
+	return out
+}
+
+// TokeniseQuery lowercases words and script bigrams, preserving order while dropping short words and stopwords.
+func TokeniseQuery(query string) []string {
+	fields := lexicalQueryFields(query)
 	out := make([]string, 0, len(fields))
 	for _, f := range fields {
 		// Strip trailing punctuation the user types casually.
-		f = strings.Trim(f, ".,!?;:'\"()[]")
+		f = strings.Trim(f, ".,!?;:'\"()[]、。，！？；：「」『』（）【】")
 		if len(f) < minLexicalWordBytes {
 			continue
 		}

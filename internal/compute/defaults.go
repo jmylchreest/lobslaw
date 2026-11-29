@@ -67,6 +67,7 @@ const (
 	recallDisputeMaxBytes         int           = 200
 	recallOverfetchFactor         int           = 2
 	minLexicalWordBytes           int           = 3
+	lexicalBigramRunes            int           = 2
 	artifactNameMaxWords          int           = 5
 	artifactExtensionMaxBytes     int           = 6
 	complexityFastHint            int           = 10

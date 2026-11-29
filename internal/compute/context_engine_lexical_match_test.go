@@ -2,6 +2,7 @@ package compute
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,6 +35,15 @@ func TestMatchesAtWordStart(t *testing.T) {
 		// against ordinary prose.
 		{"they had already been bought", "hey", false},
 		{"expenses are refused unless they are filed", "hey", false},
+		{"我住在東京", "東京", true},
+		{"わたしはとうきょうにすむ", "とうきょう", true},
+		{"わたしはトウキョウにすむ", "トウキョウ", true},
+		{"저는서울에살아요", "서울", true},
+		{"ฉันไปกรุงเทพ", "กรุงเทพ", true},
+		{"visit東京", "東京", true},
+		{"東京running", "run", true},
+		{"東京they", "hey", false},
+		{"item752", "752", false},
 
 		{"hey there, what's the plan", "hey", true},
 		{"the sourdough starter is fed on tuesdays", "sourdough", true},
@@ -66,6 +76,56 @@ func TestMatchesAtWordStart(t *testing.T) {
 		if got := matchesAtWordStart(tc.hay, tc.tok); got != tc.want {
 			t.Errorf("matchesAtWordStart(%q, %q) = %v, want %v", tc.hay, tc.tok, got, tc.want)
 		}
+	}
+}
+
+func TestTokeniseQuerySpaceFreeRuns(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{query: "我住在東京", want: []string{"我住", "住在", "在東", "東京"}},
+		{query: "とうきょう", want: []string{"とう", "うき", "きょ", "ょう"}},
+		{query: "トウキョウ", want: []string{"トウ", "ウキ", "キョ", "ョウ"}},
+		{query: "서울에서", want: []string{"서울", "울에", "에서"}},
+		{query: "ภาษาไทย", want: []string{"ภา", "าษ", "ษา", "าไ", "ไท", "ทย"}},
+		{query: "東", want: []string{"東"}},
+		{query: "東京", want: []string{"東京"}},
+		{query: "𠮷野家", want: []string{"𠮷野", "野家"}},
+		{query: "THE東京Runner's", want: []string{"東京", "runner"}},
+		{query: "東京、大阪。", want: []string{"東京", "大阪"}},
+		{query: "東京 大阪", want: []string{"東京", "大阪"}},
+		{query: "hey they running", want: []string{"hey", "running"}},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			if got := TokeniseQuery(tc.query); !slices.Equal(got, tc.want) {
+				t.Errorf("TokeniseQuery(%q) = %v, want %v", tc.query, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPassiveLexicalRecallSpaceFreeScripts(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, event, query string
+	}{
+		{name: "Han", event: "我住在東京", query: "東京在哪"},
+		{name: "Hiragana", event: "わたしはとうきょうにすむ", query: "とうきょう"},
+		{name: "Katakana", event: "わたしはトウキョウにすむ", query: "トウキョウ"},
+		{name: "Hangul", event: "저는서울에서살아요", query: "서울에서"},
+		{name: "Thai", event: "ฉันพูดภาษาไทย", query: "ภาษาไทย"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newMemoryStoreForTest(t)
+			seedEpisodicOnly(t, store, "e1", tc.event, nil)
+			e := NewContextEngine(ContextEngineConfig{Store: store})
+			got := e.Assemble(operatorTurn(t.Context()), tc.query).Rendered()
+			if !strings.Contains(got, tc.event) {
+				t.Errorf("query %q did not recall %q: %s", tc.query, tc.event, got)
+			}
+		})
 	}
 }
 
@@ -135,6 +195,20 @@ func TestExplicitSearchStillAcceptsASingleTerm(t *testing.T) {
 	}
 	if !strings.Contains(string(payload), "sourdough") {
 		t.Errorf("a one-word explicit search found nothing:\n%s", payload)
+	}
+}
+
+func TestExplicitSearchAcceptsASingleCJKTerm(t *testing.T) {
+	t.Parallel()
+	store := newMemoryStoreForTest(t)
+	seedEpisodicOnly(t, store, "e1", "我住在東京", nil)
+
+	payload, _, err := RunSubstringSearch(store, memory.Everyone(), "東京", "", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(payload), "我住在東京") {
+		t.Errorf("a single CJK term found nothing: %s", payload)
 	}
 }
 

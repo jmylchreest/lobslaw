@@ -246,8 +246,9 @@ boxes stay open.
   provenance.
 - **R21 is worse than written.** The silent skip has moved to `internal/memory/remember.go`, the one
   door every write goes through, `memory_*` tools included — not only episodic ingest.
-- **R6a's CJK property has regressed** — #477. The word-start rule from #289 treats every Han
-  character as a letter, so passive recall no longer matches a CJK term inside a sentence.
+- **R6a's CJK regression is fixed** — #477. Script-aware substring matching and character
+  bigrams restore passive recall, proved by `TestPassiveLexicalRecallSpaceFreeScripts` beside
+  #289's greeting regressions. The rest of R6a remains open.
 - **R33:** the teams `inbox_post` delegation (#348) overlaps 33c. Deciding whether it already *is*
   the delegation primitive comes before building another.
 
@@ -1274,7 +1275,7 @@ breakdown says the prefilter has to be designed around the decrypt, not around t
 | Fix | Detail |
 |---|---|
 | Tokenise | `SearchTranscripts` matches a single literal lowercase substring, so `"docker compose up"` misses `"docker-compose up"`. `memory_search` already tokenises; make them consistent |
-| **Keep the CJK property** | `strings.Index` over lowercased content handles space-free scripts *by construction* — the thing hermes needed a C extension for. Any tokeniser must keep an n-gram path or this regresses. `lingua-go` is already in the tree, so CJK content is expected |
+| **Keep the CJK property** | Passive lexical recall uses character bigrams and accepts substrings at Han/Hiragana/Katakana/Hangul/Thai boundaries (#477), while spaced scripts retain #289's word-start rule. Transcript search still uses literal substrings; preserve this property when tokenising it. `lingua-go` is already in the tree, so CJK content is expected |
 | Use `hit.Matches` | Counted at `session.go:641` and then discarded. Ordering is currently *most-recently-updated session first* with no relevance component at all |
 | Best-N snippets | Snippets are the first N in sequence order, so an early throwaway mention beats the substantive later one |
 | Source dimension | hermes hit "recall blindness" (#19434) where repetitive cron vocabulary dominated BM25 and starved interactive sessions; it **demotes rather than excludes**. lobslaw will hit this once scheduler-originated turns accumulate and has no source signal to fix it with |
@@ -1286,7 +1287,9 @@ The `session_search` / `session_list` / `session_read` builtins already shipped.
 
 - [ ] Fused ranking beats either strategy alone on a fixture where each has exactly one uniquely
       correct hit — the one test that distinguishes fusion from "run both and concatenate".
-- [ ] A CJK query still matches after tokenisation lands.
+- [x] A CJK query still matches after tokenisation lands. (#477:
+      `TestPassiveLexicalRecallSpaceFreeScripts`, `TestTokeniseQuerySpaceFreeRuns` and
+      `TestMatchesAtWordStart`, beside #289's English cases; transcript tokenisation is still open)
 - [ ] Transcript hits are ordered by relevance with recency as a decay multiplier, not as the
       primary key.
 - [ ] Top-K contains no two near-duplicate memories (MMR).
