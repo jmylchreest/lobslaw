@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"math"
 
 	"github.com/jmylchreest/lobslaw/internal/ids"
 
@@ -168,8 +169,17 @@ func (s *Service) Reembed(ctx context.Context, req *lobslawv1.ReembedRequest) (*
 
 	// Only those that are not already current: re-embedding a correct
 	// vector costs a raft write and changes nothing.
+	normsRepaired := 0
 	for _, v := range consolidations {
 		if v.EmbeddingModel == model && width > 0 && len(v.Embedding) == width {
+			// A current vector can still carry the norm of the one an earlier run replaced (#473): rewrite it through Raft with the norm zeroed so the FSM derives it.
+			if staleNorm(v) {
+				v.Norm = 0
+				if err := s.apply(&lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_PUT, Id: v.Id, Payload: &lobslawv1.LogEntry_VectorRecord{VectorRecord: v}}); err != nil {
+					return resp, err
+				}
+				normsRepaired++
+			}
 			continue
 		}
 		vec, eerr := s.embedder.Embed(ctx, v.Text)
@@ -203,9 +213,18 @@ func (s *Service) Reembed(ctx context.Context, req *lobslawv1.ReembedRequest) (*
 	resp.Orphans = int32(orphans) //nolint:gosec // a count
 	s.logger.Info("memory: re-embedded corpus", "model", model,
 		"reembedded", resp.Reembedded, "replaced", resp.Replaced,
-		"consolidations", resp.Consolidations,
+		"consolidations", resp.Consolidations, "norms_repaired", normsRepaired,
 		"orphans", resp.Orphans, "unreadable", resp.Unreadable)
 	return resp, nil
+}
+
+// staleNorm reports a cached norm that no longer matches its embedding; zero is not stale, since search derives it.
+func staleNorm(v *lobslawv1.VectorRecord) bool {
+	if v.Norm == 0 {
+		return false
+	}
+	want := norm(v.Embedding)
+	return math.Abs(float64(v.Norm-want)) > float64(want)*reembedNormTolerance
 }
 
 // putVector proposes a replacement vector.
