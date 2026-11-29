@@ -196,7 +196,7 @@ func (e cancellingEmbedder) EmbedQuery(ctx context.Context, text string) ([]floa
 	return e.fixedEmbedder.EmbedQuery(ctx, text)
 }
 
-// #501 review: a cancelled turn's recall stops rather than falling back to a lexical scan of the whole corpus.
+// A cancelled turn's recall stops instead of falling back to a lexical scan.
 func TestRecallStopsForACancelledTurnInsteadOfFallingBack(t *testing.T) {
 	t.Parallel()
 	store := newMemoryStoreForTest(t)

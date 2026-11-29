@@ -427,7 +427,7 @@ func (r *foldRunner) Resume(ctx context.Context, req turn.Request, _ []turn.Mess
 	return r.Run(ctx, req)
 }
 
-// #455. A photo sent while a turn is still collecting under debounce must get a turn of its own; the queue merges text only, so folding it loses the image.
+// #455: a photo sent during a debounce window gets its own turn.
 func TestTelegramMediaIsNotFoldedIntoACollectingTurn(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := attachHandler(t, "https://telegram.invalid")

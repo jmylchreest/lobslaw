@@ -190,7 +190,7 @@ func TestVectorSearchZeroNormQueryRejected(t *testing.T) {
 	}
 }
 
-// #476. An abandoned search stops, whether the cancellation lands during the scan or before hydration.
+// #476: an abandoned search stops, in the scan or before hydration.
 func TestVectorSearchStopsWhenTheCallerGivesUp(t *testing.T) {
 	t.Parallel()
 	for _, n := range []int{3, 3 * searchCancelCheckInterval} {
@@ -209,7 +209,7 @@ func TestVectorSearchStopsWhenTheCallerGivesUp(t *testing.T) {
 	}
 }
 
-// #501 review: a cancelled search with nothing to scan, or nothing surviving the filters, still reports the cancellation.
+// A cancelled search with no candidates still reports the cancellation.
 func TestVectorSearchReportsCancellationWithNoCandidates(t *testing.T) {
 	t.Parallel()
 	for name, seed := range map[string]bool{"empty store": false, "everything filtered": true} {

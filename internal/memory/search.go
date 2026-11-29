@@ -168,7 +168,7 @@ func vectorSearch(ctx context.Context, store *Store, query []float32, limit int,
 	if len(query) == 0 {
 		return nil, errors.New("search query embedding is empty")
 	}
-	// Checked up front as well as in the scan, which only looks every searchCancelCheckInterval records.
+	// Checked up front too: the scan only checks every searchCancelCheckInterval records.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -187,7 +187,7 @@ func vectorSearch(ctx context.Context, store *Store, query []float32, limit int,
 	var entry scanEntry
 	scanned := 0
 	err := store.ForEach(BucketVectorRecords, func(key string, value []byte) error {
-		// An abandoned search stops rather than holding its read transaction to the end; checked in strides to keep the hot loop cheap.
+		// Stop an abandoned search; checked in strides to keep the hot loop cheap.
 		if scanned++; scanned%searchCancelCheckInterval == 0 {
 			if err := ctx.Err(); err != nil {
 				return err

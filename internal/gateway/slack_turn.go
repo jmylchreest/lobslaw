@@ -57,7 +57,7 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 		UserID:    claims.UserID,
 	}
 
-	// Shared files are admitted unfolded: the queue merges text only, so folding would drop them (#455).
+	// Files are never folded: the queue merges text only (#455).
 	lease, disposition := h.gate.acquire(ctx, cacheKey(sessionRef), turnID, ev.Text, len(slackFilesToAttachments(ev.Files)) > 0)
 	switch disposition {
 	case Folded:
