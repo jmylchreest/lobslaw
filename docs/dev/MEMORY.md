@@ -508,7 +508,8 @@ flowchart TD
     Purge --> Outcome
     Outcome -->|yes| Commit["Commit all session changes"]
     Outcome -->|no| Rollback["Roll back all session changes"]
-    Commit --> Marker["Existing separate last-applied write"]
+    Commit -->|stored| Marker["Existing separate last-applied write"]
+    Commit -->|disk refuses: ErrStorage| Halt["Halt; marker not advanced"]
     Rollback --> Marker
 ```
 
@@ -1158,6 +1159,8 @@ snapshot creation/persistence, and signals Raft and the node to shut down.
 The diagnostic includes the offending index without logging the entry payload.
 Normal deterministic rejections, including a lost claim CAS, still advance the
 index. Unknown optional protobuf fields on recognised payloads remain accepted.
+A storage failure (a commit or sync the disk refuses, marked `ErrStorage`) halts
+the same way without advancing, so the entry applies again once storage is fixed.
 
 Retain the node's data directory and upgrade to a binary that understands the
 entry before restarting. An incompatible binary stops again when it encounters

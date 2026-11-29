@@ -242,10 +242,7 @@ func (f *FSM) Apply(l *raft.Log) any {
 	// legitimately loses is a decided outcome, not a retryable one:
 	// raft has committed the entry, and replaying it would reach the
 	// same verdict against the same state.
-	if l.Index != 0 {
-		defer f.setLastApplied(l.Index)
-	}
-
+	// A storage failure is not decided: it halts without advancing, so the entry applies again after repair (#471).
 	var result any
 	switch entry.Op {
 	case lobslawv1.LogOp_LOG_OP_PUT:
@@ -255,7 +252,13 @@ func (f *FSM) Apply(l *raft.Log) any {
 	case lobslawv1.LogOp_LOG_OP_CLAIM:
 		result = f.applyClaim(&entry)
 	default:
-		return fmt.Errorf("unknown log op: %v", entry.Op)
+		result = fmt.Errorf("unknown log op: %v", entry.Op)
+	}
+	if err, ok := result.(error); ok && errors.Is(err, ErrStorage) {
+		return f.haltStorage(l.Index, err)
+	}
+	if l.Index != 0 {
+		f.setLastApplied(l.Index)
 	}
 
 	// Fire change hooks if the touched bucket is one a subsystem
@@ -343,7 +346,7 @@ func (f *FSM) applyPut(entry *lobslawv1.LogEntry) error {
 		return fmt.Errorf("marshal %s payload: %w", bucket, err)
 	}
 	if bucket == BucketEpisodicRecords || bucket == BucketVectorRecords {
-		return f.store.loadDB().Update(func(tx *bolt.Tx) error {
+		return f.store.update(func(tx *bolt.Tx) error {
 			return putArchiveValue(tx, f.store, bucket, entry.Id, bytes)
 		})
 	}
@@ -769,7 +772,7 @@ func (f *FSM) putInboxResult(key string, raw []byte, item *lobslawv1.BotInboxIte
 	if err != nil {
 		return fmt.Errorf("seal inbox result: %w", err)
 	}
-	return f.store.loadDB().Update(func(tx *bolt.Tx) error {
+	return f.store.update(func(tx *bolt.Tx) error {
 		if err := f.store.updateInboxActivity(tx, key, raw); err != nil {
 			return err
 		}

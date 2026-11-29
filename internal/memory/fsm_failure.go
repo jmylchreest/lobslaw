@@ -42,6 +42,14 @@ func (f *FSM) halt(index uint64, cause error) error {
 	return err
 }
 
+// haltStorage stops application at an entry that could not be stored; the checkpoint stays behind it.
+func (f *FSM) haltStorage(index uint64, cause error) error {
+	err := fmt.Errorf("memory FSM could not store committed entry at index %d: %w; fix the storage and restart the node", index, cause)
+	f.failure.Store(&fsmFailure{err: err})
+	close(f.failed)
+	return err
+}
+
 // Check support before mutation. Unknown optional protobuf fields on known
 // payloads remain compatible; an unknown oneof variant decodes with no payload.
 func validateLogEntrySupport(entry *lobslawv1.LogEntry) error {

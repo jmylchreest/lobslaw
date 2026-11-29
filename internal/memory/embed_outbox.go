@@ -81,7 +81,7 @@ func (f *FSM) applyEmbedOutbox(update *lobslawv1.EmbedOutboxUpdate) error {
 	if update == nil {
 		return errors.New("embedding outbox: missing update")
 	}
-	return f.store.loadDB().Update(func(tx *bolt.Tx) error {
+	return f.store.update(func(tx *bolt.Tx) error {
 		if update.Backfill {
 			return f.store.backfillEmbedOutbox(tx)
 		}

@@ -25,7 +25,7 @@ func (f *FSM) applyArchiveBatch(batch *lobslawv1.ArchiveBatch) error {
 	}
 	key := batch.ImportId + "/" + batch.BatchId
 	touched := make(map[string]bool)
-	err := f.store.loadDB().Update(func(tx *bolt.Tx) error {
+	err := f.store.update(func(tx *bolt.Tx) error {
 		journal := tx.Bucket([]byte(BucketArchiveImports))
 		if existing := journal.Get([]byte(key)); existing != nil {
 			raw, err := f.store.cipher.OpenTo(nil, existing)

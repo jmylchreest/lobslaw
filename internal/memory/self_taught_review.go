@@ -75,7 +75,7 @@ func (f *FSM) applyReviewedArchive(entry *lobslawv1.LogEntry, rec *lobslawv1.Sel
 	if entry.Id == "" || rec.Id != entry.Id || entry.ExpectedRevision == nil || entry.GetExpectedRevision() == 0 {
 		return fmt.Errorf("review archive requires id and revision")
 	}
-	return f.store.loadDB().Update(func(tx *bolt.Tx) error {
+	return f.store.update(func(tx *bolt.Tx) error {
 		live := tx.Bucket([]byte(BucketSelfTaught))
 		sealed := live.Get([]byte(entry.Id))
 		if sealed == nil {

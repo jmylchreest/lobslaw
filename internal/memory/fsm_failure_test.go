@@ -3,10 +3,12 @@ package memory
 import (
 	"bytes"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/hashicorp/raft"
+	bolt "go.etcd.io/bbolt"
 	"google.golang.org/protobuf/encoding/protowire"
 
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -138,5 +140,54 @@ func TestSnapshotCopyCannotPublishAfterFSMFailure(t *testing.T) {
 	}
 	if !sink.cancelled || sink.closed {
 		t.Fatal("snapshot published after failure during copy")
+	}
+}
+
+// #471: an entry that cannot be stored halts the FSM without advancing, so it applies again once storage is fixed.
+func TestStorageFailureHaltsWithoutAdvancing(t *testing.T) {
+	store := replayStore(t)
+	put := func(id string) []byte {
+		return mustMarshalEntry(t, &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_PUT, Id: id, Payload: &lobslawv1.LogEntry_Commitment{Commitment: &lobslawv1.AgentCommitment{Id: id}}})
+	}
+	fsm := NewFSM(store)
+	if err, ok := fsm.Apply(&raft.Log{Index: 1, Data: put("first")}).(error); ok && err != nil {
+		t.Fatal(err)
+	}
+	// Reopen over a read-only file: reads work but every commit fails to write, as on a full or failed disk.
+	if err := store.loadDB().Close(); err != nil {
+		t.Fatal(err)
+	}
+	full, err := bolt.Open(store.path, 0o600, &bolt.Options{OpenFile: func(name string, _ int, perm os.FileMode) (*os.File, error) {
+		return os.OpenFile(name, os.O_RDONLY, perm)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.db.Store(full)
+	big := put("second")
+	if err, ok := fsm.Apply(&raft.Log{Index: 2, Data: big}).(error); !ok || !errors.Is(err, ErrStorage) {
+		t.Fatalf("apply on failed storage = %v; want ErrStorage", err)
+	}
+	if fsm.Failure() == nil {
+		t.Fatal("a storage failure did not halt the FSM")
+	}
+
+	if err := full.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenStore(store.path, store.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	restarted := NewFSM(reopened)
+	if got := restarted.lastApplied(); got != 1 {
+		t.Fatalf("lastApplied after the failure = %d; want 1, so entry 2 is not skipped", got)
+	}
+	if err, ok := restarted.Apply(&raft.Log{Index: 2, Data: big}).(error); ok && err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reopened.Get(BucketCommitments, "second"); err != nil {
+		t.Fatalf("entry 2 was skipped after restart: %v", err)
 	}
 }

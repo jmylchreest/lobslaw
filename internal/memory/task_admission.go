@@ -158,7 +158,7 @@ func (f *FSM) putTaskAdmission(task *pb.TaskApprovalRecord, item *pb.BotInboxIte
 			return err
 		}
 	}
-	return f.store.loadDB().Update(func(tx *bolt.Tx) error {
+	return f.store.update(func(tx *bolt.Tx) error {
 		raw, err := proto.Marshal(task)
 		if err != nil {
 			return err

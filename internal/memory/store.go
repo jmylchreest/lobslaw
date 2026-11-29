@@ -2,6 +2,7 @@ package memory
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -147,9 +148,25 @@ type StoreBatch struct {
 
 // Batch commits the callback's writes in one transaction, rolling them all back on error.
 func (s *Store) Batch(fn func(*StoreBatch) error) error {
-	return s.loadDB().Update(func(tx *bolt.Tx) error {
+	return s.update(func(tx *bolt.Tx) error {
 		return fn(&StoreBatch{store: s, tx: tx})
 	})
+}
+
+// ErrStorage marks a write that could not be made durable, as opposed to one the apply logic refused.
+var ErrStorage = errors.New("memory store write failed")
+
+// update runs fn in one transaction; a failure fn did not return itself (commit, sync, closed DB) wraps ErrStorage.
+func (s *Store) update(fn func(*bolt.Tx) error) error {
+	var fnErr error
+	err := s.loadDB().Update(func(tx *bolt.Tx) error {
+		fnErr = fn(tx)
+		return fnErr
+	})
+	if err != nil && fnErr == nil {
+		return fmt.Errorf("%w: %w", ErrStorage, err)
+	}
+	return err
 }
 
 // Put seals value with the store cipher and writes it within the batch transaction.
