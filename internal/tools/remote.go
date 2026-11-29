@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -214,7 +213,7 @@ func remoteUpload(ctx context.Context, box *Remote, localRaw, remotePath string)
 		return payload, exit, nil
 	}
 
-	body, err := os.ReadFile(local)
+	body, err := mountReadFile(local)
 	if err != nil {
 		return nil, 1, fmt.Errorf("remote_scp: read %s: %w", local, err)
 	}
@@ -249,7 +248,7 @@ func remoteDownload(ctx context.Context, box *Remote, localRaw, remotePath strin
 	}
 	// 0o600 rather than 0o644: the bytes came from another machine and
 	// nothing here has looked at them.
-	if err := os.WriteFile(local, body, 0o600); err != nil {
+	if err := mountWriteFile(local, body, 0o600); err != nil {
 		return nil, 1, fmt.Errorf("remote_scp: write %s: %w", local, err)
 	}
 	return marshalTransfer("download", box.Name, local, remotePath, len(body))

@@ -126,7 +126,10 @@ func writeFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, e
 
 	// If the parent directory is missing, the write fails with a
 	// clear error — caller (or user) can act on it.
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	if err := mountWriteFile(path, []byte(content), 0o644); err != nil {
+		if isMountEscape(err) {
+			return compute.MarshalToolError("path_escape", path+" leads outside its mount through a symlink", "use a path inside the mount")
+		}
 		if os.IsNotExist(err) {
 			return compute.MarshalToolError("parent_not_found", err.Error(),
 				"the parent directory doesn't exist. Create it first or pick an existing directory")
@@ -181,8 +184,11 @@ func editFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, er
 	lock.Lock()
 	defer lock.Unlock()
 
-	body, err := os.ReadFile(path)
+	body, err := mountReadFile(path)
 	if err != nil {
+		if isMountEscape(err) {
+			return compute.MarshalToolError("path_escape", path+" leads outside its mount through a symlink", "use a path inside the mount")
+		}
 		if os.IsNotExist(err) {
 			return compute.MarshalToolError("path_not_found", path+" does not exist",
 				"use write_file to create a new file, or pick an existing path")
@@ -208,7 +214,10 @@ func editFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, er
 	} else {
 		updated = strings.Replace(bodyStr, oldStr, newStr, 1)
 	}
-	if err := os.WriteFile(path, []byte(updated), 0o644); err != nil {
+	if err := mountWriteFile(path, []byte(updated), 0o644); err != nil {
+		if isMountEscape(err) {
+			return compute.MarshalToolError("path_escape", path+" leads outside its mount through a symlink", "use a path inside the mount")
+		}
 		return compute.MarshalToolError("write_failed", err.Error(), "")
 	}
 

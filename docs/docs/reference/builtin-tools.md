@@ -217,6 +217,8 @@ Every builtin that takes a filesystem path asks the same three questions, in thi
 2. **hardline floor** — `policy.CheckPath`. Three verdicts: allow, **confirm**, deny. No configuration reaches it.
 3. **`policy.d/<tool>.toml`** — may *this tool* touch it? Narrowing only.
 
+`read_file`, `write_file`, `edit_file` and the local side of `remote_scp` then open the file relative to its mount root (`os.Root`), so a symlink that leads out of the mount is refused as `path_escape`; one that stays inside still works.
+
 Step 1 grants, step 2 refuses, step 3 subtracts. That `policy.d` can never widen is load-bearing rather than stylistic — see [the sandbox notes](https://github.com/jmylchreest/lobslaw/blob/main/docs/dev/SANDBOX.md).
 
 `list_files` and `glob` return names rather than content: they run steps 1 and 2 on the directory, then filter individual entries against the floor rather than failing. `shell_command` has a command string rather than a path and tokenises it through `policy.CheckCommandPaths`, which refuses a *confirm* verdict outright because a shell has nowhere to ask.

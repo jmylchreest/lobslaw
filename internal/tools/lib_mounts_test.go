@@ -1,7 +1,10 @@
 package tools
 
 import (
+	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -187,5 +190,67 @@ func TestMountResolverMountsSnapshot(t *testing.T) {
 	}
 	if got[1].Mode.String() != "rw" || len(got[1].Excludes) != 1 {
 		t.Errorf("ws mount snapshot wrong: %+v", got[1])
+	}
+}
+
+// #437: read_file, write_file and edit_file refuse a symlink that leads out of the mount, and follow one that stays inside.
+func TestFileToolsStayInsideTheMountThroughSymlinks(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("SECRET"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "real.txt"), []byte("inside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real.txt", filepath.Join(root, "alias.txt")); err != nil {
+		t.Fatal(err)
+	}
+	withMounts(t, map[string]string{"workspace": root})
+	ctx := context.Background()
+
+	escapes := []struct {
+		name string
+		run  func() ([]byte, int, error)
+	}{
+		{"read by label", func() ([]byte, int, error) {
+			return readFileBuiltin(ctx, map[string]string{"path": "workspace/link/secret.txt"})
+		}},
+		{"read by absolute path", func() ([]byte, int, error) {
+			return readFileBuiltin(ctx, map[string]string{"path": filepath.Join(root, "link", "secret.txt")})
+		}},
+		{"write", func() ([]byte, int, error) {
+			return writeFileBuiltin(ctx, map[string]string{"path": "workspace/link/planted.txt", "content": "x"})
+		}},
+		{"edit", func() ([]byte, int, error) {
+			return editFileBuiltin(ctx, map[string]string{"path": "workspace/link/secret.txt", "old_string": "SECRET", "new_string": "CHANGED"})
+		}},
+	}
+	for _, tc := range escapes {
+		out, _, err := tc.run()
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if !strings.Contains(string(out), "path_escape") || strings.Contains(string(out), "SECRET") {
+			t.Errorf("%s through a symlink out of the mount = %s; want a path_escape refusal", tc.name, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(outside, "planted.txt")); !os.IsNotExist(err) {
+		t.Error("write_file created a file outside the mount")
+	}
+	if got, _ := os.ReadFile(filepath.Join(outside, "secret.txt")); string(got) != "SECRET" {
+		t.Errorf("edit_file changed a file outside the mount: %q", got)
+	}
+
+	if out, _, err := readFileBuiltin(ctx, map[string]string{"path": "workspace/alias.txt"}); err != nil || !strings.Contains(string(out), "inside") {
+		t.Fatalf("a symlink inside the mount stopped working: %s, %v", out, err)
+	}
+	if _, _, err := writeFileBuiltin(ctx, map[string]string{"path": "workspace/alias.txt", "content": "updated"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "real.txt")); string(got) != "updated" {
+		t.Errorf("write through an inside symlink = %q; want updated", got)
 	}
 }
