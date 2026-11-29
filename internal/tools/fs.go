@@ -72,8 +72,8 @@ func readFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, er
 
 	f, err := target.Open()
 	if err != nil {
-		if isMountEscape(err) {
-			return compute.MarshalToolError("path_escape", path+" leads outside its mount through a symlink", "use a path inside the mount")
+		if payload, exit, ok := escapeRefusal(err); ok {
+			return payload, exit, nil
 		}
 		if os.IsNotExist(err) {
 			return compute.MarshalToolError("path_not_found", path+" does not exist",

@@ -216,8 +216,8 @@ func remoteUpload(ctx context.Context, box *Remote, localRaw, remotePath string)
 
 	body, err := target.ReadFile()
 	if err != nil {
-		if isMountEscape(err) {
-			return compute.MarshalToolError("path_escape", local+" leads outside its mount through a symlink", "use a path inside the mount")
+		if payload, exit, ok := escapeRefusal(err); ok {
+			return payload, exit, nil
 		}
 		return nil, 1, fmt.Errorf("remote_scp: read %s: %w", local, err)
 	}
@@ -262,8 +262,8 @@ func remoteDownload(ctx context.Context, box *Remote, localRaw, remotePath strin
 // writeDownload stores fetched bytes in the local target, reporting a symlink out of the mount as path_escape.
 func writeDownload(target FileTarget, body []byte) ([]byte, int, error) {
 	if err := target.WriteFile(body, 0o600); err != nil {
-		if isMountEscape(err) {
-			return compute.MarshalToolError("path_escape", target.Path+" leads outside its mount through a symlink", "use a path inside the mount")
+		if payload, exit, ok := escapeRefusal(err); ok {
+			return payload, exit, nil
 		}
 		return nil, 1, fmt.Errorf("remote_scp: write %s: %w", target.Path, err)
 	}

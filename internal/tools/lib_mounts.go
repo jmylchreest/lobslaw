@@ -442,7 +442,8 @@ func (t FileTarget) Open() (*os.File, error) {
 	if t.root == nil {
 		return os.Open(t.Path)
 	}
-	return t.root.Open(t.rel)
+	f, err := t.root.Open(t.rel)
+	return f, t.escape(err)
 }
 
 // ReadFile reads the target, refusing a symlink that leads out of its mount.
@@ -450,7 +451,8 @@ func (t FileTarget) ReadFile() ([]byte, error) {
 	if t.root == nil {
 		return os.ReadFile(t.Path)
 	}
-	return t.root.ReadFile(t.rel)
+	b, err := t.root.ReadFile(t.rel)
+	return b, t.escape(err)
 }
 
 // WriteFile writes the target, refusing a symlink that leads out of its mount.
@@ -458,7 +460,24 @@ func (t FileTarget) WriteFile(data []byte, perm os.FileMode) error {
 	if t.root == nil {
 		return os.WriteFile(t.Path, data, perm)
 	}
-	return t.root.WriteFile(t.rel, data, perm)
+	return t.escape(t.root.WriteFile(t.rel, data, perm))
+}
+
+// escape turns os.Root's refusal (an unexported error) into ErrPathEscape; any other error is unchanged.
+func (t FileTarget) escape(err error) error {
+	if err != nil && strings.Contains(err.Error(), "path escapes from parent") {
+		return fmt.Errorf("%w: %s leads outside its mount through a symlink", ErrPathEscape, t.Path)
+	}
+	return err
+}
+
+// escapeRefusal is the path_escape tool response for a target error that left its mount.
+func escapeRefusal(err error) ([]byte, int, bool) {
+	if !errors.Is(err, ErrPathEscape) {
+		return nil, 0, false
+	}
+	payload, exit := marshalErrorPayload("path_escape", err.Error(), "use a path inside the mount; absolute symlinks are refused")
+	return payload, exit, true
 }
 
 // resolveFsTarget is resolveFsPath for tools that open the file, keeping the authorising mount.
@@ -473,9 +492,4 @@ func resolveFsTarget(p string, needWrite bool) (FileTarget, []byte, int) {
 		return FileTarget{}, payload, exit
 	}
 	return target, nil, 0
-}
-
-// isMountEscape reports os.Root refusing a path that leaves the root; the os error is unexported.
-func isMountEscape(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "path escapes from parent")
 }
