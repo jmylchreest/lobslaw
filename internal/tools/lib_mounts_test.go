@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -209,7 +208,7 @@ func TestFileToolsStayInsideTheMountThroughSymlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	withMounts(t, map[string]string{"workspace": root})
-	ctx := context.Background()
+	ctx := t.Context()
 
 	escapes := []struct {
 		name string
