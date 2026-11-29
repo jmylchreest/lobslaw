@@ -190,6 +190,16 @@ No rerank stage — see Reranker above. Both bounds are applied at
 assembly rather than by the retrieval strategies, so neither depends on
 a strategy having remembered to enforce it.
 
+Lexical recall matches word prefixes in spaced scripts (`run` finds `running`,
+but `hey` cannot find `they`). A match beginning with, or immediately following,
+Han, Hiragana, Katakana, Hangul or Thai accepts substrings instead. `TokeniseQuery`
+splits runs of those scripts into overlapping character bigrams, retaining a
+single-character run and separating adjacent Latin text. This lets a query such
+as `東京在哪` recall `我住在東京` without requiring the whole query verbatim.
+Passive recall still requires at least two scoring terms; an explicit substring
+search can use a single term such as `東京`. Transcript search remains a literal
+substring scan.
+
 **A disputed hit travels with the memory it disagrees with**, in one
 block, marked `disputed=<verdict>` on the Source attribute. One block
 because the budget could otherwise take one side and drop the other,
