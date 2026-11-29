@@ -227,6 +227,7 @@ func runInit(ans initAnswers) error {
 	}
 	nodeCertPEM, nodeKeyPEM, err := mtls.SignNodeCert(caCert, caKey, mtls.SignOpts{
 		NodeID:   derivedNodeID(),
+		DNSNames: mtls.LoopbackDNSNames(),
 		IPs:      mtls.LoopbackIPs(),
 		ValidFor: mtls.DefaultNodeCertValidity,
 	})
