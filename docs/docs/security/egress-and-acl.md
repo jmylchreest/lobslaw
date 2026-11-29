@@ -4,7 +4,7 @@ sidebar_position: 7
 
 # Egress and ACL
 
-Every byte of subprocess egress traffic flows through a **smokescreen forward proxy** with a per-role host allowlist.
+lobslaw routes HTTP egress through a **smokescreen forward proxy** with a per-role host allowlist. Skills declaring `network` hosts must also set top-level `network_isolation: true`, so direct connections cannot bypass the proxy through the host network. A manifest with hosts and false or unset isolation is refused at load: proxy environment variables alone are advisory and a subprocess can ignore them.
 
 ## Why a forward proxy?
 
@@ -29,7 +29,7 @@ A **role** is a labelled allowlist. Built-in roles:
 | `web_search` | endpoint hosts of the selected `[[compute.search_providers]]` | `web_search` builtin |
 | `clawhub` | `clawhub_base_url` host + binary hosts | `clawhub_install` builtin |
 | `oauth/<provider>` | per-provider device + token endpoints | OAuth flow |
-| `skill/<name>` | hosts declared in skill manifest `network` | skill subprocess |
+| `skill/<name>` | hosts declared in skill manifest `network` (requires `network_isolation: true`) | skill subprocess |
 | `mcp/<server>` | hosts declared in `[mcp.servers.<name>]` | MCP server subprocess and remote SSE/POST requests |
 
 Roles are computed at boot in `internal/egress/builder.go` from the merged config. Operators don't write roles directly — they configure the upstream services and the builder synthesises the ACL.
@@ -39,7 +39,7 @@ egress request timeout. Both connections use the same server role and host ACL.
 
 ## Subprocess wiring
 
-When the agent spawns a skill subprocess:
+For a non-isolated skill without declared network hosts, the proxy environment has this form:
 
 ```
 HTTPS_PROXY=http://skill%2Fgws-workspace:_@127.0.0.1:7867
@@ -50,6 +50,13 @@ NO_PROXY   =                                   # cleared
 The subprocess's HTTP library does Basic auth on the proxy CONNECT preamble. Smokescreen extracts the role (`skill/gws-workspace`), looks up the hosts allowed for it, and either tunnels or rejects. The literal `_` password is non-secret; smokescreen ignores it.
 
 For netns-isolated skills (`network_isolation: true`), TCP loopback is unreachable — the subprocess uses the `[security] egress_uds_path` Unix-domain socket instead. The proxy listens on both transports; UDS connections still carry the role identifier in the Proxy-Authorization header.
+
+The TCP proxy environment alone is advisory: a separate program can ignore it.
+Isolation and nftables block direct egress under the default skill policy; the
+HTTP library must support the UDS proxy transport or use an adapter. Omitting
+`network` remains valid without isolation and does not guarantee offline execution.
+In-process lobslaw HTTP clients use the proxy as their transport, with a lint rule
+preventing direct client construction outside the egress package.
 
 ## Configuring egress
 
@@ -132,7 +139,7 @@ FAIL  egress role=clawhub                      clawhub.ai:443 BLOCKED — set [s
 
 - **"Request rejected by proxy"** — the role's allowlist doesn't include that host. Either narrow what the agent is asked to do, or extend the role (typically by configuring the upstream service in the right block).
 - **`clawhub_install` fails reaching clawhub.ai** — `[security] clawhub_base_url` not set. Setting it both opens the egress role *and* enables the install pipeline.
-- **A skill says "no network"** — the manifest declared `network: []`. Either add the hosts to the manifest, or grant via an operator-side override block.
+- **A skill needs allowed hosts** — add them to the manifest's `network` list and set top-level `network_isolation: true`. Configure `[security] egress_uds_path` and ensure the skill supports the UDS proxy transport.
 
 ## Reference
 

@@ -87,6 +87,7 @@ mounts:
   - mount: skill-tools
     mode: ro
 
+network_isolation: true         # spawn in own netns; egress via UDS
 network:
   - oauth2.googleapis.com
   - www.googleapis.com
@@ -99,7 +100,6 @@ credentials:
 
 # Sandbox toggles
 sandbox:
-  network_isolation: true       # spawn in own netns; egress via UDS
   no_new_privs: true
   landlock: true
   seccomp: deny-default
@@ -163,14 +163,14 @@ The agent prefers narrating before destructive calls; the policy engine enforces
 A skill's manifest declares:
 
 - **Mounts** — which storage labels (and optional subpaths) it can see.
-- **Network** — which hostnames it can reach.
+- **Network** — allowed hostnames in `network`. A non-empty list requires top-level `network_isolation: true`; false or unset is refused when the manifest loads because proxy environment variables alone are advisory and a subprocess can ignore them. An empty or omitted list still loads without isolation and does not guarantee the skill is offline.
 - **Credentials** — which OAuth roles it expects (`role: google` looks up a credential ACL keyed by skill+role).
 
 The invoker:
 
 1. Resolves the credential (refreshes if access token expires within 5 min).
 2. Env-injects `LOBSLAW_CRED_<role>_TOKEN` (the access token only — never the refresh token).
-3. Builds `HTTPS_PROXY=http://skill%2F<name>:_@<proxy>:<port>` for egress role tagging.
+3. Sets the proxy URL for egress role tagging. Isolated skills use the Unix-domain socket configured by `[security] egress_uds_path`; the skill's HTTP library needs to support this transport or provide an adapter.
 4. Builds `sandbox.Policy` from the mount + sandbox manifest blocks.
 5. Spawns through `sandbox.Apply(cmd)` which rewrites to the reexec helper.
 
