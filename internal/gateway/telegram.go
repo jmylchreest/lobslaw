@@ -593,7 +593,7 @@ func (h *TelegramHandler) handleMessage(ctx context.Context, msg *tgMessage) {
 	// same prior history and both would Append it, interleaving the
 	// transcript. In webhook mode each update arrives on its own
 	// net/http goroutine, so that is the normal case, not a rare one.
-	// A message carrying media is admitted unfolded: the queue merges text only, so folding would drop the attachment (#455).
+	// Media is never folded: the queue merges text only (#455).
 	lease, disposition := h.gate.acquire(ctx, cacheKey(sessionRef), turnID, turnText(msg), messageHasMedia(msg))
 	switch disposition {
 	case Folded:

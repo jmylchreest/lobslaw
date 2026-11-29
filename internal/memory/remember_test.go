@@ -153,7 +153,7 @@ func TestRememberDoesNotSubmitForACancelledCaller(t *testing.T) {
 	}
 }
 
-// cancellingEmbedder cancels the caller while it embeds, so the record has committed and the vector has not been submitted.
+// cancellingEmbedder cancels the caller mid-embed, after the record commits.
 type cancellingEmbedder struct {
 	fixedEmbedder
 	cancel context.CancelFunc
@@ -164,7 +164,7 @@ func (e cancellingEmbedder) Embed(ctx context.Context, text string) ([]float32, 
 	return e.fixedEmbedder.Embed(ctx, text)
 }
 
-// #501 review: cancelled between the record and its vector, the record stays and no vector is submitted.
+// Cancelled between record and vector: the record stays, no vector is written.
 func TestRememberKeepsTheRecordButSubmitsNoVectorAfterCancellation(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)

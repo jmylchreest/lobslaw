@@ -282,7 +282,7 @@ func (r *slackFoldRunner) Resume(ctx context.Context, req turn.Request, _ []turn
 	return r.Run(ctx, req)
 }
 
-// #455. A file shared while a Slack turn is still collecting under debounce gets its own turn, and its attachment reaches it.
+// #455: a file shared during a debounce window gets its own turn with its attachment.
 func TestSlackFileIsNotFoldedIntoACollectingTurn(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		runner := &slackFoldRunner{}

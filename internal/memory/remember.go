@@ -21,7 +21,7 @@ type RaftApplier interface {
 	Apply(data []byte, timeout time.Duration) (any, error)
 }
 
-// applyContext submits through ApplyContext when the applier has one, so a caller that has given up never submits; once submitted, Raft still completes the entry.
+// applyContext uses ApplyContext when available, so a cancelled caller never submits.
 func applyContext(ctx context.Context, raft RaftApplier, data []byte, timeout time.Duration) (any, error) {
 	if c, ok := raft.(interface {
 		ApplyContext(context.Context, []byte, time.Duration) (any, error)

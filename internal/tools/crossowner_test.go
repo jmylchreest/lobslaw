@@ -317,7 +317,7 @@ func (f fixedEmbedder) EmbedQuery(ctx context.Context, text string) ([]float32, 
 	return f.Embed(ctx, text)
 }
 
-// cancellingEmbedder cancels the turn while it embeds the query, as a user abandoning the turn would.
+// cancellingEmbedder cancels the turn mid-embed, as an abandoning user would.
 type cancellingEmbedder struct {
 	fixedEmbedder
 	cancel context.CancelFunc
@@ -328,7 +328,7 @@ func (e cancellingEmbedder) EmbedQuery(ctx context.Context, text string) ([]floa
 	return e.fixedEmbedder.EmbedQuery(ctx, text)
 }
 
-// #501 review: a search abandoned mid-way returns the cancellation instead of falling back to a full lexical scan.
+// An abandoned search returns the cancellation instead of a lexical fallback.
 func TestMemorySearchReturnsCancellationInsteadOfFallingBack(t *testing.T) {
 	t.Parallel()
 	store := newMemoryStoreForTest(t)
