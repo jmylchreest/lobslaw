@@ -36,6 +36,13 @@ func TestPprofStaysOffUnlessConfigured(t *testing.T) {
 		t.Fatalf("pprof would listen on %q with nothing configured", addr)
 	}
 
+	// A leftover environment variable cannot open what the config leaves closed.
+	t.Setenv("LOBSLAW_PPROF_ADDR", "0.0.0.0:6060")
+	if addr, ok := n.pprofListenAddr(); ok {
+		t.Fatalf("LOBSLAW_PPROF_ADDR alone turned pprof on at %q", addr)
+	}
+	t.Setenv("LOBSLAW_PPROF_ADDR", "")
+
 	n.cfg.Debug.PprofAddr = "on"
 	if addr, ok := n.pprofListenAddr(); !ok || addr != pprofDefaultAddr {
 		t.Errorf(`pprof_addr "on" resolved to (%q, %v), want the loopback default`, addr, ok)
@@ -47,7 +54,7 @@ func TestPprofStaysOffUnlessConfigured(t *testing.T) {
 	}
 
 	// The env var is the escape hatch for a node already going wrong,
-	// so it has to win over the file.
+	// so it has to win over the file's address once the file enables pprof.
 	t.Setenv("LOBSLAW_PPROF_ADDR", "127.0.0.1:1234")
 	if addr, _ := n.pprofListenAddr(); addr != "127.0.0.1:1234" {
 		t.Errorf("LOBSLAW_PPROF_ADDR did not override config: %q", addr)
@@ -88,6 +95,7 @@ func TestPprofServesWhenConfigured(t *testing.T) {
 
 	t.Setenv("LOBSLAW_PPROF_ADDR", addr)
 	n, _ := approvalGateNode(t, false, false)
+	n.cfg.Debug.PprofAddr = "on"
 	n.startPprof(t.Context())
 
 	deadline := time.Now().Add(2 * time.Second)
