@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -234,6 +236,9 @@ func TestSupportsSchemaGovernsImport(t *testing.T) {
 			if got := err == nil; got != c.want {
 				t.Fatalf("Read with schema %d accepted = %v, want %v (err %v)", c.version, got, c.want, err)
 			}
+			if !c.want {
+				requireSchemaDiagnostic(t, err, c.version)
+			}
 		})
 	}
 }
@@ -254,5 +259,36 @@ func TestArchiveReadsLegacySchemaWithoutSourceIdentity(t *testing.T) {
 	}
 	if id, err := SourceIdentity(snapshot.Manifest, "legacy-local"); err != nil || id != "legacy-local" {
 		t.Fatalf("legacy binding: %q, %v", id, err)
+	}
+}
+
+// requireSchemaDiagnostic checks a refusal names the schema found and the range this build reads.
+func requireSchemaDiagnostic(t *testing.T, err error, version int) {
+	t.Helper()
+	unsupported, ok := errors.AsType[*UnsupportedSchemaError](err)
+	if !ok || unsupported.Version != version {
+		t.Fatalf("error %v does not report schema %d as unsupported", err, version)
+	}
+	for _, want := range []string{fmt.Sprintf("schema %d ", version), fmt.Sprintf("schemas %d to %d", MinSchemaVersion, SchemaVersion)} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %q", err, want)
+		}
+	}
+}
+
+// A manifest with a supported schema still fails for its own reason, not as an unsupported schema.
+func TestUnsupportedFormatIsNotReportedAsASchema(t *testing.T) {
+	data := rewriteArchive(t, func(h *tar.Header, b []byte) []byte {
+		if h.Name == manifestName {
+			return bytes.Replace(b, []byte(`"format":"`+Format+`"`), []byte(`"format":"something-else"`), 1)
+		}
+		return b
+	})
+	_, err := Read(bytes.NewReader(data))
+	if err == nil {
+		t.Fatal("an archive of another format was accepted")
+	}
+	if _, ok := errors.AsType[*UnsupportedSchemaError](err); ok {
+		t.Fatalf("a format mismatch was reported as a schema problem: %v", err)
 	}
 }

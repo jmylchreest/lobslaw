@@ -158,6 +158,16 @@ MVP ships hardcoded pricing defaults. Auto-refresh from provider pricing APIs is
 
 ---
 
+### Archived `github.com/boltdb/bolt` linked through raft-boltdb
+
+`go.mod` carries `github.com/boltdb/bolt v1.3.1 // indirect`, a module archived in 2017 and succeeded by `go.etcd.io/bbolt`, which lobslaw itself uses. It is not ours to remove: `hashicorp/raft-boltdb/v2` imports it in `bolt_store.go` for `MigrateToV2`, which converts a v1 raft store to v2. lobslaw never calls that function, so the package is linked but never runs. Its only `init` (`bolt_arm.go`) is built for 32-bit ARM alone. Checked 2026-11-29: the newest raft-boltdb, v2.4.2, still requires it, so upgrading does not drop it.
+
+An archived module gets no security fixes. The Go vulnerability database has no entry for it (checked 2026-11-29). Nothing in CI runs `govulncheck`, so a future advisory would have to be noticed by hand.
+
+**Trigger to revisit:** A raft-boltdb release that drops the `MigrateToV2` import, or a `govulncheck` finding against `boltdb/bolt`. Then upgrade raft-boltdb, or keep a local copy of the v2 store without the migration.
+
+---
+
 ### `storage:<label>[/<path>]` reference scheme — exact semantics
 
 References like `memory.snapshot.target = "storage:r2-backup"` work today as `<mount-path>/<path>`. Open questions:

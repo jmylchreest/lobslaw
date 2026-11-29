@@ -686,6 +686,9 @@ func validateManifest(m *Manifest, dir string) error {
 	if err := validateBinaries(m); err != nil {
 		return err
 	}
+	if len(m.Network) > 0 && !m.NetworkIsolation {
+		return errors.New("manifest.network requires network_isolation: true: without isolation the allowlist is advisory (HTTP_PROXY can be ignored by a subprocess), not enforced")
+	}
 	for i, c := range m.Credentials {
 		if strings.TrimSpace(c.Provider) == "" {
 			return fmt.Errorf("manifest.credentials[%d].provider is required", i)
