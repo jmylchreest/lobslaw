@@ -23,7 +23,7 @@ func TestTelegramRetainsReceiptsForActiveAttentionBeyondCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := &telegramNoticeState{Owner: "user:alice", Since: time.Now().Add(-time.Hour), Sent: map[string]time.Time{noticeHash("outstanding"): time.Now().Add(-2 * time.Minute)}, Replies: map[string]telegramNoticeRef{}}
-	for i := 0; i < maxTelegramNoticeRecords+10; i++ {
+	for i := range maxTelegramNoticeRecords + 10 {
 		state.Sent[fmt.Sprintf("new-%d", i)] = time.Now().Add(-time.Minute)
 	}
 	since := state.Since

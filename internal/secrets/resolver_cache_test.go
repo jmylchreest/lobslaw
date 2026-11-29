@@ -161,7 +161,7 @@ func TestResolverCapacityEvictsNearestExpiry(t *testing.T) {
 func TestResolverCapacityPrunesExpiredBeforeEvicting(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := NewResolver(nil, time.Hour)
-		for i := 0; i < maxCacheEntries; i++ {
+		for i := range maxCacheEntries {
 			r.cache[fmt.Sprint(i)] = cacheEntry{value: "expired", expiresAt: time.Now()}
 		}
 		r.cache["0"] = cacheEntry{value: "live", expiresAt: time.Now().Add(time.Hour)}

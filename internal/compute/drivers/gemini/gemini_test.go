@@ -117,8 +117,7 @@ func TestVisionClassifiesAnHTTPFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = d.Describe(context.Background(), compute.VisionRequest{MIME: "image/png"})
-	var de *compute.DriverError
-	if !errors.As(err, &de) {
+	if _, ok := errors.AsType[*compute.DriverError](err); !ok {
 		t.Fatalf("err = %v (%T); it carries no failure class", err, err)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -208,9 +209,7 @@ func (s *Service) RemoveLogin(login string) error {
 		}
 	}
 	if err := s.saveLocked(); err != nil {
-		for id, d := range removed {
-			s.data.Devices[id] = d
-		}
+		maps.Copy(s.data.Devices, removed)
 		return err
 	}
 	return nil

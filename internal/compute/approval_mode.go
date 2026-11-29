@@ -219,7 +219,7 @@ func EvaluateCommandRisk(ctx context.Context, cond types.Condition) (bool, error
 // outside the closed set.
 func parseLabelList(value string) map[commandrisk.RiskLabel]bool {
 	out := map[commandrisk.RiskLabel]bool{}
-	for _, part := range strings.Split(value, ",") {
+	for part := range strings.SplitSeq(value, ",") {
 		if l := commandrisk.RiskLabel(strings.ToLower(strings.TrimSpace(part))); l.Valid() {
 			out[l] = true
 		}

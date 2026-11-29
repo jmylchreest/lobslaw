@@ -45,8 +45,7 @@ func TestADifferentModelAtTheSameWidthIsRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("a model swap was accepted; every later search would be silently wrong")
 	}
-	var changed *ErrEmbeddingModelChanged
-	if !errors.As(err, &changed) {
+	if _, ok := errors.AsType[*ErrEmbeddingModelChanged](err); !ok {
 		t.Fatalf("wrong error type: %T", err)
 	}
 	// The message has to name both models and the way out, or the

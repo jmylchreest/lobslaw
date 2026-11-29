@@ -48,7 +48,7 @@ func TestNotificationOutboxRetainsLateFailureBeyondActivityWindow(t *testing.T) 
 
 func TestNotificationOutboxPagingAndRebuild(t *testing.T) {
 	store, path := newTestStore(t)
-	for i := 0; i < 301; i++ {
+	for i := range 301 {
 		putNotificationFixture(t, store, &pb.BotInboxItem{Id: fmt.Sprintf("%026d", i), Recipient: "worker", RequestedBy: "user:alice", Sender: "schedule:daily:always", Status: pb.InboxStatus_INBOX_STATUS_DONE, CompletedAt: timestamppb.Now()})
 	}
 	// Simulate a store written by an older binary, then rebuild on reopen.

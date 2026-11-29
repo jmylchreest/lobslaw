@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -302,12 +303,7 @@ func clusterOwner(c *lobslawv1.Cluster) string {
 }
 
 func clusterHolds(c *lobslawv1.Cluster, episodicID string) bool {
-	for _, sid := range episodicIDsOf(c) {
-		if sid == episodicID {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(episodicIDsOf(c), episodicID)
 }
 
 // strictestClusterVisibility keeps the most private setting in the

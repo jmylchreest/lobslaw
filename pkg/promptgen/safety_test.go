@@ -126,7 +126,7 @@ func TestNoPrincipleIsLeftHalfFinished(t *testing.T) {
 		{{Name: "shell_command"}},
 		{{Name: "debug_tools"}, {Name: "web_search"}},
 	} {
-		for _, line := range strings.Split(BuildSafety(tools).Body, "\n") {
+		for line := range strings.SplitSeq(BuildSafety(tools).Body, "\n") {
 			line = strings.TrimSpace(line)
 			if !strings.HasPrefix(line, "- ") {
 				continue

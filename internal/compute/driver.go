@@ -148,8 +148,7 @@ func ClassifyFailure(err error) FailureClass {
 	if err == nil {
 		return FailurePermanent
 	}
-	var de *DriverError
-	if errors.As(err, &de) {
+	if de, ok := errors.AsType[*DriverError](err); ok {
 		return de.Class
 	}
 	// Fall back to the sentinels the OpenAI client already defines, so

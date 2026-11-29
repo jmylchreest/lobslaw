@@ -129,8 +129,8 @@ func Load(opts LoadOptions) (*Config, error) {
 func envSectionNames() map[string]string {
 	sections := make(map[string]string)
 	schema := reflect.TypeFor[Config]()
-	for i := 0; i < schema.NumField(); i++ {
-		name := strings.Split(schema.Field(i).Tag.Get("koanf"), ",")[0]
+	for field := range schema.Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("koanf"), ",")
 		if name != "" && name != "-" {
 			sections[strings.ReplaceAll(name, "-", "_")] = name
 		}
@@ -618,7 +618,7 @@ func decoderConfig() *mapstructure.DecoderConfig {
 // point — a config change that breaks every existing file to add an
 // optional field is a bad trade.
 func stringToRoleConfigHook() mapstructure.DecodeHookFuncType {
-	roleType := reflect.TypeOf(RoleConfig{})
+	roleType := reflect.TypeFor[RoleConfig]()
 	return func(from, to reflect.Type, data any) (any, error) {
 		if to != roleType || from.Kind() != reflect.String {
 			return data, nil

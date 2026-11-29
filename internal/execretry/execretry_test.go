@@ -48,8 +48,7 @@ func TestRunPassesThroughSuccess(t *testing.T) {
 func TestRunReturnsARealFailureImmediately(t *testing.T) {
 	t.Parallel()
 	err := Run(context.Background(), exec.Command("false"))
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) {
+	if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 		t.Errorf("Run(false) = %v, want an *exec.ExitError", err)
 	}
 }

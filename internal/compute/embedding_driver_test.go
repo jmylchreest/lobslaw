@@ -173,8 +173,7 @@ func TestEmbeddingHTTPFailuresAreClassified(t *testing.T) {
 
 	d, _ := OpenAIEmbeddingFactory(EmbeddingDriverConfig{Endpoint: srv.URL, Model: "m"})
 	_, err := d.Embed(context.Background(), "x")
-	var de *DriverError
-	if !errors.As(err, &de) {
+	if _, ok := errors.AsType[*DriverError](err); !ok {
 		t.Fatalf("err = %v (%T); it carries no failure class", err, err)
 	}
 }

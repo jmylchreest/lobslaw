@@ -117,10 +117,7 @@ func (r *uploadReader) Read(p []byte) (int, error) {
 	if r.remaining == 0 {
 		return 0, r.err
 	}
-	n := int64(len(p))
-	if n > r.remaining {
-		n = r.remaining
-	}
+	n := min(int64(len(p)), r.remaining)
 	clear(p[:n])
 	r.remaining -= n
 	r.read += n

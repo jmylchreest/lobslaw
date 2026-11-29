@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -80,9 +81,7 @@ func mintJWTWith(t *testing.T, sub string, extra jwtlib.MapClaims) string {
 		"scope": "household",
 		"exp":   time.Now().Add(time.Hour).Unix(),
 	}
-	for k, v := range extra {
-		claims[k] = v
-	}
+	maps.Copy(claims, extra)
 	tok := jwtlib.NewWithClaims(jwtlib.SigningMethodHS256, claims)
 	s, err := tok.SignedString([]byte(restTestSecret))
 	if err != nil {

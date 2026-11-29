@@ -1760,8 +1760,7 @@ func IsRetryableProviderError(ctx context.Context, err error) bool {
 		return false
 	}
 
-	var de *DriverError
-	if errors.As(err, &de) {
+	if de, ok := errors.AsType[*DriverError](err); ok {
 		switch de.Class {
 		case FailureTransient:
 			return true
@@ -2072,8 +2071,7 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 	}
 	result, err := a.cfg.Executor.Invoke(ctx, invReq)
 	invocationResult(&inv, result)
-	var staged *preparedConfirmation
-	if errors.As(err, &staged) {
+	if staged, ok := errors.AsType[*preparedConfirmation](err); ok {
 		inv.prepared = &PreparedToolCall{CallID: tc.ID, ToolName: tc.Name, TurnID: req.TurnID, OriginalArguments: tc.Arguments, Params: maps.Clone(staged.params), Approvals: staged.approvals}
 		raw, _ := json.Marshal(staged.params)
 		inv.Args = string(raw)
@@ -2366,8 +2364,7 @@ func confirmationReason(err error) string {
 		return cr.Summary
 	}
 	msg := strings.TrimPrefix(err.Error(), ErrRequireConfirm.Error()+": ")
-	var staged *preparedConfirmation
-	if errors.As(err, &staged) {
+	if staged, ok := errors.AsType[*preparedConfirmation](err); ok {
 		raw, _ := json.Marshal(staged.params)
 		return msg + "\nArguments: " + promptguard.Redact(string(raw))
 	}

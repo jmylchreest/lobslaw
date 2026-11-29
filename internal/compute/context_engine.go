@@ -752,12 +752,9 @@ func recencyWeight(ts *timestamppb.Timestamp, now time.Time) float32 {
 	if ts == nil {
 		return 1
 	}
-	age := now.Sub(ts.AsTime())
-	if age < 0 {
-		// A clock skew between nodes must not make a record score
-		// above a fresh one.
-		age = 0
-	}
+	// A clock skew between nodes must not make a record score
+	// above a fresh one.
+	age := max(now.Sub(ts.AsTime()), 0)
 	decay := math.Exp(-math.Ln2 * age.Seconds() / recallHalfLife.Seconds())
 	return float32(recallRecencyFloor + (1-recallRecencyFloor)*decay)
 }

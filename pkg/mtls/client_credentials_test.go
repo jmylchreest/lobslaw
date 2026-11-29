@@ -97,8 +97,7 @@ func TestRetainedClientCredentialsFollowCARotation(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, clientErr, _ := clientHandshakeErrors(t, c, newServer, "new-peer")
-		var unknown x509.UnknownAuthorityError
-		if !errors.As(clientErr, &unknown) {
+		if _, ok := errors.AsType[x509.UnknownAuthorityError](clientErr); !ok {
 			t.Fatalf("client did not reject new root: %v", clientErr)
 		}
 	}
@@ -144,13 +143,11 @@ func TestRetainedClientCredentialsFollowCARotation(t *testing.T) {
 			t.Fatalf("rotated handshake: %q %v", name, err)
 		}
 		_, clientErr, _ := clientHandshakeErrors(t, c, oldServer, "old-peer")
-		var unknown x509.UnknownAuthorityError
-		if !errors.As(clientErr, &unknown) {
+		if _, ok := errors.AsType[x509.UnknownAuthorityError](clientErr); !ok {
 			t.Fatalf("client did not reject retired root: %v", clientErr)
 		}
 		_, clientErr, _ = clientHandshakeErrors(t, c, newServer, "wrong-host")
-		var hostname x509.HostnameError
-		if !errors.As(clientErr, &hostname) {
+		if _, ok := errors.AsType[x509.HostnameError](clientErr); !ok {
 			t.Fatalf("client did not reject hostname: %v", clientErr)
 		}
 	}

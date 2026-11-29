@@ -60,12 +60,12 @@ func TestApplyPreservesCallerPolicy(t *testing.T) {
 // TestApplyPreservesCallerPolicy detects mutation without the race detector.
 func TestApplySharedRegistryPolicyConcurrently(t *testing.T) {
 	registry := tools.NewRegistry()
-	for round := 0; round < 30; round++ {
+	for range 30 {
 		p := &sandbox.Policy{Mounts: []sandbox.PolicyMount{{Path: "/tmp", Read: true}}}
 		registry.SetPolicy("probe", p)
 		start := make(chan struct{})
 		var wg sync.WaitGroup
-		for worker := 0; worker < 16; worker++ {
+		for range 16 {
 			wg.Go(func() {
 				<-start
 				cmd := exec.Command("/bin/true")

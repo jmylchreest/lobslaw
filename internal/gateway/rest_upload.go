@@ -344,8 +344,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	closeErr := f.Close()
 	if copyErr != nil {
 		code := http.StatusBadRequest
-		var tooLarge *http.MaxBytesError
-		if errors.As(copyErr, &tooLarge) {
+		if _, ok := errors.AsType[*http.MaxBytesError](copyErr); ok {
 			code = http.StatusRequestEntityTooLarge
 		}
 		s.jsonErr(w, code, fmt.Sprintf("upload incomplete or exceeds %d MiB", restUploadMaxBytes>>20))

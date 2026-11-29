@@ -187,7 +187,7 @@ func TestAutomaticControllerActivatesOutboxWithoutRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		c.tick(ctx, now.Add(time.Duration(i)*automaticUpgradeStable))
 	}
 	state, err := store.ContractState()

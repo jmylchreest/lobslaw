@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -270,9 +271,7 @@ func consoleRequestFields(w http.ResponseWriter, r *http.Request, targets map[st
 			return nil, status.Error(codes.InvalidArgument, "one JSON object required")
 		}
 	}
-	for key, value := range targets {
-		body[key] = value
-	}
+	maps.Copy(body, targets)
 	for _, key := range []string{"status", "window"} {
 		if v := r.URL.Query().Get(key); v != "" {
 			body[key] = v

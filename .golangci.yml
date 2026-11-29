@@ -29,6 +29,7 @@ linters:
     - gocritic
     - revive
     - forbidigo
+    - modernize
   exclusions:
     paths:
       # Claude Code checks agent worktrees out inside the repository, so a
@@ -105,6 +106,9 @@ linters:
         text: 'avoid meaningless package names'
         linters: [revive]
   settings:
+    modernize:
+      # omitzero changes what JSON emits, and some of these types are persisted or hashed (audit entries).
+      disable: [omitzero]
     gocyclo:
       # Raised from 15. gocyclo counts every switch case, and this
       # codebase leans on wide flat dispatch switches — config

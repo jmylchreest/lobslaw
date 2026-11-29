@@ -126,7 +126,7 @@ key = %q
 		t.Fatalf("preview with new trust and owner: %v", err)
 	}
 	assertEmpty()
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if err := run("--owner", "user:alice=user:alice-new", "--owner", "alice=alice-new", "--apply"); err != nil {
 			t.Fatalf("apply/repeat %d: %v", i, err)
 		}

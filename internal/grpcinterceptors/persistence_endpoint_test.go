@@ -88,7 +88,7 @@ func TestPersistenceStreamDispatchAndGuards(t *testing.T) {
 			}
 			server := grpc.NewServer(grpc.Creds(serverCreds), grpc.ChainStreamInterceptor(observe, OperatorNotAPeerStream(), DataFormatStream()))
 			var mutations atomic.Int32
-			PersistenceRegistrar{ServiceRegistrar: server}.RegisterService(&grpc.ServiceDesc{ServiceName: "RaftTransport", HandlerType: (*interface{})(nil), Streams: []grpc.StreamDesc{{StreamName: "InstallSnapshot", ClientStreams: true, Handler: func(_ any, stream grpc.ServerStream) error {
+			PersistenceRegistrar{ServiceRegistrar: server}.RegisterService(&grpc.ServiceDesc{ServiceName: "RaftTransport", HandlerType: (*any)(nil), Streams: []grpc.StreamDesc{{StreamName: "InstallSnapshot", ClientStreams: true, Handler: func(_ any, stream grpc.ServerStream) error {
 				if err := stream.RecvMsg(new(emptypb.Empty)); err != nil {
 					return err
 				}

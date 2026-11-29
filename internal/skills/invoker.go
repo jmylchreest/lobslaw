@@ -94,8 +94,7 @@ func (CmdBuilder) Run(ctx context.Context, spec RunSpec) (int, error) {
 	}
 
 	if err := cmd.Run(); err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
+		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 			return ee.ExitCode(), nil
 		}
 		return -1, err

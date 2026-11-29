@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -203,11 +204,12 @@ func (h *TelegramHandler) calendarInventoryUI(ctx context.Context, chat int64, c
 	if page < 0 || page*5 > len(in.Calendars) {
 		return errors.New("invalid page")
 	}
-	text := "Your calendars\nTime zone: " + in.TimeZone + "\nManage preferences by chatting, or choose a calendar below.\n"
+	var text strings.Builder
+	text.WriteString("Your calendars\nTime zone: " + in.TimeZone + "\nManage preferences by chatting, or choose a calendar below.\n")
 	buttons := []calendarButton{}
 	for i := page * 5; i < len(in.Calendars) && i < (page+1)*5; i++ {
 		c := in.Calendars[i]
-		text += fmt.Sprintf("\n%s — %s (read=%t, write=%t)", c.Nickname, c.Account, c.Permission.Read, c.Permission.Write)
+		fmt.Fprintf(&text, "\n%s — %s (read=%t, write=%t)", c.Nickname, c.Account, c.Permission.Read, c.Permission.Write)
 		buttons = append(buttons, calendarButton{c.Nickname, calendarUI{Action: "show", Selector: c.ID}})
 	}
 	if page > 0 {
@@ -217,7 +219,7 @@ func (h *TelegramHandler) calendarInventoryUI(ctx context.Context, chat int64, c
 		buttons = append(buttons, calendarButton{"Next", calendarUI{Action: "list", Page: page + 1}})
 	}
 	buttons = append(buttons, calendarButton{"Connect Google (read)", calendarUI{Action: "connect"}}, calendarButton{"Connect Google (read/write)", calendarUI{Action: "connect", Request: CalendarRequest{Write: true}}})
-	return h.calendarPost(ctx, chat, claims, text, buttons)
+	return h.calendarPost(ctx, chat, claims, text.String(), buttons)
 }
 
 func (h *TelegramHandler) calendarSelectionUI(ctx context.Context, chat int64, claims *types.Claims, target calendarUI) error {
@@ -238,10 +240,11 @@ func (h *TelegramHandler) calendarSelectionUI(ctx context.Context, chat int64, c
 	}
 	target.Request.Email = pending.Email
 	if target.Action == "review" {
-		text := "Connect account: " + pending.Email + "\nSelected calendars:\n"
+		var text strings.Builder
+		text.WriteString("Connect account: " + pending.Email + "\nSelected calendars:\n")
 		for _, c := range pending.Calendars {
 			if p, ok := target.Request.Calendars[c.ID]; ok {
-				text += fmt.Sprintf("%s [%s]: read=%t write=%t\n", c.Name, c.ID, p.Read, p.Write)
+				fmt.Fprintf(&text, "%s [%s]: read=%t write=%t\n", c.Name, c.ID, p.Read, p.Write)
 			}
 		}
 		if len(target.Request.Calendars) == 0 {
@@ -249,13 +252,14 @@ func (h *TelegramHandler) calendarSelectionUI(ctx context.Context, chat int64, c
 		}
 		req := target.Request
 		req.Operation = "activate"
-		return h.calendarPost(ctx, chat, claims, text, []calendarButton{{"Confirm selected calendars", calendarUI{Action: "activate", Request: req}}, back})
+		return h.calendarPost(ctx, chat, claims, text.String(), []calendarButton{{"Confirm selected calendars", calendarUI{Action: "activate", Request: req}}, back})
 	}
 	page := target.Page
 	if page < 0 || page*5 > len(pending.Calendars) {
 		return errors.New("invalid page")
 	}
-	text := "Account: " + pending.Email + "\nTap to cycle each calendar: off → read → read/write → off. Review before connecting.\n"
+	var text strings.Builder
+	text.WriteString("Account: " + pending.Email + "\nTap to cycle each calendar: off → read → read/write → off. Review before connecting.\n")
 	buttons := []calendarButton{}
 	for i := page * 5; i < len(pending.Calendars) && i < (page+1)*5; i++ {
 		c := pending.Calendars[i]
@@ -267,11 +271,9 @@ func (h *TelegramHandler) calendarSelectionUI(ctx context.Context, chat int64, c
 		if p.Write {
 			label = "read/write"
 		}
-		text += fmt.Sprintf("\n%s: %s", c.Name, label)
+		fmt.Fprintf(&text, "\n%s: %s", c.Name, label)
 		next := map[string]calendar.Permission{}
-		for id, perm := range target.Request.Calendars {
-			next[id] = perm
-		}
+		maps.Copy(next, target.Request.Calendars)
 		switch {
 		case !p.Read && !p.Write:
 			next[c.ID] = calendar.Permission{Read: true}
@@ -291,5 +293,5 @@ func (h *TelegramHandler) calendarSelectionUI(ctx context.Context, chat int64, c
 		buttons = append(buttons, calendarButton{"Next", calendarUI{Action: "select", Request: target.Request, Page: page + 1}})
 	}
 	buttons = append(buttons, calendarButton{"Review selection", calendarUI{Action: "review", Request: target.Request}}, back)
-	return h.calendarPost(ctx, chat, claims, text, buttons)
+	return h.calendarPost(ctx, chat, claims, text.String(), buttons)
 }

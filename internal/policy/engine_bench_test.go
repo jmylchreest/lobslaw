@@ -29,7 +29,7 @@ func BenchmarkEngineEvaluate(b *testing.B) {
 				b.Fatal(err)
 			}
 			b.Cleanup(func() { _ = store.Close() })
-			for i := 0; i < count; i++ {
+			for i := range count {
 				r := &lobslawv1.PolicyRule{Id: fmt.Sprintf("rule-%04d", i), Subject: "user:alice", Action: "read", Resource: fmt.Sprintf("file-%d", i), Effect: "allow", Priority: int32((i * 37) % count)}
 				raw, err := proto.Marshal(r)
 				if err != nil {
