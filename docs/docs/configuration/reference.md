@@ -813,7 +813,10 @@ and logged as a warning every time it starts.
 already misbehaving without editing its config and restarting it. It only
 changes the address of a profiler `pprof_addr` has enabled: set on its own, a
 forgotten variable cannot open an unauthenticated memory dump. The override is
-logged when it applies.
+logged when it applies. The general config overlay is different:
+`LOBSLAW__DEBUG__PPROF_ADDR` *is* `pprof_addr`, set from the environment, so it
+does enable pprof. That is how `deploy/podman/lobslaw-local` turns it on for
+`LOBSLAW_PPROF_PORT`.
 
 ```console
 $ curl -s http://127.0.0.1:6060/debug/pprof/goroutine?debug=2   # dump goroutines

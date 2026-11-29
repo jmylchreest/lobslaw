@@ -240,6 +240,9 @@ decrypted state, tokens in flight and prompt text. Do not set
 `LOBSLAW_BIND=0.0.0.0` while `LOBSLAW_PPROF_PORT` is set.
 
 The setting is not sticky: `./lobslaw-local restart` recreates the container, so
-the variable has to be present each time. For a node that should always expose
+the variable has to be present each time. The launcher turns pprof on by setting
+`[debug] pprof_addr` through the config overlay (`LOBSLAW__DEBUG__PPROF_ADDR`),
+not `LOBSLAW_PPROF_ADDR`, which can only move a profiler the config has enabled.
+For a node that should always expose
 it, put `pprof_addr` under `[debug]` in the node's `config.toml` instead and
 publish 6060 by keeping `LOBSLAW_PPROF_PORT` set.
