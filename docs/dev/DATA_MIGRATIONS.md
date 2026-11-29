@@ -26,6 +26,9 @@ pre-upgrade source using its original binary and keys instead.
   index rebuild. It validates retained logs/snapshots under the existing DB locks
   and durably retains a private core-data image before migrating populated legacy
   state. Missing state with retained artifacts is checked before creation.
+  A node already on a versioned contract (2, or 3 with the embedding outbox)
+  restarts with no migration and no backup; state whose buckets exceed its
+  contract, such as an outbox below 3, is refused before anything is written.
 - `memory.MigrateData`: validates the source, builds and validates a private copy,
   then publishes a new directory. Never overwrites the source or an existing target.
 - State open and snapshot restore: format metadata and supported buckets are

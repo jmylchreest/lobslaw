@@ -342,3 +342,70 @@ func TestStartupPreservesAuxiliaryFilesAndIgnoresStaleStaging(t *testing.T) {
 		}
 	}
 }
+
+// openContractNode opens a node on the target contract with one record stored.
+func openContractNode(t *testing.T, target uint32) (string, crypto.Key) {
+	t.Helper()
+	var key crypto.Key
+	key[0] = 42
+	dir := filepath.Join(t.TempDir(), "node")
+	store, _, err := OpenNodeStore(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, target) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(BucketEpisodicRecords, "kept", []byte("record")); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return dir, key
+}
+
+// A contract-3 node restarts with no migration or backup and keeps its outbox.
+func TestStartupOpensContract3DataWithoutMigrationOrBackup(t *testing.T) {
+	dir, key := openContractNode(t, 3)
+	store, report, err := OpenNodeStore(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	if report.Migrated || report.Backup != "" || report.Before.Version != 3 || report.After.Version != 3 {
+		t.Fatalf("contract-3 restart report = %+v; want no migration, no backup, version 3 before and after", report)
+	}
+	if err := store.loadDB().View(func(tx *bolt.Tx) error {
+		if tx.Bucket([]byte(BucketEmbedOutbox)) == nil {
+			t.Error("the embedding outbox was lost across a restart")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Contract-2 state carrying the outbox is refused before anything is written.
+func TestStartupRefusesAnOutboxBelowContract3AndKeepsBytes(t *testing.T) {
+	dir, key := openContractNode(t, 2)
+	db, err := bolt.Open(filepath.Join(dir, "state.db"), 0o600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Update(func(tx *bolt.Tx) error {
+		_, err := tx.CreateBucket([]byte(BucketEmbedOutbox))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	state := mustReadStartupFile(t, filepath.Join(dir, "state.db"))
+	if store, _, err := OpenNodeStore(dir, key); err == nil {
+		_ = store.Close()
+		t.Fatal("contract-2 state with an embedding outbox was accepted")
+	}
+	if !bytes.Equal(state, mustReadStartupFile(t, filepath.Join(dir, "state.db"))) {
+		t.Fatal("refused state was modified")
+	}
+}
