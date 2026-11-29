@@ -208,3 +208,22 @@ func TestVectorSearchStopsWhenTheCallerGivesUp(t *testing.T) {
 		})
 	}
 }
+
+// #501 review: a cancelled search with nothing to scan, or nothing surviving the filters, still reports the cancellation.
+func TestVectorSearchReportsCancellationWithNoCandidates(t *testing.T) {
+	t.Parallel()
+	for name, seed := range map[string]bool{"empty store": false, "everything filtered": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, _ := newTestStore(t)
+			if seed {
+				seedVector(t, s, "other-width", []float32{1, 0}, "", "")
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			if _, err := vectorSearch(ctx, s, []float32{1, 0, 0}, 10, Everyone(), "", lobslawv1.Retention_RETENTION_UNSPECIFIED); !errors.Is(err, context.Canceled) {
+				t.Fatalf("err = %v; want context.Canceled", err)
+			}
+		})
+	}
+}

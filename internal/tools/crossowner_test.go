@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -314,4 +315,33 @@ func (fixedEmbedder) Model() string { return "test-embedder-v1" }
 
 func (f fixedEmbedder) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
 	return f.Embed(ctx, text)
+}
+
+// cancellingEmbedder cancels the turn while it embeds the query, as a user abandoning the turn would.
+type cancellingEmbedder struct {
+	fixedEmbedder
+	cancel context.CancelFunc
+}
+
+func (e cancellingEmbedder) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
+	e.cancel()
+	return e.fixedEmbedder.EmbedQuery(ctx, text)
+}
+
+// #501 review: a search abandoned mid-way returns the cancellation instead of falling back to a full lexical scan.
+func TestMemorySearchReturnsCancellationInsteadOfFallingBack(t *testing.T) {
+	t.Parallel()
+	store := newMemoryStoreForTest(t)
+	seedTwoOwners(t, store)
+	ctx, cancel := context.WithCancel(operatorTurn(context.Background()))
+	defer cancel()
+	b := NewBuiltins()
+	if err := RegisterMemoryBuiltins(b, MemoryConfig{Store: store, Raft: &fakeApplier{}, Embedder: cancellingEmbedder{cancel: cancel}}); err != nil {
+		t.Fatal(err)
+	}
+	fn, _ := b.Get("memory_search")
+	out, _, err := fn(ctx, map[string]string{"query": "starter"})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("memory_search after cancellation = %s, %v; want context.Canceled and no fallback", out, err)
+	}
 }

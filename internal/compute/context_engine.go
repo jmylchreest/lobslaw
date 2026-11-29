@@ -450,6 +450,10 @@ func (e *ContextEngine) recall(ctx context.Context, audience memory.Audience, us
 	// passage one.
 	vec, err := e.embedder.EmbedQuery(ctx, userMessage)
 	if err != nil {
+		// A cancelled turn wants no recall, so it does not pay for the lexical scan either.
+		if ctx.Err() != nil {
+			return nil, "cancelled"
+		}
 		// WARN rather than Debug: an embedding outage silently
 		// downgrades every turn's recall, and the operator needs to
 		// see it to diagnose (wrong API key, provider blocklist, dim
@@ -459,6 +463,9 @@ func (e *ContextEngine) recall(ctx context.Context, audience memory.Audience, us
 	}
 	entries, stats, err := e.vectorRecall(ctx, audience, vec)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, "cancelled"
+		}
 		e.log.Warn("context-engine: vector search failed; falling back to lexical recall", "err", err)
 		return e.lexicalRecall(audience, userMessage), "lexical (vector search failed)"
 	}

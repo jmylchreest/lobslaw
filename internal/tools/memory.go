@@ -256,12 +256,19 @@ func newMemorySearchHandler(store *memory.Store, embedder compute.EmbeddingProvi
 func runSemanticSearch(ctx context.Context, store *memory.Store, embedder compute.EmbeddingProvider, audience memory.Audience, query, tagFilter string, limit int) ([]byte, int, error) {
 	vec, err := embedder.EmbedQuery(ctx, query)
 	if err != nil {
+		// A caller that gave up gets its cancellation, not a full lexical scan it will never read.
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, 0, cerr
+		}
 		payload, _, serr := compute.RunSubstringSearch(store, audience, query, tagFilter, limit)
 		return annotateEmbeddingFailure(payload, err), 0, serr
 	}
 	hits, err := memory.VectorSearch(ctx, store, vec, limit*2,
 		audience, "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, 0, cerr
+		}
 		payload, _, serr := compute.RunSubstringSearch(store, audience, query, tagFilter, limit)
 		return annotateEmbeddingFailure(payload, err), 0, serr
 	}

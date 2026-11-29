@@ -168,6 +168,10 @@ func vectorSearch(ctx context.Context, store *Store, query []float32, limit int,
 	if len(query) == 0 {
 		return nil, errors.New("search query embedding is empty")
 	}
+	// Checked up front as well as in the scan, which only looks every searchCancelCheckInterval records.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if limit <= 0 {
 		limit = DefaultSearchLimit
 	}
@@ -235,6 +239,9 @@ func vectorSearch(ctx context.Context, store *Store, query []float32, limit int,
 // candidate deleted between scan and load is skipped, not an error: the
 // scan holds no lock, so a concurrent Forget or Dream merge is expected.
 func hydrate(ctx context.Context, store *Store, cands []candidate) ([]searchHit, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	hits := make([]searchHit, 0, len(cands))
 	for _, c := range cands {
 		if err := ctx.Err(); err != nil {
