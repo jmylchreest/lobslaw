@@ -1346,6 +1346,7 @@ type DebugConfig struct {
 	//
 	// LOBSLAW_PPROF_ADDR overrides this, for attaching to a node that
 	// is already misbehaving without editing its config.
+	// It only moves a profiler this field has enabled; on its own it cannot switch pprof on.
 	PprofAddr string `koanf:"pprof_addr,omitempty"`
 
 	// BlockProfileRate turns on the block profile, which records where
