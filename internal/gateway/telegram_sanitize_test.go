@@ -51,7 +51,7 @@ func TestTelegramErrorsAndLogsHideToken(t *testing.T) {
 					return e
 				}},
 				{"attachment", func() error {
-					return h.sendAttachment(1, types.Attachment{Kind: types.AttachmentVoice, Reference: "audio"}, func(string) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("audio")), nil })
+					return h.sendAttachment(t.Context(), 1, types.Attachment{Kind: types.AttachmentVoice, Reference: "audio"}, func(string) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("audio")), nil })
 				}},
 			}
 			for _, call := range calls {

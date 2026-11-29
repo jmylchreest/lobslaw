@@ -2,9 +2,12 @@ package gateway
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net/http"
 	"path/filepath"
 	"strconv"
 
@@ -44,12 +47,14 @@ func telegramMethodFor(kind types.AttachmentKind) (method, field string) {
 	}
 }
 
+var errTelegramArtifactTooLarge = fmt.Errorf("artifact exceeds Telegram’s %d MB upload limit", telegramArtifactMaxBytes/1_000_000)
+
 // SendAttachments delivers the files a turn produced.
 //
 // Best-effort per attachment: one that fails is logged and the rest
 // still go. The reply text has already been sent by this point, so a
 // failure here costs the user the file rather than the whole answer.
-func (h *TelegramHandler) SendAttachments(chatID int64, atts []types.Attachment, open ArtifactOpener) {
+func (h *TelegramHandler) SendAttachments(ctx context.Context, chatID int64, atts []types.Attachment, open ArtifactOpener) {
 	if open == nil {
 		if len(atts) > 0 {
 			h.log.Warn("telegram: turn produced attachments but no artifact opener is wired; "+
@@ -58,15 +63,24 @@ func (h *TelegramHandler) SendAttachments(chatID int64, atts []types.Attachment,
 		return
 	}
 	for _, a := range atts {
-		if err := h.sendAttachment(chatID, a, open); err != nil {
+		if err := h.sendAttachment(ctx, chatID, a, open); err != nil {
 			h.log.Error("telegram: attachment not delivered",
 				"reference", a.Reference, "kind", a.Kind, "err", err)
+			if errors.Is(err, errTelegramArtifactTooLarge) {
+				text := fmt.Sprintf("I couldn’t send %q: %s.", a.Filename, errTelegramArtifactTooLarge)
+				if err := h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text}); err != nil {
+					h.log.Error("telegram: attachment refusal not delivered", "err", err)
+				}
+			}
 		}
 	}
 }
 
-func (h *TelegramHandler) sendAttachment(chatID int64, a types.Attachment, open ArtifactOpener) (retErr error) {
+func (h *TelegramHandler) sendAttachment(ctx context.Context, chatID int64, a types.Attachment, open ArtifactOpener) (retErr error) {
 	defer func() { retErr = logging.SafeError(retErr) }()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	method, field := telegramMethodFor(a.Kind)
 
 	rc, err := open(a.Reference)
@@ -88,7 +102,11 @@ func (h *TelegramHandler) sendAttachment(chatID int64, a types.Attachment, open 
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(part, rc); err != nil {
+	n, err := io.Copy(part, io.LimitReader(rc, telegramArtifactMaxBytes+1))
+	if n > telegramArtifactMaxBytes {
+		return errTelegramArtifactTooLarge
+	}
+	if err != nil {
 		return fmt.Errorf("read artifact: %w", err)
 	}
 	if err := mw.Close(); err != nil {
@@ -96,7 +114,12 @@ func (h *TelegramHandler) sendAttachment(chatID int64, a types.Attachment, open 
 	}
 
 	url := fmt.Sprintf("%s/bot%s/%s", h.base, h.cfg.BotToken, method)
-	resp, err := h.client.Post(url, mw.FormDataContentType(), &body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, &body)
+	if err != nil {
+		return fmt.Errorf("create %s request: %w", method, err)
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	resp, err := h.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("POST %s: %w", method, err)
 	}

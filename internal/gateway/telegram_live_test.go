@@ -87,7 +87,7 @@ func TestLiveTelegramSendsAVoiceNote(t *testing.T) {
 
 	// sendAttachment directly: SendAttachments swallows failures by
 	// design, so it would pass whatever happened.
-	err := h.sendAttachment(chatID, types.Attachment{
+	err := h.sendAttachment(t.Context(), chatID, types.Attachment{
 		Kind: types.AttachmentVoice, MimeType: "audio/ogg",
 		Reference: "store:probe.ogg", Filename: "probe.ogg",
 	}, fileOpener(ogg))
@@ -114,7 +114,7 @@ func TestLiveTelegramAcceptsMP3AsVoice(t *testing.T) {
 		t.Skipf("ffmpeg could not encode mp3 (%v): %s", err, b)
 	}
 
-	if err := h.sendAttachment(chatID, types.Attachment{
+	if err := h.sendAttachment(t.Context(), chatID, types.Attachment{
 		Kind: types.AttachmentVoice, MimeType: "audio/mpeg",
 		Reference: "store:probe.mp3", Filename: "probe.mp3",
 	}, fileOpener(mp3)); err != nil {
@@ -149,7 +149,7 @@ func TestLiveTelegramSendsAPhoto(t *testing.T) {
 	png := ffmpegEncode(t, "probe.png",
 		"-f", "lavfi", "-i", "testsrc=size=320x240:duration=1", "-frames:v", "1")
 
-	if err := h.sendAttachment(chatID, types.Attachment{
+	if err := h.sendAttachment(t.Context(), chatID, types.Attachment{
 		Kind: types.AttachmentImage, MimeType: "image/png",
 		Reference: "store:probe.png", Filename: "probe.png",
 	}, fileOpener(png)); err != nil {
@@ -166,7 +166,7 @@ func TestLiveTelegramSendsAVideo(t *testing.T) {
 		"-f", "lavfi", "-i", "testsrc=size=320x240:duration=2",
 		"-c:v", "libx264", "-pix_fmt", "yuv420p")
 
-	if err := h.sendAttachment(chatID, types.Attachment{
+	if err := h.sendAttachment(t.Context(), chatID, types.Attachment{
 		Kind: types.AttachmentVideo, MimeType: "video/mp4",
 		Reference: "store:probe.mp4", Filename: "probe.mp4",
 	}, fileOpener(mp4)); err != nil {

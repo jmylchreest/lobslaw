@@ -294,12 +294,27 @@ sequenceDiagram
         else plain reply
           Agent-->>Handler: resp
           Handler->>TG: sendMessage(text)
+          loop generated attachments
+            Handler->>Handler: Read at most 50,000,001 artifact bytes
+            alt artifact exceeds 50 MB
+              Handler->>TG: sendMessage with upload-limit refusal (turn context)
+            else within limit
+              Handler->>TG: Multipart upload (turn context)
+            end
+          end
           Handler-->>TG: 200
         end
       end
     end
   end
 ```
+
+Telegram artifact delivery buffers at most 50,000,001 artifact bytes plus multipart
+headers, independently of attachment size metadata. Files over the 50 MB
+(50,000,000-byte) ceiling are refused before an upload request starts, with a
+message naming the file and limit; later attachments are still attempted. Both
+ordinary and approval-resumed turns pass their context to uploads so turn
+cancellation reaches the HTTP request.
 
 ## Request flow — Slack
 
@@ -437,6 +452,7 @@ sequenceDiagram
         Agent-->>Handler: reply (or a further confirmation)
         Handler->>History: Append resumed leg
         Handler->>TG: sendMessage(reply)
+        Handler->>TG: Deliver attachments with byte ceiling and resumed context
         Handler->>Gate: Release
       end
     end
