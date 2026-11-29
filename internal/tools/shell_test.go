@@ -191,3 +191,17 @@ func TestShellFloorGrantsTheOrdinaryDeviceNodes(t *testing.T) {
 		}
 	}
 }
+
+// Every directory on the shell's PATH must be executable under the floor, or a found command fails with EACCES instead of "command not found".
+func TestShellPATHIsExecutableUnderTheFloor(t *testing.T) {
+	t.Parallel()
+	executable := map[string]bool{}
+	for _, m := range shellSystemPaths {
+		executable[m.Path] = m.Exec
+	}
+	for _, dir := range shellPATH {
+		if !executable[dir] {
+			t.Errorf("%s is on the shell PATH but the floor does not grant exec on it", dir)
+		}
+	}
+}

@@ -138,7 +138,7 @@ func runShellCommand(ctx context.Context, args map[string]string, operator *sand
 	if cwd := strings.TrimSpace(args["cwd"]); cwd != "" {
 		c.Dir = cwd
 	}
-	c.Env = []string{"PATH=/usr/bin:/bin:/usr/local/bin", "HOME=/tmp"}
+	c.Env = []string{"PATH=" + strings.Join(shellPATH, ":"), "HOME=/tmp"}
 	if operator != nil && operator.EnvWhitelist != nil {
 		c.Env = []string{}
 		for _, name := range operator.EnvWhitelist {
@@ -189,6 +189,9 @@ func capBytesMax(b []byte, max int) ([]byte, bool) {
 	}
 	return b[:max], true
 }
+
+// shellPATH lists only directories shellSystemPaths lets the shell exec, so a found command is a runnable one.
+var shellPATH = []string{"/usr/bin", "/bin"}
 
 // shellSystemPaths is the bare-minimum read-only set the shell needs
 // regardless of operator mounts: the dynamic linker + libc, /usr/bin
