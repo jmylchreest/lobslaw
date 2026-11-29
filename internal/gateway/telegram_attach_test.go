@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -8,10 +10,14 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -83,7 +89,7 @@ func TestSendAttachmentsUploadsTheFile(t *testing.T) {
 	srv, got := fakeBotAPI(t, http.StatusOK)
 	h := attachHandler(t, srv.URL)
 
-	h.SendAttachments(42, []types.Attachment{{
+	h.SendAttachments(t.Context(), 42, []types.Attachment{{
 		Kind: types.AttachmentVoice, MimeType: "audio/ogg",
 		Reference: "store:generated/hello.ogg", Filename: "hello.ogg",
 	}}, openerFor("OGGDATA"))
@@ -117,7 +123,7 @@ func TestVoiceAlwaysUsesSendVoice(t *testing.T) {
 		srv, got := fakeBotAPI(t, http.StatusOK)
 		h := attachHandler(t, srv.URL)
 
-		h.SendAttachments(1, []types.Attachment{{
+		h.SendAttachments(t.Context(), 1, []types.Attachment{{
 			Kind: types.AttachmentVoice, MimeType: mimeType,
 			Reference: "store:a", Filename: "a",
 		}}, openerFor("AUDIO"))
@@ -138,7 +144,7 @@ func TestAttachmentKindPicksTheMethod(t *testing.T) {
 	} {
 		srv, got := fakeBotAPI(t, http.StatusOK)
 		h := attachHandler(t, srv.URL)
-		h.SendAttachments(1, []types.Attachment{{Kind: kind, Reference: "store:f"}}, openerFor("x"))
+		h.SendAttachments(t.Context(), 1, []types.Attachment{{Kind: kind, Reference: "store:f"}}, openerFor("x"))
 		if len(*got) != 1 || (*got)[0].method != want {
 			t.Errorf("kind %s → %+v, want %s", kind, *got, want)
 		}
@@ -160,7 +166,7 @@ func TestOneFailedAttachmentDoesNotBlockTheRest(t *testing.T) {
 		}
 		return io.NopCloser(strings.NewReader("DATA")), nil
 	}
-	h.SendAttachments(1, []types.Attachment{
+	h.SendAttachments(t.Context(), 1, []types.Attachment{
 		{Kind: types.AttachmentAudio, Reference: "store:missing.mp3"},
 		{Kind: types.AttachmentAudio, Reference: "store:present.mp3"},
 	}, open)
@@ -186,8 +192,220 @@ func TestNoOpenerIsReportedNotSilent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.SendAttachments(1, []types.Attachment{{Kind: types.AttachmentAudio, Reference: "store:a"}}, nil)
+	h.SendAttachments(t.Context(), 1, []types.Attachment{{Kind: types.AttachmentAudio, Reference: "store:a"}}, nil)
 	if !strings.Contains(buf.String(), "no artifact opener") {
 		t.Errorf("dropped attachments without warning; log was: %s", buf.String())
+	}
+}
+
+type telegramArtifactReader struct {
+	remaining int64
+	read      int64
+	closed    bool
+}
+
+func (r *telegramArtifactReader) Read(p []byte) (int, error) {
+	if r.remaining == 0 {
+		return 0, io.EOF
+	}
+	n := int(min(int64(len(p)), r.remaining))
+	clear(p[:n])
+	r.remaining -= int64(n)
+	r.read += int64(n)
+	return n, nil
+}
+
+func (r *telegramArtifactReader) Close() error {
+	r.closed = true
+	return nil
+}
+
+type telegramAttachmentTransport func(*http.Request) (*http.Response, error)
+
+func (f telegramAttachmentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestTelegramAttachmentByteCeiling(t *testing.T) {
+	for _, size := range []int64{telegramArtifactMaxBytes - 1, telegramArtifactMaxBytes, telegramArtifactMaxBytes + 1, telegramArtifactMaxBytes * 10} {
+		t.Run(strconv.FormatInt(size, 10), func(t *testing.T) {
+			h := attachHandler(t, "https://telegram.invalid")
+			reader := &telegramArtifactReader{remaining: size}
+			var uploads, refusals int
+			h.client.Transport = telegramAttachmentTransport(func(req *http.Request) (*http.Response, error) {
+				defer func() { _ = req.Body.Close() }()
+				switch {
+				case strings.HasSuffix(req.URL.Path, "/sendMessage"):
+					var message struct {
+						ChatID int64  `json:"chat_id"`
+						Text   string `json:"text"`
+					}
+					if err := json.NewDecoder(req.Body).Decode(&message); err != nil {
+						t.Fatal(err)
+					}
+					if message.ChatID != 42 || !strings.Contains(message.Text, "large.bin") || !strings.Contains(message.Text, "50 MB upload limit") {
+						t.Fatalf("unclear refusal: %+v", message)
+					}
+					refusals++
+				case strings.HasSuffix(req.URL.Path, "/sendDocument"):
+					_, params, err := mime.ParseMediaType(req.Header.Get("Content-Type"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					mr := multipart.NewReader(req.Body, params["boundary"])
+					var fileBytes int64
+					for {
+						part, err := mr.NextPart()
+						if errors.Is(err, io.EOF) {
+							break
+						}
+						if err != nil {
+							t.Fatal(err)
+						}
+						n, err := io.Copy(io.Discard, part)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if part.FormName() == "document" {
+							fileBytes = n
+						}
+					}
+					want := size
+					if uploads > 0 || size > telegramArtifactMaxBytes {
+						want = 1
+					}
+					if fileBytes != want {
+						t.Errorf("uploaded bytes = %d, want %d", fileBytes, want)
+					}
+					uploads++
+				default:
+					t.Fatalf("unexpected request: %s", req.URL.Path)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"ok":true}`)), Header: make(http.Header)}, nil
+			})
+			open := func(ref string) (io.ReadCloser, error) {
+				if ref == "store:large" {
+					return reader, nil
+				}
+				return io.NopCloser(strings.NewReader("x")), nil
+			}
+			h.SendAttachments(t.Context(), 42, []types.Attachment{
+				{Reference: "store:large", Filename: "large.bin", Size: 1},
+				{Reference: "store:small", Filename: "small.bin"},
+			}, open)
+			wantUploads, wantRefusals := 2, 0
+			if size > telegramArtifactMaxBytes {
+				wantUploads, wantRefusals = 1, 1
+			}
+			if uploads != wantUploads || refusals != wantRefusals {
+				t.Errorf("uploads/refusals = %d/%d, want %d/%d", uploads, refusals, wantUploads, wantRefusals)
+			}
+			if reader.read != min(size, telegramArtifactMaxBytes+1) || !reader.closed {
+				t.Errorf("reader: read %d bytes, closed %t", reader.read, reader.closed)
+			}
+		})
+	}
+}
+
+func TestTelegramAttachmentCancelledBeforeOpen(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	h := attachHandler(t, "https://telegram.invalid")
+	err := h.sendAttachment(ctx, 42, types.Attachment{Reference: "store:file"}, func(string) (io.ReadCloser, error) {
+		t.Fatal("opened artifact after cancellation")
+		return nil, errors.New("unexpected open")
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want cancellation", err)
+	}
+}
+
+func TestTelegramAttachmentInFlightCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		h := attachHandler(t, "https://telegram.invalid")
+		stop := make(chan struct{})
+		defer close(stop)
+		h.client.Transport = telegramAttachmentTransport(func(req *http.Request) (*http.Response, error) {
+			defer func() { _ = req.Body.Close() }()
+			select {
+			case <-req.Context().Done():
+				return nil, req.Context().Err()
+			case <-stop:
+				return nil, errors.New("test ended before upload was cancelled")
+			}
+		})
+		result := make(chan error, 1)
+		go func() {
+			result <- h.sendAttachment(ctx, 42, types.Attachment{Reference: "store:file"}, openerFor("DATA"))
+		}()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		select {
+		case err := <-result:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("error = %v, want cancellation", err)
+			}
+		default:
+			t.Error("upload did not stop when the turn was cancelled")
+		}
+	})
+}
+
+type telegramAttachmentRunner struct {
+	deadline time.Time
+}
+
+func (r *telegramAttachmentRunner) Run(ctx context.Context, _ turn.Request) (*turn.Response, error) {
+	r.deadline, _ = ctx.Deadline()
+	return &turn.Response{Reply: "File ready", Attachments: []types.Attachment{{Reference: "store:file"}}}, nil
+}
+
+func (r *telegramAttachmentRunner) Resume(ctx context.Context, req turn.Request, _ []turn.Message) (*turn.Response, error) {
+	return r.Run(ctx, req)
+}
+
+func TestTelegramAttachmentUsesTurnDeadline(t *testing.T) {
+	for _, resumed := range []bool{false, true} {
+		t.Run(strconv.FormatBool(resumed), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+			defer cancel()
+			h := attachHandler(t, "https://telegram.invalid")
+			runner := &telegramAttachmentRunner{}
+			h.runner = runner
+			h.cfg.UnknownUserScope = "default"
+			h.cfg.ArtifactOpener = openerFor("DATA")
+			h.cfg.HardTimeout = time.Minute
+			h.cfg.TypingInterval = -1
+			h.cfg.InterimTimeout = -1
+			h.client.Timeout = 0
+			var uploads int
+			h.client.Transport = telegramAttachmentTransport(func(req *http.Request) (*http.Response, error) {
+				defer func() { _ = req.Body.Close() }()
+				if strings.HasSuffix(req.URL.Path, "/sendDocument") {
+					deadline, ok := req.Context().Deadline()
+					if !ok || !deadline.Equal(runner.deadline) {
+						t.Errorf("upload deadline = %v, want turn deadline %v", deadline, runner.deadline)
+					}
+					uploads++
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"ok":true}`)), Header: make(http.Header)}, nil
+			})
+			if resumed {
+				h.resumeAfterApproval(ctx, &Prompt{
+					TurnID: "turn", ChannelID: "42", SessionID: "42", RaisedFor: "alice",
+					Continuation: &Continuation{},
+				})
+			} else {
+				h.handleMessage(ctx, &tgMessage{
+					MessageID: 1, Chat: tgChat{ID: 42}, From: &tgUser{ID: 42}, Text: "make a file",
+				})
+			}
+			if uploads != 1 {
+				t.Errorf("uploads = %d, want 1", uploads)
+			}
+		})
 	}
 }

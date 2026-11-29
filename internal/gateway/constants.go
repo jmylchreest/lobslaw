@@ -16,6 +16,7 @@ const (
 	restMessageMaxBytes         int64         = 1 << 20
 	restPromptMaxBytes          int64         = 4096
 	restTaskApprovalMaxBytes    int64         = 4096
+	telegramArtifactMaxBytes    int64         = 50_000_000
 	telegramUpdateMaxBytes      int64         = 1 << 20
 	telegramAPIErrorMaxBytes    int64         = 1024
 	telegramPollMaxBytes        int64         = 8 << 20

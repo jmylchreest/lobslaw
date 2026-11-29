@@ -748,7 +748,7 @@ func (h *TelegramHandler) handleMessage(ctx context.Context, msg *tgMessage) {
 	}
 	// After the text: a file the turn produced is context for the
 	// reply, not a replacement for it.
-	h.SendAttachments(msg.Chat.ID, resp.Attachments, h.cfg.ArtifactOpener)
+	h.SendAttachments(turnCtx, msg.Chat.ID, resp.Attachments, h.cfg.ArtifactOpener)
 }
 
 // sendConfirmationKeyboard registers a prompt in the shared
@@ -1119,7 +1119,7 @@ func (h *TelegramHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 	default:
 		h.sendText(chatID, resp.Reply)
 	}
-	h.SendAttachments(chatID, resp.Attachments, h.cfg.ArtifactOpener)
+	h.SendAttachments(ctx, chatID, resp.Attachments, h.cfg.ArtifactOpener)
 }
 
 // postJSON POSTs to a bot API method with a JSON body. Shared by
