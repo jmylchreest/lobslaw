@@ -152,3 +152,41 @@ func TestChatJournalFailedEventReleasesConversationWithoutReplay(t *testing.T) {
 	}
 	journal.wg.Done()
 }
+
+// A heartbeat updates the live turn but must not reseal and fsync its journal record.
+func TestChatTurnHeartbeatDoesNotRewriteTheJournal(t *testing.T) {
+	journal := newChatTurns()
+	if err := journal.open(t.Context(), filepath.Join(t.TempDir(), "auth", "browser-sessions.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, created, err := journal.create("alice", chatTurnRequest{ID: "live", Bot: "chief", Message: "hello"}, func() {}); err != nil || !created {
+		t.Fatalf("create: %v", err)
+	}
+	defer journal.wg.Done()
+	path := filepath.Join(journal.dir, chatTurnKey("alice", "live")+".turn")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tick := range []string{"typing", "working", "typing"} {
+		if err := journal.event("alice", "live", tick, json.RawMessage(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("a heartbeat rewrote the durable journal record")
+	}
+	if got := journal.get("alice", "live"); got.Event != "typing" || got.State != "running" {
+		t.Fatalf("live turn = %s/%s, want running/typing", got.State, got.Event)
+	}
+	if err := journal.event("alice", "live", "reply", json.RawMessage(`{"text":"done"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if final, err := os.ReadFile(path); err != nil || bytes.Equal(final, before) {
+		t.Fatalf("the completion was not made durable: %v", err)
+	}
+}
