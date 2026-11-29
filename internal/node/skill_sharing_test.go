@@ -21,6 +21,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/clawhub"
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/sharing"
@@ -104,6 +105,7 @@ func TestShareRPCPreviewInstallActivate(t *testing.T) {
 }
 
 func TestClawhubArtifactUsesSharedRaftInstallAndActivation(t *testing.T) {
+	useDirectEgress(t)
 	var raw bytes.Buffer
 	zw := zip.NewWriter(&raw)
 	w, err := zw.Create("SKILL.md")
@@ -179,6 +181,7 @@ func TestShareRejectsManifestIdentityMismatch(t *testing.T) {
 }
 
 func TestClawhubManifestSignatureSurvivesConversionAndIsRequiredAtInstall(t *testing.T) {
+	useDirectEgress(t)
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -373,4 +376,11 @@ func TestSharedScheduleUsesCurrentOwnerPermissions(t *testing.T) {
 			}
 		})
 	}
+}
+
+// useDirectEgress clears the process-wide egress provider that node.New installs and only Shutdown removes, so a local download is not refused by an earlier test's proxy.
+func useDirectEgress(t *testing.T) {
+	t.Helper()
+	egress.SetActiveProvider(nil)
+	t.Cleanup(func() { egress.SetActiveProvider(nil) })
 }
