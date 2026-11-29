@@ -130,27 +130,43 @@ func (s *Store) Close() error {
 
 // Put encrypts value and writes it at bucket/key.
 func (s *Store) Put(bucket, key string, value []byte) error {
-	sealed, err := s.cipher.Seal(value)
+	return s.Batch(func(batch *StoreBatch) error { return batch.Put(bucket, key, value) })
+}
+
+// StoreBatch is valid only within its Store.Batch callback; use it for all writes in that callback.
+type StoreBatch struct {
+	store *Store
+	tx    *bolt.Tx
+}
+
+// Batch commits the callback's writes in one transaction, rolling them all back on error.
+func (s *Store) Batch(fn func(*StoreBatch) error) error {
+	return s.loadDB().Update(func(tx *bolt.Tx) error {
+		return fn(&StoreBatch{store: s, tx: tx})
+	})
+}
+
+// Put seals value with the store cipher and writes it within the batch transaction.
+func (b *StoreBatch) Put(bucket, key string, value []byte) error {
+	sealed, err := b.store.cipher.Seal(value)
 	if err != nil {
 		return fmt.Errorf("seal %s/%s: %w", bucket, key, err)
 	}
-	return s.loadDB().Update(func(tx *bolt.Tx) error {
-		if bucket == BucketBotInbox {
-			if err := s.updateInboxActivity(tx, key, value); err != nil {
-				return err
-			}
+	if bucket == BucketBotInbox {
+		if err := b.store.updateInboxActivity(b.tx, key, value); err != nil {
+			return err
 		}
-		if bucket == BucketTaskApprovals {
-			if err := s.updateTaskHistory(tx, key, value); err != nil {
-				return err
-			}
+	}
+	if bucket == BucketTaskApprovals {
+		if err := b.store.updateTaskHistory(b.tx, key, value); err != nil {
+			return err
 		}
-		b := tx.Bucket([]byte(bucket))
-		if b == nil {
-			return fmt.Errorf("bucket %q not found", bucket)
-		}
-		return b.Put([]byte(key), sealed)
-	})
+	}
+	bkt := b.tx.Bucket([]byte(bucket))
+	if bkt == nil {
+		return fmt.Errorf("bucket %q not found", bucket)
+	}
+	return bkt.Put([]byte(key), sealed)
 }
 
 // Get reads and decrypts bucket/key. Returns types.ErrNotFound on miss.
@@ -182,23 +198,43 @@ func (s *Store) Get(bucket, key string) ([]byte, error) {
 // Delete is idempotent — no error on missing key. Required by log
 // replay semantics: re-applying a delete entry must not fail.
 func (s *Store) Delete(bucket, key string) error {
-	return s.loadDB().Update(func(tx *bolt.Tx) error {
-		if bucket == BucketBotInbox {
-			if err := s.updateInboxActivity(tx, key, nil); err != nil {
-				return err
-			}
+	return s.Batch(func(batch *StoreBatch) error { return batch.Delete(bucket, key) })
+}
+
+// Delete removes a key within the batch transaction and succeeds if the key is absent.
+func (b *StoreBatch) Delete(bucket, key string) error {
+	if bucket == BucketBotInbox {
+		if err := b.store.updateInboxActivity(b.tx, key, nil); err != nil {
+			return err
 		}
-		if bucket == BucketTaskApprovals {
-			if err := s.updateTaskHistory(tx, key, nil); err != nil {
-				return err
-			}
+	}
+	if bucket == BucketTaskApprovals {
+		if err := b.store.updateTaskHistory(b.tx, key, nil); err != nil {
+			return err
 		}
-		b := tx.Bucket([]byte(bucket))
-		if b == nil {
-			return fmt.Errorf("bucket %q not found", bucket)
+	}
+	bkt := b.tx.Bucket([]byte(bucket))
+	if bkt == nil {
+		return fmt.Errorf("bucket %q not found", bucket)
+	}
+	return bkt.Delete([]byte(key))
+}
+
+// DeletePrefix removes matching keys without opening values or updating derived indexes.
+func (b *StoreBatch) DeletePrefix(bucket, prefix string) error {
+	bkt := b.tx.Bucket([]byte(bucket))
+	if bkt == nil {
+		return fmt.Errorf("bucket %q not found", bucket)
+	}
+	p := []byte(prefix)
+	c := bkt.Cursor()
+	// Re-seek after deletion because cursor positions can move as nodes change.
+	for k, _ := c.Seek(p); k != nil && bytes.HasPrefix(k, p); k, _ = c.Seek(p) {
+		if err := c.Delete(); err != nil {
+			return fmt.Errorf("delete %s/%s: %w", bucket, k, err)
 		}
-		return b.Delete([]byte(key))
-	})
+	}
+	return nil
 }
 
 // ForEach walks every key/value pair in bucket, calling fn with the

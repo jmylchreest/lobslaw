@@ -531,6 +531,7 @@ func (f *FSM) applyDelete(entry *lobslawv1.LogEntry) error {
 // messages that no reader will look at (harmless, reclaimed by the
 // next trim) rather than an index promising messages that aren't
 // there (a torn read).
+// The batch now rolls back on failure, preventing the partial state described above.
 func (f *FSM) applySessionAppend(rec *lobslawv1.SessionAppendRecord) error {
 	if rec == nil || rec.Session == nil {
 		return fmt.Errorf("PUT %s: session append missing index record", BucketSessions)
@@ -538,49 +539,42 @@ func (f *FSM) applySessionAppend(rec *lobslawv1.SessionAppendRecord) error {
 	if rec.Session.Id == "" {
 		return fmt.Errorf("PUT %s: empty session id", BucketSessions)
 	}
-	for _, key := range rec.EvictKeys {
-		if err := f.store.Delete(BucketSessionMessages, key); err != nil {
-			return fmt.Errorf("evict %s/%s: %w", BucketSessionMessages, key, err)
+	return f.store.Batch(func(batch *StoreBatch) error {
+		for _, key := range rec.EvictKeys {
+			if err := batch.Delete(BucketSessionMessages, key); err != nil {
+				return fmt.Errorf("evict %s/%s: %w", BucketSessionMessages, key, err)
+			}
 		}
-	}
-	for _, msg := range rec.Messages {
-		if msg == nil {
-			continue
+		for _, msg := range rec.Messages {
+			if msg == nil {
+				continue
+			}
+			key := sessionMessageKey(rec.Session.Id, msg.Seq)
+			bytes, err := proto.Marshal(msg)
+			if err != nil {
+				return fmt.Errorf("marshal session message %s: %w", key, err)
+			}
+			if err := batch.Put(BucketSessionMessages, key, bytes); err != nil {
+				return fmt.Errorf("put %s/%s: %w", BucketSessionMessages, key, err)
+			}
 		}
-		key := sessionMessageKey(rec.Session.Id, msg.Seq)
-		bytes, err := proto.Marshal(msg)
+		bytes, err := proto.Marshal(rec.Session)
 		if err != nil {
-			return fmt.Errorf("marshal session message %s: %w", key, err)
+			return fmt.Errorf("marshal session %s: %w", rec.Session.Id, err)
 		}
-		if err := f.store.Put(BucketSessionMessages, key, bytes); err != nil {
-			return fmt.Errorf("put %s/%s: %w", BucketSessionMessages, key, err)
-		}
-	}
-	bytes, err := proto.Marshal(rec.Session)
-	if err != nil {
-		return fmt.Errorf("marshal session %s: %w", rec.Session.Id, err)
-	}
-	return f.store.Put(BucketSessions, rec.Session.Id, bytes)
+		return batch.Put(BucketSessions, rec.Session.Id, bytes)
+	})
 }
 
 // purgeSession drops a session's index record and every message in
 // its key range.
 func (f *FSM) purgeSession(sessionID string) error {
-	var keys []string
-	prefix := sessionMessagePrefix(sessionID)
-	err := f.store.ForEachPrefix(BucketSessionMessages, prefix, func(key string, _ []byte) error {
-		keys = append(keys, key)
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("scan %s/%s: %w", BucketSessionMessages, prefix, err)
-	}
-	for _, key := range keys {
-		if err := f.store.Delete(BucketSessionMessages, key); err != nil {
-			return fmt.Errorf("delete %s/%s: %w", BucketSessionMessages, key, err)
+	return f.store.Batch(func(batch *StoreBatch) error {
+		if err := batch.DeletePrefix(BucketSessionMessages, sessionMessagePrefix(sessionID)); err != nil {
+			return err
 		}
-	}
-	return f.store.Delete(BucketSessions, sessionID)
+		return batch.Delete(BucketSessions, sessionID)
+	})
 }
 
 func checkCredentialClaim(raw []byte, getErr error, next *lobslawv1.CredentialRecord) error {
