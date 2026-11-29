@@ -9,6 +9,7 @@ import (
 // Package policy defaults, resource limits, and protocol bounds.
 const (
 	reembedNormTolerance          float64       = 1e-5
+	searchCancelCheckInterval     int           = 256
 	embedOutboxMaxAttempts        uint32        = 5
 	embedOutboxBackoff            time.Duration = time.Hour
 	embedOutboxMaxBackoff         time.Duration = 7 * 24 * time.Hour

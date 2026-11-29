@@ -450,6 +450,10 @@ func (e *ContextEngine) recall(ctx context.Context, audience memory.Audience, us
 	// passage one.
 	vec, err := e.embedder.EmbedQuery(ctx, userMessage)
 	if err != nil {
+		// A cancelled turn wants no recall, so it does not pay for the lexical scan either.
+		if ctx.Err() != nil {
+			return nil, "cancelled"
+		}
 		// WARN rather than Debug: an embedding outage silently
 		// downgrades every turn's recall, and the operator needs to
 		// see it to diagnose (wrong API key, provider blocklist, dim
@@ -457,8 +461,11 @@ func (e *ContextEngine) recall(ctx context.Context, audience memory.Audience, us
 		e.log.Warn("context-engine: embed failed; falling back to lexical recall", "err", err)
 		return e.lexicalRecall(audience, userMessage), "lexical (embed failed)"
 	}
-	entries, stats, err := e.vectorRecall(audience, vec)
+	entries, stats, err := e.vectorRecall(ctx, audience, vec)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, "cancelled"
+		}
 		e.log.Warn("context-engine: vector search failed; falling back to lexical recall", "err", err)
 		return e.lexicalRecall(audience, userMessage), "lexical (vector search failed)"
 	}
@@ -506,8 +513,8 @@ func (e *ContextEngine) recall(ctx context.Context, audience memory.Audience, us
 // nothing" from "the corpus yielded things and none were relevant
 // enough" — see recall, where only the first of those may fall back —
 // and so an operator tuning the floor can see what it is rejecting.
-func (e *ContextEngine) vectorRecall(audience memory.Audience, vec []float32) ([]recallEntry, recallStats, error) {
-	hits, err := memory.VectorSearch(e.store, vec, e.maxRecall*recallOverfetchFactor,
+func (e *ContextEngine) vectorRecall(ctx context.Context, audience memory.Audience, vec []float32) ([]recallEntry, recallStats, error) {
+	hits, err := memory.VectorSearch(ctx, e.store, vec, e.maxRecall*recallOverfetchFactor,
 		audience, "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
 	if err != nil {
 		return nil, recallStats{}, err

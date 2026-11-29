@@ -114,7 +114,7 @@ func BenchmarkVectorSearch(b *testing.B) {
 			b.ResetTimer()
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				hits, err := vectorSearch(s, q, 3, Everyone(), "",
+				hits, err := vectorSearch(b.Context(), s, q, 3, Everyone(), "",
 					lobslawv1.Retention_RETENTION_UNSPECIFIED)
 				if err != nil {
 					b.Fatal(err)
@@ -145,7 +145,7 @@ func BenchmarkVectorSearchDims(b *testing.B) {
 			b.ResetTimer()
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				if _, err := vectorSearch(s, q, 3, Everyone(), "",
+				if _, err := vectorSearch(b.Context(), s, q, 3, Everyone(), "",
 					lobslawv1.Retention_RETENTION_UNSPECIFIED); err != nil {
 					b.Fatal(err)
 				}

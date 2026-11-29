@@ -21,6 +21,19 @@ type RaftApplier interface {
 	Apply(data []byte, timeout time.Duration) (any, error)
 }
 
+// applyContext submits through ApplyContext when the applier has one, so a caller that has given up never submits; once submitted, Raft still completes the entry.
+func applyContext(ctx context.Context, raft RaftApplier, data []byte, timeout time.Duration) (any, error) {
+	if c, ok := raft.(interface {
+		ApplyContext(context.Context, []byte, time.Duration) (any, error)
+	}); ok {
+		return c.ApplyContext(ctx, data, timeout)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return raft.Apply(data, timeout)
+}
+
 // Remember persists one episodic memory and the vector that indexes it.
 //
 // THE door for creating a memory. There used to be three, and only one
@@ -84,7 +97,7 @@ func Remember(ctx context.Context, raft RaftApplier, embedder Embedder, timeout 
 	if err != nil {
 		return "", fmt.Errorf("remember: marshal: %w", err)
 	}
-	res, err := raft.Apply(data, timeout)
+	res, err := applyContext(ctx, raft, data, timeout)
 	if err != nil {
 		return "", fmt.Errorf("remember: raft apply: %w", err)
 	}
@@ -150,7 +163,7 @@ func indexVector(ctx context.Context, raft RaftApplier, embedder Embedder, timeo
 		slog.Warn("remember: vector indexing failed", "record_id", rec.Id, "err", err)
 		return
 	}
-	res, err := raft.Apply(data, timeout)
+	res, err := applyContext(ctx, raft, data, timeout)
 	if err == nil {
 		err, _ = res.(error)
 	}

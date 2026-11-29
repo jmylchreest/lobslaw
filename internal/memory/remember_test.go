@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -135,5 +136,52 @@ func TestRememberWithoutAnEmbedderStillStores(t *testing.T) {
 	}
 	if len(raft.entries) != 1 || raft.entries[0].GetEpisodicRecord() == nil {
 		t.Error("the episodic record was not written")
+	}
+}
+
+// #476. A caller that has already given up must not submit its write.
+func TestRememberDoesNotSubmitForACancelledCaller(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceStack(t)
+	ctx, cancel := context.WithCancel(ownedCtx())
+	cancel()
+	if _, err := Remember(ctx, svc.raft, nil, 0, &lobslawv1.EpisodicRecord{Id: "abandoned", Event: "never asked for"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Remember after cancellation = %v; want context.Canceled", err)
+	}
+	if _, err := svc.store.Get(BucketEpisodicRecords, "abandoned"); !IsNotFound(err) {
+		t.Fatalf("the abandoned write was committed: %v", err)
+	}
+}
+
+// cancellingEmbedder cancels the caller while it embeds, so the record has committed and the vector has not been submitted.
+type cancellingEmbedder struct {
+	fixedEmbedder
+	cancel context.CancelFunc
+}
+
+func (e cancellingEmbedder) Embed(ctx context.Context, text string) ([]float32, error) {
+	e.cancel()
+	return e.fixedEmbedder.Embed(ctx, text)
+}
+
+// #501 review: cancelled between the record and its vector, the record stays and no vector is submitted.
+func TestRememberKeepsTheRecordButSubmitsNoVectorAfterCancellation(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceStack(t)
+	ctx, cancel := context.WithCancel(ownedCtx())
+	defer cancel()
+	id, err := Remember(ctx, svc.raft, cancellingEmbedder{cancel: cancel}, 0, &lobslawv1.EpisodicRecord{Id: "kept", Event: "the boiler was serviced"})
+	if err != nil || id != "kept" {
+		t.Fatalf("Remember = %q, %v; the record committed before the cancellation", id, err)
+	}
+	if _, err := svc.store.Get(BucketEpisodicRecords, "kept"); err != nil {
+		t.Fatalf("the record is missing: %v", err)
+	}
+	vectors := 0
+	if err := svc.store.ForEach(BucketVectorRecords, func(string, []byte) error { vectors++; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if vectors != 0 {
+		t.Fatalf("%d vector(s) written after the caller cancelled", vectors)
 	}
 }

@@ -184,3 +184,27 @@ func TestAWidthMismatchFallsBackRatherThanReturningNothing(t *testing.T) {
 func (b brokenEmbedder) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
 	return b.Embed(ctx, text)
 }
+
+// cancellingEmbedder cancels the turn while it embeds the question.
+type cancellingEmbedder struct {
+	fixedEmbedder
+	cancel context.CancelFunc
+}
+
+func (e cancellingEmbedder) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
+	e.cancel()
+	return e.fixedEmbedder.EmbedQuery(ctx, text)
+}
+
+// #501 review: a cancelled turn's recall stops rather than falling back to a lexical scan of the whole corpus.
+func TestRecallStopsForACancelledTurnInsteadOfFallingBack(t *testing.T) {
+	t.Parallel()
+	store := newMemoryStoreForTest(t)
+	seedEpisodicOnly(t, store, "e1", "the sourdough starter is fed on tuesdays", nil)
+	ctx, cancel := context.WithCancel(operatorTurn(context.Background()))
+	defer cancel()
+	e := NewContextEngine(ContextEngineConfig{Store: store, Embedder: cancellingEmbedder{cancel: cancel}})
+	if entries, source := e.recall(ctx, memory.Everyone(), "when is the sourdough fed"); len(entries) != 0 || source != "cancelled" {
+		t.Fatalf("recall after cancellation = %d entries via %q; want none, reported as cancelled", len(entries), source)
+	}
+}

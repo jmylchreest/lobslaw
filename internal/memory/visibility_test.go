@@ -110,7 +110,7 @@ func TestVectorSearchRefusesUnsetAudience(t *testing.T) {
 	s, _ := newTestStore(t)
 	seedOwned(t, s, "v1", []float32{1, 0, 0}, "user:alice", lobslawv1.Visibility_VISIBILITY_PRIVATE)
 
-	hits, err := vectorSearch(s, []float32{1, 0, 0}, 10, Audience{}, "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
+	hits, err := vectorSearch(t.Context(), s, []float32{1, 0, 0}, 10, Audience{}, "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestVectorSearchScopesToOwner(t *testing.T) {
 	seedOwned(t, s, "b", []float32{1, 0, 0}, "user:bob", lobslawv1.Visibility_VISIBILITY_PRIVATE)
 	seedOwned(t, s, "legacy", []float32{1, 0, 0}, "", lobslawv1.Visibility_VISIBILITY_UNSPECIFIED)
 
-	hits, err := vectorSearch(s, []float32{1, 0, 0}, 10, For(identity.User("alice")), "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
+	hits, err := vectorSearch(t.Context(), s, []float32{1, 0, 0}, 10, For(identity.User("alice")), "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
 	if err != nil {
 		t.Fatal(err)
 	}
