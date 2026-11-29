@@ -290,6 +290,9 @@ func (f *FSM) Apply(l *raft.Log) any {
 }
 
 func (f *FSM) applyPut(entry *lobslawv1.LogEntry) error {
+	if p, ok := entry.Payload.(*lobslawv1.LogEntry_EmbedOutboxUpdate); ok {
+		return f.applyEmbedOutbox(p.EmbedOutboxUpdate)
+	}
 	if p, ok := entry.Payload.(*lobslawv1.LogEntry_TaskAdmission); ok {
 		return f.applyTaskAdmission(p.TaskAdmission)
 	}
@@ -338,6 +341,11 @@ func (f *FSM) applyPut(entry *lobslawv1.LogEntry) error {
 	bytes, err := proto.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("marshal %s payload: %w", bucket, err)
+	}
+	if bucket == BucketEpisodicRecords || bucket == BucketVectorRecords {
+		return f.store.loadDB().Update(func(tx *bolt.Tx) error {
+			return putArchiveValue(tx, f.store, bucket, entry.Id, bytes)
+		})
 	}
 	if err := f.store.Put(bucket, entry.Id, bytes); err != nil {
 		return err

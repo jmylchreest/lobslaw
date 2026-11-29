@@ -7,8 +7,8 @@ or migration-only binary remains coordinated. Subsequent supported binaries can
 coexist while retaining the active cluster contract. Reviewed safe transitions activate automatically once every member is ready;
 manual operations remain available for recovery and non-automatic transitions.
 
-The baseline supports contract 1; the stacked team implementation supports 1 and
-2. Compatibility is an explicit tested set, never an inferred version range.
+The baseline supports contract 1; the team implementation supports 1 and 2.
+The embedding-outbox implementation supports the explicit set 1, 2 and 3. Compatibility is an explicit tested set, never an inferred version range.
 No arbitrary skipped-release or zero-quorum availability guarantee is made.
 
 ## Interfaces and separation
@@ -37,7 +37,8 @@ No arbitrary skipped-release or zero-quorum availability guarantee is made.
 
 1. A binary rollout preserves the active storage/log contract. New-only writes
    are rejected before proposal, including forwarded raw commands and team
-   archive imports. New team tools and execution remain disabled.
+   archive imports. `EmbedOutboxUpdate` requires contract 3. Episodic archive imports
+   follow the active contract at apply time. New team tools and execution remain disabled.
 2. Prepare runs after a Raft barrier and checks every configured member. It commits
    a unique transition ID, expected epoch, target and membership fingerprint.
    The pinned Raft library returns zero from `GetConfiguration().Index()`; the
@@ -71,6 +72,17 @@ replicated contract activates. Tool discovery/execution, console operations, rou
 and inbox draining check the live contract; no shared service pointers are replaced
 and no second restart is required. Policy seeding includes dormant tool definitions.
 
+Contract 3 (`lobslaw-data-v3-embed-outbox`) adds the encrypted `embed_outbox`
+bucket and log payload 102. Neither that bucket nor the backfill marker exists
+below 3. Remember retains its best-effort plain vector PUT with a warning on
+failure; Dream does not backfill or drain. Each FSM reads the replicated active
+contract when applying episodic/vector writes, including archive imports.
+Activation creates the bucket and backfills missing vectors in the same transaction
+as the contract and replay watermark. A failed backfill rolls back activation.
+The one-shot marker prevents later scans; Dream can also finish backfill for an
+already-contract-3 historical directory. Contract-2 format metadata and snapshot
+bytes are preserved while 3 is inactive. Contracts advance linearly, 1 → 2 → 3.
+
 ## Validation
 
 `internal/memory/rolling_cluster_test.go` runs genuine separate baseline and
@@ -94,9 +106,29 @@ go test -c -o /tmp/lobslaw-baseline.test ./internal/memory
 LOBSLAW_ROLLING_BASELINE=/tmp/lobslaw-baseline.test go test -count=1 -run '^TestRollingMixedBinaries$' ./internal/memory
 ```
 
-The process harness is skipped without an explicit baseline binary. The team PR
-adds CI for the pinned baseline/candidate pair. Future compatibility claims must
-add an actual binary pair and the corresponding schema/command migration.
+The process harness is skipped without an explicit baseline binary. CI pins these
+actual binary pairs against the candidate:
+
+| Baseline | Contracts | Test / environment variable |
+|---|---|---|
+| `246a8e7d68f71d5e7138eb262a205cceeb51f3e0` | 1 | `TestRollingMixedBinaries` / `LOBSLAW_ROLLING_BASELINE` |
+| `5576af6fb9cf7f42259e76b0c19def24d53dd26f` | 1, 2, before automatic readiness | `TestRollingAutomaticUpgrade` / `LOBSLAW_AUTOMATIC_BASELINE` |
+| `710748aaa6dbf67d2aa3687b20e35668506b5be5` | 1, 2 | `TestRollingEmbeddingOutbox`, `TestRollingAutomaticOutboxUpgrade` / `LOBSLAW_OUTBOX_BASELINE` |
+
+The contract-2 pair covers old-follower snapshot catch-up, refused outbox writes,
+old-member activation refusal, preparation/restart, activation backfill and drain,
+and old-binary refusal without changing state bytes. Its automatic counterpart
+covers readiness/capability blockers, offline members, leadership changes and
+prepared snapshot/restart recovery. These socket-based tests must run outside
+restricted sandboxes before compatibility is claimed.
+
+```sh
+# Compile commit 710748a as /tmp/lobslaw-contract-2.test, then run in the candidate:
+LOBSLAW_OUTBOX_BASELINE=/tmp/lobslaw-contract-2.test go test -race -count=1 -run '^TestRolling(EmbeddingOutbox|AutomaticOutboxUpgrade)$' ./internal/memory
+```
+
+Future compatibility claims must add an actual binary pair and the corresponding
+schema/command migration.
 
 ## Limits
 
@@ -142,8 +174,8 @@ flowchart LR
   C --> P[Bounded peer probes]
   C --> F[Leadership generation fence]
   F --> R[Raft log]
-  R --> S[Deterministic contract state machine]
-  S --> B[Atomic storage adapter]
+  R --> S[Deterministic contract state machine: 1 to 2 to 3]
+  S --> B[Atomic storage adapter: schema, backfill and watermark]
 ```
 
 ```mermaid
@@ -162,7 +194,8 @@ stateDiagram-v2
 ## Automatic transition eligibility
 
 Automatic eligibility is an explicit reviewed catalogue, separate from the readable
-contract set. The first eligible edge is 1 → 2. Upgrade status advertises
+contract set. The reviewed edges are 1 → 2 and 2 → 3; a cluster on 1 completes
+them in order. Upgrade status advertises
 `automatic_targets` and `automatic_ready`; missing fields from older binaries mean
 not ready. The node lifecycle supplies readiness only after startup, outside restore
 mode, and clears it before shutdown. The node starts its automatic controller only after startup completes.
@@ -190,7 +223,8 @@ measured against the plan watermark so the audit record itself cannot continuall
 move the target ahead of followers.
 
 The controller reuses upgrade audit admission/outcome records with actor
-`cluster:<node-id>` and code-defined authority `automatic-contract-1-to-2`. It cannot
+`cluster:<node-id>` and code-defined authority `automatic-contract-1-to-2` or
+`automatic-contract-2-to-3`, matching the selected edge. It cannot
 be invoked through an RPC or tool, supplies no operator certificate, and changes
 only the reviewed transition selected from current durable state. An admission
 failure blocks mutation. A failed response or outcome audit is followed by a fresh

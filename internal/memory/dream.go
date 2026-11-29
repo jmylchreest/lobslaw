@@ -7,6 +7,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/ids"
@@ -79,7 +80,10 @@ type DreamRunner struct {
 	// embedder indexes what a merge writes. Nil means a merged record
 	// is stored but not findable by meaning, which is why Remember
 	// takes it rather than assuming one.
-	embedder Embedder
+	embedder        Embedder
+	embedDraining   atomic.Bool
+	embedFailures   uint32
+	embedRetryAfter time.Time
 	// pinned is the always-on memory store. Nil disables the pinned
 	// consolidation pass entirely, which is what a node without one
 	// should do — not guess at a block it cannot read.
@@ -172,6 +176,14 @@ func (d *DreamRunner) Run(ctx context.Context) (*DreamResult, error) {
 	}
 
 	now := d.cfg.Now()
+	// An embedding failure must not cost the night's pruning and consolidation, so it is logged and the run continues.
+	if d.raft != nil {
+		if err := d.backfillEmbeddings(ctx); err != nil {
+			d.logger.Warn("dream: embedding backfill failed", "err", err)
+		} else if err := d.drainEmbeddings(ctx, now); err != nil {
+			d.logger.Warn("dream: embedding drain failed", "err", err)
+		}
+	}
 
 	scored, err := d.scoreAll(now)
 	if err != nil {

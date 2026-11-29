@@ -83,14 +83,21 @@ func (d *debugInspector) DebugMemoryStats() map[string]int {
 		})
 		return n
 	}
+	depth, failed, err := d.n.store.EmbedOutboxStats()
+	if err != nil {
+		d.n.log.Warn("debug memory: embedding outbox counts unavailable", "err", err)
+		depth, failed = -1, -1
+	}
 	return map[string]int{
-		"episodic_records": countBucket(memory.BucketEpisodicRecords),
-		"vector_records":   countBucket(memory.BucketVectorRecords),
-		"scheduled_tasks":  countBucket(memory.BucketScheduledTasks),
-		"commitments":      countBucket(memory.BucketCommitments),
-		"policy_rules":     countBucket(memory.BucketPolicyRules),
-		"storage_mounts":   countBucket(memory.BucketStorageMounts),
-		"audit_entries":    countBucket(memory.BucketAuditEntries),
+		"embed_outbox_depth":  depth,
+		"embed_outbox_failed": failed,
+		"episodic_records":    countBucket(memory.BucketEpisodicRecords),
+		"vector_records":      countBucket(memory.BucketVectorRecords),
+		"scheduled_tasks":     countBucket(memory.BucketScheduledTasks),
+		"commitments":         countBucket(memory.BucketCommitments),
+		"policy_rules":        countBucket(memory.BucketPolicyRules),
+		"storage_mounts":      countBucket(memory.BucketStorageMounts),
+		"audit_entries":       countBucket(memory.BucketAuditEntries),
 	}
 }
 

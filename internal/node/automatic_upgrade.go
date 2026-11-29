@@ -108,7 +108,7 @@ func (c *automaticUpgradeController) tick(ctx context.Context, now time.Time) {
 	}
 	s := plan.Step
 	req := &pb.ChangeUpgradeRequest{Action: s.Action, TransitionId: s.ID, Target: s.Target, ExpectedEpoch: s.Epoch}
-	decision := policy.Decision{Effect: types.EffectAllow, RuleID: "automatic-contract-1-to-2"}
+	decision := policy.Decision{Effect: types.EffectAllow, RuleID: fmt.Sprintf("automatic-contract-%d-to-%d", s.Target-1, s.Target)}
 	service := upgradeService{node: c.n}
 	actor := "cluster:" + c.n.cfg.NodeID
 	// Admission precedes mutation. This code-defined authority is deliberately

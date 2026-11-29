@@ -2193,6 +2193,7 @@ message LogEntry {
     TaskApprovalRecord task_approval = 50;
     UpgradeCommand upgrade = 1001;
     TaskAdmission task_admission = 101;
+    EmbedOutboxUpdate embed_outbox_update = 102;
   }
   // LOG_OP_CLAIM only: the value we expect on the current record's
   // claimed_by field before we write. Used to enforce CAS semantics.
@@ -3295,4 +3296,20 @@ message UpgradeCommand {
 
 message ChangeUpgradeResponse {
   UpgradeStatusResponse status = 1;
+}
+
+// EmbedOutboxRecord retains unsuccessful attempts until embedding succeeds or the source is deleted.
+message EmbedOutboxRecord {
+  string record_id = 1;
+  uint32 attempts = 2;
+  bool failed = 3;
+  google.protobuf.Timestamp retry_after = 4;
+}
+
+// EmbedOutboxUpdate conditionally retries or completes an embedding, or runs the one-shot backfill.
+message EmbedOutboxUpdate {
+  EmbedOutboxRecord entry = 1;
+  bytes expected_record = 2;
+  VectorRecord vector = 3;
+  bool backfill = 4;
 }

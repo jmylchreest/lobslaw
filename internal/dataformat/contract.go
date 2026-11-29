@@ -12,7 +12,7 @@ const ControlProtocol = "lobslaw-rolling-v1"
 const MaxTransitionIDBytes = 128
 
 // SupportedContracts is an explicit compatibility set, not an inferred range.
-func SupportedContracts() []uint32 { return []uint32{1, 2} }
+func SupportedContracts() []uint32 { return []uint32{1, 2, 3} }
 
 type Transition struct {
 	ID                    string   `json:"id"`
@@ -53,7 +53,7 @@ func (s ContractState) Validate(supported []uint32) error {
 	}
 	if s.Prepared != nil {
 		p := s.Prepared
-		if p.ID == "" || p.Target <= s.Active || p.Epoch != s.Epoch || p.Index == 0 || p.MembershipIndex == 0 || len(p.Members) == 0 {
+		if p.ID == "" || p.Target != s.Active+1 || p.Epoch != s.Epoch || p.Index == 0 || p.MembershipIndex == 0 || len(p.Members) == 0 {
 			return errors.New("invalid persisted upgrade transition")
 		}
 	}
@@ -84,7 +84,7 @@ func (s ContractState) Advance(action string, t Transition, supported []uint32) 
 			}
 			return s, errors.New("another transition is prepared")
 		}
-		if t.Target <= s.Active || !slices.Contains(supported, t.Target) || t.Index == 0 || t.MembershipIndex == 0 || len(t.Members) == 0 {
+		if t.Target != s.Active+1 || !slices.Contains(supported, t.Target) || t.Index == 0 || t.MembershipIndex == 0 || len(t.Members) == 0 {
 			return s, errors.New("unsupported target or invalid preparation")
 		}
 		if !slices.IsSorted(t.Members) {

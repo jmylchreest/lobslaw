@@ -25,6 +25,9 @@ func readContract(tx *bolt.Tx) (dataformat.ContractState, error) {
 			break
 		}
 	}
+	if tx.Bucket([]byte(BucketEmbedOutbox)) != nil {
+		state.Active = 3
+	}
 	if b := tx.Bucket([]byte(formatBucket)); b != nil {
 		if raw := b.Get([]byte(contractKey)); raw != nil {
 			if err := json.Unmarshal(raw, &state); err != nil {
@@ -37,13 +40,6 @@ func readContract(tx *bolt.Tx) (dataformat.ContractState, error) {
 			}
 			if format.Version > 0 {
 				state.Active = uint32(format.Version)
-			} else {
-				for _, name := range teamBuckets {
-					if tx.Bucket([]byte(name)) != nil {
-						state.Active = 2
-						break
-					}
-				}
 			}
 		}
 	}
@@ -87,6 +83,11 @@ func (s *Store) applyUpgrade(c *pb.UpgradeCommand, index uint64) error {
 			return err
 		}
 		if next.Active != state.Active {
+			if next.Active >= 3 {
+				if err := s.backfillEmbedOutbox(tx); err != nil {
+					return err
+				}
+			}
 			if err := s.rebuildDerived(tx); err != nil {
 				return err
 			}
@@ -111,7 +112,7 @@ func activateContract(tx *bolt.Tx, target uint32) error {
 	if target == 1 {
 		return nil
 	}
-	if target != 2 {
+	if target != 2 && target != 3 {
 		return fmt.Errorf("unsupported contract %d", target)
 	}
 	for _, name := range teamBuckets {
@@ -119,7 +120,13 @@ func activateContract(tx *bolt.Tx, target uint32) error {
 			return err
 		}
 	}
-	return writeStateFormat(tx, StateFormat{Version: 2, Protocol: dataformat.ClusterProtocol})
+	if target == 3 {
+		if _, err := tx.CreateBucketIfNotExists([]byte(BucketEmbedOutbox)); err != nil {
+			return err
+		}
+		return writeStateFormat(tx, StateFormat{Version: 3, Protocol: dataformat.ClusterProtocol})
+	}
+	return writeStateFormat(tx, StateFormat{Version: 2, Protocol: dataformat.TeamsStateProtocol})
 }
 
 // validateContractEntry runs before proposal as well as on every replica. Feature
@@ -127,6 +134,9 @@ func activateContract(tx *bolt.Tx, target uint32) error {
 func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) error {
 	if err := validateLogEntrySupport(entry); err != nil {
 		return err
+	}
+	if _, ok := entry.Payload.(*pb.LogEntry_EmbedOutboxUpdate); ok && state.Active < 3 {
+		return errors.New("embedding outbox requires active data contract 3")
 	}
 	if state.Active >= 2 {
 		return nil
@@ -154,4 +164,10 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 		}
 	}
 	return nil
+}
+
+// EmbeddingOutboxActive reads the replicated contract for immediate indexing.
+func (n *RaftNode) EmbeddingOutboxActive() bool {
+	state, err := n.fsm.store.ContractState()
+	return err == nil && state.Active >= 3
 }

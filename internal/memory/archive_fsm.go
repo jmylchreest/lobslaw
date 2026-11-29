@@ -67,6 +67,9 @@ func (f *FSM) applyArchiveBatch(batch *lobslawv1.ArchiveBatch) error {
 }
 
 func putArchiveValue(tx *bolt.Tx, store *Store, bucket, key string, raw []byte) error {
+	if err := store.updateEmbedOutbox(tx, bucket, key, raw); err != nil {
+		return err
+	}
 	if bucket == BucketBotInbox {
 		if err := store.updateInboxActivity(tx, key, raw); err != nil {
 			return err
@@ -135,7 +138,7 @@ func (f *FSM) applyArchiveMutation(tx *bolt.Tx, mutation *lobslawv1.ArchiveMutat
 				return "", err
 			}
 		}
-		return kind.bucket, bucket.Delete([]byte(mutation.Id))
+		return kind.bucket, deleteMemoryValue(tx, kind.bucket, mutation.Id)
 	}
 	msg := proto.Clone(kind.message)
 	if err := proto.Unmarshal(mutation.Payload, msg); err != nil {

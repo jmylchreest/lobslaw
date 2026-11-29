@@ -8,6 +8,10 @@ import (
 
 // Package policy defaults, resource limits, and protocol bounds.
 const (
+	embedOutboxMaxAttempts        uint32        = 5
+	embedOutboxBackoff            time.Duration = time.Hour
+	embedOutboxMaxBackoff         time.Duration = 7 * 24 * time.Hour
+	embedOutboxDrainLimit         int           = 100
 	maxShareBatchBytes            int           = 4 << 20
 	storeOpenTimeout              time.Duration = 5 * time.Second
 	MaxTaskApprovalListLimit      int32         = types.MaxTaskApprovalListLimit

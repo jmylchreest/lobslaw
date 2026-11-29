@@ -231,7 +231,7 @@ func prepareSnapshotDB(path string) (*bolt.DB, error) {
 			return err
 		}
 		for _, name := range allBuckets {
-			if state.Active < 2 && isTeamBucket(name) {
+			if (state.Active < 2 && isTeamBucket(name)) || (state.Active < 3 && name == BucketEmbedOutbox) {
 				continue
 			}
 			if _, err := tx.CreateBucketIfNotExists([]byte(name)); err != nil {

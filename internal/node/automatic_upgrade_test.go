@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"testing"
@@ -51,23 +52,23 @@ func TestAutomaticControllerActivatesWithAuditAfterStability(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = n.auditLog.Close() })
-	for i := 1; i <= 4; i++ {
+	for i := 1; i <= 8; i++ {
 		c.tick(ctx, now.Add(time.Duration(i)*automaticUpgradeStable))
 	}
 	state, _ = store.ContractState()
-	if state.Active != 2 || state.Prepared != nil || state.Epoch != 1 {
+	if state.Active != 3 || state.Prepared != nil || state.Epoch != 2 {
 		t.Fatal(state)
 	}
 	entries, err := n.auditLog.Query(ctx, "local", types.AuditFilter{Action: "cluster.upgrade.write"})
-	if err != nil || len(entries) != 4 {
+	if err != nil || len(entries) != 8 {
 		t.Fatalf("%+v %v", entries, err)
 	}
-	for _, e := range entries {
-		if e.ActorScope != "cluster:auto-node" || e.PolicyRule != "automatic-contract-1-to-2" {
+	for i, e := range entries {
+		if e.ActorScope != "cluster:auto-node" || e.PolicyRule != fmt.Sprintf("automatic-contract-%d-to-%d", 1+i/4, 2+i/4) {
 			t.Fatal(e)
 		}
 	}
-	c.tick(ctx, now.Add(10*automaticUpgradeStable))
+	c.tick(ctx, now.Add(20*automaticUpgradeStable))
 	again, _ := n.auditLog.Query(ctx, "local", types.AuditFilter{Action: "cluster.upgrade.write"})
 	if len(again) != len(entries) {
 		t.Fatal("replayed completed upgrade")
@@ -138,5 +139,66 @@ func TestNodeAutomaticallyActivatesTeamsWithoutRestart(t *testing.T) {
 	}
 	if _, err := n.botSvc.Put(ctx, &pb.BotRecord{Id: "after-auto", Owner: "user:alice", Enabled: true}, 0); err != nil {
 		t.Fatal(err)
+	}
+	deadline.Reset(100 * time.Second)
+	for !n.raft.EmbeddingOutboxActive() {
+		select {
+		case <-deadline.C:
+			t.Fatalf("automatic startup did not activate outbox: %v", n.automaticUpgrade.blocker.Load())
+		case <-poll.C:
+		}
+	}
+	if _, err := memory.Remember(ctx, n.raft, nil, 0, &pb.EpisodicRecord{Id: "after-auto-outbox", Event: "Leeds", Owner: "user:alice"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.store.Get(memory.BucketEmbedOutbox, "after-auto-outbox"); err != nil {
+		t.Fatal("automatic startup did not enable outbox writes", err)
+	}
+}
+
+func TestAutomaticControllerActivatesOutboxWithoutRestart(t *testing.T) {
+	ctx := t.Context()
+	store := crossOwnerTestStore(t)
+	_, transport := raft.NewInmemTransport("auto-outbox")
+	rn, err := memory.NewRaft(memory.RaftConfig{NodeID: "auto-outbox", LocalAddr: "auto-outbox", DataDir: t.TempDir(), Bootstrap: true, Transport: transport}, memory.NewFSM(store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rn.Shutdown() })
+	if err := rn.WaitForLeader(5 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	sink, err := audit.NewLocalSink(audit.LocalConfig{Path: filepath.Join(t.TempDir(), "audit.jsonl")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := audit.NewAuditLog(ctx, audit.Config{Sinks: []audit.AuditSink{sink}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Close() }()
+	n := &Node{raft: rn, store: store, log: slog.Default(), auditLog: log}
+	n.cfg.NodeID = "auto-outbox"
+	c := newAutomaticUpgradeController(n)
+	rn.SetAutomaticUpgradeReady(c.ready.Load)
+	c.ready.Store(true)
+	service := memory.NewService(rn, store, nil)
+	if _, err := memory.Remember(ctx, rn, nil, 0, &pb.EpisodicRecord{Id: "before-activation", Event: "Leeds", Owner: "user:alice"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for i := 0; i < 8; i++ {
+		c.tick(ctx, now.Add(time.Duration(i)*automaticUpgradeStable))
+	}
+	state, err := store.ContractState()
+	if err != nil || state.Active != 3 || state.Epoch != 2 {
+		t.Fatalf("automatic chain did not reach 3: %+v %v", state, err)
+	}
+	if _, err := service.EpisodicAdd(ctx, &pb.EpisodicAddRequest{Record: &pb.EpisodicRecord{Id: "after-activation", Event: "York", Owner: "user:alice"}}); err != nil {
+		t.Fatal(err)
+	}
+	depth, failed, err := store.EmbedOutboxStats()
+	if err != nil || depth != 2 || failed != 0 {
+		t.Fatalf("live service did not observe outbox activation: %d/%d %v", depth, failed, err)
 	}
 }

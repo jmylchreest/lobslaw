@@ -42,7 +42,7 @@ flowchart TB
   subgraph Memory["Memory service (Phase 3)"]
     Store["memory.Store<br/>bbolt + Raft FSM"]
     MemSvc["memory.Service<br/>Store/Recall/Search/Forget/FindClusters"]
-    Dream["memory.DreamRunner<br/>score + consolidate + merge phase"]
+    Dream["memory.DreamRunner<br/>embedding retry + score + consolidate + merge phase"]
     Sessions["memory.SessionService<br/>durable conversation transcripts"]
     Raft["etcd/raft/v3<br/>+ custom gRPC transport"]
   end
@@ -244,10 +244,25 @@ sequenceDiagram
   participant Store as memory.Store
   participant Sum as Summarizer iface<br/>(Phase 5 LLM)
   participant Adj as Adjudicator iface<br/>(Phase 5 LLM; default stub)
+  participant Embed as Embedder
   participant Raft
 
   Scheduler->>Dream: Run(ctx)
   Note over Dream: Skip if not Raft leader
+  opt Active data contract 3
+  Note over Raft: Activation atomically backfills missing vectors and records marker
+  Dream->>Raft: Apply(one-shot backfill if historical contract-3 marker absent)
+  Dream->>Store: Read eligible embed_outbox entries
+  loop pending entry, bounded per pass
+    Dream->>Embed: Embed(source text), unless breaker open
+    alt success and source unchanged
+      Dream->>Raft: Apply(vector PUT + outbox DELETE atomically)
+    else provider failure
+      Dream->>Raft: Apply(attempt + retry time; failed at limit)
+      Note over Dream: Open breaker and stop drain; failed entries remain visible
+    end
+  end
+  end
   Dream->>Store: ForEach(episodic)
   Store-->>Dream: candidates
   Dream->>Dream: score (recency × importance)
@@ -260,7 +275,7 @@ sequenceDiagram
   end
 
   Dream->>Store: prune (score < threshold, non-long-term)
-  Dream->>Raft: Apply(Delete low-score episodics)
+  Dream->>Raft: Apply(Delete low-score episodics + their outbox entries at contract 3)
 
   Note over Dream: Phase 2 — merge flow
   Dream->>Store: FindClusters(retention=long-term)
@@ -312,7 +327,7 @@ sequenceDiagram
   Casc-->>Svc: swept IDs
   loop matched ∪ swept
     Svc->>Raft: Apply(Delete vector)
-    Svc->>Raft: Apply(Delete episodic)
+    Svc->>Raft: Apply(Delete episodic; at contract 3 also delete its outbox entry atomically)
   end
   Svc-->>Caller: ForgetResponse{records_removed, consolidations_reforged}
 ```

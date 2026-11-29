@@ -106,3 +106,15 @@ func TestCompletedTransitionRejectsChangedTuple(t *testing.T) {
 		})
 	}
 }
+
+func TestContractsAdvanceLinearly(t *testing.T) {
+	state := ContractState{Active: 1}
+	tr := Transition{ID: "skip", Target: 3, MembershipIndex: 1, Index: 2, Members: []string{"a"}}
+	if _, err := state.Advance("prepare", tr, SupportedContracts()); err == nil {
+		t.Fatal("skipped contract 2")
+	}
+	state.Prepared = &tr
+	if err := state.Validate(SupportedContracts()); err == nil {
+		t.Fatal("accepted skipped prepared contract")
+	}
+}
