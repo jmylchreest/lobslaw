@@ -104,7 +104,7 @@ func (s *InboxService) NotificationPage(ctx context.Context, recipient, after st
 			if len(value) > MaxInboxRecentRecordBytes {
 				return fmt.Errorf("notification record exceeds byte limit")
 			}
-			raw, err := s.store.cipher.OpenTo(nil, value)
+			raw, err := s.store.openStored(nil, value)
 			if err != nil {
 				return err
 			}

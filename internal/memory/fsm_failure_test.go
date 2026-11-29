@@ -13,7 +13,9 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/jmylchreest/lobslaw/internal/archive"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 func TestUnsupportedEntryStopsRaft(t *testing.T) {
@@ -198,6 +200,9 @@ func TestStorageFailureHaltsWithoutAdvancing(t *testing.T) {
 func storedLastApplied(t *testing.T, s *Store) uint64 {
 	t.Helper()
 	raw, err := s.Get(BucketRaftMeta, KeyLastAppliedIndex)
+	if errors.Is(err, types.ErrNotFound) {
+		return 0
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,20 +262,111 @@ func TestUnreadableRecordHaltsAClaimWithoutAdvancing(t *testing.T) {
 	if err, ok := fsm.Apply(&raft.Log{Index: 1, Data: put}).(error); ok && err != nil {
 		t.Fatal(err)
 	}
+	corruptBucket(t, store, BucketCommitments)
+	expected := uint64(1)
+	claim := mustMarshalEntry(t, &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_CLAIM, Id: "c", ExpectedRevision: &expected, Payload: &lobslawv1.LogEntry_Commitment{Commitment: &lobslawv1.AgentCommitment{Id: "c"}}})
+	err, _ := fsm.Apply(&raft.Log{Index: 2, Data: claim}).(error)
+	requireStorageHalt(t, fsm, 1, err)
+}
+
+// corruptBucket overwrites every value in bucket, or adds one if it is empty, with bytes that will not decrypt.
+func corruptBucket(t *testing.T, store *Store, bucket string) {
+	t.Helper()
 	if err := store.loadDB().Update(func(tx *bolt.Tx) error {
-		return tx.Bucket([]byte(BucketCommitments)).Put([]byte("c"), []byte("not a sealed value"))
+		b, err := tx.CreateBucketIfNotExists([]byte(bucket))
+		if err != nil {
+			return err
+		}
+		var keys [][]byte
+		if err := b.ForEach(func(k, _ []byte) error { keys = append(keys, bytes.Clone(k)); return nil }); err != nil {
+			return err
+		}
+		if len(keys) == 0 {
+			keys = [][]byte{[]byte("unreadable")}
+		}
+		for _, k := range keys {
+			if err := b.Put(k, []byte("not a sealed value")); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	expected := uint64(1)
-	claim := mustMarshalEntry(t, &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_CLAIM, Id: "c", ExpectedRevision: &expected, Payload: &lobslawv1.LogEntry_Commitment{Commitment: &lobslawv1.AgentCommitment{Id: "c"}}})
-	if err, ok := fsm.Apply(&raft.Log{Index: 2, Data: claim}).(error); !ok || !errors.Is(err, ErrStorage) {
-		t.Fatalf("claim over an unreadable record = %v; want ErrStorage", err)
+}
+
+// requireStorageHalt checks an apply over unreadable data halted with ErrStorage and left the stored index at want.
+func requireStorageHalt(t *testing.T, fsm *FSM, want uint64, err error) {
+	t.Helper()
+	if !errors.Is(err, ErrStorage) {
+		t.Fatalf("apply over unreadable data = %v; want ErrStorage", err)
 	}
 	if fsm.Failure() == nil {
-		t.Fatal("an unreadable record did not halt the FSM")
+		t.Fatal("unreadable data did not halt the FSM")
 	}
-	if got := storedLastApplied(t, store); got != 1 {
-		t.Fatalf("stored applied index = %d; want 1, so the claim applies again after repair", got)
+	if got := storedLastApplied(t, fsm.store); got != want {
+		t.Fatalf("stored applied index = %d; want %d, so the entry applies again after repair", got, want)
 	}
 }
+
+// #508 review: each apply that scans stored records halts on one it cannot decrypt instead of skipping the entry.
+func TestUnreadableRecordsInApplyScansHalt(t *testing.T) {
+	t.Run("sharing snapshot", func(t *testing.T) {
+		node, fsm := newTestRaft(t)
+		s := NewSharingStore(node, fsm.Store())
+		p, err := s.PlanInstall(sharingFixture(t), "user:alice", map[string]string{"city": "London"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := storedLastApplied(t, fsm.Store())
+		corruptBucket(t, fsm.Store(), BucketSkills)
+		requireStorageHalt(t, fsm, before, s.Apply(t.Context(), p, p.Digest))
+	})
+	t.Run("task admission capacity", func(t *testing.T) {
+		node, fsm := newTestRaft(t)
+		ctx := t.Context()
+		if _, err := NewBotService(node, fsm.store).Put(ctx, &lobslawv1.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true}, 0); err != nil {
+			t.Fatal(err)
+		}
+		tasks, err := NewTaskApprovalStore(node, fsm.store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		create := func() error {
+			_, err := tasks.CreateTaskApproval(ctx, &lobslawv1.CreateTaskApprovalRequest{Owner: "user:alice", Actor: "bot:worker", InboxMaxPending: 5, Inbox: &lobslawv1.BotInboxItem{Recipient: "worker", Body: "work"}})
+			return err
+		}
+		if err := create(); err != nil {
+			t.Fatal(err)
+		}
+		before := storedLastApplied(t, fsm.store)
+		corruptBucket(t, fsm.store, BucketBotInbox)
+		requireStorageHalt(t, fsm, before, create())
+	})
+	t.Run("archive replacement", func(t *testing.T) {
+		node, fsm := newTestRaft(t)
+		ctx := t.Context()
+		old := []archive.Record{archiveTestRecord(t, "sessions", "chat", &lobslawv1.SessionRecord{Id: "chat", FirstSeq: 1, NextSeq: 1})}
+		if _, err := ApplyArchiveImport(ctx, node, fsm.Store(), old, ArchiveImportOptions{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		digest, err := ArchiveStateDigest(mustArchiveRecords(t, fsm.Store()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		incoming := []archive.Record{archiveTestRecord(t, "sessions", "chat", &lobslawv1.SessionRecord{Id: "chat", FirstSeq: 5, NextSeq: 5})}
+		opts := ArchiveImportOptions{SourceID: "local", BackupDigest: digest, Replace: []ArchiveRecordRef{{Kind: "sessions", ID: "chat"}}}
+		before := storedLastApplied(t, fsm.Store())
+		// Corrupt between the leader's checks and the apply, so only the apply-time scan sees it.
+		corrupting := applyFunc(func(data []byte, timeout time.Duration) (any, error) {
+			corruptBucket(t, fsm.Store(), BucketSessions)
+			return node.Apply(data, timeout)
+		})
+		_, err = ApplyArchiveImport(ctx, corrupting, fsm.Store(), incoming, opts, nil)
+		requireStorageHalt(t, fsm, before, err)
+	})
+}
+
+type applyFunc func([]byte, time.Duration) (any, error)
+
+func (f applyFunc) Apply(data []byte, timeout time.Duration) (any, error) { return f(data, timeout) }

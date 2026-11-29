@@ -511,7 +511,8 @@ flowchart TD
     Outcome -->|yes| Marker["Same transaction: last-applied marker"]
     Marker --> Commit
     Commit -->|disk refuses: ErrStorage| Halt["Halt; nothing written, marker not advanced"]
-    Rollback --> Separate["Separate last-applied write (nothing else was written)"]
+    Rollback -->|decided rejection| Separate["Separate last-applied write (nothing else was written)"]
+    Rollback -->|ErrStorage| Halt
 ```
 
 **Trimming is computed on the leader and shipped inside the entry.** The FSM has to be deterministic across live apply and log replay; recomputing "which messages are too old" at apply time would make replay depend on state the original apply didn't see. Same class of bug as the claim-expiry one documented in `fsm.applyClaim`.

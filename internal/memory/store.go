@@ -347,7 +347,7 @@ func (s *Store) ForEachDecryptable(bucket string, fn func(key string, value []by
 //
 // An empty prefix is equivalent to ForEach.
 func (s *Store) ForEachPrefix(bucket, prefix string, fn func(key string, value []byte) error) error {
-	return s.loadDB().View(func(tx *bolt.Tx) error {
+	return s.view(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(bucket))
 		if b == nil {
 			return fmt.Errorf("bucket %q not found", bucket)
@@ -356,9 +356,9 @@ func (s *Store) ForEachPrefix(bucket, prefix string, fn func(key string, value [
 		c := b.Cursor()
 		var buf []byte
 		for k, v := c.Seek(p); k != nil && bytes.HasPrefix(k, p); k, v = c.Next() {
-			plaintext, err := s.cipher.OpenTo(buf, v)
+			plaintext, err := s.openStored(buf, v)
 			if err != nil {
-				return fmt.Errorf("decrypt %s/%s: %w", bucket, string(k), err)
+				return fmt.Errorf("%s/%s: %w", bucket, string(k), err)
 			}
 			buf = plaintext
 			if err := fn(string(k), plaintext); err != nil {

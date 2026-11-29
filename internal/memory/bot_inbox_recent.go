@@ -64,7 +64,7 @@ func (s *InboxService) Recent(ctx context.Context, recipient string, limit int) 
 			if len(sealed) > MaxInboxRecentRecordBytes {
 				return fmt.Errorf("inbox: recent record %q exceeds byte limit %d", key, MaxInboxRecentRecordBytes)
 			}
-			raw, err := s.store.cipher.OpenTo(buf, sealed)
+			raw, err := s.store.openStored(buf, sealed)
 			if err != nil {
 				return fmt.Errorf("inbox: decrypt recent %q: %w", key, err)
 			}

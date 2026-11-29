@@ -196,16 +196,12 @@ func (f *FSM) Apply(l *raft.Log) any {
 	// marked done correctly, in raft, and the mark was undone by the
 	// next boot replaying the PUT that created it.
 	//
-	// The index is written AFTER the entry, in its own transaction, so
-	// a crash between the two leaves the index BEHIND the state and
-	// that entry replays once more on the next boot. That direction is
-	// the safe one and is exactly the behaviour that existed before
-	// this guard; the reverse — an index ahead of the state — would
-	// skip an entry that never landed, and is what the ordering
-	// prevents. Doing both in one bbolt transaction would be stronger
-	// still, but it would mean threading a transaction through every
-	// apply path for a window this narrow.
-	// An entry that writes now stores the index in its own transaction (f.update, #508); only one that writes nothing advances it separately.
+	// An entry that writes stores the index in the same bbolt
+	// transaction (f.update, #508), so the index is never ahead of the
+	// state, which would skip an entry that never landed, nor behind
+	// it, where replaying a PUT would bump its revision a second time.
+	// An entry that writes nothing advances the index separately; a
+	// crash before that replays it, which changes nothing.
 	//
 	// Index 0 means "not from raft": raft's first log index is 1, so a
 	// zero can only come from a direct call. Tests across this package

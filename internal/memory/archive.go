@@ -126,7 +126,7 @@ func archiveRecordsTx(ctx context.Context, tx *bolt.Tx, cipher *crypto.Cipher) (
 func (kind archiveKind) encode(cipher *crypto.Cipher, sealed []byte) ([]byte, error) {
 	raw, err := cipher.OpenTo(nil, sealed)
 	if err != nil {
-		return nil, fmt.Errorf("decrypt archive bucket %s: %w", kind.bucket, err)
+		return nil, fmt.Errorf("%w: decrypt archive bucket %s: %w", ErrStorage, kind.bucket, err)
 	}
 
 	msg := proto.Clone(kind.message)

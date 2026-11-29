@@ -56,7 +56,7 @@ func shareSnapshotTx(store *Store, tx *bolt.Tx) (shareSnapshot, error) {
 			continue
 		}
 		if err := b.ForEach(func(k, v []byte) error {
-			raw, err := store.cipher.OpenTo(nil, v)
+			raw, err := store.openStored(nil, v)
 			if err != nil {
 				return err
 			}

@@ -146,7 +146,7 @@ func (s *Store) rebuildInboxActivity(tx *bolt.Tx) error {
 	}
 	var buf []byte
 	return tx.Bucket([]byte(BucketBotInbox)).ForEach(func(key, sealed []byte) error {
-		raw, err := s.cipher.OpenTo(buf, sealed)
+		raw, err := s.openStored(buf, sealed)
 		if err != nil {
 			return fmt.Errorf("decrypt inbox activity source: %w", err)
 		}
