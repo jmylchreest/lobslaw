@@ -17,6 +17,16 @@ const embedOutboxBackfillKey = "embed-outbox-backfill-v1"
 
 // updateEmbedOutbox runs inside the transaction that writes the source or its vector.
 func (s *Store) updateEmbedOutbox(tx *bolt.Tx, bucket, key string, raw []byte) error {
+	if bucket != BucketEpisodicRecords && bucket != BucketVectorRecords {
+		return nil
+	}
+	state, err := readContract(tx)
+	if err != nil {
+		return err
+	}
+	if state.Active < 3 {
+		return nil
+	}
 	switch bucket {
 	case BucketEpisodicRecords:
 		// Only a new record is queued; rewriting one that already has a vector must not index it twice.
@@ -42,8 +52,10 @@ func (s *Store) updateEmbedOutbox(tx *bolt.Tx, bucket, key string, raw []byte) e
 
 func deleteMemoryValue(tx *bolt.Tx, bucket, key string) error {
 	if bucket == BucketEpisodicRecords {
-		if err := tx.Bucket([]byte(BucketEmbedOutbox)).Delete([]byte(key)); err != nil {
-			return err
+		if outbox := tx.Bucket([]byte(BucketEmbedOutbox)); outbox != nil {
+			if err := outbox.Delete([]byte(key)); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Bucket([]byte(bucket)).Delete([]byte(key))
@@ -169,6 +181,10 @@ func (s *Store) backfillEmbedOutbox(tx *bolt.Tx) error {
 
 // EmbedOutboxStats counts all outstanding entries, including permanently failed ones.
 func (s *Store) EmbedOutboxStats() (depth, failed int, err error) {
+	state, err := s.ContractState()
+	if err != nil || state.Active < 3 {
+		return 0, 0, err
+	}
 	err = s.ForEach(BucketEmbedOutbox, func(_ string, raw []byte) error {
 		var entry lobslawv1.EmbedOutboxRecord
 		if err := proto.Unmarshal(raw, &entry); err != nil {
@@ -188,6 +204,13 @@ func (d *DreamRunner) applyEmbedUpdate(update *lobslawv1.EmbedOutboxUpdate) erro
 }
 
 func (d *DreamRunner) backfillEmbeddings(ctx context.Context) error {
+	state, err := d.store.ContractState()
+	if err != nil {
+		return err
+	}
+	if state.Active < 3 {
+		return nil
+	}
 	if _, err := d.store.Get(BucketRaftMeta, embedOutboxBackfillKey); err == nil {
 		return nil
 	} else if !IsNotFound(err) {
@@ -200,6 +223,13 @@ func (d *DreamRunner) backfillEmbeddings(ctx context.Context) error {
 }
 
 func (d *DreamRunner) drainEmbeddings(ctx context.Context, now time.Time) error {
+	state, err := d.store.ContractState()
+	if err != nil {
+		return err
+	}
+	if state.Active < 3 {
+		return nil
+	}
 	if !d.embedDraining.CompareAndSwap(false, true) {
 		return nil
 	}

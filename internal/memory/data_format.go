@@ -55,7 +55,7 @@ func validateStateFormat(tx *bolt.Tx, cipher *crypto.Cipher, validateRecords boo
 	if format.Version > dataformat.StateVersion {
 		return format, fmt.Errorf("state format %d is newer than supported %d", format.Version, dataformat.StateVersion)
 	}
-	compatible := (format.Version == 0 && format.Protocol == "") || (format.Version == dataformat.StateVersion && format.Protocol == dataformat.ClusterProtocol) || (format.Version == 1 && format.Protocol == dataformat.PreviousStateProtocol)
+	compatible := (format.Version == 0 && format.Protocol == "") || (format.Version == dataformat.StateVersion && format.Protocol == dataformat.ClusterProtocol) || (format.Version == 2 && format.Protocol == dataformat.TeamsStateProtocol) || (format.Version == 1 && format.Protocol == dataformat.PreviousStateProtocol)
 	if !compatible {
 		return format, fmt.Errorf("state requires protocol %q; binary supports %q", format.Protocol, dataformat.ClusterProtocol)
 	}
@@ -63,7 +63,13 @@ func validateStateFormat(tx *bolt.Tx, cipher *crypto.Cipher, validateRecords boo
 		if string(name) == formatBucket {
 			return nil
 		}
-		if format.Version == 1 && isTeamBucket(string(name)) {
+		if state.Active < 3 && string(name) == BucketEmbedOutbox {
+			return errors.New("contract below 3 contains embedding outbox")
+		}
+		if state.Active < 3 && string(name) == BucketRaftMeta && b.Get([]byte(embedOutboxBackfillKey)) != nil {
+			return errors.New("contract below 3 contains embedding backfill marker")
+		}
+		if state.Active < 2 && isTeamBucket(string(name)) {
 			return errors.New("contract 1 contains team-only buckets")
 		}
 		if !slices.Contains(allBuckets, string(name)) {
@@ -102,7 +108,10 @@ func upgradeStateDB(db *bolt.DB, cipher *crypto.Cipher) error {
 				return tx, writeStateFormat(tx, StateFormat{Version: 1, Protocol: dataformat.PreviousStateProtocol})
 			}},
 			{From: 1, To: 2, Name: "team-record-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
-				return tx, writeStateFormat(tx, StateFormat{Version: dataformat.StateVersion, Protocol: dataformat.ClusterProtocol})
+				return tx, activateContract(tx, 2)
+			}},
+			{From: 2, To: 3, Name: "embedding-outbox-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
+				return tx, activateContract(tx, 3)
 			}},
 		}
 
@@ -114,6 +123,9 @@ func upgradeStateDB(db *bolt.DB, cipher *crypto.Cipher) error {
 					break
 				}
 			}
+		}
+		if format.Version == 0 && tx.Bucket([]byte(BucketEmbedOutbox)) != nil {
+			target = 3
 		}
 		_, err = dataformat.Upgrade(context.Background(), tx, format.Version, target, steps)
 		return err

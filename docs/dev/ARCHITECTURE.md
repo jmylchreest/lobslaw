@@ -249,7 +249,9 @@ sequenceDiagram
 
   Scheduler->>Dream: Run(ctx)
   Note over Dream: Skip if not Raft leader
-  Dream->>Raft: Apply(one-shot missing-vector backfill + marker)
+  opt Active data contract 3
+  Note over Raft: Activation atomically backfills missing vectors and records marker
+  Dream->>Raft: Apply(one-shot backfill if historical contract-3 marker absent)
   Dream->>Store: Read eligible embed_outbox entries
   loop pending entry, bounded per pass
     Dream->>Embed: Embed(source text), unless breaker open
@@ -259,6 +261,7 @@ sequenceDiagram
       Dream->>Raft: Apply(attempt + retry time; failed at limit)
       Note over Dream: Open breaker and stop drain; failed entries remain visible
     end
+  end
   end
   Dream->>Store: ForEach(episodic)
   Store-->>Dream: candidates
@@ -272,7 +275,7 @@ sequenceDiagram
   end
 
   Dream->>Store: prune (score < threshold, non-long-term)
-  Dream->>Raft: Apply(Delete low-score episodics + their outbox entries)
+  Dream->>Raft: Apply(Delete low-score episodics + their outbox entries at contract 3)
 
   Note over Dream: Phase 2 — merge flow
   Dream->>Store: FindClusters(retention=long-term)
@@ -324,7 +327,7 @@ sequenceDiagram
   Casc-->>Svc: swept IDs
   loop matched ∪ swept
     Svc->>Raft: Apply(Delete vector)
-    Svc->>Raft: Apply(Delete episodic + its outbox entry atomically)
+    Svc->>Raft: Apply(Delete episodic; at contract 3 also delete its outbox entry atomically)
   end
   Svc-->>Caller: ForgetResponse{records_removed, consolidations_reforged}
 ```

@@ -72,7 +72,8 @@ conversion. Retain the source and use a binary supporting that format.
 ## Rolling binary upgrades after the initial transition
 
 The rolling-control baseline supports data contract 1. PR #348's binary supports
-contracts 1 and 2. The earlier migration-only binary is not the rolling baseline:
+contracts 1 and 2. The embedding-outbox binary supports contracts 1, 2 and 3.
+The earlier migration-only binary is not the rolling baseline:
 move to a binary with `lobslaw-rolling-v1` through the coordinated procedure above.
 Only explicitly supported contract combinations can run together.
 
@@ -84,7 +85,8 @@ This feature does not install binaries or automatically remove unavailable membe
 During rollout, binaries continue using the active contract, including snapshot
 output. Once every configured member supports automatic activation, is ready and
 has caught up, the leader automatically prepares and finalizes reviewed safe
-transitions. Contract 1 → 2 is the first such transition. Each phase requires
+transitions. The reviewed transitions are 1 → 2 (teams), then 2 → 3
+(embedding retries). A cluster on 1 completes both in order. Each phase requires
 30 seconds of stable readiness, checked every 5 seconds. There is no configuration
 switch. Deployment tooling still installs binaries; Lobslaw advances its data contract.
 
@@ -165,8 +167,23 @@ finalization, configured team services become available in the same processes.
 The inbox worker observes activation on its next wake or idle tick (at most 30 seconds);
 no second restart is required. New empty data
 stores begin on contract 1; historical team stores retain contract 2 through the
-initial coordinated migration. Inspect status for blockers and check ordinary
+initial coordinated migration. Already-contract-3 stores retain contract 3. Inspect status for blockers and check ordinary
 operations throughout the rollout.
+
+Embedding retries remain dormant until contract 3 activates. Before activation,
+memories still use the existing best-effort embedding write; failures log a warning.
+Activation automatically queues every existing episodic memory without a vector.
+Dream retries pending entries using the configured embedder, with no restart or
+manual backfill command. `debug_memory` reports outbox depth and failed count;
+after five failed retries an entry stays visible as failed. A missing embedder
+leaves work pending without consuming attempts. Forget removes the queued work too.
+
+All configured members must support 3 and be ready before automatic activation.
+Contract-2 members continue receiving compatible state and snapshots during rollout.
+A prepared contract-3 transition ends the supported rollback window; after
+activation, contract-2 binaries refuse the directory. An operator abort holds 3
+until a fresh manual prepare/finalize completes, using target 3 and the epoch
+reported by status. Existing backup and external-effects recovery rules still apply.
 
 The upgrade RPC status is local to the addressed member; it reports its node ID,
 reader capabilities, active contract, epoch, preparation index and known leader.

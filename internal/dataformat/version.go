@@ -8,12 +8,13 @@ import (
 )
 
 const (
-	StateVersion    = 2
+	StateVersion    = 3
 	LogVersion      = 1
 	PhysicalVersion = 1
 	// ClusterProtocol changes when committed data cannot be read by all peers.
 	// This initial release deliberately requires a coordinated cluster upgrade.
-	ClusterProtocol       = "lobslaw-data-v2-teams"
+	ClusterProtocol       = "lobslaw-data-v3-embed-outbox"
+	TeamsStateProtocol    = "lobslaw-data-v2-teams"
 	PreviousStateProtocol = "lobslaw-data-v1-main"
 	LegacyMain            = "main-v0"
 	LegacyTeams           = "pr348-v0"

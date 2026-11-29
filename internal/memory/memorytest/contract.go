@@ -36,3 +36,29 @@ func ActivateTeams(t testing.TB, store *memory.Store) {
 		t.Fatal(err)
 	}
 }
+
+// ActivateEmbeddingOutbox constructs a contract-3 fixture before attaching a synthetic log.
+func ActivateEmbeddingOutbox(t testing.TB, store *memory.Store) {
+	t.Helper()
+	ActivateTeams(t, store)
+	state, err := store.ContractState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Active >= 3 {
+		return
+	}
+	fsm := memory.NewFSM(store)
+	for i, action := range []string{"prepare", "finalize"} {
+		raw, err := proto.Marshal(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Payload: &pb.LogEntry_Upgrade{Upgrade: &pb.UpgradeCommand{Action: action, TransitionId: "outbox-fixture", Target: 3, ExpectedEpoch: state.Epoch, MembershipIndex: 1, MemberIds: []string{"fixture"}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result := fsm.Apply(&raft.Log{Index: uint64(i + 1), Data: raw}); result != nil {
+			t.Fatal(result)
+		}
+	}
+	if err := store.Delete(memory.BucketRaftMeta, memory.KeyLastAppliedIndex); err != nil {
+		t.Fatal(err)
+	}
+}

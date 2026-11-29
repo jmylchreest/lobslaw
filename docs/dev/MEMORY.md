@@ -8,7 +8,7 @@ Buckets persisted through Raft:
 
 - **VectorRecords** — dense embeddings + text. Semantic recall.
 - **EpisodicRecords** — structured events with tags, importance, timestamps. Dream/REM consolidation source.
-- **EmbedOutbox** — pending and failed embeddings, keyed by episodic record ID.
+- **EmbedOutbox** — pending and failed embeddings, keyed by episodic record ID; active data contract 3 only.
 - **Sessions / SessionMessages** — durable conversation transcripts. See [Sessions](#sessions) below.
 
 Every operation distinguishes **deterministic primitives** (cheap math — Search, FindClusters, Forget) from **LLM interpretation**. Summarizer and Adjudicator are built. The Reranker is not — see the note under it. Callers compose the two layers into workflows. The memory service never calls an LLM directly; the LLM layer never writes to the store directly. Hard boundary.
@@ -57,16 +57,25 @@ previously stored one and reported success.
 
 ### Embedding outbox
 
-Every episodic PUT also writes an encrypted `embed_outbox` entry in the
-same Raft apply and bbolt transaction. A successful vector PUT removes
-entries named by its `SourceIds` in that transaction. Remember still tries
+The outbox is dormant until the replicated active contract reaches 3. Below 3,
+no bucket or backfill marker is created, episodic writes queue nothing, Remember
+uses the plain best-effort vector PUT (warning on failure), and Dream skips the
+outbox. New outbox commands are refused before proposal, including forwarded raw
+commands, and checked again on every replica. Archive writes use the same active
+contract. See [ROLLING_UPGRADES.md](ROLLING_UPGRADES.md) for the supported binary pairs.
+
+At active data contract 3, each new episodic PUT also writes an encrypted
+`embed_outbox` entry in the same Raft apply and bbolt transaction. A successful
+vector PUT removes entries named by its `SourceIds` in that transaction. Remember still tries
 embedding immediately; an unavailable provider, empty vector or failed
 vector write leaves durable work for Dream instead of a silent recall gap.
 Archive imports use the same transaction hooks.
 
-Before scoring, leader-gated Dream performs a one-shot backfill through
-Raft. The FSM scans vectors' `SourceIds` and enqueues every episodic record
-without a non-empty embedding, preserving existing attempts and failed
+Contract-3 activation performs a one-shot backfill inside its Raft transaction.
+Before scoring, leader-gated Dream can also finish that backfill through Raft
+for an already-contract-3 historical directory. The FSM scans vectors' `SourceIds`
+and enqueues every episodic record without a non-empty embedding, preserving
+existing attempts and failed
 entries. The scan and its encrypted completion marker commit together;
 subsequent passes and restarts do not repeat it.
 

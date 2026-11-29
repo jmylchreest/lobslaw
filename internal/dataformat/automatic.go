@@ -2,12 +2,13 @@ package dataformat
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
 // AutomaticTargets is a reviewed transition catalogue, not a range of readable
 // formats. Add a transition only with migration, mixed-binary and runtime tests.
-func AutomaticTargets() []uint32 { return []uint32{2} }
+func AutomaticTargets() []uint32 { return []uint32{2, 3} }
 
 const automaticPrefix = "auto-contract-v1-"
 
@@ -24,10 +25,10 @@ type AutomaticStep struct {
 }
 
 func (s ContractState) AutomaticStep() (AutomaticStep, string) {
-	if s.Active != 1 {
+	target := s.Active + 1
+	if !slices.Contains(AutomaticTargets(), target) {
 		return AutomaticStep{}, "no reviewed automatic transition from the active contract"
 	}
-	target := AutomaticTargets()[0]
 	id := fmt.Sprintf("%s%d-%d-%d", automaticPrefix, s.Active, target, s.Epoch)
 	if s.Prepared != nil {
 		if s.Prepared.ID != id || s.Prepared.Target != target || s.Prepared.Epoch != s.Epoch {

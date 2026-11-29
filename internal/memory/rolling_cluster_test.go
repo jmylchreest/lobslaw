@@ -37,7 +37,8 @@ type rollingConfig struct {
 }
 type rollingRPC struct {
 	pb.UnimplementedNodeServiceServer
-	node *memory.RaftNode
+	node  *memory.RaftNode
+	store *memory.Store
 }
 
 func (s *rollingRPC) GetPeers(context.Context, *pb.GetPeersRequest) (*pb.GetPeersResponse, error) {
@@ -60,6 +61,47 @@ func (s *rollingRPC) UpgradeStatus(context.Context, *pb.UpgradeStatusRequest) (*
 	return s.node.UpgradeStatus()
 }
 func (s *rollingRPC) ChangeUpgrade(ctx context.Context, r *pb.ChangeUpgradeRequest) (*pb.ChangeUpgradeResponse, error) {
+	if r.Action == "test-drain-outbox" {
+		for _, id := range []string{"before-outbox", "after-outbox"} {
+			if _, err := s.store.Get(memory.BucketEmbedOutbox, id); err != nil {
+				return nil, fmt.Errorf("source %s was not queued: %w", id, err)
+			}
+		}
+		svc := memory.NewService(s.node, s.store, nil)
+		svc.SetEmbedder(rollingEmbedder{})
+		if _, err := svc.DreamRunner().Run(ctx); err != nil {
+			return nil, err
+		}
+		depth, failed, err := s.store.EmbedOutboxStats()
+		if err != nil || failed != 0 {
+			return nil, fmt.Errorf("outbox did not drain: %d/%d %v", depth, failed, err)
+		}
+		for _, id := range []string{"before-outbox", "after-outbox"} {
+			if _, err := s.store.Get(memory.BucketEmbedOutbox, id); !memory.IsNotFound(err) {
+				return nil, fmt.Errorf("source %s remains queued: %v", id, err)
+			}
+		}
+		indexed := make(map[string]int)
+		if err := s.store.ForEach(memory.BucketVectorRecords, func(_ string, raw []byte) error {
+			var vector pb.VectorRecord
+			if err := proto.Unmarshal(raw, &vector); err != nil {
+				return err
+			}
+			if len(vector.Embedding) > 0 {
+				for _, id := range vector.SourceIds {
+					indexed[id]++
+				}
+			}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		if indexed["before-outbox"] != 1 || indexed["after-outbox"] != 1 {
+			return nil, fmt.Errorf("legacy/new memories not indexed exactly once: %v", indexed)
+		}
+		out, err := s.node.UpgradeStatus()
+		return &pb.ChangeUpgradeResponse{Status: out}, err
+	}
 	if r.Action == "test-auto-step" {
 		plan, err := s.node.PlanAutomaticUpgrade(ctx)
 		if err != nil {
@@ -145,7 +187,7 @@ func TestRollingProcessHelper(t *testing.T) {
 		}
 		return &memory.UpgradePeer{ID: status.NodeId, Supported: status.SupportedContracts, State: state, AutomaticTargets: status.AutomaticTargets, AutomaticReady: status.AutomaticReady, AppliedIndex: status.AppliedIndex}, nil
 	})
-	rpc := &rollingRPC{node: node}
+	rpc := &rollingRPC{node: node, store: store}
 	pb.RegisterNodeServiceServer(grpcinterceptors.PersistenceRegistrar{ServiceRegistrar: server}, rpc)
 	pb.RegisterUpgradeServiceServer(server, rpc)
 	ln, err := net.Listen("tcp", cfg.Addr)
@@ -243,8 +285,21 @@ func TestRollingMixedBinaries(t *testing.T) {
 	if old == "" {
 		t.Skip("set LOBSLAW_ROLLING_BASELINE to the compiled baseline memory test binary")
 	}
-	if !slices.Contains(dataformat.SupportedContracts(), uint32(2)) {
-		t.Skip("run parent from candidate supporting contract 2")
+	testRollingContracts(t, old, 1, 2)
+}
+
+func TestRollingEmbeddingOutbox(t *testing.T) {
+	old := os.Getenv("LOBSLAW_OUTBOX_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_OUTBOX_BASELINE to the contract-2 memory test binary at 710748a")
+	}
+	testRollingContracts(t, old, 2, 3)
+}
+
+func testRollingContracts(t *testing.T, old string, active, target uint32) {
+	t.Helper()
+	if !slices.Contains(dataformat.SupportedContracts(), target) {
+		t.Skip("run parent from candidate supporting the target contract")
 	}
 	candidate, err := os.Executable()
 	if err != nil {
@@ -261,6 +316,7 @@ func TestRollingMixedBinaries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	rollingPrepareOutbox(t, nodes, active)
 	if err := leader.write("before"); err != nil {
 		t.Fatal(err)
 	}
@@ -278,13 +334,13 @@ func TestRollingMixedBinaries(t *testing.T) {
 	if err := leader.write("mixed-new-leader"); err != nil {
 		t.Fatal(err)
 	}
-	if err := leader.writeGroup(); err == nil {
+	if err := leader.writeFeature(target); err == nil {
 		t.Fatal("new-only record accepted before activation")
 	}
 	if err := leader.write("after-refused-feature"); err != nil {
 		t.Fatal("refused proposal halted cluster", err)
 	}
-	prepare := &pb.ChangeUpgradeRequest{Action: "prepare", TransitionId: "teams", Target: 2}
+	prepare := &pb.ChangeUpgradeRequest{Action: "prepare", TransitionId: "feature", Target: target, ExpectedEpoch: uint64(active - 1)}
 	if _, err := leader.change(prepare); err == nil {
 		t.Fatal("activated with old members")
 	}
@@ -311,7 +367,7 @@ func TestRollingMixedBinaries(t *testing.T) {
 	nodes[2].stop()
 	nodes[2].refuseOld(t, old)
 	nodes[2].start(t, candidate)
-	finalize := &pb.ChangeUpgradeRequest{Action: "finalize", TransitionId: "teams", Target: 2}
+	finalize := &pb.ChangeUpgradeRequest{Action: "finalize", TransitionId: "feature", Target: target, ExpectedEpoch: uint64(active - 1)}
 	rollingWait(t, func() bool {
 		if leader = currentRollingLeader(nodes); leader == nil {
 			return false
@@ -323,15 +379,19 @@ func TestRollingMixedBinaries(t *testing.T) {
 		return err == nil
 	})
 	for _, n := range nodes {
-		rollingWait(t, func() bool { s, err := n.status(); return err == nil && s.ActiveContract == 2 && s.Epoch == 1 })
+		rollingWait(t, func() bool {
+			s, err := n.status()
+			return err == nil && s.ActiveContract == target && s.Epoch == uint64(target-1)
+		})
 	}
 	rollingWait(t, func() bool { leader = currentRollingLeader(nodes); return leader != nil })
 	if _, err := leader.change(finalize); err != nil {
 		t.Fatal("finalize response retry", err)
 	}
-	if err := leader.writeGroup(); err != nil {
+	if err := leader.writeFeature(target); err != nil {
 		t.Fatal("new contract write", err)
 	}
+	rollingVerifyOutbox(t, leader, target)
 	nodes[2].stop()
 	nodes[2].refuseOld(t, old)
 	nodes[2].start(t, candidate)
@@ -424,6 +484,10 @@ func (c *rollingChild) refuseOld(t *testing.T, binary string) {
 func snapshotCatchup(t *testing.T, leader, follower *rollingChild, old string) {
 	t.Helper()
 	// An old follower must install a newer producer's old-contract snapshot.
+	before, err := leader.status()
+	if err != nil {
+		t.Fatal(err)
+	}
 	follower.stop()
 	for i := range 30 {
 		if err := leader.write(fmt.Sprintf("snapshot-%d", i)); err != nil {
@@ -440,7 +504,7 @@ func snapshotCatchup(t *testing.T, leader, follower *rollingChild, old string) {
 	}
 	rollingWait(t, func() bool {
 		s, err := follower.status()
-		return err == nil && s.AppliedIndex >= latest.AppliedIndex && s.ActiveContract == 1
+		return err == nil && s.AppliedIndex >= latest.AppliedIndex && s.ActiveContract == before.ActiveContract
 	})
 
 }
@@ -453,6 +517,19 @@ func TestRollingAutomaticUpgrade(t *testing.T) {
 	if old == "" {
 		t.Skip("set LOBSLAW_AUTOMATIC_BASELINE to the pre-automatic contract-2 memory test binary")
 	}
+	testRollingAutomaticContract(t, old, 1, 2)
+}
+
+func TestRollingAutomaticOutboxUpgrade(t *testing.T) {
+	old := os.Getenv("LOBSLAW_OUTBOX_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_OUTBOX_BASELINE to the contract-2 memory test binary at 710748a")
+	}
+	testRollingAutomaticContract(t, old, 2, 3)
+}
+
+func testRollingAutomaticContract(t *testing.T, old string, active, target uint32) {
+	t.Helper()
 	candidate, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -468,6 +545,7 @@ func TestRollingAutomaticUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	rollingPrepareOutbox(t, nodes, active)
 	nodes[1].stop()
 	nodes[1].start(t, candidate)
 	if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "transfer", TargetNodeId: nodes[1].cfg.ID}); err != nil {
@@ -514,7 +592,7 @@ func TestRollingAutomaticUpgrade(t *testing.T) {
 		}
 		return err == nil
 	})
-	if prepared.ActiveContract != 1 || prepared.Prepared == nil {
+	if prepared.ActiveContract != active || prepared.Prepared == nil {
 		t.Fatal(prepared)
 	}
 	id := prepared.Prepared.TransitionId
@@ -549,12 +627,85 @@ func TestRollingAutomaticUpgrade(t *testing.T) {
 	rollingWait(t, func() bool { s, e := leader.status(); return e == nil && s.LeaderAddress == leader.cfg.Addr })
 	rollingWait(t, func() bool {
 		s, e := leader.change(&pb.ChangeUpgradeRequest{Action: "test-auto-step"})
-		return e == nil && s.ActiveContract == 2
+		return e == nil && s.ActiveContract == target
 	})
 	for _, n := range nodes {
-		rollingWait(t, func() bool { s, e := n.status(); return e == nil && s.ActiveContract == 2 && s.Epoch == 1 })
+		rollingWait(t, func() bool {
+			s, e := n.status()
+			return e == nil && s.ActiveContract == target && s.Epoch == uint64(target-1)
+		})
 	}
-	if err := leader.writeGroup(); err != nil {
+	if err := leader.writeFeature(target); err != nil {
 		t.Fatal(err)
+	}
+	rollingVerifyOutbox(t, leader, target)
+
+}
+
+type rollingEmbedder struct{}
+
+func (rollingEmbedder) Embed(context.Context, string) ([]float32, error) { return []float32{1, 0}, nil }
+func (rollingEmbedder) Model() string                                    { return "rolling-test" }
+
+func (c *rollingChild) writeFeature(target uint32) error {
+	if target == 2 {
+		return c.writeGroup()
+	}
+	return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Payload: &pb.LogEntry_EmbedOutboxUpdate{EmbedOutboxUpdate: &pb.EmbedOutboxUpdate{Backfill: true}}})
+}
+
+func (c *rollingChild) propose(entry *pb.LogEntry) error {
+	raw, err := proto.Marshal(entry)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err = pb.NewNodeServiceClient(c.conn).Propose(ctx, &pb.ProposeRequest{Entry: raw})
+	return err
+}
+
+func (c *rollingChild) writeEpisodic(id string) error {
+	return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: id, Payload: &pb.LogEntry_EpisodicRecord{EpisodicRecord: &pb.EpisodicRecord{Id: id, Event: "Leeds", Owner: "user:test", Retention: pb.Retention_RETENTION_LONG_TERM}}})
+}
+
+func rollingActivate(t *testing.T, nodes []*rollingChild, target uint32) {
+	t.Helper()
+	for _, action := range []string{"prepare", "finalize"} {
+		rollingWait(t, func() bool {
+			leader := currentRollingLeader(nodes)
+			if leader == nil {
+				return false
+			}
+			_, err := leader.change(&pb.ChangeUpgradeRequest{Action: action, TransitionId: fmt.Sprintf("baseline-%d", target), Target: target, ExpectedEpoch: uint64(target - 2)})
+			return err == nil
+		})
+	}
+	for _, n := range nodes {
+		rollingWait(t, func() bool { status, err := n.status(); return err == nil && status.ActiveContract == target })
+	}
+}
+
+func rollingPrepareOutbox(t *testing.T, nodes []*rollingChild, active uint32) {
+	t.Helper()
+	if active != 2 {
+		return
+	}
+	rollingActivate(t, nodes, 2)
+	if err := currentRollingLeader(nodes).writeEpisodic("before-outbox"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func rollingVerifyOutbox(t *testing.T, leader *rollingChild, target uint32) {
+	t.Helper()
+	if target != 3 {
+		return
+	}
+	if err := leader.writeEpisodic("after-outbox"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-drain-outbox"}); err != nil {
+		t.Fatal("activated outbox behaviour", err)
 	}
 }

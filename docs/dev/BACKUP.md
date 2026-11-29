@@ -35,6 +35,16 @@ state. This supports the local Podman-to-Kubernetes migration directly.
 This is a knowledge backup. Infrastructure configuration and credentials remain
 in deployment backups; the manifest explicitly lists included and omitted data.
 
+## Embedding-outbox compatibility
+
+Physical FSM snapshots preserve the active data contract. Contract-1/2 snapshots
+contain neither `embed_outbox` nor its backfill marker; contract-3 snapshots retain
+both, including attempts, retry times and failed entries. A less capable binary
+refuses the active/prepared contract before mutation. Logical archives carry source
+memories and destination embeddings rather than retry commands: their FSM hooks
+queue/clear work only once the destination has activated contract 3. Archive
+replacement and deletion remove the source's queued work in the same transaction.
+
 ## Interfaces
 
 Proposed CLI:

@@ -7,9 +7,11 @@ and portable import share the ordered migration runner in `internal/dataformat`;
 their adapters own validation, locking and publication. No application feature,
 agent tool or console endpoint owns migrations.
 
-This first release requires a coordinated stop and upgrade of all Raft members.
-It does not claim arbitrary historical compatibility or rolling upgrades across
-persistence protocols. Never downgrade an upgraded directory: restore the retained
+The initial versioned release requires a coordinated stop and upgrade of all Raft
+members. Moving from migration-only binaries to rolling control still requires
+that initial coordinated transition. Later rollouts use the explicit contracts
+in [ROLLING_UPGRADES.md](ROLLING_UPGRADES.md), without arbitrary historical
+compatibility. Never downgrade an upgraded directory: restore the retained
 pre-upgrade source using its original binary and keys instead.
 
 ## Interfaces and boundaries
@@ -33,7 +35,7 @@ pre-upgrade source using its original binary and keys instead.
 
 | Surface | Current | Historical handling |
 |---|---|---|
-| State database / physical snapshot | 2 (teams) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
+| State database / physical snapshot | 3 (embedding outbox) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
 | Raft command envelope | 1 | Explicit historical profile for colliding fields; additive version on new proposals |
 | Physical directory manifest | 1 | Missing manifest allowed only when historical interpretation is unambiguous or explicitly selected |
 | Portable knowledge archive | 2 | Schema 1 upgrades without inventing SourceID; owner/source mappings remain explicit |
@@ -43,16 +45,25 @@ unknown buckets are refused before recovery publishes an image. Normal startup o
 an already-current store retains existing per-record corruption handling; migration
 and recovery validate ciphertext before publication.
 
+Rolling-capable binaries retain the replicated active contract during binary
+rollout. The readable state/protocol pairs are 1 / `lobslaw-data-v1-main`,
+2 / `lobslaw-data-v2-teams` and 3 / `lobslaw-data-v3-embed-outbox`. The ordered
+migration registry is 0 → 1 → 2 → 3, but opening or migrating a contract-2 directory
+does not activate 3. Only an already-contract-3 historical directory takes that
+migration step. Online activation creates the outbox and commits its one-shot
+backfill with the contract and watermark; see [ROLLING_UPGRADES.md](ROLLING_UPGRADES.md).
+
 Historical Raft profiles are fixture-backed:
 
 - `main-v0`: released main at `5f4e6c4`; fields 37/38/39 are sharing/calendar.
 - `pr348-v0`: #348 at `9c651d6`; bot is 51, inbox/group are 38/39.
 - `pr348-early-v0`: #348 at `ad38c95`; bot/inbox/group are 37/38/39.
 
-This #348 binary supports both team profiles and upgrades format 1 main state to
-format 2 team-capable state. The foundation binary without #348 refuses team
-payloads/buckets. The cluster protocol changes with team support, so all members
-must be upgraded together. A less capable binary never silently drops records.
+The initial migration-only #348 binary supported both team profiles and upgraded
+format 1 main state to format 2 team-capable state. The foundation binary without
+#348 refuses team payloads/buckets. That initial protocol change required a
+coordinated upgrade; rolling-capable binaries now activate reviewed contracts
+separately from binary installation. A less capable binary never silently drops records.
 
 A profile must describe the retained **unversioned log history**, not merely the
 last installed binary. Mixed histories that reused a number for two meanings
@@ -120,10 +131,11 @@ are not portable archive content. Missing keys cannot be repaired by migration.
 
 Add a format-specific transformation and fixture for every new version, then bump
 its writer version. Do not renumber released protobuf fields. New persisted
-semantics require a compatible reader on every voter; this release enforces an
-exact protocol match rather than assuming that matching Go/protobuf compilation
-proves semantic compatibility. A future rolling-upgrade implementation must add
-cluster-wide capability negotiation and gate new writers until all voters agree.
+semantics require a compatible reader on every configured member, including
+non-voters. Rolling control negotiates the explicit supported set and gates new
+writers until the reviewed contract activates. Matching Go/protobuf compilation
+does not prove semantic compatibility: every new contract needs its schema/command
+migration and an actual binary pair, as required by ROLLING_UPGRADES.md.
 
 
 ## Compatibility dispatch and performance

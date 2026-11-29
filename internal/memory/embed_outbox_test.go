@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"testing"
@@ -17,6 +18,37 @@ import (
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
+func newOutboxStore(t *testing.T) (*Store, string) {
+	t.Helper()
+	s, path := newTestStore(t)
+	if err := s.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, 3) }); err != nil {
+		t.Fatal(err)
+	}
+	return s, path
+}
+
+func newOutboxServiceStack(t *testing.T) *Service {
+	t.Helper()
+	svc := newTestServiceStack(t)
+	for target := uint32(2); target <= 3; target++ {
+		activateOutboxServiceContract(t, svc, target)
+	}
+	return svc
+}
+
+func activateOutboxServiceContract(t *testing.T, svc *Service, target uint32) {
+	t.Helper()
+	state, err := svc.store.ContractState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"prepare", "finalize"} {
+		if _, err := svc.raft.ChangeUpgrade(t.Context(), &lobslawv1.ChangeUpgradeRequest{Action: action, TransitionId: fmt.Sprintf("outbox-%d", target), Target: target, ExpectedEpoch: state.Epoch}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 type outboxApplier struct {
 	fsm   *FSM
 	calls int
@@ -25,6 +57,11 @@ type outboxApplier struct {
 func (a *outboxApplier) Apply(raw []byte, _ time.Duration) (any, error) {
 	a.calls++
 	return a.fsm.Apply(&raft.Log{Data: raw}), nil
+}
+
+func (a *outboxApplier) EmbeddingOutboxActive() bool {
+	state, err := a.fsm.store.ContractState()
+	return err == nil && state.Active >= 3
 }
 
 type outboxEmbedder struct {
@@ -65,7 +102,7 @@ func TestEmbeddingOutboxIngestPending(t *testing.T) {
 	for _, name := range []string{"unavailable", "provider failure", "empty vector"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			s, _ := newTestStore(t)
+			s, _ := newOutboxStore(t)
 			a := &outboxApplier{fsm: NewFSM(s)}
 			var embedder Embedder
 			if name != "unavailable" {
@@ -102,7 +139,7 @@ func TestEmbeddingOutboxIngestPending(t *testing.T) {
 
 func TestEmbeddingOutboxImmediateSuccessClearsPending(t *testing.T) {
 	t.Parallel()
-	s, _ := newTestStore(t)
+	s, _ := newOutboxStore(t)
 	a := &outboxApplier{fsm: NewFSM(s)}
 	if _, err := Remember(ownedCtx(), a, fixedEmbedder{}, 0, &lobslawv1.EpisodicRecord{Event: "Leeds"}); err != nil {
 		t.Fatal(err)
@@ -112,7 +149,7 @@ func TestEmbeddingOutboxImmediateSuccessClearsPending(t *testing.T) {
 
 func TestDreamDrainsEmbeddingOutboxAndRestoresSearch(t *testing.T) {
 	t.Parallel()
-	svc := newTestServiceStack(t)
+	svc := newOutboxServiceStack(t)
 	rec := &lobslawv1.EpisodicRecord{Id: "leeds", Context: "I live in Leeds", Retention: lobslawv1.Retention_RETENTION_LONG_TERM, Timestamp: timestamppb.Now()}
 	failing := &outboxEmbedder{embed: func(context.Context, string) ([]float32, error) { return nil, errors.New("provider down") }}
 	if _, err := Remember(ownedCtx(), svc.raft, failing, 0, rec); err != nil {
@@ -143,7 +180,7 @@ func TestDreamDrainsEmbeddingOutboxAndRestoresSearch(t *testing.T) {
 
 func TestEmbeddingOutboxBackoffAndVisibleFailure(t *testing.T) {
 	t.Parallel()
-	svc := newTestServiceStack(t)
+	svc := newOutboxServiceStack(t)
 	if _, err := Remember(ownedCtx(), svc.raft, nil, 0, &lobslawv1.EpisodicRecord{Id: "a", Event: "Leeds"}); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +225,7 @@ func TestEmbeddingOutboxBackoffAndVisibleFailure(t *testing.T) {
 
 func TestEmbeddingOutboxBackfillOnce(t *testing.T) {
 	t.Parallel()
-	s, _ := newTestStore(t)
+	s, _ := newOutboxStore(t)
 	f := NewFSM(s)
 	for _, id := range []string{"missing", "empty", "covered-1", "covered-2", "failed"} {
 		seedEpisodic(t, s, &lobslawv1.EpisodicRecord{Id: id, Event: "legacy"})
@@ -215,7 +252,7 @@ func TestEmbeddingOutboxBackfillOnce(t *testing.T) {
 
 func TestEmbeddingOutboxForgetDuringRetryCannotResurrect(t *testing.T) {
 	t.Parallel()
-	svc := newTestServiceStack(t)
+	svc := newOutboxServiceStack(t)
 	for _, action := range []string{"forget", "offline purge", "source changed"} {
 		t.Run(action, func(t *testing.T) {
 			id := action
@@ -260,7 +297,7 @@ func TestEmbeddingOutboxForgetDuringRetryCannotResurrect(t *testing.T) {
 
 func TestEmbeddingOutboxSnapshotRestore(t *testing.T) {
 	t.Parallel()
-	s, _ := newTestStore(t)
+	s, _ := newOutboxStore(t)
 	f := NewFSM(s)
 	if _, err := Remember(ownedCtx(), &outboxApplier{fsm: f}, nil, 0, &lobslawv1.EpisodicRecord{Id: "pending", Event: "Leeds"}); err != nil {
 		t.Fatal(err)
@@ -297,7 +334,7 @@ func TestEmbeddingOutboxSnapshotRestore(t *testing.T) {
 
 func TestEmbeddingOutboxSourceWriteRollsBack(t *testing.T) {
 	t.Parallel()
-	s, _ := newTestStore(t)
+	s, _ := newOutboxStore(t)
 	if err := s.loadDB().Update(func(tx *bolt.Tx) error { return tx.DeleteBucket([]byte(BucketEmbedOutbox)) }); err != nil {
 		t.Fatal(err)
 	}
@@ -311,9 +348,12 @@ func TestEmbeddingOutboxSourceWriteRollsBack(t *testing.T) {
 
 func TestDreamBackfillsLegacyEmbeddingsAutomatically(t *testing.T) {
 	t.Parallel()
-	svc := newTestServiceStack(t)
+	svc := newOutboxServiceStack(t)
 	seedEpisodic(t, svc.store, &lobslawv1.EpisodicRecord{Id: "legacy", Event: "Leeds", Owner: "user:alice", Visibility: lobslawv1.Visibility_VISIBILITY_PRIVATE, Retention: lobslawv1.Retention_RETENTION_LONG_TERM})
 	requireOutboxStats(t, svc.store, 0, 0)
+	if err := svc.store.Delete(BucketRaftMeta, embedOutboxBackfillKey); err != nil {
+		t.Fatal(err)
+	}
 	svc.SetEmbedder(fixedEmbedder{})
 	if _, err := svc.DreamRunner().Run(t.Context()); err != nil {
 		t.Fatal(err)
@@ -326,7 +366,7 @@ func TestDreamBackfillsLegacyEmbeddingsAutomatically(t *testing.T) {
 
 func TestEmbeddingOutboxCancellationPreservesPending(t *testing.T) {
 	t.Parallel()
-	svc := newTestServiceStack(t)
+	svc := newOutboxServiceStack(t)
 	if _, err := Remember(ownedCtx(), svc.raft, nil, 0, &lobslawv1.EpisodicRecord{Id: "pending", Event: "Leeds"}); err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +386,7 @@ func TestEmbeddingOutboxCancellationPreservesPending(t *testing.T) {
 
 func TestEmbeddingOutboxArchiveDeletionRemovesPending(t *testing.T) {
 	t.Parallel()
-	s, _ := newTestStore(t)
+	s, _ := newOutboxStore(t)
 	f := NewFSM(s)
 	if _, err := Remember(ownedCtx(), &outboxApplier{fsm: f}, nil, 0, &lobslawv1.EpisodicRecord{Id: "pending", Event: "Leeds"}); err != nil {
 		t.Fatal(err)
@@ -362,7 +402,7 @@ func TestEmbeddingOutboxArchiveDeletionRemovesPending(t *testing.T) {
 
 func TestEmbeddingOutboxConcurrentDrainsDoNotDuplicateCalls(t *testing.T) {
 	t.Parallel()
-	svc := newTestServiceStack(t)
+	svc := newOutboxServiceStack(t)
 	if _, err := Remember(ownedCtx(), svc.raft, nil, 0, &lobslawv1.EpisodicRecord{Id: "pending", Event: "Leeds"}); err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +433,7 @@ func TestEmbeddingOutboxConcurrentDrainsDoNotDuplicateCalls(t *testing.T) {
 
 func TestEmbeddingOutboxForgetDuringImmediateEmbedCannotResurrect(t *testing.T) {
 	t.Parallel()
-	s, _ := newTestStore(t)
+	s, _ := newOutboxStore(t)
 	f := NewFSM(s)
 	e := &outboxEmbedder{embed: func(context.Context, string) ([]float32, error) {
 		entry := &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_DELETE, Id: "forgotten", Payload: &lobslawv1.LogEntry_EpisodicRecord{EpisodicRecord: &lobslawv1.EpisodicRecord{Id: "forgotten"}}}
@@ -416,7 +456,7 @@ func TestEmbeddingOutboxForgetDuringImmediateEmbedCannotResurrect(t *testing.T) 
 
 func TestEmbeddingOutboxRewriteDoesNotRequeue(t *testing.T) {
 	t.Parallel()
-	s, _ := newTestStore(t)
+	s, _ := newOutboxStore(t)
 	f := NewFSM(s)
 	put := func(rec *lobslawv1.EpisodicRecord) {
 		t.Helper()

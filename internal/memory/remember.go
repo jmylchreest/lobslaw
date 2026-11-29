@@ -124,27 +124,30 @@ func stampOwnership(ctx context.Context, rec *lobslawv1.EpisodicRecord) {
 // the memory; this is an index over it, so a failure here costs recall
 // quality rather than the memory, and a vector is never written for
 // something that failed to land.
-// The episodic apply also queues the index, so a failure here remains visible for Dream to retry.
+// At contract 3 the episodic apply also queues the index, so a failure here remains visible for Dream to retry.
 func indexVector(ctx context.Context, raft RaftApplier, embedder Embedder, timeout time.Duration, rec *lobslawv1.EpisodicRecord) {
 	if embedder == nil {
-		// The episodic apply has queued this record for when an embedder is available.
+		// At contract 3 the episodic apply has queued this record for when an embedder is available.
 		return
 	}
 	v, err := embeddingVector(ctx, embedder, rec)
 	if err != nil {
-		slog.Warn("remember: vector queued", "record_id", rec.Id, "err", err)
+		slog.Warn("remember: vector indexing failed", "record_id", rec.Id, "err", err)
 		return
 	}
-	source, err := proto.Marshal(rec)
-	if err != nil {
-		slog.Warn("remember: vector queued", "record_id", rec.Id, "err", err)
-		return
+	entry := &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_PUT, Id: v.Id, Payload: &lobslawv1.LogEntry_VectorRecord{VectorRecord: v}}
+	if reader, ok := raft.(interface{ EmbeddingOutboxActive() bool }); ok && reader.EmbeddingOutboxActive() {
+		source, err := proto.Marshal(rec)
+		if err != nil {
+			slog.Warn("remember: vector indexing failed", "record_id", rec.Id, "err", err)
+			return
+		}
+		update := &lobslawv1.EmbedOutboxUpdate{Entry: &lobslawv1.EmbedOutboxRecord{RecordId: rec.Id}, ExpectedRecord: source, Vector: v}
+		entry.Payload = &lobslawv1.LogEntry_EmbedOutboxUpdate{EmbedOutboxUpdate: update}
 	}
-	update := &lobslawv1.EmbedOutboxUpdate{Entry: &lobslawv1.EmbedOutboxRecord{RecordId: rec.Id}, ExpectedRecord: source, Vector: v}
-	entry := &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_PUT, Id: v.Id, Payload: &lobslawv1.LogEntry_EmbedOutboxUpdate{EmbedOutboxUpdate: update}}
 	data, err := proto.Marshal(entry)
 	if err != nil {
-		slog.Warn("remember: vector queued", "record_id", rec.Id, "err", err)
+		slog.Warn("remember: vector indexing failed", "record_id", rec.Id, "err", err)
 		return
 	}
 	res, err := raft.Apply(data, timeout)
@@ -152,7 +155,7 @@ func indexVector(ctx context.Context, raft RaftApplier, embedder Embedder, timeo
 		err, _ = res.(error)
 	}
 	if err != nil {
-		slog.Warn("remember: vector queued", "record_id", rec.Id, "err", err)
+		slog.Warn("remember: vector indexing failed", "record_id", rec.Id, "err", err)
 	}
 }
 
