@@ -153,11 +153,13 @@ func TestRetainedChatPendingConfirmationSurvivesReconnect(t *testing.T) {
 		t.Fatal("missing pending confirmation")
 	}
 	// A heartbeat cannot replace the prompt needed by the reopened browser.
-	if err := server.chatTurns.event("alice", "approval", "working", json.RawMessage(`{}`)); err != nil {
-		t.Fatal(err)
-	}
-	if got := server.chatTurns.get("alice", "approval"); got.Event != "needs_confirmation" {
-		t.Fatal("heartbeat erased pending question")
+	for _, progress := range []string{"working", "typing", "interim"} {
+		if err := server.chatTurns.event("alice", "approval", progress, json.RawMessage(`{"text":"still working"}`)); err != nil {
+			t.Fatal(err)
+		}
+		if got := server.chatTurns.get("alice", "approval"); got.Event != "needs_confirmation" {
+			t.Fatalf("%s erased the pending question", progress)
+		}
 	}
 	response = doJSON(t, http.MethodPost, webBaseURL(server)+"/v1/prompts/"+prompt.ID+"/resolve", `{"approve":true}`, auth)
 	if response.StatusCode != 200 {
