@@ -9,8 +9,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
 // End-to-end handler tests, the Slack counterpart of
@@ -258,4 +261,64 @@ func TestSlackSlashCommandDoesNotReachTheAgent(t *testing.T) {
 			t.Error("a slash command posted to the conversation instead of answering the caller")
 		}
 	}
+}
+
+// slackFoldRunner records each turn's message and how many attachments reached it.
+type slackFoldRunner struct {
+	mu          sync.Mutex
+	messages    []string
+	attachments []int
+}
+
+func (r *slackFoldRunner) Run(_ context.Context, req turn.Request) (*turn.Response, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.messages = append(r.messages, req.Message)
+	r.attachments = append(r.attachments, len(req.Attachments))
+	return &turn.Response{Reply: "ok"}, nil
+}
+
+func (r *slackFoldRunner) Resume(ctx context.Context, req turn.Request, _ []turn.Message) (*turn.Response, error) {
+	return r.Run(ctx, req)
+}
+
+// #455. A file shared while a Slack turn is still collecting under debounce gets its own turn, and its attachment reaches it.
+func TestSlackFileIsNotFoldedIntoACollectingTurn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := &slackFoldRunner{}
+		client := &http.Client{Transport: telegramAttachmentTransport(func(req *http.Request) (*http.Response, error) {
+			body := `{"ok":true,"ts":"1700000000.000001"}`
+			if strings.Contains(req.URL.Path, "/files/") {
+				body = "PNGDATA"
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		})}
+		h, err := NewSlackHandler(SlackConfig{BotToken: "xoxb-test", AppToken: "xapp-test", APIBase: "https://slack.invalid", HTTPClient: client, Logger: discardLogger(),
+			AllowedChannels: []string{"*"}, UnknownUserScope: "public", IncomingDir: t.TempDir()}, runner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.gate = NewTurnGate(QueueDebounce, 500*time.Millisecond, nil)
+		h.botUserID, h.teamID = "U0BOT", "T0TEAM"
+		ctx := t.Context()
+		event := func(ts, text string, files []slackFile) slackEvent {
+			return slackEvent{Type: "message", ChannelType: "im", User: "U0ALICE", Channel: "D0ALICE", TS: ts, Text: text, Files: files}
+		}
+		var wg sync.WaitGroup
+		wg.Go(func() { h.handleMessage(ctx, "T0TEAM", event("1700000000.000100", "what is in this picture?", nil)) })
+		// The text message is now waiting in its fold window; the file arrives inside it.
+		synctest.Wait()
+		wg.Go(func() {
+			h.handleMessage(ctx, "T0TEAM", event("1700000000.000200", "this one", []slackFile{{ID: "F1", Name: "shot.png", Mimetype: "image/png", URLPrivate: "https://files.slack.invalid/files/shot.png"}}))
+		})
+		wg.Wait()
+		runner.mu.Lock()
+		defer runner.mu.Unlock()
+		if len(runner.messages) != 2 {
+			t.Fatalf("turns run = %q; the file was folded into the text turn and lost", runner.messages)
+		}
+		if runner.attachments[1] != 1 {
+			t.Fatalf("attachments per turn = %v; the file did not reach its turn", runner.attachments)
+		}
+	})
 }
