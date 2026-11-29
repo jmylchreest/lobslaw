@@ -3,6 +3,7 @@ package commandrisk
 import (
 	_ "embed"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -66,9 +67,7 @@ func mustLoadEmbedded() map[string]CommandRiskRule {
 // implementations of one grammar, and only one of them grew.
 func RuleFromConfig(name string, r Rule, peers map[string]Rule) (CommandRiskRule, error) {
 	shipped := tableFile{Commands: map[string]Rule{}, Rules: peers}
-	for n, v := range peers {
-		shipped.Commands[n] = v
-	}
+	maps.Copy(shipped.Commands, peers)
 	// Extends may also name a shipped entry, which is already resolved.
 	if r.Extends != "" {
 		if _, ok := shipped.Commands[r.Extends]; !ok {
@@ -176,12 +175,8 @@ func overlay(parent, child map[string][]RiskLabel) map[string][]RiskLabel {
 		return nil
 	}
 	out := make(map[string][]RiskLabel, len(parent)+len(child))
-	for k, v := range parent {
-		out[k] = v
-	}
-	for k, v := range child {
-		out[k] = v
-	}
+	maps.Copy(out, parent)
+	maps.Copy(out, child)
 	return out
 }
 

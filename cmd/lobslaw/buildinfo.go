@@ -88,7 +88,7 @@ func isReleaseVersion(v string) bool {
 	}
 	// Pseudo-versions carry a 14-digit UTC timestamp segment:
 	// v0.0.0-20260901000653-8bfa854deeab.
-	for _, part := range strings.Split(v, "-") {
+	for part := range strings.SplitSeq(v, "-") {
 		if len(part) == 14 && isAllDigits(part) {
 			return false
 		}

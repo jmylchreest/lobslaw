@@ -59,7 +59,7 @@ func TestTaskEvidenceJSONMatchesAcrossLocalAndRemoteChat(t *testing.T) {
 				t.Fatal(err)
 			}
 			var reply *pb.ConsoleBotReply
-			for _, frame := range strings.Split(string(body), "\n\n") {
+			for frame := range strings.SplitSeq(string(body), "\n\n") {
 				if !strings.HasPrefix(frame, "event: reply\n") {
 					continue
 				}

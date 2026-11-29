@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -592,21 +593,11 @@ func matchesInboxFilter(item *lobslawv1.BotInboxItem, f InboxFilter) bool {
 }
 
 func containsStatus(in []lobslawv1.InboxStatus, want lobslawv1.InboxStatus) bool {
-	for _, s := range in {
-		if s == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(in, want)
 }
 
 func containsKind(in []lobslawv1.InboxKind, want lobslawv1.InboxKind) bool {
-	for _, k := range in {
-		if k == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(in, want)
 }
 
 // claimAvailable reports whether an item can be claimed now: pending,
@@ -660,8 +651,8 @@ func truncate(s string, max int) string {
 }
 
 func firstLine(s string) string {
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		return strings.TrimSpace(s[:i])
+	if before, _, ok := strings.Cut(s, "\n"); ok {
+		return strings.TrimSpace(before)
 	}
 	return strings.TrimSpace(s)
 }

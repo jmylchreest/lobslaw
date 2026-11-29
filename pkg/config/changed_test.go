@@ -52,7 +52,6 @@ func TestChangedSectionsCoversEverySection(t *testing.T) {
 	tp := reflect.TypeFor[Config]()
 	var tagged int
 	for f := range tp.Fields() {
-		f := f
 		if !f.IsExported() {
 			continue
 		}

@@ -9,6 +9,7 @@ package bots
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 )
@@ -110,9 +111,7 @@ func (g Graph) Validate() error {
 // replaced — what a create or update proposes, before it is written.
 func (g Graph) WithEdges(id string, targets []string) Graph {
 	out := make(Graph, len(g)+1)
-	for k, v := range g {
-		out[k] = v
-	}
+	maps.Copy(out, g)
 	out[id] = append([]string(nil), targets...)
 	return out
 }

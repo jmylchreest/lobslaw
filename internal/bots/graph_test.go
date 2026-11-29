@@ -35,8 +35,7 @@ func TestDirectCycleIsRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("a two-bot loop was accepted")
 	}
-	var cycle *ErrCycle
-	if !errors.As(err, &cycle) {
+	if _, ok := errors.AsType[*ErrCycle](err); !ok {
 		t.Fatalf("err = %T, want *ErrCycle", err)
 	}
 	// Naming the path is the point: a user told only "invalid" has to

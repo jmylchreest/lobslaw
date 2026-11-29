@@ -106,8 +106,7 @@ func TestTheFloorBeatingTheChainIsItsOwnError(t *testing.T) {
 		types.TrustPublic, types.TrustPublic, nil)
 
 	_, err := a.dispatchWithBackup(context.Background(), ChatRequest{})
-	var floorErr *ErrBelowTrustFloor
-	if !errors.As(err, &floorErr) {
+	if _, ok := errors.AsType[*ErrBelowTrustFloor](err); !ok {
 		t.Fatalf("err = %v, want ErrBelowTrustFloor", err)
 	}
 	if !strings.Contains(err.Error(), "primary(public)") {

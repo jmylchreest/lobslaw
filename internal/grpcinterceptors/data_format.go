@@ -54,7 +54,7 @@ func checkHeaders(md metadata.MD, required uint32) error {
 	if err != nil || !slices.Contains(dataformat.SupportedContracts(), uint32(remoteRequired)) {
 		return status.Error(codes.FailedPrecondition, "binary cannot read peer active/prepared contract")
 	}
-	for _, v := range strings.Split(sets[0], ",") {
+	for v := range strings.SplitSeq(sets[0], ",") {
 		if v == strconv.FormatUint(uint64(required), 10) {
 			return nil
 		}

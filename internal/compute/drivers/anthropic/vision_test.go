@@ -98,8 +98,7 @@ func TestVisionClassifiesAnHTTPFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("a 503 was not an error")
 	}
-	var de *compute.DriverError
-	if !errors.As(err, &de) {
+	if _, ok := errors.AsType[*compute.DriverError](err); !ok {
 		t.Fatalf("err = %v (%T); it carries no failure class", err, err)
 	}
 }

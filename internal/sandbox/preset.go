@@ -73,15 +73,14 @@ func ParsePathRule(s string) (PathRule, error) {
 	if s == "" {
 		return PathRule{}, fmt.Errorf("empty path rule")
 	}
-	idx := strings.LastIndex(s, ":")
+	pathPart, flagPart, ok := strings.CutLast(s, ":")
 	// No colon, or the colon is part of an absolute path with no flag
 	// suffix (e.g. trailing slash on a path like "/etc/" — no colon).
 	// If the segment after ':' isn't a known flag set, treat the whole
 	// string as a path with default-read access.
-	if idx < 0 {
+	if !ok {
 		return PathRule{Path: s, Access: AccessR}, nil
 	}
-	pathPart, flagPart := s[:idx], s[idx+1:]
 	access, ok := parseAccessFlags(flagPart)
 	if !ok {
 		// Maybe ':' was part of the path; treat the whole string as path.

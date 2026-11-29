@@ -23,7 +23,7 @@ func TestPersistenceReconnectRefusesOlderServer(t *testing.T) {
 	pb.RegisterNodeServiceServer(current, formatPeer{})
 	pb.RegisterNodeServiceServer(old, formatPeer{})
 	var mutations atomic.Int32
-	old.RegisterService(&grpc.ServiceDesc{ServiceName: "RaftTransport", HandlerType: (*interface{})(nil), Methods: []grpc.MethodDesc{{MethodName: "AppendEntries", Handler: func(_ any, _ context.Context, decode func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
+	old.RegisterService(&grpc.ServiceDesc{ServiceName: "RaftTransport", HandlerType: (*any)(nil), Methods: []grpc.MethodDesc{{MethodName: "AppendEntries", Handler: func(_ any, _ context.Context, decode func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
 		req := new(emptypb.Empty)
 		if err := decode(req); err != nil {
 			return nil, err

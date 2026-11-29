@@ -36,8 +36,6 @@ func testBaseline() *Soul {
 	}
 }
 
-func overlayPtr[T any](v T) *T { return &v }
-
 func newBotAdjuster(t *testing.T, store TuneStore) *Adjuster {
 	t.Helper()
 	a, err := NewAdjuster(AdjusterConfig{Soul: testBaseline(), Store: store})
@@ -54,8 +52,8 @@ func TestEachBotReadsItsOwnOverlay(t *testing.T) {
 	store := &botTuneStore{
 		MemoryTuneStore: &MemoryTuneStore{},
 		perBot: map[string]*TuneState{
-			"marketing": {Humor: overlayPtr(9)},
-			"devops":    {Humor: overlayPtr(1)},
+			"marketing": {Humor: new(9)},
+			"devops":    {Humor: new(1)},
 		},
 	}
 	a := newBotAdjuster(t, store)
@@ -105,7 +103,7 @@ func TestBotWithNoOverlayServesTheOperatorBaseline(t *testing.T) {
 func TestTuningTheChiefDoesNotRetuneOtherBots(t *testing.T) {
 	t.Parallel()
 	chiefOverlay := &MemoryTuneStore{}
-	if err := chiefOverlay.Put(context.Background(), &TuneState{Sarcasm: overlayPtr(0)}); err != nil {
+	if err := chiefOverlay.Put(context.Background(), &TuneState{Sarcasm: new(0)}); err != nil {
 		t.Fatalf("seed chief overlay: %v", err)
 	}
 	store := &botTuneStore{
@@ -126,7 +124,7 @@ func TestTuningTheChiefDoesNotRetuneOtherBots(t *testing.T) {
 func TestStoreWithoutPerBotSupportCannotLeakChiefOverlay(t *testing.T) {
 	t.Parallel()
 	plain := &MemoryTuneStore{}
-	if err := plain.Put(context.Background(), &TuneState{Humor: overlayPtr(8)}); err != nil {
+	if err := plain.Put(context.Background(), &TuneState{Humor: new(8)}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 	a := newBotAdjuster(t, plain)
@@ -165,7 +163,7 @@ func TestBotOverlayIsClampedLikeTheChiefs(t *testing.T) {
 	t.Parallel()
 	store := &botTuneStore{
 		MemoryTuneStore: &MemoryTuneStore{},
-		perBot:          map[string]*TuneState{"extreme": {Sarcasm: overlayPtr(10)}},
+		perBot:          map[string]*TuneState{"extreme": {Sarcasm: new(10)}},
 	}
 	a := newBotAdjuster(t, store)
 

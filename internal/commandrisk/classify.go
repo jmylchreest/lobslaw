@@ -1,6 +1,7 @@
 package commandrisk
 
 import (
+	"maps"
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
@@ -472,8 +473,8 @@ func unwrap(args []riskToken, w wrapperSpec) ([]riskToken, bool) {
 // escalateMatches compares an Escalate key against a token: exact, or
 // prefix when the key ends in "*".
 func escalateMatches(pattern, tok string) bool {
-	if strings.HasSuffix(pattern, "*") {
-		return strings.HasPrefix(tok, strings.TrimSuffix(pattern, "*"))
+	if before, ok := strings.CutSuffix(pattern, "*"); ok {
+		return strings.HasPrefix(tok, before)
 	}
 	return pattern == tok
 }
@@ -551,7 +552,7 @@ func scanQuoted(runes []rune, i int) (quotedSpan, bool) {
 	if quote == '\'' {
 		return span, true
 	}
-	for j := 0; j < len(inner); j++ {
+	for j := range inner {
 		switch inner[j] {
 		case '`':
 			span.substitutes = true
@@ -590,9 +591,7 @@ func SetCommandRisks(m map[string]CommandRiskRule) {
 		return
 	}
 	merged := make(map[string]CommandRiskRule, len(DefaultCommandRisks)+len(m))
-	for k, v := range DefaultCommandRisks {
-		merged[k] = v
-	}
+	maps.Copy(merged, DefaultCommandRisks)
 	for k, v := range m {
 		if len(v.Labels) == 0 && len(v.Sub) == 0 && len(v.Escalate) == 0 && len(v.OperandLabels) == 0 {
 			delete(merged, k)

@@ -95,8 +95,8 @@ func (n *Node) validateTeamClaims(ctx context.Context, owner string, claims *typ
 	if claims == nil || (!claims.ExpiresAt.IsZero() && time.Now().After(claims.ExpiresAt)) {
 		return errors.New("original task authority is missing or expired")
 	}
-	if strings.HasPrefix(claims.UserID, "bot:") {
-		caller, err := botResolverOrNil(n.botSvc).ResolveBot(ctx, strings.TrimPrefix(claims.UserID, "bot:"))
+	if after, ok := strings.CutPrefix(claims.UserID, "bot:"); ok {
+		caller, err := botResolverOrNil(n.botSvc).ResolveBot(ctx, after)
 		if err != nil {
 			return err
 		}

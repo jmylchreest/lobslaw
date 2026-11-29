@@ -41,8 +41,7 @@ func RetryAfterIn(d time.Duration, reason string) *RetryAfter {
 // AsRetryAfter reports whether err is a retry request, and what it
 // asked for. Uses errors.As so a handler may wrap it.
 func AsRetryAfter(err error) (*RetryAfter, bool) {
-	var r *RetryAfter
-	if errors.As(err, &r) {
+	if r, ok := errors.AsType[*RetryAfter](err); ok {
 		return r, true
 	}
 	return nil, false

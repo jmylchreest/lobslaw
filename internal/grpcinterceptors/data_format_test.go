@@ -44,7 +44,7 @@ func TestDataProtocolPreflightBeforeMutation(t *testing.T) {
 			if compatible {
 				registrar = PersistenceRegistrar{ServiceRegistrar: server}
 			}
-			registrar.RegisterService(&grpc.ServiceDesc{ServiceName: "RaftTransport", HandlerType: (*interface{})(nil), Methods: []grpc.MethodDesc{{MethodName: "AppendEntries", Handler: func(srv any, ctx context.Context, decode func(any) error, interceptor grpc.UnaryServerInterceptor) (any, error) {
+			registrar.RegisterService(&grpc.ServiceDesc{ServiceName: "RaftTransport", HandlerType: (*any)(nil), Methods: []grpc.MethodDesc{{MethodName: "AppendEntries", Handler: func(srv any, ctx context.Context, decode func(any) error, interceptor grpc.UnaryServerInterceptor) (any, error) {
 				request := new(emptypb.Empty)
 				if err := decode(request); err != nil {
 					return nil, err

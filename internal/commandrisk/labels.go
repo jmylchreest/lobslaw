@@ -20,6 +20,7 @@
 package commandrisk
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -50,12 +51,7 @@ var AllRiskLabels = []RiskLabel{
 
 // Valid reports whether l is one of the seven.
 func (l RiskLabel) Valid() bool {
-	for _, k := range AllRiskLabels {
-		if k == l {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(AllRiskLabels, l)
 }
 
 // labelSeverity orders labels for DISPLAY ONLY: which label leads a
@@ -96,12 +92,7 @@ func MergeLabels(sets ...[]RiskLabel) []RiskLabel {
 
 // HasLabel reports set membership.
 func HasLabel(set []RiskLabel, want RiskLabel) bool {
-	for _, l := range set {
-		if l == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(set, want)
 }
 
 // severityOf is the highest display-severity in a set. Display only.

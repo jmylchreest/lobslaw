@@ -371,7 +371,7 @@ func TestEmbedderFailureIsNotSilentlyIgnored(t *testing.T) {
 type fakeEmbedder map[string][]float32
 
 func (f fakeEmbedder) Embed(_ context.Context, text string) ([]float32, error) {
-	name := strings.SplitN(text, "\n", 2)[0]
+	name, _, _ := strings.Cut(text, "\n")
 	if v, ok := f[name]; ok {
 		return v, nil
 	}

@@ -376,7 +376,7 @@ func TestReembedRecomputesTheNorm(t *testing.T) {
 func TestReembedRepairsAStaleNormOnACurrentConsolidation(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)
-	embedder := &countingEmbedder{stubEmbedder: stubEmbedder{model: "new-model"}}
+	embedder := &countingEmbedder{model: "new-model"}
 	svc.SetEmbedder(embedder) // returns [1 0 0 0]
 	// An episodic record first, so the run learns the current width before it reaches the consolidation.
 	addEpisodic(t, svc, "e1", "the sourdough starter is fed on tuesdays")

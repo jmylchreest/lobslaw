@@ -259,8 +259,7 @@ func loadDevboxKey(c config.RemoteConfig, secrets SecretResolver) (ssh.Signer, e
 			// Named explicitly: an encrypted key parsed without a
 			// passphrase reports a generic format error, and the
 			// operator's next move depends entirely on which it is.
-			var passErr *ssh.PassphraseMissingError
-			if errors.As(perr, &passErr) {
+			if _, ok := errors.AsType[*ssh.PassphraseMissingError](perr); ok {
 				return nil, fmt.Errorf("key_ref %q is encrypted; set key_passphrase_ref", c.KeyRef)
 			}
 			return nil, fmt.Errorf("key_ref %q: %w", c.KeyRef, perr)
@@ -527,12 +526,10 @@ func runSession(ctx context.Context, session *ssh.Session, command string) (int,
 		if err == nil {
 			return 0, nil
 		}
-		var exitErr *ssh.ExitError
-		if errors.As(err, &exitErr) {
+		if exitErr, ok := errors.AsType[*ssh.ExitError](err); ok {
 			return exitErr.ExitStatus(), nil
 		}
-		var sigErr *ssh.ExitMissingError
-		if errors.As(err, &sigErr) {
+		if _, ok := errors.AsType[*ssh.ExitMissingError](err); ok {
 			// The command died without reporting status — killed by a
 			// signal, usually the OOM killer on a big build.
 			return -1, nil
