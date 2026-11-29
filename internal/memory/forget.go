@@ -60,12 +60,7 @@ func forgetScan(store *Store, query string, before time.Time, tags []string) (ma
 		if err := proto.Unmarshal(value, &v); err != nil {
 			return fmt.Errorf("unmarshal vector %q: %w", id, err)
 		}
-		// Skip consolidated records at the scan step — the cascade
-		// step handles them separately so a consolidation doesn't
-		// mask its own sources.
-		if len(v.SourceIds) > 0 {
-			return nil
-		}
+		// Match consolidated vectors too, since their sources may have been deleted by Dream.
 		if vectorMatch(&v) {
 			matchedSources[id] = struct{}{}
 		}
@@ -80,10 +75,7 @@ func forgetScan(store *Store, query string, before time.Time, tags []string) (ma
 		if err := proto.Unmarshal(value, &e); err != nil {
 			return fmt.Errorf("unmarshal episodic %q: %w", id, err)
 		}
-		if len(e.SourceIds) > 0 {
-			// Consolidated episodic — handled in cascade step.
-			return nil
-		}
+		// Match consolidated episodic records before cascading to anything derived from them.
 		if episodicMatch(&e) {
 			matchedSources[id] = struct{}{}
 		}

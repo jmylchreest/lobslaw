@@ -40,7 +40,25 @@ const (
 // manifests, in this package and in internal/backup, must use this predicate
 // so they cannot drift apart on which schemas are accepted.
 func SupportsSchema(v int) bool {
-	return v >= MinSchemaVersion && v <= SchemaVersion
+	return CheckSchema(v) == nil
+}
+
+// CheckSchema is SupportsSchema with a diagnostic that names the version found and the range this build reads.
+func CheckSchema(v int) error {
+	if v < MinSchemaVersion || v > SchemaVersion {
+		return &UnsupportedSchemaError{Version: v}
+	}
+	return nil
+}
+
+// UnsupportedSchemaError reports a manifest schema outside MinSchemaVersion..SchemaVersion.
+type UnsupportedSchemaError struct{ Version int }
+
+func (e *UnsupportedSchemaError) Error() string {
+	if e.Version > SchemaVersion {
+		return fmt.Sprintf("archive schema %d is newer than this build reads (schemas %d to %d); read it with a newer lobslaw", e.Version, MinSchemaVersion, SchemaVersion)
+	}
+	return fmt.Sprintf("archive schema %d is not supported by this build (schemas %d to %d)", e.Version, MinSchemaVersion, SchemaVersion)
 }
 
 type Record struct {
@@ -300,8 +318,11 @@ func validateManifest(m Manifest) error {
 	if _, err := SourceIdentity(m, ""); err != nil {
 		return err
 	}
-	if m.Format != Format || !SupportsSchema(m.SchemaVersion) {
-		return errors.New("unsupported archive format or schema")
+	if m.Format != Format {
+		return errors.New("unsupported archive format")
+	}
+	if err := CheckSchema(m.SchemaVersion); err != nil {
+		return err
 	}
 	if m.SnapshotID == "" || m.CreatedAt.IsZero() || m.Counts == nil || m.Checksums == nil {
 		return errors.New("incomplete manifest")

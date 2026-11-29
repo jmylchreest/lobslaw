@@ -231,7 +231,7 @@ Dream is a write-only activity — its own processing is not stored.
 
 **Forget (`Memory.Forget`):** Cascading delete — aggressive-sweep semantics per `lobslaw-forget-cascade`. Given a query and optional `before` timestamp:
 
-1. Find matching source records.
+1. Find matching source or consolidated records, including their vectors even when the originals have been deleted by Dream.
 2. Find all consolidated records whose `SourceIDs` include *any* matching source.
 3. Delete both the matching sources AND every consolidated record whose sources intersect the matched set — partial intersections too. The next dream run will rebuild consolidations from survivors.
 4. Audit-log the forget operation with the query and count.

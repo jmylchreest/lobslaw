@@ -133,12 +133,16 @@ network_args() {
 # With --network=host there is no publish step and no separate netns, so
 # loopback is the host's own and binding it is both sufficient and
 # tighter.
+#
+# It sets the config field itself through the config overlay
+# (LOBSLAW__DEBUG__PPROF_ADDR is [debug] pprof_addr), because
+# LOBSLAW_PPROF_ADDR alone can no longer switch pprof on (#307).
 pprof_env() {
   [ -n "$PPROF_PORT" ] || return 0
   if [ "$NETWORK" = host ]; then
-    printf '%s\n' "-e" "LOBSLAW_PPROF_ADDR=127.0.0.1:${PPROF_PORT}"
+    printf '%s\n' "-e" "LOBSLAW__DEBUG__PPROF_ADDR=127.0.0.1:${PPROF_PORT}"
   else
-    printf '%s\n' "-e" "LOBSLAW_PPROF_ADDR=0.0.0.0:6060"
+    printf '%s\n' "-e" "LOBSLAW__DEBUG__PPROF_ADDR=0.0.0.0:6060"
   fi
 }
 

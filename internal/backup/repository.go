@@ -210,8 +210,11 @@ func (r Repository) generation(id string) (Generation, error) {
 	if err != nil {
 		return generation, err
 	}
-	if generation.Manifest.SnapshotID != id || generation.Manifest.Format != archive.Format || !archive.SupportsSchema(generation.Manifest.SchemaVersion) {
+	if generation.Manifest.SnapshotID != id || generation.Manifest.Format != archive.Format {
 		return generation, errors.New("invalid backup generation manifest")
+	}
+	if err := archive.CheckSchema(generation.Manifest.SchemaVersion); err != nil {
+		return generation, fmt.Errorf("backup generation %s: %w", id, err)
 	}
 	path = filepath.Join(dir, "archive.age")
 	if err := regularFile(path); err != nil {

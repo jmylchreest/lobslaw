@@ -97,7 +97,9 @@ func (n *Node) startPprof(ctx context.Context) {
 // that the software worked.
 func (n *Node) pprofListenAddr() (string, bool) {
 	addr := n.cfg.Debug.PprofAddr
-	if env := os.Getenv("LOBSLAW_PPROF_ADDR"); env != "" {
+	// Config is the gate: the environment may move an enabled profiler, never switch one on (#307).
+	if env := os.Getenv("LOBSLAW_PPROF_ADDR"); env != "" && addr != "" {
+		n.log.Info("pprof: LOBSLAW_PPROF_ADDR overrides the configured address", "config", addr, "env", env)
 		addr = env
 	}
 	switch addr {

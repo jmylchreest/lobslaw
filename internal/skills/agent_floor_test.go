@@ -71,6 +71,7 @@ func TestAgentSkillCannotDeclareNetwork(t *testing.T) {
 	dir := agentSkillDir(t, `
 network:
   - api.example.com
+network_isolation: true
 `)
 	_, err := ParseAgentSkill(dir)
 	if !errors.Is(err, ErrAgentTierCapability) {
@@ -137,6 +138,7 @@ func TestEveryRefusedCapabilityIsListed(t *testing.T) {
 	dir := agentSkillDir(t, `
 requires_binary: [jq]
 network: [api.example.com]
+network_isolation: true
 credentials:
   - provider: github
     scopes: [repo]

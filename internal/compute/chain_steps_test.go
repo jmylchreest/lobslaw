@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -396,5 +397,30 @@ func TestMemoryRemembersTheFinalAnswerNotTheDraft(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("nothing was ingested")
+	}
+}
+
+// modelProvider records the model each request named.
+type modelProvider struct{ models *[]string }
+
+func (p modelProvider) Chat(_ context.Context, req ChatRequest) (*ChatResponse, error) {
+	*p.models = append(*p.models, req.Model)
+	return &ChatResponse{Content: "reviewed by the spare", FinishReason: "stop"}, nil
+}
+
+// A step that fails over must not hand its own provider's model to the backup, which serves a different one.
+func TestAStepsBackupIsNotSentTheStepsModel(t *testing.T) {
+	t.Parallel()
+	var models []string
+	a, ctx := stepAgent(t, &echoProvider{err: fmt.Errorf("reviewer: %w", ErrLLMRateLimit)}, "")
+	entry, _ := a.cfg.Providers.Get("reviewer")
+	entry.Backup = "spare"
+	a.cfg.Providers.Register(entry)
+	a.cfg.Providers.Register(ProviderEntry{Label: "spare", Model: "spare-model", TrustTier: types.TrustPrivate, Client: modelProvider{models: &models}})
+	if got := a.runChainSteps(ctx, turnReq(t), "the draft"); got != "reviewed by the spare" {
+		t.Fatalf("answer = %q; the step did not fail over to the spare", got)
+	}
+	if len(models) != 1 || models[0] != "" {
+		t.Fatalf("the spare was asked for model %q; it should use its own configured model", models)
 	}
 }

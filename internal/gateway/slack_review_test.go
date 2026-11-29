@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
 )
@@ -318,5 +320,60 @@ func TestSlackFilePrefixDisambiguatesSameNamedFiles(t *testing.T) {
 	}
 	if got := slackFilePrefix("not-a-url"); got != "" {
 		t.Errorf("prefix from a reference with no file id: %q", got)
+	}
+}
+
+// #457. An interim already past the latch check, with its write in flight, must not land after the answer.
+func TestSlackInterimInFlightCannotLandAfterTheAnswer(t *testing.T) {
+	t.Parallel()
+	interimInFlight, release, answerArrived := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var mu sync.Mutex
+	var updates []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasSuffix(req.URL.Path, "chat.update") {
+			var body struct {
+				Text string `json:"text"`
+			}
+			_ = json.NewDecoder(req.Body).Decode(&body)
+			if body.Text == "the answer" {
+				close(answerArrived)
+			} else {
+				close(interimInFlight)
+				<-release
+			}
+			mu.Lock()
+			updates = append(updates, body.Text)
+			mu.Unlock()
+		}
+		writeJSON(w, map[string]any{"ok": true, "ts": "1.2", "channel": "C1"})
+	}))
+	t.Cleanup(srv.Close)
+	h := &SlackHandler{cfg: SlackConfig{AllowedChannels: []string{"*"}}, log: discardLogger(), api: newSlackAPI("xoxb-test", srv.URL, srv.Client())}
+	r := &slackResponder{h: h, channel: "C1", thread: "1.1", status: "1.1", ts: "1.2"}
+
+	interimDone := make(chan struct{})
+	go func() {
+		defer close(interimDone)
+		_ = r.Interim(context.Background(), "Still working on this…")
+	}()
+	<-interimInFlight
+	finalDone := make(chan struct{})
+	go func() {
+		defer close(finalDone)
+		r.writeFinal(context.Background(), "the answer", nil)
+	}()
+	// Unfixed, the answer reaches Slack while the interim is still in flight; fixed, it waits behind the interim.
+	select {
+	case <-answerArrived:
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	<-interimDone
+	<-finalDone
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(updates) != 2 || updates[1] != "the answer" {
+		t.Fatalf("message updates in order = %q; the answer must be the last write", updates)
 	}
 }

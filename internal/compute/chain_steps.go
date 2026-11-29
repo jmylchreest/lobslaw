@@ -107,7 +107,8 @@ func (a *Agent) runChainStep(
 	}
 
 	stepReq := req
-	stepReq.Model = step.Provider.Model
+	// Each client already sends its own configured model; pinning the step's here would follow the request to every backup.
+	stepReq.Model = ""
 	// NO TOOLS. A step refines what the previous one said; handing it
 	// tools would reopen the whole tool-call loop once per step, and a
 	// chain of three would be three agents rather than one answer

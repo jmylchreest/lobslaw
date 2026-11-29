@@ -78,7 +78,7 @@ Status is the tree as of 2026-11-28 (see [Status drift](#status-drift) for detai
 | **R32** | [MCP over SSE, off unless asked for](#r32--mcp-over-sse-off-unless-asked-for) | 🟨 | 🟡 P2 | M | — |
 | **R33** | [Delegation as a primitive](#r33--delegation-as-a-primitive) | ⬜ | 🟠 P1 | M | — |
 | **R34** | [Skill bundles and the bootstrap](#r34--skill-bundles-and-the-bootstrap) | ⬜ | 🟠 P1 | M | — |
-| **R35** | [What the sandbox actually enforces](#r35--what-the-sandbox-actually-enforces) | ⬜ | 🔴 P0 | M | — |
+| **R35** | [What the sandbox actually enforces](#r35--what-the-sandbox-actually-enforces) | 🟨 | 🔴 P0 | M | — |
 | **R36** | [The agent cannot say what it can do](#r36--the-agent-cannot-say-what-it-can-do) | 🟨 | 🟠 P1 | S | — |
 | **R37** | [A queue mode that reads the messages](#r37--a-queue-mode-that-reads-the-messages) | 🟨 | 🟡 P2 | M | — |
 | **R38** | [A watch that only speaks when something changed](#r38--a-watch-that-only-speaks-when-something-changed) | ⬜ | 🟠 P1 | M | — |
@@ -4779,7 +4779,11 @@ looking for it on purpose.
 
 ## R35 — what the sandbox actually enforces
 
-⬜ **Not started.** 🔴 P0 on the reporting half.
+🟨 **Partial:** 35b(c) parse-time refusal, 35c sandbox limits and mechanism documentation,
+and the stale `netfilter/doc.go` wiring sentence have landed. 35a reporting and fail-closed
+requirements, and 35b(a)/(b) egress changes remain open. 🔴 P0 on the reporting half.
+
+> **Before 2026-11-29:** ⬜ **Not started.** 🔴 P0 on the reporting half.
 
 ### Why this item exists now
 
@@ -4943,15 +4947,15 @@ ordering rationale above while there.
 - [ ] `lobslaw trace` can answer "what confined this tool call" for a given turn on a given node.
 - [ ] A host with no Landlock produces a visible degraded-enforcement signal, not silence.
 - [ ] `[sandbox] require` refuses rather than degrades, and a test proves it refuses.
-- [ ] A skill declaring `network` hosts without `network_isolation` either has that enforced below
+- [x] A skill declaring `network` hosts without `network_isolation` either has that enforced below
       the application layer, or fails to load with a message naming the gap. (35c)
-- [ ] The docs do not claim, and no item proposes, that Landlock restricts egress here — its rules
+- [x] The docs do not claim, and no item proposes, that Landlock restricts egress here — its rules
       are per-port and the proxy is either a UDS or an ephemeral loopback port.
 - [ ] A skill that ignores `HTTP_PROXY` and opens a socket directly cannot reach a host outside its
       declared set — asserted with a skill that actually does it.
-- [ ] `SANDBOX.md` states which mechanism covers which concern, the install ordering and why, and
+- [x] `SANDBOX.md` states which mechanism covers which concern, the install ordering and why, and
       what none of them cover.
-- [ ] `netfilter/doc.go` no longer describes its own wiring as a follow-up step.
+- [x] `netfilter/doc.go` no longer describes its own wiring as a follow-up step.
 
 ---
 

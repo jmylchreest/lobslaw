@@ -25,8 +25,8 @@
 // requires either a self-rexec wrapper that applies the rules then
 // execs into the real handler, or a small static helper binary
 // invoked as the first link of argv. The Apply* functions in this
-// package handle the in-namespace work — wiring the post-clone-
-// pre-exec hook is a follow-up integration step.
+// package handle the in-namespace work — InstallAndExec calls
+// installNetfilter between Landlock and seccomp.
 //
 // This package is deliberately isolated from internal/sandbox so
 // non-Linux builds compile cleanly and the netfilter dependency

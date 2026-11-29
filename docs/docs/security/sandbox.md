@@ -14,7 +14,7 @@ A sandboxed tool runs with **layered defences**, each a separate kernel mechanis
 2. **Path canonicalisation + containment** (`CanonicalizeAndContain`) — no symlink-out, no `..`, no hardlink escape.
 3. **Policy validation** — `Policy.Validate` rejects relative paths, read-only-outside-allowed, negative quotas.
 4. **`NoNewPrivs` + Landlock LSM + seccomp BPF deny-list** — installed via the `lobslaw sandbox-exec` reexec helper.
-5. **Optional nftables egress redirect** — netns rules redirecting traffic to the smokescreen UDS.
+5. **nftables egress filtering for isolated skills** — netns rules dropping non-loopback traffic; proxy access uses the smokescreen UDS.
 6. **cgroup v2 CPU/memory limits** — deferred. `WaitDelay = 500ms` already bounds wall-clock.
 
 Every layer composes; none replaces another.
@@ -80,13 +80,14 @@ Parent (lobslaw agent)
                 │
                 ├── prctl(PR_SET_NO_NEW_PRIVS, 1)
                 ├── landlock_create_ruleset + add_rule + restrict_self
+                ├── installNetfilter (when requested, inside child netns)
                 ├── seccomp(SET_MODE_FILTER, TSYNC, &bpf)
                 └──► execve(/real/tool, args, env)
                         │
-                        └── Tool runs with all enforcement active
+                        └── Tool runs with supported, requested enforcement
 ```
 
-`lobslaw sandbox-exec` is a hidden subcommand of the main binary. `sandbox.Apply` rewrites any `exec.Cmd` whose Policy carries an enforcement field to invoke `/proc/self/exe sandbox-exec --` followed by the original target + argv. The child reads the serialised policy from `$LOBSLAW_SANDBOX_POLICY`, performs the three installs, unsets the env var, then `execve`s the actual tool.
+`lobslaw sandbox-exec` is a hidden subcommand of the main binary. `sandbox.Apply` rewrites any `exec.Cmd` whose Policy carries an enforcement field to invoke `/proc/self/exe sandbox-exec --` followed by the original target + argv. The child reads the serialised policy from `$LOBSLAW_SANDBOX_POLICY`, performs the requested installs, unsets the env var, then `execve`s the actual tool.
 
 **Namespaces stay separate** — `Apply` applies `CLONE_NEW*` via `SysProcAttr.Cloneflags` directly. Policies that only ask for namespaces don't pay reexec cost.
 
@@ -104,11 +105,11 @@ CGO is disabled for the lobslaw binary; all sandbox primitives are pure Go.
 
 ## nftables egress
 
-Optional layer, added when a skill declares `network_isolation: true` (own netns) and the operator wants traffic *redirected* rather than *denied*.
+Skills with a non-empty `network` host list must declare top-level `network_isolation: true`. A false or unset value fails manifest loading: `HTTP_PROXY` alone is advisory, since a subprocess can ignore it.
 
-Without nftables: a netns-isolated subprocess has no network. With nftables: rules in the new netns redirect outbound connections to the smokescreen UDS (under `[security] egress_uds_path`). The subprocess's egress is still ACL'd by smokescreen role.
+A fresh network namespace has no route out. nftables adds rules dropping non-loopback packets, while the skill reaches smokescreen through the Unix-domain socket configured by `[security] egress_uds_path`. Its HTTP library must support that transport or use an adapter. Smokescreen applies the skill's hostname ACL. An empty or omitted `network` list remains valid without isolation and does not guarantee offline execution.
 
-The smokescreen process itself is excluded from the redirect (avoiding loops). Rule generation lives in `internal/sandbox/netfilter/rules.go`; apply is `internal/sandbox/netfilter/apply_linux.go` (no-op on other OSes).
+The rules run only inside the subprocess's network namespace, leaving smokescreen in the host namespace. Landlock covers filesystem access only; its network rules would restrict TCP ports, not addresses, and would not cover UDP or raw sockets. Rule generation lives in `internal/sandbox/netfilter/rules.go`; apply is `internal/sandbox/netfilter/apply_linux.go` (no-op on other OSes).
 
 ## Reference
 

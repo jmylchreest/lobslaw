@@ -319,11 +319,15 @@ func (t *chatTurns) event(owner, id, event string, data json.RawMessage) error {
 		next.State = "completed"
 	case "error":
 		next.State = "failed"
-	case "working", "typing":
+	case "working", "typing", "interim":
 		// Preserve the pending confirmation across heartbeat ticks.
+		// The interim progress message counts too: it fires 30 seconds in, while a person may still be reading the prompt.
 		if turn.State == "waiting" {
 			return nil
 		}
+		// A heartbeat is not state recovery needs (a turn running at restart is reported interrupted), so it is kept in memory without a durable rewrite.
+		*turn = next
+		return nil
 	}
 	if len(data)+len(next.Message) > chatTurnMaxBytes-4096 {
 		return errors.New("reply exceeds retention limit; inspect recorded conversation")
