@@ -339,3 +339,88 @@ func TestReembedGivesConsolidationsAVector(t *testing.T) {
 		t.Errorf("source_ids = %v, want both sources", v.SourceIds)
 	}
 }
+
+// A re-embedded consolidation must not keep the old vector's norm, or every similarity against it is scaled wrongly.
+func TestReembedRecomputesTheNorm(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceStack(t)
+	svc.SetEmbedder(stubEmbedder{model: "new-model"}) // returns [1 0 0 0]
+	old := &lobslawv1.VectorRecord{
+		Id: "dream-1", Text: "a summary", SourceIds: []string{"e1", "e2"}, Embedding: []float32{3, 4, 0, 0}, Norm: 5, EmbeddingModel: "old-model",
+		Owner: "user:alice", Visibility: lobslawv1.Visibility_VISIBILITY_PRIVATE,
+	}
+	raw, err := proto.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.store.Put(BucketVectorRecords, old.Id, raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Reembed(context.Background(), &lobslawv1.ReembedRequest{}); err != nil {
+		t.Fatalf("Reembed: %v", err)
+	}
+	got, err := svc.store.Get(BucketVectorRecords, old.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v lobslawv1.VectorRecord
+	if err := proto.Unmarshal(got, &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.Norm != norm(v.Embedding) || v.Norm != 1 {
+		t.Fatalf("norm = %v for embedding %v; the old vector's norm survived", v.Norm, v.Embedding)
+	}
+}
+
+// #473 review: an earlier run left a current-model, correct-width consolidation with the old vector's norm. Reembed must repair it, though it skips the re-embed.
+func TestReembedRepairsAStaleNormOnACurrentConsolidation(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceStack(t)
+	embedder := &countingEmbedder{stubEmbedder: stubEmbedder{model: "new-model"}}
+	svc.SetEmbedder(embedder) // returns [1 0 0 0]
+	// An episodic record first, so the run learns the current width before it reaches the consolidation.
+	addEpisodic(t, svc, "e1", "the sourdough starter is fed on tuesdays")
+	stale := &lobslawv1.VectorRecord{
+		Id: "dream-1", Text: "a summary", SourceIds: []string{"e1", "e2"}, Embedding: []float32{1, 0, 0, 0}, Norm: 5, EmbeddingModel: "new-model",
+		Owner: "user:alice", Visibility: lobslawv1.Visibility_VISIBILITY_PRIVATE,
+	}
+	raw, err := proto.Marshal(stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.store.Put(BucketVectorRecords, stale.Id, raw); err != nil {
+		t.Fatal(err)
+	}
+	embedder.calls = 0
+	resp, err := svc.Reembed(context.Background(), &lobslawv1.ReembedRequest{})
+	if err != nil {
+		t.Fatalf("Reembed: %v", err)
+	}
+	if resp.Consolidations != 0 {
+		t.Errorf("consolidations re-embedded = %d; a current vector needs only its norm", resp.Consolidations)
+	}
+	got, err := svc.store.Get(BucketVectorRecords, stale.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v lobslawv1.VectorRecord
+	if err := proto.Unmarshal(got, &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.Norm != 1 || v.Text != "a summary" || len(v.SourceIds) != 2 {
+		t.Fatalf("record after reembed = norm %v, text %q, sources %v; want the norm repaired and the rest untouched", v.Norm, v.Text, v.SourceIds)
+	}
+	if embedder.calls != 1 {
+		t.Errorf("embedder calls = %d; only the episodic record should be embedded", embedder.calls)
+	}
+}
+
+type countingEmbedder struct {
+	stubEmbedder
+	calls int
+}
+
+func (e *countingEmbedder) Embed(ctx context.Context, text string) ([]float32, error) {
+	e.calls++
+	return e.stubEmbedder.Embed(ctx, text)
+}
