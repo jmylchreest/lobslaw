@@ -495,9 +495,9 @@ Reads use `Store.ForEachPrefix`, which cursor-seeks straight to the range rather
 Purging a session uses the same batch API: a bbolt cursor deletes its message
 prefix without decrypting values, then deletes the session record in that
 transaction. The trailing `:` keeps neighbouring session IDs outside the purge.
-Both paths still run inside `FSM.Apply`; the last-applied replay marker remains
-a separate write after the batch, so each successful apply commits two
-transactions regardless of message count. `raft.BatchingFSM` is not used.
+Both paths still run inside `FSM.Apply`, and the last-applied replay marker is
+written in the same transaction as the batch, so each successful apply commits
+one transaction regardless of message count. `raft.BatchingFSM` is not used.
 
 ```mermaid
 flowchart TD
@@ -506,11 +506,12 @@ flowchart TD
     Batch --> Purge["Purge: key-only prefix cursor deletes, session record delete"]
     Append --> Outcome{"Callback succeeds?"}
     Purge --> Outcome
-    Outcome -->|yes| Commit["Commit all session changes"]
+    Commit["Commit all session changes"]
     Outcome -->|no| Rollback["Roll back all session changes"]
-    Commit -->|stored| Marker["Existing separate last-applied write"]
-    Commit -->|disk refuses: ErrStorage| Halt["Halt; marker not advanced"]
-    Rollback --> Marker
+    Outcome -->|yes| Marker["Same transaction: last-applied marker"]
+    Marker --> Commit
+    Commit -->|disk refuses: ErrStorage| Halt["Halt; nothing written, marker not advanced"]
+    Rollback --> Separate["Separate last-applied write (nothing else was written)"]
 ```
 
 **Trimming is computed on the leader and shipped inside the entry.** The FSM has to be deterministic across live apply and log replay; recomputing "which messages are too old" at apply time would make replay depend on state the original apply didn't see. Same class of bug as the claim-expiry one documented in `fsm.applyClaim`.
@@ -1161,6 +1162,11 @@ Normal deterministic rejections, including a lost claim CAS, still advance the
 index. Unknown optional protobuf fields on recognised payloads remain accepted.
 A storage failure (a commit or sync the disk refuses, marked `ErrStorage`) halts
 the same way without advancing, so the entry applies again once storage is fixed.
+So does a local read failure (a record this node cannot read or decrypt), which
+would otherwise decide a CAS differently on this replica alone. An entry that
+writes stores the applied index in the same transaction as its write, so a
+replay never repeats a committed write; one that writes nothing advances it
+separately, where replaying it changes nothing.
 
 Retain the node's data directory and upgrade to a binary that understands the
 entry before restarting. An incompatible binary stops again when it encounters

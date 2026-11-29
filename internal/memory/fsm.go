@@ -54,6 +54,10 @@ type FSM struct {
 	lastAppliedIdx    uint64
 	lastAppliedCached bool
 
+	// applyIndex is the raft index being applied (0 outside Apply); applyWrote records that its write transaction also stored that index.
+	applyIndex uint64
+	applyWrote bool
+
 	// CALLBACK CONTRACT (applies to every *Change field below):
 	//
 	// Callbacks fire SYNCHRONOUSLY under f.mu after a successful Apply.
@@ -201,6 +205,7 @@ func (f *FSM) Apply(l *raft.Log) any {
 	// prevents. Doing both in one bbolt transaction would be stronger
 	// still, but it would mean threading a transaction through every
 	// apply path for a window this narrow.
+	// An entry that writes now stores the index in its own transaction (f.update, #508); only one that writes nothing advances it separately.
 	//
 	// Index 0 means "not from raft": raft's first log index is 1, so a
 	// zero can only come from a direct call. Tests across this package
@@ -243,6 +248,8 @@ func (f *FSM) Apply(l *raft.Log) any {
 	// raft has committed the entry, and replaying it would reach the
 	// same verdict against the same state.
 	// A storage failure is not decided: it halts without advancing, so the entry applies again after repair (#471).
+	f.applyIndex, f.applyWrote = l.Index, false
+	defer func() { f.applyIndex, f.applyWrote = 0, false }()
 	var result any
 	switch entry.Op {
 	case lobslawv1.LogOp_LOG_OP_PUT:
@@ -257,7 +264,7 @@ func (f *FSM) Apply(l *raft.Log) any {
 	if err, ok := result.(error); ok && errors.Is(err, ErrStorage) {
 		return f.haltStorage(l.Index, err)
 	}
-	if l.Index != 0 {
+	if l.Index != 0 && !f.applyWrote {
 		f.setLastApplied(l.Index)
 	}
 
@@ -346,24 +353,27 @@ func (f *FSM) applyPut(entry *lobslawv1.LogEntry) error {
 		return fmt.Errorf("marshal %s payload: %w", bucket, err)
 	}
 	if bucket == BucketEpisodicRecords || bucket == BucketVectorRecords {
-		return f.store.update(func(tx *bolt.Tx) error {
+		return f.update(func(tx *bolt.Tx) error {
 			return putArchiveValue(tx, f.store, bucket, entry.Id, bytes)
 		})
 	}
-	if err := f.store.Put(bucket, entry.Id, bytes); err != nil {
-		return err
-	}
-	// A verdict that two memories disagree spans two buckets, for the
-	// same reason a session append does: the log entry is the record,
-	// and the index is how recall finds it without scanning the log on
-	// every turn. Written here so no producer can write one without
-	// the other — the previous version of this feature wrote its
-	// verdicts somewhere nothing read, and was indistinguishable from
-	// working.
-	if p, ok := payload.(*lobslawv1.ConsolidationRecord); ok {
-		return f.indexDispute(p)
-	}
-	return nil
+	// The record and its dispute index commit in one transaction, with the applied index (#508).
+	return f.batch(func(b *StoreBatch) error {
+		if err := b.Put(bucket, entry.Id, bytes); err != nil {
+			return err
+		}
+		// A verdict that two memories disagree spans two buckets, for the
+		// same reason a session append does: the log entry is the record,
+		// and the index is how recall finds it without scanning the log on
+		// every turn. Written here so no producer can write one without
+		// the other — the previous version of this feature wrote its
+		// verdicts somewhere nothing read, and was indistinguishable from
+		// working.
+		if p, ok := payload.(*lobslawv1.ConsolidationRecord); ok {
+			return indexDispute(b, p)
+		}
+		return nil
+	})
 }
 
 // indexDispute points each disputed memory at the verdict about it.
@@ -371,7 +381,7 @@ func (f *FSM) applyPut(entry *lobslawv1.LogEntry) error {
 // Only the verdicts a reader can act on: a merge has already replaced
 // its sources, and keep-distinct is a decision that there is nothing
 // to say.
-func (f *FSM) indexDispute(rec *lobslawv1.ConsolidationRecord) error {
+func indexDispute(b *StoreBatch, rec *lobslawv1.ConsolidationRecord) error {
 	switch rec.GetVerdict() {
 	case string(VerdictConflict), string(VerdictSupersedes):
 	default:
@@ -381,7 +391,7 @@ func (f *FSM) indexDispute(rec *lobslawv1.ConsolidationRecord) error {
 		if sid == "" {
 			continue
 		}
-		if err := f.store.Put(BucketDisputes, sid+"/"+rec.GetId(), []byte(rec.GetId())); err != nil {
+		if err := b.Put(BucketDisputes, sid+"/"+rec.GetId(), []byte(rec.GetId())); err != nil {
 			return err
 		}
 	}
@@ -486,6 +496,9 @@ func setRevision(m proto.Message, rev uint64) {
 // "I read nothing" from passing as "I read the current state".
 func (f *FSM) currentRevision(bucket, id string) (uint64, error) {
 	raw, err := f.store.Get(bucket, id)
+	if errors.Is(err, ErrStorage) {
+		return 0, err
+	}
 	if err != nil {
 		return 0, nil //nolint:nilerr // absent record = revision 0
 	}
@@ -508,6 +521,9 @@ func (f *FSM) applyDelete(entry *lobslawv1.LogEntry) error {
 	}
 	if bucket == BucketBotInbox && entry.ExpectedRevision != nil {
 		raw, err := f.store.Get(bucket, entry.Id)
+		if errors.Is(err, ErrStorage) {
+			return err
+		}
 		if err != nil {
 			return ErrClaimConflict
 		}
@@ -531,7 +547,7 @@ func (f *FSM) applyDelete(entry *lobslawv1.LogEntry) error {
 	if bucket == BucketSessions {
 		return f.purgeSession(entry.Id)
 	}
-	return f.store.Delete(bucket, entry.Id)
+	return f.delete(bucket, entry.Id)
 }
 
 // applySessionAppend writes one turn atomically-in-effect: evictions
@@ -550,7 +566,7 @@ func (f *FSM) applySessionAppend(rec *lobslawv1.SessionAppendRecord) error {
 	if rec.Session.Id == "" {
 		return fmt.Errorf("PUT %s: empty session id", BucketSessions)
 	}
-	return f.store.Batch(func(batch *StoreBatch) error {
+	return f.batch(func(batch *StoreBatch) error {
 		for _, key := range rec.EvictKeys {
 			if err := batch.Delete(BucketSessionMessages, key); err != nil {
 				return fmt.Errorf("evict %s/%s: %w", BucketSessionMessages, key, err)
@@ -580,7 +596,7 @@ func (f *FSM) applySessionAppend(rec *lobslawv1.SessionAppendRecord) error {
 // purgeSession drops a session's index record and every message in
 // its key range.
 func (f *FSM) purgeSession(sessionID string) error {
-	return f.store.Batch(func(batch *StoreBatch) error {
+	return f.batch(func(batch *StoreBatch) error {
 		if err := batch.DeletePrefix(BucketSessionMessages, sessionMessagePrefix(sessionID)); err != nil {
 			return err
 		}
@@ -676,6 +692,10 @@ func (f *FSM) applyClaim(entry *lobslawv1.LogEntry) error {
 	expectedRev := entry.GetExpectedRevision()
 
 	raw, getErr := f.store.Get(bucket, entry.Id)
+	// A local read failure is not "missing": it would decide the CAS differently on this replica alone.
+	if errors.Is(getErr, ErrStorage) {
+		return getErr
+	}
 	if bucket == BucketIntegrationState && getErr != nil {
 		if !IsCredentialNotFound(getErr) {
 			return getErr
@@ -739,7 +759,7 @@ func (f *FSM) applyClaim(entry *lobslawv1.LogEntry) error {
 		item.GetKind() != lobslawv1.InboxKind_INBOX_KIND_ANSWER && strings.HasPrefix(item.GetSender(), "bot:") {
 		return f.putInboxResult(entry.Id, bytes, item)
 	}
-	return f.store.Put(bucket, entry.Id, bytes)
+	return f.put(bucket, entry.Id, bytes)
 }
 
 // Completion and its return receipt share the original claim's Raft transaction.
@@ -772,7 +792,7 @@ func (f *FSM) putInboxResult(key string, raw []byte, item *lobslawv1.BotInboxIte
 	if err != nil {
 		return fmt.Errorf("seal inbox result: %w", err)
 	}
-	return f.store.update(func(tx *bolt.Tx) error {
+	return f.update(func(tx *bolt.Tx) error {
 		if err := f.store.updateInboxActivity(tx, key, raw); err != nil {
 			return err
 		}
@@ -1058,12 +1078,56 @@ func (f *FSM) setLastApplied(idx uint64) {
 		// Not fatal: the cost is replaying this entry once more on the
 		// next boot, which is what happened before this existed.
 		// Failing the apply would be worse — the entry IS committed.
+		// Only entries that wrote nothing reach here, so that replay changes nothing.
 		return
 	}
+	f.cacheLastApplied(idx)
+}
+
+func (f *FSM) cacheLastApplied(idx uint64) {
 	f.lastAppliedMu.Lock()
 	f.lastAppliedIdx = idx
 	f.lastAppliedCached = true
 	f.lastAppliedMu.Unlock()
+}
+
+// errSecondApplyWrite guards the single-transaction rule: a second write would land after the index was stored.
+var errSecondApplyWrite = errors.New("memory FSM: an apply made a second write transaction")
+
+// update runs an apply's write transaction and stores the applied index in it, so a replay never repeats a committed write (#508).
+func (f *FSM) update(fn func(*bolt.Tx) error) error {
+	if f.applyWrote {
+		return errSecondApplyWrite
+	}
+	idx := f.applyIndex
+	err := f.store.update(func(tx *bolt.Tx) error {
+		if err := fn(tx); err != nil {
+			return err
+		}
+		if idx == 0 {
+			return nil
+		}
+		var buf [8]byte
+		binary.BigEndian.PutUint64(buf[:], idx)
+		return (&StoreBatch{store: f.store, tx: tx}).Put(BucketRaftMeta, KeyLastAppliedIndex, buf[:])
+	})
+	if err == nil && idx != 0 {
+		f.applyWrote = true
+		f.cacheLastApplied(idx)
+	}
+	return err
+}
+
+func (f *FSM) batch(fn func(*StoreBatch) error) error {
+	return f.update(func(tx *bolt.Tx) error { return fn(&StoreBatch{store: f.store, tx: tx}) })
+}
+
+func (f *FSM) put(bucket, key string, value []byte) error {
+	return f.batch(func(b *StoreBatch) error { return b.Put(bucket, key, value) })
+}
+
+func (f *FSM) delete(bucket, key string) error {
+	return f.batch(func(b *StoreBatch) error { return b.Delete(bucket, key) })
 }
 
 // snapshot is the per-Snapshot() state captured for raft's async

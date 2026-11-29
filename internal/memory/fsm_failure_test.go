@@ -2,6 +2,7 @@ package memory
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"os"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/hashicorp/raft"
 	bolt "go.etcd.io/bbolt"
 	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
@@ -189,5 +191,86 @@ func TestStorageFailureHaltsWithoutAdvancing(t *testing.T) {
 	}
 	if _, err := reopened.Get(BucketCommitments, "second"); err != nil {
 		t.Fatalf("entry 2 was skipped after restart: %v", err)
+	}
+}
+
+// storedLastApplied reads the durable checkpoint, not the in-memory cache.
+func storedLastApplied(t *testing.T, s *Store) uint64 {
+	t.Helper()
+	raw, err := s.Get(BucketRaftMeta, KeyLastAppliedIndex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return binary.BigEndian.Uint64(raw)
+}
+
+// #508 review: a write and its applied index commit together, so a restart cannot replay it and bump the revision twice.
+func TestAppliedIndexCommitsWithTheMutation(t *testing.T) {
+	store := replayStore(t)
+	fsm := NewFSM(store)
+	put := mustMarshalEntry(t, &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_PUT, Id: "c", Payload: &lobslawv1.LogEntry_Commitment{Commitment: &lobslawv1.AgentCommitment{Id: "c"}}})
+	before := storeTransactionID(t, store)
+	if err, ok := fsm.Apply(&raft.Log{Index: 1, Data: put}).(error); ok && err != nil {
+		t.Fatal(err)
+	}
+	if commits := storeTransactionID(t, store) - before; commits != 1 {
+		t.Fatalf("PUT committed %d transactions; want the record and the applied index in one", commits)
+	}
+	if got := storedLastApplied(t, store); got != 1 {
+		t.Fatalf("stored applied index = %d, want 1", got)
+	}
+	wrongRevision := uint64(999)
+	claim := mustMarshalEntry(t, &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_CLAIM, Id: "c", ExpectedRevision: &wrongRevision, Payload: &lobslawv1.LogEntry_Commitment{Commitment: &lobslawv1.AgentCommitment{Id: "c"}}})
+	if err, ok := fsm.Apply(&raft.Log{Index: 2, Data: claim}).(error); !ok || !errors.Is(err, ErrClaimConflict) {
+		t.Fatalf("claim: %v", err)
+	}
+	if got := storedLastApplied(t, store); got != 2 {
+		t.Fatalf("a rejected entry did not advance the stored index: %d", got)
+	}
+
+	restarted := NewFSM(store)
+	before = storeTransactionID(t, store)
+	for i, data := range [][]byte{put, claim} {
+		restarted.Apply(&raft.Log{Index: uint64(i + 1), Data: data})
+	}
+	if commits := storeTransactionID(t, store) - before; commits != 0 {
+		t.Fatalf("replay after restart committed %d transactions, want 0", commits)
+	}
+	raw, err := store.Get(BucketCommitments, "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c lobslawv1.AgentCommitment
+	if err := proto.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.GetRevision() != 1 {
+		t.Fatalf("revision after replay = %d, want 1", c.GetRevision())
+	}
+}
+
+// #508 review: a record this node cannot decrypt halts a claim instead of deciding it as missing on this replica alone.
+func TestUnreadableRecordHaltsAClaimWithoutAdvancing(t *testing.T) {
+	store := replayStore(t)
+	fsm := NewFSM(store)
+	put := mustMarshalEntry(t, &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_PUT, Id: "c", Payload: &lobslawv1.LogEntry_Commitment{Commitment: &lobslawv1.AgentCommitment{Id: "c"}}})
+	if err, ok := fsm.Apply(&raft.Log{Index: 1, Data: put}).(error); ok && err != nil {
+		t.Fatal(err)
+	}
+	if err := store.loadDB().Update(func(tx *bolt.Tx) error {
+		return tx.Bucket([]byte(BucketCommitments)).Put([]byte("c"), []byte("not a sealed value"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	expected := uint64(1)
+	claim := mustMarshalEntry(t, &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_CLAIM, Id: "c", ExpectedRevision: &expected, Payload: &lobslawv1.LogEntry_Commitment{Commitment: &lobslawv1.AgentCommitment{Id: "c"}}})
+	if err, ok := fsm.Apply(&raft.Log{Index: 2, Data: claim}).(error); !ok || !errors.Is(err, ErrStorage) {
+		t.Fatalf("claim over an unreadable record = %v; want ErrStorage", err)
+	}
+	if fsm.Failure() == nil {
+		t.Fatal("an unreadable record did not halt the FSM")
+	}
+	if got := storedLastApplied(t, store); got != 1 {
+		t.Fatalf("stored applied index = %d; want 1, so the claim applies again after repair", got)
 	}
 }

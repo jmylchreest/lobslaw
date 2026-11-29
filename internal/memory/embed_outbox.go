@@ -81,7 +81,7 @@ func (f *FSM) applyEmbedOutbox(update *lobslawv1.EmbedOutboxUpdate) error {
 	if update == nil {
 		return errors.New("embedding outbox: missing update")
 	}
-	return f.store.update(func(tx *bolt.Tx) error {
+	return f.update(func(tx *bolt.Tx) error {
 		if update.Backfill {
 			return f.store.backfillEmbedOutbox(tx)
 		}
@@ -98,7 +98,7 @@ func (f *FSM) applyEmbedOutbox(update *lobslawv1.EmbedOutboxUpdate) error {
 		if len(update.ExpectedRecord) == 0 {
 			return errors.New("embedding outbox: missing source fingerprint")
 		}
-		raw, err := f.store.cipher.OpenTo(nil, source)
+		raw, err := f.store.openStored(source)
 		if err != nil {
 			return err
 		}
@@ -110,7 +110,7 @@ func (f *FSM) applyEmbedOutbox(update *lobslawv1.EmbedOutboxUpdate) error {
 		if proto.Unmarshal(raw, &stored) != nil || proto.Unmarshal(update.ExpectedRecord, &expected) != nil || !proto.Equal(&stored, &expected) {
 			return nil
 		}
-		raw, err = f.store.cipher.OpenTo(nil, previous)
+		raw, err = f.store.openStored(previous)
 		if err != nil {
 			return err
 		}
@@ -150,7 +150,7 @@ func (s *Store) backfillEmbedOutbox(tx *bolt.Tx) error {
 	}
 	indexed := make(map[string]bool)
 	if err := tx.Bucket([]byte(BucketVectorRecords)).ForEach(func(_, sealed []byte) error {
-		raw, err := s.cipher.OpenTo(nil, sealed)
+		raw, err := s.openStored(sealed)
 		if err != nil {
 			return err
 		}
