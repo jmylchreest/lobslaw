@@ -119,10 +119,7 @@ func (f *FSM) applyTaskAdmission(a *pb.TaskAdmission) error {
 		return errors.New("task actor is not a coordinator")
 	}
 	if _, err := f.store.Get(BucketTaskApprovals, task.Id); !errors.Is(err, types.ErrNotFound) {
-		if errors.Is(err, ErrStorage) {
-			return err
-		}
-		return ErrClaimConflict
+		return orStorage(err, ErrClaimConflict)
 	}
 	key := inboxKey(item.Recipient, item.Id)
 	raw, err := f.store.Get(BucketBotInbox, key)

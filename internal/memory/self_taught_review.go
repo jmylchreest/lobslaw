@@ -81,7 +81,7 @@ func (f *FSM) applyReviewedArchive(entry *lobslawv1.LogEntry, rec *lobslawv1.Sel
 		if sealed == nil {
 			return ErrClaimConflict
 		}
-		raw, err := f.store.openStored(sealed)
+		raw, err := f.store.openStored(nil, sealed)
 		if err != nil {
 			return err
 		}

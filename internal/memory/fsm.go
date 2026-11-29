@@ -521,11 +521,8 @@ func (f *FSM) applyDelete(entry *lobslawv1.LogEntry) error {
 	}
 	if bucket == BucketBotInbox && entry.ExpectedRevision != nil {
 		raw, err := f.store.Get(bucket, entry.Id)
-		if errors.Is(err, ErrStorage) {
-			return err
-		}
 		if err != nil {
-			return ErrClaimConflict
+			return orStorage(err, ErrClaimConflict)
 		}
 		var item lobslawv1.BotInboxItem
 		if err := proto.Unmarshal(raw, &item); err != nil {
@@ -1089,6 +1086,14 @@ func (f *FSM) cacheLastApplied(idx uint64) {
 	f.lastAppliedIdx = idx
 	f.lastAppliedCached = true
 	f.lastAppliedMu.Unlock()
+}
+
+// orStorage passes a local store failure through to the halt and maps any other read error to fallback.
+func orStorage(err, fallback error) error {
+	if errors.Is(err, ErrStorage) {
+		return err
+	}
+	return fallback
 }
 
 // errSecondApplyWrite guards the single-transaction rule: a second write would land after the index was stored.

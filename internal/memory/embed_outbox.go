@@ -98,7 +98,7 @@ func (f *FSM) applyEmbedOutbox(update *lobslawv1.EmbedOutboxUpdate) error {
 		if len(update.ExpectedRecord) == 0 {
 			return errors.New("embedding outbox: missing source fingerprint")
 		}
-		raw, err := f.store.openStored(source)
+		raw, err := f.store.openStored(nil, source)
 		if err != nil {
 			return err
 		}
@@ -110,7 +110,7 @@ func (f *FSM) applyEmbedOutbox(update *lobslawv1.EmbedOutboxUpdate) error {
 		if proto.Unmarshal(raw, &stored) != nil || proto.Unmarshal(update.ExpectedRecord, &expected) != nil || !proto.Equal(&stored, &expected) {
 			return nil
 		}
-		raw, err = f.store.openStored(previous)
+		raw, err = f.store.openStored(nil, previous)
 		if err != nil {
 			return err
 		}
@@ -150,7 +150,7 @@ func (s *Store) backfillEmbedOutbox(tx *bolt.Tx) error {
 	}
 	indexed := make(map[string]bool)
 	if err := tx.Bucket([]byte(BucketVectorRecords)).ForEach(func(_, sealed []byte) error {
-		raw, err := s.openStored(sealed)
+		raw, err := s.openStored(nil, sealed)
 		if err != nil {
 			return err
 		}

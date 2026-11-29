@@ -156,19 +156,25 @@ func (s *Store) Batch(fn func(*StoreBatch) error) error {
 // ErrStorage marks a read or write the local store could not complete, as opposed to one the apply logic refused.
 var ErrStorage = errors.New("memory store failed")
 
-// openStored decrypts a stored value; a failure is local to this node, so it is ErrStorage.
-func (s *Store) openStored(sealed []byte) ([]byte, error) {
-	plaintext, err := s.cipher.OpenTo(nil, sealed)
+// openStored decrypts a stored value into dst; a failure is local to this node, so it is ErrStorage.
+func (s *Store) openStored(dst, sealed []byte) ([]byte, error) {
+	plaintext, err := s.cipher.OpenTo(dst, sealed)
 	if err != nil {
 		return nil, fmt.Errorf("%w: decrypt: %w", ErrStorage, err)
 	}
 	return plaintext, nil
 }
 
-// update runs fn in one transaction; a failure fn did not return itself (commit, sync, closed DB) wraps ErrStorage.
-func (s *Store) update(fn func(*bolt.Tx) error) error {
+// update runs fn in one write transaction; see storageTx.
+func (s *Store) update(fn func(*bolt.Tx) error) error { return storageTx(s.loadDB().Update, fn) }
+
+// view runs fn in one read transaction; see storageTx.
+func (s *Store) view(fn func(*bolt.Tx) error) error { return storageTx(s.loadDB().View, fn) }
+
+// storageTx returns fn's own error unchanged and wraps any other failure (open, commit, sync) in ErrStorage.
+func storageTx(run func(func(*bolt.Tx) error) error, fn func(*bolt.Tx) error) error {
 	var fnErr error
-	err := s.loadDB().Update(func(tx *bolt.Tx) error {
+	err := run(func(tx *bolt.Tx) error {
 		fnErr = fn(tx)
 		return fnErr
 	})
@@ -204,31 +210,25 @@ func (b *StoreBatch) Put(bucket, key string, value []byte) error {
 // Get reads and decrypts bucket/key. Returns types.ErrNotFound on miss.
 func (s *Store) Get(bucket, key string) ([]byte, error) {
 	var sealed []byte
-	var fnErr error
-	err := s.loadDB().View(func(tx *bolt.Tx) error {
+	err := s.view(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(bucket))
 		if b == nil {
-			fnErr = fmt.Errorf("bucket %q not found", bucket)
-			return fnErr
+			return fmt.Errorf("bucket %q not found", bucket)
 		}
 		raw := b.Get([]byte(key))
 		if raw == nil {
-			fnErr = types.ErrNotFound
-			return fnErr
+			return types.ErrNotFound
 		}
 		// Copy — bbolt forbids using the slice outside the transaction.
 		sealed = append(sealed[:0], raw...)
 		return nil
 	})
 	if err != nil {
-		if fnErr == nil {
-			return nil, fmt.Errorf("%w: read %s/%s: %w", ErrStorage, bucket, key, err)
-		}
 		return nil, err
 	}
-	plaintext, err := s.cipher.OpenTo(nil, sealed)
+	plaintext, err := s.openStored(nil, sealed)
 	if err != nil {
-		return nil, fmt.Errorf("%w: decrypt %s/%s: %w", ErrStorage, bucket, key, err)
+		return nil, fmt.Errorf("%s/%s: %w", bucket, key, err)
 	}
 	return plaintext, nil
 }
@@ -278,7 +278,7 @@ func (b *StoreBatch) DeletePrefix(bucket, prefix string) error {
 // decrypted plaintext. fn may not retain the value beyond its return
 // (the slice is valid only within the enclosing transaction).
 func (s *Store) ForEach(bucket string, fn func(key string, value []byte) error) error {
-	return s.loadDB().View(func(tx *bolt.Tx) error {
+	return s.view(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(bucket))
 		if b == nil {
 			return fmt.Errorf("bucket %q not found", bucket)
@@ -288,9 +288,9 @@ func (s *Store) ForEach(bucket string, fn func(key string, value []byte) error) 
 		// and overwritten by the next record.
 		var buf []byte
 		return b.ForEach(func(k, v []byte) error {
-			plaintext, err := s.cipher.OpenTo(buf, v)
+			plaintext, err := s.openStored(buf, v)
 			if err != nil {
-				return fmt.Errorf("%w: decrypt %s/%s: %w", ErrStorage, bucket, string(k), err)
+				return fmt.Errorf("%s/%s: %w", bucket, string(k), err)
 			}
 			buf = plaintext
 			return fn(string(k), plaintext)
