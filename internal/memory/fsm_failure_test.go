@@ -370,3 +370,33 @@ func TestUnreadableRecordsInApplyScansHalt(t *testing.T) {
 type applyFunc func([]byte, time.Duration) (any, error)
 
 func (f applyFunc) Apply(data []byte, timeout time.Duration) (any, error) { return f(data, timeout) }
+
+// #508 review: a restart over an unreadable or malformed applied index halts instead of replaying from zero.
+func TestDamagedAppliedIndexHaltsBeforeReplay(t *testing.T) {
+	for name, damage := range map[string]func(*testing.T, *Store){
+		"malformed": func(t *testing.T, s *Store) {
+			if err := s.Put(BucketRaftMeta, KeyLastAppliedIndex, []byte{0, 0, 1}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"unreadable": func(t *testing.T, s *Store) { corruptBucket(t, s, BucketRaftMeta) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := replayStore(t)
+			put := mustMarshalEntry(t, &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_PUT, Id: "c", Payload: &lobslawv1.LogEntry_Commitment{Commitment: &lobslawv1.AgentCommitment{Id: "c"}}})
+			if err, ok := NewFSM(store).Apply(&raft.Log{Index: 1, Data: put}).(error); ok && err != nil {
+				t.Fatal(err)
+			}
+			damage(t, store)
+			restarted := NewFSM(store)
+			before := storeTransactionID(t, store)
+			err, _ := restarted.Apply(&raft.Log{Index: 1, Data: put}).(error)
+			if !errors.Is(err, ErrStorage) || restarted.Failure() == nil {
+				t.Fatalf("replay over a damaged index = %v; want an ErrStorage halt", err)
+			}
+			if commits := storeTransactionID(t, store) - before; commits != 0 {
+				t.Fatalf("replay over a damaged index committed %d transactions", commits)
+			}
+		})
+	}
+}

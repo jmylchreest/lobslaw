@@ -208,8 +208,14 @@ func (f *FSM) Apply(l *raft.Log) any {
 	// build a raft.Log by hand, and those must always apply — a guard
 	// that swallowed them would turn the FSM into a silent no-op for
 	// every caller that is not raft itself.
-	if l.Index != 0 && l.Index <= f.lastApplied() {
-		return nil
+	if l.Index != 0 {
+		applied, err := f.loadLastApplied()
+		if err != nil {
+			return f.haltStorage(l.Index, err)
+		}
+		if l.Index <= applied {
+			return nil
+		}
 	}
 
 	var entry lobslawv1.LogEntry
@@ -1045,23 +1051,34 @@ func (f *FSM) Restore(rc io.ReadCloser) error {
 // lastApplied is the highest raft index this FSM has applied, read
 // through a cache because Apply consults it on every entry.
 func (f *FSM) lastApplied() uint64 {
+	idx, _ := f.loadLastApplied()
+	return idx
+}
+
+// loadLastApplied reads the stored index once; an unreadable or malformed one is ErrStorage, not zero (#508).
+func (f *FSM) loadLastApplied() (uint64, error) {
 	f.lastAppliedMu.Lock()
 	defer f.lastAppliedMu.Unlock()
 	if f.lastAppliedCached {
-		return f.lastAppliedIdx
+		return f.lastAppliedIdx, nil
 	}
 	raw, err := f.store.Get(BucketRaftMeta, KeyLastAppliedIndex)
-	if err == nil && len(raw) == 8 {
-		f.lastAppliedIdx = binary.BigEndian.Uint64(raw)
-	} else {
+	switch {
+	case errors.Is(err, types.ErrNotFound):
 		// Absent on a store written before this existed. Zero replays
 		// everything once, exactly as before, and the entries then
 		// record their own index — so an existing deployment repairs
 		// itself on the first boot rather than needing a migration.
 		f.lastAppliedIdx = 0
+	case err != nil:
+		return 0, fmt.Errorf("%w: read applied index: %w", ErrStorage, err)
+	case len(raw) != 8:
+		return 0, fmt.Errorf("%w: applied index is %d bytes, want 8", ErrStorage, len(raw))
+	default:
+		f.lastAppliedIdx = binary.BigEndian.Uint64(raw)
 	}
 	f.lastAppliedCached = true
-	return f.lastAppliedIdx
+	return f.lastAppliedIdx, nil
 }
 
 func (f *FSM) setLastApplied(idx uint64) {
