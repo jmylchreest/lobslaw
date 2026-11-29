@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -111,6 +112,20 @@ func TestTopK(t *testing.T) {
 		got := top.sorted()
 		if got[0].key != "a" || got[1].key != "z" {
 			t.Errorf("got [%s %s], want [a z]", got[0].key, got[1].key)
+		}
+	})
+
+	t.Run("a huge limit allocates nothing up front and still keeps every record", func(t *testing.T) {
+		t.Parallel()
+		top := newTopK(math.MaxInt32)
+		if c := cap(top.items); c > DefaultSearchLimit {
+			t.Fatalf("initial capacity %d follows the requested limit", c)
+		}
+		for i := range 3 * DefaultSearchLimit {
+			top.push(fmt.Sprint(i), float32(i))
+		}
+		if got := top.sorted(); len(got) != 3*DefaultSearchLimit || got[0].score != float32(3*DefaultSearchLimit-1) {
+			t.Fatalf("kept %d candidates, best %v", len(got), got[0])
 		}
 	})
 
