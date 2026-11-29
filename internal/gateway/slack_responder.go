@@ -55,6 +55,8 @@ type slackResponder struct {
 	// finished turn. -race sees nothing wrong: mu is held correctly,
 	// the ORDER is what is wrong.
 	final bool
+	// out serialises interim and terminal writes across the latch check AND the HTTP write, so an interim already past the check cannot land after the answer (#457).
+	out sync.Mutex
 }
 
 // slackStatusText is the native status line. Slack renders it as
@@ -160,6 +162,8 @@ func (r *slackResponder) Typing(context.Context) error { return nil }
 // leaves the thread with one reply and no scaffolding. Falling back, it
 // rewrites the placeholder, which is the same idea done with a message.
 func (r *slackResponder) Interim(ctx context.Context, text string) error {
+	r.out.Lock()
+	defer r.out.Unlock()
 	r.mu.Lock()
 	done := r.final
 	r.mu.Unlock()
@@ -202,6 +206,8 @@ func (r *slackResponder) Final(ctx context.Context, text string) error {
 func (r *slackResponder) writeFinal(ctx context.Context, text string, blocks []any) {
 	// Latched BEFORE the write, so an interim that wins the race to the
 	// lock still sees the turn as finished and declines.
+	r.out.Lock()
+	defer r.out.Unlock()
 	r.mu.Lock()
 	r.final = true
 	r.mu.Unlock()
