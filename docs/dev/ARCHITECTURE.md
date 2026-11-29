@@ -320,7 +320,8 @@ sequenceDiagram
   end
   alt query/tags/before provided
     Svc->>Scan: scan(store, query, before, tags)
-    Scan-->>Svc: matched source IDs
+    Note over Scan: match sources and consolidations, including vectors<br/>even when Dream has deleted the originals
+    Scan-->>Svc: matched record IDs
   end
   Svc->>Casc: cascade(store, matched)
   Note over Casc: any consolidated record whose SourceIDs<br/>intersect matched → included<br/>(aggressive sweep — see lobslaw-forget-cascade)

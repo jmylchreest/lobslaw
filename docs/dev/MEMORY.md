@@ -144,6 +144,12 @@ mem.Forget(ctx, &ForgetRequest{Ids: idsOf(hits.Hits)})
 
 Deletion cascades via `SourceIds` — any consolidated record whose sources intersect the matched set is also deleted. See aide decision `lobslaw-forget-cascade` for the "aggressive sweep" rationale (forgetting a source while keeping the summary would leak the forgotten content via the summary's embedding).
 
+The initial scan matches both source and consolidated episodic records and vectors.
+A Dream merge can therefore be forgotten by its summary text after Dream has
+deleted the originals. Its paired vector and records derived from it are swept
+through the same cascade; episodic deletion also removes any embedding-outbox
+entry at data contract 3 in the same Raft transaction.
+
 At least one of `query`/`before`/`tags`/`ids` must be set — the handler refuses "forget everything".
 
 ---
