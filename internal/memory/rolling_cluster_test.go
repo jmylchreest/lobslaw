@@ -350,6 +350,8 @@ func testRollingContracts(t *testing.T, old string, active, target uint32) {
 		nodes[i].start(t, candidate)
 	}
 	rollingWait(t, func() bool {
+		// Restarting voters may elect a different leader. Discover it for
+		// each attempt instead of retrying against the former leader forever.
 		if leader = currentRollingLeader(nodes); leader == nil {
 			return false
 		}
