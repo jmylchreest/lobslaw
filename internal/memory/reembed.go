@@ -44,7 +44,12 @@ type ReembedEmbedder interface {
 // Set after construction because the embedder is wired later than the
 // memory service — and it may be absent entirely, which is a supported
 // configuration rather than an error.
-func (s *Service) SetEmbedder(e ReembedEmbedder) { s.embedder = e }
+func (s *Service) SetEmbedder(e ReembedEmbedder) {
+	s.embedder = e
+	if s.dreamRunner != nil {
+		s.dreamRunner.embedder = e
+	}
+}
 
 // Reembed rewrites every episodic record's vector with the current
 // model, and removes the ones the previous model left behind.

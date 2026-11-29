@@ -205,8 +205,8 @@ func TestAWrittenMemoryIsIndexedForVectorRecall(t *testing.T) {
 		if r := e.GetEpisodicRecord(); r != nil {
 			epi = r
 		}
-		if v := e.GetVectorRecord(); v != nil {
-			vec = v
+		if update := e.GetEmbedOutboxUpdate(); update != nil {
+			vec = update.Vector
 		}
 	}
 	if epi == nil {

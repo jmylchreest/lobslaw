@@ -47,7 +47,7 @@ Status is the tree as of 2026-11-28 (see [Status drift](#status-drift) for detai
 | **R3** | [Turn serialisation + inbound queue](#r3--turn-serialisation--inbound-queue) | ✅ | 🔴 P0 | M | — |
 | **R4** | [Policy engine fails closed](#r4--policy-engine-fails-closed) | ✅ | 🔴 P0 | XS | — |
 | **R5** | [One trust contract + ingest scanning](#r5--one-trust-contract--ingest-scanning) | ✅ | 🔴 P0 | M | — |
-| **R21** | [Embedding outbox](#r21--embedding-outbox) — *[Retrieval](#retrieval--r6-r20-r21)* | ⬜ | 🔴 P0 | S | — |
+| **R21** | [Embedding outbox](#r21--embedding-outbox) — *[Retrieval](#retrieval--r6-r20-r21)* | ✅ | 🔴 P0 | S | — |
 | **R20e** | [Minimum score floor](#r20e-minimum-score-floor) — *[Retrieval](#retrieval--r6-r20-r21)* | ✅ | 🔴 P0 | XS | — |
 | **R6a** | [Ranking that needs no index](#r6a--ranking-that-needs-no-index) — *[Retrieval](#retrieval--r6-r20-r21)* | ⬜ | 🟠 P1 | M | — |
 | **R6b** | [The lexical index in the FSM](#r6b--the-lexical-index-in-the-fsm) — *[Retrieval](#retrieval--r6-r20-r21)* | ⬜ | 🔵 P3 | L | — |
@@ -271,7 +271,7 @@ table wins — and the section says so at its head.
 | R3 | **Done.** Turn serialisation (all four queue modes, `internal/gateway/turnqueue.go`), the cluster-wide per-conversation lease (`internal/memory/session_lease.go`), and restart-safe delivery. The pending queue in the proposal was deliberately not built — the transports already provide the guarantee, and the real gap was duplicate processing on restart, now fixed by acknowledging the poll offset per update. See the section |
 | R5 | **Partial.** The trust-contract half is done: `ContextEngine` returns `promptgen.ContextBlock`s rather than a rendered string, recall goes through `WrapContext` so `BuildSafety` covers it, and it is delivered as a user-role message immediately before the user's own — out of the system prompt, and positioned so the cached prefix survives. Ingest-time scanning landed too: `internal/promptguard` scans on episodic ingest and quarantines rather than drops, and recall skips quarantined records. Deviation: the marker is a `promptguard:<detector>` tag rather than `metadata["promptguard"]`, because `EpisodicRecord` carries no metadata map and a tag needs no schema change. `memory_write` is scanned too, and tool output and errors are routed through `promptguard.Redact` before the model sees them. SOUL load and skill-manifest load are scanned too, but they WARN rather than quarantine — a SOUL is the agent's identity and refusing it on a heuristic would take the assistant down over a false positive. `NeutraliseCloseTags` has no caller left now that recall is out of the system prompt, so it is wanted only if something system-bound reappears. R5 is otherwise complete |
 | R20 | **20a/20b/20c done** (#21) plus the decrypt work the measurement turned up (#25). Latency −73% and allocation −99% geomean versus the starting point; allocation no longer scales with corpus size. **20d (the band prefilter) is open**, and its case is weaker than written — decrypt fell from ~71% to ~32% of a query, so the cosine arithmetic is now the largest share. The minimum score floor is also still open |
-| R21 | **Not started, deferred with R6 (2026-08-16).** Embedding failures at ingest are still skipped silently, and the backfill `builtin_memory.go` reasons about still does not exist. Worth flagging that this half is a live correctness bug rather than a performance item: a record whose embedding failed is stored and never becomes semantically searchable, with no signal to anyone. Small and independent of the index when it is picked up |
+| R21 | **Implemented (2026-11-29).** Atomic FSM outbox writes, Dream retries and one-shot backfill, retained failures and debug counts. Every acceptance box below cites a passing test; the lexical index remains deferred |
 | R13 | **Done.** Level-0 skill index (`internal/node/skill_index.go`), complete rather than ranked, filtered only to what this node can run; `MaxDescriptionChars` enforced at parse |
 | R14 | **Mostly done.** Pinned blocks, caps, the failure budget and the terminal non-error give-up all shipped. Open: the Dream-acts-on-threshold half — `NeedsConsolidation` exists and nothing calls it |
 | R15 | **Done.** `internal/memory/self_taught.go` + the similarity guard, pending refinements, bounded history with rollback, size limits, and the agent-tier capability floor |
@@ -1503,9 +1503,14 @@ Three things worth carrying forward:
 
 ## R21 — Embedding outbox
 
-⬜ **Not started.** Re-verified 2026-08-15: `episodic_ingest.go` still skips silently, and the
-`builtin_memory.go` comment still reasons about a backfill that does not exist. Unchanged by the
-R20 work — that made the scan cheap, not the corpus complete.
+✅ **Implemented (2026-11-29).** Episodic writes enqueue inside the FSM transaction; Dream
+backfills and drains the Raft-resident outbox with bounded retries and visible failures.
+The acceptance tests below prove the behaviour. The original problem and proposal are retained
+for the review; implementation details and defaults are in `docs/dev/MEMORY.md`.
+
+> **Before 2026-11-29:** ⬜ **Not started.** Re-verified 2026-08-15: `episodic_ingest.go` still skips silently, and the
+> `builtin_memory.go` comment still reasons about a backfill that does not exist. Unchanged by the
+> R20 work — that made the scan cheap, not the corpus complete.
 
 > **Raised to 🔴 P0, 2026-08-18.** This is filed as a performance item inside a group deferred on
 > performance grounds, and it is neither. A record whose embedding failed is **stored, unsearchable,
@@ -1559,12 +1564,16 @@ already assumes exists.
 
 ### Acceptance
 
-- [ ] An embedding-provider outage during ingest leaves a pending outbox entry, not a silent gap.
-- [ ] Dream drains the outbox and the affected turns become semantically searchable with no operator
-      action.
-- [ ] A persistently failing entry is visible as failed, never silently discarded.
-- [ ] A one-shot backfill enqueues every episodic record lacking a vector.
-- [ ] Outbox depth is observable.
+- [x] An embedding-provider outage during ingest leaves a pending outbox entry, not a silent gap.
+      Proven by `TestEmbeddingOutboxIngestPending` and `TestEmbeddingOutboxSourceWriteRollsBack`;
+      a rewrite never queues a second vector (`TestEmbeddingOutboxRewriteDoesNotRequeue`).
+- [x] Dream drains the outbox and the affected turns become semantically searchable with no operator
+      action. Proven by `TestDreamDrainsEmbeddingOutboxAndRestoresSearch`.
+- [x] A persistently failing entry is visible as failed, never silently discarded.
+      Proven by `TestEmbeddingOutboxBackoffAndVisibleFailure`.
+- [x] A one-shot backfill enqueues every episodic record lacking a vector.
+      Proven by `TestEmbeddingOutboxBackfillOnce` and `TestDreamBackfillsLegacyEmbeddingsAutomatically`.
+- [x] Outbox depth is observable. Proven by `TestDebugMemoryReportsEmbeddingOutbox`.
 
 ---
 

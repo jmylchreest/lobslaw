@@ -213,11 +213,10 @@ func (b *StoreBatch) Delete(bucket, key string) error {
 			return err
 		}
 	}
-	bkt := b.tx.Bucket([]byte(bucket))
-	if bkt == nil {
+	if b.tx.Bucket([]byte(bucket)) == nil {
 		return fmt.Errorf("bucket %q not found", bucket)
 	}
-	return bkt.Delete([]byte(key))
+	return deleteMemoryValue(b.tx, bucket, key)
 }
 
 // DeletePrefix removes matching keys without opening values or updating derived indexes.

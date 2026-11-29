@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -123,47 +124,73 @@ func stampOwnership(ctx context.Context, rec *lobslawv1.EpisodicRecord) {
 // the memory; this is an index over it, so a failure here costs recall
 // quality rather than the memory, and a vector is never written for
 // something that failed to land.
+// The episodic apply also queues the index, so a failure here remains visible for Dream to retry.
 func indexVector(ctx context.Context, raft RaftApplier, embedder Embedder, timeout time.Duration, rec *lobslawv1.EpisodicRecord) {
 	if embedder == nil {
+		// The episodic apply has queued this record for when an embedder is available.
 		return
+	}
+	v, err := embeddingVector(ctx, embedder, rec)
+	if err != nil {
+		slog.Warn("remember: vector queued", "record_id", rec.Id, "err", err)
+		return
+	}
+	source, err := proto.Marshal(rec)
+	if err != nil {
+		slog.Warn("remember: vector queued", "record_id", rec.Id, "err", err)
+		return
+	}
+	update := &lobslawv1.EmbedOutboxUpdate{Entry: &lobslawv1.EmbedOutboxRecord{RecordId: rec.Id}, ExpectedRecord: source, Vector: v}
+	entry := &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_PUT, Id: v.Id, Payload: &lobslawv1.LogEntry_EmbedOutboxUpdate{EmbedOutboxUpdate: update}}
+	data, err := proto.Marshal(entry)
+	if err != nil {
+		slog.Warn("remember: vector queued", "record_id", rec.Id, "err", err)
+		return
+	}
+	res, err := raft.Apply(data, timeout)
+	if err == nil {
+		err, _ = res.(error)
+	}
+	if err != nil {
+		slog.Warn("remember: vector queued", "record_id", rec.Id, "err", err)
+	}
+}
+
+func embeddingVector(ctx context.Context, embedder Embedder, rec *lobslawv1.EpisodicRecord) (*lobslawv1.VectorRecord, error) {
+	if embedder == nil {
+		return nil, errors.New("embedding provider unavailable")
 	}
 	text := rec.Context
 	if text == "" {
 		text = rec.Event
 	}
 	if text == "" {
-		return
+		return nil, errors.New("memory has no text to embed")
 	}
 	vec, err := embedder.Embed(ctx, text)
 	if err != nil {
-		return
+		return nil, err
+	}
+	if len(vec) == 0 {
+		return nil, errors.New("embedding provider returned an empty vector")
 	}
 	vecID := ids.New()
-	entry := &lobslawv1.LogEntry{
-		Op: lobslawv1.LogOp_LOG_OP_PUT,
-		Id: vecID,
-		Payload: &lobslawv1.LogEntry_VectorRecord{VectorRecord: &lobslawv1.VectorRecord{
-			Id:        vecID,
-			Embedding: vec,
-			Text:      text,
-			Scope:     "episodic",
-			Retention: rec.Retention,
-			// The vector carries the record's ownership. Search reads
-			// vectors, so an unowned vector over owned text is the
-			// same leak wearing a different hat — and a vector without
-			// the session its record carries is invisible in the
-			// conversation that produced it.
-			Owner:          rec.Owner,
-			Visibility:     rec.Visibility,
-			SessionRef:     rec.SessionRef,
-			CreatedAt:      rec.Timestamp,
-			SourceIds:      []string{rec.Id},
-			EmbeddingModel: embedder.Model(),
-		}},
-	}
-	data, err := proto.Marshal(entry)
-	if err != nil {
-		return
-	}
-	_, _ = raft.Apply(data, timeout) //nolint:errcheck // best-effort; see doc comment
+	return &lobslawv1.VectorRecord{
+		Id:        vecID,
+		Embedding: vec,
+		Text:      text,
+		Scope:     "episodic",
+		Retention: rec.Retention,
+		// The vector carries the record's ownership. Search reads
+		// vectors, so an unowned vector over owned text is the
+		// same leak wearing a different hat — and a vector without
+		// the session its record carries is invisible in the
+		// conversation that produced it.
+		Owner:          rec.Owner,
+		Visibility:     rec.Visibility,
+		SessionRef:     rec.SessionRef,
+		CreatedAt:      rec.Timestamp,
+		SourceIds:      []string{rec.Id},
+		EmbeddingModel: embedder.Model(),
+	}, nil
 }

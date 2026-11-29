@@ -211,8 +211,12 @@ const BucketIntegrationSettings = "integration_settings"
 // BucketIntegrationState holds encrypted short-lived connector state.
 const BucketIntegrationState = "integration_state"
 
+// BucketEmbedOutbox holds pending and failed embeddings, keyed by episodic record ID.
+const BucketEmbedOutbox = "embed_outbox"
+
 // allBuckets lists every bucket the store ensures exists on open.
 var allBuckets = []string{
+	BucketEmbedOutbox,
 	BucketIntegrationSettings,
 	BucketIntegrationState,
 	BucketSkillInstallations,

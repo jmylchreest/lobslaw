@@ -8,6 +8,7 @@ Buckets persisted through Raft:
 
 - **VectorRecords** — dense embeddings + text. Semantic recall.
 - **EpisodicRecords** — structured events with tags, importance, timestamps. Dream/REM consolidation source.
+- **EmbedOutbox** — pending and failed embeddings, keyed by episodic record ID.
 - **Sessions / SessionMessages** — durable conversation transcripts. See [Sessions](#sessions) below.
 
 Every operation distinguishes **deterministic primitives** (cheap math — Search, FindClusters, Forget) from **LLM interpretation**. Summarizer and Adjudicator are built. The Reranker is not — see the note under it. Callers compose the two layers into workflows. The memory service never calls an LLM directly; the LLM layer never writes to the store directly. Hard boundary.
@@ -53,6 +54,44 @@ Three callers assembling a record from parts is what made the same pair
 of mistakes twice; `EpisodicAdd` now delegates rather than applying its
 own entry, which is why it can refuse an ownerless record where it
 previously stored one and reported success.
+
+### Embedding outbox
+
+Every episodic PUT also writes an encrypted `embed_outbox` entry in the
+same Raft apply and bbolt transaction. A successful vector PUT removes
+entries named by its `SourceIds` in that transaction. Remember still tries
+embedding immediately; an unavailable provider, empty vector or failed
+vector write leaves durable work for Dream instead of a silent recall gap.
+Archive imports use the same transaction hooks.
+
+Before scoring, leader-gated Dream performs a one-shot backfill through
+Raft. The FSM scans vectors' `SourceIds` and enqueues every episodic record
+without a non-empty embedding, preserving existing attempts and failed
+entries. The scan and its encrypted completion marker commit together;
+subsequent passes and restarts do not repeat it.
+
+Dream drains up to 100 eligible entries per pass using the configured
+embedder, independently of the summariser or adjudicator. Success preserves
+the source's owner, visibility, session, retention, timestamp and provenance,
+and commits the vector and outbox deletion in one Raft apply. The FSM checks
+the source record and attempt count before completing a retry, so a forgotten
+or changed source cannot be indexed by stale work. Only a new episodic
+record is queued; rewriting an existing one (a visibility change or a rebind)
+does not queue it again, so it is never given a second vector.
+
+One provider failure stops the drain and opens a simple in-runner breaker:
+one hour initially, so the next nightly pass still retries, doubling on consecutive failures up to seven days.
+The entry's next eligible time is also persisted. Success resets the breaker.
+After five failed drain attempts an entry is marked `failed`, remains in the
+bucket and is no longer retried. No configured embedder leaves entries pending
+without consuming attempts. These bounds live in `internal/memory/constants.go`.
+
+`debug_memory` reports `embed_outbox_depth` (including failed entries) and
+`embed_outbox_failed`; a count failure reports -1 and logs a warning. Physical
+FSM snapshots contain the entire database, including this bucket and the
+backfill marker. Episodic deletion removes the matching outbox entry in the
+same transaction, including Forget, retention pruning, offline purge and
+archive replacement. Explicit source deletion therefore also removes failed work.
 
 ### Search — vector cosine similarity
 
