@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	bolt "go.etcd.io/bbolt"
+
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -40,6 +42,68 @@ func TestStorePutGet(t *testing.T) {
 	}
 	if string(got) != "hello" {
 		t.Errorf("got %q, want hello", got)
+	}
+}
+
+func TestStoreBatch(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"commit", "rollback"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, _ := newTestStore(t)
+			if err := s.Put(BucketSessions, "old", []byte("original")); err != nil {
+				t.Fatal(err)
+			}
+			failure := errors.New("callback failed")
+			err := s.Batch(func(batch *StoreBatch) error {
+				if err := batch.Delete(BucketSessions, "old"); err != nil {
+					return err
+				}
+				if err := batch.Put(BucketSessions, "new", []byte("private transcript")); err != nil {
+					return err
+				}
+				if name == "rollback" {
+					return failure
+				}
+				return nil
+			})
+			if name == "rollback" {
+				if !errors.Is(err, failure) {
+					t.Fatalf("Batch = %v, want callback failure", err)
+				}
+				raw, err := s.Get(BucketSessions, "old")
+				if err != nil || string(raw) != "original" {
+					t.Fatalf("original after rollback = %q, %v", raw, err)
+				}
+				if _, err := s.Get(BucketSessions, "new"); !errors.Is(err, types.ErrNotFound) {
+					t.Fatalf("new after rollback = %v, want ErrNotFound", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Get(BucketSessions, "old"); !errors.Is(err, types.ErrNotFound) {
+				t.Fatalf("old after commit = %v, want ErrNotFound", err)
+			}
+			raw, err := s.Get(BucketSessions, "new")
+			if err != nil || string(raw) != "private transcript" {
+				t.Fatalf("new after commit = %q, %v", raw, err)
+			}
+			if err := s.loadDB().View(func(tx *bolt.Tx) error {
+				sealed := tx.Bucket([]byte(BucketSessions)).Get([]byte("new"))
+				if bytes.Contains(sealed, raw) {
+					t.Error("batch stored plaintext")
+				}
+				opened, err := s.cipher.OpenTo(nil, sealed)
+				if err != nil || !bytes.Equal(opened, raw) {
+					t.Errorf("batch cipher round trip = %q, %v", opened, err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

@@ -436,7 +436,27 @@ Reads use `Store.ForEachPrefix`, which cursor-seeks straight to the range rather
 
 ### Append is one raft entry per turn
 
-`SessionAppendRecord` bundles the updated index record, the turn's messages, and the keys the trim evicted. The FSM applies evictions, then bodies, then the index record last — so a crash mid-apply leaves unreferenced messages (harmless; the next trim reclaims them) rather than an index promising messages that aren't there.
+`SessionAppendRecord` bundles the updated index record, the turn's messages, and the keys the trim evicted. The FSM applies evictions, then bodies, then the index record last — so a crash mid-apply leaves unreferenced messages (harmless; the next trim reclaims them) rather than an index promising messages that aren't there. All of it now commits in one `Store.Batch` bbolt transaction, so an error rolls back the whole batch and the order is kept as a second guard. Every put uses the store's cipher.
+
+Purging a session uses the same batch API: a bbolt cursor deletes its message
+prefix without decrypting values, then deletes the session record in that
+transaction. The trailing `:` keeps neighbouring session IDs outside the purge.
+Both paths still run inside `FSM.Apply`; the last-applied replay marker remains
+a separate write after the batch, so each successful apply commits two
+transactions regardless of message count. `raft.BatchingFSM` is not used.
+
+```mermaid
+flowchart TD
+    Apply["FSM.Apply holds f.mu"] --> Batch["Store.Batch: one bbolt Update"]
+    Batch --> Append["Append: evictions, sealed messages, sealed session record"]
+    Batch --> Purge["Purge: key-only prefix cursor deletes, session record delete"]
+    Append --> Outcome{"Callback succeeds?"}
+    Purge --> Outcome
+    Outcome -->|yes| Commit["Commit all session changes"]
+    Outcome -->|no| Rollback["Roll back all session changes"]
+    Commit --> Marker["Existing separate last-applied write"]
+    Rollback --> Marker
+```
 
 **Trimming is computed on the leader and shipped inside the entry.** The FSM has to be deterministic across live apply and log replay; recomputing "which messages are too old" at apply time would make replay depend on state the original apply didn't see. Same class of bug as the claim-expiry one documented in `fsm.applyClaim`.
 
