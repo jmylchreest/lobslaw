@@ -69,7 +69,7 @@ func TestMCPManagementToolsAreSeedable(t *testing.T) {
 	src := readNodeSource(t)
 	seeds := readSeedSource(t)
 
-	for _, td := range tools.MCPManagementToolDefs() {
+	for _, td := range tools.MCPManagementToolDefs(true) {
 		if strings.Contains(seeds, `"`+td.Name+`":`) {
 			t.Errorf("%s is in noSeedTools; it will never get a rule", td.Name)
 		}

@@ -195,11 +195,9 @@ func Build(in ACLInputs) Rules {
 		}
 	}
 
-	// MCP servers — per-subprocess role. The lobslaw process itself
-	// never makes HTTP calls under these roles; the role is applied
-	// to the spawned MCP subprocess via HTTPS_PROXY env.
+	// MCP servers: a subprocess gets the role via HTTPS_PROXY, a remote server's calls carry it in-process.
 	for name, hosts := range in.MCPServerNetworks {
-		rules.Roles["mcp/"+name] = hosts
+		rules.Roles[MCPRole(name)] = hosts
 	}
 
 	// Skills — per-skill role from manifest's network: array.

@@ -508,39 +508,53 @@ func (n *Node) registerMCPToolsWithCompute() {
 	if n.mcpLoader == nil || n.toolRegistry == nil {
 		return
 	}
-	defs := n.mcpLoader.ToolDefs()
-	for _, td := range defs {
-		// MCP tool defs come from external MCP servers — go through
-		// RegisterExternal so a hostile/buggy server can't ship a
-		// tool with a builtin: path that would short-circuit our
-		// privileged in-process dispatcher.
-		if err := n.toolRegistry.RegisterExternal(td); err != nil {
-			n.log.Warn("mcp: register tool def failed", "name", td.Name, "err", err)
-		}
-	}
-	if n.agent != nil && len(defs) > 0 {
+	n.registerMCPToolDefs(n.mcpLoader.ToolDefs())
+	// Installed even when nothing started, because an mcp_add later dispatches through it too.
+	if n.agent != nil {
 		n.agent.SetSkillDispatcher(compute.NewSkillDispatcherChain(
 			skillDispatcherOrNil(n.skillAdapter),
 			n.mcpLoader,
 		))
 	}
-	if len(defs) > 0 {
-		n.log.Info("mcp: registered tools with compute registry", "count", len(defs))
-	}
 
-	if n.builtinsRegistry != nil && n.toolRegistry != nil {
+	// Without the executor's gate a remote mcp_add would skip its prompt, so no gate means no builtins.
+	if n.builtinsRegistry != nil && n.toolRegistry != nil && n.executor != nil {
+		registry := mcpRuntime{Loader: n.mcpLoader, n: n}
+		n.executor.RegisterOperationGate(tools.MCPAddTool, tools.MCPAddGate(registry))
 		if err := tools.RegisterMCPManagementBuiltins(n.builtinsRegistry, tools.MCPManagementConfig{
-			Registry: n.mcpLoader,
+			Registry: registry,
 		}); err != nil {
 			n.log.Warn("mcp: register management builtins failed", "err", err)
 		} else {
-			for _, td := range tools.MCPManagementToolDefs() {
+			for _, td := range tools.MCPManagementToolDefs(n.cfg.MCP.AllowRemote) {
 				if err := n.toolRegistry.Register(td); err != nil {
 					n.log.Warn("mcp: register management tool def failed",
 						"name", td.Name, "err", err)
 				}
 			}
 			n.log.Debug("compute: mcp_list + mcp_add + mcp_remove registered")
+		}
+	}
+}
+
+// registerMCPToolDefs is the one path MCP tools take into the compute registry, at boot and after mcp_add.
+func (n *Node) registerMCPToolDefs(defs []*types.ToolDef) {
+	for _, td := range defs {
+		// External, so a hostile server cannot ship a builtin: path into the privileged dispatcher.
+		if err := n.toolRegistry.RegisterExternal(td); err != nil {
+			n.log.Warn("mcp: register tool def failed", "name", td.Name, "err", err)
+		}
+	}
+	if len(defs) > 0 {
+		n.log.Info("mcp: registered tools with compute registry", "count", len(defs))
+	}
+}
+
+// unregisterMCPToolDefs removes only entries a server registered, never a same-named tool from elsewhere.
+func (n *Node) unregisterMCPToolDefs(defs []*types.ToolDef) {
+	for _, td := range defs {
+		if got, ok := n.toolRegistry.Get(td.Name); ok && got.Path == td.Path {
+			n.toolRegistry.Remove(td.Name)
 		}
 	}
 }
@@ -556,24 +570,14 @@ func (n *Node) startMCPFromConfig(ctx context.Context) error {
 			SecretResolver: n.resolveChannelSecret,
 			// MCP servers don't carry the network_isolation flag —
 			// the manifest field is skill-only. Always pass false.
-			ProxyURL: func(role string) string { return n.subprocessProxyURL(role, false) },
+			ProxyURL:    func(role string) string { return n.subprocessProxyURL(role, false) },
+			AllowRemote: n.cfg.MCP.AllowRemote,
+			TrustFloor:  n.trustFloorAccessor(),
 		})
 	}
 	servers := make(map[string]mcp.ServerConfig, len(n.cfg.MCP.Servers))
 	for name, s := range n.cfg.MCP.Servers {
-		servers[name] = mcp.ServerConfig{
-			URL:           s.URL,
-			BearerToken:   s.BearerToken,
-			Headers:       s.Headers,
-			SecretHeaders: s.SecretHeaders,
-			Networks:      s.Networks,
-			Command:       s.Command,
-			Args:          s.Args,
-			Env:           s.Env,
-			SecretEnv:     s.SecretEnv,
-			Disabled:      s.Disabled,
-			Install:       s.Install,
-		}
+		servers[name] = mcp.ServerConfig(s)
 	}
 	return n.mcpLoader.StartDirect(ctx, servers)
 }

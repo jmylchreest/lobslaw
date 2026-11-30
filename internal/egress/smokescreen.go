@@ -311,15 +311,37 @@ func (p *SmokescreenProvider) SubprocessProxyURL(role string) string {
 // regular HTTP requests too.
 func (p *SmokescreenProvider) buildClient(role string) *http.Client {
 	transport := &http.Transport{
-		Proxy:              http.ProxyURL(p.proxyURL),
-		ProxyConnectHeader: http.Header{roleHeader: []string{role}},
-		MaxIdleConns:       proxyMaxIdleConns,
-		IdleConnTimeout:    proxyIdleConnTimeout,
+		Proxy:                  http.ProxyURL(p.proxyURL),
+		ProxyConnectHeader:     http.Header{roleHeader: []string{role}},
+		OnProxyConnectResponse: typeProxyRefusal,
+		MaxIdleConns:           proxyMaxIdleConns,
+		IdleConnTimeout:        proxyIdleConnTimeout,
 	}
 	return &http.Client{
 		Transport: &roleInjector{base: transport, role: role},
 		Timeout:   DefaultTimeout,
 	}
+}
+
+// ErrProxyRefused matches an HTTPS request the egress proxy refused to tunnel, such as an ACL denial.
+var ErrProxyRefused = errors.New("egress: proxy refused the tunnel")
+
+// proxyRefusal keeps net/http's text for a refused CONNECT, which callers match on, and adds ErrProxyRefused.
+type proxyRefusal struct{ text string }
+
+func (e proxyRefusal) Error() string        { return e.text }
+func (e proxyRefusal) Is(target error) bool { return target == ErrProxyRefused }
+
+// typeProxyRefusal runs before net/http's own status check; the proxy is ours, so its reason holds no url.
+func typeProxyRefusal(_ context.Context, _ *url.URL, _ *http.Request, resp *http.Response) error {
+	if resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	_, text, ok := strings.Cut(resp.Status, " ")
+	if !ok {
+		text = "unknown status code"
+	}
+	return proxyRefusal{text: text}
 }
 
 // roleInjector wraps a Transport to also inject the role header on

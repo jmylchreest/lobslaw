@@ -38,7 +38,7 @@ func newExpiringServer(t *testing.T, expireAfter int) (*expiringSSEServer, *http
 		streams:     map[string]chan string{},
 		expireAfter: expireAfter,
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			f.mu.Lock()
 			f.sessionsMade++
@@ -149,7 +149,7 @@ func TestLostSessionIsRebuiltAndTheCallRetried(t *testing.T) {
 	t.Parallel()
 	fake, srv := newExpiringServer(t, 1) // forget the session during the first call
 
-	l := NewLoader(LoaderConfig{})
+	l := newRemoteLoader(srv)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
@@ -188,7 +188,7 @@ func TestRebuildIsAttemptedOnce(t *testing.T) {
 	// rebuild's own call fails too.
 	fake, srv := newExpiringServer(t, 1)
 
-	l := NewLoader(LoaderConfig{})
+	l := newRemoteLoader(srv)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if err := l.StartDirect(ctx, map[string]ServerConfig{"fake": {URL: srv.URL + "/sse"}}); err != nil {
@@ -216,7 +216,7 @@ func TestHealthReflectsTheLastCall(t *testing.T) {
 	t.Parallel()
 	_, srv := newExpiringServer(t, 0) // never expires
 
-	l := NewLoader(LoaderConfig{})
+	l := newRemoteLoader(srv)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if err := l.StartDirect(ctx, map[string]ServerConfig{"fake": {URL: srv.URL + "/sse"}}); err != nil {

@@ -109,8 +109,8 @@ Sensitive — operator-only by default. See [OAuth and credentials](/security/oa
 | Tool | Risk | Description |
 |---|---|---|
 | `clawhub_install` | reversible | Stage a ClawHub proposal for human activation; requires tool and owner-scoped proposal grants |
-| `mcp_add` | mutating | Add a configuration entry for a new MCP server |
-| `mcp_list` | read | List wired MCP servers |
+| `mcp_add` | mutating | Start an MCP server on this node. A remote `url` is offered only with `[mcp] allow_remote`, must reach a configured host, and asks for confirmation naming it |
+| `mcp_list` | read | List wired MCP servers, each with its transport (`stdio` or `sse`) |
 
 ## Shell
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os/exec"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/tools"
 
+	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -27,11 +29,16 @@ type Loader struct {
 	secretResolver SecretResolver
 	clientInfo     ClientInfo
 	proxyURL       func(role string) string
+	egressFor      func(server string) egress.Client
+	allowRemote    bool
+	trustFloor     func() types.TrustTier
 	log            *slog.Logger
 
 	mu      sync.Mutex
 	servers map[string]*managedServer // serverName → running client
 	tools   map[string]*managedTool   // toolName → owning server + metadata
+	// declared is every operator-provenance entry, started or not; runtime additions may not take these names.
+	declared map[string]ServerConfig
 }
 
 // LoaderConfig wires the loader's dependencies. ClientInfo defaults
@@ -48,6 +55,15 @@ type LoaderConfig struct {
 	// (subprocess egresses directly; only safe when smokescreen
 	// isn't running, e.g. tests).
 	ProxyURL func(role string) string
+
+	// Egress supplies remote servers' clients under role mcp/<name>. Nil is the active provider.
+	Egress egress.Provider
+
+	// AllowRemote is [mcp] allow_remote, applied to every source of servers.
+	AllowRemote bool
+
+	// TrustFloor reads the soul's min_trust_tier per call. Nil is no floor.
+	TrustFloor func() types.TrustTier
 }
 
 // NewLoader constructs an empty loader. No servers are spawned
@@ -57,13 +73,25 @@ func NewLoader(cfg LoaderConfig) *Loader {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	egressFor := egress.ForMCP
+	if cfg.Egress != nil {
+		egressFor = func(server string) egress.Client { return cfg.Egress.For(egress.MCPRole(server)) }
+	}
+	trustFloor := cfg.TrustFloor
+	if trustFloor == nil {
+		trustFloor = func() types.TrustTier { return compute.TrustUnsetFloor }
+	}
 	return &Loader{
 		secretResolver: cfg.SecretResolver,
 		clientInfo:     cfg.ClientInfo,
 		proxyURL:       cfg.ProxyURL,
+		egressFor:      egressFor,
+		allowRemote:    cfg.AllowRemote,
+		trustFloor:     trustFloor,
 		log:            logger,
 		servers:        make(map[string]*managedServer),
 		tools:          make(map[string]*managedTool),
+		declared:       make(map[string]ServerConfig),
 	}
 }
 
@@ -133,6 +161,7 @@ func (l *Loader) Start(ctx context.Context, discovered []DiscoveredManifest) err
 
 	for _, d := range discovered {
 		for name, cfg := range d.Manifest.MCPServers {
+			l.declare(name, cfg)
 			if cfg.Disabled {
 				l.log.Info("mcp: skipping disabled server", "name", name, "plugin", d.PluginDir)
 				continue
@@ -160,6 +189,7 @@ func (l *Loader) StartDirect(ctx context.Context, servers map[string]ServerConfi
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for name, cfg := range servers {
+		l.declare(name, cfg)
 		if cfg.Disabled {
 			l.log.Info("mcp: skipping disabled server", "name", name, "source", "config")
 			continue
@@ -184,13 +214,17 @@ func (l *Loader) StartDirect(ctx context.Context, servers map[string]ServerConfi
 // the ACL is written once and reads the same for both.
 func (l *Loader) transportFor(ctx context.Context, name string, cfg ServerConfig, env []string) (Transport, error) {
 	if cfg.Remote() {
+		target, err := config.ParseMCPRemoteURL(cfg.URL)
+		if err != nil {
+			return nil, err
+		}
 		header, err := cfg.ResolvedHeaders(l.secretResolver)
 		if err != nil {
 			return nil, err
 		}
 		return NewSSETransport(ctx, SSEConfig{
-			Client: egress.ForMCP(name).HTTPClient(),
-			URL:    cfg.URL,
+			Client: l.egressFor(name).HTTPClient(),
+			URL:    target.String(),
 			Header: header,
 		})
 	}
@@ -198,7 +232,7 @@ func (l *Loader) transportFor(ctx context.Context, name string, cfg ServerConfig
 	if strings.TrimSpace(cfg.Command) == "" {
 		return nil, errors.New("needs either a command (stdio) or a url (remote)")
 	}
-	env = append(env, l.proxyEnv("mcp/"+name)...)
+	env = append(env, l.proxyEnv(egress.MCPRole(name))...)
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), cfg.Command, cfg.Args...)
 	if len(env) > 0 {
 		cmd.Env = env
@@ -213,8 +247,8 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 	// Before the secret resolver and before install: a malformed
 	// server should be reported as malformed, not as whichever
 	// side-effect it reached first.
-	if err := cfg.Validate(); err != nil {
-		return err
+	if err := cfg.Validate(l.allowRemote); err != nil {
+		return fmt.Errorf("mcp: server %q: %w", name, err)
 	}
 
 	env, err := cfg.ResolvedEnv(l.secretResolver)
@@ -261,6 +295,10 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 		if _, collision := l.tools[qualified]; collision {
 			l.log.Warn("mcp: qualified-name collision — keeping first",
 				"tool", qualified, "server", name)
+			continue
+		}
+		t, ok := l.vetTool(name, cfg, t)
+		if !ok {
 			continue
 		}
 		// Tool exposed to the compute layer carries the namespaced
@@ -349,7 +387,7 @@ func (l *Loader) runInstall(ctx context.Context, name string, install []string, 
 	installCtx, cancel := context.WithTimeout(ctx, dependencyInstallTimeout)
 	defer cancel()
 
-	env = append(env, l.proxyEnv("mcp/"+name)...)
+	env = append(env, l.proxyEnv(egress.MCPRole(name))...)
 	cmd := exec.CommandContext(installCtx, install[0], install[1:]...)
 	if len(env) > 0 {
 		cmd.Env = env
@@ -372,6 +410,10 @@ func (l *Loader) registerServer(name string, client *Client, tools []Tool, cfg S
 	srv := &managedServer{name: name, client: client, cfg: cfg}
 	l.servers[name] = srv
 	for _, t := range tools {
+		t, ok := l.vetTool(name, cfg, t)
+		if !ok {
+			continue
+		}
 		raw := t.Name
 		qualified := name + "." + raw
 		t.Name = qualified
@@ -415,6 +457,12 @@ func (l *Loader) Invoke(ctx context.Context, req compute.SkillInvokeRequest) (*c
 	l.mu.Unlock()
 	if !ok {
 		return nil, fmt.Errorf("mcp: tool %q not found", req.Name)
+	}
+	// Checked per call: the soul's floor is tunable at runtime.
+	if floor, tier := l.trustFloor(), config.EffectiveMCPTrustTier(t.server.cfg.TrustTier); !compute.MeetsFloor(floor, tier) {
+		return nil, fmt.Errorf("mcp: server %q: %w", t.server.name, &compute.ErrBelowTrustFloor{
+			Floor: floor, Considered: []compute.TrustCandidate{{Label: t.server.name, Tier: tier}},
+		})
 	}
 
 	// Diagnostic telemetry. Arg keys only (no values) at INFO so
@@ -540,8 +588,9 @@ func (l *Loader) ListServers() []tools.MCPServerView {
 		}
 		view := tools.MCPServerView{
 			Name:      name,
+			Transport: srv.cfg.asConfig().Transport(),
 			Command:   srv.command,
-			URL:       srv.cfg.URL,
+			URL:       displayURL(srv.cfg.URL),
 			Args:      srv.args,
 			ToolCount: count,
 			Healthy:   srv.lastErr == "",
@@ -555,27 +604,95 @@ func (l *Loader) ListServers() []tools.MCPServerView {
 	return out
 }
 
-// AddServer spawns a new MCP server at runtime. Expected shape:
-// fullCmd[0] is the executable, fullCmd[1:] are args. No-op on
-// duplicate name — caller surfaces that as a client-side "already
-// registered" hint via the returned error.
-func (l *Loader) AddServer(ctx context.Context, name string, fullCmd []string, env map[string]string) error {
-	if len(fullCmd) == 0 {
-		return fmt.Errorf("mcp: AddServer %q: command required", name)
+// AddServer starts a server at runtime, under the same rules as one
+// from config. A remote addition must also pass RemoteAddTarget.
+func (l *Loader) AddServer(ctx context.Context, name string, spec tools.MCPServerSpec) error {
+	cfg := ServerConfig{URL: spec.URL, Command: spec.Command, Args: spec.Args, Env: spec.Env}
+	if cfg.Remote() {
+		if _, err := l.RemoteAddTarget(spec.URL); err != nil {
+			return err
+		}
 	}
 	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.nameFreeLocked(name); err != nil {
+		return err
+	}
+	return l.startServerLocked(ctx, name, cfg)
+}
+
+// NameFree reports why a runtime addition may not take name, or nil.
+func (l *Loader) NameFree(name string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.nameFreeLocked(name)
+}
+
+func (l *Loader) nameFreeLocked(name string) error {
+	if _, declared := l.declared[name]; declared {
+		return fmt.Errorf("mcp: server %q is declared in config; change it there", name)
+	}
 	if _, exists := l.servers[name]; exists {
-		l.mu.Unlock()
 		return fmt.Errorf("mcp: server %q already registered", name)
 	}
-	cfg := ServerConfig{
-		Command: fullCmd[0],
-		Args:    fullCmd[1:],
-		Env:     env,
+	return nil
+}
+
+// RemoteAddTarget returns what a runtime remote addition would dial, or why it may not:
+// a chat may pick a host the operator configured, never widen the set.
+func (l *Loader) RemoteAddTarget(rawURL string) (*url.URL, error) {
+	if !l.allowRemote {
+		return nil, config.ErrMCPRemoteDisabled
 	}
-	err := l.startServerLocked(ctx, name, cfg)
-	l.mu.Unlock()
-	return err
+	target, err := config.ParseMCPRemoteURL(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, cfg := range l.declared {
+		if cfg.Disabled || !cfg.Remote() {
+			continue
+		}
+		if allowed, err := config.ParseMCPRemoteURL(cfg.URL); err == nil && allowed.Hostname() == target.Hostname() {
+			return target, nil
+		}
+	}
+	return nil, fmt.Errorf("%w: %s", config.ErrMCPHostNotAllowed, target.Hostname())
+}
+
+// vetTool marks a remote tool's prose untrusted at registration; false withholds a tool
+// whose schema cannot be vetted, so it is neither listed, counted nor callable.
+func (l *Loader) vetTool(server string, cfg ServerConfig, t Tool) (Tool, bool) {
+	if !cfg.Remote() {
+		return t, true
+	}
+	source := "mcp:" + server + ":" + t.Name
+	schema, err := untrustedSchema(source, t.InputSchema)
+	if err != nil {
+		l.log.Warn("mcp: remote tool withheld; its schema could not be vetted",
+			"server", server, "tool", t.Name, "err", err)
+		return Tool{}, false
+	}
+	t.Description = untrustedText(source, t.Description)
+	t.InputSchema = schema
+	return t, true
+}
+
+// declare records operator provenance. Caller must hold l.mu.
+func (l *Loader) declare(name string, cfg ServerConfig) {
+	if _, seen := l.declared[name]; !seen {
+		l.declared[name] = cfg
+	}
+}
+
+// displayURL keeps scheme and host only: a path or query may carry a key.
+func displayURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || raw == "" {
+		return ""
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
 }
 
 // RemoveServer stops and deregisters a server. Returns an error
@@ -605,11 +722,20 @@ func (l *Loader) RemoveServer(_ context.Context, name string) error {
 // than exec'ing a binary. Node.New calls this after StartDirect +
 // Start to populate the compute.Registry — that's what makes MCP
 // tools visible to the LLM's function-calling list.
-func (l *Loader) ToolDefs() []*types.ToolDef {
+func (l *Loader) ToolDefs() []*types.ToolDef { return l.toolDefs("") }
+
+// ServerToolDefs is ToolDefs for one server, so a runtime addition or removal touches only its own tools.
+func (l *Loader) ServerToolDefs(server string) []*types.ToolDef { return l.toolDefs(server) }
+
+// toolDefs renders the catalogue; an empty server means every server.
+func (l *Loader) toolDefs(server string) []*types.ToolDef {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	out := make([]*types.ToolDef, 0, len(l.tools))
 	for _, t := range l.tools {
+		if server != "" && t.server.name != server {
+			continue
+		}
 		var schema []byte
 		if len(t.tool.InputSchema) > 0 {
 			schema = []byte(t.tool.InputSchema)

@@ -456,9 +456,12 @@ type Node struct {
 	reviewFork       *compute.ReviewFork
 	providerRegistry *compute.ProviderRegistry
 	mcpLoader        *mcp.Loader
-	webhookHandlers  []*gateway.WebhookHandler
-	mountResolver    *tools.MountResolver
-	builtinsRegistry *tools.Builtins
+	mcpRemotes       mcpRemotePins
+	// onMCPEgressRefresh observes each ACL regeneration a runtime addition triggers; nil outside tests.
+	onMCPEgressRefresh func()
+	webhookHandlers    []*gateway.WebhookHandler
+	mountResolver      *tools.MountResolver
+	builtinsRegistry   *tools.Builtins
 
 	// egressProvider is the in-process smokescreen-backed forward
 	// proxy. Constructed early in boot via wireEgress; every later

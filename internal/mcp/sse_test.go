@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -219,5 +220,53 @@ func TestSSEReportsTheServersRefusal(t *testing.T) {
 	_, err := NewSSETransport(context.Background(), SSEConfig{Client: srv.Client(), URL: srv.URL})
 	if err == nil || !strings.Contains(err.Error(), "token expired") {
 		t.Fatalf("err = %v; want the server's message", err)
+	}
+}
+
+// The host ACL cannot see a same-host move to plaintext, which would carry our headers in clear.
+func TestSSERefusesASchemeChange(t *testing.T) {
+	t.Parallel()
+	plain := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("the plaintext server was reached")
+	}))
+	defer plain.Close()
+
+	cases := map[string]http.HandlerFunc{
+		"endpoint": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = fmt.Fprintf(w, "event: endpoint\ndata: %s/messages\n\n", plain.URL)
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		},
+		"redirect": func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, plain.URL+"/sse", http.StatusFound)
+		},
+	}
+	for name, handler := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewTLSServer(handler)
+			defer srv.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			_, err := NewSSETransport(ctx, SSEConfig{Client: srv.Client(), URL: srv.URL + "/sse"})
+			if !errors.Is(err, ErrSchemeChanged) {
+				t.Fatalf("err = %v; want ErrSchemeChanged", err)
+			}
+		})
+	}
+}
+
+// The redirect cap's reason survives redaction, so a loop reads as a loop rather than a withheld detail.
+func TestSSEStopsARedirectLoop(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, r.URL.Path, http.StatusFound)
+	}))
+	defer srv.Close()
+	_, err := NewSSETransport(t.Context(), SSEConfig{Client: srv.Client(), URL: srv.URL + "/sse"})
+	if !errors.Is(err, errTooManyRedirects) {
+		t.Fatalf("err = %v; want errTooManyRedirects", err)
 	}
 }

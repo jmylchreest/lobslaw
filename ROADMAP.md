@@ -75,7 +75,7 @@ Status is the tree as of 2026-11-28 (see [Status drift](#status-drift) for detai
 | **R29** | [Enrolling an operator without moving a private key](#r29--enrolling-an-operator-without-moving-a-private-key) | ✅ | 🟠 P1 | M | R28 |
 | **R30** | [Cross-network node enrolment](#r30--cross-network-node-enrolment) | ⬜ | 🔵 P2 | M | R29 |
 | **R31** | [Run it before believing it](#r31--run-it-before-believing-it) | ✅ | 🔴 P0 | S | — |
-| **R32** | [MCP over SSE, off unless asked for](#r32--mcp-over-sse-off-unless-asked-for) | 🟨 | 🟡 P2 | M | — |
+| **R32** | [MCP over SSE, off unless asked for](#r32--mcp-over-sse-off-unless-asked-for) | ✅ | 🟡 P2 | M | — |
 | **R33** | [Delegation as a primitive](#r33--delegation-as-a-primitive) | ⬜ | 🟠 P1 | M | — |
 | **R34** | [Skill bundles and the bootstrap](#r34--skill-bundles-and-the-bootstrap) | ⬜ | 🟠 P1 | M | — |
 | **R35** | [What the sandbox actually enforces](#r35--what-the-sandbox-actually-enforces) | 🟨 | 🔴 P0 | M | — |
@@ -4516,19 +4516,47 @@ descriptions — an injection path that starts in a channel and ends in the mode
 
 ### Acceptance
 
-- [ ] `url` and `command` on one server entry is a named config error.
-- [ ] A `url` server with `[mcp] allow_remote` unset fails boot, naming the flag.
-- [ ] Plaintext `http://` is refused, including for loopback, and there is a test.
+- [x] `url` and `command` on one server entry is a named config error.
+      (`TestMCPURLAndCommandIsANamedConfigError`)
+- [x] A `url` server with `[mcp] allow_remote` unset fails boot, naming the flag.
+      (`TestMCPRemoteServerFailsBootWithoutAllowRemote`, `TestMCPEnvOverrideCannotBypassAllowRemote`,
+      `TestMCPManifestRemoteEntryMeetsTheBootCheck`)
+- [x] Plaintext `http://` is refused, including for loopback, and there is a test.
+      (`TestMCPPlaintextURLIsRefusedIncludingLoopback`, `TestSSERefusesASchemeChange`)
 - [x] `MCPServerNetworks` is populated from config — it is an empty map today — and a stdio
       server's declared `network` reaches smokescreen as role `mcp/<name>`. (#258:
       `TestStdioServerGetsItsDeclaredNetworks`, `TestRemoteServerIsPinnedToItsOwnHost`)
-- [ ] The SSE transport dials through `egress.ForMCP(name)`; a host outside `network` is refused,
+- [x] The SSE transport dials through `egress.ForMCP(name)`; a host outside `network` is refused,
       and the test asserts the refusal comes from the ACL rather than from the transport.
-- [ ] `mcp_add` exposes no `url` parameter when remote is disabled.
-- [ ] A remote `mcp_add` raises a confirmation prompt naming the host, and is refused for a host
-      outside the configured allowlist.
-- [ ] `mcp_list` distinguishes stdio from SSE, so "what is this node talking to" is answerable
-      without reading config.
+      (`TestRemoteServerDialsThroughItsMCPRole`, `TestRemoteServerOutsideACLIsRefusedByTheProxy`)
+- [x] `mcp_add` exposes no `url` parameter when remote is disabled.
+      (`TestMCPAddHidesURLWhenRemoteDisabled`, `TestRemoteMCPAddIsRefusedWhileRemoteIsOff`)
+- [x] A remote `mcp_add` raises a confirmation prompt naming the host, and is refused for a host
+      outside the configured allowlist. (`TestRemoteMCPAddAsksNamingTheHost`,
+      `TestMCPAddConfirmationIsWiredIntoTheExecutor`, `TestRemoteMCPAddRefusesHostOutsideAllowlist`,
+      `TestRemoteAddTargetAllowlist`, `TestRuntimeRemoteAdditionIsPinnedToItsHost`)
+- [x] `mcp_list` distinguishes stdio from SSE, so "what is this node talking to" is answerable
+      without reading config. (`TestListServersNamesTheTransport`)
+
+Also from the proposal: `trust_tier` defaults to `public` and meets the soul floor per call
+(`TestToolBelowTrustFloorIsRefused`, `TestMCPTrustTierDefaultsToPublic`,
+`TestMCPManifestMergeKeepsEveryField`), and remote tool descriptions, nested schema prose
+included, are wrapped as untrusted content (`TestRemoteToolDescriptionsAreUntrusted`). A url's
+path or query never reaches `mcp_list`, `last_error` or the logs
+(`TestRemoteErrorsCarryNoURLCredentials`, `TestMalformedRedirectLeaksNoURL`). A server added
+at runtime offers its tools to the agent and takes them away on removal
+(`TestRuntimeAddedRemoteServerReachesTheAgent`, `TestRuntimeAddedStdioServerReachesTheAgent`).
+A stdio `mcp_add` is still not confirmed: it predates this item and stays under ordinary tool
+policy.
+
+**Where it differs from the proposal above.** It follows the shipped code and
+`lobslaw-mcp-transport-and-egress`: a remote server's allowlist is its own url host, so there is
+no `network` key for it (`networks` stays stdio-only), and credentials are `bearer_token` or
+`secret_headers` rather than `auth_header_ref`. "The configured allowlist" for a remote
+`mcp_add` is therefore the hosts of the enabled `url` servers in config. The prompt is
+`ConfirmExactOperation` on the R2 prompt store, the path the calendar gates use; it is not
+grantable, so an answer covers one addition. A runtime addition's role is pinned to its approved
+host for as long as it runs.
 
 ---
 

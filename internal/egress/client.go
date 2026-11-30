@@ -102,8 +102,11 @@ func ForSkill(skillName string) Client {
 // ForMCP returns a Client wired with role "mcp/<name>". Used by the
 // MCP loader for upstream calls to a specific server.
 func ForMCP(serverName string) Client {
-	return activeProvider().For("mcp/" + serverName)
+	return activeProvider().For(MCPRole(serverName))
 }
+
+// MCPRole is the egress role for one MCP server, shared by the ACL builder and every dialler.
+func MCPRole(serverName string) string { return mcpRolePrefix + serverName }
 
 // ForOAuth returns a Client for oauth flows targeting a specific
 // provider's token endpoint. Used by the credential service when

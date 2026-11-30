@@ -11,6 +11,9 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+
+	"github.com/jmylchreest/lobslaw/internal/egress"
+	"github.com/jmylchreest/lobslaw/pkg/config"
 )
 
 // Talking to an MCP server that is not a subprocess.
@@ -45,10 +48,18 @@ import (
 // only thing wrong is a session id that has been forgotten.
 var ErrSessionGone = errors.New("mcp: sse session is gone")
 
+// ErrSchemeChanged guards what the host ACL cannot see: same host, plaintext, carrying our headers.
+var ErrSchemeChanged = errors.New("mcp: sse refused a change of scheme")
+
+var errTooManyRedirects = fmt.Errorf("mcp: sse stopped after %d redirects", sseMaxRedirects)
+
+// urlFreeRefusals carry no url, so redaction keeps them: keepScheme's own, and the egress proxy's.
+var urlFreeRefusals = []error{ErrSchemeChanged, errTooManyRedirects, egress.ErrProxyRefused}
+
 // SSETransport implements Transport over MCP's HTTP+SSE binding.
 type SSETransport struct {
 	client *http.Client
-	url    string
+	base   *url.URL
 	header http.Header
 
 	cancel context.CancelFunc
@@ -95,11 +106,17 @@ func NewSSETransport(ctx context.Context, cfg SSEConfig) (*SSETransport, error) 
 	if strings.TrimSpace(cfg.URL) == "" {
 		return nil, errors.New("mcp: SSE transport requires a url")
 	}
+	base, err := url.Parse(cfg.URL)
+	if err != nil {
+		return nil, fmt.Errorf("mcp: sse url: %w", config.RedactURLError(err))
+	}
+	client := *cfg.Client
+	client.CheckRedirect = keepScheme(base.Scheme)
 
 	streamCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	t := &SSETransport{
-		client:        cfg.Client,
-		url:           cfg.URL,
+		client:        &client,
+		base:          base,
 		header:        cfg.Header,
 		cancel:        cancel,
 		frames:        make(chan []byte, sseFrameQueueCapacity),
@@ -107,10 +124,10 @@ func NewSSETransport(ctx context.Context, cfg SSEConfig) (*SSETransport, error) 
 		endpointReady: make(chan struct{}),
 	}
 
-	req, err := http.NewRequestWithContext(streamCtx, http.MethodGet, cfg.URL, nil)
+	req, err := http.NewRequestWithContext(streamCtx, http.MethodGet, base.String(), nil)
 	if err != nil {
 		cancel()
-		return nil, fmt.Errorf("mcp: sse request: %w", err)
+		return nil, fmt.Errorf("mcp: sse request: %w", config.RedactURLError(err))
 	}
 	t.applyHeader(req)
 	req.Header.Set("Accept", "text/event-stream")
@@ -121,7 +138,7 @@ func NewSSETransport(ctx context.Context, cfg SSEConfig) (*SSETransport, error) 
 	resp, err := streamClient.Do(req)
 	if err != nil {
 		cancel()
-		return nil, fmt.Errorf("mcp: sse connect: %w", err)
+		return nil, fmt.Errorf("mcp: sse connect: %w", config.RedactURLError(err, urlFreeRefusals...))
 	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, sseErrorPreviewBytes))
@@ -192,7 +209,9 @@ func (t *SSETransport) dispatch(event, data string) {
 	}
 	switch event {
 	case "endpoint":
-		t.setEndpoint(data)
+		if err := t.setEndpoint(data); err != nil {
+			t.fail(err)
+		}
 	case "message", "":
 		// An unnamed event is a message: the SSE default is
 		// "message", and servers routinely omit the field.
@@ -207,19 +226,43 @@ func (t *SSETransport) dispatch(event, data string) {
 	}
 }
 
-func (t *SSETransport) setEndpoint(raw string) {
-	resolved := raw
-	if base, err := url.Parse(t.url); err == nil {
-		if ref, err := url.Parse(raw); err == nil {
-			resolved = base.ResolveReference(ref).String()
-		}
+func (t *SSETransport) setEndpoint(raw string) error {
+	ref, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("mcp: sse endpoint: %w", config.RedactURLError(err))
+	}
+	resolved := t.base.ResolveReference(ref)
+	if resolved.Scheme != t.base.Scheme {
+		return fmt.Errorf("%w: endpoint is %s, stream is %s", ErrSchemeChanged, resolved.Scheme, t.base.Scheme)
 	}
 	t.mu.Lock()
 	first := t.endpoint == ""
-	t.endpoint = resolved
+	t.endpoint = resolved.String()
 	t.mu.Unlock()
 	if first {
 		close(t.endpointReady)
+	}
+	return nil
+}
+
+// fail ends the stream with err as its reason.
+func (t *SSETransport) fail(err error) {
+	select {
+	case t.streamErr <- err:
+	default:
+	}
+	t.cancel()
+}
+
+func keepScheme(scheme string) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != scheme {
+			return fmt.Errorf("%w: redirect to %s", ErrSchemeChanged, req.URL.Scheme)
+		}
+		if len(via) >= sseMaxRedirects {
+			return errTooManyRedirects
+		}
+		return nil
 	}
 }
 
@@ -240,14 +283,14 @@ func (t *SSETransport) Send(ctx context.Context, frame []byte) error {
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(frame))
 	if err != nil {
-		return fmt.Errorf("mcp: sse send: %w", err)
+		return fmt.Errorf("mcp: sse send: %w", config.RedactURLError(err))
 	}
 	t.applyHeader(req)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := t.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("mcp: sse send: %w", err)
+		return fmt.Errorf("mcp: sse send: %w", config.RedactURLError(err, urlFreeRefusals...))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	// 202 is the documented answer and 200 is common; both mean

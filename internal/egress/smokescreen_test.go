@@ -2,6 +2,7 @@ package egress
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -197,5 +198,60 @@ func TestSmokescreenRefusesNonLoopbackBind(t *testing.T) {
 	})
 	if err == nil {
 		t.Error("expected error binding to non-loopback")
+	}
+}
+
+// A refused HTTPS tunnel is typed for errors.Is, and keeps the text compute and embedder match on.
+func TestSmokescreenRefusedTunnelIsTyped(t *testing.T) {
+	t.Parallel()
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(upstream.Close)
+	prov, err := NewSmokescreenProvider(SmokescreenConfig{
+		AllowPrivateRanges: true,
+		AllowRanges:        []string{"127.0.0.0/8"},
+		ACL:                Rules{Roles: map[string][]string{"test-role": {"only-this-host.example.com"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = prov.Stop(context.Background()) })
+
+	resp, err := prov.For("test-role").HTTPClient().Get(upstream.URL)
+	if err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("the proxy tunnelled to a host outside the role's ACL")
+	}
+	if !errors.Is(err, ErrProxyRefused) {
+		t.Errorf("err = %v; want ErrProxyRefused", err)
+	}
+	if !strings.Contains(err.Error(), "rejected by proxy") {
+		t.Errorf("err = %v; lost the text callers match on", err)
+	}
+}
+
+func TestTypeProxyRefusal(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status string
+		code   int
+		want   string
+	}{
+		{"200 Connection established", http.StatusOK, ""},
+		{"407 Request rejected by proxy", http.StatusProxyAuthRequired, "Request rejected by proxy"},
+		{"502", http.StatusBadGateway, "unknown status code"},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			t.Parallel()
+			err := typeProxyRefusal(t.Context(), nil, nil, &http.Response{Status: tc.status, StatusCode: tc.code})
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("an accepted tunnel was refused: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrProxyRefused) || err.Error() != tc.want {
+				t.Fatalf("err = %v; want %q matching ErrProxyRefused", err, tc.want)
+			}
+		})
 	}
 }
