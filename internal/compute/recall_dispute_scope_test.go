@@ -54,7 +54,7 @@ func TestDisputedCounterpartIsAudienceChecked(t *testing.T) {
 			entries[0].dispute.counterpart)
 	}
 
-	got := e.assemble(entries, "test")
+	got := e.assemble(e.rank(entries), "test")
 	if len(got.Blocks) != 1 || strings.Contains(got.Blocks[0].Content, "confession") {
 		t.Errorf("bob's private record reached alice's prompt: %+v", got.Blocks)
 	}

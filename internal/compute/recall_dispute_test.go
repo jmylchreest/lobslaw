@@ -28,7 +28,7 @@ func TestDisputedRecallCarriesTheOtherSide(t *testing.T) {
 		},
 	}}
 
-	got := e.assemble(entries, "test")
+	got := e.assemble(e.rank(entries), "test")
 	if len(got.Blocks) != 1 {
 		t.Fatalf("blocks = %d, want 1", len(got.Blocks))
 	}
@@ -63,7 +63,7 @@ func TestDisputedPairIsCostedAsOneBlock(t *testing.T) {
 		},
 	}
 
-	got := e.assemble(entries, "test")
+	got := e.assemble(e.rank(entries), "test")
 	if len(got.Blocks) != 1 {
 		t.Fatalf("blocks = %d; the disputed pair's real size was not counted", len(got.Blocks))
 	}

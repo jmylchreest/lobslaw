@@ -79,7 +79,7 @@ func TestTopK(t *testing.T) {
 		}{
 			{"a", 0.1}, {"b", 0.9}, {"c", 0.5}, {"d", 0.95}, {"e", 0.2}, {"f", 0.7},
 		} {
-			top.push(c.key, c.score)
+			top.push([]byte(c.key), c.score)
 		}
 		got := top.sorted()
 		want := []string{"d", "b", "f"}
@@ -96,8 +96,8 @@ func TestTopK(t *testing.T) {
 	t.Run("fewer pushes than limit", func(t *testing.T) {
 		t.Parallel()
 		top := newTopK(5)
-		top.push("a", 0.2)
-		top.push("b", 0.4)
+		top.push([]byte("a"), 0.2)
+		top.push([]byte("b"), 0.4)
 		got := top.sorted()
 		if len(got) != 2 || got[0].key != "b" {
 			t.Fatalf("got %+v, want [b a]", got)
@@ -107,8 +107,8 @@ func TestTopK(t *testing.T) {
 	t.Run("equal scores break on key for stable ordering", func(t *testing.T) {
 		t.Parallel()
 		top := newTopK(2)
-		top.push("z", 0.5)
-		top.push("a", 0.5)
+		top.push([]byte("z"), 0.5)
+		top.push([]byte("a"), 0.5)
 		got := top.sorted()
 		if got[0].key != "a" || got[1].key != "z" {
 			t.Errorf("got [%s %s], want [a z]", got[0].key, got[1].key)
@@ -122,7 +122,7 @@ func TestTopK(t *testing.T) {
 			t.Fatalf("initial capacity %d follows the requested limit", c)
 		}
 		for i := range 3 * DefaultSearchLimit {
-			top.push(fmt.Sprint(i), float32(i))
+			top.push([]byte(fmt.Sprint(i)), float32(i))
 		}
 		if got := top.sorted(); len(got) != 3*DefaultSearchLimit || got[0].score != float32(3*DefaultSearchLimit-1) {
 			t.Fatalf("kept %d candidates, best %v", len(got), got[0])
@@ -132,9 +132,9 @@ func TestTopK(t *testing.T) {
 	t.Run("NaN never displaces a real score", func(t *testing.T) {
 		t.Parallel()
 		top := newTopK(2)
-		top.push("a", 0.3)
-		top.push("b", 0.6)
-		top.push("nan", float32(math.NaN()))
+		top.push([]byte("a"), 0.3)
+		top.push([]byte("b"), 0.6)
+		top.push([]byte("nan"), float32(math.NaN()))
 		for _, c := range top.sorted() {
 			if c.key == "nan" {
 				t.Fatal("NaN candidate displaced a real score")

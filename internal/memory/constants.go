@@ -43,6 +43,8 @@ const (
 	reminderImportance            int32         = 4
 	maxReminderLabelRunes         int           = 80
 	DefaultSearchLimit            int           = 10
+	minLexicalWordBytes           int           = 3
+	lexicalBigramRunes            int           = 2
 	DefaultSessionMaxAge          time.Duration = 24 * time.Hour
 	DefaultPromptPollInterval     time.Duration = 250 * time.Millisecond
 	credentialRefreshPollInterval time.Duration = 20 * time.Millisecond

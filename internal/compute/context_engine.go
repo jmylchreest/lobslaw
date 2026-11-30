@@ -1,17 +1,13 @@
 package compute
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
-	"math"
 	"slices"
-	"sort"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/textutil"
@@ -209,17 +205,19 @@ func (e *ContextEngine) Assemble(ctx context.Context, userMessage string) Contex
 	}
 	e.log.Debug("context-engine: recall", "strategy", strategy, "hits", len(entries))
 
+	// Disputes after the cut, so their store reads cover only what can be rendered.
+	entries = e.rank(entries)
 	e.annotateDisputes(audience, entries)
 	return e.assemble(entries, strategy)
 }
 
-// assemble ranks the hits and renders the ones that fit.
+// rank orders the hits and keeps the maxRecall that may be rendered.
 //
-// Split from Assemble so the ranking and the two bounds can be tested
-// against records a test supplies, without a store, an embedder and a
-// raft behind them. What it decides — which memories the model sees —
-// is the part worth pinning.
-func (e *ContextEngine) assemble(entries []recallEntry, strategy string) ContextAssembly {
+// Split from Assemble, with assemble, so the ranking and the two bounds
+// can be tested against records a test supplies, without a store, an
+// embedder and a raft behind them. What they decide — which memories the
+// model sees — is the part worth pinning.
+func (e *ContextEngine) rank(entries []recallEntry) []recallEntry {
 	// Recency folded into the score before ranking.
 	//
 	// Ranking was pure similarity, so a three-year-old fact and a
@@ -228,21 +226,28 @@ func (e *ContextEngine) assemble(entries []recallEntry, strategy string) Context
 	// to prune — never what to recall.
 	now := e.now()
 	for i := range entries {
-		entries[i].score *= recencyWeight(entries[i].rec.Timestamp, now)
+		entries[i].score *= memory.EpisodicRecency(entries[i].rec, now)
 	}
 
 	// Deterministic render order: higher score first, then
-	// higher importance, then newer.
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].score != entries[j].score {
-			return entries[i].score > entries[j].score
-		}
-		if entries[i].rec.Importance != entries[j].rec.Importance {
-			return entries[i].rec.Importance > entries[j].rec.Importance
-		}
-		return TSNano(entries[i].rec.Timestamp) > TSNano(entries[j].rec.Timestamp)
+	// higher importance, then newer, then id.
+	slices.SortFunc(entries, func(a, b recallEntry) int {
+		return cmp.Or(
+			cmp.Compare(b.score, a.score),
+			cmp.Compare(b.rec.Importance, a.rec.Importance),
+			cmp.Compare(TSNano(b.rec.Timestamp), TSNano(a.rec.Timestamp)),
+			strings.Compare(a.rec.Id, b.rec.Id),
+		)
 	})
+	// Only reorders entries the filters already admitted, so it cannot let a floored or quarantined record back in.
+	memory.Diversify(entries, e.maxRecall, memory.MMRLambda,
+		func(r recallEntry) float32 { return r.score },
+		func(r recallEntry) []float32 { return r.vector })
+	return entries[:min(e.maxRecall, len(entries))]
+}
 
+// assemble renders ranked hits, keeping those that fit the token budget.
+func (e *ContextEngine) assemble(entries []recallEntry, strategy string) ContextAssembly {
 	ids := make([]string, 0, len(entries))
 	blocks := make([]promptgen.ContextBlock, 0, len(entries))
 	spent := 0
@@ -359,6 +364,8 @@ type recallStats struct {
 type recallEntry struct {
 	rec   *lobslawv1.EpisodicRecord
 	score float32
+	// vector is the embedding the vector search already decoded; nil on the lexical path.
+	vector []float32
 	// dispute is what Dream concluded about this memory, when it
 	// concluded anything. Nil for almost everything.
 	dispute *disputeNote
@@ -443,7 +450,7 @@ func (e *ContextEngine) annotateDisputes(audience memory.Audience, entries []rec
 // all along.
 func (e *ContextEngine) recall(ctx context.Context, audience memory.Audience, userMessage string) ([]recallEntry, string) {
 	if e.embedder == nil {
-		return e.lexicalRecall(audience, userMessage), "lexical (no embedder configured)"
+		return e.lexicalRecall(ctx, audience, userMessage), "lexical (no embedder configured)"
 	}
 	// EmbedQuery, not Embed: this is the user's question, and an
 	// asymmetric model wants the query prefix on it rather than the
@@ -459,7 +466,7 @@ func (e *ContextEngine) recall(ctx context.Context, audience memory.Audience, us
 		// see it to diagnose (wrong API key, provider blocklist, dim
 		// mismatch, etc.).
 		e.log.Warn("context-engine: embed failed; falling back to lexical recall", "err", err)
-		return e.lexicalRecall(audience, userMessage), "lexical (embed failed)"
+		return e.lexicalRecall(ctx, audience, userMessage), "lexical (embed failed)"
 	}
 	entries, stats, err := e.vectorRecall(ctx, audience, vec)
 	if err != nil {
@@ -467,7 +474,7 @@ func (e *ContextEngine) recall(ctx context.Context, audience memory.Audience, us
 			return nil, "cancelled"
 		}
 		e.log.Warn("context-engine: vector search failed; falling back to lexical recall", "err", err)
-		return e.lexicalRecall(audience, userMessage), "lexical (vector search failed)"
+		return e.lexicalRecall(ctx, audience, userMessage), "lexical (vector search failed)"
 	}
 	// A search that found neighbours and rejected all of them has
 	// ANSWERED the question — nothing stored is relevant to this turn —
@@ -499,7 +506,7 @@ func (e *ContextEngine) recall(ctx context.Context, audience memory.Audience, us
 	// back costs every memory the node holds, silently, until somebody
 	// notices recall has stopped working.
 	if len(entries) == 0 {
-		if lex := e.lexicalRecall(audience, userMessage); len(lex) > 0 {
+		if lex := e.lexicalRecall(ctx, audience, userMessage); len(lex) > 0 {
 			return lex, "lexical (no vector hits)"
 		}
 		return nil, "semantic (no hits)"
@@ -514,7 +521,9 @@ func (e *ContextEngine) recall(ctx context.Context, audience memory.Audience, us
 // enough" — see recall, where only the first of those may fall back —
 // and so an operator tuning the floor can see what it is rejecting.
 func (e *ContextEngine) vectorRecall(ctx context.Context, audience memory.Audience, vec []float32) ([]recallEntry, recallStats, error) {
-	hits, err := memory.VectorSearch(ctx, e.store, vec, e.maxRecall*recallOverfetchFactor,
+	// More candidates than maxRecall, so diversification has alternatives; rank applies the count.
+	candidates := e.maxRecall * recallOverfetchFactor
+	hits, err := memory.VectorSearch(ctx, e.store, vec, candidates,
 		audience, "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
 	if err != nil {
 		return nil, recallStats{}, err
@@ -522,7 +531,7 @@ func (e *ContextEngine) vectorRecall(ctx context.Context, audience memory.Audien
 	stats := recallStats{candidates: len(hits)}
 
 	seen := map[string]bool{}
-	entries := make([]recallEntry, 0, e.maxRecall)
+	entries := make([]recallEntry, 0, candidates)
 	for _, h := range hits {
 		for _, sid := range h.Record().SourceIds {
 			if seen[sid] {
@@ -552,9 +561,9 @@ func (e *ContextEngine) vectorRecall(ctx context.Context, audience memory.Audien
 			// may be recalled at all; recency only orders what already
 			// qualifies. Applied after the decay instead, a fact that
 			// is perfectly on topic and two years old would drop under
-			// the floor for being old — which is exactly what
-			// recallRecencyFloor exists to prevent, undone one step
-			// later in the pipeline.
+			// the floor for being old — which is exactly what the
+			// recency floor exists to prevent, undone one step later
+			// in the pipeline.
 			if h.Score() < e.minSemanticScore {
 				// Tracked, not just dropped. Without the best rejected
 				// score there is no way to tell a floor that is barely
@@ -566,12 +575,12 @@ func (e *ContextEngine) vectorRecall(ctx context.Context, audience memory.Audien
 				}
 				continue
 			}
-			entries = append(entries, recallEntry{rec: &epi, score: h.Score()})
-			if len(entries) >= e.maxRecall {
+			entries = append(entries, recallEntry{rec: &epi, score: h.Score(), vector: h.Record().Embedding})
+			if len(entries) >= candidates {
 				break
 			}
 		}
-		if len(entries) >= e.maxRecall {
+		if len(entries) >= candidates {
 			break
 		}
 	}
@@ -585,11 +594,11 @@ func (e *ContextEngine) vectorRecall(ctx context.Context, audience memory.Audien
 // vector path needs, because it matches their text in the first
 // place. That also means it can find records written before any
 // embedder existed, which the semantic path cannot.
-func (e *ContextEngine) lexicalRecall(audience memory.Audience, userMessage string) []recallEntry {
+func (e *ContextEngine) lexicalRecall(ctx context.Context, audience memory.Audience, userMessage string) []recallEntry {
 	// Counted BEFORE the scan, so a query too short to grade costs no
 	// bucket walk at all.
-	tokens := len(TokeniseQuery(userMessage))
-	if tokens < minLexicalTerms {
+	terms := memory.TokeniseQuery(userMessage)
+	if len(terms) < minLexicalTerms {
 		// Includes the zero case. Declining is the whole point: the
 		// score is matched-terms over total-terms, so a single-term
 		// query can only ever score 0 or 1 — and a 1 here means one
@@ -597,7 +606,7 @@ func (e *ContextEngine) lexicalRecall(audience memory.Audience, userMessage stri
 		// full-query match and clears any floor an operator could set.
 		//
 		// This is the passive path only. memory_search runs the same
-		// scan through RunSubstringSearch and is deliberately NOT
+		// scan through RunMemorySearch and is deliberately NOT
 		// subject to this: searching for one word is a perfectly good
 		// thing to ask for explicitly. What is not good is a bare
 		// "morning" silently retrieving whatever record happens to
@@ -606,24 +615,24 @@ func (e *ContextEngine) lexicalRecall(audience memory.Audience, userMessage stri
 	}
 	// Over-fetch for the same reason the vector path does: the
 	// quarantine filter below can empty out an otherwise full page.
-	hits, err := lexicalEpisodicSearch(e.store, audience, userMessage, "", e.maxRecall*recallOverfetchFactor)
+	hits, err := memory.LexicalSearch(ctx, e.store, terms, e.maxRecall*recallOverfetchFactor, audience, "")
 	if err != nil {
 		e.log.Warn("context-engine: lexical recall failed", "err", err)
 		return nil
 	}
 	entries := make([]recallEntry, 0, e.maxRecall)
 	for _, h := range hits {
-		if e.quarantined(h.rec) {
+		if e.quarantined(h.Record) {
 			continue
 		}
 		// Normalised to 0..1 so the rendered score= attribute means
 		// the same kind of thing it does on the semantic path.
-		score := float32(h.score) / float32(tokens)
+		score := float32(h.Matches) / float32(len(terms))
 		if score < e.minLexicalScore {
 			continue
 		}
 		entries = append(entries, recallEntry{
-			rec:   h.rec,
+			rec:   h.Record,
 			score: score,
 		})
 		if len(entries) >= e.maxRecall {
@@ -702,7 +711,7 @@ const DefaultMinSemanticScore = 0.25
 // The floor alone never silenced a contentless query, and could not:
 // two properties of the scorer put that out of a threshold's reach.
 // Both are now fixed at the source rather than compensated for here —
-// matchesAtWordStart stopped "hey" matching inside "they", and
+// memory.IndexAtWordStart stopped "hey" matching inside "they", and
 // minLexicalTerms declines a query too short to grade. Between them
 // the worst greeting in the measured corpus fell from a perfect 1.0
 // to 0.5, and the number that can match anything at all halved.
@@ -715,50 +724,6 @@ const DefaultMinSemanticScore = 0.25
 // residual so the decision is made against evidence.
 const DefaultMinLexicalScore = 0.30
 
-// Recency weighting for recall ranking.
-//
-// Deliberately gentler than consolidation's kernel, because the two
-// answer different questions. Dream asks "should this be pruned",
-// where a 14-day half-life is right. Recall asks "which of these is
-// more likely what they mean now", and a fact from last month is not
-// half as relevant as one from this week.
-const (
-	// recallHalfLife is when recency has cost a record half of what
-	// it can cost. Ninety days: long enough that a fact stated once
-	// last season still competes, short enough that this week's
-	// version of a changed fact wins.
-	recallHalfLife = 90 * 24 * time.Hour
-
-	// recallRecencyFloor is the share of its similarity score the
-	// oldest record keeps.
-	//
-	// Without a floor this is not weighting, it is deletion: at any
-	// half-life, exp decay takes a year-old record to a rounding
-	// error and "the user lives in Leeds", said once and still true,
-	// stops being recallable. Recency should break ties and tilt the
-	// ordering. It should never overrule relevance outright, because
-	// the model asking about someone's home city wants the answer
-	// whenever it was learned.
-	recallRecencyFloor = 0.5
-)
-
-// recencyWeight returns a multiplier in [recallRecencyFloor, 1].
-//
-// An undated record scores 1 rather than the floor. Age unknown is not
-// age proven — penalising it would quietly demote every record written
-// before timestamps, and a missing field is a gap in what we know
-// rather than evidence about the record.
-func recencyWeight(ts *timestamppb.Timestamp, now time.Time) float32 {
-	if ts == nil {
-		return 1
-	}
-	// A clock skew between nodes must not make a record score
-	// above a fresh one.
-	age := max(now.Sub(ts.AsTime()), 0)
-	decay := math.Exp(-math.Ln2 * age.Seconds() / recallHalfLife.Seconds())
-	return float32(recallRecencyFloor + (1-recallRecencyFloor)*decay)
-}
-
 func truncateContext(s string, max int) string {
 	if len(s) <= max {
 		return s
@@ -766,253 +731,9 @@ func truncateContext(s string, max int) string {
 	return textutil.Truncate(s, "…", max)
 }
 
-// lexicalEpisodicSearch is the ranking half of the substring search,
-// split out because the CONTEXT ENGINE needs it too.
-//
-// Kept reachable by both callers, not just the memory_search tool.
-// Passive recall — the path that puts memories in front of the model
-// without it having to ask — has no vector form on a node with no
-// embedder, so without a lexical form here that node runs every turn
-// with no recall at all and only ever sees a memory the model went
-// looking for.
-//
-// Deliberately does NOT filter quarantined records. RunSubstringSearch
-// never did, and the two callers want different things: a model that
-// explicitly asks for a record may see a flagged one, but passive
-// recall replays it into every later prompt unasked. The context
-// engine applies that filter itself, exactly as its vector path does.
-func lexicalEpisodicSearch(store *memory.Store, audience memory.Audience, query, tagFilter string, limit int) ([]lexicalHit, error) {
-	tokens := TokeniseQuery(query)
-	if len(tokens) == 0 {
-		return nil, nil
-	}
-	var hits []lexicalHit
-	err := store.ForEach(memory.BucketEpisodicRecords, func(_ string, raw []byte) error {
-		var r lobslawv1.EpisodicRecord
-		if err := proto.Unmarshal(raw, &r); err != nil {
-			return nil
-		}
-		if !audience.AllowsEpisodic(&r) {
-			return nil
-		}
-		if tagFilter != "" && !slices.Contains(r.Tags, tagFilter) {
-			return nil
-		}
-		hay := strings.ToLower(r.Event + " " + r.Context)
-		matches := 0
-		for _, tok := range tokens {
-			if matchesAtWordStart(hay, tok) {
-				matches++
-			}
-		}
-		if matches == 0 {
-			return nil
-		}
-		hits = append(hits, lexicalHit{rec: &r, score: matches})
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("scan: %w", err)
-	}
-	sort.Slice(hits, func(i, j int) bool {
-		if hits[i].score != hits[j].score {
-			return hits[i].score > hits[j].score
-		}
-		if hits[i].rec.Importance != hits[j].rec.Importance {
-			return hits[i].rec.Importance > hits[j].rec.Importance
-		}
-		return TSNano(hits[i].rec.Timestamp) > TSNano(hits[j].rec.Timestamp)
-	})
-	if len(hits) > limit {
-		hits = hits[:limit]
-	}
-	return hits, nil
-}
-
-// matchesAtWordStart reports whether tok appears in hay at the start of
-// a word.
-//
-// This was strings.Contains, which matches anywhere — including inside
-// a longer word. That is not a near-miss, it is a different word:
-// "hey" matched "they", so the greeting "Hey you there?" scored a
-// PERFECT 1.0 against any record containing "they", of which there are
-// many in ordinary prose. Every short message had a hidden supply of
-// spurious full-marks matches.
-//
-// Anchored at the start rather than at both ends, so the accidental
-// prefix behaviour survives deliberately: "run" should still find
-// "running", and this package has no stemmer to recover that if the
-// match were made exact. What it no longer does is match a suffix or
-// an interior, which is where every false positive came from.
-//
-// Space-free scripts (Han, kana, Hangul, Thai) have no word boundary to
-// anchor on, so a match touching one is accepted anywhere (#477).
-func matchesAtWordStart(hay, tok string) bool {
-	first, _ := utf8.DecodeRuneInString(tok)
-	for i := 0; i+len(tok) <= len(hay); {
-		j := strings.Index(hay[i:], tok)
-		if j < 0 {
-			return false
-		}
-		at := i + j
-		if at == 0 {
-			return true
-		}
-		// The rune BEFORE the match decides it. Decoded rather than
-		// indexed by byte: a multi-byte letter before the match is
-		// still a letter, and treating its trailing byte as a
-		// non-letter would let "hey" match "théy".
-		prev, size := utf8.DecodeLastRuneInString(hay[:at])
-		if isSpaceFreeScript(first) || isSpaceFreeScript(prev) {
-			return true
-		}
-		if size == 0 || !(unicode.IsLetter(prev) || unicode.IsDigit(prev)) {
-			return true
-		}
-		i = at + 1
-	}
-	return false
-}
-
-// isSpaceFreeScript identifies scripts whose letters need no intervening word spaces.
-func isSpaceFreeScript(r rune) bool {
-	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul, unicode.Thai)
-}
-
-// lexicalQueryFields splits space-free script runs into overlapping character bigrams, retaining singletons.
-func lexicalQueryFields(query string) []string {
-	fields := strings.Fields(strings.ToLower(query))
-	out := make([]string, 0, len(fields))
-	for _, field := range fields {
-		for len(field) > 0 {
-			first, _ := utf8.DecodeRuneInString(field)
-			spaceFree := isSpaceFreeScript(first)
-			end := len(field)
-			for i, r := range field {
-				if isSpaceFreeScript(r) != spaceFree {
-					end = i
-					break
-				}
-			}
-			run := field[:end]
-			field = field[end:]
-			if !spaceFree {
-				out = append(out, run)
-				continue
-			}
-			runes := []rune(run)
-			if len(runes) < lexicalBigramRunes {
-				out = append(out, run)
-				continue
-			}
-			for i := 0; i+lexicalBigramRunes <= len(runes); i++ {
-				out = append(out, string(runes[i:i+lexicalBigramRunes]))
-			}
-		}
-	}
-	return out
-}
-
-// TokeniseQuery lowercases words and script bigrams, preserving order while dropping short words and stopwords.
-func TokeniseQuery(query string) []string {
-	fields := lexicalQueryFields(query)
-	out := make([]string, 0, len(fields))
-	for _, f := range fields {
-		// Strip trailing punctuation the user types casually.
-		f = strings.Trim(f, ".,!?;:'\"()[]、。，！？；：「」『』（）【】")
-		if len(f) < minLexicalWordBytes {
-			continue
-		}
-		// Contractions reduced to their head word BEFORE the stopword
-		// check, or the list silently fails on the forms people
-		// actually type. "what" is a stopword and "what's" was not, so
-		// "what's new?" kept a term the identical question "what is
-		// new?" drops — and the stopword list looked complete while
-		// leaking every apostrophe form in it.
-		//
-		// The head word is also the right token to SEARCH for when it
-		// survives: a possessive like "john's" should match "john".
-		if head, ok := strings.CutSuffix(f, "'s"); ok && len(head) >= minLexicalWordBytes {
-			f = head
-		} else if head, ok := strings.CutSuffix(f, "n't"); ok && len(head) >= minLexicalWordBytes {
-			f = head
-		}
-		if memorySearchStopwords[f] {
-			continue
-		}
-		out = append(out, f)
-	}
-	return out
-}
-
 func TSNano(ts *timestamppb.Timestamp) int64 {
 	if ts == nil {
 		return 0
 	}
 	return ts.AsTime().UnixNano()
-}
-
-// lexicalHit is a record and how many query tokens it matched.
-type lexicalHit struct {
-	rec   *lobslawv1.EpisodicRecord
-	score int
-}
-
-// RunSubstringSearch does tokenised BM25-ish lexical matching —
-// NOT a single-substring match. Splits the query into words,
-// drops noise (2-char and shorter), matches each word against the
-// record's Event+Context lowercase. Score = number of distinct
-// matching words weighted by importance. Rescues the common case
-// where the user's phrasing doesn't literally contain the stored
-// phrase — "where do I live" finds "User lives in Yorkshire" on
-// the word "live" alone.
-func RunSubstringSearch(store *memory.Store, audience memory.Audience, query, tagFilter string, limit int) ([]byte, int, error) {
-	hits, err := lexicalEpisodicSearch(store, audience, query, tagFilter, limit)
-	if err != nil {
-		return nil, 1, fmt.Errorf("memory_search: %w", err)
-	}
-	results := make([]map[string]any, 0, len(hits))
-	for _, h := range hits {
-		results = append(results, EpisodicToMap(h.rec, 0))
-	}
-	payload, err := json.Marshal(map[string]any{
-		"query":    query,
-		"results":  results,
-		"strategy": "tokenised-substring",
-	})
-	if err != nil {
-		return nil, 1, err
-	}
-	return payload, 0, nil
-}
-
-// memorySearchStopwords are low-signal words that generate too
-// many hits to be useful. Conservative list — only the absolute
-// worst offenders.
-var memorySearchStopwords = map[string]bool{
-	"the": true, "and": true, "for": true, "but": true, "are": true,
-	"was": true, "were": true, "has": true, "have": true, "had": true,
-	"can": true, "you": true, "your": true, "this": true, "that": true,
-	"what": true, "how": true, "why": true, "when": true, "where": true,
-	"who": true, "which": true, "with": true, "from": true, "there": true,
-	"then": true, "them": true, "they": true, "their": true, "will": true,
-	"would": true, "could": true, "should": true, "about": true, "some": true,
-	"all": true, "any": true, "not": true, "yes": true, "just": true,
-}
-
-func EpisodicToMap(rec *lobslawv1.EpisodicRecord, score float32) map[string]any {
-	entry := map[string]any{
-		"id":         rec.Id,
-		"event":      rec.Event,
-		"context":    rec.Context,
-		"importance": rec.Importance,
-		"tags":       rec.Tags,
-	}
-	if rec.Timestamp != nil {
-		entry["timestamp"] = rec.Timestamp.AsTime().Format(time.RFC3339)
-	}
-	if score != 0 {
-		entry["score"] = score
-	}
-	return entry
 }
