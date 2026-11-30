@@ -40,12 +40,12 @@ func readFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, er
 		return compute.MarshalToolError("missing_arg", "path is required",
 			"pass path as an absolute filesystem path string")
 	}
-	resolved, errPayload, errExit := resolveFsPath(path, false)
+	target, errPayload, errExit := resolveFsTarget(path, false)
 	if errExit != 0 {
 		return errPayload, errExit, nil
 	}
-	if resolved != "" {
-		path = resolved
+	if target.Path != "" {
+		path = target.Path
 	}
 	if !filepath.IsAbs(path) {
 		return compute.MarshalToolError("relative_path", "path must be absolute OR mount-scoped (e.g. 'workspace/notes.md')",
@@ -70,8 +70,11 @@ func readFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, er
 		limit = readFileMaxLimit
 	}
 
-	f, err := os.Open(path)
+	f, err := target.Open()
 	if err != nil {
+		if payload, exit, ok := escapeRefusal(err); ok {
+			return payload, exit, nil
+		}
 		if os.IsNotExist(err) {
 			return compute.MarshalToolError("path_not_found", path+" does not exist",
 				"call list_files on the parent directory to see what's there, or glob to search by pattern")
@@ -137,12 +140,12 @@ func listFilesBuiltin(_ context.Context, args map[string]string) ([]byte, int, e
 		return compute.MarshalToolError("missing_arg", "path is required",
 			"pass path as an absolute directory path string")
 	}
-	resolved, errPayload, errExit := resolveFsPath(path, false)
+	target, errPayload, errExit := resolveFsTarget(path, false)
 	if errExit != 0 {
 		return errPayload, errExit, nil
 	}
-	if resolved != "" {
-		path = resolved
+	if target.Path != "" {
+		path = target.Path
 	}
 	if !filepath.IsAbs(path) {
 		return compute.MarshalToolError("relative_path", "path must be absolute OR mount-scoped",
@@ -165,8 +168,11 @@ func listFilesBuiltin(_ context.Context, args map[string]string) ([]byte, int, e
 		limit = listFilesMaxLimit
 	}
 
-	info, err := os.Stat(path)
+	info, err := target.Stat()
 	if err != nil {
+		if payload, exit, ok := escapeRefusal(err); ok {
+			return payload, exit, nil
+		}
 		if os.IsNotExist(err) {
 			return compute.MarshalToolError("path_not_found", path+" does not exist",
 				"try list_files on a parent directory, or use glob to search by pattern")
@@ -181,7 +187,7 @@ func listFilesBuiltin(_ context.Context, args map[string]string) ([]byte, int, e
 			"use read_file to read its contents")
 	}
 
-	entries, err := os.ReadDir(path)
+	entries, err := target.ReadDir()
 	if err != nil {
 		return compute.MarshalToolError("read_failed", err.Error(), "")
 	}

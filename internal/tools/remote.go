@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -199,10 +198,11 @@ func newRemoteSCPHandler(set *RemoteSet) compute.BuiltinFunc {
 // in order to put it on another machine is the sharpest form of
 // reading one.
 func remoteUpload(ctx context.Context, box *Remote, localRaw, remotePath string) ([]byte, int, error) {
-	local, payload, exit := resolveFsPath(localRaw, false)
+	target, payload, exit := resolveFsTarget(localRaw, false)
 	if exit != 0 {
 		return payload, exit, nil
 	}
+	local := target.Path
 	if local == "" {
 		local = localRaw
 	}
@@ -214,8 +214,11 @@ func remoteUpload(ctx context.Context, box *Remote, localRaw, remotePath string)
 		return payload, exit, nil
 	}
 
-	body, err := os.ReadFile(local)
+	body, err := target.ReadFile()
 	if err != nil {
+		if payload, exit, ok := escapeRefusal(err); ok {
+			return payload, exit, nil
+		}
 		return nil, 1, fmt.Errorf("remote_scp: read %s: %w", local, err)
 	}
 	if err := box.Put(ctx, remotePath, body); err != nil {
@@ -228,10 +231,11 @@ func remoteUpload(ctx context.Context, box *Remote, localRaw, remotePath string)
 // guard: the danger is not what the remote holds, it is what this
 // overwrites — a config, a cert, a skill the agent then executes.
 func remoteDownload(ctx context.Context, box *Remote, localRaw, remotePath string) ([]byte, int, error) {
-	local, payload, exit := resolveFsPath(localRaw, true)
+	target, payload, exit := resolveFsTarget(localRaw, true)
 	if exit != 0 {
 		return payload, exit, nil
 	}
+	local := target.Path
 	if local == "" {
 		local = localRaw
 	}
@@ -249,10 +253,21 @@ func remoteDownload(ctx context.Context, box *Remote, localRaw, remotePath strin
 	}
 	// 0o600 rather than 0o644: the bytes came from another machine and
 	// nothing here has looked at them.
-	if err := os.WriteFile(local, body, 0o600); err != nil {
-		return nil, 1, fmt.Errorf("remote_scp: write %s: %w", local, err)
+	if payload, exit, err := writeDownload(target, body); payload != nil || err != nil {
+		return payload, exit, err
 	}
 	return marshalTransfer("download", box.Name, local, remotePath, len(body))
+}
+
+// writeDownload stores fetched bytes in the local target, reporting a symlink out of the mount as path_escape.
+func writeDownload(target FileTarget, body []byte) ([]byte, int, error) {
+	if err := target.WriteFile(body, 0o600); err != nil {
+		if payload, exit, ok := escapeRefusal(err); ok {
+			return payload, exit, nil
+		}
+		return nil, 1, fmt.Errorf("remote_scp: write %s: %w", target.Path, err)
+	}
+	return nil, 0, nil
 }
 
 func marshalTransfer(direction, remote, local, remotePath string, n int) ([]byte, int, error) {
