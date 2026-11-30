@@ -1551,6 +1551,9 @@ type GatewayConfig struct {
 	// disk and raft-snapshot size, not tokens per turn.
 	SessionMaxMessages int `koanf:"session_max_messages,omitempty"`
 
+	// Age starts at the original message so repeated edits cannot extend the window.
+	TelegramEditWindow time.Duration `koanf:"telegram_edit_window,omitempty"`
+
 	// SessionCacheMessages and SessionCacheTTL tune the in-memory
 	// conversation buffer that fronts the durable store. It is the
 	// degraded mode for turns handled on a raft follower (session

@@ -445,7 +445,7 @@ A **session** is the durable transcript of one conversation on one channel. It i
 | Written by | the agent, via `memory_write` / turn ingest | the channel, every turn, unconditionally |
 | Scored / consolidated | yes (Dream) | never |
 | Read for | semantic recall across time | replaying *this* conversation |
-| Forgettable | yes, by content match | only by dropping the whole thread |
+| Forgettable | yes, by content match | dropping a thread, or superseding one turn |
 
 Both exist because they answer different questions. "What do I know about James's deploy preferences?" is memory. "What did we just say to each other?" is a session. Before sessions, the second question was answered by a per-process in-memory map that died on restart.
 
@@ -501,7 +501,9 @@ transactions regardless of message count. `raft.BatchingFSM` is not used.
 
 ```mermaid
 flowchart TD
-    Apply["FSM.Apply holds f.mu"] --> Batch["Store.Batch: one bbolt Update"]
+    Leader["Leader: scan session prefix for superseded turn_id; collect EvictKeys"] --> Entry["Existing SessionAppendRecord: index, messages, evictions"]
+    Entry --> Apply["FSM.Apply holds f.mu"]
+    Apply --> Batch["Store.Batch: one bbolt Update"]
     Batch --> Append["Append: evictions, sealed messages, sealed session record"]
     Batch --> Purge["Purge: key-only prefix cursor deletes, session record delete"]
     Append --> Outcome{"Callback succeeds?"}
@@ -515,6 +517,25 @@ flowchart TD
 **Trimming is computed on the leader and shipped inside the entry.** The FSM has to be deterministic across live apply and log replay; recomputing "which messages are too old" at apply time would make replay depend on state the original apply didn't see. Same class of bug as the claim-expiry one documented in `fsm.applyClaim`.
 
 System messages are dropped on write: promptgen rebuilds the system prompt every turn from live SOUL state, the tool list, and the current time, so a persisted copy would replay a stale identity.
+
+### Superseding a turn
+
+`SessionService.Supersede` reuses `SessionAppendRecord`: the leader scans only the
+session's message prefix, matches the existing `SessionMessage.turn_id`, and ships
+all matching keys in `EvictKeys` alongside the replacement messages and updated
+index. Normal trimming still applies. Every message of the old turn is removed,
+including intermediate assistant/tool messages; unrelated turns and neighbouring
+sessions survive. Replacement messages receive fresh, increasing sequence numbers,
+so the retained range can contain gaps.
+
+The same FSM batch evicts and appends atomically. Apply never scans or decides
+which turn to remove. No new log type, protobuf field, enum value, bucket or data
+contract is introduced; older binaries already apply these exact deletions and
+inserts. A leadership loss cannot forward the prepared replacement. The service
+rejects follower replacement before scanning and submits through `ApplyContext`.
+The same append entry clears the running summary and its boundary, including when
+trimming has already removed every original message key, so retracted content
+cannot survive only in the summary.
 
 ### Leader-only, with a degraded mode
 

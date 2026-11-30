@@ -83,7 +83,7 @@ Status is the tree as of 2026-11-28 (see [Status drift](#status-drift) for detai
 | **R37** | [A queue mode that reads the messages](#r37--a-queue-mode-that-reads-the-messages) | 🟨 | 🟡 P2 | M | — |
 | **R38** | [A watch that only speaks when something changed](#r38--a-watch-that-only-speaks-when-something-changed) | ⬜ | 🟠 P1 | M | — |
 | **R39** | [A commitment that closes](#r39--a-commitment-that-closes) | ⬜ | 🟠 P1 | M | — |
-| **R40** | [An edit is not a new message](#r40--an-edit-is-not-a-new-message) | ⬜ | 🟠 P1 | M | — |
+| **R40** | [An edit is not a new message](#r40--an-edit-is-not-a-new-message) | ✅ | 🟠 P1 | M | — |
 | **R41** | [A voice note deserves a voice note](#r41--a-voice-note-deserves-a-voice-note) | ⬜ | 🟡 P2 | M | — |
 | **R42** | [Asking is cheaper than guessing](#r42--asking-is-cheaper-than-guessing) | ⬜ | 🟠 P1 | M | — |
 
@@ -5438,7 +5438,10 @@ one defaulted-wrong field away from causing, and it is the first test to write.
 
 ## R40 — an edit is not a new message
 
-⬜ **Not started.** 🟠 P1.
+✅ **Done.** 🟠 P1.
+
+The rolling-upgrade amendment uses the existing `SessionAppendRecord.EvictKeys`,
+not a new FSM operation, so older nodes apply the replacement unchanged.
 
 ### Problem
 
@@ -5480,7 +5483,7 @@ is visible rather than inferred from ordering.
 
 `conversationLog` is Load / Append / Forget, and `BucketSessionMessages` is an append-ordered log
 keyed `<session_id>:<20-digit zero-padded seq>`. Superseding means deleting the entries carrying one
-turn id and appending the new pair — a new FSM op, and a Raft write like every other mutation.
+turn id and appending the new pair — one existing session-append entry, and a Raft write like every other mutation.
 
 That is the real cost of this item, and it is worth paying once rather than working around: R39's
 outcome corrections want the same operation, and so does every future "actually, ignore that". The
@@ -5489,13 +5492,19 @@ before anyone needed it.
 
 ### Acceptance
 
-- [ ] An edit inside the window produces a new reply, threaded to the edited message.
-- [ ] The transcript afterwards holds the edited text and its answer, and not the original pair.
-- [ ] An edit outside the window is ignored, with a log line and no provider call.
-- [ ] An edit arriving while the original turn is in flight does not interleave the transcript.
-- [ ] A caption edit on a media message behaves as a text edit.
-- [ ] The replace is a Raft write, survives a restart, and a two-node test asserts both nodes read
+- [x] An edit inside the window produces a new reply, threaded to the edited message.
+      (`TestTelegramEditReplacesTurnAndThreadsReply`)
+- [x] The transcript afterwards holds the edited text and its answer, and not the original pair.
+      (`TestTelegramEditReplacesTurnAndThreadsReply`, `TestSessionSupersedeUsesAppendEntryAndSurvivesRestart`)
+- [x] An edit outside the window is ignored, with a log line and no provider call.
+      (`TestTelegramOldEditIgnoredWithoutProviderCall`)
+- [x] An edit arriving while the original turn is in flight does not interleave the transcript.
+      (`TestTelegramEditWaitsForIrreversibleActionInEveryQueueMode`)
+- [x] A caption edit on a media message behaves as a text edit.
+      (`TestTelegramEditReplacesTurnAndThreadsReply/caption` cases)
+- [x] The replace is a Raft write, survives a restart, and a two-node test asserts both nodes read
       the same transcript afterwards.
+      (`TestSessionSupersedeUsesAppendEntryAndSurvivesRestart`, `TestSessionSupersedeTwoNodesReadSameTranscript`)
 
 ---
 

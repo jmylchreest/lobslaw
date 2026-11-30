@@ -406,6 +406,7 @@ func (n *Node) buildTelegramHandler(ch config.GatewayChannelConfig, runner turn.
 		IncomingDir:      n.incomingDir(),
 		Notices:          n.notices,
 		QueueMode:        gateway.ParseQueueMode(n.cfg.Gateway.QueueMode),
+		EditWindow:       n.cfg.Gateway.TelegramEditWindow,
 		QueueDebounce:    n.cfg.Gateway.QueueDebounce,
 		RelatednessJudge: n.newRelatednessJudge(),
 		QueueBurstWindow: n.cfg.Gateway.QueueBurstWindow,

@@ -61,6 +61,7 @@ func TestChannelResumeHoldsConversationGateThroughPersistence(t *testing.T) {
 					persisting := make(chan struct{})
 					finishAppend := make(chan struct{})
 					tail := []turn.Message{{Role: "assistant", Content: "approved result"}}
+					persisted := []turn.Message{{TurnID: "paused-turn", Role: "assistant", Content: "approved result"}}
 					prior := []turn.Message{{Role: "user", Content: "paused request"}}
 					resumed := false
 					runner := continuationRunner{resume: func(
@@ -81,7 +82,7 @@ func TestChannelResumeHoldsConversationGateThroughPersistence(t *testing.T) {
 						turnID string,
 						msgs []turn.Message,
 					) {
-						if gotRef != ref || turnID != "paused-turn" || !reflect.DeepEqual(msgs, tail) {
+						if gotRef != ref || turnID != "paused-turn" || !reflect.DeepEqual(msgs, persisted) {
 							t.Errorf("wrong persisted leg: %v, %s, %v", gotRef, turnID, msgs)
 						}
 						close(persisting)
@@ -134,7 +135,7 @@ func TestChannelResumeHoldsConversationGateThroughPersistence(t *testing.T) {
 						t.Error("resume did not release the conversation")
 					}
 					tr, err := store.LoadTranscript(context.Background(), ref, 0)
-					if err != nil || !reflect.DeepEqual(tr.Messages, tail) {
+					if err != nil || !reflect.DeepEqual(tr.Messages, persisted) {
 						t.Errorf("persisted transcript: %v, %v", tr.Messages, err)
 					}
 				})

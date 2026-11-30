@@ -72,3 +72,11 @@ func TestToolCallConversionNilStaysNil(t *testing.T) {
 		t.Errorf("got %+v, want nil", got)
 	}
 }
+
+func TestTranscriptConversionPreservesSupersedeTurnID(t *testing.T) {
+	t.Parallel()
+	msgs := toComputeMessages([]memory.TranscriptMessage{{TurnID: "tg-7", Role: "user", Content: "corrected"}})
+	if len(msgs) != 1 || msgs[0].TurnID != "tg-7" {
+		t.Fatalf("turn identity lost: %+v", msgs)
+	}
+}

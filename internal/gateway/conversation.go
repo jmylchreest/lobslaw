@@ -51,6 +51,7 @@ type SessionStore interface {
 	// absent conversation returns an empty transcript and no error.
 	LoadTranscript(ctx context.Context, ref SessionRef, n int) (Transcript, error)
 	Append(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message) error
+	Supersede(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message) error
 	Forget(ctx context.Context, ref SessionRef) error
 }
 
@@ -143,14 +144,35 @@ func (c *conversationLog) Load(ctx context.Context, ref SessionRef) Transcript {
 // history is bad, but failing a turn the agent already completed —
 // after tools ran and the user got a reply — is worse.
 func (c *conversationLog) Append(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message) {
+	c.appendTurn(ctx, ref, turnID, msgs, false)
+}
+
+func (c *conversationLog) Supersede(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message) {
+	c.appendTurn(ctx, ref, turnID, msgs, true)
+}
+
+func (c *conversationLog) appendTurn(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message, supersede bool) {
 	if len(msgs) == 0 {
 		return
+	}
+	msgs = append([]turn.Message(nil), msgs...)
+	for i := range msgs {
+		msgs[i].TurnID = turnID
+	}
+	if supersede {
+		prior := withoutTurn(c.cache.Load(cacheKey(ref)), turnID)
+		c.cache.Forget(cacheKey(ref))
+		c.cache.Append(cacheKey(ref), prior...)
 	}
 	c.cache.Append(cacheKey(ref), msgs...)
 	if c.durable == nil {
 		return
 	}
-	if err := c.durable.Append(ctx, ref, turnID, msgs); err != nil {
+	appendTurn := c.durable.Append
+	if supersede {
+		appendTurn = c.durable.Supersede
+	}
+	if err := appendTurn(ctx, ref, turnID, msgs); err != nil {
 		if errors.Is(err, ErrSessionUnavailable) {
 			c.log.Debug("session: not persisted (node is not the raft leader); in-memory history retained",
 				"channel", ref.Channel, "channel_id", ref.ChannelID, "turn_id", turnID)
@@ -312,5 +334,15 @@ func newTurnMessages(all []turn.Message, turnStart int) []turn.Message {
 	}
 	out := make([]turn.Message, len(all)-turnStart)
 	copy(out, all[turnStart:])
+	return out
+}
+
+func withoutTurn(msgs []turn.Message, turnID string) []turn.Message {
+	out := make([]turn.Message, 0, len(msgs))
+	for _, msg := range msgs {
+		if msg.TurnID != turnID {
+			out = append(out, msg)
+		}
+	}
 	return out
 }

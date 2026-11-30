@@ -308,3 +308,14 @@ func TestConversationCacheHonoursConfiguredSize(t *testing.T) {
 		t.Errorf("cache held %d messages, want the configured 2", len(got))
 	}
 }
+
+func (f *fakeSessionStore) Supersede(_ context.Context, ref SessionRef, turnID string, msgs []compute.Message) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.appendErr != nil {
+		return f.appendErr
+	}
+	key := cacheKey(ref)
+	f.msgs[key] = append(withoutTurn(f.msgs[key], turnID), msgs...)
+	return nil
+}
