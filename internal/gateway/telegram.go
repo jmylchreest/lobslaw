@@ -1021,13 +1021,16 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 		}
 		defer callbackLease.Release()
 	}
-	if p, err := h.cfg.Prompts.Get(promptID); err == nil && p.Decision != PromptPending {
-		h.answerCallback(q, resolveFailureReply(ErrPromptResolved))
-		return
-	}
-	if p, err := h.cfg.Prompts.Get(promptID); err == nil && (strings.HasPrefix(p.Action, "learned:") || p.Action == "calendar:ui") {
-		h.answerCallback(q, "Use the skill review buttons or reopen /learned.")
-		return
+	// Read again after the gate: the prompt may have changed while this tap waited.
+	if p, err := h.cfg.Prompts.Get(promptID); err == nil {
+		if p.Decision != PromptPending {
+			h.answerCallback(q, resolveFailureReply(ErrPromptResolved))
+			return
+		}
+		if strings.HasPrefix(p.Action, "learned:") || p.Action == "calendar:ui" {
+			h.answerCallback(q, "Use the skill review buttons or reopen /learned.")
+			return
+		}
 	}
 
 	// Whatever the verb, this prompt is finished after this tap, so its
@@ -1137,13 +1140,9 @@ func (h *TelegramHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 	}
 	defer lease.Release()
 
-	// A queued approval must not revive work an edit superseded while it waited for admission.
-	if h.cfg.Prompts != nil {
-		current, err := h.cfg.Prompts.Get(p.ID)
-		if err != nil || current.Decision != PromptApproved {
-			h.log.Debug("telegram: stale continuation refused", "prompt_id", p.ID, "err", err)
-			return
-		}
+	if !approvalCurrent(h.cfg.Prompts, p.ID) {
+		h.log.Debug("telegram: stale continuation refused", "prompt_id", p.ID)
+		return
 	}
 
 	// Tools stay nil: fillDefaults populates them from the resuming

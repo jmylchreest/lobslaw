@@ -161,11 +161,10 @@ func (c *conversationLog) appendTurn(ctx context.Context, ref SessionRef, turnID
 		msgs[i].TurnID = turnID
 	}
 	if supersede {
-		prior := withoutTurn(c.cache.Load(cacheKey(ref)), turnID)
-		c.cache.Forget(cacheKey(ref))
-		c.cache.Append(cacheKey(ref), prior...)
+		c.cache.Replace(cacheKey(ref), turnID, msgs)
+	} else {
+		c.cache.Append(cacheKey(ref), msgs...)
 	}
-	c.cache.Append(cacheKey(ref), msgs...)
 	if c.durable == nil {
 		return
 	}
@@ -283,6 +282,20 @@ func (h *chatHistory) Append(key string, msgs ...turn.Message) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.appendLocked(key, msgs)
+}
+
+// Replace swaps a turn's messages for msgs under one lock, so no reader sees the turn missing.
+func (h *chatHistory) Replace(key, turnID string, msgs []turn.Message) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if b, ok := h.buckets[key]; ok {
+		b.messages = withoutTurn(b.messages, turnID)
+	}
+	h.appendLocked(key, msgs)
+}
+
+func (h *chatHistory) appendLocked(key string, msgs []turn.Message) {
 	b, ok := h.buckets[key]
 	if !ok {
 		b = &historyBucket{}

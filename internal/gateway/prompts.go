@@ -361,6 +361,15 @@ func (r *PromptRegistry) Reap() int {
 // must hold r.mu. No-ops when the prompt is already past Pending
 // (first writer wins). Name reflects the contract: caller holds
 // the lock, not "grab the lock".
+// approvalCurrent rechecks an approval after admission, so a resume never revives a turn superseded meanwhile.
+func approvalCurrent(reg Prompts, id string) bool {
+	if reg == nil {
+		return true
+	}
+	p, err := reg.Get(id)
+	return err == nil && p.Decision == PromptApproved
+}
+
 func (r *PromptRegistry) transitionLocked(p *Prompt, decision PromptDecision) {
 	if p.Decision != PromptPending {
 		return
@@ -387,6 +396,7 @@ func (r *PromptRegistry) ExpireTurn(channel, sessionID, turnID string) error {
 			continue
 		}
 		r.transitionLocked(p, PromptTimedOut)
+		// Approval already closed resolved, so waiters return at once and now read TimedOut.
 		if p.Decision == PromptApproved {
 			p.Decision = PromptTimedOut
 		}
