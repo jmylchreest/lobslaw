@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -463,6 +464,30 @@ func (t FileTarget) WriteFile(data []byte, perm os.FileMode) error {
 		return os.WriteFile(t.Path, data, perm)
 	}
 	return t.escape(t.root.WriteFile(t.rel, data, perm))
+}
+
+// Stat stats the target, refusing a symlink that leads out of its mount.
+func (t FileTarget) Stat() (os.FileInfo, error) {
+	if t.root == nil {
+		return os.Stat(t.Path)
+	}
+	fi, err := t.root.Stat(t.rel)
+	return fi, t.escape(err)
+}
+
+// ReadDir lists the target directory sorted by name, as os.ReadDir does, without leaving its mount.
+func (t FileTarget) ReadDir() ([]os.DirEntry, error) {
+	if t.root == nil {
+		return os.ReadDir(t.Path)
+	}
+	f, err := t.root.Open(t.rel)
+	if err != nil {
+		return nil, t.escape(err)
+	}
+	defer func() { _ = f.Close() }()
+	entries, err := f.ReadDir(-1)
+	slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	return entries, err
 }
 
 // escape turns os.Root's refusal (an unexported error) into ErrPathEscape; any other error is unchanged.

@@ -416,3 +416,31 @@ func TestMountRootUnopenableAtRegistrationFailsClosed(t *testing.T) {
 		t.Fatalf("re-registering did not retry the open: %v", err)
 	}
 }
+
+// list_files lists through the mount handle too, so a symlinked directory cannot list names outside the mount.
+func TestListFilesStaysInsideTheMount(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	for _, dir := range []string{outside, filepath.Join(root, "real")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "name.txt"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "out")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real", filepath.Join(root, "in")); err != nil {
+		t.Fatal(err)
+	}
+	withMounts(t, map[string]string{"workspace": root})
+	out, _, err := listFilesBuiltin(t.Context(), map[string]string{"path": "workspace/out"})
+	if err != nil || !strings.Contains(string(out), "path_escape") {
+		t.Fatalf("listing a symlink out of the mount = %s, %v; want path_escape", out, err)
+	}
+	out, _, err = listFilesBuiltin(t.Context(), map[string]string{"path": "workspace/in"})
+	if err != nil || !strings.Contains(string(out), "name.txt") {
+		t.Fatalf("listing a symlink inside the mount = %s, %v; want its entries", out, err)
+	}
+}
