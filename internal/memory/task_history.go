@@ -48,7 +48,7 @@ func (s *Store) updateTaskHistory(tx *bolt.Tx, id string, raw []byte) error {
 		return fmt.Errorf("missing task history index")
 	}
 	if sealed := tx.Bucket([]byte(BucketTaskApprovals)).Get([]byte(id)); sealed != nil {
-		previous, err := s.cipher.OpenTo(nil, sealed)
+		previous, err := s.openStored(nil, sealed)
 		if err != nil {
 			return fmt.Errorf("decrypt previous task history: %w", err)
 		}
@@ -90,7 +90,7 @@ func (s *Store) rebuildTaskHistory(tx *bolt.Tx) error {
 	}
 	var buf []byte
 	return tx.Bucket([]byte(BucketTaskApprovals)).ForEach(func(id, sealed []byte) error {
-		raw, err := s.cipher.OpenTo(buf, sealed)
+		raw, err := s.openStored(buf, sealed)
 		if err != nil {
 			return fmt.Errorf("decrypt task %s: %w", id, err)
 		}
@@ -148,7 +148,7 @@ func (s *Store) CoordinatorTaskHistory(owner, actor string) ([]*pb.TaskApprovalR
 				break
 			}
 			size += len(sealed)
-			raw, err := s.cipher.OpenTo(nil, sealed)
+			raw, err := s.openStored(nil, sealed)
 			if err != nil {
 				return fmt.Errorf("decrypt task history: %w", err)
 			}

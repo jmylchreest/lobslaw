@@ -36,7 +36,16 @@ func (f *FSM) Failure() error {
 
 // halt runs under f.mu. Never wait for Raft shutdown from its apply goroutine.
 func (f *FSM) halt(index uint64, cause error) error {
-	err := fmt.Errorf("%w at index %d: %w; upgrade or repair the node before restarting", ErrFSMUnsupported, index, cause)
+	return f.haltWith(fmt.Errorf("%w at index %d: %w; upgrade or repair the node before restarting", ErrFSMUnsupported, index, cause))
+}
+
+// haltStorage stops application at an entry that could not be stored; the checkpoint stays behind it.
+func (f *FSM) haltStorage(index uint64, cause error) error {
+	return f.haltWith(fmt.Errorf("memory FSM could not store committed entry at index %d: %w; fix the storage and restart the node", index, cause))
+}
+
+// haltWith records the terminal error and signals Failed; every halt reason goes through it.
+func (f *FSM) haltWith(err error) error {
 	f.failure.Store(&fsmFailure{err: err})
 	close(f.failed)
 	return err

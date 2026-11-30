@@ -252,8 +252,8 @@ func TestFSMSessionBatchReplay(t *testing.T) {
 		if result := f.Apply(log); result != nil {
 			t.Fatal(result)
 		}
-		if commits := storeTransactionID(t, s) - before; commits != 2 {
-			t.Errorf("apply committed %d transactions, want batch plus last-applied marker", commits)
+		if commits := storeTransactionID(t, s) - before; commits != 1 {
+			t.Errorf("apply committed %d transactions, want the batch and its last-applied marker in one", commits)
 		}
 	}
 	before := storeTransactionID(t, s)

@@ -15,7 +15,7 @@ func (f *FSM) applyShareBatch(batch *lobslawv1.ShareBatch) error {
 	if batch == nil || batch.ExpectedState == "" || proto.Size(batch) > maxShareBatchBytes {
 		return errors.New("sharing: invalid transaction")
 	}
-	err := f.store.loadDB().Update(func(tx *bolt.Tx) error {
+	err := f.update(func(tx *bolt.Tx) error {
 		snap, err := shareSnapshotTx(f.store, tx)
 		if err != nil {
 			return err

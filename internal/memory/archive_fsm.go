@@ -25,10 +25,10 @@ func (f *FSM) applyArchiveBatch(batch *lobslawv1.ArchiveBatch) error {
 	}
 	key := batch.ImportId + "/" + batch.BatchId
 	touched := make(map[string]bool)
-	err := f.store.loadDB().Update(func(tx *bolt.Tx) error {
+	err := f.update(func(tx *bolt.Tx) error {
 		journal := tx.Bucket([]byte(BucketArchiveImports))
 		if existing := journal.Get([]byte(key)); existing != nil {
-			raw, err := f.store.cipher.OpenTo(nil, existing)
+			raw, err := f.store.openStored(nil, existing)
 			if err != nil {
 				return err
 			}
@@ -105,7 +105,7 @@ func (f *FSM) applyArchiveMutation(tx *bolt.Tx, mutation *lobslawv1.ArchiveMutat
 		if existing == nil {
 			return "", errors.New("archive dependency disappeared; re-plan import")
 		}
-		raw, err := f.store.cipher.OpenTo(nil, existing)
+		raw, err := f.store.openStored(nil, existing)
 		if err != nil {
 			return "", err
 		}
@@ -119,7 +119,7 @@ func (f *FSM) applyArchiveMutation(tx *bolt.Tx, mutation *lobslawv1.ArchiveMutat
 	}
 	previous := proto.Clone(kind.message)
 	if existing != nil {
-		raw, err := f.store.cipher.OpenTo(nil, existing)
+		raw, err := f.store.openStored(nil, existing)
 		if err != nil {
 			return "", err
 		}
@@ -218,7 +218,7 @@ func (f *FSM) checkArchiveMapping(tx *bolt.Tx, msg proto.Message, expected strin
 		if sealed == nil {
 			return errors.New("mapped destination disappeared; re-plan import")
 		}
-		raw, err := f.store.cipher.OpenTo(nil, sealed)
+		raw, err := f.store.openStored(nil, sealed)
 		if err != nil {
 			return err
 		}

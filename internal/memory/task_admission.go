@@ -109,6 +109,9 @@ func (f *FSM) applyTaskAdmission(a *pb.TaskAdmission) error {
 		return errors.New("task admission identity mismatch")
 	}
 	bot, err := NewBotService(nil, f.store).Get(context.Background(), item.Recipient)
+	if errors.Is(err, ErrStorage) {
+		return err
+	}
 	if err != nil || !bot.GetEnabled() || bot.GetOwner() != task.Owner {
 		return errors.New("task recipient unavailable or ownership changed")
 	}
@@ -116,10 +119,13 @@ func (f *FSM) applyTaskAdmission(a *pb.TaskAdmission) error {
 		return errors.New("task actor is not a coordinator")
 	}
 	if _, err := f.store.Get(BucketTaskApprovals, task.Id); !errors.Is(err, types.ErrNotFound) {
-		return ErrClaimConflict
+		return orStorage(err, ErrClaimConflict)
 	}
 	key := inboxKey(item.Recipient, item.Id)
 	raw, err := f.store.Get(BucketBotInbox, key)
+	if errors.Is(err, ErrStorage) {
+		return err
+	}
 	if a.ExpectedRevision == 0 {
 		if !errors.Is(err, types.ErrNotFound) {
 			return ErrClaimConflict
@@ -158,7 +164,7 @@ func (f *FSM) putTaskAdmission(task *pb.TaskApprovalRecord, item *pb.BotInboxIte
 			return err
 		}
 	}
-	return f.store.loadDB().Update(func(tx *bolt.Tx) error {
+	return f.update(func(tx *bolt.Tx) error {
 		raw, err := proto.Marshal(task)
 		if err != nil {
 			return err
