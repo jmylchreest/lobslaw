@@ -157,17 +157,7 @@ func TestStorageFailureHaltsWithoutAdvancing(t *testing.T) {
 	if err, ok := fsm.Apply(&raft.Log{Index: 1, Data: put("first")}).(error); ok && err != nil {
 		t.Fatal(err)
 	}
-	// Reopen over a read-only file: reads work but every commit fails to write, as on a full or failed disk.
-	if err := store.loadDB().Close(); err != nil {
-		t.Fatal(err)
-	}
-	full, err := bolt.Open(store.path, 0o600, &bolt.Options{OpenFile: func(name string, _ int, perm os.FileMode) (*os.File, error) {
-		return os.OpenFile(name, os.O_RDONLY, perm)
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	store.db.Store(full)
+	full := failDisk(t, store)
 	big := put("second")
 	if err, ok := fsm.Apply(&raft.Log{Index: 2, Data: big}).(error); !ok || !errors.Is(err, ErrStorage) {
 		t.Fatalf("apply on failed storage = %v; want ErrStorage", err)
@@ -398,5 +388,42 @@ func TestDamagedAppliedIndexHaltsBeforeReplay(t *testing.T) {
 				t.Fatalf("replay over a damaged index committed %d transactions", commits)
 			}
 		})
+	}
+}
+
+// failDisk reopens the store over a read-only file: reads work but every commit fails, as on a full or failed disk.
+func failDisk(t *testing.T, store *Store) *bolt.DB {
+	t.Helper()
+	if err := store.loadDB().Close(); err != nil {
+		t.Fatal(err)
+	}
+	full, err := bolt.Open(store.path, 0o600, &bolt.Options{OpenFile: func(name string, _ int, perm os.FileMode) (*os.File, error) {
+		return os.OpenFile(name, os.O_RDONLY, perm)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.db.Store(full)
+	return full
+}
+
+// Codex pre-review on #508: an entry that writes nothing still halts when the disk refuses its checkpoint.
+func TestRefusedCheckpointForANoWriteEntryHalts(t *testing.T) {
+	store := replayStore(t)
+	fsm := NewFSM(store)
+	put := mustMarshalEntry(t, &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_PUT, Id: "c", Payload: &lobslawv1.LogEntry_Commitment{Commitment: &lobslawv1.AgentCommitment{Id: "c"}}})
+	if err, ok := fsm.Apply(&raft.Log{Index: 1, Data: put}).(error); ok && err != nil {
+		t.Fatal(err)
+	}
+	full := failDisk(t, store)
+	defer func() { _ = full.Close() }()
+	wrongRevision := uint64(999)
+	claim := mustMarshalEntry(t, &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_CLAIM, Id: "c", ExpectedRevision: &wrongRevision, Payload: &lobslawv1.LogEntry_Commitment{Commitment: &lobslawv1.AgentCommitment{Id: "c"}}})
+	err, _ := fsm.Apply(&raft.Log{Index: 2, Data: claim}).(error)
+	if !errors.Is(err, ErrStorage) || fsm.Failure() == nil {
+		t.Fatalf("rejected claim on a refusing disk = %v, failure %v; want an ErrStorage halt", err, fsm.Failure())
+	}
+	if got := storedLastApplied(t, store); got != 1 {
+		t.Fatalf("stored applied index = %d, want 1", got)
 	}
 }

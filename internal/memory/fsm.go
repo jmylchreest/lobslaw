@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -208,14 +209,8 @@ func (f *FSM) Apply(l *raft.Log) any {
 	// build a raft.Log by hand, and those must always apply — a guard
 	// that swallowed them would turn the FSM into a silent no-op for
 	// every caller that is not raft itself.
-	if l.Index != 0 {
-		applied, err := f.loadLastApplied()
-		if err != nil {
-			return f.haltStorage(l.Index, err)
-		}
-		if l.Index <= applied {
-			return nil
-		}
+	if done, err := f.alreadyApplied(l.Index); done || err != nil {
+		return err
 	}
 
 	var entry lobslawv1.LogEntry
@@ -228,8 +223,7 @@ func (f *FSM) Apply(l *raft.Log) any {
 	if c := entry.GetUpgrade(); c != nil {
 		if err := f.store.applyUpgrade(c, l.Index); err != nil {
 			if errors.Is(err, ErrUpgradeConflict) {
-				f.setLastApplied(l.Index)
-				return err
+				return cmp.Or(f.advanceOrHalt(l.Index), err)
 			}
 			return f.halt(l.Index, err)
 		}
@@ -267,7 +261,9 @@ func (f *FSM) Apply(l *raft.Log) any {
 		return f.haltStorage(l.Index, err)
 	}
 	if l.Index != 0 && !f.applyWrote {
-		f.setLastApplied(l.Index)
+		if err := f.advanceOrHalt(l.Index); err != nil {
+			return err
+		}
 	}
 
 	// Fire change hooks if the touched bucket is one a subsystem
@@ -1081,17 +1077,37 @@ func (f *FSM) loadLastApplied() (uint64, error) {
 	return f.lastAppliedIdx, nil
 }
 
-func (f *FSM) setLastApplied(idx uint64) {
+// alreadyApplied reports a raft entry at or below the stored index; an unreadable index halts.
+func (f *FSM) alreadyApplied(idx uint64) (bool, error) {
+	if idx == 0 {
+		return false, nil
+	}
+	applied, err := f.loadLastApplied()
+	if err != nil {
+		return false, f.haltStorage(idx, err)
+	}
+	return idx <= applied, nil
+}
+
+// advanceOrHalt stores the index for an entry that wrote nothing, halting if the disk refuses it.
+func (f *FSM) advanceOrHalt(idx uint64) error {
+	if err := f.setLastApplied(idx); err != nil {
+		return f.haltStorage(idx, err)
+	}
+	return nil
+}
+
+func (f *FSM) setLastApplied(idx uint64) error {
 	var buf [8]byte
 	binary.BigEndian.PutUint64(buf[:], idx)
-	if err := f.store.Put(BucketRaftMeta, KeyLastAppliedIndex, buf[:]); err != nil {
-		// Not fatal: the cost is replaying this entry once more on the
-		// next boot, which is what happened before this existed.
-		// Failing the apply would be worse — the entry IS committed.
-		// Only entries that wrote nothing reach here, so that replay changes nothing.
-		return
+	// Only entries that wrote nothing reach here; a disk that refuses even this halts, like any other refused write.
+	if err := f.store.update(func(tx *bolt.Tx) error {
+		return (&StoreBatch{store: f.store, tx: tx}).Put(BucketRaftMeta, KeyLastAppliedIndex, buf[:])
+	}); err != nil {
+		return err
 	}
 	f.cacheLastApplied(idx)
+	return nil
 }
 
 func (f *FSM) cacheLastApplied(idx uint64) {
