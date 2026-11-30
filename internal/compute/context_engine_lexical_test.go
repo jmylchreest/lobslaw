@@ -3,8 +3,10 @@ package compute
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -12,6 +14,26 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
+
+// #469: lexical recall must rank its overfetched window before cutting, or decay cannot change what is kept.
+func TestLexicalRecallRanksBeforeCutting(t *testing.T) {
+	t.Parallel()
+	store := newMemoryStoreForTest(t)
+	old := timestamppb.New(time.Now().AddDate(-2, 0, 0))
+	for _, id := range []string{"old1", "old2", "old3"} {
+		seedEpisodic(t, store, &lobslawv1.EpisodicRecord{
+			Id: id, Event: "sourdough starter feeding schedule " + id, Importance: 5, Timestamp: old,
+			Owner: "user:alice", Visibility: lobslawv1.Visibility_VISIBILITY_PRIVATE,
+		})
+	}
+	seedEpisodicOnly(t, store, "fresh", "the sourdough starter moved to the fridge", nil)
+
+	e := NewContextEngine(ContextEngineConfig{Store: store, MaxRecall: 3})
+	got := e.Assemble(operatorTurn(t.Context()), "sourdough starter feeding")
+	if !slices.Contains(got.RecallIDs, "fresh") {
+		t.Errorf("fresh partial match (0.67) lost to decayed full matches (0.5): recalled %v", got.RecallIDs)
+	}
+}
 
 // PASSIVE RECALL ON A NODE WITH NO EMBEDDER.
 //

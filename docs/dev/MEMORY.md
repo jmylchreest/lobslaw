@@ -240,6 +240,8 @@ blocks        := take(ranked, MaxRecall, MaxRecallTokens) // count AND size; tig
 systemPrompt  := promptgen.WrapContext(blocks)           // <untrusted>, per block
 ```
 
+Both paths collect `MaxRecall × 2` candidates and rank them before the count is cut (#469).
+
 No LLM rerank stage — see Reranker above. Both bounds are applied at
 assembly rather than by the retrieval strategies, so neither depends on
 a strategy having remembered to enforce it.

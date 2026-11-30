@@ -1251,6 +1251,7 @@ Where the build departs from the proposal below:
   and is resumed in Telegram or Slack; recording scheduled turns routinely is a follow-up.
 - **Passive recall gets decay and MMR, not fusion.** Fusing there would add a full episodic scan to
   every turn, and R20e's rule stands: a floored semantic answer must not fall through to lexical.
+  Both recall paths now rank `MaxRecall × 2` candidates before cutting to `MaxRecall` (#469).
 
 ### Proposal
 

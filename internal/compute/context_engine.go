@@ -300,9 +300,9 @@ func (e *ContextEngine) assemble(entries []recallEntry, strategy string) Context
 		// record over budget is still admitted when nothing has been
 		// taken yet: recalling one long memory beats recalling none
 		// and leaving the turn to guess.
-		// Both bounds here, so neither depends on a strategy having
-		// applied it. The strategies limit their own hits for
-		// efficiency; this is what guarantees the invariant.
+		// Both bounds here, so neither depends on a caller having
+		// applied it. The strategies over-fetch and rank cuts to
+		// maxRecall; this is what guarantees the invariant.
 		if len(blocks) >= e.maxRecall {
 			break
 		}
@@ -613,14 +613,16 @@ func (e *ContextEngine) lexicalRecall(ctx context.Context, audience memory.Audie
 		// contain that word and presenting it as relevant context.
 		return nil
 	}
-	// Over-fetch for the same reason the vector path does: the
-	// quarantine filter below can empty out an otherwise full page.
-	hits, err := memory.LexicalSearch(ctx, e.store, terms, e.maxRecall*recallOverfetchFactor, audience, "")
+	// Over-fetch as the vector path does: the quarantine filter below can
+	// empty out a full page, and rank needs alternatives so decay can change
+	// what is kept (#469). rank applies the count.
+	candidates := e.maxRecall * recallOverfetchFactor
+	hits, err := memory.LexicalSearch(ctx, e.store, terms, candidates, audience, "")
 	if err != nil {
 		e.log.Warn("context-engine: lexical recall failed", "err", err)
 		return nil
 	}
-	entries := make([]recallEntry, 0, e.maxRecall)
+	entries := make([]recallEntry, 0, candidates)
 	for _, h := range hits {
 		if e.quarantined(h.Record) {
 			continue
@@ -635,9 +637,6 @@ func (e *ContextEngine) lexicalRecall(ctx context.Context, audience memory.Audie
 			rec:   h.Record,
 			score: score,
 		})
-		if len(entries) >= e.maxRecall {
-			break
-		}
 	}
 	return entries
 }
