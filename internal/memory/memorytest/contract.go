@@ -2,6 +2,8 @@
 package memorytest
 
 import (
+	"context"
+	"fmt"
 	"testing"
 
 	"github.com/hashicorp/raft"
@@ -34,6 +36,27 @@ func ActivateTeams(t testing.TB, store *memory.Store) {
 	}
 	if err := store.Delete(memory.BucketRaftMeta, memory.KeyLastAppliedIndex); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// ActivateContracts walks a running cluster through each contract up to target, as an operator would.
+func ActivateContracts(t testing.TB, node *memory.RaftNode, target uint32) {
+	t.Helper()
+	for {
+		state, err := node.FSM().Store().ContractState()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state.Active >= target {
+			return
+		}
+		next := state.Active + 1
+		for _, action := range []string{"prepare", "finalize"} {
+			req := &pb.ChangeUpgradeRequest{Action: action, TransitionId: fmt.Sprintf("fixture-%d", next), Target: next, ExpectedEpoch: state.Epoch}
+			if _, err := node.ChangeUpgrade(context.Background(), req); err != nil {
+				t.Fatalf("activate contract %d: %v", next, err)
+			}
+		}
 	}
 }
 

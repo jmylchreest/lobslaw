@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -175,7 +176,36 @@ func (n *Node) deliverGeneration(ctx context.Context, c *lobslawv1.AgentCommitme
 // the handler: the artifact is already saved, and returning an error
 // would only re-run a poll that has nothing left to do.
 func (n *Node) notifyGeneration(ctx context.Context, c *lobslawv1.AgentCommitment, body string) {
-	ch, id := c.Params[paramOrigChannel], c.Params[paramOrigChatID]
+	_ = n.notifyCommitment(ctx, c, c.Params[paramOrigChannel], c.Params[paramOrigChatID], "generation", body)
+}
+
+// errUndelivered is a notification no channel accepted.
+var errUndelivered = errors.New("no channel could deliver the notification")
+
+// originNotifier is notifyCommitment's fallback to the originating chat.
+func (n *Node) originNotifier() *researchNotifyAdapter {
+	return &researchNotifyAdapter{tg: n.telegramHandler, log: n.log}
+}
+
+// commitmentReachable checks notifyCommitment's two routes, the notify service then the originating chat, without sending.
+func (n *Node) commitmentReachable(ctx context.Context, user, ch, id string) error {
+	var routed error
+	if n.notifySvc != nil && user != "" {
+		if routed = n.notifySvc.Reachable(ctx, notify.Notification{UserID: user, OriginatorChannel: ch, OriginatorID: id, FallbackToBound: true}); routed == nil {
+			return nil
+		}
+	}
+	if n.originNotifier().canDeliver(ch, id) {
+		return nil
+	}
+	if routed != nil {
+		return fmt.Errorf("%w: %w", errUndelivered, routed)
+	}
+	return errUndelivered
+}
+
+// notifyCommitment tells a commitment's owner something via their bound channels, else its originating chat.
+func (n *Node) notifyCommitment(ctx context.Context, c *lobslawv1.AgentCommitment, ch, id, reason, body string) error {
 	// NOT gated on the originating channel. Notify resolves a person's
 	// bound channels by user id, so it can deliver to someone whose
 	// turn arrived somewhere that cannot be dialled back — which is
@@ -196,26 +226,31 @@ func (n *Node) notifyGeneration(ctx context.Context, c *lobslawv1.AgentCommitmen
 				Body:              body,
 				OriginatorChannel: ch,
 				OriginatorID:      id,
-				Reason:            "generation",
+				Reason:            reason,
+				// The recipient is the commitment's recorded owner, never a model-chosen user_id.
+				FallbackToBound: true,
 			})
 			if err == nil {
-				return
+				return nil
 			}
 			// Not fatal: the originator path below still covers a
 			// Telegram turn whose user has no bound preferences.
-			n.log.Warn("generation: notify service delivery failed; trying the originating channel",
-				"commitment", c.Id, "user", user, "err", err)
+			n.log.Warn("commitment: notify service delivery failed; trying the originating channel",
+				"reason", reason, "commitment", c.Id, "user", user, "err", err)
 		}
 	}
-	if ch == "" || id == "" {
-		n.log.Info("generation: nowhere to deliver the result; it is saved but nobody was told",
-			"commitment", c.Id, "user", c.CreatedFor, "body", body)
-		return
+	notifier := n.originNotifier()
+	// The body can carry model-written text, so only its size is logged.
+	if !notifier.canDeliver(ch, id) {
+		n.log.Info("commitment: nowhere to deliver a notification; nobody was told",
+			"reason", reason, "commitment", c.Id, "user", c.CreatedFor, "body_bytes", len(body))
+		return errUndelivered
 	}
-	notifier := &researchNotifyAdapter{tg: n.telegramHandler, log: n.log}
 	if err := notifier.Notify(ctx, ch, id, body); err != nil {
-		n.log.Warn("generation: notify failed", "commitment", c.Id, "err", err)
+		n.log.Warn("commitment: notify failed", "reason", reason, "commitment", c.Id, "err", err)
+		return fmt.Errorf("%w: %w", errUndelivered, err)
 	}
+	return nil
 }
 
 // jobDriver looks up the driver that minted a handle. A handle is

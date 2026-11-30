@@ -10,36 +10,71 @@ var teamBuckets = []string{BucketBots, BucketGroups, BucketBotInbox, bucketTaskH
 
 func isTeamBucket(name string) bool { return slices.Contains(teamBuckets, name) }
 
-// These fields change execution semantics, not just presentation. Older
-// runners must never receive a continuation with restrictions they ignore.
-func usesContract2Fields(message protoreflect.Message) bool {
-	found := false
+// Data contracts that introduced persisted features.
+const (
+	contractTeams       uint32 = 2
+	contractEmbedOutbox uint32 = 3
+	contractWatchState  uint32 = 4
+)
+
+// contractFeatures names what each contract admits, for refusals.
+var contractFeatures = map[uint32]string{
+	contractTeams:      "task/bot execution metadata",
+	contractWatchState: "watch state",
+}
+
+// fieldContract is the contract that introduced a field. These change
+// behaviour, not presentation: an older runner would silently ignore them.
+func fieldContract(field protoreflect.FieldDescriptor) uint32 {
+	number := field.Number()
+	switch field.ContainingMessage().Name() {
+	case "Continuation":
+		if number >= 14 && number <= 17 {
+			return contractTeams
+		}
+	case "SessionMessage":
+		if number == 10 {
+			return contractTeams
+		}
+	case "TaskApprovalRecord":
+		if number >= 101 && number <= 106 {
+			return contractTeams
+		}
+	case "AgentCommitment":
+		if number == 14 {
+			return contractWatchState
+		}
+	}
+	return 1
+}
+
+// fieldAbove returns the contract of a set field, at any depth, newer than active; 0 when there is none.
+func fieldAbove(message protoreflect.Message, active uint32) uint32 {
+	var found uint32
 	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
-		name := string(message.Descriptor().Name())
-		number := field.Number()
-		if (name == "Continuation" && number >= 14 && number <= 17) || (name == "SessionMessage" && number == 10) || (name == "TaskApprovalRecord" && number >= 101 && number <= 106) {
-			found = true
+		if c := fieldContract(field); c > active {
+			found = c
 			return false
 		}
 		switch {
 		case field.IsMap():
 			if field.MapValue().Kind() == protoreflect.MessageKind {
 				value.Map().Range(func(_ protoreflect.MapKey, v protoreflect.Value) bool {
-					found = usesContract2Fields(v.Message())
-					return !found
+					found = fieldAbove(v.Message(), active)
+					return found == 0
 				})
 			}
 		case field.IsList():
 			if field.Kind() == protoreflect.MessageKind {
 				list := value.List()
-				for i := 0; i < list.Len() && !found; i++ {
-					found = usesContract2Fields(list.Get(i).Message())
+				for i := 0; i < list.Len() && found == 0; i++ {
+					found = fieldAbove(list.Get(i).Message(), active)
 				}
 			}
 		case field.Kind() == protoreflect.MessageKind:
-			found = usesContract2Fields(value.Message())
+			found = fieldAbove(value.Message(), active)
 		}
-		return !found
+		return found == 0
 	})
 	return found
 }

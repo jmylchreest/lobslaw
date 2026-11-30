@@ -30,7 +30,7 @@ func TestConsoleCredentialToolNeverExposedOrDispatched(t *testing.T) {
 			}
 			dispatcher := &fakeSkillDispatcher{known: map[string]struct{}{retiredConsoleCodeTool: {}}, response: &SkillInvokeResult{Stdout: []byte("credential")}}
 			a := &Agent{cfg: AgentConfig{Skills: dispatcher}}
-			if len(visibleTaskTools(ctx, req)) != 0 {
+			if len(a.visibleTaskTools(ctx, req)) != 0 {
 				t.Fatal("credential tool exposed to model")
 			}
 			if len(a.visibleSkills(ctx, req, []promptgen.SkillInfo{{Name: retiredConsoleCodeTool}})) != 0 {

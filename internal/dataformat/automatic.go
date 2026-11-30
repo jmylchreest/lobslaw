@@ -8,7 +8,7 @@ import (
 
 // AutomaticTargets is a reviewed transition catalogue, not a range of readable
 // formats. Add a transition only with migration, mixed-binary and runtime tests.
-func AutomaticTargets() []uint32 { return []uint32{2, 3} }
+func AutomaticTargets() []uint32 { return []uint32{2, 3, 4} }
 
 const automaticPrefix = "auto-contract-v1-"
 

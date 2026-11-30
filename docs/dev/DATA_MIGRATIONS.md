@@ -26,7 +26,7 @@ pre-upgrade source using its original binary and keys instead.
   index rebuild. It validates retained logs/snapshots under the existing DB locks
   and durably retains a private core-data image before migrating populated legacy
   state. Missing state with retained artifacts is checked before creation.
-  A node already on a versioned contract (2, or 3 with the embedding outbox)
+  A node already on a versioned contract (2, 3 with the embedding outbox, or 4)
   restarts with no migration and no backup; state whose buckets exceed its
   contract, such as an outbox below 3, is refused before anything is written.
 - `memory.MigrateData`: validates the source, builds and validates a private copy,
@@ -42,7 +42,7 @@ pre-upgrade source using its original binary and keys instead.
 
 | Surface | Current | Historical handling |
 |---|---|---|
-| State database / physical snapshot | 3 (embedding outbox) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
+| State database / physical snapshot | 4 (watch state) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
 | Raft command envelope | 1 | Explicit historical profile for colliding fields; additive version on new proposals |
 | Physical directory manifest | 1 | Missing manifest allowed only when historical interpretation is unambiguous or explicitly selected |
 | Portable knowledge archive | 2 | Schema 1 upgrades without inventing SourceID; owner/source mappings remain explicit |
@@ -54,11 +54,15 @@ and recovery validate ciphertext before publication.
 
 Rolling-capable binaries retain the replicated active contract during binary
 rollout. The readable state/protocol pairs are 1 / `lobslaw-data-v1-main`,
-2 / `lobslaw-data-v2-teams` and 3 / `lobslaw-data-v3-embed-outbox`. The ordered
-migration registry is 0 → 1 → 2 → 3, but opening or migrating a contract-2 directory
-does not activate 3. Only an already-contract-3 historical directory takes that
-migration step. Online activation creates the outbox and commits its one-shot
-backfill with the contract and watermark; see [ROLLING_UPGRADES.md](ROLLING_UPGRADES.md).
+2 / `lobslaw-data-v2-teams`, 3 / `lobslaw-data-v3-embed-outbox` and
+4 / `lobslaw-data-v4-watch`. The ordered migration registry is 0 → 1 → 2 → 3 → 4,
+but opening or migrating a contract-2 directory does not activate 3. Only an
+already-contract-3 historical directory takes that migration step. Online
+activation creates the outbox and commits its one-shot backfill with the contract
+and watermark; see [ROLLING_UPGRADES.md](ROLLING_UPGRADES.md). The 3 → 4 step adds
+no bucket and only records the format; nothing infers contract 4 from an
+unversioned directory, so opening or migrating a contract-3 directory leaves it on
+3 until the cluster activates 4.
 
 Historical Raft profiles are fixture-backed:
 

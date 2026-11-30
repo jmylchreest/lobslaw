@@ -114,6 +114,8 @@ func (s *Service) AddCommitment(_ context.Context, req *lobslawv1.AddCommitmentR
 	// Sanitise claim fields — they're scheduler-owned.
 	c.ClaimedBy = ""
 	c.ClaimExpiresAt = nil
+	// Watch state decides whether a watch speaks; only its handler writes it.
+	c.Watch = nil
 
 	entry := &lobslawv1.LogEntry{
 		Op:      lobslawv1.LogOp_LOG_OP_PUT,

@@ -8,18 +8,39 @@ import (
 )
 
 const (
-	StateVersion    = 3
+	StateVersion    = 4
 	LogVersion      = 1
 	PhysicalVersion = 1
 	// ClusterProtocol changes when committed data cannot be read by all peers.
 	// This initial release deliberately requires a coordinated cluster upgrade.
-	ClusterProtocol       = "lobslaw-data-v3-embed-outbox"
-	TeamsStateProtocol    = "lobslaw-data-v2-teams"
-	PreviousStateProtocol = "lobslaw-data-v1-main"
-	LegacyMain            = "main-v0"
-	LegacyTeams           = "pr348-v0"
-	LegacyTeamsEarly      = "pr348-early-v0"
+	ClusterProtocol          = "lobslaw-data-v4-watch"
+	EmbedOutboxStateProtocol = "lobslaw-data-v3-embed-outbox"
+	TeamsStateProtocol       = "lobslaw-data-v2-teams"
+	PreviousStateProtocol    = "lobslaw-data-v1-main"
+	LegacyMain               = "main-v0"
+	LegacyTeams              = "pr348-v0"
+	LegacyTeamsEarly         = "pr348-early-v0"
 )
+
+// StateProtocol is the protocol a state at version records; "" for a version this binary cannot read.
+func StateProtocol(version int) string {
+	switch version {
+	case 1:
+		return PreviousStateProtocol
+	case 2:
+		return TeamsStateProtocol
+	case 3:
+		return EmbedOutboxStateProtocol
+	case StateVersion:
+		return ClusterProtocol
+	}
+	return ""
+}
+
+// CompatibleState reports whether a recorded version and protocol are a pair this binary reads.
+func CompatibleState(version int, protocol string) bool {
+	return protocol != "" && StateProtocol(version) == protocol
+}
 
 type Step[T any] struct {
 	From  int

@@ -68,6 +68,9 @@ type RESTSink struct{}
 
 func (s *RESTSink) ChannelType() string { return "rest" }
 
+// InboundOnly lets a FallbackToBound notification from REST go to the user's bound channels instead.
+func (s *RESTSink) InboundOnly() bool { return true }
+
 func (s *RESTSink) Deliver(_ context.Context, address, body string) error {
 	return fmt.Errorf("rest sink: REST broadcast not supported (address=%q); add a webhook callback URL to deliver async REST messages", address)
 }

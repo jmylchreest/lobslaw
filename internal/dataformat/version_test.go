@@ -22,6 +22,31 @@ func TestUpgradeRejectsGapsAndFuture(t *testing.T) {
 	}
 }
 
+func TestStateProtocolPairs(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		version  int
+		protocol string
+		want     bool
+	}{
+		{1, PreviousStateProtocol, true},
+		{2, TeamsStateProtocol, true},
+		{3, EmbedOutboxStateProtocol, true},
+		{4, ClusterProtocol, true},
+		{3, ClusterProtocol, false},
+		{4, EmbedOutboxStateProtocol, false},
+		{5, "", false},
+		{0, "", false},
+	} {
+		if got := CompatibleState(test.version, test.protocol); got != test.want {
+			t.Errorf("CompatibleState(%d, %q) = %v", test.version, test.protocol, got)
+		}
+	}
+	if StateVersion != 4 || ClusterProtocol != "lobslaw-data-v4-watch" {
+		t.Fatalf("contract 4 is %d/%q", StateVersion, ClusterProtocol)
+	}
+}
+
 func TestLegacyLogCollision(t *testing.T) {
 	// An ID-only DELETE is valid under both historical schemas: do not guess.
 	raw := protowire.AppendTag(nil, 38, protowire.BytesType)

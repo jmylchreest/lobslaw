@@ -45,6 +45,9 @@ type Notification struct {
 	OriginatorChannel string
 	OriginatorID      string
 	Reason            string
+	// FallbackToBound sends an inbound-only originator's notification to the user's bound channels instead.
+	// Only a system-owned recipient may set it: a model-chosen user_id with it set could ring anyone's devices.
+	FallbackToBound bool
 }
 
 // Sink is one channel's delivery adapter. Each gateway channel
@@ -52,6 +55,17 @@ type Notification struct {
 type Sink interface {
 	ChannelType() string
 	Deliver(ctx context.Context, address, body string) error
+}
+
+// InboundOnly is a sink that can never dial out later, such as REST without a callback; broadcasts skip it,
+// and a FallbackToBound notification from it goes to the user's bound channels.
+type InboundOnly interface {
+	InboundOnly() bool
+}
+
+func dialsOut(s Sink) bool {
+	in, ok := s.(InboundOnly)
+	return !ok || !in.InboundOnly()
 }
 
 // PrefsLookup is the subset of memory.UserPrefsService the notify
@@ -144,15 +158,45 @@ func (s *Service) Send(ctx context.Context, n Notification) error {
 		return ErrExpired
 	}
 
-	prefs, err := s.lookupPrefs(ctx, n.UserID)
+	targets, reply, err := s.targets(ctx, n)
 	if err != nil {
 		return err
 	}
-
-	if n.OriginatorChannel != "" {
-		return s.deliverOriginator(ctx, n, prefs)
+	if reply {
+		// The user is expecting a reply on this exact channel, so its failure is the result.
+		return targets[0].sink.Deliver(ctx, targets[0].address, n.Body)
 	}
-	return s.broadcast(ctx, n, prefs)
+	return s.broadcast(ctx, n, targets)
+}
+
+// Reachable reports whether Send could route n anywhere, without delivering it; nil means a sink and address exist.
+func (s *Service) Reachable(ctx context.Context, n Notification) error {
+	if strings.TrimSpace(n.UserID) == "" {
+		return errors.New("notify: user_id required")
+	}
+	_, _, err := s.targets(ctx, n)
+	return err
+}
+
+// target is one sink and the address Send would hand it.
+type target struct {
+	sink    Sink
+	channel string
+	address string
+}
+
+// targets is Send's routing, shared with Reachable so a check cannot drift from delivery; reply marks the originator path.
+func (s *Service) targets(ctx context.Context, n Notification) (targets []target, reply bool, err error) {
+	prefs, err := s.lookupPrefs(ctx, n.UserID)
+	if err != nil {
+		return nil, false, err
+	}
+	if sink := s.sinkFor(n.OriginatorChannel); n.OriginatorChannel != "" && (!n.FallbackToBound || sink == nil || dialsOut(sink)) {
+		targets, err = s.originatorTarget(n, prefs)
+		return targets, true, err
+	}
+	targets, err = s.broadcastTargets(n, prefs)
+	return targets, false, err
 }
 
 func (s *Service) lookupPrefs(ctx context.Context, userID string) (*lobslawv1.UserPreferences, error) {
@@ -166,13 +210,11 @@ func (s *Service) lookupPrefs(ctx context.Context, userID string) (*lobslawv1.Us
 	return prefs, nil
 }
 
-// deliverOriginator handles the inbound-reply path: deliver only
-// on the originating channel using the address bound for that
-// channel type. Failures here are real errors (the user is
-// expecting a reply on this exact channel).
-func (s *Service) deliverOriginator(ctx context.Context, n Notification, prefs *lobslawv1.UserPreferences) error {
+// originatorTarget handles the inbound-reply path: only the
+// originating channel, using the address bound for that channel type.
+func (s *Service) originatorTarget(n Notification, prefs *lobslawv1.UserPreferences) ([]target, error) {
 	if slices.Contains(n.SkipChannels, n.OriginatorChannel) {
-		return ErrUserUnbound
+		return nil, ErrUserUnbound
 	}
 	addr := findChannelAddress(prefs, n.OriginatorChannel)
 	if addr == "" {
@@ -183,39 +225,50 @@ func (s *Service) deliverOriginator(ctx context.Context, n Notification, prefs *
 		addr = n.OriginatorID
 	}
 	if addr == "" {
-		return fmt.Errorf("%w (originator channel %q has no bound address)",
+		return nil, fmt.Errorf("%w (originator channel %q has no bound address)",
 			ErrUserUnbound, n.OriginatorChannel)
 	}
 	sink := s.sinkFor(n.OriginatorChannel)
 	if sink == nil {
-		return fmt.Errorf("notify: no sink registered for channel %q", n.OriginatorChannel)
+		return nil, fmt.Errorf("notify: no sink registered for channel %q", n.OriginatorChannel)
 	}
-	return sink.Deliver(ctx, addr, n.Body)
+	return []target{{sink: sink, channel: n.OriginatorChannel, address: addr}}, nil
 }
 
-// broadcast handles the self-generated path: deliver on every
+// broadcastTargets handles the self-generated path: every
 // (channel, address) pair in prefs that has a registered sink.
-// Continues past per-sink errors — partial delivery is better
-// than zero delivery. Returns ErrUserUnbound iff no sinks
-// matched any of the user's bindings.
-func (s *Service) broadcast(ctx context.Context, n Notification, prefs *lobslawv1.UserPreferences) error {
-	if prefs == nil || len(prefs.Channels) == 0 {
-		return ErrUserUnbound
+// Returns ErrUserUnbound iff no sinks matched any of the user's bindings.
+func (s *Service) broadcastTargets(n Notification, prefs *lobslawv1.UserPreferences) ([]target, error) {
+	if prefs == nil {
+		return nil, ErrUserUnbound
 	}
-	delivered := 0
+	var targets []target
 	for _, c := range prefs.Channels {
 		if slices.Contains(n.SkipChannels, c.Type) {
 			continue
 		}
 		sink := s.sinkFor(c.Type)
-		if sink == nil {
+		if sink == nil || !dialsOut(sink) {
 			s.logger.Debug("notify: no sink for channel type; skipping",
 				"user", n.UserID, "channel", c.Type)
 			continue
 		}
-		if err := sink.Deliver(ctx, c.Address, n.Body); err != nil {
+		targets = append(targets, target{sink: sink, channel: c.Type, address: c.Address})
+	}
+	if len(targets) == 0 {
+		return nil, ErrUserUnbound
+	}
+	return targets, nil
+}
+
+// broadcast continues past per-sink errors — partial delivery is
+// better than zero delivery — and returns ErrUserUnbound when none took it.
+func (s *Service) broadcast(ctx context.Context, n Notification, targets []target) error {
+	delivered := 0
+	for _, t := range targets {
+		if err := t.sink.Deliver(ctx, t.address, n.Body); err != nil {
 			s.logger.Warn("notify: sink delivery failed",
-				"user", n.UserID, "channel", c.Type, "err", err)
+				"user", n.UserID, "channel", t.channel, "err", err)
 			continue
 		}
 		delivered++

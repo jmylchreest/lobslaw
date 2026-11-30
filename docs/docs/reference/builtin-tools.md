@@ -81,6 +81,17 @@ Sensitive — operator-only by default. See [Memory](/features/memory).
 | `commitment_list` | read | Active commitments |
 | `commitment_get` | read | Specific commitment by id |
 
+## Watches
+
+| Tool | Risk | Description |
+|---|---|---|
+| `watch_create` | reversible | Check something repeatedly; message only when it changes |
+| `watch_list` | reversible | Watches with last observation, last change and next check |
+| `watch_cancel` | reversible | Stop an active watch |
+| `watch_report` | reversible | How a watch check reports its state; only works inside one |
+
+See [Watches](/features/watches).
+
 ## Council + research
 
 | Tool | Risk | Description |

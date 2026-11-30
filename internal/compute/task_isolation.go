@@ -5,7 +5,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jmylchreest/lobslaw/internal/watch"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 type skillAccessKey struct{}
@@ -40,7 +42,24 @@ func taskMemoryTool(name string) bool {
 	return strings.HasPrefix(name, "memory_") || strings.HasPrefix(name, "session_") || name == "dream_recap" || strings.HasPrefix(name, "pinned_")
 }
 
-func taskToolRestriction(ctx context.Context, req ProcessMessageRequest, name string) string {
+// probeRefuses applies watch.ProbeAllows on the context, so a check steered by what it read still cannot speak.
+func (a *Agent) probeRefuses(ctx context.Context, name string) bool {
+	if !watch.Probing(ctx) {
+		return false
+	}
+	var def *types.ToolDef
+	// A skill dispatches ahead of the executor, so its name never borrows a builtin's definition.
+	if a.cfg.Executor != nil && a.cfg.Executor.registry != nil && (a.cfg.Skills == nil || !a.cfg.Skills.Has(name)) {
+		def, _ = a.cfg.Executor.registry.Get(name)
+	}
+	// The allow-list names builtins; an MCP or skill definition registered under one of those names is not it.
+	if def != nil && !strings.HasPrefix(def.Path, BuiltinScheme) {
+		def = nil
+	}
+	return !watch.ProbeAllows(name, def)
+}
+
+func (a *Agent) taskToolRestriction(ctx context.Context, req ProcessMessageRequest, name string) string {
 	// Old continuations may still advertise this retired tool. Credentials must
 	// never enter model context, including ordinary and coordinator turns.
 	if name == retiredConsoleCodeTool {
@@ -48,6 +67,9 @@ func taskToolRestriction(ctx context.Context, req ProcessMessageRequest, name st
 	}
 	if name == "task_create" && TaskIDFrom(ctx) != "" {
 		return "already executing a task; carry out the assigned work instead of queuing it again"
+	}
+	if a.probeRefuses(ctx, name) {
+		return "a watch check only reads and reports through " + watch.ReportTool + "; it cannot message anyone or schedule work"
 	}
 	if req.Bot != nil && len(req.Bot.FilterTools([]Tool{{Name: name}})) == 0 {
 		return "tool is excluded by bot tool restrictions"
@@ -58,8 +80,8 @@ func taskToolRestriction(ctx context.Context, req ProcessMessageRequest, name st
 	return ""
 }
 
-func visibleTaskTools(ctx context.Context, req ProcessMessageRequest) []Tool {
-	return slices.DeleteFunc(slices.Clone(req.Tools), func(t Tool) bool { return taskToolRestriction(ctx, req, t.Name) != "" })
+func (a *Agent) visibleTaskTools(ctx context.Context, req ProcessMessageRequest) []Tool {
+	return slices.DeleteFunc(slices.Clone(req.Tools), func(t Tool) bool { return a.taskToolRestriction(ctx, req, t.Name) != "" })
 }
 
 func (a *Agent) visibleSkills(ctx context.Context, req ProcessMessageRequest, index []promptgen.SkillInfo) []promptgen.SkillInfo {
@@ -67,7 +89,7 @@ func (a *Agent) visibleSkills(ctx context.Context, req ProcessMessageRequest, in
 }
 
 func (a *Agent) skillAllowed(ctx context.Context, req ProcessMessageRequest, name string) bool {
-	if name == retiredConsoleCodeTool {
+	if name == retiredConsoleCodeTool || a.probeRefuses(ctx, name) {
 		return false
 	}
 	if req.Bot != nil && len(req.Bot.FilterTools([]Tool{{Name: name}})) == 0 {

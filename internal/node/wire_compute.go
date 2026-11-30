@@ -1123,6 +1123,7 @@ func (n *Node) registerAgentTurnHandlers() {
 	// already being billed. See scheduler.Idempotent.
 	_ = n.scheduler.Handlers().RegisterCommitment(
 		GenerationPollHandlerRef, n.runGenerationPoll, scheduler.Idempotent())
+	n.registerWatchHandler()
 }
 
 // researchIDEntropy is a process-wide ULID monotonic source for
@@ -1238,8 +1239,13 @@ type researchNotifyAdapter struct {
 	log *slog.Logger
 }
 
+// canDeliver reports whether Notify would reach anyone rather than skip.
+func (a *researchNotifyAdapter) canDeliver(channel, channelID string) bool {
+	return channel == "telegram" && a.tg != nil && channelID != ""
+}
+
 func (a *researchNotifyAdapter) Notify(_ context.Context, channel, channelID, body string) error {
-	if channel != "telegram" || a.tg == nil || channelID == "" {
+	if !a.canDeliver(channel, channelID) {
 		a.log.Warn("research: notification skipped (channel unsupported / not wired)",
 			"channel", channel, "channel_id_set", channelID != "")
 		return nil
@@ -1324,20 +1330,9 @@ func (n *Node) runCommitmentAsAgentTurn(ctx context.Context, c *lobslawv1.AgentC
 	if prompt == "" {
 		return fmt.Errorf("commitment %q: no prompt or reason", c.Id)
 	}
-	budget, err := compute.NewTurnBudget(compute.FromComputeConfig(n.cfg.Compute))
+	req, err := n.commitmentTurnRequest(c, prompt, memory.CommitmentTurnPrefix)
 	if err != nil {
-		return fmt.Errorf("budget: %w", err)
-	}
-	claims, botID, principal := schedulerIdentity(c.Owner)
-	req := compute.ProcessMessageRequest{
-		Message:   prompt,
-		Claims:    claims,
-		BotID:     botID,
-		Principal: principal,
-		TurnID:    fmt.Sprintf("%s%s-%d", memory.CommitmentTurnPrefix, c.Id, time.Now().UnixNano()),
-		Budget:    budget,
-		Channel:   c.Params["channel"],
-		ChannelID: c.Params["chat_id"],
+		return err
 	}
 	resp, err := n.agent.RunToolCallLoop(ctx, req)
 	if err != nil {
@@ -1350,6 +1345,25 @@ func (n *Node) runCommitmentAsAgentTurn(ctx context.Context, c *lobslawv1.AgentC
 		"needs_confirm", resp.NeedsConfirmation,
 	)
 	return nil
+}
+
+// commitmentTurnRequest builds the agent turn a commitment fires as, running as its owner.
+func (n *Node) commitmentTurnRequest(c *lobslawv1.AgentCommitment, prompt, turnPrefix string) (compute.ProcessMessageRequest, error) {
+	budget, err := compute.NewTurnBudget(compute.FromComputeConfig(n.cfg.Compute))
+	if err != nil {
+		return compute.ProcessMessageRequest{}, fmt.Errorf("budget: %w", err)
+	}
+	claims, botID, principal := schedulerIdentity(c.Owner)
+	return compute.ProcessMessageRequest{
+		Message:   prompt,
+		Claims:    claims,
+		BotID:     botID,
+		Principal: principal,
+		TurnID:    fmt.Sprintf("%s%s-%d", turnPrefix, c.Id, time.Now().UnixNano()),
+		Budget:    budget,
+		Channel:   c.Params["channel"],
+		ChannelID: c.Params["chat_id"],
+	}, nil
 }
 
 // schedulerClaims builds the synthetic claims attached to a

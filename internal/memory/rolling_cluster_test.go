@@ -296,6 +296,14 @@ func TestRollingEmbeddingOutbox(t *testing.T) {
 	testRollingContracts(t, old, 2, 3)
 }
 
+func TestRollingWatchState(t *testing.T) {
+	old := os.Getenv("LOBSLAW_WATCH_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_WATCH_BASELINE to the contract-3 memory test binary at 19189b4")
+	}
+	testRollingContracts(t, old, 3, 4)
+}
+
 func testRollingContracts(t *testing.T, old string, active, target uint32) {
 	t.Helper()
 	if !slices.Contains(dataformat.SupportedContracts(), target) {
@@ -316,7 +324,7 @@ func testRollingContracts(t *testing.T, old string, active, target uint32) {
 			t.Fatal(err)
 		}
 	}
-	rollingPrepareOutbox(t, nodes, active)
+	rollingPrepareContract(t, nodes, active)
 	if err := leader.write("before"); err != nil {
 		t.Fatal(err)
 	}
@@ -530,6 +538,14 @@ func TestRollingAutomaticOutboxUpgrade(t *testing.T) {
 	testRollingAutomaticContract(t, old, 2, 3)
 }
 
+func TestRollingAutomaticWatchUpgrade(t *testing.T) {
+	old := os.Getenv("LOBSLAW_WATCH_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_WATCH_BASELINE to the contract-3 memory test binary at 19189b4")
+	}
+	testRollingAutomaticContract(t, old, 3, 4)
+}
+
 func testRollingAutomaticContract(t *testing.T, old string, active, target uint32) {
 	t.Helper()
 	candidate, err := os.Executable()
@@ -547,7 +563,7 @@ func testRollingAutomaticContract(t *testing.T, old string, active, target uint3
 			t.Fatal(err)
 		}
 	}
-	rollingPrepareOutbox(t, nodes, active)
+	rollingPrepareContract(t, nodes, active)
 	nodes[1].stop()
 	nodes[1].start(t, candidate)
 	if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "transfer", TargetNodeId: nodes[1].cfg.ID}); err != nil {
@@ -650,10 +666,13 @@ func (rollingEmbedder) Embed(context.Context, string) ([]float32, error) { retur
 func (rollingEmbedder) Model() string                                    { return "rolling-test" }
 
 func (c *rollingChild) writeFeature(target uint32) error {
-	if target == 2 {
+	switch target {
+	case 2:
 		return c.writeGroup()
+	case 3:
+		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Payload: &pb.LogEntry_EmbedOutboxUpdate{EmbedOutboxUpdate: &pb.EmbedOutboxUpdate{Backfill: true}}})
 	}
-	return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Payload: &pb.LogEntry_EmbedOutboxUpdate{EmbedOutboxUpdate: &pb.EmbedOutboxUpdate{Backfill: true}}})
+	return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-watch", Payload: &pb.LogEntry_Commitment{Commitment: &pb.AgentCommitment{Id: "rolling-watch", Status: "pending", HandlerRef: "agent:watch", Watch: &pb.WatchState{Digest: "d", Observation: "£212.00"}}}})
 }
 
 func (c *rollingChild) propose(entry *pb.LogEntry) error {
@@ -688,14 +707,16 @@ func rollingActivate(t *testing.T, nodes []*rollingChild, target uint32) {
 	}
 }
 
-func rollingPrepareOutbox(t *testing.T, nodes []*rollingChild, active uint32) {
+// rollingPrepareContract walks the baseline cluster up to active, leaving a memory for the outbox to recover.
+func rollingPrepareContract(t *testing.T, nodes []*rollingChild, active uint32) {
 	t.Helper()
-	if active != 2 {
-		return
-	}
-	rollingActivate(t, nodes, 2)
-	if err := currentRollingLeader(nodes).writeEpisodic("before-outbox"); err != nil {
-		t.Fatal(err)
+	for target := uint32(2); target <= active; target++ {
+		rollingActivate(t, nodes, target)
+		if target == 2 {
+			if err := currentRollingLeader(nodes).writeEpisodic("before-outbox"); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 

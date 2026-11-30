@@ -668,7 +668,7 @@ func (a *Agent) fillDefaults(ctx context.Context, req *ProcessMessageRequest) er
 		// the existing embedding service.
 		req.Tools = a.cfg.Registry.LLMTools()
 	}
-	req.Tools = visibleTaskTools(ctx, *req)
+	req.Tools = a.visibleTaskTools(ctx, *req)
 	guidance := botGuidance(req.Bot)
 	if req.SystemPrompt == "" && (a.cfg.Soul != nil || a.cfg.SoulSnapshot != nil || a.cfg.SoulSnapshotFor != nil) {
 		var config *types.SoulConfig
@@ -1973,7 +1973,7 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 		return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Args: tc.Arguments, Error: "budget exceeded", budgetPending: true, prepared: prepared},
 			&pendingConfirmation{Reason: fmt.Sprintf("budget exceeded on %s", dec.ExceededOn)}, nil
 	}
-	if reason := taskToolRestriction(ctx, req, tc.Name); reason != "" {
+	if reason := a.taskToolRestriction(ctx, req, tc.Name); reason != "" {
 		return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Args: tc.Arguments, Error: reason}, nil, nil
 	}
 	budgetDec := req.Budget.RecordToolCall()

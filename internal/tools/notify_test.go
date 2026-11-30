@@ -3,10 +3,14 @@ package tools
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"sync"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/notify"
+	"github.com/jmylchreest/lobslaw/internal/turn"
+	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 type stubNotifier struct {
@@ -94,6 +98,72 @@ func TestNotifySurfacesADeliveryFailure(t *testing.T) {
 	})
 	if err == nil && code == 0 {
 		t.Errorf("a failed delivery reported success: %s", out)
+	}
+}
+
+type prefsTable map[string]*lobslawv1.UserPreferences
+
+func (p prefsTable) Get(_ context.Context, user string) (*lobslawv1.UserPreferences, error) {
+	if prefs, ok := p[user]; ok {
+		return prefs, nil
+	}
+	return nil, errors.New("not found")
+}
+
+type countingSink struct {
+	channel string
+	mu      sync.Mutex
+	sent    int
+}
+
+func (s *countingSink) ChannelType() string { return s.channel }
+
+func (s *countingSink) Deliver(context.Context, string, string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sent++
+	return nil
+}
+
+func (s *countingSink) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sent
+}
+
+// restSink stands in for gateway.RESTSink, which this package cannot import: it cannot dial out.
+type restSink struct{}
+
+func (restSink) ChannelType() string { return "rest" }
+func (restSink) InboundOnly() bool   { return true }
+func (restSink) Deliver(context.Context, string, string) error {
+	return errors.New("rest sink: REST broadcast not supported")
+}
+
+// A REST turn picks user_id freely and may be anonymous, so its notify must not reach anyone's bound channels.
+func TestRESTNotifyNeverReachesBoundChannels(t *testing.T) {
+	t.Parallel()
+	for _, recipient := range []string{"bob", ""} {
+		svc := notify.NewService(prefsTable{
+			"alice": {UserId: "alice", Channels: []*lobslawv1.UserChannelAddress{{Type: "telegram", Address: "111"}}},
+			"bob":   {UserId: "bob", Channels: []*lobslawv1.UserChannelAddress{{Type: "telegram", Address: "222"}}},
+		}, slog.New(slog.DiscardHandler))
+		tg := &countingSink{channel: "telegram"}
+		for _, sink := range []notify.Sink{tg, restSink{}} {
+			if err := svc.RegisterSink(sink); err != nil {
+				t.Fatal(err)
+			}
+		}
+		id, _ := turn.IdentityFrom(turnAs("alice"))
+		id.Channel, id.ChannelID = "rest", "console-7"
+		args := map[string]string{"text": "click here"}
+		if recipient != "" {
+			args["user_id"] = recipient
+		}
+		_, code, err := notifyTool(t, svc)(turn.WithIdentity(context.Background(), id), args)
+		if err == nil || code != 1 || tg.count() != 0 {
+			t.Errorf("REST notify to %q: exit %d, %v, %d Telegram messages; want the REST refusal and nothing sent", recipient, code, err, tg.count())
+		}
 	}
 }
 

@@ -7,7 +7,7 @@ import (
 )
 
 func TestAutomaticUpgradeSelectionAndRecovery(t *testing.T) {
-	for _, active := range []uint32{1, 2} {
+	for _, active := range []uint32{1, 2, 3} {
 		t.Run(fmt.Sprint(active), func(t *testing.T) {
 			state := ContractState{Active: active}
 			step, reason := state.AutomaticStep()
@@ -62,7 +62,7 @@ func TestAutomaticUpgradeSelectionAndRecovery(t *testing.T) {
 			}
 		})
 	}
-	for _, active := range []uint32{0, 3, 99} {
+	for _, active := range []uint32{0, 4, 99} {
 		if step, _ := (ContractState{Active: active}).AutomaticStep(); step.Action != "" {
 			t.Fatal("inferred an unreviewed transition", step)
 		}
@@ -71,7 +71,7 @@ func TestAutomaticUpgradeSelectionAndRecovery(t *testing.T) {
 
 func TestAutomaticContractsAdvanceInOrder(t *testing.T) {
 	state := ContractState{Active: 1}
-	for _, target := range []uint32{2, 3} {
+	for _, target := range []uint32{2, 3, 4} {
 		for _, action := range []string{"prepare", "finalize"} {
 			step, reason := state.AutomaticStep()
 			if reason != "" || step.Action != action || step.Target != target || step.Epoch != uint64(target-2) {
@@ -85,7 +85,7 @@ func TestAutomaticContractsAdvanceInOrder(t *testing.T) {
 			}
 		}
 	}
-	if state.Active != 3 || state.Epoch != 2 {
+	if state.Active != 4 || state.Epoch != 3 {
 		t.Fatal(state)
 	}
 	if step, reason := state.AutomaticStep(); step.Action != "" || reason == "" {
