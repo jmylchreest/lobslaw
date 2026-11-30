@@ -1,15 +1,19 @@
 package memory
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -609,6 +613,8 @@ type SessionSearchHit struct {
 	// Matches is the total number of matching messages, which may
 	// exceed len(Snippets).
 	Matches int
+	// Score is the relevance hits are ordered by, already weighted by recency.
+	Score float32
 }
 
 // SessionSnippet locates one match inside a transcript.
@@ -626,22 +632,40 @@ const (
 	// returned around the hit. Enough to judge relevance without
 	// pulling a whole tool result into the agent's context.
 	snippetContextBytes = 240
+	// scheduledTurnWeight is what a scheduler-originated match counts for, so cron vocabulary cannot starve conversation.
+	scheduledTurnWeight float32 = 0.25
+	// volumeBonusPerLog is what further matching messages add per natural log of their combined score.
+	volumeBonusPerLog float32 = 0.1
+	// maxVolumeBonus caps that below recencyFloor−scheduledTurnWeight, so no amount of cron output outranks one full human match.
+	maxVolumeBonus float32 = 0.2
 )
 
-// SearchTranscripts finds conversations containing text.
+// Turn-id prefixes the scheduler stamps on the turns it starts, which is how search tells them from a person's.
+const (
+	ScheduledTaskTurnPrefix = "task-"
+	CommitmentTurnPrefix    = "commitment-"
+)
+
+// SearchTranscripts finds conversations containing the query's terms.
 //
-// Substring, not semantic: episodic memory already embeds every turn
-// and answers "what do I know about X" through memory_search. What
-// that cannot do is find the exact words in the exact thread — quoting
-// a command, an error string, a name — which is what this is for.
+// Lexical, not semantic: episodic memory already embeds every turn and
+// answers "what do I know about X" through memory_search. What that
+// cannot do is find the exact words in the exact thread — quoting a
+// command, an error string, a name — which is what this is for.
 // Building a second embedding pipeline over the same content would
 // duplicate cost for a worse version of a capability we already have.
-func (s *SessionService) SearchTranscripts(_ context.Context, q SessionSearchQuery) ([]SessionSearchHit, error) {
+//
+// Terms and matching are memory_search's, so CJK queries split into
+// bigrams; a query with no surviving term ("ls") is matched whole.
+// A session's relevance is its best message's share of the query plus a
+// capped bonus for further matches, scheduler turns demoted; recency
+// multiplies it.
+func (s *SessionService) SearchTranscripts(ctx context.Context, q SessionSearchQuery) ([]SessionSearchHit, error) {
 	if s.store == nil {
 		return nil, errors.New("session: store not wired")
 	}
-	needle := strings.ToLower(strings.TrimSpace(q.Text))
-	if needle == "" {
+	text := strings.TrimSpace(q.Text)
+	if text == "" {
 		return nil, errors.New("session: search text required")
 	}
 	limit := q.Limit
@@ -652,13 +676,24 @@ func (s *SessionService) SearchTranscripts(_ context.Context, q SessionSearchQue
 	if perSession <= 0 {
 		perSession = DefaultSnippetsPerSession
 	}
+	needles := lexicalNeedles(transcriptTerms(text))
 
-	records, err := s.List(context.Background())
+	records, err := s.List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var hits []SessionSearchHit
+	now := time.Now()
+	var (
+		hits []SessionSearchHit
+		msg  messageScanEntry
+		hay  []byte
+		// Capped: perSession is the caller's, so the slice grows only as matches are kept.
+		best = make([]snippetCandidate, 0, min(perSession, DefaultSnippetsPerSession))
+	)
 	for _, rec := range records {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if q.Channel != "" && rec.Channel != q.Channel {
 			continue
 		}
@@ -669,42 +704,138 @@ func (s *SessionService) SearchTranscripts(_ context.Context, q SessionSearchQue
 			continue
 		}
 		hit := SessionSearchHit{Session: rec}
-		err := s.store.ForEachPrefix(BucketSessionMessages, sessionMessagePrefix(rec.Id),
-			func(key string, raw []byte) error {
-				var msg lobslawv1.SessionMessage
-				if err := proto.Unmarshal(raw, &msg); err != nil {
-					return fmt.Errorf("session: unmarshal %s: %w", key, err)
+		var top, total float32
+		best = best[:0]
+		err := s.store.ForEachPrefixBytes(BucketSessionMessages, sessionMessagePrefix(rec.Id),
+			func(key, raw []byte) error {
+				if err := msg.decode(raw); err != nil {
+					return fmt.Errorf("session: decode %s: %w", key, err)
 				}
-				idx := strings.Index(strings.ToLower(msg.Content), needle)
-				if idx < 0 {
+				hay = appendLower(hay[:0], msg.content)
+				matched, at, width := 0, -1, 0
+				for _, n := range needles {
+					if i := IndexAtWordStart(hay, n); i >= 0 {
+						matched++
+						if at < 0 || i < at {
+							at, width = i, len(n)
+						}
+					}
+				}
+				if matched == 0 {
 					return nil
 				}
+				score := float32(matched) / float32(len(needles))
+				if msg.scheduled() {
+					score *= scheduledTurnWeight
+				}
 				hit.Matches++
-				if len(hit.Snippets) < perSession {
-					hit.Snippets = append(hit.Snippets, SessionSnippet{
-						Seq:  msg.Seq,
-						Role: msg.Role,
-						Text: snippetAround(msg.Content, idx, len(needle)),
-					})
+				top, total = max(top, score), total+score
+				c := snippetCandidate{score: score, seq: msg.seq}
+				// The window is copied only for a message that makes the cut.
+				if slot := rankedSlot(best, perSession, c, compareSnippets); slot >= 0 {
+					c.role, c.text = string(msg.role), snippetAround(msg.content, at, width)
+					best = insertRanked(best, perSession, slot, c)
 				}
 				return nil
 			})
 		if err != nil {
 			return nil, err
 		}
-		if hit.Matches > 0 {
-			hits = append(hits, hit)
+		if hit.Matches == 0 {
+			continue
 		}
+		hit.Score = sessionRelevance(top, total) * RecencyWeight(rec.UpdatedAt, now)
+		hit.Snippets = make([]SessionSnippet, len(best))
+		for i, c := range best {
+			hit.Snippets[i] = SessionSnippet{Seq: c.seq, Role: c.role, Text: c.text}
+		}
+		hits = append(hits, hit)
 	}
-	// Most recently updated first: when several threads mention the
-	// same thing, the live one is nearly always the one meant.
-	sort.Slice(hits, func(i, j int) bool {
-		return hits[i].Session.UpdatedAt.AsTime().After(hits[j].Session.UpdatedAt.AsTime())
-	})
+	slices.SortFunc(hits, compareSessionHits)
 	if len(hits) > limit {
 		hits = hits[:limit]
 	}
 	return hits, nil
+}
+
+// sessionRelevance is the best message's score plus a sublinear, capped bonus for the rest, so volume tilts but never dominates.
+func sessionRelevance(best, total float32) float32 {
+	return best + min(volumeBonusPerLog*float32(math.Log1p(float64(total-best))), maxVolumeBonus)
+}
+
+// transcriptTerms tokenises like memory_search, matching the whole query when no term survives.
+func transcriptTerms(text string) []string {
+	if terms := TokeniseQuery(text); len(terms) > 0 {
+		return terms
+	}
+	return []string{strings.ToLower(text)}
+}
+
+// compareSessionHits orders by score, then the live thread, then id so equal hits never flap.
+func compareSessionHits(a, b SessionSearchHit) int {
+	return cmp.Or(
+		cmp.Compare(b.Score, a.Score),
+		b.Session.GetUpdatedAt().AsTime().Compare(a.Session.GetUpdatedAt().AsTime()),
+		strings.Compare(a.Session.Id, b.Session.Id),
+	)
+}
+
+// snippetCandidate is a matching message competing for one of a session's snippet slots.
+type snippetCandidate struct {
+	score      float32
+	seq        uint64
+	role, text string
+}
+
+// compareSnippets puts the best-covered message first, then the later one, which is usually the substantive mention.
+func compareSnippets(a, b snippetCandidate) int {
+	return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(b.seq, a.seq))
+}
+
+// SessionMessage field numbers the transcript scan reads, pinned by
+// TestMessageScanEntryMatchesSessionMessageWireFormat.
+const (
+	messageFieldSeq     = 2
+	messageFieldRole    = 3
+	messageFieldContent = 4
+	messageFieldTurnID  = 7
+)
+
+// messageScanEntry holds views into one message's plaintext, valid only
+// inside the ForEachPrefixBytes callback that decoded it.
+type messageScanEntry struct {
+	role, content, turnID []byte
+	seq                   uint64
+}
+
+func (m *messageScanEntry) decode(b []byte) error {
+	*m = messageScanEntry{}
+	for len(b) > 0 {
+		f, err := nextWireField(b)
+		if err != nil {
+			return err
+		}
+		b = f.rest
+		switch {
+		case f.is(messageFieldSeq, protowire.VarintType):
+			m.seq = f.varint
+		case f.is(messageFieldRole, protowire.BytesType):
+			m.role = f.bytes
+		case f.is(messageFieldContent, protowire.BytesType):
+			m.content = f.bytes
+		case f.is(messageFieldTurnID, protowire.BytesType):
+			m.turnID = f.bytes
+		}
+	}
+	return nil
+}
+
+// scheduledTurnPrefixes are the scheduler's turn-id prefixes, converted once.
+var scheduledTurnPrefixes = [][]byte{[]byte(ScheduledTaskTurnPrefix), []byte(CommitmentTurnPrefix)}
+
+// scheduled reports a message from a turn the scheduler started rather than a person.
+func (m *messageScanEntry) scheduled() bool {
+	return slices.ContainsFunc(scheduledTurnPrefixes, func(p []byte) bool { return bytes.HasPrefix(m.turnID, p) })
 }
 
 // snippetAround returns a window of text centred on a match, with
@@ -723,32 +854,30 @@ func (s *SessionService) SearchTranscripts(_ context.Context, q SessionSearchQue
 // Boundaries are then aligned to whole characters: cutting a
 // multi-byte character in half yields U+FFFD in a snippet that goes
 // straight into the agent's context.
-func snippetAround(content string, idx, matchLen int) string {
-	if idx > len(content) {
-		idx = len(content)
-	}
-	if idx < 0 {
-		idx = 0
-	}
-	start := max(idx-snippetContextBytes/2, 0)
-	end := min(idx+matchLen+snippetContextBytes/2, len(content))
-	start = alignRuneStart(content, start)
-	end = alignRuneStart(content, end)
-	out := content[start:end]
+func snippetAround(content []byte, idx, matchLen int) string {
+	idx = min(max(idx, 0), len(content))
+	start := alignRuneStart(content, max(idx-snippetContextBytes/2, 0))
+	end := alignRuneStart(content, min(idx+matchLen+snippetContextBytes/2, len(content)))
+	var b strings.Builder
+	b.Grow(end - start + 2*len(snippetEllipsis))
 	if start > 0 {
-		out = "…" + out
+		b.WriteString(snippetEllipsis)
 	}
+	b.Write(content[start:end])
 	if end < len(content) {
-		out += "…"
+		b.WriteString(snippetEllipsis)
 	}
-	return out
+	return b.String()
 }
+
+// snippetEllipsis marks where a snippet was cut.
+const snippetEllipsis = "…"
 
 // alignRuneStart moves an offset back to the nearest character
 // boundary. Used for both ends of a snippet: backing a start offset up
 // keeps the character it landed inside, and backing an end offset up
 // drops the partial character it would otherwise have cut.
-func alignRuneStart(s string, i int) int {
+func alignRuneStart(s []byte, i int) int {
 	if i <= 0 {
 		return 0
 	}

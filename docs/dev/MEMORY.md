@@ -104,7 +104,7 @@ archive replacement. Explicit source deletion therefore also removes failed work
 
 ### Search — vector cosine similarity
 
-Takes a query embedding, scans the vector bucket, returns top-K by cosine similarity. **Recall then weights that score by recency** before ranking (`internal/compute/context_engine.go`): a 90-day half-life with a floor, so a record keeps at least half its similarity score however old it is. Recency tilts the ordering; it never overrules relevance, because a fact stated once and still true has to stay recallable. Ranking was pure cosine until 2026-08, so a three-year-old fact and a three-minute-old one competed on wording alone. Scope/retention filters apply during the scan (records failing a filter are never scored). O(N × D) where D is embedding dimension. Personal-scale-acceptable; HNSW upgrade tracked in DEFERRED.md.
+Takes a query embedding, scans the vector bucket, returns top-K by cosine similarity. **Callers then weight that score by recency** before ranking (`memory.RecencyWeight`, see [Ranking](#ranking)): a 90-day half-life with a floor, so a record keeps at least half its similarity score however old it is, and long-term records do not decay at all. Recency tilts the ordering; it never overrules relevance, because a fact stated once and still true has to stay recallable. Ranking was pure cosine until 2026-08, so a three-year-old fact and a three-minute-old one competed on wording alone. Scope/retention filters apply during the scan (records failing a filter are never scored). O(N × D) where D is embedding dimension. Personal-scale-acceptable; HNSW upgrade tracked in DEFERRED.md.
 
 **No text-based search.** `SearchRequest.Text` returns `Unimplemented` — the caller computes the embedding via the provider resolver, then calls Search with that embedding. When embedding fails, recall falls back to a lexical scan rather than returning nothing.
 
@@ -233,26 +233,103 @@ Full sequence diagrams for the Dream cycle and the Forget cascade live in [ARCHI
 What actually runs, in `ContextEngine.Assemble`:
 
 ```go
-hits          := vectorRecall(audience, queryEmbedding)  // or lexicalRecall on any embedding failure
-scored        := hits × recencyWeight(record.Timestamp)  // 90-day half-life, floored at 0.5
-ranked        := sortByScore(scored)
+hits          := vectorRecall(audience, queryEmbedding)  // or lexicalRecall on any embedding failure; floor + quarantine applied here
+scored        := hits × EpisodicRecency(record)          // 90-day half-life, floored at 0.5; long-term exempt
+ranked        := Diversify(sortByScore(scored))          // MMR over MaxRecall × 2 candidates
 blocks        := take(ranked, MaxRecall, MaxRecallTokens) // count AND size; tighter wins
 systemPrompt  := promptgen.WrapContext(blocks)           // <untrusted>, per block
 ```
 
-No rerank stage — see Reranker above. Both bounds are applied at
+Both paths collect `MaxRecall × 2` candidates and rank them before the count is cut (#469).
+
+No LLM rerank stage — see Reranker above. Both bounds are applied at
 assembly rather than by the retrieval strategies, so neither depends on
 a strategy having remembered to enforce it.
 
-Lexical recall matches word prefixes in spaced scripts (`run` finds `running`,
-but `hey` cannot find `they`). A match beginning with, or immediately following,
-Han, Hiragana, Katakana, Hangul or Thai accepts substrings instead. `TokeniseQuery`
-splits runs of those scripts into overlapping character bigrams, retaining a
-single-character run and separating adjacent Latin text. This lets a query such
-as `東京在哪` recall `我住在東京` without requiring the whole query verbatim.
-Passive recall still requires at least two scoring terms; an explicit substring
-search can use a single term such as `東京`. Transcript search remains a literal
-substring scan.
+Passive recall does **not** fuse in the lexical list. That would add a
+full episodic scan to every turn, and R20e's rule stands: a semantic
+search that found neighbours and floored all of them has answered the
+question. Lexical recall remains the fallback for an unsearchable corpus.
+
+Lexical matching (`memory.TokeniseQuery`, `memory.IndexAtWordStart`) is
+shared by passive recall, `memory_search` and transcript search. It
+matches word prefixes in spaced scripts (`run` finds `running`, but `hey`
+cannot find `they`). A match beginning with, or immediately following,
+Han, Hiragana, Katakana, Hangul or Thai accepts substrings instead.
+`TokeniseQuery` splits runs of those scripts into overlapping character
+bigrams, retaining a single-character run and separating adjacent Latin
+text. This lets a query such as `東京在哪` recall `我住在東京` without
+requiring the whole query verbatim. Passive recall still requires at
+least two scoring terms; an explicit substring search can use a single
+term such as `東京`.
+
+### Ranking
+
+Three stages run over result lists a search already produced. None reads
+a posting list, decrypts another record or fetches another vector
+(`internal/memory/rank.go`).
+
+```mermaid
+flowchart TD
+    Q[query] --> S["semantic list: embed, VectorSearch, episodic dereference<br/>(audience re-checked, tag filter)"]
+    Q --> L["lexical list: LexicalSearch<br/>(word-start terms, audience, tag filter)"]
+    S --> DS["× EpisodicRecency on cosine, re-sort"]
+    L --> DL["× EpisodicRecency on share of terms, re-sort"]
+    DS --> F["FuseRanks: Σ 1/(60 + rank)"]
+    DL --> F
+    F --> M["Diversify: near-duplicates (cos ≥ 0.92) go last"]
+    M --> R["memory_search result<br/>strategy = rrf(semantic+tokenised-substring)"]
+    V["passive recall: vector hits<br/>floor + quarantine + audience"] --> D2["× EpisodicRecency"] --> M2["Diversify: MMR, λ = 0.7,<br/>plus near-duplicate demotion"] --> B["MaxRecall cut, disputes, token budget"]
+    T["transcript search: per message,<br/>share of terms matched, scheduler turns × 0.25"] --> TS["best + capped volume bonus,<br/>× RecencyWeight(updated_at)"] --> TB["best-N snippets per session"]
+```
+
+**Fusion.** `memory_search` runs both strategies concurrently on every
+query, each to twice the requested limit, and merges them by reciprocal
+rank, `k = 60`. Ranks need no shared scale, so cosine and match counts
+combine without calibration. `strategy` reports what contributed:
+`rrf(semantic+tokenised-substring)`, `semantic` or `tokenised-substring`.
+When the query cannot be embedded or the vector search fails, the result
+is the lexical list already scanned, reported as `substring_fallback`
+with `embedding_failed`. A result's `score` remains its cosine, when it
+has one.
+
+**Decay.** One function, `memory.RecencyWeight`, serves recall,
+`memory_search` and transcript search. `EpisodicRecency` exempts
+`RETENTION_LONG_TERM`, so the evergreen set is whatever Retention says
+rather than a list somebody maintains. On `memory_search` it weights
+each strategy's own score (cosine, or share of query terms matched)
+before fusion. Adjacent fused ranks differ by under 2%, far less than
+the multiplier's range, so decaying the fused score would let age
+overrule relevance. Decayed per list, each hit is ranked by score ×
+recency, and recency never costs more than half. An older match keeps
+its place over fresher ones that score less than its decayed score: a
+120-day-old full match (≈0.70) stays above fresh half matches (0.5).
+Recency settles equal scores.
+
+**Diversity.** `Diversify` uses only vectors the search already decoded,
+and a hit without one is never treated as similar. A candidate at
+Dream's near-duplicate bar (`mergeMinSimilarity`, 0.92) is placed behind
+every candidate that is not one, so top-K holds two views of one memory
+only when nothing else qualifies. Passive recall also applies MMR's
+graded novelty (λ = 0.7), since every candidate there has a vector.
+`memory_search` does not: lexical-only hits have no vector, so graded
+similarity would only ever penalise the semantic ones.
+
+**Filters come first.** Audience, tag, quarantine and the R20e floor
+are applied by the strategies before ranking. Every stage only reorders
+what they admitted, so no stage can bring a filtered record back.
+Recall annotates disputes after the `MaxRecall` cut, so it reads only
+records that can be rendered.
+
+Both scans decode only the fields they read, into reused buffers, and
+take bbolt's key bytes (`Store.ForEachBytes`), copying a key only for a
+record that enters the bounded top-K. Full records are loaded for those
+survivors only, with two spares on the lexical side for a record the
+scan accepts and the full decode rejects. The lexical scan's allocation
+therefore tracks matching records, not the corpus: about 1,200 allocations
+at 10,000 records with one in ten matching. The vector scan still converts
+owner, scope and session ref to strings for every record, about 2.4
+allocations per record.
 
 **A disputed hit travels with the memory it disagrees with**, in one
 block, marked `disputed=<verdict>` on the Source attribute. One block
@@ -560,7 +637,7 @@ compacted head is represented once rather than twice.
 
 ### Search and titles
 
-`SearchTranscripts` is a **substring** scan, not semantic. Episodic memory
+`SearchTranscripts` is a **lexical** scan, not semantic. Episodic memory
 already embeds every turn and answers "what do I know about X" through
 `memory_search`; what it cannot do is find the exact words in the exact thread —
 a command that was run, an error string, a name. Building a second embedding
@@ -572,9 +649,37 @@ fine at one-session-per-live-chat scale, which is what a personal deployment is;
 it is the first thing to reconsider if a deployment ever holds thousands of
 threads.
 
-Results are ranked most-recently-active first: when several threads mention the
-same thing, the live one is nearly always the one meant. Snippets are windowed
-around the match so a 10 MB tool result doesn't arrive in the agent's context.
+It tokenises like `memory_search` (see [Hot-path recall](#hot-path-recall)), so
+`docker compose up` finds `docker-compose up` and `東京在哪` finds `我住在東京`.
+A query with no surviving term, such as `ls`, is matched whole. Each scan
+decodes only seq, role, content and turn id into reused buffers.
+
+Results are ranked by relevance with recency as a multiplier. A matching
+message scores the share of query terms it contains. A session scores its
+best message plus a volume bonus, `0.1·ln(1 + rest)` capped at 0.2, times
+`RecencyWeight(updated_at)`, which falls from 1 toward a floor of 0.5. Age
+can therefore at most halve a session's score. A two-year-old full match
+scores about 0.50: it beats a fresh match on one of three query terms
+(0.33) but loses to a fresh match on two of three (0.67). The live thread
+wins a tie, and more matches only tilt the order.
+
+Scheduler-originated messages count for a quarter (`scheduledTurnWeight`).
+The signal is the existing `turn_id`, which the scheduler stamps with
+`memory.ScheduledTaskTurnPrefix` or `CommitmentTurnPrefix`. Sessions carry
+no source field, so demotion is per message. Because the bonus cap is
+below `recencyFloor − scheduledTurnWeight`, no volume of cron output
+outranks one full human match at any age, yet it stays findable when it
+is the only match.
+
+Today a scheduled turn reaches a transcript only one way: it pauses for
+approval and is resumed in Telegram or Slack, which records the resumed
+turn under the task's turn id. `runTaskAsAgentTurn` and
+`runCommitmentAsAgentTurn` discard the turn otherwise. The demotion is
+in place for when scheduled turns are recorded routinely.
+
+Snippets are the best-covered messages, later first on a tie, not the
+first N in sequence. They are windowed around the match so a 10 MB tool
+result doesn't arrive in the agent's context.
 
 `Title` is generated once, on a conversation's first compaction — the summary is
 exactly the input a title needs, and a conversation long enough to compact is

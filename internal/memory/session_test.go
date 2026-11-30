@@ -686,7 +686,7 @@ func TestSnippetAroundKeepsValidUTF8(t *testing.T) {
 		content := strings.Repeat("日本語のテキスト", 60) +
 			gap + "ERROR" + gap + strings.Repeat("さらに文章", 60)
 		idx := strings.Index(content, "ERROR")
-		got := snippetAround(content, idx, len("ERROR"))
+		got := snippetAround([]byte(content), idx, len("ERROR"))
 		if !utf8.ValidString(got) {
 			t.Errorf("pad=%d: snippet is not valid UTF-8: %q", pad, got)
 		}
@@ -706,7 +706,7 @@ func TestSnippetAroundToleratesOutOfRangeOffset(t *testing.T) {
 	t.Parallel()
 	content := "短いテキスト"
 	for _, idx := range []int{-5, 0, len(content), len(content) + 50} {
-		got := snippetAround(content, idx, 3)
+		got := snippetAround([]byte(content), idx, 3)
 		if !utf8.ValidString(got) {
 			t.Errorf("idx=%d: snippet is not valid UTF-8: %q", idx, got)
 		}

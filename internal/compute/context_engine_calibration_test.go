@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/embedder"
+	"github.com/jmylchreest/lobslaw/internal/memory"
 )
 
 // WHERE THE DEFAULT RECALL FLOOR COMES FROM.
@@ -405,18 +406,18 @@ func TestCalibrateRecallFloor(t *testing.T) {
 // Needs no checkpoint, so unlike the semantic calibration it always
 // runs.
 func TestCalibrateLexicalRecallFloor(t *testing.T) {
-	// Mirrors lexicalEpisodicSearch exactly, word-start anchoring
+	// Mirrors memory.LexicalSearch exactly, word-start anchoring
 	// included. A calibration that scored differently from production
 	// would be measuring a scorer nobody runs.
 	lexScore := func(query, text string) (float64, int) {
-		toks := TokeniseQuery(query)
+		toks := memory.TokeniseQuery(query)
 		if len(toks) == 0 {
 			return 0, 0
 		}
 		hay := strings.ToLower(text)
 		matches := 0
 		for _, tok := range toks {
-			if matchesAtWordStart(hay, tok) {
+			if memory.IndexAtWordStart([]byte(hay), []byte(tok)) >= 0 {
 				matches++
 			}
 		}
@@ -481,7 +482,7 @@ func TestCalibrateLexicalRecallFloor(t *testing.T) {
 	// usually a stopword the list is missing rather than anything
 	// about the scorer.
 	for q, sc := range contentlessBest {
-		t.Logf("  contentless still scoring: %-32q %.3f  terms=%v", q, sc, TokeniseQuery(q))
+		t.Logf("  contentless still scoring: %-32q %.3f  terms=%v", q, sc, memory.TokeniseQuery(q))
 	}
 
 	t.Logf("threshold  targeted_kept  unrelated_cut  greetings_silenced")

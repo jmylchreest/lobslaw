@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -213,11 +212,10 @@ func MemoryToolDefs() []*types.ToolDef {
 	}
 }
 
-// newMemorySearchHandler prefers semantic vector search when an
-// Embedder is configured, falls back to substring match over the
-// EpisodicRecord fields. The fallback path is the original MVP
-// behaviour — still useful for deployments without an embedding
-// provider, and as a safety net when the embedder times out.
+// newMemorySearchHandler fuses semantic vector search with the tokenised
+// substring scan when an Embedder is configured, and runs the substring
+// scan alone otherwise — still useful for deployments without an
+// embedding provider, and as the fallback when the embedder fails.
 func newMemorySearchHandler(store *memory.Store, embedder compute.EmbeddingProvider, crossOwner compute.CrossOwnerAuthorizer) compute.BuiltinFunc {
 	return func(ctx context.Context, args map[string]string) ([]byte, int, error) {
 		query := strings.TrimSpace(args["query"])
@@ -240,178 +238,8 @@ func newMemorySearchHandler(store *memory.Store, embedder compute.EmbeddingProvi
 		turn, _ := turn.IdentityFrom(ctx)
 		audience := compute.ReadAudience(ctx, turn, crossOwner)
 
-		if embedder != nil {
-			return runSemanticSearch(ctx, store, embedder, audience, query, tagFilter, limit)
-		}
-		return compute.RunSubstringSearch(store, audience, query, tagFilter, limit)
+		return compute.RunMemorySearch(ctx, store, embedder, audience, query, tagFilter, limit)
 	}
-}
-
-// runSemanticSearch embeds the query, runs vectorSearch, then
-// dereferences the source episodic records for the hits. If
-// semantic returns fewer than `limit` hits, augments with
-// substring matches — covers pre-embedding records that have
-// no vector row yet. Returns fallback-substring on embedder
-// failure.
-func runSemanticSearch(ctx context.Context, store *memory.Store, embedder compute.EmbeddingProvider, audience memory.Audience, query, tagFilter string, limit int) ([]byte, int, error) {
-	vec, err := embedder.EmbedQuery(ctx, query)
-	if err != nil {
-		// A caller that gave up gets its cancellation, not a full lexical scan it will never read.
-		if cerr := ctx.Err(); cerr != nil {
-			return nil, 0, cerr
-		}
-		payload, _, serr := compute.RunSubstringSearch(store, audience, query, tagFilter, limit)
-		return annotateEmbeddingFailure(payload, err), 0, serr
-	}
-	hits, err := memory.VectorSearch(ctx, store, vec, limit*2,
-		audience, "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
-	if err != nil {
-		if cerr := ctx.Err(); cerr != nil {
-			return nil, 0, cerr
-		}
-		payload, _, serr := compute.RunSubstringSearch(store, audience, query, tagFilter, limit)
-		return annotateEmbeddingFailure(payload, err), 0, serr
-	}
-
-	// Each VectorRecord carries source_ids pointing at episodic
-	// records. Dereference them, apply tag filter, cap at limit.
-	seen := map[string]bool{}
-	results := make([]map[string]any, 0, limit)
-	for _, h := range hits {
-		for _, sid := range h.Record().SourceIds {
-			if seen[sid] {
-				continue
-			}
-			seen[sid] = true
-			var epi lobslawv1.EpisodicRecord
-			raw, err := store.Get(memory.BucketEpisodicRecords, sid)
-			if err != nil {
-				continue
-			}
-			if err := proto.Unmarshal(raw, &epi); err != nil {
-				continue
-			}
-			// Re-checked rather than inherited from the vector that
-			// pointed here. A legacy or shared vector can carry
-			// SourceIds into a private episodic record, and hydration
-			// would then hand over the text the vector only indexed.
-			if !audience.AllowsEpisodic(&epi) {
-				continue
-			}
-			if tagFilter != "" && !slices.Contains(epi.Tags, tagFilter) {
-				continue
-			}
-			results = append(results, compute.EpisodicToMap(&epi, h.Score()))
-			if len(results) >= limit {
-				break
-			}
-		}
-		if len(results) >= limit {
-			break
-		}
-	}
-
-	// Augment with substring matches when semantic under-
-	// delivered. This is the common case during embedding
-	// rollout: recent turns have vector records (found via
-	// semantic), older turns don't (invisible without this
-	// merge). Once the backfill runs, semantic dominates
-	// naturally and this augmentation just no-ops.
-	strategy := "semantic"
-	if len(results) < limit {
-		more := runSubstringMatches(store, audience, query, tagFilter, limit-len(results), seen)
-		if len(more) > 0 {
-			results = append(results, more...)
-			strategy = "semantic+substring"
-		}
-	}
-
-	payload, err := json.Marshal(map[string]any{
-		"query":    query,
-		"results":  results,
-		"strategy": strategy,
-	})
-	if err != nil {
-		return nil, 1, err
-	}
-	return payload, 0, nil
-}
-
-// runSubstringMatches is the inner helper that returns the
-// episodic-map results without the JSON envelope. Lets the
-// semantic path augment its result set without round-tripping
-// through JSON.
-func runSubstringMatches(store *memory.Store, audience memory.Audience, query, tagFilter string, limit int, exclude map[string]bool) []map[string]any {
-	tokens := compute.TokeniseQuery(query)
-	if len(tokens) == 0 {
-		return nil
-	}
-	type hit struct {
-		rec   *lobslawv1.EpisodicRecord
-		score int
-	}
-	var hits []hit
-	_ = store.ForEach(memory.BucketEpisodicRecords, func(_ string, raw []byte) error {
-		var r lobslawv1.EpisodicRecord
-		if err := proto.Unmarshal(raw, &r); err != nil {
-			return nil
-		}
-		if !audience.AllowsEpisodic(&r) {
-			return nil
-		}
-		if exclude[r.Id] {
-			return nil
-		}
-		if tagFilter != "" && !slices.Contains(r.Tags, tagFilter) {
-			return nil
-		}
-		hay := strings.ToLower(r.Event + " " + r.Context)
-		matches := 0
-		for _, tok := range tokens {
-			if strings.Contains(hay, tok) {
-				matches++
-			}
-		}
-		if matches == 0 {
-			return nil
-		}
-		hits = append(hits, hit{rec: &r, score: matches})
-		return nil
-	})
-	sort.Slice(hits, func(i, j int) bool {
-		if hits[i].score != hits[j].score {
-			return hits[i].score > hits[j].score
-		}
-		if hits[i].rec.Importance != hits[j].rec.Importance {
-			return hits[i].rec.Importance > hits[j].rec.Importance
-		}
-		return compute.TSNano(hits[i].rec.Timestamp) > compute.TSNano(hits[j].rec.Timestamp)
-	})
-	if len(hits) > limit {
-		hits = hits[:limit]
-	}
-	out := make([]map[string]any, 0, len(hits))
-	for _, h := range hits {
-		out = append(out, compute.EpisodicToMap(h.rec, 0))
-	}
-	return out
-}
-
-// annotateEmbeddingFailure adds a fallback-notice field to the
-// substring payload so the operator can see in logs + model can
-// surface to the user why recall might be less specific.
-func annotateEmbeddingFailure(payload []byte, err error) []byte {
-	var wrapped map[string]any
-	if jerr := json.Unmarshal(payload, &wrapped); jerr != nil {
-		return payload
-	}
-	wrapped["embedding_failed"] = err.Error()
-	wrapped["strategy"] = "substring_fallback"
-	out, merr := json.Marshal(wrapped)
-	if merr != nil {
-		return payload
-	}
-	return out
 }
 
 // newMemoryWriteHandler returns a compute.BuiltinFunc that writes one

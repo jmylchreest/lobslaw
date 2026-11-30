@@ -49,7 +49,7 @@ Status is the tree as of 2026-11-28 (see [Status drift](#status-drift) for detai
 | **R5** | [One trust contract + ingest scanning](#r5--one-trust-contract--ingest-scanning) | ✅ | 🔴 P0 | M | — |
 | **R21** | [Embedding outbox](#r21--embedding-outbox) — *[Retrieval](#retrieval--r6-r20-r21)* | ✅ | 🔴 P0 | S | — |
 | **R20e** | [Minimum score floor](#r20e-minimum-score-floor) — *[Retrieval](#retrieval--r6-r20-r21)* | ✅ | 🔴 P0 | XS | — |
-| **R6a** | [Ranking that needs no index](#r6a--ranking-that-needs-no-index) — *[Retrieval](#retrieval--r6-r20-r21)* | ⬜ | 🟠 P1 | M | — |
+| **R6a** | [Ranking that needs no index](#r6a--ranking-that-needs-no-index) — *[Retrieval](#retrieval--r6-r20-r21)* | 🟨 | 🟠 P1 | M | — |
 | **R6b** | [The lexical index in the FSM](#r6b--the-lexical-index-in-the-fsm) — *[Retrieval](#retrieval--r6-r20-r21)* | ⬜ | 🔵 P3 | L | — |
 | **R20** | [Vector scan cost](#r20--vector-scan-cost) — *[Retrieval](#retrieval--r6-r20-r21)* | 🟨 | 🔵 P3 | M | — |
 | **R7** | [Principal identity](#r7--principal-identity) | 🟨 | 🟠 P1 | M | — |
@@ -1227,8 +1227,31 @@ The proposal below was one list. It is now two items — see [Re-split](#re-spli
 
 ## R6a — ranking that needs no index
 
-⬜ **Not started.** Everything here operates on result lists the current code already produces. No
-new bucket, no FSM-resident derived state, no migration.
+🟨 **Items 1–4 done (2026-11-30); item 5, the `lobslaw history` CLI, is open.** Everything here
+operates on result lists the current code already produces. No new bucket, no FSM-resident derived
+state, no migration. See [MEMORY.md, Ranking](/dev/MEMORY#ranking).
+
+Where the build departs from the proposal below:
+
+- **Decay keeps recall's kernel**, a 90-day half-life floored at 0.5, not 30 days unfloored. The
+  floor is what keeps a still-true fact recallable, and MEMORY.md and the recall tests pin it. One
+  function, `memory.RecencyWeight`, now serves all three paths; `RETENTION_LONG_TERM` is exempt.
+- **`memory_search` now runs the lexical list on every query.** It previously ran only when
+  semantic under-delivered, which with no floor on that path was almost never. Fusion needs both
+  lists, so the lexical scan became a two-phase field scan like `vectorSearch`, and runs
+  concurrently with the embed and vector search. At N=10,000 memory_search latency is within about 4% of
+  HEAD (median 10.9 vs 11.1 ms in one run, 11.1 vs 10.7 ms in another) and it allocates about a
+  third less (27,450 → 18,741).
+- **Decay weights each strategy's own score before fusion**, not the fused score. Fused ranks are
+  too close together for a multiplier, which let age overrule relevance.
+- **`memory_search` demotes near-duplicates but applies no graded MMR.** Lexical-only hits have no
+  vector, so graded similarity would penalise only semantic ones. Passive recall gets full MMR.
+- **The scheduler signal is per message.** Sessions have no source field. The existing `turn_id`
+  prefix is the signal. Today a scheduled turn reaches a transcript only when it pauses for approval
+  and is resumed in Telegram or Slack; recording scheduled turns routinely is a follow-up.
+- **Passive recall gets decay and MMR, not fusion.** Fusing there would add a full episodic scan to
+  every turn, and R20e's rule stands: a floored semantic answer must not fall through to lexical.
+  Both recall paths now rank `MaxRecall × 2` candidates before cutting to `MaxRecall` (#469).
 
 ### Proposal
 
@@ -1285,19 +1308,30 @@ The `session_search` / `session_list` / `session_read` builtins already shipped.
 
 ### Acceptance
 
-- [ ] Fused ranking beats either strategy alone on a fixture where each has exactly one uniquely
+- [x] Fused ranking beats either strategy alone on a fixture where each has exactly one uniquely
       correct hit — the one test that distinguishes fusion from "run both and concatenate".
+      (`TestFusedRankingBeatsEitherStrategyAlone`)
 - [x] A CJK query still matches after tokenisation lands. (#477:
       `TestPassiveLexicalRecallSpaceFreeScripts`, `TestTokeniseQuerySpaceFreeRuns` and
-      `TestMatchesAtWordStart`, beside #289's English cases; transcript tokenisation is still open)
-- [ ] Transcript hits are ordered by relevance with recency as a decay multiplier, not as the
-      primary key.
-- [ ] Top-K contains no two near-duplicate memories (MMR).
-- [ ] An evergreen record does not decay out of reach, and the exemption is driven by `Retention`
-      rather than a second list somebody has to maintain.
-- [ ] Scheduler-originated turns are demoted, not excluded, and are still reachable when they are the
-      only match.
-- [ ] `strategy` names the fusion, not just the fallback.
+      `TestMatchesAtWordStart`, beside #289's English cases; transcripts:
+      `TestSearchTranscriptsTokenisesLikeMemorySearch`)
+- [x] Transcript hits are ordered by relevance with recency as a decay multiplier, not as the
+      primary key. (`TestSearchTranscriptsOrdersByRelevanceWithRecencyAsMultiplier`, and
+      `TestSearchTranscriptsReturnsBestSnippetsNotFirst` for best-N snippets; on memory_search,
+      `TestMemorySearchDecayTiltsButDoesNotOverrule`)
+- [x] Top-K contains no two near-duplicate memories (MMR). (`TestDiversifyKeepsNearDuplicatesOutOfTopK`,
+      `TestRecallTopKHasNoNearDuplicates`, `TestMemorySearchStillDemotesNearDuplicates`,
+      `TestMemorySearchDiversityDoesNotEvictSemanticHits`, and
+      `TestRecallRankingCannotReadmitFilteredRecords` for the quarantine, floor and audience filters)
+- [x] An evergreen record does not decay out of reach, and the exemption is driven by `Retention`
+      rather than a second list somebody has to maintain. (`TestEvergreenRecordDoesNotDecay`,
+      `TestMemorySearchDecayExemptsEvergreen`)
+- [x] Scheduler-originated turns are demoted, not excluded, and are still reachable when they are the
+      only match. (`TestSearchTranscriptsDemotesScheduledTurns`, including five cron matches against
+      one person's; only approval-resumed scheduled turns are recorded today, see above)
+- [x] `strategy` names the fusion, not just the fallback. (`TestMemorySearchStrategyNamesTheFusion`,
+      `TestMemorySearchDegradesWhenTheVectorSearchFails`, and `TestFusedSearchKeepsTheAudienceFilter`
+      for the audience across the fused list)
 
 ---
 

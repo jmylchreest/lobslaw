@@ -19,7 +19,7 @@ func assembleWith(t *testing.T, maxRecall, maxTokens int, recs ...*lobslawv1.Epi
 	for i, r := range recs {
 		entries = append(entries, recallEntry{rec: r, score: float32(len(recs) - i)})
 	}
-	return e.assemble(entries, "test")
+	return e.assemble(e.rank(entries), "test")
 }
 
 func rec(id, text string) *lobslawv1.EpisodicRecord {

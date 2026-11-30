@@ -80,79 +80,31 @@ func (e *scanEntry) decode(b []byte) error {
 	e.retention, e.visibility, e.norm = 0, 0, 0
 
 	for len(b) > 0 {
-		num, typ, n := protowire.ConsumeTag(b)
-		if n < 0 {
-			return protowire.ParseError(n)
+		f, err := nextWireField(b)
+		if err != nil {
+			return err
 		}
-		b = b[n:]
-
+		b = f.rest
 		switch {
-		case num == fieldEmbedding && typ == protowire.BytesType:
-			v, n := protowire.ConsumeBytes(b)
-			if n < 0 {
-				return protowire.ParseError(n)
-			}
-			for len(v) >= protobufFloat32Bytes {
+		case f.is(fieldEmbedding, protowire.BytesType):
+			for v := f.bytes; len(v) >= protobufFloat32Bytes; v = v[protobufFloat32Bytes:] {
 				e.embedding = append(e.embedding, math.Float32frombits(binary.LittleEndian.Uint32(v)))
-				v = v[protobufFloat32Bytes:]
 			}
-			b = b[n:]
-		case num == fieldEmbedding && typ == protowire.Fixed32Type:
+		case f.is(fieldEmbedding, protowire.Fixed32Type):
 			// proto3 packs repeated floats, but unpacked is valid input.
-			v, n := protowire.ConsumeFixed32(b)
-			if n < 0 {
-				return protowire.ParseError(n)
-			}
-			e.embedding = append(e.embedding, math.Float32frombits(v))
-			b = b[n:]
-		case num == fieldScope && typ == protowire.BytesType:
-			v, n := protowire.ConsumeBytes(b)
-			if n < 0 {
-				return protowire.ParseError(n)
-			}
-			e.scope = string(v)
-			b = b[n:]
-		case num == fieldOwner && typ == protowire.BytesType:
-			v, n := protowire.ConsumeBytes(b)
-			if n < 0 {
-				return protowire.ParseError(n)
-			}
-			e.owner = string(v)
-			b = b[n:]
-		case num == fieldRetention && typ == protowire.VarintType:
-			v, n := protowire.ConsumeVarint(b)
-			if n < 0 {
-				return protowire.ParseError(n)
-			}
-			e.retention = lobslawv1.Retention(v)
-			b = b[n:]
-		case num == fieldVisibility && typ == protowire.VarintType:
-			v, n := protowire.ConsumeVarint(b)
-			if n < 0 {
-				return protowire.ParseError(n)
-			}
-			e.visibility = lobslawv1.Visibility(v)
-			b = b[n:]
-		case num == fieldNorm && typ == protowire.Fixed32Type:
-			v, n := protowire.ConsumeFixed32(b)
-			if n < 0 {
-				return protowire.ParseError(n)
-			}
-			e.norm = math.Float32frombits(v)
-			b = b[n:]
-		case num == fieldSessionRef && typ == protowire.BytesType:
-			v, n := protowire.ConsumeBytes(b)
-			if n < 0 {
-				return protowire.ParseError(n)
-			}
-			e.sessionRef = string(v)
-			b = b[n:]
-		default:
-			n := protowire.ConsumeFieldValue(num, typ, b)
-			if n < 0 {
-				return protowire.ParseError(n)
-			}
-			b = b[n:]
+			e.embedding = append(e.embedding, math.Float32frombits(f.fixed32))
+		case f.is(fieldScope, protowire.BytesType):
+			e.scope = string(f.bytes)
+		case f.is(fieldOwner, protowire.BytesType):
+			e.owner = string(f.bytes)
+		case f.is(fieldRetention, protowire.VarintType):
+			e.retention = lobslawv1.Retention(f.varint)
+		case f.is(fieldVisibility, protowire.VarintType):
+			e.visibility = lobslawv1.Visibility(f.varint)
+		case f.is(fieldNorm, protowire.Fixed32Type):
+			e.norm = math.Float32frombits(f.fixed32)
+		case f.is(fieldSessionRef, protowire.BytesType):
+			e.sessionRef = string(f.bytes)
 		}
 	}
 	return nil
@@ -186,7 +138,7 @@ func vectorSearch(ctx context.Context, store *Store, query []float32, limit int,
 	var dimMismatch int
 	var entry scanEntry
 	scanned := 0
-	err := store.ForEach(BucketVectorRecords, func(key string, value []byte) error {
+	err := store.ForEachBytes(BucketVectorRecords, func(key, value []byte) error {
 		// Stop an abandoned search; checked in strides to keep the hot loop cheap.
 		if scanned++; scanned%searchCancelCheckInterval == 0 {
 			if err := ctx.Err(); err != nil {
@@ -283,9 +235,10 @@ func newTopK(limit int) *topK {
 	return &topK{limit: limit, items: make([]candidate, 0, min(limit, DefaultSearchLimit))}
 }
 
-func (t *topK) push(key string, score float32) {
+// push copies key only when the candidate is kept, so a scan pays per survivor rather than per record.
+func (t *topK) push(key []byte, score float32) {
 	if len(t.items) < t.limit {
-		t.items = append(t.items, candidate{key: key, score: score})
+		t.items = append(t.items, candidate{key: string(key), score: score})
 		t.up(len(t.items) - 1)
 		return
 	}
@@ -293,7 +246,7 @@ func (t *topK) push(key string, score float32) {
 	if !(score > t.items[0].score) {
 		return
 	}
-	t.items[0] = candidate{key: key, score: score}
+	t.items[0] = candidate{key: string(key), score: score}
 	t.down(0)
 }
 
