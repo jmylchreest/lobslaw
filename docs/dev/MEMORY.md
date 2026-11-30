@@ -300,8 +300,11 @@ rather than a list somebody maintains. On `memory_search` it weights
 each strategy's own score (cosine, or share of query terms matched)
 before fusion. Adjacent fused ranks differ by under 2%, far less than
 the multiplier's range, so decaying the fused score would let age
-overrule relevance. Decayed per list, an older better match keeps its
-place and recency settles equal ones.
+overrule relevance. Decayed per list, each hit is ranked by score ×
+recency, and recency never costs more than half. An older match keeps
+its place over fresher ones that score less than its decayed score: a
+120-day-old full match (≈0.70) stays above fresh half matches (0.5).
+Recency settles equal scores.
 
 **Diversity.** `Diversify` uses only vectors the search already decoded,
 and a hit without one is never treated as similar. A candidate at
@@ -630,8 +633,11 @@ decodes only seq, role, content and turn id into reused buffers.
 Results are ranked by relevance with recency as a multiplier. A matching
 message scores the share of query terms it contains. A session scores its
 best message plus a volume bonus, `0.1·ln(1 + rest)` capped at 0.2, times
-`RecencyWeight(updated_at)`. A full match from two years ago beats a fresh
-partial one, the live thread wins a tie, and more matches only tilt it.
+`RecencyWeight(updated_at)`, which falls from 1 toward a floor of 0.5. Age
+can therefore at most halve a session's score. A two-year-old full match
+scores about 0.50: it beats a fresh match on one of three query terms
+(0.33) but loses to a fresh match on two of three (0.67). The live thread
+wins a tie, and more matches only tilt the order.
 
 Scheduler-originated messages count for a quarter (`scheduledTurnWeight`).
 The signal is the existing `turn_id`, which the scheduler stamps with

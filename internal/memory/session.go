@@ -641,7 +641,8 @@ func (s *SessionService) SearchTranscripts(ctx context.Context, q SessionSearchQ
 		hits []SessionSearchHit
 		msg  messageScanEntry
 		hay  []byte
-		best = make([]snippetCandidate, 0, perSession)
+		// Capped: perSession is the caller's, so the slice grows only as matches are kept.
+		best = make([]snippetCandidate, 0, min(perSession, DefaultSnippetsPerSession))
 	)
 	for _, rec := range records {
 		if err := ctx.Err(); err != nil {

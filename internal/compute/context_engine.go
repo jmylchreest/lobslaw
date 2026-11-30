@@ -522,7 +522,7 @@ func (e *ContextEngine) recall(ctx context.Context, audience memory.Audience, us
 // and so an operator tuning the floor can see what it is rejecting.
 func (e *ContextEngine) vectorRecall(ctx context.Context, audience memory.Audience, vec []float32) ([]recallEntry, recallStats, error) {
 	// More candidates than maxRecall, so diversification has alternatives; rank applies the count.
-	candidates := e.maxRecall * recallOverfetchFactor
+	candidates := overfetch(e.maxRecall)
 	hits, err := memory.VectorSearch(ctx, e.store, vec, candidates,
 		audience, "", lobslawv1.Retention_RETENTION_UNSPECIFIED)
 	if err != nil {
@@ -531,7 +531,7 @@ func (e *ContextEngine) vectorRecall(ctx context.Context, audience memory.Audien
 	stats := recallStats{candidates: len(hits)}
 
 	seen := map[string]bool{}
-	entries := make([]recallEntry, 0, candidates)
+	entries := make([]recallEntry, 0, min(candidates, len(hits)))
 	for _, h := range hits {
 		for _, sid := range h.Record().SourceIds {
 			if seen[sid] {
@@ -616,13 +616,13 @@ func (e *ContextEngine) lexicalRecall(ctx context.Context, audience memory.Audie
 	// Over-fetch as the vector path does: the quarantine filter below can
 	// empty out a full page, and rank needs alternatives so decay can change
 	// what is kept (#469). rank applies the count.
-	candidates := e.maxRecall * recallOverfetchFactor
+	candidates := overfetch(e.maxRecall)
 	hits, err := memory.LexicalSearch(ctx, e.store, terms, candidates, audience, "")
 	if err != nil {
 		e.log.Warn("context-engine: lexical recall failed", "err", err)
 		return nil
 	}
-	entries := make([]recallEntry, 0, candidates)
+	entries := make([]recallEntry, 0, min(candidates, len(hits)))
 	for _, h := range hits {
 		if e.quarantined(h.Record) {
 			continue

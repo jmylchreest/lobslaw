@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"unicode"
@@ -190,7 +191,8 @@ func LexicalSearch(ctx context.Context, store *Store, terms []string, limit int,
 		return nil, err
 	}
 	needles := lexicalNeedles(terms)
-	keep := limit + lexicalHydrateSpares
+	// Saturating, so a caller's huge limit cannot wrap negative.
+	keep := limit + min(lexicalHydrateSpares, math.MaxInt-limit)
 	// Capped like newTopK, so a huge limit allocates nothing until records match.
 	top := make([]lexicalCandidate, 0, min(keep, DefaultSearchLimit))
 	var entry episodicScanEntry

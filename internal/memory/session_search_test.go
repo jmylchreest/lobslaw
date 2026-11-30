@@ -1,6 +1,8 @@
 package memory
 
 import (
+	"math"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jmylchreest/lobslaw/internal/identity"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -30,6 +33,40 @@ func ageSession(t *testing.T, s *SessionService, ref SessionRef, age time.Durati
 	}
 	if err := s.store.Put(BucketSessions, id, raw); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// requestSizedBytes bounds what a search may allocate for a tiny corpus, whatever limit the request carries.
+const requestSizedBytes = 1 << 20
+
+// allocatedBy reports the bytes fn allocates. Not parallel-safe, so its callers do not call t.Parallel.
+func allocatedBy(fn func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	fn()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// Request limits come from gRPC and the CLI unbounded, so they must cap results, never size allocations up front.
+func TestHugeRequestLimitsDoNotSizeAllocations(t *testing.T) {
+	s := testSessionService(t, 0)
+	seedSession(t, s, SessionRef{Channel: "rest", ChannelID: "a"}, "the boiler pressure", "boiler again")
+	storeEpisodic(t, s.store, &lobslawv1.EpisodicRecord{Id: "e1", Event: "sourdough starter", Owner: "user:alice"})
+
+	var hits []SessionSearchHit
+	var err error
+	if n := allocatedBy(func() {
+		hits, err = s.SearchTranscripts(t.Context(), SessionSearchQuery{Text: "boiler", SnippetsPerSession: 1 << 20, Limit: math.MaxInt})
+	}); err != nil || len(hits) != 1 || len(hits[0].Snippets) != 2 || n > requestSizedBytes {
+		t.Errorf("transcripts: %d hits, err %v, allocated %d bytes; want 1 hit with 2 snippets under %d", len(hits), err, n, requestSizedBytes)
+	}
+
+	var lexical []LexicalHit
+	if n := allocatedBy(func() {
+		lexical, err = LexicalSearch(t.Context(), s.store, []string{"sourdough"}, math.MaxInt, For(identity.User("alice")), "")
+	}); err != nil || len(lexical) != 1 || n > requestSizedBytes {
+		t.Errorf("lexical: %d hits, err %v, allocated %d bytes; want 1 under %d", len(lexical), err, n, requestSizedBytes)
 	}
 }
 
@@ -93,17 +130,19 @@ func TestSearchTranscriptsTokenisesLikeMemorySearch(t *testing.T) {
 	}
 }
 
-// Relevance decides the order: an old full match beats fresh partial ones, recency settles equal
-// relevance, and more matches only tilt it.
+// Score × recency, where recency floors at half: a two-year-old full match (≈0.50) loses to a fresh
+// two-of-three match (0.67), beats fresh one-of-three matches (0.33), and more matches only tilt the order.
 func TestSearchTranscriptsOrdersByRelevanceWithRecencyAsMultiplier(t *testing.T) {
 	t.Parallel()
 	s := testSessionService(t, 0)
 	oldFull := SessionRef{Channel: "rest", ChannelID: "old-full"}
 	freshFull := SessionRef{Channel: "rest", ChannelID: "fresh-full"}
+	freshTwo := SessionRef{Channel: "rest", ChannelID: "fresh-two-thirds"}
 	busyPartial := SessionRef{Channel: "rest", ChannelID: "busy-partial"}
 	partial := SessionRef{Channel: "rest", ChannelID: "partial"}
 	seedSession(t, s, oldFull, "the boiler pressure valve was replaced")
 	seedSession(t, s, freshFull, "boiler pressure valve looks fine")
+	seedSession(t, s, freshTwo, "boiler pressure dropped again")
 	seedSession(t, s, busyPartial, "boiler again", "boiler is noisy", "topped up the boiler")
 	seedSession(t, s, partial, "boiler service booked")
 	ageSession(t, s, oldFull, 2*365*24*time.Hour)
@@ -112,7 +151,7 @@ func TestSearchTranscriptsOrdersByRelevanceWithRecencyAsMultiplier(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := hitIDs(hits), []string{"fresh-full", "old-full", "busy-partial", "partial"}; !slices.Equal(got, want) {
+	if got, want := hitIDs(hits), []string{"fresh-full", "fresh-two-thirds", "old-full", "busy-partial", "partial"}; !slices.Equal(got, want) {
 		t.Errorf("order = %v, want %v", got, want)
 	}
 }

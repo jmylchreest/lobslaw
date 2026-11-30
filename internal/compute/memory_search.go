@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -53,7 +54,7 @@ type MemorySearch struct {
 // cancellation, is an error.
 func SearchMemories(ctx context.Context, store *memory.Store, embedder EmbeddingProvider, audience memory.Audience, query, tagFilter string, limit int) (MemorySearch, error) {
 	// Each list runs deeper than limit, so a hit one strategy ranks low can still win on fusion.
-	depth := limit * recallOverfetchFactor
+	depth := overfetch(limit)
 	var semantic, lexical []MemoryHit
 	var semanticErr, lexicalErr error
 	g, gctx := errgroup.WithContext(ctx)
@@ -91,6 +92,14 @@ func degrade(ctx context.Context, err error, into *error) error {
 	}
 	*into = err
 	return nil
+}
+
+// overfetch widens n by recallOverfetchFactor, saturating so a caller's huge limit cannot wrap negative.
+func overfetch(n int) int {
+	if n > math.MaxInt/recallOverfetchFactor {
+		return math.MaxInt
+	}
+	return n * recallOverfetchFactor
 }
 
 // semanticMemoryHits dereferences vector hits to the readable episodic records they index, in rank order.

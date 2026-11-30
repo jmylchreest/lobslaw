@@ -129,6 +129,20 @@ func TestFusedSearchKeepsTheAudienceFilter(t *testing.T) {
 	}
 }
 
+// A huge limit must not overflow the candidate window: both strategies still run and fuse.
+func TestMemorySearchHugeLimitStillFuses(t *testing.T) {
+	t.Parallel()
+	store := newMemoryStoreForTest(t)
+	seedIndexed(t, store, "user:alice", "alices", "the deploy went fine", []float32{1, 0, 0})
+	search, err := SearchMemories(t.Context(), store, queryVecEmbedder{}, memory.For(identity.User("alice")), "deploy", "", math.MaxInt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if search.Strategy != StrategyFused || !slices.Equal(memoryHitIDs(search.Hits), []string{"alices"}) {
+		t.Errorf("got %v (%s), want alice's record, fused", memoryHitIDs(search.Hits), search.Strategy)
+	}
+}
+
 // zeroVecEmbedder returns a query vector the vector search refuses.
 type zeroVecEmbedder struct{ fixedEmbedder }
 
@@ -191,8 +205,9 @@ func TestMemorySearchDegradesWhenTheLexicalScanFails(t *testing.T) {
 	}
 }
 
-// Recency tilts each strategy's own scores: it settles equal matches and spares evergreen records, but an older,
-// better match keeps its place. Decaying the fused score instead let 120 days push the best hit from first to last.
+// Recency tilts each strategy's own scores (score × weight, weight ≥ 0.5): it settles equal matches and spares
+// evergreen records, and a 120-day-old full match (≈0.70) stays above fresh half matches (0.5). Decaying the fused
+// score instead let those 120 days push the best hit from first to last.
 func TestMemorySearchDecayTiltsButDoesNotOverrule(t *testing.T) {
 	t.Parallel()
 	old := timestamppb.New(rankingNow.Add(-120 * 24 * time.Hour))
