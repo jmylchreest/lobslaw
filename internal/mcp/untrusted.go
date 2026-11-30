@@ -13,7 +13,7 @@ import (
 var errSchemaTooDeep = errors.New("mcp: tool schema nests too deeply to vet")
 
 // schemaProseKeys are the schema fields the model reads as prose; only these are wrapped.
-var schemaProseKeys = []string{"description", "title"}
+var schemaProseKeys = []string{"description", "title", "$comment", "deprecated"}
 
 // schemaValueKeys hold data the model sends back verbatim, so nothing under them is rewritten.
 var schemaValueKeys = []string{"default", "const", "examples", "enum"}

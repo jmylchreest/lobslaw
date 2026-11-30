@@ -310,3 +310,25 @@ func TestRecallRankingCannotReadmitFilteredRecords(t *testing.T) {
 		}
 	}
 }
+
+func TestMemorySearchZeroHitsReportsNoStrategy(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		embedder EmbeddingProvider
+	}{
+		{"lexical only", nil},
+		{"both ran", queryVecEmbedder{}},
+		{"semantic failed", zeroVecEmbedder{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newMemoryStoreForTest(t)
+			search, err := SearchMemories(t.Context(), store, tc.embedder, memory.For(identity.User("alice")), "missing", "", DefaultMaxRecall)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(search.Hits) != 0 || search.Strategy != "none" {
+				t.Errorf("empty search: %+v, want no hits and strategy none", search)
+			}
+		})
+	}
+}

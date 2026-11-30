@@ -34,11 +34,13 @@ type Loader struct {
 	trustFloor     func() types.TrustTier
 	log            *slog.Logger
 
+	closed  bool
 	mu      sync.Mutex
 	servers map[string]*managedServer // serverName → running client
 	tools   map[string]*managedTool   // toolName → owning server + metadata
 	// declared is every operator-provenance entry, started or not; runtime additions may not take these names.
 	declared map[string]ServerConfig
+	starting map[string]context.CancelFunc
 }
 
 // LoaderConfig wires the loader's dependencies. ClientInfo defaults
@@ -92,6 +94,7 @@ func NewLoader(cfg LoaderConfig) *Loader {
 		servers:        make(map[string]*managedServer),
 		tools:          make(map[string]*managedTool),
 		declared:       make(map[string]ServerConfig),
+		starting:       make(map[string]context.CancelFunc),
 	}
 }
 
@@ -162,11 +165,15 @@ func (l *Loader) Start(ctx context.Context, discovered []DiscoveredManifest) err
 	for _, d := range discovered {
 		for name, cfg := range d.Manifest.MCPServers {
 			l.declare(name, cfg)
+		}
+	}
+	for _, d := range discovered {
+		for name, cfg := range d.Manifest.MCPServers {
 			if cfg.Disabled {
 				l.log.Info("mcp: skipping disabled server", "name", name, "plugin", d.PluginDir)
 				continue
 			}
-			if _, exists := l.servers[name]; exists {
+			if _, exists := l.servers[name]; exists || l.starting[name] != nil {
 				l.log.Warn("mcp: duplicate server name — keeping first",
 					"name", name, "plugin", d.PluginDir)
 				continue
@@ -190,11 +197,13 @@ func (l *Loader) StartDirect(ctx context.Context, servers map[string]ServerConfi
 	defer l.mu.Unlock()
 	for name, cfg := range servers {
 		l.declare(name, cfg)
+	}
+	for name, cfg := range servers {
 		if cfg.Disabled {
 			l.log.Info("mcp: skipping disabled server", "name", name, "source", "config")
 			continue
 		}
-		if _, exists := l.servers[name]; exists {
+		if _, exists := l.servers[name]; exists || l.starting[name] != nil {
 			l.log.Warn("mcp: duplicate server name — keeping first", "name", name, "source", "config")
 			continue
 		}
@@ -244,6 +253,9 @@ func (l *Loader) transportFor(ctx context.Context, name string, cfg ServerConfig
 // substitute a fake transport by calling the inner method with a
 // pre-wired client. Caller must hold l.mu.
 func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerConfig) error {
+	if l.closed {
+		return errors.New("mcp: loader is closed")
+	}
 	// Before the secret resolver and before install: a malformed
 	// server should be reported as malformed, not as whichever
 	// side-effect it reached first.
@@ -251,34 +263,25 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 		return fmt.Errorf("mcp: server %q: %w", name, err)
 	}
 
-	env, err := cfg.ResolvedEnv(l.secretResolver)
-	if err != nil {
-		return err
+	if l.starting[name] != nil {
+		return fmt.Errorf("mcp: server %q is already starting", name)
 	}
-
-	if len(cfg.Install) > 0 {
-		if err := l.runInstall(ctx, name, cfg.Install, env); err != nil {
-			return err
+	startCtx, cancel := context.WithCancel(ctx)
+	l.starting[name] = cancel
+	// Reserve the name so a slow handshake releases the catalogue without racing another start.
+	l.mu.Unlock()
+	client, tools, err := l.connectServer(startCtx, name, cfg)
+	l.mu.Lock()
+	delete(l.starting, name)
+	if err == nil {
+		err = startCtx.Err()
+	}
+	cancel()
+	if err != nil {
+		if client != nil {
+			_ = client.Close()
 		}
-	}
-
-	transport, err := l.transportFor(ctx, name, cfg, env)
-	if err != nil {
-		return fmt.Errorf("mcp: server %q: %w", name, err)
-	}
-	client, err := NewClient(Config{Transport: transport, ClientInfo: l.clientInfo})
-	if err != nil {
-		_ = transport.Close()
-		return fmt.Errorf("mcp: server %q: %w", name, err)
-	}
-	if _, err := client.Initialize(ctx); err != nil {
-		_ = client.Close()
-		return fmt.Errorf("mcp: server %q initialize: %w", name, err)
-	}
-	tools, err := client.ListTools(ctx)
-	if err != nil {
-		_ = client.Close()
-		return fmt.Errorf("mcp: server %q tools/list: %w", name, err)
+		return err
 	}
 
 	srv := &managedServer{
@@ -311,6 +314,43 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 		"name", name, "server_name", client.ServerInfo().Name,
 		"tools", len(tools))
 	return nil
+}
+
+func (l *Loader) connectServer(ctx context.Context, name string, cfg ServerConfig) (*Client, []Tool, error) {
+	env, err := cfg.ResolvedEnv(l.secretResolver)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if len(cfg.Install) > 0 {
+		if err := l.runInstall(ctx, name, cfg.Install, env); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, serverConnectTimeout)
+	defer cancel()
+
+	transport, err := l.transportFor(ctx, name, cfg, env)
+	if err != nil {
+		return nil, nil, fmt.Errorf("mcp: server %q: %w", name, err)
+	}
+	client, err := NewClient(Config{Transport: transport, ClientInfo: l.clientInfo})
+	if err != nil {
+		_ = transport.Close()
+		return nil, nil, fmt.Errorf("mcp: server %q: %w", name, err)
+	}
+	if _, err := client.Initialize(ctx); err != nil {
+		_ = client.Close()
+		return nil, nil, fmt.Errorf("mcp: server %q initialize: %w", name, err)
+	}
+	tools, err := client.ListTools(ctx)
+	if err != nil {
+		_ = client.Close()
+		return nil, nil, fmt.Errorf("mcp: server %q tools/list: %w", name, err)
+	}
+
+	return client, tools, nil
 }
 
 // reconnect rebuilds one server's client from the config it was
@@ -426,6 +466,10 @@ func (l *Loader) registerServer(name string, client *Client, tools []Tool, cfg S
 func (l *Loader) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.closed = true
+	for _, cancel := range l.starting {
+		cancel()
+	}
 	for name, srv := range l.servers {
 		if err := srv.client.Close(); err != nil {
 			l.log.Warn("mcp: server close failed", "name", name, "err", err)
@@ -632,7 +676,7 @@ func (l *Loader) nameFreeLocked(name string) error {
 	if _, declared := l.declared[name]; declared {
 		return fmt.Errorf("mcp: server %q is declared in config; change it there", name)
 	}
-	if _, exists := l.servers[name]; exists {
+	if _, exists := l.servers[name]; exists || l.starting[name] != nil {
 		return fmt.Errorf("mcp: server %q already registered", name)
 	}
 	return nil

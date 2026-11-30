@@ -1,12 +1,15 @@
 package memory
 
 import (
+	"bytes"
+	"log/slog"
 	"math"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -234,4 +237,51 @@ func TestSearchTranscriptsDemotesScheduledTurns(t *testing.T) {
 			t.Errorf("got %+v, want the scheduler session", hits)
 		}
 	})
+}
+
+func TestSearchTranscriptsSnippetUsesOriginalByteOffsets(t *testing.T) {
+	for _, pad := range []string{"İ", "Ⱥ"} {
+		t.Run(pad, func(t *testing.T) {
+			s := testSessionService(t, 0)
+			content := strings.Repeat(pad, snippetContextBytes) + " TARGET " + strings.Repeat("z", snippetContextBytes)
+			seedSession(t, s, SessionRef{Channel: "rest", ChannelID: "unicode"}, content)
+			hits, err := s.SearchTranscripts(t.Context(), SessionSearchQuery{Text: "target"})
+			if err != nil || len(hits) != 1 || len(hits[0].Snippets) != 1 {
+				t.Fatalf("search: %+v, %v", hits, err)
+			}
+			if text := hits[0].Snippets[0].Text; !utf8.ValidString(text) || !strings.Contains(text, "TARGET") {
+				t.Errorf("snippet lost match or UTF-8: %q", text)
+			}
+		})
+	}
+}
+
+func TestSearchTranscriptsSkipsCorruptMessage(t *testing.T) {
+	s := testSessionService(t, 0)
+	ref := SessionRef{Channel: "rest", ChannelID: "damaged"}
+	seedSession(t, s, ref, "boiler before", "boiler corrupt", "boiler after")
+	seedSession(t, s, SessionRef{Channel: "rest", ChannelID: "intact"}, "boiler elsewhere")
+	id, err := sessionID(ref.Channel, ref.ChannelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.Put(BucketSessionMessages, sessionMessageKey(id, 2), []byte{0xff}); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(previous)
+	hits, err := s.SearchTranscripts(t.Context(), SessionSearchQuery{Text: "boiler"})
+	if err != nil || len(hits) != 2 {
+		t.Fatalf("search: %+v, %v", hits, err)
+	}
+	for _, hit := range hits {
+		if hit.Session.Id == id && (hit.Matches != 2 || len(hit.Snippets) != 2) {
+			t.Errorf("valid messages in damaged session lost: %+v", hit)
+		}
+	}
+	if !strings.Contains(logs.String(), "skipped=1") {
+		t.Errorf("skip count not logged: %s", &logs)
+	}
 }

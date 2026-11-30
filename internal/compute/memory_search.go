@@ -21,6 +21,7 @@ import (
 // memory_search strategy names. The fused name appears only when both
 // lists contributed, so it says what actually ranked the result.
 const (
+	StrategyNone     = "none"
 	StrategySemantic = "semantic"
 	StrategyLexical  = "tokenised-substring"
 	StrategyFused    = "rrf(semantic+tokenised-substring)"
@@ -79,7 +80,7 @@ func SearchMemories(ctx context.Context, store *memory.Store, embedder Embedding
 		return MemorySearch{}, errors.Join(semanticErr, lexicalErr)
 	}
 	hits, strategy := rankMemoryHits(time.Now(), limit, semantic, lexical)
-	if semanticErr != nil {
+	if semanticErr != nil && len(lexical) > 0 {
 		strategy = StrategyFallback
 	}
 	return MemorySearch{Hits: hits, Strategy: strategy, SemanticFailed: semanticErr, LexicalFailed: lexicalErr}, nil
@@ -194,8 +195,10 @@ func memoryStrategy(semantic, lexical []MemoryHit) string {
 		return StrategyFused
 	case len(semantic) > 0:
 		return StrategySemantic
+	case len(lexical) > 0:
+		return StrategyLexical
 	}
-	return StrategyLexical
+	return StrategyNone
 }
 
 // MemorySearchPayload renders a ranked search as the memory_search tool result.

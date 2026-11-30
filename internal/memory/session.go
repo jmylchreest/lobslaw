@@ -6,11 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/encoding/protowire"
@@ -690,6 +692,7 @@ func (s *SessionService) SearchTranscripts(ctx context.Context, q SessionSearchQ
 		// Capped: perSession is the caller's, so the slice grows only as matches are kept.
 		best = make([]snippetCandidate, 0, min(perSession, DefaultSnippetsPerSession))
 	)
+	skipped := 0
 	for _, rec := range records {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -709,7 +712,8 @@ func (s *SessionService) SearchTranscripts(ctx context.Context, q SessionSearchQ
 		err := s.store.ForEachPrefixBytes(BucketSessionMessages, sessionMessagePrefix(rec.Id),
 			func(key, raw []byte) error {
 				if err := msg.decode(raw); err != nil {
-					return fmt.Errorf("session: decode %s: %w", key, err)
+					skipped++
+					return nil
 				}
 				hay = appendLower(hay[:0], msg.content)
 				matched, at, width := 0, -1, 0
@@ -733,6 +737,7 @@ func (s *SessionService) SearchTranscripts(ctx context.Context, q SessionSearchQ
 				c := snippetCandidate{score: score, seq: msg.seq}
 				// The window is copied only for a message that makes the cut.
 				if slot := rankedSlot(best, perSession, c, compareSnippets); slot >= 0 {
+					at, width = originalMatchWindow(msg.content, at, width)
 					c.role, c.text = string(msg.role), snippetAround(msg.content, at, width)
 					best = insertRanked(best, perSession, slot, c)
 				}
@@ -751,11 +756,32 @@ func (s *SessionService) SearchTranscripts(ctx context.Context, q SessionSearchQ
 		}
 		hits = append(hits, hit)
 	}
+	if skipped > 0 {
+		slog.Warn("memory: transcript search skipped undecodable messages", "skipped", skipped)
+	}
 	slices.SortFunc(hits, compareSessionHits)
 	if len(hits) > limit {
 		hits = hits[:limit]
 	}
 	return hits, nil
+}
+
+// Lowercasing changes byte widths, so snippet bounds must use original content offsets.
+func originalMatchWindow(content []byte, at, width int) (int, int) {
+	start, end := -1, len(content)
+	for original, lowered := 0, 0; original < len(content); {
+		if lowered == at {
+			start = original
+		}
+		if lowered >= at+width {
+			end = original
+			break
+		}
+		r, size := utf8.DecodeRune(content[original:])
+		original += size
+		lowered += utf8.RuneLen(unicode.ToLower(r))
+	}
+	return start, end - start
 }
 
 // sessionRelevance is the best message's score plus a sublinear, capped bonus for the rest, so volume tilts but never dominates.

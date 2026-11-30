@@ -114,6 +114,9 @@ func NewSSETransport(ctx context.Context, cfg SSEConfig) (*SSETransport, error) 
 	client.CheckRedirect = keepScheme(base.Scheme)
 
 	streamCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	// Cancel a stalled GET during connection without shortening a successful stream's lifetime.
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
 	t := &SSETransport{
 		client:        &client,
 		base:          base,
@@ -137,6 +140,9 @@ func NewSSETransport(ctx context.Context, cfg SSEConfig) (*SSETransport, error) 
 	streamClient.Timeout = 0
 	resp, err := streamClient.Do(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
 		cancel()
 		return nil, fmt.Errorf("mcp: sse connect: %w", config.RedactURLError(err, urlFreeRefusals...))
 	}
