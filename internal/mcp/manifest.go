@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/jmylchreest/lobslaw/pkg/config"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // ManifestFile is the conventional filename declaring MCP servers
@@ -77,7 +79,12 @@ type ServerConfig struct {
 	// boots. Pinning the version here is the supply-chain boundary;
 	// loose pins ("latest") bypass the protection.
 	Install []string `json:"install,omitempty"`
+
+	TrustTier types.TrustTier `json:"trust_tier,omitempty"`
 }
+
+// asConfig shares config's rules; the conversion stops compiling if the two shapes drift.
+func (cfg ServerConfig) asConfig() config.MCPServerConfig { return config.MCPServerConfig(cfg) }
 
 // LoadManifest reads + parses a .mcp.json file. Returns the parsed
 // Manifest; errors surface on I/O failure or malformed JSON.
@@ -97,8 +104,12 @@ func LoadManifest(path string) (*Manifest, error) {
 		if strings.ContainsAny(name, "/\\") {
 			return nil, fmt.Errorf("mcp: %q: server name %q must not contain path separators", path, name)
 		}
-		if cfg.Command == "" && !cfg.Disabled {
-			return nil, fmt.Errorf("mcp: %q: server %q has empty command", path, name)
+		if cfg.Disabled {
+			continue
+		}
+		// Shape only: whether remote is allowed is the consumer's check, made with its flag.
+		if err := cfg.Validate(true); err != nil {
+			return nil, fmt.Errorf("mcp: %q: server %q: %w", path, name, err)
 		}
 	}
 	return &m, nil
@@ -184,7 +195,10 @@ type SecretResolver func(ref string) (string, error)
 
 // Remote reports whether this server is reached over HTTP rather
 // than spawned.
-func (cfg ServerConfig) Remote() bool { return strings.TrimSpace(cfg.URL) != "" }
+func (cfg ServerConfig) Remote() bool { return cfg.asConfig().Remote() }
+
+// Validate applies config's server rules, so .mcp.json and mcp_add get no second copy.
+func (cfg ServerConfig) Validate(allowRemote bool) error { return cfg.asConfig().Validate(allowRemote) }
 
 // ResolvedHeaders merges plain and secret headers for a remote
 // server, resolving refs the same way ResolvedEnv does.
@@ -220,51 +234,4 @@ func (cfg ServerConfig) ResolvedHeaders(resolve SecretResolver) (http.Header, er
 		out.Set(k, v)
 	}
 	return out, nil
-}
-
-// Validate refuses a server that is neither shape or both.
-//
-// Both is the one worth refusing loudly: install runs a command
-// before the transport opens, so a config carrying a url AND an
-// install would execute something for a server that never spawns —
-// a subprocess nobody declared, on a path nobody reads.
-func (cfg ServerConfig) Validate() error {
-	remote := cfg.Remote()
-	local := strings.TrimSpace(cfg.Command) != ""
-
-	switch {
-	case remote && local:
-		return errors.New("mcp: a server takes either url (remote) or command (stdio), not both")
-	case !remote && !local:
-		return errors.New("mcp: a server needs a url (remote) or a command (stdio)")
-	}
-	if remote {
-		if len(cfg.Install) > 0 {
-			return errors.New("mcp: install is for a stdio server's binary; a remote server spawns nothing")
-		}
-		if len(cfg.Env) > 0 || len(cfg.SecretEnv) > 0 {
-			return errors.New("mcp: env is for a stdio server's process; a remote server takes headers")
-		}
-		if len(cfg.Networks) > 0 {
-			return errors.New("mcp: networks is for a stdio server; a remote server's url is its allowlist")
-		}
-		if _, err := url.Parse(cfg.URL); err != nil {
-			return fmt.Errorf("mcp: url %q: %w", cfg.URL, err)
-		}
-	}
-	if local && (len(cfg.Headers) > 0 || len(cfg.SecretHeaders) > 0 || cfg.BearerToken != "") {
-		return errors.New("mcp: headers are for a remote server; a stdio server takes env")
-	}
-	// Two ways to set one header is a collision waiting to be
-	// debugged from the far side of an HTTP 401.
-	if cfg.BearerToken != "" {
-		for _, m := range []map[string]string{cfg.Headers, cfg.SecretHeaders} {
-			for k := range m {
-				if strings.EqualFold(k, "Authorization") {
-					return errors.New("mcp: bearer_token and an Authorization header both set; keep one")
-				}
-			}
-		}
-	}
-	return nil
 }

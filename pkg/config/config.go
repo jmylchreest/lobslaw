@@ -1239,6 +1239,9 @@ type BudgetsConfig struct {
 // in the LLM's function list. Plugins can also declare servers
 // via .mcp.json; both sources compose at boot.
 type MCPConfig struct {
+	// AllowRemote opts in to `url` servers, which write the tool descriptions the model reads.
+	AllowRemote bool `koanf:"allow_remote"`
+
 	// Servers maps a logical name (used as the tool namespace
 	// prefix, e.g. "gmail" → tools appear as gmail.search) to the
 	// subprocess specification.
@@ -1311,6 +1314,10 @@ type MCPServerConfig struct {
 	// Empty → spawn directly without installing (assume the binary
 	// is already on PATH).
 	Install []string `koanf:"install,omitempty"`
+
+	// TrustTier is checked against the soul's min_trust_tier before a
+	// call's arguments are sent. Unset means DefaultMCPTrustTier.
+	TrustTier types.TrustTier `koanf:"trust_tier,omitempty"`
 }
 
 // CommandClassConfig is one entry of [compute.command_classes].

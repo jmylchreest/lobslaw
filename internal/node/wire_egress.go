@@ -3,7 +3,6 @@ package node
 import (
 	"fmt"
 	"net"
-	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/modelsdev"
+	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -386,20 +386,25 @@ func remoteAllowRanges(n *Node) []string {
 // it may reach nothing — the correct default for a subprocess whose
 // outbound traffic nobody has thought about, and the one that makes
 // the omission visible as a denial rather than as unbounded access.
+//
+// A remote server added at runtime is pinned to the host it was approved for.
 func mcpEgressHosts(n *Node) map[string][]string {
 	out := make(map[string][]string, len(n.cfg.MCP.Servers))
+	for name, host := range n.mcpRemotes.snapshot() {
+		out[name] = []string{host}
+	}
 	for name, s := range n.cfg.MCP.Servers {
 		if s.Disabled {
 			continue
 		}
-		if strings.TrimSpace(s.URL) != "" {
-			host := hostOf(s.URL)
-			if host == "" {
-				n.log.Warn("mcp: server url has no host; it will reach nothing",
-					"server", name, "url", s.URL)
+		if s.Remote() {
+			target, err := config.ParseMCPRemoteURL(s.URL)
+			if err != nil {
+				n.log.Warn("mcp: server url is unusable; it will reach nothing", "server", name, "err", err)
 				out[name] = nil
 				continue
 			}
+			host := target.Hostname()
 			// Said out loud, because a private address is the shape a
 			// self-hosted MCP server takes every time and
 			// smokescreen refuses RFC1918 whatever the hostname ACL
@@ -416,13 +421,4 @@ func mcpEgressHosts(n *Node) map[string][]string {
 		}
 	}
 	return out
-}
-
-// hostOf returns the hostname of a URL, without the port.
-func hostOf(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	return u.Hostname()
 }

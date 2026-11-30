@@ -180,50 +180,6 @@ func TestResolvedEnvPropagatesResolverError(t *testing.T) {
 	}
 }
 
-// The two shapes are mutually exclusive, and "both" is the one worth
-// refusing loudly: install runs a command before the transport
-// opens, so a url plus an install would execute something for a
-// server that never spawns.
-func TestServerConfigRefusesMixedShapes(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name string
-		cfg  ServerConfig
-		want string
-	}{
-		{"both", ServerConfig{URL: "https://x.test/sse", Command: "uvx"}, "not both"},
-		{"neither", ServerConfig{}, "needs a url"},
-		{"remote with install", ServerConfig{URL: "https://x.test/sse", Install: []string{"uv", "tool"}}, "spawns nothing"},
-		{"remote with env", ServerConfig{URL: "https://x.test/sse", Env: map[string]string{"A": "b"}}, "takes headers"},
-		{"remote with networks", ServerConfig{URL: "https://x.test/sse", Networks: []string{"x.test"}}, "its allowlist"},
-		{"stdio with headers", ServerConfig{Command: "uvx", Headers: map[string]string{"A": "b"}}, "takes env"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			err := tc.cfg.Validate()
-			if err == nil {
-				t.Fatalf("%+v was accepted", tc.cfg)
-			}
-			if !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("err = %q; want it to mention %q", err, tc.want)
-			}
-		})
-	}
-}
-
-// Both shapes on their own are fine.
-func TestServerConfigAcceptsEitherShape(t *testing.T) {
-	t.Parallel()
-	for _, cfg := range []ServerConfig{
-		{URL: "https://x.test/sse", SecretHeaders: map[string]string{"Authorization": "env:TOKEN"}},
-		{Command: "uvx", Args: []string{"server"}, Networks: []string{"api.example.test"}},
-	} {
-		if err := cfg.Validate(); err != nil {
-			t.Errorf("%+v was refused: %v", cfg, err)
-		}
-	}
-}
-
 // A secret header resolves like every other secret, and a failure
 // names the HEADER rather than the ref — a resolver error on a bad
 // env name would otherwise print the name of a variable holding a
@@ -271,20 +227,6 @@ func TestBearerTokenBecomesAnAuthorizationHeader(t *testing.T) {
 	}
 	if got.Get("Authorization") != "Bearer eyJraw" {
 		t.Fatalf("Authorization = %q", got.Get("Authorization"))
-	}
-}
-
-// Two ways to set one header is a collision debugged from the far
-// side of an HTTP 401.
-func TestBearerTokenAndAuthorizationHeaderCollide(t *testing.T) {
-	t.Parallel()
-	for _, cfg := range []ServerConfig{
-		{URL: "https://x.test/sse", BearerToken: "env:T", Headers: map[string]string{"Authorization": "Basic x"}},
-		{URL: "https://x.test/sse", BearerToken: "env:T", SecretHeaders: map[string]string{"authorization": "env:OTHER"}},
-	} {
-		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "keep one") {
-			t.Errorf("%+v: err = %v; want the collision refused", cfg, err)
-		}
 	}
 }
 

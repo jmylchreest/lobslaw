@@ -32,6 +32,7 @@ The recommended pattern at that point is a shared base config + a small per-node
 | `[policy]` + `[[policy.rules]]` | Tool ACLs |
 | `[compute]` + `[[compute.providers]]` | LLM provider router |
 | `[gateway]` + `[[gateway.channels]]` | User-facing channels (Telegram, REST, webhooks) |
+| `[mcp]` | `allow_remote`: whether `url` servers are allowed at all (off by default) |
 | `[mcp.servers.<name>]` | External MCP servers wired into the tool registry |
 | `[skills]` | Skill discovery + invoker tuning |
 | `[soul]` | SOUL.md path, fragment count, dream cadence |

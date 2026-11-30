@@ -634,6 +634,42 @@ bot_token_ref = "env:TELEGRAM_BOT_TOKEN"
 type      = "rest"
 ```
 
+## `[mcp]`
+
+```toml
+[mcp]
+allow_remote = false   # the default
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `allow_remote` | `false` | Allows `url` servers. A `url` server with this unset stops the node at start, naming this key |
+
+Remote servers are off unless you turn them on. A remote server
+receives every argument of every call routed to it, and writes the tool
+descriptions the model reads, so having pasted an example is not enough
+to reach one. An environment override (`LOBSLAW__MCP__SERVERS__<NAME>__URL`)
+and a `url` entry in a `.mcp.json` beside `config.toml` meet the same check.
+
+> **Upgrading: three MCP configs that used to work no longer do.**
+>
+> - **A `url` server without `allow_remote`** stops the node at start. Before
+>   this release a `url` was enough to go remote. Add
+>   `[mcp] allow_remote = true` if you meant it.
+> - **An `http://` url**, including a server on your LAN or `localhost`, stops
+>   the node at start. Serve it over HTTPS (a reverse proxy with an internal
+>   CA is enough), then change the url to `https://`. There is no plaintext
+>   opt-out.
+> - **Any MCP server, stdio included, under a SOUL.md `min_trust_tier` of
+>   `private` or `local`.** Servers now default to `trust_tier = "public"` and
+>   are checked on every call, so the node starts but every call to an
+>   undeclared server fails with a trust-floor error. Declare `trust_tier` on
+>   each server you trust with that data.
+>
+> The start-up errors name the server and the setting. A config that also
+> sets `url` and `command` on one server now fails at start too, where
+> before the server was skipped with a warning.
+
 ## `[mcp.servers.<name>]`
 
 Two shapes, and a server is one or the other. `command` spawns a
@@ -644,9 +680,13 @@ refused at start.
 **Remote (SSE):**
 
 ```toml
+[mcp]
+allow_remote = true
+
 [mcp.servers.kitchenowl]
-url = "https://kitchen.example.net/mcp/sse"
+url          = "https://kitchen.example.net/mcp/sse"
 bearer_token = "env:KITCHENOWL_TOKEN"
+trust_tier   = "private"
 ```
 
 **Local (stdio):**
@@ -661,7 +701,7 @@ networks = ["api.minimax.chat"]
 
 | Field | Shape | Meaning |
 |---|---|---|
-| `url` | remote | SSE endpoint. Its host **is** the egress allowlist |
+| `url` | remote | SSE endpoint, `https://` only. Its host **is** the egress allowlist |
 | `bearer_token` | remote | Secret ref → `Authorization: Bearer <value>`. The usual case |
 | `headers` / `secret_headers` | remote | Everything else, verbatim. Sent on the stream *and* every POST |
 | `command` / `args` | stdio | The subprocess to spawn |
@@ -669,6 +709,28 @@ networks = ["api.minimax.chat"]
 | `networks` | stdio | Hosts the subprocess may reach. **Empty means none** |
 | `install` | stdio | Runs once before spawning; pin the version — this is the supply-chain boundary |
 | `disabled` | both | Declared but not started |
+| `trust_tier` | both | `public` (default), `private` or `local`. Checked against `min_trust_tier` in SOUL.md before a call's arguments are sent, the same floor providers meet |
+
+**A remote url is `https://` or nothing.** `http://` is refused,
+`localhost` and `127.0.0.1` included: a plaintext exemption for local
+development is the line that ends up in a deployed config. Credentials go
+in `bearer_token` or `secret_headers`; a url carrying `user:pass@` is
+refused. The server may not move the session to `http://` either, through
+a redirect or through the endpoint it names.
+
+**Set `trust_tier` if you set a floor.** Without one a server is
+`public`, so a SOUL.md `min_trust_tier = "private"` refuses its calls
+until the entry says otherwise. That covers stdio servers too: a
+subprocess may send what it is given anywhere it can reach.
+
+Remote tool descriptions, and the descriptions and titles inside their
+parameter schemas, reach the model marked as untrusted content, like tool
+output and recalled memory, not as instructions. Only prose is wrapped:
+`enum`, `const`, `default` and `examples` values stay exactly as sent,
+because the model sends them back. A tool whose schema is nested too
+deeply to check is withheld entirely rather than passed through. `mcp_list` shows a
+remote server as `scheme://host[:port]` only, and its errors carry no url,
+because a hosted server's path or query often holds its key.
 
 ### Egress is pinned, both ways
 
@@ -690,6 +752,20 @@ refuses RFC1918 destinations whatever the hostname allowlist says, so
 `https://kitchen.local/sse` also needs its range in
 `security.egress_allow_ranges`. Without it the failure is a proxy
 rejection naming neither the range nor the setting that fixes it.
+
+### Adding a server from a chat
+
+`mcp_add` takes a `url` only when `allow_remote` is on; otherwise the
+tool does not mention one. A remote addition:
+
+- must reach a host one of your enabled `url` servers already reaches;
+  a chat can pick from what you allowed but cannot widen it,
+- asks you to confirm, naming the server and the host and port it will
+  dial, and that answer covers that one addition,
+- may not reuse a name declared here, even one that failed to start.
+
+It is node-local and lasts until restart, like every `mcp_add`. A stdio
+`mcp_add` is not confirmed; it is governed by policy as before.
 
 ## `[skills]`
 

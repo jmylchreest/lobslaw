@@ -240,6 +240,26 @@ max_files       = 10
 require_signed     = false
 trusted_publishers = "./trusted_publishers.toml"
 
+[mcp]
+# Remote (url) servers are refused at start unless this is true.
+allow_remote = false
+
+# A local server, spawned and spoken to over stdio. networks is what the
+# subprocess may reach; empty means nothing.
+# [mcp.servers.minimax]
+# command    = "uvx"
+# args       = ["minimax-mcp-server"]
+# secret_env = { MINIMAX_API_KEY = "env:MINIMAX_API_KEY" }
+# networks   = ["api.minimax.chat"]
+# trust_tier = "public"      # default; checked against SOUL.md min_trust_tier
+
+# A remote server over SSE. https only, loopback included; the url's host
+# is its whole egress allowlist. Needs allow_remote = true.
+# [mcp.servers.weather]
+# url          = "https://mcp.example.com/sse"
+# bearer_token = "env:WEATHER_MCP_TOKEN"
+# trust_tier   = "public"
+
 [observability]
 tracing_exporter = "stdout"  # "otlp" | "stdout" | "none"
 # otlp_endpoint  = "http://localhost:4318"

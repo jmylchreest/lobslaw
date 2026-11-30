@@ -300,7 +300,7 @@ writable mount after the node started.
 
 ## MCP servers
 
-[Model Context Protocol](https://modelcontextprotocol.io/) servers are third-party subprocesses that expose tool surfaces over JSON-RPC 2.0 via stdio. Lobslaw's MCP client (`internal/mcp`) consumes these exactly like it consumes locally-authored skills — tools appear in the agent's dispatch table, go through the same per-turn budget, the same hook pipeline, and the same sandbox.
+[Model Context Protocol](https://modelcontextprotocol.io/) servers expose tool surfaces over JSON-RPC 2.0, either as subprocesses over stdio or, when the operator allows it, as remote servers over HTTP+SSE (see [Remote servers](#remote-servers)). Lobslaw's MCP client (`internal/mcp`) consumes these exactly like it consumes locally-authored skills — tools appear in the agent's dispatch table, go through the same per-turn budget, the same hook pipeline, and the same sandbox.
 
 ### Declaring servers
 
@@ -345,6 +345,95 @@ the adding turn does not kill them. Removal and node shutdown close the servers
 and reap subprocesses with bounded waits. Calls to each server are serialised;
 cancellation releases a stdio receive, and late replies or notifications are
 skipped. See [MCP dispatch and lifetime](AGENT.md#mcp-tool-dispatch-and-lifetime).
+
+### Remote servers
+
+A `url` server is a third party that receives every argument routed to
+it and writes the tool descriptions the model reads, with no subprocess
+boundary in between. So it is off unless asked for, and "asked for"
+means more than reachable.
+
+One rule set, in `pkg/config` (`MCPServerConfig.Validate`,
+`ParseMCPRemoteURL`), serves `[mcp.servers]` at boot, `.mcp.json`
+manifests and `mcp_add`. `mcp.ServerConfig` converts to the config type
+rather than copying the rules, so the two struct shapes cannot drift
+without the build failing.
+
+| Gate | Where | Fails with |
+|---|---|---|
+| `url` and `command` both set | config validation | `ErrMCPTransportConflict` |
+| `[mcp] allow_remote` unset | config validation (boot, and again after the `.mcp.json` merge), `Loader.RemoteAddTarget` | `ErrMCPRemoteDisabled` |
+| not `https://`, loopback included | `ParseMCPRemoteURL` | `ErrMCPInsecureURL` |
+| userinfo, no host, IPv6 zone | `ParseMCPRemoteURL` | `ErrMCPInvalidURL` |
+| host outside the ACL | smokescreen, role `mcp/<name>` | proxy refusal |
+| redirect or named endpoint changes scheme | `SSETransport` | `ErrSchemeChanged` |
+| server tier below the soul floor | `Loader.Invoke`, per call | `compute.ErrBelowTrustFloor` |
+
+The host the ACL pins and the host the transport dials both come from
+`ParseMCPRemoteURL`, which lowercases the host and drops a trailing dot,
+so they cannot disagree. The scheme check exists because the ACL is
+host-only: a same-host move to `http://` would pass it and carry our
+headers in clear.
+
+Remote tool descriptions, and the `description` and `title` strings of
+every schema object in their input schemas, go through
+`promptgen.WrapContext` as `TrustUntrusted`, the same wrapping tool
+output and recalled memory get (`internal/mcp/untrusted.go`). This is done
+once, when the server's tools are registered. The wrap covers prose only:
+value keywords (`enum`, `const`, `default`, `examples`) are not entered,
+because the model sends those values back and rewriting them would
+change the call. Keys of name maps (`properties`, `$defs` and the like)
+are names, so a property called `default` or `description` is still
+walked as a schema. The walk is bounded by `remoteSchemaMaxDepth`; a
+deeper schema withholds the tool at registration, so it is not listed,
+counted or callable.
+
+A hosted server's url often carries its key in the path or query, so
+nothing that reaches the model or the logs carries one: `mcp_list` shows
+`scheme://host[:port]`, and `config.RedactURLError` strips the url from
+every transport error before it is wrapped, stored as `last_error` or
+logged.
+
+#### Adding a remote server at runtime
+
+`mcp_add` lists a `url` parameter only when `allow_remote` is on. The
+decision for a call that carries one:
+
+```mermaid
+flowchart TD
+  A[mcp_add with url] --> N{name valid, not declared<br/>in config, not running?}
+  N -- no --> R0[refuse]
+  N -- yes --> B{allow_remote?}
+  B -- no --> R1[refuse: ErrMCPRemoteDisabled]
+  B -- yes --> C{ParseMCPRemoteURL ok?<br/>https, no userinfo}
+  C -- no --> R2[refuse: ErrMCPInsecureURL / ErrMCPInvalidURL]
+  C -- yes --> D{host reached by an enabled<br/>configured url server?}
+  D -- no --> R3[refuse: ErrMCPHostNotAllowed]
+  D -- yes --> E{approved for this exact<br/>name and url?}
+  E -- no --> P[ConfirmExactOperation<br/>durable prompt naming host:port]
+  P --> E
+  E -- yes --> G[pin role mcp/name to the host,<br/>refresh the ACL]
+  G --> H{dial and handshake}
+  H -- fail --> U[unpin, refresh the ACL, refuse]
+  H -- ok --> I[tools registered]
+```
+
+Everything up to the prompt runs in the executor's operation gate
+(`tools.MCPAddGate`, registered by the node), so nobody is asked about an
+addition that would fail, and a host the operator never allowed cannot
+be approved into reach. The prompt is `compute.ConfirmExactOperation`:
+action `mcp:add-remote`, resource `<name> <url>`, not grantable, so an
+answer covers that one addition and no session or `always` grant can
+stand in for it. It names `host:port`, exactly what is dialled. The
+loader repeats the name, allow_remote and host checks in `AddServer`, so
+the rule holds without the gate. A stdio `mcp_add` is not confirmed; it
+predates R32 and stays under ordinary tool policy.
+
+An addition's role is not in config, so `mcpRuntime` (internal/node)
+pins `mcp/<name>` to the approved host before the dial, after checking
+the name is free, and drops it on a failed dial or a successful
+`mcp_remove`. Without that, the proxy would refuse the unknown role and
+every approved addition would fail.
 
 ### Dispatch semantics
 

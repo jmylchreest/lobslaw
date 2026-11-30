@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -19,15 +21,40 @@ import (
 // compute for SkillDispatcher).
 type MCPRegistry interface {
 	ListServers() []MCPServerView
-	AddServer(ctx context.Context, name string, cmd []string, env map[string]string) error
+	AddServer(ctx context.Context, name string, spec MCPServerSpec) error
 	RemoveServer(ctx context.Context, name string) error
+	// NameFree reports why a runtime addition may not take name, or nil.
+	NameFree(name string) error
+	// RemoteAddTarget is what a remote addition would dial, or why it may not.
+	RemoteAddTarget(rawURL string) (*url.URL, error)
 }
 
+// MCPServerSpec is one runtime addition: Command for stdio, URL for remote.
+type MCPServerSpec struct {
+	Command string
+	Args    []string
+	Env     map[string]string
+	URL     string
+}
+
+// The mcp_add builtin and the action its remote confirmation is asked under.
+const (
+	MCPAddTool          = "mcp_add"
+	MCPRemoteAddAction  = "mcp:add-remote"
+	mcpParamName        = "name"
+	mcpParamURL         = "url"
+	mcpRemoteAddSummary = "add remote MCP server %q at %s; its tools and their descriptions will come from that host"
+	// mcpNameForbidden would break the "<server>.<tool>" namespace or a path built from the name.
+	mcpNameForbidden = "./\\ "
+)
+
 // MCPServerView is the shape list_mcp_servers returns per server.
-// Deliberately omits Env so stored secrets never reach the LLM.
+// Deliberately omits Env and headers so stored secrets never reach the LLM.
 type MCPServerView struct {
-	Name      string   `json:"name"`
-	Command   string   `json:"command"`
+	Name      string              `json:"name"`
+	Transport config.MCPTransport `json:"transport"`
+	Command   string              `json:"command,omitempty"`
+	// URL is scheme and host only: a path or query may carry a key.
 	URL       string   `json:"url,omitempty"`
 	Args      []string `json:"args,omitempty"`
 	ToolCount int      `json:"tool_count"`
@@ -60,6 +87,43 @@ type MCPManagementConfig struct {
 	Registry MCPRegistry
 }
 
+// MCPAddGate refuses a remote mcp_add that would fail or reach outside the operator's
+// hosts, and asks about the rest by name and host:port; a stdio addition passes through.
+func MCPAddGate(reg MCPRegistry) func(context.Context, *types.Claims, map[string]string) error {
+	return func(ctx context.Context, _ *types.Claims, args map[string]string) error {
+		rawURL := strings.TrimSpace(args[mcpParamURL])
+		if rawURL == "" {
+			return nil
+		}
+		name, err := mcpServerName(args)
+		if err != nil {
+			return err
+		}
+		if err := reg.NameFree(name); err != nil {
+			return fmt.Errorf("%s: %w", MCPAddTool, err)
+		}
+		target, err := reg.RemoteAddTarget(rawURL)
+		if err != nil {
+			return fmt.Errorf("%s: %w", MCPAddTool, err)
+		}
+		return compute.ConfirmExactOperation(ctx, MCPRemoteAddAction, name+" "+rawURL,
+			fmt.Sprintf(mcpRemoteAddSummary, name, target.Host),
+			types.ToolEffects{State: types.ToolWrites, Network: true})
+	}
+}
+
+// mcpServerName is the one check on a runtime server's name, shared by the gate and the handler.
+func mcpServerName(args map[string]string) (string, error) {
+	name := strings.TrimSpace(args[mcpParamName])
+	if name == "" {
+		return "", fmt.Errorf("%s: name is required", MCPAddTool)
+	}
+	if strings.ContainsAny(name, mcpNameForbidden) {
+		return "", fmt.Errorf("%s: name %q must not contain any of %q (it's used as the tool-name prefix)", MCPAddTool, name, mcpNameForbidden)
+	}
+	return name, nil
+}
+
 // RegisterMCPManagementBuiltins installs mcp_list / mcp_add /
 // mcp_remove. Intended for operators who'd rather say "add a Gmail
 // MCP server" than edit config.toml directly. Changes made through
@@ -72,18 +136,20 @@ func RegisterMCPManagementBuiltins(b *Builtins, cfg MCPManagementConfig) error {
 	if err := b.Register("mcp_list", newMCPListHandler(cfg.Registry)); err != nil {
 		return err
 	}
-	if err := b.Register("mcp_add", newMCPAddHandler(cfg.Registry)); err != nil {
+	if err := b.Register(MCPAddTool, newMCPAddHandler(cfg.Registry)); err != nil {
 		return err
 	}
 	return b.Register("mcp_remove", newMCPRemoveHandler(cfg.Registry))
 }
 
-func MCPManagementToolDefs() []*types.ToolDef {
+// MCPManagementToolDefs describes the builtins; mcp_add mentions url only
+// when allowRemote, because a parameter the model can see is one it will try.
+func MCPManagementToolDefs(allowRemote bool) []*types.ToolDef {
 	return []*types.ToolDef{
 		{
 			Name:        "mcp_list",
 			Path:        compute.BuiltinScheme + "mcp_list",
-			Description: "List MCP (Model Context Protocol) servers running on this node. Returns {name, command, url, args, tool_count, healthy, last_error, last_call_at} per server. healthy reports whether the LAST CALL succeeded — or, when last_call_at is empty, only that the server completed its handshake at startup; it is not a live probe, so a server can be listed healthy and fail the next call. Use when the user asks what integrations are available; always call this before mcp_add so you can pick a unique name. Present as a markdown table.",
+			Description: "List MCP (Model Context Protocol) servers running on this node. Returns {name, transport, command, url, args, tool_count, healthy, last_error, last_call_at} per server; transport is stdio (a local subprocess) or sse (a remote server). healthy reports whether the LAST CALL succeeded — or, when last_call_at is empty, only that the server completed its handshake at startup; it is not a live probe, so a server can be listed healthy and fail the next call. Use when the user asks what integrations are available; always call this before mcp_add so you can pick a unique name. Present as a markdown table.",
 			ParametersSchema: []byte(`{
 				"type": "object",
 				"properties": {},
@@ -91,23 +157,7 @@ func MCPManagementToolDefs() []*types.ToolDef {
 			}`),
 			RiskTier: types.RiskReversible,
 		},
-		{
-			Name:        "mcp_add",
-			Path:        compute.BuiltinScheme + "mcp_add",
-			Description: "Register and start an MCP server on this node. name becomes the tool namespace (name='gmail' → tools appear as 'gmail.search' etc). command is the executable; args is its argv. env is a map of plaintext env var name → value. Secrets should be passed via secret_env (map of env var name → 'env:ENV_NAME' or similar ref) so plaintext doesn't flow through the LLM. Node-local today — add to config.toml [mcp.servers] for persistence.",
-			ParametersSchema: []byte(`{
-				"type": "object",
-				"properties": {
-					"name": {"type": "string", "description": "Logical name; becomes the tool namespace prefix."},
-					"command": {"type": "string", "description": "Executable path or name on PATH."},
-					"args": {"type": "array", "items": {"type": "string"}, "description": "argv for the command."},
-					"env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Plaintext env vars (no secrets)."}
-				},
-				"required": ["name", "command"],
-				"additionalProperties": false
-			}`),
-			RiskTier: types.RiskCommunicating,
-		},
+		mcpAddToolDef(allowRemote),
 		{
 			Name:        "mcp_remove",
 			Path:        compute.BuiltinScheme + "mcp_remove",
@@ -122,6 +172,41 @@ func MCPManagementToolDefs() []*types.ToolDef {
 			}`),
 			RiskTier: types.RiskReversible,
 		},
+	}
+}
+
+const (
+	mcpAddDescription = "Register and start an MCP server on this node. name becomes the tool namespace (name='gmail' → tools appear as 'gmail.search' etc). command is the executable; args is its argv. env is a map of plaintext env var name → value. Secrets should be passed via secret_env (map of env var name → 'env:ENV_NAME' or similar ref) so plaintext doesn't flow through the LLM. Node-local today — add to config.toml [mcp.servers] for persistence."
+
+	mcpAddRemoteDescription = " To reach a remote server instead, pass url (https) and no command: its host must be one a configured server already reaches, and the user is asked to confirm before it connects."
+
+	mcpAddSchema = `{
+		"type": "object",
+		"properties": {
+			"name": {"type": "string", "description": "Logical name; becomes the tool namespace prefix."},
+			"command": {"type": "string", "description": "Executable path or name on PATH."},
+			"args": {"type": "array", "items": {"type": "string"}, "description": "argv for the command."},
+			"env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Plaintext env vars (no secrets)."}%s
+		},
+		"required": %s,
+		"additionalProperties": false
+	}`
+
+	mcpAddURLProperty = `,
+			"url": {"type": "string", "description": "https URL of a remote MCP server's SSE endpoint, instead of command."}`
+)
+
+func mcpAddToolDef(allowRemote bool) *types.ToolDef {
+	description, urlProperty, required := mcpAddDescription, "", `["name", "command"]`
+	if allowRemote {
+		description, urlProperty, required = mcpAddDescription+mcpAddRemoteDescription, mcpAddURLProperty, `["name"]`
+	}
+	return &types.ToolDef{
+		Name:             MCPAddTool,
+		Path:             compute.BuiltinScheme + MCPAddTool,
+		Description:      description,
+		ParametersSchema: fmt.Appendf(nil, mcpAddSchema, urlProperty, required),
+		RiskTier:         types.RiskCommunicating,
 	}
 }
 
@@ -141,37 +226,32 @@ func newMCPListHandler(reg MCPRegistry) compute.BuiltinFunc {
 
 func newMCPAddHandler(reg MCPRegistry) compute.BuiltinFunc {
 	return func(ctx context.Context, args map[string]string) ([]byte, int, error) {
-		name := strings.TrimSpace(args["name"])
-		if name == "" {
-			return nil, 2, errors.New("mcp_add: name is required")
+		name, err := mcpServerName(args)
+		if err != nil {
+			return nil, 2, err
 		}
-		if strings.ContainsAny(name, "./\\ ") {
-			return nil, 2, fmt.Errorf("mcp_add: name %q must not contain '.', '/', '\\' or spaces (it's used as the tool-name prefix)", name)
+		spec := MCPServerSpec{
+			Command: strings.TrimSpace(args["command"]),
+			URL:     strings.TrimSpace(args[mcpParamURL]),
 		}
-		command := strings.TrimSpace(args["command"])
-		if command == "" {
-			return nil, 2, errors.New("mcp_add: command is required")
-		}
-		var argv []string
 		if raw, ok := args["args"]; ok && raw != "" {
-			if err := json.Unmarshal([]byte(raw), &argv); err != nil {
+			if err := json.Unmarshal([]byte(raw), &spec.Args); err != nil {
 				return nil, 2, fmt.Errorf("mcp_add: args must be a JSON array of strings: %w", err)
 			}
 		}
-		var env map[string]string
 		if raw, ok := args["env"]; ok && raw != "" {
-			if err := json.Unmarshal([]byte(raw), &env); err != nil {
+			if err := json.Unmarshal([]byte(raw), &spec.Env); err != nil {
 				return nil, 2, fmt.Errorf("mcp_add: env must be a JSON object of strings: %w", err)
 			}
 		}
-		fullCmd := append([]string{command}, argv...)
-		if err := reg.AddServer(ctx, name, fullCmd, env); err != nil {
+		// Which shapes are allowed is config's rule, applied by the registry.
+		if err := reg.AddServer(ctx, name, spec); err != nil {
 			return nil, 1, fmt.Errorf("mcp_add: %w", err)
 		}
 		out, _ := json.Marshal(map[string]any{
 			"name":    name,
-			"command": command,
-			"args":    argv,
+			"command": spec.Command,
+			"args":    spec.Args,
 		})
 		return out, 0, nil
 	}

@@ -427,6 +427,44 @@ func secretSchemes(c config.SecretsConfig) []string {
 	return out
 }
 
+// mergeMCPManifest adds .mcp.json beside config.toml as operator config; config.toml wins on a name clash.
+func mergeMCPManifest(cfg *config.Config, logger *slog.Logger) error {
+	if cfg.Dir() == "" {
+		return nil
+	}
+	manifestPath := filepath.Join(cfg.Dir(), mcp.ManifestFile)
+	if _, err := os.Stat(manifestPath); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("stat %s: %w", manifestPath, err)
+	}
+	m, err := mcp.LoadManifest(manifestPath)
+	if err != nil {
+		return fmt.Errorf("load %s: %w", manifestPath, err)
+	}
+	if cfg.MCP.Servers == nil {
+		cfg.MCP.Servers = make(map[string]config.MCPServerConfig, len(m.MCPServers))
+	}
+	added := []string{}
+	for name, s := range m.MCPServers {
+		if _, exists := cfg.MCP.Servers[name]; exists {
+			logger.Warn("mcp: .mcp.json entry shadowed by config.toml", "name", name, "source", manifestPath)
+			continue
+		}
+		cfg.MCP.Servers[name] = config.MCPServerConfig(s)
+		added = append(added, name)
+	}
+	if len(added) > 0 {
+		logger.Info("mcp: merged servers from .mcp.json", "path", manifestPath, "count", len(added), "names", added)
+	}
+	// Merged after Load's validation, so its entries meet the same boot check here.
+	if err := cfg.MCP.Validate(); err != nil {
+		return fmt.Errorf("%s: %w", manifestPath, err)
+	}
+	return nil
+}
+
 func buildNodeConfig(cfg *config.Config, nodeID string, funcs []types.NodeFunction, logger *slog.Logger) (node.Config, error) {
 	stamp := resolveBuildStamp()
 	// Resolve dependencies before deciding which boot secrets are required.
@@ -438,43 +476,8 @@ func buildNodeConfig(cfg *config.Config, nodeID string, funcs []types.NodeFuncti
 	}
 	needsRaft := slices.Contains(effectiveFunctions, types.FunctionMemory)
 
-	// Merge .mcp.json from the same dir as config.toml. Trust model
-	// is identical to the [[mcp.servers]] block: operator-controlled
-	// path. Same file perms guard the file; on k8s a ConfigMap drops
-	// the file at /etc/lobslaw/.mcp.json next to config.toml. Names
-	// in config.toml win on collision (first-write semantics).
-	if cfg.Dir() != "" {
-		manifestPath := filepath.Join(cfg.Dir(), ".mcp.json")
-		if _, err := os.Stat(manifestPath); err == nil {
-			m, err := mcp.LoadManifest(manifestPath)
-			if err != nil {
-				return node.Config{}, fmt.Errorf("load %s: %w", manifestPath, err)
-			}
-			if cfg.MCP.Servers == nil {
-				cfg.MCP.Servers = make(map[string]config.MCPServerConfig, len(m.MCPServers))
-			}
-			added := []string{}
-			for name, s := range m.MCPServers {
-				if _, exists := cfg.MCP.Servers[name]; exists {
-					logger.Warn("mcp: .mcp.json entry shadowed by config.toml", "name", name, "source", manifestPath)
-					continue
-				}
-				cfg.MCP.Servers[name] = config.MCPServerConfig{
-					Command:   s.Command,
-					Args:      s.Args,
-					Env:       s.Env,
-					SecretEnv: s.SecretEnv,
-					Disabled:  s.Disabled,
-					Install:   s.Install,
-				}
-				added = append(added, name)
-			}
-			if len(added) > 0 {
-				logger.Info("mcp: merged servers from .mcp.json", "path", manifestPath, "count", len(added), "names", added)
-			}
-		} else if !os.IsNotExist(err) {
-			return node.Config{}, fmt.Errorf("stat %s: %w", manifestPath, err)
-		}
+	if err := mergeMCPManifest(cfg, logger); err != nil {
+		return node.Config{}, err
 	}
 
 	var creds *mtls.NodeCreds

@@ -151,6 +151,9 @@ func declaredSettings(t *testing.T, pkgs []*packages.Package) map[string]bool {
 // the parser works, not that the setting does anything.
 func readSettings(pkgs []*packages.Package, declared map[string]bool) map[string]bool {
 	read := map[string]bool{}
+	// Every field selection on any named type outside pkg/config, keyed "pkgpath.Type.Field".
+	selected := map[string]bool{}
+	var conversions []conversion
 	for _, p := range pkgs {
 		if p.PkgPath == cfgPkg {
 			continue
@@ -160,6 +163,12 @@ func readSettings(pkgs []*packages.Package, declared map[string]bool) map[string
 				continue
 			}
 			ast.Inspect(file, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok && len(call.Args) == 1 && p.TypesInfo.Types[call.Fun].IsType() {
+					if c, ok := configConversion(p.TypesInfo.TypeOf(call.Args[0]), p.TypesInfo.TypeOf(call.Fun)); ok {
+						conversions = append(conversions, c)
+					}
+					return true
+				}
 				sel, ok := n.(*ast.SelectorExpr)
 				if !ok {
 					return true
@@ -168,20 +177,12 @@ func readSettings(pkgs []*packages.Package, declared map[string]bool) map[string
 				if !ok {
 					return true
 				}
-				// Unalias BEFORE the *types.Named assertion. Go 1.23+
-				// materialises `type SpeakConfig = ModalityOverride` as
-				// *types.Alias, which an unwary assertion skips in
-				// silence — the field then reads as dead forever.
-				t := types.Unalias(tv.Type)
-				for {
-					ptr, ok := t.(*types.Pointer)
-					if !ok {
-						break
-					}
-					t = types.Unalias(ptr.Elem())
+				named, ok := namedOf(tv.Type)
+				if !ok || named.Obj().Pkg() == nil {
+					return true
 				}
-				named, ok := t.(*types.Named)
-				if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != cfgPkg {
+				selected[fieldKey(named, sel.Sel.Name)] = true
+				if named.Obj().Pkg().Path() != cfgPkg {
 					return true
 				}
 				if key := named.Obj().Name() + "." + sel.Sel.Name; declared[key] {
@@ -191,5 +192,55 @@ func readSettings(pkgs []*packages.Package, declared map[string]bool) map[string
 			})
 		}
 	}
+	// A converted field is read only if the target's same-named field is selected somewhere.
+	for _, c := range conversions {
+		for field := range c.from.Underlying().(*types.Struct).Fields() {
+			key := c.from.Obj().Name() + "." + field.Name()
+			if declared[key] && selected[fieldKey(c.to, field.Name())] {
+				read[key] = true
+			}
+		}
+	}
 	return read
+}
+
+// conversion is a config struct converted to another struct type, such as mcp.ServerConfig(s).
+type conversion struct{ from, to *types.Named }
+
+// configConversion reports a conversion from a config struct to a named struct type.
+func configConversion(arg, target types.Type) (conversion, bool) {
+	from, ok := namedOf(arg)
+	if !ok || from.Obj().Pkg() == nil || from.Obj().Pkg().Path() != cfgPkg {
+		return conversion{}, false
+	}
+	to, ok := namedOf(target)
+	if !ok || to.Obj().Pkg() == nil {
+		return conversion{}, false
+	}
+	_, fromStruct := from.Underlying().(*types.Struct)
+	_, toStruct := to.Underlying().(*types.Struct)
+	return conversion{from: from, to: to}, fromStruct && toStruct
+}
+
+// namedOf strips aliases and pointers. Unalias BEFORE the *types.Named
+// assertion: Go 1.23+ materialises `type SpeakConfig = ModalityOverride`
+// as *types.Alias, which an unwary assertion skips in silence.
+func namedOf(t types.Type) (*types.Named, bool) {
+	if t == nil {
+		return nil, false
+	}
+	t = types.Unalias(t)
+	for {
+		ptr, ok := t.(*types.Pointer)
+		if !ok {
+			break
+		}
+		t = types.Unalias(ptr.Elem())
+	}
+	named, ok := t.(*types.Named)
+	return named, ok
+}
+
+func fieldKey(named *types.Named, field string) string {
+	return named.Obj().Pkg().Path() + "." + named.Obj().Name() + "." + field
 }

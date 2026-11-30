@@ -18,6 +18,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/egress"
+	"github.com/jmylchreest/lobslaw/internal/tools"
 )
 
 type exchangeTransport struct {
@@ -187,7 +188,7 @@ func TestAddedServerSurvivesTurnCancellation(t *testing.T) {
 	l := NewLoader(LoaderConfig{})
 	defer func() { _ = l.Close() }()
 	ctx, cancel := context.WithCancel(t.Context())
-	if err := l.AddServer(ctx, "fixture", []string{"sh", "-c", lifetimeServerScript}, nil); err != nil {
+	if err := l.AddServer(ctx, "fixture", tools.MCPServerSpec{Command: "sh", Args: []string{"-c", lifetimeServerScript}}); err != nil {
 		t.Fatal(err)
 	}
 	tr, ok := l.servers["fixture"].client.transport.(*StdioTransport)
