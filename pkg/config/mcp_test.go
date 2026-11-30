@@ -1,8 +1,15 @@
 package config
 
 import (
+	"context"
+	"crypto/tls"
 	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -183,5 +190,41 @@ func TestMCPTrustTierDefaultsToPublic(t *testing.T) {
 	}
 	if got := EffectiveMCPTrustTier(cfg.MCP.Servers["gmail"].TrustTier); got != types.TrustPrivate {
 		t.Errorf("trust_tier from toml = %v; want private", got)
+	}
+}
+
+// Only causes known to hold no url survive; anything else, such as a malformed Location, is withheld.
+func TestRedactURLErrorKeepsOnlyURLFreeCauses(t *testing.T) {
+	t.Parallel()
+	const secret = "s3cr3t"
+	keyed := "https://mcp.example.com/" + secret + "/sse?token=" + secret
+	errOwn := errors.New("mcp: caller's own refusal")
+	for _, tc := range []struct {
+		name  string
+		cause error
+		keep  error
+	}{
+		{"deadline", context.DeadlineExceeded, context.DeadlineExceeded},
+		{"canceled", context.Canceled, context.Canceled},
+		{"eof", io.ErrUnexpectedEOF, io.ErrUnexpectedEOF},
+		{"dial", &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}, syscall.ECONNREFUSED},
+		{"cert", &tls.CertificateVerificationError{Err: errors.New("unknown authority")}, nil},
+		{"caller sentinel", fmt.Errorf("%w: redirect to http", errOwn), errOwn},
+		{"bad location", fmt.Errorf("failed to parse Location header %q: invalid escape", keyed), ErrURLDetailWithheld},
+		{"nested url error", &url.Error{Op: "Get", URL: keyed, Err: io.EOF}, ErrURLDetailWithheld},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := RedactURLError(&url.Error{Op: "Get", URL: keyed, Err: tc.cause}, errOwn)
+			if strings.Contains(got.Error(), secret) {
+				t.Fatalf("redacted error echoes the url: %v", got)
+			}
+			if tc.keep == nil {
+				tc.keep = tc.cause
+			}
+			if !errors.Is(got, tc.keep) {
+				t.Fatalf("err = %v; want it to match %v", got, tc.keep)
+			}
+		})
 	}
 }

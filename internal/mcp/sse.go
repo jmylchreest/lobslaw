@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 )
 
@@ -49,6 +50,11 @@ var ErrSessionGone = errors.New("mcp: sse session is gone")
 
 // ErrSchemeChanged guards what the host ACL cannot see: same host, plaintext, carrying our headers.
 var ErrSchemeChanged = errors.New("mcp: sse refused a change of scheme")
+
+var errTooManyRedirects = fmt.Errorf("mcp: sse stopped after %d redirects", sseMaxRedirects)
+
+// urlFreeRefusals carry no url, so redaction keeps them: keepScheme's own, and the egress proxy's.
+var urlFreeRefusals = []error{ErrSchemeChanged, errTooManyRedirects, egress.ErrProxyRefused}
 
 // SSETransport implements Transport over MCP's HTTP+SSE binding.
 type SSETransport struct {
@@ -132,7 +138,7 @@ func NewSSETransport(ctx context.Context, cfg SSEConfig) (*SSETransport, error) 
 	resp, err := streamClient.Do(req)
 	if err != nil {
 		cancel()
-		return nil, fmt.Errorf("mcp: sse connect: %w", config.RedactURLError(err))
+		return nil, fmt.Errorf("mcp: sse connect: %w", config.RedactURLError(err, urlFreeRefusals...))
 	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, sseErrorPreviewBytes))
@@ -254,7 +260,7 @@ func keepScheme(scheme string) func(*http.Request, []*http.Request) error {
 			return fmt.Errorf("%w: redirect to %s", ErrSchemeChanged, req.URL.Scheme)
 		}
 		if len(via) >= sseMaxRedirects {
-			return fmt.Errorf("mcp: sse stopped after %d redirects", sseMaxRedirects)
+			return errTooManyRedirects
 		}
 		return nil
 	}
@@ -284,7 +290,7 @@ func (t *SSETransport) Send(ctx context.Context, frame []byte) error {
 
 	resp, err := t.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("mcp: sse send: %w", config.RedactURLError(err))
+		return fmt.Errorf("mcp: sse send: %w", config.RedactURLError(err, urlFreeRefusals...))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	// 202 is the documented answer and 200 is common; both mean

@@ -257,3 +257,16 @@ func TestSSERefusesASchemeChange(t *testing.T) {
 		})
 	}
 }
+
+// The redirect cap's reason survives redaction, so a loop reads as a loop rather than a withheld detail.
+func TestSSEStopsARedirectLoop(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, r.URL.Path, http.StatusFound)
+	}))
+	defer srv.Close()
+	_, err := NewSSETransport(t.Context(), SSEConfig{Client: srv.Client(), URL: srv.URL + "/sse"})
+	if !errors.Is(err, errTooManyRedirects) {
+		t.Fatalf("err = %v; want errTooManyRedirects", err)
+	}
+}

@@ -392,7 +392,10 @@ A hosted server's url often carries its key in the path or query, so
 nothing that reaches the model or the logs carries one: `mcp_list` shows
 `scheme://host[:port]`, and `config.RedactURLError` strips the url from
 every transport error before it is wrapped, stored as `last_error` or
-logged.
+logged. It keeps the cause only when that cause cannot hold a url (a
+network or certificate error, a timeout, a refused redirect, an egress
+proxy refusal); anything else, such as net/http's error for a malformed
+redirect `Location`, becomes `config.ErrURLDetailWithheld`.
 
 #### Adding a remote server at runtime
 

@@ -1,9 +1,13 @@
 package config
 
 import (
+	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
+	"net"
 	"net/url"
 	"slices"
 	"strings"
@@ -36,7 +40,11 @@ var (
 	ErrMCPInsecureURL       = errors.New("mcp: a remote server url must use https, loopback included")
 	ErrMCPInvalidURL        = errors.New("mcp: remote server url is not usable")
 	ErrMCPHostNotAllowed    = errors.New("mcp: host is not one a configured remote server reaches")
+	ErrURLDetailWithheld    = errors.New("request failed; detail withheld because it may carry a url")
 )
+
+// urlFreeCauses are stdlib causes whose text never holds a url.
+var urlFreeCauses = []error{context.Canceled, context.DeadlineExceeded, io.EOF, io.ErrUnexpectedEOF}
 
 // Validate applies the rule set boot and runtime additions share.
 func (c MCPConfig) Validate() error {
@@ -140,13 +148,34 @@ func ParseMCPRemoteURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// RedactURLError drops the url a *url.Error carries: its path, query or userinfo may hold a credential.
-func RedactURLError(err error) error {
+// RedactURLError drops the url a *url.Error carries, and its cause unless that cause is known
+// to carry none: a malformed redirect's cause quotes the whole Location, key and token included.
+// urlFree names a caller's own sentinels, kept so errors.Is still finds them.
+func RedactURLError(err error, urlFree ...error) error {
 	ue, ok := errors.AsType[*url.Error](err)
 	if !ok {
 		return err
 	}
-	return fmt.Errorf("%s: %w", strings.ToLower(ue.Op), ue.Err)
+	cause := ue.Err
+	if !causeIsURLFree(cause, urlFree) {
+		cause = ErrURLDetailWithheld
+	}
+	return fmt.Errorf("%s: %w", strings.ToLower(ue.Op), cause)
+}
+
+// causeIsURLFree allowlists causes whose text cannot hold a url; anything else is withheld.
+func causeIsURLFree(cause error, urlFree []error) bool {
+	if _, nested := errors.AsType[*url.Error](cause); nested {
+		return false
+	}
+	if _, isNet := errors.AsType[net.Error](cause); isNet {
+		return true
+	}
+	if _, isCert := errors.AsType[*tls.CertificateVerificationError](cause); isCert {
+		return true
+	}
+	is := func(e error) bool { return errors.Is(cause, e) }
+	return slices.ContainsFunc(urlFreeCauses, is) || slices.ContainsFunc(urlFree, is)
 }
 
 func hasAuthorization(headers map[string]string) bool {

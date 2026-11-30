@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -117,7 +118,7 @@ func TestRemoteServerOutsideACLIsRefusedByTheProxy(t *testing.T) {
 
 	const proxyRefusal = "Request rejected by proxy"
 	err = dial()
-	if err == nil || !strings.Contains(err.Error(), proxyRefusal) {
+	if !errors.Is(err, egress.ErrProxyRefused) || !strings.Contains(err.Error(), proxyRefusal) {
 		t.Fatalf("err = %v; want the proxy's ACL refusal", err)
 	}
 	if n := reached.Load(); n != 0 {
@@ -225,6 +226,16 @@ func assertNoCredential(t *testing.T, v any) {
 // keyedSSEServer names an endpoint under its keyed path, then drops the connection on a tool call.
 func keyedSSEServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	return scriptedSSEServer(t, func(w http.ResponseWriter) {
+		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	})
+}
+
+// scriptedSSEServer handshakes normally, then answers a tool call with onToolCall.
+func scriptedSSEServer(t *testing.T, onToolCall func(http.ResponseWriter)) *httptest.Server {
+	t.Helper()
 	stream := make(chan string, sseFrameQueueCapacity)
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -249,9 +260,7 @@ func keyedSSEServer(t *testing.T) *httptest.Server {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		if req.Method == "tools/call" {
-			if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
-				_ = conn.Close()
-			}
+			onToolCall(w)
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
@@ -265,6 +274,91 @@ func keyedSSEServer(t *testing.T) *httptest.Server {
 	}))
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// badLocation fails url.Parse (%zz), so net/http quotes it whole in "failed to parse Location header".
+const (
+	locationKey   = "locationkey-s3cr3t"
+	locationToken = "locationtoken-s3cr3t"
+	badLocation   = "https://mcp.example.com/" + locationKey + "/%zz?token=" + locationToken
+)
+
+func redirectToBadLocation(w http.ResponseWriter) {
+	w.Header().Set("Location", badLocation)
+	w.WriteHeader(http.StatusFound)
+}
+
+// syncBuffer collects log output written from the loader's goroutines.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func assertNoLocation(t *testing.T, where string, text string) {
+	t.Helper()
+	if strings.Contains(text, locationKey) || strings.Contains(text, locationToken) {
+		t.Errorf("%s echoes the redirect Location: %s", where, text)
+	}
+}
+
+func TestMalformedRedirectLeaksNoURL(t *testing.T) {
+	t.Parallel()
+	t.Run("connect", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { redirectToBadLocation(w) }))
+		t.Cleanup(srv.Close)
+		var logs syncBuffer
+		l := NewLoader(LoaderConfig{AllowRemote: true, Egress: &testEgress{client: srv.Client()},
+			Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+		t.Cleanup(func() { _ = l.Close() })
+		if err := l.StartDirect(t.Context(), map[string]ServerConfig{"keyed": {URL: srv.URL + "/sse"}}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(logs.String(), "failed to start") {
+			t.Fatalf("no start failure logged; the log check below would prove nothing: %s", logs.String())
+		}
+		assertNoLocation(t, "the start-up log", logs.String())
+
+		_, err := NewSSETransport(t.Context(), SSEConfig{Client: srv.Client(), URL: srv.URL + "/sse"})
+		if err == nil {
+			t.Fatal("a malformed redirect was followed")
+		}
+		assertNoLocation(t, "the connect error", err.Error())
+	})
+	t.Run("send", func(t *testing.T) {
+		t.Parallel()
+		srv := scriptedSSEServer(t, redirectToBadLocation)
+		var logs syncBuffer
+		l := NewLoader(LoaderConfig{AllowRemote: true, Egress: &testEgress{client: srv.Client()},
+			Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+		t.Cleanup(func() { _ = l.Close() })
+		if err := l.StartDirect(t.Context(), map[string]ServerConfig{"keyed": {URL: srv.URL + "/sse"}}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := l.Invoke(t.Context(), compute.SkillInvokeRequest{Name: "keyed.ping"})
+		if err == nil {
+			t.Fatal("a malformed redirect on a tool call was reported as success")
+		}
+		assertNoLocation(t, "the call error", err.Error())
+		view := l.ListServers()[0]
+		if view.LastError == "" {
+			t.Fatal("no last_error recorded; the check below would prove nothing")
+		}
+		assertNoLocation(t, "last_error", view.LastError)
+		assertNoLocation(t, "the call log", logs.String())
+	})
 }
 
 func TestRemoteErrorsCarryNoURLCredentials(t *testing.T) {
