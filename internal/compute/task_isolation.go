@@ -32,7 +32,7 @@ func isolatedTask(ctx context.Context, req ProcessMessageRequest) bool {
 }
 
 func (a *Agent) pinnedForTask(ctx context.Context, req *ProcessMessageRequest) promptgen.PinnedBlocks {
-	if a.cfg.PinnedProvider == nil || req.Bot.IsSpecialist() || isolatedTask(ctx, *req) {
+	if a.cfg.PinnedProvider == nil || req.Bot.IsSpecialist() || isolatedTask(ctx, *req) || watch.Probing(ctx) {
 		return promptgen.PinnedBlocks{}
 	}
 	return a.cfg.PinnedProvider(sessionKeyFor(req), userIDFor(req))

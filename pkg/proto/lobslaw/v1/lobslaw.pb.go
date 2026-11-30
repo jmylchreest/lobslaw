@@ -7036,7 +7036,7 @@ type WatchState struct {
 	MaxFailures  uint32                 `protobuf:"varint,10,opt,name=max_failures,json=maxFailures,proto3" json:"max_failures,omitempty"`
 	// stopped_reason is set when the watch ends: "expired", "suspended" or "invalid".
 	StoppedReason string `protobuf:"bytes,11,opt,name=stopped_reason,json=stoppedReason,proto3" json:"stopped_reason,omitempty"`
-	// stop_attempts counts undelivered stop messages; the watch ends only once one is sent or the limit is hit.
+	// stop_attempts retains delivery failures so an outage cannot silently end the watch.
 	StopAttempts uint32 `protobuf:"varint,12,opt,name=stop_attempts,json=stopAttempts,proto3" json:"stop_attempts,omitempty"`
 	// last_failure is the redacted reason the most recent check failed.
 	LastFailure   string `protobuf:"bytes,13,opt,name=last_failure,json=lastFailure,proto3" json:"last_failure,omitempty"`

@@ -5538,7 +5538,7 @@ export type WatchState = Message<"lobslaw.v1.WatchState"> & {
   stoppedReason: string;
 
   /**
-   * stop_attempts counts undelivered stop messages; the watch ends only once one is sent or the limit is hit.
+   * stop_attempts retains delivery failures so an outage cannot silently end the watch.
    *
    * @generated from field: uint32 stop_attempts = 12;
    */
@@ -5622,7 +5622,7 @@ export type WatchStateJson = {
   stoppedReason?: string;
 
   /**
-   * stop_attempts counts undelivered stop messages; the watch ends only once one is sent or the limit is hit.
+   * stop_attempts retains delivery failures so an outage cannot silently end the watch.
    *
    * @generated from field: uint32 stop_attempts = 12;
    */

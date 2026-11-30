@@ -269,7 +269,7 @@ func newWatchListHandler(store *memory.Store) compute.BuiltinFunc {
 			if st.GetExpiresAt() != nil {
 				v.Until = formatTimeForUser(ctx, st.ExpiresAt.AsTime())
 			}
-			if active && c.DueAt != nil {
+			if v.Status == "watching" && c.DueAt != nil {
 				v.NextCheck = formatTimeForUser(ctx, c.DueAt.AsTime())
 			}
 			out = append(out, v)
@@ -289,6 +289,8 @@ func newWatchListHandler(store *memory.Store) compute.BuiltinFunc {
 
 func watchStatus(c *lobslawv1.AgentCommitment) string {
 	switch {
+	case c.Status == "pending" && c.GetWatch().GetStopAttempts() > 0:
+		return "stopping"
 	case c.Status == "pending":
 		return "watching"
 	case c.GetWatch().GetStoppedReason() != "":

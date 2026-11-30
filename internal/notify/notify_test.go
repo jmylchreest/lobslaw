@@ -340,3 +340,25 @@ func TestInboundOnlyOriginatorFallsBackToBoundChannels(t *testing.T) {
 		t.Errorf("Send = %v, rest deliveries %d; want unbound and nothing attempted on REST", err, len(rest.calls()))
 	}
 }
+
+func TestFallbackUsesBoundChannelsWhenOriginatorUnavailable(t *testing.T) {
+	t.Parallel()
+	svc := NewService(&stubPrefs{records: map[string]*lobslawv1.UserPreferences{
+		"alice": {UserId: "alice", Channels: []*lobslawv1.UserChannelAddress{{Type: "callback", Address: "https://example.com/notify"}}},
+	}}, nil)
+	callback := &fakeSink{channelType: "callback"}
+	if err := svc.RegisterSink(callback); err != nil {
+		t.Fatal(err)
+	}
+	n := Notification{UserID: "alice", Body: "fare changed", OriginatorChannel: "slack", OriginatorID: "chat", FallbackToBound: true}
+	if err := svc.Reachable(t.Context(), n); err != nil {
+		t.Fatalf("bound callback was unreachable without the originator sink: %v", err)
+	}
+	if err := svc.Send(t.Context(), n); err != nil || len(callback.calls()) != 1 {
+		t.Fatalf("bound callback did not receive the update: %v calls=%v", err, callback.calls())
+	}
+	n.FallbackToBound = false
+	if err := svc.Reachable(t.Context(), n); err == nil {
+		t.Fatal("ordinary originator delivery gained broadcast authority")
+	}
+}

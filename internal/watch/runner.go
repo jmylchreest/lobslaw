@@ -119,12 +119,9 @@ func (r Runner) stop(ctx context.Context, c *lobslawv1.AgentCommitment, now time
 		if ctx.Err() != nil {
 			return interrupted(now)
 		}
-		st.StopAttempts++
-		if st.StopAttempts < MaxStopAttempts {
-			r.log().Warn("watch: stop message undelivered; retrying", "id", c.Id, "attempt", st.StopAttempts, "err", err)
-			return &scheduler.RetryAfter{At: now.Add(StopRetryDelay), Reason: "stop message undelivered"}
-		}
-		r.log().Error("watch: stopping without telling the owner", "id", c.Id, "reason", reason, "err", err)
+		st.StopAttempts = min(st.StopAttempts, ^uint32(0)-1) + 1
+		r.log().Warn("watch: stop message undelivered; retrying", "id", c.Id, "attempt", st.StopAttempts, "err", err)
+		return &scheduler.RetryAfter{At: now.Add(StopRetryDelay), Reason: "stop message undelivered"}
 	}
 	st.StoppedReason = reason
 	r.log().Info("watch: stopped", "id", c.Id, "reason", reason)

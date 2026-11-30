@@ -1078,7 +1078,7 @@ message WatchState {
   uint32 max_failures = 10;
   // stopped_reason is set when the watch ends: "expired", "suspended" or "invalid".
   string stopped_reason = 11;
-  // stop_attempts counts undelivered stop messages; the watch ends only once one is sent or the limit is hit.
+  // stop_attempts retains delivery failures so an outage cannot silently end the watch.
   uint32 stop_attempts = 12;
   // last_failure is the redacted reason the most recent check failed.
   string last_failure = 13;

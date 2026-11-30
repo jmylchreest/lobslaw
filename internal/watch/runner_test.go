@@ -294,7 +294,9 @@ func TestProbeAllowsOnlyTheAllowList(t *testing.T) {
 		def  *types.ToolDef
 		want bool
 	}{
-		{ReportTool, nil, true},
+		{ReportTool, nil, false},
+		{ReportTool, def(types.RiskReversible), true},
+		{ReportTool, &types.ToolDef{Effects: reads}, false},
 		{"fetch_url", def(types.RiskCommunicating), true},
 		{"web_search", def(types.RiskCommunicating), true},
 		{"current_time", def(types.RiskReversible), true},
@@ -490,19 +492,45 @@ func TestUndeliveredStopMessageIsRetried(t *testing.T) {
 			t.Errorf("the retry did not deliver and stop: reason %q, sent %q", c.Watch.StoppedReason, h.sent)
 		}
 
-		// Bounded: a channel that never accepts cannot keep a finished watch alive forever.
-		h2 := &harness{t: t, undelivered: int(MaxStopAttempts)}
+		// Saturation preserves retries even after the attempt counter reaches its maximum.
+		h2 := &harness{t: t, undelivered: 1}
 		r2, c2 := h2.runner(), newWatch(t, time.Hour, time.Hour, 0)
 		time.Sleep(time.Hour)
-		for range MaxStopAttempts - 1 {
-			if fire(t, r2, c2).IsZero() {
-				t.Fatal("gave up before the retry limit")
-			}
-		}
-		if !fire(t, r2, c2).IsZero() || c2.Watch.StoppedReason != StoppedExpired {
-			t.Errorf("still retrying after %d attempts", MaxStopAttempts)
+		c2.Watch = Spec{Interval: time.Hour, ExpiresAt: time.Now(), MaxFailures: 1}.state()
+		c2.Watch.StopAttempts = ^uint32(0)
+		if fire(t, r2, c2).IsZero() || c2.Watch.StopAttempts != ^uint32(0) {
+			t.Fatal("an overflowing attempt counter ended the retry")
 		}
 	})
+}
+
+func TestStopRemainsPendingUntilOwnerIsTold(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{StoppedExpired, StoppedSuspended, StoppedInvalid} {
+		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				h := &harness{t: t, undelivered: 10}
+				r, c := h.runner(), newWatch(t, time.Hour, time.Hour, 1)
+				switch reason {
+				case StoppedExpired:
+					time.Sleep(time.Hour)
+				case StoppedSuspended:
+					h.script = []probe{{err: ErrNoReport}}
+				case StoppedInvalid:
+					c.Params[ParamInterval] = "unreadable"
+				}
+				for attempt := range 10 {
+					if fire(t, r, c).IsZero() || c.Watch.StoppedReason != "" {
+						t.Fatalf("watch ended silently after attempt %d: %+v", attempt+1, c.Watch)
+					}
+				}
+				if !fire(t, r, c).IsZero() || c.Watch.StoppedReason != reason || len(h.sent) != 1 {
+					t.Fatalf("recovered delivery did not end the watch: %+v sent=%q", c.Watch, h.sent)
+				}
+			})
+		})
+	}
 }
 
 func TestInterruptedCheckIsNotAFailure(t *testing.T) {

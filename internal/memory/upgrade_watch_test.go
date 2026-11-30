@@ -32,12 +32,12 @@ func watchCommitmentEntry(op pb.LogOp) *pb.LogEntry {
 
 func TestWatchStateProposalAndApplyGates(t *testing.T) {
 	svc := newTestServiceStack(t)
-	for _, op := range []pb.LogOp{pb.LogOp_LOG_OP_PUT, pb.LogOp_LOG_OP_CLAIM} {
-		raw, err := proto.Marshal(watchCommitmentEntry(op))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, active := range []uint32{1, 2, 3} {
+	for _, active := range []uint32{1, 2, 3} {
+		for _, op := range []pb.LogOp{pb.LogOp_LOG_OP_PUT, pb.LogOp_LOG_OP_CLAIM} {
+			raw, err := proto.Marshal(watchCommitmentEntry(op))
+			if err != nil {
+				t.Fatal(err)
+			}
 			if state, _ := svc.store.ContractState(); state.Active < active {
 				activateOutboxServiceContract(t, svc, active)
 			}

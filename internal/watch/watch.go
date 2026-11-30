@@ -47,9 +47,8 @@ const (
 	BackoffFactor       float64       = 1.5
 	MaxObservationBytes int           = 256
 	MaxSummaryBytes     int           = 1024
-	// StopRetryDelay and MaxStopAttempts bound how long an undelivered stop message keeps the watch alive.
-	StopRetryDelay  time.Duration = 15 * time.Minute
-	MaxStopAttempts uint32        = 8
+	// StopRetryDelay bounds retry traffic while an owner cannot receive the stop message.
+	StopRetryDelay time.Duration = 15 * time.Minute
 	// DormantRecheckDelay is how often a watch waiting for data contract 4 looks again.
 	DormantRecheckDelay time.Duration = 15 * time.Minute
 )
@@ -191,8 +190,5 @@ func ProbeTools() []string { return slices.Clone(probeTools) }
 
 // ProbeAllows refuses a nil def (skill or unknown) and declared Effects (private state fetch_url could carry out).
 func ProbeAllows(name string, def *types.ToolDef) bool {
-	if name == ReportTool {
-		return true
-	}
 	return def != nil && def.Effects == nil && slices.Contains(probeTools, name)
 }

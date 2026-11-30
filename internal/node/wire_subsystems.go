@@ -204,6 +204,7 @@ func (n *Node) wireBots() error {
 // raft.
 func (n *Node) wirePlanService() error {
 	n.planSvc = plan.NewService(n.raft, 0)
+	n.planSvc.SetWatchReachable(n.commitmentReachable)
 	lobslawv1.RegisterPlanServiceServer(n.server, n.planSvc)
 	return nil
 }

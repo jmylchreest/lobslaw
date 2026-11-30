@@ -21,6 +21,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/soul"
 	"github.com/jmylchreest/lobslaw/internal/trace"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/internal/watch"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	"github.com/jmylchreest/lobslaw/pkg/textutil"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -755,7 +756,7 @@ func (a *Agent) recallContext(ctx context.Context, req *ProcessMessageRequest) {
 	// the request, is the wrong place for them. seedMessages puts them
 	// in a user-role message, which is the position promptgen's
 	// deliberate no-escaping decision reasoned about.
-	if a.cfg.ContextEngine != nil && !req.Bot.IsSpecialist() && !isolatedTask(ctx, *req) {
+	if a.cfg.ContextEngine != nil && !req.Bot.IsSpecialist() && !isolatedTask(ctx, *req) && !watch.Probing(ctx) {
 		assembly := a.cfg.ContextEngine.Assemble(ctx, req.Message)
 		if rendered := assembly.Rendered(); rendered != "" {
 			req.RecalledContext = rendered

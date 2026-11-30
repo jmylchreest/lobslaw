@@ -228,6 +228,33 @@ func TestWatchListShowsObservationChangeAndNextCheck(t *testing.T) {
 	}
 }
 
+func TestWatchListDistinguishesPendingStopNotification(t *testing.T) {
+	t.Parallel()
+	store := newMemoryStoreForTest(t)
+	putCommitment(t, store, &lobslawv1.AgentCommitment{
+		Id: "stopping", Owner: "user:alice", HandlerRef: watch.HandlerRef, Status: "pending",
+		DueAt: timestamppb.New(time.Now().Add(watch.StopRetryDelay)),
+		Watch: &lobslawv1.WatchState{FailedRuns: 5, MaxFailures: 5, StopAttempts: 1},
+	})
+	b := watchBuiltins(t, store, &fakeApplier{})
+	out, _, err := callBuiltin(turnAs("alice"), t, b, "watch_list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Watches []struct {
+			Status    string `json:"status"`
+			NextCheck string `json:"next_check"`
+		} `json:"watches"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Watches) != 1 || got.Watches[0].Status != "stopping" || got.Watches[0].NextCheck != "" {
+		t.Fatalf("a stop delivery retry was advertised as a live check: %s", out)
+	}
+}
+
 func TestWatchCancelOnlyStopsTheCallersActiveWatches(t *testing.T) {
 	t.Parallel()
 	store := newMemoryStoreForTest(t)

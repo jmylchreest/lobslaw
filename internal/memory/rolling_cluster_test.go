@@ -61,6 +61,20 @@ func (s *rollingRPC) UpgradeStatus(context.Context, *pb.UpgradeStatusRequest) (*
 	return s.node.UpgradeStatus()
 }
 func (s *rollingRPC) ChangeUpgrade(ctx context.Context, r *pb.ChangeUpgradeRequest) (*pb.ChangeUpgradeResponse, error) {
+	if r.Action == "test-watch-state" {
+		raw, err := s.store.Get(memory.BucketCommitments, "rolling-watch")
+		if err != nil {
+			return nil, err
+		}
+		var c pb.AgentCommitment
+		if err := proto.Unmarshal(raw, &c); err != nil {
+			return nil, err
+		}
+		if !proto.Equal(c.Watch, &pb.WatchState{Digest: "d", Observation: "£212.00"}) {
+			return nil, fmt.Errorf("watch state was not replicated: %v", c.Watch)
+		}
+		return &pb.ChangeUpgradeResponse{}, nil
+	}
 	if r.Action == "test-drain-outbox" {
 		for _, id := range []string{"before-outbox", "after-outbox"} {
 			if _, err := s.store.Get(memory.BucketEmbedOutbox, id); err != nil {
@@ -402,9 +416,11 @@ func testRollingContracts(t *testing.T, old string, active, target uint32) {
 		t.Fatal("new contract write", err)
 	}
 	rollingVerifyOutbox(t, leader, target)
+	rollingVerifyWatch(t, nodes, target)
 	nodes[2].stop()
 	nodes[2].refuseOld(t, old)
 	nodes[2].start(t, candidate)
+	rollingVerifyWatch(t, nodes, target)
 
 }
 
@@ -657,6 +673,7 @@ func testRollingAutomaticContract(t *testing.T, old string, active, target uint3
 		t.Fatal(err)
 	}
 	rollingVerifyOutbox(t, leader, target)
+	rollingVerifyWatch(t, nodes, target)
 
 }
 
@@ -730,5 +747,18 @@ func rollingVerifyOutbox(t *testing.T, leader *rollingChild, target uint32) {
 	}
 	if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-drain-outbox"}); err != nil {
 		t.Fatal("activated outbox behaviour", err)
+	}
+}
+
+func rollingVerifyWatch(t *testing.T, nodes []*rollingChild, target uint32) {
+	t.Helper()
+	if target != 4 {
+		return
+	}
+	for _, node := range nodes {
+		rollingWait(t, func() bool {
+			_, err := node.change(&pb.ChangeUpgradeRequest{Action: "test-watch-state"})
+			return err == nil
+		})
 	}
 }

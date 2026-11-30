@@ -191,7 +191,7 @@ func (s *Service) targets(ctx context.Context, n Notification) (targets []target
 	if err != nil {
 		return nil, false, err
 	}
-	if sink := s.sinkFor(n.OriginatorChannel); n.OriginatorChannel != "" && (!n.FallbackToBound || sink == nil || dialsOut(sink)) {
+	if sink := s.sinkFor(n.OriginatorChannel); n.OriginatorChannel != "" && (!n.FallbackToBound || (sink != nil && dialsOut(sink))) {
 		targets, err = s.originatorTarget(n, prefs)
 		return targets, true, err
 	}

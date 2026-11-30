@@ -31,6 +31,7 @@ func (n *Node) wireWatchTools(builtins *tools.Builtins) error {
 // registerWatchHandler installs agent:watch Idempotent, the only ordering that can re-arm; a crash mid-fire may repeat a message.
 func (n *Node) registerWatchHandler() {
 	runner := watch.Runner{Probe: n.runWatchProbe, Notify: n.notifyWatch, Active: n.watchContractActive, Log: n.log}
+	// Boot registers each fixed handler once, so a duplicate cannot arise.
 	_ = n.scheduler.Handlers().RegisterCommitment(watch.HandlerRef, runner.Handle, scheduler.Idempotent())
 }
 

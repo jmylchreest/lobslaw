@@ -100,12 +100,19 @@ func TestWatchProbeRunsThroughTheRealAgentLoop(t *testing.T) {
 	}
 	params := map[string]string{watch.ParamPrompt: "check the fare"}
 	spec.SetParams(params)
-	resp, err := n.Plan().AddCommitment(ctx, &lobslawv1.AddCommitmentRequest{Commitment: &lobslawv1.AgentCommitment{
+	c := &lobslawv1.AgentCommitment{
 		DueAt: timestamppb.New(time.Now().Add(-time.Second)), Reason: "the fare", HandlerRef: watch.HandlerRef,
 		Owner: "user:alice", CreatedFor: "alice", Params: params,
 		// A caller cannot pre-seed the state that decides whether the watch speaks.
 		Watch: &lobslawv1.WatchState{Digest: "forged", Observation: state},
-	}})
+	}
+	// The Plan API must refuse this unreachable watch before any checks run.
+	if _, err := n.Plan().AddCommitment(ctx, &lobslawv1.AddCommitmentRequest{Commitment: c}); err == nil {
+		t.Fatal("AddCommitment accepted an unreachable watch")
+	}
+	// Passing the creation check still leaves delivery failing, which the stored state below asserts.
+	n.Plan().SetWatchReachable(func(context.Context, string, string, string) error { return nil })
+	resp, err := n.Plan().AddCommitment(ctx, &lobslawv1.AddCommitmentRequest{Commitment: c})
 	if err != nil {
 		t.Fatalf("AddCommitment: %v", err)
 	}
