@@ -190,6 +190,7 @@ func (s *SessionService) LoadTail(_ context.Context, ref SessionRef, n int) ([]T
 // summary of everything already compacted, plus the messages that
 // are still replayed verbatim.
 type Transcript struct {
+	SummarisedTurnIDs []string
 	// Summary covers messages up to SummaryThroughSeq. Empty when
 	// the conversation has never needed compacting.
 	Summary string
@@ -238,6 +239,7 @@ func (s *SessionService) LoadTranscript(_ context.Context, ref SessionRef) (*Tra
 				return fmt.Errorf("session: unmarshal %s: %w", key, err)
 			}
 			if msg.Seq <= out.SummaryThroughSeq {
+				out.SummarisedTurnIDs = append(out.SummarisedTurnIDs, msg.TurnId)
 				return nil
 			}
 			out.Messages = append(out.Messages, fromProtoMessage(&msg))

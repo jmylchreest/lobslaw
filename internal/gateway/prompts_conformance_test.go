@@ -380,3 +380,47 @@ func TestPromptsCarryTheAudienceAndEnrolment(t *testing.T) {
 		}
 	})
 }
+
+func TestPromptsExpireTurnIsScopedAndInvalidatesApprovedContinuations(t *testing.T) {
+	eachPromptImpl(t, func(t *testing.T, r Prompts) {
+		for _, decision := range []PromptDecision{PromptPending, PromptApproved} {
+			t.Run(decision.String(), func(t *testing.T) {
+				var prompts []*Prompt
+				for _, np := range []NewPrompt{
+					{Channel: "telegram", SessionID: "42", TurnID: "tg-7"},
+					{Channel: "telegram", SessionID: "43", TurnID: "tg-7"},
+					{Channel: "telegram", SessionID: "42", TurnID: "tg-8"},
+					{Channel: "slack", SessionID: "42", TurnID: "tg-7"},
+				} {
+					p, err := r.Create(np)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if decision == PromptApproved {
+						if err := r.Resolve(p.ID, decision, PromptScopeOnce); err != nil {
+							t.Fatal(err)
+						}
+					}
+					prompts = append(prompts, p)
+				}
+				if err := r.ExpireTurn("telegram", "42", "tg-7"); err != nil {
+					t.Fatal(err)
+				}
+				for i, p := range prompts {
+					got, err := r.Get(p.ID)
+					want := decision
+					if i == 0 {
+						want = PromptTimedOut
+					}
+					if err != nil || got.Decision != want {
+						t.Fatalf("prompt %d = %+v, %v; want %v", i, got, err, want)
+					}
+				}
+				got, err := r.Wait(t.Context(), prompts[0].ID)
+				if err != nil || got != PromptTimedOut {
+					t.Fatalf("expired waiter = %v, %v", got, err)
+				}
+			})
+		}
+	})
+}

@@ -133,7 +133,8 @@ type Lease struct {
 	// admitted, plus any folded into it while it waited. Callers must
 	// use this rather than the message they arrived with, or a folded
 	// fragment is silently ignored.
-	Batch []string
+	Batch        []string
+	BatchTurnIDs []string
 
 	// Superseded counts messages dropped under QueueLatest to let
 	// this turn run. Callers may mention it; the count exists so the
@@ -251,6 +252,7 @@ type waiter struct {
 	ready        chan Disposition
 	turnID       string
 	batch        []string
+	batchTurnIDs []string
 	superseded   int
 }
 
@@ -356,7 +358,7 @@ func (g *TurnGate) acquireTurn(ctx context.Context, key, turnID, text string, no
 			// lease.Batch and panicked.
 			return g.foldWindow(ctx, key, turnID, text, window)
 		}
-		return g.mint(ctx, key, turnID, []string{text}, 0, continuation)
+		return g.mint(ctx, key, turnID, []string{text}, []string{turnID}, 0, continuation)
 	}
 
 	// Past here the session is BUSY, so this message is the evidence a
@@ -384,6 +386,7 @@ func (g *TurnGate) acquireTurn(ctx context.Context, key, turnID, text string, no
 		if !noFold && canFoldWaiters(st.waiters) {
 			w := st.waiters[0]
 			w.batch = append(w.batch, text)
+			w.batchTurnIDs = append(w.batchTurnIDs, turnID)
 			g.mu.Unlock()
 			return nil, Folded
 		}
@@ -404,6 +407,7 @@ func (g *TurnGate) acquireTurn(ctx context.Context, key, turnID, text string, no
 				// answer nobody.
 				if st := g.sessions[key]; st != nil && canFoldWaiters(st.waiters) {
 					st.waiters[0].batch = append(st.waiters[0].batch, text)
+					st.waiters[0].batchTurnIDs = append(st.waiters[0].batchTurnIDs, turnID)
 					g.mu.Unlock()
 					return nil, Folded
 				}
@@ -419,7 +423,7 @@ func (g *TurnGate) acquireTurn(ctx context.Context, key, turnID, text string, no
 				st = &gateState{running: true}
 				g.sessions[key] = st
 			}
-			w := &waiter{noFold: noFold, ready: make(chan Disposition, 1), turnID: turnID, batch: []string{text}}
+			w := &waiter{noFold: noFold, ready: make(chan Disposition, 1), turnID: turnID, batch: []string{text}, batchTurnIDs: []string{turnID}}
 			st.waiters = append(st.waiters, w)
 			g.mu.Unlock()
 			return g.wait(ctx, key, w)
@@ -439,13 +443,13 @@ func (g *TurnGate) acquireTurn(ctx context.Context, key, turnID, text string, no
 		}
 		clear(st.waiters[len(keep):])
 		st.waiters = keep
-		w := &waiter{noFold: noFold, ready: make(chan Disposition, 1), turnID: turnID, batch: []string{text}, superseded: dropped}
+		w := &waiter{noFold: noFold, ready: make(chan Disposition, 1), turnID: turnID, batch: []string{text}, batchTurnIDs: []string{turnID}, superseded: dropped}
 		st.waiters = append(st.waiters, w)
 		g.mu.Unlock()
 		return g.wait(ctx, key, w)
 	}
 
-	w := &waiter{noFold: noFold, ready: make(chan Disposition, 1), turnID: turnID, batch: []string{text}}
+	w := &waiter{noFold: noFold, ready: make(chan Disposition, 1), turnID: turnID, batch: []string{text}, batchTurnIDs: []string{turnID}}
 	st.waiters = append(st.waiters, w)
 	g.mu.Unlock()
 	return g.wait(ctx, key, w)
@@ -482,7 +486,7 @@ func (g *TurnGate) wait(ctx context.Context, key string, w *waiter) (*Lease, Dis
 			g.release(key)
 			return nil, Dropped
 		}
-		return g.mint(ctx, key, w.turnID, w.batch, w.superseded, w.continuation)
+		return g.mint(ctx, key, w.turnID, w.batch, w.batchTurnIDs, w.superseded, w.continuation)
 
 	case <-ctx.Done():
 		g.mu.Lock()
@@ -548,6 +552,7 @@ func (g *TurnGate) foldWindow(ctx context.Context, key, turnID, text string, win
 	// instead of being appended to an unrelated question.
 	g.mu.Lock()
 	batch := []string{text}
+	batchTurnIDs := []string{turnID}
 	var keep []*waiter
 	st := g.sessions[key]
 	if st != nil {
@@ -566,6 +571,7 @@ func (g *TurnGate) foldWindow(ctx context.Context, key, turnID, text string, win
 				continue
 			}
 			batch = append(batch, w.batch...)
+			batchTurnIDs = append(batchTurnIDs, w.batchTurnIDs...)
 			w.ready <- Folded
 		}
 
@@ -579,7 +585,7 @@ func (g *TurnGate) foldWindow(ctx context.Context, key, turnID, text string, win
 		}
 	}
 	g.mu.Unlock()
-	return g.mint(ctx, key, turnID, batch, 0, false)
+	return g.mint(ctx, key, turnID, batch, batchTurnIDs, 0, false)
 }
 
 // release hands the session to the next waiter, or marks it idle.
@@ -616,6 +622,7 @@ func (g *TurnGate) release(key string) {
 			w := st.waiters[0]
 			st.waiters = st.waiters[1:]
 			next.batch = append(next.batch, w.batch...)
+			next.batchTurnIDs = append(next.batchTurnIDs, w.batchTurnIDs...)
 			w.ready <- Folded
 		}
 	}
@@ -663,8 +670,8 @@ type LeaseHandle interface {
 // conversation, so the local slot is given back and the caller is told
 // to drop — except for a continuation, which waits for the peer's turn
 // to finish, because an approved action must not be discarded.
-func (g *TurnGate) mint(ctx context.Context, key, turnID string, batch []string, superseded int, continuation bool) (*Lease, Disposition) {
-	l := &Lease{gate: g, key: key, log: g.log, Batch: batch, Superseded: superseded}
+func (g *TurnGate) mint(ctx context.Context, key, turnID string, batch, batchTurnIDs []string, superseded int, continuation bool) (*Lease, Disposition) {
+	l := &Lease{gate: g, key: key, log: g.log, Batch: batch, BatchTurnIDs: batchTurnIDs, Superseded: superseded}
 	if g.leaser == nil {
 		return l, Admitted
 	}

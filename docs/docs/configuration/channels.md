@@ -34,7 +34,9 @@ exchange in place of the original exchange. If an answer is still running, it
 finishes first; the edit then runs separately in every queue mode. An edit does
 not undo actions already performed, such as sending an email.
 
-Older edits are ignored. Set the window in your configuration:
+Edits of messages combined by debounce or smart queues are refused; send the
+correction as a new message. Edits whose original turn is no longer available are
+also refused. Older edits are ignored. Set the window in your configuration:
 
 ```toml
 [gateway]

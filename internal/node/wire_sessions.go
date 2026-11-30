@@ -160,8 +160,9 @@ func (a *sessionStoreAdapter) LoadTranscript(ctx context.Context, ref gateway.Se
 		msgs = msgs[len(msgs)-n:]
 	}
 	return gateway.Transcript{
-		Summary:  t.Summary,
-		Messages: toComputeMessages(msgs),
+		Summary:           t.Summary,
+		SummarisedTurnIDs: t.SummarisedTurnIDs,
+		Messages:          toComputeMessages(msgs),
 	}, nil
 }
 

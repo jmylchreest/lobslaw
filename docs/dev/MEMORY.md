@@ -533,9 +533,9 @@ which turn to remove. No new log type, protobuf field, enum value, bucket or dat
 contract is introduced; older binaries already apply these exact deletions and
 inserts. A leadership loss cannot forward the prepared replacement. The service
 rejects follower replacement before scanning and submits through `ApplyContext`.
-The same append entry clears the running summary and its boundary, including when
-trimming has already removed every original message key, so retracted content
-cannot survive only in the summary.
+The same append entry clears the running summary and its boundary only when the
+replaced turn intersects the summarised range, or no original message keys remain
+after trimming, so retracted content cannot survive only in the summary.
 
 ### Leader-only, with a degraded mode
 

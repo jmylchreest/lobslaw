@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -640,11 +641,9 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 	}
 	defer lease.Release()
 
-	prior := h.conv.Load(ctx, sessionRef)
-	if supersede {
-		prior.Messages = withoutTurn(prior.Messages, turnID)
-		// A summary cannot separate a retracted question from the context it influenced.
-		prior.Summary = ""
+	prior, turnID, ok := h.prepareTurnReplay(ctx, msg, sessionRef, turnID, lease.BatchTurnIDs, supersede)
+	if !ok {
+		return
 	}
 	h.log.Debug("telegram: conversation history loaded",
 		"turn_id", turnID,
@@ -750,12 +749,12 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 		h.sendText(msg.Chat.ID, "Confirmation required: "+resp.ConfirmationReason)
 	case resp.Reply == "":
 		h.sendText(msg.Chat.ID, "(empty reply)")
-	case supersede:
-		h.postJSON("sendMessage", map[string]any{"chat_id": msg.Chat.ID, "text": resp.Reply, "reply_to_message_id": msg.MessageID})
 	case notification != nil:
 		if err := h.sendNotificationReply(ctx, msg.Chat.ID, msg.MessageID, resp.Reply, *notification); err != nil {
 			h.log.Warn("telegram: contextual reply delivery failed", "err", err)
 		}
+	case supersede:
+		h.postJSON("sendMessage", map[string]any{"chat_id": msg.Chat.ID, "text": resp.Reply, "reply_to_message_id": msg.MessageID})
 	case isSharedChat(msg.Chat):
 		// No notice in a group. The nudge says how many proposals the
 		// OPERATOR has waiting — their queue, not the group's — and the
@@ -1013,6 +1012,19 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 	if !h.mayResolve(ctx, promptID, q) {
 		return
 	}
+	var callbackLease *Lease
+	if p, err := h.cfg.Prompts.Get(promptID); err == nil && p.Continuation != nil {
+		var disposition Disposition
+		callbackLease, disposition = h.gate.acquireContinuation(ctx, cacheKey(resumeSessionForTelegram(p)), p.TurnID)
+		if disposition != Admitted {
+			return
+		}
+		defer callbackLease.Release()
+	}
+	if p, err := h.cfg.Prompts.Get(promptID); err == nil && p.Decision != PromptPending {
+		h.answerCallback(q, resolveFailureReply(ErrPromptResolved))
+		return
+	}
 	if p, err := h.cfg.Prompts.Get(promptID); err == nil && (strings.HasPrefix(p.Action, "learned:") || p.Action == "calendar:ui") {
 		h.answerCallback(q, "Use the skill review buttons or reopen /learned.")
 		return
@@ -1082,6 +1094,7 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 		}
 		return
 	}
+	callbackLease.Release()
 	h.resumeAfterApproval(ctx, prompt)
 }
 
@@ -1123,6 +1136,15 @@ func (h *TelegramHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 		return
 	}
 	defer lease.Release()
+
+	// A queued approval must not revive work an edit superseded while it waited for admission.
+	if h.cfg.Prompts != nil {
+		current, err := h.cfg.Prompts.Get(p.ID)
+		if err != nil || current.Decision != PromptApproved {
+			h.log.Debug("telegram: stale continuation refused", "prompt_id", p.ID, "err", err)
+			return
+		}
+	}
 
 	// Tools stay nil: fillDefaults populates them from the resuming
 	// node's own registry. Serialising them onto the record would let
@@ -1989,4 +2011,49 @@ func (h *TelegramHandler) downloadTurnAttachments(ctx context.Context, turnID st
 		return nil
 	}
 	return h.downloadAttachments(ctx, turnID, im)
+}
+
+func telegramEditableTurn(prior Transcript, turnID string) bool {
+	ids := slices.Clone(prior.SummarisedTurnIDs)
+	for _, msg := range prior.Messages {
+		ids = append(ids, msg.TurnID)
+	}
+	found := false
+	for _, id := range ids {
+		if slices.Contains(strings.Split(id, "+"), turnID) {
+			if id != turnID {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
+}
+
+func (h *TelegramHandler) prepareTurnReplay(ctx context.Context, msg *tgMessage, session SessionRef, turnID string, batchTurnIDs []string, supersede bool) (Transcript, string, bool) {
+	prior := h.conv.Load(ctx, session)
+	if !supersede {
+		if len(batchTurnIDs) > 1 {
+			turnID = strings.Join(batchTurnIDs, "+")
+		}
+		return prior, turnID, true
+	}
+	if !telegramEditableTurn(prior, turnID) {
+		h.log.Debug("telegram: combined or unavailable turn edit refused", "turn_id", turnID)
+		h.sendText(msg.Chat.ID, "Edits of combined or older messages are not supported. Please send a new message.")
+		return prior, turnID, false
+	}
+	if h.cfg.Prompts != nil {
+		if err := h.cfg.Prompts.ExpireTurn("telegram", session.ChannelID, turnID); err != nil {
+			h.log.Warn("telegram: superseded prompt expiry failed", "turn_id", turnID, "err", err)
+			h.sendText(msg.Chat.ID, "I couldn't replace that turn safely. Please try the edit again.")
+			return prior, turnID, false
+		}
+	}
+	// A summary is stale only when it includes the corrected turn or its keys are gone.
+	if slices.Contains(prior.SummarisedTurnIDs, turnID) || !slices.ContainsFunc(prior.Messages, func(m turn.Message) bool { return m.TurnID == turnID }) {
+		prior.Summary = ""
+	}
+	prior.Messages = withoutTurn(prior.Messages, turnID)
+	return prior, turnID, true
 }

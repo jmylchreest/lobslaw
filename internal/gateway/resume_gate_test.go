@@ -183,14 +183,14 @@ func channelResumeForTest(channel string, g *TurnGate, conv *conversationLog, ru
 		h := &TelegramHandler{
 			gate: g, conv: conv, runner: runner, log: discardLogger(),
 			base: "https://telegram.invalid", client: client,
-			cfg: TelegramConfig{Prompts: &fakePrompts{prompt: &Prompt{ID: "next"}}},
+			cfg: TelegramConfig{Prompts: &fakePrompts{prompt: &Prompt{ID: "next", Decision: PromptApproved}}},
 		}
 		return func() { h.resumeAfterApproval(context.Background(), p) }
 	}
 	h := &SlackHandler{
 		gate: g, conv: conv, runner: runner, log: discardLogger(),
 		api: newSlackAPI("test", "https://slack.invalid", client),
-		cfg: SlackConfig{Prompts: &fakePrompts{prompt: &Prompt{ID: "next"}}},
+		cfg: SlackConfig{Prompts: &fakePrompts{prompt: &Prompt{ID: "next", Decision: PromptApproved}}},
 	}
 	return func() { h.resumeAfterApproval(context.Background(), p, "123.45") }
 }

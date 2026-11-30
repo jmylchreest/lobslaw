@@ -18,6 +18,7 @@ type PromptRecordStore interface {
 	Get(string) (*lobslawv1.PromptRecord, error)
 	Resolve(string, lobslawv1.PromptDecision, lobslawv1.PromptScope, string) (*lobslawv1.PromptRecord, error)
 	Wait(context.Context, string, time.Duration) (*lobslawv1.PromptRecord, error)
+	ExpireTurn(channel, sessionID, turnID string) error
 }
 
 // RaftPrompts is the durable Prompts implementation. A confirmation
@@ -192,4 +193,8 @@ func translatePromptErr(err error) error {
 	default:
 		return err
 	}
+}
+
+func (r *RaftPrompts) ExpireTurn(channel, sessionID, turnID string) error {
+	return translatePromptErr(r.store.ExpireTurn(channel, sessionID, turnID))
 }

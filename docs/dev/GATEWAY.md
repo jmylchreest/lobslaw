@@ -289,7 +289,7 @@ sequenceDiagram
         Handler->>Handler: Resolve scope and identity
         Handler->>Gate: Queue without folding or cancelling the running turn
         Gate-->>Handler: Admission after running turn appends and releases
-        Handler->>History: Load and exclude superseded turn; omit summary
+        Handler->>History: Load and exclude superseded turn; retain unaffected summary
         Handler->>Agent: Run edited text or caption with same turn id
         Agent-->>Handler: Response
         Handler->>History: Supersede whole turn using existing session append entry
@@ -343,9 +343,23 @@ media again. Edits bypass slash-command dispatch.
 
 Edits use continuation admission so every queue mode waits for the running turn
 and keeps the edit separate. The gate and cluster lease cover Load → Run →
-Supersede. The turn id stays `tg-<message_id>`. Replay filters that turn's messages
-and omits the running summary, which cannot separate retracted text from its
-influence on other content. Successful replies thread to the edited message.
+Supersede. Single-message turn ids stay `tg-<message_id>`. Combined turns retain all
+constituent ids joined with `+` in the existing opaque `turn_id` string. Edits of
+either constituent are refused with a short reply and a debug log; edits whose
+original turn is no longer available are also refused. Replay filters the replaced
+turn and keeps the summary unless that turn intersects the summarised range or
+no original message keys remain. Successful replies thread to the edited message,
+using notification delivery when replying in a task notification thread.
+
+Before replay, the registry expires pending or approved prompts for that session
+and turn through its existing timeout path. A continuation rechecks its prompt
+under the conversation gate before running, so an approval queued behind an edit
+cannot resume superseded work. Expiry failure refuses the edit.
+
+These changes add no replicated schema or contract: constituent ids remain an
+opaque string older nodes already store and replay unchanged; prompt expiry uses
+the existing prompt CLAIM entry, timed-out decision and revision guard. Summary
+coverage is read from existing session messages into process-local metadata.
 
 Both cache and durable store replace every message belonging to the old turn,
 including tool calls and results. This changes the transcript, not actions already

@@ -3,12 +3,18 @@ package node
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/pkg/crypto"
+	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 // The gateway decides whether to warn or shrug based on this
@@ -78,5 +84,38 @@ func TestTranscriptConversionPreservesSupersedeTurnID(t *testing.T) {
 	msgs := toComputeMessages([]memory.TranscriptMessage{{TurnID: "tg-7", Role: "user", Content: "corrected"}})
 	if len(msgs) != 1 || msgs[0].TurnID != "tg-7" {
 		t.Fatalf("turn identity lost: %+v", msgs)
+	}
+}
+
+func TestTelegramTranscriptAdapterPreservesSummaryCoverage(t *testing.T) {
+	t.Parallel()
+	key, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := memory.OpenStore(filepath.Join(t.TempDir(), "state.db"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	rec := &lobslawv1.SessionRecord{Id: "telegram:42", Channel: "telegram", ChannelId: "42", FirstSeq: 1, NextSeq: 4, Summary: "earlier context", SummaryThroughSeq: 2}
+	put := func(bucket string, id string, msg proto.Message) {
+		t.Helper()
+		raw, err := proto.Marshal(msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Put(bucket, id, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(memory.BucketSessions, rec.Id, rec)
+	for seq, turnID := range []string{"tg-6", "tg-7", "tg-7"} {
+		put(memory.BucketSessionMessages, fmt.Sprintf("telegram:42:%020d", seq+1), &lobslawv1.SessionMessage{Seq: uint64(seq + 1), TurnId: turnID, Role: "user", Content: turnID})
+	}
+	adapter := &sessionStoreAdapter{inner: memory.NewSessionService(nil, store, memory.SessionConfig{})}
+	got, err := adapter.LoadTranscript(t.Context(), gateway.SessionRef{Channel: "telegram", ChannelID: "42"}, 1)
+	if err != nil || got.Summary != rec.Summary || !reflect.DeepEqual(got.SummarisedTurnIDs, []string{"tg-6", "tg-7"}) || len(got.Messages) != 1 || got.Messages[0].TurnID != "tg-7" {
+		t.Fatalf("summary coverage was lost: %+v, %v", got, err)
 	}
 }

@@ -57,6 +57,7 @@ type SessionStore interface {
 
 // Transcript is a conversation prepared for a turn.
 type Transcript struct {
+	SummarisedTurnIDs []string
 	// Summary stands in for the compacted head of the conversation.
 	// Empty until the thread is long enough to need compacting.
 	Summary string
