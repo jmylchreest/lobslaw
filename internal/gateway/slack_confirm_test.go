@@ -179,3 +179,5 @@ func TestSlackSessionGrantUsesThePromptsConversation(t *testing.T) {
 		t.Fatal("a grant with no conversation was recorded")
 	}
 }
+
+func (f *fakePrompts) ExpireTurn(string, string, string) error { return nil }

@@ -57,6 +57,7 @@ type Prompts interface {
 	// tapped offered; PromptScopeOnce is the plain "yes, this time".
 	Resolve(id string, decision PromptDecision, scope PromptScope) error
 	Wait(ctx context.Context, id string) (PromptDecision, error)
+	ExpireTurn(channel, sessionID, turnID string) error
 }
 
 // PromptScope is how far an approval reaches.
@@ -360,6 +361,15 @@ func (r *PromptRegistry) Reap() int {
 // must hold r.mu. No-ops when the prompt is already past Pending
 // (first writer wins). Name reflects the contract: caller holds
 // the lock, not "grab the lock".
+// approvalCurrent rechecks an approval after admission, so a resume never revives a turn superseded meanwhile.
+func approvalCurrent(reg Prompts, id string) bool {
+	if reg == nil {
+		return true
+	}
+	p, err := reg.Get(id)
+	return err == nil && p.Decision == PromptApproved
+}
+
 func (r *PromptRegistry) transitionLocked(p *Prompt, decision PromptDecision) {
 	if p.Decision != PromptPending {
 		return
@@ -376,4 +386,20 @@ func randomHexID() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(b[:]), nil
+}
+
+func (r *PromptRegistry) ExpireTurn(channel, sessionID, turnID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range r.prompts {
+		if p.Channel != channel || p.SessionID != sessionID || p.TurnID != turnID {
+			continue
+		}
+		r.transitionLocked(p, PromptTimedOut)
+		// Approval already closed resolved, so waiters return at once and now read TimedOut.
+		if p.Decision == PromptApproved {
+			p.Decision = PromptTimedOut
+		}
+	}
+	return nil
 }

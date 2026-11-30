@@ -5,6 +5,7 @@ import (
 )
 
 const (
+	DefaultTelegramEditWindow      = 15 * time.Minute
 	continuationLeaseRetryInterval = time.Second
 	// DefaultPromptTTL bounds unanswered confirmations across all channels.
 	DefaultPromptTTL            time.Duration = 5 * time.Minute

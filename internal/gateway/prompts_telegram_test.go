@@ -325,10 +325,9 @@ func TestTelegramResumePersistsApprovedHalfOfTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := newTGPromptHarness(t, agent, TelegramConfig{
-		UnknownUserScope: "public",
-		Sessions:         store,
-	})
+	handler, _ := editHandler(t, compute.Adapt(agent), store)
+	registry := NewPromptRegistry()
+	handler.cfg.Prompts = registry
 
 	ref := SessionRef{Channel: "telegram", ChannelID: "555"}
 
@@ -339,10 +338,9 @@ func TestTelegramResumePersistsApprovedHalfOfTurn(t *testing.T) {
 		{Role: "user", Content: "delete the thing"},
 		{Role: "assistant", ToolCalls: []turn.ToolCall{{ID: "c1", Name: "shell_command"}}},
 	}
-	h.handler.conv.Append(context.Background(), ref, "turn-42", stopped[1:])
+	handler.conv.Append(context.Background(), ref, "turn-42", stopped[1:])
 
-	h.handler.resumeAfterApproval(context.Background(), &Prompt{
-		ID:        "p-42",
+	p, err := registry.Create(NewPrompt{
 		TurnID:    "turn-42",
 		SessionID: ref.ChannelID,
 		Channel:   "telegram",
@@ -352,6 +350,13 @@ func TestTelegramResumePersistsApprovedHalfOfTurn(t *testing.T) {
 			Messages: stopped,
 		},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Resolve(p.ID, PromptApproved, PromptScopeOnce); err != nil {
+		t.Fatal(err)
+	}
+	handler.resumeAfterApproval(context.Background(), p)
 
 	tr, lerr := store.LoadTranscript(context.Background(), ref, 0)
 	if lerr != nil {

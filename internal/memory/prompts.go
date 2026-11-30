@@ -198,7 +198,7 @@ func (p *PromptStore) timeOut(rec *lobslawv1.PromptRecord, by string) error {
 		Op:               lobslawv1.LogOp_LOG_OP_CLAIM,
 		Id:               rec.Id,
 		Payload:          &lobslawv1.LogEntry_Prompt{Prompt: updated},
-		ExpectedClaimer:  "",
+		ExpectedClaimer:  rec.ClaimedBy,
 		ExpectedRevision: &rec.Revision,
 	})
 }
@@ -298,6 +298,41 @@ func (p *PromptStore) apply(entry *lobslawv1.LogEntry) error {
 	// success — the same bug the session lease had.
 	if ferr, ok := res.(error); ok && ferr != nil {
 		return ferr
+	}
+	return nil
+}
+
+func (p *PromptStore) ExpireTurn(channel, sessionID, turnID string) error {
+	var matches []string
+	err := p.store.ForEach(BucketPrompts, func(id string, raw []byte) error {
+		var rec lobslawv1.PromptRecord
+		if err := proto.Unmarshal(raw, &rec); err != nil {
+			return err
+		}
+		if rec.Channel == channel && rec.SessionId == sessionID && rec.TurnId == turnID {
+			matches = append(matches, id)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, id := range matches {
+		for {
+			rec, err := p.Get(id)
+			if err != nil {
+				return err
+			}
+			if rec.Decision != lobslawv1.PromptDecision_PROMPT_DECISION_PENDING && rec.Decision != lobslawv1.PromptDecision_PROMPT_DECISION_APPROVED {
+				break
+			}
+			if err := p.timeOut(rec, "superseded"); errors.Is(err, ErrClaimConflict) {
+				continue
+			} else if err != nil {
+				return err
+			}
+			break
+		}
 	}
 	return nil
 }

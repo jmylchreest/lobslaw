@@ -26,6 +26,29 @@ Egress role: `gateway/telegram` → `api.telegram.org` only.
 
 Group chats are treated as **shared conversations**, which narrows what passive recall may surface into them — see [Slack → shared conversations](#shared-conversations) for the rule, which applies to both channels.
 
+### Editing a message
+
+Edit text or a media caption within 15 minutes of sending it and lobslaw sends a
+new answer, as a reply to that message. Its conversation history keeps the edited
+exchange in place of the original exchange. If an answer is still running, it
+finishes first; the edit then runs separately in every queue mode. An edit does
+not undo actions already performed, such as sending an email.
+
+Edits of messages combined by debounce or smart queues are refused; send the
+correction as a new message. Edits whose original turn is no longer available are
+also refused. Older edits are ignored. Set the window in your configuration:
+
+```toml
+[gateway]
+telegram_edit_window = "15m"
+```
+
+Zero or an omitted value uses the default. The age is measured from when you
+first sent the message. Editing a caption is a text correction; the media is not
+inspected again automatically. For durable edit history, use polling or route
+webhooks to the memory leader; a webhook handled on a follower retains the edit
+only in that process's fallback history if persistence is refused.
+
 ## Slack
 
 ```toml

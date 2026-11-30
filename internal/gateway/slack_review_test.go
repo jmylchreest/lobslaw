@@ -377,3 +377,5 @@ func TestSlackInterimInFlightCannotLandAfterTheAnswer(t *testing.T) {
 		t.Fatalf("message updates in order = %q; the answer must be the last write", updates)
 	}
 }
+
+func (f *recordingPrompts) ExpireTurn(string, string, string) error { return nil }

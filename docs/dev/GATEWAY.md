@@ -268,6 +268,8 @@ sequenceDiagram
   autonumber
   participant TG as Telegram
   participant Handler as gateway.TelegramHandler
+  participant Gate as TurnGate + cluster lease
+  participant History as conversationLog
   participant Agent as compute.Agent
   participant Prompts as gateway.PromptRegistry
 
@@ -279,6 +281,21 @@ sequenceDiagram
     Handler->>Handler: firstSeen(update_id) — dedup
     alt duplicate
       Handler-->>TG: 200 (silent drop)
+    else edited_message
+      Handler->>Handler: Check original message date against edit window
+      alt outside window
+        Handler->>Handler: Debug log; no agent call
+      else inside window
+        Handler->>Handler: Resolve scope and identity
+        Handler->>Gate: Queue without folding or cancelling the running turn
+        Gate-->>Handler: Admission after running turn appends and releases
+        Handler->>History: Load and exclude superseded turn; retain unaffected summary
+        Handler->>Agent: Run edited text or caption with same turn id
+        Agent-->>Handler: Response
+        Handler->>History: Supersede whole turn using existing session append entry
+        Handler->>TG: sendMessage with reply_to_message_id
+        Handler->>Gate: Release
+      end
     else new
       Handler->>Handler: resolveScope(user) via UserIDScopes / UnknownUserScope
       alt unmapped user + no default scope
@@ -315,6 +332,41 @@ headers, independently of attachment size metadata. Files over the 50 MB
 message naming the file and limit; later attachments are still attempted. Both
 ordinary and approval-resumed turns pass their context to uploads so turn
 cancellation reaches the HTTP request.
+
+### Message edits
+
+`edited_message` enters `handleEdit`, never `handleMessage`. The window is measured
+from the original `date`, not the edit date: `gateway.telegram_edit_window` defaults
+to `DefaultTelegramEditWindow` (15 minutes). Old edits produce a debug line and no
+agent call. Text and captions use the same path; caption edits do not download the
+media again. Edits bypass slash-command dispatch.
+
+Edits use continuation admission so every queue mode waits for the running turn
+and keeps the edit separate. The gate and cluster lease cover Load → Run →
+Supersede. Single-message turn ids stay `tg-<message_id>`. Combined turns retain all
+constituent ids joined with `+` in the existing opaque `turn_id` string. Edits of
+either constituent are refused with a short reply and a debug log; edits whose
+original turn is no longer available are also refused. Replay filters the replaced
+turn and keeps the summary unless that turn intersects the summarised range or
+no original message keys remain. Successful replies thread to the edited message,
+using notification delivery when replying in a task notification thread.
+
+Before replay, the registry expires pending or approved prompts for that session
+and turn through its existing timeout path. A continuation rechecks its prompt
+under the conversation gate before running, so an approval queued behind an edit
+cannot resume superseded work. Expiry failure refuses the edit.
+
+These changes add no replicated schema or contract: constituent ids remain an
+opaque string older nodes already store and replay unchanged; prompt expiry uses
+the existing prompt CLAIM entry, timed-out decision and revision guard. Summary
+coverage is read from existing session messages into process-local metadata.
+
+Both cache and durable store replace every message belonging to the old turn,
+including tool calls and results. This changes the transcript, not actions already
+performed. Durable replacement requires local leadership so the eviction scan
+cannot be computed against a follower's stale state; failure retains the existing
+best-effort cache behaviour. Polling remains leader-pinned. A follower webhook's
+replacement is therefore process-local if its durable write is refused.
 
 ## Request flow — Slack
 

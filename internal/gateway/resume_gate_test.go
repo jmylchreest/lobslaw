@@ -61,6 +61,7 @@ func TestChannelResumeHoldsConversationGateThroughPersistence(t *testing.T) {
 					persisting := make(chan struct{})
 					finishAppend := make(chan struct{})
 					tail := []turn.Message{{Role: "assistant", Content: "approved result"}}
+					persisted := []turn.Message{{TurnID: "paused-turn", Role: "assistant", Content: "approved result"}}
 					prior := []turn.Message{{Role: "user", Content: "paused request"}}
 					resumed := false
 					runner := continuationRunner{resume: func(
@@ -81,7 +82,7 @@ func TestChannelResumeHoldsConversationGateThroughPersistence(t *testing.T) {
 						turnID string,
 						msgs []turn.Message,
 					) {
-						if gotRef != ref || turnID != "paused-turn" || !reflect.DeepEqual(msgs, tail) {
+						if gotRef != ref || turnID != "paused-turn" || !reflect.DeepEqual(msgs, persisted) {
 							t.Errorf("wrong persisted leg: %v, %s, %v", gotRef, turnID, msgs)
 						}
 						close(persisting)
@@ -134,7 +135,7 @@ func TestChannelResumeHoldsConversationGateThroughPersistence(t *testing.T) {
 						t.Error("resume did not release the conversation")
 					}
 					tr, err := store.LoadTranscript(context.Background(), ref, 0)
-					if err != nil || !reflect.DeepEqual(tr.Messages, tail) {
+					if err != nil || !reflect.DeepEqual(tr.Messages, persisted) {
 						t.Errorf("persisted transcript: %v, %v", tr.Messages, err)
 					}
 				})
@@ -177,19 +178,45 @@ func TestChannelResumeReleasesGateOnErrorOrFurtherConfirmation(t *testing.T) {
 }
 
 func channelResumeForTest(channel string, g *TurnGate, conv *conversationLog, runner turn.Runner, p *Prompt) func() {
+	return channelResumeWithDecision(channel, g, conv, runner, p, PromptApproved)
+}
+
+// channelResumeWithDecision resumes p while the registry reports decision for it.
+func channelResumeWithDecision(channel string, g *TurnGate, conv *conversationLog, runner turn.Runner, p *Prompt, decision PromptDecision) func() {
 	client := &http.Client{Transport: pendingScopeTransport{}}
 	if channel == "telegram" {
 		h := &TelegramHandler{
 			gate: g, conv: conv, runner: runner, log: discardLogger(),
 			base: "https://telegram.invalid", client: client,
-			cfg: TelegramConfig{Prompts: &fakePrompts{prompt: &Prompt{ID: "next"}}},
+			cfg: TelegramConfig{Prompts: &fakePrompts{prompt: &Prompt{ID: "next", Decision: decision}}},
 		}
 		return func() { h.resumeAfterApproval(context.Background(), p) }
 	}
 	h := &SlackHandler{
 		gate: g, conv: conv, runner: runner, log: discardLogger(),
 		api: newSlackAPI("test", "https://slack.invalid", client),
-		cfg: SlackConfig{Prompts: &fakePrompts{prompt: &Prompt{ID: "next"}}},
+		cfg: SlackConfig{Prompts: &fakePrompts{prompt: &Prompt{ID: "next", Decision: decision}}},
 	}
 	return func() { h.resumeAfterApproval(context.Background(), p, "123.45") }
+}
+
+// Sheardo on #511: both channels refuse a resume whose approval expired while it waited for the gate.
+func TestChannelResumeRefusesExpiredApproval(t *testing.T) {
+	for _, channel := range []string{"telegram", "slack"} {
+		t.Run(channel, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				g := NewTurnGate(QueueSerial, 0, discardLogger()).WithLeaser(&fakeLeaser{}, time.Hour)
+				resumed := false
+				runner := continuationRunner{resume: func(context.Context, turn.Request, []turn.Message) (*turn.Response, error) {
+					resumed = true
+					return &turn.Response{}, nil
+				}}
+				p := &Prompt{ID: "prompt", TurnID: "paused-turn", ChannelID: "555", SessionID: "chat", Continuation: &Continuation{}}
+				channelResumeWithDecision(channel, g, nil, runner, p, PromptTimedOut)()
+				if resumed {
+					t.Fatal("an expired approval resumed the original request")
+				}
+			})
+		})
+	}
 }

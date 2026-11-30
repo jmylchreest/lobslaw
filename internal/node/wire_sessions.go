@@ -160,8 +160,9 @@ func (a *sessionStoreAdapter) LoadTranscript(ctx context.Context, ref gateway.Se
 		msgs = msgs[len(msgs)-n:]
 	}
 	return gateway.Transcript{
-		Summary:  t.Summary,
-		Messages: toComputeMessages(msgs),
+		Summary:           t.Summary,
+		SummarisedTurnIDs: t.SummarisedTurnIDs,
+		Messages:          toComputeMessages(msgs),
 	}, nil
 }
 
@@ -340,6 +341,7 @@ func toComputeMessages(in []memory.TranscriptMessage) []compute.Message {
 	out := make([]compute.Message, 0, len(in))
 	for _, m := range in {
 		out = append(out, compute.Message{
+			TurnID:     m.TurnID,
 			Role:       m.Role,
 			Content:    m.Content,
 			ToolCalls:  toComputeToolCalls(m.ToolCalls),
@@ -350,6 +352,14 @@ func toComputeMessages(in []memory.TranscriptMessage) []compute.Message {
 }
 
 func (a *sessionStoreAdapter) Append(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message) error {
+	return a.appendTurn(ctx, ref, turnID, msgs, false)
+}
+
+func (a *sessionStoreAdapter) Supersede(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message) error {
+	return a.appendTurn(ctx, ref, turnID, msgs, true)
+}
+
+func (a *sessionStoreAdapter) appendTurn(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message, supersede bool) error {
 	out := make([]memory.TranscriptMessage, 0, len(msgs))
 	for _, m := range msgs {
 		out = append(out, memory.TranscriptMessage{
@@ -359,7 +369,11 @@ func (a *sessionStoreAdapter) Append(ctx context.Context, ref gateway.SessionRef
 			ToolCallID: m.ToolCallID,
 		})
 	}
-	_, err := a.inner.Append(ctx, toMemoryRef(ref), turnID, out)
+	appendTurn := a.inner.Append
+	if supersede {
+		appendTurn = a.inner.Supersede
+	}
+	_, err := appendTurn(ctx, toMemoryRef(ref), turnID, out)
 	return translateSessionErr(err)
 }
 

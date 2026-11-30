@@ -422,6 +422,10 @@ func (h *SlackHandler) resumeAfterApproval(ctx context.Context, p *Prompt, threa
 		return
 	}
 	defer lease.Release()
+	if !approvalCurrent(h.cfg.Prompts, p.ID) {
+		h.log.Debug("slack: stale continuation refused", "prompt_id", p.ID)
+		return
+	}
 
 	// Tools stay nil: fillDefaults repopulates them from the resuming
 	// node's own registry, so a serialised definition cannot outlive

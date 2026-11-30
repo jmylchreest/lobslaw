@@ -621,6 +621,9 @@ session_max_messages  = 200
 session_cache_messages = 100
 session_cache_ttl      = "30m"
 
+# Duration measured from the original Telegram message time; zero uses the 15-minute default.
+telegram_edit_window = "15m"
+
 [[gateway.channels]]
 type      = "telegram"
 bot_token_ref = "env:TELEGRAM_BOT_TOKEN"

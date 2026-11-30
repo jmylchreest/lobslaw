@@ -17,6 +17,8 @@ const (
 // OpenAI's shape; ToolCalls / ToolCallID are populated for the
 // tool-calling round-trip.
 type Message struct {
+	// Retained turn identity lets edits remove tool messages without exposing it to providers.
+	TurnID string `json:"-"`
 	// Role is one of "system" | "user" | "assistant" | "tool".
 	Role string
 

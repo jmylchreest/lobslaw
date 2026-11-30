@@ -52,6 +52,7 @@ var ErrNotLeader = errors.New("memory: not the raft leader")
 // A thin adapter wires the two at the gateway boundary, the same way
 // EpisodicTurn does.
 type TranscriptMessage struct {
+	TurnID     string
 	Role       string
 	Content    string
 	ToolCalls  []TranscriptToolCall
@@ -189,6 +190,7 @@ func (s *SessionService) LoadTail(_ context.Context, ref SessionRef, n int) ([]T
 // summary of everything already compacted, plus the messages that
 // are still replayed verbatim.
 type Transcript struct {
+	SummarisedTurnIDs []string
 	// Summary covers messages up to SummaryThroughSeq. Empty when
 	// the conversation has never needed compacting.
 	Summary string
@@ -237,6 +239,7 @@ func (s *SessionService) LoadTranscript(_ context.Context, ref SessionRef) (*Tra
 				return fmt.Errorf("session: unmarshal %s: %w", key, err)
 			}
 			if msg.Seq <= out.SummaryThroughSeq {
+				out.SummarisedTurnIDs = append(out.SummarisedTurnIDs, msg.TurnId)
 				return nil
 			}
 			out.Messages = append(out.Messages, fromProtoMessage(&msg))
@@ -341,6 +344,18 @@ func (s *SessionService) PutSummary(ctx context.Context, ref SessionRef, summary
 // every turn from live state, so a persisted copy would be stale the
 // moment SOUL or the tool list changed.
 func (s *SessionService) Append(ctx context.Context, ref SessionRef, turnID string, msgs []TranscriptMessage) (*lobslawv1.SessionRecord, error) {
+	return s.appendTurn(ctx, ref, turnID, msgs, false)
+}
+
+// Supersede replaces every message of turnID with msgs in one append entry (R40).
+func (s *SessionService) Supersede(ctx context.Context, ref SessionRef, turnID string, msgs []TranscriptMessage) (*lobslawv1.SessionRecord, error) {
+	if turnID == "" {
+		return nil, errors.New("session: supersede requires turn_id")
+	}
+	return s.appendTurn(ctx, ref, turnID, msgs, true)
+}
+
+func (s *SessionService) appendTurn(ctx context.Context, ref SessionRef, turnID string, msgs []TranscriptMessage, supersede bool) (*lobslawv1.SessionRecord, error) {
 	if s.store == nil {
 		return nil, errors.New("session: store not wired")
 	}
@@ -370,6 +385,33 @@ func (s *SessionService) Append(ctx context.Context, ref SessionRef, turnID stri
 			CreatedAt: now,
 		}
 	}
+	var evict []string
+	if supersede {
+		if !s.raft.IsLeader() {
+			return nil, ErrNotLeader
+		}
+		summarised := false
+		err := s.store.ForEachPrefix(BucketSessionMessages, sessionMessagePrefix(id), func(key string, raw []byte) error {
+			var msg lobslawv1.SessionMessage
+			if err := proto.Unmarshal(raw, &msg); err != nil {
+				return fmt.Errorf("session: unmarshal %s: %w", key, err)
+			}
+			if msg.TurnId == turnID {
+				evict = append(evict, key)
+				summarised = summarised || msg.Seq <= rec.SummaryThroughSeq
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		// Only a turn the summary covers (or one already trimmed away) makes the summary stale.
+		if rec.Summary != "" && (summarised || len(evict) == 0) {
+			rec.Summary = ""
+			rec.SummaryThroughSeq = 0
+			rec.SummaryUpdatedAt = nil
+		}
+	}
 	rec.UpdatedAt = now
 
 	out := make([]*lobslawv1.SessionMessage, 0, len(msgs))
@@ -386,7 +428,6 @@ func (s *SessionService) Append(ctx context.Context, ref SessionRef, turnID stri
 
 	// Retained range is [FirstSeq, NextSeq). Advance FirstSeq until
 	// it fits the cap, collecting the keys the FSM should drop.
-	var evict []string
 	for rec.NextSeq-rec.FirstSeq > uint64(s.maxMessages) {
 		evict = append(evict, sessionMessageKey(id, rec.FirstSeq))
 		rec.FirstSeq++
@@ -407,7 +448,11 @@ func (s *SessionService) Append(ctx context.Context, ref SessionRef, turnID stri
 	if err != nil {
 		return nil, fmt.Errorf("session: marshal: %w", err)
 	}
-	if _, err := s.raft.ApplyOrForward(ctx, data, sessionApplyTimeout); err != nil {
+	apply := s.raft.ApplyOrForward
+	if supersede {
+		apply = s.raft.ApplyContext
+	}
+	if _, err := apply(ctx, data, sessionApplyTimeout); err != nil {
 		return nil, fmt.Errorf("session: raft apply: %w", err)
 	}
 	return rec, nil
@@ -519,6 +564,7 @@ func toProtoMessage(id string, seq uint64, turnID string, now *timestamppb.Times
 
 func fromProtoMessage(msg *lobslawv1.SessionMessage) TranscriptMessage {
 	out := TranscriptMessage{
+		TurnID:     msg.TurnId,
 		Role:       msg.Role,
 		Content:    msg.Content,
 		ToolCallID: msg.ToolCallId,

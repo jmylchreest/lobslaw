@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -148,6 +149,9 @@ type TelegramConfig struct {
 	// clears it at ~5s). 0 disables. Default 4s applied by
 	// handleMessage when unset.
 	TypingInterval time.Duration
+
+	// Old corrections must not trigger new work.
+	EditWindow time.Duration
 
 	// InterimTimeout sends a "still working on this" message if
 	// the turn exceeds this duration AND the SOUL's directness
@@ -337,8 +341,9 @@ type TelegramHandler struct {
 // upstream API is huge; only model what the handler actually reads.
 
 type tgUpdate struct {
-	UpdateID int64      `json:"update_id"`
-	Message  *tgMessage `json:"message,omitempty"`
+	EditedMessage *tgMessage `json:"edited_message,omitempty"`
+	UpdateID      int64      `json:"update_id"`
+	Message       *tgMessage `json:"message,omitempty"`
 	// CallbackQuery is populated for inline-keyboard taps (Phase 6f).
 	CallbackQuery *tgCallbackQuery `json:"callback_query,omitempty"`
 }
@@ -538,6 +543,22 @@ func (h *TelegramHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // been sent — gives the bot API visibility into our reply latency
 // via its internal metrics.
 func (h *TelegramHandler) handleMessage(ctx context.Context, msg *tgMessage) {
+	h.handleTurn(ctx, msg, false)
+}
+
+func (h *TelegramHandler) handleEdit(ctx context.Context, msg *tgMessage) {
+	window := h.cfg.EditWindow
+	if window <= 0 {
+		window = DefaultTelegramEditWindow
+	}
+	if time.Since(time.Unix(msg.Date, 0)) > window {
+		h.log.Debug("telegram: edit outside window ignored", "message_id", msg.MessageID, "chat_id", msg.Chat.ID)
+		return
+	}
+	h.handleTurn(ctx, msg, true)
+}
+
+func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supersede bool) {
 	scope, ok := h.resolveScope(msg.From)
 	if !ok {
 		h.log.Warn("telegram: unknown user, UnknownUserScope empty — dropping",
@@ -580,7 +601,7 @@ func (h *TelegramHandler) handleMessage(ctx context.Context, msg *tgMessage) {
 	// lease, load a transcript, or reach the model — /new in particular
 	// would otherwise queue behind the very conversation it exists to
 	// discard.
-	if h.handleCommand(ctx, msg.Chat.ID, turnText(msg), CommandRequest{
+	if !supersede && h.handleCommand(ctx, msg.Chat.ID, turnText(msg), CommandRequest{
 		Claims:  claims,
 		Session: sessionRef,
 		Shared:  isSharedChat(msg.Chat),
@@ -594,7 +615,13 @@ func (h *TelegramHandler) handleMessage(ctx context.Context, msg *tgMessage) {
 	// transcript. In webhook mode each update arrives on its own
 	// net/http goroutine, so that is the normal case, not a rare one.
 	// Media is never folded: the queue merges text only (#455).
-	lease, disposition := h.gate.acquire(ctx, cacheKey(sessionRef), turnID, turnText(msg), messageHasMedia(msg))
+	var lease *Lease
+	var disposition Disposition
+	if supersede {
+		lease, disposition = h.gate.acquireContinuation(ctx, cacheKey(sessionRef), turnID)
+	} else {
+		lease, disposition = h.gate.acquire(ctx, cacheKey(sessionRef), turnID, turnText(msg), messageHasMedia(msg))
+	}
 	switch disposition {
 	case Folded:
 		// Another turn absorbed this message and will answer for it.
@@ -614,7 +641,10 @@ func (h *TelegramHandler) handleMessage(ctx context.Context, msg *tgMessage) {
 	}
 	defer lease.Release()
 
-	prior := h.conv.Load(ctx, sessionRef)
+	prior, turnID, ok := h.prepareTurnReplay(ctx, msg, sessionRef, turnID, lease.BatchTurnIDs, supersede)
+	if !ok {
+		return
+	}
 	h.log.Debug("telegram: conversation history loaded",
 		"turn_id", turnID,
 		"chat_id", msg.Chat.ID,
@@ -627,7 +657,7 @@ func (h *TelegramHandler) handleMessage(ctx context.Context, msg *tgMessage) {
 	// open them by path. Best-effort: a download failure on one
 	// attachment doesn't fail the turn.
 	im := telegramMessageToIncoming(msg)
-	if err := h.downloadAttachments(ctx, turnID, &im); err != nil {
+	if err := h.downloadTurnAttachments(ctx, turnID, &im, supersede); err != nil {
 		h.log.Warn("telegram: attachment download dir prep failed", "err", err, "turn_id", turnID)
 	}
 
@@ -639,6 +669,9 @@ func (h *TelegramHandler) handleMessage(ctx context.Context, msg *tgMessage) {
 	// it waited. Using msg alone here would silently drop the
 	// fragments the gate promised to answer.
 	body := strings.Join(lease.Batch, "\n")
+	if supersede {
+		body = turnText(msg)
+	}
 	if body == "" && im.HasMedia() {
 		body = "(no caption — please inspect the attached media and respond)"
 	}
@@ -699,7 +732,11 @@ func (h *TelegramHandler) handleMessage(ctx context.Context, msg *tgMessage) {
 	// doesn't permanently swamp the buffer; oldest messages drop
 	// when the cap is hit.
 	if newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex); len(newTurn) > 0 {
-		h.conv.Append(ctx, sessionRef, turnID, newTurn)
+		if supersede {
+			h.conv.Supersede(ctx, sessionRef, turnID, newTurn)
+		} else {
+			h.conv.Append(ctx, sessionRef, turnID, newTurn)
+		}
 	}
 
 	switch {
@@ -716,6 +753,8 @@ func (h *TelegramHandler) handleMessage(ctx context.Context, msg *tgMessage) {
 		if err := h.sendNotificationReply(ctx, msg.Chat.ID, msg.MessageID, resp.Reply, *notification); err != nil {
 			h.log.Warn("telegram: contextual reply delivery failed", "err", err)
 		}
+	case supersede:
+		h.postJSON("sendMessage", map[string]any{"chat_id": msg.Chat.ID, "text": resp.Reply, "reply_to_message_id": msg.MessageID})
 	case isSharedChat(msg.Chat):
 		// No notice in a group. The nudge says how many proposals the
 		// OPERATOR has waiting — their queue, not the group's — and the
@@ -973,9 +1012,25 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 	if !h.mayResolve(ctx, promptID, q) {
 		return
 	}
-	if p, err := h.cfg.Prompts.Get(promptID); err == nil && (strings.HasPrefix(p.Action, "learned:") || p.Action == "calendar:ui") {
-		h.answerCallback(q, "Use the skill review buttons or reopen /learned.")
-		return
+	var callbackLease *Lease
+	if p, err := h.cfg.Prompts.Get(promptID); err == nil && p.Continuation != nil {
+		var disposition Disposition
+		callbackLease, disposition = h.gate.acquireContinuation(ctx, cacheKey(resumeSessionForTelegram(p)), p.TurnID)
+		if disposition != Admitted {
+			return
+		}
+		defer callbackLease.Release()
+	}
+	// Read again after the gate: the prompt may have changed while this tap waited.
+	if p, err := h.cfg.Prompts.Get(promptID); err == nil {
+		if p.Decision != PromptPending {
+			h.answerCallback(q, resolveFailureReply(ErrPromptResolved))
+			return
+		}
+		if strings.HasPrefix(p.Action, "learned:") || p.Action == "calendar:ui" {
+			h.answerCallback(q, "Use the skill review buttons or reopen /learned.")
+			return
+		}
 	}
 
 	// Whatever the verb, this prompt is finished after this tap, so its
@@ -1042,6 +1097,7 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 		}
 		return
 	}
+	callbackLease.Release()
 	h.resumeAfterApproval(ctx, prompt)
 }
 
@@ -1083,6 +1139,11 @@ func (h *TelegramHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 		return
 	}
 	defer lease.Release()
+
+	if !approvalCurrent(h.cfg.Prompts, p.ID) {
+		h.log.Debug("telegram: stale continuation refused", "prompt_id", p.ID)
+		return
+	}
 
 	// Tools stay nil: fillDefaults populates them from the resuming
 	// node's own registry. Serialising them onto the record would let
@@ -1346,6 +1407,8 @@ func (h *TelegramHandler) dispatchUpdate(ctx context.Context, up *tgUpdate) {
 		return
 	}
 	switch {
+	case up.EditedMessage != nil:
+		h.handleEdit(ctx, up.EditedMessage)
 	case up.Message != nil && (up.Message.Text != "" || messageHasMedia(up.Message)):
 		// Text, caption-with-media, and media-only all route to the
 		// agent. The agent sees attachment metadata + LocalPath
@@ -1938,4 +2001,58 @@ func (h *TelegramHandler) grantForSession(ctx context.Context, promptID string, 
 	h.log.Info("telegram: approved for this chat",
 		"action", op.action, "resource", op.resource, "chat_id", q.Message.Chat.ID)
 	return op.resource
+}
+
+// Re-downloading unchanged media would turn a caption correction into a fresh media request.
+func (h *TelegramHandler) downloadTurnAttachments(ctx context.Context, turnID string, im *IncomingMessage, supersede bool) error {
+	if supersede {
+		im.Attachments = nil
+		return nil
+	}
+	return h.downloadAttachments(ctx, turnID, im)
+}
+
+func telegramEditableTurn(prior Transcript, turnID string) bool {
+	ids := slices.Clone(prior.SummarisedTurnIDs)
+	for _, msg := range prior.Messages {
+		ids = append(ids, msg.TurnID)
+	}
+	found := false
+	for _, id := range ids {
+		if slices.Contains(strings.Split(id, "+"), turnID) {
+			if id != turnID {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
+}
+
+func (h *TelegramHandler) prepareTurnReplay(ctx context.Context, msg *tgMessage, session SessionRef, turnID string, batchTurnIDs []string, supersede bool) (Transcript, string, bool) {
+	prior := h.conv.Load(ctx, session)
+	if !supersede {
+		if len(batchTurnIDs) > 1 {
+			turnID = strings.Join(batchTurnIDs, "+")
+		}
+		return prior, turnID, true
+	}
+	if !telegramEditableTurn(prior, turnID) {
+		h.log.Debug("telegram: combined or unavailable turn edit refused", "turn_id", turnID)
+		h.sendText(msg.Chat.ID, "Edits of combined or older messages are not supported. Please send a new message.")
+		return prior, turnID, false
+	}
+	if h.cfg.Prompts != nil {
+		if err := h.cfg.Prompts.ExpireTurn("telegram", session.ChannelID, turnID); err != nil {
+			h.log.Warn("telegram: superseded prompt expiry failed", "turn_id", turnID, "err", err)
+			h.sendText(msg.Chat.ID, "I couldn't replace that turn safely. Please try the edit again.")
+			return prior, turnID, false
+		}
+	}
+	// A summary is stale only when it includes the corrected turn or its keys are gone.
+	if slices.Contains(prior.SummarisedTurnIDs, turnID) || !slices.ContainsFunc(prior.Messages, func(m turn.Message) bool { return m.TurnID == turnID }) {
+		prior.Summary = ""
+	}
+	prior.Messages = withoutTurn(prior.Messages, turnID)
+	return prior, turnID, true
 }
