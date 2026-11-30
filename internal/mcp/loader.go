@@ -722,11 +722,20 @@ func (l *Loader) RemoveServer(_ context.Context, name string) error {
 // than exec'ing a binary. Node.New calls this after StartDirect +
 // Start to populate the compute.Registry — that's what makes MCP
 // tools visible to the LLM's function-calling list.
-func (l *Loader) ToolDefs() []*types.ToolDef {
+func (l *Loader) ToolDefs() []*types.ToolDef { return l.toolDefs("") }
+
+// ServerToolDefs is ToolDefs for one server, so a runtime addition or removal touches only its own tools.
+func (l *Loader) ServerToolDefs(server string) []*types.ToolDef { return l.toolDefs(server) }
+
+// toolDefs renders the catalogue; an empty server means every server.
+func (l *Loader) toolDefs(server string) []*types.ToolDef {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	out := make([]*types.ToolDef, 0, len(l.tools))
 	for _, t := range l.tools {
+		if server != "" && t.server.name != server {
+			continue
+		}
 		var schema []byte
 		if len(t.tool.InputSchema) > 0 {
 			schema = []byte(t.tool.InputSchema)

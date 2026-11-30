@@ -507,24 +507,13 @@ func (n *Node) registerMCPToolsWithCompute() {
 	if n.mcpLoader == nil || n.toolRegistry == nil {
 		return
 	}
-	defs := n.mcpLoader.ToolDefs()
-	for _, td := range defs {
-		// MCP tool defs come from external MCP servers — go through
-		// RegisterExternal so a hostile/buggy server can't ship a
-		// tool with a builtin: path that would short-circuit our
-		// privileged in-process dispatcher.
-		if err := n.toolRegistry.RegisterExternal(td); err != nil {
-			n.log.Warn("mcp: register tool def failed", "name", td.Name, "err", err)
-		}
-	}
-	if n.agent != nil && len(defs) > 0 {
+	n.registerMCPToolDefs(n.mcpLoader.ToolDefs())
+	// Installed even when nothing started, because an mcp_add later dispatches through it too.
+	if n.agent != nil {
 		n.agent.SetSkillDispatcher(compute.NewSkillDispatcherChain(
 			skillDispatcherOrNil(n.skillAdapter),
 			n.mcpLoader,
 		))
-	}
-	if len(defs) > 0 {
-		n.log.Info("mcp: registered tools with compute registry", "count", len(defs))
 	}
 
 	// Without the executor's gate a remote mcp_add would skip its prompt, so no gate means no builtins.
@@ -543,6 +532,28 @@ func (n *Node) registerMCPToolsWithCompute() {
 				}
 			}
 			n.log.Debug("compute: mcp_list + mcp_add + mcp_remove registered")
+		}
+	}
+}
+
+// registerMCPToolDefs is the one path MCP tools take into the compute registry, at boot and after mcp_add.
+func (n *Node) registerMCPToolDefs(defs []*types.ToolDef) {
+	for _, td := range defs {
+		// External, so a hostile server cannot ship a builtin: path into the privileged dispatcher.
+		if err := n.toolRegistry.RegisterExternal(td); err != nil {
+			n.log.Warn("mcp: register tool def failed", "name", td.Name, "err", err)
+		}
+	}
+	if len(defs) > 0 {
+		n.log.Info("mcp: registered tools with compute registry", "count", len(defs))
+	}
+}
+
+// unregisterMCPToolDefs removes only entries a server registered, never a same-named tool from elsewhere.
+func (n *Node) unregisterMCPToolDefs(defs []*types.ToolDef) {
+	for _, td := range defs {
+		if got, ok := n.toolRegistry.Get(td.Name); ok && got.Path == td.Path {
+			n.toolRegistry.Remove(td.Name)
 		}
 	}
 }

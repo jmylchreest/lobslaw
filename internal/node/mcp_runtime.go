@@ -11,14 +11,24 @@ import (
 )
 
 // mcpRuntime is the registry the management builtins see: the loader,
-// plus an egress role for each remote server added at runtime.
+// plus an egress role for each remote server added at runtime, and its
+// tools in the compute registry the agent offers the model.
 type mcpRuntime struct {
 	*mcp.Loader
 	n *Node
 }
 
-// AddServer pins a remote addition's role before it dials, since an unknown role is denied by the proxy.
+// AddServer starts the server, then offers its vetted tools to the agent like a boot-time server's.
 func (r mcpRuntime) AddServer(ctx context.Context, name string, spec tools.MCPServerSpec) error {
+	if err := r.connect(ctx, name, spec); err != nil {
+		return err
+	}
+	r.n.registerMCPToolDefs(r.ServerToolDefs(name))
+	return nil
+}
+
+// connect pins a remote addition's role before it dials, since an unknown role is denied by the proxy.
+func (r mcpRuntime) connect(ctx context.Context, name string, spec tools.MCPServerSpec) error {
 	if spec.URL == "" {
 		return r.Loader.AddServer(ctx, name, spec)
 	}
@@ -43,9 +53,11 @@ func (r mcpRuntime) AddServer(ctx context.Context, name string, spec tools.MCPSe
 }
 
 func (r mcpRuntime) RemoveServer(ctx context.Context, name string) error {
+	defs := r.ServerToolDefs(name)
 	if err := r.Loader.RemoveServer(ctx, name); err != nil {
 		return err
 	}
+	r.n.unregisterMCPToolDefs(defs)
 	if r.n.mcpRemotes.unpin(name) {
 		r.n.refreshMCPEgress()
 	}

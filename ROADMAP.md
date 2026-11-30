@@ -4543,8 +4543,11 @@ Also from the proposal: `trust_tier` defaults to `public` and meets the soul flo
 `TestMCPManifestMergeKeepsEveryField`), and remote tool descriptions, nested schema prose
 included, are wrapped as untrusted content (`TestRemoteToolDescriptionsAreUntrusted`). A url's
 path or query never reaches `mcp_list`, `last_error` or the logs
-(`TestRemoteErrorsCarryNoURLCredentials`). A stdio `mcp_add` is still not confirmed: it predates
-this item and stays under ordinary tool policy.
+(`TestRemoteErrorsCarryNoURLCredentials`, `TestMalformedRedirectLeaksNoURL`). A server added
+at runtime offers its tools to the agent and takes them away on removal
+(`TestRuntimeAddedRemoteServerReachesTheAgent`, `TestRuntimeAddedStdioServerReachesTheAgent`).
+A stdio `mcp_add` is still not confirmed: it predates this item and stays under ordinary tool
+policy.
 
 **Where it differs from the proposal above.** It follows the shipped code and
 `lobslaw-mcp-transport-and-egress`: a remote server's allowlist is its own url host, so there is

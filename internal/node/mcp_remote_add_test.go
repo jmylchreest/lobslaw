@@ -19,22 +19,33 @@ import (
 const configuredRemoteHost = "127.0.0.1"
 
 // directEgress dials without a proxy; explicit because other tests here swap the global provider.
-type directEgress struct{}
+type directEgress struct{ client *http.Client }
 
-func (directEgress) For(role string) egress.Client { return directClient{role: role} }
+func (p directEgress) For(role string) egress.Client {
+	return directClient{role: role, client: p.client}
+}
 
-type directClient struct{ role string }
+type directClient struct {
+	role   string
+	client *http.Client
+}
 
-func (directClient) HTTPClient() *http.Client { return &http.Client{} }
-func (c directClient) Role() string           { return c.role }
+func (c directClient) HTTPClient() *http.Client { return c.client }
+func (c directClient) Role() string             { return c.role }
 func (directClient) DialContext(ctx context.Context, addr string) (net.Conn, error) {
 	return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 }
 
 func newMCPRuntime(t *testing.T, allowRemote bool) mcpRuntime {
 	t.Helper()
+	return newMCPRuntimeWith(t, allowRemote, &http.Client{})
+}
+
+// newMCPRuntimeWith declares one remote server that cannot start, so nothing is running at boot.
+func newMCPRuntimeWith(t *testing.T, allowRemote bool, client *http.Client) mcpRuntime {
+	t.Helper()
 	n := nodeWithMCP(nil)
-	n.mcpLoader = mcp.NewLoader(mcp.LoaderConfig{AllowRemote: allowRemote, Logger: n.log, Egress: directEgress{}})
+	n.mcpLoader = mcp.NewLoader(mcp.LoaderConfig{AllowRemote: allowRemote, Logger: n.log, Egress: directEgress{client: client}})
 	t.Cleanup(func() { _ = n.mcpLoader.Close() })
 	if err := n.mcpLoader.StartDirect(t.Context(), map[string]mcp.ServerConfig{
 		"kitchen": {URL: "https://" + configuredRemoteHost + ":1/sse"},
