@@ -229,6 +229,21 @@ func TestSmokescreenRefusedTunnelIsTyped(t *testing.T) {
 	}
 }
 
+// A header timeout would cut off a non-streamed LLM reply, silent until generation ends.
+func TestBuildClientTransportTuning(t *testing.T) {
+	t.Parallel()
+	tr := (&SmokescreenProvider{}).buildClient("llm").Transport.(*roleInjector).base.(*http.Transport)
+	if tr.MaxIdleConnsPerHost != proxyMaxIdleConnsPerHost {
+		t.Errorf("MaxIdleConnsPerHost = %d, want %d", tr.MaxIdleConnsPerHost, proxyMaxIdleConnsPerHost)
+	}
+	if tr.TLSHandshakeTimeout != proxyTLSHandshakeTimeout {
+		t.Errorf("TLSHandshakeTimeout = %v, want %v", tr.TLSHandshakeTimeout, proxyTLSHandshakeTimeout)
+	}
+	if tr.ResponseHeaderTimeout != 0 {
+		t.Errorf("ResponseHeaderTimeout = %v; it would cap every caller's own deadline", tr.ResponseHeaderTimeout)
+	}
+}
+
 func TestTypeProxyRefusal(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

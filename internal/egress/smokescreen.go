@@ -315,7 +315,10 @@ func (p *SmokescreenProvider) buildClient(role string) *http.Client {
 		ProxyConnectHeader:     http.Header{roleHeader: []string{role}},
 		OnProxyConnectResponse: typeProxyRefusal,
 		MaxIdleConns:           proxyMaxIdleConns,
+		MaxIdleConnsPerHost:    proxyMaxIdleConnsPerHost,
 		IdleConnTimeout:        proxyIdleConnTimeout,
+		TLSHandshakeTimeout:    proxyTLSHandshakeTimeout,
+		// No ResponseHeaderTimeout: a non-streamed reply sends headers only when generation ends.
 	}
 	return &http.Client{
 		Transport: &roleInjector{base: transport, role: role},
