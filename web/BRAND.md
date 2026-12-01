@@ -1,5 +1,7 @@
 # Brand assets
 
+See [the Hearth design study](design/hob/README.md) for the earlier Hob identity studies and offline mockups. The inventory below covers the existing logo and icon set. The workshop portraits and wordmark live in `web/public/hob/`.
+
 Everything in `web/public/` is generated from one master image and copied verbatim
 into the built console by Vite, then embedded into the binary by
 `internal/gateway/ui`.

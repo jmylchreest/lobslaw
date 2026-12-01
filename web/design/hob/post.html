@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1c302a"><title>Oak Hollow · Hob Woodland Post</title>
+  <link rel="icon" href="art/cottage.webp"><link rel="stylesheet" href="post.css"><script defer src="post.js"></script>
+</head><body>
+<a class="skip" href="#dispatch">Skip to selected dispatch</a>
+<header class="mast"><div class="stationery"><img src="art/wordmark.webp" alt="Hob"><span>Woodland Post</span></div>
+  <div class="edition">Internal mail <i>/</i> Oak Hollow</div><button class="write" id="write"><span aria-hidden="true">+</span> New assignment</button>
+</header>
+<main>
+  <div class="workbench">
+    <section class="chart" aria-labelledby="chart-title">
+      <div class="map-art" aria-hidden="true"></div>
+      <div class="cartouche"><div class="eyebrow"><span class="rule"></span> Team atlas <i>/</i> Map 02</div><h1 id="chart-title">Oak <em>Hollow</em></h1><p>Three hobs on the morning post route.</p></div>
+      <div class="north" aria-hidden="true"><span>N</span><svg viewBox="0 0 48 48"><path d="m24 0 4 19 18 5-18 4-4 20-4-20-18-4 18-5Z" fill="none" stroke="currentColor"/><path d="m24 2 0 22-4-4ZM45 24H24l4-4ZM24 46V24l4 4ZM3 24h21l-4 4Z" fill="currentColor"/><circle cx="24" cy="24" r="13" fill="none" stroke="currentColor" stroke-width=".6"/></svg></div>
+      <div id="pins" role="group" aria-label="Select a hob"></div>
+      <div class="chart-bottom"><button id="map-mode" aria-pressed="false">Use station list</button><button id="jump">1 decision waiting →</button></div>
+    </section>
+    <section class="mailbag" aria-label="Selected dispatch"><div class="bag-label"><span class="eyebrow">The mailbag</span><span id="folio"></span></div>
+      <article id="dispatch" class="letter" tabindex="-1" aria-labelledby="subject"></article>
+    </section>
+  </div>
+  <section class="rail" aria-labelledby="rail-title"><header><span class="eyebrow">Sorting office</span><h2 id="rail-title">Postmarks</h2></header><ol id="events"></ol></section>
+</main>
+<footer><span>Hob design study II <i>/</i> Sample post route</span><span><a href="hearth.html">Compare the Hearth</a><i>·</i><a href="hearth.html#guide">Character & sound study</a></span></footer>
+<dialog id="envelope" aria-labelledby="compose-title"><form id="compose"><div class="envelope-head"><span class="eyebrow">Oak Hollow · Outgoing mail</span><button id="cancel" type="button" aria-label="Close assignment">×</button></div><h2 id="compose-title">Send a dispatch</h2><p>Give one hob a job. It will appear in their sample queue.</p><label for="to">Address to</label><select id="to"><option value="bracken">Bracken · Coordinator</option><option value="fern">Fern · Researcher</option><option value="pip">Pip · Writer</option></select><label for="job">Assignment</label><textarea id="job" required maxlength="500" rows="3" placeholder="What should they bring back?"></textarea><button class="ink-button" type="submit">Post assignment →</button></form></dialog>
+<div class="sr" role="status" id="notice"></div><noscript>Enable JavaScript to visit the stations on this sample route.</noscript>
+</body></html>
