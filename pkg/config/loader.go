@@ -179,6 +179,9 @@ func (c *Config) Validate() error {
 	if err := c.MCP.Validate(); err != nil {
 		return err
 	}
+	if err := validateProfileCapture(c.Debug.ProfileCapture); err != nil {
+		return err
+	}
 	for _, ch := range c.Gateway.Channels {
 		if ch.NotifyTasks && (ch.Type != "telegram" || c.UIWeb.PublicURL == "") {
 			return fmt.Errorf("%w: notify_tasks requires a Telegram channel and [ui-web].public_url", types.ErrInvalidConfig)
@@ -208,6 +211,24 @@ func validateUIWebAuth(ui UIWebConfig, auth AuthConfig) error {
 	return fmt.Errorf("%w: [ui-web] enabled needs [auth] require_auth = true — "+
 		"the console must not be reachable without a token. Bind to localhost and leave this off only if the listener is loopback-only",
 		types.ErrInvalidConfig)
+}
+
+// validateProfileCapture checks the resolved values, so a lone every = "20s" meets the default duration.
+func validateProfileCapture(p ProfileCaptureConfig) error {
+	if p.Dir == "" {
+		return nil
+	}
+	p = p.WithDefaults()
+	switch {
+	case !filepath.IsAbs(p.Dir):
+		return fmt.Errorf("%w: [debug.profile_capture] dir %q must be absolute", types.ErrInvalidConfig, p.Dir)
+	case p.Duration <= 0 || p.Duration >= p.Every:
+		return fmt.Errorf("%w: [debug.profile_capture] duration %s must be positive and shorter than every %s",
+			types.ErrInvalidConfig, p.Duration, p.Every)
+	case p.Keep < 1:
+		return fmt.Errorf("%w: [debug.profile_capture] keep %d must be at least 1", types.ErrInvalidConfig, p.Keep)
+	}
+	return nil
 }
 
 // validateTrustTiers rejects an out-of-range numeric trust_tier.

@@ -908,6 +908,24 @@ can no longer be unblocked, found by the garbage collector's reachability
 analysis. Nothing registers it here — `pprof.Index` looks profiles up when the
 request arrives, so profiles a newer Go adds appear on their own.
 
+### `[debug.profile_capture]`
+
+Periodic CPU profiles written to disk, for building `cmd/lobslaw/default.pgo`
+from real use. Off unless `dir` is set; the other values shown are the defaults.
+
+```toml
+[debug.profile_capture]
+dir      = "/var/lobslaw/data/profiles"  # absolute; created 0700, files written 0600
+every    = "10m"  # shortest gap between captures; up to half as much again is added at random
+duration = "30s"  # length of every capture; must be shorter than every
+keep     = 288    # this node's newest captures kept on disk
+```
+
+A window with under one CPU-second of samples is idle and is dropped. While a
+capture runs, `/debug/pprof/profile` returns an error, because Go allows one
+CPU profile at a time. Collecting and merging the files is covered in
+`deploy/docker/README.md` under "Profiles for PGO builds".
+
 Environment overrides use `__` between sections and keys. For hyphenated
 sections, use underscores in shell variable names: `LOBSLAW__COMPUTE_TEAMS__ENABLED=true`
 and `LOBSLAW__UI_WEB__ENABLED=true`. `LOBSLAW__UI_WEB__PUBLIC_URL` sets `ui-web.public_url`.

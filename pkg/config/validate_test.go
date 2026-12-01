@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -200,5 +201,34 @@ func TestValidateUIWebOffIgnoresRequireAuth(t *testing.T) {
 	}
 	if err := c.Validate(); err != nil {
 		t.Errorf("ui-web off should pass without require_auth: %v", err)
+	}
+}
+
+func TestValidateProfileCapture(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		cfg  ProfileCaptureConfig
+		ok   bool
+	}{
+		{"off ignores the rest", ProfileCaptureConfig{Keep: -1}, true},
+		{"defaults", ProfileCaptureConfig{Dir: "/var/lobslaw/profiles"}, true},
+		{"relative dir", ProfileCaptureConfig{Dir: "profiles"}, false},
+		{"every under the default duration", ProfileCaptureConfig{Dir: "/p", Every: 20 * time.Second}, false},
+		{"duration equal to every", ProfileCaptureConfig{Dir: "/p", Every: time.Minute, Duration: time.Minute}, false},
+		{"negative duration", ProfileCaptureConfig{Dir: "/p", Duration: -time.Second}, false},
+		{"negative keep", ProfileCaptureConfig{Dir: "/p", Keep: -1}, false},
+		{"short and frequent", ProfileCaptureConfig{Dir: "/p", Every: time.Minute, Duration: 10 * time.Second, Keep: 1}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := (&Config{Debug: DebugConfig{ProfileCapture: tc.cfg}}).Validate()
+			if tc.ok != (err == nil) {
+				t.Fatalf("Validate() = %v, want ok=%v", err, tc.ok)
+			}
+			if err != nil && !errors.Is(err, types.ErrInvalidConfig) {
+				t.Errorf("err = %v, want wraps ErrInvalidConfig", err)
+			}
+		})
 	}
 }

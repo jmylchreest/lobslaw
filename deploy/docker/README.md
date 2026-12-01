@@ -355,6 +355,65 @@ docker compose run --rm cert-init \
 (Add a `data:/var/lobslaw/data` volume to cert-init's mounts first
 if you want to use the second form regularly.)
 
+## Profiles for PGO builds
+
+`go build` defaults to `-pgo=auto`, so `cmd/lobslaw` is built with
+profile-guided optimisation whenever `cmd/lobslaw/default.pgo` exists. The
+Dockerfile, the release workflow and `make build` all take that default. The
+profile has to come from real use, and one 30-second grab from one node is a
+poor sample: that node may be idle, load moves through the day, and nodes do
+different work. So each node can record its own, all day:
+
+```toml
+[debug.profile_capture]
+dir = "/var/lobslaw/data/profiles"
+```
+
+Every 10 to 15 minutes the node records exactly 30 seconds of CPU profile to
+`cpu-<node>-<unix>.pprof` and keeps its newest 288. The random part of the gap
+lets captures drift across the hourly session prune and the 02:00 dream rather
+than lock onto them. The first capture waits a full gap, so startup is never
+profiled, and a window with under one CPU-second of samples is dropped as idle.
+`every`, `duration` and `keep` change these; see the configuration reference.
+
+**Overhead.** The profiler costs roughly 1-5% CPU while it samples and nothing
+otherwise. The defaults sample at most 30 seconds in every 10 minutes, a 5%
+duty cycle, so the average cost is a quarter of a percent at worst. A capture
+holds Go's only CPU profiler, so `/debug/pprof/profile` fails while one runs;
+when the endpoint gets there first, the capture skips its round.
+
+**Permissions.** The directory is created 0700 and each file is written 0600
+through a temporary file and a rename. A CPU profile holds call stacks and
+function names, not memory, but it maps what the node spends its time on.
+
+**Collecting.** Leave it on for several days on every Linux node, quiet ones
+included, then copy the files to the machine you build on:
+
+```bash
+scp 'node-1:/var/lobslaw/data/profiles/*.pprof' profiles/          # native install
+docker compose cp lobslaw:/var/lobslaw/data/profiles/. profiles/   # this stack
+```
+
+**Merging.** Use the Go toolchain that builds lobslaw:
+
+```bash
+go tool pprof -proto profiles/*.pprof > cmd/lobslaw/default.pgo
+```
+
+A merge sums samples, which is why every capture is the same length: each node
+then weighs in proportion to the CPU it actually spent. Commit `default.pgo`
+and the next build uses it.
+
+**One profile, both architectures.** PGO matches functions by name and line
+offset, so a profile serves amd64 and arm64 builds alike; only the few
+architecture-specific functions miss out. Capture on the Linux nodes that do
+the work, not a development Mac, whose syscall and file-handling code differs
+and which sees none of the real load.
+
+**Refreshing.** Collect again every release or two. A stale profile never
+breaks a build: each function edited since the capture loses its optimisation
+on its own, so the benefit fades rather than fails.
+
 ## What's intentionally NOT in this stack
 
 - **No python / ruby / jq / openssh** in the lobslaw container. The

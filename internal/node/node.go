@@ -680,8 +680,10 @@ func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat start
 		"functions", n.cfg.Functions,
 	)
 
-	// pprof when [debug] pprof_addr is set — see pprof.go.
+	// pprof and profile capture when [debug] asks for them — see pprof.go.
 	n.startPprof(ctx)
+	stopProfileCapture := n.startProfileCapture(ctx)
+	defer stopProfileCapture()
 
 	// Reaper for orphaned OAuth flows + synthetic credentials. Per-
 	// node loop; the credential-side delete is leader-gated inside.

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"path/filepath"
 	"time"
 
@@ -1379,6 +1380,33 @@ type DebugConfig struct {
 	// node", which no other profile here can: a goroutine dump shows
 	// what is blocked, and this shows what is blocking them.
 	MutexProfileFraction int `koanf:"mutex_profile_fraction,omitempty"`
+
+	// ProfileCapture writes periodic CPU profiles to disk, for building default.pgo.
+	ProfileCapture ProfileCaptureConfig `koanf:"profile_capture"`
+}
+
+// ProfileCaptureConfig is [debug.profile_capture]: fixed-length CPU profiles
+// on a jittered schedule. Off unless Dir is set.
+type ProfileCaptureConfig struct {
+	// Dir is the absolute directory captures are written to.
+	Dir string `koanf:"dir,omitempty"`
+
+	// Every is the shortest gap between captures; up to half as much again is added at random.
+	Every time.Duration `koanf:"every,omitempty"`
+
+	// Duration is the length of every capture, kept equal because a merge sums samples.
+	Duration time.Duration `koanf:"duration,omitempty"`
+
+	// Keep is how many of this node's newest captures stay on disk.
+	Keep int `koanf:"keep,omitempty"`
+}
+
+// WithDefaults fills each zero field with its default.
+func (p ProfileCaptureConfig) WithDefaults() ProfileCaptureConfig {
+	p.Every = cmp.Or(p.Every, DefaultProfileCaptureEvery)
+	p.Duration = cmp.Or(p.Duration, DefaultProfileCaptureDuration)
+	p.Keep = cmp.Or(p.Keep, DefaultProfileCaptureKeep)
+	return p
 }
 
 // CommandRiskConfig is one entry of [compute.command_risks].
