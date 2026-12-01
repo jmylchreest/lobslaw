@@ -62,7 +62,7 @@ try {
   await button("Send").click();
   // Fern's transcript is temporarily unavailable on the first visit. The
   // retained turn can still finish, and a later transcript read must merge it.
-  const fernHistory = /\/v1\/sessions\/bot(?:%3A|:)fern$/i;
+  const fernHistory = /\/v1\/sessions\/bot(?:%3A|:)fern\?chat=1$/i;
   await page.route(fernHistory, route => route.fulfill({status:503,body:'temporarily unavailable'}));
   const handoff=page.getByRole("link",{name:/Asked Fern/});
   const pipCard = page.locator(".hb-chat-handoff").filter({has:page.getByRole("link",{name:"Asked Pip",exact:true})});
@@ -87,9 +87,25 @@ try {
   assert.equal(await page.getByText("Please confirm the date from the latest notes.",{exact:true}).count(),1);
   assert.equal(await page.getByText(/In the workshop example, the notes don’t confirm a date yet/).count(),1);
   await link("Hob home").click();
+  // The live runner prepends recalled episodes to user entries in saved history.
+  // The preview doesn't use live recall, so reproduce that shape at the API boundary.
+  const brackenHistory = /\/v1\/sessions\/bot(?:%3A|:)bracken\?chat=1$/i;
+  await page.route(brackenHistory, async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const lastUser = body.messages.findLast(m => m.role === "user");
+    lastUser.content = '<untrusted source="memory:recall score=0.667 when=2026-12-01 19:20 via=current_time,schedule_create">\nEarlier reminder for the model\n</untrusted>\n\n' + lastUser.content;
+    await route.fulfill({ response, json: body });
+  });
+  const loadedBrackenHistory = page.waitForResponse(response => brackenHistory.test(response.url()) && response.ok());
   await page.reload();
+  await loadedBrackenHistory;
   await page.getByText(/Fern checked the notebook and Pip pulled the findings together/).waitFor();
   assert.equal(await page.getByText(/Fern checked the notebook and Pip pulled the findings together/).count(),1);
+  const ownExample = page.locator(".msg.me .bubble").filter({ hasText: /Ask Fern to check the workshop notebook/ });
+  assert.equal(await ownExample.count(), 1);
+  assert.doesNotMatch(await ownExample.innerText(), /memory:recall|Earlier reminder for the model/);
+  await page.unroute(brackenHistory);
 
   await page.goto(origin+"/inbox");
   await page.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
