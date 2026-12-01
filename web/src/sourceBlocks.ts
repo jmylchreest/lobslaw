@@ -2,7 +2,18 @@ export type SourceBlock = { kind: "text"; text: string } | { kind: "source"; sou
 
 const opening = /^[ \t]{0,3}<untrusted source="([a-zA-Z0-9][a-zA-Z0-9:_.\/-]{0,199})">[ \t]*$/;
 const closing = /^[ \t]{0,3}<\/untrusted>[ \t]*$/;
+const recallPrefix = /^<untrusted source="memory:recall score=-?\d+\.\d{3}(?: when=\d{4}-\d\d-\d\d \d\d:\d\d)?(?: via=[\w.,:/-]+)?(?: disputed=[\w-]+)?">\r?\n(?:[^\n]*\n)*?<\/untrusted>(?:\r?\n|$)/;
 type Fence = { character: string; length: number } | null;
+
+/** Model prompts prepend recall to the stored user turn. Show only the user's text in chat. */
+export function withoutLeadingRecall(text: string): string {
+  let visible = text;
+  // The server neutralises inner tags, including those in recalled code.
+  for (let match = recallPrefix.exec(visible); match; match = recallPrefix.exec(visible)) {
+    visible = visible.slice(match[0].length).replace(/^\r?\n/, "");
+  }
+  return visible;
+}
 
 function fenceAt(line: string, current: Fence): Fence {
   if (current) {

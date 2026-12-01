@@ -13,8 +13,9 @@ import { useBotChat, type ChatMessage } from "../components/ChatSessions";
 import { Composer } from "../components/Composer";
 import { TranscriptText } from "../components/SourceContent";
 import { MessageFiles } from "../components/Uploads";
-import type { MessageFile } from "../uploads";
+import { legacyChatFiles, type MessageFile } from "../uploads";
 import { agentExchanges, isAgentNote, isAgentReply, isPeerItem, legacyAskReceipt } from "../hearth/agentExchanges";
+import { withoutLeadingRecall } from "../sourceBlocks";
 
 /** One bot, one room.
  *
@@ -101,7 +102,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     // The console files a bot's own conversation under bot:<id>, the
     // same address the turn runner writes to.
     const id = `bot:${botId}`;
-    Promise.all([api.transcript(id), api.botSessions(botId)])
+    Promise.all([api.transcript(id, true), api.botSessions(botId)])
       .then(([msgs, sessions]) => {
         if (!live) return;
         // Stored messages carry a sequence number and no timestamp, so
@@ -229,7 +230,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           <Collapse open={settings} id="bot-settings">
             {visitedSettings && <div className="col gap-lg" key={bot.id}>
               <Settings bot={bot} onSaved={() => { reload(); onChanged(); notify("Bot settings saved"); }} />
-              <Routines botId={bot.id} active={settings} />
+              <Routines botId={bot.id} active={settings} controls={!!presentation} />
               <Knows botId={bot.id} />
             </div>}
           </Collapse>
@@ -351,13 +352,15 @@ export function Approval({ ask, onAnswered }: {
  * message with no text is a tool-call step, which has nothing to show.
  */
 function toEntry(m: TranscriptMessage): Entry | null {
-  const text = (m.content ?? "").trim();
-  if (!text) return null;
   if (m.role !== "user" && m.role !== "assistant") return null;
+  const content = m.content ?? "";
+  const display = m.role !== "user" ? { text: content } : m.files ? { text: content, files: m.files } : legacyChatFiles(withoutLeadingRecall(content));
+  const text = display.text.trim();
+  if (!text && !display.files?.length) return null;
   // `at` is filled in by the caller, which knows when the session was
   // last written; a sequence number alone cannot be compared against
   // the epoch timestamps everything else on the timeline uses.
-  return { kind: "said", id: `stored-${m.seq}`, from: m.role === "user" ? "me" : "bot", text, at: 0, durableTurnId: m.turn_id, debugOnly: m.role === "assistant" && !!m.tool_calls };
+  return { kind: "said", id: `stored-${m.seq}`, from: m.role === "user" ? "me" : "bot", text, files: display.files, at: 0, durableTurnId: m.turn_id, debugOnly: m.role === "assistant" && !!m.tool_calls };
 }
 
 /** Shown from the moment you hit Send until the reply lands.
@@ -618,8 +621,17 @@ function Work({ item, botId, onChanged, arrived, presentation }: { item: InboxIt
  * caught it for the simple reason that there was nowhere to look —
  * the routine either existed or did not, and both looked identical.
  */
-function Routines({ botId, active }: { botId: string; active: boolean }) {
+function Routines({ botId, active, controls }: { botId: string; active: boolean; controls: boolean }) {
   const { data, error, loading, reload } = useLoad(() => api.routines(botId), [botId]);
+  const [busy, setBusy] = useState<string>();
+  const [changeError, setChangeError] = useState<Error>();
+  async function setEnabled(id: string, enabled: boolean) {
+    setBusy(id);
+    setChangeError(undefined);
+    try { await api.setRoutineEnabled(botId, id, enabled); reload(); }
+    catch (err) { setChangeError(err as Error); }
+    finally { setBusy(undefined); }
+  }
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(reload, 8000);
@@ -630,7 +642,8 @@ function Routines({ botId, active }: { botId: string; active: boolean }) {
   return (
     <div className="panel">
       <div className="lbl">Routines</div>
-      <p className="hint">Ask this agent to pause, resume, change, or stop a routine. Results appear in the conversation; use schedule_get to inspect its last dispatch and checkpoint.</p>
+      <p className="hint">{controls ? "Pause a repeating routine here to stop future runs. Past results stay in the conversation." : "Ask this agent to pause, resume, change, or stop a routine. Results appear in the conversation; use schedule_get to inspect its last dispatch and checkpoint."}</p>
+      {changeError && <Err error={changeError} />}
       {error ? <Err error={error} />
         : !data || data.length === 0 ? (
           <div className="panel-empty">
@@ -646,7 +659,8 @@ function Routines({ botId, active }: { botId: string; active: boolean }) {
                   <code>{rt.schedule}</code>
                   {!rt.enabled && <span className="tag warn">paused</span>}
                   <span className="grow" />
-                  <span className="meta">{rt.next_run ? `next ${when(rt.next_run)}` : "not scheduled"}</span>
+                  {rt.enabled && <span className="meta">{rt.next_run ? `next ${when(rt.next_run)}` : "not scheduled"}</span>}
+                  {controls && rt.handler_ref === "agent:turn" && <button type="button" className="btn ghost sm" aria-label={`${rt.enabled ? "Pause" : "Resume"} ${rt.name || rt.id}`} disabled={!!busy} onClick={() => void setEnabled(rt.id, !rt.enabled)}>{busy === rt.id ? "Saving…" : rt.enabled ? "Pause" : "Resume"}</button>}
                 </div>
                 {rt.prompt && <div className="routine-body">{rt.prompt}</div>}
                 <div className="hint">ID: {rt.id}</div>

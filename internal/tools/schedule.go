@@ -67,12 +67,12 @@ func ScheduleToolDefs() []*types.ToolDef {
 		{
 			Name:        "schedule_create",
 			Path:        compute.BuiltinScheme + "schedule_create",
-			Description: "Create persistent recurring work for yourself. Use for ongoing responsibilities and daily reports. Each named-bot occurrence is a durable task in your own inbox with visible results and approvals; it runs without an open chat. Supply a self-contained prompt describing the work and what counts as a meaningful change. Do not create another schedule when executing an existing occurrence. Use notify_on=always only when the user asks for every outcome, match (default) for attention only, or never for silent outcomes. For match, call notify only when the user needs attention. Use schedule_update checkpoint to remember progress across runs; previous result and checkpoint are provided on the next run. Schedule tools return an id: confirm that receipt rather than promising unsaved work.",
+			Description: "RECURRING work only. Every call creates a repeating routine; use only when the user asks for recurrence (for example, 'every day'). For 'in a minute', 'at 5', or any other one-time request, use commitment_create instead. Never simulate a one-off using cron, a checkpoint or a silent run. Each named-bot occurrence creates a durable inbox task. Supply a self-contained prompt describing the work and what counts as a meaningful change. Do not create another schedule from a running occurrence. Use notify_on=always only when the user asks for every outcome, match (default) for attention only, or never for silent outcomes. Save checkpoints with schedule_update if available. Confirm the returned schedule id before promising the routine is set.",
 			ParametersSchema: []byte(`{
 				"type": "object",
 				"properties": {
 					"name": {"type": "string", "description": "Human-readable name."},
-					"when": {"type": "string", "description": "Cron expression OR natural language: 'every 5m', 'every 1h', 'daily 08:00', 'hourly'."},
+					"when": {"type": "string", "description": "Repeating cron expression or cadence: 'every 5m', 'daily 08:00', 'hourly'. One-time delays belong in commitment_create."},
 					"prompt": {"type": "string", "description": "Self-instruction fired each tick."},
 					"timezone": {"type": "string", "description": "IANA timezone, e.g. Europe/London. Defaults to the caller's timezone or UTC."},
 					"notify_on": {"type": "string", "enum": ["always", "match", "never"], "description": "Notification policy. Default: match."}

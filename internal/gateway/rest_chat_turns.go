@@ -121,10 +121,7 @@ func (s *Server) createRetainedChatTurn(w http.ResponseWriter, r *http.Request, 
 		s.jsonErr(w, http.StatusNotFound, errUploadUnavailable.Error())
 		return
 	}
-	files := make([]chatFile, 0, len(attachments))
-	for _, attachment := range attachments {
-		files = append(files, chatFile{Name: attachment.Filename, MIME: attachment.MimeType, Size: attachment.Size})
-	}
+	files := retainedChatFiles(attachments)
 	ctx, timeout := context.WithTimeout(s.chatTurns.ctx, chatTurnTimeout)
 	expiry := authn.Claims.ExpiresAt
 	if authn.LoginID != "" {

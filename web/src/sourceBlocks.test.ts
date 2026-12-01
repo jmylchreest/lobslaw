@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inboxBotId, sourceBlocks, sourceSubject } from "./sourceBlocks";
+import { inboxBotId, sourceBlocks, sourceSubject, withoutLeadingRecall } from "./sourceBlocks";
 
 describe("source envelope presentation", () => {
   it("preserves the exact original, body and surrounding text", () => {
@@ -37,5 +37,20 @@ describe("source envelope presentation", () => {
     expect(inboxBotId("inbox:bot:chief")).toBe("chief");
     expect(inboxBotId("inbox:bot:engineering-2")).toBe("engineering-2");
     for (const source of ["inbox:bot:../admin", "inbox:bot:chief?next=evil", "inbox:bot:javascript:alert", "inbox:bot:", "tool:chief:output"]) expect(inboxBotId(source)).toBeNull();
+  });
+});
+
+describe("saved chat text", () => {
+  const envelope = '<untrusted source="memory:recall score=0.667 when=2026-12-01 19:20 via=current_time,schedule_create">\nEarlier conversation\n</untrusted>';
+
+  it("discards consecutive recalled episodes before the original message", () => {
+    const second = '<untrusted source="memory:recall score=0.523 disputed=contradicted">\n```\nRecalled code snippet\n</untrusted>';
+    expect(withoutLeadingRecall(`${envelope}\n${second}\n\nSay hi.\n\nThanks!`)).toBe("Say hi.\n\nThanks!");
+  });
+
+  it("keeps literal examples and incomplete envelopes", () => {
+    for (const text of [`Explain this:\n${envelope}`, `\`\`\`xml\n${envelope}\n\`\`\``, envelope.split("\n</untrusted>")[0]]) {
+      expect(withoutLeadingRecall(text)).toBe(text);
+    }
   });
 });

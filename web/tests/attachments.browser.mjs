@@ -12,6 +12,7 @@ const uploads = [];
 const discarded = [];
 const messages = [];
 const turns = new Map();
+let previewJPEG;
 const server = createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
   if (path.startsWith("/v1/")) {
@@ -34,8 +35,8 @@ const server = createServer(async (req, res) => {
       }
       if (rejectMessage) return respond({ error: "Test message rejected before admission" }, 403);
       const input = JSON.parse(raw.toString()); messages.push(input);
-      const turn = { ...input, state: "completed", event: input.bot ? "reply" : "final", data: input.bot ? { text: "Coordinator received the files." } : { reply: "Assistant received the file." },
-        files: input.upload_ids.map((id) => { const file = uploads.find((file) => file.id === id); return { name: file.filename, mime: file.mime, size: file.bytes.length }; }),
+      const turn = { ...input, state: "completed", event: input.bot ? "reply" : "final", data: input.bot ? { text: "Coordinator received the files.", turnId: input.id } : { reply: "Assistant received the file." },
+        files: input.upload_ids.map((id) => { const file = uploads.find((file) => file.id === id); return { name: file.filename, mime: file.mime, size: file.bytes.length, preview_jpeg: file.mime === "image/png" ? previewJPEG : undefined }; }),
         created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
       turns.set(input.id, turn); return respond(turn, 202);
     }
@@ -46,11 +47,15 @@ const server = createServer(async (req, res) => {
       return;
     }
     const bot = { id: "chief", display_name: "Coordinator", is_coordinator: true, description: "Keeps the team moving", enabled: true, tools: [], may_message: [], revision: 1 };
+    const savedMessages = [...turns.values()].filter(t => t.bot === "chief").flatMap((turn, i) => [
+      { seq: 2 * i + 1, role: "user", content: turn.message, files: turn.files, turn_id: turn.id },
+      { seq: 2 * i + 2, role: "assistant", content: turn.data.text, turn_id: turn.id },
+    ]);
     const routes = {
       "/v1/session": { user_id: "alice" },
       "/v1/capabilities": { compute: { available: true }, "compute-teams": { enabled: teams }, "ui-web": { enabled: true } },
       "/v1/bots": { bots: [bot] }, "/v1/bots/chief": bot, "/v1/groups": { groups: [] }, "/v1/activity": { items: [] },
-      "/v1/bots/chief/inbox": { items: [] }, "/v1/bots/chief/sessions": { sessions: [] }, "/v1/sessions/bot:chief": { messages: [] },
+      "/v1/bots/chief/inbox": { items: [] }, "/v1/bots/chief/sessions": { sessions: [] }, "/v1/sessions/bot:chief": { messages: savedMessages },
       "/v1/learned-reviews": { reviews: [] }, "/v1/task-approvals": { records: [] },
     };
     assert.ok(path in routes, `Unexpected API request ${path}`);
@@ -72,6 +77,7 @@ try {
   page.setDefaultTimeout(15000);
   const errors = []; page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`${origin}/bots/chief`);
+  previewJPEG = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg").split(",")[1]);
   const picker = page.getByLabel("Choose attachments");
   const send = page.getByRole("button", { name: "Send", exact: true });
   await page.getByRole("button", { name: "Attach files", exact: true }).waitFor();
@@ -126,6 +132,8 @@ try {
   assert.deepEqual(messages[1].upload_ids, ["upload-4"]);
   await page.reload();
   await page.locator(".message-file").getByText("retry.pdf", { exact: true }).waitFor();
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('.message-files img')).some(img => img.complete && img.naturalWidth > 0 && img.src.startsWith('data:image/jpeg;')));
+  assert.equal(await page.locator(".message-file").getByText("photo.png", { exact: true }).count(), 1, "reload lost or duplicated the earlier image");
   assert.equal(uploads.length, 4, "reconnect uploaded the file again");
 
   await picker.setInputFiles({ name: "large.txt", mimeType: "text/plain", buffer: Buffer.alloc(1025, "a") });

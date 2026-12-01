@@ -20,8 +20,12 @@ type MemoryRecordView = console.MemoryRecordView
 // Scoped by the bot's principal rather than by a query parameter, so
 // one bot's routines cannot be listed by asking for another's.
 func (s *Server) handleBotRoutines(w http.ResponseWriter, r *http.Request, botID string) {
+	if r.Method == http.MethodPatch {
+		s.setBotRoutineEnabled(w, r, botID)
+		return
+	}
 	if r.Method != http.MethodGet {
-		s.jsonErr(w, http.StatusMethodNotAllowed, "GET only")
+		s.jsonErr(w, http.StatusMethodNotAllowed, "GET or PATCH required")
 		return
 	}
 	if s.cfg.Routines == nil {
@@ -34,6 +38,30 @@ func (s *Server) handleBotRoutines(w http.ResponseWriter, r *http.Request, botID
 		return
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"routines": rows})
+}
+
+func (s *Server) setBotRoutineEnabled(w http.ResponseWriter, r *http.Request, botID string) {
+	claims := s.consoleClaims(r)
+	if !authenticatedUploadClaims(claims) {
+		s.jsonErr(w, http.StatusUnauthorized, "sign in to manage routines")
+		return
+	}
+	var body struct {
+		ID      string `json:"id"`
+		Enabled *bool  `json:"enabled"`
+	}
+	if !s.decodeConsoleJSON(w, r, &body) {
+		return
+	}
+	if !chatRequestID.MatchString(body.ID) || body.Enabled == nil {
+		s.jsonErr(w, http.StatusBadRequest, "routine id and enabled are required")
+		return
+	}
+	if err := s.consoleOperations().SetRoutineEnabled(r.Context(), claims, botID, body.ID, *body.Enabled); err != nil {
+		s.consoleOperationError(w, err, http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleBotMemory serves GET /v1/bots/{id}/memory.
