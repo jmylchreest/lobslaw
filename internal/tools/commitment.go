@@ -57,7 +57,7 @@ func CommitmentToolDefs() []*types.ToolDef {
 		{
 			Name:        "commitment_create",
 			Path:        compute.BuiltinScheme + "commitment_create",
-			Description: "Schedule one action in the future. For a simple Hob chat reminder such as 'in one minute remind me to stretch', pass when='1m' and reminder='Time to stretch.' Hob delivers that exact message to the user's conversation and Inbox when due. Use prompt instead if actual work must be performed later. Use schedule_create for recurring work. Confirm a reminder only after this tool succeeds.",
+			Description: "Run ONCE at a future time. 'In one minute', 'in an hour' and 'at 5 pm' are one-time requests unless the user explicitly asks to repeat them. For a Hob chat reminder, pass when='1m' and reminder='Time to stretch.' Hob delivers that exact message to the conversation and Inbox once when due. Use prompt instead of reminder if work must be performed later. Confirm only after the call succeeds. Never substitute schedule_create for a one-time reminder, even if earlier conversation or memory used a recurring schedule.",
 			ParametersSchema: []byte(`{
 				"type": "object",
 				"properties": {
