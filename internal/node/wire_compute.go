@@ -1288,6 +1288,13 @@ func (n *Node) runTaskAsAgentTurn(ctx context.Context, task *lobslawv1.Scheduled
 	if prompt == "" {
 		return fmt.Errorf("scheduled task %q: params.prompt missing", task.Id)
 	}
+	if !shared && strings.HasPrefix(task.Owner, "user:") {
+		previous := ""
+		if lastError := task.Params["last_error"]; lastError != "" {
+			previous = "\nPrevious error: " + lastError
+		}
+		prompt = scheduledTaskBrief(task, previous, "")
+	}
 	budget, err := compute.NewTurnBudget(compute.FromComputeConfig(n.cfg.Compute))
 	if err != nil {
 		return fmt.Errorf("budget: %w", err)
