@@ -87,6 +87,8 @@ services:
       - TZ=${TZ:-UTC}
       - LOBSLAW_LOG_LEVEL=${LOBSLAW_LOG_LEVEL:-info}
       - LOBSLAW_LOG_FORMAT=${LOBSLAW_LOG_FORMAT:-json}
+      # Empty leaves the Go runtime unlimited; see .env.example.
+      - GOMEMLIMIT=${GOMEMLIMIT:-}
     volumes:
       # Where binary_install lands user-mode installs. Drop this entry
       # to make them ephemeral — they'd live on the container's

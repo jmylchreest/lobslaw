@@ -88,6 +88,9 @@ Provider key variables follow `LOBSLAW_<LABEL>_API_KEY`, where `<LABEL>`
 is a `[[compute.providers]].label` in `config.toml`. Rename them if you
 rename a provider.
 
+On a Raspberry Pi-class host, add `GOMEMLIMIT` too; see
+[Memory on small hosts](/getting-started/from-source#memory-on-small-hosts).
+
 ### 3. Create the workspace directory
 
 Bind-mounted into the node as `/workspace`.

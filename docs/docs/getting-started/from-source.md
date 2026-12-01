@@ -70,6 +70,41 @@ Every check should pass. Common surprises:
 
 You're up. Send your bot a message.
 
+## Memory on small hosts
+
+On a Raspberry Pi-class node, give the Go runtime a soft memory ceiling. As the
+heap nears it the collector runs harder, so the node slows a little instead of
+growing until the kernel's OOM killer ends it.
+
+| Host RAM      | `GOMEMLIMIT` |
+| ------------- | ------------ |
+| 1 GiB         | `384MiB`     |
+| 2 GiB         | `768MiB`     |
+| 4 GiB or more | `1536MiB`    |
+
+The limit counts only memory the Go runtime manages, which is why it sits well
+below the RAM. The embedding model's weights and the bbolt store are
+memory-mapped files the kernel pages in and out itself, and skills, MCP servers
+and shell commands run as their own processes; the values above leave roughly
+half the machine for those.
+
+Leave `GOGC` at its default of 100. `GOGC=off` with a limit is a throughput
+setting for a known, steady working set: the collector then waits for the limit,
+and a working set that reaches it has the runtime spending up to half its CPU
+collecting.
+
+Under systemd, add a drop-in and restart the unit:
+
+```ini
+# /etc/systemd/system/lobslaw.service.d/memory.conf
+[Service]
+Environment=GOMEMLIMIT=768MiB
+```
+
+In a container, set `GOMEMLIMIT` in the node's `.env` (`deploy/podman` and
+`deploy/docker` both pass it through). Under a container memory limit, read the
+table against that limit rather than the host's RAM.
+
 ## 6. SIGHUP for cert rotation
 
 When you replace `certs/node.pem` + `certs/node-key.pem`:
