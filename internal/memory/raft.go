@@ -191,7 +191,7 @@ func NewRaft(cfg RaftConfig, fsm *FSM) (*RaftNode, error) {
 				{ID: raft.ServerID(cfg.NodeID), Address: cfg.LocalAddr, Suffrage: raft.Voter},
 			},
 		})
-		if err := future.Error(); err != nil && err != raft.ErrCantBootstrap {
+		if err := future.Error(); err != nil && !errors.Is(err, raft.ErrCantBootstrap) {
 			_ = r.Shutdown().Error()
 			_ = boltStore.Close()
 			return nil, fmt.Errorf("bootstrap cluster: %w", err)
@@ -262,7 +262,7 @@ func (n *RaftNode) BootstrapSelf() error {
 			{ID: n.nodeID, Address: n.localAddr, Suffrage: raft.Voter},
 		},
 	})
-	if err := future.Error(); err != nil && err != raft.ErrCantBootstrap {
+	if err := future.Error(); err != nil && !errors.Is(err, raft.ErrCantBootstrap) {
 		return fmt.Errorf("bootstrap cluster: %w", err)
 	}
 	return nil
@@ -609,19 +609,27 @@ func (n *RaftNode) applyRaw(data []byte, timeout time.Duration) (any, error) {
 	return future.Response(), nil
 }
 
-// WaitForLeader blocks until this node becomes the leader, or timeout.
+// WaitForLeader blocks until this node becomes the leader, ctx ends or timeout elapses.
 // Used by single-node startup + tests.
-func (n *RaftNode) WaitForLeader(timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for {
-		if n.Raft.State() == raft.Leader {
-			return nil
+func (n *RaftNode) WaitForLeader(ctx context.Context, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	changed := make(chan raft.Observation, 1)
+	obs := raft.NewObserver(changed, false, func(o *raft.Observation) bool {
+		_, ok := o.Data.(raft.RaftState)
+		return ok
+	})
+	// Registered before the first check so a transition between the two still wakes the wait.
+	n.Raft.RegisterObserver(obs)
+	defer n.Raft.DeregisterObserver(obs)
+	for n.Raft.State() != raft.Leader {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for leader (state=%s): %w", n.Raft.State(), ctx.Err())
+		case <-changed:
 		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("timed out waiting for leader (state=%s)", n.Raft.State())
-		}
-		time.Sleep(raftShutdownPollInterval)
 	}
+	return nil
 }
 
 // Shutdown closes the Raft node and its log/snapshot backing.

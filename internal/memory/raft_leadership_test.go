@@ -1,6 +1,8 @@
 package memory
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -17,8 +19,8 @@ import (
 // happened before SetLeadershipCallback was called would be lost.
 func TestSetLeadershipCallbackSeedsCurrentState(t *testing.T) {
 	t.Parallel()
-	node := newSingleNodeRaft(t)
-	if err := node.WaitForLeader(5 * time.Second); err != nil {
+	node := newSingleNodeRaft(t, true)
+	if err := node.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 
@@ -43,8 +45,8 @@ func TestSetLeadershipCallbackSeedsCurrentState(t *testing.T) {
 // correct.
 func TestPublishLeadershipReconciles(t *testing.T) {
 	t.Parallel()
-	node := newSingleNodeRaft(t)
-	if err := node.WaitForLeader(5 * time.Second); err != nil {
+	node := newSingleNodeRaft(t, true)
+	if err := node.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 
@@ -58,7 +60,32 @@ func TestPublishLeadershipReconciles(t *testing.T) {
 	}
 }
 
-func newSingleNodeRaft(t *testing.T) *RaftNode {
+func TestWaitForLeaderReturnsOnceLeader(t *testing.T) {
+	t.Parallel()
+	if err := newSingleNodeRaft(t, true).WaitForLeader(t.Context(), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A node that will never lead must still let its caller go when the caller gives up.
+func TestWaitForLeaderHonoursCancellation(t *testing.T) {
+	t.Parallel()
+	follower := newSingleNodeRaft(t, false)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- follower.WaitForLeader(ctx, time.Hour) }()
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("WaitForLeader ignored a cancelled context")
+	}
+}
+
+func newSingleNodeRaft(t *testing.T, bootstrap bool) *RaftNode {
 	t.Helper()
 	dataDir := t.TempDir()
 	key, err := crypto.GenerateKey()
@@ -76,7 +103,7 @@ func newSingleNodeRaft(t *testing.T) *RaftNode {
 		NodeID:    "solo",
 		LocalAddr: "solo",
 		DataDir:   dataDir,
-		Bootstrap: true,
+		Bootstrap: bootstrap,
 		Transport: inmem,
 	}, fsm)
 	if err != nil {

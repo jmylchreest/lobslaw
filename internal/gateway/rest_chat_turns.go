@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -197,38 +198,41 @@ func (s *Server) executeChatTurn(ctx context.Context, claims *types.Claims, requ
 			stop()
 		}
 	}
-	var err error
-	switch {
-	case s.cfg.RemoteConsole != nil:
-		var stream pb.ConsoleService_ChatConsoleClient
-		stream, err = s.cfg.RemoteConsole.ChatConsole(ctx, &pb.ChatConsoleRequest{Identity: consoleIdentity(claims), Bot: request.Bot, Message: request.Message, SessionId: request.SessionID, TurnId: request.ID})
-		if err == nil {
-			for {
-				var event *pb.ChatConsoleResponse
-				event, err = stream.Recv()
-				if errors.Is(err, io.EOF) {
-					err = nil
-					break
-				}
-				if err != nil {
-					break
-				}
-				message := event.ProtoReflect()
-				field := message.WhichOneof(message.Descriptor().Oneofs().ByName("event"))
-				if field != nil {
-					emit(string(field.Name()), message.Get(field).Message().Interface())
+	// A panic fails this turn like any other error: the journal below records it.
+	err := lifecycle.Recover(s.log, func() (err error) {
+		switch {
+		case s.cfg.RemoteConsole != nil:
+			var stream pb.ConsoleService_ChatConsoleClient
+			stream, err = s.cfg.RemoteConsole.ChatConsole(ctx, &pb.ChatConsoleRequest{Identity: consoleIdentity(claims), Bot: request.Bot, Message: request.Message, SessionId: request.SessionID, TurnId: request.ID})
+			if err == nil {
+				for {
+					var event *pb.ChatConsoleResponse
+					event, err = stream.Recv()
+					if errors.Is(err, io.EOF) {
+						err = nil
+						break
+					}
+					if err != nil {
+						break
+					}
+					message := event.ProtoReflect()
+					field := message.WhichOneof(message.Descriptor().Oneofs().ByName("event"))
+					if field != nil {
+						emit(string(field.Name()), message.Get(field).Message().Interface())
+					}
 				}
 			}
+		case request.Bot != "":
+			err = s.runBotChat(ctx, claims, request.Bot, request.Message, attachments, func() (chatEmitter, error) { return emit, nil })
+		default:
+			var result messageResponse
+			result, err = s.runConsoleChat(ctx, claims, messageRequest{Message: request.Message, SessionID: request.SessionID, TurnID: request.ID}, attachments, func() chatResponder { return &retainedResponder{emit: emit} })
+			if err == nil {
+				emit("final", protoMessageResponse(result))
+			}
 		}
-	case request.Bot != "":
-		err = s.runBotChat(ctx, claims, request.Bot, request.Message, attachments, func() (chatEmitter, error) { return emit, nil })
-	default:
-		var result messageResponse
-		result, err = s.runConsoleChat(ctx, claims, messageRequest{Message: request.Message, SessionID: request.SessionID, TurnID: request.ID}, attachments, func() chatResponder { return &retainedResponder{emit: emit} })
-		if err == nil {
-			emit("final", protoMessageResponse(result))
-		}
-	}
+		return err
+	})
 	if errors.Is(err, errChatFolded) {
 		emit("accepted", &pb.ConsoleFailure{Message: err.Error()})
 		return

@@ -78,7 +78,7 @@ func bootSoulNode(t *testing.T, cfg Config) (*Node, func()) {
 	}
 	t.Cleanup(stop)
 	if n.raft != nil {
-		if err := n.raft.WaitForLeader(5 * time.Second); err != nil {
+		if err := n.raft.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 			t.Fatal(err)
 		}
 	}

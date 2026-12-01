@@ -10,4 +10,10 @@ const (
 	proxyIdleConnTimeout   time.Duration = 90 * time.Second
 )
 
+// proxyMaxIdleConnsPerHost keeps a council fan-out (4) and its turn warm; net/http keeps 2.
+const proxyMaxIdleConnsPerHost int = 8
+
+// proxyTLSHandshakeTimeout matches http.DefaultTransport; a handshake past it is a dead peer.
+const proxyTLSHandshakeTimeout time.Duration = 10 * time.Second
+
 const mcpRolePrefix = "mcp/"

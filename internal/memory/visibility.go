@@ -117,6 +117,11 @@ func (a Audience) IsZero() bool { return !a.set }
 //     A record with no origin ("" session_ref) matches no conversation,
 //     so a scheduled task's memory never arrives this way.
 func (a Audience) allows(owner string, vis lobslawv1.Visibility, sessionRef string) bool {
+	return audienceAllows(a, owner, vis, sessionRef)
+}
+
+// audienceAllows is allows over strings or a scan's views of record bytes, without copying.
+func audienceAllows[S string | []byte](a Audience, owner S, vis lobslawv1.Visibility, sessionRef S) bool {
 	if !a.set {
 		return false
 	}
@@ -126,13 +131,13 @@ func (a Audience) allows(owner string, vis lobslawv1.Visibility, sessionRef stri
 	if vis == lobslawv1.Visibility_VISIBILITY_SHARED {
 		return true
 	}
-	if !a.principal.IsZero() && owner == a.principal.String() {
+	if !a.principal.IsZero() && string(owner) == a.principal.String() {
 		return true
 	}
-	if !a.also.IsZero() && owner == a.also.String() {
+	if !a.also.IsZero() && string(owner) == a.also.String() {
 		return true
 	}
-	return a.conversation != "" && sessionRef == a.conversation
+	return a.conversation != "" && string(sessionRef) == a.conversation
 }
 
 // AllowsVector reports whether a vector record is readable. Exported

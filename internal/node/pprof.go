@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -74,7 +75,7 @@ func (n *Node) startPprof(ctx context.Context) {
 	n.log.Info("pprof: diagnostics server starting", "addr", addr)
 
 	go func() {
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			n.log.Error("pprof: serve failed", "err", err)
 		}
 	}()

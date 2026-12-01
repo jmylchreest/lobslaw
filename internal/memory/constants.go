@@ -32,7 +32,6 @@ const (
 	stateLogInterval              time.Duration = 30 * time.Second
 	stateReconcileInterval        time.Duration = 1 * time.Second
 	addVoterTimeout               time.Duration = 10 * time.Second
-	raftShutdownPollInterval      time.Duration = 10 * time.Millisecond
 	raftObservationBuffer         int           = 16
 	DefaultDreamMaxCandidates     int           = 10
 	DefaultDreamMaxMergeClusters  int           = 10

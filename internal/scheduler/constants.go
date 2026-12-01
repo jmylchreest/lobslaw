@@ -11,4 +11,6 @@ const (
 	DefaultRaftApplyTimeout time.Duration = 5 * time.Second
 	stallSleepMultiplier    int           = 3
 	barrierTimeout          time.Duration = 5 * time.Second
+	// maxRunningHandlers caps running handlers; a record past it stays unclaimed for the next pass.
+	maxRunningHandlers = 8
 )

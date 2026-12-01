@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"log/slog"
 	"strings"
@@ -36,7 +37,7 @@ func TestFlagHelpRemainsCommandOutput(t *testing.T) {
 	slog.SetDefault(logging.New(&logs, slog.LevelInfo, logging.FormatJSON))
 	fs := flagSetWithHelpOutput("example", flag.ContinueOnError, &help)
 	fs.String("name", "", "display name")
-	if err := fs.Parse([]string{"--help"}); err != flag.ErrHelp {
+	if err := fs.Parse([]string{"--help"}); !errors.Is(err, flag.ErrHelp) {
 		t.Fatal(err)
 	}
 	if logs.Len() != 0 {

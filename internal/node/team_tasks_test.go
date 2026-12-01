@@ -234,7 +234,7 @@ func bootTeamTaskNode(t *testing.T, cfg Config, provider compute.LLMProvider, ca
 		})
 	}
 	t.Cleanup(stop)
-	if err := n.raft.WaitForLeader(5 * time.Second); err != nil {
+	if err := n.raft.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	return n, stop

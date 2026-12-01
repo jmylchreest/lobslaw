@@ -1,12 +1,19 @@
 package memory
 
 import (
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
+	"math/rand"
+	"slices"
+	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/jmylchreest/lobslaw/internal/identity"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -64,6 +71,137 @@ func TestVectorScanEntryMatchesVectorRecordWireFormat(t *testing.T) {
 	// The point of the view: skipped fields cost nothing to carry.
 	if n := len(got.ProtoReflect().GetUnknown()); n != 0 {
 		t.Errorf("view retained %d bytes of unknown fields; DiscardUnknown not applied", n)
+	}
+}
+
+// The scan reads every record proto.Unmarshal accepts exactly as proto does, into any entry.
+func FuzzScanEntryDecode(f *testing.F) {
+	rng := rand.New(rand.NewSource(1))
+	for _, rec := range []*lobslawv1.VectorRecord{
+		{},
+		{
+			Embedding: randVec(rng, 7), Text: "skipped", Scope: "episodic", Owner: "user:alice",
+			SessionRef: "slack:C0000000001", Retention: lobslawv1.Retention_RETENTION_LONG_TERM,
+			Visibility: lobslawv1.Visibility_VISIBILITY_SHARED, Norm: 1.5,
+		},
+		{Embedding: randVec(rng, 384), Owner: strings.Repeat("o", 40), SessionRef: strings.Repeat("s", 40)},
+	} {
+		raw, err := proto.Marshal(rec)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(raw)
+	}
+	// Proto concatenates an unpacked value and a packed run of the same field.
+	mixed := protowire.AppendTag(nil, fieldEmbedding, protowire.Fixed32Type)
+	mixed = protowire.AppendFixed32(mixed, math.Float32bits(-2))
+	mixed = protowire.AppendTag(mixed, fieldEmbedding, protowire.BytesType)
+	f.Add(protowire.AppendBytes(mixed, binary.LittleEndian.AppendUint32(nil, math.Float32bits(0.5))))
+
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		var want lobslawv1.VectorRecord
+		if proto.Unmarshal(raw, &want) != nil {
+			return
+		}
+		got := scanEntry{embedding: []float32{9}, scope: []byte("stale"), owner: []byte("stale"), sessionRef: []byte("stale"), norm: 9}
+		if err := got.decode(raw); err != nil {
+			t.Fatalf("decode refused a record proto accepts: %v", err)
+		}
+		if !slices.EqualFunc(got.embedding, want.Embedding, func(a, b float32) bool { return math.Float32bits(a) == math.Float32bits(b) }) {
+			t.Errorf("embedding = %v, want %v", got.embedding, want.Embedding)
+		}
+		if string(got.scope) != want.Scope || string(got.owner) != want.Owner || string(got.sessionRef) != want.SessionRef {
+			t.Errorf("scope/owner/session = %q/%q/%q, want %q/%q/%q", got.scope, got.owner, got.sessionRef, want.Scope, want.Owner, want.SessionRef)
+		}
+		if got.retention != want.Retention || got.visibility != want.Visibility || math.Float32bits(got.norm) != math.Float32bits(want.Norm) {
+			t.Errorf("retention/visibility/norm = %v/%v/%v, want %v/%v/%v", got.retention, got.visibility, got.norm, want.Retention, want.Visibility, want.Norm)
+		}
+	})
+}
+
+// The byte-copy fast path and portable decode agree bit for bit, from any source alignment.
+func TestFloat32DecodersAgree(t *testing.T) {
+	t.Parallel()
+	if !nativeLittleEndian {
+		t.Skip("the byte copy runs only on a little-endian host")
+	}
+	buf := make([]byte, 1+4*1536)
+	rand.New(rand.NewSource(1)).Read(buf)
+	for _, offset := range []int{0, 1} {
+		for _, n := range []int{0, 1, 7, 384, 1536} {
+			src := buf[offset : offset+4*n]
+			want, got := make([]float32, n), make([]float32, n)
+			decodeFloat32LE(want, src)
+			copyFloat32LE(got, src)
+			if !slices.EqualFunc(got, want, func(a, b float32) bool { return math.Float32bits(a) == math.Float32bits(b) }) {
+				t.Fatalf("offset %d, n %d: byte copy and portable decode disagree", offset, n)
+			}
+		}
+	}
+}
+
+// A packed float field with a partial value is corrupt, and proto.Unmarshal refuses it too.
+func TestScanEntryDecodeRefusesPartialFloat(t *testing.T) {
+	t.Parallel()
+	raw := protowire.AppendTag(nil, fieldEmbedding, protowire.BytesType)
+	raw = protowire.AppendBytes(raw, []byte{0, 0, 128, 63, 0})
+	var e scanEntry
+	if err := e.decode(raw); !errors.Is(err, errPackedFloat32Length) {
+		t.Fatalf("err = %v, want errPackedFloat32Length", err)
+	}
+	if proto.Unmarshal(raw, &lobslawv1.VectorRecord{}) == nil {
+		t.Fatal("proto accepts the record; the scan should too")
+	}
+}
+
+// Decoding into a reused entry allocates nothing, so scan cost tracks survivors, not the corpus.
+func TestScanEntryDecodeDoesNotAllocate(t *testing.T) {
+	raw, err := proto.Marshal(&lobslawv1.VectorRecord{
+		Embedding: randVec(rand.New(rand.NewSource(1)), 384), Scope: "episodic",
+		Owner: strings.Repeat("o", 40), SessionRef: strings.Repeat("s", 40),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e scanEntry
+	if allocs := testing.AllocsPerRun(100, func() { _ = e.decode(raw) }); allocs != 0 {
+		t.Errorf("decode allocated %v times per record", allocs)
+	}
+}
+
+// The scans decide on views of record bytes without copying them, however long the fields.
+func TestAudienceAllowsBytes(t *testing.T) {
+	long := identity.User(strings.Repeat("a", 40))
+	conversation := "slack:" + strings.Repeat("C", 40)
+	private, shared := lobslawv1.Visibility_VISIBILITY_PRIVATE, lobslawv1.Visibility_VISIBILITY_SHARED
+	for _, tc := range []struct {
+		name       string
+		audience   Audience
+		owner, ref string
+		vis        lobslawv1.Visibility
+		want       bool
+	}{
+		{"zero audience refuses even shared", Audience{}, long.String(), "", shared, false},
+		{"everyone reads unowned", Everyone(), "", "", private, true},
+		{"anyone reads shared", For(long), "user:bob", "", shared, true},
+		{"owner reads own", For(long), long.String(), "", private, true},
+		{"owner refused another's", For(long), "user:bob", "", private, false},
+		{"unowned refused", For(long), "", "", private, false},
+		{"bot reads its human's", ForWith(identity.User("bot"), long), long.String(), "", private, true},
+		{"bot reads its own", ForWith(identity.User("bot"), long), "user:bot", "", private, true},
+		{"bot refused a third party", ForWith(identity.User("bot"), long), "user:bob", "", private, false},
+		{"conversation reads its own records", ForConversation(identity.User("bob"), conversation), "", conversation, private, true},
+		{"conversation refused another's", ForConversation(identity.User("bob"), conversation), "", "slack:C1", private, false},
+		{"conversation refused originless", ForConversation(identity.User("bob"), conversation), "", "", private, false},
+		{"no conversation, no widening", For(long), "", conversation, private, false},
+	} {
+		owner, ref := []byte(tc.owner), []byte(tc.ref)
+		if got := audienceAllows(tc.audience, owner, tc.vis, ref); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+		if allocs := testing.AllocsPerRun(10, func() { audienceAllows(tc.audience, owner, tc.vis, ref) }); allocs != 0 {
+			t.Errorf("%s: allocated %v times", tc.name, allocs)
+		}
 	}
 }
 

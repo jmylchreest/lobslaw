@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -256,6 +258,39 @@ func TestSSERefusesASchemeChange(t *testing.T) {
 			}
 		})
 	}
+}
+
+type closeSignalBody struct {
+	io.Reader
+	closed chan struct{}
+}
+
+func (b *closeSignalBody) Close() error {
+	close(b.closed)
+	return nil
+}
+
+// A reader blocked on a full frame queue nobody drains must still exit when the transport closes.
+func TestSSEReaderExitsOnCloseWithNoConsumer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		events := "event: endpoint\ndata: /messages\n\n" + strings.Repeat("data: {}\n\n", sseFrameQueueCapacity+1)
+		body := &closeSignalBody{Reader: strings.NewReader(events), closed: make(chan struct{})}
+		client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: body, Header: make(http.Header)}, nil
+		})}
+		tr, err := NewSSETransport(t.Context(), SSEConfig{Client: client, URL: "https://mcp.test/sse"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		_ = tr.Close()
+		synctest.Wait()
+		select {
+		case <-body.closed:
+		default:
+			t.Fatal("the stream reader is still blocked on a frame nobody will read")
+		}
+	})
 }
 
 // The redirect cap's reason survives redaction, so a loop reads as a loop rather than a withheld detail.

@@ -52,7 +52,7 @@ func controlCluster(t *testing.T) []*RaftNode {
 		nodes[i] = node
 		t.Cleanup(func() { _ = node.Shutdown(); _ = store.Close(); _ = transports[i].Close() })
 	}
-	if err := nodes[0].WaitForLeader(10 * time.Second); err != nil {
+	if err := nodes[0].WaitForLeader(t.Context(), 10*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	// State() becomes Leader before synchronous observer filters finish. A
@@ -77,7 +77,7 @@ func transferControlLeader(t *testing.T, from, to *RaftNode) {
 	if err := from.Raft.LeadershipTransferToServer(to.nodeID, to.localAddr).Error(); err != nil {
 		t.Fatal(err)
 	}
-	if err := to.WaitForLeader(10 * time.Second); err != nil {
+	if err := to.WaitForLeader(t.Context(), 10*time.Second); err != nil {
 		t.Fatal(err)
 	}
 }

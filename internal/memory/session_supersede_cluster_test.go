@@ -2,6 +2,7 @@ package memory_test
 
 import (
 	"context"
+	"errors"
 	"net"
 	"path/filepath"
 	"reflect"
@@ -69,10 +70,10 @@ func TestSessionSupersedeTwoNodesReadSameTranscript(t *testing.T) {
 			Suffrage: raft.Voter,
 		}},
 	})
-	if err := bootstrapFuture.Error(); err != nil && err != raft.ErrCantBootstrap {
+	if err := bootstrapFuture.Error(); err != nil && !errors.Is(err, raft.ErrCantBootstrap) {
 		t.Fatalf("bootstrap: %v", err)
 	}
-	if err := leader.raft.WaitForLeader(5 * time.Second); err != nil {
+	if err := leader.raft.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatalf("leader election: %v", err)
 	}
 

@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"google.golang.org/grpc/credentials"
 
 	"github.com/jmylchreest/lobslaw/internal/gateway"
+	"github.com/jmylchreest/lobslaw/internal/grpcinterceptors"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
 	"github.com/jmylchreest/lobslaw/pkg/mtls"
@@ -138,8 +140,7 @@ func (n *Node) startEnrolmentListener(ctx context.Context) error {
 		return fmt.Errorf("enrolment listener on %s: %w", addr, err)
 	}
 
-	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(n.cfg.Creds.EnrolmentServerConfig())))
-	lobslawv1.RegisterEnrolmentServiceServer(srv, &submitOnly{inner: n.enrolmentSvc})
+	srv := newEnrolmentServer(credentials.NewTLS(n.cfg.Creds.EnrolmentServerConfig()), n.enrolmentSvc, n.log)
 
 	go func() {
 		<-ctx.Done()
@@ -152,6 +153,17 @@ func (n *Node) startEnrolmentListener(ctx context.Context) error {
 		}
 	}()
 	return nil
+}
+
+// newEnrolmentServer serves the unauthenticated surface; a handler panic must not kill the node.
+func newEnrolmentServer(creds credentials.TransportCredentials, svc *enrolmentService, log *slog.Logger) *grpc.Server {
+	srv := grpc.NewServer(
+		grpc.Creds(creds),
+		grpc.ChainUnaryInterceptor(grpcinterceptors.Recovery(log)),
+		grpc.ChainStreamInterceptor(grpcinterceptors.RecoveryStream(log)),
+	)
+	lobslawv1.RegisterEnrolmentServiceServer(srv, &submitOnly{inner: svc})
+	return srv
 }
 
 // submitOnly exposes exactly two RPCs.

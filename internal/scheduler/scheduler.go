@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
@@ -75,6 +76,9 @@ type Config struct {
 
 	// Logger is used for structured log output. Nil → slog.Default().
 	Logger *slog.Logger
+
+	// Background runs handlers so node shutdown waits for them; nil leaves them untracked.
+	Background *lifecycle.Group
 }
 
 // Raft is the subset of *memory.RaftNode the scheduler needs. Kept as
@@ -107,6 +111,8 @@ type Scheduler struct {
 	cronParser cron.Parser
 
 	wakeCh chan struct{}
+
+	running lifecycle.Slots
 
 	// started flips to true after Run starts to protect against a
 	// second concurrent Run on the same Scheduler — benign but
@@ -214,7 +220,8 @@ func NewScheduler(cfg Config, raft Raft, handlers *HandlerRegistry) (*Scheduler,
 		// Buffer of 1 so repeated Notify calls coalesce — the
 		// scheduler only needs to know "something changed," not how
 		// many changes happened.
-		wakeCh: make(chan struct{}, 1),
+		wakeCh:  make(chan struct{}, 1),
+		running: lifecycle.NewSlots(maxRunningHandlers),
 	}
 
 	// Wire the FSM callback so writes originating on any node
@@ -669,6 +676,9 @@ func (s *Scheduler) fireDue(ctx context.Context, now time.Time) {
 // fireDue chooses to attempt the claim) but the on-the-wire CAS
 // must match the actual stored value or the entry won't replay.
 func (s *Scheduler) tryFireTask(ctx context.Context, t *lobslawv1.ScheduledTaskRecord, now time.Time) {
+	if !s.reserve("task", t.Id) {
+		return
+	}
 	updated := proto.Clone(t).(*lobslawv1.ScheduledTaskRecord)
 	updated.ClaimedBy = s.cfg.NodeID
 	updated.ClaimExpiresAt = timestamppb.New(now.Add(s.cfg.ClaimTTL))
@@ -682,6 +692,7 @@ func (s *Scheduler) tryFireTask(ctx context.Context, t *lobslawv1.ScheduledTaskR
 		ExpectedClaimer:  t.ClaimedBy,
 		ExpectedRevision: &t.Revision,
 	}); err != nil {
+		s.running.Release()
 		if errors.Is(err, memory.ErrClaimConflict) {
 			s.log.Debug("scheduler: task claimed by another node", "task_id", t.Id)
 			return
@@ -696,7 +707,32 @@ func (s *Scheduler) tryFireTask(ctx context.Context, t *lobslawv1.ScheduledTaskR
 	// not a guess.
 	updated.Revision = t.Revision + 1
 
-	go s.runTaskHandler(ctx, updated, now)
+	if !s.launch(ctx, func(ctx context.Context) { s.runTaskHandler(ctx, updated, now) }) {
+		s.releaseTaskClaim(ctx, updated, now)
+	}
+}
+
+// reserve takes a handler slot before a claim, so a record this node
+// cannot run stays unclaimed for the next pass instead of waiting out a TTL.
+func (s *Scheduler) reserve(kind, id string) bool {
+	if s.running.TryAcquire() {
+		return true
+	}
+	s.log.Debug("scheduler: handler capacity reached; leaving record for the next pass", "kind", kind, "id", id)
+	return false
+}
+
+// launch runs a claimed record's handler in the background and returns its
+// slot when the handler ends. False means shutdown has begun and nothing ran.
+func (s *Scheduler) launch(ctx context.Context, run func(context.Context)) bool {
+	if s.cfg.Background.Go(ctx, func(ctx context.Context) {
+		defer s.running.Release()
+		run(ctx)
+	}) {
+		return true
+	}
+	s.running.Release()
+	return false
 }
 
 // runTaskHandler dispatches through the registry, then writes back a
@@ -713,7 +749,7 @@ func (s *Scheduler) runTaskHandler(ctx context.Context, t *lobslawv1.ScheduledTa
 	if t.Params == nil {
 		t.Params = map[string]string{}
 	}
-	if err := handler(ctx, t); err != nil {
+	if err := lifecycle.Recover(s.log, func() error { return handler(ctx, t) }); err != nil {
 		t.Params["last_error"] = err.Error()
 		s.log.Error("scheduler: task handler error",
 			"task_id", t.Id, "handler_ref", t.HandlerRef, "err", err)
@@ -859,6 +895,9 @@ func (s *Scheduler) releaseTaskClaim(ctx context.Context, t *lobslawv1.Scheduled
 // aware reinterpretation. See tryFireTask for the rationale —
 // FSM CAS must be deterministic for replay correctness.
 func (s *Scheduler) tryFireCommitment(ctx context.Context, c *lobslawv1.AgentCommitment, now time.Time) {
+	if !s.reserve("commitment", c.Id) {
+		return
+	}
 	updated := proto.Clone(c).(*lobslawv1.AgentCommitment)
 	updated.ClaimedBy = s.cfg.NodeID
 	updated.ClaimExpiresAt = timestamppb.New(now.Add(s.cfg.ClaimTTL))
@@ -870,6 +909,7 @@ func (s *Scheduler) tryFireCommitment(ctx context.Context, c *lobslawv1.AgentCom
 		ExpectedClaimer:  c.ClaimedBy,
 		ExpectedRevision: &c.Revision,
 	}); err != nil {
+		s.running.Release()
 		if errors.Is(err, memory.ErrClaimConflict) {
 			return
 		}
@@ -878,7 +918,9 @@ func (s *Scheduler) tryFireCommitment(ctx context.Context, c *lobslawv1.AgentCom
 	}
 	updated.Revision = c.Revision + 1
 
-	go s.runCommitmentHandler(ctx, updated)
+	if !s.launch(ctx, func(ctx context.Context) { s.runCommitmentHandler(ctx, updated) }) {
+		s.releaseCommitmentClaim(ctx, updated)
+	}
 }
 
 // runCommitmentHandler marks the commitment Done in raft FIRST,
@@ -944,7 +986,7 @@ func (s *Scheduler) runCommitmentHandler(ctx context.Context, c *lobslawv1.Agent
 //
 // The record is written as the handler left it, which is how a watch carries c.Watch between runs.
 func (s *Scheduler) runIdempotentCommitment(ctx context.Context, handler CommitmentHandler, c *lobslawv1.AgentCommitment) {
-	err := handler(ctx, c)
+	err := lifecycle.Recover(s.log, func() error { return handler(ctx, c) })
 
 	if r, ok := AsRetryAfter(err); ok {
 		s.rearmCommitment(c, r)

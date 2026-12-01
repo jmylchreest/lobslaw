@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -318,7 +319,7 @@ func TestManagerWatchUnknownLabelIsErrNotFound(t *testing.T) {
 	t.Parallel()
 	m := NewManager()
 	_, err := m.Watch(context.Background(), "missing", WatchOpts{})
-	if err != ErrNotFound {
+	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("want ErrNotFound; got %v", err)
 	}
 }

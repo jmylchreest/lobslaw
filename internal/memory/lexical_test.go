@@ -38,6 +38,24 @@ func TestLexicalSearchFillsLimitPastUndecodableRecords(t *testing.T) {
 	}
 }
 
+// Records the caller cannot read must not take the ranked slots, however well they match.
+func TestLexicalSearchRanksOnlyReadableRecords(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestStore(t)
+	for _, id := range []string{"bob-1", "bob-2", "bob-3"} {
+		storeEpisodic(t, s, &lobslawv1.EpisodicRecord{Id: id, Event: "sourdough starter", Owner: "user:bob"})
+	}
+	storeEpisodic(t, s, &lobslawv1.EpisodicRecord{Id: "alice-1", Event: "sourdough loaf", Owner: "user:alice"})
+
+	hits, err := LexicalSearch(t.Context(), s, []string{"sourdough", "starter"}, 1, For(identity.User("alice")), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].Record.Id != "alice-1" {
+		t.Errorf("got %d hits, want alice's own record", len(hits))
+	}
+}
+
 // storeEpisodic writes a record straight into the store, as search sees it after apply.
 func storeEpisodic(t testing.TB, s *Store, rec *lobslawv1.EpisodicRecord) {
 	t.Helper()

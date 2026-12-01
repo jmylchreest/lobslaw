@@ -29,6 +29,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/grpcinterceptors"
 	"github.com/jmylchreest/lobslaw/internal/hooks"
 	"github.com/jmylchreest/lobslaw/internal/identity"
+	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/mcp"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/notify"
@@ -515,6 +516,8 @@ type Node struct {
 
 	shutdownOnce       chan struct{}
 	unprotectRaftPaths func()
+	// background holds work that outlives its caller; Shutdown stops it before raft closes.
+	background *lifecycle.Group
 
 	// Boot-time state that wire stages need to read. Set by New
 	// before runWireStages and unused after. Lives on the struct
@@ -633,6 +636,7 @@ func New(cfg Config) (*Node, error) {
 		advertise:    advertise,
 		localInfo:    local,
 		shutdownOnce: make(chan struct{}),
+		background:   lifecycle.NewGroup(log),
 	}
 	n.soul.Store(loadedSoul)
 
@@ -810,7 +814,7 @@ func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat start
 	// level, not fatal — the node still boots; the first user turn
 	// hits default-deny and the operator sees the warning.
 	if n.raft != nil {
-		if err := n.raft.WaitForLeader(startupLeaderWait); err == nil {
+		if err := n.raft.WaitForLeader(ctx, startupLeaderWait); err == nil {
 			if err := n.seedDefaultPolicyRules(ctx); err != nil {
 				n.log.Warn("policy: seed defaults failed", "err", err)
 			}
@@ -931,6 +935,7 @@ func (n *Node) Shutdown(ctx context.Context) error {
 		n.log.Warn("gRPC graceful-stop timed out; forcing")
 		n.server.Stop()
 	}
+	n.stopBackground(ctx)
 
 	if n.mcpLoader != nil {
 		if err := n.mcpLoader.Close(); err != nil {
@@ -1075,6 +1080,7 @@ func (n *Node) closePartial() {
 	if n.unprotectRaftPaths != nil {
 		defer n.unprotectRaftPaths()
 	}
+	n.stopBackground(context.Background())
 	n.stopTracing()
 	if n.store != nil {
 		_ = n.store.Close()
@@ -1084,6 +1090,15 @@ func (n *Node) closePartial() {
 	}
 	if n.remoteTurnConn != nil {
 		_ = n.remoteTurnConn.Close()
+	}
+}
+
+// stopBackground cancels detached work and waits, bounded, before raft and the store close.
+func (n *Node) stopBackground(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, backgroundStopTimeout)
+	defer cancel()
+	if err := n.background.Stop(ctx); err != nil {
+		n.log.Warn("background work did not stop in time", "err", err)
 	}
 }
 

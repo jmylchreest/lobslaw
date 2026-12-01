@@ -2,7 +2,6 @@ package memory
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -59,26 +58,25 @@ const (
 // scanEntry holds what the scan filters and scores on, reusing its
 // embedding buffer across records. proto.Unmarshal cannot: Reset drops
 // the slice rather than keeping capacity, costing D floats per record —
-// 61 MB of the 130 MB a 10k-record query allocated at D=1536.
+// 61 MB of the 130 MB a 10k-record query allocated at D=1536. The byte
+// fields view the record and are valid only inside the ForEachBytes
+// callback that decoded it.
 type scanEntry struct {
 	embedding []float32
-	scope     string
-	owner     string
+	scope     []byte
+	owner     []byte
 	// sessionRef is the conversation this record came from. Read on the
 	// hot path because a conversation-scoped audience decides on it, and
 	// deciding after the scan would mean filtering the top-N rather than
 	// choosing it — the records that lose are the ones never scored.
-	sessionRef string
+	sessionRef []byte
 	retention  lobslawv1.Retention
 	visibility lobslawv1.Visibility
 	norm       float32
 }
 
 func (e *scanEntry) decode(b []byte) error {
-	e.embedding = e.embedding[:0]
-	e.scope, e.owner, e.sessionRef = "", "", ""
-	e.retention, e.visibility, e.norm = 0, 0, 0
-
+	*e = scanEntry{embedding: e.embedding[:0]}
 	for len(b) > 0 {
 		f, err := nextWireField(b)
 		if err != nil {
@@ -87,16 +85,16 @@ func (e *scanEntry) decode(b []byte) error {
 		b = f.rest
 		switch {
 		case f.is(fieldEmbedding, protowire.BytesType):
-			for v := f.bytes; len(v) >= protobufFloat32Bytes; v = v[protobufFloat32Bytes:] {
-				e.embedding = append(e.embedding, math.Float32frombits(binary.LittleEndian.Uint32(v)))
+			if e.embedding, err = appendPackedFloat32(e.embedding, f.bytes); err != nil {
+				return err
 			}
 		case f.is(fieldEmbedding, protowire.Fixed32Type):
 			// proto3 packs repeated floats, but unpacked is valid input.
 			e.embedding = append(e.embedding, math.Float32frombits(f.fixed32))
 		case f.is(fieldScope, protowire.BytesType):
-			e.scope = string(f.bytes)
+			e.scope = f.bytes
 		case f.is(fieldOwner, protowire.BytesType):
-			e.owner = string(f.bytes)
+			e.owner = f.bytes
 		case f.is(fieldRetention, protowire.VarintType):
 			e.retention = lobslawv1.Retention(f.varint)
 		case f.is(fieldVisibility, protowire.VarintType):
@@ -104,7 +102,7 @@ func (e *scanEntry) decode(b []byte) error {
 		case f.is(fieldNorm, protowire.Fixed32Type):
 			e.norm = math.Float32frombits(f.fixed32)
 		case f.is(fieldSessionRef, protowire.BytesType):
-			e.sessionRef = string(f.bytes)
+			e.sessionRef = f.bytes
 		}
 	}
 	return nil
@@ -150,10 +148,10 @@ func vectorSearch(ctx context.Context, store *Store, query []float32, limit int,
 		}
 		// Ownership before anything else: a record this audience may
 		// not read should not reach scoring, let alone a result set.
-		if !audience.allows(entry.owner, entry.visibility, entry.sessionRef) {
+		if !audienceAllows(audience, entry.owner, entry.visibility, entry.sessionRef) {
 			return nil
 		}
-		if scopeFilter != "" && entry.scope != scopeFilter {
+		if scopeFilter != "" && string(entry.scope) != scopeFilter {
 			return nil
 		}
 		if retentionFilter != lobslawv1.Retention_RETENTION_UNSPECIFIED && entry.retention != retentionFilter {

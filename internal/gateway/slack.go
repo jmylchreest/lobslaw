@@ -13,6 +13,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/identity"
+	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -189,6 +190,8 @@ type SlackHandler struct {
 
 	// gate serialises turns per conversation, as Telegram's does.
 	gate *TurnGate
+	// turns caps concurrent turns across conversations.
+	turns lifecycle.Slots
 
 	// pendingScope remembers which operation each prompt is about, so
 	// an "approve here" tap records a grant that matches. Keyed by
@@ -278,6 +281,7 @@ func NewSlackHandler(cfg SlackConfig, runner turn.Runner) (*SlackHandler, error)
 			WithLeaser(cfg.Leaser, 0).
 			WithJudge(cfg.RelatednessJudge).
 			WithBurst(cfg.QueueBurstWindow, cfg.QueueBurstReset),
+		turns:        lifecycle.NewSlots(chatTurnMaxActive),
 		seen:         make(map[string]time.Time),
 		pendingScope: make(map[string]scopedOperation),
 		conv:         newConversationLog(cfg.Sessions, cfg.Compactor, cfg.Conversation, logger),
@@ -450,7 +454,7 @@ func (h *SlackHandler) dispatchEnvelope(ctx context.Context, env *slackEnvelope)
 		// this node's leadership must stop when that leadership goes,
 		// or the old leader keeps answering into channels the new one
 		// is already serving.
-		go h.handleEvent(ctx, p)
+		go h.runEnvelope(func() { h.handleEvent(ctx, p) })
 	case "interactive":
 		var in slackInteraction
 		if err := json.Unmarshal(env.Payload, &in); err != nil {
@@ -459,17 +463,23 @@ func (h *SlackHandler) dispatchEnvelope(ctx context.Context, env *slackEnvelope)
 		}
 		// Same context choice as an event, and for the same reason: an
 		// approval tap re-enters the agent loop, so it is a turn.
-		go h.handleInteraction(ctx, in)
+		go h.runEnvelope(func() { h.handleInteraction(ctx, in) })
 	case "slash_commands":
 		var sc slackSlashCommand
 		if err := json.Unmarshal(env.Payload, &sc); err != nil {
 			h.log.Warn("slack: malformed slash command payload", "err", err)
 			return
 		}
-		go h.handleSlashCommand(ctx, sc)
+		go h.runEnvelope(func() { h.handleSlashCommand(ctx, sc) })
 	default:
 		h.log.Debug("slack: unhandled envelope type", "type", env.Type)
 	}
+}
+
+// runEnvelope contains a panic to one envelope so the read loop keeps serving.
+func (h *SlackHandler) runEnvelope(handle func()) {
+	// Recover has logged it, and the turn's own defers have released its conversation.
+	_ = lifecycle.Recover(h.log, func() error { handle(); return nil })
 }
 
 // --- events ----------------------------------------------------------

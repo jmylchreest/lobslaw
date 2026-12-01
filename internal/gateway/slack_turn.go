@@ -74,6 +74,13 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 		return
 	}
 	defer lease.Release()
+	// Approval resumes bypass this cap: an approved action must never be dropped.
+	if !h.turns.TryAcquire() {
+		h.log.Warn("slack: turn capacity reached; asking the user to retry", "turn_id", turnID, "conversation", convID)
+		h.sendText(ctx, ev.Channel, thread, turnCapacityReply)
+		return
+	}
+	defer h.turns.Release()
 
 	prior := h.conv.Load(ctx, sessionRef)
 

@@ -37,7 +37,7 @@ func newTestRaft(t *testing.T) (*RaftNode, *FSM) {
 	if err != nil {
 		t.Fatalf("NewRaft: %v", err)
 	}
-	if err := node.WaitForLeader(5 * time.Second); err != nil {
+	if err := node.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatalf("WaitForLeader: %v", err)
 	}
 	t.Cleanup(func() {

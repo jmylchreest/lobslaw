@@ -242,7 +242,7 @@ func backupTestService(t *testing.T) (*memory.Store, *memory.Service) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = node.Shutdown() })
-	if err := node.WaitForLeader(5 * time.Second); err != nil {
+	if err := node.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	return store, memory.NewService(node, store, nil)

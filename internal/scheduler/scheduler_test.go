@@ -45,7 +45,7 @@ func singleNodeRaft(tb testing.TB, nodeID string) (*memory.RaftNode, *memory.Sto
 	if err != nil {
 		tb.Fatalf("NewRaft: %v", err)
 	}
-	if err := node.WaitForLeader(5 * time.Second); err != nil {
+	if err := node.WaitForLeader(tb.Context(), 5*time.Second); err != nil {
 		_ = node.Shutdown()
 		_ = store.Close()
 		tb.Fatalf("WaitForLeader: %v", err)

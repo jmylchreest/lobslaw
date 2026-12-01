@@ -33,7 +33,7 @@ func TestUpgradeMutationsAuditAuthorityAndOutcome(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = rn.Shutdown() })
-	if err = rn.WaitForLeader(5 * time.Second); err != nil {
+	if err = rn.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	sink, err := audit.NewLocalSink(audit.LocalConfig{Path: filepath.Join(t.TempDir(), "audit.jsonl")})

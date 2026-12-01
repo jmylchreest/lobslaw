@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -172,7 +173,7 @@ func TestSearchFilesExcludesProtectedPaths(t *testing.T) {
 					bin, argv := chooseSearchCommand("needle", root, glob)
 					raw, err := exec.CommandContext(t.Context(), bin, argv...).Output()
 					if err != nil {
-						if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+						if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
 							t.Fatal(err)
 						}
 					}
