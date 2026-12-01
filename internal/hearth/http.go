@@ -205,6 +205,10 @@ func (s *Service) updateMonitor(w http.ResponseWriter, r *http.Request, owner, i
 	if in.Action == "check" {
 		return s.check(r.Context(), owner, id, true)
 	}
+	if !s.dispatch.TryLock() {
+		return errConflict // let the running fix record its receipt first
+	}
+	defer s.dispatch.Unlock()
 	return s.edit(owner, func(w *workspace) error {
 		a := w.Monitors[id]
 		if a == nil {
@@ -217,6 +221,9 @@ func (s *Service) updateMonitor(w http.ResponseWriter, r *http.Request, owner, i
 		case "pause":
 			a.Paused = true
 		case "resume":
+			if a.FixURL != "" && !s.opts.MonitorWrites {
+				return errors.New("automatic actions are disabled on this deployment")
+			}
 			a.Paused = false
 			a.Next = time.Now().UTC()
 		case "delete":
@@ -356,6 +363,10 @@ func (s *Service) updateSettings(w http.ResponseWriter, r *http.Request, owner, 
 	case "heartbeat":
 		var in struct{ Paused bool }
 		if err = decode(w, r, &in); err == nil {
+			if !s.dispatch.TryLock() {
+				return errConflict
+			}
+			defer s.dispatch.Unlock()
 			err = s.edit(owner, func(w *workspace) error { w.Prefs.ChecksPaused = in.Paused; return nil })
 		}
 	case "sample":

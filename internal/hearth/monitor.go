@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -72,35 +70,13 @@ func (s *Service) validateMonitorFix(m *monitorRecord, u *url.URL, consent bool)
 	return nil
 }
 
-func publicDial(ctx context.Context, network, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return nil, err
-	}
-	if port != "443" {
-		return nil, errors.New("invalid HTTPS port")
-	}
-	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil {
-		return nil, err
-	}
-	for _, ip := range addrs {
-		ip = ip.Unmap()
-		if !ip.IsGlobalUnicast() || ip.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip) {
-			return nil, errors.New("private or shared addresses are not supported")
-		}
-	}
-	for _, ip := range addrs {
-		d := net.Dialer{Timeout: 3 * time.Second}
-		c, e := d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-		if e == nil {
-			return c, nil
-		}
-	}
-	return nil, errors.New("cannot connect to source")
-}
-
 func (s *Service) external(ctx context.Context, m monitorRecord, write bool) (map[string]any, error) {
+	if s.opts.MonitorHTTP == nil || s.opts.MonitorHTTP.Transport == nil {
+		return nil, errors.New("monitor egress is unavailable")
+	}
+	if write && !s.opts.MonitorWrites {
+		return nil, errors.New("automatic actions are disabled")
+	}
 	raw, method, body := m.URL, http.MethodGet, ""
 	contentType := ""
 	if write {
@@ -150,14 +126,9 @@ func (s *Service) external(ctx context.Context, m monitorRecord, write bool) (ma
 		}
 		req.Header.Set(h, m.Key)
 	}
-	dial := publicDial
-	if s.opts.DialMonitor != nil {
-		dial = func(ctx context.Context, _ string, address string) (net.Conn, error) {
-			return s.opts.DialMonitor(ctx, address)
-		}
-	}
-	transport := &http.Transport{DialContext: dial, TLSHandshakeTimeout: 3 * time.Second, DisableKeepAlives: true}
-	client := http.Client{Transport: transport, Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := *s.opts.MonitorHTTP
+	client.Timeout = 6 * time.Second
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	res, err := client.Do(req)
 	if err != nil {
 		return nil, errors.New("could not reach the source")
@@ -237,6 +208,9 @@ func (s *Service) check(ctx context.Context, owner, id string, manual bool) erro
 		return errNotFound
 	}
 	if m.Attempt != "" {
+		if m.Paused {
+			return nil
+		}
 		return s.edit(owner, func(w *workspace) error {
 			a := w.Monitors[id]
 			if a == nil {
@@ -247,6 +221,9 @@ func (s *Service) check(ctx context.Context, owner, id string, manual bool) erro
 			addDelivery(w, Delivery{ID: a.Attempt, Title: a.Name, Kind: "update", Bot: a.Bot, Team: a.Team, Text: a.Status, Date: time.Now().UTC()})
 			return nil
 		})
+	}
+	if m.FixURL != "" && !s.opts.MonitorWrites {
+		return s.pauseDisabledOwner(owner)
 	}
 	if m.Paused || (!manual && m.Next.After(time.Now())) {
 		return nil
@@ -312,32 +289,32 @@ func (s *Service) recordObservation(owner, id string, m *monitorRecord, value st
 }
 
 func (s *Service) applyMonitorFix(ctx context.Context, owner, id string, m *monitorRecord, value, attempt string) error {
-	msg := "Fix requested; confirm the outcome at the source."
+	if !s.opts.MonitorWrites {
+		return s.blockFix(owner, id, attempt, writesDisabled)
+	}
 	if err := s.validateJob(ctx, owner, JobInput{Title: m.Name, Outcome: "Apply monitor action", Bot: m.Bot, Team: m.Team}); err != nil {
-		return s.edit(owner, func(w *workspace) error {
-			a := w.Monitors[id]
-			if a == nil || a.Attempt != attempt {
-				return errConflict
-			}
-			a.Attempt = ""
-			a.Paused = true
-			a.Status = "The account or hob no longer has access."
-			return nil
-		})
+		return s.blockFix(owner, id, attempt, "The account or hob no longer has access.")
 	}
 	if !s.opts.Sample && (s.opts.AuthorizeFix == nil || s.opts.AuthorizeFix(ctx, owner, m.Monitor) != nil) {
-		return s.edit(owner, func(w *workspace) error {
-			a := w.Monitors[id]
-			if a == nil || a.Attempt != attempt {
-				return errConflict
-			}
-			a.Attempt = ""
-			a.Paused = true
-			a.Status = "Automatic action blocked by policy. Inspect the rule and resume when ready."
-			addDelivery(w, Delivery{ID: attempt, Title: a.Name, Kind: "update", Bot: a.Bot, Team: a.Team, Text: a.Status, Date: time.Now().UTC()})
-			return nil
-		})
+		return s.blockFix(owner, id, attempt, "Automatic action blocked by policy. Inspect the rule and resume when ready.")
 	}
+	// Authorization may block. A pause/delete that won while we were
+	// waiting must prevent dispatch. Once we commit to dispatch, hold the
+	// lock through receipt persistence so the user cannot delete it mid-flight.
+	s.dispatch.Lock()
+	defer s.dispatch.Unlock()
+	s.mu.Lock()
+	w := s.state[owner]
+	current := w.Monitors[id]
+	ready := current != nil && current.Attempt == attempt && !current.Paused && !w.Prefs.ChecksPaused
+	s.mu.Unlock()
+	if !ready {
+		return s.blockFix(owner, id, attempt, "Automatic action cancelled before dispatch.")
+	}
+	return s.dispatchMonitorFix(ctx, owner, id, m, value, attempt)
+}
+
+func (s *Service) dispatchMonitorFix(ctx context.Context, owner, id string, m *monitorRecord, value, attempt string) error {
 	var err error
 	if s.opts.Sample && m.FixURL == "sample://reset" {
 		err = s.edit(owner, func(w *workspace) error { w.Sample = "healthy"; return nil })
@@ -345,6 +322,7 @@ func (s *Service) applyMonitorFix(ctx context.Context, owner, id string, m *moni
 		_, err = s.external(ctx, *m, true)
 	}
 	observed, verified := value, false
+	var msg string
 	if err != nil {
 		msg = "Fix outcome uncertain: " + err.Error()
 	} else if after, e := s.observation(ctx, *m, owner); e == nil && after != value {
@@ -358,18 +336,60 @@ func (s *Service) applyMonitorFix(ctx context.Context, owner, id string, m *moni
 		if a == nil || a.Attempt != attempt {
 			return errConflict
 		}
-		a.Attempt = ""
 		a.Status = msg
 		if len(a.History) > 0 {
 			a.History[len(a.History)-1].Status = msg
 		}
 		if verified {
 			a.Seen = observed
-		}
-		if err != nil {
+			a.Attempt = ""
+		} else {
 			a.Paused = true
 		}
 		addDelivery(w, Delivery{ID: attempt, Title: a.Name, Text: msg, Kind: "update", Bot: a.Bot, Team: a.Team, Date: time.Now().UTC()})
+		return nil
+	})
+}
+
+const writesDisabled = "Automatic actions are disabled on this deployment."
+
+func (s *Service) blockFix(owner, id, attempt, msg string) error {
+	return s.edit(owner, func(w *workspace) error {
+		a := w.Monitors[id]
+		if a == nil || a.Attempt != attempt {
+			return errNoChange
+		}
+		a.Attempt = ""
+		a.Paused = true
+		a.Status = msg
+		addDelivery(w, Delivery{ID: attempt, Title: a.Name, Kind: "update", Bot: a.Bot, Team: a.Team, Text: msg, Date: time.Now().UTC()})
+		return nil
+	})
+}
+
+func (s *Service) pauseDisabledMonitors() error {
+	if s.opts.MonitorWrites {
+		return nil
+	}
+	for owner := range s.state {
+		if err := s.pauseDisabledOwner(owner); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) pauseDisabledOwner(owner string) error {
+	return s.edit(owner, func(w *workspace) error {
+		changed := false
+		for _, monitor := range w.Monitors {
+			if monitor.FixURL != "" && monitor.Attempt == "" && (!monitor.Paused || monitor.Status != writesDisabled) {
+				monitor.Paused, monitor.Status, changed = true, writesDisabled, true
+			}
+		}
+		if !changed {
+			return errNoChange
+		}
 		return nil
 	})
 }
