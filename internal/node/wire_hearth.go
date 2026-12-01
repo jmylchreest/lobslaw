@@ -1,0 +1,231 @@
+package node
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/oklog/ulid/v2"
+
+	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/egress"
+	"github.com/jmylchreest/lobslaw/internal/gateway"
+	"github.com/jmylchreest/lobslaw/internal/hearth"
+	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/pkg/promptgen"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
+)
+
+func (n *Node) wireHearth(cfg *gateway.RESTConfig, localWeb bool) error {
+	if !n.cfg.UIWeb.Hearth {
+		return nil
+	}
+	if !localWeb || cfg.RemoteConsole != nil || cfg.Inbox == nil || !cfg.RequireAuth || n.cfg.RestoreMode || n.cfg.DataDir == "" {
+		return errors.New("ui-web.hearth requires an authenticated local team console with a data directory outside restore mode")
+	}
+	h, err := n.openHearth(cfg.TaskApprovals)
+	if err != nil {
+		return fmt.Errorf("open Hearth: %w", err)
+	}
+	if err := n.registerHearthDelivery(h); err != nil {
+		return err
+	}
+	cfg.Hearth = h
+	n.hearth = h
+	return nil
+}
+
+func hearthInboxID(j hearth.Job) string {
+	h := sha256.Sum256([]byte(j.ID))
+	id, _ := ulid.New(ulid.Timestamp(j.Created), bytes.NewReader(h[:]))
+	return id.String()
+}
+
+func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment, text string) error {
+	if n.hearth == nil || c.Params["channel"] != "bot" || c.Owner != "bot:"+c.Params["chat_id"] {
+		return errors.New("reminder has no owned Hob conversation")
+	}
+	bot, err := n.botSvc.Get(ctx, c.Params["chat_id"])
+	if err != nil || bot.GetOwner() == "" || n.identityResolver().Resolve(c.CreatedFor).String() != bot.GetOwner() {
+		return errors.New("reminder no longer belongs to this workspace")
+	}
+	_, err = n.hearth.PostReminder(ctx, bot.GetOwner(), bot.GetId(), bot.GetGroupId(), c.Id, strings.TrimSpace(text))
+	return err
+}
+
+func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error) {
+	enrolled := func(owner string) bool {
+		for _, u := range n.cfg.Users {
+			if owner == "user:"+u.ID {
+				return true
+			}
+		}
+		return false
+	}
+	validate := func(ctx context.Context, owner string, in hearth.JobInput) error {
+		if !n.teamsActive() || !enrolled(owner) {
+			return errors.New("team services or account unavailable")
+		}
+		b, e := n.botSvc.Get(ctx, in.Bot)
+		if e != nil || b.GetOwner() != owner || b.GetGroupId() != in.Team || !b.GetEnabled() {
+			return errors.New("the selected hob is not available in this workshop")
+		}
+		return nil
+	}
+	return hearth.Open(filepath.Join(n.cfg.DataDir, "hearth"), hearth.Options{
+		Validate: validate, ShareAccount: enrolled, AllowedHosts: n.cfg.UIWeb.HearthMonitorHosts, MonitorWrites: n.cfg.UIWeb.HearthMonitorWrites,
+		FormReads: n.cfg.UIWeb.HearthMonitorFormReads, FormWrites: n.cfg.UIWeb.HearthMonitorFormWrites,
+		DialMonitor: egress.For("gateway/hearth-monitor").DialContext,
+		AuthorizeFix: func(ctx context.Context, owner string, m hearth.Monitor) error {
+			if n.executor == nil || !n.cfg.UIWeb.HearthMonitorWrites {
+				return errors.New("automatic action disabled")
+			}
+			a, err := n.resolveTeamAuthority(ctx, owner, "bot:"+m.Bot)
+			if err != nil {
+				return err
+			}
+			resource := m.FixURL
+			if m.FixAction != "" {
+				resource += "#" + m.FixAction
+			}
+			return n.executor.CheckPolicy(ctx, a.Claims, "hearth:monitor:write", resource)
+		},
+		Submit: func(ctx context.Context, owner string, j hearth.Job) error {
+			if err := validate(ctx, owner, j.JobInput); err != nil {
+				return err
+			}
+			authority, err := n.resolveTeamAuthority(ctx, owner, "bot:"+j.Bot)
+			if err != nil {
+				return err
+			}
+			body := j.Outcome
+			if j.Context != "" {
+				body += "\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{Source: "job-material", Trust: promptgen.TrustUntrusted, Content: j.Context}})
+			}
+			if _, err = n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{Recipient: j.Bot, Sender: "operator", RequestedBy: owner, TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: j.Title, Body: body}, hearthInboxID(j), j.Created); err == nil {
+				n.wakeInboxDrain()
+			}
+			return err
+		},
+		Read: func(ctx context.Context, owner string, j hearth.Job) (hearth.Outcome, error) {
+			return n.readHearthJob(ctx, tasks, owner, j)
+		},
+		Cancel: func(ctx context.Context, owner string, j hearth.Job) error {
+			i, e := n.inboxSvc.Get(ctx, j.Bot, hearthInboxID(j))
+			if e != nil || i.GetRequestedBy() != owner {
+				return errors.New("job unavailable")
+			}
+			if i.TaskId != "" && tasks != nil {
+				t, e := tasks.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: i.TaskId, Owner: owner})
+				if e != nil {
+					return e
+				}
+				_, e = tasks.CancelTaskApproval(ctx, &pb.CancelTaskApprovalRequest{Id: i.TaskId, Owner: owner, Revision: t.GetRecord().GetRevision()})
+				return e
+			}
+			_, e = n.inboxSvc.Cancel(ctx, j.Bot, i.Id)
+			return e
+		},
+	})
+}
+
+func (n *Node) readHearthJob(ctx context.Context, tasks gateway.TaskApprovalAPI, owner string, j hearth.Job) (hearth.Outcome, error) {
+	b, err := n.botSvc.Get(ctx, j.Bot)
+	if err != nil || b.GetOwner() != owner || b.GetGroupId() != j.Team {
+		return hearth.Outcome{State: "failed", Error: "The hob is no longer in the workshop."}, nil
+	}
+	i, err := n.inboxSvc.Get(ctx, j.Bot, hearthInboxID(j))
+	if err != nil {
+		return hearth.Outcome{}, err
+	}
+	if i.RequestedBy != owner {
+		return hearth.Outcome{}, errors.New("job owner changed")
+	}
+	state := map[string]string{"pending": "admitted", "waiting": "waiting", "claimed": "working", "done": "done", "failed": "failed", "cancelled": "cancelled"}[strings.ToLower(strings.TrimPrefix(i.Status.String(), "INBOX_STATUS_"))]
+	if i.TaskId != "" && tasks != nil {
+		if t, err := tasks.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: i.TaskId, Owner: owner}); err == nil {
+			switch t.GetRecord().GetState().String() {
+			case "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN":
+				state = "uncertain"
+			case "TASK_APPROVAL_STATE_DENIED":
+				state = "denied"
+			case "TASK_APPROVAL_STATE_READY":
+				if state == "waiting" {
+					state = "admitted"
+				}
+			}
+		}
+	}
+	return hearth.Outcome{State: state, Task: i.TaskId, Text: i.Result, Error: i.Error}, nil
+}
+
+func (n *Node) registerHearthDelivery(h *hearth.Service) error {
+	const name = "post_hob_delivery"
+	if n.builtinsRegistry == nil || n.toolRegistry == nil {
+		return errors.New("hearth requires the tools registry")
+	}
+	if err := n.registerHearthPeerMessages(); err != nil {
+		return err
+	}
+	if err := n.builtinsRegistry.Register(name, func(ctx context.Context, args map[string]string) ([]byte, int, error) {
+		id, ok := turn.IdentityFrom(ctx)
+		owner := id.BotOwner.String()
+		if !ok || !id.IsBot() || id.Shared || owner == "" || n.validateTeamClaims(ctx, owner, id.OriginalClaims) != nil {
+			return nil, 2, errors.New("delivery requires a named hob acting for its owner")
+		}
+		bot, err := n.botSvc.Get(ctx, id.BotID)
+		if err != nil || bot.GetOwner() != owner {
+			return nil, 2, errors.New("delivery owner mismatch")
+		}
+		key, err := h.PostDelivery(ctx, owner, id.BotID, bot.GroupId, id.TurnID, args["title"], args["text"], args["filename"], args["file_base64"])
+		if err != nil {
+			return nil, 2, err
+		}
+		data, _ := json.Marshal(map[string]string{"delivery_id": key})
+		return data, 0, nil
+	}); err != nil {
+		return err
+	}
+	return n.toolRegistry.Register(&types.ToolDef{Name: name, Path: compute.BuiltinScheme + name, RiskTier: types.RiskCommunicating, Description: "Leave a useful update or small PDF, CSV, Markdown or text file in the owner's Hob Inbox. One delivery per turn. Skip for ordinary chat replies or when the assigned job already delivers a report.", ParametersSchema: []byte(`{"type":"object","properties":{"title":{"type":"string"},"text":{"type":"string"},"filename":{"type":"string"},"file_base64":{"type":"string","description":"Optional base64 bytes for a file under 64 KB"}},"required":["title"],"additionalProperties":false}`)})
+}
+
+const hearthPeerTool = "message_peer"
+
+// Peer notes are delivered directly for reading; they do not create a new
+// model turn on receipt. Delegation still follows the directed task graph.
+func (n *Node) registerHearthPeerMessages() error {
+	if err := n.builtinsRegistry.Register(hearthPeerTool, func(ctx context.Context, args map[string]string) ([]byte, int, error) {
+		id, ok := turn.IdentityFrom(ctx)
+		owner := id.BotOwner.String()
+		peerID, text := strings.TrimSpace(args["bot_id"]), strings.TrimSpace(args["text"])
+		if !ok || !id.IsBot() || id.Shared || owner == "" || n.validateTeamClaims(ctx, owner, id.OriginalClaims) != nil {
+			return nil, 2, errors.New("peer messages require a named hob acting for its owner")
+		}
+		if peerID == "" || peerID == id.BotID || text == "" || len(text) > 4000 {
+			return nil, 2, errors.New("choose a teammate and write a message up to 4 KB")
+		}
+		from, err := n.botSvc.Get(ctx, id.BotID)
+		if err != nil || from.GetOwner() != owner || from.GetGroupId() == "" || !from.GetEnabled() {
+			return nil, 2, errors.New("sender no longer belongs to an active workshop")
+		}
+		to, err := n.botSvc.Get(ctx, peerID)
+		if err != nil || to.GetOwner() != owner || to.GetGroupId() != from.GetGroupId() || !to.GetEnabled() {
+			return nil, 2, errors.New("recipient is not an active teammate")
+		}
+		note, err := n.inboxSvc.Journal(ctx, &pb.BotInboxItem{Recipient: peerID, Sender: "bot:" + id.BotID, RequestedBy: owner, Kind: pb.InboxKind_INBOX_KIND_FYI, Subject: "Message from " + from.GetDisplayName(), Body: text, Result: text})
+		if err != nil {
+			return nil, 1, err
+		}
+		data, err := json.Marshal(map[string]string{"message_id": note.GetId(), "recipient": peerID, "status": "delivered for reading"})
+		return data, 0, err
+	}); err != nil {
+		return err
+	}
+	return n.toolRegistry.Register(&types.ToolDef{Name: hearthPeerTool, Path: compute.BuiltinScheme + hearthPeerTool, RiskTier: types.RiskCommunicating, Description: "Send a message directly to another agent in this workshop. Use for a note, sharing information, or a question they can read on their next turn. Use bot_list to find their ID. This delivers a message without launching work; use ask_bot or inbox_post for a delegated task when allowed.", ParametersSchema: []byte(`{"type":"object","properties":{"bot_id":{"type":"string"},"text":{"type":"string"}},"required":["bot_id","text"],"additionalProperties":false}`)})
+}

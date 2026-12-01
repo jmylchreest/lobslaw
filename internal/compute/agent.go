@@ -497,6 +497,10 @@ type ProcessMessageRequest struct {
 	// (Without("ask_bot")) so the child cannot re-delegate.
 	Bot *BotProfile
 
+	// DelegatedQuestion is the plain question recorded for the owner when
+	// ask_bot executes. Message still carries the untrusted prompt envelope.
+	DelegatedQuestion string
+
 	// Attachments are media the channel received with this turn.
 	// Channel handlers (gateway/telegram, gateway/rest, etc.)
 	// populate this from their native payload + downloader. The
@@ -686,6 +690,9 @@ func (a *Agent) fillDefaults(ctx context.Context, req *ProcessMessageRequest) er
 	}
 	req.Tools = a.visibleTaskTools(ctx, *req)
 	guidance := botGuidance(req.Bot)
+	if req.Bot != nil && req.Bot.IsCoordinator && req.Channel == "bot" {
+		guidance = joinBotGuidance(guidance, "In this conversation you are the person's chief of staff. Answer simple questions directly. When a request benefits from specialists, divide it into clear parts and use the available team tools to delegate. If results are available, synthesize them here in plain text so the person can read them without opening a file. Say which work is still pending or needs a decision. Attach a file only when requested or useful, using an available delivery tool.")
+	}
 	if req.SystemPrompt == "" && (a.cfg.Soul != nil || a.cfg.SoulSnapshot != nil || a.cfg.SoulSnapshotFor != nil) {
 		var config *types.SoulConfig
 		var body string

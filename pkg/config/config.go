@@ -485,6 +485,14 @@ type UIWebConfig struct {
 	// node. Required when ui-web is on and compute is off — a web
 	// node has no local agent, so turns run there.
 	Backend string `koanf:"backend"`
+	// Hearth enables the single-gateway Hob workspace.
+	Hearth bool `koanf:"hearth"`
+	// HearthMonitorHosts permits authenticated workspace monitors on exact hosts.
+	HearthMonitorHosts []string `koanf:"hearth_monitor_hosts"`
+	// HearthMonitorWrites permits explicit, owner-saved monitor actions.
+	HearthMonitorWrites     bool     `koanf:"hearth_monitor_writes"`
+	HearthMonitorFormReads  []string `koanf:"hearth_monitor_form_reads"`
+	HearthMonitorFormWrites []string `koanf:"hearth_monitor_form_writes"`
 }
 
 // ComputeConfig is the [compute] section: LLM providers, the chains

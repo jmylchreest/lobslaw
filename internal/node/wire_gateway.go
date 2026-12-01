@@ -178,6 +178,9 @@ func (n *Node) wireGateway() error {
 	if n.cfg.DataDir != "" {
 		cfg.LoginSessionFile = filepath.Join(n.cfg.DataDir, "auth", "browser-sessions.json")
 	}
+	if err := n.wireHearth(&cfg, uiWeb && runner != nil); err != nil {
+		return err
+	}
 	n.gatewaySrv = gateway.NewServer(cfg, runner)
 	if n.server != nil && n.agent != nil {
 		lobslawv1.RegisterConsoleServiceServer(n.server, n.gatewaySrv)

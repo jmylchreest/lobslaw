@@ -80,8 +80,8 @@ func RegisterVisionBuiltin(b *Builtins, cfgs ...VisionConfig) error {
 	}
 	handlers := make([]compute.FailoverHandler, 0, len(cfgs))
 	for _, cfg := range cfgs {
-		if cfg.Endpoint == "" || cfg.APIKey == "" {
-			return errors.New("read_image: Endpoint and APIKey both required")
+		if cfg.Endpoint == "" || cfg.APIKey == "" && cfg.TrustTier != types.TrustLocal {
+			return errors.New("read_image: endpoint required; an API key is required for non-local providers")
 		}
 		if cfg.Model == "" {
 			return errors.New("read_image: Model required (e.g. \"abab6.5s-chat\", \"claude-opus-4\", \"gemini-2.0-flash\")")

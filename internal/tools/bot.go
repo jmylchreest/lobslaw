@@ -364,12 +364,13 @@ func newAskBotHandler(runner AskRunner, bots compute.BotResolver, inbox InboxSer
 		// every child turn evaluated as "no claims" and its tools were
 		// default-denied, which read as the bot being useless.
 		resp, err := runner.RunToolCallLoop(child, compute.ProcessMessageRequest{
-			Bot:       profile.Without("ask_bot"),
-			BotID:     target,
-			Budget:    childBudget,
-			Claims:    claimsFromTurn(identity),
-			Principal: botPrincipal(target),
-			TurnID:    ids.New(),
+			Bot:               profile.Without("ask_bot"),
+			BotID:             target,
+			Budget:            childBudget,
+			Claims:            claimsFromTurn(identity),
+			Principal:         botPrincipal(target),
+			TurnID:            ids.New(),
+			DelegatedQuestion: question,
 			Message: me + " asks:\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{
 				Source:  "ask_bot:" + me,
 				Trust:   promptgen.TrustUntrusted,
@@ -393,7 +394,11 @@ func newAskBotHandler(runner AskRunner, bots compute.BotResolver, inbox InboxSer
 		if silent := compute.DescribeSilentTurn(resp); silent != "" {
 			answer = silent
 		}
-		journalAsk(ctx, inbox, me, target, question, answer)
+		// A durable runner already records both the question and its reply.
+		// Keep the fallback journal for runners without that record.
+		if resp.TaskID == "" {
+			journalAsk(ctx, inbox, me, target, question, answer)
+		}
 
 		body, jerr := json.Marshal(map[string]any{
 			"bot":    target,

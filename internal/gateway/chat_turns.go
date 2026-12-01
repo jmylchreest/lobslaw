@@ -16,6 +16,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/atomicfile"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 const (
@@ -31,11 +32,12 @@ const (
 const turnCapacityReply = "I'm working on too many conversations right now. Send that again in a minute."
 
 type chatTurnRequest struct {
-	ID        string   `json:"id"`
-	Bot       string   `json:"bot,omitempty"`
-	SessionID string   `json:"session_id,omitempty"`
-	Message   string   `json:"message"`
-	UploadIDs []string `json:"upload_ids,omitempty"`
+	ID        string                 `json:"id"`
+	Bot       string                 `json:"bot,omitempty"`
+	SessionID string                 `json:"session_id,omitempty"`
+	Message   string                 `json:"message"`
+	UploadIDs []string               `json:"upload_ids,omitempty"`
+	Report    *types.ReportReference `json:"report,omitempty"`
 }
 
 type chatFile struct {
@@ -45,7 +47,7 @@ type chatFile struct {
 }
 
 func sameChatRequest(a, b chatTurnRequest) bool {
-	return a.ID == b.ID && a.Bot == b.Bot && a.SessionID == b.SessionID && a.Message == b.Message && slices.Equal(a.UploadIDs, b.UploadIDs)
+	return a.ID == b.ID && a.Bot == b.Bot && a.SessionID == b.SessionID && a.Message == b.Message && slices.Equal(a.UploadIDs, b.UploadIDs) && a.Report.Equal(b.Report)
 }
 
 type chatTurn struct {

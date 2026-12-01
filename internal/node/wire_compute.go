@@ -802,7 +802,8 @@ func (n *Node) resolveModalityEndpoints(modality, overrideLabel string, anyOf ..
 
 func (n *Node) endpointFromProvider(modality string, p config.ProviderConfig, via string) *llmEndpoint {
 	key, err := n.resolveAPIKey(p.APIKeyRef)
-	if err != nil || key == "" {
+	localVision := modality == "vision" && p.TrustTier == types.TrustLocal && p.APIKeyRef == "" && (p.Driver == "" || p.Driver == "openai")
+	if err != nil || key == "" && !localVision {
 		n.log.Warn("compute: "+modality+" provider key not resolvable; skipping",
 			"label", p.Label, "err", err)
 		return nil
@@ -1331,6 +1332,9 @@ func (n *Node) runTaskAsAgentTurn(ctx context.Context, task *lobslawv1.Scheduled
 // via natural-language "remind me to check the oven in 2 hours"
 // round-trip the description as the prompt body).
 func (n *Node) runCommitmentAsAgentTurn(ctx context.Context, c *lobslawv1.AgentCommitment) error {
+	if text := c.Params["reminder"]; text != "" {
+		return n.deliverHearthReminder(ctx, c, text)
+	}
 	prompt := c.Params["prompt"]
 	if prompt == "" {
 		prompt = c.Reason
@@ -1345,6 +1349,9 @@ func (n *Node) runCommitmentAsAgentTurn(ctx context.Context, c *lobslawv1.AgentC
 	resp, err := n.agent.RunToolCallLoop(ctx, req)
 	if err != nil {
 		return fmt.Errorf("agent loop: %w", err)
+	}
+	if n.hearth != nil && c.Params["channel"] == "bot" && !resp.NeedsConfirmation && strings.TrimSpace(resp.Reply) != "" {
+		return n.deliverHearthReminder(ctx, c, resp.Reply)
 	}
 	n.log.Info("scheduler: agent commitment completed",
 		"commitment_id", c.Id,

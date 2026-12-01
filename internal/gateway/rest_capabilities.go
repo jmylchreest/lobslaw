@@ -20,6 +20,7 @@ type capabilitiesResponse struct {
 	Compute      capabilityFlags `json:"compute"`
 	ComputeTeams capabilityFlags `json:"compute-teams"`
 	UIWeb        capabilityFlags `json:"ui-web"`
+	Hearth       bool            `json:"hearth,omitempty"`
 }
 
 func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
@@ -87,6 +88,7 @@ func (s *Server) localCapabilities(ctx context.Context) capabilitiesResponse {
 	teamsOn := s.cfg.Bots != nil
 	uiOn := s.cfg.UIWebEnabled || s.consoleEnabled()
 	return capabilitiesResponse{
+		Hearth: s.cfg.Hearth != nil && s.teamsReady(),
 		Compute: capabilityFlags{
 			Supported:  true,
 			Enabled:    computeOn,
