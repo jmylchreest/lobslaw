@@ -254,9 +254,7 @@ func TestLoadDotenvEmptyPathUsesDiscovery(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("LOBSLAW_ENV", "")
 	// chdir somewhere without .env
-	oldWd, _ := os.Getwd()
-	_ = os.Chdir(dir)
-	t.Cleanup(func() { _ = os.Chdir(oldWd) })
+	t.Chdir(dir)
 
 	if err := LoadDotenv(""); err != nil {
 		t.Errorf("no .env anywhere should be silent no-op; got %v", err)
