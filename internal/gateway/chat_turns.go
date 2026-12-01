@@ -41,9 +41,10 @@ type chatTurnRequest struct {
 }
 
 type chatFile struct {
-	Name string `json:"name"`
-	MIME string `json:"mime"`
-	Size int    `json:"size"`
+	Name        string `json:"name"`
+	MIME        string `json:"mime"`
+	Size        int    `json:"size"`
+	PreviewJPEG []byte `json:"preview_jpeg,omitempty"`
 }
 
 func sameChatRequest(a, b chatTurnRequest) bool {
@@ -161,7 +162,7 @@ func (t *chatTurns) readRecord(file os.DirEntry) (*chatTurn, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > chatTurnMaxBytes+128 {
+	if !info.Mode().IsRegular() || info.Size() > chatTurnMaxBytes+chatPreviewRecordBytes+128 {
 		return nil, errors.New("chat journal record is not a bounded regular file")
 	}
 	sealed, err := os.ReadFile(filepath.Join(t.dir, file.Name()))
@@ -217,7 +218,7 @@ func (t *chatTurns) save(turn *chatTurn) error {
 	if err != nil {
 		return err
 	}
-	if len(raw) > chatTurnMaxBytes {
+	if len(raw) > chatTurnMaxBytes+chatPreviewRecordBytes {
 		return errors.New("chat turn exceeds retention limit")
 	}
 	sealed, err := t.cipher.Seal(raw)
