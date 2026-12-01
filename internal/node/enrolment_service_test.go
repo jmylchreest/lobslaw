@@ -8,16 +8,22 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"log/slog"
+	"net"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
 
+	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	"github.com/jmylchreest/lobslaw/pkg/mtls"
@@ -308,6 +314,36 @@ func TestTheListingOmitsTheRequestBody(t *testing.T) {
 	}
 	if res.GetEnrolments()[0].GetFingerprint() == "" {
 		t.Error("the listing carries no fingerprint, which is what an approver compares")
+	}
+}
+
+type panickingAsker struct{}
+
+func (panickingAsker) AskEnrolment(context.Context, gateway.EnrolmentRequest) (string, error) {
+	panic("asker exploded")
+}
+
+// The enrolment listener is unauthenticated: a handler panic must be an RPC error, not a crash.
+func TestEnrolmentServerRecoversAHandlerPanic(t *testing.T) {
+	t.Parallel()
+	svc := newEnrolmentSvc(t)
+	svc.asker = panickingAsker{}
+
+	listener := bufconn.Listen(1 << 20)
+	srv := newEnrolmentServer(insecure.NewCredentials(), svc, slog.New(slog.DiscardHandler))
+	go func() { _ = srv.Serve(listener) }()
+	t.Cleanup(srv.Stop)
+	conn, err := grpc.NewClient("passthrough:///enrolment", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	_, err = lobslawv1.NewEnrolmentServiceClient(conn).SubmitEnrolment(t.Context(),
+		&lobslawv1.SubmitEnrolmentRequest{RequestedName: "alice", CsrDer: testCSR(t, "alice")})
+	if status.Code(err) != codes.Internal {
+		t.Fatalf("code = %v, want Internal", status.Code(err))
 	}
 }
 
