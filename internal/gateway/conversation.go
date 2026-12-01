@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
@@ -85,11 +86,12 @@ type SessionCompactor interface {
 // With no durable store wired at all — a gateway-only node, or a
 // test — this degrades to exactly the old in-memory behaviour.
 type conversationLog struct {
-	durable   SessionStore
-	compactor SessionCompactor
-	cache     *chatHistory
-	log       *slog.Logger
-	tail      int
+	durable    SessionStore
+	compactor  SessionCompactor
+	cache      *chatHistory
+	log        *slog.Logger
+	tail       int
+	background *lifecycle.Group
 }
 
 // ConversationConfig tunes what a channel replays and how much the
@@ -101,6 +103,8 @@ type ConversationConfig struct {
 	// the durable store is unavailable (typically a raft follower).
 	CacheMessages int
 	CacheTTL      time.Duration
+	// Background runs compaction so node shutdown waits for it; nil leaves it untracked.
+	Background *lifecycle.Group
 }
 
 func newConversationLog(durable SessionStore, compactor SessionCompactor, cfg ConversationConfig, logger *slog.Logger) *conversationLog {
@@ -112,11 +116,12 @@ func newConversationLog(durable SessionStore, compactor SessionCompactor, cfg Co
 		tail = defaultSessionTail
 	}
 	return &conversationLog{
-		durable:   durable,
-		compactor: compactor,
-		cache:     newChatHistory(cfg.CacheMessages, cfg.CacheTTL),
-		log:       logger,
-		tail:      tail,
+		durable:    durable,
+		compactor:  compactor,
+		cache:      newChatHistory(cfg.CacheMessages, cfg.CacheTTL),
+		log:        logger,
+		tail:       tail,
+		background: cfg.Background,
 	}
 }
 
@@ -197,16 +202,15 @@ func (c *conversationLog) compact(ctx context.Context, ref SessionRef) {
 	if c.compactor == nil {
 		return
 	}
-	go func() {
-		bg := context.WithoutCancel(ctx)
-		if _, err := c.compactor.MaybeCompact(bg, ref); err != nil {
+	c.background.Go(context.WithoutCancel(ctx), func(ctx context.Context) {
+		if _, err := c.compactor.MaybeCompact(ctx, ref); err != nil {
 			if errors.Is(err, ErrSessionUnavailable) {
 				return
 			}
 			c.log.Warn("session: compaction failed; conversation keeps replaying verbatim",
 				"err", err, "channel", ref.Channel, "channel_id", ref.ChannelID)
 		}
-	}()
+	})
 }
 
 // Forget clears a conversation from both tiers. The cache is always

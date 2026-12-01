@@ -11,6 +11,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/compute/drivers/gemini"
 	"github.com/jmylchreest/lobslaw/internal/egress"
+	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 )
@@ -403,7 +404,11 @@ func (n *Node) wireBinariesTools(builtins *tools.Builtins) (func() []promptgen.B
 	// missing, run Satisfy in a goroutine. See autoInstallBinary for
 	// the non-blocking guarantees that keep boot moving.
 	for name, decl := range decls {
-		go n.autoInstallBinary(satisfier, name, decl)
+		log := n.log.With("binary", name)
+		n.background.Go(context.Background(), func(ctx context.Context) {
+			// Recovered here as well as by the group, so a panic log names the binary.
+			_ = lifecycle.Recover(log, func() error { n.autoInstallBinary(ctx, satisfier, name, decl); return nil })
+		})
 	}
 
 	return binariesProvider, nil
@@ -417,22 +422,16 @@ func (n *Node) wireBinariesTools(builtins *tools.Builtins) (func() []promptgen.B
 //     boot continues.
 //   - Per-call 5-minute context timeout caps any single hang (e.g.
 //     unreachable upstream).
-//   - Panic recovery ensures a Satisfier or Manager bug can't take
-//     down the node.
+//   - A Satisfier or Manager panic is recovered and logged with the
+//     binary's name; node shutdown cancels the install.
 //   - Every code path ends in a log line — never silent.
 //
 // Bootstrap is intentionally off here: auto-install at boot does NOT
 // run upstream curl-sh installers (brew, uv, bun) without explicit
 // operator consent. Bundles requiring those need the operator to call
 // binary_install with bootstrap_managers=true.
-func (n *Node) autoInstallBinary(satisfier *binaries.Satisfier, name string, decl tools.BinaryDeclaration) {
-	defer func() {
-		if r := recover(); r != nil {
-			n.log.Error("binary: auto-install panicked",
-				"name", name, "panic", r)
-		}
-	}()
-	ctx, cancel := context.WithTimeout(context.Background(), toolBootstrapTimeout)
+func (n *Node) autoInstallBinary(ctx context.Context, satisfier *binaries.Satisfier, name string, decl tools.BinaryDeclaration) {
+	ctx, cancel := context.WithTimeout(ctx, toolBootstrapTimeout)
 	defer cancel()
 
 	// Resolve version="latest" against GitHub's releases API, then

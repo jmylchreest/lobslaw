@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 )
 
 // The review fork: after the reply has gone out, replay the turn and
@@ -97,6 +99,9 @@ type ReviewConfig struct {
 	// defaults. Zero takes the default; negative disables that axis.
 	SkillToolIterations int
 	MemoryTurnInterval  int
+
+	// Background runs the fork so node shutdown waits for it; nil leaves it untracked.
+	Background *lifecycle.Group
 }
 
 // ReviewFork decides whether a turn taught anything.
@@ -219,17 +224,16 @@ func (f *ReviewFork) Consider(ctx context.Context, req ProcessMessageRequest, me
 	replay := make([]Message, len(messages))
 	copy(replay, messages)
 
-	go func() {
-		// WithoutCancel: the turn's context is cancelled the moment the
-		// reply goes out, and this deliberately outlives it. The values
-		// stay true.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx),
-			orDefault(f.cfg.Roles.TimeoutFor(RoleReview), reviewTimeout))
+	// WithoutCancel: the turn's context is cancelled the moment the
+	// reply goes out, and this deliberately outlives it. The values
+	// stay true.
+	f.cfg.Background.Go(context.WithoutCancel(ctx), func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, orDefault(f.cfg.Roles.TimeoutFor(RoleReview), reviewTimeout))
 		defer cancel()
 		if err := f.run(ctx, req, replay, axes); err != nil {
 			f.log.Warn("review: fork failed", "turn_id", req.TurnID, "err", err)
 		}
-	}()
+	})
 }
 
 func (f *ReviewFork) run(ctx context.Context, req ProcessMessageRequest, messages []Message, axes reviewAxes) error {

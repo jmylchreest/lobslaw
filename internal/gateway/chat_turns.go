@@ -22,10 +22,13 @@ const (
 	chatTurnTTL            = 24 * time.Hour
 	chatTurnTimeout        = 15 * time.Minute
 	chatTurnMaxRecords     = 128
-	chatTurnMaxActive      = 16
+	chatTurnMaxActive      = 16 // per channel handler, REST, Slack and Telegram alike
 	chatTurnMaxOwnerActive = 4
 	chatTurnMaxBytes       = 512 << 10
 )
+
+// turnCapacityReply is what a channel tells a user whose turn arrived past chatTurnMaxActive.
+const turnCapacityReply = "I'm working on too many conversations right now. Send that again in a minute."
 
 type chatTurnRequest struct {
 	ID        string   `json:"id"`

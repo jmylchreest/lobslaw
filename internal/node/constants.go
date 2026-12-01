@@ -15,6 +15,7 @@ const (
 	membershipPollInterval    time.Duration = 200 * time.Millisecond
 	startupLeaderWait         time.Duration = 5 * time.Second
 	nodeGracefulStopTimeout   time.Duration = 10 * time.Second
+	backgroundStopTimeout     time.Duration = 10 * time.Second
 	egressStopTimeout         time.Duration = 2 * time.Second
 	pprofReadHeaderTimeout    time.Duration = 5 * time.Second
 	pprofShutdownTimeout      time.Duration = 2 * time.Second

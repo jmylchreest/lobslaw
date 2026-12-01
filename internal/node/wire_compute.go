@@ -572,6 +572,7 @@ func (n *Node) wireAgent(binariesProvider func() []promptgen.BinaryInfo) error {
 		ContextBudget:    contextBudgetFromConfig(n.cfg.Compute.Context),
 		Bots:             botResolverOrNil(n.botSvc),
 		Logger:           n.log,
+		Background:       n.background,
 	})
 	if err != nil {
 		return fmt.Errorf("agent: %w", err)

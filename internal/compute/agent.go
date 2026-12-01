@@ -17,6 +17,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/ids"
+	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	"github.com/jmylchreest/lobslaw/internal/soul"
 	"github.com/jmylchreest/lobslaw/internal/trace"
@@ -262,6 +263,9 @@ type AgentConfig struct {
 
 	// Logger is used for structured log entries. Nil → slog.Default().
 	Logger *slog.Logger
+
+	// Background runs post-turn ingest so node shutdown waits for it; nil leaves it untracked.
+	Background *lifecycle.Group
 }
 
 // EpisodicIngester writes per-turn records into episodic memory.
@@ -608,7 +612,18 @@ type ToolInvocation struct {
 //
 // PreLLMCall / PostLLMCall hooks fire around step 2 when a
 // HookDispatcher is configured.
-func (a *Agent) RunToolCallLoop(ctx context.Context, req ProcessMessageRequest) (*ProcessMessageResponse, error) {
+//
+// A panic anywhere in the turn is recovered here and returned as
+// lifecycle.ErrPanic, so every caller fails the one turn its usual way.
+func (a *Agent) RunToolCallLoop(ctx context.Context, req ProcessMessageRequest) (resp *ProcessMessageResponse, err error) {
+	err = lifecycle.Recover(a.cfg.Logger, func() error {
+		resp, err = a.runToolCallLoop(ctx, req)
+		return err
+	})
+	return resp, err
+}
+
+func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) (*ProcessMessageResponse, error) {
 	if req.Budget == nil {
 		return nil, errors.New("RunToolCallLoop: req.Budget is required")
 	}
@@ -808,20 +823,20 @@ func (a *Agent) maybeIngestTurn(ctx context.Context, req ProcessMessageRequest, 
 	if id, ok := turn.IdentityFrom(ctx); ok {
 		episode.Owner = id.Principal.String()
 	}
-	go func() {
-		// WithoutCancel, not Background: the turn's context is about to
-		// be cancelled — the reply has already gone — but the values on
-		// it are still true. The identity this function reads by hand
-		// five lines above travels with it, as does any trace span, so
-		// an ingest failure is attributable to the turn that caused it
-		// rather than appearing from nowhere.
-		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	// WithoutCancel, not Background: the turn's context is about to
+	// be cancelled — the reply has already gone — but the values on
+	// it are still true. The identity this function reads by hand
+	// five lines above travels with it, as does any trace span, so
+	// an ingest failure is attributable to the turn that caused it
+	// rather than appearing from nowhere.
+	a.cfg.Background.Go(context.WithoutCancel(ctx), func(ctx context.Context) {
+		bgCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		if err := a.cfg.EpisodicIngester.IngestTurn(bgCtx, episode); err != nil {
 			a.cfg.Logger.Warn("agent: episodic ingest failed; turn still succeeded",
 				"turn_id", req.TurnID, "err", err)
 		}
-	}()
+	})
 }
 
 // toPromptgenTools renders the LLM-facing Tools as promptgen's
@@ -930,7 +945,16 @@ func toPromptgenTools(tools []Tool) []promptgen.ToolInfo {
 // Budget with Relax() already called (so the step that originally
 // tripped the cap can proceed). The resume may itself hit a new
 // confirmation — channel handlers loop until final reply or denial.
-func (a *Agent) ResumeFromConfirmation(ctx context.Context, req ProcessMessageRequest, priorMessages []Message) (*ProcessMessageResponse, error) {
+// It shares RunToolCallLoop's panic boundary.
+func (a *Agent) ResumeFromConfirmation(ctx context.Context, req ProcessMessageRequest, priorMessages []Message) (resp *ProcessMessageResponse, err error) {
+	err = lifecycle.Recover(a.cfg.Logger, func() error {
+		resp, err = a.resumeFromConfirmation(ctx, req, priorMessages)
+		return err
+	})
+	return resp, err
+}
+
+func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRequest, priorMessages []Message) (*ProcessMessageResponse, error) {
 	if req.Budget == nil {
 		return nil, errors.New("ResumeFromConfirmation: req.Budget is required")
 	}

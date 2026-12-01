@@ -108,6 +108,7 @@ func (n *Node) wireReviewFork() error {
 		Logger:              n.log,
 		SkillToolIterations: n.cfg.ReviewSkillToolIterations,
 		MemoryTurnInterval:  n.cfg.ReviewMemoryTurnInterval,
+		Background:          n.background,
 	})
 	if err != nil {
 		return fmt.Errorf("review fork: %w", err)

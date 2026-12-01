@@ -215,8 +215,9 @@ func (n *Node) wirePlanService() error {
 func (n *Node) wireScheduler() error {
 	handlers := scheduler.NewHandlerRegistry()
 	sched, err := scheduler.NewScheduler(scheduler.Config{
-		NodeID: n.cfg.NodeID,
-		Logger: n.log,
+		NodeID:     n.cfg.NodeID,
+		Logger:     n.log,
+		Background: n.background,
 	}, n.raft, handlers)
 	if err != nil {
 		return fmt.Errorf("scheduler: %w", err)

@@ -22,6 +22,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/identity"
+	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -320,6 +321,8 @@ type TelegramHandler struct {
 	// webhook mode every update lands on its own net/http goroutine,
 	// so without it two messages in one conversation run at once.
 	gate *TurnGate
+	// turns caps concurrent turns across chats; webhook updates arrive concurrently.
+	turns lifecycle.Slots
 
 	// inflightMu guards the de-dup cache. Telegram retries on
 	// network errors; without dedup a tool invocation could run
@@ -490,6 +493,7 @@ func NewTelegramHandler(cfg TelegramConfig, runner turn.Runner) (*TelegramHandle
 		pollBackoff:       pollInitialBackoff,
 		base:              base,
 		gate:              NewTurnGate(cfg.QueueMode, cfg.QueueDebounce, logger).WithLeaser(cfg.Leaser, 0).WithJudge(cfg.RelatednessJudge).WithBurst(cfg.QueueBurstWindow, cfg.QueueBurstReset),
+		turns:             lifecycle.NewSlots(chatTurnMaxActive),
 		pendingScope:      make(map[string]scopedOperation),
 		seenUpdate:        make(map[int64]time.Time),
 		conv:              newConversationLog(cfg.Sessions, cfg.Compactor, cfg.Conversation, logger),
@@ -640,6 +644,13 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 		return
 	}
 	defer lease.Release()
+	// Approval resumes bypass this cap: an approved action must never be dropped.
+	if !h.turns.TryAcquire() {
+		h.log.Warn("telegram: turn capacity reached; asking the user to retry", "turn_id", turnID, "chat_id", msg.Chat.ID)
+		h.sendText(msg.Chat.ID, turnCapacityReply)
+		return
+	}
+	defer h.turns.Release()
 
 	prior, turnID, ok := h.prepareTurnReplay(ctx, msg, sessionRef, turnID, lease.BatchTurnIDs, supersede)
 	if !ok {
@@ -777,18 +788,24 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 		reply := h.cfg.Notices.Append(ctx,
 			"telegram", sessionRef.ChannelID, grantSubject(claims), resp.Reply,
 			numericSubject(msg.From))
-		if h.cfg.Learned != nil && reply != resp.Reply && strings.Contains(strings.TrimPrefix(reply, resp.Reply), "/learned") {
-			if err := h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": msg.Chat.ID, "text": reply, "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{{{"text": "Review pending skills", "callback_data": "learned:list:1"}}}}}); err != nil {
-				h.log.Warn("telegram: review notice delivery failed", "err", err)
-				h.sendText(msg.Chat.ID, reply)
-			}
-		} else {
-			h.sendText(msg.Chat.ID, reply)
-		}
+		h.sendNoticedReply(ctx, msg.Chat.ID, resp.Reply, reply)
 	}
 	// After the text: a file the turn produced is context for the
 	// reply, not a replacement for it.
 	h.SendAttachments(turnCtx, msg.Chat.ID, resp.Attachments, h.cfg.ArtifactOpener)
+}
+
+// sendNoticedReply sends a reply carrying the review-queue nudge, with a
+// review button when the nudge points at /learned.
+func (h *TelegramHandler) sendNoticedReply(ctx context.Context, chatID int64, plain, noticed string) {
+	if h.cfg.Learned == nil || noticed == plain || !strings.Contains(strings.TrimPrefix(noticed, plain), "/learned") {
+		h.sendText(chatID, noticed)
+		return
+	}
+	if err := h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": noticed, "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{{{"text": "Review pending skills", "callback_data": "learned:list:1"}}}}}); err != nil {
+		h.log.Warn("telegram: review notice delivery failed", "err", err)
+		h.sendText(chatID, noticed)
+	}
 }
 
 // sendConfirmationKeyboard registers a prompt in the shared
@@ -1653,7 +1670,8 @@ func (h *TelegramHandler) pollLoop(ctx context.Context) error {
 					return nil
 				default:
 				}
-				h.dispatchUpdate(ctx, &updates[i])
+				// A panicking update is still acked below, or it would be redelivered forever.
+				_ = lifecycle.Recover(h.log, func() error { h.dispatchUpdate(ctx, &updates[i]); return nil })
 				if ack := updates[i].UpdateID + 1; ack > nextOffset {
 					nextOffset = ack
 					h.persistOffset(ctx, nextOffset)

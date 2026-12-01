@@ -3,10 +3,12 @@ package node
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/identity"
+	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
@@ -101,21 +103,33 @@ func (n *Node) drainBotInboxes(ctx context.Context) {
 		n.log.Warn("inbox: list recipients failed", "err", err)
 		return
 	}
+	drainEach(ctx, n.log, recipients, n.drainRecipient)
+	if ctx.Err() == nil {
+		n.pruneInbox(ctx)
+	}
+}
+
+// drainRecipient resumes a bot's approved tasks, then works one new item.
+func (n *Node) drainRecipient(ctx context.Context, recipient string) error {
+	if err := n.resumeTeamTasks(ctx, recipient); err != nil {
+		n.log.Warn("inbox: resume failed", "bot", recipient, "err", err)
+	}
+	return n.drainOneInboxItem(ctx, recipient)
+}
+
+// drainEach works each recipient in turn; a panic fails only its own recipient.
+func drainEach(ctx context.Context, log *slog.Logger, recipients []string, drain func(context.Context, string) error) {
 	for _, recipient := range recipients {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := n.resumeTeamTasks(ctx, recipient); err != nil {
-			n.log.Warn("inbox: resume failed", "bot", recipient, "err", err)
-		}
-		if err := n.drainOneInboxItem(ctx, recipient); err != nil {
+		if err := lifecycle.Recover(log, func() error { return drain(ctx, recipient) }); err != nil {
 			// One bot's queue failing must not stop the others being
 			// worked. Logged and stepped over; the item itself already
 			// carries its own error for anyone looking at the queue.
-			n.log.Warn("inbox: drain failed", "bot", recipient, "err", err)
+			log.Warn("inbox: drain failed", "bot", recipient, "err", err)
 		}
 	}
-	n.pruneInbox(ctx)
 }
 
 // pruneInbox trims finished items on the leader only.

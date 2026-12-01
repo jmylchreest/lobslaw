@@ -138,6 +138,7 @@ func (n *Node) conversationConfig() gateway.ConversationConfig {
 		TailMessages:  tailMessagesFor(derefInt(n.cfg.Compute.Context.TailTokens)),
 		CacheMessages: n.cfg.Gateway.SessionCacheMessages,
 		CacheTTL:      n.cfg.Gateway.SessionCacheTTL,
+		Background:    n.background,
 	}
 }
 
