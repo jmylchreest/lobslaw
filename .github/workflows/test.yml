@@ -62,7 +62,8 @@ jobs:
           if-no-files-found: error
   hearth-browser:
     needs: web
-    runs-on: ubuntu-latest
+    # Playwright 1.58.2 supports 24.04; ubuntu-latest now uses 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
