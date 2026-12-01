@@ -49,8 +49,7 @@ func ReadManifest(dir string) (Manifest, error) {
 	if d.Decode(new(any)) != io.EOF {
 		return m, errors.New("trailing manifest data")
 	}
-	compatible := (m.StateVersion == StateVersion && m.Protocol == ClusterProtocol) || (m.StateVersion == 2 && m.Protocol == TeamsStateProtocol) || (m.StateVersion == 1 && m.Protocol == PreviousStateProtocol)
-	if !compatible || m.LogVersion != LogVersion || m.Version != PhysicalVersion || !ValidLegacy(m.LegacyFormat) {
+	if !CompatibleState(m.StateVersion, m.Protocol) || m.LogVersion != LogVersion || m.Version != PhysicalVersion || !ValidLegacy(m.LegacyFormat) {
 		return m, fmt.Errorf("unsupported physical data manifest (version %d, protocol %q)", m.Version, m.Protocol)
 	}
 	return m, nil

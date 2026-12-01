@@ -17,7 +17,7 @@ The agent loop, policy engine, and channel handlers don't know about the schedul
 Both live in Raft-replicated bbolt buckets so every voter sees the same state.
 
 - **`ScheduledTaskRecord`** (bucket `scheduled_tasks`) — recurring operator-defined work. Carries a cron expression, `HandlerRef`, `Params`, plus claim fields (`ClaimedBy`, `ClaimExpiresAt`) and fire-tracking fields (`LastRun`, `NextRun`).
-- **`AgentCommitment`** (bucket `commitments`) — one-shot user-originated deferred work ("remind me in 2 hours"). Carries `DueAt`, `HandlerRef`, `Params`, a `Status` (pending/done/cancelled), the same claim fields, and a `Reason` the `agent:turn` handler uses as a prompt fallback.
+- **`AgentCommitment`** (bucket `commitments`) — one-shot user-originated deferred work ("remind me in 2 hours"). Carries `DueAt`, `HandlerRef`, `Params`, a `Status` (pending/done/cancelled), the same claim fields, a `Reason` the `agent:turn` handler uses as a prompt fallback, and for `agent:watch` a handler-owned `Watch` state (see below).
 
 Claim state is scheduler-owned. PlanService strips caller-supplied claim fields on `AddCommitment` so user RPCs can't pre-claim a record.
 
@@ -159,7 +159,7 @@ Both are expected to be idempotent per the partition caveat. Currently enforced 
 
 Handler refs use a `<namespace>:<name>` convention that signals what kind of operation the ref resolves to. Three namespaces exist:
 
-- **`agent:*`** — dispatches through `compute.Agent.RunToolCallLoop` (the LLM agent loop). The only member today is `agent:turn` — operators use it for "every morning run this prompt" tasks.
+- **`agent:*`** — dispatches through `compute.Agent.RunToolCallLoop` (the LLM agent loop). `agent:turn` runs a prompt ("every morning run this prompt"); `agent:watch` runs a check that re-arms itself and speaks only on change.
 - **`memory:*`** — memory-layer Go-native operations registered at boot. Today's member is `memory:dream`, which fires one Dream/REM consolidation pass on the Raft leader (soft-skip on followers).
 - **`skill:*`** — reserved for Phase 8 on-disk skills (manifest + handler script + sandboxed subprocess). Not currently used by any built-in handler.
 
@@ -190,6 +190,79 @@ flowchart LR
 ```
 
 Handler errors are logged; the next tick retries via the regular cron schedule (for tasks) or not at all (commitments — they're one-shot).
+
+### Idempotent handlers and `RetryAfter`
+
+A commitment handler registered with `Idempotent()` runs *before* its commitment is completed (at-least-once), and may return `*scheduler.RetryAfter` to leave the commitment pending: `rearmCommitment` moves `DueAt`, releases the claim and writes the record as the handler left it, all under the claim's revision CAS. `generation:poll` uses this to poll a provider job; `agent:watch` uses it to schedule its next check.
+
+### Built-in `agent:watch`
+
+A watch (`internal/watch`) is a commitment that re-arms after every check and messages its owner only when the observed state changes. `watch_create` writes `Params` (prompt, base interval, expiry, failure limit, all clamped to named bounds); `AgentCommitment.watch` (`WatchState`) is written only by the handler, through the scheduler's post-fire CAS. `PlanService.AddCommitment` strips it as it strips claim fields, so no caller can pre-seed the state that decides whether a watch speaks; it also enforces the live contract, identified owner and delivery route.
+
+Each fire runs one probe turn as the owner, without pinned memory or passive recall and kept out of episodic memory, which must end by calling `watch_report(state, summary)`. The builtin validates `state` (whitespace-collapsed, at most 256 bytes, refused if `promptguard` flags it) and records it on a collector carried in the probe's context and bound to the probe's turn id, so a report from any other turn, including one the probe delegated to, reaches nothing. The handler digests `state` alone and replays the previous observation verbatim, inside an untrusted block, into the next probe's prompt so the model reports in the same shape.
+
+A probe runs on a strict allow-list, `watch.ProbeTools`: `watch_report`, `fetch_url`, `web_search` and `current_time`. Everything else is refused: every other builtin, every MCP tool and skill, provider-executed server tools, any name without a tool definition, and any tool that declares `Effects`, since those touch private state (a calendar read is data `fetch_url` could carry out). So a probe cannot read memory, sessions, files or calendars, cannot write anything a later turn would act on (the reason probes also skip episodic ingest), and cannot message anyone or schedule work. `watch.ProbeAllows` is the one predicate. `compute.Agent.taskToolRestriction` and `skillAllowed` apply it on the probe context with the executor's tool definition, so it filters the offered tool list and skill index and refuses at dispatch every call in the probe and in any turn it starts. Residual risk, accepted: a steered probe can still put the watch's own prompt and the content it fetched into a URL through `fetch_url`, bounded by egress policy; nothing private is reachable to leak. Whether the owner hears anything is the handler's decision.
+
+`watch_create` also refuses a watch that could never tell its owner anything. It asks `Node.commitmentReachable`, which checks the same two routes `notifyCommitment` sends along (the notify service, then the originating chat) without sending. Both set `notify.Notification.FallbackToBound`, so a commitment from an inbound-only channel such as REST goes to its owner's bound channels; a console user with no bound channel that dials out is refused before any check is paid for. The flag is opt-in and only commitment delivery sets it: the `notify` tool takes a model-chosen `user_id` and may run for an anonymous REST caller, so its REST path still answers only the originating channel.
+
+| Probe result | State written | Owner told | Next check |
+|---|---|---|---|
+| Changed (or first report), delivered | digest, observation, `last_changed`; counters reset | once | `base_interval` |
+| Changed, not delivered | `failed_runs++`, `last_failure`; digest and observation untouched so the change is seen again | no | backed off as below |
+| Unchanged | `unchanged_runs++` | no | `min(base × 1.5^(unchanged+failed), 24h)` |
+| No `watch_report`, error or timeout | `failed_runs++`, `last_failure`; observation untouched | no, until `max_failures` | backed off as above |
+| Parent context cancelled (shutdown, leadership loss) during the probe or while a change or stop message is sent | nothing | no | immediately, on whichever node claims next |
+| `failed_runs` reaches `max_failures` | `stopped_reason = suspended`; commitment done | yes, naming `last_failure` | none |
+| `expires_at` reached | `stopped_reason = expired`; commitment done | yes | none |
+
+A stop (suspension, expiry or unreadable settings) is only recorded once its message is delivered: an undelivered one re-arms after `StopRetryDelay` (15m), counted in `stop_attempts`, until delivery succeeds or the owner cancels it. `watch_list` shows it as `stopping` and omits `next_check`, because its next fire only retries delivery. A report made before the agent loop errors still counts.
+
+The next check is never later than `expires_at`, so the expiry message arrives on time. An unchanged run writes nothing beyond the claim and the re-arm every re-arming commitment already costs; the state rides on the re-arm. The probe runs under half the scheduler's effective claim TTL so a slow turn cannot let a second node start the same check.
+
+`watch_cancel` deletes the record. A probe already running when it lands may still send one last message; its re-arm then fails the CAS against the missing record, so the watch is not resurrected.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant S as Scheduler
+  participant R as Raft/FSM
+  participant H as watch.Runner
+  participant A as Agent (probe turn)
+  participant N as Notify
+  S->>R: CLAIM watch (expected revision)
+  R-->>S: claimed (revision+1)
+  S->>H: Handle(c)
+  alt expires_at reached
+    H->>N: "I've stopped watching …"
+    alt delivered
+      H-->>S: nil
+      S->>R: CLAIM status=done, watch state
+    else undelivered
+      H-->>S: RetryAfter(now + StopRetryDelay)
+      S->>R: CLAIM DueAt=next, claim released, stop_attempts
+    end
+  else check due
+    H->>A: prompt + last observation (untrusted)
+    A->>A: tools, then watch_report(state, summary)
+    A-->>H: report, or none
+    alt failed_runs reaches max_failures
+      H->>N: "I've stopped watching …" naming the failure
+      H-->>S: nil, or RetryAfter if undelivered (as above)
+      S->>R: CLAIM status=done, watch state
+    else changed, unchanged, or failed below the limit
+      opt state changed
+        H->>N: summary
+        Note over H: undelivered: kept back as a failure, seen again next check
+      end
+      H-->>S: RetryAfter(min(now + backoff, expires_at))
+      S->>R: CLAIM DueAt=next, claim released, watch state
+    end
+  end
+```
+
+Registered idempotent because only that ordering can re-arm. The cost is the at-least-once window: a node that dies after notifying but before the completion CAS lands lets the next claimer repeat that one message.
+
+**Data contract 4.** `watch` (field 14 on `AgentCommitment`) is gated by data contract 4 (`lobslaw-data-v4-watch`; see [ROLLING_UPGRADES.md](ROLLING_UPGRADES.md)). Until every member runs a binary that supports 4 and the cluster activates it, a proposal or archive import that sets the field is refused before proposal, and a forwarded or raw command that reaches apply anyway halts the replica rather than applying it (the exposure contract 2 accepted for imports), so a contract-3 binary never applies watch state it would ignore. While 4 is inactive the watch tools stay registered and seeded in policy but are hidden from discovery, `watch_create` refuses with a message naming the upgrade, and an `agent:watch` commitment re-arms `watch.DormantRecheckDelay` later without probing or writing state. Activation needs no restart: the tools and handler read the live contract.
 
 ### Built-in `memory:dream`
 

@@ -117,4 +117,11 @@ func TestContractsAdvanceLinearly(t *testing.T) {
 	if err := state.Validate(SupportedContracts()); err == nil {
 		t.Fatal("accepted skipped prepared contract")
 	}
+	skipWatch := Transition{ID: "skip-watch", Target: 4, MembershipIndex: 1, Index: 2, Members: []string{"a"}}
+	if _, err := (ContractState{Active: 2}).Advance("prepare", skipWatch, SupportedContracts()); err == nil {
+		t.Fatal("skipped contract 3")
+	}
+	if _, err := (ContractState{Active: 3}).Advance("prepare", skipWatch, SupportedContracts()); err != nil {
+		t.Fatal("refused 3 to 4", err)
+	}
 }

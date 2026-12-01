@@ -46,6 +46,9 @@ func (n *Node) registerAgentTools(builtins *tools.Builtins, embedder compute.Emb
 		if err := n.wireCommitmentTools(builtins); err != nil {
 			return nil, err
 		}
+		if err := n.wireWatchTools(builtins); err != nil {
+			return nil, err
+		}
 		if err := n.wireCredentialsTools(builtins); err != nil {
 			return nil, err
 		}

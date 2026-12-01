@@ -8,7 +8,8 @@ coexist while retaining the active cluster contract. Reviewed safe transitions a
 manual operations remain available for recovery and non-automatic transitions.
 
 The baseline supports contract 1; the team implementation supports 1 and 2.
-The embedding-outbox implementation supports the explicit set 1, 2 and 3. Compatibility is an explicit tested set, never an inferred version range.
+The embedding-outbox implementation supports the explicit set 1, 2 and 3; the watch-state
+implementation supports 1, 2, 3 and 4. Compatibility is an explicit tested set, never an inferred version range.
 No arbitrary skipped-release or zero-quorum availability guarantee is made.
 
 ## Interfaces and separation
@@ -37,7 +38,8 @@ No arbitrary skipped-release or zero-quorum availability guarantee is made.
 
 1. A binary rollout preserves the active storage/log contract. New-only writes
    are rejected before proposal, including forwarded raw commands and team
-   archive imports. `EmbedOutboxUpdate` requires contract 3. Episodic archive imports
+   archive imports. `EmbedOutboxUpdate` requires contract 3; `AgentCommitment.watch` requires
+   contract 4. Episodic archive imports
    follow the active contract at apply time. New team tools and execution remain disabled.
 2. Prepare runs after a Raft barrier and checks every configured member. It commits
    a unique transition ID, expected epoch, target and membership fingerprint.
@@ -81,7 +83,21 @@ Activation creates the bucket and backfills missing vectors in the same transact
 as the contract and replay watermark. A failed backfill rolls back activation.
 The one-shot marker prevents later scans; Dream can also finish backfill for an
 already-contract-3 historical directory. Contract-2 format metadata and snapshot
-bytes are preserved while 3 is inactive. Contracts advance linearly, 1 → 2 → 3.
+bytes are preserved while 3 is inactive.
+
+Contract 4 (`lobslaw-data-v4-watch`) adds `AgentCommitment.watch` (field 14), the
+state a change-only watch keeps between checks. It needs no bucket: the state
+lives on the commitment record, and the 3 → 4 activation and migration step only
+record the new format. The field walker that gates contract-2 execution metadata
+also gates it: a proposal or archive import that sets the field is refused before
+proposal below 4, and a forwarded or raw command that reaches apply anyway halts
+the replica rather than applying it, the same exposure contract 2 accepted for
+imports. Below 4,
+`watch_create` refuses, the watch tools are hidden from discovery but stay
+registered and seeded in policy, and an `agent:watch` commitment re-arms without
+writing state until the contract activates. Contract-3 format metadata and
+snapshot bytes are preserved while 4 is inactive. Contracts advance linearly,
+1 → 2 → 3 → 4.
 
 ## Validation
 
@@ -114,6 +130,7 @@ actual binary pairs against the candidate:
 | `246a8e7d68f71d5e7138eb262a205cceeb51f3e0` | 1 | `TestRollingMixedBinaries` / `LOBSLAW_ROLLING_BASELINE` |
 | `5576af6fb9cf7f42259e76b0c19def24d53dd26f` | 1, 2, before automatic readiness | `TestRollingAutomaticUpgrade` / `LOBSLAW_AUTOMATIC_BASELINE` |
 | `710748aaa6dbf67d2aa3687b20e35668506b5be5` | 1, 2 | `TestRollingEmbeddingOutbox`, `TestRollingAutomaticOutboxUpgrade` / `LOBSLAW_OUTBOX_BASELINE` |
+| `19189b472c8e2812582f2d75f6322654304ce4fb` | 1, 2, 3 | `TestRollingWatchState`, `TestRollingAutomaticWatchUpgrade` / `LOBSLAW_WATCH_BASELINE` |
 
 The contract-2 pair covers old-follower snapshot catch-up, refused outbox writes,
 old-member activation refusal, preparation/restart, activation backfill and drain,
@@ -125,6 +142,16 @@ restricted sandboxes before compatibility is claimed.
 ```sh
 # Compile commit 710748a as /tmp/lobslaw-contract-2.test, then run in the candidate:
 LOBSLAW_OUTBOX_BASELINE=/tmp/lobslaw-contract-2.test go test -race -count=1 -run '^TestRolling(EmbeddingOutbox|AutomaticOutboxUpgrade)$' ./internal/memory
+```
+
+The contract-3 pair runs the same sequence for 3 → 4: a contract-3 follower
+installs the candidate's contract-3 snapshot, a commitment carrying watch state is
+refused until activation and accepted after it, and the contract-3 binary refuses
+the activated directory without changing it.
+
+```sh
+# Compile commit 19189b4 as /tmp/lobslaw-contract-3.test, then run in the candidate:
+LOBSLAW_WATCH_BASELINE=/tmp/lobslaw-contract-3.test go test -race -count=1 -run '^TestRolling(WatchState|AutomaticWatchUpgrade)$' ./internal/memory
 ```
 
 Future compatibility claims must add an actual binary pair and the corresponding
@@ -174,7 +201,7 @@ flowchart LR
   C --> P[Bounded peer probes]
   C --> F[Leadership generation fence]
   F --> R[Raft log]
-  R --> S[Deterministic contract state machine: 1 to 2 to 3]
+  R --> S[Deterministic contract state machine: 1 to 2 to 3 to 4]
   S --> B[Atomic storage adapter: schema, backfill and watermark]
 ```
 
@@ -194,7 +221,7 @@ stateDiagram-v2
 ## Automatic transition eligibility
 
 Automatic eligibility is an explicit reviewed catalogue, separate from the readable
-contract set. The reviewed edges are 1 → 2 and 2 → 3; a cluster on 1 completes
+contract set. The reviewed edges are 1 → 2, 2 → 3 and 3 → 4; a cluster on 1 completes
 them in order. Upgrade status advertises
 `automatic_targets` and `automatic_ready`; missing fields from older binaries mean
 not ready. The node lifecycle supplies readiness only after startup, outside restore
@@ -223,8 +250,8 @@ measured against the plan watermark so the audit record itself cannot continuall
 move the target ahead of followers.
 
 The controller reuses upgrade audit admission/outcome records with actor
-`cluster:<node-id>` and code-defined authority `automatic-contract-1-to-2` or
-`automatic-contract-2-to-3`, matching the selected edge. It cannot
+`cluster:<node-id>` and code-defined authority `automatic-contract-1-to-2`,
+`automatic-contract-2-to-3` or `automatic-contract-3-to-4`, matching the selected edge. It cannot
 be invoked through an RPC or tool, supplies no operator certificate, and changes
 only the reviewed transition selected from current durable state. An admission
 failure blocks mutation. A failed response or outcome audit is followed by a fresh

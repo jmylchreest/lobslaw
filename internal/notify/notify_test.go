@@ -255,3 +255,110 @@ func TestSendRejectsEmptyUserOrBody(t *testing.T) {
 		t.Error("empty body should error")
 	}
 }
+
+// Reachable answers what Send would do, so a caller can refuse work whose result could never be delivered.
+func TestReachableFollowsSendRoutingWithoutDelivering(t *testing.T) {
+	t.Parallel()
+	prefs := &stubPrefs{records: map[string]*lobslawv1.UserPreferences{
+		"bound":   {UserId: "bound", Channels: []*lobslawv1.UserChannelAddress{{Type: "telegram", Address: "111"}}},
+		"unbound": {UserId: "unbound"},
+	}}
+	tg := &fakeSink{channelType: "telegram"}
+	svc := NewService(prefs, nil)
+	_ = svc.RegisterSink(tg)
+
+	for _, test := range []struct {
+		name      string
+		n         Notification
+		reachable bool
+	}{
+		{"bound user, no originator", Notification{UserID: "bound"}, true},
+		{"unbound user, no originator", Notification{UserID: "unbound"}, false},
+		{"originator with a sink and chat id", Notification{UserID: "unbound", OriginatorChannel: "telegram", OriginatorID: "222"}, true},
+		{"originator with no sink", Notification{UserID: "bound", OriginatorChannel: "console", OriginatorID: "alice"}, false},
+		{"unknown user", Notification{UserID: "ghost"}, false},
+	} {
+		err := svc.Reachable(context.Background(), test.n)
+		if (err == nil) != test.reachable {
+			t.Errorf("%s: Reachable = %v, want reachable %v", test.name, err, test.reachable)
+		}
+		test.n.Body = "probe"
+		if sent := svc.Send(context.Background(), test.n); (sent == nil) != test.reachable {
+			t.Errorf("%s: Send = %v disagrees with Reachable", test.name, sent)
+		}
+	}
+	if got := len(tg.calls()); got != 2 {
+		t.Errorf("%d deliveries; Reachable must not deliver, so only the two reachable Sends should", got)
+	}
+}
+
+type inboundSink struct{ fakeSink }
+
+func (*inboundSink) InboundOnly() bool { return true }
+
+// A turn that arrived over REST cannot be answered later on REST; the user's bound channels are where it goes.
+func TestInboundOnlyOriginatorFallsBackToBoundChannels(t *testing.T) {
+	t.Parallel()
+	prefs := &stubPrefs{records: map[string]*lobslawv1.UserPreferences{
+		"bound":   {UserId: "bound", Channels: []*lobslawv1.UserChannelAddress{{Type: "telegram", Address: "111"}, {Type: "rest", Address: "x"}}},
+		"unbound": {UserId: "unbound", Channels: []*lobslawv1.UserChannelAddress{{Type: "rest", Address: "x"}}},
+	}}
+	tg, rest := &fakeSink{channelType: "telegram"}, &inboundSink{fakeSink{channelType: "rest"}}
+	svc := NewService(prefs, nil)
+	_ = svc.RegisterSink(tg)
+	_ = svc.RegisterSink(rest)
+
+	// Without the opt-in the originator is answered as before, so a model-chosen recipient rings nothing new.
+	plain := Notification{UserID: "bound", Body: "hello", OriginatorChannel: "rest", OriginatorID: "console-7"}
+	if err := svc.Reachable(context.Background(), plain); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Send(context.Background(), plain); err != nil {
+		t.Fatal(err)
+	}
+	if len(tg.calls()) != 0 || len(rest.calls()) != 1 || rest.calls()[0].address != "x" {
+		t.Fatalf("without FallbackToBound: telegram %+v, rest %+v; want only the originator", tg.calls(), rest.calls())
+	}
+	rest.delivered = nil
+
+	fromREST := Notification{UserID: "bound", Body: "fare dropped", OriginatorChannel: "rest", OriginatorID: "console-7", FallbackToBound: true}
+	if err := svc.Reachable(context.Background(), fromREST); err != nil {
+		t.Fatalf("a REST user with a bound Telegram chat is unreachable: %v", err)
+	}
+	if err := svc.Send(context.Background(), fromREST); err != nil {
+		t.Fatal(err)
+	}
+	if got := tg.calls(); len(got) != 1 || got[0].address != "111" || len(rest.calls()) != 0 {
+		t.Errorf("delivered telegram %+v, rest %+v; want only the bound Telegram chat", got, rest.calls())
+	}
+
+	fromREST.UserID = "unbound"
+	if err := svc.Reachable(context.Background(), fromREST); !errors.Is(err, ErrUserUnbound) {
+		t.Errorf("a REST user bound to nothing that dials out: Reachable = %v", err)
+	}
+	if err := svc.Send(context.Background(), fromREST); !errors.Is(err, ErrUserUnbound) || len(rest.calls()) != 0 {
+		t.Errorf("Send = %v, rest deliveries %d; want unbound and nothing attempted on REST", err, len(rest.calls()))
+	}
+}
+
+func TestFallbackUsesBoundChannelsWhenOriginatorUnavailable(t *testing.T) {
+	t.Parallel()
+	svc := NewService(&stubPrefs{records: map[string]*lobslawv1.UserPreferences{
+		"alice": {UserId: "alice", Channels: []*lobslawv1.UserChannelAddress{{Type: "callback", Address: "https://example.com/notify"}}},
+	}}, nil)
+	callback := &fakeSink{channelType: "callback"}
+	if err := svc.RegisterSink(callback); err != nil {
+		t.Fatal(err)
+	}
+	n := Notification{UserID: "alice", Body: "fare changed", OriginatorChannel: "slack", OriginatorID: "chat", FallbackToBound: true}
+	if err := svc.Reachable(t.Context(), n); err != nil {
+		t.Fatalf("bound callback was unreachable without the originator sink: %v", err)
+	}
+	if err := svc.Send(t.Context(), n); err != nil || len(callback.calls()) != 1 {
+		t.Fatalf("bound callback did not receive the update: %v calls=%v", err, callback.calls())
+	}
+	n.FallbackToBound = false
+	if err := svc.Reachable(t.Context(), n); err == nil {
+		t.Fatal("ordinary originator delivery gained broadcast authority")
+	}
+}

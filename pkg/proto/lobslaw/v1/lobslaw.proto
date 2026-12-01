@@ -1057,6 +1057,31 @@ message AgentCommitment {
   string owner = 12;
   // revision — see ScheduledTaskRecord.revision.
   uint64 revision = 13;
+  // watch is an agent:watch commitment's memory between checks; only its handler writes it.
+  WatchState watch = 14;
+}
+
+// WatchState decides whether a watch speaks, so it is kept apart from the model-written params.
+message WatchState {
+  // digest is the sha256 of the last accepted observation.
+  string digest = 1;
+  // observation is the canonical state string replayed into the next probe.
+  string observation = 2;
+  google.protobuf.Timestamp last_checked = 3;
+  google.protobuf.Timestamp last_changed = 4;
+  uint32 unchanged_runs = 5;
+  uint32 failed_runs = 6;
+  // interval is the current gap between checks, after backoff.
+  google.protobuf.Duration interval = 7;
+  google.protobuf.Duration base_interval = 8;
+  google.protobuf.Timestamp expires_at = 9;
+  uint32 max_failures = 10;
+  // stopped_reason is set when the watch ends: "expired", "suspended" or "invalid".
+  string stopped_reason = 11;
+  // stop_attempts retains delivery failures so an outage cannot silently end the watch.
+  uint32 stop_attempts = 12;
+  // last_failure is the redacted reason the most recent check failed.
+  string last_failure = 13;
 }
 
 message ScheduledTaskRecord {

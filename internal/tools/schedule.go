@@ -80,7 +80,9 @@ func ScheduleToolDefs() []*types.ToolDef {
 				"required": ["name", "when", "prompt"],
 				"additionalProperties": false
 			}`),
-			RiskTier: types.RiskReversible,
+			// A watch is what "tell me when X changes" wants: it remembers the last value.
+			RecommendTools: []string{"watch_create"},
+			RiskTier:       types.RiskReversible,
 		},
 		{
 			Name: "schedule_update", Path: compute.BuiltinScheme + "schedule_update",

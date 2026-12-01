@@ -158,19 +158,8 @@ func newCommitmentCreateHandler(raft memoryRaftApplier) compute.BuiltinFunc {
 			CreatedFor: userID,
 			Owner:      identityOwner(ctx),
 		}
-		entry := &lobslawv1.LogEntry{
-			Op: lobslawv1.LogOp_LOG_OP_PUT,
-			Id: id,
-			Payload: &lobslawv1.LogEntry_Commitment{
-				Commitment: c,
-			},
-		}
-		data, err := proto.Marshal(entry)
-		if err != nil {
-			return nil, 1, fmt.Errorf("commitment_create: marshal: %w", err)
-		}
-		if _, err := raft.Apply(data, writeApplyTimeout); err != nil {
-			return nil, 1, fmt.Errorf("commitment_create: raft apply: %w", err)
+		if err := proposeCommitment(raft, lobslawv1.LogOp_LOG_OP_PUT, c); err != nil {
+			return nil, 1, fmt.Errorf("commitment_create: %w", err)
 		}
 		out, _ := json.Marshal(map[string]any{
 			"id":     id,
@@ -261,19 +250,8 @@ func newCommitmentCancelHandler(store *memory.Store, raft memoryRaftApplier) com
 		if !ok {
 			return nil, 2, errors.New("commitment_cancel: no pending commitment with that id")
 		}
-		entry := &lobslawv1.LogEntry{
-			Op: lobslawv1.LogOp_LOG_OP_DELETE,
-			Id: id,
-			Payload: &lobslawv1.LogEntry_Commitment{
-				Commitment: &lobslawv1.AgentCommitment{Id: id},
-			},
-		}
-		data, err := proto.Marshal(entry)
-		if err != nil {
-			return nil, 1, fmt.Errorf("commitment_cancel: marshal: %w", err)
-		}
-		if _, err := raft.Apply(data, writeApplyTimeout); err != nil {
-			return nil, 1, fmt.Errorf("commitment_cancel: raft apply: %w", err)
+		if err := proposeCommitment(raft, lobslawv1.LogOp_LOG_OP_DELETE, &lobslawv1.AgentCommitment{Id: id}); err != nil {
+			return nil, 1, fmt.Errorf("commitment_cancel: %w", err)
 		}
 		out, _ := json.Marshal(map[string]any{"id": id, "cancelled": true})
 		return out, 0, nil
@@ -362,16 +340,45 @@ func commitmentActionable(ctx context.Context, store *memory.Store, id string) (
 	if store == nil {
 		return true, nil
 	}
+	c, err := ownedCommitment(ctx, store, id)
+	return c != nil, err
+}
+
+// ownedCommitment loads a commitment this turn owns; nil when it is missing or someone else's.
+func ownedCommitment(ctx context.Context, store *memory.Store, id string) (*lobslawv1.AgentCommitment, error) {
 	raw, err := store.Get(memory.BucketCommitments, id)
 	if err != nil {
 		if memory.IsNotFound(err) {
-			return false, nil
+			return nil, nil
 		}
-		return false, err
+		return nil, err
 	}
 	var c lobslawv1.AgentCommitment
 	if err := proto.Unmarshal(raw, &c); err != nil {
-		return false, fmt.Errorf("unmarshal commitment %q: %w", id, err)
+		return nil, fmt.Errorf("unmarshal commitment %q: %w", id, err)
 	}
-	return ownedByCaller(ctx, c.Owner), nil
+	if !ownedByCaller(ctx, c.Owner) {
+		return nil, nil
+	}
+	return &c, nil
+}
+
+// proposeCommitment writes a commitment PUT or DELETE through raft.
+func proposeCommitment(raft memoryRaftApplier, op lobslawv1.LogOp, c *lobslawv1.AgentCommitment) error {
+	data, err := proto.Marshal(&lobslawv1.LogEntry{
+		Op:      op,
+		Id:      c.Id,
+		Payload: &lobslawv1.LogEntry_Commitment{Commitment: c},
+	})
+	if err != nil {
+		return fmt.Errorf("marshal: %w", err)
+	}
+	resp, err := raft.Apply(data, writeApplyTimeout)
+	if err != nil {
+		return fmt.Errorf("raft apply: %w", err)
+	}
+	if ferr, ok := resp.(error); ok && ferr != nil {
+		return fmt.Errorf("raft apply: %w", ferr)
+	}
+	return nil
 }

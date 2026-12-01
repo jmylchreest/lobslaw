@@ -21,6 +21,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/soul"
 	"github.com/jmylchreest/lobslaw/internal/trace"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/internal/watch"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	"github.com/jmylchreest/lobslaw/pkg/textutil"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -668,7 +669,7 @@ func (a *Agent) fillDefaults(ctx context.Context, req *ProcessMessageRequest) er
 		// the existing embedding service.
 		req.Tools = a.cfg.Registry.LLMTools()
 	}
-	req.Tools = visibleTaskTools(ctx, *req)
+	req.Tools = a.visibleTaskTools(ctx, *req)
 	guidance := botGuidance(req.Bot)
 	if req.SystemPrompt == "" && (a.cfg.Soul != nil || a.cfg.SoulSnapshot != nil || a.cfg.SoulSnapshotFor != nil) {
 		var config *types.SoulConfig
@@ -755,7 +756,7 @@ func (a *Agent) recallContext(ctx context.Context, req *ProcessMessageRequest) {
 	// the request, is the wrong place for them. seedMessages puts them
 	// in a user-role message, which is the position promptgen's
 	// deliberate no-escaping decision reasoned about.
-	if a.cfg.ContextEngine != nil && !req.Bot.IsSpecialist() && !isolatedTask(ctx, *req) {
+	if a.cfg.ContextEngine != nil && !req.Bot.IsSpecialist() && !isolatedTask(ctx, *req) && !watch.Probing(ctx) {
 		assembly := a.cfg.ContextEngine.Assemble(ctx, req.Message)
 		if rendered := assembly.Rendered(); rendered != "" {
 			req.RecalledContext = rendered
@@ -1973,7 +1974,7 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 		return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Args: tc.Arguments, Error: "budget exceeded", budgetPending: true, prepared: prepared},
 			&pendingConfirmation{Reason: fmt.Sprintf("budget exceeded on %s", dec.ExceededOn)}, nil
 	}
-	if reason := taskToolRestriction(ctx, req, tc.Name); reason != "" {
+	if reason := a.taskToolRestriction(ctx, req, tc.Name); reason != "" {
 		return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Args: tc.Arguments, Error: reason}, nil, nil
 	}
 	budgetDec := req.Budget.RecordToolCall()

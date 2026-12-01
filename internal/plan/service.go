@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/watch"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -33,9 +35,15 @@ const DefaultWindow = 24 * time.Hour
 type Service struct {
 	lobslawv1.UnimplementedPlanServiceServer
 
-	raft         raftApplier
-	store        *memory.Store
-	applyTimeout time.Duration
+	raft           raftApplier
+	store          *memory.Store
+	applyTimeout   time.Duration
+	watchReachable func(context.Context, string, string, string) error
+}
+
+// SetWatchReachable prevents paid probes when no delivery route exists.
+func (s *Service) SetWatchReachable(check func(context.Context, string, string, string) error) {
+	s.watchReachable = check
 }
 
 // raftApplier is the subset of *memory.RaftNode the service needs.
@@ -93,7 +101,7 @@ func (s *Service) GetPlan(_ context.Context, req *lobslawv1.GetPlanRequest) (*lo
 // id (random 32 hex), status (pending if unset), and sanitises
 // out any caller-supplied claim fields — claim state is scheduler-
 // internal and must only transition through LOG_OP_CLAIM.
-func (s *Service) AddCommitment(_ context.Context, req *lobslawv1.AddCommitmentRequest) (*lobslawv1.AddCommitmentResponse, error) {
+func (s *Service) AddCommitment(ctx context.Context, req *lobslawv1.AddCommitmentRequest) (*lobslawv1.AddCommitmentResponse, error) {
 	if req == nil || req.Commitment == nil {
 		return nil, status.Error(codes.InvalidArgument, "commitment is required")
 	}
@@ -114,6 +122,22 @@ func (s *Service) AddCommitment(_ context.Context, req *lobslawv1.AddCommitmentR
 	// Sanitise claim fields — they're scheduler-owned.
 	c.ClaimedBy = ""
 	c.ClaimExpiresAt = nil
+	// Watch state decides whether a watch speaks; only its handler writes it.
+	c.Watch = nil
+	if c.HandlerRef == watch.HandlerRef {
+		if !s.store.WatchStateActive() {
+			return nil, status.Error(codes.FailedPrecondition, watch.ErrDormant.Error())
+		}
+		if strings.TrimSpace(c.Owner) == "" {
+			return nil, status.Error(codes.InvalidArgument, "a watch needs an identified owner")
+		}
+		if s.watchReachable == nil {
+			return nil, status.Error(codes.FailedPrecondition, watch.ErrUnreachable.Error())
+		}
+		if err := s.watchReachable(ctx, c.CreatedFor, c.Params[watch.ParamChannel], c.Params[watch.ParamChatID]); err != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "%s: %v", watch.ErrUnreachable, err)
+		}
+	}
 
 	entry := &lobslawv1.LogEntry{
 		Op:      lobslawv1.LogOp_LOG_OP_PUT,

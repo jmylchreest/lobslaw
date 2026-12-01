@@ -108,11 +108,13 @@ func (s *Store) applyUpgrade(c *pb.UpgradeCommand, index uint64) error {
 }
 
 // Feature branches extend this transaction with their actual schema migration.
+// Contract 4 adds no bucket: it only admits AgentCommitment.watch.
 func activateContract(tx *bolt.Tx, target uint32) error {
 	if target == 1 {
 		return nil
 	}
-	if target != 2 && target != 3 {
+	protocol := dataformat.StateProtocol(int(target))
+	if protocol == "" {
 		return fmt.Errorf("unsupported contract %d", target)
 	}
 	for _, name := range teamBuckets {
@@ -120,13 +122,12 @@ func activateContract(tx *bolt.Tx, target uint32) error {
 			return err
 		}
 	}
-	if target == 3 {
+	if target >= contractEmbedOutbox {
 		if _, err := tx.CreateBucketIfNotExists([]byte(BucketEmbedOutbox)); err != nil {
 			return err
 		}
-		return writeStateFormat(tx, StateFormat{Version: 3, Protocol: dataformat.ClusterProtocol})
 	}
-	return writeStateFormat(tx, StateFormat{Version: 2, Protocol: dataformat.TeamsStateProtocol})
+	return writeStateFormat(tx, StateFormat{Version: int(target), Protocol: protocol})
 }
 
 // validateContractEntry runs before proposal as well as on every replica. Feature
@@ -135,35 +136,50 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 	if err := validateLogEntrySupport(entry); err != nil {
 		return err
 	}
-	if _, ok := entry.Payload.(*pb.LogEntry_EmbedOutboxUpdate); ok && state.Active < 3 {
+	if _, ok := entry.Payload.(*pb.LogEntry_EmbedOutboxUpdate); ok && state.Active < contractEmbedOutbox {
 		return errors.New("embedding outbox requires active data contract 3")
 	}
-	if state.Active >= 2 {
+	if state.Active >= contractWatchState {
 		return nil
 	}
-	if usesContract2Fields(entry.ProtoReflect()) {
-		return fmt.Errorf("task/bot execution metadata requires active data contract 2")
+	if c := fieldAbove(entry.ProtoReflect(), state.Active); c != 0 {
+		return fmt.Errorf("%s requires active data contract %d", contractFeatures[c], c)
 	}
 	switch p := entry.Payload.(type) {
 	case *pb.LogEntry_Bot, *pb.LogEntry_Group, *pb.LogEntry_BotInbox, *pb.LogEntry_TaskAdmission:
-		return fmt.Errorf("team records require active data contract 2")
+		if state.Active < contractTeams {
+			return fmt.Errorf("team records require active data contract 2")
+		}
 	case *pb.LogEntry_ArchiveBatch:
 		for _, record := range p.ArchiveBatch.Records {
-			if record.Kind == "session-messages" {
-				var message pb.SessionMessage
-				if err := proto.Unmarshal(record.Payload, &message); err != nil {
-					return err
-				}
-				if message.BudgetPending {
-					return fmt.Errorf("budget checkpoint import requires active data contract 2")
-				}
-			}
-			if record.Kind == "bots" || record.Kind == "groups" || record.Kind == "inbox" {
+			if state.Active < contractTeams && (record.Kind == "bots" || record.Kind == "groups" || record.Kind == "inbox") {
 				return fmt.Errorf("team archive import requires active data contract 2")
+			}
+			if c := archiveRecordAbove(record, state.Active); c != 0 {
+				return fmt.Errorf("%s import requires active data contract %d", contractFeatures[c], c)
 			}
 		}
 	}
 	return nil
+}
+
+// archiveRecordAbove walks an imported payload: a gated one halts a replica at apply, as contract 2's do; an unreadable one stays the import's own error.
+func archiveRecordAbove(record *pb.ArchiveMutation, active uint32) uint32 {
+	kind, err := findArchiveKind(record.Kind)
+	if err != nil || record.Delete {
+		return 0
+	}
+	msg := proto.Clone(kind.message)
+	if proto.Unmarshal(record.Payload, msg) != nil {
+		return 0
+	}
+	return fieldAbove(msg.ProtoReflect(), active)
+}
+
+// WatchStateActive reads the replicated contract before anything writes watch state.
+func (s *Store) WatchStateActive() bool {
+	state, err := s.ContractState()
+	return err == nil && state.Active >= contractWatchState
 }
 
 // EmbeddingOutboxActive reads the replicated contract for immediate indexing.

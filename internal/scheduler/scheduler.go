@@ -236,6 +236,9 @@ func (s *Scheduler) Notify() {
 // Handlers returns the registry so callers can register + list.
 func (s *Scheduler) Handlers() *HandlerRegistry { return s.handlers }
 
+// ClaimTTL is the effective claim lease, so a handler can finish inside it.
+func (s *Scheduler) ClaimTTL() time.Duration { return s.cfg.ClaimTTL }
+
 // Run is the main loop. Blocks until ctx is cancelled. Safe to call
 // once per Scheduler; a second call returns immediately.
 func (s *Scheduler) Run(ctx context.Context) error {
@@ -938,6 +941,8 @@ func (s *Scheduler) runCommitmentHandler(ctx context.Context, c *lobslawv1.Agent
 // anywhere in here, the claim TTL expires and another node re-runs
 // the handler against the same still-pending commitment, which is
 // exactly the recovery the default ordering cannot offer.
+//
+// The record is written as the handler left it, which is how a watch carries c.Watch between runs.
 func (s *Scheduler) runIdempotentCommitment(ctx context.Context, handler CommitmentHandler, c *lobslawv1.AgentCommitment) {
 	err := handler(ctx, c)
 

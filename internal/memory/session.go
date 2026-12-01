@@ -644,6 +644,7 @@ const (
 const (
 	ScheduledTaskTurnPrefix = "task-"
 	CommitmentTurnPrefix    = "commitment-"
+	WatchTurnPrefix         = "watch-"
 )
 
 // SearchTranscripts finds conversations containing the query's terms.
@@ -831,7 +832,7 @@ func (m *messageScanEntry) decode(b []byte) error {
 }
 
 // scheduledTurnPrefixes are the scheduler's turn-id prefixes, converted once.
-var scheduledTurnPrefixes = [][]byte{[]byte(ScheduledTaskTurnPrefix), []byte(CommitmentTurnPrefix)}
+var scheduledTurnPrefixes = [][]byte{[]byte(ScheduledTaskTurnPrefix), []byte(CommitmentTurnPrefix), []byte(WatchTurnPrefix)}
 
 // scheduled reports a message from a turn the scheduler started rather than a person.
 func (m *messageScanEntry) scheduled() bool {

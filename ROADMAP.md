@@ -81,7 +81,7 @@ Status is the tree as of 2026-11-28 (see [Status drift](#status-drift) for detai
 | **R35** | [What the sandbox actually enforces](#r35--what-the-sandbox-actually-enforces) | 🟨 | 🔴 P0 | M | — |
 | **R36** | [The agent cannot say what it can do](#r36--the-agent-cannot-say-what-it-can-do) | 🟨 | 🟠 P1 | S | — |
 | **R37** | [A queue mode that reads the messages](#r37--a-queue-mode-that-reads-the-messages) | 🟨 | 🟡 P2 | M | — |
-| **R38** | [A watch that only speaks when something changed](#r38--a-watch-that-only-speaks-when-something-changed) | ⬜ | 🟠 P1 | M | — |
+| **R38** | [A watch that only speaks when something changed](#r38--a-watch-that-only-speaks-when-something-changed) | ✅ | 🟠 P1 | M | — |
 | **R39** | [A commitment that closes](#r39--a-commitment-that-closes) | ⬜ | 🟠 P1 | M | — |
 | **R40** | [An edit is not a new message](#r40--an-edit-is-not-a-new-message) | ✅ | 🟠 P1 | M | — |
 | **R41** | [A voice note deserves a voice note](#r41--a-voice-note-deserves-a-voice-note) | ⬜ | 🟡 P2 | M | — |
@@ -5304,7 +5304,16 @@ early with no resolver, so the judge is never called. Any measurement has to sta
 
 ## R38 — a watch that only speaks when something changed
 
-⬜ **Not started.** 🟠 P1.
+✅ **Done (2026-11-30).** 🟠 P1. `internal/watch` plus `watch_create` / `watch_list` / `watch_cancel` /
+`watch_report`; the mechanics are in [SCHEDULER.md](/dev/SCHEDULER). Three choices the text below
+left open: the first report is announced (it is the baseline, and a threshold already met must not
+stay silent), `max_failures` is a per-watch parameter clamped to 1–20, and `stopped_reason` /
+`max_failures` were added to `WatchState` so `watch_list` can say why a watch ended. `WatchState`
+is gated by data contract 4 (`lobslaw-data-v4-watch`): below it the tools are dormant and the
+field is refused at proposal and apply (`TestWatchStateProposalAndApplyGates`,
+`TestRollingWatchState`). A probe runs on a strict allow-list (`watch_report`, `fetch_url`,
+`web_search`, `current_time`); follow-up: declare `Effects` on every builtin, plus a read-only
+declaration for MCP tools, so the allow-list can widen on that data and be shared with R16/R33c.
 
 ### Problem
 
@@ -5403,18 +5412,22 @@ you still watching that?" comes from the record rather than from a guess.
 
 ### Acceptance
 
-- [ ] An unchanged probe sends nothing and widens the interval; a changed one sends once and resets
-      it to base.
-- [ ] The same change observed twice in a row sends one message.
-- [ ] A probe that never calls `watch_report` counts as a failure, not as unchanged, and leaves the
-      stored observation untouched.
-- [ ] `max_failures` consecutive failures suspend the watch with one message naming the reason.
-- [ ] Expiry sends a message. Nothing in this feature ends in silence, and a test asserts it.
-- [ ] The previous observation appears verbatim in the next probe's prompt.
-- [ ] Two nodes with the same watch due fire it once — the existing claim CAS covers this, and the
-      test names it rather than assuming it.
-- [ ] A node restart mid-watch resumes from the stored state, not from a blank one.
-- [ ] `watch_list` shows last observation, last change and next check.
+- [x] An unchanged probe sends nothing and widens the interval; a changed one sends once and resets
+      it to base. (`TestUnchangedProbeIsSilentAndWidensChangeResets`)
+- [x] The same change observed twice in a row sends one message. (`TestSameChangeObservedTwiceSendsOneMessage`)
+- [x] A probe that never calls `watch_report` counts as a failure, not as unchanged, and leaves the
+      stored observation untouched. (`TestMissingReportIsAFailureNotUnchanged`,
+      `TestWatchProbeRunsThroughTheRealAgentLoop`)
+- [x] `max_failures` consecutive failures suspend the watch with one message naming the reason.
+      (`TestConsecutiveFailuresSuspendWithOneMessage`)
+- [x] Expiry sends a message. Nothing in this feature ends in silence, and a test asserts it.
+      (`TestExpirySendsAMessage`, `TestEveryEndOfAWatchSendsAMessage`)
+- [x] The previous observation appears verbatim in the next probe's prompt. (`TestPreviousObservationIsReplayedVerbatim`)
+- [x] Two nodes with the same watch due fire it once — the existing claim CAS covers this, and the
+      test names it rather than assuming it. (`TestWatchFiresOnceAcrossTwoNodes`)
+- [x] A node restart mid-watch resumes from the stored state, not from a blank one.
+      (`TestWatchResumesFromStoredStateAfterRestart`)
+- [x] `watch_list` shows last observation, last change and next check. (`TestWatchListShowsObservationChangeAndNextCheck`)
 
 ---
 
