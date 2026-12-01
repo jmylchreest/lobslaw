@@ -338,6 +338,11 @@ Fields:
 
 At startup, `mcp.Loader.Start` walks the plugins root for `.mcp.json` files, spawns each enabled server, handshakes via `initialize`, calls `tools/list`, and catalogues the advertised tools. Same `compute.SkillDispatcher` contract the skill invoker satisfies — the agent's `runToolCall` treats MCP tools and local skills interchangeably.
 
+Connection, initialisation and tool discovery share a 30-second deadline
+(`serverConnectTimeout`), separate from installation and the long-lived SSE stream.
+A timeout logs an unavailable server and boot continues; runtime additions and
+reconnects use the same deadline. The loader mutex is released during connection.
+
 Tool name collisions across servers: the first server wins; subsequent servers advertising the same tool name log a warn and are skipped. Deterministic because `DiscoverManifests` sorts by plugin directory.
 
 The loader owns server lifetimes, including servers added by `mcp_add`: ending
@@ -375,8 +380,8 @@ so they cannot disagree. The scheme check exists because the ACL is
 host-only: a same-host move to `http://` would pass it and carry our
 headers in clear.
 
-Remote tool descriptions, and the `description` and `title` strings of
-every schema object in their input schemas, go through
+Remote tool descriptions, and the `description`, `title`, `$comment` and
+string-valued `deprecated` fields of every schema object in their input schemas, go through
 `promptgen.WrapContext` as `TrustUntrusted`, the same wrapping tool
 output and recalled memory get (`internal/mcp/untrusted.go`). This is done
 once, when the server's tools are registered. The wrap covers prose only:
@@ -387,6 +392,14 @@ are names, so a property called `default` or `description` is still
 walked as a schema. The walk is bounded by `remoteSchemaMaxDepth`; a
 deeper schema withholds the tool at registration, so it is not listed,
 counted or callable.
+
+- `$comment`, `description` and `title` are free prose, so their strings are wrapped.
+- `deprecated` normally takes a boolean; a non-standard message string is wrapped too.
+- `readOnly` and `writeOnly` are boolean flags, so neither carries prose to wrap.
+- `examples` are literal argument data, including strings, so wrapping would change calls.
+- `default` is literal argument data, including strings, so wrapping would change calls.
+- `enum` and `const` constrain literal values, so their strings stay verbatim.
+- `type`, `format`, `pattern`, references and identifiers are schema syntax, so stay verbatim.
 
 A hosted server's url often carries its key in the path or query, so
 nothing that reaches the model or the logs carries one: `mcp_list` shows

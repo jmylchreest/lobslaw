@@ -5,6 +5,7 @@ import (
 )
 
 const (
+	serverConnectTimeout     time.Duration = 30 * time.Second
 	stdioWaitDelay           time.Duration = time.Second
 	stdioShutdownTimeout     time.Duration = time.Second
 	sseFrameQueueCapacity    int           = 16

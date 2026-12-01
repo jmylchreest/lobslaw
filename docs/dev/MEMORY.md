@@ -291,7 +291,7 @@ combine without calibration. `strategy` reports what contributed:
 When the query cannot be embedded or the vector search fails, the result
 is the lexical list already scanned, reported as `substring_fallback`
 with `embedding_failed`. A result's `score` remains its cosine, when it
-has one.
+has one. With zero hits, `strategy` is `none`, including when embedding failed.
 
 **Decay.** One function, `memory.RecencyWeight`, serves recall,
 `memory_search` and transcript search. `EpisodicRecency` exempts
@@ -314,6 +314,8 @@ only when nothing else qualifies. Passive recall also applies MMR's
 graded novelty (λ = 0.7), since every candidate there has a vector.
 `memory_search` does not: lexical-only hits have no vector, so graded
 similarity would only ever penalise the semantic ones.
+Near-duplicate demotion also requires a vector, so lexical-only recall
+can still surface near-identical records.
 
 **Filters come first.** Audience, tag, quarantine and the R20e floor
 are applied by the strategies before ranking. Every stage only reorders
