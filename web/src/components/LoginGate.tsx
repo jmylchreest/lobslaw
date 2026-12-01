@@ -74,18 +74,15 @@ function SignIn({ onIn, error, onClearError }: {
   }
 
   return (
-    <div className="login">
+    <div className="hb hb-signin login">
       <section className="login-card" aria-labelledby="login-title">
         <div className="login-brand">
-          <img src="/logo-64.png" width={48} height={48} alt="" />
-          <div>
-            <div className="login-name">lobslaw</div>
-            <div className="login-kicker">Your agent console</div>
-          </div>
+          <img src="/hob/wordmark-hob.webp" width={74} alt="Hob" />
+          <div className="login-kicker">The Hearth</div>
         </div>
         <div className="login-intro">
           <h1 id="login-title">Welcome back</h1>
-          <p className="sub">Sign in to this node to pick up with your agents.</p>
+          <p className="sub">Sign in to pick up where you left off with your hobs.</p>
         </div>
 
         <form className="login-form" aria-busy={busy} onSubmit={(e) => {
@@ -107,7 +104,7 @@ function SignIn({ onIn, error, onClearError }: {
               value={code}
               onChange={(e) => setCode(e.target.value)}
             />
-            <div className="hint" id="code-hint">Enter the six-digit code from your assistant. It works once.</div>
+            <div className="hint" id="code-hint">Enter your six-digit sign-in code. It works once.</div>
           </div>
           <button
             className="btn primary login-wide"
@@ -121,7 +118,7 @@ function SignIn({ onIn, error, onClearError }: {
         <details className="login-help">
           <summary>Need a code?</summary>
           <div className="hint">
-            Ask your assistant for a console sign-in code, or use your enrolled JWT with the CLI:
+            Ask your workshop operator for a sign-in code, or generate one using the CLI:
             <pre className="login-cmd">lobslaw login --config /path/to/config.toml</pre>
             Set <code>LOBSLAW_LOGIN_TOKEN</code> before running this command, then enter the code it prints.
           </div>

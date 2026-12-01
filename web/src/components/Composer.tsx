@@ -1,10 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { FilePreview, useUploads } from "./Uploads";
 import { formatFileSize, type MessageFile } from "../uploads";
 
-export function Composer({ conversation, draft, onChange, onSend, busy, onStop, disabled, placeholder = "Message your assistant…" }: {
+export function Composer({ conversation, draft, onChange, onSend, busy, onStop, disabled, context, placeholder = "Message your assistant…" }: {
   conversation: string; draft: string; onChange: (value: string) => void; onSend: (ids: string[], files: MessageFile[]) => void;
-  busy: boolean; onStop?: () => void; disabled?: boolean; placeholder?: string;
+  busy: boolean; onStop?: () => void; disabled?: boolean; context?: ReactNode; placeholder?: string;
 }) {
   const id = useId();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -45,6 +45,7 @@ export function Composer({ conversation, draft, onChange, onSend, busy, onStop, 
     onDragOver={(event) => { if (policy?.enabled && !busy && !disabled && event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragging(true); } }}
     onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }}
     onDrop={(event) => { event.preventDefault(); setDragging(false); if (!busy && !disabled) addFiles(Array.from(event.dataTransfer.files)); }}>
+    {context && <div className="composer-context" id={`${id}-context`}>{context}</div>}
     {!!selected.length && <div className="attachment-tray" aria-label="Attached files">{selected.map((entry) => <div className={`attachment-card ${entry.state}`} key={entry.id}>
       <FilePreview file={entry.file} mime={entry.mime} /><div className="grow"><b className="attachment-name">{entry.file.name}</b><span className="attachment-meta">{formatFileSize(entry.file.size)} · {entry.state === "ready" ? "Ready" : entry.state === "failed" ? "Failed" : entry.state === "queued" ? "Waiting" : `Uploading ${entry.progress}%`}</span>
       {entry.state === "uploading" && <progress value={entry.progress} max={100} aria-label={`Uploading ${entry.file.name}`} />}
@@ -55,14 +56,14 @@ export function Composer({ conversation, draft, onChange, onSend, busy, onStop, 
     {error && <div className="upload-error" role="alert">{error}</div>}
     {expired && <div className="upload-error" role="alert">An upload expired. Retry it before sending.</div>}
     <div className="composer-in">
-      <input ref={picker} type="file" multiple className="sr-only" tabIndex={-1} aria-label="Choose attachments" accept={policy ? [...policy.media_types, ".txt", ".md", ".csv", ".json", ".pdf", ".xml", ".yaml", ".yml"].join(",") : undefined}
+      <input ref={picker} type="file" multiple className="sr-only" tabIndex={-1} aria-label="Choose attachments" accept={policy?.enabled ? [...(policy.media_types ?? []), ".txt", ".md", ".csv", ".json", ".pdf", ".xml", ".yaml", ".yml"].join(",") : undefined}
         onChange={(event) => { addFiles(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
       <button className="btn ghost attach-button" type="button" aria-label="Attach files" disabled={!policy?.enabled || busy || disabled} title={policy?.enabled ? `Attach images, audio or documents (up to ${formatFileSize(policy.max_bytes)} each)` : "Uploads are unavailable on this gateway"} onClick={() => picker.current?.click()}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 17 8-8a3 3 0 0 0-4-4L5 13a5 5 0 0 0 7 7l8-8M8 14l7-7" /></svg>
       </button>
       <div className="composer-field grow">
         <label className="sr-only" htmlFor={id}>Message</label>
-        <textarea id={id} ref={input} className="ta" rows={1} value={draft} placeholder={placeholder} disabled={disabled}
+        <textarea id={id} ref={input} className="ta" rows={1} value={draft} placeholder={placeholder} disabled={disabled} aria-describedby={context ? `${id}-context` : undefined}
           enterKeyHint="enter" onChange={(event) => onChange(event.target.value)} onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia("(pointer: coarse)").matches) {
               event.preventDefault(); submit();

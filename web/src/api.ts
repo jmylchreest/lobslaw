@@ -37,6 +37,7 @@ export type InboxItem = Require<Omit<REST<ConsoleInboxItemJson>, "revision" | "t
 }, "id" | "recipient" | "sender" | "subject" | "priority" | "attempts">;
 
 export interface SessionInfo { user_id: string }
+export interface ReportReference { id: string; version: number }
 export interface ChatTurn {
   id: string; bot?: string; session_id?: string; message: string;
   state: "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
@@ -73,7 +74,8 @@ export type CapabilityFlags = Require<ConsoleCapabilityJson, "enabled" | "author
 export interface Capabilities {
  compute: CapabilityFlags;
  "compute-teams": CapabilityFlags;
- "ui-web": CapabilityFlags;
+  "ui-web": CapabilityFlags;
+  hearth?: boolean;
 }
 export type Session = Require<Omit<REST<ConsoleSessionJson>, "messages"> & { messages: LegacyInt64 },
  "id" | "channel" | "channel_id">;
@@ -138,7 +140,7 @@ export function isUnavailable(err: unknown): boolean {
   return false;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -180,7 +182,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  createChatTurn: (id: string, bot: string, message: string, session_id?: string, upload_ids: string[] = []) => request<ChatTurn>("/v1/chat-turns", { method: "POST", body: JSON.stringify({ id, bot, message, session_id, upload_ids }) }),
+  createChatTurn: (id: string, bot: string, message: string, session_id?: string, upload_ids: string[] = [], report?: ReportReference) => request<ChatTurn>("/v1/chat-turns", { method: "POST", body: JSON.stringify({ id, bot, message, session_id, upload_ids, report }) }),
   chatTurn: (id: string) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`),
   latestChatTurn: (bot: string, session_id = bot ? "" : "console") => request<{ turn: ChatTurn | null }>(`/v1/chat-turns?bot=${encodeURIComponent(bot)}&session_id=${encodeURIComponent(session_id)}`),
   stopChatTurn: (id: string) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`, { method: "DELETE" }),

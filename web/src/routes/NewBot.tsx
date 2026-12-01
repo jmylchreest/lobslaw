@@ -7,7 +7,7 @@ import { Mascot } from "../components/Mascot";
 import { botVars } from "../theme";
 import { useFeedback } from "../components/Motion";
 
-export function NewBot({ group, onCreated }: { group?: Group; onCreated: () => void }) {
+export function NewBot({ group, onCreated, hearth = false }: { group?: Group; onCreated: () => void | Promise<void>; hearth?: boolean }) {
   const nav = useNavigate();
   const [f, setF] = useState({ id: "", display_name: "", description: "", instructions: "" });
   const [busy, setBusy] = useState(false);
@@ -23,19 +23,19 @@ export function NewBot({ group, onCreated }: { group?: Group; onCreated: () => v
         id: f.id.trim(), display_name: f.display_name.trim() || f.id.trim(),
         description: f.description.trim(), instructions: f.instructions.trim(),
       });
-      onCreated();
+      await onCreated();
       notify(`${bot.display_name || bot.id} created`);
       nav(`/bots/${bot.id}`);
     } catch (e) { setError(e as Error); } finally { setBusy(false); }
   }
 
   return (
-    <Page title="New bot" sub={group ? `A specialist for ${group.name}.` : "A specialist with its own memory, tools and queue."}>
+    <Page title={hearth ? "Add an agent" : "New bot"} sub={group ? `A specialist for ${group.name}.` : "A specialist with its own memory, tools and queue."}>
       <div className="card pad col gap-lg" style={{ maxWidth: 620, ...botVars(f.id || "new") }}>
         {/* The avatar updates as they type. It is the fastest way to
             convey that a bot is an identity rather than a row. */}
         <div className="row gap">
-          <Mascot id={f.id || "new"} size={46} />
+          {hearth ? <img className="hb-portrait" width={46} height={46} src="/hob/hob-face.webp" alt=""/> : <Mascot id={f.id || "new"} size={46} />}
           <div>
             <div style={{ fontWeight: 600, fontSize: 16 }}>{f.display_name || f.id || "Unnamed"}</div>
             <div className="meta mono">bot:{f.id || "…"}</div>
@@ -43,7 +43,7 @@ export function NewBot({ group, onCreated }: { group?: Group; onCreated: () => v
         </div>
 
         <div className="field">
-          <label htmlFor="new-bot-id">Id</label>
+          <label htmlFor="new-bot-id">{hearth ? "Agent ID" : "Id"}</label>
           <input id="new-bot-id" className="in mono" value={f.id} placeholder="engineering"
             onChange={(e) => setF({ ...f, id: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") })} />
           <div className="hint">Lowercase, hyphens allowed. Becomes the bot's identity and cannot be changed.</div>
@@ -51,7 +51,7 @@ export function NewBot({ group, onCreated }: { group?: Group; onCreated: () => v
         <div className="field">
           <label htmlFor="new-bot-name">Display name</label>
           <input id="new-bot-name" className="in" value={f.display_name} placeholder="Engineering"
-            onChange={(e) => setF({ ...f, display_name: e.target.value })} />
+            onChange={(e) => setF({ ...f, display_name: e.target.value, id: hearth && (!f.id || f.id === slug(f.display_name)) ? slug(e.target.value) : f.id })} />
         </div>
         <div className="field">
           <label htmlFor="new-bot-description">Description</label>
@@ -71,7 +71,7 @@ export function NewBot({ group, onCreated }: { group?: Group; onCreated: () => v
 
         <div className="row gap-sm">
           <button className="btn primary" onClick={submit} disabled={busy || !f.id || !f.instructions}>
-            {busy ? <><span className="btn-spinner" aria-hidden="true" />Creating…</> : "Create"}
+            {busy ? <><span className="btn-spinner" aria-hidden="true" />Creating…</> : hearth ? "Create agent" : "Create"}
           </button>
           <span className="meta">Starts with every tool this node has. Narrow that on its page.</span>
         </div>
@@ -79,3 +79,5 @@ export function NewBot({ group, onCreated }: { group?: Group; onCreated: () => v
     </Page>
   );
 }
+
+function slug(name: string) { return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0,63); }

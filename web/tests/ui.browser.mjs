@@ -57,7 +57,7 @@ try {
   const code = page.getByLabel("One-time code");
   await code.waitFor();
   assert.equal(await page.evaluate(() => window.isSecureContext), true);
-  assert.equal(await page.getByRole("button", { name: "Install Lobslaw" }).count(), 0, "install control appeared on login");
+  assert.equal(await page.getByRole("button", { name: "Install Hob" }).count(), 0, "install control appeared on login");
   assert.equal(await page.locator(".login-cmd").isVisible(), false);
   await page.getByText("Need a code?", { exact: true }).click();
   assert.equal(await page.locator(".login-cmd").isVisible(), true);
@@ -129,7 +129,7 @@ try {
   await page.getByRole("button", { name: "Sign in with JWT", exact: true }).click();
   await page.locator(".shell").waitFor();
   assert.equal(submissions.at(-1).authorization, "Bearer test-enrolled-token");
-  assert.equal(await page.getByRole("button", { name: "Install Lobslaw", exact: true }).isVisible(), true, "signed-in install action disappeared");
+  assert.equal(await page.getByRole("button", { name: "Install Hob", exact: true }).isVisible(), true, "signed-in install action disappeared");
   assert.deepEqual(errors, []);
   console.log("UI: clean login, code/token submission, duplicate protection, error recovery, mobile navigation, responsive layout and reduced motion passed.");
 } catch (error) {

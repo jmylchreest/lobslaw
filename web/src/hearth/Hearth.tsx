@@ -1,0 +1,291 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
+import { Markdown } from "../components/Markdown";
+import { useChatSessions } from "../components/ChatSessions";
+import { MascotPortrait } from "../components/Mascot";
+import { BotRoom } from "../routes/BotRoom";
+import { NewBot } from "../routes/NewBot";
+import { TaskApprovals } from "../routes/TaskApprovals";
+import { LearnedReviews } from "../routes/LearnedReviews";
+import { ArtifactView, Library, Shared } from "./library";
+import { GiveJob, Schedules, Settings, MonitorForm } from "./forms";
+import { date, hearthApi, inQuietHours, labels, reportChatPath, type Artifact, type Delivery, type Job, type Snapshot } from "./model";
+import { Icon, type IconName } from "./Icon";
+import { ReportReading, readReportSections } from "./ReportReading";
+import "./workshop.css";
+
+interface Desk { state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void }
+const Context = createContext<Desk | null>(null);
+export const useDesk = () => useContext(Context)!;
+export function Badge({state}:{state:string}) {return <span className={`hb-badge ${state}`}>{labels[state]||state}</span>}
+export function Portrait({bot,state,size=45}:{bot:string;state?:string;size?:number}) {
+  const name = bot.split("-").at(-1);
+  const art = name==="fern" ? (state==="waiting"?"fern-waiting":state==="working"?"fern-working":"fern-avatar") : name==="pip" ? (state==="working"?"pip-working":state==="delivered"?"pip-asleep":"pip-avatar") : state==="working"?"hob-walking":state==="waiting"?"hob-listening":"hob-face";
+  return <img className={`hb-portrait ${state||""}`} src={`/hob/${art}.webp`} alt="" width={size} height={size}/>;
+}
+const renderHearthPortrait = (id: string, size: number, state?: "working" | "waiting") => <Portrait bot={id} size={size} state={state}/>;
+export const botName = (bots:Bot[], id:string) => bots.find(b=>b.id===id)?.display_name || id || "Hob";
+const personName = (name:string) => name.replace(/^user:/, "").replace(/^./, c=>c.toUpperCase());
+function pulseStatus(state:Snapshot|undefined) {
+  const at=Date.parse(state?.last||"");
+  if(!Number.isFinite(at) || state?.last.startsWith("0001")) return {label:"Checking the Hearth", time:"Waiting for the first check"};
+  const seconds=Math.max(0,(Date.now()-at)/1000);
+  if(seconds>45) return {label:"Last Hearth check", time:date(state?.last)};
+  return {label:"Hearth is awake", time:seconds<10?"Checked just now":`Checked ${Math.floor(seconds)} seconds ago`};
+}
+const clock = (value:string) => new Date(value).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+function isToday(value:string) {return new Date(value).toDateString() === new Date().toDateString()}
+function age(value:string) {const mins=Math.max(0,Math.floor((Date.now()-Date.parse(value))/60000));return mins<1?"Just now":mins<60?`${mins}m ago`:isToday(value)?clock(value):date(value)}
+function excerpt(text:string) {
+  const plain=text.replace(/\[([^\]]+)\]\([^)]*\)/g,"$1").replace(/[*_`>#]/g,"").trim().split(/\n\s*\n/)[0].replace(/^[ \t]*[-+] /gm,"").replace(/\s*\n\s*/g," · ");
+  return plain.length>102?plain.slice(0,100).replace(/\s+\S*$/,"…"):plain;
+}
+export function Button({children,onClick,tone="",pressed}:{children:ReactNode;onClick:()=>void;tone?:string;pressed?:boolean}){return <button className={`hb-btn ${tone}`} type="button" aria-pressed={pressed} onClick={onClick}>{children}</button>}
+let audio:AudioContext|undefined;
+export async function chime(){try{audio ||= new AudioContext();await audio.resume();for(const [i,n] of [485,625].entries()){const t=audio.currentTime+i*.11,o=audio.createOscillator(),g=audio.createGain();o.frequency.value=n;g.gain.setValueAtTime(.035,t);g.gain.exponentialRampToValueAtTime(.0001,t+.2);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.21)}}catch{/* This browser doesn't allow sound. */}}
+
+export function Hearth(){
+  const {pathname}=useLocation();
+  const {sessions}=useChatSessions();
+  const [debug,setDebugMode]=useState(()=>localStorage.getItem("hob-chat-debug")==="true");
+  const setDebug=(value:boolean)=>{localStorage.setItem("hob-chat-debug",String(value));setDebugMode(value)};
+  const [approvals,setApprovals]=useState<TaskApproval[]>([]),[work,setWork]=useState<InboxItem[]>([]);
+  const [state,setState]=useState<Snapshot>(),[roster,setRoster]=useState<Bot[]>([]),[groups,setGroups]=useState<Group[]>([]),[user,setUser]=useState(""),[group,setGroup]=useState(""),[error,setError]=useState(""),[message,setMessage]=useState("");
+  const seen=useRef<Set<string>|null>(null);
+  const load=useCallback(async()=>{try{const data=await hearthApi.get<Snapshot>();setState(data);setError("");const ids=new Set((data.deliveries||[]).filter(d=>d.kind==="result").map(d=>d.id));const fresh=seen.current && [...ids].some(i=>!seen.current!.has(i));if(fresh && !document.hidden && data.prefs.sound&&!inQuietHours(data.prefs))void chime();seen.current=ids}catch(e){setError((e as Error).message)}},[]);
+  const loadContext=useCallback(async()=>{try{const [b,g,u]=await Promise.all([api.listBots(),api.listGroups(),api.session()]);setRoster(b);setGroups(g);setUser(u.user_id)}catch(e){setError((e as Error).message)}},[]);
+  useEffect(()=>{void loadContext();void load();const timer=setInterval(()=>{if(!document.hidden)void load()},2200);return()=>clearInterval(timer)},[load,loadContext]);
+  useEffect(()=>{
+    let live=true;
+    const refresh=()=>{
+      void api.taskApprovals().then(data=>{if(live)setApprovals(data.records||[])}).catch(()=>{});
+      void api.activity(120).then(data=>{if(live)setWork(data)}).catch(()=>{});
+    };
+    refresh();const interval=setInterval(()=>{if(!document.hidden)refresh()},7000);
+    const completed=()=>{refresh();void loadContext()};
+    window.addEventListener("lobslaw:chat-completed",completed);
+    return()=>{live=false;clearInterval(interval);window.removeEventListener("lobslaw:chat-completed",completed)};
+  },[loadContext]);
+  const mutate=async<T,>(path:string,value:unknown)=>{const result=await hearthApi.post<T>(path,value);await load();return result};
+  const team=groups.find(g=>g.id===group)||groups.find(g=>g.is_default)||groups[0];
+  const bots=roster.filter(b=>!team||b.group_id===team.id);
+  const coordinator=bots.find(b=>b.is_coordinator&&b.enabled)||bots.find(b=>b.enabled);
+  const unread=(state?.deliveries||[]).filter(d=>!d.read&&!d.archived&&(!team||d.team===team.id)).length;
+  const waits=(state?.jobs||[]).filter(j=>j.state==="waiting"&&(!team||j.team===team.id));
+  const teamApprovals=approvals.filter(a=>a.state==="TASK_APPROVAL_STATE_WAITING"&&bots.some(b=>a.actor===`bot:${b.id}`));
+  const waiting=waits.length+teamApprovals.filter(a=>!waits.some(j=>j.task===a.id)).length;
+  const openPrompts=bots.filter(b=>sessions[b.id]?.ask).length;
+  const inbox=pathname.startsWith("/inbox");
+  const inboxSection=inbox||pathname==="/approvals"||pathname.startsWith("/approvals/");
+  const chat=pathname==="/"||(/^\/bots\/[^/]+$/.test(pathname)&&pathname!=="/bots/new");
+  const mobileDetail=/^\/(inbox|artifacts|hobs|jobs)\/[^/]+/.test(pathname);
+  const pulse=pulseStatus(state);
+  const nav: {to:string;icon:IconName;label:string;mobile:string}[]=[
+    {to:"/",icon:"chat",label:"Main chat",mobile:"Chat"},
+    {to:"/hobs",icon:"hobs",label:"Conversations",mobile:"Hobs"},
+    {to:"/inbox",icon:"inbox",label:"Inbox",mobile:"Inbox"},
+    {to:"/artifacts",icon:"files",label:"Files",mobile:"Files"},
+    {to:"/schedules",icon:"clock",label:"Schedules",mobile:""},
+    {to:"/settings/delivery",icon:"settings",label:"Settings",mobile:"Settings"},
+  ];
+  return <div className={`hb${mobileDetail?" hb-focused":""}${chat?" hb-chat-workspace":""}`}>
+    <a className="hb-skip" href="#hearth-main">Skip to content</a>
+    <header className="hb-top">
+      <Link to="/" aria-label="Hob home"><img width="52" src="/hob/wordmark-hob.webp" alt="Hob"/></Link>
+      <div className="hb-workshop">{groups.length>1?<select aria-label="Workshop" value={team?.id} onChange={e=>setGroup(e.target.value)}>{groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select>:team?.name||"Your workshop"}</div>
+      {!inbox&&user&&<span className="hb-header-greet">· {personName(user)}</span>}
+      {state?.demo&&!chat&&<span className="hb-demo-label">Sample workshop</span>}
+      <div className="hb-summary">{waiting+openPrompts>0&&<Link to="/inbox?filter=needs" className="attention"><Icon name="question" size={14}/>{waiting+openPrompts} awaiting you</Link>}</div>
+      <div className="hb-header-controls"><Link to="/settings/delivery" className="hb-icon-btn" aria-label="Sound preferences" title="Sound preferences"><Icon name="sound"/></Link><Link className="hb-user" to="/settings/delivery" aria-label="Account settings" title={state?.demo?"Account settings · Sample workshop":"Account settings"}>{personName(user).slice(0,1)}</Link></div>
+    </header>
+    <div className="hb-layout"><aside className="hb-rail">
+      <nav className="hb-chat-list" aria-label="Conversations"><div className="hb-eyebrow">Conversations</div>{[...(coordinator?[coordinator]:[]),...bots.filter(b=>b.id!==coordinator?.id)].map(b=>{
+        const home=b.id===coordinator?.id;
+        const active=pathname===`/bots/${encodeURIComponent(b.id)}`||home&&pathname==="/";
+        const status=sessions[b.id]?.ask||waits.some(j=>j.bot===b.id)||teamApprovals.some(a=>a.actor===`bot:${b.id}`)?"waiting":sessions[b.id]?.busy||work.some(i=>i.recipient===b.id&&i.status==="claimed")?"working":undefined;
+        return <Link to={home?"/":`/bots/${encodeURIComponent(b.id)}`} className={active?"active":""} key={b.id} aria-current={active?"page":undefined}><Portrait bot={b.id} size={34}/><span><strong>{b.display_name||b.id}</strong><small>{home&&b.is_coordinator?"Chief of staff":b.description||"Specialist"}</small></span>{status&&<span className={`hb-chat-status ${status}`} title={status==="waiting"?"Needs you":"Working"} aria-label={status==="waiting"?"Needs you":"Working"}/>}</Link>;
+      })}{state&&!state.demo&&<NavLink to="/bots/new" className="hb-add-agent"><Icon name="plus" size={16}/> Add agent</NavLink>}</nav>
+      <nav className="hb-workspace-links" aria-label="Workspace">{nav.map(({to,icon,label,mobile})=><NavLink end={to==="/"} key={to} to={to} className={({isActive})=>`${isActive||chat&&to==="/"||inboxSection&&to==="/inbox"?"active":""}${mobile?"":" desktop-only"}${to==="/"||to==="/hobs"?" mobile-only":""}`}><Icon name={icon}/><span className="hb-desktop-name">{label}</span><span className="hb-mobile-name">{mobile}</span>{to==="/inbox"&&(waiting+openPrompts||unread)>0&&<span className="hb-nav-count">{waiting+openPrompts||unread}</span>}</NavLink>)}</nav><div className="hb-pulse"><b><Icon name="pulse" size={16}/> {pulse.label}</b><p>{pulse.time}</p>{state?.prefs.checksPaused&&<p>Automatic source checks paused.</p>}<Link to="/settings/delivery">Delivery &amp; quiet hours →</Link></div></aside>
+    <main id="hearth-main" tabIndex={-1}>{error&&<div className="hb-notice" role="alert">{state?"Latest status unavailable. ":""}{error} <Button onClick={()=>{void load();void loadContext()}}>Retry</Button></div>}{message&&<div className="hb-receipt" role="status">{message}<button onClick={()=>setMessage("")} aria-label="Dismiss message">×</button></div>}{!state?(!error&&<p className="hb-loading">Opening your workspace…</p>):<Context.Provider value={{state,bots,team,user,reload:load,mutate,setMessage,coordinator,approvals:teamApprovals,debug,setDebug}}><MascotPortrait.Provider value={renderHearthPortrait}><Routes>
+      <Route path="/" element={<Conversation ready={!!user} onChanged={loadContext}/>}/><Route path="/coordinator" element={<Navigate to="/" replace/>}/><Route path="/inbox" element={<Inbox/>}/><Route path="/inbox/:deliveryId" element={<Inbox/>}/>
+      <Route path="/hobs" element={<Hobs/>}/><Route path="/hobs/:botId" element={<HobProfile/>}/>
+      <Route path="/jobs/new" element={<LegacyAssignment/>}/><Route path="/jobs/:jobId" element={<JobDetail/>}/>
+      <Route path="/artifacts" element={<Library/>}/><Route path="/artifacts/:artifactId" element={<ArtifactView/>}/><Route path="/shared/:artifactId" element={<Shared/>}/>
+      <Route path="/schedules" element={<Schedules/>}/><Route path="/schedules/new" element={<GiveJob/>}/><Route path="/schedules/monitor" element={<MonitorForm/>}/><Route path="/settings/delivery" element={<Settings/>}/>
+      <Route path="/bots/new" element={<NewBot hearth group={team} onCreated={loadContext}/>}/><Route path="/bots/:botId" element={<Conversation ready={!!user} onChanged={loadContext}/>}/>
+      <Route path="/approvals" element={<TaskApprovals/>}/><Route path="/approvals/:taskId" element={<TaskApprovals/>}/><Route path="/learned" element={<LearnedReviews/>}/>
+      <Route path="*" element={<div className="hb-page"><h1>Nothing here</h1><Link to="/inbox">Back to Inbox</Link></div>}/>
+    </Routes></MascotPortrait.Provider></Context.Provider>}</main></div></div>;
+}
+
+function LegacyAssignment(){
+  const [params]=useSearchParams();const {bots}=useDesk();const bot=bots.find(b=>b.id===params.get("bot"));
+  if(params.has("schedule"))return <Navigate to="/schedules/new" replace/>;
+  return <Navigate to={bot?`/bots/${encodeURIComponent(bot.id)}`:"/"} replace/>;
+}
+
+function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<void>}){
+  const {botId}=useParams();const {state,bots,coordinator,team,debug}=useDesk();
+  const [params,setParams]=useSearchParams();
+  const id=botId||coordinator?.id;
+  const bot=bots.find(b=>b.id===id);
+  if(!bot)return <div className="hb-page"><h1>{ready?botId?"Conversation unavailable":"Meet your first hob":"Opening the conversation…"}</h1>{ready&&<Link className="hb-btn primary" to={botId?"/":"/bots/new"}>{botId?"Back to main chat":"Add a hob"}</Link>}</div>;
+  const main=bot.id===coordinator?.id;
+  const attached=state.artifacts?.find(a=>a.id===params.get("report")&&a.bot===bot.id&&(!team||a.team===team.id));
+  const attachedVersion=attached?.versions.find(v=>v.number===Number(params.get("version")));
+  const detach=()=>setParams(current=>{const next=new URLSearchParams(current);next.delete("report");next.delete("version");return next},{replace:true});
+  const report=attached&&attachedVersion?{
+    reference:{id:attached.id,version:attachedVersion.number},
+    label:<div className="hb-chat-report"><Icon name="files" size={17}/><div><small>Asking about</small><Link to={`/artifacts/${encodeURIComponent(attached.id)}?version=${attachedVersion.number}`}>{attached.title}</Link><span> · v{attachedVersion.number}</span></div><button type="button" className="hb-icon-btn" onClick={detach} aria-label="Remove report context" title="Remove report context">×</button></div>,
+  }:undefined;
+  const publications=(state.deliveries||[]).filter(d=>(!team||d.team===team.id)&&(d.bot===id||main&&!!d.turn)).filter(d=>!!d.turn||!!d.artifact&&!d.archived).map(d=>{
+    const artifact=state.artifacts?.find(a=>a.id===d.artifact),version=artifact?.versions.find(v=>v.number===d.version);
+    const text=d.text||version?.text;
+    return {id:d.id,at:Date.parse(d.date),node:<div className="msg hb-posted-message"><Portrait bot={d.bot} size={32}/><div className="grow"><div className="from">{botName(bots,d.bot)}</div>{d.kind!=="reminder"&&<strong>{d.title}</strong>}{text&&(version?<ReportReading text={text} demo={state.demo}/>:<Markdown>{text}</Markdown>)}{artifact&&version&&<Files artifact={artifact} version={version.number}/>}</div></div>};
+  });
+  return <div className="hb-conversation"><BotRoom key={bot.id} conversationId={bot.id} onChanged={()=>void onChanged()} presentation={{main,demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report}}/></div>;
+}
+
+export function Files({artifact,version,shared=false}:{artifact:Artifact;version:number;shared?:boolean}){
+  const files=artifact.versions.find(v=>v.number===version)?.files||[];
+  if(!files.length)return null;
+  return <section className="hb-files"><h3>Attached files</h3>{files.map(f=><a key={f.format} href={`/v1/hearth/${shared?"shared":"artifacts"}/${encodeURIComponent(artifact.id)}/${version}/${encodeURIComponent(f.format)}`} download={f.name}><Icon name="files"/><span><b>{f.name}</b><small>{f.format.toUpperCase()} · {Math.max(1,Math.ceil(f.size/1024))} KB</small></span><strong>Download <Icon name="download" size={15}/></strong></a>)}</section>;
+}
+function Inbox(){
+  const {state,bots,team,mutate,setMessage,approvals}=useDesk();const {deliveryId}=useParams();const [query,setQuery]=useSearchParams();const navigate=useNavigate();
+  const reader=useRef<HTMLElement>(null);
+  const {sessions}=useChatSessions();
+  const prompts=bots.filter(b=>sessions[b.id]?.ask);
+  const filter=query.get("filter")||"all";
+  const entries=(state.deliveries||[]).filter(d=>!team||d.team===team.id);
+  const items=entries.filter(d=>filter==="archived"?d.archived:!d.archived&&(filter!=="unread"||!d.read));
+  const waiting=(state.jobs||[]).filter(j=>j.state==="waiting"&&(!team||j.team===team.id));
+  const visibleOther=approvals.filter(a=>!waiting.some(j=>j.task===a.id));
+  const selected=deliveryId?entries.find(d=>d.id===deliveryId):filter==="needs"?undefined:items[0];
+  const act=async(d:Delivery,value:object)=>{try{await mutate(`deliveries/${d.id}`,value);return true}catch(e){setMessage((e as Error).message);return false}};
+  const open=(d:Delivery)=>{navigate(`/inbox/${d.id}${filter!=="all"?`?filter=${filter}`:""}`);if(!d.read)void act(d,{read:true})};
+  const artifact=(state.artifacts||[]).find(a=>a.id===selected?.artifact),v=artifact?.versions.find(a=>a.number===selected?.version);
+  const reportText=v?.text||selected?.text||"";
+  const reportSections=v?readReportSections(reportText,state.demo):undefined;
+  const unread=entries.filter(d=>!d.read&&!d.archived).length;
+  const questions=waiting.length+visibleOther.length+prompts.length;
+  const reportLink=artifact&&v?`/artifacts/${artifact.id}?version=${v.number}`:undefined;
+  const chooseFilter=(key:string)=>deliveryId?navigate(`/inbox?filter=${key}`):setQuery(key==="all"?{}:{filter:key});
+  const pulse=pulseStatus(state);
+  useEffect(()=>{if(deliveryId){if(matchMedia("(max-width: 660px)").matches)window.scrollTo(0,0);reader.current?.focus({preventScroll:true})}},[deliveryId]);
+  const archive=async () => {
+    if(!selected||!await act(selected,{archived:!selected.archived}))return;
+    if(!selected.archived){chooseFilter(filter);setMessage("Delivery archived. Saved artifacts are still in All artifacts.")}
+  };
+  return <div className={`hb-inbox ${deliveryId?"selected":""}`}>
+    <section className="hb-inbox-list" aria-label="Inbox">
+      <div className="hb-list-head"><h1>Inbox</h1><div className="hb-filters">
+        {[["all","All"],["unread",`Unread${unread?` · ${unread}`:""}`],["needs",`Needs you${questions?` · ${questions}`:""}`]].map(([key,label])=><button key={key} aria-pressed={filter===key} onClick={()=>chooseFilter(key)}>{label}</button>)}
+        <button className="hb-filter-extra" aria-label={filter==="archived"?"Show all deliveries":"Show archived deliveries"} title={filter==="archived"?"Show all deliveries":"Show archived deliveries"} aria-pressed={filter==="archived"} onClick={()=>chooseFilter(filter==="archived"?"all":"archived")}><Icon name="archive" size={16}/></button>
+      </div></div>
+      {(filter==="all"||filter==="needs")&&<>{waiting.map(j=>{
+        const name=botName(bots,j.bot);
+        return <article key={j.id} className="hb-mail needs"><span className="hb-eyebrow"><span className="hb-needs-desktop">Needs you &nbsp;·&nbsp; {name} &nbsp;·&nbsp; {clock(j.created)}</span><span className="hb-needs-mobile">{name} · Needs you</span></span><h3>{state.demo&&j.id==="pricing-scan"?"May I check one more source?":j.title}</h3><p>{j.title} is paused until you answer.</p><Link className="hb-answer" to={`/jobs/${j.id}`}>Answer {name} <Icon name="arrow" size={15}/></Link></article>;
+      })}{visibleOther.map(a=><article key={a.id} className="hb-mail needs"><span className="hb-eyebrow">Needs you</span><h3>{a.operation?.summary || a.operation?.action || "Review requested action"}</h3><Link className="hb-answer" to={`/approvals/${a.id}`}>Open request <Icon name="arrow" size={15}/></Link></article>)}</>}
+      {(filter==="all"||filter==="needs")&&prompts.map(b=><article key={b.id} className="hb-mail needs"><span className="hb-eyebrow">{b.display_name||b.id} · Needs you</span><h3>{sessions[b.id].ask?.reason||"A conversation needs your answer"}</h3><Link className="hb-answer" to={`/bots/${encodeURIComponent(b.id)}`}>Open conversation <Icon name="arrow" size={15}/></Link></article>)}
+      {filter!=="needs"&&items.map((d,i)=>{
+        const group=filter==="archived"?"Archived":isToday(d.date)?"Today · Recent deliveries":new Date(d.date).toLocaleDateString([], {month:"short",day:"numeric"});
+        const previous=items[i-1];
+        const newGroup=!previous||filter!=="archived"&&new Date(previous.date).toDateString()!==new Date(d.date).toDateString();
+        const report=state.artifacts?.find(a=>a.id===d.artifact)?.versions.find(ver=>ver.number===d.version);
+        const sections=report?readReportSections(report.text,state.demo):undefined;
+        const summary=excerpt(d.text||sections?.findings||report?.text||"");
+        const formats=(report?.files||[]).map(f=>f.format.toUpperCase()).join(" · ");
+        return <div key={d.id}>{newGroup&&<div className="hb-mail-group">{group}</div>}
+          <button type="button" className={`hb-mail hb-delivery ${selected?.id===d.id?"on":""}`} aria-current={selected?.id===d.id?"true":undefined} onClick={()=>open(d)}>
+            <small>{!d.read&&<span className="hb-dot" aria-label="Unread"/>}{botName(bots,d.bot)} · {clock(d.date)}</small><strong>{d.title}</strong>{summary&&<span className="hb-mail-summary">{summary}</span>}
+            <span className="hb-mail-meta">{d.artifact?`Report${formats?` · ${formats}`:""}`:d.kind==="reminder"?"Reminder":"Update"}<span className="hb-mobile-open">Open <Icon name="arrow" size={14}/></span></span>
+          </button></div>;
+      })}
+      {(filter==="needs"?!questions:!items.length)&&<p className="hb-empty">{filter==="archived"?"No archived items.":filter==="all"?"Your first delivery belongs here.":"Nothing in this view."}</p>}
+      <div className="hb-mobile-health"><Icon name="pulse" size={16}/> {pulse.label} <small>{pulse.time}{state.demo?" · Sample workshop":""}</small></div>
+    </section>
+    <section className="hb-reader" aria-label="Delivery" tabIndex={-1} ref={reader}>
+      {!selected?<div className="hb-empty"><h2>Updates from your hobs</h2><p>Open a delivery or return to your main conversation.</p><Link className="hb-btn primary" to="/">Back to main chat</Link></div>:<>
+        <div className="hb-readerbar">
+          <Link className="hb-mobile-return" aria-label="Back to Inbox" to={`/inbox${filter!=="all"?`?filter=${filter}`:""}`}><Icon name="back" size={16}/> Inbox</Link>
+          <span className="hb-reader-status">{artifact?"Saved to your artifacts":selected.kind==="update"?"Agent update":"Job activity"}</span>
+          <span className="hb-reader-status-mobile">{artifact&&<>Saved <Icon name="check" size={14}/></>}</span>
+          <button type="button" className="hb-icon-btn" aria-label={selected.read?"Mark unread":"Mark read"} title={selected.read?"Mark unread":"Mark read"} onClick={()=>void act(selected,{read:!selected.read})}><Icon name="mail"/></button>
+          <button type="button" className="hb-icon-btn" aria-label={selected.archived?"Restore to Inbox":"Archive"} title={selected.archived?"Restore to Inbox":"Archive"} onClick={()=>void archive()}><Icon name={selected.archived?"restore":"archive"}/></button>
+        </div>
+        <article className="hb-paper">
+          <h2>{selected.title}</h2>
+          <div className="hb-byline hb-report-byline"><Portrait bot={selected.bot} size={28}/><strong>{botName(bots,selected.bot)}</strong><span aria-hidden="true">·</span><time dateTime={selected.date}>{isToday(selected.date)?`Today, ${clock(selected.date)}`:date(selected.date)}</time>{reportSections?.sample&&<span className="hb-badge">Sample report</span>}</div>
+          <ReportReading key={selected.id} sections={reportSections} text={reportText}/>
+          {artifact&&v&&<Files artifact={artifact} version={v.number}/>}
+          <footer className="hb-reader-actions">
+            {bots.some(b=>b.id===selected.bot)&&<Link className="hb-btn" to={artifact&&v&&artifact.bot===selected.bot?reportChatPath(artifact,v.number):`/bots/${encodeURIComponent(selected.bot)}`}><Icon name="chat" size={17}/> Ask {botName(bots,selected.bot)}</Link>}
+            {reportLink&&<Link className="hb-reader-detail-link" to={reportLink}>Report details <Icon name="arrow" size={15}/></Link>}
+            {!reportLink&&selected.job&&<Link className="hb-reader-detail-link" to={`/jobs/${selected.job}`}>View work record <Icon name="arrow" size={15}/></Link>}
+          </footer>
+        </article>
+      </>}
+    </section>
+  </div>;
+}
+
+function Hobs(){
+  const {bots,state}=useDesk();const [params,setParams]=useSearchParams();
+  const filter=params.get("filter")||"All";
+  const queued=(j:Job)=>["queued","admitted","working"].includes(j.state);
+  const people=bots.map(b=>{
+    const jobs=(state.jobs||[]).filter(j=>j.bot===b.id);
+    const request=jobs.find(j=>j.state==="waiting"),active=jobs.find(queued),latest=jobs[0];
+    const delivery=(state.deliveries||[]).find(d=>d.bot===b.id&&!d.archived&&d.kind==="result");
+    const status=!b.enabled?"Off duty":request?"Needs you":active?"Working":"Available";
+    return {b,request,active,delivery,status,latest};
+  });
+  const rank=["Needs you","Working","Available","Off duty"];
+  const visible=people.filter(p=>filter==="All"||p.status===filter).sort((a,b)=>rank.indexOf(a.status)-rank.indexOf(b.status));
+  const count=people.filter(p=>p.status==="Needs you").length;
+  const pulse=pulseStatus(state);
+  return <div className="hb-page hb-roster-page">
+    <h1>Your Hobs, at a glance.</h1><p>{count===1?"One needs you. The rest is in hand.":count>1?`${count} need your attention.`:"See what’s in progress and what’s ready to read."}</p>
+    <div className="hb-roster-heading"><div><strong>Your Hobs</strong><span>{bots.length} {bots.length===1?"companion":"companions"}</span></div>
+      <div className="hb-filters hb-roster-filters">{["All","Working","Needs you","Available"].map(v=><button key={v} aria-pressed={v===filter} onClick={()=>setParams(v==="All"?{}:{filter:v})}>{v}{v!=="All"&&` · ${people.filter(p=>p.status===v).length}`}</button>)}</div>
+      {!state.demo&&<Link className="hb-btn primary" to="/bots/new"><Icon name="plus" size={15}/> Add agent</Link>}</div>
+    <div className="hb-cast">{visible.map(({b,request,active,delivery,status,latest})=>{
+      const name=b.display_name||b.id, job=request||active, hobby=status==="Available"&&delivery?"Resting":status;
+      return <article className={`hb-hob-row${request?" needs":""}`} key={b.id}>
+        <div className="hb-hob-main"><Link className="hb-hob-person" to={`/bots/${encodeURIComponent(b.id)}`}><Icon name="chevron" size={14}/><Portrait bot={b.id} size={38}/><span><strong>{name}</strong><small>{b.description}</small></span></Link>
+          <Badge state={request?"waiting":active?active.state:hobby}/><span className="hb-hob-activity">{job?<Link to={`/jobs/${job.id}`}>{request?`Needs an answer to continue ${job.title.toLowerCase()}.`:job.title}</Link>:delivery?`Finished ${delivery.title.toLowerCase()}. Ready for another job.`:b.enabled?"Ready for another job.":"Currently off duty."}</span><small className="hb-hob-time">{latest?age(latest.created):""}</small></div>
+        {request?<div className="hb-hob-answer"><div><strong>{state.demo&&request.id==="pricing-scan"?"May I check one more source?":"A decision is needed"}</strong><p>This job stays paused until you decide.</p></div><Link className="hb-btn primary" to={`/jobs/${request.id}`}>Answer {name} <Icon name="arrow" size={15}/></Link></div>:delivery?<div className="hb-hob-result"><Icon name="check" size={15}/><strong>{delivery.title}</strong><small>Delivered {clock(delivery.date)}</small><Link to={`/inbox/${delivery.id}`}>Read <Icon name="arrow" size={15}/></Link></div>:active?<div className="hb-hob-result only-mobile"><Link className="hb-btn" to={`/jobs/${active.id}`}>View work <Icon name="arrow" size={15}/></Link></div>:null}
+      </article>;
+    })}{!visible.length&&<p className="hb-empty">{bots.length?"No hobs match this filter.":"There are no hobs in this workshop yet."}</p>}</div>
+    <p className="hb-roster-status"><Icon name="pulse" size={16}/> {pulse.label} · {pulse.time.toLowerCase()}. Finished work goes to your Inbox.</p>
+  </div>;
+}
+
+function HobProfile(){
+  const {botId=""}=useParams();const {bots,state,mutate,setMessage,team}=useDesk();const b=bots.find(b=>b.id===botId);const [text,setText]=useState(state.notes?.[botId]||"");
+  useEffect(()=>setText(state.notes?.[botId]||""),[botId,state.notes?.[botId]]);
+  if(!b)return <p className="hb-empty">This hob is not in the selected workshop.</p>;
+  return <div className="hb-page"><Link to="/hobs">← Your Hobs</Link><div className="hb-byline hb-profile"><Portrait bot={b.id} size={75}/><div><h1>{b.display_name}</h1><p>{b.description}</p></div></div><div className="hb-actions"><Link className="hb-btn primary" to={`/bots/${encodeURIComponent(b.id)}`}>Chat with {b.display_name||b.id}</Link><Link className="hb-btn" to={`/schedules/monitor?bot=${b.id}`}>Add a monitor</Link></div><div className="hb-card stack"><h2>What {b.display_name} knows</h2><label htmlFor="hob-note">Standing notes</label><textarea id="hob-note" rows={4} maxLength={4000} value={text} onChange={e=>setText(e.target.value)}/><div><Button tone="primary" onClick={()=>void mutate("notes",{bot:b.id,team:team?.id||"",text}).then(()=>setMessage("Notes saved")).catch(e=>setMessage(e.message))}>Save notes</Button></div></div><h2>Work history</h2><ul className="hb-joblist">{(state.jobs||[]).filter(j=>j.bot===b.id).map(j=><li key={j.id}><Link to={`/jobs/${j.id}`}>{j.title}</Link> <Badge state={j.state}/></li>)}</ul></div>;
+}
+
+function JobDetail(){
+  const {jobId}=useParams();const {state,bots,mutate,setMessage}=useDesk();const j=state.jobs?.find(a=>a.id===jobId);
+  if(!j)return <p className="hb-empty">Job not found.</p>;
+  const name=botName(bots,j.bot),b=bots.find(b=>b.id===j.bot);
+  const related=(state.jobs||[]).filter(other=>other.bot===j.bot);
+  const act=(a:string)=>void mutate(`jobs/${j.id}`,{action:a}).catch(e=>setMessage(e.message));
+  return <div className="hb-work-record"><nav className="hb-breadcrumb" aria-label="Breadcrumb"><Link to="/hobs"><Icon name="back" size={16}/> Your Hobs</Link><span>/</span><span>{name}</span></nav>
+    <header className="hb-job-person"><Portrait bot={j.bot} size={56}/><div><h2>{name}</h2><p>{b?.description}</p></div><Badge state={j.state}/><Link className="hb-btn" to={`/hobs/${j.bot}`}>Hob settings</Link></header>
+    <div className="hb-job-layout"><aside className="hb-job-index"><div className="hb-eyebrow">{name}’s work</div>{related.map(other=><Link to={`/jobs/${other.id}`} key={other.id} aria-current={other.id===j.id?"page":undefined}><strong>{other.title}</strong><small>{labels[other.state]||other.state}</small></Link>)}<Link className="hb-text-btn" to={`/bots/${encodeURIComponent(j.bot)}`}>Open conversation <Icon name="arrow" size={15}/></Link></aside>
+      <article className="hb-job-record"><h1>{j.title}</h1><p className="hb-job-meta">{j.origin?.startsWith("schedule:")?"Scheduled job":"Assignment"} · {date(j.created)}</p>
+        <section className="hb-job-brief"><div className="hb-eyebrow">You · {clock(j.created)}</div><Markdown>{j.outcome.replace("[sample approval]","")}</Markdown></section>
+        {j.error&&<p className="hb-notice" role="alert">{j.error}</p>}
+        <details className="hb-job-details"><summary>View work so far</summary><ol className="hb-joblist"><li>{date(j.created)} · Assigned to {name}</li>{j.task&&<li>Execution record · {state.demo?"sample permission":<Link to={`/approvals/${j.task}`}>Open task evidence</Link>}</li>}<li>Latest status: {labels[j.state]||j.state}</li></ol></details>
+        {j.state==="waiting"&&(state.demo?<div className="hb-job-permission"><h3>May I open the sample source?</h3><p className="hb-source-name">Sample notebook</p><p>Access is for this read and this job only.</p><div className="hb-actions"><Button tone="primary" onClick={()=>act("approve")}>Approve once</Button><Button onClick={()=>act("deny")}>Deny</Button></div></div>:j.task?<div className="hb-job-permission"><h3>{name} is waiting for a decision.</h3><Link className="hb-btn primary" to={`/approvals/${j.task}`}>Review exact operation <Icon name="arrow" size={15}/></Link></div>:null)}
+        {j.state==="uncertain"&&j.task&&<Link to={`/approvals/${j.task}`}>Inspect task recovery →</Link>}
+        <div className="hb-actions">{j.delivery&&<Link className="hb-btn primary" to={`/inbox/${j.delivery}`}>Read delivery →</Link>}{["working","queued","admitted","waiting"].includes(j.state)&&<Button onClick={()=>{if(window.confirm("Stop this job? Work already performed cannot be undone."))act("cancel")}}>Stop job</Button>}{["failed","cancelled","denied"].includes(j.state)&&<Button onClick={()=>act("retry")}>Start again</Button>}{!state.demo&&<Link className="hb-btn" to={`/bots/${j.bot}`}>Message {name}</Link>}</div>
+      </article></div>
+  </div>;
+}

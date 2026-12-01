@@ -1,0 +1,28 @@
+import { request } from "../api";
+
+export interface JobInput { title:string; outcome:string; bot:string; team:string; context:string; formats:string[] }
+export interface Job extends JobInput { id:string; created:string; state:string; task?:string; error?:string; origin?:string; delivery?:string; artifact?:string }
+export interface Delivery { id:string; title:string; kind:string; text:string; bot:string; team:string; date:string; artifact?:string; version?:number; job?:string; turn?:string; read:boolean; archived:boolean }
+export interface FileInfo { name:string; format:string; size:number }
+export interface Version { number:number; text:string; date:string; job:string; base?:number; files:FileInfo[] }
+export interface Artifact { id:string; title:string; bot:string; team:string; approved?:number; versions:Version[]; shares?:Record<string,number> }
+export interface Routine extends JobInput { id:string; cadence:string; time:string; timezone:string; paused:boolean; next:string; last?:string; status?:string }
+export interface Monitor { id:string; name:string; bot:string; team:string; url:string; header:string; protocol?:string; readAction?:string; fixAction?:string; investigation?:string; field:string; match:string; fixUrl:string; fixBody:string; interval:number; paused:boolean; next:string; last:string; status:string; history?:{at:string;status:string}[] }
+export interface Prefs { sound:boolean; quietStart:string; quietEnd:string; timezone:string; checksPaused:boolean }
+export interface Snapshot { jobs:Job[]|null; artifacts:Artifact[]|null; deliveries:Delivery[]|null; schedules:Routine[]|null; monitors:Monitor[]|null; notes:Record<string,string>|null; prefs:Prefs; last:string; demo:boolean; chatExample?:string; hosts?:string[] }
+
+export const hearthApi = {
+  get: <T>(path = "") => request<T>(`/v1/hearth${path ? `/${path}` : ""}`),
+  post: <T>(path:string, value:unknown) => request<T>(`/v1/hearth/${path}`,{method:"POST",body:JSON.stringify(value)}),
+};
+export function reportChatPath(artifact: Pick<Artifact,"id"|"bot">, version: number) {
+  return `/bots/${encodeURIComponent(artifact.bot)}?${new URLSearchParams({ report: artifact.id, version: String(version) })}`;
+}
+export const labels: Record<string,string> = {queued:"Queued",admitted:"Queued",working:"Working",waiting:"Needs you",delivered:"Delivered",failed:"Failed",cancelled:"Stopped",denied:"Denied",uncertain:"Outcome uncertain"};
+export function date(value?:string) { return value && !value.startsWith("0001") ? new Date(value).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}) : "—"; }
+export function id() { return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,"0")).join(""); }
+export function inQuietHours(p:Prefs) {
+  if (!p.quietStart || !p.quietEnd) return false;
+  const clock = new Intl.DateTimeFormat("en-GB",{timeZone:p.timezone||"UTC",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date());
+  return p.quietStart<p.quietEnd ? clock>=p.quietStart && clock<p.quietEnd : clock>=p.quietStart || clock<p.quietEnd;
+}

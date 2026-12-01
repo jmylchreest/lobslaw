@@ -19,7 +19,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   const [registration, setRegistration] = useState<ServiceWorkerRegistration>();
   const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW({
     onRegisteredSW(_url, value) { setRegistration(value); },
-    onRegisterError(error) { console.warn("Lobslaw offline support unavailable", error); },
+    onRegisterError(error) { console.warn("Hob offline support unavailable", error); },
   });
 
   useEffect(() => {
@@ -60,7 +60,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     {children}
     {(!online || needRefresh) && <div className="pwa-status" role="status">
       {!online ? <span>Offline — reconnect to chat and manage tasks. Messages are not queued.</span>
-        : <><span>A Lobslaw update is ready. Finish your chat and save drafts before reloading.</span>
+        : <><span>A Hob update is ready. Finish your chat and save drafts before reloading.</span>
           <button className="btn" onClick={() => void updateServiceWorker(true)}>Reload to update</button></>}
     </div>}
   </InstallContext.Provider>;
@@ -82,11 +82,11 @@ export function InstallApp() {
 
   return <div className="pwa-install">
     <button className="btn ghost" disabled={busy} onClick={() => void install()} aria-expanded={help}>
-      Install Lobslaw
+      Install Hob
     </button>
     {help && <p className="hint">
       {!window.isSecureContext
-        ? "Open Lobslaw over HTTPS to install it on your phone."
+        ? "Open Hob over HTTPS to install it on your phone."
         : "On iPhone or iPad, open in Safari, tap Share, then Add to Home Screen. On Android, choose Install app or Add to Home screen in your browser menu."}
     </p>}
   </div>;

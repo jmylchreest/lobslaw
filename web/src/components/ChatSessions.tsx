@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { ApiError, api, botReply, type ChatTurn, type TaskMessage, type ToolReceipt } from "../api";
+import { ApiError, api, botReply, type ChatTurn, type ReportReference, type TaskMessage, type ToolReceipt } from "../api";
 import { useFeedback } from "./Motion";
 import type { MessageFile } from "../uploads";
 import { useUploadAcceptance } from "./Uploads";
 
 export interface ChatMessage {
   kind: "said"; id: string; from: "me" | "bot"; text: string; at: number;
+  durableTurnId?: string; debugOnly?: boolean;
   notice?: boolean; animate?: boolean; pending?: boolean; recovered?: boolean;
   tools?: string[]; attempts?: string[]; tokens?: number; cost?: number; sessionId?: string;
   transcript?: TaskMessage[]; receipts?: ToolReceipt[];
@@ -18,9 +19,24 @@ interface ChatSession {
   ask: { id: string; reason: string; action?: string; resource?: string } | null;
 }
 const empty: ChatSession = { messages: [], historyLoaded: false, busy: false, working: false, draft: "", partial: "", liveReply: null, turnId: null, notice: "", error: null, ask: null, reconnecting: false };
+
+/** Keep local attachments and receipts, but display each durable message once. */
+function mergeHistory(history: ChatMessage[], live: ChatMessage[], latest: string | null) {
+  const taken = new Set<string>();
+  const newest = live.filter(m => m.id === `message-${latest}` || m.id === `reply-${latest}`);
+  const tail = history.filter(m => !m.debugOnly).slice(-2);
+  const pair = newest.length === 2 && tail.length === 2 && newest.every((m,i) => m.from === tail[i].from && m.text === tail[i].text.trim() && (!m.durableTurnId || !tail[i].durableTurnId || m.durableTurnId === tail[i].durableTurnId));
+  const merged = history.map(m => {
+    const match = !m.debugOnly && live.find(n => !taken.has(n.id) && n.from === m.from && n.text === m.text.trim() && (m.durableTurnId && m.durableTurnId === n.durableTurnId || pair && tail.includes(m) && newest.includes(n)));
+    if (!match) return m;
+    taken.add(match.id);
+    return { ...match, durableTurnId: m.durableTurnId ?? match.durableTurnId };
+  });
+  return [...merged, ...live.filter(m => !taken.has(m.id))];
+}
 const ChatContext = createContext<{
   sessions: Record<string, ChatSession>;
-  send: (botId: string, text: string, name: string, uploadIDs?: string[], files?: MessageFile[]) => Promise<void>;
+  send: (botId: string, text: string, name: string, uploadIDs?: string[], files?: MessageFile[], report?: ReportReference) => Promise<void>;
   stop: (botId: string) => void;
   recover: (botId: string, name: string) => Promise<void>;
   history: (botId: string, messages: ChatMessage[]) => void;
@@ -61,11 +77,16 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     update(botId, (s) => {
       let messages = s.messages;
       const data = turn.data ?? {};
+      const serverId = data.turnId ?? data.turn_id;
+      const durableTurnId = typeof serverId === "string" ? serverId : undefined;
       const recordedReply = String(data.text ?? data.reply ?? "");
-      const recordedPair = recovered && s.historyLoaded && turn.state === "completed" && messages.at(-2)?.from === "me" && messages.at(-2)?.text === turn.message && messages.at(-1)?.from === "bot" && messages.at(-1)?.text === recordedReply;
-      if (!messages.some((message) => message.id === `message-${turn.id}`) && !recordedPair) {
-        messages = [...messages, { kind: "said", id: `message-${turn.id}`, from: "me", text: turn.message, at, recovered, animate: !recovered, files: turn.files }];
+      const tail = messages.filter(m=>!m.debugOnly && m.id.startsWith("stored-")).slice(-2);
+      const recordedPair = recovered && s.historyLoaded && turn.state === "completed" && tail[0]?.from === "me" && tail[0]?.text === turn.message.trim() && tail[1]?.from === "bot" && tail[1]?.text === recordedReply.trim() && (!durableTurnId || !tail[0].durableTurnId || durableTurnId === tail[0].durableTurnId);
+      const inTranscript = (from: ChatMessage["from"], text: string) => !!durableTurnId && messages.some(m=>m.id.startsWith("stored-") && !m.debugOnly && m.durableTurnId===durableTurnId && m.from===from && m.text===text.trim());
+      if (!messages.some((message) => message.id === `message-${turn.id}`) && !recordedPair && !inTranscript("me",turn.message)) {
+        messages = [...messages, { kind: "said", id: `message-${turn.id}`, from: "me", text: turn.message, at, recovered, animate: !recovered, files: turn.files, durableTurnId }];
       }
+      if (durableTurnId) messages = messages.map(m => m.id === `message-${turn.id}` ? { ...m, durableTurnId } : m);
       const active = turn.state === "running" || turn.state === "waiting";
       const common = { ...s, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: null,
         liveReply: active ? { id: replyId, at: at + 1 } : null };
@@ -77,15 +98,14 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         const reply = botReply(data);
         const text = String(reply.text ?? data.reply ?? "");
         if (!text.trim()) return { ...common, ask: null, error: new Error("The node finished without a reply. Inspect the conversation before sending again.") };
-        const last = messages.at(-1);
-        if (!messages.some((m) => m.id === replyId) && !(recordedPair && last?.text === text)) {
-          messages = [...messages, { kind: "said", id: replyId, from: "bot", text, at: at + 1, recovered, animate: !recovered,
+        if (!messages.some((m) => m.id === replyId) && !recordedPair && !inTranscript("bot",text)) {
+          messages = [...messages, { kind: "said", id: replyId, from: "bot", text, at: at + 1, recovered, animate: !recovered, durableTurnId,
             tools: reply.toolsUsed, attempts: reply.toolsAttempted, tokens: Number(reply.tokensUsed ?? 0), cost: Number(reply.costUsd ?? 0),
             sessionId: reply.sessionId, transcript: reply.transcript, receipts: reply.receipts }];
         }
         return { ...common, messages, partial: "", ask: null, notice: "Reply received." };
       }
-      if (turn.event === "accepted") return { ...common, ask: null, notice: String(data.message ?? "Message joined an active turn."), messages: [...messages.filter((m) => m.id !== replyId), { kind: "said", id: replyId, from: "bot", text: String(data.message ?? "Message accepted."), at: at + 1, notice: true }] };
+      if (turn.event === "accepted") return { ...common, ask: null, notice: String(data.message ?? "Message joined an active turn."), messages: [...messages.filter((m) => m.id !== replyId), { kind: "said", id: replyId, from: "bot", text: String(data.message ?? "Message accepted."), at: at + 1, notice: true, debugOnly: true }] };
       return { ...common, ask: null, notice: "Reply interrupted.", error: new Error(String(data.message ?? "The reply was interrupted. Review the conversation before sending again.")) };
     });
   }, [update]);
@@ -124,7 +144,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     } catch { discovered.current.delete(botId); }
   }, [watch]);
 
-  const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = []) => {
+  const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = [], report?: ReportReference) => {
     if ((!text.trim() && !uploadIDs.length) || watchers.current.has(botId)) return;
     const controller = new AbortController(); watchers.current.set(botId, controller);
     update(botId, (s) => ({ ...s, busy: true, working: true, error: null, notice: "Sending your message…" }));
@@ -132,7 +152,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     try {
       // Retrying the same id recovers a lost creation response, never a second turn.
       let turn: ChatTurn;
-      try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs); }
+      try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs, report); }
       catch (error) {
         if (error instanceof ApiError && error.status === 409) {
           const latest = await api.latestChatTurn(botId);
@@ -140,7 +160,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
           await watch(botId, latest.turn, name, controller, true); return;
         }
         if (error instanceof ApiError) throw error;
-        try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs); }
+        try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs, report); }
         catch { turn = await api.chatTurn(id); }
       }
       if (!mounted.current) return;
@@ -159,9 +179,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   }, [apply, update]);
   const history = useCallback((botId: string, messages: ChatMessage[]) => update(botId, (s) => {
     if (s.historyLoaded) return s;
-    const recovered = s.messages.filter((message) => message.recovered);
-    const recorded = recovered.length === 2 && messages.at(-2)?.from === "me" && messages.at(-2)?.text === recovered[0].text && messages.at(-1)?.from === "bot" && messages.at(-1)?.text === recovered[1].text;
-    return { ...s, historyLoaded: true, messages: [...messages, ...s.messages.filter((message) => !recorded || !message.recovered)] };
+    return { ...s, historyLoaded: true, messages: mergeHistory(messages, s.messages, s.turnId) };
   }), [update]);
   const answered = useCallback((botId: string) => update(botId, (s) => ({ ...s, ask: null })), [update]);
   const draft = useCallback((botId: string, value: string) => update(botId, (s) => ({ ...s, draft: value })), [update]);

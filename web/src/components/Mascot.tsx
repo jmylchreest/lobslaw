@@ -1,5 +1,5 @@
 import { botHue } from "../theme";
-import { useId } from "react";
+import { createContext, useContext, useId, type ReactNode } from "react";
 import { useChangeMotion } from "./Motion";
 
 /** A bot's face.
@@ -39,7 +39,19 @@ function pick(id: string): number {
   return h % SHAPES.length;
 }
 
-export function Mascot({ id, size = 30, dim, working = false }: { id: string; size?: number; dim?: boolean; working?: boolean }) {
+type MascotProps = { id: string; size?: number; dim?: boolean; working?: boolean; waiting?: boolean };
+
+/** Let shared console components use the artwork of the workspace they are in. */
+export const MascotPortrait = createContext<((id: string, size: number, state?: "working" | "waiting") => ReactNode) | null>(null);
+
+export function Mascot(props: MascotProps) {
+  const portrait = useContext(MascotPortrait);
+  return portrait
+    ? portrait(props.id, props.size ?? 30, props.dim ? undefined : props.waiting ? "waiting" : props.working ? "working" : undefined)
+    : <GlyphMascot {...props} />;
+}
+
+function GlyphMascot({ id, size = 30, dim, working = false }: MascotProps) {
   const hue = botHue(id);
   const gradientId = useId();
   const active = working && !dim;
