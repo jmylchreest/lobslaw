@@ -1,6 +1,14 @@
 package memory
 
-import "google.golang.org/protobuf/encoding/protowire"
+import (
+	"encoding/binary"
+	"errors"
+	"math"
+	"slices"
+	"unsafe"
+
+	"google.golang.org/protobuf/encoding/protowire"
+)
 
 // Timestamp field numbers, fixed by google/protobuf/timestamp.proto.
 const (
@@ -48,6 +56,40 @@ func nextWireField(b []byte) (wireField, error) {
 	}
 	f.rest = b[n:]
 	return f, nil
+}
+
+// errPackedFloat32Length matches proto.Unmarshal's refusal of a partial packed float value.
+var errPackedFloat32Length = errors.New("packed float32 field length is not a multiple of 4")
+
+// nativeLittleEndian holds on every GOARCH lobslaw ships; elsewhere the portable decode runs.
+var nativeLittleEndian = binary.NativeEndian.Uint16([]byte{1, 0}) == 1
+
+// appendPackedFloat32 appends a packed float field, growing dst once and decoding in place.
+func appendPackedFloat32(dst []float32, b []byte) ([]float32, error) {
+	if len(b)%protobufFloat32Bytes != 0 {
+		return dst, errPackedFloat32Length
+	}
+	n := len(dst)
+	dst = slices.Grow(dst, len(b)/protobufFloat32Bytes)[:n+len(b)/protobufFloat32Bytes]
+	if nativeLittleEndian {
+		copyFloat32LE(dst[n:], b)
+	} else {
+		decodeFloat32LE(dst[n:], b)
+	}
+	return dst, nil
+}
+
+// copyFloat32LE byte-copies little-endian b into out: little-endian hosts only, any alignment.
+func copyFloat32LE(out []float32, b []byte) {
+	copy(unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(out))), len(out)*protobufFloat32Bytes), b)
+}
+
+// decodeFloat32LE fills out from little-endian b value by value, on any host.
+func decodeFloat32LE(out []float32, b []byte) {
+	b = b[:len(out)*protobufFloat32Bytes]
+	for i := range out {
+		out[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[i*protobufFloat32Bytes : (i+1)*protobufFloat32Bytes]))
+	}
 }
 
 // decodeTimestamp reads a google.protobuf.Timestamp without allocating one.

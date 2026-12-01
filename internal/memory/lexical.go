@@ -208,6 +208,10 @@ func LexicalSearch(ctx context.Context, store *Store, terms []string, limit int,
 		if entry.decode(raw, tagFilter) != nil || tagFilter != "" && !entry.tagged {
 			return nil
 		}
+		// Ownership first, as in vectorSearch: an unreadable record is never lowercased or matched.
+		if !audienceAllows(audience, entry.owner, entry.visibility, entry.sessionRef) {
+			return nil
+		}
 		// The space keeps event's last word from running into context's first.
 		hay = appendLower(append(appendLower(hay[:0], entry.event), ' '), entry.context)
 		matches := 0
@@ -216,8 +220,7 @@ func LexicalSearch(ctx context.Context, store *Store, terms []string, limit int,
 				matches++
 			}
 		}
-		// Ownership after matching only because its string conversion allocates; nothing unreadable is kept.
-		if matches == 0 || !audience.allows(string(entry.owner), entry.visibility, string(entry.sessionRef)) {
+		if matches == 0 {
 			return nil
 		}
 		c := lexicalCandidate{key: key, matches: matches, importance: entry.importance, tsNano: entry.tsNano}

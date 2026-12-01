@@ -10,6 +10,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
@@ -72,6 +73,17 @@ func randVec(rng *rand.Rand, dim int) []float32 {
 	return v
 }
 
+// Owners, scopes and refs cycle so the audience and scope reject most records, as recall does.
+var (
+	benchOwners = []identity.Principal{identity.User("alice"), identity.User("bob"), identity.User("carol")}
+	benchScopes = []string{"episodic", "episodic", "episodic", "semantic"}
+)
+
+const benchScope = "episodic"
+
+// benchAudience reads one owner's records, so the scan filters as a real turn does.
+func benchAudience() Audience { return For(benchOwners[0]) }
+
 // seedVectors writes n VectorRecords with realistic text payloads. The
 // text matters: it is unmarshalled on every query and then discarded,
 // so a benchmark with empty text would understate the real cost.
@@ -84,12 +96,16 @@ func seedVectors(b *testing.B, s *Store, n, dim int) {
 	}
 	for i := range n {
 		rec := &lobslawv1.VectorRecord{
-			Id:        fmt.Sprintf("vec-%08d", i),
-			Embedding: randVec(rng, dim),
-			Text:      string(text),
-			Scope:     "episodic",
-			Retention: lobslawv1.Retention_RETENTION_LONG_TERM,
+			Id:         fmt.Sprintf("vec-%08d", i),
+			Embedding:  randVec(rng, dim),
+			Text:       string(text),
+			Scope:      benchScopes[i%len(benchScopes)],
+			Retention:  lobslawv1.Retention_RETENTION_LONG_TERM,
+			Owner:      benchOwners[i%len(benchOwners)].String(),
+			Visibility: lobslawv1.Visibility_VISIBILITY_PRIVATE,
+			SessionRef: fmt.Sprintf("slack:C%010d", i%50),
 		}
+		rec.Norm = norm(rec.Embedding)
 		raw, err := proto.Marshal(rec)
 		if err != nil {
 			b.Fatal(err)
@@ -111,10 +127,9 @@ func BenchmarkVectorSearch(b *testing.B) {
 			seedVectors(b, s, n, benchDim)
 			q := randVec(rand.New(rand.NewSource(7)), benchDim)
 
-			b.ResetTimer()
 			b.ReportAllocs()
-			for i := 0; i < b.N; i++ {
-				hits, err := vectorSearch(b.Context(), s, q, 3, Everyone(), "",
+			for b.Loop() {
+				hits, err := vectorSearch(b.Context(), s, q, 3, benchAudience(), benchScope,
 					lobslawv1.Retention_RETENTION_UNSPECIFIED)
 				if err != nil {
 					b.Fatal(err)
@@ -142,15 +157,39 @@ func BenchmarkVectorSearchDims(b *testing.B) {
 			seedVectors(b, s, n, dim)
 			q := randVec(rand.New(rand.NewSource(7)), dim)
 
-			b.ResetTimer()
 			b.ReportAllocs()
-			for i := 0; i < b.N; i++ {
-				if _, err := vectorSearch(b.Context(), s, q, 3, Everyone(), "",
+			for b.Loop() {
+				if _, err := vectorSearch(b.Context(), s, q, 3, benchAudience(), benchScope,
 					lobslawv1.Retention_RETENTION_UNSPECIFIED); err != nil {
 					b.Fatal(err)
 				}
 			}
 		})
+	}
+}
+
+// BenchmarkLexicalSearch scans the same owner mix: most records match, few are readable.
+func BenchmarkLexicalSearch(b *testing.B) {
+	const n = 10_000
+	s := benchStore(b)
+	for i := range n {
+		storeEpisodic(b, s, &lobslawv1.EpisodicRecord{
+			Id:         fmt.Sprintf("ep-%08d", i),
+			Event:      "Talked about the sourdough starter and the oven temperature",
+			Context:    "The user asked how long to proof the dough before the bake",
+			Importance: int32(i % 10),
+			Owner:      benchOwners[i%len(benchOwners)].String(),
+			Visibility: lobslawv1.Visibility_VISIBILITY_PRIVATE,
+			SessionRef: fmt.Sprintf("slack:C%010d", i%50),
+		})
+	}
+	terms := TokeniseQuery("sourdough proof")
+
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := LexicalSearch(b.Context(), s, terms, 3, benchAudience(), ""); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
@@ -191,6 +230,33 @@ func BenchmarkScanDecryptUnmarshal(b *testing.B) {
 		}); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// BenchmarkScanEntryDecode is the per-record decode alone, reusing the entry as the scan does.
+func BenchmarkScanEntryDecode(b *testing.B) {
+	for _, dim := range []int{384, 1536} {
+		b.Run(fmt.Sprintf("D=%d", dim), func(b *testing.B) {
+			raw, err := proto.Marshal(&lobslawv1.VectorRecord{
+				Embedding:  randVec(rand.New(rand.NewSource(42)), dim),
+				Text:       "a turn's worth of text the scan skips",
+				Scope:      benchScope,
+				Owner:      benchOwners[0].String(),
+				Visibility: lobslawv1.Visibility_VISIBILITY_PRIVATE,
+				SessionRef: "slack:C0000000001",
+			})
+			if err != nil {
+				b.Fatal(err)
+			}
+			var e scanEntry
+			b.SetBytes(int64(len(raw)))
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := e.decode(raw); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
@@ -260,7 +326,7 @@ func BenchmarkSortAllVsTopK(b *testing.B) {
 	const n = 10_000
 	b.Run("sort-all", func(b *testing.B) {
 		rng := rand.New(rand.NewSource(1))
-		for i := 0; i < b.N; i++ {
+		for b.Loop() {
 			b.StopTimer()
 			hits := make([]searchHit, n)
 			for j := range hits {
