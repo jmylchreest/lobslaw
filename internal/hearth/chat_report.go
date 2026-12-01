@@ -25,6 +25,9 @@ func reportForChat(w *workspace, bot string, ref types.ReportReference) (*Artifa
 // ChatReport returns bounded report text from the signed-in owner's workspace
 // and only for a conversation with that report's author.
 func (s *Service) ChatReport(owner, bot string, ref types.ReportReference) (string, error) {
+	if s.replica != nil && !s.loaded.Load() {
+		return "", errNotFound
+	}
 	s.mu.Lock()
 	w := s.state[owner]
 	s.mu.Unlock()

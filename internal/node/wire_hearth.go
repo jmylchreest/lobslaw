@@ -60,6 +60,9 @@ func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment,
 }
 
 func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error) {
+	if n.store == nil || n.raft == nil {
+		return nil, errors.New("hearth requires replicated memory")
+	}
 	enrolled := func(owner string) bool {
 		for _, u := range n.cfg.Users {
 			if owner == "user:"+u.ID {
@@ -78,10 +81,10 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 		}
 		return nil
 	}
-	return hearth.Open(filepath.Join(n.cfg.DataDir, "hearth"), hearth.Options{
+	return hearth.OpenReplicated(filepath.Join(n.cfg.DataDir, "hearth"), hearth.Options{
 		Validate: validate, ShareAccount: enrolled, AllowedHosts: n.cfg.UIWeb.HearthMonitorHosts, MonitorWrites: n.cfg.UIWeb.HearthMonitorWrites,
 		FormReads: n.cfg.UIWeb.HearthMonitorFormReads, FormWrites: n.cfg.UIWeb.HearthMonitorFormWrites,
-		DialMonitor: egress.For("gateway/hearth-monitor").DialContext,
+		MonitorHTTP: egress.For("gateway/hearth-monitor").HTTPClient(),
 		AuthorizeFix: func(ctx context.Context, owner string, m hearth.Monitor) error {
 			if n.executor == nil || !n.cfg.UIWeb.HearthMonitorWrites {
 				return errors.New("automatic action disabled")
@@ -132,7 +135,7 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 			_, e = n.inboxSvc.Cancel(ctx, j.Bot, i.Id)
 			return e
 		},
-	})
+	}, hearthStore{store: n.store, raft: n.raft, key: n.cfg.MemoryKey})
 }
 
 func (n *Node) readHearthJob(ctx context.Context, tasks gateway.TaskApprovalAPI, owner string, j hearth.Job) (hearth.Outcome, error) {

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -171,9 +172,22 @@ type Service struct {
 	dir      string
 	key      cipher.AEAD
 	opts     Options
+	initMu   sync.Mutex
+	replica  WorkspaceStore
+	revision map[string]uint64
+	legacy   map[string]*workspace
+	loaded   atomic.Bool
 }
 
 func Open(dir string, opts Options) (*Service, error) {
+	s, err := openLocal(dir, opts)
+	if err != nil {
+		return nil, err
+	}
+	return s, s.pauseDisabledMonitors()
+}
+
+func openLocal(dir string, opts Options) (*Service, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -223,10 +237,7 @@ func Open(dir string, opts Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(p, &s.state); err != nil {
-		return nil, err
-	}
-	return s, s.pauseDisabledMonitors()
+	return s, json.Unmarshal(p, &s.state)
 }
 
 var errNoChange = errors.New("workspace unchanged")
@@ -252,6 +263,9 @@ func (s *Service) edit(owner string, fn func(*workspace) error) error {
 			return nil
 		}
 		return err
+	}
+	if s.replica != nil {
+		return s.saveReplicated(owner, w)
 	}
 	s.state[owner] = w
 	if err := s.save(); err != nil {

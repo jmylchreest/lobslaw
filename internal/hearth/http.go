@@ -101,6 +101,10 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, owner string) {
 		respond(w, 401, map[string]string{"error": "sign in to access your workspace"})
 		return
 	}
+	if err := s.ready(r.Context()); err != nil {
+		respond(w, http.StatusServiceUnavailable, map[string]string{"error": "workspace storage is unavailable"})
+		return
+	}
 	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/hearth"), "/")
 	p := strings.Split(path, "/")
 	if r.Method == "GET" {

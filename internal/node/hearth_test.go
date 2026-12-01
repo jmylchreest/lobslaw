@@ -11,6 +11,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/hearth"
 	"github.com/jmylchreest/lobslaw/internal/identity"
+	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
@@ -66,10 +67,38 @@ func TestHearthUsesDurableTeamExecution(t *testing.T) {
 			if len(snap.Jobs) != 1 || len(snap.Deliveries) != 1 || snap.Artifacts[0].Versions[0].Text != "A real team inbox result" {
 				t.Fatalf("wrong result: %+v", snap)
 			}
+			assertHearthRestoresFromRaftSnapshot(t, n, key)
 			return
 		}
 	}
 	t.Fatal("the queued team task never reached Hearth")
+}
+
+func assertHearthRestoresFromRaftSnapshot(t *testing.T, n *Node, key crypto.Key) {
+	t.Helper()
+	var backup bytes.Buffer
+	if err := n.store.WriteSnapshot(&backup); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	store, err := memory.OpenStore(filepath.Join(dir, "restored.db"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := store.RestoreFromSnapshot(&backup); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := hearth.OpenReplicated(dir, hearth.Options{}, hearthStore{store: store, key: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	restored.Serve(w, httptest.NewRequest("GET", "/v1/hearth", nil), "user:alice")
+	var snap hearth.Snapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil || len(snap.Jobs) != 1 || len(snap.Artifacts) != 1 || len(snap.Deliveries) != 1 || snap.Artifacts[0].Versions[0].Text != "A real team inbox result" {
+		t.Fatalf("snapshot lost workspace state: %s, %v", w.Body, err)
+	}
 }
 
 func TestHearthRemindersAndPeerMessages(t *testing.T) {

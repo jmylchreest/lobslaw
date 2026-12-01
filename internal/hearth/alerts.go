@@ -9,6 +9,9 @@ import (
 func (s *Service) Quiet(owner string, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.replica != nil && !s.loaded.Load() {
+		return true // wait for the saved quiet-hours preferences
+	}
 	w := s.state[owner]
 	if w == nil {
 		return false
@@ -31,6 +34,9 @@ func (s *Service) Quiet(owner string, now time.Time) bool {
 func (s *Service) Alerts(owner string, now time.Time) []notify.Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.replica != nil && !s.loaded.Load() {
+		return nil
+	}
 	w := s.state[owner]
 	if w == nil {
 		return nil
