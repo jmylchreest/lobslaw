@@ -16,7 +16,7 @@ try {
     if (attempt > 90 || server.exitCode !== null) throw new Error("Hob preview did not start");
     await new Promise(r => setTimeout(r, 100));
   }
-  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, args: ["--no-sandbox"] });
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block" });
   page.setDefaultTimeout(18000);
   const errors = [];
@@ -155,7 +155,20 @@ try {
   await button("Use sample owner").click();
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
   await page.goto(origin+path);
+  const revocation = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === `/v1/hearth${path}` && r.request().postDataJSON()?.action === "revoke");
   await button("Revoke").click();
+  assert.ok((await revocation).ok(), "revoking the share failed");
+  await button("Revoke").waitFor({ state: "hidden" });
+  await link("Account settings").click();
+  await button("Use sample reviewer").click();
+  const denied = page.waitForResponse(r => r.request().method() === "GET" && new URL(r.url()).pathname.startsWith("/v1/hearth/shared/"));
+  await page.goto(restricted);
+  assert.equal((await denied).status(), 404, "the revoked reviewer can still open the saved URL");
+  await page.getByRole("main").getByText("This version is unavailable to your account.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("heading", { name: "What people keep asking us" }).count(), 0);
+  await link("Account settings").click();
+  await button("Use sample owner").click();
+  await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
   await page.goto(origin+"/schedules");
   await link("Add a monitor").click();
   await button("Fill sample connection").click();
