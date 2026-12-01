@@ -40,7 +40,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		userID = claims.UserID
 	}
 	sessionRef := SessionRef{Channel: botChannel, ChannelID: botID, UserID: userID}
-	lease, disposition := s.gate.acquire(ctx, cacheKey(sessionRef), turnID, message, len(attachments) > 0)
+	lease, disposition := s.gate.acquire(ctx, cacheKey(sessionRef), turnID, message, len(attachments) > 0 || report != "")
 	if disposition == Folded {
 		return errChatFolded
 	}

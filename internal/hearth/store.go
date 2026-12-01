@@ -10,10 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -157,22 +158,36 @@ type Options struct {
 	FormReads     []string
 	FormWrites    []string
 	MonitorWrites bool
-	DialMonitor   func(context.Context, string) (net.Conn, error)
+	MonitorHTTP   *http.Client
 	AuthorizeFix  func(context.Context, string, Monitor) error
 	Sample        bool
 }
 type Service struct {
-	mu     sync.Mutex
-	cycle  sync.Mutex
-	checks sync.Mutex
-	state  map[string]*workspace
-	last   time.Time
-	dir    string
-	key    cipher.AEAD
-	opts   Options
+	mu       sync.Mutex
+	cycle    sync.Mutex
+	checks   sync.Mutex
+	dispatch sync.Mutex // serializes a committed fix with pause and deletion
+	state    map[string]*workspace
+	last     time.Time
+	dir      string
+	key      cipher.AEAD
+	opts     Options
+	initMu   sync.Mutex
+	replica  WorkspaceStore
+	revision map[string]uint64
+	legacy   map[string]*workspace
+	loaded   atomic.Bool
 }
 
 func Open(dir string, opts Options) (*Service, error) {
+	s, err := openLocal(dir, opts)
+	if err != nil {
+		return nil, err
+	}
+	return s, s.pauseDisabledMonitors()
+}
+
+func openLocal(dir string, opts Options) (*Service, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -225,6 +240,8 @@ func Open(dir string, opts Options) (*Service, error) {
 	return s, json.Unmarshal(p, &s.state)
 }
 
+var errNoChange = errors.New("workspace unchanged")
+
 // edit stages a snapshot, then changes the live copy only after the private
 // record has landed. One process owns a directory; there is no cross-node CAS.
 func (s *Service) edit(owner string, fn func(*workspace) error) error {
@@ -242,7 +259,13 @@ func (s *Service) edit(owner string, fn func(*workspace) error) error {
 		}
 	}
 	if err := fn(w); err != nil {
+		if errors.Is(err, errNoChange) {
+			return nil
+		}
 		return err
+	}
+	if s.replica != nil {
+		return s.saveReplicated(owner, w)
 	}
 	s.state[owner] = w
 	if err := s.save(); err != nil {

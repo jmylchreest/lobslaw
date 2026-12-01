@@ -7,11 +7,15 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/hearth"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 type hearthReportRunner struct{ requests chan turn.Request }
@@ -19,6 +23,48 @@ type hearthReportRunner struct{ requests chan turn.Request }
 func (r hearthReportRunner) Run(_ context.Context, request turn.Request) (*turn.Response, error) {
 	r.requests <- request
 	return &turn.Response{Reply: "I can read the selected report."}, nil
+}
+
+func TestReportChatNeverFoldsIntoOrdinaryWaiter(t *testing.T) {
+	for _, mode := range []QueueMode{QueueDebounce, QueueSmart} {
+		t.Run(string(mode), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				runner := hearthReportRunner{requests: make(chan turn.Request, 2)}
+				s := NewServer(RESTConfig{Bots: &memBots{recs: map[string]*pb.BotRecord{"fern": {Id: "fern", Owner: "user:alice", Enabled: true}}}, QueueMode: mode, QueueDebounce: time.Second}, runner)
+				claims := &types.Claims{UserID: "alice"}
+				key := cacheKey(SessionRef{Channel: botChannel, ChannelID: "fern", UserID: "alice"})
+				held, d := s.gate.acquire(t.Context(), key, "held", "busy", true)
+				if d != Admitted {
+					t.Fatal(d)
+				}
+				done := make(chan error, 2)
+				const report = "Authorized report body"
+				for i, input := range []struct{ message, report string }{{"Ordinary question", ""}, {"Question about the file", report}} {
+					go func() {
+						done <- s.runBotChat(t.Context(), claims, "fern", input.message, input.report, nil, func() (chatEmitter, error) { return func(string, proto.Message) {}, nil })
+					}()
+					synctest.Wait()
+					if s.gate.queueLen(key) != i+1 {
+						held.Release()
+						for range i + 1 {
+							<-done
+						}
+						t.Fatal("report-bearing message was folded")
+					}
+				}
+				held.Release()
+				for range 2 {
+					if err := <-done; err != nil {
+						t.Fatal(err)
+					}
+				}
+				ordinary, withReport := <-runner.requests, <-runner.requests
+				if ordinary.Message != "Ordinary question" || withReport.Message != "Question about the file" || !strings.Contains(withReport.ConversationHistory[len(withReport.ConversationHistory)-1].Content, report) {
+					t.Fatal("report was not delivered on its own turn")
+				}
+			})
+		})
+	}
 }
 
 func (r hearthReportRunner) Resume(ctx context.Context, request turn.Request, _ []turn.Message) (*turn.Response, error) {
