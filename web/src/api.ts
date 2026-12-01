@@ -307,6 +307,8 @@ export const api = {
   routines: (botId: string) =>
     request<{ routines: Routine[] }>(`/v1/bots/${encodeURIComponent(botId)}/routines`)
       .then((r) => r.routines ?? []),
+  setRoutineEnabled: (botId: string, id: string, enabled: boolean) =>
+    request<void>(`/v1/bots/${encodeURIComponent(botId)}/routines`, { method: "PATCH", body: JSON.stringify({ id, enabled }) }),
 
   /** What a bot remembers, read-only. */
   memory: (botId: string) =>

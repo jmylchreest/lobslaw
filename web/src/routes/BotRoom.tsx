@@ -229,7 +229,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           <Collapse open={settings} id="bot-settings">
             {visitedSettings && <div className="col gap-lg" key={bot.id}>
               <Settings bot={bot} onSaved={() => { reload(); onChanged(); notify("Bot settings saved"); }} />
-              <Routines botId={bot.id} active={settings} />
+              <Routines botId={bot.id} active={settings} controls={!!presentation} />
               <Knows botId={bot.id} />
             </div>}
           </Collapse>
@@ -618,8 +618,17 @@ function Work({ item, botId, onChanged, arrived, presentation }: { item: InboxIt
  * caught it for the simple reason that there was nowhere to look —
  * the routine either existed or did not, and both looked identical.
  */
-function Routines({ botId, active }: { botId: string; active: boolean }) {
+function Routines({ botId, active, controls }: { botId: string; active: boolean; controls: boolean }) {
   const { data, error, loading, reload } = useLoad(() => api.routines(botId), [botId]);
+  const [busy, setBusy] = useState<string>();
+  const [changeError, setChangeError] = useState<Error>();
+  async function setEnabled(id: string, enabled: boolean) {
+    setBusy(id);
+    setChangeError(undefined);
+    try { await api.setRoutineEnabled(botId, id, enabled); reload(); }
+    catch (err) { setChangeError(err as Error); }
+    finally { setBusy(undefined); }
+  }
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(reload, 8000);
@@ -630,7 +639,8 @@ function Routines({ botId, active }: { botId: string; active: boolean }) {
   return (
     <div className="panel">
       <div className="lbl">Routines</div>
-      <p className="hint">Ask this agent to pause, resume, change, or stop a routine. Results appear in the conversation; use schedule_get to inspect its last dispatch and checkpoint.</p>
+      <p className="hint">{controls ? "Pause a repeating routine here to stop future runs. Past results stay in the conversation." : "Ask this agent to pause, resume, change, or stop a routine. Results appear in the conversation; use schedule_get to inspect its last dispatch and checkpoint."}</p>
+      {changeError && <Err error={changeError} />}
       {error ? <Err error={error} />
         : !data || data.length === 0 ? (
           <div className="panel-empty">
@@ -646,7 +656,8 @@ function Routines({ botId, active }: { botId: string; active: boolean }) {
                   <code>{rt.schedule}</code>
                   {!rt.enabled && <span className="tag warn">paused</span>}
                   <span className="grow" />
-                  <span className="meta">{rt.next_run ? `next ${when(rt.next_run)}` : "not scheduled"}</span>
+                  {rt.enabled && <span className="meta">{rt.next_run ? `next ${when(rt.next_run)}` : "not scheduled"}</span>}
+                  {controls && rt.handler_ref === "agent:turn" && <button type="button" className="btn ghost sm" aria-label={`${rt.enabled ? "Pause" : "Resume"} ${rt.name || rt.id}`} disabled={!!busy} onClick={() => void setEnabled(rt.id, !rt.enabled)}>{busy === rt.id ? "Saving…" : rt.enabled ? "Pause" : "Resume"}</button>}
                 </div>
                 {rt.prompt && <div className="routine-body">{rt.prompt}</div>}
                 <div className="hint">ID: {rt.id}</div>
