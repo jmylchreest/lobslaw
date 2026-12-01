@@ -10,7 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -157,19 +157,20 @@ type Options struct {
 	FormReads     []string
 	FormWrites    []string
 	MonitorWrites bool
-	DialMonitor   func(context.Context, string) (net.Conn, error)
+	MonitorHTTP   *http.Client
 	AuthorizeFix  func(context.Context, string, Monitor) error
 	Sample        bool
 }
 type Service struct {
-	mu     sync.Mutex
-	cycle  sync.Mutex
-	checks sync.Mutex
-	state  map[string]*workspace
-	last   time.Time
-	dir    string
-	key    cipher.AEAD
-	opts   Options
+	mu       sync.Mutex
+	cycle    sync.Mutex
+	checks   sync.Mutex
+	dispatch sync.Mutex // serializes a committed fix with pause and deletion
+	state    map[string]*workspace
+	last     time.Time
+	dir      string
+	key      cipher.AEAD
+	opts     Options
 }
 
 func Open(dir string, opts Options) (*Service, error) {
@@ -222,8 +223,13 @@ func Open(dir string, opts Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s, json.Unmarshal(p, &s.state)
+	if err := json.Unmarshal(p, &s.state); err != nil {
+		return nil, err
+	}
+	return s, s.pauseDisabledMonitors()
 }
+
+var errNoChange = errors.New("workspace unchanged")
 
 // edit stages a snapshot, then changes the live copy only after the private
 // record has landed. One process owns a directory; there is no cross-node CAS.
@@ -242,6 +248,9 @@ func (s *Service) edit(owner string, fn func(*workspace) error) error {
 		}
 	}
 	if err := fn(w); err != nil {
+		if errors.Is(err, errNoChange) {
+			return nil
+		}
 		return err
 	}
 	s.state[owner] = w
