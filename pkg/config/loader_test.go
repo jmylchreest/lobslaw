@@ -151,9 +151,7 @@ enabled = false
 
 func TestLoadNoFileEnvOnly(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.Chdir(dir); err != nil {
-		t.Fatalf("chdir: %v", err)
-	}
+	t.Chdir(dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("LOBSLAW__MEMORY__ENCRYPTION__KEY_REF", "env:ENV_ONLY_KEY")
@@ -183,9 +181,7 @@ func TestLoadNoFileEnvOnly(t *testing.T) {
 // back.
 func TestLoadDoesNotFallBackToEtc(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.Chdir(dir); err != nil {
-		t.Fatalf("chdir: %v", err)
-	}
+	t.Chdir(dir)
 	// Point $HOME / $XDG_CONFIG_HOME somewhere without a config so
 	// only a hypothetical /etc/lobslaw/config.toml could match.
 	t.Setenv("HOME", dir)

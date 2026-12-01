@@ -34,7 +34,7 @@ const cfgPkg = "github.com/jmylchreest/lobslaw/pkg/config"
 
 // Captured at init, before any test runs.
 //
-// Other tests in this package os.Chdir into temp directories and
+// Other tests in this package t.Chdir into temp directories and
 // t.Setenv HOME — which relocates GOCACHE and makes `go list` fail. An
 // analysis that loads the module must not depend on process state that
 // somebody else's test legitimately owns, so it takes its own copy
