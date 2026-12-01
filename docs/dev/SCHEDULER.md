@@ -171,6 +171,26 @@ Registered during `node.New` when both a scheduler and an agent are present. Dis
 
 A user who wants "every morning check the weather and summarize" asks the agent, which creates the task through its schedule tool with `HandlerRef = "agent:turn"` and `Params.prompt = "check the weather and summarize it"`. Natural-language commitments ("remind me to call the plumber in 2 hours") skip `Params` and let `Reason` drive.
 
+User-owned schedules run as their owner. Their message includes the task ID and
+name, the saved prompt, and instructions not to recreate the schedule and to save
+progress with `schedule_update(id=<task id>, checkpoint=...)`. The shared
+`scheduledTaskBrief` helper also builds bot occurrence briefs. It wraps
+`Params["checkpoint"]` as `routine-checkpoint` and previous occurrence evidence as
+`previous-occurrence`, both untrusted context through `promptgen.WrapContext`;
+empty blocks are omitted.
+
+User tasks do not store successful agent responses. Their only previous
+occurrence evidence is `Params["last_error"]`, which the scheduler records on
+failure and clears on success. Bot tasks instead read the previous inbox item's
+result and error through `Params["last_item_id"]`. No new result field is stored.
+Checkpoint updates use the owner's ordinary tool authority; scheduler completion
+preserves them when merging a concurrent schedule update.
+
+Bot briefs retain their inbox reference and `notify_on` instructions. User
+notification behaviour is unchanged: their handler has no automatic outcome
+delivery, so the bot's `always` wording would promise delivery it cannot provide.
+Shared schedules retain their original prompt and approval checks.
+
 Shared schedules are staged disabled and require a separate human activation.
 Before each run, `checkSharedTask` checks the installation approval, bound task
 content, destination signature policy and byte-for-byte equality with the loaded

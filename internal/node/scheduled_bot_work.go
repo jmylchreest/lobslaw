@@ -94,17 +94,7 @@ func (n *Node) dispatchBotSchedule(ctx context.Context, task *pb.ScheduledTaskRe
 	if mode != "always" && mode != "never" {
 		mode = "match"
 	}
-	body := fmt.Sprintf("Execute occurrence of routine %s (%s). Do not recreate the schedule.\n\n%s\n\nSave progress for the next run with schedule_update(id=%s, checkpoint=...). Previous inbox item: %s.\n", task.Id, task.Name, task.Params["prompt"], task.Id, task.Params["last_item_id"])
-	body += "Notification policy: " + mode + ". "
-	switch mode {
-	case "always":
-		body += "The final outcome will be announced automatically; do not duplicate it with notify.\n"
-	case "never":
-		body += "Keep routine outcomes quiet.\n"
-	default:
-		body += "Use notify only for a meaningful change or when your owner needs attention.\n"
-	}
-	body += promptgen.WrapContext([]promptgen.ContextBlock{{Source: "routine-checkpoint", Trust: promptgen.TrustUntrusted, Content: task.Params["checkpoint"]}, {Source: "previous-occurrence", Trust: promptgen.TrustUntrusted, Content: previous}})
+	body := scheduledTaskBrief(task, previous, mode)
 	// Retain the intended occurrence even when a Raft acknowledgement is lost.
 	// The next tick checks that item before admitting overlapping work.
 	task.Params["last_item_id"] = id.String()
@@ -134,4 +124,24 @@ func (n *Node) reportScheduleError(ctx context.Context, task *pb.ScheduledTaskRe
 	if _, err := n.inboxSvc.Journal(ctx, &pb.BotInboxItem{Recipient: bot.Id, Sender: "notify:scheduler", RequestedBy: bot.Owner, Kind: pb.InboxKind_INBOX_KIND_FYI, Subject: "Routine needs attention", Body: message, Result: message}); err != nil {
 		n.log.Warn("scheduler: could not deliver dispatch failure", "task_id", task.Id, "err", err)
 	}
+}
+
+func scheduledTaskBrief(task *pb.ScheduledTaskRecord, previous, mode string) string {
+	body := fmt.Sprintf("Execute occurrence of routine %s (%s). Do not recreate the schedule.\n\n%s\n\nSave progress for the next run with schedule_update(id=%s, checkpoint=...).", task.Id, task.Name, task.Params["prompt"], task.Id)
+	if mode != "" {
+		body += fmt.Sprintf(" Previous inbox item: %s.\n", task.Params["last_item_id"])
+		body += "Notification policy: " + mode + ". "
+		switch mode {
+		case "always":
+			body += "The final outcome will be announced automatically; do not duplicate it with notify.\n"
+		case "never":
+			body += "Keep routine outcomes quiet.\n"
+		default:
+			body += "Use notify only for a meaningful change or when your owner needs attention.\n"
+		}
+	} else {
+		body += "\n"
+	}
+	body += promptgen.WrapContext([]promptgen.ContextBlock{{Source: "routine-checkpoint", Trust: promptgen.TrustUntrusted, Content: task.Params["checkpoint"]}, {Source: "previous-occurrence", Trust: promptgen.TrustUntrusted, Content: previous}})
+	return body
 }

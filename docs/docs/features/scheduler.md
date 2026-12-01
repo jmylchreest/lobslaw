@@ -68,7 +68,19 @@ a task created on another node is picked up when it replicates rather than at th
 next tick. A periodic re-check (60s) backstops a lost wake. None of this is
 configurable.
 
-A fire spawns a fresh agent turn with the task's `prompt` as the user message and `created_for` as the active user. Same path as commitments — see [Commitments](/features/commitments).
+A user-owned schedule spawns a fresh agent turn as its owner. The message includes
+the task's ID, name and saved prompt, with instructions not to recreate the
+schedule and to save progress using `schedule_update(id=<task id>, checkpoint=...)`.
+The next run receives that checkpoint as untrusted reference data. It also
+receives the previous run's error, if any, as untrusted reference data; successful
+user task responses are not saved for the next run, so keep any state you need in
+the checkpoint.
+
+Bot-owned schedules receive the same progress instructions and checkpoint, plus
+the previous inbox result and error. Their notification instructions follow
+`notify_on`. User task notification behaviour is unchanged; the task's prompt
+should say when to notify. Shared schedules retain their approved prompt.
+For one-shot work, see [Commitments](/features/commitments).
 
 ## Storage
 
