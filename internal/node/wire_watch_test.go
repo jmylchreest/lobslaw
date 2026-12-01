@@ -84,7 +84,7 @@ func TestWatchProbeRunsThroughTheRealAgentLoop(t *testing.T) {
 		cancel()
 		<-done
 	}()
-	if err := n.Raft().WaitForLeader(5 * time.Second); err != nil {
+	if err := n.Raft().WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatalf("WaitForLeader: %v", err)
 	}
 	// Builtins are allowed by a seeded rule; a check before the seed lands is refused by policy.

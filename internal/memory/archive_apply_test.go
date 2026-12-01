@@ -60,7 +60,7 @@ func testArchiveImportRestart(t *testing.T, opts ArchiveImportOptions) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = restarted.Shutdown() })
-	if err := restarted.WaitForLeader(5 * time.Second); err != nil {
+	if err := restarted.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	result, err := ApplyArchiveImport(ctx, restarted, reopened, records, opts, stubEmbedder{model: "destination"})

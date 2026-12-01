@@ -35,7 +35,7 @@ func newRaftSink(t *testing.T) (*RaftSink, *memory.RaftNode, *memory.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := node.WaitForLeader(5 * time.Second); err != nil {
+	if err := node.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		_ = node.Shutdown()
 		_ = store.Close()
 		t.Fatal(err)

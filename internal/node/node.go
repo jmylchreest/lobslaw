@@ -814,7 +814,7 @@ func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat start
 	// level, not fatal — the node still boots; the first user turn
 	// hits default-deny and the operator sees the warning.
 	if n.raft != nil {
-		if err := n.raft.WaitForLeader(startupLeaderWait); err == nil {
+		if err := n.raft.WaitForLeader(ctx, startupLeaderWait); err == nil {
 			if err := n.seedDefaultPolicyRules(ctx); err != nil {
 				n.log.Warn("policy: seed defaults failed", "err", err)
 			}

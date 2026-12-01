@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -180,7 +181,7 @@ func (b *Broadcaster) runListener(ctx context.Context) {
 		n, src, err := b.conn.ReadFromUDP(buf)
 		if err != nil {
 			// Closed socket or read deadline. Loop checks ctx.
-			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
 				continue
 			}
 			return

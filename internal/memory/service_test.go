@@ -50,7 +50,7 @@ func newTestServiceStack(t *testing.T) *Service {
 		_ = store.Close()
 	})
 
-	if err := node.WaitForLeader(5 * time.Second); err != nil {
+	if err := node.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 

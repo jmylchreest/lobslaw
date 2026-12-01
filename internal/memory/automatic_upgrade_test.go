@@ -17,11 +17,11 @@ import (
 func TestAutomaticUpgradeRequiresReadinessAndPreservesAbort(t *testing.T) {
 	for _, active := range []uint32{1, 2} {
 		t.Run(fmt.Sprint(active), func(t *testing.T) {
-			node := newSingleNodeRaft(t)
+			node := newSingleNodeRaft(t, true)
 			if active == 2 {
 				activateTestTeams(t, node.fsm.store)
 			}
-			if err := node.WaitForLeader(5 * time.Second); err != nil {
+			if err := node.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 				t.Fatal(err)
 			}
 			ctx := context.Background()

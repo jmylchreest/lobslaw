@@ -34,7 +34,7 @@ func scheduledContextNode(t *testing.T, provider compute.LLMProvider) *Node {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = rn.Shutdown() })
-	if err := rn.WaitForLeader(5 * time.Second); err != nil {
+	if err := rn.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	n := &Node{raft: rn, store: store, log: slog.Default(), toolRegistry: tools.NewRegistry(), builtinsRegistry: tools.NewBuiltins()}

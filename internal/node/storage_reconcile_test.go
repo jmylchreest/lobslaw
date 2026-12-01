@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -124,7 +125,7 @@ func TestStorageReconcilerDoesNotBlockApply(t *testing.T) {
 		put("/latest")
 		time.Sleep(storageReconcileTimeout)
 		synctest.Wait()
-		if err := <-finished; err != context.DeadlineExceeded {
+		if err := <-finished; !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("mount error = %v, want deadline exceeded", err)
 		}
 		assertStart("/latest")
@@ -132,7 +133,7 @@ func TestStorageReconcilerDoesNotBlockApply(t *testing.T) {
 		assertStart("/slow")
 		cancel()
 		<-done
-		if err := <-finished; err != context.Canceled {
+		if err := <-finished; !errors.Is(err, context.Canceled) {
 			t.Fatalf("mount error = %v, want cancelled", err)
 		}
 	})

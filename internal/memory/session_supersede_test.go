@@ -85,7 +85,7 @@ func TestSessionSupersedeUsesAppendEntryAndSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = restarted.Shutdown() }()
-	if err := restarted.WaitForLeader(5 * time.Second); err != nil {
+	if err := restarted.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	if err := restarted.Raft.Barrier(5 * time.Second).Error(); err != nil {

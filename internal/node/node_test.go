@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -278,7 +279,7 @@ func TestSingleNodeStartAndPolicyRoundTrip(t *testing.T) {
 		<-started
 
 		// Wait for leadership — single-node bootstrap is usually instant.
-		if err := n.Raft().WaitForLeader(5 * time.Second); err != nil {
+		if err := n.Raft().WaitForLeader(t.Context(), 5*time.Second); err != nil {
 			cancel()
 			<-done
 			t.Fatalf("WaitForLeader: %v", err)
@@ -360,7 +361,7 @@ func TestSingleNodeStartAndPolicyRoundTrip(t *testing.T) {
 	}()
 	<-started
 
-	if err := n2.Raft().WaitForLeader(5 * time.Second); err != nil {
+	if err := n2.Raft().WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatalf("WaitForLeader on restart: %v", err)
 	}
 
@@ -770,7 +771,7 @@ func TestNodeSchedulerFiresCommitmentAfterBoot(t *testing.T) {
 	}()
 	<-started
 
-	if err := n.Raft().WaitForLeader(5 * time.Second); err != nil {
+	if err := n.Raft().WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		cancel()
 		<-done
 		t.Fatalf("WaitForLeader: %v", err)
@@ -856,7 +857,7 @@ func TestNodeStorageServiceReplicatesAndReconciles(t *testing.T) {
 	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 
-	if err := n.Raft().WaitForLeader(5 * time.Second); err != nil {
+	if err := n.Raft().WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		cancel()
 		<-done
 		t.Fatalf("WaitForLeader: %v", err)
@@ -902,12 +903,12 @@ func TestNodeStorageServiceReplicatesAndReconciles(t *testing.T) {
 	}
 	deadline = time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, err := n.Storage().Resolve("shared"); err == storage.ErrNotFound {
+		if _, err := n.Storage().Resolve("shared"); errors.Is(err, storage.ErrNotFound) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if _, err := n.Storage().Resolve("shared"); err != storage.ErrNotFound {
+	if _, err := n.Storage().Resolve("shared"); !errors.Is(err, storage.ErrNotFound) {
 		t.Errorf("after RemoveMount: %v", err)
 	}
 
@@ -1205,7 +1206,7 @@ func TestNodeSchedulerDreamHandlerRegistered(t *testing.T) {
 	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 
-	if err := n.Raft().WaitForLeader(5 * time.Second); err != nil {
+	if err := n.Raft().WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		cancel()
 		<-done
 		t.Fatalf("WaitForLeader: %v", err)
@@ -1301,7 +1302,7 @@ func TestNodeAgentRoutesToSkill(t *testing.T) {
 	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 
-	if err := n.Raft().WaitForLeader(5 * time.Second); err != nil {
+	if err := n.Raft().WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		cancel()
 		<-done
 		t.Fatalf("WaitForLeader: %v", err)
@@ -1434,7 +1435,7 @@ func TestNodeSchedulerAgentTurnHandler(t *testing.T) {
 	releaseEgressOnCleanup(t)
 	go func() { done <- n.Start(ctx) }()
 
-	if err := n.Raft().WaitForLeader(5 * time.Second); err != nil {
+	if err := n.Raft().WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		cancel()
 		<-done
 		t.Fatalf("WaitForLeader: %v", err)

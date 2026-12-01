@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -203,7 +204,7 @@ func TestWatchCancelsOnContext(t *testing.T) {
 	cancel()
 	select {
 	case err := <-done:
-		if err == nil || err != context.Canceled {
+		if !errors.Is(err, context.Canceled) {
 			t.Errorf("expected context.Canceled; got %v", err)
 		}
 	case <-time.After(time.Second):

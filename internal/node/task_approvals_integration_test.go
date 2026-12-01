@@ -42,7 +42,7 @@ func TestTaskApprovalSurvivesNodeRestartOverMTLS(t *testing.T) {
 			})
 		}
 		t.Cleanup(stop)
-		if e = n.Raft().WaitForLeader(5 * time.Second); e != nil {
+		if e = n.Raft().WaitForLeader(t.Context(), 5*time.Second); e != nil {
 			t.Fatal(e)
 		}
 		conn, e := grpc.NewClient(n.ListenAddr(), grpc.WithTransportCredentials(clientCreds(t, creds)))

@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
 	"path/filepath"
@@ -121,10 +122,10 @@ func TestRaftClusterOverGRPC(t *testing.T) {
 			Suffrage: raft.Voter,
 		}},
 	})
-	if err := bootstrapFuture.Error(); err != nil && err != raft.ErrCantBootstrap {
+	if err := bootstrapFuture.Error(); err != nil && !errors.Is(err, raft.ErrCantBootstrap) {
 		t.Fatalf("bootstrap: %v", err)
 	}
-	if err := leader.raft.WaitForLeader(5 * time.Second); err != nil {
+	if err := leader.raft.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatalf("leader election: %v", err)
 	}
 
@@ -326,10 +327,10 @@ func bootstrapAndJoin(t *testing.T, nodes []*clusterNode) {
 			Suffrage: raft.Voter,
 		}},
 	})
-	if err := f.Error(); err != nil && err != raft.ErrCantBootstrap {
+	if err := f.Error(); err != nil && !errors.Is(err, raft.ErrCantBootstrap) {
 		t.Fatalf("bootstrap: %v", err)
 	}
-	if err := leader.raft.WaitForLeader(5 * time.Second); err != nil {
+	if err := leader.raft.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatalf("leader election: %v", err)
 	}
 	for i := 1; i < len(nodes); i++ {

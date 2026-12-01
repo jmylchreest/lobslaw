@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -38,7 +39,7 @@ func singleNodeRaft(t *testing.T, nodeID string) (*memory.RaftNode, *memory.Stor
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := node.WaitForLeader(5 * time.Second); err != nil {
+	if err := node.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		_ = node.Shutdown()
 		_ = store.Close()
 		t.Fatal(err)
@@ -208,7 +209,7 @@ func TestReconcileMaterialisesAndRemoves(t *testing.T) {
 	if err := svc.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mgr.Resolve("sharedX"); err != ErrNotFound {
+	if _, err := mgr.Resolve("sharedX"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("reconcile should drop deleted mount; got %v", err)
 	}
 }
@@ -241,7 +242,7 @@ func TestReconcileSkipsUnknownBackend(t *testing.T) {
 	if err := svc.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mgr.Resolve("future"); err != ErrNotFound {
+	if _, err := mgr.Resolve("future"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown backend should be skipped; got %v", err)
 	}
 }
