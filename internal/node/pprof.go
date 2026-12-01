@@ -9,7 +9,9 @@ import (
 	"net/http/pprof"
 	"os"
 	"runtime"
+	"sync"
 
+	"github.com/jmylchreest/lobslaw/internal/cpuprofile"
 	"github.com/jmylchreest/lobslaw/internal/logging"
 )
 
@@ -85,6 +87,26 @@ func (n *Node) startPprof(ctx context.Context) {
 		defer cancel()
 		_ = srv.Shutdown(shutdownCtx)
 	}()
+}
+
+// startProfileCapture runs [debug.profile_capture] when its dir is set; stop cancels it and waits.
+func (n *Node) startProfileCapture(ctx context.Context) (stop func()) {
+	cfg := n.cfg.Debug.ProfileCapture
+	if cfg.Dir == "" {
+		return func() {}
+	}
+	c, err := cpuprofile.New(cfg, n.cfg.NodeID, n.log)
+	if err != nil {
+		n.log.Warn("profile capture: not started", "err", err)
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() { c.Run(ctx) })
+	return func() {
+		cancel()
+		wg.Wait()
+	}
 }
 
 // pprofListenAddr resolves where pprof should listen, and whether it

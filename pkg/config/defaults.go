@@ -1,5 +1,7 @@
 package config
 
+import "time"
+
 // Compiled-in defaults for config fields that have one.
 //
 // Declared here because this is where the fields they fill are
@@ -60,6 +62,13 @@ const (
 	// own RESTConfig default so the TOML key and the server agree by
 	// construction rather than by both being typed as 8443.
 	DefaultGatewayHTTPPort = 8443
+)
+
+// [debug.profile_capture] defaults: sampling at most 5% of the time, keeping over two days of captures.
+const (
+	DefaultProfileCaptureEvery    = 10 * time.Minute
+	DefaultProfileCaptureDuration = 30 * time.Second
+	DefaultProfileCaptureKeep     = 288
 )
 
 // The initial buffer is an allocation hint; the maximum bounds one dotenv line.

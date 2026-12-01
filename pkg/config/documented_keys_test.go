@@ -27,6 +27,9 @@ import (
 
 var tomlKeyRe = regexp.MustCompile(`(?m)^([a-z_0-9]+)\s*=`)
 
+// referencePath is resolved at init, before any test in this package changes directory.
+var referencePath, _ = filepath.Abs(filepath.Join("..", "..", "docs", "docs", "configuration", "reference.md"))
+
 // knownWrongInTheReference is documentation debt, enumerated so it is
 // visible rather than absent.
 //
@@ -149,4 +152,31 @@ func koanfTags(t *testing.T) map[string]bool {
 		}
 	}
 	return out
+}
+
+// The reference's [debug.profile_capture] example states the defaults, so it must load as them.
+func TestReferenceShowsTheProfileCaptureDefaults(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile(referencePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const header = "```toml\n[debug.profile_capture]\n"
+	_, block, ok := strings.Cut(string(raw), header)
+	if !ok {
+		t.Fatal("the reference has no [debug.profile_capture] example")
+	}
+	block, _, _ = strings.Cut(block, "```")
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("[debug.profile_capture]\n"+block), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(LoadOptions{Path: path, SkipEnv: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.Debug.ProfileCapture
+	if want := (ProfileCaptureConfig{Dir: got.Dir}).WithDefaults(); got != want {
+		t.Errorf("reference example = %+v, want the defaults %+v", got, want)
+	}
 }
