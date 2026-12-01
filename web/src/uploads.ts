@@ -5,7 +5,21 @@ export interface SelectedFile {
   state: "queued" | "uploading" | "ready" | "failed";
   uploaded?: UploadedFile; error?: string;
 }
-export interface MessageFile { name: string; size: number; mime: string; file?: File }
+export interface MessageFile { name: string; size: number; mime: string; file?: File; preview_jpeg?: string }
+
+/** Recover the file label from older chat turns after their upload has expired. */
+export function legacyChatFiles(text: string): { text: string; files?: MessageFile[] } {
+  const block = /(?:^|\r?\n\r?\n)\[user attached ([^\r\n\]]+)\](?:\r?\n\[hint: call read_(?:image|audio|pdf)\(path=\.\.\.\) on the path above[^\r\n\]]*\])*\s*$/.exec(text);
+  if (!block) return { text };
+  const item = /\w+ ([\w.+-]+\/[\w.+-]+) name=([^=,]+?) (?:\d+x\d+ |\d+s )?(\d+)B path=[^,]*?[/\\]rest-uploads-\d+[/\\]upload-[0-9A-Z]{26}\.[a-z0-9]+(?:, |$)/y;
+  const files: MessageFile[] = [];
+  while (item.lastIndex < block[1].length) {
+    const part = item.exec(block[1]);
+    if (!part) return { text };
+    files.push({ name: part[2], mime: part[1], size: Number(part[3]) });
+  }
+  return { text: text.slice(0, block.index), files };
+}
 
 const extensions: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",

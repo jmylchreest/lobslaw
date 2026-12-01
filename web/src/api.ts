@@ -10,7 +10,7 @@ import type {
 } from "./gen/lobslaw/v1/lobslaw_pb";
 
 import { clearLocalPush } from "./pushBinding";
-import type { UploadPolicy } from "./uploads";
+import type { MessageFile, UploadPolicy } from "./uploads";
 
 type Snake<S extends string> = S extends `${infer H}${infer T}`
  ? `${H extends Lowercase<H> ? H : `_${Lowercase<H>}`}${Snake<T>}` : S;
@@ -42,7 +42,7 @@ export interface ChatTurn {
   id: string; bot?: string; session_id?: string; message: string;
   state: "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
   event?: string; data?: Record<string, unknown>; created_at: string; updated_at: string;
-  files?: { name: string; mime: string; size: number }[];
+  files?: MessageFile[];
 }
 export type LearnedChange = ConsoleLearnedChangeJson;
 export type LearnedReview = Require<ConsoleLearnedReviewJson, "id" | "name" | "revision" | "digest">;
@@ -79,7 +79,7 @@ export interface Capabilities {
 }
 export type Session = Require<Omit<REST<ConsoleSessionJson>, "messages"> & { messages: LegacyInt64 },
  "id" | "channel" | "channel_id">;
-export type TranscriptMessage = Require<Omit<REST<ConsoleMessageJson>, "seq"> & {seq:LegacyInt64},
+export type TranscriptMessage = Require<Omit<REST<ConsoleMessageJson>, "seq"> & {seq:LegacyInt64; files?: MessageFile[]},
  "role" | "content">;
 
 // Configuration is an intentional operator-facing allowlist, not a storage schema.
@@ -342,9 +342,9 @@ export const api = {
       `/v1/bots/${encodeURIComponent(botId)}/sessions`,
     ).then((r) => r.sessions ?? []),
 
-  transcript: (sessionId: string) =>
+  transcript: (sessionId: string, chat = false) =>
     request<{ messages: TranscriptMessage[] }>(
-      `/v1/sessions/${encodeURIComponent(sessionId)}`,
+      `/v1/sessions/${encodeURIComponent(sessionId)}${chat ? "?chat=1" : ""}`,
     ).then((r) => r.messages ?? []),
 };
 

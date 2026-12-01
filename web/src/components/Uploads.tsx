@@ -87,19 +87,20 @@ export function useUploadAcceptance() {
   return context.sent;
 }
 
-export function FilePreview({ file, mime }: { file?: File; mime: string }) {
+export function FilePreview({ file, mime, preview, alt = "Selected image preview" }: { file?: File; mime: string; preview?: string; alt?: string }) {
   const [url, setURL] = useState<string>();
   useEffect(() => {
     if (!file || !mime.startsWith("image/")) return;
     const object = URL.createObjectURL(file); setURL(object);
     return () => { URL.revokeObjectURL(object); setURL(undefined); };
   }, [file, mime]);
-  return url ? <img className="file-preview" src={url} alt="Selected image preview" /> : <svg className="file-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6" /></svg>;
+  const src = url || (preview ? `data:image/jpeg;base64,${preview}` : undefined);
+  return src ? <img className="file-preview" src={src} alt={alt} /> : <svg className="file-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6" /></svg>;
 }
 
 export function MessageFiles({ files }: { files?: MessageFile[] }) {
   if (!files?.length) return null;
   return <div className="message-files">{files.map((entry, index) => <div className="message-file" key={index}>
-    <FilePreview file={entry.file} mime={entry.mime} /><span><b>{entry.name}</b><small>{formatFileSize(entry.size)}</small></span>
+    <FilePreview file={entry.file} mime={entry.mime} preview={entry.preview_jpeg} alt="" /><span><b>{entry.name}</b><small>{formatFileSize(entry.size)}</small></span>
   </div>)}</div>;
 }

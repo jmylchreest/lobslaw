@@ -30,7 +30,7 @@ function mergeHistory(history: ChatMessage[], live: ChatMessage[], latest: strin
     const match = !m.debugOnly && live.find(n => !taken.has(n.id) && n.from === m.from && n.text === m.text.trim() && (m.durableTurnId && m.durableTurnId === n.durableTurnId || pair && tail.includes(m) && newest.includes(n)));
     if (!match) return m;
     taken.add(match.id);
-    return { ...match, durableTurnId: m.durableTurnId ?? match.durableTurnId };
+    return { ...match, files: match.files ?? m.files, durableTurnId: m.durableTurnId ?? match.durableTurnId };
   });
   return [...merged, ...live.filter(m => !taken.has(m.id))];
 }
@@ -86,7 +86,11 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       if (!messages.some((message) => message.id === `message-${turn.id}`) && !recordedPair && !inTranscript("me",turn.message)) {
         messages = [...messages, { kind: "said", id: `message-${turn.id}`, from: "me", text: turn.message, at, recovered, animate: !recovered, files: turn.files, durableTurnId }];
       }
-      if (durableTurnId) messages = messages.map(m => m.id === `message-${turn.id}` ? { ...m, durableTurnId } : m);
+      if (durableTurnId) messages = messages.map(m => {
+        if (m.id === `message-${turn.id}`) return { ...m, durableTurnId };
+        if (m.from === "me" && m.durableTurnId === durableTurnId && turn.files?.some(f => f.preview_jpeg) && !m.files?.some(f => f.file || f.preview_jpeg)) return { ...m, files: turn.files };
+        return m;
+      });
       const active = turn.state === "running" || turn.state === "waiting";
       const common = { ...s, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: null,
         liveReply: active ? { id: replyId, at: at + 1 } : null };

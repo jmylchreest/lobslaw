@@ -13,8 +13,9 @@ import { useBotChat, type ChatMessage } from "../components/ChatSessions";
 import { Composer } from "../components/Composer";
 import { TranscriptText } from "../components/SourceContent";
 import { MessageFiles } from "../components/Uploads";
-import type { MessageFile } from "../uploads";
+import { legacyChatFiles, type MessageFile } from "../uploads";
 import { agentExchanges, isAgentNote, isAgentReply, isPeerItem, legacyAskReceipt } from "../hearth/agentExchanges";
+import { withoutLeadingRecall } from "../sourceBlocks";
 
 /** One bot, one room.
  *
@@ -101,7 +102,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     // The console files a bot's own conversation under bot:<id>, the
     // same address the turn runner writes to.
     const id = `bot:${botId}`;
-    Promise.all([api.transcript(id), api.botSessions(botId)])
+    Promise.all([api.transcript(id, true), api.botSessions(botId)])
       .then(([msgs, sessions]) => {
         if (!live) return;
         // Stored messages carry a sequence number and no timestamp, so
@@ -351,13 +352,15 @@ export function Approval({ ask, onAnswered }: {
  * message with no text is a tool-call step, which has nothing to show.
  */
 function toEntry(m: TranscriptMessage): Entry | null {
-  const text = (m.content ?? "").trim();
-  if (!text) return null;
   if (m.role !== "user" && m.role !== "assistant") return null;
+  const content = m.content ?? "";
+  const display = m.role !== "user" ? { text: content } : m.files ? { text: content, files: m.files } : legacyChatFiles(withoutLeadingRecall(content));
+  const text = display.text.trim();
+  if (!text && !display.files?.length) return null;
   // `at` is filled in by the caller, which knows when the session was
   // last written; a sequence number alone cannot be compared against
   // the epoch timestamps everything else on the timeline uses.
-  return { kind: "said", id: `stored-${m.seq}`, from: m.role === "user" ? "me" : "bot", text, at: 0, durableTurnId: m.turn_id, debugOnly: m.role === "assistant" && !!m.tool_calls };
+  return { kind: "said", id: `stored-${m.seq}`, from: m.role === "user" ? "me" : "bot", text, files: display.files, at: 0, durableTurnId: m.turn_id, debugOnly: m.role === "assistant" && !!m.tool_calls };
 }
 
 /** Shown from the moment you hit Send until the reply lands.
