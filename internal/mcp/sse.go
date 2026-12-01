@@ -63,6 +63,8 @@ type SSETransport struct {
 	header http.Header
 
 	cancel context.CancelFunc
+	// done closes with the stream, releasing a reader blocked on a frame nobody will take.
+	done   <-chan struct{}
 	frames chan []byte
 	// streamErr carries the reason the stream ended, so a Recv that
 	// finds a closed channel can say why rather than "EOF".
@@ -122,6 +124,7 @@ func NewSSETransport(ctx context.Context, cfg SSEConfig) (*SSETransport, error) 
 		base:          base,
 		header:        cfg.Header,
 		cancel:        cancel,
+		done:          streamCtx.Done(),
 		frames:        make(chan []byte, sseFrameQueueCapacity),
 		streamErr:     make(chan error, 1),
 		endpointReady: make(chan struct{}),
@@ -221,13 +224,10 @@ func (t *SSETransport) dispatch(event, data string) {
 	case "message", "":
 		// An unnamed event is a message: the SSE default is
 		// "message", and servers routinely omit the field.
+		// Blocks rather than drops: a lost JSON-RPC response strands the call waiting for it.
 		select {
 		case t.frames <- []byte(data):
-		default:
-			// Dropping is wrong, so block instead — a full buffer
-			// means the reader is behind, and losing a JSON-RPC
-			// response strands the call that is waiting for it.
-			t.frames <- []byte(data)
+		case <-t.done:
 		}
 	}
 }
