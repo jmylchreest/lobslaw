@@ -27,6 +27,9 @@ func (s *Service) Tick(ctx context.Context) {
 		return
 	}
 	defer s.cycle.Unlock()
+	if err := s.ready(ctx); err != nil {
+		return
+	}
 	s.mu.Lock()
 	snap := maps.Clone(s.state)
 	s.mu.Unlock()

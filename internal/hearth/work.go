@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -40,8 +41,33 @@ func (s *Service) validateJob(ctx context.Context, owner string, in JobInput) er
 }
 
 func queue(w *workspace, j Job) error {
-	if len(w.Jobs) >= 200 {
-		return errors.New("workspace job limit reached")
+	const jobLimit = 200
+	if len(w.Jobs) >= jobLimit {
+		// Reclaim old terminal history, leaving active runs, report versions,
+		// deliveries and each schedule's last-run link intact.
+		pinned := make(map[string]bool, len(w.Schedules))
+		for _, a := range w.Schedules {
+			pinned[a.Last] = true
+		}
+		old := make([]*Job, 0)
+		for _, prior := range w.Jobs {
+			if terminal(prior.State) && !pinned[prior.ID] {
+				old = append(old, prior)
+			}
+		}
+		n := len(w.Jobs) - jobLimit + 1
+		if len(old) < n {
+			return errors.New("workspace job limit reached")
+		}
+		slices.SortFunc(old, func(a, b *Job) int {
+			if c := a.Created.Compare(b.Created); c != 0 {
+				return c
+			}
+			return strings.Compare(a.ID, b.ID)
+		})
+		for _, prior := range old[:n] {
+			delete(w.Jobs, prior.ID)
+		}
 	}
 	w.Jobs[j.ID] = &j
 	return nil
@@ -64,7 +90,7 @@ func (s *Service) create(ctx context.Context, owner, request string, in JobInput
 					return errConflict
 				}
 				j = *prior
-				return nil
+				return errNoChange
 			}
 		}
 		return queue(w, j)
@@ -104,21 +130,30 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 			return
 		}
 		if err := s.opts.Submit(ctx, owner, j); err != nil {
+			const pending = "Could not submit to the worker yet."
+			if j.Error == pending {
+				return
+			}
 			_ = s.edit(owner, func(w *workspace) error {
 				if r := w.Jobs[j.ID]; r != nil && r.State == "queued" {
-					r.Error = "Could not submit to the worker yet."
+					r.Error = pending
+					return nil
 				}
-				return nil
+				return errNoChange
 			})
 			return
 		}
-		_ = s.edit(owner, func(w *workspace) error {
+		if err := s.edit(owner, func(w *workspace) error {
 			if r := w.Jobs[j.ID]; r != nil && r.State == "queued" {
 				r.State = "working"
 				r.Error = ""
+				return nil
 			}
-			return nil
-		})
+			return errNoChange
+		}); err != nil {
+			return
+		}
+		j.State, j.Error = "working", ""
 	}
 	if s.opts.Read == nil {
 		return
@@ -127,10 +162,13 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 	if err != nil || o.State == "" {
 		return
 	}
+	if o.State != "done" && o.State == j.State && o.Task == j.Task && o.Error == j.Error {
+		return
+	}
 	_ = s.edit(owner, func(w *workspace) error {
 		r := w.Jobs[j.ID]
 		if r == nil || terminal(r.State) {
-			return nil
+			return errNoChange
 		}
 		r.State, r.Task, r.Error = o.State, o.Task, o.Error
 		if o.State != "done" {

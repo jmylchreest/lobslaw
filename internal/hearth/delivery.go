@@ -24,6 +24,9 @@ func (s *Service) PostReminder(ctx context.Context, owner, bot, team, id, text s
 }
 
 func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, title, text, filename, encoded, kind string) (string, error) {
+	if err := s.ready(ctx); err != nil {
+		return "", err
+	}
 	if turnID == "" || len(text) > 12000 || strings.TrimSpace(text) == "" && encoded == "" {
 		return "", errors.New("supply a note or an attachment")
 	}
@@ -60,7 +63,7 @@ func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, ti
 	}
 	return id, s.edit(owner, func(w *workspace) error {
 		if w.Deliveries[id] != nil || w.Artifacts[id] != nil {
-			return nil
+			return errNoChange
 		}
 		now := time.Now().UTC()
 		d := Delivery{ID: id, Title: title, Text: text, Bot: bot, Team: team, Kind: kind, Date: now, Turn: turnID}
