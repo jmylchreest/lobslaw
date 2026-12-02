@@ -145,7 +145,11 @@ func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest,
 	backend := n.taskApprovalAPI()
 	if item == nil {
 		caller, _ := turn.IdentityFrom(ctx)
-		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: caller.Principal.String(), RequestedBy: owner, Kind: pb.InboxKind_INBOX_KIND_QUESTION, Body: req.Message}
+		body := req.Message
+		if req.DelegatedQuestion != "" {
+			body = req.DelegatedQuestion
+		}
+		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: caller.Principal.String(), RequestedBy: owner, Kind: pb.InboxKind_INBOX_KIND_QUESTION, Body: body}
 	}
 	create := &pb.CreateTaskApprovalRequest{Owner: owner, Actor: actor, ParentId: compute.TaskIDFrom(ctx), Inbox: item, InboxMaxPending: n.inboxSvc.AdmissionLimit(), CoordinatorConversation: conversation}
 	// Each tool checks the durable task deadline, including during the initial

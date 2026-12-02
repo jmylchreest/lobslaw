@@ -27,6 +27,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/gateway/ui"
 	"github.com/jmylchreest/lobslaw/internal/google/calendar"
 	"github.com/jmylchreest/lobslaw/internal/grpcinterceptors"
+	"github.com/jmylchreest/lobslaw/internal/hearth"
 	"github.com/jmylchreest/lobslaw/internal/hooks"
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/lifecycle"
@@ -487,6 +488,7 @@ type Node struct {
 	// cluster control plane stays up even if a user-facing channel
 	// misconfigures itself.
 	gatewaySrv      *gateway.Server
+	hearth          *hearth.Service
 	telegramHandler *gateway.TelegramHandler
 	promptRegistry  gateway.Prompts
 

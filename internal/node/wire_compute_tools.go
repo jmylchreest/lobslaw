@@ -285,8 +285,9 @@ func (n *Node) wireScheduleTools(builtins *tools.Builtins) error {
 // runCommitmentAsAgentTurn handler.
 func (n *Node) wireCommitmentTools(builtins *tools.Builtins) error {
 	if err := tools.RegisterCommitmentBuiltins(builtins, tools.CommitmentConfig{
-		Store: n.store,
-		Raft:  n.raft,
+		Store:           n.store,
+		Raft:            n.raft,
+		HearthReminders: n.cfg.UIWeb.Hearth,
 	}); err != nil {
 		return fmt.Errorf("register commitment builtins: %w", err)
 	}

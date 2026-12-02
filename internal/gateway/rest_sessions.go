@@ -56,7 +56,8 @@ func (s *Server) handleBotSessions(w http.ResponseWriter, r *http.Request, botID
 // console's answer to "what did the bot actually do" stops at the
 // result string, and the turn that produced it is unreachable.
 func (s *Server) handleSessionTranscript(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.authenticateRequest(r); err != nil {
+	authn, err := s.authenticateRequest(r)
+	if err != nil {
 		s.jsonErr(w, http.StatusUnauthorized, err.Error())
 		return
 	}
@@ -77,6 +78,24 @@ func (s *Server) handleSessionTranscript(w http.ResponseWriter, r *http.Request)
 	rows, err := s.consoleOperations().Transcript(r.Context(), s.consoleClaims(r), id)
 	if err != nil {
 		s.consoleOperationError(w, err, http.StatusNotFound)
+		return
+	}
+	if bot, ok := strings.CutPrefix(id, botChannel+":"); ok && r.URL.Query().Get("chat") == "1" && authenticatedUploadClaims(authn.Claims) {
+		w.Header().Set("Cache-Control", "no-store")
+		uploads := s.chatTurns.transcriptUploads(authn.Claims.UserID, bot)
+		type message struct {
+			console.MessageView
+			Files []chatFile `json:"files,omitempty"`
+		}
+		view := make([]message, 0, len(rows))
+		for _, row := range rows {
+			m := message{MessageView: row}
+			if upload, ok := uploads[row.TurnID]; ok && row.Role == "user" {
+				m.Content, m.Files = upload.Text, upload.Files
+			}
+			view = append(view, m)
+		}
+		respondJSON(w, http.StatusOK, map[string]any{"id": id, "messages": view})
 		return
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"id": id, "messages": rows})

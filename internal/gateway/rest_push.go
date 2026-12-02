@@ -102,7 +102,7 @@ func (s *Server) runPush(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		leg, cancel := context.WithTimeout(ctx, 30*time.Second)
-		err := s.push.DispatchPages(leg, s.notificationEventPage)
+		err := s.push.DispatchPages(leg, s.pushNotificationPage)
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			s.log.Warn("web push delivery deferred", "err", err)
@@ -113,6 +113,21 @@ func (s *Server) runPush(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
+}
+
+func (s *Server) pushNotificationPage(ctx context.Context, owner, cursor string) (notify.EventPage, error) {
+	if s.cfg.Hearth == nil {
+		return s.notificationEventPage(ctx, owner, cursor)
+	}
+	now := time.Now()
+	if s.cfg.Hearth.Quiet(owner, now) {
+		return notify.EventPage{}, nil
+	}
+	page, err := s.notificationEventPage(ctx, owner, cursor)
+	if err == nil && cursor == "" {
+		page.Events = append(page.Events, s.cfg.Hearth.Alerts(owner, now)...)
+	}
+	return page, err
 }
 
 func (s *Server) notificationEvents(ctx context.Context, owner string) ([]notify.Event, error) {

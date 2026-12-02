@@ -209,6 +209,7 @@ type RESTConfig struct {
 	// Nil on a node that runs no scheduler or hosts no memory.
 	Routines RoutineAPI
 	Memory   MemoryAPI
+	Hearth   HearthWorkspace
 }
 
 // PlanService is the subset of lobslawv1.PlanServiceServer that the
@@ -275,6 +276,10 @@ func NewServer(cfg RESTConfig, runner turn.Runner) *Server {
 
 // registerRoutes wires HTTP adapters to their application services.
 func (s *Server) registerRoutes(mux *http.ServeMux) {
+	if s.cfg.Hearth != nil {
+		mux.HandleFunc("/v1/hearth", s.handleHearth)
+		mux.HandleFunc("/v1/hearth/", s.handleHearth)
+	}
 	if s.cfg.Calendar != nil {
 		mux.HandleFunc("/v1/calendar", s.handleCalendar)
 	}
@@ -369,6 +374,9 @@ func (s *Server) Start(ctx context.Context) error {
 	var notificationWorkers sync.WaitGroup
 	defer func() { stopUploads(); notificationWorkers.Wait(); s.uploads.close() }()
 	go s.uploads.run(uploadCtx)
+	if s.cfg.Hearth != nil {
+		notificationWorkers.Go(func() { s.cfg.Hearth.Run(uploadCtx) })
+	}
 	if s.push != nil {
 		notificationWorkers.Go(func() { s.runPush(uploadCtx) })
 	}

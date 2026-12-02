@@ -16,6 +16,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/atomicfile"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 const (
@@ -31,21 +32,23 @@ const (
 const turnCapacityReply = "I'm working on too many conversations right now. Send that again in a minute."
 
 type chatTurnRequest struct {
-	ID        string   `json:"id"`
-	Bot       string   `json:"bot,omitempty"`
-	SessionID string   `json:"session_id,omitempty"`
-	Message   string   `json:"message"`
-	UploadIDs []string `json:"upload_ids,omitempty"`
+	ID        string                 `json:"id"`
+	Bot       string                 `json:"bot,omitempty"`
+	SessionID string                 `json:"session_id,omitempty"`
+	Message   string                 `json:"message"`
+	UploadIDs []string               `json:"upload_ids,omitempty"`
+	Report    *types.ReportReference `json:"report,omitempty"`
 }
 
 type chatFile struct {
-	Name string `json:"name"`
-	MIME string `json:"mime"`
-	Size int    `json:"size"`
+	Name        string `json:"name"`
+	MIME        string `json:"mime"`
+	Size        int    `json:"size"`
+	PreviewJPEG []byte `json:"preview_jpeg,omitempty"`
 }
 
 func sameChatRequest(a, b chatTurnRequest) bool {
-	return a.ID == b.ID && a.Bot == b.Bot && a.SessionID == b.SessionID && a.Message == b.Message && slices.Equal(a.UploadIDs, b.UploadIDs)
+	return a.ID == b.ID && a.Bot == b.Bot && a.SessionID == b.SessionID && a.Message == b.Message && slices.Equal(a.UploadIDs, b.UploadIDs) && a.Report.Equal(b.Report)
 }
 
 type chatTurn struct {
@@ -159,7 +162,7 @@ func (t *chatTurns) readRecord(file os.DirEntry) (*chatTurn, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > chatTurnMaxBytes+128 {
+	if !info.Mode().IsRegular() || info.Size() > chatTurnMaxBytes+chatPreviewRecordBytes+128 {
 		return nil, errors.New("chat journal record is not a bounded regular file")
 	}
 	sealed, err := os.ReadFile(filepath.Join(t.dir, file.Name()))
@@ -215,7 +218,7 @@ func (t *chatTurns) save(turn *chatTurn) error {
 	if err != nil {
 		return err
 	}
-	if len(raw) > chatTurnMaxBytes {
+	if len(raw) > chatTurnMaxBytes+chatPreviewRecordBytes {
 		return errors.New("chat turn exceeds retention limit")
 	}
 	sealed, err := t.cipher.Seal(raw)

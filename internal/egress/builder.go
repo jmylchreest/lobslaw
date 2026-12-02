@@ -17,8 +17,9 @@ import (
 // then swaps via SmokescreenProvider.SetACL.
 type ACLInputs struct {
 	// WebPush permits only the browser vendors used by the web console.
-	WebPush        bool
-	GoogleCalendar bool
+	WebPush            bool
+	HearthMonitorHosts []string
+	GoogleCalendar     bool
 	// Providers is [[compute.providers]] from config.toml. Each
 	// provider's endpoint host becomes an allowed host under role
 	// "llm" (and per-role "llm/<label>" for callers that want
@@ -179,21 +180,7 @@ func Build(in ACLInputs) Rules {
 	if in.WebPush {
 		rules.Roles["gateway/web-push"] = []string{"fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"}
 	}
-
-	for _, ch := range in.Channels {
-		switch ch.Type {
-		case "telegram":
-			rules.Roles["gateway/telegram"] = []string{"api.telegram.org"}
-		case "slack":
-			// Two hosts, both needed. slack.com carries the Web API;
-			// the Socket Mode WebSocket lands on a per-connection
-			// subdomain (wss-primary.slack.com and friends) chosen by
-			// apps.connections.open, so it cannot be pinned exactly
-			// the way api.telegram.org can. File downloads arrive on
-			// files.slack.com, also under the wildcard.
-			rules.Roles["gateway/slack"] = []string{"slack.com", "*.slack.com"}
-		}
-	}
+	addGatewayRoles(rules.Roles, in)
 
 	// MCP servers: a subprocess gets the role via HTTPS_PROXY, a remote server's calls carry it in-process.
 	for name, hosts := range in.MCPServerNetworks {
@@ -310,6 +297,22 @@ func Build(in ACLInputs) Rules {
 	rules.Permissive["artifact"] = true
 
 	return rules
+}
+
+func addGatewayRoles(roles map[string][]string, in ACLInputs) {
+	if len(in.HearthMonitorHosts) > 0 {
+		roles["gateway/hearth-monitor"] = in.HearthMonitorHosts
+	}
+	for _, ch := range in.Channels {
+		switch ch.Type {
+		case "telegram":
+			roles["gateway/telegram"] = []string{"api.telegram.org"}
+		case "slack":
+			// Slack's Web API uses slack.com; Socket Mode and file downloads
+			// also use subdomains, including a per-connection WebSocket host.
+			roles["gateway/slack"] = []string{"slack.com", "*.slack.com"}
+		}
+	}
 }
 
 // hostOf extracts the host portion from a URL. Returns "" if the URL

@@ -2,16 +2,21 @@ package node
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/console"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/scheduler"
+	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -93,11 +98,60 @@ func (n *Node) newSessionBrowser() gateway.SessionBrowser {
 	})}
 }
 
-// routineAdapter answers "what scheduled work does this principal
-// own" by scanning the replicated task bucket. Read-only, so it is
-// safe on a follower where a write would not be.
+// routineAdapter reads replicated tasks and changes enabled state through Raft.
 type routineAdapter struct {
 	store *memory.Store
+	apply func(context.Context, []byte, time.Duration) (any, error)
+}
+
+func (a *routineAdapter) SetRoutineEnabled(ctx context.Context, owner, bot, id string, enabled bool) error {
+	if a.apply == nil {
+		return console.ErrUnavailable
+	}
+	for attempt := range 3 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		raw, err := a.store.Get(memory.BucketScheduledTasks, id)
+		var rec lobslawv1.ScheduledTaskRecord
+		if err != nil || proto.Unmarshal(raw, &rec) != nil || rec.Owner != "bot:"+bot || rec.HandlerRef != tools.ScheduleHandlerRef || rec.Params["requested_by"] != owner {
+			return console.ErrForbidden
+		}
+		// Even a no-op must check the leader's revision: a follower may
+		// still see the requested state after the leader changed it.
+		// A resumed routine starts from now and does not replay paused ticks.
+		if enabled && !rec.Enabled {
+			parsed, err := scheduler.ParseAgentSchedule(rec.Schedule)
+			if err != nil {
+				return err
+			}
+			rec.NextRun = timestamppb.New(parsed.Next(time.Now()))
+		}
+		rec.Enabled = enabled
+		entry := &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_CLAIM, Id: rec.Id, ExpectedRevision: &rec.Revision, ExpectedClaimer: rec.ClaimedBy, Payload: &lobslawv1.LogEntry_ScheduledTask{ScheduledTask: &rec}}
+		data, err := proto.Marshal(entry)
+		if err != nil {
+			return err
+		}
+		resp, err := a.apply(ctx, data, 5*time.Second)
+		if err == nil {
+			err, _ = resp.(error)
+		}
+		if !errors.Is(err, memory.ErrClaimConflict) {
+			return err
+		}
+		if attempt < 2 {
+			// Give a follower time to apply the winning revision before rereading.
+			timer := time.NewTimer(50 * time.Millisecond)
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			}
+		}
+	}
+	return console.ErrConflict
 }
 
 func (a *routineAdapter) TasksForOwner(owner string) ([]*lobslawv1.ScheduledTaskRecord, error) {
@@ -126,7 +180,11 @@ func (n *Node) newRoutineLister() gateway.RoutineAPI {
 	if n.store == nil {
 		return nil
 	}
-	return &routineAdapter{store: n.store}
+	a := &routineAdapter{store: n.store}
+	if n.raft != nil && n.scheduler != nil {
+		a.apply = n.raft.ApplyOrForward
+	}
+	return a
 }
 
 // memoryAdapter answers "what does this principal remember" by

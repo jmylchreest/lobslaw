@@ -30,8 +30,9 @@ const CommitmentHandlerRef = "agent:turn"
 // CommitmentConfig wires the commitment_create / list / cancel
 // builtins. Same Store + Raft pattern as schedule_*.
 type CommitmentConfig struct {
-	Store *memory.Store
-	Raft  memoryRaftApplier
+	Store           *memory.Store
+	Raft            memoryRaftApplier
+	HearthReminders bool
 }
 
 // RegisterCommitmentBuiltins installs commitment_create / list /
@@ -42,7 +43,7 @@ func RegisterCommitmentBuiltins(b *Builtins, cfg CommitmentConfig) error {
 	if cfg.Store == nil || cfg.Raft == nil {
 		return errors.New("commitment builtins: Store + Raft required")
 	}
-	if err := b.Register("commitment_create", newCommitmentCreateHandler(cfg.Raft)); err != nil {
+	if err := b.Register("commitment_create", newCommitmentCreateHandler(cfg.Raft, cfg.HearthReminders)); err != nil {
 		return err
 	}
 	if err := b.Register("commitment_list", newCommitmentListHandler(cfg.Store)); err != nil {
@@ -56,15 +57,16 @@ func CommitmentToolDefs() []*types.ToolDef {
 		{
 			Name:        "commitment_create",
 			Path:        compute.BuiltinScheme + "commitment_create",
-			Description: "Schedule a ONE-SHOT commitment to fire at a specific time in the future. Use for 'in 2 minutes message me', 'tomorrow at 9am check the weather', 'in an hour remind me' — anything that should happen ONCE at a known time. For recurring checks use schedule_create instead. Pass when (relative duration like '2m', '1h', '24h', OR absolute RFC3339 timestamp like '2026-04-25T10:00:00Z') and prompt (the self-instruction the agent runs at fire-time). Optional reason (human-readable purpose). When the commitment fires, the agent runs your prompt — if the user expects a message, your prompt should call notify_telegram(chat_id=ORIGINATOR, text=...) since the firing turn has no chat to reply into.",
+			Description: "Run ONCE at a future time. 'In one minute', 'in an hour' and 'at 5 pm' are one-time requests unless the user explicitly asks to repeat them. For a Hob chat reminder, pass when='1m' and reminder='Time to stretch.' Hob delivers that exact message to the conversation and Inbox once when due. Use prompt instead of reminder if work must be performed later. Confirm only after the call succeeds. Never substitute schedule_create for a one-time reminder, even if earlier conversation or memory used a recurring schedule.",
 			ParametersSchema: []byte(`{
 				"type": "object",
 				"properties": {
 					"when":   {"type": "string", "description": "Relative duration ('2m', '1h', '24h') or RFC3339 timestamp."},
 					"prompt": {"type": "string", "description": "Self-instruction fired at the due time."},
+					"reminder": {"type": "string", "description": "Exact reminder message to deliver later in Hob chat. Use instead of prompt for simple reminders."},
 					"reason": {"type": "string", "description": "Optional human-readable purpose."}
 				},
-				"required": ["when", "prompt"],
+				"required": ["when"],
 				"additionalProperties": false
 			}`),
 			RiskTier: types.RiskReversible,
@@ -99,15 +101,23 @@ func CommitmentToolDefs() []*types.ToolDef {
 	}
 }
 
-func newCommitmentCreateHandler(raft memoryRaftApplier) compute.BuiltinFunc {
+func newCommitmentCreateHandler(raft memoryRaftApplier, hearthReminders bool) compute.BuiltinFunc {
 	return func(ctx context.Context, args map[string]string) ([]byte, int, error) {
 		when := strings.TrimSpace(args["when"])
 		if when == "" {
 			return nil, 2, errors.New("commitment_create: when is required (duration or RFC3339)")
 		}
 		prompt := strings.TrimSpace(args["prompt"])
-		if prompt == "" {
-			return nil, 2, errors.New("commitment_create: prompt is required")
+		reminder := strings.TrimSpace(args["reminder"])
+		idn, _ := turn.IdentityFrom(ctx)
+		if reminder != "" && !hearthReminders {
+			return nil, 2, errors.New("commitment_create: direct Hob reminders are unavailable on this node")
+		}
+		if reminder != "" && (prompt != "" || len(reminder) > 2000 || idn.Channel != "bot" || idn.BotOwner.IsZero() || idn.UserID == "") {
+			return nil, 2, errors.New("commitment_create: use a reminder message by itself, up to 2 KB, in an owned Hob conversation")
+		}
+		if prompt == "" && reminder == "" {
+			return nil, 2, errors.New("commitment_create: supply a reminder message or a prompt")
 		}
 		userTZ := identityTimezone(ctx)
 		dueAt, err := parseWhen(when, userTZ)
@@ -138,6 +148,9 @@ func newCommitmentCreateHandler(raft memoryRaftApplier) compute.BuiltinFunc {
 			prompt = fmt.Sprintf("This commitment was scheduled by user %q. The firing turn has no chat to auto-reply into — to deliver any reply, call notify(text=\"...\") and the system routes to whichever channels that user is subscribed to.\n\nYour task: %s", userID, prompt)
 		}
 		params := map[string]string{"prompt": prompt}
+		if reminder != "" {
+			params["reminder"] = reminder
+		}
 		if channel != "" {
 			params["channel"] = channel
 		}

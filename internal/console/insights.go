@@ -50,6 +50,10 @@ type RoutineAPI interface {
 	TasksForOwner(owner string) ([]*lobslawv1.ScheduledTaskRecord, error)
 }
 
+type routineControl interface {
+	SetRoutineEnabled(ctx context.Context, owner, bot, id string, enabled bool) error
+}
+
 // MemoryAPI is a bot's own memory, read-only.
 //
 // Read-only deliberately. Editing what a bot remembers from a console
@@ -165,6 +169,25 @@ func (s *Service) Routines(ctx context.Context, claims *types.Claims, botID stri
 		out = append(out, row)
 	}
 	return out, nil
+}
+
+func (s *Service) SetRoutineEnabled(ctx context.Context, claims *types.Claims, botID, id string, enabled bool) error {
+	bot, err := s.ownedBot(ctx, claims, botID)
+	if err != nil {
+		return err
+	}
+	if bot.Owner == "" || bot.Owner != Principal(claims.UserID) {
+		return ErrForbidden
+	}
+	control, ok := s.cfg.Routines.(routineControl)
+	if !ok {
+		return ErrUnavailable
+	}
+	if err := control.SetRoutineEnabled(ctx, bot.Owner, bot.Id, id, enabled); err != nil {
+		return err
+	}
+	s.audit(claims, "routine.enabled", id, botID)
+	return nil
 }
 func (s *Service) Memory(ctx context.Context, claims *types.Claims, botID string) ([]MemoryRecordView, int, error) {
 	if _, err := s.ownedBot(ctx, claims, botID); err != nil {

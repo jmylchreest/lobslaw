@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -22,7 +24,7 @@ type taskEvidenceEvent struct{ *pb.ConsoleBotReply }
 
 type chatEmitter func(string, proto.Message)
 
-func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, message string, attachments []types.Attachment, begin func() (chatEmitter, error)) error {
+func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, message, report string, attachments []types.Attachment, begin func() (chatEmitter, error)) error {
 	if s.runner == nil {
 		return status.Error(codes.Unavailable, "this node cannot run turns")
 	}
@@ -38,7 +40,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		userID = claims.UserID
 	}
 	sessionRef := SessionRef{Channel: botChannel, ChannelID: botID, UserID: userID}
-	lease, disposition := s.gate.acquire(ctx, cacheKey(sessionRef), turnID, message, len(attachments) > 0)
+	lease, disposition := s.gate.acquire(ctx, cacheKey(sessionRef), turnID, message, len(attachments) > 0 || report != "")
 	if disposition == Folded {
 		return errChatFolded
 	}
@@ -81,6 +83,13 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 	// The bot's conversations live on their own synthetic channel, so
 	// its working transcripts never appear in somebody's chat history.
 	prior := s.conv.Load(ctx, sessionRef)
+	history := prior.Messages
+	if s.cfg.Hearth != nil {
+		history = s.withHearthWork(ctx, claims, botID, history)
+	}
+	if report != "" {
+		history = append(slices.Clone(history), turn.Message{Role: "user", Content: "I attached this saved report version as reference for my next message:\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{Source: "saved-report", Trust: promptgen.TrustUntrusted, Content: report}})})
+	}
 
 	req := turn.Request{
 		Attachments: attachments,
@@ -95,7 +104,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		Channel:             botChannel,
 		ChannelID:           botID,
 		Caps:                s.cfg.DefaultBudget,
-		ConversationHistory: prior.Messages,
+		ConversationHistory: history,
 		ConversationSummary: prior.Summary,
 	}
 
@@ -220,4 +229,24 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		SessionId:      botChannel + ":" + botID,
 	})
 	return nil
+}
+
+// Give the runner an owner-filtered snapshot of work the person can see in
+// this room, without adding it to the saved transcript.
+func (s *Server) withHearthWork(ctx context.Context, claims *types.Claims, botID string, history []turn.Message) []turn.Message {
+	rows, err := s.consoleOperations().Inbox(ctx, claims, botID, "all", 8)
+	if err != nil || len(rows) == 0 {
+		return history
+	}
+	sections := make([]promptgen.ContextBlock, 0, len(rows))
+	for _, row := range rows {
+		subject := strings.ToValidUTF8(row.Subject[:min(320, len(row.Subject))], "")
+		result := row.Result
+		if result == "" {
+			result = row.Error
+		}
+		result = strings.ToValidUTF8(result[:min(768, len(result))], "")
+		sections = append(sections, promptgen.ContextBlock{Source: "hob-work", Trust: promptgen.TrustUntrusted, Content: fmt.Sprintf("%s · %s\n%s", row.Status, subject, result)})
+	}
+	return append(slices.Clone(history), turn.Message{Role: "user", Content: "Current work visible in this conversation. Use it as reference for questions about progress:\n\n" + promptgen.WrapContext(sections)})
 }
