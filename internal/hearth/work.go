@@ -15,6 +15,19 @@ import (
 var errNotFound = errors.New("record not found")
 var errConflict = errors.New("the record changed; reload and try again")
 
+const (
+	jobLimit        = 200
+	jobReceiptLimit = 2048
+	jobReceiptTTL   = 30 * 24 * time.Hour
+)
+
+// A compact receipt protects an accepted request after its job is pruned.
+// Keep it for 30 days from eviction; never evict a live receipt to make room.
+type jobReceipt struct {
+	JobID   string    `json:"job"`
+	Expires time.Time `json:"expires"`
+}
+
 func validateJob(in JobInput) error {
 	if strings.TrimSpace(in.Title) == "" || len(in.Title) > 180 || strings.TrimSpace(in.Outcome) == "" || len(in.Outcome) > 12000 || in.Bot == "" || len(in.Bot) > 80 || len(in.Team) > 80 || len(in.Context) > 28000 {
 		return errors.New("give the job a title, an outcome and a hob; check the input length")
@@ -41,35 +54,69 @@ func (s *Service) validateJob(ctx context.Context, owner string, in JobInput) er
 }
 
 func queue(w *workspace, j Job) error {
-	const jobLimit = 200
 	if len(w.Jobs) >= jobLimit {
-		// Reclaim old terminal history, leaving active runs, report versions,
-		// deliveries and each schedule's last-run link intact.
-		pinned := make(map[string]bool, len(w.Schedules))
-		for _, a := range w.Schedules {
-			pinned[a.Last] = true
-		}
-		old := make([]*Job, 0)
-		for _, prior := range w.Jobs {
-			if terminal(prior.State) && !pinned[prior.ID] {
-				old = append(old, prior)
-			}
-		}
-		n := len(w.Jobs) - jobLimit + 1
-		if len(old) < n {
-			return errors.New("workspace job limit reached")
-		}
-		slices.SortFunc(old, func(a, b *Job) int {
-			if c := a.Created.Compare(b.Created); c != 0 {
-				return c
-			}
-			return strings.Compare(a.ID, b.ID)
-		})
-		for _, prior := range old[:n] {
-			delete(w.Jobs, prior.ID)
+		if err := pruneJobs(w, time.Now().UTC()); err != nil {
+			return err
 		}
 	}
 	w.Jobs[j.ID] = &j
+	return nil
+}
+
+func pruneJobs(w *workspace, now time.Time) error {
+	// Reclaim old terminal history, leaving active runs, report versions,
+	// deliveries and each schedule's last-run link intact.
+	pinned := make(map[string]bool, len(w.Schedules))
+	for _, a := range w.Schedules {
+		pinned[a.Last] = true
+	}
+	old := make([]*Job, 0)
+	for _, prior := range w.Jobs {
+		if terminal(prior.State) && !pinned[prior.ID] {
+			old = append(old, prior)
+		}
+	}
+	n := len(w.Jobs) - jobLimit + 1
+	if len(old) < n {
+		return errors.New("workspace job limit reached")
+	}
+	slices.SortFunc(old, func(a, b *Job) int {
+		if c := a.Created.Compare(b.Created); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	for key, receipt := range w.JobReceipts {
+		if !now.Before(receipt.Expires) {
+			delete(w.JobReceipts, key)
+		}
+	}
+	remaining := jobReceiptLimit - len(w.JobReceipts)
+	var evict []*Job
+	for _, prior := range old {
+		if prior.Origin == "" && prior.Request != "" {
+			if remaining == 0 {
+				continue
+			}
+			remaining--
+		}
+		evict = append(evict, prior)
+		if len(evict) == n {
+			break
+		}
+	}
+	if len(evict) < n {
+		return errors.New("workspace request history is full; retry after older receipts expire")
+	}
+	for _, prior := range evict {
+		if prior.Origin == "" && prior.Request != "" {
+			if w.JobReceipts == nil {
+				w.JobReceipts = make(map[string]jobReceipt)
+			}
+			w.JobReceipts[prior.Request] = jobReceipt{JobID: prior.ID, Expires: now.Add(jobReceiptTTL)}
+		}
+		delete(w.Jobs, prior.ID)
+	}
 	return nil
 }
 
@@ -82,6 +129,9 @@ func (s *Service) create(ctx context.Context, owner, request string, in JobInput
 	}
 	j := Job{ID: newID(), JobInput: in, Request: request, Created: time.Now().UTC(), State: "queued"}
 	err := s.edit(owner, func(w *workspace) error {
+		if receipt, ok := w.JobReceipts[request]; ok && j.Created.Before(receipt.Expires) {
+			return fmt.Errorf("%w: request already accepted as job %s; its job history has been pruned", errConflict, receipt.JobID)
+		}
 		for _, prior := range w.Jobs {
 			if prior.Origin == "" && prior.Request == request {
 				a, _ := json.Marshal(prior.JobInput)
