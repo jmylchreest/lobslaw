@@ -131,16 +131,17 @@ type monitorRecord struct {
 	Attempt    string `json:"attempt,omitempty"`
 }
 type workspace struct {
-	Chat       map[string]*sampleTurn    `json:"sampleChat,omitempty"`
-	Jobs       map[string]*Job           `json:"jobs"`
-	Artifacts  map[string]*Artifact      `json:"artifacts"`
-	Deliveries map[string]*Delivery      `json:"deliveries"`
-	Schedules  map[string]*Schedule      `json:"schedules"`
-	Monitors   map[string]*monitorRecord `json:"monitors"`
-	Notes      map[string]string         `json:"notes"`
-	Blobs      map[string][]byte         `json:"blobs,omitempty"`
-	Prefs      Preferences               `json:"prefs"`
-	Sample     string                    `json:"sample"`
+	Chat        map[string]*sampleTurn    `json:"sampleChat,omitempty"`
+	Jobs        map[string]*Job           `json:"jobs"`
+	JobReceipts map[string]jobReceipt     `json:"jobReceipts,omitempty"`
+	Artifacts   map[string]*Artifact      `json:"artifacts"`
+	Deliveries  map[string]*Delivery      `json:"deliveries"`
+	Schedules   map[string]*Schedule      `json:"schedules"`
+	Monitors    map[string]*monitorRecord `json:"monitors"`
+	Notes       map[string]string         `json:"notes"`
+	Blobs       map[string][]byte         `json:"blobs,omitempty"`
+	Prefs       Preferences               `json:"prefs"`
+	Sample      string                    `json:"sample"`
 }
 
 func newWorkspace() *workspace {
