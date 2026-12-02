@@ -103,3 +103,65 @@ func TestQueueReclaimsOldTerminalHistoryOnly(t *testing.T) {
 		t.Fatal("pruning did not preserve active work, the last scheduled run, reports and deliveries")
 	}
 }
+
+func TestPrunedJobRequestSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	open := func() *Service {
+		t.Helper()
+		s, err := Open(dir, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := open()
+	input := JobInput{Bot: "fern", Title: "Report", Outcome: "Write it"}
+	job, err := s.create(t.Context(), testOwner, "original-request", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.edit(testOwner, func(w *workspace) error {
+		w.Jobs[job.ID].State = "delivered"
+		for i := 1; i < jobLimit; i++ {
+			id := fmt.Sprintf("job-%03d", i)
+			w.Jobs[id] = &Job{ID: id, State: "working"}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.create(t.Context(), testOwner, "new-request", input); err != nil {
+		t.Fatal(err)
+	}
+	s = open()
+	w := s.state[testOwner]
+	receipt := w.JobReceipts["original-request"]
+	if w.Jobs[job.ID] != nil || receipt.JobID != job.ID || !receipt.Expires.After(time.Now().Add(29*24*time.Hour)) {
+		t.Fatalf("expected a durable receipt for the pruned job: %+v", receipt)
+	}
+	if _, err := s.create(t.Context(), testOwner, "original-request", input); !errors.Is(err, errConflict) || !strings.Contains(err.Error(), job.ID) {
+		t.Fatalf("expected replay to identify the original job, got %v", err)
+	}
+}
+
+func TestPruningDoesNotEvictUnexpiredReceiptsAtCapacity(t *testing.T) {
+	w := newWorkspace()
+	now := time.Now()
+	w.JobReceipts = make(map[string]jobReceipt)
+	for i := range jobReceiptLimit {
+		id := fmt.Sprint(i)
+		w.JobReceipts[id] = jobReceipt{JobID: id, Expires: now.Add(jobReceiptTTL)}
+	}
+	for i := range jobLimit {
+		id := fmt.Sprintf("job-%03d", i)
+		w.Jobs[id] = &Job{ID: id, State: "working"}
+	}
+	prior := w.Jobs["job-000"]
+	prior.State, prior.Request = "delivered", "old-request"
+	if err := pruneJobs(w, now); err == nil || w.Jobs[prior.ID] == nil || len(w.JobReceipts) != jobReceiptLimit {
+		t.Fatal("pruning dropped a request while all receipt slots were protected")
+	}
+	if err := pruneJobs(w, now.Add(jobReceiptTTL)); err != nil || w.Jobs[prior.ID] != nil || len(w.JobReceipts) != 1 || w.JobReceipts[prior.Request].JobID != prior.ID {
+		t.Fatalf("expired receipts did not free space for safe pruning: %v", err)
+	}
+}
