@@ -101,14 +101,14 @@ func (n *Node) newSessionBrowser() gateway.SessionBrowser {
 // routineAdapter reads replicated tasks and changes enabled state through Raft.
 type routineAdapter struct {
 	store *memory.Store
-	apply func([]byte, time.Duration) (any, error)
+	apply func(context.Context, []byte, time.Duration) (any, error)
 }
 
 func (a *routineAdapter) SetRoutineEnabled(ctx context.Context, owner, bot, id string, enabled bool) error {
 	if a.apply == nil {
 		return console.ErrUnavailable
 	}
-	for range 3 {
+	for attempt := range 3 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -117,25 +117,38 @@ func (a *routineAdapter) SetRoutineEnabled(ctx context.Context, owner, bot, id s
 		if err != nil || proto.Unmarshal(raw, &rec) != nil || rec.Owner != "bot:"+bot || rec.HandlerRef != tools.ScheduleHandlerRef || rec.Params["requested_by"] != owner {
 			return console.ErrForbidden
 		}
-		if rec.Enabled == enabled {
-			return nil
-		}
-		rec.Enabled = enabled
+		// Even a no-op must check the leader's revision: a follower may
+		// still see the requested state after the leader changed it.
 		// A resumed routine starts from now and does not replay paused ticks.
-		if enabled {
+		if enabled && !rec.Enabled {
 			parsed, err := scheduler.ParseAgentSchedule(rec.Schedule)
 			if err != nil {
 				return err
 			}
 			rec.NextRun = timestamppb.New(parsed.Next(time.Now()))
 		}
+		rec.Enabled = enabled
 		entry := &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_CLAIM, Id: rec.Id, ExpectedRevision: &rec.Revision, ExpectedClaimer: rec.ClaimedBy, Payload: &lobslawv1.LogEntry_ScheduledTask{ScheduledTask: &rec}}
 		data, err := proto.Marshal(entry)
 		if err != nil {
 			return err
 		}
-		if _, err := a.apply(data, 5*time.Second); !errors.Is(err, memory.ErrClaimConflict) {
+		resp, err := a.apply(ctx, data, 5*time.Second)
+		if err == nil {
+			err, _ = resp.(error)
+		}
+		if !errors.Is(err, memory.ErrClaimConflict) {
 			return err
+		}
+		if attempt < 2 {
+			// Give a follower time to apply the winning revision before rereading.
+			timer := time.NewTimer(50 * time.Millisecond)
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			}
 		}
 	}
 	return console.ErrConflict
@@ -169,7 +182,7 @@ func (n *Node) newRoutineLister() gateway.RoutineAPI {
 	}
 	a := &routineAdapter{store: n.store}
 	if n.raft != nil && n.scheduler != nil {
-		a.apply = n.raft.Apply
+		a.apply = n.raft.ApplyOrForward
 	}
 	return a
 }
