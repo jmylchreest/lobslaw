@@ -10,7 +10,7 @@ import type {
 } from "./gen/lobslaw/v1/lobslaw_pb";
 
 import { clearLocalPush } from "./pushBinding";
-import type { UploadPolicy } from "./uploads";
+import type { MessageFile, UploadPolicy } from "./uploads";
 
 type Snake<S extends string> = S extends `${infer H}${infer T}`
  ? `${H extends Lowercase<H> ? H : `_${Lowercase<H>}`}${Snake<T>}` : S;
@@ -37,11 +37,12 @@ export type InboxItem = Require<Omit<REST<ConsoleInboxItemJson>, "revision" | "t
 }, "id" | "recipient" | "sender" | "subject" | "priority" | "attempts">;
 
 export interface SessionInfo { user_id: string }
+export interface ReportReference { id: string; version: number }
 export interface ChatTurn {
   id: string; bot?: string; session_id?: string; message: string;
   state: "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
   event?: string; data?: Record<string, unknown>; created_at: string; updated_at: string;
-  files?: { name: string; mime: string; size: number }[];
+  files?: MessageFile[];
 }
 export type LearnedChange = ConsoleLearnedChangeJson;
 export type LearnedReview = Require<ConsoleLearnedReviewJson, "id" | "name" | "revision" | "digest">;
@@ -73,11 +74,12 @@ export type CapabilityFlags = Require<ConsoleCapabilityJson, "enabled" | "author
 export interface Capabilities {
  compute: CapabilityFlags;
  "compute-teams": CapabilityFlags;
- "ui-web": CapabilityFlags;
+  "ui-web": CapabilityFlags;
+  hearth?: boolean;
 }
 export type Session = Require<Omit<REST<ConsoleSessionJson>, "messages"> & { messages: LegacyInt64 },
  "id" | "channel" | "channel_id">;
-export type TranscriptMessage = Require<Omit<REST<ConsoleMessageJson>, "seq"> & {seq:LegacyInt64},
+export type TranscriptMessage = Require<Omit<REST<ConsoleMessageJson>, "seq"> & {seq:LegacyInt64; files?: MessageFile[]},
  "role" | "content">;
 
 // Configuration is an intentional operator-facing allowlist, not a storage schema.
@@ -138,7 +140,7 @@ export function isUnavailable(err: unknown): boolean {
   return false;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -180,7 +182,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  createChatTurn: (id: string, bot: string, message: string, session_id?: string, upload_ids: string[] = []) => request<ChatTurn>("/v1/chat-turns", { method: "POST", body: JSON.stringify({ id, bot, message, session_id, upload_ids }) }),
+  createChatTurn: (id: string, bot: string, message: string, session_id?: string, upload_ids: string[] = [], report?: ReportReference) => request<ChatTurn>("/v1/chat-turns", { method: "POST", body: JSON.stringify({ id, bot, message, session_id, upload_ids, report }) }),
   chatTurn: (id: string) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`),
   latestChatTurn: (bot: string, session_id = bot ? "" : "console") => request<{ turn: ChatTurn | null }>(`/v1/chat-turns?bot=${encodeURIComponent(bot)}&session_id=${encodeURIComponent(session_id)}`),
   stopChatTurn: (id: string) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`, { method: "DELETE" }),
@@ -305,6 +307,8 @@ export const api = {
   routines: (botId: string) =>
     request<{ routines: Routine[] }>(`/v1/bots/${encodeURIComponent(botId)}/routines`)
       .then((r) => r.routines ?? []),
+  setRoutineEnabled: (botId: string, id: string, enabled: boolean) =>
+    request<void>(`/v1/bots/${encodeURIComponent(botId)}/routines`, { method: "PATCH", body: JSON.stringify({ id, enabled }) }),
 
   /** What a bot remembers, read-only. */
   memory: (botId: string) =>
@@ -338,9 +342,9 @@ export const api = {
       `/v1/bots/${encodeURIComponent(botId)}/sessions`,
     ).then((r) => r.sessions ?? []),
 
-  transcript: (sessionId: string) =>
+  transcript: (sessionId: string, chat = false) =>
     request<{ messages: TranscriptMessage[] }>(
-      `/v1/sessions/${encodeURIComponent(sessionId)}`,
+      `/v1/sessions/${encodeURIComponent(sessionId)}${chat ? "?chat=1" : ""}`,
     ).then((r) => r.messages ?? []),
 };
 

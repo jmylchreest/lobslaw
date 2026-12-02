@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileMediaType, formatFileSize } from "./uploads";
+import { fileMediaType, formatFileSize, legacyChatFiles } from "./uploads";
 
 const policy = { enabled: true, max_bytes: 33554432, max_files: 16, media_types: ["image/png", "image/jpeg", "application/pdf", "text/plain", "text/markdown", "text/csv", "application/json"] };
 describe("attachment file validation", () => {
@@ -18,4 +18,10 @@ describe("attachment file validation", () => {
     expect(formatFileSize(2048)).toBe("2 KB");
     expect(formatFileSize(32 * 1024 * 1024)).toBe("32.0 MB");
   });
+});
+
+it("keeps a file label without showing the expired path or hint in old chat history", () => {
+  const text = "Describe this picture";
+  expect(legacyChatFiles(`${text}\n\n[user attached image image/jpeg name=my picture.jpg 29275B path=/tmp/incoming/rest-uploads-3194117995/upload-01M8SGR1V84TTA0TNN39A6BRRM.jpg]\n[hint: call read_image(path=...) on the path above to view the image.]`))
+    .toEqual({ text, files: [{ name: "my picture.jpg", mime: "image/jpeg", size: 29275 }] });
 });

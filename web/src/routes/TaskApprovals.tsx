@@ -98,7 +98,7 @@ export function TaskCard({ task, reload, compact = false, actorName }: { task: T
   const title = sourceSubject(operation?.summary || request) || (task.coordinatorConversation ? "Conversation" : "Assigned work");
   return <section className={`task-card ${state}${compact ? " compact" : ""}`} aria-label={`Task ${task.id}`}>
     <header className="task-card-head">
-      <div className="grow"><div className="task-actor">{task.actor.startsWith("bot:") && <Mascot id={task.actor.slice(4)} size={24} working={["running", "resuming"].includes(state)} />}<span>{name}</span>{task.coordinatorConversation && <span className="meta">Conversation</span>}</div><h2 className="task-title">{title}</h2></div>
+      <div className="grow"><div className="task-actor">{task.actor.startsWith("bot:") && <Mascot id={task.actor.slice(4)} size={24} waiting={state === "waiting"} working={["running", "resuming"].includes(state)} />}<span>{name}</span>{task.coordinatorConversation && <span className="meta">Conversation</span>}</div><h2 className="task-title">{title}</h2></div>
       <span className={`task-state-badge ${state}`}><StatusMark status={state} className="task-state-mark" /><StateText value={state}>{stateLabels[state] || state.replaceAll("_", " ")}</StateText></span>
     </header>
     {sender && <div className="task-origin"><span className="source-caption">From</span><BotSource id={sender} /><span className="source-kind">Inbox assignment</span></div>}

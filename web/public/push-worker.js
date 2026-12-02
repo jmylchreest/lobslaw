@@ -25,8 +25,8 @@ self.addEventListener("push", (event) => {
       binding = await readPushBinding();
     } catch { /* missing/unreadable binding must never expose private payloads */ }
     if (!self.navigator.locks || !binding || binding.id !== message.audience || Date.parse(binding.expires) <= Date.now() || !Number.isFinite(Date.parse(binding.expires))) {
-      await self.registration.showNotification("Lobslaw", {
-        body: "Open Lobslaw to view your updates.", icon: "/logo-512.png",
+      await self.registration.showNotification("Hob", {
+        body: "Open Hob to view your updates.", icon: "/logo-512.png",
         tag: "lobslaw-session-changed", data: { url: "/" },
       });
       return;
@@ -42,8 +42,8 @@ self.addEventListener("push", (event) => {
     const target = new URL(typeof message.url === "string" ? message.url : "/", self.location.origin);
     const safeURL = target.origin === self.location.origin && /^\/(bots|approvals)\//.test(target.pathname)
       ? target.pathname + target.search : "/";
-    await self.registration.showNotification(String(message.title || "Lobslaw").slice(0, 150), {
-      body: String(message.body || "Open Lobslaw to view the update.").slice(0, 400),
+    await self.registration.showNotification(String(message.title || "Hob").slice(0, 150), {
+      body: String(message.body || "Open Hob to view the update.").slice(0, 400),
       icon, badge: "/logo-64.png", tag: String(message.id || "lobslaw-update"),
       data: { url: safeURL },
     });

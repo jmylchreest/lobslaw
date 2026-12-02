@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { api, type Bot, type InboxItem, type TranscriptMessage } from "../api";
+import { api, type Bot, type InboxItem, type ReportReference, type TranscriptMessage } from "../api";
 import { InboxSummaryNotice } from "../components/InboxSummaryNotice";
 import { TaskEvidence } from "../components/TaskEvidence";
 import { Markdown } from "../components/Markdown";
@@ -13,7 +13,9 @@ import { useBotChat, type ChatMessage } from "../components/ChatSessions";
 import { Composer } from "../components/Composer";
 import { TranscriptText } from "../components/SourceContent";
 import { MessageFiles } from "../components/Uploads";
-import type { MessageFile } from "../uploads";
+import { legacyChatFiles, type MessageFile } from "../uploads";
+import { agentExchanges, isAgentNote, isAgentReply, isPeerItem, legacyAskReceipt } from "../hearth/agentExchanges";
+import { withoutLeadingRecall } from "../sourceBlocks";
 
 /** One bot, one room.
  *
@@ -31,10 +33,24 @@ import type { MessageFile } from "../uploads";
 type Entry =
   | ChatMessage
   | { kind: "work"; item: InboxItem; at: number }
-  | { kind: "sent"; item: InboxItem; at: number };
+  | { kind: "sent"; item: InboxItem; at: number }
+  | { kind: "exchange"; item: InboxItem; reply?: InboxItem; at: number }
+  | { kind: "posted"; id: string; at: number; node: ReactNode };
 
-export function BotRoom({ onChanged }: { onChanged: () => void }) {
-  const { botId = "" } = useParams();
+type RoomPortrait = (id: string, size: number, state?: "working" | "waiting") => ReactNode;
+export interface ConversationPresentation {
+  portrait: RoomPortrait;
+  publications: { id: string; at: number; node: ReactNode }[];
+  example?: string;
+  main?: boolean;
+  demo?: boolean;
+  debug?: boolean;
+  report?: { reference: ReportReference; label: ReactNode };
+}
+
+export function BotRoom({ onChanged, conversationId, presentation }: { onChanged: () => void; conversationId?: string; presentation?: ConversationPresentation }) {
+  const { botId: routeId = "" } = useParams();
+  const botId = conversationId ?? routeId;
   const { data: bot, error, loading, reload } = useLoad(() => api.getBot(botId), [botId]);
   const { data: work, reload: reloadWork } = useLoad(() => api.listInbox(botId, "all"), [botId]);
   // What this bot HANDED OUT. A bot's own inbox is only half the
@@ -57,6 +73,7 @@ export function BotRoom({ onChanged }: { onChanged: () => void }) {
   // navigation is one you cannot change your mind about, and this is
   // the manager's question — you should get to word it.
   const [params] = useSearchParams();
+  const selectedWork = params.get("work");
   useEffect(() => {
     if (params.get("brief") === "1") {
       setDraft("Brief me. What is the team working on, what landed since I last asked, and what needs a decision from me?");
@@ -68,6 +85,9 @@ export function BotRoom({ onChanged }: { onChanged: () => void }) {
   const arrivals = useNewItems(work, botId);
   const threadPane = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const focusedWork = useRef<string | null>(null);
+  useEffect(() => { follow.current = true; }, [botId]);
 
   // A new bot is a new room. Carrying the spoken lines across would
   // show a conversation the bot you just opened has never had.
@@ -82,7 +102,7 @@ export function BotRoom({ onChanged }: { onChanged: () => void }) {
     // The console files a bot's own conversation under bot:<id>, the
     // same address the turn runner writes to.
     const id = `bot:${botId}`;
-    Promise.all([api.transcript(id), api.botSessions(botId)])
+    Promise.all([api.transcript(id, true), api.botSessions(botId)])
       .then(([msgs, sessions]) => {
         if (!live) return;
         // Stored messages carry a sequence number and no timestamp, so
@@ -109,29 +129,39 @@ export function BotRoom({ onChanged }: { onChanged: () => void }) {
 
   // The queue moves without you. Polling keeps the thread honest
   // rather than frozen at whatever it was when you arrived.
+  const interval = presentation ? 2_500 : 8_000;
   useEffect(() => {
-    const t = setInterval(() => { reloadWork(); reloadFeed(); }, 8000);
+    const t = setInterval(() => { if (!document.hidden) { reloadWork(); reloadFeed(); } }, interval);
     const completed = (event: Event) => { if ((event as CustomEvent<string>).detail === botId) { reloadWork(); reloadFeed(); } };
     window.addEventListener("lobslaw:chat-completed", completed);
     return () => { clearInterval(t); window.removeEventListener("lobslaw:chat-completed", completed); };
-  }, [botId, reloadWork, reloadFeed]);
+  }, [botId, reloadWork, reloadFeed, interval]);
 
   // `ask` belongs in here: a confirmation can arrive taller than the
   // space left and land with its buttons below the fold, so the one
   // message that REQUIRES an action was the one you could not see.
   useEffect(() => {
-    if (settings) return;
+    if (settings || !follow.current && !ask || selectedWork && focusedWork.current !== selectedWork) return;
     // The reduced-motion rule in the stylesheet cannot reach this:
     // `behavior` is a JS argument, and an explicit "smooth" wins over
     // any `scroll-behavior` the CSS sets. Asked directly instead.
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     end.current?.scrollIntoView({ behavior: still ? "auto" : "smooth" });
-  }, [said, work, working, partial, ask, settings]);
+  }, [said, work, working, partial, ask, settings, selectedWork]);
+  useEffect(() => {
+    if (!selectedWork) { focusedWork.current = null; return; }
+    if (settings || focusedWork.current === selectedWork || !work?.some(item => item.id === selectedWork)) return;
+    const target = threadPane.current?.querySelector(`[data-work-id="${CSS.escape(selectedWork)}"]`);
+    if (!target) return;
+    focusedWork.current = selectedWork;
+    follow.current = false;
+    target.scrollIntoView({ block: "center" });
+  }, [selectedWork, settings, work]);
   useEffect(() => {
     if (settings) threadPane.current?.scrollTo({ top: 0, behavior: "auto" });
   }, [settings]);
 
-  const send = (ids: string[] = [], files: MessageFile[] = []) => void sendMessage(botId, draft.trim(), bot?.display_name || botId, ids, files);
+  const send = (ids: string[] = [], files: MessageFile[] = []) => void sendMessage(botId, draft.trim(), bot?.display_name || botId, ids, files, presentation?.report?.reference);
 
   if (error) return <div className="wrap"><Err error={error} /></div>;
   if (loading && !bot) return <Spinner />;
@@ -142,16 +172,22 @@ export function BotRoom({ onChanged }: { onChanged: () => void }) {
   // Self-created tasks already appear in this bot's work queue.
   const sentByMe = (feed ?? []).filter((i) => i.sender === `bot:${bot.id}` && i.recipient !== bot.id);
   const names = new Map((roster ?? []).map((b) => [b.id, b.display_name || b.id]));
+  const name = bot.display_name || bot.id;
+  const portrait = presentation?.portrait;
+  const sample = presentation?.example;
+  const exchanges = presentation ? agentExchanges(bot.id, work ?? [], feed ?? []) : [];
   const thread: Entry[] = [
-    ...(work ?? []).map((item) => ({
+    ...(work ?? []).filter(item => !presentation || !isPeerItem(item)).map((item) => ({
       kind: "work" as const, item,
       at: new Date(item.completed_at ?? item.created_at ?? 0).getTime(),
     })),
-    ...sentByMe.map((item) => ({
+    ...(presentation ? [] : sentByMe).map((item) => ({
       kind: "sent" as const, item,
       at: new Date(item.created_at ?? 0).getTime(),
     })),
-    ...said,
+    ...exchanges.map(({ item, reply }) => ({ kind: "exchange" as const, item, reply, at: new Date(item.created_at ?? item.completed_at ?? 0).getTime() })),
+    ...said.filter(e => !presentation || presentation.debug || !e.debugOnly),
+    ...(presentation?.publications ?? []).map(item => ({ ...item, kind: "posted" as const })),
     ...(busy && !ask && liveReply && !said.some((e) => e.kind === "said" && e.id === liveReply.id) ? [{
       kind: "said" as const, id: liveReply.id, from: "bot" as const, text: partial,
       at: liveReply.at, animate: true, pending: true,
@@ -159,20 +195,21 @@ export function BotRoom({ onChanged }: { onChanged: () => void }) {
   ].sort((a, b) => a.at - b.at);
 
   return (
-    <div className="chat" style={botVars(bot.id)}>
+    <div className={`chat${presentation ? " hb-room" : ""}`} style={presentation ? undefined : botVars(bot.id)}>
       <header className="room-head">
-        <Mascot id={bot.id} size={30} dim={!bot.enabled} working={busy || (work ?? []).some((item) => item.status === "claimed")} />
+        {portrait?.(bot.id, 38, ask ? "waiting" : busy || (work ?? []).some(item => item.status === "claimed") ? "working" : undefined) ?? <Mascot id={bot.id} size={30} dim={!bot.enabled} working={busy || (work ?? []).some((item) => item.status === "claimed")} />}
         <div className="grow">
           <div className="room-nm">
-            {bot.display_name || bot.id}
-            {bot.is_coordinator && <span className="tag brand">coordinator</span>}
+            {presentation ? <h1>{name}</h1> : name}
+            {bot.is_coordinator && <span className="tag brand">{presentation ? "Chief of staff" : "coordinator"}</span>}
             {!bot.enabled && <span className="tag warn">disabled</span>}
           </div>
-          <div className="meta">{bot.description || `bot:${bot.id}`}</div>
+          <div className="meta">{presentation?.demo ? "Scripted preview · no model connected" : bot.description || `bot:${bot.id}`}</div>
         </div>
-        <button className="btn ghost sm" aria-expanded={settings} aria-controls="bot-settings" onClick={() => { setSettings((v) => !v); setVisitedSettings(true); }}>
+        {sample && <button type="button" className="btn ghost sm" onClick={() => setDraft(sample)} disabled={busy || !!draft.trim()}>Try an example</button>}
+        {!presentation?.demo && <button className="btn ghost sm" aria-expanded={settings} aria-controls="bot-settings" onClick={() => { setSettings((v) => !v); setVisitedSettings(true); }}>
           {settings ? "Close" : "Settings"}
-        </button>
+        </button>}
       </header>
 
       {/* What a screen reader is told, and the only thing on this
@@ -186,29 +223,33 @@ export function BotRoom({ onChanged }: { onChanged: () => void }) {
       <div className="sr-only" role="status" aria-live="polite">{notice}</div>
       {reconnecting && <div className="chat-reconnecting" role="status">Reconnecting… your reply is still running on the server.</div>}
 
-      <div ref={threadPane} className="thread" tabIndex={0} aria-label={settings ? "Bot settings" : "Conversation"}>
+      <div ref={threadPane} className="thread" tabIndex={0} aria-label={settings ? "Bot settings" : "Conversation"} onScroll={event => {
+        const el = event.currentTarget; follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 80;
+      }}>
         <div className="thread-in">
           <Collapse open={settings} id="bot-settings">
             {visitedSettings && <div className="col gap-lg" key={bot.id}>
               <Settings bot={bot} onSaved={() => { reload(); onChanged(); notify("Bot settings saved"); }} />
-              <Routines botId={bot.id} active={settings} />
+              <Routines botId={bot.id} active={settings} controls={!!presentation} />
               <Knows botId={bot.id} />
             </div>}
           </Collapse>
           <Collapse open={!settings}>
             <div className="col gap-lg">
-              <BotHistory key={bot.id} botId={bot.id} />
+              {(!presentation || presentation.debug) && <BotHistory key={bot.id} botId={bot.id} />}
               {thread.length === 0 && !working && (
                 <div className="opening">
-                  <Mascot id={bot.id} size={56} />
-                  <div className="nm">{bot.display_name || bot.id}</div>
-                  <div className="desc">{bot.description || "Ask it something."}</div>
+                  {portrait?.(bot.id, 78) ?? <Mascot id={bot.id} size={56} />}
+                  <div className="nm">{presentation?.main ? `What can we take care of?` : name}</div>
+                  <div className="desc">{sample ? "Ask for the current time, or load the workshop example to see how the team hands off work." : presentation?.main ? `Tell ${name} what you need. Your chief of staff can work with the other hobs and bring their findings back here.` : bot.description || "Ask it something."}</div>
                 </div>
               )}
               {thread.map((e) =>
-                e.kind === "said" ? <Said key={e.id} e={e} bot={bot} />
+                e.kind === "said" ? <Said key={e.id} e={e} bot={bot} portrait={portrait} debug={!presentation || !!presentation.debug} />
+                : e.kind === "posted" ? <div className="hb-publication" key={e.id}>{e.node}</div>
                 : e.kind === "sent" ? <Handoff key={`s-${e.item.id}`} item={e.item} names={names} />
-                : <Work key={e.item.id} item={e.item} botId={bot.id} onChanged={reloadWork} arrived={arrivals.has(e.item.id)} />)}
+                : e.kind === "exchange" ? <AgentExchangeCard key={`x-${e.item.id}`} item={e.item} reply={e.reply} viewer={bot.id} names={names} portrait={portrait} />
+                : <Work key={e.item.id} item={e.item} botId={bot.id} onChanged={reloadWork} arrived={arrivals.has(e.item.id)} presentation={presentation} />)}
               {ask && <Approval ask={ask} onAnswered={() => answered(botId)} />}
               {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} /><button className="btn ghost sm" onClick={() => {
                 const last = [...said].reverse().find((message) => message.from === "me");
@@ -221,7 +262,7 @@ export function BotRoom({ onChanged }: { onChanged: () => void }) {
       </div>
 
       <Collapse open={!settings} className="composer-reveal">
-        <Composer conversation={`bot:${botId}`} draft={draft} onChange={setDraft} onSend={send} busy={busy} onStop={() => stop(botId)} placeholder={`Message ${bot.display_name || bot.id}…`} />
+        <Composer conversation={`bot:${botId}`} draft={draft} onChange={setDraft} onSend={(...args) => { follow.current = true; send(...args); }} busy={busy} onStop={() => stop(botId)} context={presentation?.report?.label} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`} />
       </Collapse>
     </div>
   );
@@ -311,13 +352,15 @@ export function Approval({ ask, onAnswered }: {
  * message with no text is a tool-call step, which has nothing to show.
  */
 function toEntry(m: TranscriptMessage): Entry | null {
-  const text = (m.content ?? "").trim();
-  if (!text) return null;
   if (m.role !== "user" && m.role !== "assistant") return null;
+  const content = m.content ?? "";
+  const display = m.role !== "user" ? { text: content } : m.files ? { text: content, files: m.files } : legacyChatFiles(withoutLeadingRecall(content));
+  const text = display.text.trim();
+  if (!text && !display.files?.length) return null;
   // `at` is filled in by the caller, which knows when the session was
   // last written; a sequence number alone cannot be compared against
   // the epoch timestamps everything else on the timeline uses.
-  return { kind: "said", id: `stored-${m.seq}`, from: m.role === "user" ? "me" : "bot", text, at: 0 };
+  return { kind: "said", id: `stored-${m.seq}`, from: m.role === "user" ? "me" : "bot", text, files: display.files, at: 0, durableTurnId: m.turn_id, debugOnly: m.role === "assistant" && !!m.tool_calls };
 }
 
 /** Shown from the moment you hit Send until the reply lands.
@@ -368,13 +411,13 @@ function Working({ active }: { active: boolean }) {
   );
 }
 
-function Said({ e, bot }: { e: Extract<Entry, { kind: "said" }>; bot: Bot }) {
+function Said({ e, bot, portrait, debug = true }: { e: Extract<Entry, { kind: "said" }>; bot: Bot; portrait?: RoomPortrait; debug?: boolean }) {
   if (e.from === "me") {
     return <div className={`msg me${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}><div className="bubble"><MessageFiles files={e.files} />{e.text}</div></div>;
   }
   return (
     <div className={`msg${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}>
-      <Mascot id={bot.id} size={30} working={e.pending} />
+      {portrait?.(bot.id, 32, e.pending ? "working" : undefined) ?? <Mascot id={bot.id} size={30} working={e.pending} />}
       <div className="grow">
         <div className="from">{bot.display_name || bot.id}</div>
         {/* A notice is our own generated sentence, not model output —
@@ -385,7 +428,7 @@ function Said({ e, bot }: { e: Extract<Entry, { kind: "said" }>; bot: Bot }) {
             ? <div className="txt notice">{e.text}</div>
             : <div className="txt" aria-busy={e.pending || undefined}><Markdown>{e.text}</Markdown>{e.pending && <span className="caret" aria-hidden="true" />}</div>}
         </Collapse>
-        {!e.notice && !e.pending && <>
+        {debug && !e.notice && !e.pending && <>
           {!e.receipts?.length && <Receipt tools={e.tools} attempts={e.attempts} tokens={e.tokens} cost={e.cost} />}
           <TaskEvidence transcript={e.transcript} receipts={e.receipts} />
           {e.sessionId && !e.transcript?.length && <Transcript sessionId={e.sessionId} />}
@@ -429,7 +472,50 @@ function Handoff({ item, names }: { item: InboxItem; names: Map<string, string> 
   );
 }
 
-function Work({ item, botId, onChanged, arrived }: { item: InboxItem; botId: string; onChanged: () => void; arrived: boolean }) {
+function AgentExchangeCard({ item, reply, viewer, names, portrait }: { item: InboxItem; reply?: InboxItem; viewer: string; names: Map<string, string>; portrait?: RoomPortrait }) {
+  const outgoing = item.sender === `bot:${viewer}`;
+  const sender = item.sender.slice(4);
+  const peer = outgoing ? item.recipient : sender;
+  const peerName = names.get(peer) || peer;
+  const recipient = names.get(item.recipient) || item.recipient;
+  const note = isAgentNote(item);
+  const standaloneReply = isAgentReply(item);
+  const value = reply ?? item;
+  const received = value.status === "done";
+  const needsBody = received && (value.result === legacyAskReceipt || value.truncated_fields?.includes("result") || note && !value.result);
+  const [loaded, setLoaded] = useState<{ id: string; text: string }>();
+  const detailId = value.id, detailRecipient = value.recipient;
+  useEffect(() => {
+    if (!needsBody) return;
+    let live = true;
+    void api.readItem(detailRecipient, detailId).then(full => {
+      if (live) setLoaded({ id: detailId, text: (full.result === legacyAskReceipt ? full.body : full.result || full.body) ?? "" });
+    }).catch(() => { if (live) setLoaded({ id: detailId, text: "" }); });
+    return () => { live = false; };
+  }, [needsBody, detailRecipient, detailId]);
+
+  const summary = value.result === legacyAskReceipt ? (reply ? item.result : undefined) : value.result || item.result;
+  const raw = loaded?.id === detailId ? loaded.text || summary : summary;
+  const text = raw === "completed without a reply" ? "" : raw;
+  const title = note ? `Message ${outgoing ? "to" : "from"} ${peerName}` : standaloneReply ? `Reply from ${names.get(sender) || sender}` : outgoing ? `Asked ${peerName}` : `Asked by ${peerName}`;
+  const status = value.status === "waiting" ? "Needs approval" : value.status === "failed" ? "Couldn’t get a reply" : value.status === "cancelled" ? "Cancelled" : received ? "No reply recorded" : "Waiting for reply";
+  const approval = item.task_id ?? value.task_id;
+  return <article className="hb-chat-handoff" data-work-id={item.id}>
+    <Link className="hb-chat-handoff-title" to={`/bots/${encodeURIComponent(peer)}?work=${encodeURIComponent(item.id)}`}>
+      {portrait?.(peer, 28, value.status === "claimed" ? "working" : value.status === "waiting" ? "waiting" : undefined)}
+      <strong>{title}</strong><span aria-hidden="true">↗</span>
+    </Link>
+    {received && text ? <div className="hb-chat-handoff-reply">
+      {!note && !standaloneReply && <strong>Reply from {recipient}</strong>}
+      <Markdown>{text}</Markdown>
+    </div> : <div className="hb-chat-handoff-state" role="status">
+      {needsBody && loaded?.id !== detailId ? "Loading reply…" : status}
+      {value.status === "waiting" && approval && <> · <Link to={`/approvals/${encodeURIComponent(approval)}`}>Review request</Link></>}
+    </div>}
+  </article>;
+}
+
+function Work({ item, botId, onChanged, arrived, presentation }: { item: InboxItem; botId: string; onChanged: () => void; arrived: boolean; presentation?: ConversationPresentation }) {
   const [open, setOpen] = useState(false);
   const detailId = useId();
   const [full, setFull] = useState<InboxItem | null>(null);
@@ -454,6 +540,9 @@ function Work({ item, botId, onChanged, arrived }: { item: InboxItem; botId: str
   }
 
   const d = full ?? item;
+  const returnMessage = !!presentation && (item.kind === "answer" || item.kind === "result") && item.status === "done";
+  // A synchronous answer is in Body; its legacy result is a transport receipt.
+  const inlineResult = returnMessage && item.kind === "answer" ? d.body || (d.result === "delivered inline as the answer to ask_bot" ? "" : d.result) : d.result;
 
   // What happened, as a sentence rather than a status enum. "Cancelled"
   // in a chip tells you the state; "withdrawn before anyone picked it
@@ -467,7 +556,7 @@ function Work({ item, botId, onChanged, arrived }: { item: InboxItem; botId: str
   };
 
   return (
-    <div className={`ev ${item.status}${arrived ? " activity-arrival" : ""}`}>
+    <div className={`ev ${item.status}${arrived ? " activity-arrival" : ""}`} data-work-id={item.id}>
       {/* The rail node. Status lives here as shape and colour, so the
           text beside it can be plain language. */}
       <StatusMark status={item.status} className="ev-node" />
@@ -482,7 +571,7 @@ function Work({ item, botId, onChanged, arrived }: { item: InboxItem; botId: str
           aria-controls={detailId}
           aria-label={`${open ? "Collapse" : "Expand"}: ${item.subject || "untitled item"}`}
         >
-          <span className="ev-ttl">{item.subject || "(no subject)"}</span>
+          <span className="ev-ttl">{item.subject || (returnMessage ? "Reply from the team" : "Assignment")}</span>
           <Chevron className="ev-chevron" />
         </button>
         <div className="ev-meta">
@@ -504,8 +593,8 @@ function Work({ item, botId, onChanged, arrived }: { item: InboxItem; botId: str
           )}
         </div>
         <InboxSummaryNotice item={d} />
-        {item.result && !open && <div className="ev-body"><Markdown>{item.result}</Markdown></div>}
-        {item.status === "done" && (
+        {inlineResult && !open && <div className="ev-body"><Markdown>{inlineResult}</Markdown></div>}
+        {(!presentation || presentation.debug) && item.status === "done" && (
           <Receipt attempts={d.tools_used} tokens={d.tokens_used == null ? undefined : Number(d.tokens_used)} cost={d.cost_usd == null ? undefined : Number(d.cost_usd)} />
         )}
         {/* A failed item keeps its error, visibly. A task that vanished
@@ -532,8 +621,17 @@ function Work({ item, botId, onChanged, arrived }: { item: InboxItem; botId: str
  * caught it for the simple reason that there was nowhere to look —
  * the routine either existed or did not, and both looked identical.
  */
-function Routines({ botId, active }: { botId: string; active: boolean }) {
+function Routines({ botId, active, controls }: { botId: string; active: boolean; controls: boolean }) {
   const { data, error, loading, reload } = useLoad(() => api.routines(botId), [botId]);
+  const [busy, setBusy] = useState<string>();
+  const [changeError, setChangeError] = useState<Error>();
+  async function setEnabled(id: string, enabled: boolean) {
+    setBusy(id);
+    setChangeError(undefined);
+    try { await api.setRoutineEnabled(botId, id, enabled); reload(); }
+    catch (err) { setChangeError(err as Error); }
+    finally { setBusy(undefined); }
+  }
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(reload, 8000);
@@ -544,7 +642,8 @@ function Routines({ botId, active }: { botId: string; active: boolean }) {
   return (
     <div className="panel">
       <div className="lbl">Routines</div>
-      <p className="hint">Ask this agent to pause, resume, change, or stop a routine. Results appear in the conversation; use schedule_get to inspect its last dispatch and checkpoint.</p>
+      <p className="hint">{controls ? "Pause a repeating routine here to stop future runs. Past results stay in the conversation." : "Ask this agent to pause, resume, change, or stop a routine. Results appear in the conversation; use schedule_get to inspect its last dispatch and checkpoint."}</p>
+      {changeError && <Err error={changeError} />}
       {error ? <Err error={error} />
         : !data || data.length === 0 ? (
           <div className="panel-empty">
@@ -560,7 +659,8 @@ function Routines({ botId, active }: { botId: string; active: boolean }) {
                   <code>{rt.schedule}</code>
                   {!rt.enabled && <span className="tag warn">paused</span>}
                   <span className="grow" />
-                  <span className="meta">{rt.next_run ? `next ${when(rt.next_run)}` : "not scheduled"}</span>
+                  {rt.enabled && <span className="meta">{rt.next_run ? `next ${when(rt.next_run)}` : "not scheduled"}</span>}
+                  {controls && rt.handler_ref === "agent:turn" && <button type="button" className="btn ghost sm" aria-label={`${rt.enabled ? "Pause" : "Resume"} ${rt.name || rt.id}`} disabled={!!busy} onClick={() => void setEnabled(rt.id, !rt.enabled)}>{busy === rt.id ? "Saving…" : rt.enabled ? "Pause" : "Resume"}</button>}
                 </div>
                 {rt.prompt && <div className="routine-body">{rt.prompt}</div>}
                 <div className="hint">ID: {rt.id}</div>

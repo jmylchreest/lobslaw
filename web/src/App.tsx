@@ -12,6 +12,7 @@ import { setRoster } from "./theme";
 import { Company } from "./routes/Company";
 import { Config } from "./routes/Config";
 import { NewBot } from "./routes/NewBot";
+import { Hearth } from "./hearth/Hearth";
 import { TaskApprovals } from "./routes/TaskApprovals";
 import { LearnedReviews, LearnedReviewNotice } from "./routes/LearnedReviews";
 import { FeedbackProvider, NavigationMarker, switchView, useFeedback } from "./components/Motion";
@@ -37,6 +38,8 @@ function Console() {
   if (caps.loading) return <div className="center"><Spinner /></div>;
   if (caps.error) return <><DiscoveryError error={caps.error} /><button className="btn" onClick={caps.reload}>Retry discovery</button></>;
   if (!caps.data) return null;
+
+  if (caps.data.hearth) return <Hearth />;
 
   if (!caps.data["compute-teams"].enabled) {
     return <Routes>
@@ -144,7 +147,7 @@ function Shell() {
         <NavigationMarker container={sidebar} location={pathname} layoutKey={`${current?.id}:${mine.length}:${nav}`} />
         <div className="brand">
           <img src="/logo-64.png" alt="" width={26} height={26} />
-          lobslaw
+          Hob
           <button className="nav-close btn ghost" aria-label="Close menu" onClick={() => { setNav(false); menuButton.current?.focus(); }}>×</button>
         </div>
 
@@ -388,7 +391,7 @@ function Frame({ children }: { children: ReactNode }) {
       <aside className="side">
         <div className="brand">
           <img src="/logo-64.png" alt="" width={26} height={26} />
-          lobslaw
+          Hob
         </div>
       </aside>
       <main className="main assistant-main" id="main" tabIndex={-1}>

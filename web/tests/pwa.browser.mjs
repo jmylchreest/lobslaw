@@ -46,7 +46,7 @@ try {
   await page.getByLabel("One-time code").waitFor();
   const manifest = await (await fetch(`${origin}/manifest.webmanifest`)).json();
   assert.equal(manifest.display, "standalone");
-  assert.equal(manifest.name, "Lobslaw");
+  assert.equal(manifest.name, "Hob");
   for (const icon of manifest.icons) assert.equal((await fetch(origin + icon.src)).status, 200);
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
@@ -102,7 +102,7 @@ try {
   await waitForPush(3);
   assert.deepEqual(await worker.evaluate(() => {
     const n = self.pushTestMessages[2]; return { title: n.title, body: n.body, url: n.data.url };
-  }), { title: "Lobslaw", body: "Open Lobslaw to view your updates.", url: "/" });
+  }), { title: "Hob", body: "Open Hob to view your updates.", url: "/" });
   await page.evaluate(async () => { for (const n of await (await navigator.serviceWorker.ready).getNotifications()) n.close(); });
   await page.getByLabel("One-time code").fill("123 456");
 

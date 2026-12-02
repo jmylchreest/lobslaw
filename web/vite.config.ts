@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 
 // The build output is embedded into the Go binary by
 // internal/gateway/ui, so it is written straight there rather than to
@@ -25,13 +25,22 @@ export default defineConfig({
       // previous build (npm run build is also used outside make web).
       rmSync(new URL("../internal/gateway/ui/dist/assets", import.meta.url), { recursive: true, force: true });
     },
+  }, {
+    name: "hearth-font-licenses",
+    apply: "build",
+    generateBundle() {
+      const licenses = ["inter", "fraunces", "source-serif-4"].map(name =>
+        `${name}\n\n${readFileSync(new URL(`./node_modules/@fontsource-variable/${name}/LICENSE`, import.meta.url), "utf8")}`,
+      );
+      this.emitFile({ type: "asset", fileName: "assets/hearth-font-licenses.txt", source: licenses.join("\n\n") });
+    },
   }, react(), VitePWA({
     registerType: "prompt",
     injectRegister: false,
     manifest: {
       id: "/",
-      name: "Lobslaw",
-      short_name: "Lobslaw",
+      name: "Hob",
+      short_name: "Hob",
       description: "Your agents, conversations, tasks and approvals.",
       start_url: "/",
       scope: "/",
@@ -48,7 +57,7 @@ export default defineConfig({
       importScripts: ["/push-worker.js"],
       // Only the public app shell is cached. Chats, credentials, API responses
       // and mutations always go to the server; nothing is queued for replay.
-      globPatterns: ["**/*.{js,css,html,png,ico,webmanifest}"],
+      globPatterns: ["**/*.{js,css,html,png,webp,ico,webmanifest,woff2}"],
       navigateFallback: "/index.html",
       navigateFallbackDenylist: [/^\/v1(?:\/|$)/, /^\/(?:healthz|readyz)(?:\/|$)/],
       cleanupOutdatedCaches: true,
