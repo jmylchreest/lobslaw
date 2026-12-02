@@ -1,0 +1,297 @@
+// Package hearth holds the opt-in, single-gateway delivery workspace.
+package hearth
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+type JobInput struct {
+	Title   string   `json:"title"`
+	Outcome string   `json:"outcome"`
+	Bot     string   `json:"bot"`
+	Team    string   `json:"team"`
+	Formats []string `json:"formats"`
+	Context string   `json:"context"`
+}
+
+type Job struct {
+	JobInput
+	ID       string    `json:"id"`
+	Created  time.Time `json:"created"`
+	Request  string    `json:"request,omitempty"`
+	State    string    `json:"state"`
+	Task     string    `json:"task,omitempty"`
+	Error    string    `json:"error,omitempty"`
+	Artifact string    `json:"artifact,omitempty"`
+	Base     int       `json:"base,omitempty"`
+	Origin   string    `json:"origin,omitempty"`
+	Delivery string    `json:"delivery,omitempty"`
+}
+
+type Outcome struct{ State, Task, Text, Error string }
+type Artifact struct {
+	ID       string         `json:"id"`
+	Title    string         `json:"title"`
+	Team     string         `json:"team"`
+	Bot      string         `json:"bot"`
+	Approved int            `json:"approved,omitempty"`
+	Versions []Version      `json:"versions"`
+	Shares   map[string]int `json:"shares,omitempty"`
+}
+type Version struct {
+	Number int       `json:"number"`
+	Text   string    `json:"text"`
+	Date   time.Time `json:"date"`
+	Job    string    `json:"job"`
+	Base   int       `json:"base,omitempty"`
+	Files  []File    `json:"files"`
+}
+type File struct {
+	Name   string `json:"name"`
+	Format string `json:"format"`
+	Size   int    `json:"size"`
+	Blob   string `json:"blob,omitempty"`
+}
+type Delivery struct {
+	ID       string    `json:"id"`
+	Title    string    `json:"title"`
+	Kind     string    `json:"kind"`
+	Text     string    `json:"text"`
+	Bot      string    `json:"bot"`
+	Team     string    `json:"team"`
+	Date     time.Time `json:"date"`
+	Artifact string    `json:"artifact,omitempty"`
+	Version  int       `json:"version,omitempty"`
+	Job      string    `json:"job,omitempty"`
+	Turn     string    `json:"turn,omitempty"`
+	Read     bool      `json:"read"`
+	Archived bool      `json:"archived"`
+}
+type Preferences struct {
+	Sound        bool   `json:"sound"`
+	ChecksPaused bool   `json:"checksPaused"`
+	QuietStart   string `json:"quietStart"`
+	QuietEnd     string `json:"quietEnd"`
+	Timezone     string `json:"timezone"`
+}
+type Schedule struct {
+	ID string `json:"id"`
+	JobInput
+	Cadence  string    `json:"cadence"`
+	Time     string    `json:"time"`
+	Timezone string    `json:"timezone"`
+	Paused   bool      `json:"paused"`
+	Next     time.Time `json:"next"`
+	Last     string    `json:"last,omitempty"`
+	Status   string    `json:"status,omitempty"`
+}
+type Monitor struct {
+	ID            string        `json:"id"`
+	Name          string        `json:"name"`
+	Bot           string        `json:"bot"`
+	Team          string        `json:"team"`
+	URL           string        `json:"url"`
+	Header        string        `json:"header"`
+	Protocol      string        `json:"protocol,omitempty"`
+	ReadAction    string        `json:"readAction,omitempty"`
+	FixAction     string        `json:"fixAction,omitempty"`
+	Investigation string        `json:"investigation,omitempty"`
+	Field         string        `json:"field"`
+	Match         string        `json:"match"`
+	FixURL        string        `json:"fixUrl"`
+	FixBody       string        `json:"fixBody"`
+	Interval      int           `json:"interval"`
+	Paused        bool          `json:"paused"`
+	Next          time.Time     `json:"next"`
+	Last          time.Time     `json:"last"`
+	Status        string        `json:"status"`
+	History       []CheckRecord `json:"history,omitempty"`
+}
+type CheckRecord struct {
+	At     time.Time `json:"at"`
+	Status string    `json:"status"`
+}
+type monitorRecord struct {
+	Monitor
+	Key        string `json:"key,omitempty"`
+	Identifier string `json:"identifier,omitempty"`
+	Seen       string `json:"seen,omitempty"`
+	Attempt    string `json:"attempt,omitempty"`
+}
+type workspace struct {
+	Chat        map[string]*sampleTurn    `json:"sampleChat,omitempty"`
+	Jobs        map[string]*Job           `json:"jobs"`
+	JobReceipts map[string]jobReceipt     `json:"jobReceipts,omitempty"`
+	Artifacts   map[string]*Artifact      `json:"artifacts"`
+	Deliveries  map[string]*Delivery      `json:"deliveries"`
+	Schedules   map[string]*Schedule      `json:"schedules"`
+	Monitors    map[string]*monitorRecord `json:"monitors"`
+	Notes       map[string]string         `json:"notes"`
+	Blobs       map[string][]byte         `json:"blobs,omitempty"`
+	Prefs       Preferences               `json:"prefs"`
+	Sample      string                    `json:"sample"`
+}
+
+func newWorkspace() *workspace {
+	return &workspace{Jobs: map[string]*Job{}, Artifacts: map[string]*Artifact{}, Deliveries: map[string]*Delivery{}, Schedules: map[string]*Schedule{}, Monitors: map[string]*monitorRecord{}, Notes: map[string]string{}, Prefs: Preferences{Timezone: "UTC"}, Sample: "healthy"}
+}
+
+type Options struct {
+	Validate      func(context.Context, string, JobInput) error
+	Submit        func(context.Context, string, Job) error
+	Read          func(context.Context, string, Job) (Outcome, error)
+	Cancel        func(context.Context, string, Job) error
+	ShareAccount  func(string) bool
+	AllowedHosts  []string
+	FormReads     []string
+	FormWrites    []string
+	MonitorWrites bool
+	MonitorHTTP   *http.Client
+	AuthorizeFix  func(context.Context, string, Monitor) error
+	Sample        bool
+}
+type Service struct {
+	mu       sync.Mutex
+	cycle    sync.Mutex
+	checks   sync.Mutex
+	dispatch sync.Mutex // serializes a committed fix with pause and deletion
+	state    map[string]*workspace
+	last     time.Time
+	dir      string
+	key      cipher.AEAD
+	opts     Options
+}
+
+func Open(dir string, opts Options) (*Service, error) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	keyPath := filepath.Join(dir, "workspace.key")
+	key, err := os.ReadFile(keyPath)
+	if errors.Is(err, os.ErrNotExist) {
+		key = make([]byte, 32)
+		if _, err = io.ReadFull(rand.Reader, key); err != nil {
+			return nil, err
+		}
+		f, e := os.OpenFile(keyPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if e != nil {
+			return nil, e
+		}
+		_, err = f.Write(key)
+		if err == nil {
+			err = f.Sync()
+		}
+		if e = f.Close(); err == nil {
+			err = e
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	s := &Service{dir: dir, key: aead, opts: opts, state: map[string]*workspace{}}
+	b, err := os.ReadFile(filepath.Join(dir, "workspace.enc"))
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	n := aead.NonceSize()
+	if len(b) < n {
+		return nil, errors.New("hearth: short workspace record")
+	}
+	p, err := aead.Open(nil, b[:n], b[n:], []byte("hob-hearth-v1"))
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(p, &s.state); err != nil {
+		return nil, err
+	}
+	return s, s.pauseDisabledMonitors()
+}
+
+var errNoChange = errors.New("workspace unchanged")
+
+// edit stages a snapshot, then changes the live copy only after the private
+// record has landed. One process owns a directory; there is no cross-node CAS.
+func (s *Service) edit(owner string, fn func(*workspace) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := newWorkspace()
+	old := s.state[owner]
+	if old != nil {
+		raw, err := json.Marshal(old)
+		if err != nil {
+			return err
+		}
+		if err = json.Unmarshal(raw, w); err != nil {
+			return err
+		}
+	}
+	if err := fn(w); err != nil {
+		if errors.Is(err, errNoChange) {
+			return nil
+		}
+		return err
+	}
+	s.state[owner] = w
+	if err := s.save(); err != nil {
+		if old == nil {
+			delete(s.state, owner)
+		} else {
+			s.state[owner] = old
+		}
+		return err
+	}
+	return nil
+}
+func (s *Service) save() error {
+	p, err := json.Marshal(s.state)
+	if err != nil {
+		return err
+	}
+	if len(p) > 32<<20 {
+		return errors.New("hearth storage is full")
+	}
+	nonce := make([]byte, s.key.NonceSize())
+	if _, err = io.ReadFull(rand.Reader, nonce); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(s.dir, ".hearth-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	if _, err = f.Write(s.key.Seal(nonce, nonce, p, []byte("hob-hearth-v1"))); err == nil {
+		err = f.Sync()
+	}
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), filepath.Join(s.dir, "workspace.enc"))
+}
+
+func newID() string { var b [16]byte; _, _ = rand.Read(b[:]); return hex.EncodeToString(b[:]) }

@@ -1,0 +1,331 @@
+package hearth
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/jmylchreest/lobslaw/pkg/types"
+)
+
+type sampleTurn struct {
+	ID      string                 `json:"id"`
+	Bot     string                 `json:"bot"`
+	Message string                 `json:"message"`
+	State   string                 `json:"state"`
+	Event   string                 `json:"event"`
+	Data    map[string]string      `json:"data"`
+	Created time.Time              `json:"created_at"`
+	Updated time.Time              `json:"updated_at"`
+	Report  *types.ReportReference `json:"report,omitempty"`
+}
+
+type sampleWork struct {
+	ID        string     `json:"id"`
+	Sender    string     `json:"sender"`
+	Recipient string     `json:"recipient"`
+	Subject   string     `json:"subject"`
+	Body      string     `json:"body"`
+	Status    string     `json:"status"`
+	Kind      string     `json:"kind"`
+	Result    string     `json:"result,omitempty"`
+	Created   time.Time  `json:"created_at"`
+	Completed *time.Time `json:"completed_at,omitempty"`
+}
+
+func sampleBot(id string) bool { return id == "bracken" || id == "fern" || id == "pip" }
+
+// SampleConversation handles the same read/send contracts as the application
+// console, using deterministic actors for the isolated demo only.
+func (s *Service) SampleConversation(w http.ResponseWriter, r *http.Request, owner string) {
+	if !s.opts.Sample {
+		result(w, nil, errNotFound)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	switch {
+	case len(parts) == 2 && parts[1] == "chat-turns" && r.Method == http.MethodPost:
+		s.startSampleTurn(w, r, owner)
+	case len(parts) == 3 && parts[1] == "chat-turns" && r.Method == http.MethodDelete:
+		s.stopSampleTurn(w, owner, parts[2])
+	case r.Method == http.MethodGet:
+		s.readSampleConversation(w, r, owner, parts)
+	default:
+		result(w, nil, errNotFound)
+	}
+}
+
+func (s *Service) startSampleTurn(w http.ResponseWriter, r *http.Request, owner string) {
+	var in struct {
+		ID, Bot, Message string
+		SessionID        string                 `json:"session_id"`
+		Uploads          []string               `json:"upload_ids"`
+		Report           *types.ReportReference `json:"report"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		result(w, nil, err)
+		return
+	}
+	if !sampleBot(in.Bot) || !strings.HasPrefix(in.ID, "chat-") || len(in.ID) > 80 || strings.ContainsAny(in.ID, "/?#") || strings.TrimSpace(in.Message) == "" || len(in.Message) > 4000 || len(in.Uploads) > 0 {
+		result(w, nil, errors.New("enter a message for a sample hob"))
+		return
+	}
+	now := time.Now().UTC()
+	v := sampleTurn{ID: in.ID, Bot: in.Bot, Message: in.Message, State: "running", Event: "start", Created: now, Updated: now, Report: in.Report}
+	err := s.edit(owner, func(a *workspace) error {
+		if a.Chat == nil {
+			a.Chat = map[string]*sampleTurn{}
+		}
+		if old := a.Chat[in.ID]; old != nil {
+			if old.Bot != in.Bot || old.Message != in.Message || !old.Report.Equal(in.Report) {
+				return errConflict
+			}
+			v = *old
+			return nil
+		}
+		if len(a.Chat) >= 160 {
+			return errors.New("sample conversation history is full")
+		}
+		for _, old := range a.Chat {
+			if old.Bot == in.Bot && old.State == "running" {
+				return errConflict
+			}
+		}
+		var reportReply string
+		if v.Report != nil {
+			artifact, version, err := reportForChat(a, v.Bot, *v.Report)
+			if err != nil {
+				return err
+			}
+			reportReply = sampleReportReply(artifact.Title, version)
+		}
+		if sampleAsksClock(v.Message) {
+			// A clock reading is live data. Return it directly from the
+			// saved workshop time zone without starting simulated work.
+			completeSampleTurn(&v, sampleClockReply(now, a.Prefs.Timezone), now)
+		} else if reportReply != "" {
+			completeSampleTurn(&v, reportReply, now)
+		}
+		a.Chat[in.ID] = &v
+		return nil
+	})
+	result(w, v, err)
+}
+
+func (s *Service) stopSampleTurn(w http.ResponseWriter, owner, id string) {
+	var v *sampleTurn
+	err := s.edit(owner, func(a *workspace) error {
+		v = a.Chat[id]
+		if v == nil {
+			return errNotFound
+		}
+		if v.State == "running" {
+			v.State = "cancelled"
+			v.Event = "error"
+			v.Updated = time.Now().UTC()
+			v.Data = map[string]string{"message": "Reply stopped."}
+		}
+		return nil
+	})
+	result(w, v, err)
+}
+
+func (s *Service) readSampleConversation(w http.ResponseWriter, r *http.Request, owner string, parts []string) {
+	s.mu.Lock()
+	account := s.state[owner]
+	s.mu.Unlock()
+	var turns []*sampleTurn
+	if account != nil {
+		for _, v := range account.Chat {
+			turns = append(turns, v)
+		}
+	}
+	slices.SortFunc(turns, func(a, b *sampleTurn) int { return a.Created.Compare(b.Created) })
+	switch {
+	case len(parts) == 2 && parts[1] == "chat-turns":
+		var latest *sampleTurn
+		for _, v := range turns {
+			if v.Bot == r.URL.Query().Get("bot") {
+				latest = v
+			}
+		}
+		result(w, map[string]any{"turn": latest}, nil)
+	case len(parts) == 3 && parts[1] == "chat-turns":
+		if account == nil || account.Chat[parts[2]] == nil {
+			result(w, nil, errNotFound)
+			return
+		}
+		result(w, account.Chat[parts[2]], nil)
+	case len(parts) == 3 && parts[1] == "sessions":
+		id := strings.TrimPrefix(parts[2], "bot:")
+		messages := []map[string]any{}
+		for _, v := range turns {
+			if v.Bot != id || v.State != "completed" {
+				continue
+			}
+			messages = append(messages, map[string]any{"seq": len(messages) + 1, "role": "user", "content": v.Message}, map[string]any{"seq": len(messages) + 2, "role": "assistant", "content": v.Data["text"]})
+		}
+		result(w, map[string]any{"messages": messages}, nil)
+	case len(parts) == 4 && parts[1] == "bots" && parts[3] == "sessions":
+		list := []map[string]any{}
+		for _, v := range slices.Backward(turns) {
+			if v.Bot == parts[2] && v.State == "completed" {
+				list = append(list, map[string]any{"id": "bot:" + v.Bot, "updated_at": v.Updated})
+				break
+			}
+		}
+		result(w, map[string]any{"sessions": list}, nil)
+	case len(parts) == 2 && parts[1] == "activity", len(parts) == 4 && parts[1] == "bots" && parts[3] == "inbox", len(parts) == 4 && parts[1] == "inbox":
+		readSampleHandoffs(w, parts, turns)
+	default:
+		result(w, nil, errNotFound)
+	}
+}
+
+func readSampleHandoffs(w http.ResponseWriter, parts []string, turns []*sampleTurn) {
+	items := sampleHandoffs(turns)
+	list := []sampleWork{}
+	for _, i := range items {
+		if len(parts) == 2 || i.Recipient == parts[2] {
+			if len(parts) == 4 && parts[1] == "inbox" && parts[3] == i.ID {
+				result(w, i, nil)
+				return
+			}
+			list = append(list, i)
+		}
+	}
+	if parts[1] == "inbox" {
+		result(w, nil, errNotFound)
+		return
+	}
+	result(w, map[string]any{"items": list}, nil)
+}
+
+func sampleHandoffs(turns []*sampleTurn) []sampleWork {
+	var out []sampleWork
+	for _, v := range turns {
+		if !sampleDelegates(*v) {
+			continue
+		}
+		steps := []struct{ bot, title, result string }{
+			{"fern", "Check the workshop notebook", "The notebook has two open items: confirm the date and collect the latest notes."},
+			{"pip", "Summarise what the team needs", "Confirm the date first, then use the latest notes to prepare the final brief."},
+		}
+		for _, a := range steps {
+			i := sampleWork{ID: v.ID + "-" + a.bot, Sender: "bot:bracken", Recipient: a.bot, Subject: a.title, Body: v.Message, Status: "claimed", Kind: "task", Created: v.Created.Add(time.Millisecond)}
+			switch v.State {
+			case "completed":
+				i.Status = "done"
+				i.Result = a.result
+				i.Completed = &v.Updated
+			case "cancelled":
+				i.Status = "cancelled"
+			}
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// Only the opt-in workshop example plays a simulated handoff. In particular,
+// mentioning a team member in an unrelated request cannot create fake work.
+const sampleChatExample = "Ask Fern to check the workshop notebook, then have Pip pull together a short summary and attach a copy."
+
+func sampleDelegates(v sampleTurn) bool {
+	return v.Report == nil && v.Bot == "bracken" && sampleWords(v.Message) == sampleWords(sampleChatExample)
+}
+
+func sampleReportReply(title string, v Version) string {
+	text := v.Text
+	if _, findings, ok := strings.Cut(text, "\n## What I found\n"); ok {
+		text, _, _ = strings.Cut(findings, "\n## Next step\n")
+	}
+	text = strings.TrimSpace(text)
+	const limit = 620
+	if len(text) > limit {
+		text = trimBytes(text, limit) + "…"
+	}
+	if text == "" {
+		return fmt.Sprintf("I found **%s** (v%d). It has no report text to quote here.", title, v.Number)
+	}
+	return fmt.Sprintf("From **%s** (v%d):\n\n> %s\n\nThis preview can quote the saved report. Answering follow-up questions about it requires a connected model.", title, v.Number, strings.ReplaceAll(text, "\n", "\n> "))
+}
+
+func sampleWords(text string) string {
+	return strings.Join(strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+	}), " ")
+}
+
+var sampleClockQuestion = regexp.MustCompile(`\b(?:what time (?:is it|it is)(?: right now| now| currently)?|what (?:is|s) the time|tell me the time(?: right now| now)?|the time right now|the time now|current time)(?: please)?$`)
+
+func sampleAsksClock(message string) bool {
+	return sampleClockQuestion.MatchString(sampleWords(message))
+}
+
+func sampleClockReply(now time.Time, zone string) string {
+	location, err := time.LoadLocation(zone)
+	if zone == "" || zone == "Local" || err != nil {
+		location = time.UTC
+	}
+	return fmt.Sprintf("It’s **%s** (%s).", now.In(location).Format("15:04"), location.String())
+}
+
+func completeSampleTurn(v *sampleTurn, text string, now time.Time) {
+	v.State, v.Event, v.Updated = "completed", "reply", now
+	v.Data = map[string]string{"text": text}
+}
+
+func (s *Service) advanceSampleChat(ctx context.Context, owner string, v sampleTurn, now time.Time) {
+	if now.Sub(v.Created) < 5*time.Second {
+		return
+	}
+	s.mu.Lock()
+	account := s.state[owner]
+	zone := "UTC"
+	sampleFollowup := false
+	if account != nil {
+		zone = account.Prefs.Timezone
+		if v.Bot == "fern" || v.Bot == "pip" {
+			for _, prior := range account.Chat {
+				if !prior.Created.After(v.Created) && prior.State != "cancelled" && sampleDelegates(*prior) {
+					sampleFollowup = true
+					break
+				}
+			}
+		}
+	}
+	s.mu.Unlock()
+	text := "This workshop is a scripted preview. I can tell you the time or run the example under **Try an example**; a connected model is needed for other requests."
+	words := sampleWords(v.Message)
+	switch {
+	case sampleAsksClock(v.Message): // Also finish clock questions left running by an older preview.
+		text = sampleClockReply(now, zone)
+	case sampleFollowup && (strings.Contains(words, "notebook") || strings.Contains(words, "the date") || strings.Contains(words, "the notes")):
+		text = "In the workshop example, the notes don’t confirm a date yet. Your message is saved in this conversation."
+	case words == "hello" || words == "hi" || words == "hey":
+		text = "Hello! You’re in the sample workshop. Ask me for the current time, or use **Try an example** to see a handoff."
+	}
+	if sampleDelegates(v) {
+		text = "In this example, Fern checked the notebook and Pip pulled the findings together. **The next step is to confirm the date**, then prepare the brief from the latest notes. You can open either hob’s conversation to see the handoff."
+		_, err := s.PostDelivery(ctx, owner, "bracken", "hollow", v.ID, "Workshop brief", "Sample summary from Fern and Pip.", "workshop-brief.md", base64.StdEncoding.EncodeToString([]byte("# Workshop brief\n\nConfirm the date, then prepare the brief from the latest notes.\n")))
+		if err == nil {
+			text += " I’ve attached a copy here as well."
+		}
+	}
+	_ = s.edit(owner, func(w *workspace) error {
+		current := w.Chat[v.ID]
+		if current != nil && current.State == "running" {
+			completeSampleTurn(current, text, now)
+		}
+		return nil
+	})
+}

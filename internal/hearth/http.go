@@ -1,0 +1,602 @@
+package hearth
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Snapshot struct {
+	ChatExample string            `json:"chatExample,omitempty"`
+	Jobs        []Job             `json:"jobs"`
+	Artifacts   []Artifact        `json:"artifacts"`
+	Deliveries  []Delivery        `json:"deliveries"`
+	Schedules   []Schedule        `json:"schedules"`
+	Monitors    []Monitor         `json:"monitors"`
+	Notes       map[string]string `json:"notes"`
+	Prefs       Preferences       `json:"prefs"`
+	Last        time.Time         `json:"last"`
+	Demo        bool              `json:"demo"`
+	Hosts       []string          `json:"hosts,omitempty"`
+}
+
+func (s *Service) snapshot(owner string) Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := Snapshot{Last: s.last, Demo: s.opts.Sample, Hosts: s.opts.AllowedHosts, Prefs: Preferences{Timezone: "UTC"}}
+	if s.opts.Sample {
+		out.ChatExample = sampleChatExample
+	}
+	w := s.state[owner]
+	if w == nil {
+		return out
+	}
+	out.Prefs, out.Notes = w.Prefs, w.Notes
+	for _, v := range w.Jobs {
+		out.Jobs = append(out.Jobs, *v)
+	}
+	for _, v := range w.Artifacts {
+		out.Artifacts = append(out.Artifacts, *v)
+	}
+	for _, v := range w.Deliveries {
+		out.Deliveries = append(out.Deliveries, *v)
+	}
+	for _, v := range w.Schedules {
+		out.Schedules = append(out.Schedules, *v)
+	}
+	for _, v := range w.Monitors {
+		out.Monitors = append(out.Monitors, v.Monitor)
+	}
+	sort.Slice(out.Jobs, func(i, j int) bool { return out.Jobs[i].Created.After(out.Jobs[j].Created) })
+	sort.Slice(out.Deliveries, func(i, j int) bool { return out.Deliveries[i].Date.After(out.Deliveries[j].Date) })
+	sort.Slice(out.Artifacts, func(i, j int) bool {
+		return out.Artifacts[i].Versions[len(out.Artifacts[i].Versions)-1].Date.After(out.Artifacts[j].Versions[len(out.Artifacts[j].Versions)-1].Date)
+	})
+	return out
+}
+
+func decode(w http.ResponseWriter, r *http.Request, to any) error {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	d.DisallowUnknownFields()
+	if err := d.Decode(to); err != nil {
+		return errors.New("invalid or oversized request")
+	}
+	if d.Decode(new(any)) != io.EOF {
+		return errors.New("unexpected request data")
+	}
+	return nil
+}
+func respond(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+func result(w http.ResponseWriter, value any, err error) {
+	if err == nil {
+		respond(w, 200, value)
+		return
+	}
+	code := 400
+	if errors.Is(err, errNotFound) {
+		code = 404
+	}
+	if errors.Is(err, errConflict) {
+		code = 409
+	}
+	respond(w, code, map[string]string{"error": err.Error()})
+}
+
+// Serve is called only after the transport has checked the session and CSRF.
+// The authenticated canonical account is never taken from request data.
+func (s *Service) Serve(w http.ResponseWriter, r *http.Request, owner string) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if owner == "" || owner == "anon" || owner == "user:anon" {
+		respond(w, 401, map[string]string{"error": "sign in to access your workspace"})
+		return
+	}
+	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/hearth"), "/")
+	p := strings.Split(path, "/")
+	if r.Method == "GET" {
+		if path == "" {
+			if s.opts.Sample {
+				s.seed(owner)
+			}
+			result(w, s.snapshot(owner), nil)
+			return
+		}
+		if len(p) >= 2 && (p[0] == "shared" || p[0] == "artifacts") {
+			s.readArtifact(w, owner, p)
+			return
+		}
+	}
+	if r.Method != "POST" {
+		result(w, nil, errNotFound)
+		return
+	}
+	if len(p) == 2 {
+		err := s.updateRecord(w, r, owner, p[0], p[1])
+		result(w, map[string]bool{"saved": err == nil}, err)
+		return
+	}
+	s.postCollection(w, r, owner, path)
+}
+
+func (s *Service) updateRecord(w http.ResponseWriter, r *http.Request, owner, kind, id string) error {
+	ctx := r.Context()
+	var err error
+	switch kind {
+	case "deliveries":
+		var in struct{ Read, Archived *bool }
+		if err = decode(w, r, &in); err == nil {
+			err = s.edit(owner, func(w *workspace) error {
+				d := w.Deliveries[id]
+				if d == nil {
+					return errNotFound
+				}
+				if in.Read != nil {
+					d.Read = *in.Read
+				}
+				if in.Archived != nil {
+					d.Archived = *in.Archived
+				}
+				return nil
+			})
+		}
+	case "jobs":
+		var in struct{ Action string }
+		if err = decode(w, r, &in); err == nil {
+			err = s.jobAction(r, owner, id, in.Action)
+		}
+	case "artifacts":
+		var in artifactAction
+		if err = decode(w, r, &in); err == nil {
+			err = s.changeArtifact(r, owner, id, in)
+		}
+	case "schedules":
+		var in struct{ Action string }
+		if err = decode(w, r, &in); err == nil {
+			if in.Action == "run" {
+				err = s.runSchedule(ctx, owner, id, true)
+			} else {
+				err = s.edit(owner, func(w *workspace) error {
+					a := w.Schedules[id]
+					if a == nil {
+						return errNotFound
+					}
+					switch in.Action {
+					case "pause":
+						a.Paused = true
+					case "resume":
+						n, e := nextTime(*a, time.Now())
+						if e != nil {
+							return e
+						}
+						a.Next = n
+						a.Paused = false
+					case "delete":
+						delete(w.Schedules, id)
+					default:
+						return errors.New("unknown schedule action")
+					}
+					return nil
+				})
+			}
+		}
+	case "monitors":
+		return s.updateMonitor(w, r, owner, id)
+	default:
+		err = errNotFound
+	}
+	return err
+}
+
+func (s *Service) updateMonitor(w http.ResponseWriter, r *http.Request, owner, id string) error {
+	var in struct{ Action string }
+	if err := decode(w, r, &in); err != nil {
+		return err
+	}
+	if in.Action == "check" {
+		return s.check(r.Context(), owner, id, true)
+	}
+	if !s.dispatch.TryLock() {
+		return errConflict // let the running fix record its receipt first
+	}
+	defer s.dispatch.Unlock()
+	return s.edit(owner, func(w *workspace) error {
+		a := w.Monitors[id]
+		if a == nil {
+			return errNotFound
+		}
+		if a.Attempt != "" && in.Action != "pause" && in.Action != "delete" {
+			return errors.New("inspect the previous fix and recreate the monitor to rearm it")
+		}
+		switch in.Action {
+		case "pause":
+			a.Paused = true
+		case "resume":
+			if a.FixURL != "" && !s.opts.MonitorWrites {
+				return errors.New("automatic actions are disabled on this deployment")
+			}
+			a.Paused = false
+			a.Next = time.Now().UTC()
+		case "delete":
+			delete(w.Monitors, id)
+		default:
+			return errors.New("unknown monitor action")
+		}
+		return nil
+	})
+}
+
+func (s *Service) postCollection(w http.ResponseWriter, r *http.Request, owner, path string) {
+	ctx := r.Context()
+	var err error
+	switch path {
+	case "jobs":
+		var in struct {
+			JobInput
+			Request string
+		}
+		if err = decode(w, r, &in); err == nil {
+			j, e := s.create(ctx, owner, in.Request, in.JobInput)
+			result(w, j, e)
+			return
+		}
+	case "schedules", "preview-schedule":
+		var in struct {
+			JobInput
+			Cadence, Time, Timezone string
+		}
+		if err = decode(w, r, &in); err == nil {
+			err = s.validateJob(ctx, owner, in.JobInput)
+			if in.Cadence == "quick" && !s.opts.Sample {
+				err = errors.New("quick runs are only available in the test workspace")
+			}
+			if err == nil {
+				a := Schedule{ID: newID(), JobInput: in.JobInput, Cadence: in.Cadence, Time: in.Time, Timezone: in.Timezone}
+				a.Next, err = nextTime(a, time.Now())
+				if err == nil && path == "schedules" {
+					err = s.edit(owner, func(w *workspace) error {
+						if len(w.Schedules) >= 20 {
+							return errors.New("schedule limit reached")
+						}
+						w.Schedules[a.ID] = &a
+						return nil
+					})
+				}
+				result(w, a, err)
+				return
+			}
+		}
+	case "monitors", "test-monitor":
+		s.createMonitor(w, r, owner, path == "test-monitor")
+		return
+	default:
+		err = s.updateSettings(w, r, owner, path)
+	}
+	result(w, map[string]bool{"saved": err == nil}, err)
+}
+
+func (s *Service) createMonitor(w http.ResponseWriter, r *http.Request, owner string, test bool) {
+	var in struct {
+		Monitor
+		Key, Identifier string
+		Consent         bool
+	}
+	if err := decode(w, r, &in); err != nil {
+		result(w, nil, err)
+		return
+	}
+	m := monitorRecord{
+		Name: strings.TrimSpace(in.Name), Bot: in.Bot, Team: in.Team, URL: in.URL,
+		Header: in.Header, Protocol: in.Protocol, ReadAction: in.ReadAction, FixAction: in.FixAction,
+		Investigation: strings.TrimSpace(in.Investigation), Field: strings.TrimSpace(in.Field), Match: in.Match,
+		FixURL: in.FixURL, FixBody: in.FixBody, Interval: in.Interval, ID: newID(), Next: time.Now().UTC(),
+		Key: in.Key, Identifier: in.Identifier,
+	}
+	if err := s.validateMonitor(&m, in.Consent || test); err != nil {
+		result(w, nil, err)
+		return
+	}
+	ctx := r.Context()
+	if err := s.validateJob(ctx, owner, JobInput{Title: m.Name, Outcome: "Monitor", Bot: m.Bot, Team: m.Team}); err != nil {
+		result(w, nil, err)
+		return
+	}
+	if test {
+		v, err := s.observation(ctx, m, owner)
+		result(w, map[string]string{"value": v}, err)
+		return
+	}
+	err := s.edit(owner, func(w *workspace) error {
+		if len(w.Monitors) >= 12 {
+			return errors.New("monitor limit reached")
+		}
+		w.Monitors[m.ID] = &m
+		return nil
+	})
+	result(w, m.Monitor, err)
+}
+
+func (s *Service) updateSettings(w http.ResponseWriter, r *http.Request, owner, path string) error {
+	var err error
+	switch path {
+	case "settings":
+		var in Preferences
+		if err = decode(w, r, &in); err == nil {
+			l, e := time.LoadLocation(in.Timezone)
+			if e != nil || l == time.Local || in.Timezone == "" {
+				err = errors.New("enter an IANA timezone")
+			} else if in.QuietStart != "" || in.QuietEnd != "" {
+				_, a := time.Parse("15:04", in.QuietStart)
+				_, b := time.Parse("15:04", in.QuietEnd)
+				if a != nil || b != nil || in.QuietStart == in.QuietEnd {
+					err = errors.New("enter different start and end times, or clear both")
+				}
+			}
+			if err == nil {
+				err = s.edit(owner, func(w *workspace) error {
+					in.ChecksPaused = w.Prefs.ChecksPaused
+					w.Prefs = in
+					return nil
+				})
+			}
+		}
+	case "notes":
+		var in struct{ Bot, Team, Text string }
+		if err = decode(w, r, &in); err == nil {
+			err = s.validateJob(r.Context(), owner, JobInput{Title: "Hob notes", Outcome: "Save notes", Bot: in.Bot, Team: in.Team})
+			if len(in.Text) > 4000 {
+				err = errors.New("note is too long")
+			}
+			if err == nil {
+				err = s.edit(owner, func(w *workspace) error { w.Notes[in.Bot] = in.Text; return nil })
+			}
+		}
+	case "heartbeat":
+		var in struct{ Paused bool }
+		if err = decode(w, r, &in); err == nil {
+			if !s.dispatch.TryLock() {
+				return errConflict
+			}
+			defer s.dispatch.Unlock()
+			err = s.edit(owner, func(w *workspace) error { w.Prefs.ChecksPaused = in.Paused; return nil })
+		}
+	case "sample":
+		var in struct{ Value string }
+		if !s.opts.Sample {
+			err = errNotFound
+		} else if err = decode(w, r, &in); err == nil {
+			if in.Value != "failure" && in.Value != "healthy" {
+				err = errors.New("choose a sample state")
+			} else {
+				err = s.edit(owner, func(w *workspace) error { w.Sample = in.Value; return nil })
+			}
+		}
+	default:
+		err = errNotFound
+	}
+	return err
+}
+
+func (s *Service) readArtifact(w http.ResponseWriter, owner string, p []string) {
+	s.mu.Lock()
+	var a *Artifact
+	var files map[string][]byte
+	shared := 0
+	if p[0] == "artifacts" {
+		if account := s.state[owner]; account != nil {
+			a = account.Artifacts[p[1]]
+			files = account.Blobs
+		}
+	} else {
+		for _, account := range s.state {
+			if candidate := account.Artifacts[p[1]]; candidate != nil && candidate.Shares[owner] > 0 {
+				a = candidate
+				files = account.Blobs
+				shared = candidate.Shares[owner]
+				break
+			}
+		}
+	}
+	s.mu.Unlock()
+	if a == nil {
+		result(w, nil, errNotFound)
+		return
+	}
+	if len(p) == 2 {
+		if shared > 0 {
+			out := *a
+			out.Versions = out.Versions[shared-1 : shared]
+			out.Shares = nil
+			out.Approved = shared
+			result(w, out, nil)
+		} else {
+			result(w, a, nil)
+		}
+		return
+	}
+	if len(p) != 4 {
+		result(w, nil, errNotFound)
+		return
+	}
+	i, e := strconv.Atoi(p[2])
+	if e != nil || i < 1 || i > len(a.Versions) || shared > 0 && shared != i {
+		result(w, nil, errNotFound)
+		return
+	}
+	v := a.Versions[i-1]
+	for _, f := range v.Files {
+		if f.Format == p[3] {
+			b, typ := renderFile(a.Title, v, f.Format)
+			if f.Blob != "" {
+				b = files[f.Blob]
+				typ = attachmentType(f)
+				if b == nil {
+					result(w, nil, errNotFound)
+					return
+				}
+			}
+			w.Header().Set("Content-Type", typ)
+			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
+			_, _ = w.Write(b)
+			return
+		}
+	}
+	result(w, nil, errNotFound)
+}
+
+type artifactAction struct {
+	Action, Text, Bot, Account string
+	Version, Expected          int
+}
+
+func (s *Service) changeArtifact(r *http.Request, owner, id string, in artifactAction) error {
+	return s.edit(owner, func(w *workspace) error {
+		a := w.Artifacts[id]
+		if a == nil {
+			return errNotFound
+		}
+		if in.Action == "revoke" {
+			delete(a.Shares, in.Account)
+			return nil
+		}
+		if in.Version < 1 || in.Version > len(a.Versions) {
+			return errNotFound
+		}
+		v := a.Versions[in.Version-1]
+		switch in.Action {
+		case "approve":
+			if in.Expected != a.Approved {
+				return errConflict
+			}
+			a.Approved = in.Version
+		case "share":
+			if a.Approved != in.Version || s.opts.ShareAccount == nil || !s.opts.ShareAccount(in.Account) || in.Account == owner {
+				return errors.New("use an enrolled account and an approved revision")
+			}
+			if a.Shares == nil {
+				a.Shares = map[string]int{}
+			}
+			a.Shares[in.Account] = in.Version
+		case "revise", "handoff":
+			if strings.TrimSpace(in.Text) == "" || len(in.Text) > 4000 {
+				return errors.New("describe the work in 4,000 characters or fewer")
+			}
+			b := a.Bot
+			if in.Action == "handoff" {
+				b = in.Bot
+			}
+			j := Job{ID: newID(), Created: time.Now().UTC(), State: "queued", Origin: in.Action + ":" + id, Title: a.Title, Outcome: in.Text, Bot: b, Team: a.Team, Context: trimBytes(v.Text, 20000)}
+			for _, f := range v.Files {
+				if f.Format == "pdf" || f.Format == "csv" || f.Format == "md" {
+					j.Formats = append(j.Formats, f.Format)
+				}
+			}
+			if in.Action == "revise" {
+				j.Artifact = id
+				j.Base = in.Version
+				for _, prior := range w.Jobs {
+					if prior.Artifact == id && !terminal(prior.State) {
+						return errConflict
+					}
+				}
+			} else {
+				j.Title = "Follow-up: " + a.Title
+			}
+			if err := s.validateJob(r.Context(), owner, j.JobInput); err != nil {
+				return err
+			}
+			return queue(w, j)
+		default:
+			return errors.New("unknown artifact action")
+		}
+		return nil
+	})
+}
+func trimBytes(v string, n int) string {
+	if len(v) <= n {
+		return v
+	}
+	return strings.ToValidUTF8(v[:n], "")
+}
+func (s *Service) jobAction(r *http.Request, owner, id, action string) error {
+	// Serialize cancellation against the heartbeat's submit/read sequence.
+	if !s.cycle.TryLock() {
+		return errConflict
+	}
+	defer s.cycle.Unlock()
+	s.mu.Lock()
+	account := s.state[owner]
+	var j *Job
+	if account != nil {
+		j = account.Jobs[id]
+	}
+	s.mu.Unlock()
+	if j == nil {
+		return errNotFound
+	}
+	if action == "retry" {
+		if j.State != "cancelled" && j.State != "failed" && j.State != "denied" {
+			return errConflict
+		}
+		if err := s.validateJob(r.Context(), owner, j.JobInput); err != nil {
+			return err
+		}
+		return s.edit(owner, func(w *workspace) error {
+			next := *j
+			next.ID = newID()
+			next.State = "queued"
+			next.Error = ""
+			next.Task = ""
+			next.Delivery = ""
+			next.Created = time.Now().UTC()
+			next.Origin = "retry:" + id
+			if j.Base == 0 {
+				next.Artifact = ""
+			}
+			return queue(w, next)
+		})
+	}
+	if action == "cancel" && !terminal(j.State) {
+		if j.State != "queued" && s.opts.Cancel != nil {
+			if err := s.opts.Cancel(r.Context(), owner, *j); err != nil {
+				return err
+			}
+		}
+	}
+	return s.edit(owner, func(w *workspace) error {
+		a := w.Jobs[id]
+		if a == nil || terminal(a.State) {
+			return errConflict
+		}
+		switch action {
+		case "cancel":
+			if a.State != "queued" && s.opts.Cancel != nil {
+				a.State = "working"
+			} else {
+				a.State = "cancelled"
+			}
+		case "approve", "deny":
+			if !s.opts.Sample || a.State != "waiting" {
+				return errConflict
+			}
+			if action == "approve" {
+				a.State = "working"
+				a.Task = "sample-approved"
+			} else {
+				a.State = "denied"
+			}
+		default:
+			return errors.New("unknown job action")
+		}
+		return nil
+	})
+}
