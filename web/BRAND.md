@@ -1,18 +1,33 @@
 # Brand assets
 
-Everything in `web/public/` is generated from one master image and copied verbatim
-into the built console by Vite, then embedded into the binary by
-`internal/gateway/ui`.
+See [the Hearth design study](design/hob/README.md) for the earlier Hob identity studies and offline mockups. The workshop portraits and wordmark live in `web/public/hob/`.
+
+Vite copies the assets in `web/public/` into the built console, and
+`internal/gateway/ui` embeds them in the binary.
 
 | File (in `web/public/`) | Used by |
 |---|---|
-| `favicon.ico` | the browser tab — multi-resolution (16/32/48/64) |
-| `favicon-32.png` | browsers that prefer a PNG icon |
+| `favicon.ico` | the Pixel elf browser tab icon — multi-resolution (16/32/48/64) |
+| `favicon-32.png` | the same Pixel elf for browsers that prefer PNG |
 | `apple-touch-icon.png` | iOS home screen, 180×180 |
 | `logo-64.png` | the console's sidebar mark, drawn at 26px |
 | `logo-512.png` | anything that wants a large one |
 
-## Regenerating
+## Regenerating the favicon
+
+From the repository root, with Pillow installed:
+
+```python
+from PIL import Image
+
+elf = Image.open('web/design/hob/art/pixel.webp').convert('RGBA')
+# Keep the cap and face readable at tab sizes; omit most of the body.
+square = elf.crop((0, 0, 64, 64))
+square.save('web/public/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48), (64, 64)])
+square.resize((32, 32), Image.Resampling.LANCZOS).save('web/public/favicon-32.png', optimize=True)
+```
+
+## Regenerating the claw logo derivatives
 
 The master is `layer-lobster-claw-logo.png` (277×269) in the workspace
 root, *outside* this repo. Keep it there and regenerate rather than
@@ -31,11 +46,8 @@ square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
 square.paste(src, ((side - src.width) // 2, (side - src.height) // 2))
 
 for size, name in [(512, "logo-512.png"), (180, "apple-touch-icon.png"),
-                   (64, "logo-64.png"), (32, "favicon-32.png")]:
+                   (64, "logo-64.png")]:
     square.resize((size, size), Image.LANCZOS).save(name, optimize=True)
-
-square.resize((256, 256), Image.LANCZOS).save(
-    "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48), (64, 64)])
 ```
 
 ## Two things worth knowing

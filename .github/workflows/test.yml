@@ -60,6 +60,37 @@ jobs:
           path: internal/gateway/ui/dist
           retention-days: 1
           if-no-files-found: error
+  hearth-browser:
+    needs: web
+    # Playwright 1.58.2 supports 24.04; ubuntu-latest now uses 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: web-console
+          path: internal/gateway/ui/dist
+      - name: Install Playwright and Chromium
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run the Hob workshop walkthrough
+        run: |
+          go build -o "$RUNNER_TEMP/hob-preview" ./cmd/hob-preview
+          HOB_PREVIEW_BIN="$RUNNER_TEMP/hob-preview" npm --prefix web run test:hearth
   test:
     runs-on: ubuntu-latest
     permissions:
