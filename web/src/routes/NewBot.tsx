@@ -13,12 +13,21 @@ export function NewBot({ group, onCreated, hearth = false }: { group?: Group; on
   const nav = useNavigate();
   const [f, setF] = useState({ id: "", display_name: "", description: "", instructions: "" });
   const [busy, setBusy] = useState(false);
-  const [starter, setStarter] = useState<(typeof hobStarters)[number]>();
+const [starter, setStarter] = useState<(typeof hobStarters)[number]>();
+  const [editing, setEditing] = useState(!hearth);
   const available = useLoad(() => hearth ? api.tools() : Promise.resolve([]), [hearth]);
   const suggested = starter?.tools.filter(name => available.data?.some(tool => tool.name === name));
   const full = hearth && (group?.bots ?? 0) >= workshopCapacity;
   const [error, setError] = useState<Error | null>(null);
   const notify = useFeedback();
+
+  function choose(option?: (typeof hobStarters)[number]) {
+    setStarter(option);
+    setF(option ? { id: slug(option.name), display_name: option.name, description: option.job, instructions: option.brief }
+      : { id: "", display_name: "", description: "", instructions: "" });
+    setError(null);
+    setEditing(true);
+  }
 
   async function submit() {
     if (busy || full || (starter && !suggested?.length)) return;
@@ -36,16 +45,34 @@ export function NewBot({ group, onCreated, hearth = false }: { group?: Group; on
     } catch (e) { setError(e as Error); } finally { setBusy(false); }
   }
 
+  if (hearth && !editing) return (
+    <Page title="Hob catalog" sub="Choose a starting point for your workshop, then make it yours.">
+      <div className="hb-catalog">
+        <div className="hb-catalog-heading">
+          <h2>Ready-made hobs</h2>
+          {group && <span>{group.bots} of {workshopCapacity} places filled in {group.name}</span>}
+        </div>
+        {full && <p role="status" className="hb-notice">This workshop already has {workshopCapacity} hobs. Move or remove one before adding another.</p>}
+        <div className="hb-catalog-grid">
+          {hobStarters.map((option, index) => <article key={option.name} className="hb-catalog-card">
+            <div className="hb-catalog-identity"><HobPortrait bot={slug(option.name)} slot={index + 3} size={64}/><div><h3>{option.name}</h3><small>{option.job}</small></div></div>
+            <p>{option.brief}</p>
+            <div><strong>Suggested tools</strong><ul aria-label={`Tools for ${option.name}`}>{option.tools.map(tool => <li key={tool}>{tool.replaceAll("_", " ")}</li>)}</ul></div>
+            <div className="hb-catalog-task"><strong>First task</strong><p>{option.first}</p></div>
+            <button className="hb-btn" type="button" disabled={full} onClick={() => choose(option)}>Choose {option.name}</button>
+          </article>)}
+        </div>
+        <section className="hb-catalog-custom"><div><h2>Make your own hob</h2><p>Start with a blank brief. Give your hob a name, a role, and instructions for how it should work.</p></div>
+          <button className="hb-btn primary" type="button" disabled={full} onClick={() => choose()}>Make your own</button>
+        </section>
+      </div>
+    </Page>
+  );
+
   return (
-    <Page title={hearth ? "Add an agent" : "New bot"} sub={group ? `A specialist for ${group.name}.` : "A specialist with its own memory, tools and queue."}>
+    <Page title={hearth ? (starter ? `Make ${starter.name} yours` : "Make your own hob") : "New bot"} sub={group ? `A specialist for ${group.name}.` : "A specialist with its own memory, tools and queue."}>
+      {hearth && <button type="button" className="hb-btn hb-catalog-back" disabled={busy} onClick={() => setEditing(false)}>← Back to catalog</button>}
       {full && <p role="status" className="hb-notice">This workshop already has {workshopCapacity} hobs. Move or remove one before adding another.</p>}
-      {hearth && !full && <section className="hb-starters" aria-label="Ready-made hobs">
-        {hobStarters.map(option => <button type="button" key={option.name} className="hb-btn" aria-pressed={starter === option} onClick={() => {
-          setStarter(option);
-          setF({ id: slug(option.name), display_name: option.name, description: option.job, instructions: option.brief });
-        }}><strong>{option.name}</strong><small>{option.job}</small></button>)}
-        <button type="button" className="hb-btn" aria-pressed={!starter} onClick={() => setStarter(undefined)}>Custom hob</button>
-      </section>}
       <div className="card pad col gap-lg" style={{ maxWidth: 620, ...botVars(f.id || "new") }}>
         {/* The avatar updates as they type. It is the fastest way to
             convey that a bot is an identity rather than a row. */}

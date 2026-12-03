@@ -31,9 +31,9 @@ const characters = [
   ["#516482", "#c18562", "#352422", "stripe"],
 ];
 
-export function HobPortrait({bot,state,size=45}:{bot:string;state?:string;size?:number}) {
+export function HobPortrait({bot,state,size=45,slot}:{bot:string;state?:string;size?:number;slot?:number}) {
   const slots = useContext(PortraitSlots);
-  const index = slots.get(bot) ?? Math.max(0, family(bot));
+  const index = slot ?? slots.get(bot) ?? Math.max(0, family(bot));
   if (index < 3) {
     const art = index === 1 ? (state === "waiting" ? "fern-waiting" : state === "working" ? "fern-working" : "fern-avatar") : index === 2 ? (state === "working" ? "pip-working" : state === "delivered" ? "pip-asleep" : "pip-avatar") : state === "working" ? "hob-walking" : state === "waiting" ? "hob-listening" : "hob-face";
     return <img className={`hb-portrait ${state||""}`} src={`/hob/${art}.webp`} alt="" width={size} height={size}/>;
