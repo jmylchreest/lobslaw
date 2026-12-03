@@ -49,7 +49,7 @@ func TestChatScheduleIndexSeeksByOwnerAndBotAndStopsAtLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer next.Close()
+	t.Cleanup(func() { _ = next.Close() })
 
 	// A read must not touch another conversation or an older row outside
 	// the requested page. Poison those values after the index is built.

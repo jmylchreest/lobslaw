@@ -85,6 +85,18 @@ func putArchiveValue(tx *bolt.Tx, store *Store, bucket, key string, raw []byte) 
 	return tx.Bucket([]byte(bucket)).Put([]byte(key), sealed)
 }
 
+func deleteArchiveValue(tx *bolt.Tx, store *Store, bucket, key string) error {
+	if err := store.updateChatSchedule(tx, bucket, key, nil); err != nil {
+		return err
+	}
+	if bucket == BucketBotInbox {
+		if err := store.updateInboxActivity(tx, key, nil); err != nil {
+			return err
+		}
+	}
+	return deleteMemoryValue(tx, bucket, key)
+}
+
 func findArchiveKind(name string) (archiveKind, error) {
 	for _, kind := range archiveKinds {
 		if kind.kind == name {
@@ -136,15 +148,7 @@ func (f *FSM) applyArchiveMutation(tx *bolt.Tx, mutation *lobslawv1.ArchiveMutat
 		}
 	}
 	if mutation.Delete {
-		if err := f.store.updateChatSchedule(tx, kind.bucket, mutation.Id, nil); err != nil {
-			return "", err
-		}
-		if kind.bucket == BucketBotInbox {
-			if err := f.store.updateInboxActivity(tx, mutation.Id, nil); err != nil {
-				return "", err
-			}
-		}
-		return kind.bucket, deleteMemoryValue(tx, kind.bucket, mutation.Id)
+		return kind.bucket, deleteArchiveValue(tx, f.store, kind.bucket, mutation.Id)
 	}
 	msg := proto.Clone(kind.message)
 	if err := proto.Unmarshal(mutation.Payload, msg); err != nil {
