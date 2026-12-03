@@ -89,6 +89,7 @@ func main() {
 		write(w, map[string]any{"groups": []any{map[string]any{"id": "hollow", "name": "Hollow Lane workshop", "is_default": true, "bots": 3, "revision": 1}}})
 	})
 	mux.HandleFunc("GET /v1/task-approvals", func(w http.ResponseWriter, r *http.Request) { write(w, map[string]any{"records": []any{}}) })
+	mux.HandleFunc("GET /v1/bots/{bot}/schedule-receipts", func(w http.ResponseWriter, r *http.Request) { write(w, map[string]any{"receipts": []any{}}) })
 	mux.HandleFunc("GET /v1/uploads", func(w http.ResponseWriter, r *http.Request) {
 		write(w, map[string]any{"enabled": false, "media_types": []string{}, "max_bytes": 0, "max_files": 0})
 	})

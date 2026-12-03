@@ -563,6 +563,13 @@
 .hb-room .hb-files { margin-top: 9px; }
 .hb-posted-message .md { margin-top: 5px; }
 .hb-posted-message .hb-report-sections { margin-top: 10px; gap: 12px; }
+.hb-schedule-receipt { display: flex; align-items: start; gap: 10px; width: min(100%, 540px); padding: 12px; border: 1px solid var(--hb-rule); border-radius: 12px; background: var(--hb-ground); font-size: 14px; }
+.hb-schedule-receipt > .hb-icon { color: var(--hb-moss); flex: none; margin-top: 2px; }
+.hb-schedule-receipt-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hb-schedule-receipt-meta { color: var(--hb-muted); margin-top: 4px; font-size: 12px; }
+.hb-schedule-receipt-meta .hb-eyebrow { color: var(--hb-moss); }
+.hb-schedule-receipt small { display: block; margin-top: 5px; color: var(--hb-ember); }
+.hb-schedule-receipt > button { flex: none; }
 .hb-debug-toggle { margin-top: 12px; }
 .hb .hb-add-agent { color: var(--hb-moss); font-weight: 600; }
 .hb.hb-signin { display: grid; place-items: center; background: radial-gradient(ellipse at 50% 10%, var(--hb-ground), var(--hb-deep) 70%); padding: 22px; }
@@ -593,4 +600,5 @@
   .hb-room .hb-room-head-briefing > .grow { min-width: 84px; }
   .hb-room .hb-catch-up-toggle { min-height: 44px; }
   .hb-catch-up-head button,.hb-catch-up .hb-text-btn { min-height: 44px; }
+  .hb-schedule-receipt > button { min-height: 44px; }
 }

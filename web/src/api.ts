@@ -31,6 +31,10 @@ export type Bot = Require<Omit<REST<ConsoleBotJson>, "revision"> & { revision: L
 export type Group = Require<Omit<REST<ConsoleGroupJson>, "revision"> & { revision: LegacyInt64 },
  "id" | "name" | "is_default" | "bots">;
 export type Routine = Require<REST<ConsoleRoutineJson>, "id" | "name" | "schedule" | "handler_ref" | "enabled">;
+export interface ScheduleReceipt {
+  id: string; kind: "once" | "recurring"; turn_id: string; title: string; created_at: string;
+  status: string; due_at?: string; next_run?: string; schedule?: string;
+}
 export type MemoryRecord = Require<REST<ConsoleMemoryRecordJson>, "id" | "kind" | "text">;
 export type InboxItem = Require<Omit<REST<ConsoleInboxItemJson>, "revision" | "tokens_used" | "kind" | "status"> & {
  revision?: LegacyInt64; tokens_used?: LegacyInt64; kind: InboxKind; status: BotStatus;
@@ -309,6 +313,10 @@ export const api = {
       .then((r) => r.routines ?? []),
   setRoutineEnabled: (botId: string, id: string, enabled: boolean) =>
     request<void>(`/v1/bots/${encodeURIComponent(botId)}/routines`, { method: "PATCH", body: JSON.stringify({ id, enabled }) }),
+  scheduleReceipts: (botId: string) =>
+    request<{ receipts: ScheduleReceipt[] }>(`/v1/bots/${encodeURIComponent(botId)}/schedule-receipts`).then(r => r.receipts ?? []),
+  cancelChatReminder: (botId: string, id: string) =>
+    request<void>(`/v1/bots/${encodeURIComponent(botId)}/schedule-receipts?id=${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   /** What a bot remembers, read-only. */
   memory: (botId: string) =>

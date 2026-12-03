@@ -71,6 +71,8 @@ func (s *Server) handleBots(w http.ResponseWriter, r *http.Request) {
 		s.handleBotSessions(w, r, strings.TrimSuffix(rest, "/sessions"))
 	case strings.HasSuffix(rest, "/routines"):
 		s.handleBotRoutines(w, r, strings.TrimSuffix(rest, "/routines"))
+	case strings.HasSuffix(rest, "/schedule-receipts"):
+		s.handleScheduleReceipts(w, r, strings.TrimSuffix(rest, "/schedule-receipts"))
 	case strings.HasSuffix(rest, "/memory"):
 		s.handleBotMemory(w, r, strings.TrimSuffix(rest, "/memory"))
 	default:

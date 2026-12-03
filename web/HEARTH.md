@@ -28,6 +28,10 @@ Set `CHROME_BIN` to use an already installed Chromium or Chrome. CI builds the b
 
 ## Enable on a node
 
+In a live Hob chat, a saved reminder shows **Once**, its due time, and **Cancel**. A recurring routine shows its cadence, next run, and **Pause**. The receipts stay beside the chat request when you reload.
+
+![Bracken’s chat with a one-time stretch reminder and a recurring weekday workshop brief.](../docs/static/img/hob/schedule-receipts.png)
+
 An authenticated node with local compute, active teams, and replicated memory can opt in to the Hearth:
 
 ```toml

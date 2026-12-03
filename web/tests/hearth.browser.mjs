@@ -266,8 +266,44 @@ try {
   await button("Catch me up").click();
   await briefing.getByText(/Checked at/).waitFor();
   assert.equal(await pipReport.count(), 0, "a report from Hollow Lane was shown in another workshop");
+
+  // Drive the real chat UI against saved receipt records. Real scheduler
+  // writes and ownership are exercised by the Go integration test.
+  const receiptPage = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: "block", timezoneId: "UTC" });
+  receiptPage.on("pageerror", e => errors.push(e.message));
+  const receipts = [
+    { id: "reminder", kind: "once", status: "pending", turn_id: "saved-turn", title: "Time to stretch", created_at: new Date().toISOString(), due_at: new Date(Date.now() + 60_000).toISOString() },
+    { id: "routine", kind: "recurring", status: "scheduled", turn_id: "saved-turn", title: "Weekly review", created_at: new Date().toISOString(), next_run: new Date(Date.now() + 300_000).toISOString(), schedule: "CRON_TZ=UTC */5 * * * *" },
+  ];
+  await receiptPage.route(url => url.pathname === "/v1/bots/bracken/schedule-receipts", async route => {
+    if (route.request().method() === "DELETE" && new URL(route.request().url()).searchParams.get("id") === "reminder") {
+      receipts[0].status = "cancelled";
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ json: { receipts } });
+  });
+  await receiptPage.route("**/v1/bots/bracken/routines", async route => {
+    assert.deepEqual(route.request().postDataJSON(), { id: "routine", enabled: false });
+    receipts[1].status = "paused";
+    return route.fulfill({ status: 204 });
+  });
+  await receiptPage.goto(origin);
+  const once = receiptPage.getByRole("article", { name: "One-time reminder receipt", exact: true });
+  const routine = receiptPage.getByRole("article", { name: "Recurring routine receipt", exact: true });
+  await once.getByText("Once", { exact: true }).waitFor();
+  assert.equal(await once.locator("time").getAttribute("datetime"), receipts[0].due_at);
+  await routine.getByText("Every 5 minutes (UTC)", { exact: true }).waitFor();
+  assert.equal(await routine.locator("time").getAttribute("datetime"), receipts[1].next_run);
+  await once.getByRole("button", { name: "Cancel: Time to stretch" }).click();
+  await routine.getByRole("button", { name: "Pause: Weekly review" }).click();
+  await receiptPage.reload();
+  await once.getByText("Cancelled", { exact: true }).waitFor();
+  await routine.getByText("Paused", { exact: true }).waitFor();
+  assert.equal(await routine.locator("time").count(), 0);
+  assert.ok(await routine.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+  await receiptPage.close();
   assert.deepEqual(errors, []);
-  console.log("Hob workspace: live clock replies, no unrelated handoffs, main and specialist chat, optional attachment, reload, catch-up, approvals, files, sharing and recurring work passed.");
+  console.log("Hob workspace: live clock replies, main and specialist chat, schedule receipts, catch-up, approvals, files, sharing and recurring work passed.");
 } finally {
   await browser?.close();
   if (server.exitCode === null) { const done = once(server, "exit"); server.kill(); await done; }
