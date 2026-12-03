@@ -47,8 +47,8 @@ func (s *Service) DailyAgenda(ctx context.Context, now time.Time, timezone strin
 func briefEvents(agenda AgendaResult, location *time.Location) DailyAgenda {
 	out := DailyAgenda{Events: []DailyEvent{}, Complete: agenda.Complete, Warning: agenda.Warning, TimeZone: location.String()}
 	type timedEvent struct {
-		DailyEvent
-		at time.Time
+		event DailyEvent
+		at    time.Time
 	}
 	var events []timedEvent
 	for _, source := range agenda.Calendars {
@@ -56,27 +56,27 @@ func briefEvents(agenda AgendaResult, location *time.Location) DailyAgenda {
 			if event.Status == "cancelled" {
 				continue
 			}
-			item := timedEvent{DailyEvent: DailyEvent{Title: event.Title, Calendar: source.Calendar.Nickname, Link: calendarSourceURL(event.Link), AllDay: event.Start.Date != "", Start: event.Start.Date}}
-			if !item.AllDay {
+			item := timedEvent{event: DailyEvent{Title: event.Title, Calendar: source.Calendar.Nickname, Link: calendarSourceURL(event.Link), AllDay: event.Start.Date != "", Start: event.Start.Date}}
+			if !item.event.AllDay {
 				at, err := time.Parse(time.RFC3339, event.Start.DateTime)
 				if err != nil {
 					continue
 				}
-				item.Start = at.In(location).Format(time.RFC3339)
+				item.event.Start = at.In(location).Format(time.RFC3339)
 				item.at = at
 			}
 			events = append(events, item)
 		}
 	}
 	slices.SortStableFunc(events, func(a, b timedEvent) int {
-		if a.AllDay != b.AllDay {
-			if a.AllDay {
+		if a.event.AllDay != b.event.AllDay {
+			if a.event.AllDay {
 				return -1
 			}
 			return 1
 		}
-		if a.AllDay {
-			return strings.Compare(a.Start, b.Start)
+		if a.event.AllDay {
+			return strings.Compare(a.event.Start, b.event.Start)
 		}
 		return a.at.Compare(b.at)
 	})
@@ -84,7 +84,7 @@ func briefEvents(agenda AgendaResult, location *time.Location) DailyAgenda {
 		events, out.Complete, out.Warning = events[:20], false, "Showing the first 20 events."
 	}
 	for _, event := range events {
-		out.Events = append(out.Events, event.DailyEvent)
+		out.Events = append(out.Events, event.event)
 	}
 	return out
 }
