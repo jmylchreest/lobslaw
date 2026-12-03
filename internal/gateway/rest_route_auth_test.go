@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"context"
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -10,6 +12,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/jmylchreest/lobslaw/internal/google/calendar"
+	"github.com/jmylchreest/lobslaw/internal/hearth"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // restRouteClass is how a mounted path is authorised. The table is
@@ -67,8 +73,16 @@ func TestUnauthenticatedCallerGets401OnEveryUserDataRoute(t *testing.T) {
 	// Bots wired so the compute-teams subroutes are mounted at all;
 	// without a registry /v1/bots would 404 rather than exercise the
 	// auth gate these probes exist to check.
+	h, err := hearth.Open(t.TempDir(), hearth.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := startWebREST(t, &captureRunner{}, func(c *RESTConfig) {
 		c.Bots = stubBots{}
+		c.Hearth = h
+		c.Calendar = func(context.Context, *types.Claims, CalendarRequest) (any, error) {
+			return calendar.DailyAgenda{}, nil
+		}
 	})
 	base := webBaseURL(srv)
 
@@ -80,6 +94,7 @@ func TestUnauthenticatedCallerGets401OnEveryUserDataRoute(t *testing.T) {
 		method, path, body string
 	}{
 		{http.MethodPost, "/v1/messages", `{"message":"hi"}`},
+		{http.MethodGet, "/v1/hearth/daily-agenda", ""},
 		{http.MethodPost, "/v1/chat-turns", `{"id":"test","message":"hi"}`},
 		{http.MethodGet, "/v1/chat-turns", ""},
 		{http.MethodGet, "/v1/chat-turns/test", ""},
@@ -107,6 +122,35 @@ func TestUnauthenticatedCallerGets401OnEveryUserDataRoute(t *testing.T) {
 					p.method, p.path, resp.StatusCode)
 			}
 		})
+	}
+}
+
+func TestDailyAgendaPassesAuthenticatedOwnerAndZone(t *testing.T) {
+	h, err := hearth.Open(t.TempDir(), hearth.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type call struct {
+		user    string
+		request CalendarRequest
+	}
+	calls := make(chan call, 1)
+	srv := startWebREST(t, nil, func(c *RESTConfig) {
+		c.Hearth = h
+		c.Calendar = func(_ context.Context, claims *types.Claims, req CalendarRequest) (any, error) {
+			calls <- call{claims.UserID, req}
+			return calendar.DailyAgenda{Complete: true, TimeZone: req.TimeZone}, nil
+		}
+	})
+	const zone = "America/New_York"
+	resp := doJSON(t, http.MethodGet, webBaseURL(srv)+"/v1/hearth/daily-agenda?timezone="+zone, "", http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice@idp", nil)}})
+	var agenda calendar.DailyAgenda
+	if err := json.NewDecoder(resp.Body).Decode(&agenda); err != nil || resp.StatusCode != 200 || !agenda.Complete || agenda.TimeZone != zone || resp.Header.Get("Cache-Control") != "private, no-store" {
+		t.Fatalf("daily agenda: %d %+v %v", resp.StatusCode, agenda, err)
+	}
+	got := <-calls
+	if got.user != "alice" || got.request.Operation != "daily_agenda" || got.request.TimeZone != zone {
+		t.Fatalf("wrong caller or request: %+v", got)
 	}
 }
 

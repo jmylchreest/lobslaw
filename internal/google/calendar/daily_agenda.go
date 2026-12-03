@@ -46,33 +46,45 @@ func (s *Service) DailyAgenda(ctx context.Context, now time.Time, timezone strin
 // descriptions, calendar IDs, or upstream error bodies to the card.
 func briefEvents(agenda AgendaResult, location *time.Location) DailyAgenda {
 	out := DailyAgenda{Events: []DailyEvent{}, Complete: agenda.Complete, Warning: agenda.Warning, TimeZone: location.String()}
+	type timedEvent struct {
+		DailyEvent
+		at time.Time
+	}
+	var events []timedEvent
 	for _, source := range agenda.Calendars {
 		for _, event := range source.Events {
 			if event.Status == "cancelled" {
 				continue
 			}
-			item := DailyEvent{Title: event.Title, Calendar: source.Calendar.Nickname, Link: calendarSourceURL(event.Link), AllDay: event.Start.Date != "", Start: event.Start.Date}
+			item := timedEvent{DailyEvent: DailyEvent{Title: event.Title, Calendar: source.Calendar.Nickname, Link: calendarSourceURL(event.Link), AllDay: event.Start.Date != "", Start: event.Start.Date}}
 			if !item.AllDay {
 				at, err := time.Parse(time.RFC3339, event.Start.DateTime)
 				if err != nil {
 					continue
 				}
 				item.Start = at.In(location).Format(time.RFC3339)
+				item.at = at
 			}
-			out.Events = append(out.Events, item)
+			events = append(events, item)
 		}
 	}
-	slices.SortStableFunc(out.Events, func(a, b DailyEvent) int {
+	slices.SortStableFunc(events, func(a, b timedEvent) int {
 		if a.AllDay != b.AllDay {
 			if a.AllDay {
 				return -1
 			}
 			return 1
 		}
-		return strings.Compare(a.Start, b.Start)
+		if a.AllDay {
+			return strings.Compare(a.Start, b.Start)
+		}
+		return a.at.Compare(b.at)
 	})
-	if len(out.Events) > 20 {
-		out.Events, out.Complete, out.Warning = out.Events[:20], false, "Showing the first 20 events."
+	if len(events) > 20 {
+		events, out.Complete, out.Warning = events[:20], false, "Showing the first 20 events."
+	}
+	for _, event := range events {
+		out.Events = append(out.Events, event.DailyEvent)
 	}
 	return out
 }

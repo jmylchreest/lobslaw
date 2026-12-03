@@ -16,6 +16,21 @@ func TestDailyAgendaUsesCalendarDayAcrossDST(t *testing.T) {
 	}
 }
 
+func TestDailyAgendaOrdersRepeatedHourByInstant(t *testing.T) {
+	zone, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agenda := briefEvents(AgendaResult{Calendars: []CalendarEvents{{Events: []Event{
+		{Title: "Second occurrence", Start: EventTime{DateTime: "2026-11-01T01:15:00-05:00"}},
+		{Title: "First occurrence", Start: EventTime{DateTime: "2026-11-01T01:30:00-04:00"}},
+		{Title: "All day", Start: EventTime{Date: "2026-11-01"}},
+	}}}}, zone)
+	if len(agenda.Events) != 3 || agenda.Events[0].Title != "All day" || agenda.Events[1].Title != "First occurrence" || agenda.Events[2].Title != "Second occurrence" {
+		t.Fatalf("wrong fall-back order: %+v", agenda.Events)
+	}
+}
+
 func TestDailyAgendaFiltersCancelledEventsAndUntrustedLinks(t *testing.T) {
 	got := briefEvents(AgendaResult{Complete: false, Calendars: []CalendarEvents{{
 		Calendar: CalendarEntry{Nickname: "Work"}, Events: []Event{

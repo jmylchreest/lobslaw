@@ -285,6 +285,23 @@ try {
   await button("Catch me up").click();
   await briefing.getByText(/Checked at/).waitFor();
   assert.equal(await pipReport.count(), 0, "a report from Hollow Lane was shown in another workshop");
+  const midnight = await browser.newPage({ serviceWorkers: "block", timezoneId: "UTC" });
+  midnight.on("pageerror", e => errors.push(e.message));
+  await midnight.clock.install({ time: new Date("2026-12-03T23:59:45Z") });
+  const start = "2026-12-03";
+  await midnight.route("**/v1/hearth/daily-agenda?**", async route => {
+    const day = await midnight.evaluate(() => new Date().toISOString().slice(0, 10));
+    await route.fulfill({ json: { complete: true, timezone: "UTC", events: [
+      { title: day === start ? "Before midnight" : "After midnight", start: `${day}T10:00:00Z`, allDay: false, calendar: "Work" },
+    ] } });
+  });
+  await midnight.goto(origin);
+  await midnight.getByText("Today’s brief", { exact: true }).click();
+  await midnight.getByText("Before midnight", { exact: false }).waitFor();
+  await midnight.clock.fastForward(31_000);
+  await midnight.getByText("After midnight", { exact: false }).waitFor();
+  assert.equal(await midnight.getByText("Before midnight", { exact: false }).count(), 0);
+  await midnight.close();
   assert.deepEqual(errors, []);
   console.log("Hob workspace: live clock replies, no unrelated handoffs, main and specialist chat, optional attachment, reload, catch-up, approvals, files, sharing and recurring work passed.");
 } finally {
