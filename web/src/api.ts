@@ -47,7 +47,7 @@ export interface ChatTurn {
 export type LearnedChange = ConsoleLearnedChangeJson;
 export type LearnedReview = Require<ConsoleLearnedReviewJson, "id" | "name" | "revision" | "digest">;
 export type TaskApproval = Require<Pick<TaskApprovalRecordJson,
- "id" | "actor" | "parentId" | "state" | "revision" | "expiresAt" | "result" |
+ "id" | "actor" | "parentId" | "state" | "revision" | "createdAt" | "expiresAt" | "result" |
  "recoverable" | "sessionId" | "coordinatorConversation" | "transcript" | "receipts" |
  "operation" | "budgetSpent" | "budgetLimits">, "id" | "actor" | "state" | "revision">;
 export type TaskMessage = SessionMessageJson;
@@ -197,7 +197,7 @@ export const api = {
     request<{ message: string }>(`/v1/learned-reviews/${encodeURIComponent(review.id)}/decide`, {
       method: "POST", body: JSON.stringify({ revision: review.revision, digest: review.digest, approve }),
     }),
-  taskApprovals: (after = "") => request<{ records?: TaskApproval[]; nextAfterId?: string }>(`/v1/task-approvals?after=${encodeURIComponent(after)}`),
+  taskApprovals: (after = "", signal?: AbortSignal) => request<{ records?: TaskApproval[]; nextAfterId?: string }>(`/v1/task-approvals?after=${encodeURIComponent(after)}`, { signal }),
   taskApproval: (id: string) => request<{ record: TaskApproval }>(`/v1/task-approvals/${encodeURIComponent(id)}`),
   decideTask: (task: TaskApproval, choice: TaskChoice, extra_budget?: ExtraTaskBudget) =>
     request<{ record: TaskApproval }>(`/v1/task-approvals/${encodeURIComponent(task.id)}/decide`, {
@@ -324,8 +324,8 @@ export const api = {
       body: JSON.stringify({ approve }),
     }),
 
-  activity: (limit = 100) =>
-    request<{ items: InboxItem[] }>(`/v1/activity?limit=${limit}`).then(
+  activity: (limit = 100, signal?: AbortSignal) =>
+    request<{ items: InboxItem[] }>(`/v1/activity?limit=${limit}`, { signal }).then(
       (r) => r.items ?? [],
     ),
 

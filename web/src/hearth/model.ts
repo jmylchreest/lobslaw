@@ -12,7 +12,7 @@ export interface Prefs { sound:boolean; quietStart:string; quietEnd:string; time
 export interface Snapshot { jobs:Job[]|null; artifacts:Artifact[]|null; deliveries:Delivery[]|null; schedules:Routine[]|null; monitors:Monitor[]|null; notes:Record<string,string>|null; prefs:Prefs; last:string; demo:boolean; chatExample?:string; hosts?:string[] }
 
 export const hearthApi = {
-  get: <T>(path = "") => request<T>(`/v1/hearth${path ? `/${path}` : ""}`),
+  get: <T>(path = "", signal?: AbortSignal) => request<T>(`/v1/hearth${path ? `/${path}` : ""}`, { signal }),
   post: <T>(path:string, value:unknown) => request<T>(`/v1/hearth/${path}`,{method:"POST",body:JSON.stringify(value)}),
 };
 export function reportChatPath(artifact: Pick<Artifact,"id"|"bot">, version: number) {

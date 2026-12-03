@@ -10,9 +10,11 @@ go run ./cmd/hob-preview -data /path/to/private/sample-data
 
 Open `http://127.0.0.1:4185`. The test workshop runs the same workspace API, encrypted store, scheduler, report downloads, monitor rules and restricted shares as the console. Its chat uses a scripted example; clock questions read the server clock in the workshop’s configured time zone. Other requests need a configured model. The source buttons change a sample status; preview mode cannot connect to an external host or send notifications. Use a trusted interface for the preview listener.
 
-1. Open **Main chat** with Bracken. Choose **Try an example** and send it. Open Fern’s handoff, message her directly, then return to Bracken to read the combined reply and optional attachment. Open **Inbox** for requests that need a decision and **Files** for saved attachments.
+1. Open **Main chat** with Bracken. Choose **Try an example** and send it. Open Fern’s handoff, message her directly, then return to Bracken to read the combined reply and optional attachment. Choose **Catch me up** in the chat header to see what needs you, what finished in the last 24 hours, and what’s underway in this workshop. Open **Inbox** for requests that need a decision and **Files** for saved attachments.
 2. Archive a delivery, go to **All artifacts**, and reopen the report. Ask for a revision, compare versions, approve the version, and grant `reviewer` access. Switch accounts in **Settings** to open the restricted link.
 3. Under **Schedules**, create a 30-second sample schedule or use **Run now**. For a monitor, use **Fill sample connection**, test the read, then optionally enable the fix. Save, simulate a failure, and use **Check now**.
+
+![Bracken’s catch-up summarises a pending approval, a finished report, and a queued job.](../docs/static/img/hob/catch-up.png)
 
 Run the workshop browser test after building the web assets:
 

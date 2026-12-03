@@ -107,10 +107,35 @@ try {
   assert.doesNotMatch(await ownExample.innerText(), /memory:recall|Earlier reminder for the model/);
   await page.unroute(brackenHistory);
 
-  await page.goto(origin+"/inbox");
-  await page.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
-  await link("Answer Fern").click();
+  const briefing = page.getByRole("article", { name: "Workshop catch-up", exact: true });
+  const pending = briefing.getByRole("link", { name: "Review request: Competitor pricing scan", exact: true });
+  const pipReport = briefing.getByRole("link", { name: "Read report: What people keep asking us", exact: true });
+  await message.fill("Keep this draft");
+  await button("Catch me up").click();
+  await pending.waitFor();
+  assert.equal(await pipReport.count(), 1);
+  assert.equal(await pipReport.getAttribute("href"), "/artifacts/support-report?version=1");
+  assert.equal(await message.inputValue(), "Keep this draft");
+  await pending.click();
   await button("Approve once").click();
+  await link("Read delivery →").waitFor();
+  await link("Hob home").click();
+  await button("Catch me up").click();
+  await briefing.getByText("Nothing waiting for a decision.", { exact: true }).waitFor();
+  assert.equal(await pending.count(), 0);
+  assert.equal(await message.inputValue(), "Keep this draft");
+  await page.route("**/v1/task-approvals?**", route => route.fulfill({ status: 503, body: "unavailable" }));
+  await briefing.getByRole("button", { name: "Refresh catch-up" }).click();
+  await briefing.getByText("Task approvals: unavailable.", { exact: true }).waitFor();
+  assert.equal(await briefing.getByText("Nothing waiting for a decision.", { exact: true }).count(), 0);
+  await page.unroute("**/v1/task-approvals?**");
+  await briefing.getByRole("button", { name: "Refresh catch-up" }).click();
+  await briefing.getByText("Nothing waiting for a decision.", { exact: true }).waitFor();
+  assert.equal(await briefing.count(), 1);
+  await pipReport.click();
+  await page.getByRole("heading", { name: "What people keep asking us", exact: true }).waitFor();
+  assert.match(page.url(), /\/artifacts\/support-report\?version=1$/);
+  await page.goto(origin+"/jobs/pricing-scan");
   await link("Read delivery →").click();
   const delivery = page.getByRole("region", { name: "Delivery" });
   await delivery.getByRole("heading", { name: "Findings" }).waitFor();
@@ -207,8 +232,42 @@ try {
   await page.locator(".hb-inbox-list").waitFor();
   await workspace.getByRole("link", { name: "Chat", exact: true }).click();
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
+  const composer = await message.boundingBox();
+  await button("Catch me up").click();
+  await briefing.getByRole("heading", { name: "Workshop catch-up", exact: true }).waitFor();
+  await briefing.getByText(/Checked at/).waitFor();
+  assert.ok(await page.evaluate(() => {
+    const card = document.querySelector(".hb-catch-up").getBoundingClientRect();
+    return card.left >= 0 && card.right <= innerWidth;
+  }), "the briefing overflowed the phone viewport");
+  assert.deepEqual(await message.boundingBox(), composer, "opening the briefing moved the composer");
+  await briefing.getByRole("button", { name: "Close catch-up" }).click();
+  assert.equal(await briefing.count(), 0);
+  assert.equal(await button("Catch me up").evaluate(el => el === document.activeElement), true);
+
+  // Switch the roster returned by the preview into two workshops to exercise
+  // resetting an open briefing when the active workshop changes.
+  await page.route("**/v1/groups", async route => {
+    const response = await route.fetch();
+    const original = await response.json();
+    await route.fulfill({ response, json: { groups: [...original.groups, { id: "other", name: "Other workshop", bots: 1 }] } });
+  });
+  await page.route("**/v1/bots", async route => {
+    const response = await route.fetch();
+    const original = await response.json();
+    await route.fulfill({ response, json: { bots: original.bots.map(b => b.id === "pip" ? { ...b, group_id: "other" } : b) } });
+  });
+  await page.reload();
+  await button("Catch me up").click();
+  await briefing.getByText(/Checked at/).waitFor();
+  await page.getByLabel("Workshop", { exact: true }).selectOption("other");
+  await page.getByRole("heading", { name: "Pip", exact: true }).waitFor();
+  assert.equal(await briefing.count(), 0);
+  await button("Catch me up").click();
+  await briefing.getByText(/Checked at/).waitFor();
+  assert.equal(await pipReport.count(), 0, "a report from Hollow Lane was shown in another workshop");
   assert.deepEqual(errors, []);
-  console.log("Hob workspace: live clock replies, no unrelated handoffs, main and specialist chat, optional attachment, reload, approvals, files, sharing and recurring work passed.");
+  console.log("Hob workspace: live clock replies, no unrelated handoffs, main and specialist chat, optional attachment, reload, catch-up, approvals, files, sharing and recurring work passed.");
 } finally {
   await browser?.close();
   if (server.exitCode === null) { const done = once(server, "exit"); server.kill(); await done; }

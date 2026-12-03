@@ -13,6 +13,7 @@ import { GiveJob, Schedules, Settings, MonitorForm } from "./forms";
 import { date, hearthApi, inQuietHours, labels, reportChatPath, type Artifact, type Delivery, type Job, type Snapshot } from "./model";
 import { Icon, type IconName } from "./Icon";
 import { ReportReading, readReportSections } from "./ReportReading";
+import { CatchUpCard } from "./CatchUpCard";
 import "./workshop.css";
 
 interface Desk { state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void }
@@ -126,7 +127,8 @@ function LegacyAssignment(){
 }
 
 function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<void>}){
-  const {botId}=useParams();const {state,bots,coordinator,team,debug}=useDesk();
+  const {botId}=useParams();const {state,bots,coordinator,team,user,debug}=useDesk();
+  const {sessions}=useChatSessions();
   const [params,setParams]=useSearchParams();
   const id=botId||coordinator?.id;
   const bot=bots.find(b=>b.id===id);
@@ -144,7 +146,10 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
     const text=d.text||version?.text;
     return {id:d.id,at:Date.parse(d.date),node:<div className="msg hb-posted-message"><Portrait bot={d.bot} size={32}/><div className="grow"><div className="from">{botName(bots,d.bot)}</div>{d.kind!=="reminder"&&<strong>{d.title}</strong>}{text&&(version?<ReportReading text={text} demo={state.demo}/>:<Markdown>{text}</Markdown>)}{artifact&&version&&<Files artifact={artifact} version={version.number}/>}</div></div>};
   });
-  return <div className="hb-conversation"><BotRoom key={bot.id} conversationId={bot.id} onChanged={()=>void onChanged()} presentation={{main,demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report}}/></div>;
+  const prompts=bots.flatMap(({id})=>sessions[id]?.ask ? [{...sessions[id].ask,bot:id}] : []);
+  return <div className="hb-conversation"><BotRoom key={JSON.stringify([user,team?.id,bot.id])} conversationId={bot.id} onChanged={()=>void onChanged()} presentation={{main,demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report,
+    briefing: main ? (refresh,onClose,onRefresh)=><CatchUpCard refresh={refresh} onClose={onClose} onRefresh={onRefresh} bots={bots} team={team?.id} name={bot.display_name||bot.id} portrait={<Portrait bot={bot.id} size={42}/>} prompts={prompts}/> : undefined,
+  }}/></div>;
 }
 
 export function Files({artifact,version,shared=false}:{artifact:Artifact;version:number;shared?:boolean}){
