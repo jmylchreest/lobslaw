@@ -24,8 +24,16 @@ try {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const link = (name) => page.getByRole("link", { name, exact: true });
 
+  await page.route("**/v1/hearth/daily-agenda?**", route => route.fulfill({ json: { complete: true, timezone: "UTC", events: [
+    { title: "Workshop planning", start: new Date().toISOString(), allDay: false, calendar: "Work", link: "https://calendar.google.com/calendar/event?eid=example" },
+  ] } }));
   await page.goto(origin);
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
+  await page.getByText("Today’s brief", { exact: true }).click();
+  const calendar = page.getByRole("region", { name: "Today’s calendar" });
+  assert.equal(await calendar.getByRole("link", { name: "Workshop planning" }).getAttribute("href"), "https://calendar.google.com/calendar/event?eid=example");
+  assert.equal(await link("Next step: Review Competitor pricing scan").getAttribute("href"), "/jobs/pricing-scan");
+  await page.getByText("Today’s brief", { exact: true }).click();
   const rail = page.locator(".hb-rail");
   const workspace = page.getByRole("navigation", { name: "Workspace", exact: true });
   const conversations = page.getByRole("navigation", { name: "Conversations", exact: true });

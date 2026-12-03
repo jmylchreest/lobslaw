@@ -279,6 +279,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	if s.cfg.Hearth != nil {
 		mux.HandleFunc("/v1/hearth", s.handleHearth)
 		mux.HandleFunc("/v1/hearth/", s.handleHearth)
+		mux.HandleFunc("/v1/hearth/daily-agenda", s.handleDailyAgenda)
 	}
 	if s.cfg.Calendar != nil {
 		mux.HandleFunc("/v1/calendar", s.handleCalendar)

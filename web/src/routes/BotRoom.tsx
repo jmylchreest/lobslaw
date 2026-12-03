@@ -47,6 +47,7 @@ export interface ConversationPresentation {
   debug?: boolean;
   report?: { reference: ReportReference; label: ReactNode };
   briefing?: (refresh: number, close: () => void, reload: () => void) => ReactNode;
+  dailyBrief?: ReactNode;
 }
 
 export function BotRoom({ onChanged, conversationId, presentation }: { onChanged: () => void; conversationId?: string; presentation?: ConversationPresentation }) {
@@ -235,6 +236,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           {settings ? "Close" : "Settings"}
         </button>}
       </header>
+      {!settings && presentation?.dailyBrief}
 
       {/* What a screen reader is told, and the only thing on this
           screen that is live.
