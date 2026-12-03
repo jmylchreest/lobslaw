@@ -21,7 +21,18 @@ export const liveJobLabels: Record<LiveJobStatus, string> = {
 export const statusFromTask = (task: TaskApproval) => taskStatuses[task.state.replace("TASK_APPROVAL_STATE_", "")];
 const timestamp = (s?: string) => Date.parse(s ?? "") || 0;
 export const jobStepTitle = (step: LiveJobStep) => sourceSubject(step.item.subject) || (step.item.kind === "question" ? "Answer a question" : "Assigned work");
-export const jobStepResult = (step: LiveJobStep) => [step.item.result, step.reply?.result, step.reply?.body, step.approval?.result].find(text => text?.trim() && text !== legacyAskReceipt && text !== "completed without a reply");
+const usefulResult = (text?: string) => !!text?.trim() && text !== legacyAskReceipt && text !== "completed without a reply";
+export function jobStepResult(step: LiveJobStep, full?: InboxItem) {
+  const item = full?.id === step.item.id ? full : step.item;
+  const reply = full?.id === step.reply?.id ? full : step.reply;
+  const complete = (row: InboxItem | undefined, field: "result" | "body") => row?.truncated_fields?.includes(field) ? undefined : row?.[field];
+  return [complete(item, "result"), complete(reply, "result"), complete(reply, "body"), step.approval?.result].find(usefulResult);
+}
+
+export function truncatedJobResult(step: LiveJobStep) {
+  if (step.item.truncated_fields?.includes("result")) return step.item;
+  if (step.reply?.truncated_fields?.some(field => field === "result" || field === "body")) return step.reply;
+}
 
 export function liveJobStatus(steps: LiveJobStep[]): LiveJobStatus {
   if (steps.every(step => step.status === "done")) return "done";

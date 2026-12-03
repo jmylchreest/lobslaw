@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { api, type TaskApproval } from "../api";
+import { api, type InboxItem, type TaskApproval } from "../api";
 import { Markdown } from "../components/Markdown";
+import { useLoad } from "../components/ui";
 import { Icon } from "./Icon";
-import { jobStepResult, jobStepTitle, liveJobLabels, liveJobStatus, statusFromTask, type LiveJob, type LiveJobReport, type LiveJobStep } from "./liveJobs";
+import { jobStepResult, jobStepTitle, liveJobLabels, liveJobStatus, statusFromTask, truncatedJobResult, type LiveJob, type LiveJobReport, type LiveJobStep } from "./liveJobs";
 
 export function LiveJobCard({ job, title, reports, names, portrait, demo, onChanged }: {
   job: LiveJob; title: string; reports: LiveJobReport[]; names: Map<string, string>;
@@ -11,6 +12,7 @@ export function LiveJobCard({ job, title, reports, names, portrait, demo, onChan
   demo?: boolean; onChanged: () => void;
 }) {
   const [busy, setBusy] = useState<string>();
+  const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
   const [decisions, setDecisions] = useState<Record<string, TaskApproval | "stopped">>({});
   const steps = job.steps.map(step => {
@@ -62,15 +64,14 @@ export function LiveJobCard({ job, title, reports, names, portrait, demo, onChan
         <Link key={step.item.id} to={`/approvals/${encodeURIComponent(step.item.task_id!)}`}>{step.status === "waiting" ? "Review request" : "Review uncertain outcome"} · {name(step)} <Icon name="arrow" size={14}/></Link>)}
       {reports.map(report => <Link key={report.id} to={report.to}>Read report: {report.title} <Icon name="arrow" size={14}/></Link>)}
     </div>
-    <details className="hb-live-job-details">
+    <details className="hb-live-job-details" onToggle={e => setExpanded(e.currentTarget.open)}>
       <summary>Job details</summary>
-      {steps.map(step => {
-        const text = jobStepResult(step);
+      {expanded && steps.map(step => {
         const taskID = step.item.task_id;
         const canStop = !demo && !step.item.truncated_fields?.includes("task_id") && (taskID ? ["queued", "working", "waiting", "tracked"].includes(step.status) : step.status === "queued");
         return <section key={step.item.id}>
           <h3>{name(step)} · {jobStepTitle(step)}</h3>
-          {text && step.status === "done" && <div className="hb-live-job-result"><Markdown>{text}</Markdown></div>}
+          {step.status === "done" && <StepResult step={step} />}
           {step.item.error && step.status === "failed" && <p>{step.item.error}</p>}
           {taskID && <Link to={`/approvals/${encodeURIComponent(taskID)}`}>View task record</Link>}
           {canStop && <button type="button" className="hb-text-btn" disabled={!!busy} aria-label={`Stop step: ${jobStepTitle(step)}`} onClick={() => void stop(step)}>{busy === step.item.id ? "Stopping…" : "Stop step"}</button>}
@@ -79,4 +80,23 @@ export function LiveJobCard({ job, title, reports, names, portrait, demo, onChan
     </details>
     {error && <p role="alert">{error}</p>}
   </article>;
+}
+
+function StepResult({ step }: { step: LiveJobStep }) {
+  const item = truncatedJobResult(step);
+  return item ? <FullStepResult key={`${item.recipient}:${item.id}:${item.revision}`} step={step} item={item} /> : <ResultText text={jobStepResult(step)} />;
+}
+
+function FullStepResult({ step, item }: { step: LiveJobStep; item: InboxItem }) {
+  const { data, loading, error, reload } = useLoad(() => api.readItem(item.recipient, item.id));
+  const text = jobStepResult(step, data ?? undefined);
+  return <>
+    <ResultText text={text} />
+    {!text && loading && <p role="status">Loading full result…</p>}
+    {!text && error && <p role="status">Could not load the full result. <button type="button" className="hb-text-btn" onClick={reload}>Retry</button></p>}
+  </>;
+}
+
+function ResultText({ text }: { text?: string }) {
+  return text ? <div className="hb-live-job-result"><Markdown>{text}</Markdown></div> : null;
 }

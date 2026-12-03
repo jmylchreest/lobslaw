@@ -58,6 +58,28 @@ try {
   await button("Send").click();
   await page.getByText(/a connected model is needed for other requests/).waitFor();
   assert.equal(await page.getByRole("article", { name: "Live job", exact: true }).count(), 0);
+  const longResultTail = "The original notebook entry includes an unconfirmed date.";
+  let fullResultReads = 0;
+  await page.route(url => url.pathname === "/v1/activity", async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const item of body.items ?? []) {
+      if (item.recipient === "pip" && item.origin_turn_id && item.status === "done") {
+        item.result = "This is only the activity summary.";
+        item.truncated_fields = ["result"];
+      }
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.route("**/v1/inbox/pip/*", async route => {
+    const response = await route.fetch();
+    const item = await response.json();
+    if (item.origin_turn_id && item.status === "done") {
+      fullResultReads++;
+      item.result += "\n\n" + "Evidence from the notes. ".repeat(100) + "\n\n" + longResultTail;
+    }
+    await route.fulfill({ response, json: item });
+  });
   await button("Try an example").click();
   await button("Send").click();
   // Fern's transcript is temporarily unavailable on the first visit. The
@@ -82,8 +104,12 @@ try {
   await page.getByText(/Fern checked the notebook and Pip pulled the findings together/).waitFor();
   await job.getByRole("link", { name: "Read report: Workshop brief", exact: true }).waitFor();
   assert.match(await job.getByRole("link", { name: "Read report: Workshop brief", exact: true }).getAttribute("href"), /^\/artifacts\/[^?]+\?version=1$/);
+  assert.equal(fullResultReads, 0, "closed job details fetched a full result");
   await job.getByText("Job details", { exact: true }).click();
   await job.getByText(/Confirm the date first, then use the latest notes/).waitFor();
+  await job.getByText(longResultTail, { exact: true }).waitFor();
+  assert.equal(fullResultReads, 1);
+  assert.equal(await job.getByText("This is only the activity summary.", { exact: true }).count(), 0);
   await page.getByRole("link",{name:/workshop-brief\.md/}).waitFor();
   await page.unroute(fernHistory);
   const loadedFernHistory = page.waitForResponse(response=>fernHistory.test(response.url())&&response.ok());

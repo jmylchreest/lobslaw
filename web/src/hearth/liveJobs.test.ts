@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { InboxItem, TaskApproval } from "../api";
-import { liveJobsForRoom, liveJobStatus } from "./liveJobs";
+import { jobStepResult, liveJobsForRoom, liveJobStatus, truncatedJobResult } from "./liveJobs";
 
 const work = (id: string, fields: Partial<InboxItem> = {}): InboxItem => ({
   id, recipient: "fern", sender: "bot:bracken", kind: "task", status: "pending", subject: id, priority: 0, attempts: 0, origin_turn_id: "turn-1", ...fields,
@@ -39,4 +39,14 @@ it("shows an actual approval before progress, and trusts completion over stale a
   ], [approval]);
   expect(done[0].id).toBe(waiting[0].id);
   expect(liveJobStatus(done[0].steps)).toBe("done");
+});
+
+it("never prefers a shortened activity result to full task or inbox evidence", () => {
+  const item = work("fern-step", { result: "shortened result", truncated_fields: ["result"] });
+  const approval: TaskApproval = { id: "approval", actor: "bot:fern", state: "TASK_APPROVAL_STATE_COMPLETED", revision: "1", result: "full task result" };
+  const step = { item, approval, status: "done" as const };
+  expect(truncatedJobResult(step)).toBe(item);
+  expect(jobStepResult(step)).toBe("full task result");
+  expect(jobStepResult(step, work(item.id, { result: "full inbox result" }))).toBe("full inbox result");
+  expect(jobStepResult({ ...step, approval: undefined })).toBeUndefined();
 });
