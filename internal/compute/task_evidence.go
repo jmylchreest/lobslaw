@@ -38,7 +38,7 @@ func taskReceipts(calls []ToolInvocation) []*pb.TurnToolInvocation {
 
 // FinishTask commits the observed result, not just the model's final sentence.
 // A failed leg is fenced as uncertain and retains an existing recovery checkpoint.
-func FinishTask(ctx context.Context, backend TaskApprovalBackend, task *pb.TaskApprovalRecord, response *ProcessMessageResponse, runErr error) (*pb.TaskApprovalRecord, error) {
+func FinishTask(ctx context.Context, backend TaskApprovalBackend, task *pb.TaskApprovalRecord, response *ProcessMessageResponse, runErr error, review *ReviewFork) (*pb.TaskApprovalRecord, error) {
 	commitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), TaskCommitTimeout)
 	defer cancel()
 	q := &pb.FinishTaskApprovalRequest{Id: task.Id, Owner: task.Owner, Actor: task.Actor, Revision: task.Revision, ClaimToken: task.ClaimedBy, Result: response.Reply, Receipts: taskReceipts(response.ToolCalls), TranscriptStart: taskTranscriptStart(task, response), BudgetSpent: taskBudgetProto(BudgetCaps{MaxToolCalls: response.BudgetState.ToolCalls, MaxSpendUSD: response.BudgetState.SpendUSD, MaxEgressBytes: response.BudgetState.EgressBytes})}
@@ -56,6 +56,9 @@ func FinishTask(ctx context.Context, backend TaskApprovalBackend, task *pb.TaskA
 	out, err := backend.FinishTaskApproval(commitCtx, q)
 	if err != nil {
 		return nil, err
+	}
+	if runErr == nil && !response.NeedsConfirmation {
+		review.considerCompletedTask(ctx, out.Record, response.Messages)
 	}
 	return out.Record, nil
 }
