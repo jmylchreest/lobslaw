@@ -61,6 +61,7 @@ func inboxActivitySummary(key string, item *pb.BotInboxItem) (*pb.ConsoleInboxIt
 	out.TaskId = link("task_id", item.TaskId)
 	out.SessionId = link("session_id", item.SessionId)
 	out.CorrelationId = link("correlation_id", item.CorrelationId)
+	out.OriginTurnId = link("origin_turn_id", item.OriginTurnId)
 	toolsTruncated := len(item.ToolsUsed) > InboxActivityMaxTools
 	for _, tool := range item.ToolsUsed[:min(len(item.ToolsUsed), InboxActivityMaxTools)] {
 		if len(tool) > InboxActivityToolBytes {

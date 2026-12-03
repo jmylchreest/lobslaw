@@ -45,7 +45,11 @@ func (n *Node) startBotChatTask(ctx context.Context, request turn.Request) (*pb.
 		req.ConversationHistory = append(req.ConversationHistory, history...)
 		req.ConversationSummary, req.Channel, req.ChannelID = request.ConversationSummary, request.Channel, request.ChannelID
 	}
-	response, err := n.startTask(leg, req, nil, profile.IsCoordinator)
+	var item *pb.BotInboxItem
+	if request.Channel == "bot" && request.ChannelID == request.BotID {
+		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: "operator", RequestedBy: profile.Owner, Kind: pb.InboxKind_INBOX_KIND_TASK, Body: req.Message, OriginTurnId: request.TurnID}
+	}
+	response, err := n.startTask(leg, req, item, profile.IsCoordinator)
 	if err != nil && response == nil {
 		return nil, err
 	}
@@ -149,7 +153,7 @@ func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest,
 		if req.DelegatedQuestion != "" {
 			body = req.DelegatedQuestion
 		}
-		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: caller.Principal.String(), RequestedBy: owner, Kind: pb.InboxKind_INBOX_KIND_QUESTION, Body: body}
+		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: caller.Principal.String(), RequestedBy: owner, Kind: pb.InboxKind_INBOX_KIND_QUESTION, Body: body, OriginTurnId: caller.BotChatTurnID()}
 	}
 	create := &pb.CreateTaskApprovalRequest{Owner: owner, Actor: actor, ParentId: compute.TaskIDFrom(ctx), Inbox: item, InboxMaxPending: n.inboxSvc.AdmissionLimit(), CoordinatorConversation: conversation}
 	// Each tool checks the durable task deadline, including during the initial
