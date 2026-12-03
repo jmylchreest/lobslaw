@@ -32,12 +32,34 @@ try {
 
   await page.goto(origin);
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
+  const longBrief = "Summarise the support queue. " + "手順".repeat(1600) + " Keep the closing constraint.";
+  const workspaceSource = url => url.pathname === "/v1/hearth";
+  await page.route(workspaceSource, async route => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    snapshot.canSaveSkill = true;
+    snapshot.jobs = snapshot.jobs.map(job => job.id === "support-report" ? { ...job, outcome: longBrief } : job);
+    await route.fulfill({ response, json: snapshot });
+  });
+  await page.route("**/v1/hearth/teach-skill/support-report", async route => {
+    assert.equal(route.request().postDataJSON().steps, "Check each source and cite it.");
+    await route.fulfill({ json: { id: "skill:example", reviewPath: "/learned" } });
+  });
+  await page.goto(origin + "/jobs/support-report");
+  await button("Save as a skill").click();
+  const draft = page.getByLabel("Reusable steps");
+  assert.ok((await draft.inputValue()).endsWith(longBrief));
+  await page.getByRole("alert").filter({ hasText: /Shorten these instructions/ }).waitFor();
+  assert.ok(await button("Save skill draft").isDisabled());
+  await draft.fill("Check each source and cite it.");
+  await button("Save skill draft").click();
+  await page.waitForURL(origin + "/learned");
   await page.goto(origin + "/jobs/support-report");
   await link("Save as a routine").click();
   const routineDraft = await page.getByLabel("The job", { exact: true }).inputValue();
-  assert.match(routineDraft, /Gather the current inputs/);
-  assert.match(routineDraft, /Summarise the support queue/);
+  assert.equal(routineDraft, longBrief);
   assert.equal(await page.getByLabel("Who should take it?").inputValue(), "pip");
+  await page.unroute(workspaceSource);
   await page.goto(origin);
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
   const rail = page.locator(".hb-rail");

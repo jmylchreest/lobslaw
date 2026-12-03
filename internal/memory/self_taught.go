@@ -267,9 +267,6 @@ func (s *SelfTaughtStore) Propose(ctx context.Context, rec *lobslawv1.SelfTaught
 		return nil, errors.New("self-taught: kind is required")
 	}
 	if intent.Refines != "" {
-		if intent.RequireReview {
-			return nil, ErrSimilarExists
-		}
 		return s.refine(ctx, rec, intent)
 	}
 
@@ -282,14 +279,13 @@ func (s *SelfTaughtStore) Propose(ctx context.Context, rec *lobslawv1.SelfTaught
 	// proposer noticed, so it is routed as one rather than silently
 	// overwriting a working artefact.
 	if _, err := s.Get(out.Id); err == nil {
-		if intent.RequireReview {
-			return nil, ErrSimilarExists
-		}
 		intent.Refines = out.Id
 		if intent.Rationale == "" {
 			intent.Rationale = defaultRefineRationale
 		}
 		return s.refine(ctx, rec, intent)
+	} else if !errors.Is(err, ErrArtefactNotFound) {
+		return nil, err
 	}
 
 	if err := s.checkSize(out); err != nil {
@@ -311,7 +307,7 @@ func (s *SelfTaughtStore) Propose(ctx context.Context, rec *lobslawv1.SelfTaught
 		return nil, err
 	}
 
-	if err := s.put(ctx, out); err != nil {
+	if err := s.putProposal(out, 0); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -376,6 +372,9 @@ func (s *SelfTaughtStore) refine(ctx context.Context, rec *lobslawv1.SelfTaughtR
 	if err != nil {
 		return nil, err
 	}
+	if target.Owner != rec.Owner {
+		return nil, errors.New("self-taught: skill name is unavailable for this owner")
+	}
 	if err := s.checkSize(rec); err != nil {
 		return nil, err
 	}
@@ -387,7 +386,7 @@ func (s *SelfTaughtStore) refine(ctx context.Context, rec *lobslawv1.SelfTaughtR
 	updated := proto.Clone(target).(*lobslawv1.SelfTaughtRecord)
 	updated.UpdatedAt = timestamppb.Now()
 
-	if s.mode == SelfLearningAuto {
+	if s.mode == SelfLearningAuto && !intent.RequireReview {
 		// Snapshot before the body is replaced. A refinement that
 		// turned out worse must be undoable without the original
 		// having to be rewritten from memory.
@@ -402,7 +401,7 @@ func (s *SelfTaughtStore) refine(ctx context.Context, rec *lobslawv1.SelfTaughtR
 		if err := s.embed(ctx, updated); err != nil {
 			return nil, err
 		}
-		if err := s.put(ctx, updated); err != nil {
+		if err := s.putProposal(updated, target.GetRevision()); err != nil {
 			return nil, err
 		}
 		return updated, nil
@@ -416,7 +415,7 @@ func (s *SelfTaughtStore) refine(ctx context.Context, rec *lobslawv1.SelfTaughtR
 		Rationale:   intent.Rationale,
 		ProposedAt:  timestamppb.Now(),
 	}
-	if err := s.put(ctx, updated); err != nil {
+	if err := s.putProposal(updated, target.GetRevision()); err != nil {
 		return nil, err
 	}
 	return updated, nil
@@ -571,8 +570,11 @@ func (s *SelfTaughtStore) Restore(ctx context.Context, id string) (*lobslawv1.Se
 // Get reads a live artefact.
 func (s *SelfTaughtStore) Get(id string) (*lobslawv1.SelfTaughtRecord, error) {
 	raw, err := s.store.Get(BucketSelfTaught, id)
-	if err != nil {
+	if IsNotFound(err) {
 		return nil, fmt.Errorf("%w: %s", ErrArtefactNotFound, id)
+	}
+	if err != nil {
+		return nil, err
 	}
 	var rec lobslawv1.SelfTaughtRecord
 	if err := proto.Unmarshal(raw, &rec); err != nil {
@@ -749,6 +751,17 @@ func (s *SelfTaughtStore) put(_ context.Context, rec *lobslawv1.SelfTaughtRecord
 		Id:      rec.Id,
 		Payload: &lobslawv1.LogEntry_SelfTaught{SelfTaught: rec},
 	})
+}
+
+// Keep the ownership check valid through the Raft write, including two
+// proposals racing to claim a previously unused name.
+func (s *SelfTaughtStore) putProposal(rec *lobslawv1.SelfTaughtRecord, expected uint64) error {
+	if err := s.applyEntry(&lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_CLAIM, Id: rec.Id, ExpectedRevision: &expected,
+		Payload: &lobslawv1.LogEntry_SelfTaught{SelfTaught: rec}}); err != nil {
+		return err
+	}
+	rec.Revision = expected + 1
+	return nil
 }
 
 func (s *SelfTaughtStore) applyEntry(entry *lobslawv1.LogEntry) error {

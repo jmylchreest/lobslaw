@@ -10,10 +10,10 @@ import (
 
 func TestTeachSkillRequiresOwnedFinishedWork(t *testing.T) {
 	calls := 0
-	s, err := Open(t.TempDir(), Options{ProposeSkill: func(_ context.Context, owner, name, steps string) (string, error) {
+	s, err := Open(t.TempDir(), Options{ProposeSkill: func(_ context.Context, bot, name, steps string) (string, error) {
 		calls++
-		if owner != "user:alice" || name != "workshop-review" || steps != "Review today's notes." {
-			t.Fatalf("unexpected draft: %s, %s, %s", owner, name, steps)
+		if bot != "fern" || name != "workshop-review" || steps != "Review today's notes." {
+			t.Fatalf("unexpected draft: %s, %s, %s", bot, name, steps)
 		}
 		return "skill:" + name, nil
 	}})

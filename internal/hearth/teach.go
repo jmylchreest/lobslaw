@@ -9,6 +9,8 @@ import (
 
 var skillDraftName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
+const maxSkillDraftBytes = 8000
+
 func (s *Service) saveSkill(w http.ResponseWriter, r *http.Request, owner, id string) {
 	if s.opts.ProposeSkill == nil {
 		respond(w, http.StatusServiceUnavailable, map[string]string{"error": "Skill drafts require self-learning on this node"})
@@ -20,8 +22,8 @@ func (s *Service) saveSkill(w http.ResponseWriter, r *http.Request, owner, id st
 		return
 	}
 	in.Steps = strings.TrimSpace(in.Steps)
-	if !skillDraftName.MatchString(in.Name) || in.Steps == "" || len(in.Steps) > 8000 {
-		result(w, nil, errors.New("enter a lowercase skill name and up to 8 KB of reusable instructions"))
+	if !skillDraftName.MatchString(in.Name) || in.Steps == "" || len(in.Steps) > maxSkillDraftBytes {
+		result(w, nil, errors.New("enter a lowercase skill name and up to 8,000 UTF-8 bytes of reusable instructions"))
 		return
 	}
 	s.mu.Lock()
@@ -39,6 +41,6 @@ func (s *Service) saveSkill(w http.ResponseWriter, r *http.Request, owner, id st
 		result(w, nil, err)
 		return
 	}
-	skill, err := s.opts.ProposeSkill(r.Context(), owner, in.Name, in.Steps)
-	result(w, map[string]string{"id": skill}, err)
+	skill, err := s.opts.ProposeSkill(r.Context(), job.Bot, in.Name, in.Steps)
+	result(w, map[string]string{"id": skill, "reviewPath": "/learned"}, err)
 }

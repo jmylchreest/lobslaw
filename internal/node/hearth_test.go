@@ -26,6 +26,7 @@ func TestHearthUsesDurableTeamExecution(t *testing.T) {
 		t.Fatal(e)
 	}
 	cfg := Config{NodeID: "hearth-fixture", Functions: []types.NodeFunction{types.FunctionMemory, types.FunctionStorage}, ListenAddr: "127.0.0.1:0", DataDir: filepath.Join(dir, "data"), Bootstrap: true, SnapshotTarget: "storage:test", Creds: soulTestCreds(t, dir, "hearth-fixture"), MemoryKey: key, Users: []config.UserConfig{{ID: "alice"}}}
+	cfg.SelfLearningMode = "auto"
 	var calls, forbidden int
 	n, _ := bootTeamTaskNode(t, cfg, compute.NewMockProvider(compute.MockResponse{Content: "A real team inbox result"}), &calls, &forbidden, func(n *Node, _ *compute.AgentConfig) {
 		n.cfg.Functions = append(n.cfg.Functions, types.FunctionComputeTeams)
@@ -68,10 +69,56 @@ func TestHearthUsesDurableTeamExecution(t *testing.T) {
 				t.Fatalf("wrong result: %+v", snap)
 			}
 			assertHearthRestoresFromRaftSnapshot(t, n, key)
+			assertHearthSkillDraft(t, n, h, snap.Jobs[0].ID)
 			return
 		}
 	}
 	t.Fatal("the queued team task never reached Hearth")
+}
+
+func assertHearthSkillDraft(t *testing.T, n *Node, h *hearth.Service, jobID string) {
+	t.Helper()
+	ctx := t.Context()
+	newSkill := func(name, owner, body string) *pb.SelfTaughtRecord {
+		return &pb.SelfTaughtRecord{Kind: pb.SelfTaughtKind_SELF_TAUGHT_KIND_SKILL, Name: name, Owner: owner, Body: body}
+	}
+	if _, err := n.selfTaught.Propose(ctx, newSkill("private-check", "bot:other", "Original procedure"), memory.ProposeIntent{}); err != nil {
+		t.Fatal(err)
+	}
+	post := func(name, steps string) *httptest.ResponseRecorder {
+		payload, err := json.Marshal(map[string]string{"name": name, "steps": steps})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		h.Serve(w, httptest.NewRequest("POST", "/v1/hearth/teach-skill/"+jobID, bytes.NewReader(payload)), "user:alice")
+		return w
+	}
+	if w := post("private-check", "Another owner's replacement"); w.Code < 400 {
+		t.Fatalf("cross-owner collision accepted: %s", w.Body)
+	}
+	if got, err := n.selfTaught.Get("skill:private-check"); err != nil || got.GetOwner() != "bot:other" || got.GetBody() != "Original procedure" || got.Pending != nil {
+		t.Fatalf("foreign skill changed: %v, %v", got, err)
+	}
+	w := post("recheck-notes", "Compare the notes and link each source.")
+	var saved struct{ ID, ReviewPath string }
+	if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil || w.Code != 200 || saved.ReviewPath != "/learned" {
+		t.Fatalf("draft response: %d %s", w.Code, w.Body)
+	}
+	got, err := n.selfTaught.Get(saved.ID)
+	if err != nil || got.GetOwner() != "bot:worker" || got.GetOrigin() != pb.SelfTaughtOrigin_SELF_TAUGHT_ORIGIN_USER_DIRECTED || got.GetState() != pb.SelfTaughtState_SELF_TAUGHT_STATE_PROPOSED {
+		t.Fatalf("wrong draft owner, origin or state: %v, %v", got, err)
+	}
+	if _, err := n.selfTaught.Approve(ctx, saved.ID, "user:alice"); err != nil {
+		t.Fatal(err)
+	}
+	if w := post("recheck-notes", "Review the newest notes before drafting."); w.Code != 200 {
+		t.Fatalf("refinement: %d %s", w.Code, w.Body)
+	}
+	got, err = n.selfTaught.Get(saved.ID)
+	if err != nil || got.GetBody() != "Compare the notes and link each source." || got.GetPending().GetBody() != "Review the newest notes before drafting." {
+		t.Fatalf("auto mode activated a draft refinement: %v, %v", got, err)
+	}
 }
 
 func assertHearthRestoresFromRaftSnapshot(t *testing.T, n *Node, key crypto.Key) {

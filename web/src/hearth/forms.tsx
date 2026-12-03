@@ -6,12 +6,11 @@ import { InstallApp } from "../components/Pwa";
 import { botName, Button, chime, useDesk } from "./Hearth";
 import { date, hearthApi, type JobInput, type Prefs, type Routine } from "./model";
 import { Icon } from "./Icon";
-import { reusableJobSteps } from "./TeachOnce";
 
 export function GiveJob(){
   const {state,bots,team,mutate,setMessage}=useDesk();const nav=useNavigate();const [query]=useSearchParams();
   const source=state.jobs?.find(job=>job.id===query.get("from")&&job.state==="delivered"&&(!team||job.team===team.id));
-  const [title,setTitle]=useState(source?.title??""),[outcome,setOutcome]=useState(source?reusableJobSteps(source):query.get("outcome")||""),[bot,setBot]=useState(source&&bots.some(b=>b.id===source.bot&&b.enabled)?source.bot:query.get("bot")||""),[context,setContext]=useState(""),[files,setFiles]=useState(source?.formats??["pdf","csv"]),[cadence,setCadence]=useState("daily"),[time,setTime]=useState("06:30"),[zone,setZone]=useState(state.prefs.timezone),[extra,setExtra]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const [title,setTitle]=useState(source?.title??""),[outcome,setOutcome]=useState(source?(state.demo?source.outcome.replaceAll("[sample approval]", "").trim():source.outcome):query.get("outcome")||""),[bot,setBot]=useState(source&&bots.some(b=>b.id===source.bot&&b.enabled)?source.bot:query.get("bot")||""),[context,setContext]=useState(""),[files,setFiles]=useState(source?.formats??["pdf","csv"]),[cadence,setCadence]=useState("daily"),[time,setTime]=useState("06:30"),[zone,setZone]=useState(state.prefs.timezone),[extra,setExtra]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const [showInputs,setShowInputs]=useState(false),[filename,setFilename]=useState("");
   const choice=bot||bots.find(b=>b.enabled&&b.is_coordinator)?.id||bots.find(b=>b.enabled)?.id||"";
   const payload:JobInput={title:title.trim()||outcome.trim().split(/\n/)[0].slice(0,76),outcome,bot:choice,team:team?.id||bots.find(b=>b.id===choice)?.group_id||"",context:context||state.notes?.[choice]||"",formats:files};
