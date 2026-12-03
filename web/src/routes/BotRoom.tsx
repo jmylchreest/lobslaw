@@ -50,6 +50,7 @@ export interface ConversationPresentation {
   debug?: boolean;
   report?: { reference: ReportReference; label: ReactNode };
   briefing?: (refresh: number, close: () => void, reload: () => void) => ReactNode;
+  dailyBrief?: (restoreFocus: () => void) => ReactNode;
   taskRecords?: TaskApproval[];
   liveJobs?: { bots: string[]; reports: LiveJobReport[] };
 }
@@ -250,6 +251,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           {settings ? "Close" : "Settings"}
         </button>}
       </header>
+      {!settings && presentation?.dailyBrief?.(() => briefingButton.current?.focus())}
 
       {/* What a screen reader is told, and the only thing on this
           screen that is live.

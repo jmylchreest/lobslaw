@@ -30,8 +30,27 @@ try {
     await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
   };
 
+  await page.route("**/v1/hearth/daily-agenda?**", route => route.fulfill({ json: { complete: true, timezone: "UTC", events: [
+    { title: "Workshop planning", start: new Date().toISOString(), allDay: false, calendar: "Work", link: "https://calendar.google.com/calendar/event?eid=example" },
+  ] } }));
   await page.goto(origin);
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
+  await page.getByText("Today’s brief", { exact: true }).click();
+  const calendar = page.getByRole("region", { name: "Today’s calendar" });
+  assert.equal(await calendar.getByRole("link", { name: "Workshop planning" }).getAttribute("href"), "https://calendar.google.com/calendar/event?eid=example");
+  assert.equal(await link("Next step: Review Competitor pricing scan").getAttribute("href"), "/jobs/pricing-scan");
+  await button("Dismiss brief").click();
+  await page.getByText("Today’s brief", { exact: true }).waitFor({ state: "detached" });
+  assert.ok(await button("Catch me up").evaluate(el => document.activeElement === el));
+  await page.reload();
+  await button("Catch me up").waitFor();
+  assert.equal(await button("Dismiss brief").count(), 0, "dismissed brief returned after reload");
+  await link("Account settings").click();
+  const showBrief = page.getByRole("checkbox", { name: "Show Today’s brief in chat" });
+  assert.equal(await showBrief.isChecked(), false);
+  await showBrief.check();
+  await link("Hob home").click();
+  await button("Dismiss brief").waitFor();
   const longBrief = "Summarise the support queue. " + "手順".repeat(1600) + " Keep the closing constraint.";
   const workspaceSource = url => url.pathname === "/v1/hearth";
   await page.route(workspaceSource, async route => {
@@ -341,6 +360,23 @@ try {
   await button("Catch me up").click();
   await briefing.getByText(/Checked at/).waitFor();
   assert.equal(await pipReport.count(), 0, "a report from Hollow Lane was shown in another workshop");
+  const midnight = await browser.newPage({ serviceWorkers: "block", timezoneId: "UTC" });
+  midnight.on("pageerror", e => errors.push(e.message));
+  await midnight.clock.install({ time: new Date("2026-12-03T23:59:45Z") });
+  const start = "2026-12-03";
+  await midnight.route("**/v1/hearth/daily-agenda?**", async route => {
+    const day = await midnight.evaluate(() => new Date().toISOString().slice(0, 10));
+    await route.fulfill({ json: { complete: true, timezone: "UTC", events: [
+      { title: day === start ? "Before midnight" : "After midnight", start: `${day}T10:00:00Z`, allDay: false, calendar: "Work" },
+    ] } });
+  });
+  await midnight.goto(origin);
+  await midnight.getByText("Today’s brief", { exact: true }).click();
+  await midnight.getByText("Before midnight", { exact: false }).waitFor();
+  await midnight.clock.fastForward(31_000);
+  await midnight.getByText("After midnight", { exact: false }).waitFor();
+  assert.equal(await midnight.getByText("Before midnight", { exact: false }).count(), 0);
+  await midnight.close();
   await page.unroute("**/v1/groups");
   await page.unroute("**/v1/bots");
 
@@ -367,7 +403,7 @@ try {
   await job.getByRole("status").getByText("Outcome uncertain", { exact: true }).waitFor();
   await job.getByRole("link", { name: "Review uncertain outcome · Fern" }).waitFor();
   assert.deepEqual(errors, []);
-  console.log("Hob workspace: live clock replies, live job cards, specialist chat, optional attachment, reload, catch-up, approvals, files, sharing and recurring work passed.");
+  console.log("Hob workspace: daily brief, live job cards, teach once, chat, catch-up, approvals, files, sharing and recurring work passed.");
 } finally {
   await browser?.close();
   if (server.exitCode === null) { const done = once(server, "exit"); server.kill(); await done; }
