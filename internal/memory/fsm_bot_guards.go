@@ -32,6 +32,32 @@ func (f *FSM) checkBotWrite(bucket, id string, payload proto.Message) error {
 	return nil
 }
 
+func (f *FSM) checkBotGroupCapacity(entry *lobslawv1.LogEntry) error {
+	next, limit := entry.GetBot(), entry.GetBotGroupLimit()
+	if limit == 0 || next == nil || next.GetDeleted() || next.GetGroupId() == "" || next.GetOwner() == "" {
+		return nil
+	}
+	count := uint32(0)
+	alreadyInGroup := false
+	if err := f.store.ForEach(BucketBots, func(key string, raw []byte) error {
+		var bot lobslawv1.BotRecord
+		if err := proto.Unmarshal(raw, &bot); err != nil {
+			return err
+		}
+		if !bot.Deleted && bot.Owner == next.Owner && bot.GroupId == next.GroupId {
+			count++
+			alreadyInGroup = alreadyInGroup || key == entry.Id
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if !alreadyInGroup && count >= limit {
+		return fmt.Errorf("%w: this workshop already has %d hobs", ErrClaimConflict, limit)
+	}
+	return nil
+}
+
 // Raft serializes this check with the write. A service-side count alone lets
 // concurrent posts/retries both take the last slot. Active-to-active updates
 // already occupy a slot, so completion retries and claim handoffs still work.

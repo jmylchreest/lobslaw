@@ -13065,8 +13065,10 @@ type LogEntry struct {
 	// Capacity at proposal time, checked deterministically when an inbox write
 	// adds outstanding work. Zero preserves replay of older entries.
 	InboxMaxPending uint32 `protobuf:"varint,52,opt,name=inbox_max_pending,json=inboxMaxPending,proto3" json:"inbox_max_pending,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Admission limit for a named workshop. Zero preserves older proposals.
+	BotGroupLimit uint32 `protobuf:"varint,55,opt,name=bot_group_limit,json=botGroupLimit,proto3" json:"bot_group_limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *LogEntry) Reset() {
@@ -13459,6 +13461,13 @@ func (x *LogEntry) GetExpectedRevision() uint64 {
 func (x *LogEntry) GetInboxMaxPending() uint32 {
 	if x != nil {
 		return x.InboxMaxPending
+	}
+	return 0
+}
+
+func (x *LogEntry) GetBotGroupLimit() uint32 {
+	if x != nil {
+		return x.BotGroupLimit
 	}
 	return 0
 }
@@ -24140,7 +24149,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x1a\n" +
 	"\brevision\x18\x06 \x01(\x04R\brevision\x12\x1d\n" +
 	"\n" +
-	"claimed_by\x18\a \x01(\tR\tclaimedBy\"\xdf\x13\n" +
+	"claimed_by\x18\a \x01(\tR\tclaimedBy\"\x87\x14\n" +
 	"\bLogEntry\x12&\n" +
 	"\x0eschema_version\x18\xe8\a \x01(\rR\rschemaVersion\x12!\n" +
 	"\x02op\x18\x01 \x01(\x0e2\x11.lobslaw.v1.LogOpR\x02op\x12\x0e\n" +
@@ -24193,7 +24202,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x13embed_outbox_update\x18f \x01(\v2\x1d.lobslaw.v1.EmbedOutboxUpdateH\x00R\x11embedOutboxUpdate\x12)\n" +
 	"\x10expected_claimer\x18\x14 \x01(\tR\x0fexpectedClaimer\x120\n" +
 	"\x11expected_revision\x18\x18 \x01(\x04H\x01R\x10expectedRevision\x88\x01\x01\x12*\n" +
-	"\x11inbox_max_pending\x184 \x01(\rR\x0finboxMaxPendingB\t\n" +
+	"\x11inbox_max_pending\x184 \x01(\rR\x0finboxMaxPending\x12&\n" +
+	"\x0fbot_group_limit\x187 \x01(\rR\rbotGroupLimitB\t\n" +
 	"\apayloadB\x14\n" +
 	"\x12_expected_revision\"\x16\n" +
 	"\x14ExportArchiveRequest\"+\n" +

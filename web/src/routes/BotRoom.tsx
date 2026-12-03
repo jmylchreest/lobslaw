@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { api, type Bot, type InboxItem, type ReportReference, type TranscriptMessage } from "../api";
 import { InboxSummaryNotice } from "../components/InboxSummaryNotice";
 import { TaskEvidence } from "../components/TaskEvidence";
@@ -74,12 +74,17 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // navigation is one you cannot change your mind about, and this is
   // the manager's question — you should get to word it.
   const [params] = useSearchParams();
+  const location = useLocation();
+  const firstTask = location.state?.firstTask;
   const selectedWork = params.get("work");
   useEffect(() => {
     if (params.get("brief") === "1") {
       setDraft("Brief me. What is the team working on, what landed since I last asked, and what needs a decision from me?");
     }
   }, [params]);
+  useEffect(() => {
+    if (presentation && typeof firstTask === "string" && !draft.trim()) setDraft(firstTask);
+  }, [botId, firstTask, location.key]);
   const [settings, setSettings] = useState(false);
   const [visitedSettings, setVisitedSettings] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);

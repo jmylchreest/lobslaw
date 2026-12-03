@@ -14,17 +14,14 @@ import { date, hearthApi, inQuietHours, labels, reportChatPath, type Artifact, t
 import { Icon, type IconName } from "./Icon";
 import { ReportReading, readReportSections } from "./ReportReading";
 import { CatchUpCard } from "./CatchUpCard";
+import { HobPortrait, PortraitSlots, workshopPortraits } from "./HobPortrait";
 import "./workshop.css";
 
 interface Desk { state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void }
 const Context = createContext<Desk | null>(null);
 export const useDesk = () => useContext(Context)!;
 export function Badge({state}:{state:string}) {return <span className={`hb-badge ${state}`}>{labels[state]||state}</span>}
-export function Portrait({bot,state,size=45}:{bot:string;state?:string;size?:number}) {
-  const name = bot.split("-").at(-1);
-  const art = name==="fern" ? (state==="waiting"?"fern-waiting":state==="working"?"fern-working":"fern-avatar") : name==="pip" ? (state==="working"?"pip-working":state==="delivered"?"pip-asleep":"pip-avatar") : state==="working"?"hob-walking":state==="waiting"?"hob-listening":"hob-face";
-  return <img className={`hb-portrait ${state||""}`} src={`/hob/${art}.webp`} alt="" width={size} height={size}/>;
-}
+export const Portrait = HobPortrait;
 const renderHearthPortrait = (id: string, size: number, state?: "working" | "waiting") => <Portrait bot={id} size={size} state={state}/>;
 export const botName = (bots:Bot[], id:string) => bots.find(b=>b.id===id)?.display_name || id || "Hob";
 const personName = (name:string) => name.replace(/^user:/, "").replace(/^./, c=>c.toUpperCase());
@@ -90,7 +87,7 @@ export function Hearth(){
     {to:"/schedules",icon:"clock",label:"Schedules",mobile:""},
     {to:"/settings/delivery",icon:"settings",label:"Settings",mobile:"Settings"},
   ];
-  return <div className={`hb${mobileDetail?" hb-focused":""}${chat?" hb-chat-workspace":""}`}>
+  return <PortraitSlots.Provider value={workshopPortraits(bots)}><div className={`hb${mobileDetail?" hb-focused":""}${chat?" hb-chat-workspace":""}`}>
     <a className="hb-skip" href="#hearth-main">Skip to content</a>
     <header className="hb-top">
       <Link to="/" aria-label="Hob home"><img width="52" src="/hob/wordmark-hob.webp" alt="Hob"/></Link>
@@ -117,7 +114,7 @@ export function Hearth(){
       <Route path="/bots/new" element={<NewBot hearth group={team} onCreated={loadContext}/>}/><Route path="/bots/:botId" element={<Conversation ready={!!user} onChanged={loadContext}/>}/>
       <Route path="/approvals" element={<TaskApprovals/>}/><Route path="/approvals/:taskId" element={<TaskApprovals/>}/><Route path="/learned" element={<LearnedReviews/>}/>
       <Route path="*" element={<div className="hb-page"><h1>Nothing here</h1><Link to="/inbox">Back to Inbox</Link></div>}/>
-    </Routes></MascotPortrait.Provider></Context.Provider>}</main></div></div>;
+    </Routes></MascotPortrait.Provider></Context.Provider>}</main></div></div></PortraitSlots.Provider>;
 }
 
 function LegacyAssignment(){

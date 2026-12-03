@@ -157,6 +157,7 @@ func (s *BotService) Put(ctx context.Context, rec *lobslawv1.BotRecord, expected
 		Op:               lobslawv1.LogOp_LOG_OP_CLAIM,
 		Id:               rec.GetId(),
 		ExpectedRevision: &expectedRevision,
+		BotGroupLimit:    10,
 		Payload:          &lobslawv1.LogEntry_Bot{Bot: rec},
 	})
 	if err != nil {

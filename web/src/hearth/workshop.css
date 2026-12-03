@@ -149,6 +149,10 @@
 .hb-byline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--hb-muted); font-size: 12px; }
 .hb-byline a,.hb-related,.hb-page>a,.hb-card a:not(.hb-btn) { text-decoration: underline; text-underline-offset: 3px; color: var(--hb-moss); }
 .hb-portrait { display: block; flex: none; object-fit: contain; border-radius: 50%; background: var(--hb-deep); }
+.hb-starters { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 0 16px; }
+.hb-starters > button { display: grid; justify-items: start; gap: 3px; text-align: left; }
+.hb-starters > button small { color: var(--hb-muted); }
+.hb-starters > button[aria-pressed=true] { background: var(--hb-moss-light); border-color: var(--hb-moss); }
 .hb-portrait.working { animation: hb-float 1s ease-in-out 2; }
 .hb-portrait.delivered { animation: hb-float 2s ease-in-out 1; }
 @keyframes hb-float { 50% {transform:translateY(-2px)} }
