@@ -46,6 +46,7 @@ export interface ConversationPresentation {
   demo?: boolean;
   debug?: boolean;
   report?: { reference: ReportReference; label: ReactNode };
+  briefing?: (refresh: number, close: () => void, reload: () => void) => ReactNode;
 }
 
 export function BotRoom({ onChanged, conversationId, presentation }: { onChanged: () => void; conversationId?: string; presentation?: ConversationPresentation }) {
@@ -81,6 +82,11 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   }, [params]);
   const [settings, setSettings] = useState(false);
   const [visitedSettings, setVisitedSettings] = useState(false);
+  const [briefingOpen, setBriefingOpen] = useState(false);
+  const [briefingRefresh, setBriefingRefresh] = useState(0);
+  const briefingId = useId();
+  const briefingButton = useRef<HTMLButtonElement>(null);
+  const briefingPanel = useRef<HTMLDivElement>(null);
   const notify = useFeedback();
   const arrivals = useNewItems(work, botId);
   const threadPane = useRef<HTMLDivElement>(null);
@@ -141,13 +147,13 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // space left and land with its buttons below the fold, so the one
   // message that REQUIRES an action was the one you could not see.
   useEffect(() => {
-    if (settings || !follow.current && !ask || selectedWork && focusedWork.current !== selectedWork) return;
+    if (settings || briefingOpen && !ask || !follow.current && !ask || selectedWork && focusedWork.current !== selectedWork) return;
     // The reduced-motion rule in the stylesheet cannot reach this:
     // `behavior` is a JS argument, and an explicit "smooth" wins over
     // any `scroll-behavior` the CSS sets. Asked directly instead.
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     end.current?.scrollIntoView({ behavior: still ? "auto" : "smooth" });
-  }, [said, work, working, partial, ask, settings, selectedWork]);
+  }, [said, work, working, partial, ask, settings, selectedWork, briefingOpen]);
   useEffect(() => {
     if (!selectedWork) { focusedWork.current = null; return; }
     if (settings || focusedWork.current === selectedWork || !work?.some(item => item.id === selectedWork)) return;
@@ -160,6 +166,17 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   useEffect(() => {
     if (settings) threadPane.current?.scrollTo({ top: 0, behavior: "auto" });
   }, [settings]);
+  useEffect(() => {
+    if (!briefingOpen || settings) return;
+    briefingPanel.current?.focus({ preventScroll: true });
+    briefingPanel.current?.scrollIntoView({ block: "start" });
+  }, [briefingOpen, settings]);
+
+  const refreshBriefing = () => setBriefingRefresh(value => value + 1);
+  const closeBriefing = () => {
+    setBriefingOpen(false);
+    briefingButton.current?.focus();
+  };
 
   const send = (ids: string[] = [], files: MessageFile[] = []) => void sendMessage(botId, draft.trim(), bot?.display_name || botId, ids, files, presentation?.report?.reference);
 
@@ -196,7 +213,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
 
   return (
     <div className={`chat${presentation ? " hb-room" : ""}`} style={presentation ? undefined : botVars(bot.id)}>
-      <header className="room-head">
+      <header className={`room-head${presentation?.briefing ? " hb-room-head-briefing" : ""}`}>
         {portrait?.(bot.id, 38, ask ? "waiting" : busy || (work ?? []).some(item => item.status === "claimed") ? "working" : undefined) ?? <Mascot id={bot.id} size={30} dim={!bot.enabled} working={busy || (work ?? []).some((item) => item.status === "claimed")} />}
         <div className="grow">
           <div className="room-nm">
@@ -206,6 +223,13 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           </div>
           <div className="meta">{presentation?.demo ? "Scripted preview · no model connected" : bot.description || `bot:${bot.id}`}</div>
         </div>
+        {presentation?.briefing && <button ref={briefingButton} type="button" className="btn ghost sm hb-catch-up-toggle" aria-expanded={briefingOpen && !settings} aria-controls={briefingOpen ? briefingId : undefined} onClick={() => {
+          follow.current = false;
+          setSettings(false);
+          setBriefingOpen(true);
+          refreshBriefing();
+          if (briefingOpen && !settings) briefingPanel.current?.scrollIntoView({ block: "start" });
+        }}>Catch me up</button>}
         {sample && <button type="button" className="btn ghost sm" onClick={() => setDraft(sample)} disabled={busy || !!draft.trim()}>Try an example</button>}
         {!presentation?.demo && <button className="btn ghost sm" aria-expanded={settings} aria-controls="bot-settings" onClick={() => { setSettings((v) => !v); setVisitedSettings(true); }}>
           {settings ? "Close" : "Settings"}
@@ -237,7 +261,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           <Collapse open={!settings}>
             <div className="col gap-lg">
               {(!presentation || presentation.debug) && <BotHistory key={bot.id} botId={bot.id} />}
-              {thread.length === 0 && !working && (
+              {thread.length === 0 && !working && !briefingOpen && (
                 <div className="opening">
                   {portrait?.(bot.id, 78) ?? <Mascot id={bot.id} size={56} />}
                   <div className="nm">{presentation?.main ? `What can we take care of?` : name}</div>
@@ -250,6 +274,9 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                 : e.kind === "sent" ? <Handoff key={`s-${e.item.id}`} item={e.item} names={names} />
                 : e.kind === "exchange" ? <AgentExchangeCard key={`x-${e.item.id}`} item={e.item} reply={e.reply} viewer={bot.id} names={names} portrait={portrait} />
                 : <Work key={e.item.id} item={e.item} botId={bot.id} onChanged={reloadWork} arrived={arrivals.has(e.item.id)} presentation={presentation} />)}
+              {briefingOpen && !settings && presentation?.briefing && <div id={briefingId} ref={briefingPanel} tabIndex={-1} aria-label="Workshop catch-up" className="hb-catch-up-frame" onKeyDown={event => {
+                if (event.key === "Escape") { event.stopPropagation(); closeBriefing(); }
+              }}>{presentation.briefing(briefingRefresh, closeBriefing, refreshBriefing)}</div>}
               {ask && <Approval ask={ask} onAnswered={() => answered(botId)} />}
               {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} /><button className="btn ghost sm" onClick={() => {
                 const last = [...said].reverse().find((message) => message.from === "me");
