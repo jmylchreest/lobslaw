@@ -32,7 +32,8 @@ func TestStateProtocolPairs(t *testing.T) {
 		{1, PreviousStateProtocol, true},
 		{2, TeamsStateProtocol, true},
 		{3, EmbedOutboxStateProtocol, true},
-		{4, ClusterProtocol, true},
+		{4, WatchStateProtocol, true},
+		{5, ClusterProtocol, true},
 		{3, ClusterProtocol, false},
 		{4, EmbedOutboxStateProtocol, false},
 		{5, "", false},
@@ -42,8 +43,8 @@ func TestStateProtocolPairs(t *testing.T) {
 			t.Errorf("CompatibleState(%d, %q) = %v", test.version, test.protocol, got)
 		}
 	}
-	if StateVersion != 4 || ClusterProtocol != "lobslaw-data-v4-watch" {
-		t.Fatalf("contract 4 is %d/%q", StateVersion, ClusterProtocol)
+	if StateVersion != 5 || ClusterProtocol != "lobslaw-data-v5-bot-capacity" {
+		t.Fatalf("contract 5 is %d/%q", StateVersion, ClusterProtocol)
 	}
 }
 

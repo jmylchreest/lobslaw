@@ -13,7 +13,7 @@ export function NewBot({ group, onCreated, hearth = false }: { group?: Group; on
   const nav = useNavigate();
   const [f, setF] = useState({ id: "", display_name: "", description: "", instructions: "" });
   const [busy, setBusy] = useState(false);
-const [starter, setStarter] = useState<(typeof hobStarters)[number]>();
+  const [starter, setStarter] = useState<(typeof hobStarters)[number]>();
   const [editing, setEditing] = useState(!hearth);
   const available = useLoad(() => hearth ? api.tools() : Promise.resolve([]), [hearth]);
   const suggested = starter?.tools.filter(name => available.data?.some(tool => tool.name === name));
@@ -85,7 +85,8 @@ const [starter, setStarter] = useState<(typeof hobStarters)[number]>();
         </div>
         {starter && <div className="field">
           <strong>Suggested tools</strong><span>{starter.tools.join(", ")}</span>
-          <p className="hint">{available.loading ? "Checking this node’s tools…" : suggested?.length ? `Available here: ${suggested.join(", ")}.` : "Connect a suggested tool before creating this starter."}</p>
+          <p className="hint">{available.loading ? "Checking this node’s tools…" : available.error ? "Could not load this node’s tools." : suggested?.length ? `Available here: ${suggested.join(", ")}.` : "Connect a suggested tool before creating this starter."}</p>
+          {available.error && <button type="button" className="hb-btn" onClick={() => void available.reload()}>Retry tools</button>}
           <strong>First task</strong><span>{starter.first}</span>
         </div>}
 

@@ -266,6 +266,54 @@ try {
   await button("Catch me up").click();
   await briefing.getByText(/Checked at/).waitFor();
   assert.equal(await pipReport.count(), 0, "a report from Hollow Lane was shown in another workshop");
+
+  // Exercise the NewBot component against controlled tool discovery and
+  // creation results. Its suggested first task must remain an unsent draft.
+  const catalog = await browser.newPage({ serviceWorkers: "block" });
+  catalog.on("pageerror", e => errors.push(e.message));
+  let created;
+  let toolUnavailable = true;
+  let sentTurns = 0;
+  await catalog.route("**/v1/tools", route => toolUnavailable
+    ? route.fulfill({ status: 503, json: { error: "tools offline" } })
+    : route.fulfill({ json: { tools: [{ name: "web_search" }] } }));
+  await catalog.route("**/v1/bots", async route => {
+    if (route.request().method() === "POST") {
+      created = { ...route.request().postDataJSON(), enabled: true, revision: "1" };
+      return route.fulfill({ json: created });
+    }
+    const response = await route.fetch();
+    const payload = await response.json();
+    await route.fulfill({ response, json: { bots: created ? [...payload.bots, created] : payload.bots } });
+  });
+  await catalog.route("**/v1/bots/researcher", route => route.fulfill({ json: created }));
+  await catalog.route("**/v1/chat-turns**", route => {
+    if (route.request().method() === "POST") sentTurns++;
+    return route.continue();
+  });
+  await catalog.goto(origin + "/bots/new");
+  await catalog.getByRole("button", { name: "Choose Researcher" }).click();
+  await catalog.getByRole("heading", { name: "Make Researcher yours" }).waitFor();
+  assert.equal(await catalog.getByLabel("Display name").inputValue(), "Researcher");
+  await catalog.getByText("Could not load this node’s tools.").waitFor();
+  assert.ok(await catalog.getByRole("button", { name: "Create agent" }).isDisabled());
+  await catalog.getByRole("button", { name: /Back to catalog/ }).click();
+  await catalog.getByRole("button", { name: "Make your own", exact: true }).click();
+  assert.equal(await catalog.getByLabel("Display name").inputValue(), "");
+  assert.equal(await catalog.getByLabel("Instructions", { exact: true }).inputValue(), "");
+  await catalog.getByRole("button", { name: /Back to catalog/ }).click();
+  await catalog.getByRole("button", { name: "Choose Researcher" }).click();
+  toolUnavailable = false;
+  await catalog.getByRole("button", { name: "Retry tools" }).click();
+  await catalog.getByText("Available here: web_search.", { exact: true }).waitFor();
+  await catalog.getByRole("button", { name: "Create agent" }).click();
+  await catalog.waitForURL(origin + "/bots/researcher");
+  await catalog.getByRole("heading", { name: "Researcher", exact: true }).waitFor();
+  const firstTask = await catalog.getByRole("textbox", { name: "Message", exact: true }).inputValue({ timeout: 8000 });
+  assert.match(firstTask, /^Research a topic I give you\./);
+  assert.deepEqual(created.tools, ["web_search"]);
+  assert.equal(sentTurns, 0);
+  await catalog.close();
   assert.deepEqual(errors, []);
   console.log("Hob workspace: live clock replies, no unrelated handoffs, main and specialist chat, optional attachment, reload, catch-up, approvals, files, sharing and recurring work passed.");
 } finally {

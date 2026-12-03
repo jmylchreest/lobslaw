@@ -9,7 +9,17 @@ import (
 )
 
 func TestWorkshopCapacityRejectsEleventhRefundsDeletedSlot(t *testing.T) {
-	svc := newTestBots(t)
+	stack := newTestServiceStack(t)
+	for target := contractTeams; target <= contractBotCapacity; target++ {
+		state, err := stack.store.ContractState()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state.Active < target {
+			activateOutboxServiceContract(t, stack, target)
+		}
+	}
+	svc := NewBotService(stack.raft, stack.store)
 	ctx := t.Context()
 	create := func(id, group string) error {
 		_, err := svc.Put(ctx, &pb.BotRecord{Id: id, Owner: "user:alice", GroupId: group, Enabled: true}, 0)
