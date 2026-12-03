@@ -229,6 +229,8 @@ func (s *SelfTaughtStore) Mode() SelfLearningMode { return s.mode }
 // the name slightly gets a second artefact, and nothing downstream has
 // any basis for reconciling them.
 type ProposeIntent struct {
+	// RequireReview keeps an explicitly saved draft inactive even in auto mode.
+	RequireReview bool
 	// Refines names the artefact this improves. The named artefact
 	// keeps working; the change lands as a pending revision.
 	Refines string
@@ -265,6 +267,9 @@ func (s *SelfTaughtStore) Propose(ctx context.Context, rec *lobslawv1.SelfTaught
 		return nil, errors.New("self-taught: kind is required")
 	}
 	if intent.Refines != "" {
+		if intent.RequireReview {
+			return nil, ErrSimilarExists
+		}
 		return s.refine(ctx, rec, intent)
 	}
 
@@ -277,6 +282,9 @@ func (s *SelfTaughtStore) Propose(ctx context.Context, rec *lobslawv1.SelfTaught
 	// proposer noticed, so it is routed as one rather than silently
 	// overwriting a working artefact.
 	if _, err := s.Get(out.Id); err == nil {
+		if intent.RequireReview {
+			return nil, ErrSimilarExists
+		}
 		intent.Refines = out.Id
 		if intent.Rationale == "" {
 			intent.Rationale = defaultRefineRationale
@@ -292,7 +300,7 @@ func (s *SelfTaughtStore) Propose(ctx context.Context, rec *lobslawv1.SelfTaught
 	}
 
 	out.State = lobslawv1.SelfTaughtState_SELF_TAUGHT_STATE_PROPOSED
-	if s.mode == SelfLearningAuto {
+	if s.mode == SelfLearningAuto && !intent.RequireReview {
 		out.State = lobslawv1.SelfTaughtState_SELF_TAUGHT_STATE_ACTIVE
 	}
 	now := timestamppb.Now()

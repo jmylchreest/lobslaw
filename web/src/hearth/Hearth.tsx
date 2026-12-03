@@ -14,6 +14,7 @@ import { date, hearthApi, inQuietHours, labels, reportChatPath, type Artifact, t
 import { Icon, type IconName } from "./Icon";
 import { ReportReading, readReportSections } from "./ReportReading";
 import { CatchUpCard } from "./CatchUpCard";
+import { TeachOnce } from "./TeachOnce";
 import "./workshop.css";
 
 interface Desk { state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void }
@@ -291,6 +292,7 @@ function JobDetail(){
         {j.state==="waiting"&&(state.demo?<div className="hb-job-permission"><h3>May I open the sample source?</h3><p className="hb-source-name">Sample notebook</p><p>Access is for this read and this job only.</p><div className="hb-actions"><Button tone="primary" onClick={()=>act("approve")}>Approve once</Button><Button onClick={()=>act("deny")}>Deny</Button></div></div>:j.task?<div className="hb-job-permission"><h3>{name} is waiting for a decision.</h3><Link className="hb-btn primary" to={`/approvals/${j.task}`}>Review exact operation <Icon name="arrow" size={15}/></Link></div>:null)}
         {j.state==="uncertain"&&j.task&&<Link to={`/approvals/${j.task}`}>Inspect task recovery →</Link>}
         <div className="hb-actions">{j.delivery&&<Link className="hb-btn primary" to={`/inbox/${j.delivery}`}>Read delivery →</Link>}{["working","queued","admitted","waiting"].includes(j.state)&&<Button onClick={()=>{if(window.confirm("Stop this job? Work already performed cannot be undone."))act("cancel")}}>Stop job</Button>}{["failed","cancelled","denied"].includes(j.state)&&<Button onClick={()=>act("retry")}>Start again</Button>}{!state.demo&&<Link className="hb-btn" to={`/bots/${j.bot}`}>Message {name}</Link>}</div>
+        {j.state==="delivered"&&<TeachOnce key={j.id} job={j} skillAvailable={!!state.canSaveSkill}/>}
       </article></div>
   </div>;
 }
