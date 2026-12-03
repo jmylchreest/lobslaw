@@ -30,6 +30,8 @@ Set `CHROME_BIN` to use an already installed Chromium or Chrome. CI builds the b
 
 **Today’s brief** in the main chat shows today’s agenda and recent workshop Inbox changes as soon as you open Hob. Connect [Google Calendar](../docs/docs/features/google-calendar.md) and select calendars for the agenda view to populate the calendar section. Times use the workshop timezone. Source links open the event or work record, and the brief offers a next step when one is available.
 
+Dismiss the brief with **×**. It stays hidden in this browser for this workshop until you turn on **Show Today’s brief in chat** in Settings.
+
 An authenticated node with local compute, active teams, and replicated memory can opt in to the Hearth:
 
 ```toml

@@ -70,7 +70,7 @@ export function MonitorForm(){
 }
 
 export function Settings(){
-  const { state,user,bots,team,mutate,setMessage,debug,setDebug }=useDesk();const [prefs,setPrefs]=useState<Prefs>(state.prefs);
+  const { state,user,bots,team,mutate,setMessage,debug,setDebug,showDailyBrief,setShowDailyBrief }=useDesk();const [prefs,setPrefs]=useState<Prefs>(state.prefs);
   const change=(key:keyof Prefs,value:string|boolean)=>setPrefs(p=>({...p,[key]:value}));
   const save=(e:FormEvent)=>{e.preventDefault();void mutate("settings",prefs).then(()=>setMessage("Preferences saved.")).catch(e=>setMessage(e.message))};
   const switchTo=(as:string)=>void request(`/v1/sample-account?as=${as}`,{method:"POST"}).then(()=>window.location.reload()).catch(e=>setMessage(e.message));
@@ -78,6 +78,7 @@ export function Settings(){
   return <div className="hb-page hb-delivery-settings">
     <nav className="hb-breadcrumb" aria-label="Breadcrumb"><Link to="/inbox"><Icon name="back" size={16}/> Inbox</Link><span>/</span><span>Delivery settings</span></nav>
     <h1>Settings</h1><p>Choose how Hob delivers reminders and what appears in chat.</p>
+    <label className="hb-check hb-debug-toggle"><input type="checkbox" checked={showDailyBrief} onChange={e=>setShowDailyBrief(e.target.checked)}/> Show Today’s brief in chat</label>
     <label className="hb-check hb-debug-toggle"><input type="checkbox" checked={debug} onChange={e=>setDebug(e.target.checked)}/> Show tool activity and debug details in chat</label>
     <div className="hb-settings-spread"><div>
       <form className="hb-settings-form" onSubmit={save}>

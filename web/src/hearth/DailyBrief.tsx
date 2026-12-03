@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "../api";
 import { useLoad } from "../components/ui";
@@ -6,6 +7,23 @@ import { Icon } from "./Icon";
 
 type DailyEvent = { title: string; start: string; allDay: boolean; calendar: string; link?: string };
 type Agenda = { events: DailyEvent[]; complete: boolean; warning?: string; timezone: string };
+
+export function useDailyBriefVisibility(user: string, team?: string) {
+  const key = `hob-daily-brief:${JSON.stringify([user, team ?? ""])}`;
+  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
+  const stored = useMemo(() => {
+    try { return localStorage.getItem(key) !== "hidden"; }
+    catch { return true; }
+  }, [key]);
+  const setVisible = (value: boolean) => {
+    setOverrides(current => ({ ...current, [key]: value }));
+    try {
+      if (value) localStorage.removeItem(key);
+      else localStorage.setItem(key, "hidden");
+    } catch { /* keep the preference for the current session */ }
+  };
+  return [overrides[key] ?? stored, setVisible] as const;
+}
 
 export function recentInbox(state: Snapshot, team: string | undefined, now: number) {
   const belongs = (record: { team: string }) => !team || record.team === team;
@@ -17,7 +35,7 @@ export function recentInbox(state: Snapshot, team: string | undefined, now: numb
   return { deliveries, waiting };
 }
 
-export function DailyBrief({ state, team }: { state: Snapshot; team?: string }) {
+export function DailyBrief({ state, team, onDismiss }: { state: Snapshot; team?: string; onDismiss: () => void }) {
   const zone = state.prefs.timezone || "UTC";
   const { data, loading, error, reload } = useLoad(() => hearthApi.get<Agenda>(`daily-agenda?timezone=${encodeURIComponent(zone)}`), [zone]);
   const now = Date.now();
@@ -25,7 +43,9 @@ export function DailyBrief({ state, team }: { state: Snapshot; team?: string }) 
   const events = data?.events ?? [];
   const upcoming = events.find(event => !event.allDay && Date.parse(event.start) >= now);
   const count = deliveries.length + waiting.length;
-  return <details className="hb-daily-brief">
+  return <section className="hb-daily-brief">
+    <button type="button" className="hb-icon-btn hb-daily-brief-dismiss" onClick={onDismiss} aria-label="Dismiss brief" title="Dismiss brief (restore in Settings)">×</button>
+    <details>
     <summary><Icon name="book" size={18}/><strong>Today’s brief</strong><small>{count} inbox {count === 1 ? "item" : "items"}{data ? ` · ${events.length} calendar ${events.length === 1 ? "event" : "events"}` : ""}</small></summary>
     <div className="hb-daily-brief-grid">
       <section aria-label="Today’s calendar"><h2>Calendar today</h2>
@@ -52,5 +72,6 @@ export function DailyBrief({ state, team }: { state: Snapshot; team?: string }) 
         : deliveries[0] ? <Link to={`/inbox/${encodeURIComponent(deliveries[0].id)}`}>Next step: Read {deliveries[0].title}</Link> : null}
       <button className="hb-text-btn" type="button" onClick={() => void reload()} disabled={loading}>Refresh calendar</button>
     </div>
-  </details>;
+    </details>
+  </section>;
 }

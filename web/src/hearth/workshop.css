@@ -558,10 +558,11 @@
 .hb-catch-up-section a { width: fit-content; display: inline-flex; align-items: center; gap: 4px; color: var(--hb-moss); font-weight: 650; }
 .hb-catch-up-section a:hover { text-decoration: underline; }
 .hb-catch-up-section > button { justify-self: start; }
-.hb-daily-brief { flex: none; padding: 0 clamp(10px,3vw,38px); background: var(--hb-ground); border-bottom: 1px solid var(--hb-rule); max-height: 36dvh; overflow-y: auto; color: var(--hb-ink); font-size: 13px; }
-.hb-daily-brief summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 39px; padding-block: 5px; cursor: pointer; }
+.hb-daily-brief { position: relative; flex: none; padding: 0 clamp(10px,3vw,38px); background: var(--hb-ground); border-bottom: 1px solid var(--hb-rule); max-height: 36dvh; overflow-y: auto; color: var(--hb-ink); font-size: 13px; }
+.hb-daily-brief summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 44px; padding: 5px 50px 5px 0; cursor: pointer; }
+.hb .hb-daily-brief-dismiss { position: absolute; inset-block-start: 0; inset-inline-end: clamp(10px,3vw,38px); width: 44px; height: 44px; font-size: 20px; }
 .hb-daily-brief summary::after { content: "+"; margin-left: auto; color: var(--hb-moss); }
-.hb-daily-brief[open] summary::after { content: "−"; }
+.hb-daily-brief details[open] summary::after { content: "−"; }
 .hb-daily-brief summary small,.hb-daily-brief section small { color: var(--hb-muted); }
 .hb-daily-brief-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,245px),1fr)); gap: 10px; }
 .hb-daily-brief-grid section { min-width: 0; padding: 8px 10px; background: var(--hb-card); border-radius: 8px; overflow-wrap: anywhere; }
