@@ -82,7 +82,8 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 		return nil
 	}
 	return hearth.OpenReplicated(filepath.Join(n.cfg.DataDir, "hearth"), hearth.Options{
-		Validate: validate, ShareAccount: enrolled, AllowedHosts: n.cfg.UIWeb.HearthMonitorHosts, MonitorWrites: n.cfg.UIWeb.HearthMonitorWrites,
+		ProposeSkill: n.hearthSkillProposer(),
+		Validate:     validate, ShareAccount: enrolled, AllowedHosts: n.cfg.UIWeb.HearthMonitorHosts, MonitorWrites: n.cfg.UIWeb.HearthMonitorWrites,
 		FormReads: n.cfg.UIWeb.HearthMonitorFormReads, FormWrites: n.cfg.UIWeb.HearthMonitorFormWrites,
 		MonitorHTTP: egress.For("gateway/hearth-monitor").HTTPClient(),
 		AuthorizeFix: func(ctx context.Context, owner string, m hearth.Monitor) error {

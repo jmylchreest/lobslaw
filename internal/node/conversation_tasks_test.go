@@ -101,3 +101,26 @@ func TestInterruptedTaskIsNotReportedCompleted(t *testing.T) {
 		t.Fatal("task lost evidence or made an unnecessary summary call")
 	}
 }
+
+func TestPrivateBotChatTaskPersistsOriginAndInboxLink(t *testing.T) {
+	provider := compute.NewMockProvider(compute.MockResponse{Content: "Draft ready."})
+	calls, forbidden := 0, 0
+	n, _ := bootTeamTaskNode(t, auditTaskConfig(t), provider, &calls, &forbidden)
+	ctx := t.Context()
+	if _, err := n.botSvc.Put(ctx, &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	const origin = "private-bot-chat-turn"
+	task, err := n.startBotChatTask(ctx, turn.Request{BotID: "worker", Channel: "bot", ChannelID: "worker", TurnID: origin, Claims: &types.Claims{UserID: "alice"}, Message: "Draft the report."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := n.inboxSvc.List(ctx, "worker", memory.InboxFilter{})
+	if err != nil || len(items) != 1 {
+		t.Fatalf("expected one persisted inbox item: %v, %v", items, err)
+	}
+	item := items[0]
+	if item.Sender != "operator" || item.Kind != pb.InboxKind_INBOX_KIND_TASK || item.OriginTurnId != origin || item.TaskId == "" || item.TaskId != task.Id || task.TurnId != origin {
+		t.Fatalf("incorrect inbox linkage: item=%v task=%v", item, task)
+	}
+}

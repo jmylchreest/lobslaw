@@ -150,6 +150,7 @@ func newWorkspace() *workspace {
 }
 
 type Options struct {
+	ProposeSkill  func(context.Context, string, string, string) (string, error)
 	Validate      func(context.Context, string, JobInput) error
 	Submit        func(context.Context, string, Job) error
 	Read          func(context.Context, string, Job) (Outcome, error)

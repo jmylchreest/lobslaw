@@ -128,6 +128,15 @@ func (t Identity) IsBot() bool {
 	return t.BotID != ""
 }
 
+// BotChatTurnID ties work to a private bot conversation without accepting a
+// model-supplied correlation ID or linking scheduler or shared channel turns.
+func (t Identity) BotChatTurnID() string {
+	if t.IsBot() && !t.Shared && t.Channel == "bot" && t.ChannelID == t.BotID {
+		return t.TurnID
+	}
+	return ""
+}
+
 // SessionKey is the conversation this turn is in, as the session store
 // addresses it. Zero when the turn has no channel origin.
 func (t Identity) SessionKey() SessionKey {
