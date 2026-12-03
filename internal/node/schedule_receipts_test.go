@@ -5,12 +5,17 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/console"
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/ids"
+	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 func TestChatScheduleReceiptsReflectCommittedChanges(t *testing.T) {
@@ -46,8 +51,33 @@ func TestChatScheduleReceiptsReflectCommittedChanges(t *testing.T) {
 	if err := a.CancelChatCommitment(ctx, "user:bob", "fern", once.ID); !errors.Is(err, console.ErrForbidden) {
 		t.Fatalf("another owner cancelled a reminder: %v", err)
 	}
+	setClaimExpiry := func(expiry time.Time) {
+		t.Helper()
+		raw, err := n.store.Get(memory.BucketCommitments, once.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var c pb.AgentCommitment
+		if err := proto.Unmarshal(raw, &c); err != nil {
+			t.Fatal(err)
+		}
+		prior := c.ClaimedBy
+		c.ClaimedBy, c.ClaimExpiresAt = "crashed-worker", timestamppb.New(expiry)
+		raw, err = proto.Marshal(&pb.LogEntry{Op: pb.LogOp_LOG_OP_CLAIM, Id: c.Id, ExpectedRevision: &c.Revision, ExpectedClaimer: prior, Payload: &pb.LogEntry_Commitment{Commitment: &c}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result, err := n.raft.ApplyOrForward(ctx, raw, 5*time.Second); err != nil || result != nil {
+			t.Fatalf("seed claim: %v, %v", result, err)
+		}
+	}
+	setClaimExpiry(now.Add(time.Hour))
+	if err := a.CancelChatCommitment(ctx, "user:alice", "fern", once.ID); !errors.Is(err, console.ErrConflict) {
+		t.Fatalf("live dispatch should not be cancellable: %v", err)
+	}
+	setClaimExpiry(now.Add(-time.Hour))
 	if err := a.CancelChatCommitment(ctx, "user:alice", "fern", once.ID); err != nil {
-		t.Fatal(err)
+		t.Fatalf("expired dispatch should be cancellable: %v", err)
 	}
 	if err := a.SetRoutineEnabled(ctx, "user:alice", "fern", recurring.ID, false); err != nil {
 		t.Fatal(err)

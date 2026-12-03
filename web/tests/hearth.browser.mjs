@@ -271,6 +271,23 @@ try {
   // writes and ownership are exercised by the Go integration test.
   const receiptPage = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: "block", timezoneId: "UTC" });
   receiptPage.on("pageerror", e => errors.push(e.message));
+  const transcriptEnd = new Date(Date.now() - 10_000).toISOString();
+  const savedRequest = "Set a stretch reminder and a weekly review.";
+  const savedReply = "The reminder and routine are saved.";
+  const laterRequest = "Now show me the workshop files.";
+  await receiptPage.route("**/v1/bots/bracken/sessions", route => route.fulfill({ json: {
+    sessions: [{ id: "bot:bracken", updated_at: transcriptEnd }],
+  } }));
+  await receiptPage.route(/\/v1\/sessions\/bot(?:%3A|:)bracken\?chat=1$/i, route => route.fulfill({ json: {
+    messages: [
+      { seq: "1", role: "user", content: savedRequest, turn_id: "saved-turn" },
+      { seq: "2", role: "assistant", content: savedReply, turn_id: "saved-turn" },
+      { seq: "3", role: "user", content: laterRequest, turn_id: "later-turn" },
+      { seq: "4", role: "assistant", content: "The files are ready to review.", turn_id: "later-turn" },
+    ],
+  } }));
+  // The records look newer than the entire transcript. Only the durable
+  // turn association can put them before the later exchange.
   const receipts = [
     { id: "reminder", kind: "once", status: "pending", turn_id: "saved-turn", title: "Time to stretch", created_at: new Date().toISOString(), due_at: new Date(Date.now() + 60_000).toISOString() },
     { id: "routine", kind: "recurring", status: "scheduled", turn_id: "saved-turn", title: "Weekly review", created_at: new Date().toISOString(), next_run: new Date(Date.now() + 300_000).toISOString(), schedule: "CRON_TZ=UTC */5 * * * *" },
@@ -290,15 +307,29 @@ try {
   await receiptPage.goto(origin);
   const once = receiptPage.getByRole("article", { name: "One-time reminder receipt", exact: true });
   const routine = receiptPage.getByRole("article", { name: "Recurring routine receipt", exact: true });
+  async function assertReceiptOrder() {
+    const timeline = receiptPage.getByText(savedRequest, { exact: true })
+      .or(receiptPage.getByText(savedReply, { exact: true }))
+      .or(once).or(routine).or(receiptPage.getByText(laterRequest, { exact: true }));
+    await timeline.last().waitFor();
+    await receiptPage.getByText(laterRequest, { exact: true }).waitFor();
+    const order = await timeline.evaluateAll(els => els.map(el => el.getAttribute("aria-label") || el.textContent.trim()));
+    assert.equal(order.length, 5);
+    assert.deepEqual(order.slice(0, 2), [savedRequest, savedReply]);
+    assert.deepEqual(new Set(order.slice(2, 4)), new Set(["One-time reminder receipt", "Recurring routine receipt"]));
+    assert.equal(order[4], laterRequest);
+  }
   await once.getByText("Once", { exact: true }).waitFor();
   assert.equal(await once.locator("time").getAttribute("datetime"), receipts[0].due_at);
   await routine.getByText("Every 5 minutes (UTC)", { exact: true }).waitFor();
   assert.equal(await routine.locator("time").getAttribute("datetime"), receipts[1].next_run);
+  await assertReceiptOrder();
   await once.getByRole("button", { name: "Cancel: Time to stretch" }).click();
   await routine.getByRole("button", { name: "Pause: Weekly review" }).click();
   await receiptPage.reload();
   await once.getByText("Cancelled", { exact: true }).waitFor();
   await routine.getByText("Paused", { exact: true }).waitFor();
+  await assertReceiptOrder();
   assert.equal(await routine.locator("time").count(), 0);
   assert.ok(await routine.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
   await receiptPage.close();

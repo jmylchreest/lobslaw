@@ -67,6 +67,9 @@ func (f *FSM) applyArchiveBatch(batch *lobslawv1.ArchiveBatch) error {
 }
 
 func putArchiveValue(tx *bolt.Tx, store *Store, bucket, key string, raw []byte) error {
+	if err := store.updateChatSchedule(tx, bucket, key, raw); err != nil {
+		return err
+	}
 	if err := store.updateEmbedOutbox(tx, bucket, key, raw); err != nil {
 		return err
 	}
@@ -133,6 +136,9 @@ func (f *FSM) applyArchiveMutation(tx *bolt.Tx, mutation *lobslawv1.ArchiveMutat
 		}
 	}
 	if mutation.Delete {
+		if err := f.store.updateChatSchedule(tx, kind.bucket, mutation.Id, nil); err != nil {
+			return "", err
+		}
 		if kind.bucket == BucketBotInbox {
 			if err := f.store.updateInboxActivity(tx, mutation.Id, nil); err != nil {
 				return "", err

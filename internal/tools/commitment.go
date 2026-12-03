@@ -25,7 +25,7 @@ import (
 // commitments created via this builtin dispatch through the same
 // runCommitmentAsAgentTurn handler operator-defined commitments
 // use. Single source of truth, single handler.
-const CommitmentHandlerRef = "agent:turn"
+const CommitmentHandlerRef = turn.AgentTurnHandlerRef
 
 // CommitmentConfig wires the commitment_create / list / cancel
 // builtins. Same Store + Raft pattern as schedule_*.
@@ -360,7 +360,7 @@ func cancelOwnedCommitment(ctx context.Context, store *memory.Store, raft memory
 			if c.Params["requested_by"] != requesterLabel(caller) {
 				return errNoPendingCommitment
 			}
-			raw, err := memory.CommitmentCancellation(c)
+			raw, err := memory.CommitmentCancellation(c, time.Now())
 			if err != nil {
 				return err
 			}
