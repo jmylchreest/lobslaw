@@ -210,15 +210,11 @@ func TestMemoryCountIsPerConversation(t *testing.T) {
 
 func TestHobConversationReviewsCorrectionsWithoutPersonalMemory(t *testing.T) {
 	t.Parallel()
-	f, _, provider := newFork(t, ReviewConfig{MemoryTurnInterval: 2})
+	f, _, provider := newFork(t, ReviewConfig{SkillToolIterations: -1, MemoryTurnInterval: 2})
 	req := aTurn()
 	req.Channel, req.ChannelID, req.BotID = "bot", "researcher", "researcher"
-	messages := []Message{{Role: "user", Content: "In every briefing, give links before the commentary."}}
-	f.Consider(t.Context(), req, messages, 0)
-	if got := len(provider.seen()); got != 0 {
-		t.Fatalf("review ran before the conversation interval: %d", got)
-	}
-	f.Consider(t.Context(), req, messages, 0)
+	f.Consider(t.Context(), req, []Message{{Role: "user", Content: "Prepare a briefing."}}, defaultSkillToolIterations)
+	f.Consider(t.Context(), req, []Message{{Role: "user", Content: "In every briefing, give links before the commentary."}}, 0)
 	stopTestReview(t, f)
 	seen := provider.seen()
 	if len(seen) != 1 || !strings.Contains(seen[0].Messages[0].Content, "not personal memory") || !strings.Contains(seen[0].Messages[1].Content, "links before the commentary") {

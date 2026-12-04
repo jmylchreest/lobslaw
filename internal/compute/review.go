@@ -173,7 +173,7 @@ func (f *ReviewFork) shouldReview(req ProcessMessageRequest, toolCalls int) revi
 	if n := f.skillThreshold(); n > 0 && toolCalls >= n {
 		out.skills = true
 	}
-	if n := f.memoryThreshold(); n > 0 && req.ChannelID != "" && (req.BotID == "" || f.skillThreshold() > 0) {
+	if n := f.memoryThreshold(); n > 0 && req.ChannelID != "" {
 		key := reviewConversation{ownerOf(req), req.Channel, req.ChannelID}
 		f.mu.Lock()
 		f.turns[key]++
