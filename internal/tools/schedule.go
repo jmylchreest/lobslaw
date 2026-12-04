@@ -197,6 +197,7 @@ func newScheduleCreateHandler(raft memoryRaftApplier) compute.BuiltinFunc {
 			roles, _ := json.Marshal(caller.Roles)
 			task.Params["roles"] = string(roles)
 		}
+		stampChatSchedule(task.Params, caller)
 		entry := &lobslawv1.LogEntry{
 			Op: lobslawv1.LogOp_LOG_OP_PUT,
 			Id: id,
@@ -208,7 +209,11 @@ func newScheduleCreateHandler(raft memoryRaftApplier) compute.BuiltinFunc {
 		if err != nil {
 			return nil, 1, fmt.Errorf("schedule_create: marshal: %w", err)
 		}
-		if _, err := raft.Apply(data, writeApplyTimeout); err != nil {
+		result, err := raft.Apply(data, writeApplyTimeout)
+		if err == nil {
+			err, _ = result.(error)
+		}
+		if err != nil {
 			return nil, 1, fmt.Errorf("schedule_create: raft apply: %w", err)
 		}
 		out, _ := json.Marshal(map[string]any{

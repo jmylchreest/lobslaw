@@ -54,15 +54,17 @@ and recovery validate ciphertext before publication.
 
 Rolling-capable binaries retain the replicated active contract during binary
 rollout. The readable state/protocol pairs are 1 / `lobslaw-data-v1-main`,
-2 / `lobslaw-data-v2-teams`, 3 / `lobslaw-data-v3-embed-outbox` and
-4 / `lobslaw-data-v4-watch`. The ordered migration registry is 0 → 1 → 2 → 3 → 4,
+2 / `lobslaw-data-v2-teams`, 3 / `lobslaw-data-v3-embed-outbox`,
+4 / `lobslaw-data-v4-watch`, and 5 / `lobslaw-data-v5-bot-capacity`.
+The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5,
 but opening or migrating a contract-2 directory does not activate 3. Only an
 already-contract-3 historical directory takes that migration step. Online
 activation creates the outbox and commits its one-shot backfill with the contract
 and watermark; see [ROLLING_UPGRADES.md](ROLLING_UPGRADES.md). The 3 → 4 step adds
 no bucket and only records the format; nothing infers contract 4 from an
 unversioned directory, so opening or migrating a contract-3 directory leaves it on
-3 until the cluster activates 4.
+3 until the cluster activates 4. The 4 → 5 step also adds no bucket;
+contract 5 enables the bot group capacity check on new Raft writes.
 
 Historical Raft profiles are fixture-backed:
 

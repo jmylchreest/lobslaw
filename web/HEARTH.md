@@ -28,6 +28,10 @@ Set `CHROME_BIN` to use an already installed Chromium or Chrome. CI builds the b
 
 ## Enable on a node
 
+In a live Hob chat, a saved reminder shows **Once**, its due time, and **Cancel**. A recurring routine shows its cadence, next run, and **Pause**. The receipts stay beside the chat request when you reload.
+
+![Bracken’s chat with a one-time stretch reminder and a recurring weekday workshop brief.](../docs/static/img/hob/schedule-receipts.png)
+
 **Today’s brief** in the main chat shows today’s agenda and recent workshop Inbox changes as soon as you open Hob. Connect [Google Calendar](../docs/docs/features/google-calendar.md) and select calendars for the agenda view to populate the calendar section. Times use the workshop timezone. Source links open the event or work record, and the brief offers a next step when one is available.
 
 Dismiss the brief with **×**. It stays hidden in this browser for this workshop until you turn on **Show Today’s brief in chat** in Settings.

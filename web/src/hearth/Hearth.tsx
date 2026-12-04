@@ -14,6 +14,9 @@ import { date, hearthApi, inQuietHours, labels, reportChatPath, type Artifact, t
 import { Icon, type IconName } from "./Icon";
 import { ReportReading, readReportSections } from "./ReportReading";
 import { CatchUpCard } from "./CatchUpCard";
+import { HobPortrait, PortraitSlots, workshopPortraits } from "./HobPortrait";
+import { ScheduleReceiptCard, useScheduleReceipts } from "./ScheduleReceiptCard";
+import type { ConversationPresentation } from "../routes/BotRoom";
 import { DailyBrief, useDailyBriefVisibility } from "./DailyBrief";
 import { TeachOnce } from "./TeachOnce";
 import "./workshop.css";
@@ -22,11 +25,7 @@ interface Desk { state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()
 const Context = createContext<Desk | null>(null);
 export const useDesk = () => useContext(Context)!;
 export function Badge({state}:{state:string}) {return <span className={`hb-badge ${state}`}>{labels[state]||state}</span>}
-export function Portrait({bot,state,size=45}:{bot:string;state?:string;size?:number}) {
-  const name = bot.split("-").at(-1);
-  const art = name==="fern" ? (state==="waiting"?"fern-waiting":state==="working"?"fern-working":"fern-avatar") : name==="pip" ? (state==="working"?"pip-working":state==="delivered"?"pip-asleep":"pip-avatar") : state==="working"?"hob-walking":state==="waiting"?"hob-listening":"hob-face";
-  return <img className={`hb-portrait ${state||""}`} src={`/hob/${art}.webp`} alt="" width={size} height={size}/>;
-}
+export const Portrait = HobPortrait;
 const renderHearthPortrait = (id: string, size: number, state?: "working" | "waiting") => <Portrait bot={id} size={size} state={state}/>;
 export const botName = (bots:Bot[], id:string) => bots.find(b=>b.id===id)?.display_name || id || "Hob";
 const personName = (name:string) => name.replace(/^user:/, "").replace(/^./, c=>c.toUpperCase());
@@ -93,7 +92,7 @@ export function Hearth(){
     {to:"/schedules",icon:"clock",label:"Schedules",mobile:""},
     {to:"/settings/delivery",icon:"settings",label:"Settings",mobile:"Settings"},
   ];
-  return <div className={`hb${mobileDetail?" hb-focused":""}${chat?" hb-chat-workspace":""}`}>
+  return <PortraitSlots.Provider value={workshopPortraits(bots)}><div className={`hb${mobileDetail?" hb-focused":""}${chat?" hb-chat-workspace":""}`}>
     <a className="hb-skip" href="#hearth-main">Skip to content</a>
     <header className="hb-top">
       <Link to="/" aria-label="Hob home"><img width="52" src="/hob/wordmark-hob.webp" alt="Hob"/></Link>
@@ -120,7 +119,7 @@ export function Hearth(){
       <Route path="/bots/new" element={<NewBot hearth group={team} onCreated={loadContext}/>}/><Route path="/bots/:botId" element={<Conversation ready={!!user} onChanged={loadContext}/>}/>
       <Route path="/approvals" element={<TaskApprovals/>}/><Route path="/approvals/:taskId" element={<TaskApprovals/>}/><Route path="/learned" element={<LearnedReviews/>}/>
       <Route path="*" element={<div className="hb-page"><h1>Nothing here</h1><Link to="/inbox">Back to Inbox</Link></div>}/>
-    </Routes></MascotPortrait.Provider></Context.Provider>}</main></div></div>;
+    </Routes></MascotPortrait.Provider></Context.Provider>}</main></div></div></PortraitSlots.Provider>;
 }
 
 function LegacyAssignment(){
@@ -135,6 +134,7 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
   const [params,setParams]=useSearchParams();
   const id=botId||coordinator?.id;
   const bot=bots.find(b=>b.id===id);
+  const {receipts,stale,reload}=useScheduleReceipts(bot?.id,user,!!(id&&sessions[id]?.busy));
   if(!bot)return <div className="hb-page"><h1>{ready?botId?"Conversation unavailable":"Meet your first hob":"Opening the conversation…"}</h1>{ready&&<Link className="hb-btn primary" to={botId?"/":"/bots/new"}>{botId?"Back to main chat":"Add a hob"}</Link>}</div>;
   const main=bot.id===coordinator?.id;
   const attached=state.artifacts?.find(a=>a.id===params.get("report")&&a.bot===bot.id&&(!team||a.team===team.id));
@@ -144,11 +144,15 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
     reference:{id:attached.id,version:attachedVersion.number},
     label:<div className="hb-chat-report"><Icon name="files" size={17}/><div><small>Asking about</small><Link to={`/artifacts/${encodeURIComponent(attached.id)}?version=${attachedVersion.number}`}>{attached.title}</Link><span> · v{attachedVersion.number}</span></div><button type="button" className="hb-icon-btn" onClick={detach} aria-label="Remove report context" title="Remove report context">×</button></div>,
   }:undefined;
-  const publications=(state.deliveries||[]).filter(d=>(!team||d.team===team.id)&&(d.bot===id||main&&!!d.turn)).filter(d=>!!d.turn||!!d.artifact&&!d.archived).map(d=>{
+  const publications:ConversationPresentation["publications"]=(state.deliveries||[]).filter(d=>(!team||d.team===team.id)&&(d.bot===id||main&&!!d.turn)).filter(d=>!!d.turn||!!d.artifact&&!d.archived).map(d=>{
     const artifact=state.artifacts?.find(a=>a.id===d.artifact),version=artifact?.versions.find(v=>v.number===d.version);
     const text=d.text||version?.text;
     return {id:d.id,at:Date.parse(d.date),node:<div className="msg hb-posted-message"><Portrait bot={d.bot} size={32}/><div className="grow"><div className="from">{botName(bots,d.bot)}</div>{d.kind!=="reminder"&&<strong>{d.title}</strong>}{text&&(version?<ReportReading text={text} demo={state.demo}/>:<Markdown>{text}</Markdown>)}{artifact&&version&&<Files artifact={artifact} version={version.number}/>}</div></div>};
   });
+  for(const receipt of receipts){
+    publications.push({id:`schedule-${receipt.id}`,turn:receipt.turn_id,at:Date.parse(receipt.created_at),
+      node:<ScheduleReceiptCard receipt={receipt} bot={bot.id} timezone={state.prefs.timezone} stale={stale} reload={reload}/>});
+  }
   const liveReports=(state.deliveries||[]).flatMap(d=>{
     if(d.bot!==bot.id||!d.turn||!d.artifact||!d.version||(team&&d.team!==team.id))return [];
     const artifact=state.artifacts?.find(a=>a.id===d.artifact&&a.bot===bot.id&&a.team===d.team);

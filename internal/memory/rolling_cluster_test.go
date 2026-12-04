@@ -318,6 +318,14 @@ func TestRollingWatchState(t *testing.T) {
 	testRollingContracts(t, old, 3, 4)
 }
 
+func TestRollingBotCapacity(t *testing.T) {
+	old := os.Getenv("LOBSLAW_BOT_CAPACITY_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_BOT_CAPACITY_BASELINE to the contract-4 baseline memory test binary")
+	}
+	testRollingContracts(t, old, 4, 5)
+}
+
 func testRollingContracts(t *testing.T, old string, active, target uint32) {
 	t.Helper()
 	if !slices.Contains(dataformat.SupportedContracts(), target) {
@@ -688,6 +696,9 @@ func (c *rollingChild) writeFeature(target uint32) error {
 		return c.writeGroup()
 	case 3:
 		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Payload: &pb.LogEntry_EmbedOutboxUpdate{EmbedOutboxUpdate: &pb.EmbedOutboxUpdate{Backfill: true}}})
+	case 5:
+		zero := uint64(0)
+		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_CLAIM, Id: "rolling-worker", ExpectedRevision: &zero, BotGroupLimit: 10, Payload: &pb.LogEntry_Bot{Bot: &pb.BotRecord{Id: "rolling-worker", Owner: "user:test", GroupId: "rolling-team", Enabled: true}}})
 	}
 	return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-watch", Payload: &pb.LogEntry_Commitment{Commitment: &pb.AgentCommitment{Id: "rolling-watch", Status: "pending", HandlerRef: "agent:watch", Watch: &pb.WatchState{Digest: "d", Observation: "£212.00"}}}})
 }

@@ -360,6 +360,121 @@ try {
   await button("Catch me up").click();
   await briefing.getByText(/Checked at/).waitFor();
   assert.equal(await pipReport.count(), 0, "a report from Hollow Lane was shown in another workshop");
+
+  // Exercise the NewBot component against controlled tool discovery and
+  // creation results. Its suggested first task must remain an unsent draft.
+  const catalog = await browser.newPage({ serviceWorkers: "block" });
+  catalog.on("pageerror", e => errors.push(e.message));
+  let created;
+  let toolUnavailable = true;
+  let sentTurns = 0;
+  await catalog.route("**/v1/tools", route => toolUnavailable
+    ? route.fulfill({ status: 503, json: { error: "tools offline" } })
+    : route.fulfill({ json: { tools: [{ name: "web_search" }] } }));
+  await catalog.route("**/v1/bots", async route => {
+    if (route.request().method() === "POST") {
+      created = { ...route.request().postDataJSON(), enabled: true, revision: "1" };
+      return route.fulfill({ json: created });
+    }
+    const response = await route.fetch();
+    const payload = await response.json();
+    await route.fulfill({ response, json: { bots: created ? [...payload.bots, created] : payload.bots } });
+  });
+  await catalog.route("**/v1/bots/researcher", route => route.fulfill({ json: created }));
+  await catalog.route("**/v1/chat-turns**", route => {
+    if (route.request().method() === "POST") sentTurns++;
+    return route.continue();
+  });
+  await catalog.goto(origin + "/bots/new");
+  await catalog.getByRole("button", { name: "Choose Researcher" }).click();
+  await catalog.getByRole("heading", { name: "Make Researcher yours" }).waitFor();
+  assert.equal(await catalog.getByLabel("Display name").inputValue(), "Researcher");
+  await catalog.getByText("Could not load this node’s tools.").waitFor();
+  assert.ok(await catalog.getByRole("button", { name: "Create agent" }).isDisabled());
+  await catalog.getByRole("button", { name: /Back to catalog/ }).click();
+  await catalog.getByRole("button", { name: "Make your own", exact: true }).click();
+  assert.equal(await catalog.getByLabel("Display name").inputValue(), "");
+  assert.equal(await catalog.getByLabel("Instructions", { exact: true }).inputValue(), "");
+  await catalog.getByRole("button", { name: /Back to catalog/ }).click();
+  await catalog.getByRole("button", { name: "Choose Researcher" }).click();
+  toolUnavailable = false;
+  await catalog.getByRole("button", { name: "Retry tools" }).click();
+  await catalog.getByText("Available here: web_search.", { exact: true }).waitFor();
+  await catalog.getByRole("button", { name: "Create agent" }).click();
+  await catalog.waitForURL(origin + "/bots/researcher");
+  await catalog.getByRole("heading", { name: "Researcher", exact: true }).waitFor();
+  const firstTask = await catalog.getByRole("textbox", { name: "Message", exact: true }).inputValue({ timeout: 8000 });
+  assert.match(firstTask, /^Research a topic I give you\./);
+  assert.deepEqual(created.tools, ["web_search"]);
+  assert.equal(sentTurns, 0);
+  await catalog.close();
+
+  // Drive the real chat UI against saved receipt records. Real scheduler
+  // writes and ownership are exercised by the Go integration test.
+  const receiptPage = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: "block", timezoneId: "UTC" });
+  receiptPage.on("pageerror", e => errors.push(e.message));
+  const transcriptEnd = new Date(Date.now() - 10_000).toISOString();
+  const savedRequest = "Set a stretch reminder and a weekly review.";
+  const savedReply = "The reminder and routine are saved.";
+  const laterRequest = "Now show me the workshop files.";
+  await receiptPage.route("**/v1/bots/bracken/sessions", route => route.fulfill({ json: {
+    sessions: [{ id: "bot:bracken", updated_at: transcriptEnd }],
+  } }));
+  await receiptPage.route(/\/v1\/sessions\/bot(?:%3A|:)bracken\?chat=1$/i, route => route.fulfill({ json: {
+    messages: [
+      { seq: "1", role: "user", content: savedRequest, turn_id: "saved-turn" },
+      { seq: "2", role: "assistant", content: savedReply, turn_id: "saved-turn" },
+      { seq: "3", role: "user", content: laterRequest, turn_id: "later-turn" },
+      { seq: "4", role: "assistant", content: "The files are ready to review.", turn_id: "later-turn" },
+    ],
+  } }));
+  // The records look newer than the entire transcript. Only the durable
+  // turn association can put them before the later exchange.
+  const receipts = [
+    { id: "reminder", kind: "once", status: "pending", turn_id: "saved-turn", title: "Time to stretch", created_at: new Date().toISOString(), due_at: new Date(Date.now() + 60_000).toISOString() },
+    { id: "routine", kind: "recurring", status: "scheduled", turn_id: "saved-turn", title: "Weekly review", created_at: new Date().toISOString(), next_run: new Date(Date.now() + 300_000).toISOString(), schedule: "CRON_TZ=UTC */5 * * * *" },
+  ];
+  await receiptPage.route(url => url.pathname === "/v1/bots/bracken/schedule-receipts", async route => {
+    if (route.request().method() === "DELETE" && new URL(route.request().url()).searchParams.get("id") === "reminder") {
+      receipts[0].status = "cancelled";
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ json: { receipts } });
+  });
+  await receiptPage.route("**/v1/bots/bracken/routines", async route => {
+    assert.deepEqual(route.request().postDataJSON(), { id: "routine", enabled: false });
+    receipts[1].status = "paused";
+    return route.fulfill({ status: 204 });
+  });
+  await receiptPage.goto(origin);
+  const once = receiptPage.getByRole("article", { name: "One-time reminder receipt", exact: true });
+  const routine = receiptPage.getByRole("article", { name: "Recurring routine receipt", exact: true });
+  async function assertReceiptOrder() {
+    const timeline = receiptPage.getByText(savedRequest, { exact: true })
+      .or(receiptPage.getByText(savedReply, { exact: true }))
+      .or(once).or(routine).or(receiptPage.getByText(laterRequest, { exact: true }));
+    await timeline.last().waitFor();
+    await receiptPage.getByText(laterRequest, { exact: true }).waitFor();
+    const order = await timeline.evaluateAll(els => els.map(el => el.getAttribute("aria-label") || el.textContent.trim()));
+    assert.equal(order.length, 5);
+    assert.deepEqual(order.slice(0, 2), [savedRequest, savedReply]);
+    assert.deepEqual(new Set(order.slice(2, 4)), new Set(["One-time reminder receipt", "Recurring routine receipt"]));
+    assert.equal(order[4], laterRequest);
+  }
+  await once.getByText("Once", { exact: true }).waitFor();
+  assert.equal(await once.locator("time").getAttribute("datetime"), receipts[0].due_at);
+  await routine.getByText("Every 5 minutes (UTC)", { exact: true }).waitFor();
+  assert.equal(await routine.locator("time").getAttribute("datetime"), receipts[1].next_run);
+  await assertReceiptOrder();
+  await once.getByRole("button", { name: "Cancel: Time to stretch" }).click();
+  await routine.getByRole("button", { name: "Pause: Weekly review" }).click();
+  await receiptPage.reload();
+  await once.getByText("Cancelled", { exact: true }).waitFor();
+  await routine.getByText("Paused", { exact: true }).waitFor();
+  await assertReceiptOrder();
+  assert.equal(await routine.locator("time").count(), 0);
+  assert.ok(await routine.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+  await receiptPage.close();
   const midnight = await browser.newPage({ serviceWorkers: "block", timezoneId: "UTC" });
   midnight.on("pageerror", e => errors.push(e.message));
   await midnight.clock.install({ time: new Date("2026-12-03T23:59:45Z") });
@@ -403,7 +518,7 @@ try {
   await job.getByRole("status").getByText("Outcome uncertain", { exact: true }).waitFor();
   await job.getByRole("link", { name: "Review uncertain outcome · Fern" }).waitFor();
   assert.deepEqual(errors, []);
-  console.log("Hob workspace: daily brief, live job cards, teach once, chat, catch-up, approvals, files, sharing and recurring work passed.");
+  console.log("Hob workspace: starter catalog, schedule receipts, daily brief, live job cards, teach once, chat, catch-up, approvals, files, sharing and recurring work passed.");
 } finally {
   await browser?.close();
   if (server.exitCode === null) { const done = once(server, "exit"); server.kill(); await done; }
