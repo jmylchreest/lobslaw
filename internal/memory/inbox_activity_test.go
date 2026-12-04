@@ -21,7 +21,7 @@ func largeActivityItem() *pb.BotInboxItem {
 		Error: strings.Repeat("e", 70<<10), Result: strings.Repeat("r", MaxInboxResult),
 		TaskClaims: &pb.Claims{UserId: strings.Repeat("secret-claims", 10000)},
 		ToolsUsed:  append([]string{"read_file", strings.Repeat("t", 70000)}, slices.Repeat([]string{"tool"}, 10000)...),
-		TaskId:     "task-id", SessionId: "session-id", CorrelationId: "correlation-id", Revision: 42,
+		TaskId:     "task-id", SessionId: "session-id", CorrelationId: "correlation-id", OriginTurnId: "chat-turn-id", Revision: 42,
 	}
 }
 
@@ -44,7 +44,7 @@ func assertActivityProjection(t *testing.T, store *Store, item *pb.BotInboxItem)
 		t.Fatalf("activity: %d %v", len(got), err)
 	}
 	summary := got[0]
-	if summary.Id != item.Id || summary.Revision != item.Revision || summary.TaskId != item.TaskId || summary.SessionId != item.SessionId || summary.CorrelationId != item.CorrelationId {
+	if summary.Id != item.Id || summary.Revision != item.Revision || summary.TaskId != item.TaskId || summary.SessionId != item.SessionId || summary.CorrelationId != item.CorrelationId || summary.OriginTurnId != item.OriginTurnId {
 		t.Fatalf("identity/links lost: %v", summary)
 	}
 	if len(summary.Error) != InboxActivityTextBytes || len(summary.Result) != InboxActivityTextBytes || len(summary.ToolsUsed) > InboxActivityMaxTools || summary.Body != "" || summary.DetailPath != "/v1/inbox/worker/"+item.Id {

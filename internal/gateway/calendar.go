@@ -15,12 +15,40 @@ import (
 type CalendarRequest struct {
 	Change    calendar.SettingsChange        `json:"change,omitempty"`
 	Operation string                         `json:"operation"`
+	TimeZone  string                         `json:"timezone,omitempty"`
 	ID        string                         `json:"id,omitempty"`
 	Write     bool                           `json:"write,omitempty"`
 	Email     string                         `json:"email,omitempty"`
 	Calendars map[string]calendar.Permission `json:"calendars,omitempty"`
 }
 type CalendarManagement func(context.Context, *types.Claims, CalendarRequest) (any, error)
+
+func (s *Server) handleDailyAgenda(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	authn, ok := s.authenticateTaskOwner(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		s.jsonErr(w, http.StatusMethodNotAllowed, "GET required")
+		return
+	}
+	if s.cfg.Calendar == nil {
+		s.jsonErr(w, http.StatusNotFound, "calendar connection is unavailable")
+		return
+	}
+	zone := r.URL.Query().Get("timezone")
+	if len(zone) > 80 {
+		s.jsonErr(w, http.StatusBadRequest, "invalid timezone")
+		return
+	}
+	out, err := s.cfg.Calendar(r.Context(), authn.Claims, CalendarRequest{Operation: "daily_agenda", TimeZone: zone})
+	if err != nil {
+		s.jsonErr(w, http.StatusServiceUnavailable, "could not load the selected agenda calendars")
+		return
+	}
+	respondJSON(w, http.StatusOK, out)
+}
 
 func (s *Server) handleCalendar(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")

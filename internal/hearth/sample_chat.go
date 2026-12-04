@@ -28,16 +28,17 @@ type sampleTurn struct {
 }
 
 type sampleWork struct {
-	ID        string     `json:"id"`
-	Sender    string     `json:"sender"`
-	Recipient string     `json:"recipient"`
-	Subject   string     `json:"subject"`
-	Body      string     `json:"body"`
-	Status    string     `json:"status"`
-	Kind      string     `json:"kind"`
-	Result    string     `json:"result,omitempty"`
-	Created   time.Time  `json:"created_at"`
-	Completed *time.Time `json:"completed_at,omitempty"`
+	ID         string     `json:"id"`
+	Sender     string     `json:"sender"`
+	Recipient  string     `json:"recipient"`
+	Subject    string     `json:"subject"`
+	Body       string     `json:"body"`
+	Status     string     `json:"status"`
+	Kind       string     `json:"kind"`
+	Result     string     `json:"result,omitempty"`
+	OriginTurn string     `json:"origin_turn_id,omitempty"`
+	Created    time.Time  `json:"created_at"`
+	Completed  *time.Time `json:"completed_at,omitempty"`
 }
 
 func sampleBot(id string) bool { return id == "bracken" || id == "fern" || id == "pip" }
@@ -79,7 +80,7 @@ func (s *Service) startSampleTurn(w http.ResponseWriter, r *http.Request, owner 
 		return
 	}
 	now := time.Now().UTC()
-	v := sampleTurn{ID: in.ID, Bot: in.Bot, Message: in.Message, State: "running", Event: "start", Created: now, Updated: now, Report: in.Report}
+	v := sampleTurn{ID: in.ID, Bot: in.Bot, Message: in.Message, State: "running", Event: "start", Data: map[string]string{"turnId": in.ID}, Created: now, Updated: now, Report: in.Report}
 	err := s.edit(owner, func(a *workspace) error {
 		if a.Chat == nil {
 			a.Chat = map[string]*sampleTurn{}
@@ -171,7 +172,7 @@ func (s *Service) readSampleConversation(w http.ResponseWriter, r *http.Request,
 			if v.Bot != id || v.State != "completed" {
 				continue
 			}
-			messages = append(messages, map[string]any{"seq": len(messages) + 1, "role": "user", "content": v.Message}, map[string]any{"seq": len(messages) + 2, "role": "assistant", "content": v.Data["text"]})
+			messages = append(messages, map[string]any{"seq": len(messages) + 1, "role": "user", "content": v.Message, "turn_id": v.ID}, map[string]any{"seq": len(messages) + 2, "role": "assistant", "content": v.Data["text"], "turn_id": v.ID})
 		}
 		result(w, map[string]any{"messages": messages}, nil)
 	case len(parts) == 4 && parts[1] == "bots" && parts[3] == "sessions":
@@ -211,6 +212,7 @@ func readSampleHandoffs(w http.ResponseWriter, parts []string, turns []*sampleTu
 
 func sampleHandoffs(turns []*sampleTurn) []sampleWork {
 	var out []sampleWork
+	now := time.Now()
 	for _, v := range turns {
 		if !sampleDelegates(*v) {
 			continue
@@ -219,8 +221,9 @@ func sampleHandoffs(turns []*sampleTurn) []sampleWork {
 			{"fern", "Check the workshop notebook", "The notebook has two open items: confirm the date and collect the latest notes."},
 			{"pip", "Summarise what the team needs", "Confirm the date first, then use the latest notes to prepare the final brief."},
 		}
-		for _, a := range steps {
-			i := sampleWork{ID: v.ID + "-" + a.bot, Sender: "bot:bracken", Recipient: a.bot, Subject: a.title, Body: v.Message, Status: "claimed", Kind: "task", Created: v.Created.Add(time.Millisecond)}
+		for index, a := range steps {
+			i := sampleWork{ID: v.ID + "-" + a.bot, Sender: "bot:bracken", Recipient: a.bot, Subject: a.title, Body: v.Message, Status: "claimed", Kind: "task", OriginTurn: v.ID, Created: v.Created.Add(time.Duration(index+1) * time.Millisecond)}
+			fernDone := v.Created.Add(2 * time.Second)
 			switch v.State {
 			case "completed":
 				i.Status = "done"
@@ -228,6 +231,12 @@ func sampleHandoffs(turns []*sampleTurn) []sampleWork {
 				i.Completed = &v.Updated
 			case "cancelled":
 				i.Status = "cancelled"
+			default:
+				if index == 0 && !now.Before(fernDone) {
+					i.Status, i.Result, i.Completed = "done", a.result, &fernDone
+				} else if index == 1 && now.Before(fernDone) {
+					i.Status = "pending"
+				}
 			}
 			out = append(out, i)
 		}
@@ -281,7 +290,7 @@ func sampleClockReply(now time.Time, zone string) string {
 
 func completeSampleTurn(v *sampleTurn, text string, now time.Time) {
 	v.State, v.Event, v.Updated = "completed", "reply", now
-	v.Data = map[string]string{"text": text}
+	v.Data = map[string]string{"text": text, "turnId": v.ID}
 }
 
 func (s *Service) advanceSampleChat(ctx context.Context, owner string, v sampleTurn, now time.Time) {

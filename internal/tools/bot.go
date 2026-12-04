@@ -468,12 +468,13 @@ func newTellBotHandler(inbox InboxService, bots compute.BotResolver) compute.Bui
 			return nil, 2, errors.New("tell_bot: body is required")
 		}
 		item, err := inbox.Post(ctx, &lobslawv1.BotInboxItem{
-			Recipient:   target,
-			Sender:      "bot:" + me,
-			RequestedBy: requesterLabel(turnIdentity),
-			TaskClaims:  turn.ClaimsToProto(claimsFromTurn(turnIdentity)),
-			Kind:        lobslawv1.InboxKind_INBOX_KIND_TASK,
-			Body:        body,
+			Recipient:    target,
+			Sender:       "bot:" + me,
+			RequestedBy:  requesterLabel(turnIdentity),
+			OriginTurnId: turnIdentity.BotChatTurnID(),
+			TaskClaims:   turn.ClaimsToProto(claimsFromTurn(turnIdentity)),
+			Kind:         lobslawv1.InboxKind_INBOX_KIND_TASK,
+			Body:         body,
 		})
 		if err != nil {
 			return nil, 1, fmt.Errorf("tell_bot: %w", err)

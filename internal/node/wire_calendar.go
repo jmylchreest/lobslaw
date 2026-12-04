@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/egress"
@@ -92,6 +93,8 @@ func (n *Node) calendarManagement() gateway.CalendarManagement {
 		}
 		ctx = turn.WithIdentity(ctx, turn.Identity{UserID: claims.UserID, Principal: n.identityResolver().Resolve(claims.UserID), Scope: claims.Scope, Roles: claims.Roles, TurnID: "calendar-management:" + ids.New()})
 		switch req.Operation {
+		case "daily_agenda":
+			return n.calendarSvc.DailyAgenda(ctx, time.Now(), req.TimeZone)
 		case "inventory":
 			return n.calendarSvc.Inventory(ctx)
 		case "settings_prepare":

@@ -273,7 +273,7 @@ func newTaskCreateHandler(svc InboxService, bots compute.BotResolver) compute.Bu
 			return nil, 2, errors.New("task_create: caller does not own this bot")
 		}
 		item, err := svc.Post(ctx, &lobslawv1.BotInboxItem{
-			Recipient: me, Sender: "bot:" + me, RequestedBy: owner,
+			Recipient: me, Sender: "bot:" + me, RequestedBy: owner, OriginTurnId: caller.BotChatTurnID(),
 			TaskClaims: turn.ClaimsToProto(claimsFromTurn(caller)), PrivateReviewOrigin: caller.Channel != "" && !caller.Shared,
 			Kind: lobslawv1.InboxKind_INBOX_KIND_TASK, Subject: args["subject"], Body: body,
 		})
@@ -339,6 +339,7 @@ func newInboxPostHandler(svc InboxService, bots compute.BotResolver) compute.Bui
 			Subject:             args["subject"],
 			Body:                body,
 			Priority:            int32(priority),
+			OriginTurnId:        turnIdentity.BotChatTurnID(),
 		})
 		if err != nil {
 			return nil, 1, fmt.Errorf("inbox_post: %w", err)

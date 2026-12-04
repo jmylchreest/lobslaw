@@ -39,12 +39,12 @@ func TestTaskCreateUsesTurnAuthorityAndRefusesRecursiveTasks(t *testing.T) {
 			svc := &taskCreateInbox{}
 			profiles := messagingProfiles{"worker": {ID: "worker", Owner: test.owner}}
 			claims := &types.Claims{UserID: "alice", Roles: []string{"operator"}}
-			ctx := turn.WithIdentity(t.Context(), turn.Identity{BotID: "worker", Principal: identity.Bot("worker"), BotOwner: identity.User("alice"), OriginalClaims: claims})
+			ctx := turn.WithIdentity(t.Context(), turn.Identity{BotID: "worker", Principal: identity.Bot("worker"), BotOwner: identity.User("alice"), OriginalClaims: claims, Channel: "bot", ChannelID: "worker", TurnID: "chat-request"})
 			if test.inTask {
 				ctx = compute.WithTaskExecution(ctx, turn.TaskScope{ID: "existing-task"}, nil)
 			}
 			raw, code, err := newTaskCreateHandler(svc, profiles)(ctx, map[string]string{
-				"body": test.body, "subject": "Backup plan", "bot_id": "other", "owner": "user:bob",
+				"body": test.body, "subject": "Backup plan", "bot_id": "other", "owner": "user:bob", "origin_turn_id": "untrusted",
 			})
 			if !test.wantOK {
 				if err == nil || code == 0 || len(svc.items) != 0 {
@@ -56,7 +56,7 @@ func TestTaskCreateUsesTurnAuthorityAndRefusesRecursiveTasks(t *testing.T) {
 				t.Fatalf("task not queued: %s, %d, %v", raw, code, err)
 			}
 			item := svc.items[0]
-			if item.Recipient != "worker" || item.Sender != "bot:worker" || item.RequestedBy != "user:alice" || item.TaskClaims.GetUserId() != "alice" || item.Kind != pb.InboxKind_INBOX_KIND_TASK || item.Body != test.body {
+			if item.Recipient != "worker" || item.Sender != "bot:worker" || item.RequestedBy != "user:alice" || item.TaskClaims.GetUserId() != "alice" || item.Kind != pb.InboxKind_INBOX_KIND_TASK || item.Body != test.body || item.OriginTurnId != "chat-request" {
 				t.Fatalf("task lost work or authority: %v", item)
 			}
 			var out map[string]any

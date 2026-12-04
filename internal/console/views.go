@@ -27,6 +27,7 @@ type InboxItemView struct {
 	TruncatedFields []string `json:"truncated_fields,omitempty"`
 	DetailPath      string   `json:"detail_path,omitempty"`
 	TaskID          string   `json:"task_id,omitempty"`
+	OriginTurnID    string   `json:"origin_turn_id,omitempty"`
 	ID              string   `json:"id"`
 	Recipient       string   `json:"recipient"`
 	Sender          string   `json:"sender"`
@@ -88,6 +89,7 @@ func InboxViewOf(item *lobslawv1.BotInboxItem, withBody bool) InboxItemView {
 	out := InboxItemView{
 		Revision:      item.GetRevision(),
 		TaskID:        item.GetTaskId(),
+		OriginTurnID:  item.GetOriginTurnId(),
 		ID:            item.GetId(),
 		Recipient:     item.GetRecipient(),
 		Sender:        item.GetSender(),
