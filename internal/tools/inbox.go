@@ -274,8 +274,8 @@ func newTaskCreateHandler(svc InboxService, bots compute.BotResolver) compute.Bu
 		}
 		item, err := svc.Post(ctx, &lobslawv1.BotInboxItem{
 			Recipient: me, Sender: "bot:" + me, RequestedBy: owner, OriginTurnId: caller.BotChatTurnID(),
-			TaskClaims: turn.ClaimsToProto(claimsFromTurn(caller)),
-			Kind:       lobslawv1.InboxKind_INBOX_KIND_TASK, Subject: args["subject"], Body: body,
+			TaskClaims: turn.ClaimsToProto(claimsFromTurn(caller)), PrivateReviewOrigin: caller.Channel != "" && !caller.Shared,
+			Kind: lobslawv1.InboxKind_INBOX_KIND_TASK, Subject: args["subject"], Body: body,
 		})
 		if err != nil {
 			return nil, 1, fmt.Errorf("task_create: %w", err)
@@ -332,13 +332,14 @@ func newInboxPostHandler(svc InboxService, bots compute.BotResolver) compute.Bui
 			// person at the start of it. Also from the turn, for the
 			// same reason — a requester the model can name is one it
 			// can invent.
-			RequestedBy:  requesterLabel(turnIdentity),
-			TaskClaims:   turn.ClaimsToProto(claimsFromTurn(turnIdentity)),
-			Kind:         kind,
-			Subject:      args["subject"],
-			Body:         body,
-			Priority:     int32(priority),
-			OriginTurnId: turnIdentity.BotChatTurnID(),
+			RequestedBy:         requesterLabel(turnIdentity),
+			TaskClaims:          turn.ClaimsToProto(claimsFromTurn(turnIdentity)),
+			PrivateReviewOrigin: turnIdentity.Channel != "" && !turnIdentity.Shared,
+			Kind:                kind,
+			Subject:             args["subject"],
+			Body:                body,
+			Priority:            int32(priority),
+			OriginTurnId:        turnIdentity.BotChatTurnID(),
 		})
 		if err != nil {
 			return nil, 1, fmt.Errorf("inbox_post: %w", err)

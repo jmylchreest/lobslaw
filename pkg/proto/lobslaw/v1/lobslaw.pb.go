@@ -9586,9 +9586,11 @@ type BotInboxItem struct {
 	// Original caller authority, stamped by the authenticated enqueue path.
 	TaskClaims *Claims `protobuf:"bytes,24,opt,name=task_claims,json=taskClaims,proto3" json:"task_claims,omitempty"`
 	// The authenticated bot chat turn that created this work, if any.
-	OriginTurnId  string `protobuf:"bytes,25,opt,name=origin_turn_id,json=originTurnId,proto3" json:"origin_turn_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	OriginTurnId string `protobuf:"bytes,25,opt,name=origin_turn_id,json=originTurnId,proto3" json:"origin_turn_id,omitempty"`
+	// Set by the authenticated enqueue path for work requested in a private chat.
+	PrivateReviewOrigin bool `protobuf:"varint,26,opt,name=private_review_origin,json=privateReviewOrigin,proto3" json:"private_review_origin,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *BotInboxItem) Reset() {
@@ -9794,6 +9796,13 @@ func (x *BotInboxItem) GetOriginTurnId() string {
 		return x.OriginTurnId
 	}
 	return ""
+}
+
+func (x *BotInboxItem) GetPrivateReviewOrigin() bool {
+	if x != nil {
+		return x.PrivateReviewOrigin
+	}
+	return false
 }
 
 // CredentialRecord holds an OAuth (or other-provider) credential
@@ -20987,17 +20996,19 @@ type TaskApprovalRecord struct {
 	Recoverable             bool                   `protobuf:"varint,104,opt,name=recoverable,proto3" json:"recoverable,omitempty"`
 	SessionId               string                 `protobuf:"bytes,105,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	TranscriptStart         uint32                 `protobuf:"varint,106,opt,name=transcript_start,json=transcriptStart,proto3" json:"transcript_start,omitempty"`
-	Id                      string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Owner                   string                 `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
-	Actor                   string                 `protobuf:"bytes,3,opt,name=actor,proto3" json:"actor,omitempty"`
-	ParentId                string                 `protobuf:"bytes,4,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
-	State                   TaskApprovalState      `protobuf:"varint,5,opt,name=state,proto3,enum=lobslaw.v1.TaskApprovalState" json:"state,omitempty"`
-	ExpiresAt               *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	Operation               *TaskOperation         `protobuf:"bytes,7,opt,name=operation,proto3" json:"operation,omitempty"`
-	Continuation            *Continuation          `protobuf:"bytes,8,opt,name=continuation,proto3" json:"continuation,omitempty"`
-	Grants                  []*TaskGrant           `protobuf:"bytes,9,rep,name=grants,proto3" json:"grants,omitempty"`
-	DecidedBy               string                 `protobuf:"bytes,10,opt,name=decided_by,json=decidedBy,proto3" json:"decided_by,omitempty"`
-	DecidedAt               *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=decided_at,json=decidedAt,proto3" json:"decided_at,omitempty"`
+	// Missing on older tasks; eligible for background review only when set.
+	PrivateReviewOrigin bool                   `protobuf:"varint,107,opt,name=private_review_origin,json=privateReviewOrigin,proto3" json:"private_review_origin,omitempty"`
+	Id                  string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Owner               string                 `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
+	Actor               string                 `protobuf:"bytes,3,opt,name=actor,proto3" json:"actor,omitempty"`
+	ParentId            string                 `protobuf:"bytes,4,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
+	State               TaskApprovalState      `protobuf:"varint,5,opt,name=state,proto3,enum=lobslaw.v1.TaskApprovalState" json:"state,omitempty"`
+	ExpiresAt           *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	Operation           *TaskOperation         `protobuf:"bytes,7,opt,name=operation,proto3" json:"operation,omitempty"`
+	Continuation        *Continuation          `protobuf:"bytes,8,opt,name=continuation,proto3" json:"continuation,omitempty"`
+	Grants              []*TaskGrant           `protobuf:"bytes,9,rep,name=grants,proto3" json:"grants,omitempty"`
+	DecidedBy           string                 `protobuf:"bytes,10,opt,name=decided_by,json=decidedBy,proto3" json:"decided_by,omitempty"`
+	DecidedAt           *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=decided_at,json=decidedAt,proto3" json:"decided_at,omitempty"`
 	// Unique execution token; never returned by owner-facing listing endpoints.
 	ClaimedBy      string                 `protobuf:"bytes,12,opt,name=claimed_by,json=claimedBy,proto3" json:"claimed_by,omitempty"`
 	ClaimExpiresAt *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=claim_expires_at,json=claimExpiresAt,proto3" json:"claim_expires_at,omitempty"`
@@ -21082,6 +21093,13 @@ func (x *TaskApprovalRecord) GetTranscriptStart() uint32 {
 		return x.TranscriptStart
 	}
 	return 0
+}
+
+func (x *TaskApprovalRecord) GetPrivateReviewOrigin() bool {
+	if x != nil {
+		return x.PrivateReviewOrigin
+	}
+	return false
 }
 
 func (x *TaskApprovalRecord) GetId() string {
@@ -21229,6 +21247,7 @@ type CreateTaskApprovalRequest struct {
 	Inbox                   *BotInboxItem          `protobuf:"bytes,101,opt,name=inbox,proto3" json:"inbox,omitempty"`
 	InboxMaxPending         uint32                 `protobuf:"varint,102,opt,name=inbox_max_pending,json=inboxMaxPending,proto3" json:"inbox_max_pending,omitempty"`
 	CoordinatorConversation bool                   `protobuf:"varint,103,opt,name=coordinator_conversation,json=coordinatorConversation,proto3" json:"coordinator_conversation,omitempty"`
+	PrivateReviewOrigin     bool                   `protobuf:"varint,104,opt,name=private_review_origin,json=privateReviewOrigin,proto3" json:"private_review_origin,omitempty"`
 	Owner                   string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
 	Actor                   string                 `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`
 	ParentId                string                 `protobuf:"bytes,3,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
@@ -21284,6 +21303,13 @@ func (x *CreateTaskApprovalRequest) GetInboxMaxPending() uint32 {
 func (x *CreateTaskApprovalRequest) GetCoordinatorConversation() bool {
 	if x != nil {
 		return x.CoordinatorConversation
+	}
+	return false
+}
+
+func (x *CreateTaskApprovalRequest) GetPrivateReviewOrigin() bool {
+	if x != nil {
+		return x.PrivateReviewOrigin
 	}
 	return false
 }
@@ -23844,7 +23870,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\n" +
 	"claimed_by\x18\n" +
 	" \x01(\tR\tclaimedBy\x12\x14\n" +
-	"\x05owner\x18\v \x01(\tR\x05owner\"\xf7\x06\n" +
+	"\x05owner\x18\v \x01(\tR\x05owner\"\xab\a\n" +
 	"\fBotInboxItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x16\n" +
@@ -23877,7 +23903,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\atask_id\x18\x17 \x01(\tR\x06taskId\x123\n" +
 	"\vtask_claims\x18\x18 \x01(\v2\x12.lobslaw.v1.ClaimsR\n" +
 	"taskClaims\x12$\n" +
-	"\x0eorigin_turn_id\x18\x19 \x01(\tR\foriginTurnId\"\xce\a\n" +
+	"\x0eorigin_turn_id\x18\x19 \x01(\tR\foriginTurnId\x122\n" +
+	"\x15private_review_origin\x18\x1a \x01(\bR\x13privateReviewOrigin\"\xce\a\n" +
 	"\x10CredentialRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x18\n" +
@@ -24873,7 +24900,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\vmax_pending\x18\x03 \x01(\rR\n" +
 	"maxPending\x12+\n" +
 	"\x11expected_revision\x18\x04 \x01(\x04R\x10expectedRevision\x12)\n" +
-	"\x10expected_claimer\x18\x05 \x01(\tR\x0fexpectedClaimer\"\x9e\t\n" +
+	"\x10expected_claimer\x18\x05 \x01(\tR\x0fexpectedClaimer\"\xd2\t\n" +
 	"\x12TaskApprovalRecord\x12:\n" +
 	"\n" +
 	"transcript\x18e \x03(\v2\x1a.lobslaw.v1.SessionMessageR\n" +
@@ -24883,7 +24910,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\vrecoverable\x18h \x01(\bR\vrecoverable\x12\x1d\n" +
 	"\n" +
 	"session_id\x18i \x01(\tR\tsessionId\x12)\n" +
-	"\x10transcript_start\x18j \x01(\rR\x0ftranscriptStart\x12\x0e\n" +
+	"\x10transcript_start\x18j \x01(\rR\x0ftranscriptStart\x122\n" +
+	"\x15private_review_origin\x18k \x01(\bR\x13privateReviewOrigin\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05owner\x18\x02 \x01(\tR\x05owner\x12\x14\n" +
 	"\x05actor\x18\x03 \x01(\tR\x05actor\x12\x1b\n" +
@@ -24909,11 +24937,12 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\aturn_id\x18\x11 \x01(\tR\x06turnId\x12;\n" +
 	"\rbudget_policy\x18\x12 \x01(\v2\x16.lobslaw.v1.TaskBudgetR\fbudgetPolicy\x12;\n" +
 	"\rbudget_limits\x18\x13 \x01(\v2\x16.lobslaw.v1.TaskBudgetR\fbudgetLimits\x129\n" +
-	"\fbudget_spent\x18\x14 \x01(\v2\x16.lobslaw.v1.TaskBudgetR\vbudgetSpent\"\xb6\x02\n" +
+	"\fbudget_spent\x18\x14 \x01(\v2\x16.lobslaw.v1.TaskBudgetR\vbudgetSpent\"\xea\x02\n" +
 	"\x19CreateTaskApprovalRequest\x12.\n" +
 	"\x05inbox\x18e \x01(\v2\x18.lobslaw.v1.BotInboxItemR\x05inbox\x12*\n" +
 	"\x11inbox_max_pending\x18f \x01(\rR\x0finboxMaxPending\x129\n" +
-	"\x18coordinator_conversation\x18g \x01(\bR\x17coordinatorConversation\x12\x14\n" +
+	"\x18coordinator_conversation\x18g \x01(\bR\x17coordinatorConversation\x122\n" +
+	"\x15private_review_origin\x18h \x01(\bR\x13privateReviewOrigin\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x1b\n" +
 	"\tparent_id\x18\x03 \x01(\tR\bparentId\x129\n" +

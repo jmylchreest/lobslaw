@@ -1450,6 +1450,8 @@ message BotInboxItem {
   Claims task_claims = 24;
   // The authenticated bot chat turn that created this work, if any.
   string origin_turn_id = 25;
+  // Set by the authenticated enqueue path for work requested in a private chat.
+  bool private_review_origin = 26;
 }
 
 // CredentialRecord holds an OAuth (or other-provider) credential
@@ -3140,6 +3142,8 @@ message TaskApprovalRecord {
   bool recoverable = 104;
   string session_id = 105;
   uint32 transcript_start = 106;
+  // Missing on older tasks; eligible for background review only when set.
+  bool private_review_origin = 107;
   string id = 1;
   string owner = 2;
   string actor = 3;
@@ -3166,6 +3170,7 @@ message CreateTaskApprovalRequest {
   BotInboxItem inbox = 101;
   uint32 inbox_max_pending = 102;
   bool coordinator_conversation = 103;
+  bool private_review_origin = 104;
   string owner = 1;
   string actor = 2;
   string parent_id = 3;

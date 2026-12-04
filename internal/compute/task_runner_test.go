@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/memory/memorytest"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -47,7 +49,7 @@ func TestTaskRunnerResumesPreparedCallOnce(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	created, e := backend.CreateTaskApproval(ctx, &pb.CreateTaskApprovalRequest{Owner: "user:alice", Actor: "user:alice"})
+	created, e := backend.CreateTaskApproval(ctx, &pb.CreateTaskApprovalRequest{Owner: "user:alice", Actor: "user:alice", PrivateReviewOrigin: true})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -60,12 +62,22 @@ func TestTaskRunnerResumesPreparedCallOnce(t *testing.T) {
 	}
 	executor.SetBuiltins(dispatcher)
 	req := confirmRequest(t)
+	created.Record.TurnId = req.TurnID
+	fork, proposals, reviewer := newFork(t, ReviewConfig{SkillToolIterations: 1})
+	reviewer.reply = `{"action":"new","name":"verify-and-save","body":"Check the source before saving.","distinct":true}`
+	// Only the committed-task review should run, with evidence from both legs.
+	agent.cfg.Review = fork
 	tc := writeCall()
 	inv, pending, e := agent.runToolCall(ctx, req, tc)
 	if e != nil || pending == nil {
 		t.Fatalf("expected initial confirmation: %v %v", pending, e)
 	}
-	response := &ProcessMessageResponse{NeedsConfirmation: true, ConfirmationReason: pending.Reason, ConfirmationAction: pending.Action, ConfirmationResource: pending.Resource, ConfirmationGrantable: pending.Grantable, Messages: []Message{{Role: "assistant", ToolCalls: []ToolCall{tc}}, toolResultMessage(tc, inv)}, BudgetState: req.Budget.State()}
+	response := &ProcessMessageResponse{NeedsConfirmation: true, ConfirmationReason: pending.Reason, ConfirmationAction: pending.Action, ConfirmationResource: pending.Resource, ConfirmationGrantable: pending.Grantable, Messages: []Message{
+		{Role: "user", Content: "unrelated earlier turn"},
+		{Role: "user", Content: "Check the source and save the result"},
+		{Role: "tool", ToolCallID: "read", Content: "source checked before approval"},
+		{Role: "assistant", ToolCalls: []ToolCall{tc}}, toolResultMessage(tc, inv),
+	}, ToolCalls: []ToolInvocation{{CallID: "read", ToolName: "read_file", ExecutionStatus: turn.ReceiptExecuted}, inv}, TurnStartIndex: 1, BudgetState: req.Budget.State()}
 	paused, e := PauseTask(ctx, backend, created.Record, req, response)
 	if e != nil {
 		t.Fatal(e)
@@ -79,7 +91,7 @@ func TestTaskRunnerResumesPreparedCallOnce(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	runner := TaskRunner{Backend: backend, Agent: agent, Resolve: func(context.Context, string, string) (TaskAuthority, error) {
+	runner := TaskRunner{Backend: backend, Agent: agent, Review: fork, Resolve: func(context.Context, string, string) (TaskAuthority, error) {
 		return TaskAuthority{Claims: &types.Claims{UserID: "alice"}, Caps: BudgetCaps{MaxToolCalls: 10}}, nil
 	}}
 	claim := &pb.ClaimTaskApprovalRequest{Id: paused.Id, Owner: paused.Owner, Actor: paused.Actor, Revision: approved.Record.Revision}
@@ -92,6 +104,19 @@ func TestTaskRunnerResumesPreparedCallOnce(t *testing.T) {
 	}
 	if _, e = runner.Resume(ctx, claim); e == nil || calls != 1 {
 		t.Fatalf("duplicate resume ran: %v calls=%d", e, calls)
+	}
+	stopTestReview(t, fork)
+	reviews := reviewer.seen()
+	if len(reviews) != 1 {
+		t.Fatalf("got %d reviews, want one for the committed job", len(reviews))
+	}
+	body := reviews[0].Messages[1].Content
+	if !strings.Contains(body, "source checked before approval") || !strings.Contains(body, "finished") || strings.Contains(body, "unrelated earlier turn") {
+		t.Fatalf("wrong committed review evidence: %s", body)
+	}
+	got := proposals.calls()
+	if len(got) != 1 || got[0].Owner != completed.Actor || got[0].TurnID != completed.TurnId || got[0].SessionID != completed.SessionId {
+		t.Fatalf("wrong provenance in proposals: %+v (task %v)", got, completed)
 	}
 }
 

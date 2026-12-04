@@ -6,6 +6,23 @@ sidebar_position: 1
 
 A **skill** is a sandboxed subprocess that exposes a set of tools to the agent. Skills are the standard extension point — anything you'd want a third-party app to do (read your gmail, post to slack, query a database) is a skill.
 
+## Learn reusable workflows automatically
+
+Enable self-learning on the node that runs the agent:
+
+```toml
+[self_learning]
+mode = "propose"
+review_skill_tool_iterations = 10
+review_memory_turn_interval = 10
+```
+
+With `propose`, Lobslaw reviews eligible work in the background and drafts a skill or amendment only when it finds a reusable workflow or correction. In private Telegram and Hob chats, a turn can trigger review after enough successful tool calls. The conversation interval also lets the reviewer find lessons that emerge over several turns. A durable job started in private chat can be reviewed once its final result is saved, even below the chat tool threshold. If a job paused for approval, the review uses the evidence from before and after the pause.
+
+Open **Settings → Review learned proposals** in Hob, or send `/learned` in a private Telegram chat. A draft needs your approval before use in `propose` mode. `auto` uses the existing automatic activation rules; `off` (the default when unset) disables self-learning. Group chats, unfinished turns and transcripts containing Calendar tool activity are excluded from automatic review.
+
+Set `review_skill_tool_iterations` to a negative value to turn off tool-triggered chat reviews and completed-job reviews. Set `review_memory_turn_interval` to a negative value to turn off periodic conversation reviews. Use `mode = "off"` to disable both.
+
 ## Review proposed skills in Telegram
 
 Use **Review pending skills** on a pending-skill notice, or send `/learned` in a private chat. The queue includes new proposals and amendments to approved skills. `/learned show <id>` opens a specific item.

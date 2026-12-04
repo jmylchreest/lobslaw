@@ -1187,7 +1187,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			// received is what should be remembered; ingesting the
 			// draft would seed memory with a reply nobody saw.
 			a.maybeIngestTurn(ctx, req, final, resp.ToolCalls)
-			a.cfg.Review.Consider(ctx, req, resp.Messages, len(resp.ToolCalls))
+			a.considerChatReview(ctx, req, resp)
 			return resp, nil
 		}
 
@@ -1223,6 +1223,15 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// swallowed, and the user saw nothing. Force a final summary
 	// turn with tools disabled so the user always gets a reply,
 	// even if it's "I tried X, Y, Z and couldn't finish."
+	return a.finishExhaustedLoop(ctx, req, messages, resp)
+}
+
+func (a *Agent) finishExhaustedLoop(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse) (*ProcessMessageResponse, error) {
+	if TaskIDFrom(ctx) != "" {
+		resp.Messages = messages
+		resp.BudgetState = req.Budget.State()
+		return resp, errors.New("task reached the tool-loop limit without a final answer")
+	}
 	return a.forceSummaryReply(ctx, req, messages, resp, "tool_loop_exhausted")
 }
 
@@ -1312,10 +1321,6 @@ func (a *Agent) forceSummaryReply(
 	messages = append(messages, Message{Role: "assistant", Content: chatResp.Content})
 	resp.Messages = messages
 	a.maybeIngestTurn(ctx, req, chatResp.Content, resp.ToolCalls)
-	// After the reply is assembled, never before. A learning side
-	// effect must not delay somebody's answer, and Consider does not
-	// block.
-	a.cfg.Review.Consider(ctx, req, messages, len(resp.ToolCalls))
 	return resp, nil
 }
 

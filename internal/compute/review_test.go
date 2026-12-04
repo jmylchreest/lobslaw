@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/lifecycle"
+	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -89,11 +92,22 @@ func newFork(t *testing.T, cfg ReviewConfig) (*ReviewFork, *recordingStore, *rev
 		t.Fatal(err)
 	}
 	cfg.Roles, cfg.Store, cfg.Logger = roles, store, slog.New(slog.DiscardHandler)
+	cfg.Background = lifecycle.NewGroup(cfg.Logger)
 	f, err := NewReviewFork(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { stopTestReview(t, f) })
 	return f, store, provider
+}
+
+func stopTestReview(t *testing.T, f *ReviewFork) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := f.cfg.Background.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func aTurn() ProcessMessageRequest {
@@ -194,6 +208,69 @@ func TestMemoryCountIsPerConversation(t *testing.T) {
 	}
 }
 
+func TestHobConversationReviewsCorrectionsWithoutPersonalMemory(t *testing.T) {
+	t.Parallel()
+	f, _, provider := newFork(t, ReviewConfig{SkillToolIterations: -1, MemoryTurnInterval: 2})
+	req := aTurn()
+	req.Channel, req.ChannelID, req.BotID = "bot", "researcher", "researcher"
+	f.Consider(t.Context(), req, []Message{{Role: "user", Content: "Prepare a briefing."}}, defaultSkillToolIterations)
+	f.Consider(t.Context(), req, []Message{{Role: "user", Content: "In every briefing, give links before the commentary."}}, 0)
+	stopTestReview(t, f)
+	seen := provider.seen()
+	if len(seen) != 1 || !strings.Contains(seen[0].Messages[0].Content, "not personal memory") || !strings.Contains(seen[0].Messages[1].Content, "links before the commentary") {
+		t.Fatalf("expected one procedure review with conversation evidence: %v", seen)
+	}
+}
+
+func TestPrivateTelegramReviewDoesNotLearnFromGroupsOrRoutineTurns(t *testing.T) {
+	t.Parallel()
+	f, _, provider := newFork(t, ReviewConfig{SkillToolIterations: 1, MemoryTurnInterval: -1})
+	group := aTurn()
+	group.SharedConversation = true
+	routine := aTurn()
+	routine.BotID, routine.Channel, routine.ChannelID = "researcher", "", ""
+	private := aTurn()
+	private.ChannelID = "123"
+	for _, req := range []ProcessMessageRequest{group, routine, private} {
+		f.Consider(t.Context(), req, []Message{{Role: "user", Content: req.ChannelID}}, 1)
+	}
+	stopTestReview(t, f)
+	seen := provider.seen()
+	if len(seen) != 1 || !strings.Contains(seen[0].Messages[1].Content, "123") {
+		t.Fatalf("expected only the private Telegram review, got %v", seen)
+	}
+}
+
+func TestTaskReviewRequiresEligibleCommittedOutcome(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		change func(*pb.TaskApprovalRecord)
+	}{
+		{"pending", func(task *pb.TaskApprovalRecord) { task.State = pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING }},
+		{"no private origin", func(task *pb.TaskApprovalRecord) { task.PrivateReviewOrigin = false }},
+		{"uncertain", func(task *pb.TaskApprovalRecord) {
+			task.State = pb.TaskApprovalState_TASK_APPROVAL_STATE_OUTCOME_UNKNOWN
+		}},
+		{"refused", func(task *pb.TaskApprovalRecord) { task.Receipts[0].ExecutionStatus = turn.ReceiptRefused }},
+		{"nonzero exit", func(task *pb.TaskApprovalRecord) { task.Receipts[0].ExitCode = 1 }},
+		{"calendar", func(task *pb.TaskApprovalRecord) { task.Receipts[0].ToolName = "calendar_list" }},
+		{"no result", func(task *pb.TaskApprovalRecord) { task.Result = " " }},
+		{"completed", func(*pb.TaskApprovalRecord) {}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _, provider := newFork(t, ReviewConfig{})
+			task := &pb.TaskApprovalRecord{State: pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED, PrivateReviewOrigin: true, Actor: "bot:researcher", TurnId: "turn", Result: "Done", Transcript: []*pb.SessionMessage{{Role: "user", Content: "Check the sources"}}, Receipts: []*pb.TurnToolInvocation{{ToolName: "read_file", ExecutionStatus: turn.ReceiptExecuted}}}
+			tc.change(task)
+			f.considerCompletedTask(t.Context(), task, nil)
+			stopTestReview(t, f)
+			if got := len(provider.seen()); (got == 1) != (tc.name == "completed") || got > 1 {
+				t.Errorf("reviewed %d times for %s", got, tc.name)
+			}
+		})
+	}
+}
+
 func TestNegativeIntervalDisablesAnAxis(t *testing.T) {
 	t.Parallel()
 	f, _, _ := newFork(t, ReviewConfig{SkillToolIterations: -1, MemoryTurnInterval: -1})
@@ -207,7 +284,7 @@ func TestNegativeIntervalDisablesAnAxis(t *testing.T) {
 func TestNothingLearnedProposesNothing(t *testing.T) {
 	t.Parallel()
 	f, store, _ := newFork(t, ReviewConfig{SkillToolIterations: 1})
-	if err := f.run(context.Background(), aTurn(), nil, reviewAxes{skills: true}); err != nil {
+	if err := f.run(context.Background(), chatReviewSource(aTurn()), nil, reviewAxes{skills: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := store.calls(); len(got) != 0 {
@@ -223,7 +300,7 @@ func TestANewSkillIsProposed(t *testing.T) {
 		Body: "steps", Distinct: true,
 	})
 
-	if err := f.run(context.Background(), aTurn(), nil, reviewAxes{skills: true}); err != nil {
+	if err := f.run(context.Background(), chatReviewSource(aTurn()), nil, reviewAxes{skills: true}); err != nil {
 		t.Fatal(err)
 	}
 	got := store.calls()
@@ -233,8 +310,8 @@ func TestANewSkillIsProposed(t *testing.T) {
 	if got[0].Name != "rotate-certs" || !got[0].Distinct {
 		t.Errorf("proposal = %+v", got[0])
 	}
-	if got[0].TurnID != "t1" || got[0].Owner != "user:alice" {
-		t.Errorf("provenance lost: turn=%q owner=%q", got[0].TurnID, got[0].Owner)
+	if got[0].TurnID != "t1" || got[0].Owner != "user:alice" || got[0].SessionID != "telegram:-100" {
+		t.Errorf("provenance lost: %+v", got[0])
 	}
 }
 
@@ -246,7 +323,7 @@ func TestARefinementCarriesItsTargetAndRationale(t *testing.T) {
 		Body: "better steps", Rationale: "handles wildcard certs",
 	})
 
-	if err := f.run(context.Background(), aTurn(), nil, reviewAxes{skills: true}); err != nil {
+	if err := f.run(context.Background(), chatReviewSource(aTurn()), nil, reviewAxes{skills: true}); err != nil {
 		t.Fatal(err)
 	}
 	got := store.calls()
@@ -275,7 +352,7 @@ func TestUnparseableDecisionLearnsNothing(t *testing.T) {
 	} {
 		f, store, provider := newFork(t, ReviewConfig{SkillToolIterations: 1})
 		provider.reply = reply
-		if err := f.run(context.Background(), aTurn(), nil, reviewAxes{skills: true}); err != nil {
+		if err := f.run(context.Background(), chatReviewSource(aTurn()), nil, reviewAxes{skills: true}); err != nil {
 			t.Errorf("reply %q returned an error rather than learning nothing: %v", reply, err)
 		}
 		if got := store.calls(); len(got) != 0 {
@@ -292,7 +369,7 @@ func TestFencedJSONIsAccepted(t *testing.T) {
 	f, store, provider := newFork(t, ReviewConfig{SkillToolIterations: 1})
 	provider.reply = "```json\n{\"action\":\"new\",\"name\":\"x\",\"body\":\"b\",\"distinct\":true}\n```"
 
-	if err := f.run(context.Background(), aTurn(), nil, reviewAxes{skills: true}); err != nil {
+	if err := f.run(context.Background(), chatReviewSource(aTurn()), nil, reviewAxes{skills: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := store.calls(); len(got) != 1 {
@@ -309,7 +386,7 @@ func TestARefusedProposalIsNotRetried(t *testing.T) {
 	provider.reply = decisionJSON(t, reviewDecision{Action: "new", Name: "x", Body: "b"})
 	store.failWith = errors.New("a similar artefact already exists")
 
-	if err := f.run(context.Background(), aTurn(), nil, reviewAxes{skills: true}); err != nil {
+	if err := f.run(context.Background(), chatReviewSource(aTurn()), nil, reviewAxes{skills: true}); err != nil {
 		t.Errorf("a refusal was surfaced as a fork error: %v", err)
 	}
 	if n := len(provider.seen()); n != 1 {
@@ -330,7 +407,7 @@ func TestThePromptCarriesEveryExistingSkill(t *testing.T) {
 		{ID: "skill:b", Name: "b", Description: "does b"},
 	}
 
-	if err := f.run(context.Background(), aTurn(), nil, reviewAxes{skills: true}); err != nil {
+	if err := f.run(context.Background(), chatReviewSource(aTurn()), nil, reviewAxes{skills: true}); err != nil {
 		t.Fatal(err)
 	}
 	seen := provider.seen()
