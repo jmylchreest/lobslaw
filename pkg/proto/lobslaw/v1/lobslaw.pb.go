@@ -9584,7 +9584,9 @@ type BotInboxItem struct {
 	// Once linked, only the durable task runner may execute this item.
 	TaskId string `protobuf:"bytes,23,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
 	// Original caller authority, stamped by the authenticated enqueue path.
-	TaskClaims    *Claims `protobuf:"bytes,24,opt,name=task_claims,json=taskClaims,proto3" json:"task_claims,omitempty"`
+	TaskClaims *Claims `protobuf:"bytes,24,opt,name=task_claims,json=taskClaims,proto3" json:"task_claims,omitempty"`
+	// The authenticated bot chat turn that created this work, if any.
+	OriginTurnId  string `protobuf:"bytes,25,opt,name=origin_turn_id,json=originTurnId,proto3" json:"origin_turn_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9785,6 +9787,13 @@ func (x *BotInboxItem) GetTaskClaims() *Claims {
 		return x.TaskClaims
 	}
 	return nil
+}
+
+func (x *BotInboxItem) GetOriginTurnId() string {
+	if x != nil {
+		return x.OriginTurnId
+	}
+	return ""
 }
 
 // CredentialRecord holds an OAuth (or other-provider) credential
@@ -17298,6 +17307,7 @@ type ConsoleInboxItem struct {
 	CreatedAt       string                 `protobuf:"bytes,18,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	CompletedAt     string                 `protobuf:"bytes,19,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
 	TaskId          string                 `protobuf:"bytes,20,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	OriginTurnId    string                 `protobuf:"bytes,21,opt,name=origin_turn_id,json=originTurnId,proto3" json:"origin_turn_id,omitempty"`
 	Revision        uint64                 `protobuf:"varint,100,opt,name=revision,proto3" json:"revision,omitempty"`
 	TruncatedFields []string               `protobuf:"bytes,101,rep,name=truncated_fields,json=truncatedFields,proto3" json:"truncated_fields,omitempty"`
 	DetailPath      string                 `protobuf:"bytes,102,opt,name=detail_path,json=detailPath,proto3" json:"detail_path,omitempty"`
@@ -17471,6 +17481,13 @@ func (x *ConsoleInboxItem) GetCompletedAt() string {
 func (x *ConsoleInboxItem) GetTaskId() string {
 	if x != nil {
 		return x.TaskId
+	}
+	return ""
+}
+
+func (x *ConsoleInboxItem) GetOriginTurnId() string {
+	if x != nil {
+		return x.OriginTurnId
 	}
 	return ""
 }
@@ -23827,7 +23844,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\n" +
 	"claimed_by\x18\n" +
 	" \x01(\tR\tclaimedBy\x12\x14\n" +
-	"\x05owner\x18\v \x01(\tR\x05owner\"\xd1\x06\n" +
+	"\x05owner\x18\v \x01(\tR\x05owner\"\xf7\x06\n" +
 	"\fBotInboxItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x16\n" +
@@ -23859,7 +23876,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\frequested_by\x18\x16 \x01(\tR\vrequestedBy\x12\x17\n" +
 	"\atask_id\x18\x17 \x01(\tR\x06taskId\x123\n" +
 	"\vtask_claims\x18\x18 \x01(\v2\x12.lobslaw.v1.ClaimsR\n" +
-	"taskClaims\"\xce\a\n" +
+	"taskClaims\x12$\n" +
+	"\x0eorigin_turn_id\x18\x19 \x01(\tR\foriginTurnId\"\xce\a\n" +
 	"\x10CredentialRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x18\n" +
@@ -24530,7 +24548,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\brevision\x18\b \x01(\x04R\brevision\x12\x12\n" +
 	"\x04bots\x18\t \x01(\x05R\x04bots\"A\n" +
 	"\rConsoleGroups\x120\n" +
-	"\x06groups\x18\x01 \x03(\v2\x18.lobslaw.v1.ConsoleGroupR\x06groups\"\x9f\x05\n" +
+	"\x06groups\x18\x01 \x03(\v2\x18.lobslaw.v1.ConsoleGroupR\x06groups\"\xc5\x05\n" +
 	"\x10ConsoleInboxItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x16\n" +
@@ -24556,7 +24574,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x12 \x01(\tR\tcreatedAt\x12!\n" +
 	"\fcompleted_at\x18\x13 \x01(\tR\vcompletedAt\x12\x17\n" +
-	"\atask_id\x18\x14 \x01(\tR\x06taskId\x12\x1a\n" +
+	"\atask_id\x18\x14 \x01(\tR\x06taskId\x12$\n" +
+	"\x0eorigin_turn_id\x18\x15 \x01(\tR\foriginTurnId\x12\x1a\n" +
 	"\brevision\x18d \x01(\x04R\brevision\x12)\n" +
 	"\x10truncated_fields\x18e \x03(\tR\x0ftruncatedFields\x12\x1f\n" +
 	"\vdetail_path\x18f \x01(\tR\n" +

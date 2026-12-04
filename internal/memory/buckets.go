@@ -54,7 +54,7 @@ const (
 	// of it. Recording how far we got is what makes replay idempotent.
 	BucketRaftMeta = "raft_meta"
 
-	// KeyLastAppliedIndex is the only key in BucketRaftMeta.
+	// KeyLastAppliedIndex is the checkpoint key in BucketRaftMeta.
 	KeyLastAppliedIndex = "last_applied_index"
 	// BucketUserPrefs holds per-user preferences: timezone,
 	// subscribed channel addresses (telegram chat_id, future Slack

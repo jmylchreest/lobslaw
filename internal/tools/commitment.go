@@ -25,7 +25,7 @@ import (
 // commitments created via this builtin dispatch through the same
 // runCommitmentAsAgentTurn handler operator-defined commitments
 // use. Single source of truth, single handler.
-const CommitmentHandlerRef = "agent:turn"
+const CommitmentHandlerRef = turn.AgentTurnHandlerRef
 
 // CommitmentConfig wires the commitment_create / list / cancel
 // builtins. Same Store + Raft pattern as schedule_*.
@@ -160,6 +160,7 @@ func newCommitmentCreateHandler(raft memoryRaftApplier, hearthReminders bool) co
 		if userID != "" {
 			params["user_id"] = userID
 		}
+		stampChatSchedule(params, identity)
 		c := &lobslawv1.AgentCommitment{
 			Id:         id,
 			DueAt:      timestamppb.New(dueAt),
@@ -256,15 +257,12 @@ func newCommitmentCancelHandler(store *memory.Store, raft memoryRaftApplier) com
 		// hands them out. Refusing looks identical to "no such
 		// commitment" so this cannot be used to probe for another
 		// person's schedule.
-		ok, err := commitmentActionable(ctx, store, id)
-		if err != nil {
-			return nil, 1, fmt.Errorf("commitment_cancel: %w", err)
-		}
-		if !ok {
-			return nil, 2, errors.New("commitment_cancel: no pending commitment with that id")
-		}
-		if err := proposeCommitment(raft, lobslawv1.LogOp_LOG_OP_DELETE, &lobslawv1.AgentCommitment{Id: id}); err != nil {
-			return nil, 1, fmt.Errorf("commitment_cancel: %w", err)
+		if err := cancelOwnedCommitment(ctx, store, raft, id); err != nil {
+			code := 1
+			if errors.Is(err, errNoPendingCommitment) || errors.Is(err, memory.ErrClaimConflict) {
+				code = 2
+			}
+			return nil, code, fmt.Errorf("commitment_cancel: %w", err)
 		}
 		out, _ := json.Marshal(map[string]any{"id": id, "cancelled": true})
 		return out, 0, nil
@@ -346,15 +344,34 @@ func ownedByCaller(ctx context.Context, owner string) bool {
 	return owner == turn.Principal.String()
 }
 
-// commitmentActionable loads a commitment and reports whether this turn
-// may act on it. A missing record reports false, so callers give the
-// same answer for "not yours" and "not there".
-func commitmentActionable(ctx context.Context, store *memory.Store, id string) (bool, error) {
-	if store == nil {
-		return true, nil
+var errNoPendingCommitment = errors.New("no pending commitment with that id")
+
+func cancelOwnedCommitment(ctx context.Context, store *memory.Store, raft memoryRaftApplier, id string) error {
+	if store != nil {
+		c, err := ownedCommitment(ctx, store, id)
+		if err != nil {
+			return err
+		}
+		if c == nil {
+			return errNoPendingCommitment
+		}
+		if c.Params[turn.ChatScheduleTurnParam] != "" {
+			caller, _ := turn.IdentityFrom(ctx)
+			if c.Params["requested_by"] != requesterLabel(caller) {
+				return errNoPendingCommitment
+			}
+			raw, err := memory.CommitmentCancellation(c, time.Now())
+			if err != nil {
+				return err
+			}
+			result, err := raft.Apply(raw, writeApplyTimeout)
+			if err == nil {
+				err, _ = result.(error)
+			}
+			return err
+		}
 	}
-	c, err := ownedCommitment(ctx, store, id)
-	return c != nil, err
+	return proposeCommitment(raft, lobslawv1.LogOp_LOG_OP_DELETE, &lobslawv1.AgentCommitment{Id: id})
 }
 
 // ownedCommitment loads a commitment this turn owns; nil when it is missing or someone else's.

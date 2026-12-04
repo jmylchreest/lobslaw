@@ -1448,6 +1448,8 @@ message BotInboxItem {
   string task_id = 23;
   // Original caller authority, stamped by the authenticated enqueue path.
   Claims task_claims = 24;
+  // The authenticated bot chat turn that created this work, if any.
+  string origin_turn_id = 25;
 }
 
 // CredentialRecord holds an OAuth (or other-provider) credential
@@ -2833,6 +2835,7 @@ message ConsoleInboxItem {
   string created_at = 18;
   string completed_at = 19;
   string task_id = 20;
+  string origin_turn_id = 21;
   uint64 revision = 100;
   repeated string truncated_fields = 101;
   string detail_path = 102;

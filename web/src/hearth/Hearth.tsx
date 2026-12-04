@@ -15,9 +15,13 @@ import { Icon, type IconName } from "./Icon";
 import { ReportReading, readReportSections } from "./ReportReading";
 import { CatchUpCard } from "./CatchUpCard";
 import { HobPortrait, PortraitSlots, workshopPortraits } from "./HobPortrait";
+import { ScheduleReceiptCard, useScheduleReceipts } from "./ScheduleReceiptCard";
+import type { ConversationPresentation } from "../routes/BotRoom";
+import { DailyBrief, useDailyBriefVisibility } from "./DailyBrief";
+import { TeachOnce } from "./TeachOnce";
 import "./workshop.css";
 
-interface Desk { state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void }
+interface Desk { state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void }
 const Context = createContext<Desk | null>(null);
 export const useDesk = () => useContext(Context)!;
 export function Badge({state}:{state:string}) {return <span className={`hb-badge ${state}`}>{labels[state]||state}</span>}
@@ -67,6 +71,7 @@ export function Hearth(){
   },[loadContext]);
   const mutate=async<T,>(path:string,value:unknown)=>{const result=await hearthApi.post<T>(path,value);await load();return result};
   const team=groups.find(g=>g.id===group)||groups.find(g=>g.is_default)||groups[0];
+  const [showDailyBrief,setShowDailyBrief]=useDailyBriefVisibility(user,team?.id);
   const bots=roster.filter(b=>!team||b.group_id===team.id);
   const coordinator=bots.find(b=>b.is_coordinator&&b.enabled)||bots.find(b=>b.enabled);
   const unread=(state?.deliveries||[]).filter(d=>!d.read&&!d.archived&&(!team||d.team===team.id)).length;
@@ -105,7 +110,7 @@ export function Hearth(){
         return <Link to={home?"/":`/bots/${encodeURIComponent(b.id)}`} className={active?"active":""} key={b.id} aria-current={active?"page":undefined}><Portrait bot={b.id} size={34}/><span><strong>{b.display_name||b.id}</strong><small>{home&&b.is_coordinator?"Chief of staff":b.description||"Specialist"}</small></span>{status&&<span className={`hb-chat-status ${status}`} title={status==="waiting"?"Needs you":"Working"} aria-label={status==="waiting"?"Needs you":"Working"}/>}</Link>;
       })}{state&&!state.demo&&<NavLink to="/bots/new" className="hb-add-agent"><Icon name="plus" size={16}/> Add agent</NavLink>}</nav>
       <nav className="hb-workspace-links" aria-label="Workspace">{nav.map(({to,icon,label,mobile})=><NavLink end={to==="/"} key={to} to={to} className={({isActive})=>`${isActive||chat&&to==="/"||inboxSection&&to==="/inbox"?"active":""}${mobile?"":" desktop-only"}${to==="/"||to==="/hobs"?" mobile-only":""}`}><Icon name={icon}/><span className="hb-desktop-name">{label}</span><span className="hb-mobile-name">{mobile}</span>{to==="/inbox"&&(waiting+openPrompts||unread)>0&&<span className="hb-nav-count">{waiting+openPrompts||unread}</span>}</NavLink>)}</nav><div className="hb-pulse"><b><Icon name="pulse" size={16}/> {pulse.label}</b><p>{pulse.time}</p>{state?.prefs.checksPaused&&<p>Automatic source checks paused.</p>}<Link to="/settings/delivery">Delivery &amp; quiet hours →</Link></div></aside>
-    <main id="hearth-main" tabIndex={-1}>{error&&<div className="hb-notice" role="alert">{state?"Latest status unavailable. ":""}{error} <Button onClick={()=>{void load();void loadContext()}}>Retry</Button></div>}{message&&<div className="hb-receipt" role="status">{message}<button onClick={()=>setMessage("")} aria-label="Dismiss message">×</button></div>}{!state?(!error&&<p className="hb-loading">Opening your workspace…</p>):<Context.Provider value={{state,bots,team,user,reload:load,mutate,setMessage,coordinator,approvals:teamApprovals,debug,setDebug}}><MascotPortrait.Provider value={renderHearthPortrait}><Routes>
+    <main id="hearth-main" tabIndex={-1}>{error&&<div className="hb-notice" role="alert">{state?"Latest status unavailable. ":""}{error} <Button onClick={()=>{void load();void loadContext()}}>Retry</Button></div>}{message&&<div className="hb-receipt" role="status">{message}<button onClick={()=>setMessage("")} aria-label="Dismiss message">×</button></div>}{!state?(!error&&<p className="hb-loading">Opening your workspace…</p>):<Context.Provider value={{state,bots,team,user,reload:load,mutate,setMessage,coordinator,approvals:teamApprovals,taskRecords:approvals,debug,setDebug,showDailyBrief,setShowDailyBrief}}><MascotPortrait.Provider value={renderHearthPortrait}><Routes>
       <Route path="/" element={<Conversation ready={!!user} onChanged={loadContext}/>}/><Route path="/coordinator" element={<Navigate to="/" replace/>}/><Route path="/inbox" element={<Inbox/>}/><Route path="/inbox/:deliveryId" element={<Inbox/>}/>
       <Route path="/hobs" element={<Hobs/>}/><Route path="/hobs/:botId" element={<HobProfile/>}/>
       <Route path="/jobs/new" element={<LegacyAssignment/>}/><Route path="/jobs/:jobId" element={<JobDetail/>}/>
@@ -124,11 +129,12 @@ function LegacyAssignment(){
 }
 
 function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<void>}){
-  const {botId}=useParams();const {state,bots,coordinator,team,user,debug}=useDesk();
+  const {botId}=useParams();const {state,bots,coordinator,team,user,taskRecords,debug,showDailyBrief,setShowDailyBrief,approvals}=useDesk();
   const {sessions}=useChatSessions();
   const [params,setParams]=useSearchParams();
   const id=botId||coordinator?.id;
   const bot=bots.find(b=>b.id===id);
+  const {receipts,stale,reload}=useScheduleReceipts(bot?.id,user,!!(id&&sessions[id]?.busy));
   if(!bot)return <div className="hb-page"><h1>{ready?botId?"Conversation unavailable":"Meet your first hob":"Opening the conversation…"}</h1>{ready&&<Link className="hb-btn primary" to={botId?"/":"/bots/new"}>{botId?"Back to main chat":"Add a hob"}</Link>}</div>;
   const main=bot.id===coordinator?.id;
   const attached=state.artifacts?.find(a=>a.id===params.get("report")&&a.bot===bot.id&&(!team||a.team===team.id));
@@ -138,14 +144,25 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
     reference:{id:attached.id,version:attachedVersion.number},
     label:<div className="hb-chat-report"><Icon name="files" size={17}/><div><small>Asking about</small><Link to={`/artifacts/${encodeURIComponent(attached.id)}?version=${attachedVersion.number}`}>{attached.title}</Link><span> · v{attachedVersion.number}</span></div><button type="button" className="hb-icon-btn" onClick={detach} aria-label="Remove report context" title="Remove report context">×</button></div>,
   }:undefined;
-  const publications=(state.deliveries||[]).filter(d=>(!team||d.team===team.id)&&(d.bot===id||main&&!!d.turn)).filter(d=>!!d.turn||!!d.artifact&&!d.archived).map(d=>{
+  const publications:ConversationPresentation["publications"]=(state.deliveries||[]).filter(d=>(!team||d.team===team.id)&&(d.bot===id||main&&!!d.turn)).filter(d=>!!d.turn||!!d.artifact&&!d.archived).map(d=>{
     const artifact=state.artifacts?.find(a=>a.id===d.artifact),version=artifact?.versions.find(v=>v.number===d.version);
     const text=d.text||version?.text;
     return {id:d.id,at:Date.parse(d.date),node:<div className="msg hb-posted-message"><Portrait bot={d.bot} size={32}/><div className="grow"><div className="from">{botName(bots,d.bot)}</div>{d.kind!=="reminder"&&<strong>{d.title}</strong>}{text&&(version?<ReportReading text={text} demo={state.demo}/>:<Markdown>{text}</Markdown>)}{artifact&&version&&<Files artifact={artifact} version={version.number}/>}</div></div>};
   });
+  for(const receipt of receipts){
+    publications.push({id:`schedule-${receipt.id}`,turn:receipt.turn_id,at:Date.parse(receipt.created_at),
+      node:<ScheduleReceiptCard receipt={receipt} bot={bot.id} timezone={state.prefs.timezone} stale={stale} reload={reload}/>});
+  }
+  const liveReports=(state.deliveries||[]).flatMap(d=>{
+    if(d.bot!==bot.id||!d.turn||!d.artifact||!d.version||(team&&d.team!==team.id))return [];
+    const artifact=state.artifacts?.find(a=>a.id===d.artifact&&a.bot===bot.id&&a.team===d.team);
+    return artifact?.versions.some(v=>v.number===d.version)?[{id:d.id,turn:d.turn,title:artifact.title,to:`/artifacts/${encodeURIComponent(artifact.id)}?version=${d.version}`}]:[];
+  });
   const prompts=bots.flatMap(({id})=>sessions[id]?.ask ? [{...sessions[id].ask,bot:id}] : []);
   return <div className="hb-conversation"><BotRoom key={JSON.stringify([user,team?.id,bot.id])} conversationId={bot.id} onChanged={()=>void onChanged()} presentation={{main,demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report,
     briefing: main ? (refresh,onClose,onRefresh)=><CatchUpCard refresh={refresh} onClose={onClose} onRefresh={onRefresh} bots={bots} team={team?.id} name={bot.display_name||bot.id} portrait={<Portrait bot={bot.id} size={42}/>} prompts={prompts}/> : undefined,
+    dailyBrief: main && ready && showDailyBrief ? restoreFocus => <DailyBrief state={state} team={team?.id} approvals={approvals} prompts={prompts} onDismiss={()=>{setShowDailyBrief(false);restoreFocus()}}/> : undefined,
+    taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports},
   }}/></div>;
 }
 
@@ -288,6 +305,7 @@ function JobDetail(){
         {j.state==="waiting"&&(state.demo?<div className="hb-job-permission"><h3>May I open the sample source?</h3><p className="hb-source-name">Sample notebook</p><p>Access is for this read and this job only.</p><div className="hb-actions"><Button tone="primary" onClick={()=>act("approve")}>Approve once</Button><Button onClick={()=>act("deny")}>Deny</Button></div></div>:j.task?<div className="hb-job-permission"><h3>{name} is waiting for a decision.</h3><Link className="hb-btn primary" to={`/approvals/${j.task}`}>Review exact operation <Icon name="arrow" size={15}/></Link></div>:null)}
         {j.state==="uncertain"&&j.task&&<Link to={`/approvals/${j.task}`}>Inspect task recovery →</Link>}
         <div className="hb-actions">{j.delivery&&<Link className="hb-btn primary" to={`/inbox/${j.delivery}`}>Read delivery →</Link>}{["working","queued","admitted","waiting"].includes(j.state)&&<Button onClick={()=>{if(window.confirm("Stop this job? Work already performed cannot be undone."))act("cancel")}}>Stop job</Button>}{["failed","cancelled","denied"].includes(j.state)&&<Button onClick={()=>act("retry")}>Start again</Button>}{!state.demo&&<Link className="hb-btn" to={`/bots/${j.bot}`}>Message {name}</Link>}</div>
+        {j.state==="delivered"&&<TeachOnce key={j.id} job={j} skillAvailable={!!state.canSaveSkill}/>}
       </article></div>
   </div>;
 }

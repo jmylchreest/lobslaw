@@ -5,12 +5,14 @@ import (
 	"time"
 
 	"github.com/robfig/cron/v3"
+
+	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
 // AgentTurnHandlerRef identifies scheduled agent turns, which incur a fresh
 // turn budget on each firing. Internal maintenance handlers are not subject
 // to the agent recurrence floor.
-const AgentTurnHandlerRef = "agent:turn"
+const AgentTurnHandlerRef = turn.AgentTurnHandlerRef
 
 // ParseAgentSchedule accepts standard minute-resolution cron, including
 // descriptors, but rejects sub-minute recurrence. Check the interval itself,
