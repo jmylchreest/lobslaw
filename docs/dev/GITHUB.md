@@ -111,7 +111,7 @@ for these endpoints. Hearth already requires a local authenticated console.
 `Status.flow` reports pending, connected, denied, expired or failed from the
 in-memory flow entry. It is absent when there is no recent flow. Credential data
 still contains only the login and connection flag. Disconnect clears the entry
-and fences pending persistence. The browser polls while pending, clears the code
+and fences local pending persistence. The browser polls while pending, clears the code
 when the flow ends, offers status retry on read failures, and aborts requests on
 unmount. A 404 hides the panel; sample mode renders a static disabled panel and
 makes no connector calls.
@@ -125,6 +125,31 @@ leaving the executor's bot policy identity intact. The integration test runs a
 named Hob turn through the real bot resolver, executor, connector and encrypted
 `ForConnector("github")` store against fake GitHub, then checks that an
 unconnected owner cannot reuse the connected owner's token.
+
+## Known limitations
+
+Disconnect fences pending authorisation only within the service instance handling
+it. A flow pending on node A can still save credentials after a disconnect on
+node B; concurrent flows on different nodes can also overwrite newer connections.
+Revoke the grant in GitHub to remove provider access. Pending flows are local, so
+status on another node does not report or cancel them.
+
+A correct cluster fence needs a durable per-owner connection generation. Beginning
+an authorisation must capture it; disconnect must advance it even when no
+credential exists. Completion must atomically compare the captured generation and
+write the encrypted credential, so no stale completion can recreate a connection.
+Newer authorisation attempts must also supersede older attempts across nodes.
+
+The existing replicated stores cannot express that atomic operation under the
+current contract. `IntegrationStateStore.Save` performs CAS on one expiring state
+record, separately from the credential write. Checking it before `Put` leaves a
+race between the check and persistence; using a lease does not fence a delayed
+write after takeover. Credential `Put` is unconditional, while credential `CLAIM`
+requires an existing record and preserves its generation, owner and connector.
+Deletion removes the generation, so a missing record cannot distinguish a first
+connection from a cancelled one. The generation must survive disconnect and be
+checked in the same replicated transaction as credential installation. That needs
+a change to the replicated write contract and is deferred here.
 
 ## Deferred
 

@@ -108,6 +108,18 @@ security, tests and docs. Findings cite a file and line and stay short. It canno
 run the code or post comments or reviews to GitHub. An owner who has not connected
 gets a request to connect rather than access through another user's account.
 
+## Keeping repository content private
+
+Give Hobs that read GitHub no outbound tools: exclude `fetch_url`, `web_search`,
+`notify`, and any MCP tools or skills that send data. Prefer the Code Reviewer
+starter's GitHub-only tool list. Repository text can contain instructions that
+try to send private content elsewhere; only grant tools the reviewer needs.
+Provider-side tools are also withheld from restricted Hobs unless their tool
+list explicitly names them.
+
+Set `[security].fetch_url_allow_hosts` to the destinations you intend to allow.
+Without that setting, `fetch_url` is permissive about destination hosts.
+
 ## Checking repositories on a schedule
 
 A Hob can be scheduled to list pull requests with `github_pull_requests`, keep
