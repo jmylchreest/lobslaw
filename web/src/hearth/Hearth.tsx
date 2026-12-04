@@ -14,6 +14,8 @@ import { date, hearthApi, inQuietHours, labels, reportChatPath, type Artifact, t
 import { Icon, type IconName } from "./Icon";
 import { ReportReading, readReportSections } from "./ReportReading";
 import { CatchUpCard } from "./CatchUpCard";
+import { ScheduleReceiptCard, useScheduleReceipts } from "./ScheduleReceiptCard";
+import type { ConversationPresentation } from "../routes/BotRoom";
 import { DailyBrief, useDailyBriefVisibility } from "./DailyBrief";
 import { TeachOnce } from "./TeachOnce";
 import "./workshop.css";
@@ -135,6 +137,7 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
   const [params,setParams]=useSearchParams();
   const id=botId||coordinator?.id;
   const bot=bots.find(b=>b.id===id);
+  const {receipts,stale,reload}=useScheduleReceipts(bot?.id,user,!!(id&&sessions[id]?.busy));
   if(!bot)return <div className="hb-page"><h1>{ready?botId?"Conversation unavailable":"Meet your first hob":"Opening the conversation…"}</h1>{ready&&<Link className="hb-btn primary" to={botId?"/":"/bots/new"}>{botId?"Back to main chat":"Add a hob"}</Link>}</div>;
   const main=bot.id===coordinator?.id;
   const attached=state.artifacts?.find(a=>a.id===params.get("report")&&a.bot===bot.id&&(!team||a.team===team.id));
@@ -144,11 +147,15 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
     reference:{id:attached.id,version:attachedVersion.number},
     label:<div className="hb-chat-report"><Icon name="files" size={17}/><div><small>Asking about</small><Link to={`/artifacts/${encodeURIComponent(attached.id)}?version=${attachedVersion.number}`}>{attached.title}</Link><span> · v{attachedVersion.number}</span></div><button type="button" className="hb-icon-btn" onClick={detach} aria-label="Remove report context" title="Remove report context">×</button></div>,
   }:undefined;
-  const publications=(state.deliveries||[]).filter(d=>(!team||d.team===team.id)&&(d.bot===id||main&&!!d.turn)).filter(d=>!!d.turn||!!d.artifact&&!d.archived).map(d=>{
+  const publications:ConversationPresentation["publications"]=(state.deliveries||[]).filter(d=>(!team||d.team===team.id)&&(d.bot===id||main&&!!d.turn)).filter(d=>!!d.turn||!!d.artifact&&!d.archived).map(d=>{
     const artifact=state.artifacts?.find(a=>a.id===d.artifact),version=artifact?.versions.find(v=>v.number===d.version);
     const text=d.text||version?.text;
     return {id:d.id,at:Date.parse(d.date),node:<div className="msg hb-posted-message"><Portrait bot={d.bot} size={32}/><div className="grow"><div className="from">{botName(bots,d.bot)}</div>{d.kind!=="reminder"&&<strong>{d.title}</strong>}{text&&(version?<ReportReading text={text} demo={state.demo}/>:<Markdown>{text}</Markdown>)}{artifact&&version&&<Files artifact={artifact} version={version.number}/>}</div></div>};
   });
+  for(const receipt of receipts){
+    publications.push({id:`schedule-${receipt.id}`,turn:receipt.turn_id,at:Date.parse(receipt.created_at),
+      node:<ScheduleReceiptCard receipt={receipt} bot={bot.id} timezone={state.prefs.timezone} stale={stale} reload={reload}/>});
+  }
   const liveReports=(state.deliveries||[]).flatMap(d=>{
     if(d.bot!==bot.id||!d.turn||!d.artifact||!d.version||(team&&d.team!==team.id))return [];
     const artifact=state.artifacts?.find(a=>a.id===d.artifact&&a.bot===bot.id&&a.team===d.team);

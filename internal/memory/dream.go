@@ -541,7 +541,9 @@ func (d *DreamRunner) digestCommitments(now time.Time) (int, int, error) {
 		if err := proto.Unmarshal(raw, &c); err != nil {
 			return nil
 		}
-		if c.Status != "done" {
+		// Stamped browser reminders are also chat receipts. Keep their
+		// original turn association and terminal status out of digestion.
+		if c.Status != "done" || chatCommitmentScope(&c) != "" {
 			return nil
 		}
 		if c.DueAt == nil {

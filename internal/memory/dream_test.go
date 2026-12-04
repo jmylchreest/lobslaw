@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jmylchreest/lobslaw/internal/ids"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -442,6 +443,9 @@ func TestDreamDigestRollsUpFiredCommitments(t *testing.T) {
 		Id: "c-day2-a", Status: "done", DueAt: timestamppb.New(day2),
 		Reason: "go to bed", Params: map[string]string{"prompt": "remind to sleep"},
 	})
+	chat := stampedChatReminder("user:alice", "fern", ids.New(), day2)
+	chat.Status = "done"
+	seedCommitment(t, svc.store, chat)
 
 	d := NewDreamRunner(svc.raft, svc.store, nil, DreamConfig{
 		Now: func() time.Time { return now },
@@ -462,6 +466,12 @@ func TestDreamDigestRollsUpFiredCommitments(t *testing.T) {
 		if _, err := svc.store.Get(BucketCommitments, id); err == nil {
 			t.Errorf("commitment %q should be deleted", id)
 		}
+	}
+	var retained []*lobslawv1.AgentCommitment
+	if err := svc.store.VisitChatSchedules(ctx, "user:alice", "fern", 10, func(record proto.Message) {
+		retained = append(retained, record.(*lobslawv1.AgentCommitment))
+	}); err != nil || len(retained) != 1 || !proto.Equal(retained[0], chat) {
+		t.Fatalf("dispatched reminder lost its receipt after digestion: %v, %v", retained, err)
 	}
 
 	digestsFound := 0

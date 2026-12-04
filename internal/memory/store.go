@@ -200,6 +200,9 @@ func (b *StoreBatch) Put(bucket, key string, value []byte) error {
 			return err
 		}
 	}
+	if err := b.store.updateChatSchedule(b.tx, bucket, key, value); err != nil {
+		return err
+	}
 	bkt := b.tx.Bucket([]byte(bucket))
 	if bkt == nil {
 		return fmt.Errorf("bucket %q not found", bucket)
@@ -250,6 +253,9 @@ func (b *StoreBatch) Delete(bucket, key string) error {
 		if err := b.store.updateTaskHistory(b.tx, key, nil); err != nil {
 			return err
 		}
+	}
+	if err := b.store.updateChatSchedule(b.tx, bucket, key, nil); err != nil {
+		return err
 	}
 	if b.tx.Bucket([]byte(bucket)) == nil {
 		return fmt.Errorf("bucket %q not found", bucket)

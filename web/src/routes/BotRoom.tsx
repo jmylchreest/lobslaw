@@ -43,7 +43,7 @@ type Entry =
 type RoomPortrait = (id: string, size: number, state?: "working" | "waiting") => ReactNode;
 export interface ConversationPresentation {
   portrait: RoomPortrait;
-  publications: { id: string; at: number; node: ReactNode }[];
+  publications: { id: string; at: number; node: ReactNode; turn?: string }[];
   example?: string;
   main?: boolean;
   demo?: boolean;
@@ -198,6 +198,10 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   const name = bot.display_name || bot.id;
   const portrait = presentation?.portrait;
   const sample = presentation?.example;
+  const turnTimes = new Map<string, number>();
+  for (const message of said) {
+    if (message.durableTurnId && !message.debugOnly) turnTimes.set(message.durableTurnId, Math.max(turnTimes.get(message.durableTurnId) ?? 0, message.at));
+  }
   const live = presentation?.liveJobs;
   const taskRecords = presentation?.taskRecords ?? [];
   const tasks = new Map(taskRecords.map(task => [task.id, task]));
@@ -220,7 +224,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       return { kind: "live-job" as const, job, title: title.length > 100 ? `${title.slice(0, 97)}…` : title, at: request ? request.at + 0.5 : job.at };
     }),
     ...said.filter(e => !presentation || presentation.debug || !e.debugOnly),
-    ...(presentation?.publications ?? []).map(item => ({ ...item, kind: "posted" as const })),
+    ...(presentation?.publications ?? []).map(item => ({ ...item, at: item.turn && turnTimes.has(item.turn) ? turnTimes.get(item.turn)! + 0.5 : item.at, kind: "posted" as const })),
     ...(busy && !ask && liveReply && !said.some((e) => e.kind === "said" && e.id === liveReply.id) ? [{
       kind: "said" as const, id: liveReply.id, from: "bot" as const, text: partial,
       at: liveReply.at, animate: true, pending: true,
