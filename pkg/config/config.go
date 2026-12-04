@@ -139,13 +139,10 @@ type SelfLearningConfig struct {
 	// agent started following its own instructions.
 	Mode string `koanf:"mode"`
 
-	// Review trigger thresholds, measured on deliberately different
-	// axes: a skill answers "was there enough WORK here", which is a
-	// property of one turn, and memory answers "have we learned who
-	// this person is", which only accumulates across turns.
-	//
-	// Zero takes the defaults (10 and 10); negative disables that
-	// axis.
+	// Skill review counts successful calls in a chat turn. A negative
+	// value also skips completed-job reviews. The conversation interval
+	// counts private chat turns; for bot chat it reviews procedure only.
+	// Zero takes the default of 10; negative disables the trigger.
 	ReviewSkillToolIterations int `koanf:"review_skill_tool_iterations"`
 	ReviewMemoryTurnInterval  int `koanf:"review_memory_turn_interval"`
 

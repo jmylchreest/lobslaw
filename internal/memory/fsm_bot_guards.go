@@ -10,49 +10,49 @@ import (
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
-func (f *FSM) checkBotWrite(bucket, id string, payload proto.Message) error {
-	if bucket != BucketBots {
+func (f *FSM) checkBotWrite(id string, next *lobslawv1.BotRecord, groupLimit uint32) error {
+	if next == nil {
 		return nil
 	}
-	raw, err := f.store.Get(bucket, id)
-	if errors.Is(err, types.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
+
 	var prev lobslawv1.BotRecord
-	if err := proto.Unmarshal(raw, &prev); err != nil {
+	raw, err := f.store.Get(BucketBots, id)
+	switch {
+	case err == nil:
+		if err := proto.Unmarshal(raw, &prev); err != nil {
+			return err
+		}
+	case !errors.Is(err, types.ErrNotFound):
 		return err
 	}
-	next := payload.(*lobslawv1.BotRecord)
 	if prev.GetDeleted() || prev.GetOwner() != "" && next.GetOwner() != prev.GetOwner() {
 		return fmt.Errorf("%w: bot %q identity is reserved", ErrClaimConflict, id)
 	}
-	return nil
+	return f.checkBotGroupCapacity(&prev, next, groupLimit)
 }
 
-func (f *FSM) checkBotGroupCapacity(entry *lobslawv1.LogEntry) error {
-	next, limit := entry.GetBot(), entry.GetBotGroupLimit()
-	if limit == 0 || next == nil || next.GetDeleted() || next.GetGroupId() == "" || next.GetOwner() == "" {
+func (f *FSM) checkBotGroupCapacity(prev, next *lobslawv1.BotRecord, limit uint32) error {
+	if limit == 0 || next.GetDeleted() || next.GetGroupId() == "" || next.GetOwner() == "" {
+		return nil
+	}
+	// This bot already occupies a slot, even if the workshop is full.
+	if prev.GetOwner() == next.GetOwner() && prev.GetGroupId() == next.GetGroupId() {
 		return nil
 	}
 	count := uint32(0)
-	alreadyInGroup := false
-	if err := f.store.ForEach(BucketBots, func(key string, raw []byte) error {
+	if err := f.store.ForEach(BucketBots, func(_ string, raw []byte) error {
 		var bot lobslawv1.BotRecord
 		if err := proto.Unmarshal(raw, &bot); err != nil {
 			return err
 		}
 		if !bot.Deleted && bot.Owner == next.Owner && bot.GroupId == next.GroupId {
 			count++
-			alreadyInGroup = alreadyInGroup || key == entry.Id
 		}
 		return nil
 	}); err != nil {
 		return err
 	}
-	if !alreadyInGroup && count >= limit {
+	if count >= limit {
 		return fmt.Errorf("%w: this workshop already has %d hobs", ErrClaimConflict, limit)
 	}
 	return nil

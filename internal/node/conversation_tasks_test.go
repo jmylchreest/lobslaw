@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/identity"
@@ -99,6 +100,64 @@ func TestInterruptedTaskIsNotReportedCompleted(t *testing.T) {
 	}
 	if len(provider.Calls()) != 1 || len(task.Record.Transcript) == 0 {
 		t.Fatal("task lost evidence or made an unnecessary summary call")
+	}
+}
+
+func TestPrivateJobProposesSkillAfterCompletion(t *testing.T) {
+	provider := compute.NewMockProviderFunc(func(req compute.ChatRequest, _ int) (compute.MockResponse, error) {
+		if len(req.Messages) == 2 && strings.Contains(req.Messages[0].Content, "committed final result") {
+			return compute.MockResponse{Content: `{"action":"new","name":"check-report-sources","description":"Check sources before finalizing a report","body":"Match each claim against its source and list anything not verified.","distinct":true}`}, nil
+		}
+		return compute.MockResponse{Content: "I matched the claims against their sources and listed the unverified ones."}, nil
+	})
+	cfg := auditTaskConfig(t)
+	cfg.SelfLearningMode = "propose"
+	calls, forbidden := 0, 0
+	n, _ := bootTeamTaskNode(t, cfg, provider, &calls, &forbidden)
+	// The fixture uses a manually installed agent on a memory/storage node.
+	// Like the compute bootstrap, wire the fork once its role map exists.
+	var err error
+	n.roleMap, err = compute.NewRoleMap(provider, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.wireReviewFork(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if _, err := n.botSvc.Put(ctx, &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	request := turn.Request{BotID: "worker", Channel: "bot", ChannelID: "worker", Claims: &types.Claims{UserID: "alice"}, Message: "Check this report's claims against its sources.", SharedConversation: true}
+	shared, err := n.startBotChatTask(ctx, request)
+	if err != nil || shared.GetPrivateReviewOrigin() {
+		t.Fatalf("shared job was marked private: %v, %v", shared, err)
+	}
+	request.SharedConversation = false
+	task, err := n.startBotChatTask(ctx, request)
+	if err != nil || task.GetState() != pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED || !task.GetPrivateReviewOrigin() {
+		t.Fatalf("private job did not commit: %v, %v", task, err)
+	}
+	deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	poll := time.NewTicker(20 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		rows, err := n.selfTaught.List(memory.SelfTaughtQuery{Owner: "bot:worker"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 0 {
+			if len(rows) != 1 || rows[0].TurnId != task.TurnId || rows[0].SessionId != task.SessionId || rows[0].State != pb.SelfTaughtState_SELF_TAUGHT_STATE_PROPOSED || rows[0].Origin != pb.SelfTaughtOrigin_SELF_TAUGHT_ORIGIN_REVIEW_FORK {
+				t.Fatalf("expected one pending proposal from the private job: %v", rows)
+			}
+			break
+		}
+		select {
+		case <-deadline.Done():
+			t.Fatal("private job did not produce a proposal")
+		case <-poll.C:
+		}
 	}
 }
 

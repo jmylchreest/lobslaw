@@ -322,7 +322,7 @@ func (f *FSM) applyPut(entry *lobslawv1.LogEntry) error {
 	if entry.Id == "" {
 		return fmt.Errorf("PUT %s: empty id", bucket)
 	}
-	if err := f.checkBotWrite(bucket, entry.Id, payload); err != nil {
+	if err := f.checkBotWrite(entry.Id, entry.GetBot(), 0); err != nil {
 		return err
 	}
 	if err := f.checkInboxCapacity(entry); err != nil {
@@ -734,10 +734,7 @@ func (f *FSM) applyClaim(entry *lobslawv1.LogEntry) error {
 		}
 	}
 
-	if err := f.checkBotWrite(bucket, entry.Id, newPayload); err != nil {
-		return err
-	}
-	if err := f.checkBotGroupCapacity(entry); err != nil {
+	if err := f.checkBotWrite(entry.Id, entry.GetBot(), entry.GetBotGroupLimit()); err != nil {
 		return err
 	}
 	if err := f.checkInboxCapacity(entry); err != nil {

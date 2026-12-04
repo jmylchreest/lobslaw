@@ -168,6 +168,7 @@ func (s *TaskApprovalStore) CreateTaskApproval(ctx context.Context, q *pb.Create
 		}
 	}
 	r := &pb.TaskApprovalRecord{Id: ids.New(), Owner: q.Owner, Actor: q.Actor, ParentId: q.ParentId, State: pb.TaskApprovalState_TASK_APPROVAL_STATE_RUNNING, ExpiresAt: timestamppb.New(until), CreatedAt: timestamppb.New(now), ClaimedBy: ids.New(), ClaimExpiresAt: timestamppb.New(minTime(until, now.Add(TaskExecutionTTL)))}
+	r.PrivateReviewOrigin = q.PrivateReviewOrigin
 	if q.Inbox != nil {
 		item, err := s.admit(ctx, r, q)
 		if err != nil {

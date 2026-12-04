@@ -49,7 +49,7 @@ func (n *Node) startBotChatTask(ctx context.Context, request turn.Request) (*pb.
 	if request.Channel == "bot" && request.ChannelID == request.BotID {
 		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: "operator", RequestedBy: profile.Owner, Kind: pb.InboxKind_INBOX_KIND_TASK, Body: req.Message, OriginTurnId: request.TurnID}
 	}
-	response, err := n.startTask(leg, req, item, profile.IsCoordinator)
+	response, err := n.startTask(leg, req, item, profile.IsCoordinator, request.Channel != "" && !request.SharedConversation)
 	if err != nil && response == nil {
 		return nil, err
 	}
@@ -114,10 +114,15 @@ func (n *Node) validateTeamClaims(ctx context.Context, owner string, claims *typ
 }
 
 func (n *Node) startTeamTask(ctx context.Context, req compute.ProcessMessageRequest, item *pb.BotInboxItem) (*compute.ProcessMessageResponse, error) {
-	return n.startTask(ctx, req, item, false)
+	caller, _ := turn.IdentityFrom(ctx)
+	privateOrigin := caller.Channel != "" && !caller.Shared
+	if item != nil {
+		privateOrigin = item.PrivateReviewOrigin && (item.Kind == pb.InboxKind_INBOX_KIND_TASK || item.Kind == pb.InboxKind_INBOX_KIND_QUESTION)
+	}
+	return n.startTask(ctx, req, item, false, privateOrigin)
 }
 
-func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest, item *pb.BotInboxItem, conversation bool) (*compute.ProcessMessageResponse, error) {
+func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest, item *pb.BotInboxItem, conversation, privateOrigin bool) (*compute.ProcessMessageResponse, error) {
 	if n.cfg.RestoreMode || !n.teamContractActive() || n.agent == nil || n.inboxSvc == nil || req.Bot == nil || req.Claims == nil {
 		return nil, errors.New("team task runner is not wired or lacks authority")
 	}
@@ -155,7 +160,7 @@ func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest,
 		}
 		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: caller.Principal.String(), RequestedBy: owner, Kind: pb.InboxKind_INBOX_KIND_QUESTION, Body: body, OriginTurnId: caller.BotChatTurnID()}
 	}
-	create := &pb.CreateTaskApprovalRequest{Owner: owner, Actor: actor, ParentId: compute.TaskIDFrom(ctx), Inbox: item, InboxMaxPending: n.inboxSvc.AdmissionLimit(), CoordinatorConversation: conversation}
+	create := &pb.CreateTaskApprovalRequest{Owner: owner, Actor: actor, ParentId: compute.TaskIDFrom(ctx), Inbox: item, InboxMaxPending: n.inboxSvc.AdmissionLimit(), CoordinatorConversation: conversation, PrivateReviewOrigin: privateOrigin}
 	// Each tool checks the durable task deadline, including during the initial
 	// leg. An original token expiring sooner must shorten that authority too.
 	if !claims.ExpiresAt.IsZero() && time.Until(claims.ExpiresAt) < memory.TaskApprovalTTL {
@@ -180,7 +185,7 @@ func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest,
 		response.TaskID = task.Id
 		commitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), compute.TaskCommitTimeout)
 		defer cancel()
-		unknown, saveErr := compute.FinishTask(commitCtx, backend, task, response, err)
+		unknown, saveErr := compute.FinishTask(commitCtx, backend, task, response, err, nil)
 		if saveErr == nil {
 			saveErr = n.reconcileTeamTask(commitCtx, item, unknown)
 		}
@@ -191,7 +196,7 @@ func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest,
 		_, err = compute.PauseTask(ctx, backend, task, req, response)
 		return response, err
 	}
-	finished, err := compute.FinishTask(ctx, backend, task, response, nil)
+	finished, err := compute.FinishTask(ctx, backend, task, response, nil, n.reviewFork)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +224,7 @@ func (n *Node) resumeTeamTasks(ctx context.Context, recipient string) error {
 		}
 		task := got.Record
 		if task.State == pb.TaskApprovalState_TASK_APPROVAL_STATE_READY {
-			runner := compute.TaskRunner{Backend: backend, Agent: n.agent, Resolve: n.resolveTeamAuthority}
+			runner := compute.TaskRunner{Backend: backend, Agent: n.agent, Resolve: n.resolveTeamAuthority, Review: n.reviewFork}
 			leg, cancel := context.WithTimeout(ctx, inboxExecutionTimeout)
 			task, err = runner.Resume(leg, &pb.ClaimTaskApprovalRequest{Id: task.Id, Owner: task.Owner, Actor: task.Actor, Revision: task.Revision})
 			cancel()

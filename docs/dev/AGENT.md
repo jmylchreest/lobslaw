@@ -299,54 +299,39 @@ No specific upstream movement affects the agent loop. The `LLMProvider` interfac
 
 ## The post-turn review fork
 
-After the reply has gone out, the fork replays the turn and asks
-whether anything is worth keeping. Everything about it is behind the
-reply, on a bounded background context, failures logged and swallowed —
-the pattern `maybeIngestTurn` already established. A learning side
-effect must never cost somebody their answer.
+Once a reply is assembled or a durable result commits, the fork asks
+whether the evidence demonstrates a reusable lesson. It runs with a
+timeout and at most two concurrent reviews per node. If both slots are
+busy, optional work is dropped, never queued or retried.
 
-### Asymmetric triggers
-
-| Axis | Interval | Unit |
+| Trigger | Evidence | Setting |
 |---|---|---|
-| Skills | 10 | tool iterations **in one turn** |
-| Memory | 10 | conversation **turns** |
+| Tool-heavy chat turn | 10 successful tool calls by default | `self_learning.review_skill_tool_iterations` |
+| Periodic conversation review | 10 naturally completed chat turns by default, per owner and conversation. Bot chat looks for procedures and corrections only. | `self_learning.review_memory_turn_interval` |
+| Completed durable job | Committed task-only transcript and cumulative receipts, including pre-approval legs. | Disabled when `review_skill_tool_iterations` is negative. |
 
-Different axes on purpose. A skill answers *"was there enough work here
-to be worth encoding"*, which is a property of one turn — forty tool
-calls in a debugging session is a procedure waiting to be written down.
-Memory answers *"have we learned who this person is"*, which only
-accumulates. Measuring both the same way gets one of them wrong: forty
-turns of chat produce no procedure, and one enormous turn teaches
-nothing about the user.
-
-Configurable as `self_learning.review_skill_tool_iterations` /
-`review_memory_turn_interval`. Negative disables that axis.
+Each negative threshold disables its corresponding trigger. A task leg
+never uses the chat hook. Only the runner that commits the completed
+record offers it for review; history reads and reconciliation cannot
+offer it again. The proposal records the task's actor, turn and session.
+A completed job with only failed or refused tools, or with any uncertain
+receipt, is not evidence of a working workflow.
 
 ### When it does not run
 
 - **A fork cannot spawn a fork** (`IsReviewFork`). Without the guard
   the first review triggers the second, and a review of a review is
   meaningless and unbounded.
-- **Scheduler-originated turns spawn none.** No channel means no human
-  in the loop, so there is nothing to learn about the user — and the
-  fork is expensive enough that spending it on a cron tick is the wrong
-  trade twice over.
+- **No ordinary review for shared chats or channel-less routine turns.**
+- **No review of forced summaries or Calendar-bearing transcripts.**
 - **Self-learning off** means no fork exists at all, because there is
   nowhere for it to write.
 
 ### Replay cost
 
-The instinct to route background work to a cheap model is wrong here:
-
-> Same model → full replay. Different model → compact digest.
-
-On the main model the fork reads a **warm prefix cache**, so replaying
-the whole conversation is mostly cache reads. A different model cannot
-reuse that cache, so a full replay would cold-write the entire
-transcript to learn at most one skill. The mode is derived from
-`RoleMap.IsMain(RoleReview)` rather than configured separately, so the
-two cannot disagree.
+The main model gets a full text replay; a separately routed model gets
+a digest with shorter message excerpts. The mode is derived from
+`RoleMap.IsMain(RoleReview)`.
 
 The system prompt is excluded from the replay either way — reviewing it
 would have the fork learning from its own configuration rather than

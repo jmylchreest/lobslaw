@@ -42,6 +42,7 @@ type TaskRunner struct {
 	Backend TaskApprovalBackend
 	Agent   TaskAgent
 	Resolve func(context.Context, string, string) (TaskAuthority, error)
+	Review  *ReviewFork
 }
 
 // PauseTask saves the pending invocation before reporting that work is waiting.
@@ -164,7 +165,7 @@ func (r *TaskRunner) Resume(ctx context.Context, q *pb.ClaimTaskApprovalRequest)
 		if response == nil {
 			response = &ProcessMessageResponse{}
 		}
-		return FinishTask(ctx, r.Backend, task, response, err)
+		return FinishTask(ctx, r.Backend, task, response, err, nil)
 	}
 	if response == nil {
 		return nil, errors.New("task execution returned no result")
@@ -172,7 +173,7 @@ func (r *TaskRunner) Resume(ctx context.Context, q *pb.ClaimTaskApprovalRequest)
 	if response.NeedsConfirmation {
 		return pauseTaskWithPolicy(ctx, r.Backend, task, req, response, authority.Caps)
 	}
-	out, err := FinishTask(ctx, r.Backend, task, response, nil)
+	out, err := FinishTask(ctx, r.Backend, task, response, nil, r.Review)
 	if err != nil {
 		return nil, fmt.Errorf("task result could not be committed; do not automatically replay: %w", err)
 	}
