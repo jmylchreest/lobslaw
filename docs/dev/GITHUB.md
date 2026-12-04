@@ -66,6 +66,9 @@ secret, which is normally unnecessary. The optional secret is sent only on
 refresh. Flows and their terminal results stay in memory, one per user and at
 most 100 entries per node. A flow lasts at most 15 minutes; a terminal result is
 retained for another 15 minutes so console polling can observe denial or expiry.
+`Begin` sweeps expired terminal results for every user while holding the service
+lock. That is cheap at 100 entries; raising the cap should move the sweep out of
+the lock or onto a timer.
 Disconnect cancels and fences local pending persistence; shutdown joins pollers
 before closing the credential store. Restarting loses pending flows and requires
 another connection attempt.
@@ -102,6 +105,10 @@ Repository reads do not walk the installation inventory, so they still work
 when the bounded listing is incomplete. `github_repos` uses
 `/user/installations` and `/user/installations/{id}/repositories`, with locally
 constructed pages, then filters out every repository outside the node scope.
+Listing is deliberately bounded rather than cheap: one call can make up to 101
+requests (the installation list, then up to five pages for each of 20
+installations), stopping early once 500 repositories are collected. It runs only
+when the model lists repositories; per-repository tools never walk the inventory.
 Missing or ungranted resources report repository, pull request or file errors
 according to the call. Rejected connections prompt reconnection with
 `/github connect`.
