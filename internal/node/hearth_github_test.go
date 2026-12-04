@@ -29,12 +29,26 @@ import (
 )
 
 func TestHobGitHubTurnUsesOwnerCredential(t *testing.T) {
+	for _, tool := range []string{"github_pull_request", "github_pull_requests"} {
+		t.Run(tool, func(t *testing.T) {
+			testHobGitHubTurnUsesOwnerCredential(t, tool)
+		})
+	}
+}
+
+func testHobGitHubTurnUsesOwnerCredential(t *testing.T, tool string) {
 	t.Parallel()
 	n, executor, requests := newHobGitHubFixture(t)
 	var err error
+	arguments := `{"owner":"acme","repo":"repo","number":7}`
+	wantRequests := int32(2)
+	if tool == "github_pull_requests" {
+		arguments = `{"owner":"acme","repo":"repo"}`
+		wantRequests = 1
+	}
 	for _, owner := range []string{"alice", "bob"} {
 		t.Run(owner, func(t *testing.T) {
-			provider := compute.NewMockProvider(compute.MockResponse{ToolCalls: []compute.ToolCall{{ID: "pr", Name: "github_pull_request", Arguments: `{"owner":"acme","repo":"repo","number":7}`}}}, compute.MockResponse{Content: "Review finished."})
+			provider := compute.NewMockProvider(compute.MockResponse{ToolCalls: []compute.ToolCall{{ID: "pr", Name: tool, Arguments: arguments}}}, compute.MockResponse{Content: "Review finished."})
 			n.agent, err = compute.NewAgent(compute.AgentConfig{Provider: provider, Registry: n.toolRegistry, Executor: executor, Bots: botResolverOrNil(n.botSvc)})
 			if err != nil {
 				t.Fatal(err)
@@ -54,10 +68,10 @@ func TestHobGitHubTurnUsesOwnerCredential(t *testing.T) {
 				t.Fatal("token reached the model")
 			}
 			if owner == "alice" {
-				if !strings.Contains(output, "Owner's PR") || !strings.Contains(output, "main.go") || requests.Load() != 2 {
+				if !strings.Contains(output, "Owner's PR") || (tool == "github_pull_request" && !strings.Contains(output, "main.go")) || (tool == "github_pull_requests" && !strings.Contains(output, `"sha":"abc"`)) || requests.Load() != wantRequests {
 					t.Fatalf("owner PR unavailable: %s requests=%d", output, requests.Load())
 				}
-			} else if !strings.Contains(output, "connect with /github connect") || strings.Contains(output, "Owner's PR") || requests.Load() != 2 {
+			} else if !strings.Contains(output, "connect with /github connect") || strings.Contains(output, "Owner's PR") || requests.Load() != wantRequests {
 				t.Fatalf("unconnected owner used another credential: %s requests=%d", output, requests.Load())
 			}
 			account, err := n.githubAccount()(t.Context(), &types.Claims{UserID: owner}, "status")
@@ -70,7 +84,7 @@ func TestHobGitHubTurnUsesOwnerCredential(t *testing.T) {
 			}
 		})
 	}
-	if got := n.toolCatalogueOrNil().List(); len(got) != len(tools.GitHubToolDefs()) {
+	if got := n.toolCatalogueOrNil().List(); len(got) != 5 {
 		raw, _ := json.Marshal(got)
 		t.Fatalf("Hob tool picker missing GitHub tools: %s", raw)
 	}
@@ -106,7 +120,7 @@ func newHobGitHubFixture(t *testing.T) (*Node, *compute.Executor, *atomic.Int32)
 		}
 	}
 	for _, owner := range []string{"alice", "bob"} {
-		seed(memory.BucketBots, owner+"-reviewer", &pb.BotRecord{Id: owner + "-reviewer", Owner: "user:" + owner, Enabled: true, Tools: []string{"github_pull_request"}})
+		seed(memory.BucketBots, owner+"-reviewer", &pb.BotRecord{Id: owner + "-reviewer", Owner: "user:" + owner, Enabled: true, Tools: []string{"github_pull_request", "github_pull_requests"}})
 	}
 	access, err := crypto.Seal(key, []byte("alice-access"))
 	if err != nil {
@@ -131,6 +145,8 @@ func newHobGitHubFixture(t *testing.T) (*Node, *compute.Executor, *atomic.Int32)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/repos/acme/repo/pulls":
+			_, _ = w.Write([]byte(`[{"number":7,"title":"Owner's PR","head":{"sha":"abc"}}]`))
 		case "/repos/acme/repo/pulls/7":
 			_, _ = w.Write([]byte(`{"number":7,"title":"Owner's PR","changed_files":1}`))
 		case "/repos/acme/repo/pulls/7/files":

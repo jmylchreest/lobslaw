@@ -18,6 +18,8 @@ import (
 type GitHubOperations interface {
 	// Repos lists accessible repositories.
 	Repos(context.Context) (github.Repositories, error)
+	// PullRequests lists pull requests by state.
+	PullRequests(context.Context, string, string, string) (github.PullRequests, error)
 	// PullRequest reads pull request metadata and changed files.
 	PullRequest(context.Context, string, string, int) (github.PullRequest, error)
 	// PullRequestDiff reads a bounded pull request diff.
@@ -34,6 +36,7 @@ func GitHubToolDefs() []*types.ToolDef {
 		keys, required    []string
 	}{
 		{"github_repos", fmt.Sprintf("List up to %d repositories from up to %d app installations. truncated=true means the inventory is incomplete.", github.MaxRepositories, github.MaxInstallations), nil, []string{}},
+		{"github_pull_requests", fmt.Sprintf("List up to %d pull requests, most recently updated first. state defaults to open; accepts open, closed or all. truncated=true means more pull requests exist.", github.MaxPullRequests), []string{"owner", "repo", "state"}, []string{"owner", "repo"}},
 		{"github_pull_request", fmt.Sprintf("Read pull request metadata and up to %d changed files. truncated=true means more files exist.", github.MaxChangedFiles), []string{"owner", "repo", "number"}, []string{"owner", "repo", "number"}},
 		{"github_pull_request_diff", fmt.Sprintf("Read a unified pull request diff, capped at %d bytes with an explicit truncation marker.", github.MaxDiffBytes), []string{"owner", "repo", "number"}, []string{"owner", "repo", "number"}},
 		{"github_file", fmt.Sprintf("Read one regular text file at an optional ref. Files over %d bytes are refused.", github.MaxFileBytes), []string{"owner", "repo", "path", "ref"}, []string{"owner", "repo", "path"}},
@@ -41,6 +44,9 @@ func GitHubToolDefs() []*types.ToolDef {
 		properties := map[string]any{}
 		for _, key := range spec.keys {
 			properties[key] = map[string]any{"type": "string"}
+			if key == "state" {
+				properties[key] = map[string]any{"type": "string", "enum": []string{"open", "closed", "all"}, "default": "open"}
+			}
 			if key == "number" {
 				properties[key] = map[string]any{"type": "integer", "minimum": 1}
 			}
@@ -87,6 +93,8 @@ func githubHandler(s GitHubOperations, def *types.ToolDef) compute.BuiltinFunc {
 		switch def.Name {
 		case "github_repos":
 			value, err = s.Repos(ctx)
+		case "github_pull_requests":
+			value, err = s.PullRequests(ctx, args["owner"], args["repo"], args["state"])
 		case "github_pull_request", "github_pull_request_diff":
 			number, parseErr := strconv.Atoi(args["number"])
 			if parseErr != nil || number <= 0 {

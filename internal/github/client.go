@@ -177,6 +177,56 @@ func (s *Service) repository(ctx context.Context, owner, repo string) (string, s
 	return "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo), token, nil
 }
 
+// PullRequestSummary contains the metadata needed to identify new or updated pull requests.
+type PullRequestSummary struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	User   struct {
+		Login string `json:"login"`
+	} `json:"user"`
+	Draft bool `json:"draft"`
+	Head  struct {
+		SHA string `json:"sha"`
+		Ref string `json:"ref"`
+	} `json:"head"`
+	Base struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
+	UpdatedAt string `json:"updated_at"`
+	URL       string `json:"html_url"`
+}
+
+// PullRequests contains a bounded pull request listing.
+type PullRequests struct {
+	PullRequests []PullRequestSummary `json:"pull_requests"`
+	Truncated    bool                 `json:"truncated"`
+}
+
+// PullRequests lists pull requests by most recently updated, defaulting to open.
+func (s *Service) PullRequests(ctx context.Context, owner, repo, state string) (PullRequests, error) {
+	out := PullRequests{PullRequests: []PullRequestSummary{}}
+	if state == "" {
+		state = "open"
+	}
+	if state != "open" && state != "closed" && state != "all" {
+		return out, errors.New("github: state must be open, closed or all")
+	}
+	path, token, err := s.repository(ctx, owner, repo)
+	if err != nil {
+		return out, err
+	}
+	path += "/pulls?state=" + state + "&sort=updated&direction=desc&per_page=" + strconv.Itoa(MaxPullRequests)
+	more, err := s.readJSON(ctx, path, token, &out.PullRequests)
+	if err != nil {
+		return PullRequests{}, err
+	}
+	if len(out.PullRequests) > MaxPullRequests {
+		return PullRequests{}, errors.New("github: pull request response exceeded limit")
+	}
+	out.Truncated = more
+	return out, nil
+}
+
 // PullRequest contains pull request metadata and a bounded changed-file list.
 type PullRequest struct {
 	Number       int    `json:"number"`

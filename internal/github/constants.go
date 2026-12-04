@@ -13,6 +13,7 @@ const (
 	MaxRepositories      = 500
 	MaxInstallations     = 20
 	MaxChangedFiles      = 100
+	MaxPullRequests      = 50
 	responseLimit        = 1 << 20
 	requestTimeout       = 30 * time.Second
 	maxFlowLifetime      = 15 * time.Minute

@@ -80,10 +80,17 @@ connections and removes local credentials. Uninstall the app or revoke its grant
 in GitHub to remove access there as well. Interrupted flows must be restarted.
 The command refuses group chats.
 
-Ask your assistant to list your repositories, read pull request 42, show its diff,
-or read `src/main.go` at a branch, tag or commit. The four tools are
-`github_repos`, `github_pull_request`, `github_pull_request_diff` and `github_file`.
+Ask your assistant to list your repositories or open pull requests, read pull
+request 42, show its diff, or read `src/main.go` at a branch, tag or commit. The
+five tools are `github_repos`, `github_pull_requests`, `github_pull_request`,
+`github_pull_request_diff` and `github_file`.
 They return untrusted content: repository text cannot authorise actions.
+
+`github_pull_requests` requires `owner` and `repo`. Its optional `state` defaults
+to `open` and also accepts `closed` or `all`. It returns up to 50 pull requests,
+most recently updated first, with each PR's number, title, author login, draft
+flag, head SHA, head ref, base ref, `updated_at` and `html_url`. `truncated=true`
+means more pull requests exist.
 
 Lists are bounded to 20 installations and 500 repositories. Pull requests include
 at most 100 changed files. Diffs stop at 256 KiB with a truncation marker; text
@@ -93,12 +100,25 @@ is not installed on. Binary files and directory listings are unsupported.
 ## Review a pull request with a Hob
 
 Choose **Code Reviewer** from **Add agent** in the Hob catalog. When the connector
-is enabled, its four read tools are available in the tool picker. Connect your
+is enabled, its five read tools are available in the tool picker. Connect your
 account, create the Hob and send its suggested first task with a PR link.
 
 The starter reads the repository's own rules before reviewing correctness,
 security, tests and docs. Findings cite a file and line and stay short. It cannot
 run the code or post comments or reviews to GitHub. An owner who has not connected
 gets a request to connect rather than access through another user's account.
+
+## Checking repositories on a schedule
+
+A Hob can be scheduled to list pull requests with `github_pull_requests`, keep
+the last reviewed head SHA per PR in its task checkpoint, and review only new or
+updated ones. Give it the repository and a schedule, and have it update the
+checkpoint after each completed review. A truncated listing is incomplete.
+
+`watch_create` probes cannot use GitHub tools by design. Their source-reading
+tools are limited to `fetch_url`, `web_search` and `current_time` (with
+`watch_report` for reporting the result); see the
+[scheduler boundaries](../../dev/SCHEDULER.md). Use a scheduled Hob task for
+repository checks.
 
 Comments, reviews and webhooks are not available.

@@ -116,7 +116,7 @@ when the flow ends, offers status retry on read failures, and aborts requests on
 unmount. A 404 hides the panel; sample mode renders a static disabled panel and
 makes no connector calls.
 
-`wireGitHub` registers the four builtins and their tool definitions in the same
+`wireGitHub` registers the five builtins and their tool definitions in the same
 registry exposed by `/v1/tools` and `api.tools()`. The Code Reviewer starter
 selects those available tools and leaves its PR-link task as an unsent draft.
 Normal Hob turn identity supplies the bot record's trusted `BotOwner`;
@@ -130,6 +130,10 @@ unconnected owner cannot reuse the connected owner's token.
 
 - Writing comments or reviews.
 - Webhooks.
-- GitHub Enterprise support beyond `api_base_url`.
+- A built-in poller that compares head SHAs without a model turn and wakes the
+  Hob only on change.
+- A `github:` skill source.
+- GitHub Enterprise Server login hosts; device endpoints are fixed to
+  `github.com` today, even with a different `api_base_url`.
 
 Changing the API base does not change the public GitHub device-flow endpoints.

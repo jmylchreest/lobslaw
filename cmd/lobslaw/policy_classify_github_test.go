@@ -10,6 +10,9 @@ import (
 )
 
 func TestGitHubToolClassification(t *testing.T) {
+	if len(tools.GitHubToolDefs()) != 5 {
+		t.Fatal("expected five GitHub read tools")
+	}
 	for _, td := range tools.GitHubToolDefs() {
 		if td.Effects == nil || td.Effects.State != types.ToolReads || !td.Effects.Network {
 			t.Fatalf("not read-only: %+v", td)
