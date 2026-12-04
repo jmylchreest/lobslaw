@@ -209,6 +209,16 @@ func (f *ReviewFork) memoryThreshold() int {
 	}
 }
 
+func (a *Agent) considerChatReview(ctx context.Context, req ProcessMessageRequest, resp *ProcessMessageResponse) {
+	if a.cfg.Review == nil || TaskIDFrom(ctx) != "" || ctx.Err() != nil || strings.TrimSpace(resp.Reply) == "" {
+		return
+	}
+	if id, ok := turn.IdentityFrom(ctx); ok {
+		req.Principal = id.Principal
+	}
+	a.cfg.Review.Consider(ctx, req, resp.Messages, successfulToolCalls(resp.ToolCalls))
+}
+
 // Consider starts a best-effort review of an ordinary conversation.
 // Durable jobs enter via considerCompletedTask instead.
 func (f *ReviewFork) Consider(ctx context.Context, req ProcessMessageRequest, messages []Message, toolCalls int) {

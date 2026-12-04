@@ -1187,12 +1187,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			// received is what should be remembered; ingesting the
 			// draft would seed memory with a reply nobody saw.
 			a.maybeIngestTurn(ctx, req, final, resp.ToolCalls)
-			if TaskIDFrom(ctx) == "" && ctx.Err() == nil && strings.TrimSpace(resp.Reply) != "" {
-				if id, ok := turn.IdentityFrom(ctx); ok {
-					req.Principal = id.Principal
-				}
-				a.cfg.Review.Consider(ctx, req, resp.Messages, successfulToolCalls(resp.ToolCalls))
-			}
+			a.considerChatReview(ctx, req, resp)
 			return resp, nil
 		}
 
@@ -1228,6 +1223,10 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// swallowed, and the user saw nothing. Force a final summary
 	// turn with tools disabled so the user always gets a reply,
 	// even if it's "I tried X, Y, Z and couldn't finish."
+	return a.finishExhaustedLoop(ctx, req, messages, resp)
+}
+
+func (a *Agent) finishExhaustedLoop(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse) (*ProcessMessageResponse, error) {
 	if TaskIDFrom(ctx) != "" {
 		resp.Messages = messages
 		resp.BudgetState = req.Budget.State()
