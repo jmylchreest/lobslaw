@@ -14,6 +14,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/oauth"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -294,6 +295,145 @@ func TestDisconnectFencesPendingConnection(t *testing.T) {
 		}
 
 	})
+}
+
+type blockingCredentials struct {
+	*testCredentials
+	started     chan struct{}
+	release     chan struct{}
+	blockDelete bool
+}
+
+// Put can wait for a slow apply without blocking credential reads.
+func (v *blockingCredentials) Put(ctx context.Context, p *memory.PlaintextCredential) error {
+	if !v.blockDelete {
+		close(v.started)
+		<-v.release
+	}
+	return v.testCredentials.Put(ctx, p)
+}
+
+// Delete can wait for a slow apply without blocking credential reads.
+func (v *blockingCredentials) Delete(ctx context.Context, provider, key string) error {
+	if v.blockDelete {
+		close(v.started)
+		<-v.release
+	}
+	return v.testCredentials.Delete(ctx, provider, key)
+}
+
+func startSlowCompletion(t *testing.T, svc *Service, ctx context.Context) <-chan FlowState {
+	t.Helper()
+	ctx, key, err := managementContext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	t.Cleanup(cancel)
+	f := &pendingFlow{cancel: cancel, state: FlowPending, expires: time.Now().Add(maxFlowLifetime)}
+	svc.mu.Lock()
+	svc.flows[key] = f
+	svc.mu.Unlock()
+	done := make(chan FlowState, 1)
+	go func() {
+		_, state := svc.complete(ctx, key, f, &oauth.TokenResponse{
+			AccessToken: "access-secret", RefreshToken: "refresh-secret", ExpiresIn: 28800, TokenType: "bearer",
+		})
+		done <- state
+	}()
+	return done
+}
+
+// TestSlowCredentialWritesDoNotBlockOtherOwners checks both credential write paths.
+func TestSlowCredentialWritesDoNotBlockOtherOwners(t *testing.T) {
+	for _, operation := range []string{"put", "delete"} {
+		t.Run(operation, func(t *testing.T) {
+			svc, alice, vault := fixture(t, func(w http.ResponseWriter, _ *http.Request) {
+				writeJSON(w, `{"login":"alice-gh"}`)
+			})
+			blocked := &blockingCredentials{testCredentials: vault, started: make(chan struct{}), release: make(chan struct{}), blockDelete: operation == "delete"}
+			svc.cfg.Credentials = blocked
+			var release sync.Once
+			unblock := func() { release.Do(func() { close(blocked.release) }) }
+			t.Cleanup(unblock)
+			done := make(chan struct{})
+			if operation == "put" {
+				completed := startSlowCompletion(t, svc, alice)
+				go func() { <-completed; close(done) }()
+			} else {
+				go func() {
+					if err := svc.Disconnect(alice); err != nil {
+						t.Error(err)
+					}
+					close(done)
+				}()
+			}
+			select {
+			case <-blocked.started:
+			case <-time.After(5 * time.Second):
+				t.Fatal("credential write did not start")
+			}
+			bob := turn.WithIdentity(t.Context(), turn.Identity{Principal: identity.User("bob")})
+			statusDone := make(chan struct{})
+			go func() {
+				if status, err := svc.Status(bob); err != nil || status.Connected || status.Pending {
+					t.Errorf("other owner's status: %+v %v", status, err)
+				}
+				close(statusDone)
+			}()
+			select {
+			case <-statusDone:
+			case <-time.After(time.Second):
+				t.Error("other owner's status blocked by credential write")
+			}
+			unblock()
+			<-done
+			<-statusDone
+		})
+	}
+}
+
+// TestDisconnectDuringCredentialPut checks deletion follows an in-flight completion.
+func TestDisconnectDuringCredentialPut(t *testing.T) {
+	svc, ctx, vault := fixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, `{"login":"alice-gh"}`)
+	})
+	blocked := &blockingCredentials{testCredentials: vault, started: make(chan struct{}), release: make(chan struct{})}
+	svc.cfg.Credentials = blocked
+	var release sync.Once
+	unblock := func() { release.Do(func() { close(blocked.release) }) }
+	t.Cleanup(unblock)
+	completed := startSlowCompletion(t, svc, ctx)
+	select {
+	case <-blocked.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("credential write did not start")
+	}
+	disconnected := make(chan error, 1)
+	go func() { disconnected <- svc.Disconnect(ctx) }()
+	select {
+	case err := <-disconnected:
+		t.Fatalf("disconnect returned before the credential write: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	unblock()
+	if state := <-completed; state != FlowConnected {
+		t.Fatalf("completion: %s", state)
+	}
+	if err := <-disconnected; err != nil {
+		t.Fatal(err)
+	}
+	if status, err := svc.Status(ctx); err != nil || status.Connected || status.Pending || status.Flow != "" {
+		t.Fatalf("disconnected status: %+v %v", status, err)
+	}
+	if _, err := svc.token(ctx); err == nil {
+		t.Fatal("slow completion restored disconnected credentials")
+	}
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	if len(svc.owners) != 0 {
+		t.Fatal("owner locks retained after credential writes")
+	}
 }
 
 // TestTokenRefresh checks refreshed credentials and persisted token rotation.

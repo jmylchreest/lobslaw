@@ -53,6 +53,12 @@ type Service struct {
 	background *lifecycle.Group
 	mu         sync.Mutex
 	flows      map[string]*pendingFlow
+	owners     map[string]*ownerLock
+}
+
+type ownerLock struct {
+	mu    sync.Mutex
+	users int
 }
 
 type pendingFlow struct {
@@ -123,6 +129,7 @@ func New(cfg Config) (*Service, error) {
 		provider:   p,
 		background: lifecycle.NewGroup(slog.Default()),
 		flows:      make(map[string]*pendingFlow),
+		owners:     make(map[string]*ownerLock),
 	}, nil
 }
 
@@ -153,6 +160,29 @@ func managementContext(ctx context.Context) (context.Context, string, error) {
 	return credentialContext(ctx)
 }
 
+// lockOwner serialises flow changes and credential writes for one owner.
+// Count waiters as well as holders so a lock stays shared until all users leave.
+func (s *Service) lockOwner(key string) func() {
+	s.mu.Lock()
+	lock := s.owners[key]
+	if lock == nil {
+		lock = &ownerLock{}
+		s.owners[key] = lock
+	}
+	lock.users++
+	s.mu.Unlock()
+	lock.mu.Lock()
+	return func() {
+		lock.mu.Unlock()
+		s.mu.Lock()
+		lock.users--
+		if lock.users == 0 {
+			delete(s.owners, key)
+		}
+		s.mu.Unlock()
+	}
+}
+
 // Begin starts human authorisation; only the URL and user code leave the service.
 func (s *Service) Begin(ctx context.Context, notify func(string)) (ConnectInfo, error) {
 	ctx, key, err := managementContext(ctx)
@@ -161,6 +191,7 @@ func (s *Service) Begin(ctx context.Context, notify func(string)) (ConnectInfo, 
 	}
 	flowCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), maxFlowLifetime)
 	f := &pendingFlow{cancel: cancel, state: FlowPending, expires: time.Now().Add(maxFlowLifetime)}
+	unlock := s.lockOwner(key)
 	s.mu.Lock()
 	for subject, old := range s.flows {
 		if old.state != FlowPending && !time.Now().Before(old.expires) {
@@ -169,6 +200,7 @@ func (s *Service) Begin(ctx context.Context, notify func(string)) (ConnectInfo, 
 	}
 	if len(s.flows) >= maxPendingFlows && s.flows[key] == nil {
 		s.mu.Unlock()
+		unlock()
 		cancel()
 		return ConnectInfo{}, errors.New("github: too many pending connections; try again later")
 	}
@@ -177,6 +209,7 @@ func (s *Service) Begin(ctx context.Context, notify func(string)) (ConnectInfo, 
 	}
 	s.flows[key] = f
 	s.mu.Unlock()
+	unlock()
 	da, err := oauth.StartDeviceAuth(ctx, s.provider, nil)
 	if err != nil || da.ExpiresIn <= 0 || da.ExpiresIn > int(maxFlowLifetime/time.Second) || da.VerificationLink() != "https://github.com/login/device" {
 		s.finish(key, f, FlowFailed)
@@ -246,9 +279,12 @@ func (s *Service) complete(ctx context.Context, key string, f *pendingFlow, tok 
 		return "GitHub account could not be verified. Use /github connect to try again.", FlowFailed
 	}
 	data, _ := json.Marshal(Status{Connected: true, Login: who.Login})
+	unlock := s.lockOwner(key)
+	defer unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.flows[key] != f || ctx.Err() != nil {
+	current := s.flows[key] == f
+	s.mu.Unlock()
+	if !current || ctx.Err() != nil {
 		return "GitHub connection attempt cancelled.", FlowFailed
 	}
 	p := &memory.PlaintextCredential{
@@ -303,12 +339,14 @@ func (s *Service) Disconnect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	unlock := s.lockOwner(key)
+	defer unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if f := s.flows[key]; f != nil {
 		f.cancel()
 		delete(s.flows, key)
 	}
+	s.mu.Unlock()
 	if err := s.cfg.Credentials.Delete(ctx, "github", key); err != nil && !memory.IsCredentialNotFound(err) {
 		return errors.New("github: could not remove credentials; retry disconnect")
 	}
