@@ -55,6 +55,7 @@ func restRouteAuthTable() map[string]restRouteClass {
 		"/v1/capabilities":        restRouteUserData,
 		"/v1/session":             restRouteUserData,
 		"/v1/session/code":        restRouteOwnAuth,
+		"/v1/github":              restRouteUserData,
 		"/v1/tools":               restRouteUserData,
 		"/v1/config":              restRouteUserData,
 		"/v1/sessions/":           restRouteUserData,
@@ -78,6 +79,7 @@ func TestUnauthenticatedCallerGets401OnEveryUserDataRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := startWebREST(t, &captureRunner{}, func(c *RESTConfig) {
+		c.GitHub = func(context.Context, *types.Claims, string) (any, error) { return nil, nil }
 		c.Bots = stubBots{}
 		c.Hearth = h
 		c.Calendar = func(context.Context, *types.Claims, CalendarRequest) (any, error) {
@@ -103,6 +105,9 @@ func TestUnauthenticatedCallerGets401OnEveryUserDataRoute(t *testing.T) {
 		{http.MethodGet, "/v1/prompts/p1", ""},
 		{http.MethodPost, "/v1/prompts/p1/resolve", `{"approve":true}`},
 		{http.MethodGet, "/v1/capabilities", ""},
+		{http.MethodGet, "/v1/github", ""},
+		{http.MethodPost, "/v1/github", ""},
+		{http.MethodDelete, "/v1/github", ""},
 		{http.MethodGet, "/v1/tools", ""},
 		{http.MethodGet, "/v1/session", ""},
 		{http.MethodDelete, "/v1/session", ""},

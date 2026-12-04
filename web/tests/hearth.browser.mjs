@@ -33,6 +33,11 @@ try {
   await page.route("**/v1/hearth/daily-agenda?**", route => route.fulfill({ json: { complete: true, timezone: "UTC", events: [
     { title: "Workshop planning", start: new Date().toISOString(), allDay: false, calendar: "Work", link: "https://calendar.google.com/calendar/event?eid=example" },
   ] } }));
+  let demoGitHubRequests = 0;
+  await page.route("**/v1/github", route => {
+    demoGitHubRequests++;
+    return route.fulfill({ status: 404, json: { error: "disabled" } });
+  });
   await page.goto(origin);
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
   await page.getByText("Today’s brief", { exact: true }).click();
@@ -46,6 +51,10 @@ try {
   await button("Catch me up").waitFor();
   assert.equal(await button("Dismiss brief").count(), 0, "dismissed brief returned after reload");
   await link("Account settings").click();
+  const demoGitHub = page.getByRole("region", { name: "GitHub connection" });
+  await demoGitHub.getByText("Not connected", { exact: true }).waitFor();
+  assert.ok(await demoGitHub.getByRole("button", { name: "Connect GitHub", exact: true }).isDisabled());
+  assert.equal(demoGitHubRequests, 0);
   const showBrief = page.getByRole("checkbox", { name: "Show Today’s brief in chat" });
   assert.equal(await showBrief.isChecked(), false);
   await showBrief.check();
@@ -367,10 +376,11 @@ try {
   catalog.on("pageerror", e => errors.push(e.message));
   let created;
   let toolUnavailable = true;
+  let availableTools = ["web_search"];
   let sentTurns = 0;
   await catalog.route("**/v1/tools", route => toolUnavailable
     ? route.fulfill({ status: 503, json: { error: "tools offline" } })
-    : route.fulfill({ json: { tools: [{ name: "web_search" }] } }));
+    : route.fulfill({ json: { tools: availableTools.map(name => ({ name })) } }));
   await catalog.route("**/v1/bots", async route => {
     if (route.request().method() === "POST") {
       created = { ...route.request().postDataJSON(), enabled: true, revision: "1" };
@@ -381,6 +391,7 @@ try {
     await route.fulfill({ response, json: { bots: created ? [...payload.bots, created] : payload.bots } });
   });
   await catalog.route("**/v1/bots/researcher", route => route.fulfill({ json: created }));
+  await catalog.route("**/v1/bots/code-reviewer", route => route.fulfill({ json: created }));
   await catalog.route("**/v1/chat-turns**", route => {
     if (route.request().method() === "POST") sentTurns++;
     return route.continue();
@@ -407,7 +418,91 @@ try {
   assert.match(firstTask, /^Research a topic I give you\./);
   assert.deepEqual(created.tools, ["web_search"]);
   assert.equal(sentTurns, 0);
+  await catalog.goto(origin + "/bots/new");
+  await catalog.getByRole("button", { name: "Choose Code Reviewer", exact: true }).click();
+  await catalog.getByRole("heading", { name: "Make Code Reviewer yours", exact: true }).waitFor();
+  await catalog.getByText("Connect a suggested tool before creating this starter.", { exact: true }).waitFor();
+  assert.ok(await catalog.getByRole("button", { name: "Create agent", exact: true }).isDisabled());
+  availableTools = ["github_repos", "github_pull_request", "github_pull_request_diff", "github_file"];
+  await catalog.goto(origin + "/bots/new");
+  await catalog.getByRole("button", { name: "Choose Code Reviewer", exact: true }).click();
+  await catalog.getByText(`Available here: ${availableTools.join(", ")}.`, { exact: true }).waitFor();
+  await catalog.getByRole("button", { name: "Create agent", exact: true }).click();
+  await catalog.waitForURL(origin + "/bots/code-reviewer");
+  assert.deepEqual(created.tools, availableTools);
+  assert.equal(created.description, "Review pull requests against the repo's rules");
+  assert.match(created.instructions, /AGENTS\.md, CLAUDE\.md, CONTRIBUTING\.md/);
+  assert.match(await catalog.getByRole("textbox", { name: "Message", exact: true }).inputValue(), /Ask me for a PR link/);
+  assert.equal(sentTurns, 0);
   await catalog.close();
+
+  const githubPage = await browser.newPage({ serviceWorkers: "block" });
+  githubPage.on("pageerror", e => errors.push(e.message));
+  await githubPage.route(url => url.pathname === "/v1/hearth", async route => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    await route.fulfill({ response, json: { ...snapshot, demo: false } });
+  });
+  let githubStatus = { connected: false, pending: false };
+  let githubReads = 0, githubConnects = 0, githubDisconnects = 0;
+  let githubDisabled = false, githubOffline = false;
+  await githubPage.route("**/v1/github", route => {
+    const method = route.request().method();
+    assert.equal(new URL(route.request().url()).search, "");
+    if (githubDisabled) return route.fulfill({ status: 404, json: { error: "disabled" } });
+    if (method === "POST") {
+      githubConnects++;
+      githubStatus = { ...githubStatus, pending: true, flow: "pending" };
+      return route.fulfill({ json: { url: "https://github.com/login/device", code: "ABCD-EFGH" } });
+    }
+    if (method === "DELETE") {
+      githubDisconnects++;
+      githubStatus = { connected: false, pending: false };
+      return route.fulfill({ status: 204 });
+    }
+    githubReads++;
+    return githubOffline ? route.fulfill({ status: 503, json: { error: "offline" } }) : route.fulfill({ json: githubStatus });
+  });
+  await githubPage.goto(origin + "/settings/delivery");
+  const githubPanel = githubPage.getByRole("region", { name: "GitHub connection" });
+  const connectGitHub = githubPanel.getByRole("button", { name: "Connect GitHub", exact: true });
+  const disconnectGitHub = githubPanel.getByRole("button", { name: "Disconnect", exact: true });
+  await githubPanel.getByText("Not connected", { exact: true }).waitFor();
+  for (const flow of ["denied", "expired", "failed", "connected"]) {
+    await connectGitHub.click();
+    await githubPanel.getByText("ABCD-EFGH", { exact: true }).waitFor();
+    assert.equal(await githubPanel.getByRole("link").getAttribute("href"), "https://github.com/login/device");
+    assert.ok(await connectGitHub.isDisabled());
+    githubStatus = flow === "connected" ? { connected: true, pending: false, login: "alice-gh", flow } : { connected: false, pending: false, flow };
+    await githubPanel.getByText(flow === "connected" ? "Connected as alice-gh" : `GitHub authorisation ${flow === "denied" ? "was denied" : flow}. Connect again to retry.`, { exact: true }).waitFor();
+    assert.equal(await githubPanel.getByText("ABCD-EFGH", { exact: true }).count(), 0);
+  }
+  const terminalReads = githubReads;
+  await githubPage.waitForTimeout(2500);
+  assert.equal(githubReads, terminalReads, "connected account kept polling");
+  await githubPage.reload();
+  await githubPanel.getByText("Connected as alice-gh", { exact: true }).waitFor();
+  await disconnectGitHub.click();
+  await githubPanel.getByText("Not connected", { exact: true }).waitFor();
+  await connectGitHub.click();
+  await githubPanel.getByText("ABCD-EFGH", { exact: true }).waitFor();
+  await disconnectGitHub.click();
+  await githubPanel.getByText("Not connected", { exact: true }).waitFor();
+  assert.equal(githubConnects, 5);
+  assert.equal(githubDisconnects, 2);
+  githubOffline = true;
+  await githubPage.reload();
+  await githubPanel.getByRole("alert").waitFor();
+  githubOffline = false;
+  await githubPanel.getByRole("button", { name: "Retry status", exact: true }).click();
+  await githubPanel.getByText("Not connected", { exact: true }).waitFor();
+  githubDisabled = true;
+  const disabledStatus = githubPage.waitForResponse(response => new URL(response.url()).pathname === "/v1/github" && response.status() === 404);
+  await githubPage.reload();
+  await disabledStatus;
+  assert.equal(await githubPanel.count(), 0);
+  await githubPage.close();
+  assert.equal(demoGitHubRequests, 0, "sample workshop called the GitHub connector");
 
   // Drive the real chat UI against saved receipt records. Real scheduler
   // writes and ownership are exercised by the Go integration test.

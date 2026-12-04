@@ -39,13 +39,13 @@ sequenceDiagram
     participant Vault as Connector credentials / Raft
     participant Agent as Agent or owned Hob bot
     Human->>GitHub: Install app on selected repositories
-    Human->>Gateway: /github connect (private, command policy)
+    Human->>Gateway: Console Connect GitHub or /github connect (private, command policy)
     Gateway->>GitHub: Start device flow
     Gateway-->>Human: Verification URL and user code
     Human->>GitHub: Authorise device
     Gateway->>GitHub: Poll, then GET /user
     Gateway->>Vault: Save encrypted credentials for canonical human
-    Gateway-->>Human: Confirm connected login
+    Gateway-->>Human: Status poll or chat confirms connected login
     Agent->>Vault: Issue own user's token (tool policy)
     opt Near expiry
         Vault->>GitHub: Refresh under existing Raft claim
@@ -60,10 +60,12 @@ sequenceDiagram
 `internal/github` reuses `oauth.GitHub`, device polling and refresh. The OAuth
 provider accepts an injected client so the connector retains its own egress role.
 It clears the legacy OAuth App scope defaults. The optional secret is sent only
-on refresh. Pending flows stay in memory, one per user and at most 100 per node,
-for at most 15 minutes. Disconnect cancels and fences local pending persistence;
-shutdown joins pollers before closing the credential store. Restarting loses
-pending flows and requires another `/github connect`.
+on refresh. Flows and their terminal results stay in memory, one per user and at
+most 100 entries per node. A flow lasts at most 15 minutes; a terminal result is
+retained for another 15 minutes so console polling can observe denial or expiry.
+Disconnect cancels and fences local pending persistence; shutdown joins pollers
+before closing the credential store. Restarting loses pending flows and requires
+another connection attempt.
 
 All HTTP calls use `integration/github`, restricted to `github.com` and the
 configured HTTPS API hostname. There are no CDN hosts, provider-supplied next-page
@@ -89,12 +91,45 @@ Numeric bounds live in `internal/github/constants.go`; the API default lives in
 `pkg/config/constants.go`. Tests use `httptest` fakes, including Go 1.27's in-memory
 servers, with no external network.
 
+## Console and Hob
+
+The local console mounts `/v1/github`: GET returns `Status`, POST calls `Begin`
+and returns only `ConnectInfo` (verification URL and user code), and DELETE calls
+`Disconnect` and returns 204. A disabled or unwired connector returns 404.
+The gateway uses the existing cookie/JWT authentication and cookie CSRF check.
+It refuses anonymous, bot and shared turn identities before dispatch. No owner,
+subject or credential selector is accepted from the request.
+
+Node wiring supplies a narrow callback, following the calendar management API.
+Both this callback and `/github` share `githubManagementContext`, which derives
+the canonical human principal and evaluates `command:exec` on `github`. Both call
+the same connector service; direct callback calls repeat the identity and policy
+checks. Responses carry `Cache-Control: private, no-store`. There is no new
+protobuf, Raft payload or persisted credential format, and no remote-console RPC
+for these endpoints. Hearth already requires a local authenticated console.
+
+`Status.flow` reports pending, connected, denied, expired or failed from the
+in-memory flow entry. It is absent when there is no recent flow. Credential data
+still contains only the login and connection flag. Disconnect clears the entry
+and fences pending persistence. The browser polls while pending, clears the code
+when the flow ends, offers status retry on read failures, and aborts requests on
+unmount. A 404 hides the panel; sample mode renders a static disabled panel and
+makes no connector calls.
+
+`wireGitHub` registers the four builtins and their tool definitions in the same
+registry exposed by `/v1/tools` and `api.tools()`. The Code Reviewer starter
+selects those available tools and leaves its PR-link task as an unsent draft.
+Normal Hob turn identity supplies the bot record's trusted `BotOwner`;
+`credentialContext` substitutes that principal only for credential issuance,
+leaving the executor's bot policy identity intact. The integration test runs a
+named Hob turn through the real bot resolver, executor, connector and encrypted
+`ForConnector("github")` store against fake GitHub, then checks that an
+unconnected owner cannot reuse the connected owner's token.
+
 ## Deferred
 
 - Writing comments or reviews.
 - Webhooks.
-- A console Connect button.
-- A Hob starter card.
 - GitHub Enterprise support beyond `api_base_url`.
 
 Changing the API base does not change the public GitHub device-flow endpoints.

@@ -151,6 +151,7 @@ func (n *Node) wireGateway() error {
 		StartBotTask:     n.botTaskStarter(),
 		TaskIdentity:     n.identityResolver(),
 		Calendar:         n.calendarManagement(),
+		GitHub:           n.githubAccount(),
 		ConfirmationTTL:  n.cfg.Gateway.ConfirmationTimeout,
 		Plan:             planServiceOrNil(n.planSvc),
 		Sessions:         n.newSessionStore(),

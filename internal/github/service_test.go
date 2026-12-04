@@ -167,8 +167,12 @@ func TestBegin(t *testing.T) {
 					t.Fatal("no authorisation result")
 				}
 				status, err := svc.Status(ctx)
-				if err != nil || status.Connected != tc.connected {
+				if err != nil || status.Connected != tc.connected || status.Pending {
 					t.Fatalf("status: %+v %v", status, err)
+				}
+				wantFlow := map[string]FlowState{"success": FlowConnected, "denied": FlowDenied, "expired": FlowExpired, "unsafe-error": FlowFailed, "incomplete": FlowFailed}[tc.name]
+				if status.Flow != wantFlow {
+					t.Fatalf("flow: got %q, want %q", status.Flow, wantFlow)
 				}
 				if tc.connected && status.Login != "alice-gh" {
 					t.Fatal("wrong account")
@@ -215,6 +219,14 @@ func TestBeginExpiresWithoutProviderGrant(t *testing.T) {
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("local expiry did not end polling")
+		}
+		status, err := svc.Status(ctx)
+		if err != nil || status.Pending || status.Flow != FlowExpired {
+			t.Fatalf("expiry status: %+v %v", status, err)
+		}
+		time.Sleep(flowResultTTL)
+		if status, err := svc.Status(ctx); err != nil || status.Flow != "" {
+			t.Fatalf("old flow result retained: %+v %v", status, err)
 		}
 
 	})

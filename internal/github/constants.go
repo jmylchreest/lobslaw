@@ -16,6 +16,7 @@ const (
 	responseLimit        = 1 << 20
 	requestTimeout       = 30 * time.Second
 	maxFlowLifetime      = 15 * time.Minute
+	flowResultTTL        = 15 * time.Minute
 	maxPendingFlows      = 100
 	maxPathBytes         = 4096
 	maxRefBytes          = 1024

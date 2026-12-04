@@ -63,9 +63,17 @@ All outbound calls use the dedicated `integration/github` role, allowing only
 
 1. Install the operator's GitHub App on your account or organisation. Select the
    repositories you want to share. Organisation approval may be required.
-2. In a private Telegram chat, send `/github connect`.
+2. In Hob, open **Settings → Account & device** and choose **Connect GitHub**.
+   Alternatively, send `/github connect` in a private Telegram chat.
 3. Open the displayed GitHub URL, enter the code and authorise the app.
-4. Wait for the chat to confirm the connected GitHub login.
+4. Wait for the console panel or chat to confirm the connected GitHub login.
+
+The console shows your connected login or **Not connected**. It checks the device
+flow until GitHub connects, denies the request or the code expires. Choose
+**Disconnect** to cancel a pending connection or remove your local credential.
+Only your signed-in account can view or change this connection; Hobs use their
+owner's connection and cannot start setup themselves. The panel is hidden when
+the connector is disabled. The sample workshop shows a disabled preview.
 
 Use `/github status` to check the connection. `/github disconnect` cancels pending
 connections and removes local credentials. Uninstall the app or revoke its grant
@@ -82,4 +90,15 @@ at most 100 changed files. Diffs stop at 256 KiB with a truncation marker; text
 files over 256 KiB are refused. GitHub refuses reads from repositories the app
 is not installed on. Binary files and directory listings are unsupported.
 
-Comments, reviews, webhooks and console connection controls are not available.
+## Review a pull request with a Hob
+
+Choose **Code Reviewer** from **Add agent** in the Hob catalog. When the connector
+is enabled, its four read tools are available in the tool picker. Connect your
+account, create the Hob and send its suggested first task with a PR link.
+
+The starter reads the repository's own rules before reviewing correctness,
+security, tests and docs. Findings cite a file and line and stay short. It cannot
+run the code or post comments or reviews to GitHub. An owner who has not connected
+gets a request to connect rather than access through another user's account.
+
+Comments, reviews and webhooks are not available.

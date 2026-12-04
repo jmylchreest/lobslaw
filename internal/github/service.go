@@ -54,8 +54,21 @@ type Service struct {
 }
 
 type pendingFlow struct {
-	cancel context.CancelFunc
+	cancel  context.CancelFunc
+	state   FlowState
+	expires time.Time
 }
+
+// FlowState describes a short-lived device authorisation result.
+type FlowState string
+
+const (
+	FlowPending   FlowState = "pending"
+	FlowConnected FlowState = "connected"
+	FlowDenied    FlowState = "denied"
+	FlowExpired   FlowState = "expired"
+	FlowFailed    FlowState = "failed"
+)
 
 // ConnectInfo contains the URL and code for device authorisation.
 type ConnectInfo struct {
@@ -65,9 +78,10 @@ type ConnectInfo struct {
 
 // Status describes the user's GitHub connection.
 type Status struct {
-	Connected bool   `json:"connected"`
-	Pending   bool   `json:"pending"`
-	Login     string `json:"login,omitempty"`
+	Flow      FlowState `json:"flow,omitempty"`
+	Connected bool      `json:"connected"`
+	Pending   bool      `json:"pending"`
+	Login     string    `json:"login,omitempty"`
 }
 
 // New creates a GitHub connector.
@@ -136,8 +150,13 @@ func (s *Service) Begin(ctx context.Context, notify func(string)) (ConnectInfo, 
 		return ConnectInfo{}, err
 	}
 	flowCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), maxFlowLifetime)
-	f := &pendingFlow{cancel: cancel}
+	f := &pendingFlow{cancel: cancel, state: FlowPending, expires: time.Now().Add(maxFlowLifetime)}
 	s.mu.Lock()
+	for subject, old := range s.flows {
+		if old.state != FlowPending && !time.Now().Before(old.expires) {
+			delete(s.flows, subject)
+		}
+	}
 	if len(s.flows) >= maxPendingFlows && s.flows[key] == nil {
 		s.mu.Unlock()
 		cancel()
@@ -150,7 +169,7 @@ func (s *Service) Begin(ctx context.Context, notify func(string)) (ConnectInfo, 
 	s.mu.Unlock()
 	da, err := oauth.StartDeviceAuth(ctx, s.provider, nil)
 	if err != nil || da.ExpiresIn <= 0 || da.ExpiresIn > int(maxFlowLifetime/time.Second) || da.VerificationLink() != "https://github.com/login/device" {
-		s.finish(key, f)
+		s.finish(key, f, FlowFailed)
 		return ConnectInfo{}, errors.New("github: could not start device authorisation; retry /github connect")
 	}
 	s.mu.Lock()
@@ -161,38 +180,43 @@ func (s *Service) Begin(ctx context.Context, notify func(string)) (ConnectInfo, 
 		return ConnectInfo{}, errors.New("github: connection attempt cancelled")
 	}
 	if !s.background.Go(flowCtx, func(ctx context.Context) { s.poll(ctx, key, f, da, notify) }) {
-		s.finish(key, f)
+		s.finish(key, f, FlowFailed)
 		return ConnectInfo{}, errors.New("github: connector is shutting down")
 	}
 	return ConnectInfo{URL: da.VerificationLink(), Code: da.UserCode}, nil
 }
 
-func (s *Service) finish(key string, f *pendingFlow) {
+func (s *Service) finish(key string, f *pendingFlow, state FlowState) {
 	f.cancel()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.flows[key] == f {
-		delete(s.flows, key)
+	if s.flows[key] == f && f.state == FlowPending {
+		f.state, f.expires = state, time.Now().Add(flowResultTTL)
 	}
 }
 
 func (s *Service) poll(ctx context.Context, key string, f *pendingFlow, da *oauth.DeviceAuthResponse, notify func(string)) {
-	defer s.finish(key, f)
+	defer s.finish(key, f, FlowFailed)
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(da.ExpiresIn)*time.Second)
 	defer cancel()
 	tok, err := oauth.PollUntilGrant(ctx, s.provider, da)
+	state := FlowFailed
 	message := "GitHub authorisation failed. Use /github connect to try again."
 	switch {
 	case errors.Is(err, oauth.ErrAccessDenied):
+		state = FlowDenied
 		message = "GitHub authorisation was denied. Use /github connect to try again."
 	case errors.Is(err, oauth.ErrExpiredToken), errors.Is(err, context.DeadlineExceeded):
+		state = FlowExpired
 		message = "GitHub authorisation expired. Use /github connect to try again."
 	case errors.Is(err, context.Canceled):
 		return
 	case err == nil:
-		message = s.complete(ctx, key, f, tok)
+		message, state = s.complete(ctx, key, f, tok)
 	}
-	if notify != nil && !errors.Is(ctx.Err(), context.Canceled) {
+	notifyResult := !errors.Is(ctx.Err(), context.Canceled)
+	s.finish(key, f, state)
+	if notify != nil && notifyResult {
 		notify(message)
 	}
 }
@@ -201,21 +225,21 @@ func validToken(tok *oauth.TokenResponse) bool {
 	return tok != nil && tok.AccessToken != "" && tok.RefreshToken != "" && tok.ExpiresIn > 0 && strings.EqualFold(tok.TokenType, "bearer")
 }
 
-func (s *Service) complete(ctx context.Context, key string, f *pendingFlow, tok *oauth.TokenResponse) string {
+func (s *Service) complete(ctx context.Context, key string, f *pendingFlow, tok *oauth.TokenResponse) (string, FlowState) {
 	if !validToken(tok) {
-		return "GitHub returned incomplete expiring credentials. Use /github connect to try again."
+		return "GitHub returned incomplete expiring credentials. Use /github connect to try again.", FlowFailed
 	}
 	var who struct {
 		Login string `json:"login"`
 	}
 	if _, err := s.readJSON(ctx, "/user", tok.AccessToken, &who); err != nil || !validSegment(who.Login) {
-		return "GitHub account could not be verified. Use /github connect to try again."
+		return "GitHub account could not be verified. Use /github connect to try again.", FlowFailed
 	}
 	data, _ := json.Marshal(Status{Connected: true, Login: who.Login})
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.flows[key] != f || ctx.Err() != nil {
-		return "GitHub connection attempt cancelled."
+		return "GitHub connection attempt cancelled.", FlowFailed
 	}
 	p := &memory.PlaintextCredential{
 		Provider:      "github",
@@ -227,9 +251,9 @@ func (s *Service) complete(ctx context.Context, key string, f *pendingFlow, tok 
 		ConnectorData: data,
 	}
 	if err := s.cfg.Credentials.Put(ctx, p); err != nil {
-		return "GitHub credentials could not be saved. Use /github connect to try again."
+		return "GitHub credentials could not be saved. Use /github connect to try again.", FlowFailed
 	}
-	return "Connected GitHub account: " + who.Login + "."
+	return "Connected GitHub account: " + who.Login + ".", FlowConnected
 }
 
 // Status returns the user's connection and pending authorisation state.
@@ -239,7 +263,14 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 		return Status{}, err
 	}
 	s.mu.Lock()
-	out := Status{Pending: s.flows[key] != nil}
+	out := Status{}
+	if f := s.flows[key]; f != nil {
+		if f.state == FlowPending || time.Now().Before(f.expires) {
+			out.Pending, out.Flow = f.state == FlowPending, f.state
+		} else {
+			delete(s.flows, key)
+		}
+	}
 	s.mu.Unlock()
 	p, err := s.cfg.Credentials.Get(ctx, "github", key)
 	if memory.IsCredentialNotFound(err) {
@@ -248,11 +279,11 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return out, errors.New("github: could not read connection status")
 	}
-	pending := out.Pending
+	pending, flow := out.Pending, out.Flow
 	if json.Unmarshal(p.ConnectorData, &out) != nil {
 		return Status{}, errors.New("github: invalid connection status")
 	}
-	out.Pending = pending
+	out.Pending, out.Flow = pending, flow
 	return out, nil
 }
 
