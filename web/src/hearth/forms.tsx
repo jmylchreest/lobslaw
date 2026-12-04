@@ -9,7 +9,8 @@ import { Icon } from "./Icon";
 
 export function GiveJob(){
   const {state,bots,team,mutate,setMessage}=useDesk();const nav=useNavigate();const [query]=useSearchParams();
-  const [title,setTitle]=useState(""),[outcome,setOutcome]=useState(query.get("outcome")||""),[bot,setBot]=useState(query.get("bot")||""),[context,setContext]=useState(""),[files,setFiles]=useState(["pdf","csv"]),[cadence,setCadence]=useState("daily"),[time,setTime]=useState("06:30"),[zone,setZone]=useState(state.prefs.timezone),[extra,setExtra]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const source=state.jobs?.find(job=>job.id===query.get("from")&&job.state==="delivered"&&(!team||job.team===team.id));
+  const [title,setTitle]=useState(source?.title??""),[outcome,setOutcome]=useState(source?(state.demo?source.outcome.replaceAll("[sample approval]", "").trim():source.outcome):query.get("outcome")||""),[bot,setBot]=useState(source&&bots.some(b=>b.id===source.bot&&b.enabled)?source.bot:query.get("bot")||""),[context,setContext]=useState(""),[files,setFiles]=useState(source?.formats??["pdf","csv"]),[cadence,setCadence]=useState("daily"),[time,setTime]=useState("06:30"),[zone,setZone]=useState(state.prefs.timezone),[extra,setExtra]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const [showInputs,setShowInputs]=useState(false),[filename,setFilename]=useState("");
   const choice=bot||bots.find(b=>b.enabled&&b.is_coordinator)?.id||bots.find(b=>b.enabled)?.id||"";
   const payload:JobInput={title:title.trim()||outcome.trim().split(/\n/)[0].slice(0,76),outcome,bot:choice,team:team?.id||bots.find(b=>b.id===choice)?.group_id||"",context:context||state.notes?.[choice]||"",formats:files};
@@ -18,6 +19,7 @@ export function GiveJob(){
   return <div className="hb-page hb-create-job">
     <nav className="hb-breadcrumb" aria-label="Breadcrumb"><Link to="/schedules"><Icon name="back" size={16}/> Schedules</Link><span>/</span><span>New schedule</span></nav>
     <h1>Set up recurring work.</h1><p>Tell Hob what to do on a schedule. You can also ask about recurring work in your main chat.</p>
+    {source&&<p>Drafted from <Link to={`/jobs/${encodeURIComponent(source.id)}`}>{source.title}</Link>. Edit the reusable steps and timing before saving.</p>}
     <div className="hb-form-layout"><form className="hb-job-form" onSubmit={(e:FormEvent)=>{e.preventDefault();void post()}}>
       <section className="hb-field"><label htmlFor="hb-outcome">The job</label><textarea id="hb-outcome" required maxLength={12000} rows={2} placeholder="What should be ready when you return?" value={outcome} onChange={e=>setOutcome(e.target.value)}/><small>Be specific about the result you want, not every step.</small></section>
       <section className="hb-field hb-source-field"><div className="hb-actions"><Button onClick={()=>setShowInputs(!showInputs)}><Icon name="plus" size={15}/> Add files or links</Button>{filename&&<small>{filename}</small>}</div>
@@ -70,7 +72,7 @@ export function MonitorForm(){
 }
 
 export function Settings(){
-  const { state,user,bots,team,mutate,setMessage,debug,setDebug }=useDesk();const [prefs,setPrefs]=useState<Prefs>(state.prefs);
+  const { state,user,bots,team,mutate,setMessage,debug,setDebug,showDailyBrief,setShowDailyBrief }=useDesk();const [prefs,setPrefs]=useState<Prefs>(state.prefs);
   const change=(key:keyof Prefs,value:string|boolean)=>setPrefs(p=>({...p,[key]:value}));
   const save=(e:FormEvent)=>{e.preventDefault();void mutate("settings",prefs).then(()=>setMessage("Preferences saved.")).catch(e=>setMessage(e.message))};
   const switchTo=(as:string)=>void request(`/v1/sample-account?as=${as}`,{method:"POST"}).then(()=>window.location.reload()).catch(e=>setMessage(e.message));
@@ -78,6 +80,7 @@ export function Settings(){
   return <div className="hb-page hb-delivery-settings">
     <nav className="hb-breadcrumb" aria-label="Breadcrumb"><Link to="/inbox"><Icon name="back" size={16}/> Inbox</Link><span>/</span><span>Delivery settings</span></nav>
     <h1>Settings</h1><p>Choose how Hob delivers reminders and what appears in chat.</p>
+    <label className="hb-check hb-debug-toggle"><input type="checkbox" checked={showDailyBrief} onChange={e=>setShowDailyBrief(e.target.checked)}/> Show Today’s brief in chat</label>
     <label className="hb-check hb-debug-toggle"><input type="checkbox" checked={debug} onChange={e=>setDebug(e.target.checked)}/> Show tool activity and debug details in chat</label>
     <div className="hb-settings-spread"><div>
       <form className="hb-settings-form" onSubmit={save}>

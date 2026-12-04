@@ -23,7 +23,62 @@ try {
   page.on("pageerror", e => errors.push(e.message));
   const button = (name) => page.getByRole("button", { name, exact: true });
   const link = (name) => page.getByRole("link", { name, exact: true });
+  const switchAccount = async (name) => {
+    const reloaded = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
+    await button(name).click();
+    await reloaded;
+    await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
+  };
 
+  await page.route("**/v1/hearth/daily-agenda?**", route => route.fulfill({ json: { complete: true, timezone: "UTC", events: [
+    { title: "Workshop planning", start: new Date().toISOString(), allDay: false, calendar: "Work", link: "https://calendar.google.com/calendar/event?eid=example" },
+  ] } }));
+  await page.goto(origin);
+  await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
+  await page.getByText("Today’s brief", { exact: true }).click();
+  const calendar = page.getByRole("region", { name: "Today’s calendar" });
+  assert.equal(await calendar.getByRole("link", { name: "Workshop planning" }).getAttribute("href"), "https://calendar.google.com/calendar/event?eid=example");
+  assert.equal(await link("Next step: Review Competitor pricing scan").getAttribute("href"), "/jobs/pricing-scan");
+  await button("Dismiss brief").click();
+  await page.getByText("Today’s brief", { exact: true }).waitFor({ state: "detached" });
+  assert.ok(await button("Catch me up").evaluate(el => document.activeElement === el));
+  await page.reload();
+  await button("Catch me up").waitFor();
+  assert.equal(await button("Dismiss brief").count(), 0, "dismissed brief returned after reload");
+  await link("Account settings").click();
+  const showBrief = page.getByRole("checkbox", { name: "Show Today’s brief in chat" });
+  assert.equal(await showBrief.isChecked(), false);
+  await showBrief.check();
+  await link("Hob home").click();
+  await button("Dismiss brief").waitFor();
+  const longBrief = "Summarise the support queue. " + "手順".repeat(1600) + " Keep the closing constraint.";
+  const workspaceSource = url => url.pathname === "/v1/hearth";
+  await page.route(workspaceSource, async route => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    snapshot.canSaveSkill = true;
+    snapshot.jobs = snapshot.jobs.map(job => job.id === "support-report" ? { ...job, outcome: longBrief } : job);
+    await route.fulfill({ response, json: snapshot });
+  });
+  await page.route("**/v1/hearth/teach-skill/support-report", async route => {
+    assert.equal(route.request().postDataJSON().steps, "Check each source and cite it.");
+    await route.fulfill({ json: { id: "skill:example", reviewPath: "/learned" } });
+  });
+  await page.goto(origin + "/jobs/support-report");
+  await button("Save as a skill").click();
+  const draft = page.getByLabel("Reusable steps");
+  assert.ok((await draft.inputValue()).endsWith(longBrief));
+  await page.getByRole("alert").filter({ hasText: /Shorten these instructions/ }).waitFor();
+  assert.ok(await button("Save skill draft").isDisabled());
+  await draft.fill("Check each source and cite it.");
+  await button("Save skill draft").click();
+  await page.waitForURL(origin + "/learned");
+  await page.goto(origin + "/jobs/support-report");
+  await link("Save as a routine").click();
+  const routineDraft = await page.getByLabel("The job", { exact: true }).inputValue();
+  assert.equal(routineDraft, longBrief);
+  assert.equal(await page.getByLabel("Who should take it?").inputValue(), "pip");
+  await page.unroute(workspaceSource);
   await page.goto(origin);
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
   const rail = page.locator(".hb-rail");
@@ -53,20 +108,47 @@ try {
   await message.fill("Why are you looking in them? Just need the time, like the time now");
   await button("Send").click();
   await clockReplies.nth(1).waitFor();
-  assert.equal(await page.getByRole("link",{name:/^Asked /}).count(),0);
+  assert.equal(await page.getByRole("article", { name: "Live job", exact: true }).count(), 0);
   await message.fill("Ask Fern to research air fares for my holiday");
   await button("Send").click();
   await page.getByText(/a connected model is needed for other requests/).waitFor();
-  assert.equal(await page.getByRole("link",{name:/^Asked /}).count(),0);
+  assert.equal(await page.getByRole("article", { name: "Live job", exact: true }).count(), 0);
+  const longResultTail = "The original notebook entry includes an unconfirmed date.";
+  let fullResultReads = 0;
+  await page.route(url => url.pathname === "/v1/activity", async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const item of body.items ?? []) {
+      if (item.recipient === "pip" && item.origin_turn_id && item.status === "done") {
+        item.result = "This is only the activity summary.";
+        item.truncated_fields = ["result"];
+      }
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.route("**/v1/inbox/pip/*", async route => {
+    const response = await route.fetch();
+    const item = await response.json();
+    if (item.origin_turn_id && item.status === "done") {
+      fullResultReads++;
+      item.result += "\n\n" + "Evidence from the notes. ".repeat(100) + "\n\n" + longResultTail;
+    }
+    await route.fulfill({ response, json: item });
+  });
   await button("Try an example").click();
   await button("Send").click();
   // Fern's transcript is temporarily unavailable on the first visit. The
   // retained turn can still finish, and a later transcript read must merge it.
   const fernHistory = /\/v1\/sessions\/bot(?:%3A|:)fern\?chat=1$/i;
   await page.route(fernHistory, route => route.fulfill({status:503,body:'temporarily unavailable'}));
-  const handoff=page.getByRole("link",{name:/Asked Fern/});
-  const pipCard = page.locator(".hb-chat-handoff").filter({has:page.getByRole("link",{name:"Asked Pip",exact:true})});
-  await pipCard.getByText("Waiting for reply",{exact:true}).waitFor();
+  const job = page.getByRole("article", { name: "Live job", exact: true });
+  const handoff = job.getByRole("link", { name: /Open Fern’s step/ });
+  await job.getByRole("status").getByText("Working", { exact: true }).waitFor();
+  const originalJob = await job.elementHandle();
+  const jobID = await job.getAttribute("data-job-id");
+  assert.equal(await job.getByRole("listitem").count(), 2);
+  await job.getByRole("status").getByText("Ready to read", { exact: true }).waitFor();
+  assert.ok(await job.evaluate((el, original) => el === original, originalJob), "the job card was replaced when work finished");
   await handoff.click();
   await page.getByRole("heading",{name:"Fern",exact:true}).waitFor();
   await page.getByRole("link",{name:/Asked by Bracken/}).waitFor();
@@ -75,8 +157,14 @@ try {
   await page.getByText(/In the workshop example, the notes don’t confirm a date yet/).waitFor();
   await link("Hob home").click();
   await page.getByText(/Fern checked the notebook and Pip pulled the findings together/).waitFor();
-  await pipCard.getByText("Reply from Pip",{exact:true}).waitFor();
-  assert.equal(await pipCard.getByText("Waiting for reply",{exact:true}).count(),0);
+  await job.getByRole("link", { name: "Read report: Workshop brief", exact: true }).waitFor();
+  assert.match(await job.getByRole("link", { name: "Read report: Workshop brief", exact: true }).getAttribute("href"), /^\/artifacts\/[^?]+\?version=1$/);
+  assert.equal(fullResultReads, 0, "closed job details fetched a full result");
+  await job.getByText("Job details", { exact: true }).click();
+  await job.getByText(/Confirm the date first, then use the latest notes/).waitFor();
+  await job.getByText(longResultTail, { exact: true }).waitFor();
+  assert.equal(fullResultReads, 1);
+  assert.equal(await job.getByText("This is only the activity summary.", { exact: true }).count(), 0);
   await page.getByRole("link",{name:/workshop-brief\.md/}).waitFor();
   await page.unroute(fernHistory);
   const loadedFernHistory = page.waitForResponse(response=>fernHistory.test(response.url())&&response.ok());
@@ -102,6 +190,9 @@ try {
   await loadedBrackenHistory;
   await page.getByText(/Fern checked the notebook and Pip pulled the findings together/).waitFor();
   assert.equal(await page.getByText(/Fern checked the notebook and Pip pulled the findings together/).count(),1);
+  await job.getByRole("status").getByText("Ready to read", { exact: true }).waitFor();
+  assert.equal(await job.getAttribute("data-job-id"), jobID);
+  assert.equal(await job.count(), 1);
   const ownExample = page.locator(".msg.me .bubble").filter({ hasText: /Ask Fern to check the workshop notebook/ });
   assert.equal(await ownExample.count(), 1);
   assert.doesNotMatch(await ownExample.innerText(), /memory:recall|Earlier reminder for the model/);
@@ -157,6 +248,7 @@ try {
   await page.getByRole("link", { name: /support-report\.pdf/ }).click();
   assert.match((await readFile(await (await download).path())).subarray(0, 10).toString(), /^%PDF-1\.4/);
   await button("Archive").click();
+  await page.waitForURL(url => url.pathname === "/inbox");
   await link("Files").click();
   await page.getByLabel("Search artifacts").fill("What people keep");
   await page.getByRole("link", { name: /What people keep asking us/ }).click();
@@ -172,28 +264,26 @@ try {
   await page.getByLabel("Restricted link").waitFor();
   const restricted = await page.getByLabel("Restricted link").inputValue();
   await link("Account settings").click();
-  await button("Use sample reviewer").click();
+  await switchAccount("Use sample reviewer");
   await page.goto(restricted);
   await page.getByRole("heading", { name: "What people keep asking us" }).waitFor();
   assert.match(await page.locator("main").innerText(), /Shared report · v2/i);
   await link("Account settings").click();
-  await button("Use sample owner").click();
-  await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
+  await switchAccount("Use sample owner");
   await page.goto(origin+path);
   const revocation = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === `/v1/hearth${path}` && r.request().postDataJSON()?.action === "revoke");
   await button("Revoke").click();
   assert.ok((await revocation).ok(), "revoking the share failed");
   await button("Revoke").waitFor({ state: "hidden" });
   await link("Account settings").click();
-  await button("Use sample reviewer").click();
+  await switchAccount("Use sample reviewer");
   const denied = page.waitForResponse(r => r.request().method() === "GET" && new URL(r.url()).pathname.startsWith("/v1/hearth/shared/"));
   await page.goto(restricted);
   assert.equal((await denied).status(), 404, "the revoked reviewer can still open the saved URL");
   await page.getByRole("main").getByText("This version is unavailable to your account.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("heading", { name: "What people keep asking us" }).count(), 0);
   await link("Account settings").click();
-  await button("Use sample owner").click();
-  await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
+  await switchAccount("Use sample owner");
   await page.goto(origin+"/schedules");
   await link("Add a monitor").click();
   await button("Fill sample connection").click();
@@ -232,6 +322,10 @@ try {
   await page.locator(".hb-inbox-list").waitFor();
   await workspace.getByRole("link", { name: "Chat", exact: true }).click();
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
+  await job.getByRole("status").getByText("Ready to read", { exact: true }).waitFor();
+  const jobBox = await job.boundingBox();
+  assert.ok(jobBox && jobBox.x >= 0 && jobBox.x + jobBox.width <= 390, "live job card overflowed the phone viewport");
+
   const composer = await message.boundingBox();
   await button("Catch me up").click();
   await briefing.getByRole("heading", { name: "Workshop catch-up", exact: true }).waitFor();
@@ -333,8 +427,50 @@ try {
   assert.equal(await routine.locator("time").count(), 0);
   assert.ok(await routine.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
   await receiptPage.close();
+  const midnight = await browser.newPage({ serviceWorkers: "block", timezoneId: "UTC" });
+  midnight.on("pageerror", e => errors.push(e.message));
+  await midnight.clock.install({ time: new Date("2026-12-03T23:59:45Z") });
+  const start = "2026-12-03";
+  await midnight.route("**/v1/hearth/daily-agenda?**", async route => {
+    const day = await midnight.evaluate(() => new Date().toISOString().slice(0, 10));
+    await route.fulfill({ json: { complete: true, timezone: "UTC", events: [
+      { title: day === start ? "Before midnight" : "After midnight", start: `${day}T10:00:00Z`, allDay: false, calendar: "Work" },
+    ] } });
+  });
+  await midnight.goto(origin);
+  await midnight.getByText("Today’s brief", { exact: true }).click();
+  await midnight.getByText("Before midnight", { exact: false }).waitFor();
+  await midnight.clock.fastForward(31_000);
+  await midnight.getByText("After midnight", { exact: false }).waitFor();
+  assert.equal(await midnight.getByText("Before midnight", { exact: false }).count(), 0);
+  await midnight.close();
+  await page.unroute("**/v1/groups");
+  await page.unroute("**/v1/bots");
+
+  // Exercise the live cancellation contract against a task whose worker
+  // already started; a stop request in that state leaves an uncertain outcome.
+  const stopWork = { id: "stop-step", recipient: "fern", sender: "bot:bracken", kind: "task", status: "waiting", priority: 0, attempts: 1,
+    subject: "Verify the draft", origin_turn_id: "stop-turn", task_id: "stop-task", created_at: new Date().toISOString() };
+  const activeTask = { id: "stop-task", actor: "bot:fern", state: "TASK_APPROVAL_STATE_RUNNING", revision: "8" };
+  await page.route(url => url.pathname === "/v1/hearth", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), demo: false } });
+  });
+  await page.route("**/v1/activity?**", route => route.fulfill({ json: { items: [stopWork] } }));
+  await page.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [activeTask] } }));
+  await page.route("**/v1/inbox/fern/stop-step", route => route.fulfill({ json: stopWork }));
+  await page.route("**/v1/task-approvals/stop-task", route => route.fulfill({ json: { record: { ...activeTask, revision: "9" } } }));
+  await page.route("**/v1/task-approvals/stop-task/cancel", route => route.fulfill({ json: { record: { ...activeTask, revision: "10", state: "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN" } } }));
+  await page.reload();
+  await job.getByText("Verify the draft", { exact: true }).waitFor();
+  await job.getByText("Job details", { exact: true }).click();
+  const cancellation = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/stop-task/cancel"));
+  await job.getByRole("button", { name: "Stop step: Verify the draft", exact: true }).click();
+  assert.equal((await cancellation).postDataJSON().revision, "9");
+  await job.getByRole("status").getByText("Outcome uncertain", { exact: true }).waitFor();
+  await job.getByRole("link", { name: "Review uncertain outcome · Fern" }).waitFor();
   assert.deepEqual(errors, []);
-  console.log("Hob workspace: live clock replies, main and specialist chat, schedule receipts, catch-up, approvals, files, sharing and recurring work passed.");
+  console.log("Hob workspace: schedule receipts, daily brief, live job cards, teach once, chat, catch-up, approvals, files, sharing and recurring work passed.");
 } finally {
   await browser?.close();
   if (server.exitCode === null) { const done = once(server, "exit"); server.kill(); await done; }

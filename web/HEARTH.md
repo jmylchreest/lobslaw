@@ -10,7 +10,7 @@ go run ./cmd/hob-preview -data /path/to/private/sample-data
 
 Open `http://127.0.0.1:4185`. The test workshop runs the same workspace API, encrypted store, scheduler, report downloads, monitor rules and restricted shares as the console. Its chat uses a scripted example; clock questions read the server clock in the workshop’s configured time zone. Other requests need a configured model. The source buttons change a sample status; preview mode cannot connect to an external host or send notifications. Use a trusted interface for the preview listener.
 
-1. Open **Main chat** with Bracken. Choose **Try an example** and send it. Open Fern’s handoff, message her directly, then return to Bracken to read the combined reply and optional attachment. Choose **Catch me up** in the chat header to see what needs you, what finished in the last 24 hours, and what’s underway in this workshop. Open **Inbox** for requests that need a decision and **Files** for saved attachments.
+1. Open **Main chat** with Bracken. Choose **Try an example** and send it. A **Live job** card shows Fern’s and Pip’s steps as they run. Open Fern’s step to message her, then return to Bracken for the summary and linked report. Expand **Job details** to read each step’s result. **Catch me up** summarises what needs you, what finished in the last 24 hours, and what’s underway. Open **Inbox** for requests that need a decision and **Files** for saved attachments.
 2. Archive a delivery, go to **All artifacts**, and reopen the report. Ask for a revision, compare versions, approve the version, and grant `reviewer` access. Switch accounts in **Settings** to open the restricted link.
 3. Under **Schedules**, create a 30-second sample schedule or use **Run now**. For a monitor, use **Fill sample connection**, test the read, then optionally enable the fix. Save, simulate a failure, and use **Check now**.
 
@@ -31,6 +31,10 @@ Set `CHROME_BIN` to use an already installed Chromium or Chrome. CI builds the b
 In a live Hob chat, a saved reminder shows **Once**, its due time, and **Cancel**. A recurring routine shows its cadence, next run, and **Pause**. The receipts stay beside the chat request when you reload.
 
 ![Bracken’s chat with a one-time stretch reminder and a recurring weekday workshop brief.](../docs/static/img/hob/schedule-receipts.png)
+
+**Today’s brief** in the main chat shows today’s agenda and recent workshop Inbox changes as soon as you open Hob. Connect [Google Calendar](../docs/docs/features/google-calendar.md) and select calendars for the agenda view to populate the calendar section. Times use the workshop timezone. Source links open the event or work record, and the brief offers a next step when one is available.
+
+Dismiss the brief with **×**. It stays hidden in this browser for this workshop until you turn on **Show Today’s brief in chat** in Settings.
 
 An authenticated node with local compute, active teams, and replicated memory can opt in to the Hearth:
 

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { api, type Bot, type InboxItem, type ReportReference, type TranscriptMessage } from "../api";
+import { api, type Bot, type InboxItem, type ReportReference, type TaskApproval, type TranscriptMessage } from "../api";
 import { InboxSummaryNotice } from "../components/InboxSummaryNotice";
 import { TaskEvidence } from "../components/TaskEvidence";
 import { Markdown } from "../components/Markdown";
@@ -14,8 +14,10 @@ import { Composer } from "../components/Composer";
 import { TranscriptText } from "../components/SourceContent";
 import { MessageFiles } from "../components/Uploads";
 import { legacyChatFiles, type MessageFile } from "../uploads";
-import { agentExchanges, isAgentNote, isAgentReply, isPeerItem, legacyAskReceipt } from "../hearth/agentExchanges";
+import { agentExchanges, handoffProgress, isAgentNote, isAgentReply, isPeerItem, legacyAskReceipt } from "../hearth/agentExchanges";
 import { withoutLeadingRecall } from "../sourceBlocks";
+import { LiveJobCard } from "../hearth/LiveJobCard";
+import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../hearth/liveJobs";
 
 /** One bot, one room.
  *
@@ -35,6 +37,7 @@ type Entry =
   | { kind: "work"; item: InboxItem; at: number }
   | { kind: "sent"; item: InboxItem; at: number }
   | { kind: "exchange"; item: InboxItem; reply?: InboxItem; at: number }
+  | { kind: "live-job"; job: LiveJob; title: string; at: number }
   | { kind: "posted"; id: string; at: number; node: ReactNode };
 
 type RoomPortrait = (id: string, size: number, state?: "working" | "waiting") => ReactNode;
@@ -47,6 +50,9 @@ export interface ConversationPresentation {
   debug?: boolean;
   report?: { reference: ReportReference; label: ReactNode };
   briefing?: (refresh: number, close: () => void, reload: () => void) => ReactNode;
+  dailyBrief?: (restoreFocus: () => void) => ReactNode;
+  taskRecords?: TaskApproval[];
+  liveJobs?: { bots: string[]; reports: LiveJobReport[] };
 }
 
 export function BotRoom({ onChanged, conversationId, presentation }: { onChanged: () => void; conversationId?: string; presentation?: ConversationPresentation }) {
@@ -153,16 +159,16 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     // any `scroll-behavior` the CSS sets. Asked directly instead.
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     end.current?.scrollIntoView({ behavior: still ? "auto" : "smooth" });
-  }, [said, work, working, partial, ask, settings, selectedWork, briefingOpen]);
+  }, [said, work, feed, working, partial, ask, settings, selectedWork, briefingOpen]);
   useEffect(() => {
     if (!selectedWork) { focusedWork.current = null; return; }
-    if (settings || focusedWork.current === selectedWork || !work?.some(item => item.id === selectedWork)) return;
+    if (settings || focusedWork.current === selectedWork) return;
     const target = threadPane.current?.querySelector(`[data-work-id="${CSS.escape(selectedWork)}"]`);
     if (!target) return;
     focusedWork.current = selectedWork;
     follow.current = false;
     target.scrollIntoView({ block: "center" });
-  }, [selectedWork, settings, work]);
+  }, [selectedWork, settings, work, feed]);
   useEffect(() => {
     if (settings) threadPane.current?.scrollTo({ top: 0, behavior: "auto" });
   }, [settings]);
@@ -192,13 +198,18 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   const name = bot.display_name || bot.id;
   const portrait = presentation?.portrait;
   const sample = presentation?.example;
-  const exchanges = presentation ? agentExchanges(bot.id, work ?? [], feed ?? []) : [];
   const turnTimes = new Map<string, number>();
   for (const message of said) {
     if (message.durableTurnId && !message.debugOnly) turnTimes.set(message.durableTurnId, Math.max(turnTimes.get(message.durableTurnId) ?? 0, message.at));
   }
+  const live = presentation?.liveJobs;
+  const taskRecords = presentation?.taskRecords ?? [];
+  const tasks = new Map(taskRecords.map(task => [task.id, task]));
+  const grouped = live && liveJobsForRoom(bot.id, live.bots, work ?? [], feed ?? [], taskRecords);
+  const exchanges = presentation ? agentExchanges(bot.id, work ?? [], feed ?? []).filter(({ item }) => !grouped?.covers(item)) : [];
+  const requests = new Map(said.filter(m => m.from === "me" && m.durableTurnId).map(m => [m.durableTurnId, m]));
   const thread: Entry[] = [
-    ...(work ?? []).filter(item => !presentation || !isPeerItem(item)).map((item) => ({
+    ...(work ?? []).filter(item => (!presentation || !isPeerItem(item)) && !grouped?.covers(item)).map((item) => ({
       kind: "work" as const, item,
       at: new Date(item.completed_at ?? item.created_at ?? 0).getTime(),
     })),
@@ -207,6 +218,11 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       at: new Date(item.created_at ?? 0).getTime(),
     })),
     ...exchanges.map(({ item, reply }) => ({ kind: "exchange" as const, item, reply, at: new Date(item.created_at ?? item.completed_at ?? 0).getTime() })),
+    ...(grouped?.jobs ?? []).map(job => {
+      const request = requests.get(job.id);
+      const title = request?.text.replace(/^\/task\b\s*/, "").replace(/\s+/g, " ").trim() || "Work from this conversation";
+      return { kind: "live-job" as const, job, title: title.length > 100 ? `${title.slice(0, 97)}…` : title, at: request ? request.at + 0.5 : job.at };
+    }),
     ...said.filter(e => !presentation || presentation.debug || !e.debugOnly),
     ...(presentation?.publications ?? []).map(item => ({ ...item, at: item.turn && turnTimes.has(item.turn) ? turnTimes.get(item.turn)! + 0.5 : item.at, kind: "posted" as const })),
     ...(busy && !ask && liveReply && !said.some((e) => e.kind === "said" && e.id === liveReply.id) ? [{
@@ -239,6 +255,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           {settings ? "Close" : "Settings"}
         </button>}
       </header>
+      {!settings && presentation?.dailyBrief?.(() => briefingButton.current?.focus())}
 
       {/* What a screen reader is told, and the only thing on this
           screen that is live.
@@ -274,9 +291,11 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
               )}
               {thread.map((e) =>
                 e.kind === "said" ? <Said key={e.id} e={e} bot={bot} portrait={portrait} debug={!presentation || !!presentation.debug} />
+                : e.kind === "live-job" ? <LiveJobCard key={`job-${e.job.id}`} job={e.job} title={e.title} names={names} portrait={portrait} demo={presentation?.demo}
+                    reports={live?.reports.filter(report => report.turn === e.job.id) ?? []} onChanged={() => { reloadWork(); reloadFeed(); }} />
                 : e.kind === "posted" ? <div className="hb-publication" key={e.id}>{e.node}</div>
                 : e.kind === "sent" ? <Handoff key={`s-${e.item.id}`} item={e.item} names={names} />
-                : e.kind === "exchange" ? <AgentExchangeCard key={`x-${e.item.id}`} item={e.item} reply={e.reply} viewer={bot.id} names={names} portrait={portrait} />
+                : e.kind === "exchange" ? <AgentExchangeCard key={`x-${e.item.id}`} item={e.item} reply={e.reply} viewer={bot.id} names={names} portrait={portrait} task={tasks.get(e.item.task_id || e.reply?.task_id || "")} />
                 : <Work key={e.item.id} item={e.item} botId={bot.id} onChanged={reloadWork} arrived={arrivals.has(e.item.id)} presentation={presentation} />)}
               {briefingOpen && !settings && presentation?.briefing && <div id={briefingId} ref={briefingPanel} tabIndex={-1} aria-label="Workshop catch-up" className="hb-catch-up-frame" onKeyDown={event => {
                 if (event.key === "Escape") { event.stopPropagation(); closeBriefing(); }
@@ -503,7 +522,7 @@ function Handoff({ item, names }: { item: InboxItem; names: Map<string, string> 
   );
 }
 
-function AgentExchangeCard({ item, reply, viewer, names, portrait }: { item: InboxItem; reply?: InboxItem; viewer: string; names: Map<string, string>; portrait?: RoomPortrait }) {
+function AgentExchangeCard({ item, reply, viewer, names, portrait, task }: { item: InboxItem; reply?: InboxItem; viewer: string; names: Map<string, string>; portrait?: RoomPortrait; task?: TaskApproval }) {
   const outgoing = item.sender === `bot:${viewer}`;
   const sender = item.sender.slice(4);
   const peer = outgoing ? item.recipient : sender;
@@ -512,7 +531,8 @@ function AgentExchangeCard({ item, reply, viewer, names, portrait }: { item: Inb
   const note = isAgentNote(item);
   const standaloneReply = isAgentReply(item);
   const value = reply ?? item;
-  const received = value.status === "done";
+  const progress = handoffProgress(item, value, task);
+  const received = progress.received;
   const needsBody = received && (value.result === legacyAskReceipt || value.truncated_fields?.includes("result") || note && !value.result);
   const [loaded, setLoaded] = useState<{ id: string; text: string }>();
   const detailId = value.id, detailRecipient = value.recipient;
@@ -526,22 +546,21 @@ function AgentExchangeCard({ item, reply, viewer, names, portrait }: { item: Inb
   }, [needsBody, detailRecipient, detailId]);
 
   const summary = value.result === legacyAskReceipt ? (reply ? item.result : undefined) : value.result || item.result;
-  const raw = loaded?.id === detailId ? loaded.text || summary : summary;
+  const raw = (loaded?.id === detailId ? loaded.text || summary : summary) || progress.result;
   const text = raw === "completed without a reply" ? "" : raw;
   const title = note ? `Message ${outgoing ? "to" : "from"} ${peerName}` : standaloneReply ? `Reply from ${names.get(sender) || sender}` : outgoing ? `Asked ${peerName}` : `Asked by ${peerName}`;
-  const status = value.status === "waiting" ? "Needs approval" : value.status === "failed" ? "Couldn’t get a reply" : value.status === "cancelled" ? "Cancelled" : received ? "No reply recorded" : "Waiting for reply";
-  const approval = item.task_id ?? value.task_id;
+  const approval = item.task_id || value.task_id;
   return <article className="hb-chat-handoff" data-work-id={item.id}>
     <Link className="hb-chat-handoff-title" to={`/bots/${encodeURIComponent(peer)}?work=${encodeURIComponent(item.id)}`}>
-      {portrait?.(peer, 28, value.status === "claimed" ? "working" : value.status === "waiting" ? "waiting" : undefined)}
+      {portrait?.(peer, 28, value.status === "claimed" || progress.label === "Working" ? "working" : progress.action === "Review request" ? "waiting" : undefined)}
       <strong>{title}</strong><span aria-hidden="true">↗</span>
     </Link>
     {received && text ? <div className="hb-chat-handoff-reply">
       {!note && !standaloneReply && <strong>Reply from {recipient}</strong>}
       <Markdown>{text}</Markdown>
     </div> : <div className="hb-chat-handoff-state" role="status">
-      {needsBody && loaded?.id !== detailId ? "Loading reply…" : status}
-      {value.status === "waiting" && approval && <> · <Link to={`/approvals/${encodeURIComponent(approval)}`}>Review request</Link></>}
+      {needsBody && loaded?.id !== detailId ? "Loading reply…" : progress.label}
+      {progress.action && approval && <> · <Link to={`/approvals/${encodeURIComponent(approval)}`}>{progress.action}</Link></>}
     </div>}
   </article>;
 }

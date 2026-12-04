@@ -354,7 +354,8 @@ func inboxSummaryToJSON(item *lobslawv1.ConsoleInboxItem) inboxItemJSON {
 		Status: item.GetStatus(), Result: item.GetResult(), Error: item.GetError(),
 		Attempts: item.GetAttempts(), CorrelationID: item.GetCorrelationId(),
 		SessionID: item.GetSessionId(), TaskID: item.GetTaskId(), RequestedBy: item.GetRequestedBy(),
-		ToolsUsed: item.GetToolsUsed(), TokensUsed: item.GetTokensUsed(), CostUSD: item.GetCostUsd(),
+		OriginTurnID: item.GetOriginTurnId(),
+		ToolsUsed:    item.GetToolsUsed(), TokensUsed: item.GetTokensUsed(), CostUSD: item.GetCostUsd(),
 		CreatedAt: item.GetCreatedAt(), CompletedAt: item.GetCompletedAt(),
 		Revision: item.GetRevision(), TruncatedFields: item.GetTruncatedFields(), DetailPath: item.GetDetailPath(),
 	}

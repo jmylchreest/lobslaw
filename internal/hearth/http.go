@@ -13,23 +13,25 @@ import (
 )
 
 type Snapshot struct {
-	ChatExample string            `json:"chatExample,omitempty"`
-	Jobs        []Job             `json:"jobs"`
-	Artifacts   []Artifact        `json:"artifacts"`
-	Deliveries  []Delivery        `json:"deliveries"`
-	Schedules   []Schedule        `json:"schedules"`
-	Monitors    []Monitor         `json:"monitors"`
-	Notes       map[string]string `json:"notes"`
-	Prefs       Preferences       `json:"prefs"`
-	Last        time.Time         `json:"last"`
-	Demo        bool              `json:"demo"`
-	Hosts       []string          `json:"hosts,omitempty"`
+	CanSaveSkill bool              `json:"canSaveSkill,omitempty"`
+	ChatExample  string            `json:"chatExample,omitempty"`
+	Jobs         []Job             `json:"jobs"`
+	Artifacts    []Artifact        `json:"artifacts"`
+	Deliveries   []Delivery        `json:"deliveries"`
+	Schedules    []Schedule        `json:"schedules"`
+	Monitors     []Monitor         `json:"monitors"`
+	Notes        map[string]string `json:"notes"`
+	Prefs        Preferences       `json:"prefs"`
+	Last         time.Time         `json:"last"`
+	Demo         bool              `json:"demo"`
+	Hosts        []string          `json:"hosts,omitempty"`
 }
 
 func (s *Service) snapshot(owner string) Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := Snapshot{Last: s.last, Demo: s.opts.Sample, Hosts: s.opts.AllowedHosts, Prefs: Preferences{Timezone: "UTC"}}
+	out.CanSaveSkill = s.opts.ProposeSkill != nil
 	if s.opts.Sample {
 		out.ChatExample = sampleChatExample
 	}
@@ -125,6 +127,10 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, owner string) {
 		return
 	}
 	if len(p) == 2 {
+		if p[0] == "teach-skill" {
+			s.saveSkill(w, r, owner, p[1])
+			return
+		}
 		err := s.updateRecord(w, r, owner, p[0], p[1])
 		result(w, map[string]bool{"saved": err == nil}, err)
 		return
