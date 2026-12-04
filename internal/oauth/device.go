@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/httpbody"
 	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
@@ -99,7 +98,7 @@ func StartDeviceAuth(ctx context.Context, p ProviderConfig, scopes []string) (*D
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 
-	client := egress.For("oauth/" + p.Name).HTTPClient()
+	client := p.httpClient()
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("oauth: device auth POST: %w", err)
@@ -151,7 +150,7 @@ func PollToken(ctx context.Context, p ProviderConfig, deviceCode string) (*Token
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 
-	client := egress.For("oauth/" + p.Name).HTTPClient()
+	client := p.httpClient()
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("oauth: token POST: %w", err)

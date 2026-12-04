@@ -176,6 +176,9 @@ func (c *Config) Validate() error {
 	if err := ValidateConsolePublicURL(c.UIWeb.PublicURL); err != nil {
 		return err
 	}
+	if err := c.Security.GitHub.Validate(); err != nil {
+		return err
+	}
 	if err := c.MCP.Validate(); err != nil {
 		return err
 	}

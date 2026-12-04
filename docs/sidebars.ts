@@ -66,6 +66,7 @@ const sidebars: SidebarsConfig = {
         "features/research",
         "features/web-search",
         "features/google-calendar",
+        "features/github",
         "features/scheduler",
         "features/council",
         "features/memory",

@@ -643,6 +643,7 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 	// is how the recall came to be unscoped in the first place.
 	ctx = turn.WithIdentity(ctx, a.TurnIdentityFor(req))
 	ctx = a.withSkillAccess(ctx, req)
+	ctx = a.withTaskToolAccess(ctx, req)
 	ctx = WithBudget(ctx, req.Budget)
 	// Attached once, at the top, so anything downstream can emit a
 	// span without every intermediate signature growing a parameter.
@@ -976,6 +977,7 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	}
 	ctx = turn.WithIdentity(ctx, a.TurnIdentityFor(req))
 	ctx = a.withSkillAccess(ctx, req)
+	ctx = a.withTaskToolAccess(ctx, req)
 	ctx = WithBudget(ctx, req.Budget)
 	// This is the same turn. Its system prompt is already part of the
 	// continuation; refreshing the soul here would assemble an unused prompt

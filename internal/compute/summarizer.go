@@ -109,7 +109,7 @@ func (s *llmSummarizer) SummarizeConversation(ctx context.Context, prior string,
 		system += "\n\nThere is no summary yet; this is the start of the conversation."
 	}
 
-	resp, err := s.provider.Chat(ctx, ChatRequest{
+	resp, err := s.provider.Chat(WithoutServerTools(ctx), ChatRequest{
 		Model:       s.model,
 		MaxTokens:   s.cfg.MaxCompletionTokens,
 		Temperature: 0.2,

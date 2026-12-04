@@ -46,7 +46,7 @@ var policyLocalOnly = map[string]func([]string) error{
 // policyClassify prints what the classifier makes of a command line.
 func policyClassify(args []string) error {
 	fs := newFlagSet("policy classify", flag.ExitOnError)
-	toolName := fs.String("tool", "", "classify a trusted Calendar builtin by name (no execution)")
+	toolName := fs.String("tool", "", "classify a trusted connector builtin by name (no execution)")
 	asJSON := fs.Bool("json", false, "emit JSON")
 	scratch := fs.String("scratch", "",
 		"comma-separated scratch roots, as [compute.shell_approval] scratch_paths would set")
@@ -63,13 +63,19 @@ func policyClassify(args []string) error {
 		if len(positional) > 0 || *scratch != "" || *withModel != "" {
 			return errors.New("--tool cannot be combined with shell classification")
 		}
-		for _, td := range tools.CalendarToolDefs() {
+		for _, td := range append(tools.CalendarToolDefs(), tools.GitHubToolDefs()...) {
+			policy := "independent calendar permissions required"
+			explanation := "Independent calendar permissions required; writes require exact confirmation."
+			if strings.HasPrefix(td.Name, "github_") {
+				policy = "user-owned GitHub App connection required"
+				explanation = "User-owned GitHub App connection required."
+			}
 			if td.Name == *toolName {
 				labels := compute.ToolEffectLabels(*td.Effects)
 				if *asJSON {
-					return json.NewEncoder(os.Stdout).Encode(map[string]any{"tool": td.Name, "labels": labels, "effects": td.Effects, "requires_exact_confirmation": td.Effects.State == "write", "policy": "independent calendar permissions required"})
+					return json.NewEncoder(os.Stdout).Encode(map[string]any{"tool": td.Name, "labels": labels, "effects": td.Effects, "requires_exact_confirmation": td.Effects.State == "write", "policy": policy})
 				}
-				fmt.Printf("%s: %s\nIndependent calendar permissions required; writes require exact confirmation.\n", td.Name, commandrisk.RenderLabels(labels))
+				fmt.Printf("%s: %s\n%s\n", td.Name, commandrisk.RenderLabels(labels), explanation)
 				return nil
 			}
 		}

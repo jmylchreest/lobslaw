@@ -178,7 +178,7 @@ func (j *RiskJudge) Classify(ctx context.Context, command string) (commandrisk.R
 	ctx, cancel := context.WithTimeout(ctx, orDefault(j.timeout, riskJudgeTimeout))
 	defer cancel()
 
-	resp, err := j.provider.Chat(ctx, ChatRequest{
+	resp, err := j.provider.Chat(WithoutServerTools(ctx), ChatRequest{
 		Model:       j.model,
 		MaxTokens:   riskJudgeMaxTokens,
 		Temperature: 0,

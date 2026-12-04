@@ -73,7 +73,7 @@ func (j *RelatednessJudge) Related(ctx context.Context, pending []string, incomi
 	if prior == "" {
 		return true, nil
 	}
-	resp, err := j.provider.Chat(ctx, ChatRequest{
+	resp, err := j.provider.Chat(WithoutServerTools(ctx), ChatRequest{
 		Model:     j.model,
 		MaxTokens: relatednessMaxTokens,
 		Messages: []Message{

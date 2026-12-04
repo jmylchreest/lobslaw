@@ -53,7 +53,7 @@ func (t *llmTitler) Title(ctx context.Context, summary string) (string, error) {
 	if summary == "" {
 		return "", nil
 	}
-	resp, err := t.provider.Chat(ctx, ChatRequest{
+	resp, err := t.provider.Chat(WithoutServerTools(ctx), ChatRequest{
 		Model:       t.model,
 		MaxTokens:   titleMaxCompletionTokens,
 		Temperature: 0.2,

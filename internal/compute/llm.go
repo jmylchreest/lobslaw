@@ -23,6 +23,19 @@ type LLMProvider interface {
 	Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error)
 }
 
+type withoutServerToolsKey struct{}
+
+// WithoutServerTools disables configured and request-supplied provider-side tools.
+// Use it for background transformations that run outside the agent tool loop.
+func WithoutServerTools(ctx context.Context) context.Context {
+	return context.WithValue(ctx, withoutServerToolsKey{}, true)
+}
+
+func serverToolsDisabled(ctx context.Context) bool {
+	disabled, _ := ctx.Value(withoutServerToolsKey{}).(bool)
+	return disabled
+}
+
 // ChatRequest is the inputs to one LLM call. Matches the shape of
 // OpenAI's /chat/completions endpoint closely so the real client
 // is a thin translator; the mock provider accepts the same shape
@@ -47,7 +60,7 @@ type ChatRequest struct {
 	Temperature float32
 
 	// Tools are the tool-call definitions the model may invoke.
-	// Empty slice → text-only completion (no tool calling).
+	// Empty slice → no function tools; server tools are independent.
 	Tools []Tool
 
 	// ServerTools are provider-executed entries (OpenRouter's

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/httpbody"
 	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
@@ -49,7 +48,7 @@ func FetchSubject(ctx context.Context, p ProviderConfig, tok *TokenResponse) (st
 	req.Header.Set("Authorization", bearerHeader(tok))
 	req.Header.Set("Accept", "application/json")
 
-	client := egress.For("oauth/" + p.Name).HTTPClient()
+	client := p.httpClient()
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("oauth: userinfo GET: %w", err)

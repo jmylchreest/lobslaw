@@ -110,7 +110,7 @@ func (a *DreamAdjudicator) AdjudicateMerge(ctx context.Context, cluster *lobslaw
 		fmt.Fprintf(&b, "id=%s date=%s\n%s\n\n", id, when, strings.TrimSpace(v.GetText()))
 	}
 
-	resp, err := a.provider.Chat(ctx, ChatRequest{
+	resp, err := a.provider.Chat(WithoutServerTools(ctx), ChatRequest{
 		Model:     a.model,
 		MaxTokens: adjudicateMaxTokens,
 		Messages: []Message{

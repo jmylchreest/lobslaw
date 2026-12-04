@@ -196,7 +196,7 @@ func (j *Judge) Judge(ctx context.Context, text string, explicit Hint) Judgment 
 	ctx, cancel := context.WithTimeout(ctx, orDefault(j.timeout, judgeTimeout))
 	defer cancel()
 
-	resp, err := j.provider.Chat(ctx, ChatRequest{
+	resp, err := j.provider.Chat(WithoutServerTools(ctx), ChatRequest{
 		Model:       j.model,
 		MaxTokens:   judgeMaxCompletionTokens,
 		Temperature: 0,

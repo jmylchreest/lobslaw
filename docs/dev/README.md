@@ -110,3 +110,5 @@ read that diff. Everything else in a commit, you wrote and reviewed.
 - [Logging and secret redaction](LOGGING.md) — shared filtering pipeline, dependency adapters, and safe errors.
 
 - [Google Calendar](GOOGLE_CALENDAR.md): per-user OAuth, independent read/write grants, exact event confirmations, and deployment setup.
+
+- [GitHub](GITHUB.md): per-user GitHub App device flow, read tools and egress boundaries.

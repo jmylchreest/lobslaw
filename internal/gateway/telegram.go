@@ -180,6 +180,7 @@ type TelegramConfig struct {
 	// Learned exposes owner-scoped human review, never agent approval tools.
 	Learned  LearnedReviews
 	Calendar CalendarManagement
+	GitHub   GitHubManagement
 
 	// ConfirmationTTL mirrors RESTConfig.ConfirmationTTL. 0 → 5min.
 	ConfirmationTTL time.Duration
@@ -502,6 +503,7 @@ func NewTelegramHandler(cfg TelegramConfig, runner turn.Runner) (*TelegramHandle
 	RegisterBuiltinCommands(h.commands, h.conv)
 	h.registerLearnedCommand()
 	h.registerCalendarCommand()
+	h.registerGitHubCommand()
 	// Nil leaves /grants unregistered — see RegisterGrantCommands.
 	RegisterGrantCommands(h.commands, cfg.SessionGrants)
 	return h, nil

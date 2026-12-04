@@ -40,6 +40,8 @@ export type InboxItem = Require<Omit<REST<ConsoleInboxItemJson>, "revision" | "t
  revision?: LegacyInt64; tokens_used?: LegacyInt64; kind: InboxKind; status: BotStatus;
 }, "id" | "recipient" | "sender" | "subject" | "priority" | "attempts">;
 
+export interface GitHubStatus { connected: boolean; pending: boolean; login?: string; flow?: "pending" | "connected" | "denied" | "expired" | "failed" }
+export interface GitHubConnectInfo { url: string; code: string }
 export interface SessionInfo { user_id: string }
 export interface ReportReference { id: string; version: number }
 export interface ChatTurn {
@@ -186,6 +188,9 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  githubStatus: (signal?: AbortSignal) => request<GitHubStatus>("/v1/github", { signal }),
+  connectGitHub: (signal?: AbortSignal) => request<GitHubConnectInfo>("/v1/github", { method: "POST", signal }),
+  disconnectGitHub: (signal?: AbortSignal) => request<void>("/v1/github", { method: "DELETE", signal }),
   createChatTurn: (id: string, bot: string, message: string, session_id?: string, upload_ids: string[] = [], report?: ReportReference) => request<ChatTurn>("/v1/chat-turns", { method: "POST", body: JSON.stringify({ id, bot, message, session_id, upload_ids, report }) }),
   chatTurn: (id: string) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`),
   latestChatTurn: (bot: string, session_id = bot ? "" : "console") => request<{ turn: ChatTurn | null }>(`/v1/chat-turns?bot=${encodeURIComponent(bot)}&session_id=${encodeURIComponent(session_id)}`),

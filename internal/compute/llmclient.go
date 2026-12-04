@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -224,10 +225,11 @@ func (c *LLMClient) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, e
 	// Provider-static server tools layer onto whatever the caller
 	// supplied. Dedup would be caller's problem if they pass the
 	// same server tool twice; we just concat.
-	if watch.Probing(ctx) {
+	if watch.Probing(ctx) || serverToolsDisabled(ctx) {
 		req.ServerTools = nil
-	} else if len(c.serverTools) > 0 {
-		req.ServerTools = append(req.ServerTools, c.serverTools...)
+	} else {
+		req.ServerTools = append(slices.Clone(req.ServerTools), c.serverTools...)
+		req.ServerTools = slices.DeleteFunc(req.ServerTools, func(t ServerTool) bool { return !taskToolAllowed(ctx, t.Type) })
 	}
 
 	body, err := json.Marshal(toOpenAIRequest(req, c.model))

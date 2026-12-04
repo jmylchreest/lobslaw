@@ -1370,14 +1370,15 @@ func (n *Node) commitmentTurnRequest(c *lobslawv1.AgentCommitment, prompt, turnP
 	}
 	claims, botID, principal := schedulerIdentity(c.Owner)
 	return compute.ProcessMessageRequest{
-		Message:   prompt,
-		Claims:    claims,
-		BotID:     botID,
-		Principal: principal,
-		TurnID:    fmt.Sprintf("%s%s-%d", turnPrefix, c.Id, time.Now().UnixNano()),
-		Budget:    budget,
-		Channel:   c.Params["channel"],
-		ChannelID: c.Params["chat_id"],
+		Message:            prompt,
+		Claims:             claims,
+		BotID:              botID,
+		Principal:          principal,
+		TurnID:             fmt.Sprintf("%s%s-%d", turnPrefix, c.Id, time.Now().UnixNano()),
+		Budget:             budget,
+		Channel:            c.Params["channel"],
+		ChannelID:          c.Params["chat_id"],
+		SharedConversation: c.Params["shared"] == "true",
 	}, nil
 }
 

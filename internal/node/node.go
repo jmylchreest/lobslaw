@@ -25,6 +25,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/gateway/ui"
+	"github.com/jmylchreest/lobslaw/internal/github"
 	"github.com/jmylchreest/lobslaw/internal/google/calendar"
 	"github.com/jmylchreest/lobslaw/internal/grpcinterceptors"
 	"github.com/jmylchreest/lobslaw/internal/hearth"
@@ -338,6 +339,7 @@ type Node struct {
 	policySvc        *policy.Service
 	memorySvc        *memory.Service
 	calendarSvc      *calendar.Service
+	githubSvc        *github.Service
 	integrationState *memory.IntegrationStateStore
 	credentialSvc    *memory.CredentialService
 	userPrefsSvc     *memory.UserPrefsService
@@ -939,6 +941,11 @@ func (n *Node) Shutdown(ctx context.Context) error {
 		n.log.Warn("gRPC graceful-stop timed out; forcing")
 		n.server.Stop()
 	}
+	if n.githubSvc != nil {
+		if err := n.githubSvc.Close(ctx); err != nil {
+			n.log.Warn("GitHub connector shutdown", "err", err)
+		}
+	}
 	n.stopBackground(ctx)
 
 	if n.mcpLoader != nil {
@@ -1081,6 +1088,9 @@ func (n *Node) dialer() discovery.Dialer {
 // resources but hit an error. Best-effort cleanup; errors swallowed
 // because we're already returning a failure.
 func (n *Node) closePartial() {
+	if n.githubSvc != nil {
+		_ = n.githubSvc.Close(context.Background())
+	}
 	if n.unprotectRaftPaths != nil {
 		defer n.unprotectRaftPaths()
 	}

@@ -6,6 +6,7 @@ import { InstallApp } from "../components/Pwa";
 import { botName, Button, chime, useDesk } from "./Hearth";
 import { date, hearthApi, type JobInput, type Prefs, type Routine } from "./model";
 import { Icon } from "./Icon";
+import { GitHubPanel } from "./GitHubPanel";
 
 export function GiveJob(){
   const {state,bots,team,mutate,setMessage}=useDesk();const nav=useNavigate();const [query]=useSearchParams();
@@ -90,7 +91,7 @@ export function Settings(){
         <div className="hb-form-aside hb-quiet-fields"><div className="hb-toolbar"><label>Quiet from<input type="time" value={prefs.quietStart} onChange={e=>change("quietStart",e.target.value)}/></label><label>Quiet until<input type="time" value={prefs.quietEnd} onChange={e=>change("quietEnd",e.target.value)}/></label><label>Timezone<input required value={prefs.timezone} onChange={e=>change("timezone",e.target.value)}/></label></div><label className="hb-check"><input type="checkbox" checked={prefs.sound} onChange={e=>change("sound",e.target.checked)}/> Play a soft sound for new deliveries</label></div>
         <div className="hb-actions"><button className="hb-btn primary">Save preferences</button><Button onClick={()=>void chime()}>Play sample sound</Button></div>
       </form>
-      <section className="hb-account-section"><div className="hb-schedule-toolbar"><h2>Account &amp; device</h2><Link className="hb-text-btn" to="/schedules">Schedules <Icon name="arrow" size={15}/></Link></div>{state.demo?<><p>Switch sample accounts to test restricted report sharing.</p><div className="hb-actions"><Button onClick={()=>switchTo("james")}>Use sample owner</Button><Button onClick={()=>switchTo("reviewer")}>Use sample reviewer</Button></div></>:<><InstallApp/><Link to="/learned">Review learned proposals →</Link><Button onClick={()=>void apiLogout()}>Sign out</Button></>}</section>
+      <section className="hb-account-section"><div className="hb-schedule-toolbar"><h2>Account &amp; device</h2><Link className="hb-text-btn" to="/schedules">Schedules <Icon name="arrow" size={15}/></Link></div><GitHubPanel key={user} demo={state.demo}/>{state.demo?<><p>Switch sample accounts to test restricted report sharing.</p><div className="hb-actions"><Button onClick={()=>switchTo("james")}>Use sample owner</Button><Button onClick={()=>switchTo("reviewer")}>Use sample reviewer</Button></div></>:<><InstallApp/><Link to="/learned">Review learned proposals →</Link><Button onClick={()=>void apiLogout()}>Sign out</Button></>}</section>
       </div>
       <aside className="hb-card stack hb-delivery-preview"><div className="hb-eyebrow">Inbox preview</div><h2>A little work, done overnight.</h2>{deliveries.length?<ul>{deliveries.map(d=><li key={d.id}><Link to={`/inbox/${d.id}`}><strong>{d.title}</strong><small>{botName(bots,d.bot)} · {d.kind==="result"?"Report":"Update"}</small></Link></li>)}</ul>:<p>New work will appear in the Inbox when a hob delivers it.</p>}<div><Link className="hb-btn primary" to="/inbox">Open your Inbox <Icon name="arrow" size={15}/></Link></div></aside>
     </div>

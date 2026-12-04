@@ -255,17 +255,23 @@ func TestTaskReviewRequiresEligibleCommittedOutcome(t *testing.T) {
 		{"refused", func(task *pb.TaskApprovalRecord) { task.Receipts[0].ExecutionStatus = turn.ReceiptRefused }},
 		{"nonzero exit", func(task *pb.TaskApprovalRecord) { task.Receipts[0].ExitCode = 1 }},
 		{"calendar", func(task *pb.TaskApprovalRecord) { task.Receipts[0].ToolName = "calendar_list" }},
+		{"github", func(task *pb.TaskApprovalRecord) { task.Receipts[0].ToolName = "github_file" }},
 		{"no result", func(task *pb.TaskApprovalRecord) { task.Result = " " }},
 		{"completed", func(*pb.TaskApprovalRecord) {}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f, _, provider := newFork(t, ReviewConfig{})
+			f, store, provider := newFork(t, ReviewConfig{})
+			provider.reply = decisionJSON(t, reviewDecision{Action: "new", Name: "check-sources", Description: "checks sources", Body: "steps", Distinct: true})
+			// Keep connector data only in the receipt, without transcript tool calls.
 			task := &pb.TaskApprovalRecord{State: pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED, PrivateReviewOrigin: true, Actor: "bot:researcher", TurnId: "turn", Result: "Done", Transcript: []*pb.SessionMessage{{Role: "user", Content: "Check the sources"}}, Receipts: []*pb.TurnToolInvocation{{ToolName: "read_file", ExecutionStatus: turn.ReceiptExecuted}}}
 			tc.change(task)
 			f.considerCompletedTask(t.Context(), task, nil)
 			stopTestReview(t, f)
 			if got := len(provider.seen()); (got == 1) != (tc.name == "completed") || got > 1 {
 				t.Errorf("reviewed %d times for %s", got, tc.name)
+			}
+			if got := len(store.calls()); tc.name != "completed" && got != 0 {
+				t.Errorf("proposed %d artefacts for %s", got, tc.name)
 			}
 		})
 	}

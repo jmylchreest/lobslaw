@@ -35,6 +35,7 @@ type RESTConfig struct {
 	UIWebEnabled  bool
 	RemoteConsole lobslawv1.ConsoleServiceClient
 	Calendar      CalendarManagement
+	GitHub        GitHubAccount
 	CalendarOAuth http.Handler
 	// IncomingDir holds temporary, owner-bound REST media uploads.
 	IncomingDir string
@@ -287,6 +288,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	if s.cfg.CalendarOAuth != nil {
 		mux.Handle("/integrations/google/", s.cfg.CalendarOAuth)
 	}
+	mux.HandleFunc("/v1/github", s.handleGitHub)
 	mux.HandleFunc("/v1/push", s.handlePush)
 	mux.HandleFunc("/v1/messages", s.consoleRoute(s.handleMessages))
 	if s.cfg.TaskApprovals != nil || s.cfg.RemoteConsole != nil {

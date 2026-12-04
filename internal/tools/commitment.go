@@ -148,6 +148,9 @@ func newCommitmentCreateHandler(raft memoryRaftApplier, hearthReminders bool) co
 			prompt = fmt.Sprintf("This commitment was scheduled by user %q. The firing turn has no chat to auto-reply into — to deliver any reply, call notify(text=\"...\") and the system routes to whichever channels that user is subscribed to.\n\nYour task: %s", userID, prompt)
 		}
 		params := map[string]string{"prompt": prompt}
+		if identity.Shared {
+			params["shared"] = "true"
+		}
 		if reminder != "" {
 			params["reminder"] = reminder
 		}

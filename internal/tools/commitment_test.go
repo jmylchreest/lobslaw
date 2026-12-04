@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -229,6 +230,39 @@ func turnAs(user string) context.Context {
 		UserID:    user,
 		Principal: identity.User(user),
 	})
+}
+
+func TestScheduledWorkCapturesSharedIdentity(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"commitment_create", "watch_create"} {
+		for _, shared := range []bool{true, false} {
+			for _, supplied := range []string{"false", "true", ""} {
+				t.Run(fmt.Sprintf("%s/shared=%v/supplied=%s", name, shared, supplied), func(t *testing.T) {
+					raft := &fakeApplier{}
+					store := newMemoryStoreForTest(t)
+					b := watchBuiltins(t, store, raft)
+					if err := RegisterCommitmentBuiltins(b, CommitmentConfig{Store: store, Raft: raft}); err != nil {
+						t.Fatal(err)
+					}
+					id, _ := turn.IdentityFrom(turnAs("alice"))
+					id.Shared = shared
+					_, exit, err := callBuiltin(turn.WithIdentity(t.Context(), id), t, b, name, map[string]string{"when": "1h", "subject": "check", "prompt": "check", "shared": supplied})
+					if err != nil || exit != 0 || len(raft.entries) != 1 {
+						t.Fatalf("create: exit=%d err=%v writes=%d", exit, err, len(raft.entries))
+					}
+					params := raft.entries[0].GetCommitment().Params
+					if (params["shared"] == "true") != shared {
+						t.Fatalf("shared param = %q, identity shared = %v", params["shared"], shared)
+					}
+					if !shared {
+						if _, ok := params["shared"]; ok {
+							t.Fatal("private schedule retained a model-supplied shared param")
+						}
+					}
+				})
+			}
+		}
+	}
 }
 
 // A commitment is a reminder someone asked the agent to hold for them.

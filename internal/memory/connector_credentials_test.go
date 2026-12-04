@@ -55,3 +55,42 @@ func TestConnectorCredentialIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGitHubConnectorCredentials(t *testing.T) {
+	s := newTestCredentialService(t)
+	c := s.ForConnector("github")
+	alice := turn.WithIdentity(t.Context(), turn.Identity{Principal: "user:alice"})
+	bob := turn.WithIdentity(t.Context(), turn.Identity{Principal: "user:bob"})
+	p := &PlaintextCredential{Provider: "github", Subject: "alice-key", AccessToken: "access", RefreshToken: "refresh", Scopes: []string{"github:read"}, ExpiresAt: time.Now().Add(-time.Hour)}
+	if err := c.Put(alice, p); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	refresh := func(context.Context, string) (string, string, int, string, error) {
+		called = true
+		return "new-access", "new-refresh", 28800, "github:read", nil
+	}
+	if _, err := c.Issue(bob, "github", p.Subject, refresh); err == nil || called {
+		t.Fatal("another user refreshed Alice's credential")
+	}
+	if err := c.Delete(bob, "github", p.Subject); err == nil {
+		t.Fatal("another user disconnected Alice")
+	}
+	if _, err := s.IssueForSkill(alice, "github", p.Subject, "github", refresh); err == nil {
+		t.Fatal("legacy skill obtained connector token")
+	}
+	issued, err := c.Issue(alice, "github", p.Subject, refresh)
+	if err != nil || issued.AccessToken != "new-access" || !called {
+		t.Fatalf("issue: %+v %v", issued, err)
+	}
+	saved, err := c.Get(alice, "github", p.Subject)
+	if err != nil || saved.RefreshToken != "new-refresh" || saved.Owner != "user:alice" || saved.Connector != "github" {
+		t.Fatalf("rotation: %+v %v", saved, err)
+	}
+	if err := c.Delete(alice, "github", p.Subject); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Issue(alice, "github", p.Subject, refresh); err == nil {
+		t.Fatal("disconnected token issued")
+	}
+}

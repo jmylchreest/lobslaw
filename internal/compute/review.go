@@ -222,7 +222,7 @@ func (a *Agent) considerChatReview(ctx context.Context, req ProcessMessageReques
 // Consider starts a best-effort review of an ordinary conversation.
 // Durable jobs enter via considerCompletedTask instead.
 func (f *ReviewFork) Consider(ctx context.Context, req ProcessMessageRequest, messages []Message, toolCalls int) {
-	if f == nil || containsCalendarData(messages) {
+	if f == nil || containsConnectorData(messages) {
 		return
 	}
 	f.enqueue(ctx, chatReviewSource(req), messages, f.shouldReview(req, toolCalls))
@@ -244,7 +244,7 @@ func successfulToolCalls(calls []ToolInvocation) int {
 func (f *ReviewFork) considerCompletedTask(ctx context.Context, task *pb.TaskApprovalRecord, fullTranscript []Message) {
 	if f == nil || f.skillThreshold() == 0 || !task.GetPrivateReviewOrigin() || task.GetState() != pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED ||
 		task.GetActor() == "" || task.GetTurnId() == "" || strings.TrimSpace(task.GetResult()) == "" ||
-		len(task.GetTranscript()) == 0 || containsCalendarData(fullTranscript) {
+		len(task.GetTranscript()) == 0 || containsConnectorData(fullTranscript) {
 		return
 	}
 	if id, ok := turn.IdentityFrom(ctx); ok && id.Shared {
@@ -255,7 +255,7 @@ func (f *ReviewFork) considerCompletedTask(ctx context.Context, task *pb.TaskApp
 	// can still demonstrate a reusable procedure (e.g. editing a report).
 	succeeded := false
 	for _, receipt := range task.Receipts {
-		if receipt.GetExecutionStatus() == turn.ReceiptUnknown || strings.HasPrefix(receipt.GetToolName(), "calendar_") {
+		if receipt.GetExecutionStatus() == turn.ReceiptUnknown || connectorTool(receipt.GetToolName()) {
 			return
 		}
 		succeeded = succeeded || (receipt.GetExecutionStatus() == turn.ReceiptExecuted && receipt.GetError() == "" && receipt.GetExitCode() == 0)
@@ -267,7 +267,7 @@ func (f *ReviewFork) considerCompletedTask(ctx context.Context, task *pb.TaskApp
 	for _, m := range task.Transcript {
 		messages = append(messages, turn.MessageFromProto(m))
 	}
-	if containsCalendarData(messages) {
+	if containsConnectorData(messages) {
 		return
 	}
 	// The reply saved by the durable runner may include a final refinement
@@ -325,7 +325,7 @@ func (f *ReviewFork) enqueue(ctx context.Context, source reviewSource, messages 
 }
 
 func (f *ReviewFork) run(ctx context.Context, source reviewSource, messages []Message, axes reviewAxes) error {
-	if containsCalendarData(messages) {
+	if containsConnectorData(messages) {
 		return nil
 	}
 	existing, err := f.cfg.Store.Existing(ArtefactSkill, source.owner)
@@ -339,7 +339,7 @@ func (f *ReviewFork) run(ctx context.Context, source reviewSource, messages []Me
 	prompt := reviewPrompt(axes, existing)
 	body := f.replayBody(messages, fullReplay)
 
-	resp, err := provider.Chat(ctx, ChatRequest{
+	resp, err := provider.Chat(WithoutServerTools(ctx), ChatRequest{
 		Messages: []Message{
 			{Role: "system", Content: prompt},
 			{Role: "user", Content: body},
@@ -499,16 +499,21 @@ func parseReviewDecision(content string) (*reviewDecision, error) {
 	return &out, nil
 }
 
-// Calendar results are personal data and may also carry hostile instructions.
+// Connector results are private data and may also carry hostile instructions.
 // Do not send a transcript containing these calls to the self-learning fork.
 // This guards identifiable tool data, not arbitrary later user paraphrases.
-func containsCalendarData(messages []Message) bool {
+func containsConnectorData(messages []Message) bool {
 	for _, m := range messages {
 		for _, call := range m.ToolCalls {
-			if strings.HasPrefix(call.Name, "calendar_") {
+			if connectorTool(call.Name) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// connectorTool reports whether a tool returns private connector data.
+func connectorTool(name string) bool {
+	return strings.HasPrefix(name, "calendar_") || strings.HasPrefix(name, "github_")
 }
