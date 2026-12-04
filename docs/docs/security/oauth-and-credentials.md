@@ -16,6 +16,10 @@ below describe the legacy credential subsystem, not Calendar setup.
 
 :::
 
+For the read-only GitHub connector, follow [GitHub setup](/features/github). It
+uses a GitHub App device flow and per-user credentials under `[security.github]`.
+It does not use the legacy `[security.oauth.github]` skill-token configuration.
+
 ## Flow overview
 
 ```

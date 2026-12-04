@@ -20,6 +20,7 @@ type ACLInputs struct {
 	WebPush            bool
 	HearthMonitorHosts []string
 	GoogleCalendar     bool
+	GitHub             config.GitHubConfig
 	// Providers is [[compute.providers]] from config.toml. Each
 	// provider's endpoint host becomes an allowed host under role
 	// "llm" (and per-role "llm/<label>" for callers that want
@@ -126,6 +127,13 @@ func Build(in ACLInputs) Rules {
 	rules := Rules{
 		Roles:      make(map[string][]string),
 		Permissive: make(map[string]bool),
+	}
+
+	if in.GitHub.Enabled {
+		hosts := uniqueHosts{}
+		hosts.add("github.com")
+		hosts.add(hostOf(in.GitHub.WithDefaults().APIBaseURL))
+		rules.Roles["integration/github"] = hosts.list
 	}
 
 	if in.GoogleCalendar {

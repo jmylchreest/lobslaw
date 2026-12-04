@@ -2,7 +2,10 @@ package oauth
 
 import (
 	"errors"
+	"net/http"
 	"strings"
+
+	"github.com/jmylchreest/lobslaw/internal/egress"
 )
 
 // ProviderConfig declares everything the device-code flow needs to
@@ -14,6 +17,9 @@ import (
 // Custom providers are configured by populating ProviderConfig
 // directly from operator TOML.
 type ProviderConfig struct {
+	// HTTPClient lets trusted connectors retain their dedicated egress role.
+	HTTPClient *http.Client
+
 	// Name is the canonical provider identifier ("google", "github",
 	// "microsoft", ...). Used as the credentials bucket prefix.
 	Name string
@@ -75,4 +81,11 @@ func (p *ProviderConfig) Validate() error {
 		return errors.New("oauth: client_id required")
 	}
 	return nil
+}
+
+func (p ProviderConfig) httpClient() *http.Client {
+	if p.HTTPClient != nil {
+		return p.HTTPClient
+	}
+	return egress.ForOAuth(p.Name).HTTPClient()
 }

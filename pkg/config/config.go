@@ -2030,6 +2030,14 @@ type SkillsConfig struct {
 	DevSource string `koanf:"dev_source,omitempty"`
 }
 
+// GitHubConfig enables the per-user, read-only GitHub App connector.
+type GitHubConfig struct {
+	Enabled         bool   `koanf:"enabled"`
+	ClientID        string `koanf:"client_id"`
+	ClientSecretRef string `koanf:"client_secret_ref"`
+	APIBaseURL      string `koanf:"api_base_url"`
+}
+
 // GoogleCalendarConfig enables the trusted per-user Calendar connector.
 type GoogleCalendarConfig struct {
 	Enabled         bool   `koanf:"enabled"`
@@ -2045,6 +2053,7 @@ type GoogleCalendarConfig struct {
 // permissive fetch_url).
 type SecurityConfig struct {
 	GoogleCalendar GoogleCalendarConfig `koanf:"google_calendar"`
+	GitHub         GitHubConfig         `koanf:"github"`
 
 	// SessionGrantTTL bounds an "approve for the rest of this
 	// conversation" grant. Zero takes the default of 24h.

@@ -124,6 +124,30 @@ require exact confirmation.
 See [Google Calendar setup](/features/google-calendar) for the Google client,
 reverse-proxy requirements, copyable policies, and account-linking commands.
 
+### `[security.github]`
+
+Disabled by default. The per-user read-only connector requires a GitHub App with
+Device Flow enabled and read-only Metadata, Contents and Pull requests permissions.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | Register the connector command and read tools |
+| `client_id` | empty | GitHub App Client ID; required when enabled |
+| `client_secret_ref` | empty | Optional secret reference, used only for refresh |
+| `api_base_url` | `https://api.github.com` | HTTPS API URL, without credentials, query or fragment |
+
+```toml
+[security.github]
+enabled = true
+client_id = "Iv1.your-app-client-id"
+# client_secret_ref = "env:LOBSLAW_GITHUB_CLIENT_SECRET"
+```
+
+Users install the app on their chosen repositories, then connect privately with
+`/github connect`. Credentials are per canonical user. Permit `command:exec` on
+`github` and `tool:exec` on `github_*` for the intended users or bots. Refresh
+failure requires reconnection. See [GitHub setup](/features/github).
+
 ## `[policy]` + `[[policy.rules]]`
 
 ```toml

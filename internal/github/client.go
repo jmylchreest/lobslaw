@@ -1,0 +1,329 @@
+package github
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jmylchreest/lobslaw/internal/httpbody"
+)
+
+type headerTransport struct {
+	base http.RoundTripper
+}
+
+// RoundTrip sends a request with the required GitHub API headers.
+func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set("X-GitHub-Api-Version", APIVersion)
+	if req.Header.Get("Accept") == "" {
+		req.Header.Set("Accept", JSONAccept)
+	}
+	return t.base.RoundTrip(req)
+}
+
+func (s *Service) request(ctx context.Context, path, token, accept string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(s.cfg.APIBaseURL, "/")+path, nil)
+	if err != nil {
+		return nil, errors.New("github: invalid request")
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", accept)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return nil, errors.New("github: request failed")
+	}
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
+		switch resp.StatusCode {
+		case http.StatusUnauthorized:
+			return nil, errors.New("github: GitHub rejected the connection; reconnect with /github connect")
+		case http.StatusNotFound:
+			if strings.HasPrefix(path, "/repos/") {
+				return nil, errors.New("github: repository or pull request not found, or not granted to the GitHub App")
+			}
+		}
+		return nil, fmt.Errorf("github: provider returned HTTP %d", resp.StatusCode)
+	}
+	return resp, nil
+}
+
+func (s *Service) readJSON(ctx context.Context, path, token string, out any) (bool, error) {
+	resp, err := s.request(ctx, path, token, JSONAccept)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := httpbody.Read(resp.Body, responseLimit)
+	if err != nil {
+		return false, errors.New("github: response exceeded limit or could not be read")
+	}
+	if json.Unmarshal(body, out) != nil {
+		return false, errors.New("github: invalid provider response")
+	}
+	return strings.Contains(resp.Header.Get("Link"), `rel="next"`), nil
+}
+
+// Repository describes an accessible GitHub repository.
+type Repository struct {
+	FullName    string `json:"full_name"`
+	Description string `json:"description"`
+	Private     bool   `json:"private"`
+	URL         string `json:"html_url"`
+}
+
+// Repositories contains a bounded repository listing.
+type Repositories struct {
+	Repositories []Repository `json:"repositories"`
+	Truncated    bool         `json:"truncated"`
+}
+
+// Repos lists repositories available through the user's GitHub App installations.
+func (s *Service) Repos(ctx context.Context) (Repositories, error) {
+	token, err := s.token(ctx)
+	if err != nil {
+		return Repositories{}, err
+	}
+	return s.repos(ctx, token)
+}
+
+func (s *Service) repos(ctx context.Context, token string) (Repositories, error) {
+	out := Repositories{Repositories: []Repository{}}
+	var installations struct {
+		Total         int `json:"total_count"`
+		Installations []struct {
+			ID int64 `json:"id"`
+		} `json:"installations"`
+	}
+	more, err := s.readJSON(ctx, "/user/installations?per_page="+strconv.Itoa(MaxInstallations), token, &installations)
+	if err != nil {
+		return out, err
+	}
+	if len(installations.Installations) > MaxInstallations {
+		return out, errors.New("github: installation response exceeded limit")
+	}
+	out.Truncated = more || installations.Total > len(installations.Installations)
+	seen := make(map[string]bool)
+	for _, installation := range installations.Installations {
+		if installation.ID <= 0 {
+			return out, errors.New("github: invalid installation response")
+		}
+		for pageNumber := 1; pageNumber <= MaxRepositories/pageSize; pageNumber++ {
+			var page struct {
+				Total        int          `json:"total_count"`
+				Repositories []Repository `json:"repositories"`
+			}
+			path := fmt.Sprintf("/user/installations/%d/repositories?per_page=%d&page=%d", installation.ID, pageSize, pageNumber)
+			more, err := s.readJSON(ctx, path, token, &page)
+			if err != nil {
+				return out, err
+			}
+			if len(page.Repositories) > pageSize {
+				return out, errors.New("github: repository response exceeded limit")
+			}
+			for _, repo := range page.Repositories {
+				key := strings.ToLower(repo.FullName)
+				if seen[key] {
+					continue
+				}
+				if len(out.Repositories) == MaxRepositories {
+					out.Truncated = true
+					return out, nil
+				}
+				seen[key] = true
+				out.Repositories = append(out.Repositories, repo)
+			}
+			more = more || page.Total > pageNumber*pageSize
+			if !more {
+				break
+			}
+			if pageNumber == MaxRepositories/pageSize {
+				out.Truncated = true
+			}
+		}
+	}
+	return out, nil
+}
+
+func validSegment(s string) bool {
+	if s == "" || s == "." || s == ".." || len(s) > maxRefBytes {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') && r != '-' && r != '_' && r != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Service) repository(ctx context.Context, owner, repo string) (string, string, error) {
+	if !validSegment(owner) || !validSegment(repo) {
+		return "", "", errors.New("github: valid owner and repo required")
+	}
+	token, err := s.token(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	return "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo), token, nil
+}
+
+// PullRequest contains pull request metadata and a bounded changed-file list.
+type PullRequest struct {
+	Number       int    `json:"number"`
+	Title        string `json:"title"`
+	Body         string `json:"body"`
+	State        string `json:"state"`
+	URL          string `json:"html_url"`
+	ChangedFiles int    `json:"changed_files"`
+	Head         struct {
+		Ref string `json:"ref"`
+		SHA string `json:"sha"`
+	} `json:"head"`
+	Base struct {
+		Ref string `json:"ref"`
+		SHA string `json:"sha"`
+	} `json:"base"`
+	Files     []ChangedFile `json:"files"`
+	Truncated bool          `json:"truncated"`
+}
+
+// ChangedFile describes a file changed by a pull request.
+type ChangedFile struct {
+	Filename         string `json:"filename"`
+	PreviousFilename string `json:"previous_filename,omitempty"`
+	Status           string `json:"status"`
+	Additions        int    `json:"additions"`
+	Deletions        int    `json:"deletions"`
+}
+
+// PullRequest reads metadata and changed files for a pull request.
+func (s *Service) PullRequest(ctx context.Context, owner, repo string, number int) (PullRequest, error) {
+	var out PullRequest
+	if number <= 0 {
+		return out, errors.New("github: positive pull request number required")
+	}
+	path, token, err := s.repository(ctx, owner, repo)
+	if err != nil {
+		return out, err
+	}
+	path += "/pulls/" + strconv.Itoa(number)
+	if _, err := s.readJSON(ctx, path, token, &out); err != nil {
+		return out, err
+	}
+	var files []ChangedFile
+	more, err := s.readJSON(ctx, path+"/files?per_page="+strconv.Itoa(MaxChangedFiles), token, &files)
+	if err != nil {
+		return PullRequest{}, err
+	}
+	if len(files) > MaxChangedFiles {
+		return PullRequest{}, errors.New("github: changed-files response exceeded limit")
+	}
+	out.Files, out.Truncated = files, more || out.ChangedFiles > len(files)
+	return out, nil
+}
+
+// Diff contains a bounded pull request diff.
+type Diff struct {
+	Diff      string `json:"diff"`
+	Truncated bool   `json:"truncated"`
+}
+
+// PullRequestDiff reads a bounded unified diff for a pull request.
+func (s *Service) PullRequestDiff(ctx context.Context, owner, repo string, number int) (Diff, error) {
+	if number <= 0 {
+		return Diff{}, errors.New("github: positive pull request number required")
+	}
+	path, token, err := s.repository(ctx, owner, repo)
+	if err != nil {
+		return Diff{}, err
+	}
+	resp, err := s.request(ctx, path+"/pulls/"+strconv.Itoa(number), token, DiffAccept)
+	if err != nil {
+		return Diff{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxDiffBytes+1))
+	if err != nil {
+		return Diff{}, errors.New("github: could not read diff")
+	}
+	out := Diff{Truncated: len(data) > MaxDiffBytes}
+	if out.Truncated {
+		data = data[:MaxDiffBytes]
+	}
+	out.Diff = strings.ToValidUTF8(string(data), "")
+	if out.Truncated {
+		out.Diff += diffTruncationMarker
+	}
+	return out, nil
+}
+
+// File contains the path, revision and text of a regular repository file.
+type File struct {
+	Path    string `json:"path"`
+	SHA     string `json:"sha"`
+	Content string `json:"content"`
+}
+
+// File reads a regular text file at an optional ref.
+func (s *Service) File(ctx context.Context, owner, repo, path, ref string) (File, error) {
+	if path == "" || len(path) > maxPathBytes || strings.HasPrefix(path, "/") || len(ref) > maxRefBytes || strings.ContainsFunc(path+ref, unicode.IsControl) {
+		return File{}, errors.New("github: valid relative path and bounded ref required")
+	}
+	parts := strings.Split(path, "/")
+	for i, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return File{}, errors.New("github: invalid file path")
+		}
+		parts[i] = url.PathEscape(part)
+	}
+	root, token, err := s.repository(ctx, owner, repo)
+	if err != nil {
+		return File{}, err
+	}
+	values := url.Values{}
+	if ref != "" {
+		values.Set("ref", ref)
+	}
+	var file struct {
+		Type      string `json:"type"`
+		Size      int    `json:"size"`
+		Encoding  string `json:"encoding"`
+		Content   string `json:"content"`
+		SHA       string `json:"sha"`
+		Target    string `json:"target"`
+		Submodule string `json:"submodule_git_url"`
+	}
+	if _, err := s.readJSON(ctx, root+"/contents/"+strings.Join(parts, "/")+"?"+values.Encode(), token, &file); err != nil {
+		return File{}, err
+	}
+	if file.Type != "file" || file.Target != "" || file.Submodule != "" {
+		return File{}, errors.New("github: only regular files can be read")
+	}
+	if file.Size < 0 || file.Size > MaxFileBytes {
+		return File{}, errors.New("github: file exceeds size limit")
+	}
+	if file.Encoding != "base64" {
+		return File{}, errors.New("github: file encoding unavailable or file too large")
+	}
+	data, err := base64.StdEncoding.DecodeString(file.Content)
+	if err != nil {
+		return File{}, errors.New("github: invalid file encoding")
+	}
+	if len(data) > MaxFileBytes {
+		return File{}, errors.New("github: file exceeds size limit")
+	}
+	if !utf8.Valid(data) || strings.ContainsFunc(string(data), func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' }) {
+		return File{}, errors.New("github: only text files can be read")
+	}
+	return File{Path: path, SHA: file.SHA, Content: string(data)}, nil
+}

@@ -428,6 +428,7 @@ func (n *Node) buildTelegramHandler(ch config.GatewayChannelConfig, runner turn.
 		Enrolments:        n.enrolmentDecider(),
 		Learned:           n.learnedReviews(),
 		Calendar:          n.calendarManagement(),
+		GitHub:            n.githubManagement(),
 		CommandAuthorizer: n.commandAuthorizerOrNil(),
 		SessionGrants:     n.sessionGrantsView(),
 		Roles:             n.resolveUserRoles,

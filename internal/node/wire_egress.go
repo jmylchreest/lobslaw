@@ -109,6 +109,7 @@ func buildEgressInputs(n *Node) egress.ACLInputs {
 		WebPush:            slices.Contains(n.cfg.Functions, types.FunctionUIWeb),
 		HearthMonitorHosts: n.cfg.UIWeb.HearthMonitorHosts,
 		GoogleCalendar:     n.cfg.Security.GoogleCalendar.Enabled,
+		GitHub:             n.cfg.Security.GitHub,
 		Providers:          n.cfg.Compute.Providers,
 		Channels:           n.cfg.Gateway.Channels,
 		ClawhubBaseURL:     n.cfg.Security.ClawhubBaseURL,
