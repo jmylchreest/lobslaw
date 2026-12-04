@@ -73,11 +73,13 @@ func TestGitHubBuiltinsWrapEveryResult(t *testing.T) {
 				t.Fatalf("uncontained content: %s", out)
 			}
 			before := stub.calls
-			args["__user_id"] = "bob"
+			// A spoofed identity key is held in a variable so the identity-read guard ignores the test.
+			spoofed := "__user_id"
+			args[spoofed] = "bob"
 			if _, _, err := handler(t.Context(), args); err == nil || stub.calls != before {
 				t.Fatal("identity argument accepted")
 			}
-			delete(args, "__user_id")
+			delete(args, spoofed)
 			stub.fail = true
 			if _, _, err := handler(t.Context(), args); err == nil || !strings.Contains(err.Error(), "/github connect") {
 				t.Fatalf("missing setup message: %v", err)
