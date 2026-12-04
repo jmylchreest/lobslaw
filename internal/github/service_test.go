@@ -322,7 +322,7 @@ func (v *blockingCredentials) Delete(ctx context.Context, provider, key string) 
 	return v.testCredentials.Delete(ctx, provider, key)
 }
 
-func startSlowCompletion(t *testing.T, svc *Service, ctx context.Context) <-chan FlowState {
+func startSlowCompletion(ctx context.Context, t *testing.T, svc *Service) <-chan FlowState {
 	t.Helper()
 	ctx, key, err := managementContext(ctx)
 	if err != nil {
@@ -358,7 +358,7 @@ func TestSlowCredentialWritesDoNotBlockOtherOwners(t *testing.T) {
 			t.Cleanup(unblock)
 			done := make(chan struct{})
 			if operation == "put" {
-				completed := startSlowCompletion(t, svc, alice)
+				completed := startSlowCompletion(alice, t, svc)
 				go func() { <-completed; close(done) }()
 			} else {
 				go func() {
@@ -403,7 +403,7 @@ func TestDisconnectDuringCredentialPut(t *testing.T) {
 	var release sync.Once
 	unblock := func() { release.Do(func() { close(blocked.release) }) }
 	t.Cleanup(unblock)
-	completed := startSlowCompletion(t, svc, ctx)
+	completed := startSlowCompletion(ctx, t, svc)
 	select {
 	case <-blocked.started:
 	case <-time.After(5 * time.Second):
