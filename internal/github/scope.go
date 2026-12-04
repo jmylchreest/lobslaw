@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -25,6 +26,20 @@ func (s *Service) inScope(login, owner, repo string) bool {
 		return false
 	}
 	return strings.EqualFold(login, owner) || matchesRepository(s.cfg.Include, owner, repo)
+}
+
+// ownerInScope reports whether any repository owned by owner could be in scope.
+func (s *Service) ownerInScope(login, owner string) bool {
+	if slices.ContainsFunc(s.cfg.Exclude, func(p string) bool { return strings.EqualFold(p, owner+"/*") }) {
+		return false
+	}
+	if strings.EqualFold(login, owner) {
+		return true
+	}
+	return slices.ContainsFunc(s.cfg.Include, func(p string) bool {
+		patternOwner, _, _ := strings.Cut(p, "/")
+		return strings.EqualFold(patternOwner, owner)
+	})
 }
 
 func matchesRepository(patterns []string, owner, repo string) bool {
