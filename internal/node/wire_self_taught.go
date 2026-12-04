@@ -8,6 +8,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // wireSelfTaught constructs the store the agent writes its own
@@ -102,10 +103,27 @@ func (n *Node) wireReviewFork() error {
 	if n.selfTaught == nil || n.roleMap == nil {
 		return nil
 	}
+	var tier types.TrustTier
+	if n.providerRegistry != nil {
+		entry, _ := n.providerRegistry.Get(n.roleMap.LabelFor(compute.RoleReview))
+		tier = entry.TrustTier
+	}
+	// Older messages and resumed jobs may have used a different
+	// chain. The replay has no per-message trust metadata to narrow
+	// the floor to just the chains that produced its evidence.
+	var chainFloor types.TrustTier
+	for _, chain := range n.cfg.Compute.Chains {
+		chainFloor = max(chainFloor, chain.MinTrustTier)
+	}
+	soulFloor := n.trustFloorAccessor()
 	fork, err := compute.NewReviewFork(compute.ReviewConfig{
-		Roles:               n.roleMap,
-		Store:               artefactStoreAdapter{inner: n.selfTaught},
-		Logger:              n.log,
+		Roles:        n.roleMap,
+		Store:        artefactStoreAdapter{inner: n.selfTaught},
+		Logger:       n.log,
+		ProviderTier: tier,
+		TrustFloor: func() types.TrustTier {
+			return max(soulFloor(), chainFloor)
+		},
 		SkillToolIterations: n.cfg.ReviewSkillToolIterations,
 		MemoryTurnInterval:  n.cfg.ReviewMemoryTurnInterval,
 		Background:          n.background,

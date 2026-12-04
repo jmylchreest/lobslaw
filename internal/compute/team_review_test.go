@@ -12,7 +12,7 @@ func TestBotChatReviewLearnsProcedureWithoutUserMemory(t *testing.T) {
 	f, store, provider := newFork(t, ReviewConfig{SkillToolIterations: 1, MemoryTurnInterval: 1})
 	req := ProcessMessageRequest{BotID: "worker", Channel: "bot", ChannelID: "worker", Principal: identity.Bot("worker"), Claims: &types.Claims{UserID: "alice"}}
 	axes := f.shouldReview(req, 1)
-	if !axes.skills || axes.memory {
+	if !axes.skills || !axes.conversation {
 		t.Fatalf("bot chat review axes = %+v", axes)
 	}
 	if got := ownerOf(req); got != "bot:worker" {

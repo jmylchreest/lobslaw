@@ -45,6 +45,7 @@ export interface ConversationPresentation {
   portrait: RoomPortrait;
   publications: { id: string; at: number; node: ReactNode; turn?: string }[];
   example?: string;
+  firstWorkshop?: boolean;
   main?: boolean;
   demo?: boolean;
   debug?: boolean;
@@ -291,7 +292,8 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                 <div className="opening">
                   {portrait?.(bot.id, 78) ?? <Mascot id={bot.id} size={56} />}
                   <div className="nm">{presentation?.main ? `What can we take care of?` : name}</div>
-                  <div className="desc">{sample ? "Ask for the current time, or load the workshop example to see how the team hands off work." : presentation?.main ? `Tell ${name} what you need. Your chief of staff can work with the other hobs and bring their findings back here.` : bot.description || "Ask it something."}</div>
+                  <div className="desc">{sample ? "Ask for the current time, or load the workshop example to see how the team hands off work." : presentation?.firstWorkshop ? `Start by asking ${name}, your coordinator, for help. When you need a specialist, add a hob with its own instructions and tools.` : presentation?.main ? `Tell ${name} what you need. Your chief of staff can work with the other hobs and bring their findings back here.` : bot.description || "Ask it something."}</div>
+                  {presentation?.firstWorkshop && <Link className="hb-btn" to="/bots/new">Browse starter hobs</Link>}
                 </div>
               )}
               {thread.map((e) =>

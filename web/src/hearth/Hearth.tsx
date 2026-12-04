@@ -7,7 +7,7 @@ import { MascotPortrait } from "../components/Mascot";
 import { BotRoom } from "../routes/BotRoom";
 import { NewBot } from "../routes/NewBot";
 import { TaskApprovals } from "../routes/TaskApprovals";
-import { LearnedReviews } from "../routes/LearnedReviews";
+import { LearnedReviews, useLearnedReviewNotice } from "../routes/LearnedReviews";
 import { ArtifactView, Library, Shared } from "./library";
 import { GiveJob, Schedules, Settings, MonitorForm } from "./forms";
 import { date, hearthApi, inQuietHours, labels, reportChatPath, type Artifact, type Delivery, type Job, type Snapshot } from "./model";
@@ -19,6 +19,7 @@ import { ScheduleReceiptCard, useScheduleReceipts } from "./ScheduleReceiptCard"
 import type { ConversationPresentation } from "../routes/BotRoom";
 import { DailyBrief, useDailyBriefVisibility } from "./DailyBrief";
 import { TeachOnce } from "./TeachOnce";
+import { ModelSetup } from "./ModelSetup";
 import "./workshop.css";
 
 interface Desk { state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void }
@@ -54,6 +55,7 @@ export function Hearth(){
   const setDebug=(value:boolean)=>{localStorage.setItem("hob-chat-debug",String(value));setDebugMode(value)};
   const [approvals,setApprovals]=useState<TaskApproval[]>([]),[work,setWork]=useState<InboxItem[]>([]);
   const [state,setState]=useState<Snapshot>(),[roster,setRoster]=useState<Bot[]>([]),[groups,setGroups]=useState<Group[]>([]),[user,setUser]=useState(""),[group,setGroup]=useState(""),[error,setError]=useState(""),[message,setMessage]=useState("");
+  const {count: learnedCount}=useLearnedReviewNotice(user);
   const seen=useRef<Set<string>|null>(null);
   const load=useCallback(async()=>{try{const data=await hearthApi.get<Snapshot>();setState(data);setError("");const ids=new Set((data.deliveries||[]).filter(d=>d.kind==="result").map(d=>d.id));const fresh=seen.current && [...ids].some(i=>!seen.current!.has(i));if(fresh && !document.hidden && data.prefs.sound&&!inQuietHours(data.prefs))void chime();seen.current=ids}catch(e){setError((e as Error).message)}},[]);
   const loadContext=useCallback(async()=>{try{const [b,g,u]=await Promise.all([api.listBots(),api.listGroups(),api.session()]);setRoster(b);setGroups(g);setUser(u.user_id)}catch(e){setError((e as Error).message)}},[]);
@@ -110,12 +112,15 @@ export function Hearth(){
         return <Link to={home?"/":`/bots/${encodeURIComponent(b.id)}`} className={active?"active":""} key={b.id} aria-current={active?"page":undefined}><Portrait bot={b.id} size={34}/><span><strong>{b.display_name||b.id}</strong><small>{home&&b.is_coordinator?"Chief of staff":b.description||"Specialist"}</small></span>{status&&<span className={`hb-chat-status ${status}`} title={status==="waiting"?"Needs you":"Working"} aria-label={status==="waiting"?"Needs you":"Working"}/>}</Link>;
       })}{state&&!state.demo&&<NavLink to="/bots/new" className="hb-add-agent"><Icon name="plus" size={16}/> Add agent</NavLink>}</nav>
       <nav className="hb-workspace-links" aria-label="Workspace">{nav.map(({to,icon,label,mobile})=><NavLink end={to==="/"} key={to} to={to} className={({isActive})=>`${isActive||chat&&to==="/"||inboxSection&&to==="/inbox"?"active":""}${mobile?"":" desktop-only"}${to==="/"||to==="/hobs"?" mobile-only":""}`}><Icon name={icon}/><span className="hb-desktop-name">{label}</span><span className="hb-mobile-name">{mobile}</span>{to==="/inbox"&&(waiting+openPrompts||unread)>0&&<span className="hb-nav-count">{waiting+openPrompts||unread}</span>}</NavLink>)}</nav><div className="hb-pulse"><b><Icon name="pulse" size={16}/> {pulse.label}</b><p>{pulse.time}</p>{state?.prefs.checksPaused&&<p>Automatic source checks paused.</p>}<Link to="/settings/delivery">Delivery &amp; quiet hours →</Link></div></aside>
-    <main id="hearth-main" tabIndex={-1}>{error&&<div className="hb-notice" role="alert">{state?"Latest status unavailable. ":""}{error} <Button onClick={()=>{void load();void loadContext()}}>Retry</Button></div>}{message&&<div className="hb-receipt" role="status">{message}<button onClick={()=>setMessage("")} aria-label="Dismiss message">×</button></div>}{!state?(!error&&<p className="hb-loading">Opening your workspace…</p>):<Context.Provider value={{state,bots,team,user,reload:load,mutate,setMessage,coordinator,approvals:teamApprovals,taskRecords:approvals,debug,setDebug,showDailyBrief,setShowDailyBrief}}><MascotPortrait.Provider value={renderHearthPortrait}><Routes>
-      <Route path="/" element={<Conversation ready={!!user} onChanged={loadContext}/>}/><Route path="/coordinator" element={<Navigate to="/" replace/>}/><Route path="/inbox" element={<Inbox/>}/><Route path="/inbox/:deliveryId" element={<Inbox/>}/>
+    <main id="hearth-main" tabIndex={-1}>
+      {chat&&learnedCount>0&&<div className="hb-notice" role="status"><Link to="/learned">Review learned proposals</Link> · {learnedCount} awaiting review</div>}
+      {error&&<div className="hb-notice" role="alert">{state?"Latest status unavailable. ":""}{error} <Button onClick={()=>{void load();void loadContext()}}>Retry</Button></div>}{message&&<div className="hb-receipt" role="status">{message}<button onClick={()=>setMessage("")} aria-label="Dismiss message">×</button></div>}{!state?(!error&&<p className="hb-loading">Opening your workspace…</p>):<Context.Provider value={{state,bots,team,user,reload:load,mutate,setMessage,coordinator,approvals:teamApprovals,taskRecords:approvals,debug,setDebug,showDailyBrief,setShowDailyBrief}}><MascotPortrait.Provider value={renderHearthPortrait}><Routes>
+      <Route path="/" element={<Conversation ready={!!user} onChanged={loadContext}/>}/><Route path="/coordinator" element={<Navigate to="/" replace/>}/><Route path="/inbox" element={<Inbox learnedCount={learnedCount}/>}/><Route path="/inbox/:deliveryId" element={<Inbox learnedCount={learnedCount}/>}/>
       <Route path="/hobs" element={<Hobs/>}/><Route path="/hobs/:botId" element={<HobProfile/>}/>
       <Route path="/jobs/new" element={<LegacyAssignment/>}/><Route path="/jobs/:jobId" element={<JobDetail/>}/>
       <Route path="/artifacts" element={<Library/>}/><Route path="/artifacts/:artifactId" element={<ArtifactView/>}/><Route path="/shared/:artifactId" element={<Shared/>}/>
       <Route path="/schedules" element={<Schedules/>}/><Route path="/schedules/new" element={<GiveJob/>}/><Route path="/schedules/monitor" element={<MonitorForm/>}/><Route path="/settings/delivery" element={<Settings/>}/>
+      <Route path="/settings/models" element={<ModelSetup/>}/>
       <Route path="/bots/new" element={<NewBot hearth group={team} onCreated={loadContext}/>}/><Route path="/bots/:botId" element={<Conversation ready={!!user} onChanged={loadContext}/>}/>
       <Route path="/approvals" element={<TaskApprovals/>}/><Route path="/approvals/:taskId" element={<TaskApprovals/>}/><Route path="/learned" element={<LearnedReviews/>}/>
       <Route path="*" element={<div className="hb-page"><h1>Nothing here</h1><Link to="/inbox">Back to Inbox</Link></div>}/>
@@ -160,6 +165,7 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
   });
   const prompts=bots.flatMap(({id})=>sessions[id]?.ask ? [{...sessions[id].ask,bot:id}] : []);
   return <div className="hb-conversation"><BotRoom key={JSON.stringify([user,team?.id,bot.id])} conversationId={bot.id} onChanged={()=>void onChanged()} presentation={{main,demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report,
+    firstWorkshop: main && !state.demo && bots.length === 1,
     briefing: main ? (refresh,onClose,onRefresh)=><CatchUpCard refresh={refresh} onClose={onClose} onRefresh={onRefresh} bots={bots} team={team?.id} name={bot.display_name||bot.id} portrait={<Portrait bot={bot.id} size={42}/>} prompts={prompts}/> : undefined,
     dailyBrief: main && ready && showDailyBrief ? restoreFocus => <DailyBrief state={state} team={team?.id} approvals={approvals} prompts={prompts} onDismiss={()=>{setShowDailyBrief(false);restoreFocus()}}/> : undefined,
     taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports},
@@ -171,7 +177,7 @@ export function Files({artifact,version,shared=false}:{artifact:Artifact;version
   if(!files.length)return null;
   return <section className="hb-files"><h3>Attached files</h3>{files.map(f=><a key={f.format} href={`/v1/hearth/${shared?"shared":"artifacts"}/${encodeURIComponent(artifact.id)}/${version}/${encodeURIComponent(f.format)}`} download={f.name}><Icon name="files"/><span><b>{f.name}</b><small>{f.format.toUpperCase()} · {Math.max(1,Math.ceil(f.size/1024))} KB</small></span><strong>Download <Icon name="download" size={15}/></strong></a>)}</section>;
 }
-function Inbox(){
+function Inbox({learnedCount}:{learnedCount:number}){
   const {state,bots,team,mutate,setMessage,approvals}=useDesk();const {deliveryId}=useParams();const [query,setQuery]=useSearchParams();const navigate=useNavigate();
   const reader=useRef<HTMLElement>(null);
   const {sessions}=useChatSessions();
@@ -208,6 +214,12 @@ function Inbox(){
         return <article key={j.id} className="hb-mail needs"><span className="hb-eyebrow"><span className="hb-needs-desktop">Needs you &nbsp;·&nbsp; {name} &nbsp;·&nbsp; {clock(j.created)}</span><span className="hb-needs-mobile">{name} · Needs you</span></span><h3>{state.demo&&j.id==="pricing-scan"?"May I check one more source?":j.title}</h3><p>{j.title} is paused until you answer.</p><Link className="hb-answer" to={`/jobs/${j.id}`}>Answer {name} <Icon name="arrow" size={15}/></Link></article>;
       })}{visibleOther.map(a=><article key={a.id} className="hb-mail needs"><span className="hb-eyebrow">Needs you</span><h3>{a.operation?.summary || a.operation?.action || "Review requested action"}</h3><Link className="hb-answer" to={`/approvals/${a.id}`}>Open request <Icon name="arrow" size={15}/></Link></article>)}</>}
       {(filter==="all"||filter==="needs")&&prompts.map(b=><article key={b.id} className="hb-mail needs"><span className="hb-eyebrow">{b.display_name||b.id} · Needs you</span><h3>{sessions[b.id].ask?.reason||"A conversation needs your answer"}</h3><Link className="hb-answer" to={`/bots/${encodeURIComponent(b.id)}`}>Open conversation <Icon name="arrow" size={15}/></Link></article>)}
+      {(filter==="all"||filter==="needs")&&learnedCount>0&&<article className="hb-mail needs">
+        <span className="hb-eyebrow">Available to you</span>
+        <h3>Learned proposals</h3>
+        <p>{learnedCount} awaiting your review.</p>
+        <Link className="hb-answer" to="/learned">Review learned proposals <Icon name="arrow" size={15}/></Link>
+      </article>}
       {filter!=="needs"&&items.map((d,i)=>{
         const group=filter==="archived"?"Archived":isToday(d.date)?"Today · Recent deliveries":new Date(d.date).toLocaleDateString([], {month:"short",day:"numeric"});
         const previous=items[i-1];
@@ -222,7 +234,7 @@ function Inbox(){
             <span className="hb-mail-meta">{d.artifact?`Report${formats?` · ${formats}`:""}`:d.kind==="reminder"?"Reminder":"Update"}<span className="hb-mobile-open">Open <Icon name="arrow" size={14}/></span></span>
           </button></div>;
       })}
-      {(filter==="needs"?!questions:!items.length)&&<p className="hb-empty">{filter==="archived"?"No archived items.":filter==="all"?"Your first delivery belongs here.":"Nothing in this view."}</p>}
+      {(filter==="needs"?questions===0&&learnedCount===0:!items.length&&(filter!=="all"||learnedCount===0))&&<p className="hb-empty">{filter==="archived"?"No archived items.":filter==="all"?"Your first delivery belongs here.":"Nothing in this view."}</p>}
       <div className="hb-mobile-health"><Icon name="pulse" size={16}/> {pulse.label} <small>{pulse.time}{state.demo?" · Sample workshop":""}</small></div>
     </section>
     <section className="hb-reader" aria-label="Delivery" tabIndex={-1} ref={reader}>

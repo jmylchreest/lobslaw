@@ -54,6 +54,14 @@ func (s *Server) queryConsoleLearned(ctx context.Context, in *pb.QueryConsoleReq
 		}
 		out := &pb.ConsoleLearnedReviews{}
 		for _, row := range rows {
+			if in.GetLearnedReviewsSummary() {
+				row.Body, row.Files = "", nil
+				if row.Pending != nil {
+					pending := *row.Pending
+					pending.Body, pending.Files = "", nil
+					row.Pending = &pending
+				}
+			}
 			out.Reviews = append(out.Reviews, learnedReviewProto(row))
 		}
 		return &pb.QueryConsoleResponse{Result: &pb.QueryConsoleResponse_LearnedReviews{LearnedReviews: out}}, nil
@@ -100,6 +108,7 @@ func (s *Server) handleLearnedReviews(w http.ResponseWriter, r *http.Request) {
 		q := &pb.QueryConsoleRequest{Identity: identity}
 		if path == "" {
 			q.Query = &pb.QueryConsoleRequest_LearnedReviews{LearnedReviews: &pb.ConsoleEmpty{}}
+			q.LearnedReviewsSummary = r.URL.Query().Get("summary") == "1"
 		} else {
 			id := strings.TrimPrefix(path, "/")
 			if id == "" || strings.Contains(id, "/") {

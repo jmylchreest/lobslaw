@@ -139,9 +139,9 @@ type SelfLearningConfig struct {
 	// agent started following its own instructions.
 	Mode string `koanf:"mode"`
 
-	// Skill review counts successful calls in a chat turn. A negative
-	// value also skips completed-job reviews. The conversation interval
-	// counts private chat turns; for bot chat it reviews procedure only.
+	// Skill review counts successful calls across recent turns of one
+	// private chat. A negative value also skips completed-job reviews.
+	// The conversation interval counts private chat turns for skill review.
 	// Zero takes the default of 10; negative disables the trigger.
 	ReviewSkillToolIterations int `koanf:"review_skill_tool_iterations"`
 	ReviewMemoryTurnInterval  int `koanf:"review_memory_turn_interval"`
@@ -829,9 +829,8 @@ type RolesConfig struct {
 	Summariser RoleConfig `koanf:"summariser,omitempty"`
 
 	// Review is the post-turn fork that asks whether anything about
-	// this turn is worth keeping. Empty → Main, which is also the
-	// cheap case: the same model reads a warm prefix cache, so a full
-	// replay is mostly cache reads.
+	// this turn is worth keeping. Empty → Main, which gets a full
+	// replay rather than a compact digest.
 	Review RoleConfig `koanf:"review,omitempty"`
 
 	// CommandRisk is the model asked what a shell command does when

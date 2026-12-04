@@ -409,6 +409,63 @@ try {
   assert.equal(sentTurns, 0);
   await catalog.close();
 
+  const welcome = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  welcome.on("pageerror", e => errors.push(e.message));
+  await welcome.route(url => url.pathname === "/v1/hearth", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), demo: false, chatExample: undefined, jobs: [], deliveries: [] } });
+  });
+  await welcome.route(url => url.pathname === "/v1/bots", async route => {
+    const response = await route.fetch();
+    const { bots } = await response.json();
+    await route.fulfill({ response, json: { bots: bots.filter(bot => bot.is_coordinator) } });
+  });
+  await welcome.route("**/v1/activity?**", route => route.fulfill({ json: { items: [] } }));
+  await welcome.route("**/v1/bots/bracken/inbox?**", route => route.fulfill({ json: { items: [] } }));
+  await welcome.route("**/v1/bots/bracken/sessions", route => route.fulfill({ json: { sessions: [] } }));
+  await welcome.route(/\/v1\/sessions\/bot(?:%3A|:)bracken\?chat=1$/i, route => route.fulfill({ json: { messages: [] } }));
+  await welcome.route("**/v1/task-approvals", route => route.fulfill({ json: { records: [] } }));
+  await welcome.route("**/v1/bots/bracken/schedule-receipts", route => route.fulfill({ json: { receipts: [] } }));
+  await welcome.route("**/v1/chat-turns?**", route => route.fulfill({ json: { turn: null } }));
+  await welcome.goto(origin);
+  await welcome.getByText("Start by asking Bracken, your coordinator, for help.", { exact: false }).waitFor({ timeout: 8000 }).catch(async error => {
+    console.error(await welcome.locator("body").innerText());
+    throw error;
+  });
+  await welcome.getByRole("link", { name: "Browse starter hobs", exact: true }).click();
+  await welcome.getByRole("heading", { name: "Hob catalog", exact: true }).waitFor();
+  await welcome.getByRole("button", { name: "Choose Researcher", exact: true }).waitFor();
+  await welcome.close();
+
+  const modelSetup = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  modelSetup.on("pageerror", e => errors.push(e.message));
+  await modelSetup.goto(origin + "/settings/delivery");
+  await modelSetup.getByRole("link", { name: "Set up a model" }).click();
+  await modelSetup.getByRole("heading", { name: "Set up a model" }).waitFor();
+  await modelSetup.getByLabel("Provider", { exact: true }).selectOption("anthropic");
+  await modelSetup.getByLabel("Model ID", { exact: true }).fill("claude-test");
+  await modelSetup.getByLabel("Where is the API key stored?").selectOption("op");
+  await modelSetup.getByLabel("1Password secret reference (vault/item/field)").fill("op://Personal/Anthropic/credential");
+  const generate = modelSetup.getByRole("button", { name: "Generate configuration" });
+  await generate.click();
+  const config = modelSetup.getByRole("textbox", { name: "Generated configuration", exact: true });
+  assert.match(await config.inputValue(), /driver = "anthropic"\napi_key_ref = "op:Personal\/Anthropic\/credential"/);
+  assert.match(await config.inputValue(), /\[\[secrets\.providers\]\]\nlabel = "op"\ndriver = "onepassword"/);
+  await modelSetup.getByLabel("Provider", { exact: true }).selectOption("custom");
+  assert.equal(await config.count(), 0, "changing provider left stale configuration visible");
+  await modelSetup.getByLabel("Model ID", { exact: true }).fill("custom-model");
+  await modelSetup.getByLabel("Chat completions URL").fill("https://models.example.test/v1/chat/completions?credential=fixture");
+  await generate.click();
+  await modelSetup.getByRole("alert").filter({ hasText: "without credentials" }).waitFor();
+  await modelSetup.getByLabel("Chat completions URL").fill("http://models.example.test/v1/chat/completions");
+  await generate.click();
+  await modelSetup.getByRole("alert").filter({ hasText: "Use HTTPS" }).waitFor();
+  await modelSetup.getByLabel("Where is the API key stored?").selectOption("none");
+  await generate.evaluate(button => button.scrollIntoView({ block: "end" }));
+  await generate.click();
+  assert.match(await config.inputValue(), /endpoint = "http:\/\/models\.example\.test\/v1\/chat\/completions"/);
+  await modelSetup.close();
+
   // Drive the real chat UI against saved receipt records. Real scheduler
   // writes and ownership are exercised by the Go integration test.
   const receiptPage = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: "block", timezoneId: "UTC" });
@@ -475,6 +532,41 @@ try {
   assert.equal(await routine.locator("time").count(), 0);
   assert.ok(await routine.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
   await receiptPage.close();
+  const learning = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  learning.on("pageerror", e => errors.push(e.message));
+  await learning.clock.install();
+  const learnedPath = "/v1/learned-reviews";
+  const proposal = { id: "skill:source-check", author: "bot:bracken", name: "source-check", revision: "1", digest: "first-draft" };
+  let pendingLearning = false;
+  await learning.route(url => url.pathname === learnedPath, route => route.fulfill({ json: { reviews: pendingLearning ? [proposal] : [] } }));
+  await learning.route(url => url.pathname === `${learnedPath}/${encodeURIComponent(proposal.id)}`, route =>
+    route.fulfill({ json: { ...proposal, body: "Match each claim to its source." } }));
+  await learning.route(url => url.pathname === `${learnedPath}/${encodeURIComponent(proposal.id)}/decide`, route => {
+    assert.deepEqual(route.request().postDataJSON(), { revision: proposal.revision, digest: proposal.digest, approve: true });
+    pendingLearning = false;
+    return route.fulfill({ json: { message: "Approval recorded." } });
+  });
+  const firstList = learning.waitForResponse(response => new URL(response.url()).pathname === learnedPath);
+  await learning.goto(origin);
+  await firstList;
+  const learnedNotice = learning.getByRole("link", { name: "Review learned proposals", exact: true });
+  assert.equal(await learnedNotice.count(), 0);
+  pendingLearning = true;
+  await learning.clock.fastForward(16_000);
+  await learnedNotice.waitFor();
+  await learning.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: /^Inbox/ }).click();
+  await learning.getByRole("button", { name: /^Needs you/ }).click();
+  await learning.getByText("Available to you", { exact: true }).waitFor();
+  await learnedNotice.click();
+  await learning.getByRole("button", { name: "Inspect source-check" }).click();
+  await learning.getByText("Match each claim to its source.", { exact: true }).waitFor();
+  await learning.getByRole("checkbox").check();
+  await learning.getByRole("button", { name: "Approve reviewed proposal" }).click();
+  await learning.getByText("No proposals awaiting your review.").waitFor();
+  await learning.getByRole("link", { name: "Hob home" }).click();
+  assert.equal(await learnedNotice.count(), 0);
+  await learning.close();
+
   const midnight = await browser.newPage({ serviceWorkers: "block", timezoneId: "UTC" });
   midnight.on("pageerror", e => errors.push(e.message));
   await midnight.clock.install({ time: new Date("2026-12-03T23:59:45Z") });
@@ -518,7 +610,7 @@ try {
   await job.getByRole("status").getByText("Outcome uncertain", { exact: true }).waitFor();
   await job.getByRole("link", { name: "Review uncertain outcome · Fern" }).waitFor();
   assert.deepEqual(errors, []);
-  console.log("Hob workspace: starter catalog, schedule receipts, daily brief, live job cards, teach once, chat, catch-up, approvals, files, sharing and recurring work passed.");
+  console.log("Hob workspace: model setup, starter catalog, schedule receipts, daily brief, live job cards, teach once, learned proposals, chat, catch-up, approvals, files, sharing and recurring work passed.");
 } finally {
   await browser?.close();
   if (server.exitCode === null) { const done = once(server, "exit"); server.kill(); await done; }

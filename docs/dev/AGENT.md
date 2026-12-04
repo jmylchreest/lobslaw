@@ -306,15 +306,25 @@ busy, optional work is dropped, never queued or retried.
 
 | Trigger | Evidence | Setting |
 |---|---|---|
-| Tool-heavy chat turn | 10 successful tool calls by default | `self_learning.review_skill_tool_iterations` |
-| Periodic conversation review | 10 naturally completed chat turns by default, per owner and conversation. Bot chat looks for procedures and corrections only. | `self_learning.review_memory_turn_interval` |
+| Tool work in chat | 10 successful tool calls across recent completed turns by default, per owner and conversation. | `self_learning.review_skill_tool_iterations` |
+| Periodic conversation review | 10 naturally completed chat turns by default, per owner and conversation. | `self_learning.review_memory_turn_interval` |
 | Completed durable job | Committed task-only transcript and cumulative receipts, including pre-approval legs. | Disabled when `review_skill_tool_iterations` is negative. |
 
-Each negative threshold disables its corresponding trigger. A task leg
-never uses the chat hook. Only the runner that commits the completed
-record offers it for review; history reads and reconciliation cannot
-offer it again. The proposal records the task's actor, turn and session.
-A completed job with only failed or refused tools, or with any uncertain
+```mermaid
+flowchart LR
+    Chat[Private chat turn completes] --> Cadence{Tool work or chat cadence reached?}
+    Cadence -->|Yes| Review[Background procedure review]
+    Job[Private job completion commits] --> Review
+    Review -->|Reusable lesson| Store[Raft-backed skill or amendment]
+    Store -->|Propose mode| Queue[Human review in Hob or Telegram]
+    Review -->|No reusable lesson| Stop[Nothing saved]
+```
+
+Each negative threshold disables its corresponding trigger. Chat cadence is
+bounded and node-local; a trigger or 30 minutes of inactivity resets its
+counters. Only the runner that commits a job's completed record offers it
+for review. The proposal records the task's actor, turn and session. A
+completed job with only failed or refused tools, or with any uncertain
 receipt, is not evidence of a working workflow.
 
 ### When it does not run
@@ -322,8 +332,11 @@ receipt, is not evidence of a working workflow.
 - **A fork cannot spawn a fork** (`IsReviewFork`). Without the guard
   the first review triggers the second, and a review of a review is
   meaningless and unbounded.
-- **No ordinary review for shared chats or channel-less routine turns.**
+- **No ordinary review for anonymous or shared chats, or channel-less routine turns.**
 - **No review of forced summaries or Calendar-bearing transcripts.**
+- **No review through a provider below the current soul floor or any configured
+  chain floor.** Replayed history can include turns routed through different
+  chains.
 - **Self-learning off** means no fork exists at all, because there is
   nowhere for it to write.
 
@@ -340,26 +353,18 @@ for the skill axis the tools *are* the procedure.
 
 ### What the prompt does
 
-Three things carry the weight:
-
 - **Preference order** — refine an existing skill, then extend one,
   then and only then add a new one. Left to itself a model writes a new
   skill per session.
 - **Naming rule** — no skill named after an issue number, an error
   string, or a session (`fix-issue-4021`, `debug-telegram-timeout`).
   Those never match another task and sit in the index forever.
-- **The axis split**, which is the conceptual payload:
+- **Task-specific corrections** — a recurring report should put sources
+  first if the user corrected that procedure. Personal facts and general
+  style preferences don't belong in a skill.
 
-  > Memory is state. Skills are procedure. Soul is disposition.
-
-  Frustration and style corrections are **first-class skill signals**.
-  "Stop giving me essays" recorded as a memory changes nothing next
-  time, because nothing retrieves it at the moment it matters. Encoded
-  into the procedure that governs the task, it does.
-
-The fork is shown the **complete** list of existing skills, so it can
-name a refinement target. A filtered view produces duplicates of
-whatever the filter missed.
+The fork sees the owner's live learned skills, so it can name a
+refinement target.
 
 ### Deliberately conservative
 

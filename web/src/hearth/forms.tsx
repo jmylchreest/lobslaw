@@ -80,6 +80,7 @@ export function Settings(){
   return <div className="hb-page hb-delivery-settings">
     <nav className="hb-breadcrumb" aria-label="Breadcrumb"><Link to="/inbox"><Icon name="back" size={16}/> Inbox</Link><span>/</span><span>Delivery settings</span></nav>
     <h1>Settings</h1><p>Choose how Hob delivers reminders and what appears in chat.</p>
+    <Link className="hb-btn" to="/settings/models">Set up a model <Icon name="arrow" size={15}/></Link>
     <label className="hb-check hb-debug-toggle"><input type="checkbox" checked={showDailyBrief} onChange={e=>setShowDailyBrief(e.target.checked)}/> Show Today’s brief in chat</label>
     <label className="hb-check hb-debug-toggle"><input type="checkbox" checked={debug} onChange={e=>setDebug(e.target.checked)}/> Show tool activity and debug details in chat</label>
     <div className="hb-settings-spread"><div>

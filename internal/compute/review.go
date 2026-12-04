@@ -14,6 +14,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // The review fork: once a reply is assembled or a task commits, ask
@@ -24,21 +25,15 @@ import (
 // maybeIngestTurn already establishes. A learning side effect must
 // never cost somebody their answer.
 
-// Trigger intervals, deliberately measured on different axes. This is
-// the best single idea in hermes's design and it is worth stating why
-// it works:
-//
-// A skill answers "was there enough WORK here to be worth encoding",
-// which is a property of one turn — forty tool calls in a debugging
-// session is a procedure waiting to be written down. Memory answers
-// "have we learned who this person IS", which only accumulates across
-// turns. Measuring both on the same axis gets one of them wrong: forty
-// turns of chat produce no procedure, and one enormous turn teaches
-// you nothing about the user.
+// Tool calls and chat turns are separate signals: a long tool-driven
+// workflow and a correction that emerges in conversation can both
+// teach a reusable procedure.
 const (
 	defaultSkillToolIterations = 10
 	defaultMemoryTurnInterval  = 10
 	maxConcurrentReviews       = 2
+	maxReviewConversations     = 1024
+	reviewConversationIdle     = 30 * time.Minute
 
 	// reviewTimeout bounds the fork. Generous, because it replays a
 	// conversation, and bounded because nothing downstream is waiting
@@ -100,6 +95,11 @@ type ReviewConfig struct {
 	Store  ArtefactStore
 	Logger *slog.Logger
 
+	// The review provider sees conversation data, so it must meet the
+	// same deployment trust floor as the live agent.
+	ProviderTier types.TrustTier
+	TrustFloor   func() types.TrustTier
+
 	// SkillToolIterations and MemoryTurnInterval override the
 	// defaults. Zero takes the default; negative disables that axis.
 	SkillToolIterations int
@@ -114,15 +114,19 @@ type ReviewFork struct {
 	cfg ReviewConfig
 	log *slog.Logger
 
-	// turns counts conversation turns per session, for the memory
-	// axis. In-process: a miscount costs a review that fires a turn
-	// early or late, which is not worth a raft round-trip per message.
-	mu    sync.Mutex
-	turns map[reviewConversation]int
-	slots chan struct{}
+	// Cadence is best-effort and node-local. Only proposals need Raft.
+	mu            sync.Mutex
+	conversations map[reviewConversation]reviewCadence
+	slots         chan struct{}
 }
 
 type reviewConversation struct{ owner, channel, id string }
+
+type reviewCadence struct {
+	turns     int
+	toolCalls int
+	lastSeen  time.Time
+}
 
 func NewReviewFork(cfg ReviewConfig) (*ReviewFork, error) {
 	if cfg.Roles == nil {
@@ -134,56 +138,67 @@ func NewReviewFork(cfg ReviewConfig) (*ReviewFork, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	return &ReviewFork{cfg: cfg, log: cfg.Logger, turns: map[reviewConversation]int{}, slots: make(chan struct{}, maxConcurrentReviews)}, nil
+	return &ReviewFork{cfg: cfg, log: cfg.Logger, conversations: make(map[reviewConversation]reviewCadence), slots: make(chan struct{}, maxConcurrentReviews)}, nil
 }
 
 // reviewAxes is what a turn qualified for.
 type reviewAxes struct {
 	skills       bool
-	memory       bool
-	conversation bool // bot conversations: procedure, never personal memory
+	conversation bool
 	completedJob bool
 }
 
-func (r reviewAxes) any() bool { return r.skills || r.memory || r.conversation || r.completedJob }
+func (r reviewAxes) any() bool { return r.skills || r.conversation || r.completedJob }
 
 // shouldReview decides whether this turn is worth a fork, and on which
 // axis.
 func (f *ReviewFork) shouldReview(req ProcessMessageRequest, toolCalls int) reviewAxes {
-	var out reviewAxes
-	if f == nil {
-		return out
+	owner := ownerOf(req)
+	if f == nil || req.IsReviewFork || req.Channel == "" || req.SharedConversation || owner == "" {
+		return reviewAxes{}
 	}
 
-	// A turn with no channel origin is the scheduler, a commitment
-	// firing, or a research worker. No human in the loop means nothing
-	// to learn about the user — and the fork is expensive enough that
-	// spending it on a cron tick is the wrong trade twice over.
-	if req.Channel == "" || req.SharedConversation || ownerOf(req) == "" {
-		return out
+	skills, conversation := f.skillThreshold(), f.memoryThreshold()
+	if req.ChannelID == "" {
+		return reviewAxes{skills: skills > 0 && toolCalls >= skills}
+	}
+	if conversation == 0 && (skills == 0 || toolCalls == 0) {
+		return reviewAxes{}
 	}
 
-	// A fork's own replay must not spawn a fork. Without this the
-	// first review triggers the second, and a review of a review is
-	// both meaningless and unbounded.
-	if req.IsReviewFork {
+	key := reviewConversation{owner, req.Channel, req.ChannelID}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := time.Now()
+	cadence, tracked := f.conversations[key]
+	if now.Sub(cadence.lastSeen) >= reviewConversationIdle {
+		cadence = reviewCadence{}
+	}
+	cadence.lastSeen = now
+	out := reviewAxes{
+		skills:       skills > 0 && toolCalls >= skills-cadence.toolCalls,
+		conversation: conversation > 0 && cadence.turns+1 >= conversation,
+	}
+	if out.any() {
+		// Both triggers review the same evidence. Don't offer it again
+		// on the next message just because the other trigger was close.
+		delete(f.conversations, key)
 		return out
 	}
-
-	if n := f.skillThreshold(); n > 0 && toolCalls >= n {
-		out.skills = true
-	}
-	if n := f.memoryThreshold(); n > 0 && req.ChannelID != "" {
-		key := reviewConversation{ownerOf(req), req.Channel, req.ChannelID}
-		f.mu.Lock()
-		f.turns[key]++
-		if f.turns[key] >= n {
-			delete(f.turns, key)
-			out.memory = req.BotID == ""
-			out.conversation = req.BotID != ""
+	if !tracked && len(f.conversations) >= maxReviewConversations {
+		// Losing a counter only delays optional learning.
+		for old := range f.conversations {
+			delete(f.conversations, old)
+			break
 		}
-		f.mu.Unlock()
 	}
+	if skills > 0 {
+		cadence.toolCalls += toolCalls
+	}
+	if conversation > 0 {
+		cadence.turns++
+	}
+	f.conversations[key] = cadence
 	return out
 }
 
@@ -216,16 +231,14 @@ func (a *Agent) considerChatReview(ctx context.Context, req ProcessMessageReques
 	if id, ok := turn.IdentityFrom(ctx); ok {
 		req.Principal = id.Principal
 	}
-	a.cfg.Review.Consider(ctx, req, resp.Messages, successfulToolCalls(resp.ToolCalls))
+	a.cfg.Review.considerChat(ctx, req, resp.Messages, resp.Reply, successfulToolCalls(resp.ToolCalls))
 }
 
-// Consider starts a best-effort review of an ordinary conversation.
-// Durable jobs enter via considerCompletedTask instead.
-func (f *ReviewFork) Consider(ctx context.Context, req ProcessMessageRequest, messages []Message, toolCalls int) {
+func (f *ReviewFork) considerChat(ctx context.Context, req ProcessMessageRequest, messages []Message, reply string, toolCalls int) {
 	if f == nil || containsCalendarData(messages) {
 		return
 	}
-	f.enqueue(ctx, chatReviewSource(req), messages, f.shouldReview(req, toolCalls))
+	f.enqueue(ctx, chatReviewSource(req), messages, reply, f.shouldReview(req, toolCalls))
 }
 
 func successfulToolCalls(calls []ToolInvocation) int {
@@ -270,14 +283,7 @@ func (f *ReviewFork) considerCompletedTask(ctx context.Context, task *pb.TaskApp
 	if containsCalendarData(messages) {
 		return
 	}
-	// The reply saved by the durable runner may include a final refinement
-	// that the raw tool loop didn't see.
-	if last := &messages[len(messages)-1]; last.Role == "assistant" && len(last.ToolCalls) == 0 {
-		last.Content = task.Result
-	} else {
-		messages = append(messages, Message{Role: "assistant", Content: task.Result})
-	}
-	f.enqueue(ctx, reviewSource{owner: task.Actor, turnID: task.TurnId, sessionID: task.SessionId}, messages, reviewAxes{completedJob: true})
+	f.enqueue(ctx, reviewSource{owner: task.Actor, turnID: task.TurnId, sessionID: task.SessionId}, messages, task.Result, reviewAxes{completedJob: true})
 }
 
 type reviewSource struct{ owner, turnID, sessionID string }
@@ -290,7 +296,7 @@ func chatReviewSource(req ProcessMessageRequest) reviewSource {
 	return source
 }
 
-func (f *ReviewFork) enqueue(ctx context.Context, source reviewSource, messages []Message, axes reviewAxes) {
+func (f *ReviewFork) enqueue(ctx context.Context, source reviewSource, messages []Message, reply string, axes reviewAxes) {
 	if !axes.any() {
 		return
 	}
@@ -307,6 +313,12 @@ func (f *ReviewFork) enqueue(ctx context.Context, source reviewSource, messages 
 	replay := slices.Clone(messages)
 	for i := range replay {
 		replay[i].ToolCalls = slices.Clone(replay[i].ToolCalls)
+	}
+	// A later model in the chain may have corrected the tool loop's draft.
+	if len(replay) > 0 && replay[len(replay)-1].Role == "assistant" && len(replay[len(replay)-1].ToolCalls) == 0 {
+		replay[len(replay)-1].Content = reply
+	} else {
+		replay = append(replay, Message{Role: "assistant", Content: reply})
 	}
 
 	// WithoutCancel: the turn's context is cancelled the moment the
@@ -326,6 +338,10 @@ func (f *ReviewFork) enqueue(ctx context.Context, source reviewSource, messages 
 
 func (f *ReviewFork) run(ctx context.Context, source reviewSource, messages []Message, axes reviewAxes) error {
 	if containsCalendarData(messages) {
+		return nil
+	}
+	if f.cfg.TrustFloor != nil && !MeetsFloor(f.cfg.TrustFloor(), f.cfg.ProviderTier) {
+		f.log.Debug("review: provider below trust floor", "turn_id", source.turnID)
 		return nil
 	}
 	existing, err := f.cfg.Store.Existing(ArtefactSkill, source.owner)
@@ -394,11 +410,8 @@ func (f *ReviewFork) run(ctx context.Context, source reviewSource, messages []Me
 
 // replayBody renders the conversation for the fork.
 //
-// Full when the review runs on the main model, because it reads a warm
-// prefix cache and the replay is mostly cache reads. A digest
-// otherwise: a different model cannot reuse that cache, so a full
-// replay would cold-write the entire transcript to learn, at most, one
-// skill.
+// The main model gets full text; a separately configured review model
+// gets a compact digest. The review uses its own prompt.
 func (f *ReviewFork) replayBody(messages []Message, full bool) string {
 	var b strings.Builder
 	b.WriteString("Conversation to review:\n\n")
@@ -444,14 +457,14 @@ func truncateForDigest(s string) string {
 }
 
 func ownerOf(req ProcessMessageRequest) string {
+	if req.Claims == nil || req.Claims.UserID == "" || req.Claims.UserID == "anon" {
+		return ""
+	}
 	if req.BotID != "" {
 		return "bot:" + req.BotID
 	}
 	if req.Principal != "" {
 		return req.Principal.String()
-	}
-	if req.Claims == nil || req.Claims.UserID == "" {
-		return ""
 	}
 	return "user:" + req.Claims.UserID
 }
