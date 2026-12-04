@@ -156,7 +156,13 @@ func newHobGitHubFixture(t *testing.T) (*Node, *compute.Executor, *atomic.Int32)
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
-	n.githubSvc, err = github.New(github.Config{ClientID: "Iv1.test", APIBaseURL: "https://api.github.com", Client: fake.Client(), Credentials: n.credentialSvc.ForConnector("github")})
+	n.githubSvc, err = github.New(github.Config{
+		ClientID:    "Iv1.test",
+		APIBaseURL:  "https://api.github.com",
+		Include:     []string{"acme/repo"},
+		Client:      fake.Client(),
+		Credentials: n.credentialSvc.ForConnector("github"),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

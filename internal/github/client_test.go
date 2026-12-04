@@ -265,7 +265,7 @@ func TestAPIErrorMessages(t *testing.T) {
 		status  int
 		message string
 	}{
-		{http.StatusNotFound, "github: repository or pull request not found, or not granted to the GitHub App"},
+		{http.StatusNotFound, "github: repository not found, or not granted to the GitHub App"},
 		{http.StatusUnauthorized, "github: GitHub rejected the connection; reconnect with /github connect"},
 	} {
 		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
@@ -295,8 +295,15 @@ func TestAPIErrorMessages(t *testing.T) {
 						_, err = svc.File(ctx, "alice", repo, "src/file.txt", "")
 					}
 					want := tc.message
-					if operation == "repos" && tc.status == http.StatusNotFound {
-						want = "github: provider returned HTTP 404"
+					if tc.status == http.StatusNotFound {
+						switch operation {
+						case "repos":
+							want = "github: provider returned HTTP 404"
+						case "pull request", "diff":
+							want = "github: pull request not found, or not granted to the GitHub App"
+						case "file":
+							want = "github: file not found, or not granted to the GitHub App"
+						}
 					}
 					if err == nil || err.Error() != want {
 						t.Fatalf("wrong API error: %v", err)

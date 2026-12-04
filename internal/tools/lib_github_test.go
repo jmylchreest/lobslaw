@@ -80,6 +80,13 @@ func TestGitHubBuiltinsWrapEveryResult(t *testing.T) {
 				t.Fatal("identity argument accepted")
 			}
 			delete(args, spoofed)
+			for _, key := range []string{"login", "github_login", "connected_login"} {
+				args[key] = "bob"
+				if _, _, err := handler(t.Context(), args); err == nil || stub.calls != before {
+					t.Fatal("login argument accepted")
+				}
+				delete(args, key)
+			}
 			stub.fail = true
 			if _, _, err := handler(t.Context(), args); err == nil || !strings.Contains(err.Error(), "/github connect") {
 				t.Fatalf("missing setup message: %v", err)

@@ -16,7 +16,7 @@ func (c GitHubConfig) WithDefaults() GitHubConfig {
 	return c
 }
 
-// Validate checks the GitHub App client and HTTPS API URL.
+// Validate checks the GitHub App client, HTTPS API URL and repository patterns.
 func (c GitHubConfig) Validate() error {
 	c = c.WithDefaults()
 	u, err := url.Parse(c.APIBaseURL)
@@ -26,5 +26,31 @@ func (c GitHubConfig) Validate() error {
 	if c.Enabled && strings.TrimSpace(c.ClientID) == "" {
 		return fmt.Errorf("%w: security.github.client_id required when enabled", types.ErrInvalidConfig)
 	}
+	for _, scope := range []struct {
+		key      string
+		patterns []string
+	}{
+		{key: "include", patterns: c.Include},
+		{key: "exclude", patterns: c.Exclude},
+	} {
+		for _, pattern := range scope.patterns {
+			owner, name, ok := strings.Cut(pattern, "/")
+			if !ok || !validGitHubScopeSegment(owner) || (name != "*" && !validGitHubScopeSegment(name)) {
+				return fmt.Errorf("%w: security.github.%s requires exact owner/name or owner/* patterns", types.ErrInvalidConfig, scope.key)
+			}
+		}
+	}
 	return nil
+}
+
+func validGitHubScopeSegment(segment string) bool {
+	if segment == "" || segment == "." || segment == ".." {
+		return false
+	}
+	for _, r := range segment {
+		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') && r != '-' && r != '_' && r != '.' {
+			return false
+		}
+	}
+	return true
 }

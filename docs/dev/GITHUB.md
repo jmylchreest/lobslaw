@@ -8,8 +8,9 @@ channel-based device-flow convention. GitHub documents the
 
 ## Identity and storage
 
-GitHub grants the intersection of the app's read permissions, its installed
-repositories and the user's own access. An operator token would merge users'
+GitHub App user tokens can read repositories where the app is installed and the
+user has access, plus public repositories. Lobslaw applies its own repository
+scope before contacting GitHub. An operator token would merge users'
 authority; an installation token would require an app private key and lose this
 user boundary. Neither is stored here.
 
@@ -46,12 +47,13 @@ sequenceDiagram
     Gateway->>GitHub: Poll, then GET /user
     Gateway->>Vault: Save encrypted credentials for canonical human
     Gateway-->>Human: Status poll or chat confirms connected login
+    Agent->>Vault: Read stored GitHub login and check node scope
     Agent->>Vault: Issue own user's token (tool policy)
     opt Near expiry
         Vault->>GitHub: Refresh under existing Raft claim
         Vault->>Vault: Persist rotated tokens
     end
-    Agent->>GitHub: Read installed repository
+    Agent->>GitHub: Read allowed repository
     GitHub-->>Agent: Bounded untrusted content
 ```
 
@@ -59,8 +61,9 @@ sequenceDiagram
 
 `internal/github` reuses `oauth.GitHub`, device polling and refresh. The OAuth
 provider accepts an injected client so the connector retains its own egress role.
-It clears the legacy OAuth App scope defaults. The optional secret is sent only
-on refresh. Flows and their terminal results stay in memory, one per user and at
+It clears the legacy OAuth App scope defaults. Refresh works without a client
+secret, which is normally unnecessary. The optional secret is sent only on
+refresh. Flows and their terminal results stay in memory, one per user and at
 most 100 entries per node. A flow lasts at most 15 minutes; a terminal result is
 retained for another 15 minutes so console polling can observe denial or expiry.
 Disconnect cancels and fences local pending persistence; shutdown joins pollers
@@ -73,15 +76,35 @@ URLs or redirects. API requests set `Accept` and `X-GitHub-Api-Version`. Respons
 are bounded before JSON decoding; diffs retain a bounded prefix. Tokens and raw
 provider errors never enter errors, notices or logs.
 
-GitHub enforces the installation boundary: a GitHub App user access token can
-access only repositories where the app is installed and the user has access.
-Lobslaw therefore sends repository reads directly to GitHub without re-checking
-the installation inventory on each call. This avoids repeated inventory walks
-and allows reads even when the bounded listing is incomplete. `github_repos`
-remains the listing tool, using `/user/installations` and
-`/user/installations/{id}/repositories`; pages are constructed locally. Missing
-or ungranted repositories and pull requests return a clear error, and rejected
-connections prompt the user to reconnect with `/github connect`.
+Every repository tool checks the node's scope in `repository()` before issuing a
+token or contacting GitHub. By default, only repositories owned by the connected
+GitHub login are allowed. The login comes from encrypted credential
+`ConnectorData`, never model arguments or the local user identity. Missing or
+unreadable login data fails closed and requires reconnection.
+
+`security.github.include` adds exact `owner/name` or `owner/*` patterns;
+`security.github.exclude` uses the same syntax and always wins. Matching is
+case-insensitive. Config validation rejects empty segments, wildcard owners and
+partial globs. For example:
+
+```toml
+[security.github]
+enabled = true
+client_id = "Iv1.your-app-client-id"
+include = ["jmylchreest/lobslaw", "myorg/*"]
+exclude = ["myorg/production-secrets", "my-login/private-notes"]
+```
+
+Exclude sensitive repositories even when they are owned by the connected user.
+Passing the node scope does not grant GitHub access: GitHub must also permit the
+read. Public repositories require the same scope check as private repositories.
+Repository reads do not walk the installation inventory, so they still work
+when the bounded listing is incomplete. `github_repos` uses
+`/user/installations` and `/user/installations/{id}/repositories`, with locally
+constructed pages, then filters out every repository outside the node scope.
+Missing or ungranted resources report repository, pull request or file errors
+according to the call. Rejected connections prompt reconnection with
+`/github connect`.
 Tools cannot choose an API origin, token, credential subject or user. PR metadata, filenames, titles, bodies,
 diffs and file text all pass through `promptgen.WrapContext` with untrusted trust,
 as do normal tool results in the agent loop. Read/network effects are declared

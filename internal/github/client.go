@@ -49,7 +49,14 @@ func (s *Service) request(ctx context.Context, path, token, accept string) (*htt
 			return nil, errors.New("github: GitHub rejected the connection; reconnect with /github connect")
 		case http.StatusNotFound:
 			if strings.HasPrefix(path, "/repos/") {
-				return nil, errors.New("github: repository or pull request not found, or not granted to the GitHub App")
+				resource := "repository"
+				parts := strings.Split(strings.SplitN(path, "?", 2)[0], "/")
+				if len(parts) > 4 && parts[4] == "contents" {
+					resource = "file"
+				} else if len(parts) > 5 && parts[4] == "pulls" {
+					resource = "pull request"
+				}
+				return nil, fmt.Errorf("github: %s not found, or not granted to the GitHub App", resource)
 			}
 		}
 		return nil, fmt.Errorf("github: provider returned HTTP %d", resp.StatusCode)
@@ -87,16 +94,20 @@ type Repositories struct {
 	Truncated    bool         `json:"truncated"`
 }
 
-// Repos lists repositories available through the user's GitHub App installations.
+// Repos lists in-scope repositories from the user's GitHub App installations.
 func (s *Service) Repos(ctx context.Context) (Repositories, error) {
+	login, err := s.scopeLogin(ctx)
+	if err != nil {
+		return Repositories{}, err
+	}
 	token, err := s.token(ctx)
 	if err != nil {
 		return Repositories{}, err
 	}
-	return s.repos(ctx, token)
+	return s.repos(ctx, token, login)
 }
 
-func (s *Service) repos(ctx context.Context, token string) (Repositories, error) {
+func (s *Service) repos(ctx context.Context, token, login string) (Repositories, error) {
 	out := Repositories{Repositories: []Repository{}}
 	var installations struct {
 		Total         int `json:"total_count"`
@@ -131,6 +142,10 @@ func (s *Service) repos(ctx context.Context, token string) (Repositories, error)
 				return out, errors.New("github: repository response exceeded limit")
 			}
 			for _, repo := range page.Repositories {
+				owner, name, ok := strings.Cut(repo.FullName, "/")
+				if !ok || !validSegment(owner) || !validSegment(name) || !s.inScope(login, owner, name) {
+					continue
+				}
 				key := strings.ToLower(repo.FullName)
 				if seen[key] {
 					continue
@@ -169,6 +184,13 @@ func validSegment(s string) bool {
 func (s *Service) repository(ctx context.Context, owner, repo string) (string, string, error) {
 	if !validSegment(owner) || !validSegment(repo) {
 		return "", "", errors.New("github: valid owner and repo required")
+	}
+	login, err := s.scopeLogin(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if !s.inScope(login, owner, repo) {
+		return "", "", errors.New("github: repository is outside this node's GitHub scope")
 	}
 	token, err := s.token(ctx)
 	if err != nil {

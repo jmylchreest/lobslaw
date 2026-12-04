@@ -33,3 +33,23 @@ func TestGitHubConfig(t *testing.T) {
 		})
 	}
 }
+
+// TestGitHubScopePatterns checks both scope lists through config validation.
+func TestGitHubScopePatterns(t *testing.T) {
+	for _, pattern := range []string{"alice/repo", "my-org/*", "Owner/Repo.Name_1", "", "alice", "/repo", "alice/", "*/*", "*/repo", "ali*/repo", "alice/re*", "alice/**", "alice/repo/extra", "alice/..", "../repo", " alice/repo", "alice/repo ", "alice/repo?ref=main", "alice/repö"} {
+		for _, key := range []string{"include", "exclude"} {
+			t.Run(key+"="+pattern, func(t *testing.T) {
+				cfg := Config{}
+				if key == "include" {
+					cfg.Security.GitHub.Include = []string{pattern}
+				} else {
+					cfg.Security.GitHub.Exclude = []string{pattern}
+				}
+				valid := pattern == "alice/repo" || pattern == "my-org/*" || pattern == "Owner/Repo.Name_1"
+				if err := cfg.Validate(); (err == nil) != valid {
+					t.Fatalf("pattern validation: %v", err)
+				}
+			})
+		}
+	}
+}

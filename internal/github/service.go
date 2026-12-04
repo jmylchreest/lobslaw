@@ -36,6 +36,8 @@ type Credentials interface {
 
 // Config configures the GitHub connector and its dependencies.
 type Config struct {
+	Include      []string
+	Exclude      []string
 	ClientID     string
 	ClientSecret string
 	APIBaseURL   string
@@ -86,9 +88,17 @@ type Status struct {
 
 // New creates a GitHub connector.
 func New(cfg Config) (*Service, error) {
-	if err := (config.GitHubConfig{Enabled: true, ClientID: cfg.ClientID, APIBaseURL: cfg.APIBaseURL}).Validate(); err != nil {
+	if err := (config.GitHubConfig{
+		Enabled:    true,
+		ClientID:   cfg.ClientID,
+		APIBaseURL: cfg.APIBaseURL,
+		Include:    cfg.Include,
+		Exclude:    cfg.Exclude,
+	}).Validate(); err != nil {
 		return nil, err
 	}
+	cfg.Include = append([]string(nil), cfg.Include...)
+	cfg.Exclude = append([]string(nil), cfg.Exclude...)
 	if cfg.Credentials == nil {
 		return nil, errors.New("github: credential service required")
 	}

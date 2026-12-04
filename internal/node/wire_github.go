@@ -32,7 +32,15 @@ func (n *Node) wireGitHub(b *tools.Builtins) error {
 			return errors.New("github: could not resolve client secret")
 		}
 	}
-	svc, err := github.New(github.Config{ClientID: c.ClientID, ClientSecret: secret, APIBaseURL: c.APIBaseURL, Client: egress.For(github.EgressRole).HTTPClient(), Credentials: n.credentialSvc.ForConnector("github")})
+	svc, err := github.New(github.Config{
+		ClientID:     c.ClientID,
+		ClientSecret: secret,
+		APIBaseURL:   c.APIBaseURL,
+		Include:      c.Include,
+		Exclude:      c.Exclude,
+		Client:       egress.For(github.EgressRole).HTTPClient(),
+		Credentials:  n.credentialSvc.ForConnector("github"),
+	})
 	if err != nil {
 		return err
 	}

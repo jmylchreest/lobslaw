@@ -28,13 +28,16 @@ and [token refresh](https://docs.github.com/en/apps/creating-github-apps/authent
 enabled = true
 client_id = "Iv1.your-app-client-id"
 api_base_url = "https://api.github.com"
-# Optional, used only for refresh:
+include = ["jmylchreest/lobslaw", "myorg/*"]
+exclude = ["myorg/production-secrets", "my-login/private-notes"]
+# Optional and normally unnecessary; used only for refresh:
 # client_secret_ref = "env:LOBSLAW_GITHUB_CLIENT_SECRET"
 ```
 
-The secret reference uses the normal secret resolver. If GitHub requires a client
-secret for refresh, configure it here. Without a successful refresh, the user must
-connect again. Access tokens normally expire after about eight hours.
+Refresh works without a client secret; `client_secret_ref` is optional and
+normally unnecessary. If configured, it uses the normal secret resolver and is
+sent only on refresh. Without a successful refresh, the user must connect again.
+Access tokens normally expire after about eight hours.
 
 Allow the command and read tools for the intended users or bots. For example:
 
@@ -54,8 +57,8 @@ resource = "github_*"
 effect = "allow"
 ```
 
-Rules permit use of the connector; each user's GitHub grant still controls which
-repositories it can read. Configure tool policy for bots as well as human users.
+Rules permit use of the connector; repository reads must also pass the node's
+GitHub scope and GitHub's access checks. Configure tool policy for bots as well as human users.
 All outbound calls use the dedicated `integration/github` role, allowing only
 `github.com` and the configured API hostname. Redirects are refused.
 
@@ -94,8 +97,26 @@ means more pull requests exist.
 
 Lists are bounded to 20 installations and 500 repositories. Pull requests include
 at most 100 changed files. Diffs stop at 256 KiB with a truncation marker; text
-files over 256 KiB are refused. GitHub refuses reads from repositories the app
-is not installed on. Binary files and directory listings are unsupported.
+files over 256 KiB are refused. Binary files and directory listings are
+unsupported.
+
+## Repository scope
+
+GitHub App user tokens can read repositories where the app is installed and the
+user has access, plus public repositories. Lobslaw checks its own scope on every
+call before contacting GitHub. By default, only repositories whose owner matches
+the connected user's GitHub login are allowed. The login comes from the stored
+connection; missing or unreadable login data requires reconnection.
+
+Use `security.github.include` to allow extra repositories, as in the setup example.
+Each entry must be exact `owner/name` or `owner/*`; wildcard owners, partial globs
+and empty segments are rejected. `security.github.exclude` uses the same syntax
+and always wins over both ownership and `include`. All matching ignores case.
+Exclude sensitive repositories, including those owned by the connected
+user. A repository must also be reachable through GitHub; these settings do not
+grant access there. Public repositories are readable only when owned by the
+connected user or included explicitly. `github_repos` lists only repositories
+within this scope from the app's installation inventory.
 
 ## Review a pull request with a Hob
 

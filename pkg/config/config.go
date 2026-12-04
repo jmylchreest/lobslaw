@@ -2029,10 +2029,12 @@ type SkillsConfig struct {
 
 // GitHubConfig enables the per-user, read-only GitHub App connector.
 type GitHubConfig struct {
-	Enabled         bool   `koanf:"enabled"`
-	ClientID        string `koanf:"client_id"`
-	ClientSecretRef string `koanf:"client_secret_ref"`
-	APIBaseURL      string `koanf:"api_base_url"`
+	Enabled         bool     `koanf:"enabled"`
+	ClientID        string   `koanf:"client_id"`
+	ClientSecretRef string   `koanf:"client_secret_ref"`
+	APIBaseURL      string   `koanf:"api_base_url"`
+	Include         []string `koanf:"include"`
+	Exclude         []string `koanf:"exclude"`
 }
 
 // GoogleCalendarConfig enables the trusted per-user Calendar connector.

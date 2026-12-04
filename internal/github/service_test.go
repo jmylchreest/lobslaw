@@ -104,7 +104,7 @@ func seed(ctx context.Context, t *testing.T, v *testCredentials, expiry time.Tim
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := json.Marshal(Status{Connected: true, Login: "alice-gh"})
+	data, _ := json.Marshal(Status{Connected: true, Login: "alice"})
 	if err := v.Put(ctx, &memory.PlaintextCredential{Provider: "github", Subject: key, AccessToken: "access-secret", RefreshToken: "refresh-secret", ExpiresAt: expiry, Scopes: []string{credentialScope}, ConnectorData: data}); err != nil {
 		t.Fatal(err)
 	}
