@@ -28,6 +28,7 @@ and [token refresh](https://docs.github.com/en/apps/creating-github-apps/authent
 enabled = true
 client_id = "Iv1.your-app-client-id"
 api_base_url = "https://api.github.com"
+max_diff_bytes = 0 # default 64 KiB; or 4096–1048576 bytes
 include = ["jmylchreest/lobslaw", "myorg/*"]
 exclude = ["myorg/production-secrets", "my-login/private-notes"]
 # Optional and normally unnecessary; used only for refresh:
@@ -96,9 +97,21 @@ flag, head SHA, head ref, base ref, `updated_at` and `html_url`. `truncated=true
 means more pull requests exist.
 
 Lists are bounded to 20 installations and 500 repositories. Pull requests include
-at most 100 changed files. Diffs stop at 256 KiB with a truncation marker; text
-files over 256 KiB are refused. Binary files and directory listings are
+at most 100 changed files. Diffs default to a 64 KiB cap with a truncation marker.
+Set `security.github.max_diff_bytes` to change the cap in bytes: `0` uses the
+default; other values must be between 4096 and 1048576 (4 KiB–1 MiB).
+Text files over 256 KiB are refused. Binary files and directory listings are
 unsupported.
+
+`github_pull_request_diff` requires `owner`, `repo` and `number`. Its optional
+`path` returns only that file's unified diff section, including renames where
+either the old or new path matches. Use a relative repository path, as with
+`github_file`. An unknown path reports that it was not found in the diff.
+The same byte cap applies to whole and per-file diffs.
+
+For large pull requests, list changed files with `github_pull_request` first,
+then call `github_pull_request_diff` for each file using `path`. Truncated
+results include this guidance; a per-file diff can still exceed the cap.
 
 ## Repository scope
 

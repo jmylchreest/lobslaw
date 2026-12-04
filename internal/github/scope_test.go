@@ -44,7 +44,7 @@ func TestRepositoryScope(t *testing.T) {
 			for _, call := range []func() error{
 				func() error { _, err := svc.PullRequests(ctx, tc.owner, tc.repo, ""); return err },
 				func() error { _, err := svc.PullRequest(ctx, tc.owner, tc.repo, 7); return err },
-				func() error { _, err := svc.PullRequestDiff(ctx, tc.owner, tc.repo, 7); return err },
+				func() error { _, err := svc.PullRequestDiff(ctx, tc.owner, tc.repo, 7, ""); return err },
 				func() error { _, err := svc.File(ctx, tc.owner, tc.repo, "file.txt", ""); return err },
 			} {
 				if tc.allowed {

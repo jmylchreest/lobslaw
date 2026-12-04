@@ -195,7 +195,7 @@ func TestPullRequestDiff(t *testing.T) {
 				}
 				_, _ = w.Write([]byte(strings.Repeat("+", length)))
 			})
-			out, err := svc.PullRequestDiff(aliceContext(t), "alice", repo, 7)
+			out, err := svc.PullRequestDiff(aliceContext(t), "alice", repo, 7, "")
 			if err != nil || out.Truncated != (length > MaxDiffBytes) {
 				t.Fatalf("diff: %v", err)
 			}
@@ -290,7 +290,7 @@ func TestAPIErrorMessages(t *testing.T) {
 					case "pull request":
 						_, err = svc.PullRequest(ctx, "alice", repo, 7)
 					case "diff":
-						_, err = svc.PullRequestDiff(ctx, "alice", repo, 7)
+						_, err = svc.PullRequestDiff(ctx, "alice", repo, 7, "")
 					case "file":
 						_, err = svc.File(ctx, "alice", repo, "src/file.txt", "")
 					}
@@ -355,4 +355,86 @@ func TestRequestsRejectTraversalRedirectsAndUnsafeBodies(t *testing.T) {
 func aliceContext(t *testing.T) context.Context {
 	t.Helper()
 	return turn.WithIdentity(t.Context(), turn.Identity{Principal: identity.User("alice"), UserID: "alice"})
+}
+
+// TestPullRequestDiffCaps checks default and configured limits on whole and file diffs.
+func TestPullRequestDiffCaps(t *testing.T) {
+	for _, capBytes := range []int{0, 4 << 10, 128 << 10} {
+		for _, path := range []string{"", "file.go"} {
+			t.Run(fmt.Sprintf("%d/%s", capBytes, path), func(t *testing.T) {
+				limit := capBytes
+				if limit == 0 {
+					limit = 64 << 10
+				}
+				for _, extra := range []int{0, 1} {
+					header := "diff --git a/file.go b/file.go\n"
+					body := header + strings.Repeat("+", limit-len(header)+extra)
+					base, repo := readFixture(t, func(w http.ResponseWriter, r *http.Request) {
+						_, _ = w.Write([]byte(body))
+					})
+					cfg := base.cfg
+					cfg.MaxDiffBytes = capBytes
+					svc, err := New(cfg)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer func() { _ = svc.Close(t.Context()) }()
+					out, err := svc.PullRequestDiff(aliceContext(t), "alice", repo, 7, path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want := body
+					if extra > 0 {
+						want = body[:limit] + diffTruncationMarker
+					}
+					if out.Diff != want || out.Truncated != (extra > 0) {
+						t.Fatalf("limit=%d: got %d bytes, truncated=%v", limit, len(out.Diff), out.Truncated)
+					}
+					if extra > 0 && (!strings.Contains(out.Diff, "github_pull_request,") ||
+						!strings.Contains(out.Diff, "github_pull_request_diff using path")) {
+						t.Fatal("missing per-file truncation guidance")
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestPullRequestDiffPath checks selection beyond the cap, renames and Git quoting.
+func TestPullRequestDiffPath(t *testing.T) {
+	first := "diff --git a/first.go b/first.go\n+" + strings.Repeat("x", MaxDiffBytes+1) + "\n"
+	renamed := "diff --git a/old.go b/new.go\nsimilarity index 100%\nrename from old.go\nrename to new.go\n"
+	spaces := "diff --git a/with space.go b/with space.go\n+space\n"
+	quoted := "diff --git \"a/caf\\303\\251.go\" \"b/caf\\303\\251.go\"\n+quoted"
+	body := first + renamed + spaces + quoted
+	svc, repo := readFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+	for _, tc := range []struct{ path, want string }{
+		{"old.go", renamed}, {"new.go", renamed},
+		{"with space.go", spaces}, {"café.go", quoted},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			out, err := svc.PullRequestDiff(aliceContext(t), "alice", repo, 7, tc.path)
+			if err != nil || out.Truncated || out.Diff != tc.want {
+				t.Fatalf("selection: %+v %v", out, err)
+			}
+		})
+	}
+	if _, err := svc.PullRequestDiff(aliceContext(t), "alice", repo, 7, "missing.go"); err == nil ||
+		!strings.Contains(err.Error(), "not found in pull request diff") {
+		t.Fatalf("missing path: %v", err)
+	}
+}
+
+// TestPullRequestDiffInvalidPath rejects file paths before issuing an API request.
+func TestPullRequestDiffInvalidPath(t *testing.T) {
+	svc, repo := readFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("invalid path reached GitHub")
+	})
+	for _, path := range []string{"/file", ".", "..", "a/../b", "a/./b", "a//b", "a/", "a\nb", strings.Repeat("a", maxPathBytes+1)} {
+		if _, err := svc.PullRequestDiff(aliceContext(t), "alice", repo, 7, path); err == nil {
+			t.Errorf("accepted invalid path %q", path)
+		}
+	}
 }

@@ -1,6 +1,8 @@
 package github
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -311,9 +313,14 @@ type Diff struct {
 }
 
 // PullRequestDiff reads a bounded unified diff for a pull request.
-func (s *Service) PullRequestDiff(ctx context.Context, owner, repo string, number int) (Diff, error) {
+func (s *Service) PullRequestDiff(ctx context.Context, owner, repo string, number int, filePath string) (Diff, error) {
 	if number <= 0 {
 		return Diff{}, errors.New("github: positive pull request number required")
+	}
+	if filePath != "" {
+		if err := validateFilePath(filePath); err != nil {
+			return Diff{}, err
+		}
 	}
 	path, token, err := s.repository(ctx, owner, repo)
 	if err != nil {
@@ -324,19 +331,101 @@ func (s *Service) PullRequestDiff(ctx context.Context, owner, repo string, numbe
 		return Diff{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxDiffBytes+1))
-	if err != nil {
-		return Diff{}, errors.New("github: could not read diff")
+	var data []byte
+	if filePath == "" {
+		data, err = io.ReadAll(io.LimitReader(resp.Body, int64(s.cfg.MaxDiffBytes)+1))
+	} else {
+		data, err = readFileDiff(resp.Body, filePath, s.cfg.MaxDiffBytes)
 	}
-	out := Diff{Truncated: len(data) > MaxDiffBytes}
+	if err != nil {
+		return Diff{}, fmt.Errorf("github: could not read diff: %w", err)
+	}
+	out := Diff{Truncated: len(data) > s.cfg.MaxDiffBytes}
 	if out.Truncated {
-		data = data[:MaxDiffBytes]
+		data = data[:s.cfg.MaxDiffBytes]
 	}
 	out.Diff = strings.ToValidUTF8(string(data), "")
 	if out.Truncated {
 		out.Diff += diffTruncationMarker
 	}
 	return out, nil
+}
+
+// readFileDiff scans past other sections without retaining them. ReadSlice also
+// bounds memory for arbitrarily long lines in unrelated or selected files.
+func readFileDiff(r io.Reader, path string, limit int) ([]byte, error) {
+	// Git can quote each path byte as a four-byte octal escape.
+	reader := bufio.NewReaderSize(r, 8*maxPathBytes+32)
+	var data []byte
+	selected, lineStart := false, true
+	for {
+		line, err := reader.ReadSlice('\n')
+		if lineStart && bytes.HasPrefix(line, []byte("diff --git ")) {
+			if selected {
+				return data, nil
+			}
+			selected = err != bufio.ErrBufferFull && diffHeaderMatches(string(line), path)
+		}
+		if selected {
+			remaining := limit + 1 - len(data)
+			data = append(data, line[:min(len(line), remaining)]...)
+			if len(data) > limit {
+				return data, nil
+			}
+		}
+		if err == io.EOF {
+			if selected {
+				return data, nil
+			}
+			return nil, fmt.Errorf("path %q not found in pull request diff", path)
+		}
+		if err != nil && err != bufio.ErrBufferFull {
+			return nil, err
+		}
+		lineStart = err != bufio.ErrBufferFull
+	}
+}
+
+func diffHeaderMatches(header, path string) bool {
+	header = strings.TrimSuffix(strings.TrimPrefix(header, "diff --git "), "\n")
+	// Unquoted Git paths may contain spaces; try each separator between sides.
+	for i := range header {
+		if header[i] != ' ' {
+			continue
+		}
+		left, right := header[:i], header[i+1:]
+		if strings.HasPrefix(left, "\"") {
+			var err error
+			left, err = strconv.Unquote(left)
+			if err != nil {
+				continue
+			}
+		}
+		if strings.HasPrefix(right, "\"") {
+			var err error
+			right, err = strconv.Unquote(right)
+			if err != nil {
+				continue
+			}
+		}
+		if strings.HasPrefix(left, "a/") && strings.HasPrefix(right, "b/") &&
+			(left[2:] == path || right[2:] == path) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateFilePath(path string) error {
+	if path == "" || len(path) > maxPathBytes || strings.HasPrefix(path, "/") || strings.ContainsFunc(path, unicode.IsControl) {
+		return errors.New("github: valid relative path required")
+	}
+	for part := range strings.SplitSeq(path, "/") {
+		if part == "" || part == "." || part == ".." {
+			return errors.New("github: invalid file path")
+		}
+	}
+	return nil
 }
 
 // File contains the path, revision and text of a regular repository file.
@@ -348,14 +437,14 @@ type File struct {
 
 // File reads a regular text file at an optional ref.
 func (s *Service) File(ctx context.Context, owner, repo, path, ref string) (File, error) {
-	if path == "" || len(path) > maxPathBytes || strings.HasPrefix(path, "/") || len(ref) > maxRefBytes || strings.ContainsFunc(path+ref, unicode.IsControl) {
+	if err := validateFilePath(path); err != nil {
+		return File{}, err
+	}
+	if len(ref) > maxRefBytes || strings.ContainsFunc(ref, unicode.IsControl) {
 		return File{}, errors.New("github: valid relative path and bounded ref required")
 	}
 	parts := strings.Split(path, "/")
 	for i, part := range parts {
-		if part == "" || part == "." || part == ".." {
-			return File{}, errors.New("github: invalid file path")
-		}
 		parts[i] = url.PathEscape(part)
 	}
 	root, token, err := s.repository(ctx, owner, repo)

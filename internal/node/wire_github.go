@@ -33,6 +33,7 @@ func (n *Node) wireGitHub(b *tools.Builtins) error {
 		}
 	}
 	svc, err := github.New(github.Config{
+		MaxDiffBytes: c.MaxDiffBytes,
 		ClientID:     c.ClientID,
 		ClientSecret: secret,
 		APIBaseURL:   c.APIBaseURL,

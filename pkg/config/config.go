@@ -2029,6 +2029,7 @@ type SkillsConfig struct {
 
 // GitHubConfig enables the per-user, read-only GitHub App connector.
 type GitHubConfig struct {
+	MaxDiffBytes    int      `koanf:"max_diff_bytes"`
 	Enabled         bool     `koanf:"enabled"`
 	ClientID        string   `koanf:"client_id"`
 	ClientSecretRef string   `koanf:"client_secret_ref"`

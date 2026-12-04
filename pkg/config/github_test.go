@@ -12,6 +12,11 @@ func TestGitHubConfig(t *testing.T) {
 		valid bool
 	}{
 		{"disabled", GitHubConfig{}, true},
+		{"diff-min", GitHubConfig{MaxDiffBytes: 4 << 10}, true},
+		{"diff-max", GitHubConfig{MaxDiffBytes: 1 << 20}, true},
+		{"diff-negative", GitHubConfig{MaxDiffBytes: -1}, false},
+		{"diff-too-small", GitHubConfig{MaxDiffBytes: (4 << 10) - 1}, false},
+		{"diff-too-large", GitHubConfig{MaxDiffBytes: (1 << 20) + 1}, false},
 		{"enabled", GitHubConfig{Enabled: true, ClientID: "Iv1.app"}, true},
 		{"missing-client", GitHubConfig{Enabled: true}, false},
 		{"http", GitHubConfig{APIBaseURL: "http://api.github.com"}, false},
@@ -51,5 +56,17 @@ func TestGitHubScopePatterns(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestGitHubDiffCapLoad checks that the byte cap survives config loading.
+func TestGitHubDiffCapLoad(t *testing.T) {
+	path := writeTempConfig(t, miniConfig+"\n[security.github]\nmax_diff_bytes = 8192\n")
+	cfg, err := Load(LoadOptions{Path: path, SkipEnv: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Security.GitHub.MaxDiffBytes != 8192 {
+		t.Fatalf("diff cap: %d", cfg.Security.GitHub.MaxDiffBytes)
 	}
 }

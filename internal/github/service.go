@@ -36,6 +36,7 @@ type Credentials interface {
 
 // Config configures the GitHub connector and its dependencies.
 type Config struct {
+	MaxDiffBytes int
 	Include      []string
 	Exclude      []string
 	ClientID     string
@@ -95,13 +96,17 @@ type Status struct {
 // New creates a GitHub connector.
 func New(cfg Config) (*Service, error) {
 	if err := (config.GitHubConfig{
-		Enabled:    true,
-		ClientID:   cfg.ClientID,
-		APIBaseURL: cfg.APIBaseURL,
-		Include:    cfg.Include,
-		Exclude:    cfg.Exclude,
+		MaxDiffBytes: cfg.MaxDiffBytes,
+		Enabled:      true,
+		ClientID:     cfg.ClientID,
+		APIBaseURL:   cfg.APIBaseURL,
+		Include:      cfg.Include,
+		Exclude:      cfg.Exclude,
 	}).Validate(); err != nil {
 		return nil, err
+	}
+	if cfg.MaxDiffBytes == 0 {
+		cfg.MaxDiffBytes = MaxDiffBytes
 	}
 	cfg.Include = append([]string(nil), cfg.Include...)
 	cfg.Exclude = append([]string(nil), cfg.Exclude...)

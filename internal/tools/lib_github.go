@@ -23,7 +23,7 @@ type GitHubOperations interface {
 	// PullRequest reads pull request metadata and changed files.
 	PullRequest(context.Context, string, string, int) (github.PullRequest, error)
 	// PullRequestDiff reads a bounded pull request diff.
-	PullRequestDiff(context.Context, string, string, int) (github.Diff, error)
+	PullRequestDiff(context.Context, string, string, int, string) (github.Diff, error)
 	// File reads a regular text file.
 	File(context.Context, string, string, string, string) (github.File, error)
 }
@@ -38,7 +38,7 @@ func GitHubToolDefs() []*types.ToolDef {
 		{"github_repos", fmt.Sprintf("List up to %d repositories from up to %d app installations. truncated=true means the inventory is incomplete.", github.MaxRepositories, github.MaxInstallations), nil, []string{}},
 		{"github_pull_requests", fmt.Sprintf("List up to %d pull requests, most recently updated first. state defaults to open; accepts open, closed or all. truncated=true means more pull requests exist.", github.MaxPullRequests), []string{"owner", "repo", "state"}, []string{"owner", "repo"}},
 		{"github_pull_request", fmt.Sprintf("Read pull request metadata and up to %d changed files. truncated=true means more files exist.", github.MaxChangedFiles), []string{"owner", "repo", "number"}, []string{"owner", "repo", "number"}},
-		{"github_pull_request_diff", fmt.Sprintf("Read a unified pull request diff, capped at %d bytes with an explicit truncation marker.", github.MaxDiffBytes), []string{"owner", "repo", "number"}, []string{"owner", "repo", "number"}},
+		{"github_pull_request_diff", fmt.Sprintf("Read a unified pull request diff, optionally for one file using path. Defaults to a %d byte cap (operator configurable) with an explicit truncation marker.", github.MaxDiffBytes), []string{"owner", "repo", "number", "path"}, []string{"owner", "repo", "number"}},
 		{"github_file", fmt.Sprintf("Read one regular text file at an optional ref. Files over %d bytes are refused.", github.MaxFileBytes), []string{"owner", "repo", "path", "ref"}, []string{"owner", "repo", "path"}},
 	} {
 		properties := map[string]any{}
@@ -103,7 +103,7 @@ func githubHandler(s GitHubOperations, def *types.ToolDef) compute.BuiltinFunc {
 			if def.Name == "github_pull_request" {
 				value, err = s.PullRequest(ctx, args["owner"], args["repo"], number)
 			} else {
-				value, err = s.PullRequestDiff(ctx, args["owner"], args["repo"], number)
+				value, err = s.PullRequestDiff(ctx, args["owner"], args["repo"], number, args["path"])
 			}
 		case "github_file":
 			value, err = s.File(ctx, args["owner"], args["repo"], args["path"], args["ref"])

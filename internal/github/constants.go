@@ -8,7 +8,7 @@ const (
 	APIVersion           = "2022-11-28"
 	JSONAccept           = "application/vnd.github+json"
 	DiffAccept           = "application/vnd.github.diff"
-	MaxDiffBytes         = 256 << 10
+	MaxDiffBytes         = 64 << 10
 	MaxFileBytes         = 256 << 10
 	MaxRepositories      = 500
 	MaxInstallations     = 20
@@ -23,5 +23,5 @@ const (
 	maxRefBytes          = 1024
 	pageSize             = 100
 	credentialScope      = "github:read"
-	diffTruncationMarker = "\n[GitHub diff truncated at byte limit]\n"
+	diffTruncationMarker = "\n[GitHub diff truncated at byte limit. List changed files with github_pull_request, then fetch diffs per file with github_pull_request_diff using path.]\n"
 )

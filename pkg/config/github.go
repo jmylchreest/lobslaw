@@ -19,6 +19,9 @@ func (c GitHubConfig) WithDefaults() GitHubConfig {
 // Validate checks the GitHub App client, HTTPS API URL and repository patterns.
 func (c GitHubConfig) Validate() error {
 	c = c.WithDefaults()
+	if c.MaxDiffBytes != 0 && (c.MaxDiffBytes < 4<<10 || c.MaxDiffBytes > 1<<20) {
+		return fmt.Errorf("%w: security.github.max_diff_bytes must be 0 or between 4096 and 1048576 bytes", types.ErrInvalidConfig)
+	}
 	u, err := url.Parse(c.APIBaseURL)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(u.Host, "*") {
 		return fmt.Errorf("%w: security.github.api_base_url must be an HTTPS URL without credentials, query or fragment", types.ErrInvalidConfig)

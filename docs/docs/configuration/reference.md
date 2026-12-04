@@ -135,6 +135,7 @@ Device Flow enabled and read-only Metadata, Contents and Pull requests permissio
 | `client_id` | empty | GitHub App Client ID; required when enabled |
 | `client_secret_ref` | empty | Optional and normally unnecessary; refresh works without it |
 | `api_base_url` | `https://api.github.com` | HTTPS API URL, without credentials, query or fragment |
+| `max_diff_bytes` | `0` (64 KiB) | Diff cap in bytes; `0` uses the default, otherwise 4096–1048576 (4 KiB–1 MiB) |
 | `include` | `[]` | Extra allowed repositories: exact `owner/name` or `owner/*`, case-insensitive |
 | `exclude` | `[]` | Denied repositories, same syntax; overrides ownership and `include` |
 
