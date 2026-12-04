@@ -52,7 +52,8 @@ func (s *Service) request(ctx context.Context, path, token, accept string) (*htt
 		case http.StatusNotFound:
 			if strings.HasPrefix(path, "/repos/") {
 				resource := "repository"
-				parts := strings.Split(strings.SplitN(path, "?", 2)[0], "/")
+				route, _, _ := strings.Cut(path, "?")
+				parts := strings.Split(route, "/")
 				if len(parts) > 4 && parts[4] == "contents" {
 					resource = "file"
 				} else if len(parts) > 5 && parts[4] == "pulls" {

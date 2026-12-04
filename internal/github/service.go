@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -108,8 +109,8 @@ func New(cfg Config) (*Service, error) {
 	if cfg.MaxDiffBytes == 0 {
 		cfg.MaxDiffBytes = MaxDiffBytes
 	}
-	cfg.Include = append([]string(nil), cfg.Include...)
-	cfg.Exclude = append([]string(nil), cfg.Exclude...)
+	cfg.Include = slices.Clone(cfg.Include)
+	cfg.Exclude = slices.Clone(cfg.Exclude)
 	if cfg.Credentials == nil {
 		return nil, errors.New("github: credential service required")
 	}
