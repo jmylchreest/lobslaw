@@ -121,7 +121,7 @@ func (s *DreamSummarizer) Summarize(ctx context.Context, events []string) (strin
 		fmt.Fprintf(&b, "%d. %s\n", i+1, strings.TrimSpace(e))
 	}
 
-	resp, err := s.provider.Chat(ctx, ChatRequest{
+	resp, err := s.provider.Chat(WithoutServerTools(ctx), ChatRequest{
 		Model:     s.model,
 		MaxTokens: dreamSummaryMaxTokens,
 		Messages: []Message{

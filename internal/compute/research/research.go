@@ -270,7 +270,7 @@ func (c *Coordinator) planOnce(ctx context.Context, req Request, prompt string) 
 	if c.llmProvider == nil {
 		return nil, errors.New("research: LLMProvider not wired; planner cannot run")
 	}
-	resp, err := c.llmProvider.Chat(ctx, compute.ChatRequest{
+	resp, err := c.llmProvider.Chat(compute.WithoutServerTools(ctx), compute.ChatRequest{
 		Model: c.plannerModel,
 		Messages: []compute.Message{
 			{Role: "system", Content: prompt},
@@ -372,7 +372,7 @@ func (c *Coordinator) synth(ctx context.Context, req Request, subqs, findings []
 	// the only context the synthesiser should see. Memory recall
 	// would inject prior reports verbatim; soul personality would
 	// affect tone in ways that don't fit a research report.
-	resp, err := c.llmProvider.Chat(ctx, compute.ChatRequest{
+	resp, err := c.llmProvider.Chat(compute.WithoutServerTools(ctx), compute.ChatRequest{
 		Model: c.synthModel,
 		Messages: []compute.Message{
 			{Role: "system", Content: synthPrompt},

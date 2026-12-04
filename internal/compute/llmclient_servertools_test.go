@@ -125,3 +125,70 @@ func TestTaskRestrictionsFilterProviderTools(t *testing.T) {
 		}
 	}
 }
+
+func TestBackgroundCallsWithoutServerTools(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name string
+		call func(context.Context, *LLMClient) error
+	}{
+		{"summariser", func(ctx context.Context, client *LLMClient) error {
+			_, err := NewLLMSummarizer(client, "test", SummarizerConfig{}).SummarizeConversation(ctx, "", []Message{{Role: "user", Content: "summarise this"}})
+			return err
+		}},
+		{"titler", func(ctx context.Context, client *LLMClient) error {
+			_, err := NewLLMTitler(client, "test", 0).Title(ctx, "a conversation summary")
+			return err
+		}},
+		{"request-supplied server tools", func(ctx context.Context, client *LLMClient) error {
+			_, err := client.Chat(WithoutServerTools(ctx), ChatRequest{
+				Messages:    []Message{{Role: "user", Content: "transform this"}},
+				ServerTools: []ServerTool{{Type: "provider:private_search"}},
+			})
+			return err
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var captured openAIRequest
+			calls := 0
+			client, err := NewLLMClient(LLMClientConfig{
+				Endpoint: "https://provider.example/v1", Model: "test",
+				ServerTools: []ServerTool{{Type: "provider:web_search"}},
+				HTTPClient: &http.Client{Transport: watchRoundTrip(func(req *http.Request) (*http.Response, error) {
+					calls++
+					captured = openAIRequest{}
+					if err := json.NewDecoder(req.Body).Decode(&captured); err != nil {
+						return nil, err
+					}
+					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"role":"assistant","content":"done"},"finish_reason":"stop"}],"usage":{}}`))}, nil
+				})},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			if err := test.call(ctx, client); err != nil {
+				t.Fatal(err)
+			}
+			if calls != 1 || len(captured.Tools) != 0 {
+				t.Fatalf("background calls=%d, tools=%v; want one call without tools", calls, captured.Tools)
+			}
+
+			// The same provider still supplies its server tools to ordinary turns.
+			a, err := NewAgent(AgentConfig{Provider: client})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = a.RunToolCallLoop(ctx, ProcessMessageRequest{Message: "hello", Budget: mkBudget(t, BudgetCaps{})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if calls != 2 || len(captured.Tools) != 1 {
+				t.Fatalf("after agent turn calls=%d, tools=%v; want two calls and one server tool", calls, captured.Tools)
+			}
+			if got := captured.Tools[0].(map[string]any)["type"]; got != "provider:web_search" {
+				t.Fatalf("agent server tool=%v, want provider:web_search", got)
+			}
+		})
+	}
+}

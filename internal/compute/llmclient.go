@@ -225,7 +225,7 @@ func (c *LLMClient) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, e
 	// Provider-static server tools layer onto whatever the caller
 	// supplied. Dedup would be caller's problem if they pass the
 	// same server tool twice; we just concat.
-	if watch.Probing(ctx) {
+	if watch.Probing(ctx) || serverToolsDisabled(ctx) {
 		req.ServerTools = nil
 	} else {
 		req.ServerTools = append(slices.Clone(req.ServerTools), c.serverTools...)

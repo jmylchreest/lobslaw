@@ -339,7 +339,7 @@ func (f *ReviewFork) run(ctx context.Context, source reviewSource, messages []Me
 	prompt := reviewPrompt(axes, existing)
 	body := f.replayBody(messages, fullReplay)
 
-	resp, err := provider.Chat(ctx, ChatRequest{
+	resp, err := provider.Chat(WithoutServerTools(ctx), ChatRequest{
 		Messages: []Message{
 			{Role: "system", Content: prompt},
 			{Role: "user", Content: body},
