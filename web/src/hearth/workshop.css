@@ -386,12 +386,21 @@
   .hb-rail nav a { padding-inline: 8px; }
 }
 @media (max-width: 660px) {
+  #root:has(.hb-layout) {
+    --hb-mobile-nav-clearance: calc(74px + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: var(--hb-mobile-nav-clearance);
+  }
+  #root:has(.hb:not(.hb-chat-workspace) .hb-layout) {
+    /* A transformed scroll container makes its fixed navigation scroll with the page. */
+    top: var(--visible-top, 0px);
+    transform: none;
+  }
   .hb { --hb-margin: 20px; }
   .hb-top { min-height: 67px; padding-inline: var(--hb-margin); border: 0; background: var(--hb-deep); }
   .hb-top img { width: 46px; }
   .hb-workshop { margin-left: auto; border: 0; padding-left: 0; text-align: right; font-size: 12px; }
   .hb-inbox-shortcut,.hb-header-controls,.hb-header-job,.hb-greeting-note { display: none; }
-  .hb-layout { display: block; min-height: auto; padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px)); background: var(--hb-deep); }
+  .hb-layout { display: block; min-height: auto; padding-bottom: var(--hb-mobile-nav-clearance); background: var(--hb-deep); }
   .hb-layout > .hb-rail { display: block; position: fixed; top: auto; bottom: max(10px,env(safe-area-inset-bottom)); left: 14px; right: 14px; z-index: 8; height: auto; padding: 4px; border: 1px solid var(--hb-rule); border-radius: 90px; background: var(--hb-card); }
   .hb-rail nav { grid-template-columns: repeat(4,1fr); gap: 2px; }
   .hb-rail nav a { min-height: 49px; padding: 5px 0; justify-content: center; flex-direction: column; gap: 2px; border-radius: 60px; font-size: 10px; }

@@ -461,6 +461,7 @@ try {
   await generate.click();
   await modelSetup.getByRole("alert").filter({ hasText: "Use HTTPS" }).waitFor();
   await modelSetup.getByLabel("Where is the API key stored?").selectOption("none");
+  await generate.evaluate(button => button.scrollIntoView({ block: "end" }));
   await generate.click();
   assert.match(await config.inputValue(), /endpoint = "http:\/\/models\.example\.test\/v1\/chat\/completions"/);
   await modelSetup.close();
