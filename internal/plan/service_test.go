@@ -421,7 +421,9 @@ func TestAddCommitmentCapturesSharedIdentity(t *testing.T) {
 		{"shared", &turn.Identity{Shared: true}, "false", "true"},
 		{"shared without params", &turn.Identity{Shared: true}, "", "true"},
 		{"private", &turn.Identity{}, "true", ""},
-		{"no identity", nil, "true", ""},
+		{"no identity shared", nil, "true", "true"},
+		{"no identity private", nil, "false", "false"},
+		{"no identity without params", nil, "", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := t.Context()

@@ -107,13 +107,16 @@ func (s *Service) AddCommitment(ctx context.Context, req *lobslawv1.AddCommitmen
 		return nil, status.Error(codes.InvalidArgument, "commitment is required")
 	}
 	c := proto.Clone(req.Commitment).(*lobslawv1.AgentCommitment)
-	// Shared context belongs to the caller, never the submitted params.
-	delete(c.Params, "shared")
-	if caller, ok := turn.IdentityFrom(ctx); ok && caller.Shared {
-		if c.Params == nil {
-			c.Params = make(map[string]string)
+	// A local caller's identity overrides params. Peer RPCs carry no
+	// context identity, so preserve their submitted shared value.
+	if caller, ok := turn.IdentityFrom(ctx); ok {
+		delete(c.Params, "shared")
+		if caller.Shared {
+			if c.Params == nil {
+				c.Params = make(map[string]string)
+			}
+			c.Params["shared"] = "true"
 		}
-		c.Params["shared"] = "true"
 	}
 	if c.Id == "" {
 		id, err := randomID()

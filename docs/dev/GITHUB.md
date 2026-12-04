@@ -151,6 +151,12 @@ connection from a cancelled one. The generation must survive disconnect and be
 checked in the same replicated transaction as credential installation. That needs
 a change to the replicated write contract and is deferred here.
 
+The connector refuses shared conversations, and one-off commitments and watches
+now keep that restriction when they fire. Delegation (`ask_bot`, `tell_bot`,
+inbox and tasks), recurring schedules and task continuations still run private,
+and connector-derived text loses its provenance once it is summarised, delegated
+or ingested. Calendar shares both gaps. They are tracked in #533.
+
 ## Deferred
 
 - Writing comments or reviews.
