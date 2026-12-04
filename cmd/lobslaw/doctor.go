@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -45,6 +46,7 @@ type doctorCheck struct {
 type doctorEnv struct {
 	cfg     *config.Config
 	cfgPath string
+	envPath string
 	offline bool
 }
 
@@ -53,11 +55,18 @@ type doctorEnv struct {
 func lobslawDoctor(args []string) {
 	fs := newFlagSet("doctor", flag.ExitOnError)
 	cfgPath := fs.String("config", envOr("LOBSLAW_CONFIG", ""), "path to config.toml")
+	envPath := fs.String("env", os.Getenv("LOBSLAW_ENV"), "path to .env (defaults to the directory containing config.toml)")
 	offline := fs.Bool("offline", false, "skip network reachability checks")
 	_ = fs.Parse(args)
 
 	if *cfgPath == "" {
 		exitWith("doctor: --config (or LOBSLAW_CONFIG) required")
+	}
+	if *envPath == "" {
+		*envPath = filepath.Join(filepath.Dir(*cfgPath), ".env")
+	}
+	if err := config.LoadDotenv(*envPath); err != nil {
+		exitWith(fmt.Sprintf("doctor: load environment: %v", err))
 	}
 
 	// Config must load before anything else — every other check
@@ -69,7 +78,7 @@ func lobslawDoctor(args []string) {
 		os.Exit(1)
 	}
 
-	d := doctorEnv{cfg: cfg, cfgPath: *cfgPath, offline: *offline}
+	d := doctorEnv{cfg: cfg, cfgPath: *cfgPath, envPath: *envPath, offline: *offline}
 
 	checks := []doctorCheck{
 		{Name: ".env readable + chmod 0600", Run: d.checkEnvFilePerms},
@@ -84,6 +93,7 @@ func lobslawDoctor(args []string) {
 		{Name: "[[user]] roles reachable", Run: d.checkUserRolesReachable},
 		{Name: "operator role granted", Run: d.checkOperatorGrant},
 		{Name: "secret providers", Run: d.checkSecretProviders},
+		{Name: "model credential references", Run: d.checkModelCredentials},
 		{Name: "egress fetch_url scope", Run: d.checkFetchScope},
 		{Name: "LLM provider reachable", Run: d.checkLLMReachable},
 	}
@@ -107,7 +117,10 @@ func lobslawDoctor(args []string) {
 }
 
 func (d doctorEnv) checkEnvFilePerms() (string, error) {
-	envFile := filepath.Join(filepath.Dir(d.cfgPath), ".env")
+	envFile := d.envPath
+	if envFile == "" {
+		envFile = filepath.Join(filepath.Dir(d.cfgPath), ".env")
+	}
 	fi, err := os.Stat(envFile)
 	if err != nil {
 		return "", fmt.Errorf("stat %q: %w", envFile, err)
@@ -152,6 +165,31 @@ func (d doctorEnv) checkSecretProviders() (string, error) {
 		ok = append(ok, label+" ✓")
 	}
 	return strings.Join(ok, ", "), nil
+}
+
+func (d doctorEnv) checkModelCredentials() (string, error) {
+	resolver, err := secrets.FromConfig(d.cfg.Secrets, secrets.DefaultRegistry(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		return "", err
+	}
+	var checked []string
+	for _, provider := range d.cfg.Compute.Providers {
+		if provider.APIKeyRef == "" {
+			continue
+		}
+		value, err := resolver.Resolve(provider.APIKeyRef)
+		if err != nil {
+			return "", fmt.Errorf("model %q: %w", provider.Label, err)
+		}
+		if strings.TrimSpace(value) == "" {
+			return "", fmt.Errorf("API key for model %q resolves to an empty value", provider.Label)
+		}
+		checked = append(checked, provider.Label)
+	}
+	if len(checked) == 0 {
+		return "no model credentials configured", nil
+	}
+	return strings.Join(checked, ", "), nil
 }
 
 // secretRefsByScheme finds one real reference per scheme from the
@@ -338,13 +376,26 @@ func (d doctorEnv) checkLLMReachable() (string, error) {
 	if len(d.cfg.Compute.Providers) == 0 {
 		return "", fmt.Errorf("no [[compute.providers]] configured")
 	}
-	first := d.cfg.Compute.Providers[0]
-	if first.Endpoint == "" {
-		return "", fmt.Errorf("provider %q has empty endpoint", first.Label)
+	var results []string
+	var failures []error
+	for _, provider := range d.cfg.Compute.Providers {
+		detail, err := probeDoctorProvider(provider)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("provider %q: %w", provider.Label, err))
+		} else {
+			results = append(results, detail)
+		}
+	}
+	return strings.Join(results, ", "), errors.Join(failures...)
+}
+
+func probeDoctorProvider(provider config.ProviderConfig) (string, error) {
+	if provider.Endpoint == "" {
+		return "", fmt.Errorf("empty endpoint")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), doctorProviderProbeTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, first.Endpoint, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, provider.Endpoint, nil)
 	if err != nil {
 		return "", err
 	}
@@ -358,7 +409,7 @@ func (d doctorEnv) checkLLMReachable() (string, error) {
 	// then enforce the ACL).
 	resp, err := egress.For("doctor").HTTPClient().Do(req)
 	if err != nil {
-		return "", fmt.Errorf("dial %q: %w", first.Endpoint, err)
+		return "", fmt.Errorf("dial endpoint: %w", err)
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, resp.Body)
@@ -367,7 +418,7 @@ func (d doctorEnv) checkLLMReachable() (string, error) {
 	// Any HTTP response (even 401/404) proves the endpoint
 	// resolves + TLS handshakes. Real auth happens at
 	// request time; doctor only cares about reachability.
-	return fmt.Sprintf("%s → HTTP %d", first.Endpoint, resp.StatusCode), nil
+	return fmt.Sprintf("%s → HTTP %d", provider.Label, resp.StatusCode), nil
 }
 
 // checkIdentityAliases reports the resolved alias map.

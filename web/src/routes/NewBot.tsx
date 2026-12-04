@@ -46,7 +46,7 @@ export function NewBot({ group, onCreated, hearth = false }: { group?: Group; on
   }
 
   if (hearth && !editing) return (
-    <Page title="Hob catalog" sub="Choose a starting point for your workshop, then make it yours.">
+    <Page title="Hob catalog" sub="Hobs are specialists with their own instructions and tools. Pick one for the work you want to hand off, or start with your coordinator and add specialists later.">
       <div className="hb-catalog">
         <div className="hb-catalog-heading">
           <h2>Ready-made hobs</h2>

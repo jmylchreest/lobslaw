@@ -18,8 +18,8 @@ There are three ways to run lobslaw:
 
 Regardless of path:
 
-- **An LLM API key.** OpenRouter is the easiest default ([openrouter.ai](https://openrouter.ai/)). Anthropic, OpenAI, MiniMax, anything that speaks the `/v1/chat/completions` shape.
-- **A Telegram bot token** (talk to [@BotFather](https://t.me/BotFather)) — the easiest gateway to test with. REST works too; Slack/Discord don't yet.
+- **A tool-capable model.** Use a hosted API such as [OpenRouter](https://openrouter.ai/), OpenAI, or Anthropic, or a local service such as Ollama. Hosted API keys can come from your environment, a mounted secret file, or a [secret manager](/configuration/secrets).
+- **A way to talk to Lobslaw.** Enable Hob and use an enrolled browser account, or [configure a channel](/configuration/channels), such as Telegram. Telegram requires a bot token from [@BotFather](https://t.me/BotFather).
 - **Optionally**, a Google / GitHub / Microsoft / GitLab OAuth client if you want to install skills that talk to those services.
 
 That's it. Everything else (mTLS certs, raft state, vector index) is generated on first boot.

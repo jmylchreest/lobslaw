@@ -4,7 +4,7 @@ sidebar_position: 1
 
 # Skills
 
-A **skill** is a sandboxed subprocess that exposes a set of tools to the agent. Skills are the standard extension point — anything you'd want a third-party app to do (read your gmail, post to slack, query a database) is a skill.
+A **skill** gives the agent a reusable procedure. Some skills also expose tools through a sandboxed subprocess, such as reading Gmail, posting to Slack, or querying a database.
 
 ## Learn reusable workflows automatically
 
@@ -17,9 +17,14 @@ review_skill_tool_iterations = 10
 review_memory_turn_interval = 10
 ```
 
-With `propose`, Lobslaw reviews eligible work in the background and drafts a skill or amendment only when it finds a reusable workflow or correction. In private Telegram and Hob chats, a turn can trigger review after enough successful tool calls. The conversation interval also lets the reviewer find lessons that emerge over several turns. A durable job started in private chat can be reviewed once its final result is saved, even below the chat tool threshold. If a job paused for approval, the review uses the evidence from before and after the pause.
+With `propose`, Lobslaw reviews eligible work in the background and drafts a skill or amendment when it finds a reusable workflow, a verified workaround, or a correction worth applying to similar tasks. It saves the procedure rather than the conversation. Successful tool calls accumulate across recent turns in the same private chat, so a workflow can qualify even if no single turn was tool-heavy. The conversation interval also catches lessons that emerge without tools. The counters reset after a review is triggered or the chat has been idle for 30 minutes.
 
-Open **Settings → Review learned proposals** in Hob, or send `/learned` in a private Telegram chat. A draft needs your approval before use in `propose` mode. `auto` uses the existing automatic activation rules; `off` (the default when unset) disables self-learning. Group chats, unfinished turns and transcripts containing Calendar tool activity are excluded from automatic review.
+A durable job started in private chat can be reviewed once its final result is saved, even below the chat tool threshold. If a job paused for approval, the review can use evidence from before and after the pause. Group chats, unfinished turns, and transcripts containing Calendar tool activity are excluded from automatic review.
+
+- **Hob:** Open **Review learned proposals** when it appears above chat or in **Inbox → Needs you**. The review queue is also available from Settings.
+- **Telegram:** Send `/learned` in a private chat. When notices are enabled for your account, a later reply can include a **Review pending skills** button.
+
+A draft needs your approval before use in `propose` mode. `auto` uses the automatic activation rules; `off` (the default when unset) disables self-learning. Reviewing a draft requires the `learned` permission shown below.
 
 Set `review_skill_tool_iterations` to a negative value to turn off tool-triggered chat reviews and completed-job reviews. Set `review_memory_turn_interval` to a negative value to turn off periodic conversation reviews. Use `mode = "off"` to disable both.
 

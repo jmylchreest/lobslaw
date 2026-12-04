@@ -16381,9 +16381,11 @@ type QueryConsoleRequest struct {
 	//	*QueryConsoleRequest_LearnedReviews
 	//	*QueryConsoleRequest_LearnedReview
 	//	*QueryConsoleRequest_NotificationCandidates
-	Query         isQueryConsoleRequest_Query `protobuf_oneof:"query"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Query isQueryConsoleRequest_Query `protobuf_oneof:"query"`
+	// For learned_reviews, omit bodies and reference files for notification polling.
+	LearnedReviewsSummary bool `protobuf:"varint,22,opt,name=learned_reviews_summary,json=learnedReviewsSummary,proto3" json:"learned_reviews_summary,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *QueryConsoleRequest) Reset() {
@@ -16608,6 +16610,13 @@ func (x *QueryConsoleRequest) GetNotificationCandidates() *ConsoleNotificationQu
 		}
 	}
 	return nil
+}
+
+func (x *QueryConsoleRequest) GetLearnedReviewsSummary() bool {
+	if x != nil {
+		return x.LearnedReviewsSummary
+	}
+	return false
 }
 
 type isQueryConsoleRequest_Query interface {
@@ -24495,7 +24504,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x06status\x18\x03 \x01(\tR\x06status\"6\n" +
 	"\x12ConsoleInboxTarget\x12\x10\n" +
 	"\x03bot\x18\x01 \x01(\tR\x03bot\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"\xf7\t\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\xaf\n" +
+	"\n" +
 	"\x13QueryConsoleRequest\x127\n" +
 	"\bidentity\x18\x01 \x01(\v2\x1b.lobslaw.v1.ConsoleIdentityR\bidentity\x12>\n" +
 	"\fcapabilities\x18\x02 \x01(\v2\x18.lobslaw.v1.ConsoleEmptyH\x00R\fcapabilities\x120\n" +
@@ -24522,7 +24532,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\rtask_approval\x18\x12 \x01(\v2\".lobslaw.v1.GetTaskApprovalRequestH\x00R\ftaskApproval\x12C\n" +
 	"\x0flearned_reviews\x18\x13 \x01(\v2\x18.lobslaw.v1.ConsoleEmptyH\x00R\x0elearnedReviews\x12B\n" +
 	"\x0elearned_review\x18\x14 \x01(\v2\x19.lobslaw.v1.ConsoleTargetH\x00R\rlearnedReview\x12_\n" +
-	"\x17notification_candidates\x18\x15 \x01(\v2$.lobslaw.v1.ConsoleNotificationQueryH\x00R\x16notificationCandidatesB\a\n" +
+	"\x17notification_candidates\x18\x15 \x01(\v2$.lobslaw.v1.ConsoleNotificationQueryH\x00R\x16notificationCandidates\x126\n" +
+	"\x17learned_reviews_summary\x18\x16 \x01(\bR\x15learnedReviewsSummaryB\a\n" +
 	"\x05query\"\xa9\x01\n" +
 	"\x11ConsoleCapability\x12\x1c\n" +
 	"\tsupported\x18\x05 \x01(\bR\tsupported\x12\x18\n" +

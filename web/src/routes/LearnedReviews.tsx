@@ -6,18 +6,32 @@ import { Err, Spinner, useLoad } from "../components/ui";
 const reviewPollMS = 15000;
 const reviewChangedEvent = "lobslaw:learned-reviewed";
 
-// The notification uses the policy-filtered review service, not an unscoped
-// store count. Its link remains available when discovery is unavailable.
-export function LearnedReviewNotice() {
-  const { data, error, reload } = useLoad(api.learnedReviews);
+export function useLearnedReviewNotice(user?: string) {
+  const { data, error, reload } = useLoad(async () => ({
+    user,
+    count: user === "" ? 0 : await api.learnedReviewCount(),
+  }), [user]);
   useEffect(() => {
-    const refresh = () => { reload(); };
+    if (user === "") return;
+    const refresh = () => { if (!document.hidden) void reload(); };
     const timer = setInterval(refresh, reviewPollMS);
     window.addEventListener(reviewChangedEvent, refresh);
-    return () => { clearInterval(timer); window.removeEventListener(reviewChangedEvent, refresh); };
-  }, [reload]);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener(reviewChangedEvent, refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [reload, user]);
+  const count = !error && data && data.user === user ? data.count : 0;
+  return { count, error };
+}
+
+// The link remains available when discovery is unavailable.
+export function LearnedReviewNotice() {
+  const { count, error } = useLearnedReviewNotice();
   return <NavLink to="/learned" title={error ? "Review service unavailable or access denied" : undefined}>
-    Learned proposals{!error && !!data?.length && <span role="status"> · {data.length} awaiting review</span>}
+    Learned proposals{count > 0 && <span role="status"> · {count} awaiting review</span>}
   </NavLink>;
 }
 

@@ -64,6 +64,19 @@ func TestConsoleLearnedReviewTypedTransportUsesHumanService(t *testing.T) {
 			if err != nil || len(list.GetLearnedReviews().GetReviews()) != 1 {
 				t.Fatalf("owner list: %v %v", list, err)
 			}
+			if list.GetLearnedReviews().GetReviews()[0].GetBody() != proposal.GetBody() {
+				t.Fatal("ordinary list no longer returns full proposal content")
+			}
+			query.LearnedReviewsSummary = true
+			list, err = client.QueryConsole(t.Context(), query)
+			if err != nil || len(list.GetLearnedReviews().GetReviews()) != 1 {
+				t.Fatalf("owner summary: %v %v", list, err)
+			}
+			summary := list.GetLearnedReviews().GetReviews()[0]
+			if summary.GetId() != proposal.Id || summary.GetBody() != "" || len(summary.GetFiles()) != 0 {
+				t.Fatalf("summary returned full proposal content: %v", summary)
+			}
+			query.LearnedReviewsSummary = false
 			query.Query = &pb.QueryConsoleRequest_LearnedReview{LearnedReview: &pb.ConsoleTarget{Id: proposal.Id}}
 			view, err := client.QueryConsole(t.Context(), query)
 			if err != nil {

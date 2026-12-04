@@ -19,11 +19,8 @@ const (
 	// whether anything about this turn is worth keeping.
 	//
 	// Explicit rather than "just use main", because the choice
-	// determines how the conversation is replayed. On the main model
-	// the fork reads a warm prefix cache and a full replay is mostly
-	// cache reads; a different model cannot reuse that cache, so a
-	// full replay would cold-write the whole transcript. The role is
-	// what makes that derivable rather than guessed.
+	// determines how the conversation is replayed: full text on the
+	// default model, shorter excerpts for a separate review model.
 	RoleReview Role = "review"
 
 	// RoleCommandRisk is the model asked what a shell command does when
@@ -138,14 +135,8 @@ func NewRoleMapWithLabels(main LLMProvider, explicit map[Role]LLMProvider,
 	return rm, nil
 }
 
-// IsMain reports whether the provider resolved for a role is the same
-// one the turn itself used.
-//
-// This is the whole replay policy: same model means a warm prefix
-// cache and a full replay that is mostly cache reads; a different
-// model cannot reuse that cache, so replaying the full transcript
-// would cold-write all of it and a compact digest is the only
-// affordable option.
+// IsMain reports whether the role resolves to the configured default
+// provider. An individual turn can still route elsewhere.
 func (rm *RoleMap) IsMain(role Role) bool {
 	return rm.For(role) == rm.main
 }
@@ -195,8 +186,6 @@ func (rm *RoleMap) resolve(role Role) Role {
 	}
 	switch role {
 	case RolePreflight, RoleSummariser, RoleReview:
-		// Review falls back to main, which is also the cheap case:
-		// same model, warm cache, full replay.
 		return RoleMain
 	default:
 		return RoleMain

@@ -148,50 +148,67 @@ func TestAForkCannotSpawnAFork(t *testing.T) {
 
 // --- the asymmetric triggers ---------------------------------------
 
-// A skill answers "was there enough work here", which is a property of
-// one turn.
-func TestSkillsTriggerOnToolVolumeInOneTurn(t *testing.T) {
+func TestSkillsTriggerOnAccumulatedToolWork(t *testing.T) {
 	t.Parallel()
 	f, _, _ := newFork(t, ReviewConfig{SkillToolIterations: 10, MemoryTurnInterval: -1})
 
-	if f.shouldReview(aTurn(), 9).skills {
-		t.Error("9 tool calls triggered a skill review")
+	for _, channel := range []string{"telegram", "bot"} {
+		req := aTurn()
+		req.Channel = channel
+		if channel == "bot" {
+			req.BotID = "bracken"
+		}
+		if f.shouldReview(req, 4).skills {
+			t.Fatal("a short turn triggered a skill review")
+		}
+		other := req
+		other.Claims = &types.Claims{UserID: "bob"}
+		if channel == "bot" {
+			other.BotID = "fern"
+		}
+		if f.shouldReview(other, 6).skills {
+			t.Fatal("another user inherited the accumulated tool calls")
+		}
+		if !f.shouldReview(req, 6).skills {
+			t.Fatal("tool work from two turns did not trigger a review")
+		}
+		if f.shouldReview(req, 1).skills {
+			t.Fatal("the review did not reset the accumulated tool calls")
+		}
+		f.conversations[reviewConversation{ownerOf(req), req.Channel, req.ChannelID}] = reviewCadence{toolCalls: 9, lastSeen: time.Now().Add(-reviewConversationIdle)}
+		if f.shouldReview(req, 1).skills {
+			t.Fatal("expired tool work triggered a skill review")
+		}
 	}
-	if !f.shouldReview(aTurn(), 10).skills {
-		t.Error("10 tool calls did not trigger a skill review")
-	}
-	// And one enormous turn is enough on its own — it does not have to
-	// wait for a turn count.
-	if !f.shouldReview(aTurn(), 40).skills {
-		t.Error("40 tool calls did not trigger immediately")
+	req := aTurn()
+	req.SharedConversation = true
+	if f.shouldReview(req, 40).any() {
+		t.Fatal("shared tool work triggered a skill review")
 	}
 }
 
-// Memory answers "have we learned who this person is", which only
-// accumulates across turns. Forty turns of chat produce no procedure;
-// one enormous turn teaches nothing about the user.
-func TestMemoryTriggersOnTurnCountNotToolVolume(t *testing.T) {
+func TestPeriodicReviewTriggersOnTurnCountNotToolVolume(t *testing.T) {
 	t.Parallel()
 	f, _, _ := newFork(t, ReviewConfig{SkillToolIterations: -1, MemoryTurnInterval: 3})
 
 	// A single huge turn is not a pattern.
-	if f.shouldReview(aTurn(), 100).memory {
-		t.Error("one turn with 100 tool calls triggered a memory review")
+	if f.shouldReview(aTurn(), 100).any() {
+		t.Error("one turn with 100 tool calls triggered a periodic review")
 	}
 	// Two more chatty turns reach the interval.
 	f.shouldReview(aTurn(), 0)
-	if !f.shouldReview(aTurn(), 0).memory {
-		t.Error("the memory interval never fired")
+	if !f.shouldReview(aTurn(), 0).conversation {
+		t.Error("the conversation interval never fired")
 	}
 	// And it resets, rather than firing on every turn after.
-	if f.shouldReview(aTurn(), 0).memory {
-		t.Error("the memory counter did not reset")
+	if f.shouldReview(aTurn(), 0).any() {
+		t.Error("the conversation counter did not reset")
 	}
 }
 
 // Conversations count separately: a busy chat must not trigger a
 // review of a quiet one.
-func TestMemoryCountIsPerConversation(t *testing.T) {
+func TestTurnCountIsPerConversation(t *testing.T) {
 	t.Parallel()
 	f, _, _ := newFork(t, ReviewConfig{SkillToolIterations: -1, MemoryTurnInterval: 2})
 
@@ -200,10 +217,10 @@ func TestMemoryCountIsPerConversation(t *testing.T) {
 	quiet.ChannelID = "-200"
 
 	f.shouldReview(busy, 0)
-	if f.shouldReview(quiet, 0).memory {
+	if f.shouldReview(quiet, 0).any() {
 		t.Error("a different conversation inherited the first one's count")
 	}
-	if !f.shouldReview(busy, 0).memory {
+	if !f.shouldReview(busy, 0).conversation {
 		t.Error("the busy conversation did not reach its interval")
 	}
 }
@@ -213,8 +230,8 @@ func TestHobConversationReviewsCorrectionsWithoutPersonalMemory(t *testing.T) {
 	f, _, provider := newFork(t, ReviewConfig{SkillToolIterations: -1, MemoryTurnInterval: 2})
 	req := aTurn()
 	req.Channel, req.ChannelID, req.BotID = "bot", "researcher", "researcher"
-	f.Consider(t.Context(), req, []Message{{Role: "user", Content: "Prepare a briefing."}}, defaultSkillToolIterations)
-	f.Consider(t.Context(), req, []Message{{Role: "user", Content: "In every briefing, give links before the commentary."}}, 0)
+	f.considerChat(t.Context(), req, []Message{{Role: "user", Content: "Prepare a briefing."}}, "Here's the briefing.", defaultSkillToolIterations)
+	f.considerChat(t.Context(), req, []Message{{Role: "user", Content: "In every briefing, give links before the commentary."}}, "I'll put links first.", 0)
 	stopTestReview(t, f)
 	seen := provider.seen()
 	if len(seen) != 1 || !strings.Contains(seen[0].Messages[0].Content, "not personal memory") || !strings.Contains(seen[0].Messages[1].Content, "links before the commentary") {
@@ -222,7 +239,7 @@ func TestHobConversationReviewsCorrectionsWithoutPersonalMemory(t *testing.T) {
 	}
 }
 
-func TestPrivateTelegramReviewDoesNotLearnFromGroupsOrRoutineTurns(t *testing.T) {
+func TestPrivateChatReviewDoesNotLearnFromGroupsRoutineOrAnonymousTurns(t *testing.T) {
 	t.Parallel()
 	f, _, provider := newFork(t, ReviewConfig{SkillToolIterations: 1, MemoryTurnInterval: -1})
 	group := aTurn()
@@ -231,13 +248,55 @@ func TestPrivateTelegramReviewDoesNotLearnFromGroupsOrRoutineTurns(t *testing.T)
 	routine.BotID, routine.Channel, routine.ChannelID = "researcher", "", ""
 	private := aTurn()
 	private.ChannelID = "123"
-	for _, req := range []ProcessMessageRequest{group, routine, private} {
-		f.Consider(t.Context(), req, []Message{{Role: "user", Content: req.ChannelID}}, 1)
+	anon := aTurn()
+	anon.Channel = "rest"
+	anon.Claims = &types.Claims{UserID: "anon"}
+	for _, req := range []ProcessMessageRequest{group, routine, anon, private} {
+		f.considerChat(t.Context(), req, []Message{{Role: "user", Content: req.ChannelID}}, "Done.", 1)
 	}
 	stopTestReview(t, f)
 	seen := provider.seen()
 	if len(seen) != 1 || !strings.Contains(seen[0].Messages[1].Content, "123") {
 		t.Fatalf("expected only the private Telegram review, got %v", seen)
+	}
+}
+
+func TestFinishedChatReviewsWorkAcrossTurns(t *testing.T) {
+	t.Parallel()
+	fork, store, reviewer := newFork(t, ReviewConfig{SkillToolIterations: 2, MemoryTurnInterval: -1})
+	reviewer.reply = decisionJSON(t, reviewDecision{Action: "new", Name: "check-records", Body: "Check both records and compare the results.", Distinct: true})
+	env := newAgentEnv(t,
+		MockResponse{ToolCalls: []ToolCall{{ID: "first", Name: "echo", Arguments: `{"msg":"first record"}`}}},
+		MockResponse{Content: "I checked the first record."},
+		MockResponse{ToolCalls: []ToolCall{{ID: "second", Name: "echo", Arguments: `{"msg":"second record"}`}}},
+		MockResponse{Content: "I checked the second record too."},
+	)
+	registerEchoTool(t, env)
+	env.agent.SetReview(fork)
+
+	req := aTurn()
+	req.Claims.Scope = "*"
+	req.Message = "Check the first record."
+	req.Budget = mkBudget(t, BudgetCaps{})
+	first, err := env.agent.RunToolCallLoop(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.TurnID = "t2"
+	req.Message = "Check the second record with the same method."
+	req.ConversationHistory = first.Messages[first.TurnStartIndex:]
+	req.Budget = mkBudget(t, BudgetCaps{})
+	if _, err := env.agent.RunToolCallLoop(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	stopTestReview(t, fork)
+	seen := reviewer.seen()
+	if len(seen) != 1 || !strings.Contains(seen[0].Messages[1].Content, "I checked the first record.") ||
+		!strings.Contains(seen[0].Messages[1].Content, "I checked the second record too.") {
+		t.Fatalf("expected one review with both completed turns: %v", seen)
+	}
+	if proposals := store.calls(); len(proposals) != 1 || proposals[0].TurnID != req.TurnID || proposals[0].Owner != "user:alice" {
+		t.Fatalf("expected one proposal attributed to the second turn: %v", proposals)
 	}
 }
 
@@ -443,25 +502,42 @@ func TestThePromptCarriesTheAntiSprawlRules(t *testing.T) {
 	}
 }
 
-// A turn that qualified only on tool volume must not be asked to
-// speculate about who the user is from one exchange.
 func TestThePromptNamesWhatTriggeredIt(t *testing.T) {
 	t.Parallel()
 	skills := reviewPrompt(reviewAxes{skills: true}, nil)
-	if !strings.Contains(skills, "do not speculate about the user") {
-		t.Errorf("a skills-only review invites speculation about the user:\n%s", skills)
+	if !strings.Contains(skills, "tool-work threshold") {
+		t.Errorf("skills review did not explain its trigger:\n%s", skills)
 	}
-	memory := reviewPrompt(reviewAxes{memory: true}, nil)
-	if !strings.Contains(memory, "a single exchange is not a pattern") {
-		t.Errorf("a memory review does not warn against over-reading:\n%s", memory)
+	conversation := reviewPrompt(reviewAxes{conversation: true}, nil)
+	if !strings.Contains(conversation, "reusable workflows or corrections") {
+		t.Errorf("periodic review does not look for procedural corrections:\n%s", conversation)
+	}
+}
+
+func TestReviewDoesNotSendTranscriptsBelowTheTrustFloor(t *testing.T) {
+	t.Parallel()
+	floor := types.TrustPrivate
+	f, _, provider := newFork(t, ReviewConfig{ProviderTier: types.TrustPublic, TrustFloor: func() types.TrustTier { return floor }})
+	messages := []Message{{Role: "user", Content: "private conversation"}}
+	for _, axes := range []reviewAxes{{skills: true}, {completedJob: true}} {
+		if err := f.run(t.Context(), chatReviewSource(aTurn()), messages, axes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(provider.seen()) != 0 {
+		t.Fatal("a review sent the transcript below its trust floor")
+	}
+	floor = types.TrustPublic
+	if err := f.run(t.Context(), chatReviewSource(aTurn()), messages, reviewAxes{conversation: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.seen()) != 1 {
+		t.Fatal("a provider meeting the live trust floor did not receive the review")
 	}
 }
 
 // --- replay mode ---------------------------------------------------
 
-// Same model means a warm prefix cache, so the full transcript is
-// mostly cache reads. A different model cannot reuse it, so replaying
-// everything would cold-write the lot.
 func TestReplayIsFullOnTheMainModelAndDigestedOtherwise(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("x", digestMessageChars*2)
@@ -539,7 +615,7 @@ func TestIsMainReportsTheRouting(t *testing.T) {
 
 // --- fire-and-forget -----------------------------------------------
 
-// Consider must not block: the reply has gone out and nothing waits on
+// The chat review must not block: nothing waits on
 // the fork.
 func TestConsiderDoesNotBlock(t *testing.T) {
 	t.Parallel()
@@ -548,13 +624,13 @@ func TestConsiderDoesNotBlock(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		f.Consider(context.Background(), aTurn(), nil, 5)
+		f.considerChat(context.Background(), aTurn(), nil, "Done.", 5)
 		close(done)
 	}()
 	select {
 	case <-done:
 	case <-time.After(time.Second):
-		t.Fatal("Consider blocked the caller")
+		t.Fatal("review blocked the caller")
 	}
 }
 
@@ -563,7 +639,7 @@ func TestConsiderDoesNotBlock(t *testing.T) {
 func TestNilForkIsInert(t *testing.T) {
 	t.Parallel()
 	var f *ReviewFork
-	f.Consider(context.Background(), aTurn(), nil, 100)
+	f.considerChat(context.Background(), aTurn(), nil, "Done.", 100)
 	if f.shouldReview(aTurn(), 100).any() {
 		t.Error("a nil fork reported that a review should run")
 	}

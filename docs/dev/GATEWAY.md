@@ -147,8 +147,9 @@ policy and explicit authorship/ownership on every call. A human may review their
 own records and proposals authored by their own live bots; an operator role does
 not grant cross-owner review.
 
-The inspection response includes full current and pending content, reference
-files, rationale, source turns, revision and digest. Decisions carry only the
+The list accepts `?summary=1` to omit instruction bodies and reference files
+when polling for notices. The inspection response includes full current and pending content, reference files,
+rationale, source turns, revision and digest. Decisions carry only the
 inspected revision/digest and explicit approve/reject choice; identity never
 comes from the body. This API uses generated protobuf JSON names and decimal
 string revisions like task approvals. Digest/revision conflicts return 409 and
@@ -156,9 +157,11 @@ require fresh inspection. The response preserves the review service's actual
 activation result, including pending materialisation and activation failures.
 Approving a task is not approval to activate a learned skill.
 
-The console's Learned proposals link polls this policy-filtered list and displays
-the awaiting-review count in both team and single-assistant layouts. It remains
-reachable if the review service is unavailable. Configured outbound notices also
+The console polls this policy-filtered list for the awaiting-review count.
+Hob shows pending drafts above chat and in Inbox under **Needs you**; they
+are separate from task approvals and are available to the signed-in user
+regardless of the selected workshop. The review page remains reachable from
+Settings if the review service is unavailable. Configured outbound notices also
 name the console review page; compute-only console backends receive the notice
 service as well as the learned-review service.
 

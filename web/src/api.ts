@@ -196,6 +196,7 @@ export const api = {
   subscribePush: (subscription: PushSubscriptionJSON) => request<{ binding_id: string; expires_at: string; user_id: string }>("/v1/push", { method: "POST", body: JSON.stringify({ ...subscription, protocol_version: 1 }) }),
   unsubscribePush: (endpoint: string) => request("/v1/push", { method: "DELETE", body: JSON.stringify({ endpoint }) }),
   learnedReviews: () => request<{ reviews?: LearnedReview[] }>("/v1/learned-reviews").then((r) => r.reviews ?? []),
+  learnedReviewCount: () => request<{ reviews?: unknown[] }>("/v1/learned-reviews?summary=1").then((r) => r.reviews?.length ?? 0),
   learnedReview: (id: string) => request<LearnedReview>(`/v1/learned-reviews/${encodeURIComponent(id)}`),
   decideLearnedReview: (review: LearnedReview, approve: boolean) =>
     request<{ message: string }>(`/v1/learned-reviews/${encodeURIComponent(review.id)}/decide`, {

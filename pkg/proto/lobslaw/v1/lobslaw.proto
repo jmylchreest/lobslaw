@@ -2765,6 +2765,8 @@ message QueryConsoleRequest {
     ConsoleTarget learned_review = 20;
     ConsoleNotificationQuery notification_candidates = 21;
   }
+  // For learned_reviews, omit bodies and reference files for notification polling.
+  bool learned_reviews_summary = 22;
 }
 message ConsoleCapability {
   bool supported = 5;

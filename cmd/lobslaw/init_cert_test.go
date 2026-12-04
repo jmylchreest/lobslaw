@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/mtls"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // The node certificate `lobslaw init` writes has to carry the loopback
@@ -19,14 +21,13 @@ func TestRunInitCertNamesLoopback(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	ans := initAnswers{
-		Dir:              dir,
-		ProviderLabel:    "openrouter",
-		ProviderEndpoint: "https://openrouter.ai/api/v1/chat/completions",
-		ProviderModel:    "anthropic/claude-sonnet-4",
-		ProviderAPIKey:   "test-key",
-		SoulName:         "assistant",
+		Dir: dir, SoulName: "assistant",
+		Providers: []config.ProviderConfig{{
+			Label: "openrouter", Endpoint: "https://openrouter.ai/api/v1/chat/completions",
+			Model: "anthropic/claude-sonnet-4", APIKeyRef: "env:OPENROUTER_API_KEY", TrustTier: types.TrustPublic,
+		}},
 	}
-	if err := runInit(ans); err != nil {
+	if err := runInit(ans, false); err != nil {
 		t.Fatalf("runInit: %v", err)
 	}
 
