@@ -97,7 +97,14 @@ imports. Below 4,
 registered and seeded in policy, and an `agent:watch` commitment re-arms without
 writing state until the contract activates. Contract-3 format metadata and
 snapshot bytes are preserved while 4 is inactive. Contracts advance linearly,
-1 → 2 → 3 → 4.
+1 → 2 → 3 → 4 → 5.
+
+Contract 5 (`lobslaw-data-v5-bot-capacity`) enables the Raft-side ten-hob
+workshop limit. Older binaries ignore `LogEntry.bot_group_limit`, so bot
+writes omit the field until 5 is active, and the proposal gate refuses
+entries that set it prematurely. Activate contract 5 with the manual
+prepare/finalize flow after upgrading every member. The catalogue still
+shows the workshop limit during rollout.
 
 ## Validation
 

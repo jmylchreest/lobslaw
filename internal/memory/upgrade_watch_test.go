@@ -162,7 +162,7 @@ func TestWatchContractDormantSnapshotStaysContract3(t *testing.T) {
 	if after := bucketNames(t, s); !slices.Equal(before, after) {
 		t.Errorf("activating contract 4 changed buckets %v → %v; watch state lives on the commitment", before, after)
 	}
-	if got := storeFormat(t, s); got.Version != 4 || got.Protocol != dataformat.ClusterProtocol {
+	if got := storeFormat(t, s); got.Version != 4 || got.Protocol != dataformat.WatchStateProtocol {
 		t.Fatalf("activated store records %+v", got)
 	}
 }

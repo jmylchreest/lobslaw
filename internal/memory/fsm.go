@@ -737,6 +737,9 @@ func (f *FSM) applyClaim(entry *lobslawv1.LogEntry) error {
 	if err := f.checkBotWrite(bucket, entry.Id, newPayload); err != nil {
 		return err
 	}
+	if err := f.checkBotGroupCapacity(entry); err != nil {
+		return err
+	}
 	if err := f.checkInboxCapacity(entry); err != nil {
 		return err
 	}

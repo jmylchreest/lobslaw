@@ -149,6 +149,23 @@
 .hb-byline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--hb-muted); font-size: 12px; }
 .hb-byline a,.hb-related,.hb-page>a,.hb-card a:not(.hb-btn) { text-decoration: underline; text-underline-offset: 3px; color: var(--hb-moss); }
 .hb-portrait { display: block; flex: none; object-fit: contain; border-radius: 50%; background: var(--hb-deep); }
+.hb-catalog { display: grid; gap: 16px; max-width: 1040px; }
+.hb-catalog-heading,.hb-catalog-custom { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.hb-catalog h2 { font: 550 23px/1.2 var(--hb-display); margin: 0; }
+.hb-catalog-heading span,.hb-catalog small { color: var(--hb-muted); }
+.hb-catalog-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,340px),1fr)); gap: 12px; }
+.hb-catalog-card { display: grid; grid-template-rows: auto 1fr auto auto auto; gap: 11px; border: 1px solid var(--hb-rule); border-radius: 15px; padding: 16px; background: var(--hb-card); }
+.hb-catalog-identity { display: flex; gap: 10px; align-items: center; }
+.hb-catalog-identity h3 { font: 600 21px/1.2 var(--hb-display); margin: 0 0 3px; }
+.hb-catalog p { margin: 0; color: var(--hb-muted); font-size: 13px; }
+.hb-catalog-card strong { font-size: 12px; color: var(--hb-moss); }
+.hb-catalog-card ul { display: flex; flex-wrap: wrap; gap: 5px; list-style: none; margin: 4px 0 0; padding: 0; }
+.hb-catalog-card li { border-radius: 20px; padding: 2px 7px; background: var(--hb-moss-light); color: var(--hb-moss); font-size: 11px; }
+.hb-catalog-task { border-top: 1px solid var(--hb-soft-rule); padding-top: 7px; }
+.hb-catalog-card > button { justify-self: start; }
+.hb-catalog-custom { padding: 14px; border: 1px dashed var(--hb-rule); border-radius: 12px; background: var(--hb-ground); }
+.hb-catalog-custom p { margin-top: 4px; }
+.hb-catalog-back { margin-bottom: 14px; }
 .hb-portrait.working { animation: hb-float 1s ease-in-out 2; }
 .hb-portrait.delivered { animation: hb-float 2s ease-in-out 1; }
 @keyframes hb-float { 50% {transform:translateY(-2px)} }

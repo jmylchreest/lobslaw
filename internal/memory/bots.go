@@ -153,10 +153,19 @@ func (s *BotService) Put(ctx context.Context, rec *lobslawv1.BotRecord, expected
 
 	rec.UpdatedAt = timestamppb.Now()
 	rec.Revision = expectedRevision + 1
+	state, err := s.store.ContractState()
+	if err != nil {
+		return nil, err
+	}
+	var groupLimit uint32
+	if state.Active >= contractBotCapacity && rec.GetGroupId() != "" {
+		groupLimit = 10
+	}
 	data, err := proto.Marshal(&lobslawv1.LogEntry{
 		Op:               lobslawv1.LogOp_LOG_OP_CLAIM,
 		Id:               rec.GetId(),
 		ExpectedRevision: &expectedRevision,
+		BotGroupLimit:    groupLimit,
 		Payload:          &lobslawv1.LogEntry_Bot{Bot: rec},
 	})
 	if err != nil {
