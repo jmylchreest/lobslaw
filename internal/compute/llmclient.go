@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -226,8 +227,9 @@ func (c *LLMClient) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, e
 	// same server tool twice; we just concat.
 	if watch.Probing(ctx) {
 		req.ServerTools = nil
-	} else if len(c.serverTools) > 0 {
-		req.ServerTools = append(req.ServerTools, c.serverTools...)
+	} else {
+		req.ServerTools = append(slices.Clone(req.ServerTools), c.serverTools...)
+		req.ServerTools = slices.DeleteFunc(req.ServerTools, func(t ServerTool) bool { return !taskToolAllowed(ctx, t.Type) })
 	}
 
 	body, err := json.Marshal(toOpenAIRequest(req, c.model))

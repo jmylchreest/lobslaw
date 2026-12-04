@@ -12,6 +12,19 @@ import (
 
 type skillAccessKey struct{}
 
+type taskToolAccessKey struct{}
+
+func (a *Agent) withTaskToolAccess(ctx context.Context, req ProcessMessageRequest) context.Context {
+	return context.WithValue(ctx, taskToolAccessKey{}, func(name string) bool { return a.taskToolRestriction(ctx, req, name) == "" })
+}
+
+func taskToolAllowed(ctx context.Context, name string) bool {
+	if check, ok := ctx.Value(taskToolAccessKey{}).(func(string) bool); ok {
+		return check(name)
+	}
+	return true
+}
+
 const retiredConsoleCodeTool string = "console_code"
 
 // SkillAccessAllowed is checked by skill_view after hook parameter rewriting.

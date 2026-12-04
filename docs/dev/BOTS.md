@@ -193,7 +193,7 @@ flowchart LR
   BotP --> Policy[policy engine]
 ```
 
-The tools list filters the advertised registry and is checked again before builtin or skill invocation, including pending calls on resume. Policy remains an additional authorization gate. Empty tools means the node default set, not "no tools". A named bot without a configured resolver fails closed instead of running as a generic agent.
+The tools list filters the advertised registry and is checked again before builtin or skill invocation, including pending calls on resume. The same restriction filters provider-side server tools on every request, including resumed turns and backup providers: a nonempty list must explicitly name each permitted server tool by its configured `type` (for example `openrouter:web_search`). Watch probes withhold all server tools. Policy remains an additional authorization gate. Empty tools means the node default set, not "no tools". A named bot without a configured resolver fails closed instead of running as a generic agent.
 
 ---
 
