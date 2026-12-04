@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
@@ -405,5 +406,47 @@ func TestGetPlanEmptyStore(t *testing.T) {
 	}
 	if len(resp.Commitments) != 0 || len(resp.ScheduledTasks) != 0 {
 		t.Errorf("empty store should produce empty plan; got %+v", resp)
+	}
+}
+
+func TestAddCommitmentCapturesSharedIdentity(t *testing.T) {
+	t.Parallel()
+	svc, _, store := newHarness(t)
+	for _, test := range []struct {
+		name     string
+		caller   *turn.Identity
+		supplied string
+		want     string
+	}{
+		{"shared", &turn.Identity{Shared: true}, "false", "true"},
+		{"shared without params", &turn.Identity{Shared: true}, "", "true"},
+		{"private", &turn.Identity{}, "true", ""},
+		{"no identity", nil, "true", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := t.Context()
+			if test.caller != nil {
+				ctx = turn.WithIdentity(ctx, *test.caller)
+			}
+			c := &lobslawv1.AgentCommitment{DueAt: timestamppb.New(time.Now().Add(time.Hour))}
+			if test.supplied != "" {
+				c.Params = map[string]string{"shared": test.supplied}
+			}
+			resp, err := svc.AddCommitment(ctx, &lobslawv1.AddCommitmentRequest{Commitment: c})
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := store.Get(memory.BucketCommitments, resp.Id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stored lobslawv1.AgentCommitment
+			if err := proto.Unmarshal(raw, &stored); err != nil {
+				t.Fatal(err)
+			}
+			if stored.Params["shared"] != test.want || c.Params["shared"] != test.supplied {
+				t.Fatalf("stored shared=%q, input shared=%q; want %q and %q", stored.Params["shared"], c.Params["shared"], test.want, test.supplied)
+			}
+		})
 	}
 }

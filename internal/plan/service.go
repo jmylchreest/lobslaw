@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/internal/watch"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
@@ -106,6 +107,14 @@ func (s *Service) AddCommitment(ctx context.Context, req *lobslawv1.AddCommitmen
 		return nil, status.Error(codes.InvalidArgument, "commitment is required")
 	}
 	c := proto.Clone(req.Commitment).(*lobslawv1.AgentCommitment)
+	// Shared context belongs to the caller, never the submitted params.
+	delete(c.Params, "shared")
+	if caller, ok := turn.IdentityFrom(ctx); ok && caller.Shared {
+		if c.Params == nil {
+			c.Params = make(map[string]string)
+		}
+		c.Params["shared"] = "true"
+	}
 	if c.Id == "" {
 		id, err := randomID()
 		if err != nil {

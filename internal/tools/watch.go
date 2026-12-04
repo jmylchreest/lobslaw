@@ -147,6 +147,9 @@ func newWatchCreateHandler(cfg WatchConfig) compute.BuiltinFunc {
 			return nil, 1, fmt.Errorf("watch_create: %w (%w)", watch.ErrUnreachable, err)
 		}
 		params := map[string]string{watch.ParamPrompt: prompt}
+		if identity.Shared {
+			params["shared"] = "true"
+		}
 		if identity.Channel != "" {
 			params[watch.ParamChannel] = identity.Channel
 		}
