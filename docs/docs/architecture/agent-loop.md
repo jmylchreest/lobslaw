@@ -17,7 +17,7 @@ How a single turn runs from message arrival to reply.
 ┌──────────────────────────────────────────────────────────────┐
 │  2. Auth + claims resolution                                 │
 │     - Gateway-specific (Telegram chat_id lookup,             │
-│       JWT validation, webhook HMAC)                          │
+│       JWT validation, webhook Bearer token)                  │
 │     - Output: Claims{scope, user_id, subject}                │
 └──────────────────────────────────────────────────────────────┘
                             │
