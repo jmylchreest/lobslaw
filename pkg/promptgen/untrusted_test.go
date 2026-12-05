@@ -80,6 +80,24 @@ func TestEscapingIsCaseInsensitive(t *testing.T) {
 	}
 }
 
+// Some characters change UTF-8 length when lowercased: İ grows and Ⱥ shrinks. Matching on a
+// lowered copy put the escape in the wrong place, or past the end of the string.
+func TestEscapingSurvivesUnicodeThatChangesLength(t *testing.T) {
+	t.Parallel()
+	for _, prefix := range []string{strings.Repeat("İ", 30), "ȺȺ", "ẞ", "Ω"} {
+		for _, d := range Delimiters() {
+			content := prefix + strings.ToUpper(d[:2]) + d[2:] + ">" + prefix
+			got := NeutraliseDelimiters(content)
+			if strings.Contains(strings.ToLower(got), d) {
+				t.Errorf("%q survived after %q: %q", d, prefix, got)
+			}
+			if !strings.HasPrefix(got, prefix) || !strings.HasSuffix(got, ">"+prefix) {
+				t.Errorf("%q: surrounding content changed: %q", d, got)
+			}
+		}
+	}
+}
+
 // An UNKNOWN trust level falls through to untrusted, and must be
 // escaped on that path too — it is the path taken by a caller who got
 // the level wrong, which is exactly when the guarantee matters.
