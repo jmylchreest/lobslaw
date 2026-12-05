@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 )
@@ -119,29 +118,9 @@ func (d *OpenAIImageDriver) Generate(ctx context.Context, req ImageRequest) (*Ar
 		return nil, Permanent(fmt.Errorf("image: apply credential: %w", err))
 	}
 
-	resp, err := d.client.Do(httpReq)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, Permanent(fmt.Errorf("image: %w", ctx.Err()))
-		}
-		return nil, Transient(fmt.Errorf("image: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	raw, readErr := io.ReadAll(resp.Body)
-	if readErr != nil {
-		return nil, Transient(fmt.Errorf("image: read: %w", readErr))
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, &DriverError{
-			Class: ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("image: HTTP %d: %s", resp.StatusCode, TruncateBodyFor(raw, DiagnosticExcerptMaxBytes)),
-		}
-	}
-
 	var out imageWireResponse
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, Permanent(fmt.Errorf("image: malformed response: %w", err))
+	if err := DoJSON(d.client, httpReq, &out, ProviderHTTPOptions{Operation: "image", MaxBytes: MaxProviderMediaBytes}); err != nil {
+		return nil, err
 	}
 	if len(out.Data) == 0 {
 		return nil, Transient(fmt.Errorf("image: provider returned no images"))

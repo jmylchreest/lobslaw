@@ -2,10 +2,8 @@ package compute
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -134,30 +132,9 @@ func (d *kagiSearchDriver) Search(ctx context.Context, req SearchRequest) ([]Sea
 		return nil, Permanent(fmt.Errorf("kagi search: apply credential: %w", err))
 	}
 
-	resp, err := d.client.Do(httpReq)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, Permanent(fmt.Errorf("kagi search: %w", ctx.Err()))
-		}
-		return nil, Transient(fmt.Errorf("kagi search: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, readErr := io.ReadAll(resp.Body)
-	if readErr != nil {
-		return nil, Transient(fmt.Errorf("kagi search: read: %w", readErr))
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, &DriverError{
-			Class: ClassifyHTTPStatus(resp.StatusCode, string(body)),
-			Err: fmt.Errorf("kagi search: HTTP %d: %s",
-				resp.StatusCode, TruncateBodyFor(body, DiagnosticExcerptMaxBytes)),
-		}
-	}
-
 	var out kagiResponse
-	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, Permanent(fmt.Errorf("kagi search: malformed response: %w", err))
+	if err := DoJSON(d.client, httpReq, &out, ProviderHTTPOptions{Operation: "kagi search"}); err != nil {
+		return nil, err
 	}
 	// An error array on a 2xx is still a failure. Carried through with
 	// Kagi's own wording, which is the part that helps.

@@ -51,7 +51,6 @@ const (
 	defaultApprovalPriority int = -1 << 30
 	// DiagnosticExcerptMaxBytes bounds provider failure text exposed in diagnostics.
 	DiagnosticExcerptMaxBytes     int           = 512
-	embeddingDiagnosticMaxBytes   int           = 256
 	DefaultVisionTimeout          time.Duration = 60 * time.Second
 	DefaultAudioTimeout           time.Duration = 120 * time.Second
 	DefaultImageTimeout           time.Duration = 3 * time.Minute

@@ -212,7 +212,7 @@ func (d *SpeakDriver) Speak(ctx context.Context, req compute.SpeakRequest) (*com
 	if err := d.send(ctx, conn, d.runTask(taskID, model, voice, format)); err != nil {
 		return nil, err
 	}
-	return d.collect(ctx, conn, taskID, text, format)
+	return d.collect(ctx, conn, taskID, text, format, compute.MaxProviderMediaBytes)
 }
 
 func (d *SpeakDriver) runTask(taskID, model, voice, format string) taskMessage {
@@ -252,7 +252,7 @@ func (d *SpeakDriver) send(ctx context.Context, conn *websocket.Conn, m taskMess
 // protocol says the task is not running until it says so, and the
 // server is entitled to reject anything before that.
 func (d *SpeakDriver) collect(
-	ctx context.Context, conn *websocket.Conn, taskID, text, format string,
+	ctx context.Context, conn *websocket.Conn, taskID, text, format string, maxBytes int64,
 ) (*compute.Artifact, error) {
 	var audio bytes.Buffer
 	for {
@@ -264,6 +264,10 @@ func (d *SpeakDriver) collect(
 			return nil, compute.Transient(fmt.Errorf("dashscope speak: read: %w", err))
 		}
 		if typ == websocket.MessageBinary {
+			// The per-message WebSocket limit does not bound audio accumulated across frames.
+			if int64(len(data)) > maxBytes-int64(audio.Len()) {
+				return nil, compute.Permanent(fmt.Errorf("dashscope speak: provider response body exceeds %d byte limit", maxBytes))
+			}
 			audio.Write(data)
 			continue
 		}

@@ -2,8 +2,10 @@ package compute
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 )
@@ -195,6 +197,70 @@ func ClassifyHTTPStatus(status int, body string) FailureClass {
 	default:
 		return FailurePermanent
 	}
+}
+
+// ProviderHTTPOptions preserves protocol-specific limits and transport failure handling.
+type ProviderHTTPOptions struct {
+	Operation      string
+	MaxBytes       int64
+	RequireOK      bool
+	TransportError func(error) error
+	CheckResponse  func(int, []byte) error
+}
+
+// DoJSON shares the bounded HTTP exchange so new drivers cannot omit the response cap.
+func DoJSON(client *http.Client, req *http.Request, out any, opts ProviderHTTPOptions) error {
+	raw, err := DoProviderRequest(client, req, opts)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return Permanent(fmt.Errorf("%s: malformed response: %w", opts.Operation, err))
+	}
+	return nil
+}
+
+// DoProviderRequest also serves binary protocols without attempting JSON decoding.
+func DoProviderRequest(client *http.Client, req *http.Request, opts ProviderHTTPOptions) ([]byte, error) {
+	resp, err := client.Do(req)
+	if err != nil {
+		if opts.TransportError != nil {
+			return nil, opts.TransportError(err)
+		}
+		if req.Context().Err() != nil {
+			return nil, Permanent(fmt.Errorf("%s: %w", opts.Operation, req.Context().Err()))
+		}
+		return nil, Transient(fmt.Errorf("%s: http: %w", opts.Operation, err))
+	}
+	defer func() { _ = resp.Body.Close() }()
+	limit := opts.MaxBytes
+	if limit <= 0 {
+		limit = MaxProviderJSONBytes
+	}
+	// One extra byte distinguishes an oversized body from a complete response at the cap.
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	var sizeErr error
+	if int64(len(raw)) > limit {
+		sizeErr = fmt.Errorf("%s: provider response body exceeds %d byte limit", opts.Operation, limit)
+	} else if readErr != nil {
+		return nil, Transient(fmt.Errorf("%s: read: %w", opts.Operation, readErr))
+	}
+	if opts.CheckResponse != nil && sizeErr == nil {
+		if err := opts.CheckResponse(resp.StatusCode, raw); err != nil {
+			return nil, err
+		}
+	}
+	if resp.StatusCode >= http.StatusBadRequest || (opts.RequireOK && resp.StatusCode != http.StatusOK) {
+		err := fmt.Errorf("%s: HTTP %d: %s", opts.Operation, resp.StatusCode, TruncateBodyFor(raw, DiagnosticExcerptMaxBytes))
+		if sizeErr != nil {
+			err = fmt.Errorf("%w: %w", err, sizeErr)
+		}
+		return nil, &DriverError{Class: ClassifyHTTPStatus(resp.StatusCode, string(raw)), Err: err}
+	}
+	if sizeErr != nil {
+		return nil, Permanent(sizeErr)
+	}
+	return raw, nil
 }
 
 // looksLikeQuotaExhaustion matches the wording providers use when a

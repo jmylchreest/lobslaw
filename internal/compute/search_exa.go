@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 
@@ -87,21 +86,11 @@ func (d *exaSearchDriver) Search(ctx context.Context, req SearchRequest) ([]Sear
 		return nil, CredentialRejected(err)
 	}
 
-	resp, err := d.client.Do(httpReq)
-	if err != nil {
-		return nil, Transient(fmt.Errorf("exa search: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return nil, &DriverError{
-			Class: ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("exa search: HTTP %d: %s", resp.StatusCode, TruncateBodyFor(raw, DiagnosticExcerptMaxBytes)),
-		}
-	}
 	var decoded exaSearchResponse
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return nil, Permanent(fmt.Errorf("exa search: decode: %w", err))
+	if err := DoJSON(d.client, httpReq, &decoded, ProviderHTTPOptions{Operation: "exa search", RequireOK: true, TransportError: func(err error) error {
+		return Transient(fmt.Errorf("exa search: http: %w", err))
+	}}); err != nil {
+		return nil, err
 	}
 	out := make([]SearchResult, 0, len(decoded.Results))
 	for _, r := range decoded.Results {

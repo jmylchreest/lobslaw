@@ -5,13 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
-	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
 // DefaultImageEndpoint is the synchronous multimodal-generation path.
@@ -130,30 +128,9 @@ func (d *ImageDriver) Generate(ctx context.Context, req compute.ImageRequest) (*
 		return nil, compute.Permanent(fmt.Errorf("dashscope image: apply credential: %w", err))
 	}
 
-	resp, err := d.client.Do(httpReq)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, compute.Permanent(fmt.Errorf("dashscope image: %w", ctx.Err()))
-		}
-		return nil, compute.Transient(fmt.Errorf("dashscope image: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	raw, readErr := io.ReadAll(resp.Body)
-	if readErr != nil {
-		return nil, compute.Transient(fmt.Errorf("dashscope image: read: %w", readErr))
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, &compute.DriverError{
-			Class: compute.ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err: fmt.Errorf("dashscope image: HTTP %d: %s",
-				resp.StatusCode, textutil.Truncate(string(raw), "…[truncated]", compute.DiagnosticExcerptMaxBytes)),
-		}
-	}
-
 	var out imageResponse
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, compute.Permanent(fmt.Errorf("dashscope image: malformed response: %w", err))
+	if err := compute.DoJSON(d.client, httpReq, &out, compute.ProviderHTTPOptions{Operation: "dashscope image"}); err != nil {
+		return nil, err
 	}
 	// A code on a 2xx is still a failure. Carried through with the
 	// vendor's own wording, which is the only part of it that helps.

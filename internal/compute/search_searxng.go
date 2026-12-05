@@ -2,10 +2,8 @@ package compute
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -108,33 +106,25 @@ func (d *searxngDriver) Search(ctx context.Context, req SearchRequest) ([]Search
 		}
 	}
 
-	resp, err := d.client.Do(httpReq)
-	if err != nil {
-		return nil, Transient(fmt.Errorf("searxng search: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-
-	if resp.StatusCode != http.StatusOK {
-		// A 403 from SearXNG is almost never an auth problem — it is
-		// how the instance refuses a format it was not configured to
-		// serve. Saying "credentials rejected" would send the operator
-		// looking for a key that does not exist.
-		if resp.StatusCode == http.StatusForbidden && !looksLikeJSON(raw) {
-			return nil, Permanent(fmt.Errorf("searxng search: HTTP 403. %s", searxngJSONHint))
-		}
-		return nil, &DriverError{
-			Class: ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("searxng search: HTTP %d: %s", resp.StatusCode, TruncateBodyFor(raw, DiagnosticExcerptMaxBytes)),
-		}
-	}
-	if !looksLikeJSON(raw) {
-		return nil, Permanent(errors.New("searxng search: " + searxngJSONHint))
-	}
-
 	var decoded searxngResponse
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return nil, Permanent(fmt.Errorf("searxng search: decode: %w", err))
+	if err := DoJSON(d.client, httpReq, &decoded, ProviderHTTPOptions{
+		Operation: "searxng search", RequireOK: true,
+		TransportError: func(err error) error { return Transient(fmt.Errorf("searxng search: http: %w", err)) },
+		CheckResponse: func(status int, raw []byte) error {
+			// A 403 from SearXNG is almost never an auth problem — it is
+			// how the instance refuses a format it was not configured to
+			// serve. Saying "credentials rejected" would send the operator
+			// looking for a key that does not exist.
+			if status == http.StatusForbidden && !looksLikeJSON(raw) {
+				return Permanent(fmt.Errorf("searxng search: HTTP 403. %s", searxngJSONHint))
+			}
+			if status == http.StatusOK && !looksLikeJSON(raw) {
+				return Permanent(errors.New("searxng search: " + searxngJSONHint))
+			}
+			return nil
+		},
+	}); err != nil {
+		return nil, err
 	}
 	// An empty result set with every engine down is a BACKEND FAILURE,
 	// not an answer. SearXNG returns HTTP 200 and {"results":[]} when

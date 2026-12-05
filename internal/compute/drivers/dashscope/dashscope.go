@@ -14,14 +14,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
-	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
 // errTaskFailedNoReason stands in when DashScope reports a failure
@@ -169,13 +167,9 @@ func (d *Driver) Submit(ctx context.Context, req compute.JobRequest) (compute.Jo
 		return compute.JobHandle{}, compute.Permanent(fmt.Errorf("dashscope: apply credential: %w", err))
 	}
 
-	respBody, err := d.do(ctx, httpReq, "submit")
-	if err != nil {
-		return compute.JobHandle{}, err
-	}
 	var out submitResponse
-	if err := json.Unmarshal(respBody, &out); err != nil {
-		return compute.JobHandle{}, compute.Permanent(fmt.Errorf("dashscope: malformed submit response: %w", err))
+	if err := d.do(httpReq, "submit", &out); err != nil {
+		return compute.JobHandle{}, err
 	}
 	if out.Output.TaskID == "" {
 		return compute.JobHandle{}, compute.Transient(fmt.Errorf(
@@ -211,13 +205,9 @@ func (d *Driver) Poll(ctx context.Context, h compute.JobHandle) (compute.JobStat
 		return compute.JobState{}, compute.Permanent(fmt.Errorf("dashscope: apply credential: %w", err))
 	}
 
-	respBody, err := d.do(ctx, httpReq, "poll")
-	if err != nil {
-		return compute.JobState{}, err
-	}
 	var out taskResponse
-	if err := json.Unmarshal(respBody, &out); err != nil {
-		return compute.JobState{}, compute.Permanent(fmt.Errorf("dashscope: malformed task response: %w", err))
+	if err := d.do(httpReq, "poll", &out); err != nil {
+		return compute.JobState{}, err
 	}
 
 	st := compute.JobState{Status: normaliseTaskStatus(out.Output.TaskStatus)}
@@ -267,24 +257,6 @@ func normaliseTaskStatus(s string) compute.JobStatus {
 	}
 }
 
-func (d *Driver) do(ctx context.Context, req *http.Request, what string) ([]byte, error) {
-	resp, err := d.client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, compute.Permanent(fmt.Errorf("dashscope: %s: %w", what, ctx.Err()))
-		}
-		return nil, compute.Transient(fmt.Errorf("dashscope: %s: %w", what, err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, readErr := io.ReadAll(resp.Body)
-	if readErr != nil {
-		return nil, compute.Transient(fmt.Errorf("dashscope: %s: read: %w", what, readErr))
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, &compute.DriverError{
-			Class: compute.ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("dashscope: %s: HTTP %d: %s", what, resp.StatusCode, textutil.Truncate(string(raw), "…[truncated]", compute.DiagnosticExcerptMaxBytes)),
-		}
-	}
-	return raw, nil
+func (d *Driver) do(req *http.Request, what string, out any) error {
+	return compute.DoJSON(d.client, req, out, compute.ProviderHTTPOptions{Operation: fmt.Sprintf("dashscope: %s", what)})
 }

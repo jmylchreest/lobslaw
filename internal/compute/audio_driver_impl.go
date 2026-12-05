@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -59,23 +58,13 @@ func (d *whisperAudioDriver) Transcribe(ctx context.Context, in AudioRequest) (s
 		}
 	}
 
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", Transient(fmt.Errorf("read_audio: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return "", &DriverError{
-			Class: ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("read_audio: HTTP %d: %s", resp.StatusCode, TruncateBodyFor(raw, DiagnosticExcerptMaxBytes)),
-		}
-	}
 	var decoded struct {
 		Text string `json:"text"`
 	}
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return "", fmt.Errorf("read_audio: decode: %w", err)
+	if err := DoJSON(client, req, &decoded, ProviderHTTPOptions{Operation: "read_audio", RequireOK: true, TransportError: func(err error) error {
+		return Transient(fmt.Errorf("read_audio: http: %w", err))
+	}}); err != nil {
+		return "", err
 	}
 	return decoded.Text, nil
 }
@@ -113,18 +102,6 @@ func (d *chatMultimodalAudioDriver) Transcribe(ctx context.Context, in AudioRequ
 		}
 	}
 
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", Transient(fmt.Errorf("read_audio: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return "", &DriverError{
-			Class: ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("read_audio: HTTP %d: %s", resp.StatusCode, TruncateBodyFor(raw, DiagnosticExcerptMaxBytes)),
-		}
-	}
 	var decoded struct {
 		Choices []struct {
 			Message struct {
@@ -132,8 +109,10 @@ func (d *chatMultimodalAudioDriver) Transcribe(ctx context.Context, in AudioRequ
 			} `json:"message"`
 		} `json:"choices"`
 	}
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return "", fmt.Errorf("read_audio: decode: %w", err)
+	if err := DoJSON(client, req, &decoded, ProviderHTTPOptions{Operation: "read_audio", RequireOK: true, TransportError: func(err error) error {
+		return Transient(fmt.Errorf("read_audio: http: %w", err))
+	}}); err != nil {
+		return "", err
 	}
 	if len(decoded.Choices) == 0 {
 		return "", errors.New("no choices")

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -256,22 +255,11 @@ func (d *templateSearchDriver) Search(ctx context.Context, req SearchRequest) ([
 		}
 	}
 
-	resp, err := d.client.Do(httpReq)
-	if err != nil {
-		return nil, Transient(fmt.Errorf("template search: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return nil, &DriverError{
-			Class: ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("template search: HTTP %d: %s", resp.StatusCode, TruncateBodyFor(raw, DiagnosticExcerptMaxBytes)),
-		}
-	}
-
 	var decoded any
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return nil, Permanent(fmt.Errorf("template search: decode: %w", err))
+	if err := DoJSON(d.client, httpReq, &decoded, ProviderHTTPOptions{Operation: "template search", RequireOK: true, TransportError: func(err error) error {
+		return Transient(fmt.Errorf("template search: http: %w", err))
+	}}); err != nil {
+		return nil, err
 	}
 	items, ok := dotPath(decoded, d.fields["results"]).([]any)
 	if !ok {

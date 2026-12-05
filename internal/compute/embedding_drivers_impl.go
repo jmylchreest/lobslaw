@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 )
 
@@ -32,13 +31,9 @@ func (d *openAIEmbeddingDriver) Embed(ctx context.Context, text string) ([]float
 	if err != nil {
 		return nil, err
 	}
-	raw, err := doEmbeddingRequest(ctx, d.client, d.cfg, body)
-	if err != nil {
-		return nil, err
-	}
 	var decoded openAIEmbeddingResponse
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return nil, fmt.Errorf("embed: decode (openai): %w", err)
+	if err := doEmbeddingRequest(ctx, d.client, d.cfg, body, &decoded); err != nil {
+		return nil, err
 	}
 	if len(decoded.Data) == 0 {
 		return nil, errors.New("embed: empty response data (openai)")
@@ -54,13 +49,9 @@ func (d *openAIEmbeddingDriver) EmbedBatch(ctx context.Context, texts []string) 
 	if err != nil {
 		return nil, err
 	}
-	raw, err := doEmbeddingRequest(ctx, d.client, d.cfg, body)
-	if err != nil {
-		return nil, err
-	}
 	var decoded openAIEmbeddingResponse
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return nil, fmt.Errorf("embed: decode (openai): %w", err)
+	if err := doEmbeddingRequest(ctx, d.client, d.cfg, body, &decoded); err != nil {
+		return nil, err
 	}
 	if len(decoded.Data) != len(texts) {
 		return nil, fmt.Errorf("embed: got %d vectors, sent %d inputs", len(decoded.Data), len(texts))
@@ -121,13 +112,9 @@ func (d *minimaxEmbeddingDriver) embed(ctx context.Context, texts []string) ([][
 	if err != nil {
 		return nil, err
 	}
-	raw, err := doEmbeddingRequest(ctx, d.client, d.cfg, body)
-	if err != nil {
-		return nil, err
-	}
 	var decoded minimaxEmbeddingResponse
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return nil, fmt.Errorf("embed: decode (minimax): %w", err)
+	if err := doEmbeddingRequest(ctx, d.client, d.cfg, body, &decoded); err != nil {
+		return nil, err
 	}
 	// MiniMax reports failure in base_resp even on an HTTP 200. Without
 	// this the caller gets zero vectors and no reason.
@@ -148,29 +135,20 @@ func doEmbeddingRequest(
 	client *http.Client,
 	cfg EmbeddingDriverConfig,
 	body []byte,
-) ([]byte, error) {
+	out any,
+) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.Endpoint, bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	if cfg.Credential != nil {
 		if err := cfg.Credential.Apply(ctx, req); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, Transient(fmt.Errorf("embed: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return nil, &DriverError{
-			Class: ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("embed: HTTP %d: %s", resp.StatusCode, TruncateBodyFor(raw, embeddingDiagnosticMaxBytes)),
-		}
-	}
-	return raw, nil
+	return DoJSON(client, req, out, ProviderHTTPOptions{Operation: "embed", RequireOK: true, TransportError: func(err error) error {
+		return Transient(fmt.Errorf("embed: http: %w", err))
+	}})
 }
