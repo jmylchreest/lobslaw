@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -16,6 +15,7 @@ import (
 
 type chatResponder interface {
 	Responder
+	Streaming() bool
 	event(string, any) error
 	Close()
 }
@@ -116,7 +116,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 	// the whole turn once it finishes.
 	turnStart := resp.TurnStartIndex
 
-	// Auto-resume loop: when the agent returns NeedsConfirmation AND
+	// Auto-resume loop: when a streaming turn returns NeedsConfirmation AND
 	// the registry is wired, register a prompt, long-poll Wait until
 	// the user resolves it (or the TTL fires), then either resume the
 	// turn with a lifted budget (Approved) or stop with a deny reply
@@ -126,12 +126,12 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 	// clients that don't understand prompt_id still see the reason in
 	// the response body.
 	var lastPromptID string
-	for resp.NeedsConfirmation && s.cfg.Prompts != nil {
+	for resp.NeedsConfirmation && responder.Streaming() && s.cfg.Prompts != nil {
 		ttl := s.cfg.ConfirmationTTL
 		if ttl <= 0 {
-			ttl = 5 * time.Minute
+			ttl = DefaultPromptTTL
 		}
-		// The REST caller holds the connection open, so this handler
+		// The streaming caller holds the connection open, so this handler
 		// resumes the turn itself and does not need the continuation
 		// carried. Action and resource still are: they are what a
 		// "session" or "always" answer records a grant against.

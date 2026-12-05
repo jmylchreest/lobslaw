@@ -22,7 +22,7 @@ import (
 // Deliberately three methods, not four. R10 proposed a Prompt method
 // too, and confirmation rendering is genuinely different in shape per
 // channel — Telegram sends an inline keyboard and waits for a callback,
-// REST returns a prompt id and long-polls. Both already work. An
+// REST streams a prompt id over SSE and long-polls. Both support approval. An
 // interface over two things that differ that much, for a third channel
 // that does not exist yet, would be a guess rather than a
 // generalisation; it can be added when a channel arrives that makes

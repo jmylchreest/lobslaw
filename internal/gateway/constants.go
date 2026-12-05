@@ -10,6 +10,7 @@ const (
 	// DefaultPromptTTL bounds unanswered confirmations across all channels.
 	DefaultPromptTTL            time.Duration = 5 * time.Minute
 	promptIDBytes               int           = 16
+	restStatusNeedsConfirmation               = "needs_confirmation"
 	restReadTimeout             time.Duration = 30 * time.Second
 	restWriteTimeout            time.Duration = 60 * time.Second
 	restIdleTimeout             time.Duration = 2 * time.Minute

@@ -200,6 +200,21 @@ HTTP/1.1 200 OK
 
 Streaming uses `Accept: text/event-stream` and returns server-sent events (SSE).
 
+Interactive confirmation requires SSE. If a JSON turn reaches a confirmation
+gate, it returns immediately with HTTP 409:
+
+```json
+{
+  "error": "confirmation needed; interactive approval requires streaming (SSE); retry with Accept: text/event-stream",
+  "status": "needs_confirmation",
+  "streaming_required": true,
+  "confirmation_reason": "<reason for confirmation>",
+  "turn_id": "<original turn id>"
+}
+```
+
+No prompt is registered and the session is released. To approve, resubmit with `Accept: text/event-stream`: the stream emits a `needs_confirmation` event with a `prompt_id`, which you resolve with `POST /v1/prompts/<id>/resolve` and `{"approve": true}` while the stream stays open. Actions earlier in the JSON turn may already have run, so check them before resubmitting.
+
 REST has **no async push** — replies are request/response. Use Telegram (or wire a webhook) for push notifications.
 
 ### Images and recorded speech over REST

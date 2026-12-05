@@ -87,6 +87,8 @@ type consoleEvents struct {
 	closed  bool
 }
 
+func (*consoleEvents) Streaming() bool { return true }
+
 func (w *consoleEvents) Typing(context.Context) error {
 	return w.event("typing", &pb.ConsoleProgress{})
 }

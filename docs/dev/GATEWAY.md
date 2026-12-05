@@ -35,14 +35,21 @@ sequenceDiagram
     Server-->>Client: 401
   else ok
     Server->>Runner: Run(req with Claims)
-    alt resp.NeedsConfirmation && Prompts configured
+    alt resp.NeedsConfirmation
       Runner-->>Server: resp
-      Server->>Prompts: Create(..., RaisedFor=canonical user)
-      Prompts-->>Server: Prompt{ID,...}
-      Server-->>Client: SSE needs_confirmation with prompt_id
-      Client->>Server: POST /v1/prompts/id/resolve
-      Server->>Runner: Resume with one-shot approval
-      Runner-->>Client: final reply
+      alt JSON response (no usable SSE stream)
+        Server->>Server: release session, register no prompt
+        Server-->>Client: 409 needs_confirmation, streaming_required=true, reason
+      else SSE with Prompts configured
+        Server->>Prompts: Create(..., RaisedFor=canonical user)
+        Prompts-->>Server: Prompt{ID,...}
+        Server-->>Client: SSE needs_confirmation with prompt_id
+        Client->>Server: POST /v1/prompts/id/resolve
+        Server->>Runner: Resume with one-shot approval
+        Runner-->>Client: final reply
+      else SSE without Prompts configured
+        Server-->>Client: final reply with confirmation reason
+      end
     else plain reply
       Runner-->>Server: resp
       Server-->>Client: 200 {reply, tool_calls, budget}
@@ -50,7 +57,9 @@ sequenceDiagram
   end
 ```
 
-Client then polls `GET /v1/prompts/<id>` for state and confirms via `POST /v1/prompts/<id>/resolve` with `{"approve": bool}`. Knowing a prompt id is not access: with `RequireAuth` the caller must be the user the prompt was raised for.
+An SSE client can poll `GET /v1/prompts/<id>` for state and confirms via `POST /v1/prompts/<id>/resolve` with `{"approve": bool}`. Knowing a prompt id is not access: with `RequireAuth` the caller must be the user the prompt was raised for.
+
+A JSON client cannot answer a prompt, so a turn that needs confirmation returns HTTP 409 at once with `status: "needs_confirmation"`, `streaming_required: true`, the reason and the `turn_id`. No prompt, timer or continuation is created, and the conversation gate is released. Console streams and retained turns report themselves as streaming and keep the confirmation loop. See the [REST response example](../docs/configuration/channels.md#rest).
 
 ### Routes
 
@@ -59,7 +68,7 @@ User-data routes (`/v1/*` except login's Bearer exchange) return **401** when `R
 | Method + Path | Purpose | Status codes |
 |---|---|---|
 | `POST /v1/uploads` | Authenticated raw image/audio upload; returns owner-bound staging ID | 201, 400, 401, 413, 415, 429, 500, 503 |
-| `POST /v1/messages` | Main user entry — sends a message to the agent | 200, 400, 401, 403 (cookie CSRF), 500, 503 (no agent) |
+| `POST /v1/messages` | Main user entry — sends a message to the agent | 200, 400, 401, 403 (cookie CSRF), 409 (JSON confirmation needs SSE), 500, 503 (no agent) |
 | `GET  /healthz` | Liveness — process alive | 200 |
 | `GET  /readyz` | Readiness — server bound + agent configured | 200, 503 |
 | `GET  /v1/prompts/<id>` | Fetch prompt state | 200, 401, 404, 409 (expired) |
@@ -689,7 +698,8 @@ A node with `FunctionGateway` but no `FunctionCompute` has no agent to dispatch 
 
 When an agent turn returns `NeedsConfirmation`, the channels resume automatically on approval:
 
-- **REST:** `handleMessages` long-polls `PromptRegistry.Wait` in a loop. Approved → `agent.ResumeFromConfirmation` with a `Budget.Relax()`'d turn budget, then loop again if the resumed turn hits another confirmation. Denied / TimedOut → short "Confirmation denied/timed_out: <reason>" reply. Client sees exactly one response per `POST /v1/messages`, whether or not a confirmation was involved.
+- **REST (SSE):** `handleMessages` long-polls `PromptRegistry.Wait` in a loop. Approved → `agent.ResumeFromConfirmation` with a `Budget.Relax()`'d turn budget, then loop again if the resumed turn hits another confirmation. Denied / TimedOut → short "Confirmation denied/timed_out: <reason>" reply. The stream stays open through confirmation and resumption.
+- **REST (JSON):** returns HTTP 409 immediately when confirmation is needed, with the reason and turn ID. Interactive approval requires resubmitting with SSE; no prompt is registered and no continuation is stored.
 - **Telegram:** `handleMessage` sends the inline keyboard and stores the paused turn as the prompt's `Continuation`. `handleCallbackQuery` on Approve reads it back, relaxes the budget, calls `agent.ResumeFromConfirmation`, and `sendMessage`s the final reply. Because the continuation is on the record rather than in a handler's map, the tap can land on a node that never sent the keyboard, and an approval after a restart resumes the turn instead of telling the user to resend.
 - **Slack:** Block Kit approvals restore the stored continuation and send the reply or further confirmation back to the originating thread.
 
@@ -811,8 +821,8 @@ channel should not mean adding timer tests.
 A REST client opts into streaming with `Accept: text/event-stream`.
 Both the header **and** a flushable `ResponseWriter` are required —
 buffering an SSE stream delivers every "progress" event at once, after
-the turn it was narrating has finished. A client that does not ask is
-byte-for-byte unchanged.
+the turn it was narrating has finished. A client that does not ask gets
+JSON; a turn needing confirmation returns HTTP 409 immediately.
 
 The **hard timeout applies either way**, and that is the part that
 matters most: REST had no cap at all, so a stalled provider hung the
@@ -838,8 +848,8 @@ expiry without inheriting immortality. Worth lowering alongside a short
 
 Confirmation rendering. R10 proposed a `Prompt` method on `Responder`,
 and the two channels differ genuinely: Telegram sends an inline
-keyboard and waits for a callback, REST returns a prompt id and
-long-polls. Both work. An interface over two things that differ that
+keyboard and waits for a callback, REST emits a prompt id over SSE and
+long-polls; JSON requires an SSE retry. An interface over two things that differ that
 much, for a third channel that does not exist, would be a guess rather
 than a generalisation — it can be added when a channel arrives that
 makes the right shape obvious.
