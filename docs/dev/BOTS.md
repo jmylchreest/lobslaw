@@ -50,8 +50,8 @@ flowchart TB
   end
   Channel[Telegram / Slack / REST] -->|BotID on turn.Request| Agent
   Channel -->|binding or this user's coordinator| Groups
-  Tools --> Inbox
-  Drain -->|mint recipient principal and scheduler claims| Agent
+  Tools -->|post; return promptguard detectors in receipt| Inbox
+  Drain -->|scan subject and body; warn and wrap; mint recipient principal and scheduler claims| Agent
   Agent -->|original claim revision and holder| Completion[Raft completion]
   Completion -->|one transaction| Receipt[terminal result in sender inbox]
   Agent -->|WrapContext untrusted| Peer[peer bot text]
@@ -64,6 +64,14 @@ does not fall into another person's team.
 `ask_bot` requires both a declared edge and the same nonempty human owner at the recipient. It creates a child-local budget that also charges every expense to the parent, without changing the parent's caps. `Without("ask_bot")` is enforced at invocation as well as advertisement; an empty allowlist does not re-grant it. A child requiring confirmation returns a blocked-operation error and is not journalled as completed. Peer text is wrapped with `promptgen.WrapContext`. `TurnBudget.Tighten` runs on both `Run` and `Resume`.
 
 Team tools receive the curated builtin default grants; operators can narrow them with policy. Their handlers independently enforce record ownership. Restore mode pauses the drain. Inbox execution is bounded below the claim lease, and completion must supply the original claim revision and holder. A stale worker cannot overwrite a successor. Terminal completion and the correlated sender receipt commit atomically; read results with `inbox_list` status `all`. Synchronous exchange journals are inserted directly as terminal records, never runnable intermediate work.
+
+The drain scans inbox subjects and bodies with `promptguard` before building a
+turn. Matches still arrive wrapped as untrusted, with a trusted lobslaw warning
+naming the detectors. A Warn log records only the item ID, sender and detector
+names. `inbox_post` and `task_create` also return a `promptguard` detector list
+when matched, without blocking or changing the stored message. The warning is
+visible in the existing task transcript and posting receipts; inbox status views
+have no separate finding field or badge.
 
 Queue admission is checked in the serialized Raft apply path for both posts and
 terminal-to-pending retries. Claimed work still occupies its slot. A local count
