@@ -52,7 +52,7 @@ export function MultiSelect({ label, options, value, onChange, placeholder, hint
           {value.map((v) => (
             <span key={v} className="ms-chip">
               {byValue.get(v)?.label ?? v}
-              <button type="button" aria-label={`Remove ${v}`} onClick={() => remove(v)}>×</button>
+              <button type="button" aria-label={`Remove ${byValue.get(v)?.label ?? v}`} onClick={() => remove(v)}>×</button>
             </span>
           ))}
         </div>

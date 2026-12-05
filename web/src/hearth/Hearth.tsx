@@ -268,7 +268,7 @@ function Hobs(){
   return <div className="hb-page hb-roster-page">
     <h1>Your Hobs, at a glance.</h1><p>{count===1?"One needs you. The rest is in hand.":count>1?`${count} need your attention.`:"See what’s in progress and what’s ready to read."}</p>
     <div className="hb-roster-heading"><div><strong>Your Hobs</strong><span>{bots.length} {bots.length===1?"companion":"companions"}</span></div>
-      <div className="hb-filters hb-roster-filters">{["All","Working","Needs you","Available"].map(v=><button key={v} aria-pressed={v===filter} onClick={()=>setParams(v==="All"?{}:{filter:v})}>{v}{v!=="All"&&` · ${people.filter(p=>p.status===v).length}`}</button>)}</div>
+      <div className="hb-filters hb-roster-filters">{["All","Working","Needs you","Available"].map(v=><button key={v} disabled={v!=="All"&&!people.some(p=>p.status===v)} aria-pressed={v===filter} onClick={()=>setParams(v==="All"?{}:{filter:v})}>{v}{v!=="All"&&` · ${people.filter(p=>p.status===v).length}`}</button>)}</div>
       {!state.demo&&<Link className="hb-btn primary" to="/bots/new"><Icon name="plus" size={15}/> Add agent</Link>}</div>
     <div className="hb-cast">{visible.map(({b,request,active,delivery,status,latest})=>{
       const name=b.display_name||b.id, job=request||active, hobby=status==="Available"&&delivery?"Resting":status;

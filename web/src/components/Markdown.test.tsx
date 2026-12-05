@@ -27,6 +27,12 @@ describe("untrusted model rendering", () => {
     expect(html).not.toContain("returned a result");
   });
 
+  it("names tools in receipts and keeps their identifiers available", () => {
+    const html = renderToStaticMarkup(<Receipt tools={["fetch_url"]} attempts={["custom_tool"]} />);
+    expect(html).toContain('title="fetch_url">Read a web page</code>');
+    expect(html).toContain('title="custom_tool">Custom tool</code>');
+  });
+
   it("does not turn historical inbox names into execution evidence", () => {
     const html = renderToStaticMarkup(<Receipt attempts={["shell_command"]} />);
     expect(html).not.toContain("returned a result");

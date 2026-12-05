@@ -397,9 +397,26 @@ try {
     return route.continue();
   });
   await catalog.goto(origin + "/bots/new");
+  await catalog.getByRole("heading", { name: "Hob catalog", exact: true }).waitFor();
+  const cards = catalog.locator(".hb-catalog-card");
+  assert.equal(await cards.count(), 5);
+  for (const [name, description, tools] of [
+    ["Researcher", "Finds reliable sources and brings you clear answers.", ["Search the web", "Read a web page", "Check the time"]],
+    ["Daily Brief", "Summarises what needs your attention and suggests a next step.", ["Check your Inbox", "Check the time"]],
+    ["Report Writer", "Turns your notes into a clear report with practical next steps.", ["Read a file", "Send to your Inbox"]],
+    ["Watchkeeper", "Watches a source and flags changes that matter to you.", ["Read a web page", "Set up a watch", "Check the time"]],
+    ["Code Reviewer", "Checks pull requests for bugs, security risks and missing tests.", ["List GitHub repositories", "List pull requests", "Read a pull request", "Read pull request changes", "Read a GitHub file"]],
+  ]) {
+    const card = cards.filter({ has: catalog.getByRole("heading", { name, exact: true }) });
+    assert.equal(await card.locator(":scope > p").textContent(), description);
+    assert.deepEqual(await card.getByRole("listitem").allTextContents(), tools);
+  }
+  assert.doesNotMatch((await cards.allTextContents()).join(" "), /Investigate the user's question|Disclose missing sources|Preserve source links|State exactly what you observed|Read the repository's own rules first/);
   await catalog.getByRole("button", { name: "Choose Researcher" }).click();
   await catalog.getByRole("heading", { name: "Make Researcher yours" }).waitFor();
   assert.equal(await catalog.getByLabel("Display name").inputValue(), "Researcher");
+  const researcherInstructions = await catalog.getByLabel("Instructions", { exact: true }).inputValue();
+  assert.match(researcherInstructions, /^Investigate the user's question\./);
   await catalog.getByText("Could not load this node’s tools.").waitFor();
   assert.ok(await catalog.getByRole("button", { name: "Create agent" }).isDisabled());
   await catalog.getByRole("button", { name: /Back to catalog/ }).click();
@@ -410,13 +427,14 @@ try {
   await catalog.getByRole("button", { name: "Choose Researcher" }).click();
   toolUnavailable = false;
   await catalog.getByRole("button", { name: "Retry tools" }).click();
-  await catalog.getByText("Available here: web_search.", { exact: true }).waitFor();
+  await catalog.getByText("Available here: Search the web.", { exact: true }).waitFor();
   await catalog.getByRole("button", { name: "Create agent" }).click();
   await catalog.waitForURL(origin + "/bots/researcher");
   await catalog.getByRole("heading", { name: "Researcher", exact: true }).waitFor();
   const firstTask = await catalog.getByRole("textbox", { name: "Message", exact: true }).inputValue({ timeout: 8000 });
   assert.match(firstTask, /^Research a topic I give you\./);
   assert.deepEqual(created.tools, ["web_search"]);
+  assert.equal(created.instructions, researcherInstructions);
   assert.equal(sentTurns, 0);
   await catalog.goto(origin + "/bots/new");
   await catalog.getByRole("button", { name: "Choose Code Reviewer", exact: true }).click();
@@ -426,7 +444,7 @@ try {
   availableTools = ["github_repos", "github_pull_request", "github_pull_request_diff", "github_file"];
   await catalog.goto(origin + "/bots/new");
   await catalog.getByRole("button", { name: "Choose Code Reviewer", exact: true }).click();
-  await catalog.getByText(`Available here: ${availableTools.join(", ")}.`, { exact: true }).waitFor();
+  await catalog.getByText("Available here: List GitHub repositories, Read a pull request, Read pull request changes, Read a GitHub file.", { exact: true }).waitFor();
   await catalog.getByRole("button", { name: "Create agent", exact: true }).click();
   await catalog.waitForURL(origin + "/bots/code-reviewer");
   assert.deepEqual(created.tools, availableTools);
@@ -434,6 +452,29 @@ try {
   assert.match(created.instructions, /AGENTS\.md, CLAUDE\.md, CONTRIBUTING\.md/);
   assert.match(await catalog.getByRole("textbox", { name: "Message", exact: true }).inputValue(), /Ask me for a PR link/);
   assert.equal(sentTurns, 0);
+  await catalog.route(url => url.pathname === "/v1/hearth", async route => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    await route.fulfill({ response, json: { ...snapshot, jobs: [] } });
+  });
+  await catalog.goto(origin + "/hobs?filter=Working");
+  const filters = catalog.locator(".hb-roster-filters");
+  await filters.getByRole("button", { name: "All", exact: true }).waitFor();
+  assert.ok(await filters.getByRole("button", { name: "Working · 0", exact: true }).isDisabled());
+  assert.ok(await filters.getByRole("button", { name: "Needs you · 0", exact: true }).isDisabled());
+  await catalog.getByText("No hobs match this filter.", { exact: true }).waitFor();
+  for (const chip of await filters.getByRole("button").all()) {
+    const name = await chip.textContent();
+    assert.equal(await chip.isDisabled(), name.endsWith(" · 0"));
+  }
+  const allFilter = filters.getByRole("button", { name: "All", exact: true });
+  assert.equal(await allFilter.isDisabled(), false);
+  await allFilter.click();
+  await catalog.locator(".hb-hob-row").first().waitFor();
+  await allFilter.focus();
+  await catalog.keyboard.press("Tab");
+  const nextEnabledFilter = filters.locator("button:not(:disabled)").nth(1);
+  assert.ok(await nextEnabledFilter.evaluate(el => el === document.activeElement));
   await catalog.close();
 
   const githubPage = await browser.newPage({ serviceWorkers: "block" });

@@ -1,3 +1,4 @@
+import { toolDisplayName } from "../toolNames";
 import type { TaskMessage, ToolReceipt } from "../api";
 import { Disclosure } from "./Motion";
 import { Markdown, SourceMarkdown } from "./Markdown";
@@ -22,12 +23,12 @@ export function TaskEvidence({ transcript, receipts }: { transcript?: TaskMessag
         : message.role === "assistant" ? <div className="evidence-prose"><Markdown>{message.content}</Markdown></div>
         : <TranscriptText role={message.role}>{message.content}</TranscriptText>)}
       {(message.toolCalls ?? []).map((call, callIndex) => <div key={callIndex}>
-        <p>Requested tool: {call.name} · {call.id}</p><pre>{call.arguments}</pre>
+        <p>Requested tool: {toolDisplayName(call.name ?? "")} {call.name && <code>({call.name})</code>} · {call.id}</p><pre>{call.arguments}</pre>
       </div>)}
     </section>)}
     {!!receipts?.length && <><h3>Per-attempt receipts</h3><p>A requested call is not execution evidence. An executed handler can still fail or have an uncertain external result.</p></>}
     {(receipts ?? []).map((receipt, index) => <section className={`evidence-receipt ${receipt.executionStatus || "unknown"}`} key={index}>
-      <h4>{receipt.toolName || "unknown tool"} · {receiptLabels[receipt.executionStatus ?? ""] ?? "Outcome unknown"}</h4>
+      <h4>{toolDisplayName(receipt.toolName ?? "")} {receipt.toolName && <code>({receipt.toolName})</code>} · {receiptLabels[receipt.executionStatus ?? ""] ?? "Outcome unknown"}</h4>
       <p>Call: {receipt.callId || "not recorded"}</p>
       {receipt.args && <Disclosure title="Arguments"><pre>{receipt.args}</pre></Disclosure>}
       {receipt.output && <><h5>Output</h5><SourceText>{receipt.output}</SourceText></>}

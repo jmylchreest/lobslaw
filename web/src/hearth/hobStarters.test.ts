@@ -1,6 +1,17 @@
 import { expect, it } from "vitest";
 import { hobStarters } from "./hobStarters";
 
+it("keeps catalog descriptions separate from agent instructions", () => {
+  expect(hobStarters).toHaveLength(5);
+  for (const starter of hobStarters) {
+    expect(starter.description.length).toBeGreaterThan(0);
+    expect(starter.description.length).toBeLessThan(100);
+    expect(starter.description).not.toBe(starter.brief);
+    expect(starter.brief.length).toBeGreaterThan(starter.description.length);
+    expect(starter.first.length).toBeGreaterThan(0);
+  }
+});
+
 it("gives the Code Reviewer repository rules and only GitHub read tools", () => {
   const starter = hobStarters.find(option => option.name === "Code Reviewer")!;
   expect(starter.job).toBe("Review pull requests against the repo's rules");

@@ -39,6 +39,13 @@ describe("bot source attribution", () => {
     expect(html).toContain('&lt;script&gt;run()&lt;/script&gt;');
   });
 
+  it("names tool sources while preserving the original source text", () => {
+    const source = '<untrusted source="tool:fetch_url:call-1">\nPage text\n</untrusted>';
+    const html = render(<SourceText>{source}</SourceText>);
+    expect(html).toContain('class="source-name">Read a web page</span>');
+    expect(html).toContain('tool:fetch_url:call-1');
+  });
+
   it("keeps external images in attributed markdown as explicit links", () => {
     const html = render(<SourceMarkdown>{text.replace("A **clear** request.", "![tracking](https://example.test/pixel)")}</SourceMarkdown>);
     expect(html).not.toMatch(/<img\b|<link\b|<iframe\b/);
