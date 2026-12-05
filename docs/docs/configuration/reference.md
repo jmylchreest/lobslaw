@@ -101,6 +101,8 @@ client_id_ref     = "env:GITHUB_OAUTH_CLIENT_ID"
 client_secret_ref = "env:GITHUB_OAUTH_CLIENT_SECRET"
 ```
 
+`security.egress_allow_ranges` applies to **every role on every port**, including `fetch_url`, so keep it narrow. A `[[remote]]` address is admitted only for that remote's `remote_ssh` and `remote_scp` sessions.
+
 ### `[security.google_calendar]`
 
 Disabled by default. This is the per-user Calendar connector; it does not use the

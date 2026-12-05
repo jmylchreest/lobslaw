@@ -17,3 +17,6 @@ const proxyMaxIdleConnsPerHost int = 8
 const proxyTLSHandshakeTimeout time.Duration = 10 * time.Second
 
 const mcpRolePrefix = "mcp/"
+
+// RemoteRolePrefix names the egress role of one declared [[remote]].
+const RemoteRolePrefix = "remote/"

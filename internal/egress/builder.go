@@ -154,7 +154,7 @@ func Build(in ACLInputs) Rules {
 		if name == "" || host == "" {
 			continue
 		}
-		rules.Roles["remote/"+name] = []string{host}
+		rules.Roles[RemoteRolePrefix+name] = []string{host}
 	}
 
 	for _, p := range in.Providers {

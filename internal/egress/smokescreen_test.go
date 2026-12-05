@@ -1,16 +1,27 @@
 package egress
 
 import (
+	"bufio"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stripe/smokescreen/pkg/smokescreen"
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 // TestSmokescreenAllowsDeclaredHost — a request to a host the role's
@@ -269,4 +280,250 @@ func TestTypeProxyRefusal(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSmokescreenRemoteAddressPolicy(t *testing.T) {
+	t.Parallel()
+	hosts := []string{"127.0.0.1", "attacker.test", "attacker-v6.test", "attacker-mapped.test", "localhost", "93.184.216.34", "10.0.0.1"}
+	for _, role := range []string{"fetch_url", "artifact", "llm", "skill/test", "mcp/test", "oauth/test", "unknown"} {
+		for _, host := range hosts {
+			for _, port := range []string{"22", "80", "443", "8123", "65535"} {
+				t.Run(role+"/"+net.JoinHostPort(host, port), func(t *testing.T) {
+					p := remotePolicyProvider()
+					handler := remotePolicyHandler(t, p, func(context.Context, string, string, time.Duration) (net.Conn, error) {
+						t.Error("a non-remote role reached the dialler")
+						return nil, errors.New("unexpected dial")
+					})
+					req := httptest.NewRequest(http.MethodGet, "http://"+net.JoinHostPort(host, port), nil)
+					req.Header.Set(roleHeader, role)
+					recorder := httptest.NewRecorder()
+					handler.ServeHTTP(recorder, req)
+					if recorder.Code != http.StatusProxyAuthRequired {
+						t.Fatalf("status = %d, want address refusal: %s", recorder.Code, recorder.Body)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestSmokescreenRemoteAddressPolicyAllowsScopedAccess(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		role     string
+		host     string
+		global   bool
+		private  bool
+		wantCode int
+	}{
+		{name: "remote IP", role: "remote/dev", host: "127.0.0.1", wantCode: http.StatusOK},
+		{name: "remote DNS", role: "remote/dev", host: "localhost", wantCode: http.StatusOK},
+		{name: "remote IPv6", role: "remote/dev", host: "attacker-v6.test", wantCode: http.StatusOK},
+		{name: "remote public IP", role: "remote/dev", host: "93.184.216.34", wantCode: http.StatusOK},
+		{name: "remote outside host ACL", role: "remote/dev", host: "10.0.0.1", wantCode: http.StatusProxyAuthRequired},
+		{name: "undeclared remote", role: "remote/missing", host: "127.0.0.1", wantCode: http.StatusProxyAuthRequired},
+		{name: "ordinary public IP", role: "fetch_url", host: "93.184.216.35", wantCode: http.StatusOK},
+		{name: "private override keeps remote isolation", role: "fetch_url", host: "10.0.0.1", private: true, wantCode: http.StatusProxyAuthRequired},
+		{name: "global fetch allowance", role: "fetch_url", host: "localhost", global: true, wantCode: http.StatusOK},
+		{name: "global other role allowance", role: "llm", host: "127.0.0.1", global: true, wantCode: http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			upstream := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, "remote service")
+			}))
+			dial := upstream.Client().Transport.(*http.Transport).DialContext
+			p := remotePolicyProvider()
+			p.allowPrivateRanges = tc.private
+			if tc.global {
+				p.allowRanges = []string{"127.0.0.0/8", "::1/128"}
+			}
+			var dials atomic.Int32
+			handler := remotePolicyHandler(t, p, func(ctx context.Context, network, address string, _ time.Duration) (net.Conn, error) {
+				dials.Add(1)
+				return dial(ctx, network, address)
+			})
+			req := httptest.NewRequest(http.MethodGet, "http://"+net.JoinHostPort(tc.host, "8123"), nil)
+			req.Header.Set(roleHeader, tc.role)
+			req.Close = true
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, req)
+			if recorder.Code != tc.wantCode {
+				t.Fatalf("status = %d, want %d: %s", recorder.Code, tc.wantCode, recorder.Body)
+			}
+			wantDials := int32(0)
+			if tc.wantCode == http.StatusOK {
+				wantDials = 1
+				if recorder.Body.String() != "remote service" {
+					t.Errorf("body = %q", recorder.Body)
+				}
+			}
+			if got := dials.Load(); got != wantDials {
+				t.Errorf("dials = %d, want %d", got, wantDials)
+			}
+		})
+	}
+}
+
+func TestSmokescreenRemoteAddressPolicyRejectsInvalidRanges(t *testing.T) {
+	t.Parallel()
+	for _, remote := range []bool{false, true} {
+		t.Run(strconv.FormatBool(remote), func(t *testing.T) {
+			t.Parallel()
+			p := remotePolicyProvider()
+			p.remoteAllowRanges = []string{"invalid"}
+			if _, err := buildSmokescreenConfig(p, remote); err == nil {
+				t.Fatal("invalid remote range was accepted")
+			}
+		})
+	}
+}
+
+func TestSmokescreenRemoteCONNECT(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		role     string
+		host     string
+		wantCode int
+	}{
+		{name: "remote tunnel", role: "remote/dev", host: "127.0.0.1", wantCode: http.StatusOK},
+		{name: "remote DNS tunnel", role: "remote/dev", host: "localhost", wantCode: http.StatusOK},
+		{name: "fetch IP tunnel", role: "fetch_url", host: "127.0.0.1", wantCode: http.StatusProxyAuthRequired},
+		{name: "fetch attacker DNS tunnel", role: "fetch_url", host: "attacker.test", wantCode: http.StatusProxyAuthRequired},
+		{name: "other role tunnel", role: "llm", host: "attacker.test", wantCode: http.StatusProxyAuthRequired},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			upstream := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, "tunnel data")
+			}))
+			dial := upstream.Client().Transport.(*http.Transport).DialContext
+			handler := remotePolicyHandler(t, remotePolicyProvider(), func(ctx context.Context, network, address string, _ time.Duration) (net.Conn, error) {
+				return dial(ctx, network, address)
+			})
+			proxy := httptest.NewTestServer(t, handler)
+			proxyDial := proxy.Client().Transport.(*http.Transport).DialContext
+			conn, err := proxyDial(t.Context(), "tcp", "proxy")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			address := net.JoinHostPort(tc.host, "22")
+			req := &http.Request{Method: http.MethodConnect, URL: &url.URL{Opaque: address}, Host: address, Header: http.Header{}}
+			req.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(url.QueryEscape(tc.role)+":_")))
+			if err := req.Write(conn); err != nil {
+				t.Fatal(err)
+			}
+			reader := bufio.NewReader(conn)
+			resp, err := http.ReadResponse(reader, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != tc.wantCode {
+				t.Fatalf("CONNECT status = %d, want %d", resp.StatusCode, tc.wantCode)
+			}
+			if tc.wantCode != http.StatusOK {
+				return
+			}
+			if _, err := io.WriteString(conn, "GET / HTTP/1.1\r\nHost: remote\r\nConnection: close\r\n\r\n"); err != nil {
+				t.Fatal(err)
+			}
+			reply, err := http.ReadResponse(reader, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = reply.Body.Close() }()
+			body, err := io.ReadAll(io.LimitReader(reply.Body, 1024))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(body) != "tunnel data" {
+				t.Errorf("tunnel body = %q", body)
+			}
+		})
+	}
+}
+
+func remotePolicyProvider() *SmokescreenProvider {
+	logger := slog.New(slog.DiscardHandler)
+	hosts := []string{"127.0.0.1", "attacker.test", "attacker-v6.test", "attacker-mapped.test", "localhost", "93.184.216.34", "10.0.0.1"}
+	p := &SmokescreenProvider{
+		logger:            logger,
+		remoteAllowRanges: []string{"127.0.0.1/32", "::1/128", "93.184.216.34/32", "10.0.0.0/24"},
+	}
+	p.activeACL.Store(buildSmokescreenACL(Rules{
+		Roles: map[string][]string{
+			"remote/dev": {"127.0.0.1", "localhost", "attacker-v6.test", "93.184.216.34"},
+			"llm":        hosts, "skill/test": hosts, "mcp/test": hosts, "oauth/test": hosts,
+		},
+		Permissive: map[string]bool{"fetch_url": true, "artifact": true},
+	}, logger))
+	return p
+}
+
+func remotePolicyHandler(t *testing.T, p *SmokescreenProvider, dial func(context.Context, string, string, time.Duration) (net.Conn, error)) http.Handler {
+	t.Helper()
+	configs := [2]*smokescreen.Config{}
+	for i := range configs {
+		cfg, err := buildSmokescreenConfig(p, i == 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.ProxyDialTimeout = dial
+		cfg.Resolver = remotePolicyResolver(t)
+		configs[i] = cfg
+	}
+	return buildSmokescreenHandler(configs[0], configs[1])
+}
+
+func remotePolicyResolver(t *testing.T) *net.Resolver {
+	t.Helper()
+	return &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		client, server := net.Pipe()
+		go func() {
+			defer func() { _ = server.Close() }()
+			var size [2]byte
+			if _, err := io.ReadFull(server, size[:]); err != nil {
+				t.Error(err)
+				return
+			}
+			data := make([]byte, binary.BigEndian.Uint16(size[:]))
+			if _, err := io.ReadFull(server, data); err != nil {
+				t.Error(err)
+				return
+			}
+			var msg dnsmessage.Message
+			if err := msg.Unpack(data); err != nil {
+				t.Error(err)
+				return
+			}
+			question := msg.Questions[0]
+			msg.Response = true
+			msg.RecursionAvailable = true
+			msg.Additionals = nil
+			header := dnsmessage.ResourceHeader{Name: question.Name, Type: question.Type, Class: dnsmessage.ClassINET}
+			switch {
+			case question.Name.String() == "attacker.test." && question.Type == dnsmessage.TypeA:
+				msg.Answers = []dnsmessage.Resource{{Header: header, Body: &dnsmessage.AResource{A: [4]byte{127, 0, 0, 1}}}}
+			case question.Name.String() == "attacker-v6.test." && question.Type == dnsmessage.TypeAAAA:
+				msg.Answers = []dnsmessage.Resource{{Header: header, Body: &dnsmessage.AAAAResource{AAAA: [16]byte{15: 1}}}}
+			case question.Name.String() == "attacker-mapped.test." && question.Type == dnsmessage.TypeAAAA:
+				ip := [16]byte{10: 0xff, 11: 0xff, 12: 127, 15: 1}
+				msg.Answers = []dnsmessage.Resource{{Header: header, Body: &dnsmessage.AAAAResource{AAAA: ip}}}
+			}
+			data, err := msg.Pack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			binary.BigEndian.PutUint16(size[:], uint16(len(data)))
+			if _, err := server.Write(append(size[:], data...)); err != nil {
+				t.Error(err)
+			}
+		}()
+		return client, nil
+	}}
 }

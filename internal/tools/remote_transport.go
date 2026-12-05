@@ -477,7 +477,7 @@ func (r *Remote) Exec(ctx context.Context, command, cwd string, timeout time.Dur
 // reach web01 and nothing else. A single role would let any remote be
 // dialled at any other remote's host, which is most of the property
 // worth having.
-func RemoteEgressRole(name string) string { return "remote/" + name }
+func RemoteEgressRole(name string) string { return egress.RemoteRolePrefix + name }
 
 func (r *Remote) dial(ctx context.Context) (*ssh.Client, error) {
 	cfg := &ssh.ClientConfig{

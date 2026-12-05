@@ -2084,6 +2084,7 @@ type SecurityConfig struct {
 	// the default rules. Use to permit a single private subnet
 	// (Tailscale tailnet, Wireguard mesh) without unlocking all
 	// of RFC1918. Format: ["100.64.0.0/10", "10.0.0.0/24"].
+	// Applies to every role and port, overriding the remote-range denial as well.
 	EgressAllowRanges []string `koanf:"egress_allow_ranges,omitempty"`
 
 	// ClawhubBaseURL is the API endpoint for the clawhub.ai skill
@@ -2272,6 +2273,7 @@ type RemoteConfig struct {
 
 	// AllowCIDR admits this remote's address through the egress
 	// filter. Empty resolves Host to a /32 at ACL-generation time.
+	// The exemption applies only to remote roles, keeping other tools off this range.
 	//
 	// Needed because the ACL and the address check are separate
 	// layers: naming the host in the role's allowlist says "this role

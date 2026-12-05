@@ -28,7 +28,7 @@ func TestGitHubEgress(t *testing.T) {
 	}
 	provider := &SmokescreenProvider{logger: slog.Default(), allowPrivateRanges: true, allowRanges: []string{"127.0.0.0/8"}}
 	provider.activeACL.Store(buildSmokescreenACL(Build(ACLInputs{GitHub: config.GitHubConfig{Enabled: true}}), slog.Default()))
-	cfg, err := buildSmokescreenConfig(provider)
+	cfg, err := buildSmokescreenConfig(provider, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -65,13 +65,19 @@ flowchart TB
   AgentLoop --> MemSvc
 
   Resolver -.reads config.toml.-> Resolver
-  LLMClient -- HTTPS --> ExternalLLM["External LLM<br/>(OpenAI, Anthropic, Ollama)"]
+  LLMClient --> Egress["egress.SmokescreenProvider<br/>one TCP / optional UDS listener"]
+  RemoteSSH["remote_ssh / remote_scp"] -- remote/name --> Egress
+  Egress -- other roles --> SharedProxy["shared smokescreen config<br/>deny resolved remote ranges"]
+  Egress -- remote/name --> RemoteProxy["remote smokescreen config<br/>admit resolved remote ranges"]
+  SharedProxy -- HTTPS --> ExternalLLM["External LLM<br/>(OpenAI, Anthropic, Ollama)"]
+  RemoteProxy -- CONNECT --> RemoteHost["Configured remote host<br/>SSH"]
 
   Executor --> Registry
   Executor -- MCP dispatch --> MCP
   Executor --> Policy
   Executor --> Hooks
   Executor --> Sandbox
+  Executor --> RemoteSSH
 
   Sandbox -. reexec .-> SandboxExec["lobslaw sandbox-exec<br/>(helper subcommand)"]
   SandboxExec -- prctl + landlock + seccomp --> Tool["target tool subprocess"]
