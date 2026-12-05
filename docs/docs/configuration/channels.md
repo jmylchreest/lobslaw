@@ -361,7 +361,7 @@ REST channel returns an error on async push — that's correct behaviour, not a 
 - `internal/gateway/slack_read.go` — `slack_read_channel` / `slack_search` backing
 - `internal/gateway/commands.go` — channel-agnostic slash-command dispatcher
 - `internal/gateway/rest.go` — REST handler + auth
-- `internal/gateway/webhook.go` — webhook HMAC verifier
+- `internal/gateway/webhook.go` — webhook handler and Bearer token check
 - `internal/memory/visibility.go` — `Audience`, including the shared-conversation rule
 - `internal/notify/` — channel-agnostic dispatch
 - `pkg/config/config.go` — `GatewayConfig`, `GatewayChannelConfig`
