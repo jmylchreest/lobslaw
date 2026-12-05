@@ -154,6 +154,10 @@ func (n *RaftNode) ApplyOrForward(ctx context.Context, data []byte, timeout time
 		defer cancel()
 	}
 
+	data, err := n.fsm.store.prepareWorkAudience(data)
+	if err != nil {
+		return nil, err
+	}
 	conn, err := n.fwd.get(ctx, addr)
 	if err != nil {
 		return nil, fmt.Errorf("%w: dial %s: %w", ErrForwardUnavailable, addr, err)

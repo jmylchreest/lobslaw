@@ -399,6 +399,35 @@ jobs:
         run: go test -race -count=1 -timeout 3m -run '^TestRollingBotCapacity$' ./internal/memory
     needs: changes
     if: needs.changes.outputs.backend == 'true'
+  work-audience-upgrade:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: checkout candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: checkout contract-5 baseline
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: 5412257238382b710065e51481740f6a9ed780f6
+          path: .work-audience-baseline
+          persist-credentials: false
+      - name: setup go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: compile genuine baseline binary
+        working-directory: .work-audience-baseline
+        run: go test -c -o "$RUNNER_TEMP/work-audience-baseline.test" ./internal/memory
+      - name: exercise audience restriction rollout
+        env:
+          LOBSLAW_WORK_AUDIENCE_BASELINE: ${{ runner.temp }}/work-audience-baseline.test
+        run: go test -race -count=1 -timeout 3m -run '^TestRollingWorkAudience$' ./internal/memory
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
   automatic-upgrade:
     runs-on: ubuntu-latest
     permissions:

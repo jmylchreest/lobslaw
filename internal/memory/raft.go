@@ -571,6 +571,10 @@ func (n *RaftNode) ApplyContext(ctx context.Context, data []byte, timeout time.D
 		return nil, err
 	}
 	defer lease.release()
+	data, err = n.fsm.store.prepareWorkAudience(data)
+	if err != nil {
+		return nil, err
+	}
 	if err := n.validateProposal(data); err != nil {
 		return nil, err
 	}

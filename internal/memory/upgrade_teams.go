@@ -20,9 +20,10 @@ const (
 
 // contractFeatures names what each contract admits, for refusals.
 var contractFeatures = map[uint32]string{
-	contractTeams:       "task/bot execution metadata",
-	contractWatchState:  "watch state",
-	contractBotCapacity: "bot group capacity",
+	contractTeams:        "task/bot execution metadata",
+	contractWatchState:   "watch state",
+	contractBotCapacity:  "bot group capacity",
+	contractWorkAudience: "work audience",
 }
 
 // fieldContract is the contract that introduced a field. These change
@@ -34,7 +35,18 @@ func fieldContract(field protoreflect.FieldDescriptor) uint32 {
 		if field.Name() == "bot_group_limit" {
 			return contractBotCapacity
 		}
+	case "ScheduledTaskRecord":
+		if number == 15 {
+			return contractWorkAudience
+		}
+	case "BotInboxItem":
+		if number == 27 {
+			return contractWorkAudience
+		}
 	case "Continuation":
+		if number == 18 {
+			return contractWorkAudience
+		}
 		if number >= 14 && number <= 17 {
 			return contractTeams
 		}

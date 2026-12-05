@@ -22,8 +22,9 @@ import (
 
 // Continuation is the serialisable half of a paused turn.
 type Continuation struct {
-	Request  Request
-	Messages []Message
+	Request        Request
+	Messages       []Message
+	legacyAudience bool
 }
 
 func EncodeContinuation(c *Continuation) *lobslawv1.Continuation {
@@ -40,6 +41,7 @@ func EncodeContinuation(c *Continuation) *lobslawv1.Continuation {
 		Claims:              ClaimsToProto(c.Request.Claims),
 		BotId:               c.Request.BotID,
 		Principal:           c.Request.Principal.String(),
+		SharedConversation:  new(c.Request.SharedConversation),
 	}
 	state := c.Request.Spent
 	out.SpentUsd = state.SpendUSD
@@ -85,8 +87,10 @@ func DecodeContinuation(p *lobslawv1.Continuation, caps BudgetCaps) (*Continuati
 	}
 
 	out := &Continuation{
+		legacyAudience: p.SharedConversation == nil,
 		Request: Request{
 			Message:             p.UserMessage,
+			SharedConversation:  RestoreSharedConversation(p.SharedConversation, false),
 			Claims:              ClaimsFromProto(p.Claims),
 			BotID:               p.BotId,
 			Principal:           identity.Principal(p.Principal),
@@ -117,6 +121,12 @@ func DecodeContinuation(p *lobslawv1.Continuation, caps BudgetCaps) (*Continuati
 		}
 	}
 	return out, nil
+}
+
+// RestoreAudience uses authenticated origin metadata without weakening a saved shared restriction.
+func (c *Continuation) RestoreAudience(shared bool) {
+	c.Request.SharedConversation = shared || (!c.legacyAudience && c.Request.SharedConversation)
+	c.legacyAudience = false
 }
 
 func MessageToProto(m Message) *lobslawv1.SessionMessage {

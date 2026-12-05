@@ -42,6 +42,25 @@ type rollingRPC struct {
 	store *memory.Store
 }
 
+func (s *rollingRPC) verifyWorkAudience(omitted bool) (*pb.ChangeUpgradeResponse, error) {
+	raw, err := s.store.Get(memory.BucketScheduledTasks, "rolling-audience")
+	if err != nil {
+		return nil, err
+	}
+	var rec pb.ScheduledTaskRecord
+	if err := proto.Unmarshal(raw, &rec); err != nil {
+		return nil, err
+	}
+	if omitted {
+		if rec.SharedConversation != nil {
+			return nil, fmt.Errorf("work audience persisted before activation")
+		}
+	} else if rec.SharedConversation == nil || !rec.GetSharedConversation() {
+		return nil, fmt.Errorf("work audience was not replicated")
+	}
+	return &pb.ChangeUpgradeResponse{}, nil
+}
+
 func (s *rollingRPC) GetPeers(context.Context, *pb.GetPeersRequest) (*pb.GetPeersResponse, error) {
 	return &pb.GetPeersResponse{}, nil
 }
@@ -62,6 +81,9 @@ func (s *rollingRPC) UpgradeStatus(context.Context, *pb.UpgradeStatusRequest) (*
 	return s.node.UpgradeStatus()
 }
 func (s *rollingRPC) ChangeUpgrade(ctx context.Context, r *pb.ChangeUpgradeRequest) (*pb.ChangeUpgradeResponse, error) {
+	if r.Action == "test-work-audience" || r.Action == "test-work-audience-omitted" {
+		return s.verifyWorkAudience(r.Action == "test-work-audience-omitted")
+	}
 	if r.Action == "test-watch-state" {
 		raw, err := s.store.Get(memory.BucketCommitments, "rolling-watch")
 		if err != nil {
@@ -357,6 +379,14 @@ func TestRollingBotCapacity(t *testing.T) {
 	testRollingContracts(t, old, 4, 5)
 }
 
+func TestRollingWorkAudience(t *testing.T) {
+	old := os.Getenv("LOBSLAW_WORK_AUDIENCE_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_WORK_AUDIENCE_BASELINE to the contract-5 baseline memory test binary")
+	}
+	testRollingContracts(t, old, 5, 6)
+}
+
 func testRollingContracts(t *testing.T, old string, active, target uint32) {
 	t.Helper()
 	if !slices.Contains(dataformat.SupportedContracts(), target) {
@@ -395,9 +425,7 @@ func testRollingContracts(t *testing.T, old string, active, target uint32) {
 	if err := leader.write("mixed-new-leader"); err != nil {
 		t.Fatal(err)
 	}
-	if err := leader.writeFeature(target); err == nil {
-		t.Fatal("new-only record accepted before activation")
-	}
+	rollingFeatureBeforeActivation(t, leader, target)
 	if err := leader.write("after-refused-feature"); err != nil {
 		t.Fatal("refused proposal halted cluster", err)
 	}
@@ -449,10 +477,12 @@ func testRollingContracts(t *testing.T, old string, active, target uint32) {
 	}
 	rollingVerifyOutbox(t, leader, target)
 	rollingVerifyWatch(t, nodes, target)
+	rollingVerifyAudience(t, nodes, target)
 	nodes[2].stop()
 	nodes[2].refuseOld(t, old)
 	nodes[2].start(t, candidate)
 	rollingVerifyWatch(t, nodes, target)
+	rollingVerifyAudience(t, nodes, target)
 
 }
 
@@ -706,6 +736,7 @@ func testRollingAutomaticContract(t *testing.T, old string, active, target uint3
 	}
 	rollingVerifyOutbox(t, leader, target)
 	rollingVerifyWatch(t, nodes, target)
+	rollingVerifyAudience(t, nodes, target)
 
 }
 
@@ -716,6 +747,8 @@ func (rollingEmbedder) Model() string                                    { retur
 
 func (c *rollingChild) writeFeature(target uint32) error {
 	switch target {
+	case 6:
+		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-audience", Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{Id: "rolling-audience", SharedConversation: new(true)}}})
 	case 2:
 		return c.writeGroup()
 	case 3:
@@ -759,6 +792,20 @@ func rollingActivate(t *testing.T, nodes []*rollingChild, target uint32) {
 	}
 }
 
+func rollingFeatureBeforeActivation(t *testing.T, leader *rollingChild, target uint32) {
+	t.Helper()
+	if err := leader.writeFeature(target); target == 6 {
+		if err != nil {
+			t.Fatal("audience-bearing write refused before activation", err)
+		}
+		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-work-audience-omitted"}); err != nil {
+			t.Fatal("audience was not omitted before activation", err)
+		}
+	} else if err == nil {
+		t.Fatal("new-only record accepted before activation")
+	}
+}
+
 // rollingPrepareContract walks the baseline cluster up to active, leaving a memory for the outbox to recover.
 func rollingPrepareContract(t *testing.T, nodes []*rollingChild, active uint32) {
 	t.Helper()
@@ -793,6 +840,19 @@ func rollingVerifyWatch(t *testing.T, nodes []*rollingChild, target uint32) {
 	for _, node := range nodes {
 		rollingWait(t, func() bool {
 			_, err := node.change(&pb.ChangeUpgradeRequest{Action: "test-watch-state"})
+			return err == nil
+		})
+	}
+}
+
+func rollingVerifyAudience(t *testing.T, nodes []*rollingChild, target uint32) {
+	t.Helper()
+	if target != 6 {
+		return
+	}
+	for _, node := range nodes {
+		rollingWait(t, func() bool {
+			_, err := node.change(&pb.ChangeUpgradeRequest{Action: "test-work-audience"})
 			return err == nil
 		})
 	}

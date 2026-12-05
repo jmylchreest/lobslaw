@@ -82,6 +82,12 @@ func newScheduleUpdateHandler(store *memory.Store, raft memoryRaftApplier) compu
 				}
 				rec.Params["checkpoint"] = v
 			}
+			_, editsPrompt := args["prompt"]
+			_, editsCheckpoint := args["checkpoint"]
+			// A shared turn's words in a routine make it shared, so an edit can't borrow private authority.
+			if caller, _ := turn.IdentityFrom(ctx); caller.Shared && (editsPrompt || editsCheckpoint) {
+				rec.SharedConversation = new(true)
+			}
 			if v, ok := args["notify_on"]; ok {
 				if v != "always" && v != "match" && v != "never" {
 					return nil, 2, errors.New("invalid notify_on")

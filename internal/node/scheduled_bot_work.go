@@ -102,6 +102,7 @@ func (n *Node) dispatchBotSchedule(ctx context.Context, task *pb.ScheduledTaskRe
 		Recipient: botID, Sender: "schedule:" + task.Id + ":" + mode, RequestedBy: owner,
 		TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK,
 		Subject: "Routine: " + task.Name, Body: body,
+		SharedConversation: new(task.Params["shared"] == "true" || turn.RestoreSharedConversation(task.SharedConversation, task.Params[turn.ChatScheduleTurnParam] != "")),
 	}, id.String(), at)
 	if err != nil {
 		return err

@@ -173,10 +173,11 @@ func newScheduleCreateHandler(raft memoryRaftApplier) compute.BuiltinFunc {
 
 		id := ids.New()
 		task := &lobslawv1.ScheduledTaskRecord{
-			Id:         id,
-			Name:       name,
-			Schedule:   cron,
-			HandlerRef: ScheduleHandlerRef,
+			Id:                 id,
+			Name:               name,
+			Schedule:           cron,
+			HandlerRef:         ScheduleHandlerRef,
+			SharedConversation: new(caller.Shared),
 			Params: map[string]string{
 				"prompt":    prompt,
 				"notify_on": notifyOn,

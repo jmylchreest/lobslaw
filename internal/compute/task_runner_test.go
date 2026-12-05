@@ -43,7 +43,7 @@ func TestTaskRunnerResumesPreparedCallOnce(t *testing.T) {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	memorytest.ActivateTeams(t, db)
+	memorytest.ActivateWorkAudience(t, db)
 	log := &taskTestLog{fsm: memory.NewFSM(db)}
 	backend, e := memory.NewTaskApprovalStore(log, db)
 	if e != nil {
@@ -123,7 +123,7 @@ func TestTaskRunnerResumesPreparedCallOnce(t *testing.T) {
 func TestTaskRunnerBudgetExtensionKeepsConsumptionAndBound(t *testing.T) {
 	ctx := context.Background()
 	env := newTestEnv(t)
-	memorytest.ActivateTeams(t, env.store)
+	memorytest.ActivateWorkAudience(t, env.store)
 	backend, e := memory.NewTaskApprovalStore(&taskTestLog{fsm: memory.NewFSM(env.store)}, env.store)
 	if e != nil {
 		t.Fatal(e)

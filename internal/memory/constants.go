@@ -67,3 +67,5 @@ const (
 
 // Packed protobuf float values occupy four bytes on the wire.
 const protobufFloat32Bytes int = 4
+
+const contractWorkAudience uint32 = 6

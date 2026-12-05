@@ -15,6 +15,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/sandbox"
 	"github.com/jmylchreest/lobslaw/internal/tools"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -1302,14 +1303,15 @@ func (n *Node) runTaskAsAgentTurn(ctx context.Context, task *lobslawv1.Scheduled
 		return fmt.Errorf("budget: %w", err)
 	}
 	req := compute.ProcessMessageRequest{
-		Message:   prompt,
-		Claims:    claims,
-		BotID:     botID,
-		Principal: principal,
-		TurnID:    fmt.Sprintf("%s%s-%d", memory.ScheduledTaskTurnPrefix, task.Id, time.Now().UnixNano()),
-		Budget:    budget,
-		Channel:   task.Params["channel"],
-		ChannelID: task.Params["chat_id"],
+		Message:            prompt,
+		Claims:             claims,
+		BotID:              botID,
+		Principal:          principal,
+		TurnID:             fmt.Sprintf("%s%s-%d", memory.ScheduledTaskTurnPrefix, task.Id, time.Now().UnixNano()),
+		Budget:             budget,
+		Channel:            task.Params["channel"],
+		ChannelID:          task.Params["chat_id"],
+		SharedConversation: task.Params["shared"] == "true" || turn.RestoreSharedConversation(task.SharedConversation, task.Params[turn.ChatScheduleTurnParam] != ""),
 	}
 	resp, err := n.agent.RunToolCallLoop(ctx, req)
 	if err != nil {

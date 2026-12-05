@@ -1172,7 +1172,7 @@ func (h *TelegramHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 	cont.Request.ChannelID = p.ChannelID
 	// Telegram group/supergroup IDs are negative. Recover the audience
 	// from the original prompt, even when the checkpoint predates a restart.
-	cont.Request.SharedConversation = chatID < 0
+	cont.RestoreAudience(chatID < 0)
 
 	// The policy equivalent of Relax: carry the answer into the resumed
 	// turn. Taken from the prompt record rather than the callback, which
