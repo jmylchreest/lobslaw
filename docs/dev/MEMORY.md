@@ -1032,6 +1032,12 @@ The mode decides an artefact's initial state, **not the caller** — a
 caller that could choose would eventually choose ACTIVE somewhere and
 the operator's setting would stop meaning what it says.
 
+Before storage, promptguard scans the name, description, body, bundled file paths
+and contents, and refinement rationale. Anything it flags needs human review even in
+`auto` mode: a new artefact stays proposed and its findings are logged at Warn, and a
+refinement waits as a pending revision with its findings in the rationale, leaving the
+active version in force. Clean artefacts and refinements still activate automatically in `auto` mode.
+
 ### Archive, never delete
 
 Deletion is not a lifecycle transition. For a product whose pitch is
@@ -1127,7 +1133,7 @@ is one nobody can approve with any confidence.
 An exact-name collision routes as a refinement whether or not the
 proposer noticed, rather than overwriting.
 
-In `auto` mode a refinement applies directly, because there is nothing
+In `auto` mode a clean refinement applies directly, because there is nothing
 to wait for — that is what the operator asked for by choosing auto.
 
 ```

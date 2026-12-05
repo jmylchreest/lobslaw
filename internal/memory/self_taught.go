@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -49,7 +51,7 @@ const (
 	// right default.
 	SelfLearningPropose SelfLearningMode = "propose"
 
-	// SelfLearningAuto activates artefacts immediately.
+	// SelfLearningAuto activates clean artefacts immediately.
 	SelfLearningAuto SelfLearningMode = "auto"
 )
 
@@ -266,8 +268,17 @@ func (s *SelfTaughtStore) Propose(ctx context.Context, rec *lobslawv1.SelfTaught
 	if rec.Kind == lobslawv1.SelfTaughtKind_SELF_TAUGHT_KIND_UNSPECIFIED {
 		return nil, errors.New("self-taught: kind is required")
 	}
+	if err := s.checkSize(rec); err != nil {
+		return nil, err
+	}
+	findings := scanSelfTaught(rec, intent.Rationale)
+	for _, f := range findings {
+		intent.RequireReview = true
+		slog.Default().Warn("self-taught: proposal quarantined by promptguard",
+			"name", rec.Name, "detector", f.Detector, "detail", f.Detail, "owner", rec.Owner)
+	}
 	if intent.Refines != "" {
-		return s.refine(ctx, rec, intent)
+		return s.refine(ctx, rec, intent, findings)
 	}
 
 	out := proto.Clone(rec).(*lobslawv1.SelfTaughtRecord)
@@ -283,14 +294,11 @@ func (s *SelfTaughtStore) Propose(ctx context.Context, rec *lobslawv1.SelfTaught
 		if intent.Rationale == "" {
 			intent.Rationale = defaultRefineRationale
 		}
-		return s.refine(ctx, rec, intent)
+		return s.refine(ctx, rec, intent, findings)
 	} else if !errors.Is(err, ErrArtefactNotFound) {
 		return nil, err
 	}
 
-	if err := s.checkSize(out); err != nil {
-		return nil, err
-	}
 	if err := s.guardAgainstDuplicates(ctx, out, intent); err != nil {
 		return nil, err
 	}
@@ -311,6 +319,33 @@ func (s *SelfTaughtStore) Propose(ctx context.Context, rec *lobslawv1.SelfTaught
 		return nil, err
 	}
 	return out, nil
+}
+
+func scanSelfTaught(rec *lobslawv1.SelfTaughtRecord, rationale string) []promptguard.Finding {
+	parts := []string{rec.Name, rec.Description, rec.Body, rationale}
+	paths := make([]string, 0, len(rec.Files))
+	for path := range rec.Files {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		parts = append(parts, path, rec.Files[path])
+	}
+	return promptguard.Scan(strings.Join(parts, "\n"))
+}
+
+func pendingSelfTaught(rec *lobslawv1.SelfTaughtRecord, rationale string, findings []promptguard.Finding) *lobslawv1.PendingRevision {
+	for _, f := range findings {
+		rationale += "\n" + promptguard.Tag(f) + ": " + f.Detail
+	}
+	return &lobslawv1.PendingRevision{
+		Body:        rec.Body,
+		Files:       rec.Files,
+		Description: rec.Description,
+		TurnId:      rec.TurnId,
+		Rationale:   rationale,
+		ProposedAt:  timestamppb.Now(),
+	}
 }
 
 // SimilarityError carries the candidates alongside the refusal, so a
@@ -365,18 +400,15 @@ func (s *SelfTaughtStore) guardAgainstDuplicates(ctx context.Context, rec *lobsl
 // improving it — so the refinement waits alongside it, and approving
 // swaps them in one write.
 //
-// In auto mode there is nothing to wait for, so it applies directly:
+// In auto mode a clean refinement has nothing to wait for, so it applies directly:
 // that is what the operator asked for by choosing auto.
-func (s *SelfTaughtStore) refine(ctx context.Context, rec *lobslawv1.SelfTaughtRecord, intent ProposeIntent) (*lobslawv1.SelfTaughtRecord, error) {
+func (s *SelfTaughtStore) refine(ctx context.Context, rec *lobslawv1.SelfTaughtRecord, intent ProposeIntent, findings []promptguard.Finding) (*lobslawv1.SelfTaughtRecord, error) {
 	target, err := s.Get(intent.Refines)
 	if err != nil {
 		return nil, err
 	}
 	if target.Owner != rec.Owner {
 		return nil, errors.New("self-taught: skill name is unavailable for this owner")
-	}
-	if err := s.checkSize(rec); err != nil {
-		return nil, err
 	}
 	if strings.TrimSpace(intent.Rationale) == "" {
 		return nil, errors.New(
@@ -407,14 +439,7 @@ func (s *SelfTaughtStore) refine(ctx context.Context, rec *lobslawv1.SelfTaughtR
 		return updated, nil
 	}
 
-	updated.Pending = &lobslawv1.PendingRevision{
-		Body:        rec.Body,
-		Files:       rec.Files,
-		Description: rec.Description,
-		TurnId:      rec.TurnId,
-		Rationale:   intent.Rationale,
-		ProposedAt:  timestamppb.Now(),
-	}
+	updated.Pending = pendingSelfTaught(rec, intent.Rationale, findings)
 	if err := s.putProposal(updated, target.GetRevision()); err != nil {
 		return nil, err
 	}
