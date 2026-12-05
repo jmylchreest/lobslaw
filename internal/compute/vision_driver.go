@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -197,19 +196,14 @@ func DoVisionRequest(
 			return nil, err
 		}
 	}
-	resp, err := client.Do(req)
-	if err != nil {
+	var raw json.RawMessage
+	err = DoJSON(client, req, &raw, ProviderHTTPOptions{Operation: "vision", RequireOK: true, TransportError: func(err error) error {
 		// Transport failures are the textbook backup case: this
 		// endpoint is unreachable, another may not be.
-		return nil, Transient(fmt.Errorf("vision: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return nil, &DriverError{
-			Class: ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("vision: HTTP %d: %s", resp.StatusCode, TruncateBodyFor(raw, DiagnosticExcerptMaxBytes)),
-		}
+		return Transient(fmt.Errorf("vision: http: %w", err))
+	}})
+	if err != nil {
+		return nil, err
 	}
 	return raw, nil
 }

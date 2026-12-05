@@ -7,13 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
-	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
 // DefaultSpeakEndpoint is the text-to-audio path.
@@ -161,29 +159,9 @@ func (d *SpeakDriver) Speak(ctx context.Context, req compute.SpeakRequest) (*com
 		return nil, compute.Permanent(fmt.Errorf("minimax speak: apply credential: %w", err))
 	}
 
-	resp, err := d.client.Do(httpReq)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, compute.Permanent(fmt.Errorf("minimax speak: %w", ctx.Err()))
-		}
-		return nil, compute.Transient(fmt.Errorf("minimax speak: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	raw, readErr := io.ReadAll(resp.Body)
-	if readErr != nil {
-		return nil, compute.Transient(fmt.Errorf("minimax speak: read: %w", readErr))
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, &compute.DriverError{
-			Class: compute.ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("minimax speak: HTTP %d: %s", resp.StatusCode, textutil.Truncate(string(raw), "…[truncated]", compute.DiagnosticExcerptMaxBytes)),
-		}
-	}
-
 	var out speakResponse
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, compute.Permanent(fmt.Errorf("minimax speak: malformed response: %w", err))
+	if err := compute.DoJSON(d.client, httpReq, &out, compute.ProviderHTTPOptions{Operation: "minimax speak", MaxBytes: compute.MaxProviderMediaBytes}); err != nil {
+		return nil, err
 	}
 	// Before the payload, for the same reason as image generation: a
 	// failure arrives as HTTP 200 with data:null.

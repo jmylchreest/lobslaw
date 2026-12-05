@@ -23,13 +23,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
-	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
 // defaultVideoMIME is what Veo returns when the response omits a type.
@@ -128,13 +126,9 @@ func (d *Driver) Submit(ctx context.Context, req compute.JobRequest) (compute.Jo
 		return compute.JobHandle{}, compute.Permanent(fmt.Errorf("veo: marshal: %w", err))
 	}
 
-	out, err := d.post(ctx, d.cfg.Endpoint+":predictLongRunning", raw, "submit")
-	if err != nil {
-		return compute.JobHandle{}, err
-	}
 	var resp submitResponse
-	if err := json.Unmarshal(out, &resp); err != nil {
-		return compute.JobHandle{}, compute.Permanent(fmt.Errorf("veo: malformed submit response: %w", err))
+	if err := d.post(ctx, d.cfg.Endpoint+":predictLongRunning", raw, "submit", &resp); err != nil {
+		return compute.JobHandle{}, err
 	}
 	if resp.Name == "" {
 		msg := ""
@@ -181,14 +175,9 @@ func (d *Driver) Poll(ctx context.Context, h compute.JobHandle) (compute.JobStat
 	if err != nil {
 		return compute.JobState{}, compute.Permanent(fmt.Errorf("veo: marshal poll: %w", err))
 	}
-	out, err := d.post(ctx, d.cfg.Endpoint+":fetchPredictOperation", raw, "poll")
-	if err != nil {
-		return compute.JobState{}, err
-	}
-
 	var resp fetchResponse
-	if err := json.Unmarshal(out, &resp); err != nil {
-		return compute.JobState{}, compute.Permanent(fmt.Errorf("veo: malformed poll response: %w", err))
+	if err := d.post(ctx, d.cfg.Endpoint+":fetchPredictOperation", raw, "poll", &resp); err != nil {
+		return compute.JobState{}, err
 	}
 	if !resp.Done {
 		return compute.JobState{Status: compute.JobRunning}, nil
@@ -250,32 +239,14 @@ func splitGCSURI(uri string) (mount, path string) {
 	return trimmed, ""
 }
 
-func (d *Driver) post(ctx context.Context, url string, body []byte, what string) ([]byte, error) {
+func (d *Driver) post(ctx context.Context, url string, body []byte, what string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return nil, compute.Permanent(fmt.Errorf("veo: %s: build request: %w", what, err))
+		return compute.Permanent(fmt.Errorf("veo: %s: build request: %w", what, err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if err := d.cfg.Credential.Apply(ctx, req); err != nil {
-		return nil, compute.Permanent(fmt.Errorf("veo: %s: apply credential: %w", what, err))
+		return compute.Permanent(fmt.Errorf("veo: %s: apply credential: %w", what, err))
 	}
-	resp, err := d.client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, compute.Permanent(fmt.Errorf("veo: %s: %w", what, ctx.Err()))
-		}
-		return nil, compute.Transient(fmt.Errorf("veo: %s: %w", what, err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, readErr := io.ReadAll(resp.Body)
-	if readErr != nil {
-		return nil, compute.Transient(fmt.Errorf("veo: %s: read: %w", what, readErr))
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, &compute.DriverError{
-			Class: compute.ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("veo: %s: HTTP %d: %s", what, resp.StatusCode, textutil.Truncate(string(raw), "…[truncated]", compute.DiagnosticExcerptMaxBytes)),
-		}
-	}
-	return raw, nil
+	return compute.DoJSON(d.client, req, out, compute.ProviderHTTPOptions{Operation: fmt.Sprintf("veo: %s", what), MaxBytes: compute.MaxProviderMediaBytes})
 }

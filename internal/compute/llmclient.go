@@ -254,7 +254,7 @@ func (c *LLMClient) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, e
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	var bodyReader io.Reader = resp.Body
+	bodyReader := io.LimitReader(resp.Body, MaxProviderJSONBytes+1)
 	if resp.StatusCode >= http.StatusBadRequest {
 		bodyReader = io.LimitReader(resp.Body, maxDiagnosticBodyBytes+1)
 	}
@@ -263,6 +263,9 @@ func (c *LLMClient) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, e
 		return nil, fmt.Errorf("llm: read response body: %w", readErr)
 	}
 
+	if resp.StatusCode < http.StatusBadRequest && int64(len(rawBody)) > MaxProviderJSONBytes {
+		return nil, Permanent(fmt.Errorf("llm: provider response body exceeds %d byte limit", MaxProviderJSONBytes))
+	}
 	if resp.StatusCode >= http.StatusBadRequest {
 		excerpt := truncateBody(rawBody)
 		// WARN, not DEBUG — operators need to see provider

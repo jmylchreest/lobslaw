@@ -11,13 +11,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
-	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
 // DriverName is what config names in `driver = "..."`.
@@ -108,29 +106,9 @@ func (d *ImageDriver) Generate(ctx context.Context, req compute.ImageRequest) (*
 		return nil, compute.Permanent(fmt.Errorf("minimax image: apply credential: %w", err))
 	}
 
-	resp, err := d.client.Do(httpReq)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, compute.Permanent(fmt.Errorf("minimax image: %w", ctx.Err()))
-		}
-		return nil, compute.Transient(fmt.Errorf("minimax image: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	raw, readErr := io.ReadAll(resp.Body)
-	if readErr != nil {
-		return nil, compute.Transient(fmt.Errorf("minimax image: read: %w", readErr))
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, &compute.DriverError{
-			Class: compute.ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("minimax image: HTTP %d: %s", resp.StatusCode, textutil.Truncate(string(raw), "…[truncated]", compute.DiagnosticExcerptMaxBytes)),
-		}
-	}
-
 	var out imageResponse
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, compute.Permanent(fmt.Errorf("minimax image: malformed response: %w", err))
+	if err := compute.DoJSON(d.client, httpReq, &out, compute.ProviderHTTPOptions{Operation: "minimax image"}); err != nil {
+		return nil, err
 	}
 	// Checked BEFORE the payload, because a failure arrives as HTTP
 	// 200 with data:null — reading the payload first turns "unsupported

@@ -442,6 +442,18 @@ are all the registry's business, not the driver's.
 A new driver therefore implements only the modality methods it serves
 and states its four axes. It does not know that failover exists.
 
+HTTP drivers use `compute.DoJSON` for the bounded round trip, status
+classification and permanent JSON decode failures. `ProviderHTTPOptions`
+retains each protocol's transport-error and successful-status rules.
+Responses are capped by `MaxProviderJSONBytes`; drivers returning inline
+media select `MaxProviderMediaBytes`. Both limits live in
+`internal/compute/constants.go`. Reading one byte beyond the limit makes
+oversized responses fail explicitly, including trailing data after valid
+JSON. Binary speech uses `DoProviderRequest` with the media limit, chat
+retains its bounded diagnostics, and artifact downloads retain their own
+resolver limit. DashScope speech also caps audio accumulated across WebSocket
+frames. HTTP error diagnostics use a bounded excerpt.
+
 ### The conformance suite is the accelerator
 
 ```go

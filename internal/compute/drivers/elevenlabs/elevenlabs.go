@@ -20,13 +20,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
-	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
 const (
@@ -129,24 +127,9 @@ func (d *Driver) Speak(ctx context.Context, req compute.SpeakRequest) (*compute.
 		return nil, compute.Permanent(fmt.Errorf("elevenlabs: apply credential: %w", err))
 	}
 
-	resp, err := d.client.Do(httpReq)
+	raw, err := compute.DoProviderRequest(d.client, httpReq, compute.ProviderHTTPOptions{Operation: "elevenlabs", MaxBytes: compute.MaxProviderMediaBytes})
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, compute.Permanent(fmt.Errorf("elevenlabs: %w", ctx.Err()))
-		}
-		return nil, compute.Transient(fmt.Errorf("elevenlabs: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	raw, readErr := io.ReadAll(resp.Body)
-	if readErr != nil {
-		return nil, compute.Transient(fmt.Errorf("elevenlabs: read: %w", readErr))
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, &compute.DriverError{
-			Class: compute.ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("elevenlabs: HTTP %d: %s", resp.StatusCode, textutil.Truncate(string(raw), "…[truncated]", compute.DiagnosticExcerptMaxBytes)),
-		}
+		return nil, err
 	}
 	if len(raw) == 0 {
 		return nil, compute.Transient(fmt.Errorf("elevenlabs: returned no audio"))

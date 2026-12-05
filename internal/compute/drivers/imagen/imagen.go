@@ -21,13 +21,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
-	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
 // defaultImageMIME is what Imagen returns when the response omits a
@@ -119,29 +117,9 @@ func (d *Driver) Generate(ctx context.Context, req compute.ImageRequest) (*compu
 		return nil, compute.Permanent(fmt.Errorf("imagen: apply credential: %w", err))
 	}
 
-	resp, err := d.client.Do(httpReq)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, compute.Permanent(fmt.Errorf("imagen: %w", ctx.Err()))
-		}
-		return nil, compute.Transient(fmt.Errorf("imagen: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	raw, readErr := io.ReadAll(resp.Body)
-	if readErr != nil {
-		return nil, compute.Transient(fmt.Errorf("imagen: read: %w", readErr))
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, &compute.DriverError{
-			Class: compute.ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("imagen: HTTP %d: %s", resp.StatusCode, textutil.Truncate(string(raw), "…[truncated]", compute.DiagnosticExcerptMaxBytes)),
-		}
-	}
-
 	var out response
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, compute.Permanent(fmt.Errorf("imagen: malformed response: %w", err))
+	if err := compute.DoJSON(d.client, httpReq, &out, compute.ProviderHTTPOptions{Operation: "imagen", MaxBytes: compute.MaxProviderMediaBytes}); err != nil {
+		return nil, err
 	}
 	if len(out.Predictions) == 0 {
 		return nil, compute.Transient(fmt.Errorf("imagen: response carried no predictions"))

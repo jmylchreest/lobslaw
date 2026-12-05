@@ -17,7 +17,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -141,36 +140,28 @@ func (d *Driver) Chat(ctx context.Context, req compute.ChatRequest) (*compute.Ch
 		return nil, compute.Permanent(fmt.Errorf("anthropic: apply credential: %w", err))
 	}
 
-	resp, err := d.client.Do(httpReq)
-	if err != nil {
-		// A cancelled turn must surface as context.Canceled so callers
-		// can tell "the user gave up" from "the provider is down".
-		// http.Client wraps it in a *url.Error, which errors.Is sees
-		// through, but the class must be set deliberately.
-		if parentCtx.Err() != nil {
-			return nil, compute.Permanent(fmt.Errorf("anthropic: %w", parentCtx.Err()))
-		}
-		return nil, compute.Transient(fmt.Errorf("anthropic: http do: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	raw, readErr := io.ReadAll(resp.Body)
-	if readErr != nil {
-		return nil, compute.Transient(fmt.Errorf("anthropic: read body: %w", readErr))
-	}
-
-	if resp.StatusCode >= http.StatusBadRequest {
-		d.log.Warn("anthropic: response error",
-			"status", resp.StatusCode, "model", model, "body", textutil.Truncate(string(raw), "…[truncated]", compute.DiagnosticExcerptMaxBytes))
-		return nil, &compute.DriverError{
-			Class: compute.ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("anthropic: HTTP %d: %s", resp.StatusCode, textutil.Truncate(string(raw), "…[truncated]", compute.DiagnosticExcerptMaxBytes)),
-		}
-	}
-
 	var out wireResponse
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, compute.Permanent(fmt.Errorf("anthropic: malformed response: %w (body: %s)", err, textutil.Truncate(string(raw), "…[truncated]", compute.DiagnosticExcerptMaxBytes)))
+	if err := compute.DoJSON(d.client, httpReq, &out, compute.ProviderHTTPOptions{
+		Operation: "anthropic",
+		TransportError: func(err error) error {
+			// A cancelled turn must surface as context.Canceled so callers
+			// can tell "the user gave up" from "the provider is down".
+			// http.Client wraps it in a *url.Error, which errors.Is sees
+			// through, but the class must be set deliberately.
+			if parentCtx.Err() != nil {
+				return compute.Permanent(fmt.Errorf("anthropic: %w", parentCtx.Err()))
+			}
+			return compute.Transient(fmt.Errorf("anthropic: http do: %w", err))
+		},
+		CheckResponse: func(status int, raw []byte) error {
+			if status >= http.StatusBadRequest {
+				d.log.Warn("anthropic: response error", "status", status, "model", model,
+					"body", textutil.Truncate(string(raw), "…[truncated]", compute.DiagnosticExcerptMaxBytes))
+			}
+			return nil
+		},
+	}); err != nil {
+		return nil, err
 	}
 	return out.toChatResponse(), nil
 }

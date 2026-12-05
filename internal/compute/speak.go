@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 )
@@ -129,24 +128,9 @@ func (d *OpenAISpeakDriver) Speak(ctx context.Context, req SpeakRequest) (*Artif
 		return nil, Permanent(fmt.Errorf("speak: apply credential: %w", err))
 	}
 
-	resp, err := d.client.Do(httpReq)
+	raw, err := DoProviderRequest(d.client, httpReq, ProviderHTTPOptions{Operation: "speak", MaxBytes: MaxProviderMediaBytes})
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, Permanent(fmt.Errorf("speak: %w", ctx.Err()))
-		}
-		return nil, Transient(fmt.Errorf("speak: http: %w", err))
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	raw, readErr := io.ReadAll(resp.Body)
-	if readErr != nil {
-		return nil, Transient(fmt.Errorf("speak: read: %w", readErr))
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, &DriverError{
-			Class: ClassifyHTTPStatus(resp.StatusCode, string(raw)),
-			Err:   fmt.Errorf("speak: HTTP %d: %s", resp.StatusCode, TruncateBodyFor(raw, DiagnosticExcerptMaxBytes)),
-		}
+		return nil, err
 	}
 	if len(raw) == 0 {
 		// A 200 with no audio is a provider bug, not a caller bug, so
