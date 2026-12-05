@@ -45,3 +45,19 @@ describe("owner task approval states", () => {
     expect(html).not.toContain("Cancel task");
   });
 });
+
+
+it.each(["this turn read untrusted content from fetch_url", "this turn holds private data and read untrusted content"])("shows exposed task approval reason: %s", (summary) => {
+  const task: TaskApproval = { id: "exposed", actor: "bot:worker", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", untrustedExposure: true, operation: { action: "tool:exposed_turn", resource: "notify", summary } };
+  const html = renderToStaticMarkup(<TaskCard task={task} reload={() => {}} />);
+  expect(html).toContain("Exposed turn");
+  expect(html).toContain(summary);
+  expect(html).toContain("Approve once");
+  expect(render("WAITING")).not.toContain("Exposed turn");
+});
+
+it("shows a generic reason when persisted exposure has no exposing tool", () => {
+  const html = renderToStaticMarkup(<TaskCard task={{ id: "exposed", actor: "bot:worker", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", untrustedExposure: true }} reload={() => {}} />);
+  expect(html).toContain("Exposed turn");
+  expect(html).toContain("This turn read untrusted content.");
+});

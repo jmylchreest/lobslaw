@@ -9332,9 +9332,11 @@ type BotRecord struct {
 	Owner string `protobuf:"bytes,17,opt,name=owner,proto3" json:"owner,omitempty"`
 	// Deleted identities remain reserved because inbox, soul and memory records
 	// retain this principal. Tombstones travel with portable bot archives.
-	Deleted       bool `protobuf:"varint,18,opt,name=deleted,proto3" json:"deleted,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Deleted bool `protobuf:"varint,18,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	// Contract 9: approve (default), deny or off; unknown values require approval.
+	ExposedActions string `protobuf:"bytes,19,opt,name=exposed_actions,json=exposedActions,proto3" json:"exposed_actions,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *BotRecord) Reset() {
@@ -9491,6 +9493,13 @@ func (x *BotRecord) GetDeleted() bool {
 		return x.Deleted
 	}
 	return false
+}
+
+func (x *BotRecord) GetExposedActions() string {
+	if x != nil {
+		return x.ExposedActions
+	}
+	return ""
 }
 
 // BotBudget caps one of this bot's turns. Zero on a field takes the
@@ -17224,21 +17233,22 @@ func (x *ConsoleTools) GetTools() []*ConsoleTool {
 }
 
 type ConsoleBot struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	DisplayName   string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	Description   string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	Instructions  string                 `protobuf:"bytes,4,opt,name=instructions,proto3" json:"instructions,omitempty"`
-	IsCoordinator bool                   `protobuf:"varint,5,opt,name=is_coordinator,json=isCoordinator,proto3" json:"is_coordinator,omitempty"`
-	GroupId       string                 `protobuf:"bytes,6,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
-	Enabled       bool                   `protobuf:"varint,7,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	Tools         []string               `protobuf:"bytes,8,rep,name=tools,proto3" json:"tools,omitempty"`
-	MayMessage    []string               `protobuf:"bytes,9,rep,name=may_message,json=mayMessage,proto3" json:"may_message,omitempty"`
-	Revision      uint64                 `protobuf:"varint,10,opt,name=revision,proto3" json:"revision,omitempty"`
-	CreatedAt     string                 `protobuf:"bytes,11,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     string                 `protobuf:"bytes,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Id             string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	DisplayName    string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	Description    string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Instructions   string                 `protobuf:"bytes,4,opt,name=instructions,proto3" json:"instructions,omitempty"`
+	IsCoordinator  bool                   `protobuf:"varint,5,opt,name=is_coordinator,json=isCoordinator,proto3" json:"is_coordinator,omitempty"`
+	GroupId        string                 `protobuf:"bytes,6,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
+	Enabled        bool                   `protobuf:"varint,7,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Tools          []string               `protobuf:"bytes,8,rep,name=tools,proto3" json:"tools,omitempty"`
+	MayMessage     []string               `protobuf:"bytes,9,rep,name=may_message,json=mayMessage,proto3" json:"may_message,omitempty"`
+	Revision       uint64                 `protobuf:"varint,10,opt,name=revision,proto3" json:"revision,omitempty"`
+	CreatedAt      string                 `protobuf:"bytes,11,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt      string                 `protobuf:"bytes,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	ExposedActions string                 `protobuf:"bytes,13,opt,name=exposed_actions,json=exposedActions,proto3" json:"exposed_actions,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ConsoleBot) Reset() {
@@ -17351,6 +17361,13 @@ func (x *ConsoleBot) GetCreatedAt() string {
 func (x *ConsoleBot) GetUpdatedAt() string {
 	if x != nil {
 		return x.UpdatedAt
+	}
+	return ""
+}
+
+func (x *ConsoleBot) GetExposedActions() string {
+	if x != nil {
+		return x.ExposedActions
 	}
 	return ""
 }
@@ -19096,18 +19113,19 @@ func (x *ConsoleStrings) GetValues() []string {
 }
 
 type ConsoleBotPatch struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Revision      *uint64                `protobuf:"varint,2,opt,name=revision,proto3,oneof" json:"revision,omitempty"`
-	DisplayName   *string                `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3,oneof" json:"display_name,omitempty"`
-	Description   *string                `protobuf:"bytes,4,opt,name=description,proto3,oneof" json:"description,omitempty"`
-	Instructions  *string                `protobuf:"bytes,5,opt,name=instructions,proto3,oneof" json:"instructions,omitempty"`
-	Tools         *ConsoleStrings        `protobuf:"bytes,6,opt,name=tools,proto3" json:"tools,omitempty"`
-	MayMessage    *ConsoleStrings        `protobuf:"bytes,7,opt,name=may_message,json=mayMessage,proto3" json:"may_message,omitempty"`
-	Enabled       *bool                  `protobuf:"varint,8,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
-	GroupId       *string                `protobuf:"bytes,9,opt,name=group_id,json=groupId,proto3,oneof" json:"group_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	ExposedActions *string                `protobuf:"bytes,10,opt,name=exposed_actions,json=exposedActions,proto3,oneof" json:"exposed_actions,omitempty"`
+	Id             string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Revision       *uint64                `protobuf:"varint,2,opt,name=revision,proto3,oneof" json:"revision,omitempty"`
+	DisplayName    *string                `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3,oneof" json:"display_name,omitempty"`
+	Description    *string                `protobuf:"bytes,4,opt,name=description,proto3,oneof" json:"description,omitempty"`
+	Instructions   *string                `protobuf:"bytes,5,opt,name=instructions,proto3,oneof" json:"instructions,omitempty"`
+	Tools          *ConsoleStrings        `protobuf:"bytes,6,opt,name=tools,proto3" json:"tools,omitempty"`
+	MayMessage     *ConsoleStrings        `protobuf:"bytes,7,opt,name=may_message,json=mayMessage,proto3" json:"may_message,omitempty"`
+	Enabled        *bool                  `protobuf:"varint,8,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
+	GroupId        *string                `protobuf:"bytes,9,opt,name=group_id,json=groupId,proto3,oneof" json:"group_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ConsoleBotPatch) Reset() {
@@ -19138,6 +19156,13 @@ func (x *ConsoleBotPatch) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ConsoleBotPatch.ProtoReflect.Descriptor instead.
 func (*ConsoleBotPatch) Descriptor() ([]byte, []int) {
 	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{232}
+}
+
+func (x *ConsoleBotPatch) GetExposedActions() string {
+	if x != nil && x.ExposedActions != nil {
+		return *x.ExposedActions
+	}
+	return ""
 }
 
 func (x *ConsoleBotPatch) GetId() string {
@@ -24143,7 +24168,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\n" +
 	"\b_sarcasmB\b\n" +
 	"\x06_humorB\x0e\n" +
-	"\f_emoji_usage\"\xe5\x04\n" +
+	"\f_emoji_usage\"\x8e\x05\n" +
 	"\tBotRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12 \n" +
@@ -24169,7 +24194,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"created_by\x18\x0f \x01(\tR\tcreatedBy\x12\x19\n" +
 	"\bgroup_id\x18\x10 \x01(\tR\agroupId\x12\x14\n" +
 	"\x05owner\x18\x11 \x01(\tR\x05owner\x12\x18\n" +
-	"\adeleted\x18\x12 \x01(\bR\adeleted\"\x7f\n" +
+	"\adeleted\x18\x12 \x01(\bR\adeleted\x12'\n" +
+	"\x0fexposed_actions\x18\x13 \x01(\tR\x0eexposedActions\"\x7f\n" +
 	"\tBotBudget\x12$\n" +
 	"\x0emax_tool_calls\x18\x01 \x01(\x05R\fmaxToolCalls\x12\"\n" +
 	"\rmax_spend_usd\x18\x02 \x01(\x01R\vmaxSpendUsd\x12(\n" +
@@ -24879,7 +24905,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\"=\n" +
 	"\fConsoleTools\x12-\n" +
-	"\x05tools\x18\x01 \x03(\v2\x17.lobslaw.v1.ConsoleToolR\x05tools\"\xf2\x02\n" +
+	"\x05tools\x18\x01 \x03(\v2\x17.lobslaw.v1.ConsoleToolR\x05tools\"\x9b\x03\n" +
 	"\n" +
 	"ConsoleBot\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
@@ -24897,7 +24923,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\v \x01(\tR\tcreatedAt\x12\x1d\n" +
 	"\n" +
-	"updated_at\x18\f \x01(\tR\tupdatedAt\"9\n" +
+	"updated_at\x18\f \x01(\tR\tupdatedAt\x12'\n" +
+	"\x0fexposed_actions\x18\r \x01(\tR\x0eexposedActions\"9\n" +
 	"\vConsoleBots\x12*\n" +
 	"\x04bots\x18\x01 \x03(\v2\x16.lobslaw.v1.ConsoleBotR\x04bots\"\xfb\x01\n" +
 	"\fConsoleGroup\x12\x0e\n" +
@@ -25047,18 +25074,21 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x17notification_candidates\x18\x13 \x01(\v2#.lobslaw.v1.ConsoleNotificationPageH\x00R\x16notificationCandidatesB\b\n" +
 	"\x06result\"(\n" +
 	"\x0eConsoleStrings\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xc0\x03\n" +
-	"\x0fConsoleBotPatch\x12\x0e\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\x82\x04\n" +
+	"\x0fConsoleBotPatch\x12,\n" +
+	"\x0fexposed_actions\x18\n" +
+	" \x01(\tH\x00R\x0eexposedActions\x88\x01\x01\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
-	"\brevision\x18\x02 \x01(\x04H\x00R\brevision\x88\x01\x01\x12&\n" +
-	"\fdisplay_name\x18\x03 \x01(\tH\x01R\vdisplayName\x88\x01\x01\x12%\n" +
-	"\vdescription\x18\x04 \x01(\tH\x02R\vdescription\x88\x01\x01\x12'\n" +
-	"\finstructions\x18\x05 \x01(\tH\x03R\finstructions\x88\x01\x01\x120\n" +
+	"\brevision\x18\x02 \x01(\x04H\x01R\brevision\x88\x01\x01\x12&\n" +
+	"\fdisplay_name\x18\x03 \x01(\tH\x02R\vdisplayName\x88\x01\x01\x12%\n" +
+	"\vdescription\x18\x04 \x01(\tH\x03R\vdescription\x88\x01\x01\x12'\n" +
+	"\finstructions\x18\x05 \x01(\tH\x04R\finstructions\x88\x01\x01\x120\n" +
 	"\x05tools\x18\x06 \x01(\v2\x1a.lobslaw.v1.ConsoleStringsR\x05tools\x12;\n" +
 	"\vmay_message\x18\a \x01(\v2\x1a.lobslaw.v1.ConsoleStringsR\n" +
 	"mayMessage\x12\x1d\n" +
-	"\aenabled\x18\b \x01(\bH\x04R\aenabled\x88\x01\x01\x12\x1e\n" +
-	"\bgroup_id\x18\t \x01(\tH\x05R\agroupId\x88\x01\x01B\v\n" +
+	"\aenabled\x18\b \x01(\bH\x05R\aenabled\x88\x01\x01\x12\x1e\n" +
+	"\bgroup_id\x18\t \x01(\tH\x06R\agroupId\x88\x01\x01B\x12\n" +
+	"\x10_exposed_actionsB\v\n" +
 	"\t_revisionB\x0f\n" +
 	"\r_display_nameB\x0e\n" +
 	"\f_descriptionB\x0f\n" +

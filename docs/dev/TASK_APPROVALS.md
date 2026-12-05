@@ -197,7 +197,7 @@ sequenceDiagram
     Caller->>Tasks: Create(owner, actor, inbox, trusted conversation mode)
     Tasks->>Queue: Atomic admission + task link (capacity, ownership, CAS)
     Caller->>Agent: Run with classified TaskScope
-    Agent-->>Caller: NeedsConfirmation + prepared transcript
+    Agent-->>Caller: NeedsConfirmation + prepared transcript + exposure reason
     Caller->>Tasks: Pause(checkpoint, counters, restrictions)
     Caller-->>Owner: task_id / owner-scoped notice
     Note over Caller,Owner: Release worker; owner list/get survives restart
@@ -473,3 +473,22 @@ expiry without sweep, child isolation, write failures, owner-only HTTP, peer-onl
 RPCs, the actual agent resuming a prepared call once, bounded extra tool calls,
 and a live node shutdown/restart with mTLS RPC and saved continuation recovery.
 The existing conversation/continuation and hook tests remain regression checks.
+
+### Exposed turns
+
+The task card shows an **Exposed turn** notice when the existing contract-8
+`untrusted_exposure` flag is set, with the operation's exposure reason or a
+generic notice when none was saved. This applies to compact cards too.
+
+`Executor.confirmTurnExposure` also protects exposed turns without private data.
+The bot's `exposed_actions` defaults to `approve`; `deny` refuses outbound and
+irreversible actions, naming the setting and first exposing tool, and `off`
+retains ordinary policy behaviour. Unknown settings warn and require approval.
+Only communicating builtin `fetch_url` and `web_search` are exempt for research;
+workspace writes remain reversible. Private-data exposure retains its stricter
+reason and rule, including retrieval. Neither always rules nor session grants
+satisfy an exposure confirmation: approval covers one invocation.
+
+The first exposing tool is runner-local, so persisted/resumed exposure uses a
+generic reason when that name is unavailable. Contract 9 adds only the bot
+setting, not another exposure field.

@@ -272,6 +272,7 @@ func (e *Executor) Invoke(ctx context.Context, req InvokeRequest) (result *Invok
 		return nil, err
 	}
 
+	ctx = turn.WithExposureTool(ctx, tool.Name)
 	if name, isBuiltin := isBuiltinPath(tool.Path); isBuiltin {
 		result, err = e.runBuiltin(ctx, req, name)
 	} else {
@@ -290,7 +291,7 @@ func (e *Executor) Invoke(ctx context.Context, req InvokeRequest) (result *Invok
 	}
 
 	if result != nil {
-		turn.IncludeExposure(ctx, tool.UntrustedOutput())
+		turn.IncludeExposure(ctx, tool.UntrustedOutput(), tool.Name)
 	}
 
 	// PostToolUse hook.
@@ -633,7 +634,7 @@ func (e *Executor) hasPreHooks(tool, turn string, claims *types.Claims) bool {
 // confirmTurnExposure is independent of reusable policy grants and never widens a denial.
 func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef) error {
 	name := tool.Name
-	if turn.ProvenanceFrom(ctx) != turn.ProvenanceDerived || !turn.ExposureFrom(ctx) {
+	if !turn.ExposureFrom(ctx) {
 		return nil
 	}
 	if tool.RiskTier != types.RiskCommunicating && tool.RiskTier != types.RiskIrreversible {
@@ -643,10 +644,29 @@ func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef)
 	if strings.HasPrefix(tool.Path, BuiltinScheme) && turn.ConnectorTool(name) && tool.Effects != nil && tool.Effects.State == types.ToolReads && !tool.Effects.Reads {
 		return nil
 	}
+	mode, _ := ctx.Value(exposedActionsKey{}).(types.ExposedActions)
+	reason := turnExposureReason
+	if turn.ProvenanceFrom(ctx) != turn.ProvenanceDerived {
+		// Retrieval is exempt only on the builtin dispatch path, never by an external tool's name.
+		if tool.RiskTier == types.RiskCommunicating && strings.HasPrefix(tool.Path, BuiltinScheme) && (name == "fetch_url" || name == "web_search") {
+			return nil
+		}
+		if mode == types.ExposedActionsOff {
+			return nil
+		}
+		reason = exposedActionsReason
+		if source := turn.ExposureToolFrom(ctx); source != "" {
+			reason += " from " + source
+		}
+	}
+	// Deny applies to the stricter private-data case too; off never disables it.
+	if mode == types.ExposedActionsDeny {
+		return fmt.Errorf("%w: exposed_actions=%q refuses %s: %s", ErrPolicyDenied, mode, name, reason)
+	}
 	if turnApproved(ctx, turnExposureAction, name) {
 		return nil
 	}
-	return &ConfirmationRequest{inner: ErrRequireConfirm, Action: turnExposureAction, Resource: name, Summary: turnExposureReason}
+	return &ConfirmationRequest{inner: ErrRequireConfirm, Action: turnExposureAction, Resource: name, Summary: reason}
 }
 
 // Skills have no builtin risk declaration, so sending their arguments counts as communication.
@@ -655,7 +675,8 @@ func (e *Executor) checkSkillPolicy(ctx context.Context, claims *types.Claims, n
 		return err
 	}
 	tool := &types.ToolDef{Name: name, RiskTier: types.RiskCommunicating}
-	if registered, ok := e.registry.Get(name); ok {
+	// Skills dispatch first, so a colliding name must not borrow a builtin exemption.
+	if registered, ok := e.registry.Get(name); ok && !strings.HasPrefix(registered.Path, BuiltinScheme) {
 		tool = registered
 	}
 	return e.confirmTurnExposure(ctx, tool)

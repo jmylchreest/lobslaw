@@ -102,8 +102,9 @@ func TestExposureSingleConditionControls(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if resp.NeedsConfirmation || calls["notify"] != 1 {
-				t.Fatalf("single condition changed behaviour: %+v", resp)
+			wantApproval := source != "calendar_events"
+			if resp.NeedsConfirmation != wantApproval || (calls["notify"] == 0) != wantApproval {
+				t.Fatalf("wrong exposure-only behaviour: %+v", resp)
 			}
 			if resp.UntrustedExposure != (source != "calendar_events") {
 				t.Fatalf("wrong output exposure for %s", source)

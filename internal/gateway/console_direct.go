@@ -19,7 +19,7 @@ import (
 
 // These projections are deliberate public allowlists, independent of storage records.
 func protoBotView(v console.BotView) *pb.ConsoleBot {
-	return &pb.ConsoleBot{Id: v.ID, DisplayName: v.DisplayName, Description: v.Description, Instructions: v.Instructions, IsCoordinator: v.IsCoordinator, GroupId: v.GroupID, Enabled: v.Enabled, Tools: v.Tools, MayMessage: v.MayMessage, Revision: v.Revision, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt}
+	return &pb.ConsoleBot{Id: v.ID, ExposedActions: v.ExposedActions, DisplayName: v.DisplayName, Description: v.Description, Instructions: v.Instructions, IsCoordinator: v.IsCoordinator, GroupId: v.GroupID, Enabled: v.Enabled, Tools: v.Tools, MayMessage: v.MayMessage, Revision: v.Revision, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt}
 }
 func protoGroupView(v console.GroupView) *pb.ConsoleGroup {
 	return &pb.ConsoleGroup{Id: v.ID, Name: v.Name, Description: v.Description, CoordinatorBotId: v.Coordinator, IsDefault: v.IsDefault, Owner: v.Owner, Mine: v.Mine, Revision: v.Revision, Bots: int32(v.Bots)}
@@ -181,7 +181,7 @@ func protoCapability(v capabilityFlags) *pb.ConsoleCapability {
 }
 
 func consoleBotPatch(v *pb.ConsoleBotPatch) console.BotPatch {
-	p := console.BotPatch{Revision: v.Revision, DisplayName: v.DisplayName, Description: v.Description, Instructions: v.Instructions, Enabled: v.Enabled, GroupID: v.GroupId}
+	p := console.BotPatch{ExposedActions: v.ExposedActions, Revision: v.Revision, DisplayName: v.DisplayName, Description: v.Description, Instructions: v.Instructions, Enabled: v.Enabled, GroupID: v.GroupId}
 	if v.Tools != nil {
 		p.Tools = &v.Tools.Values
 	}
@@ -207,7 +207,7 @@ func (s *Server) mutateConsoleOperations(ctx context.Context, in *pb.MutateConso
 	switch q := in.Operation.(type) {
 	case *pb.MutateConsoleRequest_CreateBot:
 		b := q.CreateBot
-		v, e := ops.CreateBot(ctx, claims, console.BotView{ID: b.GetId(), DisplayName: b.GetDisplayName(), Description: b.GetDescription(), Instructions: b.GetInstructions(), Tools: b.GetTools(), MayMessage: b.GetMayMessage(), GroupID: b.GetGroupId()})
+		v, e := ops.CreateBot(ctx, claims, console.BotView{ID: b.GetId(), ExposedActions: b.GetExposedActions(), DisplayName: b.GetDisplayName(), Description: b.GetDescription(), Instructions: b.GetInstructions(), Tools: b.GetTools(), MayMessage: b.GetMayMessage(), GroupID: b.GetGroupId()})
 		err = e
 		out.Result = &pb.MutateConsoleResponse_Bot{Bot: protoBotView(v)}
 	case *pb.MutateConsoleRequest_UpdateBot:

@@ -124,7 +124,7 @@ sequenceDiagram
           Exec->>Exec: recheck hardline on effective input
           Exec->>Policy: Evaluate(claims, tool:exec, tool)
           Policy-->>Exec: allow
-          Exec->>Exec: private provenance + exposure + outbound risk require per-call approval
+          Exec->>Exec: exposure + outbound risk use the bot setting; private provenance always requires per-call approval
           Note over Exec: always/session allows cannot bypass exposure;<br/>resume retains the prepared call and both markers
           Exec->>Exec: separate sensitive-path confirmation
           Exec->>Exec: classify command; retain full and unapproved labels
@@ -495,6 +495,19 @@ where there is no registered tool definition. A builtin read from the owner's ow
 GitHub or Calendar account is not gated, because it can't send data anywhere an
 attacker chooses. Approval resumes through the
 existing conversation continuation or durable task flow.
+
+Without private connector data, the same gate applies the bot's `exposed_actions`
+setting: `approve` (default) requires per-invocation approval, `deny` refuses the
+operation, and `off` preserves ordinary policy behaviour. Unknown values require
+approval and bot-record validation logs a warning. Only builtin `fetch_url` and
+`web_search` calls are exempt from communicating risk; reversible tools, including
+workspace writes, continue normally. Retrieval has no exemption when the private
+data rule applies, and that rule cannot be weakened by this setting.
+
+The first exposing tool name is held in the live runner accumulator. Approval
+reasons say "this turn read untrusted content from <tool>"; denials also name
+`exposed_actions`. No source-name field is persisted: resumed turns use
+"this turn read untrusted content" when their first source is unavailable.
 
 Exposure follows provenance through messages, summaries, RPCs, continuations,
 delegation, inbox outcomes, schedules, commitments and recalled memories. The

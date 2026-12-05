@@ -87,6 +87,14 @@ and archive validation still reject exposure below 8. Summaries and resumed work
 retain the flag after activation; binaries installed before activation cannot
 persist this new protection across discarded historical content.
 
+The 8 → 9 step admits `BotRecord.exposed_actions` (field 19). Contract 9 is
+manual, adds no bucket and performs no backfill. Ordinary writes recursively
+clear the setting before proposal or forwarding below 9; strict raw-entry and
+archive validation reject it. Empty and unknown values require approval. Install
+compatible binaries on every member, activate 9 explicitly, then reapply any
+settings attempted during rollout. The first exposing tool name is runner-local
+and adds no persisted field.
+
 Historical Raft profiles are fixture-backed:
 
 - `main-v0`: released main at `5f4e6c4`; fields 37/38/39 are sharing/calendar.

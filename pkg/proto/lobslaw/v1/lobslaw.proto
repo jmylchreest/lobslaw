@@ -1392,6 +1392,8 @@ message BotRecord {
   // Deleted identities remain reserved because inbox, soul and memory records
   // retain this principal. Tombstones travel with portable bot archives.
   bool deleted = 18;
+  // Contract 9: approve (default), deny or off; unknown values require approval.
+  string exposed_actions = 19;
 }
 
 // BotBudget caps one of this bot's turns. Zero on a field takes the
@@ -2851,6 +2853,7 @@ message ConsoleBot {
   uint64 revision = 10;
   string created_at = 11;
   string updated_at = 12;
+  string exposed_actions = 13;
 }
 message ConsoleBots {
   repeated ConsoleBot bots = 1;
@@ -3006,6 +3009,7 @@ message ConsoleStrings {
   repeated string values = 1;
 }
 message ConsoleBotPatch {
+  optional string exposed_actions = 10;
   string id = 1;
   optional uint64 revision = 2;
   optional string display_name = 3;

@@ -649,6 +649,7 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 	// is how the recall came to be unscoped in the first place.
 	ctx = turn.WithProvenance(ctx, turn.CombineProvenance(req.ConnectorProvenance, turn.MessagesProvenance(req.ConversationHistory)))
 	turn.IncludeExposure(ctx, req.UntrustedExposure || turn.MessagesExposure(req.ConversationHistory) || len(req.Attachments) > 0)
+	ctx = withExposedActions(ctx, req.Bot)
 	ctx = turn.WithIdentity(ctx, a.TurnIdentityFor(req))
 	ctx = a.withSkillAccess(ctx, req)
 	ctx = a.withTaskToolAccess(ctx, req)
@@ -989,6 +990,7 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	}
 	ctx = turn.WithProvenance(ctx, turn.CombineProvenance(req.ConnectorProvenance, turn.MessagesProvenance(priorMessages)))
 	turn.IncludeExposure(ctx, req.UntrustedExposure || turn.MessagesExposure(priorMessages) || len(req.Attachments) > 0)
+	ctx = withExposedActions(ctx, req.Bot)
 	ctx = turn.WithIdentity(ctx, a.TurnIdentityFor(req))
 	ctx = a.withSkillAccess(ctx, req)
 	ctx = a.withTaskToolAccess(ctx, req)
@@ -2197,7 +2199,8 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		previous = prepared.Approvals
 	}
 	ctx, approvals := withInvocationApprovals(ctx, previous)
-	if a.cfg.Executor == nil && turn.ProvenanceFrom(ctx) == turn.ProvenanceDerived && turn.ExposureFrom(ctx) {
+	needsExposureGate := turn.ExposureFrom(ctx) && (turn.ProvenanceFrom(ctx) == turn.ProvenanceDerived || ctx.Value(exposedActionsKey{}) != types.ExposedActionsOff)
+	if a.cfg.Executor == nil && needsExposureGate {
 		inv.Error = ErrNoPolicyEngine.Error()
 		return inv, nil, nil
 	}
@@ -2219,6 +2222,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 	for k, v := range params {
 		skillParams[k] = v
 	}
+	ctx = turn.WithExposureTool(ctx, tc.Name)
 	skillRes, err := a.cfg.Skills.Invoke(ctx, SkillInvokeRequest{
 		Name:   tc.Name,
 		Params: skillParams,
@@ -2231,7 +2235,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 			exposed = tool.UntrustedOutput()
 		}
 	}
-	turn.IncludeExposure(ctx, exposed)
+	turn.IncludeExposure(ctx, exposed, tc.Name)
 	if err != nil {
 		inv.Error = err.Error()
 		a.logToolFailure(req, tc.Name, "skill dispatch failed", -1, err.Error())

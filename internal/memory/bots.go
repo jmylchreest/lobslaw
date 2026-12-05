@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"sort"
 	"strings"
@@ -249,6 +250,9 @@ func validateBot(rec *lobslawv1.BotRecord) error {
 		return fmt.Errorf("bots: id %q must be lowercase letters, digits and hyphens, starting with a letter or digit, at most 63 characters", rec.GetId())
 	}
 	rec.Id = id
+	if !types.ExposedActions(rec.GetExposedActions()).IsValid() {
+		slog.Warn("bots: unknown exposed_actions; using approve", "bot", id)
+	}
 	if n := len(rec.GetInstructions()); n > MaxBotInstructions {
 		return fmt.Errorf("bots: instructions are %d bytes, over the %d-byte cap; they ride on every turn this bot takes", n, MaxBotInstructions)
 	}

@@ -336,3 +336,18 @@ replacement bot.
 - Browser console / SPA (`web/`, `FunctionUIWeb`)
 - A default team seeded on ordinary compute
 - Per-bot channel tokens / avatars
+
+### Exposed actions
+
+`BotRecord.exposed_actions` is a Raft-backed per-bot setting, not TOML. Owners can
+set it through the existing bot create/update API (`exposed_actions` in REST,
+`exposedActions` in protobuf JSON). It accepts `approve` (the default for empty
+or unknown values), `deny`, and `off`. Unknown values produce a validation warning.
+It only narrows ordinary tool authority after reading untrusted content; it
+cannot weaken the private-data exposure rule. The main assistant uses `approve`.
+
+The field requires manual data contract 9 activation. During binary rollout,
+ordinary writes clear it before proposal/forwarding below 9; strict raw-entry
+and archive validation reject it. Reapply the setting after activation. There is
+no backfill or new bucket. Each turn resolves its own bot setting, including
+resumed tasks and delegated work, so one bot's `deny` does not affect another.

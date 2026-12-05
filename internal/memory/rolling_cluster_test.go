@@ -80,6 +80,25 @@ func (s *rollingRPC) verifyConnectorProvenance(omitted bool) (*pb.ChangeUpgradeR
 	return &pb.ChangeUpgradeResponse{}, nil
 }
 
+func (s *rollingRPC) verifyExposedActions(omitted bool) (*pb.ChangeUpgradeResponse, error) {
+	raw, err := s.store.Get(memory.BucketBots, "rolling-exposed-actions")
+	if err != nil {
+		return nil, err
+	}
+	var rec pb.BotRecord
+	if err := proto.Unmarshal(raw, &rec); err != nil {
+		return nil, err
+	}
+	want := "deny"
+	if omitted {
+		want = ""
+	}
+	if rec.ExposedActions != want {
+		return nil, fmt.Errorf("exposed actions = %q, want %q", rec.ExposedActions, want)
+	}
+	return &pb.ChangeUpgradeResponse{}, nil
+}
+
 func (s *rollingRPC) verifyUntrustedExposure(omitted bool) (*pb.ChangeUpgradeResponse, error) {
 	raw, err := s.store.Get(memory.BucketScheduledTasks, "rolling-exposure")
 	if err != nil {
@@ -115,15 +134,18 @@ func (s *rollingRPC) UpgradeStatus(context.Context, *pb.UpgradeStatusRequest) (*
 	return s.node.UpgradeStatus()
 }
 func (s *rollingRPC) ChangeUpgrade(ctx context.Context, r *pb.ChangeUpgradeRequest) (*pb.ChangeUpgradeResponse, error) {
-	if r.Action == "test-untrusted-exposure" || r.Action == "test-untrusted-exposure-omitted" {
+
+	switch r.Action {
+	case "test-exposed-actions", "test-exposed-actions-omitted":
+		return s.verifyExposedActions(r.Action == "test-exposed-actions-omitted")
+	case "test-untrusted-exposure", "test-untrusted-exposure-omitted":
 		return s.verifyUntrustedExposure(r.Action == "test-untrusted-exposure-omitted")
-	}
-	if r.Action == "test-connector-provenance" || r.Action == "test-connector-provenance-omitted" {
+	case "test-connector-provenance", "test-connector-provenance-omitted":
 		return s.verifyConnectorProvenance(r.Action == "test-connector-provenance-omitted")
-	}
-	if r.Action == "test-work-audience" || r.Action == "test-work-audience-omitted" {
+	case "test-work-audience", "test-work-audience-omitted":
 		return s.verifyWorkAudience(r.Action == "test-work-audience-omitted")
 	}
+
 	if r.Action == "test-watch-state" {
 		raw, err := s.store.Get(memory.BucketCommitments, "rolling-watch")
 		if err != nil {
@@ -417,6 +439,14 @@ func TestRollingBotCapacity(t *testing.T) {
 		t.Skip("set LOBSLAW_BOT_CAPACITY_BASELINE to the contract-4 baseline memory test binary")
 	}
 	testRollingContracts(t, old, 4, 5)
+}
+
+func TestRollingExposedActions(t *testing.T) {
+	old := os.Getenv("LOBSLAW_EXPOSED_ACTIONS_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_EXPOSED_ACTIONS_BASELINE to the genuine contract-8 test binary")
+	}
+	testRollingContracts(t, old, 8, 9)
 }
 
 func TestRollingUntrustedExposure(t *testing.T) {
@@ -803,6 +833,8 @@ func (rollingEmbedder) Model() string                                    { retur
 
 func (c *rollingChild) writeFeature(target uint32) error {
 	switch target {
+	case 9:
+		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-exposed-actions", Payload: &pb.LogEntry_Bot{Bot: &pb.BotRecord{Id: "rolling-exposed-actions", Owner: "user:test", Enabled: true, ExposedActions: "deny"}}})
 	case 8:
 		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-exposure", Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{Id: "rolling-exposure", UntrustedExposure: true}}})
 	case 7:
@@ -854,6 +886,15 @@ func rollingActivate(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingFeatureBeforeActivation(t *testing.T, leader *rollingChild, target uint32) {
 	t.Helper()
+	if target == 9 {
+		if err := leader.writeFeature(target); err != nil {
+			t.Fatal("exposed-actions write refused before activation", err)
+		}
+		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-exposed-actions-omitted"}); err != nil {
+			t.Fatal("exposed actions not omitted before activation", err)
+		}
+		return
+	}
 	if target == 8 {
 		if err := leader.writeFeature(target); err != nil {
 			t.Fatal("exposure-bearing write refused before activation", err)
@@ -925,10 +966,13 @@ func rollingVerifyWatch(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingVerifyAudience(t *testing.T, nodes []*rollingChild, target uint32) {
 	t.Helper()
-	if target != 6 && target != 7 && target != 8 {
+	if target != 6 && target != 7 && target != 8 && target != 9 {
 		return
 	}
 	action := "test-work-audience"
+	if target == 9 {
+		action = "test-exposed-actions"
+	}
 	if target == 8 {
 		action = "test-untrusted-exposure"
 	}

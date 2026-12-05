@@ -151,6 +151,12 @@ export function TaskCard({
           <span className="source-kind">Inbox assignment</span>
         </div>
       )}
+      {task.untrustedExposure && (
+        <section className="task-section">
+          <h3 className="lbl">Exposed turn</h3>
+          <p className="task-help">{operation?.action === "tool:exposed_turn" && operation.summary ? operation.summary : "This turn read untrusted content."}</p>
+        </section>
+      )}
       {stateHelp[state] && <p className="task-help">{stateHelp[state]}</p>}
       {(operation?.action || operation?.resource) && (
         <section className="task-section">
