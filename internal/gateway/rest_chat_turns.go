@@ -275,6 +275,8 @@ func (s *Server) executeChatTurn(ctx context.Context, claims *types.Claims, requ
 
 type retainedResponder struct{ emit chatEmitter }
 
+func (*retainedResponder) Streaming() bool { return true }
+
 func (r *retainedResponder) Typing(context.Context) error {
 	r.emit("typing", &pb.ConsoleProgress{})
 	return nil

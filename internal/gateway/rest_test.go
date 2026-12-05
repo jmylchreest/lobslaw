@@ -6,16 +6,126 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	jwtlib "github.com/golang-jwt/jwt/v5"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/auth"
 )
+
+func TestRESTJSONConfirmationRequiresStreaming(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		configured bool
+		flushable  bool
+		accept     string
+	}{
+		{name: "with registry", configured: true, flushable: true},
+		{name: "without registry", flushable: true},
+		{name: "SSE without flusher", configured: true, accept: "text/event-stream"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				registry := NewPromptRegistry()
+				runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1)}
+				cfg := RESTConfig{QueueMode: QueueOff, TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}
+				if tc.configured {
+					cfg.Prompts = registry
+				}
+				s := NewServer(cfg, runner)
+				started := time.Now()
+				// A second turn in the same session must be admitted after the first returns.
+				for range 2 {
+					w := httptest.NewRecorder()
+					var writer http.ResponseWriter = w
+					if !tc.flushable {
+						writer = struct{ http.ResponseWriter }{w}
+					}
+					r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"message":"write","session_id":"chat"}`))
+					r.Header.Set("Accept", tc.accept)
+					s.handleMessages(writer, r)
+					if elapsed := time.Since(started); elapsed != 0 {
+						t.Fatalf("confirmation advanced the clock by %v", elapsed)
+					}
+					if w.Code != http.StatusConflict || w.Header().Get("Content-Type") != "application/json" {
+						t.Fatalf("response = %d %s: %s", w.Code, w.Header().Get("Content-Type"), w.Body.String())
+					}
+					var out struct {
+						Error              string `json:"error"`
+						Status             string `json:"status"`
+						StreamingRequired  bool   `json:"streaming_required"`
+						PromptID           string `json:"prompt_id"`
+						TurnID             string `json:"turn_id"`
+						ConfirmationReason string `json:"confirmation_reason"`
+					}
+					if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+						t.Fatal(err)
+					}
+					if out.Status != "needs_confirmation" || !out.StreamingRequired || out.PromptID != "" || out.ConfirmationReason != "write needs approval" {
+						t.Fatalf("missing confirmation details: %+v", out)
+					}
+					if !strings.Contains(out.Error, "Accept: text/event-stream") {
+						t.Fatalf("missing SSE retry guidance: %q", out.Error)
+					}
+					if out.TurnID == "" {
+						t.Fatal("missing turn ID")
+					}
+				}
+				if len(registry.prompts) != 0 || len(runner.resumed) != 0 {
+					t.Fatal("JSON confirmation left a prompt or resumed the action")
+				}
+			})
+		})
+	}
+}
+
+func TestRESTSSEConfirmationResumes(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		registry := NewPromptRegistry()
+		runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1)}
+		s := NewServer(RESTConfig{Prompts: registry, TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}, runner)
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"message":"write"}`))
+		r.Header.Set("Accept", "text/event-stream")
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.handleMessages(w, r)
+		}()
+		synctest.Wait()
+		if !strings.Contains(w.Body.String(), "event: needs_confirmation") || strings.Contains(w.Body.String(), "event: final") {
+			t.Fatalf("expected an interactive confirmation: %s", w.Body.String())
+		}
+		var event struct {
+			PromptID string `json:"prompt_id"`
+			Reason   string `json:"reason"`
+		}
+		_, data, _ := strings.Cut(w.Body.String(), "data: ")
+		data, _, _ = strings.Cut(data, "\n")
+		if err := json.Unmarshal([]byte(data), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.PromptID == "" || event.Reason != "write needs approval" {
+			t.Fatalf("missing confirmation details: %+v", event)
+		}
+		if err := registry.Resolve(event.PromptID, PromptApproved, PromptScopeOnce); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/event-stream" || !strings.Contains(w.Body.String(), `"reply":"done"`) || len(runner.resumed) != 1 {
+			t.Fatalf("SSE approval did not resume: %d %s", w.Code, w.Body.String())
+		}
+	})
+}
 
 // startREST spins up a Server bound to a random port and runs it
 // in a background goroutine. Returns the base URL and a cancel

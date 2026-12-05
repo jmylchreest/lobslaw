@@ -480,14 +480,21 @@ type messageRequest struct {
 // ProcessMessageResponse with enough fidelity for UIs to render
 // tool-call history + confirmation prompts, but with only the
 // fields a channel client needs.
+// confirmationRequired answers a JSON client whose turn stopped at a confirmation.
+type confirmationRequired struct {
+	Error              string `json:"error"`
+	Status             string `json:"status"`
+	StreamingRequired  bool   `json:"streaming_required"`
+	ConfirmationReason string `json:"confirmation_reason,omitempty"`
+	TurnID             string `json:"turn_id,omitempty"`
+}
+
 type messageResponse struct {
 	Reply              string         `json:"reply"`
 	ToolCalls          []toolCallJSON `json:"tool_calls,omitempty"`
 	NeedsConfirmation  bool           `json:"needs_confirmation,omitempty"`
 	ConfirmationReason string         `json:"confirmation_reason,omitempty"`
-	// PromptID is populated when NeedsConfirmation and Prompts is
-	// configured — the client polls /v1/prompts/<id> and resolves
-	// via POST /v1/prompts/<id>/resolve.
+	// PromptID is set for streaming clients, which resolve it via POST /v1/prompts/<id>/resolve.
 	PromptID string          `json:"prompt_id,omitempty"`
 	Budget   budgetStateJSON `json:"budget,omitempty"`
 	// TurnID is what `lobslaw trace <turn-id>` wants. Always set,
@@ -620,6 +627,19 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	if responder.Streaming() {
 		_ = responder.sendFinal(out)
+		return
+	}
+	if out.NeedsConfirmation {
+		// A JSON client cannot answer a prompt, so it learns at once rather than at the turn's timeout.
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(confirmationRequired{
+			Error:              "confirmation needed; interactive approval requires streaming (SSE); retry with Accept: text/event-stream",
+			Status:             restStatusNeedsConfirmation,
+			StreamingRequired:  true,
+			ConfirmationReason: out.ConfirmationReason,
+			TurnID:             out.TurnID,
+		})
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
