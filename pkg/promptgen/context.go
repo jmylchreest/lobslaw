@@ -156,21 +156,41 @@ func NeutraliseDelimiters(content string) string {
 	return out
 }
 
-// replaceFold replaces every case-insensitive occurrence of old.
+// replaceFold replaces every ASCII case-insensitive occurrence of old, which must be ASCII.
+// Unicode lowercasing changes some byte lengths, so offsets found in a lowered copy don't fit s.
 func replaceFold(s, old, new string) string {
 	if old == "" {
 		return s
 	}
 	var b strings.Builder
-	lower, lowerOld := strings.ToLower(s), strings.ToLower(old)
-	for {
-		i := strings.Index(lower, lowerOld)
-		if i < 0 {
-			b.WriteString(s)
-			return b.String()
+	last := 0
+	for i := 0; i+len(old) <= len(s); {
+		if !asciiEqualFold(s[i:i+len(old)], old) {
+			i++
+			continue
 		}
-		b.WriteString(s[:i])
+		b.WriteString(s[last:i])
 		b.WriteString(new)
-		s, lower = s[i+len(old):], lower[i+len(lowerOld):]
+		i += len(old)
+		last = i
 	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
+// asciiEqualFold reports whether equal-length a and b match, ignoring ASCII case only.
+func asciiEqualFold(a, b string) bool {
+	for i := range len(a) {
+		if asciiLower(a[i]) != asciiLower(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiLower(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
 }
