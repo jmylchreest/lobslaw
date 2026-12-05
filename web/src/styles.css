@@ -65,6 +65,7 @@
   --warn: #e0a03c;
   --idle: #71717f;
 
+  /* The dark console keeps these sizes; the Hob scope raises them to its 12px floor. */
   --text-small: 11.5px;
   --text-caption: 11px;
   --text-label: 10px;
