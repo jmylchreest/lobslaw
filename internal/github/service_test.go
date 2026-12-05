@@ -225,7 +225,7 @@ func TestBeginExpiresWithoutProviderGrant(t *testing.T) {
 		if err != nil || status.Pending || status.Flow != FlowExpired {
 			t.Fatalf("expiry status: %+v %v", status, err)
 		}
-		time.Sleep(flowResultTTL)
+		synctest.Sleep(flowResultTTL)
 		if status, err := svc.Status(ctx); err != nil || status.Flow != "" {
 			t.Fatalf("old flow result retained: %+v %v", status, err)
 		}

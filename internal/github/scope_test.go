@@ -146,3 +146,28 @@ func TestScopeCredentialReadFailure(t *testing.T) {
 		}
 	}
 }
+
+// TestReposSkipsOutOfScopeInstallations checks that listing fetches only installations the scope can admit.
+func TestReposSkipsOutOfScopeInstallations(t *testing.T) {
+	fetched := map[string]bool{}
+	svc, ctx, vault := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/user/installations" {
+			writeJSON(w, `{"installations":[{"id":1,"account":{"login":"ALICE"}},{"id":2,"account":{"login":"bob"}},{"id":3,"account":{"login":"acme"}},{"id":4,"account":{"login":"secretorg"}},{"id":5}]}`)
+			return
+		}
+		fetched[strings.Split(r.URL.Path, "/")[3]] = true
+		writeJSON(w, `{"repositories":[]}`)
+	})
+	seed(ctx, t, vault, time.Now().Add(time.Hour))
+	svc.cfg.Include = []string{"acme/one", "secretorg/*"}
+	svc.cfg.Exclude = []string{"SecretOrg/*"}
+	if _, err := svc.Repos(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Own login, an included owner, and an installation without an account are fetched.
+	for id, want := range map[string]bool{"1": true, "2": false, "3": true, "4": false, "5": true} {
+		if fetched[id] != want {
+			t.Fatalf("installation %s fetched=%v, want %v", id, fetched[id], want)
+		}
+	}
+}

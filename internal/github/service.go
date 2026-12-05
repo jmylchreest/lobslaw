@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -108,8 +109,8 @@ func New(cfg Config) (*Service, error) {
 	if cfg.MaxDiffBytes == 0 {
 		cfg.MaxDiffBytes = MaxDiffBytes
 	}
-	cfg.Include = append([]string(nil), cfg.Include...)
-	cfg.Exclude = append([]string(nil), cfg.Exclude...)
+	cfg.Include = slices.Clone(cfg.Include)
+	cfg.Exclude = slices.Clone(cfg.Exclude)
 	if cfg.Credentials == nil {
 		return nil, errors.New("github: credential service required")
 	}
@@ -198,9 +199,12 @@ func (s *Service) Begin(ctx context.Context, notify func(string)) (ConnectInfo, 
 	f := &pendingFlow{cancel: cancel, state: FlowPending, expires: time.Now().Add(maxFlowLifetime)}
 	unlock := s.lockOwner(key)
 	s.mu.Lock()
-	for subject, old := range s.flows {
-		if old.state != FlowPending && !time.Now().Before(old.expires) {
-			delete(s.flows, subject)
+	// Sweep only when full, so the lock is normally held for one entry.
+	if len(s.flows) >= maxPendingFlows && s.flows[key] == nil {
+		for subject, old := range s.flows {
+			if old.state != FlowPending && !time.Now().Before(old.expires) {
+				delete(s.flows, subject)
+			}
 		}
 	}
 	if len(s.flows) >= maxPendingFlows && s.flows[key] == nil {

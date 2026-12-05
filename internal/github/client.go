@@ -52,7 +52,8 @@ func (s *Service) request(ctx context.Context, path, token, accept string) (*htt
 		case http.StatusNotFound:
 			if strings.HasPrefix(path, "/repos/") {
 				resource := "repository"
-				parts := strings.Split(strings.SplitN(path, "?", 2)[0], "/")
+				route, _, _ := strings.Cut(path, "?")
+				parts := strings.Split(route, "/")
 				if len(parts) > 4 && parts[4] == "contents" {
 					resource = "file"
 				} else if len(parts) > 5 && parts[4] == "pulls" {
@@ -114,7 +115,10 @@ func (s *Service) repos(ctx context.Context, token, login string) (Repositories,
 	var installations struct {
 		Total         int `json:"total_count"`
 		Installations []struct {
-			ID int64 `json:"id"`
+			ID      int64 `json:"id"`
+			Account struct {
+				Login string `json:"login"`
+			} `json:"account"`
 		} `json:"installations"`
 	}
 	more, err := s.readJSON(ctx, "/user/installations?per_page="+strconv.Itoa(MaxInstallations), token, &installations)
@@ -129,6 +133,10 @@ func (s *Service) repos(ctx context.Context, token, login string) (Repositories,
 	for _, installation := range installations.Installations {
 		if installation.ID <= 0 {
 			return out, errors.New("github: invalid installation response")
+		}
+		// Skip accounts the scope can never admit, so listing costs no extra requests for them.
+		if account := installation.Account.Login; account != "" && !s.ownerInScope(login, account) {
+			continue
 		}
 		for pageNumber := 1; pageNumber <= MaxRepositories/pageSize; pageNumber++ {
 			var page struct {
