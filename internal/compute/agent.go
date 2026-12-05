@@ -1017,6 +1017,8 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			result = resp
 		}
 		resp.ConnectorProvenance = turn.ProvenanceFrom(ctx)
+		// Stamp a copy: the provider and its callers may still hold the original messages.
+		resp.Messages = slices.Clone(resp.Messages)
 		for i := max(0, resp.TurnStartIndex); i < len(resp.Messages); i++ {
 			resp.Messages[i].ConnectorProvenance = resp.ConnectorProvenance
 		}
