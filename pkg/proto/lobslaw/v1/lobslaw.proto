@@ -1105,6 +1105,8 @@ message ScheduledTaskRecord {
   // record. Conditional writes carry the revision they read and are
   // rejected if it has moved. See LogEntry.expected_revision.
   uint64 revision = 14;
+  // Absent on legacy work; unknown audience must not grant private connector access.
+  optional bool shared_conversation = 15;
 }
 
 message InFlightWork {
@@ -1452,6 +1454,8 @@ message BotInboxItem {
   string origin_turn_id = 25;
   // Set by the authenticated enqueue path for work requested in a private chat.
   bool private_review_origin = 26;
+  // Absent on legacy work; unknown audience must not grant private connector access.
+  optional bool shared_conversation = 27;
 }
 
 // CredentialRecord holds an OAuth (or other-provider) credential
@@ -2482,6 +2486,8 @@ message Continuation {
   // Restrictions, not tool definitions: intersect with current bot policy.
   repeated string bot_tools = 16;
   repeated string bot_denied = 17;
+  // Absent on legacy work; unknown audience must not grant private connector access.
+  optional bool shared_conversation = 18;
 }
 
 // PromptRecord is one pending confirmation, in Raft rather than in a

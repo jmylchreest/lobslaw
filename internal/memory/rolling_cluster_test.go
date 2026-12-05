@@ -62,6 +62,20 @@ func (s *rollingRPC) UpgradeStatus(context.Context, *pb.UpgradeStatusRequest) (*
 	return s.node.UpgradeStatus()
 }
 func (s *rollingRPC) ChangeUpgrade(ctx context.Context, r *pb.ChangeUpgradeRequest) (*pb.ChangeUpgradeResponse, error) {
+	if r.Action == "test-work-audience" {
+		raw, err := s.store.Get(memory.BucketScheduledTasks, "rolling-audience")
+		if err != nil {
+			return nil, err
+		}
+		var rec pb.ScheduledTaskRecord
+		if err := proto.Unmarshal(raw, &rec); err != nil {
+			return nil, err
+		}
+		if rec.SharedConversation == nil || !rec.GetSharedConversation() {
+			return nil, fmt.Errorf("work audience was not replicated")
+		}
+		return &pb.ChangeUpgradeResponse{}, nil
+	}
 	if r.Action == "test-watch-state" {
 		raw, err := s.store.Get(memory.BucketCommitments, "rolling-watch")
 		if err != nil {
@@ -357,6 +371,14 @@ func TestRollingBotCapacity(t *testing.T) {
 	testRollingContracts(t, old, 4, 5)
 }
 
+func TestRollingWorkAudience(t *testing.T) {
+	old := os.Getenv("LOBSLAW_WORK_AUDIENCE_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_WORK_AUDIENCE_BASELINE to the contract-5 baseline memory test binary")
+	}
+	testRollingContracts(t, old, 5, 6)
+}
+
 func testRollingContracts(t *testing.T, old string, active, target uint32) {
 	t.Helper()
 	if !slices.Contains(dataformat.SupportedContracts(), target) {
@@ -449,10 +471,12 @@ func testRollingContracts(t *testing.T, old string, active, target uint32) {
 	}
 	rollingVerifyOutbox(t, leader, target)
 	rollingVerifyWatch(t, nodes, target)
+	rollingVerifyAudience(t, nodes, target)
 	nodes[2].stop()
 	nodes[2].refuseOld(t, old)
 	nodes[2].start(t, candidate)
 	rollingVerifyWatch(t, nodes, target)
+	rollingVerifyAudience(t, nodes, target)
 
 }
 
@@ -706,6 +730,7 @@ func testRollingAutomaticContract(t *testing.T, old string, active, target uint3
 	}
 	rollingVerifyOutbox(t, leader, target)
 	rollingVerifyWatch(t, nodes, target)
+	rollingVerifyAudience(t, nodes, target)
 
 }
 
@@ -716,6 +741,8 @@ func (rollingEmbedder) Model() string                                    { retur
 
 func (c *rollingChild) writeFeature(target uint32) error {
 	switch target {
+	case 6:
+		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-audience", Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{Id: "rolling-audience", SharedConversation: new(true)}}})
 	case 2:
 		return c.writeGroup()
 	case 3:
@@ -793,6 +820,19 @@ func rollingVerifyWatch(t *testing.T, nodes []*rollingChild, target uint32) {
 	for _, node := range nodes {
 		rollingWait(t, func() bool {
 			_, err := node.change(&pb.ChangeUpgradeRequest{Action: "test-watch-state"})
+			return err == nil
+		})
+	}
+}
+
+func rollingVerifyAudience(t *testing.T, nodes []*rollingChild, target uint32) {
+	t.Helper()
+	if target != 6 {
+		return
+	}
+	for _, node := range nodes {
+		rollingWait(t, func() bool {
+			_, err := node.change(&pb.ChangeUpgradeRequest{Action: "test-work-audience"})
 			return err == nil
 		})
 	}

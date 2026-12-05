@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/raft"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/jmylchreest/lobslaw/internal/dataformat"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
@@ -80,6 +81,37 @@ func ActivateEmbeddingOutbox(t testing.TB, store *memory.Store) {
 		if result := fsm.Apply(&raft.Log{Index: uint64(i + 1), Data: raw}); result != nil {
 			t.Fatal(result)
 		}
+	}
+	if err := store.Delete(memory.BucketRaftMeta, memory.KeyLastAppliedIndex); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ActivateWorkAudience constructs the current audience-aware writer fixture without network transport.
+func ActivateWorkAudience(t testing.TB, store *memory.Store) {
+	t.Helper()
+	state, err := store.ContractState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// On a restart the contract is already active; clearing the applied index then would replay Raft.
+	if state.Active >= uint32(dataformat.StateVersion) {
+		return
+	}
+	fsm := memory.NewFSM(store)
+	index := uint64(1)
+	for target := state.Active + 1; target <= uint32(dataformat.StateVersion); target++ {
+		for _, action := range []string{"prepare", "finalize"} {
+			raw, err := proto.Marshal(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Payload: &pb.LogEntry_Upgrade{Upgrade: &pb.UpgradeCommand{Action: action, TransitionId: fmt.Sprintf("audience-fixture-%d", target), Target: target, ExpectedEpoch: state.Epoch, MembershipIndex: 1, MemberIds: []string{"fixture"}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result := fsm.Apply(&raft.Log{Index: index, Data: raw}); result != nil {
+				t.Fatal(result)
+			}
+			index++
+		}
+		state.Epoch++
 	}
 	if err := store.Delete(memory.BucketRaftMeta, memory.KeyLastAppliedIndex); err != nil {
 		t.Fatal(err)

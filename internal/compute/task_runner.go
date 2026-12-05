@@ -123,6 +123,9 @@ func (r *TaskRunner) Resume(ctx context.Context, q *pb.ClaimTaskApprovalRequest)
 		return nil, err
 	}
 	req := cont.Request
+	if task.Continuation.SharedConversation == nil {
+		req.SharedConversation = turn.RestoreSharedConversation(nil, task.PrivateReviewOrigin)
+	}
 	if authority.ValidateOriginal != nil {
 		if err := authority.ValidateOriginal(req.Claims); err != nil {
 			return nil, err

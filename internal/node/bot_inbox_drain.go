@@ -181,11 +181,12 @@ func (n *Node) drainOneInboxItem(ctx context.Context, recipient string) error {
 	workCtx, cancel := context.WithTimeout(ctx, inboxExecutionTimeout)
 	defer cancel()
 	_, runErr := n.startTeamTask(workCtx, compute.ProcessMessageRequest{
-		BotID:     recipient,
-		Bot:       profile,
-		Claims:    turn.ClaimsFromProto(item.TaskClaims),
-		Principal: identity.Bot(recipient),
-		Message:   inboxPrompt(n.log, item),
+		BotID:              recipient,
+		SharedConversation: turn.RestoreSharedConversation(item.SharedConversation, item.PrivateReviewOrigin),
+		Bot:                profile,
+		Claims:             turn.ClaimsFromProto(item.TaskClaims),
+		Principal:          identity.Bot(recipient),
+		Message:            inboxPrompt(n.log, item),
 	}, item)
 	if runErr != nil {
 		current, err := n.inboxSvc.Get(ctx, recipient, item.Id)

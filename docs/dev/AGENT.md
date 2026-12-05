@@ -17,7 +17,7 @@ flowchart TB
     E -- Yes --> G{For each<br/>ToolCall}
     G --> H[Budget.RecordToolCall]
     H --> I{Exceeded?}
-    I -- Yes --> J[Return NeedsConfirmation]
+    I -- Yes --> J[Return NeedsConfirmation with audience in continuation]
     I -- No --> K[Executor.Invoke<br/>policy + hooks + sandbox]
     K --> L[Record egress bytes]
     L --> M[Append tool-role msg<br/>with ToolCallID]
@@ -419,3 +419,13 @@ server. `Cmd.WaitDelay` also bounds waits on inherited output pipes to one secon
 Close stops and joins the stdio reader. Node shutdown closes the loader before
 stopping egress. SSE GET uses a copy of the scoped egress client with no body
 lifetime timeout; POST retains the original timeout and caller context.
+
+## Continuation audience
+
+The turn and compute continuation codecs persist the trusted request's
+`shared_conversation`, including explicit false. Approval and budget resumes use
+that audience on every channel. A legacy continuation without it runs shared;
+Telegram and Slack can recover a private origin from authenticated prompt metadata,
+and durable tasks can use their existing `private_review_origin`. Saved shared
+state always wins over private origin metadata. Approval grants do not change the
+audience or grant connector access to shared work.

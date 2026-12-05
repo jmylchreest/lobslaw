@@ -35,7 +35,7 @@ func (n *Node) startBotChatTask(ctx context.Context, request turn.Request) (*pb.
 	}
 	leg, cancel := context.WithTimeout(ctx, inboxExecutionTimeout)
 	defer cancel()
-	req := compute.ProcessMessageRequest{Bot: profile, BotID: request.BotID, Claims: request.Claims, Principal: profile.Principal(), Message: request.Message, TurnID: request.TurnID}
+	req := compute.ProcessMessageRequest{Bot: profile, BotID: request.BotID, Claims: request.Claims, Principal: profile.Principal(), Message: request.Message, TurnID: request.TurnID, SharedConversation: request.SharedConversation}
 	if profile.IsCoordinator {
 		req.ConversationHistory = append(req.ConversationHistory, request.ConversationHistory...)
 		history, err := n.coordinatorTaskHistory(profile.Owner, profile.ID)
@@ -47,7 +47,7 @@ func (n *Node) startBotChatTask(ctx context.Context, request turn.Request) (*pb.
 	}
 	var item *pb.BotInboxItem
 	if request.Channel == "bot" && request.ChannelID == request.BotID {
-		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: "operator", RequestedBy: profile.Owner, Kind: pb.InboxKind_INBOX_KIND_TASK, Body: req.Message, OriginTurnId: request.TurnID}
+		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: "operator", RequestedBy: profile.Owner, Kind: pb.InboxKind_INBOX_KIND_TASK, Body: req.Message, OriginTurnId: request.TurnID, SharedConversation: new(request.SharedConversation)}
 	}
 	response, err := n.startTask(leg, req, item, profile.IsCoordinator, request.Channel != "" && !request.SharedConversation)
 	if err != nil && response == nil {
@@ -123,6 +123,8 @@ func (n *Node) startTeamTask(ctx context.Context, req compute.ProcessMessageRequ
 }
 
 func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest, item *pb.BotInboxItem, conversation, privateOrigin bool) (*compute.ProcessMessageResponse, error) {
+	caller, _ := turn.IdentityFrom(ctx)
+	req.SharedConversation = req.SharedConversation || caller.Shared
 	if n.cfg.RestoreMode || !n.teamContractActive() || n.agent == nil || n.inboxSvc == nil || req.Bot == nil || req.Claims == nil {
 		return nil, errors.New("team task runner is not wired or lacks authority")
 	}
@@ -153,13 +155,15 @@ func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest,
 	}
 	backend := n.taskApprovalAPI()
 	if item == nil {
-		caller, _ := turn.IdentityFrom(ctx)
 		body := req.Message
 		if req.DelegatedQuestion != "" {
 			body = req.DelegatedQuestion
 		}
-		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: caller.Principal.String(), RequestedBy: owner, Kind: pb.InboxKind_INBOX_KIND_QUESTION, Body: body, OriginTurnId: caller.BotChatTurnID()}
+		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: caller.Principal.String(), RequestedBy: owner, Kind: pb.InboxKind_INBOX_KIND_QUESTION, Body: body, OriginTurnId: caller.BotChatTurnID(), SharedConversation: new(req.SharedConversation)}
 	}
+	req.SharedConversation = req.SharedConversation || turn.RestoreSharedConversation(item.SharedConversation, item.PrivateReviewOrigin)
+	item.SharedConversation = new(req.SharedConversation)
+	privateOrigin = privateOrigin && !req.SharedConversation
 	create := &pb.CreateTaskApprovalRequest{Owner: owner, Actor: actor, ParentId: compute.TaskIDFrom(ctx), Inbox: item, InboxMaxPending: n.inboxSvc.AdmissionLimit(), CoordinatorConversation: conversation, PrivateReviewOrigin: privateOrigin}
 	// Each tool checks the durable task deadline, including during the initial
 	// leg. An original token expiring sooner must shorten that authority too.

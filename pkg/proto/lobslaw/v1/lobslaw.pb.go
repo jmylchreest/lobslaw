@@ -7186,9 +7186,11 @@ type ScheduledTaskRecord struct {
 	// revision is assigned by the FSM and bumped on every write to this
 	// record. Conditional writes carry the revision they read and are
 	// rejected if it has moved. See LogEntry.expected_revision.
-	Revision      uint64 `protobuf:"varint,14,opt,name=revision,proto3" json:"revision,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Revision uint64 `protobuf:"varint,14,opt,name=revision,proto3" json:"revision,omitempty"`
+	// Absent on legacy work; unknown audience must not grant private connector access.
+	SharedConversation *bool `protobuf:"varint,15,opt,name=shared_conversation,json=sharedConversation,proto3,oneof" json:"shared_conversation,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ScheduledTaskRecord) Reset() {
@@ -7317,6 +7319,13 @@ func (x *ScheduledTaskRecord) GetRevision() uint64 {
 		return x.Revision
 	}
 	return 0
+}
+
+func (x *ScheduledTaskRecord) GetSharedConversation() bool {
+	if x != nil && x.SharedConversation != nil {
+		return *x.SharedConversation
+	}
+	return false
 }
 
 type InFlightWork struct {
@@ -9589,8 +9598,10 @@ type BotInboxItem struct {
 	OriginTurnId string `protobuf:"bytes,25,opt,name=origin_turn_id,json=originTurnId,proto3" json:"origin_turn_id,omitempty"`
 	// Set by the authenticated enqueue path for work requested in a private chat.
 	PrivateReviewOrigin bool `protobuf:"varint,26,opt,name=private_review_origin,json=privateReviewOrigin,proto3" json:"private_review_origin,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Absent on legacy work; unknown audience must not grant private connector access.
+	SharedConversation *bool `protobuf:"varint,27,opt,name=shared_conversation,json=sharedConversation,proto3,oneof" json:"shared_conversation,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *BotInboxItem) Reset() {
@@ -9801,6 +9812,13 @@ func (x *BotInboxItem) GetOriginTurnId() string {
 func (x *BotInboxItem) GetPrivateReviewOrigin() bool {
 	if x != nil {
 		return x.PrivateReviewOrigin
+	}
+	return false
+}
+
+func (x *BotInboxItem) GetSharedConversation() bool {
+	if x != nil && x.SharedConversation != nil {
+		return *x.SharedConversation
 	}
 	return false
 }
@@ -14599,10 +14617,12 @@ type Continuation struct {
 	BotId               string  `protobuf:"bytes,14,opt,name=bot_id,json=botId,proto3" json:"bot_id,omitempty"`
 	Principal           string  `protobuf:"bytes,15,opt,name=principal,proto3" json:"principal,omitempty"`
 	// Restrictions, not tool definitions: intersect with current bot policy.
-	BotTools      []string `protobuf:"bytes,16,rep,name=bot_tools,json=botTools,proto3" json:"bot_tools,omitempty"`
-	BotDenied     []string `protobuf:"bytes,17,rep,name=bot_denied,json=botDenied,proto3" json:"bot_denied,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	BotTools  []string `protobuf:"bytes,16,rep,name=bot_tools,json=botTools,proto3" json:"bot_tools,omitempty"`
+	BotDenied []string `protobuf:"bytes,17,rep,name=bot_denied,json=botDenied,proto3" json:"bot_denied,omitempty"`
+	// Absent on legacy work; unknown audience must not grant private connector access.
+	SharedConversation *bool `protobuf:"varint,18,opt,name=shared_conversation,json=sharedConversation,proto3,oneof" json:"shared_conversation,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Continuation) Reset() {
@@ -14752,6 +14772,13 @@ func (x *Continuation) GetBotDenied() []string {
 		return x.BotDenied
 	}
 	return nil
+}
+
+func (x *Continuation) GetSharedConversation() bool {
+	if x != nil && x.SharedConversation != nil {
+		return *x.SharedConversation
+	}
+	return false
 }
 
 // PromptRecord is one pending confirmation, in Raft rather than in a
@@ -23653,7 +23680,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	" \x01(\rR\vmaxFailures\x12%\n" +
 	"\x0estopped_reason\x18\v \x01(\tR\rstoppedReason\x12#\n" +
 	"\rstop_attempts\x18\f \x01(\rR\fstopAttempts\x12!\n" +
-	"\flast_failure\x18\r \x01(\tR\vlastFailure\"\xef\x04\n" +
+	"\flast_failure\x18\r \x01(\tR\vlastFailure\"\xbd\x05\n" +
 	"\x13ScheduledTaskRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -23673,10 +23700,12 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"claimed_by\x18\v \x01(\tR\tclaimedBy\x12D\n" +
 	"\x10claim_expires_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x0eclaimExpiresAt\x12\x14\n" +
 	"\x05owner\x18\r \x01(\tR\x05owner\x12\x1a\n" +
-	"\brevision\x18\x0e \x01(\x04R\brevision\x1a9\n" +
+	"\brevision\x18\x0e \x01(\x04R\brevision\x124\n" +
+	"\x13shared_conversation\x18\x0f \x01(\bH\x00R\x12sharedConversation\x88\x01\x01\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa7\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x16\n" +
+	"\x14_shared_conversation\"\xa7\x01\n" +
 	"\fInFlightWork\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04goal\x18\x02 \x01(\tR\x04goal\x12?\n" +
@@ -23870,7 +23899,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\n" +
 	"claimed_by\x18\n" +
 	" \x01(\tR\tclaimedBy\x12\x14\n" +
-	"\x05owner\x18\v \x01(\tR\x05owner\"\xab\a\n" +
+	"\x05owner\x18\v \x01(\tR\x05owner\"\xf9\a\n" +
 	"\fBotInboxItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x16\n" +
@@ -23904,7 +23933,9 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\vtask_claims\x18\x18 \x01(\v2\x12.lobslaw.v1.ClaimsR\n" +
 	"taskClaims\x12$\n" +
 	"\x0eorigin_turn_id\x18\x19 \x01(\tR\foriginTurnId\x122\n" +
-	"\x15private_review_origin\x18\x1a \x01(\bR\x13privateReviewOrigin\"\xce\a\n" +
+	"\x15private_review_origin\x18\x1a \x01(\bR\x13privateReviewOrigin\x124\n" +
+	"\x13shared_conversation\x18\x1b \x01(\bH\x00R\x12sharedConversation\x88\x01\x01B\x16\n" +
+	"\x14_shared_conversation\"\xce\a\n" +
 	"\x10CredentialRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x18\n" +
@@ -24329,7 +24360,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\brevision\x18\t \x01(\x04R\brevision\x12\x1d\n" +
 	"\n" +
 	"claimed_by\x18\n" +
-	" \x01(\tR\tclaimedBy\"\xda\x04\n" +
+	" \x01(\tR\tclaimedBy\"\xa8\x05\n" +
 	"\fContinuation\x126\n" +
 	"\bmessages\x18\x01 \x03(\v2\x1a.lobslaw.v1.SessionMessageR\bmessages\x12\x1b\n" +
 	"\tspent_usd\x18\x02 \x01(\x01R\bspentUsd\x12\x1d\n" +
@@ -24350,7 +24381,9 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\tprincipal\x18\x0f \x01(\tR\tprincipal\x12\x1b\n" +
 	"\tbot_tools\x18\x10 \x03(\tR\bbotTools\x12\x1d\n" +
 	"\n" +
-	"bot_denied\x18\x11 \x03(\tR\tbotDenied\"\xeb\x05\n" +
+	"bot_denied\x18\x11 \x03(\tR\tbotDenied\x124\n" +
+	"\x13shared_conversation\x18\x12 \x01(\bH\x00R\x12sharedConversation\x88\x01\x01B\x16\n" +
+	"\x14_shared_conversation\"\xeb\x05\n" +
 	"\fPromptRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\aturn_id\x18\x02 \x01(\tR\x06turnId\x12\x1d\n" +
@@ -26163,8 +26196,10 @@ func file_lobslaw_v1_lobslaw_proto_init() {
 	if File_lobslaw_v1_lobslaw_proto != nil {
 		return
 	}
+	file_lobslaw_v1_lobslaw_proto_msgTypes[99].OneofWrappers = []any{}
 	file_lobslaw_v1_lobslaw_proto_msgTypes[130].OneofWrappers = []any{}
 	file_lobslaw_v1_lobslaw_proto_msgTypes[131].OneofWrappers = []any{}
+	file_lobslaw_v1_lobslaw_proto_msgTypes[135].OneofWrappers = []any{}
 	file_lobslaw_v1_lobslaw_proto_msgTypes[175].OneofWrappers = []any{
 		(*LogEntry_PolicyRule)(nil),
 		(*LogEntry_ScheduledTask)(nil),
@@ -26202,6 +26237,7 @@ func file_lobslaw_v1_lobslaw_proto_init() {
 		(*LogEntry_TaskAdmission)(nil),
 		(*LogEntry_EmbedOutboxUpdate)(nil),
 	}
+	file_lobslaw_v1_lobslaw_proto_msgTypes[186].OneofWrappers = []any{}
 	file_lobslaw_v1_lobslaw_proto_msgTypes[207].OneofWrappers = []any{
 		(*QueryConsoleRequest_Capabilities)(nil),
 		(*QueryConsoleRequest_Tools)(nil),

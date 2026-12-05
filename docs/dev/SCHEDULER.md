@@ -16,7 +16,7 @@ The agent loop, policy engine, and channel handlers don't know about the schedul
 
 Both live in Raft-replicated bbolt buckets so every voter sees the same state.
 
-- **`ScheduledTaskRecord`** (bucket `scheduled_tasks`) — recurring operator-defined work. Carries a cron expression, `HandlerRef`, `Params`, plus claim fields (`ClaimedBy`, `ClaimExpiresAt`) and fire-tracking fields (`LastRun`, `NextRun`).
+- **`ScheduledTaskRecord`** (bucket `scheduled_tasks`) — recurring operator-defined work. Carries a cron expression, `HandlerRef`, `Params`, an optional `shared_conversation`, plus claim fields (`ClaimedBy`, `ClaimExpiresAt`) and fire-tracking fields (`LastRun`, `NextRun`).
 - **`AgentCommitment`** (bucket `commitments`) — one-shot user-originated deferred work ("remind me in 2 hours"). Carries `DueAt`, `HandlerRef`, `Params`, a `Status` (pending/done/cancelled), the same claim fields, a `Reason` the `agent:turn` handler uses as a prompt fallback, and for `agent:watch` a handler-owned `Watch` state (see below).
 
 Claim state is scheduler-owned. PlanService strips caller-supplied claim fields on `AddCommitment` so user RPCs can't pre-claim a record.
@@ -178,6 +178,23 @@ progress with `schedule_update(id=<task id>, checkpoint=...)`. The shared
 `Params["checkpoint"]` as `routine-checkpoint` and previous occurrence evidence as
 `previous-occurrence`, both untrusted context through `promptgen.WrapContext`;
 empty blocks are omitted.
+
+`schedule_create` stamps `shared_conversation` from the trusted turn identity.
+Both direct agent runs and bot inbox occurrences restore it; shared edits to a
+routine's prompt or checkpoint permanently mark the routine shared. Later private
+edits cannot remove that restriction. Legacy routines with no audience run shared
+unless their existing authenticated private bot-chat origin proves otherwise;
+`Params["shared"] = "true"` always wins over a private field or origin.
+
+```mermaid
+flowchart LR
+    Turn[Trusted turn audience] --> Create[schedule_create]
+    Create --> Record[Routine with optional shared_conversation]
+    Edit[Shared prompt or checkpoint edit] -->|shared wins| Record
+    Record --> Direct[Direct agent turn with saved audience]
+    Record --> Inbox[Bot occurrence inbox with saved audience]
+    Inbox --> Worker[Task worker with saved audience]
+```
 
 User tasks do not store successful agent responses. Their only previous
 occurrence evidence is `Params["last_error"]`, which the scheduler records on

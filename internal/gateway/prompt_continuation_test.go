@@ -36,7 +36,7 @@ func twoNodes(t *testing.T, caps compute.BudgetCaps) (asker, answerer *RaftPromp
 	if err != nil {
 		t.Fatal(err)
 	}
-	memorytest.ActivateTeams(t, store)
+	memorytest.ActivateWorkAudience(t, store)
 	_, inmem := raft.NewInmemTransport("cont-node")
 	node, err := memory.NewRaft(memory.RaftConfig{
 		NodeID: "cont-node", LocalAddr: "cont-node",

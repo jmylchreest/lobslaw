@@ -50,8 +50,8 @@ flowchart TB
   end
   Channel[Telegram / Slack / REST] -->|BotID on turn.Request| Agent
   Channel -->|binding or this user's coordinator| Groups
-  Tools -->|post; return promptguard detectors in receipt| Inbox
-  Drain -->|scan subject and body; warn and wrap; mint recipient principal and scheduler claims| Agent
+  Tools -->|post with trusted shared_conversation; return promptguard detectors in receipt| Inbox
+  Drain -->|scan subject and body; warn and wrap; mint recipient principal, claims and saved audience| Agent
   Agent -->|original claim revision and holder| Completion[Raft completion]
   Completion -->|one transaction| Receipt[terminal result in sender inbox]
   Agent -->|WrapContext untrusted| Peer[peer bot text]
@@ -90,6 +90,20 @@ sequenceDiagram
   Scan->>FSM: Delete expected revision N
   FSM-->>Scan: Conflict; keep retried work
 ```
+
+### Audience across handoffs
+
+`ask_bot` copies `SharedConversation` from the trusted turn identity. Queued
+`tell_bot`, `inbox_post` and `task_create` work stores the same fact in
+`BotInboxItem.shared_conversation`. Task admission combines the request, caller
+and inbox restrictions: shared wins. The worker restores it before invoking the
+agent, so connector tools continue to require a private conversation.
+
+The optional field distinguishes explicit private work from legacy records with
+no audience. Unknown inbox work runs shared unless `private_review_origin`
+proves an authenticated private origin; an explicit shared field still wins.
+Terminal reply items retain the originating audience. New audience fields require
+active data contract 6; older contracts refuse these writes.
 
 ### Activity timeline reads
 

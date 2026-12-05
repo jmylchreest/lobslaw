@@ -433,7 +433,7 @@ func (h *SlackHandler) resumeAfterApproval(ctx context.Context, p *Prompt, threa
 	cont.Request.TurnID = p.TurnID
 	cont.Request.Channel = ChannelSlack
 	cont.Request.ChannelID = p.SessionID
-	cont.Request.SharedConversation = !slackChannelIsDM(channel)
+	cont.RestoreAudience(!slackChannelIsDM(channel))
 
 	// The resumed leg runs the agent again and takes just as long as
 	// the first one, so it gets its own placeholder. Without it the
