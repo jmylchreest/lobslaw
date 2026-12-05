@@ -1,7 +1,10 @@
 package node
 
 import (
+	"context"
 	"log/slog"
+	"net/url"
+	"path/filepath"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/egress"
@@ -93,5 +96,27 @@ func TestStrictSkillEgressDeniesUndeclaredSkills(t *testing.T) {
 	rules := egress.Build(egress.ACLInputs{SkillNetworks: strict})
 	if got, ok := rules.Roles["skill/undeclared"]; !ok || len(got) != 0 {
 		t.Errorf("rules.Roles[skill/undeclared] = %v (present=%v), want a registered empty role", got, ok)
+	}
+}
+
+func TestIsolatedSubprocessGetsTheSocketWithItsCredentials(t *testing.T) {
+	t.Parallel()
+	udsPath := filepath.Join(t.TempDir(), "egress.sock")
+	prov, err := egress.NewSmokescreenProvider(egress.SmokescreenConfig{UDSPath: udsPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = prov.Stop(context.Background()) })
+	n := &Node{egressProvider: prov, log: slog.New(slog.DiscardHandler)}
+
+	got, err := url.Parse(n.subprocessProxyURL("skill/x", true))
+	if err != nil || got.Scheme != "unix" || got.Path != udsPath {
+		t.Fatalf("isolated proxy URL = %v (err %v), want the socket %q", got, err, udsPath)
+	}
+	if got.Query().Get("role") != "skill/x" || got.Query().Get("secret") == "" {
+		t.Errorf("isolated proxy URL %v lacks the role or its secret", got)
+	}
+	if tcp, _ := url.Parse(n.subprocessProxyURL("skill/x", false)); tcp == nil || tcp.Scheme != "http" || tcp.User.Username() != "skill/x" {
+		t.Errorf("non-isolated proxy URL = %v, want the TCP proxy for skill/x", tcp)
 	}
 }

@@ -384,16 +384,19 @@ func (p *SmokescreenProvider) roleFromRequest(req *http.Request) (string, error)
 	if !ok || user == "" {
 		return "", smokescreen.MissingRoleError("no Proxy-Authorization role")
 	}
+	if p.rolePasswordMatches(user, password) {
+		return user, nil
+	}
 	// Subprocess libraries may leave the escaped slash in "skill%2Fname".
-	role, err := decodeRole(user)
-	if err != nil {
-		role = user
+	if role, err := decodeRole(user); err == nil && role != user && p.rolePasswordMatches(role, password) {
+		return role, nil
 	}
+	return "", errProxyCredentials
+}
+
+func (p *SmokescreenProvider) rolePasswordMatches(role, password string) bool {
 	want, _ := p.roleUser(role).Password()
-	if !hmac.Equal([]byte(password), []byte(want)) {
-		return "", errProxyCredentials
-	}
-	return role, nil
+	return hmac.Equal([]byte(password), []byte(want))
 }
 
 // errProxyCredentials refuses a request whose password is not its role's secret.

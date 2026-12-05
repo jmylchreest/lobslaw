@@ -73,7 +73,7 @@ func TestSmokescreenUDSListenerCreatesSocket(t *testing.T) {
 	t.Parallel()
 	udsPath := filepath.Join(t.TempDir(), "egress.sock")
 	prov, err := NewSmokescreenProvider(SmokescreenConfig{
-		ACL:                Rules{Roles: map[string][]string{"test": {"example.com"}}},
+		ACL:                Rules{Roles: map[string][]string{"skill/x": {"127.0.0.1"}}},
 		AllowPrivateRanges: true,
 		AllowRanges:        []string{"127.0.0.0/8"},
 		UDSPath:            udsPath,
@@ -83,8 +83,36 @@ func TestSmokescreenUDSListenerCreatesSocket(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = prov.Stop(context.Background()) })
 
-	if got := prov.SubprocessUDSProxyURL("skill/x"); !strings.HasPrefix(got, "unix://"+udsPath+"?") {
-		t.Errorf("SubprocessUDSProxyURL = %q, want the socket %q", got, udsPath)
+	issued, err := url.Parse(prov.SubprocessUDSProxyURL("skill/x"))
+	if err != nil || issued.Scheme != "unix" || issued.Path != udsPath {
+		t.Fatalf("SubprocessUDSProxyURL = %v (err %v), want the socket %q", issued, err, udsPath)
+	}
+	role, secret := issued.Query().Get("role"), issued.Query().Get("secret")
+	if role != "skill/x" || secret == "" {
+		t.Fatalf("issued role = %q, secret = %q", role, secret)
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(upstream.Close)
+	viaSocket := func(password string) int {
+		t.Helper()
+		client := &http.Client{Transport: &http.Transport{
+			Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "uds", User: url.UserPassword(role, password)}),
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", udsPath)
+			},
+		}}
+		resp, err := client.Get(upstream.URL)
+		if err != nil {
+			t.Fatalf("request through the socket: %v", err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	if got := viaSocket(secret); got != http.StatusOK {
+		t.Errorf("issued credentials over the socket: status %d, want 200", got)
+	}
+	if got := viaSocket("wrong"); got != http.StatusProxyAuthRequired {
+		t.Errorf("wrong secret over the socket: status %d, want 407", got)
 	}
 	info, err := os.Stat(udsPath)
 	if err != nil {
@@ -593,5 +621,23 @@ func TestSmokescreenAcceptsIssuedSubprocessCredentials(t *testing.T) {
 		if role, err := p.roleFromRequest(req); err != nil || role != "skill/test" {
 			t.Errorf("user %q: role = %q, err = %v", user, role, err)
 		}
+	}
+}
+
+func TestSmokescreenAcceptsARoleWithALiteralPercentEscape(t *testing.T) {
+	t.Parallel()
+	p := remotePolicyProvider()
+	p.proxyURL = &url.URL{Scheme: "http", Host: "127.0.0.1:1"}
+	p.roleKey = []byte("test role key")
+	const role = "skill/report%20daily"
+	proxy, err := url.Parse(p.SubprocessProxyURL(role))
+	if err != nil {
+		t.Fatal(err)
+	}
+	password, _ := proxy.User.Password()
+	req := httptest.NewRequest(http.MethodGet, "http://example.test", nil)
+	req.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(proxy.User.Username()+":"+password)))
+	if got, err := p.roleFromRequest(req); err != nil || got != role {
+		t.Fatalf("role = %q, err = %v, want %q", got, err, role)
 	}
 }
