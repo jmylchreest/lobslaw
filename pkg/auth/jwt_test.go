@@ -332,3 +332,51 @@ func TestNewValidatorHS256SecretLength(t *testing.T) {
 		}
 	}
 }
+
+func TestConfiguredIssuerIsRequired(t *testing.T) {
+	t.Parallel()
+	v, err := NewValidator(Config{Issuer: "lobslaw-home", AllowHS256: true, HS256Secret: testSecret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exp := time.Now().Add(time.Hour).Unix()
+	for _, tc := range []struct {
+		name   string
+		claims jwt.MapClaims
+		want   error
+	}{
+		{name: "matching issuer", claims: jwt.MapClaims{"sub": "alice", "exp": exp, "iss": "lobslaw-home"}},
+		{name: "missing issuer", claims: jwt.MapClaims{"sub": "alice", "exp": exp}, want: ErrIssuerMismatch},
+		{name: "empty issuer", claims: jwt.MapClaims{"sub": "alice", "exp": exp, "iss": ""}, want: ErrIssuerMismatch},
+		{name: "other issuer", claims: jwt.MapClaims{"sub": "alice", "exp": exp, "iss": "another-app"}, want: ErrIssuerMismatch},
+		{name: "non-string issuer", claims: jwt.MapClaims{"sub": "alice", "exp": exp, "iss": 7}, want: ErrInvalidToken},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			claims, err := v.ValidateContext(t.Context(), mintHS256(t, tc.claims))
+			if tc.want == nil {
+				if err != nil || claims.Issuer != "lobslaw-home" {
+					t.Fatalf("claims = %+v, err = %v", claims, err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestNoConfiguredIssuerAcceptsAnyIssuer(t *testing.T) {
+	t.Parallel()
+	v, err := NewValidator(Config{AllowHS256: true, HS256Secret: testSecret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exp := time.Now().Add(time.Hour).Unix()
+	for _, claims := range []jwt.MapClaims{{"sub": "alice", "exp": exp}, {"sub": "alice", "exp": exp, "iss": "anything"}} {
+		if _, err := v.ValidateContext(t.Context(), mintHS256(t, claims)); err != nil {
+			t.Errorf("claims %v: %v", claims, err)
+		}
+	}
+}
