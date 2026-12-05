@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { toolDisplayName } from "../toolNames";
 import { api, type Bot, type InboxItem, type ReportReference, type TaskApproval, type TranscriptMessage } from "../api";
 import { InboxSummaryNotice } from "../components/InboxSummaryNotice";
 import { TaskEvidence } from "../components/TaskEvidence";
@@ -436,12 +437,12 @@ export function Receipt({ tools, attempts, tokens, cost }: { tools?: string[]; a
       {ran.length > 0 ? (
         <>
           <span className="receipt-lbl">returned a result (not proof of success)</span>
-          {ran.map((t) => <code key={t}>{t}</code>)}
+          {ran.map((t) => <code key={t} title={t}>{toolDisplayName(t)}</code>)}
         </>
       ) : (
         <span className="receipt-lbl">no confirmed tool execution</span>
       )}
-      {!!attempts?.length && <><span className="receipt-lbl">attempted · may be refused, pending or failed</span>{attempts.map((t) => <code key={t}>{t}</code>)}</>}
+      {!!attempts?.length && <><span className="receipt-lbl">attempted · may be refused, pending or failed</span>{attempts.map((t) => <code key={t} title={t}>{toolDisplayName(t)}</code>)}</>}
       {!!tokens && <span className="receipt-num">{tokens.toLocaleString()} tokens</span>}
       {!!cost && cost > 0 && <span className="receipt-num">${cost.toFixed(4)}</span>}
     </div>
@@ -890,7 +891,7 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
       </div>
       <MultiSelect
         label="Tools"
-        options={(catalogue.data ?? []).map((t) => ({ value: t.name, hint: t.description }))}
+        options={(catalogue.data ?? []).map((t) => ({ value: t.name, label: toolDisplayName(t.name), hint: t.description }))}
         value={tools}
         onChange={setTools}
         placeholder="Search tools…"

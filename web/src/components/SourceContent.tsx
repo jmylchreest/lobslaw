@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { toolDisplayName } from "../toolNames";
 import { inboxBotId, sourceBlocks } from "../sourceBlocks";
 import { botVars } from "../theme";
 import { useBotName } from "./BotDirectory";
@@ -22,7 +23,7 @@ export function SourceContent({ text, render }: { text: string; render: (text: s
     const tool = /^tool:([^:]+)(?::(.*))?$/.exec(block.source);
     return <section key={index} className={`source-card${botId ? " inbox-source" : ""}`} style={botId ? botVars(botId) : undefined} data-source={block.source}>
       <div className="source-heading">{botId ? <><span className="source-caption">From</span><BotSource id={botId} /><span className="source-kind">Inbox message</span></>
-        : <><span className="source-caption">{tool ? "Tool output" : "Quoted content"}</span><span className="source-name">{tool ? tool[1] : block.source}</span></>}</div>
+        : <><span className="source-caption">{tool ? "Tool output" : "Quoted content"}</span><span className="source-name">{tool ? toolDisplayName(tool[1]) : block.source}</span></>}</div>
       <div className="source-body">{render(block.text)}</div>
       <Disclosure className="source-original" title="Original text"><pre>{block.original}</pre></Disclosure>
     </section>;

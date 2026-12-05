@@ -6,6 +6,7 @@ import { Err, useLoad } from "../components/ui";
 import { Mascot } from "../components/Mascot";
 import { botVars } from "../theme";
 import { useFeedback } from "../components/Motion";
+import { toolDisplayName } from "../toolNames";
 import { hobStarters } from "../hearth/hobStarters";
 import { HobPortrait, workshopCapacity } from "../hearth/HobPortrait";
 
@@ -41,7 +42,7 @@ export function NewBot({ group, onCreated, hearth = false }: { group?: Group; on
       });
       await onCreated();
       notify(`${bot.display_name || bot.id} created`);
-      nav(`/bots/${bot.id}`, { state: starter ? { firstTask: starter.first } : undefined });
+      nav(`/bots/${encodeURIComponent(bot.id)}`, { state: starter ? { firstTask: starter.first } : undefined });
     } catch (e) { setError(e as Error); } finally { setBusy(false); }
   }
 
@@ -56,8 +57,8 @@ export function NewBot({ group, onCreated, hearth = false }: { group?: Group; on
         <div className="hb-catalog-grid">
           {hobStarters.map((option, index) => <article key={option.name} className="hb-catalog-card">
             <div className="hb-catalog-identity"><HobPortrait bot={slug(option.name)} slot={index + 3} size={64}/><div><h3>{option.name}</h3><small>{option.job}</small></div></div>
-            <p>{option.brief}</p>
-            <div><strong>Suggested tools</strong><ul aria-label={`Tools for ${option.name}`}>{option.tools.map(tool => <li key={tool}>{tool.replaceAll("_", " ")}</li>)}</ul></div>
+            <p>{option.description}</p>
+            <div><strong>Suggested tools</strong><ul aria-label={`Tools for ${option.name}`}>{option.tools.map(tool => <li key={tool}>{toolDisplayName(tool)}</li>)}</ul></div>
             <div className="hb-catalog-task"><strong>First task</strong><p>{option.first}</p></div>
             <button className="hb-btn" type="button" disabled={full} onClick={() => choose(option)}>Choose {option.name}</button>
           </article>)}
@@ -84,8 +85,8 @@ export function NewBot({ group, onCreated, hearth = false }: { group?: Group; on
           </div>
         </div>
         {starter && <div className="field">
-          <strong>Suggested tools</strong><span>{starter.tools.join(", ")}</span>
-          <p className="hint">{available.loading ? "Checking this node’s tools…" : available.error ? "Could not load this node’s tools." : suggested?.length ? `Available here: ${suggested.join(", ")}.` : "Connect a suggested tool before creating this starter."}</p>
+          <strong>Suggested tools</strong><span>{starter.tools.map(toolDisplayName).join(", ")}</span>
+          <p className="hint">{available.loading ? "Checking this node’s tools…" : available.error ? "Could not load this node’s tools." : suggested?.length ? `Available here: ${suggested.map(toolDisplayName).join(", ")}.` : "Connect a suggested tool before creating this starter."}</p>
           {available.error && <button type="button" className="hb-btn" onClick={() => void available.reload()}>Retry tools</button>}
           <strong>First task</strong><span>{starter.first}</span>
         </div>}
