@@ -11,15 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmylchreest/lobslaw/internal/commandrisk"
-
-	"github.com/jmylchreest/lobslaw/internal/sandbox"
-	"github.com/jmylchreest/lobslaw/internal/tools"
-	"github.com/jmylchreest/lobslaw/internal/turn"
-
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jmylchreest/lobslaw/internal/commandrisk"
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/compute/research"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
@@ -28,8 +23,11 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/modelsdev"
+	"github.com/jmylchreest/lobslaw/internal/sandbox"
 	"github.com/jmylchreest/lobslaw/internal/scheduler"
 	"github.com/jmylchreest/lobslaw/internal/soul"
+	"github.com/jmylchreest/lobslaw/internal/tools"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -1303,15 +1301,16 @@ func (n *Node) runTaskAsAgentTurn(ctx context.Context, task *lobslawv1.Scheduled
 		return fmt.Errorf("budget: %w", err)
 	}
 	req := compute.ProcessMessageRequest{
-		Message:            prompt,
-		Claims:             claims,
-		BotID:              botID,
-		Principal:          principal,
-		TurnID:             fmt.Sprintf("%s%s-%d", memory.ScheduledTaskTurnPrefix, task.Id, time.Now().UnixNano()),
-		Budget:             budget,
-		Channel:            task.Params["channel"],
-		ChannelID:          task.Params["chat_id"],
-		SharedConversation: task.Params["shared"] == "true" || turn.RestoreSharedConversation(task.SharedConversation, task.Params[turn.ChatScheduleTurnParam] != ""),
+		Message:             prompt,
+		Claims:              claims,
+		BotID:               botID,
+		Principal:           principal,
+		TurnID:              fmt.Sprintf("%s%s-%d", memory.ScheduledTaskTurnPrefix, task.Id, time.Now().UnixNano()),
+		Budget:              budget,
+		Channel:             task.Params["channel"],
+		ChannelID:           task.Params["chat_id"],
+		ConnectorProvenance: task.ConnectorProvenance,
+		SharedConversation:  task.Params["shared"] == "true" || turn.RestoreSharedConversation(task.SharedConversation, task.Params[turn.ChatScheduleTurnParam] != ""),
 	}
 	resp, err := n.agent.RunToolCallLoop(ctx, req)
 	if err != nil {
@@ -1372,15 +1371,16 @@ func (n *Node) commitmentTurnRequest(c *lobslawv1.AgentCommitment, prompt, turnP
 	}
 	claims, botID, principal := schedulerIdentity(c.Owner)
 	return compute.ProcessMessageRequest{
-		Message:            prompt,
-		Claims:             claims,
-		BotID:              botID,
-		Principal:          principal,
-		TurnID:             fmt.Sprintf("%s%s-%d", turnPrefix, c.Id, time.Now().UnixNano()),
-		Budget:             budget,
-		Channel:            c.Params["channel"],
-		ChannelID:          c.Params["chat_id"],
-		SharedConversation: c.Params["shared"] == "true",
+		Message:             prompt,
+		Claims:              claims,
+		BotID:               botID,
+		Principal:           principal,
+		TurnID:              fmt.Sprintf("%s%s-%d", turnPrefix, c.Id, time.Now().UnixNano()),
+		Budget:              budget,
+		Channel:             c.Params["channel"],
+		ChannelID:           c.Params["chat_id"],
+		ConnectorProvenance: c.ConnectorProvenance,
+		SharedConversation:  c.Params["shared"] == "true",
 	}, nil
 }
 
@@ -1399,15 +1399,16 @@ type episodicIngesterAdapter struct {
 
 func (a *episodicIngesterAdapter) IngestTurn(ctx context.Context, t compute.EpisodicTurn) error {
 	return a.inner.IngestTurn(ctx, memory.EpisodicTurn{
-		Channel:     t.Channel,
-		ChatID:      t.ChatID,
-		UserID:      t.UserID,
-		Owner:       t.Owner,
-		UserMessage: t.UserMessage,
-		AssistReply: t.AssistReply,
-		TurnID:      t.TurnID,
-		CompletedAt: t.CompletedAt,
-		Via:         t.Via,
+		ConnectorProvenance: t.ConnectorProvenance,
+		Channel:             t.Channel,
+		ChatID:              t.ChatID,
+		UserID:              t.UserID,
+		Owner:               t.Owner,
+		UserMessage:         t.UserMessage,
+		AssistReply:         t.AssistReply,
+		TurnID:              t.TurnID,
+		CompletedAt:         t.CompletedAt,
+		Via:                 t.Via,
 	})
 }
 

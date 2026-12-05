@@ -10,10 +10,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
-
 	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 // RaftApplier is what persisting a memory needs from the cluster.
@@ -60,6 +59,10 @@ func Remember(ctx context.Context, raft RaftApplier, embedder Embedder, timeout 
 		return "", errors.New("remember: no record")
 	}
 
+	// Only the producer can prove fresh content clean; a later write cannot clear unknown origin.
+	if turn.ProvenanceFrom(ctx) != turn.ProvenanceUnknown {
+		rec.ConnectorProvenance = turn.CombineProvenance(rec.ConnectorProvenance, turn.ProvenanceFrom(ctx))
+	}
 	stampOwnership(ctx, rec)
 	if rec.Owner == "" {
 		// The same refusal ingest has always made, now made for every
@@ -192,11 +195,12 @@ func embeddingVector(ctx context.Context, embedder Embedder, rec *lobslawv1.Epis
 	}
 	vecID := ids.New()
 	return &lobslawv1.VectorRecord{
-		Id:        vecID,
-		Embedding: vec,
-		Text:      text,
-		Scope:     "episodic",
-		Retention: rec.Retention,
+		Id:                  vecID,
+		ConnectorProvenance: rec.ConnectorProvenance,
+		Embedding:           vec,
+		Text:                text,
+		Scope:               "episodic",
+		Retention:           rec.Retention,
 		// The vector carries the record's ownership. Search reads
 		// vectors, so an unowned vector over owned text is the
 		// same leak wearing a different hat — and a vector without

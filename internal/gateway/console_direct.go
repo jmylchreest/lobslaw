@@ -6,11 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
-
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/jmylchreest/lobslaw/internal/bots"
 	"github.com/jmylchreest/lobslaw/internal/console"
@@ -26,7 +25,7 @@ func protoGroupView(v console.GroupView) *pb.ConsoleGroup {
 	return &pb.ConsoleGroup{Id: v.ID, Name: v.Name, Description: v.Description, CoordinatorBotId: v.Coordinator, IsDefault: v.IsDefault, Owner: v.Owner, Mine: v.Mine, Revision: v.Revision, Bots: int32(v.Bots)}
 }
 func protoInboxItemView(v console.InboxItemView) *pb.ConsoleInboxItem {
-	return &pb.ConsoleInboxItem{Revision: v.Revision, TruncatedFields: v.TruncatedFields, DetailPath: v.DetailPath, TaskId: v.TaskID, OriginTurnId: v.OriginTurnID, Id: v.ID, Recipient: v.Recipient, Sender: v.Sender, Kind: v.Kind, Subject: v.Subject, Body: v.Body, Priority: v.Priority, Status: v.Status, Result: v.Result, Error: v.Error, Attempts: v.Attempts, CorrelationId: v.CorrelationID, SessionId: v.SessionID, RequestedBy: v.RequestedBy, ToolsUsed: v.ToolsUsed, TokensUsed: v.TokensUsed, CostUsd: v.CostUSD, CreatedAt: v.CreatedAt, CompletedAt: v.CompletedAt}
+	return &pb.ConsoleInboxItem{ConnectorProvenance: v.ConnectorProvenance, Revision: v.Revision, TruncatedFields: v.TruncatedFields, DetailPath: v.DetailPath, TaskId: v.TaskID, OriginTurnId: v.OriginTurnID, Id: v.ID, Recipient: v.Recipient, Sender: v.Sender, Kind: v.Kind, Subject: v.Subject, Body: v.Body, Priority: v.Priority, Status: v.Status, Result: v.Result, Error: v.Error, Attempts: v.Attempts, CorrelationId: v.CorrelationID, SessionId: v.SessionID, RequestedBy: v.RequestedBy, ToolsUsed: v.ToolsUsed, TokensUsed: v.TokensUsed, CostUsd: v.CostUSD, CreatedAt: v.CreatedAt, CompletedAt: v.CompletedAt}
 }
 func protoSessionView(v console.SessionView) *pb.ConsoleSession {
 	return &pb.ConsoleSession{Id: v.ID, Channel: v.Channel, ChannelId: v.ChannelID, Title: v.Title, UserId: v.UserID, Messages: v.Messages, UpdatedAt: v.UpdatedAt}

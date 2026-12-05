@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -82,7 +83,8 @@ func turnReq(t *testing.T) ProcessMessageRequest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ProcessMessageRequest{Message: "what is a raft snapshot?", Budget: budget}
+	return ProcessMessageRequest{Message: "what is a raft snapshot?",
+		ConnectorProvenance: turn.ProvenanceClean, Budget: budget}
 }
 
 // The last step's output is the answer.
@@ -283,9 +285,10 @@ func TestATwoStepChainChangesWhatTheUserIsHanded(t *testing.T) {
 	})
 	budget, _ := NewTurnBudget(BudgetCaps{})
 	resp, err := a.RunToolCallLoop(ctx, ProcessMessageRequest{
-		Message: "what is a raft snapshot?",
-		Claims:  &types.Claims{UserID: "alice"},
-		Budget:  budget,
+		Message:             "what is a raft snapshot?",
+		ConnectorProvenance: turn.ProvenanceClean,
+		Claims:              &types.Claims{UserID: "alice"},
+		Budget:              budget,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -383,9 +386,10 @@ func TestMemoryRemembersTheFinalAnswerNotTheDraft(t *testing.T) {
 	})
 	budget, _ := NewTurnBudget(BudgetCaps{})
 	if _, err := a.RunToolCallLoop(ctx, ProcessMessageRequest{
-		Message: "what is a raft snapshot?",
-		Claims:  &types.Claims{UserID: "alice"},
-		Budget:  budget,
+		Message:             "what is a raft snapshot?",
+		ConnectorProvenance: turn.ProvenanceClean,
+		Claims:              &types.Claims{UserID: "alice"},
+		Budget:              budget,
 	}); err != nil {
 		t.Fatal(err)
 	}

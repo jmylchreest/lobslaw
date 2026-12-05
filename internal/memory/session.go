@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -58,11 +59,12 @@ var ErrNotLeader = errors.New("memory: not the raft leader")
 // A thin adapter wires the two at the gateway boundary, the same way
 // EpisodicTurn does.
 type TranscriptMessage struct {
-	TurnID     string
-	Role       string
-	Content    string
-	ToolCalls  []TranscriptToolCall
-	ToolCallID string
+	ConnectorProvenance lobslawv1.ConnectorProvenance `json:"-"`
+	TurnID              string
+	Role                string
+	Content             string
+	ToolCalls           []TranscriptToolCall
+	ToolCallID          string
 }
 
 // TranscriptToolCall mirrors compute.ToolCall.
@@ -196,7 +198,8 @@ func (s *SessionService) LoadTail(_ context.Context, ref SessionRef, n int) ([]T
 // summary of everything already compacted, plus the messages that
 // are still replayed verbatim.
 type Transcript struct {
-	SummarisedTurnIDs []string
+	ConnectorProvenance lobslawv1.ConnectorProvenance `json:"-"`
+	SummarisedTurnIDs   []string
 	// Summary covers messages up to SummaryThroughSeq. Empty when
 	// the conversation has never needed compacting.
 	Summary string
@@ -231,8 +234,9 @@ func (s *SessionService) LoadTranscript(_ context.Context, ref SessionRef) (*Tra
 	if err != nil {
 		return nil, err
 	}
-	out := &Transcript{}
+	out := &Transcript{ConnectorProvenance: turn.ProvenanceClean}
 	if rec != nil {
+		out.ConnectorProvenance = rec.ConnectorProvenance
 		out.Summary = rec.Summary
 		out.SummaryThroughSeq = rec.SummaryThroughSeq
 		out.NextSeq = rec.NextSeq
@@ -293,7 +297,7 @@ func (s *SessionService) LoadRange(_ context.Context, ref SessionRef, afterSeq, 
 // throughSeq must not go backwards — a stale compaction landing after
 // a newer one would resurrect messages the newer summary already
 // folded in, and the transcript would replay them a second time.
-func (s *SessionService) PutSummary(ctx context.Context, ref SessionRef, summary string, throughSeq uint64) error {
+func (s *SessionService) PutSummary(ctx context.Context, ref SessionRef, summary string, throughSeq uint64, provenance lobslawv1.ConnectorProvenance) error {
 	if s.store == nil {
 		return errors.New("session: store not wired")
 	}
@@ -317,6 +321,7 @@ func (s *SessionService) PutSummary(ctx context.Context, ref SessionRef, summary
 		return nil
 	}
 	now := timestamppb.Now()
+	rec.ConnectorProvenance = turn.CombineProvenance(rec.ConnectorProvenance, provenance)
 	rec.Summary = summary
 	rec.SummaryThroughSeq = throughSeq
 	rec.SummaryUpdatedAt = now
@@ -382,13 +387,14 @@ func (s *SessionService) appendTurn(ctx context.Context, ref SessionRef, turnID 
 	now := timestamppb.Now()
 	if rec == nil {
 		rec = &lobslawv1.SessionRecord{
-			Id:        id,
-			Channel:   ref.Channel,
-			ChannelId: ref.ChannelID,
-			UserId:    ref.UserID,
-			NextSeq:   1,
-			FirstSeq:  1,
-			CreatedAt: now,
+			Id:                  id,
+			Channel:             ref.Channel,
+			ChannelId:           ref.ChannelID,
+			UserId:              ref.UserID,
+			NextSeq:             1,
+			FirstSeq:            1,
+			CreatedAt:           now,
+			ConnectorProvenance: turn.ProvenanceClean,
 		}
 	}
 	var evict []string
@@ -424,6 +430,12 @@ func (s *SessionService) appendTurn(ctx context.Context, ref SessionRef, turnID 
 	for _, m := range msgs {
 		if m.Role == "system" {
 			continue
+		}
+		rec.ConnectorProvenance = turn.CombineProvenance(rec.ConnectorProvenance, m.ConnectorProvenance)
+		for _, call := range m.ToolCalls {
+			if turn.ConnectorTool(call.Name) {
+				rec.ConnectorProvenance = turn.ProvenanceDerived
+			}
 		}
 		out = append(out, toProtoMessage(id, rec.NextSeq, turnID, now, m))
 		rec.NextSeq++
@@ -550,13 +562,14 @@ func (s *SessionService) loadRecord(id string) (*lobslawv1.SessionRecord, error)
 
 func toProtoMessage(id string, seq uint64, turnID string, now *timestamppb.Timestamp, m TranscriptMessage) *lobslawv1.SessionMessage {
 	msg := &lobslawv1.SessionMessage{
-		SessionId:  id,
-		Seq:        seq,
-		Role:       m.Role,
-		Content:    m.Content,
-		ToolCallId: m.ToolCallID,
-		TurnId:     turnID,
-		Timestamp:  now,
+		SessionId:           id,
+		Seq:                 seq,
+		Role:                m.Role,
+		ConnectorProvenance: m.ConnectorProvenance,
+		Content:             m.Content,
+		ToolCallId:          m.ToolCallID,
+		TurnId:              turnID,
+		Timestamp:           now,
 	}
 	for _, tc := range m.ToolCalls {
 		msg.ToolCalls = append(msg.ToolCalls, &lobslawv1.SessionToolCall{
@@ -570,10 +583,11 @@ func toProtoMessage(id string, seq uint64, turnID string, now *timestamppb.Times
 
 func fromProtoMessage(msg *lobslawv1.SessionMessage) TranscriptMessage {
 	out := TranscriptMessage{
-		TurnID:     msg.TurnId,
-		Role:       msg.Role,
-		Content:    msg.Content,
-		ToolCallID: msg.ToolCallId,
+		TurnID:              msg.TurnId,
+		Role:                msg.Role,
+		ConnectorProvenance: msg.ConnectorProvenance,
+		Content:             msg.Content,
+		ToolCallID:          msg.ToolCallId,
 	}
 	for _, tc := range msg.ToolCalls {
 		out.ToolCalls = append(out.ToolCalls, TranscriptToolCall{

@@ -5,18 +5,19 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
 
-	"github.com/jmylchreest/lobslaw/internal/ids"
-	"github.com/jmylchreest/lobslaw/pkg/textutil"
-
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jmylchreest/lobslaw/internal/ids"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
 // Summarizer turns a set of source events into a consolidated
@@ -332,6 +333,12 @@ func (d *DreamRunner) scoreAll(now time.Time) ([]scoredRecord, error) {
 		if err := proto.Unmarshal(value, &rec); err != nil {
 			return fmt.Errorf("unmarshal episodic %q: %w", id, err)
 		}
+		if rec.ConnectorProvenance == turn.ProvenanceDerived {
+			return nil
+		}
+		if slices.ContainsFunc(rec.Via, turn.ConnectorTool) {
+			return nil
+		}
 		// Skip consolidated records — they're already summaries.
 		if len(rec.SourceIds) > 0 {
 			return nil
@@ -413,14 +420,15 @@ func (d *DreamRunner) consolidate(ctx context.Context, candidates []scoredRecord
 	// share a key just because they share the pass timestamp.
 	owner := candidates[0].record.GetOwner()
 	consolidated := &lobslawv1.VectorRecord{
-		Id:         "dream-" + ids.New(),
-		Embedding:  embedding,
-		Text:       summary,
-		Retention:  highestRetention(retentions),
-		SourceIds:  sourceIDs,
-		CreatedAt:  timestamppb.New(now),
-		Owner:      owner,
-		Visibility: strictestVisibility(candidates),
+		ConnectorProvenance: turn.ProvenanceClean,
+		Id:                  "dream-" + ids.New(),
+		Embedding:           embedding,
+		Text:                summary,
+		Retention:           highestRetention(retentions),
+		SourceIds:           sourceIDs,
+		CreatedAt:           timestamppb.New(now),
+		Owner:               owner,
+		Visibility:          strictestVisibility(candidates),
 	}
 	return d.applyEntry(&lobslawv1.LogEntry{
 		Op:      lobslawv1.LogOp_LOG_OP_PUT,
@@ -488,12 +496,13 @@ const dreamSessionPrefix = "dream-session-"
 
 func (d *DreamRunner) logDreamSession(now time.Time, candidates, consolidated, pruned, digested, digests int) error {
 	session := &lobslawv1.EpisodicRecord{
-		Id:         fmt.Sprintf("%s%d", dreamSessionPrefix, now.UnixNano()),
-		Event:      fmt.Sprintf("dream run: %d candidates, %d consolidated, %d pruned, %d commitments digested into %d rollups", candidates, consolidated, pruned, digested, digests),
-		Importance: dreamSessionImportance, // modest; dream sessions aren't the memories themselves
-		Timestamp:  timestamppb.New(now),
-		Tags:       []string{"dream-session"},
-		Retention:  lobslawv1.Retention_RETENTION_LONG_TERM, // survive consolidation so audit trail persists
+		ConnectorProvenance: turn.ProvenanceClean,
+		Id:                  fmt.Sprintf("%s%d", dreamSessionPrefix, now.UnixNano()),
+		Event:               fmt.Sprintf("dream run: %d candidates, %d consolidated, %d pruned, %d commitments digested into %d rollups", candidates, consolidated, pruned, digested, digests),
+		Importance:          dreamSessionImportance, // modest; dream sessions aren't the memories themselves
+		Timestamp:           timestamppb.New(now),
+		Tags:                []string{"dream-session"},
+		Retention:           lobslawv1.Retention_RETENTION_LONG_TERM, // survive consolidation so audit trail persists
 	}
 	return d.applyEntry(&lobslawv1.LogEntry{
 		Op:      lobslawv1.LogOp_LOG_OP_PUT,
@@ -543,7 +552,7 @@ func (d *DreamRunner) digestCommitments(now time.Time) (int, int, error) {
 		}
 		// Stamped browser reminders are also chat receipts. Keep their
 		// original turn association and terminal status out of digestion.
-		if c.Status != "done" || chatCommitmentScope(&c) != "" {
+		if c.ConnectorProvenance == turn.ProvenanceDerived || c.Status != "done" || chatCommitmentScope(&c) != "" {
 			return nil
 		}
 		if c.DueAt == nil {
@@ -611,6 +620,7 @@ func (d *DreamRunner) digestCommitments(now time.Time) (int, int, error) {
 		}
 
 		digest := &lobslawv1.EpisodicRecord{
+			ConnectorProvenance: turn.ProvenanceClean,
 			// The owner is in the id as well as the field: two people
 			// with commitments on the same day would otherwise write
 			// the same key within one nanosecond of each other and one

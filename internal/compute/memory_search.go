@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
+
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/protobuf/proto"
 
@@ -231,6 +233,9 @@ func RunMemorySearch(ctx context.Context, store *memory.Store, embedder Embeddin
 	search, err := SearchMemories(ctx, store, embedder, audience, query, tagFilter, limit)
 	if err != nil {
 		return nil, 1, fmt.Errorf("memory_search: %w", err)
+	}
+	for _, hit := range search.Hits {
+		turn.IncludeProvenance(ctx, hit.Record.ConnectorProvenance)
 	}
 	payload, err := MemorySearchPayload(query, search)
 	if err != nil {

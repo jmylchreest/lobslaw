@@ -10,21 +10,23 @@ import (
 	"unicode/utf8"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 type fakeSummaryStore struct {
-	mu       sync.Mutex
-	summary  string
-	title    string
-	through  uint64
-	messages map[uint64]Message
-	nextSeq  uint64
-	puts     int
-	putErr   error
+	provenance pb.ConnectorProvenance
+	mu         sync.Mutex
+	summary    string
+	title      string
+	through    uint64
+	messages   map[uint64]Message
+	nextSeq    uint64
+	puts       int
+	putErr     error
 }
 
 func newFakeSummaryStore() *fakeSummaryStore {
-	return &fakeSummaryStore{messages: map[uint64]Message{}, nextSeq: 1}
+	return &fakeSummaryStore{provenance: turn.ProvenanceClean, messages: map[uint64]Message{}, nextSeq: 1}
 }
 
 func (f *fakeSummaryStore) add(msgs ...Message) {
@@ -36,10 +38,10 @@ func (f *fakeSummaryStore) add(msgs ...Message) {
 	}
 }
 
-func (f *fakeSummaryStore) Pending(context.Context, turn.SessionKey) (string, uint64, uint64, error) {
+func (f *fakeSummaryStore) Pending(context.Context, turn.SessionKey) (string, pb.ConnectorProvenance, uint64, uint64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.summary, f.through, f.nextSeq, nil
+	return f.summary, f.provenance, f.through, f.nextSeq, nil
 }
 
 func (f *fakeSummaryStore) Range(_ context.Context, _ turn.SessionKey, after, through uint64) ([]Message, error) {
@@ -67,7 +69,7 @@ func (f *fakeSummaryStore) PutTitle(_ context.Context, _ turn.SessionKey, title 
 	return nil
 }
 
-func (f *fakeSummaryStore) PutSummary(_ context.Context, _ turn.SessionKey, summary string, through uint64) error {
+func (f *fakeSummaryStore) PutSummary(_ context.Context, _ turn.SessionKey, summary string, through uint64, provenance pb.ConnectorProvenance) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.putErr != nil {
@@ -75,6 +77,7 @@ func (f *fakeSummaryStore) PutSummary(_ context.Context, _ turn.SessionKey, summ
 	}
 	f.puts++
 	f.summary = summary
+	f.provenance = turn.CombineProvenance(f.provenance, provenance)
 	f.through = through
 	return nil
 }
@@ -105,7 +108,7 @@ func (f *fakeSummarizer) SummarizeConversation(_ context.Context, prior string, 
 
 func fatMessage(text string) Message {
 	// ~250 estimated tokens, so a handful crosses the trigger.
-	return Message{Role: "user", Content: text + strings.Repeat(" filler", 160)}
+	return Message{ConnectorProvenance: turn.ProvenanceClean, Role: "user", Content: text + strings.Repeat(" filler", 160)}
 }
 
 func testCompactor(store SessionSummaryStore, sum ConversationSummarizer, keep, trigger int) *Compactor {
@@ -134,7 +137,7 @@ func TestCompactorWaitsForTriggerThreshold(t *testing.T) {
 	t.Parallel()
 	store := newFakeSummaryStore()
 	for range 12 {
-		store.add(Message{Role: "user", Content: "tiny"})
+		store.add(Message{ConnectorProvenance: turn.ProvenanceClean, Role: "user", Content: "tiny"})
 	}
 	sum := &fakeSummarizer{}
 	c := testCompactor(store, sum, 2, 100_000)

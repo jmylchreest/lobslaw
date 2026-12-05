@@ -122,6 +122,9 @@ func upgradeStateDB(db *bolt.DB, cipher *crypto.Cipher) error {
 			{From: 5, To: 6, Name: "work-audience-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
 				return tx, activateContract(tx, 6)
 			}},
+			{From: 6, To: 7, Name: "connector-provenance-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
+				return tx, activateContract(tx, 7)
+			}},
 		}
 
 		target := max(1, format.Version)

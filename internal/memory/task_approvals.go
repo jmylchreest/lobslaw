@@ -14,6 +14,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/commandrisk"
 	"github.com/jmylchreest/lobslaw/internal/ids"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -162,12 +163,15 @@ func (s *TaskApprovalStore) CreateTaskApproval(ctx context.Context, q *pb.Create
 	if !until.After(now) || until.After(now.Add(TaskApprovalTTL)) {
 		return nil, status.Error(codes.InvalidArgument, "task lifetime must be positive and at most 24 hours")
 	}
+	provenance := turn.ProvenanceClean
 	if q.ParentId != "" {
-		if _, err := s.load(q.ParentId, q.Owner); err != nil {
+		parent, err := s.load(q.ParentId, q.Owner)
+		if err != nil {
 			return nil, err
 		}
+		provenance = parent.ConnectorProvenance
 	}
-	r := &pb.TaskApprovalRecord{Id: ids.New(), Owner: q.Owner, Actor: q.Actor, ParentId: q.ParentId, State: pb.TaskApprovalState_TASK_APPROVAL_STATE_RUNNING, ExpiresAt: timestamppb.New(until), CreatedAt: timestamppb.New(now), ClaimedBy: ids.New(), ClaimExpiresAt: timestamppb.New(minTime(until, now.Add(TaskExecutionTTL)))}
+	r := &pb.TaskApprovalRecord{ConnectorProvenance: provenance, Id: ids.New(), Owner: q.Owner, Actor: q.Actor, ParentId: q.ParentId, State: pb.TaskApprovalState_TASK_APPROVAL_STATE_RUNNING, ExpiresAt: timestamppb.New(until), CreatedAt: timestamppb.New(now), ClaimedBy: ids.New(), ClaimExpiresAt: timestamppb.New(minTime(until, now.Add(TaskExecutionTTL)))}
 	r.PrivateReviewOrigin = q.PrivateReviewOrigin
 	if q.Inbox != nil {
 		item, err := s.admit(ctx, r, q)
@@ -238,6 +242,7 @@ func (s *TaskApprovalStore) PauseTaskApproval(ctx context.Context, q *pb.PauseTa
 	n.State = pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING
 	n.Operation = proto.Clone(q.Operation).(*pb.TaskOperation)
 	n.Continuation = proto.Clone(q.Continuation).(*pb.Continuation)
+	n.ConnectorProvenance = turn.CombineProvenance(n.ConnectorProvenance, q.Continuation.ConnectorProvenance)
 	n.TurnId = q.TurnId
 	n.BudgetPolicy = q.BudgetPolicy
 	n.BudgetLimits = q.BudgetLimits
@@ -425,6 +430,7 @@ func (s *TaskApprovalStore) FinishTaskApproval(ctx context.Context, q *pb.Finish
 	n := cloneTask(r)
 	n.State = pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED
 	n.Result = q.Result
+	n.ConnectorProvenance = turn.CombineProvenance(n.ConnectorProvenance, q.ConnectorProvenance)
 	if q.TurnId != "" {
 		n.TurnId = q.TurnId
 	}

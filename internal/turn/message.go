@@ -3,6 +3,8 @@ package turn
 import (
 	"maps"
 	"slices"
+
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 const (
@@ -17,6 +19,7 @@ const (
 // OpenAI's shape; ToolCalls / ToolCallID are populated for the
 // tool-calling round-trip.
 type Message struct {
+	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	// Retained turn identity lets edits remove tool messages without exposing it to providers.
 	TurnID string `json:"-"`
 	// Role is one of "system" | "user" | "assistant" | "tool".

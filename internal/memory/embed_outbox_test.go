@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
+
 	"github.com/hashicorp/raft"
 	bolt "go.etcd.io/bbolt"
 	"google.golang.org/protobuf/proto"
@@ -121,6 +123,9 @@ func TestEmbeddingOutboxIngestPending(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s, _ := newOutboxStore(t)
+			if err := s.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, 7) }); err != nil {
+				t.Fatal(err)
+			}
 			a := &outboxApplier{fsm: NewFSM(s)}
 			var embedder Embedder
 			if name != "unavailable" {
@@ -135,7 +140,7 @@ func TestEmbeddingOutboxIngestPending(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := ingester.IngestTurn(t.Context(), EpisodicTurn{Owner: "user:alice", UserMessage: "I live in Leeds", CompletedAt: fixedNow()}); err != nil {
+			if err := ingester.IngestTurn(t.Context(), EpisodicTurn{ConnectorProvenance: turn.ProvenanceClean, Owner: "user:alice", UserMessage: "I live in Leeds", CompletedAt: fixedNow()}); err != nil {
 				t.Fatal(err)
 			}
 			if a.calls != 1 {

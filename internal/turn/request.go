@@ -3,6 +3,7 @@ package turn
 import (
 	"github.com/jmylchreest/lobslaw/internal/commandrisk"
 	"github.com/jmylchreest/lobslaw/internal/identity"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -10,6 +11,7 @@ import (
 // never hold a live budget object — Caps and Spent are enough for a
 // local or remote runner to reconstruct one.
 type Request struct {
+	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	Message             string
 	Claims              *types.Claims
 	Principal           identity.Principal
@@ -34,6 +36,7 @@ type Request struct {
 
 // Response is the per-turn output a channel renders.
 type Response struct {
+	ConnectorProvenance   pb.ConnectorProvenance `json:"-"`
 	Reply                 string
 	ToolCalls             []ToolInvocation
 	Attachments           []types.Attachment

@@ -428,6 +428,35 @@ jobs:
         run: go test -race -count=1 -timeout 3m -run '^TestRollingWorkAudience$' ./internal/memory
     needs: changes
     if: needs.changes.outputs.backend == 'true'
+  connector-provenance-upgrade:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: checkout candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: checkout contract-6 baseline
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: 5914410911770f1f485dd0e6f64775fc8d8accdf
+          path: .connector-provenance-baseline
+          persist-credentials: false
+      - name: setup go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: compile genuine baseline binary
+        working-directory: .connector-provenance-baseline
+        run: go test -c -o "$RUNNER_TEMP/connector-provenance-baseline.test" ./internal/memory
+      - name: exercise connector provenance rollout
+        env:
+          LOBSLAW_CONNECTOR_PROVENANCE_BASELINE: ${{ runner.temp }}/connector-provenance-baseline.test
+        run: go test -race -count=1 -timeout 3m -run '^TestRollingConnectorProvenance$' ./internal/memory
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
   automatic-upgrade:
     runs-on: ubuntu-latest
     permissions:

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/commandrisk"
-
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/lifecycle"
@@ -24,6 +23,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/internal/watch"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/textutil"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -281,9 +281,10 @@ type EpisodicIngester interface {
 // chat_id, user_id) so dream can cluster by conversation without
 // needing message-layer metadata.
 type EpisodicTurn struct {
-	Channel string
-	ChatID  string
-	UserID  string
+	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
+	Channel             string
+	ChatID              string
+	UserID              string
 	// Owner is the canonical principal the memory belongs to, rendered
 	// as a string to keep this interface free of a memory-layer import.
 	// Empty for an anonymous turn, which produces an unowned record.
@@ -399,6 +400,7 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 
 // ProcessMessageRequest is the per-turn input.
 type ProcessMessageRequest struct {
+	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	// Message is the user's text for this turn.
 	Message string
 
@@ -516,6 +518,7 @@ type ProcessMessageRequest struct {
 
 // ProcessMessageResponse is the per-turn output.
 type ProcessMessageResponse struct {
+	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	// TaskID identifies durable delegated work, including a waiting continuation.
 	TaskID string
 	// Reply is the assistant's final text response. Populated for
@@ -641,6 +644,7 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 	// where the ContextEngine runs its passive recall, and that recall
 	// needs to know whose memories it may read. Getting this order wrong
 	// is how the recall came to be unscoped in the first place.
+	ctx = turn.WithProvenance(ctx, turn.CombineProvenance(req.ConnectorProvenance, turn.MessagesProvenance(req.ConversationHistory)))
 	ctx = turn.WithIdentity(ctx, a.TurnIdentityFor(req))
 	ctx = a.withSkillAccess(ctx, req)
 	ctx = a.withTaskToolAccess(ctx, req)
@@ -782,6 +786,7 @@ func (a *Agent) recallContext(ctx context.Context, req *ProcessMessageRequest) {
 	if a.cfg.ContextEngine != nil && !req.Bot.IsSpecialist() && !isolatedTask(ctx, *req) && !watch.Probing(ctx) {
 		assembly := a.cfg.ContextEngine.Assemble(ctx, req.Message)
 		if rendered := assembly.Rendered(); rendered != "" {
+			turn.IncludeProvenance(ctx, assembly.ConnectorProvenance)
 			req.RecalledContext = rendered
 			a.cfg.Logger.Debug("agent: context-engine recall injected",
 				"turn_id", req.TurnID,
@@ -808,7 +813,7 @@ func (a *Agent) recallContext(ctx context.Context, req *ProcessMessageRequest) {
 // turn is preferable to dropping the user's reply for a backend
 // hiccup.
 func (a *Agent) maybeIngestTurn(ctx context.Context, req ProcessMessageRequest, reply string, calls []ToolInvocation) {
-	if a.cfg.EpisodicIngester == nil || reply == "" || req.SkipEpisodicIngest || req.Bot.IsSpecialist() || isolatedTask(ctx, req) {
+	if turn.ProvenanceFrom(ctx) == turn.ProvenanceDerived || a.cfg.EpisodicIngester == nil || reply == "" || req.SkipEpisodicIngest || req.Bot.IsSpecialist() || isolatedTask(ctx, req) {
 		return
 	}
 	// Channel and ChatID come from the request, which is where they
@@ -817,13 +822,14 @@ func (a *Agent) maybeIngestTurn(ctx context.Context, req ProcessMessageRequest, 
 	// rather than "channel:telegram", and ChatID was never set at all,
 	// leaving the chat tag off entirely.
 	episode := EpisodicTurn{
-		Channel:     req.Channel,
-		ChatID:      req.ChannelID,
-		UserMessage: req.Message,
-		AssistReply: reply,
-		TurnID:      req.TurnID,
-		CompletedAt: time.Now(),
-		Via:         invokedToolNames(calls),
+		ConnectorProvenance: turn.ProvenanceFrom(ctx),
+		Channel:             req.Channel,
+		ChatID:              req.ChannelID,
+		UserMessage:         req.Message,
+		AssistReply:         reply,
+		TurnID:              req.TurnID,
+		CompletedAt:         time.Now(),
+		Via:                 invokedToolNames(calls),
 	}
 	if req.Claims != nil {
 		episode.UserID = req.Claims.UserID
@@ -975,6 +981,7 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	if req.Bot != nil && ctx.Value(approvedTaskBudgetKey{}) != true {
 		req.Budget.Tighten(req.Bot.Caps)
 	}
+	ctx = turn.WithProvenance(ctx, turn.CombineProvenance(req.ConnectorProvenance, turn.MessagesProvenance(priorMessages)))
 	ctx = turn.WithIdentity(ctx, a.TurnIdentityFor(req))
 	ctx = a.withSkillAccess(ctx, req)
 	ctx = a.withTaskToolAccess(ctx, req)
@@ -1008,6 +1015,10 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			resp.Messages = messages
 			resp.BudgetState = req.Budget.State()
 			result = resp
+		}
+		resp.ConnectorProvenance = turn.ProvenanceFrom(ctx)
+		for i := max(0, resp.TurnStartIndex); i < len(resp.Messages); i++ {
+			resp.Messages[i].ConnectorProvenance = resp.ConnectorProvenance
 		}
 	}()
 	// Every exit from this loop — normal, budget-exceeded, confirmation
@@ -1062,11 +1073,11 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 				inv, confirmation, err := a.runToolCallWithPrepared(resumeCtx, req, tc, messages[idx].PreparedToolCall)
 				resp.ToolCalls = append(resp.ToolCalls, inv)
 				if err != nil {
-					messages[idx] = toolResultMessage(tc, inv)
+					messages[idx] = toolResultForTurn(ctx, tc, inv)
 					return nil, fmt.Errorf("resume tool call %q: %w", tc.Name, err)
 				}
 				if confirmation != nil {
-					messages[idx] = toolResultMessage(tc, inv)
+					messages[idx] = toolResultForTurn(ctx, tc, inv)
 					// Still gated — a second, different question rather
 					// than the one just answered. Hand it back up so the
 					// channel can ask it, instead of looping here.
@@ -1083,7 +1094,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 				// In place: the model must see the RESULT where it last saw
 				// the refusal. Appending instead would leave both, and the
 				// refusal is the more emphatic of the two.
-				messages[idx] = toolResultMessage(tc, inv)
+				messages[idx] = toolResultForTurn(ctx, tc, inv)
 			}
 		}
 	}
@@ -1200,7 +1211,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			inv, confirmation, err := a.runToolCall(ctx, req, tc)
 			resp.ToolCalls = append(resp.ToolCalls, inv)
 			if err != nil {
-				messages = append(messages, toolResultMessage(tc, inv))
+				messages = append(messages, toolResultForTurn(ctx, tc, inv))
 				return nil, fmt.Errorf("tool call %q: %w", tc.Name, err)
 			}
 			attribution.noteTool(inv, time.Since(toolStart), toolStart)
@@ -1212,11 +1223,11 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 				resp.ConfirmationGrantable = confirmation.Grantable
 				resp.ConfirmationLabels = confirmation.Labels
 				resp.BudgetState = req.Budget.State()
-				messages = append(messages, toolResultMessage(tc, inv))
+				messages = append(messages, toolResultForTurn(ctx, tc, inv))
 				resp.Messages = messages
 				return resp, nil
 			}
-			messages = append(messages, toolResultMessage(tc, inv))
+			messages = append(messages, toolResultForTurn(ctx, tc, inv))
 		}
 	}
 
@@ -1980,6 +1991,9 @@ func (a *Agent) runToolCall(ctx context.Context, req ProcessMessageRequest, tc T
 }
 
 func (a *Agent) runToolCallWithPrepared(ctx context.Context, req ProcessMessageRequest, tc ToolCall, prepared *PreparedToolCall) (ToolInvocation, *pendingConfirmation, error) {
+	if turn.ConnectorTool(tc.Name) {
+		turn.IncludeProvenance(ctx, turn.ProvenanceDerived)
+	}
 	inv, pending, err := a.dispatchToolCall(ctx, req, tc, prepared)
 	inv.CallID, inv.ToolName = tc.ID, tc.Name
 	if inv.Args == "" {
@@ -2457,4 +2471,11 @@ func invokedToolNames(calls []ToolInvocation) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// Resumed results replace retained messages, so provenance must precede the final append slice.
+func toolResultForTurn(ctx context.Context, call ToolCall, invocation ToolInvocation) Message {
+	message := toolResultMessage(call, invocation)
+	message.ConnectorProvenance = turn.ProvenanceFrom(ctx)
+	return message
 }

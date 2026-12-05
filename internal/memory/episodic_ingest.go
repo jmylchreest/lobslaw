@@ -5,15 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
-
-	"github.com/jmylchreest/lobslaw/pkg/textutil"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/promptguard"
+	turnpkg "github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
 // raftApplier is the subset of *RaftNode the ingester uses.
@@ -26,9 +27,10 @@ type raftApplier interface {
 // package doesn't depend on internal/compute. A thin adapter wires
 // the two (see node.go).
 type EpisodicTurn struct {
-	Channel string
-	ChatID  string
-	UserID  string
+	ConnectorProvenance lobslawv1.ConnectorProvenance `json:"-"`
+	Channel             string
+	ChatID              string
+	UserID              string
 	// Owner is the canonical principal this memory belongs to. Empty
 	// for an anonymous turn, which writes an unowned record — readable
 	// by anyone, like every record written before ownership existed.
@@ -96,6 +98,12 @@ func NewEpisodicIngester(raft raftApplier, applyTimeout time.Duration, embedder 
 // the neutral "keep for a while" default; dream re-scores based on
 // recall frequency.
 func (i *EpisodicIngester) IngestTurn(ctx context.Context, turn EpisodicTurn) error {
+	if turn.ConnectorProvenance == turnpkg.ProvenanceDerived {
+		return nil
+	}
+	if slices.ContainsFunc(turn.Via, turnpkg.ConnectorTool) {
+		return nil
+	}
 	// An unowned record is readable by nobody, so writing one produces
 	// a memory that exists, costs storage, and can never be recalled —
 	// a silent hole rather than a visible failure. Every Claims
@@ -139,15 +147,16 @@ func (i *EpisodicIngester) IngestTurn(ctx context.Context, turn EpisodicTurn) er
 	// warning nobody reads.
 	event := textutil.Sanitise(turnEventSummary(turn.UserMessage))
 	rec := &lobslawv1.EpisodicRecord{
-		Id:         id,
-		Event:      event,
-		Context:    textutil.Sanitise(stored),
-		Importance: DefaultImportance,
-		Timestamp:  timestamppb.New(turn.CompletedAt),
-		Tags:       tags,
-		Retention:  lobslawv1.Retention_RETENTION_SESSION,
-		Owner:      turn.Owner,
-		Visibility: ownedVisibility(turn.Owner),
+		ConnectorProvenance: turn.ConnectorProvenance,
+		Id:                  id,
+		Event:               event,
+		Context:             textutil.Sanitise(stored),
+		Importance:          DefaultImportance,
+		Timestamp:           timestamppb.New(turn.CompletedAt),
+		Tags:                tags,
+		Retention:           lobslawv1.Retention_RETENTION_SESSION,
+		Owner:               turn.Owner,
+		Visibility:          ownedVisibility(turn.Owner),
 		// A pointer back to the conversation, so a recall hit can offer
 		// to read the surrounding thread. The thread, not the message:
 		// ingest runs before the transcript append, so the sequence

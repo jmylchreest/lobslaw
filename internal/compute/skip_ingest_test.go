@@ -16,7 +16,7 @@ func TestSkipEpisodicIngestStoresNothing(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ingester := newCapturingIngester()
 			a := &Agent{cfg: AgentConfig{EpisodicIngester: ingester}}
-			a.maybeIngestTurn(context.Background(), ProcessMessageRequest{Message: "hi", SkipEpisodicIngest: skip}, "reply", nil)
+			a.maybeIngestTurn(turn.WithProvenance(t.Context(), turn.ProvenanceClean), ProcessMessageRequest{Message: "hi", SkipEpisodicIngest: skip}, "reply", nil)
 			synctest.Wait()
 			select {
 			case <-ingester.got:
@@ -58,7 +58,7 @@ func TestEpisodicIngestStopsWithItsGroup(t *testing.T) {
 		ingester := blockingIngester{cancelled: make(chan struct{})}
 		group := lifecycle.NewGroup(slog.Default())
 		a := &Agent{cfg: AgentConfig{EpisodicIngester: ingester, Background: group, Logger: slog.New(slog.DiscardHandler)}}
-		a.maybeIngestTurn(context.Background(), ProcessMessageRequest{Message: "hi"}, "reply", nil)
+		a.maybeIngestTurn(turn.WithProvenance(t.Context(), turn.ProvenanceClean), ProcessMessageRequest{Message: "hi"}, "reply", nil)
 		synctest.Wait()
 		if err := group.Stop(context.Background()); err != nil {
 			t.Fatal(err)

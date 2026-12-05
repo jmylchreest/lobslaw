@@ -275,11 +275,12 @@ func newMemoryWriteHandler(raft memoryRaftApplier, embedder compute.EmbeddingPro
 		}
 
 		rec := &lobslawv1.EpisodicRecord{
-			Event:      event,
-			Context:    ctxField,
-			Importance: importance,
-			Tags:       tags,
-			Retention:  lobslawv1.Retention_RETENTION_LONG_TERM,
+			ConnectorProvenance: turn.ProvenanceFrom(ctx),
+			Event:               event,
+			Context:             ctxField,
+			Importance:          importance,
+			Tags:                tags,
+			Retention:           lobslawv1.Retention_RETENTION_LONG_TERM,
 		}
 		// One door for creating a memory: it stamps ownership from the
 		// turn, refuses a record nobody would be able to read, and
@@ -531,8 +532,9 @@ func newMemoryCorrectHandler(store *memory.Store, raft memoryRaftApplier, forget
 		// Step 1: write the correction as a new memory with a
 		// "corrects:<old_id>" tag so the audit trail is queryable.
 		newRec := &lobslawv1.EpisodicRecord{
-			Event:   newEvent,
-			Context: newContext,
+			ConnectorProvenance: turn.CombineProvenance(turn.ProvenanceFrom(ctx), prior.GetConnectorProvenance()),
+			Event:               newEvent,
+			Context:             newContext,
 			// Carried from the original where the caller did not say
 			// otherwise. Hardcoding importance 5 silently demoted a
 			// correction to an importance-9 memory, and replacing the

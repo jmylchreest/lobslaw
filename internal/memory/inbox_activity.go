@@ -31,7 +31,8 @@ func inboxActivitySummary(key string, item *pb.BotInboxItem) (*pb.ConsoleInboxIt
 		return nil, fmt.Errorf("inbox activity: invalid record identity %q", key)
 	}
 	out := &pb.ConsoleInboxItem{
-		Id: item.Id, Recipient: item.Recipient, Kind: InboxKindName(item.Kind),
+		ConnectorProvenance: item.ConnectorProvenance,
+		Id:                  item.Id, Recipient: item.Recipient, Kind: InboxKindName(item.Kind),
 		Priority: item.Priority, Status: InboxStatusName(item.Status), Attempts: item.Attempts,
 		Revision: item.Revision, TokensUsed: item.TokensUsed, CostUsd: item.CostUsd,
 		DetailPath: "/v1/inbox/" + item.Recipient + "/" + item.Id,

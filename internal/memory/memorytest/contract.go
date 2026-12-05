@@ -9,7 +9,6 @@ import (
 	"github.com/hashicorp/raft"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/jmylchreest/lobslaw/internal/dataformat"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
@@ -90,19 +89,30 @@ func ActivateEmbeddingOutbox(t testing.TB, store *memory.Store) {
 // ActivateWorkAudience constructs the current audience-aware writer fixture without network transport.
 func ActivateWorkAudience(t testing.TB, store *memory.Store) {
 	t.Helper()
+	activateWorkContract(t, store, 6)
+}
+
+// ActivateConnectorProvenance constructs a contract-7 fixture before a synthetic log is attached.
+func ActivateConnectorProvenance(t testing.TB, store *memory.Store) {
+	t.Helper()
+	activateWorkContract(t, store, 7)
+}
+
+func activateWorkContract(t testing.TB, store *memory.Store, target uint32) {
+	t.Helper()
 	state, err := store.ContractState()
 	if err != nil {
 		t.Fatal(err)
 	}
 	// On a restart the contract is already active; clearing the applied index then would replay Raft.
-	if state.Active >= uint32(dataformat.StateVersion) {
+	if state.Active >= target {
 		return
 	}
 	fsm := memory.NewFSM(store)
 	index := uint64(1)
-	for target := state.Active + 1; target <= uint32(dataformat.StateVersion); target++ {
+	for next := state.Active + 1; next <= target; next++ {
 		for _, action := range []string{"prepare", "finalize"} {
-			raw, err := proto.Marshal(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Payload: &pb.LogEntry_Upgrade{Upgrade: &pb.UpgradeCommand{Action: action, TransitionId: fmt.Sprintf("audience-fixture-%d", target), Target: target, ExpectedEpoch: state.Epoch, MembershipIndex: 1, MemberIds: []string{"fixture"}}}})
+			raw, err := proto.Marshal(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Payload: &pb.LogEntry_Upgrade{Upgrade: &pb.UpgradeCommand{Action: action, TransitionId: fmt.Sprintf("audience-fixture-%d", next), Target: next, ExpectedEpoch: state.Epoch, MembershipIndex: 1, MemberIds: []string{"fixture"}}}})
 			if err != nil {
 				t.Fatal(err)
 			}

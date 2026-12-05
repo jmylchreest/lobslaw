@@ -540,6 +540,13 @@ enum Retention {
   RETENTION_LONG_TERM = 3;
 }
 
+// Only trusted runners establish clean provenance; connector derivation is irreversible.
+enum ConnectorProvenance {
+  CONNECTOR_PROVENANCE_UNSPECIFIED = 0;
+  CONNECTOR_PROVENANCE_CLEAN = 1;
+  CONNECTOR_PROVENANCE_DERIVED = 2;
+}
+
 message VectorRecord {
   string id = 1;
   repeated float embedding = 2;
@@ -591,6 +598,8 @@ message VectorRecord {
   // Empty means a record with no conversation origin — a scheduled
   // task, a commitment fire — which no conversation scope matches.
   string session_ref = 13;
+  // Trusted derivation metadata; absent provenance never proves connector-free origin.
+  ConnectorProvenance connector_provenance = 15;
 }
 
 // VectorScanEntry is a narrow VIEW over VectorRecord's wire format: the
@@ -656,6 +665,8 @@ message EpisodicRecord {
   // and means the reply came from the model and the conversation
   // alone.
   repeated string via = 12;
+  // Trusted derivation metadata; absent provenance never proves connector-free origin.
+  ConnectorProvenance connector_provenance = 13;
 }
 
 message StoreRequest {
@@ -1059,6 +1070,8 @@ message AgentCommitment {
   uint64 revision = 13;
   // watch is an agent:watch commitment's memory between checks; only its handler writes it.
   WatchState watch = 14;
+  // Trusted derivation metadata; absent provenance never proves connector-free origin.
+  ConnectorProvenance connector_provenance = 15;
 }
 
 // WatchState decides whether a watch speaks, so it is kept apart from the model-written params.
@@ -1107,6 +1120,8 @@ message ScheduledTaskRecord {
   uint64 revision = 14;
   // Absent on legacy work; unknown audience must not grant private connector access.
   optional bool shared_conversation = 15;
+  // Trusted derivation metadata; absent provenance never proves connector-free origin.
+  ConnectorProvenance connector_provenance = 16;
 }
 
 message InFlightWork {
@@ -1456,6 +1471,8 @@ message BotInboxItem {
   bool private_review_origin = 26;
   // Absent on legacy work; unknown audience must not grant private connector access.
   optional bool shared_conversation = 27;
+  // Trusted derivation metadata; absent provenance never proves connector-free origin.
+  ConnectorProvenance connector_provenance = 28;
 }
 
 // CredentialRecord holds an OAuth (or other-provider) credential
@@ -2063,6 +2080,8 @@ message SessionRecord {
   // it are represented only by the summary. 0 = nothing summarised.
   uint64 summary_through_seq = 11;
   google.protobuf.Timestamp summary_updated_at = 12;
+  // Trusted derivation metadata; absent provenance never proves connector-free origin.
+  ConnectorProvenance connector_provenance = 13;
 }
 
 // SessionMessage is one message in a transcript — the persisted form of
@@ -2091,6 +2110,8 @@ message SessionMessage {
   PreparedToolCall prepared_tool_call = 9;
   // Trusted runner metadata: this call has not executed because of budget.
   bool budget_pending = 10;
+  // Trusted derivation metadata; absent provenance never proves connector-free origin.
+  ConnectorProvenance connector_provenance = 11;
 }
 
 // SessionToolCall mirrors the tool-call shape on the LLM wire.
@@ -2488,6 +2509,8 @@ message Continuation {
   repeated string bot_denied = 17;
   // Absent on legacy work; unknown audience must not grant private connector access.
   optional bool shared_conversation = 18;
+  // Trusted derivation metadata; absent provenance never proves connector-free origin.
+  ConnectorProvenance connector_provenance = 19;
 }
 
 // PromptRecord is one pending confirmation, in Raft rather than in a
@@ -2691,6 +2714,8 @@ message RunTurnRequest {
   string bot_id = 18;
   // Keeps the turn out of episodic memory.
   bool skip_episodic_ingest = 19;
+  // Trusted derivation metadata; absent provenance never proves connector-free origin.
+  ConnectorProvenance connector_provenance = 20;
 }
 
 message ResumeTurnRequest {
@@ -2714,6 +2739,8 @@ message RunTurnResponse {
   bool confirmation_grantable = 10;
   repeated string confirmation_labels = 11;
   string confirmation_reason = 12;
+  // Trusted derivation metadata; absent provenance never proves connector-free origin.
+  ConnectorProvenance connector_provenance = 13;
 }
 
 message ResumeTurnResponse {
@@ -2823,6 +2850,8 @@ message ConsoleGroups {
   repeated ConsoleGroup groups = 1;
 }
 message ConsoleInboxItem {
+  // Trusted derivation metadata retained by the bounded activity projection.
+  ConnectorProvenance connector_provenance = 103;
   string id = 1;
   string recipient = 2;
   string sender = 3;
@@ -3171,6 +3200,8 @@ message TaskApprovalRecord {
   TaskBudget budget_policy = 18;
   TaskBudget budget_limits = 19;
   TaskBudget budget_spent = 20;
+  // Trusted derivation metadata; absent provenance never proves connector-free origin.
+  ConnectorProvenance connector_provenance = 108;
 }
 message CreateTaskApprovalRequest {
   BotInboxItem inbox = 101;
@@ -3231,6 +3262,8 @@ message FinishTaskApprovalRequest {
   uint64 revision = 4;
   string claim_token = 5;
   string result = 6;
+  // Trusted derivation metadata; absent provenance never proves connector-free origin.
+  ConnectorProvenance connector_provenance = 107;
 }
 message CancelTaskApprovalRequest {
   string id = 1;

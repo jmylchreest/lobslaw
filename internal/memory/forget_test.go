@@ -100,6 +100,7 @@ func TestForgetByQueryAfterDreamMerge(t *testing.T) {
 				{Id: "derived", Event: "later recollection", SourceIds: []string{mergedID, "survivor"}},
 				{Id: "survivor", Event: "grocery list"},
 			} {
+				rec.ConnectorProvenance = lobslawv1.ConnectorProvenance_CONNECTOR_PROVENANCE_CLEAN
 				rec.Owner = "user:alice"
 				if _, err := Remember(ctx, svc.raft, nil, 0, rec); err != nil {
 					t.Fatal(err)
@@ -140,12 +141,14 @@ func TestForgetByQueryAfterDreamMerge(t *testing.T) {
 
 func mergeMemoryForForget(t *testing.T, svc *Service, pending bool) *lobslawv1.EpisodicRecord {
 	t.Helper()
+	activateProvenanceContract(t, svc, 7)
 	ctx := t.Context()
 	embedder := stubEmbedder{model: "stub"}
 	for _, rec := range []*lobslawv1.EpisodicRecord{
 		{Id: "a", Event: "visited the doctor"},
 		{Id: "b", Event: "attended an appointment"},
 	} {
+		rec.ConnectorProvenance = lobslawv1.ConnectorProvenance_CONNECTOR_PROVENANCE_CLEAN
 		rec.Owner = "user:alice"
 		rec.Retention = lobslawv1.Retention_RETENTION_LONG_TERM
 		if _, err := Remember(ctx, svc.raft, embedder, 0, rec); err != nil {

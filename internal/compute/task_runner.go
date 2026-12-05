@@ -76,6 +76,7 @@ func pauseTaskWithPolicy(ctx context.Context, backend TaskApprovalBackend, task 
 			op.Labels = append(op.Labels, string(l))
 		}
 	}
+	req.ConnectorProvenance = resp.ConnectorProvenance
 	wire := EncodeContinuation(&TaskContinuation{Request: req, Messages: resp.Messages})
 	// The response's counters are authoritative, including remote runners whose
 	// request budget object did not see the execution.
@@ -123,6 +124,7 @@ func (r *TaskRunner) Resume(ctx context.Context, q *pb.ClaimTaskApprovalRequest)
 		return nil, err
 	}
 	req := cont.Request
+	req.ConnectorProvenance = turn.CombineProvenance(req.ConnectorProvenance, task.ConnectorProvenance)
 	if task.Continuation.SharedConversation == nil {
 		req.SharedConversation = turn.RestoreSharedConversation(nil, task.PrivateReviewOrigin)
 	}

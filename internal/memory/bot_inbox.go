@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmylchreest/lobslaw/internal/bots"
-
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jmylchreest/lobslaw/internal/bots"
 	"github.com/jmylchreest/lobslaw/internal/ids"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -327,6 +327,7 @@ func (s *InboxService) Resolve(ctx context.Context, recipient, id string, outcom
 	}
 	next := proto.Clone(item).(*lobslawv1.BotInboxItem)
 	next.Result = truncate(outcome.Result, MaxInboxResult)
+	next.ConnectorProvenance = turn.CombineProvenance(item.ConnectorProvenance, outcome.ConnectorProvenance)
 	next.SessionId = outcome.SessionID
 	// What the turn actually did, beside what it says it did.
 	next.ToolsUsed = outcome.ToolsUsed
@@ -359,10 +360,11 @@ func (s *InboxService) Resolve(ctx context.Context, recipient, id string, outcom
 
 // InboxOutcome is what happened when an item was worked.
 type InboxOutcome struct {
-	ClaimRevision uint64
-	Claimer       string
-	Result        string
-	SessionID     string
+	ConnectorProvenance lobslawv1.ConnectorProvenance
+	ClaimRevision       uint64
+	Claimer             string
+	Result              string
+	SessionID           string
 	// ToolsUsed is the distinct tools the turn invoked. Recorded
 	// because Result is the bot's account of its work and this is the
 	// record of it — the two are not always the same, and only one of

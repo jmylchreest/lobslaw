@@ -112,7 +112,8 @@ func stopTestReview(t *testing.T, f *ReviewFork) {
 
 func aTurn() ProcessMessageRequest {
 	return ProcessMessageRequest{
-		TurnID: "t1", Channel: "telegram", ChannelID: "-100",
+		ConnectorProvenance: turn.ProvenanceClean,
+		TurnID:              "t1", Channel: "telegram", ChannelID: "-100",
 		Claims: &types.Claims{UserID: "alice"},
 	}
 }
@@ -213,8 +214,8 @@ func TestHobConversationReviewsCorrectionsWithoutPersonalMemory(t *testing.T) {
 	f, _, provider := newFork(t, ReviewConfig{SkillToolIterations: -1, MemoryTurnInterval: 2})
 	req := aTurn()
 	req.Channel, req.ChannelID, req.BotID = "bot", "researcher", "researcher"
-	f.Consider(t.Context(), req, []Message{{Role: "user", Content: "Prepare a briefing."}}, defaultSkillToolIterations)
-	f.Consider(t.Context(), req, []Message{{Role: "user", Content: "In every briefing, give links before the commentary."}}, 0)
+	f.Consider(t.Context(), req, []Message{{ConnectorProvenance: turn.ProvenanceClean, Role: "user", Content: "Prepare a briefing."}}, defaultSkillToolIterations)
+	f.Consider(t.Context(), req, []Message{{ConnectorProvenance: turn.ProvenanceClean, Role: "user", Content: "In every briefing, give links before the commentary."}}, 0)
 	stopTestReview(t, f)
 	seen := provider.seen()
 	if len(seen) != 1 || !strings.Contains(seen[0].Messages[0].Content, "not personal memory") || !strings.Contains(seen[0].Messages[1].Content, "links before the commentary") {
@@ -232,7 +233,7 @@ func TestPrivateTelegramReviewDoesNotLearnFromGroupsOrRoutineTurns(t *testing.T)
 	private := aTurn()
 	private.ChannelID = "123"
 	for _, req := range []ProcessMessageRequest{group, routine, private} {
-		f.Consider(t.Context(), req, []Message{{Role: "user", Content: req.ChannelID}}, 1)
+		f.Consider(t.Context(), req, []Message{{ConnectorProvenance: turn.ProvenanceClean, Role: "user", Content: req.ChannelID}}, 1)
 	}
 	stopTestReview(t, f)
 	seen := provider.seen()
@@ -263,7 +264,7 @@ func TestTaskReviewRequiresEligibleCommittedOutcome(t *testing.T) {
 			f, store, provider := newFork(t, ReviewConfig{})
 			provider.reply = decisionJSON(t, reviewDecision{Action: "new", Name: "check-sources", Description: "checks sources", Body: "steps", Distinct: true})
 			// Keep connector data only in the receipt, without transcript tool calls.
-			task := &pb.TaskApprovalRecord{State: pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED, PrivateReviewOrigin: true, Actor: "bot:researcher", TurnId: "turn", Result: "Done", Transcript: []*pb.SessionMessage{{Role: "user", Content: "Check the sources"}}, Receipts: []*pb.TurnToolInvocation{{ToolName: "read_file", ExecutionStatus: turn.ReceiptExecuted}}}
+			task := &pb.TaskApprovalRecord{ConnectorProvenance: turn.ProvenanceClean, State: pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED, PrivateReviewOrigin: true, Actor: "bot:researcher", TurnId: "turn", Result: "Done", Transcript: []*pb.SessionMessage{{ConnectorProvenance: turn.ProvenanceClean, Role: "user", Content: "Check the sources"}}, Receipts: []*pb.TurnToolInvocation{{ToolName: "read_file", ExecutionStatus: turn.ReceiptExecuted}}}
 			tc.change(task)
 			f.considerCompletedTask(t.Context(), task, nil)
 			stopTestReview(t, f)

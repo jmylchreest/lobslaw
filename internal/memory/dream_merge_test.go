@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
+
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -38,15 +40,16 @@ func seedPair(t *testing.T, s *Store, id, owner, text string, vec []float32, ts 
 		Visibility: lobslawv1.Visibility_VISIBILITY_PRIVATE,
 	})
 	v := &lobslawv1.VectorRecord{
-		Id:         "vec-" + id,
-		Embedding:  vec,
-		Text:       text,
-		Scope:      "episodic",
-		Retention:  lobslawv1.Retention_RETENTION_LONG_TERM,
-		SourceIds:  []string{id},
-		Owner:      owner,
-		Visibility: lobslawv1.Visibility_VISIBILITY_PRIVATE,
-		CreatedAt:  timestamppb.New(ts),
+		ConnectorProvenance: turn.ProvenanceClean,
+		Id:                  "vec-" + id,
+		Embedding:           vec,
+		Text:                text,
+		Scope:               "episodic",
+		Retention:           lobslawv1.Retention_RETENTION_LONG_TERM,
+		SourceIds:           []string{id},
+		Owner:               owner,
+		Visibility:          lobslawv1.Visibility_VISIBILITY_PRIVATE,
+		CreatedAt:           timestamppb.New(ts),
 	}
 	raw, err := proto.Marshal(v)
 	if err != nil {

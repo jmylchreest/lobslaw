@@ -9,6 +9,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 // Compaction defaults.
@@ -48,11 +49,11 @@ type SessionSummaryStore interface {
 	// Pending reports what is eligible for compaction: the existing
 	// summary, the sequence it covers through, and the highest
 	// sequence currently stored.
-	Pending(ctx context.Context, ref turn.SessionKey) (summary string, throughSeq, nextSeq uint64, err error)
+	Pending(ctx context.Context, ref turn.SessionKey) (summary string, provenance pb.ConnectorProvenance, throughSeq, nextSeq uint64, err error)
 	// Range returns messages in (afterSeq, throughSeq].
 	Range(ctx context.Context, ref turn.SessionKey, afterSeq, throughSeq uint64) ([]Message, error)
 	// PutSummary stores a compaction result.
-	PutSummary(ctx context.Context, ref turn.SessionKey, summary string, throughSeq uint64) error
+	PutSummary(ctx context.Context, ref turn.SessionKey, summary string, throughSeq uint64, provenance pb.ConnectorProvenance) error
 	// Title reports the session's current label, and PutTitle sets
 	// it. Titles are derived from the summary, so they ride along
 	// with compaction rather than needing their own trigger.
@@ -131,7 +132,7 @@ func (c *Compactor) MaybeCompact(ctx context.Context, key turn.SessionKey) (bool
 	if c == nil {
 		return false, nil
 	}
-	prior, through, next, err := c.store.Pending(ctx, key)
+	prior, provenance, through, next, err := c.store.Pending(ctx, key)
 	if err != nil {
 		return false, fmt.Errorf("compact: read pending: %w", err)
 	}
@@ -190,7 +191,9 @@ func (c *Compactor) MaybeCompact(ctx context.Context, key turn.SessionKey) (bool
 			"finding", f.String())
 	}
 
-	if err := c.store.PutSummary(ctx, key, summary, boundary); err != nil {
+	// Folded tool calls may no longer be retained, so the summary must carry their marker.
+	provenance = turn.CombineProvenance(provenance, turn.MessagesProvenance(msgs))
+	if err := c.store.PutSummary(ctx, key, summary, boundary, provenance); err != nil {
 		return false, fmt.Errorf("compact: store summary: %w", err)
 	}
 	c.log.Info("session compacted",
