@@ -50,6 +50,7 @@ func requestFromTurn(req turn.Request) (ProcessMessageRequest, error) {
 		Channel:             req.Channel,
 		ChannelID:           req.ChannelID,
 		SharedConversation:  req.SharedConversation,
+		ConnectorProvenance: req.ConnectorProvenance,
 		Hint:                Hint(req.Hint),
 		UserTimezone:        req.UserTimezone,
 		SystemPrompt:        req.SystemPrompt,
@@ -74,6 +75,7 @@ func responseToTurn(resp *ProcessMessageResponse) *turn.Response {
 	}
 	return &turn.Response{
 		Reply:                 resp.Reply,
+		ConnectorProvenance:   resp.ConnectorProvenance,
 		ToolCalls:             calls,
 		Attachments:           resp.Attachments,
 		Messages:              resp.Messages,

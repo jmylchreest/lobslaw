@@ -23,24 +23,25 @@ type BotView struct {
 }
 
 type InboxItemView struct {
-	Revision        uint64   `json:"revision"`
-	TruncatedFields []string `json:"truncated_fields,omitempty"`
-	DetailPath      string   `json:"detail_path,omitempty"`
-	TaskID          string   `json:"task_id,omitempty"`
-	OriginTurnID    string   `json:"origin_turn_id,omitempty"`
-	ID              string   `json:"id"`
-	Recipient       string   `json:"recipient"`
-	Sender          string   `json:"sender"`
-	Kind            string   `json:"kind"`
-	Subject         string   `json:"subject"`
-	Body            string   `json:"body,omitempty"`
-	Priority        int32    `json:"priority"`
-	Status          string   `json:"status"`
-	Result          string   `json:"result,omitempty"`
-	Error           string   `json:"error,omitempty"`
-	Attempts        int32    `json:"attempts"`
-	CorrelationID   string   `json:"correlation_id,omitempty"`
-	SessionID       string   `json:"session_id,omitempty"`
+	ConnectorProvenance lobslawv1.ConnectorProvenance `json:"connector_provenance,omitempty"`
+	Revision            uint64                        `json:"revision"`
+	TruncatedFields     []string                      `json:"truncated_fields,omitempty"`
+	DetailPath          string                        `json:"detail_path,omitempty"`
+	TaskID              string                        `json:"task_id,omitempty"`
+	OriginTurnID        string                        `json:"origin_turn_id,omitempty"`
+	ID                  string                        `json:"id"`
+	Recipient           string                        `json:"recipient"`
+	Sender              string                        `json:"sender"`
+	Kind                string                        `json:"kind"`
+	Subject             string                        `json:"subject"`
+	Body                string                        `json:"body,omitempty"`
+	Priority            int32                         `json:"priority"`
+	Status              string                        `json:"status"`
+	Result              string                        `json:"result,omitempty"`
+	Error               string                        `json:"error,omitempty"`
+	Attempts            int32                         `json:"attempts"`
+	CorrelationID       string                        `json:"correlation_id,omitempty"`
+	SessionID           string                        `json:"session_id,omitempty"`
 	// Who asked for this, as against who put it in the queue.
 	RequestedBy string `json:"requested_by,omitempty"`
 	// What the turn actually did, as against what its result claims.
@@ -87,25 +88,26 @@ func BotViewOf(rec *lobslawv1.BotRecord) BotView {
 
 func InboxViewOf(item *lobslawv1.BotInboxItem, withBody bool) InboxItemView {
 	out := InboxItemView{
-		Revision:      item.GetRevision(),
-		TaskID:        item.GetTaskId(),
-		OriginTurnID:  item.GetOriginTurnId(),
-		ID:            item.GetId(),
-		Recipient:     item.GetRecipient(),
-		Sender:        item.GetSender(),
-		Kind:          bots.InboxKindName(item.GetKind()),
-		Subject:       item.GetSubject(),
-		Priority:      item.GetPriority(),
-		Status:        bots.InboxStatusName(item.GetStatus()),
-		Result:        item.GetResult(),
-		Error:         item.GetError(),
-		Attempts:      item.GetAttempts(),
-		CorrelationID: item.GetCorrelationId(),
-		SessionID:     item.GetSessionId(),
-		RequestedBy:   item.GetRequestedBy(),
-		ToolsUsed:     item.GetToolsUsed(),
-		TokensUsed:    item.GetTokensUsed(),
-		CostUSD:       item.GetCostUsd(),
+		ConnectorProvenance: item.ConnectorProvenance,
+		Revision:            item.GetRevision(),
+		TaskID:              item.GetTaskId(),
+		OriginTurnID:        item.GetOriginTurnId(),
+		ID:                  item.GetId(),
+		Recipient:           item.GetRecipient(),
+		Sender:              item.GetSender(),
+		Kind:                bots.InboxKindName(item.GetKind()),
+		Subject:             item.GetSubject(),
+		Priority:            item.GetPriority(),
+		Status:              bots.InboxStatusName(item.GetStatus()),
+		Result:              item.GetResult(),
+		Error:               item.GetError(),
+		Attempts:            item.GetAttempts(),
+		CorrelationID:       item.GetCorrelationId(),
+		SessionID:           item.GetSessionId(),
+		RequestedBy:         item.GetRequestedBy(),
+		ToolsUsed:           item.GetToolsUsed(),
+		TokensUsed:          item.GetTokensUsed(),
+		CostUSD:             item.GetCostUsd(),
 	}
 	if withBody {
 		out.Body = item.GetBody()

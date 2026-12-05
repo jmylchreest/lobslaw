@@ -63,7 +63,7 @@ func (s *Service) PostInbox(ctx context.Context, claims *types.Claims, botID str
 	if !ok {
 		return InboxItemView{}, fmt.Errorf("%w: unknown kind %s", ErrInvalid, strconv.Quote(body.Kind))
 	}
-	item, err := s.cfg.Inbox.Post(ctx, &lobslawv1.BotInboxItem{Recipient: botID, Sender: "operator", RequestedBy: Principal(claims.UserID), TaskClaims: turn.ClaimsToProto(claims), Kind: kind, Subject: body.Subject, Body: body.Body, Priority: body.Priority})
+	item, err := s.cfg.Inbox.Post(ctx, &lobslawv1.BotInboxItem{ConnectorProvenance: turn.ProvenanceClean, Recipient: botID, Sender: "operator", RequestedBy: Principal(claims.UserID), TaskClaims: turn.ClaimsToProto(claims), Kind: kind, Subject: body.Subject, Body: body.Body, Priority: body.Priority})
 	if err != nil {
 		return InboxItemView{}, err
 	}
@@ -163,7 +163,8 @@ func collectActivity(out []InboxItemView, items []*lobslawv1.ConsoleInboxItem, l
 
 func inboxSummaryToJSON(item *lobslawv1.ConsoleInboxItem) InboxItemView {
 	return InboxItemView{
-		ID: item.GetId(), Recipient: item.GetRecipient(), Sender: item.GetSender(),
+		ConnectorProvenance: item.ConnectorProvenance,
+		ID:                  item.GetId(), Recipient: item.GetRecipient(), Sender: item.GetSender(),
 		Kind: item.GetKind(), Subject: item.GetSubject(), Priority: item.GetPriority(),
 		Status: item.GetStatus(), Result: item.GetResult(), Error: item.GetError(),
 		Attempts: item.GetAttempts(), CorrelationID: item.GetCorrelationId(),

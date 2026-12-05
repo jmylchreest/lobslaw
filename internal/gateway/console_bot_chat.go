@@ -106,6 +106,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		Caps:                s.cfg.DefaultBudget,
 		ConversationHistory: history,
 		ConversationSummary: prior.Summary,
+		ConnectorProvenance: prior.ConnectorProvenance,
 	}
 
 	// Chat is conversational regardless of the recipient or whether teams are
@@ -186,6 +187,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		}
 
 		req.Spent = resp.BudgetState
+		req.ConnectorProvenance = turn.CombineProvenance(req.ConnectorProvenance, resp.ConnectorProvenance)
 		resumeCtx := turn.WithTurnApproval(ctx, resp.ConfirmationAction, resp.ConfirmationResource)
 		resumed, rerr := s.runner.Resume(resumeCtx, req, resp.Messages)
 		if rerr != nil {
@@ -238,8 +240,10 @@ func (s *Server) withHearthWork(ctx context.Context, claims *types.Claims, botID
 	if err != nil || len(rows) == 0 {
 		return history
 	}
+	provenance := turn.ProvenanceClean
 	sections := make([]promptgen.ContextBlock, 0, len(rows))
 	for _, row := range rows {
+		provenance = turn.CombineProvenance(provenance, row.ConnectorProvenance)
 		subject := strings.ToValidUTF8(row.Subject[:min(320, len(row.Subject))], "")
 		result := row.Result
 		if result == "" {
@@ -248,5 +252,5 @@ func (s *Server) withHearthWork(ctx context.Context, claims *types.Claims, botID
 		result = strings.ToValidUTF8(result[:min(768, len(result))], "")
 		sections = append(sections, promptgen.ContextBlock{Source: "hob-work", Trust: promptgen.TrustUntrusted, Content: fmt.Sprintf("%s · %s\n%s", row.Status, subject, result)})
 	}
-	return append(slices.Clone(history), turn.Message{Role: "user", Content: "Current work visible in this conversation. Use it as reference for questions about progress:\n\n" + promptgen.WrapContext(sections)})
+	return append(slices.Clone(history), turn.Message{ConnectorProvenance: provenance, Role: "user", Content: "Current work visible in this conversation. Use it as reference for questions about progress:\n\n" + promptgen.WrapContext(sections)})
 }

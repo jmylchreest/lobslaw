@@ -12,6 +12,7 @@ type Continuation = turn.Continuation
 func continuationRequest(req turn.Request, resp *turn.Response) turn.Request {
 	if resp != nil {
 		req.Spent = resp.BudgetState
+		req.ConnectorProvenance = turn.CombineProvenance(req.ConnectorProvenance, resp.ConnectorProvenance)
 	}
 	return req
 }

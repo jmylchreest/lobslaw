@@ -173,7 +173,7 @@ func newScheduleCreateHandler(raft memoryRaftApplier) compute.BuiltinFunc {
 
 		id := ids.New()
 		task := &lobslawv1.ScheduledTaskRecord{
-			Id:                 id,
+			ConnectorProvenance: turn.ProvenanceFrom(ctx), Id: id,
 			Name:               name,
 			Schedule:           cron,
 			HandlerRef:         ScheduleHandlerRef,

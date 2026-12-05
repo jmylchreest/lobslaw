@@ -105,6 +105,21 @@ proves an authenticated private origin; an explicit shared field still wins.
 Terminal reply items retain the originating audience. New audience fields require
 active data contract 6; older contracts refuse these writes.
 
+### Connector provenance across handoffs
+
+Audience and provenance answer different questions. A private child may read a
+connector, but `ask_bot` marks the asking turn derived before returning that
+answer. `tell_bot`, `inbox_post`, `task_create`, journals and inbox outcomes carry
+the trusted marker; the worker restores it and combines any additional connector
+use. Task admission, approval checkpoints, resumed legs, completed evidence and
+bounded activity projections retain it. Bot-chat work context combines every
+included row before the next agent turn. Missing provenance is unknown, including
+responses from an older peer; those results retain the legacy tool-name rules.
+
+The marker is not a tool parameter or parsed message convention. Contract 7
+admits the persisted fields; earlier contracts omit them before proposal while
+unknown provenance retains the legacy learning rules.
+
 ### Activity timeline reads
 
 `GET /v1/activity` lists the caller's owned bots from the roster and calls

@@ -216,13 +216,17 @@ func (a *Agent) considerChatReview(ctx context.Context, req ProcessMessageReques
 	if id, ok := turn.IdentityFrom(ctx); ok {
 		req.Principal = id.Principal
 	}
+	req.ConnectorProvenance = turn.ProvenanceFrom(ctx)
+	for i := max(0, resp.TurnStartIndex); i < len(resp.Messages); i++ {
+		resp.Messages[i].ConnectorProvenance = req.ConnectorProvenance
+	}
 	a.cfg.Review.Consider(ctx, req, resp.Messages, successfulToolCalls(resp.ToolCalls))
 }
 
 // Consider starts a best-effort review of an ordinary conversation.
 // Durable jobs enter via considerCompletedTask instead.
 func (f *ReviewFork) Consider(ctx context.Context, req ProcessMessageRequest, messages []Message, toolCalls int) {
-	if f == nil || containsConnectorData(messages) {
+	if f == nil || req.ConnectorProvenance == turn.ProvenanceDerived || turn.MessagesProvenance(messages) == turn.ProvenanceDerived || containsConnectorData(messages) {
 		return
 	}
 	f.enqueue(ctx, chatReviewSource(req), messages, f.shouldReview(req, toolCalls))
@@ -242,9 +246,9 @@ func successfulToolCalls(calls []ToolInvocation) int {
 // by a worker reconciling or re-reading a terminal task. The record contains
 // the task-only transcript and receipts for every leg, including pre-pause work.
 func (f *ReviewFork) considerCompletedTask(ctx context.Context, task *pb.TaskApprovalRecord, fullTranscript []Message) {
-	if f == nil || f.skillThreshold() == 0 || !task.GetPrivateReviewOrigin() || task.GetState() != pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED ||
+	if f == nil || task.GetConnectorProvenance() == turn.ProvenanceDerived || f.skillThreshold() == 0 || !task.GetPrivateReviewOrigin() || task.GetState() != pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED ||
 		task.GetActor() == "" || task.GetTurnId() == "" || strings.TrimSpace(task.GetResult()) == "" ||
-		len(task.GetTranscript()) == 0 || containsConnectorData(fullTranscript) {
+		len(task.GetTranscript()) == 0 || turn.MessagesProvenance(fullTranscript) == turn.ProvenanceDerived || containsConnectorData(fullTranscript) {
 		return
 	}
 	if id, ok := turn.IdentityFrom(ctx); ok && id.Shared {
@@ -255,7 +259,7 @@ func (f *ReviewFork) considerCompletedTask(ctx context.Context, task *pb.TaskApp
 	// can still demonstrate a reusable procedure (e.g. editing a report).
 	succeeded := false
 	for _, receipt := range task.Receipts {
-		if receipt.GetExecutionStatus() == turn.ReceiptUnknown || connectorTool(receipt.GetToolName()) {
+		if receipt.GetExecutionStatus() == turn.ReceiptUnknown || turn.ConnectorTool(receipt.GetToolName()) {
 			return
 		}
 		succeeded = succeeded || (receipt.GetExecutionStatus() == turn.ReceiptExecuted && receipt.GetError() == "" && receipt.GetExitCode() == 0)
@@ -267,7 +271,7 @@ func (f *ReviewFork) considerCompletedTask(ctx context.Context, task *pb.TaskApp
 	for _, m := range task.Transcript {
 		messages = append(messages, turn.MessageFromProto(m))
 	}
-	if containsConnectorData(messages) {
+	if turn.MessagesProvenance(messages) == turn.ProvenanceDerived || containsConnectorData(messages) {
 		return
 	}
 	// The reply saved by the durable runner may include a final refinement
@@ -275,7 +279,7 @@ func (f *ReviewFork) considerCompletedTask(ctx context.Context, task *pb.TaskApp
 	if last := &messages[len(messages)-1]; last.Role == "assistant" && len(last.ToolCalls) == 0 {
 		last.Content = task.Result
 	} else {
-		messages = append(messages, Message{Role: "assistant", Content: task.Result})
+		messages = append(messages, Message{ConnectorProvenance: task.ConnectorProvenance, Role: "assistant", Content: task.Result})
 	}
 	f.enqueue(ctx, reviewSource{owner: task.Actor, turnID: task.TurnId, sessionID: task.SessionId}, messages, reviewAxes{completedJob: true})
 }
@@ -325,7 +329,7 @@ func (f *ReviewFork) enqueue(ctx context.Context, source reviewSource, messages 
 }
 
 func (f *ReviewFork) run(ctx context.Context, source reviewSource, messages []Message, axes reviewAxes) error {
-	if containsConnectorData(messages) {
+	if turn.MessagesProvenance(messages) == turn.ProvenanceDerived || containsConnectorData(messages) {
 		return nil
 	}
 	existing, err := f.cfg.Store.Existing(ArtefactSkill, source.owner)
@@ -501,19 +505,14 @@ func parseReviewDecision(content string) (*reviewDecision, error) {
 
 // Connector results are private data and may also carry hostile instructions.
 // Do not send a transcript containing these calls to the self-learning fork.
-// This guards identifiable tool data, not arbitrary later user paraphrases.
+// Trusted derivation metadata also guards results whose original calls have aged out.
 func containsConnectorData(messages []Message) bool {
 	for _, m := range messages {
 		for _, call := range m.ToolCalls {
-			if connectorTool(call.Name) {
+			if turn.ConnectorTool(call.Name) {
 				return true
 			}
 		}
 	}
 	return false
-}
-
-// connectorTool reports whether a tool returns private connector data.
-func connectorTool(name string) bool {
-	return strings.HasPrefix(name, "calendar_") || strings.HasPrefix(name, "github_")
 }

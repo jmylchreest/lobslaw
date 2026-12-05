@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/jmylchreest/lobslaw/internal/ids"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -39,6 +40,7 @@ func fixedNow() time.Time {
 
 // seedEpisodic inserts an EpisodicRecord into the store.
 func seedEpisodic(t *testing.T, s *Store, rec *lobslawv1.EpisodicRecord) {
+	rec.ConnectorProvenance = turn.ProvenanceClean
 	t.Helper()
 	raw, err := proto.Marshal(rec)
 	if err != nil {
@@ -144,13 +146,14 @@ func TestDreamSelectTopN(t *testing.T) {
 func TestDreamPrunePreservesLongTerm(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)
+	activateProvenanceContract(t, svc, 7)
 	ctx := context.Background()
 
 	old := fixedNow().Add(-90 * 24 * time.Hour) // very low recency decay
 
 	// Below-threshold episodic with default retention (should be pruned).
 	_, err := svc.EpisodicAdd(ctx, &lobslawv1.EpisodicAddRequest{
-		Record: &lobslawv1.EpisodicRecord{
+		Record: &lobslawv1.EpisodicRecord{ConnectorProvenance: turn.ProvenanceClean,
 			Owner:      "user:test",
 			Id:         "prune-me",
 			Event:      "old grocery list",
@@ -165,7 +168,7 @@ func TestDreamPrunePreservesLongTerm(t *testing.T) {
 
 	// Below-threshold LONG-TERM retention (must survive).
 	_, err = svc.EpisodicAdd(ctx, &lobslawv1.EpisodicAddRequest{
-		Record: &lobslawv1.EpisodicRecord{
+		Record: &lobslawv1.EpisodicRecord{ConnectorProvenance: turn.ProvenanceClean,
 			Owner:      "user:test",
 			Id:         "keep-me",
 			Event:      "user's wedding anniversary",
@@ -205,13 +208,14 @@ func TestDreamPrunePreservesLongTerm(t *testing.T) {
 func TestDreamRunWithSummarizer(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)
+	activateProvenanceContract(t, svc, 7)
 	ctx := context.Background()
 	now := fixedNow()
 
 	// Two high-score episodics.
 	for _, rec := range []*lobslawv1.EpisodicRecord{
-		{Owner: "user:test", Id: "e-1", Event: "met alice", Importance: 9, Timestamp: timestamppb.New(now)},
-		{Owner: "user:test", Id: "e-2", Event: "met bob", Importance: 8, Timestamp: timestamppb.New(now)},
+		{ConnectorProvenance: turn.ProvenanceClean, Owner: "user:test", Id: "e-1", Event: "met alice", Importance: 9, Timestamp: timestamppb.New(now)},
+		{ConnectorProvenance: turn.ProvenanceClean, Owner: "user:test", Id: "e-2", Event: "met bob", Importance: 8, Timestamp: timestamppb.New(now)},
 	} {
 		if _, err := svc.EpisodicAdd(ctx, &lobslawv1.EpisodicAddRequest{Record: rec}); err != nil {
 			t.Fatal(err)
@@ -266,15 +270,16 @@ func TestDreamRunWithSummarizer(t *testing.T) {
 func TestDreamConsolidationInheritsHighestRetention(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)
+	activateProvenanceContract(t, svc, 7)
 	ctx := context.Background()
 	now := fixedNow()
 
 	// Mix of retentions: one long-term, two episodic. Consolidation
 	// should inherit long-term (the highest).
 	for _, rec := range []*lobslawv1.EpisodicRecord{
-		{Owner: "user:test", Id: "e-1", Event: "routine A", Importance: 9, Timestamp: timestamppb.New(now), Retention: lobslawv1.Retention_RETENTION_EPISODIC},
-		{Owner: "user:test", Id: "e-2", Event: "anniversary", Importance: 9, Timestamp: timestamppb.New(now), Retention: lobslawv1.Retention_RETENTION_LONG_TERM},
-		{Owner: "user:test", Id: "e-3", Event: "routine B", Importance: 9, Timestamp: timestamppb.New(now), Retention: lobslawv1.Retention_RETENTION_EPISODIC},
+		{ConnectorProvenance: turn.ProvenanceClean, Owner: "user:test", Id: "e-1", Event: "routine A", Importance: 9, Timestamp: timestamppb.New(now), Retention: lobslawv1.Retention_RETENTION_EPISODIC},
+		{ConnectorProvenance: turn.ProvenanceClean, Owner: "user:test", Id: "e-2", Event: "anniversary", Importance: 9, Timestamp: timestamppb.New(now), Retention: lobslawv1.Retention_RETENTION_LONG_TERM},
+		{ConnectorProvenance: turn.ProvenanceClean, Owner: "user:test", Id: "e-3", Event: "routine B", Importance: 9, Timestamp: timestamppb.New(now), Retention: lobslawv1.Retention_RETENTION_EPISODIC},
 	} {
 		if _, err := svc.EpisodicAdd(ctx, &lobslawv1.EpisodicAddRequest{Record: rec}); err != nil {
 			t.Fatal(err)
@@ -334,10 +339,11 @@ func TestHighestRetention(t *testing.T) {
 func TestDreamRunWithoutSummarizerSkipsConsolidation(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)
+	activateProvenanceContract(t, svc, 7)
 	ctx := context.Background()
 
 	_, err := svc.EpisodicAdd(ctx, &lobslawv1.EpisodicAddRequest{
-		Record: &lobslawv1.EpisodicRecord{
+		Record: &lobslawv1.EpisodicRecord{ConnectorProvenance: turn.ProvenanceClean,
 			Owner: "user:test",
 			Id:    "e-1", Event: "hello", Importance: 9,
 			Timestamp: timestamppb.New(fixedNow()),
@@ -363,6 +369,7 @@ func TestDreamRunWithoutSummarizerSkipsConsolidation(t *testing.T) {
 func TestServiceDreamViaGRPC(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)
+	activateProvenanceContract(t, svc, 7)
 	ctx := context.Background()
 
 	// Wire a stub summarizer.
@@ -372,7 +379,7 @@ func TestServiceDreamViaGRPC(t *testing.T) {
 
 	// Seed one candidate.
 	_, err := svc.EpisodicAdd(ctx, &lobslawv1.EpisodicAddRequest{
-		Record: &lobslawv1.EpisodicRecord{
+		Record: &lobslawv1.EpisodicRecord{ConnectorProvenance: turn.ProvenanceClean,
 			Owner: "user:test",
 			Id:    "e-1", Event: "interesting event", Importance: 9,
 			Timestamp: timestamppb.New(fixedNow()),
@@ -411,6 +418,7 @@ func TestServiceDreamUnimplementedWithoutRaft(t *testing.T) {
 // commitments bucket so digest tests don't have to plumb through
 // the scheduler.
 func seedCommitment(t *testing.T, s *Store, c *lobslawv1.AgentCommitment) {
+	c.ConnectorProvenance = turn.ProvenanceClean
 	t.Helper()
 	raw, err := proto.Marshal(c)
 	if err != nil {
@@ -424,6 +432,7 @@ func seedCommitment(t *testing.T, s *Store, c *lobslawv1.AgentCommitment) {
 func TestDreamDigestRollsUpFiredCommitments(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)
+	activateProvenanceContract(t, svc, 7)
 	ctx := context.Background()
 	now := fixedNow()
 
@@ -513,6 +522,7 @@ func TestDreamDigestRollsUpFiredCommitments(t *testing.T) {
 func TestDreamDigestRespectsGraceWindow(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)
+	activateProvenanceContract(t, svc, 7)
 	ctx := context.Background()
 	now := fixedNow()
 
@@ -617,6 +627,7 @@ func TestCandidatesAreGroupedByOwnerBeforeSummarising(t *testing.T) {
 func TestCommitmentDigestsAreNotSharedBetweenPeople(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)
+	activateProvenanceContract(t, svc, 7)
 	d := NewDreamRunner(svc.raft, svc.store, nil, DreamConfig{Now: time.Now}, nil)
 	store := svc.store
 
@@ -686,6 +697,7 @@ func TestCommitmentDigestsAreNotSharedBetweenPeople(t *testing.T) {
 func TestABusyPersonCannotCrowdOutAQuietOne(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)
+	activateProvenanceContract(t, svc, 7)
 	now := time.Now()
 
 	// Alice has been talking all day; Bob said one thing, and older.
@@ -807,6 +819,7 @@ func putEpisodicOwned(t *testing.T, svc *Service, id, owner string, at time.Time
 func TestDreamConsolidationPreservesSameTimestampAttempts(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)
+	activateProvenanceContract(t, svc, 7)
 	now := fixedNow()
 	sum := &stubSummarizer{}
 	d := NewDreamRunner(svc.raft, svc.store, sum, DreamConfig{}, nil)

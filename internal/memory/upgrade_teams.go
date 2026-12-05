@@ -20,15 +20,19 @@ const (
 
 // contractFeatures names what each contract admits, for refusals.
 var contractFeatures = map[uint32]string{
-	contractTeams:        "task/bot execution metadata",
-	contractWatchState:   "watch state",
-	contractBotCapacity:  "bot group capacity",
-	contractWorkAudience: "work audience",
+	contractTeams:               "task/bot execution metadata",
+	contractWatchState:          "watch state",
+	contractBotCapacity:         "bot group capacity",
+	contractWorkAudience:        "work audience",
+	contractConnectorProvenance: "connector provenance",
 }
 
 // fieldContract is the contract that introduced a field. These change
 // behaviour, not presentation: an older runner would silently ignore them.
 func fieldContract(field protoreflect.FieldDescriptor) uint32 {
+	if field.Name() == "connector_provenance" {
+		return contractConnectorProvenance
+	}
 	number := field.Number()
 	switch field.ContainingMessage().Name() {
 	case "LogEntry":

@@ -163,8 +163,9 @@ func NewContextEngine(cfg ContextEngineConfig) *ContextEngine {
 // RecallIDs carries the episodic record ids so callers can cite or
 // track retrieval rate without re-scanning.
 type ContextAssembly struct {
-	Blocks    []promptgen.ContextBlock
-	RecallIDs []string
+	ConnectorProvenance lobslawv1.ConnectorProvenance
+	Blocks              []promptgen.ContextBlock
+	RecallIDs           []string
 }
 
 // Rendered returns the recall blocks as one wrapped string, or empty
@@ -251,6 +252,7 @@ func (e *ContextEngine) assemble(entries []recallEntry, strategy string) Context
 	ids := make([]string, 0, len(entries))
 	blocks := make([]promptgen.ContextBlock, 0, len(entries))
 	spent := 0
+	provenance := turn.ProvenanceClean
 	for _, entry := range entries {
 		content := truncateContext(entry.rec.Context, recallContextMaxBytes)
 		// score and when ride on Source, which WrapContext already
@@ -310,6 +312,10 @@ func (e *ContextEngine) assemble(entries []recallEntry, strategy string) Context
 		if len(blocks) > 0 && spent+cost > e.maxRecallTokens {
 			break
 		}
+		provenance = turn.CombineProvenance(provenance, entry.rec.ConnectorProvenance)
+		if entry.dispute != nil {
+			provenance = turn.CombineProvenance(provenance, entry.dispute.provenance)
+		}
 		spent += cost
 		ids = append(ids, entry.rec.Id)
 		blocks = append(blocks, promptgen.ContextBlock{
@@ -320,7 +326,7 @@ func (e *ContextEngine) assemble(entries []recallEntry, strategy string) Context
 		})
 	}
 
-	return ContextAssembly{Blocks: blocks, RecallIDs: ids}
+	return ContextAssembly{ConnectorProvenance: provenance, Blocks: blocks, RecallIDs: ids}
 }
 
 // minLexicalTerms is how many scoring terms a message must have before
@@ -381,7 +387,8 @@ type recallEntry struct {
 // tag and nothing read it, which had the same effect for a different
 // reason.
 type disputeNote struct {
-	verdict string
+	provenance lobslawv1.ConnectorProvenance
+	verdict    string
 	// counterpart is the competing memory's text, already truncated.
 	counterpart string
 	// when is the counterpart's timestamp, so "which of these is
@@ -424,6 +431,7 @@ func (e *ContextEngine) annotateDisputes(audience memory.Audience, entries []rec
 				text = epi.Event
 			}
 			note := &disputeNote{
+				provenance:  epi.ConnectorProvenance,
 				verdict:     v.GetVerdict(),
 				counterpart: truncateContext(text, recallDisputeMaxBytes),
 			}

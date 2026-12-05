@@ -8,21 +8,24 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
+
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 func testSessionService(t *testing.T, maxMessages int) *SessionService {
 	t.Helper()
 	svc := newTestServiceStack(t)
+	activateProvenanceContract(t, svc, 7)
 	return NewSessionService(svc.raft, svc.store, SessionConfig{MaxMessages: maxMessages})
 }
 
 func userMsg(text string) TranscriptMessage {
-	return TranscriptMessage{Role: "user", Content: text}
+	return TranscriptMessage{ConnectorProvenance: turn.ProvenanceClean, Role: "user", Content: text}
 }
 
 func assistantMsg(text string) TranscriptMessage {
-	return TranscriptMessage{Role: "assistant", Content: text}
+	return TranscriptMessage{ConnectorProvenance: turn.ProvenanceClean, Role: "assistant", Content: text}
 }
 
 func TestSessionAppendLoadRoundTrip(t *testing.T) {
@@ -401,7 +404,7 @@ func TestSessionSummaryRoundTrip(t *testing.T) {
 			t.Fatalf("Append %d: %v", i, err)
 		}
 	}
-	if err := s.PutSummary(ctx, ref, "the user counted to five", 4); err != nil {
+	if err := s.PutSummary(ctx, ref, "the user counted to five", 4, turn.ProvenanceClean); err != nil {
 		t.Fatalf("PutSummary: %v", err)
 	}
 
@@ -438,10 +441,10 @@ func TestSessionSummaryNeverGoesBackwards(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.PutSummary(ctx, ref, "newer", 8); err != nil {
+	if err := s.PutSummary(ctx, ref, "newer", 8, turn.ProvenanceClean); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PutSummary(ctx, ref, "stale", 3); err != nil {
+	if err := s.PutSummary(ctx, ref, "stale", 3, turn.ProvenanceClean); err != nil {
 		t.Fatalf("stale write should be ignored, not error: %v", err)
 	}
 	tr, err := s.LoadTranscript(ctx, ref)
@@ -463,7 +466,7 @@ func TestSessionAppendPreservesSummary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.PutSummary(ctx, ref, "keep me", 3); err != nil {
+	if err := s.PutSummary(ctx, ref, "keep me", 3, turn.ProvenanceClean); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Append(ctx, ref, "t2", []TranscriptMessage{userMsg("after")}); err != nil {
@@ -650,7 +653,7 @@ func TestPutTitlePreservesSummary(t *testing.T) {
 	for range 6 {
 		seedSession(t, s, ref, "x")
 	}
-	if err := s.PutSummary(ctx, ref, "the summary", 3); err != nil {
+	if err := s.PutSummary(ctx, ref, "the summary", 3, turn.ProvenanceClean); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.PutTitle(ctx, ref, "the title"); err != nil {

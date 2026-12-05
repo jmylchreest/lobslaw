@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
@@ -46,7 +47,7 @@ func TestEpisodicIngestCapturesRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = ing.IngestTurn(context.Background(), EpisodicTurn{
+	err = ing.IngestTurn(context.Background(), EpisodicTurn{ConnectorProvenance: turn.ProvenanceClean,
 		Owner:       "user:alice",
 		Channel:     "telegram",
 		ChatID:      "123",
@@ -96,7 +97,7 @@ func TestEpisodicIngestLongEventTruncates(t *testing.T) {
 	for range 500 {
 		long.WriteString("x")
 	}
-	_ = ing.IngestTurn(context.Background(), EpisodicTurn{
+	_ = ing.IngestTurn(context.Background(), EpisodicTurn{ConnectorProvenance: turn.ProvenanceClean,
 		Owner:       "user:alice",
 		UserMessage: long.String(),
 		AssistReply: "ok",
@@ -113,7 +114,7 @@ func TestEpisodicIngestSurfacesRaftError(t *testing.T) {
 	t.Parallel()
 	applier := &fakeApplier{err: errors.New("no quorum")}
 	ing, _ := NewEpisodicIngester(applier, 0, nil)
-	err := ing.IngestTurn(context.Background(), EpisodicTurn{
+	err := ing.IngestTurn(context.Background(), EpisodicTurn{ConnectorProvenance: turn.ProvenanceClean,
 		Owner:       "user:alice",
 		UserMessage: "x",
 		AssistReply: "y",
@@ -182,7 +183,7 @@ func TestEpisodicIngestRecordsToolProvenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = ing.IngestTurn(context.Background(), EpisodicTurn{
+	err = ing.IngestTurn(context.Background(), EpisodicTurn{ConnectorProvenance: turn.ProvenanceClean,
 		Owner:       "user:alice",
 		Channel:     "telegram",
 		UserMessage: "put galaxy chocolate on the list",
@@ -212,7 +213,7 @@ func TestEpisodicIngestLeavesProvenanceEmptyWithoutTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ing.IngestTurn(context.Background(), EpisodicTurn{
+	if err := ing.IngestTurn(context.Background(), EpisodicTurn{ConnectorProvenance: turn.ProvenanceClean,
 		Owner:       "user:alice",
 		UserMessage: "what do you think about the plan",
 		AssistReply: "it looks reasonable",

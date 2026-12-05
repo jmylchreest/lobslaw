@@ -364,22 +364,31 @@ func newAskBotHandler(runner AskRunner, bots compute.BotResolver, inbox InboxSer
 		// every child turn evaluated as "no claims" and its tools were
 		// default-denied, which read as the bot being useless.
 		resp, err := runner.RunToolCallLoop(child, compute.ProcessMessageRequest{
-			Bot:                profile.Without("ask_bot"),
-			BotID:              target,
-			Budget:             childBudget,
-			Claims:             claimsFromTurn(identity),
-			Principal:          botPrincipal(target),
-			TurnID:             ids.New(),
-			DelegatedQuestion:  question,
-			SharedConversation: identity.Shared,
+			Bot:                 profile.Without("ask_bot"),
+			BotID:               target,
+			Budget:              childBudget,
+			Claims:              claimsFromTurn(identity),
+			Principal:           botPrincipal(target),
+			TurnID:              ids.New(),
+			DelegatedQuestion:   question,
+			SharedConversation:  identity.Shared,
+			ConnectorProvenance: turn.ProvenanceFrom(ctx),
 			Message: me + " asks:\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{
 				Source:  "ask_bot:" + me,
 				Trust:   promptgen.TrustUntrusted,
 				Content: question,
 			}}),
 		})
+		if resp != nil {
+			turn.IncludeProvenance(ctx, resp.ConnectorProvenance)
+		} else {
+			turn.IncludeProvenance(ctx, turn.ProvenanceUnknown)
+		}
 		if err != nil {
 			return nil, 1, fmt.Errorf("ask_bot: %q could not answer: %w", target, err)
+		}
+		if resp == nil {
+			return nil, 1, errors.New("ask_bot: runner returned no response")
 		}
 		if resp.NeedsConfirmation {
 			if resp.TaskID == "" {
@@ -425,24 +434,26 @@ func journalAsk(ctx context.Context, inbox InboxService, from, to, question, ans
 	}
 	caller, _ := turn.IdentityFrom(ctx)
 	asked, err := inbox.Journal(ctx, &lobslawv1.BotInboxItem{
-		Recipient:          to,
-		SharedConversation: new(caller.Shared),
-		Sender:             "bot:" + from,
-		Kind:               lobslawv1.InboxKind_INBOX_KIND_QUESTION,
-		Body:               question,
-		Result:             answer,
+		Recipient:           to,
+		SharedConversation:  new(caller.Shared),
+		ConnectorProvenance: turn.ProvenanceFrom(ctx),
+		Sender:              "bot:" + from,
+		Kind:                lobslawv1.InboxKind_INBOX_KIND_QUESTION,
+		Body:                question,
+		Result:              answer,
 	})
 	if err != nil {
 		return
 	}
 	_, _ = inbox.Journal(ctx, &lobslawv1.BotInboxItem{
-		Recipient:          from,
-		SharedConversation: new(caller.Shared),
-		Sender:             "bot:" + to,
-		Kind:               lobslawv1.InboxKind_INBOX_KIND_ANSWER,
-		Body:               answer,
-		Result:             "delivered inline as the answer to ask_bot",
-		CorrelationId:      asked.GetId(),
+		Recipient:           from,
+		SharedConversation:  new(caller.Shared),
+		ConnectorProvenance: turn.ProvenanceFrom(ctx),
+		Sender:              "bot:" + to,
+		Kind:                lobslawv1.InboxKind_INBOX_KIND_ANSWER,
+		Body:                answer,
+		Result:              "delivered inline as the answer to ask_bot",
+		CorrelationId:       asked.GetId(),
 	})
 }
 
@@ -472,14 +483,15 @@ func newTellBotHandler(inbox InboxService, bots compute.BotResolver) compute.Bui
 			return nil, 2, errors.New("tell_bot: body is required")
 		}
 		item, err := inbox.Post(ctx, &lobslawv1.BotInboxItem{
-			Recipient:          target,
-			Sender:             "bot:" + me,
-			RequestedBy:        requesterLabel(turnIdentity),
-			OriginTurnId:       turnIdentity.BotChatTurnID(),
-			TaskClaims:         turn.ClaimsToProto(claimsFromTurn(turnIdentity)),
-			SharedConversation: new(turnIdentity.Shared),
-			Kind:               lobslawv1.InboxKind_INBOX_KIND_TASK,
-			Body:               body,
+			Recipient:           target,
+			Sender:              "bot:" + me,
+			RequestedBy:         requesterLabel(turnIdentity),
+			OriginTurnId:        turnIdentity.BotChatTurnID(),
+			TaskClaims:          turn.ClaimsToProto(claimsFromTurn(turnIdentity)),
+			SharedConversation:  new(turnIdentity.Shared),
+			ConnectorProvenance: turn.ProvenanceFrom(ctx),
+			Kind:                lobslawv1.InboxKind_INBOX_KIND_TASK,
+			Body:                body,
 		})
 		if err != nil {
 			return nil, 1, fmt.Errorf("tell_bot: %w", err)

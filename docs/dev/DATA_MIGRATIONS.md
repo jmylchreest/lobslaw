@@ -42,7 +42,7 @@ pre-upgrade source using its original binary and keys instead.
 
 | Surface | Current | Historical handling |
 |---|---|---|
-| State database / physical snapshot | 6 (work audience) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
+| State database / physical snapshot | 7 (connector provenance) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
 | Raft command envelope | 1 | Explicit historical profile for colliding fields; additive version on new proposals |
 | Physical directory manifest | 1 | Missing manifest allowed only when historical interpretation is unambiguous or explicitly selected |
 | Portable knowledge archive | 2 | Schema 1 upgrades without inventing SourceID; owner/source mappings remain explicit |
@@ -55,8 +55,8 @@ and recovery validate ciphertext before publication.
 Rolling-capable binaries retain the replicated active contract during binary
 rollout. The readable state/protocol pairs are 1 / `lobslaw-data-v1-main`,
 2 / `lobslaw-data-v2-teams`, 3 / `lobslaw-data-v3-embed-outbox`,
-4 / `lobslaw-data-v4-watch`, 5 / `lobslaw-data-v5-bot-capacity`, and 6 / `lobslaw-data-v6-work-audience`.
-The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6,
+4 / `lobslaw-data-v4-watch`, 5 / `lobslaw-data-v5-bot-capacity`, 6 / `lobslaw-data-v6-work-audience`, and 7 / `lobslaw-data-v7-connector-provenance`.
+The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7,
 but opening or migrating a contract-2 directory does not activate 3. Only an
 already-contract-3 historical directory takes that migration step. Online
 activation creates the outbox and commits its one-shot backfill with the contract
@@ -68,6 +68,16 @@ contract 5 enables the bot group capacity check on new Raft writes. The 5 → 6
 step adds no bucket and admits optional audience fields without rewriting legacy
 records or inferring private authority. Existing directories retain their active
 contract until explicit activation.
+
+The 6 → 7 step admits `ConnectorProvenance` metadata on messages, sessions,
+continuations, task and inbox records, routines, commitments and memories. The
+RPC response/request and bounded inbox projection carry the same enum. There is
+no new bucket or backfill: absent metadata cannot prove a legacy record clean.
+Contract 7 is manual. Before proposal or forwarding, ordinary writes clear only
+unsupported audience/provenance fields; strict raw-entry and archive validation
+still refuses unsupported fields. Missing provenance retains the legacy learning
+rules throughout rollout. Compaction runs and preserves the combined marker.
+
 
 Historical Raft profiles are fixture-backed:
 

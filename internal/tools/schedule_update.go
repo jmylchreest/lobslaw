@@ -85,9 +85,7 @@ func newScheduleUpdateHandler(store *memory.Store, raft memoryRaftApplier) compu
 			_, editsPrompt := args["prompt"]
 			_, editsCheckpoint := args["checkpoint"]
 			// A shared turn's words in a routine make it shared, so an edit can't borrow private authority.
-			if caller, _ := turn.IdentityFrom(ctx); caller.Shared && (editsPrompt || editsCheckpoint) {
-				rec.SharedConversation = new(true)
-			}
+			restrictScheduleContent(ctx, &rec, editsPrompt || editsCheckpoint)
 			if v, ok := args["notify_on"]; ok {
 				if v != "always" && v != "match" && v != "never" {
 					return nil, 2, errors.New("invalid notify_on")
@@ -136,4 +134,15 @@ func ownsSchedule(ctx context.Context, rec *pb.ScheduledTaskRecord) bool {
 		return requesterLabel(caller) == owner
 	}
 	return true
+}
+
+// Edited briefs inherit the current turn's audience and connector restriction.
+func restrictScheduleContent(ctx context.Context, rec *pb.ScheduledTaskRecord, edited bool) {
+	if !edited {
+		return
+	}
+	rec.ConnectorProvenance = turn.CombineProvenance(rec.ConnectorProvenance, turn.ProvenanceFrom(ctx))
+	if caller, _ := turn.IdentityFrom(ctx); caller.Shared {
+		rec.SharedConversation = new(true)
+	}
 }

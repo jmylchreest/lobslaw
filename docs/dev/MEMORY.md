@@ -1340,3 +1340,32 @@ a failed marker removal requires inspection before restart.
 
 The read-only bypass is diagnostic access, not evidence that an image is safe
 for service. Keep the original recovery files until the node is healthy.
+
+## Connector provenance at learning boundaries
+
+Contract 7 adds trusted provenance to episodic/vector records, sessions,
+messages, tasks, inbox items, routines and commitments. `DERIVED` content stays
+out of episodic ingest, the post-turn review fork, Dream's candidate scoring,
+merge clustering and commitment digestion. Unknown records retain the legacy
+rules, including the existing connector tool-name checks. Clean consolidations
+and their paired vectors retain clean provenance. Explicit memory writes retain
+the live turn's state, so they cannot launder connector text into Dream.
+
+```mermaid
+flowchart LR
+    Turn[Turn provenance] --> Ingest{Derived or connector tool names?}
+    Ingest -->|no| Episode[Episodic record and paired vector]
+    Ingest -->|yes| Skip[No automatic memory]
+    Stored[Stored records and commitments] --> DreamGate{Derived or existing tool-name check?}
+    DreamGate -->|no| Dream[Score, summarise, merge or digest]
+    DreamGate -->|yes| Leave[Leave outside learning]
+```
+
+Session indexes retain the most restrictive provenance across appends, summaries
+and message trimming. The FSM also combines with committed metadata, so a stale
+writer cannot clear derived provenance. Compaction runs for all provenance
+values and stores the combined session and folded-message marker with its summary.
+A derived summary remains available inside its private session and outside learning.
+Missing markers remain unknown; no migration invents clean provenance. During
+binary rollout below contract 7, fields cleared before proposal retain the legacy
+learning rules.

@@ -80,6 +80,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		Caps:                s.cfg.DefaultBudget,
 		ConversationHistory: prior.Messages,
 		ConversationSummary: prior.Summary,
+		ConnectorProvenance: prior.ConnectorProvenance,
 		Channel:             sessionRef.Channel,
 		ChannelID:           sessionRef.ChannelID,
 		BotID:               s.resolveTeamBot(reqCtx, sessionRef.Channel, sessionRef.ChannelID, userID),
@@ -176,6 +177,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		// operation the user just answered for does not get asked again
 		// inside the turn they answered it in.
 		agentReq.Spent = resp.BudgetState
+		agentReq.ConnectorProvenance = turn.CombineProvenance(agentReq.ConnectorProvenance, resp.ConnectorProvenance)
 		resumeCtx := turn.WithTurnApproval(turnCtx, resp.ConfirmationAction, resp.ConfirmationResource)
 		resumed, rerr := s.runner.Resume(resumeCtx, agentReq, resp.Messages)
 		if rerr != nil {

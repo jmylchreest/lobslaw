@@ -43,7 +43,7 @@ func TestTaskRunnerResumesPreparedCallOnce(t *testing.T) {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	memorytest.ActivateWorkAudience(t, db)
+	memorytest.ActivateConnectorProvenance(t, db)
 	log := &taskTestLog{fsm: memory.NewFSM(db)}
 	backend, e := memory.NewTaskApprovalStore(log, db)
 	if e != nil {
@@ -62,6 +62,7 @@ func TestTaskRunnerResumesPreparedCallOnce(t *testing.T) {
 	}
 	executor.SetBuiltins(dispatcher)
 	req := confirmRequest(t)
+	req.ConnectorProvenance = turn.ProvenanceClean
 	created.Record.TurnId = req.TurnID
 	fork, proposals, reviewer := newFork(t, ReviewConfig{SkillToolIterations: 1})
 	reviewer.reply = `{"action":"new","name":"verify-and-save","body":"Check the source before saving.","distinct":true}`
@@ -72,12 +73,15 @@ func TestTaskRunnerResumesPreparedCallOnce(t *testing.T) {
 	if e != nil || pending == nil {
 		t.Fatalf("expected initial confirmation: %v %v", pending, e)
 	}
-	response := &ProcessMessageResponse{NeedsConfirmation: true, ConfirmationReason: pending.Reason, ConfirmationAction: pending.Action, ConfirmationResource: pending.Resource, ConfirmationGrantable: pending.Grantable, Messages: []Message{
+	response := &ProcessMessageResponse{ConnectorProvenance: turn.ProvenanceClean, NeedsConfirmation: true, ConfirmationReason: pending.Reason, ConfirmationAction: pending.Action, ConfirmationResource: pending.Resource, ConfirmationGrantable: pending.Grantable, Messages: []Message{
 		{Role: "user", Content: "unrelated earlier turn"},
 		{Role: "user", Content: "Check the source and save the result"},
 		{Role: "tool", ToolCallID: "read", Content: "source checked before approval"},
 		{Role: "assistant", ToolCalls: []ToolCall{tc}}, toolResultMessage(tc, inv),
 	}, ToolCalls: []ToolInvocation{{CallID: "read", ToolName: "read_file", ExecutionStatus: turn.ReceiptExecuted}, inv}, TurnStartIndex: 1, BudgetState: req.Budget.State()}
+	for i := range response.Messages {
+		response.Messages[i].ConnectorProvenance = turn.ProvenanceClean
+	}
 	paused, e := PauseTask(ctx, backend, created.Record, req, response)
 	if e != nil {
 		t.Fatal(e)
@@ -123,7 +127,7 @@ func TestTaskRunnerResumesPreparedCallOnce(t *testing.T) {
 func TestTaskRunnerBudgetExtensionKeepsConsumptionAndBound(t *testing.T) {
 	ctx := context.Background()
 	env := newTestEnv(t)
-	memorytest.ActivateWorkAudience(t, env.store)
+	memorytest.ActivateConnectorProvenance(t, env.store)
 	backend, e := memory.NewTaskApprovalStore(&taskTestLog{fsm: memory.NewFSM(env.store)}, env.store)
 	if e != nil {
 		t.Fatal(e)

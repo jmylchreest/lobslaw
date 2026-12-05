@@ -42,6 +42,7 @@ func EncodeContinuation(c *Continuation) *lobslawv1.Continuation {
 		BotId:               c.Request.BotID,
 		Principal:           c.Request.Principal.String(),
 		SharedConversation:  new(c.Request.SharedConversation),
+		ConnectorProvenance: CombineProvenance(c.Request.ConnectorProvenance, MessagesProvenance(c.Messages)),
 	}
 	state := c.Request.Spent
 	out.SpentUsd = state.SpendUSD
@@ -91,6 +92,7 @@ func DecodeContinuation(p *lobslawv1.Continuation, caps BudgetCaps) (*Continuati
 		Request: Request{
 			Message:             p.UserMessage,
 			SharedConversation:  RestoreSharedConversation(p.SharedConversation, false),
+			ConnectorProvenance: p.ConnectorProvenance,
 			Claims:              ClaimsFromProto(p.Claims),
 			BotID:               p.BotId,
 			Principal:           identity.Principal(p.Principal),
@@ -131,10 +133,11 @@ func (c *Continuation) RestoreAudience(shared bool) {
 
 func MessageToProto(m Message) *lobslawv1.SessionMessage {
 	out := &lobslawv1.SessionMessage{
-		Role:          m.Role,
-		Content:       m.Content,
-		ToolCallId:    m.ToolCallID,
-		BudgetPending: m.BudgetPending,
+		Role:                m.Role,
+		ConnectorProvenance: m.ConnectorProvenance,
+		Content:             m.Content,
+		ToolCallId:          m.ToolCallID,
+		BudgetPending:       m.BudgetPending,
 	}
 	if p := m.PreparedToolCall; p != nil {
 		out.PreparedToolCall = &lobslawv1.PreparedToolCall{CallId: p.CallID, ToolName: p.ToolName, TurnId: p.TurnID, OriginalArguments: p.OriginalArguments, Params: maps.Clone(p.Params), DispatchKind: p.DispatchKind}
@@ -155,10 +158,11 @@ func MessageFromProto(m *lobslawv1.SessionMessage) Message {
 		return Message{}
 	}
 	out := Message{
-		Role:          m.Role,
-		Content:       m.Content,
-		ToolCallID:    m.ToolCallId,
-		BudgetPending: m.BudgetPending,
+		Role:                m.Role,
+		ConnectorProvenance: m.ConnectorProvenance,
+		Content:             m.Content,
+		ToolCallID:          m.ToolCallId,
+		BudgetPending:       m.BudgetPending,
 	}
 	if p := m.PreparedToolCall; p != nil {
 		out.PreparedToolCall = &PreparedToolCall{CallID: p.CallId, ToolName: p.ToolName, TurnID: p.TurnId, OriginalArguments: p.OriginalArguments, Params: maps.Clone(p.Params), DispatchKind: p.DispatchKind}

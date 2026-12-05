@@ -12,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
+
 	"github.com/hashicorp/raft"
 	bolt "go.etcd.io/bbolt"
 	"google.golang.org/grpc/codes"
@@ -560,6 +562,16 @@ func (f *FSM) applySessionAppend(rec *lobslawv1.SessionAppendRecord) error {
 	}
 	if rec.Session.Id == "" {
 		return fmt.Errorf("PUT %s: empty session id", BucketSessions)
+	}
+	// Separate session writers can race, so the replicated aggregate must never lose provenance.
+	if raw, err := f.store.Get(BucketSessions, rec.Session.Id); err == nil {
+		var current lobslawv1.SessionRecord
+		if err := proto.Unmarshal(raw, &current); err != nil {
+			return err
+		}
+		rec.Session.ConnectorProvenance = turn.CombineProvenance(current.ConnectorProvenance, rec.Session.ConnectorProvenance)
+	} else if !IsNotFound(err) {
+		return err
 	}
 	return f.batch(func(batch *StoreBatch) error {
 		for _, key := range rec.EvictKeys {

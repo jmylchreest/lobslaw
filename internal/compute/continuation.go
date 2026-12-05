@@ -19,8 +19,9 @@ func EncodeContinuation(c *TaskContinuation) *lobslawv1.Continuation {
 		BotID: c.Request.BotID, Principal: c.Request.Principal,
 		UserTimezone: c.Request.UserTimezone, Model: c.Request.Model,
 		SystemPrompt: c.Request.SystemPrompt, ConversationSummary: c.Request.ConversationSummary,
-		RecalledContext:    c.Request.RecalledContext,
-		SharedConversation: c.Request.SharedConversation,
+		RecalledContext:     c.Request.RecalledContext,
+		SharedConversation:  c.Request.SharedConversation,
+		ConnectorProvenance: c.Request.ConnectorProvenance,
 	}
 	if c.Request.Budget != nil {
 		req.Spent = c.Request.Budget.State()

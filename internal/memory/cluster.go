@@ -10,6 +10,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -175,6 +176,7 @@ func isConsolidationOutput(v *lobslawv1.VectorRecord) bool {
 // defaults are resolved. Keeps findClusters's signature narrow and
 // makes the grpc-handler → internal-helper seam obvious.
 type clusterQuery struct {
+	cleanOnly       bool
 	threshold       float32
 	minClusterSize  int
 	maxClusterSize  int
@@ -203,7 +205,7 @@ func scanClusterCandidates(store *Store, req clusterQuery) ([]clusterCandidate, 
 		if err := proto.Unmarshal(value, &v); err != nil {
 			return fmt.Errorf("unmarshal vector %q: %w", id, err)
 		}
-		if isConsolidationOutput(&v) {
+		if (req.cleanOnly && v.ConnectorProvenance == turn.ProvenanceDerived) || isConsolidationOutput(&v) {
 			return nil
 		}
 		if req.scopeFilter != "" && v.Scope != req.scopeFilter {

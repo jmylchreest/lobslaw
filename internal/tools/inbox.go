@@ -184,6 +184,7 @@ func newInboxListHandler(svc InboxService) compute.BuiltinFunc {
 		}
 		out := make([]map[string]any, 0, len(items))
 		for _, item := range items {
+			turn.IncludeProvenance(ctx, item.ConnectorProvenance)
 			out = append(out, inboxSummary(item))
 		}
 		body, err := json.Marshal(map[string]any{"bot": me, "items": out, "count": len(out)})
@@ -205,6 +206,7 @@ func newInboxReadHandler(svc InboxService) compute.BuiltinFunc {
 		if err != nil {
 			return nil, 1, fmt.Errorf("inbox_read: %w", err)
 		}
+		turn.IncludeProvenance(ctx, item.ConnectorProvenance)
 		full := inboxSummary(item)
 		full["body"] = item.GetBody()
 		full["attempts"] = item.GetAttempts()
@@ -229,7 +231,7 @@ func newInboxResolveHandler(svc InboxService) compute.BuiltinFunc {
 		if id == "" {
 			return nil, 2, errors.New("inbox_resolve: id is required")
 		}
-		outcome := memory.InboxOutcome{Result: args["result"]}
+		outcome := memory.InboxOutcome{ConnectorProvenance: turn.ProvenanceFrom(ctx), Result: args["result"]}
 		if strings.EqualFold(strings.TrimSpace(args["failed"]), "true") {
 			// MaxAttempts 0 so an explicit failure is final. The bot has
 			// decided this cannot be done; retrying it would be the
@@ -275,8 +277,9 @@ func newTaskCreateHandler(svc InboxService, bots compute.BotResolver) compute.Bu
 		}
 		item, err := svc.Post(ctx, &lobslawv1.BotInboxItem{
 			Recipient: me, Sender: "bot:" + me, RequestedBy: owner, OriginTurnId: caller.BotChatTurnID(),
-			SharedConversation: new(caller.Shared),
-			TaskClaims:         turn.ClaimsToProto(claimsFromTurn(caller)), PrivateReviewOrigin: caller.Channel != "" && !caller.Shared,
+			SharedConversation:  new(caller.Shared),
+			ConnectorProvenance: turn.ProvenanceFrom(ctx),
+			TaskClaims:          turn.ClaimsToProto(claimsFromTurn(caller)), PrivateReviewOrigin: caller.Channel != "" && !caller.Shared,
 			Kind: lobslawv1.InboxKind_INBOX_KIND_TASK, Subject: args["subject"], Body: body,
 		})
 		if err != nil {
@@ -333,6 +336,7 @@ func newInboxPostHandler(svc InboxService, bots compute.BotResolver) compute.Bui
 			RequestedBy:         requesterLabel(turnIdentity),
 			TaskClaims:          turn.ClaimsToProto(claimsFromTurn(turnIdentity)),
 			SharedConversation:  new(turnIdentity.Shared),
+			ConnectorProvenance: turn.ProvenanceFrom(ctx),
 			PrivateReviewOrigin: turnIdentity.Channel != "" && !turnIdentity.Shared,
 			Kind:                kind,
 			Subject:             args["subject"],

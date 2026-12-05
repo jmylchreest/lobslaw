@@ -15,14 +15,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jmylchreest/lobslaw/internal/logging"
-
 	"github.com/jmylchreest/lobslaw/internal/commandrisk"
-	"github.com/jmylchreest/lobslaw/internal/httpbody"
-
 	"github.com/jmylchreest/lobslaw/internal/egress"
+	"github.com/jmylchreest/lobslaw/internal/httpbody"
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/lifecycle"
+	"github.com/jmylchreest/lobslaw/internal/logging"
 	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -699,6 +697,7 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 		Caps:                h.cfg.DefaultBudget,
 		ConversationHistory: prior.Messages,
 		ConversationSummary: prior.Summary,
+		ConnectorProvenance: prior.ConnectorProvenance,
 		Channel:             "telegram",
 		ChannelID:           channelID,
 		SharedConversation:  isSharedChat(msg.Chat),

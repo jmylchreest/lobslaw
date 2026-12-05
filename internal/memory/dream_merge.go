@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/jmylchreest/lobslaw/internal/ids"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -60,6 +61,7 @@ func (d *DreamRunner) mergePhase(ctx context.Context, now time.Time) (MergeOutco
 	}
 
 	clusters, err := findClusters(d.store, clusterQuery{
+		cleanOnly:       true,
 		threshold:       mergeMinSimilarity,
 		retentionFilter: lobslawv1.Retention_RETENTION_LONG_TERM,
 		limit:           d.cfg.MaxMergeClusters,
@@ -206,14 +208,15 @@ func (d *DreamRunner) mergeCluster(
 	}
 
 	merged := &lobslawv1.EpisodicRecord{
-		Event:      adj.Consolidated,
-		Context:    adj.Consolidated,
-		Importance: highestImportance(d.store, sources),
-		Timestamp:  timestamppb.New(now),
-		Retention:  lobslawv1.Retention_RETENTION_LONG_TERM,
-		SourceIds:  sources,
-		Owner:      owner,
-		Visibility: strictestClusterVisibility(c),
+		ConnectorProvenance: turn.ProvenanceClean,
+		Event:               adj.Consolidated,
+		Context:             adj.Consolidated,
+		Importance:          highestImportance(d.store, sources),
+		Timestamp:           timestamppb.New(now),
+		Retention:           lobslawv1.Retention_RETENTION_LONG_TERM,
+		SourceIds:           sources,
+		Owner:               owner,
+		Visibility:          strictestClusterVisibility(c),
 	}
 	id, err := Remember(ctx, d.raft, d.embedder, applyTimeout, merged)
 	if err != nil {

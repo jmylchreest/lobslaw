@@ -97,7 +97,7 @@ imports. Below 4,
 registered and seeded in policy, and an `agent:watch` commitment re-arms without
 writing state until the contract activates. Contract-3 format metadata and
 snapshot bytes are preserved while 4 is inactive. Contracts advance linearly,
-1 → 2 → 3 → 4 → 5 → 6.
+1 → 2 → 3 → 4 → 5 → 6 → 7.
 
 Contract 5 (`lobslaw-data-v5-bot-capacity`) enables the Raft-side ten-hob
 workshop limit. Older binaries ignore `LogEntry.bot_group_limit`, so bot
@@ -130,6 +130,34 @@ socket-restricted sandbox:
 
 ```sh
 LOBSLAW_WORK_AUDIENCE_BASELINE=/tmp/lobslaw-contract-5.test go test -p 1 -parallel 1 -count=1 -timeout 3m -run '^TestRollingWorkAudience$' ./internal/memory
+```
+
+Contract 7 (`lobslaw-data-v7-connector-provenance`) adds a trusted tri-state
+marker: `UNSPECIFIED` means unknown, `CLEAN` means proven connector-free, and
+`DERIVED` means connector-derived. Connector-derived wins when inputs combine;
+otherwise any unknown input keeps the output unknown. Message text and tool
+arguments never supply this metadata. A new human conversation starts clean;
+legacy records, old peer responses and records written during rollout remain
+unknown. A private audience alone does not prove connector-free content.
+
+Before proposal or forwarding, the existing recursive work-field preparation
+clears contract-7 fields below 7, including nested messages and continuations.
+Contract-6 audiences remain intact. Explicit clean and derived fields are both
+retained at 7. The strict proposal/apply validator and portable archive validator
+still reject fields unsupported by the active contract. No historical record is
+backfilled as clean, and opening a database does not activate the feature.
+
+Activate 6 → 7 manually after every configured member supports it. Contract 7 is
+absent from automatic eligibility. During rollout, writes remain available but
+unknown provenance retains the legacy tool-name rules for learning. Compaction
+runs for every marker and stores the combined provenance with its summary.
+`TestRollingConnectorProvenance` uses the genuine contract-6 baseline at
+`5914410911770f1f485dd0e6f64775fc8d8accdf`, following the contract-6 rolling
+harness across both leaders, snapshot catch-up, restart and activation. CI builds
+that baseline separately. Run outside a socket-restricted sandbox:
+
+```sh
+LOBSLAW_CONNECTOR_PROVENANCE_BASELINE=/tmp/lobslaw-contract-6.test go test -p 1 -parallel 1 -count=1 -timeout 3m -run '^TestRollingConnectorProvenance$' ./internal/memory
 ```
 
 ## Validation

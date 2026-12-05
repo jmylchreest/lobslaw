@@ -323,7 +323,7 @@ receipt, is not evidence of a working workflow.
   the first review triggers the second, and a review of a review is
   meaningless and unbounded.
 - **No ordinary review for shared chats or channel-less routine turns.**
-- **No review of forced summaries or Calendar-bearing transcripts.**
+- **No review of forced summaries or connector-derived work.**
 - **Self-learning off** means no fork exists at all, because there is
   nowhere for it to write.
 
@@ -429,3 +429,44 @@ Telegram and Slack can recover a private origin from authenticated prompt metada
 and durable tasks can use their existing `private_review_origin`. Saved shared
 state always wins over private origin metadata. Approval grants do not change the
 audience or grant connector access to shared work.
+
+## Connector provenance
+
+The trusted runner carries `ConnectorProvenance` separately from model messages
+and tool arguments. `turn.ConnectorTool` is the single connector-family check.
+An attempted connector call marks its turn derived before dispatch; later clean
+input cannot clear that restriction. Unknown metadata retains the legacy
+tool-name rules.
+`ask_bot` passes the current marker to the child and combines the returned marker
+before exposing the answer. Inbox reads and bot-chat work context do the same.
+
+Responses, every newly produced transcript message, RPCs, continuations and task
+records retain the combined state. The full history contributes before context
+trimming. Durable session records and the degraded cache retain the restriction
+when the original tool calls age out. Private audience metadata is independent:
+a private turn may read connectors, but its derived content cannot be learned.
+
+```mermaid
+flowchart LR
+    Input[Trusted input and retained history] --> State[Combine provenance]
+    Connector[Connector call] -->|derived before dispatch| State
+    Child[Delegated answer or inbox result] --> State
+    State --> Output[Reply, messages, continuation and task]
+    Output --> Session[Session and cache retain restriction through trimming]
+    State --> Gate{Derived or connector tool names?}
+    Gate -->|no| Learn[Episodic ingest and review]
+    Gate -->|yes| Stop[Skip learning]
+```
+
+Compaction runs for every provenance value and combines the retained session
+marker with the aged-out messages. Summary storage retains that combined marker,
+so a derived summary remains usable in its private session without entering
+learning. A clean tail cannot clear a derived summary. Episodic ingest and review
+independently check the marker; direct connector-name checks remain as defence
+in depth. Memory recall and explicit memory-search results also restrict the live
+turn.
+
+Only trusted code establishes clean provenance. New empty human conversations
+are clean; absent markers on retained content, delegated replies or resumed work
+are unknown. Contract 7 retains the marker; below 7, unsupported fields are
+cleared before proposal and their absence retains the legacy tool-name rules.

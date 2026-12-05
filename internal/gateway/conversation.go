@@ -9,6 +9,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 // chatHistoryDefaults chosen so a chatty user gets several rounds of
@@ -58,7 +59,8 @@ type SessionStore interface {
 
 // Transcript is a conversation prepared for a turn.
 type Transcript struct {
-	SummarisedTurnIDs []string
+	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
+	SummarisedTurnIDs   []string
 	// Summary stands in for the compacted head of the conversation.
 	// Empty until the thread is long enough to need compacting.
 	Summary string
@@ -143,7 +145,8 @@ func (c *conversationLog) Load(ctx context.Context, ref SessionRef) Transcript {
 			return t
 		}
 	}
-	return Transcript{Messages: c.cache.Load(cacheKey(ref))}
+	messages := c.cache.Load(cacheKey(ref))
+	return Transcript{Messages: messages, ConnectorProvenance: turn.MessagesProvenance(messages)}
 }
 
 // Append records a turn in both tiers. Never returns an error: losing
@@ -304,6 +307,11 @@ func (h *chatHistory) appendLocked(key string, msgs []turn.Message) {
 	if !ok {
 		b = &historyBucket{}
 		h.buckets[key] = b
+	}
+	provenance := turn.MessagesProvenance(b.messages)
+	provenance = turn.CombineProvenance(provenance, turn.MessagesProvenance(msgs))
+	for i := range msgs {
+		msgs[i].ConnectorProvenance = provenance
 	}
 	b.messages = append(b.messages, msgs...)
 	if len(b.messages) > h.maxMessages {

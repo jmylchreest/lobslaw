@@ -81,6 +81,7 @@ func (n *Node) dispatchBotSchedule(ctx context.Context, task *pb.ScheduledTaskRe
 				task.Params["last_dispatch_status"] = "skipped: previous occurrence is still active"
 				return nil
 			}
+			task.ConnectorProvenance = turn.CombineProvenance(task.ConnectorProvenance, item.ConnectorProvenance)
 			previous = item.Result
 			if item.Error != "" {
 				previous += "\nPrevious error: " + item.Error
@@ -98,7 +99,7 @@ func (n *Node) dispatchBotSchedule(ctx context.Context, task *pb.ScheduledTaskRe
 	// Retain the intended occurrence even when a Raft acknowledgement is lost.
 	// The next tick checks that item before admitting overlapping work.
 	task.Params["last_item_id"] = id.String()
-	item, err := n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{
+	item, err := n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{ConnectorProvenance: task.ConnectorProvenance,
 		Recipient: botID, Sender: "schedule:" + task.Id + ":" + mode, RequestedBy: owner,
 		TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK,
 		Subject: "Routine: " + task.Name, Body: body,
@@ -122,7 +123,7 @@ func (n *Node) reportScheduleError(ctx context.Context, task *pb.ScheduledTaskRe
 		return
 	}
 	message := fmt.Sprintf("Routine %q could not queue its work: %s. Inspect it with schedule_get (id %s), or pause it with schedule_update.", task.Name, cause, task.Id)
-	if _, err := n.inboxSvc.Journal(ctx, &pb.BotInboxItem{Recipient: bot.Id, Sender: "notify:scheduler", RequestedBy: bot.Owner, Kind: pb.InboxKind_INBOX_KIND_FYI, Subject: "Routine needs attention", Body: message, Result: message}); err != nil {
+	if _, err := n.inboxSvc.Journal(ctx, &pb.BotInboxItem{ConnectorProvenance: task.ConnectorProvenance, Recipient: bot.Id, Sender: "notify:scheduler", RequestedBy: bot.Owner, Kind: pb.InboxKind_INBOX_KIND_FYI, Subject: "Routine needs attention", Body: message, Result: message}); err != nil {
 		n.log.Warn("scheduler: could not deliver dispatch failure", "task_id", task.Id, "err", err)
 	}
 }
