@@ -76,6 +76,9 @@ type SmokescreenConfig struct {
 	// the same host as lobslaw) might also use this knob.
 	AllowRanges []string
 
+	// RemoteAllowRanges admits remote SSH addresses without granting other roles access.
+	RemoteAllowRanges []string
+
 	// UDSPath, when non-empty, also serves the proxy on a Unix-domain
 	// socket at the given path. Used by subprocesses launched into
 	// their own network namespace (manifest network_isolation: true) —
@@ -125,6 +128,7 @@ type SmokescreenProvider struct {
 	upstreamProxy      *url.URL
 	allowPrivateRanges bool
 	allowRanges        []string
+	remoteAllowRanges  []string
 
 	// activeACL is replaced atomically on hot-reload. The proxy's
 	// EgressACL points at this; reload swaps the underlying *ACL.
@@ -177,23 +181,31 @@ func NewSmokescreenProvider(cfg SmokescreenConfig) (*SmokescreenProvider, error)
 		logger:             logger,
 		allowPrivateRanges: cfg.AllowPrivateRanges,
 		allowRanges:        cfg.AllowRanges,
+		remoteAllowRanges:  cfg.RemoteAllowRanges,
 		clients:            make(map[string]*http.Client),
 	}
 
 	acl := buildSmokescreenACL(cfg.ACL, logger)
 	p.activeACL.Store(acl)
 
-	scfg, err := buildSmokescreenConfig(p)
+	scfg, err := buildSmokescreenConfig(p, false)
 	if err != nil {
 		_ = listener.Close()
 		return nil, err
 	}
 	scfg.Listener = listener
 
-	proxy := smokescreen.BuildProxy(scfg)
+	var remoteCfg *smokescreen.Config
+	if len(p.remoteAllowRanges) > 0 {
+		remoteCfg, err = buildSmokescreenConfig(p, true)
+		if err != nil {
+			_ = listener.Close()
+			return nil, err
+		}
+	}
 	p.server = &http.Server{
 		ErrorLog:          logging.StandardLogger(logger, slog.LevelError),
-		Handler:           proxy,
+		Handler:           buildSmokescreenHandler(scfg, remoteCfg),
 		ReadHeaderTimeout: proxyReadHeaderTimeout,
 	}
 	go func() {
@@ -450,7 +462,7 @@ func decodeRole(s string) (string, error) {
 // optional upstream proxy. Logger bridges to slog via a logrus
 // hook so smokescreen's existing log calls land in our structured
 // pipeline.
-func buildSmokescreenConfig(p *SmokescreenProvider) (*smokescreen.Config, error) {
+func buildSmokescreenConfig(p *SmokescreenProvider, remote bool) (*smokescreen.Config, error) {
 	scfg := smokescreen.NewConfig()
 	scfg.RoleFromRequest = roleFromRequest
 	scfg.AllowMissingRole = false
@@ -465,6 +477,14 @@ func buildSmokescreenConfig(p *SmokescreenProvider) (*smokescreen.Config, error)
 		if err := scfg.SetAllowRanges(p.allowRanges); err != nil {
 			return nil, fmt.Errorf("egress: SetAllowRanges: %w", err)
 		}
+	}
+	// Separate address policies stop remote declarations granting access to every role.
+	if remote {
+		if err := scfg.SetAllowRanges(p.remoteAllowRanges); err != nil {
+			return nil, fmt.Errorf("egress: remote SetAllowRanges: %w", err)
+		}
+	} else if err := scfg.SetDenyRanges(p.remoteAllowRanges); err != nil {
+		return nil, fmt.Errorf("egress: remote SetDenyRanges: %w", err)
 	}
 
 	if p.upstreamProxy != nil {
@@ -492,6 +512,23 @@ func buildSmokescreenConfig(p *SmokescreenProvider) (*smokescreen.Config, error)
 	)
 
 	return scfg, nil
+}
+
+// Select the address policy before resolution so smokescreen checks the IP it dials.
+func buildSmokescreenHandler(shared, remote *smokescreen.Config) http.Handler {
+	proxy := smokescreen.BuildProxy(shared)
+	if remote == nil {
+		return proxy
+	}
+	remoteProxy := smokescreen.BuildProxy(remote)
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		role, err := roleFromRequest(req)
+		if err == nil && strings.HasPrefix(role, RemoteRolePrefix) {
+			remoteProxy.ServeHTTP(w, req)
+			return
+		}
+		proxy.ServeHTTP(w, req)
+	})
 }
 
 // aclRouter satisfies smokeacl.Decider by delegating to the current

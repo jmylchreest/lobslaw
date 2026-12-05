@@ -37,7 +37,8 @@ func (n *Node) wireEgress() error {
 	prov, err := egress.NewSmokescreenProvider(egress.SmokescreenConfig{
 		ACL:                rules,
 		AllowPrivateRanges: n.cfg.Security.EgressAllowPrivateRanges,
-		AllowRanges:        append(remoteAllowRanges(n), n.cfg.Security.EgressAllowRanges...),
+		AllowRanges:        n.cfg.Security.EgressAllowRanges,
+		RemoteAllowRanges:  remoteAllowRanges(n),
 		UpstreamProxy:      n.cfg.Security.EgressUpstreamProxy,
 		UDSPath:            n.cfg.Security.EgressUDSPath,
 		Logger:             n.log,

@@ -77,6 +77,23 @@ Isolation reaches the proxy through the configured UDS. Runtimes whose HTTP
 libraries cannot use `unix://` proxy URLs need an adapter; isolation does not
 make those libraries support the transport.
 
+The same proxy listener selects a separate smokescreen configuration for
+`remote/<name>` roles used by `remote_ssh` and `remote_scp`. Only that configuration
+admits `remoteAllowRanges` (resolved remote addresses or `[[remote]].allow_cidr`).
+The shared configuration denies those ranges for every other role, including
+Open roles such as `fetch_url` and `artifact`. Smokescreen checks the resolved
+address and dials that same address, so a different hostname resolving to a remote
+IP cannot bypass the restriction. The denial covers public addresses too.
+Both configurations read the same atomic ACL pointer on reload and serve through
+the existing TCP and optional UDS listeners; no extra listener is needed.
+
+`security.egress_allow_ranges` remains an explicit **global exemption for every
+role and every port**, including permissive `fetch_url`. It takes precedence over
+both the private-address block and the shared remote-range denial. Roles with a
+hostname allowlist still require a matching host. `egress_allow_private_ranges`
+does not override the remote-range denial. These address policies are built at
+boot; changing remote ranges or global exemptions requires a restart.
+
 ## What the sandbox doesn't cover
 
 ### Interpreter-level execution within readable paths

@@ -26,6 +26,7 @@ A **role** is a labelled allowlist. Built-in roles:
 | `embedding` | embedding endpoint host | embedder |
 | `gateway/telegram` | `api.telegram.org` | telegram channel |
 | `fetch_url` | configurable; default permissive minus RFC1918 | `fetch_url` builtin |
+| `remote/<name>` | the corresponding `[[remote]]` host | `remote_ssh` and `remote_scp` |
 | `web_search` | endpoint hosts of the selected `[[compute.search_providers]]` | `web_search` builtin |
 | `clawhub` | `clawhub_base_url` host + binary hosts | `clawhub_install` builtin |
 | `oauth/<provider>` | per-provider device + token endpoints | OAuth flow |
@@ -74,6 +75,10 @@ clawhub_binary_hosts         = ["github.com", "objects.githubusercontent.com"]
 ```
 
 `egress_allow_private_ranges = true` is a footgun and only acceptable in single-machine dev setups where the LLM endpoint is also on loopback.
+
+**`security.egress_allow_ranges` applies to every role and every port**, including permissive `fetch_url`, so use the narrowest range that works.
+
+A `[[remote]]` address (resolved `/32` or `/128`, or `allow_cidr`) is admitted only for its `remote/<name>` role. Every other role is refused that address on every port, checked after DNS resolution, so another hostname pointing at it is refused too. Only an explicit `egress_allow_ranges` entry overrides this.
 
 ### Reaching a service on your own network
 
