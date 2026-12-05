@@ -10,6 +10,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -280,11 +281,7 @@ func newTaskCreateHandler(svc InboxService, bots compute.BotResolver) compute.Bu
 		if err != nil {
 			return nil, 1, fmt.Errorf("task_create: %w", err)
 		}
-		out, err := json.Marshal(map[string]any{
-			"id": item.GetId(), "recipient": item.GetRecipient(),
-			"status": memory.InboxStatusName(item.GetStatus()),
-			"note":   "task queued; follow its progress in this bot's inbox; do not repeat the work in this conversation",
-		})
+		out, err := json.Marshal(inboxPostReceipt(item, "task queued; follow its progress in this bot's inbox; do not repeat the work in this conversation"))
 		return out, 0, err
 	}
 }
@@ -344,14 +341,22 @@ func newInboxPostHandler(svc InboxService, bots compute.BotResolver) compute.Bui
 		if err != nil {
 			return nil, 1, fmt.Errorf("inbox_post: %w", err)
 		}
-		out, err := json.Marshal(map[string]any{
-			"id":        item.GetId(),
-			"recipient": item.GetRecipient(),
-			"status":    memory.InboxStatusName(item.GetStatus()),
-			"note":      "queued; the recipient works it on its own schedule and the outcome comes back to your inbox",
-		})
+		out, err := json.Marshal(inboxPostReceipt(item, "queued; the recipient works it on its own schedule and the outcome comes back to your inbox"))
 		return out, 0, err
 	}
+}
+
+// Findings belong in the receipt so the sender sees them without altering queued work.
+func inboxPostReceipt(item *lobslawv1.BotInboxItem, note string) map[string]any {
+	out := map[string]any{
+		"id": item.GetId(), "recipient": item.GetRecipient(),
+		"status": memory.InboxStatusName(item.GetStatus()), "note": note,
+	}
+	if findings := promptguard.Scan(item.GetSubject() + "\n\n" + item.GetBody()); len(findings) > 0 {
+		detectors := promptguard.DetectorNames(findings)
+		out["promptguard"] = detectors
+	}
+	return out
 }
 
 // checkMayMessage enforces the declared edge list.

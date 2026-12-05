@@ -281,6 +281,15 @@ const TagPrefix = "promptguard:"
 // Tag renders a finding as a record tag.
 func Tag(f Finding) string { return TagPrefix + string(f.Detector) }
 
+// DetectorNames lists the detectors that fired, for logs and notes that must not repeat the text.
+func DetectorNames(findings []Finding) []string {
+	names := make([]string, 0, len(findings))
+	for _, f := range findings {
+		names = append(names, string(f.Detector))
+	}
+	return names
+}
+
 // IsQuarantined reports whether any tag marks this record.
 func IsQuarantined(tags []string) bool {
 	for _, t := range tags {
