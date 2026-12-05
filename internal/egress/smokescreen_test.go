@@ -83,8 +83,8 @@ func TestSmokescreenUDSListenerCreatesSocket(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = prov.Stop(context.Background()) })
 
-	if prov.UDSPath() != udsPath {
-		t.Errorf("UDSPath() = %q, want %q", prov.UDSPath(), udsPath)
+	if got := prov.SubprocessUDSProxyURL("skill/x"); !strings.HasPrefix(got, "unix://"+udsPath+"?") {
+		t.Errorf("SubprocessUDSProxyURL = %q, want the socket %q", got, udsPath)
 	}
 	info, err := os.Stat(udsPath)
 	if err != nil {
@@ -243,7 +243,8 @@ func TestSmokescreenRefusedTunnelIsTyped(t *testing.T) {
 // A header timeout would cut off a non-streamed LLM reply, silent until generation ends.
 func TestBuildClientTransportTuning(t *testing.T) {
 	t.Parallel()
-	tr := (&SmokescreenProvider{}).buildClient("llm").Transport.(*roleInjector).base.(*http.Transport)
+	p := &SmokescreenProvider{proxyURL: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}}
+	tr := p.buildClient("llm").Transport.(*http.Transport)
 	if tr.MaxIdleConnsPerHost != proxyMaxIdleConnsPerHost {
 		t.Errorf("MaxIdleConnsPerHost = %d, want %d", tr.MaxIdleConnsPerHost, proxyMaxIdleConnsPerHost)
 	}
@@ -295,7 +296,7 @@ func TestSmokescreenRemoteAddressPolicy(t *testing.T) {
 						return nil, errors.New("unexpected dial")
 					})
 					req := httptest.NewRequest(http.MethodGet, "http://"+net.JoinHostPort(host, port), nil)
-					req.Header.Set(roleHeader, role)
+					authenticate(req, p, role)
 					recorder := httptest.NewRecorder()
 					handler.ServeHTTP(recorder, req)
 					if recorder.Code != http.StatusProxyAuthRequired {
@@ -345,7 +346,7 @@ func TestSmokescreenRemoteAddressPolicyAllowsScopedAccess(t *testing.T) {
 				return dial(ctx, network, address)
 			})
 			req := httptest.NewRequest(http.MethodGet, "http://"+net.JoinHostPort(tc.host, "8123"), nil)
-			req.Header.Set(roleHeader, tc.role)
+			authenticate(req, p, tc.role)
 			req.Close = true
 			recorder := httptest.NewRecorder()
 			handler.ServeHTTP(recorder, req)
@@ -400,7 +401,8 @@ func TestSmokescreenRemoteCONNECT(t *testing.T) {
 				_, _ = io.WriteString(w, "tunnel data")
 			}))
 			dial := upstream.Client().Transport.(*http.Transport).DialContext
-			handler := remotePolicyHandler(t, remotePolicyProvider(), func(ctx context.Context, network, address string, _ time.Duration) (net.Conn, error) {
+			p := remotePolicyProvider()
+			handler := remotePolicyHandler(t, p, func(ctx context.Context, network, address string, _ time.Duration) (net.Conn, error) {
 				return dial(ctx, network, address)
 			})
 			proxy := httptest.NewTestServer(t, handler)
@@ -412,7 +414,8 @@ func TestSmokescreenRemoteCONNECT(t *testing.T) {
 			defer func() { _ = conn.Close() }()
 			address := net.JoinHostPort(tc.host, "22")
 			req := &http.Request{Method: http.MethodConnect, URL: &url.URL{Opaque: address}, Host: address, Header: http.Header{}}
-			req.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(url.QueryEscape(tc.role)+":_")))
+			secret, _ := p.roleUser(tc.role).Password()
+			req.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(url.PathEscape(tc.role)+":"+secret)))
 			if err := req.Write(conn); err != nil {
 				t.Fatal(err)
 			}
@@ -476,7 +479,7 @@ func remotePolicyHandler(t *testing.T, p *SmokescreenProvider, dial func(context
 		cfg.Resolver = remotePolicyResolver(t)
 		configs[i] = cfg
 	}
-	return buildSmokescreenHandler(configs[0], configs[1])
+	return buildSmokescreenHandler(p, configs[0], configs[1])
 }
 
 func remotePolicyResolver(t *testing.T) *net.Resolver {
@@ -526,4 +529,69 @@ func remotePolicyResolver(t *testing.T) *net.Resolver {
 		}()
 		return client, nil
 	}}
+}
+
+// authenticate adds the Proxy-Authorization credentials p issues for role.
+func authenticate(req *http.Request, p *SmokescreenProvider, role string) {
+	req.Header.Set("Proxy-Authorization", p.smokeClient(nil, role).proxyAuth)
+}
+
+func TestSmokescreenRefusesClaimedRoles(t *testing.T) {
+	t.Parallel()
+	p := remotePolicyProvider()
+	p.roleKey = []byte("test role key")
+	other := remotePolicyProvider()
+	other.roleKey = []byte("another provider")
+	skill := p.roleUser("skill/test")
+	skillSecret, _ := skill.Password()
+	basic := func(user, password string) string {
+		return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+password))
+	}
+	for _, tc := range []struct {
+		name, role, header, value string
+	}{
+		{name: "role header without credentials", role: "fetch_url", header: "X-Lobslaw-Role", value: "fetch_url"},
+		{name: "role without a secret", role: "fetch_url", header: "Proxy-Authorization", value: basic("fetch_url", "")},
+		{name: "old placeholder password", role: "fetch_url", header: "Proxy-Authorization", value: basic("fetch_url", "_")},
+		{name: "another role's secret", role: "fetch_url", header: "Proxy-Authorization", value: basic("fetch_url", skillSecret)},
+		{name: "remote role with a skill's secret", role: "remote/dev", header: "Proxy-Authorization", value: basic("remote/dev", skillSecret)},
+		{name: "another provider's secret", role: "fetch_url", header: "Proxy-Authorization", value: other.smokeClient(nil, "fetch_url").proxyAuth},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			handler := remotePolicyHandler(t, p, func(context.Context, string, string, time.Duration) (net.Conn, error) {
+				t.Error("a request with claimed credentials reached the dialler")
+				return nil, errors.New("unexpected dial")
+			})
+			req := httptest.NewRequest(http.MethodGet, "http://93.184.216.34:8123", nil)
+			req.Header.Set(tc.header, tc.value)
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, req)
+			if recorder.Code != http.StatusProxyAuthRequired {
+				t.Fatalf("status = %d, want refusal: %s", recorder.Code, recorder.Body)
+			}
+		})
+	}
+}
+
+func TestSmokescreenAcceptsIssuedSubprocessCredentials(t *testing.T) {
+	t.Parallel()
+	p := remotePolicyProvider()
+	p.proxyURL = &url.URL{Scheme: "http", Host: "127.0.0.1:1"}
+	p.roleKey = []byte("test role key")
+	proxy, err := url.Parse(p.SubprocessProxyURL("skill/test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(proxy.String(), "skill%2Ftest:") {
+		t.Fatalf("SubprocessProxyURL = %q, want an escaped role", proxy)
+	}
+	password, _ := proxy.User.Password()
+	for _, user := range []string{"skill/test", "skill%2Ftest"} {
+		req := httptest.NewRequest(http.MethodGet, "http://example.test", nil)
+		req.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(user+":"+password)))
+		if role, err := p.roleFromRequest(req); err != nil || role != "skill/test" {
+			t.Errorf("user %q: role = %q, err = %v", user, role, err)
+		}
+	}
 }

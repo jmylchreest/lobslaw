@@ -76,7 +76,7 @@ func (n *Node) refreshEgressACL() error {
 // proxy" and the subprocess egresses directly (only safe in tests).
 //
 // When networkIsolation is true and a UDS listener was configured,
-// returns the UDS form (`unix:///<path>?role=<role>`) instead of
+// returns the UDS form (`unix:///<path>?role=<role>&secret=<secret>`) instead of
 // TCP loopback — the netns-isolated subprocess can't reach loopback
 // TCP but inherits the mount namespace. HTTP libraries that don't
 // support unix:// URLs in HTTPS_PROXY (most non-Go ones) need a
@@ -86,8 +86,8 @@ func (n *Node) subprocessProxyURL(role string, networkIsolation bool) string {
 		return ""
 	}
 	if networkIsolation {
-		if uds := n.egressProvider.UDSPath(); uds != "" {
-			return "unix://" + uds + "?role=" + role
+		if uds := n.egressProvider.SubprocessUDSProxyURL(role); uds != "" {
+			return uds
 		}
 		// netns-isolated subprocess with no UDS configured can't
 		// reach the proxy. Returning empty makes HTTPS_PROXY unset;

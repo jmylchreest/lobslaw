@@ -3,6 +3,9 @@ package egress
 import (
 	"bufio"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -23,17 +26,11 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/logging"
 )
 
-// roleHeader is the request header smokescreen reads to identify the
-// caller. Set by every Client this provider produces — both on
-// regular HTTP requests and (via ProxyConnectHeader) on the CONNECT
-// preamble for HTTPS.
 // defaultProxyBindAddr binds the egress proxy to loopback on a
 // kernel-assigned port. Loopback is the security property: the proxy
 // enforces the egress ACL, and one reachable from off the box is a
 // filter somebody else can route through.
 const defaultProxyBindAddr = "127.0.0.1:0"
-
-const roleHeader = "X-Lobslaw-Role"
 
 // SmokescreenConfig configures the embedded forward-proxy provider.
 // BindAddr is "127.0.0.1:0" by default; tests override to a known
@@ -116,8 +113,7 @@ type Rules struct {
 
 // SmokescreenProvider runs an embedded smokescreen instance on a
 // loopback listener and returns http.Clients pre-routed through it.
-// Each Client carries the X-Lobslaw-Role header so smokescreen
-// matches the right ACL rule.
+// Each Client authenticates its role so smokescreen matches the right ACL rule.
 type SmokescreenProvider struct {
 	bindAddr           string
 	listener           net.Listener
@@ -129,6 +125,8 @@ type SmokescreenProvider struct {
 	allowPrivateRanges bool
 	allowRanges        []string
 	remoteAllowRanges  []string
+	// roleKey signs each role's proxy password, so a caller can only use the role it was given.
+	roleKey []byte
 
 	// activeACL is replaced atomically on hot-reload. The proxy's
 	// EgressACL points at this; reload swaps the underlying *ACL.
@@ -182,8 +180,10 @@ func NewSmokescreenProvider(cfg SmokescreenConfig) (*SmokescreenProvider, error)
 		allowPrivateRanges: cfg.AllowPrivateRanges,
 		allowRanges:        cfg.AllowRanges,
 		remoteAllowRanges:  cfg.RemoteAllowRanges,
+		roleKey:            make([]byte, sha256.Size),
 		clients:            make(map[string]*http.Client),
 	}
+	_, _ = rand.Read(p.roleKey)
 
 	acl := buildSmokescreenACL(cfg.ACL, logger)
 	p.activeACL.Store(acl)
@@ -205,7 +205,7 @@ func NewSmokescreenProvider(cfg SmokescreenConfig) (*SmokescreenProvider, error)
 	}
 	p.server = &http.Server{
 		ErrorLog:          logging.StandardLogger(logger, slog.LevelError),
-		Handler:           buildSmokescreenHandler(scfg, remoteCfg),
+		Handler:           buildSmokescreenHandler(p, scfg, remoteCfg),
 		ReadHeaderTimeout: proxyReadHeaderTimeout,
 	}
 	go func() {
@@ -257,17 +257,32 @@ func (p *SmokescreenProvider) For(role string) Client {
 	c, ok := p.clients[role]
 	p.clientsMu.RUnlock()
 	if ok {
-		return &smokeClient{client: c, role: role, bindAddr: p.bindAddr}
+		return p.smokeClient(c, role)
 	}
 
 	p.clientsMu.Lock()
 	defer p.clientsMu.Unlock()
 	if c, ok := p.clients[role]; ok {
-		return &smokeClient{client: c, role: role, bindAddr: p.bindAddr}
+		return p.smokeClient(c, role)
 	}
 	c = p.buildClient(role)
 	p.clients[role] = c
-	return &smokeClient{client: c, role: role, bindAddr: p.bindAddr}
+	return p.smokeClient(c, role)
+}
+
+// smokeClient wraps c with the role credentials DialContext needs.
+func (p *SmokescreenProvider) smokeClient(c *http.Client, role string) *smokeClient {
+	user := p.roleUser(role)
+	password, _ := user.Password()
+	auth := base64.StdEncoding.EncodeToString([]byte(role + ":" + password))
+	return &smokeClient{client: c, role: role, bindAddr: p.bindAddr, proxyAuth: "Basic " + auth}
+}
+
+// roleUser is the proxy username and password that authenticate role.
+func (p *SmokescreenProvider) roleUser(role string) *url.Userinfo {
+	mac := hmac.New(sha256.New, p.roleKey)
+	mac.Write([]byte(role))
+	return url.UserPassword(role, base64.RawURLEncoding.EncodeToString(mac.Sum(nil)))
 }
 
 // SetACL replaces the live ACL atomically. Used by Phase E.6 to
@@ -291,40 +306,31 @@ func (p *SmokescreenProvider) Stop(ctx context.Context) error {
 	return err
 }
 
-// UDSPath returns the Unix-domain-socket path the proxy listens on,
-// or "" when no UDS listener was configured. Used by callers that
-// need to bind-mount or reference the socket from a child process.
-func (p *SmokescreenProvider) UDSPath() string { return p.udsPath }
-
-// ProxyURL returns the URL subprocesses should use as HTTPS_PROXY
-// WITHOUT a role embedded — for callers that handle role identity
-// some other way. Most spawned subprocesses should use
-// SubprocessProxyURL(role) instead so smokescreen's ACL receives a
-// role identifier from the Proxy-Authorization header.
-func (p *SmokescreenProvider) ProxyURL() *url.URL { return p.proxyURL }
-
-// SubprocessProxyURL returns the URL form a spawned subprocess
-// should set as HTTPS_PROXY. Encodes the role into the user-info:
-// "http://skill%2Fgws-workspace:_@127.0.0.1:<port>". The subprocess's
-// HTTP library puts that into Proxy-Authorization Basic, smokescreen
-// extracts the role, and the right per-role ACL applies.
-//
-// The password field is the literal "_" — smokescreen's role
-// extraction ignores it. Subprocesses that examine the env var see
-// a non-secret string (the role isn't a secret).
+// SubprocessProxyURL returns the HTTPS_PROXY URL for a subprocess acting as role.
+// Its password is the role's secret, so the subprocess cannot claim a different role.
 func (p *SmokescreenProvider) SubprocessProxyURL(role string) string {
-	encoded := url.QueryEscape(role)
-	return fmt.Sprintf("http://%s:_@%s", encoded, p.bindAddr)
+	u := *p.proxyURL
+	u.User = p.roleUser(role)
+	return u.String()
 }
 
-// buildClient constructs the per-role http.Client. The Transport
-// uses ProxyConnectHeader to inject the role header into the CONNECT
-// preamble (HTTPS path) and a wrapping RoundTripper to inject it on
-// regular HTTP requests too.
+// SubprocessUDSProxyURL is SubprocessProxyURL for the Unix socket, or "" without one.
+// A runtime adapter sends role and secret as Proxy-Authorization Basic credentials.
+func (p *SmokescreenProvider) SubprocessUDSProxyURL(role string) string {
+	if p.udsPath == "" {
+		return ""
+	}
+	password, _ := p.roleUser(role).Password()
+	return "unix://" + p.udsPath + "?" + url.Values{"role": {role}, "secret": {password}}.Encode()
+}
+
+// buildClient constructs the per-role http.Client. net/http sends the proxy URL's
+// credentials on CONNECT and on plain HTTP requests alike.
 func (p *SmokescreenProvider) buildClient(role string) *http.Client {
+	proxy := *p.proxyURL
+	proxy.User = p.roleUser(role)
 	transport := &http.Transport{
-		Proxy:                  http.ProxyURL(p.proxyURL),
-		ProxyConnectHeader:     http.Header{roleHeader: []string{role}},
+		Proxy:                  http.ProxyURL(&proxy),
 		OnProxyConnectResponse: typeProxyRefusal,
 		MaxIdleConns:           proxyMaxIdleConns,
 		MaxIdleConnsPerHost:    proxyMaxIdleConnsPerHost,
@@ -332,10 +338,7 @@ func (p *SmokescreenProvider) buildClient(role string) *http.Client {
 		TLSHandshakeTimeout:    proxyTLSHandshakeTimeout,
 		// No ResponseHeaderTimeout: a non-streamed reply sends headers only when generation ends.
 	}
-	return &http.Client{
-		Transport: &roleInjector{base: transport, role: role},
-		Timeout:   DefaultTimeout,
-	}
+	return &http.Client{Transport: transport, Timeout: DefaultTimeout}
 }
 
 // ErrProxyRefused matches an HTTPS request the egress proxy refused to tunnel, such as an ACL denial.
@@ -359,24 +362,6 @@ func typeProxyRefusal(_ context.Context, _ *url.URL, _ *http.Request, resp *http
 	return proxyRefusal{text: text}
 }
 
-// roleInjector wraps a Transport to also inject the role header on
-// non-CONNECT (plain HTTP) requests. ProxyConnectHeader covers HTTPS;
-// this covers HTTP. Both routes need the header so smokescreen's
-// RoleFromRequest doesn't see an empty value.
-type roleInjector struct {
-	base http.RoundTripper
-	role string
-}
-
-func (r *roleInjector) RoundTrip(req *http.Request) (*http.Response, error) {
-	cloned := req.Clone(req.Context())
-	if cloned.Header == nil {
-		cloned.Header = http.Header{}
-	}
-	cloned.Header.Set(roleHeader, r.role)
-	return r.base.RoundTrip(cloned)
-}
-
 // smokeClient is the per-role Client returned to call sites.
 type smokeClient struct {
 	client *http.Client
@@ -385,43 +370,34 @@ type smokeClient struct {
 	// for through the provider so a client stays usable after the
 	// provider it came from has been replaced by a hot reload.
 	bindAddr string
+	// proxyAuth is the Proxy-Authorization value DialContext sends.
+	proxyAuth string
 }
 
 func (c *smokeClient) HTTPClient() *http.Client { return c.client }
 func (c *smokeClient) Role() string             { return c.role }
 
-// roleFromRequest extracts the lobslaw role from the request, using
-// two paths:
-//
-//  1. X-Lobslaw-Role header — set by in-process Go clients via the
-//     roleInjector RoundTripper + ProxyConnectHeader.
-//
-//  2. Proxy-Authorization Basic — username field. Subprocess HTTP
-//     libraries (curl, python requests, gws-cli, etc.) all set this
-//     automatically when HTTPS_PROXY is configured with embedded
-//     user-info: HTTPS_PROXY=http://role@127.0.0.1:port. The role
-//     appears as the basic-auth username; we ignore the password
-//     field (subprocesses can put anything there). This is how the
-//     egress proxy authenticates spawned skills + MCP servers + any
-//     binary the operator wires through HTTPS_PROXY env.
-//
-// Returns smokescreen.MissingRoleError when neither path yields a
-// role — smokescreen treats that as a hard deny.
-func roleFromRequest(req *http.Request) (string, error) {
-	if role := req.Header.Get(roleHeader); role != "" {
-		return role, nil
+// roleFromRequest returns the role in Proxy-Authorization Basic credentials. The password
+// must be that role's secret; any other value is refused, and smokescreen denies the request.
+func (p *SmokescreenProvider) roleFromRequest(req *http.Request) (string, error) {
+	user, password, ok := proxyBasicAuth(req)
+	if !ok || user == "" {
+		return "", smokescreen.MissingRoleError("no Proxy-Authorization role")
 	}
-	if user, _, ok := proxyBasicAuth(req); ok && user != "" {
-		// Subprocesses URL-escape slashes in the role so the proxy
-		// URL is valid; reverse that here so smokescreen sees the
-		// canonical "skill/gws-workspace" form against its ACL.
-		if decoded, err := decodeRole(user); err == nil {
-			return decoded, nil
-		}
-		return user, nil
+	// Subprocess libraries may leave the escaped slash in "skill%2Fname".
+	role, err := decodeRole(user)
+	if err != nil {
+		role = user
 	}
-	return "", smokescreen.MissingRoleError("no " + roleHeader + " header or Proxy-Authorization role")
+	want, _ := p.roleUser(role).Password()
+	if !hmac.Equal([]byte(password), []byte(want)) {
+		return "", errProxyCredentials
+	}
+	return role, nil
 }
+
+// errProxyCredentials refuses a request whose password is not its role's secret.
+var errProxyCredentials = errors.New("egress: proxy credentials do not match the role")
 
 // proxyBasicAuth extracts the basic-auth user/pass from a CONNECT
 // or HTTP-proxy request. Mirrors http.Request.BasicAuth except it
@@ -448,13 +424,10 @@ func proxyBasicAuth(req *http.Request) (string, string, bool) {
 	return before, after, true
 }
 
-// decodeRole reverses the URL-escaping subprocesses apply to the
-// role identifier so smokescreen sees the canonical slash-separated
-// form. Round-trips skill/gws-workspace ↔ skill%2Fgws-workspace.
+// decodeRole reverses the userinfo escaping a subprocess may leave, so
+// skill%2Fgws-workspace becomes skill/gws-workspace. Unlike query unescaping it keeps a "+".
 func decodeRole(s string) (string, error) {
-	// We only need to decode %xx escapes; queryunescape is cheap and
-	// matches what url.UserPassword writes on the egress side.
-	return url.QueryUnescape(s)
+	return url.PathUnescape(s)
 }
 
 // buildSmokescreenConfig assembles the smokescreen.Config from our
@@ -464,7 +437,7 @@ func decodeRole(s string) (string, error) {
 // pipeline.
 func buildSmokescreenConfig(p *SmokescreenProvider, remote bool) (*smokescreen.Config, error) {
 	scfg := smokescreen.NewConfig()
-	scfg.RoleFromRequest = roleFromRequest
+	scfg.RoleFromRequest = p.roleFromRequest
 	scfg.AllowMissingRole = false
 
 	// EgressACL is an interface; wrap our atomic.Pointer so swaps
@@ -515,14 +488,14 @@ func buildSmokescreenConfig(p *SmokescreenProvider, remote bool) (*smokescreen.C
 }
 
 // Select the address policy before resolution so smokescreen checks the IP it dials.
-func buildSmokescreenHandler(shared, remote *smokescreen.Config) http.Handler {
+func buildSmokescreenHandler(p *SmokescreenProvider, shared, remote *smokescreen.Config) http.Handler {
 	proxy := smokescreen.BuildProxy(shared)
 	if remote == nil {
 		return proxy
 	}
 	remoteProxy := smokescreen.BuildProxy(remote)
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		role, err := roleFromRequest(req)
+		role, err := p.roleFromRequest(req)
 		if err == nil && strings.HasPrefix(role, RemoteRolePrefix) {
 			remoteProxy.ServeHTTP(w, req)
 			return
@@ -593,10 +566,8 @@ func buildSmokescreenACL(rules Rules, logger *slog.Logger) *smokeacl.ACL {
 // non-HTTP protocol is filtered by the same per-role ACL as everything
 // else.
 //
-// The role travels as a header on the CONNECT preamble, matching what
-// buildClient does through ProxyConnectHeader — smokescreen reads the
-// role from the same place either way, so one ACL governs the HTTP and
-// the raw-TCP paths without a second code path to keep in step.
+// The role's credentials travel on the CONNECT preamble as they do for
+// buildClient, so one ACL governs the HTTP and the raw-TCP paths.
 func (c *smokeClient) DialContext(ctx context.Context, addr string) (net.Conn, error) {
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "tcp", c.bindAddr)
@@ -613,7 +584,7 @@ func (c *smokeClient) DialContext(ctx context.Context, addr string) (net.Conn, e
 		Method: http.MethodConnect,
 		URL:    &url.URL{Opaque: addr},
 		Host:   addr,
-		Header: http.Header{roleHeader: []string{c.role}},
+		Header: http.Header{"Proxy-Authorization": []string{c.proxyAuth}},
 	}
 	if err := req.Write(conn); err != nil {
 		_ = conn.Close()

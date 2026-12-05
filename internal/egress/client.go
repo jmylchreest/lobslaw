@@ -8,9 +8,8 @@ import (
 	"time"
 )
 
-// Client is one call site's HTTP client + role identity. The role
-// is set by the factory and injected into every outbound request as
-// the X-Lobslaw-Role header so the proxy can apply the right ACL.
+// Client is one call site's HTTP client + role identity. The role and its
+// secret go to the proxy as Proxy-Authorization so it can apply the right ACL.
 //
 // Implementations must NOT expose the underlying http.Client in a way
 // that lets callers swap the Transport — that would defeat the

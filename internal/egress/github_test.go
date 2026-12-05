@@ -33,7 +33,7 @@ func TestGitHubEgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/unlisted", nil)
-	req.Header.Set(roleHeader, "integration/github")
+	authenticate(req, provider, "integration/github")
 	recorder := httptest.NewRecorder()
 	smokescreen.BuildProxy(cfg).ServeHTTP(recorder, req)
 	if recorder.Code != http.StatusProxyAuthRequired && recorder.Code != http.StatusForbidden {
