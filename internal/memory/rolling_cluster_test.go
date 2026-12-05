@@ -42,6 +42,25 @@ type rollingRPC struct {
 	store *memory.Store
 }
 
+func (s *rollingRPC) verifyWorkAudience(omitted bool) (*pb.ChangeUpgradeResponse, error) {
+	raw, err := s.store.Get(memory.BucketScheduledTasks, "rolling-audience")
+	if err != nil {
+		return nil, err
+	}
+	var rec pb.ScheduledTaskRecord
+	if err := proto.Unmarshal(raw, &rec); err != nil {
+		return nil, err
+	}
+	if omitted {
+		if rec.SharedConversation != nil {
+			return nil, fmt.Errorf("work audience persisted before activation")
+		}
+	} else if rec.SharedConversation == nil || !rec.GetSharedConversation() {
+		return nil, fmt.Errorf("work audience was not replicated")
+	}
+	return &pb.ChangeUpgradeResponse{}, nil
+}
+
 func (s *rollingRPC) GetPeers(context.Context, *pb.GetPeersRequest) (*pb.GetPeersResponse, error) {
 	return &pb.GetPeersResponse{}, nil
 }
@@ -62,19 +81,8 @@ func (s *rollingRPC) UpgradeStatus(context.Context, *pb.UpgradeStatusRequest) (*
 	return s.node.UpgradeStatus()
 }
 func (s *rollingRPC) ChangeUpgrade(ctx context.Context, r *pb.ChangeUpgradeRequest) (*pb.ChangeUpgradeResponse, error) {
-	if r.Action == "test-work-audience" {
-		raw, err := s.store.Get(memory.BucketScheduledTasks, "rolling-audience")
-		if err != nil {
-			return nil, err
-		}
-		var rec pb.ScheduledTaskRecord
-		if err := proto.Unmarshal(raw, &rec); err != nil {
-			return nil, err
-		}
-		if rec.SharedConversation == nil || !rec.GetSharedConversation() {
-			return nil, fmt.Errorf("work audience was not replicated")
-		}
-		return &pb.ChangeUpgradeResponse{}, nil
+	if r.Action == "test-work-audience" || r.Action == "test-work-audience-omitted" {
+		return s.verifyWorkAudience(r.Action == "test-work-audience-omitted")
 	}
 	if r.Action == "test-watch-state" {
 		raw, err := s.store.Get(memory.BucketCommitments, "rolling-watch")
@@ -417,9 +425,7 @@ func testRollingContracts(t *testing.T, old string, active, target uint32) {
 	if err := leader.write("mixed-new-leader"); err != nil {
 		t.Fatal(err)
 	}
-	if err := leader.writeFeature(target); err == nil {
-		t.Fatal("new-only record accepted before activation")
-	}
+	rollingFeatureBeforeActivation(t, leader, target)
 	if err := leader.write("after-refused-feature"); err != nil {
 		t.Fatal("refused proposal halted cluster", err)
 	}
@@ -783,6 +789,20 @@ func rollingActivate(t *testing.T, nodes []*rollingChild, target uint32) {
 	}
 	for _, n := range nodes {
 		rollingWait(t, func() bool { status, err := n.status(); return err == nil && status.ActiveContract == target })
+	}
+}
+
+func rollingFeatureBeforeActivation(t *testing.T, leader *rollingChild, target uint32) {
+	t.Helper()
+	if err := leader.writeFeature(target); target == 6 {
+		if err != nil {
+			t.Fatal("audience-bearing write refused before activation", err)
+		}
+		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-work-audience-omitted"}); err != nil {
+			t.Fatal("audience was not omitted before activation", err)
+		}
+	} else if err == nil {
+		t.Fatal("new-only record accepted before activation")
 	}
 }
 

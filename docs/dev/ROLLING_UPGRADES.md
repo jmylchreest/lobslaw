@@ -113,15 +113,20 @@ false need the new reader: old binaries ignore the restriction. The recursive
 proposal/apply gate covers inbox admissions, task/prompt continuations and
 portable schedule/inbox imports. No bucket or legacy-record backfill is needed.
 Unknown legacy audiences fail closed at execution, with only authenticated
-private-origin metadata retaining private access. New audience-bearing writes
-are refused below 6, including checkpoints during mixed-version rollout.
+private-origin metadata retaining private access. Before proposal or forwarding,
+ordinary entries omit only these audience fields below 6, including nested
+continuations and task admissions. This keeps existing writes available during
+rollout; private work may lose connector access until activation. At 6 the fields
+are retained. The entry validator and replica gate remain strict, and portable
+imports carrying unsupported audience fields are still refused.
 
 Activate 5 → 6 manually after every configured member supports it. Contract 5
 remains a manual prerequisite; neither transition is added to automatic eligibility.
 `TestRollingWorkAudience` uses the genuine contract-5 baseline at
 `5412257238382b710065e51481740f6a9ed780f6` and exercises both leaders, old snapshot
-catch-up, refused writes/activation, preparation through restart, activated
-replication and old-binary refusal. Run it outside a socket-restricted sandbox:
+catch-up, omitted audiences before activation, refused activation, preparation
+through restart, activated replication and old-binary refusal. Run it outside a
+socket-restricted sandbox:
 
 ```sh
 LOBSLAW_WORK_AUDIENCE_BASELINE=/tmp/lobslaw-contract-5.test go test -p 1 -parallel 1 -count=1 -timeout 3m -run '^TestRollingWorkAudience$' ./internal/memory
@@ -229,6 +234,9 @@ flowchart LR
   C --> P[Bounded peer probes]
   C --> F[Leadership generation fence]
   F --> R[Raft log]
+  W[Ordinary writes] --> A[Omit work audience below contract 6]
+  A --> G[Existing contract gate]
+  G --> F
   R --> S[Deterministic contract state machine: 1 to 2 to 3 to 4]
   S --> B[Atomic storage adapter: schema, backfill and watermark]
 ```
