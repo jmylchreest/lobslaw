@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { api, type LearnedChange } from "../api";
-import { Err, Spinner, useLoad } from "../components/ui";
+import { Err, Spinner, useAsyncAction, useLoad } from "../components/ui";
 
 const reviewPollMS = 15000;
 const reviewChangedEvent = "lobslaw:learned-reviewed";
@@ -49,39 +49,88 @@ export function LearnedReviews() {
 function ReviewInspector({ id, onDecided }: { id: string; onDecided: (message: string) => void }) {
   const { data, loading, error, reload } = useLoad(() => api.learnedReview(id), [id]);
   const [inspected, setInspected] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { pending: busy, run } = useAsyncAction();
   const [failure, setFailure] = useState<Error | null>(null);
-  function refresh() { setInspected(false); setFailure(null); reload(); }
-  async function decide(approve: boolean) {
+  function refresh() {
+    setInspected(false);
+    setFailure(null);
+    reload();
+  }
+  function decide(approve: boolean) {
+    run(() => saveDecision(approve));
+  }
+
+  async function saveDecision(approve: boolean) {
     if (!data || !inspected || busy || failure) return;
-    setBusy(true);
-    try { onDecided((await api.decideLearnedReview(data, approve)).message); }
-    catch (err) { setFailure(err as Error); setInspected(false); }
-    finally { setBusy(false); }
+    try {
+      onDecided((await api.decideLearnedReview(data, approve)).message);
+    } catch (err) {
+      setFailure(err as Error);
+      setInspected(false);
+    }
   }
   if (loading) return <Spinner />;
-  if (error) return <><Err error={error} /><button className="btn" onClick={refresh}>Reload proposal</button></>;
+  if (error)
+    return (
+      <>
+        <Err error={error} />
+        <button className="btn" onClick={refresh}>
+          Reload proposal
+        </button>
+      </>
+    );
   if (!data) return null;
-  return <section className="pad" aria-label="Proposal inspection">
-    <h2>{data.name}</h2>
-    <p>Author: {data.author || "not recorded"}</p>
-    <p>Revision {data.revision} · <code>{data.digest}</code></p>
-    <p>Source turn: {data.turnId || "not recorded"}</p>
-    <h3>{data.pending ? (data.active ? "Current approved version" : "Original proposal (not active)") : "Proposed content (not active)"}</h3>
-    <ReviewContent content={data} />
-    {data.pending && <><h3>Proposed amendment</h3>
-      <p>Rationale: {data.pending.rationale}</p><p>Source turn: {data.pending.turnId || "not recorded"}</p>
-      <ReviewContent content={data.pending} />
-    </>}
-    {failure && <><Err error={failure} /><p>Reload and inspect the current proposal before deciding again. The previous decision is not retried automatically.</p></>}
-    <button className="btn" disabled={busy} onClick={refresh}>Reload proposal</button>
-    <fieldset disabled={busy || !!failure}>
-      <legend>Human review decision</legend>
-      <label><input type="checkbox" checked={inspected} onChange={(e) => setInspected(e.target.checked)} /> I have inspected the instructions and reference files shown above.</label>
-      <button className="btn" disabled={!inspected} onClick={() => void decide(true)}>Approve reviewed proposal</button>
-      <button className="btn" disabled={!inspected} onClick={() => void decide(false)}>Reject reviewed proposal</button>
-    </fieldset>
-  </section>;
+  return (
+    <section className="pad" aria-label="Proposal inspection">
+      <h2>{data.name}</h2>
+      <p>Author: {data.author || "not recorded"}</p>
+      <p>
+        Revision {data.revision} · <code>{data.digest}</code>
+      </p>
+      <p>Source turn: {data.turnId || "not recorded"}</p>
+      <h3>
+        {data.pending
+          ? data.active
+            ? "Current approved version"
+            : "Original proposal (not active)"
+          : "Proposed content (not active)"}
+      </h3>
+      <ReviewContent content={data} />
+      {data.pending && (
+        <>
+          <h3>Proposed amendment</h3>
+          <p>Rationale: {data.pending.rationale}</p>
+          <p>Source turn: {data.pending.turnId || "not recorded"}</p>
+          <ReviewContent content={data.pending} />
+        </>
+      )}
+      {failure && (
+        <>
+          <Err error={failure} />
+          <p>
+            Reload and inspect the current proposal before deciding again. The previous decision is not retried
+            automatically.
+          </p>
+        </>
+      )}
+      <button className="btn" disabled={busy} onClick={refresh}>
+        Reload proposal
+      </button>
+      <fieldset disabled={busy || !!failure}>
+        <legend>Human review decision</legend>
+        <label>
+          <input type="checkbox" checked={inspected} onChange={(e) => setInspected(e.target.checked)} /> I have
+          inspected the instructions and reference files shown above.
+        </label>
+        <button className="btn" disabled={!inspected} onClick={() => decide(true)}>
+          Approve reviewed proposal
+        </button>
+        <button className="btn" disabled={!inspected} onClick={() => decide(false)}>
+          Reject reviewed proposal
+        </button>
+      </fieldset>
+    </section>
+  );
 }
 
 // Proposal text is untrusted data. Plain text preserves exact commands and

@@ -2,22 +2,36 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, type InboxItem, type TaskApproval } from "../api";
 import { Markdown } from "../components/Markdown";
-import { useLoad } from "../components/ui";
+import { useAsyncAction, useLoad } from "../components/ui";
 import { Icon } from "./Icon";
 import { jobStepResult, jobStepTitle, liveJobLabels, liveJobStatus, statusFromTask, truncatedJobResult, type LiveJob, type LiveJobReport, type LiveJobStep } from "./liveJobs";
 
-export function LiveJobCard({ job, title, reports, names, portrait, demo, onChanged }: {
-  job: LiveJob; title: string; reports: LiveJobReport[]; names: Map<string, string>;
+export function LiveJobCard({
+  job,
+  title,
+  reports,
+  names,
+  portrait,
+  demo,
+  onChanged,
+}: {
+  job: LiveJob;
+  title: string;
+  reports: LiveJobReport[];
+  names: Map<string, string>;
   portrait?: (id: string, size: number, state?: "working" | "waiting") => ReactNode;
-  demo?: boolean; onChanged: () => void;
+  demo?: boolean;
+  onChanged: () => void;
 }) {
-  const [busy, setBusy] = useState<string>();
+  const { pending, run } = useAsyncAction();
+  const [stopping, setStopping] = useState<string>();
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
   const [decisions, setDecisions] = useState<Record<string, TaskApproval | "stopped">>({});
-  const steps = job.steps.map(step => {
+  const steps = job.steps.map((step) => {
     const local = decisions[step.item.id];
-    if (local === "stopped" && step.status === "queued" && !step.item.task_id) return { ...step, status: "stopped" as const };
+    if (local === "stopped" && step.status === "queued" && !step.item.task_id)
+      return { ...step, status: "stopped" as const };
     if (local && local !== "stopped" && BigInt(local.revision) > BigInt(step.approval?.revision ?? 0)) {
       return { ...step, approval: local, status: statusFromTask(local) || step.status };
     }
@@ -26,60 +40,113 @@ export function LiveJobCard({ job, title, reports, names, portrait, demo, onChan
   const status = liveJobStatus(steps);
   const label = status === "done" && reports.length ? "Ready to read" : liveJobLabels[status];
   const name = (step: LiveJobStep) => names.get(step.item.recipient) || step.item.recipient;
-  async function stop(step: LiveJobStep) {
-    if (busy) return;
-    setBusy(step.item.id); setError("");
+  function stop(step: LiveJobStep) {
+    if (pending) return;
+    setStopping(step.item.id);
+    setError("");
+    run(() => stopStep(step));
+  }
+
+  async function stopStep(step: LiveJobStep) {
     try {
       // The task could have been admitted since the card last polled.
       const current = await api.readItem(step.item.recipient, step.item.id);
       let decision: TaskApproval | "stopped";
       if (current.task_id) {
         const { record } = await api.taskApproval(current.task_id);
-        if (!["queued", "working", "waiting"].includes(statusFromTask(record))) throw new Error("This step is no longer active.");
+        if (!["queued", "working", "waiting"].includes(statusFromTask(record)))
+          throw new Error("This step is no longer active.");
         decision = (await api.cancelTask(record)).record;
       } else {
         if (current.status !== "pending") throw new Error("This step has already been picked up.");
         await api.actOnItem(current.recipient, current.id, "cancel");
         decision = "stopped";
       }
-      setDecisions(prior => ({ ...prior, [step.item.id]: decision }));
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not stop this step."); }
-    finally { setBusy(undefined); onChanged(); }
+      setDecisions((prior) => ({ ...prior, [step.item.id]: decision }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not stop this step.");
+    } finally {
+      onChanged();
+    }
   }
 
-  return <article className="hb-live-job" aria-label="Live job" data-job-id={job.id}>
-    <header className="hb-live-job-head">
-      <div><div className="hb-eyebrow"><Icon name="pulse" size={15} /> Live job</div><h2>{title}</h2></div>
-      <span className={`hb-live-job-status ${status}`} role="status">{label}</span>
-    </header>
-    <ol className="hb-live-job-steps">
-      {steps.map(step => <li key={step.item.id} data-work-id={step.item.id}>
-        {portrait?.(step.item.recipient, 28, step.status === "working" ? "working" : step.status === "waiting" ? "waiting" : undefined)}
-        <Link to={`/bots/${encodeURIComponent(step.item.recipient)}?work=${encodeURIComponent(step.item.id)}`} aria-label={`Open ${name(step)}’s step: ${jobStepTitle(step)}`}><strong>{name(step)}</strong> <span>{jobStepTitle(step)}</span></Link>
-        <small>{liveJobLabels[step.status]}</small>
-      </li>)}
-    </ol>
-    <div className="hb-live-job-links">
-      {steps.filter(step => step.item.task_id && (step.status === "waiting" || step.status === "uncertain")).map(step =>
-        <Link key={step.item.id} to={`/approvals/${encodeURIComponent(step.item.task_id!)}`}>{step.status === "waiting" ? "Review request" : "Review uncertain outcome"} · {name(step)} <Icon name="arrow" size={14}/></Link>)}
-      {reports.map(report => <Link key={report.id} to={report.to}>Read report: {report.title} <Icon name="arrow" size={14}/></Link>)}
-    </div>
-    <details className="hb-live-job-details" onToggle={e => setExpanded(e.currentTarget.open)}>
-      <summary>Job details</summary>
-      {expanded && steps.map(step => {
-        const taskID = step.item.task_id;
-        const canStop = !demo && !step.item.truncated_fields?.includes("task_id") && (taskID ? ["queued", "working", "waiting", "tracked"].includes(step.status) : step.status === "queued");
-        return <section key={step.item.id}>
-          <h3>{name(step)} · {jobStepTitle(step)}</h3>
-          {step.status === "done" && <StepResult step={step} />}
-          {step.item.error && step.status === "failed" && <p>{step.item.error}</p>}
-          {taskID && <Link to={`/approvals/${encodeURIComponent(taskID)}`}>View task record</Link>}
-          {canStop && <button type="button" className="hb-text-btn" disabled={!!busy} aria-label={`Stop step: ${jobStepTitle(step)}`} onClick={() => void stop(step)}>{busy === step.item.id ? "Stopping…" : "Stop step"}</button>}
-        </section>;
-      })}
-    </details>
-    {error && <p role="alert">{error}</p>}
-  </article>;
+  return (
+    <article className="hb-live-job" aria-label="Live job" data-job-id={job.id}>
+      <header className="hb-live-job-head">
+        <div>
+          <div className="hb-eyebrow">
+            <Icon name="pulse" size={15} /> Live job
+          </div>
+          <h2>{title}</h2>
+        </div>
+        <span className={`hb-live-job-status ${status}`} role="status">
+          {label}
+        </span>
+      </header>
+      <ol className="hb-live-job-steps">
+        {steps.map((step) => (
+          <li key={step.item.id} data-work-id={step.item.id}>
+            {portrait?.(step.item.recipient, 28, step.status === "working" ? "working" : step.status === "waiting" ? "waiting" : undefined)}
+            <Link
+              to={`/bots/${encodeURIComponent(step.item.recipient)}?work=${encodeURIComponent(step.item.id)}`}
+              aria-label={`Open ${name(step)}’s step: ${jobStepTitle(step)}`}
+            >
+              <strong>{name(step)}</strong> <span>{jobStepTitle(step)}</span>
+            </Link>
+            <small>{liveJobLabels[step.status]}</small>
+          </li>
+        ))}
+      </ol>
+      <div className="hb-live-job-links">
+        {steps
+          .filter((step) => step.item.task_id && (step.status === "waiting" || step.status === "uncertain"))
+          .map((step) => (
+            <Link key={step.item.id} to={`/approvals/${encodeURIComponent(step.item.task_id!)}`}>
+              {step.status === "waiting" ? "Review request" : "Review uncertain outcome"} · {name(step)}{" "}
+              <Icon name="arrow" size={14} />
+            </Link>
+          ))}
+        {reports.map((report) => (
+          <Link key={report.id} to={report.to}>
+            Read report: {report.title} <Icon name="arrow" size={14} />
+          </Link>
+        ))}
+      </div>
+      <details className="hb-live-job-details" onToggle={(e) => setExpanded(e.currentTarget.open)}>
+        <summary>Job details</summary>
+        {expanded &&
+          steps.map((step) => {
+            const taskID = step.item.task_id;
+            const canStop =
+              !demo &&
+              !step.item.truncated_fields?.includes("task_id") &&
+              (taskID ? ["queued", "working", "waiting", "tracked"].includes(step.status) : step.status === "queued");
+            return (
+              <section key={step.item.id}>
+                <h3>
+                  {name(step)} · {jobStepTitle(step)}
+                </h3>
+                {step.status === "done" && <StepResult step={step} />}
+                {step.item.error && step.status === "failed" && <p>{step.item.error}</p>}
+                {taskID && <Link to={`/approvals/${encodeURIComponent(taskID)}`}>View task record</Link>}
+                {canStop && (
+                  <button
+                    type="button"
+                    className="hb-text-btn"
+                    disabled={pending}
+                    aria-label={`Stop step: ${jobStepTitle(step)}`}
+                    onClick={() => stop(step)}
+                  >
+                    {pending && stopping === step.item.id ? "Stopping…" : "Stop step"}
+                  </button>
+                )}
+              </section>
+            );
+          })}
+      </details>
+      {error && <p role="alert">{error}</p>}
+    </article>
+  );
 }
 
 function StepResult({ step }: { step: LiveJobStep }) {
