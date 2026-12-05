@@ -18,6 +18,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/hooks"
 	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/sandbox"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -240,6 +241,9 @@ func (e *Executor) Invoke(ctx context.Context, req InvokeRequest) (result *Invok
 	if err := e.PolicyAllow(ctx, req.Claims, "tool:exec", tool.Name); err != nil {
 		return nil, err
 	}
+	if err := e.confirmTurnExposure(ctx, tool); err != nil {
+		return nil, err
+	}
 	// A sensitive-but-not-secret path escalates a policy allow to a
 	// confirmation. After PolicyAllow, so a path the operator's rules
 	// already deny is refused rather than prompted about.
@@ -283,6 +287,10 @@ func (e *Executor) Invoke(ctx context.Context, req InvokeRequest) (result *Invok
 	}
 	if err != nil {
 		return result, err
+	}
+
+	if result != nil {
+		turn.IncludeExposure(ctx, tool.UntrustedOutput())
 	}
 
 	// PostToolUse hook.
@@ -620,4 +628,35 @@ func scopeOf(c *types.Claims) string {
 
 func (e *Executor) hasPreHooks(tool, turn string, claims *types.Claims) bool {
 	return e.hooks.HasMatching(types.HookPreToolUse, hooks.Payload{"tool_name": tool, "session_id": turn, "cwd": e.cfg.WorkDir, "actor_scope": scopeOf(claims)})
+}
+
+// confirmTurnExposure is independent of reusable policy grants and never widens a denial.
+func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef) error {
+	name := tool.Name
+	if turn.ProvenanceFrom(ctx) != turn.ProvenanceDerived || !turn.ExposureFrom(ctx) {
+		return nil
+	}
+	if tool.RiskTier != types.RiskCommunicating && tool.RiskTier != types.RiskIrreversible {
+		return nil
+	}
+	// A read from the owner's own connector account can't send data anywhere an attacker chooses.
+	if strings.HasPrefix(tool.Path, BuiltinScheme) && turn.ConnectorTool(name) && tool.Effects != nil && tool.Effects.State == types.ToolReads && !tool.Effects.Reads {
+		return nil
+	}
+	if turnApproved(ctx, turnExposureAction, name) {
+		return nil
+	}
+	return &ConfirmationRequest{inner: ErrRequireConfirm, Action: turnExposureAction, Resource: name, Summary: turnExposureReason}
+}
+
+// Skills have no builtin risk declaration, so sending their arguments counts as communication.
+func (e *Executor) checkSkillPolicy(ctx context.Context, claims *types.Claims, name string) error {
+	if err := e.CheckPolicy(ctx, claims, "tool:exec", name); err != nil {
+		return err
+	}
+	tool := &types.ToolDef{Name: name, RiskTier: types.RiskCommunicating}
+	if registered, ok := e.registry.Get(name); ok {
+		tool = registered
+	}
+	return e.confirmTurnExposure(ctx, tool)
 }

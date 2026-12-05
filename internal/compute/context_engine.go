@@ -163,6 +163,7 @@ func NewContextEngine(cfg ContextEngineConfig) *ContextEngine {
 // RecallIDs carries the episodic record ids so callers can cite or
 // track retrieval rate without re-scanning.
 type ContextAssembly struct {
+	UntrustedExposure   bool `json:"-"`
 	ConnectorProvenance lobslawv1.ConnectorProvenance
 	Blocks              []promptgen.ContextBlock
 	RecallIDs           []string
@@ -253,6 +254,7 @@ func (e *ContextEngine) assemble(entries []recallEntry, strategy string) Context
 	blocks := make([]promptgen.ContextBlock, 0, len(entries))
 	spent := 0
 	provenance := turn.ProvenanceClean
+	exposed := false
 	for _, entry := range entries {
 		content := truncateContext(entry.rec.Context, recallContextMaxBytes)
 		// score and when ride on Source, which WrapContext already
@@ -312,8 +314,10 @@ func (e *ContextEngine) assemble(entries []recallEntry, strategy string) Context
 		if len(blocks) > 0 && spent+cost > e.maxRecallTokens {
 			break
 		}
+		exposed = exposed || entry.rec.UntrustedExposure
 		provenance = turn.CombineProvenance(provenance, entry.rec.ConnectorProvenance)
 		if entry.dispute != nil {
+			exposed = exposed || entry.dispute.exposed
 			provenance = turn.CombineProvenance(provenance, entry.dispute.provenance)
 		}
 		spent += cost
@@ -326,7 +330,7 @@ func (e *ContextEngine) assemble(entries []recallEntry, strategy string) Context
 		})
 	}
 
-	return ContextAssembly{ConnectorProvenance: provenance, Blocks: blocks, RecallIDs: ids}
+	return ContextAssembly{UntrustedExposure: exposed, ConnectorProvenance: provenance, Blocks: blocks, RecallIDs: ids}
 }
 
 // minLexicalTerms is how many scoring terms a message must have before
@@ -387,6 +391,7 @@ type recallEntry struct {
 // tag and nothing read it, which had the same effect for a different
 // reason.
 type disputeNote struct {
+	exposed    bool
 	provenance lobslawv1.ConnectorProvenance
 	verdict    string
 	// counterpart is the competing memory's text, already truncated.
@@ -431,6 +436,7 @@ func (e *ContextEngine) annotateDisputes(audience memory.Audience, entries []rec
 				text = epi.Event
 			}
 			note := &disputeNote{
+				exposed:     epi.UntrustedExposure,
 				provenance:  epi.ConnectorProvenance,
 				verdict:     v.GetVerdict(),
 				counterpart: truncateContext(text, recallDisputeMaxBytes),

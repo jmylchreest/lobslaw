@@ -127,3 +127,9 @@ func activateWorkContract(t testing.TB, store *memory.Store, target uint32) {
 		t.Fatal(err)
 	}
 }
+
+// ActivateUntrustedExposure constructs a contract-8 fixture without a live cluster.
+func ActivateUntrustedExposure(t testing.TB, store *memory.Store) {
+	t.Helper()
+	activateWorkContract(t, store, 8)
+}

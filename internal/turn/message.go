@@ -19,6 +19,7 @@ const (
 // OpenAI's shape; ToolCalls / ToolCallID are populated for the
 // tool-calling round-trip.
 type Message struct {
+	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	// Retained turn identity lets edits remove tool messages without exposing it to providers.
 	TurnID string `json:"-"`

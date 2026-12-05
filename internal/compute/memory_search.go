@@ -235,6 +235,7 @@ func RunMemorySearch(ctx context.Context, store *memory.Store, embedder Embeddin
 		return nil, 1, fmt.Errorf("memory_search: %w", err)
 	}
 	for _, hit := range search.Hits {
+		turn.IncludeExposure(ctx, hit.Record.UntrustedExposure)
 		turn.IncludeProvenance(ctx, hit.Record.ConnectorProvenance)
 	}
 	payload, err := MemorySearchPayload(query, search)

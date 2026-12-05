@@ -25,6 +25,7 @@ func setTaskEvidence(task *pb.TaskApprovalRecord, messages []*pb.SessionMessage,
 			m.PreparedToolCall, m.BudgetPending = nil, false
 			m.TurnId = task.TurnId
 			m.SessionId, m.Seq = task.SessionId, uint64(len(task.Transcript)+1)
+			task.UntrustedExposure = task.UntrustedExposure || m.UntrustedExposure
 			task.ConnectorProvenance = turn.CombineProvenance(task.ConnectorProvenance, m.ConnectorProvenance)
 			task.Transcript = append(task.Transcript, m)
 		}
@@ -36,6 +37,7 @@ func setTaskEvidence(task *pb.TaskApprovalRecord, messages []*pb.SessionMessage,
 		task.Receipts = append(task.Receipts, proto.Clone(receipt).(*pb.TurnToolInvocation))
 	}
 	for _, message := range task.Transcript {
+		message.UntrustedExposure = task.UntrustedExposure || message.UntrustedExposure
 		message.ConnectorProvenance = turn.CombineProvenance(task.ConnectorProvenance, message.ConnectorProvenance)
 	}
 	if proto.Size(task) > maxTaskCheckpoint {
@@ -56,7 +58,7 @@ func TaskSessionRecords(store *Store, channel, user string) ([]*pb.SessionRecord
 		if task.SessionId == "" || len(task.Transcript) == 0 || (channel != "" && channel != "bot") || (user != "" && user != task.Owner) {
 			return nil
 		}
-		out = append(out, &pb.SessionRecord{ConnectorProvenance: task.ConnectorProvenance, Id: task.SessionId, Channel: "bot", ChannelId: strings.TrimPrefix(task.SessionId, "bot:"), UserId: task.Owner, CreatedAt: task.CreatedAt, UpdatedAt: task.CreatedAt, NextSeq: uint64(len(task.Transcript) + len(task.Receipts) + 1), FirstSeq: 1})
+		out = append(out, &pb.SessionRecord{UntrustedExposure: task.UntrustedExposure, ConnectorProvenance: task.ConnectorProvenance, Id: task.SessionId, Channel: "bot", ChannelId: strings.TrimPrefix(task.SessionId, "bot:"), UserId: task.Owner, CreatedAt: task.CreatedAt, UpdatedAt: task.CreatedAt, NextSeq: uint64(len(task.Transcript) + len(task.Receipts) + 1), FirstSeq: 1})
 		return nil
 	})
 	return out, err
@@ -85,7 +87,7 @@ func TaskSessionMessages(store *Store, session string) ([]*pb.SessionMessage, er
 		if err != nil {
 			return nil, err
 		}
-		messages = append(messages, &pb.SessionMessage{ConnectorProvenance: task.ConnectorProvenance, Role: "tool", Content: "Tool receipt: " + string(content), TurnId: task.TurnId})
+		messages = append(messages, &pb.SessionMessage{UntrustedExposure: task.UntrustedExposure, ConnectorProvenance: task.ConnectorProvenance, Role: "tool", Content: "Tool receipt: " + string(content), TurnId: task.TurnId})
 	}
 	for i, m := range messages {
 		m.SessionId = session

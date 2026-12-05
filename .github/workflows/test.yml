@@ -457,6 +457,35 @@ jobs:
         run: go test -race -count=1 -timeout 3m -run '^TestRollingConnectorProvenance$' ./internal/memory
     needs: changes
     if: needs.changes.outputs.backend == 'true'
+  untrusted-exposure-upgrade:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: checkout candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: checkout contract-7 baseline
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: 8494d0a3b7ea607abe73b0e291a25cf4a1952df0
+          path: .untrusted-exposure-baseline
+          persist-credentials: false
+      - name: setup go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: compile genuine baseline binary
+        working-directory: .untrusted-exposure-baseline
+        run: go test -c -o "$RUNNER_TEMP/untrusted-exposure-baseline.test" ./internal/memory
+      - name: exercise untrusted exposure rollout
+        env:
+          LOBSLAW_UNTRUSTED_EXPOSURE_BASELINE: ${{ runner.temp }}/untrusted-exposure-baseline.test
+        run: go test -race -count=1 -timeout 3m -run '^TestRollingUntrustedExposure$' ./internal/memory
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
   automatic-upgrade:
     runs-on: ubuntu-latest
     permissions:

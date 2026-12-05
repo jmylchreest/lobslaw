@@ -6,3 +6,8 @@ const (
 	// MaxProviderMediaBytes allows inline generated media without unlimited buffering.
 	MaxProviderMediaBytes int64 = 128 << 20
 )
+
+const (
+	turnExposureAction = "tool:exposed_turn"
+	turnExposureReason = "this turn holds private data and read untrusted content"
+)

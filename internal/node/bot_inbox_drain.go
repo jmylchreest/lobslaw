@@ -182,6 +182,7 @@ func (n *Node) drainOneInboxItem(ctx context.Context, recipient string) error {
 	defer cancel()
 	_, runErr := n.startTeamTask(workCtx, compute.ProcessMessageRequest{
 		BotID:               recipient,
+		UntrustedExposure:   true,
 		ConnectorProvenance: item.ConnectorProvenance,
 		SharedConversation:  turn.RestoreSharedConversation(item.SharedConversation, item.PrivateReviewOrigin),
 		Bot:                 profile,

@@ -11,6 +11,7 @@ import (
 // never hold a live budget object — Caps and Spent are enough for a
 // local or remote runner to reconstruct one.
 type Request struct {
+	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	Message             string
 	Claims              *types.Claims
@@ -36,6 +37,7 @@ type Request struct {
 
 // Response is the per-turn output a channel renders.
 type Response struct {
+	UntrustedExposure     bool                   `json:"-"`
 	ConnectorProvenance   pb.ConnectorProvenance `json:"-"`
 	Reply                 string
 	ToolCalls             []ToolInvocation

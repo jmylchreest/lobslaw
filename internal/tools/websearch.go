@@ -90,7 +90,8 @@ func WebSearchToolDef(providers ...string) *types.ToolDef {
 			"required": ["query"],
 			"additionalProperties": false
 		}`),
-		RiskTier: types.RiskCommunicating,
+		RiskTier:        types.RiskCommunicating,
+		OutputUntrusted: new(true),
 	}
 }
 

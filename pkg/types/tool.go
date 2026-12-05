@@ -1,6 +1,9 @@
 package types
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // ToolDef describes a tool available to the agent. Invocations go
 // through exec.Cmd with a typed argv constructed from ArgvTemplate —
@@ -17,6 +20,8 @@ import "encoding/json"
 // even though they're optional on the struct for backward
 // compatibility.
 type ToolDef struct {
+	// OutputUntrusted is operator metadata; nil defaults external tools to untrusted.
+	OutputUntrusted  *bool           `json:"output_untrusted,omitempty"`
 	Name             string          `json:"name"`
 	Path             string          `json:"path"`
 	ArgvTemplate     []string        `json:"argv_template"`
@@ -51,4 +56,12 @@ type ToolPermission struct {
 	Tool         string   `json:"tool"`
 	Effect       Effect   `json:"effect"`
 	AllowedPaths []string `json:"allowed_paths,omitempty"`
+}
+
+// UntrustedOutput defaults undeclared subprocess and MCP output to untrusted.
+func (t *ToolDef) UntrustedOutput() bool {
+	if t.OutputUntrusted != nil {
+		return *t.OutputUntrusted
+	}
+	return !strings.HasPrefix(t.Path, "builtin:")
 }

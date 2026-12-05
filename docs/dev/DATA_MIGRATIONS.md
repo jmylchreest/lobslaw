@@ -42,7 +42,7 @@ pre-upgrade source using its original binary and keys instead.
 
 | Surface | Current | Historical handling |
 |---|---|---|
-| State database / physical snapshot | 7 (connector provenance) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
+| State database / physical snapshot | 8 (untrusted exposure) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
 | Raft command envelope | 1 | Explicit historical profile for colliding fields; additive version on new proposals |
 | Physical directory manifest | 1 | Missing manifest allowed only when historical interpretation is unambiguous or explicitly selected |
 | Portable knowledge archive | 2 | Schema 1 upgrades without inventing SourceID; owner/source mappings remain explicit |
@@ -55,8 +55,8 @@ and recovery validate ciphertext before publication.
 Rolling-capable binaries retain the replicated active contract during binary
 rollout. The readable state/protocol pairs are 1 / `lobslaw-data-v1-main`,
 2 / `lobslaw-data-v2-teams`, 3 / `lobslaw-data-v3-embed-outbox`,
-4 / `lobslaw-data-v4-watch`, 5 / `lobslaw-data-v5-bot-capacity`, 6 / `lobslaw-data-v6-work-audience`, and 7 / `lobslaw-data-v7-connector-provenance`.
-The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7,
+4 / `lobslaw-data-v4-watch`, 5 / `lobslaw-data-v5-bot-capacity`, 6 / `lobslaw-data-v6-work-audience`, 7 / `lobslaw-data-v7-connector-provenance`, and 8 / `lobslaw-data-v8-untrusted-exposure`.
+The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8,
 but opening or migrating a contract-2 directory does not activate 3. Only an
 already-contract-3 historical directory takes that migration step. Online
 activation creates the outbox and commits its one-shot backfill with the contract
@@ -78,6 +78,14 @@ unsupported audience/provenance fields; strict raw-entry and archive validation
 still refuses unsupported fields. Missing provenance retains the legacy learning
 rules throughout rollout. Compaction runs and preserves the combined marker.
 
+
+The 7 → 8 step admits the boolean `untrusted_exposure` beside every
+`connector_provenance` field. Contract 8 is manual, adds no bucket and performs
+no backfill. Ordinary writes recursively clear unsupported exposure before
+proposal or forwarding, preserving provenance at contract 7. Strict raw-entry
+and archive validation still reject exposure below 8. Summaries and resumed work
+retain the flag after activation; binaries installed before activation cannot
+persist this new protection across discarded historical content.
 
 Historical Raft profiles are fixture-backed:
 

@@ -83,7 +83,7 @@ func TestConnectorProvenanceInboxReads(t *testing.T) {
 			if _, code, err := newInboxReadHandler(svc)(ctx, map[string]string{"id": "item", "connector_provenance": "clean"}); err != nil || code != 0 {
 				t.Fatalf("read: %d %v", code, err)
 			}
-			if turn.ProvenanceFrom(ctx) != value {
+			if turn.ProvenanceFrom(ctx) != value || !turn.ExposureFrom(ctx) {
 				t.Fatal("inbox result lost provenance")
 			}
 		})

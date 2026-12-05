@@ -45,7 +45,10 @@ func MessagesProvenance(messages []Message) pb.ConnectorProvenance {
 }
 
 type provenanceKey struct{}
-type provenanceState struct{ value atomic.Int32 }
+type provenanceState struct {
+	value   atomic.Int32
+	exposed atomic.Bool
+}
 
 // WithProvenance gives each turn its own accumulator; children explicitly return their state.
 func WithProvenance(ctx context.Context, value pb.ConnectorProvenance) context.Context {
@@ -74,4 +77,31 @@ func IncludeProvenance(ctx context.Context, value pb.ConnectorProvenance) {
 			}
 		}
 	}
+}
+
+// ExposureFrom reads only trusted runner state, never tool arguments or model text.
+func ExposureFrom(ctx context.Context) bool {
+	if state, ok := ctx.Value(provenanceKey{}).(*provenanceState); ok {
+		return state.exposed.Load()
+	}
+	return false
+}
+
+// IncludeExposure shares the provenance accumulator and can only make a turn stricter.
+func IncludeExposure(ctx context.Context, exposed bool) {
+	if exposed {
+		if state, ok := ctx.Value(provenanceKey{}).(*provenanceState); ok {
+			state.exposed.Store(true)
+		}
+	}
+}
+
+// MessagesExposure carries exposure independently of any model-generated content.
+func MessagesExposure(messages []Message) bool {
+	for _, message := range messages {
+		if message.Role != "system" && message.UntrustedExposure {
+			return true
+		}
+	}
+	return false
 }

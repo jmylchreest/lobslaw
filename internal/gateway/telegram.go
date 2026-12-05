@@ -697,6 +697,7 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 		Caps:                h.cfg.DefaultBudget,
 		ConversationHistory: prior.Messages,
 		ConversationSummary: prior.Summary,
+		UntrustedExposure:   prior.UntrustedExposure,
 		ConnectorProvenance: prior.ConnectorProvenance,
 		Channel:             "telegram",
 		ChannelID:           channelID,

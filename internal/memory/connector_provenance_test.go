@@ -156,7 +156,7 @@ func TestConnectorProvenanceSessionTrimAndSummary(t *testing.T) {
 			if _, err := sessions.Append(t.Context(), ref, "later", []TranscriptMessage{{Role: "assistant", Content: "later content", ConnectorProvenance: turn.ProvenanceClean}}); err != nil {
 				t.Fatal(err)
 			}
-			if err := sessions.PutSummary(t.Context(), ref, "summary content", 2, value); err != nil {
+			if err := sessions.PutSummary(t.Context(), ref, "summary content", 2, value, false); err != nil {
 				t.Fatal(err)
 			}
 			transcript, err := sessions.LoadTranscript(t.Context(), ref)
@@ -182,7 +182,7 @@ func TestConnectorProvenanceSummaryIncludesFoldedOrigin(t *testing.T) {
 	if _, err := sessions.Append(t.Context(), ref, "clean", []TranscriptMessage{{Role: "assistant", Content: "clean tail", ConnectorProvenance: turn.ProvenanceClean}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := sessions.PutSummary(t.Context(), ref, "connector summary", 1, turn.ProvenanceDerived); err != nil {
+	if err := sessions.PutSummary(t.Context(), ref, "connector summary", 1, turn.ProvenanceDerived, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sessions.Append(t.Context(), ref, "later", []TranscriptMessage{{Role: "assistant", Content: "later clean tail", ConnectorProvenance: turn.ProvenanceClean}}); err != nil {

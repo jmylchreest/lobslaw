@@ -158,6 +158,7 @@ func newWatchCreateHandler(cfg WatchConfig) compute.BuiltinFunc {
 		}
 		spec.SetParams(params)
 		c := &lobslawv1.AgentCommitment{
+			UntrustedExposure:   turn.ExposureFrom(ctx),
 			ConnectorProvenance: turn.ProvenanceFrom(ctx), Id: ids.New(),
 			// Due now: the first check sets the baseline every later one is compared with.
 			DueAt:      timestamppb.New(now),

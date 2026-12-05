@@ -119,3 +119,12 @@ func TestGitHubDiffPath(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectorOutputIsUntrusted(t *testing.T) {
+	t.Parallel()
+	for _, def := range append(GitHubToolDefs(), CalendarToolDefs()...) {
+		if !def.UntrustedOutput() {
+			t.Errorf("%s output is written by other people and must expose the turn", def.Name)
+		}
+	}
+}

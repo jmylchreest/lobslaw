@@ -71,7 +71,8 @@ func InboxToolDefs() []*types.ToolDef {
 				"required": ["body"],
 				"additionalProperties": false
 			}`),
-			RiskTier: types.RiskReversible,
+			RiskTier:        types.RiskReversible,
+			OutputUntrusted: new(false),
 		},
 		{
 			Name:        "inbox_list",
@@ -85,7 +86,8 @@ func InboxToolDefs() []*types.ToolDef {
 				},
 				"additionalProperties": false
 			}`),
-			RiskTier: types.RiskReversible,
+			RiskTier:        types.RiskReversible,
+			OutputUntrusted: new(true),
 		},
 		{
 			Name:        "inbox_read",
@@ -99,7 +101,8 @@ func InboxToolDefs() []*types.ToolDef {
 				"required": ["id"],
 				"additionalProperties": false
 			}`),
-			RiskTier: types.RiskReversible,
+			RiskTier:        types.RiskReversible,
+			OutputUntrusted: new(true),
 		},
 		{
 			Name:        "inbox_post",
@@ -117,7 +120,8 @@ func InboxToolDefs() []*types.ToolDef {
 				"required": ["bot_id", "body"],
 				"additionalProperties": false
 			}`),
-			RiskTier: types.RiskCommunicating,
+			RiskTier:        types.RiskCommunicating,
+			OutputUntrusted: new(false),
 		},
 		{
 			Name:        "inbox_resolve",
@@ -133,7 +137,8 @@ func InboxToolDefs() []*types.ToolDef {
 				"required": ["id"],
 				"additionalProperties": false
 			}`),
-			RiskTier: types.RiskReversible,
+			RiskTier:        types.RiskReversible,
+			OutputUntrusted: new(false),
 		},
 	}
 }
@@ -184,6 +189,7 @@ func newInboxListHandler(svc InboxService) compute.BuiltinFunc {
 		}
 		out := make([]map[string]any, 0, len(items))
 		for _, item := range items {
+			turn.IncludeExposure(ctx, true)
 			turn.IncludeProvenance(ctx, item.ConnectorProvenance)
 			out = append(out, inboxSummary(item))
 		}
@@ -206,6 +212,7 @@ func newInboxReadHandler(svc InboxService) compute.BuiltinFunc {
 		if err != nil {
 			return nil, 1, fmt.Errorf("inbox_read: %w", err)
 		}
+		turn.IncludeExposure(ctx, true)
 		turn.IncludeProvenance(ctx, item.ConnectorProvenance)
 		full := inboxSummary(item)
 		full["body"] = item.GetBody()
@@ -231,7 +238,7 @@ func newInboxResolveHandler(svc InboxService) compute.BuiltinFunc {
 		if id == "" {
 			return nil, 2, errors.New("inbox_resolve: id is required")
 		}
-		outcome := memory.InboxOutcome{ConnectorProvenance: turn.ProvenanceFrom(ctx), Result: args["result"]}
+		outcome := memory.InboxOutcome{UntrustedExposure: turn.ExposureFrom(ctx), ConnectorProvenance: turn.ProvenanceFrom(ctx), Result: args["result"]}
 		if strings.EqualFold(strings.TrimSpace(args["failed"]), "true") {
 			// MaxAttempts 0 so an explicit failure is final. The bot has
 			// decided this cannot be done; retrying it would be the
@@ -278,6 +285,7 @@ func newTaskCreateHandler(svc InboxService, bots compute.BotResolver) compute.Bu
 		item, err := svc.Post(ctx, &lobslawv1.BotInboxItem{
 			Recipient: me, Sender: "bot:" + me, RequestedBy: owner, OriginTurnId: caller.BotChatTurnID(),
 			SharedConversation:  new(caller.Shared),
+			UntrustedExposure:   turn.ExposureFrom(ctx),
 			ConnectorProvenance: turn.ProvenanceFrom(ctx),
 			TaskClaims:          turn.ClaimsToProto(claimsFromTurn(caller)), PrivateReviewOrigin: caller.Channel != "" && !caller.Shared,
 			Kind: lobslawv1.InboxKind_INBOX_KIND_TASK, Subject: args["subject"], Body: body,
@@ -336,6 +344,7 @@ func newInboxPostHandler(svc InboxService, bots compute.BotResolver) compute.Bui
 			RequestedBy:         requesterLabel(turnIdentity),
 			TaskClaims:          turn.ClaimsToProto(claimsFromTurn(turnIdentity)),
 			SharedConversation:  new(turnIdentity.Shared),
+			UntrustedExposure:   turn.ExposureFrom(ctx),
 			ConnectorProvenance: turn.ProvenanceFrom(ctx),
 			PrivateReviewOrigin: turnIdentity.Channel != "" && !turnIdentity.Shared,
 			Kind:                kind,

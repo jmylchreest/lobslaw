@@ -95,7 +95,8 @@ func BotToolDefs() []*types.ToolDef {
 				"properties": {},
 				"additionalProperties": false
 			}`),
-			RiskTier: types.RiskReversible,
+			RiskTier:        types.RiskReversible,
+			OutputUntrusted: new(false),
 		},
 		{
 			Name:        "bot_create",
@@ -114,7 +115,8 @@ func BotToolDefs() []*types.ToolDef {
 				"required": ["id", "display_name", "instructions"],
 				"additionalProperties": false
 			}`),
-			RiskTier: types.RiskCommunicating,
+			RiskTier:        types.RiskCommunicating,
+			OutputUntrusted: new(false),
 		},
 		{
 			Name:        "bot_update",
@@ -134,7 +136,8 @@ func BotToolDefs() []*types.ToolDef {
 				"required": ["bot_id"],
 				"additionalProperties": false
 			}`),
-			RiskTier: types.RiskCommunicating,
+			RiskTier:        types.RiskCommunicating,
+			OutputUntrusted: new(false),
 		},
 		{
 			Name:        "tell_bot",
@@ -149,7 +152,8 @@ func BotToolDefs() []*types.ToolDef {
 				"required": ["bot_id", "body"],
 				"additionalProperties": false
 			}`),
-			RiskTier: types.RiskCommunicating,
+			RiskTier:        types.RiskCommunicating,
+			OutputUntrusted: new(false),
 		},
 		{
 			Name:        "ask_bot",
@@ -164,7 +168,8 @@ func BotToolDefs() []*types.ToolDef {
 				"required": ["bot_id", "question"],
 				"additionalProperties": false
 			}`),
-			RiskTier: types.RiskCommunicating,
+			RiskTier:        types.RiskCommunicating,
+			OutputUntrusted: new(true),
 		},
 	}
 }
@@ -372,6 +377,7 @@ func newAskBotHandler(runner AskRunner, bots compute.BotResolver, inbox InboxSer
 			TurnID:              ids.New(),
 			DelegatedQuestion:   question,
 			SharedConversation:  identity.Shared,
+			UntrustedExposure:   turn.ExposureFrom(ctx),
 			ConnectorProvenance: turn.ProvenanceFrom(ctx),
 			Message: me + " asks:\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{
 				Source:  "ask_bot:" + me,
@@ -380,6 +386,7 @@ func newAskBotHandler(runner AskRunner, bots compute.BotResolver, inbox InboxSer
 			}}),
 		})
 		if resp != nil {
+			turn.IncludeExposure(ctx, true)
 			turn.IncludeProvenance(ctx, resp.ConnectorProvenance)
 		} else {
 			turn.IncludeProvenance(ctx, turn.ProvenanceUnknown)
@@ -436,6 +443,7 @@ func journalAsk(ctx context.Context, inbox InboxService, from, to, question, ans
 	asked, err := inbox.Journal(ctx, &lobslawv1.BotInboxItem{
 		Recipient:           to,
 		SharedConversation:  new(caller.Shared),
+		UntrustedExposure:   turn.ExposureFrom(ctx),
 		ConnectorProvenance: turn.ProvenanceFrom(ctx),
 		Sender:              "bot:" + from,
 		Kind:                lobslawv1.InboxKind_INBOX_KIND_QUESTION,
@@ -448,6 +456,7 @@ func journalAsk(ctx context.Context, inbox InboxService, from, to, question, ans
 	_, _ = inbox.Journal(ctx, &lobslawv1.BotInboxItem{
 		Recipient:           from,
 		SharedConversation:  new(caller.Shared),
+		UntrustedExposure:   turn.ExposureFrom(ctx),
 		ConnectorProvenance: turn.ProvenanceFrom(ctx),
 		Sender:              "bot:" + to,
 		Kind:                lobslawv1.InboxKind_INBOX_KIND_ANSWER,
@@ -489,6 +498,7 @@ func newTellBotHandler(inbox InboxService, bots compute.BotResolver) compute.Bui
 			OriginTurnId:        turnIdentity.BotChatTurnID(),
 			TaskClaims:          turn.ClaimsToProto(claimsFromTurn(turnIdentity)),
 			SharedConversation:  new(turnIdentity.Shared),
+			UntrustedExposure:   turn.ExposureFrom(ctx),
 			ConnectorProvenance: turn.ProvenanceFrom(ctx),
 			Kind:                lobslawv1.InboxKind_INBOX_KIND_TASK,
 			Body:                body,

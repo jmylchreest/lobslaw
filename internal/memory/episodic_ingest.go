@@ -27,6 +27,7 @@ type raftApplier interface {
 // package doesn't depend on internal/compute. A thin adapter wires
 // the two (see node.go).
 type EpisodicTurn struct {
+	UntrustedExposure   bool                          `json:"-"`
 	ConnectorProvenance lobslawv1.ConnectorProvenance `json:"-"`
 	Channel             string
 	ChatID              string
@@ -147,6 +148,7 @@ func (i *EpisodicIngester) IngestTurn(ctx context.Context, turn EpisodicTurn) er
 	// warning nobody reads.
 	event := textutil.Sanitise(turnEventSummary(turn.UserMessage))
 	rec := &lobslawv1.EpisodicRecord{
+		UntrustedExposure:   turn.UntrustedExposure,
 		ConnectorProvenance: turn.ConnectorProvenance,
 		Id:                  id,
 		Event:               event,

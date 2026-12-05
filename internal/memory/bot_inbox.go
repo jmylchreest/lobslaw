@@ -327,6 +327,7 @@ func (s *InboxService) Resolve(ctx context.Context, recipient, id string, outcom
 	}
 	next := proto.Clone(item).(*lobslawv1.BotInboxItem)
 	next.Result = truncate(outcome.Result, MaxInboxResult)
+	next.UntrustedExposure = item.UntrustedExposure || outcome.UntrustedExposure
 	next.ConnectorProvenance = turn.CombineProvenance(item.ConnectorProvenance, outcome.ConnectorProvenance)
 	next.SessionId = outcome.SessionID
 	// What the turn actually did, beside what it says it did.
@@ -360,6 +361,7 @@ func (s *InboxService) Resolve(ctx context.Context, recipient, id string, outcom
 
 // InboxOutcome is what happened when an item was worked.
 type InboxOutcome struct {
+	UntrustedExposure   bool `json:"-"`
 	ConnectorProvenance lobslawv1.ConnectorProvenance
 	ClaimRevision       uint64
 	Claimer             string

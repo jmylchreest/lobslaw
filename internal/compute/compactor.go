@@ -49,11 +49,11 @@ type SessionSummaryStore interface {
 	// Pending reports what is eligible for compaction: the existing
 	// summary, the sequence it covers through, and the highest
 	// sequence currently stored.
-	Pending(ctx context.Context, ref turn.SessionKey) (summary string, provenance pb.ConnectorProvenance, throughSeq, nextSeq uint64, err error)
+	Pending(ctx context.Context, ref turn.SessionKey) (summary string, provenance pb.ConnectorProvenance, exposed bool, throughSeq, nextSeq uint64, err error)
 	// Range returns messages in (afterSeq, throughSeq].
 	Range(ctx context.Context, ref turn.SessionKey, afterSeq, throughSeq uint64) ([]Message, error)
 	// PutSummary stores a compaction result.
-	PutSummary(ctx context.Context, ref turn.SessionKey, summary string, throughSeq uint64, provenance pb.ConnectorProvenance) error
+	PutSummary(ctx context.Context, ref turn.SessionKey, summary string, throughSeq uint64, provenance pb.ConnectorProvenance, exposed bool) error
 	// Title reports the session's current label, and PutTitle sets
 	// it. Titles are derived from the summary, so they ride along
 	// with compaction rather than needing their own trigger.
@@ -132,7 +132,7 @@ func (c *Compactor) MaybeCompact(ctx context.Context, key turn.SessionKey) (bool
 	if c == nil {
 		return false, nil
 	}
-	prior, provenance, through, next, err := c.store.Pending(ctx, key)
+	prior, provenance, exposed, through, next, err := c.store.Pending(ctx, key)
 	if err != nil {
 		return false, fmt.Errorf("compact: read pending: %w", err)
 	}
@@ -193,7 +193,7 @@ func (c *Compactor) MaybeCompact(ctx context.Context, key turn.SessionKey) (bool
 
 	// Folded tool calls may no longer be retained, so the summary must carry their marker.
 	provenance = turn.CombineProvenance(provenance, turn.MessagesProvenance(msgs))
-	if err := c.store.PutSummary(ctx, key, summary, boundary, provenance); err != nil {
+	if err := c.store.PutSummary(ctx, key, summary, boundary, provenance, exposed || turn.MessagesExposure(msgs)); err != nil {
 		return false, fmt.Errorf("compact: store summary: %w", err)
 	}
 	c.log.Info("session compacted",

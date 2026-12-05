@@ -162,6 +162,7 @@ func (a *sessionStoreAdapter) LoadTranscript(ctx context.Context, ref gateway.Se
 	}
 	return gateway.Transcript{
 		Summary:             t.Summary,
+		UntrustedExposure:   t.UntrustedExposure,
 		ConnectorProvenance: t.ConnectorProvenance,
 		SummarisedTurnIDs:   t.SummarisedTurnIDs,
 		Messages:            toComputeMessages(msgs),
@@ -193,12 +194,12 @@ func toMemoryKey(k turn.SessionKey) memory.SessionRef {
 	return memory.SessionRef{Channel: k.Channel, ChannelID: k.ChannelID}
 }
 
-func (a *sessionSummaryAdapter) Pending(ctx context.Context, k turn.SessionKey) (string, lobslawv1.ConnectorProvenance, uint64, uint64, error) {
+func (a *sessionSummaryAdapter) Pending(ctx context.Context, k turn.SessionKey) (string, lobslawv1.ConnectorProvenance, bool, uint64, uint64, error) {
 	t, err := a.inner.LoadTranscript(ctx, toMemoryKey(k))
 	if err != nil {
-		return "", turn.ProvenanceUnknown, 0, 0, err
+		return "", turn.ProvenanceUnknown, false, 0, 0, err
 	}
-	return t.Summary, t.ConnectorProvenance, t.SummaryThroughSeq, t.NextSeq, nil
+	return t.Summary, t.ConnectorProvenance, t.UntrustedExposure, t.SummaryThroughSeq, t.NextSeq, nil
 }
 
 func (a *sessionSummaryAdapter) Range(ctx context.Context, k turn.SessionKey, after, through uint64) ([]compute.Message, error) {
@@ -209,8 +210,8 @@ func (a *sessionSummaryAdapter) Range(ctx context.Context, k turn.SessionKey, af
 	return toComputeMessages(msgs), nil
 }
 
-func (a *sessionSummaryAdapter) PutSummary(ctx context.Context, k turn.SessionKey, summary string, through uint64, provenance lobslawv1.ConnectorProvenance) error {
-	return a.inner.PutSummary(ctx, toMemoryKey(k), summary, through, provenance)
+func (a *sessionSummaryAdapter) PutSummary(ctx context.Context, k turn.SessionKey, summary string, through uint64, provenance lobslawv1.ConnectorProvenance, exposed bool) error {
+	return a.inner.PutSummary(ctx, toMemoryKey(k), summary, through, provenance, exposed)
 }
 
 func (a *sessionSummaryAdapter) Title(ctx context.Context, k turn.SessionKey) (string, error) {
@@ -249,6 +250,7 @@ func (a *sessionBrowserAdapter) Search(ctx context.Context, q tools.SessionBrows
 	}
 	out := make([]tools.SessionBrowseHit, 0, len(hits))
 	for _, h := range hits {
+		turn.IncludeExposure(ctx, h.Session.GetUntrustedExposure())
 		turn.IncludeProvenance(ctx, h.Session.GetConnectorProvenance())
 		hit := tools.SessionBrowseHit{Info: toBrowseInfo(a.ids, h.Session), Matches: h.Matches}
 		for _, s := range h.Snippets {
@@ -278,6 +280,7 @@ func (a *sessionBrowserAdapter) Recent(ctx context.Context, limit int, visible t
 		if visible != nil && !visible(info) {
 			continue
 		}
+		turn.IncludeExposure(ctx, r.UntrustedExposure)
 		turn.IncludeProvenance(ctx, r.ConnectorProvenance)
 		out = append(out, info)
 		if limit > 0 && len(out) == limit {
@@ -311,6 +314,7 @@ func (a *sessionBrowserAdapter) Read(ctx context.Context, k turn.SessionKey, fro
 	if err != nil {
 		return nil, err
 	}
+	turn.IncludeExposure(ctx, record.GetUntrustedExposure())
 	turn.IncludeProvenance(ctx, record.GetConnectorProvenance())
 	// LoadRange is exclusive of its lower bound, so reading "from
 	// seq N" means asking for everything after N-1.
@@ -352,6 +356,7 @@ func toComputeMessages(in []memory.TranscriptMessage) []compute.Message {
 		out = append(out, compute.Message{
 			TurnID:              m.TurnID,
 			Role:                m.Role,
+			UntrustedExposure:   m.UntrustedExposure,
 			ConnectorProvenance: m.ConnectorProvenance,
 			Content:             m.Content,
 			ToolCalls:           toComputeToolCalls(m.ToolCalls),
@@ -374,6 +379,7 @@ func (a *sessionStoreAdapter) appendTurn(ctx context.Context, ref gateway.Sessio
 	for _, m := range msgs {
 		out = append(out, memory.TranscriptMessage{
 			Role:                m.Role,
+			UntrustedExposure:   m.UntrustedExposure,
 			ConnectorProvenance: m.ConnectorProvenance,
 			Content:             m.Content,
 			ToolCalls:           toTranscriptToolCalls(m.ToolCalls),

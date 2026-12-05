@@ -23,6 +23,7 @@ type BotView struct {
 }
 
 type InboxItemView struct {
+	UntrustedExposure   bool                          `json:"untrusted_exposure,omitempty"`
 	ConnectorProvenance lobslawv1.ConnectorProvenance `json:"connector_provenance,omitempty"`
 	Revision            uint64                        `json:"revision"`
 	TruncatedFields     []string                      `json:"truncated_fields,omitempty"`
@@ -88,6 +89,7 @@ func BotViewOf(rec *lobslawv1.BotRecord) BotView {
 
 func InboxViewOf(item *lobslawv1.BotInboxItem, withBody bool) InboxItemView {
 	out := InboxItemView{
+		UntrustedExposure:   item.UntrustedExposure,
 		ConnectorProvenance: item.ConnectorProvenance,
 		Revision:            item.GetRevision(),
 		TaskID:              item.GetTaskId(),

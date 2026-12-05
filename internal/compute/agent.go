@@ -281,6 +281,7 @@ type EpisodicIngester interface {
 // chat_id, user_id) so dream can cluster by conversation without
 // needing message-layer metadata.
 type EpisodicTurn struct {
+	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	Channel             string
 	ChatID              string
@@ -400,6 +401,7 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 
 // ProcessMessageRequest is the per-turn input.
 type ProcessMessageRequest struct {
+	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	// Message is the user's text for this turn.
 	Message string
@@ -518,6 +520,7 @@ type ProcessMessageRequest struct {
 
 // ProcessMessageResponse is the per-turn output.
 type ProcessMessageResponse struct {
+	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	// TaskID identifies durable delegated work, including a waiting continuation.
 	TaskID string
@@ -645,6 +648,7 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 	// needs to know whose memories it may read. Getting this order wrong
 	// is how the recall came to be unscoped in the first place.
 	ctx = turn.WithProvenance(ctx, turn.CombineProvenance(req.ConnectorProvenance, turn.MessagesProvenance(req.ConversationHistory)))
+	turn.IncludeExposure(ctx, req.UntrustedExposure || turn.MessagesExposure(req.ConversationHistory) || len(req.Attachments) > 0)
 	ctx = turn.WithIdentity(ctx, a.TurnIdentityFor(req))
 	ctx = a.withSkillAccess(ctx, req)
 	ctx = a.withTaskToolAccess(ctx, req)
@@ -786,6 +790,7 @@ func (a *Agent) recallContext(ctx context.Context, req *ProcessMessageRequest) {
 	if a.cfg.ContextEngine != nil && !req.Bot.IsSpecialist() && !isolatedTask(ctx, *req) && !watch.Probing(ctx) {
 		assembly := a.cfg.ContextEngine.Assemble(ctx, req.Message)
 		if rendered := assembly.Rendered(); rendered != "" {
+			turn.IncludeExposure(ctx, assembly.UntrustedExposure)
 			turn.IncludeProvenance(ctx, assembly.ConnectorProvenance)
 			req.RecalledContext = rendered
 			a.cfg.Logger.Debug("agent: context-engine recall injected",
@@ -822,6 +827,7 @@ func (a *Agent) maybeIngestTurn(ctx context.Context, req ProcessMessageRequest, 
 	// rather than "channel:telegram", and ChatID was never set at all,
 	// leaving the chat tag off entirely.
 	episode := EpisodicTurn{
+		UntrustedExposure:   turn.ExposureFrom(ctx),
 		ConnectorProvenance: turn.ProvenanceFrom(ctx),
 		Channel:             req.Channel,
 		ChatID:              req.ChannelID,
@@ -982,6 +988,7 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 		req.Budget.Tighten(req.Bot.Caps)
 	}
 	ctx = turn.WithProvenance(ctx, turn.CombineProvenance(req.ConnectorProvenance, turn.MessagesProvenance(priorMessages)))
+	turn.IncludeExposure(ctx, req.UntrustedExposure || turn.MessagesExposure(priorMessages) || len(req.Attachments) > 0)
 	ctx = turn.WithIdentity(ctx, a.TurnIdentityFor(req))
 	ctx = a.withSkillAccess(ctx, req)
 	ctx = a.withTaskToolAccess(ctx, req)
@@ -1016,10 +1023,12 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			resp.BudgetState = req.Budget.State()
 			result = resp
 		}
+		resp.UntrustedExposure = turn.ExposureFrom(ctx)
 		resp.ConnectorProvenance = turn.ProvenanceFrom(ctx)
 		// Stamp a copy: the provider and its callers may still hold the original messages.
 		resp.Messages = slices.Clone(resp.Messages)
 		for i := max(0, resp.TurnStartIndex); i < len(resp.Messages); i++ {
+			resp.Messages[i].UntrustedExposure = resp.Messages[i].UntrustedExposure || resp.UntrustedExposure
 			resp.Messages[i].ConnectorProvenance = resp.ConnectorProvenance
 		}
 	}()
@@ -2183,11 +2192,20 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 	if prepared != nil && prepared.DispatchKind != "skill" {
 		return inv, nil, fmt.Errorf("prepared executor tool now resolves to a skill")
 	}
+	var previous []PreparedApproval
+	if prepared != nil {
+		previous = prepared.Approvals
+	}
+	ctx, approvals := withInvocationApprovals(ctx, previous)
+	if a.cfg.Executor == nil && turn.ProvenanceFrom(ctx) == turn.ProvenanceDerived && turn.ExposureFrom(ctx) {
+		inv.Error = ErrNoPolicyEngine.Error()
+		return inv, nil, nil
+	}
 	if a.cfg.Executor != nil {
-		if err := a.cfg.Executor.CheckPolicy(ctx, req.Claims, "tool:exec", tc.Name); err != nil {
+		if err := a.cfg.Executor.checkSkillPolicy(ctx, req.Claims, tc.Name); err != nil {
 			inv.Error = err.Error()
 			if errors.Is(err, ErrRequireConfirm) {
-				inv.prepared = &PreparedToolCall{CallID: tc.ID, ToolName: tc.Name, TurnID: req.TurnID, OriginalArguments: tc.Arguments, Params: maps.Clone(params), DispatchKind: "skill"}
+				inv.prepared = &PreparedToolCall{CallID: tc.ID, ToolName: tc.Name, TurnID: req.TurnID, OriginalArguments: tc.Arguments, Params: maps.Clone(params), DispatchKind: "skill", Approvals: approvals.snapshot()}
 				action, resource, grantable, labels := confirmationOperation(err, tc.Name)
 				return inv, &pendingConfirmation{
 					Reason: confirmationReason(err), Action: action,
@@ -2207,6 +2225,13 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		Claims: req.Claims,
 		TurnID: req.TurnID,
 	})
+	exposed := true
+	if a.cfg.Executor != nil {
+		if tool, ok := a.cfg.Executor.registry.Get(tc.Name); ok {
+			exposed = tool.UntrustedOutput()
+		}
+	}
+	turn.IncludeExposure(ctx, exposed)
 	if err != nil {
 		inv.Error = err.Error()
 		a.logToolFailure(req, tc.Name, "skill dispatch failed", -1, err.Error())
@@ -2478,6 +2503,7 @@ func invokedToolNames(calls []ToolInvocation) []string {
 // Resumed results replace retained messages, so provenance must precede the final append slice.
 func toolResultForTurn(ctx context.Context, call ToolCall, invocation ToolInvocation) Message {
 	message := toolResultMessage(call, invocation)
+	message.UntrustedExposure = turn.ExposureFrom(ctx)
 	message.ConnectorProvenance = turn.ProvenanceFrom(ctx)
 	return message
 }

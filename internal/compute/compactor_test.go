@@ -15,6 +15,7 @@ import (
 
 type fakeSummaryStore struct {
 	provenance pb.ConnectorProvenance
+	exposed    bool
 	mu         sync.Mutex
 	summary    string
 	title      string
@@ -38,10 +39,10 @@ func (f *fakeSummaryStore) add(msgs ...Message) {
 	}
 }
 
-func (f *fakeSummaryStore) Pending(context.Context, turn.SessionKey) (string, pb.ConnectorProvenance, uint64, uint64, error) {
+func (f *fakeSummaryStore) Pending(context.Context, turn.SessionKey) (string, pb.ConnectorProvenance, bool, uint64, uint64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.summary, f.provenance, f.through, f.nextSeq, nil
+	return f.summary, f.provenance, f.exposed, f.through, f.nextSeq, nil
 }
 
 func (f *fakeSummaryStore) Range(_ context.Context, _ turn.SessionKey, after, through uint64) ([]Message, error) {
@@ -69,7 +70,7 @@ func (f *fakeSummaryStore) PutTitle(_ context.Context, _ turn.SessionKey, title 
 	return nil
 }
 
-func (f *fakeSummaryStore) PutSummary(_ context.Context, _ turn.SessionKey, summary string, through uint64, provenance pb.ConnectorProvenance) error {
+func (f *fakeSummaryStore) PutSummary(_ context.Context, _ turn.SessionKey, summary string, through uint64, provenance pb.ConnectorProvenance, exposed bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.putErr != nil {
@@ -78,6 +79,7 @@ func (f *fakeSummaryStore) PutSummary(_ context.Context, _ turn.SessionKey, summ
 	f.puts++
 	f.summary = summary
 	f.provenance = turn.CombineProvenance(f.provenance, provenance)
+	f.exposed = f.exposed || exposed
 	f.through = through
 	return nil
 }

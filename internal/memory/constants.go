@@ -70,3 +70,5 @@ const protobufFloat32Bytes int = 4
 
 const contractWorkAudience uint32 = 6
 const contractConnectorProvenance uint32 = 7
+
+const contractUntrustedExposure uint32 = 8
