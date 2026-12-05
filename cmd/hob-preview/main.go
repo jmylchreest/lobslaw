@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/gateway/ui"
 	"github.com/jmylchreest/lobslaw/internal/hearth"
 )
 
@@ -105,13 +106,13 @@ func main() {
 		}
 		http.ServeFile(w, r, filepath.Join(*assets, "index.html"))
 	})
-	httpServer := &http.Server{Addr: *addr, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 25 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	httpServer := &http.Server{Addr: *addr, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 25 * time.Second, Handler: ui.WithSecurityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("Origin") != "http://"+r.Host {
 			http.Error(w, "same-origin workspace request required", http.StatusForbidden)
 			return
 		}
 		mux.ServeHTTP(w, r)
-	})}
+	}))}
 	go func() { <-ctx.Done(); _ = httpServer.Close() }()
 	log.Printf("Hob sample workspace: http://%s", *addr)
 	log.Print(httpServer.ListenAndServe())

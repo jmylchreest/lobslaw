@@ -17,6 +17,16 @@ try {
     await new Promise(r => setTimeout(r, 100));
   }
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, args: ["--no-sandbox"] });
+  // Every page records Content-Security-Policy refusals; the console's policy must not block its own app.
+  const cspViolations = [];
+  const openPage = browser.newPage.bind(browser);
+  browser.newPage = async options => {
+    const opened = await openPage(options);
+    opened.on("console", message => {
+      if (message.text().includes("Content Security Policy")) cspViolations.push(`${opened.url()}: ${message.text()}`);
+    });
+    return opened;
+  };
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block" });
   page.setDefaultTimeout(18000);
   const errors = [];
@@ -613,6 +623,7 @@ try {
   await job.getByRole("status").getByText("Outcome uncertain", { exact: true }).waitFor();
   await job.getByRole("link", { name: "Review uncertain outcome · Fern" }).waitFor();
   assert.deepEqual(errors, []);
+  assert.deepEqual(cspViolations, []);
   console.log("Hob workspace: starter catalog, schedule receipts, daily brief, live job cards, teach once, chat, catch-up, approvals, files, sharing and recurring work passed.");
 } finally {
   await browser?.close();

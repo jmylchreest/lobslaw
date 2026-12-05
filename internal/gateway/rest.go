@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/console"
+	"github.com/jmylchreest/lobslaw/internal/gateway/ui"
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/logging"
@@ -364,7 +365,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.mu.Lock()
 	s.listener = ln
 	s.httpSrv = &http.Server{
-		Handler:      s.withAccessLog(mux),
+		Handler:      s.withAccessLog(ui.WithSecurityHeaders(mux)),
 		ErrorLog:     logging.StandardLogger(s.log, slog.LevelError),
 		ReadTimeout:  s.cfg.ReadTimeout,
 		WriteTimeout: s.cfg.WriteTimeout,
