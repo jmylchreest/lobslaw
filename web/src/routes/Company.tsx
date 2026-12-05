@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, type Bot, type Group, type InboxItem } from "../api";
 import { Mascot } from "../components/Mascot";
 import { InboxSummaryNotice } from "../components/InboxSummaryNotice";
-import { Err, Spinner, useLoad, when } from "../components/ui";
+import { Err, Spinner, useAsyncAction, useLoad, when } from "../components/ui";
 import { botVars } from "../theme";
 import { StateText, StatusMark, useFeedback, useNewItems } from "../components/Motion";
 
@@ -25,11 +25,19 @@ export function Company({ group, onRenamed }: { group?: Group; onRenamed: () => 
   const { data: feed, reload: reloadFeed } = useLoad(() => api.activity(200));
   const arrivals = useNewItems(feed, group?.id ?? "all");
   useEffect(() => {
-    const timer = setInterval(() => { reloadBots(); reloadFeed(); }, 8000);
+    const timer = setInterval(() => {
+      reloadBots();
+      reloadFeed();
+    }, 8000);
     return () => clearInterval(timer);
   }, [reloadBots, reloadFeed]);
 
-  if (error) return <div className="wrap wide"><Err error={error} /></div>;
+  if (error)
+    return (
+      <div className="wrap wide">
+        <Err error={error} />
+      </div>
+    );
   if (loading && !bots) return <Spinner />;
   if (!bots) return null;
 
@@ -56,12 +64,12 @@ export function Company({ group, onRenamed }: { group?: Group; onRenamed: () => 
           <GroupName group={group} onRenamed={onRenamed} />
           <div className="sub">
             {staff.length} {staff.length === 1 ? "person" : "people"}
-            {lead && <> reporting to {lead.display_name || lead.id}</>} ·{" "}
-            {working.length} working · {queued.length} queued
+            {lead && <> reporting to {lead.display_name || lead.id}</>} · {working.length} working · {queued.length}{" "}
+            queued
           </div>
         </div>
         {lead && (
-          <button className="btn primary" onClick={() => nav(`/bots/${lead.id}?brief=1`)}>
+          <button className="btn primary" onClick={() => nav(`/bots/${encodeURIComponent(lead.id)}?brief=1`)}>
             Ask for a briefing
           </button>
         )}
@@ -71,10 +79,12 @@ export function Company({ group, onRenamed }: { group?: Group; onRenamed: () => 
         <div className="col gap">
           {blocked.length > 0 && (
             <section className="needs">
-              <div className="lbl" style={{ color: "var(--bad)" }}>Needs you</div>
+              <div className="lbl" style={{ color: "var(--bad)" }}>
+                Needs you
+              </div>
               <div className="col gap-sm" style={{ marginTop: 10 }}>
                 {blocked.slice(0, 4).map((i) => (
-                  <Link key={i.id} to={`/bots/${i.recipient}`}>
+                  <Link key={i.id} to={`/bots/${encodeURIComponent(i.recipient)}`}>
                     <div className="needs-row" style={botVars(i.recipient)}>
                       <Mascot id={i.recipient} size={22} />
                       <b>{name.get(i.recipient) ?? i.recipient}</b>
@@ -128,7 +138,7 @@ export function Company({ group, onRenamed }: { group?: Group; onRenamed: () => 
 function GroupName({ group, onRenamed }: { group?: Group; onRenamed: () => void }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { pending: busy, run } = useAsyncAction();
   const notify = useFeedback();
 
   if (!group) return <h1>Your team</h1>;
@@ -137,20 +147,36 @@ function GroupName({ group, onRenamed }: { group?: Group; onRenamed: () => void 
   // only ever produces an error.
   if (!group.mine) return <h1 title={`Owned by ${group.owner}`}>{group.name}</h1>;
 
-  async function save() {
+  function save() {
+    run(saveName);
+  }
+
+  async function saveName() {
     const name = draft.trim();
     // An unchanged or empty name is a no-op, not an error: pressing
     // Enter on a name you decided not to change should just close.
-    if (!name || !group || name === group.name) { setEditing(false); return; }
-    setBusy(true);
-    try { await api.renameGroup(group.id, name, group.revision); onRenamed(); notify("Team name saved"); }
-    finally { setBusy(false); setEditing(false); }
+    if (!name || !group || name === group.name) {
+      setEditing(false);
+      return;
+    }
+    try {
+      await api.renameGroup(group.id, name, group.revision);
+      onRenamed();
+      notify("Team name saved");
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setEditing(false);
+    }
   }
 
   if (editing) {
     return (
       <input
-        className="in h1-in" autoFocus value={draft} disabled={busy}
+        className="in h1-in"
+        autoFocus
+        value={draft}
+        disabled={busy}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={save}
         onKeyDown={(e) => {
@@ -168,7 +194,10 @@ function GroupName({ group, onRenamed }: { group?: Group; onRenamed: () => void 
       <button
         type="button"
         className="h1-btn"
-        onClick={() => { setDraft(group.name); setEditing(true); }}
+        onClick={() => {
+          setDraft(group.name);
+          setEditing(true);
+        }}
         aria-label={`Rename team, currently ${group.name}`}
       >
         {group.name}
@@ -177,8 +206,16 @@ function GroupName({ group, onRenamed }: { group?: Group; onRenamed: () => void 
   );
 }
 
-function Person({ bot, work, names, lead }: {
-  bot: Bot; work: InboxItem[]; names: Map<string, string>; lead?: boolean;
+function Person({
+  bot,
+  work,
+  names,
+  lead,
+}: {
+  bot: Bot;
+  work: InboxItem[];
+  names: Map<string, string>;
+  lead?: boolean;
 }) {
   const active = work.find((w) => w.status === "claimed");
   const queued = work.filter((w) => w.status === "pending").length;
@@ -193,7 +230,7 @@ function Person({ bot, work, names, lead }: {
       : { cls: "idle", text: "Idle" };
 
   return (
-    <Link to={`/bots/${bot.id}`}>
+    <Link to={`/bots/${encodeURIComponent(bot.id)}`}>
       <div className={`person${lead ? " lead" : ""}`} style={botVars(bot.id)}>
         <Mascot id={bot.id} size={lead ? 42 : 36} dim={!bot.enabled} working={!!active} />
         <div className="grow">
@@ -202,11 +239,14 @@ function Person({ bot, work, names, lead }: {
             {!bot.enabled && <span className="tag warn">off duty</span>}
           </div>
           <div className="person-role">{bot.description || "No remit set."}</div>
-          <div className={`person-state ${state.cls}`}><StatusMark status={state.cls} /><StateText value={state.cls}>{state.text}</StateText></div>
-          {latest?.result && !active && (
-            <div className="person-last">{latest.result}</div>
-          )}
-          {(active ?? latest)?.truncated_fields?.length ? <span className="meta">Shortened summary — open bot for full details</span> : null}
+          <div className={`person-state ${state.cls}`}>
+            <StatusMark status={state.cls} />
+            <StateText value={state.cls}>{state.text}</StateText>
+          </div>
+          {latest?.result && !active && <div className="person-last">{latest.result}</div>}
+          {(active ?? latest)?.truncated_fields?.length ? (
+            <span className="meta">Shortened summary — open bot for full details</span>
+          ) : null}
           {bot.may_message.length > 0 && (
             // The reporting line, drawn from the message graph rather
             // than a second structure that could disagree with it.
@@ -217,7 +257,8 @@ function Person({ bot, work, names, lead }: {
               <span className="meta">can brief</span>
               {bot.may_message.map((t, i) => (
                 <span key={t} className="rep" style={botVars(t)}>
-                  {names.get(t) ?? t}{i < bot.may_message.length - 1 ? "," : ""}
+                  {names.get(t) ?? t}
+                  {i < bot.may_message.length - 1 ? "," : ""}
                 </span>
               ))}
             </div>
@@ -241,7 +282,10 @@ function Ledger({ items, names, arrivals }: { items: InboxItem[]; names: Map<str
     return (
       <aside className="ledger" tabIndex={0}>
         <div className="lbl">Recent work</div>
-        <div className="empty sm"><b>Nothing yet</b><span>Assign someone a task and it shows up here.</span></div>
+        <div className="empty sm">
+          <b>Nothing yet</b>
+          <span>Assign someone a task and it shows up here.</span>
+        </div>
       </aside>
     );
   }
@@ -251,7 +295,7 @@ function Ledger({ items, names, arrivals }: { items: InboxItem[]; names: Map<str
       <div className="col" style={{ marginTop: 10 }}>
         {done.map((i) => (
           <div key={i.id} data-activity-id={i.id} className={arrivals.has(i.id) ? "activity-arrival" : ""}>
-            <Link to={`/bots/${i.recipient}`}>
+            <Link to={`/bots/${encodeURIComponent(i.recipient)}`}>
               <div className={`led ${i.status}`} style={botVars(i.recipient)}>
                 {/* A node on the rail, in the bot's colour. The mascot
                     was doing avatar duty in a list where the only

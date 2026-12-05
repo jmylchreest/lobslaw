@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, type TaskApproval, type TaskChoice } from "../api";
-import { Empty, Err, Spinner, useLoad } from "../components/ui";
+import { Empty, Err, Spinner, useAsyncAction, useLoad } from "../components/ui";
 import { TaskEvidence } from "../components/TaskEvidence";
 import { Disclosure, StateText, StatusMark, useFeedback } from "../components/Motion";
 import { Markdown } from "../components/Markdown";
@@ -63,91 +63,283 @@ export function TaskApprovals() {
   </div>;
 }
 
-export function TaskCard({ task, reload, compact = false, actorName }: { task: TaskApproval; reload: () => void | Promise<void>; compact?: boolean; actorName?: string }) {
-  const [busy, setBusy] = useState(false);
+export function TaskCard({
+  task,
+  reload,
+  compact = false,
+  actorName,
+}: {
+  task: TaskApproval;
+  reload: () => void | Promise<void>;
+  compact?: boolean;
+  actorName?: string;
+}) {
+  const { pending: busy, run } = useAsyncAction();
   const [error, setError] = useState<Error | null>(null);
   const [acknowledge, setAcknowledge] = useState(false);
   const [calls, setCalls] = useState("0");
   const [spend, setSpend] = useState("0");
   const [bytes, setBytes] = useState("0");
   const notify = useFeedback();
-  const acting = useRef(false);
   useEffect(() => {
-    setAcknowledge(false); setCalls("0"); setSpend("0"); setBytes("0"); setError(null);
+    setAcknowledge(false);
+    setCalls("0");
+    setSpend("0");
+    setBytes("0");
+    setError(null);
   }, [task.revision, task.state, task.recoverable]);
   const state = taskState(task);
   const operation = task.operation;
-  async function act(action: () => Promise<unknown>) {
-    if (acting.current) return;
-    acting.current = true;
-    setBusy(true); setError(null);
-    try { await action(); await reload(); notify("Task decision saved"); } catch (err) { setError(err as Error); }
-    finally { acting.current = false; setBusy(false); }
+  function act(action: () => Promise<unknown>) {
+    if (busy) return;
+    setError(null);
+    run(async () => {
+      try {
+        await action();
+        await reload();
+        notify("Task decision saved");
+      } catch (err) {
+        setError(err as Error);
+      }
+    });
   }
   function decide(choice: TaskChoice) {
-    void act(() => api.decideTask(task, choice, choice === "budget_extension"
-      ? { tool_calls: Number(calls), spend_usd: Number(spend), egress_bytes: Number(bytes) } : undefined));
+    const extension =
+      choice === "budget_extension"
+        ? { tool_calls: Number(calls), spend_usd: Number(spend), egress_bytes: Number(bytes) }
+        : undefined;
+    act(() => api.decideTask(task, choice, extension));
   }
-  const validExtra = [Number(calls), Number(spend), Number(bytes)].every((n) => Number.isFinite(n) && n >= 0)
-    && Number.isSafeInteger(Number(calls)) && Number.isSafeInteger(Number(bytes))
-    && (Number(calls) > 0 || Number(spend) > 0 || Number(bytes) > 0);
+  const validExtra =
+    [Number(calls), Number(spend), Number(bytes)].every((n) => Number.isFinite(n) && n >= 0) &&
+    Number.isSafeInteger(Number(calls)) &&
+    Number.isSafeInteger(Number(bytes)) &&
+    (Number(calls) > 0 || Number(spend) > 0 || Number(bytes) > 0);
   const name = actorName || task.actor.replace(/^(bot|user):/, "");
   const request = task.transcript?.find((message) => message.role === "user" && message.content)?.content || "";
   const origin = sourceBlocks(request).find((block) => block.kind === "source" && inboxBotId(block.source));
   const sender = origin?.kind === "source" ? inboxBotId(origin.source) : null;
-  const title = sourceSubject(operation?.summary || request) || (task.coordinatorConversation ? "Conversation" : "Assigned work");
-  return <section className={`task-card ${state}${compact ? " compact" : ""}`} aria-label={`Task ${task.id}`}>
-    <header className="task-card-head">
-      <div className="grow"><div className="task-actor">{task.actor.startsWith("bot:") && <Mascot id={task.actor.slice(4)} size={24} waiting={state === "waiting"} working={["running", "resuming"].includes(state)} />}<span>{name}</span>{task.coordinatorConversation && <span className="meta">Conversation</span>}</div><h2 className="task-title">{title}</h2></div>
-      <span className={`task-state-badge ${state}`}><StatusMark status={state} className="task-state-mark" /><StateText value={state}>{stateLabels[state] || state.replaceAll("_", " ")}</StateText></span>
-    </header>
-    {sender && <div className="task-origin"><span className="source-caption">From</span><BotSource id={sender} /><span className="source-kind">Inbox assignment</span></div>}
-    {stateHelp[state] && <p className="task-help">{stateHelp[state]}</p>}
-    {(operation?.action || operation?.resource) && <section className="task-section"><h3 className="lbl">Requested operation</h3><pre className="task-operation">{operation.action} {operation.resource}</pre></section>}
-    {(task.budgetSpent || task.budgetLimits) && <section className="task-section"><h3 className="lbl">Budget used</h3><div className="budget-grid">
-      <Budget label="Tool calls" spent={task.budgetSpent?.toolCalls ?? 0} limit={task.budgetLimits?.toolCalls ?? 0} />
-      <Budget label="Spend (USD)" spent={task.budgetSpent?.spendUsd ?? 0} limit={task.budgetLimits?.spendUsd ?? 0} prefix="$" />
-      <Budget label="Egress (bytes)" spent={task.budgetSpent?.egressBytes ?? "0"} limit={task.budgetLimits?.egressBytes ?? "0"} />
-    </div><p className="meta">A zero limit means uncapped. Consumption is retained when adding allowance.</p></section>}
-    {task.result && <section className="task-section task-result"><h3 className="lbl">{compact ? "Result preview" : "Result"}</h3><Markdown>{task.result}</Markdown></section>}
-    <TaskEvidence transcript={task.transcript} receipts={task.receipts} />
-    {error && <><Err error={error} /><button className="btn" onClick={reload}>Reload current task state</button></>}
-    {state === "waiting" && <fieldset className="task-decision" disabled={busy}>
-      <legend>Your decision</legend>
-      {operation?.requiresBudgetExtension ? <>
-        <p>Additional allowance only; existing consumption is retained. Zero adds nothing.</p>
-        <div className="budget-grid">
-          <label className="field">Extra calls <input className="in" type="number" min="0" step="1" value={calls} onChange={(e) => setCalls(e.target.value)} /></label>
-          <label className="field">Extra USD <input className="in" type="number" min="0" step="any" value={spend} onChange={(e) => setSpend(e.target.value)} /></label>
-          <label className="field">Extra egress bytes <input className="in" type="number" min="0" step="1" value={bytes} onChange={(e) => setBytes(e.target.value)} /></label>
+  const title =
+    sourceSubject(operation?.summary || request) || (task.coordinatorConversation ? "Conversation" : "Assigned work");
+  return (
+    <section className={`task-card ${state}${compact ? " compact" : ""}`} aria-label={`Task ${task.id}`}>
+      <header className="task-card-head">
+        <div className="grow">
+          <div className="task-actor">
+            {task.actor.startsWith("bot:") && (
+              <Mascot
+                id={task.actor.slice(4)}
+                size={24}
+                waiting={state === "waiting"}
+                working={["running", "resuming"].includes(state)}
+              />
+            )}
+            <span>{name}</span>
+            {task.coordinatorConversation && <span className="meta">Conversation</span>}
+          </div>
+          <h2 className="task-title">{title}</h2>
         </div>
-        <button className="btn primary" disabled={!validExtra} onClick={() => decide("budget_extension")}>Extend budget and queue resume</button>
-      </> : <>
-        <button className="btn primary" onClick={() => decide("once")}>Approve once</button>
-        {operation?.grantable && <button className="btn" onClick={() => decide("operation")}>Allow this operation for this task</button>}
-        {operation?.grantable && !!operation.labels?.length && <button className="btn" onClick={() => decide("risk_labels")}>Allow {operation.labels.join(", ")} for this task</button>}
-      </>}
-      <button className="btn danger" onClick={() => decide("deny")}>Deny</button>
-    </fieldset>}
-    {state === "outcome_unknown" && <fieldset className="task-decision" disabled={busy}>
-      <legend>Outcome uncertain</legend>
-      <p>The previous action may have run. Closing this task does not undo external effects.</p>
-      {task.recoverable === true ? <>
-        <p>A saved checkpoint is available. Recovery requires a new approval before resuming.</p>
-        <label className="task-ack"><input type="checkbox" checked={acknowledge} onChange={(e) => setAcknowledge(e.target.checked)} /> <span>I acknowledge retrying may duplicate external effects.</span></label>
-        <button className="btn" disabled={!acknowledge} onClick={() => void act(() => api.recoverTask(task, acknowledge))}>Recover for fresh approval</button>
-      </> : <p>No recoverable checkpoint is available. Close this task; any further work requires a fresh assignment.</p>}
-      <button className="btn danger" onClick={() => void act(() => api.cancelTask(task))}>Close without replay</button>
-    </fieldset>}
-    {["waiting", "ready", "running", "resuming"].includes(state) && <>
-      {["running", "resuming"].includes(state) && <p>Cancellation stops further authorisation; it cannot undo an action already started.</p>}
-      <button className="btn" disabled={busy} onClick={() => void act(() => api.cancelTask(task))}>Cancel task</button>
-    </>}
-    <footer className="task-card-foot">
-      {compact && <Link className="btn sm" to={`/approvals/${encodeURIComponent(task.id)}`}>View task details →</Link>}
-      <Disclosure title="Task reference"><dl className="task-reference"><div><dt>Task ID</dt><dd>{task.id}</dd></div>{task.parentId && <div><dt>Parent task</dt><dd>{task.parentId}</dd></div>}{task.sessionId && <div><dt>Conversation</dt><dd>{task.sessionId}</dd></div>}{task.expiresAt && <div><dt>Authority expires</dt><dd>{task.expiresAt}</dd></div>}</dl></Disclosure>
-    </footer>
-  </section>;
+        <span className={`task-state-badge ${state}`}>
+          <StatusMark status={state} className="task-state-mark" />
+          <StateText value={state}>{stateLabels[state] || state.replaceAll("_", " ")}</StateText>
+        </span>
+      </header>
+      {sender && (
+        <div className="task-origin">
+          <span className="source-caption">From</span>
+          <BotSource id={sender} />
+          <span className="source-kind">Inbox assignment</span>
+        </div>
+      )}
+      {stateHelp[state] && <p className="task-help">{stateHelp[state]}</p>}
+      {(operation?.action || operation?.resource) && (
+        <section className="task-section">
+          <h3 className="lbl">Requested operation</h3>
+          <pre className="task-operation">
+            {operation.action} {operation.resource}
+          </pre>
+        </section>
+      )}
+      {(task.budgetSpent || task.budgetLimits) && (
+        <section className="task-section">
+          <h3 className="lbl">Budget used</h3>
+          <div className="budget-grid">
+            <Budget
+              label="Tool calls"
+              spent={task.budgetSpent?.toolCalls ?? 0}
+              limit={task.budgetLimits?.toolCalls ?? 0}
+            />
+            <Budget
+              label="Spend (USD)"
+              spent={task.budgetSpent?.spendUsd ?? 0}
+              limit={task.budgetLimits?.spendUsd ?? 0}
+              prefix="$"
+            />
+            <Budget
+              label="Egress (bytes)"
+              spent={task.budgetSpent?.egressBytes ?? "0"}
+              limit={task.budgetLimits?.egressBytes ?? "0"}
+            />
+          </div>
+          <p className="meta">A zero limit means uncapped. Consumption is retained when adding allowance.</p>
+        </section>
+      )}
+      {task.result && (
+        <section className="task-section task-result">
+          <h3 className="lbl">{compact ? "Result preview" : "Result"}</h3>
+          <Markdown>{task.result}</Markdown>
+        </section>
+      )}
+      <TaskEvidence transcript={task.transcript} receipts={task.receipts} />
+      {error && (
+        <>
+          <Err error={error} />
+          <button className="btn" onClick={reload}>
+            Reload current task state
+          </button>
+        </>
+      )}
+      {state === "waiting" && (
+        <fieldset className="task-decision" disabled={busy}>
+          <legend>Your decision</legend>
+          {operation?.requiresBudgetExtension ? (
+            <>
+              <p>Additional allowance only; existing consumption is retained. Zero adds nothing.</p>
+              <div className="budget-grid">
+                <label className="field">
+                  Extra calls{" "}
+                  <input
+                    className="in"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={calls}
+                    onChange={(e) => setCalls(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  Extra USD{" "}
+                  <input
+                    className="in"
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={spend}
+                    onChange={(e) => setSpend(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  Extra egress bytes{" "}
+                  <input
+                    className="in"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={bytes}
+                    onChange={(e) => setBytes(e.target.value)}
+                  />
+                </label>
+              </div>
+              <button className="btn primary" disabled={!validExtra} onClick={() => decide("budget_extension")}>
+                Extend budget and queue resume
+              </button>
+            </>
+          ) : (
+            <>
+              <button className="btn primary" onClick={() => decide("once")}>
+                Approve once
+              </button>
+              {operation?.grantable && (
+                <button className="btn" onClick={() => decide("operation")}>
+                  Allow this operation for this task
+                </button>
+              )}
+              {operation?.grantable && !!operation.labels?.length && (
+                <button className="btn" onClick={() => decide("risk_labels")}>
+                  Allow {operation.labels.join(", ")} for this task
+                </button>
+              )}
+            </>
+          )}
+          <button className="btn danger" onClick={() => decide("deny")}>
+            Deny
+          </button>
+        </fieldset>
+      )}
+      {state === "outcome_unknown" && (
+        <fieldset className="task-decision" disabled={busy}>
+          <legend>Outcome uncertain</legend>
+          <p>The previous action may have run. Closing this task does not undo external effects.</p>
+          {task.recoverable === true ? (
+            <>
+              <p>A saved checkpoint is available. Recovery requires a new approval before resuming.</p>
+              <label className="task-ack">
+                <input type="checkbox" checked={acknowledge} onChange={(e) => setAcknowledge(e.target.checked)} />{" "}
+                <span>I acknowledge retrying may duplicate external effects.</span>
+              </label>
+              <button
+                className="btn"
+                disabled={!acknowledge}
+                onClick={() => act(() => api.recoverTask(task, acknowledge))}
+              >
+                Recover for fresh approval
+              </button>
+            </>
+          ) : (
+            <p>
+              No recoverable checkpoint is available. Close this task; any further work requires a fresh assignment.
+            </p>
+          )}
+          <button className="btn danger" onClick={() => act(() => api.cancelTask(task))}>
+            Close without replay
+          </button>
+        </fieldset>
+      )}
+      {["waiting", "ready", "running", "resuming"].includes(state) && (
+        <>
+          {["running", "resuming"].includes(state) && (
+            <p>Cancellation stops further authorisation; it cannot undo an action already started.</p>
+          )}
+          <button className="btn" disabled={busy} onClick={() => act(() => api.cancelTask(task))}>
+            Cancel task
+          </button>
+        </>
+      )}
+      <footer className="task-card-foot">
+        {compact && (
+          <Link className="btn sm" to={`/approvals/${encodeURIComponent(task.id)}`}>
+            View task details →
+          </Link>
+        )}
+        <Disclosure title="Task reference">
+          <dl className="task-reference">
+            <div>
+              <dt>Task ID</dt>
+              <dd>{task.id}</dd>
+            </div>
+            {task.parentId && (
+              <div>
+                <dt>Parent task</dt>
+                <dd>{task.parentId}</dd>
+              </div>
+            )}
+            {task.sessionId && (
+              <div>
+                <dt>Conversation</dt>
+                <dd>{task.sessionId}</dd>
+              </div>
+            )}
+            {task.expiresAt && (
+              <div>
+                <dt>Authority expires</dt>
+                <dd>{task.expiresAt}</dd>
+              </div>
+            )}
+          </dl>
+        </Disclosure>
+      </footer>
+    </section>
+  );
 }
 
 function Budget({ label, spent, limit, prefix = "" }: { label: string; spent: number | string; limit: number | string; prefix?: string }) {

@@ -1,0 +1,412 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GiveJob, MonitorForm, Schedules, Settings } from "./forms";
+import { ArtifactView } from "./library";
+import { api } from "../api";
+import { hearthApi } from "./model";
+
+const harness = vi.hoisted(() => ({
+  actions: [] as (() => Promise<void>)[],
+  forms: [] as { action?: unknown; onSubmit?: (event: { preventDefault: () => void }) => void }[],
+  buttons: [] as { children?: unknown; onClick?: () => void }[],
+  tasks: [] as Promise<void>[],
+  setters: [] as ReturnType<typeof vi.fn>[],
+  pending: -1,
+  previewPending: false,
+  demo: true,
+  values: [] as unknown[],
+  stateIndex: 0,
+  navigate: vi.fn(),
+  mutate: vi.fn(),
+  message: vi.fn(),
+  prefs: { timezone: "Europe/London", quietStart: "22:00", quietEnd: "07:00", sound: true },
+  artifact: {
+    id: "report/with?parts",
+    title: "Report",
+    bot: "fern",
+    team: "team",
+    approved: 1,
+    shares: {},
+    versions: [{ number: 1, text: "Report text", date: "2026-12-01", job: "job/one", files: [] }],
+  },
+}));
+
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  useState: (initial: unknown) => {
+    const index = harness.stateIndex++;
+    const value = index in harness.values ? harness.values[index] : typeof initial === "function" ? initial() : initial;
+    const setter = vi.fn();
+    harness.setters.push(setter);
+    return [value, setter];
+  },
+  useTransition: () => [harness.previewPending, (action: () => Promise<void>) => harness.tasks.push(action())],
+  useActionState: (action: () => Promise<void>, initial: unknown) => {
+    const index = harness.actions.length;
+    harness.actions.push(action);
+    return [initial, action, harness.pending === index];
+  },
+}));
+vi.mock("react/jsx-runtime", async (original) => {
+  const actual = await original<typeof import("react/jsx-runtime")>();
+  function capture(type: unknown, props: Record<string, unknown>, key?: string) {
+    if (type === "form") harness.forms.push(props as (typeof harness.forms)[number]);
+    if (type === "button") harness.buttons.push(props as (typeof harness.buttons)[number]);
+    return actual.jsx(type as never, props, key);
+  }
+  return { ...actual, jsx: capture, jsxs: capture };
+});
+vi.mock("react/jsx-dev-runtime", async (original) => {
+  const actual = await original<typeof import("react/jsx-dev-runtime")>();
+  const jsxDEV: typeof actual.jsxDEV = (type, props, key, isStaticChildren, source, self) => {
+    if (type === "form") harness.forms.push(props as (typeof harness.forms)[number]);
+    if (type === "button") harness.buttons.push(props as (typeof harness.buttons)[number]);
+    return actual.jsxDEV(type, props, key, isStaticChildren, source, self);
+  };
+  return { ...actual, jsxDEV };
+});
+vi.mock("react-router-dom", () => ({
+  Link: ({ to, children, ...props }: { to: string; children: React.ReactNode }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
+  useNavigate: () => harness.navigate,
+  useParams: () => ({ artifactId: harness.artifact.id }),
+  useSearchParams: () => [new URLSearchParams("outcome=Review+the+queue&bot=fern"), vi.fn()],
+}));
+vi.mock("./Hearth", () => ({
+  useDesk: () => ({
+    state: {
+      demo: harness.demo,
+      prefs: harness.prefs,
+      artifacts: [harness.artifact],
+      deliveries: [],
+      jobs: [],
+      notes: {},
+    },
+    bots: [{ id: "fern", display_name: "Fern", enabled: true, group_id: "team" }],
+    team: { id: "team" },
+    user: "user:owner",
+    mutate: harness.mutate,
+    setMessage: harness.message,
+    setDebug: vi.fn(),
+    setShowDailyBrief: vi.fn(),
+  }),
+  Button: ({ children, onClick }: { children: React.ReactNode; onClick: () => void }) => (
+    <button type="button" onClick={onClick}>
+      {children}
+    </button>
+  ),
+  botName: () => "Fern",
+  Portrait: () => null,
+  Files: () => null,
+  chime: vi.fn(),
+}));
+vi.mock("../components/Pwa", () => ({ InstallApp: () => null }));
+vi.mock("../components/PushControls", () => ({ PushControls: () => null }));
+vi.mock("./GitHubPanel", () => ({ GitHubPanel: () => null }));
+vi.mock("./ReportReading", () => ({ ReportReading: () => null, readReportSections: () => undefined }));
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  harness.actions = [];
+  harness.forms = [];
+  harness.buttons = [];
+  harness.tasks = [];
+  harness.setters = [];
+  harness.pending = -1;
+  harness.previewPending = false;
+  harness.demo = true;
+  harness.values = [];
+  harness.stateIndex = 0;
+  harness.mutate.mockReset().mockResolvedValue({});
+  harness.message.mockReset();
+  harness.navigate.mockReset();
+});
+
+const cases = [
+  {
+    name: "recurring schedule",
+    Component: GiveJob,
+    action: 0,
+    path: "schedules",
+    errorIndex: 9,
+    payload: {
+      title: "Review the queue",
+      outcome: "Review the queue",
+      bot: "fern",
+      team: "team",
+      context: "",
+      formats: ["pdf", "csv"],
+      cadence: "daily",
+      time: "06:30",
+      timezone: "Europe/London",
+    },
+    label: "Saving…",
+    message: "Recurring schedule saved.",
+  },
+  {
+    name: "standing brief",
+    Component: MonitorForm,
+    action: 0,
+    path: "monitors",
+    errorIndex: 2,
+    payload: {
+      name: "",
+      bot: "fern",
+      url: "",
+      header: "Authorization",
+      protocol: "",
+      readAction: "",
+      fixAction: "",
+      investigation: "",
+      identifier: "",
+      field: "status",
+      match: "",
+      key: "",
+      fixUrl: "",
+      fixBody: "",
+      interval: 15,
+      consent: false,
+      team: "team",
+    },
+    label: "Save standing brief",
+    message: "Monitor saved. The Hearth will check it in the background.",
+  },
+  {
+    name: "preferences",
+    Component: Settings,
+    action: 0,
+    path: "settings",
+    errorIndex: -1,
+    payload: harness.prefs,
+    label: "Save preferences",
+    message: "Preferences saved.",
+  },
+  {
+    name: "artifact follow-up",
+    Component: ArtifactView,
+    action: 0,
+    path: "artifacts/report%2Fwith%3Fparts",
+    errorIndex: -1,
+    payload: { action: "revise", expected: 1, version: 1, text: "", bot: "" },
+    label: "Request revision",
+    message: "Revision queued. It will appear in your Inbox.",
+  },
+  {
+    name: "artifact share",
+    Component: ArtifactView,
+    action: 1,
+    path: "artifacts/report%2Fwith%3Fparts",
+    errorIndex: -1,
+    payload: { action: "share", expected: 1, version: 1, account: "user:" },
+    label: "Grant access",
+    message: "Access granted. Send the restricted link to that account.",
+  },
+];
+
+for (const entry of cases) {
+  describe(entry.name, () => {
+    it("uses a form action and preserves the payload and success message", async () => {
+      renderToStaticMarkup(<entry.Component />);
+      expect(harness.forms[entry.action].action).toBe(harness.actions[entry.action]);
+      await harness.actions[entry.action]();
+      expect(harness.mutate).toHaveBeenCalledExactlyOnceWith(entry.path, entry.payload);
+      expect(harness.message).toHaveBeenCalledWith(entry.message);
+      if (entry.path === "schedules" || entry.path === "monitors")
+        expect(harness.navigate).toHaveBeenCalledWith("/schedules");
+    });
+
+    it("keeps the original error and permits a retry without navigating on failure", async () => {
+      harness.mutate.mockRejectedValueOnce(new Error("Node did not answer"));
+      renderToStaticMarkup(<entry.Component />);
+      await expect(harness.actions[entry.action]()).resolves.toBeUndefined();
+      expect(harness.message).not.toHaveBeenCalledWith(entry.message);
+      expect(harness.navigate).not.toHaveBeenCalled();
+      if (entry.errorIndex >= 0) expect(harness.setters[entry.errorIndex]).toHaveBeenCalledWith("Node did not answer");
+      else expect(harness.message).toHaveBeenCalledWith("Node did not answer");
+      await harness.actions[entry.action]();
+      expect(harness.message).toHaveBeenCalledWith(entry.message);
+    });
+
+    it("keeps the exact submit label and disables it while pending", () => {
+      harness.pending = entry.action;
+      const html = renderToStaticMarkup(<entry.Component />);
+      expect(html).toMatch(new RegExp(`<button[^>]*disabled=""[^>]*aria-busy="true"[^>]*>${entry.label}</button>`));
+    });
+
+    it("blocks a second submit before React renders pending", async () => {
+      renderToStaticMarkup(<entry.Component />);
+      const preventDefault = vi.fn();
+      const begin = harness.forms[entry.action].onSubmit!;
+      begin({ preventDefault });
+      expect(preventDefault).not.toHaveBeenCalled();
+      begin({ preventDefault });
+      expect(preventDefault).toHaveBeenCalledOnce();
+      await harness.actions[entry.action]();
+      begin({ preventDefault });
+      expect(preventDefault).toHaveBeenCalledOnce();
+    });
+  });
+}
+
+const previews = [
+  {
+    Component: GiveJob,
+    label: "Preview first run",
+    path: "preview-schedule",
+    result: { next: "2026-12-06T06:30:00Z" },
+    valueIndex: 8,
+    errorIndex: 9,
+  },
+  {
+    Component: MonitorForm,
+    label: "Test read-only check",
+    path: "test-monitor",
+    result: { value: "healthy" },
+    valueIndex: 3,
+    errorIndex: 2,
+  },
+];
+
+for (const { Component, label, path, result, valueIndex, errorIndex } of previews) {
+  describe(label, () => {
+    it("uses its own action, blocks duplicate clicks and keeps the submit locked", async () => {
+      const post = vi.spyOn(hearthApi, "post").mockResolvedValue(result);
+      renderToStaticMarkup(<Component />);
+      const preview = harness.buttons.find((button) => button.children === label)!;
+      preview.onClick!();
+      preview.onClick!();
+      const preventDefault = vi.fn();
+      harness.forms[0].onSubmit!({ preventDefault });
+      expect(preventDefault).toHaveBeenCalledOnce();
+      await Promise.all(harness.tasks);
+      expect(post).toHaveBeenCalledOnce();
+      expect(post.mock.calls[0][0]).toBe(path);
+      expect(post.mock.calls[0][1]).toEqual(cases[Component === GiveJob ? 0 : 1].payload);
+      expect(harness.setters[valueIndex]).toHaveBeenCalledWith(
+        expect.stringMatching(/^(First run:|Read-only check succeeded: healthy)/),
+      );
+      expect(harness.mutate).not.toHaveBeenCalled();
+      expect(harness.navigate).not.toHaveBeenCalled();
+    });
+
+    it("shows a preview failure and releases the shared lock", async () => {
+      vi.spyOn(hearthApi, "post").mockRejectedValue(new Error("Read denied"));
+      renderToStaticMarkup(<Component />);
+      harness.buttons.find((button) => button.children === label)!.onClick!();
+      await Promise.all(harness.tasks);
+      expect(harness.setters[errorIndex]).toHaveBeenCalledWith("Read denied");
+      const preventDefault = vi.fn();
+      harness.forms[0].onSubmit!({ preventDefault });
+      expect(preventDefault).not.toHaveBeenCalled();
+    });
+
+    it("does not give the save button a preview pending label", () => {
+      harness.previewPending = true;
+      const html = renderToStaticMarkup(<Component />);
+      expect(html).toMatch(new RegExp(`<button[^>]*disabled=""[^>]*aria-busy="true"[^>]*>${label}</button>`));
+      expect(html).not.toContain("Saving…");
+    });
+  });
+}
+
+it("keeps handoff text and recipient in the selected artifact version", async () => {
+  harness.values[1] = "Check the totals";
+  harness.values[3] = "cedar";
+  renderToStaticMarkup(<ArtifactView />);
+  await harness.actions[0]();
+  expect(harness.mutate).toHaveBeenCalledExactlyOnceWith("artifacts/report%2Fwith%3Fparts", {
+    action: "handoff",
+    expected: 1,
+    version: 1,
+    text: "Check the totals",
+    bot: "cedar",
+  });
+  expect(harness.message).toHaveBeenCalledWith("Handoff queued.");
+  expect(harness.setters[1]).toHaveBeenCalledWith("");
+});
+
+it("normalises the sharing account without clearing the follow-up draft", async () => {
+  harness.values[1] = "Keep this draft";
+  harness.values[2] = " user:reviewer ";
+  renderToStaticMarkup(<ArtifactView />);
+  await harness.actions[1]();
+  expect(harness.mutate).toHaveBeenCalledExactlyOnceWith("artifacts/report%2Fwith%3Fparts", {
+    action: "share",
+    expected: 1,
+    version: 1,
+    account: "user:reviewer",
+  });
+  expect(harness.setters[1]).not.toHaveBeenCalled();
+});
+
+it("keeps the exact consented monitor fix in the save and read-only test payloads", async () => {
+  const fields = {
+    ...cases[1].payload,
+    name: "Source watch",
+    url: "https://example.test/status",
+    key: "test-only-token",
+    fixUrl: "https://example.test/reset",
+    fixBody: '{"reset":true}',
+    consent: true,
+  };
+  harness.values[0] = fields;
+  harness.values[1] = true;
+  const post = vi.spyOn(hearthApi, "post").mockResolvedValue({ value: "healthy" });
+  renderToStaticMarkup(<MonitorForm />);
+  harness.buttons.find((button) => button.children === "Test read-only check")!.onClick!();
+  await Promise.all(harness.tasks);
+  expect(post).toHaveBeenCalledExactlyOnceWith("test-monitor", fields);
+  await harness.actions[0]();
+  expect(harness.mutate).toHaveBeenCalledExactlyOnceWith("monitors", fields);
+});
+
+it("locks both artifact forms together and releases them after a failed save", async () => {
+  harness.mutate.mockRejectedValueOnce(new Error("Revision conflict"));
+  renderToStaticMarkup(<ArtifactView />);
+  const preventDefault = vi.fn();
+  harness.forms[0].onSubmit!({ preventDefault });
+  harness.forms[1].onSubmit!({ preventDefault });
+  expect(preventDefault).toHaveBeenCalledOnce();
+  await harness.actions[0]();
+  expect(harness.message).toHaveBeenCalledWith("Revision conflict");
+  harness.forms[1].onSubmit!({ preventDefault });
+  expect(preventDefault).toHaveBeenCalledOnce();
+  await harness.actions[1]();
+  expect(harness.message).toHaveBeenLastCalledWith("Access granted. Send the restricted link to that account.");
+});
+
+it.each([
+  { Component: GiveJob, errorIndex: 9 },
+  { Component: MonitorForm, errorIndex: 2 },
+])("renders server errors as text in $Component.name", ({ Component, errorIndex }) => {
+  harness.values[errorIndex] = '<img src="x" onerror="alert(1)">';
+  const html = renderToStaticMarkup(<Component />);
+  expect(html).toContain("&lt;img");
+  expect(html).not.toContain('<img src="x"');
+});
+
+it("keeps a failed sample button action from escaping the transition", async () => {
+  const error = new Error("Sample unavailable");
+  harness.mutate.mockRejectedValue(error);
+  const report = vi.spyOn(console, "error").mockImplementation(() => {});
+  renderToStaticMarkup(<Schedules />);
+  harness.buttons.find((button) => button.children === "Simulate a failure")!.onClick!();
+  await expect(Promise.all(harness.tasks)).resolves.toBeDefined();
+  expect(report).toHaveBeenCalledWith(error);
+  expect(harness.message).not.toHaveBeenCalled();
+});
+
+it("keeps a sign-out failure from escaping the transition or reporting success", async () => {
+  harness.demo = false;
+  const error = new Error("Sign-out unavailable");
+  vi.spyOn(api, "logout").mockRejectedValue(error);
+  const report = vi.spyOn(console, "error").mockImplementation(() => {});
+  renderToStaticMarkup(<Settings />);
+  harness.buttons.find((button) => button.children === "Sign out")!.onClick!();
+  await expect(Promise.all(harness.tasks)).resolves.toBeDefined();
+  expect(report).toHaveBeenCalledWith(error);
+  expect(harness.message).not.toHaveBeenCalled();
+});

@@ -7,7 +7,7 @@ import { TaskEvidence } from "../components/TaskEvidence";
 import { Markdown } from "../components/Markdown";
 import { Mascot } from "../components/Mascot";
 import { MultiSelect } from "../components/MultiSelect";
-import { Err, Spinner, useLoad, when } from "../components/ui";
+import { Err, Spinner, useAsyncAction, useLoad, when } from "../components/ui";
 import { botVars } from "../theme";
 import { CheckIcon, Chevron, Collapse, Disclosure, StateText, StatusMark, useFeedback, useNewItems } from "../components/Motion";
 import { useBotChat, type ChatMessage } from "../components/ChatSessions";
@@ -332,11 +332,16 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
  * can now: the turn is held open on the stream while you decide, so
  * answering here is what releases it.
  */
-export function Approval({ ask, onAnswered }: {
+export function Approval({
+  ask,
+  onAnswered,
+}: {
   ask: { id: string; reason: string; action?: string; resource?: string };
   onAnswered: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
+  const { pending, run } = useAsyncAction();
+  const [answered, setAnswered] = useState(false);
+  const busy = pending || answered;
   const [error, setError] = useState<Error | null>(null);
   const approve = useRef<HTMLButtonElement>(null);
 
@@ -350,12 +355,23 @@ export function Approval({ ask, onAnswered }: {
   // Approve is focused rather than Deny because it is the affirmative
   // action of the pair, and both are one Tab apart. Neither fires on
   // Enter without the button being focused first.
-  useEffect(() => { approve.current?.focus(); }, [ask.id]);
+  useEffect(() => {
+    approve.current?.focus();
+  }, [ask.id]);
 
-  async function answer(approve: boolean) {
-    setBusy(true); setError(null);
-    try { await api.resolvePrompt(ask.id, approve); onAnswered(); }
-    catch (e) { setError(e as Error); setBusy(false); }
+  function answer(approve: boolean) {
+    if (answered || pending) return;
+    setError(null);
+    run(async () => {
+      try {
+        await api.resolvePrompt(ask.id, approve);
+        setAnswered(true);
+        onAnswered();
+      } catch (e) {
+        setError(e as Error);
+        setAnswered(false);
+      }
+    });
   }
 
   return (
@@ -364,35 +380,38 @@ export function Approval({ ask, onAnswered }: {
     // dialog would promise a focus trap and an Escape-to-dismiss that
     // do not exist — and should not, because dismissing the question
     // is not the same as answering it.
-    <div
-      className="ask"
-      role="group"
-      aria-labelledby={`ask-${ask.id}-title`}
-      aria-describedby={`ask-${ask.id}-reason`}
-    >
+    <div className="ask" role="group" aria-labelledby={`ask-${ask.id}-title`} aria-describedby={`ask-${ask.id}-reason`}>
       {/* Announced the moment it arrives, for anyone not watching. */}
       <div className="ask-hd" id={`ask-${ask.id}-title`} role="status">
         Needs your approval
       </div>
-      <div className="ask-reason" id={`ask-${ask.id}-reason`}>{ask.reason}</div>
+      <div className="ask-reason" id={`ask-${ask.id}-reason`}>
+        {ask.reason}
+      </div>
       {ask.resource && (
         // The exact operation, verbatim and monospaced. An approval
         // dialog that paraphrases what it is asking about is how you
         // end up approving something else.
-        <pre className="ask-what">{ask.action ? `${ask.action}: ` : ""}{ask.resource}</pre>
+        <pre className="ask-what">
+          {ask.action ? `${ask.action}: ` : ""}
+          {ask.resource}
+        </pre>
       )}
       {error && <Err error={error} />}
       <div className="ask-btns">
         <button
-          ref={approve} className="btn primary sm"
-          onClick={() => answer(true)} disabled={busy}
+          ref={approve}
+          className="btn primary sm"
+          onClick={() => answer(true)}
+          disabled={busy}
           aria-label={`Approve: ${ask.reason}`}
         >
           {busy ? "…" : "Approve"}
         </button>
         <button
           className="btn ghost sm"
-          onClick={() => answer(false)} disabled={busy}
+          onClick={() => answer(false)}
+          disabled={busy}
           aria-label={`Deny: ${ask.reason}`}
         >
           Deny
@@ -511,7 +530,7 @@ function Said({ e, bot, portrait, debug = true }: { e: Extract<Entry, { kind: "s
  */
 function Handoff({ item, names }: { item: InboxItem; names: Map<string, string> }) {
   return (
-    <Link to={`/bots/${item.recipient}`} className="ev handoff" style={botVars(item.recipient)}>
+    <Link to={`/bots/${encodeURIComponent(item.recipient)}`} className="ev handoff" style={botVars(item.recipient)}>
       <span className="ev-node hand" aria-hidden="true">
         <Mascot id={item.recipient} size={18} />
       </span>
@@ -572,34 +591,69 @@ function AgentExchangeCard({ item, reply, viewer, names, portrait, task }: { ite
   </article>;
 }
 
-function Work({ item, botId, onChanged, arrived, presentation }: { item: InboxItem; botId: string; onChanged: () => void; arrived: boolean; presentation?: ConversationPresentation }) {
+function Work({
+  item,
+  botId,
+  onChanged,
+  arrived,
+  presentation,
+}: {
+  item: InboxItem;
+  botId: string;
+  onChanged: () => void;
+  arrived: boolean;
+  presentation?: ConversationPresentation;
+}) {
   const [open, setOpen] = useState(false);
   const detailId = useId();
   const [full, setFull] = useState<InboxItem | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { pending: busy, run } = useAsyncAction();
   const [error, setError] = useState<Error | null>(null);
   const notify = useFeedback();
 
   useEffect(() => {
     let live = true;
     setFull(null);
-    if (open) api.readItem(botId, item.id).then((value) => {
-      if (live) setFull(value);
-    }).catch((e) => { if (live) setError(e as Error); });
-    return () => { live = false; };
+    if (open)
+      api
+        .readItem(botId, item.id)
+        .then((value) => {
+          if (live) setFull(value);
+        })
+        .catch((e) => {
+          if (live) setError(e as Error);
+        });
+    return () => {
+      live = false;
+    };
   }, [open, botId, item.id, item.status, item.attempts, item.completed_at]);
 
-  function toggle() { setOpen((value) => !value); }
-  async function act(action: "retry" | "cancel") {
-    setBusy(true); setError(null);
-    try { setFull(await api.actOnItem(botId, item.id, action)); onChanged(); notify(action === "retry" ? "Task queued for another attempt" : "Task withdrawn"); }
-    catch (e) { setError(e as Error); } finally { setBusy(false); }
+  function toggle() {
+    setOpen((value) => !value);
+  }
+  function act(action: "retry" | "cancel") {
+    if (busy) return;
+    setError(null);
+    run(() => updateItem(action));
+  }
+
+  async function updateItem(action: "retry" | "cancel") {
+    try {
+      setFull(await api.actOnItem(botId, item.id, action));
+      onChanged();
+      notify(action === "retry" ? "Task queued for another attempt" : "Task withdrawn");
+    } catch (e) {
+      setError(e as Error);
+    }
   }
 
   const d = full ?? item;
   const returnMessage = !!presentation && (item.kind === "answer" || item.kind === "result") && item.status === "done";
   // A synchronous answer is in Body; its legacy result is a transport receipt.
-  const inlineResult = returnMessage && item.kind === "answer" ? d.body || (d.result === "delivered inline as the answer to ask_bot" ? "" : d.result) : d.result;
+  const inlineResult =
+    returnMessage && item.kind === "answer"
+      ? d.body || (d.result === "delivered inline as the answer to ask_bot" ? "" : d.result)
+      : d.result;
 
   // What happened, as a sentence rather than a status enum. "Cancelled"
   // in a chip tells you the state; "withdrawn before anyone picked it
@@ -632,27 +686,57 @@ function Work({ item, botId, onChanged, arrived, presentation }: { item: InboxIt
           <Chevron className="ev-chevron" />
         </button>
         <div className="ev-meta">
-          <StateText value={item.status} className="ev-state">{LINE[item.status] ?? item.status}</StateText>
+          <StateText value={item.status} className="ev-state">
+            {LINE[item.status] ?? item.status}
+          </StateText>
           <span className="ev-dot">·</span>
           {item.sender === "operator" ? "you asked for this" : `asked by ${item.sender.replace(/^bot:/, "")}`}
           <span className="ev-dot">·</span>
           {when(item.created_at)}
-          {d.task_id && <Link className="ev-act" to={`/approvals/${encodeURIComponent(d.task_id)}`}>Review task</Link>}
-          {!d.task_id && !d.truncated_fields?.includes("task_id") && (item.status === "failed" || item.status === "cancelled") && (
-            <button className="ev-act" onClick={(e) => { e.stopPropagation(); act("retry"); }} disabled={busy}>
-              Try again
-            </button>
+          {d.task_id && (
+            <Link className="ev-act" to={`/approvals/${encodeURIComponent(d.task_id)}`}>
+              Review task
+            </Link>
           )}
+          {!d.task_id &&
+            !d.truncated_fields?.includes("task_id") &&
+            (item.status === "failed" || item.status === "cancelled") && (
+              <button
+                className="ev-act"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  act("retry");
+                }}
+                disabled={busy}
+              >
+                Try again
+              </button>
+            )}
           {item.status === "pending" && (
-            <button className="ev-act" onClick={(e) => { e.stopPropagation(); act("cancel"); }} disabled={busy}>
+            <button
+              className="ev-act"
+              onClick={(e) => {
+                e.stopPropagation();
+                act("cancel");
+              }}
+              disabled={busy}
+            >
               Withdraw
             </button>
           )}
         </div>
         <InboxSummaryNotice item={d} />
-        {inlineResult && !open && <div className="ev-body"><Markdown>{inlineResult}</Markdown></div>}
+        {inlineResult && !open && (
+          <div className="ev-body">
+            <Markdown>{inlineResult}</Markdown>
+          </div>
+        )}
         {(!presentation || presentation.debug) && item.status === "done" && (
-          <Receipt attempts={d.tools_used} tokens={d.tokens_used == null ? undefined : Number(d.tokens_used)} cost={d.cost_usd == null ? undefined : Number(d.cost_usd)} />
+          <Receipt
+            attempts={d.tools_used}
+            tokens={d.tokens_used == null ? undefined : Number(d.tokens_used)}
+            cost={d.cost_usd == null ? undefined : Number(d.cost_usd)}
+          />
         )}
         {/* A failed item keeps its error, visibly. A task that vanished
             quietly is the failure the queue exists to prevent. */}
@@ -680,14 +764,23 @@ function Work({ item, botId, onChanged, arrived, presentation }: { item: InboxIt
  */
 function Routines({ botId, active, controls }: { botId: string; active: boolean; controls: boolean }) {
   const { data, error, loading, reload } = useLoad(() => api.routines(botId), [botId]);
-  const [busy, setBusy] = useState<string>();
+  const { pending, run } = useAsyncAction();
+  const [saving, setSaving] = useState<string>();
   const [changeError, setChangeError] = useState<Error>();
-  async function setEnabled(id: string, enabled: boolean) {
-    setBusy(id);
+  function setEnabled(id: string, enabled: boolean) {
+    if (pending) return;
+    setSaving(id);
     setChangeError(undefined);
-    try { await api.setRoutineEnabled(botId, id, enabled); reload(); }
-    catch (err) { setChangeError(err as Error); }
-    finally { setBusy(undefined); }
+    run(() => updateRoutine(id, enabled));
+  }
+
+  async function updateRoutine(id: string, enabled: boolean) {
+    try {
+      await api.setRoutineEnabled(botId, id, enabled);
+      reload();
+    } catch (err) {
+      setChangeError(err as Error);
+    }
   }
   useEffect(() => {
     if (!active) return;
@@ -699,33 +792,54 @@ function Routines({ botId, active, controls }: { botId: string; active: boolean;
   return (
     <div className="panel">
       <div className="lbl">Routines</div>
-      <p className="hint">{controls ? "Pause a repeating routine here to stop future runs. Past results stay in the conversation." : "Ask this agent to pause, resume, change, or stop a routine. Results appear in the conversation; use schedule_get to inspect its last dispatch and checkpoint."}</p>
+      <p className="hint">
+        {controls
+          ? "Pause a repeating routine here to stop future runs. Past results stay in the conversation."
+          : "Ask this agent to pause, resume, change, or stop a routine. Results appear in the conversation; use schedule_get to inspect its last dispatch and checkpoint."}
+      </p>
       {changeError && <Err error={changeError} />}
-      {error ? <Err error={error} />
-        : !data || data.length === 0 ? (
-          <div className="panel-empty">
-            Nothing scheduled. This bot can set its own routines with
-            <code>schedule_create</code> — ask it to.
-          </div>
-        ) : (
-          <div className="col gap-sm" style={{ marginTop: 9 }}>
-            {data.map((rt) => (
-              <div key={rt.id} className={`routine${rt.enabled ? "" : " off"}`}>
-                <div className="routine-top">
-                  <b>{rt.name || rt.id}</b>
-                  <code>{rt.schedule}</code>
-                  {!rt.enabled && <span className="tag warn">paused</span>}
-                  <span className="grow" />
-                  {rt.enabled && <span className="meta">{rt.next_run ? `next ${when(rt.next_run)}` : "not scheduled"}</span>}
-                  {controls && rt.handler_ref === "agent:turn" && <button type="button" className="btn ghost sm" aria-label={`${rt.enabled ? "Pause" : "Resume"} ${rt.name || rt.id}`} disabled={!!busy} onClick={() => void setEnabled(rt.id, !rt.enabled)}>{busy === rt.id ? "Saving…" : rt.enabled ? "Pause" : "Resume"}</button>}
-                </div>
-                {rt.prompt && <div className="routine-body">{rt.prompt}</div>}
-                <div className="hint">ID: {rt.id}</div>
-                {rt.last_run && <div className="meta" style={{ marginTop: 4 }}>last ran {when(rt.last_run)}</div>}
+      {error ? (
+        <Err error={error} />
+      ) : !data || data.length === 0 ? (
+        <div className="panel-empty">
+          Nothing scheduled. This bot can set its own routines with
+          <code>schedule_create</code> — ask it to.
+        </div>
+      ) : (
+        <div className="col gap-sm" style={{ marginTop: 9 }}>
+          {data.map((rt) => (
+            <div key={rt.id} className={`routine${rt.enabled ? "" : " off"}`}>
+              <div className="routine-top">
+                <b>{rt.name || rt.id}</b>
+                <code>{rt.schedule}</code>
+                {!rt.enabled && <span className="tag warn">paused</span>}
+                <span className="grow" />
+                {rt.enabled && (
+                  <span className="meta">{rt.next_run ? `next ${when(rt.next_run)}` : "not scheduled"}</span>
+                )}
+                {controls && rt.handler_ref === "agent:turn" && (
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    aria-label={`${rt.enabled ? "Pause" : "Resume"} ${rt.name || rt.id}`}
+                    disabled={pending}
+                    onClick={() => setEnabled(rt.id, !rt.enabled)}
+                  >
+                    {pending && saving === rt.id ? "Saving…" : rt.enabled ? "Pause" : "Resume"}
+                  </button>
+                )}
               </div>
-            ))}
-          </div>
-        )}
+              {rt.prompt && <div className="routine-body">{rt.prompt}</div>}
+              <div className="hint">ID: {rt.id}</div>
+              {rt.last_run && (
+                <div className="meta" style={{ marginTop: 4 }}>
+                  last ran {when(rt.last_run)}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -793,30 +907,48 @@ function Transcript({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useState(false);
   const [msgs, setMsgs] = useState<TranscriptMessage[] | null>(null);
   const [error, setError] = useState<Error | null>(null);
-  async function toggle() {
-    const next = !open; setOpen(next);
-    if (next && !msgs) {
-      try { setMsgs(await api.transcript(sessionId)); } catch (e) { setError(e as Error); }
+  const { run } = useAsyncAction();
+
+  function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (next && !msgs) run(loadTranscript);
+  }
+
+  async function loadTranscript() {
+    try {
+      setMsgs(await api.transcript(sessionId));
+    } catch (e) {
+      setError(e as Error);
     }
   }
   return (
     <div>
-      <button className="btn ghost sm" style={{ padding: 0 }} onClick={toggle} aria-expanded={open} aria-label={`${open ? "▾" : "▸"} what it did`}>
+      <button
+        className="btn ghost sm"
+        style={{ padding: 0 }}
+        onClick={toggle}
+        aria-expanded={open}
+        aria-label={`${open ? "▾" : "▸"} what it did`}
+      >
         <Chevron /> what it did
       </button>
       {error && <Err error={error} />}
       <Collapse open={open}>
         {msgs && (
-        <div className="col gap-sm" style={{ marginTop: 8, paddingLeft: 12, borderLeft: "1px solid var(--edge)" }}>
-          {msgs.map((m) => (
-            <div key={m.seq}>
-              <div className="lbl">{m.role}{m.tool_calls ? ` · ${m.tool_calls} tool calls` : ""}</div>
-              <div style={{ fontSize: 13, color: "var(--mid)", whiteSpace: "pre-wrap", marginTop: 2 }}>
-                {m.content ? <TranscriptText role={m.role}>{m.content}</TranscriptText> : "(tool calls only)"}
+          <div className="col gap-sm" style={{ marginTop: 8, paddingLeft: 12, borderLeft: "1px solid var(--edge)" }}>
+            {msgs.map((m) => (
+              <div key={m.seq}>
+                <div className="lbl">
+                  {m.role}
+                  {m.tool_calls ? ` · ${m.tool_calls} tool calls` : ""}
+                </div>
+                <div style={{ fontSize: 13, color: "var(--mid)", whiteSpace: "pre-wrap", marginTop: 2 }}>
+                  {m.content ? <TranscriptText role={m.role}>{m.content}</TranscriptText> : "(tool calls only)"}
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
         )}
       </Collapse>
     </div>
@@ -843,55 +975,90 @@ function BotHistoryList({ botId }: { botId: string }) {
 
 function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
   const [f, setF] = useState({
-    display_name: bot.display_name, description: bot.description,
+    display_name: bot.display_name,
+    description: bot.description,
     instructions: bot.instructions,
   });
   const [tools, setTools] = useState<string[]>(bot.tools);
   const [edges, setEdges] = useState<string[]>(bot.may_message);
   const catalogue = useLoad(() => api.tools());
   const roster = useLoad(() => api.listBots());
-  const [busy, setBusy] = useState(false);
+  const { pending: busy, run } = useAsyncAction();
   const [error, setError] = useState<Error | null>(null);
   const [saved, setSaved] = useState(false);
-  useEffect(() => { setSaved(false); }, [f, tools, edges]);
+  useEffect(() => {
+    setSaved(false);
+  }, [f, tools, edges]);
   useEffect(() => {
     if (!saved) return;
     const timer = setTimeout(() => setSaved(false), 2500);
     return () => clearTimeout(timer);
   }, [saved]);
 
-  async function save(patch?: Partial<Bot>) {
+  function save(patch?: Partial<Bot>) {
     if (busy) return;
     setSaved(false);
-    setBusy(true); setError(null);
+    setError(null);
+    run(() => updateSettings(patch));
+  }
+
+  async function updateSettings(patch?: Partial<Bot>) {
     try {
-      await api.updateBot(bot.id, { revision: bot.revision, ...(patch ?? {
-        display_name: f.display_name, description: f.description, instructions: f.instructions,
-        tools, may_message: edges,
-      }) });
-      setSaved(!patch); onSaved();
-    } catch (e) { setError(e as Error); } finally { setBusy(false); }
+      await api.updateBot(bot.id, {
+        revision: bot.revision,
+        ...(patch ?? {
+          display_name: f.display_name,
+          description: f.description,
+          instructions: f.instructions,
+          tools,
+          may_message: edges,
+        }),
+      });
+      setSaved(!patch);
+      onSaved();
+    } catch (e) {
+      setError(e as Error);
+    }
   }
 
   return (
     <div className="card pad col gap-lg">
       <div className="field">
         <label htmlFor="bot-display-name">Display name</label>
-        <input id="bot-display-name" className="in" value={f.display_name} onChange={(e) => setF({ ...f, display_name: e.target.value })} />
+        <input
+          id="bot-display-name"
+          className="in"
+          value={f.display_name}
+          onChange={(e) => setF({ ...f, display_name: e.target.value })}
+        />
       </div>
       <div className="field">
         <label htmlFor="bot-description">Description</label>
-        <input id="bot-description" className="in" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
+        <input
+          id="bot-description"
+          className="in"
+          value={f.description}
+          onChange={(e) => setF({ ...f, description: e.target.value })}
+        />
       </div>
       <div className="field">
         <label htmlFor="bot-instructions">Instructions</label>
-        <textarea id="bot-instructions" className="ta" rows={7} value={f.instructions}
-          onChange={(e) => setF({ ...f, instructions: e.target.value })} />
+        <textarea
+          id="bot-instructions"
+          className="ta"
+          rows={7}
+          value={f.instructions}
+          onChange={(e) => setF({ ...f, instructions: e.target.value })}
+        />
         <div className="hint">Rides on every turn this bot takes. The role, not a task.</div>
       </div>
       <MultiSelect
         label="Tools"
-        options={(catalogue.data ?? []).map((t) => ({ value: t.name, label: toolDisplayName(t.name), hint: t.description }))}
+        options={(catalogue.data ?? []).map((t) => ({
+          value: t.name,
+          label: toolDisplayName(t.name),
+          hint: t.description,
+        }))}
         value={tools}
         onChange={setTools}
         placeholder="Search tools…"
@@ -901,8 +1068,7 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
         <div className="field">
           <label>Can message</label>
           <div className="hint">
-            The coordinator reaches every bot in its team automatically; the list is kept up to
-            date as bots are added.
+            The coordinator reaches every bot in its team automatically; the list is kept up to date as bots are added.
           </div>
         </div>
       ) : (
@@ -919,7 +1085,16 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
       {error && <Err error={error} />}
       <div className="row gap-sm settings-actions">
         <button className={`btn primary${saved ? " action-saved" : ""}`} onClick={() => save()} disabled={busy}>
-          {busy ? "Saving…" : saved ? <><CheckIcon />Saved</> : "Save"}
+          {busy ? (
+            "Saving…"
+          ) : saved ? (
+            <>
+              <CheckIcon />
+              Saved
+            </>
+          ) : (
+            "Save"
+          )}
         </button>
         {/* The coordinator answers your Telegram messages and the API
             refuses to remove it, so the control is absent rather than
@@ -930,7 +1105,9 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
           </button>
         )}
         <div className="grow" />
-        <Link className="btn ghost sm" to="/config">Node config →</Link>
+        <Link className="btn ghost sm" to="/config">
+          Node config →
+        </Link>
       </div>
     </div>
   );
