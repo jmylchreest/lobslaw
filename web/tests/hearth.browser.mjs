@@ -9,6 +9,56 @@ import { chromium } from "playwright";
 const origin = "http://127.0.0.1:4186";
 const data = await mkdtemp(join(tmpdir(), "hob-flow-"));
 const server = spawn(process.env.HOB_PREVIEW_BIN || "../bin/hob-preview", ["-listen", "127.0.0.1:4186", "-data", data, "-assets", "../internal/gateway/ui/dist"], { stdio: "inherit" });
+async function assertHobAccessibility(page) {
+  await page.locator(".hb").evaluate(el => Promise.all(el.getAnimations({ subtree: true })
+    .filter(animation => animation.effect.getTiming().iterations !== Infinity)
+    .map(animation => animation.finished.catch(() => {}))));
+  await page.keyboard.press("Tab");
+  const failures = await page.evaluate(() => {
+    const failures = [];
+    const rgb = value => value.match(/[\d.]+/g).map(Number);
+    const luminance = channels => channels.slice(0, 3).reduce((sum, channel, i) => {
+      const c = channel / 255;
+      return sum + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    }, 0);
+    const contrast = (a, b) => {
+      const x = luminance(a), y = luminance(b);
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    };
+    const background = el => {
+      const c = rgb(getComputedStyle(el).backgroundColor);
+      if (c.length < 4 || c[3] === 1) return c;
+      const parent = el.parentElement ? background(el.parentElement) : [255, 255, 255];
+      return c.slice(0, 3).map((channel, i) => channel * c[3] + parent[i] * (1 - c[3]));
+    };
+    for (const el of document.querySelectorAll(".hb *")) {
+      if (!el.checkVisibility({ visibilityProperty: true }) || el.closest(".sr-only")) continue;
+      const text = [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join("").trim();
+      if (!text) continue;
+      const style = getComputedStyle(el), size = parseFloat(style.fontSize);
+      const label = `${el.className}: ${text.slice(0, 45)}`;
+      const eyebrow = size >= 11 && style.textTransform === "uppercase" && parseFloat(style.letterSpacing) > 0;
+      if (size < 12 && !eyebrow) failures.push(`${label}: ${size}px`);
+      const minimum = el.matches(".ev-dot") || size >= 24 || size >= 18.66 && Number(style.fontWeight) >= 700 ? 3 : 4.5;
+      if (contrast(rgb(style.color), background(el)) < minimum) failures.push(`${label}: text contrast`);
+      for (let parent = el; parent?.closest(".hb"); parent = parent.parentElement) {
+        if (Number(getComputedStyle(parent).opacity) < 1) failures.push(`${label}: faded text`);
+      }
+    }
+    for (const el of document.querySelectorAll('.hb :is(a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex="0"]):not(:disabled)')) {
+      if (!el.checkVisibility({ visibilityProperty: true })) continue;
+      el.focus();
+      const style = getComputedStyle(el);
+      if (!el.matches(":focus-visible") || style.outlineStyle === "none" || parseFloat(style.outlineWidth) < 2) {
+        failures.push(`${el.className}: missing keyboard focus`);
+      } else if (contrast(rgb(style.outlineColor), background(el.parentElement)) < 3) {
+        failures.push(`${el.className}: focus contrast`);
+      }
+    }
+    return failures;
+  });
+  assert.deepEqual(failures, [], `Hob accessibility at ${page.url()}`);
+}
 let browser;
 try {
   for (let attempt = 0; ; attempt++) {
@@ -57,6 +107,8 @@ try {
     await page.locator(".hb-hob-row").filter({ has: page.locator(".hb-hob-person strong", { hasText: name }) }).getByText("Available", { exact: true }).waitFor();
   }
   await page.goto(origin);
+  assert.ok(await button("Send").isDisabled());
+  await assertHobAccessibility(page);
   await page.getByText("Today’s brief", { exact: true }).click();
   const calendar = page.getByRole("region", { name: "Today’s calendar" });
   assert.equal(await calendar.getByRole("link", { name: "Workshop planning" }).getAttribute("href"), "https://calendar.google.com/calendar/event?eid=example");
@@ -118,6 +170,7 @@ try {
     await tab.click();
     await page.waitForURL(origin + path);
     await tab.and(page.locator('[aria-current="page"]')).waitFor();
+    await assertHobAccessibility(page);
     assert.deepEqual(await conversations.getByRole("link").allTextContents(), roster);
     assert.ok(await rail.evaluate((el, original) => el === original, originalRail));
     const { x, width } = await rail.boundingBox();
@@ -377,6 +430,7 @@ try {
   await job.getByRole("status").getByText("Ready to read", { exact: true }).waitFor();
   const jobBox = await job.boundingBox();
   assert.ok(jobBox && jobBox.x >= 0 && jobBox.x + jobBox.width <= 390, "live job card overflowed the phone viewport");
+  await assertHobAccessibility(page);
 
   const composer = await message.boundingBox();
   await button("Catch me up").click();
