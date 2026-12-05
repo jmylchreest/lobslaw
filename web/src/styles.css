@@ -566,9 +566,9 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 @media (max-width: 860px) {
   html, body { overflow: hidden; overscroll-behavior: none; }
   #root {
-    position: fixed; top: 0; left: 0; right: 0;
+    /* A transform here would make fixed navigation scroll with this container. */
+    position: fixed; top: var(--visible-top, 0px); left: 0; right: 0;
     height: var(--visible-height, 100dvh);
-    transform: translateY(var(--visible-top, 0px));
     overflow-x: hidden; overflow-y: auto;
   }
   .composer-hint { display: none; }

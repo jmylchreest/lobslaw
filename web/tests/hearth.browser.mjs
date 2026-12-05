@@ -40,6 +40,23 @@ try {
   });
   await page.goto(origin);
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
+  const inboxBadge = page.locator('.hb-nav-count');
+  await inboxBadge.waitFor();
+  const needsYou = Number(await inboxBadge.textContent());
+  assert.equal(await inboxBadge.getAttribute("aria-label"), `${needsYou} needs you`);
+  await page.locator('.hb-summary').getByText(`${needsYou} awaiting you`, { exact: true }).waitFor();
+  const railRoles = await page.locator('.hb-chat-list a small').allTextContents();
+  await page.goto(origin + "/inbox");
+  await button(`Needs you · ${needsYou}`).waitFor();
+  await button("Unread · 2").waitFor();
+  await page.goto(origin + "/hobs");
+  await page.locator(".hb-hob-person").first().waitFor();
+  const rosterRoles = await page.locator('.hb-hob-person small').allTextContents();
+  assert.deepEqual([...rosterRoles].sort(), [...railRoles].sort());
+  for (const name of ["Bracken", "Pip"]) {
+    await page.locator(".hb-hob-row").filter({ has: page.locator(".hb-hob-person strong", { hasText: name }) }).getByText("Available", { exact: true }).waitFor();
+  }
+  await page.goto(origin);
   await page.getByText("Today’s brief", { exact: true }).click();
   const calendar = page.getByRole("region", { name: "Today’s calendar" });
   assert.equal(await calendar.getByRole("link", { name: "Workshop planning" }).getAttribute("href"), "https://calendar.google.com/calendar/event?eid=example");
@@ -96,7 +113,7 @@ try {
   const roster = await conversations.getByRole("link").allTextContents();
   const originalRail = await rail.elementHandle();
   const originalBox = await rail.boundingBox();
-  for (const [name, path] of [[/^Inbox(?: \d+)?$/, "/inbox"], ["Files", "/artifacts"], ["Schedules", "/schedules"], ["Settings", "/settings/delivery"]]) {
+  for (const [name, path] of [[/^Inbox(?: \d+ needs you)?$/, "/inbox"], ["Files", "/artifacts"], ["Schedules", "/schedules"], ["Settings", "/settings/delivery"]]) {
     const tab = workspace.getByRole("link", { name, exact: true });
     await tab.click();
     await page.waitForURL(origin + path);
@@ -160,7 +177,9 @@ try {
   assert.ok(await job.evaluate((el, original) => el === original, originalJob), "the job card was replaced when work finished");
   await handoff.click();
   await page.getByRole("heading",{name:"Fern",exact:true}).waitFor();
-  await page.getByRole("link",{name:/Asked by Bracken/}).waitFor();
+  const exchange = page.getByRole("link",{name:/Asked by Bracken/});
+  await exchange.waitFor();
+  await exchange.locator('svg[aria-hidden="true"]').waitFor();
   await page.getByRole("textbox",{name:"Message"}).fill("Please confirm the date from the latest notes.");
   await button("Send").click();
   await page.getByText(/In the workshop example, the notes don’t confirm a date yet/).waitFor();
@@ -316,6 +335,30 @@ try {
   await link("Last job").click();
   await link("Read delivery →").waitFor();
 
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin + "/settings/delivery");
+  await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
+  for (const height of [844, 667, 760]) {
+    await page.setViewportSize({ width: 390, height });
+    const root = page.locator("#root");
+    await root.evaluate(el => { el.scrollTop = 0; });
+    const pinned = async () => {
+      const box = await rail.boundingBox();
+      assert.ok(Math.abs(box.y + box.height - (height - 10)) <= 1, "tab bar left the viewport bottom");
+    };
+    await pinned();
+    await root.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    assert.ok(await root.evaluate(el => el.scrollTop > 0), "Settings did not scroll");
+    await pinned();
+    await button("Save preferences").scrollIntoViewIfNeeded();
+    const save = await button("Save preferences").boundingBox();
+    const bar = await rail.boundingBox();
+    assert.ok(save.y >= 0 && save.y + save.height <= bar.y, "Save preferences is covered by the tab bar");
+    assert.ok(await button("Save preferences").evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }), "Save preferences cannot be tapped");
+  }
   await page.setViewportSize({width:390,height:844});
   await page.goto(origin);
   await page.getByRole("textbox",{name:"Message"}).waitFor();
