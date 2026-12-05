@@ -139,7 +139,7 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 	if _, ok := entry.Payload.(*pb.LogEntry_EmbedOutboxUpdate); ok && state.Active < contractEmbedOutbox {
 		return errors.New("embedding outbox requires active data contract 3")
 	}
-	if state.Active >= contractUntrustedExposure {
+	if state.Active >= contractExposedActions {
 		return nil
 	}
 	if c := fieldAbove(entry.ProtoReflect(), state.Active); c != 0 {

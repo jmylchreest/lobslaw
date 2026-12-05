@@ -55,7 +55,7 @@ export type LearnedReview = Require<ConsoleLearnedReviewJson, "id" | "name" | "r
 export type TaskApproval = Require<Pick<TaskApprovalRecordJson,
  "id" | "actor" | "parentId" | "state" | "revision" | "createdAt" | "expiresAt" | "result" |
  "recoverable" | "sessionId" | "coordinatorConversation" | "transcript" | "receipts" |
- "operation" | "budgetSpent" | "budgetLimits">, "id" | "actor" | "state" | "revision">;
+ "untrustedExposure" | "operation" | "budgetSpent" | "budgetLimits">, "id" | "actor" | "state" | "revision">;
 export type TaskMessage = SessionMessageJson;
 export type ToolReceipt = TurnToolInvocationJson;
 export type BotReply = ConsoleBotReplyJson;

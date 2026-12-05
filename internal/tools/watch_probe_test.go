@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -82,7 +81,7 @@ type probeEnv struct {
 // addRuntimeMCP registers an MCP tool after the agent exists, as mcp_add does.
 func (e *probeEnv) addRuntimeMCP(t *testing.T) {
 	t.Helper()
-	if err := e.reg.RegisterExternal(&types.ToolDef{Name: probeRuntimeMCP, Path: "mcp:" + probeRuntimeMCP, RiskTier: types.RiskCommunicating}); err != nil {
+	if err := e.reg.RegisterExternal(&types.ToolDef{Name: probeRuntimeMCP, Path: "mcp:" + probeRuntimeMCP, RiskTier: types.RiskCommunicating, OutputUntrusted: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -126,7 +125,7 @@ func newProbeEnv(t *testing.T, script ...compute.MockResponse) *probeEnv {
 			t.Fatal(err)
 		}
 	}
-	if err := reg.RegisterExternal(&types.ToolDef{Name: probeMCPTool, Path: "mcp:" + probeMCPTool, RiskTier: types.RiskCommunicating}); err != nil {
+	if err := reg.RegisterExternal(&types.ToolDef{Name: probeMCPTool, Path: "mcp:" + probeMCPTool, RiskTier: types.RiskCommunicating, OutputUntrusted: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := RegisterNotifyBuiltins(b, NotifyConfig{Service: env.notified}); err != nil {
@@ -209,13 +208,16 @@ func TestProbeOnlyReadsThePublicWebAndReports(t *testing.T) {
 	}
 
 	// The same calls outside a probe do run, so the refusals above are the probe's and not the fixture's.
-	// Calendar text exposes the turn, so it goes last to keep the later sends out of the #557 gate.
-	calls := slices.Clone(script[0].ToolCalls)
-	slices.SortStableFunc(calls, func(a, b compute.ToolCall) int {
-		return cmp.Compare(boolInt(a.Name == "calendar_list"), boolInt(b.Name == "calendar_list"))
-	})
+	// Exposure gating is tested elsewhere, so the reads that expose the turn run last here.
+	exposing := func(c compute.ToolCall) bool {
+		return c.Name == probeSkill || c.Name == "fetch_url" || c.Name == "calendar_list"
+	}
+	calls := slices.DeleteFunc(slices.Clone(script[0].ToolCalls), exposing)
 	controlScript := slices.Clone(script)
-	controlScript[0].ToolCalls = calls
+	byName := func(name string) compute.ToolCall {
+		return script[0].ToolCalls[slices.IndexFunc(script[0].ToolCalls, func(c compute.ToolCall) bool { return c.Name == name })]
+	}
+	controlScript[0].ToolCalls = slices.Concat(calls, []compute.ToolCall{byName(probeSkill), byName("fetch_url"), byName("calendar_list")})
 	control := newProbeEnv(t, controlScript...)
 	control.addRuntimeMCP(t)
 	control.run(probeTurn("ordinary"), t, "ordinary")
@@ -241,11 +243,4 @@ func TestNestedTurnCannotReportIntoTheProbe(t *testing.T) {
 	if got, err := reports.Result(nil, ""); !errors.Is(err, watch.ErrNoReport) {
 		t.Errorf("a delegated turn decided what the watch saw: %+v, %v", got, err)
 	}
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }

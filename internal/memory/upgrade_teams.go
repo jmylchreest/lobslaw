@@ -26,6 +26,7 @@ var contractFeatures = map[uint32]string{
 	contractWorkAudience:        "work audience",
 	contractConnectorProvenance: "connector provenance",
 	contractUntrustedExposure:   "untrusted exposure",
+	contractExposedActions:      "exposed actions",
 }
 
 // fieldContract is the contract that introduced a field. These change
@@ -39,6 +40,10 @@ func fieldContract(field protoreflect.FieldDescriptor) uint32 {
 	}
 	number := field.Number()
 	switch field.ContainingMessage().Name() {
+	case "BotRecord":
+		if field.Name() == "exposed_actions" {
+			return contractExposedActions
+		}
 	case "LogEntry":
 		if field.Name() == "bot_group_limit" {
 			return contractBotCapacity

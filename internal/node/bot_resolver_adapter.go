@@ -7,6 +7,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // botResolverAdapter turns the raft-backed registry into the narrow
@@ -41,14 +42,15 @@ func botProfileFrom(rec *lobslawv1.BotRecord) *compute.BotProfile {
 		return nil
 	}
 	return &compute.BotProfile{
-		ID:            rec.GetId(),
-		DisplayName:   rec.GetDisplayName(),
-		Instructions:  rec.GetInstructions(),
-		Owner:         rec.GetOwner(),
-		IsCoordinator: rec.GetIsCoordinator(),
-		Tools:         rec.GetTools(),
-		MayMessage:    rec.GetMayMessage(),
-		ModelRole:     rec.GetModelRole(),
+		ID:             rec.GetId(),
+		ExposedActions: types.ExposedActions(rec.GetExposedActions()),
+		DisplayName:    rec.GetDisplayName(),
+		Instructions:   rec.GetInstructions(),
+		Owner:          rec.GetOwner(),
+		IsCoordinator:  rec.GetIsCoordinator(),
+		Tools:          rec.GetTools(),
+		MayMessage:     rec.GetMayMessage(),
+		ModelRole:      rec.GetModelRole(),
 		Caps: compute.BudgetCaps{
 			MaxToolCalls:   int(rec.GetBudget().GetMaxToolCalls()),
 			MaxSpendUSD:    rec.GetBudget().GetMaxSpendUsd(),

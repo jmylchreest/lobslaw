@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // BotProfile is everything a turn needs to know about which bot it is.
@@ -14,9 +15,10 @@ import (
 // Resolved once at the start of a turn and never re-read, so a bot
 // re-instructed mid-turn finishes under the brief it started with.
 type BotProfile struct {
-	ID           string
-	DisplayName  string
-	Instructions string
+	ExposedActions types.ExposedActions
+	ID             string
+	DisplayName    string
+	Instructions   string
 	// Owner is the human principal this bot serves — "user:alice".
 	Owner         string
 	IsCoordinator bool
@@ -107,3 +109,17 @@ type BotResolver interface {
 
 // ErrBotDisabled is returned for a bot that exists but is switched off.
 var ErrBotDisabled = errors.New("bot is disabled")
+
+type exposedActionsKey struct{}
+
+// Each turn replaces inherited settings so a parent's choice cannot weaken a child bot.
+func withExposedActions(ctx context.Context, bot *BotProfile) context.Context {
+	mode := types.ExposedActionsApprove
+	if bot != nil {
+		switch bot.ExposedActions {
+		case types.ExposedActionsDeny, types.ExposedActionsOff:
+			mode = bot.ExposedActions
+		}
+	}
+	return context.WithValue(ctx, exposedActionsKey{}, mode)
+}

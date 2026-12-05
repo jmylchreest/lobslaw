@@ -47,7 +47,7 @@ func MessagesProvenance(messages []Message) pb.ConnectorProvenance {
 type provenanceKey struct{}
 type provenanceState struct {
 	value   atomic.Int32
-	exposed atomic.Bool
+	exposed atomic.Pointer[string]
 }
 
 // WithProvenance gives each turn its own accumulator; children explicitly return their state.
@@ -82,16 +82,22 @@ func IncludeProvenance(ctx context.Context, value pb.ConnectorProvenance) {
 // ExposureFrom reads only trusted runner state, never tool arguments or model text.
 func ExposureFrom(ctx context.Context) bool {
 	if state, ok := ctx.Value(provenanceKey{}).(*provenanceState); ok {
-		return state.exposed.Load()
+		return state.exposed.Load() != nil
 	}
 	return false
 }
 
 // IncludeExposure shares the provenance accumulator and can only make a turn stricter.
-func IncludeExposure(ctx context.Context, exposed bool) {
+func IncludeExposure(ctx context.Context, exposed bool, source ...string) {
 	if exposed {
 		if state, ok := ctx.Value(provenanceKey{}).(*provenanceState); ok {
-			state.exposed.Store(true)
+			var name string
+			if len(source) > 0 {
+				name = source[0]
+			} else if current, ok := ctx.Value(exposureToolKey{}).(exposureTool); ok && current.state == state {
+				name = current.name
+			}
+			state.exposed.CompareAndSwap(nil, &name)
 		}
 	}
 }
@@ -104,4 +110,26 @@ func MessagesExposure(messages []Message) bool {
 		}
 	}
 	return false
+}
+
+// ExposureToolFrom retains the first source only for the lifetime of this runner context.
+func ExposureToolFrom(ctx context.Context) string {
+	if state, ok := ctx.Value(provenanceKey{}).(*provenanceState); ok {
+		if source := state.exposed.Load(); source != nil {
+			return *source
+		}
+	}
+	return ""
+}
+
+type exposureToolKey struct{}
+type exposureTool struct {
+	state *provenanceState
+	name  string
+}
+
+// WithExposureTool attributes exposure inside a handler without leaking into child turns.
+func WithExposureTool(ctx context.Context, name string) context.Context {
+	state, _ := ctx.Value(provenanceKey{}).(*provenanceState)
+	return context.WithValue(ctx, exposureToolKey{}, exposureTool{state: state, name: name})
 }

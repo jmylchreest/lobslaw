@@ -345,3 +345,18 @@ then exercises offline members, upgraded leaders, persisted preparation through
 snapshot/restart, automatic finalization and new-contract writes. The existing
 contract-1 mixed-binary test remains in CI. Node tests separately exercise the
 controller's fixed stabilization period, audit boundary, restore mode and lifecycle.
+
+## Contract 9: exposed actions
+
+Contract 9 (`lobslaw-data-v9-exposed-actions`) admits `BotRecord.exposed_actions`
+(field 19). The 8 → 9 migration adds no bucket or backfill. Activation is manual;
+install compatible binaries everywhere before preparing and finalising target 9.
+Below 9, ordinary writes clear this field before proposal/forwarding and strict
+raw-entry/archive validation refuses it. Reapply the desired setting after
+activation; empty or unknown values default to approval. Contract-8 exposure
+metadata and the private-data rule retain their existing behaviour.
+
+CI builds the genuine contract-8 baseline at `b8c5f1a37ed55a10686cf7af24c882bfa866b745`
+and runs `TestRollingExposedActions` against the candidate, including mixed
+leaders, omission before activation, prepared restart fencing, snapshot catch-up,
+and replicated setting readback after activation and restart.

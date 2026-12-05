@@ -486,6 +486,35 @@ jobs:
         run: go test -race -count=1 -timeout 3m -run '^TestRollingUntrustedExposure$' ./internal/memory
     needs: changes
     if: needs.changes.outputs.backend == 'true'
+  exposed-actions-upgrade:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: checkout candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: checkout contract-8 baseline
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: b8c5f1a37ed55a10686cf7af24c882bfa866b745
+          path: .exposed-actions-baseline
+          persist-credentials: false
+      - name: setup go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: compile genuine baseline binary
+        working-directory: .exposed-actions-baseline
+        run: go test -c -o "$RUNNER_TEMP/exposed-actions-baseline.test" ./internal/memory
+      - name: exercise exposed actions rollout
+        env:
+          LOBSLAW_EXPOSED_ACTIONS_BASELINE: ${{ runner.temp }}/exposed-actions-baseline.test
+        run: go test -p 1 -parallel 1 -count=1 -timeout 3m -run '^TestRollingExposedActions$' ./internal/memory
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
   automatic-upgrade:
     runs-on: ubuntu-latest
     permissions:
