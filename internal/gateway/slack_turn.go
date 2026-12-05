@@ -120,6 +120,7 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 		Caps:                h.cfg.DefaultBudget,
 		ConversationHistory: prior.Messages,
 		ConversationSummary: prior.Summary,
+		UntrustedExposure:   prior.UntrustedExposure,
 		ConnectorProvenance: prior.ConnectorProvenance,
 		Channel:             ChannelSlack,
 		ChannelID:           convID,

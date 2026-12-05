@@ -1309,6 +1309,7 @@ func (n *Node) runTaskAsAgentTurn(ctx context.Context, task *lobslawv1.Scheduled
 		Budget:              budget,
 		Channel:             task.Params["channel"],
 		ChannelID:           task.Params["chat_id"],
+		UntrustedExposure:   task.UntrustedExposure,
 		ConnectorProvenance: task.ConnectorProvenance,
 		SharedConversation:  task.Params["shared"] == "true" || turn.RestoreSharedConversation(task.SharedConversation, task.Params[turn.ChatScheduleTurnParam] != ""),
 	}
@@ -1379,6 +1380,7 @@ func (n *Node) commitmentTurnRequest(c *lobslawv1.AgentCommitment, prompt, turnP
 		Budget:              budget,
 		Channel:             c.Params["channel"],
 		ChannelID:           c.Params["chat_id"],
+		UntrustedExposure:   c.UntrustedExposure,
 		ConnectorProvenance: c.ConnectorProvenance,
 		SharedConversation:  c.Params["shared"] == "true",
 	}, nil
@@ -1399,6 +1401,7 @@ type episodicIngesterAdapter struct {
 
 func (a *episodicIngesterAdapter) IngestTurn(ctx context.Context, t compute.EpisodicTurn) error {
 	return a.inner.IngestTurn(ctx, memory.EpisodicTurn{
+		UntrustedExposure:   t.UntrustedExposure,
 		ConnectorProvenance: t.ConnectorProvenance,
 		Channel:             t.Channel,
 		ChatID:              t.ChatID,

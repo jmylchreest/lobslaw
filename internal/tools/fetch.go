@@ -102,7 +102,8 @@ func FetchToolDef() *types.ToolDef {
 			"required": ["url"],
 			"additionalProperties": false
 		}`),
-		RiskTier: types.RiskCommunicating,
+		RiskTier:        types.RiskCommunicating,
+		OutputUntrusted: new(true),
 	}
 }
 

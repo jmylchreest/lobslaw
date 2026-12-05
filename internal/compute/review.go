@@ -216,8 +216,10 @@ func (a *Agent) considerChatReview(ctx context.Context, req ProcessMessageReques
 	if id, ok := turn.IdentityFrom(ctx); ok {
 		req.Principal = id.Principal
 	}
+	req.UntrustedExposure = turn.ExposureFrom(ctx)
 	req.ConnectorProvenance = turn.ProvenanceFrom(ctx)
 	for i := max(0, resp.TurnStartIndex); i < len(resp.Messages); i++ {
+		resp.Messages[i].UntrustedExposure = resp.Messages[i].UntrustedExposure || req.UntrustedExposure
 		resp.Messages[i].ConnectorProvenance = req.ConnectorProvenance
 	}
 	a.cfg.Review.Consider(ctx, req, resp.Messages, successfulToolCalls(resp.ToolCalls))
@@ -279,7 +281,7 @@ func (f *ReviewFork) considerCompletedTask(ctx context.Context, task *pb.TaskApp
 	if last := &messages[len(messages)-1]; last.Role == "assistant" && len(last.ToolCalls) == 0 {
 		last.Content = task.Result
 	} else {
-		messages = append(messages, Message{ConnectorProvenance: task.ConnectorProvenance, Role: "assistant", Content: task.Result})
+		messages = append(messages, Message{UntrustedExposure: task.UntrustedExposure, ConnectorProvenance: task.ConnectorProvenance, Role: "assistant", Content: task.Result})
 	}
 	f.enqueue(ctx, reviewSource{owner: task.Actor, turnID: task.TurnId, sessionID: task.SessionId}, messages, reviewAxes{completedJob: true})
 }

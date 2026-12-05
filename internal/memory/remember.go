@@ -60,6 +60,7 @@ func Remember(ctx context.Context, raft RaftApplier, embedder Embedder, timeout 
 	}
 
 	// Only the producer can prove fresh content clean; a later write cannot clear unknown origin.
+	rec.UntrustedExposure = rec.UntrustedExposure || turn.ExposureFrom(ctx)
 	if turn.ProvenanceFrom(ctx) != turn.ProvenanceUnknown {
 		rec.ConnectorProvenance = turn.CombineProvenance(rec.ConnectorProvenance, turn.ProvenanceFrom(ctx))
 	}
@@ -196,6 +197,7 @@ func embeddingVector(ctx context.Context, embedder Embedder, rec *lobslawv1.Epis
 	vecID := ids.New()
 	return &lobslawv1.VectorRecord{
 		Id:                  vecID,
+		UntrustedExposure:   rec.UntrustedExposure,
 		ConnectorProvenance: rec.ConnectorProvenance,
 		Embedding:           vec,
 		Text:                text,

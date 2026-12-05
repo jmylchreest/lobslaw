@@ -404,7 +404,7 @@ func TestSessionSummaryRoundTrip(t *testing.T) {
 			t.Fatalf("Append %d: %v", i, err)
 		}
 	}
-	if err := s.PutSummary(ctx, ref, "the user counted to five", 4, turn.ProvenanceClean); err != nil {
+	if err := s.PutSummary(ctx, ref, "the user counted to five", 4, turn.ProvenanceClean, false); err != nil {
 		t.Fatalf("PutSummary: %v", err)
 	}
 
@@ -441,10 +441,10 @@ func TestSessionSummaryNeverGoesBackwards(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.PutSummary(ctx, ref, "newer", 8, turn.ProvenanceClean); err != nil {
+	if err := s.PutSummary(ctx, ref, "newer", 8, turn.ProvenanceClean, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PutSummary(ctx, ref, "stale", 3, turn.ProvenanceClean); err != nil {
+	if err := s.PutSummary(ctx, ref, "stale", 3, turn.ProvenanceClean, false); err != nil {
 		t.Fatalf("stale write should be ignored, not error: %v", err)
 	}
 	tr, err := s.LoadTranscript(ctx, ref)
@@ -466,7 +466,7 @@ func TestSessionAppendPreservesSummary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.PutSummary(ctx, ref, "keep me", 3, turn.ProvenanceClean); err != nil {
+	if err := s.PutSummary(ctx, ref, "keep me", 3, turn.ProvenanceClean, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Append(ctx, ref, "t2", []TranscriptMessage{userMsg("after")}); err != nil {
@@ -653,7 +653,7 @@ func TestPutTitlePreservesSummary(t *testing.T) {
 	for range 6 {
 		seedSession(t, s, ref, "x")
 	}
-	if err := s.PutSummary(ctx, ref, "the summary", 3, turn.ProvenanceClean); err != nil {
+	if err := s.PutSummary(ctx, ref, "the summary", 3, turn.ProvenanceClean, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.PutTitle(ctx, ref, "the title"); err != nil {

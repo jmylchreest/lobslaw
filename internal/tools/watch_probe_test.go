@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -208,7 +209,14 @@ func TestProbeOnlyReadsThePublicWebAndReports(t *testing.T) {
 	}
 
 	// The same calls outside a probe do run, so the refusals above are the probe's and not the fixture's.
-	control := newProbeEnv(t, script...)
+	// Calendar text exposes the turn, so it goes last to keep the later sends out of the #557 gate.
+	calls := slices.Clone(script[0].ToolCalls)
+	slices.SortStableFunc(calls, func(a, b compute.ToolCall) int {
+		return cmp.Compare(boolInt(a.Name == "calendar_list"), boolInt(b.Name == "calendar_list"))
+	})
+	controlScript := slices.Clone(script)
+	controlScript[0].ToolCalls = calls
+	control := newProbeEnv(t, controlScript...)
 	control.addRuntimeMCP(t)
 	control.run(probeTurn("ordinary"), t, "ordinary")
 	want := []string{"calendar_list", "current_time", "fetch_url", "memory_search", "memory_write", "read_file", "send_digest", "session_read", probeMCPTool, probeRuntimeMCP}
@@ -233,4 +241,11 @@ func TestNestedTurnCannotReportIntoTheProbe(t *testing.T) {
 	if got, err := reports.Result(nil, ""); !errors.Is(err, watch.ErrNoReport) {
 		t.Errorf("a delegated turn decided what the watch saw: %+v, %v", got, err)
 	}
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

@@ -393,7 +393,9 @@ func (d *DreamRunner) consolidate(ctx context.Context, candidates []scoredRecord
 	events := make([]string, 0, len(candidates))
 	sourceIDs := make([]string, 0, len(candidates))
 	retentions := make([]lobslawv1.Retention, 0, len(candidates))
+	exposed := false
 	for _, c := range candidates {
+		exposed = exposed || c.record.UntrustedExposure
 		events = append(events, c.record.Event)
 		sourceIDs = append(sourceIDs, c.id)
 		retentions = append(retentions, c.retention)
@@ -420,6 +422,7 @@ func (d *DreamRunner) consolidate(ctx context.Context, candidates []scoredRecord
 	// share a key just because they share the pass timestamp.
 	owner := candidates[0].record.GetOwner()
 	consolidated := &lobslawv1.VectorRecord{
+		UntrustedExposure:   exposed,
 		ConnectorProvenance: turn.ProvenanceClean,
 		Id:                  "dream-" + ids.New(),
 		Embedding:           embedding,
@@ -527,11 +530,12 @@ func (d *DreamRunner) digestCommitments(now time.Time) (int, int, error) {
 	// DueAt stands in for fire time — the proto has no fired_at field,
 	// and the scheduler preserves DueAt when stamping Status=done.
 	type entry struct {
-		id     string
-		due    time.Time
-		reason string
-		prompt string
-		owner  string
+		exposed bool
+		id      string
+		due     time.Time
+		reason  string
+		prompt  string
+		owner   string
 	}
 	// Keyed by OWNER AND DAY, not day alone.
 	//
@@ -572,11 +576,12 @@ func (d *DreamRunner) digestCommitments(now time.Time) (int, int, error) {
 		}
 		key := dayKeyed{owner: owner, day: due.UTC().Format("2006-01-02")}
 		byDay[key] = append(byDay[key], entry{
-			id:     c.Id,
-			due:    due,
-			reason: c.Reason,
-			prompt: c.Params["prompt"],
-			owner:  owner,
+			exposed: c.UntrustedExposure,
+			id:      c.Id,
+			due:     due,
+			reason:  c.Reason,
+			prompt:  c.Params["prompt"],
+			owner:   owner,
 		})
 		return nil
 	})
@@ -606,9 +611,11 @@ func (d *DreamRunner) digestCommitments(now time.Time) (int, int, error) {
 		day, es := key.day, byDay[key]
 		sort.Slice(es, func(i, j int) bool { return es[i].due.Before(es[j].due) })
 
+		exposed := false
 		var lines strings.Builder
 		fmt.Fprintf(&lines, "On %s (UTC), agent delivered %d scheduled commitment(s):\n", day, len(es))
 		for _, e := range es {
+			exposed = exposed || e.exposed
 			label := strings.TrimSpace(e.reason)
 			if label == "" {
 				label = truncatePrompt(e.prompt, maxReminderLabelRunes)
@@ -620,6 +627,7 @@ func (d *DreamRunner) digestCommitments(now time.Time) (int, int, error) {
 		}
 
 		digest := &lobslawv1.EpisodicRecord{
+			UntrustedExposure:   exposed,
 			ConnectorProvenance: turn.ProvenanceClean,
 			// The owner is in the id as well as the field: two people
 			// with commitments on the same day would otherwise write

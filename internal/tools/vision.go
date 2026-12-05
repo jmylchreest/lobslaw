@@ -120,7 +120,8 @@ func VisionToolDef() *types.ToolDef {
 			"required": ["path"],
 			"additionalProperties": false
 		}`),
-		RiskTier: types.RiskCommunicating,
+		RiskTier:        types.RiskCommunicating,
+		OutputUntrusted: new(true),
 	}
 }
 

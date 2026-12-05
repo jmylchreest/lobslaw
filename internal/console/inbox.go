@@ -163,6 +163,7 @@ func collectActivity(out []InboxItemView, items []*lobslawv1.ConsoleInboxItem, l
 
 func inboxSummaryToJSON(item *lobslawv1.ConsoleInboxItem) InboxItemView {
 	return InboxItemView{
+		UntrustedExposure:   item.UntrustedExposure,
 		ConnectorProvenance: item.ConnectorProvenance,
 		ID:                  item.GetId(), Recipient: item.GetRecipient(), Sender: item.GetSender(),
 		Kind: item.GetKind(), Subject: item.GetSubject(), Priority: item.GetPriority(),

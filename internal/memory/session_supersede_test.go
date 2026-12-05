@@ -32,7 +32,7 @@ func TestSessionSupersedeUsesAppendEntryAndSurvivesRestart(t *testing.T) {
 	if _, err := svc.Append(ctx, ref, "tg-8", []TranscriptMessage{userMsg("keep"), assistantMsg("keep answer")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.PutSummary(ctx, ref, "original in summary", 4, turn.ProvenanceClean); err != nil {
+	if err := svc.PutSummary(ctx, ref, "original in summary", 4, turn.ProvenanceClean, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, corrected := range []string{"first edit", "corrected"} {
@@ -114,7 +114,7 @@ func TestSessionSupersedeClearsSummaryOfAlreadyTrimmedTurn(t *testing.T) {
 	if _, err := svc.Append(ctx, ref, "tg-7", []TranscriptMessage{userMsg("original"), assistantMsg("old answer")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.PutSummary(ctx, ref, "original question and answer", 2, turn.ProvenanceClean); err != nil {
+	if err := svc.PutSummary(ctx, ref, "original question and answer", 2, turn.ProvenanceClean, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Append(ctx, ref, "tg-8", []TranscriptMessage{userMsg("unrelated"), assistantMsg("unrelated answer")}); err != nil {
@@ -139,7 +139,7 @@ func TestSessionSupersedeKeepsSummaryOfEarlierTurns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := svc.PutSummary(ctx, ref, "tg-7 summarised", 2, turn.ProvenanceClean); err != nil {
+	if err := svc.PutSummary(ctx, ref, "tg-7 summarised", 2, turn.ProvenanceClean, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Supersede(ctx, ref, "tg-8", []TranscriptMessage{userMsg("corrected"), assistantMsg("new answer")}); err != nil {

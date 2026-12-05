@@ -78,7 +78,9 @@ func (s *TaskApprovalStore) admit(ctx context.Context, task *pb.TaskApprovalReco
 	task.Revision = 1
 	task.SessionId = "bot:" + item.Recipient + ".task." + task.Id
 	task.CoordinatorConversation = q.CoordinatorConversation
+	task.UntrustedExposure = task.UntrustedExposure || item.UntrustedExposure
 	task.ConnectorProvenance = turn.CombineProvenance(task.ConnectorProvenance, item.ConnectorProvenance)
+	item.UntrustedExposure = item.UntrustedExposure || task.UntrustedExposure
 	item.ConnectorProvenance = task.ConnectorProvenance
 	raw, err := proto.Marshal(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Payload: &pb.LogEntry_TaskAdmission{TaskAdmission: a}})
 	if err != nil {

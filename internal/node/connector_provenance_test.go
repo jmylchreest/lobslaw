@@ -51,7 +51,7 @@ func TestConnectorProvenanceDurableTaskAndInbox(t *testing.T) {
 			if err := n.raft.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 				t.Fatal(err)
 			}
-			memorytest.ActivateContracts(t, n.raft, 7)
+			memorytest.ActivateContracts(t, n.raft, 8)
 			n.botSvc = memory.NewBotService(n.raft, store)
 			n.inboxSvc = memory.NewInboxService(n.raft, store, 0)
 			backend, err := memory.NewTaskApprovalStore(n.raft, store)
@@ -85,7 +85,7 @@ func TestConnectorProvenanceDurableTaskAndInbox(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			task, err := n.startBotChatTask(t.Context(), turn.Request{ConnectorProvenance: turn.ProvenanceClean, BotID: "worker", Channel: "bot", ChannelID: "worker", Message: "read the source", Principal: identity.Bot("worker"), Claims: &types.Claims{UserID: "alice"}})
+			task, err := n.startBotChatTask(t.Context(), turn.Request{UntrustedExposure: true, ConnectorProvenance: turn.ProvenanceClean, BotID: "worker", Channel: "bot", ChannelID: "worker", Message: "read the source", Principal: identity.Bot("worker"), Claims: &types.Claims{UserID: "alice"}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,7 +93,7 @@ func TestConnectorProvenanceDurableTaskAndInbox(t *testing.T) {
 			if err != nil || len(items) != 1 {
 				t.Fatalf("inbox: %v %v", items, err)
 			}
-			if task.ConnectorProvenance != want || items[0].ConnectorProvenance != want || task.Transcript[len(task.Transcript)-1].ConnectorProvenance != want {
+			if !task.UntrustedExposure || !items[0].UntrustedExposure || task.ConnectorProvenance != want || items[0].ConnectorProvenance != want || task.Transcript[len(task.Transcript)-1].ConnectorProvenance != want {
 				t.Fatalf("task or result lost provenance: %v / %v", task, items[0])
 			}
 			checkCompactedProvenance(t, n, task, want)
@@ -107,7 +107,7 @@ func checkCompactedProvenance(t *testing.T, n *Node, task *pb.TaskApprovalRecord
 	ref := memory.SessionRef{Channel: "rest", ChannelID: "compaction", UserID: "alice"}
 	messages := make([]memory.TranscriptMessage, 0, len(task.Transcript))
 	for _, m := range task.Transcript {
-		messages = append(messages, memory.TranscriptMessage{Role: m.Role, Content: m.Content, ConnectorProvenance: m.ConnectorProvenance, ToolCalls: toTranscriptToolCalls(turn.MessageFromProto(m).ToolCalls)})
+		messages = append(messages, memory.TranscriptMessage{Role: m.Role, Content: m.Content, UntrustedExposure: m.UntrustedExposure, ConnectorProvenance: m.ConnectorProvenance, ToolCalls: toTranscriptToolCalls(turn.MessageFromProto(m).ToolCalls)})
 	}
 	if _, err := sessions.Append(t.Context(), ref, "task", messages); err != nil {
 		t.Fatal(err)
@@ -119,8 +119,8 @@ func checkCompactedProvenance(t *testing.T, n *Node, task *pb.TaskApprovalRecord
 	if ran, err := compactor.MaybeCompact(t.Context(), sessionKey); err != nil || !ran {
 		t.Fatalf("compaction ran=%v: %v", ran, err)
 	}
-	summary, provenance, through, _, err := adapter.Pending(t.Context(), sessionKey)
-	if err != nil || summary != "stored summary" || provenance != want || through == 0 {
+	summary, provenance, exposed, through, _, err := adapter.Pending(t.Context(), sessionKey)
+	if err != nil || summary != "stored summary" || provenance != want || exposed != task.UntrustedExposure || through == 0 {
 		t.Fatalf("pending summary=%q provenance=%v through=%d: %v", summary, provenance, through, err)
 	}
 	ingester, err := memory.NewEpisodicIngester(n.raft, 0, nil)

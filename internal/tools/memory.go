@@ -275,6 +275,7 @@ func newMemoryWriteHandler(raft memoryRaftApplier, embedder compute.EmbeddingPro
 		}
 
 		rec := &lobslawv1.EpisodicRecord{
+			UntrustedExposure:   turn.ExposureFrom(ctx),
 			ConnectorProvenance: turn.ProvenanceFrom(ctx),
 			Event:               event,
 			Context:             ctxField,
@@ -532,6 +533,7 @@ func newMemoryCorrectHandler(store *memory.Store, raft memoryRaftApplier, forget
 		// Step 1: write the correction as a new memory with a
 		// "corrects:<old_id>" tag so the audit trail is queryable.
 		newRec := &lobslawv1.EpisodicRecord{
+			UntrustedExposure:   turn.ExposureFrom(ctx) || prior.GetUntrustedExposure(),
 			ConnectorProvenance: turn.CombineProvenance(turn.ProvenanceFrom(ctx), prior.GetConnectorProvenance()),
 			Event:               newEvent,
 			Context:             newContext,

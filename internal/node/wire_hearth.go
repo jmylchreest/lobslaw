@@ -112,7 +112,7 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 			if j.Context != "" {
 				body += "\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{Source: "job-material", Trust: promptgen.TrustUntrusted, Content: j.Context}})
 			}
-			if _, err = n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{ConnectorProvenance: turn.ProvenanceFrom(ctx), Recipient: j.Bot, Sender: "operator", RequestedBy: owner, TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: j.Title, Body: body}, hearthInboxID(j), j.Created); err == nil {
+			if _, err = n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{UntrustedExposure: turn.ExposureFrom(ctx), ConnectorProvenance: turn.ProvenanceFrom(ctx), Recipient: j.Bot, Sender: "operator", RequestedBy: owner, TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: j.Title, Body: body}, hearthInboxID(j), j.Created); err == nil {
 				n.wakeInboxDrain()
 			}
 			return err
@@ -222,7 +222,7 @@ func (n *Node) registerHearthPeerMessages() error {
 		if err != nil || to.GetOwner() != owner || to.GetGroupId() != from.GetGroupId() || !to.GetEnabled() {
 			return nil, 2, errors.New("recipient is not an active teammate")
 		}
-		note, err := n.inboxSvc.Journal(ctx, &pb.BotInboxItem{ConnectorProvenance: turn.ProvenanceFrom(ctx), Recipient: peerID, Sender: "bot:" + id.BotID, RequestedBy: owner, Kind: pb.InboxKind_INBOX_KIND_FYI, Subject: "Message from " + from.GetDisplayName(), Body: text, Result: text})
+		note, err := n.inboxSvc.Journal(ctx, &pb.BotInboxItem{UntrustedExposure: turn.ExposureFrom(ctx), ConnectorProvenance: turn.ProvenanceFrom(ctx), Recipient: peerID, Sender: "bot:" + id.BotID, RequestedBy: owner, Kind: pb.InboxKind_INBOX_KIND_FYI, Subject: "Message from " + from.GetDisplayName(), Body: text, Result: text})
 		if err != nil {
 			return nil, 1, err
 		}

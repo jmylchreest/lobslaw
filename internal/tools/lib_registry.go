@@ -273,6 +273,9 @@ func validateTool(t *types.ToolDef) error {
 // callers can't mutate the registry through a returned pointer.
 func cloneTool(t *types.ToolDef) *types.ToolDef {
 	out := *t
+	if t.OutputUntrusted != nil {
+		out.OutputUntrusted = new(*t.OutputUntrusted)
+	}
 	if t.Effects != nil {
 		effects := *t.Effects
 		out.Effects = &effects

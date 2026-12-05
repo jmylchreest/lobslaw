@@ -36,7 +36,7 @@ func (b botNotifier) Send(ctx context.Context, message notify.Notification) erro
 		if message.ExpiresAt.IsZero() {
 			message.ExpiresAt = time.Now().Add(notify.DefaultTTL)
 		}
-		_, err = b.n.inboxSvc.Journal(ctx, &pb.BotInboxItem{ConnectorProvenance: turn.ProvenanceFrom(ctx), Recipient: bot.Id, Sender: "notify:" + bot.Id + ":" + strconv.FormatInt(message.ExpiresAt.Unix(), 10), RequestedBy: owner, Kind: pb.InboxKind_INBOX_KIND_FYI, Subject: "Message from " + bot.DisplayName, Body: message.Body, Result: message.Body})
+		_, err = b.n.inboxSvc.Journal(ctx, &pb.BotInboxItem{UntrustedExposure: turn.ExposureFrom(ctx), ConnectorProvenance: turn.ProvenanceFrom(ctx), Recipient: bot.Id, Sender: "notify:" + bot.Id + ":" + strconv.FormatInt(message.ExpiresAt.Unix(), 10), RequestedBy: owner, Kind: pb.InboxKind_INBOX_KIND_FYI, Subject: "Message from " + bot.DisplayName, Body: message.Body, Result: message.Body})
 		if err != nil {
 			return err
 		}

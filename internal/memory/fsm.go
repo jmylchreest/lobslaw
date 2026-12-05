@@ -569,6 +569,7 @@ func (f *FSM) applySessionAppend(rec *lobslawv1.SessionAppendRecord) error {
 		if err := proto.Unmarshal(raw, &current); err != nil {
 			return err
 		}
+		rec.Session.UntrustedExposure = current.UntrustedExposure || rec.Session.UntrustedExposure
 		rec.Session.ConnectorProvenance = turn.CombineProvenance(current.ConnectorProvenance, rec.Session.ConnectorProvenance)
 	} else if !IsNotFound(err) {
 		return err

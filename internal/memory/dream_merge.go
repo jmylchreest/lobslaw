@@ -207,7 +207,12 @@ func (d *DreamRunner) mergeCluster(
 		return "", errors.New("cluster carries no episodic sources")
 	}
 
+	exposed := false
+	for _, record := range c.Records {
+		exposed = exposed || record.UntrustedExposure
+	}
 	merged := &lobslawv1.EpisodicRecord{
+		UntrustedExposure:   exposed,
 		ConnectorProvenance: turn.ProvenanceClean,
 		Event:               adj.Consolidated,
 		Context:             adj.Consolidated,

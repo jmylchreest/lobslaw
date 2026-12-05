@@ -97,7 +97,7 @@ imports. Below 4,
 registered and seeded in policy, and an `agent:watch` commitment re-arms without
 writing state until the contract activates. Contract-3 format metadata and
 snapshot bytes are preserved while 4 is inactive. Contracts advance linearly,
-1 → 2 → 3 → 4 → 5 → 6 → 7.
+1 → 2 → 3 → 4 → 5 → 6 → 7 → 8.
 
 Contract 5 (`lobslaw-data-v5-bot-capacity`) enables the Raft-side ten-hob
 workshop limit. Older binaries ignore `LogEntry.bot_group_limit`, so bot
@@ -158,6 +158,23 @@ that baseline separately. Run outside a socket-restricted sandbox:
 
 ```sh
 LOBSLAW_CONNECTOR_PROVENANCE_BASELINE=/tmp/lobslaw-contract-6.test go test -p 1 -parallel 1 -count=1 -timeout 3m -run '^TestRollingConnectorProvenance$' ./internal/memory
+```
+
+### Contract 8: untrusted exposure
+
+Contract 8 (`lobslaw-data-v8-untrusted-exposure`) adds `untrusted_exposure`
+alongside provenance on the same thirteen protobuf messages. It is a manual
+7 → 8 transition with no bucket or backfill. Ordinary proposals recursively omit
+this field below 8; strict validation rejects raw unsupported fields. Contract-7
+provenance remains intact. Install every member before explicit prepare/finalize.
+
+`TestRollingUntrustedExposure` uses the genuine contract-7 baseline at
+`8494d0a3b7ea607abe73b0e291a25cf4a1952df0` and checks omission before activation,
+replication after activation, leader changes, snapshots and baseline refusal.
+The `untrusted-exposure-upgrade` CI job compiles that baseline separately.
+
+```sh
+LOBSLAW_UNTRUSTED_EXPOSURE_BASELINE=/tmp/lobslaw-contract-7.test go test -p 1 -parallel 1 -count=1 -timeout 3m -run '^TestRollingUntrustedExposure$' ./internal/memory
 ```
 
 ## Validation

@@ -21,6 +21,7 @@ func EncodeContinuation(c *TaskContinuation) *lobslawv1.Continuation {
 		SystemPrompt: c.Request.SystemPrompt, ConversationSummary: c.Request.ConversationSummary,
 		RecalledContext:     c.Request.RecalledContext,
 		SharedConversation:  c.Request.SharedConversation,
+		UntrustedExposure:   c.Request.UntrustedExposure,
 		ConnectorProvenance: c.Request.ConnectorProvenance,
 	}
 	if c.Request.Budget != nil {

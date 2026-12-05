@@ -76,6 +76,7 @@ func pauseTaskWithPolicy(ctx context.Context, backend TaskApprovalBackend, task 
 			op.Labels = append(op.Labels, string(l))
 		}
 	}
+	req.UntrustedExposure = req.UntrustedExposure || resp.UntrustedExposure
 	req.ConnectorProvenance = resp.ConnectorProvenance
 	wire := EncodeContinuation(&TaskContinuation{Request: req, Messages: resp.Messages})
 	// The response's counters are authoritative, including remote runners whose
@@ -123,8 +124,7 @@ func (r *TaskRunner) Resume(ctx context.Context, q *pb.ClaimTaskApprovalRequest)
 	if err != nil {
 		return nil, err
 	}
-	req := cont.Request
-	req.ConnectorProvenance = turn.CombineProvenance(req.ConnectorProvenance, task.ConnectorProvenance)
+	req := restoredTaskRequest(cont.Request, task)
 	if task.Continuation.SharedConversation == nil {
 		req.SharedConversation = turn.RestoreSharedConversation(nil, task.PrivateReviewOrigin)
 	}
@@ -221,4 +221,11 @@ func validateResumedTaskBot(req ProcessMessageRequest, current *BotProfile, task
 		return errors.New("coordinator classification changed; refusing saved owner context")
 	}
 	return nil
+}
+
+// restoredTaskRequest preserves restrictions even if a checkpoint predates the task aggregate.
+func restoredTaskRequest(req ProcessMessageRequest, task *pb.TaskApprovalRecord) ProcessMessageRequest {
+	req.UntrustedExposure = req.UntrustedExposure || task.UntrustedExposure
+	req.ConnectorProvenance = turn.CombineProvenance(req.ConnectorProvenance, task.ConnectorProvenance)
+	return req
 }

@@ -8,21 +8,22 @@ import (
 )
 
 const (
-	StateVersion    = 7
+	StateVersion    = 8
 	LogVersion      = 1
 	PhysicalVersion = 1
 	// ClusterProtocol changes when committed data cannot be read by all peers.
 	// This initial release deliberately requires a coordinated cluster upgrade.
-	ClusterProtocol           = "lobslaw-data-v7-connector-provenance"
-	WorkAudienceStateProtocol = "lobslaw-data-v6-work-audience"
-	BotCapacityStateProtocol  = "lobslaw-data-v5-bot-capacity"
-	WatchStateProtocol        = "lobslaw-data-v4-watch"
-	EmbedOutboxStateProtocol  = "lobslaw-data-v3-embed-outbox"
-	TeamsStateProtocol        = "lobslaw-data-v2-teams"
-	PreviousStateProtocol     = "lobslaw-data-v1-main"
-	LegacyMain                = "main-v0"
-	LegacyTeams               = "pr348-v0"
-	LegacyTeamsEarly          = "pr348-early-v0"
+	ClusterProtocol                  = "lobslaw-data-v8-untrusted-exposure"
+	ConnectorProvenanceStateProtocol = "lobslaw-data-v7-connector-provenance"
+	WorkAudienceStateProtocol        = "lobslaw-data-v6-work-audience"
+	BotCapacityStateProtocol         = "lobslaw-data-v5-bot-capacity"
+	WatchStateProtocol               = "lobslaw-data-v4-watch"
+	EmbedOutboxStateProtocol         = "lobslaw-data-v3-embed-outbox"
+	TeamsStateProtocol               = "lobslaw-data-v2-teams"
+	PreviousStateProtocol            = "lobslaw-data-v1-main"
+	LegacyMain                       = "main-v0"
+	LegacyTeams                      = "pr348-v0"
+	LegacyTeamsEarly                 = "pr348-early-v0"
 )
 
 // StateProtocol is the protocol a state at version records; "" for a version this binary cannot read.
@@ -40,6 +41,8 @@ func StateProtocol(version int) string {
 		return BotCapacityStateProtocol
 	case 6:
 		return WorkAudienceStateProtocol
+	case 7:
+		return ConnectorProvenanceStateProtocol
 	case StateVersion:
 		return ClusterProtocol
 	}

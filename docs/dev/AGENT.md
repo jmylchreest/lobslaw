@@ -124,6 +124,8 @@ sequenceDiagram
           Exec->>Exec: recheck hardline on effective input
           Exec->>Policy: Evaluate(claims, tool:exec, tool)
           Policy-->>Exec: allow
+          Exec->>Exec: private provenance + exposure + outbound risk require per-call approval
+          Note over Exec: always/session allows cannot bypass exposure;<br/>resume retains the prepared call and both markers
           Exec->>Exec: separate sensitive-path confirmation
           Exec->>Exec: classify command; retain full and unapproved labels
           Exec->>Policy: Evaluate(claims, gate action, per-call resource)
@@ -139,6 +141,7 @@ sequenceDiagram
           Sandbox-->>Exec: cmd ready
           Exec->>Tool: run
           Tool-->>Exec: stdout + stderr + exit
+          Exec->>Exec: include untrusted output in the runner exposure accumulator
           Exec->>Hooks: PostToolUse
           Exec-->>Agent: InvokeResult
           Agent->>Budget: RecordEgressBytes
@@ -470,3 +473,32 @@ Only trusted code establishes clean provenance. New empty human conversations
 are clean; absent markers on retained content, delegated replies or resumed work
 are unknown. Contract 7 retains the marker; below 7, unsupported fields are
 cleared before proposal and their absence retains the legacy tool-name rules.
+
+
+### Untrusted exposure and outbound approval
+
+The provenance accumulator also holds a monotonic `UntrustedExposure` flag.
+Only trusted runner metadata enters it: uploads, inbox items, peer answers,
+explicitly untrusted builtin output and external tool output. `ToolDef.OutputUntrusted`
+is an optional operator declaration; MCP, skill and subprocess output defaults to
+untrusted, while builtin sources declare their untrusted output explicitly.
+Neither model text nor tool arguments can set or clear either marker.
+GitHub and Calendar output is untrusted too, since issues, comments and
+invitations can be written by anyone.
+
+After hard safety and policy checks, connector-derived turns with exposure need
+approval for every communicating or irreversible call. The reason is
+"this turn holds private data and read untrusted content". The approval belongs
+to the prepared invocation; broad tool allows and conversation grants cannot
+satisfy it. Skills use the same executor gate, defaulting to communicating risk
+where there is no registered tool definition. A builtin read from the owner's own
+GitHub or Calendar account is not gated, because it can't send data anywhere an
+attacker chooses. Approval resumes through the
+existing conversation continuation or durable task flow.
+
+Exposure follows provenance through messages, summaries, RPCs, continuations,
+delegation, inbox outcomes, schedules, commitments and recalled memories. The
+session aggregate survives trimming and stale appends. Contract 8 admits these
+fields; unsupported writes clear them before proposal during rollout. There is
+no historical backfill: an absent flag cannot reconstruct exposure after content
+has already been discarded. Promptguard findings are independent of this gate.

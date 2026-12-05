@@ -42,6 +42,7 @@ func EncodeContinuation(c *Continuation) *lobslawv1.Continuation {
 		BotId:               c.Request.BotID,
 		Principal:           c.Request.Principal.String(),
 		SharedConversation:  new(c.Request.SharedConversation),
+		UntrustedExposure:   c.Request.UntrustedExposure || MessagesExposure(c.Messages),
 		ConnectorProvenance: CombineProvenance(c.Request.ConnectorProvenance, MessagesProvenance(c.Messages)),
 	}
 	state := c.Request.Spent
@@ -92,6 +93,7 @@ func DecodeContinuation(p *lobslawv1.Continuation, caps BudgetCaps) (*Continuati
 		Request: Request{
 			Message:             p.UserMessage,
 			SharedConversation:  RestoreSharedConversation(p.SharedConversation, false),
+			UntrustedExposure:   p.UntrustedExposure,
 			ConnectorProvenance: p.ConnectorProvenance,
 			Claims:              ClaimsFromProto(p.Claims),
 			BotID:               p.BotId,
@@ -134,6 +136,7 @@ func (c *Continuation) RestoreAudience(shared bool) {
 func MessageToProto(m Message) *lobslawv1.SessionMessage {
 	out := &lobslawv1.SessionMessage{
 		Role:                m.Role,
+		UntrustedExposure:   m.UntrustedExposure,
 		ConnectorProvenance: m.ConnectorProvenance,
 		Content:             m.Content,
 		ToolCallId:          m.ToolCallID,
@@ -159,6 +162,7 @@ func MessageFromProto(m *lobslawv1.SessionMessage) Message {
 	}
 	out := Message{
 		Role:                m.Role,
+		UntrustedExposure:   m.UntrustedExposure,
 		ConnectorProvenance: m.ConnectorProvenance,
 		Content:             m.Content,
 		ToolCallID:          m.ToolCallId,

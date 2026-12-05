@@ -35,7 +35,7 @@ func (n *Node) startBotChatTask(ctx context.Context, request turn.Request) (*pb.
 	}
 	leg, cancel := context.WithTimeout(ctx, inboxExecutionTimeout)
 	defer cancel()
-	req := compute.ProcessMessageRequest{ConnectorProvenance: turn.CombineProvenance(request.ConnectorProvenance, turn.MessagesProvenance(request.ConversationHistory)), Bot: profile, BotID: request.BotID, Claims: request.Claims, Principal: profile.Principal(), Message: request.Message, TurnID: request.TurnID, SharedConversation: request.SharedConversation}
+	req := compute.ProcessMessageRequest{UntrustedExposure: request.UntrustedExposure || turn.MessagesExposure(request.ConversationHistory), ConnectorProvenance: turn.CombineProvenance(request.ConnectorProvenance, turn.MessagesProvenance(request.ConversationHistory)), Bot: profile, BotID: request.BotID, Claims: request.Claims, Principal: profile.Principal(), Message: request.Message, TurnID: request.TurnID, SharedConversation: request.SharedConversation}
 	if profile.IsCoordinator {
 		req.ConversationHistory = append(req.ConversationHistory, request.ConversationHistory...)
 		history, err := n.coordinatorTaskHistory(profile.Owner, profile.ID)
@@ -47,7 +47,7 @@ func (n *Node) startBotChatTask(ctx context.Context, request turn.Request) (*pb.
 	}
 	var item *pb.BotInboxItem
 	if request.Channel == "bot" && request.ChannelID == request.BotID {
-		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: "operator", RequestedBy: profile.Owner, Kind: pb.InboxKind_INBOX_KIND_TASK, Body: req.Message, OriginTurnId: request.TurnID, SharedConversation: new(request.SharedConversation), ConnectorProvenance: request.ConnectorProvenance}
+		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: "operator", RequestedBy: profile.Owner, Kind: pb.InboxKind_INBOX_KIND_TASK, Body: req.Message, OriginTurnId: request.TurnID, SharedConversation: new(request.SharedConversation), UntrustedExposure: request.UntrustedExposure, ConnectorProvenance: request.ConnectorProvenance}
 	}
 	response, err := n.startTask(leg, req, item, profile.IsCoordinator, request.Channel != "" && !request.SharedConversation)
 	if err != nil && response == nil {
@@ -159,9 +159,11 @@ func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest,
 		if req.DelegatedQuestion != "" {
 			body = req.DelegatedQuestion
 		}
-		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: caller.Principal.String(), RequestedBy: owner, Kind: pb.InboxKind_INBOX_KIND_QUESTION, Body: body, OriginTurnId: caller.BotChatTurnID(), SharedConversation: new(req.SharedConversation), ConnectorProvenance: req.ConnectorProvenance}
+		item = &pb.BotInboxItem{Recipient: req.BotID, Sender: caller.Principal.String(), RequestedBy: owner, Kind: pb.InboxKind_INBOX_KIND_QUESTION, Body: body, OriginTurnId: caller.BotChatTurnID(), SharedConversation: new(req.SharedConversation), UntrustedExposure: req.UntrustedExposure, ConnectorProvenance: req.ConnectorProvenance}
 	}
+	req.UntrustedExposure = req.UntrustedExposure || item.UntrustedExposure
 	req.ConnectorProvenance = turn.CombineProvenance(req.ConnectorProvenance, item.ConnectorProvenance)
+	item.UntrustedExposure = item.UntrustedExposure || req.UntrustedExposure
 	item.ConnectorProvenance = req.ConnectorProvenance
 	req.SharedConversation = req.SharedConversation || turn.RestoreSharedConversation(item.SharedConversation, item.PrivateReviewOrigin)
 	item.SharedConversation = new(req.SharedConversation)
@@ -246,7 +248,7 @@ func (n *Node) resumeTeamTasks(ctx context.Context, recipient string) error {
 }
 
 func (n *Node) reconcileTeamTask(ctx context.Context, item *pb.BotInboxItem, task *pb.TaskApprovalRecord) error {
-	outcome := memory.InboxOutcome{ConnectorProvenance: task.ConnectorProvenance, ClaimRevision: item.Revision, Claimer: item.ClaimedBy, Result: task.Result, SessionID: task.SessionId, CostUSD: task.GetBudgetSpent().GetSpendUsd()}
+	outcome := memory.InboxOutcome{UntrustedExposure: task.UntrustedExposure, ConnectorProvenance: task.ConnectorProvenance, ClaimRevision: item.Revision, Claimer: item.ClaimedBy, Result: task.Result, SessionID: task.SessionId, CostUSD: task.GetBudgetSpent().GetSpendUsd()}
 	for _, receipt := range task.Receipts {
 		if receipt.ExecutionStatus == turn.ReceiptExecuted && !slices.Contains(outcome.ToolsUsed, receipt.ToolName) {
 			outcome.ToolsUsed = append(outcome.ToolsUsed, receipt.ToolName)

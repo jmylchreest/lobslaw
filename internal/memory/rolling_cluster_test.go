@@ -80,6 +80,21 @@ func (s *rollingRPC) verifyConnectorProvenance(omitted bool) (*pb.ChangeUpgradeR
 	return &pb.ChangeUpgradeResponse{}, nil
 }
 
+func (s *rollingRPC) verifyUntrustedExposure(omitted bool) (*pb.ChangeUpgradeResponse, error) {
+	raw, err := s.store.Get(memory.BucketScheduledTasks, "rolling-exposure")
+	if err != nil {
+		return nil, err
+	}
+	var rec pb.ScheduledTaskRecord
+	if err := proto.Unmarshal(raw, &rec); err != nil {
+		return nil, err
+	}
+	if rec.UntrustedExposure == omitted {
+		return nil, fmt.Errorf("untrusted exposure = %v, omitted = %v", rec.UntrustedExposure, omitted)
+	}
+	return &pb.ChangeUpgradeResponse{}, nil
+}
+
 func (s *rollingRPC) GetPeers(context.Context, *pb.GetPeersRequest) (*pb.GetPeersResponse, error) {
 	return &pb.GetPeersResponse{}, nil
 }
@@ -100,6 +115,9 @@ func (s *rollingRPC) UpgradeStatus(context.Context, *pb.UpgradeStatusRequest) (*
 	return s.node.UpgradeStatus()
 }
 func (s *rollingRPC) ChangeUpgrade(ctx context.Context, r *pb.ChangeUpgradeRequest) (*pb.ChangeUpgradeResponse, error) {
+	if r.Action == "test-untrusted-exposure" || r.Action == "test-untrusted-exposure-omitted" {
+		return s.verifyUntrustedExposure(r.Action == "test-untrusted-exposure-omitted")
+	}
 	if r.Action == "test-connector-provenance" || r.Action == "test-connector-provenance-omitted" {
 		return s.verifyConnectorProvenance(r.Action == "test-connector-provenance-omitted")
 	}
@@ -399,6 +417,14 @@ func TestRollingBotCapacity(t *testing.T) {
 		t.Skip("set LOBSLAW_BOT_CAPACITY_BASELINE to the contract-4 baseline memory test binary")
 	}
 	testRollingContracts(t, old, 4, 5)
+}
+
+func TestRollingUntrustedExposure(t *testing.T) {
+	old := os.Getenv("LOBSLAW_UNTRUSTED_EXPOSURE_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_UNTRUSTED_EXPOSURE_BASELINE to the genuine contract-7 test binary")
+	}
+	testRollingContracts(t, old, 7, 8)
 }
 
 func TestRollingConnectorProvenance(t *testing.T) {
@@ -777,6 +803,8 @@ func (rollingEmbedder) Model() string                                    { retur
 
 func (c *rollingChild) writeFeature(target uint32) error {
 	switch target {
+	case 8:
+		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-exposure", Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{Id: "rolling-exposure", UntrustedExposure: true}}})
 	case 7:
 		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-provenance", Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{Id: "rolling-provenance", ConnectorProvenance: pb.ConnectorProvenance_CONNECTOR_PROVENANCE_DERIVED}}})
 	case 6:
@@ -826,6 +854,15 @@ func rollingActivate(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingFeatureBeforeActivation(t *testing.T, leader *rollingChild, target uint32) {
 	t.Helper()
+	if target == 8 {
+		if err := leader.writeFeature(target); err != nil {
+			t.Fatal("exposure-bearing write refused before activation", err)
+		}
+		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-untrusted-exposure-omitted"}); err != nil {
+			t.Fatal("exposure was not omitted before activation", err)
+		}
+		return
+	}
 	if target == 7 {
 		if err := leader.writeFeature(target); err != nil {
 			t.Fatal("provenance-bearing write refused before activation", err)
@@ -888,10 +925,13 @@ func rollingVerifyWatch(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingVerifyAudience(t *testing.T, nodes []*rollingChild, target uint32) {
 	t.Helper()
-	if target != 6 && target != 7 {
+	if target != 6 && target != 7 && target != 8 {
 		return
 	}
 	action := "test-work-audience"
+	if target == 8 {
+		action = "test-untrusted-exposure"
+	}
 	if target == 7 {
 		action = "test-connector-provenance"
 	}

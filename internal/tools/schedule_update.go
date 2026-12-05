@@ -141,6 +141,7 @@ func restrictScheduleContent(ctx context.Context, rec *pb.ScheduledTaskRecord, e
 	if !edited {
 		return
 	}
+	rec.UntrustedExposure = rec.UntrustedExposure || turn.ExposureFrom(ctx)
 	rec.ConnectorProvenance = turn.CombineProvenance(rec.ConnectorProvenance, turn.ProvenanceFrom(ctx))
 	if caller, _ := turn.IdentityFrom(ctx); caller.Shared {
 		rec.SharedConversation = new(true)

@@ -19,6 +19,7 @@ func requestToProto(req turn.Request) *lobslawv1.RunTurnRequest {
 		Channel:             req.Channel,
 		ChannelId:           req.ChannelID,
 		SharedConversation:  req.SharedConversation,
+		UntrustedExposure:   req.UntrustedExposure,
 		ConnectorProvenance: req.ConnectorProvenance,
 		Hint:                req.Hint,
 		UserTimezone:        req.UserTimezone,
@@ -63,6 +64,7 @@ func requestFromProto(p *lobslawv1.RunTurnRequest) turn.Request {
 		Channel:             p.Channel,
 		ChannelID:           p.ChannelId,
 		SharedConversation:  p.SharedConversation,
+		UntrustedExposure:   p.UntrustedExposure,
 		ConnectorProvenance: p.ConnectorProvenance,
 		Hint:                p.Hint,
 		UserTimezone:        p.UserTimezone,
@@ -102,6 +104,7 @@ func responseToProto(resp *turn.Response) *lobslawv1.RunTurnResponse {
 	}
 	out := &lobslawv1.RunTurnResponse{
 		Reply:                 resp.Reply,
+		UntrustedExposure:     resp.UntrustedExposure,
 		ConnectorProvenance:   resp.ConnectorProvenance,
 		TurnStartIndex:        int32(resp.TurnStartIndex),
 		NeedsConfirmation:     resp.NeedsConfirmation,
@@ -144,6 +147,7 @@ func responseFromProto(p *lobslawv1.RunTurnResponse) *turn.Response {
 	}
 	out := &turn.Response{
 		Reply:                 p.Reply,
+		UntrustedExposure:     p.UntrustedExposure,
 		ConnectorProvenance:   p.ConnectorProvenance,
 		TurnStartIndex:        int(p.TurnStartIndex),
 		NeedsConfirmation:     p.NeedsConfirmation,

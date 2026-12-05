@@ -25,11 +25,15 @@ var contractFeatures = map[uint32]string{
 	contractBotCapacity:         "bot group capacity",
 	contractWorkAudience:        "work audience",
 	contractConnectorProvenance: "connector provenance",
+	contractUntrustedExposure:   "untrusted exposure",
 }
 
 // fieldContract is the contract that introduced a field. These change
 // behaviour, not presentation: an older runner would silently ignore them.
 func fieldContract(field protoreflect.FieldDescriptor) uint32 {
+	if field.Name() == "untrusted_exposure" {
+		return contractUntrustedExposure
+	}
 	if field.Name() == "connector_provenance" {
 		return contractConnectorProvenance
 	}

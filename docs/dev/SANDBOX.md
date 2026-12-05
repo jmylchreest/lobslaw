@@ -146,10 +146,11 @@ Cancellation and `WaitDelay` do not substitute for CPU or memory quotas.
 
 The sandbox controls what a tool **can do once it's running**. It does not judge whether the tool should have been invoked, or whether the arguments make sense for the user's actual intent. That's a **semantic** problem — the LLM read some untrusted content (a file, a web page, a message) and was steered into issuing a tool call the user didn't authorise.
 
-Prompt injection defence lives in three other places in the stack, and they matter more than the sandbox for this class of attack:
+Prompt injection defence lives in four other places in the stack, and they matter more than the sandbox for this class of attack:
 
 | Mechanism | File / package | What it does |
 |---|---|---|
+| Turn exposure gate | `internal/compute/executor.go` | Connector-derived private data plus untrusted exposure requires approval before communicating or irreversible tools. Broad policy allows and session grants cannot answer this per-call gate. |
 | Policy engine | `internal/policy/engine.go` | Rules keyed on `action` + `resource` + claims. `tool:exec` on a risky tool can be denied or `require_confirmation` outright, at the gate. |
 | PreToolUse hooks | `internal/hooks/dispatcher.go` | Allow a hook to block a tool call based on arbitrary code — "is this invocation consistent with the current turn's intent?". |
 | Registry constraints | `internal/compute/registry.go` | `allowed_paths`, argv templates, and param shapes constrain what a tool can even be **asked** to do. A `read_file` tool restricted to `/home/user/projects` gives injection a much smaller address space to target. |

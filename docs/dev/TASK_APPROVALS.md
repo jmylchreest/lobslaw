@@ -50,6 +50,10 @@ these assertions. Owner-facing HTTP never accepts an owner from the body.
 5. A worker calls `TaskRunner.Resume`. The runner resolves **current** claims,
    tools and budget policy, claims the checkpoint, decodes it and resumes the
    saved turn. It preserves hook-rewritten parameters and rechecks policy.
+   Connector provenance and untrusted exposure survive the checkpoint; a private,
+   exposed turn asks for approval before communicating or irreversible tools,
+   even when a broad policy rule allows them. The pending operation names
+   "this turn holds private data and read untrusted content" as its reason.
 6. Another confirmation checkpoints again. Success commits the result and
    clears grants, continuation and execution token.
 

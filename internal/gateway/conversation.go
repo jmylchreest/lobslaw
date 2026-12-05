@@ -59,6 +59,7 @@ type SessionStore interface {
 
 // Transcript is a conversation prepared for a turn.
 type Transcript struct {
+	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	SummarisedTurnIDs   []string
 	// Summary stands in for the compacted head of the conversation.
@@ -146,7 +147,7 @@ func (c *conversationLog) Load(ctx context.Context, ref SessionRef) Transcript {
 		}
 	}
 	messages := c.cache.Load(cacheKey(ref))
-	return Transcript{Messages: messages, ConnectorProvenance: turn.MessagesProvenance(messages)}
+	return Transcript{Messages: messages, UntrustedExposure: turn.MessagesExposure(messages), ConnectorProvenance: turn.MessagesProvenance(messages)}
 }
 
 // Append records a turn in both tiers. Never returns an error: losing
@@ -310,7 +311,9 @@ func (h *chatHistory) appendLocked(key string, msgs []turn.Message) {
 	}
 	provenance := turn.MessagesProvenance(b.messages)
 	provenance = turn.CombineProvenance(provenance, turn.MessagesProvenance(msgs))
+	exposed := turn.MessagesExposure(b.messages) || turn.MessagesExposure(msgs)
 	for i := range msgs {
+		msgs[i].UntrustedExposure = exposed
 		msgs[i].ConnectorProvenance = provenance
 	}
 	b.messages = append(b.messages, msgs...)

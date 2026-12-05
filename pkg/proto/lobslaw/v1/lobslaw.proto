@@ -600,6 +600,8 @@ message VectorRecord {
   string session_ref = 13;
   // Trusted derivation metadata; absent provenance never proves connector-free origin.
   ConnectorProvenance connector_provenance = 15;
+  // Runner-owned exposure survives derived work and cannot be cleared by model input.
+  bool untrusted_exposure = 16;
 }
 
 // VectorScanEntry is a narrow VIEW over VectorRecord's wire format: the
@@ -667,6 +669,8 @@ message EpisodicRecord {
   repeated string via = 12;
   // Trusted derivation metadata; absent provenance never proves connector-free origin.
   ConnectorProvenance connector_provenance = 13;
+  // Runner-owned exposure survives derived work and cannot be cleared by model input.
+  bool untrusted_exposure = 14;
 }
 
 message StoreRequest {
@@ -1072,6 +1076,8 @@ message AgentCommitment {
   WatchState watch = 14;
   // Trusted derivation metadata; absent provenance never proves connector-free origin.
   ConnectorProvenance connector_provenance = 15;
+  // Runner-owned exposure survives derived work and cannot be cleared by model input.
+  bool untrusted_exposure = 16;
 }
 
 // WatchState decides whether a watch speaks, so it is kept apart from the model-written params.
@@ -1122,6 +1128,8 @@ message ScheduledTaskRecord {
   optional bool shared_conversation = 15;
   // Trusted derivation metadata; absent provenance never proves connector-free origin.
   ConnectorProvenance connector_provenance = 16;
+  // Runner-owned exposure survives derived work and cannot be cleared by model input.
+  bool untrusted_exposure = 17;
 }
 
 message InFlightWork {
@@ -1473,6 +1481,8 @@ message BotInboxItem {
   optional bool shared_conversation = 27;
   // Trusted derivation metadata; absent provenance never proves connector-free origin.
   ConnectorProvenance connector_provenance = 28;
+  // Runner-owned exposure survives derived work and cannot be cleared by model input.
+  bool untrusted_exposure = 29;
 }
 
 // CredentialRecord holds an OAuth (or other-provider) credential
@@ -2082,6 +2092,8 @@ message SessionRecord {
   google.protobuf.Timestamp summary_updated_at = 12;
   // Trusted derivation metadata; absent provenance never proves connector-free origin.
   ConnectorProvenance connector_provenance = 13;
+  // Runner-owned exposure survives derived work and cannot be cleared by model input.
+  bool untrusted_exposure = 14;
 }
 
 // SessionMessage is one message in a transcript — the persisted form of
@@ -2112,6 +2124,8 @@ message SessionMessage {
   bool budget_pending = 10;
   // Trusted derivation metadata; absent provenance never proves connector-free origin.
   ConnectorProvenance connector_provenance = 11;
+  // Runner-owned exposure survives derived work and cannot be cleared by model input.
+  bool untrusted_exposure = 12;
 }
 
 // SessionToolCall mirrors the tool-call shape on the LLM wire.
@@ -2511,6 +2525,8 @@ message Continuation {
   optional bool shared_conversation = 18;
   // Trusted derivation metadata; absent provenance never proves connector-free origin.
   ConnectorProvenance connector_provenance = 19;
+  // Runner-owned exposure survives derived work and cannot be cleared by model input.
+  bool untrusted_exposure = 20;
 }
 
 // PromptRecord is one pending confirmation, in Raft rather than in a
@@ -2716,6 +2732,8 @@ message RunTurnRequest {
   bool skip_episodic_ingest = 19;
   // Trusted derivation metadata; absent provenance never proves connector-free origin.
   ConnectorProvenance connector_provenance = 20;
+  // Runner-owned exposure survives derived work and cannot be cleared by model input.
+  bool untrusted_exposure = 21;
 }
 
 message ResumeTurnRequest {
@@ -2741,6 +2759,8 @@ message RunTurnResponse {
   string confirmation_reason = 12;
   // Trusted derivation metadata; absent provenance never proves connector-free origin.
   ConnectorProvenance connector_provenance = 13;
+  // Runner-owned exposure survives derived work and cannot be cleared by model input.
+  bool untrusted_exposure = 14;
 }
 
 message ResumeTurnResponse {
@@ -2852,6 +2872,8 @@ message ConsoleGroups {
 message ConsoleInboxItem {
   // Trusted derivation metadata retained by the bounded activity projection.
   ConnectorProvenance connector_provenance = 103;
+  // Runner-owned exposure survives derived work and cannot be cleared by model input.
+  bool untrusted_exposure = 104;
   string id = 1;
   string recipient = 2;
   string sender = 3;
@@ -3202,6 +3224,8 @@ message TaskApprovalRecord {
   TaskBudget budget_spent = 20;
   // Trusted derivation metadata; absent provenance never proves connector-free origin.
   ConnectorProvenance connector_provenance = 108;
+  // Runner-owned exposure survives derived work and cannot be cleared by model input.
+  bool untrusted_exposure = 109;
 }
 message CreateTaskApprovalRequest {
   BotInboxItem inbox = 101;
@@ -3264,6 +3288,8 @@ message FinishTaskApprovalRequest {
   string result = 6;
   // Trusted derivation metadata; absent provenance never proves connector-free origin.
   ConnectorProvenance connector_provenance = 107;
+  // Runner-owned exposure survives derived work and cannot be cleared by model input.
+  bool untrusted_exposure = 108;
 }
 message CancelTaskApprovalRequest {
   string id = 1;

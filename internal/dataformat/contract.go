@@ -12,7 +12,7 @@ const ControlProtocol = "lobslaw-rolling-v1"
 const MaxTransitionIDBytes = 128
 
 // SupportedContracts is an explicit compatibility set, not an inferred range.
-func SupportedContracts() []uint32 { return []uint32{1, 2, 3, 4, 5, 6, 7} }
+func SupportedContracts() []uint32 { return []uint32{1, 2, 3, 4, 5, 6, 7, 8} }
 
 type Transition struct {
 	ID                    string   `json:"id"`

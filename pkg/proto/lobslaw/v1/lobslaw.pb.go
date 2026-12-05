@@ -4235,8 +4235,10 @@ type VectorRecord struct {
 	SessionRef string `protobuf:"bytes,13,opt,name=session_ref,json=sessionRef,proto3" json:"session_ref,omitempty"`
 	// Trusted derivation metadata; absent provenance never proves connector-free origin.
 	ConnectorProvenance ConnectorProvenance `protobuf:"varint,15,opt,name=connector_provenance,json=connectorProvenance,proto3,enum=lobslaw.v1.ConnectorProvenance" json:"connector_provenance,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Runner-owned exposure survives derived work and cannot be cleared by model input.
+	UntrustedExposure bool `protobuf:"varint,16,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *VectorRecord) Reset() {
@@ -4365,6 +4367,13 @@ func (x *VectorRecord) GetConnectorProvenance() ConnectorProvenance {
 		return x.ConnectorProvenance
 	}
 	return ConnectorProvenance_CONNECTOR_PROVENANCE_UNSPECIFIED
+}
+
+func (x *VectorRecord) GetUntrustedExposure() bool {
+	if x != nil {
+		return x.UntrustedExposure
+	}
+	return false
 }
 
 // VectorScanEntry is a narrow VIEW over VectorRecord's wire format: the
@@ -4515,8 +4524,10 @@ type EpisodicRecord struct {
 	Via []string `protobuf:"bytes,12,rep,name=via,proto3" json:"via,omitempty"`
 	// Trusted derivation metadata; absent provenance never proves connector-free origin.
 	ConnectorProvenance ConnectorProvenance `protobuf:"varint,13,opt,name=connector_provenance,json=connectorProvenance,proto3,enum=lobslaw.v1.ConnectorProvenance" json:"connector_provenance,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Runner-owned exposure survives derived work and cannot be cleared by model input.
+	UntrustedExposure bool `protobuf:"varint,14,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *EpisodicRecord) Reset() {
@@ -4638,6 +4649,13 @@ func (x *EpisodicRecord) GetConnectorProvenance() ConnectorProvenance {
 		return x.ConnectorProvenance
 	}
 	return ConnectorProvenance_CONNECTOR_PROVENANCE_UNSPECIFIED
+}
+
+func (x *EpisodicRecord) GetUntrustedExposure() bool {
+	if x != nil {
+		return x.UntrustedExposure
+	}
+	return false
 }
 
 type StoreRequest struct {
@@ -6956,8 +6974,10 @@ type AgentCommitment struct {
 	Watch *WatchState `protobuf:"bytes,14,opt,name=watch,proto3" json:"watch,omitempty"`
 	// Trusted derivation metadata; absent provenance never proves connector-free origin.
 	ConnectorProvenance ConnectorProvenance `protobuf:"varint,15,opt,name=connector_provenance,json=connectorProvenance,proto3,enum=lobslaw.v1.ConnectorProvenance" json:"connector_provenance,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Runner-owned exposure survives derived work and cannot be cleared by model input.
+	UntrustedExposure bool `protobuf:"varint,16,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *AgentCommitment) Reset() {
@@ -7093,6 +7113,13 @@ func (x *AgentCommitment) GetConnectorProvenance() ConnectorProvenance {
 		return x.ConnectorProvenance
 	}
 	return ConnectorProvenance_CONNECTOR_PROVENANCE_UNSPECIFIED
+}
+
+func (x *AgentCommitment) GetUntrustedExposure() bool {
+	if x != nil {
+		return x.UntrustedExposure
+	}
+	return false
 }
 
 // WatchState decides whether a watch speaks, so it is kept apart from the model-written params.
@@ -7268,8 +7295,10 @@ type ScheduledTaskRecord struct {
 	SharedConversation *bool `protobuf:"varint,15,opt,name=shared_conversation,json=sharedConversation,proto3,oneof" json:"shared_conversation,omitempty"`
 	// Trusted derivation metadata; absent provenance never proves connector-free origin.
 	ConnectorProvenance ConnectorProvenance `protobuf:"varint,16,opt,name=connector_provenance,json=connectorProvenance,proto3,enum=lobslaw.v1.ConnectorProvenance" json:"connector_provenance,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Runner-owned exposure survives derived work and cannot be cleared by model input.
+	UntrustedExposure bool `protobuf:"varint,17,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ScheduledTaskRecord) Reset() {
@@ -7412,6 +7441,13 @@ func (x *ScheduledTaskRecord) GetConnectorProvenance() ConnectorProvenance {
 		return x.ConnectorProvenance
 	}
 	return ConnectorProvenance_CONNECTOR_PROVENANCE_UNSPECIFIED
+}
+
+func (x *ScheduledTaskRecord) GetUntrustedExposure() bool {
+	if x != nil {
+		return x.UntrustedExposure
+	}
+	return false
 }
 
 type InFlightWork struct {
@@ -9688,8 +9724,10 @@ type BotInboxItem struct {
 	SharedConversation *bool `protobuf:"varint,27,opt,name=shared_conversation,json=sharedConversation,proto3,oneof" json:"shared_conversation,omitempty"`
 	// Trusted derivation metadata; absent provenance never proves connector-free origin.
 	ConnectorProvenance ConnectorProvenance `protobuf:"varint,28,opt,name=connector_provenance,json=connectorProvenance,proto3,enum=lobslaw.v1.ConnectorProvenance" json:"connector_provenance,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Runner-owned exposure survives derived work and cannot be cleared by model input.
+	UntrustedExposure bool `protobuf:"varint,29,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *BotInboxItem) Reset() {
@@ -9916,6 +9954,13 @@ func (x *BotInboxItem) GetConnectorProvenance() ConnectorProvenance {
 		return x.ConnectorProvenance
 	}
 	return ConnectorProvenance_CONNECTOR_PROVENANCE_UNSPECIFIED
+}
+
+func (x *BotInboxItem) GetUntrustedExposure() bool {
+	if x != nil {
+		return x.UntrustedExposure
+	}
+	return false
 }
 
 // CredentialRecord holds an OAuth (or other-provider) credential
@@ -12560,8 +12605,10 @@ type SessionRecord struct {
 	SummaryUpdatedAt  *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=summary_updated_at,json=summaryUpdatedAt,proto3" json:"summary_updated_at,omitempty"`
 	// Trusted derivation metadata; absent provenance never proves connector-free origin.
 	ConnectorProvenance ConnectorProvenance `protobuf:"varint,13,opt,name=connector_provenance,json=connectorProvenance,proto3,enum=lobslaw.v1.ConnectorProvenance" json:"connector_provenance,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Runner-owned exposure survives derived work and cannot be cleared by model input.
+	UntrustedExposure bool `protobuf:"varint,14,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *SessionRecord) Reset() {
@@ -12685,6 +12732,13 @@ func (x *SessionRecord) GetConnectorProvenance() ConnectorProvenance {
 	return ConnectorProvenance_CONNECTOR_PROVENANCE_UNSPECIFIED
 }
 
+func (x *SessionRecord) GetUntrustedExposure() bool {
+	if x != nil {
+		return x.UntrustedExposure
+	}
+	return false
+}
+
 // SessionMessage is one message in a transcript — the persisted form of
 // the agent's in-memory Message. Roles match the LLM wire protocol:
 // "system" | "user" | "assistant" | "tool".
@@ -12714,8 +12768,10 @@ type SessionMessage struct {
 	BudgetPending bool `protobuf:"varint,10,opt,name=budget_pending,json=budgetPending,proto3" json:"budget_pending,omitempty"`
 	// Trusted derivation metadata; absent provenance never proves connector-free origin.
 	ConnectorProvenance ConnectorProvenance `protobuf:"varint,11,opt,name=connector_provenance,json=connectorProvenance,proto3,enum=lobslaw.v1.ConnectorProvenance" json:"connector_provenance,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Runner-owned exposure survives derived work and cannot be cleared by model input.
+	UntrustedExposure bool `protobuf:"varint,12,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *SessionMessage) Reset() {
@@ -12823,6 +12879,13 @@ func (x *SessionMessage) GetConnectorProvenance() ConnectorProvenance {
 		return x.ConnectorProvenance
 	}
 	return ConnectorProvenance_CONNECTOR_PROVENANCE_UNSPECIFIED
+}
+
+func (x *SessionMessage) GetUntrustedExposure() bool {
+	if x != nil {
+		return x.UntrustedExposure
+	}
+	return false
 }
 
 // SessionToolCall mirrors the tool-call shape on the LLM wire.
@@ -14736,8 +14799,10 @@ type Continuation struct {
 	SharedConversation *bool `protobuf:"varint,18,opt,name=shared_conversation,json=sharedConversation,proto3,oneof" json:"shared_conversation,omitempty"`
 	// Trusted derivation metadata; absent provenance never proves connector-free origin.
 	ConnectorProvenance ConnectorProvenance `protobuf:"varint,19,opt,name=connector_provenance,json=connectorProvenance,proto3,enum=lobslaw.v1.ConnectorProvenance" json:"connector_provenance,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Runner-owned exposure survives derived work and cannot be cleared by model input.
+	UntrustedExposure bool `protobuf:"varint,20,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Continuation) Reset() {
@@ -14901,6 +14966,13 @@ func (x *Continuation) GetConnectorProvenance() ConnectorProvenance {
 		return x.ConnectorProvenance
 	}
 	return ConnectorProvenance_CONNECTOR_PROVENANCE_UNSPECIFIED
+}
+
+func (x *Continuation) GetUntrustedExposure() bool {
+	if x != nil {
+		return x.UntrustedExposure
+	}
+	return false
 }
 
 // PromptRecord is one pending confirmation, in Raft rather than in a
@@ -15850,8 +15922,10 @@ type RunTurnRequest struct {
 	SkipEpisodicIngest bool `protobuf:"varint,19,opt,name=skip_episodic_ingest,json=skipEpisodicIngest,proto3" json:"skip_episodic_ingest,omitempty"`
 	// Trusted derivation metadata; absent provenance never proves connector-free origin.
 	ConnectorProvenance ConnectorProvenance `protobuf:"varint,20,opt,name=connector_provenance,json=connectorProvenance,proto3,enum=lobslaw.v1.ConnectorProvenance" json:"connector_provenance,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Runner-owned exposure survives derived work and cannot be cleared by model input.
+	UntrustedExposure bool `protobuf:"varint,21,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *RunTurnRequest) Reset() {
@@ -16024,6 +16098,13 @@ func (x *RunTurnRequest) GetConnectorProvenance() ConnectorProvenance {
 	return ConnectorProvenance_CONNECTOR_PROVENANCE_UNSPECIFIED
 }
 
+func (x *RunTurnRequest) GetUntrustedExposure() bool {
+	if x != nil {
+		return x.UntrustedExposure
+	}
+	return false
+}
+
 type ResumeTurnRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Request *RunTurnRequest        `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
@@ -16109,8 +16190,10 @@ type RunTurnResponse struct {
 	ConfirmationReason    string                 `protobuf:"bytes,12,opt,name=confirmation_reason,json=confirmationReason,proto3" json:"confirmation_reason,omitempty"`
 	// Trusted derivation metadata; absent provenance never proves connector-free origin.
 	ConnectorProvenance ConnectorProvenance `protobuf:"varint,13,opt,name=connector_provenance,json=connectorProvenance,proto3,enum=lobslaw.v1.ConnectorProvenance" json:"connector_provenance,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Runner-owned exposure survives derived work and cannot be cleared by model input.
+	UntrustedExposure bool `protobuf:"varint,14,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *RunTurnResponse) Reset() {
@@ -16232,6 +16315,13 @@ func (x *RunTurnResponse) GetConnectorProvenance() ConnectorProvenance {
 		return x.ConnectorProvenance
 	}
 	return ConnectorProvenance_CONNECTOR_PROVENANCE_UNSPECIFIED
+}
+
+func (x *RunTurnResponse) GetUntrustedExposure() bool {
+	if x != nil {
+		return x.UntrustedExposure
+	}
+	return false
 }
 
 type ResumeTurnResponse struct {
@@ -17465,32 +17555,34 @@ type ConsoleInboxItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Trusted derivation metadata retained by the bounded activity projection.
 	ConnectorProvenance ConnectorProvenance `protobuf:"varint,103,opt,name=connector_provenance,json=connectorProvenance,proto3,enum=lobslaw.v1.ConnectorProvenance" json:"connector_provenance,omitempty"`
-	Id                  string              `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Recipient           string              `protobuf:"bytes,2,opt,name=recipient,proto3" json:"recipient,omitempty"`
-	Sender              string              `protobuf:"bytes,3,opt,name=sender,proto3" json:"sender,omitempty"`
-	Kind                string              `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`
-	Subject             string              `protobuf:"bytes,5,opt,name=subject,proto3" json:"subject,omitempty"`
-	Body                string              `protobuf:"bytes,6,opt,name=body,proto3" json:"body,omitempty"`
-	Priority            int32               `protobuf:"varint,7,opt,name=priority,proto3" json:"priority,omitempty"`
-	Status              string              `protobuf:"bytes,8,opt,name=status,proto3" json:"status,omitempty"`
-	Result              string              `protobuf:"bytes,9,opt,name=result,proto3" json:"result,omitempty"`
-	Error               string              `protobuf:"bytes,10,opt,name=error,proto3" json:"error,omitempty"`
-	Attempts            int32               `protobuf:"varint,11,opt,name=attempts,proto3" json:"attempts,omitempty"`
-	CorrelationId       string              `protobuf:"bytes,12,opt,name=correlation_id,json=correlationId,proto3" json:"correlation_id,omitempty"`
-	SessionId           string              `protobuf:"bytes,13,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	RequestedBy         string              `protobuf:"bytes,14,opt,name=requested_by,json=requestedBy,proto3" json:"requested_by,omitempty"`
-	ToolsUsed           []string            `protobuf:"bytes,15,rep,name=tools_used,json=toolsUsed,proto3" json:"tools_used,omitempty"`
-	TokensUsed          uint64              `protobuf:"varint,16,opt,name=tokens_used,json=tokensUsed,proto3" json:"tokens_used,omitempty"`
-	CostUsd             float64             `protobuf:"fixed64,17,opt,name=cost_usd,json=costUsd,proto3" json:"cost_usd,omitempty"`
-	CreatedAt           string              `protobuf:"bytes,18,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	CompletedAt         string              `protobuf:"bytes,19,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
-	TaskId              string              `protobuf:"bytes,20,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	OriginTurnId        string              `protobuf:"bytes,21,opt,name=origin_turn_id,json=originTurnId,proto3" json:"origin_turn_id,omitempty"`
-	Revision            uint64              `protobuf:"varint,100,opt,name=revision,proto3" json:"revision,omitempty"`
-	TruncatedFields     []string            `protobuf:"bytes,101,rep,name=truncated_fields,json=truncatedFields,proto3" json:"truncated_fields,omitempty"`
-	DetailPath          string              `protobuf:"bytes,102,opt,name=detail_path,json=detailPath,proto3" json:"detail_path,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Runner-owned exposure survives derived work and cannot be cleared by model input.
+	UntrustedExposure bool     `protobuf:"varint,104,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
+	Id                string   `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Recipient         string   `protobuf:"bytes,2,opt,name=recipient,proto3" json:"recipient,omitempty"`
+	Sender            string   `protobuf:"bytes,3,opt,name=sender,proto3" json:"sender,omitempty"`
+	Kind              string   `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`
+	Subject           string   `protobuf:"bytes,5,opt,name=subject,proto3" json:"subject,omitempty"`
+	Body              string   `protobuf:"bytes,6,opt,name=body,proto3" json:"body,omitempty"`
+	Priority          int32    `protobuf:"varint,7,opt,name=priority,proto3" json:"priority,omitempty"`
+	Status            string   `protobuf:"bytes,8,opt,name=status,proto3" json:"status,omitempty"`
+	Result            string   `protobuf:"bytes,9,opt,name=result,proto3" json:"result,omitempty"`
+	Error             string   `protobuf:"bytes,10,opt,name=error,proto3" json:"error,omitempty"`
+	Attempts          int32    `protobuf:"varint,11,opt,name=attempts,proto3" json:"attempts,omitempty"`
+	CorrelationId     string   `protobuf:"bytes,12,opt,name=correlation_id,json=correlationId,proto3" json:"correlation_id,omitempty"`
+	SessionId         string   `protobuf:"bytes,13,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	RequestedBy       string   `protobuf:"bytes,14,opt,name=requested_by,json=requestedBy,proto3" json:"requested_by,omitempty"`
+	ToolsUsed         []string `protobuf:"bytes,15,rep,name=tools_used,json=toolsUsed,proto3" json:"tools_used,omitempty"`
+	TokensUsed        uint64   `protobuf:"varint,16,opt,name=tokens_used,json=tokensUsed,proto3" json:"tokens_used,omitempty"`
+	CostUsd           float64  `protobuf:"fixed64,17,opt,name=cost_usd,json=costUsd,proto3" json:"cost_usd,omitempty"`
+	CreatedAt         string   `protobuf:"bytes,18,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	CompletedAt       string   `protobuf:"bytes,19,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
+	TaskId            string   `protobuf:"bytes,20,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	OriginTurnId      string   `protobuf:"bytes,21,opt,name=origin_turn_id,json=originTurnId,proto3" json:"origin_turn_id,omitempty"`
+	Revision          uint64   `protobuf:"varint,100,opt,name=revision,proto3" json:"revision,omitempty"`
+	TruncatedFields   []string `protobuf:"bytes,101,rep,name=truncated_fields,json=truncatedFields,proto3" json:"truncated_fields,omitempty"`
+	DetailPath        string   `protobuf:"bytes,102,opt,name=detail_path,json=detailPath,proto3" json:"detail_path,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ConsoleInboxItem) Reset() {
@@ -17528,6 +17620,13 @@ func (x *ConsoleInboxItem) GetConnectorProvenance() ConnectorProvenance {
 		return x.ConnectorProvenance
 	}
 	return ConnectorProvenance_CONNECTOR_PROVENANCE_UNSPECIFIED
+}
+
+func (x *ConsoleInboxItem) GetUntrustedExposure() bool {
+	if x != nil {
+		return x.UntrustedExposure
+	}
+	return false
 }
 
 func (x *ConsoleInboxItem) GetId() string {
@@ -21197,8 +21296,10 @@ type TaskApprovalRecord struct {
 	BudgetSpent    *TaskBudget            `protobuf:"bytes,20,opt,name=budget_spent,json=budgetSpent,proto3" json:"budget_spent,omitempty"`
 	// Trusted derivation metadata; absent provenance never proves connector-free origin.
 	ConnectorProvenance ConnectorProvenance `protobuf:"varint,108,opt,name=connector_provenance,json=connectorProvenance,proto3,enum=lobslaw.v1.ConnectorProvenance" json:"connector_provenance,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Runner-owned exposure survives derived work and cannot be cleared by model input.
+	UntrustedExposure bool `protobuf:"varint,109,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *TaskApprovalRecord) Reset() {
@@ -21425,6 +21526,13 @@ func (x *TaskApprovalRecord) GetConnectorProvenance() ConnectorProvenance {
 		return x.ConnectorProvenance
 	}
 	return ConnectorProvenance_CONNECTOR_PROVENANCE_UNSPECIFIED
+}
+
+func (x *TaskApprovalRecord) GetUntrustedExposure() bool {
+	if x != nil {
+		return x.UntrustedExposure
+	}
+	return false
 }
 
 type CreateTaskApprovalRequest struct {
@@ -21931,8 +22039,10 @@ type FinishTaskApprovalRequest struct {
 	Result          string                 `protobuf:"bytes,6,opt,name=result,proto3" json:"result,omitempty"`
 	// Trusted derivation metadata; absent provenance never proves connector-free origin.
 	ConnectorProvenance ConnectorProvenance `protobuf:"varint,107,opt,name=connector_provenance,json=connectorProvenance,proto3,enum=lobslaw.v1.ConnectorProvenance" json:"connector_provenance,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Runner-owned exposure survives derived work and cannot be cleared by model input.
+	UntrustedExposure bool `protobuf:"varint,108,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *FinishTaskApprovalRequest) Reset() {
@@ -22054,6 +22164,13 @@ func (x *FinishTaskApprovalRequest) GetConnectorProvenance() ConnectorProvenance
 		return x.ConnectorProvenance
 	}
 	return ConnectorProvenance_CONNECTOR_PROVENANCE_UNSPECIFIED
+}
+
+func (x *FinishTaskApprovalRequest) GetUntrustedExposure() bool {
+	if x != nil {
+		return x.UntrustedExposure
+	}
+	return false
 }
 
 type CancelTaskApprovalRequest struct {
@@ -23584,7 +23701,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\achanges\x18\x01 \x03(\v2\x1c.lobslaw.v1.VisibilityChangeR\achanges\x12\x18\n" +
 	"\aapplied\x18\x02 \x01(\bR\aapplied\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\x12\x1b\n" +
-	"\tfailed_id\x18\x04 \x01(\tR\bfailedId\"\xf6\x04\n" +
+	"\tfailed_id\x18\x04 \x01(\tR\bfailedId\"\xa5\x05\n" +
 	"\fVectorRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\tembedding\x18\x02 \x03(\x02R\tembedding\x12\x12\n" +
@@ -23605,7 +23722,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x0fembedding_model\x18\f \x01(\tR\x0eembeddingModel\x12\x1f\n" +
 	"\vsession_ref\x18\r \x01(\tR\n" +
 	"sessionRef\x12R\n" +
-	"\x14connector_provenance\x18\x0f \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x1a;\n" +
+	"\x14connector_provenance\x18\x0f \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
+	"\x12untrusted_exposure\x18\x10 \x01(\bR\x11untrustedExposure\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xfd\x01\n" +
@@ -23620,7 +23738,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"visibility\x12\x12\n" +
 	"\x04norm\x18\v \x01(\x02R\x04norm\x12\x1f\n" +
 	"\vsession_ref\x18\r \x01(\tR\n" +
-	"sessionRef\"\xe7\x03\n" +
+	"sessionRef\"\x96\x04\n" +
 	"\x0eEpisodicRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05event\x18\x02 \x01(\tR\x05event\x12\x18\n" +
@@ -23641,7 +23759,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\vsession_ref\x18\v \x01(\tR\n" +
 	"sessionRef\x12\x10\n" +
 	"\x03via\x18\f \x03(\tR\x03via\x12R\n" +
-	"\x14connector_provenance\x18\r \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\"@\n" +
+	"\x14connector_provenance\x18\r \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
+	"\x12untrusted_exposure\x18\x0e \x01(\bR\x11untrustedExposure\"@\n" +
 	"\fStoreRequest\x120\n" +
 	"\x06record\x18\x01 \x01(\v2\x18.lobslaw.v1.VectorRecordR\x06record\"\x1f\n" +
 	"\rStoreResponse\x12\x0e\n" +
@@ -23809,7 +23928,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x1bRequestConfirmationResponse\x12\x1a\n" +
 	"\bapproved\x18\x01 \x01(\bR\bapproved\x12#\n" +
 	"\rchosen_option\x18\x02 \x01(\tR\fchosenOption\x12\x1b\n" +
-	"\ttimed_out\x18\x03 \x01(\bR\btimedOut\"\xa1\x05\n" +
+	"\ttimed_out\x18\x03 \x01(\bR\btimedOut\"\xd0\x05\n" +
 	"\x0fAgentCommitment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x121\n" +
 	"\x06due_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05dueAt\x12\x18\n" +
@@ -23829,7 +23948,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x05owner\x18\f \x01(\tR\x05owner\x12\x1a\n" +
 	"\brevision\x18\r \x01(\x04R\brevision\x12,\n" +
 	"\x05watch\x18\x0e \x01(\v2\x16.lobslaw.v1.WatchStateR\x05watch\x12R\n" +
-	"\x14connector_provenance\x18\x0f \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x1a9\n" +
+	"\x14connector_provenance\x18\x0f \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
+	"\x12untrusted_exposure\x18\x10 \x01(\bR\x11untrustedExposure\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd0\x04\n" +
@@ -23850,7 +23970,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	" \x01(\rR\vmaxFailures\x12%\n" +
 	"\x0estopped_reason\x18\v \x01(\tR\rstoppedReason\x12#\n" +
 	"\rstop_attempts\x18\f \x01(\rR\fstopAttempts\x12!\n" +
-	"\flast_failure\x18\r \x01(\tR\vlastFailure\"\x91\x06\n" +
+	"\flast_failure\x18\r \x01(\tR\vlastFailure\"\xc0\x06\n" +
 	"\x13ScheduledTaskRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -23872,7 +23992,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x05owner\x18\r \x01(\tR\x05owner\x12\x1a\n" +
 	"\brevision\x18\x0e \x01(\x04R\brevision\x124\n" +
 	"\x13shared_conversation\x18\x0f \x01(\bH\x00R\x12sharedConversation\x88\x01\x01\x12R\n" +
-	"\x14connector_provenance\x18\x10 \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x1a9\n" +
+	"\x14connector_provenance\x18\x10 \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
+	"\x12untrusted_exposure\x18\x11 \x01(\bR\x11untrustedExposure\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x16\n" +
@@ -24070,7 +24191,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\n" +
 	"claimed_by\x18\n" +
 	" \x01(\tR\tclaimedBy\x12\x14\n" +
-	"\x05owner\x18\v \x01(\tR\x05owner\"\xcd\b\n" +
+	"\x05owner\x18\v \x01(\tR\x05owner\"\xfc\b\n" +
 	"\fBotInboxItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x16\n" +
@@ -24106,7 +24227,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x0eorigin_turn_id\x18\x19 \x01(\tR\foriginTurnId\x122\n" +
 	"\x15private_review_origin\x18\x1a \x01(\bR\x13privateReviewOrigin\x124\n" +
 	"\x13shared_conversation\x18\x1b \x01(\bH\x00R\x12sharedConversation\x88\x01\x01\x12R\n" +
-	"\x14connector_provenance\x18\x1c \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenanceB\x16\n" +
+	"\x14connector_provenance\x18\x1c \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
+	"\x12untrusted_exposure\x18\x1d \x01(\bR\x11untrustedExposureB\x16\n" +
 	"\x14_shared_conversation\"\xce\a\n" +
 	"\x10CredentialRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
@@ -24339,7 +24461,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\amatches\x18\x02 \x01(\x05R\amatches\x12;\n" +
 	"\bsnippets\x18\x03 \x03(\v2\x1f.lobslaw.v1.SessionSnippetProtoR\bsnippets\"O\n" +
 	"\x16SearchSessionsResponse\x125\n" +
-	"\x04hits\x18\x01 \x03(\v2!.lobslaw.v1.SessionSearchHitProtoR\x04hits\"\x9d\x04\n" +
+	"\x04hits\x18\x01 \x03(\v2!.lobslaw.v1.SessionSearchHitProtoR\x04hits\"\xcc\x04\n" +
 	"\rSessionRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\achannel\x18\x02 \x01(\tR\achannel\x12\x1d\n" +
@@ -24357,7 +24479,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	" \x01(\tR\asummary\x12.\n" +
 	"\x13summary_through_seq\x18\v \x01(\x04R\x11summaryThroughSeq\x12H\n" +
 	"\x12summary_updated_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x10summaryUpdatedAt\x12R\n" +
-	"\x14connector_provenance\x18\r \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\"\xe7\x03\n" +
+	"\x14connector_provenance\x18\r \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
+	"\x12untrusted_exposure\x18\x0e \x01(\bR\x11untrustedExposure\"\x96\x04\n" +
 	"\x0eSessionMessage\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x10\n" +
@@ -24373,7 +24496,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x12prepared_tool_call\x18\t \x01(\v2\x1c.lobslaw.v1.PreparedToolCallR\x10preparedToolCall\x12%\n" +
 	"\x0ebudget_pending\x18\n" +
 	" \x01(\bR\rbudgetPending\x12R\n" +
-	"\x14connector_provenance\x18\v \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\"S\n" +
+	"\x14connector_provenance\x18\v \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
+	"\x12untrusted_exposure\x18\f \x01(\bR\x11untrustedExposure\"S\n" +
 	"\x0fSessionToolCall\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1c\n" +
@@ -24534,7 +24658,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\brevision\x18\t \x01(\x04R\brevision\x12\x1d\n" +
 	"\n" +
 	"claimed_by\x18\n" +
-	" \x01(\tR\tclaimedBy\"\xfc\x05\n" +
+	" \x01(\tR\tclaimedBy\"\xab\x06\n" +
 	"\fContinuation\x126\n" +
 	"\bmessages\x18\x01 \x03(\v2\x1a.lobslaw.v1.SessionMessageR\bmessages\x12\x1b\n" +
 	"\tspent_usd\x18\x02 \x01(\x01R\bspentUsd\x12\x1d\n" +
@@ -24557,7 +24681,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\n" +
 	"bot_denied\x18\x11 \x03(\tR\tbotDenied\x124\n" +
 	"\x13shared_conversation\x18\x12 \x01(\bH\x00R\x12sharedConversation\x88\x01\x01\x12R\n" +
-	"\x14connector_provenance\x18\x13 \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenanceB\x16\n" +
+	"\x14connector_provenance\x18\x13 \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
+	"\x12untrusted_exposure\x18\x14 \x01(\bR\x11untrustedExposureB\x16\n" +
 	"\x14_shared_conversation\"\xeb\x05\n" +
 	"\fPromptRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
@@ -24646,7 +24771,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x04args\x18\x03 \x01(\tR\x04args\x12\x16\n" +
 	"\x06output\x18\x04 \x01(\tR\x06output\x12\x1b\n" +
 	"\texit_code\x18\x05 \x01(\x05R\bexitCode\x12\x14\n" +
-	"\x05error\x18\x06 \x01(\tR\x05error\"\xd6\x06\n" +
+	"\x05error\x18\x06 \x01(\tR\x05error\"\x85\a\n" +
 	"\x0eRunTurnRequest\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12*\n" +
 	"\x06claims\x18\x02 \x01(\v2\x12.lobslaw.v1.ClaimsR\x06claims\x12\x1c\n" +
@@ -24669,12 +24794,13 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x05spent\x18\x11 \x01(\v2\x1b.lobslaw.v1.TurnBudgetStateR\x05spent\x12\x15\n" +
 	"\x06bot_id\x18\x12 \x01(\tR\x05botId\x120\n" +
 	"\x14skip_episodic_ingest\x18\x13 \x01(\bR\x12skipEpisodicIngest\x12R\n" +
-	"\x14connector_provenance\x18\x14 \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\"\xd1\x01\n" +
+	"\x14connector_provenance\x18\x14 \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
+	"\x12untrusted_exposure\x18\x15 \x01(\bR\x11untrustedExposure\"\xd1\x01\n" +
 	"\x11ResumeTurnRequest\x124\n" +
 	"\arequest\x18\x01 \x01(\v2\x1a.lobslaw.v1.RunTurnRequestR\arequest\x120\n" +
 	"\x05prior\x18\x02 \x03(\v2\x1a.lobslaw.v1.SessionMessageR\x05prior\x12'\n" +
 	"\x0fapproval_action\x18\x03 \x01(\tR\x0eapprovalAction\x12+\n" +
-	"\x11approval_resource\x18\x04 \x01(\tR\x10approvalResource\"\xbd\x05\n" +
+	"\x11approval_resource\x18\x04 \x01(\tR\x10approvalResource\"\xec\x05\n" +
 	"\x0fRunTurnResponse\x12\x14\n" +
 	"\x05reply\x18\x01 \x01(\tR\x05reply\x12=\n" +
 	"\n" +
@@ -24690,7 +24816,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	" \x01(\bR\x15confirmationGrantable\x12/\n" +
 	"\x13confirmation_labels\x18\v \x03(\tR\x12confirmationLabels\x12/\n" +
 	"\x13confirmation_reason\x18\f \x01(\tR\x12confirmationReason\x12R\n" +
-	"\x14connector_provenance\x18\r \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\"M\n" +
+	"\x14connector_provenance\x18\r \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
+	"\x12untrusted_exposure\x18\x0e \x01(\bR\x11untrustedExposure\"M\n" +
 	"\x12ResumeTurnResponse\x127\n" +
 	"\bresponse\x18\x01 \x01(\v2\x1b.lobslaw.v1.RunTurnResponseR\bresponse\"[\n" +
 	"\x0fConsoleIdentity\x12*\n" +
@@ -24785,9 +24912,10 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\brevision\x18\b \x01(\x04R\brevision\x12\x12\n" +
 	"\x04bots\x18\t \x01(\x05R\x04bots\"A\n" +
 	"\rConsoleGroups\x120\n" +
-	"\x06groups\x18\x01 \x03(\v2\x18.lobslaw.v1.ConsoleGroupR\x06groups\"\x99\x06\n" +
+	"\x06groups\x18\x01 \x03(\v2\x18.lobslaw.v1.ConsoleGroupR\x06groups\"\xc8\x06\n" +
 	"\x10ConsoleInboxItem\x12R\n" +
-	"\x14connector_provenance\x18g \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12\x0e\n" +
+	"\x14connector_provenance\x18g \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
+	"\x12untrusted_exposure\x18h \x01(\bR\x11untrustedExposure\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x16\n" +
 	"\x06sender\x18\x03 \x01(\tR\x06sender\x12\x12\n" +
@@ -25111,7 +25239,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\vmax_pending\x18\x03 \x01(\rR\n" +
 	"maxPending\x12+\n" +
 	"\x11expected_revision\x18\x04 \x01(\x04R\x10expectedRevision\x12)\n" +
-	"\x10expected_claimer\x18\x05 \x01(\tR\x0fexpectedClaimer\"\xa6\n" +
+	"\x10expected_claimer\x18\x05 \x01(\tR\x0fexpectedClaimer\"\xd5\n" +
 	"\n" +
 	"\x12TaskApprovalRecord\x12:\n" +
 	"\n" +
@@ -25150,7 +25278,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\rbudget_policy\x18\x12 \x01(\v2\x16.lobslaw.v1.TaskBudgetR\fbudgetPolicy\x12;\n" +
 	"\rbudget_limits\x18\x13 \x01(\v2\x16.lobslaw.v1.TaskBudgetR\fbudgetLimits\x129\n" +
 	"\fbudget_spent\x18\x14 \x01(\v2\x16.lobslaw.v1.TaskBudgetR\vbudgetSpent\x12R\n" +
-	"\x14connector_provenance\x18l \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\"\xea\x02\n" +
+	"\x14connector_provenance\x18l \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
+	"\x12untrusted_exposure\x18m \x01(\bR\x11untrustedExposure\"\xea\x02\n" +
 	"\x19CreateTaskApprovalRequest\x12.\n" +
 	"\x05inbox\x18e \x01(\v2\x18.lobslaw.v1.BotInboxItemR\x05inbox\x12*\n" +
 	"\x11inbox_max_pending\x18f \x01(\rR\x0finboxMaxPending\x129\n" +
@@ -25193,7 +25322,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05owner\x18\x02 \x01(\tR\x05owner\x12\x14\n" +
 	"\x05actor\x18\x03 \x01(\tR\x05actor\x12\x1a\n" +
-	"\brevision\x18\x04 \x01(\x04R\brevision\"\xa0\x04\n" +
+	"\brevision\x18\x04 \x01(\x04R\brevision\"\xcf\x04\n" +
 	"\x19FinishTaskApprovalRequest\x12:\n" +
 	"\n" +
 	"transcript\x18e \x03(\v2\x1a.lobslaw.v1.SessionMessageR\n" +
@@ -25210,7 +25339,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\vclaim_token\x18\x05 \x01(\tR\n" +
 	"claimToken\x12\x16\n" +
 	"\x06result\x18\x06 \x01(\tR\x06result\x12R\n" +
-	"\x14connector_provenance\x18k \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\"]\n" +
+	"\x14connector_provenance\x18k \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
+	"\x12untrusted_exposure\x18l \x01(\bR\x11untrustedExposure\"]\n" +
 	"\x19CancelTaskApprovalRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05owner\x18\x02 \x01(\tR\x05owner\x12\x1a\n" +
