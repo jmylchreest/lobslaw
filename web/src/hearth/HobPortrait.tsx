@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, use } from "react";
 import type { Bot } from "../api";
 
 export const workshopCapacity = 10;
@@ -31,12 +31,21 @@ const characters = [
   ["#516482", "#c18562", "#352422", "stripe"],
 ];
 
-export function HobPortrait({bot,state,size=45,slot}:{bot:string;state?:string;size?:number;slot?:number}) {
-  const slots = useContext(PortraitSlots);
+export function HobPortrait({ bot, state, size = 45, slot }: {
+  bot: string;
+  state?: string;
+  size?: number;
+  slot?: number;
+}) {
+  const slots = use(PortraitSlots);
   const index = slot ?? slots.get(bot) ?? Math.max(0, family(bot));
   if (index < 3) {
-    const art = index === 1 ? (state === "waiting" ? "fern-waiting" : state === "working" ? "fern-working" : "fern-avatar") : index === 2 ? (state === "working" ? "pip-working" : state === "delivered" ? "pip-asleep" : "pip-avatar") : state === "working" ? "hob-walking" : state === "waiting" ? "hob-listening" : "hob-face";
-    return <img className={`hb-portrait ${state||""}`} src={`/hob/${art}.webp`} alt="" width={size} height={size}/>;
+    const art = index === 1
+      ? (state === "waiting" ? "fern-waiting" : state === "working" ? "fern-working" : "fern-avatar")
+      : index === 2
+        ? (state === "working" ? "pip-working" : state === "delivered" ? "pip-asleep" : "pip-avatar")
+        : state === "working" ? "hob-walking" : state === "waiting" ? "hob-listening" : "hob-face";
+    return <img className={`hb-portrait ${state || ""}`} src={`/hob/${art}.webp`} alt="" width={size} height={size} />;
   }
   const [hat, skin, hair, prop] = characters[(index - 3) % characters.length];
   const cap = prop === "hood" ? "M10 44Q11 8 34 3Q52 9 55 43L44 49Q42 23 32 23Q20 25 20 48Z" : prop === "stripe" ? "M8 25Q17 4 39 9L53 23L55 28Z" : "M9 29Q17 11 37 5Q48 6 53 28Z";

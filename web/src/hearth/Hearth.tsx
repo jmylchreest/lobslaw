@@ -48,76 +48,218 @@ export function Button({children,onClick,tone="",pressed}:{children:ReactNode;on
 let audio:AudioContext|undefined;
 export async function chime(){try{audio ||= new AudioContext();await audio.resume();for(const [i,n] of [485,625].entries()){const t=audio.currentTime+i*.11,o=audio.createOscillator(),g=audio.createGain();o.frequency.value=n;g.gain.setValueAtTime(.035,t);g.gain.exponentialRampToValueAtTime(.0001,t+.2);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.21)}}catch{/* This browser doesn't allow sound. */}}
 
-export function Hearth(){
-  const {pathname}=useLocation();
-  const {sessions}=useChatSessions();
-  const [debug,setDebugMode]=useState(()=>localStorage.getItem("hob-chat-debug")==="true");
-  const setDebug=(value:boolean)=>{localStorage.setItem("hob-chat-debug",String(value));setDebugMode(value)};
-  const [approvals,setApprovals]=useState<TaskApproval[]>([]),[work,setWork]=useState<InboxItem[]>([]);
-  const [state,setState]=useState<Snapshot>(),[roster,setRoster]=useState<Bot[]>([]),[groups,setGroups]=useState<Group[]>([]),[user,setUser]=useState(""),[group,setGroup]=useState(""),[error,setError]=useState(""),[message,setMessage]=useState("");
-  const seen=useRef<Set<string>|null>(null);
-  const load=useCallback(async()=>{try{const data=await hearthApi.get<Snapshot>();setState(data);setError("");const ids=new Set((data.deliveries||[]).filter(d=>d.kind==="result").map(d=>d.id));const fresh=seen.current && [...ids].some(i=>!seen.current!.has(i));if(fresh && !document.hidden && data.prefs.sound&&!inQuietHours(data.prefs))void chime();seen.current=ids}catch(e){setError((e as Error).message)}},[]);
-  const loadContext=useCallback(async()=>{try{const [b,g,u]=await Promise.all([api.listBots(),api.listGroups(),api.session()]);setRoster(b);setGroups(g);setUser(u.user_id)}catch(e){setError((e as Error).message)}},[]);
-  useEffect(()=>{void loadContext();void load();const timer=setInterval(()=>{if(!document.hidden)void load()},2200);return()=>clearInterval(timer)},[load,loadContext]);
-  useEffect(()=>{
-    let live=true;
-    const refresh=()=>{
-      void api.taskApprovals().then(data=>{if(live)setApprovals(data.records||[])}).catch(()=>{});
-      void api.activity(120).then(data=>{if(live)setWork(data)}).catch(()=>{});
+export function Hearth() {
+  const { pathname } = useLocation();
+  const { sessions } = useChatSessions();
+  const [debug, setDebugMode] = useState(() => localStorage.getItem("hob-chat-debug") === "true");
+  const [approvals, setApprovals] = useState<TaskApproval[]>([]);
+  const [work, setWork] = useState<InboxItem[]>([]);
+  const [state, setState] = useState<Snapshot>();
+  const [roster, setRoster] = useState<Bot[]>([]);
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [user, setUser] = useState("");
+  const [group, setGroup] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const seen = useRef<Set<string> | null>(null);
+
+  function setDebug(value: boolean) {
+    localStorage.setItem("hob-chat-debug", String(value));
+    setDebugMode(value);
+  }
+
+  const load = useCallback(async () => {
+    try {
+      const data = await hearthApi.get<Snapshot>();
+      setState(data);
+      setError("");
+      const ids = new Set((data.deliveries || []).filter(d => d.kind === "result").map(d => d.id));
+      const fresh = seen.current && [...ids].some(id => !seen.current!.has(id));
+      if (fresh && !document.hidden && data.prefs.sound && !inQuietHours(data.prefs)) void chime();
+      seen.current = ids;
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+
+  const loadContext = useCallback(async () => {
+    try {
+      const [bots, teams, session] = await Promise.all([api.listBots(), api.listGroups(), api.session()]);
+      setRoster(bots);
+      setGroups(teams);
+      setUser(session.user_id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadContext();
+    void load();
+    const timer = setInterval(() => {
+      if (!document.hidden) void load();
+    }, 2200);
+    return () => clearInterval(timer);
+  }, [load, loadContext]);
+
+  useEffect(() => {
+    let live = true;
+    const refresh = () => {
+      void api.taskApprovals().then(data => {
+        if (live) setApprovals(data.records || []);
+      }).catch(() => {});
+      void api.activity(120).then(data => {
+        if (live) setWork(data);
+      }).catch(() => {});
     };
-    refresh();const interval=setInterval(()=>{if(!document.hidden)refresh()},7000);
-    const completed=()=>{refresh();void loadContext()};
-    window.addEventListener("lobslaw:chat-completed",completed);
-    return()=>{live=false;clearInterval(interval);window.removeEventListener("lobslaw:chat-completed",completed)};
-  },[loadContext]);
-  const mutate=async<T,>(path:string,value:unknown)=>{const result=await hearthApi.post<T>(path,value);await load();return result};
-  const team=groups.find(g=>g.id===group)||groups.find(g=>g.is_default)||groups[0];
-  const [showDailyBrief,setShowDailyBrief]=useDailyBriefVisibility(user,team?.id);
-  const bots=roster.filter(b=>!team||b.group_id===team.id);
-  const coordinator=bots.find(b=>b.is_coordinator&&b.enabled)||bots.find(b=>b.enabled);
-  const summary=inboxSummary(state,team?.id,bots,approvals,sessions);
-  const teamApprovals=summary.requests;
-  const inbox=pathname.startsWith("/inbox");
-  const inboxSection=inbox||pathname==="/approvals"||pathname.startsWith("/approvals/");
-  const chat=pathname==="/"||(/^\/bots\/[^/]+$/.test(pathname)&&pathname!=="/bots/new");
-  const mobileDetail=/^\/(inbox|artifacts|hobs|jobs)\/[^/]+/.test(pathname);
-  const pulse=pulseStatus(state);
-  const nav: {to:string;icon:IconName;label:string;mobile:string}[]=[
-    {to:"/",icon:"chat",label:"Main chat",mobile:"Chat"},
-    {to:"/hobs",icon:"hobs",label:"Conversations",mobile:"Hobs"},
-    {to:"/inbox",icon:"inbox",label:"Inbox",mobile:"Inbox"},
-    {to:"/artifacts",icon:"files",label:"Files",mobile:"Files"},
-    {to:"/schedules",icon:"clock",label:"Schedules",mobile:""},
-    {to:"/settings/delivery",icon:"settings",label:"Settings",mobile:"Settings"},
+    refresh();
+    const interval = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 7000);
+    const completed = () => {
+      refresh();
+      void loadContext();
+    };
+    window.addEventListener("lobslaw:chat-completed", completed);
+    return () => {
+      live = false;
+      clearInterval(interval);
+      window.removeEventListener("lobslaw:chat-completed", completed);
+    };
+  }, [loadContext]);
+
+  async function mutate<T,>(path: string, value: unknown) {
+    const result = await hearthApi.post<T>(path, value);
+    await load();
+    return result;
+  }
+
+  function retry() {
+    void load();
+    void loadContext();
+  }
+
+  const team = groups.find(g => g.id === group) || groups.find(g => g.is_default) || groups[0];
+  const [showDailyBrief, setShowDailyBrief] = useDailyBriefVisibility(user, team?.id);
+  const bots = roster.filter(b => !team || b.group_id === team.id);
+  const coordinator = bots.find(b => b.is_coordinator && b.enabled) || bots.find(b => b.enabled);
+  const summary = inboxSummary(state, team?.id, bots, approvals, sessions);
+  const teamApprovals = summary.requests;
+  const inbox = pathname.startsWith("/inbox");
+  const inboxSection = inbox || pathname === "/approvals" || pathname.startsWith("/approvals/");
+  const chat = pathname === "/" || (/^\/bots\/[^/]+$/.test(pathname) && pathname !== "/bots/new");
+  const mobileDetail = /^\/(inbox|artifacts|hobs|jobs)\/[^/]+/.test(pathname);
+  const pulse = pulseStatus(state);
+  const nav: { to: string; icon: IconName; label: string; mobile: string }[] = [
+    { to: "/", icon: "chat", label: "Main chat", mobile: "Chat" },
+    { to: "/hobs", icon: "hobs", label: "Conversations", mobile: "Hobs" },
+    { to: "/inbox", icon: "inbox", label: "Inbox", mobile: "Inbox" },
+    { to: "/artifacts", icon: "files", label: "Files", mobile: "Files" },
+    { to: "/schedules", icon: "clock", label: "Schedules", mobile: "" },
+    { to: "/settings/delivery", icon: "settings", label: "Settings", mobile: "Settings" },
   ];
-  return <PortraitSlots.Provider value={workshopPortraits(bots)}><div className={`hb${mobileDetail?" hb-focused":""}${chat?" hb-chat-workspace":""}`}>
-    <a className="hb-skip" href="#hearth-main">Skip to content</a>
-    <header className="hb-top">
-      <Link to="/" aria-label="Hob home"><img width="52" src="/hob/wordmark-hob.webp" alt="Hob"/></Link>
-      <div className="hb-workshop">{groups.length>1?<select aria-label="Workshop" value={team?.id} onChange={e=>setGroup(e.target.value)}>{groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select>:team?.name||"Your workshop"}</div>
-      {!inbox&&user&&<span className="hb-header-greet">· {personName(user)}</span>}
-      {state?.demo&&!chat&&<span className="hb-demo-label">Sample workshop</span>}
-      <div className="hb-summary">{summary.needsYou>0&&<Link to="/inbox?filter=needs" className="attention"><Icon name="question" size={14}/>{summary.needsYou} awaiting you</Link>}</div>
-      <div className="hb-header-controls"><Link to="/settings/delivery" className="hb-icon-btn" aria-label="Sound preferences" title="Sound preferences"><Icon name="sound"/></Link><Link className="hb-user" to="/settings/delivery" aria-label="Account settings" title={state?.demo?"Account settings · Sample workshop":"Account settings"}>{personName(user).slice(0,1)}</Link></div>
-    </header>
-    <div className="hb-layout"><aside className="hb-rail">
-      <nav className="hb-chat-list" aria-label="Conversations"><div className="hb-eyebrow">Conversations</div>{[...(coordinator?[coordinator]:[]),...bots.filter(b=>b.id!==coordinator?.id)].map(b=>{
-        const home=b.id===coordinator?.id;
-        const active=pathname===`/bots/${encodeURIComponent(b.id)}`||home&&pathname==="/";
-        const status=hobStatus(b,state,teamApprovals,sessions,work);
-        return <Link to={home?"/":`/bots/${encodeURIComponent(b.id)}`} className={active?"active":""} key={b.id} aria-current={active?"page":undefined}><Portrait bot={b.id} size={34}/><span><strong>{b.display_name||b.id}</strong><small>{hobRole(b)}</small></span>{(status==="Needs you"||status==="Working")&&<span className={`hb-chat-status ${status==="Needs you"?"waiting":"working"}`} title={status} aria-label={status}/>}</Link>;
-      })}{state&&!state.demo&&<NavLink to="/bots/new" className="hb-add-agent"><Icon name="plus" size={16}/> Add agent</NavLink>}</nav>
-      <nav className="hb-workspace-links" aria-label="Workspace">{nav.map(({to,icon,label,mobile})=><NavLink end={to==="/"} key={to} to={to} className={({isActive})=>`${isActive||chat&&to==="/"||inboxSection&&to==="/inbox"?"active":""}${mobile?"":" desktop-only"}${to==="/"||to==="/hobs"?" mobile-only":""}`}><Icon name={icon}/><span className="hb-desktop-name">{label}</span><span className="hb-mobile-name">{mobile}</span>{to==="/inbox"&&summary.needsYou>0&&<span className="hb-nav-count" aria-label={`${summary.needsYou} needs you`}>{summary.needsYou}</span>}</NavLink>)}</nav><div className="hb-pulse"><b><Icon name="pulse" size={16}/> {pulse.label}</b><p>{pulse.time}</p>{state?.prefs.checksPaused&&<p>Automatic source checks paused.</p>}<Link to="/settings/delivery">Delivery &amp; quiet hours →</Link></div></aside>
-    <main id="hearth-main" tabIndex={-1}>{error&&<div className="hb-notice" role="alert">{state?"Latest status unavailable. ":""}{error} <Button onClick={()=>{void load();void loadContext()}}>Retry</Button></div>}{message&&<div className="hb-receipt" role="status">{message}<button onClick={()=>setMessage("")} aria-label="Dismiss message">×</button></div>}{!state?(!error&&<p className="hb-loading">Opening your workspace…</p>):<Context.Provider value={{inbox:summary,work,state,bots,team,user,reload:load,mutate,setMessage,coordinator,approvals:teamApprovals,taskRecords:approvals,debug,setDebug,showDailyBrief,setShowDailyBrief}}><MascotPortrait.Provider value={renderHearthPortrait}><Routes>
-      <Route path="/" element={<Conversation ready={!!user} onChanged={loadContext}/>}/><Route path="/coordinator" element={<Navigate to="/" replace/>}/><Route path="/inbox" element={<Inbox/>}/><Route path="/inbox/:deliveryId" element={<Inbox/>}/>
-      <Route path="/hobs" element={<Hobs/>}/><Route path="/hobs/:botId" element={<HobProfile/>}/>
-      <Route path="/jobs/new" element={<LegacyAssignment/>}/><Route path="/jobs/:jobId" element={<JobDetail/>}/>
-      <Route path="/artifacts" element={<Library/>}/><Route path="/artifacts/:artifactId" element={<ArtifactView/>}/><Route path="/shared/:artifactId" element={<Shared/>}/>
-      <Route path="/schedules" element={<Schedules/>}/><Route path="/schedules/new" element={<GiveJob/>}/><Route path="/schedules/monitor" element={<MonitorForm/>}/><Route path="/settings/delivery" element={<Settings/>}/>
-      <Route path="/bots/new" element={<NewBot hearth group={team} onCreated={loadContext}/>}/><Route path="/bots/:botId" element={<Conversation ready={!!user} onChanged={loadContext}/>}/>
-      <Route path="/approvals" element={<TaskApprovals/>}/><Route path="/approvals/:taskId" element={<TaskApprovals/>}/><Route path="/learned" element={<LearnedReviews/>}/>
-      <Route path="*" element={<div className="hb-page"><h1>Nothing here</h1><Link to="/inbox">Back to Inbox</Link></div>}/>
-    </Routes></MascotPortrait.Provider></Context.Provider>}</main></div></div></PortraitSlots.Provider>;
+
+  return (
+    <PortraitSlots value={workshopPortraits(bots)}>
+      <div className={`hb${mobileDetail ? " hb-focused" : ""}${chat ? " hb-chat-workspace" : ""}`}>
+        <a className="hb-skip" href="#hearth-main">Skip to content</a>
+        <header className="hb-top">
+          <Link to="/" aria-label="Hob home"><img width="52" src="/hob/wordmark-hob.webp" alt="Hob" /></Link>
+          <div className="hb-workshop">
+            {groups.length > 1 ? (
+              <select aria-label="Workshop" value={team?.id} onChange={e => setGroup(e.target.value)}>
+                {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </select>
+            ) : team?.name || "Your workshop"}
+          </div>
+          {!inbox && user && <span className="hb-header-greet">· {personName(user)}</span>}
+          {state?.demo && !chat && <span className="hb-demo-label">Sample workshop</span>}
+          <div className="hb-summary">
+            {summary.needsYou > 0 && (
+              <Link to="/inbox?filter=needs" className="attention">
+                <Icon name="question" size={14} />{summary.needsYou} awaiting you
+              </Link>
+            )}
+          </div>
+          <div className="hb-header-controls">
+            <Link to="/settings/delivery" className="hb-icon-btn" aria-label="Sound preferences" title="Sound preferences"><Icon name="sound" /></Link>
+            <Link className="hb-user" to="/settings/delivery" aria-label="Account settings" title={state?.demo ? "Account settings · Sample workshop" : "Account settings"}>
+              {personName(user).slice(0, 1)}
+            </Link>
+          </div>
+        </header>
+        <div className="hb-layout">
+          <aside className="hb-rail">
+            <nav className="hb-chat-list" aria-label="Conversations">
+              <div className="hb-eyebrow">Conversations</div>
+              {[...(coordinator ? [coordinator] : []), ...bots.filter(b => b.id !== coordinator?.id)].map(b => {
+                const home = b.id === coordinator?.id;
+                const active = pathname === `/bots/${encodeURIComponent(b.id)}` || home && pathname === "/";
+                const status = hobStatus(b, state, teamApprovals, sessions, work);
+                return (
+                  <Link to={home ? "/" : `/bots/${encodeURIComponent(b.id)}`} className={active ? "active" : ""} key={b.id} aria-current={active ? "page" : undefined}>
+                    <Portrait bot={b.id} size={34} />
+                    <span><strong>{b.display_name || b.id}</strong><small>{hobRole(b)}</small></span>
+                    {(status === "Needs you" || status === "Working") && <span className={`hb-chat-status ${status === "Needs you" ? "waiting" : "working"}`} title={status} aria-label={status} />}
+                  </Link>
+                );
+              })}
+              {state && !state.demo && <NavLink to="/bots/new" className="hb-add-agent"><Icon name="plus" size={16} /> Add agent</NavLink>}
+            </nav>
+            <nav className="hb-workspace-links" aria-label="Workspace">
+              {nav.map(({ to, icon, label, mobile }) => (
+                <NavLink end={to === "/"} key={to} to={to} className={({ isActive }) => `${isActive || chat && to === "/" || inboxSection && to === "/inbox" ? "active" : ""}${mobile ? "" : " desktop-only"}${to === "/" || to === "/hobs" ? " mobile-only" : ""}`}>
+                  <Icon name={icon} />
+                  <span className="hb-desktop-name">{label}</span>
+                  <span className="hb-mobile-name">{mobile}</span>
+                  {to === "/inbox" && summary.needsYou > 0 && <span className="hb-nav-count" aria-label={`${summary.needsYou} needs you`}>{summary.needsYou}</span>}
+                </NavLink>
+              ))}
+            </nav>
+            <div className="hb-pulse">
+              <b><Icon name="pulse" size={16} /> {pulse.label}</b>
+              <p>{pulse.time}</p>
+              {state?.prefs.checksPaused && <p>Automatic source checks paused.</p>}
+              <Link to="/settings/delivery">Delivery &amp; quiet hours →</Link>
+            </div>
+          </aside>
+          <main id="hearth-main" tabIndex={-1}>
+            {error && <div className="hb-notice" role="alert">{state ? "Latest status unavailable. " : ""}{error} <Button onClick={retry}>Retry</Button></div>}
+            {message && <div className="hb-receipt" role="status">{message}<button onClick={() => setMessage("")} aria-label="Dismiss message">×</button></div>}
+            {!state ? (!error && <p className="hb-loading">Opening your workspace…</p>) : (
+              <Context value={{ inbox: summary, work, state, bots, team, user, reload: load, mutate, setMessage, coordinator, approvals: teamApprovals, taskRecords: approvals, debug, setDebug, showDailyBrief, setShowDailyBrief }}>
+                <MascotPortrait value={renderHearthPortrait}>
+                  <Routes>
+                    <Route path="/" element={<Conversation ready={!!user} onChanged={loadContext} />} />
+                    <Route path="/coordinator" element={<Navigate to="/" replace />} />
+                    <Route path="/inbox" element={<Inbox />} />
+                    <Route path="/inbox/:deliveryId" element={<Inbox />} />
+                    <Route path="/hobs" element={<Hobs />} />
+                    <Route path="/hobs/:botId" element={<HobProfile />} />
+                    <Route path="/jobs/new" element={<LegacyAssignment />} />
+                    <Route path="/jobs/:jobId" element={<JobDetail />} />
+                    <Route path="/artifacts" element={<Library />} />
+                    <Route path="/artifacts/:artifactId" element={<ArtifactView />} />
+                    <Route path="/shared/:artifactId" element={<Shared />} />
+                    <Route path="/schedules" element={<Schedules />} />
+                    <Route path="/schedules/new" element={<GiveJob />} />
+                    <Route path="/schedules/monitor" element={<MonitorForm />} />
+                    <Route path="/settings/delivery" element={<Settings />} />
+                    <Route path="/bots/new" element={<NewBot hearth group={team} onCreated={loadContext} />} />
+                    <Route path="/bots/:botId" element={<Conversation ready={!!user} onChanged={loadContext} />} />
+                    <Route path="/approvals" element={<TaskApprovals />} />
+                    <Route path="/approvals/:taskId" element={<TaskApprovals />} />
+                    <Route path="/learned" element={<LearnedReviews />} />
+                    <Route path="*" element={<div className="hb-page"><h1>Nothing here</h1><Link to="/inbox">Back to Inbox</Link></div>} />
+                  </Routes>
+                </MascotPortrait>
+              </Context>
+            )}
+          </main>
+        </div>
+      </div>
+    </PortraitSlots>
+  );
 }
 
 function LegacyAssignment(){

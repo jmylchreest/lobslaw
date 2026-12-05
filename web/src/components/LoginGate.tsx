@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useActionState, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError, api, isUnavailable } from "../api";
-import { Err, Spinner } from "./ui";
+import { Err, Spinner, SubmitButton } from "./ui";
 import { clearLocalPush } from "../pushBinding";
 
 export function LoginGate({ children }: { children: ReactNode }) {
@@ -42,14 +42,13 @@ export function LoginGate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function SignIn({ onIn, error, onClearError }: {
+export function SignIn({ onIn, error, onClearError }: {
   onIn: () => void;
   error: Error | null;
   onClearError: () => void;
 }) {
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [formError, setFormError] = useState<Error | null>(null);
+  const [dismissedError, setDismissedError] = useState(false);
   const [showJwt, setShowJwt] = useState(false);
   const [jwt, setJwt] = useState("");
   const submitting = useRef(false);
@@ -58,19 +57,50 @@ function SignIn({ onIn, error, onClearError }: {
   const tokenToggle = useRef<HTMLButtonElement>(null);
   const normalizedCode = code.replace(/\s/g, "");
   const codeReady = /^\d{6}$/.test(normalizedCode);
-  const shown = formError || error;
+  const [formError, signIn, busy] = useActionState<Error | null, FormData>(async (_previous, data) => {
+    try {
+      if (data.has("code")) {
+        await api.loginCode(String(data.get("code")).replace(/\s/g, ""));
+      } else {
+        await api.login(String(data.get("jwt")));
+      }
+      onIn();
+      return null;
+    } catch (e) {
+      return e as Error;
+    } finally {
+      submitting.current = false;
+    }
+  }, null);
+  const shown = (!busy && !dismissedError ? formError : null) || error;
 
   useEffect(() => {
     if (showJwt) tokenInput.current?.focus();
   }, [showJwt]);
 
-  async function run(fn: () => Promise<unknown>) {
-    if (submitting.current) return;
+  function beginSignIn(event: FormEvent<HTMLFormElement>) {
+    const ready = event.currentTarget.id === "token-sign-in" ? !!jwt : codeReady;
+    // Both forms share a lock so React cannot queue a second sign-in action.
+    if (submitting.current || !ready) {
+      event.preventDefault();
+      return;
+    }
     submitting.current = true;
-    setBusy(true); setFormError(null); onClearError();
-    try { await fn(); onIn(); }
-    catch (e) { setFormError(e as Error); }
-    finally { submitting.current = false; setBusy(false); }
+    setDismissedError(false);
+    onClearError();
+  }
+
+  function retry() {
+    setDismissedError(true);
+    onClearError();
+    (showJwt ? tokenInput.current : codeInput.current)?.focus();
+  }
+
+  function handleTokenKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (event.key === "Escape") {
+      setShowJwt(false);
+      tokenToggle.current?.focus();
+    }
   }
 
   return (
@@ -85,14 +115,12 @@ function SignIn({ onIn, error, onClearError }: {
           <p className="sub">Sign in to pick up where you left off with your hobs.</p>
         </div>
 
-        <form className="login-form" aria-busy={busy} onSubmit={(e) => {
-          e.preventDefault();
-          if (codeReady) void run(() => api.loginCode(normalizedCode));
-        }}>
+        <form className="login-form" aria-busy={busy} action={signIn} onSubmit={beginSignIn}>
           <div className="field">
             <label htmlFor="code">One-time code</label>
             <input
               id="code"
+              name="code"
               ref={codeInput}
               className="in login-code"
               inputMode="numeric"
@@ -106,13 +134,14 @@ function SignIn({ onIn, error, onClearError }: {
             />
             <div className="hint" id="code-hint">Enter your six-digit sign-in code. It works once.</div>
           </div>
-          <button
+          <SubmitButton
             className="btn primary login-wide"
-            type="submit"
-            disabled={busy || !codeReady}
+            busy={busy}
+            disabled={!codeReady}
+            pendingLabel={<><span className="btn-spinner" aria-hidden="true" />Signing in…</>}
           >
-            {busy ? <><span className="btn-spinner" aria-hidden="true" />Signing in…</> : <>Sign in with code <span aria-hidden="true">→</span></>}
-          </button>
+            Sign in with code <span aria-hidden="true">→</span>
+          </SubmitButton>
         </form>
 
         <details className="login-help">
@@ -129,10 +158,7 @@ function SignIn({ onIn, error, onClearError }: {
             {isUnavailable(shown)
               ? <div className="empty"><b>Node did not answer</b><span>Try again when it is reachable.</span></div>
               : <Err error={shown} />}
-            <button className="btn ghost login-wide" type="button" onClick={() => {
-              setFormError(null); onClearError();
-              (showJwt ? tokenInput.current : codeInput.current)?.focus();
-            }}>
+            <button className="btn ghost login-wide" type="button" onClick={retry}>
               Try again
             </button>
           </div>
@@ -143,15 +169,11 @@ function SignIn({ onIn, error, onClearError }: {
             {showJwt ? "Hide token sign-in" : "I have a JWT"}
           </button>
           {showJwt && (
-            <form id="token-sign-in" className="field login-token" aria-busy={busy} onSubmit={(e) => {
-              e.preventDefault();
-              if (jwt) void run(() => api.login(jwt));
-            }} onKeyDown={(e) => {
-              if (e.key === "Escape") { setShowJwt(false); tokenToggle.current?.focus(); }
-            }}>
+            <form id="token-sign-in" className="field login-token" aria-busy={busy} action={signIn} onSubmit={beginSignIn} onKeyDown={handleTokenKeyDown}>
               <label htmlFor="jwt">JWT</label>
               <textarea
                 id="jwt"
+                name="jwt"
                 ref={tokenInput}
                 className="ta"
                 rows={3}
@@ -164,13 +186,14 @@ function SignIn({ onIn, error, onClearError }: {
               <div className="hint">
                 A Bearer token whose sub matches an enrolled [[user]]. Prefer the code above.
               </div>
-              <button
+              <SubmitButton
                 className="btn login-wide"
-                type="submit"
-                disabled={busy || !jwt}
+                busy={busy}
+                disabled={!jwt}
+                pendingLabel="Signing in…"
               >
-                {busy ? "Signing in…" : "Sign in with JWT"}
-              </button>
+                Sign in with JWT
+              </SubmitButton>
             </form>
           )}
         </div>

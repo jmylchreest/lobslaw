@@ -1,5 +1,5 @@
 import { botHue } from "../theme";
-import { createContext, useContext, useId, type ReactNode } from "react";
+import { createContext, use, useId, type ReactNode } from "react";
 import { useChangeMotion } from "./Motion";
 
 /** A bot's face.
@@ -45,7 +45,7 @@ type MascotProps = { id: string; size?: number; dim?: boolean; working?: boolean
 export const MascotPortrait = createContext<((id: string, size: number, state?: "working" | "waiting") => ReactNode) | null>(null);
 
 export function Mascot(props: MascotProps) {
-  const portrait = useContext(MascotPortrait);
+  const portrait = use(MascotPortrait);
   return portrait
     ? portrait(props.id, props.size ?? 30, props.dim ? undefined : props.waiting ? "waiting" : props.working ? "working" : undefined)
     : <GlyphMascot {...props} />;

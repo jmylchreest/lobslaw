@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useCallback, use, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 
 const motionQuery = "(prefers-reduced-motion: reduce)";
@@ -141,7 +141,7 @@ export function NavigationMarker({ container, location, layoutKey }: {
 }
 
 const FeedbackContext = createContext<(message: string) => void>(() => {});
-export const useFeedback = () => useContext(FeedbackContext);
+export const useFeedback = () => use(FeedbackContext);
 
 export function FeedbackProvider({ children }: { children: ReactNode }) {
   const [feedback, setFeedback] = useState<{ message: string; id: number } | null>(null);
@@ -157,7 +157,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     window.addEventListener("lobslaw:unauthorized", clear);
     return () => window.removeEventListener("lobslaw:unauthorized", clear);
   }, []);
-  return <FeedbackContext.Provider value={notify}>
+  return <FeedbackContext value={notify}>
     {children}
     <div className="feedback-region" role="status" aria-live="polite">
       {feedback && <div className="action-feedback" key={feedback.id}>
@@ -165,5 +165,5 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         <button className="btn ghost sm" aria-label="Dismiss confirmation" onClick={() => setFeedback(null)}>×</button>
       </div>}
     </div>
-  </FeedbackContext.Provider>;
+  </FeedbackContext>;
 }
