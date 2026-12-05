@@ -47,6 +47,24 @@ func activateOutboxServiceContract(t *testing.T, svc *Service, target uint32) {
 			t.Fatal(err)
 		}
 	}
+	ctx, cancel := context.WithTimeout(t.Context(), testRaftTimeout)
+	defer cancel()
+	ticker := time.NewTicker(testRaftPollInterval)
+	defer ticker.Stop()
+	for {
+		state, err := svc.store.ContractState()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state.Active == target {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("contract %d did not become active: %+v", target, state)
+		case <-ticker.C:
+		}
+	}
 }
 
 type outboxApplier struct {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/hashicorp/raft"
 	"google.golang.org/grpc/codes"
@@ -50,9 +49,7 @@ func newTestServiceStack(t *testing.T) *Service {
 		_ = store.Close()
 	})
 
-	if err := node.WaitForLeader(t.Context(), 5*time.Second); err != nil {
-		t.Fatal(err)
-	}
+	waitTestRaftLeader(t, node)
 
 	return NewService(node, store, nil)
 }

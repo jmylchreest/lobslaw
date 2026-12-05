@@ -47,14 +47,27 @@ func newRaftPrompts(t *testing.T) *RaftPrompts {
 		_ = node.Shutdown()
 		_ = store.Close()
 	})
-	if err := node.WaitForLeader(t.Context(), 5*time.Second); err != nil {
+	if err := node.WaitForLeader(t.Context(), testPromptRaftTimeout); err != nil {
 		t.Fatal(err)
 	}
-	ps, err := memory.NewPromptStore(memory.PromptStoreConfig{Raft: node, Store: store})
+	// State becomes Leader before synchronous observers let the leader loop accept commands.
+	if err := node.Barrier(testPromptRaftTimeout); err != nil {
+		t.Fatal(err)
+	}
+	ps, err := memory.NewPromptStore(memory.PromptStoreConfig{Raft: conformanceApplier{node}, Store: store})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return NewRaftPrompts(ps, "conformance-node", compute.BudgetCaps{})
+}
+
+// Allow race-enabled shared runners to finish the fixture's first commit.
+const testPromptRaftTimeout = 60 * time.Second
+
+type conformanceApplier struct{ *memory.RaftNode }
+
+func (a conformanceApplier) Apply(raw []byte, timeout time.Duration) (any, error) {
+	return a.RaftNode.Apply(raw, max(timeout, testPromptRaftTimeout))
 }
 
 func eachPromptImpl(t *testing.T, fn func(t *testing.T, r Prompts)) {

@@ -16,7 +16,7 @@ import (
 func selfTaught(t *testing.T, mode SelfLearningMode) *SelfTaughtStore {
 	t.Helper()
 	node, fsm := newTestRaft(t)
-	s, err := NewSelfTaughtStore(node, fsm.Store(), mode)
+	s, err := NewSelfTaughtStore(testRaftApplier{node}, fsm.Store(), mode)
 	if err != nil {
 		t.Fatal(err)
 	}

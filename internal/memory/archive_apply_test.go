@@ -84,7 +84,7 @@ func TestArchiveApplyResumesWithoutOverwritingDestinationEdits(t *testing.T) {
 		archiveTestRecord(t, "documents", "b", &lobslawv1.VectorRecord{Id: "b", Text: "standalone document"}),
 	}
 	ctx := context.Background()
-	interrupted := &interruptedArchiveRaft{raft: node, remaining: 1}
+	interrupted := &interruptedArchiveRaft{raft: testRaftApplier{node}, remaining: 1}
 	first, err := ApplyArchiveImport(ctx, interrupted, fsm.Store(), source, ArchiveImportOptions{}, stubEmbedder{model: "destination"})
 	if err == nil || first.Applied != 1 {
 		t.Fatalf("expected honest partial progress: %+v, %v", first, err)
@@ -108,10 +108,10 @@ func TestArchiveApplyResumesWithoutOverwritingDestinationEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := node.Apply(data, time.Second); err != nil {
+	if _, err := node.Apply(data, testRaftTimeout); err != nil {
 		t.Fatal(err)
 	}
-	resumed, err := ApplyArchiveImport(ctx, node, fsm.Store(), source, ArchiveImportOptions{}, stubEmbedder{model: "destination"})
+	resumed, err := ApplyArchiveImport(ctx, testRaftApplier{node}, fsm.Store(), source, ArchiveImportOptions{}, stubEmbedder{model: "destination"})
 	if err != nil || resumed.Applied != 1 || resumed.Completed != 2 || resumed.ImportID != first.ImportID {
 		t.Fatalf("resume failed: %+v, %v", resumed, err)
 	}
@@ -125,7 +125,7 @@ func TestArchiveApplyResumesWithoutOverwritingDestinationEdits(t *testing.T) {
 	if rec.Text != "edited after partial import" {
 		t.Fatal("resume overwrote a destination edit")
 	}
-	repeated, err := ApplyArchiveImport(ctx, node, fsm.Store(), source, ArchiveImportOptions{}, nil)
+	repeated, err := ApplyArchiveImport(ctx, testRaftApplier{node}, fsm.Store(), source, ArchiveImportOptions{}, nil)
 	if err != nil || repeated.Applied != 0 || repeated.Completed != 2 {
 		t.Fatalf("completed import was not a no-op: %+v, %v", repeated, err)
 	}

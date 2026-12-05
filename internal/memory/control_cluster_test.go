@@ -44,7 +44,7 @@ func controlCluster(t *testing.T) []*RaftNode {
 			NodeID: id, LocalAddr: raft.ServerAddress(id), DataDir: dir,
 			Transport: transports[i], Bootstrap: i == 0,
 			// Raft gives a leadership transfer ElectionTimeout to finish; leave room for a loaded -race runner.
-			HeartbeatTimeout: 500 * time.Millisecond, ElectionTimeout: 2 * time.Second, LeaderLeaseTimeout: 500 * time.Millisecond,
+			HeartbeatTimeout: testRaftHeartbeatTimeout, ElectionTimeout: testRaftElectionTimeout, LeaderLeaseTimeout: testRaftHeartbeatTimeout,
 		}, NewFSM(store))
 		if err != nil {
 			t.Fatal(err)
@@ -52,23 +52,16 @@ func controlCluster(t *testing.T) []*RaftNode {
 		nodes[i] = node
 		t.Cleanup(func() { _ = node.Shutdown(); _ = store.Close(); _ = transports[i].Close() })
 	}
-	if err := nodes[0].WaitForLeader(t.Context(), 10*time.Second); err != nil {
-		t.Fatal(err)
-	}
 	// State() becomes Leader before synchronous observer filters finish. A
 	// barrier proves the leader loop can accept commands before a control call
 	// holds the leadership fence across enqueue.
-	if err := nodes[0].Raft.Barrier(time.Second).Error(); err != nil {
-		t.Fatal(err)
-	}
+	waitTestRaftLeader(t, nodes[0])
 	for _, id := range []string{"b", "c"} {
 		if err := nodes[0].AddVoter(raft.ServerID(id), raft.ServerAddress(id)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := nodes[0].Raft.Barrier(time.Second).Error(); err != nil {
-		t.Fatal(err)
-	}
+	waitTestRaftLeader(t, nodes[0])
 	return nodes
 }
 
@@ -77,9 +70,7 @@ func transferControlLeader(t *testing.T, from, to *RaftNode) {
 	if err := from.Raft.LeadershipTransferToServer(to.nodeID, to.localAddr).Error(); err != nil {
 		t.Fatal(err)
 	}
-	if err := to.WaitForLeader(t.Context(), 10*time.Second); err != nil {
-		t.Fatal(err)
-	}
+	waitTestRaftLeader(t, to)
 }
 
 func TestControlRejectsLeadershipTurnoverDuringProbe(t *testing.T) {
