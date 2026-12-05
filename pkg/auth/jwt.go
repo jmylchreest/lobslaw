@@ -146,11 +146,18 @@ func (v *Validator) ValidateContext(ctx context.Context, raw string) (*types.Cla
 		allowed = append(allowed, asymmetricSigningMethods...)
 	}
 
-	parser := jwt.NewParser(jwt.WithValidMethods(allowed))
-	parsed, err := parser.Parse(raw, v.keyFunc(ctx))
+	options := []jwt.ParserOption{jwt.WithValidMethods(allowed)}
+	if v.issuer != "" {
+		// The parser requires the claim, so a token with no iss can't skip the configured issuer.
+		options = append(options, jwt.WithIssuer(v.issuer))
+	}
+	parsed, err := jwt.NewParser(options...).Parse(raw, v.keyFunc(ctx))
 	if err != nil {
-		if errors.Is(err, jwt.ErrTokenExpired) {
+		switch {
+		case errors.Is(err, jwt.ErrTokenExpired):
 			return nil, ErrExpiredToken
+		case errors.Is(err, jwt.ErrTokenInvalidIssuer), errors.Is(err, jwt.ErrTokenRequiredClaimMissing):
+			return nil, fmt.Errorf("%w: want %q: %v", ErrIssuerMismatch, v.issuer, err)
 		}
 		return nil, fmt.Errorf("%w: %v", ErrInvalidToken, err)
 	}
@@ -168,9 +175,6 @@ func (v *Validator) ValidateContext(ctx context.Context, raw string) (*types.Cla
 		return nil, fmt.Errorf("%w: %v", ErrInvalidToken, err)
 	}
 
-	if v.issuer != "" && claims.Issuer != "" && claims.Issuer != v.issuer {
-		return nil, fmt.Errorf("%w: got %q, want %q", ErrIssuerMismatch, claims.Issuer, v.issuer)
-	}
 	return claims, nil
 }
 

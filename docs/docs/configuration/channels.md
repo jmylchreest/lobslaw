@@ -293,7 +293,7 @@ allow_hs256    = true
 jwt_secret_ref = "env:LOBSLAW_JWT_SECRET"
 ```
 
-The validator verifies the signature and expiry, and rejects a token whose `iss` differs from `issuer`; a token with no `iss` claim is not rejected for it. The audience (`aud`) is not checked, so with a shared identity provider such as Cloudflare Access, any application's token from that issuer is accepted. The token's `sub` names the user: it must equal a `[[user.channels]]` `type = "rest"` address (see [User scopes](#user-scopes)).
+The validator verifies the signature and expiry. When `issuer` is set, a token's `iss` must equal it, and a token with no `iss` is rejected. The audience (`aud`) is not checked, so with a shared identity provider such as Cloudflare Access, any application's token from that issuer is accepted. The token's `sub` names the user: it must equal a `[[user.channels]]` `type = "rest"` address (see [User scopes](#user-scopes)).
 
 `require_auth = true` rejects requests without a valid token. With it false, a valid token is still honoured and requests without one run anonymously in the default scope.
 
