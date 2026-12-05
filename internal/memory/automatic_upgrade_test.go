@@ -72,9 +72,10 @@ func TestAutomaticUpgradeChecksEveryMemberAndLeadership(t *testing.T) {
 			for _, n := range nodes {
 				n.SetAutomaticUpgradeReady(func() bool { return true })
 			}
-			if err := leader.Raft.AddNonvoter(nodes[3].nodeID, nodes[3].localAddr, 0, time.Second).Error(); err != nil {
+			if err := leader.Raft.AddNonvoter(nodes[3].nodeID, nodes[3].localAddr, 0, testRaftTimeout).Error(); err != nil {
 				t.Fatal(err)
 			}
+			waitTestRaftLeader(t, leader)
 			mode := "old"
 			var observedIndex *uint64
 			leader.SetUpgradeProbe(func(ctx context.Context, member raft.Server) (*UpgradePeer, error) {
@@ -121,7 +122,7 @@ func TestAutomaticUpgradeChecksEveryMemberAndLeadership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := leader.Apply(raw, time.Second); err != nil {
+			if _, err := leader.Apply(raw, testRaftTimeout); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := leader.ChangeAutomaticUpgrade(context.Background(), plan); err != nil {

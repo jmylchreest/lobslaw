@@ -46,12 +46,10 @@ func newPromptStack(t *testing.T) func(ttl time.Duration) *PromptStore {
 		_ = node.Shutdown()
 		_ = store.Close()
 	})
-	if err := node.WaitForLeader(t.Context(), 5*time.Second); err != nil {
-		t.Fatal(err)
-	}
+	waitTestRaftLeader(t, node)
 
 	return func(ttl time.Duration) *PromptStore {
-		p, err := NewPromptStore(PromptStoreConfig{Raft: node, Store: store, TTL: ttl})
+		p, err := NewPromptStore(PromptStoreConfig{Raft: testRaftApplier{node}, Store: store, TTL: ttl})
 		if err != nil {
 			t.Fatal(err)
 		}

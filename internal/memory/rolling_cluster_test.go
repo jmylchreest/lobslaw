@@ -19,6 +19,7 @@ import (
 
 	"github.com/hashicorp/raft"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
@@ -174,7 +175,12 @@ func TestRollingProcessHelper(t *testing.T) {
 	}
 	server := grpc.NewServer(grpc.Creds(creds.ServerCreds()), grpc.ChainUnaryInterceptor(grpcinterceptors.OperatorNotAPeer(), grpcinterceptors.DataFormat(required)), grpc.ChainStreamInterceptor(grpcinterceptors.OperatorNotAPeerStream(), grpcinterceptors.DataFormatStream(required)))
 	transport.Register(grpcinterceptors.PersistenceRegistrar{ServiceRegistrar: server})
-	node, err := memory.NewRaft(memory.RaftConfig{NodeID: cfg.ID, LocalAddr: raft.ServerAddress(cfg.Addr), DataDir: cfg.Dir, Bootstrap: cfg.Bootstrap, Transport: transport.RaftTransport()}, memory.NewFSM(store))
+	node, err := memory.NewRaft(memory.RaftConfig{
+		NodeID: cfg.ID, LocalAddr: raft.ServerAddress(cfg.Addr), DataDir: cfg.Dir,
+		Bootstrap: cfg.Bootstrap, Transport: transport.RaftTransport(),
+		HeartbeatTimeout: rollingHeartbeatTimeout, ElectionTimeout: rollingElectionTimeout,
+		LeaderLeaseTimeout: rollingHeartbeatTimeout,
+	}, memory.NewFSM(store))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,13 +258,13 @@ func (c *rollingChild) start(t *testing.T, binary string) {
 	rollingWait(t, func() bool { _, err := c.status(); return err == nil })
 }
 func (c *rollingChild) status() (*pb.UpgradeStatusResponse, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), rollingStatusTimeout)
 	defer cancel()
 	return pb.NewUpgradeServiceClient(c.conn).UpgradeStatus(ctx, &pb.UpgradeStatusRequest{})
 }
 func rollingWait(t *testing.T, ready func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(rollingReadyTimeout)
 	for time.Now().Before(deadline) {
 		if ready() {
 			return
@@ -275,6 +281,31 @@ func currentRollingLeader(nodes []*rollingChild) *rollingChild {
 		}
 	}
 	return nil
+}
+
+// Resolve leadership afresh, but surface preparation and fencing failures immediately.
+func rollingChange(t *testing.T, nodes []*rollingChild, req *pb.ChangeUpgradeRequest) *rollingChild {
+	t.Helper()
+	var leader *rollingChild
+	rollingWait(t, func() bool {
+		leader = currentRollingLeader(nodes)
+		if leader == nil {
+			return false
+		}
+		_, err := leader.change(req)
+		if err == nil {
+			return true
+		}
+		switch status.Convert(err).Message() {
+		case raft.ErrNotLeader.Error(), raft.ErrLeadershipLost.Error(), raft.ErrEnqueueTimeout.Error():
+			t.Log(req.Action, err)
+			return false
+		default:
+			t.Fatalf("%s: %v", req.Action, err)
+			return false
+		}
+	})
+	return leader
 }
 
 func (c *rollingChild) change(r *pb.ChangeUpgradeRequest) (*pb.UpgradeStatusResponse, error) {
@@ -379,18 +410,14 @@ func testRollingContracts(t *testing.T, old string, active, target uint32) {
 		nodes[i].stop()
 		nodes[i].start(t, candidate)
 	}
-	rollingWait(t, func() bool {
-		// Restarting voters may elect a different leader. Discover it for
-		// each attempt instead of retrying against the former leader forever.
-		if leader = currentRollingLeader(nodes); leader == nil {
-			return false
-		}
-		_, err := leader.change(prepare)
-		if err != nil {
-			t.Log("prepare", err)
-		}
-		return err == nil
-	})
+	// Wait for every restarted member before asking the leader to check its capabilities.
+	for _, member := range nodes {
+		rollingWait(t, func() bool {
+			s, err := member.status()
+			return err == nil && s.ActiveContract == active && slices.Contains(s.SupportedContracts, target)
+		})
+	}
+	leader = rollingChange(t, nodes, prepare)
 	if _, err := pb.NewNodeServiceClient(leader.conn).AddMember(context.Background(), &pb.AddMemberRequest{NodeId: "extra", Address: "127.0.0.1:1", Voter: true}); err == nil {
 		t.Fatal("membership changed while prepared")
 	}
@@ -400,16 +427,13 @@ func testRollingContracts(t *testing.T, old string, active, target uint32) {
 	nodes[2].refuseOld(t, old)
 	nodes[2].start(t, candidate)
 	finalize := &pb.ChangeUpgradeRequest{Action: "finalize", TransitionId: "feature", Target: target, ExpectedEpoch: uint64(active - 1)}
-	rollingWait(t, func() bool {
-		if leader = currentRollingLeader(nodes); leader == nil {
-			return false
-		}
-		_, err := leader.change(finalize)
-		if err != nil {
-			t.Log("finalize", err)
-		}
-		return err == nil
-	})
+	for _, member := range nodes {
+		rollingWait(t, func() bool {
+			s, err := member.status()
+			return err == nil && s.Prepared != nil && s.Prepared.TransitionId == prepare.TransitionId
+		})
+	}
+	leader = rollingChange(t, nodes, finalize)
 	for _, n := range nodes {
 		rollingWait(t, func() bool {
 			s, err := n.status()

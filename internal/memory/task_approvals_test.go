@@ -15,7 +15,7 @@ import (
 func taskStore(t *testing.T) *TaskApprovalStore {
 	t.Helper()
 	node, fsm := newTestRaft(t)
-	s, e := NewTaskApprovalStore(node, fsm.Store())
+	s, e := NewTaskApprovalStore(testRaftApplier{node}, fsm.Store())
 	if e != nil {
 		t.Fatal(e)
 	}

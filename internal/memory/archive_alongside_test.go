@@ -90,7 +90,7 @@ func TestAlongsideProvenanceSurvivesBackupRestore(t *testing.T) {
 	ctx := context.Background()
 	source := []archive.Record{archiveTestRecord(t, "documents", "memory", &lobslawv1.VectorRecord{Id: "memory", Text: "remember"})}
 	opts := ArchiveImportOptions{SourceID: "local-stack", Alongside: []ArchiveRecordRef{{Kind: "documents", ID: "memory"}}}
-	if _, err := ApplyArchiveImport(ctx, node, fsm.Store(), source, opts, stubEmbedder{model: "first"}); err != nil {
+	if _, err := ApplyArchiveImport(ctx, testRaftApplier{node}, fsm.Store(), source, opts, stubEmbedder{model: "first"}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := archive.Snapshot{
@@ -106,10 +106,10 @@ func TestAlongsideProvenanceSurvivesBackupRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	target, targetFSM := newTestRaft(t)
-	if _, err := ApplyArchiveImport(ctx, target, targetFSM.Store(), restored.Records, ArchiveImportOptions{}, stubEmbedder{model: "rebuilt"}); err != nil {
+	if _, err := ApplyArchiveImport(ctx, testRaftApplier{target}, targetFSM.Store(), restored.Records, ArchiveImportOptions{}, stubEmbedder{model: "rebuilt"}); err != nil {
 		t.Fatal(err)
 	}
-	result, err := ApplyArchiveImport(ctx, target, targetFSM.Store(), source, opts, nil)
+	result, err := ApplyArchiveImport(ctx, testRaftApplier{target}, targetFSM.Store(), source, opts, nil)
 	if err != nil || result.Applied != 0 || result.Completed != 1 {
 		t.Fatalf("restore lost import identity: %+v, %v", result, err)
 	}
@@ -120,7 +120,7 @@ func TestAlongsideProvenanceSurvivesBackupRestore(t *testing.T) {
 	}
 	// Omitting alongside on a subsequent invocation still finds the saved copy.
 	opts.Alongside = nil
-	result, err = ApplyArchiveImport(ctx, target, targetFSM.Store(), source, opts, nil)
+	result, err = ApplyArchiveImport(ctx, testRaftApplier{target}, targetFSM.Store(), source, opts, nil)
 	if err != nil || result.Applied != 0 {
 		t.Fatalf("mapping depended on selection flags: %+v, %v", result, err)
 	}
