@@ -16,6 +16,7 @@ import { MessageFiles } from "../components/Uploads";
 import { legacyChatFiles, type MessageFile } from "../uploads";
 import { agentExchanges, handoffProgress, isAgentNote, isAgentReply, isPeerItem, legacyAskReceipt } from "../hearth/agentExchanges";
 import { withoutLeadingRecall } from "../sourceBlocks";
+import { Icon } from "../hearth/Icon";
 import { LiveJobCard } from "../hearth/LiveJobCard";
 import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../hearth/liveJobs";
 
@@ -558,7 +559,7 @@ function AgentExchangeCard({ item, reply, viewer, names, portrait, task }: { ite
   return <article className="hb-chat-handoff" data-work-id={item.id}>
     <Link className="hb-chat-handoff-title" to={`/bots/${encodeURIComponent(peer)}?work=${encodeURIComponent(item.id)}`}>
       {portrait?.(peer, 28, value.status === "claimed" || progress.label === "Working" ? "working" : progress.action === "Review request" ? "waiting" : undefined)}
-      <strong>{title}</strong><span aria-hidden="true">↗</span>
+      <strong>{title}</strong><Icon name="arrowUpRight"/>
     </Link>
     {received && text ? <div className="hb-chat-handoff-reply">
       {!note && !standaloneReply && <strong>Reply from {recipient}</strong>}

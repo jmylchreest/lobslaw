@@ -391,7 +391,7 @@
   .hb-top img { width: 46px; }
   .hb-workshop { margin-left: auto; border: 0; padding-left: 0; text-align: right; font-size: 12px; }
   .hb-inbox-shortcut,.hb-header-controls,.hb-header-job,.hb-greeting-note { display: none; }
-  .hb-layout { display: block; min-height: auto; padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px)); background: var(--hb-deep); }
+  .hb-layout { display: block; min-height: auto; padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); background: var(--hb-deep); }
   .hb-layout > .hb-rail { display: block; position: fixed; top: auto; bottom: max(10px,env(safe-area-inset-bottom)); left: 14px; right: 14px; z-index: 8; height: auto; padding: 4px; border: 1px solid var(--hb-rule); border-radius: 90px; background: var(--hb-card); }
   .hb-rail nav { grid-template-columns: repeat(4,1fr); gap: 2px; }
   .hb-rail nav a { min-height: 49px; padding: 5px 0; justify-content: center; flex-direction: column; gap: 2px; border-radius: 60px; font-size: 10px; }
@@ -544,7 +544,7 @@
 .hb-chat-handoff { align-self: flex-start; margin-left: 43px; width: min(560px,calc(100% - 43px)); border: 1px solid var(--hb-rule); border-radius: 10px; background: var(--hb-ground); color: var(--hb-ink); overflow-wrap: anywhere; }
 .hb-chat-handoff-title { display: flex; align-items: center; gap: 9px; padding: 8px 12px; border-radius: 9px 9px 0 0; font-size: 13px; }
 .hb-chat-handoff-title:hover strong { text-decoration: underline; text-underline-offset: 3px; }
-.hb-chat-handoff-title > span { margin-left: auto; color: var(--hb-moss); }
+.hb-chat-handoff-title > .hb-icon { margin-left: auto; color: var(--hb-moss); }
 .hb-chat-handoff-state,.hb-chat-handoff-reply { padding: 8px 12px 11px; border-top: 1px solid var(--hb-rule); }
 .hb-chat-handoff-state { font-size: 12px; color: var(--hb-muted); }
 .hb-chat-handoff-state a { text-decoration: underline; color: var(--hb-moss); }

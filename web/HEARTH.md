@@ -14,6 +14,8 @@ Open `http://127.0.0.1:4185`. The test workshop runs the same workspace API, enc
 2. Archive a delivery, go to **All artifacts**, and reopen the report. Ask for a revision, compare versions, approve the version, and grant `reviewer` access. Switch accounts in **Settings** to open the restricted link.
 3. Under **Schedules**, create a 30-second sample schedule or use **Run now**. For a monitor, use **Fill sample connection**, test the read, then optionally enable the fix. Save, simulate a failure, and use **Check now**.
 
+The Inbox tab badge and header pill count requests that need you. The Inbox filters show that same **Needs you** count separately from unread deliveries. Hobs use their configured role description across the rail and roster; idle hobs are **Available**, including after a delivery.
+
 ![Bracken’s catch-up summarises a pending approval, a finished report, and a queued job.](../docs/static/img/hob/catch-up.png)
 
 Run the workshop browser test after building the web assets:

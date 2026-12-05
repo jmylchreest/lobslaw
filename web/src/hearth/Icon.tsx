@@ -16,6 +16,7 @@ const paths = {
   download: "M12 2v13m-4-4 4 4 4-4M4 15v5h16v-5",
   more: "M4 12h.01M12 12h.01M20 12h.01",
   arrow: "M4 12h15m-6-6 6 6-6 6",
+  arrowUpRight: "M6 18 18 6M6 6h12v12",
   back: "M20 12H5m6-6-6 6 6 6",
   chevron: "M9 6l6 6-6 6",
   check: "M4 12l5 5L20 6",
