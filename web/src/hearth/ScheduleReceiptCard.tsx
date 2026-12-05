@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, type ScheduleReceipt } from "../api";
-import { useLoad } from "../components/ui";
+import { useAsyncAction, useLoad } from "../components/ui";
 import { Icon } from "./Icon";
 import { receiptCadence, receiptTime, receiptZone } from "./scheduleReceiptTime";
 
@@ -23,7 +23,7 @@ export function useScheduleReceipts(bot: string | undefined, owner: string, acti
 export function ScheduleReceiptCard({ receipt, bot, timezone, stale, reload }: {
   receipt: ScheduleReceipt; bot: string; timezone: string; stale: boolean; reload: () => Promise<void>;
 }) {
-  const [busy, setBusy] = useState(false);
+  const { pending: busy, run } = useAsyncAction();
   const [error, setError] = useState("");
   const [change, setChange] = useState<{ prior: string; next: string }>();
   useEffect(() => { if (change && change.prior !== receipt.status) setChange(undefined); }, [receipt.status, change]);
@@ -34,9 +34,12 @@ export function ScheduleReceiptCard({ receipt, bot, timezone, stale, reload }: {
   const zone = receiptZone(cadence?.timezone || timezone);
   const time = once ? receipt.due_at : status === "scheduled" ? receipt.next_run : undefined;
   const label = ({ cancelled: "Cancelled", paused: "Paused", done: "Dispatched", dispatching: "Starting" } as Record<string, string>)[status];
-  async function act() {
-    if (busy || !action) return;
-    setBusy(true); setError("");
+  function act() {
+    if (action) run(saveChange);
+  }
+
+  async function saveChange() {
+    setError("");
     try {
       if (once) await api.cancelChatReminder(bot, receipt.id);
       else await api.setRoutineEnabled(bot, receipt.id, false);
@@ -44,7 +47,6 @@ export function ScheduleReceiptCard({ receipt, bot, timezone, stale, reload }: {
     } catch (e) {
       setError(once && e instanceof ApiError && e.status === 409 ? "This reminder changed or has already started." : "Couldn’t save the change. Try again.");
     } finally {
-      setBusy(false);
       void reload();
     }
   }
@@ -62,6 +64,6 @@ export function ScheduleReceiptCard({ receipt, bot, timezone, stale, reload }: {
       {stale && <small>Couldn’t refresh the schedule.</small>}
       {error && <small role="alert">{error}</small>}
     </div>
-    {action && <button type="button" className="hb-btn" disabled={busy} aria-label={`${action}: ${receipt.title}`} onClick={() => void act()}>{busy ? "Saving…" : action}</button>}
+    {action && <button type="button" className="hb-btn" disabled={busy} aria-busy={busy} aria-label={`${action}: ${receipt.title}`} onClick={act}>{busy ? "Saving…" : action}</button>}
   </article>;
 }

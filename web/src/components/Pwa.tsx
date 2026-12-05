@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { useRegisterSW } from "virtual:pwa-register/react";
+import { useAsyncAction } from "./ui";
 
 interface InstallPrompt extends Event {
   prompt(): Promise<void>;
@@ -26,8 +27,14 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     const standalone = window.matchMedia("(display-mode: standalone)");
     const checkInstalled = () => setInstalled(standalone.matches ||
       Boolean((navigator as Navigator & { standalone?: boolean }).standalone));
-    const capture = (event: Event) => { event.preventDefault(); setPrompt(event as InstallPrompt); };
-    const onInstalled = () => { setInstalled(true); setPrompt(null); };
+    const capture = (event: Event) => {
+      event.preventDefault();
+      setPrompt(event as InstallPrompt);
+    };
+    const onInstalled = () => {
+      setInstalled(true);
+      setPrompt(null);
+    };
     const connectivity = () => setOnline(navigator.onLine);
     checkInstalled();
     standalone.addEventListener("change", checkInstalled);
@@ -56,32 +63,41 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     };
   }, [registration]);
 
-  return <InstallContext.Provider value={{ installed, prompt, clear: () => setPrompt(null) }}>
+  return <InstallContext value={{ installed, prompt, clear: () => setPrompt(null) }}>
     {children}
     {(!online || needRefresh) && <div className="pwa-status" role="status">
       {!online ? <span>Offline — reconnect to chat and manage tasks. Messages are not queued.</span>
         : <><span>A Hob update is ready. Finish your chat and save drafts before reloading.</span>
           <button className="btn" onClick={() => void updateServiceWorker(true)}>Reload to update</button></>}
     </div>}
-  </InstallContext.Provider>;
+  </InstallContext>;
 }
 
 export function InstallApp() {
-  const { installed, prompt, clear } = useContext(InstallContext);
+  const { installed, prompt, clear } = use(InstallContext);
   const [help, setHelp] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { pending: busy, run } = useAsyncAction();
   if (installed) return null;
 
-  async function install() {
-    if (!prompt) { setHelp(!help); return; }
-    setBusy(true);
-    try { await prompt.prompt(); await prompt.userChoice; }
-    catch { setHelp(true); }
-    finally { clear(); setBusy(false); }
+  function install() {
+    if (!prompt) {
+      setHelp(!help);
+      return;
+    }
+    run(async () => {
+      try {
+        await prompt.prompt();
+        await prompt.userChoice;
+      } catch {
+        setHelp(true);
+      } finally {
+        clear();
+      }
+    });
   }
 
   return <div className="pwa-install">
-    <button className="btn ghost" disabled={busy} onClick={() => void install()} aria-expanded={help}>
+    <button className="btn ghost" disabled={busy} aria-busy={busy} onClick={install} aria-expanded={help}>
       Install Hob
     </button>
     {help && <p className="hint">

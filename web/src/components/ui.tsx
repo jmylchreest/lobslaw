@@ -1,7 +1,43 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
+import { useFormStatus } from "react-dom";
 import { ApiError, type BotStatus } from "../api";
 import { botVars, initials } from "../theme";
 import { StateText, StatusMark } from "./Motion";
+
+/** Keep the lock synchronous: another click can arrive before pending renders. */
+export function useAsyncAction() {
+  const [pending, startTransition] = useTransition();
+  const running = useRef(false);
+
+  function run(action: () => Promise<void>) {
+    if (running.current) return;
+    running.current = true;
+    startTransition(async () => {
+      try {
+        await action();
+      } finally {
+        running.current = false;
+      }
+    });
+  }
+
+  return { pending, run };
+}
+
+/** Read status inside the form, including when another sign-in form is busy. */
+export function SubmitButton({ children, pendingLabel, busy = false, disabled, ...props }: Omit<ComponentProps<"button">, "type"> & {
+  pendingLabel: ReactNode;
+  busy?: boolean;
+}) {
+  const { pending } = useFormStatus();
+  const waiting = pending || busy;
+
+  return (
+    <button {...props} type="submit" disabled={waiting || disabled} aria-busy={waiting}>
+      {waiting ? pendingLabel : children}
+    </button>
+  );
+}
 
 /** useLoad wraps the three states every screen has: loading, an error
  * worth showing, and data.

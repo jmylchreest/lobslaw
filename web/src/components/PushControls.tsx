@@ -3,6 +3,7 @@ import { api } from "../api";
 import { setRoster } from "../theme";
 import { mascotSVG } from "./Mascot";
 import { clearLocalPush, pushBindingEpoch, savePushBinding } from "../pushBinding";
+import { useAsyncAction } from "./ui";
 
 async function cacheAgentIcons() {
   const bots = await api.listBots();
@@ -21,7 +22,7 @@ async function cacheAgentIcons() {
 export function PushControls({ userId }: { userId: string }) {
   const supported = window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const [enabled, setEnabled] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { pending: busy, run } = useAsyncAction();
   const [message, setMessage] = useState("");
   const operation = useRef(0);
   useEffect(() => {
@@ -46,12 +47,16 @@ export function PushControls({ userId }: { userId: string }) {
   }, [supported, userId]);
   if (!userId || userId === "anon") return null;
 
-  async function toggle() {
+  function toggle() {
     if (!supported) {
       setMessage(!window.isSecureContext ? "Notifications require HTTPS." : "On iPhone/iPad, install Lobslaw on your Home Screen, then open it there to enable notifications (iOS 16.4+).");
       return;
     }
-    setBusy(true); setMessage("");
+    run(updateSubscription);
+  }
+
+  async function updateSubscription() {
+    setMessage("");
     const version = ++operation.current;
     try {
       if (!enabled && await Notification.requestPermission() !== "granted") throw new Error("Notifications are blocked. You can change this in your browser or device settings.");
@@ -70,15 +75,17 @@ export function PushControls({ userId }: { userId: string }) {
         if (version !== operation.current) return;
         if (binding.user_id !== userId) throw new Error("Your sign-in changed; reload Lobslaw.");
         if (!await savePushBinding(binding.binding_id, binding.expires_at, epoch)) return;
-        localStorage.setItem("lobslaw:push-owner", userId); setEnabled(true);
+        localStorage.setItem("lobslaw:push-owner", userId);
+        setEnabled(true);
         void cacheAgentIcons().catch(() => {});
       }
-    } catch (error) { setMessage((error as Error).message); }
-    finally { setBusy(false); }
+    } catch (error) {
+      setMessage((error as Error).message);
+    }
   }
 
   return <div className="pwa-install">
-    <button className="btn ghost" disabled={busy} onClick={() => void toggle()}>{enabled ? "Disable notifications" : "Enable notifications"}</button>
+    <button className="btn ghost" disabled={busy} aria-busy={busy} onClick={toggle}>{enabled ? "Disable notifications" : "Enable notifications"}</button>
     {enabled && <p className="hint">Attention requests and outcomes you asked for. This device only.</p>}
     {message && <p className="hint" role="status">{message}</p>}
   </div>;

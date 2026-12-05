@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, api, botReply, type ChatTurn, type ReportReference, type TaskMessage, type ToolReceipt } from "../api";
 import { useFeedback } from "./Motion";
 import type { MessageFile } from "../uploads";
@@ -56,7 +56,8 @@ const pause = (signal: AbortSignal) => new Promise<void>((resolve) => {
 /** Browser connections observe server-owned turns. Unmounting only stops polling. */
 export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const [sessions, setSessions] = useState<Record<string, ChatSession>>({});
-  const sessionsRef = useRef(sessions); sessionsRef.current = sessions;
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
   const watchers = useRef(new Map<string, AbortController>());
   const discovered = useRef(new Set<string>());
   const mounted = useRef(true);
@@ -68,7 +69,11 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     mounted.current = true;
     const active = watchers.current;
-    return () => { mounted.current = false; for (const controller of active.values()) controller.abort(); active.clear(); };
+    return () => {
+      mounted.current = false;
+      for (const controller of active.values()) controller.abort();
+      active.clear();
+    };
   }, []);
 
   const apply = useCallback((botId: string, turn: ChatTurn, recovered: boolean) => {
@@ -119,7 +124,10 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     let displayed = "";
     while (!controller.signal.aborted && mounted.current) {
       const version = `${turn.updated_at}:${turn.state}`;
-      if (displayed !== version) { apply(botId, turn, recovered); displayed = version; }
+      if (displayed !== version) {
+        apply(botId, turn, recovered);
+        displayed = version;
+      }
       if (!["running", "waiting"].includes(turn.state)) {
         if (!recovered && window.location.pathname !== `/bots/${encodeURIComponent(botId)}`) notify(turn.state === "completed" ? `${name} replied` : `${name}'s reply was interrupted`);
         window.dispatchEvent(new CustomEvent("lobslaw:chat-completed", { detail: botId }));
@@ -127,10 +135,16 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       }
       await pause(controller.signal);
       if (controller.signal.aborted) break;
-      try { turn = await api.chatTurn(turn.id); update(botId, (s) => s.reconnecting ? { ...s, reconnecting: false } : s); }
+      try {
+        turn = await api.chatTurn(turn.id);
+        update(botId, (s) => s.reconnecting ? { ...s, reconnecting: false } : s);
+      }
       catch (error) {
         if (!mounted.current) break;
-        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) { update(botId, (s) => ({ ...s, busy: false, liveReply: null, error, reconnecting: false })); break; }
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+          update(botId, (s) => ({ ...s, busy: false, liveReply: null, error, reconnecting: false }));
+          break;
+        }
         update(botId, (s) => ({ ...s, reconnecting: true, notice: "Reconnecting… your reply continues on the server." }));
       }
     }
@@ -143,14 +157,16 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     try {
       const { turn } = await api.latestChatTurn(botId);
       if (!turn || !mounted.current || watchers.current.has(botId)) return;
-      const controller = new AbortController(); watchers.current.set(botId, controller);
+      const controller = new AbortController();
+      watchers.current.set(botId, controller);
       await watch(botId, turn, name, controller, true);
     } catch { discovered.current.delete(botId); }
   }, [watch]);
 
   const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = [], report?: ReportReference) => {
     if ((!text.trim() && !uploadIDs.length) || watchers.current.has(botId)) return;
-    const controller = new AbortController(); watchers.current.set(botId, controller);
+    const controller = new AbortController();
+    watchers.current.set(botId, controller);
     update(botId, (s) => ({ ...s, busy: true, working: true, error: null, notice: "Sending your message…" }));
     const id = requestID();
     try {
@@ -161,7 +177,8 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         if (error instanceof ApiError && error.status === 409) {
           const latest = await api.latestChatTurn(botId);
           if (!latest.turn || !["running", "waiting"].includes(latest.turn.state)) throw error;
-          await watch(botId, latest.turn, name, controller, true); return;
+          await watch(botId, latest.turn, name, controller, true);
+          return;
         }
         if (error instanceof ApiError) throw error;
         try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs, report); }
@@ -173,7 +190,9 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       await watch(botId, turn, name, controller, false);
     } catch (error) {
       if (mounted.current) update(botId, (s) => ({ ...s, busy: false, liveReply: null, error: error as Error }));
-    } finally { if (watchers.current.get(botId) === controller) watchers.current.delete(botId); }
+    } finally {
+      if (watchers.current.get(botId) === controller) watchers.current.delete(botId);
+    }
   }, [update, watch, acceptUploads]);
 
   const stop = useCallback((botId: string) => {
@@ -187,11 +206,15 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   }), [update]);
   const answered = useCallback((botId: string) => update(botId, (s) => ({ ...s, ask: null })), [update]);
   const draft = useCallback((botId: string, value: string) => update(botId, (s) => ({ ...s, draft: value })), [update]);
-  return <ChatContext.Provider value={{ sessions, send, stop, recover, history, answered, draft }}>{children}</ChatContext.Provider>;
+  return (
+    <ChatContext value={{ sessions, send, stop, recover, history, answered, draft }}>
+      {children}
+    </ChatContext>
+  );
 }
 
 export function useChatSessions() {
-  const value = useContext(ChatContext);
+  const value = use(ChatContext);
   if (!value) throw new Error("ChatSessionsProvider is required");
   return value;
 }
