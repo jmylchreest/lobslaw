@@ -11,7 +11,7 @@ lobslaw routes HTTP egress through a **smokescreen forward proxy** with a per-ro
 Three properties that other approaches don't give you:
 
 1. **Layer-7 visibility.** The proxy sees the actual hostname being requested (CONNECT for HTTPS, Host header for HTTP), so an ACL can be `["api.github.com", "objects.githubusercontent.com"]` rather than IP CIDR ranges that GitHub rotates.
-2. **Per-role separation.** A skill subprocess is told to use `HTTPS_PROXY=http://skill%2Fgws-workspace:_@127.0.0.1:NNNNN`. The role identifier is encoded as the basic-auth username; smokescreen extracts it and applies the matching ACL. Same proxy, same port, different roles.
+2. **Per-role separation.** A skill subprocess is told to use `HTTPS_PROXY=http://skill%2Fgws-workspace:<secret>@127.0.0.1:NNNNN`. The role is the basic-auth username and the password is that role's secret; smokescreen checks the pair and applies the matching ACL. Same proxy, same port, different roles.
 3. **Default-deny RFC1918.** Smokescreen blocks all private IP ranges by default, so a tool can't pivot to your home network even if it bypasses the proxy's hostname rules via DNS rebinding.
 
 We use [Stripe's smokescreen](https://github.com/stripe/smokescreen) embedded directly into the lobslaw binary — no sidecar process.
@@ -43,14 +43,16 @@ egress request timeout. Both connections use the same server role and host ACL.
 For a non-isolated skill without declared network hosts, the proxy environment has this form:
 
 ```
-HTTPS_PROXY=http://skill%2Fgws-workspace:_@127.0.0.1:7867
-HTTP_PROXY =http://skill%2Fgws-workspace:_@127.0.0.1:7867
+HTTPS_PROXY=http://skill%2Fgws-workspace:<secret>@127.0.0.1:7867
+HTTP_PROXY =http://skill%2Fgws-workspace:<secret>@127.0.0.1:7867
 NO_PROXY   =                                   # cleared
 ```
 
-The subprocess's HTTP library does Basic auth on the proxy CONNECT preamble. Smokescreen extracts the role (`skill/gws-workspace`), looks up the hosts allowed for it, and either tunnels or rejects. The literal `_` password is non-secret; smokescreen ignores it.
+The subprocess's HTTP library does Basic auth on the proxy CONNECT preamble. Smokescreen extracts the role (`skill/gws-workspace`), looks up the hosts allowed for it, and either tunnels or rejects.
 
-For netns-isolated skills (`network_isolation: true`), TCP loopback is unreachable — the subprocess uses the `[security] egress_uds_path` Unix-domain socket instead. The proxy listens on both transports; UDS connections still carry the role identifier in the Proxy-Authorization header.
+The password is that role's secret: an HMAC of the role under a random key the node creates at start-up. The proxy refuses a request whose password doesn't match its role, so a process can only use the role it was given, not a broader one such as `fetch_url` or `remote/<name>`. In-process clients send the same credentials. Secrets change on every restart and are never written to disk.
+
+For netns-isolated skills (`network_isolation: true`), TCP loopback is unreachable — the subprocess uses the `[security] egress_uds_path` Unix-domain socket instead. The proxy listens on both transports. The proxy value has the form `unix://<path>?role=<role>&secret=<secret>`, and the runtime's adapter sends the role and secret as Proxy-Authorization Basic credentials.
 
 The TCP proxy environment alone is advisory: a separate program can ignore it.
 Isolation and nftables block direct egress under the default skill policy; the
