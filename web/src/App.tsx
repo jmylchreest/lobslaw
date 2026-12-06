@@ -512,7 +512,7 @@ function Frame({ children }: { children: ReactNode }) {
  * /v1/messages endpoint Telegram and Slack use.
  */
 function SingleChat({ computeOn }: { computeOn: boolean }) {
-  const { session, send: sendMessage, stop, answered, draft: setDraft } = useBotChat("");
+  const { session, send: sendMessage, stop, answered, draft: setDraft, showsReplies } = useBotChat("");
   const { messages: lines, draft, busy, notice, error, ask, reconnecting } = session;
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -532,7 +532,7 @@ function SingleChat({ computeOn }: { computeOn: boolean }) {
           hint="This node is not running compute. The console is up; chat will wait until an agent is reachable."
         />
       )}
-      <div className="thread" tabIndex={0} aria-label="Conversation"><div className="thread-in">
+      <div ref={showsReplies} className="thread" tabIndex={0} aria-label="Conversation"><div className="thread-in">
         {lines.map((line, i) => (
           <div key={i} className={`msg message-arrival${line.from === "me" ? " me" : ""}`} data-role={line.from}>
             {line.from === "bot" ? <><Mascot id="assistant" size={30} /><div className="grow txt"><Markdown>{line.text}</Markdown></div></> : <div className="bubble"><MessageFiles files={line.files} />{line.text}</div>}
