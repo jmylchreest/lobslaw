@@ -61,7 +61,7 @@ export function SignIn({ onIn, error, onClearError }: {
 }) {
   const [code, setCode] = useState("");
   const [returning] = useState(hasSignedIn);
-  const [codeFailure, setCodeFailure] = useState(true);
+  const [signInForm, setSignInForm] = useState<"code" | "token">("code");
   const [showJwt, setShowJwt] = useState(false);
   const [jwt, setJwt] = useState("");
   const submitting = useRef(false);
@@ -99,7 +99,7 @@ export function SignIn({ onIn, error, onClearError }: {
       return;
     }
     submitting.current = true;
-    setCodeFailure(event.currentTarget.id !== "token-sign-in");
+    setSignInForm(event.currentTarget.id === "token-sign-in" ? "token" : "code");
     onClearError();
   }
 
@@ -158,7 +158,7 @@ export function SignIn({ onIn, error, onClearError }: {
           <a href="https://github.com/jmylchreest/lobslaw/blob/main/docs/user/CHANNELS.md#browser-console">Don’t have a login token yet?</a>
         </div>
 
-        {shown && <div className="login-error" role="alert"><Err error={shown} signIn={codeFailure} /></div>}
+        {shown && <div className="login-error" role="alert"><Err error={shown} signIn={signInForm} /></div>}
 
         <div className="login-alternative">
           <button ref={tokenToggle} className="btn ghost login-wide" type="button" disabled={busy} aria-expanded={showJwt} aria-controls="token-sign-in" onClick={() => setShowJwt((v) => !v)}>

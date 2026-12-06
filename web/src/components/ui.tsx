@@ -126,13 +126,15 @@ const statusSentences: Record<number, string> = {
 
 const unreachable = "We can’t reach the server.";
 const badCode = "That code didn’t work. Codes work once and expire after five minutes.";
+const badToken = "That token wasn’t accepted. Check it’s complete and hasn’t expired.";
 
 /** Leads with a plain sentence, then keeps the node's own words: they are written for a person and are often the useful part. */
-export function Err({ error, signIn = false }: { error: Error; signIn?: boolean }) {
+export function Err({ error, signIn }: { error: Error; signIn?: "code" | "token" }) {
   const status = error instanceof ApiError ? error.status : undefined;
   if (error instanceof TypeError || status === 0) return <div className="err"><p>{unreachable}</p></div>;
-  if (signIn && status === 401) return <div className="err"><p>{badCode}</p></div>;
-  const sentence = status === undefined ? undefined : statusSentences[status];
+  // A code failure's server text is CLI advice; a token's may say why, such as that it expired.
+  if (signIn === "code" && status === 401) return <div className="err"><p>{badCode}</p></div>;
+  const sentence = status === undefined ? undefined : signIn === "token" && status === 401 ? badToken : statusSentences[status];
   return (
     <div className="err">
       <p>{sentence ?? (error.message || "Something went wrong. Please try again.")}</p>
