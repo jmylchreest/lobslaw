@@ -703,6 +703,11 @@ When an agent turn returns `NeedsConfirmation`, the channels resume automaticall
 - **Telegram:** `handleMessage` sends the inline keyboard and stores the paused turn as the prompt's `Continuation`. `handleCallbackQuery` on Approve reads it back, relaxes the budget, calls `agent.ResumeFromConfirmation`, and `sendMessage`s the final reply. Because the continuation is on the record rather than in a handler's map, the tap can land on a node that never sent the keyboard, and an approval after a restart resumes the turn instead of telling the user to resend.
 - **Slack:** Block Kit approvals restore the stored continuation and send the reply or further confirmation back to the originating thread.
 
+A failed cluster heartbeat cancels the lease-bound execution and persistence context
+with `ErrLeaseLost`. The local gate stays held until the handler unwinds and releases;
+heartbeats remain independent of hard timeouts during that unwind. Without a cluster
+leaser, the execution context is the caller's original context.
+
 Telegram and Slack continuations enter the same conversation gate and cluster
 lease as new turns, using the prompt's stored session ID rather than rebuilding
 it from a callback's chat or thread. They queue in every mode, including `off`

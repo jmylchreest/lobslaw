@@ -6,7 +6,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
 // The in-process queue and the cluster lease answer different
@@ -183,4 +186,78 @@ func TestNoLeaserLeavesTheGateInProcessOnly(t *testing.T) {
 		t.Error("a gate with no leaser should hold no cluster lease")
 	}
 	lease.Release()
+}
+
+func TestLeaseExecutionContext(t *testing.T) {
+	for _, mode := range []string{"lost", "healthy", "single node", "parent cancelled"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				parent, cancel := context.WithCancelCause(t.Context())
+				defer cancel(nil)
+				failure := errors.New("ownership CAS failed")
+				leaser := &fakeLeaser{}
+				if mode == "lost" {
+					leaser.beatErr, leaser.beatErrAt = failure, 1
+				}
+				g := NewTurnGate(QueueOff, 0, discardLogger())
+				if mode != "single node" {
+					g.WithLeaser(leaser, time.Second)
+				}
+				lease, d := g.Acquire(parent, "conversation", "turn", "hi")
+				if d != Admitted {
+					t.Fatal(d)
+				}
+				defer lease.Release()
+				ctx := lease.Context()
+				if mode == "parent cancelled" {
+					cancel(failure)
+				}
+				synctest.Sleep(time.Second)
+				synctest.Wait()
+				switch mode {
+				case "lost":
+					select {
+					case <-ctx.Done():
+					default:
+						t.Fatal("lease loss did not cancel execution")
+					}
+					if cause := context.Cause(ctx); !errors.Is(cause, ErrLeaseLost) || !errors.Is(cause, failure) {
+						t.Fatalf("lost lease cause = %v", cause)
+					}
+					if err := leaseExecutionError(ctx, context.Canceled); !errors.Is(err, ErrLeaseLost) {
+						t.Fatalf("runner error lost cause: %v", err)
+					}
+					store := newFakeSessionStore()
+					conv := newConversationLog(store, nil, ConversationConfig{}, discardLogger())
+					ref := SessionRef{Channel: "rest", ChannelID: "conversation"}
+					msgs := []turn.Message{{Role: "assistant", Content: "stale result"}}
+					conv.Append(ctx, ref, "turn", msgs)
+					conv.Supersede(ctx, ref, "turn", msgs)
+					if got := conv.Load(t.Context(), ref); len(got.Messages) != 0 {
+						t.Fatal("lost lease persisted stale transcript")
+					}
+				case "parent cancelled":
+					if !errors.Is(context.Cause(ctx), failure) {
+						t.Fatal("parent cancellation did not reach execution")
+					}
+				default:
+					if ctx.Err() != nil {
+						t.Fatalf("live execution cancelled: %v", context.Cause(ctx))
+					}
+				}
+				if _, d := g.Acquire(t.Context(), "conversation", "next", "hi"); d != Dropped {
+					t.Fatal("local ownership released before unwind")
+				}
+				_, _, handles := leaser.stats()
+				if mode != "single node" && (handles[0].beats.Load() != 1 || handles[0].released.Load()) {
+					t.Fatal("heartbeat stopped with parent or released ownership early")
+				}
+				lease.Release()
+				lease.Release()
+				if mode == "single node" && (ctx != parent || ctx.Err() != nil) {
+					t.Fatal("single-node lease changed the caller context")
+				}
+			})
+		})
+	}
 }

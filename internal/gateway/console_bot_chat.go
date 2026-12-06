@@ -48,6 +48,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		return status.Error(codes.Aborted, "a turn is already running for this bot")
 	}
 	defer lease.Release()
+	ctx = lease.Context()
 	if len(lease.Batch) > 1 {
 		message = strings.Join(lease.Batch, "\n")
 	}
@@ -129,6 +130,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		return nil
 	}
 	resp, err := s.runner.Run(ctx, req)
+	err = leaseExecutionError(ctx, err)
 	if err != nil {
 		// The error goes down the STREAM, not as a status: the 200 and
 		// the headers are already on the wire.
@@ -172,6 +174,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		})
 
 		decision, werr := s.cfg.Prompts.Wait(ctx, p.ID)
+		werr = leaseExecutionError(ctx, werr)
 		if werr != nil {
 			emit("error", &pb.ConsoleFailure{
 				Message: "the approval request was aborted: " + werr.Error(),
@@ -193,6 +196,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		req.ConnectorProvenance = turn.CombineProvenance(req.ConnectorProvenance, resp.ConnectorProvenance)
 		resumeCtx := turn.WithTurnApproval(ctx, resp.ConfirmationAction, resp.ConfirmationResource)
 		resumed, rerr := s.runner.Resume(resumeCtx, req, resp.Messages)
+		rerr = leaseExecutionError(resumeCtx, rerr)
 		if rerr != nil {
 			emit("error", &pb.ConsoleFailure{Message: rerr.Error()})
 			return nil

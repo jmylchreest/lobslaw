@@ -648,6 +648,7 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 		return
 	}
 	defer lease.Release()
+	ctx = lease.Context()
 	// Approval resumes bypass this cap: an approved action must never be dropped.
 	if !h.turns.TryAcquire() {
 		h.log.Warn("telegram: turn capacity reached; asking the user to retry", "turn_id", turnID, "chat_id", msg.Chat.ID)
@@ -726,6 +727,7 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 	defer cleanup()
 
 	resp, err := h.runner.Run(turnCtx, agentReq)
+	err = leaseExecutionError(turnCtx, err)
 	if err != nil {
 		h.log.Error("telegram: agent error",
 			"turn_id", turnID, "err", err)
@@ -1044,6 +1046,7 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 	if !h.mayResolve(ctx, promptID, q) {
 		return
 	}
+	resumeCtx := ctx
 	var callbackLease *Lease
 	if p, err := h.cfg.Prompts.Get(promptID); err == nil && p.Continuation != nil {
 		var disposition Disposition
@@ -1052,6 +1055,7 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 			return
 		}
 		defer callbackLease.Release()
+		ctx = callbackLease.Context()
 	}
 	// Read again after the gate: the prompt may have changed while this tap waited.
 	if p, err := h.cfg.Prompts.Get(promptID); err == nil {
@@ -1134,7 +1138,7 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 		return
 	}
 	callbackLease.Release()
-	h.resumeAfterApproval(ctx, prompt)
+	h.resumeAfterApproval(resumeCtx, prompt)
 }
 
 // resumeSessionForTelegram is the conversation a resumed leg runs in.
@@ -1175,6 +1179,7 @@ func (h *TelegramHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 		return
 	}
 	defer lease.Release()
+	ctx = lease.Context()
 
 	if !approvalCurrent(h.cfg.Prompts, p.ID) {
 		h.log.Debug("telegram: stale continuation refused", "prompt_id", p.ID)
@@ -1197,6 +1202,7 @@ func (h *TelegramHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 	// same rule and asks again. Budget caps are lifted inside Runner.Resume.
 	ctx = turn.WithTurnApproval(ctx, p.Action, p.Resource)
 	resp, err := h.runner.Resume(ctx, cont.Request, cont.Messages)
+	err = leaseExecutionError(ctx, err)
 	if err != nil {
 		h.log.Error("telegram: resume failed",
 			"turn_id", cont.Request.TurnID, "err", err)

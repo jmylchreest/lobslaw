@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -120,6 +121,9 @@ type Lease struct {
 	gate *TurnGate
 	key  string
 
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+
 	// cluster is the raft-backed lease, nil when no leaser is wired.
 	cluster LeaseHandle
 	// log is captured at mint. The heartbeat goroutine must not read
@@ -142,6 +146,17 @@ type Lease struct {
 	Superseded int
 }
 
+// Context carries lease loss to work that must stop before another node takes over.
+func (l *Lease) Context() context.Context { return l.ctx }
+
+// leaseExecutionError preserves ownership loss when a runner returns context.Canceled.
+func leaseExecutionError(ctx context.Context, err error) error {
+	if cause := context.Cause(ctx); errors.Is(cause, ErrLeaseLost) {
+		return cause
+	}
+	return err
+}
+
 // Release hands the session to the next waiter. Safe to call once;
 // further calls are no-ops so a deferred Release after an early
 // return cannot double-release.
@@ -151,6 +166,9 @@ func (l *Lease) Release() {
 	}
 	g := l.gate
 	l.gate = nil
+	if l.cancel != nil {
+		l.cancel(nil)
+	}
 
 	// Stop heartbeating before releasing, or a beat in flight can
 	// re-extend a lease we have just given up.
@@ -638,6 +656,9 @@ func (g *TurnGate) Mode() QueueMode { return g.mode }
 // client, or two gateways behind a load balancer — and those have
 // different maps. SessionLeaser is the part that holds across nodes.
 
+// ErrLeaseLost identifies cancellation caused by losing cluster conversation ownership.
+var ErrLeaseLost = errors.New("gateway: cluster turn lease lost")
+
 // ErrLeaseUnavailable means the cluster lease for this conversation
 // could not be taken. The adapter translates the memory package's
 // sentinel onto this so the gateway need not import it.
@@ -671,7 +692,7 @@ type LeaseHandle interface {
 // to drop — except for a continuation, which waits for the peer's turn
 // to finish, because an approved action must not be discarded.
 func (g *TurnGate) mint(ctx context.Context, key, turnID string, batch, batchTurnIDs []string, superseded int, continuation bool) (*Lease, Disposition) {
-	l := &Lease{gate: g, key: key, log: g.log, Batch: batch, BatchTurnIDs: batchTurnIDs, Superseded: superseded}
+	l := &Lease{ctx: ctx, gate: g, key: key, log: g.log, Batch: batch, BatchTurnIDs: batchTurnIDs, Superseded: superseded}
 	if g.leaser == nil {
 		return l, Admitted
 	}
@@ -697,6 +718,7 @@ func (g *TurnGate) mint(ctx context.Context, key, turnID string, batch, batchTur
 		g.release(key)
 		return nil, Dropped
 	}
+	l.ctx, l.cancel = context.WithCancelCause(ctx)
 	l.cluster = handle
 	l.stopBeat = make(chan struct{})
 	go l.beat(g.heartbeat)
@@ -722,8 +744,10 @@ func (l *Lease) beat(every time.Duration) {
 			// unwinding, and dropping the lease at that moment would
 			// hand the conversation to a peer mid-write.
 			if err := l.cluster.Heartbeat(context.WithoutCancel(context.Background())); err != nil {
+				cause := fmt.Errorf("%w: %w", ErrLeaseLost, err)
+				l.cancel(cause)
 				l.log.Warn("gateway: lost the cluster lease mid-turn",
-					"key", l.key, "err", err)
+					"key", l.key, "err", cause)
 				return
 			}
 		}
