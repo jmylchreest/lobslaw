@@ -834,8 +834,9 @@ export function Settings() {
   // Older browsers (Safari before 15.4) can't list timezones; they keep the text field.
   const timezones = useMemo(() => {
     if (typeof Intl.supportedValuesOf !== "function") return undefined;
-    // The list leaves out UTC, and saved or chosen zones may be aliases, so they stay selectable.
-    return [...new Set(["UTC", state.prefs.timezone, prefs.timezone, ...Intl.supportedValuesOf("timeZone")])];
+    // The list leaves out UTC, and saved or chosen zones may be aliases; adding only those keeps the order steady for arrow keys.
+    const zones = Intl.supportedValuesOf("timeZone");
+    return [...new Set(["UTC", state.prefs.timezone, prefs.timezone].filter(zone => !zones.includes(zone))), ...zones];
   }, [state.prefs.timezone, prefs.timezone]);
   const deliveries = (state.deliveries || []).filter((d) => !d.archived && (!team || d.team === team.id)).slice(0, 2);
   return (

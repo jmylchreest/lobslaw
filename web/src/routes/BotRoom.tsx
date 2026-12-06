@@ -186,7 +186,13 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     const observer = new ResizeObserver(() => pin());
     observer.observe(content);
     observer.observe(pane);
-    return () => observer.disconnect();
+    // Opening a disclosure means reading it, so following would scroll past its start.
+    const read = (event: Event) => {
+      const details = event.target instanceof Element ? event.target.closest("summary")?.parentElement : null;
+      if (details instanceof HTMLDetailsElement && !details.open) follow.current = false;
+    };
+    content.addEventListener("click", read, true);
+    return () => { observer.disconnect(); content.removeEventListener("click", read, true); };
   }, [threadMounted]);
   useEffect(() => {
     if (!selectedWork) { focusedWork.current = null; return; }
