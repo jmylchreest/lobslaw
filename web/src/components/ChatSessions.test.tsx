@@ -25,8 +25,8 @@ function conversation(bot: string) {
   let chat!: ReturnType<typeof useBotChat>;
   function Probe() { chat = useBotChat(bot); return null; }
   renderToStaticMarkup(<ChatSessionsProvider><Probe /></ChatSessionsProvider>);
-  const cleanups = hooks.effects.map(effect => effect());
-  return { chat, leave: () => cleanups.slice(1).forEach(cleanup => cleanup?.()) };
+  hooks.effects.forEach(effect => effect());
+  return { chat, show: () => chat.showsReplies({} as HTMLElement) };
 }
 
 const completed = { id: "turn", bot_id: "bracken", state: "completed", event: "reply", message: "Hello", data: { text: "Done" }, created_at: "2026-12-06T12:00:00Z", updated_at: "2026-12-06T12:00:01Z" } as ChatTurn;
@@ -34,14 +34,23 @@ const completed = { id: "turn", bot_id: "bracken", state: "completed", event: "r
 describe("reply notifications", () => {
   it.each(["/", "/bots/bracken", "/bots/bracken?report=report"])("suppresses a reply in the visible conversation at %s", async path => {
     window.location.pathname = path.split("?")[0];
-    const { chat } = conversation("bracken");
+    const { chat, show } = conversation("bracken");
+    show();
     vi.spyOn(api, "createChatTurn").mockResolvedValue(completed);
     await chat.send("bracken", "Hello", "Bracken");
     expect(hooks.notify).not.toHaveBeenCalled();
   });
 
-  it("notifies for the open conversation when the tab is hidden", async () => {
+  it("notifies while the conversation is still loading and shows no thread", async () => {
     const { chat } = conversation("bracken");
+    vi.spyOn(api, "createChatTurn").mockResolvedValue(completed);
+    await chat.send("bracken", "Hello", "Bracken");
+    expect(hooks.notify).toHaveBeenCalledExactlyOnceWith("Bracken replied");
+  });
+
+  it("notifies for the open conversation when the tab is hidden", async () => {
+    const { chat, show } = conversation("bracken");
+    show();
     window.location.pathname = "/bots/bracken";
     vi.stubGlobal("document", { visibilityState: "hidden" });
     vi.spyOn(api, "createChatTurn").mockResolvedValue(completed);
@@ -50,12 +59,13 @@ describe("reply notifications", () => {
   });
 
   it("notifies for another conversation and after leaving the chat", async () => {
-    const { chat, leave } = conversation("fern");
+    const { chat, show } = conversation("fern");
+    const leave = show();
     vi.spyOn(api, "createChatTurn").mockResolvedValue(completed);
     await chat.send("bracken", "Hello", "Bracken");
     expect(hooks.notify).toHaveBeenCalledExactlyOnceWith("Bracken replied");
     hooks.notify.mockClear();
-    leave();
+    leave?.();
     await chat.send("fern", "Hello", "Fern");
     expect(hooks.notify).toHaveBeenCalledExactlyOnceWith("Fern replied");
   });

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { toolDisplayName } from "../toolNames";
 import { api, type Bot, type InboxItem, type ReportReference, type TaskApproval, type TranscriptMessage } from "../api";
@@ -75,7 +75,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // Marketing" is a sentence about a colleague, and the whole point of
   // this screen is that these read as people.
   const { data: roster } = useLoad(() => api.listBots(), []);
-  const { session, send: sendMessage, stop, history, answered, draft: saveDraft } = useBotChat(botId);
+  const { session, send: sendMessage, stop, history, answered, draft: saveDraft, showsReplies } = useBotChat(botId);
   const { messages: said, draft, busy, working, partial, notice, error: sendErr, ask, liveReply, reconnecting } = session;
   const setDraft = (value: string) => saveDraft(botId, value);
   // The company view's "Ask for a briefing" arrives as a query
@@ -161,6 +161,12 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // `ask` belongs in here: a confirmation can arrive taller than the
   // space left and land with its buttons below the fold, so the one
   // message that REQUIRES an action was the one you could not see.
+  // Settings replace the conversation in the same pane, so replies aren't on screen then.
+  const showThread = useCallback((pane: HTMLDivElement | null) => {
+    threadPane.current = pane;
+    const hide = settings ? undefined : showsReplies(pane);
+    return () => { threadPane.current = null; hide?.(); };
+  }, [settings, showsReplies]);
   const pin = useEffectEvent(() => {
     const pane = threadPane.current;
     if (!pane || settings || briefingOpen && !ask || !follow.current && !ask || selectedWork && focusedWork.current !== selectedWork) return;
@@ -289,7 +295,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       <div className="sr-only" role="status" aria-live="polite">{notice}</div>
       {reconnecting && <div className="chat-reconnecting" role="status">Reconnecting… your reply is still running on the server.</div>}
 
-      <div ref={threadPane} className="thread" tabIndex={0} aria-label={settings ? "Bot settings" : "Conversation"} onScroll={event => {
+      <div ref={showThread} className="thread" tabIndex={0} aria-label={settings ? "Bot settings" : "Conversation"} onScroll={event => {
         // Only the reader scrolls up; our own pinning and growing content never do.
         const el = event.currentTarget;
         if (el.scrollHeight - el.clientHeight - el.scrollTop < bottomThreshold) follow.current = true;
