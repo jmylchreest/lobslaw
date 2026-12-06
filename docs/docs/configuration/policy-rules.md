@@ -35,13 +35,19 @@ resource    = "soul_*"
 
 | Range | Use |
 |---|---|
-| 1 | Default-allow seeds (built-in tools) — auto-seeded, don't write yourself |
+| 1 | Built-in seeds: allow or require confirmation according to risk tier — auto-seeded |
 | 10 | Reserved; no rule is auto-seeded here today, and sensitive built-ins get no seed at all |
 | 20–99 | Operator-declared allow rules |
 | 100+ | Overrides + `require_confirmation` for risky tools |
 | 1000+ | Hard denies (revoked subjects, emergency stop) |
 
 Higher number wins on conflict. Within the same priority, the engine sorts by id deterministically — but you should always pick distinct priorities so the resolution is obvious.
+
+Built-ins tagged `irreversible` now require confirmation by default. `reversible` and
+`communicating` retain allow seeds; `shell_command` uses its command classifier and approval
+mode. Sensitive tools without seeds and disabled tools keep their existing exclusions.
+For the old behaviour after upgrading, add an explicit allow for the tool and intended subject
+at a priority above 1; see the [upgrade note](/security/policy-engine#upgrade-note).
 
 ## Subject matching
 

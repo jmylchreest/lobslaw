@@ -101,7 +101,7 @@ func (n *Node) seedDefaultPolicyRules(ctx context.Context) error {
 	// with "no rule matched". They are curated builtins like any other;
 	// an operator tightens them with [[policy.rules]].
 
-	// Seed default-allow rules ONLY for builtins (Path prefix
+	// Seed tier-based rules ONLY for builtins (Path prefix
 	// BuiltinScheme). Builtins are lobslaw-curated — operators get
 	// them by virtue of running the binary, and they have well-
 	// understood blast radius. Skills and MCP tools are unbounded
@@ -144,7 +144,7 @@ func (n *Node) seedDefaultPolicyRules(ctx context.Context) error {
 
 	seeded := []string{}
 	for _, td := range seedTargets {
-		effect := "allow"
+		effect := seedEffect(td)
 		priority := builtinAllowSeedPriority
 		ruleID := "lobslaw-builtin-" + td.Name
 		if defaultDenyBuiltins[td.Name] {
@@ -519,4 +519,13 @@ func mergeMissingChannels(rec *lobslawv1.UserPreferences, configured []config.Us
 
 func normaliseChannelType(s string) string {
 	return strings.ToLower(strings.TrimSpace(s))
+}
+
+// seedEffect is a builtin's default by risk tier.
+func seedEffect(td *types.ToolDef) string {
+	// Shell approval modes classify each command; a tool-level gate would prompt twice.
+	if td.RiskTier == types.RiskIrreversible && td.Name != "shell_command" {
+		return "require_confirmation"
+	}
+	return "allow"
 }
