@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"io"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -28,6 +30,9 @@ import (
 const defaultWebhookScope = "webhook"
 
 type WebhookConfig struct {
+	// Task callbacks keep durable execution in the node and approval on the owner surface.
+	StartTask   func(context.Context, turn.Request) (*pb.TaskApprovalRecord, error)
+	TaskOutcome func(context.Context, string) (*pb.TaskApprovalRecord, error)
 	// Name is the webhook's logical name; part of the default
 	// mount path (/webhook/<Name>). Keep short and URL-safe.
 	Name string
@@ -117,12 +122,16 @@ func (h *WebhookHandler) Name() string { return h.cfg.Name }
 //
 // Errors surface as 4xx (bad auth / input) or 500 (agent failure).
 func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
+	if r.Method != http.MethodPost && !(r.Method == http.MethodGet && h.cfg.TaskOutcome != nil) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	if !h.checkAuth(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if r.Method == http.MethodGet {
+		h.taskOutcome(w, r)
 		return
 	}
 
@@ -149,14 +158,25 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	turnCtx, stop := startResponsiveness(r.Context(), nil, ResponsivenessConfig{HardTimeout: h.cfg.HardTimeout})
 	defer stop()
-	resp, err := h.runner.Run(turnCtx, turn.Request{
+	req := turn.Request{
 		Message: prompt,
 		Claims:  claims,
 		TurnID:  turnID,
 		Caps:    h.cfg.DefaultBudget,
 
 		SkipEpisodicIngest: h.cfg.SkipEpisodicIngest,
-	})
+	}
+	if h.cfg.StartTask != nil {
+		task, err := h.cfg.StartTask(turnCtx, req)
+		if err != nil {
+			h.log.Error("webhook: task error", "turn_id", turnID, "err", err)
+			http.Error(w, "task outcome uncertain; do not automatically repeat the request", http.StatusInternalServerError)
+			return
+		}
+		h.writeTask(w, task)
+		return
+	}
+	resp, err := h.runner.Run(turnCtx, req)
 	if err != nil {
 		h.log.Error("webhook: agent error", "turn_id", turnID, "err", err)
 		http.Error(w, "agent error", http.StatusInternalServerError)
@@ -171,6 +191,9 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if resp.NeedsConfirmation {
 		out["needs_confirmation"] = true
 		out["confirmation_reason"] = resp.ConfirmationReason
+		out["status"] = "confirmation_unavailable"
+		out["reply"] = "Confirmation required: " + resp.ConfirmationReason + ". This webhook cannot resume; configure local compute and exactly one operator."
+		w.WriteHeader(http.StatusConflict)
 	}
 	_ = json.NewEncoder(w).Encode(out)
 }
