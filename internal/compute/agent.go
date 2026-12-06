@@ -1205,6 +1205,9 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			// look something up. A no-op unless a multi-step chain
 			// routed this turn.
 			final := a.runChainSteps(ctx, req, chatResp.Content)
+			// Clone first: a provider or trace may still hold this slice, and it should keep the draft.
+			messages = slices.Clone(messages)
+			messages[len(messages)-1].Content = final
 			resp.Reply = StripReasoningTags(final)
 			resp.Messages = messages
 			resp.BudgetState = req.Budget.State()

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -141,6 +142,60 @@ func TestRunToolCallLoopTextOnlyReply(t *testing.T) {
 	}
 	if env.mock.CallCount() != 1 {
 		t.Errorf("want 1 LLM call; got %d", env.mock.CallCount())
+	}
+}
+
+func TestRunToolCallLoopStoresSelectedAnswer(t *testing.T) {
+	t.Parallel()
+	const draft = "<think>draft reasoning</think>the draft"
+	tests := []struct {
+		name      string
+		chain     bool
+		reviewer  MockResponse
+		want      string
+		wantReply string
+	}{
+		{name: "revised answer", chain: true, reviewer: MockResponse{Content: "<think>review reasoning</think>the revised answer"}, want: "the revised answer", wantReply: "the revised answer"},
+		{name: "unchanged answer", chain: true, reviewer: MockResponse{Content: "the draft"}, want: "the draft", wantReply: "the draft"},
+		{name: "failed reviewer", chain: true, reviewer: MockResponse{Err: errors.New("review unavailable")}, want: draft, wantReply: "the draft"},
+		{name: "no chain", want: draft, wantReply: "the draft"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			drafter := NewMockProvider(MockResponse{Content: draft})
+			reg := NewProviderRegistry()
+			reg.Register(ProviderEntry{Label: "drafter", TrustTier: types.TrustPrivate, Client: drafter})
+			reg.Register(ProviderEntry{Label: "reviewer", TrustTier: types.TrustPrivate, Client: NewMockProvider(tt.reviewer)})
+			a, err := NewAgent(AgentConfig{Provider: drafter, Providers: reg, PrimaryLabel: "drafter"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			if tt.chain {
+				ctx = WithRoute(ctx, &Route{StartLabel: "drafter", ChainLabel: "review", Steps: []ResolveStep{
+					{Provider: config.ProviderConfig{Label: "drafter"}, Role: "primary"},
+					{Provider: config.ProviderConfig{Label: "reviewer"}, Role: "reviewer"},
+				}})
+			}
+			resp, err := a.RunToolCallLoop(ctx, ProcessMessageRequest{
+				Message: "hello", Claims: &types.Claims{UserID: "alice"},
+				ConnectorProvenance: turn.ProvenanceClean, Budget: mkBudget(t, BudgetCaps{}),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.Reply != tt.wantReply {
+				t.Errorf("reply = %q, want %q", resp.Reply, tt.wantReply)
+			}
+			if len(resp.Messages) == 0 {
+				t.Fatal("missing conversation messages")
+			}
+			last := resp.Messages[len(resp.Messages)-1]
+			if last.Role != "assistant" || last.Content != tt.want {
+				t.Errorf("last message = %+v, want assistant with content %q", last, tt.want)
+			}
+		})
 	}
 }
 
