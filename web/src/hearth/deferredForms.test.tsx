@@ -417,7 +417,9 @@ describe("Settings controls", () => {
     ["Etc/GMT+3", "Etc/GMT+3", '<option value="UTC">UTC</option><option value="Etc/GMT+3" selected="">Etc/GMT+3</option><option value="Europe/London">Europe/London</option>'],
     // UTC and the saved alias stay selectable after picking another zone.
     ["Etc/GMT+3", "Europe/London", '<option value="UTC">UTC</option><option value="Etc/GMT+3">Etc/GMT+3</option><option value="Europe/London" selected="">Europe/London</option>'],
-  ])("lists UTC and the saved timezone %s while %s is chosen", (saved, chosen, options) => {
+    // A chosen alias stays listed after another zone is saved.
+    ["Europe/London", "Etc/GMT+3", '<option value="UTC">UTC</option><option value="Europe/London">Europe/London</option><option value="Etc/GMT+3" selected="">Etc/GMT+3</option>'],
+  ])("lists UTC, the saved timezone %s and the chosen %s", (saved, chosen, options) => {
     vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["Europe/London"]);
     const prefs = harness.prefs;
     harness.prefs = { ...prefs, timezone: saved };
