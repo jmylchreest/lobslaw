@@ -227,7 +227,8 @@ export function useChatSessions() {
 }
 export function useBotChat(botId: string) {
   const value = useChatSessions();
-  useEffect(() => value.viewing(botId), [botId, value.viewing]);
   useEffect(() => { void value.recover(botId, botId); }, [botId, value.recover]);
-  return { ...value, session: value.sessions[botId] ?? empty };
+  // A ref for the element that shows replies: only a rendered thread silences the reply toast.
+  const showsReplies = useCallback((pane: HTMLElement | null) => pane ? value.viewing(botId) : undefined, [botId, value.viewing]);
+  return { ...value, session: value.sessions[botId] ?? empty, showsReplies };
 }
