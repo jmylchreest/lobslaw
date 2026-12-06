@@ -101,6 +101,7 @@ sequenceDiagram
   loop until text-only response or MaxToolLoops
     Note over Agent: PreLLMCall hook (if wired)
     Agent->>LLM: Chat(messages + tools)
+    Note over LLM: Optional shared provider slot: queued until free or the attempt times out, held through body consumption
     LLM-->>Agent: ChatResponse{content, tool_calls, usage}
     Agent->>Budget: RecordCostUSD(pricing.EstimateCost(usage))
     Note over Budget: exceed → NeedsConfirmation

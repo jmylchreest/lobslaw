@@ -1827,6 +1827,10 @@ func IsRetryableProviderError(ctx context.Context, err error) bool {
 	if ctx.Err() != nil {
 		return false
 	}
+	// An attempt that timed out while queued advances the turn without cooling down a healthy provider.
+	if errors.Is(err, errProviderBusy) {
+		return true
+	}
 
 	if de, ok := errors.AsType[*DriverError](err); ok {
 		switch de.Class {

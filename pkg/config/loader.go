@@ -152,6 +152,11 @@ func (c *Config) Validate() error {
 	if err := validateProviderBackups(c.Compute.Providers); err != nil {
 		return err
 	}
+	for _, p := range c.Compute.Providers {
+		if p.MaxConcurrent < 0 {
+			return fmt.Errorf("%w: provider %q: max_concurrent must not be negative", types.ErrInvalidConfig, p.Label)
+		}
+	}
 	if err := validateTrustTiers(c.Compute.Providers); err != nil {
 		return err
 	}

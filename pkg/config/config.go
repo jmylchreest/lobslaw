@@ -1139,6 +1139,8 @@ func (e EmbeddingsConfig) Configured() bool {
 // Higher Priority wins ties; declaration order breaks Priority ties.
 type ProviderConfig struct {
 	Label string `koanf:"label"`
+	// MaxConcurrent caps in-flight chat calls across roles; zero leaves them unlimited.
+	MaxConcurrent int `koanf:"max_concurrent,omitempty"`
 	// Driver names the wire protocol this endpoint speaks:
 	// "openai" (the default, and what most vendors offer),
 	// "anthropic", or "mock" for a node that must not touch the
