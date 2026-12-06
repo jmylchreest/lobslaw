@@ -749,6 +749,7 @@ networks = ["api.minimax.chat"]
 | `install` | stdio | Runs once before spawning; pin the version — this is the supply-chain boundary |
 | `disabled` | both | Declared but not started |
 | `trust_tier` | both | `public` (default), `private` or `local`. Checked against `min_trust_tier` in SOUL.md before a call's arguments are sent, the same floor providers meet |
+| `trust_output` | both | `true` declares that the server returns your own data, such as device state, rather than text other people wrote. Its output then doesn't count as untrusted content, so calling it doesn't make later outbound or irreversible actions need approval. Default `false`; only this config can set it, never a plugin manifest or `mcp_add` |
 
 **A remote url is `https://` or nothing.** `http://` is refused,
 `localhost` and `127.0.0.1` included: a plaintext exemption for local

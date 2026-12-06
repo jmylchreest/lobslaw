@@ -481,7 +481,9 @@ The provenance accumulator also holds a monotonic `UntrustedExposure` flag.
 Only trusted runner metadata enters it: uploads, inbox items, peer answers,
 explicitly untrusted builtin output and external tool output. `ToolDef.OutputUntrusted`
 is an optional operator declaration; MCP, skill and subprocess output defaults to
-untrusted, while builtin sources declare their untrusted output explicitly.
+untrusted, while builtin sources declare their untrusted output explicitly. An
+operator can mark one MCP server's output trusted with `trust_output = true` in
+`[mcp.servers.<name>]`; manifests and runtime additions cannot.
 Neither model text nor tool arguments can set or clear either marker.
 GitHub and Calendar output is untrusted too, since issues, comments and
 invitations can be written by anyone.
