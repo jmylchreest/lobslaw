@@ -304,3 +304,37 @@ func TestLoadFeatureEnvironmentSectionAliases(t *testing.T) {
 		t.Fatalf("SkipEnv did not ignore aliases: cfg=%v err=%v", cfg, err)
 	}
 }
+
+func TestProviderMaxConcurrent(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		setting string
+		limit   int
+		invalid bool
+	}{
+		{name: "unset"},
+		{name: "unlimited", setting: "max_concurrent = 0\n"},
+		{name: "limited", setting: "max_concurrent = 1\n", limit: 1},
+		{name: "negative", setting: "max_concurrent = -1\n", invalid: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			input := strings.Replace(miniConfig, "label = \"fast\"\n", "label = \"fast\"\n"+tt.setting, 1)
+			cfg, err := Load(LoadOptions{Path: writeTempConfig(t, input), SkipEnv: true})
+			if tt.invalid {
+				if !errors.Is(err, types.ErrInvalidConfig) || !strings.Contains(err.Error(), "max_concurrent") {
+					t.Fatalf("error = %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Compute.Providers[0].MaxConcurrent != tt.limit {
+				t.Fatalf("max_concurrent = %d, want %d", cfg.Compute.Providers[0].MaxConcurrent, tt.limit)
+			}
+		})
+	}
+}

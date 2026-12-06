@@ -324,6 +324,9 @@ trust_tier         = "public"         # public | private | local, or 1-100 (high
 capabilities       = ["chat"]
 auto_capabilities  = true             # opt-in to models.dev capability discovery
 backup             = "openrouter-fallback"
+max_concurrent     = 0                # optional per-provider chat limit; 0/unset is unlimited
+# All chat roles share this limit. Queued calls wait until a slot frees or the call's own timeout
+# ends, which tries the backup without cooldown; active calls hold their slot through body reads.
 
 # `driver` names the WIRE PROTOCOL, not the vendor. Qwen Cloud, Groq,
 # Together, Fireworks and a local Ollama are all `driver = "openai"`

@@ -29,7 +29,7 @@ func chatWithTimeout(ctx context.Context, p LLMProvider, req ChatRequest, timeou
 	resp, err := p.Chat(callCtx, req)
 	// A provider attempt expiring must still allow a fresh backup attempt.
 	// Parent cancellation remains permanent and stops the chain.
-	if err != nil && ctx.Err() == nil && errors.Is(callCtx.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded) {
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errProviderBusy) && errors.Is(callCtx.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded) {
 		return nil, Transient(err)
 	}
 	return resp, err

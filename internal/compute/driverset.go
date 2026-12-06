@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"golang.org/x/sync/semaphore"
 )
 
 // A DriverSet is the name → constructor table that turns
@@ -39,11 +41,12 @@ type DriverSet struct {
 // per-driver config type, which puts the vendor's shape back into the
 // wiring layer that this exists to keep clean.
 type ChatDriverConfig struct {
-	Endpoint   string
-	Model      string
-	Credential Credential
-	HTTPClient *http.Client
-	Logger     *slog.Logger
+	Endpoint      string
+	Model         string
+	Credential    Credential
+	HTTPClient    *http.Client
+	Logger        *slog.Logger
+	MaxConcurrent int
 
 	// ServerTools are provider-executed tools merged into the wire
 	// request. Not universal, but not vendor-specific either — several
@@ -78,6 +81,9 @@ func (s *DriverSet) RegisterChat(name string, f ChatDriverFactory) {
 // exist, and "unknown driver: anthropc" plus the list resolves both
 // without a documentation trip.
 func (s *DriverSet) Chat(name string, cfg ChatDriverConfig) (ChatDriver, error) {
+	if cfg.MaxConcurrent < 0 {
+		return nil, fmt.Errorf("provider: max_concurrent must not be negative")
+	}
 	key := strings.ToLower(strings.TrimSpace(name))
 	if key == "" {
 		key = DriverOpenAI
@@ -87,7 +93,14 @@ func (s *DriverSet) Chat(name string, cfg ChatDriverConfig) (ChatDriver, error) 
 		return nil, fmt.Errorf("unknown chat driver %q; available: %s",
 			name, strings.Join(s.ChatNames(), ", "))
 	}
-	return f(cfg)
+	driver, err := f(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.MaxConcurrent > 0 {
+		driver = &limitedChatDriver{ChatDriver: driver, slots: semaphore.NewWeighted(int64(cfg.MaxConcurrent))}
+	}
+	return driver, nil
 }
 
 // ChatNames lists registered drivers, sorted, for error messages and

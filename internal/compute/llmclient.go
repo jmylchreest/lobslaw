@@ -3,11 +3,13 @@ package compute
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -189,6 +191,7 @@ func NewLLMClientFromProvider(p config.ProviderConfig, apiKey string) (*LLMClien
 // JSON, POSTs to the endpoint, unmarshals the response, surfaces
 // errors via the ErrLLM* sentinels where callers may want to branch.
 func (c *LLMClient) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
+	callerCtx := ctx
 	ctx, cancel := WithDefaultLLMTimeout(ctx, c.timeout)
 	defer cancel()
 
@@ -250,7 +253,7 @@ func (c *LLMClient) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, e
 	start := time.Now()
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("llm: http do: %w", err)
+		return nil, classifyLLMTransportError(callerCtx, fmt.Errorf("llm: http do: %w", err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -260,7 +263,7 @@ func (c *LLMClient) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, e
 	}
 	rawBody, readErr := io.ReadAll(bodyReader)
 	if readErr != nil {
-		return nil, fmt.Errorf("llm: read response body: %w", readErr)
+		return nil, classifyLLMTransportError(callerCtx, fmt.Errorf("llm: read response body: %w", readErr))
 	}
 
 	if resp.StatusCode < http.StatusBadRequest && int64(len(rawBody)) > MaxProviderJSONBytes {
@@ -300,6 +303,36 @@ func (c *LLMClient) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, e
 		"total_tokens", openResp.Usage.TotalTokens,
 		"finish_reason", finishReasonOrEmpty(&openResp))
 	return result, nil
+}
+
+func classifyLLMTransportError(caller context.Context, err error) error {
+	// The provider's own deadline may fail over; an ended turn must never do so.
+	if caller.Err() != nil {
+		return Permanent(fmt.Errorf("%w: %w", caller.Err(), err))
+	}
+	if errors.Is(err, context.Canceled) {
+		return Permanent(err)
+	}
+	if _, ok := errors.AsType[*DriverError](err); ok {
+		return err
+	}
+	if _, ok := errors.AsType[net.Error](err); ok {
+		return Transient(err)
+	}
+	if _, ok := errors.AsType[tls.RecordHeaderError](err); ok {
+		return Transient(err)
+	}
+	if _, ok := errors.AsType[tls.AlertError](err); ok {
+		return Transient(err)
+	}
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return Transient(err)
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return Transient(err)
+	}
+	// Unrecognised errors keep the legacy text scan rather than losing failover.
+	return err
 }
 
 // finishReasonOrEmpty pulls the first choice's finish_reason for
