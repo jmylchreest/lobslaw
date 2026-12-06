@@ -23,7 +23,7 @@ func (s taskNoticeSource) Notices(ctx context.Context, principal string) ([]gate
 		for _, task := range page.Records {
 			switch task.State {
 			case pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING, pb.TaskApprovalState_TASK_APPROVAL_STATE_OUTCOME_UNKNOWN:
-				return []gateway.Notice{{Text: fmt.Sprintf("Task %s (%s) needs your attention: %s. Review it in the task approvals view or /v1/task-approvals/%s.", task.Id, task.Actor, task.State, task.Id)}}, nil
+				return []gateway.Notice{{Text: fmt.Sprintf("Task %s (%s) needs your attention: %s. Use /tasks in a private Telegram chat for waiting tasks, or review it in the task approvals view or /v1/task-approvals/%s.", task.Id, task.Actor, task.State, task.Id)}}, nil
 			}
 		}
 		if page.NextAfterId == "" {

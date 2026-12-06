@@ -26,6 +26,9 @@ Egress role: `gateway/telegram` → `api.telegram.org` only.
 
 Group chats are treated as **shared conversations**, which narrows what passive recall may surface into them — see [Slack → shared conversations](#shared-conversations) for the rule, which applies to both channels.
 
+With `command:exec` permission for `tasks`, use `/tasks` in a private chat to review your waiting tasks with expiring **Approve** (one invocation) and **Deny** buttons; task notices include this command.
+Budget pauses offer only **Deny** in Telegram; extend their budget in the console or through the REST API.
+
 ### Editing a message
 
 Edit text or a media caption within 15 minutes of sending it and lobslaw sends a
@@ -316,8 +319,8 @@ Webhooks are served on the gateway HTTP port. External services POST to `http://
 With local compute and exactly one configured `[[user]]` holding the `operator`
 role, webhook invocations use durable task approvals. A paused POST returns
 HTTP 202 with `status = "needs_confirmation"`, `confirmation_reason`, and
-`approval_id`. The operator approves in the existing console task approvals
-view (Telegram task notices link there when enabled). The caller polls
+`approval_id`. The operator approves in the console task approvals view or
+through `/tasks` in Telegram. The caller polls
 `GET <webhook_path>?approval_id=<id>` with the same bearer secret; polling claims
 approved work once, resumes it and returns HTTP 200 with the completed `reply`.
 Keep polling after another 202. Denied, expired, cancelled or uncertain work
