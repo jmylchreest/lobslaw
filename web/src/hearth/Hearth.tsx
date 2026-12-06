@@ -387,12 +387,13 @@ function Inbox(){
 }
 
 function Hobs(){
-  const {bots,state,approvals,work}=useDesk();const {sessions}=useChatSessions();const [params,setParams]=useSearchParams();
+  const {bots,state,approvals,work,inbox}=useDesk();const {sessions}=useChatSessions();const [params,setParams]=useSearchParams();
   const filter=params.get("filter")||"All";
   const people=bots.map(b=>{
     const jobs=(state.jobs||[]).filter(j=>j.bot===b.id);
     const request=jobs.find(j=>j.state==="waiting"),review=request?undefined:jobs.find(j=>j.state==="uncertain"),active=jobs.find(isActiveJob),latest=jobs[0];
-    const delivery=(state.deliveries||[]).find(d=>d.bot===b.id&&!d.archived&&d.kind==="result");
+    // Results come from this workshop's Inbox, which is where Read opens them.
+    const delivery=inbox.entries.find(d=>d.bot===b.id&&!d.archived&&d.kind==="result");
     const status=hobStatus(b,state,approvals,sessions,work);
     return {b,request,review,active,delivery,status,latest};
   });
