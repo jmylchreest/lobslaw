@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -87,4 +88,15 @@ func (r *MountResolver) pathExposure(path string, recursive bool) (bool, string)
 func mountContainsPath(path, root string) bool {
 	rel, err := filepath.Rel(root, path)
 	return err == nil && filepath.IsLocal(rel)
+}
+
+// readExposingFile reads through one handle, so the bytes returned are the ones the exposure check saw.
+func readExposingFile(ctx context.Context, tool, path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	FileTarget{Path: path}.includeExposure(ctx, tool, f)
+	return io.ReadAll(f)
 }
