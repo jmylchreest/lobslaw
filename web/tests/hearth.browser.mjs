@@ -310,6 +310,10 @@ try {
   await job.getByText(/Confirm the date first, then use the latest notes/).waitFor();
   await job.getByText(longResultTail, { exact: true }).waitFor();
   assert.equal(fullResultReads, 1);
+  // Opening Job details while the thread follows keeps its start on screen.
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const summary = await job.getByText("Job details", { exact: true }).boundingBox(), thread = await page.locator(".thread").boundingBox();
+  assert.ok(summary.y >= thread.y && summary.y + summary.height <= thread.y + thread.height, `Job details scrolled out of view: summary ${summary.y}, thread ${thread.y}-${thread.y + thread.height}`);
   assert.equal(await job.getByText("This is only the activity summary.", { exact: true }).count(), 0);
   await page.getByRole("link",{name:/workshop-brief\.md/}).waitFor();
   await page.unroute(fernHistory);
@@ -499,6 +503,24 @@ try {
   await page.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
   await assertPhoneWorkspaceHeader();
   assert.equal(await page.locator(".hb-top").innerText(), phoneHomeHeader);
+  // Phones have no rail heartbeat, so a pause is said above the page instead.
+  await page.goto(origin + "/schedules");
+  await button("Pause automatic source checks").click();
+  await button("Resume automatic source checks").waitFor();
+  assert.equal(await page.locator(".hb-paused-note").count(), 0, "Schedules repeated its own pause notice");
+  // The router treats these as Schedules too, so they mustn't repeat the notice either.
+  for (const path of ["/schedules/", "/Schedules"]) {
+    await page.goto(origin + path);
+    await button("Resume automatic source checks").waitFor();
+    assert.equal(await page.locator(".hb-paused-note").count(), 0, `${path} repeated the Schedules pause notice`);
+  }
+  await page.goto(origin + "/schedules/new");
+  await page.locator(".hb-paused-note").waitFor({ state: "visible" });
+  await page.goto(origin);
+  await page.locator(".hb-paused-note").filter({ hasText: "Automatic source checks paused." }).waitFor({ state: "visible" });
+  await page.goto(origin + "/schedules");
+  await button("Resume automatic source checks").click();
+  await button("Pause automatic source checks").waitFor();
   await page.goto(origin);
   await page.getByRole("textbox", { name: "Message" }).waitFor();
   const phoneHeader = await page.locator(".hb-room .room-head").evaluate(header => {
@@ -692,6 +714,19 @@ try {
   assert.deepEqual(created.tools, ["web_search"]);
   assert.equal(created.instructions, researcherInstructions);
   assert.equal(sentTurns, 0);
+  // Hobs after the first three have a drawn portrait, which the phone header keeps beside the name.
+  await catalog.setViewportSize({ width: 390, height: 844 });
+  const drawn = () => catalog.locator(".hb-room .room-head").evaluate(header => {
+    const portrait = header.querySelector(":scope > svg.hb-portrait");
+    return { shown: !!portrait && getComputedStyle(portrait).display !== "none", identity: header.querySelector(".grow").getBoundingClientRect().width };
+  });
+  const phone = await drawn();
+  assert.ok(phone.shown, "the drawn portrait was hidden in the phone chat header");
+  assert.ok(phone.identity > 200, `the phone chat header squeezed the name into ${phone.identity}px`);
+  // Bare header icons stay hidden up to 860px, so the portrait must hold there too.
+  await catalog.setViewportSize({ width: 760, height: 844 });
+  assert.ok((await drawn()).shown, "the drawn portrait was hidden in the tablet chat header");
+  await catalog.setViewportSize({ width: 1280, height: 720 });
   await catalog.goto(origin + "/bots/new");
   await catalog.getByRole("button", { name: "Choose Code Reviewer", exact: true }).click();
   await catalog.getByRole("heading", { name: "Make Code Reviewer yours", exact: true }).waitFor();

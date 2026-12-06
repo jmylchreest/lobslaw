@@ -1,5 +1,5 @@
 import { createContext, useCallback, use, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
 import { Markdown } from "../components/Markdown";
 import { useChatSessions } from "../components/ChatSessions";
@@ -50,6 +50,8 @@ export async function chime(){try{audio ||= new AudioContext();await audio.resum
 
 export function Hearth() {
   const { pathname } = useLocation();
+  // Schedules says when checks are paused, so other places don't repeat it there. Matched as the router does, so /schedules/ and /Schedules count too.
+  const onSchedules = !!useMatch({ path: "/schedules", end: true });
   const { sessions } = useChatSessions();
   const [debug, setDebugMode] = useState(() => localStorage.getItem("hob-chat-debug") === "true");
   const [approvals, setApprovals] = useState<TaskApproval[]>([]);
@@ -190,15 +192,17 @@ export function Hearth() {
                 </NavLink>
               ))}
             </nav>
-            {(pulse.warning || !!error) && <div className="hb-pulse">
+            {(pulse.warning || !!error || state?.prefs.checksPaused && !onSchedules) && <div className="hb-pulse">
               <b><Icon name="pulse" size={16} /> {error ? "Hearth status unavailable" : pulse.label}</b>
               <p>{pulse.time}</p>
-              {state?.prefs.checksPaused && <p>Automatic source checks paused.</p>}
+              {state?.prefs.checksPaused && !onSchedules && <p>Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
               <Link to="/settings/delivery">Settings →</Link>
             </div>}
           </aside>
           <main id="hearth-main" tabIndex={-1}>
             {error && <div className="hb-notice" role="alert">{state ? "Latest status unavailable. " : ""}{error} <Button onClick={retry}>Retry</Button></div>}
+            {/* Phones have no rail heartbeat, so a pause is said here; Schedules already says it. */}
+            {state?.prefs.checksPaused && !onSchedules && <p className="hb-notice hb-paused-note">Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
             {message && <div className="hb-receipt" role="status">{message}<button onClick={() => setMessage("")} aria-label="Dismiss message">×</button></div>}
             {!state ? (!error && <p className="hb-loading">Opening your workspace…</p>) : (
               <Context value={{ inbox: summary, work, state, bots, team, user, reload: load, mutate, setMessage, coordinator, approvals: teamApprovals, taskRecords: approvals, debug, setDebug, showDailyBrief, setShowDailyBrief }}>
