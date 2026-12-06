@@ -13,6 +13,10 @@ import (
 )
 
 var errNotFound = errors.New("record not found")
+
+// maxDeliveries is how many deliveries one workspace keeps.
+const maxDeliveries = 500
+
 var errConflict = errors.New("the record changed; reload and try again")
 
 const (
@@ -157,7 +161,7 @@ func terminal(state string) bool {
 }
 
 func addDelivery(w *workspace, d Delivery) {
-	if len(w.Deliveries) >= 500 {
+	if len(w.Deliveries) >= maxDeliveries {
 		var oldest *Delivery
 		for _, entry := range w.Deliveries {
 			if entry.Archived && (oldest == nil || entry.Date.Before(oldest.Date)) {

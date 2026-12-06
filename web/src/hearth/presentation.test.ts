@@ -14,7 +14,7 @@ it("separates unread deliveries from decisions, scopes them and deduplicates lin
     { id: "one", team: "ours", read: false }, { id: "two", team: "ours", read: false },
     { id: "read", team: "ours", read: true }, { id: "archive", team: "ours", archived: true },
     { id: "foreign", team: "theirs", read: false },
-  ].map(d => ({ title: "Update", kind: "update", text: "", bot: bot.id, date: "", read: false, archived: false, ...d })) } as Snapshot;
+  ].map(d => ({ title: `Update ${d.id}`, kind: "update", text: "", bot: bot.id, date: "", read: false, archived: false, ...d })) } as Snapshot;
   const result = inboxSummary(state, "ours", [bot], [approval("linked"), approval("separate"), approval("foreign", "bot:other"), approval("done", "bot:bracken", "TASK_APPROVAL_STATE_APPROVED")], { bracken: { ask: {} }, other: { ask: {} } });
   expect(result.unread).toBe(2);
   expect(result.needsYou).toBe(3);
@@ -39,4 +39,10 @@ it("uses live conversations, jobs, approvals and claimed work for status with ex
   expect(hobStatus(bot, state, [approval("approval")], {}, [])).toBe("Needs you");
   expect(hobStatus(bot, state, [], { bracken: { ask: {} } }, [])).toBe("Needs you");
   expect(hobStatus({ ...bot, enabled: false }, state, [approval("approval")], {}, [])).toBe("Off duty");
+});
+
+it("counts repeated unread deliveries once, as the Inbox shows them", () => {
+  const delivery = (id: string, read: boolean) => ({ id, title: "Workshop brief", kind: "result", artifact: "report", text: "", bot: bot.id, team: "ours", date: `2026-12-06T0${id}:00:00Z`, read, archived: false });
+  const state = { jobs: [], deliveries: [delivery("1", false), delivery("2", false), delivery("3", true)] } as unknown as Snapshot;
+  expect(inboxSummary(state, "ours", [bot], [], {}).unread).toBe(1);
 });

@@ -122,9 +122,12 @@ try {
   const needsYou = Number(await inboxBadge.textContent());
   assert.equal(await inboxBadge.getAttribute("aria-label"), `${needsYou} needs you`);
   await page.locator('.hb-summary').getByText(`${needsYou} awaiting you`, { exact: true }).waitFor();
+  const homeHeader = await page.locator(".hb-top").innerText();
   const railRoles = await page.locator('.hb-chat-list a small').allTextContents();
+  assert.equal(await page.locator(".hb-room .tag.brand").textContent(), railRoles[0]);
   await page.goto(origin + "/inbox");
   await button(`Needs you · ${needsYou}`).waitFor();
+  assert.equal(await page.locator(".hb-top").innerText(), homeHeader, "Home and Inbox headers differ");
   await button("Unread · 2").waitFor();
   await page.goto(origin + "/hobs");
   await page.locator(".hb-hob-person").first().waitFor();
@@ -140,12 +143,12 @@ try {
   const calendar = page.getByRole("region", { name: "Today’s calendar" });
   assert.equal(await calendar.getByRole("link", { name: "Workshop planning" }).getAttribute("href"), "https://calendar.google.com/calendar/event?eid=example");
   assert.equal(await link("Next step: Review Competitor pricing scan").getAttribute("href"), "/jobs/pricing-scan");
-  await button("Dismiss brief").click();
+  await button("Hide brief until restored in Settings").click();
   await page.getByText("Today’s brief", { exact: true }).waitFor({ state: "detached" });
   assert.ok(await button("Catch me up").evaluate(el => document.activeElement === el));
   await page.reload();
   await button("Catch me up").waitFor();
-  assert.equal(await button("Dismiss brief").count(), 0, "dismissed brief returned after reload");
+  assert.equal(await button("Hide brief until restored in Settings").count(), 0, "dismissed brief returned after reload");
   await link("Account settings").click();
   const quietHours = page.getByRole("switch", { name: "Quiet hours", exact: true });
   await quietHours.waitFor();
@@ -176,13 +179,14 @@ try {
 
   const demoGitHub = page.getByRole("region", { name: "GitHub connection" });
   await demoGitHub.getByText("Not connected", { exact: true }).waitFor();
-  assert.ok(await demoGitHub.getByRole("button", { name: "Connect GitHub", exact: true }).isDisabled());
+  await demoGitHub.getByText("Available in a live workshop", { exact: true }).waitFor();
+  assert.equal(await demoGitHub.getByRole("button").count(), 0);
   assert.equal(demoGitHubRequests, 0);
   const showBrief = page.getByRole("checkbox", { name: "Show Today’s brief in chat" });
   assert.equal(await showBrief.isChecked(), false);
   await showBrief.check();
   await link("Hob home").click();
-  await button("Dismiss brief").waitFor();
+  await button("Hide brief until restored in Settings").waitFor();
   const longBrief = "Summarise the support queue. " + "手順".repeat(1600) + " Keep the closing constraint.";
   const workspaceSource = url => url.pathname === "/v1/hearth";
   await page.route(workspaceSource, async route => {
@@ -468,7 +472,9 @@ try {
     await button("Save preferences").scrollIntoViewIfNeeded();
     const save = await button("Save preferences").boundingBox();
     const bar = await rail.boundingBox();
-    assert.ok(save.y >= 0 && save.y + save.height <= bar.y, "Save preferences is covered by the tab bar");
+    // Scrolling can leave a sub-pixel offset at the top edge.
+    assert.ok(save.y > -1, "Save preferences is above the viewport");
+    assert.ok(save.y + save.height <= bar.y, "Save preferences is covered by the tab bar");
     assert.ok(await button("Save preferences").evaluate(el => {
       const box = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
@@ -478,6 +484,23 @@ try {
   await page.goto(origin);
   await page.getByRole("textbox",{name:"Message"}).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const assertPhoneWorkspaceHeader = async () => {
+    assert.ok(await page.locator(".hb-top").evaluate(header => {
+      const workshop = header.querySelector(".hb-workshop"), style = getComputedStyle(workshop);
+      const box = workshop.getBoundingClientRect(), headerBox = header.getBoundingClientRect();
+      return style.whiteSpace === "nowrap" && workshop.clientHeight <= parseFloat(style.lineHeight) + 1
+        && box.left >= headerBox.left && box.right <= headerBox.right
+        && getComputedStyle(header.querySelector(".hb-demo-label")).display === "none";
+    }), "phone workspace header wrapped or overflowed");
+  };
+  await assertPhoneWorkspaceHeader();
+  const phoneHomeHeader = await page.locator(".hb-top").innerText();
+  await page.goto(origin + "/inbox");
+  await page.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
+  await assertPhoneWorkspaceHeader();
+  assert.equal(await page.locator(".hb-top").innerText(), phoneHomeHeader);
+  await page.goto(origin);
+  await page.getByRole("textbox", { name: "Message" }).waitFor();
   const phoneHeader = await page.locator(".hb-room .room-head").evaluate(header => {
     const pill = header.querySelector(".tag.brand"), subtitle = header.querySelector(".meta");
     const pillStyle = getComputedStyle(pill);
@@ -535,6 +558,51 @@ try {
   await briefing.getByRole("button", { name: "Close catch-up" }).click();
   assert.equal(await briefing.count(), 0);
   assert.equal(await button("Catch me up").evaluate(el => el === document.activeElement), true);
+
+  await button("Try an example").click();
+  await button("Send").click();
+  await page.getByRole("article", { name: "Live job", exact: true }).nth(1).getByRole("status").getByText("Ready to read", { exact: true }).waitFor();
+  await page.goto(origin + "/inbox");
+  const groupedBrief = page.locator(".hb-delivery").filter({ has: page.locator("strong", { hasText: /^Workshop brief( · \d+ versions)?$/ }) });
+  await groupedBrief.getByText("Workshop brief · 2 versions", { exact: true }).waitFor();
+  assert.equal(await groupedBrief.count(), 1);
+  assert.equal(await groupedBrief.locator(".hb-dot").count(), 1);
+  await groupedBrief.click();
+  // Opening the latest version reads the earlier one it replaces.
+  await groupedBrief.locator(".hb-dot").waitFor({ state: "detached" });
+  const versions = page.locator(".hb-delivery-versions");
+  await versions.getByText("All 2 versions", { exact: true }).click();
+  assert.equal(await versions.getByRole("link").count(), 2);
+  await versions.getByRole("link").last().click();
+  await page.getByRole("region", { name: "Delivery", exact: true }).getByRole("heading", { name: "Workshop brief", exact: true }).waitFor();
+  // Archiving any version archives the group, so an older one doesn't reappear in its place.
+  // A failed update leaves the whole group as it was, with Archive still offered.
+  await page.route("**/v1/hearth/deliveries/**", route => route.fulfill({ status: 503, json: { error: "Inbox is busy" } }));
+  await button("Archive").click();
+  await page.getByText("Inbox is busy").first().waitFor();
+  await page.unroute("**/v1/hearth/deliveries/**");
+  assert.equal(await button("Archive").isEnabled(), true, "a failed archive took away the Archive retry");
+  // One request archives the group; the controls wait for it.
+  const groupWrites = [];
+  await page.route("**/v1/hearth/deliveries/**", async route => { groupWrites.push(route.request().postDataJSON()); await new Promise(resolve => setTimeout(resolve, 400)); await route.continue(); });
+  await button("Archive").click();
+  assert.equal(await button("Archive").isDisabled(), true, "Archive stayed enabled while the group was updating");
+  await page.getByRole("status").filter({ hasText: "Delivery archived." }).waitFor();
+  await page.unroute("**/v1/hearth/deliveries/**");
+  assert.equal(groupWrites.length, 1);
+  assert.equal(groupWrites[0].versions.length, 1);
+  await page.goto(origin + "/inbox");
+  await page.locator(".hb-delivery").first().waitFor();
+  assert.equal(await groupedBrief.count(), 0);
+  await page.goto(origin + "/inbox?filter=archived");
+  await groupedBrief.getByText("Workshop brief · 2 versions", { exact: true }).waitFor();
+  await groupedBrief.click();
+  await button("Restore to Inbox").click();
+  await page.getByRole("status").filter({ hasText: "Restored to your Inbox." }).waitFor();
+  await page.goto(origin + "/inbox");
+  await groupedBrief.getByText("Workshop brief · 2 versions", { exact: true }).waitFor();
+  assert.equal(await groupedBrief.count(), 1);
+  await page.goto(origin);
 
   // Switch the roster returned by the preview into two workshops to exercise
   // resetting an open briefing when the active workshop changes.
@@ -874,13 +942,14 @@ try {
   await page.route("**/v1/task-approvals/stop-task", route => route.fulfill({ json: { record: { ...activeTask, revision: "9" } } }));
   await page.route("**/v1/task-approvals/stop-task/cancel", route => route.fulfill({ json: { record: { ...activeTask, revision: "10", state: "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN" } } }));
   await page.reload();
-  await job.getByText("Verify the draft", { exact: true }).waitFor();
-  await job.getByText("Job details", { exact: true }).click();
+  const stoppedJob = job.filter({ hasText: "Verify the draft" });
+  await stoppedJob.getByText("Verify the draft", { exact: true }).waitFor();
+  await stoppedJob.getByText("Job details", { exact: true }).click();
   const cancellation = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/stop-task/cancel"));
-  await job.getByRole("button", { name: "Stop step: Verify the draft", exact: true }).click();
+  await stoppedJob.getByRole("button", { name: "Stop step: Verify the draft", exact: true }).click();
   assert.equal((await cancellation).postDataJSON().revision, "9");
-  await job.getByRole("status").getByText("Outcome uncertain", { exact: true }).waitFor();
-  await job.getByRole("link", { name: "Review uncertain outcome · Fern" }).waitFor();
+  await stoppedJob.getByRole("status").getByText("Outcome uncertain", { exact: true }).waitFor();
+  await stoppedJob.getByRole("link", { name: "Review uncertain outcome · Fern" }).waitFor();
   assert.deepEqual(errors, []);
   assert.deepEqual(cspViolations, []);
   console.log("Hob workspace: starter catalog, schedule receipts, daily brief, live job cards, teach once, chat, catch-up, approvals, files, sharing and recurring work passed.");

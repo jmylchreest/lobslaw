@@ -138,23 +138,39 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, owner string) {
 	s.postCollection(w, r, owner, path)
 }
 
+// maxDeliveryVersions bounds one group update at the Inbox's own capacity.
+const maxDeliveryVersions = maxDeliveries
+
 func (s *Service) updateRecord(w http.ResponseWriter, r *http.Request, owner, kind, id string) error {
 	ctx := r.Context()
 	var err error
 	switch kind {
 	case "deliveries":
-		var in struct{ Read, Archived *bool }
-		if err = decode(w, r, &in); err == nil {
+		var in struct {
+			Read, Archived *bool
+			// Versions are the group's other deliveries, updated in the same edit so a group never splits.
+			Versions []string
+		}
+		if err = decode(w, r, &in); err == nil && len(in.Versions) > maxDeliveryVersions {
+			err = errors.New("too many versions")
+		}
+		if err == nil {
 			err = s.edit(owner, func(w *workspace) error {
-				d := w.Deliveries[id]
-				if d == nil {
-					return errNotFound
+				targets := make([]*Delivery, 0, 1+len(in.Versions))
+				for _, id := range append([]string{id}, in.Versions...) {
+					d := w.Deliveries[id]
+					if d == nil {
+						return errNotFound
+					}
+					targets = append(targets, d)
 				}
-				if in.Read != nil {
-					d.Read = *in.Read
-				}
-				if in.Archived != nil {
-					d.Archived = *in.Archived
+				for _, d := range targets {
+					if in.Read != nil {
+						d.Read = *in.Read
+					}
+					if in.Archived != nil {
+						d.Archived = *in.Archived
+					}
 				}
 				return nil
 			})
