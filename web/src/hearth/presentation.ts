@@ -51,3 +51,9 @@ export function hobStatus(bot: Bot, state: Snapshot | undefined, approvals: Task
   if (sessions[bot.id]?.busy || state?.jobs?.some(j => j.bot === bot.id && isActiveJob(j)) || work.some(i => i.recipient === bot.id && i.status === "claimed")) return "Working";
   return "Available";
 }
+
+/** The update for a delivery and its other versions; a single delivery keeps the original request shape. */
+export function deliveryUpdate(versions: readonly Delivery[], value: { read?: boolean; archived?: boolean }) {
+  const [first, ...rest] = versions;
+  return first && { id: first.id, body: rest.length ? { ...value, versions: rest.map(d => d.id) } : value };
+}

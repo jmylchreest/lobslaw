@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { groupDeliveries } from "./presentation";
+import { deliveryUpdate, groupDeliveries } from "./presentation";
 import { recentInbox } from "./DailyBrief";
 import type { Delivery, Snapshot } from "./model";
 
@@ -47,4 +47,11 @@ it("uses the same groups in the brief, with older versions retained and archived
   ] } as unknown as Snapshot;
   expect(recentInbox(state, "ours", now).deliveries)
     .toEqual([{ latest, versions: [latest, older], label: "Workshop brief · 2 versions" }]);
+});
+
+it("sends versions only for a real group, so single updates keep the original request shape", () => {
+  expect(deliveryUpdate([delivery("one", "2026-12-06T10:00:00Z")], { read: true })).toEqual({ id: "one", body: { read: true } });
+  expect(deliveryUpdate([delivery("new", "2026-12-06T11:00:00Z"), delivery("old", "2026-12-06T10:00:00Z")], { archived: true }))
+    .toEqual({ id: "new", body: { archived: true, versions: ["old"] } });
+  expect(deliveryUpdate([], { read: true })).toBeUndefined();
 });
