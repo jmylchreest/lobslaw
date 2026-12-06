@@ -1,4 +1,4 @@
-import { createContext, useCallback, use, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, use, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
 import { Markdown } from "../components/Markdown";
@@ -308,6 +308,8 @@ function Inbox(){
   // Read and archive apply to every version, so the group never splits.
   const shown=selectedGroup?.versions??(selected?[selected]:[]);
   const groupRead=shown.every(d=>d.read);
+  // One group update at a time; a second click mid-update could split the group.
+  const [updating,startUpdate]=useTransition();
   const updateGroup=async(key:"read"|"archived",value:boolean)=>{for(const d of shown)if(d[key]!==value&&!await act(d,{[key]:value}))return false;return true};
   const archive=async () => {
     if(!selected||!await updateGroup("archived",!selected.archived))return;
@@ -351,8 +353,8 @@ function Inbox(){
           <Link className="hb-mobile-return" aria-label="Back to Inbox" to={`/inbox${filter!=="all"?`?filter=${filter}`:""}`}><Icon name="back" size={16}/> Inbox</Link>
           <span className="hb-reader-status">{artifact?"Saved to your artifacts":selected.kind==="update"?"Agent update":"Job activity"}</span>
           <span className="hb-reader-status-mobile">{artifact&&<>Saved <Icon name="check" size={14}/></>}</span>
-          <button type="button" className="hb-icon-btn" aria-label={groupRead?"Mark unread":"Mark read"} title={groupRead?"Mark unread":"Mark read"} onClick={()=>void updateGroup("read",!groupRead)}><Icon name="mail"/></button>
-          <button type="button" className="hb-icon-btn" aria-label={selected.archived?"Restore to Inbox":"Archive"} title={selected.archived?"Restore to Inbox":"Archive"} onClick={()=>void archive()}><Icon name={selected.archived?"restore":"archive"}/></button>
+          <button type="button" className="hb-icon-btn" aria-label={groupRead?"Mark unread":"Mark read"} title={groupRead?"Mark unread":"Mark read"} disabled={updating} onClick={()=>startUpdate(async()=>{await updateGroup("read",!groupRead)})}><Icon name="mail"/></button>
+          <button type="button" className="hb-icon-btn" aria-label={selected.archived?"Restore to Inbox":"Archive"} title={selected.archived?"Restore to Inbox":"Archive"} disabled={updating} onClick={()=>startUpdate(archive)}><Icon name={selected.archived?"restore":"archive"}/></button>
         </div>
         <article className="hb-paper">
           <h2>{selected.title}</h2>
