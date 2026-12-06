@@ -219,7 +219,7 @@ export function Hearth() {
               <b><Icon name="pulse" size={16} /> {pulse.label}</b>
               <p>{pulse.time}</p>
               {state?.prefs.checksPaused && <p>Automatic source checks paused.</p>}
-              <Link to="/settings/delivery">Delivery &amp; quiet hours →</Link>
+              <Link to="/settings/delivery">Settings →</Link>
             </div>
           </aside>
           <main id="hearth-main" tabIndex={-1}>

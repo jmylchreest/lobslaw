@@ -494,9 +494,17 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
   background: var(--s1); border: 1px solid var(--edge); border-left: 2px solid var(--bad);
   border-radius: var(--r); padding: 13px 16px; box-shadow: var(--lift);
 }
-.err b { display: block; font-size: var(--text-small); font-weight: 650; color: var(--bad); margin-bottom: 5px; }
-.err p { font-family: var(--mono); font-size: 12.5px; line-height: 1.6; color: var(--hi); word-break: break-word; }
-.err .hint { margin-top: 8px; font-family: var(--sans); font-size: 13px; color: var(--mid); }
+.err p { font-family: inherit; font-size: inherit; line-height: 1.6; color: var(--hi); overflow-wrap: anywhere; }
+.err .err-detail { margin-top: 6px; font-size: var(--text-small); color: var(--mid); white-space: pre-wrap; }
+
+.switch { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 52px; min-height: 44px; padding: 4px; border: 0; background: transparent; cursor: pointer; }
+.switch > span { width: 44px; height: 24px; border-radius: 24px; background: var(--mid); padding: 3px; }
+.switch > span::before { content: ""; display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--s1); }
+.switch[aria-checked=true] > span { background: var(--brand); }
+.switch[aria-checked=true] > span::before { transform: translateX(20px); }
+.switch:hover > span { outline: 1px solid var(--hi); }
+.switch:disabled { cursor: wait; }
+.switch-row { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-small); color: var(--mid); }
 
 .spin {
   width: 22px; height: 22px; border-radius: 99px; margin: 64px auto;
@@ -557,28 +565,14 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
   min-height: 56px;
   padding-left: calc(12px + 0.28em);
 }
-.login-help { margin-top: -8px; font-size: 12.5px; color: var(--mid); }
-.login-help summary { width: fit-content; cursor: pointer; padding: 4px 0; transition: color 140ms; }
-.login-help summary:hover, .login-help[open] summary { color: var(--brand-hi); }
-.login-help .hint { margin-top: 8px; color: var(--mid); font-size: 12px; line-height: 1.7; animation: content-in 180ms var(--ease-out); }
+.login-help { margin-top: -8px; font-size: var(--text-small); color: var(--mid); }
+.login-help ol { padding-left: 20px; margin-bottom: 8px; }
+.login-help a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; }
 .login-help code { font-family: var(--mono); font-size: var(--text-small); overflow-wrap: anywhere; }
 .login-alternative { border-top: 1px solid var(--edge); padding-top: 16px; }
 .login-token { margin-top: 12px; animation: content-in 180ms var(--ease-out); }
 .login-token .ta { font-family: var(--mono); }
 .login-error { animation: content-in 180ms var(--ease-out); }
-.login-error .empty { padding: 16px 0; }
-.login-cmd {
-  margin: 8px 0;
-  padding: 10px 12px;
-  background: var(--s2);
-  border-radius: var(--r-sm);
-  font-family: var(--mono);
-  font-size: 12.5px;
-  color: var(--hi);
-  overflow-x: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
 @media (max-width: 860px) {
   html, body { overflow: hidden; overscroll-behavior: none; }
   #root {
@@ -591,9 +585,6 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
   .keyboard-open .composer { padding-bottom: 10px; }
   .login-card { padding: 26px 22px; gap: 22px; }
   .login-code { font-size: 20px; }
-  .login-help summary { min-height: 44px; display: flex; align-items: center; gap: 8px; }
-  .login-help summary::before { content: "+"; }
-  .login-help[open] summary::before { content: "−"; }
 }
 
 /* ---------- sidebar footer ---------- */
