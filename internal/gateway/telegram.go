@@ -824,11 +824,16 @@ func (h *TelegramHandler) sendNoticedReply(ctx context.Context, chatID int64, pl
 // {"inline_keyboard": [[{text, callback_data}, ...]]}. Callback
 // data is prefixed "prompt:approve:<id>" / "prompt:deny:<id>" so
 // the handler can parse the verb + id without a separate mapping.
-func (h *TelegramHandler) sendConfirmationKeyboard(chatID int64, req turn.Request, resp *turn.Response, session SessionRef) {
-	ttl := h.cfg.ConfirmationTTL
-	if ttl <= 0 {
-		ttl = DefaultPromptTTL
+// promptTTL is how long a Telegram button stays usable.
+func (h *TelegramHandler) promptTTL() time.Duration {
+	if h.cfg.ConfirmationTTL > 0 {
+		return h.cfg.ConfirmationTTL
 	}
+	return DefaultPromptTTL
+}
+
+func (h *TelegramHandler) sendConfirmationKeyboard(chatID int64, req turn.Request, resp *turn.Response, session SessionRef) {
+	ttl := h.promptTTL()
 	// The paused turn rides on the prompt itself. It used to live in a
 	// Go map on this handler, which is why an approval after a restart
 	// could only tell the user to send it again, and why a tap that

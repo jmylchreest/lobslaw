@@ -36,6 +36,10 @@ func (f *telegramTaskAPI) ListTaskApproval(_ context.Context, q *pb.ListTaskAppr
 
 func (f *telegramTaskAPI) GetTaskApproval(_ context.Context, q *pb.GetTaskApprovalRequest) (*pb.GetTaskApprovalResponse, error) {
 	f.get = q
+	// Like the store, never show one owner another's task.
+	if q.Owner != f.task.Owner {
+		return nil, status.Error(codes.NotFound, "task not found")
+	}
 	return &pb.GetTaskApprovalResponse{Record: f.task}, nil
 }
 
@@ -66,7 +70,7 @@ func taskTelegram(t *testing.T) (*TelegramHandler, *telegramTaskAPI, *[]telegram
 			messages = append(messages, msg)
 		}
 		if strings.HasSuffix(r.URL.Path, "/sendDocument") {
-			messages = append(messages, telegramTaskMessage{Text: "[document]"})
+			messages = append(messages, telegramTaskMessage{Text: "[document] " + r.FormValue("caption")})
 		}
 		writeJSON(w, map[string]any{"ok": true})
 	}))
@@ -78,7 +82,7 @@ func taskTelegram(t *testing.T) (*TelegramHandler, *telegramTaskAPI, *[]telegram
 
 func taskButton(t *testing.T, h *TelegramHandler, messages *[]telegramTaskMessage, verb string) *tgCallbackQuery {
 	t.Helper()
-	if err := h.listTasks(t.Context(), 1, "alice", ""); err != nil {
+	if _, err := h.listTasks(t.Context(), 1, "alice", ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, msg := range *messages {
@@ -141,7 +145,6 @@ func TestTelegramTaskCallbackGuards(t *testing.T) {
 	}{
 		{name: "non-owner", want: "not for you"},
 		{name: "group-non-owner", want: "not for you"},
-		{name: "target-owner", want: "not addressed to you"},
 		{name: "current-owner", want: "not addressed to you"},
 		{name: "stale-revision", want: "stale"},
 		{name: "expired", want: "expired"},
@@ -162,11 +165,6 @@ func TestTelegramTaskCallbackGuards(t *testing.T) {
 				case "group-non-owner":
 					q.From.ID = 2
 					q.Message.Chat = tgChat{ID: -100, Type: "supergroup"}
-				case "target-owner":
-					registry := h.cfg.Prompts.(*PromptRegistry)
-					registry.mu.Lock()
-					registry.prompts[id].Resource = `{"id":"waiting-task","owner":"user:bob","revision":7}`
-					registry.mu.Unlock()
 				case "current-owner":
 					fake.task.Owner = "user:bob"
 				case "stale-revision":
@@ -259,7 +257,7 @@ func TestTelegramTaskPromptExpires(t *testing.T) {
 func TestTelegramTaskCommandIsPrivateAndBounded(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		h, fake, messages := taskTelegram(t)
+		h, fake, _ := taskTelegram(t)
 		h.commands = NewCommandSet(fakeAuthz{allow: true}, discardLogger())
 		h.registerTaskCommand()
 		req := CommandRequest{Name: "tasks", Claims: &types.Claims{UserID: "alice"}, Session: SessionRef{ChannelID: "1"}, Shared: true}
@@ -267,9 +265,9 @@ func TestTelegramTaskCommandIsPrivateAndBounded(t *testing.T) {
 			t.Fatalf("group exposed tasks: %s", got)
 		}
 		req.Shared, req.Args = false, "previous-task"
-		h.commands.Dispatch(t.Context(), req)
-		if fake.list == nil || fake.list.Owner != "user:alice" || fake.list.AfterId != "previous-task" || fake.list.Limit != telegramTaskPageSize || !taskMessagesContain(*messages, "/tasks next-task") {
-			t.Fatalf("pagination: list=%v messages=%+v", fake.list, *messages)
+		got := h.commands.Dispatch(t.Context(), req)
+		if fake.list == nil || fake.list.Owner != "user:alice" || fake.list.AfterId != "previous-task" || fake.list.Limit != telegramTaskPageSize || !strings.Contains(got, "/tasks next-task") {
+			t.Fatalf("pagination: list=%v reply=%q", fake.list, got)
 		}
 	})
 }
@@ -278,10 +276,10 @@ func TestTelegramTaskLongDetailsArriveBeforeButtons(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h, _, messages := taskTelegram(t)
-		long := strings.Repeat("x", learnedInlineBytes)
+		long := strings.Repeat("x", reviewInlineBytes)
 		h.cfg.TaskApprovals.(*telegramTaskAPI).task.Operation.Summary = long
 		taskButton(t, h, messages, "approve")
-		if len(*messages) < 2 || (*messages)[0].Text != "[document]" || taskMessagesContain(*messages, long) {
+		if len(*messages) < 2 || (*messages)[0].Text != "[document] Complete task details." || taskMessagesContain(*messages, long) {
 			t.Fatalf("long details were not sent as a document before the buttons: %d messages", len(*messages))
 		}
 	})

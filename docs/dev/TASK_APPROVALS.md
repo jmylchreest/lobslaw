@@ -10,7 +10,7 @@ The team registry's delegated and inbox runners use this mechanism. Their
 queue linkage and specialist context rules are described below. Console task
 decisions use the same owner-facing API rather than conversation prompt grants.
 
-Telegram `/tasks` uses the existing prompt registry with an owner and revision in each review resource, checks the tapper and expiry, and calls the same owner-facing decision API with once or deny.
+Telegram `/tasks` uses the existing prompt registry: each button is raised for its owner and pinned to the task revision, and a tap calls the same owner-facing decision API with once or deny.
 Budget pauses offer only denial in Telegram; extensions require the console or REST API.
 
 Telegram and Slack conversation continuations queue through their conversation's

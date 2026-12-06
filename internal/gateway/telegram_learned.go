@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,9 +15,8 @@ import (
 )
 
 const (
-	learnedReviewTTL   = 30 * time.Minute
-	learnedPageSize    = 8
-	learnedInlineBytes = 3000
+	learnedReviewTTL = 30 * time.Minute
+	learnedPageSize  = 8
 )
 
 type learnedTarget struct {
@@ -96,14 +94,8 @@ func (h *TelegramHandler) showLearned(ctx context.Context, chatID int64, claims 
 	if err != nil {
 		return err
 	}
-	text := renderLearnedReview(r)
 	// Do not offer approval if delivery of the complete content failed.
-	if len(text) <= learnedInlineBytes {
-		err = h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text})
-	} else {
-		err = h.sendLearnedDocument(ctx, chatID, text)
-	}
-	if err != nil {
+	if err := h.sendReviewText(ctx, chatID, renderLearnedReview(r), "Complete skill review, including instructions and bundled files.", "skill-review.txt"); err != nil {
 		return err
 	}
 	target, _ := json.Marshal(learnedTarget{ID: r.ID, Revision: r.Revision, Digest: r.Digest, UserID: claims.UserID})
@@ -120,18 +112,8 @@ func (h *TelegramHandler) handleLearnedCallback(ctx context.Context, q *tgCallba
 	if h.cfg.Learned == nil || h.cfg.Prompts == nil || q.From == nil || q.Message == nil {
 		return
 	}
-	if isSharedChat(q.Message.Chat) || q.Message.Chat.ID != q.From.ID {
-		h.answerCallback(q, "Review skills in a private chat with the bot.")
-		return
-	}
-	scope, ok := h.resolveScope(q.From)
+	claims, ok := h.reviewerClaims(ctx, q, "learned", "skills")
 	if !ok {
-		return
-	}
-	claims := &types.Claims{UserID: h.principalFor(ctx, q.From), Scope: scope}
-	claims.Roles = h.rolesFor(claims.UserID)
-	if h.cfg.CommandAuthorizer == nil || !h.cfg.CommandAuthorizer.AllowsCommand(ctx, claims, "learned") {
-		h.answerCallback(q, "You are not authorised to review skills.")
 		return
 	}
 	parts := strings.SplitN(q.Data, ":", 3)
@@ -155,18 +137,9 @@ func (h *TelegramHandler) handleLearnedCallback(ctx context.Context, q *tgCallba
 }
 
 func (h *TelegramHandler) decideLearnedCallback(ctx context.Context, q *tgCallbackQuery, claims *types.Claims, verb, id string) error {
-	p, err := h.cfg.Prompts.Get(id)
+	p, err := h.pendingReview(id, q.Message.Chat.ID, claims.UserID)
 	if err != nil {
 		return err
-	}
-	if p.Channel != "telegram" || p.ChannelID != strconv.FormatInt(q.Message.Chat.ID, 10) || p.RaisedFor != claims.UserID {
-		return fmt.Errorf("this review was not addressed to you")
-	}
-	if p.Decision != PromptPending {
-		return fmt.Errorf("this review has already been closed")
-	}
-	if !time.Now().Before(p.ExpiresAt) {
-		return ErrPromptExpired
 	}
 	var target learnedTarget
 	if err := json.Unmarshal([]byte(p.Resource), &target); err != nil {
@@ -235,26 +208,4 @@ func (h *TelegramHandler) botRequest(ctx context.Context, method, contentType st
 		return fmt.Errorf("telegram did not accept the review message")
 	}
 	return nil
-}
-
-func (h *TelegramHandler) sendLearnedDocument(ctx context.Context, chatID int64, text string) error {
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	if err := writer.WriteField("chat_id", strconv.FormatInt(chatID, 10)); err != nil {
-		return err
-	}
-	if err := writer.WriteField("caption", "Complete skill review, including instructions and bundled files."); err != nil {
-		return err
-	}
-	part, err := writer.CreateFormFile("document", "skill-review.txt")
-	if err != nil {
-		return err
-	}
-	if _, err := io.WriteString(part, text); err != nil {
-		return err
-	}
-	if err := writer.Close(); err != nil {
-		return err
-	}
-	return h.botRequest(ctx, "sendDocument", writer.FormDataContentType(), &body)
 }

@@ -5,10 +5,8 @@ import (
 )
 
 const (
-	taskReviewAction                     = "task:review"
-	telegramTaskPageSize           int32 = 8
-	DefaultTelegramEditWindow            = 15 * time.Minute
-	continuationLeaseRetryInterval       = time.Second
+	DefaultTelegramEditWindow      = 15 * time.Minute
+	continuationLeaseRetryInterval = time.Second
 	// DefaultPromptTTL bounds unanswered confirmations across all channels.
 	DefaultPromptTTL            time.Duration = 5 * time.Minute
 	promptIDBytes               int           = 16
