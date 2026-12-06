@@ -575,6 +575,20 @@ try {
   assert.equal(await versions.getByRole("link").count(), 2);
   await versions.getByRole("link").last().click();
   await page.getByRole("region", { name: "Delivery", exact: true }).getByRole("heading", { name: "Workshop brief", exact: true }).waitFor();
+  // Archiving any version archives the group, so an older one doesn't reappear in its place.
+  await button("Archive").click();
+  await page.getByRole("status").filter({ hasText: "Delivery archived." }).waitFor();
+  await page.goto(origin + "/inbox");
+  await page.locator(".hb-delivery").first().waitFor();
+  assert.equal(await groupedBrief.count(), 0);
+  await page.goto(origin + "/inbox?filter=archived");
+  await groupedBrief.getByText("Workshop brief · 2 versions", { exact: true }).waitFor();
+  await groupedBrief.click();
+  await button("Restore to Inbox").click();
+  await page.getByRole("status").filter({ hasText: "Restored to your Inbox." }).waitFor();
+  await page.goto(origin + "/inbox");
+  await groupedBrief.getByText("Workshop brief · 2 versions", { exact: true }).waitFor();
+  assert.equal(await groupedBrief.count(), 1);
   await page.goto(origin);
 
   // Switch the roster returned by the preview into two workshops to exercise

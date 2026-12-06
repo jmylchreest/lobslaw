@@ -294,7 +294,7 @@ function Inbox(){
   // Group before filtering, so a group looks the same on every tab.
   const items=groupDeliveries(entries.filter(d=>filter==="archived"?d.archived:!d.archived)).filter(group=>filter!=="unread"||group.versions.some(d=>!d.read));
   const selected=deliveryId?entries.find(d=>d.id===deliveryId):filter==="needs"?undefined:items[0]?.latest;
-  const selectedGroup=selected?groupDeliveries(entries).find(group=>group.versions.some(d=>d.id===selected.id)):undefined;
+  const selectedGroup=selected?groupDeliveries(entries.filter(d=>d.archived===selected.archived)).find(group=>group.versions.some(d=>d.id===selected.id)):undefined;
   const act=async(d:Delivery,value:object)=>{try{await mutate(`deliveries/${d.id}`,value);return true}catch(e){setMessage((e as Error).message);return false}};
   // Reading the latest version reads the ones it replaces.
   const open=(d:Delivery,versions:Delivery[]=[d])=>{navigate(`/inbox/${d.id}${filter!=="all"?`?filter=${filter}`:""}`);for(const version of versions)if(!version.read)void act(version,{read:true})};
@@ -306,8 +306,11 @@ function Inbox(){
   const pulse=pulseStatus(state);
   useEffect(()=>{if(deliveryId){if(matchMedia("(max-width: 660px)").matches)window.scrollTo(0,0);reader.current?.focus({preventScroll:true})}},[deliveryId]);
   const archive=async () => {
-    if(!selected||!await act(selected,{archived:!selected.archived}))return;
-    if(!selected.archived){chooseFilter(filter);setMessage("Delivery archived. Saved artifacts are still in All artifacts.")}
+    // Archive or restore the whole group, so an older version doesn't take its place.
+    if(!selected)return;
+    for(const d of selectedGroup?.versions??[selected])if(!await act(d,{archived:!d.archived}))return;
+    if(selected.archived)setMessage("Restored to your Inbox.");
+    else{chooseFilter(filter);setMessage("Delivery archived. Saved artifacts are still in All artifacts.")}
   };
   return <div className={`hb-inbox ${deliveryId?"selected":""}`}>
     <section className="hb-inbox-list" aria-label="Inbox">
