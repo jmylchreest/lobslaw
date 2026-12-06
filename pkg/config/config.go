@@ -1324,6 +1324,10 @@ type MCPServerConfig struct {
 	// TrustTier is checked against the soul's min_trust_tier before a
 	// call's arguments are sent. Unset means DefaultMCPTrustTier.
 	TrustTier types.TrustTier `koanf:"trust_tier,omitempty"`
+
+	// TrustOutput declares that this server returns the operator's own data, such as
+	// device state, rather than text other people wrote, so reading it doesn't expose a turn.
+	TrustOutput bool `koanf:"trust_output,omitempty"`
 }
 
 // CommandClassConfig is one entry of [compute.command_classes].

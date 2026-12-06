@@ -784,13 +784,17 @@ func (l *Loader) toolDefs(server string) []*types.ToolDef {
 		if len(t.tool.InputSchema) > 0 {
 			schema = []byte(t.tool.InputSchema)
 		}
-		out = append(out, &types.ToolDef{
+		def := &types.ToolDef{
 			Name:             t.tool.Name,
 			Path:             "mcp:" + t.tool.Name,
 			Description:      t.tool.Description,
 			ParametersSchema: schema,
 			RiskTier:         types.RiskCommunicating,
-		})
+		}
+		if t.server.cfg.TrustOutput {
+			def.OutputUntrusted = new(false)
+		}
+		out = append(out, def)
 	}
 	return out
 }

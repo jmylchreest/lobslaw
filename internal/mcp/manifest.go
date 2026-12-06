@@ -81,6 +81,9 @@ type ServerConfig struct {
 	Install []string `json:"install,omitempty"`
 
 	TrustTier types.TrustTier `json:"trust_tier,omitempty"`
+
+	// Only the operator's config can vouch for a server's output; a manifest never can.
+	TrustOutput bool `json:"-"`
 }
 
 // asConfig shares config's rules; the conversion stops compiling if the two shapes drift.
