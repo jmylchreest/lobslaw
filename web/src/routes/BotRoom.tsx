@@ -48,6 +48,7 @@ type RoomPortrait = (id: string, size: number, state?: "working" | "waiting") =>
 export interface ConversationPresentation {
   portrait: RoomPortrait;
   publications: { id: string; at: number; node: ReactNode; turn?: string }[];
+  role?: string;
   example?: string;
   main?: boolean;
   demo?: boolean;
@@ -265,10 +266,11 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
         <div className="grow">
           <div className="room-nm">
             {presentation ? <h1>{name}</h1> : name}
-            {bot.is_coordinator && <span className="tag brand">{presentation ? "Chief of staff" : "coordinator"}</span>}
+            {bot.is_coordinator && <span className="tag brand">{presentation ? presentation.role : "coordinator"}</span>}
             {!bot.enabled && <span className="tag warn">disabled</span>}
           </div>
-          <div className="meta">{presentation?.demo ? "Scripted preview · no model connected" : bot.description || `bot:${bot.id}`}</div>
+          {/* The coordinator's role already shows as its tag. */}
+          {(presentation?.demo || !(bot.is_coordinator && presentation?.role === bot.description)) && <div className="meta">{presentation?.demo ? "Scripted preview · no model connected" : bot.description || `bot:${bot.id}`}</div>}
         </div>
         <div className="room-actions">
           {presentation?.briefing && <button ref={briefingButton} type="button" className="btn ghost sm hb-catch-up-toggle" aria-expanded={briefingOpen && !settings} aria-controls={briefingOpen ? briefingId : undefined} onClick={() => {

@@ -1,7 +1,8 @@
 import { useActionState, useEffect, useRef, useState, type FormEvent } from "react";
 import { SubmitButton, useAsyncAction } from "../components/ui";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { botName, Button, Files, Portrait, useDesk } from "./Hearth";
+import { Button, Files, Portrait, useDesk } from "./Hearth";
+import { botName } from "./presentation";
 import { date, hearthApi, labels, reportChatPath, type Artifact } from "./model";
 import { Icon } from "./Icon";
 import { ReportReading, readReportSections } from "./ReportReading";

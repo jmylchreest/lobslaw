@@ -11,8 +11,7 @@ const flowMessages = {
 
 export function GitHubPanel({ demo }: { demo: boolean }) {
   if (demo) return <section className="hb-card stack" aria-label="GitHub connection">
-    <h3>GitHub</h3><p>Not connected</p><p>Connect your own GitHub account in a live workshop.</p>
-    <button type="button" className="hb-btn" disabled>Connect GitHub</button>
+    <h3>GitHub</h3><p>Not connected</p><p>Available in a live workshop</p>
   </section>;
   return <GitHubConnection/>;
 }

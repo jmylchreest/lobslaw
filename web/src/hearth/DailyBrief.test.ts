@@ -39,11 +39,11 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 function renderBrief(state = { prefs: { timezone: "UTC" }, jobs: [], deliveries: [] } as unknown as Snapshot, user = "alice", team = "ours", approvals: TaskApproval[] = [], prompts: { bot: string; reason: string }[] = []) {
-  const bots = [{ id: "bracken" }] as Bot[];
+  const bots = [{ id: "bracken", display_name: "Bracken" }] as Bot[];
   const sessions = Object.fromEntries(prompts.map(prompt => [prompt.bot, { ask: prompt }]));
   const inbox = inboxSummary(state, team, bots, approvals, sessions);
-  const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(DailyBrief, { state, user, team, inbox, approvals: inbox.requests, prompts, onDismiss: () => {} })));
-  return { html, summary: html.match(/<summary>(.*?)<\/summary>/s)![1], open: /<details[^>]* open=""/.test(html), inbox };
+  const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(DailyBrief, { state, bots, user, team, inbox, approvals: inbox.requests, prompts, onDismiss: () => {} })));
+  return { html, summary: html.match(/<summary[^>]*>(.*?)<\/summary>/s)![1], open: /<details[^>]* open=""/.test(html), inbox };
 }
 
 it("shows the brief once per day and remembers opening separately from dismissal", () => {
@@ -85,7 +85,7 @@ it.each([
   [0, 0, ""],
 ] as const)("separates %i decisions from %i recent deliveries and omits zero parts", (needs, delivered, wording) => {
   const state = { prefs: { timezone: "UTC" }, jobs: needs ? [{ id: "job", team: "ours", state: "waiting", task: "linked" }] : [], deliveries: [
-    ...Array.from({ length: delivered }, (_, i) => ({ id: String(i), team: "ours", date: new Date().toISOString() })),
+    ...Array.from({ length: delivered }, (_, i) => ({ id: String(i), title: `Report ${i}`, bot: "bracken", team: "ours", date: new Date().toISOString() })),
     { id: "old", team: "ours", date: "2026-12-04T12:00:00Z" },
     { id: "future", team: "ours", date: "2026-12-08T12:00:00Z" },
     { id: "archived", team: "ours", date: new Date().toISOString(), archived: true },
@@ -147,4 +147,20 @@ it("treats a genuinely missing agenda endpoint as a refresh failure", () => {
   calendar.error = new ApiError(404, "not found");
   try { expect(brief()).toContain("Calendar couldn’t be refreshed."); }
   finally { calendar.error = null; }
+});
+
+
+it("names the brief controls accurately and groups deliveries beside the shared answer action", () => {
+  const state = { prefs: { timezone: "UTC" }, jobs: [{ id: "question", bot: "bracken", team: "ours", state: "waiting", title: "Check the source" }], deliveries: [
+    { id: "first", title: "Workshop brief", bot: "bracken", team: "ours", date: "2026-12-06T10:00:00Z" },
+    { id: "second", title: "Workshop brief", bot: "bracken", team: "ours", date: "2026-12-06T11:00:00Z" },
+  ] } as unknown as Snapshot;
+  const { html, summary } = renderBrief(state);
+  expect(summary).toContain("Hide brief");
+  expect(html).toContain('aria-label="Hide brief until restored in Settings"');
+  expect(html).toContain('title="Hide brief until restored in Settings"');
+  const changes = html.match(/<section aria-label="Workshop Inbox changes">(.*?)<\/section>/s)![1];
+  expect(changes.match(/Workshop brief/g)).toHaveLength(1);
+  expect(changes).toContain("Workshop brief · 2 versions");
+  expect(changes).toMatch(/class="hb-btn primary hb-answer" href="\/jobs\/question"[^>]*>Answer Bracken/);
 });

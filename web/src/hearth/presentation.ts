@@ -1,9 +1,27 @@
 import type { Bot, InboxItem, TaskApproval } from "../api";
-import type { Job, Snapshot } from "./model";
+import type { Delivery, Job, Snapshot } from "./model";
 
 type SessionActivity = { ask?: unknown; busy?: boolean };
 
+export const botName = (bots: Bot[], id: string) => bots.find(bot => bot.id === id)?.display_name || id || "Hob";
+
 export type InboxSummary = ReturnType<typeof inboxSummary>;
+
+export function groupDeliveries(deliveries: readonly Delivery[]) {
+  const groups = new Map<string, Delivery[]>();
+  const newestFirst = [...deliveries].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  for (const delivery of newestFirst) {
+    const key = JSON.stringify([delivery.team, delivery.bot, delivery.title]);
+    const versions = groups.get(key);
+    if (versions) versions.push(delivery);
+    else groups.set(key, [delivery]);
+  }
+  return [...groups.values()].map(versions => ({
+    latest: versions[0],
+    versions,
+    label: versions[0].title + (versions.length > 1 ? ` · ${versions.length} versions` : ""),
+  }));
+}
 
 export const isActiveJob = (job: Pick<Job, "state">) => ["queued", "admitted", "working"].includes(job.state);
 
@@ -17,7 +35,8 @@ export function inboxSummary(state: Snapshot | undefined, team: string | undefin
   const otherApprovals = requests.filter(a => !waiting.some(j => j.task === a.id));
   const prompts = bots.filter(b => sessions[b.id]?.ask);
   return { entries, waiting, requests, otherApprovals, prompts,
-    unread: entries.filter(d => !d.read && !d.archived).length,
+    // Repeated deliveries show as one card, so they count once.
+    unread: groupDeliveries(entries.filter(d => !d.archived)).filter(group => group.versions.some(d => !d.read)).length,
     needsYou: waiting.length + otherApprovals.length + prompts.length };
 }
 

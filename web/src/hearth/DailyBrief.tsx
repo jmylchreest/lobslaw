@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import type { TaskApproval } from "../api";
+import type { Bot, TaskApproval } from "../api";
 import { useLoad } from "../components/ui";
 import { hearthApi, type Snapshot } from "./model";
 import { Icon } from "./Icon";
-import { needsReview, type InboxSummary } from "./presentation";
+import { botName, groupDeliveries, needsReview, type InboxSummary } from "./presentation";
+import { AnswerLink } from "./AnswerLink";
 
 type DailyEvent = { title: string; start: string; allDay: boolean; calendar: string; link?: string };
 type Agenda = { events: DailyEvent[]; complete: boolean; warning?: string; timezone: string };
 type BriefPrompt = { bot: string; reason: string };
+const dismissBriefLabel = "Hide brief until restored in Settings";
 
 function briefStorageKey(user: string, team?: string) {
   return `hob-daily-brief:${JSON.stringify([user, team ?? ""])}`;
@@ -37,10 +39,11 @@ export function useDailyBriefVisibility(user: string, team?: string) {
 
 export function recentInbox(state: Snapshot, team: string | undefined, now: number) {
   const belongs = (record: { team: string }) => !team || record.team === team;
-  const deliveries = (state.deliveries ?? []).filter(delivery => {
-    const at = Date.parse(delivery.date);
-    return belongs(delivery) && !delivery.archived && at <= now && at >= now - 86_400_000;
-  }).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  const deliveries = groupDeliveries((state.deliveries ?? []).filter(delivery => belongs(delivery) && !delivery.archived))
+    .filter(({ latest }) => {
+      const at = Date.parse(latest.date);
+      return at <= now && at >= now - 86_400_000;
+    });
   const waiting = (state.jobs ?? []).filter(job => belongs(job) && needsReview(job));
   return { deliveries, waiting };
 }
@@ -48,9 +51,9 @@ export function recentInbox(state: Snapshot, team: string | undefined, now: numb
 export function inboxDecisions(waiting: ReturnType<typeof recentInbox>["waiting"], approvals: TaskApproval[], prompts: BriefPrompt[]) {
   const linked = new Set(waiting.map(job => job.task));
   return [
-    ...waiting.map(job => ({ id: `job:${job.id}`, title: job.title, to: `/jobs/${encodeURIComponent(job.id)}`, status: job.state === "uncertain" ? "Outcome uncertain" : "Needs you" })),
-    ...approvals.filter(approval => !linked.has(approval.id)).map(approval => ({ id: `approval:${approval.id}`, title: approval.operation?.summary || approval.operation?.action || "Review requested action", to: `/approvals/${encodeURIComponent(approval.id)}`, status: "Needs you" })),
-    ...prompts.map(prompt => ({ id: `prompt:${prompt.bot}`, title: prompt.reason || "A conversation needs your answer", to: `/bots/${encodeURIComponent(prompt.bot)}`, status: "Needs you" })),
+    ...waiting.map(job => ({ id: `job:${job.id}`, title: job.title, to: `/jobs/${encodeURIComponent(job.id)}`, bot: job.state === "waiting" ? job.bot : undefined, status: job.state === "uncertain" ? "Outcome uncertain" : "Needs you" })),
+    ...approvals.filter(approval => !linked.has(approval.id)).map(approval => ({ id: `approval:${approval.id}`, title: approval.operation?.summary || approval.operation?.action || "Review requested action", to: `/approvals/${encodeURIComponent(approval.id)}`, bot: undefined, status: "Needs you" })),
+    ...prompts.map(prompt => ({ id: `prompt:${prompt.bot}`, title: prompt.reason || "A conversation needs your answer", to: `/bots/${encodeURIComponent(prompt.bot)}`, bot: prompt.bot, status: "Needs you" })),
   ];
 }
 
@@ -61,6 +64,7 @@ function agendaDate(now: number, zone: string) {
 
 export function DailyBrief({
   state,
+  bots,
   user,
   team,
   inbox,
@@ -69,6 +73,7 @@ export function DailyBrief({
   onDismiss,
 }: {
   state: Snapshot;
+  bots: Bot[];
   user: string;
   team?: string;
   inbox: InboxSummary;
@@ -93,6 +98,7 @@ export function DailyBrief({
   const disclosureKey = JSON.stringify([storageKey, day]);
   const [disclosure, setDisclosure] = useState(() => ({ key: disclosureKey, open: viewedDay !== day }));
   const open = disclosure.key === disclosureKey ? disclosure.open : viewedDay !== day;
+  const toggleLabel = open ? "Hide brief" : "Show brief";
   const { data, loading, error, reload } = useLoad(
     async () => ({
       day,
@@ -117,8 +123,8 @@ export function DailyBrief({
         type="button"
         className="hb-icon-btn hb-daily-brief-dismiss"
         onClick={onDismiss}
-        aria-label="Dismiss brief"
-        title="Dismiss brief (restore in Settings)"
+        aria-label={dismissBriefLabel}
+        title={dismissBriefLabel}
       >
         ×
       </button>
@@ -127,10 +133,11 @@ export function DailyBrief({
         setDisclosure({ key: disclosureKey, open: expanded });
         if (expanded) setViewedDay(day);
       }}>
-        <summary>
+        <summary title={toggleLabel}>
           <Icon name="book" size={18} />
           <strong>Today’s brief</strong>
           {counts.length > 0 && <small>{counts.join(" · ")}</small>}
+          <span className="hb-brief-toggle">{toggleLabel}</span>
         </summary>
         <div className="hb-daily-brief-grid">
           <section aria-label="Today’s calendar">
@@ -176,7 +183,7 @@ export function DailyBrief({
                 {decisions.slice(0, 3).map((decision) => (
                   <li key={decision.id}>
                     <span>{decision.status} · </span>
-                    <Link to={decision.to}>{decision.title}</Link>
+                    {decision.bot ? <>{decision.title} <AnswerLink to={decision.to} name={botName(bots, decision.bot)}/></> : <Link to={decision.to}>{decision.title}</Link>}
                   </li>
                 ))}
               </ul>
@@ -185,9 +192,9 @@ export function DailyBrief({
               <>
                 <p>Delivered in the last 24 hours</p>
                 <ul>
-                  {deliveries.slice(0, 3).map((item) => (
-                    <li key={item.id}>
-                      <Link to={`/inbox/${encodeURIComponent(item.id)}`}>{item.title}</Link>
+                  {deliveries.slice(0, 3).map(({ latest, label }) => (
+                    <li key={latest.id}>
+                      <Link to={`/inbox/${encodeURIComponent(latest.id)}`}>{label}</Link>
                     </li>
                   ))}
                 </ul>
@@ -206,7 +213,7 @@ export function DailyBrief({
               Next step: Prepare for {upcoming.title || "the next event"}
             </a>
           ) : deliveries[0] ? (
-            <Link to={`/inbox/${encodeURIComponent(deliveries[0].id)}`}>Next step: Read {deliveries[0].title}</Link>
+            <Link to={`/inbox/${encodeURIComponent(deliveries[0].latest.id)}`}>Next step: Read {deliveries[0].label}</Link>
           ) : null}
           <button className="hb-text-btn" type="button" onClick={() => void reload()} disabled={loading}>
             Refresh calendar

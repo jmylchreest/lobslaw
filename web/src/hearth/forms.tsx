@@ -4,7 +4,8 @@ import { SubmitButton, Switch, useAsyncAction } from "../components/ui";
 import { api, request } from "../api";
 import { PushControls } from "../components/PushControls";
 import { InstallApp } from "../components/Pwa";
-import { botName, Button, chime, useDesk } from "./Hearth";
+import { Button, chime, useDesk } from "./Hearth";
+import { botName } from "./presentation";
 import { date, hearthApi, type JobInput, type Prefs, type Routine } from "./model";
 import { Icon } from "./Icon";
 import { GitHubPanel } from "./GitHubPanel";
@@ -425,10 +426,10 @@ export function Schedules() {
           <p className="hb-health">
             <Icon name="pulse" size={17} /> Last heartbeat · {date(state.last)}
           </p>
-          <p>{state.prefs.checksPaused ? "Automatic source checks paused." : `Next source check · ${date(next)}`}</p>
+          <p>{state.prefs.checksPaused ? "Automatic source checks paused." : next ? `Next source check · ${date(next)}` : "No sources to check yet"}</p>
           <div className="hb-actions">
             <Button onClick={toggleHeartbeat}>
-              {state.prefs.checksPaused ? "Resume automatic checks" : "Pause automatic checks"}
+              {state.prefs.checksPaused ? "Resume automatic source checks" : "Pause automatic source checks"}
             </Button>
           </div>
         </section>

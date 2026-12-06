@@ -439,3 +439,11 @@ describe("Settings controls", () => {
     expect(html).not.toContain("hb-badge");
   });
 });
+
+
+it("explains an empty source-check schedule and names what pausing stops", () => {
+  const html = renderToStaticMarkup(<Schedules/>);
+  expect(html).toContain("No sources to check yet");
+  expect(html).toContain("Pause automatic source checks");
+  expect(html).not.toContain("Next source check · —");
+});
