@@ -45,7 +45,7 @@ const surfaces = ["ground", "card", "deep", "moss-light", "amber"].map(name => `
 describe("Hob contrast", () => {
   it("themes shared text roles without changing the dark console's sizes", () => {
     const roles = [
-      ["small", "11.5px", [".st", ".ms-hint", ".err b", ".login-help code", ".ev-meta", ".ev-act",
+      ["small", "11.5px", [".st", ".ms-hint", ".login-help code", ".ev-meta", ".ev-act",
         ".ev.handoff .ev-meta b", ".panel-empty code", ".task-state-badge", ".source-caption",
         ".source-name", ".source-original .disclosure-toggle"]],
       ["caption", "11px", [".composer-hint", ".attachment-meta", ".message-file small",

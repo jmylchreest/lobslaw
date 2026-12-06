@@ -25,6 +25,14 @@ export function taskState(task: TaskApproval): string {
   return task.state?.replace(statePrefix, "").toLowerCase() || "unknown";
 }
 
+// Filters only see the loaded page, so a paged list can't speak for every task.
+const emptyTitles: Record<string, { whole: string; page: string }> = {
+  all: { whole: "No tasks yet.", page: "No tasks on this page." },
+  needs: { whole: "Nothing is waiting on you.", page: "Nothing on this page is waiting on you." },
+  active: { whole: "Nothing is in progress.", page: "Nothing on this page is in progress." },
+  finished: { whole: "Nothing has finished yet.", page: "Nothing on this page has finished." },
+};
+
 export function TaskApprovals() {
   const { taskId } = useParams();
   const [after, setAfter] = useState("");
@@ -47,7 +55,7 @@ export function TaskApprovals() {
     {taskId && <Link className="back-link" to="/approvals">← All tasks</Link>}
     <div className="head">
       <div className="grow"><h1>{taskId ? "Task details" : "Task approvals"}</h1><p className="sub">{taskId ? "The request, its current progress, and the recorded outcome." : "See what is running, what needs a decision, and what has finished."}</p></div>
-      <button className="btn" disabled={loading} onClick={() => { setAfter(""); void reload(); }}>{taskId ? "Refresh task" : "Refresh from start"}</button>
+      <button className="btn" disabled={loading} onClick={() => { setAfter(""); void reload(); }}>Refresh</button>
     </div>
     {!taskId && <div className="chips task-filters" aria-label="Filter tasks">
       {[["all", "All"], ["needs", "Needs you"], ["active", "In progress"], ["finished", "Finished"]].map(([key, label]) => <button key={key} className={`chip${filter === key ? " on" : ""}`} aria-pressed={filter === key} onClick={() => setFilter(key)}>
@@ -56,10 +64,10 @@ export function TaskApprovals() {
     </div>}
     {error && <Err error={error} />}
     {loading && !data && <Spinner />}
-    {!error && data && !visible.length && <Empty title={records.length ? "No tasks in this view" : "No tasks on this page"} hint="Assigned work appears here with its progress, result, and any decisions it needs." />}
+    {!error && data && !visible.length && <Empty title={(emptyTitles[filter] ?? emptyTitles.all)[after || data.nextAfterId ? "page" : "whole"]} hint="Assigned work appears here with its progress, result, and any decisions it needs." />}
     {!error && visible.map((task) => <TaskCard key={task.id} task={task} reload={reload} compact={!taskId} actorName={names.get(task.actor.replace(/^bot:/, ""))} />)}
     {data?.nextAfterId && <div className="task-pagination"><span className="meta">Showing tasks from this page</span><button className="btn" onClick={() => setAfter(data.nextAfterId!)}>Next page</button></div>}
-    <p className="tasks-footnote">Decisions apply to this task and actor only. Approving queues work for the worker; it does not mean the action has run.</p>
+    <p className="tasks-footnote">Approving lets this task carry on. You'll see the result when it finishes.</p>
   </div>;
 }
 

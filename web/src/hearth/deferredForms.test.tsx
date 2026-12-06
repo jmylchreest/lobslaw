@@ -410,3 +410,43 @@ it("keeps a sign-out failure from escaping the transition or reporting success",
   expect(report).toHaveBeenCalledWith(error);
   expect(harness.message).not.toHaveBeenCalled();
 });
+
+describe("Settings controls", () => {
+  it.each([
+    ["UTC", "UTC", '<option value="UTC" selected="">UTC</option><option value="Europe/London">Europe/London</option>'],
+    ["Etc/GMT+3", "Etc/GMT+3", '<option value="UTC">UTC</option><option value="Etc/GMT+3" selected="">Etc/GMT+3</option><option value="Europe/London">Europe/London</option>'],
+    // UTC and the saved alias stay selectable after picking another zone.
+    ["Etc/GMT+3", "Europe/London", '<option value="UTC">UTC</option><option value="Etc/GMT+3">Etc/GMT+3</option><option value="Europe/London" selected="">Europe/London</option>'],
+    // A chosen alias stays listed after another zone is saved.
+    ["Europe/London", "Etc/GMT+3", '<option value="UTC">UTC</option><option value="Europe/London">Europe/London</option><option value="Etc/GMT+3" selected="">Etc/GMT+3</option>'],
+  ])("lists UTC, the saved timezone %s and the chosen %s", (saved, chosen, options) => {
+    vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["Europe/London"]);
+    const prefs = harness.prefs;
+    harness.prefs = { ...prefs, timezone: saved };
+    harness.values[0] = { ...prefs, timezone: chosen };
+    try {
+      const html = renderToStaticMarkup(<Settings />);
+      expect(Intl.supportedValuesOf).toHaveBeenCalledWith("timeZone");
+      expect(html).toContain(`<select required="">${options}</select>`);
+    } finally { harness.prefs = prefs; }
+  });
+
+  it("falls back to a timezone field where the browser can't list timezones", () => {
+    vi.stubGlobal("Intl", { ...Intl, supportedValuesOf: undefined });
+    try {
+      harness.values[0] = { ...harness.prefs, timezone: "Europe/London" };
+      const html = renderToStaticMarkup(<Settings />);
+      expect(html).toContain('<input required="" value="Europe/London"/>');
+      expect(html).not.toContain("<select");
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("hides quiet time fields when off and exposes an explicit switch", () => {
+    harness.values[0] = { ...harness.prefs, quietStart: "", quietEnd: "" };
+    const html = renderToStaticMarkup(<Settings />);
+    expect(html).toContain('aria-labelledby="quiet-hours-label" class="switch" type="button" role="switch" aria-checked="false"');
+    expect(html).not.toContain('type="time"');
+    expect(html).toContain("Delivery and quiet hours");
+    expect(html).not.toContain("hb-badge");
+  });
+});

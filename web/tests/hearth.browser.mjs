@@ -9,6 +9,19 @@ import { chromium } from "playwright";
 const origin = "http://127.0.0.1:4186";
 const data = await mkdtemp(join(tmpdir(), "hob-flow-"));
 const server = spawn(process.env.HOB_PREVIEW_BIN || "../bin/hob-preview", ["-listen", "127.0.0.1:4186", "-data", data, "-assets", "../internal/gateway/ui/dist"], { stdio: "inherit" });
+// A reply only toasts when its conversation is off screen, so the tab is reported hidden while it lands.
+async function assertReplyToastClear(page, send) {
+  await page.evaluate(() => Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }));
+  try {
+    await send();
+    const toast = page.locator(".action-feedback").filter({ hasText: "Bracken replied" });
+    await toast.waitFor();
+    const feedback = await toast.boundingBox(), composer = await page.locator(".composer-reveal").boundingBox();
+    assert.ok(feedback.y + feedback.height <= composer.y || feedback.y >= composer.y + composer.height, "reply toast covered the composer or its hint");
+  } finally {
+    await page.evaluate(() => delete document.visibilityState);
+  }
+}
 async function assertHobAccessibility(page) {
   await page.locator(".hb").evaluate(el => Promise.all(el.getAnimations({ subtree: true })
     .filter(animation => animation.effect.getTiming().iterations !== Infinity)
@@ -134,6 +147,33 @@ try {
   await button("Catch me up").waitFor();
   assert.equal(await button("Dismiss brief").count(), 0, "dismissed brief returned after reload");
   await link("Account settings").click();
+  const quietHours = page.getByRole("switch", { name: "Quiet hours", exact: true });
+  await quietHours.waitFor();
+  if (await quietHours.isChecked()) await quietHours.click();
+  assert.equal(await page.getByLabel("Quiet from", { exact: true }).count(), 0);
+  assert.equal(await page.getByLabel("Quiet until", { exact: true }).count(), 0);
+  const timezone = page.getByRole("combobox", { name: "Timezone", exact: true });
+  assert.equal(await timezone.evaluate(el => el.tagName), "SELECT");
+  assert.equal(await timezone.inputValue(), "UTC");
+  assert.equal(await page.getByText("Always on", { exact: true }).evaluate(el => el.classList.contains("hb-badge")), false);
+  await quietHours.click();
+  assert.ok(await quietHours.isChecked());
+  await page.getByLabel("Quiet from", { exact: true }).fill("21:30");
+  await page.getByLabel("Quiet until", { exact: true }).fill("06:30");
+  await button("Save preferences").click();
+  await page.getByRole("status").filter({ hasText: "Preferences saved." }).waitFor();
+  await page.reload();
+  assert.ok(await quietHours.isChecked());
+  assert.equal(await page.getByLabel("Quiet from", { exact: true }).inputValue(), "21:30");
+  assert.equal(await page.getByLabel("Quiet until", { exact: true }).inputValue(), "06:30");
+  await quietHours.click();
+  await button("Save preferences").click();
+  await page.getByRole("status").filter({ hasText: "Preferences saved." }).waitFor();
+  await page.reload();
+  assert.equal(await quietHours.isChecked(), false);
+  assert.equal(await page.getByLabel("Quiet from", { exact: true }).count(), 0);
+  assert.equal(await page.getByLabel("Quiet until", { exact: true }).count(), 0);
+
   const demoGitHub = page.getByRole("region", { name: "GitHub connection" });
   await demoGitHub.getByText("Not connected", { exact: true }).waitFor();
   assert.ok(await demoGitHub.getByRole("button", { name: "Connect GitHub", exact: true }).isDisabled());
@@ -196,8 +236,10 @@ try {
   const message = page.getByRole("textbox", {name:"Message"});
   const clockReplies = page.getByText(/^It’s \d{2}:\d{2} \(UTC\)\.$/);
   await message.fill("Ask fern to research what time it is right now");
-  await button("Send").click();
-  await clockReplies.nth(0).waitFor();
+  await assertReplyToastClear(page, async () => {
+    await button("Send").click();
+    await clockReplies.nth(0).waitFor();
+  });
   await message.fill("Why are you looking in them? Just need the time, like the time now");
   await button("Send").click();
   await clockReplies.nth(1).waitFor();
@@ -412,6 +454,7 @@ try {
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
   for (const height of [844, 667, 760]) {
     await page.setViewportSize({ width: 390, height });
+    assert.ok(await page.locator(".hb-settings-form").evaluate(el => el.scrollWidth <= el.clientWidth), "Settings controls overflowed on mobile");
     const root = page.locator("#root");
     await root.evaluate(el => { el.scrollTop = 0; });
     const pinned = async () => {
@@ -435,6 +478,22 @@ try {
   await page.goto(origin);
   await page.getByRole("textbox",{name:"Message"}).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const phoneHeader = await page.locator(".hb-room .room-head").evaluate(header => {
+    const pill = header.querySelector(".tag.brand"), subtitle = header.querySelector(".meta");
+    const pillStyle = getComputedStyle(pill);
+    const pillContent = pill.getBoundingClientRect().height - parseFloat(pillStyle.paddingTop) - parseFloat(pillStyle.paddingBottom)
+      - parseFloat(pillStyle.borderTopWidth) - parseFloat(pillStyle.borderBottomWidth);
+    const range = document.createRange();
+    range.selectNodeContents(subtitle);
+    const identity = header.querySelector(".grow").getBoundingClientRect();
+    return { pillContent, lineHeight: parseFloat(pillStyle.lineHeight), subtitleLines: range.getClientRects().length,
+      actionsTop: header.querySelector(".room-actions").getBoundingClientRect().top, identityBottom: identity.bottom };
+  });
+  assert.ok(Math.abs(phoneHeader.pillContent - phoneHeader.lineHeight) < 1, "role pill wrapped onto more than one line");
+  assert.equal(phoneHeader.subtitleLines, 1, "chat subtitle wrapped");
+  assert.ok(phoneHeader.actionsTop >= phoneHeader.identityBottom, "chat actions squeezed beside the identity");
+  await message.fill("What time is it right now?");
+  await assertReplyToastClear(page, () => button("Send").click());
   await page.goto(origin+"/inbox");
   await page.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -451,6 +510,8 @@ try {
   assert.ok(jobBox && jobBox.x >= 0 && jobBox.x + jobBox.width <= 390, "live job card overflowed the phone viewport");
   await assertHobAccessibility(page);
 
+  const phoneBrief = page.locator(".hb-daily-brief details");
+  if (!await phoneBrief.evaluate(el => el.open)) await phoneBrief.locator("summary").click();
   const composer = await message.boundingBox();
   await button("Catch me up").click();
   await briefing.getByRole("heading", { name: "Workshop catch-up", exact: true }).waitFor();
@@ -460,6 +521,17 @@ try {
     return card.left >= 0 && card.right <= innerWidth;
   }), "the briefing overflowed the phone viewport");
   assert.deepEqual(await message.boundingBox(), composer, "opening the briefing moved the composer");
+  assert.ok(await page.evaluate(() => {
+    const thread = document.querySelector(".hb-room .thread").getBoundingClientRect();
+    const composer = document.querySelector(".composer-reveal").getBoundingClientRect();
+    const brief = document.querySelector(".hb-daily-brief");
+    const visibleConversation = [...document.querySelectorAll(".hb-room .thread :is(.msg,.hb-live-job)")].some(el => {
+      const box = el.getBoundingClientRect();
+      return Math.min(box.bottom, thread.bottom, composer.top) - Math.max(box.top, thread.top, 0) >= 20;
+    });
+    return visibleConversation && Math.min(thread.bottom, composer.top) - Math.max(thread.top, 0) >= 120
+      && brief.getBoundingClientRect().height <= innerHeight * 0.24 + 1 && getComputedStyle(brief).overflowY === "auto";
+  }), "expanded brief and catch-up hid the thread above the composer");
   await briefing.getByRole("button", { name: "Close catch-up" }).click();
   assert.equal(await briefing.count(), 0);
   assert.equal(await button("Catch me up").evaluate(el => el === document.activeElement), true);
@@ -621,6 +693,46 @@ try {
     return githubOffline ? route.fulfill({ status: 503, json: { error: "offline" } }) : route.fulfill({ json: githubStatus });
   });
   await githubPage.goto(origin + "/settings/delivery");
+  const pushSwitch = githubPage.getByRole("switch", { name: "Push notifications", exact: true });
+  await pushSwitch.waitFor();
+  assert.equal(await pushSwitch.isChecked(), false);
+  // The browser's permission prompt and push service are stubbed; the node's push API is routed.
+  const pushCalls = [];
+  const { user_id: pushUser } = await (await githubPage.request.get(origin + "/v1/session")).json();
+  await githubPage.route("**/v1/push", route => {
+    const method = route.request().method();
+    pushCalls.push(method);
+    if (method === "GET") return route.fulfill({ json: { public_key: "AAAA" } });
+    if (method === "POST") return route.fulfill({ json: { binding_id: "binding-1", expires_at: new Date(Date.now() + 86_400_000).toISOString(), user_id: pushUser } });
+    return route.fulfill({ status: 204 });
+  });
+  await githubPage.evaluate(() => {
+    const subscription = { endpoint: "https://push.example/hob", toJSON: () => ({ endpoint: "https://push.example/hob", keys: { p256dh: "key", auth: "auth" } }) };
+    let current = null;
+    const pushManager = { getSubscription: async () => current, subscribe: async () => (current = subscription) };
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { ready: Promise.resolve({ pushManager }) } });
+    Notification.requestPermission = () => new Promise(resolve => { window.answerPermission = resolve; });
+  });
+  await pushSwitch.click();
+  await githubPage.waitForFunction(() => typeof window.answerPermission === "function");
+  assert.equal(await pushSwitch.isChecked(), true, "the switch did not move while permission was pending");
+  await githubPage.evaluate(() => window.answerPermission("granted"));
+  await githubPage.getByText("Attention requests and outcomes you asked for. This device only.", { exact: true }).waitFor();
+  assert.equal(await pushSwitch.isChecked(), true, "the switch did not stay on after subscribing");
+  assert.deepEqual(pushCalls, ["GET", "POST"]);
+  await pushSwitch.click();
+  await githubPage.waitForFunction(() => document.querySelector('[role=switch][aria-labelledby="push-label"]')?.getAttribute("aria-checked") === "false" && !document.querySelector('[role=switch][aria-labelledby="push-label"]').disabled);
+  assert.deepEqual(pushCalls, ["GET", "POST", "DELETE"]);
+  await githubPage.evaluate(() => { delete window.answerPermission; });
+  await pushSwitch.click();
+  await githubPage.waitForFunction(() => typeof window.answerPermission === "function");
+  assert.equal(await pushSwitch.isChecked(), true);
+  await githubPage.evaluate(() => window.answerPermission("denied"));
+  await githubPage.getByText("Notifications are blocked. You can change this in your browser or device settings.", { exact: true }).waitFor();
+  assert.equal(await pushSwitch.isChecked(), false, "a denied permission left the switch on");
+  await githubPage.unroute("**/v1/push");
+  await githubPage.getByRole("switch", { name: "Quiet hours", exact: true }).waitFor();
+
   const githubPanel = githubPage.getByRole("region", { name: "GitHub connection" });
   const connectGitHub = githubPanel.getByRole("button", { name: "Connect GitHub", exact: true });
   const disconnectGitHub = githubPanel.getByRole("button", { name: "Disconnect", exact: true });
@@ -738,7 +850,7 @@ try {
     ] } });
   });
   await midnight.goto(origin);
-  await midnight.getByText("Today’s brief", { exact: true }).click();
+  await midnight.locator(".hb-daily-brief details[open]").waitFor();
   await midnight.getByText("Before midnight", { exact: false }).waitFor();
   await midnight.clock.fastForward(31_000);
   await midnight.getByText("After midnight", { exact: false }).waitFor();

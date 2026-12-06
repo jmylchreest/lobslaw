@@ -383,9 +383,9 @@
 .hb-settings-spread { grid-template-columns: minmax(0,1.5fr) minmax(230px,1fr); }
 .hb-pref-line { min-height: 70px; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--hb-rule); }
 .hb-pref-line p,.hb-account-section p { color: var(--hb-muted); margin-top: 3px; font-size: var(--hb-text-small); }
-.hb-pref-line .hb-badge { background: var(--hb-card); border: 1px solid var(--hb-rule); border-radius: 9px; padding: 5px 10px; }
 .hb-quiet-fields { margin-top: 14px; padding: 10px 16px 14px; }
 .hb-quiet-fields .hb-toolbar { margin-top: 0; }
+.hb-quiet-fields .hb-toolbar > label { min-width: 0; }
 .hb-account-section { padding-top: 10px; }
 .hb-account-section .hb-schedule-toolbar { margin-block: 10px 5px; }
 .hb-delivery-preview { padding: 19px 23px; }
@@ -643,7 +643,8 @@
 .hb-schedule-receipt-meta .hb-eyebrow { color: var(--hb-moss); }
 .hb-schedule-receipt small { display: block; margin-top: 5px; color: var(--hb-ember); }
 .hb-schedule-receipt > button { flex: none; }
-.hb-debug-toggle { margin-top: 12px; }
+.hb .hb-chat-preference { display: flex; min-height: 44px; margin: 12px 0 0; }
+.hb-chat-preference small { display: block; color: var(--hb-muted); font-size: var(--hb-text-small); font-weight: 400; }
 .hb .hb-add-agent { color: var(--hb-moss); font-weight: 600; }
 .hb.hb-signin { display: grid; place-items: center; background: radial-gradient(ellipse at 50% 10%, var(--hb-ground), var(--hb-deep) 70%); padding: 22px; }
 .hb-signin .login-card { width: min(100%,430px); background: var(--hb-card); border-color: var(--hb-rule); border-radius: 15px; box-shadow: 0 12px 45px #3022190c; }
@@ -662,15 +663,22 @@
   .hb-rail nav a { position: relative; }
   .hb-nav-count { position: absolute; right: 13%; top: 4px; min-width: 13px; text-align: center; background: var(--hb-amber); border-radius: 10px; font-size: var(--hb-text-small); }
   .hb-chat-workspace .hb-demo-label { display: none; }
-  .hb-room .room-head { min-height: 56px; padding-block: 8px; }
+  .hb-room .room-head { display: grid; grid-template-columns: 38px minmax(0,1fr); gap: 8px; min-height: 56px; padding-block: 8px; }
   .hb-room .room-head > .grow { display: block; min-width: 0; }
+  .hb-room .room-head .room-nm { flex-wrap: nowrap; }
+  .hb-room .room-head h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hb-room .room-head .tag { flex: none; white-space: nowrap; line-height: 1.4; }
+  .hb-room .room-head .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hb-room .room-actions { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 6px; }
+  .hb-room .room-actions .btn { min-height: 44px; }
   .hb-room .thread { padding-inline: 13px; }
   .hb-room .composer { padding: 4px 10px 5px; }
   .hb-room .composer-hint { display: none; }
   .hb-chat-handoff { margin-left: 0; width: 100%; }
-  .hb-room .hb-room-head-briefing { flex-wrap: wrap; gap: 6px; }
-  .hb-room .hb-room-head-briefing > .grow { min-width: 84px; }
-  .hb-room .hb-catch-up-toggle { min-height: 44px; }
+  .hb-daily-brief,.hb-catch-up-frame { max-height: 24dvh; overflow-y: auto; overscroll-behavior-y: contain; }
+  .hb-daily-brief summary { flex-wrap: nowrap; }
+  .hb-daily-brief summary > .hb-icon,.hb-daily-brief summary strong { flex: none; }
+  .hb-daily-brief summary small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hb-catch-up-head button,.hb-catch-up .hb-text-btn { min-height: 44px; }
   .hb-schedule-receipt > button { min-height: 44px; }
 }

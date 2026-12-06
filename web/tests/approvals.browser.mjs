@@ -92,7 +92,7 @@ try {
   assert.deepEqual(decision.extra_budget, { tool_calls: 3, spend_usd: 0, egress_bytes: 0 });
   assert.equal(Object.hasOwn(decision, "owner"), false);
   task = { ...task, state: "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN", revision: "5", recoverable: true };
-  await page.getByRole("button", { name: "Refresh from start" }).click();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
   const recover = page.getByRole("button", { name: "Recover for fresh approval" });
   await recover.waitFor();
   assert.equal(await recover.isDisabled(), true);

@@ -4,26 +4,35 @@ import type { TaskApproval } from "../api";
 import { useLoad } from "../components/ui";
 import { hearthApi, type Snapshot } from "./model";
 import { Icon } from "./Icon";
+import { needsReview, type InboxSummary } from "./presentation";
 
 type DailyEvent = { title: string; start: string; allDay: boolean; calendar: string; link?: string };
 type Agenda = { events: DailyEvent[]; complete: boolean; warning?: string; timezone: string };
 type BriefPrompt = { bot: string; reason: string };
 
-export function useDailyBriefVisibility(user: string, team?: string) {
-  const key = `hob-daily-brief:${JSON.stringify([user, team ?? ""])}`;
-  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
+function briefStorageKey(user: string, team?: string) {
+  return `hob-daily-brief:${JSON.stringify([user, team ?? ""])}`;
+}
+
+function useBriefPreference(key: string) {
+  const [override, setOverride] = useState<{ key: string; value: string | null }>();
   const stored = useMemo(() => {
-    try { return localStorage.getItem(key) !== "hidden"; }
-    catch { return true; }
+    try { return localStorage.getItem(key); }
+    catch { return null; }
   }, [key]);
-  const setVisible = (value: boolean) => {
-    setOverrides(current => ({ ...current, [key]: value }));
+  const setValue = (value: string | null) => {
+    setOverride({ key, value });
     try {
-      if (value) localStorage.removeItem(key);
-      else localStorage.setItem(key, "hidden");
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
     } catch { /* keep the preference for the current session */ }
   };
-  return [overrides[key] ?? stored, setVisible] as const;
+  return [override?.key === key ? override.value : stored, setValue] as const;
+}
+
+export function useDailyBriefVisibility(user: string, team?: string) {
+  const [preference, setPreference] = useBriefPreference(briefStorageKey(user, team));
+  return [preference !== "hidden", (visible: boolean) => setPreference(visible ? null : "hidden")] as const;
 }
 
 export function recentInbox(state: Snapshot, team: string | undefined, now: number) {
@@ -32,7 +41,7 @@ export function recentInbox(state: Snapshot, team: string | undefined, now: numb
     const at = Date.parse(delivery.date);
     return belongs(delivery) && !delivery.archived && at <= now && at >= now - 86_400_000;
   }).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-  const waiting = (state.jobs ?? []).filter(job => belongs(job) && (job.state === "waiting" || job.state === "uncertain"));
+  const waiting = (state.jobs ?? []).filter(job => belongs(job) && needsReview(job));
   return { deliveries, waiting };
 }
 
@@ -52,13 +61,17 @@ function agendaDate(now: number, zone: string) {
 
 export function DailyBrief({
   state,
+  user,
   team,
+  inbox,
   approvals,
   prompts,
   onDismiss,
 }: {
   state: Snapshot;
+  user: string;
   team?: string;
+  inbox: InboxSummary;
   approvals: TaskApproval[];
   prompts: BriefPrompt[];
   onDismiss: () => void;
@@ -75,6 +88,11 @@ export function DailyBrief({
     };
   }, []);
   const day = agendaDate(now, zone);
+  const storageKey = briefStorageKey(user, team);
+  const [viewedDay, setViewedDay] = useBriefPreference(`${storageKey}:opened`);
+  const disclosureKey = JSON.stringify([storageKey, day]);
+  const [disclosure, setDisclosure] = useState(() => ({ key: disclosureKey, open: viewedDay !== day }));
+  const open = disclosure.key === disclosureKey ? disclosure.open : viewedDay !== day;
   const { data, loading, error, reload } = useLoad(
     async () => ({
       day,
@@ -88,7 +106,11 @@ export function DailyBrief({
   const decisions = inboxDecisions(waiting, approvals, prompts);
   const events = agenda?.events ?? [];
   const upcoming = events.find((event) => !event.allDay && Date.parse(event.start) >= now);
-  const count = deliveries.length + decisions.length;
+  const counts = [
+    inbox.needsYou && `${inbox.needsYou} needs you`,
+    deliveries.length && `${deliveries.length} delivered`,
+    events.length && `${events.length} calendar ${events.length === 1 ? "event" : "events"}`,
+  ].filter(Boolean);
   return (
     <section className="hb-daily-brief">
       <button
@@ -100,14 +122,15 @@ export function DailyBrief({
       >
         ×
       </button>
-      <details>
+      <details key={disclosureKey} open={open} onToggle={event => {
+        const expanded = event.currentTarget.open;
+        setDisclosure({ key: disclosureKey, open: expanded });
+        if (expanded) setViewedDay(day);
+      }}>
         <summary>
           <Icon name="book" size={18} />
           <strong>Today’s brief</strong>
-          <small>
-            {count} inbox {count === 1 ? "item" : "items"}
-            {agenda ? ` · ${events.length} calendar ${events.length === 1 ? "event" : "events"}` : ""}
-          </small>
+          {counts.length > 0 && <small>{counts.join(" · ")}</small>}
         </summary>
         <div className="hb-daily-brief-grid">
           <section aria-label="Today’s calendar">
