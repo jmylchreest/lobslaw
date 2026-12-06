@@ -4,7 +4,7 @@ import type { TaskApproval } from "../api";
 import { useLoad } from "../components/ui";
 import { hearthApi, type Snapshot } from "./model";
 import { Icon } from "./Icon";
-import type { InboxSummary } from "./presentation";
+import { needsReview, type InboxSummary } from "./presentation";
 
 type DailyEvent = { title: string; start: string; allDay: boolean; calendar: string; link?: string };
 type Agenda = { events: DailyEvent[]; complete: boolean; warning?: string; timezone: string };
@@ -41,7 +41,7 @@ export function recentInbox(state: Snapshot, team: string | undefined, now: numb
     const at = Date.parse(delivery.date);
     return belongs(delivery) && !delivery.archived && at <= now && at >= now - 86_400_000;
   }).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-  const waiting = (state.jobs ?? []).filter(job => belongs(job) && (job.state === "waiting" || job.state === "uncertain"));
+  const waiting = (state.jobs ?? []).filter(job => belongs(job) && needsReview(job));
   return { deliveries, waiting };
 }
 

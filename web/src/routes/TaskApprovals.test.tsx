@@ -4,14 +4,14 @@ import { MemoryRouter } from "react-router-dom";
 import { TaskApprovals, TaskCard } from "./TaskApprovals";
 import type { TaskApproval } from "../api";
 
-const page = vi.hoisted(() => ({ filter: "all" }));
+const page = vi.hoisted(() => ({ filter: "all", next: undefined as string | undefined }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
   useState: (initial: unknown) => [initial === "all" ? page.filter : initial, vi.fn()],
 }));
 vi.mock("../components/ui", async original => ({
   ...await original<typeof import("../components/ui")>(),
-  useLoad: (_load: unknown, deps?: unknown[]) => ({ data: deps ? { records: [] } : [], loading: false, reload: vi.fn() }),
+  useLoad: (_load: unknown, deps?: unknown[]) => ({ data: deps ? { records: [], nextAfterId: page.next } : [], loading: false, reload: vi.fn() }),
 }));
 
 it.each([
@@ -26,6 +26,17 @@ it.each([
   expect(html).toContain(">Refresh</button>");
   expect(html).toContain("Approving lets this task carry on. You&#x27;ll see the result when it finishes.");
   expect(html).not.toMatch(/No tasks on this page|Refresh from start|Approving queues work for the worker/);
+});
+
+it("keeps a filtered empty state to the loaded page when there are more pages", () => {
+  page.filter = "needs";
+  page.next = "cursor";
+  try {
+    const html = renderToStaticMarkup(<MemoryRouter><TaskApprovals /></MemoryRouter>);
+    expect(html).toContain("Nothing on this page is waiting on you.");
+    expect(html).not.toContain("Nothing is waiting on you.");
+    expect(html).toContain("Next page");
+  } finally { page.next = undefined; }
 });
 
 type StateSuffix = TaskApproval["state"] extends `TASK_APPROVAL_STATE_${infer S}` ? S : never;
