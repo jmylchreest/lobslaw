@@ -25,11 +25,12 @@ export function taskState(task: TaskApproval): string {
   return task.state?.replace(statePrefix, "").toLowerCase() || "unknown";
 }
 
-const emptyTitles: Record<string, string> = {
-  all: "No tasks yet.",
-  needs: "Nothing is waiting on you.",
-  active: "Nothing is in progress.",
-  finished: "Nothing has finished yet.",
+// Filters only see the loaded page, so a paged list can't speak for every task.
+const emptyTitles: Record<string, { whole: string; page: string }> = {
+  all: { whole: "No tasks yet.", page: "No tasks on this page." },
+  needs: { whole: "Nothing is waiting on you.", page: "Nothing on this page is waiting on you." },
+  active: { whole: "Nothing is in progress.", page: "Nothing on this page is in progress." },
+  finished: { whole: "Nothing has finished yet.", page: "Nothing on this page has finished." },
 };
 
 export function TaskApprovals() {
@@ -63,7 +64,7 @@ export function TaskApprovals() {
     </div>}
     {error && <Err error={error} />}
     {loading && !data && <Spinner />}
-    {!error && data && !visible.length && <Empty title={emptyTitles[filter] ?? emptyTitles.all} hint="Assigned work appears here with its progress, result, and any decisions it needs." />}
+    {!error && data && !visible.length && <Empty title={(emptyTitles[filter] ?? emptyTitles.all)[after || data.nextAfterId ? "page" : "whole"]} hint="Assigned work appears here with its progress, result, and any decisions it needs." />}
     {!error && visible.map((task) => <TaskCard key={task.id} task={task} reload={reload} compact={!taskId} actorName={names.get(task.actor.replace(/^bot:/, ""))} />)}
     {data?.nextAfterId && <div className="task-pagination"><span className="meta">Showing tasks from this page</span><button className="btn" onClick={() => setAfter(data.nextAfterId!)}>Next page</button></div>}
     <p className="tasks-footnote">Approving lets this task carry on. You'll see the result when it finishes.</p>

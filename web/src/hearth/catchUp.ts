@@ -1,6 +1,7 @@
 import { api, type Bot, type InboxItem, type TaskApproval } from "../api";
 import { sourceSubject } from "../sourceBlocks";
 import { hearthApi, type Snapshot } from "./model";
+import { needsReview } from "./presentation";
 
 const day = 24 * 60 * 60 * 1000;
 const activityLimit = 200;
@@ -111,7 +112,7 @@ export function summarizeCatchUp(data: BriefingData, bots: readonly Pick<Bot, "i
   for (const job of jobs) {
     if (job.task && approvals.has(job.task)) continue; // The approval record has the current execution state.
     const common = { id: `job:${job.id}`, title: job.title, bot: job.bot, at: timestamp(job.created) };
-    if (job.state === "waiting" || job.state === "uncertain") {
+    if (needsReview(job)) {
       const to = job.task && !data.workspace?.demo ? taskPath(job.task) : jobPath(job.id);
       add({ ...common, section: "needs", rank: 5, status: job.state === "uncertain" ? "Outcome uncertain" : "Needs approval", to, action: "Review request" });
     } else if (["queued", "admitted", "working"].includes(job.state)) {

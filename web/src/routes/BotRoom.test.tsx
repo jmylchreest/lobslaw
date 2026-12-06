@@ -1,4 +1,4 @@
-import type { ReactElement, RefObject } from "react";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,7 @@ vi.mock("../components/ui", async original => ({
   ...await original<typeof import("../components/ui")>(),
   useLoad: () => ({ data: hooks.loadIndex++ % 4 === 0 ? { id: "bracken", display_name: "Bracken", enabled: true } : [], loading: false }),
 }));
-vi.mock("../components/ChatSessions", () => ({ useBotChat: () => ({ session: { messages: [], draft: "" } }) }));
+vi.mock("../components/ChatSessions", () => ({ useBotChat: () => ({ session: { messages: [], draft: "" }, showsReplies: () => undefined }) }));
 
 // The room is rendered without its children so the test can supply measured DOM geometry.
 function findThread(node: ReactElement | null): ReactElement<Record<string, unknown>> | undefined {
@@ -49,7 +49,7 @@ function room() {
   }
   renderToStaticMarkup(<MemoryRouter><Probe /></MemoryRouter>);
   const pane = { scrollHeight: 600, clientHeight: 500, scrollTop: 100, querySelector: () => ({}), scrollTo: vi.fn() };
-  (thread.props.ref as RefObject<unknown>).current = pane;
+  (thread.props.ref as (element: unknown) => void)(pane);
   const onScroll = thread.props.onScroll as (event: { currentTarget: typeof pane }) => void;
   hooks.layout.forEach(effect => effect());
   return { pane, onScroll };

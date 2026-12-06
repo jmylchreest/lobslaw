@@ -106,8 +106,15 @@ it("uses the header's count for linked approvals, prompts and uncertain jobs", (
     { id: "foreign", team: "theirs", state: "waiting" },
   ], deliveries: [] } as unknown as Snapshot;
   const { summary, inbox } = renderBrief(state, "alice", "ours", [approval("linked"), approval("separate"), approval("foreign", "bot:other")], [{ bot: "bracken", reason: "An answer please" }]);
-  expect(inbox.needsYou).toBe(3);
+  expect(inbox.needsYou).toBe(4);
   expect(summary).toContain(`<small>${inbox.needsYou} needs you</small>`);
+});
+
+it("counts a lone uncertain job, which the brief offers for review", () => {
+  const state = { prefs: { timezone: "UTC" }, jobs: [{ id: "uncertain", team: "ours", state: "uncertain", title: "Pricing scan" }], deliveries: [] } as unknown as Snapshot;
+  const { html, summary } = renderBrief(state);
+  expect(summary).toContain("<small>1 needs you</small>");
+  expect(html).toContain("Outcome uncertain");
 });
 
 it("lists workshop decisions and does not repeat a job's task approval", () => {
