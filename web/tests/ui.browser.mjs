@@ -133,6 +133,12 @@ try {
   }
   await page.emulateMedia({ reducedMotion: "reduce" });
   assert.ok(await page.locator(".login-card").evaluate((card) => parseFloat(getComputedStyle(card).animationDuration) < 0.001), "reduced-motion preference ignored");
+  // A rejected token says so, rather than that the person was signed out.
+  rejectCode = true;
+  await page.getByRole("button", { name: "Sign in with token", exact: true }).click();
+  await page.locator(".login-error").getByText("That token wasn’t accepted. Check it’s complete and hasn’t expired.", { exact: true }).waitFor();
+  assert.equal(await page.getByText(/signed out/i).count(), 0, "a rejected token said the person was signed out");
+  rejectCode = false;
   await page.getByRole("button", { name: "Sign in with token", exact: true }).click();
   await page.locator(".shell").waitFor();
   assert.equal(submissions.at(-1).authorization, "Bearer test-enrolled-token");

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../api";
 import { Err } from "./ui";
 
-const render = (error: Error, signIn = false) => renderToStaticMarkup(<Err error={error} signIn={signIn} />);
+const render = (error: Error, signIn?: "code" | "token") => renderToStaticMarkup(<Err error={error} signIn={signIn} />);
 
 describe("error cards", () => {
   it.each([
@@ -32,7 +32,11 @@ describe("error cards", () => {
   });
 
   it("explains a rejected sign-in code without the server's CLI advice", () => {
-    expect(render(new ApiError(401, "run `lobslaw login` again"), true)).toBe('<div class="err"><p>That code didn’t work. Codes work once and expire after five minutes.</p></div>');
+    expect(render(new ApiError(401, "run `lobslaw login` again"), "code")).toBe('<div class="err"><p>That code didn’t work. Codes work once and expire after five minutes.</p></div>');
+  });
+
+  it("explains a rejected sign-in token instead of saying the person was signed out", () => {
+    expect(render(new ApiError(401, "that token was not accepted"), "token")).toBe('<div class="err"><p>That token wasn’t accepted. Check it’s complete and hasn’t expired.</p></div>');
   });
 
   it("keeps server text as text", () => {
