@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -158,7 +157,7 @@ func newReadImageHandler(cfg VisionConfig, client *http.Client) compute.BuiltinF
 			}
 		}
 
-		data, err := os.ReadFile(abs)
+		data, err := readExposingFile(ctx, "read_image", abs)
 		if err != nil {
 			return nil, 2, fmt.Errorf("read_image: read file: %w", err)
 		}

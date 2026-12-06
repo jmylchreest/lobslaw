@@ -313,6 +313,21 @@ ingest            = false                      # default true: keep these turns 
 
 Webhooks are served on the gateway HTTP port. External services POST to `http://<host>:8443/hooks/ci` with `Authorization: Bearer <shared secret>`, either JSON (`{"prompt": "..."}`) or a `text/plain` body used as the prompt. Each POST becomes one agent turn in `scope`, and the reply is returned in the response body. The secret is compared as a bearer token; the request body is not HMAC-signed, so a sender that only signs payloads (GitHub's `X-Hub-Signature-256`, Stripe's `Stripe-Signature`) needs a relay that adds the header. Useful for anything that can set a header: CI jobs, Home Assistant automations, scripts, IoT triggers.
 
+With local compute and exactly one configured `[[user]]` holding the `operator`
+role, webhook invocations use durable task approvals. A paused POST returns
+HTTP 202 with `status = "needs_confirmation"`, `confirmation_reason`, and
+`approval_id`. The operator approves in the existing console task approvals
+view (Telegram task notices link there when enabled). The caller polls
+`GET <webhook_path>?approval_id=<id>` with the same bearer secret; polling claims
+approved work once, resumes it and returns HTTP 200 with the completed `reply`.
+Keep polling after another 202. Denied, expired, cancelled or uncertain work
+returns 409; do not repeat its POST automatically. Budget pauses expose
+`requires_budget_extension = true` and require an explicit bounded extension.
+Approval never changes the webhook's scope or creates reusable grants.
+Without local compute or a unique operator, a confirmation returns HTTP 409
+with `status = "confirmation_unavailable"` and an explanation that it cannot
+resume, including when the budget is exhausted.
+
 ## User scopes
 
 Without explicit scope binding, users fall through to `gateway.unknown_user_scope` (recommended: `public`, or empty to reject). Scopes:

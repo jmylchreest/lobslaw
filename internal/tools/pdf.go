@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -132,7 +131,7 @@ func newReadPDFHandler(cfg PDFConfig, client *http.Client) compute.BuiltinFunc {
 			}
 		}
 
-		data, err := os.ReadFile(abs)
+		data, err := readExposingFile(ctx, "read_pdf", abs)
 		if err != nil {
 			return nil, 2, fmt.Errorf("read_pdf: read file: %w", err)
 		}

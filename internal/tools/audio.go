@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -122,7 +121,7 @@ func newReadAudioHandler(cfg AudioConfig, client *http.Client) compute.BuiltinFu
 			}
 		}
 
-		data, err := os.ReadFile(abs)
+		data, err := readExposingFile(ctx, "read_audio", abs)
 		if err != nil {
 			return nil, 2, fmt.Errorf("read_audio: read file: %w", err)
 		}

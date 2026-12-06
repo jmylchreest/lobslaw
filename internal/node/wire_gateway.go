@@ -466,7 +466,7 @@ func (n *Node) buildWebhookHandler(ch config.GatewayChannelConfig, runner turn.R
 	if err != nil {
 		return nil, fmt.Errorf("webhook %q: shared_secret_ref: %w", ch.Name, err)
 	}
-	return gateway.NewWebhookHandler(gateway.WebhookConfig{
+	cfg := gateway.WebhookConfig{
 		Name:          ch.Name,
 		Path:          ch.WebhookPath,
 		SharedSecret:  secret,
@@ -476,7 +476,9 @@ func (n *Node) buildWebhookHandler(ch config.GatewayChannelConfig, runner turn.R
 		Logger:        n.log,
 
 		SkipEpisodicIngest: ch.Ingest != nil && !*ch.Ingest,
-	}, runner)
+	}
+	n.wireWebhookTasks(&cfg, runner)
+	return gateway.NewWebhookHandler(cfg, runner)
 }
 
 // resolveTurnRunner honors an explicit [ui-web].backend before local compute.

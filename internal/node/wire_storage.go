@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/storage"
 	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -58,6 +60,23 @@ func (n *Node) refreshMountResolver() {
 	if n.mountResolver == nil {
 		n.mountResolver = tools.NewMountResolver()
 	}
+	var untrusted []string
+	for _, m := range n.cfg.Storage.Mounts {
+		if !m.Untrusted || m.Label == "" {
+			continue
+		}
+		switch m.Type {
+		case "local":
+			if m.Path != "" {
+				untrusted = append(untrusted, m.Path)
+			}
+		case "nfs", "rclone":
+			untrusted = append(untrusted, filepath.Join(storage.DefaultMountRoot, m.Label))
+		}
+	}
+	// Exposure roots grant no filesystem access, including for remote mounts inside local ones.
+	n.mountResolver.SetUntrustedRoots(untrusted)
+
 	for _, m := range n.cfg.Storage.Mounts {
 		if m.Label == "" || m.Type != "local" || m.Path == "" {
 			continue

@@ -1094,3 +1094,11 @@ for other channels and abandoned directories. The process caps 128 files;
 each owner caps 64 MiB / 32 files, including full-size in-flight reservations.
 See [REST media configuration](../docs/configuration/channels.md) for formats,
 expiry, routing affinity and examples.
+
+### Inbound webhook confirmations
+
+Local webhook execution uses the durable task lifecycle when exactly one
+configured operator can own approvals. POST returns 202 with an approval ID;
+the same secret authenticates GET outcome polling, which resumes ready work.
+See [webhook task approvals](TASK_APPROVALS.md#webhook-invocations) for authority,
+budget and checkpoint handling. Other confirmations return an explicit 409.

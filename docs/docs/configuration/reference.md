@@ -75,6 +75,11 @@ path  = "/var/lib/lobslaw/skills"
 mode  = "ro"
 ```
 
+Set `untrusted = true` on mounts containing externally written files: filesystem
+reads, listings and searches then expose the turn and require approval for later
+outbound or irreversible calls. The default is `false`; only operator config can
+set this flag, and runtime mounts or skill manifests cannot override it.
+
 ## `[security]`
 
 ```toml

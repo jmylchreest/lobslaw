@@ -502,3 +502,35 @@ with `exposed_actions=off`. Session and always rules cannot satisfy it. Existing
 exposure rules and hard policy denials still take precedence. Approval checkpoints
 retain both the finding and all inherited ceiling clauses; approving a call cannot
 widen a ceiling or authorise the next call.
+
+## Webhook invocations
+
+`node.wireWebhookTasks` connects locally executed webhooks to the same Create,
+Pause, Decide, Claim and Finish lifecycle. The unique configured operator owns
+the approval; the actor and saved claims remain the synthetic webhook identity
+and original scope. Both initial and resumed legs check durable task authority.
+Webhook checkpoints remove reusable operation and risk-label offers, so only a
+single invocation can be approved. No conversation or permanent grants are made.
+
+The caller drives resumption by polling the authenticated webhook GET endpoint.
+There is no extra scheduler or waiting goroutine. A rebuilt handler can retrieve
+the checkpoint; the task revision and execution claim prevent duplicate dispatch.
+The owner API and existing task notices expose waiting work independently of the
+caller. Remote conversation runners cannot transport task claims, so confirmations
+on those webhooks return an explicit non-resumable 409 instead.
+
+```mermaid
+sequenceDiagram
+    participant Caller as Webhook caller
+    participant Gateway
+    participant Tasks as TaskApprovalService
+    participant Owner as Operator / task approvals
+    Caller->>Gateway: POST with bearer secret
+    Gateway->>Tasks: Create with webhook actor, run and Pause
+    Gateway-->>Caller: 202 needs_confirmation + approval_id + reason
+    Owner->>Tasks: Decide once / deny / bounded budget extension
+    Caller->>Gateway: GET ?approval_id=... with same secret
+    Gateway->>Tasks: Get and Claim ready checkpoint
+    Gateway->>Tasks: TaskRunner Resume then Finish or Pause
+    Gateway-->>Caller: 200 result / 202 another approval / 409 terminal failure
+```

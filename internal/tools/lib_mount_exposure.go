@@ -1,0 +1,102 @@
+package tools
+
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/jmylchreest/lobslaw/internal/turn"
+)
+
+type untrustedMountRoot struct {
+	root     string
+	realRoot string
+}
+
+// SetUntrustedRoots changes exposure only; runtime mounts cannot override operator declarations.
+func (r *MountResolver) SetUntrustedRoots(paths []string) {
+	roots := make([]untrustedMountRoot, 0, len(paths))
+	for _, path := range paths {
+		entry := untrustedMountRoot{root: filepath.Clean(path)}
+		if real, err := filepath.EvalSymlinks(entry.root); err == nil {
+			entry.realRoot = real
+		}
+		// Missing roots remain conservative; mounted paths are resolved again on every read.
+		roots = append(roots, entry)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.untrusted = roots
+}
+
+func includeMountExposure(ctx context.Context, tool, path string, recursive bool) {
+	if resolver := activeMountResolver.Load(); resolver != nil {
+		exposed, _ := resolver.pathExposure(path, recursive)
+		turn.IncludeExposure(ctx, exposed, tool)
+	}
+}
+
+func (t FileTarget) includeExposure(ctx context.Context, tool string, opened *os.File) {
+	resolver := activeMountResolver.Load()
+	if resolver == nil {
+		return
+	}
+	exposed, real := resolver.pathExposure(t.Path, false)
+	if !exposed && real != "" && opened != nil {
+		actual, actualErr := opened.Stat()
+		current, currentErr := os.Stat(real)
+		// A changed path cannot prove that the pinned handle still refers to trusted contents.
+		exposed = actualErr != nil || currentErr != nil || !os.SameFile(actual, current)
+	}
+	turn.IncludeExposure(ctx, exposed, tool)
+}
+
+func (r *MountResolver) pathExposure(path string, recursive bool) (bool, string) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var real string
+	for _, entry := range r.untrusted {
+		if real == "" {
+			var err error
+			real, err = filepath.EvalSymlinks(path)
+			if err != nil {
+				// Unknown origin cannot prove trust when an untrusted mount is configured.
+				return true, ""
+			}
+		}
+		realRoot, err := filepath.EvalSymlinks(entry.root)
+		if err != nil {
+			return true, real
+		}
+		for _, root := range [3]string{entry.root, entry.realRoot, realRoot} {
+			if root == "" {
+				continue
+			}
+			if mountContainsPath(path, root) || mountContainsPath(real, root) {
+				return true, real
+			}
+			// Recursive tools can read a nested mount without naming its label in their arguments.
+			if recursive && (mountContainsPath(root, path) || mountContainsPath(root, real)) {
+				return true, real
+			}
+		}
+	}
+	return false, real
+}
+
+func mountContainsPath(path, root string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// readExposingFile reads through one handle, so the bytes returned are the ones the exposure check saw.
+func readExposingFile(ctx context.Context, tool, path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	FileTarget{Path: path}.includeExposure(ctx, tool, f)
+	return io.ReadAll(f)
+}
