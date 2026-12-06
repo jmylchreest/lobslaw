@@ -73,7 +73,7 @@ describe("SubmitButton", () => {
   });
 
   it("disables a second form while its sibling sign-in form is busy", () => {
-    const html = renderToStaticMarkup(<SubmitButton busy pendingLabel="Signing in…">Sign in with JWT</SubmitButton>);
+    const html = renderToStaticMarkup(<SubmitButton busy pendingLabel="Signing in…">Sign in with token</SubmitButton>);
     expect(html).toContain('disabled=""');
     expect(html).toContain('aria-busy="true"');
     expect(html).toContain(">Signing in…</button>");

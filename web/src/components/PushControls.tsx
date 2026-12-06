@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useOptimistic, useRef, useState } from "react";
 import { api } from "../api";
 import { setRoster } from "../theme";
 import { mascotSVG } from "./Mascot";
 import { clearLocalPush, pushBindingEpoch, savePushBinding } from "../pushBinding";
-import { useAsyncAction } from "./ui";
+import { Switch, useAsyncAction } from "./ui";
 
 async function cacheAgentIcons() {
   const bots = await api.listBots();
@@ -19,9 +19,11 @@ async function cacheAgentIcons() {
   }
 }
 
-export function PushControls({ userId }: { userId: string }) {
+/** labelledBy names an existing visible label; without it the switch carries its own. */
+export function PushControls({ userId, labelledBy }: { userId: string; labelledBy?: string }) {
   const supported = window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const [enabled, setEnabled] = useState(false);
+  const [shownEnabled, setShownEnabled] = useOptimistic(enabled);
   const { pending: busy, run } = useAsyncAction();
   const [message, setMessage] = useState("");
   const operation = useRef(0);
@@ -48,11 +50,10 @@ export function PushControls({ userId }: { userId: string }) {
   if (!userId || userId === "anon") return null;
 
   function toggle() {
-    if (!supported) {
-      setMessage(!window.isSecureContext ? "Notifications require HTTPS." : "On iPhone/iPad, install Lobslaw on your Home Screen, then open it there to enable notifications (iOS 16.4+).");
-      return;
-    }
-    run(updateSubscription);
+    run(async () => {
+      setShownEnabled(!enabled);
+      await updateSubscription();
+    });
   }
 
   async function updateSubscription() {
@@ -85,7 +86,11 @@ export function PushControls({ userId }: { userId: string }) {
   }
 
   return <div className="pwa-install">
-    <button className="btn ghost" disabled={busy} aria-busy={busy} onClick={toggle}>{enabled ? "Disable notifications" : "Enable notifications"}</button>
+    {!supported ? <p className="hint">{window.isSecureContext
+      ? "Notifications aren’t available in this browser. On a phone, add Hob to your Home Screen and open it there."
+      : "Notifications need this page to be opened over HTTPS."}</p>
+      : labelledBy ? <Switch aria-labelledby={labelledBy} checked={shownEnabled} disabled={busy} aria-busy={busy} onChange={toggle} />
+      : <label className="switch-row">Notifications<Switch checked={shownEnabled} disabled={busy} aria-busy={busy} onChange={toggle} /></label>}
     {enabled && <p className="hint">Attention requests and outcomes you asked for. This device only.</p>}
     {message && <p className="hint" role="status">{message}</p>}
   </div>;
