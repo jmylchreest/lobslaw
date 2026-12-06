@@ -6,6 +6,9 @@ Background runners can pause work for approval without discarding what they have
 already done. Approval belongs to that task: it does not authorise sibling or
 child tasks, or change ordinary chat approvals.
 
+In Telegram, `/tasks` lists your waiting tasks in a private chat with expiring **Approve** (one invocation) and **Deny** buttons, subject to `command:exec` permission for `tasks`.
+Budget pauses offer only **Deny** there; use the console or REST API for a budget extension.
+
 This page documents the shared task approval API. A runner must integrate it;
 the API alone does not convert existing jobs into resumable tasks. The bot/team
 console is developed separately in PR #348.

@@ -1,0 +1,177 @@
+package gateway
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+)
+
+const (
+	taskReviewAction           = "task:review"
+	telegramTaskPageSize int32 = 8
+)
+
+var (
+	errTaskChanged     = errors.New("task changed since this button was sent")
+	errTaskNeedsBudget = errors.New("task needs a budget extension")
+)
+
+// taskReviewTarget pins a button to the task revision it was offered for.
+type taskReviewTarget struct {
+	ID       string `json:"id"`
+	Revision uint64 `json:"revision"`
+}
+
+func (h *TelegramHandler) registerTaskCommand() {
+	if h.cfg.TaskApprovals == nil || h.cfg.Prompts == nil {
+		return
+	}
+	h.commands.Register(&Command{Name: "tasks", Summary: "review waiting tasks in private", Handler: func(ctx context.Context, req CommandRequest) (string, error) {
+		chatID, err := strconv.ParseInt(req.Session.ChannelID, 10, 64)
+		if err != nil {
+			return "", fmt.Errorf("task review chat: %w", err)
+		}
+		return h.listTasks(ctx, chatID, req.Claims.UserID, strings.TrimSpace(req.Args))
+	}})
+}
+
+// listTasks sends a review for each waiting task on the page and returns the page footer.
+func (h *TelegramHandler) listTasks(ctx context.Context, chatID int64, userID, after string) (string, error) {
+	page, err := h.cfg.TaskApprovals.ListTaskApproval(ctx, &pb.ListTaskApprovalRequest{Owner: canonicalUserPrincipal(userID), Limit: telegramTaskPageSize, AfterId: after})
+	if err != nil {
+		return "", fmt.Errorf("list task approvals: %w", err)
+	}
+	sent := 0
+	for _, task := range page.Records {
+		if task.State != pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING {
+			continue
+		}
+		if err := h.sendTaskReview(ctx, chatID, userID, task); err != nil {
+			return "", err
+		}
+		sent++
+	}
+	footer := "No waiting tasks on this page."
+	if sent > 0 {
+		footer = "Use /tasks to reopen your waiting tasks."
+	}
+	if page.NextAfterId != "" {
+		footer += " Next page: /tasks " + page.NextAfterId
+	}
+	return footer, nil
+}
+
+func (h *TelegramHandler) sendTaskReview(ctx context.Context, chatID int64, userID string, task *pb.TaskApprovalRecord) error {
+	// A button must not outlive the task it decides.
+	ttl := min(h.promptTTL(), time.Until(task.GetExpiresAt().AsTime()))
+	if ttl <= 0 {
+		return nil
+	}
+	op := task.GetOperation()
+	details := fmt.Sprintf("Task %s (%s), revision %d\n%s\n%s: %s", task.Id, task.Actor, task.Revision, op.GetSummary(), op.GetAction(), op.GetResource())
+	if err := h.sendReviewText(ctx, chatID, details, "Complete task details.", "task-review.txt"); err != nil {
+		return err
+	}
+	target, err := json.Marshal(taskReviewTarget{ID: task.Id, Revision: task.Revision})
+	if err != nil {
+		return fmt.Errorf("encode task review: %w", err)
+	}
+	p, err := h.cfg.Prompts.Create(NewPrompt{Action: taskReviewAction, Resource: string(target), Channel: "telegram", ChannelID: strconv.FormatInt(chatID, 10), RaisedFor: userID, TTL: ttl})
+	if err != nil {
+		return fmt.Errorf("create task review: %w", err)
+	}
+	deny := map[string]string{"text": "Deny", "callback_data": "task:deny:" + p.ID}
+	if op.GetRequiresBudgetExtension() {
+		return h.sendTaskButtons(ctx, chatID, fmt.Sprintf("Task %s needs a budget extension, which needs the console or the REST API. You can deny it here.", task.Id), deny)
+	}
+	approve := map[string]string{"text": "Approve", "callback_data": "task:approve:" + p.ID}
+	return h.sendTaskButtons(ctx, chatID, fmt.Sprintf("Decide task %s, revision %d: approve this invocation once, or deny the task.", task.Id, task.Revision), approve, deny)
+}
+
+func (h *TelegramHandler) sendTaskButtons(ctx context.Context, chatID int64, text string, buttons ...map[string]string) error {
+	return h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text, "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{buttons}}})
+}
+
+func (h *TelegramHandler) handleTaskCallback(ctx context.Context, q *tgCallbackQuery) {
+	if h.cfg.TaskApprovals == nil || h.cfg.Prompts == nil || q.From == nil || q.Message == nil {
+		return
+	}
+	rest, _ := strings.CutPrefix(q.Data, "task:")
+	verb, id, ok := strings.Cut(rest, ":")
+	if !ok || !h.mayResolve(ctx, id, q) {
+		return
+	}
+	claims, ok := h.reviewerClaims(ctx, q, "tasks", "tasks")
+	if !ok {
+		return
+	}
+	if err := h.decideTask(ctx, q.Message.Chat.ID, claims.UserID, verb, id); err != nil {
+		h.log.Warn("telegram: task decision failed", "err", err)
+		h.answerCallback(q, taskDecisionFailureReply(err))
+		return
+	}
+	h.answerCallback(q, "Task decision recorded. Use /tasks to see the current state.")
+}
+
+func (h *TelegramHandler) decideTask(ctx context.Context, chatID int64, userID, verb, promptID string) error {
+	p, err := h.pendingReview(promptID, chatID, userID)
+	if err != nil {
+		return err
+	}
+	if p.Action != taskReviewAction {
+		return errReviewNotYours
+	}
+	var target taskReviewTarget
+	if err := json.Unmarshal([]byte(p.Resource), &target); err != nil {
+		return fmt.Errorf("decode task review: %w", err)
+	}
+	owner := canonicalUserPrincipal(userID)
+	current, err := h.cfg.TaskApprovals.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: target.ID, Owner: owner})
+	if err != nil {
+		return err
+	}
+	task := current.GetRecord()
+	if task.GetRevision() != target.Revision || task.GetState() != pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING {
+		return errTaskChanged
+	}
+	var choice pb.TaskApprovalChoice
+	var decision PromptDecision
+	switch verb {
+	case "approve":
+		if task.GetOperation().GetRequiresBudgetExtension() {
+			return errTaskNeedsBudget
+		}
+		choice, decision = pb.TaskApprovalChoice_TASK_APPROVAL_CHOICE_ONCE, PromptApproved
+	case "deny":
+		choice, decision = pb.TaskApprovalChoice_TASK_APPROVAL_CHOICE_DENY, PromptDenied
+	default:
+		return fmt.Errorf("unknown task decision %q", verb)
+	}
+	if err := h.cfg.Prompts.Resolve(promptID, decision, PromptScopeOnce); err != nil {
+		return err
+	}
+	_, err = h.cfg.TaskApprovals.DecideTaskApproval(ctx, &pb.DecideTaskApprovalRequest{Id: target.ID, Owner: owner, Revision: target.Revision, Choice: choice})
+	return err
+}
+
+func taskDecisionFailureReply(err error) string {
+	switch code := status.Code(err); {
+	case errors.Is(err, errTaskChanged), code == codes.Aborted:
+		return "This task has changed; this button is stale. Reopen /tasks before deciding."
+	case errors.Is(err, errTaskNeedsBudget):
+		return "This task cannot be decided here. Budget extensions need the console or the REST API; reopen /tasks for current options."
+	case errors.Is(err, errReviewNotYours), code == codes.PermissionDenied, code == codes.NotFound:
+		return "This task review is unavailable or was not addressed to you. Reopen /tasks."
+	default:
+		return "Task decision could not be recorded. The prompt may have expired or already been closed; reopen /tasks."
+	}
+}

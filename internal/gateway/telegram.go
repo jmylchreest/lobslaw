@@ -82,6 +82,9 @@ type TelegramConfig struct {
 	// opted this channel in gets.
 	Notices *Notices
 
+	// TaskApprovals shares owner decisions with REST without exposing execution claims.
+	TaskApprovals TaskApprovalAPI
+
 	// QueueMode and QueueDebounce configure per-conversation turn
 	// serialisation. Zero value is QueueSerial, which is both the
 	// safe default and the one that drops nothing.
@@ -500,6 +503,7 @@ func NewTelegramHandler(cfg TelegramConfig, runner turn.Runner) (*TelegramHandle
 	h.commands = NewCommandSet(cfg.CommandAuthorizer, logger)
 	RegisterBuiltinCommands(h.commands, h.conv)
 	h.registerLearnedCommand()
+	h.registerTaskCommand()
 	h.registerCalendarCommand()
 	h.registerGitHubCommand()
 	// Nil leaves /grants unregistered — see RegisterGrantCommands.
@@ -804,7 +808,7 @@ func (h *TelegramHandler) sendNoticedReply(ctx context.Context, chatID int64, pl
 		h.sendText(chatID, noticed)
 		return
 	}
-	if err := h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": noticed, "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{{{"text": "Review pending skills", "callback_data": "learned:list:1"}}}}}); err != nil {
+	if err := h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": noticed, "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{{{"text": "Review pending skills", "callback_data": "learned:list:1"}}}}}); err != nil {
 		h.log.Warn("telegram: review notice delivery failed", "err", err)
 		h.sendText(chatID, noticed)
 	}
@@ -820,11 +824,16 @@ func (h *TelegramHandler) sendNoticedReply(ctx context.Context, chatID int64, pl
 // {"inline_keyboard": [[{text, callback_data}, ...]]}. Callback
 // data is prefixed "prompt:approve:<id>" / "prompt:deny:<id>" so
 // the handler can parse the verb + id without a separate mapping.
-func (h *TelegramHandler) sendConfirmationKeyboard(chatID int64, req turn.Request, resp *turn.Response, session SessionRef) {
-	ttl := h.cfg.ConfirmationTTL
-	if ttl <= 0 {
-		ttl = DefaultPromptTTL
+// promptTTL is how long a Telegram button stays usable.
+func (h *TelegramHandler) promptTTL() time.Duration {
+	if h.cfg.ConfirmationTTL > 0 {
+		return h.cfg.ConfirmationTTL
 	}
+	return DefaultPromptTTL
+}
+
+func (h *TelegramHandler) sendConfirmationKeyboard(chatID int64, req turn.Request, resp *turn.Response, session SessionRef) {
+	ttl := h.promptTTL()
 	// The paused turn rides on the prompt itself. It used to live in a
 	// Go map on this handler, which is why an approval after a restart
 	// could only tell the user to send it again, and why a tap that
@@ -1015,6 +1024,10 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 		h.handleLearnedCallback(ctx, q)
 		return
 	}
+	if strings.HasPrefix(q.Data, "task:") {
+		h.handleTaskCallback(ctx, q)
+		return
+	}
 
 	parts := strings.SplitN(q.Data, ":", 3)
 	if len(parts) != 3 || parts[0] != "prompt" {
@@ -1048,6 +1061,10 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 		}
 		if strings.HasPrefix(p.Action, "learned:") || p.Action == "calendar:ui" {
 			h.answerCallback(q, "Use the skill review buttons or reopen /learned.")
+			return
+		}
+		if p.Action == taskReviewAction {
+			h.answerCallback(q, "Use the task buttons or reopen /tasks.")
 			return
 		}
 	}

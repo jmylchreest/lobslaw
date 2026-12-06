@@ -68,7 +68,7 @@ func (h *TelegramHandler) SendAttachments(ctx context.Context, chatID int64, att
 				"reference", a.Reference, "kind", a.Kind, "err", err)
 			if errors.Is(err, errTelegramArtifactTooLarge) {
 				text := fmt.Sprintf("I couldn’t send %q: %s.", a.Filename, errTelegramArtifactTooLarge)
-				if err := h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text}); err != nil {
+				if err := h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text}); err != nil {
 					h.log.Error("telegram: attachment refusal not delivered", "err", err)
 				}
 			}
