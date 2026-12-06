@@ -82,6 +82,9 @@ type TelegramConfig struct {
 	// opted this channel in gets.
 	Notices *Notices
 
+	// TaskApprovals shares owner decisions with REST without exposing execution claims.
+	TaskApprovals TaskApprovalAPI
+
 	// QueueMode and QueueDebounce configure per-conversation turn
 	// serialisation. Zero value is QueueSerial, which is both the
 	// safe default and the one that drops nothing.
@@ -500,6 +503,7 @@ func NewTelegramHandler(cfg TelegramConfig, runner turn.Runner) (*TelegramHandle
 	h.commands = NewCommandSet(cfg.CommandAuthorizer, logger)
 	RegisterBuiltinCommands(h.commands, h.conv)
 	h.registerLearnedCommand()
+	h.registerTaskCommand()
 	h.registerCalendarCommand()
 	h.registerGitHubCommand()
 	// Nil leaves /grants unregistered — see RegisterGrantCommands.
@@ -1015,6 +1019,10 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 		h.handleLearnedCallback(ctx, q)
 		return
 	}
+	if strings.HasPrefix(q.Data, "task:") {
+		h.handleTaskCallback(ctx, q)
+		return
+	}
 
 	parts := strings.SplitN(q.Data, ":", 3)
 	if len(parts) != 3 || parts[0] != "prompt" {
@@ -1048,6 +1056,10 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 		}
 		if strings.HasPrefix(p.Action, "learned:") || p.Action == "calendar:ui" {
 			h.answerCallback(q, "Use the skill review buttons or reopen /learned.")
+			return
+		}
+		if p.Action == taskReviewAction {
+			h.answerCallback(q, "Use the task buttons or reopen /tasks.")
 			return
 		}
 	}

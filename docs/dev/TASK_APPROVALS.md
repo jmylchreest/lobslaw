@@ -9,6 +9,10 @@ before resuming it. The main integration points are the typed
 The team registry's delegated and inbox runners use this mechanism. Their
 queue linkage and specialist context rules are described below. Console task
 decisions use the same owner-facing API rather than conversation prompt grants.
+
+Telegram `/tasks` uses the existing prompt registry with an owner and revision in each review resource, checks the tapper and expiry, and calls the same owner-facing decision API with once or deny.
+Budget pauses offer only denial in Telegram; extensions require the console or REST API.
+
 Telegram and Slack conversation continuations queue through their conversation's
 turn gate and cluster lease until the resumed transcript is appended; the task
 execution claims described here remain a separate mechanism.
@@ -430,10 +434,17 @@ Finish/CheckGrant and private checkpoint access are not console operations.
 ```mermaid
 sequenceDiagram
   participant Owner as Owner browser
+  participant Telegram
   participant Web as ui-web gateway
   participant Backend as ConsoleService backend
   participant Approval as Shared TaskApprovalAPI
   participant Worker as Delegation/inbox worker
+  Owner->>Telegram: /tasks in private chat
+  Telegram->>Approval: ListTaskApproval (canonical owner, bounded page)
+  Telegram-->>Owner: Expiring prompt buttons bound to owner and revision
+  Owner->>Telegram: task:approve/deny:prompt-id
+  Telegram->>Telegram: Check audience, policy, prompt expiry and task revision
+  Telegram->>Approval: DecideTaskApproval (owner, revision, once/deny)
   Owner->>Web: GET task-approvals (login cookie)
   Web->>Backend: QueryConsole.task_approvals (verified identity)
   Backend->>Approval: ListTaskApproval (canonical owner)
