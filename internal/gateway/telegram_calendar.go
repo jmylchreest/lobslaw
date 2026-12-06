@@ -51,7 +51,7 @@ func (h *TelegramHandler) calendarPost(ctx context.Context, chat int64, claims *
 		}
 		rows = append(rows, []map[string]string{{"text": button.Label, "callback_data": "cal:do:" + p.ID}})
 	}
-	return h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": chat, "text": text, "reply_markup": map[string]any{"inline_keyboard": rows}})
+	return h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chat, "text": text, "reply_markup": map[string]any{"inline_keyboard": rows}})
 }
 func (h *TelegramHandler) registerCalendarsCommand() {
 	h.commands.Register(&Command{Name: "calendars", Summary: "manage calendar accounts, nicknames and preferences privately", Handler: func(ctx context.Context, req CommandRequest) (string, error) {

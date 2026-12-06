@@ -428,6 +428,7 @@ func (n *Node) buildTelegramHandler(ch config.GatewayChannelConfig, runner turn.
 		// approval and leaves the CLI path working.
 		Enrolments:        n.enrolmentDecider(),
 		Learned:           n.learnedReviews(),
+		TaskApprovals:     n.taskApprovalAPI(),
 		Calendar:          n.calendarManagement(),
 		GitHub:            n.githubManagement(),
 		CommandAuthorizer: n.commandAuthorizerOrNil(),
