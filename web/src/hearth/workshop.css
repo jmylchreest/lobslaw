@@ -172,6 +172,8 @@
 .hb-byline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--hb-muted); font-size: var(--hb-text-small); }
 .hb-byline a,.hb-related,.hb-page>a,.hb-card a:not(.hb-btn) { text-decoration: underline; text-underline-offset: 3px; color: var(--hb-moss); }
 .hb-portrait { display: block; flex: none; object-fit: contain; border-radius: 50%; background: var(--hb-deep); }
+/* Narrow screens hide bare svg icons in chat headers; a drawn portrait is the hob's avatar, not an icon. */
+.hb-room .room-head > .hb-portrait { display: block !important; }
 .hb-catalog { display: grid; gap: 16px; max-width: 1040px; }
 .hb-catalog-heading,.hb-catalog-custom { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .hb-catalog h2 { font: 550 23px/1.2 var(--hb-display); margin: 0; }
@@ -667,8 +669,6 @@
   .hb-rail nav a { position: relative; }
   .hb-nav-count { position: absolute; right: 13%; top: 4px; min-width: 13px; text-align: center; background: var(--hb-amber); border-radius: 10px; font-size: var(--hb-text-small); }
   .hb-room .room-head { display: grid; grid-template-columns: 38px minmax(0,1fr); gap: 8px; min-height: 56px; padding-block: 8px; }
-  /* The chat header hides bare svg icons on phones; a drawn portrait is the hob's avatar, not an icon. */
-  .hb-room .room-head > .hb-portrait { display: block !important; }
   .hb-room .room-head > .grow { display: block; min-width: 0; }
   .hb-room .room-head .room-nm { flex-wrap: nowrap; }
   .hb-room .room-head h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

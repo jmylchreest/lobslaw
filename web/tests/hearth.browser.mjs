@@ -508,6 +508,14 @@ try {
   await button("Pause automatic source checks").click();
   await button("Resume automatic source checks").waitFor();
   assert.equal(await page.locator(".hb-paused-note").count(), 0, "Schedules repeated its own pause notice");
+  // The router treats these as Schedules too, so they mustn't repeat the notice either.
+  for (const path of ["/schedules/", "/Schedules"]) {
+    await page.goto(origin + path);
+    await button("Resume automatic source checks").waitFor();
+    assert.equal(await page.locator(".hb-paused-note").count(), 0, `${path} repeated the Schedules pause notice`);
+  }
+  await page.goto(origin + "/schedules/new");
+  await page.locator(".hb-paused-note").waitFor({ state: "visible" });
   await page.goto(origin);
   await page.locator(".hb-paused-note").filter({ hasText: "Automatic source checks paused." }).waitFor({ state: "visible" });
   await page.goto(origin + "/schedules");
