@@ -396,6 +396,8 @@ type StorageMountConfig struct {
 	Label string `koanf:"label"`
 	Type  string `koanf:"type"`
 	Path  string `koanf:"path,omitempty"`
+	// Untrusted marks externally written contents; only operator configuration sets this flag.
+	Untrusted bool `koanf:"untrusted"`
 	// Mode is the access bits granted to the agent for this mount,
 	// expressed as any subset of "rwx" (case-insensitive). Empty or
 	// "r"/"ro" → read-only (the safe default). "rw" enables write,

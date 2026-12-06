@@ -132,6 +132,7 @@ func newReadPDFHandler(cfg PDFConfig, client *http.Client) compute.BuiltinFunc {
 			}
 		}
 
+		includeMountExposure(ctx, "read_pdf", abs, false)
 		data, err := os.ReadFile(abs)
 		if err != nil {
 			return nil, 2, fmt.Errorf("read_pdf: read file: %w", err)

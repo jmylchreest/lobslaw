@@ -483,6 +483,10 @@ explicitly untrusted builtin output and external tool output. `ToolDef.OutputUnt
 is an optional operator declaration; MCP, skill and subprocess output defaults to
 untrusted, while builtin sources declare their untrusted output explicitly.
 Neither model text nor tool arguments can set or clear either marker.
+Operator-configured `storage.mounts[].untrusted` also exposes filesystem content
+and names through `turn.IncludeExposure`, attributed to the reading tool.
+Mount checks resolve symlinks and traversal; recursive operations include nested
+untrusted mounts, and runtime mount declarations cannot change trust.
 GitHub and Calendar output is untrusted too, since issues, comments and
 invitations can be written by anyone.
 

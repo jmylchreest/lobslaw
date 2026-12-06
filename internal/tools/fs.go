@@ -34,7 +34,7 @@ const (
 // readFileBuiltin streams a text file with offset/limit paging.
 // JSON output so the model can reason about line numbers without
 // re-parsing.
-func readFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, error) {
+func readFileBuiltin(ctx context.Context, args map[string]string) ([]byte, int, error) {
 	path := strings.TrimSpace(args["path"])
 	if path == "" {
 		return compute.MarshalToolError("missing_arg", "path is required",
@@ -87,6 +87,7 @@ func readFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, er
 			"check the path exists and is readable")
 	}
 	defer func() { _ = f.Close() }()
+	target.includeExposure(ctx, "read_file", f)
 
 	if fi, statErr := f.Stat(); statErr == nil && fi.IsDir() {
 		return compute.MarshalToolError("is_directory", path+" is a directory, not a file",
@@ -134,7 +135,7 @@ func readFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, er
 
 // listFilesBuiltin returns directory entries with name, is_dir, size.
 // Absolute path required; internal paths hidden; output capped.
-func listFilesBuiltin(_ context.Context, args map[string]string) ([]byte, int, error) {
+func listFilesBuiltin(ctx context.Context, args map[string]string) ([]byte, int, error) {
 	path := strings.TrimSpace(args["path"])
 	if path == "" {
 		return compute.MarshalToolError("missing_arg", "path is required",
@@ -191,6 +192,7 @@ func listFilesBuiltin(_ context.Context, args map[string]string) ([]byte, int, e
 	if err != nil {
 		return compute.MarshalToolError("read_failed", err.Error(), "")
 	}
+	target.includeExposure(ctx, "list_files", nil)
 
 	type entry struct {
 		Name  string `json:"name"`
@@ -217,6 +219,7 @@ func listFilesBuiltin(_ context.Context, args map[string]string) ([]byte, int, e
 			size = fi.Size()
 		}
 		out = append(out, entry{Name: e.Name(), IsDir: e.IsDir(), Size: size})
+		includeMountExposure(ctx, "list_files", filepath.Join(path, e.Name()), false)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].IsDir != out[j].IsDir {
@@ -281,6 +284,7 @@ func globBuiltin(ctx context.Context, args map[string]string) ([]byte, int, erro
 	}
 	var matches []match
 	truncated := false
+	includeMountExposure(ctx, "glob", root, true)
 
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, werr error) error {
 		if werr != nil {
@@ -420,6 +424,7 @@ func searchFilesBuiltin(ctx context.Context, args map[string]string) ([]byte, in
 	glob := strings.TrimSpace(args["glob"])
 
 	bin, argv := chooseSearchCommand(pattern, searchPath, glob)
+	includeMountExposure(ctx, "grep", searchPath, true)
 	cmd := exec.CommandContext(ctx, bin, argv...)
 	cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/local/bin"}
 	var stderrBuf bytes.Buffer

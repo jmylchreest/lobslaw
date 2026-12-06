@@ -92,8 +92,9 @@ func (m MountMode) String() string {
 // rejected — the agent has no business reading /etc/passwd just
 // because it knows the path. This is the storage-isolation contract.
 type MountResolver struct {
-	mu     sync.RWMutex
-	mounts map[string]mountEntry
+	untrusted []untrustedMountRoot
+	mu        sync.RWMutex
+	mounts    map[string]mountEntry
 	// roots holds each mount's directory handle, opened at Register so a later symlink swap in the root path is not followed.
 	roots map[string]*os.Root
 }

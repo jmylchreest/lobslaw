@@ -122,6 +122,7 @@ func newReadAudioHandler(cfg AudioConfig, client *http.Client) compute.BuiltinFu
 			}
 		}
 
+		includeMountExposure(ctx, "read_audio", abs, false)
 		data, err := os.ReadFile(abs)
 		if err != nil {
 			return nil, 2, fmt.Errorf("read_audio: read file: %w", err)

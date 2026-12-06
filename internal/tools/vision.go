@@ -158,6 +158,7 @@ func newReadImageHandler(cfg VisionConfig, client *http.Client) compute.BuiltinF
 			}
 		}
 
+		includeMountExposure(ctx, "read_image", abs, false)
 		data, err := os.ReadFile(abs)
 		if err != nil {
 			return nil, 2, fmt.Errorf("read_image: read file: %w", err)

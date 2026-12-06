@@ -151,7 +151,7 @@ func writeFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, e
 // must appear exactly once — the "I meant the first one" class of
 // bug is ruled out. The file's per-path lock prevents interleaved
 // edits producing inconsistent state.
-func editFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, error) {
+func editFileBuiltin(ctx context.Context, args map[string]string) ([]byte, int, error) {
 	path := strings.TrimSpace(args["path"])
 	if path == "" {
 		return compute.MarshalToolError("missing_arg", "path is required", "pass an absolute filesystem path")
@@ -195,6 +195,7 @@ func editFileBuiltin(_ context.Context, args map[string]string) ([]byte, int, er
 		}
 		return compute.MarshalToolError("read_failed", err.Error(), "")
 	}
+	target.includeExposure(ctx, "edit_file", nil)
 	bodyStr := string(body)
 	count := strings.Count(bodyStr, oldStr)
 	if count == 0 {
