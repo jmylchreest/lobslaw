@@ -60,7 +60,7 @@ func (h *TelegramHandler) listTasks(ctx context.Context, chatID int64, userID, a
 	if page.NextAfterId != "" {
 		text += " Next page: /tasks " + page.NextAfterId
 	}
-	return h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text})
+	return h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text})
 }
 
 func (h *TelegramHandler) sendTaskReview(ctx context.Context, chatID int64, userID string, task *pb.TaskApprovalRecord) error {
@@ -81,7 +81,7 @@ func (h *TelegramHandler) sendTaskReview(ctx context.Context, chatID int64, user
 	details := fmt.Sprintf("Task %s (%s), revision %d\n%s\n%s: %s", task.Id, task.Actor, task.Revision, op.GetSummary(), op.GetAction(), op.GetResource())
 	// Buttons follow the complete details, so nothing is approved unread.
 	if len(details) <= learnedInlineBytes {
-		err = h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": details})
+		err = h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": details})
 	} else {
 		err = h.sendLearnedDocument(ctx, chatID, details)
 	}
@@ -100,7 +100,7 @@ func (h *TelegramHandler) sendTaskReview(ctx context.Context, chatID int64, user
 		buttons = append(buttons, map[string]string{"text": "Approve", "callback_data": "task:approve:" + p.ID})
 	}
 	buttons = append(buttons, map[string]string{"text": "Deny", "callback_data": "task:deny:" + p.ID})
-	return h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text, "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{buttons}}})
+	return h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text, "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{buttons}}})
 }
 
 func (h *TelegramHandler) handleTaskCallback(ctx context.Context, q *tgCallbackQuery) {

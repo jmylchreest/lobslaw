@@ -59,7 +59,7 @@ func (h *TelegramHandler) listLearned(ctx context.Context, chatID int64, claims 
 		return err
 	}
 	if len(rows) == 0 {
-		return h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": "No proposed skills or amendments are waiting for your review."})
+		return h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": "No proposed skills or amendments are waiting for your review."})
 	}
 	pages := (len(rows) + learnedPageSize - 1) / learnedPageSize
 	if page < 1 || page > pages {
@@ -88,7 +88,7 @@ func (h *TelegramHandler) listLearned(ctx context.Context, chatID int64, claims 
 	if page < pages {
 		buttons = append(buttons, []map[string]string{{"text": "Next", "callback_data": "learned:list:" + strconv.Itoa(page+1)}})
 	}
-	return h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text.String(), "reply_markup": map[string]any{"inline_keyboard": buttons}})
+	return h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text.String(), "reply_markup": map[string]any{"inline_keyboard": buttons}})
 }
 
 func (h *TelegramHandler) showLearned(ctx context.Context, chatID int64, claims *types.Claims, id string) error {
@@ -99,7 +99,7 @@ func (h *TelegramHandler) showLearned(ctx context.Context, chatID int64, claims 
 	text := renderLearnedReview(r)
 	// Do not offer approval if delivery of the complete content failed.
 	if len(text) <= learnedInlineBytes {
-		err = h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text})
+		err = h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text})
 	} else {
 		err = h.sendLearnedDocument(ctx, chatID, text)
 	}
@@ -111,7 +111,7 @@ func (h *TelegramHandler) showLearned(ctx context.Context, chatID int64, claims 
 	if err != nil {
 		return err
 	}
-	return h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": fmt.Sprintf("Decide %s, revision %d. Read the complete review above before approving. Later leaves it pending.", r.Name, r.Revision), "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{{{"text": "Approve", "callback_data": "learned:approve:" + p.ID}, {"text": "Deny", "callback_data": "learned:deny:" + p.ID}, {"text": "Later", "callback_data": "learned:later:" + p.ID}}}}})
+	return h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": fmt.Sprintf("Decide %s, revision %d. Read the complete review above before approving. Later leaves it pending.", r.Name, r.Revision), "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{{{"text": "Approve", "callback_data": "learned:approve:" + p.ID}, {"text": "Deny", "callback_data": "learned:deny:" + p.ID}, {"text": "Later", "callback_data": "learned:later:" + p.ID}}}}})
 }
 
 // These callbacks are distinct from tool confirmations: no session or always
@@ -197,24 +197,24 @@ func (h *TelegramHandler) decideLearnedCallback(ctx context.Context, q *tgCallba
 		return err
 	}
 	if verb == "later" {
-		return h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": q.Message.Chat.ID, "text": "Left pending. Reopen /learned when you are ready."})
+		return h.botPost(ctx, "sendMessage", map[string]any{"chat_id": q.Message.Chat.ID, "text": "Left pending. Reopen /learned when you are ready."})
 	}
 	result, err := h.cfg.Learned.Decide(ctx, claims, target.ID, target.Revision, target.Digest, verb == "approve")
 	if err != nil {
 		return err
 	}
-	return h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": q.Message.Chat.ID, "text": result})
+	return h.botPost(ctx, "sendMessage", map[string]any{"chat_id": q.Message.Chat.ID, "text": result})
 }
 
-func (h *TelegramHandler) learnedPost(ctx context.Context, method string, body any) error {
+func (h *TelegramHandler) botPost(ctx context.Context, method string, body any) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
-	return h.learnedRequest(ctx, method, "application/json", bytes.NewReader(raw))
+	return h.botRequest(ctx, method, "application/json", bytes.NewReader(raw))
 }
 
-func (h *TelegramHandler) learnedRequest(ctx context.Context, method, contentType string, body io.Reader) error {
+func (h *TelegramHandler) botRequest(ctx context.Context, method, contentType string, body io.Reader) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/bot%s/%s", h.base, h.cfg.BotToken, method), body)
 	if err != nil {
 		return err
@@ -256,5 +256,5 @@ func (h *TelegramHandler) sendLearnedDocument(ctx context.Context, chatID int64,
 	if err := writer.Close(); err != nil {
 		return err
 	}
-	return h.learnedRequest(ctx, "sendDocument", writer.FormDataContentType(), &body)
+	return h.botRequest(ctx, "sendDocument", writer.FormDataContentType(), &body)
 }

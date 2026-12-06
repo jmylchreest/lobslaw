@@ -808,7 +808,7 @@ func (h *TelegramHandler) sendNoticedReply(ctx context.Context, chatID int64, pl
 		h.sendText(chatID, noticed)
 		return
 	}
-	if err := h.learnedPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": noticed, "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{{{"text": "Review pending skills", "callback_data": "learned:list:1"}}}}}); err != nil {
+	if err := h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": noticed, "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{{{"text": "Review pending skills", "callback_data": "learned:list:1"}}}}}); err != nil {
 		h.log.Warn("telegram: review notice delivery failed", "err", err)
 		h.sendText(chatID, noticed)
 	}
