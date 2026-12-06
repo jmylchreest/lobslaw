@@ -146,13 +146,12 @@ export function Hearth() {
   const summary = inboxSummary(state, team?.id, bots, approvals, sessions);
   const teamApprovals = summary.requests;
   const inbox = pathname.startsWith("/inbox");
-  const inboxSection = inbox || pathname === "/approvals" || pathname.startsWith("/approvals/");
   const chat = pathname === "/" || (/^\/bots\/[^/]+$/.test(pathname) && pathname !== "/bots/new");
   const mobileDetail = /^\/(inbox|artifacts|hobs|jobs)\/[^/]+/.test(pathname);
   const pulse = pulseStatus(state);
   const nav: { to: string; icon: IconName; label: string; mobile: string }[] = [
     { to: "/", icon: "chat", label: "Main chat", mobile: "Chat" },
-    { to: "/hobs", icon: "hobs", label: "Conversations", mobile: "Hobs" },
+    { to: "/hobs", icon: "hobs", label: "Hobs", mobile: "Hobs" },
     { to: "/inbox", icon: "inbox", label: "Inbox", mobile: "Inbox" },
     { to: "/artifacts", icon: "files", label: "Files", mobile: "Files" },
     { to: "/schedules", icon: "clock", label: "Schedules", mobile: "" },
@@ -208,7 +207,7 @@ export function Hearth() {
             </nav>
             <nav className="hb-workspace-links" aria-label="Workspace">
               {nav.map(({ to, icon, label, mobile }) => (
-                <NavLink end={to === "/"} key={to} to={to} className={({ isActive }) => `${isActive || chat && to === "/" || inboxSection && to === "/inbox" ? "active" : ""}${mobile ? "" : " desktop-only"}${to === "/" || to === "/hobs" ? " mobile-only" : ""}`}>
+                <NavLink end={to === "/"} key={to} to={to} className={({ isActive }) => `${isActive || chat && to === "/" ? "active" : ""}${mobile ? "" : " desktop-only"}${to === "/" ? " mobile-only" : ""}`}>
                   <Icon name={icon} />
                   <span className="hb-desktop-name">{label}</span>
                   <span className="hb-mobile-name">{mobile}</span>

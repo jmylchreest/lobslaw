@@ -100,6 +100,10 @@ try {
   });
   await page.goto(origin);
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "main chat overflows horizontally at 1440×900");
+  const hobsLink = page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Hobs", exact: true });
+  assert.ok(await hobsLink.isVisible(), "desktop sidebar is missing Hobs");
+  assert.equal(await hobsLink.getAttribute("href"), "/hobs");
   const inboxBadge = page.locator('.hb-nav-count');
   await inboxBadge.waitFor();
   const needsYou = Number(await inboxBadge.textContent());
@@ -238,6 +242,11 @@ try {
   assert.equal(await job.getByRole("listitem").count(), 2);
   await job.getByRole("status").getByText("Ready to read", { exact: true }).waitFor();
   assert.ok(await job.evaluate((el, original) => el === original, originalJob), "the job card was replaced when work finished");
+  await page.getByText(/Fern checked the notebook and Pip pulled the findings together/).waitFor();
+  await page.waitForFunction(() => {
+    const thread = document.querySelector(".thread");
+    return thread && thread.scrollHeight - thread.clientHeight - thread.scrollTop < 2;
+  }, null, { timeout: 5000 }).catch(async () => assert.fail("the thread did not follow Bracken's reply: " + await page.evaluate(() => { const t = document.querySelector(".thread"); return `top=${t?.scrollTop} max=${t && t.scrollHeight - t.clientHeight} threads=${document.querySelectorAll(".thread").length} url=${location.href}`; })));
   await handoff.click();
   await page.getByRole("heading",{name:"Fern",exact:true}).waitFor();
   const exchange = page.getByRole("link",{name:/Asked by Bracken/});
