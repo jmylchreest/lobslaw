@@ -1318,8 +1318,8 @@ func (n *Node) runTaskAsAgentTurn(ctx context.Context, task *lobslawv1.Scheduled
 	if err != nil {
 		return fmt.Errorf("agent loop: %w", err)
 	}
-	if shared && resp.NeedsConfirmation {
-		return fmt.Errorf("shared task %q requires interactive approval; scheduled run did not complete", task.Id)
+	if resp.NeedsConfirmation {
+		return fmt.Errorf("scheduled task %q requires interactive approval; scheduled run did not complete: %s", task.Id, resp.ConfirmationReason)
 	}
 	n.log.Info("scheduler: agent task completed",
 		"task_id", task.Id,
@@ -1353,7 +1353,10 @@ func (n *Node) runCommitmentAsAgentTurn(ctx context.Context, c *lobslawv1.AgentC
 	if err != nil {
 		return fmt.Errorf("agent loop: %w", err)
 	}
-	if n.hearth != nil && c.Params["channel"] == "bot" && !resp.NeedsConfirmation && strings.TrimSpace(resp.Reply) != "" {
+	if resp.NeedsConfirmation {
+		return fmt.Errorf("commitment %q requires interactive approval; scheduled run did not complete: %s", c.Id, resp.ConfirmationReason)
+	}
+	if n.hearth != nil && c.Params["channel"] == "bot" && strings.TrimSpace(resp.Reply) != "" {
 		return n.deliverHearthReminder(ctx, c, resp.Reply)
 	}
 	n.log.Info("scheduler: agent commitment completed",

@@ -400,6 +400,10 @@ checks still apply; interactive confirmation prevents unattended completion.
 Content or owner changes invalidate approval. A separate automation role is not
 required: explicit activation is the owner's authorization to act on their behalf.
 
+Legacy scheduled turns and commitments return an error naming the confirmation reason when
+approval is needed. Recurring tasks save it in `params.last_error` and advance to the next
+scheduled occurrence; commitments follow their existing completion ordering and log the error.
+
 ## Recurring agent schedule validation
 
 Recurring `agent:turn` tasks have a one-minute minimum recurrence. The shared

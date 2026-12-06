@@ -450,13 +450,16 @@ type ToolPermission struct {
 
 Tools are executed via `exec` with a typed argv array — never via shell. Parameters are substituted into `ArgvTpl` slots by position, with type validation. Shell metacharacters in parameters are data, not syntax.
 
-**Policy default based on risk tier** (overridable per-rule):
+**Builtin policy seeds based on risk tier** (priority 1, overridable per-rule):
 
 | Risk tier | Default effect |
 |-----------|----------------|
 | `reversible` | `allow` |
-| `communicating` | `require_confirmation` for non-trusted destinations |
-| `irreversible` | `require_confirmation` always |
+| `communicating` | `allow`; runner-owned exposure checks can require confirmation |
+| `irreversible` | `require_confirmation`, except `shell_command` uses its command classifier and approval mode |
+
+Sensitive tools in `noSeedTools` receive no seed, and disabled tools are not registered.
+The trusted-destination carve-out for communicating tools is not implemented here.
 
 **Per-turn budgets:**
 

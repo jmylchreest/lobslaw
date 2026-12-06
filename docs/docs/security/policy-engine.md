@@ -362,13 +362,13 @@ Malformed or unsupported non-empty subjects (e.g. `owner`, `user:`, or `channel:
 refuse boot, naming the rule ID. Empty subjects and `*` remain supported wildcards. See
 [Subject matching](/configuration/policy-rules#subject-matching).
 
-Multiple rules per request? The engine sorts by `priority` (descending) and takes the first match's effect. If nothing matches and the resource has a default-allow seed (built-in tools at priority 1), allow. Otherwise deny.
+Multiple rules per request? The engine sorts by `priority` (descending) and takes the first match's effect, including built-in seeds at priority 1. If no rule matches, deny.
 
 **Priorities, by convention:**
 
 | Range | Use |
 |---|---|
-| 1 | Default-allow seeds (built-in tools) |
+| 1 | Built-in seeds: allow or require confirmation according to risk tier |
 | 10 | Reserved; no rule is auto-seeded here today, and sensitive built-ins get no seed at all |
 | 20–99 | Operator-declared allow rules |
 | 100+ | Operator-declared overrides + `require_confirmation` for risky tools |
@@ -378,10 +378,16 @@ A higher number wins. Within the same priority, the engine is deterministic (sor
 
 ## Default seeds
 
-On first boot, `internal/node/wire_seeds.go` writes a fixed set of rules:
+On boot, `internal/node/wire_seeds.go` reconciles rules for registered built-ins:
 
-- **Allow** each `BuiltinScheme` tool (the in-process built-ins) outside the sensitive-tool exclusion list at priority 1.
+- **Allow** `reversible` and `communicating` built-ins at priority 1.
+- **Require confirmation** for `irreversible` built-ins at the same priority 1, including `write_file`, `edit_file`, `binary_install` and `memory_forget`. Each tool has one seed; there is no stacked deny.
+- `shell_command` keeps its allow seed: its separate command classifier and approval mode govern confirmation under `shell:run`. A tool-level confirmation would add a second prompt and ask even for commands the mode allows.
 - Sensitive built-ins (`oauth_*`, `credentials_*`, `clawhub_install`, `soul_*`, and a few others) get **no seed at all**: no allow, no deny. They fall through to the engine's default-deny until the operator adds a priority-20 allow rule in `config.toml`.
+- `compute.disabled_tools` prevents registration, so disabled tools receive no seed.
+
+Communicating tools retain their current defaults and runner-owned exposure checks.
+A trusted-destination carve-out is outside this change.
 
 Skills, MCP servers, and clawhub-installed tools are **not** seeded. They're invisible to the agent until the operator adds an allow rule:
 
@@ -394,6 +400,29 @@ subject  = "scope:owner"
 action   = "tool:exec"
 resource = "gws-workspace.*"
 ```
+
+### Upgrade note
+
+Existing irreversible allow seeds become confirmation seeds on restart. To retain the old
+behaviour for a tool, add an explicit operator allow rule at a priority **above 1**, preferably
+limited to the intended subject:
+
+```toml
+[[policy.rules]]
+id       = "owner-write-file"
+subject  = "scope:owner"
+action   = "tool:exec"
+resource = "write_file"
+effect   = "allow"
+priority = 20
+```
+
+Approval-minted allow rules also outrank the seed. Independent exposure checks still apply.
+Scheduled bot work, delegated/inbox tasks and webhooks with an approval owner persist a waiting
+task for owner review and release the worker. Legacy scheduled turns and commitments without
+that path return an approval-required error; they do not execute or wait for a human. Recurring
+schedules record `last_error` and try again at their next scheduled occurrence. Webhooks without
+durable approval support return `confirmation_unavailable` (HTTP 409).
 
 ## `require_confirmation`
 
@@ -415,7 +444,7 @@ The engine pauses the call, asks the originating channel for `[Yes / No]`, and p
 
 Built-in tools live under `BuiltinScheme://` paths. The `internal/compute/registry.RegisterExternal` rejects any registration whose Path begins with that scheme — so a skill manifest claiming `path = "builtin://current_time"` is rejected at install time.
 
-This means the priority-1 default-allow seed for built-ins never applies to non-built-in code. Skills, MCP, and clawhub-installed tools always traverse the operator-declared ruleset.
+This means the priority-1 seeds for built-ins never apply to non-built-in code. Skills, MCP, and clawhub-installed tools always traverse the operator-declared ruleset.
 
 ## Audit
 
