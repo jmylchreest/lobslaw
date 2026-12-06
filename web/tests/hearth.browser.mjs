@@ -310,6 +310,10 @@ try {
   await job.getByText(/Confirm the date first, then use the latest notes/).waitFor();
   await job.getByText(longResultTail, { exact: true }).waitFor();
   assert.equal(fullResultReads, 1);
+  // Opening Job details while the thread follows keeps its start on screen.
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const summary = await job.getByText("Job details", { exact: true }).boundingBox(), thread = await page.locator(".thread").boundingBox();
+  assert.ok(summary.y >= thread.y && summary.y + summary.height <= thread.y + thread.height, `Job details scrolled out of view: summary ${summary.y}, thread ${thread.y}-${thread.y + thread.height}`);
   assert.equal(await job.getByText("This is only the activity summary.", { exact: true }).count(), 0);
   await page.getByRole("link",{name:/workshop-brief\.md/}).waitFor();
   await page.unroute(fernHistory);

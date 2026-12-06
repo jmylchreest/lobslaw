@@ -418,7 +418,7 @@ describe("Settings controls", () => {
     // UTC and the saved alias stay selectable after picking another zone.
     ["Etc/GMT+3", "Europe/London", '<option value="UTC">UTC</option><option value="Etc/GMT+3">Etc/GMT+3</option><option value="Europe/London" selected="">Europe/London</option>'],
     // A chosen alias stays listed after another zone is saved.
-    ["Europe/London", "Etc/GMT+3", '<option value="UTC">UTC</option><option value="Europe/London">Europe/London</option><option value="Etc/GMT+3" selected="">Etc/GMT+3</option>'],
+    ["Europe/London", "Etc/GMT+3", '<option value="UTC">UTC</option><option value="Etc/GMT+3" selected="">Etc/GMT+3</option><option value="Europe/London">Europe/London</option>'],
   ])("lists UTC, the saved timezone %s and the chosen %s", (saved, chosen, options) => {
     vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["Europe/London"]);
     const prefs = harness.prefs;
@@ -429,6 +429,12 @@ describe("Settings controls", () => {
       expect(Intl.supportedValuesOf).toHaveBeenCalledWith("timeZone");
       expect(html).toContain(`<select required="">${options}</select>`);
     } finally { harness.prefs = prefs; }
+  });
+
+  it("keeps a chosen zone in the browser's order, so arrow keys move through the list", () => {
+    vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["Africa/Abidjan", "Africa/Accra", "Europe/London"]);
+    harness.values[0] = { ...harness.prefs, timezone: "Africa/Accra" };
+    expect(renderToStaticMarkup(<Settings />)).toContain('<select required=""><option value="UTC">UTC</option><option value="Africa/Abidjan">Africa/Abidjan</option><option value="Africa/Accra" selected="">Africa/Accra</option><option value="Europe/London">Europe/London</option></select>');
   });
 
   it("falls back to a timezone field where the browser can't list timezones", () => {

@@ -190,7 +190,7 @@ export function Hearth() {
                 </NavLink>
               ))}
             </nav>
-            {(pulse.warning || !!error) && <div className="hb-pulse">
+            {(pulse.warning || !!error || state?.prefs.checksPaused) && <div className="hb-pulse">
               <b><Icon name="pulse" size={16} /> {error ? "Hearth status unavailable" : pulse.label}</b>
               <p>{pulse.time}</p>
               {state?.prefs.checksPaused && <p>Automatic source checks paused.</p>}

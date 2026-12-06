@@ -54,6 +54,8 @@ it("keeps the rail heartbeat hidden when healthy and shows a stale check without
   const stale = render("/", { ...state, last: "2026-12-06T11:00:00Z" });
   expect(stale).toContain('class="hb-pulse"');
   expect(stale).toContain("Last Hearth check");
+  const paused = render("/", { ...state, prefs: { ...state.prefs, checksPaused: true } });
+  expect(paused).toContain("Automatic source checks paused.");
 });
 
 it("shows one Inbox card for repeated deliveries and lets readers open each earlier version", () => {
