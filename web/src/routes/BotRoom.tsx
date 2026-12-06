@@ -186,13 +186,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     const observer = new ResizeObserver(() => pin());
     observer.observe(content);
     observer.observe(pane);
-    // Opening a disclosure means reading it, so following would scroll past its start.
-    const read = (event: Event) => {
-      const details = event.target instanceof Element ? event.target.closest("summary")?.parentElement : null;
-      if (details instanceof HTMLDetailsElement && !details.open) follow.current = false;
-    };
-    content.addEventListener("click", read, true);
-    return () => { observer.disconnect(); content.removeEventListener("click", read, true); };
+    return () => observer.disconnect();
   }, [threadMounted]);
   useEffect(() => {
     if (!selectedWork) { focusedWork.current = null; return; }
@@ -312,7 +306,11 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
         else if (el.scrollTop < lastScrollTop.current) follow.current = false;
         lastScrollTop.current = el.scrollTop;
       }}>
-        <div className="thread-in">
+        <div className="thread-in" onClickCapture={event => {
+            // Opening a disclosure means reading it, so following would scroll past its start.
+            const details = event.target instanceof Element ? event.target.closest("summary")?.parentElement : null;
+            if (details instanceof HTMLDetailsElement && !details.open) follow.current = false;
+          }}>
           <Collapse open={settings} id="bot-settings">
             {visitedSettings && <div className="col gap-lg" key={bot.id}>
               <Settings bot={bot} onSaved={() => { reload(); onChanged(); notify("Bot settings saved"); }} />

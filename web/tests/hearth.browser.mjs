@@ -503,6 +503,16 @@ try {
   await page.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
   await assertPhoneWorkspaceHeader();
   assert.equal(await page.locator(".hb-top").innerText(), phoneHomeHeader);
+  // Phones have no rail heartbeat, so a pause is said above the page instead.
+  await page.goto(origin + "/schedules");
+  await button("Pause automatic source checks").click();
+  await button("Resume automatic source checks").waitFor();
+  assert.equal(await page.locator(".hb-paused-note").count(), 0, "Schedules repeated its own pause notice");
+  await page.goto(origin);
+  await page.locator(".hb-paused-note").filter({ hasText: "Automatic source checks paused." }).waitFor({ state: "visible" });
+  await page.goto(origin + "/schedules");
+  await button("Resume automatic source checks").click();
+  await button("Pause automatic source checks").waitFor();
   await page.goto(origin);
   await page.getByRole("textbox", { name: "Message" }).waitFor();
   const phoneHeader = await page.locator(".hb-room .room-head").evaluate(header => {
@@ -696,6 +706,15 @@ try {
   assert.deepEqual(created.tools, ["web_search"]);
   assert.equal(created.instructions, researcherInstructions);
   assert.equal(sentTurns, 0);
+  // Hobs after the first three have a drawn portrait, which the phone header keeps beside the name.
+  await catalog.setViewportSize({ width: 390, height: 844 });
+  const drawn = await catalog.locator(".hb-room .room-head").evaluate(header => {
+    const portrait = header.querySelector(":scope > svg.hb-portrait");
+    return { shown: !!portrait && getComputedStyle(portrait).display !== "none", identity: header.querySelector(".grow").getBoundingClientRect().width };
+  });
+  assert.ok(drawn.shown, "the drawn portrait was hidden in the phone chat header");
+  assert.ok(drawn.identity > 200, `the phone chat header squeezed the name into ${drawn.identity}px`);
+  await catalog.setViewportSize({ width: 1280, height: 720 });
   await catalog.goto(origin + "/bots/new");
   await catalog.getByRole("button", { name: "Choose Code Reviewer", exact: true }).click();
   await catalog.getByRole("heading", { name: "Make Code Reviewer yours", exact: true }).waitFor();
