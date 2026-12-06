@@ -420,6 +420,16 @@ describe("Settings controls", () => {
     expect(html).toContain(`<select required=""><option value="${timezone}" selected="">${timezone}</option><option value="Europe/London">Europe/London</option></select>`);
   });
 
+  it("falls back to a timezone field where the browser can't list timezones", () => {
+    vi.stubGlobal("Intl", { ...Intl, supportedValuesOf: undefined });
+    try {
+      harness.values[0] = { ...harness.prefs, timezone: "Europe/London" };
+      const html = renderToStaticMarkup(<Settings />);
+      expect(html).toContain('<input required="" value="Europe/London"/>');
+      expect(html).not.toContain("<select");
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("hides quiet time fields when off and exposes an explicit switch", () => {
     harness.values[0] = { ...harness.prefs, quietStart: "", quietEnd: "" };
     const html = renderToStaticMarkup(<Settings />);

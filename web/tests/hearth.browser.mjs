@@ -693,8 +693,44 @@ try {
     return githubOffline ? route.fulfill({ status: 503, json: { error: "offline" } }) : route.fulfill({ json: githubStatus });
   });
   await githubPage.goto(origin + "/settings/delivery");
-  await githubPage.getByRole("switch", { name: "Push notifications", exact: true }).waitFor();
-  assert.equal(await githubPage.getByRole("switch", { name: "Push notifications", exact: true }).isChecked(), false);
+  const pushSwitch = githubPage.getByRole("switch", { name: "Push notifications", exact: true });
+  await pushSwitch.waitFor();
+  assert.equal(await pushSwitch.isChecked(), false);
+  // The browser's permission prompt and push service are stubbed; the node's push API is routed.
+  const pushCalls = [];
+  const { user_id: pushUser } = await (await githubPage.request.get(origin + "/v1/session")).json();
+  await githubPage.route("**/v1/push", route => {
+    const method = route.request().method();
+    pushCalls.push(method);
+    if (method === "GET") return route.fulfill({ json: { public_key: "AAAA" } });
+    if (method === "POST") return route.fulfill({ json: { binding_id: "binding-1", expires_at: new Date(Date.now() + 86_400_000).toISOString(), user_id: pushUser } });
+    return route.fulfill({ status: 204 });
+  });
+  await githubPage.evaluate(() => {
+    const subscription = { endpoint: "https://push.example/hob", toJSON: () => ({ endpoint: "https://push.example/hob", keys: { p256dh: "key", auth: "auth" } }) };
+    let current = null;
+    const pushManager = { getSubscription: async () => current, subscribe: async () => (current = subscription) };
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { ready: Promise.resolve({ pushManager }) } });
+    Notification.requestPermission = () => new Promise(resolve => { window.answerPermission = resolve; });
+  });
+  await pushSwitch.click();
+  await githubPage.waitForFunction(() => typeof window.answerPermission === "function");
+  assert.equal(await pushSwitch.isChecked(), true, "the switch did not move while permission was pending");
+  await githubPage.evaluate(() => window.answerPermission("granted"));
+  await githubPage.getByText("Attention requests and outcomes you asked for. This device only.", { exact: true }).waitFor();
+  assert.equal(await pushSwitch.isChecked(), true, "the switch did not stay on after subscribing");
+  assert.deepEqual(pushCalls, ["GET", "POST"]);
+  await pushSwitch.click();
+  await githubPage.waitForFunction(() => document.querySelector('[role=switch][aria-labelledby="push-label"]')?.getAttribute("aria-checked") === "false" && !document.querySelector('[role=switch][aria-labelledby="push-label"]').disabled);
+  assert.deepEqual(pushCalls, ["GET", "POST", "DELETE"]);
+  await githubPage.evaluate(() => { delete window.answerPermission; });
+  await pushSwitch.click();
+  await githubPage.waitForFunction(() => typeof window.answerPermission === "function");
+  assert.equal(await pushSwitch.isChecked(), true);
+  await githubPage.evaluate(() => window.answerPermission("denied"));
+  await githubPage.getByText("Notifications are blocked. You can change this in your browser or device settings.", { exact: true }).waitFor();
+  assert.equal(await pushSwitch.isChecked(), false, "a denied permission left the switch on");
+  await githubPage.unroute("**/v1/push");
   await githubPage.getByRole("switch", { name: "Quiet hours", exact: true }).waitFor();
 
   const githubPanel = githubPage.getByRole("region", { name: "GitHub connection" });

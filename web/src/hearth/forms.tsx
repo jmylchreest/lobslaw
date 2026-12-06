@@ -830,7 +830,9 @@ export function Settings() {
     runSound(chime);
   }
   const quietHours = !!(prefs.quietStart || prefs.quietEnd);
+  // Older browsers (Safari before 15.4) can't list timezones; they keep the text field.
   const timezones = useMemo(() => {
+    if (typeof Intl.supportedValuesOf !== "function") return undefined;
     const supported = Intl.supportedValuesOf("timeZone");
     return supported.includes(prefs.timezone) ? supported : [prefs.timezone, ...supported];
   }, [prefs.timezone]);
@@ -893,9 +895,9 @@ export function Settings() {
                 </>}
                 <label>
                   Timezone
-                  <select required value={prefs.timezone} onChange={(e) => change("timezone", e.target.value)}>
+                  {timezones ? <select required value={prefs.timezone} onChange={(e) => change("timezone", e.target.value)}>
                     {timezones.map((timezone) => <option key={timezone} value={timezone}>{timezone}</option>)}
-                  </select>
+                  </select> : <input required value={prefs.timezone} onChange={(e) => change("timezone", e.target.value)} />}
                 </label>
               </div>
               <label className="hb-check">
