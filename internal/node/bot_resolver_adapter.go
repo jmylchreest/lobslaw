@@ -42,15 +42,16 @@ func botProfileFrom(rec *lobslawv1.BotRecord) *compute.BotProfile {
 		return nil
 	}
 	return &compute.BotProfile{
-		ID:             rec.GetId(),
-		ExposedActions: types.ExposedActions(rec.GetExposedActions()),
-		DisplayName:    rec.GetDisplayName(),
-		Instructions:   rec.GetInstructions(),
-		Owner:          rec.GetOwner(),
-		IsCoordinator:  rec.GetIsCoordinator(),
-		Tools:          rec.GetTools(),
-		MayMessage:     rec.GetMayMessage(),
-		ModelRole:      rec.GetModelRole(),
+		ID:              rec.GetId(),
+		MessageCeilings: rec.GetMessageCeilings(),
+		ExposedActions:  types.ExposedActions(rec.GetExposedActions()),
+		DisplayName:     rec.GetDisplayName(),
+		Instructions:    rec.GetInstructions(),
+		Owner:           rec.GetOwner(),
+		IsCoordinator:   rec.GetIsCoordinator(),
+		Tools:           rec.GetTools(),
+		MayMessage:      rec.GetMayMessage(),
+		ModelRole:       rec.GetModelRole(),
 		Caps: compute.BudgetCaps{
 			MaxToolCalls:   int(rec.GetBudget().GetMaxToolCalls()),
 			MaxSpendUSD:    rec.GetBudget().GetMaxSpendUsd(),

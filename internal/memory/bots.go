@@ -15,6 +15,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/bots"
 	"github.com/jmylchreest/lobslaw/internal/identity"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -245,6 +246,22 @@ func MayModify(rec *lobslawv1.BotRecord, principal string) bool {
 }
 
 func validateBot(rec *lobslawv1.BotRecord) error {
+	if len(rec.MessageCeilings) > turn.MaxWorkCeilings {
+		return errors.New("too many message ceilings")
+	}
+	for target, ceiling := range rec.MessageCeilings {
+		if !botIDPattern.MatchString(target) || ceiling == nil || len(ceiling.Allow) > turn.MaxCeilingEntries {
+			return errors.New("invalid message ceiling")
+		}
+		for _, entry := range ceiling.Allow {
+			if len(entry) > turn.MaxCeilingEntryBytes {
+				return errors.New("message ceiling entry too long")
+			}
+		}
+		// Edge identity is stamped on work, never accepted from the console's nested metadata.
+		ceiling.Sender, ceiling.Recipient = "", ""
+	}
+
 	id := strings.TrimSpace(rec.GetId())
 	if !botIDPattern.MatchString(id) {
 		return fmt.Errorf("bots: id %q must be lowercase letters, digits and hyphens, starting with a letter or digit, at most 63 characters", rec.GetId())

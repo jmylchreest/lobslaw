@@ -1078,6 +1078,7 @@ message AgentCommitment {
   ConnectorProvenance connector_provenance = 15;
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 16;
+  WorkRestrictions work_restrictions = 17;
 }
 
 // WatchState decides whether a watch speaks, so it is kept apart from the model-written params.
@@ -1130,6 +1131,7 @@ message ScheduledTaskRecord {
   ConnectorProvenance connector_provenance = 16;
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 17;
+  WorkRestrictions work_restrictions = 18;
 }
 
 message InFlightWork {
@@ -1354,6 +1356,19 @@ message EmotiveStyleTune {
 //
 // The tools list is a registry filter — what the model is shown —
 // not a second authorisation system. Empty means the node default.
+// Operator-declared alternatives within one ceiling; an empty list permits no tools.
+message ToolCeiling {
+  repeated string allow = 1;
+  string sender = 2;
+  string recipient = 3;
+}
+
+// Runner-owned restrictions are conjunctive and survive every work handoff.
+message WorkRestrictions {
+  repeated ToolCeiling ceilings = 1;
+  bool flagged = 2;
+}
+
 message BotRecord {
   // id is an immutable slug — "engineering". It is the principal's
   // identifier, so renaming one would orphan every record it owns.
@@ -1394,6 +1409,7 @@ message BotRecord {
   bool deleted = 18;
   // Contract 9: approve (default), deny or off; unknown values require approval.
   string exposed_actions = 19;
+  map<string, ToolCeiling> message_ceilings = 20;
 }
 
 // BotBudget caps one of this bot's turns. Zero on a field takes the
@@ -1485,6 +1501,7 @@ message BotInboxItem {
   ConnectorProvenance connector_provenance = 28;
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 29;
+  WorkRestrictions work_restrictions = 30;
 }
 
 // CredentialRecord holds an OAuth (or other-provider) credential
@@ -2529,6 +2546,7 @@ message Continuation {
   ConnectorProvenance connector_provenance = 19;
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 20;
+  WorkRestrictions work_restrictions = 21;
 }
 
 // PromptRecord is one pending confirmation, in Raft rather than in a
@@ -2736,6 +2754,7 @@ message RunTurnRequest {
   ConnectorProvenance connector_provenance = 20;
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 21;
+  WorkRestrictions work_restrictions = 22;
 }
 
 message ResumeTurnRequest {
@@ -2763,6 +2782,7 @@ message RunTurnResponse {
   ConnectorProvenance connector_provenance = 13;
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 14;
+  WorkRestrictions work_restrictions = 15;
 }
 
 message ResumeTurnResponse {
@@ -2854,6 +2874,7 @@ message ConsoleBot {
   string created_at = 11;
   string updated_at = 12;
   string exposed_actions = 13;
+  map<string, ToolCeiling> message_ceilings = 14;
 }
 message ConsoleBots {
   repeated ConsoleBot bots = 1;
@@ -3008,6 +3029,9 @@ message QueryConsoleResponse {
 message ConsoleStrings {
   repeated string values = 1;
 }
+message ConsoleCeilings {
+  map<string, ToolCeiling> values = 1;
+}
 message ConsoleBotPatch {
   optional string exposed_actions = 10;
   string id = 1;
@@ -3019,6 +3043,7 @@ message ConsoleBotPatch {
   ConsoleStrings may_message = 7;
   optional bool enabled = 8;
   optional string group_id = 9;
+  ConsoleCeilings message_ceilings = 11;
 }
 message ConsoleGroupWrite {
   string id = 1;
@@ -3230,6 +3255,7 @@ message TaskApprovalRecord {
   ConnectorProvenance connector_provenance = 108;
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 109;
+  WorkRestrictions work_restrictions = 110;
 }
 message CreateTaskApprovalRequest {
   BotInboxItem inbox = 101;
@@ -3294,6 +3320,7 @@ message FinishTaskApprovalRequest {
   ConnectorProvenance connector_provenance = 107;
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 108;
+  WorkRestrictions work_restrictions = 109;
 }
 message CancelTaskApprovalRequest {
   string id = 1;

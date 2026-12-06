@@ -50,8 +50,8 @@ flowchart TB
   end
   Channel[Telegram / Slack / REST] -->|BotID on turn.Request| Agent
   Channel -->|binding or this user's coordinator| Groups
-  Tools -->|post with trusted shared_conversation; return promptguard detectors in receipt| Inbox
-  Drain -->|scan subject and body; warn and wrap; mint recipient principal, claims and saved audience| Agent
+  Tools -->|snapshot edge and inherited ceilings; return promptguard detectors in receipt| Inbox
+  Drain -->|scan and persist finding; restore ceiling and audience; mint recipient principal and claims| Agent
   Agent -->|original claim revision and holder| Completion[Raft completion]
   Completion -->|one transaction| Receipt[terminal result in sender inbox]
   Agent -->|WrapContext untrusted| Peer[peer bot text]
@@ -351,3 +351,43 @@ ordinary writes clear it before proposal/forwarding below 9; strict raw-entry
 and archive validation reject it. Reapply the setting after activation. There is
 no backfill or new bucket. Each turn resolves its own bot setting, including
 resumed tasks and delegated work, so one bot's `deny` does not affect another.
+
+### Tool ceilings on delegated work
+
+`BotRecord.message_ceilings` is an owner-managed map from target bot ID to
+`ToolCeiling.allow`. `may_message` remains the reachability list. The console
+settings form and REST/direct APIs let only the sender's owner edit ceilings;
+model tools cannot write them. An absent map entry preserves the existing edge
+behaviour; a present empty allowance denies every tool. Entries are exact tool
+names or `reversible`, `communicating`, `irreversible` risk tiers. Unknown entries
+match nothing, and a ceiling never supplies a missing recipient tool.
+
+`ask_bot`, `tell_bot` and `inbox_post` copy the edge into the work before dispatch
+or queue admission. Inherited restrictions and a new edge are conjoined, so an
+edge edit cannot widen queued work. Each clause retains its sender and recipient
+for a policy-denied refusal naming that edge. Restrictions without an edge say
+“inherited from delegated work”. The runner installs a private accumulator which
+only tightens; model text and tool arguments never enter it.
+
+Contract 10 stores the conjunction and promptguard finding in `work_restrictions`
+on inbox items, tasks, continuations, routines and commitments. Task admission and
+approval checkpoints preserve the aggregate; resumed turns restore it. Schedule
+creation and edits inherit the creating turn's restrictions, and routine
+occurrences copy them to their inbox work. Ordinary person-created routines with
+no inherited ceiling retain existing behaviour. No ordinary tool list is saved.
+
+The existing executor exposure gate checks ceilings after the hard floor and
+policy for builtin, MCP and skill dispatch. A promptguard finding on an inbox
+item also requires per-call approval for writes or execution, including reversible
+workspace writes. Undeclared effects are treated conservatively; external tools
+execute and therefore require approval. Neither session nor always grants satisfy
+this action. Existing exposure denials remain denials. The message and
+`WrapContext` rendering are unchanged.
+
+Configuration and inherited conjunctions are bounded to 64 clauses, 128 entries
+per clause and 128 bytes per entry. Configuration exceeding the limits is refused;
+an oversized or malformed inherited conjunction becomes a deny-all ceiling.
+
+Reading or listing legacy inbox items derives a missing promptguard finding before
+returning content, so working an item through an inbox tool retains the same
+write and execution approval requirement as ordinary task admission.

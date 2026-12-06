@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -15,10 +16,11 @@ import (
 // Resolved once at the start of a turn and never re-read, so a bot
 // re-instructed mid-turn finishes under the brief it started with.
 type BotProfile struct {
-	ExposedActions types.ExposedActions
-	ID             string
-	DisplayName    string
-	Instructions   string
+	MessageCeilings map[string]*pb.ToolCeiling
+	ExposedActions  types.ExposedActions
+	ID              string
+	DisplayName     string
+	Instructions    string
 	// Owner is the human principal this bot serves — "user:alice".
 	Owner         string
 	IsCoordinator bool

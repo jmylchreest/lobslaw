@@ -27,11 +27,15 @@ var contractFeatures = map[uint32]string{
 	contractConnectorProvenance: "connector provenance",
 	contractUntrustedExposure:   "untrusted exposure",
 	contractExposedActions:      "exposed actions",
+	contractWorkRestrictions:    "delegated work restrictions",
 }
 
 // fieldContract is the contract that introduced a field. These change
 // behaviour, not presentation: an older runner would silently ignore them.
 func fieldContract(field protoreflect.FieldDescriptor) uint32 {
+	if field.Name() == "work_restrictions" || field.Name() == "message_ceilings" {
+		return contractWorkRestrictions
+	}
 	if field.Name() == "untrusted_exposure" {
 		return contractUntrustedExposure
 	}

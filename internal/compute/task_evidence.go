@@ -42,6 +42,7 @@ func FinishTask(ctx context.Context, backend TaskApprovalBackend, task *pb.TaskA
 	commitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), TaskCommitTimeout)
 	defer cancel()
 	q := &pb.FinishTaskApprovalRequest{Id: task.Id, Owner: task.Owner, Actor: task.Actor, Revision: task.Revision, ClaimToken: task.ClaimedBy, Result: response.Reply, Receipts: taskReceipts(response.ToolCalls), TranscriptStart: taskTranscriptStart(task, response), BudgetSpent: taskBudgetProto(BudgetCaps{MaxToolCalls: response.BudgetState.ToolCalls, MaxSpendUSD: response.BudgetState.SpendUSD, MaxEgressBytes: response.BudgetState.EgressBytes})}
+	q.WorkRestrictions = turn.CombineRestrictions(task.WorkRestrictions, response.WorkRestrictions)
 	q.UntrustedExposure = q.UntrustedExposure || response.UntrustedExposure
 	q.ConnectorProvenance = response.ConnectorProvenance
 	q.TurnId = task.TurnId

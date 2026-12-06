@@ -178,6 +178,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		// operation the user just answered for does not get asked again
 		// inside the turn they answered it in.
 		agentReq.Spent = resp.BudgetState
+		agentReq.WorkRestrictions = turn.CombineRestrictions(agentReq.WorkRestrictions, resp.WorkRestrictions)
 		agentReq.UntrustedExposure = agentReq.UntrustedExposure || resp.UntrustedExposure
 		agentReq.ConnectorProvenance = turn.CombineProvenance(agentReq.ConnectorProvenance, resp.ConnectorProvenance)
 		resumeCtx := turn.WithTurnApproval(turnCtx, resp.ConfirmationAction, resp.ConfirmationResource)

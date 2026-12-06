@@ -492,3 +492,13 @@ satisfy an exposure confirmation: approval covers one invocation.
 The first exposing tool is runner-local, so persisted/resumed exposure uses a
 generic reason when that name is unavailable. Contract 9 adds only the bot
 setting, not another exposure field.
+
+### Flagged delegated work
+
+An inbox subject or body matching promptguard sets the trusted
+`work_restrictions.flagged` marker at task admission. Reversible writes and
+execution then use the existing `tool:exposed_turn` per-invocation approval, even
+with `exposed_actions=off`. Session and always rules cannot satisfy it. Existing
+exposure rules and hard policy denials still take precedence. Approval checkpoints
+retain both the finding and all inherited ceiling clauses; approving a call cannot
+widen a ceiling or authorise the next call.

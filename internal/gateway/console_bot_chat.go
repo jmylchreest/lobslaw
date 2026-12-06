@@ -188,6 +188,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		}
 
 		req.Spent = resp.BudgetState
+		req.WorkRestrictions = turn.CombineRestrictions(req.WorkRestrictions, resp.WorkRestrictions)
 		req.UntrustedExposure = req.UntrustedExposure || resp.UntrustedExposure
 		req.ConnectorProvenance = turn.CombineProvenance(req.ConnectorProvenance, resp.ConnectorProvenance)
 		resumeCtx := turn.WithTurnApproval(ctx, resp.ConfirmationAction, resp.ConfirmationResource)

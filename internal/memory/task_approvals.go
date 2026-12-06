@@ -165,6 +165,7 @@ func (s *TaskApprovalStore) CreateTaskApproval(ctx context.Context, q *pb.Create
 	}
 	provenance := turn.ProvenanceClean
 	exposed := false
+	var restrictions *pb.WorkRestrictions
 	if q.ParentId != "" {
 		parent, err := s.load(q.ParentId, q.Owner)
 		if err != nil {
@@ -172,8 +173,9 @@ func (s *TaskApprovalStore) CreateTaskApproval(ctx context.Context, q *pb.Create
 		}
 		provenance = parent.ConnectorProvenance
 		exposed = parent.UntrustedExposure
+		restrictions = parent.WorkRestrictions
 	}
-	r := &pb.TaskApprovalRecord{UntrustedExposure: exposed, ConnectorProvenance: provenance, Id: ids.New(), Owner: q.Owner, Actor: q.Actor, ParentId: q.ParentId, State: pb.TaskApprovalState_TASK_APPROVAL_STATE_RUNNING, ExpiresAt: timestamppb.New(until), CreatedAt: timestamppb.New(now), ClaimedBy: ids.New(), ClaimExpiresAt: timestamppb.New(minTime(until, now.Add(TaskExecutionTTL)))}
+	r := &pb.TaskApprovalRecord{WorkRestrictions: restrictions, UntrustedExposure: exposed, ConnectorProvenance: provenance, Id: ids.New(), Owner: q.Owner, Actor: q.Actor, ParentId: q.ParentId, State: pb.TaskApprovalState_TASK_APPROVAL_STATE_RUNNING, ExpiresAt: timestamppb.New(until), CreatedAt: timestamppb.New(now), ClaimedBy: ids.New(), ClaimExpiresAt: timestamppb.New(minTime(until, now.Add(TaskExecutionTTL)))}
 	r.PrivateReviewOrigin = q.PrivateReviewOrigin
 	if q.Inbox != nil {
 		item, err := s.admit(ctx, r, q)
@@ -244,6 +246,8 @@ func (s *TaskApprovalStore) PauseTaskApproval(ctx context.Context, q *pb.PauseTa
 	n.State = pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING
 	n.Operation = proto.Clone(q.Operation).(*pb.TaskOperation)
 	n.Continuation = proto.Clone(q.Continuation).(*pb.Continuation)
+	n.WorkRestrictions = turn.CombineRestrictions(n.WorkRestrictions, q.Continuation.WorkRestrictions)
+	n.Continuation.WorkRestrictions = n.WorkRestrictions
 	n.UntrustedExposure = n.UntrustedExposure || q.Continuation.UntrustedExposure
 	n.ConnectorProvenance = turn.CombineProvenance(n.ConnectorProvenance, q.Continuation.ConnectorProvenance)
 	n.TurnId = q.TurnId
@@ -433,6 +437,7 @@ func (s *TaskApprovalStore) FinishTaskApproval(ctx context.Context, q *pb.Finish
 	n := cloneTask(r)
 	n.State = pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED
 	n.Result = q.Result
+	n.WorkRestrictions = turn.CombineRestrictions(n.WorkRestrictions, q.WorkRestrictions)
 	n.UntrustedExposure = n.UntrustedExposure || q.UntrustedExposure
 	n.ConnectorProvenance = turn.CombineProvenance(n.ConnectorProvenance, q.ConnectorProvenance)
 	if q.TurnId != "" {

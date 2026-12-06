@@ -981,6 +981,7 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
   });
   const [tools, setTools] = useState<string[]>(bot.tools);
   const [edges, setEdges] = useState<string[]>(bot.may_message);
+  const [ceilings, setCeilings] = useState(bot.message_ceilings ?? {});
   const catalogue = useLoad(() => api.tools());
   const roster = useLoad(() => api.listBots());
   const { pending: busy, run } = useAsyncAction();
@@ -988,7 +989,7 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
   const [saved, setSaved] = useState(false);
   useEffect(() => {
     setSaved(false);
-  }, [f, tools, edges]);
+  }, [f, tools, edges, ceilings]);
   useEffect(() => {
     if (!saved) return;
     const timer = setTimeout(() => setSaved(false), 2500);
@@ -1012,6 +1013,7 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
           instructions: f.instructions,
           tools,
           may_message: edges,
+          message_ceilings: ceilings,
         }),
       });
       setSaved(!patch);
@@ -1082,6 +1084,31 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
           hint="Who this bot may hand work to. Loops are refused — the error names the path."
         />
       )}
+      {edges.map((target) => (
+        <div className="field" key={target}>
+          <label>
+            <input type="checkbox" checked={Object.hasOwn(ceilings, target)} onChange={(e) => {
+              setCeilings((previous) => {
+                const next = { ...previous };
+                if (e.target.checked) next[target] = { allow: [] };
+                else delete next[target];
+                return next;
+              });
+            }} /> Limit work sent to {target}
+          </label>
+          {Object.hasOwn(ceilings, target) && <MultiSelect
+            label={`Allowed tools or risk tiers for ${target}`}
+            options={[
+              ...["reversible", "communicating", "irreversible"].map((value) => ({ value, label: value })),
+              ...(catalogue.data ?? []).map((tool) => ({ value: tool.name, label: toolDisplayName(tool.name) })),
+            ]}
+            value={ceilings[target]?.allow ?? []}
+            onChange={(allow) => setCeilings((previous) => ({ ...previous, [target]: { allow } }))}
+            placeholder="Choose tools or tiers…"
+            hint="Empty permits no tools. Only tools the recipient already has can run. Queued work keeps its saved limit."
+          />}
+        </div>
+      ))}
       {error && <Err error={error} />}
       <div className="row gap-sm settings-actions">
         <button className={`btn primary${saved ? " action-saved" : ""}`} onClick={() => save()} disabled={busy}>

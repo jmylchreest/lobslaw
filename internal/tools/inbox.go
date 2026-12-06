@@ -190,6 +190,7 @@ func newInboxListHandler(svc InboxService) compute.BuiltinFunc {
 		out := make([]map[string]any, 0, len(items))
 		for _, item := range items {
 			turn.IncludeExposure(ctx, true)
+			turn.IncludeRestrictions(ctx, turn.InboxRestrictions(item))
 			turn.IncludeProvenance(ctx, item.ConnectorProvenance)
 			out = append(out, inboxSummary(item))
 		}
@@ -213,6 +214,7 @@ func newInboxReadHandler(svc InboxService) compute.BuiltinFunc {
 			return nil, 1, fmt.Errorf("inbox_read: %w", err)
 		}
 		turn.IncludeExposure(ctx, true)
+		turn.IncludeRestrictions(ctx, turn.InboxRestrictions(item))
 		turn.IncludeProvenance(ctx, item.ConnectorProvenance)
 		full := inboxSummary(item)
 		full["body"] = item.GetBody()
@@ -238,7 +240,7 @@ func newInboxResolveHandler(svc InboxService) compute.BuiltinFunc {
 		if id == "" {
 			return nil, 2, errors.New("inbox_resolve: id is required")
 		}
-		outcome := memory.InboxOutcome{UntrustedExposure: turn.ExposureFrom(ctx), ConnectorProvenance: turn.ProvenanceFrom(ctx), Result: args["result"]}
+		outcome := memory.InboxOutcome{WorkRestrictions: turn.RestrictionsFrom(ctx), UntrustedExposure: turn.ExposureFrom(ctx), ConnectorProvenance: turn.ProvenanceFrom(ctx), Result: args["result"]}
 		if strings.EqualFold(strings.TrimSpace(args["failed"]), "true") {
 			// MaxAttempts 0 so an explicit failure is final. The bot has
 			// decided this cannot be done; retrying it would be the
@@ -285,6 +287,7 @@ func newTaskCreateHandler(svc InboxService, bots compute.BotResolver) compute.Bu
 		item, err := svc.Post(ctx, &lobslawv1.BotInboxItem{
 			Recipient: me, Sender: "bot:" + me, RequestedBy: owner, OriginTurnId: caller.BotChatTurnID(),
 			SharedConversation:  new(caller.Shared),
+			WorkRestrictions:    turn.RestrictionsFrom(ctx),
 			UntrustedExposure:   turn.ExposureFrom(ctx),
 			ConnectorProvenance: turn.ProvenanceFrom(ctx),
 			TaskClaims:          turn.ClaimsToProto(claimsFromTurn(caller)), PrivateReviewOrigin: caller.Channel != "" && !caller.Shared,
@@ -315,6 +318,10 @@ func newInboxPostHandler(svc InboxService, bots compute.BotResolver) compute.Bui
 		if err := checkMayMessage(ctx, bots, me, target); err != nil {
 			return nil, 2, fmt.Errorf("inbox_post: %w", err)
 		}
+		restrictions, err := messageRestrictions(ctx, bots, me, target)
+		if err != nil {
+			return nil, 2, err
+		}
 		body := args["body"]
 		if strings.TrimSpace(body) == "" {
 			return nil, 2, errors.New("inbox_post: body is required")
@@ -344,6 +351,7 @@ func newInboxPostHandler(svc InboxService, bots compute.BotResolver) compute.Bui
 			RequestedBy:         requesterLabel(turnIdentity),
 			TaskClaims:          turn.ClaimsToProto(claimsFromTurn(turnIdentity)),
 			SharedConversation:  new(turnIdentity.Shared),
+			WorkRestrictions:    restrictions,
 			UntrustedExposure:   turn.ExposureFrom(ctx),
 			ConnectorProvenance: turn.ProvenanceFrom(ctx),
 			PrivateReviewOrigin: turnIdentity.Channel != "" && !turnIdentity.Shared,
