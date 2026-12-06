@@ -3,9 +3,11 @@ package hearth
 import (
 	"context"
 	"encoding/base64"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -126,5 +128,56 @@ func TestMonitorOncePerObservationAndQuietHours(t *testing.T) {
 	}
 	if !s.Quiet(owner, time.Date(2026, 12, 1, 0, 5, 0, 0, time.UTC)) || s.Quiet(owner, time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)) {
 		t.Fatal("overnight quiet window is wrong")
+	}
+}
+
+func TestDeliveryGroupUpdatesAllVersionsOrNone(t *testing.T) {
+	s, err := Open(t.TempDir(), SampleOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var ids []string
+	for _, turn := range []string{"turn-1", "turn-2"} {
+		id, err := s.PostDelivery(ctx, "user:james", "fern", "hollow", turn, "Weekly report", "Report ready", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	update := func(id, body string) int {
+		w := httptest.NewRecorder()
+		s.Serve(w, httptest.NewRequest(http.MethodPost, "/v1/hearth/deliveries/"+id, strings.NewReader(body)), "user:james")
+		return w.Code
+	}
+	state := func() (read, archived int) {
+		for _, d := range s.snapshot("user:james").Deliveries {
+			if !slices.Contains(ids, d.ID) {
+				continue
+			}
+			if d.Read {
+				read++
+			}
+			if d.Archived {
+				archived++
+			}
+		}
+		return
+	}
+	if code := update(ids[1], `{"archived":true,"versions":["`+ids[0]+`"]}`); code != http.StatusOK {
+		t.Fatalf("group archive returned %d", code)
+	}
+	if _, archived := state(); archived != 2 {
+		t.Fatalf("archived %d of 2 versions", archived)
+	}
+	if code := update(ids[1], `{"read":true,"versions":["`+ids[0]+`","missing"]}`); code != http.StatusNotFound {
+		t.Fatalf("update with a missing version returned %d", code)
+	}
+	if read, _ := state(); read != 0 {
+		t.Fatalf("a failed group update marked %d versions read", read)
+	}
+	many := `["` + strings.Repeat(`x","`, maxDeliveryVersions) + `x"]`
+	if code := update(ids[1], `{"read":true,"versions":`+many+`}`); code != http.StatusBadRequest {
+		t.Fatalf("an oversized group update returned %d", code)
 	}
 }

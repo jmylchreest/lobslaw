@@ -297,7 +297,9 @@ function Inbox(){
   const selectedGroup=selected?groupDeliveries(entries.filter(d=>d.archived===selected.archived)).find(group=>group.versions.some(d=>d.id===selected.id)):undefined;
   const act=async(d:Delivery,value:object)=>{try{await mutate(`deliveries/${d.id}`,value);return true}catch(e){setMessage((e as Error).message);return false}};
   // Reading the latest version reads the ones it replaces.
-  const open=(d:Delivery,versions:Delivery[]=[d])=>{navigate(`/inbox/${d.id}${filter!=="all"?`?filter=${filter}`:""}`);for(const version of versions)if(!version.read)void act(version,{read:true})};
+  // One request updates every version, so a group is never left half changed.
+  const update=(versions:Delivery[],value:{read?:boolean;archived?:boolean})=>{const [first,...rest]=versions;return first?act(first,{...value,versions:rest.map(d=>d.id)}):Promise.resolve(true)};
+  const open=(d:Delivery,versions:Delivery[]=[d])=>{navigate(`/inbox/${d.id}${filter!=="all"?`?filter=${filter}`:""}`);void update(versions.filter(v=>!v.read),{read:true})};
   const artifact=(state.artifacts||[]).find(a=>a.id===selected?.artifact),v=artifact?.versions.find(a=>a.number===selected?.version);
   const reportText=v?.text||selected?.text||"";
   const reportSections=v?readReportSections(reportText,state.demo):undefined;
@@ -305,12 +307,11 @@ function Inbox(){
   const chooseFilter=(key:string)=>deliveryId?navigate(`/inbox?filter=${key}`):setQuery(key==="all"?{}:{filter:key});
   const pulse=pulseStatus(state);
   useEffect(()=>{if(deliveryId){if(matchMedia("(max-width: 660px)").matches)window.scrollTo(0,0);reader.current?.focus({preventScroll:true})}},[deliveryId]);
-  // Read and archive apply to every version, so the group never splits.
   const shown=selectedGroup?.versions??(selected?[selected]:[]);
   const groupRead=shown.every(d=>d.read);
-  // One group update at a time; a second click mid-update could split the group.
+  // Hold the controls while an update is in flight, so clicks don't repeat it.
   const [updating,startUpdate]=useTransition();
-  const updateGroup=async(key:"read"|"archived",value:boolean)=>{for(const d of shown)if(d[key]!==value&&!await act(d,{[key]:value}))return false;return true};
+  const updateGroup=(key:"read"|"archived",value:boolean)=>update(shown.filter(d=>d[key]!==value),{[key]:value});
   const archive=async () => {
     if(!selected||!await updateGroup("archived",!selected.archived))return;
     if(selected.archived)setMessage("Restored to your Inbox.");

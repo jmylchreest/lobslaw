@@ -576,12 +576,21 @@ try {
   await versions.getByRole("link").last().click();
   await page.getByRole("region", { name: "Delivery", exact: true }).getByRole("heading", { name: "Workshop brief", exact: true }).waitFor();
   // Archiving any version archives the group, so an older one doesn't reappear in its place.
-  // Slow the writes so a second click lands mid-update; the controls wait for the whole group.
-  await page.route("**/v1/hearth/deliveries/**", async route => { await new Promise(resolve => setTimeout(resolve, 400)); await route.continue(); });
+  // A failed update leaves the whole group as it was, with Archive still offered.
+  await page.route("**/v1/hearth/deliveries/**", route => route.fulfill({ status: 503, json: { error: "Inbox is busy" } }));
+  await button("Archive").click();
+  await page.getByText("Inbox is busy").first().waitFor();
+  await page.unroute("**/v1/hearth/deliveries/**");
+  assert.equal(await button("Archive").isEnabled(), true, "a failed archive took away the Archive retry");
+  // One request archives the group; the controls wait for it.
+  const groupWrites = [];
+  await page.route("**/v1/hearth/deliveries/**", async route => { groupWrites.push(route.request().postDataJSON()); await new Promise(resolve => setTimeout(resolve, 400)); await route.continue(); });
   await button("Archive").click();
   assert.equal(await button("Archive").isDisabled(), true, "Archive stayed enabled while the group was updating");
   await page.getByRole("status").filter({ hasText: "Delivery archived." }).waitFor();
   await page.unroute("**/v1/hearth/deliveries/**");
+  assert.equal(groupWrites.length, 1);
+  assert.equal(groupWrites[0].versions.length, 1);
   await page.goto(origin + "/inbox");
   await page.locator(".hb-delivery").first().waitFor();
   assert.equal(await groupedBrief.count(), 0);
