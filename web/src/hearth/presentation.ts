@@ -11,7 +11,8 @@ export function groupDeliveries(deliveries: readonly Delivery[]) {
   const groups = new Map<string, Delivery[]>();
   const newestFirst = [...deliveries].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   for (const delivery of newestFirst) {
-    const key = JSON.stringify([delivery.team, delivery.bot, delivery.title]);
+    // Only saved reports repeat; reminders and monitor alerts share titles but are separate events.
+    const key = JSON.stringify(delivery.artifact ? [delivery.team, delivery.bot, delivery.title] : [delivery.id]);
     const versions = groups.get(key);
     if (versions) versions.push(delivery);
     else groups.set(key, [delivery]);

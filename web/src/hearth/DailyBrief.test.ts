@@ -152,8 +152,8 @@ it("treats a genuinely missing agenda endpoint as a refresh failure", () => {
 
 it("names the brief controls accurately and groups deliveries beside the shared answer action", () => {
   const state = { prefs: { timezone: "UTC" }, jobs: [{ id: "question", bot: "bracken", team: "ours", state: "waiting", title: "Check the source" }], deliveries: [
-    { id: "first", title: "Workshop brief", bot: "bracken", team: "ours", date: "2026-12-06T10:00:00Z" },
-    { id: "second", title: "Workshop brief", bot: "bracken", team: "ours", date: "2026-12-06T11:00:00Z" },
+    { id: "first", title: "Workshop brief", kind: "result", artifact: "report", bot: "bracken", team: "ours", date: "2026-12-06T10:00:00Z" },
+    { id: "second", title: "Workshop brief", kind: "result", artifact: "report", bot: "bracken", team: "ours", date: "2026-12-06T11:00:00Z" },
   ] } as unknown as Snapshot;
   const { html, summary } = renderBrief(state);
   expect(summary).toContain("Hide brief");

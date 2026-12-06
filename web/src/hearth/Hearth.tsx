@@ -305,10 +305,12 @@ function Inbox(){
   const chooseFilter=(key:string)=>deliveryId?navigate(`/inbox?filter=${key}`):setQuery(key==="all"?{}:{filter:key});
   const pulse=pulseStatus(state);
   useEffect(()=>{if(deliveryId){if(matchMedia("(max-width: 660px)").matches)window.scrollTo(0,0);reader.current?.focus({preventScroll:true})}},[deliveryId]);
+  // Read and archive apply to every version, so the group never splits.
+  const shown=selectedGroup?.versions??(selected?[selected]:[]);
+  const groupRead=shown.every(d=>d.read);
+  const updateGroup=async(key:"read"|"archived",value:boolean)=>{for(const d of shown)if(d[key]!==value&&!await act(d,{[key]:value}))return false;return true};
   const archive=async () => {
-    // Archive or restore the whole group, so an older version doesn't take its place.
-    if(!selected)return;
-    for(const d of selectedGroup?.versions??[selected])if(!await act(d,{archived:!d.archived}))return;
+    if(!selected||!await updateGroup("archived",!selected.archived))return;
     if(selected.archived)setMessage("Restored to your Inbox.");
     else{chooseFilter(filter);setMessage("Delivery archived. Saved artifacts are still in All artifacts.")}
   };
@@ -349,7 +351,7 @@ function Inbox(){
           <Link className="hb-mobile-return" aria-label="Back to Inbox" to={`/inbox${filter!=="all"?`?filter=${filter}`:""}`}><Icon name="back" size={16}/> Inbox</Link>
           <span className="hb-reader-status">{artifact?"Saved to your artifacts":selected.kind==="update"?"Agent update":"Job activity"}</span>
           <span className="hb-reader-status-mobile">{artifact&&<>Saved <Icon name="check" size={14}/></>}</span>
-          <button type="button" className="hb-icon-btn" aria-label={selected.read?"Mark unread":"Mark read"} title={selected.read?"Mark unread":"Mark read"} onClick={()=>void act(selected,{read:!selected.read})}><Icon name="mail"/></button>
+          <button type="button" className="hb-icon-btn" aria-label={groupRead?"Mark unread":"Mark read"} title={groupRead?"Mark unread":"Mark read"} onClick={()=>void updateGroup("read",!groupRead)}><Icon name="mail"/></button>
           <button type="button" className="hb-icon-btn" aria-label={selected.archived?"Restore to Inbox":"Archive"} title={selected.archived?"Restore to Inbox":"Archive"} onClick={()=>void archive()}><Icon name={selected.archived?"restore":"archive"}/></button>
         </div>
         <article className="hb-paper">
@@ -357,7 +359,7 @@ function Inbox(){
           <div className="hb-byline hb-report-byline"><Portrait bot={selected.bot} size={28}/><strong>{botName(bots,selected.bot)}</strong><span aria-hidden="true">·</span><time dateTime={selected.date}>{isToday(selected.date)?`Today, ${clock(selected.date)}`:date(selected.date)}</time>{reportSections?.sample&&<span className="hb-badge">Sample report</span>}</div>
           {selectedGroup && selectedGroup.versions.length > 1 && <details className="hb-delivery-versions" key={selectedGroup.latest.id}>
             <summary>All {selectedGroup.versions.length} versions</summary>
-            <ol>{selectedGroup.versions.map((delivery,index)=><li key={delivery.id}><Link to={`/inbox/${encodeURIComponent(delivery.id)}`} aria-current={delivery.id===selected.id?"page":undefined} onClick={()=>{if(!delivery.read)void act(delivery,{read:true})}}>Version {selectedGroup.versions.length-index} · {date(delivery.date)}{index===0?" · Latest":""}</Link></li>)}</ol>
+            <ol>{selectedGroup.versions.map((delivery,index)=><li key={delivery.id}><Link to={`/inbox/${encodeURIComponent(delivery.id)}${filter!=="all"?`?filter=${filter}`:""}`} aria-current={delivery.id===selected.id?"page":undefined} onClick={()=>{if(!delivery.read)void act(delivery,{read:true})}}>Version {selectedGroup.versions.length-index} · {date(delivery.date)}{index===0?" · Latest":""}</Link></li>)}</ol>
           </details>}
           <ReportReading key={selected.id} sections={reportSections} text={reportText}/>
           {artifact&&v&&<Files artifact={artifact} version={v.number}/>}

@@ -42,7 +42,7 @@ it("uses live conversations, jobs, approvals and claimed work for status with ex
 });
 
 it("counts repeated unread deliveries once, as the Inbox shows them", () => {
-  const delivery = (id: string, read: boolean) => ({ id, title: "Workshop brief", kind: "result", text: "", bot: bot.id, team: "ours", date: `2026-12-06T0${id}:00:00Z`, read, archived: false });
+  const delivery = (id: string, read: boolean) => ({ id, title: "Workshop brief", kind: "result", artifact: "report", text: "", bot: bot.id, team: "ours", date: `2026-12-06T0${id}:00:00Z`, read, archived: false });
   const state = { jobs: [], deliveries: [delivery("1", false), delivery("2", false), delivery("3", true)] } as unknown as Snapshot;
   expect(inboxSummary(state, "ours", [bot], [], {}).unread).toBe(1);
 });

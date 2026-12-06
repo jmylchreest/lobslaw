@@ -57,7 +57,7 @@ it("keeps the rail heartbeat hidden when healthy and shows a stale check without
 });
 
 it("shows one Inbox card for repeated deliveries and lets readers open each earlier version", () => {
-  const deliveries = [1, 3, 2].map(n => ({ id: `delivery-${n}`, title: "Workshop brief", text: `Result ${n}`, bot: "bracken", team: "ours", date: `2026-12-06T0${n}:00:00Z`, read: false, archived: false, kind: "result" }));
+  const deliveries = [1, 3, 2].map(n => ({ id: `delivery-${n}`, title: "Workshop brief", text: `Result ${n}`, bot: "bracken", team: "ours", date: `2026-12-06T0${n}:00:00Z`, read: false, archived: false, kind: "result", artifact: "report" }));
   const snapshot = { ...state, deliveries };
   const html = render("/inbox", snapshot);
   expect(html.match(/class="hb-mail hb-delivery /g)).toHaveLength(1);
@@ -69,12 +69,23 @@ it("shows one Inbox card for repeated deliveries and lets readers open each earl
 
 it("shows the same grouped card on the Unread tab when only an older version is unread", () => {
   const deliveries = [
-    { id: "v1", title: "Workshop brief", text: "Old result", bot: "bracken", team: "ours", date: "2026-12-06T09:00:00Z", read: false, archived: false, kind: "result" },
-    { id: "v2", title: "Workshop brief", text: "New result", bot: "bracken", team: "ours", date: "2026-12-06T10:00:00Z", read: true, archived: false, kind: "result" },
+    { id: "v1", title: "Workshop brief", text: "Old result", bot: "bracken", team: "ours", date: "2026-12-06T09:00:00Z", read: false, archived: false, kind: "result", artifact: "report" },
+    { id: "v2", title: "Workshop brief", text: "New result", bot: "bracken", team: "ours", date: "2026-12-06T10:00:00Z", read: true, archived: false, kind: "result", artifact: "report" },
   ];
   const html = render("/inbox?filter=unread", { ...state, deliveries });
   expect(html.match(/class="hb-mail hb-delivery /g)).toHaveLength(1);
   expect(html).toContain("Workshop brief · 2 versions");
   expect(html).toContain("New result");
   expect(html).not.toContain("Old result");
+});
+
+it("reads, archives and links a group's versions as one, keeping the current filter", () => {
+  const deliveries = [
+    { id: "v1", title: "Workshop brief", text: "Old result", bot: "bracken", team: "ours", date: "2026-12-06T09:00:00Z", read: false, archived: true, kind: "result", artifact: "report" },
+    { id: "v2", title: "Workshop brief", text: "New result", bot: "bracken", team: "ours", date: "2026-12-06T10:00:00Z", read: true, archived: true, kind: "result", artifact: "report" },
+  ];
+  const html = render("/inbox/v2?filter=archived", { ...state, deliveries });
+  expect(html).toContain('aria-label="Mark read"');
+  expect(html).toContain('href="/inbox/v1?filter=archived"');
+  expect(html).toContain('href="/inbox/v2?filter=archived"');
 });
