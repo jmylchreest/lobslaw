@@ -58,10 +58,11 @@ try {
   await code.waitFor();
   assert.equal(await page.evaluate(() => window.isSecureContext), true);
   assert.equal(await page.getByRole("button", { name: "Install Hob" }).count(), 0, "install control appeared on login");
-  assert.equal(await page.locator(".login-cmd").isVisible(), false);
-  await page.getByText("Need a code?", { exact: true }).click();
-  assert.equal(await page.locator(".login-cmd").isVisible(), true);
-  await page.getByText("Need a code?", { exact: true }).click();
+  await page.getByRole("heading", { name: "Sign in to Hob", exact: true }).waitFor();
+  assert.equal(await page.getByText("Your team of helpers, on your own server.", { exact: true }).isVisible(), true);
+  assert.equal(await page.locator(".login-help li").count(), 2);
+  assert.equal(await page.locator(".login-help code").innerText(), "lobslaw login");
+  assert.equal(await page.getByRole("link", { name: "Don’t have a login token yet?" }).getAttribute("href"), "https://github.com/jmylchreest/lobslaw/blob/main/docs/user/CHANNELS.md#browser-console");
 
   await code.fill("123");
   assert.equal(await page.getByRole("button", { name: "Sign in with code" }).isDisabled(), true);
@@ -77,16 +78,21 @@ try {
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   });
   releaseLogin();
-  await page.getByRole("alert").getByText("Code expired. Ask for a new code.", { exact: true }).waitFor();
+  const signInError = page.getByRole("alert");
+  await signInError.getByText("That code didn’t work. Codes work once and expire after five minutes.", { exact: true }).waitFor();
+  assert.equal(await signInError.getByText("Code expired. Ask for a new code.", { exact: true }).count(), 0);
+  assert.doesNotMatch(await signInError.innerText(), /401/);
+  assert.equal(await signInError.getByRole("button").count(), 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem("hob:signed-in:v1")), null);
   assert.equal(submissions.length, 1);
   assert.deepEqual(submissions[0].body, { code: "123456" });
   assert.equal(await code.inputValue(), "123 456", "failed sign-in lost the entered code");
-  await page.getByRole("button", { name: "Try again", exact: true }).click();
-  assert.equal(await code.evaluate((input) => input === document.activeElement), true);
+  await code.focus();
   rejectCode = false;
   await code.press("Enter");
   await page.locator(".shell").waitFor();
   assert.equal(submissions.length, 2);
+  assert.equal(await page.evaluate(() => localStorage.getItem("hob:signed-in:v1")), "true");
 
   const menu = page.getByRole("button", { name: "Open menu", exact: true });
   const sidebar = page.locator("#sidebar");
@@ -110,9 +116,10 @@ try {
   signedIn = false;
   await page.evaluate(() => window.dispatchEvent(new Event("lobslaw:unauthorized")));
   await code.waitFor();
-  const tokenToggle = page.getByRole("button", { name: "I have a JWT", exact: true });
+  await page.getByRole("heading", { name: "Welcome back", exact: true }).waitFor();
+  const tokenToggle = page.getByRole("button", { name: "Sign in with a token (advanced)", exact: true });
   await tokenToggle.click();
-  const token = page.getByLabel("JWT", { exact: true });
+  const token = page.getByLabel("Token", { exact: true });
   assert.equal(await token.evaluate((input) => input === document.activeElement), true);
   await token.press("Escape");
   assert.equal(await token.count(), 0);
@@ -126,7 +133,7 @@ try {
   }
   await page.emulateMedia({ reducedMotion: "reduce" });
   assert.ok(await page.locator(".login-card").evaluate((card) => parseFloat(getComputedStyle(card).animationDuration) < 0.001), "reduced-motion preference ignored");
-  await page.getByRole("button", { name: "Sign in with JWT", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in with token", exact: true }).click();
   await page.locator(".shell").waitFor();
   assert.equal(submissions.at(-1).authorization, "Bearer test-enrolled-token");
   assert.equal(await page.getByRole("button", { name: "Install Hob", exact: true }).isVisible(), true, "signed-in install action disappeared");

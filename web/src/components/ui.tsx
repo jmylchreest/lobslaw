@@ -102,23 +102,41 @@ export function Status({ status }: { status: BotStatus }) {
 
 export function Spinner() { return <div className="spin" role="status"><span className="sr-only">Loading…</span></div>; }
 
-/** Says what went wrong in the API's own words.
- *
- * Deliberately not a generic apology: the node's messages are written
- * for a person — "engineering has 200 pending items (cap 200); it is
- * not keeping up" — and replacing them with something friendlier
- * throws away the only useful part. */
-export function Err({ error }: { error: Error }) {
+export function Switch({ checked, onChange, ...props }: Omit<ComponentProps<"button">, "onChange" | "onClick" | "className" | "role" | "aria-checked" | "type"> & {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <button {...props} className="switch" type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)}>
+      <span aria-hidden="true" />
+    </button>
+  );
+}
+
+const statusSentences: Record<number, string> = {
+  401: "You’ve been signed out. Sign in to continue.",
+  403: "You’re not allowed to do that.",
+  404: "We couldn’t find that.",
+  409: "This has changed since you opened it.",
+  429: "Too many tries. Give it a moment.",
+  502: "The server didn’t answer. Try again shortly.",
+  503: "This is switched off or isn’t available on this server.",
+  504: "The server didn’t answer. Try again shortly.",
+};
+
+const unreachable = "We can’t reach the server.";
+const badCode = "That code didn’t work. Codes work once and expire after five minutes.";
+
+/** Leads with a plain sentence, then keeps the node's own words: they are written for a person and are often the useful part. */
+export function Err({ error, signIn = false }: { error: Error; signIn?: boolean }) {
   const status = error instanceof ApiError ? error.status : undefined;
-  const hint =
-    status === 401 ? "Run `lobslaw login` on this machine and enter the code, or try again."
-    : status === 503 ? "This node cannot serve that yet. It is unavailable, not gone."
-    : undefined;
+  if (error instanceof TypeError || status === 0) return <div className="err"><p>{unreachable}</p></div>;
+  if (signIn && status === 401) return <div className="err"><p>{badCode}</p></div>;
+  const sentence = status === undefined ? undefined : statusSentences[status];
   return (
     <div className="err">
-      <b>{status ? `Error ${status}` : "Error"}</b>
-      <p>{error.message}</p>
-      {hint && <div className="hint">{hint}</div>}
+      <p>{sentence ?? (error.message || "Something went wrong. Please try again.")}</p>
+      {sentence && error.message && <p className="err-detail">{error.message}</p>}
     </div>
   );
 }

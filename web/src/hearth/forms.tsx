@@ -1,6 +1,6 @@
-import { useActionState, useEffect, useRef, useState, type FormEvent } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { SubmitButton, useAsyncAction } from "../components/ui";
+import { SubmitButton, Switch, useAsyncAction } from "../components/ui";
 import { api, request } from "../api";
 import { PushControls } from "../components/PushControls";
 import { InstallApp } from "../components/Pwa";
@@ -442,7 +442,7 @@ export function Schedules() {
             Pausing a schedule stops future runs. An already-running job keeps going unless you stop it from its record.
           </p>
           <Link className="hb-btn" to="/settings/delivery">
-            Delivery &amp; quiet hours <Icon name="arrow" size={15} />
+            Settings <Icon name="arrow" size={15} />
           </Link>
         </section>
       </div>
@@ -777,6 +777,8 @@ export function MonitorForm() {
   );
 }
 
+const defaultQuietHours = { quietStart: "22:00", quietEnd: "07:00" };
+
 export function Settings() {
   const { state, user, bots, team, mutate, setMessage, debug, setDebug, showDailyBrief, setShowDailyBrief } = useDesk();
   const [prefs, setPrefs] = useState<Prefs>(state.prefs);
@@ -827,6 +829,13 @@ export function Settings() {
   function playSound() {
     runSound(chime);
   }
+  const quietHours = !!(prefs.quietStart || prefs.quietEnd);
+  // Older browsers (Safari before 15.4) can't list timezones; they keep the text field.
+  const timezones = useMemo(() => {
+    if (typeof Intl.supportedValuesOf !== "function") return undefined;
+    const supported = Intl.supportedValuesOf("timeZone");
+    return supported.includes(prefs.timezone) ? supported : [prefs.timezone, ...supported];
+  }, [prefs.timezone]);
   const deliveries = (state.deliveries || []).filter((d) => !d.archived && (!team || d.team === team.id)).slice(0, 2);
   return (
     <div className="hb-page hb-delivery-settings">
@@ -835,57 +844,60 @@ export function Settings() {
           <Icon name="back" size={16} /> Inbox
         </Link>
         <span>/</span>
-        <span>Delivery settings</span>
+        <span>Settings</span>
       </nav>
       <h1>Settings</h1>
       <p>Choose how Hob delivers reminders and what appears in chat.</p>
-      <label className="hb-check hb-debug-toggle">
-        <input type="checkbox" checked={showDailyBrief} onChange={(e) => setShowDailyBrief(e.target.checked)} /> Show
-        Today’s brief in chat
+      <label className="hb-check hb-chat-preference">
+        <input type="checkbox" checked={showDailyBrief} onChange={(e) => setShowDailyBrief(e.target.checked)} aria-describedby="brief-description" />
+        <span>Show Today’s brief in chat<small id="brief-description">Start your chat with a daily round-up.</small></span>
       </label>
-      <label className="hb-check hb-debug-toggle">
-        <input type="checkbox" checked={debug} onChange={(e) => setDebug(e.target.checked)} /> Show tool activity and
-        debug details in chat
+      <label className="hb-check hb-chat-preference">
+        <input type="checkbox" checked={debug} onChange={(e) => setDebug(e.target.checked)} aria-describedby="activity-description" />
+        <span>Show tool activity in chat<small id="activity-description">See the steps your helpers take as they work.</small></span>
       </label>
       <div className="hb-settings-spread">
         <div>
           <form className="hb-settings-form" action={save} onSubmit={beginSave}>
+            <h2>Delivery and quiet hours</h2>
             <section className="hb-pref-line">
               <div>
                 <strong>In-app Inbox</strong>
                 <p>Every artifact and decision stays here.</p>
               </div>
-              <span className="hb-badge">Always on</span>
+              <span>Always on</span>
             </section>
             <section className="hb-pref-line">
               <div>
-                <strong>Push notifications</strong>
+                <strong id="push-label">Push notifications</strong>
                 <p>Notify this device when a job needs attention.</p>
               </div>
-              {state.demo ? <span className="hb-badge">Sample</span> : <PushControls userId={user} />}
+              {state.demo ? <span>Sample</span> : <PushControls userId={user} labelledBy="push-label" />}
             </section>
             <section className="hb-pref-line">
               <div>
-                <strong>Quiet hours</strong>
+                <strong id="quiet-hours-label">Quiet hours</strong>
                 <p>Hold browser alerts and delivery sounds while work continues.</p>
               </div>
-              <span className="hb-badge">
-                {prefs.quietStart && prefs.quietEnd ? `${prefs.quietStart}–${prefs.quietEnd}` : "Off"}
-              </span>
+              <Switch aria-labelledby="quiet-hours-label" checked={quietHours} onChange={(on) => setPrefs((p) => ({ ...p, ...(on ? defaultQuietHours : { quietStart: "", quietEnd: "" }) }))} />
             </section>
             <div className="hb-form-aside hb-quiet-fields">
               <div className="hb-toolbar">
-                <label>
-                  Quiet from
-                  <input type="time" value={prefs.quietStart} onChange={(e) => change("quietStart", e.target.value)} />
-                </label>
-                <label>
-                  Quiet until
-                  <input type="time" value={prefs.quietEnd} onChange={(e) => change("quietEnd", e.target.value)} />
-                </label>
+                {quietHours && <>
+                  <label>
+                    Quiet from
+                    <input type="time" value={prefs.quietStart} onChange={(e) => change("quietStart", e.target.value)} />
+                  </label>
+                  <label>
+                    Quiet until
+                    <input type="time" value={prefs.quietEnd} onChange={(e) => change("quietEnd", e.target.value)} />
+                  </label>
+                </>}
                 <label>
                   Timezone
-                  <input required value={prefs.timezone} onChange={(e) => change("timezone", e.target.value)} />
+                  {timezones ? <select required value={prefs.timezone} onChange={(e) => change("timezone", e.target.value)}>
+                    {timezones.map((timezone) => <option key={timezone} value={timezone}>{timezone}</option>)}
+                  </select> : <input required value={prefs.timezone} onChange={(e) => change("timezone", e.target.value)} />}
                 </label>
               </div>
               <label className="hb-check">

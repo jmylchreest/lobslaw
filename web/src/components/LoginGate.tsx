@@ -1,7 +1,19 @@
 import { useActionState, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ApiError, api, isUnavailable } from "../api";
+import { ApiError, api } from "../api";
 import { Err, Spinner, SubmitButton } from "./ui";
 import { clearLocalPush } from "../pushBinding";
+
+const signInFlag = "hob:signed-in:v1";
+
+function hasSignedIn() {
+  try { return localStorage.getItem(signInFlag) === "true"; } catch { return false; }
+}
+
+function rememberSignIn() {
+  try { localStorage.setItem(signInFlag, "true"); } catch {
+    // Sign-in also works when browser storage is unavailable.
+  }
+}
 
 export function LoginGate({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState<string | null>(null);
@@ -10,7 +22,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(() => {
     api.session()
-      .then((s) => { setUserId(s.user_id); setNeedLogin(false); setError(null); })
+      .then((s) => { rememberSignIn(); setUserId(s.user_id); setNeedLogin(false); setError(null); })
       .catch((e: Error) => {
         if (e instanceof ApiError && e.status === 401) {
           setNeedLogin(true);
@@ -48,11 +60,11 @@ export function SignIn({ onIn, error, onClearError }: {
   onClearError: () => void;
 }) {
   const [code, setCode] = useState("");
-  const [dismissedError, setDismissedError] = useState(false);
+  const [returning] = useState(hasSignedIn);
+  const [codeFailure, setCodeFailure] = useState(true);
   const [showJwt, setShowJwt] = useState(false);
   const [jwt, setJwt] = useState("");
   const submitting = useRef(false);
-  const codeInput = useRef<HTMLInputElement>(null);
   const tokenInput = useRef<HTMLTextAreaElement>(null);
   const tokenToggle = useRef<HTMLButtonElement>(null);
   const normalizedCode = code.replace(/\s/g, "");
@@ -64,6 +76,7 @@ export function SignIn({ onIn, error, onClearError }: {
       } else {
         await api.login(String(data.get("jwt")));
       }
+      rememberSignIn();
       onIn();
       return null;
     } catch (e) {
@@ -72,7 +85,7 @@ export function SignIn({ onIn, error, onClearError }: {
       submitting.current = false;
     }
   }, null);
-  const shown = (!busy && !dismissedError ? formError : null) || error;
+  const shown = (!busy ? formError : null) || error;
 
   useEffect(() => {
     if (showJwt) tokenInput.current?.focus();
@@ -86,14 +99,8 @@ export function SignIn({ onIn, error, onClearError }: {
       return;
     }
     submitting.current = true;
-    setDismissedError(false);
+    setCodeFailure(event.currentTarget.id !== "token-sign-in");
     onClearError();
-  }
-
-  function retry() {
-    setDismissedError(true);
-    onClearError();
-    (showJwt ? tokenInput.current : codeInput.current)?.focus();
   }
 
   function handleTokenKeyDown(event: KeyboardEvent<HTMLFormElement>) {
@@ -111,8 +118,8 @@ export function SignIn({ onIn, error, onClearError }: {
           <div className="login-kicker">The Hearth</div>
         </div>
         <div className="login-intro">
-          <h1 id="login-title">Welcome back</h1>
-          <p className="sub">Sign in to pick up where you left off with your hobs.</p>
+          <h1 id="login-title">{returning ? "Welcome back" : "Sign in to Hob"}</h1>
+          <p className="sub">Your team of helpers, on your own server.</p>
         </div>
 
         <form className="login-form" aria-busy={busy} action={signIn} onSubmit={beginSignIn}>
@@ -121,7 +128,6 @@ export function SignIn({ onIn, error, onClearError }: {
             <input
               id="code"
               name="code"
-              ref={codeInput}
               className="in login-code"
               inputMode="numeric"
               autoComplete="one-time-code"
@@ -144,33 +150,23 @@ export function SignIn({ onIn, error, onClearError }: {
           </SubmitButton>
         </form>
 
-        <details className="login-help">
-          <summary>Need a code?</summary>
-          <div className="hint">
-            Ask your workshop operator for a sign-in code, or generate one using the CLI:
-            <pre className="login-cmd">lobslaw login --config /path/to/config.toml</pre>
-            Set <code>LOBSLAW_LOGIN_TOKEN</code> before running this command, then enter the code it prints.
-          </div>
-        </details>
+        <div className="login-help">
+          <ol>
+            <li>On the server, run <code>lobslaw login</code>.</li>
+            <li>Enter the code here.</li>
+          </ol>
+          <a href="https://github.com/jmylchreest/lobslaw/blob/main/docs/user/CHANNELS.md#browser-console">Don’t have a login token yet?</a>
+        </div>
 
-        {shown && (
-          <div className="login-error" role="alert">
-            {isUnavailable(shown)
-              ? <div className="empty"><b>Node did not answer</b><span>Try again when it is reachable.</span></div>
-              : <Err error={shown} />}
-            <button className="btn ghost login-wide" type="button" onClick={retry}>
-              Try again
-            </button>
-          </div>
-        )}
+        {shown && <div className="login-error" role="alert"><Err error={shown} signIn={codeFailure} /></div>}
 
         <div className="login-alternative">
           <button ref={tokenToggle} className="btn ghost login-wide" type="button" disabled={busy} aria-expanded={showJwt} aria-controls="token-sign-in" onClick={() => setShowJwt((v) => !v)}>
-            {showJwt ? "Hide token sign-in" : "I have a JWT"}
+            {showJwt ? "Hide token sign-in" : "Sign in with a token (advanced)"}
           </button>
           {showJwt && (
             <form id="token-sign-in" className="field login-token" aria-busy={busy} action={signIn} onSubmit={beginSignIn} onKeyDown={handleTokenKeyDown}>
-              <label htmlFor="jwt">JWT</label>
+              <label htmlFor="jwt">Token</label>
               <textarea
                 id="jwt"
                 name="jwt"
@@ -184,7 +180,7 @@ export function SignIn({ onIn, error, onClearError }: {
                 onChange={(e) => setJwt(e.target.value.trim())}
               />
               <div className="hint">
-                A Bearer token whose sub matches an enrolled [[user]]. Prefer the code above.
+                Use a login token from your server’s operator. The code above is the easiest way to sign in.
               </div>
               <SubmitButton
                 className="btn login-wide"
@@ -192,7 +188,7 @@ export function SignIn({ onIn, error, onClearError }: {
                 disabled={!jwt}
                 pendingLabel="Signing in…"
               >
-                Sign in with JWT
+                Sign in with token
               </SubmitButton>
             </form>
           )}

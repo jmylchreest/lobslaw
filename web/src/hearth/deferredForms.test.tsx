@@ -410,3 +410,32 @@ it("keeps a sign-out failure from escaping the transition or reporting success",
   expect(report).toHaveBeenCalledWith(error);
   expect(harness.message).not.toHaveBeenCalled();
 });
+
+describe("Settings controls", () => {
+  it.each(["UTC", "Etc/GMT+3"])("keeps the unlisted current timezone %s selected alongside supported timezones", (timezone) => {
+    vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["Europe/London"]);
+    harness.values[0] = { ...harness.prefs, timezone };
+    const html = renderToStaticMarkup(<Settings />);
+    expect(Intl.supportedValuesOf).toHaveBeenCalledWith("timeZone");
+    expect(html).toContain(`<select required=""><option value="${timezone}" selected="">${timezone}</option><option value="Europe/London">Europe/London</option></select>`);
+  });
+
+  it("falls back to a timezone field where the browser can't list timezones", () => {
+    vi.stubGlobal("Intl", { ...Intl, supportedValuesOf: undefined });
+    try {
+      harness.values[0] = { ...harness.prefs, timezone: "Europe/London" };
+      const html = renderToStaticMarkup(<Settings />);
+      expect(html).toContain('<input required="" value="Europe/London"/>');
+      expect(html).not.toContain("<select");
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("hides quiet time fields when off and exposes an explicit switch", () => {
+    harness.values[0] = { ...harness.prefs, quietStart: "", quietEnd: "" };
+    const html = renderToStaticMarkup(<Settings />);
+    expect(html).toContain('aria-labelledby="quiet-hours-label" class="switch" type="button" role="switch" aria-checked="false"');
+    expect(html).not.toContain('type="time"');
+    expect(html).toContain("Delivery and quiet hours");
+    expect(html).not.toContain("hb-badge");
+  });
+});

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, api } from "../api";
 import { SignIn } from "./LoginGate";
 
 const state = vi.hoisted(() => ({
@@ -19,9 +19,12 @@ vi.mock("react", async importOriginal => ({
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  vi.stubGlobal("localStorage", { getItem: vi.fn().mockReturnValue(null), setItem: vi.fn() });
   state.error = null;
   state.pending = false;
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 function render() {
   const onIn = vi.fn();
@@ -77,5 +80,60 @@ describe("sign-in actions", () => {
     expect(render().html).not.toContain("<script>alert(");
     state.pending = true;
     expect(render().html).not.toContain("&lt;script&gt;");
+  });
+});
+
+describe("sign-in guidance", () => {
+  it("greets a first-time visitor and explains Hob and the first steps", () => {
+    const { html } = render();
+    expect(html).toContain('id="login-title">Sign in to Hob</h1>');
+    expect(html).not.toContain("Welcome back");
+    expect(html).toContain("Your team of helpers, on your own server.");
+    expect(html).toContain("<ol><li>On the server, run <code>lobslaw login</code>.</li><li>Enter the code here.</li></ol>");
+    expect(html).toContain("https://github.com/jmylchreest/lobslaw/blob/main/docs/user/CHANNELS.md#browser-console");
+    expect(html).toContain("Sign in with a token (advanced)");
+  });
+
+  it.each(["code", "jwt"])("remembers successful %s sign-in with only a non-secret flag and welcomes returning visitors", async (field) => {
+    vi.spyOn(api, "loginCode").mockResolvedValue({ user_id: "user:test" });
+    vi.spyOn(api, "login").mockResolvedValue({ user_id: "user:test" });
+    const { action } = render();
+    const data = new FormData();
+    data.set(field, field === "code" ? "123456" : "secret-token");
+    await action(null, data);
+    expect(localStorage.setItem).toHaveBeenCalledExactlyOnceWith("hob:signed-in:v1", "true");
+    vi.mocked(localStorage.getItem).mockReturnValue("true");
+    expect(render().html).toContain('id="login-title">Welcome back</h1>');
+    expect(localStorage.getItem).toHaveBeenCalledWith("hob:signed-in:v1");
+  });
+
+  it("does not mark a failed sign-in as successful", async () => {
+    vi.spyOn(api, "loginCode").mockRejectedValue(new ApiError(401, "expired"));
+    const { action } = render();
+    const data = new FormData();
+    data.set("code", "123456");
+    await action(null, data);
+    expect(localStorage.setItem).not.toHaveBeenCalled();
+    expect(render().html).toContain('id="login-title">Sign in to Hob</h1>');
+  });
+
+  it("still permits sign-in when browser storage is blocked", async () => {
+    vi.mocked(localStorage.getItem).mockImplementation(() => { throw new Error("Storage blocked"); });
+    vi.mocked(localStorage.setItem).mockImplementation(() => { throw new Error("Storage blocked"); });
+    vi.spyOn(api, "loginCode").mockResolvedValue({ user_id: "user:test" });
+    const { html, action, onIn } = render();
+    expect(html).toContain("Sign in to Hob");
+    const data = new FormData();
+    data.set("code", "123456");
+    expect(await action(null, data)).toBeNull();
+    expect(onIn).toHaveBeenCalledOnce();
+  });
+
+  it("explains a wrong or expired code and keeps technical detail behind Details without a retry button", () => {
+    state.error = new ApiError(401, "invalid or expired login code");
+    const { html } = render();
+    expect(html).toContain("That code didn’t work. Codes work once and expire after five minutes.");
+    expect(html).not.toContain("invalid or expired login code");
+    expect(html).not.toContain("Try again");
   });
 });
