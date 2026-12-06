@@ -13,7 +13,7 @@ func (s *Store) prepareWorkAudience(raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if state.Active >= contractExposedActions {
+	if state.Active >= contractWorkRestrictions {
 		return raw, nil
 	}
 	var entry pb.LogEntry
@@ -32,7 +32,7 @@ func clearWorkFields(message protoreflect.Message, active uint32) bool {
 	changed := false
 	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
 		contract := fieldContract(field)
-		if (contract == contractWorkAudience || contract == contractConnectorProvenance || contract == contractUntrustedExposure || contract == contractExposedActions) && contract > active {
+		if (contract == contractWorkAudience || contract == contractConnectorProvenance || contract == contractUntrustedExposure || contract == contractExposedActions || contract == contractWorkRestrictions) && contract > active {
 			message.Clear(field)
 			changed = true
 			return true

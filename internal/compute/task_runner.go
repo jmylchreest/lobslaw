@@ -76,6 +76,7 @@ func pauseTaskWithPolicy(ctx context.Context, backend TaskApprovalBackend, task 
 			op.Labels = append(op.Labels, string(l))
 		}
 	}
+	req.WorkRestrictions = turn.CombineRestrictions(req.WorkRestrictions, resp.WorkRestrictions, task.WorkRestrictions)
 	req.UntrustedExposure = req.UntrustedExposure || resp.UntrustedExposure
 	req.ConnectorProvenance = resp.ConnectorProvenance
 	wire := EncodeContinuation(&TaskContinuation{Request: req, Messages: resp.Messages})
@@ -225,6 +226,7 @@ func validateResumedTaskBot(req ProcessMessageRequest, current *BotProfile, task
 
 // restoredTaskRequest preserves restrictions even if a checkpoint predates the task aggregate.
 func restoredTaskRequest(req ProcessMessageRequest, task *pb.TaskApprovalRecord) ProcessMessageRequest {
+	req.WorkRestrictions = turn.CombineRestrictions(req.WorkRestrictions, task.WorkRestrictions)
 	req.UntrustedExposure = req.UntrustedExposure || task.UntrustedExposure
 	req.ConnectorProvenance = turn.CombineProvenance(req.ConnectorProvenance, task.ConnectorProvenance)
 	return req

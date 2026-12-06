@@ -42,7 +42,7 @@ pre-upgrade source using its original binary and keys instead.
 
 | Surface | Current | Historical handling |
 |---|---|---|
-| State database / physical snapshot | 8 (untrusted exposure) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
+| State database / physical snapshot | 10 (delegated work restrictions) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
 | Raft command envelope | 1 | Explicit historical profile for colliding fields; additive version on new proposals |
 | Physical directory manifest | 1 | Missing manifest allowed only when historical interpretation is unambiguous or explicitly selected |
 | Portable knowledge archive | 2 | Schema 1 upgrades without inventing SourceID; owner/source mappings remain explicit |
@@ -55,8 +55,10 @@ and recovery validate ciphertext before publication.
 Rolling-capable binaries retain the replicated active contract during binary
 rollout. The readable state/protocol pairs are 1 / `lobslaw-data-v1-main`,
 2 / `lobslaw-data-v2-teams`, 3 / `lobslaw-data-v3-embed-outbox`,
-4 / `lobslaw-data-v4-watch`, 5 / `lobslaw-data-v5-bot-capacity`, 6 / `lobslaw-data-v6-work-audience`, 7 / `lobslaw-data-v7-connector-provenance`, and 8 / `lobslaw-data-v8-untrusted-exposure`.
-The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8,
+4 / `lobslaw-data-v4-watch`, 5 / `lobslaw-data-v5-bot-capacity`, 6 / `lobslaw-data-v6-work-audience`, 7 / `lobslaw-data-v7-connector-provenance`,
+8 / `lobslaw-data-v8-untrusted-exposure`, 9 / `lobslaw-data-v9-exposed-actions`,
+and 10 / `lobslaw-data-v10-work-restrictions`.
+The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10,
 but opening or migrating a contract-2 directory does not activate 3. Only an
 already-contract-3 historical directory takes that migration step. Online
 activation creates the outbox and commits its one-shot backfill with the contract
@@ -287,3 +289,12 @@ sequenceDiagram
     A-->>O: Format report; source unchanged
   end
 ```
+
+The 9 → 10 step admits `BotRecord.message_ceilings` and `work_restrictions` on
+inbox items, task records, continuations, scheduled tasks and commitments. Contract
+10 is manual, adds no bucket and performs no backfill. Ordinary writes recursively
+clear these fields before proposal or forwarding below 10; strict raw-entry and
+archive validation refuse them. Install compatible binaries on every member,
+activate 10 explicitly, then reapply settings attempted during rollout. Previously
+queued work without a ceiling retains its existing behaviour. The CI
+`work-restrictions-upgrade` job uses the genuine contract-9 binary at `148f436f`.

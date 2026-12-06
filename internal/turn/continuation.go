@@ -42,6 +42,7 @@ func EncodeContinuation(c *Continuation) *lobslawv1.Continuation {
 		BotId:               c.Request.BotID,
 		Principal:           c.Request.Principal.String(),
 		SharedConversation:  new(c.Request.SharedConversation),
+		WorkRestrictions:    CombineRestrictions(c.Request.WorkRestrictions),
 		UntrustedExposure:   c.Request.UntrustedExposure || MessagesExposure(c.Messages),
 		ConnectorProvenance: CombineProvenance(c.Request.ConnectorProvenance, MessagesProvenance(c.Messages)),
 	}
@@ -93,6 +94,7 @@ func DecodeContinuation(p *lobslawv1.Continuation, caps BudgetCaps) (*Continuati
 		Request: Request{
 			Message:             p.UserMessage,
 			SharedConversation:  RestoreSharedConversation(p.SharedConversation, false),
+			WorkRestrictions:    p.WorkRestrictions,
 			UntrustedExposure:   p.UntrustedExposure,
 			ConnectorProvenance: p.ConnectorProvenance,
 			Claims:              ClaimsFromProto(p.Claims),

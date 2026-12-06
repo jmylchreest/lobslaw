@@ -8,19 +8,20 @@ import (
 )
 
 type BotView struct {
-	ExposedActions string   `json:"exposed_actions"`
-	ID             string   `json:"id"`
-	DisplayName    string   `json:"display_name"`
-	Description    string   `json:"description"`
-	Instructions   string   `json:"instructions"`
-	IsCoordinator  bool     `json:"is_coordinator"`
-	GroupID        string   `json:"group_id"`
-	Enabled        bool     `json:"enabled"`
-	Tools          []string `json:"tools"`
-	MayMessage     []string `json:"may_message"`
-	Revision       uint64   `json:"revision"`
-	CreatedAt      string   `json:"created_at,omitempty"`
-	UpdatedAt      string   `json:"updated_at,omitempty"`
+	MessageCeilings map[string]*lobslawv1.ToolCeiling `json:"message_ceilings"`
+	ExposedActions  string                            `json:"exposed_actions"`
+	ID              string                            `json:"id"`
+	DisplayName     string                            `json:"display_name"`
+	Description     string                            `json:"description"`
+	Instructions    string                            `json:"instructions"`
+	IsCoordinator   bool                              `json:"is_coordinator"`
+	GroupID         string                            `json:"group_id"`
+	Enabled         bool                              `json:"enabled"`
+	Tools           []string                          `json:"tools"`
+	MayMessage      []string                          `json:"may_message"`
+	Revision        uint64                            `json:"revision"`
+	CreatedAt       string                            `json:"created_at,omitempty"`
+	UpdatedAt       string                            `json:"updated_at,omitempty"`
 }
 
 type InboxItemView struct {
@@ -56,12 +57,13 @@ type InboxItemView struct {
 
 func BotViewOf(rec *lobslawv1.BotRecord) BotView {
 	out := BotView{
-		ID:             rec.GetId(),
-		ExposedActions: rec.GetExposedActions(),
-		DisplayName:    rec.GetDisplayName(),
-		Description:    rec.GetDescription(),
-		Instructions:   rec.GetInstructions(),
-		IsCoordinator:  rec.GetIsCoordinator(),
+		ID:              rec.GetId(),
+		MessageCeilings: rec.GetMessageCeilings(),
+		ExposedActions:  rec.GetExposedActions(),
+		DisplayName:     rec.GetDisplayName(),
+		Description:     rec.GetDescription(),
+		Instructions:    rec.GetInstructions(),
+		IsCoordinator:   rec.GetIsCoordinator(),
 		// Raw, not resolved to a default: bots.GroupOf is explicit
 		// that empty stays empty, because routing a bot into somebody
 		// else's team is the failure this exists to prevent. New bots
@@ -80,6 +82,9 @@ func BotViewOf(rec *lobslawv1.BotRecord) BotView {
 	}
 	// Non-nil slices so a JSON consumer gets [] rather than null and
 	// does not have to special-case "this bot has no edges".
+	if out.MessageCeilings == nil {
+		out.MessageCeilings = map[string]*lobslawv1.ToolCeiling{}
+	}
 	if out.Tools == nil {
 		out.Tools = []string{}
 	}

@@ -78,6 +78,8 @@ func (s *TaskApprovalStore) admit(ctx context.Context, task *pb.TaskApprovalReco
 	task.Revision = 1
 	task.SessionId = "bot:" + item.Recipient + ".task." + task.Id
 	task.CoordinatorConversation = q.CoordinatorConversation
+	task.WorkRestrictions = turn.CombineRestrictions(task.WorkRestrictions, item.WorkRestrictions)
+	item.WorkRestrictions = task.WorkRestrictions
 	task.UntrustedExposure = task.UntrustedExposure || item.UntrustedExposure
 	task.ConnectorProvenance = turn.CombineProvenance(task.ConnectorProvenance, item.ConnectorProvenance)
 	item.UntrustedExposure = item.UntrustedExposure || task.UntrustedExposure

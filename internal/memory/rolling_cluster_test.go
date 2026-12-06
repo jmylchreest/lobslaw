@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -136,6 +137,8 @@ func (s *rollingRPC) UpgradeStatus(context.Context, *pb.UpgradeStatusRequest) (*
 func (s *rollingRPC) ChangeUpgrade(ctx context.Context, r *pb.ChangeUpgradeRequest) (*pb.ChangeUpgradeResponse, error) {
 
 	switch r.Action {
+	case "test-work-restrictions", "test-work-restrictions-omitted":
+		return s.verifyWorkRestrictions(r.Action == "test-work-restrictions-omitted")
 	case "test-exposed-actions", "test-exposed-actions-omitted":
 		return s.verifyExposedActions(r.Action == "test-exposed-actions-omitted")
 	case "test-untrusted-exposure", "test-untrusted-exposure-omitted":
@@ -439,6 +442,14 @@ func TestRollingBotCapacity(t *testing.T) {
 		t.Skip("set LOBSLAW_BOT_CAPACITY_BASELINE to the contract-4 baseline memory test binary")
 	}
 	testRollingContracts(t, old, 4, 5)
+}
+
+func TestRollingWorkRestrictions(t *testing.T) {
+	old := os.Getenv("LOBSLAW_WORK_RESTRICTIONS_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_WORK_RESTRICTIONS_BASELINE to the genuine contract-9 test binary")
+	}
+	testRollingContracts(t, old, 9, 10)
 }
 
 func TestRollingExposedActions(t *testing.T) {
@@ -833,6 +844,8 @@ func (rollingEmbedder) Model() string                                    { retur
 
 func (c *rollingChild) writeFeature(target uint32) error {
 	switch target {
+	case 10:
+		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-restrictions", Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{Id: "rolling-restrictions", WorkRestrictions: &pb.WorkRestrictions{Flagged: true, Ceilings: []*pb.ToolCeiling{{Allow: []string{"read_file"}, Sender: "reader", Recipient: "worker"}}}}}})
 	case 9:
 		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-exposed-actions", Payload: &pb.LogEntry_Bot{Bot: &pb.BotRecord{Id: "rolling-exposed-actions", Owner: "user:test", Enabled: true, ExposedActions: "deny"}}})
 	case 8:
@@ -886,6 +899,15 @@ func rollingActivate(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingFeatureBeforeActivation(t *testing.T, leader *rollingChild, target uint32) {
 	t.Helper()
+	if target == 10 {
+		if err := leader.writeFeature(target); err != nil {
+			t.Fatal("restriction-bearing write refused before activation", err)
+		}
+		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-work-restrictions-omitted"}); err != nil {
+			t.Fatal("restrictions not omitted before activation", err)
+		}
+		return
+	}
 	if target == 9 {
 		if err := leader.writeFeature(target); err != nil {
 			t.Fatal("exposed-actions write refused before activation", err)
@@ -966,10 +988,13 @@ func rollingVerifyWatch(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingVerifyAudience(t *testing.T, nodes []*rollingChild, target uint32) {
 	t.Helper()
-	if target != 6 && target != 7 && target != 8 && target != 9 {
+	if target != 6 && target != 7 && target != 8 && target != 9 && target != 10 {
 		return
 	}
 	action := "test-work-audience"
+	if target == 10 {
+		action = "test-work-restrictions"
+	}
 	if target == 9 {
 		action = "test-exposed-actions"
 	}
@@ -985,4 +1010,23 @@ func rollingVerifyAudience(t *testing.T, nodes []*rollingChild, target uint32) {
 			return err == nil
 		})
 	}
+}
+
+func (s *rollingRPC) verifyWorkRestrictions(omitted bool) (*pb.ChangeUpgradeResponse, error) {
+	raw, err := s.store.Get(memory.BucketScheduledTasks, "rolling-restrictions")
+	if err != nil {
+		return nil, err
+	}
+	var rec pb.ScheduledTaskRecord
+	if err := proto.Unmarshal(raw, &rec); err != nil {
+		return nil, err
+	}
+	if omitted {
+		if rec.WorkRestrictions != nil {
+			return nil, errors.New("restrictions persisted before activation")
+		}
+	} else if !rec.GetWorkRestrictions().GetFlagged() || len(rec.GetWorkRestrictions().GetCeilings()) != 1 || rec.WorkRestrictions.Ceilings[0].Sender != "reader" {
+		return nil, errors.New("work restrictions lost across rollout")
+	}
+	return &pb.ChangeUpgradeResponse{}, nil
 }

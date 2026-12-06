@@ -401,6 +401,7 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 
 // ProcessMessageRequest is the per-turn input.
 type ProcessMessageRequest struct {
+	WorkRestrictions    *pb.WorkRestrictions   `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	// Message is the user's text for this turn.
@@ -520,6 +521,7 @@ type ProcessMessageRequest struct {
 
 // ProcessMessageResponse is the per-turn output.
 type ProcessMessageResponse struct {
+	WorkRestrictions    *pb.WorkRestrictions   `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	// TaskID identifies durable delegated work, including a waiting continuation.
@@ -649,6 +651,7 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 	// is how the recall came to be unscoped in the first place.
 	ctx = turn.WithProvenance(ctx, turn.CombineProvenance(req.ConnectorProvenance, turn.MessagesProvenance(req.ConversationHistory)))
 	turn.IncludeExposure(ctx, req.UntrustedExposure || turn.MessagesExposure(req.ConversationHistory) || len(req.Attachments) > 0)
+	ctx = turn.WithRestrictions(ctx, req.WorkRestrictions)
 	ctx = withExposedActions(ctx, req.Bot)
 	ctx = turn.WithIdentity(ctx, a.TurnIdentityFor(req))
 	ctx = a.withSkillAccess(ctx, req)
@@ -990,6 +993,7 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	}
 	ctx = turn.WithProvenance(ctx, turn.CombineProvenance(req.ConnectorProvenance, turn.MessagesProvenance(priorMessages)))
 	turn.IncludeExposure(ctx, req.UntrustedExposure || turn.MessagesExposure(priorMessages) || len(req.Attachments) > 0)
+	ctx = turn.WithRestrictions(ctx, req.WorkRestrictions)
 	ctx = withExposedActions(ctx, req.Bot)
 	ctx = turn.WithIdentity(ctx, a.TurnIdentityFor(req))
 	ctx = a.withSkillAccess(ctx, req)
@@ -1025,6 +1029,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			resp.BudgetState = req.Budget.State()
 			result = resp
 		}
+		resp.WorkRestrictions = turn.RestrictionsFrom(ctx)
 		resp.UntrustedExposure = turn.ExposureFrom(ctx)
 		resp.ConnectorProvenance = turn.ProvenanceFrom(ctx)
 		// Stamp a copy: the provider and its callers may still hold the original messages.

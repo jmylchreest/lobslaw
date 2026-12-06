@@ -634,36 +634,38 @@ func (e *Executor) hasPreHooks(tool, turn string, claims *types.Claims) bool {
 // confirmTurnExposure is independent of reusable policy grants and never widens a denial.
 func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef) error {
 	name := tool.Name
-	if !turn.ExposureFrom(ctx) {
-		return nil
-	}
-	if tool.RiskTier != types.RiskCommunicating && tool.RiskTier != types.RiskIrreversible {
-		return nil
-	}
-	// A read from the owner's own connector account can't send data anywhere an attacker chooses.
-	if strings.HasPrefix(tool.Path, BuiltinScheme) && turn.ConnectorTool(name) && tool.Effects != nil && tool.Effects.State == types.ToolReads && !tool.Effects.Reads {
-		return nil
+	if edge := turn.CeilingRefusal(ctx, name, tool.RiskTier); edge != "" {
+		return fmt.Errorf("%w: tool %q exceeds ceiling %s", ErrPolicyDenied, name, edge)
 	}
 	mode, _ := ctx.Value(exposedActionsKey{}).(types.ExposedActions)
-	reason := turnExposureReason
-	if turn.ProvenanceFrom(ctx) != turn.ProvenanceDerived {
-		// Retrieval is exempt only on the builtin dispatch path, never by an external tool's name.
-		if tool.RiskTier == types.RiskCommunicating && strings.HasPrefix(tool.Path, BuiltinScheme) && (name == "fetch_url" || name == "web_search") {
-			return nil
+	builtin := strings.HasPrefix(tool.Path, BuiltinScheme)
+	private := turn.ProvenanceFrom(ctx) == turn.ProvenanceDerived
+	risky := tool.RiskTier == types.RiskCommunicating || tool.RiskTier == types.RiskIrreversible
+	readOnly := tool.Effects != nil && tool.Effects.Valid() && tool.Effects.State == types.ToolReads
+	// A read from the owner's own connector account can't send data anywhere an attacker chooses.
+	connectorRead := builtin && turn.ConnectorTool(name) && readOnly && !tool.Effects.Reads
+	// Retrieval is exempt only on the builtin dispatch path, never by an external tool's name.
+	retrieval := builtin && tool.RiskTier == types.RiskCommunicating && (name == "fetch_url" || name == "web_search")
+	exposed := turn.ExposureFrom(ctx) && risky && !connectorRead
+	reason := ""
+	if exposed && (private || (!retrieval && mode != types.ExposedActionsOff)) {
+		reason = turnExposureReason
+		if !private {
+			reason = exposedActionsReason
+			if source := turn.ExposureToolFrom(ctx); source != "" {
+				reason += " from " + source
+			}
 		}
-		if mode == types.ExposedActionsOff {
-			return nil
-		}
-		reason = exposedActionsReason
-		if source := turn.ExposureToolFrom(ctx); source != "" {
-			reason += " from " + source
+		// Deny applies to the stricter private-data case too; off never disables it.
+		if mode == types.ExposedActionsDeny {
+			return fmt.Errorf("%w: exposed_actions=%q refuses %s: %s", ErrPolicyDenied, mode, name, reason)
 		}
 	}
-	// Deny applies to the stricter private-data case too; off never disables it.
-	if mode == types.ExposedActionsDeny {
-		return fmt.Errorf("%w: exposed_actions=%q refuses %s: %s", ErrPolicyDenied, mode, name, reason)
+	// Undeclared effects cannot prove an external tool read-only; execution always needs approval.
+	if reason == "" && turn.RestrictionsFrom(ctx).GetFlagged() && (!readOnly || !builtin) {
+		reason = flaggedWorkReason
 	}
-	if turnApproved(ctx, turnExposureAction, name) {
+	if reason == "" || turnApproved(ctx, turnExposureAction, name) {
 		return nil
 	}
 	return &ConfirmationRequest{inner: ErrRequireConfirm, Action: turnExposureAction, Resource: name, Summary: reason}

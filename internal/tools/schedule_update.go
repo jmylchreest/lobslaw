@@ -138,6 +138,7 @@ func ownsSchedule(ctx context.Context, rec *pb.ScheduledTaskRecord) bool {
 
 // Edited briefs inherit the current turn's audience and connector restriction.
 func restrictScheduleContent(ctx context.Context, rec *pb.ScheduledTaskRecord, edited bool) {
+	rec.WorkRestrictions = turn.CombineRestrictions(rec.WorkRestrictions, turn.RestrictionsFrom(ctx))
 	if !edited {
 		return
 	}

@@ -415,3 +415,12 @@ rather than silently rewritten. Delete and recreate them with a valid schedule.
 Internal maintenance handlers retain their existing cadence, and one-shot
 commitments are unaffected. `MinFireInterval` remains a retry-loop throttle, not
 a recurrence or spending limit.
+
+### Inherited tool ceilings
+
+Contract 10 gives routines and commitments optional `work_restrictions`.
+Creation copies the runner's restrictions; edits intersect them with the
+editing turn. Dispatch restores the saved restrictions, including when a routine
+creates an inbox occurrence. A later bot-edge edit cannot widen an existing
+routine. A person-created routine with no delegated ceiling keeps its existing
+authority. Ceilings constrain executor dispatch and never grant additional tools.

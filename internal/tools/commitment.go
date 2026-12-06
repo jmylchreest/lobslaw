@@ -165,6 +165,7 @@ func newCommitmentCreateHandler(raft memoryRaftApplier, hearthReminders bool) co
 		}
 		stampChatSchedule(params, identity)
 		c := &lobslawv1.AgentCommitment{
+			WorkRestrictions:    turn.RestrictionsFrom(ctx),
 			UntrustedExposure:   turn.ExposureFrom(ctx),
 			ConnectorProvenance: turn.ProvenanceFrom(ctx), Id: id,
 			DueAt:      timestamppb.New(dueAt),

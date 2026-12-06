@@ -515,3 +515,12 @@ session aggregate survives trimming and stale appends. Contract 8 admits these
 fields; unsupported writes clear them before proposal during rollout. There is
 no historical backfill: an absent flag cannot reconstruct exposure after content
 has already been discarded. Promptguard findings are independent of this gate.
+
+### Delegated authority
+
+The runner attaches `turn.WithRestrictions` on both initial and resumed turns.
+`confirmTurnExposure` checks every `WorkRestrictions` ceiling after policy; a
+refusal wraps `ErrPolicyDenied`. Skill dispatch uses the same gate with its trusted
+registry risk, or the conservative communicating default. Restrictions are copied
+through turn RPCs and continuations independently of model messages. Consuming
+inbox content may tighten the accumulator; creating delayed work copies it.

@@ -73,3 +73,5 @@ const contractConnectorProvenance uint32 = 7
 
 const contractUntrustedExposure uint32 = 8
 const contractExposedActions uint32 = 9
+
+const contractWorkRestrictions uint32 = 10

@@ -343,6 +343,10 @@ func newAskBotHandler(runner AskRunner, bots compute.BotResolver, inbox InboxSer
 		if err := checkMayMessage(ctx, bots, me, target); err != nil {
 			return nil, 2, fmt.Errorf("ask_bot: %w", err)
 		}
+		restrictions, err := messageRestrictions(ctx, bots, me, target)
+		if err != nil {
+			return nil, 2, err
+		}
 
 		identity, _ := turn.IdentityFrom(ctx)
 		profile, err := bots.ResolveBot(ctx, target)
@@ -377,6 +381,7 @@ func newAskBotHandler(runner AskRunner, bots compute.BotResolver, inbox InboxSer
 			TurnID:              ids.New(),
 			DelegatedQuestion:   question,
 			SharedConversation:  identity.Shared,
+			WorkRestrictions:    restrictions,
 			UntrustedExposure:   turn.ExposureFrom(ctx),
 			ConnectorProvenance: turn.ProvenanceFrom(ctx),
 			Message: me + " asks:\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{
@@ -443,6 +448,7 @@ func journalAsk(ctx context.Context, inbox InboxService, from, to, question, ans
 	asked, err := inbox.Journal(ctx, &lobslawv1.BotInboxItem{
 		Recipient:           to,
 		SharedConversation:  new(caller.Shared),
+		WorkRestrictions:    turn.RestrictionsFrom(ctx),
 		UntrustedExposure:   turn.ExposureFrom(ctx),
 		ConnectorProvenance: turn.ProvenanceFrom(ctx),
 		Sender:              "bot:" + from,
@@ -456,6 +462,7 @@ func journalAsk(ctx context.Context, inbox InboxService, from, to, question, ans
 	_, _ = inbox.Journal(ctx, &lobslawv1.BotInboxItem{
 		Recipient:           from,
 		SharedConversation:  new(caller.Shared),
+		WorkRestrictions:    turn.RestrictionsFrom(ctx),
 		UntrustedExposure:   turn.ExposureFrom(ctx),
 		ConnectorProvenance: turn.ProvenanceFrom(ctx),
 		Sender:              "bot:" + to,
@@ -487,6 +494,10 @@ func newTellBotHandler(inbox InboxService, bots compute.BotResolver) compute.Bui
 		if err := checkMayMessage(ctx, bots, me, target); err != nil {
 			return nil, 2, fmt.Errorf("tell_bot: %w", err)
 		}
+		restrictions, err := messageRestrictions(ctx, bots, me, target)
+		if err != nil {
+			return nil, 2, err
+		}
 		body := args["body"]
 		if strings.TrimSpace(body) == "" {
 			return nil, 2, errors.New("tell_bot: body is required")
@@ -498,6 +509,7 @@ func newTellBotHandler(inbox InboxService, bots compute.BotResolver) compute.Bui
 			OriginTurnId:        turnIdentity.BotChatTurnID(),
 			TaskClaims:          turn.ClaimsToProto(claimsFromTurn(turnIdentity)),
 			SharedConversation:  new(turnIdentity.Shared),
+			WorkRestrictions:    restrictions,
 			UntrustedExposure:   turn.ExposureFrom(ctx),
 			ConnectorProvenance: turn.ProvenanceFrom(ctx),
 			Kind:                lobslawv1.InboxKind_INBOX_KIND_TASK,

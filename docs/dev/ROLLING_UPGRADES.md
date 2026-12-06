@@ -360,3 +360,13 @@ CI builds the genuine contract-8 baseline at `b8c5f1a37ed55a10686cf7af24c882bfa8
 and runs `TestRollingExposedActions` against the candidate, including mixed
 leaders, omission before activation, prepared restart fencing, snapshot catch-up,
 and replicated setting readback after activation and restart.
+
+### Contract 10: delegated work restrictions
+
+`lobslaw-data-v10-work-restrictions` adds optional owner-managed edge ceilings and
+runner-owned restrictions on work records. It is a manual 9 → 10 transition with
+no new bucket or backfill. Before activation, candidate binaries clear unsupported
+fields on ordinary writes and reject them on strict raw/archive validation.
+Reapply edge settings after activation. The CI rolling rehearsal uses pinned
+contract-9 baseline `148f436fb1a5100474ae4f91c8dfd4dbe021321b`, covering omission
+before activation and retained restrictions after member restarts and snapshots.
