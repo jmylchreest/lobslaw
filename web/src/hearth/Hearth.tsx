@@ -291,7 +291,8 @@ function Inbox(){
   const {sessions}=useChatSessions();
   const {entries,waiting,otherApprovals:visibleOther,prompts,unread,needsYou:questions}=inbox;
   const filter=query.get("filter")||"all";
-  const items=groupDeliveries(entries.filter(d=>filter==="archived"?d.archived:!d.archived&&(filter!=="unread"||!d.read)));
+  // Group before filtering, so a group looks the same on every tab.
+  const items=groupDeliveries(entries.filter(d=>filter==="archived"?d.archived:!d.archived)).filter(group=>filter!=="unread"||group.versions.some(d=>!d.read));
   const selected=deliveryId?entries.find(d=>d.id===deliveryId):filter==="needs"?undefined:items[0]?.latest;
   const selectedGroup=selected?groupDeliveries(entries).find(group=>group.versions.some(d=>d.id===selected.id)):undefined;
   const act=async(d:Delivery,value:object)=>{try{await mutate(`deliveries/${d.id}`,value);return true}catch(e){setMessage((e as Error).message);return false}};

@@ -66,3 +66,15 @@ it("shows one Inbox card for repeated deliveries and lets readers open each earl
   for (const n of [1, 2, 3]) expect(html).toContain(`href="/inbox/delivery-${n}"`);
   expect(render("/inbox/delivery-1", snapshot)).toContain("Result 1");
 });
+
+it("shows the same grouped card on the Unread tab when only an older version is unread", () => {
+  const deliveries = [
+    { id: "v1", title: "Workshop brief", text: "Old result", bot: "bracken", team: "ours", date: "2026-12-06T09:00:00Z", read: false, archived: false, kind: "result" },
+    { id: "v2", title: "Workshop brief", text: "New result", bot: "bracken", team: "ours", date: "2026-12-06T10:00:00Z", read: true, archived: false, kind: "result" },
+  ];
+  const html = render("/inbox?filter=unread", { ...state, deliveries });
+  expect(html.match(/class="hb-mail hb-delivery /g)).toHaveLength(1);
+  expect(html).toContain("Workshop brief · 2 versions");
+  expect(html).toContain("New result");
+  expect(html).not.toContain("Old result");
+});
