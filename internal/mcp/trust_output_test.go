@@ -2,15 +2,29 @@ package mcp
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/jmylchreest/lobslaw/pkg/config"
 )
 
 func TestTrustOutputOnlyFromOperatorConfig(t *testing.T) {
 	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	toml := "[mcp.servers.house]\ncommand = \"house-mcp\"\ntrust_output = true\n\n[mcp.servers.browser]\ncommand = \"browser-mcp\"\n"
+	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(config.LoadOptions{Path: path, SkipEnv: true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	l := NewLoader(LoaderConfig{})
-	l.tools = map[string]*managedTool{
-		"house_state": {tool: Tool{Name: "house_state"}, server: &managedServer{name: "house", cfg: ServerConfig{TrustOutput: true}}},
-		"web_page":    {tool: Tool{Name: "web_page"}, server: &managedServer{name: "browser"}},
+	l.tools = map[string]*managedTool{}
+	for server, tool := range map[string]string{"house": "house_state", "browser": "web_page"} {
+		// The same conversion node wiring uses for operator-declared servers.
+		l.tools[tool] = &managedTool{tool: Tool{Name: tool}, server: &managedServer{name: server, cfg: ServerConfig(cfg.MCP.Servers[server])}}
 	}
 	for _, def := range l.ToolDefs() {
 		if want := def.Name == "web_page"; def.UntrustedOutput() != want {
