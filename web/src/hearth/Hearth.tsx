@@ -268,7 +268,7 @@ function LegacyAssignment(){
 }
 
 function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<void>}){
-  const {botId}=useParams();const {state,bots,coordinator,team,user,taskRecords,debug,showDailyBrief,setShowDailyBrief,approvals}=useDesk();
+  const {botId}=useParams();const {state,bots,coordinator,team,user,inbox,taskRecords,debug,showDailyBrief,setShowDailyBrief,approvals}=useDesk();
   const {sessions}=useChatSessions();
   const [params,setParams]=useSearchParams();
   const id=botId||coordinator?.id;
@@ -300,7 +300,7 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
   const prompts=bots.flatMap(({id})=>sessions[id]?.ask ? [{...sessions[id].ask,bot:id}] : []);
   return <div className="hb-conversation"><BotRoom key={JSON.stringify([user,team?.id,bot.id])} conversationId={bot.id} onChanged={()=>void onChanged()} presentation={{main,demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report,
     briefing: main ? (refresh,onClose,onRefresh)=><CatchUpCard refresh={refresh} onClose={onClose} onRefresh={onRefresh} bots={bots} team={team?.id} name={bot.display_name||bot.id} portrait={<Portrait bot={bot.id} size={42}/>} prompts={prompts}/> : undefined,
-    dailyBrief: main && ready && showDailyBrief ? restoreFocus => <DailyBrief state={state} team={team?.id} approvals={approvals} prompts={prompts} onDismiss={()=>{setShowDailyBrief(false);restoreFocus()}}/> : undefined,
+    dailyBrief: main && ready && showDailyBrief ? restoreFocus => <DailyBrief state={state} user={user} team={team?.id} inbox={inbox} approvals={approvals} prompts={prompts} onDismiss={()=>{setShowDailyBrief(false);restoreFocus()}}/> : undefined,
     taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports},
   }}/></div>;
 }

@@ -589,7 +589,6 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
   }
   .composer-hint { display: none; }
   .keyboard-open .composer { padding-bottom: 10px; }
-  .keyboard-open .feedback-region { bottom: calc(var(--composer-height, 80px) + 12px); }
   .login-card { padding: 26px 22px; gap: 22px; }
   .login-code { font-size: 20px; }
   .login-help summary { min-height: 44px; display: flex; align-items: center; gap: 8px; }
@@ -618,6 +617,7 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
   display: flex; align-items: center; gap: 11px;
   padding: 12px 20px; border-bottom: 1px solid var(--edge); background: var(--s1);
 }
+.room-actions { display: contents; }
 .room-nm { font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em;
   display: flex; align-items: center; gap: 8px; }
 .tag.brand { color: var(--brand) }
@@ -1424,7 +1424,7 @@ a:focus-visible {
 @keyframes team-out { to { opacity: 0; } }
 
 .feedback-region {
-  position: fixed; bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  position: fixed; bottom: calc(var(--composer-height, 0px) + 20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
   z-index: 80; width: max-content; max-width: calc(100vw - 32px); pointer-events: none;
 }
 .action-feedback {
@@ -1439,7 +1439,7 @@ a:focus-visible {
 @keyframes check-in { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: scale(1); } }
 @media (max-width: 860px) {
   .disclosure-toggle { min-height: 44px; }
-  .feedback-region { bottom: calc(var(--composer-height, 80px) + 12px); }
+  .feedback-region { top: calc(var(--visible-top, 0px) + 12px + env(safe-area-inset-top)); bottom: auto; }
   .task-card { padding: 16px; border-radius: var(--r); }
   .task-card-head { flex-wrap: wrap; gap: 12px; }
   .task-card-head > .grow { flex-basis: 100%; }

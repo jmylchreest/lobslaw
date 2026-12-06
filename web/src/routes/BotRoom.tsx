@@ -254,7 +254,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
 
   return (
     <div className={`chat${presentation ? " hb-room" : ""}`} style={presentation ? undefined : botVars(bot.id)}>
-      <header className={`room-head${presentation?.briefing ? " hb-room-head-briefing" : ""}`}>
+      <header className="room-head">
         {portrait?.(bot.id, 38, ask ? "waiting" : busy || (work ?? []).some(item => item.status === "claimed") ? "working" : undefined) ?? <Mascot id={bot.id} size={30} dim={!bot.enabled} working={busy || (work ?? []).some((item) => item.status === "claimed")} />}
         <div className="grow">
           <div className="room-nm">
@@ -264,17 +264,19 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           </div>
           <div className="meta">{presentation?.demo ? "Scripted preview · no model connected" : bot.description || `bot:${bot.id}`}</div>
         </div>
-        {presentation?.briefing && <button ref={briefingButton} type="button" className="btn ghost sm hb-catch-up-toggle" aria-expanded={briefingOpen && !settings} aria-controls={briefingOpen ? briefingId : undefined} onClick={() => {
-          follow.current = false;
-          setSettings(false);
-          setBriefingOpen(true);
-          refreshBriefing();
-          if (briefingOpen && !settings) briefingPanel.current?.scrollIntoView({ block: "start" });
-        }}>Catch me up</button>}
-        {sample && <button type="button" className="btn ghost sm" onClick={() => setDraft(sample)} disabled={busy || !!draft.trim()}>Try an example</button>}
-        {!presentation?.demo && <button className="btn ghost sm" aria-expanded={settings} aria-controls="bot-settings" onClick={() => { setSettings((v) => !v); setVisitedSettings(true); }}>
-          {settings ? "Close" : "Settings"}
-        </button>}
+        <div className="room-actions">
+          {presentation?.briefing && <button ref={briefingButton} type="button" className="btn ghost sm hb-catch-up-toggle" aria-expanded={briefingOpen && !settings} aria-controls={briefingOpen ? briefingId : undefined} onClick={() => {
+            follow.current = false;
+            setSettings(false);
+            setBriefingOpen(true);
+            refreshBriefing();
+            if (briefingOpen && !settings) briefingPanel.current?.scrollIntoView({ block: "start" });
+          }}>Catch me up</button>}
+          {sample && <button type="button" className="btn ghost sm" onClick={() => setDraft(sample)} disabled={busy || !!draft.trim()}>Try an example</button>}
+          {!presentation?.demo && <button className="btn ghost sm" aria-expanded={settings} aria-controls="bot-settings" onClick={() => { setSettings((v) => !v); setVisitedSettings(true); }}>
+            {settings ? "Close" : "Settings"}
+          </button>}
+        </div>
       </header>
       {!settings && presentation?.dailyBrief?.(() => briefingButton.current?.focus())}
 

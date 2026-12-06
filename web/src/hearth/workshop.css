@@ -662,15 +662,22 @@
   .hb-rail nav a { position: relative; }
   .hb-nav-count { position: absolute; right: 13%; top: 4px; min-width: 13px; text-align: center; background: var(--hb-amber); border-radius: 10px; font-size: var(--hb-text-small); }
   .hb-chat-workspace .hb-demo-label { display: none; }
-  .hb-room .room-head { min-height: 56px; padding-block: 8px; }
+  .hb-room .room-head { display: grid; grid-template-columns: 38px minmax(0,1fr); gap: 8px; min-height: 56px; padding-block: 8px; }
   .hb-room .room-head > .grow { display: block; min-width: 0; }
+  .hb-room .room-head .room-nm { flex-wrap: nowrap; }
+  .hb-room .room-head h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hb-room .room-head .tag { flex: none; white-space: nowrap; line-height: 1.4; }
+  .hb-room .room-head .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hb-room .room-actions { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 6px; }
+  .hb-room .room-actions .btn { min-height: 44px; }
   .hb-room .thread { padding-inline: 13px; }
   .hb-room .composer { padding: 4px 10px 5px; }
   .hb-room .composer-hint { display: none; }
   .hb-chat-handoff { margin-left: 0; width: 100%; }
-  .hb-room .hb-room-head-briefing { flex-wrap: wrap; gap: 6px; }
-  .hb-room .hb-room-head-briefing > .grow { min-width: 84px; }
-  .hb-room .hb-catch-up-toggle { min-height: 44px; }
+  .hb-daily-brief,.hb-catch-up-frame { max-height: 24dvh; overflow-y: auto; overscroll-behavior-y: contain; }
+  .hb-daily-brief summary { flex-wrap: nowrap; }
+  .hb-daily-brief summary > .hb-icon,.hb-daily-brief summary strong { flex: none; }
+  .hb-daily-brief summary small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hb-catch-up-head button,.hb-catch-up .hb-text-btn { min-height: 44px; }
   .hb-schedule-receipt > button { min-height: 44px; }
 }

@@ -271,7 +271,7 @@ try {
   const card = page.getByRole("region", { name: "Task task-1", exact: true });
   await card.locator(".task-state-badge").getByText("Needs approval", { exact: true }).waitFor();
   await page.getByRole("button", { name: /^In progress/ }).click();
-  await page.getByText("No tasks in this view", { exact: true }).waitFor();
+  await page.getByText("Nothing is in progress.", { exact: true }).waitFor();
   await page.getByRole("button", { name: /^All/ }).click();
   await card.locator(".task-state-badge").getByText("Needs approval", { exact: true }).waitFor();
   await card.evaluate((node) => { window.originalTask = node; });

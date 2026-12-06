@@ -1,11 +1,114 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
-import { expect, it, vi } from "vitest";
-import { ApiError } from "../api";
-import type { TaskApproval } from "../api";
+import { ApiError, type Bot, type TaskApproval } from "../api";
 import type { Job, Snapshot } from "./model";
-import { DailyBrief, inboxDecisions, recentInbox } from "./DailyBrief";
+import { DailyBrief, inboxDecisions, recentInbox, useDailyBriefVisibility } from "./DailyBrief";
+import { inboxSummary } from "./presentation";
+
+const harness = vi.hoisted(() => ({ toggle: undefined as undefined | ((event: { currentTarget: { open: boolean } }) => void) }));
+
+vi.mock("react/jsx-runtime", async original => {
+  const actual = await original<typeof import("react/jsx-runtime")>();
+  const capture: typeof actual.jsx = (type, props, key) => {
+    if (type === "details") harness.toggle = (props as { onToggle?: typeof harness.toggle }).onToggle;
+    return actual.jsx(type, props, key);
+  };
+  return { ...actual, jsx: capture, jsxs: capture };
+});
+vi.mock("react/jsx-dev-runtime", async original => {
+  const actual = await original<typeof import("react/jsx-dev-runtime")>();
+  const jsxDEV: typeof actual.jsxDEV = (type, props, key, isStaticChildren, source, self) => {
+    if (type === "details") harness.toggle = (props as { onToggle?: typeof harness.toggle }).onToggle;
+    return actual.jsxDEV(type, props, key, isStaticChildren, source, self);
+  };
+  return { ...actual, jsxDEV };
+});
+
+beforeEach(() => {
+  const values = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  });
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-06T12:00:00Z"));
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+function renderBrief(state = { prefs: { timezone: "UTC" }, jobs: [], deliveries: [] } as unknown as Snapshot, user = "alice", team = "ours", approvals: TaskApproval[] = [], prompts: { bot: string; reason: string }[] = []) {
+  const bots = [{ id: "bracken" }] as Bot[];
+  const sessions = Object.fromEntries(prompts.map(prompt => [prompt.bot, { ask: prompt }]));
+  const inbox = inboxSummary(state, team, bots, approvals, sessions);
+  const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(DailyBrief, { state, user, team, inbox, approvals: inbox.requests, prompts, onDismiss: () => {} })));
+  return { html, summary: html.match(/<summary>(.*?)<\/summary>/s)![1], open: /<details[^>]* open=""/.test(html), inbox };
+}
+
+it("shows the brief once per day and remembers opening separately from dismissal", () => {
+  expect(renderBrief().open).toBe(true);
+  harness.toggle!({ currentTarget: { open: true } });
+  expect(renderBrief().open).toBe(false);
+  expect(renderBrief(undefined, "bob").open).toBe(true);
+  expect(renderBrief(undefined, "alice", "another").open).toBe(true);
+  let visible = false;
+  let setVisible: (value: boolean) => void = () => {};
+  function Visibility() {
+    [visible, setVisible] = useDailyBriefVisibility("alice", "ours");
+    return null;
+  }
+  renderToStaticMarkup(createElement(Visibility));
+  expect(visible).toBe(true);
+  setVisible(false);
+  renderToStaticMarkup(createElement(Visibility));
+  expect(visible).toBe(false);
+  setVisible(true);
+  expect(renderBrief().open).toBe(false);
+  vi.setSystemTime(new Date("2026-12-07T12:00:00Z"));
+  expect(renderBrief().open).toBe(true);
+});
+
+it("can open the brief when browser storage is unavailable", () => {
+  vi.stubGlobal("localStorage", {
+    getItem: () => { throw new Error("unavailable"); },
+    setItem: () => { throw new Error("unavailable"); },
+  });
+  expect(renderBrief().open).toBe(true);
+  expect(() => harness.toggle!({ currentTarget: { open: true } })).not.toThrow();
+});
+
+it.each([
+  [1, 2, "1 needs you · 2 delivered"],
+  [1, 0, "1 needs you"],
+  [0, 2, "2 delivered"],
+  [0, 0, ""],
+] as const)("separates %i decisions from %i recent deliveries and omits zero parts", (needs, delivered, wording) => {
+  const state = { prefs: { timezone: "UTC" }, jobs: needs ? [{ id: "job", team: "ours", state: "waiting", task: "linked" }] : [], deliveries: [
+    ...Array.from({ length: delivered }, (_, i) => ({ id: String(i), team: "ours", date: new Date().toISOString() })),
+    { id: "old", team: "ours", date: "2026-12-04T12:00:00Z" },
+    { id: "future", team: "ours", date: "2026-12-08T12:00:00Z" },
+    { id: "archived", team: "ours", date: new Date().toISOString(), archived: true },
+    { id: "foreign", team: "theirs", date: new Date().toISOString() },
+  ] } as Snapshot;
+  const { summary, inbox } = renderBrief(state);
+  expect(inbox.needsYou).toBe(needs);
+  expect(summary).not.toMatch(/inbox items|0 needs you|0 delivered/);
+  if (wording) expect(summary).toContain(`<small>${wording}</small>`);
+  else expect(summary).not.toContain("<small>");
+});
+
+it("uses the header's count for linked approvals, prompts and uncertain jobs", () => {
+  const approval = (id: string, actor = "bot:bracken"): TaskApproval => ({ id, actor, revision: "1", state: "TASK_APPROVAL_STATE_WAITING" });
+  const state = { prefs: { timezone: "UTC" }, jobs: [
+    { id: "job", team: "ours", state: "waiting", task: "linked" },
+    { id: "uncertain", team: "ours", state: "uncertain" },
+    { id: "foreign", team: "theirs", state: "waiting" },
+  ], deliveries: [] } as unknown as Snapshot;
+  const { summary, inbox } = renderBrief(state, "alice", "ours", [approval("linked"), approval("separate"), approval("foreign", "bot:other")], [{ bot: "bracken", reason: "An answer please" }]);
+  expect(inbox.needsYou).toBe(3);
+  expect(summary).toContain(`<small>${inbox.needsYou} needs you</small>`);
+});
 
 it("lists workshop decisions and does not repeat a job's task approval", () => {
   const approval = (id: string): TaskApproval => ({ id, actor: "bot:bracken", revision: "1", state: "TASK_APPROVAL_STATE_WAITING" });
@@ -26,11 +129,7 @@ vi.mock("../components/ui", () => ({
   }, loading: false, error: calendar.error, reload: async () => {} }),
 }));
 
-function brief() {
-  return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(DailyBrief, {
-    state: { prefs: { timezone: "UTC" } } as Snapshot, approvals: [], prompts: [], onDismiss: () => {},
-  })));
-}
+const brief = () => renderBrief().html;
 
 it("shows a disconnected calendar warning from a successful agenda response", () => {
   expect(brief()).toContain("Calendar isn’t connected on this node.");
