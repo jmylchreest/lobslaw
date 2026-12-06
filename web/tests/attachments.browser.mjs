@@ -149,6 +149,8 @@ try {
   await page.locator(".attachment-card.ready").waitFor();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await page.locator(".thread").getByText("Assistant received the file.", { exact: true }).waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator(".action-feedback").filter({ hasText: "Assistant replied" }).count(), 0, "the visible assistant chat toasted its own reply");
   assert.deepEqual(messages.at(-1).upload_ids, ["upload-5"]);
   await page.getByLabel("Message", { exact: true }).evaluate((input, data) => {
     const transfer = new DataTransfer();
