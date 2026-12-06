@@ -36,7 +36,7 @@ describe("error cards", () => {
   });
 
   it("explains a rejected sign-in token instead of saying the person was signed out", () => {
-    expect(render(new ApiError(401, "that token was not accepted"), "token")).toBe('<div class="err"><p>That token wasn’t accepted. Check it’s complete and hasn’t expired.</p></div>');
+    expect(render(new ApiError(401, "token expired"), "token")).toBe('<div class="err"><p>That token wasn’t accepted. Check it’s complete and hasn’t expired.</p><p class="err-detail">token expired</p></div>');
   });
 
   it("keeps server text as text", () => {

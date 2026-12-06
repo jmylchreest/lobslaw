@@ -132,8 +132,9 @@ const badToken = "That token wasn’t accepted. Check it’s complete and hasn�
 export function Err({ error, signIn }: { error: Error; signIn?: "code" | "token" }) {
   const status = error instanceof ApiError ? error.status : undefined;
   if (error instanceof TypeError || status === 0) return <div className="err"><p>{unreachable}</p></div>;
-  if (signIn && status === 401) return <div className="err"><p>{signIn === "code" ? badCode : badToken}</p></div>;
-  const sentence = status === undefined ? undefined : statusSentences[status];
+  // A code failure's server text is CLI advice; a token's may say why, such as that it expired.
+  if (signIn === "code" && status === 401) return <div className="err"><p>{badCode}</p></div>;
+  const sentence = status === undefined ? undefined : signIn === "token" && status === 401 ? badToken : statusSentences[status];
   return (
     <div className="err">
       <p>{sentence ?? (error.message || "Something went wrong. Please try again.")}</p>
