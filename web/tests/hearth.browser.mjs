@@ -523,20 +523,27 @@ try {
   await button("Pause automatic source checks").waitFor();
   await page.goto(origin);
   await page.getByRole("textbox", { name: "Message" }).waitFor();
-  const phoneHeader = await page.locator(".hb-room .room-head").evaluate(header => {
-    const pill = header.querySelector(".tag.brand"), subtitle = header.querySelector(".meta");
-    const pillStyle = getComputedStyle(pill);
-    const pillContent = pill.getBoundingClientRect().height - parseFloat(pillStyle.paddingTop) - parseFloat(pillStyle.paddingBottom)
-      - parseFloat(pillStyle.borderTopWidth) - parseFloat(pillStyle.borderBottomWidth);
-    const range = document.createRange();
-    range.selectNodeContents(subtitle);
-    const identity = header.querySelector(".grow").getBoundingClientRect();
-    return { pillContent, lineHeight: parseFloat(pillStyle.lineHeight), subtitleLines: range.getClientRects().length,
-      actionsTop: header.querySelector(".room-actions").getBoundingClientRect().top, identityBottom: identity.bottom };
-  });
-  assert.ok(Math.abs(phoneHeader.pillContent - phoneHeader.lineHeight) < 1, "role pill wrapped onto more than one line");
-  assert.equal(phoneHeader.subtitleLines, 1, "chat subtitle wrapped");
-  assert.ok(phoneHeader.actionsTop >= phoneHeader.identityBottom, "chat actions squeezed beside the identity");
+  // The rail leaves a tablet's chat column as narrow as a phone's, so the header keeps the same layout up to 860px.
+  for (const width of [760, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const phoneHeader = await page.locator(".hb-room .room-head").evaluate(header => {
+      const pill = header.querySelector(".tag.brand"), subtitle = header.querySelector(".meta");
+      const pillStyle = getComputedStyle(pill);
+      const pillContent = pill.getBoundingClientRect().height - parseFloat(pillStyle.paddingTop) - parseFloat(pillStyle.paddingBottom)
+        - parseFloat(pillStyle.borderTopWidth) - parseFloat(pillStyle.borderBottomWidth);
+      const range = document.createRange();
+      range.selectNodeContents(subtitle);
+      const identity = header.querySelector(".grow").getBoundingClientRect();
+      const name = header.querySelector("h1");
+      return { pillContent, lineHeight: parseFloat(pillStyle.lineHeight), subtitleLines: range.getClientRects().length,
+        actionsTop: header.querySelector(".room-actions").getBoundingClientRect().top, identityBottom: identity.bottom,
+        nameShown: identity.width > 0 && name.scrollWidth <= name.clientWidth };
+    });
+    assert.ok(phoneHeader.nameShown, `chat name hidden or cut off at ${width}px`);
+    assert.ok(Math.abs(phoneHeader.pillContent - phoneHeader.lineHeight) < 1, `role pill wrapped onto more than one line at ${width}px`);
+    assert.equal(phoneHeader.subtitleLines, 1, `chat subtitle wrapped at ${width}px`);
+    assert.ok(phoneHeader.actionsTop >= phoneHeader.identityBottom, `chat actions squeezed beside the identity at ${width}px`);
+  }
   await message.fill("What time is it right now?");
   await assertReplyToastClear(page, () => button("Send").click());
   await page.goto(origin+"/inbox");

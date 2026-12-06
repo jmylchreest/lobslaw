@@ -1,5 +1,5 @@
 import { createContext, useCallback, use, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, matchPath, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
 import { Markdown } from "../components/Markdown";
 import { useChatSessions } from "../components/ChatSessions";
@@ -147,8 +147,11 @@ export function Hearth() {
   const coordinator = bots.find(b => b.is_coordinator && b.enabled) || bots.find(b => b.enabled);
   const summary = inboxSummary(state, team?.id, bots, approvals, sessions);
   const teamApprovals = summary.requests;
-  const chat = pathname === "/" || (/^\/bots\/[^/]+$/.test(pathname) && pathname !== "/bots/new");
-  const mobileDetail = /^\/(inbox|artifacts|hobs|jobs)\/[^/]+/.test(pathname);
+  // Matched as the router matches routes (any case, trailing slash), so the layout agrees with the page shown.
+  const home = !!matchPath("/", pathname);
+  const chatBot = matchPath("/bots/:botId", pathname)?.params.botId;
+  const chat = home || !!chatBot && chatBot.toLowerCase() !== "new";
+  const mobileDetail = ["inbox", "artifacts", "hobs", "jobs"].some(section => matchPath({ path: `/${section}/:id`, end: false }, pathname));
   const pulse = pulseStatus(state);
   const nav: { to: string; icon: IconName; label: string; mobile: string }[] = [
     { to: "/", icon: "chat", label: "Main chat", mobile: "Chat" },
@@ -169,11 +172,11 @@ export function Hearth() {
             <nav className="hb-chat-list" aria-label="Conversations">
               <div className="hb-eyebrow">Conversations</div>
               {[...(coordinator ? [coordinator] : []), ...bots.filter(b => b.id !== coordinator?.id)].map(b => {
-                const home = b.id === coordinator?.id;
-                const active = pathname === `/bots/${encodeURIComponent(b.id)}` || home && pathname === "/";
+                const isCoordinator = b.id === coordinator?.id;
+                const active = chatBot === b.id || isCoordinator && home;
                 const status = hobStatus(b, state, teamApprovals, sessions, work);
                 return (
-                  <Link to={home ? "/" : `/bots/${encodeURIComponent(b.id)}`} className={active ? "active" : ""} key={b.id} aria-current={active ? "page" : undefined}>
+                  <Link to={isCoordinator ? "/" : `/bots/${encodeURIComponent(b.id)}`} className={active ? "active" : ""} key={b.id} aria-current={active ? "page" : undefined}>
                     <Portrait bot={b.id} size={34} />
                     <span><strong>{b.display_name || b.id}</strong><small>{hobRole(b)}</small></span>
                     {(status === "Needs you" || status === "Working") && <span className={`hb-chat-status ${status === "Needs you" ? "waiting" : "working"}`} title={status} aria-label={status} />}
