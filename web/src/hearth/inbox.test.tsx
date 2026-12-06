@@ -18,9 +18,11 @@ vi.mock("../routes/BotRoom", () => ({ BotRoom: () => null }));
 beforeEach(() => vi.stubGlobal("localStorage", { getItem: () => null }));
 afterEach(() => vi.unstubAllGlobals());
 
-function render(route: string, state: string) {
+function render(route: string, state: string, extra: Partial<Snapshot> = {}) {
   const snapshot = { artifacts: [], deliveries: [], schedules: [], monitors: [], last: "", prefs: { timezone: "UTC" },
     jobs: [{ id: "scan", bot: "fern", team: "ours", state, task: "task-1", title: "Pricing scan", created: "2026-12-06T12:00:00Z" }] } as unknown as Snapshot;
+  snapshot.jobs = [...snapshot.jobs!, ...extra.jobs ?? []];
+  snapshot.deliveries = extra.deliveries ?? [];
   harness.index = 0;
   harness.values = [false, [], [], snapshot, [{ id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }],
     [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "", "", ""];
@@ -28,7 +30,7 @@ function render(route: string, state: string) {
 }
 
 const inbox = (state: string) => render("/inbox?filter=needs", state).match(/<article class="hb-mail needs">(.*?)<\/article>/s)![1];
-const roster = (state: string) => render("/hobs", state).match(/<article class="hb-hob-row[^"]*">(.*?)<\/article>/s)![0];
+const roster = (state: string, extra?: Partial<Snapshot>) => render("/hobs", state, extra).match(/<article class="hb-hob-row[^"]*">(.*?)<\/article>/s)![0];
 
 it("asks the person to answer a waiting job", () => {
   const card = inbox("waiting");
@@ -51,4 +53,14 @@ it("offers review, not an answer or a new job, for a hob whose job is uncertain"
   expect(row).not.toContain("Ready for another job");
   expect(row).not.toContain("Answer");
   expect(roster("waiting")).toMatch(/href="\/jobs\/scan"[^>]*>Answer Fern/);
+});
+
+it("keeps links to current work and results beside an uncertain job's review", () => {
+  const working = roster("uncertain", { jobs: [{ id: "draft", bot: "fern", team: "ours", state: "working", title: "Draft report", created: "2026-12-06T12:30:00Z" }] } as unknown as Partial<Snapshot>);
+  expect(working).toMatch(/href="\/jobs\/draft"[^>]*>Draft report/);
+  expect(working).toMatch(/href="\/jobs\/draft"[^>]*>View work/);
+  expect(working).toMatch(/href="\/jobs\/scan"[^>]*>Review what happened/);
+  const result = roster("uncertain", { deliveries: [{ id: "brief", bot: "fern", team: "ours", kind: "result", title: "Workshop brief", date: "2026-12-06T12:30:00Z" }] } as unknown as Partial<Snapshot>);
+  expect(result).toMatch(/href="\/inbox\/brief"[^>]*>Read/);
+  expect(result).toMatch(/href="\/jobs\/scan"[^>]*>Review what happened/);
 });
