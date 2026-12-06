@@ -375,6 +375,30 @@ func (s *Store) ForEachPrefix(bucket, prefix string, fn func(key string, value [
 	})
 }
 
+// ForEachRange is ForEachPrefix for the keys from first to last inclusive, in key order.
+func (s *Store) ForEachRange(bucket, first, last string, fn func(key string, value []byte) error) error {
+	return s.view(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(bucket))
+		if b == nil {
+			return fmt.Errorf("bucket %q not found", bucket)
+		}
+		end := []byte(last)
+		c := b.Cursor()
+		var buf []byte
+		for k, v := c.Seek([]byte(first)); k != nil && bytes.Compare(k, end) <= 0; k, v = c.Next() {
+			plaintext, err := s.openStored(buf, v)
+			if err != nil {
+				return fmt.Errorf("%s/%s: %w", bucket, string(k), err)
+			}
+			buf = plaintext
+			if err := fn(string(k), plaintext); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // WriteSnapshot dumps the entire state.db to w via bbolt's
 // Tx.WriteTo. The dump is a self-consistent snapshot at the
 // transaction boundary.

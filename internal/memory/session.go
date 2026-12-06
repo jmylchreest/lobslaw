@@ -275,8 +275,12 @@ func (s *SessionService) LoadRange(_ context.Context, ref SessionRef, afterSeq, 
 	if err != nil {
 		return nil, err
 	}
+	if afterSeq >= throughSeq {
+		return nil, nil
+	}
 	var out []TranscriptMessage
-	err = s.store.ForEachPrefix(BucketSessionMessages, sessionMessagePrefix(id),
+	// Ordered sequence keys keep unrelated message bodies out of decryption and decoding.
+	err = s.store.ForEachRange(BucketSessionMessages, sessionMessageKey(id, afterSeq+1), sessionMessageKey(id, throughSeq),
 		func(key string, raw []byte) error {
 			var msg lobslawv1.SessionMessage
 			if err := proto.Unmarshal(raw, &msg); err != nil {

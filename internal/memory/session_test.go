@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
 
@@ -500,6 +504,77 @@ func TestSessionLoadRangeIsExclusiveOfAfter(t *testing.T) {
 	}
 	if got[0].Content != "m3" || got[2].Content != "m5" {
 		t.Errorf("range = %+v; want m3..m5", got)
+	}
+}
+
+func TestSessionLoadRangeDecodesOnlyRequestedInterval(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		after, through uint64
+	}{
+		{"before retention", 0, 4},
+		{"exclusive lower bound", 3, 6},
+		{"retained gap", 4, 7},
+		{"only a gap", 4, 5},
+		{"beyond last", 6, 20},
+		{"after last", 9, 20},
+		{"equal bounds", 4, 4},
+		{"reversed bounds", 8, 3},
+		{"maximum upper bound", 0, math.MaxUint64},
+		{"maximum lower bound", math.MaxUint64, math.MaxUint64},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, _ := newTestStore(t)
+			s := NewSessionService(nil, store, SessionConfig{})
+			ref := SessionRef{Channel: "rest", ChannelID: "1"}
+			id, err := sessionID(ref.Channel, ref.ChannelID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, seq := range []uint64{3, 4, 6, 8} {
+				msg := &lobslawv1.SessionMessage{Seq: seq, TurnId: "turn", Role: "assistant", Content: fmt.Sprint(seq), ConnectorProvenance: turn.ProvenanceDerived, UntrustedExposure: true, ToolCalls: []*lobslawv1.SessionToolCall{{Id: "call", Name: "tool", Arguments: "{}"}}}
+				raw, err := proto.Marshal(msg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := store.Put(BucketSessionMessages, sessionMessageKey(id, seq), raw); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var want []TranscriptMessage
+			err = store.ForEachPrefix(BucketSessionMessages, sessionMessagePrefix(id), func(_ string, raw []byte) error {
+				var msg lobslawv1.SessionMessage
+				if err := proto.Unmarshal(raw, &msg); err != nil {
+					return err
+				}
+				if msg.Seq > tc.after && msg.Seq <= tc.through {
+					want = append(want, fromProtoMessage(&msg))
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Invalid bodies outside the interval expose any unnecessary message decoding.
+			for _, seq := range []uint64{0, 2, 9} {
+				if seq > tc.after && seq <= tc.through {
+					continue
+				}
+				if err := store.Put(BucketSessionMessages, sessionMessageKey(id, seq), []byte{0xff}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, neighbour := range []string{"rest:0", "rest:10", "rest:2"} {
+				if err := store.Put(BucketSessionMessages, sessionMessageKey(neighbour, 1), []byte{0xff}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := s.LoadRange(t.Context(), ref, tc.after, tc.through)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("LoadRange(%d, %d) = %+v, %v; want %+v", tc.after, tc.through, got, err, want)
+			}
+		})
 	}
 }
 
