@@ -34,7 +34,7 @@ func (s *Server) handleDailyAgenda(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.cfg.Calendar == nil {
-		s.jsonErr(w, http.StatusNotFound, "calendar connection is unavailable")
+		respondJSON(w, http.StatusOK, calendar.DailyAgenda{Events: []calendar.DailyEvent{}, Warning: "Calendar isn’t connected on this node."})
 		return
 	}
 	zone := r.URL.Query().Get("timezone")

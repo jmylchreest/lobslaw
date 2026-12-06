@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { toolDisplayName } from "../toolNames";
 import { api, type Bot, type InboxItem, type ReportReference, type TaskApproval, type TranscriptMessage } from "../api";
@@ -33,6 +33,8 @@ import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../hearth/liv
  * 14:05 did those things in one timeline, and splitting them across
  * two views makes you reconstruct the order by hand.
  */
+
+const bottomThreshold = 80;
 
 type Entry =
   | ChatMessage
@@ -103,10 +105,10 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   const notify = useFeedback();
   const arrivals = useNewItems(work, botId);
   const threadPane = useRef<HTMLDivElement>(null);
-  const end = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const lastScrollTop = useRef(0);
   const focusedWork = useRef<string | null>(null);
-  useEffect(() => { follow.current = true; }, [botId]);
+  useEffect(() => { follow.current = true; lastScrollTop.current = 0; }, [botId]);
 
   // A new bot is a new room. Carrying the spoken lines across would
   // show a conversation the bot you just opened has never had.
@@ -159,14 +161,26 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // `ask` belongs in here: a confirmation can arrive taller than the
   // space left and land with its buttons below the fold, so the one
   // message that REQUIRES an action was the one you could not see.
-  useEffect(() => {
-    if (settings || briefingOpen && !ask || !follow.current && !ask || selectedWork && focusedWork.current !== selectedWork) return;
-    // The reduced-motion rule in the stylesheet cannot reach this:
-    // `behavior` is a JS argument, and an explicit "smooth" wins over
-    // any `scroll-behavior` the CSS sets. Asked directly instead.
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    end.current?.scrollIntoView({ behavior: still ? "auto" : "smooth" });
-  }, [said, work, feed, working, partial, ask, settings, selectedWork, briefingOpen]);
+  const pin = useEffectEvent(() => {
+    const pane = threadPane.current;
+    if (!pane || settings || briefingOpen && !ask || !follow.current && !ask || selectedWork && focusedWork.current !== selectedWork) return;
+    // Instant, because smooth scrolls lag behind text that is still streaming in.
+    pane.scrollTo({ top: pane.scrollHeight, behavior: "instant" });
+  });
+  // Re-pin whenever the thread's content changes.
+  useLayoutEffect(() => pin(), [said, work, feed, working, partial, ask, settings, selectedWork, briefingOpen]);
+  // The thread only mounts once the bot has loaded.
+  const threadMounted = bot != null;
+  useLayoutEffect(() => {
+    const pane = threadPane.current;
+    const content = pane?.querySelector(".thread-in");
+    if (!pane || !content) return;
+    // Late layout (images, cards expanding) grows the thread without a render.
+    const observer = new ResizeObserver(() => pin());
+    observer.observe(content);
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [threadMounted]);
   useEffect(() => {
     if (!selectedWork) { focusedWork.current = null; return; }
     if (settings || focusedWork.current === selectedWork) return;
@@ -276,7 +290,11 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       {reconnecting && <div className="chat-reconnecting" role="status">Reconnecting… your reply is still running on the server.</div>}
 
       <div ref={threadPane} className="thread" tabIndex={0} aria-label={settings ? "Bot settings" : "Conversation"} onScroll={event => {
-        const el = event.currentTarget; follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 80;
+        // Only the reader scrolls up; our own pinning and growing content never do.
+        const el = event.currentTarget;
+        if (el.scrollHeight - el.clientHeight - el.scrollTop < bottomThreshold) follow.current = true;
+        else if (el.scrollTop < lastScrollTop.current) follow.current = false;
+        lastScrollTop.current = el.scrollTop;
       }}>
         <div className="thread-in">
           <Collapse open={settings} id="bot-settings">
@@ -312,7 +330,6 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                 const last = [...said].reverse().find((message) => message.from === "me");
                 if (last) setDraft(last.text);
               }}>Use last message again</button></div>}
-              <div ref={end} />
             </div>
           </Collapse>
         </div>

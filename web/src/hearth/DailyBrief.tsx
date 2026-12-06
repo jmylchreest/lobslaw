@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ApiError, type TaskApproval } from "../api";
+import type { TaskApproval } from "../api";
 import { useLoad } from "../components/ui";
 import { hearthApi, type Snapshot } from "./model";
 import { Icon } from "./Icon";
@@ -113,13 +113,7 @@ export function DailyBrief({
           <section aria-label="Today’s calendar">
             <h2>Calendar today</h2>
             {loading && !agenda && <p>Checking your selected calendars…</p>}
-            {error && (
-              <p>
-                {error instanceof ApiError && error.status === 404
-                  ? "Calendar isn’t connected on this node."
-                  : "Calendar couldn’t be refreshed."}
-              </p>
-            )}
+            {error && <p>Calendar couldn’t be refreshed.</p>}
             {agenda && !agenda.complete && <p>{agenda.warning || "Some calendar data was unavailable."}</p>}
             {agenda?.complete && !events.length && <p>No events on your selected calendars today.</p>}
             <ul>

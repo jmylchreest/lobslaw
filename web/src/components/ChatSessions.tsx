@@ -42,6 +42,7 @@ const ChatContext = createContext<{
   history: (botId: string, messages: ChatMessage[]) => void;
   answered: (botId: string) => void;
   draft: (botId: string, value: string) => void;
+  viewing: (botId: string) => () => void;
 } | null>(null);
 
 function requestID() {
@@ -61,6 +62,11 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const watchers = useRef(new Map<string, AbortController>());
   const discovered = useRef(new Set<string>());
   const mounted = useRef(true);
+  const conversation = useRef<string | null>(null);
+  const viewing = useCallback((botId: string) => {
+    conversation.current = botId;
+    return () => { if (conversation.current === botId) conversation.current = null; };
+  }, []);
   const notify = useFeedback();
   const acceptUploads = useUploadAcceptance();
   const update = useCallback((id: string, fn: (session: ChatSession) => ChatSession) => {
@@ -129,7 +135,8 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         displayed = version;
       }
       if (!["running", "waiting"].includes(turn.state)) {
-        if (!recovered && window.location.pathname !== `/bots/${encodeURIComponent(botId)}`) notify(turn.state === "completed" ? `${name} replied` : `${name}'s reply was interrupted`);
+        const onScreen = conversation.current === botId && document.visibilityState === "visible";
+        if (!recovered && !onScreen) notify(turn.state === "completed" ? `${name} replied` : `${name}'s reply was interrupted`);
         window.dispatchEvent(new CustomEvent("lobslaw:chat-completed", { detail: botId }));
         break;
       }
@@ -207,7 +214,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const answered = useCallback((botId: string) => update(botId, (s) => ({ ...s, ask: null })), [update]);
   const draft = useCallback((botId: string, value: string) => update(botId, (s) => ({ ...s, draft: value })), [update]);
   return (
-    <ChatContext value={{ sessions, send, stop, recover, history, answered, draft }}>
+    <ChatContext value={{ sessions, send, stop, recover, history, answered, draft, viewing }}>
       {children}
     </ChatContext>
   );
@@ -220,6 +227,7 @@ export function useChatSessions() {
 }
 export function useBotChat(botId: string) {
   const value = useChatSessions();
+  useEffect(() => value.viewing(botId), [botId, value.viewing]);
   useEffect(() => { void value.recover(botId, botId); }, [botId, value.recover]);
   return { ...value, session: value.sessions[botId] ?? empty };
 }

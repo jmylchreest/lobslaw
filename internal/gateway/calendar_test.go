@@ -14,6 +14,50 @@ import (
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
+func TestDailyAgendaWithoutCalendar(t *testing.T) {
+	t.Parallel()
+	validator, err := auth.NewValidator(auth.Config{AllowHS256: true, HS256Secret: restTestSecret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(RESTConfig{JWTValidator: validator}, nil)
+	for _, tc := range []struct {
+		name   string
+		method string
+		auth   bool
+		status int
+	}{
+		{name: "disconnected", method: http.MethodGet, auth: true, status: http.StatusOK},
+		{name: "unauthenticated", method: http.MethodGet, status: http.StatusUnauthorized},
+		{name: "wrong method", method: http.MethodPost, auth: true, status: http.StatusMethodNotAllowed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, "/v1/hearth/daily-agenda", nil)
+			if tc.auth {
+				req.Header.Set("Authorization", "Bearer "+mintValidJWT(t, "owner"))
+			}
+			w := httptest.NewRecorder()
+			server.handleDailyAgenda(w, req)
+			if w.Code != tc.status {
+				t.Fatalf("status=%d want=%d body=%s", w.Code, tc.status, w.Body)
+			}
+			if w.Header().Get("Cache-Control") != "private, no-store" {
+				t.Fatal("daily agenda response must not be cached")
+			}
+			if tc.status != http.StatusOK {
+				return
+			}
+			var agenda calendar.DailyAgenda
+			if err := json.NewDecoder(w.Body).Decode(&agenda); err != nil {
+				t.Fatal(err)
+			}
+			if agenda.Events == nil || len(agenda.Events) != 0 || agenda.Complete || agenda.Warning != "Calendar isn’t connected on this node." {
+				t.Fatalf("wrong disconnected agenda: %+v", agenda)
+			}
+		})
+	}
+}
+
 func TestCalendarManagementRequiresAuthenticatedHuman(t *testing.T) {
 	validator, err := auth.NewValidator(auth.Config{AllowHS256: true, HS256Secret: restTestSecret})
 	if err != nil {

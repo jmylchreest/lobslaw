@@ -295,7 +295,7 @@
 .hb-form-narrow { max-width: 760px; }
 .hb label,.hb legend { font-size: var(--hb-text-small); font-weight: 650; }
 .hb label:not(.hb-check) { display: block; }
-.hb input:not([type=checkbox]),.hb select,.hb textarea { width: 100%; min-height: 42px; padding: 9px 12px; border: 1px solid var(--hb-control); border-radius: 8px; background: var(--hb-card); color: var(--hb-ink); }
+.hb input:not([type=checkbox]):not(.sr-only),.hb select,.hb textarea { width: 100%; min-height: 42px; padding: 9px 12px; border: 1px solid var(--hb-control); border-radius: 8px; background: var(--hb-card); color: var(--hb-ink); }
 .hb textarea { resize: vertical; }
 .hb form label { margin-top: 5px; }
 .hb fieldset { border: 1px solid var(--hb-rule); padding: 7px; }

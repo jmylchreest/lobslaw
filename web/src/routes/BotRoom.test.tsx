@@ -1,0 +1,105 @@
+import type { ReactElement, RefObject } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BotRoom, type ConversationPresentation } from "./BotRoom";
+
+const hooks = vi.hoisted(() => ({ layout: [] as (() => void | (() => void))[], resize: undefined as (() => void) | undefined, loadIndex: 0 }));
+vi.mock("react", async original => ({
+  ...await original<typeof import("react")>(),
+  useLayoutEffect: (effect: () => void | (() => void)) => { hooks.layout.push(effect); },
+  useEffectEvent: <T,>(handler: T) => handler,
+}));
+vi.mock("../components/ui", async original => ({
+  ...await original<typeof import("../components/ui")>(),
+  useLoad: () => ({ data: hooks.loadIndex++ % 4 === 0 ? { id: "bracken", display_name: "Bracken", enabled: true } : [], loading: false }),
+}));
+vi.mock("../components/ChatSessions", () => ({ useBotChat: () => ({ session: { messages: [], draft: "" } }) }));
+
+// The room is rendered without its children so the test can supply measured DOM geometry.
+function findThread(node: ReactElement | null): ReactElement<Record<string, unknown>> | undefined {
+  if (!node) return;
+  const props = node.props as { className?: string; children?: unknown };
+  if (props.className === "thread") return node as ReactElement<Record<string, unknown>>;
+  for (const child of [props.children].flat(Infinity)) {
+    if (child && typeof child === "object" && "props" in child) {
+      const found = findThread(child as ReactElement);
+      if (found) return found;
+    }
+  }
+}
+
+beforeEach(() => {
+  hooks.layout = [];
+  hooks.resize = undefined;
+  hooks.loadIndex = 0;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: () => void) { hooks.resize = callback; }
+    observe = vi.fn();
+    disconnect = vi.fn();
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function room() {
+  let thread!: ReactElement<Record<string, unknown>>;
+  function Probe() {
+    thread = findThread(BotRoom({ onChanged: () => {}, conversationId: "bracken", presentation: { publications: [] } as unknown as ConversationPresentation }))!;
+    return null;
+  }
+  renderToStaticMarkup(<MemoryRouter><Probe /></MemoryRouter>);
+  const pane = { scrollHeight: 600, clientHeight: 500, scrollTop: 100, querySelector: () => ({}), scrollTo: vi.fn() };
+  (thread.props.ref as RefObject<unknown>).current = pane;
+  const onScroll = thread.props.onScroll as (event: { currentTarget: typeof pane }) => void;
+  hooks.layout.forEach(effect => effect());
+  return { pane, onScroll };
+}
+
+describe("thread following", () => {
+  it("follows a finished job summary and attachment as the content grows", () => {
+    const { pane, onScroll } = room();
+    onScroll({ currentTarget: pane });
+    pane.scrollHeight = 1657;
+    pane.scrollTo.mockClear();
+    hooks.resize?.();
+    expect(pane.scrollTo).toHaveBeenCalledWith({ top: 1657, behavior: "instant" });
+  });
+
+  it.each([0, 50, 79])("keeps following when the user was %i pixels from the bottom", gap => {
+    const { pane, onScroll } = room();
+    pane.scrollTop = 100 - gap;
+    onScroll({ currentTarget: pane });
+    pane.scrollHeight += 700;
+    pane.scrollTo.mockClear();
+    hooks.resize?.();
+    expect(pane.scrollTo).toHaveBeenCalledOnce();
+  });
+
+  it("preserves a deliberate scroll upwards and resumes when the user returns", () => {
+    const { pane, onScroll } = room();
+    onScroll({ currentTarget: pane });
+    pane.scrollTop = 0;
+    onScroll({ currentTarget: pane });
+    pane.scrollHeight += 700;
+    pane.scrollTo.mockClear();
+    hooks.resize?.();
+    expect(pane.scrollTo).not.toHaveBeenCalled();
+    pane.scrollTop = pane.scrollHeight - pane.clientHeight;
+    onScroll({ currentTarget: pane });
+    pane.scrollHeight += 200;
+    hooks.resize?.();
+    expect(pane.scrollTo).toHaveBeenCalledWith({ top: 1500, behavior: "instant" });
+  });
+});
+
+describe("thread following under fast growth", () => {
+  it("keeps following when content outgrows the threshold before the scroll event lands", () => {
+    const { pane, onScroll } = room();
+    onScroll({ currentTarget: pane });
+    pane.scrollHeight += 300;
+    onScroll({ currentTarget: pane });
+    pane.scrollTo.mockClear();
+    hooks.resize?.();
+    expect(pane.scrollTo).toHaveBeenCalledWith({ top: 900, behavior: "instant" });
+  });
+});
