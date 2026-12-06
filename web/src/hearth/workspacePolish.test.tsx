@@ -64,11 +64,12 @@ it("keeps the rail heartbeat hidden when healthy and shows a stale check without
 it("lays pages out the same for every form of a URL the router accepts", () => {
   const layout = (path: string) => render(path).match(/<div class="hb( [^"]*)?">/)![0];
   for (const path of ["/", "/bots/fern", "/bots/fern/", "/Bots/fern"]) expect(layout(path), path).toContain("hb-chat-workspace");
-  for (const path of ["/bots/new", "/Bots/New", "/inbox"]) expect(layout(path), path).not.toContain("hb-chat-workspace");
+  for (const path of ["/bots/new", "/Bots/New", "/Bots/%6Eew/", "/inbox"]) expect(layout(path), path).not.toContain("hb-chat-workspace");
   for (const path of ["/inbox/delivery-1", "/Inbox/delivery-1/", "/jobs/job-1"]) expect(layout(path), path).toContain("hb-focused");
-  expect(layout("/inbox/")).not.toContain("hb-focused");
+  // An extra segment is the not-found page, which keeps the workspace header.
+  for (const path of ["/inbox/", "/Inbox/delivery-1/not-a-route"]) expect(layout(path), path).not.toContain("hb-focused");
   const coordinatorLink = (path: string) => render(path).match(/<nav class="hb-chat-list".*?<\/nav>/s)![0].match(/<a [^>]*>/)![0];
-  for (const path of ["/", "/bots/bracken", "/bots/bracken/"]) expect(coordinatorLink(path), path).toContain('aria-current="page"');
+  for (const path of ["/", "/bots/bracken", "/bots/bracken/", "/bots/%62racken"]) expect(coordinatorLink(path), path).toContain('aria-current="page"');
   expect(coordinatorLink("/inbox")).not.toContain('aria-current="page"');
 });
 

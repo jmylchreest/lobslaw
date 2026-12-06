@@ -1,5 +1,5 @@
 import { createContext, useCallback, use, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { Link, matchPath, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, NavLink, Route, Routes, useMatch, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
 import { Markdown } from "../components/Markdown";
 import { useChatSessions } from "../components/ChatSessions";
@@ -49,7 +49,6 @@ let audio:AudioContext|undefined;
 export async function chime(){try{audio ||= new AudioContext();await audio.resume();for(const [i,n] of [485,625].entries()){const t=audio.currentTime+i*.11,o=audio.createOscillator(),g=audio.createGain();o.frequency.value=n;g.gain.setValueAtTime(.035,t);g.gain.exponentialRampToValueAtTime(.0001,t+.2);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.21)}}catch{/* This browser doesn't allow sound. */}}
 
 export function Hearth() {
-  const { pathname } = useLocation();
   // Schedules says when checks are paused, so other places don't repeat it there. Matched as the router does, so /schedules/ and /Schedules count too.
   const onSchedules = !!useMatch({ path: "/schedules", end: true });
   const { sessions } = useChatSessions();
@@ -147,11 +146,13 @@ export function Hearth() {
   const coordinator = bots.find(b => b.is_coordinator && b.enabled) || bots.find(b => b.enabled);
   const summary = inboxSummary(state, team?.id, bots, approvals, sessions);
   const teamApprovals = summary.requests;
-  // Matched as the router matches routes (any case, trailing slash), so the layout agrees with the page shown.
-  const home = !!matchPath("/", pathname);
-  const chatBot = matchPath("/bots/:botId", pathname)?.params.botId;
-  const chat = home || !!chatBot && chatBot.toLowerCase() !== "new";
-  const mobileDetail = ["inbox", "artifacts", "hobs", "jobs"].some(section => matchPath({ path: `/${section}/:id`, end: false }, pathname));
+  // Layout follows the route <Routes> renders: useMatch decodes the path and matches it as the routes below do.
+  const home = !!useMatch("/");
+  const botRoute = useMatch("/bots/:botId"), newBot = !!useMatch("/bots/new");
+  const chatBot = newBot ? undefined : botRoute?.params.botId;
+  const chat = home || !!chatBot;
+  const details = [useMatch("/inbox/:deliveryId"), useMatch("/artifacts/:artifactId"), useMatch("/hobs/:botId"), useMatch("/jobs/:jobId")];
+  const mobileDetail = details.some(Boolean);
   const pulse = pulseStatus(state);
   const nav: { to: string; icon: IconName; label: string; mobile: string }[] = [
     { to: "/", icon: "chat", label: "Main chat", mobile: "Chat" },
