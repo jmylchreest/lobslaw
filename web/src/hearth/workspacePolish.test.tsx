@@ -56,6 +56,9 @@ it("keeps the rail heartbeat hidden when healthy and shows a stale check without
   expect(stale).toContain("Last Hearth check");
   const paused = render("/", { ...state, prefs: { ...state.prefs, checksPaused: true } });
   expect(paused).toContain("Automatic source checks paused.");
+  // Resume lives on Schedules, so the rail links there; Schedules says it itself.
+  expect(paused.match(/<div class="hb-pulse">.*?<\/div>/s)![0]).toContain('href="/schedules"');
+  expect(render("/schedules", { ...state, prefs: { ...state.prefs, checksPaused: true } })).not.toContain('class="hb-pulse"');
 });
 
 it("shows one Inbox card for repeated deliveries and lets readers open each earlier version", () => {

@@ -50,7 +50,7 @@ export async function chime(){try{audio ||= new AudioContext();await audio.resum
 
 export function Hearth() {
   const { pathname } = useLocation();
-  // Matched as the router does, so /schedules/ and /Schedules count as Schedules too.
+  // Schedules says when checks are paused, so other places don't repeat it there. Matched as the router does, so /schedules/ and /Schedules count too.
   const onSchedules = !!useMatch({ path: "/schedules", end: true });
   const { sessions } = useChatSessions();
   const [debug, setDebugMode] = useState(() => localStorage.getItem("hob-chat-debug") === "true");
@@ -192,10 +192,10 @@ export function Hearth() {
                 </NavLink>
               ))}
             </nav>
-            {(pulse.warning || !!error || state?.prefs.checksPaused) && <div className="hb-pulse">
+            {(pulse.warning || !!error || state?.prefs.checksPaused && !onSchedules) && <div className="hb-pulse">
               <b><Icon name="pulse" size={16} /> {error ? "Hearth status unavailable" : pulse.label}</b>
               <p>{pulse.time}</p>
-              {state?.prefs.checksPaused && <p>Automatic source checks paused.</p>}
+              {state?.prefs.checksPaused && !onSchedules && <p>Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
               <Link to="/settings/delivery">Settings →</Link>
             </div>}
           </aside>

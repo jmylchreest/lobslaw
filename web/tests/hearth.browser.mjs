@@ -716,12 +716,16 @@ try {
   assert.equal(sentTurns, 0);
   // Hobs after the first three have a drawn portrait, which the phone header keeps beside the name.
   await catalog.setViewportSize({ width: 390, height: 844 });
-  const drawn = await catalog.locator(".hb-room .room-head").evaluate(header => {
+  const drawn = () => catalog.locator(".hb-room .room-head").evaluate(header => {
     const portrait = header.querySelector(":scope > svg.hb-portrait");
     return { shown: !!portrait && getComputedStyle(portrait).display !== "none", identity: header.querySelector(".grow").getBoundingClientRect().width };
   });
-  assert.ok(drawn.shown, "the drawn portrait was hidden in the phone chat header");
-  assert.ok(drawn.identity > 200, `the phone chat header squeezed the name into ${drawn.identity}px`);
+  const phone = await drawn();
+  assert.ok(phone.shown, "the drawn portrait was hidden in the phone chat header");
+  assert.ok(phone.identity > 200, `the phone chat header squeezed the name into ${phone.identity}px`);
+  // Bare header icons stay hidden up to 860px, so the portrait must hold there too.
+  await catalog.setViewportSize({ width: 760, height: 844 });
+  assert.ok((await drawn()).shown, "the drawn portrait was hidden in the tablet chat header");
   await catalog.setViewportSize({ width: 1280, height: 720 });
   await catalog.goto(origin + "/bots/new");
   await catalog.getByRole("button", { name: "Choose Code Reviewer", exact: true }).click();
