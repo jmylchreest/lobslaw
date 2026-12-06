@@ -64,3 +64,10 @@ it("keeps links to current work and results beside an uncertain job's review", (
   expect(result).toMatch(/href="\/inbox\/brief"[^>]*>Read/);
   expect(result).toMatch(/href="\/jobs\/scan"[^>]*>Review what happened/);
 });
+
+it("links a moved hob's roster row to its result in this workshop", () => {
+  const delivery = (id: string, team: string, date: string) => ({ id, bot: "fern", team, kind: "result", title: id, date });
+  const row = roster("uncertain", { deliveries: [delivery("old-workshop", "theirs", "2026-12-06T13:00:00Z"), delivery("this-workshop", "ours", "2026-12-06T12:30:00Z")] } as unknown as Partial<Snapshot>);
+  expect(row).toMatch(/href="\/inbox\/this-workshop"[^>]*>Read/);
+  expect(row).not.toContain("old-workshop");
+});

@@ -412,12 +412,21 @@ it("keeps a sign-out failure from escaping the transition or reporting success",
 });
 
 describe("Settings controls", () => {
-  it.each(["UTC", "Etc/GMT+3"])("keeps the unlisted current timezone %s selected alongside supported timezones", (timezone) => {
+  it.each([
+    ["UTC", "UTC", '<option value="UTC" selected="">UTC</option><option value="Europe/London">Europe/London</option>'],
+    ["Etc/GMT+3", "Etc/GMT+3", '<option value="UTC">UTC</option><option value="Etc/GMT+3" selected="">Etc/GMT+3</option><option value="Europe/London">Europe/London</option>'],
+    // UTC and the saved alias stay selectable after picking another zone.
+    ["Etc/GMT+3", "Europe/London", '<option value="UTC">UTC</option><option value="Etc/GMT+3">Etc/GMT+3</option><option value="Europe/London" selected="">Europe/London</option>'],
+  ])("lists UTC and the saved timezone %s while %s is chosen", (saved, chosen, options) => {
     vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["Europe/London"]);
-    harness.values[0] = { ...harness.prefs, timezone };
-    const html = renderToStaticMarkup(<Settings />);
-    expect(Intl.supportedValuesOf).toHaveBeenCalledWith("timeZone");
-    expect(html).toContain(`<select required=""><option value="${timezone}" selected="">${timezone}</option><option value="Europe/London">Europe/London</option></select>`);
+    const prefs = harness.prefs;
+    harness.prefs = { ...prefs, timezone: saved };
+    harness.values[0] = { ...prefs, timezone: chosen };
+    try {
+      const html = renderToStaticMarkup(<Settings />);
+      expect(Intl.supportedValuesOf).toHaveBeenCalledWith("timeZone");
+      expect(html).toContain(`<select required="">${options}</select>`);
+    } finally { harness.prefs = prefs; }
   });
 
   it("falls back to a timezone field where the browser can't list timezones", () => {
