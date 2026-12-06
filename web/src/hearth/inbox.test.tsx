@@ -18,15 +18,17 @@ vi.mock("../routes/BotRoom", () => ({ BotRoom: () => null }));
 beforeEach(() => vi.stubGlobal("localStorage", { getItem: () => null }));
 afterEach(() => vi.unstubAllGlobals());
 
-function inbox(state: string) {
+function render(route: string, state: string) {
   const snapshot = { artifacts: [], deliveries: [], schedules: [], monitors: [], last: "", prefs: { timezone: "UTC" },
     jobs: [{ id: "scan", bot: "fern", team: "ours", state, task: "task-1", title: "Pricing scan", created: "2026-12-06T12:00:00Z" }] } as unknown as Snapshot;
   harness.index = 0;
   harness.values = [false, [], [], snapshot, [{ id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }],
     [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "", "", ""];
-  const html = renderToStaticMarkup(<MemoryRouter initialEntries={["/inbox?filter=needs"]}><Hearth/></MemoryRouter>);
-  return html.match(/<article class="hb-mail needs">(.*?)<\/article>/s)![1];
+  return renderToStaticMarkup(<MemoryRouter initialEntries={[route]}><Hearth/></MemoryRouter>);
 }
+
+const inbox = (state: string) => render("/inbox?filter=needs", state).match(/<article class="hb-mail needs">(.*?)<\/article>/s)![1];
+const roster = (state: string) => render("/hobs", state).match(/<article class="hb-hob-row[^"]*">(.*?)<\/article>/s)![0];
 
 it("asks the person to answer a waiting job", () => {
   const card = inbox("waiting");
@@ -40,4 +42,13 @@ it("sends an uncertain job to review what happened, not to an answer", () => {
   expect(card).toMatch(/href="\/jobs\/scan"[^>]*>Review what happened/);
   expect(card).not.toContain("Answer");
   expect(card).not.toContain("paused until you answer");
+});
+
+it("offers review, not an answer or a new job, for a hob whose job is uncertain", () => {
+  const row = roster("uncertain");
+  expect(row).toContain("Check whether pricing scan finished.");
+  expect(row).toMatch(/href="\/jobs\/scan"[^>]*>Review what happened/);
+  expect(row).not.toContain("Ready for another job");
+  expect(row).not.toContain("Answer");
+  expect(roster("waiting")).toMatch(/href="\/jobs\/scan"[^>]*>Answer Fern/);
 });

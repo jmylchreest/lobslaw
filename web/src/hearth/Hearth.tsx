@@ -374,10 +374,10 @@ function Hobs(){
   const filter=params.get("filter")||"All";
   const people=bots.map(b=>{
     const jobs=(state.jobs||[]).filter(j=>j.bot===b.id);
-    const request=jobs.find(j=>j.state==="waiting"),active=jobs.find(isActiveJob),latest=jobs[0];
+    const request=jobs.find(j=>j.state==="waiting"),review=request?undefined:jobs.find(j=>j.state==="uncertain"),active=jobs.find(isActiveJob),latest=jobs[0];
     const delivery=(state.deliveries||[]).find(d=>d.bot===b.id&&!d.archived&&d.kind==="result");
     const status=hobStatus(b,state,approvals,sessions,work);
-    return {b,request,active,delivery,status,latest};
+    return {b,request,review,active,delivery,status,latest};
   });
   const rank=["Needs you","Working","Available","Off duty"];
   const visible=people.filter(p=>filter==="All"||p.status===filter).sort((a,b)=>rank.indexOf(a.status)-rank.indexOf(b.status));
@@ -388,12 +388,12 @@ function Hobs(){
     <div className="hb-roster-heading"><div><strong>Your Hobs</strong><span>{bots.length} {bots.length===1?"companion":"companions"}</span></div>
       <div className="hb-filters hb-roster-filters">{["All","Working","Needs you","Available"].map(v=><button key={v} disabled={v!=="All"&&!people.some(p=>p.status===v)} aria-pressed={v===filter} onClick={()=>setParams(v==="All"?{}:{filter:v})}>{v}{v!=="All"&&` · ${people.filter(p=>p.status===v).length}`}</button>)}</div>
       {!state.demo&&<Link className="hb-btn primary" to="/bots/new"><Icon name="plus" size={15}/> Add agent</Link>}</div>
-    <div className="hb-cast">{visible.map(({b,request,active,delivery,status,latest})=>{
-      const name=b.display_name||b.id, job=request||active;
-      return <article className={`hb-hob-row${request?" needs":""}`} key={b.id}>
+    <div className="hb-cast">{visible.map(({b,request,review,active,delivery,status,latest})=>{
+      const name=b.display_name||b.id, job=request||review||active;
+      return <article className={`hb-hob-row${request||review?" needs":""}`} key={b.id}>
         <div className="hb-hob-main"><Link className="hb-hob-person" to={`/bots/${encodeURIComponent(b.id)}`}><Icon name="chevron" size={14}/><Portrait bot={b.id} size={38}/><span><strong>{name}</strong><small>{hobRole(b)}</small></span></Link>
-          <Badge state={status==="Needs you"?"waiting":status==="Working"?"working":status}/><span className="hb-hob-activity">{job?<Link to={`/jobs/${job.id}`}>{request?`Needs an answer to continue ${job.title.toLowerCase()}.`:job.title}</Link>:delivery?`Finished ${delivery.title.toLowerCase()}. Ready for another job.`:b.enabled?"Ready for another job.":"Currently off duty."}</span><small className="hb-hob-time">{latest?age(latest.created):""}</small></div>
-        {request?<div className="hb-hob-answer"><div><strong>{state.demo&&request.id==="pricing-scan"?"May I check one more source?":"A decision is needed"}</strong><p>This job stays paused until you decide.</p></div><AnswerLink to={`/jobs/${encodeURIComponent(request.id)}`} name={name}/></div>:delivery?<div className="hb-hob-result"><Icon name="check" size={15}/><strong>{delivery.title}</strong><small>Delivered {clock(delivery.date)}</small><Link to={`/inbox/${delivery.id}`}>Read <Icon name="arrow" size={15}/></Link></div>:active?<div className="hb-hob-result only-mobile"><Link className="hb-btn" to={`/jobs/${active.id}`}>View work <Icon name="arrow" size={15}/></Link></div>:null}
+          <Badge state={status==="Needs you"?"waiting":status==="Working"?"working":status}/><span className="hb-hob-activity">{job?<Link to={`/jobs/${job.id}`}>{request?`Needs an answer to continue ${job.title.toLowerCase()}.`:review?`Check whether ${job.title.toLowerCase()} finished.`:job.title}</Link>:delivery?`Finished ${delivery.title.toLowerCase()}. Ready for another job.`:b.enabled?"Ready for another job.":"Currently off duty."}</span><small className="hb-hob-time">{latest?age(latest.created):""}</small></div>
+        {request?<div className="hb-hob-answer"><div><strong>{state.demo&&request.id==="pricing-scan"?"May I check one more source?":"A decision is needed"}</strong><p>This job stays paused until you decide.</p></div><AnswerLink to={`/jobs/${encodeURIComponent(request.id)}`} name={name}/></div>:review?<div className="hb-hob-answer"><div><strong>Outcome unclear</strong><p>Check what happened before running it again.</p></div><Link className="hb-btn" to={`/jobs/${encodeURIComponent(review.id)}`}>Review what happened <Icon name="arrow" size={15}/></Link></div>:delivery?<div className="hb-hob-result"><Icon name="check" size={15}/><strong>{delivery.title}</strong><small>Delivered {clock(delivery.date)}</small><Link to={`/inbox/${delivery.id}`}>Read <Icon name="arrow" size={15}/></Link></div>:active?<div className="hb-hob-result only-mobile"><Link className="hb-btn" to={`/jobs/${active.id}`}>View work <Icon name="arrow" size={15}/></Link></div>:null}
       </article>;
     })}{!visible.length&&<p className="hb-empty">{bots.length?"No hobs match this filter.":"There are no hobs in this workshop yet."}</p>}</div>
     <p className="hb-roster-status"><Icon name="pulse" size={16}/> {pulse.label} · {pulse.time.toLowerCase()}. Finished work goes to your Inbox.</p>
