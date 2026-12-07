@@ -31,7 +31,7 @@ A **role** is a labelled allowlist. Built-in roles:
 | `clawhub` | `clawhub_base_url` host + binary hosts | `clawhub_install` builtin |
 | `oauth/<provider>` | per-provider device + token endpoints | OAuth flow |
 | `skill/<name>` | hosts declared in skill manifest `network` (requires `network_isolation: true`) | skill subprocess |
-| `mcp/<server>` | hosts declared in `[mcp.servers.<name>]` | MCP server subprocess and remote SSE/POST requests |
+| `mcp/<server>` | hosts declared in `[mcp.servers.<name>]` | MCP server subprocess and remote SSE/POST requests. For a stdio server the list binds only with `network_isolation = true`; without it the list is advisory |
 
 Roles are computed at boot in `internal/egress/builder.go` from the merged config. Operators don't write roles directly — they configure the upstream services and the builder synthesises the ACL.
 
@@ -52,12 +52,21 @@ The subprocess's HTTP library does Basic auth on the proxy CONNECT preamble. Smo
 
 The password is that role's secret: an HMAC of the role under a random key the node creates at start-up. The proxy refuses a request whose password doesn't match its role, so a process can only use the role it was given, not a broader one such as `fetch_url` or `remote/<name>`. In-process clients send the same credentials. Secrets change on every restart and are never written to disk.
 
-For netns-isolated skills (`network_isolation: true`), TCP loopback is unreachable — the subprocess uses the `[security] egress_uds_path` Unix-domain socket instead. The proxy listens on both transports. The proxy value has the form `unix://<path>?role=<role>&secret=<secret>`, and the runtime's adapter sends the role and secret as Proxy-Authorization Basic credentials.
+For netns-isolated skills (`network_isolation: true`) and stdio MCP servers with `network_isolation = true`, the host's TCP loopback is unreachable, so the subprocess's namespace reaches the proxy through the `[security] egress_uds_path` Unix-domain socket. The proxy listens on both transports. The value the node issues has the form `unix://<path>?role=<role>&secret=<secret>`.
+
+Most HTTP libraries cannot use a `unix://` proxy, so the sandbox helper starts a relay inside the namespace and rewrites the proxy variables before the tool starts:
+
+```
+HTTPS_PROXY=http://skill%2Fgws-workspace:<secret>@127.0.0.1:<port>   # the relay, inside the namespace
+NODE_USE_ENV_PROXY=1                                                  # Node's built-in fetch
+```
+
+The relay only copies bytes between that loopback port and the socket. It adds nothing and parses nothing: the tool still sends its own `Proxy-Authorization: Basic role:secret`, smokescreen still checks it, and a tool that changes the role in the URL is refused. Any runtime that honours `HTTPS_PROXY` needs no adapter. One that ignores it has no network, because the namespace has no other route; that is the safe failure. Node's built-in `fetch` reads the variables only from Node 24 onward.
 
 The TCP proxy environment alone is advisory: a separate program can ignore it.
-Isolation and nftables block direct egress under the default skill policy; the
-HTTP library must support the UDS proxy transport or use an adapter. Omitting
-`network` remains valid without isolation and does not guarantee offline execution.
+Isolation and nftables block direct egress for an isolated tool, and the relay is
+its only way out. Omitting `network` remains valid without isolation and does
+not guarantee offline execution.
 In-process lobslaw HTTP clients use the proxy as their transport, with a lint rule
 preventing direct client construction outside the egress package.
 

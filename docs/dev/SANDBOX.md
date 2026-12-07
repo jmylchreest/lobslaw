@@ -10,9 +10,10 @@ A sandboxed tool runs with **layered defences**, each a separate kernel mechanis
 1. **User + PID + mount + (optionally) network namespace** — cheap isolation via `syscall.SysProcAttr.Cloneflags`. Wired.
 2. **Path canonicalisation + containment** (`CanonicalizeAndContain`) — no symlink-out, no `..` traversal, no hardlink escape (`RequireSingleLink`). Wired.
 3. **Policy validation** — `Policy.Validate` rejects relative paths, read-only-outside-allowed, negative quotas. Wired.
-4. **`NoNewPrivs` + Landlock filesystem LSM + seccomp BPF deny-list** — layered enforcement via the `lobslaw sandbox-exec` reexec helper. **Wired (Phase 4.5.5).**
+4. **`NoNewPrivs` + Landlock filesystem LSM (with signal and abstract-socket scopes) + capability drop + seccomp BPF deny-list**: layered enforcement via the `lobslaw sandbox-exec` reexec helper. **Wired.**
 5. **cgroup v2 CPU/memory limits** — deferred; `WaitDelay` already bounds wall-clock.
-6. **nftables egress control** — wired for skills declaring `network_isolation: true`; drops non-loopback traffic inside the subprocess's own network namespace.
+6. **nftables egress control**: wired for skills and stdio MCP servers declaring `network_isolation`; drops non-loopback traffic inside the subprocess's own network namespace. A loopback relay carries the isolated tool's proxy traffic to the egress socket.
+7. **An enforcement report**: the helper records which of the above actually applied, and `[sandbox] require` turns "could not apply" into a refusal.
 
 Every layer composes with every other; none replaces any of the others.
 
@@ -54,16 +55,22 @@ then installs the requested kernel restrictions before executing the tool:
 | 1 | Privilege escalation across `execve` | `PR_SET_NO_NEW_PRIVS` | Prerequisite for Landlock; prevents gaining privileges through exec |
 | 2 | Readable / writable paths | Landlock `RestrictPaths`, per-mount bits | `mountModeAccessFS` preserves r/w/x, so `rx` cannot grant write |
 | 3 | Executable paths | Landlock `AccessFSExecute` | Controls `execve` by path; interpreter evaluation is outside this model |
-| 4 | Egress from isolated skills | Network namespace + nftables drop-all-but-loopback | Proxy reached through a Unix-domain socket (UDS); no direct route out under the default policy |
+| 4 | Egress from isolated skills and MCP servers | Network namespace + nftables drop-all-but-loopback, plus the [proxy relay](#the-proxy-relay) | The relay listens on loopback inside the namespace and forwards to the egress Unix-domain socket (UDS); no direct route out under the default policy |
 | 5 | Egress from non-isolated subprocesses | `HTTP_PROXY` / `HTTPS_PROXY` environment → smokescreen | Advisory: a subprocess can ignore the variables |
 | 6 | Allowed hostnames | Smokescreen ACL for `skill/<name>` or `mcp/<name>` | Requires traffic to pass through the proxy |
-| 7 | Syscalls | Seccomp BPF deny-list | Denied calls return `-EPERM`, not `SIGSYS` |
+| 7 | Capabilities in the user namespace | [Capability drop](#capability-drop) | A tool that is uid 0 in its user namespace holds and regains nothing across `execve` |
+| 8 | Signals and abstract-socket connects | Landlock scopes (ABI 6, kernel 6.12 or later) | The tool can reach only processes and abstract sockets in its own Landlock domain |
+| 9 | Syscalls | Seccomp BPF deny-list | Denied calls return `-EPERM`, not `SIGSYS` |
 
-**Install ordering is load-bearing:** NoNewPrivs → Landlock → nftables →
-seccomp → `execve`. NoNewPrivs is required for Landlock. Landlock comes before
+**Install ordering is load-bearing:** NoNewPrivs → (in a network namespace:
+loopback up, relay started) → Landlock → nftables → capability drop → seccomp →
+`execve`. NoNewPrivs is required for Landlock. The relay is started before
+Landlock because it is a re-exec of this binary, which the tool's Landlock
+policy would not let it execute; it confines itself. Landlock comes before
 nftables so its filesystem policy also covers the `nft` binary. nftables comes
-before seccomp so `nft` can still use netlink and `setsockopt`. Seccomp is last
-so a tightened deny-list cannot block Landlock's own syscalls or filter setup.
+before the capability drop because `nft` needs `CAP_NET_ADMIN`, and the drop
+comes before seccomp so no deny-list can block it. Seccomp is last so a
+tightened deny-list cannot block Landlock's own syscalls or filter setup.
 The network rules run only inside the subprocess's network namespace, never
 the host namespace containing lobslaw and smokescreen.
 
@@ -73,9 +80,11 @@ rule blocks direct HTTP client construction outside `internal/egress`. That
 path is enforced and is separate from subprocesses that can ignore a proxy.
 A skill manifest with non-empty `network` must set top-level
 `network_isolation: true`; parsing refuses an advisory allowlist otherwise.
-Isolation reaches the proxy through the configured UDS. Runtimes whose HTTP
-libraries cannot use `unix://` proxy URLs need an adapter; isolation does not
-make those libraries support the transport.
+Isolation reaches the proxy through the configured UDS, by way of the
+[proxy relay](#the-proxy-relay): the tool's HTTP library sees an ordinary
+`http://` proxy on loopback, so it needs no `unix://` support. A library that
+ignores `HTTP(S)_PROXY` has no network under isolation, which is the safe
+failure.
 
 The same proxy listener selects a separate smokescreen configuration for
 `remote/<name>` roles used by `remote_ssh` and `remote_scp`. Only that configuration
@@ -94,6 +103,368 @@ hostname allowlist still require a matching host. `egress_allow_private_ranges`
 does not override the remote-range denial. These address policies are built at
 boot; changing remote ranges or global exemptions requires a restart.
 
+## The enforcement report
+
+Which layers a tool was *asked* to run under and which actually applied can
+differ: Landlock is best-effort, a helper without `CAP_SETPCAP` cannot drop the
+bounding set, a kernel without ABI 6 has no scopes. The helper therefore
+records what took effect, reading it back from the kernel where it can, and the
+parent carries that record to every place an operator looks.
+
+```go
+type EnforcementReport struct {
+    Sandboxed      bool   // false: no policy, so no sandbox ("none")
+    LandlockABI    int    // 0 = none applied; min(5, kernel ABI)
+    LandlockRules  int
+    LandlockScoped bool   // signal and abstract-socket scopes (ABI 6)
+    NetNS, NetFilter, Relay bool
+    SeccompRules   int
+    NoNewPrivs     bool   // read back from the kernel, not assumed
+    CapsDropped    bool   // read back from the kernel
+    CgroupLimits   string // "requested-not-applied" while cgroups are deferred
+    Refused        string // [sandbox] require: the mechanism that would not apply
+    Error          string
+}
+```
+
+`LandlockABI` is `min(5, kernel ABI)`: the helper asks for ABI 5's filesystem
+rights and go-landlock's best-effort mode downgrades to what the kernel has, so
+the figure is computed from the kernel's ABI rather than read back from the
+ruleset. The scopes are reported separately in `LandlockScoped`.
+
+**How it travels.** `sandbox.Apply` returns a `*Confinement`. It creates a pipe,
+passes the write end to the helper as an extra file, and names the descriptor
+in `LOBSLAW_SANDBOX_REPORT_FD`. The helper writes one JSON value, closes the
+descriptor and unsets the variable before `execve`, so the target never holds
+the channel and cannot forge a report. The caller calls `Confinement.Report()`
+after the command runs, on every path; it reads at most 4 KiB and rejects
+unknown fields, because the bytes come from a process the parent is confining.
+The parent fills in `Missing` itself, comparing the report with the policy it
+applied. A policy that asks only for namespaces has no helper: the parent
+reports it directly (`Sandboxed` true, `NetNS` as requested). A tool with no
+policy reports `none`. `execretry` rebuilds the pipe on each retry, so a
+retried command still reports.
+
+**Where it shows up.**
+
+| Where | Form |
+|---|---|
+| `tool_call` trace span, `confinement` field | One string, see below |
+| OTLP export | attribute `lobslaw.confinement` |
+| `lobslaw trace <turn>` | the `CONFINEMENT` column |
+| `mcp_list` | `confinement` per stdio server, taken once at spawn |
+| Boot and degraded WARNs | mechanism names only |
+
+The string is mechanism names and counts, never paths, arguments, output or
+error text: `no_new_privs landlock:v5/12+signal,abstract_unix netns netfilter
+relay caps_dropped seccomp:31`. `none` means no sandbox, `namespaces-only` means
+the parent vouched for clone flags and nothing else, `install-error` means the
+helper failed, and `missing:<mechanisms>` lists what the policy asked for and
+did not get. In-process builtins are not subprocesses and have no field.
+
+**WARN on degradation.** When the report shows less than the policy asked for,
+the node logs `sandbox: tool ran with less confinement than its policy asks for`
+with the tool and mechanism. It logs once per tool and mechanism per process
+lifetime (`OnceWarner`), not per call: on a kernel without Landlock a per-call
+line would flood the log. The tool name for a stdio MCP server is its egress
+role, `mcp/<name>`.
+
+Tool-call auditing is a separate matter. No audit entry is written per tool
+call; the trace span is the only per-call record, and tracing is off by
+default.
+
+### Boot check
+
+At boot the node runs `Probe()` once and compares it with the policies it will
+apply: operator `policy.d` policies, the fixed shape skills and `shell_command`
+use, and each configured MCP server. For every mechanism some policy uses and
+the host lacks (Landlock, seccomp, user namespaces, network namespaces,
+NoNewPrivs) it logs `sandbox: this host lacks mechanisms that tool policies
+use; those tools run without them or fail to start`. Landlock degrades to
+nothing without a word, so start-up is the one place an operator hears about it.
+The user-namespace probe reads the kernel sysctls only, so it cannot see an
+AppArmor `restrict_unprivileged_userns` rule or a container seccomp profile
+that blocks `clone(CLONE_NEWUSER)`; there the failure shows at spawn.
+
+## `[sandbox] require`
+
+```toml
+[sandbox]
+require = ["landlock", "seccomp", "no_new_privs"]
+```
+
+Off by default, because best-effort is the right default for a personal
+single-node install. When set, degrading to less becomes a refusal, node-wide.
+Names: `landlock`, `seccomp`, `no_new_privs`, `netns`, `user_namespaces`. An
+unknown name fails config load, since a misspelt requirement would otherwise
+require nothing.
+
+The reading is strict: **every sandboxed subprocess must get each required
+mechanism.** That has three consequences.
+
+1. A tool whose policy does not ask for a required mechanism, and a tool with
+   no policy at all, is refused in the parent before anything is spawned
+   (`sandbox.RefusedError`). `sandbox.SetRequired` is read by `Apply`, so
+   policies loaded or hot-reloaded after boot are held to it too.
+2. A tool whose policy asks for it, on a kernel that cannot apply it, is
+   refused by the helper. After installing, the helper checks the report; if a
+   required mechanism is missing it writes the report with `Refused` set and
+   exits 126 **without calling `execve`**, so the target never runs. The parent
+   decides refusal from the report, never from the exit status, because a
+   target can exit 126 too.
+3. `user_namespaces` is a clone flag, so it is vouched for by `Start`
+   succeeding; there is no report field for it.
+
+The error names the mechanism: `landlock is required but would not apply;
+command refused`. On a platform with no sandbox (non-Linux) any requirement is
+unmet and the command is refused.
+
+At boot, `Probe()` is checked against the list and the node refuses to start
+when the host lacks a required mechanism (`sandbox: [sandbox] require names
+... which this host cannot apply`), so the failure is early and obvious rather
+than a refusal on the first tool call.
+
+There is no `require` name for capability dropping or the relay, and
+`netfilter` is not a name either: it is a configured filter whose failure
+already aborts execution.
+
+## Capability drop
+
+A tool in a user namespace is uid 0 there, and root keeps its capabilities
+across `execve`. Without more, the target would hold `CAP_NET_ADMIN` and
+`CAP_SYS_ADMIN` over its own namespaces; seccomp blocks `mount` and `unshare`
+but not netlink, so an isolated tool could rewrite its own nftables rules.
+
+After nftables and before seccomp the helper empties every set
+(`dropCapabilities`, `internal/sandbox/caps_linux.go`):
+
+- sets `SECBIT_NOROOT`, `SECBIT_NO_SETUID_FIXUP` and their `_LOCKED` bits, so uid 0
+  regains nothing on `execve`;
+- drops each capability from the bounding set, found by walking
+  `PR_CAPBSET_READ`;
+- clears the ambient set;
+- `capset`s effective, permitted and inheritable to empty.
+
+It then reads the sets back with `capget` and reports `caps_dropped` from
+that. The read-back uses `capget` and `prctl` on the thread that will `execve`
+rather than `/proc`, because capabilities are per-thread and Landlock may block
+`/proc`.
+
+Limits:
+
+- A helper without `CAP_SETPCAP` (for example `shell_command` on a non-root
+  node, which has no user namespace) skips the bounding-set and securebits
+  steps. NoNewPrivs still stops `execve` granting anything, and the report
+  leaves `caps_dropped` false.
+- A policy that asks only for namespaces has no helper, so no drop: its target
+  keeps uid 0's capabilities inside the namespace.
+- A uid-0 tool loses `CAP_DAC_OVERRIDE` and the rest. The one npx server checked
+  by hand (server-memory 2.2.3) was unaffected; a tool that relied on root's
+  file-permission bypass inside its namespace would not be.
+
+## The proxy relay
+
+A network namespace has no route out, and most non-Go HTTP libraries cannot use
+a `unix://` proxy URL, so a Python or Node tool in a namespace could not reach
+the egress proxy at all. The relay lets any runtime that honours `HTTPS_PROXY`
+do so.
+
+When a policy has `Namespaces.Network` and the environment's proxy variable is
+the `unix://<path>?role=<role>&secret=<secret>` form the parent issues
+(`SubprocessUDSProxyURL`), the helper:
+
+1. brings `lo` up in the new namespace, which starts down;
+2. starts `lobslaw sandbox-relay <socket>` (a hidden subcommand beside
+   `sandbox-exec`, dispatched from `internal/sandbox/helper.go`), which binds
+   `127.0.0.1:<ephemeral>` and reports the port on stdout;
+3. rewrites `HTTPS_PROXY`, `HTTP_PROXY` and their lowercase forms to
+   `http://<role>:<secret>@127.0.0.1:<port>` through the single
+   `egress.SubprocessProxyEnv` helper, and sets `NODE_USE_ENV_PROXY=1`.
+
+The relay is a **pure byte pipe**. Each accepted loopback connection is copied
+in both directions to a fresh connection to the egress socket, with half-close
+passed on. It parses no HTTP and adds or changes no headers: the target sends
+`Proxy-Authorization: Basic role:secret` itself, and smokescreen checks it. The
+target therefore keeps its own role credentials in its environment. The secret
+authenticates that role and no other, so a target that rewrites the user name to
+another role is refused by the proxy (407); it gains nothing it could not already
+do as itself.
+
+The relay confines itself before serving: NoNewPrivs, every capability dropped
+on every thread, Landlock with no rules (no filesystem, no TCP bind or connect,
+no outgoing signals or abstract sockets) and the default seccomp deny-list.
+Connecting to a pathname socket is not a Landlock filesystem right, so it still
+reaches the egress socket. It exits when its parent, the tool, exits: a pidfd
+watch on the parent, plus `Pdeathsig`. `Pdeathsig` alone is not enough, because
+the tool's Landlock signal scope can keep it from reaching the relay, which sits
+in a domain of its own. A relay that does not report a port within five seconds
+fails the tool.
+
+What this does not give you:
+
+- A library that ignores proxy variables has no network under isolation. That is
+  the correct failure. Node's built-in `fetch` honours the variables only with
+  `NODE_USE_ENV_PROXY`, which Node 24 and later read; older Node loses the network.
+- A network namespace with no egress socket configured gets no proxy variable
+  and no route out; operators who want isolation must set
+  `security.egress_uds_path`.
+- The relay needs a `CGO_ENABLED=0` build, as released. A cgo build refuses
+  isolated tools, because libpsx misreads `/proc` inside a PID namespace when
+  dropping capabilities on every thread.
+- The relay is a child of the tool. A target that is itself an init-like
+  reaper of every child would wait on it.
+
+## Landlock scopes
+
+From Landlock ABI 6 (kernel 6.12) the helper's Landlock domain also handles two
+scopes: **signals** and **abstract unix sockets**. A tool can signal only
+processes in its own domain, and connect only to abstract sockets created in it.
+Without this, a stdio MCP server running in the host namespaces (see below) could
+signal lobslaw and every other process of the same user.
+
+- The scopes join the filesystem ruleset rather than stack as a second domain,
+  because every Landlock domain denies cross-directory links and renames unless a
+  rule grants `refer`, which would undo the write mounts' grant.
+- A policy with no paths still gets a domain for the scopes when it sets
+  NoNewPrivs and the kernel is at ABI 6 or later: it handles only `refer` and
+  the scopes, and grants `refer` beneath `/`.
+- No domain handles TCP. Network behaviour is the namespace's and nftables'
+  job, unchanged.
+- Below ABI 6 the scopes are skipped and `landlock_scoped` is false in the report.
+  The skip was exercised with an ABI-cap test hook, not on a real older kernel.
+
+Behaviour that changes for tools on a kernel with ABI 6:
+
+- **`shell_command` cannot signal processes started by an earlier call.** Each
+  call is its own domain, so a background process from one call is out of reach
+  of the next.
+- **Host abstract sockets are unreachable.** X11 on its abstract socket and some
+  D-Bus setups no longer work from inside a sandboxed tool. Filesystem-path
+  sockets are unaffected.
+- **Policies with no paths gain the ptrace restriction** that any Landlock
+  domain carries, because they now have a domain.
+
+## Stdio MCP servers
+
+A stdio MCP server is a subprocess that lives longer than one call, and until
+this work it ran with no sandbox: the only control was the proxy environment
+variables. It now goes through the same `sandbox.Apply` as skills and
+`shell_command`, on first start and on every restart, because both pass through
+the loader's `spawnStdio` path. The policy comes from `sandbox.SubprocessPolicy`
+(shared with skills) and `internal/mcp/sandbox.go`.
+
+**Default policy (every stdio server, Linux):**
+
+| Layer | Setting |
+|---|---|
+| Presets | `system-libs`, `system-certs`, `dns`, `tmp`, `devices` |
+| Execute | the directory of the resolved command, read and execute |
+| Launcher cache | read, write, execute: the server's **own** directory `<data_dir>/mcp-cache/<server>/`, and nothing shared. npx and npm get `npm_config_cache`; bunx and bun get `BUN_INSTALL_CACHE_DIR`; uvx and uv get `UV_CACHE_DIR`, `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR` and `UV_PYTHON_INSTALL_DIR`, each pointing under that directory. Created if missing, because a missing path gets no Landlock rule. A server started another way gets no cache. A node with no `data_dir` cannot start a launcher server. The variable names come from the launchers' docs and were not exercised against the real npm, bun or uv here |
+| Host runtime | read and execute only: `~/.bun/bin` (bunx, bun). The command's own directory is read and execute as above, so the host's `uv`, `node` and `npx` are never writable either |
+| NoNewPrivs, seccomp | on, with the default deny-list |
+| Capabilities | dropped, when the helper can |
+| Namespaces | **none** for a server without `network_isolation` |
+| Environment | `PATH`, `HOME`, the server's own `env` and `secret_env`, and the proxy variables. Never the rest of the node's environment |
+
+Namespaces are not requested for a non-isolated server (`HostNamespaces`)
+because user namespaces fail on hosts that block them (Ubuntu 24.04's AppArmor
+default, Docker's default seccomp), and the filesystem and syscall layers do
+not need them. The consequence is that such a server shares lobslaw's PID and
+IPC namespaces; the [Landlock scopes](#landlock-scopes) are what stop it
+signalling lobslaw, and they exist only on a kernel at ABI 6 or later.
+
+**`network_isolation = true`** (per server, `[mcp.servers.<name>]` or the
+manifest) adds user, PID, IPC, UTS and network namespaces, nftables and the
+[relay](#the-proxy-relay). The server must honour `HTTPS_PROXY` and the node
+needs `security.egress_uds_path`. It is opt-in because a server that cannot use
+a proxy would otherwise break. It is refused for a remote server.
+
+**Advisory `networks`.** A stdio server with `networks` and no
+`network_isolation` loads with a WARN naming the gap, and `mcp_list` shows
+`network_acl: advisory` (`enforced` for an isolated one). It is not refused,
+because that would break configurations that work today.
+
+**Operator policy.** `<policy-dir>/mcp/<name>.toml` extends the default through
+`Policy.Extend`: grants, namespaces and network rules add, syscall denials
+supplement the baseline, and controls the helper cannot apply (CPU, memory,
+command deny) fail the start rather than being ignored. It is loaded with the
+same owner and mode checks as every policy file, and read at each spawn; there
+is no watcher, so an edit applies at the server's next start. An `env_whitelist`
+there replaces the default `PATH`/`HOME` selection. MCP names cannot contain `.`
+or `/`, so `<name>.toml` is a safe file name.
+
+**Environment.** `cmd.Env` is always set explicitly. It used to fall back to
+inheriting the whole node environment, secrets included, when a server had
+neither proxy nor `env`.
+
+**The `install` command** runs before the server on every start, under the
+server's own policy, cache directory and cleaned environment, so it is confined
+exactly as the server is. Only `network_isolation` is dropped for it: it fetches
+from a package registry, which is not among the hosts the server itself may
+reach, and it still goes through the same egress proxy role as before. On a
+node whose `[sandbox] require` lists `netns`, an isolated server's install
+keeps its isolation instead, so the requirement holds and the registry's host
+must be in the server's `networks`. A server
+can write its cache, so an install step that ran outside a sandbox would run
+code the server chose. The consequence is that an install that writes outside
+the server's cache needs a grant in `policy.d/mcp/<name>.toml`, and a
+`uv tool install` shim lands in the server's `UV_TOOL_BIN_DIR`, which is not on
+`PATH`: start the tool through `uvx`. Pin the version in `install`; it is still
+the supply-chain boundary.
+
+**Reporting.** The report is taken once at spawn and stored with the server. It
+is returned on every invocation result, so MCP tool spans carry it, and shown in
+`mcp_list`. A refusal or install error fails the start.
+
+**Elsewhere.** Off Linux there is no sandbox. A server that asks for
+`network_isolation` fails to start. A server that does not starts unconfined with
+a one-time WARN (`sandbox_mode = none`, matching `debug_sandbox`).
+
+**Not covered by this sandbox:**
+
+- Without `network_isolation` a server can dial any host directly.
+
+### Tool-definition pinning
+
+A server's tool text reaches the model, so a definition that changes after the
+operator saw it is a path for injecting instructions (a "rug pull"). The loader
+keeps, per server, the sha256 of each tool's canonical JSON (RFC 8785)
+over its name, description and input schema (`internal/mcp/pin.go`). Key order
+and whitespace in the schema are not a change.
+
+- At a server's first start, whatever it lists becomes the approved set.
+- When the server's session is rebuilt, an unchanged tool registers, and a
+  changed or new tool is **withheld**: not registered, a WARN naming the server,
+  tool and digest, and listed in `mcp_list` under `pending_reapproval` by name,
+  change (`changed` or `new`) and digest, never by text.
+- A tool whose schema cannot be canonicalised is withheld, even at first start.
+- `mcp_approve` (server, tool, sha256) registers a withheld tool and replaces its
+  pin. It asks the operator through `ConfirmExactOperation` under action
+  `mcp:approve-tool` and resource `<server>.<tool> <sha256>`, the same path a
+  remote `mcp_add` uses, and the digest must match the one pending, so an approval
+  covers exactly what was held.
+
+Limits: pins are in memory, so a node restart approves whatever the server lists
+afresh. Only a rebuilt session is compared, and the loader rebuilds a session
+only after `ErrSessionGone`, which only a remote (SSE) server returns. A stdio
+server is not rebuilt in place, so for it the pin is recorded but nothing yet
+compares against it. `list_changed` notifications are ignored. The operator approves by name and digest without
+seeing the changed text. The compute registry keeps offering the old definition
+until approval; calling the withheld tool fails with a message naming it.
+
+### Unpinned launcher packages
+
+When a server's `command` and `args` run a package through `npx`, `npm exec`,
+`bunx`, `bun x`, `pnpm dlx`, `uvx` or `uv tool run` with a bare name, `@latest`
+or a range, the loader logs one WARN at load naming the server and the spec,
+because the version it resolves may change between starts
+(`internal/mcp/launcher.go`). The warning is advisory: it never refuses, and it is not repeated when a session is rebuilt. A matching
+`uv tool install` pin in `install` suppresses it for uvx, which then runs the
+installed copy; npm installs do not suppress it, because `npx` can still fetch.
+`--with` extras for uvx are not inspected, and git and URL specs are left alone.
+
+---
+
 ## What the sandbox doesn't cover
 
 ### Interpreter-level execution within readable paths
@@ -110,15 +481,19 @@ code within that interpreter, including content on a mount without `x`.
 `landlock.V5.BestEffort().RestrictPaths(...)` uses only Landlock's filesystem
 half. **Landlock restricts no egress here.** Adding `RestrictNet` would permit
 TCP ports, not destination addresses: permitting the proxy's ephemeral
-loopback port would permit that port on any host. An isolated skill instead
-uses a UDS, leaving no proxy TCP connection for Landlock to restrict.
+loopback port would permit that port on any host. An isolated tool's client
+instead connects over TCP to the relay on loopback inside the tool's own network
+namespace, and the relay reaches the proxy over the UDS. No TCP connection leaves
+that namespace; its nftables policy, not Landlock, is what stops other egress.
 
 Landlock network rules do not cover UDP or raw sockets. Any future Landlock-net
 work would still leave those outside its scope. The separate network namespace
 and nftables policy can block non-loopback packets, including UDP; an explicit
 DNS allowance is a packet-level exception, not a hostname ACL on DNS queries.
-Non-isolated subprocesses can ignore `HTTP_PROXY` and connect directly. Loading
-a skill without a `network` list remains allowed and does not imply it is offline.
+Non-isolated subprocesses can ignore `HTTP_PROXY` and connect directly. That
+covers a skill without `network_isolation` and a stdio MCP server without it.
+Loading a skill without a `network` list remains allowed and does not imply it
+is offline.
 
 ### Best-effort degradation
 
@@ -129,10 +504,15 @@ the filesystem access available to its user and namespaces. Other requested
 layers, such as seccomp, NoNewPrivs and network isolation, remain independent
 and do not replace the missing filesystem policy.
 
-`Probe()` reports host capabilities at boot, not which restrictions applied
-to each invocation. There is currently no per-invocation enforcement report
-or `[sandbox] require` switch. This best-effort behaviour does not extend to
-a configured nftables filter failing installation: that error aborts execution.
+Degradation is now visible, and can be refused. At boot the node logs one WARN
+for each mechanism that tool policies use and the host lacks (see
+[Boot check](#boot-check)). Each invocation carries an
+[enforcement report](#the-enforcement-report) of what applied, and a WARN names
+a tool whose policy asked for more than the report shows, once per tool and
+mechanism per process. [`[sandbox] require`](#sandbox-require) turns the
+degradation into a refusal. Without it the default is unchanged: the tool runs
+with less. A configured nftables filter failing installation never degrades;
+that error aborts execution.
 
 ### CPU and memory limits
 
@@ -208,18 +588,28 @@ sequenceDiagram
   participant Kernel as Linux kernel
   participant Target as target tool
 
-  Parent->>Parent: sandbox.Apply rewrites cmd<br/>cmd.Path = /proc/self/exe<br/>argv = ["lobslaw", "sandbox-exec", "--", "/real/tool", "args..."]<br/>env += LOBSLAW_SANDBOX_POLICY=<b64>
+  Parent->>Parent: sandbox.Apply rewrites cmd<br/>cmd.Path = /proc/self/exe<br/>argv = ["lobslaw", "sandbox-exec", "--", "/real/tool", "args..."]<br/>env += LOBSLAW_SANDBOX_POLICY=<b64>, LOBSLAW_SANDBOX_REPORT_FD=3<br/>ExtraFiles += report pipe write end
   Parent->>Fork: clone(Cloneflags: CLONE_NEWUSER|NEWNS|NEWPID|...)
   Note over Fork,Kernel: UID/GID mappings written<br/>by parent before child resumes
   Fork->>Helper: execve(/proc/self/exe sandbox-exec ...)
   Helper->>Helper: Decode policy from env,<br/>unset LOBSLAW_SANDBOX_POLICY
   Helper->>Kernel: prctl(PR_SET_NO_NEW_PRIVS, 1)
-  Helper->>Kernel: landlock_create_ruleset + add_rule + restrict_self
+  opt network namespace
+    Helper->>Kernel: lo up
+    Helper->>Helper: start sandbox-relay (loopback to egress socket),<br/>rewrite proxy env
+  end
+  Helper->>Kernel: landlock_create_ruleset + add_rule + restrict_self<br/>(signal and abstract-socket scopes from ABI 6)
   opt network filtering requested
     Helper->>Kernel: installNetfilter: nftables rules in child netns
   end
+  Helper->>Kernel: drop capabilities (bounding, ambient, effective,<br/>permitted, inheritable; securebits NOROOT)
   Helper->>Kernel: seccomp(SET_MODE_FILTER, TSYNC, &bpf)
-  Helper->>Target: execve(/real/tool, args, env)
+  alt a required mechanism did not apply
+    Helper->>Parent: report {refused}, exit 126, no execve
+  else
+    Helper->>Parent: report JSON on the pipe, then close it
+    Helper->>Target: execve(/real/tool, args, env)
+  end
   Note over Target: Tool runs with supported,<br/>requested kernel enforcement
 ```
 
@@ -313,9 +703,10 @@ A `sandbox.Policy` is a pure value type — no identity, no scope. Where it's at
 |---|---|---|
 | `ExecutorConfig.Sandbox` | `internal/compute/executor.go` | Fleet-wide default — applied to any tool without a specific policy |
 | `Registry.SetPolicy(name, *Policy)` | `internal/compute/registry.go` | Per-tool — the common case |
+| `policy.d/mcp/<name>.toml` | `internal/mcp/sandbox.go` | Per stdio MCP server: extends the built-in default, read at each spawn |
 | `InvokeRequest.Sandbox` *(future)* | `internal/compute/executor.go` | Per-invocation override — deferred until a caller needs it |
 
-`Executor.resolvePolicy` walks the chain: **tool-specific → fleet default → nil**. A nil Policy means "no sandbox" — `sandbox.Apply` is a no-op. A non-nil empty Policy (`&Policy{}`) short-circuits the chain, making it the way to say "this tool is explicitly unsandboxed even though the fleet sandboxes".
+`Executor.resolvePolicy` walks the chain: **tool-specific → fleet default → nil**. A nil Policy means "no sandbox": `sandbox.Apply` is a no-op, unless `[sandbox] require` is set, in which case it refuses the command. A non-nil empty Policy (`&Policy{}`) short-circuits the chain, making it the way to say "this tool is explicitly unsandboxed even though the fleet sandboxes".
 
 ---
 
@@ -329,6 +720,7 @@ Every preset is **read-only by default**. Operators compose explicit `path:rw` o
 | `system-certs` | TLS CA bundles for HTTPS (RO) | `/etc/ssl`, `/etc/ca-certificates`, `/etc/pki` |
 | `dns` | DNS resolver + hosts file (RO) | `/etc/resolv.conf`, `/etc/nsswitch.conf`, `/etc/hosts` |
 | `tmp` | `/tmp` scratch space (**RW**) | `/tmp` |
+| `devices` | Harmless character devices: null, zero, full, random, urandom, shm | `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/random`, `/dev/urandom`, shm |
 | `home-config` | User config dir (RO) | `~/.config` |
 | `git-config` | Git config + global hooks (RO) | `~/.gitconfig`, `~/.config/git` |
 | `ssh-keys` | SSH keys + known_hosts (RO) | `~/.ssh` |
@@ -393,6 +785,8 @@ Whichever is set at the highest-precedence layer wins and replaces the lower lay
 ├── git.toml                 # applies to the "git" tool
 ├── rsync.toml
 ├── curl.toml
+├── mcp/                     # stdio MCP server policies, one per server name
+│   └── minimax.toml         # applies to [mcp.servers.minimax]
 └── _presets/                # optional operator preset overrides
     ├── corp-certs.toml
     └── my-code.toml
@@ -479,6 +873,7 @@ Same-name override of a built-in is allowed; the loader logs it via `LoadResult.
 
 1. Load `_presets/*.toml` first → `RegisterPreset` each.
 2. Load top-level `*.toml` → `PolicySpec.ToPolicy()` for each.
+3. Load `mcp/*.toml` the same way into a separate map (`LoadResult.MCPPolicies`), which only the MCP loader reads; a file's `name` must match its stem.
 
 Ordering matters: tool policies in the same dir can reference presets defined in `_presets/`.
 

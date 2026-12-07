@@ -187,9 +187,9 @@ The invoker:
 
 1. Resolves the credential (refreshes if access token expires within 5 min).
 2. Env-injects `LOBSLAW_CRED_<role>_TOKEN` (the access token only — never the refresh token).
-3. Sets the proxy URL for egress role tagging. Isolated skills use the Unix-domain socket configured by `[security] egress_uds_path`; the skill's HTTP library needs to support this transport or provide an adapter.
+3. Sets the proxy URL for egress role tagging. For an isolated skill the sandbox helper starts a relay inside the skill's network namespace, which forwards to the Unix-domain socket configured by `[security] egress_uds_path`, and points `HTTPS_PROXY` at it on loopback. Any runtime that honours `HTTPS_PROXY` works with no adapter; one that ignores it has no network. Node's built-in `fetch` needs Node 24 or later. The helper also drops every capability before the skill starts.
 4. Builds `sandbox.Policy` from the mount + sandbox manifest blocks.
-5. Spawns through `sandbox.Apply(cmd)` which rewrites to the reexec helper.
+5. Spawns through `sandbox.Apply(cmd)` which rewrites to the reexec helper. The helper records which layers applied, and `lobslaw trace` shows them for each call. With `[sandbox] require` set, a skill that would run without a required layer is refused instead.
 
 The skill never sees the refresh token, never sees other skills' credentials, never sees mounts it didn't declare.
 

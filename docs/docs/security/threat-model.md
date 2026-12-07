@@ -85,7 +85,7 @@ Kernel exploits, hardware side-channels, malicious firmware.
 | Boundary | Side trusted | Side untrusted | Mechanism |
 |---|---|---|---|
 | Agent ↔ tool subprocess | agent | subprocess | sandbox (namespaces + Landlock + seccomp + egress ACL) |
-| Agent ↔ MCP server | agent | MCP server | subprocess + egress ACL; **no sandbox** today (MCP servers live longer than a single call; opt-in netns is on the roadmap) |
+| Agent ↔ MCP server | agent | MCP server | stdio servers run under the sandbox on Linux (NoNewPrivs, Landlock, seccomp, no capabilities, a filtered environment); `network_isolation` adds a network namespace so the egress ACL binds, and without it the ACL is advisory. A remote server whose rebuilt session lists a changed tool definition has it withheld until re-approved; stdio servers are pinned but not yet re-compared. Off Linux a stdio server runs unconfined |
 | Operator ↔ user-supplied content | operator | content | registry constraints + policy `require_confirmation` + PreToolUse hooks |
 | Cluster ↔ peer | cluster member | peer (until mTLS handshake) | mTLS with **cluster** CA verification |
 | Cluster ↔ operator | cluster member | operator (until mTLS handshake) | mTLS with **operator** CA verification; `OU=operator` refused on the raft transport, enforced server-side on unary *and* streaming |
@@ -101,6 +101,9 @@ The sandbox is the **last line** — it bounds blast radius after policy, hooks,
 - Distinguish a legitimate tool call from a prompt-injected one. That's a semantic problem the policy engine and hooks address upstream.
 - Stop a tool that has been *granted* a scope from using it. If you grant a skill `gmail.readwrite`, it can read and write your gmail.
 - Prevent kernel exploits. CLONE_NEWUSER + Landlock + seccomp narrow the kernel attack surface but don't eliminate it.
+- Stop a stdio MCP server, or a skill, without `network_isolation` from connecting to a host directly. Its `networks` list is then advisory and `mcp_list` says so.
+- Isolate an MCP server's `install` command from the network. It runs before each start under the server's own sandbox policy and private cache, but without `network_isolation`, because it has to reach the package registry. The exception is a node whose `[sandbox] require` lists `netns`: there an isolated server's install keeps its isolation, and the registry must be in the server's `networks`.
+- Guarantee that confinement applied. Landlock degrades silently on a kernel without it. The node warns at boot and per tool, `lobslaw trace` shows what applied to each call, and `[sandbox] require` refuses instead of degrading.
 
 The complementary defence layers are documented in [policy engine](/security/policy-engine), [sandbox](/security/sandbox), and [egress and ACL](/security/egress-and-acl).
 

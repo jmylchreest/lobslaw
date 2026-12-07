@@ -13,9 +13,10 @@ A sandboxed tool runs with **layered defences**, each a separate kernel mechanis
 1. **User + PID + mount + (optionally) network namespace** via `syscall.SysProcAttr.Cloneflags`.
 2. **Path canonicalisation + containment** (`CanonicalizeAndContain`) — no symlink-out, no `..`, no hardlink escape.
 3. **Policy validation** — `Policy.Validate` rejects relative paths, read-only-outside-allowed, negative quotas.
-4. **`NoNewPrivs` + Landlock LSM + seccomp BPF deny-list** — installed via the `lobslaw sandbox-exec` reexec helper.
-5. **nftables egress filtering for isolated skills** — netns rules dropping non-loopback traffic; proxy access uses the smokescreen UDS.
+4. **`NoNewPrivs` + Landlock LSM + dropped capabilities + seccomp BPF deny-list**: installed via the `lobslaw sandbox-exec` reexec helper.
+5. **nftables egress filtering for isolated skills and MCP servers**: netns rules dropping non-loopback traffic; proxy access goes through a loopback relay to the smokescreen UDS.
 6. **cgroup v2 CPU/memory limits** — deferred. `WaitDelay = 500ms` already bounds wall-clock.
+7. **An enforcement report**: which of the above actually applied to each call, and `[sandbox] require` to refuse rather than run with less.
 
 Every layer composes; none replaces another.
 
@@ -40,6 +41,10 @@ Out of scope: kernel exploits, hardware side-channels, the agent itself being co
 | Allowed file hardlinked to the agent's DB | `RequireSingleLink` (st_nlink check; opt-in) |
 | Tool stalls forever keeping stdio open | `WaitDelay = 500ms` |
 | Tool exfiltrates via DNS to attacker.com | egress ACL on smokescreen + (optional) nftables |
+| Root inside the tool's user namespace rewrites its own nftables rules | Capability drop (and no capabilities regained on `execve`) |
+| Tool signals lobslaw or another process of the same user | Landlock signal scope (kernel 6.12 or later) |
+| Tool connects to a host service on an abstract unix socket | Landlock abstract-socket scope (kernel 6.12 or later) |
+| Isolated tool reaches a host outside its `network` list | Network namespace + nftables; only the proxy, and so the ACL, is reachable |
 
 ## What the sandbox doesn't cover
 
@@ -79,9 +84,12 @@ Parent (lobslaw agent)
          └──► execve(/proc/self/exe sandbox-exec ...)
                 │
                 ├── prctl(PR_SET_NO_NEW_PRIVS, 1)
+                ├── (netns) loopback up, start the proxy relay
                 ├── landlock_create_ruleset + add_rule + restrict_self
                 ├── installNetfilter (when requested, inside child netns)
+                ├── drop every capability
                 ├── seccomp(SET_MODE_FILTER, TSYNC, &bpf)
+                ├── write the enforcement report to the parent
                 └──► execve(/real/tool, args, env)
                         │
                         └── Tool runs with supported, requested enforcement
@@ -107,9 +115,31 @@ CGO is disabled for the lobslaw binary; all sandbox primitives are pure Go.
 
 Skills with a non-empty `network` host list must declare top-level `network_isolation: true`. A false or unset value fails manifest loading: `HTTP_PROXY` alone is advisory, since a subprocess can ignore it.
 
-A fresh network namespace has no route out. nftables adds rules dropping non-loopback packets, while the skill reaches smokescreen through the Unix-domain socket configured by `[security] egress_uds_path`. Its HTTP library must support that transport or use an adapter. Smokescreen applies the skill's hostname ACL. An empty or omitted `network` list remains valid without isolation and does not guarantee offline execution.
+A fresh network namespace has no route out. nftables adds rules dropping non-loopback packets, while the tool reaches smokescreen through the Unix-domain socket configured by `[security] egress_uds_path`. Most HTTP libraries cannot use a `unix://` proxy, so the sandbox helper starts a small relay inside the namespace: it listens on `127.0.0.1` and copies bytes to the socket, and the tool's `HTTPS_PROXY` points at it. Any runtime that honours `HTTPS_PROXY` works with no adapter; one that ignores it has no network, which is the safe failure. Node's built-in `fetch` needs Node 24 or later for that. Smokescreen applies the tool's hostname ACL, and still checks the role and secret the tool sends, so a tool cannot use another role's allowlist. An empty or omitted `network` list remains valid without isolation and does not guarantee offline execution.
 
 The rules run only inside the subprocess's network namespace, leaving smokescreen in the host namespace. Landlock covers filesystem access only; its network rules would restrict TCP ports, not addresses, and would not cover UDP or raw sockets. Rule generation lives in `internal/sandbox/netfilter/rules.go`; apply is `internal/sandbox/netfilter/apply_linux.go` (no-op on other OSes).
+
+## Seeing what applied
+
+Landlock is best-effort: on a kernel without it the filesystem restriction silently does nothing. Three things stop that being silent.
+
+- **Boot.** The node warns once for each mechanism that tool policies use and the host lacks.
+- **Each call.** The helper records which layers applied. `lobslaw trace <turn>` shows them in its `CONFINEMENT` column (for example `no_new_privs landlock:v5/12 seccomp:31`; `none` means the tool had no sandbox), and the node logs a WARN, once per tool and mechanism, when a tool ran with less than its policy asked for. Tracing is off by default, and no audit entry is written per tool call.
+- **Refusing.** `[sandbox] require = ["landlock", "seccomp"]` makes a tool that would run without a listed mechanism fail instead, before its code starts. A tool with no policy is refused too. The node also refuses to start on a host that lacks one. See [configuration](/configuration/reference#sandbox).
+
+## Stdio MCP servers
+
+On Linux a stdio MCP server runs under NoNewPrivs, Landlock, seccomp and dropped capabilities, sees only `PATH`, `HOME` and its own `env`, and can read and execute only the system libraries, its own command's directory and a launcher cache that no other server can reach. `<config-dir>/policy.d/mcp/<name>.toml` widens that. It shares lobslaw's namespaces unless `network_isolation = true`, which also gives it a network namespace and the relay, so that its `networks` list is enforced rather than advisory. The `install` command runs before the server under the same policy and cache. Off Linux a stdio server runs unconfined. See [MCP servers](/configuration/reference#mcpserversname).
+
+A server's tool definitions are pinned: after its session is rebuilt, a tool whose description or schema changed, or that is new, is withheld until the operator approves it with `mcp_approve`. This covers remote servers today.
+
+## What changed on kernels with Landlock ABI 6
+
+Kernel 6.12 and later let the sandbox scope signals and abstract unix sockets to the tool's own domain. When available it is on for every sandboxed tool, with three visible effects:
+
+- `shell_command` cannot signal a process an earlier call started.
+- A tool cannot connect to a host abstract unix socket, which includes X11 on its abstract socket and some D-Bus setups. Sockets at a filesystem path are unaffected.
+- A policy with no paths now has a Landlock domain, and with it the ptrace restriction a domain carries.
 
 ## Reference
 

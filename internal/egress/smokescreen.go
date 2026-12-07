@@ -315,7 +315,8 @@ func (p *SmokescreenProvider) SubprocessProxyURL(role string) string {
 }
 
 // SubprocessUDSProxyURL is SubprocessProxyURL for the Unix socket, or "" without one.
-// A runtime adapter sends role and secret as Proxy-Authorization Basic credentials.
+// The sandbox helper rewrites it to a loopback URL served by its relay, and the
+// runtime sends role and secret from that URL as Proxy-Authorization Basic credentials.
 func (p *SmokescreenProvider) SubprocessUDSProxyURL(role string) string {
 	if p.udsPath == "" {
 		return ""
