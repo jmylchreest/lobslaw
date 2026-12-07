@@ -198,18 +198,29 @@ func listenConfined(args []string) (*net.TCPListener, error) {
 	return ln, nil
 }
 
+// Seams for the reparenting fallback, replaced in tests.
+var (
+	pidfdOpen    = unix.PidfdOpen
+	relayGetppid = os.Getppid
+	relayExit    = func() { os.Exit(0) }
+	reparentPoll = time.Second
+)
+
 // exitWithParent ends the relay when the tool that started it exits.
 // Pdeathsig alone is not enough: the tool's Landlock signal scope stops
 // it reaching the relay, which sits in a domain of its own.
 func exitWithParent() error {
 	ppid := os.Getppid()
-	fd, err := unix.PidfdOpen(ppid, 0)
-	if errors.Is(err, unix.ENOSYS) {
+	fd, err := pidfdOpen(ppid, 0)
+	switch {
+	case errors.Is(err, unix.ENOSYS):
 		// Older than any kernel with scopes, so Pdeathsig still arrives.
 		return nil
-	}
-	if err != nil {
-		return err
+	case err != nil:
+		// A host seccomp profile can refuse pidfd_open with EPERM. Polling
+		// for reparenting is slower, but the isolated tool still starts.
+		go exitWhenReparented(ppid)
+		return nil
 	}
 	// Reparented before the open: the tool is already gone.
 	if os.Getppid() != ppid {
@@ -224,6 +235,19 @@ func exitWithParent() error {
 		}
 	}()
 	return nil
+}
+
+// exitWhenReparented ends the relay once it no longer has ppid as its
+// parent, that is once the tool has exited.
+func exitWhenReparented(ppid int) {
+	tick := time.NewTicker(reparentPoll)
+	defer tick.Stop()
+	for range tick.C {
+		if relayGetppid() != ppid {
+			relayExit()
+			return
+		}
+	}
 }
 
 func serveRelay(ln *net.TCPListener, socket string) error {
