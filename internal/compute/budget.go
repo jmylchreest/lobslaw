@@ -214,28 +214,6 @@ func (b *TurnBudget) Check() BudgetDecision {
 	return b.withinLocked()
 }
 
-// BlocksIgnoringSpend reports a tool-call or egress cap stopping the next call; reserve counts the slot it would take.
-func (b *TurnBudget) BlocksIgnoringSpend(reserve bool) BudgetDecision {
-	if b.parent != nil {
-		if d := b.parent.BlocksIgnoringSpend(reserve); d.Exceeded {
-			return d
-		}
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	used := b.toolCalls
-	if reserve {
-		used++
-	}
-	if b.caps.MaxToolCalls > 0 && used > b.caps.MaxToolCalls {
-		return b.exceededLocked("tool_calls")
-	}
-	if b.caps.MaxEgressBytes > 0 && b.egressBytes > b.caps.MaxEgressBytes {
-		return b.exceededLocked("egress")
-	}
-	return b.withinLocked()
-}
-
 // State returns a snapshot of current counters. Read-only; safe to
 // call from any goroutine.
 func (b *TurnBudget) State() BudgetState {

@@ -599,7 +599,6 @@ type ProcessMessageResponse struct {
 type ToolInvocation struct {
 	ExecutionStatus string
 	budgetPending   bool
-	budgetLimit     string // which cap stopped the call: "spend", "tool_calls" or "egress"
 	prepared        *PreparedToolCall
 	CallID          string
 	ToolName        string
@@ -1188,7 +1187,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 
 		// Dispatch each tool call through the Executor. Results come
 		// back as tool-role messages for the next LLM round-trip.
-		for i, tc := range chatResp.ToolCalls {
+		for _, tc := range chatResp.ToolCalls {
 			if err := turnAbandoned(ctx); err != nil {
 				return resp, err
 			}
@@ -1201,11 +1200,6 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 				return nil, fmt.Errorf("tool call %q: %w", tc.Name, err)
 			}
 			attribution.noteTool(inv, time.Since(toolStart), toolStart)
-			// A spend stop in the last round ends the turn: approval would reopen a used-up loop.
-			if a.budgetStopEndsTurn(inv, confirmation, loop) {
-				messages = appendBudgetStoppedResults(ctx, messages, tc, inv, chatResp.ToolCalls[i+1:])
-				break
-			}
 			if confirmation != nil {
 				resp.NeedsConfirmation = true
 				resp.ConfirmationReason = confirmation.Reason
@@ -1336,39 +1330,6 @@ func (a *Agent) interruptedLLMCall(ctx context.Context, req ProcessMessageReques
 		return resp, turn.ErrLeaseLost
 	}
 	return reply, err
-}
-
-// budgetStopEndsTurn reports a spend stop in the final round; other caps still ask for confirmation.
-func (a *Agent) budgetStopEndsTurn(inv ToolInvocation, confirmation *pendingConfirmation, loop int) bool {
-	return confirmation != nil && inv.budgetLimit == "spend" && loop == a.cfg.MaxToolLoops-1
-}
-
-// spendStopLimit names the cap that really stops a call Check stopped on spend, in dispatch order:
-// caps already over, then restrictions (which refuse before a slot is taken), then the slot itself.
-func (a *Agent) spendStopLimit(ctx context.Context, req ProcessMessageRequest, name string, dec BudgetDecision) BudgetDecision {
-	if dec.ExceededOn != "spend" {
-		return dec
-	}
-	if d := req.Budget.BlocksIgnoringSpend(false); d.Exceeded {
-		return d
-	}
-	if a.taskToolRestriction(ctx, req, name) != "" {
-		return dec
-	}
-	if d := req.Budget.BlocksIgnoringSpend(true); d.Exceeded {
-		return d
-	}
-	return dec
-}
-
-// appendBudgetStoppedResults answers the stopped call and every call after it, so the summary sees them all.
-func appendBudgetStoppedResults(ctx context.Context, messages []Message, tc ToolCall, inv ToolInvocation, rest []ToolCall) []Message {
-	messages = append(messages, toolResultForTurn(ctx, tc, inv))
-	for _, next := range rest {
-		skipped := ToolInvocation{CallID: next.ID, ToolName: next.Name, Args: next.Arguments, Error: "budget exceeded"}
-		messages = append(messages, toolResultForTurn(ctx, next, skipped))
-	}
-	return messages
 }
 
 // recordCollectedCosts charges generation costs collected by tools to the turn's budget.
@@ -2191,9 +2152,8 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 	}
 
 	if dec := req.Budget.Check(); dec.Exceeded {
-		limit := a.spendStopLimit(ctx, req, tc.Name, dec)
-		return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Args: tc.Arguments, Error: "budget exceeded", budgetPending: true, budgetLimit: limit.ExceededOn, prepared: prepared},
-			&pendingConfirmation{Reason: fmt.Sprintf("budget exceeded on %s", limit.ExceededOn)}, nil
+		return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Args: tc.Arguments, Error: "budget exceeded", budgetPending: true, prepared: prepared},
+			&pendingConfirmation{Reason: fmt.Sprintf("budget exceeded on %s", dec.ExceededOn)}, nil
 	}
 	if reason := a.taskToolRestriction(ctx, req, tc.Name); reason != "" {
 		return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Args: tc.Arguments, Error: reason}, nil, nil
@@ -2206,7 +2166,6 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 			Args:          tc.Arguments,
 			Error:         "budget exceeded",
 			budgetPending: true,
-			budgetLimit:   budgetDec.ExceededOn,
 			prepared:      prepared,
 		}, &pendingConfirmation{Reason: fmt.Sprintf("budget exceeded on %s", budgetDec.ExceededOn)}, nil
 	}

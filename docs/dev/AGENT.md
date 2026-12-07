@@ -22,8 +22,8 @@ flowchart TB
     I -- Yes --> J[Return NeedsConfirmation with audience in continuation]
     I -- No --> K[Executor.Invoke<br/>policy + hooks + sandbox]
     K --> L[Record egress bytes]
-    L --> N[Drain generation costs<br/>into turn budget]
-    N --> M[Append tool-role msg<br/>with ToolCallID]
+    L --> GC[Drain generation costs<br/>into turn budget]
+    GC --> M[Append tool-role msg<br/>with ToolCallID]
     M -.loop.-> D
   end
 ```
@@ -32,16 +32,9 @@ Hard cap at `MaxToolLoops` (default 16) prevents a model stuck in an infinite to
 
 Fresh and resumed tool calls drain generation costs before confirmation or error
 handling. Existing budget checks request confirmation on exceedance before the
-next tool or LLM call; an exhausted loop still ends with its tool-free summary, so
-outputs already produced are delivered. A spend stop inside the final round's batch
-skips the rest of that batch and takes the same summary path only when spend is
-the only blocker. Ignoring spend, dispatch is replayed in its own order: caps
-already over (tool calls, egress), then tool restrictions, which refuse a call
-before it takes a slot, then the tool-call reservation, on the turn budget and
-every parent. A call that would reach a fully used allowance still asks for
-`tool_calls` confirmation; a restricted call never takes a slot, so it doesn't. A final
-drain on every exit precedes the reported `BudgetState` snapshot; draining
-prevents duplicate charges.
+next tool or LLM call, in every round, so a generation that crosses the spend cap
+stops the rest of its batch for approval. A final drain on every exit precedes
+the reported `BudgetState` snapshot; draining prevents duplicate charges.
 
 ## Component diagram — Phase 5 pieces and how they connect
 
