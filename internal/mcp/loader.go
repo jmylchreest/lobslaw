@@ -47,6 +47,8 @@ type Loader struct {
 	tools   map[string]*managedTool   // toolName → owning server + metadata
 	// declared is every operator-provenance entry, started or not; runtime additions may not take these names.
 	declared map[string]ServerConfig
+	// pins is each server's approved tool definitions, raw name → digest; kept across reconnects.
+	pins     map[string]map[string]string
 	starting map[string]context.CancelFunc
 }
 
@@ -115,6 +117,7 @@ func NewLoader(cfg LoaderConfig) *Loader {
 		servers:        make(map[string]*managedServer),
 		tools:          make(map[string]*managedTool),
 		declared:       make(map[string]ServerConfig),
+		pins:           make(map[string]map[string]string),
 		starting:       make(map[string]context.CancelFunc),
 	}
 }
@@ -149,6 +152,9 @@ type managedServer struct {
 
 	// confinement is what the sandbox applied at spawn; nil for a remote server.
 	confinement *sandbox.EnforcementReport
+
+	// withheld is each listed tool awaiting re-approval, by raw name.
+	withheld map[string]withheldTool
 }
 
 // managedTool is one tool sourced from an MCP server. We keep both
@@ -307,12 +313,17 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 		confinement: confinement,
 	}
 	l.servers[name] = srv
+	pins, first := l.toolPinsLocked(name)
 	for _, t := range tools {
 		raw := t.Name
 		qualified := name + "." + raw
 		if _, collision := l.tools[qualified]; collision {
 			l.log.Warn("mcp: qualified-name collision — keeping first",
 				"tool", qualified, "server", name)
+			continue
+		}
+		digest, ok := l.admitLocked(srv, pins, first, t)
+		if !ok {
 			continue
 		}
 		t, ok := l.vetTool(name, cfg, t)
@@ -324,6 +335,7 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 		// "search" (which would collide across servers).
 		t.Name = qualified
 		l.tools[qualified] = &managedTool{tool: t, rawName: raw, server: srv}
+		pins[raw] = digest
 	}
 	l.log.Info("mcp: server ready",
 		"name", name, "server_name", client.ServerInfo().Name,
@@ -542,7 +554,7 @@ func (l *Loader) Invoke(ctx context.Context, req compute.SkillInvokeRequest) (*c
 	t, ok := l.tools[req.Name]
 	l.mu.Unlock()
 	if !ok {
-		return nil, fmt.Errorf("mcp: tool %q not found", req.Name)
+		return nil, l.missingToolErr(req.Name)
 	}
 	// Checked per call: the soul's floor is tunable at runtime.
 	if floor, tier := l.trustFloor(), config.EffectiveMCPTrustTier(t.server.cfg.TrustTier); !compute.MeetsFloor(floor, tier) {
@@ -589,6 +601,8 @@ func (l *Loader) Invoke(ctx context.Context, req compute.SkillInvokeRequest) (*c
 		} else if fresh, ok := l.toolByName(req.Name); ok {
 			served = fresh.server
 			res, err = fresh.server.client.CallTool(ctx, fresh.rawName, req.Params)
+		} else {
+			err = l.missingToolErr(req.Name)
 		}
 	}
 	dur := time.Since(start)
@@ -685,6 +699,7 @@ func (l *Loader) ListServers() []tools.MCPServerView {
 			Healthy:    srv.lastErr == "",
 			LastError:  srv.lastErr,
 			NetworkACL: srv.cfg.networkACL(),
+			Pending:    srv.pendingView(),
 		}
 		if srv.confinement != nil {
 			view.Confinement = srv.confinement.String()
@@ -799,6 +814,8 @@ func (l *Loader) RemoveServer(_ context.Context, name string) error {
 		return fmt.Errorf("mcp: server %q not found", name)
 	}
 	delete(l.servers, name)
+	// An mcp_add of this name later is a new server definition, so its tools are approved afresh.
+	delete(l.pins, name)
 	for key, t := range l.tools {
 		if t.server == srv {
 			delete(l.tools, key)
@@ -829,23 +846,27 @@ func (l *Loader) toolDefs(server string) []*types.ToolDef {
 		if server != "" && t.server.name != server {
 			continue
 		}
-		var schema []byte
-		if len(t.tool.InputSchema) > 0 {
-			schema = []byte(t.tool.InputSchema)
-		}
-		def := &types.ToolDef{
-			Name:             t.tool.Name,
-			Path:             "mcp:" + t.tool.Name,
-			Description:      t.tool.Description,
-			ParametersSchema: schema,
-			RiskTier:         types.RiskCommunicating,
-		}
-		if t.server.cfg.TrustOutput {
-			def.OutputUntrusted = new(false)
-		}
-		out = append(out, def)
+		out = append(out, t.toolDef())
 	}
 	return out
+}
+
+func (t *managedTool) toolDef() *types.ToolDef {
+	var schema []byte
+	if len(t.tool.InputSchema) > 0 {
+		schema = []byte(t.tool.InputSchema)
+	}
+	def := &types.ToolDef{
+		Name:             t.tool.Name,
+		Path:             "mcp:" + t.tool.Name,
+		Description:      t.tool.Description,
+		ParametersSchema: schema,
+		RiskTier:         types.RiskCommunicating,
+	}
+	if t.server.cfg.TrustOutput {
+		def.OutputUntrusted = new(false)
+	}
+	return def
 }
 
 // Compile-time check that *Loader satisfies compute.SkillDispatcher

@@ -27,6 +27,8 @@ type MCPRegistry interface {
 	NameFree(name string) error
 	// RemoteAddTarget is what a remote addition would dial, or why it may not.
 	RemoteAddTarget(rawURL string) (*url.URL, error)
+	// ApproveTool registers a withheld tool whose pending definition has digest sha256.
+	ApproveTool(ctx context.Context, server, tool, sha256 string) error
 }
 
 // MCPServerSpec is one runtime addition: Command for stdio, URL for remote.
@@ -46,6 +48,16 @@ const (
 	mcpRemoteAddSummary = "add remote MCP server %q at %s; its tools and their descriptions will come from that host"
 	// mcpNameForbidden would break the "<server>.<tool>" namespace or a path built from the name.
 	mcpNameForbidden = "./\\ "
+)
+
+// The mcp_approve builtin and the action its confirmation is asked under.
+const (
+	MCPApproveTool       = "mcp_approve"
+	MCPApproveToolAction = "mcp:approve-tool"
+	mcpParamServer       = "server"
+	mcpParamTool         = "tool"
+	mcpParamSHA256       = "sha256"
+	mcpApproveSummary    = "approve the %s definition of tool %q on MCP server %q (sha256 %s); the model will see its new description and can call it"
 )
 
 // MCPServerView is the shape list_mcp_servers returns per server.
@@ -87,6 +99,18 @@ type MCPServerView struct {
 	// namespace, and "advisory" for one with networks that could
 	// ignore the proxy and connect directly.
 	NetworkACL string `json:"network_acl,omitempty"`
+
+	// Pending is each listed tool withheld because its definition is not
+	// the approved one; mcp_approve registers it.
+	Pending []MCPPendingTool `json:"pending_reapproval,omitempty"`
+}
+
+// MCPPendingTool names a withheld tool without its text, which is what awaits approval.
+type MCPPendingTool struct {
+	Tool string `json:"tool"`
+	// Change is "changed" for an approved tool whose definition differs, "new" for one never approved.
+	Change string `json:"change"`
+	SHA256 string `json:"sha256"`
 }
 
 // MCPManagementConfig wires the builtins. Nil registry skips
@@ -121,6 +145,39 @@ func MCPAddGate(reg MCPRegistry) func(context.Context, *types.Claims, map[string
 	}
 }
 
+// MCPApproveGate asks about exactly the pending definition, by digest, so an
+// approval cannot carry over to a later change; anything not pending is refused unasked.
+func MCPApproveGate(reg MCPRegistry) func(context.Context, *types.Claims, map[string]string) error {
+	return func(ctx context.Context, _ *types.Claims, args map[string]string) error {
+		server, tool, sum := mcpApproveArgs(args)
+		pending, err := mcpPendingTool(reg, server, tool, sum)
+		if err != nil {
+			return err
+		}
+		return compute.ConfirmExactOperation(ctx, MCPApproveToolAction, server+"."+tool+" "+sum,
+			fmt.Sprintf(mcpApproveSummary, pending.Change, tool, server, sum),
+			types.ToolEffects{State: types.ToolWrites})
+	}
+}
+
+func mcpApproveArgs(args map[string]string) (server, tool, sum string) {
+	return strings.TrimSpace(args[mcpParamServer]), strings.TrimSpace(args[mcpParamTool]), strings.TrimSpace(args[mcpParamSHA256])
+}
+
+func mcpPendingTool(reg MCPRegistry, server, tool, sum string) (MCPPendingTool, error) {
+	for _, s := range reg.ListServers() {
+		if s.Name != server {
+			continue
+		}
+		for _, p := range s.Pending {
+			if p.Tool == tool && p.SHA256 == sum {
+				return p, nil
+			}
+		}
+	}
+	return MCPPendingTool{}, fmt.Errorf("%s: server %q has no tool %q pending with sha256 %q; see mcp_list", MCPApproveTool, server, tool, sum)
+}
+
 // mcpServerName is the one check on a runtime server's name, shared by the gate and the handler.
 func mcpServerName(args map[string]string) (string, error) {
 	name := strings.TrimSpace(args[mcpParamName])
@@ -148,6 +205,9 @@ func RegisterMCPManagementBuiltins(b *Builtins, cfg MCPManagementConfig) error {
 	if err := b.Register(MCPAddTool, newMCPAddHandler(cfg.Registry)); err != nil {
 		return err
 	}
+	if err := b.Register(MCPApproveTool, newMCPApproveHandler(cfg.Registry)); err != nil {
+		return err
+	}
 	return b.Register("mcp_remove", newMCPRemoveHandler(cfg.Registry))
 }
 
@@ -158,7 +218,7 @@ func MCPManagementToolDefs(allowRemote bool) []*types.ToolDef {
 		{
 			Name:        "mcp_list",
 			Path:        compute.BuiltinScheme + "mcp_list",
-			Description: "List MCP (Model Context Protocol) servers running on this node. Returns {name, transport, command, url, args, tool_count, healthy, last_error, last_call_at} per server; transport is stdio (a local subprocess) or sse (a remote server). healthy reports whether the LAST CALL succeeded — or, when last_call_at is empty, only that the server completed its handshake at startup; it is not a live probe, so a server can be listed healthy and fail the next call. Use when the user asks what integrations are available; always call this before mcp_add so you can pick a unique name. Present as a markdown table.",
+			Description: "List MCP (Model Context Protocol) servers running on this node. Returns {name, transport, command, url, args, tool_count, healthy, last_error, last_call_at, pending_reapproval} per server; transport is stdio (a local subprocess) or sse (a remote server). healthy reports whether the LAST CALL succeeded — or, when last_call_at is empty, only that the server completed its handshake at startup; it is not a live probe, so a server can be listed healthy and fail the next call. Use when the user asks what integrations are available; always call this before mcp_add so you can pick a unique name. Present as a markdown table.",
 			ParametersSchema: []byte(`{
 				"type": "object",
 				"properties": {},
@@ -167,6 +227,22 @@ func MCPManagementToolDefs(allowRemote bool) []*types.ToolDef {
 			RiskTier: types.RiskReversible,
 		},
 		mcpAddToolDef(allowRemote),
+		{
+			Name:        MCPApproveTool,
+			Path:        compute.BuiltinScheme + MCPApproveTool,
+			Description: "Approve an MCP tool that mcp_list shows under pending_reapproval: one whose description or schema changed since it was approved, or that its server started listing later. Until approved it is withheld and cannot be called. Pass server, tool and sha256 exactly as mcp_list shows them; the user is asked to confirm.",
+			ParametersSchema: []byte(`{
+				"type": "object",
+				"properties": {
+					"server": {"type": "string", "description": "Server name from mcp_list."},
+					"tool": {"type": "string", "description": "The pending tool's name, without the server prefix."},
+					"sha256": {"type": "string", "description": "The pending tool's sha256 from mcp_list."}
+				},
+				"required": ["server", "tool", "sha256"],
+				"additionalProperties": false
+			}`),
+			RiskTier: types.RiskCommunicating,
+		},
 		{
 			Name:        "mcp_remove",
 			Path:        compute.BuiltinScheme + "mcp_remove",
@@ -262,6 +338,20 @@ func newMCPAddHandler(reg MCPRegistry) compute.BuiltinFunc {
 			"command": spec.Command,
 			"args":    spec.Args,
 		})
+		return out, 0, nil
+	}
+}
+
+func newMCPApproveHandler(reg MCPRegistry) compute.BuiltinFunc {
+	return func(ctx context.Context, args map[string]string) ([]byte, int, error) {
+		server, tool, sum := mcpApproveArgs(args)
+		if server == "" || tool == "" || sum == "" {
+			return nil, 2, fmt.Errorf("%s: server, tool and sha256 are required", MCPApproveTool)
+		}
+		if err := reg.ApproveTool(ctx, server, tool, sum); err != nil {
+			return nil, 1, fmt.Errorf("%s: %w", MCPApproveTool, err)
+		}
+		out, _ := json.Marshal(map[string]any{"server": server, "tool": tool, "approved": true})
 		return out, 0, nil
 	}
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/mcp"
 	"github.com/jmylchreest/lobslaw/internal/tools"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // mcpRuntime is the registry the management builtins see: the loader,
@@ -49,6 +50,18 @@ func (r mcpRuntime) connect(ctx context.Context, name string, spec tools.MCPServ
 		r.n.refreshMCPEgress()
 		return err
 	}
+	return nil
+}
+
+// ApproveTool registers a withheld tool, replacing the definition the agent was offered before it changed.
+func (r mcpRuntime) ApproveTool(_ context.Context, server, tool, sha256 string) error {
+	def, err := r.Loader.ApproveTool(server, tool, sha256)
+	if err != nil {
+		return err
+	}
+	defs := []*types.ToolDef{def}
+	r.n.unregisterMCPToolDefs(defs)
+	r.n.registerMCPToolDefs(defs)
 	return nil
 }
 
