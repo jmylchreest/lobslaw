@@ -1,21 +1,29 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
-type promptAttachmentRunner struct{ resumes int }
+type promptAttachmentRunner struct {
+	resumes int
+	compute context.Context
+}
 
-func (*promptAttachmentRunner) Run(context.Context, turn.Request) (*turn.Response, error) {
+func (r *promptAttachmentRunner) Run(ctx context.Context, _ turn.Request) (*turn.Response, error) {
+	r.compute = ctx
 	return &turn.Response{
 		NeedsConfirmation:  true,
 		ConfirmationReason: "budget exceeded on spend",
@@ -144,5 +152,76 @@ func TestSlackPromptDeliversAttachmentBeforeApproval(t *testing.T) {
 	}
 	if got := uploads.Load(); got != 3 {
 		t.Fatalf("upload requests after approval = %d, want one three-step upload overall", got)
+	}
+}
+
+func TestTelegramSlowPromptDeliversAttachmentAfterComputeDeadline(t *testing.T) {
+	t.Parallel()
+	runner := &promptAttachmentRunner{}
+	var uploads int
+	var promptID string
+	client := &http.Client{Transport: telegramAttachmentTransport(func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "/sendMessage") {
+			var body struct {
+				ReplyMarkup struct {
+					InlineKeyboard [][]struct {
+						Data string `json:"callback_data"`
+					} `json:"inline_keyboard"`
+				} `json:"reply_markup"`
+			}
+			if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if len(body.ReplyMarkup.InlineKeyboard) > 0 {
+				promptID = strings.TrimPrefix(body.ReplyMarkup.InlineKeyboard[0][0].Data, "prompt:approve:")
+				// Hold the Bot API's keyboard response until compute expires; the lease stays live.
+				<-runner.compute.Done()
+			}
+		}
+		if strings.HasSuffix(req.URL.Path, "/sendPhoto") {
+			if err := req.Context().Err(); err != nil {
+				t.Fatalf("upload context: %v", err)
+			}
+			if _, ok := req.Context().Deadline(); !ok {
+				t.Fatal("upload has no delivery deadline")
+			}
+			if err := req.ParseMultipartForm(1 << 20); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = req.MultipartForm.RemoveAll() }()
+			file, header, err := req.FormFile("photo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = file.Close() }()
+			body, err := io.ReadAll(file)
+			if err != nil || header.Filename != "generated.png" || string(body) != "PNGDATA" {
+				t.Fatalf("upload = %q, %q, %v", header.Filename, body, err)
+			}
+			uploads++
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewBufferString(`{"ok":true}`))}, nil
+	})}
+	h, err := NewTelegramHandler(TelegramConfig{
+		BotToken: "token", WebhookSecret: "test-webhook-secret", UnknownUserScope: "public",
+		Prompts: NewPromptRegistry(), ArtifactOpener: openerFor("PNGDATA"), HTTPClient: client,
+		TypingInterval: -1, InterimTimeout: -1, HardTimeout: 50 * time.Millisecond,
+	}, runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := `{"update_id":1,"message":{"message_id":1,"chat":{"id":42,"type":"private"},"from":{"id":1},"text":"generate an image"}}`
+	if rec := postUpdate(t, h, "test-webhook-secret", message); rec.Code != http.StatusOK {
+		t.Fatalf("webhook = %d", rec.Code)
+	}
+	if promptID == "" || runner.compute.Err() != context.DeadlineExceeded || uploads != 1 {
+		t.Fatalf("prompt = %q, compute error = %v, uploads = %d; want one upload after deadline", promptID, runner.compute.Err(), uploads)
+	}
+	update := `{"update_id":2,"callback_query":{"id":"cb-file","from":{"id":1},"message":{"message_id":2,"chat":{"id":42,"type":"private"}},"data":"prompt:approve:` + promptID + `"}}`
+	if rec := postUpdate(t, h, "test-webhook-secret", update); rec.Code != http.StatusOK {
+		t.Fatalf("approval = %d", rec.Code)
+	}
+	if runner.resumes != 1 || uploads != 1 {
+		t.Fatalf("resumes = %d, uploads = %d; want one each", runner.resumes, uploads)
 	}
 }

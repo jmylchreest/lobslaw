@@ -28,7 +28,7 @@ flowchart TB
   end
 ```
 
-Hard cap at `MaxToolLoops` (default 16) prevents a model stuck in an infinite tool-call loop from burning the budget.
+Hard cap at `MaxToolLoops` (default 16) prevents a model stuck in an infinite tool-call loop from burning the budget. The limit applies to the whole turn across approvals; resuming finishes the pending batch and uses only the remaining rounds.
 
 Fresh and resumed tool calls drain generation costs before confirmation or error
 handling. Existing budget checks request confirmation on exceedance before the

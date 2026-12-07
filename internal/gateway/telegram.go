@@ -799,7 +799,7 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 	}
 	// After the text: a file the turn produced is context for the
 	// reply, not a replacement for it.
-	h.SendAttachments(turnCtx, msg.Chat.ID, resp.Attachments, h.cfg.ArtifactOpener)
+	h.SendAttachments(ctx, msg.Chat.ID, resp.Attachments, h.cfg.ArtifactOpener)
 }
 
 // sendNoticedReply sends a reply carrying the review-queue nudge, with a

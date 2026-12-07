@@ -1093,7 +1093,16 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 		}
 	}
 
-	for loop := range a.cfg.MaxToolLoops {
+	// Approval finishes the current batch without renewing this turn's round allowance.
+	usedRounds := 0
+	if resuming {
+		for i := len(messages) - 1; i >= 0 && messages[i].Role != "user"; i-- {
+			if messages[i].Role == "assistant" && len(messages[i].ToolCalls) > 0 {
+				usedRounds++
+			}
+		}
+	}
+	for loop := usedRounds; loop < a.cfg.MaxToolLoops; loop++ {
 		if err := turnAbandoned(ctx); err != nil {
 			return resp, err
 		}
