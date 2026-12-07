@@ -195,7 +195,7 @@ require = ["landlock", "seccomp", "no_new_privs"]
 
 Off by default, because best-effort is the right default for a personal
 single-node install. When set, degrading to less becomes a refusal, node-wide.
-Names: `landlock`, `seccomp`, `no_new_privs`, `netns`, `user_namespaces`. An
+Names: `landlock`, `landlock_scopes` (ABI 6, Linux 6.12), `seccomp`, `no_new_privs`, `netns`, `user_namespaces`. An
 unknown name fails config load, since a misspelt requirement would otherwise
 require nothing.
 
@@ -344,8 +344,8 @@ What this does not give you:
 From Landlock ABI 6 (kernel 6.12) the helper's Landlock domain also handles two
 scopes: **signals** and **abstract unix sockets**. A tool can signal only
 processes in its own domain, and connect only to abstract sockets created in it.
-Without this, a stdio MCP server running in the host namespaces (see below) could
-signal lobslaw and every other process of the same user.
+Without this, a stdio MCP server that had to fall back to the host namespaces
+(see below) could signal lobslaw and every other process of the same user.
 
 - The scopes join the filesystem ruleset rather than stack as a second domain,
   because every Landlock domain denies cross-directory links and renames unless a
@@ -357,6 +357,11 @@ signal lobslaw and every other process of the same user.
   job, unchanged.
 - Below ABI 6 the scopes are skipped and `landlock_scoped` is false in the report.
   The skip was exercised with an ABI-cap test hook, not on a real older kernel.
+- The scopes are a reported mechanism, `landlock_scopes`. A policy requests them
+  whenever it sets NoNewPrivs, and the report applies them when `landlock_scoped`
+  is true, so a kernel below ABI 6 gives every such tool `missing:landlock_scopes`
+  in its report, the once-per-tool degraded WARN, and a boot WARN. It is a
+  `[sandbox] require` name, and the boot check refuses a host below ABI 6 for it.
 
 Behaviour that changes for tools on a kernel with ABI 6:
 
@@ -388,15 +393,23 @@ the loader's `spawnStdio` path. The policy comes from `sandbox.SubprocessPolicy`
 | Host runtime | read and execute only: `~/.bun/bin` (bunx, bun). The command's own directory is read and execute as above, so the host's `uv`, `node` and `npx` are never writable either |
 | NoNewPrivs, seccomp | on, with the default deny-list |
 | Capabilities | dropped, when the helper can |
-| Namespaces | **none** for a server without `network_isolation` |
+| Namespaces | user, PID, IPC and UTS, wherever the host allows user namespaces; the node's own only where it refuses them (below) |
 | Environment | `PATH`, `HOME`, the server's own `env` and `secret_env`, and the proxy variables. Never the rest of the node's environment |
 
-Namespaces are not requested for a non-isolated server (`HostNamespaces`)
-because user namespaces fail on hosts that block them (Ubuntu 24.04's AppArmor
-default, Docker's default seccomp), and the filesystem and syscall layers do
-not need them. The consequence is that such a server shares lobslaw's PID and
-IPC namespaces; the [Landlock scopes](#landlock-scopes) are what stop it
-signalling lobslaw, and they exist only on a kernel at ABI 6 or later.
+User, PID and IPC namespaces are what keep a server from signalling lobslaw and
+every other process of its user on a kernel below Landlock ABI 6, which has no
+[signal scope](#landlock-scopes): its own PID namespace does not contain them.
+Some hosts block user namespaces (Ubuntu 24.04's AppArmor default, Docker's
+default seccomp, the Debian sysctl), so the spawn is retried without them
+(`SubprocessPolicy.HostNamespaces`) when it fails with EPERM or EACCES, or when
+`Probe()` already says they are off. That fallback is logged once per server at
+WARN, and applies to the `install` step too. A server in the node's namespaces
+is protected from signalling only by the scopes, so on such a host below ABI 6
+nothing is. `[sandbox] require = ["user_namespaces"]` refuses the fallback
+instead: the retried policy does not ask for them, so `Apply` refuses it. A
+`network_isolation` server always has its namespaces and never falls back. Any
+other start failure, ENOSPC from an exhausted `max_user_namespaces` included, is
+the server's failure and is not retried.
 
 **`network_isolation = true`** (per server, `[mcp.servers.<name>]` or the
 manifest) adds user, PID, IPC, UTS and network namespaces, nftables and the

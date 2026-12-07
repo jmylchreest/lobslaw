@@ -32,6 +32,9 @@ type Loader struct {
 	proxyURL       func(role string, isolated bool) string
 	operatorPolicy func(server string) *sandbox.Policy
 	cacheDir       string
+	// userNamespaces says whether to try namespaces before falling back to
+	// the host's; tests about the loader stand in for it.
+	userNamespaces func() bool
 	// apply is sandbox.Apply; tests about the loader stand in for it.
 	apply       func(*exec.Cmd, *sandbox.Policy) (*sandbox.Confinement, error)
 	egressFor   func(server string) egress.Client
@@ -108,6 +111,7 @@ func NewLoader(cfg LoaderConfig) *Loader {
 		proxyURL:       cfg.ProxyURL,
 		operatorPolicy: cfg.OperatorPolicy,
 		cacheDir:       cfg.CacheDir,
+		userNamespaces: userNamespacesUsable,
 		apply:          sandbox.Apply,
 		egressFor:      egressFor,
 		allowRemote:    cfg.AllowRemote,
@@ -469,34 +473,44 @@ func (l *Loader) runInstall(ctx context.Context, name string, cfg ServerConfig, 
 	// that ran from it would hand the server a way out. Registry access is
 	// the proxy's, as before: only network isolation is dropped, because
 	// the registry is not among the hosts the server itself may reach.
-	cmd := exec.CommandContext(installCtx, install[0], install[1:]...)
 	cache, err := l.serverCache(name, cfg.Command, install[0])
 	if err != nil {
 		return fmt.Errorf("mcp: server %q install: %w", name, err)
 	}
 	unisolated := cfg
 	unisolated.NetworkIsolation = false
-	policy, envNames, err := l.serverPolicy(name, unisolated, cache, cmd.Path)
-	if err != nil {
-		return fmt.Errorf("mcp: server %q install policy: %w", name, err)
-	}
-	cmd.Env = l.serverEnv(name, envNames, env, cache, false)
-	conf, err := l.confine(cmd, name, unisolated, policy)
-	if err != nil {
-		return fmt.Errorf("mcp: server %q install: %w", name, err)
-	}
 	l.log.Info("mcp: install starting", "server", name, "command", install)
-	out, err := cmd.CombinedOutput()
-	// On every path: reading it also releases the report pipe.
-	rep := conf.Report()
-	if err := rep.Err(); err != nil {
-		return fmt.Errorf("mcp: server %q install sandbox: %w", name, err)
-	}
-	if rep.Error != "" {
-		return fmt.Errorf("mcp: server %q install sandbox: %s", name, rep.Error)
-	}
+	err = l.inNamespaces(name, unisolated, func(hostNS bool) error {
+		cmd := exec.CommandContext(installCtx, install[0], install[1:]...)
+		policy, envNames, err := l.serverPolicy(name, unisolated, cache, hostNS, cmd.Path)
+		if err != nil {
+			return fmt.Errorf("mcp: server %q install policy: %w", name, err)
+		}
+		cmd.Env = l.serverEnv(name, envNames, env, cache, false)
+		conf, err := l.confine(cmd, name, unisolated, policy)
+		if err != nil {
+			return fmt.Errorf("mcp: server %q install: %w", name, err)
+		}
+		out, err := cmd.CombinedOutput()
+		// On every path: reading it also releases the report pipe.
+		rep := conf.Report()
+		// Never ran, so its report is empty and would hide the cause.
+		if _, exited := errors.AsType[*exec.ExitError](err); err != nil && !exited {
+			return fmt.Errorf("mcp: server %q install: %w", name, err)
+		}
+		if err := rep.Err(); err != nil {
+			return fmt.Errorf("mcp: server %q install sandbox: %w", name, err)
+		}
+		if rep.Error != "" {
+			return fmt.Errorf("mcp: server %q install sandbox: %s", name, rep.Error)
+		}
+		if err != nil {
+			return fmt.Errorf("mcp: server %q install %v failed: %w (output: %s)", name, install, err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	})
 	if err != nil {
-		return fmt.Errorf("mcp: server %q install %v failed: %w (output: %s)", name, install, err, strings.TrimSpace(string(out)))
+		return err
 	}
 	l.log.Info("mcp: install complete", "server", name)
 	return nil

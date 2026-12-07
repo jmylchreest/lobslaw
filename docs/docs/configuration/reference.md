@@ -806,9 +806,13 @@ is read when the server starts. It sees `PATH`, `HOME` and its own
 starts unconfined with a warning, and one asking for `network_isolation`
 fails to start.
 
-Without `network_isolation` the server shares the node's namespaces and can
-connect to any host directly; on a kernel with Landlock ABI 6 (6.12 or later)
-it still cannot signal other processes or reach a host abstract unix socket.
+Without `network_isolation` the server can connect to any host directly. It
+runs in its own user, PID and IPC namespaces, so it cannot see or signal the
+node's processes. A host that refuses user namespaces gets the node's own
+instead, with one warning per server; there the server can signal lobslaw and
+every process of its user unless the kernel has Landlock ABI 6 (6.12 or later),
+which also keeps it off host abstract unix sockets. Naming `user_namespaces` in
+`[sandbox] require` refuses that fallback.
 `mcp_list` shows what applied to each stdio server as `confinement` (for
 example `no_new_privs landlock:v5/9 caps_dropped seccomp:31`), and a
 `network_acl` of `enforced` or `advisory`.
@@ -871,7 +875,7 @@ require     = ["landlock", "seccomp", "no_new_privs"]
 Both keys are optional. The sandbox itself is described by policy.d files.
 
 - `policy_dirs` replaces the default policy.d chain (user-global, then config-dir, then cwd). Later directories win when two define the same tool.
-- `require` lists mechanisms every sandboxed subprocess must actually get: `landlock`, `seccomp`, `no_new_privs`, `netns` and `user_namespaces`. A tool whose policy doesn't ask for one, or whose kernel can't apply it, is refused with an error naming the mechanism instead of running with less, and the target never starts. A tool with no policy at all is refused too. The node won't start on a host that lacks a listed mechanism. An unknown name fails config load. Environment form: `LOBSLAW__SANDBOX__REQUIRE=landlock,seccomp`.
+- `require` lists mechanisms every sandboxed subprocess must actually get: `landlock`, `landlock_scopes` (Landlock ABI 6, Linux 6.12), `seccomp`, `no_new_privs`, `netns` and `user_namespaces`. A tool whose policy doesn't ask for one, or whose kernel can't apply it, is refused with an error naming the mechanism instead of running with less, and the target never starts. A tool with no policy at all is refused too. The node won't start on a host that lacks a listed mechanism. An unknown name fails config load. Environment form: `LOBSLAW__SANDBOX__REQUIRE=landlock,seccomp`.
 
 Without `require`, a host that lacks a mechanism logs a warning at boot, and a tool that ran with less than its policy asked for logs one warning per tool and mechanism. `lobslaw trace <turn>` shows what applied to each call. On a kernel with Landlock ABI 6 (6.12 or later) sandboxed tools can also signal only their own processes and connect only to their own abstract unix sockets, so `shell_command` cannot signal a process an earlier call started and a tool cannot reach X11's or some D-Bus setups' abstract sockets.
 

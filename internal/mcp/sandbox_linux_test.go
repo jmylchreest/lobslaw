@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -177,6 +179,48 @@ func startNamed(t *testing.T, l *Loader, name string, cfg ServerConfig) (string,
 		t.Fatal(err)
 	}
 	return string(res.Stdout), true
+}
+
+// M3: below Landlock ABI 6 a server in the node's own PID namespace could
+// signal the node and every process of its user. Its own PID namespace
+// hides them. The test needs the signal scope off: a kernel below ABI 6,
+// or a build with -tags sandboxtesthooks, which this caps to ABI 5.
+func TestStdioServerCannotSignalProcessesOfItsUser(t *testing.T) {
+	requireKernelSandbox(t)
+	outsider := exec.Command("sleep", "120")
+	if err := outsider.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { _ = outsider.Wait(); close(exited) }()
+	t.Cleanup(func() { _ = outsider.Process.Kill(); <-exited })
+
+	pid := strconv.Itoa(outsider.Process.Pid)
+	cfg := fixtureServer(`kill -TERM ` + pid + ` 2>/dev/null && echo node=signalled || echo node=denied`)
+	cfg.Env = map[string]string{"LOBSLAW_TEST_LANDLOCK_ABI": "5"}
+	l, logs := loggingLoader(t, LoaderConfig{})
+	out, res := runFixture(t, l, cfg)
+	rep := res.Confinement
+	if rep.LandlockScoped {
+		t.Skip("the signal scope is on, so it would deny this alone; run with -tags sandboxtesthooks")
+	}
+	if out != "node=denied" {
+		t.Errorf("SECURITY: the server signalled a process of the node's user: %q", out)
+	}
+	select {
+	case <-exited:
+		t.Error("SECURITY: the process outside the sandbox was killed")
+	default:
+	}
+	if !slices.Contains(rep.Missing, sandbox.MechLandlockScopes) || !strings.Contains(rep.String(), "missing:landlock_scopes") {
+		t.Errorf("the missing scopes are not reported: %+v", rep)
+	}
+	if !strings.Contains(logs.String(), "mechanism=landlock_scopes") {
+		t.Errorf("no degraded WARN for the scopes:\n%s", logs)
+	}
+	if strings.Contains(logs.String(), "own user, PID and IPC") {
+		t.Errorf("the server ran in the host's namespaces on a host that allows them:\n%s", logs)
+	}
 }
 
 // H1: a server could plant a binary in a launcher cache that every
