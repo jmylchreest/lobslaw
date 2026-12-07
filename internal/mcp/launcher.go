@@ -216,20 +216,43 @@ func npmRegistryName(name string) bool {
 	return !strings.Contains(name, "/")
 }
 
-// exactSemver accepts MAJOR.MINOR.PATCH with optional prerelease and build; npm reads anything shorter as a range.
+// exactSemver reports whether v is one SemVer 2.0.0 version, after the "="
+// or "v" npm also accepts; npm reads anything else, shorter forms
+// included, as a range.
 func exactSemver(v string) bool {
 	v = strings.TrimPrefix(strings.TrimPrefix(v, "="), "v")
-	v, _, _ = strings.Cut(v, "+")
+	v, build, hasBuild := strings.Cut(v, "+")
 	core, pre, hasPre := strings.Cut(v, "-")
-	if (hasPre && pre == "") || strings.Count(core, ".") != 2 {
-		return false
-	}
-	for part := range strings.SplitSeq(core, ".") {
-		if part == "" || strings.ContainsFunc(part, func(r rune) bool { return r < '0' || r > '9' }) {
+	parts := strings.Split(core, ".")
+	return len(parts) == 3 && !slices.ContainsFunc(parts, func(p string) bool { return !semverNumber(p) }) &&
+		(!hasPre || semverIdentifiers(pre, true)) &&
+		(!hasBuild || semverIdentifiers(build, false))
+}
+
+// semverIdentifiers checks dot-separated prerelease or build identifiers:
+// non-empty, [0-9A-Za-z-] only, and in a prerelease no leading zero on a
+// number.
+func semverIdentifiers(s string, prerelease bool) bool {
+	for id := range strings.SplitSeq(s, ".") {
+		if id == "" || strings.ContainsFunc(id, func(r rune) bool {
+			return !(r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '-')
+		}) {
+			return false
+		}
+		if prerelease && allDigits(id) && !semverNumber(id) {
 			return false
 		}
 	}
 	return true
+}
+
+// semverNumber is a numeric identifier: digits with no leading zero.
+func semverNumber(s string) bool {
+	return allDigits(s) && (s == "0" || s[0] != '0')
+}
+
+func allDigits(s string) bool {
+	return s != "" && !strings.ContainsFunc(s, func(r rune) bool { return r < '0' || r > '9' })
 }
 
 // parseUVSpec treats "==" or "===" without a wildcard, or uvx's "pkg@<version>" other than latest, as exact.
