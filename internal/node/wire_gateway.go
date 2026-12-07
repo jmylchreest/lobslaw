@@ -530,6 +530,7 @@ func (n *Node) registerMCPToolsWithCompute() {
 	if n.builtinsRegistry != nil && n.toolRegistry != nil && n.executor != nil {
 		registry := mcpRuntime{Loader: n.mcpLoader, n: n}
 		n.executor.RegisterOperationGate(tools.MCPAddTool, tools.MCPAddGate(registry))
+		n.executor.RegisterOperationGate(tools.MCPApproveTool, tools.MCPApproveGate(registry))
 		if err := tools.RegisterMCPManagementBuiltins(n.builtinsRegistry, tools.MCPManagementConfig{
 			Registry: registry,
 		}); err != nil {
