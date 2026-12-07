@@ -439,7 +439,10 @@ neither proxy nor `env`.
 server's own policy, cache directory and cleaned environment, so it is confined
 exactly as the server is. Only `network_isolation` is dropped for it: it fetches
 from a package registry, which is not among the hosts the server itself may
-reach, and it still goes through the same egress proxy role as before. A server
+reach, and it still goes through the same egress proxy role as before. On a
+node whose `[sandbox] require` lists `netns`, an isolated server's install
+keeps its isolation instead, so the requirement holds and the registry's host
+must be in the server's `networks`. A server
 can write its cache, so an install step that ran outside a sandbox would run
 code the server chose. The consequence is that an install that writes outside
 the server's cache needs a grant in `policy.d/mcp/<name>.toml`, and a
