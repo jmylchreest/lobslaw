@@ -1,0 +1,227 @@
+//go:build linux
+
+package sandbox
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/landlock-lsm/go-landlock/landlock"
+	"golang.org/x/sys/unix"
+
+	"github.com/jmylchreest/lobslaw/internal/egress"
+)
+
+// relayStartTimeout bounds how long the helper waits for the relay to
+// confine itself and listen; a relay that never answers fails the tool.
+const relayStartTimeout = 5 * time.Second
+
+// proxyEnvKeys are read in this order for the egress socket URL.
+var proxyEnvKeys = []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"}
+
+// loopbackUp raises lo in the new network namespace, which starts down,
+// so the relay and the target can meet on 127.0.0.1.
+func loopbackUp() error {
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return fmt.Errorf("socket: %w", err)
+	}
+	defer func() { _ = unix.Close(fd) }()
+	ifr, err := unix.NewIfreq("lo")
+	if err != nil {
+		return err
+	}
+	if err := unix.IoctlIfreq(fd, unix.SIOCGIFFLAGS, ifr); err != nil {
+		return fmt.Errorf("read lo flags: %w", err)
+	}
+	ifr.SetUint16(ifr.Uint16() | unix.IFF_UP)
+	if err := unix.IoctlIfreq(fd, unix.SIOCSIFFLAGS, ifr); err != nil {
+		return fmt.Errorf("raise lo: %w", err)
+	}
+	return nil
+}
+
+// egressSocketProxy finds the unix:// proxy URL the parent issued, as
+// SubprocessUDSProxyURL writes it.
+func egressSocketProxy(env []string) (*url.URL, bool) {
+	for _, key := range proxyEnvKeys {
+		for _, kv := range slices.Backward(env) {
+			k, v, ok := strings.Cut(kv, "=")
+			if !ok || k != key {
+				continue
+			}
+			u, err := url.Parse(v)
+			if err != nil || u.Scheme != "unix" || !filepath.IsAbs(u.Path) {
+				break
+			}
+			return u, true
+		}
+	}
+	return nil, false
+}
+
+// startRelay starts the relay when env routes through the egress socket
+// and returns env pointed at it. The target keeps its own role
+// credentials: they authenticate that role and no other.
+func startRelay(env []string) ([]string, bool, error) {
+	socket, ok := egressSocketProxy(env)
+	if !ok {
+		return env, false, nil
+	}
+	q := socket.Query()
+	role, secret := q.Get("role"), q.Get("secret")
+	if role == "" || secret == "" {
+		return nil, false, errors.New("egress socket URL carries no role credentials")
+	}
+	port, err := spawnRelay(socket.Path)
+	if err != nil {
+		return nil, false, err
+	}
+	proxy := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), User: url.UserPassword(role, secret)}
+	return withProxyEnv(env, proxy.String()), true, nil
+}
+
+// withProxyEnv replaces every proxy variable in env with the relay's.
+func withProxyEnv(env []string, proxyURL string) []string {
+	set := append(egress.SubprocessProxyEnv(proxyURL), "NODE_USE_ENV_PROXY=1")
+	replaced := func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		return slices.ContainsFunc(set, func(s string) bool { return strings.HasPrefix(s, k+"=") })
+	}
+	return append(slices.DeleteFunc(slices.Clone(env), replaced), set...)
+}
+
+// spawnRelay execs `/proc/self/exe sandbox-relay <socket>` and waits for
+// the port it listens on. It runs before the helper's Landlock, which
+// would deny exec of this binary, and the relay confines itself.
+func spawnRelay(socket string) (int, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = r.Close() }()
+	cmd := &exec.Cmd{
+		Path:   "/proc/self/exe",
+		Args:   []string{"lobslaw", RelaySubcommand, socket},
+		Env:    []string{},
+		Stdout: w,
+		// Fires when this locked thread ends: as the target after execve, or on an install error.
+		SysProcAttr: &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL},
+	}
+	err = cmd.Start()
+	_ = w.Close()
+	if err != nil {
+		return 0, fmt.Errorf("start relay: %w", err)
+	}
+	if err := r.SetReadDeadline(time.Now().Add(relayStartTimeout)); err != nil {
+		return 0, err
+	}
+	line, err := bufio.NewReader(io.LimitReader(r, 256)).ReadString('\n')
+	if err != nil {
+		return 0, fmt.Errorf("relay did not report a port: %w", err)
+	}
+	line = strings.TrimSuffix(line, "\n")
+	if msg, ok := strings.CutPrefix(line, "error: "); ok {
+		return 0, fmt.Errorf("relay: %s", msg)
+	}
+	port, err := strconv.Atoi(line)
+	if err != nil || port < 1 || port > 65535 {
+		return 0, fmt.Errorf("relay reported %q, not a port", line)
+	}
+	return port, nil
+}
+
+// RunRelay is `lobslaw sandbox-relay <socket>`: it listens on loopback
+// inside the tool's network namespace and copies bytes to and from the
+// egress socket. It parses nothing; smokescreen checks the credentials.
+// The port, or "error: ...", goes to stdout as one line.
+func RunRelay(args []string) error {
+	ln, err := listenConfined(args)
+	if err != nil {
+		_, _ = fmt.Fprintf(os.Stdout, "error: %v\n", err)
+		return err
+	}
+	if _, err := fmt.Fprintf(os.Stdout, "%d\n", ln.Addr().(*net.TCPAddr).Port); err != nil {
+		return err
+	}
+	_ = os.Stdout.Close()
+	return serveRelay(ln, args[0])
+}
+
+// listenConfined binds the relay's port, then confines the relay so
+// nothing it does afterwards depends on the helper's policy.
+func listenConfined(args []string) (*net.TCPListener, error) {
+	if len(args) != 1 || !filepath.IsAbs(args[0]) {
+		return nil, errors.New("usage: sandbox-relay /absolute/egress.sock")
+	}
+	if !noNewPrivsSet() {
+		return nil, errors.New("relay started without NoNewPrivs")
+	}
+	// Bound before Landlock, so the relay needs no TCP rights at all.
+	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		return nil, fmt.Errorf("listen: %w", err)
+	}
+	// Every thread, not one: the relay keeps running. ENOTSUP means a cgo
+	// build, whose libpsx misreads /proc inside a PID namespace.
+	if err := dropCapabilities(syscall.AllThreadsSyscall6); err != nil {
+		if errors.Is(err, syscall.ENOTSUP) {
+			return nil, errors.New("the proxy relay needs a CGO_ENABLED=0 build, as released")
+		}
+		return nil, fmt.Errorf("drop capabilities: %w", err)
+	}
+	// No rules: every filesystem right and TCP bind and connect denied.
+	// Connecting to a pathname socket is not a Landlock filesystem right.
+	if err := landlock.V8.BestEffort().Restrict(); err != nil {
+		return nil, fmt.Errorf("landlock: %w", err)
+	}
+	if _, err := installSeccomp(&Policy{Seccomp: DefaultSeccompPolicy}); err != nil {
+		return nil, fmt.Errorf("seccomp: %w", err)
+	}
+	return ln, nil
+}
+
+func serveRelay(ln *net.TCPListener, socket string) error {
+	addr := &net.UnixAddr{Name: socket, Net: "unix"}
+	for {
+		c, err := ln.AcceptTCP()
+		if err != nil {
+			return fmt.Errorf("accept: %w", err)
+		}
+		go relayConn(c, addr)
+	}
+}
+
+// relayConn copies one connection in both directions, passing each
+// half-close on so a client's request body ends where it should.
+func relayConn(c *net.TCPConn, addr *net.UnixAddr) {
+	defer func() { _ = c.Close() }()
+	u, err := net.DialUnix("unix", nil, addr)
+	if err != nil {
+		return
+	}
+	defer func() { _ = u.Close() }()
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		_, _ = io.Copy(u, c)
+		_ = u.CloseWrite()
+	})
+	wg.Go(func() {
+		_, _ = io.Copy(c, u)
+		_ = c.CloseWrite()
+	})
+	wg.Wait()
+}

@@ -225,11 +225,11 @@ func applyLogFilters(cfgFilters []config.LogFilterConfig, logger *slog.Logger) {
 
 func main() {
 	slog.SetDefault(logging.New(os.Stderr, slog.LevelInfo, logging.FormatAuto))
-	// Hidden reexec subcommand: when the parent agent spawns a sandboxed
-	// tool, it invokes /proc/self/exe with "sandbox-exec" as the first
-	// arg. Dispatched before config or node setup so the
-	// helper child stays small and deterministic.
-	if dispatchSandboxExec(os.Args[1:]) {
+	// Hidden reexec subcommands: when the parent agent spawns a sandboxed
+	// tool, it invokes /proc/self/exe with "sandbox-exec" (and the helper
+	// in turn "sandbox-relay") as the first arg. Dispatched before config
+	// or node setup so the helper children stay small and deterministic.
+	if dispatchSandboxHelper(os.Args[1:]) {
 		return
 	}
 

@@ -1,0 +1,155 @@
+//go:build linux
+
+package sandbox
+
+import (
+	"bytes"
+	"io"
+	"net"
+	"path/filepath"
+	"runtime/pprof"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestEgressSocketProxyFindsTheIssuedURL(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		env  []string
+		want string
+	}{
+		"https first":   {[]string{"HTTP_PROXY=unix:///b.sock?role=r", "HTTPS_PROXY=unix:///a.sock?role=r"}, "/a.sock"},
+		"lower case":    {[]string{"https_proxy=unix:///a.sock?role=r"}, "/a.sock"},
+		"tcp proxy":     {[]string{"HTTPS_PROXY=http://127.0.0.1:1"}, ""},
+		"relative path": {[]string{"HTTPS_PROXY=unix://a.sock"}, ""},
+		"none":          {[]string{"PATH=/bin"}, ""},
+	}
+	for name, tc := range cases {
+		got := ""
+		if u, ok := egressSocketProxy(tc.env); ok {
+			got = u.Path
+		}
+		if got != tc.want {
+			t.Errorf("%s: socket = %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// Every proxy variable points at the relay, whatever case the parent
+// used, and nothing else in the environment changes.
+func TestWithProxyEnvReplacesEveryProxyVariable(t *testing.T) {
+	t.Parallel()
+	env := []string{"PATH=/bin", "HTTPS_PROXY=unix:///s", "http_proxy=unix:///s", "NO_PROXY=example.com", "NODE_USE_ENV_PROXY=0", "HOME=/tmp"}
+	got := withProxyEnv(env, "http://r:s@127.0.0.1:9")
+	want := []string{
+		"PATH=/bin", "HOME=/tmp",
+		"HTTPS_PROXY=http://r:s@127.0.0.1:9", "https_proxy=http://r:s@127.0.0.1:9",
+		"HTTP_PROXY=http://r:s@127.0.0.1:9", "http_proxy=http://r:s@127.0.0.1:9",
+		"NO_PROXY=", "no_proxy=", "NODE_USE_ENV_PROXY=1",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("env =\n%q\nwant\n%q", got, want)
+	}
+	if env[1] != "HTTPS_PROXY=unix:///s" {
+		t.Error("the caller's slice was modified")
+	}
+}
+
+// unixEcho serves a socket that echoes until the client half-closes.
+func unixEcho(t testing.TB) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "echo.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = c.Close() }()
+				_, _ = io.Copy(c, c)
+			}()
+		}
+	}()
+	return path
+}
+
+// startTestRelay serves the relay loop unconfined, so the test process
+// keeps its own rights.
+func startTestRelay(t testing.TB, socket string) (string, func()) {
+	t.Helper()
+	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		_ = serveRelay(ln, socket)
+	}()
+	return ln.Addr().String(), func() { _ = ln.Close(); <-stopped }
+}
+
+func roundTrip(t testing.TB, addr string, payload []byte) []byte {
+	t.Helper()
+	c, err := net.Dial("tcp4", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	if _, err := c.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	// The half-close has to cross the relay, or the echo never ends.
+	if err := c.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestRelayCopiesBothWaysAndPassesHalfClose(t *testing.T) {
+	addr, stop := startTestRelay(t, unixEcho(t))
+	payload := bytes.Repeat([]byte("relay "), 1<<14)
+	for range 4 {
+		if got := roundTrip(t, addr, payload); !bytes.Equal(got, payload) {
+			t.Fatalf("echo through the relay returned %d bytes, want %d", len(got), len(payload))
+		}
+	}
+	stop()
+	var leaks bytes.Buffer
+	if err := pprof.Lookup("goroutineleak").WriteTo(&leaks, 1); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(leaks.String(), "relayConn") {
+		t.Errorf("relay goroutines leaked:\n%s", leaks.String())
+	}
+}
+
+func TestRunRelayRefusesARelativeSocket(t *testing.T) {
+	t.Parallel()
+	if _, err := listenConfined([]string{"egress.sock"}); err == nil {
+		t.Error("a relative socket path was accepted")
+	}
+}
+
+// Per-connection cost of the relay: accept, dial the socket, copy a
+// small request and reply both ways.
+func BenchmarkRelayConnection(b *testing.B) {
+	addr, stop := startTestRelay(b, unixEcho(b))
+	defer stop()
+	payload := []byte("CONNECT example.com:443 HTTP/1.1\r\n\r\n")
+	b.ReportAllocs()
+	for b.Loop() {
+		roundTrip(b, addr, payload)
+	}
+}

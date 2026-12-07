@@ -5,7 +5,6 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"testing"
 
@@ -15,22 +14,7 @@ import (
 // The production binary dispatches this before starting the node. Give the
 // test binary the same child-only entry point so Apply can reexec it.
 func init() {
-	if len(os.Args) < 4 || os.Args[1] != sandbox.HelperSubcommand || os.Args[2] != "--" {
-		return
-	}
-	p, err := sandbox.DecodePolicy(os.Getenv(sandbox.PolicyEnvVar))
-	if err == nil {
-		err = os.Unsetenv(sandbox.PolicyEnvVar)
-	}
-	var report *os.File
-	if err == nil {
-		report, err = sandbox.ReportFile()
-	}
-	if err == nil {
-		err = sandbox.InstallAndExec(p, report, os.Args[3], os.Args[3:], os.Environ())
-	}
-	_, _ = fmt.Fprintln(os.Stderr, err)
-	os.Exit(1)
+	sandbox.RunHelper(os.Args[1:], nil)
 }
 
 func TestShellOperatorPolicyExecutesConfined(t *testing.T) {

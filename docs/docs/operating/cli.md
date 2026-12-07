@@ -72,6 +72,7 @@ lobslaw session            # read conversation transcripts
   session show <id>        # full transcript
   session search <text>    # substring search across transcripts
 lobslaw sandbox-exec       # hidden — used by the sandbox reexec helper
+lobslaw sandbox-relay      # hidden — proxy relay inside an isolated tool's network namespace
 ```
 
 ## Global flags

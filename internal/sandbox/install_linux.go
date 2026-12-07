@@ -26,10 +26,12 @@ import (
 // installs that Go's stdlib doesn't expose via SysProcAttr:
 //
 //  1. PR_SET_NO_NEW_PRIVS (prereq for Landlock; blocks setuid)
-//  2. Landlock filesystem restriction (see Phase 4.5.5b)
-//  3. nftables egress rules, when the policy filters the network
-//  4. Dropping every capability (caps_linux.go)
-//  5. Seccomp BPF syscall filter (see Phase 4.5.5c)
+//  2. In a network namespace: lo up, and the proxy relay when env
+//     routes through the egress socket (relay_linux.go)
+//  3. Landlock filesystem restriction (see Phase 4.5.5b)
+//  4. nftables egress rules, when the policy filters the network
+//  5. Dropping every capability (caps_linux.go)
+//  6. Seccomp BPF syscall filter (see Phase 4.5.5c)
 //
 // Then it calls execve(path, argv, env). On success this function
 // does not return — the target binary takes over the process.
@@ -60,7 +62,7 @@ func InstallAndExec(p *Policy, report *os.File, path string, argv, env []string)
 	// that thread through exec, and never return it to the pool on failure.
 	runtime.LockOSThread()
 
-	rep, err := install(p)
+	rep, env, err := install(p, env)
 	if m := rep.unapplied(p.Require); err == nil && m != "" {
 		rep.Refused = m
 		err = &RefusedError{Mechanism: m}
@@ -84,10 +86,11 @@ func InstallAndExec(p *Policy, report *os.File, path string, argv, env []string)
 	return syscall.Exec(path, argv, env)
 }
 
-// install applies each layer in InstallAndExec's order and records what
-// took effect. Netfilter and the capability drop sit between Landlock
-// and seccomp, so their calls are not filtered.
-func install(p *Policy) (rep EnforcementReport, err error) {
+// install applies each layer in InstallAndExec's order, records what
+// took effect, and returns the target's environment. Netfilter and the
+// capability drop sit between Landlock and seccomp, so their calls are
+// not filtered.
+func install(p *Policy, env []string) (rep EnforcementReport, _ []string, err error) {
 	rep = EnforcementReport{Sandboxed: true, NetNS: p.Namespaces.Network}
 	if p.CPUQuota > 0 || p.MemoryLimitMB > 0 {
 		rep.CgroupLimits = CgroupRequestedNotApplied
@@ -98,25 +101,34 @@ func install(p *Policy) (rep EnforcementReport, err error) {
 
 	if p.NoNewPrivs {
 		if err := setNoNewPrivs(); err != nil {
-			return rep, fmt.Errorf("set PR_SET_NO_NEW_PRIVS: %w", err)
+			return rep, nil, fmt.Errorf("set PR_SET_NO_NEW_PRIVS: %w", err)
+		}
+	}
+	if p.Namespaces.Network {
+		if err := loopbackUp(); err != nil {
+			return rep, nil, fmt.Errorf("bring up loopback: %w", err)
+		}
+		// Before Landlock, which would deny exec of this binary.
+		if env, rep.Relay, err = startRelay(env); err != nil {
+			return rep, nil, fmt.Errorf("start proxy relay: %w", err)
 		}
 	}
 	if rep.LandlockABI, rep.LandlockRules, err = installLandlock(p); err != nil {
-		return rep, fmt.Errorf("install landlock: %w", err)
+		return rep, nil, fmt.Errorf("install landlock: %w", err)
 	}
 	if err := installNetfilter(p); err != nil {
-		return rep, fmt.Errorf("install netfilter: %w", err)
+		return rep, nil, fmt.Errorf("install netfilter: %w", err)
 	}
 	rep.NetFilter = p.NetworkFilter
 	// After nft, which needs CAP_NET_ADMIN; before seccomp, so no deny-list can block it.
-	if err := dropCapabilities(); err != nil {
-		return rep, fmt.Errorf("drop capabilities: %w", err)
+	if err := dropCapabilities(unix.Syscall6); err != nil {
+		return rep, nil, fmt.Errorf("drop capabilities: %w", err)
 	}
 	rep.CapsDropped = capsCleared()
 	if rep.SeccompRules, err = installSeccomp(p); err != nil {
-		return rep, fmt.Errorf("install seccomp: %w", err)
+		return rep, nil, fmt.Errorf("install seccomp: %w", err)
 	}
-	return rep, nil
+	return rep, env, nil
 }
 
 // noNewPrivsSet asks the kernel for the calling thread's flag.

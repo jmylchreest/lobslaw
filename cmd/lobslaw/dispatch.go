@@ -151,9 +151,10 @@ func topLevelDispatchers() []topLevelCommand {
 		{name: "context", dispatch: dispatchContext},
 		{name: "doctor", dispatch: dispatchDoctor},
 		{name: "embed-eval", dispatch: dispatchEmbedEval},
-		// Documented despite being a reexec helper nobody types: it
-		// shows up in process lists, and a line explaining why beats
+		// Documented despite being reexec helpers nobody types: they
+		// show up in process lists, and a line explaining why beats
 		// somebody discovering an undocumented subcommand.
-		{name: "sandbox-exec", dispatch: dispatchSandboxExec},
+		{name: "sandbox-exec", dispatch: dispatchSandboxHelper},
+		{name: "sandbox-relay", dispatch: dispatchSandboxHelper},
 	}
 }

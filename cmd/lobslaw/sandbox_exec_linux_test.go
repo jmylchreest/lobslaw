@@ -23,6 +23,8 @@ func buildHelperBinary(t testing.TB, tags ...string) string {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "lobslaw")
 	cmd := exec.Command("go", "build", "-tags="+strings.Join(tags, ","), "-o", bin, ".")
+	// Built as released: the relay's all-thread syscalls need cgo off.
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	cmd.Stderr = os.Stderr
 	cmd.Stdout = os.Stderr
 	if err := cmd.Run(); err != nil {
