@@ -36,16 +36,16 @@ func TestMissingSandboxMechanisms(t *testing.T) {
 		policies []*sandbox.Policy
 		want     []string
 	}{
-		{"host supports everything", fullHost, []*sandbox.Policy{skillPolicyShape, shellPolicyShape}, nil},
+		{"host supports everything", fullHost, []*sandbox.Policy{subprocessPolicyShape, shellPolicyShape}, nil},
 		{"no policies", sandbox.CapabilityReport{}, nil, nil},
 		{"non-linux stub with skills", sandbox.CapabilityReport{OS: "non-linux", SandboxMode: "none"},
-			[]*sandbox.Policy{skillPolicyShape}, []string{"landlock", "seccomp", "user_namespaces", "no_new_privs"}},
+			[]*sandbox.Policy{subprocessPolicyShape}, []string{"landlock", "seccomp", "user_namespaces", "no_new_privs"}},
 		{"landlock missing, shell uses it", noLandlock, []*sandbox.Policy{shellPolicyShape}, []string{"landlock"}},
 		{"landlock missing, no policy uses paths", noLandlock, []*sandbox.Policy{seccompOnly, namespacesOnly}, nil},
 		{"seccomp missing, normalised into a paths-only policy", noSeccomp, []*sandbox.Policy{pathsOnly}, []string{"seccomp"}},
 		{"seccomp missing, namespaces alone do not normalise into it", noSeccomp, []*sandbox.Policy{namespacesOnly}, nil},
 		{"user namespaces missing, shell does not use them", noUserNS, []*sandbox.Policy{shellPolicyShape}, nil},
-		{"user namespaces missing, skills use them", noUserNS, []*sandbox.Policy{shellPolicyShape, skillPolicyShape}, []string{"user_namespaces"}},
+		{"user namespaces missing, skills use them", noUserNS, []*sandbox.Policy{shellPolicyShape, subprocessPolicyShape}, []string{"user_namespaces"}},
 		{"bare host, operator policies only", sandbox.CapabilityReport{}, []*sandbox.Policy{namespacesOnly, pathsOnly},
 			[]string{"landlock", "seccomp", "user_namespaces", "no_new_privs"}},
 	}

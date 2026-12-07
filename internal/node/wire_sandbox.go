@@ -22,16 +22,12 @@ var sandboxMechanisms = []struct {
 	{sandbox.MechNetNS, func(r sandbox.CapabilityReport) bool { return r.NetNamespacesSupported }},
 }
 
-// The mechanisms skills.buildPolicy and tools.buildShellPolicy always
-// request. Their mounts are resolved per call, so one placeholder
+// The mechanisms skills, stdio MCP servers and tools.buildShellPolicy
+// always request. Their mounts are resolved per call, so a placeholder
 // stands in for them.
 var (
-	skillPolicyShape = &sandbox.Policy{
-		Namespaces: sandbox.NamespaceSet{User: true, PID: true, IPC: true, UTS: true},
-		NoNewPrivs: true,
-		Mounts:     []sandbox.PolicyMount{{Path: "/tmp", Read: true, Write: true}},
-	}
-	shellPolicyShape = &sandbox.Policy{
+	subprocessPolicyShape = sandbox.SubprocessPolicy{}.Build()
+	shellPolicyShape      = &sandbox.Policy{
 		NoNewPrivs: true,
 		Mounts:     []sandbox.PolicyMount{{Path: "/tmp", Read: true, Write: true}},
 	}
@@ -79,7 +75,12 @@ func (n *Node) applySandboxRequire(r sandbox.CapabilityReport) error {
 func (n *Node) warnSandboxGaps(r sandbox.CapabilityReport, operator map[string]*sandbox.Policy) {
 	policies := slices.Collect(maps.Values(operator))
 	if n.skillAdapter != nil {
-		policies = append(policies, skillPolicyShape)
+		policies = append(policies, subprocessPolicyShape)
+	}
+	for _, s := range n.cfg.MCP.Servers {
+		if !s.Disabled && !s.Remote() {
+			policies = append(policies, sandbox.SubprocessPolicy{Isolated: s.NetworkIsolation, HostNamespaces: true}.Build())
+		}
 	}
 	if _, ok := n.toolRegistry.Get("shell_command"); ok {
 		policies = append(policies, shellPolicyShape)
@@ -90,4 +91,23 @@ func (n *Node) warnSandboxGaps(r sandbox.CapabilityReport, operator map[string]*
 	}
 	n.log.Warn("sandbox: this host lacks mechanisms that tool policies use; those tools run without them or fail to start",
 		"missing", missing, "os", r.OS, "kernel", r.KernelVersion)
+}
+
+// mcpOperatorPolicy is a stdio server's policy.d/mcp/<name>.toml, read
+// at each spawn so an edit applies from the server's next start. A
+// rejected or unreadable file leaves the server on its default policy.
+func (n *Node) mcpOperatorPolicy(server string) *sandbox.Policy {
+	if len(n.cfg.SandboxPolicyDirs) == 0 {
+		return nil
+	}
+	res, err := sandbox.LoadPolicyDirs(n.cfg.SandboxPolicyDirs, sandbox.LoadOptions{Logger: n.log})
+	if err != nil {
+		n.log.Error("sandbox: operator policy.d failed to load; MCP server keeps its default policy",
+			"server", server, "dirs", n.cfg.SandboxPolicyDirs, "err", err)
+		return nil
+	}
+	if slices.Contains(res.Rejected, sandbox.MCPSubdir+"/"+server) {
+		n.log.Warn("sandbox: MCP policy file rejected; that server keeps its default policy", "server", server)
+	}
+	return res.MCPPolicies[server]
 }

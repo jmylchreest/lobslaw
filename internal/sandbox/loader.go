@@ -79,17 +79,23 @@ func (o LoadOptions) withDefaults() LoadOptions {
 // else at the top level of the directory is a PolicySpec.
 const PresetSubdir = "_presets"
 
+// MCPSubdir holds stdio MCP server policies, policy.d/mcp/<server>.toml.
+// They load into LoadResult.MCPPolicies, apart from tool policies,
+// because an MCP server name and a tool name are different namespaces.
+const MCPSubdir = "mcp"
+
 // LoadResult is the aggregate output of LoadPolicyDir — a map of
 // tool-name → *Policy for every tool .toml found, plus a list of
 // presets loaded, any built-ins shadowed, and any files rejected by
 // the integrity check (useful for startup logs).
 type LoadResult struct {
 	Policies           map[string]*Policy
+	MCPPolicies        map[string]*Policy
 	PresetsLoaded      []string
 	OverriddenBuiltins []string
 	// Rejected lists files that failed the perm/UID check. Names
-	// are bare tool names for top-level files, and "_presets/<name>"
-	// for preset files, so operators can grep startup logs and see
+	// are bare tool names for top-level files, "_presets/<name>"
+	// for preset files and "mcp/<name>" for MCP server files, so operators can grep startup logs and see
 	// which file triggered the rejection.
 	Rejected []string
 
@@ -128,13 +134,14 @@ func LoadPolicyDirs(dirs []string, opts LoadOptions) (*LoadResult, error) {
 	}
 	lookup := func(name string) (Preset, bool) { p, ok := presets[name]; return p, ok }
 	register := func(p Preset) { presets[p.Name] = p }
-	merged := &LoadResult{Policies: map[string]*Policy{}}
+	merged := newLoadResult()
 	for _, dir := range dirs {
 		r, err := loadPolicyDir(dir, opts, lookup, register)
 		if err != nil {
 			return merged, fmt.Errorf("load policy dir %q: %w", dir, err)
 		}
 		maps.Copy(merged.Policies, r.Policies)
+		maps.Copy(merged.MCPPolicies, r.MCPPolicies)
 		merged.PresetsLoaded = append(merged.PresetsLoaded, r.PresetsLoaded...)
 		merged.OverriddenBuiltins = append(merged.OverriddenBuiltins, r.OverriddenBuiltins...)
 		merged.Rejected = append(merged.Rejected, r.Rejected...)
@@ -169,12 +176,12 @@ func loadPolicyDir(dir string, opts LoadOptions, lookup func(string) (Preset, bo
 	opts = opts.withDefaults()
 
 	if dir == "" {
-		return &LoadResult{Policies: map[string]*Policy{}}, nil
+		return newLoadResult(), nil
 	}
 	info, err := os.Stat(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return &LoadResult{Policies: map[string]*Policy{}}, nil
+			return newLoadResult(), nil
 		}
 		return nil, fmt.Errorf("stat policy dir %q: %w", dir, err)
 	}
@@ -182,7 +189,7 @@ func loadPolicyDir(dir string, opts LoadOptions, lookup func(string) (Preset, bo
 		return nil, fmt.Errorf("policy dir %q is not a directory", dir)
 	}
 
-	result := &LoadResult{Policies: map[string]*Policy{}}
+	result := newLoadResult()
 
 	presetsDir := filepath.Join(dir, PresetSubdir)
 	if _, err := os.Stat(presetsDir); err == nil {
@@ -191,9 +198,28 @@ func loadPolicyDir(dir string, opts LoadOptions, lookup func(string) (Preset, bo
 		}
 	}
 
+	if err := loadToolPolicies(dir, "", result.Policies, result, opts, lookup); err != nil {
+		return nil, err
+	}
+	mcpDir := filepath.Join(dir, MCPSubdir)
+	if info, err := os.Stat(mcpDir); err == nil && info.IsDir() {
+		if err := loadToolPolicies(mcpDir, MCPSubdir+"/", result.MCPPolicies, result, opts, lookup); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+func newLoadResult() *LoadResult {
+	return &LoadResult{Policies: map[string]*Policy{}, MCPPolicies: map[string]*Policy{}}
+}
+
+// loadToolPolicies loads each <name>.toml in dir into into. prefix
+// marks the subdirectory in Rejected.
+func loadToolPolicies(dir, prefix string, into map[string]*Policy, result *LoadResult, opts LoadOptions, lookup func(string) (Preset, bool)) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("read policy dir %q: %w", dir, err)
+		return fmt.Errorf("read policy dir %q: %w", dir, err)
 	}
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".toml") {
@@ -220,19 +246,18 @@ func loadPolicyDir(dir string, opts LoadOptions, lookup func(string) (Preset, bo
 			// Recorded the same way a permission rejection is, so the
 			// caller reports "this tool kept its default" per file
 			// rather than losing the batch.
-			result.Rejected = append(result.Rejected, name)
+			result.Rejected = append(result.Rejected, prefix+name)
 			result.Errors = append(result.Errors, err)
 			continue
 		}
 		// policy is nil when the perm check rejected — skip but keep going.
 		if policy == nil {
-			result.Rejected = append(result.Rejected, name)
+			result.Rejected = append(result.Rejected, prefix+name)
 			continue
 		}
-		result.Policies[name] = policy
+		into[name] = policy
 	}
-
-	return result, nil
+	return nil
 }
 
 // loadPresetsFromDir reads every .toml under the presets dir and

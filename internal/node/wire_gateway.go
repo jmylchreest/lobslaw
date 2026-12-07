@@ -17,6 +17,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/mcp"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/notify"
+	"github.com/jmylchreest/lobslaw/internal/sandbox"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
 	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -568,6 +569,11 @@ func (n *Node) unregisterMCPToolDefs(defs []*types.ToolDef) {
 }
 
 func (n *Node) startMCPFromConfig(ctx context.Context) error {
+	// A gateway-only node never ran wireCompute's check, and Apply only
+	// holds servers to [sandbox] require once it is set.
+	if err := n.applySandboxRequire(sandbox.Probe()); err != nil {
+		return err
+	}
 	if n.mcpLoader == nil {
 		n.mcpLoader = mcp.NewLoader(mcp.LoaderConfig{
 			Logger: n.log,
@@ -576,11 +582,10 @@ func (n *Node) startMCPFromConfig(ctx context.Context) error {
 			// vault as a provider key is, and this was the one path
 			// that still bypassed the injected resolver.
 			SecretResolver: n.resolveChannelSecret,
-			// MCP servers don't carry the network_isolation flag —
-			// the manifest field is skill-only. Always pass false.
-			ProxyURL:    func(role string) string { return n.subprocessProxyURL(role, false) },
-			AllowRemote: n.cfg.MCP.AllowRemote,
-			TrustFloor:  n.trustFloorAccessor(),
+			ProxyURL:       n.subprocessProxyURL,
+			OperatorPolicy: n.mcpOperatorPolicy,
+			AllowRemote:    n.cfg.MCP.AllowRemote,
+			TrustFloor:     n.trustFloorAccessor(),
 		})
 	}
 	servers := make(map[string]mcp.ServerConfig, len(n.cfg.MCP.Servers))

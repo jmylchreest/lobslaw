@@ -384,38 +384,13 @@ func (i *Invoker) Invoke(ctx context.Context, req InvokeRequest) (*InvokeResult,
 // no policy." In practice we always produce a non-nil policy
 // because we always want NoNewPrivs + default seccomp for skills.
 func buildPolicy(skill *Skill, runtimePath string, mgr *storage.Manager, mounts MountResolver) (*sandbox.Policy, error) {
-	policy := &sandbox.Policy{
-		Namespaces: sandbox.NamespaceSet{
-			User: true, PID: true, IPC: true, UTS: true,
-		},
-		NoNewPrivs: true,
-	}
-	if skill.Manifest.NetworkIsolation {
-		policy.Namespaces.Network = true
-		policy.NetworkFilter = true
-		policy.NetworkAllowDNS = skill.Manifest.NetworkAllowDNS
-	}
-
-	// Handler directory — interpreter needs read+exec to load the
-	// handler script and exec the bytecode it compiles.
-	if filepath.IsAbs(skill.ManifestDir) {
-		policy.Mounts = append(policy.Mounts, sandbox.PolicyMount{
-			Path: skill.ManifestDir, Read: true, Exec: true,
-		})
-	}
-
-	// Interpreter binary directory — read+exec so python3/bash + its
-	// stdlib can load.
-	if filepath.IsAbs(runtimePath) {
-		policy.Mounts = append(policy.Mounts, sandbox.PolicyMount{
-			Path: filepath.Dir(runtimePath), Read: true, Exec: true,
-		})
-	}
-
-	// /tmp: scratch (bytecode caches, lockfiles, temp extractions).
-	policy.Mounts = append(policy.Mounts, sandbox.PolicyMount{
-		Path: "/tmp", Read: true, Write: true,
-	})
+	// Handler directory so the interpreter can load the script, and the
+	// interpreter's own directory; /tmp is scratch.
+	policy := sandbox.SubprocessPolicy{
+		ExecDirs: []string{skill.ManifestDir, filepath.Dir(runtimePath)},
+		Isolated: skill.Manifest.NetworkIsolation,
+		AllowDNS: skill.Manifest.NetworkAllowDNS,
+	}.Build()
 
 	// Storage mounts. Skill manifest's StorageRead/StorageWrite
 	// requested mode is intersected with the mount's actual rwx

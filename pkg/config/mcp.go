@@ -112,6 +112,8 @@ func (s MCPServerConfig) Validate(allowRemote bool) error {
 		return errors.New("mcp: env is for a stdio server's process; a remote server takes headers")
 	case len(s.Networks) > 0:
 		return errors.New("mcp: networks is for a stdio server; a remote server's url is its allowlist")
+	case s.NetworkIsolation:
+		return errors.New("mcp: network_isolation is for a stdio server; lobslaw makes a remote server's calls itself")
 	case s.BearerToken != "" && (hasAuthorization(s.Headers) || hasAuthorization(s.SecretHeaders)):
 		return errors.New("mcp: bearer_token and an Authorization header both set; keep one")
 	}

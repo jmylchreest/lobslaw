@@ -13,6 +13,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/egress"
+	"github.com/jmylchreest/lobslaw/internal/sandbox"
 	"github.com/jmylchreest/lobslaw/internal/tools"
 
 	"github.com/jmylchreest/lobslaw/pkg/config"
@@ -28,11 +29,15 @@ import (
 type Loader struct {
 	secretResolver SecretResolver
 	clientInfo     ClientInfo
-	proxyURL       func(role string) string
-	egressFor      func(server string) egress.Client
-	allowRemote    bool
-	trustFloor     func() types.TrustTier
-	log            *slog.Logger
+	proxyURL       func(role string, isolated bool) string
+	operatorPolicy func(server string) *sandbox.Policy
+	// apply is sandbox.Apply; tests about the loader stand in for it.
+	apply       func(*exec.Cmd, *sandbox.Policy) (*sandbox.Confinement, error)
+	egressFor   func(server string) egress.Client
+	allowRemote bool
+	trustFloor  func() types.TrustTier
+	log         *slog.Logger
+	warned      sandbox.OnceWarner
 
 	closed  bool
 	mu      sync.Mutex
@@ -52,11 +57,16 @@ type LoaderConfig struct {
 	Logger         *slog.Logger
 
 	// ProxyURL returns the HTTPS_PROXY URL for a given role
-	// ("mcp/<server-name>"). Wired to the egress provider's
-	// SubprocessProxyURL in production. Nil → no proxy injected
+	// ("mcp/<server-name>"); isolated asks for the egress socket form a
+	// server in its own network namespace can reach. Wired to the
+	// egress provider in production. Nil → no proxy injected
 	// (subprocess egresses directly; only safe when smokescreen
 	// isn't running, e.g. tests).
-	ProxyURL func(role string) string
+	ProxyURL func(role string, isolated bool) string
+
+	// OperatorPolicy returns a server's policy.d/mcp/<name>.toml, or
+	// nil. Read at every spawn, so an edit applies from the next start.
+	OperatorPolicy func(server string) *sandbox.Policy
 
 	// Egress supplies remote servers' clients under role mcp/<name>. Nil is the active provider.
 	Egress egress.Provider
@@ -87,6 +97,8 @@ func NewLoader(cfg LoaderConfig) *Loader {
 		secretResolver: cfg.SecretResolver,
 		clientInfo:     cfg.ClientInfo,
 		proxyURL:       cfg.ProxyURL,
+		operatorPolicy: cfg.OperatorPolicy,
+		apply:          sandbox.Apply,
 		egressFor:      egressFor,
 		allowRemote:    cfg.AllowRemote,
 		trustFloor:     trustFloor,
@@ -100,11 +112,11 @@ func NewLoader(cfg LoaderConfig) *Loader {
 
 // proxyEnv returns the proxy environment for the given server-role,
 // or nil when no proxyURL function is wired.
-func (l *Loader) proxyEnv(role string) []string {
+func (l *Loader) proxyEnv(role string, isolated bool) []string {
 	if l.proxyURL == nil {
 		return nil
 	}
-	return egress.SubprocessProxyEnv(l.proxyURL(role))
+	return egress.SubprocessProxyEnv(l.proxyURL(role, isolated))
 }
 
 // managedServer is one live MCP server the loader is responsible
@@ -125,6 +137,9 @@ type managedServer struct {
 	// than the constant true it used to be.
 	lastErr    string
 	lastCallAt time.Time
+
+	// confinement is what the sandbox applied at spawn; nil for a remote server.
+	confinement *sandbox.EnforcementReport
 }
 
 // managedTool is one tool sourced from an MCP server. We keep both
@@ -201,39 +216,37 @@ func (l *Loader) StartDirect(ctx context.Context, servers map[string]ServerConfi
 	return nil
 }
 
-// transportFor opens the wire to one server.
+// transportFor opens the wire to one server, and for a subprocess
+// returns what the sandbox applied to it.
 //
 // Two shapes, one difference that matters: a subprocess is handed
-// HTTPS_PROXY and may ignore it, while a remote server is reached
-// through the egress client itself, so the role's ACL is enforced
-// rather than suggested. Both carry role "mcp/<name>" either way, so
-// the ACL is written once and reads the same for both.
-func (l *Loader) transportFor(ctx context.Context, name string, cfg ServerConfig, env []string) (Transport, error) {
+// HTTPS_PROXY and may ignore it unless it runs in its own network
+// namespace, while a remote server is reached through the egress
+// client itself, so the role's ACL is enforced rather than suggested.
+// Both carry role "mcp/<name>" either way, so the ACL is written once
+// and reads the same for both.
+func (l *Loader) transportFor(ctx context.Context, name string, cfg ServerConfig, env []string) (Transport, *sandbox.EnforcementReport, error) {
 	if cfg.Remote() {
 		target, err := config.ParseMCPRemoteURL(cfg.URL)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		header, err := cfg.ResolvedHeaders(l.secretResolver)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return NewSSETransport(ctx, SSEConfig{
+		t, err := NewSSETransport(ctx, SSEConfig{
 			Client: l.egressFor(name).HTTPClient(),
 			URL:    target.String(),
 			Header: header,
 		})
+		return t, nil, err
 	}
 
 	if strings.TrimSpace(cfg.Command) == "" {
-		return nil, errors.New("needs either a command (stdio) or a url (remote)")
+		return nil, nil, errors.New("needs either a command (stdio) or a url (remote)")
 	}
-	env = append(env, l.proxyEnv(egress.MCPRole(name))...)
-	cmd := exec.CommandContext(context.WithoutCancel(ctx), cfg.Command, cfg.Args...)
-	if len(env) > 0 {
-		cmd.Env = env
-	}
-	return NewStdioTransport(cmd)
+	return l.spawnStdio(ctx, name, cfg, env)
 }
 
 // startServerLocked spawns one server. Separated so tests can
@@ -249,6 +262,11 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 	if err := cfg.Validate(l.allowRemote); err != nil {
 		return fmt.Errorf("mcp: server %q: %w", name, err)
 	}
+	if cfg.networkACL() == networkACLAdvisory {
+		l.warned.Warn(l.log, "advisory\x00"+name,
+			"mcp: networks is advisory for this stdio server; without network_isolation it can connect to any host directly",
+			"server", name, "networks", cfg.Networks)
+	}
 
 	if l.starting[name] != nil {
 		return fmt.Errorf("mcp: server %q is already starting", name)
@@ -257,7 +275,7 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 	l.starting[name] = cancel
 	// Reserve the name so a slow handshake releases the catalogue without racing another start.
 	l.mu.Unlock()
-	client, tools, err := l.connectServer(startCtx, name, cfg)
+	client, tools, confinement, err := l.connectServer(startCtx, name, cfg)
 	l.mu.Lock()
 	delete(l.starting, name)
 	if err == nil {
@@ -272,11 +290,12 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 	}
 
 	srv := &managedServer{
-		name:    name,
-		command: cfg.Command,
-		args:    cfg.Args,
-		client:  client,
-		cfg:     cfg,
+		name:        name,
+		command:     cfg.Command,
+		args:        cfg.Args,
+		client:      client,
+		cfg:         cfg,
+		confinement: confinement,
 	}
 	l.servers[name] = srv
 	for _, t := range tools {
@@ -303,41 +322,41 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 	return nil
 }
 
-func (l *Loader) connectServer(ctx context.Context, name string, cfg ServerConfig) (*Client, []Tool, error) {
+func (l *Loader) connectServer(ctx context.Context, name string, cfg ServerConfig) (*Client, []Tool, *sandbox.EnforcementReport, error) {
 	env, err := cfg.ResolvedEnv(l.secretResolver)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	if len(cfg.Install) > 0 {
 		if err := l.runInstall(ctx, name, cfg.Install, env); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, serverConnectTimeout)
 	defer cancel()
 
-	transport, err := l.transportFor(ctx, name, cfg, env)
+	transport, confinement, err := l.transportFor(ctx, name, cfg, env)
 	if err != nil {
-		return nil, nil, fmt.Errorf("mcp: server %q: %w", name, err)
+		return nil, nil, nil, fmt.Errorf("mcp: server %q: %w", name, err)
 	}
 	client, err := NewClient(Config{Transport: transport, ClientInfo: l.clientInfo})
 	if err != nil {
 		_ = transport.Close()
-		return nil, nil, fmt.Errorf("mcp: server %q: %w", name, err)
+		return nil, nil, nil, fmt.Errorf("mcp: server %q: %w", name, err)
 	}
 	if _, err := client.Initialize(ctx); err != nil {
 		_ = client.Close()
-		return nil, nil, fmt.Errorf("mcp: server %q initialize: %w", name, err)
+		return nil, nil, nil, fmt.Errorf("mcp: server %q initialize: %w", name, err)
 	}
 	tools, err := client.ListTools(ctx)
 	if err != nil {
 		_ = client.Close()
-		return nil, nil, fmt.Errorf("mcp: server %q tools/list: %w", name, err)
+		return nil, nil, nil, fmt.Errorf("mcp: server %q tools/list: %w", name, err)
 	}
 
-	return client, tools, nil
+	return client, tools, confinement, nil
 }
 
 // reconnect rebuilds one server's client from the config it was
@@ -414,11 +433,10 @@ func (l *Loader) runInstall(ctx context.Context, name string, install []string, 
 	installCtx, cancel := context.WithTimeout(ctx, dependencyInstallTimeout)
 	defer cancel()
 
-	env = append(env, l.proxyEnv(egress.MCPRole(name))...)
+	// Unsandboxed: it fetches from a package registry and writes the
+	// launcher's cache, once, before the confined server starts.
 	cmd := exec.CommandContext(installCtx, install[0], install[1:]...)
-	if len(env) > 0 {
-		cmd.Env = env
-	}
+	cmd.Env = l.serverEnv(name, serverEnvNames, env, false)
 	l.log.Info("mcp: install starting", "server", name, "command", install)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -512,6 +530,7 @@ func (l *Loader) Invoke(ctx context.Context, req compute.SkillInvokeRequest) (*c
 		"arg_keys", argKeys)
 	start := time.Now()
 
+	served := t.server
 	res, err := t.server.client.CallTool(ctx, t.rawName, req.Params)
 	if err != nil && errors.Is(err, ErrSessionGone) {
 		// A remote session is not forever: the server restarts, an
@@ -531,6 +550,7 @@ func (l *Loader) Invoke(ctx context.Context, req compute.SkillInvokeRequest) (*c
 			l.log.Warn("mcp: could not rebuild the session",
 				"server", t.server.name, "err", rebuildErr)
 		} else if fresh, ok := l.toolByName(req.Name); ok {
+			served = fresh.server
 			res, err = fresh.server.client.CallTool(ctx, fresh.rawName, req.Params)
 		}
 	}
@@ -577,9 +597,10 @@ func (l *Loader) Invoke(ctx context.Context, req compute.SkillInvokeRequest) (*c
 		exit = 1
 	}
 	return &compute.SkillInvokeResult{
-		ExitCode: exit,
-		Stdout:   stdout,
-		Stderr:   stderr,
+		ExitCode:    exit,
+		Stdout:      stdout,
+		Stderr:      stderr,
+		Confinement: served.confinement,
 	}, nil
 }
 
@@ -618,14 +639,18 @@ func (l *Loader) ListServers() []tools.MCPServerView {
 			}
 		}
 		view := tools.MCPServerView{
-			Name:      name,
-			Transport: srv.cfg.asConfig().Transport(),
-			Command:   srv.command,
-			URL:       displayURL(srv.cfg.URL),
-			Args:      srv.args,
-			ToolCount: count,
-			Healthy:   srv.lastErr == "",
-			LastError: srv.lastErr,
+			Name:       name,
+			Transport:  srv.cfg.asConfig().Transport(),
+			Command:    srv.command,
+			URL:        displayURL(srv.cfg.URL),
+			Args:       srv.args,
+			ToolCount:  count,
+			Healthy:    srv.lastErr == "",
+			LastError:  srv.lastErr,
+			NetworkACL: srv.cfg.networkACL(),
+		}
+		if srv.confinement != nil {
+			view.Confinement = srv.confinement.String()
 		}
 		if !srv.lastCallAt.IsZero() {
 			view.LastCallAt = srv.lastCallAt.UTC().Format(time.RFC3339)

@@ -151,6 +151,8 @@ func TestMCPServerShapeRules(t *testing.T) {
 		{name: "remote with install", cfg: MCPServerConfig{URL: remote, Install: []string{"uv", "tool"}}, want: "spawns nothing"},
 		{name: "remote with env", cfg: MCPServerConfig{URL: remote, Env: map[string]string{"A": "b"}}, want: "takes headers"},
 		{name: "remote with networks", cfg: MCPServerConfig{URL: remote, Networks: []string{"x.test"}}, want: "its allowlist"},
+		{name: "remote with network isolation", cfg: MCPServerConfig{URL: remote, NetworkIsolation: true}, want: "network_isolation is for a stdio server"},
+		{name: "isolated stdio", cfg: MCPServerConfig{Command: "uvx", Networks: []string{"api.example.test"}, NetworkIsolation: true}},
 		{name: "stdio with headers", cfg: MCPServerConfig{Command: "uvx", Headers: map[string]string{"A": "b"}}, want: "takes env"},
 		{name: "bearer and header", cfg: MCPServerConfig{URL: remote, BearerToken: "env:T", Headers: map[string]string{"Authorization": "Basic x"}}, want: "keep one"},
 		{name: "bearer and secret header", cfg: MCPServerConfig{URL: remote, BearerToken: "env:T", SecretHeaders: map[string]string{"authorization": "env:O"}}, want: "keep one"},
@@ -226,5 +228,16 @@ func TestRedactURLErrorKeepsOnlyURLFreeCauses(t *testing.T) {
 				t.Fatalf("err = %v; want it to match %v", got, tc.keep)
 			}
 		})
+	}
+}
+
+func TestMCPNetworkIsolationLoadsFromTOML(t *testing.T) {
+	t.Parallel()
+	cfg, err := Load(LoadOptions{Path: writeTempConfig(t, "[mcp.servers.gmail]\ncommand = \"uvx\"\nnetwork_isolation = true\n"), SkipEnv: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.MCP.Servers["gmail"].NetworkIsolation {
+		t.Error("network_isolation did not load")
 	}
 }

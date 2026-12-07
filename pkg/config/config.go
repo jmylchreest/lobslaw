@@ -1308,6 +1308,12 @@ type MCPServerConfig struct {
 	// A remote server needs no entry here: its URL supplies one.
 	Networks []string `koanf:"networks,omitempty"`
 
+	// NetworkIsolation runs a stdio server in its own network
+	// namespace, where the only way out is the egress proxy, so
+	// Networks is enforced rather than advisory. Linux only, and the
+	// server must honour HTTPS_PROXY. Needs security.egress_uds_path.
+	NetworkIsolation bool `koanf:"network_isolation,omitempty"`
+
 	Command   string            `koanf:"command"`
 	Args      []string          `koanf:"args,omitempty"`
 	Env       map[string]string `koanf:"env,omitempty"`

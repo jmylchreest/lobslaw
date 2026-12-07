@@ -754,6 +754,7 @@ networks = ["api.minimax.chat"]
 | `command` / `args` | stdio | The subprocess to spawn |
 | `env` / `secret_env` | stdio | Its environment |
 | `networks` | stdio | Hosts the subprocess may reach. **Empty means none** |
+| `network_isolation` | stdio | `true` runs the server in its own network namespace, so `networks` is enforced rather than advisory. Linux only; needs `security.egress_uds_path`, and the server must honour `HTTPS_PROXY` |
 | `install` | stdio | Runs once before spawning; pin the version — this is the supply-chain boundary |
 | `disabled` | both | Declared but not started |
 | `trust_tier` | both | `public` (default), `private` or `local`. Checked against `min_trust_tier` in SOUL.md before a call's arguments are sent, the same floor providers meet |
@@ -788,8 +789,22 @@ it differently:
 - **Remote** — lobslaw makes the HTTP call itself through that role, so
   the allowlist is enforced in-process and the server cannot opt out.
 - **Stdio** — the subprocess is handed `HTTPS_PROXY` pointing at the
-  proxy. That is a hint a subprocess may ignore, so a stdio server is
-  the *less* confined of the two.
+  proxy. That is a hint a subprocess may ignore, so without
+  `network_isolation` a stdio server's `networks` is advisory: it loads
+  with a warning and `mcp_list` shows `network_acl: advisory`. With
+  `network_isolation = true` the server has no route out except the
+  proxy, and the list binds it.
+
+On Linux every stdio server also runs under NoNewPrivs, Landlock,
+seccomp and no capabilities, with the system libraries, CA bundles, DNS
+files, `/tmp`, harmless devices, its own command's directory and its
+launcher's cache (`~/.npm` for npx, `~/.bun` for bunx, `~/.cache/uv`
+and `~/.local/share/uv` for uvx). Anything else it needs goes in
+`<config-dir>/policy.d/mcp/<name>.toml`, which adds to that default; it
+is read when the server starts. It sees `PATH`, `HOME` and its own
+`env`, never the rest of the node's environment. Elsewhere a server
+starts unconfined with a warning, and one asking for `network_isolation`
+fails to start.
 
 A stdio server with no `networks` reaches nothing. That is deliberate:
 an omission should show up as a denial rather than as unbounded
