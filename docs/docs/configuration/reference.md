@@ -755,7 +755,7 @@ networks = ["api.minimax.chat"]
 | `env` / `secret_env` | stdio | Its environment |
 | `networks` | stdio | Hosts the subprocess may reach. **Empty means none** |
 | `network_isolation` | stdio | `true` runs the server in its own network namespace, so `networks` is enforced rather than advisory. Linux only; needs `security.egress_uds_path`, and the server must honour `HTTPS_PROXY` |
-| `install` | stdio | Runs once before spawning; pin the version — this is the supply-chain boundary |
+| `install` | stdio | Runs before each start, under the server's own sandbox policy and private cache (without `network_isolation`, so it can reach the package registry, unless `[sandbox] require` lists `netns`: then it stays isolated and the registry must be in `networks`); pin the version, because this is the supply-chain boundary |
 | `disabled` | both | Declared but not started |
 | `trust_tier` | both | `public` (default), `private` or `local`. Checked against `min_trust_tier` in SOUL.md before a call's arguments are sent, the same floor providers meet |
 | `trust_output` | both | `true` declares that the server returns your own data, such as device state, rather than text other people wrote. Its output then doesn't count as untrusted content, so calling it doesn't make later outbound or irreversible actions need approval. Default `false`; only this config can set it, never a plugin manifest or `mcp_add` |
@@ -798,8 +798,8 @@ it differently:
 On Linux every stdio server also runs under NoNewPrivs, Landlock,
 seccomp and no capabilities, with the system libraries, CA bundles, DNS
 files, `/tmp`, harmless devices, its own command's directory and its
-launcher's cache (`~/.npm` for npx, `~/.bun` for bunx, `~/.cache/uv`
-and `~/.local/share/uv` for uvx). Anything else it needs goes in
+own cache directory under `data_dir` (`mcp-cache/<server>/`), which
+the launcher is pointed at and no other server can reach. Anything else it needs goes in
 `<config-dir>/policy.d/mcp/<name>.toml`, which adds to that default; it
 is read when the server starts. It sees `PATH`, `HOME` and its own
 `env`, never the rest of the node's environment. Elsewhere a server
