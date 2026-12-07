@@ -289,3 +289,61 @@ func TestRelayClosesOnlyConnectionsIdleBothWays(t *testing.T) {
 		t.Errorf("closed after %v, before the idle timeout of %v", waited, relayIdleTimeout)
 	}
 }
+
+// A peer that stops consuming leaves a copy blocked in a write, not a
+// read. The idle limit still has to free that connection's slot. Not
+// parallel: it replaces the package-level relay bounds.
+func TestRelayFreesASlotHeldByAPeerThatStopsReading(t *testing.T) {
+	defer func(n int, d time.Duration) { relayMaxConns, relayIdleTimeout = n, d }(relayMaxConns, relayIdleTimeout)
+	relayMaxConns, relayIdleTimeout = 1, 100*time.Millisecond
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	// 'x' first: never read again. Anything else: echo.
+	socket, _ := unixServer(t, func(c net.Conn) {
+		var b [1]byte
+		if _, err := c.Read(b[:]); err != nil {
+			return
+		}
+		if b[0] == 'x' {
+			<-done
+			return
+		}
+		if _, err := c.Write(b[:]); err == nil {
+			_, _ = io.Copy(c, c)
+		}
+	})
+	addr, stop := startTestRelay(t, socket)
+	// A relay still stuck in a write never stops; fail rather than hang.
+	defer func() {
+		stopped := make(chan struct{})
+		go func() { stop(); close(stopped) }()
+		select {
+		case <-stopped:
+		case <-time.After(5 * time.Second):
+			t.Error("the relay did not stop: a connection is still stuck in a write")
+		}
+	}()
+
+	stalled, err := net.Dial("tcp4", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stalled.Close() }()
+	go func() {
+		chunk := bytes.Repeat([]byte{'x'}, 64<<10)
+		for {
+			if _, err := stalled.Write(chunk); err != nil {
+				return
+			}
+		}
+	}()
+
+	next, err := net.Dial("tcp4", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = next.Close() }()
+	if err := echoOnce(t, next, "b", 5*time.Second); err != nil {
+		t.Fatalf("a slot held by a stalled peer was never freed: %v", err)
+	}
+}
