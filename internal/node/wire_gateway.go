@@ -569,6 +569,20 @@ func (n *Node) unregisterMCPToolDefs(defs []*types.ToolDef) {
 	}
 }
 
+// mcpCacheDirName sits under DataDir like the skill cache: per-node
+// scratch that can be deleted at any time and is never backed up.
+const mcpCacheDirName = "mcp-cache"
+
+// mcpCacheRoot is the absolute root of the servers' private caches, or
+// "" with no data_dir. Absolute because the sandbox grants absolute
+// paths and data_dir is relative in the example configs.
+func mcpCacheRoot(dataDir string) (string, error) {
+	if dataDir == "" {
+		return "", nil
+	}
+	return absDataSubdir(dataDir, mcpCacheDirName)
+}
+
 func (n *Node) startMCPFromConfig(ctx context.Context) error {
 	// A gateway-only node never ran wireCompute's check, and Apply only
 	// holds servers to [sandbox] require once it is set.
@@ -576,8 +590,13 @@ func (n *Node) startMCPFromConfig(ctx context.Context) error {
 		return err
 	}
 	if n.mcpLoader == nil {
+		cacheDir, err := mcpCacheRoot(n.cfg.DataDir)
+		if err != nil {
+			return err
+		}
 		n.mcpLoader = mcp.NewLoader(mcp.LoaderConfig{
-			Logger: n.log,
+			Logger:   n.log,
+			CacheDir: cacheDir,
 			// Through the node's resolver, not pkg/config directly:
 			// an MCP server's secret_env is as entitled to name a
 			// vault as a provider key is, and this was the one path

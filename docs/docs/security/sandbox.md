@@ -134,7 +134,7 @@ Landlock is best-effort: on a kernel without it the filesystem restriction silen
 
 ## Stdio MCP servers
 
-On Linux a stdio MCP server runs under NoNewPrivs, Landlock, seccomp and dropped capabilities, sees only `PATH`, `HOME` and its own `env`, and can read and execute only the system libraries, its own command's directory and its launcher's cache. `<config-dir>/policy.d/mcp/<name>.toml` widens that. It shares lobslaw's namespaces unless `network_isolation = true`, which also gives it a network namespace and the relay, so that its `networks` list is enforced rather than advisory. The `install` command runs unsandboxed, once, before the server. Off Linux a stdio server runs unconfined. See [MCP servers](/configuration/reference#mcpserversname).
+On Linux a stdio MCP server runs under NoNewPrivs, Landlock, seccomp and dropped capabilities, sees only `PATH`, `HOME` and its own `env`, and can read and execute only the system libraries, its own command's directory and a launcher cache that no other server can reach. `<config-dir>/policy.d/mcp/<name>.toml` widens that. It shares lobslaw's namespaces unless `network_isolation = true`, which also gives it a network namespace and the relay, so that its `networks` list is enforced rather than advisory. The `install` command runs before the server under the same policy and cache. Off Linux a stdio server runs unconfined. See [MCP servers](/configuration/reference#mcpserversname).
 
 A server's tool definitions are pinned: after its session is rebuilt, a tool whose description or schema changed, or that is new, is withheld until the operator approves it with `mcp_approve`. This covers remote servers today.
 
