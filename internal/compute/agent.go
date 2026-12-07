@@ -1182,6 +1182,9 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			// look something up. A no-op unless a multi-step chain
 			// routed this turn.
 			final := a.runChainSteps(ctx, req, chatResp.Content)
+			if turn.LeaseLost(ctx) {
+				return resp, turn.ErrLeaseLost
+			}
 			// Clone first: a provider or trace may still hold this slice, and it should keep the draft.
 			messages = slices.Clone(messages)
 			messages[len(messages)-1].Content = final
@@ -1252,6 +1255,10 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 func (a *Agent) interruptedLLMCall(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse) (*ProcessMessageResponse, error) {
 	if turn.LeaseLost(ctx) {
 		return resp, turn.ErrLeaseLost
+	}
+	// Over RPC the caller's deadline is the turn's, so once it ends nobody can receive a summary.
+	if remote, _ := ctx.Value(turnTransportKey{}).(bool); remote {
+		return resp, ctx.Err()
 	}
 	a.cfg.Logger.Warn("agent: turn context ended during LLM call",
 		"turn_id", req.TurnID, "task_id", TaskIDFrom(ctx), "err", ctx.Err())
@@ -1366,6 +1373,9 @@ func (a *Agent) forceSummaryReply(
 	resp.Reply = StripReasoningTags(chatResp.Content)
 	messages = append(messages, Message{Role: "assistant", Content: chatResp.Content})
 	resp.Messages = messages
+	if turn.LeaseLost(ctx) {
+		return resp, turn.ErrLeaseLost
+	}
 	a.maybeIngestTurn(ctx, req, chatResp.Content, resp.ToolCalls)
 	return resp, nil
 }

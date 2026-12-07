@@ -274,7 +274,11 @@ The build order was: resolver (pure config logic) → promptgen (pure string bui
 Ownership loss (`turn.ErrLeaseLost` or the lease-loss signal on the context)
 interrupts the runner without a detached summary call. Hard timeouts retain the
 bounded summary fallback, which still stops with `turn.ErrLeaseLost` if ownership
-is lost while it runs.
+is lost while it runs. Both final answers and successful summaries check ownership
+before queuing episodic memory. On split gateway/compute deployments, the end of a
+RunTurn or ResumeTurn RPC, by cancellation or deadline, is terminal on the compute
+node: the caller's deadline is the turn's, so a detached summary could never be
+delivered. In-process turns keep the summary fallback.
 
 ### What lives in the loop vs. downstream
 

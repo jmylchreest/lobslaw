@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -201,4 +202,62 @@ func TestLeaseLossStopsTimeoutSummary(t *testing.T) {
 			t.Fatalf("calls=%d err=%v after %v", calls, err, time.Since(start))
 		}
 	})
+}
+
+func TestLeaseLossBeforeReplyIngest(t *testing.T) {
+	for _, summary := range []bool{false, true} {
+		for _, loseLease := range []bool{false, true} {
+			t.Run(fmt.Sprintf("summary=%v/lost=%v", summary, loseLease), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					lost := make(chan struct{})
+					ctx := turn.WithProvenance(turn.WithLeaseLoss(t.Context(), lost), turn.ProvenanceClean)
+					if summary {
+						var cancel context.CancelFunc
+						ctx, cancel = context.WithTimeout(ctx, time.Second)
+						defer cancel()
+					}
+					calls := 0
+					provider := deadlineProvider(func(callCtx context.Context, _ ChatRequest) (*ChatResponse, error) {
+						calls++
+						if summary && calls == 1 {
+							<-callCtx.Done()
+							return nil, callCtx.Err()
+						}
+						if loseLease {
+							close(lost)
+						}
+						return &ChatResponse{Content: "completed reply"}, nil
+					})
+					ingester := newCapturingIngester()
+					env := newTestEnv(t)
+					a, err := NewAgent(AgentConfig{Provider: provider, Executor: env.executor, EpisodicIngester: ingester})
+					if err != nil {
+						t.Fatal(err)
+					}
+					resp, err := a.RunToolCallLoop(ctx, ProcessMessageRequest{Message: "hi", Budget: mkBudget(t, BudgetCaps{})})
+					synctest.Wait()
+					if loseLease {
+						if !errors.Is(err, turn.ErrLeaseLost) {
+							t.Errorf("lost turn returned %v", err)
+						}
+						if len(ingester.got) != 0 {
+							t.Fatal("lost turn reached episodic memory")
+						}
+					} else {
+						if err != nil || resp == nil || resp.Reply != "completed reply" {
+							t.Fatalf("reply=%+v err=%v", resp, err)
+						}
+						select {
+						case episode := <-ingester.got:
+							if episode.AssistReply != resp.Reply {
+								t.Fatalf("episode=%+v", episode)
+							}
+						default:
+							t.Fatal("accepted reply was not ingested")
+						}
+					}
+				})
+			})
+		}
+	}
 }
