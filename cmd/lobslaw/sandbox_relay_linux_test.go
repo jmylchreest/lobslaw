@@ -18,6 +18,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/sandbox"
+	"github.com/jmylchreest/lobslaw/internal/sandbox/sandboxtest"
 )
 
 const (
@@ -118,6 +119,7 @@ func runIsolated(t *testing.T, bin string, p *sandbox.Policy, proxyURL, script s
 
 func requireTools(t *testing.T, names ...string) {
 	t.Helper()
+	sandboxtest.RequireCapableUserNS(t)
 	for _, n := range names {
 		if _, err := exec.LookPath(n); err != nil {
 			t.Skipf("%s is not installed", n)
