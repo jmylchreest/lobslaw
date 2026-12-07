@@ -342,3 +342,34 @@ func TestInvokeCarriesTheSpawnReport(t *testing.T) {
 func toolsSpec(cfg ServerConfig) tools.MCPServerSpec {
 	return tools.MCPServerSpec{Command: cfg.Command, Args: cfg.Args, Env: cfg.Env}
 }
+
+// A node that requires netns keeps an isolated server's install step
+// isolated, so the requirement holds instead of refusing the server. Not
+// parallel: it sets the node-wide requirement.
+func TestRequiredNetNSKeepsTheInstallIsolated(t *testing.T) {
+	t.Cleanup(func() { sandbox.SetRequired(nil) })
+	for _, required := range []bool{false, true} {
+		sandbox.SetRequired(nil)
+		if required {
+			sandbox.SetRequired([]string{sandbox.MechNetNS})
+		}
+		l, _ := loggingLoader(t, LoaderConfig{})
+		var install *sandbox.Policy
+		l.apply = func(cmd *exec.Cmd, p *sandbox.Policy) (*sandbox.Confinement, error) {
+			if slices.Contains(cmd.Args, "install-step") {
+				install = p
+			}
+			return nil, nil
+		}
+		cfg := fixtureServer("echo x")
+		cfg.NetworkIsolation = true
+		cfg.Install = []string{"sh", "-c", "true", "install-step"}
+		runFixture(t, l, cfg)
+		if install == nil {
+			t.Fatalf("required=%v: the install step was not confined", required)
+		}
+		if got := install.Requests(sandbox.MechNetNS); got != required {
+			t.Errorf("required=%v: install requests netns = %v, want %v", required, got, required)
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -446,20 +447,22 @@ func (l *Loader) runInstall(ctx context.Context, name string, cfg ServerConfig, 
 	// unsandboxed. The server can write its cache, so anything unconfined
 	// that ran from it would hand the server a way out. Registry access is
 	// the proxy's, as before: only network isolation is dropped, because
-	// the registry is not among the hosts the server itself may reach.
+	// the registry is not among the hosts the server itself may reach. A
+	// node that requires netns keeps it for install too, rather than
+	// refusing the server, so its networks must then name the registry.
 	cmd := exec.CommandContext(installCtx, install[0], install[1:]...)
 	cache, err := l.serverCache(name, cfg.Command, install[0])
 	if err != nil {
 		return fmt.Errorf("mcp: server %q install: %w", name, err)
 	}
-	unisolated := cfg
-	unisolated.NetworkIsolation = false
-	policy, envNames, err := l.serverPolicy(name, unisolated, cache, cmd.Path)
+	installCfg := cfg
+	installCfg.NetworkIsolation = cfg.NetworkIsolation && slices.Contains(sandbox.Required(), sandbox.MechNetNS)
+	policy, envNames, err := l.serverPolicy(name, installCfg, cache, cmd.Path)
 	if err != nil {
 		return fmt.Errorf("mcp: server %q install policy: %w", name, err)
 	}
-	cmd.Env = l.serverEnv(name, envNames, env, cache, false)
-	conf, err := l.confine(cmd, name, unisolated, policy)
+	cmd.Env = l.serverEnv(name, envNames, env, cache, installCfg.NetworkIsolation)
+	conf, err := l.confine(cmd, name, installCfg, policy)
 	if err != nil {
 		return fmt.Errorf("mcp: server %q install: %w", name, err)
 	}
