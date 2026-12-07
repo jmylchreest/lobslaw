@@ -251,15 +251,17 @@ func (d *debugInspector) DebugVersion() string {
 func (d *debugInspector) DebugSandbox() map[string]any {
 	r := sandbox.Probe()
 	return map[string]any{
-		"os":                     r.OS,
-		"kernel_version":         r.KernelVersion,
-		"landlock_supported":     r.LandlockSupported,
-		"landlock_abi_version":   r.LandlockABIVersion,
-		"seccomp_supported":      r.SeccompSupported,
-		"no_new_privs_supported": r.NoNewPrivsSupported,
-		"cgroup_v2_mounted":      r.CgroupV2Mounted,
-		"daemon_under_sandbox":   r.DaemonUnderSandbox,
-		"sandbox_mode":           r.SandboxMode,
+		"os":                        r.OS,
+		"kernel_version":            r.KernelVersion,
+		"landlock_supported":        r.LandlockSupported,
+		"landlock_abi_version":      r.LandlockABIVersion,
+		"seccomp_supported":         r.SeccompSupported,
+		"no_new_privs_supported":    r.NoNewPrivsSupported,
+		"user_namespaces_supported": r.UserNamespacesSupported,
+		"net_namespaces_supported":  r.NetNamespacesSupported,
+		"cgroup_v2_mounted":         r.CgroupV2Mounted,
+		"daemon_under_sandbox":      r.DaemonUnderSandbox,
+		"sandbox_mode":              r.SandboxMode,
 	}
 }
 

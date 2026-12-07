@@ -153,6 +153,7 @@ func TestASpanSurvivesTheRoundTrip(t *testing.T) {
 		CostUSD: 0.0125, ResultSize: 4096,
 		Unit: "images", Quantity: 3, BilledTo: "plan",
 		Error: "429 rate_limited", Attempt: 2,
+		Confinement: "no_new_privs landlock:v5/12 seccomp:31",
 	}
 
 	got := SpanFromProto(SpanToProto(want))

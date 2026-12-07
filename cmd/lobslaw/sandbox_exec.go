@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -25,6 +26,9 @@ func dispatchSandboxExec(args []string) bool {
 	}
 	if err := runSandboxExec(args[1:]); err != nil {
 		diagnosticln("lobslaw sandbox-exec:", err)
+		if _, refused := errors.AsType[*sandbox.RefusedError](err); refused {
+			os.Exit(sandbox.RequireExitCode)
+		}
 		os.Exit(1)
 	}
 	fmt.Fprintln(os.Stderr, "lobslaw sandbox-exec: exec returned without error (unreachable)")
@@ -55,8 +59,12 @@ func runSandboxExec(args []string) error {
 	if err != nil {
 		return err
 	}
+	report, err := sandbox.ReportFile()
+	if err != nil {
+		return err
+	}
 	env := os.Environ()
-	return sandbox.InstallAndExec(policy, target, argv, env)
+	return sandbox.InstallAndExec(policy, report, target, argv, env)
 }
 
 // parseTargetInvocation splits `["--", "/bin/tool", "arg1", "arg2"]`

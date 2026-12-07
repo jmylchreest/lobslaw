@@ -329,6 +329,9 @@ func otlpAttrs(s Span) []*commonpb.KeyValue {
 		attrs = append(attrs, stringAttr("lobslaw.billing.unit", s.Unit),
 			floatAttr("lobslaw.billing.quantity", s.Quantity))
 	}
+	if s.Confinement != "" {
+		attrs = append(attrs, stringAttr("lobslaw.confinement", s.Confinement))
+	}
 	return attrs
 }
 

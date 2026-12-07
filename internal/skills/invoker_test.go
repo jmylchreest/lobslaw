@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/sandbox"
 	"github.com/jmylchreest/lobslaw/internal/storage"
 )
@@ -27,9 +28,11 @@ type fakeRunner struct {
 	exit   int
 	err    error
 	runCnt int
+
+	confinement sandbox.EnforcementReport
 }
 
-func (f *fakeRunner) Run(_ context.Context, spec RunSpec) (int, error) {
+func (f *fakeRunner) Run(_ context.Context, spec RunSpec) (RunResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.runCnt++
@@ -46,7 +49,7 @@ func (f *fakeRunner) Run(_ context.Context, spec RunSpec) (int, error) {
 	if f.stderr != "" {
 		_, _ = spec.Stderr.Write([]byte(f.stderr))
 	}
-	return f.exit, f.err
+	return RunResult{ExitCode: f.exit, Confinement: f.confinement}, f.err
 }
 
 func TestInvokerRequiresRegistry(t *testing.T) {
@@ -447,11 +450,11 @@ type deadlineRunner struct {
 	observed *bool
 }
 
-func (d *deadlineRunner) Run(ctx context.Context, _ RunSpec) (int, error) {
+func (d *deadlineRunner) Run(ctx context.Context, _ RunSpec) (RunResult, error) {
 	if _, ok := ctx.Deadline(); ok {
 		*d.observed = true
 	}
-	return 0, nil
+	return RunResult{}, nil
 }
 
 func TestPolicyEnablesNetworkFilterFromManifest(t *testing.T) {
@@ -762,3 +765,51 @@ func TestInvokerPassesPolicyToRunner(t *testing.T) {
 
 // Compile-time guard that the sandbox import is actually used.
 var _ = sandbox.Policy{}
+
+// The runner's report rides back through the invoker and the agent
+// adapter, so the tool span can say what the skill actually ran under.
+func TestSkillConfinementReachesTheAgent(t *testing.T) {
+	t.Parallel()
+	reg := NewRegistry(nil)
+	reg.Put(&Skill{
+		Manifest:    Manifest{Name: "conf", Version: "1.0.0", Runtime: RuntimeBash, Handler: "h"},
+		HandlerPath: "/x/h",
+	})
+	want := sandbox.EnforcementReport{Sandboxed: true, NoNewPrivs: true, LandlockABI: 5, SeccompRules: 30}
+	inv, _ := NewInvoker(InvokerConfig{Registry: reg, Runner: &fakeRunner{confinement: want}})
+	adapter, err := NewAgentAdapter(reg, inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := adapter.Invoke(context.Background(), compute.SkillInvokeRequest{Name: "conf"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Confinement == nil || res.Confinement.String() != want.String() {
+		t.Errorf("Confinement = %+v, want %+v", res.Confinement, want)
+	}
+}
+
+// CmdBuilder reports even when there is no policy: "none" is a fact.
+func TestCmdBuilderReportsWithoutPolicy(t *testing.T) {
+	t.Parallel()
+	res, err := CmdBuilder{}.Run(context.Background(), RunSpec{Argv: []string{"/bin/sh", "-c", "exit 3"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ExitCode != 3 || res.Confinement.Sandboxed {
+		t.Errorf("Run = %+v", res)
+	}
+}
+
+// A refused skill is an invocation error naming the mechanism, never
+// tool output the model could read as the skill's own answer.
+func TestCmdBuilderSurfacesARefusalAsAnError(t *testing.T) {
+	t.Parallel()
+	p := &sandbox.Policy{NoNewPrivs: true, Require: []string{sandbox.MechUserNS}}
+	res, err := CmdBuilder{}.Run(context.Background(), RunSpec{Argv: []string{"/bin/sh", "-c", "exit 0"}, Policy: p})
+	refused, ok := errors.AsType[*sandbox.RefusedError](err)
+	if !ok || refused.Mechanism != sandbox.MechUserNS || res.ExitCode != -1 {
+		t.Fatalf("Run = %+v, %v; want a user_namespaces refusal", res, err)
+	}
+}

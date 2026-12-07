@@ -18,6 +18,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/promptguard"
+	"github.com/jmylchreest/lobslaw/internal/sandbox"
 	"github.com/jmylchreest/lobslaw/internal/soul"
 	"github.com/jmylchreest/lobslaw/internal/trace"
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -330,6 +331,8 @@ type SkillInvokeResult struct {
 	ExitCode int
 	Stdout   []byte
 	Stderr   []byte
+	// Confinement is what the sandbox applied; nil from a dispatcher that does not spawn.
+	Confinement *sandbox.EnforcementReport
 }
 
 // HookDispatcher abstracts the PreLLMCall / PostLLMCall hook events
@@ -606,6 +609,8 @@ type ToolInvocation struct {
 	Output          string
 	ExitCode        int
 	Error           string
+	// Confinement stays in-process: turn.ToolInvocation, which is persisted, has no copy.
+	Confinement *sandbox.EnforcementReport
 }
 
 // RunToolCallLoop processes one turn end-to-end. Steps per PLAN.md
@@ -2104,6 +2109,9 @@ func (a *Agent) runToolCallWithPrepared(ctx context.Context, req ProcessMessageR
 	}
 	inv, pending, err := a.dispatchToolCall(ctx, req, tc, prepared)
 	inv.CallID, inv.ToolName = tc.ID, tc.Name
+	if inv.Confinement != nil && a.cfg.Logger != nil {
+		sandbox.WarnDegraded(a.cfg.Logger, tc.Name, *inv.Confinement)
+	}
 	if inv.Args == "" {
 		inv.Args = tc.Arguments
 	}
@@ -2342,6 +2350,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		return inv, nil, nil
 	}
 	inv.ExitCode = skillRes.ExitCode
+	inv.Confinement = skillRes.Confinement
 	inv.ExecutionStatus = turn.ReceiptExecuted
 	if skillRes.ExitCode != 0 {
 		a.logToolFailure(req, tc.Name, "skill returned a non-zero exit",

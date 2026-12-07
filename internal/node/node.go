@@ -202,6 +202,10 @@ type Config struct {
 	// the defaults have already been applied by the time this is set.
 	SandboxPolicyDirs []string
 
+	// SandboxRequire is [sandbox] require: mechanisms every sandboxed
+	// subprocess must get. Boot fails when the host lacks one.
+	SandboxRequire []string
+
 	// MTLS carries the certificate PATHS, which Creds does not expose.
 	// Enrolment needs them: it reads the cluster CA to hand back to a
 	// laptop, and it creates the operator CA beside it.

@@ -1940,7 +1940,8 @@ type AuthConfig struct {
 // shell_command. Storage-mount modes layer on top of these.
 // SandboxConfig is the [sandbox] section.
 //
-// It holds ONE key. The sandbox is described by policy.d files, and
+// It holds where policies live and what they must achieve. The sandbox
+// itself is described by policy.d files, and
 // this section used to declare a parallel vocabulary for the same
 // thing — allowed_paths, read_only_paths, network_allow_cidr,
 // dangerous_cmds_deny/allow, env_whitelist, cpu_quota,
@@ -1960,7 +1961,17 @@ type SandboxConfig struct {
 	// conflicts. A single string in the array is equivalent to the
 	// old `policy_dir` key.
 	PolicyDirs []string `koanf:"policy_dirs"`
+
+	// Require names mechanisms every sandboxed subprocess must actually
+	// get: a tool whose policy does not ask for one, or whose kernel
+	// cannot apply it, is refused rather than run with less. Node start
+	// fails when the host lacks one. Names are SandboxMechanisms.
+	Require []string `koanf:"require"`
 }
+
+// SandboxMechanisms are the names [sandbox] require accepts. They match
+// internal/sandbox's Mech* constants, which a test there holds them to.
+var SandboxMechanisms = []string{"landlock", "seccomp", "no_new_privs", "netns", "user_namespaces"}
 
 // AuditConfig is the [audit] section. The two sinks are independent
 // and may both be enabled: raft replicates the log cluster-wide,

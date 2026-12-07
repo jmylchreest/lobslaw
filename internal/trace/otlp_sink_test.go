@@ -364,3 +364,16 @@ func attrMap(kvs []*commonpb.KeyValue) map[string]any {
 	}
 	return out
 }
+
+// A tool call's applied sandbox layers reach the collector as one
+// attribute; a span without any carries none.
+func TestConfinementBecomesAnAttribute(t *testing.T) {
+	t.Parallel()
+	got := attrMap(otlpAttrs(Span{Kind: KindToolCall, Confinement: "no_new_privs seccomp:31"}))
+	if got["lobslaw.confinement"] != "no_new_privs seccomp:31" {
+		t.Errorf("attributes = %v", got)
+	}
+	if _, ok := attrMap(otlpAttrs(Span{Kind: KindLLMCall}))["lobslaw.confinement"]; ok {
+		t.Error("an LLM span carried a confinement attribute")
+	}
+}

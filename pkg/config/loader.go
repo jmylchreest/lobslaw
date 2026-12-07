@@ -190,6 +190,9 @@ func (c *Config) Validate() error {
 	if err := validateProfileCapture(c.Debug.ProfileCapture); err != nil {
 		return err
 	}
+	if err := validateSandboxRequire(c.Sandbox.Require); err != nil {
+		return err
+	}
 	for _, ch := range c.Gateway.Channels {
 		if ch.NotifyTasks && (ch.Type != "telegram" || c.UIWeb.PublicURL == "") {
 			return fmt.Errorf("%w: notify_tasks requires a Telegram channel and [ui-web].public_url", types.ErrInvalidConfig)
@@ -497,6 +500,18 @@ func validateQueueMode(mode string) error {
 		return fmt.Errorf("%w: gateway.queue_mode = %q; want one of serial, latest, debounce, off, smart",
 			types.ErrInvalidConfig, mode)
 	}
+}
+
+// validateSandboxRequire fails load on an unknown mechanism, because a
+// misspelt requirement would otherwise require nothing.
+func validateSandboxRequire(names []string) error {
+	for _, name := range names {
+		if !slices.Contains(SandboxMechanisms, name) {
+			return fmt.Errorf("%w: sandbox.require: unknown mechanism %q; want one of %s",
+				types.ErrInvalidConfig, name, strings.Join(SandboxMechanisms, ", "))
+		}
+	}
+	return nil
 }
 
 // validateContextConfig rejects context-budget settings that would

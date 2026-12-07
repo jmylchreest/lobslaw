@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/sandbox"
 	"github.com/jmylchreest/lobslaw/internal/trace"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -318,5 +319,30 @@ func TestFlushingTwiceDoesNotDoubleCharge(t *testing.T) {
 
 	if got := len(sink.carries()); got != 1 {
 		t.Errorf("got %d carry spans after two flushes", got)
+	}
+}
+
+// The span carries the applied layers as names and counts; a tool that
+// never spawned carries nothing.
+func TestTheToolSpanCarriesConfinement(t *testing.T) {
+	t.Parallel()
+	a, sink, rec := attributor(t)
+	a.noteTool(ToolInvocation{ToolName: "git", Args: `{"secret":"s3cr3t"}`, Output: "private output",
+		Confinement: &sandbox.EnforcementReport{Sandboxed: true, NoNewPrivs: true, SeccompRules: 31,
+			Error: "install landlock: /home/alice/.ssh", Missing: []string{sandbox.MechLandlock}}}, 0, time.Now())
+	a.noteTool(ToolInvocation{ToolName: "read_file"}, 0, time.Now())
+	_ = rec.Close()
+
+	got := map[string]string{}
+	for _, s := range sink.spans() {
+		if s.Kind == trace.KindToolCall {
+			got[s.Name] = s.Confinement
+		}
+	}
+	if want := "no_new_privs seccomp:31 install-error missing:landlock"; got["git"] != want {
+		t.Errorf("git confinement = %q, want %q", got["git"], want)
+	}
+	if got["read_file"] != "" {
+		t.Errorf("an in-process tool claimed confinement %q", got["read_file"])
 	}
 }

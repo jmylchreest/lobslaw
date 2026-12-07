@@ -31,9 +31,13 @@ import (
 //   - nftables egress rules in the network namespace
 //
 // Apply is a no-op when p is nil or all fields are zero.
-func Apply(cmd *exec.Cmd, p *Policy) error {
+//
+// The returned Confinement reports what actually applied; callers call
+// its Report once the command has run, on every path. It may be nil.
+func Apply(cmd *exec.Cmd, p *Policy) (*Confinement, error) {
+	p = withRequired(p)
 	if p == nil {
-		return nil
+		return nil, nil
 	}
 	// Registry and fleet-default policies may be shared across invocations.
 	// Normalise replaces fields but does not mutate slice elements, so a shallow
@@ -41,6 +45,10 @@ func Apply(cmd *exec.Cmd, p *Policy) error {
 	local := *p
 	p = &local
 	p.Normalise()
+	// Refused before anything is spawned: no kernel applies what was not asked for.
+	if m := unrequested(p); m != "" {
+		return nil, &RefusedError{Mechanism: m}
+	}
 
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
@@ -55,7 +63,7 @@ func Apply(cmd *exec.Cmd, p *Policy) error {
 		if p.Namespaces.User {
 			uid, gid, err := callerUIDGID()
 			if err != nil {
-				return fmt.Errorf("caller uid/gid: %w", err)
+				return nil, fmt.Errorf("caller uid/gid: %w", err)
 			}
 			cmd.SysProcAttr.UidMappings = []syscall.SysProcIDMap{
 				{ContainerID: 0, HostID: uid, Size: 1},
@@ -73,13 +81,34 @@ func Apply(cmd *exec.Cmd, p *Policy) error {
 	// the policy asks for NoNewPrivs / Landlock / seccomp enforcement.
 	// The helper runs inside the namespaces set up above, then
 	// performs the three installs before execve'ing the real target.
-	if needsReexec(p) {
-		if err := rewriteForHelperReexec(cmd, p); err != nil {
-			return fmt.Errorf("rewrite for sandbox helper: %w", err)
+	conf := &Confinement{policy: p}
+	if !needsReexec(p) {
+		// Clone flags either apply or fail Start, so the parent can vouch for them.
+		conf.parent = EnforcementReport{Sandboxed: p.Namespaces.Enabled(), NetNS: p.Namespaces.Network}
+		if m := conf.parent.unapplied(p.Require); m != "" {
+			return nil, &RefusedError{Mechanism: m}
+		}
+		conf.parent.Missing = conf.parent.MissingFrom(p)
+		return conf, nil
+	}
+	if err := rewriteForHelperReexec(cmd, p); err != nil {
+		return nil, fmt.Errorf("rewrite for sandbox helper: %w", err)
+	}
+	if err := conf.attachReportPipe(cmd); err != nil {
+		return nil, err
+	}
+	return conf, nil
+}
+
+// unrequested is the first required mechanism p does not ask for, which
+// no kernel could then apply.
+func unrequested(p *Policy) string {
+	for _, m := range p.Require {
+		if !p.Requests(m) {
+			return m
 		}
 	}
-
-	return nil
+	return ""
 }
 
 // needsReexec reports whether the Policy has enforcement fields set

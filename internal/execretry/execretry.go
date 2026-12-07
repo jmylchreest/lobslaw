@@ -46,6 +46,13 @@ const (
 // real ExitError behind five retries would turn a clear failure into
 // a slow one.
 func Run(ctx context.Context, cmd *exec.Cmd) error {
+	return RunWith(ctx, cmd, nil)
+}
+
+// RunWith is Run with beforeRetry called on each repeat attempt's fresh
+// command, for state that must not be shared between attempts — a
+// sandbox report pipe, for one. A beforeRetry error ends the run.
+func RunWith(ctx context.Context, cmd *exec.Cmd, beforeRetry func(*exec.Cmd) error) error {
 	var err error
 	backoff := initialBackoff
 	for attempt := range maxAttempts {
@@ -57,6 +64,11 @@ func Run(ctx context.Context, cmd *exec.Cmd) error {
 				return err
 			}
 			cmd = cloneForRetry(ctx, cmd)
+			if beforeRetry != nil {
+				if rerr := beforeRetry(cmd); rerr != nil {
+					return rerr
+				}
+			}
 			time.Sleep(backoff)
 			backoff *= 2
 		}
@@ -107,8 +119,11 @@ func cloneForRetry(ctx context.Context, src *exec.Cmd) *exec.Cmd {
 	if len(args) == 0 {
 		args = []string{src.Path}
 	}
-	fresh := exec.CommandContext(ctx, args[0], args[1:]...)
-	fresh.Path = src.Path
+	// Built from the resolved Path, not args[0]: the sandbox rewrite sets
+	// args[0] to "lobslaw", which a PATH lookup fails, and that error
+	// would stick to the clone however Path is set afterwards.
+	fresh := exec.CommandContext(ctx, src.Path)
+	fresh.Args = args
 	fresh.Env = src.Env
 	fresh.Dir = src.Dir
 	fresh.Stdin = src.Stdin

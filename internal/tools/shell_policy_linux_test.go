@@ -22,8 +22,12 @@ func init() {
 	if err == nil {
 		err = os.Unsetenv(sandbox.PolicyEnvVar)
 	}
+	var report *os.File
 	if err == nil {
-		err = sandbox.InstallAndExec(p, os.Args[3], os.Args[3:], os.Environ())
+		report, err = sandbox.ReportFile()
+	}
+	if err == nil {
+		err = sandbox.InstallAndExec(p, report, os.Args[3], os.Args[3:], os.Environ())
 	}
 	_, _ = fmt.Fprintln(os.Stderr, err)
 	os.Exit(1)

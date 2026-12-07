@@ -18,11 +18,11 @@ import (
 // returns its path. Used by integration tests that need to exec the
 // real sandbox-exec subcommand (plain `go test` doesn't give us the
 // compiled binary otherwise).
-func buildHelperBinary(t *testing.T) string {
+func buildHelperBinary(t testing.TB, tags ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "lobslaw")
-	cmd := exec.Command("go", "build", "-o", bin, ".")
+	cmd := exec.Command("go", "build", "-tags="+strings.Join(tags, ","), "-o", bin, ".")
 	cmd.Stderr = os.Stderr
 	cmd.Stdout = os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -247,9 +247,11 @@ func TestApplyEndToEndRewritesForHelperAndEnforces(t *testing.T) {
 
 	cmd := exec.Command("/bin/cat", "/proc/self/status")
 	cmd.Env = os.Environ()
-	if err := sandbox.Apply(cmd, policy); err != nil {
+	conf, err := sandbox.Apply(cmd, policy)
+	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
+	defer conf.Report()
 
 	// Apply rewrote cmd to use /proc/self/exe — but /proc/self/exe
 	// within `go test` resolves to the test binary, not lobslaw. Point
@@ -287,7 +289,7 @@ func TestApplyNoEnforcementFieldsDoesNotRewrite(t *testing.T) {
 	}
 	cmd := exec.Command("/bin/true")
 	originalPath := cmd.Path
-	if err := sandbox.Apply(cmd, policy); err != nil {
+	if _, err := sandbox.Apply(cmd, policy); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	if cmd.Path != originalPath {

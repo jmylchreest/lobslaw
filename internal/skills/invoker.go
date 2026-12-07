@@ -42,10 +42,11 @@ type InvokeRequest struct {
 // so callers can JSON-decode into a shape of their choosing;
 // Stderr is captured for diagnostic surfacing.
 type InvokeResult struct {
-	ExitCode int
-	Stdout   []byte
-	Stderr   []byte
-	Duration time.Duration
+	ExitCode    int
+	Stdout      []byte
+	Stderr      []byte
+	Duration    time.Duration
+	Confinement sandbox.EnforcementReport
 }
 
 // RunSpec bundles everything the runner needs for one invocation.
@@ -61,11 +62,18 @@ type RunSpec struct {
 	Policy *sandbox.Policy
 }
 
+// RunResult is a finished subprocess: its exit code and what the
+// sandbox actually applied to it.
+type RunResult struct {
+	ExitCode    int
+	Confinement sandbox.EnforcementReport
+}
+
 // SubprocessRunner abstracts exec.Cmd creation so tests can
 // substitute a fake that records argv / env / stdin / policy
 // without actually spawning python/bash. Production uses CmdBuilder.
 type SubprocessRunner interface {
-	Run(ctx context.Context, spec RunSpec) (int, error)
+	Run(ctx context.Context, spec RunSpec) (RunResult, error)
 }
 
 // CmdBuilder is the production runner — builds an exec.Cmd,
@@ -77,9 +85,9 @@ type CmdBuilder struct{}
 // error — the int exit code is the signal; err is reserved for
 // spawn failures (binary missing, permission denied, sandbox
 // install error).
-func (CmdBuilder) Run(ctx context.Context, spec RunSpec) (int, error) {
+func (CmdBuilder) Run(ctx context.Context, spec RunSpec) (RunResult, error) {
 	if len(spec.Argv) == 0 {
-		return -1, errors.New("skills: empty argv")
+		return RunResult{ExitCode: -1}, errors.New("skills: empty argv")
 	}
 	cmd := exec.CommandContext(ctx, spec.Argv[0], spec.Argv[1:]...)
 	cmd.Env = spec.Env
@@ -87,19 +95,26 @@ func (CmdBuilder) Run(ctx context.Context, spec RunSpec) (int, error) {
 	cmd.Stdout = spec.Stdout
 	cmd.Stderr = spec.Stderr
 
-	if spec.Policy != nil {
-		if err := sandbox.Apply(cmd, spec.Policy); err != nil {
-			return -1, fmt.Errorf("skills: sandbox apply: %w", err)
-		}
+	conf, err := sandbox.Apply(cmd, spec.Policy)
+	if err != nil {
+		return RunResult{ExitCode: -1}, fmt.Errorf("skills: sandbox apply: %w", err)
 	}
-
-	if err := cmd.Run(); err != nil {
+	err = cmd.Run()
+	res := RunResult{Confinement: conf.Report()}
+	// An invocation error, not output: the skill never ran.
+	if rerr := res.Confinement.Err(); rerr != nil {
+		res.ExitCode = -1
+		return res, fmt.Errorf("skills: sandbox: %w", rerr)
+	}
+	if err != nil {
 		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
-			return ee.ExitCode(), nil
+			res.ExitCode = ee.ExitCode()
+			return res, nil
 		}
-		return -1, err
+		res.ExitCode = -1
+		return res, err
 	}
-	return 0, nil
+	return res, nil
 }
 
 // MountResolver returns the per-label rwx mode + resolved root for
@@ -338,7 +353,7 @@ func (i *Invoker) Invoke(ctx context.Context, req InvokeRequest) (*InvokeResult,
 	stderr := &cappedBuffer{cap: maxInvocationStderrBytes}
 
 	started := time.Now()
-	exitCode, err := i.runner.Run(runCtx, RunSpec{
+	run, err := i.runner.Run(runCtx, RunSpec{
 		Argv:   argv,
 		Env:    env,
 		Stdin:  bytesReader(stdinBytes),
@@ -351,10 +366,11 @@ func (i *Invoker) Invoke(ctx context.Context, req InvokeRequest) (*InvokeResult,
 		return nil, fmt.Errorf("skills: run %q: %w", skill.Name(), err)
 	}
 	return &InvokeResult{
-		ExitCode: exitCode,
-		Stdout:   stdout.Bytes(),
-		Stderr:   stderr.Bytes(),
-		Duration: dur,
+		ExitCode:    run.ExitCode,
+		Stdout:      stdout.Bytes(),
+		Stderr:      stderr.Bytes(),
+		Duration:    dur,
+		Confinement: run.Confinement,
 	}, nil
 }
 

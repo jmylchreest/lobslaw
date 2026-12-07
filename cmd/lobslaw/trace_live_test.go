@@ -220,3 +220,18 @@ func TestTraceTurnIdRefusesNoneAndTwo(t *testing.T) {
 		}
 	}
 }
+
+// Each tool call shows what its sandbox actually applied.
+func TestTheTurnRenderShowsConfinement(t *testing.T) {
+	spans := append(spansForTurn(), trace.Span{
+		TurnID: "t1", SpanID: "s3", Kind: trace.KindToolCall, Name: "git",
+		StartedAt: time.Now(), Outcome: trace.OutcomeOK,
+		Confinement: "no_new_privs landlock:v5/3 seccomp:31",
+	})
+	var buf bytes.Buffer
+	renderTurn(&buf, "node-a", "t1", spans)
+	out := buf.String()
+	if !strings.Contains(out, "CONFINEMENT") || !strings.Contains(out, "landlock:v5/3 seccomp:31") {
+		t.Errorf("the confinement column is missing:\n%s", out)
+	}
+}

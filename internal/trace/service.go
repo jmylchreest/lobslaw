@@ -111,7 +111,8 @@ func SpanToProto(s Span) *lobslawv1.TraceSpan {
 		BilledTo:    s.BilledTo,
 		Error:       s.Error,
 		//nolint:gosec // a failover position is single digits
-		Attempt: int32(s.Attempt),
+		Attempt:     int32(s.Attempt),
+		Confinement: s.Confinement,
 	}
 	if !s.StartedAt.IsZero() {
 		out.StartedAt = timestamppb.New(s.StartedAt)
@@ -139,13 +140,14 @@ func SpanFromProto(p *lobslawv1.TraceSpan) Span {
 			CompletionTokens: int(p.GetCompletionTokens()),
 			CachedTokens:     int(p.GetCachedTokens()),
 		},
-		CostUSD:    p.GetCostUsd(),
-		ResultSize: int(p.GetResultBytes()),
-		Unit:       p.GetUnit(),
-		Quantity:   p.GetQuantity(),
-		BilledTo:   p.GetBilledTo(),
-		Error:      p.GetError(),
-		Attempt:    int(p.GetAttempt()),
+		CostUSD:     p.GetCostUsd(),
+		ResultSize:  int(p.GetResultBytes()),
+		Unit:        p.GetUnit(),
+		Quantity:    p.GetQuantity(),
+		BilledTo:    p.GetBilledTo(),
+		Error:       p.GetError(),
+		Attempt:     int(p.GetAttempt()),
+		Confinement: p.GetConfinement(),
 	}
 	if p.GetStartedAt() != nil {
 		out.StartedAt = p.GetStartedAt().AsTime()

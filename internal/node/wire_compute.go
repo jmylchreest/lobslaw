@@ -201,7 +201,11 @@ func (n *Node) wireCompute() error {
 	if n.skillRegistry != nil {
 		n.skillRegistry.SetPolicySink(n.toolRegistry)
 	}
-	n.applyOperatorPolicies()
+	probe := sandbox.Probe()
+	if err := n.applySandboxRequire(probe); err != nil {
+		return err
+	}
+	n.warnSandboxGaps(probe, n.applyOperatorPolicies())
 
 	if err := n.wireResolver(); err != nil {
 		return err
@@ -1519,7 +1523,7 @@ func truncateLine(s string, n int) string {
 }
 
 // applyOperatorPolicies loads the operator's policy.d chain onto the
-// tool registry.
+// tool registry, and returns what it applied for the boot capability check.
 //
 // This is step 2 of the ordering the comment above SetPolicySink has
 // always described: skills register their own bundled policies during
@@ -1538,15 +1542,15 @@ func truncateLine(s string, n int) string {
 // the operator believes is in place. Rejections are reported
 // individually rather than counted, because "3 files rejected" does not
 // tell anybody which tool is now running on the fleet default.
-func (n *Node) applyOperatorPolicies() {
+func (n *Node) applyOperatorPolicies() map[string]*sandbox.Policy {
 	if n.toolRegistry == nil || len(n.cfg.SandboxPolicyDirs) == 0 {
-		return
+		return nil
 	}
 	res, err := sandbox.LoadPolicyDirs(n.cfg.SandboxPolicyDirs, sandbox.LoadOptions{})
 	if err != nil {
 		n.log.Error("sandbox: operator policy.d failed to load; tools keep their defaults",
 			"dirs", n.cfg.SandboxPolicyDirs, "err", err)
-		return
+		return nil
 	}
 	// Rejected names and Errors are parallel report channels, not a
 	// pair: a permission reject records a name and logs its own reason
@@ -1562,7 +1566,7 @@ func (n *Node) applyOperatorPolicies() {
 	}
 	if len(res.Policies) == 0 {
 		n.log.Debug("sandbox: no operator policies found", "dirs", n.cfg.SandboxPolicyDirs)
-		return
+		return nil
 	}
 	tools := make([]string, 0, len(res.Policies))
 	for name, policy := range res.Policies {
@@ -1576,6 +1580,7 @@ func (n *Node) applyOperatorPolicies() {
 	n.log.Info("sandbox: operator policies applied",
 		"tools", tools, "dirs", n.cfg.SandboxPolicyDirs,
 		"presets", len(res.PresetsLoaded), "overridden_builtins", res.OverriddenBuiltins)
+	return res.Policies
 }
 
 // disabledToolPatterns resolves compute.disabled_tools.

@@ -243,7 +243,7 @@ func renderTurn(out io.Writer, source, turnID string, spans []trace.Span) {
 	_, _ = fmt.Fprintln(out)
 
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "KIND\tPROVIDER\tNAME\tTRY\tOUTCOME\tDURATION\tTOKENS\tCOST\tDETAIL")
+	_, _ = fmt.Fprintln(w, "KIND\tPROVIDER\tNAME\tTRY\tOUTCOME\tDURATION\tTOKENS\tCOST\tCONFINEMENT\tDETAIL")
 	for _, s := range spans {
 		tokens := ""
 		if s.Usage.PromptTokens+s.Usage.CompletionTokens > 0 {
@@ -274,8 +274,8 @@ func renderTurn(out io.Writer, source, turnID string, spans []trace.Span) {
 		if s.Duration > 0 {
 			dur = s.Duration.Round(time.Millisecond).String()
 		}
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\n",
-			s.Kind, s.Provider, s.Name, s.Attempt, s.Outcome, dur, tokens, cost, s.Error)
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			s.Kind, s.Provider, s.Name, s.Attempt, s.Outcome, dur, tokens, cost, s.Confinement, s.Error)
 	}
 	_ = w.Flush()
 
