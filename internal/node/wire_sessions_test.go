@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
@@ -117,5 +119,94 @@ func TestTelegramTranscriptAdapterPreservesSummaryCoverage(t *testing.T) {
 	got, err := adapter.LoadTranscript(t.Context(), gateway.SessionRef{Channel: "telegram", ChannelID: "42"}, 1)
 	if err != nil || got.Summary != rec.Summary || !reflect.DeepEqual(got.SummarisedTurnIDs, []string{"tg-6", "tg-7"}) || len(got.Messages) != 1 || got.Messages[0].TurnID != "tg-7" {
 		t.Fatalf("summary coverage was lost: %+v, %v", got, err)
+	}
+}
+
+func summaryAdapterFixture(t *testing.T, rec *lobslawv1.SessionRecord) (*sessionSummaryAdapter, *memory.Store) {
+	t.Helper()
+	key, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := memory.OpenStore(filepath.Join(t.TempDir(), "state.db"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if rec != nil {
+		raw, err := proto.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Put(memory.BucketSessions, rec.Id, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &sessionSummaryAdapter{inner: memory.NewSessionService(nil, store, memory.SessionConfig{})}, store
+}
+
+func TestSessionSummaryAdapterMetadataDoesNotDecodeMessages(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		rec  *lobslawv1.SessionRecord
+	}{
+		{"missing", nil},
+		{"legacy unknown", &lobslawv1.SessionRecord{Id: "rest:1", NextSeq: 2}},
+		{"derived and exposed", &lobslawv1.SessionRecord{Id: "rest:1", FirstSeq: 2, NextSeq: 5, SummaryThroughSeq: 3, Summary: "earlier context", Title: "A title", ConnectorProvenance: turn.ProvenanceDerived, UntrustedExposure: true}},
+		{"clean", &lobslawv1.SessionRecord{Id: "rest:1", NextSeq: 2, ConnectorProvenance: turn.ProvenanceClean}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			adapter, store := summaryAdapterFixture(t, tc.rec)
+			key := turn.SessionKey{Channel: "rest", ChannelID: "1"}
+			want, err := adapter.inner.LoadTranscript(t.Context(), toMemoryKey(key))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Put(memory.BucketSessionMessages, "rest:1:00000000000000000001", []byte{0xff}); err != nil {
+				t.Fatal(err)
+			}
+			summary, provenance, exposed, through, next, err := adapter.Pending(t.Context(), key)
+			if err != nil || summary != want.Summary || provenance != want.ConnectorProvenance || exposed != want.UntrustedExposure || through != want.SummaryThroughSeq || next != want.NextSeq {
+				t.Errorf("Pending = %q, %v, %v, %d, %d, %v; want %+v", summary, provenance, exposed, through, next, err, want)
+			}
+			title, err := adapter.Title(t.Context(), key)
+			if err != nil || title != want.Title {
+				t.Errorf("Title = %q, %v; want %q", title, err, want.Title)
+			}
+		})
+	}
+}
+
+type unexpectedCompactionSummarizer struct {
+	t *testing.T
+}
+
+func (s unexpectedCompactionSummarizer) SummarizeConversation(context.Context, string, []compute.Message) (string, error) {
+	s.t.Error("idle poll called the summariser")
+	return "", errors.New("unexpected compaction")
+}
+
+func TestSessionSummaryAdapterIdlePollDoesNotDecodeMessages(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		next    uint64
+		through uint64
+	}{
+		{"within verbatim window", 2, 0},
+		{"already summarised", 100, 97},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			adapter, store := summaryAdapterFixture(t, &lobslawv1.SessionRecord{Id: "rest:1", NextSeq: tc.next, SummaryThroughSeq: tc.through})
+			if err := store.Put(memory.BucketSessionMessages, "rest:1:00000000000000000001", []byte{0xff}); err != nil {
+				t.Fatal(err)
+			}
+			compactor := compute.NewCompactor(adapter, unexpectedCompactionSummarizer{t}, compute.CompactorConfig{KeepMessages: 2})
+			compacted, err := compactor.MaybeCompact(t.Context(), turn.SessionKey{Channel: "rest", ChannelID: "1"})
+			if err != nil || compacted {
+				t.Fatalf("idle poll = %v, %v; want false, nil", compacted, err)
+			}
+		})
 	}
 }

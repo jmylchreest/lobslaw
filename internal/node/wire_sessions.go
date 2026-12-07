@@ -195,9 +195,12 @@ func toMemoryKey(k turn.SessionKey) memory.SessionRef {
 }
 
 func (a *sessionSummaryAdapter) Pending(ctx context.Context, k turn.SessionKey) (string, lobslawv1.ConnectorProvenance, bool, uint64, uint64, error) {
-	t, err := a.inner.LoadTranscript(ctx, toMemoryKey(k))
+	t, err := a.inner.Describe(ctx, toMemoryKey(k))
 	if err != nil {
 		return "", turn.ProvenanceUnknown, false, 0, 0, err
+	}
+	if t == nil {
+		return "", turn.ProvenanceClean, false, 0, 0, nil
 	}
 	return t.Summary, t.ConnectorProvenance, t.UntrustedExposure, t.SummaryThroughSeq, t.NextSeq, nil
 }
@@ -215,11 +218,11 @@ func (a *sessionSummaryAdapter) PutSummary(ctx context.Context, k turn.SessionKe
 }
 
 func (a *sessionSummaryAdapter) Title(ctx context.Context, k turn.SessionKey) (string, error) {
-	t, err := a.inner.LoadTranscript(ctx, toMemoryKey(k))
+	t, err := a.inner.Describe(ctx, toMemoryKey(k))
 	if err != nil {
 		return "", err
 	}
-	return t.Title, nil
+	return t.GetTitle(), nil
 }
 
 func (a *sessionSummaryAdapter) PutTitle(ctx context.Context, k turn.SessionKey, title string) error {

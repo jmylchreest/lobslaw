@@ -563,7 +563,10 @@ The index record carries the retained range (`first_seq`, `next_seq`); message b
 - **Zero-padding is load-bearing.** bbolt orders keys bytewise, so `%020d` makes lexical order identical to sequence order. Without it, message 10 sorts before message 9 and a transcript silently scrambles on the tenth message.
 - **The `:` separator is load-bearing too.** The message prefix is `"<session_id>:"` *including* the trailing colon — otherwise session `rest:1` would prefix-match `rest:10`'s transcript. Channel and channel-id are both rejected if they contain `:`, same rule as channel state.
 
-Reads use `Store.ForEachPrefix`, which cursor-seeks straight to the range rather than decrypting every message in the cluster to find one conversation.
+Transcript reads use `Store.ForEachPrefix`, which cursor-seeks to the session.
+`LoadRange` seeks to the first sequence after its lower bound and stops at its
+upper bound, decrypting and decoding only that interval. Compaction reads pending
+summary metadata and the title through `Describe`, without reading message bodies.
 
 **Who a channel-id belongs to is the channel's business.** The store enforces the key shape and nothing about ownership, because ownership isn't uniform: a Telegram channel-id is a *chat*, deliberately shared by every member of a group, while a REST channel-id is `"<escaped-user>/<client session_id>"` so two callers picking the same id get two conversations. A `rec.UserId` check in the store would break the first case to fix the second. Channels that mint ids from client input scope them; channels whose ids are already an address don't need to. What the *agent* may read across those conversations is a separate question, answered in [Transcript visibility](#transcript-visibility).
 
