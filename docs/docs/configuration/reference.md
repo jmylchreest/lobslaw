@@ -807,7 +807,7 @@ starts unconfined with a warning, and one asking for `network_isolation`
 fails to start.
 
 Without `network_isolation` the server can connect to any host directly. It
-runs in its own user, PID and IPC namespaces, so it cannot see or signal the
+runs in its own user, PID, IPC and UTS namespaces, so it cannot see or signal the
 node's processes. A host that refuses user namespaces gets the node's own
 instead, with one warning per server; there the server can signal lobslaw and
 every process of its user unless the kernel has Landlock ABI 6 (6.12 or later),
@@ -821,9 +821,10 @@ example `no_new_privs landlock:v5/9 caps_dropped seccomp:31`), and a
 
 The first time a server starts, the node records a sha256 of each tool's name,
 description and input schema. When a server's session is rebuilt, a tool whose
-definition differs, or that the server did not list before, is withheld: it is
-not offered to the model and a call to it fails. A warning names the server,
-the tool and the digest, and `mcp_list` shows it under `pending_reapproval`
+definition differs, or that the server did not list before, is withheld: a call to
+it fails with a message naming it. The tool list is built once at startup, so the
+model keeps being offered a changed tool's old definition until you approve. A
+warning names the server, the tool and the digest, and `mcp_list` shows it under `pending_reapproval`
 with its `change` (`changed` or `new`) and `sha256`, but not its text. The
 `mcp_approve` tool (`server`, `tool`, `sha256`) registers it and takes the new
 definition as the pin; it asks you to confirm, naming the digest and showing

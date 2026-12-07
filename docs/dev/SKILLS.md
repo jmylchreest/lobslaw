@@ -472,7 +472,7 @@ A signed-plugin deployment (under `signing_policy = require`) should require sig
 - Server notifications (push updates from server → client).
 - Streaming tool responses.
 - Resources / prompts / sampling (only tools are consumed).
-- A sandbox for the MCP `install` command, which runs unconfined once before the server starts.
+- Network isolation for the MCP `install` command. It runs under the server's sandbox policy and cache, but without `network_isolation`, because it fetches from a package registry.
 - `.mcp.json` manifest signature verification.
 
 ---

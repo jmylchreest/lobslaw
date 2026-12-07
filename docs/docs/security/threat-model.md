@@ -103,7 +103,7 @@ The sandbox is the **last line** — it bounds blast radius after policy, hooks,
 - Prevent kernel exploits. CLONE_NEWUSER + Landlock + seccomp (which also refuses any further `CLONE_NEW*` from the tool) narrow the kernel attack surface but don't eliminate it.
 - Stop a stdio MCP server, or a skill, without `network_isolation` from connecting to a host directly. Its `networks` list is then advisory and `mcp_list` says so.
 - Stop a `network_isolation` tool connecting to a Unix socket at a filesystem path. Those sockets are not network-namespaced, and seccomp and Landlock cannot filter by path, so the tool can reach `systemd-resolved`, D-Bus or, if the service user is in the `docker` group, `/var/run/docker.sock`. A private mount namespace ([#582](https://github.com/jmylchreest/lobslaw/issues/582)) is the fix.
-- Confine an MCP server's `install` command, which runs once before the server and is not sandboxed.
+- Isolate an MCP server's `install` command from the network. It runs before each start under the server's own sandbox policy and private cache, but without `network_isolation`, because it has to reach the package registry.
 - Guarantee that confinement applied. Landlock degrades silently on a kernel without it. The node warns at boot and per tool, `lobslaw trace` shows what applied to each call, and `[sandbox] require` refuses instead of degrading.
 
 The complementary defence layers are documented in [policy engine](/security/policy-engine), [sandbox](/security/sandbox), and [egress and ACL](/security/egress-and-acl).
