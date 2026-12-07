@@ -168,6 +168,62 @@ func TestIsolatedToolReachesItsAllowedHostThroughTheRelay(t *testing.T) {
 	}
 }
 
+// fetchScript is a Python skill that uses only the standard library:
+// urllib reads HTTP_PROXY and HTTPS_PROXY, as any such skill would.
+const fetchScript = `
+import ssl, sys, urllib.request as u
+ctx = ssl._create_unverified_context()
+def get(label, url, direct=False):
+    handlers = [u.ProxyHandler({})] if direct else []
+    try:
+        r = u.build_opener(*handlers, u.HTTPSHandler(context=ctx)).open(url, timeout=10)
+        print("%s=reached %d %s" % (label, r.status, r.read().decode()))
+    except Exception as e:
+        print("%s=refused %s" % (label, str(e).replace("\n", " ")))
+get("allowed", sys.argv[1])
+get("allowed-tls", sys.argv[2])
+get("denied", sys.argv[3])
+get("direct", sys.argv[1], direct=True)
+`
+
+// An isolated Python skill reaches its allowed host only through the
+// relay, using nothing but the standard library, and is refused any other.
+func TestIsolatedPythonSkillReachesItsAllowedHostThroughTheRelay(t *testing.T) {
+	requireTools(t, "python3")
+	fx := newRelayFixture(t)
+	bin := buildHelperBinary(t)
+	script := `exec python3 -c "$FETCH" ` + strings.Join([]string{fx.allowed, fx.allowedTLS, fx.denied}, " ")
+	cmd := exec.Command("/bin/sh", "-c", script)
+	cmd.Env = append([]string{"PATH=/usr/sbin:/usr/bin:/bin", "FETCH=" + fetchScript}, egress.SubprocessProxyEnv(fx.proxyURL)...)
+	conf, err := sandbox.Apply(cmd, isolatedPolicy(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Path = bin
+	var buf bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &buf, &buf
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("run: %v\n%s", err, buf.String())
+	}
+	out, rep := buf.String(), conf.Report()
+	for _, want := range []string{"allowed=reached 200 reached\n", "allowed-tls=reached 200 reached\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("want %q in:\n%s", want, out)
+		}
+	}
+	for _, label := range []string{"denied=refused", "direct=refused"} {
+		if !strings.Contains(out, label) {
+			t.Errorf("want %q in:\n%s", label, out)
+		}
+	}
+	if strings.Contains(out, "denied=reached") || strings.Contains(out, "direct=reached") {
+		t.Errorf("SECURITY: a disallowed or direct connection got through:\n%s", out)
+	}
+	if !rep.Relay || !rep.NetFilter || rep.Error != "" {
+		t.Errorf("report = %s, want relay and netfilter", rep)
+	}
+}
+
 // relaysServing lists live relay processes serving socket.
 func relaysServing(socket string) []string {
 	var pids []string
