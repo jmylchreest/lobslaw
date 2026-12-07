@@ -284,21 +284,23 @@ func relayConn(c *net.TCPConn, addr *net.UnixAddr, idle time.Duration) {
 		return
 	}
 	defer func() { _ = u.Close() }()
-	// Traffic either way keeps both sides open, so a one-way download is
-	// not idle; a connection quiet both ways times out.
+	// Progress either way, a read or a write, keeps both sides open, so a
+	// one-way download is not idle. With no progress anywhere, a copy
+	// stuck reading or stuck writing to a peer that stopped consuming
+	// times out, and the slot frees.
 	touch := func() {
 		deadline := time.Now().Add(idle)
-		_ = c.SetReadDeadline(deadline)
-		_ = u.SetReadDeadline(deadline)
+		_ = c.SetDeadline(deadline)
+		_ = u.SetDeadline(deadline)
 	}
 	touch()
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		_, _ = io.Copy(u, touchingReader{c, touch})
+		_, _ = io.Copy(touchingWriter{u, touch}, touchingReader{c, touch})
 		_ = u.CloseWrite()
 	})
 	wg.Go(func() {
-		_, _ = io.Copy(c, touchingReader{u, touch})
+		_, _ = io.Copy(touchingWriter{c, touch}, touchingReader{u, touch})
 		_ = c.CloseWrite()
 	})
 	wg.Wait()
@@ -312,6 +314,20 @@ type touchingReader struct {
 
 func (t touchingReader) Read(p []byte) (int, error) {
 	n, err := t.r.Read(p)
+	if n > 0 {
+		t.touch()
+	}
+	return n, err
+}
+
+// touchingWriter calls touch after every write that moved data.
+type touchingWriter struct {
+	w     io.Writer
+	touch func()
+}
+
+func (t touchingWriter) Write(p []byte) (int, error) {
+	n, err := t.w.Write(p)
 	if n > 0 {
 		t.touch()
 	}

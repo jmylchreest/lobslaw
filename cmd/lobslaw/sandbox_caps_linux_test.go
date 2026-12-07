@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/sandbox"
+	"github.com/jmylchreest/lobslaw/internal/sandbox/sandboxtest"
 )
 
 // checkNoCapabilities fails unless every capability set in a
@@ -42,7 +43,9 @@ func TestTheTargetHoldsNoCapabilities(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if !tc.uid0 && os.Geteuid() != 0 {
+			if tc.uid0 {
+				sandboxtest.RequireCapableUserNS(t)
+			} else if os.Geteuid() != 0 {
 				t.Skip("an unprivileged helper has no bounding set to drop")
 			}
 			rep, out := runConfined(t, bin, tc.policy, "/bin/cat", "/proc/self/status")
@@ -65,6 +68,7 @@ func TestNetfilterInstallsBeforeTheCapabilityDrop(t *testing.T) {
 			t.Skip("nft is not installed")
 		}
 	}
+	sandboxtest.RequireCapableUserNS(t)
 	bin := buildHelperBinary(t)
 	p := &sandbox.Policy{
 		Namespaces:    sandbox.NamespaceSet{User: true, PID: true, Network: true},
