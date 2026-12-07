@@ -252,6 +252,25 @@ boxes stay open.
 - **R33:** the teams `inbox_post` delegation (#348) overlaps 33c. Deciding whether it already *is*
   the delegation primitive comes before building another.
 
+### Bookkeeping (reviewed 2026-12-07)
+
+R35 and R32 re-checked against the tree after the sandbox work. A box is ticked only where a named
+test proves it, as on 2026-08-17.
+
+- **R35 stays 🟨.** 35a, 35b(a) for isolated skills and the new 35d have landed and their boxes are
+  ticked, each against a test that exists. The one open box is the bypass skill: a skill with no
+  declared network is still not offline, which is the owner's decision and not built.
+- **35b(b) is dropped.** The seccomp `AF_INET` argument filter adds almost nothing once skills are
+  in a network namespace; it is recorded as considered and not built.
+- **35d is new.** Stdio MCP servers were unsandboxed. R32 described them as sandboxed, and
+  `threat-model.md` said an opt-in network namespace was "on the roadmap" when no item existed. R32
+  is corrected in place and the threat model now matches the code.
+- **R32's status is unchanged** (✅ in the index). Only the sentences that described stdio
+  confinement were wrong.
+- **Many R35 tests are Linux only.** The report, `require`, relay, capability and scope tests need a
+  kernel with the mechanism, and run in a privileged Linux container or CI; on macOS they are
+  skipped or not built. A ticked box names the test, not the platform it ran on.
+
 ### Status drift
 
 Written before Phase-12-era work landed, and re-verified against the tree on 2026-08-15 after
@@ -4464,9 +4483,15 @@ else runs it.
 
 A stdio server and an SSE server are not the same grant wearing different clothes.
 
-A stdio server is a process this node spawned. It runs under the sandbox, its egress goes through
-smokescreen as role `mcp/<name>`, and the set of hosts it may reach comes from config. If it
-misbehaves the blast radius is a local process under confinement.
+A stdio server is a process this node spawned. Its egress is steered through smokescreen as role
+`mcp/<name>`, and the set of hosts it may reach comes from config. If it misbehaves the blast
+radius is a local process.
+
+> **Corrected 2026-12-07.** This section first said a stdio server "runs under the sandbox". It did
+> not: `internal/mcp` spawned it with a plain `exec.CommandContext` and never called
+> `sandbox.Apply`, and its host list was advisory because the proxy variables are a hint it could
+> ignore. R35's 35d is what put stdio servers under NoNewPrivs, Landlock, seccomp and dropped
+> capabilities, and `network_isolation` is what makes the list binding.
 
 An SSE server is a URL. Nothing about it is confined by us. It is a third party that receives
 every argument of every tool call routed to it, returns content that lands in the model's context,
@@ -4511,8 +4536,9 @@ The gates, in order:
   reads `MCPServerNetworks` and `egress.ForMCP` wires role `mcp/<name>` — but nothing populates
   that map. `wire_egress.go` sets it to `map[string][]string{}` with a comment deferring the real
   rules to "Phase E.4 + E.6", and `MCPServerConfig` has no `network` field to populate it FROM.
-  So the per-server host ACL is plumbed and empty, and today's stdio servers are confined by the
-  sandbox rather than by that allowlist.
+  So the per-server host ACL is plumbed and empty, and today's stdio servers have no enforced
+  allowlist. (When this was written they were also wrongly thought to be sandboxed; R35's 35d added
+  that, and `network_isolation` there is what makes the allowlist binding for a stdio server.)
 
   For stdio that is a gap. For SSE it is the whole control: there is no subprocess to confine, so
   the ACL is the only thing standing between "a URL an operator declared" and "any host the far end
@@ -4841,10 +4867,15 @@ looking for it on purpose.
 
 ## R35 — what the sandbox actually enforces
 
-🟨 **Partial:** 35b(c) parse-time refusal, 35c sandbox limits and mechanism documentation,
-and the stale `netfilter/doc.go` wiring sentence have landed. 35a reporting and fail-closed
-requirements, and 35b(a)/(b) egress changes remain open. 🔴 P0 on the reporting half.
+🟨 **Partial:** 35a (the enforcement report, the boot and per-tool WARN, `[sandbox] require`),
+35b(a) for isolated skills (the proxy relay), 35b(c), 35c and the new 35d (stdio MCP servers)
+have landed. Still open: making every skill offline unless it declares a network, which is the
+owner's call and closes the last 35b box. 35b(b) was considered and dropped. 🔴 P0 on the
+reporting half, which is done.
 
+> **Before 2026-12-07:** 🟨 **Partial.** 35b(c), 35c and the `netfilter/doc.go` sentence had
+> landed; 35a and 35b(a)/(b) were open.
+>
 > **Before 2026-11-29:** ⬜ **Not started.** 🔴 P0 on the reporting half.
 
 ### Why this item exists now
@@ -4981,10 +5012,20 @@ The blocker is already written down in `wire_egress.go`: *"HTTP libraries that d
 python or bash, so this is a real ergonomic cost, not a footnote — it is the reason the split exists.
 Costing that adapter, per runtime, is the actual work of this item.
 
+> **Built 2026-12-07 as one relay, not per-runtime adapters.** The sandbox helper starts a
+> loopback-to-UDS byte relay inside the isolated namespace and points `HTTPS_PROXY` at it, so any
+> runtime that honours the variable works. This covers isolated skills and, through 35d, isolated
+> MCP servers. Making the UDS path the default for every skill, which is what removes the
+> isolated/non-isolated split, is not built: it is the owner's decision.
+
 **(b) Deny `socket(AF_INET, …)` in seccomp for skills whose egress is UDS.** Complements (a) rather
 than replacing it: it makes bypass unavailable rather than merely unrouted. The existing filter is a
 syscall-*name* deny-list, so this needs argument-value filtering (seccomp-bpf can compare scalar
 args; the current builder does not). Smaller than (a) and useless without it.
+
+> **Dropped 2026-12-07.** Once every skill is in a network namespace with no route out, an
+> `AF_INET` argument filter adds almost nothing, and the namespace is not yet universal for the
+> reason in (a). Considered and not built.
 
 **(c) Refuse the combination at parse.** `network = [...]` with `network_isolation = false` becomes
 an error, or at minimum a warning naming the gap. Cheap, and it converts a silent weakness into a
@@ -5005,19 +5046,111 @@ ordering rationale above while there.
 
 ### Acceptance
 
-- [ ] Every sandboxed invocation records which mechanisms actually applied, not which were requested.
-- [ ] `lobslaw trace` can answer "what confined this tool call" for a given turn on a given node.
-- [ ] A host with no Landlock produces a visible degraded-enforcement signal, not silence.
-- [ ] `[sandbox] require` refuses rather than degrades, and a test proves it refuses.
+- [x] Every sandboxed invocation records which mechanisms actually applied, not which were requested.
+      (`TestEnforcementReportFromARealReexec` in `cmd/lobslaw`, Linux only, and
+      `TestReportMissingAndDegraded` in `internal/sandbox`)
+- [x] `lobslaw trace` can answer "what confined this tool call" for a given turn on a given node.
+      (`TestTheToolSpanCarriesConfinement` in `internal/compute`, `TestConfinementBecomesAnAttribute`
+      in `internal/trace`, `TestTheTurnRenderShowsConfinement` in `cmd/lobslaw`)
+- [x] A host with no Landlock produces a visible degraded-enforcement signal, not silence.
+      (`TestWarnSandboxGaps` in `internal/node` for the boot WARN,
+      `TestWarnDegradedOncePerToolAndMechanism` in `internal/sandbox` for the per-tool one)
+- [x] `[sandbox] require` refuses rather than degrades, and a test proves it refuses.
+      (`TestRequiredLandlockRefusesWhenItCannotApply` in `cmd/lobslaw`, Linux only, asserts the target
+      never ran; `TestApplySandboxRequireFailsBootOnAMissingMechanism` in `internal/node`;
+      `TestLoadValidatesSandboxRequire` in `pkg/config`)
 - [x] A skill declaring `network` hosts without `network_isolation` either has that enforced below
       the application layer, or fails to load with a message naming the gap. (35c)
 - [x] The docs do not claim, and no item proposes, that Landlock restricts egress here — its rules
       are per-port and the proxy is either a UDS or an ephemeral loopback port.
 - [ ] A skill that ignores `HTTP_PROXY` and opens a socket directly cannot reach a host outside its
       declared set — asserted with a skill that actually does it.
+      Not ticked: the isolated half is shown for a tool by
+      `TestIsolatedToolReachesItsAllowedHostThroughTheRelay` (`curl-direct=000`), but a skill with
+      no declared network is still not offline, and there is no bypass skill that dials over raw
+      TCP and UDP.
 - [x] `SANDBOX.md` states which mechanism covers which concern, the install ordering and why, and
       what none of them cover.
 - [x] `netfilter/doc.go` no longer describes its own wiring as a follow-up step.
+
+Added 2026-12-07, with the work that followed:
+
+- [x] An isolated tool whose runtime cannot use a `unix://` proxy reaches an allowed host through the
+      relay, and a disallowed host and another role's name are refused by smokescreen.
+      (`TestIsolatedToolReachesItsAllowedHostThroughTheRelay` in `cmd/lobslaw`, Linux only, built
+      `CGO_ENABLED=0`; `TestRelayCopiesBothWaysAndPassesHalfClose` in `internal/sandbox`)
+- [x] The relay does not outlive its tool. (`TestTheRelayEndsWithItsTool` in `cmd/lobslaw`, Linux only)
+- [x] The target holds no capabilities, and nftables still installs before they are dropped.
+      (`TestTheTargetHoldsNoCapabilities` and `TestNetfilterInstallsBeforeTheCapabilityDrop` in
+      `cmd/lobslaw`, Linux only; `TestDropCapabilitiesEmptiesEverySetAndLocksNoRoot` in
+      `internal/sandbox`)
+- [x] A sandboxed target cannot signal a process outside its Landlock domain or connect to an abstract
+      unix socket outside it, and can still signal its own child.
+      (`TestScopedTargetCannotSignalOutsideItsDomain`, `TestScopedTargetCannotReachHostAbstractSockets`,
+      `TestScopesWithoutPathsKeepLinksAcrossDirectories` and
+      `TestScopesSkippedBelowABI6KeepFilesystemRules` in `cmd/lobslaw`, Linux only. The below-ABI-6
+      path is exercised with a test hook, not on a real older kernel.)
+- [x] A paths-only policy on a platform with no sandbox is refused rather than run unconfined.
+      (`TestApplyRefusesPathsOnlyPolicy` in `internal/sandbox`, non-Linux builds)
+35b(b), the seccomp `AF_INET` argument filter, has no box: it was dropped, as noted under 35b.
+
+#### 35d · Stdio MCP servers (M)
+
+R32 and `threat-model.md` both described stdio MCP servers as sandboxed, or as "opt-in netns on the
+roadmap". Neither was true: `internal/mcp` spawned them with a plain `exec.CommandContext`, so the
+only control was proxy environment variables, and no roadmap item existed. 35d is that item. It
+extends R35's report, relay and capability drop to the one class of subprocess that had none of them.
+
+- **Default, every stdio server on Linux:** NoNewPrivs, Landlock, seccomp and dropped capabilities;
+  the system presets, the command's own directory and its launcher's cache; an environment of
+  `PATH`, `HOME` and the server's own `env`. No namespaces for a server that does not isolate,
+  because user namespaces fail on hosts that block them.
+- **Opt-in per server:** `network_isolation = true` adds the network namespace, nftables and the
+  relay, which is what makes `networks` binding.
+- **Operator policy:** `policy.d/mcp/<name>.toml` extends the default.
+- **Landlock scopes** (signals and abstract sockets, ABI 6) are what stop a default server, which
+  shares the node's PID namespace, from signalling lobslaw.
+- **Tool-definition pinning** and **a WARN on unpinned launcher packages** follow Microsoft's MCP
+  security controls ("hash tool definitions, detect changes") and the supply-chain guidance.
+
+Acceptance:
+
+- [x] Stdio servers run under NoNewPrivs, Landlock, seccomp and dropped capabilities by default, and
+      a server cannot read a file outside its policy.
+      (`TestDefaultServerPolicy` and `TestDefaultPolicyConfinesAStdioServer` in `internal/mcp`; the
+      second is Linux only)
+- [x] A server's environment never inherits the node's. (`TestServerEnvironmentIsNotInherited`)
+- [x] The sandbox is applied on every start, including a rebuild, and a refusal fails the start.
+      (`TestApplyRunsOnEveryStartIncludingReconnect`, `TestRefusedSandboxFailsStart`)
+- [x] With `network_isolation`, a server cannot dial out directly and reaches an allowed host through
+      the relay. (`TestIsolatedServerPolicy`, `TestServerProxyFollowsIsolation`, and
+      `TestIsolatedStdioServerReachesItsHostOnlyThroughTheRelay`, Linux only, `CGO_ENABLED=0`)
+- [x] `networks` without `network_isolation` warns, and `mcp_list` shows it as advisory.
+      (`TestNetworksWithoutIsolationIsAdvisory`)
+- [x] `policy.d/mcp/<name>.toml` extends the default, and a control the helper cannot apply fails
+      the start. (`TestOperatorPolicyExtendsTheDefault`,
+      `TestOperatorPolicyWithUnenforceableControlsFailsStart`, `TestLoadPolicyDirReadsMCPPoliciesApart`)
+- [x] The spawn report is returned with every invocation and shown by `mcp_list`.
+      (`TestInvokeCarriesTheSpawnReport`)
+- [x] Off Linux a server asking for isolation fails to start, and any other starts unconfined with a
+      warning. (`TestNoSandboxPlatformRefusesIsolation`, `TestNoSandboxPlatformStartsServersUnconfined`
+      and `TestNoSandboxPlatformRefusesRequire`; non-Linux builds)
+- [x] A tool whose definition changes across a session rebuild is withheld until `mcp_approve`.
+      (`TestChangedToolIsWithheldOnReconnect`, `TestNewToolIsWithheld`,
+      `TestApprovalRegistersTheToolAndRepinsIt`, `TestUnchangedReconnectIsANoOp` in `internal/mcp`;
+      `TestChangedRemoteToolNeedsApprovalThroughTheGate` in `internal/node`.) Only a remote server's
+      session is rebuilt in place today, so for a stdio server the pins are recorded and nothing yet
+      compares against them.
+- [x] An `npx`, `bunx`, `pnpm dlx` or `uvx` package with no exact version warns at load and never
+      refuses. (`TestUnpinnedPackage`, `TestLoadWarnsOnUnpinnedLauncher` and
+      `TestAddServerWarnsOnUnpinnedLauncher` in `internal/mcp`)
+- [ ] The `install` command is sandboxed. Not planned yet: it needs registry egress and runs once.
+- [ ] Pins survive a node restart. That needs a Raft record.
+
+Behaviour changes to know about: on a kernel at Landlock ABI 6 or later, `shell_command` cannot
+signal a process an earlier call started; a sandboxed tool cannot reach a host abstract unix socket
+(X11, some D-Bus); and a policy with no paths now gets a Landlock domain, and the ptrace restriction
+that comes with it.
 
 ---
 

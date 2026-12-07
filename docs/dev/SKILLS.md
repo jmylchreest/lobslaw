@@ -162,7 +162,7 @@ echo "{\"reply\": \"got $params\"}"
 1. **Base** — filesystem grants for the handler directory, runtime paths and scratch space; the `DefaultSeccompPolicy` deny-list (same as tools); user, PID, IPC and UTS namespaces; NoNewPrivs. Network isolation is opt-in, and required when network hosts are declared.
 2. **Manifest-declared storage** — each `storage: [{label, mode}]` entry resolves via `Manager.Resolve` and adds that absolute path to Landlock's `AllowedPaths` (with `ReadOnlyPaths` for `mode: read`). A skill declaring `storage: [{label: shared, mode: read}]` can `open(O_RDONLY)` anything under the resolved path and nothing else.
 3. **Runtime executable** — `python3` / `bash` paths are added to the exec allowlist.
-4. **Network** — non-empty `network: [host:port]` entries require `network_isolation: true` at parse. The invoker enables a network namespace and nftables filtering; the skill reaches smokescreen through the configured UDS, where its `skill/<name>` host ACL applies. Without isolation, proxy environment variables would be advisory. Landlock restricts filesystem access only. See [sandbox limits](SANDBOX.md#what-the-sandbox-doesnt-cover).
+4. **Network**: non-empty `network: [host:port]` entries require `network_isolation: true` at parse. The invoker enables a network namespace and nftables filtering; the skill reaches smokescreen through a loopback relay in its namespace that forwards to the configured UDS, where its `skill/<name>` host ACL applies. Without isolation, proxy environment variables would be advisory. Landlock restricts filesystem access only. See [sandbox limits](SANDBOX.md#what-the-sandbox-doesnt-cover).
 
 **Raw paths are rejected in manifests.** Skill authors can't write `path: /etc/shadow` or `path: ../../secrets`. Labels only. An operator who wants a skill to read an arbitrary host path wires a `type: local` storage mount pointing there first — same Raft-replicated audit trail as every other mount.
 
@@ -300,7 +300,7 @@ writable mount after the node started.
 
 ## MCP servers
 
-[Model Context Protocol](https://modelcontextprotocol.io/) servers expose tool surfaces over JSON-RPC 2.0, either as subprocesses over stdio or, when the operator allows it, as remote servers over HTTP+SSE (see [Remote servers](#remote-servers)). Lobslaw's MCP client (`internal/mcp`) consumes these exactly like it consumes locally-authored skills — tools appear in the agent's dispatch table, go through the same per-turn budget, the same hook pipeline, and the same sandbox.
+[Model Context Protocol](https://modelcontextprotocol.io/) servers expose tool surfaces over JSON-RPC 2.0, either as subprocesses over stdio or, when the operator allows it, as remote servers over HTTP+SSE (see [Remote servers](#remote-servers)). Lobslaw's MCP client (`internal/mcp`) consumes these exactly like it consumes locally-authored skills: tools appear in the agent's dispatch table, go through the same per-turn budget and the same hook pipeline, and a stdio server's process runs under the same sandbox (see [Security posture](#security-posture)).
 
 ### Declaring servers
 
@@ -463,7 +463,7 @@ Non-text content types (image, resource) aren't surfaced yet — deferred.
 
 ### Security posture
 
-MCP servers run as regular subprocesses under lobslaw's control; their tool invocations are routed through the same sandbox machinery as everything else. The MCP server process itself isn't sandboxed by default (it's an operator-trusted subprocess), but the *tool calls* it serves go through the agent's normal guard pipeline.
+A stdio MCP server runs as a subprocess under the same `sandbox.Apply` as skills and `shell_command`: NoNewPrivs, Landlock, seccomp, dropped capabilities and a filtered environment by default, and a network namespace plus the proxy relay with `network_isolation`. Its policy is `sandbox.SubprocessPolicy` plus an optional `policy.d/mcp/<name>.toml`; see [SANDBOX.md](SANDBOX.md#stdio-mcp-servers). Off Linux it runs unconfined. Its `install` command is not sandboxed. The *tool calls* it serves also go through the agent's normal guard pipeline, and a tool whose definition changes after approval is withheld until `mcp_approve` ([tool-definition pinning](SANDBOX.md#tool-definition-pinning)).
 
 A signed-plugin deployment (under `signing_policy = require`) should require signed MCP manifests the same way — but manifest signing for `.mcp.json` entries is a follow-up; today only skill manifests are signed.
 
@@ -472,7 +472,7 @@ A signed-plugin deployment (under `signing_policy = require`) should require sig
 - Server notifications (push updates from server → client).
 - Streaming tool responses.
 - Resources / prompts / sampling (only tools are consumed).
-- Per-invocation sandbox for the MCP *server* process itself (trusted-subprocess model today).
+- A sandbox for the MCP `install` command, which runs unconfined once before the server starts.
 - `.mcp.json` manifest signature verification.
 
 ---

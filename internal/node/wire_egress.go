@@ -78,9 +78,9 @@ func (n *Node) refreshEgressACL() error {
 // When networkIsolation is true and a UDS listener was configured,
 // returns the UDS form (`unix:///<path>?role=<role>&secret=<secret>`) instead of
 // TCP loopback — the netns-isolated subprocess can't reach loopback
-// TCP but inherits the mount namespace. HTTP libraries that don't
-// support unix:// URLs in HTTPS_PROXY (most non-Go ones) need a
-// per-runtime adapter; document this in the skill manifest.
+// TCP but inherits the mount namespace. The sandbox helper turns this
+// URL into a loopback one served by its relay, so the runtime needs
+// no unix:// proxy support.
 func (n *Node) subprocessProxyURL(role string, networkIsolation bool) string {
 	if n.egressProvider == nil {
 		return ""

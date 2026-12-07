@@ -668,7 +668,8 @@ implement.
 Why not the alternatives:
 
 - **MCP servers.** Fine for tools, and they stay available for that.
-  But MCP has no signing and no sandbox story, and a driver holds
+  But MCP has no signing, its sandbox is a default policy rather than a
+  boundary the server declares, and a driver holds
   provider credentials and sits on the hot path. The boundary skills
   already enforce is the one this needs.
 - **Go plugins.** In-process, so no boundary at all, plus exact

@@ -56,6 +56,7 @@ Span {
   cost_usd     float64
   result_bytes int                                    (tool_call)
   result_tokens int                                   (tool_call)
+  confinement  string                                 (tool_call, subprocess tools)
   error        string
 }
 ```
@@ -435,3 +436,37 @@ more than being *differently* wrong from it.
 Everything else is bookkeeping rather than estimation: the agent builds
 the message list, so it knows exactly which tool results are in each
 prompt and how many prompts followed.
+
+### What confined the tool call
+
+A `tool_call` span for a tool that runs as a subprocess (an executor tool,
+`shell_command`, a skill, a stdio MCP server) carries `confinement`: which
+sandbox layers actually applied to that invocation, as the helper recorded them
+(see [the enforcement report](SANDBOX.md#the-enforcement-report)). It answers
+"what confined this tool call" on the node that ran it.
+
+```console
+KIND       PROVIDER  NAME   TRY  OUTCOME  DURATION  TOKENS  COST  CONFINEMENT                                              DETAIL
+tool_call            fetch  0    ok       300ms     8000/0        no_new_privs landlock:v5/12+signal,abstract_unix seccomp:31
+```
+
+The value is a single string of mechanism names and counts:
+`no_new_privs`, `landlock:v<abi>/<rules>` (with `+signal,abstract_unix` when the
+Landlock scopes applied), `netns`, `netfilter`, `relay`, `caps_dropped`,
+`seccomp:<rules>`. Three special values: `none` (the tool had no sandbox),
+`namespaces-only`, and a `missing:<mechanisms>` suffix when the policy asked for
+more than applied. It never carries a path, an argument, output or error text,
+so it stays inside the rule that a span holds none of those. An in-process
+builtin has no subprocess, so its span leaves the field empty.
+
+It travels from the helper on a pipe, through `compute.ToolInvocation` (not the
+persisted `turn.ToolInvocation`), to `trace.Span.Confinement` (a string, so the
+trace package does not import the sandbox), to the `TraceSpan.confinement` proto
+field, to the `lobslaw trace` `CONFINEMENT` column, and to the OTLP attribute
+`lobslaw.confinement`.
+
+For a stdio MCP server the report is taken once, at spawn, and returned with each
+call, so the span shows how the server was confined when it started.
+
+Tracing is off by default. This is the only per-call record of confinement:
+there is no audit-log entry per tool call.
