@@ -294,41 +294,60 @@ func TestAbandonedPublicationHelpers(t *testing.T) {
 	})
 }
 
+// A provider call's own cost is still recorded when the turn is abandoned as it returns.
 func TestAbandonedAccounting(t *testing.T) {
-	for _, inTool := range []bool{false, true} {
-		t.Run(fmt.Sprintf("inTool=%v", inTool), func(t *testing.T) {
-			ctx, abandon, want := abandonmentContext(t, false)
+	ctx, abandon, want := abandonmentContext(t, false)
+	provider := deadlineProvider(func(ctx context.Context, _ ChatRequest) (*ChatResponse, error) {
+		CollectCost(ctx, CostRecord{CostUSD: 2})
+		abandon()
+		return &ChatResponse{Content: "late reply", Usage: Usage{PromptTokens: 10}}, nil
+	})
+	a, err := NewAgent(AgentConfig{Provider: provider, Executor: newTestEnv(t).executor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget := mkBudget(t, BudgetCaps{})
+	_, err = a.RunToolCallLoop(ctx, ProcessMessageRequest{Message: "hi", Budget: budget, Claims: &types.Claims{UserID: "alice"}})
+	if !errors.Is(err, want) {
+		t.Fatalf("error = %v, want %v", err, want)
+	}
+	if records := budget.Records(); len(records) != 2 || budget.State().SpendUSD != 2 {
+		t.Fatalf("lost accounting: %+v, state=%+v", records, budget.State())
+	}
+}
+
+// Abandonment after the loop's per-call check, during preparation, must still stop the tool starting.
+func TestAbandonedBeforeToolStarts(t *testing.T) {
+	for _, rpc := range []bool{false, true} {
+		t.Run(fmt.Sprintf("executor/rpc=%v", rpc), func(t *testing.T) {
+			ctx, abandon, want := abandonmentContext(t, rpc)
 			env := newTestEnv(t)
 			dispatcher := newTestDispatcher()
-			_ = dispatcher.Register("stop", func(ctx context.Context, _ map[string]string) ([]byte, int, error) {
-				CollectCost(ctx, CostRecord{CostUSD: 2})
-				abandon()
+			_ = dispatcher.Register("act", func(context.Context, map[string]string) ([]byte, int, error) {
+				t.Error("builtin started after abandonment")
 				return nil, 0, nil
 			})
 			env.executor.SetBuiltins(dispatcher)
-			if err := env.reg.Register(&types.ToolDef{Name: "stop", Path: BuiltinScheme + "stop", RiskTier: types.RiskReversible}); err != nil {
+			if err := env.reg.Register(&types.ToolDef{Name: "act", Path: BuiltinScheme + "act", RiskTier: types.RiskReversible}); err != nil {
 				t.Fatal(err)
 			}
-			provider := deadlineProvider(func(ctx context.Context, _ ChatRequest) (*ChatResponse, error) {
-				if inTool {
-					return &ChatResponse{ToolCalls: []ToolCall{{ID: "one", Name: "stop", Arguments: `{}`}}}, nil
-				}
-				CollectCost(ctx, CostRecord{CostUSD: 2})
-				abandon()
-				return &ChatResponse{Content: "late reply", Usage: Usage{PromptTokens: 10}}, nil
-			})
-			a, err := NewAgent(AgentConfig{Provider: provider, Executor: env.executor})
+			abandon()
+			if _, err := env.executor.Invoke(ctx, InvokeRequest{ToolName: "act", Params: map[string]string{}, Claims: &types.Claims{UserID: "alice"}}); !errors.Is(err, want) {
+				t.Fatalf("error = %v, want %v", err, want)
+			}
+		})
+		t.Run(fmt.Sprintf("skill/rpc=%v", rpc), func(t *testing.T) {
+			ctx, abandon, want := abandonmentContext(t, rpc)
+			skills := &fakeSkillDispatcher{known: map[string]struct{}{"agenda": {}}}
+			a, err := NewAgent(AgentConfig{Provider: NewMockProvider(), Skills: skills})
 			if err != nil {
 				t.Fatal(err)
 			}
+			abandon()
 			budget := mkBudget(t, BudgetCaps{})
-			_, err = a.RunToolCallLoop(ctx, ProcessMessageRequest{Message: "hi", Budget: budget, Claims: &types.Claims{UserID: "alice"}})
-			if !errors.Is(err, want) {
-				t.Fatalf("error = %v, want %v", err, want)
-			}
-			records := budget.Records()
-			if len(records) != 2 || budget.State().SpendUSD != 2 {
-				t.Fatalf("lost accounting: %+v, state=%+v", records, budget.State())
+			_, _, err = a.runToolCall(ctx, ProcessMessageRequest{Claims: &types.Claims{UserID: "alice"}, Budget: budget}, ToolCall{ID: "s", Name: "agenda", Arguments: `{}`})
+			if !errors.Is(err, want) || skills.calls != 0 {
+				t.Fatalf("error = %v, skill calls = %d; want %v and none", err, skills.calls, want)
 			}
 		})
 	}

@@ -1056,11 +1056,6 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// to the budget and should not: it would then be able to refuse a
 	// turn on the budget's behalf, halfway through, from inside a tool.
 	ctx, costs := WithCostCollector(ctx)
-	defer func() {
-		for _, cost := range costs.Drain() {
-			req.Budget.RecordCostUSD(cost)
-		}
-	}()
 
 	// Attribution is flushed on EVERY exit — normal, budget-exceeded,
 	// confirmation, hard timeout, loop exhausted. A turn that ended
@@ -2326,6 +2321,10 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 	skillParams := make(map[string]any, len(params))
 	for k, v := range params {
 		skillParams[k] = v
+	}
+	// Skills bypass the executor, so the same last check sits here; errors below become tool output.
+	if err := turnAbandoned(ctx); err != nil {
+		return inv, nil, err
 	}
 	ctx = turn.WithExposureTool(ctx, tc.Name)
 	skillRes, err := a.cfg.Skills.Invoke(ctx, SkillInvokeRequest{
