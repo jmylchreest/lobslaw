@@ -352,3 +352,32 @@ func TestAbandonedBeforeToolStarts(t *testing.T) {
 		})
 	}
 }
+
+// Ownership lost inside an allowing gate, after Invoke began, must still stop the builtin.
+func TestAbandonedDuringToolPreparation(t *testing.T) {
+	for _, rpc := range []bool{false, true} {
+		t.Run(fmt.Sprintf("rpc=%v", rpc), func(t *testing.T) {
+			ctx, abandon, want := abandonmentContext(t, rpc)
+			env := newTestEnv(t)
+			dispatcher := newTestDispatcher()
+			_ = dispatcher.Register("act", func(context.Context, map[string]string) ([]byte, int, error) {
+				t.Error("builtin started after abandonment")
+				return nil, 0, nil
+			})
+			env.executor.SetBuiltins(dispatcher)
+			if err := env.reg.Register(&types.ToolDef{Name: "act", Path: BuiltinScheme + "act", RiskTier: types.RiskReversible}); err != nil {
+				t.Fatal(err)
+			}
+			gateRan := false
+			env.executor.RegisterOperationGate("act", func(context.Context, *types.Claims, map[string]string) error {
+				gateRan = true
+				abandon()
+				return nil
+			})
+			_, err := env.executor.Invoke(ctx, InvokeRequest{ToolName: "act", Params: map[string]string{}, Claims: &types.Claims{UserID: "alice"}})
+			if !gateRan || !errors.Is(err, want) {
+				t.Fatalf("gate ran = %v, error = %v; want the gate to run and %v", gateRan, err, want)
+			}
+		})
+	}
+}
