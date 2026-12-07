@@ -4,13 +4,16 @@ package sandbox
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net"
 	"path/filepath"
 	"runtime/pprof"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestEgressSocketProxyFindsTheIssuedURL(t *testing.T) {
@@ -151,5 +154,138 @@ func BenchmarkRelayConnection(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		roundTrip(b, addr, payload)
+	}
+}
+
+// unixServer runs handle for every connection to a fresh Unix socket and
+// counts the connections.
+func unixServer(t testing.TB, handle func(net.Conn)) (string, *atomic.Int32) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "up.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	var conns atomic.Int32
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			conns.Add(1)
+			go func() {
+				defer func() { _ = c.Close() }()
+				handle(c)
+			}()
+		}
+	}()
+	return path, &conns
+}
+
+func echoOnce(t *testing.T, c net.Conn, msg string, wait time.Duration) error {
+	t.Helper()
+	if _, err := c.Write([]byte(msg)); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(wait))
+	buf := make([]byte, len(msg))
+	_, err := io.ReadFull(c, buf)
+	if err == nil && string(buf) != msg {
+		t.Fatalf("echo = %q, want %q", buf, msg)
+	}
+	return err
+}
+
+// Not parallel: these replace the package-level relay bounds.
+func TestRelayCapsConnectionsAndAdmitsMoreAsTheyClose(t *testing.T) {
+	defer func(n int) { relayMaxConns = n }(relayMaxConns)
+	relayMaxConns = 1
+	socket, upstream := unixServer(t, func(c net.Conn) { _, _ = io.Copy(c, c) })
+	addr, stop := startTestRelay(t, socket)
+	defer stop()
+
+	first, err := net.Dial("tcp4", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := echoOnce(t, first, "a", 5*time.Second); err != nil {
+		t.Fatalf("first connection: %v", err)
+	}
+	second, err := net.Dial("tcp4", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = second.Close() }()
+	if err := echoOnce(t, second, "b", 200*time.Millisecond); err == nil {
+		t.Fatal("a second connection was relayed past a cap of one")
+	}
+	if n := upstream.Load(); n != 1 {
+		t.Fatalf("upstream connections at the cap = %d, want 1", n)
+	}
+
+	_ = first.Close()
+	_ = second.SetReadDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, 1)
+	if _, err := io.ReadFull(second, buf); err != nil || string(buf) != "b" {
+		t.Fatalf("after the first closed, the second got %q, %v; want its echo", buf, err)
+	}
+	_ = second.Close()
+}
+
+func TestRelayClosesOnlyConnectionsIdleBothWays(t *testing.T) {
+	defer func(d time.Duration) { relayIdleTimeout = d }(relayIdleTimeout)
+	relayIdleTimeout = 100 * time.Millisecond
+	// The upstream streams a byte every 30ms while the client sends nothing,
+	// then answers one more request on the same connection.
+	socket, _ := unixServer(t, func(c net.Conn) {
+		var b [1]byte
+		if _, err := c.Read(b[:]); err != nil || b[0] != 's' {
+			return // idle client: say nothing either
+		}
+		for range 15 {
+			if _, err := c.Write([]byte{'.'}); err != nil {
+				return
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
+		if _, err := c.Read(b[:]); err == nil {
+			_, _ = c.Write(b[:])
+		}
+	})
+	addr, stop := startTestRelay(t, socket)
+	defer stop()
+
+	streaming, err := net.Dial("tcp4", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = streaming.Close() }()
+	if _, err := streaming.Write([]byte{'s'}); err != nil {
+		t.Fatal(err)
+	}
+	_ = streaming.SetReadDeadline(time.Now().Add(5 * time.Second))
+	got := make([]byte, 15)
+	if _, err := io.ReadFull(streaming, got); err != nil {
+		t.Fatalf("a one-way stream was cut off after %q: %v", got, err)
+	}
+	// The client's own direction was quiet throughout, but must still work.
+	if err := echoOnce(t, streaming, "e", 5*time.Second); err != nil {
+		t.Fatalf("the client could not send after a long one-way stream: %v", err)
+	}
+
+	idle, err := net.Dial("tcp4", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = idle.Close() }()
+	start := time.Now()
+	_ = idle.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if n, err := idle.Read(make([]byte, 1)); n != 0 || !errors.Is(err, io.EOF) {
+		t.Fatalf("an idle connection read %d bytes, %v; want the relay to close it", n, err)
+	}
+	if waited := time.Since(start); waited < relayIdleTimeout {
+		t.Errorf("closed after %v, before the idle timeout of %v", waited, relayIdleTimeout)
 	}
 }
