@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -336,5 +337,26 @@ func TestProviderMaxConcurrent(t *testing.T) {
 				t.Fatalf("max_concurrent = %d, want %d", cfg.Compute.Providers[0].MaxConcurrent, tt.limit)
 			}
 		})
+	}
+}
+
+// A misspelt requirement would require nothing, so it fails load.
+func TestLoadValidatesSandboxRequire(t *testing.T) {
+	path := writeTempConfig(t, "[sandbox]\nrequire = [\"landlock\", \"seccomp\", \"no_new_privs\", \"netns\", \"user_namespaces\"]\n")
+	cfg, err := Load(LoadOptions{Path: path, SkipEnv: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Sandbox.Require) != 5 {
+		t.Fatalf("require = %v", cfg.Sandbox.Require)
+	}
+	bad := writeTempConfig(t, "[sandbox]\nrequire = [\"landlok\"]\n")
+	if _, err := Load(LoadOptions{Path: bad, SkipEnv: true}); !errors.Is(err, types.ErrInvalidConfig) || !strings.Contains(err.Error(), "landlok") {
+		t.Fatalf("unknown mechanism: %v", err)
+	}
+	t.Setenv("LOBSLAW__SANDBOX__REQUIRE", "landlock,seccomp")
+	cfg, err = Load(LoadOptions{Path: writeTempConfig(t, "")})
+	if err != nil || !slices.Equal(cfg.Sandbox.Require, []string{"landlock", "seccomp"}) {
+		t.Fatalf("env form: %v, %v", cfg, err)
 	}
 }

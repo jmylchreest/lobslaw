@@ -18,11 +18,11 @@ import (
 // returns its path. Used by integration tests that need to exec the
 // real sandbox-exec subcommand (plain `go test` doesn't give us the
 // compiled binary otherwise).
-func buildHelperBinary(t testing.TB) string {
+func buildHelperBinary(t testing.TB, tags ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "lobslaw")
-	cmd := exec.Command("go", "build", "-o", bin, ".")
+	cmd := exec.Command("go", "build", "-tags="+strings.Join(tags, ","), "-o", bin, ".")
 	cmd.Stderr = os.Stderr
 	cmd.Stdout = os.Stderr
 	if err := cmd.Run(); err != nil {

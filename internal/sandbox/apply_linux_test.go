@@ -4,6 +4,7 @@ package sandbox
 
 import (
 	"bytes"
+	"errors"
 	"os/exec"
 	"strings"
 	"testing"
@@ -113,5 +114,23 @@ func TestApplyUserNamespaceBlocksHostMountTableChanges(t *testing.T) {
 	// namespace itself.)
 	if _, err := exec.Command("grep", "-q", "sandbox-mnt-test", "/proc/mounts").CombinedOutput(); err == nil {
 		t.Error("SECURITY: sandbox mount showed up in host /proc/mounts — mount namespace failed")
+	}
+}
+
+// User namespaces are clone flags, so a requirement the policy does not
+// ask for is refused in the parent, before anything starts.
+func TestApplyRefusesAnUnrequestedRequirement(t *testing.T) {
+	t.Parallel()
+	cmd := exec.Command("/bin/true")
+	_, err := Apply(cmd, &Policy{NoNewPrivs: true, Require: []string{MechUserNS}})
+	if refused, ok := errors.AsType[*RefusedError](err); !ok || refused.Mechanism != MechUserNS {
+		t.Fatalf("Apply = %v, want a user_namespaces refusal", err)
+	}
+	if cmd.Path != "/bin/true" {
+		t.Error("a refused command was still rewritten for the helper")
+	}
+	conf, err := Apply(exec.Command("/bin/true"), &Policy{Namespaces: NamespaceSet{User: true, Network: true}, Require: []string{MechUserNS, MechNetNS}})
+	if err != nil || conf.Report().Err() != nil {
+		t.Errorf("namespaces the parent applies itself were refused: %v", err)
 	}
 }

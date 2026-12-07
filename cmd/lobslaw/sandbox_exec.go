@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -25,6 +26,9 @@ func dispatchSandboxExec(args []string) bool {
 	}
 	if err := runSandboxExec(args[1:]); err != nil {
 		diagnosticln("lobslaw sandbox-exec:", err)
+		if _, refused := errors.AsType[*sandbox.RefusedError](err); refused {
+			os.Exit(sandbox.RequireExitCode)
+		}
 		os.Exit(1)
 	}
 	fmt.Fprintln(os.Stderr, "lobslaw sandbox-exec: exec returned without error (unreachable)")

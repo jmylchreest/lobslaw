@@ -397,6 +397,11 @@ func (e *Executor) runSubprocess(ctx context.Context, req InvokeRequest, path st
 		Truncated:   stdout.truncated || stderr.truncated,
 		Confinement: new(conf.Report()),
 	}
+	// Keyed off the report, not the exit status, which the tool could produce itself.
+	if rerr := result.Confinement.Err(); rerr != nil {
+		result.started = false
+		return result, fmt.Errorf("sandbox: %w", rerr)
+	}
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		result.ExitCode = exitErr.ExitCode()
 		return result, nil // non-zero exit is a tool outcome, not a Go error

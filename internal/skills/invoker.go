@@ -101,6 +101,11 @@ func (CmdBuilder) Run(ctx context.Context, spec RunSpec) (RunResult, error) {
 	}
 	err = cmd.Run()
 	res := RunResult{Confinement: conf.Report()}
+	// An invocation error, not output: the skill never ran.
+	if rerr := res.Confinement.Err(); rerr != nil {
+		res.ExitCode = -1
+		return res, fmt.Errorf("skills: sandbox: %w", rerr)
+	}
 	if err != nil {
 		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 			res.ExitCode = ee.ExitCode()

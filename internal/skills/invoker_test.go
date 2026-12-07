@@ -801,3 +801,15 @@ func TestCmdBuilderReportsWithoutPolicy(t *testing.T) {
 		t.Errorf("Run = %+v", res)
 	}
 }
+
+// A refused skill is an invocation error naming the mechanism, never
+// tool output the model could read as the skill's own answer.
+func TestCmdBuilderSurfacesARefusalAsAnError(t *testing.T) {
+	t.Parallel()
+	p := &sandbox.Policy{NoNewPrivs: true, Require: []string{sandbox.MechUserNS}}
+	res, err := CmdBuilder{}.Run(context.Background(), RunSpec{Argv: []string{"/bin/sh", "-c", "exit 0"}, Policy: p})
+	refused, ok := errors.AsType[*sandbox.RefusedError](err)
+	if !ok || refused.Mechanism != sandbox.MechUserNS || res.ExitCode != -1 {
+		t.Fatalf("Run = %+v, %v; want a user_namespaces refusal", res, err)
+	}
+}

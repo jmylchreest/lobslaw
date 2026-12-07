@@ -16,6 +16,8 @@ var fullHost = sandbox.CapabilityReport{
 	LandlockSupported:       true,
 	SeccompSupported:        true,
 	UserNamespacesSupported: true,
+	NoNewPrivsSupported:     true,
+	NetNamespacesSupported:  true,
 }
 
 func TestMissingSandboxMechanisms(t *testing.T) {
@@ -37,7 +39,7 @@ func TestMissingSandboxMechanisms(t *testing.T) {
 		{"host supports everything", fullHost, []*sandbox.Policy{skillPolicyShape, shellPolicyShape}, nil},
 		{"no policies", sandbox.CapabilityReport{}, nil, nil},
 		{"non-linux stub with skills", sandbox.CapabilityReport{OS: "non-linux", SandboxMode: "none"},
-			[]*sandbox.Policy{skillPolicyShape}, []string{"landlock", "seccomp", "user_namespaces"}},
+			[]*sandbox.Policy{skillPolicyShape}, []string{"landlock", "seccomp", "user_namespaces", "no_new_privs"}},
 		{"landlock missing, shell uses it", noLandlock, []*sandbox.Policy{shellPolicyShape}, []string{"landlock"}},
 		{"landlock missing, no policy uses paths", noLandlock, []*sandbox.Policy{seccompOnly, namespacesOnly}, nil},
 		{"seccomp missing, normalised into a paths-only policy", noSeccomp, []*sandbox.Policy{pathsOnly}, []string{"seccomp"}},
@@ -45,7 +47,7 @@ func TestMissingSandboxMechanisms(t *testing.T) {
 		{"user namespaces missing, shell does not use them", noUserNS, []*sandbox.Policy{shellPolicyShape}, nil},
 		{"user namespaces missing, skills use them", noUserNS, []*sandbox.Policy{shellPolicyShape, skillPolicyShape}, []string{"user_namespaces"}},
 		{"bare host, operator policies only", sandbox.CapabilityReport{}, []*sandbox.Policy{namespacesOnly, pathsOnly},
-			[]string{"landlock", "seccomp", "user_namespaces"}},
+			[]string{"landlock", "seccomp", "user_namespaces", "no_new_privs"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -75,7 +77,7 @@ func TestWarnSandboxGaps(t *testing.T) {
 			map[string]*sandbox.Policy{"git": {AllowedPaths: []string{"/srv"}}}, ""},
 		{"silent when nothing asks for the missing mechanism", sandbox.CapabilityReport{OS: "linux"}, nil, ""},
 		{"names the mechanisms an operator policy needs", sandbox.CapabilityReport{OS: "linux"},
-			map[string]*sandbox.Policy{"git": {AllowedPaths: []string{"/srv"}}}, "missing=\"[landlock seccomp]\""},
+			map[string]*sandbox.Policy{"git": {AllowedPaths: []string{"/srv"}}}, "missing=\"[landlock seccomp no_new_privs]\""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -94,5 +96,32 @@ func TestWarnSandboxGaps(t *testing.T) {
 				t.Errorf("log %q does not carry a WARN with %s", got, tc.want)
 			}
 		})
+	}
+}
+
+// A host that cannot apply a required mechanism refuses to start, and
+// one that can installs the list for every later Apply.
+func TestApplySandboxRequireFailsBootOnAMissingMechanism(t *testing.T) {
+	t.Cleanup(func() { sandbox.SetRequired(nil) })
+	noLandlock := fullHost
+	noLandlock.LandlockSupported = false
+	n := &Node{log: slog.New(slog.DiscardHandler)}
+	n.cfg.SandboxRequire = []string{sandbox.MechSeccomp, sandbox.MechLandlock}
+
+	err := n.applySandboxRequire(noLandlock)
+	if err == nil || !strings.Contains(err.Error(), "landlock") || strings.Contains(err.Error(), "seccomp,") {
+		t.Fatalf("boot with landlock required on a host without it: %v", err)
+	}
+	if len(sandbox.Required()) != 0 {
+		t.Error("a failed boot still installed the requirement")
+	}
+	if err := n.applySandboxRequire(fullHost); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(sandbox.Required(), n.cfg.SandboxRequire) {
+		t.Errorf("Required = %v", sandbox.Required())
+	}
+	if got := requiredButUnavailable(sandbox.CapabilityReport{}, []string{sandbox.MechNetNS, sandbox.MechNoNewPrivs}); !slices.Equal(got, []string{sandbox.MechNoNewPrivs, sandbox.MechNetNS}) {
+		t.Errorf("bare host = %v", got)
 	}
 }

@@ -258,6 +258,7 @@ func (d *debugInspector) DebugSandbox() map[string]any {
 		"seccomp_supported":         r.SeccompSupported,
 		"no_new_privs_supported":    r.NoNewPrivsSupported,
 		"user_namespaces_supported": r.UserNamespacesSupported,
+		"net_namespaces_supported":  r.NetNamespacesSupported,
 		"cgroup_v2_mounted":         r.CgroupV2Mounted,
 		"daemon_under_sandbox":      r.DaemonUnderSandbox,
 		"sandbox_mode":              r.SandboxMode,

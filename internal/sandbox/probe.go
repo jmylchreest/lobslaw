@@ -23,6 +23,7 @@ type CapabilityReport struct {
 	SeccompSupported        bool   `json:"seccomp_supported"`
 	NoNewPrivsSupported     bool   `json:"no_new_privs_supported"`
 	UserNamespacesSupported bool   `json:"user_namespaces_supported"`
+	NetNamespacesSupported  bool   `json:"net_namespaces_supported"`
 	CgroupV2Mounted         bool   `json:"cgroup_v2_mounted"`
 	DaemonUnderSandbox      bool   `json:"daemon_under_sandbox"`
 	SandboxMode             string `json:"sandbox_mode"` // "enforces-tools" | "none"
@@ -84,6 +85,10 @@ func Probe() CapabilityReport {
 	}
 
 	r.UserNamespacesSupported = userNamespacesAvailable()
+	// The namespace file exists only on a kernel built with network namespaces.
+	if _, err := os.Stat("/proc/self/ns/net"); err == nil {
+		r.NetNamespacesSupported = true
+	}
 
 	// cgroup v2 presence check — /sys/fs/cgroup/cgroup.controllers
 	// exists on v2 systems; absent on legacy v1-only hosts.

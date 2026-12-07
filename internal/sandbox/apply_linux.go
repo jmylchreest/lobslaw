@@ -35,6 +35,7 @@ import (
 // The returned Confinement reports what actually applied; callers call
 // its Report once the command has run, on every path. It may be nil.
 func Apply(cmd *exec.Cmd, p *Policy) (*Confinement, error) {
+	p = withRequired(p)
 	if p == nil {
 		return nil, nil
 	}
@@ -44,6 +45,10 @@ func Apply(cmd *exec.Cmd, p *Policy) (*Confinement, error) {
 	local := *p
 	p = &local
 	p.Normalise()
+	// Refused before anything is spawned: no kernel applies what was not asked for.
+	if m := unrequested(p); m != "" {
+		return nil, &RefusedError{Mechanism: m}
+	}
 
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
@@ -80,6 +85,9 @@ func Apply(cmd *exec.Cmd, p *Policy) (*Confinement, error) {
 	if !needsReexec(p) {
 		// Clone flags either apply or fail Start, so the parent can vouch for them.
 		conf.parent = EnforcementReport{Sandboxed: p.Namespaces.Enabled(), NetNS: p.Namespaces.Network}
+		if m := conf.parent.unapplied(p.Require); m != "" {
+			return nil, &RefusedError{Mechanism: m}
+		}
 		conf.parent.Missing = conf.parent.MissingFrom(p)
 		return conf, nil
 	}
@@ -90,6 +98,17 @@ func Apply(cmd *exec.Cmd, p *Policy) (*Confinement, error) {
 		return nil, err
 	}
 	return conf, nil
+}
+
+// unrequested is the first required mechanism p does not ask for, which
+// no kernel could then apply.
+func unrequested(p *Policy) string {
+	for _, m := range p.Require {
+		if !p.Requests(m) {
+			return m
+		}
+	}
+	return ""
 }
 
 // needsReexec reports whether the Policy has enforcement fields set

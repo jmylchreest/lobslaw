@@ -59,6 +59,10 @@ func InstallAndExec(p *Policy, report *os.File, path string, argv, env []string)
 	runtime.LockOSThread()
 
 	rep, err := install(p)
+	if m := rep.unapplied(p.Require); err == nil && m != "" {
+		rep.Refused = m
+		err = &RefusedError{Mechanism: m}
+	}
 	if report != nil {
 		if err != nil {
 			rep.Error = err.Error()
@@ -162,7 +166,7 @@ func setNoNewPrivs() error {
 // Returns the ABI that took effect (0 when none did) and the number of
 // paths ruled. No-op when both Mounts and AllowedPaths are empty.
 func installLandlock(p *Policy) (abi, paths int, err error) {
-	if len(p.AllowedPaths) == 0 && len(p.Mounts) == 0 {
+	if len(p.AllowedPaths) == 0 && len(p.Mounts) == 0 || landlockForcedOff() {
 		return 0, 0, nil
 	}
 
@@ -206,6 +210,10 @@ func installLandlock(p *Policy) (abi, paths int, err error) {
 	}
 	return min(landlockTargetABI, kernel), paths, nil
 }
+
+// landlockForcedOff lets a test build stand in for a kernel without
+// Landlock; production builds cannot change it (see testhooks_linux.go).
+var landlockForcedOff = func() bool { return false }
 
 // landlockTargetABI is the ABI installLandlock asks for (landlock.V5).
 const landlockTargetABI = 5

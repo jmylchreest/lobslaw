@@ -220,12 +220,19 @@ jwks_url     = ""    # e.g. "https://accounts.google.com/.well-known/openid-conf
 allow_hs256  = false # single-node HS256 fallback; RS256/EdDSA preferred
 
 # The sandbox is described by policy.d files, not here. This section
-# holds one key — where to look for them — and is omitted entirely in
-# most deployments, because the default chain (user-global → config-dir
-# → cwd) is what you want.
+# says where to look for them, which most deployments leave to the
+# default chain (user-global → config-dir → cwd), and which mechanisms
+# every sandboxed tool must actually get.
+#
+# require refuses a tool rather than running it with less: a tool whose
+# policy does not ask for a listed mechanism, or whose kernel cannot
+# apply it, fails with an error naming it, and the node will not start
+# on a host that lacks one. Names: landlock, seccomp, no_new_privs,
+# netns, user_namespaces.
 #
 # [sandbox]
 # policy_dirs = ["/etc/lobslaw/policy.d"]
+# require     = ["landlock", "seccomp", "no_new_privs"]
 
 [audit.raft]
 enabled         = true

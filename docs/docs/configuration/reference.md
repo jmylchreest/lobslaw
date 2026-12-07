@@ -815,6 +815,19 @@ tool does not mention one. A remote addition:
 It is node-local and lasts until restart, like every `mcp_add`. A stdio
 `mcp_add` is not confirmed; it is governed by policy as before.
 
+## `[sandbox]`
+
+```toml
+[sandbox]
+policy_dirs = ["/etc/lobslaw/policy.d"]
+require     = ["landlock", "seccomp", "no_new_privs"]
+```
+
+Both keys are optional. The sandbox itself is described by policy.d files.
+
+- `policy_dirs` replaces the default policy.d chain (user-global, then config-dir, then cwd). Later directories win when two define the same tool.
+- `require` lists mechanisms every sandboxed subprocess must actually get: `landlock`, `seccomp`, `no_new_privs`, `netns` and `user_namespaces`. A tool whose policy doesn't ask for one, or whose kernel can't apply it, is refused with an error naming the mechanism instead of running with less, and the target never starts. A tool with no policy at all is refused too. The node won't start on a host that lacks a listed mechanism. An unknown name fails config load. Environment form: `LOBSLAW__SANDBOX__REQUIRE=landlock,seccomp`.
+
 ## `[skills]`
 
 ```toml

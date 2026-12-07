@@ -90,6 +90,11 @@ type Policy struct {
 	// Seccomp policy. Zero value → DefaultSeccompPolicy applied by
 	// Normalise when sandboxing is enabled.
 	Seccomp SeccompPolicy `json:"seccomp,omitzero"`
+
+	// Require names mechanisms that must apply or the command is
+	// refused. Apply adds the node-wide list (SetRequired); the helper
+	// enforces it before execve.
+	Require []string `json:"require,omitempty"`
 }
 
 // PolicyMount is one filesystem area the subprocess may access,
