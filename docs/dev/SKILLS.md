@@ -463,7 +463,7 @@ Non-text content types (image, resource) aren't surfaced yet — deferred.
 
 ### Security posture
 
-A stdio MCP server runs as a subprocess under the same `sandbox.Apply` as skills and `shell_command`: NoNewPrivs, Landlock, seccomp, dropped capabilities and a filtered environment by default, and a network namespace plus the proxy relay with `network_isolation`. Its policy is `sandbox.SubprocessPolicy` plus an optional `policy.d/mcp/<name>.toml`; see [SANDBOX.md](SANDBOX.md#stdio-mcp-servers). Off Linux it runs unconfined. Its `install` command is not sandboxed. The *tool calls* it serves also go through the agent's normal guard pipeline, and a tool whose definition changes after approval is withheld until `mcp_approve` ([tool-definition pinning](SANDBOX.md#tool-definition-pinning)).
+A stdio MCP server runs as a subprocess under the same `sandbox.Apply` as skills and `shell_command`: NoNewPrivs, Landlock, seccomp, dropped capabilities and a filtered environment by default, and a network namespace plus the proxy relay with `network_isolation`. Its policy is `sandbox.SubprocessPolicy` plus an optional `policy.d/mcp/<name>.toml`; see [SANDBOX.md](SANDBOX.md#stdio-mcp-servers). Off Linux it runs unconfined. Its `install` command runs under the same policy and the server's private cache. The *tool calls* it serves also go through the agent's normal guard pipeline, and a tool whose definition changes after approval is withheld until `mcp_approve` ([tool-definition pinning](SANDBOX.md#tool-definition-pinning)).
 
 A signed-plugin deployment (under `signing_policy = require`) should require signed MCP manifests the same way — but manifest signing for `.mcp.json` entries is a follow-up; today only skill manifests are signed.
 
