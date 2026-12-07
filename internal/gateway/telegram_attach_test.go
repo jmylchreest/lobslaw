@@ -367,7 +367,7 @@ func (r *telegramAttachmentRunner) Resume(ctx context.Context, req turn.Request,
 	return r.Run(ctx, req)
 }
 
-func TestTelegramAttachmentUsesTurnDeadline(t *testing.T) {
+func TestTelegramAttachmentUsesBoundedDeliveryDeadline(t *testing.T) {
 	for _, resumed := range []bool{false, true} {
 		t.Run(strconv.FormatBool(resumed), func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
@@ -386,8 +386,8 @@ func TestTelegramAttachmentUsesTurnDeadline(t *testing.T) {
 				defer func() { _ = req.Body.Close() }()
 				if strings.HasSuffix(req.URL.Path, "/sendDocument") {
 					deadline, ok := req.Context().Deadline()
-					if !ok || !deadline.Equal(runner.deadline) {
-						t.Errorf("upload deadline = %v, want turn deadline %v", deadline, runner.deadline)
+					if !ok || !deadline.Before(runner.deadline) || time.Until(deadline) <= 0 || time.Until(deadline) > telegramAPIRequestTimeout {
+						t.Errorf("upload deadline = %v, want a live delivery bound before compute/lease deadline %v", deadline, runner.deadline)
 					}
 					uploads++
 				}

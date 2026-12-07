@@ -53,9 +53,9 @@ func TestSeedMessagesLeavesARealTurnAlone(t *testing.T) {
 	}
 }
 
-// A transcript that ends on a tool result is a turn the model can
-// continue — the check is "not system", not "is user".
-func TestSeedMessagesAcceptsATrailingToolResult(t *testing.T) {
+// History ending on a tool result is an earlier turn, not this one: an empty body still opens a
+// turn of its own, or approval replay and the round count would treat that history as current.
+func TestSeedMessagesOpensATurnAfterATrailingToolResult(t *testing.T) {
 	t.Parallel()
 	msgs := quietAgent().seedMessages(ProcessMessageRequest{
 		SystemPrompt: "# Identity",
@@ -65,9 +65,7 @@ func TestSeedMessagesAcceptsATrailingToolResult(t *testing.T) {
 			{Role: "tool", Content: `{"temp":11}`},
 		},
 	})
-	for _, m := range msgs {
-		if strings.Contains(m.Content, "no message content") {
-			t.Fatal("the backstop fired on a resumable tool turn")
-		}
+	if last := msgs[len(msgs)-1]; last.Role != "user" || !strings.Contains(last.Content, "no message content") {
+		t.Fatalf("seed ends on %+v, want the empty turn's own user message", last)
 	}
 }

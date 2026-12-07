@@ -1056,6 +1056,11 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// to the budget and should not: it would then be able to refuse a
 	// turn on the budget's behalf, halfway through, from inside a tool.
 	ctx, costs := WithCostCollector(ctx)
+	// Finalise charges before exit snapshots, including errors and forced summaries.
+	defer func() {
+		recordCollectedCosts(req.Budget, costs)
+		resp.BudgetState = req.Budget.State()
+	}()
 
 	// Attribution is flushed on EVERY exit — normal, budget-exceeded,
 	// confirmation, hard timeout, loop exhausted. A turn that ended
@@ -1082,13 +1087,22 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// would hand the provider a transcript missing requested tool results.
 	if resuming {
 		var err error
-		messages, err = a.resumeToolCalls(ctx, req, messages, resp)
+		messages, err = a.resumeToolCalls(ctx, req, messages, resp, costs)
 		if err != nil || resp.NeedsConfirmation {
 			return resp, err
 		}
 	}
 
-	for loop := range a.cfg.MaxToolLoops {
+	// Approval finishes the current batch without renewing this turn's round allowance.
+	usedRounds := 0
+	if resuming {
+		for i := len(messages) - 1; i >= 0 && messages[i].Role != "user"; i-- {
+			if messages[i].Role == "assistant" && len(messages[i].ToolCalls) > 0 {
+				usedRounds++
+			}
+		}
+	}
+	for loop := usedRounds; loop < a.cfg.MaxToolLoops; loop++ {
 		if err := turnAbandoned(ctx); err != nil {
 			return resp, err
 		}
@@ -1119,10 +1133,8 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 		// the round-trip that tips the turn over its cap is part of why
 		// it tipped over.
 
-		for _, rec := range costs.Drain() {
-			if d := req.Budget.RecordCostUSD(rec); d.Exceeded {
-				budgetDecision = d
-			}
+		if d := recordCollectedCosts(req.Budget, costs); d.Exceeded {
+			budgetDecision = d
 		}
 		if err := turnAbandoned(ctx); err != nil {
 			return resp, err
@@ -1190,6 +1202,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			}
 			toolStart := time.Now()
 			inv, confirmation, err := a.runToolCall(ctx, req, tc)
+			recordCollectedCosts(req.Budget, costs)
 			resp.ToolCalls = append(resp.ToolCalls, inv)
 			if err != nil {
 				messages = append(messages, toolResultForTurn(ctx, tc, inv))
@@ -1221,7 +1234,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 }
 
 // resumeToolCalls retains the pending batch so approval never silently drops its suffix.
-func (a *Agent) resumeToolCalls(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse) ([]Message, error) {
+func (a *Agent) resumeToolCalls(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, costs *CostCollector) ([]Message, error) {
 	if resumePendingInvocation(ctx, messages) {
 		if tc, idx, ok := pendingToolCall(messages); ok {
 			pending := append([]ToolCall{tc}, unansweredToolCalls(messages, idx)...)
@@ -1240,6 +1253,7 @@ func (a *Agent) resumeToolCalls(ctx context.Context, req ProcessMessageRequest, 
 					resumeCtx = turn.WithoutApproval(ctx)
 				}
 				inv, confirmation, err := a.runToolCallWithPrepared(resumeCtx, req, tc, messages[idx].PreparedToolCall)
+				recordCollectedCosts(req.Budget, costs)
 				resp.ToolCalls = append(resp.ToolCalls, inv)
 				if err != nil {
 					messages[idx] = toolResultForTurn(ctx, tc, inv)
@@ -1325,6 +1339,17 @@ func (a *Agent) interruptedLLMCall(ctx context.Context, req ProcessMessageReques
 		return resp, turn.ErrLeaseLost
 	}
 	return reply, err
+}
+
+// recordCollectedCosts charges generation costs collected by tools to the turn's budget.
+func recordCollectedCosts(b *TurnBudget, costs *CostCollector) BudgetDecision {
+	var exceeded BudgetDecision
+	for _, rec := range costs.Drain() {
+		if d := b.RecordCostUSD(rec); d.Exceeded {
+			exceeded = d
+		}
+	}
+	return exceeded
 }
 
 func (a *Agent) finishExhaustedLoop(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse) (*ProcessMessageResponse, error) {
@@ -1514,46 +1539,16 @@ func (a *Agent) seedMessages(req ProcessMessageRequest) []Message {
 	if userText != "" {
 		turnParts = append(turnParts, userText)
 	}
-	if len(turnParts) > 0 {
-		// The user's own words last, so the turn ends on the question
-		// rather than on what was remembered about it.
-		out = append(out, Message{Role: "user", Content: strings.Join(turnParts, "\n\n")})
-	}
-
-	// A turn has to end on something the model can answer. With an
-	// empty message, no attachments and no history, everything above
-	// this point is system-role — so the last thing in the request is
-	// the system prompt, and the model replies to THAT: it agrees to
-	// its own instructions and describes its own configuration.
-	//
-	// Every channel in tree already guards this at its own door (REST
-	// rejects the request, Telegram and Slack substitute a stub for a
-	// caption-less upload). This is the backstop for the callers that
-	// are not channels — research workers, and whatever drives the
-	// agent next — because the failure is silent, reaches the user as
-	// a reply, and looks like a model defect rather than a malformed
-	// request.
-	if !hasAddressableTurn(out) {
-		a.cfg.Logger.Warn("agent: turn has no user content; the model would be answering its own system prompt",
+	// Every fresh turn opens with its own user message: pending-call replay and the round count
+	// treat it as the turn boundary, so an empty body with history must not leave history current.
+	if len(turnParts) == 0 {
+		a.cfg.Logger.Warn("agent: turn has no user content; sending a stub so the model asks what they need",
 			"turn_id", req.TurnID, "channel", req.Channel)
-		out = append(out, Message{
-			Role:    "user",
-			Content: "(no message content was received — say briefly that nothing came through, and ask what they need)",
-		})
+		turnParts = append(turnParts, "(no message content was received — say briefly that nothing came through, and ask what they need)")
 	}
+	// The user's own words last, so the turn ends on the question rather than on what was remembered.
+	out = append(out, Message{Role: "user", Content: strings.Join(turnParts, "\n\n")})
 	return out
-}
-
-// hasAddressableTurn reports whether the request ends on something
-// other than system-role scaffolding. Checks the LAST message rather
-// than "is there a user message anywhere": a transcript replayed after
-// a tool call legitimately ends on a tool result, and that is a turn
-// the model can continue.
-func hasAddressableTurn(msgs []Message) bool {
-	if len(msgs) == 0 {
-		return false
-	}
-	return msgs[len(msgs)-1].Role != "system"
 }
 
 // decorateWithAttachments appends an "[attached: ...]" block to the
@@ -2454,7 +2449,11 @@ func endsWithNewline(b []byte) bool {
 // which is serialised into the durable continuation and would have made
 // every paused turn from an older build unreadable.
 func pendingToolCall(msgs []Message) (ToolCall, int, bool) {
+	// Recognise pending calls only within this turn, bounded by its most recent user message.
 	for i, msg := range slices.Backward(msgs) {
+		if msg.Role == "user" {
+			return ToolCall{}, 0, false
+		}
 		if msg.Role != "tool" {
 			continue
 		}
@@ -2472,6 +2471,9 @@ func pendingToolCall(msgs []Message) (ToolCall, int, bool) {
 			return ToolCall{}, 0, false
 		}
 		for j := i - 1; j >= 0; j-- {
+			if msgs[j].Role == "user" {
+				return ToolCall{}, 0, false
+			}
 			if msgs[j].Role != "assistant" {
 				continue
 			}

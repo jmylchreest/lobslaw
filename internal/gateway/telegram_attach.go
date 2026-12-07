@@ -63,7 +63,8 @@ func (h *TelegramHandler) SendAttachments(ctx context.Context, chatID int64, att
 		return
 	}
 	for _, a := range atts {
-		if err := h.sendAttachment(ctx, chatID, a, open); err != nil {
+		// Each file gets its own bound on the live chat lease, independent of the compute deadline.
+		if err := h.sendBoundedAttachment(ctx, chatID, a, open); err != nil {
 			h.log.Error("telegram: attachment not delivered",
 				"reference", a.Reference, "kind", a.Kind, "err", err)
 			if errors.Is(err, errTelegramArtifactTooLarge) {
@@ -74,6 +75,12 @@ func (h *TelegramHandler) SendAttachments(ctx context.Context, chatID int64, att
 			}
 		}
 	}
+}
+
+func (h *TelegramHandler) sendBoundedAttachment(ctx context.Context, chatID int64, a types.Attachment, open ArtifactOpener) error {
+	ctx, cancel := context.WithTimeout(ctx, telegramAPIRequestTimeout)
+	defer cancel()
+	return h.sendAttachment(ctx, chatID, a, open)
 }
 
 func (h *TelegramHandler) sendAttachment(ctx context.Context, chatID int64, a types.Attachment, open ArtifactOpener) (retErr error) {

@@ -6,9 +6,6 @@ func resumePendingInvocation(ctx context.Context, messages []Message) bool {
 	if turnApprovalPending(ctx) {
 		return true
 	}
-	if ctx.Value(approvedTaskBudgetKey{}) != true {
-		return false
-	}
 	// Never infer non-execution from provider/tool text. Only the runner may
 	// stamp this bit before dispatch, and it survives the durable codec.
 	_, index, pending := pendingToolCall(messages)

@@ -759,11 +759,10 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 	}
 
 	switch {
+	case resp.NeedsConfirmation && h.cfg.Prompts != nil:
+		// No return: files the turn made before pausing go with the prompt, as the resume never has them.
+		h.sendConfirmationKeyboard(msg.Chat.ID, agentReq, resp, sessionRef)
 	case resp.NeedsConfirmation:
-		if h.cfg.Prompts != nil {
-			h.sendConfirmationKeyboard(msg.Chat.ID, agentReq, resp, sessionRef)
-			return
-		}
 		// Fallback: no registry wired — render the reason as plain text.
 		h.sendText(msg.Chat.ID, "Confirmation required: "+resp.ConfirmationReason)
 	case resp.Reply == "":
@@ -800,7 +799,7 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 	}
 	// After the text: a file the turn produced is context for the
 	// reply, not a replacement for it.
-	h.SendAttachments(turnCtx, msg.Chat.ID, resp.Attachments, h.cfg.ArtifactOpener)
+	h.SendAttachments(ctx, msg.Chat.ID, resp.Attachments, h.cfg.ArtifactOpener)
 }
 
 // sendNoticedReply sends a reply carrying the review-queue nudge, with a

@@ -22,12 +22,21 @@ flowchart TB
     I -- Yes --> J[Return NeedsConfirmation with audience in continuation]
     I -- No --> K[Executor.Invoke<br/>policy + hooks + sandbox]
     K --> L[Record egress bytes]
-    L --> M[Append tool-role msg<br/>with ToolCallID]
+    L --> GC[Drain generation costs<br/>into turn budget]
+    GC --> M[Append tool-role msg<br/>with ToolCallID]
     M -.loop.-> D
   end
 ```
 
-Hard cap at `MaxToolLoops` (default 16) prevents a model stuck in an infinite tool-call loop from burning the budget.
+Hard cap at `MaxToolLoops` (default 16) prevents a model stuck in an infinite tool-call loop from burning the budget. The limit applies to the whole turn across approvals; resuming finishes the pending batch and uses only the remaining rounds.
+
+Fresh and resumed tool calls drain generation costs before confirmation or error
+handling. Existing budget checks request confirmation on exceedance before the
+next tool or LLM call, in every round, so a generation that crosses the spend cap
+stops the rest of its batch for approval; Telegram and Slack send files already
+made with the prompt, since the resumed leg only returns its own. A final drain on
+every exit precedes the reported `BudgetState` snapshot; draining prevents
+duplicate charges.
 
 ## Component diagram — Phase 5 pieces and how they connect
 
@@ -149,6 +158,8 @@ sequenceDiagram
           Exec->>Hooks: PostToolUse
           Exec-->>Agent: InvokeResult
           Agent->>Budget: RecordEgressBytes
+          Agent->>Budget: RecordCostUSD(each drained generation cost)
+          Note over Agent,Budget: also after resumed calls, before confirmation or error handling
           Note over Agent: append tool-role message<br/>with ToolCallID + wrap-untrusted(output)
         end
       end
@@ -306,7 +317,10 @@ Every tool-role message fed back into the LLM goes through `promptgen.WrapContex
 
 ### Cost attribution
 
-`RunToolCallLoop` records cost via `TurnBudget.RecordCostUSD` after every LLM call, but the cost computation itself happens at the compose site. Current implementation passes a zero CostRecord — wiring the resolver's picked provider → `pricing.ResolvePricing` → `EstimateCost` → `RecordCost` is a small integration that lands with the channel-layer plumb-through in Phase 6.
+`RunToolCallLoop` records LLM costs via `TurnBudget.RecordCostUSD` after successful
+LLM calls, including forced summaries. Generation tools report through
+`CostCollector`; the loop drains it immediately after each invocation, including
+resumed calls, and once more before its final budget snapshot on every exit.
 
 ## Remaining Phase 5 work
 
