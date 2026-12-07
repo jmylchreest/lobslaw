@@ -321,6 +321,13 @@ By default, the gateway rejects Telegram users who aren't explicitly allowed. Yo
 "1234567890"  = "family"
 ```
 
+For `gateway.unknown_user_scope`, `denied`, `deny`, `none` and `reject` are reserved
+rejection words (case-insensitive, with surrounding whitespace ignored). They reject
+unmapped Telegram users and require authentication for REST requests, even when
+`require_auth = false`. Startup logs state that unknown users are rejected.
+Other scope names grant access subject to policy, including wildcard rules; a
+scope name alone does not restrict tools.
+
 The value is a lobslaw security scope. `owner` typically has full access; `family` or `public` can be restricted via policy rules. An unknown user is dropped silently unless you set `unknown_user_scope` under `[gateway]`:
 
 ```toml

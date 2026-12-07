@@ -484,6 +484,10 @@ func NewTelegramHandler(cfg TelegramConfig, runner turn.Runner) (*TelegramHandle
 	if logger == nil {
 		logger = slog.Default()
 	}
+	if rejectsUnknownUsers(cfg.UnknownUserScope) {
+		cfg.UnknownUserScope = ""
+		logger.Info("telegram: unknown users are rejected")
+	}
 	h := &TelegramHandler{
 		notificationRetry: make(map[string]time.Time),
 		cfg:               cfg,
