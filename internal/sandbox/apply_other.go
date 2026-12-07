@@ -20,7 +20,9 @@ func Apply(cmd *exec.Cmd, p *Policy) error {
 	if p == nil {
 		return nil
 	}
-	if p.Namespaces.Enabled() || p.NoNewPrivs || p.Seccomp.HasRules() || p.CPUQuota > 0 || p.MemoryLimitMB > 0 {
+	// Paths are Landlock's input; skipping them here ran a paths-only policy unconfined.
+	if p.Namespaces.Enabled() || p.NoNewPrivs || p.Seccomp.HasRules() || p.CPUQuota > 0 || p.MemoryLimitMB > 0 ||
+		len(p.Mounts) > 0 || len(p.AllowedPaths) > 0 {
 		return ErrUnsupportedPlatform
 	}
 	return nil
@@ -31,15 +33,16 @@ func Apply(cmd *exec.Cmd, p *Policy) error {
 // non-Linux hosts see the clear "sandbox not available" shape
 // rather than an empty object.
 type CapabilityReport struct {
-	OS                  string `json:"os"`
-	KernelVersion       string `json:"kernel_version,omitempty"`
-	LandlockSupported   bool   `json:"landlock_supported"`
-	LandlockABIVersion  int    `json:"landlock_abi_version,omitempty"`
-	SeccompSupported    bool   `json:"seccomp_supported"`
-	NoNewPrivsSupported bool   `json:"no_new_privs_supported"`
-	CgroupV2Mounted     bool   `json:"cgroup_v2_mounted"`
-	DaemonUnderSandbox  bool   `json:"daemon_under_sandbox"`
-	SandboxMode         string `json:"sandbox_mode"`
+	OS                      string `json:"os"`
+	KernelVersion           string `json:"kernel_version,omitempty"`
+	LandlockSupported       bool   `json:"landlock_supported"`
+	LandlockABIVersion      int    `json:"landlock_abi_version,omitempty"`
+	SeccompSupported        bool   `json:"seccomp_supported"`
+	NoNewPrivsSupported     bool   `json:"no_new_privs_supported"`
+	UserNamespacesSupported bool   `json:"user_namespaces_supported"`
+	CgroupV2Mounted         bool   `json:"cgroup_v2_mounted"`
+	DaemonUnderSandbox      bool   `json:"daemon_under_sandbox"`
+	SandboxMode             string `json:"sandbox_mode"`
 }
 
 // Probe returns a zero report with SandboxMode="none" on non-Linux.
