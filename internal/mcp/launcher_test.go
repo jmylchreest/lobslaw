@@ -166,7 +166,7 @@ func TestReconnectDoesNotRepeatUnpinnedWarn(t *testing.T) {
 		t.Fatal(err)
 	}
 	var logs syncBuffer
-	l := NewLoader(LoaderConfig{Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	l := NewLoader(LoaderConfig{Logger: slog.New(slog.NewTextHandler(&logs, nil)), CacheDir: t.TempDir()})
 	t.Cleanup(func() { _ = l.Close() })
 	if err := l.StartDirect(t.Context(), map[string]ServerConfig{"fixture": {Command: launcherPath, Args: []string{"server"}}}); err != nil {
 		t.Fatal(err)

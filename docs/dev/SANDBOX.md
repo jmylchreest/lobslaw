@@ -384,7 +384,8 @@ the loader's `spawnStdio` path. The policy comes from `sandbox.SubprocessPolicy`
 |---|---|
 | Presets | `system-libs`, `system-certs`, `dns`, `tmp`, `devices` |
 | Execute | the directory of the resolved command, read and execute |
-| Launcher cache | read, write, execute: `~/.npm` (npx, npm), `~/.bun` (bunx, bun), `~/.cache/uv` and `~/.local/share/uv` (uvx, uv). Created if missing, because a missing path gets no Landlock rule. A server started another way gets no cache. The npx path was verified on Linux; the uv paths were not |
+| Launcher cache | read, write, execute: the server's **own** directory `<data_dir>/mcp-cache/<server>/`, and nothing shared. npx and npm get `npm_config_cache`; bunx and bun get `BUN_INSTALL_CACHE_DIR`; uvx and uv get `UV_CACHE_DIR`, `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR` and `UV_PYTHON_INSTALL_DIR`, each pointing under that directory. Created if missing, because a missing path gets no Landlock rule. A server started another way gets no cache. A node with no `data_dir` cannot start a launcher server. The variable names come from the launchers' docs and were not exercised against the real npm, bun or uv here |
+| Host runtime | read and execute only: `~/.bun/bin` (bunx, bun). The command's own directory is read and execute as above, so the host's `uv`, `node` and `npx` are never writable either |
 | NoNewPrivs, seccomp | on, with the default deny-list |
 | Capabilities | dropped, when the helper can |
 | Namespaces | **none** for a server without `network_isolation` |
@@ -421,6 +422,18 @@ or `/`, so `<name>.toml` is a safe file name.
 inheriting the whole node environment, secrets included, when a server had
 neither proxy nor `env`.
 
+**The `install` command** runs before the server on every start, under the
+server's own policy, cache directory and cleaned environment, so it is confined
+exactly as the server is. Only `network_isolation` is dropped for it: it fetches
+from a package registry, which is not among the hosts the server itself may
+reach, and it still goes through the same egress proxy role as before. A server
+can write its cache, so an install step that ran outside a sandbox would run
+code the server chose. The consequence is that an install that writes outside
+the server's cache needs a grant in `policy.d/mcp/<name>.toml`, and a
+`uv tool install` shim lands in the server's `UV_TOOL_BIN_DIR`, which is not on
+`PATH`: start the tool through `uvx`. Pin the version in `install`; it is still
+the supply-chain boundary.
+
 **Reporting.** The report is taken once at spawn and stored with the server. It
 is returned on every invocation result, so MCP tool spans carry it, and shown in
 `mcp_list`. A refusal or install error fails the start.
@@ -431,11 +444,6 @@ a one-time WARN (`sandbox_mode = none`, matching `debug_sandbox`).
 
 **Not covered by this sandbox:**
 
-- The `install` command runs before the confined server, **unsandboxed**, with
-  the same cleaned environment. It fetches from a package registry and writes the
-  launcher cache, once. Pin its version.
-- Launcher caches are shared, writable and executable across servers that use the
-  same launcher. One server can leave code in `~/.npm` for another.
 - Without `network_isolation` a server can dial any host directly.
 - With `network_isolation` it can still connect to pathname Unix sockets on the host; see [Pathname Unix sockets](#pathname-unix-sockets).
 
