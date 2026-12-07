@@ -15,6 +15,9 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/sandbox"
+	"github.com/jmylchreest/lobslaw/internal/sandbox/sandboxtest"
+
+	"golang.org/x/sys/unix"
 )
 
 // Apply reexecs this binary as the helper, as the node's own does.
@@ -28,6 +31,18 @@ func requireKernelSandbox(t *testing.T) {
 	if !r.LandlockSupported || !r.UserNamespacesSupported || !r.SeccompSupported {
 		t.Skipf("host cannot sandbox: %+v", r)
 	}
+}
+
+// canDropCapabilities reports whether the helper, which shares this
+// process's credentials in host namespaces, can hold CAP_SETPCAP.
+func canDropCapabilities(t *testing.T) bool {
+	t.Helper()
+	hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var data [2]unix.CapUserData
+	if err := unix.Capget(&hdr, &data[0]); err != nil {
+		t.Fatal(err)
+	}
+	return data[0].Effective&(1<<unix.CAP_SETPCAP) != 0
 }
 
 // secretOutsidePolicy writes a file under a directory no default rule
@@ -68,11 +83,17 @@ func TestDefaultPolicyConfinesAStdioServer(t *testing.T) {
 		t.Fatalf("server read: %q\n%s", out, logs)
 	}
 	rep := res.Confinement
-	if rep == nil || !rep.Sandboxed || rep.LandlockABI == 0 || rep.SeccompRules == 0 || !rep.NoNewPrivs || !rep.CapsDropped || rep.NetNS || rep.Error != "" {
-		t.Fatalf("report = %+v", rep)
+	// Without CAP_SETPCAP the bounding set can't be cleared, so only NoNewPrivs holds the line.
+	wantCaps := canDropCapabilities(t)
+	if rep == nil || !rep.Sandboxed || rep.LandlockABI == 0 || rep.SeccompRules == 0 || !rep.NoNewPrivs || rep.CapsDropped != wantCaps || rep.NetNS || rep.Error != "" {
+		t.Fatalf("report = %+v, want caps_dropped %v", rep, wantCaps)
 	}
 	listed := l.ListServers()[0].Confinement
-	for _, mech := range []string{"no_new_privs", "landlock:v", "caps_dropped", "seccomp:"} {
+	mechs := []string{"no_new_privs", "landlock:v", "seccomp:"}
+	if wantCaps {
+		mechs = append(mechs, "caps_dropped")
+	}
+	for _, mech := range mechs {
 		if !strings.Contains(listed, mech) {
 			t.Errorf("mcp_list confinement %q lacks %s", listed, mech)
 		}
@@ -107,6 +128,7 @@ func hostAddress(t *testing.T) string {
 // allowed host only through the relay to the egress socket.
 func TestIsolatedStdioServerReachesItsHostOnlyThroughTheRelay(t *testing.T) {
 	requireKernelSandbox(t)
+	sandboxtest.RequireCapableUserNS(t)
 	if cgoBuild {
 		t.Skip("the proxy relay needs a CGO_ENABLED=0 binary: CGO_ENABLED=0 go test -run Isolated ./internal/mcp/")
 	}
