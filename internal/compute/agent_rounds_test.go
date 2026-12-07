@@ -12,6 +12,99 @@ import (
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
+func TestPendingToolCallTurnBoundary(t *testing.T) {
+	t.Parallel()
+	call := ToolCall{ID: "old", Name: "old_tool", Arguments: `{}`}
+	assistant := Message{Role: "assistant", ToolCalls: []ToolCall{call}}
+	pending := Message{Role: "tool", ToolCallID: call.ID, BudgetPending: true}
+	user := Message{Role: "user", Content: "current turn"}
+	for _, tt := range []struct {
+		name     string
+		messages []Message
+		want     bool
+	}{
+		{"current_turn", []Message{user, assistant, pending}, true},
+		{"earlier_turn", []Message{assistant, pending, user}, false},
+		{"call_before_boundary", []Message{assistant, user, pending}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, index, found := pendingToolCall(tt.messages)
+			if found != tt.want {
+				t.Fatalf("found = %t, want %t", found, tt.want)
+			}
+			if found && (got != call || index != 2) {
+				t.Fatalf("call = %+v, index = %d; want %+v at 2", got, index, call)
+			}
+		})
+	}
+}
+
+func TestBudgetResumeDoesNotReplayEarlierTurn(t *testing.T) {
+	t.Parallel()
+	for _, entry := range []string{"agent", "runner"} {
+		t.Run(entry, func(t *testing.T) {
+			t.Parallel()
+			env := newAgentEnv(t)
+			if err := env.reg.Register(&types.ToolDef{Name: "old_tool", Path: BuiltinScheme + "old_tool", RiskTier: types.RiskReversible, OutputUntrusted: new(false)}); err != nil {
+				t.Fatal(err)
+			}
+			executed := 0
+			dispatcher := newTestDispatcher()
+			if err := dispatcher.Register("old_tool", func(context.Context, map[string]string) ([]byte, int, error) {
+				executed++
+				t.Error("old_tool executed under another turn's budget approval")
+				return []byte("old result"), 0, nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			env.executor.SetBuiltins(dispatcher)
+			providerCalls := 0
+			env.agent.cfg.Provider = deadlineProvider(func(ctx context.Context, _ ChatRequest) (*ChatResponse, error) {
+				providerCalls++
+				if providerCalls == 1 {
+					CollectCost(ctx, CostRecord{ProviderLabel: "provider", CostUSD: 1})
+				}
+				return &ChatResponse{Content: "finished"}, nil
+			})
+			req := turn.Request{Message: "current turn", TurnID: "current", Claims: &types.Claims{UserID: "alice"}, Caps: BudgetCaps{MaxSpendUSD: .5},
+				ConversationHistory: []Message{
+					{Role: "user", Content: "earlier turn"},
+					{Role: "assistant", ToolCalls: []ToolCall{{ID: "old", Name: "old_tool", Arguments: `{}`}}},
+					{Role: "tool", ToolCallID: "old", BudgetPending: true},
+				},
+			}
+			creq, err := requestFromTurn(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			paused, err := env.agent.RunToolCallLoop(t.Context(), creq)
+			if err != nil || paused == nil || !paused.NeedsConfirmation || paused.ConfirmationReason != "budget exceeded on spend" {
+				t.Fatalf("initial response = %+v, err = %v", paused, err)
+			}
+			if len(paused.ToolCalls) != 0 || paused.Messages[len(paused.Messages)-1].Role != "user" {
+				t.Fatalf("expected spend pause before the current turn's assistant or tools: %+v", paused)
+			}
+			approved := WithTurnApproval(t.Context(), paused.ConfirmationAction, paused.ConfirmationResource)
+			var result *turn.Response
+			if entry == "agent" {
+				creq.Budget.Relax()
+				resp, resumeErr := env.agent.ResumeFromConfirmation(approved, creq, paused.Messages)
+				result, err = responseToTurn(resp), resumeErr
+			} else {
+				req.Spent = paused.BudgetState
+				var runner turn.Runner = env.agent
+				result, err = runner.Resume(approved, req, paused.Messages)
+			}
+			if err != nil || result == nil || result.NeedsConfirmation || result.Reply != "finished" {
+				t.Fatalf("resumed response = %+v, err = %v", result, err)
+			}
+			if executed != 0 || len(result.ToolCalls) != 0 || providerCalls != 2 {
+				t.Fatalf("old_tool executions = %d, resumed tools = %+v, provider calls = %d", executed, result.ToolCalls, providerCalls)
+			}
+		})
+	}
+}
+
 func TestApprovalPreservesTurnRounds(t *testing.T) {
 	t.Parallel()
 	for _, entry := range []string{"agent", "runner", "rpc"} {

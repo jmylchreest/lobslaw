@@ -2479,7 +2479,11 @@ func endsWithNewline(b []byte) bool {
 // which is serialised into the durable continuation and would have made
 // every paused turn from an older build unreadable.
 func pendingToolCall(msgs []Message) (ToolCall, int, bool) {
+	// Recognise pending calls only within this turn, bounded by its most recent user message.
 	for i, msg := range slices.Backward(msgs) {
+		if msg.Role == "user" {
+			return ToolCall{}, 0, false
+		}
 		if msg.Role != "tool" {
 			continue
 		}
@@ -2497,6 +2501,9 @@ func pendingToolCall(msgs []Message) (ToolCall, int, bool) {
 			return ToolCall{}, 0, false
 		}
 		for j := i - 1; j >= 0; j-- {
+			if msgs[j].Role == "user" {
+				return ToolCall{}, 0, false
+			}
 			if msgs[j].Role != "assistant" {
 				continue
 			}
