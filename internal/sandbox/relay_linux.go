@@ -170,6 +170,9 @@ func listenConfined(args []string) (*net.TCPListener, error) {
 	if !noNewPrivsSet() {
 		return nil, errors.New("relay started without NoNewPrivs")
 	}
+	if err := exitWithParent(); err != nil {
+		return nil, fmt.Errorf("watch the tool: %w", err)
+	}
 	// Bound before Landlock, so the relay needs no TCP rights at all.
 	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -183,7 +186,8 @@ func listenConfined(args []string) (*net.TCPListener, error) {
 		}
 		return nil, fmt.Errorf("drop capabilities: %w", err)
 	}
-	// No rules: every filesystem right and TCP bind and connect denied.
+	// No rules: every filesystem right, TCP bind and connect, signals out
+	// and abstract-socket connects out denied (the scopes, from ABI 6).
 	// Connecting to a pathname socket is not a Landlock filesystem right.
 	if err := landlock.V8.BestEffort().Restrict(); err != nil {
 		return nil, fmt.Errorf("landlock: %w", err)
@@ -192,6 +196,34 @@ func listenConfined(args []string) (*net.TCPListener, error) {
 		return nil, fmt.Errorf("seccomp: %w", err)
 	}
 	return ln, nil
+}
+
+// exitWithParent ends the relay when the tool that started it exits.
+// Pdeathsig alone is not enough: the tool's Landlock signal scope stops
+// it reaching the relay, which sits in a domain of its own.
+func exitWithParent() error {
+	ppid := os.Getppid()
+	fd, err := unix.PidfdOpen(ppid, 0)
+	if errors.Is(err, unix.ENOSYS) {
+		// Older than any kernel with scopes, so Pdeathsig still arrives.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// Reparented before the open: the tool is already gone.
+	if os.Getppid() != ppid {
+		os.Exit(0)
+	}
+	go func() {
+		fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+		for {
+			if _, err := unix.Poll(fds, -1); !errors.Is(err, unix.EINTR) {
+				os.Exit(0)
+			}
+		}
+	}()
+	return nil
 }
 
 func serveRelay(ln *net.TCPListener, socket string) error {

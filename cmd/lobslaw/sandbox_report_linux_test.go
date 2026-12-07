@@ -44,8 +44,14 @@ func confinedTrue(t testing.TB, target string) *sandbox.Policy {
 // (inside go test /proc/self/exe is the test binary), and runs it.
 func runConfined(t *testing.T, bin string, p *sandbox.Policy, argv ...string) (sandbox.EnforcementReport, string) {
 	t.Helper()
+	return runConfinedEnv(t, bin, p, nil, argv...)
+}
+
+// runConfinedEnv is runConfined with extra environment for the helper and target.
+func runConfinedEnv(t *testing.T, bin string, p *sandbox.Policy, env []string, argv ...string) (sandbox.EnforcementReport, string) {
+	t.Helper()
 	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/bin"}
+	cmd.Env = append([]string{"PATH=/usr/sbin:/usr/bin:/bin"}, env...)
 	conf, err := sandbox.Apply(cmd, p)
 	if err != nil {
 		t.Fatal(err)

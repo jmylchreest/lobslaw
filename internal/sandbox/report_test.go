@@ -104,6 +104,13 @@ func TestReportStringCarriesNoPathsOrErrorText(t *testing.T) {
 	if want := "no_new_privs landlock:v4/2 caps_dropped seccomp:30 install-error missing:netfilter"; got != want {
 		t.Errorf("String = %q, want %q", got, want)
 	}
+	r.LandlockScoped = true
+	if got, want := r.String(), "no_new_privs landlock:v4/2+signal,abstract_unix caps_dropped seccomp:30 install-error missing:netfilter"; got != want {
+		t.Errorf("scoped String = %q, want %q", got, want)
+	}
+	if got, want := (EnforcementReport{Sandboxed: true, LandlockScoped: true}).String(), "landlock+signal,abstract_unix"; got != want {
+		t.Errorf("scopes without paths String = %q, want %q", got, want)
+	}
 	if (EnforcementReport{}).String() != "none" {
 		t.Error("an unsandboxed report must say none")
 	}
