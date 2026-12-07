@@ -39,18 +39,19 @@ var reportedMechanisms = []string{MechNoNewPrivs, MechLandlock, MechNetNS, MechN
 // EnforcementReport records which confinement layers actually applied
 // to one subprocess, as opposed to which were requested.
 type EnforcementReport struct {
-	Sandboxed     bool   `json:"sandboxed"`
-	LandlockABI   int    `json:"landlock_abi"`
-	LandlockRules int    `json:"landlock_rules"`
-	NetNS         bool   `json:"netns"`
-	NetFilter     bool   `json:"netfilter"`
-	Relay         bool   `json:"relay,omitempty"`
-	SeccompRules  int    `json:"seccomp_rules"`
-	NoNewPrivs    bool   `json:"no_new_privs"`
-	CapsDropped   bool   `json:"caps_dropped"`
-	CgroupLimits  string `json:"cgroup_limits,omitempty"`
-	Refused       string `json:"refused,omitempty"`
-	Error         string `json:"error,omitempty"`
+	Sandboxed      bool   `json:"sandboxed"`
+	LandlockABI    int    `json:"landlock_abi"`
+	LandlockRules  int    `json:"landlock_rules"`
+	LandlockScoped bool   `json:"landlock_scoped,omitempty"` // signal and abstract-socket scopes; ABI 6 brings both
+	NetNS          bool   `json:"netns"`
+	NetFilter      bool   `json:"netfilter"`
+	Relay          bool   `json:"relay,omitempty"`
+	SeccompRules   int    `json:"seccomp_rules"`
+	NoNewPrivs     bool   `json:"no_new_privs"`
+	CapsDropped    bool   `json:"caps_dropped"`
+	CgroupLimits   string `json:"cgroup_limits,omitempty"`
+	Refused        string `json:"refused,omitempty"`
+	Error          string `json:"error,omitempty"`
 
 	// Missing is filled by the parent against the policy it applied;
 	// never read from the child, so a child cannot clear it.
@@ -135,8 +136,14 @@ func (r EnforcementReport) String() string {
 	if r.NoNewPrivs {
 		add(MechNoNewPrivs)
 	}
-	if r.LandlockABI > 0 {
-		add(MechLandlock + ":v" + strconv.Itoa(r.LandlockABI) + "/" + strconv.Itoa(r.LandlockRules))
+	if r.LandlockABI > 0 || r.LandlockScoped {
+		add(MechLandlock)
+		if r.LandlockABI > 0 {
+			b.WriteString(":v" + strconv.Itoa(r.LandlockABI) + "/" + strconv.Itoa(r.LandlockRules))
+		}
+		if r.LandlockScoped {
+			b.WriteString("+signal,abstract_unix")
+		}
 	}
 	if r.NetNS {
 		add(MechNetNS)

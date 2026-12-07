@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"runtime/pprof"
 	"slices"
@@ -14,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestEgressSocketProxyFindsTheIssuedURL(t *testing.T) {
@@ -154,6 +157,46 @@ func BenchmarkRelayConnection(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		roundTrip(b, addr, payload)
+	}
+}
+
+// A host that refuses pidfd_open, whether a seccomp profile's EPERM or an
+// ENOSYS that may not mean an old kernel, still starts the relay, which
+// then exits once its tool has gone. Not parallel: it replaces
+// package-level seams.
+func TestRelayFallsBackToReparentingWhenPidfdIsRefused(t *testing.T) {
+	restore := func(open func(int, int) (int, error), getppid func() int, exit func(), poll time.Duration) {
+		pidfdOpen, relayGetppid, relayExit, reparentPoll = open, getppid, exit, poll
+	}
+	t.Cleanup(func() { restore(unix.PidfdOpen, os.Getppid, func() { os.Exit(0) }, time.Second) })
+	for _, refusal := range []unix.Errno{unix.EPERM, unix.ENOSYS} {
+		t.Run(refusal.Error(), func(t *testing.T) {
+			ppid := os.Getppid()
+			var polls atomic.Int32
+			exited := make(chan struct{})
+			restore(
+				func(int, int) (int, error) { return -1, refusal },
+				func() int {
+					if polls.Add(1) > 2 {
+						return ppid + 1 // reparented; not 1, which may be ppid in a container
+					}
+					return ppid
+				},
+				func() { close(exited) },
+				time.Millisecond,
+			)
+			if err := exitWithParent(); err != nil {
+				t.Fatalf("exitWithParent with pidfd_open refused = %v, want the polling fallback", err)
+			}
+			select {
+			case <-exited:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the relay did not exit after its parent was gone")
+			}
+			if n := polls.Load(); n < 3 {
+				t.Errorf("exited after %d polls, want it to wait for the parent to change", n)
+			}
+		})
 	}
 }
 

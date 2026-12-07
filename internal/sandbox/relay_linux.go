@@ -170,6 +170,9 @@ func listenConfined(args []string) (*net.TCPListener, error) {
 	if !noNewPrivsSet() {
 		return nil, errors.New("relay started without NoNewPrivs")
 	}
+	if err := exitWithParent(); err != nil {
+		return nil, fmt.Errorf("watch the tool: %w", err)
+	}
 	// Bound before Landlock, so the relay needs no TCP rights at all.
 	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -183,7 +186,8 @@ func listenConfined(args []string) (*net.TCPListener, error) {
 		}
 		return nil, fmt.Errorf("drop capabilities: %w", err)
 	}
-	// No rules: every filesystem right and TCP bind and connect denied.
+	// No rules: every filesystem right, TCP bind and connect, signals out
+	// and abstract-socket connects out denied (the scopes, from ABI 6).
 	// Connecting to a pathname socket is not a Landlock filesystem right.
 	if err := landlock.V8.BestEffort().Restrict(); err != nil {
 		return nil, fmt.Errorf("landlock: %w", err)
@@ -192,6 +196,56 @@ func listenConfined(args []string) (*net.TCPListener, error) {
 		return nil, fmt.Errorf("seccomp: %w", err)
 	}
 	return ln, nil
+}
+
+// Seams for the reparenting fallback, replaced in tests.
+var (
+	pidfdOpen    = unix.PidfdOpen
+	relayGetppid = os.Getppid
+	relayExit    = func() { os.Exit(0) }
+	reparentPoll = time.Second
+)
+
+// exitWithParent ends the relay when the tool that started it exits.
+// Pdeathsig alone is not enough: the tool's Landlock signal scope stops
+// it reaching the relay, which sits in a domain of its own.
+func exitWithParent() error {
+	ppid := os.Getppid()
+	fd, err := pidfdOpen(ppid, 0)
+	if err != nil {
+		// An old kernel answers ENOSYS, and a host seccomp profile can
+		// answer ENOSYS or EPERM without running the call, so neither says
+		// Pdeathsig will arrive. Polling for reparenting is slower, but it
+		// works wherever the relay can start.
+		go exitWhenReparented(ppid)
+		return nil
+	}
+	// Reparented before the open: the tool is already gone.
+	if os.Getppid() != ppid {
+		os.Exit(0)
+	}
+	go func() {
+		fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+		for {
+			if _, err := unix.Poll(fds, -1); !errors.Is(err, unix.EINTR) {
+				os.Exit(0)
+			}
+		}
+	}()
+	return nil
+}
+
+// exitWhenReparented ends the relay once it no longer has ppid as its
+// parent, that is once the tool has exited.
+func exitWhenReparented(ppid int) {
+	tick := time.NewTicker(reparentPoll)
+	defer tick.Stop()
+	for range tick.C {
+		if relayGetppid() != ppid {
+			relayExit()
+			return
+		}
+	}
 }
 
 // Relay bounds; variables so tests can shrink them.

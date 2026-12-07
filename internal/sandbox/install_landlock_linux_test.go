@@ -90,3 +90,18 @@ func TestDeviceNodeFloorInstalls(t *testing.T) {
 		}
 	}
 }
+
+// The rulesets must keep V5's filesystem rights and never handle TCP,
+// or every non-isolated tool would lose its network.
+func TestLandlockRulesetsHandleNoNetwork(t *testing.T) {
+	t.Parallel()
+	for cfg, want := range map[string]string{
+		landlockFS.String():         "{Landlock V5; FS: all; Net: ∅; Scoped: ∅}",
+		landlockFSScoped.String():   "{Landlock V6; FS: all; Net: ∅; Scoped: all}",
+		landlockScopesOnly.String(): "{Landlock V6; FS: {refer}; Net: ∅; Scoped: all}",
+	} {
+		if cfg != want {
+			t.Errorf("ruleset = %s, want %s", cfg, want)
+		}
+	}
+}

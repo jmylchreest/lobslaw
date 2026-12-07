@@ -28,7 +28,8 @@ import (
 //  1. PR_SET_NO_NEW_PRIVS (prereq for Landlock; blocks setuid)
 //  2. In a network namespace: lo up, and the proxy relay when env
 //     routes through the egress socket (relay_linux.go)
-//  3. Landlock filesystem restriction (see Phase 4.5.5b)
+//  3. Landlock filesystem restriction (see Phase 4.5.5b), with signal
+//     and abstract-socket scopes from ABI 6
 //  4. nftables egress rules, when the policy filters the network
 //  5. Dropping every capability (caps_linux.go)
 //  6. Seccomp BPF syscall filter (see Phase 4.5.5c)
@@ -113,7 +114,7 @@ func install(p *Policy, env []string) (rep EnforcementReport, _ []string, err er
 			return rep, nil, fmt.Errorf("start proxy relay: %w", err)
 		}
 	}
-	if rep.LandlockABI, rep.LandlockRules, err = installLandlock(p); err != nil {
+	if err := installLandlock(p, &rep); err != nil {
 		return rep, nil, fmt.Errorf("install landlock: %w", err)
 	}
 	if err := installNetfilter(p); err != nil {
@@ -182,24 +183,42 @@ func setNoNewPrivs() error {
 // Landlock requires PR_SET_NO_NEW_PRIVS=1 — the library sets it for
 // us if we haven't already (though we typically have via Policy.NoNewPrivs).
 //
-// Returns the ABI that took effect (0 when none did) and the number of
-// paths ruled. No-op when both Mounts and AllowedPaths are empty.
-func installLandlock(p *Policy) (abi, paths int, err error) {
-	if len(p.AllowedPaths) == 0 && len(p.Mounts) == 0 || landlockForcedOff() {
-		return 0, 0, nil
+// From ABI 6 the same domain also scopes signals and abstract unix
+// socket connects to the target's own domain, so it cannot reach
+// lobslaw or other processes of its user that way. A policy without
+// paths still gets a domain for the scopes when it sets NoNewPrivs.
+// No domain handles TCP: network stays the namespace's and nft's job.
+//
+// Records in rep the filesystem ABI that took effect (0 when none
+// did), the number of paths ruled and whether the scopes applied.
+func installLandlock(p *Policy, rep *EnforcementReport) error {
+	if landlockForcedOff() {
+		return nil
+	}
+	kernel := landlockKernelABI()
+	scoped := kernel >= landlockScopesABI
+
+	if len(p.AllowedPaths) == 0 && len(p.Mounts) == 0 {
+		// A domain would set NoNewPrivs, which this policy did not ask for.
+		if !scoped || !p.NoNewPrivs {
+			return nil
+		}
+		// Every domain denies cross-directory links and renames unless a rule grants refer.
+		if err := landlockScopesOnly.Restrict(landlock.PathAccess(referFS, "/")); err != nil {
+			return err
+		}
+		rep.LandlockScoped = true
+		return nil
 	}
 
-	kernel, err := llsyscall.LandlockGetABIVersion()
-	if err != nil {
-		kernel = 0
-	}
 	rules := make([]landlock.Rule, 0, len(p.Mounts)+2)
+	paths := 0
 
 	for _, m := range p.Mounts {
 		access := mountModeAccessFS(m)
 		// BestEffort drops all of Landlock for a refer rule on ABI 1, which forbids refer anyway.
 		if kernel < 2 {
-			access &^= landlock.AccessFSSet(llsyscall.AccessFSRefer)
+			access &^= referFS
 		}
 		if access == 0 {
 			continue
@@ -225,24 +244,58 @@ func installLandlock(p *Policy) (abi, paths int, err error) {
 		}
 	}
 
-	paths += len(p.AllowedPaths)
+	rep.LandlockRules = paths + len(p.AllowedPaths)
 
-	if err := landlock.V5.BestEffort().RestrictPaths(rules...); err != nil {
-		return 0, paths, err
+	cfg := landlockFS
+	if scoped {
+		cfg = landlockFSScoped
+	}
+	if err := cfg.BestEffort().Restrict(rules...); err != nil {
+		return err
 	}
 	// BestEffort downgrades to the kernel's ABI and no-ops without one.
-	if kernel <= 0 {
-		return 0, paths, nil
+	if kernel > 0 {
+		rep.LandlockABI = min(landlockTargetABI, kernel)
+		rep.LandlockScoped = scoped
 	}
-	return min(landlockTargetABI, kernel), paths, nil
+	return nil
+}
+
+// landlockTargetABI is the filesystem ABI installLandlock asks for.
+const landlockTargetABI = 5
+
+// landlockScopesABI is the first ABI with signal and abstract-socket scopes.
+const landlockScopesABI = 6
+
+const (
+	referFS = landlock.AccessFSSet(llsyscall.AccessFSRefer)
+	// v5FS is every filesystem right landlock.V5 handles; ioctl on devices is the last.
+	v5FS           = landlock.AccessFSSet(llsyscall.AccessFSIoctlDev<<1 - 1)
+	landlockScopes = landlock.ScopedSet(llsyscall.ScopeSignal | llsyscall.ScopeAbstractUnixSocket)
+)
+
+// The scopes join the filesystem ruleset rather than stack as a second
+// domain: every domain denies refer beyond its own rules, which would
+// undo the write mounts' grant. None of these handles TCP.
+var (
+	landlockFS       = landlock.MustConfig(v5FS)
+	landlockFSScoped = landlock.MustConfig(v5FS, landlockScopes)
+	// Handles refer only, so a rule on "/" can grant it back everywhere.
+	landlockScopesOnly = landlock.MustConfig(referFS, landlockScopes)
+)
+
+// landlockKernelABI is the running kernel's Landlock ABI, 0 without one.
+var landlockKernelABI = func() int {
+	abi, err := llsyscall.LandlockGetABIVersion()
+	if err != nil {
+		return 0
+	}
+	return abi
 }
 
 // landlockForcedOff lets a test build stand in for a kernel without
 // Landlock; production builds cannot change it (see testhooks_linux.go).
 var landlockForcedOff = func() bool { return false }
-
-// landlockTargetABI is the ABI installLandlock asks for (landlock.V5).
-const landlockTargetABI = 5
 
 // fileAccessFS is every right that means something on a file.
 //
