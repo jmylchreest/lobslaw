@@ -278,7 +278,9 @@ is lost while it runs. Both final answers and successful summaries check ownersh
 before queuing episodic memory. On split gateway/compute deployments, the end of a
 RunTurn or ResumeTurn RPC, by cancellation or deadline, is terminal on the compute
 node: the caller's deadline is the turn's, so a detached summary could never be
-delivered. In-process turns keep the summary fallback.
+delivered. The same holds on the success path: a reply that completes after the
+RPC ended is neither refined by later chain steps nor queued for episodic memory.
+In-process turns keep the summary fallback.
 
 ### What lives in the loop vs. downstream
 

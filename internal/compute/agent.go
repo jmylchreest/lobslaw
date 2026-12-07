@@ -1181,9 +1181,9 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			// intermediate call would be reviewing a decision to
 			// look something up. A no-op unless a multi-step chain
 			// routed this turn.
-			final := a.runChainSteps(ctx, req, chatResp.Content)
-			if turn.LeaseLost(ctx) {
-				return resp, turn.ErrLeaseLost
+			final, err := a.selectedAnswer(ctx, req, chatResp.Content)
+			if err != nil {
+				return resp, err
 			}
 			// Clone first: a provider or trace may still hold this slice, and it should keep the draft.
 			messages = slices.Clone(messages)
@@ -1240,6 +1240,27 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	return a.finishExhaustedLoop(ctx, req, messages, resp)
 }
 
+// selectedAnswer runs the chain's later steps, unless nobody can receive the result.
+func (a *Agent) selectedAnswer(ctx context.Context, req ProcessMessageRequest, draft string) (string, error) {
+	if err := turnAbandoned(ctx); err != nil {
+		return "", err
+	}
+	final := a.runChainSteps(ctx, req, draft)
+	return final, turnAbandoned(ctx)
+}
+
+// turnAbandoned reports a turn nobody can receive: its lease is lost, or the RPC serving it ended.
+// Over RPC the caller's deadline is the turn's, so a summary after it could never be delivered.
+func turnAbandoned(ctx context.Context) error {
+	if turn.LeaseLost(ctx) {
+		return turn.ErrLeaseLost
+	}
+	if remote, _ := ctx.Value(turnTransportKey{}).(bool); remote && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return nil
+}
+
 // Context deadline / cancellation (e.g. gateway
 // hard-timeout) → produce a graceful user-visible reply
 // rather than a silent error. It needs a FRESH context,
@@ -1253,12 +1274,8 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 // gateway set was defeated by the code meant to report it
 // gracefully and the request hung until the client gave up.
 func (a *Agent) interruptedLLMCall(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse) (*ProcessMessageResponse, error) {
-	if turn.LeaseLost(ctx) {
-		return resp, turn.ErrLeaseLost
-	}
-	// Over RPC the caller's deadline is the turn's, so once it ends nobody can receive a summary.
-	if remote, _ := ctx.Value(turnTransportKey{}).(bool); remote {
-		return resp, ctx.Err()
+	if err := turnAbandoned(ctx); err != nil {
+		return resp, err
 	}
 	a.cfg.Logger.Warn("agent: turn context ended during LLM call",
 		"turn_id", req.TurnID, "task_id", TaskIDFrom(ctx), "err", ctx.Err())
@@ -1373,8 +1390,8 @@ func (a *Agent) forceSummaryReply(
 	resp.Reply = StripReasoningTags(chatResp.Content)
 	messages = append(messages, Message{Role: "assistant", Content: chatResp.Content})
 	resp.Messages = messages
-	if turn.LeaseLost(ctx) {
-		return resp, turn.ErrLeaseLost
+	if err := turnAbandoned(ctx); err != nil {
+		return resp, err
 	}
 	a.maybeIngestTurn(ctx, req, chatResp.Content, resp.ToolCalls)
 	return resp, nil

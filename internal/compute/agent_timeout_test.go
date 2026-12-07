@@ -261,3 +261,36 @@ func TestLeaseLossBeforeReplyIngest(t *testing.T) {
 		}
 	}
 }
+
+func TestEndedRPCBeforeReplyIngest(t *testing.T) {
+	for _, summary := range []bool{false, true} {
+		t.Run(fmt.Sprintf("summary=%v", summary), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.WithValue(turn.WithProvenance(t.Context(), turn.ProvenanceClean), turnTransportKey{}, true))
+			defer cancel()
+			provider := deadlineProvider(func(context.Context, ChatRequest) (*ChatResponse, error) {
+				// The provider finishes as the RPC ends: its reply has nobody left to receive it.
+				cancel()
+				return &ChatResponse{Content: "completed reply"}, nil
+			})
+			ingester := newCapturingIngester()
+			env := newTestEnv(t)
+			a, err := NewAgent(AgentConfig{Provider: provider, Executor: env.executor, EpisodicIngester: ingester})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if summary {
+				// No rounds left, so the turn goes straight to the exhaustion summary.
+				a.cfg.MaxToolLoops = 0
+			}
+			_, err = a.RunToolCallLoop(ctx, ProcessMessageRequest{Message: "hi", Budget: mkBudget(t, BudgetCaps{})})
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("ended RPC returned %v", err)
+			}
+			select {
+			case episode := <-ingester.got:
+				t.Fatalf("ended RPC reached episodic memory: %+v", episode)
+			case <-time.After(100 * time.Millisecond):
+			}
+		})
+	}
+}
