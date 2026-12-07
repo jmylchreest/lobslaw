@@ -21,11 +21,15 @@ func unshareWorks(args ...string) bool {
 var (
 	capableUserNS = sync.OnceValue(func() bool { return unshareWorks("--user", "--map-root-user", "--net") })
 	anyUserNS     = sync.OnceValue(func() bool { return unshareWorks("--user") })
+	processNS     = sync.OnceValue(func() bool {
+		return unshareWorks("--user", "--map-root-user", "--pid", "--fork", "--ipc", "--uts")
+	})
 )
 
-// CapableUserNS says whether a new user namespace grants its first process
-// capabilities here.
-func CapableUserNS() bool { return capableUserNS() }
+// ProcessNamespacesWork says whether a new user namespace grants its first
+// process the capabilities to add the PID, IPC and UTS namespaces a
+// non-isolated stdio server runs in. It asks for no network namespace.
+func ProcessNamespacesWork() bool { return processNS() }
 
 // RequireCapableUserNS skips the test where a new user namespace grants no
 // capabilities, so its network namespace and nft rules cannot be set up.
