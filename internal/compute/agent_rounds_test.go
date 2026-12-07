@@ -41,8 +41,9 @@ func TestPendingToolCallTurnBoundary(t *testing.T) {
 
 func TestBudgetResumeDoesNotReplayEarlierTurn(t *testing.T) {
 	t.Parallel()
-	for _, entry := range []string{"agent", "runner"} {
-		t.Run(entry, func(t *testing.T) {
+	for _, tc := range []struct{ entry, message string }{{"agent", "current turn"}, {"runner", "current turn"}, {"agent", ""}, {"runner", ""}} {
+		entry := tc.entry
+		t.Run(entry+"/empty="+strconv.FormatBool(tc.message == ""), func(t *testing.T) {
 			t.Parallel()
 			env := newAgentEnv(t)
 			if err := env.reg.Register(&types.ToolDef{Name: "old_tool", Path: BuiltinScheme + "old_tool", RiskTier: types.RiskReversible, OutputUntrusted: new(false)}); err != nil {
@@ -66,7 +67,8 @@ func TestBudgetResumeDoesNotReplayEarlierTurn(t *testing.T) {
 				}
 				return &ChatResponse{Content: "finished"}, nil
 			})
-			req := turn.Request{Message: "current turn", TurnID: "current", Claims: &types.Claims{UserID: "alice"}, Caps: BudgetCaps{MaxSpendUSD: .5},
+			// An empty body (e.g. Slack after normalisation) must still open its own turn boundary.
+			req := turn.Request{Message: tc.message, TurnID: "current", Claims: &types.Claims{UserID: "alice"}, Caps: BudgetCaps{MaxSpendUSD: .5},
 				ConversationHistory: []Message{
 					{Role: "user", Content: "earlier turn"},
 					{Role: "assistant", ToolCalls: []ToolCall{{ID: "old", Name: "old_tool", Arguments: `{}`}}},
@@ -268,4 +270,21 @@ func approveUntilDone(ctx context.Context, entry string, agent *Agent, runner tu
 		}
 	}
 	return result, approvals, err
+}
+
+// Every fresh turn ends its seed on its own user message, even with an empty body and history.
+func TestSeedAlwaysOpensTurn(t *testing.T) {
+	t.Parallel()
+	env := newAgentEnv(t)
+	history := []Message{
+		{Role: "user", Content: "earlier turn"},
+		{Role: "assistant", ToolCalls: []ToolCall{{ID: "old", Name: "old_tool", Arguments: `{}`}}},
+		{Role: "tool", ToolCallID: "old", BudgetPending: true},
+	}
+	for _, history := range [][]Message{nil, history} {
+		seeded := env.agent.seedMessages(ProcessMessageRequest{Message: "", ConversationHistory: history})
+		if last := seeded[len(seeded)-1]; last.Role != "user" || last.Content == "" {
+			t.Fatalf("history=%d: seed ends on %+v, want the turn's own user message", len(history), last)
+		}
+	}
 }

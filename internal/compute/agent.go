@@ -1539,46 +1539,16 @@ func (a *Agent) seedMessages(req ProcessMessageRequest) []Message {
 	if userText != "" {
 		turnParts = append(turnParts, userText)
 	}
-	if len(turnParts) > 0 {
-		// The user's own words last, so the turn ends on the question
-		// rather than on what was remembered about it.
-		out = append(out, Message{Role: "user", Content: strings.Join(turnParts, "\n\n")})
-	}
-
-	// A turn has to end on something the model can answer. With an
-	// empty message, no attachments and no history, everything above
-	// this point is system-role — so the last thing in the request is
-	// the system prompt, and the model replies to THAT: it agrees to
-	// its own instructions and describes its own configuration.
-	//
-	// Every channel in tree already guards this at its own door (REST
-	// rejects the request, Telegram and Slack substitute a stub for a
-	// caption-less upload). This is the backstop for the callers that
-	// are not channels — research workers, and whatever drives the
-	// agent next — because the failure is silent, reaches the user as
-	// a reply, and looks like a model defect rather than a malformed
-	// request.
-	if !hasAddressableTurn(out) {
-		a.cfg.Logger.Warn("agent: turn has no user content; the model would be answering its own system prompt",
+	// Every fresh turn opens with its own user message: pending-call replay and the round count
+	// treat it as the turn boundary, so an empty body with history must not leave history current.
+	if len(turnParts) == 0 {
+		a.cfg.Logger.Warn("agent: turn has no user content; sending a stub so the model asks what they need",
 			"turn_id", req.TurnID, "channel", req.Channel)
-		out = append(out, Message{
-			Role:    "user",
-			Content: "(no message content was received — say briefly that nothing came through, and ask what they need)",
-		})
+		turnParts = append(turnParts, "(no message content was received — say briefly that nothing came through, and ask what they need)")
 	}
+	// The user's own words last, so the turn ends on the question rather than on what was remembered.
+	out = append(out, Message{Role: "user", Content: strings.Join(turnParts, "\n\n")})
 	return out
-}
-
-// hasAddressableTurn reports whether the request ends on something
-// other than system-role scaffolding. Checks the LAST message rather
-// than "is there a user message anywhere": a transcript replayed after
-// a tool call legitimately ends on a tool result, and that is a turn
-// the model can continue.
-func hasAddressableTurn(msgs []Message) bool {
-	if len(msgs) == 0 {
-		return false
-	}
-	return msgs[len(msgs)-1].Role != "system"
 }
 
 // decorateWithAttachments appends an "[attached: ...]" block to the
