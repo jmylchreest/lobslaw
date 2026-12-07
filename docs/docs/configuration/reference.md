@@ -833,7 +833,8 @@ rebuilt in place, so this covers remote servers.
 A server whose `command` and `args` run a package through `npx`, `npm exec`,
 `bunx`, `bun x`, `pnpm dlx`, `uvx` or `uv tool run` with no exact version (a
 bare name, `@latest` or a range) logs a warning at load naming the server and
-the spec, because each start may then run a newer release. It never refuses.
+the spec, because the version it resolves may change between starts. The
+warning is advisory and never refuses.
 Pin it: `npx -y pkg@1.2.3` or `uvx pkg==1.2.3`. For uvx, a `uv tool install`
 pin in `install` also quiets it. Git and URL specs are not checked.
 
