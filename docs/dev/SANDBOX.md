@@ -471,9 +471,9 @@ until approval; calling the withheld tool fails with a message naming it.
 
 When a server's `command` and `args` run a package through `npx`, `npm exec`,
 `bunx`, `bun x`, `pnpm dlx`, `uvx` or `uv tool run` with a bare name, `@latest`
-or a range, the loader logs one WARN at load naming the server and the spec: the
-package is whatever was published last, on every start (`internal/mcp/launcher.go`).
-It never refuses, and it is not repeated when a session is rebuilt. A matching
+or a range, the loader logs one WARN at load naming the server and the spec,
+because the version it resolves may change between starts
+(`internal/mcp/launcher.go`). The warning is advisory: it never refuses, and it is not repeated when a session is rebuilt. A matching
 `uv tool install` pin in `install` suppresses it for uvx, which then runs the
 installed copy; npm installs do not suppress it, because `npx` can still fetch.
 `--with` extras for uvx are not inspected, and git and URL specs are left alone.
