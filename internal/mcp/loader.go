@@ -49,8 +49,8 @@ type Loader struct {
 	tools   map[string]*managedTool   // toolName → owning server + metadata
 	// declared is every operator-provenance entry, started or not; runtime additions may not take these names.
 	declared map[string]ServerConfig
-	// pins is each server's approved tool definitions, raw name → digest; kept across reconnects.
-	pins     map[string]map[string]string
+	// pins is each server's approved tool definitions by raw name; kept across reconnects.
+	pins     map[string]map[string]pin
 	starting map[string]context.CancelFunc
 }
 
@@ -120,7 +120,7 @@ func NewLoader(cfg LoaderConfig) *Loader {
 		servers:        make(map[string]*managedServer),
 		tools:          make(map[string]*managedTool),
 		declared:       make(map[string]ServerConfig),
-		pins:           make(map[string]map[string]string),
+		pins:           make(map[string]map[string]pin),
 		starting:       make(map[string]context.CancelFunc),
 	}
 }
@@ -335,7 +335,7 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 				"tool", qualified, "server", name)
 			continue
 		}
-		digest, ok := l.admitLocked(srv, pins, first, t)
+		approved, ok := l.admitLocked(srv, pins, first, t)
 		if !ok {
 			continue
 		}
@@ -348,7 +348,7 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 		// "search" (which would collide across servers).
 		t.Name = qualified
 		l.tools[qualified] = &managedTool{tool: t, rawName: raw, server: srv}
-		pins[raw] = digest
+		pins[raw] = approved
 	}
 	l.log.Info("mcp: server ready",
 		"name", name, "server_name", client.ServerInfo().Name,

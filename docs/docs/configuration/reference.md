@@ -826,8 +826,10 @@ not offered to the model and a call to it fails. A warning names the server,
 the tool and the digest, and `mcp_list` shows it under `pending_reapproval`
 with its `change` (`changed` or `new`) and `sha256`, but not its text. The
 `mcp_approve` tool (`server`, `tool`, `sha256`) registers it and takes the new
-definition as the pin; it asks you to confirm, naming the digest, and the
-digest must be the one pending. The pins live in memory, so a restart approves
+definition as the pin; it asks you to confirm, naming the digest and showing
+the new description and input schema (and, for a changed tool, the approved
+ones), each marked untrusted and cut at 2 KiB with a note when it is longer.
+The digest must be the one pending. The pins live in memory, so a restart approves
 whatever the server lists afresh. Today only a remote server's session is
 rebuilt in place, so this covers remote servers.
 

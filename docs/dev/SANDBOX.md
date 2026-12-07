@@ -478,14 +478,22 @@ and whitespace in the schema are not a change.
   pin. It asks the operator through `ConfirmExactOperation` under action
   `mcp:approve-tool` and resource `<server>.<tool> <sha256>`, the same path a
   remote `mcp_add` uses, and the digest must match the one pending, so an approval
-  covers exactly what was held.
+  covers exactly what was held. The confirmation summary carries the text: the
+  new description and input schema, and for a changed tool the approved ones
+  beside them. Each is quoted onto one line, so server text cannot start a line
+  that reads as the prompt's own wording, marked untrusted with `untrustedText`,
+  and capped at 2 KiB with a truncation marker. The loader keeps the approved text
+  (capped the same way) next to each digest for this; the withheld text still
+  never appears in `mcp_list` or the log. Showing it does not loosen the binding:
+  the resource and the handler's check stay on the digest.
 
 Limits: pins are in memory, so a node restart approves whatever the server lists
 afresh. Only a rebuilt session is compared, and the loader rebuilds a session
 only after `ErrSessionGone`, which only a remote (SSE) server returns. A stdio
 server is not rebuilt in place, so for it the pin is recorded but nothing yet
-compares against it. `list_changed` notifications are ignored. The operator approves by name and digest without
-seeing the changed text. The compute registry keeps offering the old definition
+compares against it. `list_changed` notifications are ignored. The text the operator is shown is capped, so a
+change past the first 2 KiB of a description or schema is not visible in the prompt; the digest still covers all
+of it. The compute registry keeps offering the old definition
 until approval; calling the withheld tool fails with a message naming it.
 
 ### Unpinned launcher packages

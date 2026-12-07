@@ -16,4 +16,6 @@ const (
 	sseMaxRedirects          int           = 10
 	remoteSchemaMaxDepth     int           = 32
 	dependencyInstallTimeout time.Duration = 5 * time.Minute
+	// approvalTextMax caps each of a tool's description and schema, as kept and as shown for approval.
+	approvalTextMax int = 2 << 10
 )
