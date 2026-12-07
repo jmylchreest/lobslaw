@@ -271,6 +271,10 @@ func (e *Executor) Invoke(ctx context.Context, req InvokeRequest) (result *Invok
 	if err := e.CheckGate(ctx, req.Claims, tool.Name, req.Params); err != nil {
 		return nil, err
 	}
+	// The last point before any tool starts: ownership can end while hooks and gates run.
+	if err := turnAbandoned(ctx); err != nil {
+		return nil, err
+	}
 
 	ctx = turn.WithExposureTool(ctx, tool.Name)
 	if name, isBuiltin := isBuiltinPath(tool.Path); isBuiltin {

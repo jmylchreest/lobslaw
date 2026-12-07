@@ -74,6 +74,7 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 		return
 	}
 	defer lease.Release()
+	ctx = lease.Context()
 	// Approval resumes bypass this cap: an approved action must never be dropped.
 	if !h.turns.TryAcquire() {
 		h.log.Warn("slack: turn capacity reached; asking the user to retry", "turn_id", turnID, "conversation", convID)
@@ -134,6 +135,7 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 	defer cleanup()
 
 	resp, err := h.runner.Run(turnCtx, agentReq)
+	err = leaseExecutionError(turnCtx, err)
 	if err != nil {
 		h.log.Error("slack: agent error", "turn_id", turnID, "err", err)
 		// Into the placeholder: an error left beside a stale "working

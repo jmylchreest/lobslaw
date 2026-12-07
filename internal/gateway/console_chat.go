@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -58,6 +59,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 			return messageResponse{}, status.Error(codes.Aborted, "a turn is already running for this session")
 		}
 		defer lease.Release()
+		reqCtx = lease.Context()
 
 		if len(lease.Batch) > 1 {
 			req.Message = strings.Join(lease.Batch, "\n")
@@ -106,6 +108,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 	defer stopGuards()
 
 	resp, err := s.runner.Run(turnCtx, agentReq)
+	err = leaseExecutionError(turnCtx, err)
 	if err != nil {
 		s.log.Error("agent error", "turn_id", req.TurnID, "err", err)
 		stopGuards()
@@ -158,9 +161,15 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		}
 
 		decision, werr := s.cfg.Prompts.Wait(turnCtx, p.ID)
+		werr = leaseExecutionError(turnCtx, werr)
 		if werr != nil {
 			s.log.Warn("rest: prompt wait aborted",
 				"prompt_id", p.ID, "turn_id", req.TurnID, "err", werr)
+			if errors.Is(werr, ErrLeaseLost) {
+				stopGuards()
+				responder.Close()
+				return messageResponse{}, consoleRPCError(werr)
+			}
 			break
 		}
 		if decision != PromptApproved {
@@ -183,6 +192,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		agentReq.ConnectorProvenance = turn.CombineProvenance(agentReq.ConnectorProvenance, resp.ConnectorProvenance)
 		resumeCtx := turn.WithTurnApproval(turnCtx, resp.ConfirmationAction, resp.ConfirmationResource)
 		resumed, rerr := s.runner.Resume(resumeCtx, agentReq, resp.Messages)
+		rerr = leaseExecutionError(resumeCtx, rerr)
 		if rerr != nil {
 			s.log.Error("rest: resume after approval failed",
 				"turn_id", req.TurnID, "err", rerr)

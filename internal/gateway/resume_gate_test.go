@@ -220,3 +220,48 @@ func TestChannelResumeRefusesExpiredApproval(t *testing.T) {
 		})
 	}
 }
+
+func TestChannelResumeStopsOnLeaseLoss(t *testing.T) {
+	for _, channel := range []string{"telegram", "slack"} {
+		t.Run(channel, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				leaser := &fakeLeaser{beatErr: errors.New("ownership CAS failed"), beatErrAt: 1}
+				g := NewTurnGate(QueueOff, 0, discardLogger()).WithLeaser(leaser, time.Second)
+				ref := SessionRef{Channel: channel, ChannelID: "555", UserID: "alice"}
+				conv := newConversationLog(nil, nil, ConversationConfig{}, discardLogger())
+				var seen context.Context
+				var stopped bool
+				finish := make(chan struct{})
+				runner := continuationRunner{resume: func(ctx context.Context, _ turn.Request, _ []turn.Message) (*turn.Response, error) {
+					seen = ctx
+					select {
+					case <-ctx.Done():
+						stopped = true
+					case <-finish:
+					}
+					<-finish
+					return &turn.Response{Reply: "finished"}, ctx.Err()
+				}}
+				p := &Prompt{ID: "prompt", TurnID: "turn", SessionID: ref.ChannelID, RaisedFor: ref.UserID, ChannelID: "555", Continuation: &Continuation{}}
+				resume := channelResumeForTest(channel, g, conv, runner, p)
+				done := make(chan struct{})
+				go func() { defer close(done); resume() }()
+				synctest.Wait()
+				synctest.Sleep(time.Second)
+				synctest.Wait()
+				if !stopped || seen == nil || !errors.Is(context.Cause(seen), ErrLeaseLost) {
+					t.Error("running continuation did not see lease-lost cancellation")
+				}
+				if _, d := g.Acquire(t.Context(), cacheKey(ref), "next", "hi"); d != Dropped {
+					t.Error("cancelled continuation released local ownership before unwind")
+				}
+				close(finish)
+				<-done
+				_, _, handles := leaser.stats()
+				if !handles[0].released.Load() {
+					t.Error("unwound continuation did not release lease")
+				}
+			})
+		})
+	}
+}

@@ -2,8 +2,11 @@ package compute
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -182,5 +185,94 @@ func TestPingFailsWithoutLocalCompute(t *testing.T) {
 	_, err := client.Ping(context.Background(), &lobslawv1.PingRequest{})
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("ping with no runner: %v, want FailedPrecondition", err)
+	}
+}
+
+type completedTurn struct {
+	resp *turn.Response
+	err  error
+}
+
+type observingTurnRunner struct {
+	turn.Runner
+	done chan completedTurn
+}
+
+func (r observingTurnRunner) Run(ctx context.Context, req turn.Request) (*turn.Response, error) {
+	resp, err := r.Runner.Run(ctx, req)
+	r.done <- completedTurn{resp, err}
+	return resp, err
+}
+
+func (r observingTurnRunner) Resume(ctx context.Context, req turn.Request, prior []turn.Message) (*turn.Response, error) {
+	resp, err := r.Runner.Resume(ctx, req, prior)
+	r.done <- completedTurn{resp, err}
+	return resp, err
+}
+
+func TestRemoteTurnEndsWithItsRPC(t *testing.T) {
+	for _, resume := range []bool{false, true} {
+		for _, deadline := range []bool{false, true} {
+			t.Run(fmt.Sprintf("resume=%v/deadline=%v", resume, deadline), func(t *testing.T) {
+				started := make(chan struct{})
+				calls := 0
+				provider := deadlineProvider(func(ctx context.Context, _ ChatRequest) (*ChatResponse, error) {
+					calls++
+					if calls == 1 {
+						close(started)
+						<-ctx.Done()
+						return nil, ctx.Err()
+					}
+					return &ChatResponse{Content: "timeout summary"}, nil
+				})
+				env := newTestEnv(t)
+				a, err := NewAgent(AgentConfig{Provider: provider, Executor: env.executor})
+				if err != nil {
+					t.Fatal(err)
+				}
+				done := make(chan completedTurn, 1)
+				remote := &RemoteRunner{client: startTurnRPC(t, observingTurnRunner{Runner: a, done: done})}
+				ctx, cancel := context.WithCancelCause(t.Context())
+				defer cancel(nil)
+				timeout := 10 * time.Second
+				if deadline {
+					timeout = time.Second
+				}
+				ctx, stop := context.WithTimeout(ctx, timeout)
+				defer stop()
+				rpcDone := make(chan error, 1)
+				go func() {
+					req := turn.Request{Message: "hi", Claims: &types.Claims{UserID: "alice"}}
+					var err error
+					if resume {
+						_, err = remote.Resume(ctx, req, []turn.Message{{Role: "user", Content: "hi"}})
+					} else {
+						_, err = remote.Run(ctx, req)
+					}
+					rpcDone <- err
+				}()
+				select {
+				case <-started:
+				case <-time.After(5 * time.Second):
+					t.Fatal("provider did not start")
+				}
+				if !deadline {
+					cancel(turn.ErrLeaseLost)
+				}
+				if err := <-rpcDone; status.Code(err) != map[bool]codes.Code{false: codes.Canceled, true: codes.DeadlineExceeded}[deadline] {
+					t.Fatalf("client error=%v", err)
+				}
+				select {
+				case result := <-done:
+					// A deadline can reach compute as the client's cancellation before its own timer fires.
+					ended := errors.Is(result.err, context.Canceled) || (deadline && errors.Is(result.err, context.DeadlineExceeded))
+					if calls != 1 || !ended {
+						t.Fatalf("calls=%d err=%v, want one provider call and the RPC's end", calls, result.err)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("compute did not stop")
+				}
+			})
+		}
 	}
 }

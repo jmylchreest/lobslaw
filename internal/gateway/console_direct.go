@@ -78,7 +78,7 @@ func consoleRPCError(err error) error {
 		code = codes.Unavailable
 	case errors.Is(err, console.ErrInvalid):
 		code = codes.InvalidArgument
-	case errors.Is(err, console.ErrConflict), errors.Is(err, console.ErrPromptExpired), errors.Is(err, console.ErrPromptResolved):
+	case errors.Is(err, ErrLeaseLost), errors.Is(err, console.ErrConflict), errors.Is(err, console.ErrPromptExpired), errors.Is(err, console.ErrPromptResolved):
 		code = codes.Aborted
 	case errors.Is(err, bots.ErrNotFound), errors.Is(err, bots.ErrInboxNotFound), errors.Is(err, console.ErrPromptNotFound), strings.HasPrefix(err.Error(), "groups: not found"):
 		code = codes.NotFound

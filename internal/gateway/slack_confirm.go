@@ -422,6 +422,7 @@ func (h *SlackHandler) resumeAfterApproval(ctx context.Context, p *Prompt, threa
 		return
 	}
 	defer lease.Release()
+	ctx = lease.Context()
 	if !approvalCurrent(h.cfg.Prompts, p.ID) {
 		h.log.Debug("slack: stale continuation refused", "prompt_id", p.ID)
 		return
@@ -447,6 +448,7 @@ func (h *SlackHandler) resumeAfterApproval(ctx context.Context, p *Prompt, threa
 	// lifted inside Runner.Resume.
 	turnCtx = turn.WithTurnApproval(turnCtx, p.Action, p.Resource)
 	resp, err := h.runner.Resume(turnCtx, cont.Request, cont.Messages)
+	err = leaseExecutionError(turnCtx, err)
 	if err != nil {
 		h.log.Error("slack: resume failed", "turn_id", cont.Request.TurnID, "err", err)
 		r.writeFinal(ctx, classifyAgentError(err), nil)

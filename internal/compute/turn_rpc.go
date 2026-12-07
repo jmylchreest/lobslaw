@@ -10,6 +10,9 @@ import (
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
+// turnTransportKey marks a turn served over RPC, whose caller is gone once the RPC ends.
+type turnTransportKey struct{}
+
 // TurnServer serves AgentService on a compute node, using the local
 // runner. The peer certificate authenticates the calling NODE. The
 // user is the Claims/Principal on the request — never the peer.
@@ -40,7 +43,7 @@ func (s *TurnServer) RunTurn(ctx context.Context, req *lobslawv1.RunTurnRequest)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := runner.Run(ctx, turnReq)
+	resp, err := runner.Run(context.WithValue(ctx, turnTransportKey{}, true), turnReq)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "run turn: %v", err)
 	}
@@ -63,6 +66,7 @@ func (s *TurnServer) ResumeTurn(ctx context.Context, req *lobslawv1.ResumeTurnRe
 	for _, m := range req.Prior {
 		prior = append(prior, messageFromProto(m))
 	}
+	ctx = context.WithValue(ctx, turnTransportKey{}, true)
 	ctx = turn.WithTurnApproval(ctx, req.ApprovalAction, req.ApprovalResource)
 	resp, err := runner.Resume(ctx, turnReq, prior)
 	if err != nil {
