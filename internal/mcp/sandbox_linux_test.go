@@ -36,16 +36,30 @@ func requireKernelSandbox(t *testing.T) {
 	}
 }
 
-// canDropCapabilities reports whether the helper, which shares this
-// process's credentials in host namespaces, can hold CAP_SETPCAP.
-func canDropCapabilities(t *testing.T) bool {
+// helperDropsCapabilities says whether a helper with this process's
+// credentials ends up holding no capabilities, which is what caps_dropped
+// reports: it can clear them itself with CAP_SETPCAP, or there are none to
+// clear because the bounding set is already empty.
+func helperDropsCapabilities(t *testing.T) bool {
 	t.Helper()
 	hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
 	var data [2]unix.CapUserData
 	if err := unix.Capget(&hdr, &data[0]); err != nil {
 		t.Fatal(err)
 	}
-	return data[0].Effective&(1<<unix.CAP_SETPCAP) != 0
+	if data[0].Effective&(1<<unix.CAP_SETPCAP) != 0 {
+		return true
+	}
+	for c := range 64 {
+		held, err := unix.PrctlRetInt(unix.PR_CAPBSET_READ, uintptr(c), 0, 0, 0)
+		if err != nil {
+			break // past the kernel's last capability
+		}
+		if held == 1 {
+			return false
+		}
+	}
+	return true
 }
 
 // secretOutsidePolicy writes a file under a directory no default rule
@@ -86,8 +100,9 @@ func TestDefaultPolicyConfinesAStdioServer(t *testing.T) {
 		t.Fatalf("server read: %q\n%s", out, logs)
 	}
 	rep := res.Confinement
-	// Without CAP_SETPCAP the bounding set can't be cleared, so only NoNewPrivs holds the line.
-	wantCaps := canDropCapabilities(t)
+	// Without CAP_SETPCAP and with capabilities in the bounding set, the
+	// helper can't clear them, so only NoNewPrivs holds the line.
+	wantCaps := helperDropsCapabilities(t)
 	if rep == nil || !rep.Sandboxed || rep.LandlockABI == 0 || rep.SeccompRules == 0 || !rep.NoNewPrivs || rep.CapsDropped != wantCaps || rep.NetNS || rep.Error != "" {
 		t.Fatalf("report = %+v, want caps_dropped %v", rep, wantCaps)
 	}
