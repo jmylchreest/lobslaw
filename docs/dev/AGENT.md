@@ -33,8 +33,10 @@ Hard cap at `MaxToolLoops` (default 16) prevents a model stuck in an infinite to
 Fresh and resumed tool calls drain generation costs before confirmation or error
 handling. Existing budget checks request confirmation on exceedance before the
 next tool or LLM call, in every round, so a generation that crosses the spend cap
-stops the rest of its batch for approval. A final drain on every exit precedes
-the reported `BudgetState` snapshot; draining prevents duplicate charges.
+stops the rest of its batch for approval; Telegram and Slack send files already
+made with the prompt, since the resumed leg only returns its own. A final drain on
+every exit precedes the reported `BudgetState` snapshot; draining prevents
+duplicate charges.
 
 ## Component diagram — Phase 5 pieces and how they connect
 

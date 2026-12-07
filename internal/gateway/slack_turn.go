@@ -149,11 +149,10 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 	}
 
 	switch {
+	case resp.NeedsConfirmation && h.cfg.Prompts != nil:
+		// No return: files the turn made before pausing go with the prompt, as the resume never has them.
+		h.sendConfirmationBlocks(ctx, responder, agentReq, resp, sessionRef)
 	case resp.NeedsConfirmation:
-		if h.cfg.Prompts != nil {
-			h.sendConfirmationBlocks(ctx, responder, agentReq, resp, sessionRef)
-			return
-		}
 		// No registry wired — render the reason as text. The turn
 		// pauses safely either way; it just cannot be resumed by a tap.
 		responder.writeFinal(ctx, "Confirmation required: "+resp.ConfirmationReason, nil)
