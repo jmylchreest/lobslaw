@@ -16,6 +16,7 @@ var sandboxMechanisms = []struct {
 	available func(sandbox.CapabilityReport) bool
 }{
 	{sandbox.MechLandlock, func(r sandbox.CapabilityReport) bool { return r.LandlockSupported }},
+	{sandbox.MechLandlockScopes, func(r sandbox.CapabilityReport) bool { return r.LandlockABIVersion >= sandbox.LandlockScopesABI }},
 	{sandbox.MechSeccomp, func(r sandbox.CapabilityReport) bool { return r.SeccompSupported }},
 	{sandbox.MechUserNS, func(r sandbox.CapabilityReport) bool { return r.UserNamespacesSupported }},
 	{sandbox.MechNoNewPrivs, func(r sandbox.CapabilityReport) bool { return r.NoNewPrivsSupported }},
@@ -79,7 +80,7 @@ func (n *Node) warnSandboxGaps(r sandbox.CapabilityReport, operator map[string]*
 	}
 	for _, s := range n.cfg.MCP.Servers {
 		if !s.Disabled && !s.Remote() {
-			policies = append(policies, sandbox.SubprocessPolicy{Isolated: s.NetworkIsolation, HostNamespaces: true}.Build())
+			policies = append(policies, sandbox.SubprocessPolicy{Isolated: s.NetworkIsolation}.Build())
 		}
 	}
 	if _, ok := n.toolRegistry.Get("shell_command"); ok {

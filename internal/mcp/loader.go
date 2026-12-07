@@ -33,6 +33,9 @@ type Loader struct {
 	proxyURL       func(role string, isolated bool) string
 	operatorPolicy func(server string) *sandbox.Policy
 	cacheDir       string
+	// userNamespaces says whether to try namespaces before falling back to
+	// the host's; tests about the loader stand in for it.
+	userNamespaces func() bool
 	// apply is sandbox.Apply; tests about the loader stand in for it.
 	apply       func(*exec.Cmd, *sandbox.Policy) (*sandbox.Confinement, error)
 	egressFor   func(server string) egress.Client
@@ -47,8 +50,8 @@ type Loader struct {
 	tools   map[string]*managedTool   // toolName → owning server + metadata
 	// declared is every operator-provenance entry, started or not; runtime additions may not take these names.
 	declared map[string]ServerConfig
-	// pins is each server's approved tool definitions, raw name → digest; kept across reconnects.
-	pins     map[string]map[string]string
+	// pins is each server's approved tool definitions by raw name; kept across reconnects.
+	pins     map[string]map[string]pin
 	starting map[string]context.CancelFunc
 }
 
@@ -109,6 +112,7 @@ func NewLoader(cfg LoaderConfig) *Loader {
 		proxyURL:       cfg.ProxyURL,
 		operatorPolicy: cfg.OperatorPolicy,
 		cacheDir:       cfg.CacheDir,
+		userNamespaces: userNamespacesUsable,
 		apply:          sandbox.Apply,
 		egressFor:      egressFor,
 		allowRemote:    cfg.AllowRemote,
@@ -117,7 +121,7 @@ func NewLoader(cfg LoaderConfig) *Loader {
 		servers:        make(map[string]*managedServer),
 		tools:          make(map[string]*managedTool),
 		declared:       make(map[string]ServerConfig),
-		pins:           make(map[string]map[string]string),
+		pins:           make(map[string]map[string]pin),
 		starting:       make(map[string]context.CancelFunc),
 	}
 }
@@ -332,7 +336,7 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 				"tool", qualified, "server", name)
 			continue
 		}
-		digest, ok := l.admitLocked(srv, pins, first, t)
+		approved, ok := l.admitLocked(srv, pins, first, t)
 		if !ok {
 			continue
 		}
@@ -345,7 +349,7 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 		// "search" (which would collide across servers).
 		t.Name = qualified
 		l.tools[qualified] = &managedTool{tool: t, rawName: raw, server: srv}
-		pins[raw] = digest
+		pins[raw] = approved
 	}
 	l.log.Info("mcp: server ready",
 		"name", name, "server_name", client.ServerInfo().Name,
@@ -472,34 +476,44 @@ func (l *Loader) runInstall(ctx context.Context, name string, cfg ServerConfig, 
 	// the registry is not among the hosts the server itself may reach. A
 	// node that requires netns keeps it for install too, rather than
 	// refusing the server, so its networks must then name the registry.
-	cmd := exec.CommandContext(installCtx, install[0], install[1:]...)
 	cache, err := l.serverCache(name, cfg.Command, install[0])
 	if err != nil {
 		return fmt.Errorf("mcp: server %q install: %w", name, err)
 	}
 	installCfg := cfg
 	installCfg.NetworkIsolation = cfg.NetworkIsolation && slices.Contains(sandbox.Required(), sandbox.MechNetNS)
-	policy, envNames, err := l.serverPolicy(name, installCfg, cache, cmd.Path)
-	if err != nil {
-		return fmt.Errorf("mcp: server %q install policy: %w", name, err)
-	}
-	cmd.Env = l.serverEnv(name, envNames, env, cache, installCfg.NetworkIsolation)
-	conf, err := l.confine(cmd, name, installCfg, policy)
-	if err != nil {
-		return fmt.Errorf("mcp: server %q install: %w", name, err)
-	}
 	l.log.Info("mcp: install starting", "server", name, "command", install)
-	out, err := cmd.CombinedOutput()
-	// On every path: reading it also releases the report pipe.
-	rep := conf.Report()
-	if err := rep.Err(); err != nil {
-		return fmt.Errorf("mcp: server %q install sandbox: %w", name, err)
-	}
-	if rep.Error != "" {
-		return fmt.Errorf("mcp: server %q install sandbox: %s", name, rep.Error)
-	}
+	err = l.inNamespaces(name, installCfg, func(hostNS bool) error {
+		cmd := exec.CommandContext(installCtx, install[0], install[1:]...)
+		policy, envNames, err := l.serverPolicy(name, installCfg, cache, hostNS, cmd.Path)
+		if err != nil {
+			return fmt.Errorf("mcp: server %q install policy: %w", name, err)
+		}
+		cmd.Env = l.serverEnv(name, envNames, env, cache, installCfg.NetworkIsolation)
+		conf, err := l.confine(cmd, name, installCfg, policy)
+		if err != nil {
+			return fmt.Errorf("mcp: server %q install: %w", name, err)
+		}
+		out, err := cmd.CombinedOutput()
+		// On every path: reading it also releases the report pipe.
+		rep := conf.Report()
+		// Never ran, so its report is empty and would hide the cause.
+		if _, exited := errors.AsType[*exec.ExitError](err); err != nil && !exited {
+			return fmt.Errorf("mcp: server %q install: %w", name, err)
+		}
+		if err := rep.Err(); err != nil {
+			return fmt.Errorf("mcp: server %q install sandbox: %w", name, err)
+		}
+		if rep.Error != "" {
+			return fmt.Errorf("mcp: server %q install sandbox: %s", name, rep.Error)
+		}
+		if err != nil {
+			return fmt.Errorf("mcp: server %q install %v failed: %w (output: %s)", name, install, err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	})
 	if err != nil {
-		return fmt.Errorf("mcp: server %q install %v failed: %w (output: %s)", name, install, err, strings.TrimSpace(string(out)))
+		return err
 	}
 	l.log.Info("mcp: install complete", "server", name)
 	return nil

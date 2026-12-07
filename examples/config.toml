@@ -227,8 +227,8 @@ allow_hs256  = false # single-node HS256 fallback; RS256/EdDSA preferred
 # require refuses a tool rather than running it with less: a tool whose
 # policy does not ask for a listed mechanism, or whose kernel cannot
 # apply it, fails with an error naming it, and the node will not start
-# on a host that lacks one. Names: landlock, seccomp, no_new_privs,
-# netns, user_namespaces.
+# on a host that lacks one. Names: landlock, landlock_scopes (kernel
+# 6.12 or later), seccomp, no_new_privs, netns, user_namespaces.
 #
 # [sandbox]
 # policy_dirs = ["/etc/lobslaw/policy.d"]

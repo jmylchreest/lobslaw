@@ -5103,13 +5103,13 @@ extends R35's report, relay and capability drop to the one class of subprocess t
 
 - **Default, every stdio server on Linux:** NoNewPrivs, Landlock, seccomp and dropped capabilities;
   the system presets, the command's own directory and its launcher's cache; an environment of
-  `PATH`, `HOME` and the server's own `env`. No namespaces for a server that does not isolate,
-  because user namespaces fail on hosts that block them.
+  `PATH`, `HOME` and the server's own `env`; user, PID, IPC and UTS namespaces, with the node's own
+  as a fallback, logged once per server, only on a host that refuses user namespaces.
 - **Opt-in per server:** `network_isolation = true` adds the network namespace, nftables and the
   relay, which is what makes `networks` binding.
 - **Operator policy:** `policy.d/mcp/<name>.toml` extends the default.
-- **Landlock scopes** (signals and abstract sockets, ABI 6) are what stop a default server, which
-  shares the node's PID namespace, from signalling lobslaw.
+- **Landlock scopes** (signals and abstract sockets, ABI 6) are what stop a server that fell back to
+  the node's namespaces from signalling lobslaw. Elsewhere its own PID namespace does that.
 - **Tool-definition pinning** and **a WARN on unpinned launcher packages** follow Microsoft's MCP
   security controls ("hash tool definitions, detect changes") and the supply-chain guidance.
 
@@ -5144,7 +5144,9 @@ Acceptance:
 - [x] An `npx`, `bunx`, `pnpm dlx` or `uvx` package with no exact version warns at load and never
       refuses. (`TestUnpinnedPackage`, `TestLoadWarnsOnUnpinnedLauncher` and
       `TestAddServerWarnsOnUnpinnedLauncher` in `internal/mcp`)
-- [ ] The `install` command is sandboxed. Not planned yet: it needs registry egress and runs once.
+- [x] The `install` command is sandboxed. It runs before each start under the server's own policy and
+      private cache; only `network_isolation` is dropped, because it must reach the registry.
+      (`TestPlantedLauncherBinaryNeverRunsUnconfined` in `internal/mcp`)
 - [ ] Pins survive a node restart. That needs a Raft record.
 
 Behaviour changes to know about: on a kernel at Landlock ABI 6 or later, `shell_command` cannot

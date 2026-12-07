@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/sandbox"
@@ -74,5 +75,29 @@ func TestRequiredLandlockRunsWhenItApplies(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Errorf("the target did not run: %v", err)
+	}
+}
+
+// A run that goes ahead without Landlock says so: ABI 0, landlock among
+// the missing mechanisms, and the target still ran.
+func TestAnUnrequiredLandlockThatCannotApplyIsReportedAndTheTargetRuns(t *testing.T) {
+	bin := buildHelperBinary(t, "sandboxtesthooks")
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "ran")
+	p := markerPolicy(t, dir)
+	p.Require = nil
+	rep, runErr := runMarker(t, bin, p, marker, "LOBSLAW_TEST_LANDLOCK_OFF=1")
+
+	if runErr != nil || rep.Err() != nil {
+		t.Fatalf("run = %v, report = %+v, want the run to go ahead", runErr, rep)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("the target did not run: %v", err)
+	}
+	if rep.LandlockABI != 0 {
+		t.Errorf("LandlockABI = %d, want 0 with Landlock forced off", rep.LandlockABI)
+	}
+	if !slices.Contains(rep.Missing, sandbox.MechLandlock) {
+		t.Errorf("Missing = %v, want %q in it", rep.Missing, sandbox.MechLandlock)
 	}
 }

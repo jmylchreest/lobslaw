@@ -10,9 +10,10 @@ import (
 func TestReportMissingAndDegraded(t *testing.T) {
 	t.Parallel()
 	landlockPolicy := &Policy{Mounts: []PolicyMount{{Path: "/srv", Read: true}}}
-	full := EnforcementReport{Sandboxed: true, NoNewPrivs: true, LandlockABI: 5, LandlockRules: 1, SeccompRules: 30}
+	full := EnforcementReport{Sandboxed: true, NoNewPrivs: true, LandlockABI: 5, LandlockRules: 1, LandlockScoped: true, SeccompRules: 30}
 	noLandlock := full
 	noLandlock.LandlockABI = 0
+	noLandlock.LandlockScoped = false
 	cases := []struct {
 		name   string
 		report EnforcementReport
@@ -21,13 +22,19 @@ func TestReportMissingAndDegraded(t *testing.T) {
 	}{
 		{"nil policy asks for nothing", EnforcementReport{}, nil, nil},
 		{"everything applied", full, landlockPolicy, nil},
-		{"kernel without landlock", noLandlock, landlockPolicy, []string{MechLandlock}},
+		{"kernel without landlock", noLandlock, landlockPolicy, []string{MechLandlock, MechLandlockScopes}},
 		{"helper never reported", EnforcementReport{Sandboxed: true}, landlockPolicy,
-			[]string{MechNoNewPrivs, MechLandlock, MechSeccomp}},
+			[]string{MechNoNewPrivs, MechLandlock, MechLandlockScopes, MechSeccomp}},
 		{"netfilter requested, not installed",
-			EnforcementReport{Sandboxed: true, NetNS: true, NoNewPrivs: true, SeccompRules: 30},
+			EnforcementReport{Sandboxed: true, NetNS: true, NoNewPrivs: true, LandlockScoped: true, SeccompRules: 30},
 			&Policy{NoNewPrivs: true, Namespaces: NamespaceSet{Network: true}, NetworkFilter: true},
 			[]string{MechNetFilter}},
+		{"NoNewPrivs asks for the Landlock scopes, which ABI 5 lacks",
+			EnforcementReport{Sandboxed: true, NoNewPrivs: true, LandlockABI: 5, LandlockRules: 1, SeccompRules: 30},
+			&Policy{NoNewPrivs: true, Mounts: []PolicyMount{{Path: "/srv", Read: true}}},
+			[]string{MechLandlockScopes}},
+		{"scopes applied", EnforcementReport{Sandboxed: true, NoNewPrivs: true, LandlockABI: 6, LandlockRules: 1, LandlockScoped: true, SeccompRules: 30},
+			&Policy{NoNewPrivs: true, Mounts: []PolicyMount{{Path: "/srv", Read: true}}}, nil},
 		{"cgroup quotas are requested-not-applied",
 			EnforcementReport{Sandboxed: true, CgroupLimits: CgroupRequestedNotApplied},
 			&Policy{Namespaces: NamespaceSet{PID: true}, MemoryLimitMB: 64},

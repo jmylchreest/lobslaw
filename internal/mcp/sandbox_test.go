@@ -1,12 +1,14 @@
 package mcp
 
 import (
+	"errors"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
@@ -79,13 +81,16 @@ func TestDefaultServerPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, envNames, err := l.serverPolicy("srv", ServerConfig{Command: "npx"}, cache, filepath.Join(bin, "npx"))
+	p, envNames, err := l.serverPolicy("srv", ServerConfig{Command: "npx"}, cache, false, filepath.Join(bin, "npx"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// No namespaces unless isolated, so a host that blocks user namespaces still starts the server.
-	if p.Namespaces.Enabled() || !p.NoNewPrivs {
+	// User, PID and IPC keep it from signalling the node where Landlock has no scope.
+	if !p.Namespaces.User || !p.Namespaces.PID || !p.Namespaces.IPC || !p.NoNewPrivs {
 		t.Errorf("namespaces = %+v, no_new_privs = %v", p.Namespaces, p.NoNewPrivs)
+	}
+	if host, _, err := l.serverPolicy("srv", ServerConfig{Command: "npx"}, cache, true, filepath.Join(bin, "npx")); err != nil || host.Namespaces.Enabled() {
+		t.Errorf("the host-namespace fallback still has namespaces: %+v, %v", host, err)
 	}
 	if p.NetworkFilter || p.Namespaces.Network {
 		t.Error("a server that did not ask for isolation got a network namespace")
@@ -151,7 +156,7 @@ func TestServerCacheIsPrivateAndRuntimeIsReadOnly(t *testing.T) {
 	if bun.dir != filepath.Join(root, "b") || bun.dir == uv.dir {
 		t.Errorf("servers share a cache: %q, %q", bun.dir, uv.dir)
 	}
-	p, _, err := l.serverPolicy("b", ServerConfig{Command: "bunx"}, bun, "/usr/bin/bunx")
+	p, _, err := l.serverPolicy("b", ServerConfig{Command: "bunx"}, bun, false, "/usr/bin/bunx")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +182,7 @@ func TestServerCacheIsPrivateAndRuntimeIsReadOnly(t *testing.T) {
 }
 
 func TestIsolatedServerPolicy(t *testing.T) {
-	p, _, err := NewLoader(LoaderConfig{}).serverPolicy("srv", ServerConfig{Command: "uvx", NetworkIsolation: true}, serverCache{}, "/usr/bin/uvx")
+	p, _, err := NewLoader(LoaderConfig{}).serverPolicy("srv", ServerConfig{Command: "uvx", NetworkIsolation: true}, serverCache{}, false, "/usr/bin/uvx")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +208,7 @@ func TestOperatorPolicyExtendsTheDefault(t *testing.T) {
 			EnvWhitelist: []string{"LANG"},
 		}
 	}})
-	p, envNames, err := l.serverPolicy("srv", ServerConfig{Command: "sh"}, serverCache{}, "/bin/sh")
+	p, envNames, err := l.serverPolicy("srv", ServerConfig{Command: "sh"}, serverCache{}, false, "/bin/sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,6 +287,110 @@ func TestApplyRunsOnEveryStartIncludingReconnect(t *testing.T) {
 	}
 }
 
+// namespaceHost stands in for sandbox.Apply on a host that answers a user
+// namespace with startErr: the command it is given cannot start whenever
+// the policy asks for one, and runs plainly otherwise. It records each policy.
+func namespaceHost(t *testing.T, l *Loader, startErr error) *[]*sandbox.Policy {
+	t.Helper()
+	blocked := filepath.Join(t.TempDir(), "not-executable")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var seen []*sandbox.Policy
+	l.userNamespaces = func() bool { return true }
+	l.apply = func(cmd *exec.Cmd, p *sandbox.Policy) (*sandbox.Confinement, error) {
+		seen = append(seen, p)
+		if p.Namespaces.User {
+			switch {
+			case errors.Is(startErr, syscall.EACCES):
+				cmd.Path = blocked
+			case errors.Is(startErr, syscall.ENOENT):
+				cmd.Path = filepath.Join(t.TempDir(), "missing")
+			}
+		}
+		return nil, nil
+	}
+	return &seen
+}
+
+// M3: a server shares the node's PID namespace unless it gets its own,
+// and below Landlock ABI 6 nothing else keeps it off the node. A host that
+// refuses user namespaces still starts it, in the host's, said once.
+func TestHostRefusingNamespacesFallsBackToTheHostsOnce(t *testing.T) {
+	l, logs := loggingLoader(t, LoaderConfig{})
+	seen := namespaceHost(t, l, syscall.EACCES)
+	runFixture(t, l, fixtureServer("echo x"))
+	if err := l.reconnect(t.Context(), "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	// Each start tries namespaces, then the host's on refusal.
+	if len(*seen) != 4 || !(*seen)[0].Namespaces.User || (*seen)[1].Namespaces.Enabled() {
+		t.Fatalf("policies = %+v, want namespaces first and the host's on refusal", *seen)
+	}
+	if n := strings.Count(logs.String(), "lobslaw's own user, PID and IPC namespaces"); n != 1 {
+		t.Errorf("fallback WARN logged %d times:\n%s", n, logs)
+	}
+}
+
+func TestHostWithoutUserNamespacesSkipsTheAttempt(t *testing.T) {
+	l, logs := loggingLoader(t, LoaderConfig{})
+	seen := namespaceHost(t, l, nil)
+	l.userNamespaces = func() bool { return false }
+	runFixture(t, l, fixtureServer("echo x"))
+	if len(*seen) != 1 || (*seen)[0].Namespaces.Enabled() {
+		t.Errorf("policies = %+v, want one, in the host's namespaces", *seen)
+	}
+	if !strings.Contains(logs.String(), "does not allow unprivileged user namespaces") {
+		t.Errorf("no WARN naming the cause:\n%s", logs)
+	}
+}
+
+// Anything but a refusal is the server's own failure, not a reason to run it with less.
+func TestOtherStartFailuresDoNotFallBack(t *testing.T) {
+	l, logs := loggingLoader(t, LoaderConfig{})
+	seen := namespaceHost(t, l, syscall.ENOENT)
+	if err := l.StartDirect(t.Context(), map[string]ServerConfig{"fixture": fixtureServer("echo x")}); err != nil {
+		t.Fatal(err)
+	}
+	if l.Has("fixture.run") || len(*seen) != 1 || strings.Contains(logs.String(), "own user, PID and IPC") {
+		t.Errorf("started=%v policies=%d\n%s", l.Has("fixture.run"), len(*seen), logs)
+	}
+}
+
+// [sandbox] require user_namespaces: Apply refuses the host-namespace policy.
+func TestRequiredUserNamespacesRefuseTheFallback(t *testing.T) {
+	l, logs := loggingLoader(t, LoaderConfig{})
+	seen := namespaceHost(t, l, syscall.EACCES)
+	inner := l.apply
+	l.apply = func(cmd *exec.Cmd, p *sandbox.Policy) (*sandbox.Confinement, error) {
+		if !p.Namespaces.User {
+			*seen = append(*seen, p)
+			return nil, &sandbox.RefusedError{Mechanism: sandbox.MechUserNS}
+		}
+		return inner(cmd, p)
+	}
+	if err := l.StartDirect(t.Context(), map[string]ServerConfig{"fixture": fixtureServer("echo x")}); err != nil {
+		t.Fatal(err)
+	}
+	if l.Has("fixture.run") || !strings.Contains(logs.String(), "user_namespaces is required") || strings.Contains(logs.String(), "own user, PID and IPC") {
+		t.Errorf("a required-namespaces refusal was not honoured:\n%s", logs)
+	}
+}
+
+// An isolated server's namespaces are the isolation, so there is no host fallback.
+func TestIsolatedServerNeverFallsBackToTheHosts(t *testing.T) {
+	l, _ := loggingLoader(t, LoaderConfig{})
+	seen := namespaceHost(t, l, syscall.EACCES)
+	cfg := fixtureServer("echo x")
+	cfg.NetworkIsolation = true
+	if err := l.StartDirect(t.Context(), map[string]ServerConfig{"fixture": cfg}); err != nil {
+		t.Fatal(err)
+	}
+	if l.Has("fixture.run") || len(*seen) != 1 {
+		t.Errorf("started=%v policies=%d, want one failed attempt", l.Has("fixture.run"), len(*seen))
+	}
+}
+
 func TestRefusedSandboxFailsStart(t *testing.T) {
 	l, _ := loggingLoader(t, LoaderConfig{})
 	l.apply = func(*exec.Cmd, *sandbox.Policy) (*sandbox.Confinement, error) {
@@ -354,6 +463,7 @@ func TestRequiredNetNSKeepsTheInstallIsolated(t *testing.T) {
 			sandbox.SetRequired([]string{sandbox.MechNetNS})
 		}
 		l, _ := loggingLoader(t, LoaderConfig{})
+		l.userNamespaces = func() bool { return true }
 		var install *sandbox.Policy
 		l.apply = func(cmd *exec.Cmd, p *sandbox.Policy) (*sandbox.Confinement, error) {
 			if slices.Contains(cmd.Args, "install-step") {

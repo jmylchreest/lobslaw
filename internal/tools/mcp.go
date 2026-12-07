@@ -57,7 +57,7 @@ const (
 	mcpParamServer       = "server"
 	mcpParamTool         = "tool"
 	mcpParamSHA256       = "sha256"
-	mcpApproveSummary    = "approve the %s definition of tool %q on MCP server %q (sha256 %s); the model will see its new description and can call it"
+	mcpApproveHeading    = "approve the %s definition of tool %q on MCP server %q (sha256 %s); the model will see its new description and can call it"
 )
 
 // MCPServerView is the shape list_mcp_servers returns per server.
@@ -105,12 +105,24 @@ type MCPServerView struct {
 	Pending []MCPPendingTool `json:"pending_reapproval,omitempty"`
 }
 
-// MCPPendingTool names a withheld tool without its text, which is what awaits approval.
+// MCPToolText is a tool's description and input schema, each capped in size.
+type MCPToolText struct {
+	Description string
+	Schema      string
+}
+
+// MCPPendingTool names a withheld tool. Its text is what awaits approval, so
+// it stays out of the JSON the model reads and goes only to the approval prompt.
 type MCPPendingTool struct {
 	Tool string `json:"tool"`
 	// Change is "changed" for an approved tool whose definition differs, "new" for one never approved.
 	Change string `json:"change"`
 	SHA256 string `json:"sha256"`
+
+	// Previous is the approved text of a changed tool, nil for a new one. Both
+	// texts are capped and marked untrusted, ready to show the operator.
+	Previous *MCPToolText `json:"-"`
+	Proposed MCPToolText  `json:"-"`
 }
 
 // MCPManagementConfig wires the builtins. Nil registry skips
@@ -155,9 +167,21 @@ func MCPApproveGate(reg MCPRegistry) func(context.Context, *types.Claims, map[st
 			return err
 		}
 		return compute.ConfirmExactOperation(ctx, MCPApproveToolAction, server+"."+tool+" "+sum,
-			fmt.Sprintf(mcpApproveSummary, pending.Change, tool, server, sum),
+			mcpApproveSummary(pending, server, tool, sum),
 			types.ToolEffects{State: types.ToolWrites})
 	}
+}
+
+// mcpApproveSummary is what the operator confirms: the digest the approval is
+// bound to, then the text it admits, with the approved text beside a change.
+func mcpApproveSummary(p MCPPendingTool, server, tool, sum string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, mcpApproveHeading, p.Change, tool, server, sum)
+	if p.Previous != nil {
+		fmt.Fprintf(&b, "\nApproved description:\n%s\nApproved input schema:\n%s", p.Previous.Description, p.Previous.Schema)
+	}
+	fmt.Fprintf(&b, "\nNew description:\n%s\nNew input schema:\n%s", p.Proposed.Description, p.Proposed.Schema)
+	return b.String()
 }
 
 func mcpApproveArgs(args map[string]string) (server, tool, sum string) {

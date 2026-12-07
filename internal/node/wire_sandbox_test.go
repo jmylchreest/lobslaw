@@ -14,6 +14,7 @@ import (
 var fullHost = sandbox.CapabilityReport{
 	OS:                      "linux",
 	LandlockSupported:       true,
+	LandlockABIVersion:      sandbox.LandlockScopesABI,
 	SeccompSupported:        true,
 	UserNamespacesSupported: true,
 	NoNewPrivsSupported:     true,
@@ -27,8 +28,11 @@ func TestMissingSandboxMechanisms(t *testing.T) {
 	namespacesOnly := &sandbox.Policy{Namespaces: sandbox.NamespaceSet{User: true}}
 	noLandlock, noSeccomp, noUserNS := fullHost, fullHost, fullHost
 	noLandlock.LandlockSupported = false
+	noLandlock.LandlockABIVersion = 0
 	noSeccomp.SeccompSupported = false
 	noUserNS.UserNamespacesSupported = false
+	belowScopes := fullHost
+	belowScopes.LandlockABIVersion = sandbox.LandlockScopesABI - 1
 
 	cases := []struct {
 		name     string
@@ -39,15 +43,16 @@ func TestMissingSandboxMechanisms(t *testing.T) {
 		{"host supports everything", fullHost, []*sandbox.Policy{subprocessPolicyShape, shellPolicyShape}, nil},
 		{"no policies", sandbox.CapabilityReport{}, nil, nil},
 		{"non-linux stub with skills", sandbox.CapabilityReport{OS: "non-linux", SandboxMode: "none"},
-			[]*sandbox.Policy{subprocessPolicyShape}, []string{"landlock", "seccomp", "user_namespaces", "no_new_privs"}},
-		{"landlock missing, shell uses it", noLandlock, []*sandbox.Policy{shellPolicyShape}, []string{"landlock"}},
-		{"landlock missing, no policy uses paths", noLandlock, []*sandbox.Policy{seccompOnly, namespacesOnly}, nil},
+			[]*sandbox.Policy{subprocessPolicyShape}, []string{"landlock", "landlock_scopes", "seccomp", "user_namespaces", "no_new_privs"}},
+		{"landlock missing, shell uses it", noLandlock, []*sandbox.Policy{shellPolicyShape}, []string{"landlock", "landlock_scopes"}},
+		{"landlock below ABI 6, shell asks for the scopes", belowScopes, []*sandbox.Policy{shellPolicyShape}, []string{"landlock_scopes"}},
+		{"landlock missing, no policy uses paths", noLandlock, []*sandbox.Policy{seccompOnly, namespacesOnly}, []string{"landlock_scopes"}},
 		{"seccomp missing, normalised into a paths-only policy", noSeccomp, []*sandbox.Policy{pathsOnly}, []string{"seccomp"}},
 		{"seccomp missing, namespaces alone do not normalise into it", noSeccomp, []*sandbox.Policy{namespacesOnly}, nil},
 		{"user namespaces missing, shell does not use them", noUserNS, []*sandbox.Policy{shellPolicyShape}, nil},
 		{"user namespaces missing, skills use them", noUserNS, []*sandbox.Policy{shellPolicyShape, subprocessPolicyShape}, []string{"user_namespaces"}},
 		{"bare host, operator policies only", sandbox.CapabilityReport{}, []*sandbox.Policy{namespacesOnly, pathsOnly},
-			[]string{"landlock", "seccomp", "user_namespaces", "no_new_privs"}},
+			[]string{"landlock", "landlock_scopes", "seccomp", "user_namespaces", "no_new_privs"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -77,7 +82,7 @@ func TestWarnSandboxGaps(t *testing.T) {
 			map[string]*sandbox.Policy{"git": {AllowedPaths: []string{"/srv"}}}, ""},
 		{"silent when nothing asks for the missing mechanism", sandbox.CapabilityReport{OS: "linux"}, nil, ""},
 		{"names the mechanisms an operator policy needs", sandbox.CapabilityReport{OS: "linux"},
-			map[string]*sandbox.Policy{"git": {AllowedPaths: []string{"/srv"}}}, "missing=\"[landlock seccomp no_new_privs]\""},
+			map[string]*sandbox.Policy{"git": {AllowedPaths: []string{"/srv"}}}, "missing=\"[landlock landlock_scopes seccomp no_new_privs]\""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -105,6 +110,7 @@ func TestApplySandboxRequireFailsBootOnAMissingMechanism(t *testing.T) {
 	t.Cleanup(func() { sandbox.SetRequired(nil) })
 	noLandlock := fullHost
 	noLandlock.LandlockSupported = false
+	noLandlock.LandlockABIVersion = 0
 	n := &Node{log: slog.New(slog.DiscardHandler)}
 	n.cfg.SandboxRequire = []string{sandbox.MechSeccomp, sandbox.MechLandlock}
 
@@ -120,6 +126,11 @@ func TestApplySandboxRequireFailsBootOnAMissingMechanism(t *testing.T) {
 	}
 	if !slices.Equal(sandbox.Required(), n.cfg.SandboxRequire) {
 		t.Errorf("Required = %v", sandbox.Required())
+	}
+	belowScopes := fullHost
+	belowScopes.LandlockABIVersion = sandbox.LandlockScopesABI - 1
+	if got := requiredButUnavailable(belowScopes, []string{sandbox.MechLandlockScopes, sandbox.MechLandlock}); !slices.Equal(got, []string{sandbox.MechLandlockScopes}) {
+		t.Errorf("ABI 5 host = %v", got)
 	}
 	if got := requiredButUnavailable(sandbox.CapabilityReport{}, []string{sandbox.MechNetNS, sandbox.MechNoNewPrivs}); !slices.Equal(got, []string{sandbox.MechNoNewPrivs, sandbox.MechNetNS}) {
 		t.Errorf("bare host = %v", got)

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"syscall"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/egress"
@@ -86,47 +87,100 @@ func (cfg ServerConfig) networkACL() string {
 // spawnStdio starts a stdio server under its sandbox policy and returns
 // what the sandbox applied. A refusal or an install error fails the start.
 func (l *Loader) spawnStdio(ctx context.Context, name string, cfg ServerConfig, env []string) (Transport, *sandbox.EnforcementReport, error) {
-	cmd := exec.CommandContext(context.WithoutCancel(ctx), cfg.Command, cfg.Args...)
 	cache, err := l.serverCache(name, cfg.Command)
 	if err != nil {
 		return nil, nil, err
 	}
-	policy, envNames, err := l.serverPolicy(name, cfg, cache, cmd.Path)
-	if err != nil {
-		return nil, nil, fmt.Errorf("sandbox policy: %w", err)
-	}
-	cmd.Env = l.serverEnv(name, envNames, env, cache, cfg.NetworkIsolation)
-	conf, err := l.confine(cmd, name, cfg, policy)
+	var (
+		transport Transport
+		rep       *sandbox.EnforcementReport
+	)
+	err = l.inNamespaces(name, cfg, func(hostNS bool) error {
+		cmd := exec.CommandContext(context.WithoutCancel(ctx), cfg.Command, cfg.Args...)
+		policy, envNames, err := l.serverPolicy(name, cfg, cache, hostNS, cmd.Path)
+		if err != nil {
+			return fmt.Errorf("sandbox policy: %w", err)
+		}
+		cmd.Env = l.serverEnv(name, envNames, env, cache, cfg.NetworkIsolation)
+		conf, err := l.confine(cmd, name, cfg, policy)
+		if err != nil {
+			return err
+		}
+		t, err := NewStdioTransport(cmd)
+		// On every path: reading it also releases the report pipe.
+		r := conf.Report()
+		if err != nil {
+			return err
+		}
+		if err := r.Err(); err != nil {
+			_ = t.Close()
+			return fmt.Errorf("sandbox: %w", err)
+		}
+		if r.Error != "" {
+			_ = t.Close()
+			return fmt.Errorf("sandbox: %s", r.Error)
+		}
+		sandbox.WarnDegraded(l.log, egress.MCPRole(name), r)
+		transport, rep = t, &r
+		return nil
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	transport, err := NewStdioTransport(cmd)
-	// On every path: reading it also releases the report pipe.
-	rep := conf.Report()
-	if err != nil {
-		return nil, nil, err
+	return transport, rep, nil
+}
+
+// inNamespaces runs try with user, PID and IPC namespaces, which keep a
+// server from signalling the node and the rest of its user where Landlock
+// has no signal scope. A host that refuses them gets the node's own
+// namespaces instead, said once per server. [sandbox] require
+// user_namespaces refuses that fallback: Apply does, because the fallback
+// policy does not ask for them. try builds a fresh command each call.
+func (l *Loader) inNamespaces(name string, cfg ServerConfig, try func(hostNS bool) error) error {
+	// An isolated server always has namespaces, so there is nothing to fall back to.
+	if cfg.NetworkIsolation {
+		return try(false)
 	}
-	if err := rep.Err(); err != nil {
-		_ = transport.Close()
-		return nil, nil, fmt.Errorf("sandbox: %w", err)
+	cause := "this host does not allow unprivileged user namespaces"
+	if l.userNamespaces() {
+		err := try(false)
+		if !userNamespaceRefused(err) {
+			return err
+		}
+		cause = err.Error()
 	}
-	if rep.Error != "" {
-		_ = transport.Close()
-		return nil, nil, fmt.Errorf("sandbox: %s", rep.Error)
+	err := try(true)
+	if err == nil {
+		l.warned.Warn(l.log, "host namespaces\x00"+name,
+			"mcp: stdio server runs in lobslaw's own user, PID and IPC namespaces because the host refused new ones; without the Landlock signal scope (ABI 6) it can signal lobslaw and every process of its user",
+			"server", name, "cause", cause)
 	}
-	sandbox.WarnDegraded(l.log, egress.MCPRole(name), rep)
-	return transport, &rep, nil
+	return err
+}
+
+// userNamespacesUsable is false only on a Linux host that switches them
+// off; elsewhere Apply decides what runs.
+func userNamespacesUsable() bool {
+	r := sandbox.Probe()
+	return r.OS != "linux" || r.UserNamespacesSupported
+}
+
+// userNamespaceRefused is what a host that blocks user namespaces answers
+// a clone with: Ubuntu's AppArmor policy, Docker's default seccomp
+// profile and the Debian sysctl all give EPERM, and some LSMs EACCES.
+func userNamespaceRefused(err error) bool {
+	return errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES)
 }
 
 // serverPolicy is the policy a stdio server runs under, and the names
 // of the node's environment variables it may see. An operator's
 // policy.d/mcp/<name>.toml extends the default as it does shell_command's.
-func (l *Loader) serverPolicy(name string, cfg ServerConfig, cache serverCache, commands ...string) (*sandbox.Policy, []string, error) {
+func (l *Loader) serverPolicy(name string, cfg ServerConfig, cache serverCache, hostNS bool, commands ...string) (*sandbox.Policy, []string, error) {
 	execDirs := make([]string, len(commands))
 	for i, c := range commands {
 		execDirs[i] = filepath.Dir(c)
 	}
-	base := sandbox.SubprocessPolicy{ExecDirs: execDirs, Isolated: cfg.NetworkIsolation, HostNamespaces: true}.Build()
+	base := sandbox.SubprocessPolicy{ExecDirs: execDirs, Isolated: cfg.NetworkIsolation, HostNamespaces: hostNS}.Build()
 	for _, dir := range cache.runtime {
 		base.Mounts = append(base.Mounts, sandbox.PolicyMount{Path: dir, Read: true, Exec: true})
 	}

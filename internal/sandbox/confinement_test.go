@@ -56,7 +56,7 @@ func TestConfinementReadsTheHelperReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := c.Report()
-	if !r.Sandboxed || r.SeccompRules != 3 || !slices.Equal(r.Missing, []string{MechLandlock}) {
+	if !r.Sandboxed || r.SeccompRules != 3 || !slices.Equal(r.Missing, []string{MechLandlock, MechLandlockScopes}) {
 		t.Errorf("Report = %+v", r)
 	}
 	if c.r != nil || c.w != nil {
@@ -68,7 +68,7 @@ func TestConfinementWithoutAReportMissesEverything(t *testing.T) {
 	t.Parallel()
 	c := pipedConfinement(t, &Policy{NoNewPrivs: true}, exec.Command("true"))
 	r := c.Report()
-	if r.Error == "" || !slices.Equal(r.Missing, []string{MechNoNewPrivs, MechSeccomp}) {
+	if r.Error == "" || !slices.Equal(r.Missing, []string{MechNoNewPrivs, MechLandlockScopes, MechSeccomp}) {
 		t.Errorf("a silent helper must leave every layer unconfirmed: %+v", r)
 	}
 }
@@ -91,7 +91,7 @@ func TestConfinementRetryReplacesThePipe(t *testing.T) {
 	if _, err := oldW.Write([]byte("x")); err == nil {
 		t.Error("the first attempt's write end is still open")
 	}
-	if err := writeReport(retry.ExtraFiles[c.slot], EnforcementReport{Sandboxed: true, NoNewPrivs: true, SeccompRules: 1}); err != nil {
+	if err := writeReport(retry.ExtraFiles[c.slot], EnforcementReport{Sandboxed: true, NoNewPrivs: true, LandlockScoped: true, SeccompRules: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if r := c.Report(); r.Error != "" || len(r.Missing) != 0 {

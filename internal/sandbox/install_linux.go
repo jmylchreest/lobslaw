@@ -196,7 +196,7 @@ func installLandlock(p *Policy, rep *EnforcementReport) error {
 		return nil
 	}
 	kernel := landlockKernelABI()
-	scoped := kernel >= landlockScopesABI
+	scoped := kernel >= LandlockScopesABI
 
 	if len(p.AllowedPaths) == 0 && len(p.Mounts) == 0 {
 		// A domain would set NoNewPrivs, which this policy did not ask for.
@@ -263,9 +263,6 @@ func installLandlock(p *Policy, rep *EnforcementReport) error {
 
 // landlockTargetABI is the filesystem ABI installLandlock asks for.
 const landlockTargetABI = 5
-
-// landlockScopesABI is the first ABI with signal and abstract-socket scopes.
-const landlockScopesABI = 6
 
 const (
 	referFS = landlock.AccessFSSet(llsyscall.AccessFSRefer)

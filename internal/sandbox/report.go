@@ -23,18 +23,23 @@ const maxReportBytes = 4 << 10
 
 // Mechanism names, shared by reports, degraded WARNs and the boot check.
 const (
-	MechLandlock   = "landlock"
-	MechSeccomp    = "seccomp"
-	MechNoNewPrivs = "no_new_privs"
-	MechNetNS      = "netns"
-	MechNetFilter  = "netfilter"
-	MechUserNS     = "user_namespaces"
-	MechCgroups    = "cgroups"
+	MechLandlock       = "landlock"
+	MechLandlockScopes = "landlock_scopes"
+	MechSeccomp        = "seccomp"
+	MechNoNewPrivs     = "no_new_privs"
+	MechNetNS          = "netns"
+	MechNetFilter      = "netfilter"
+	MechUserNS         = "user_namespaces"
+	MechCgroups        = "cgroups"
 )
+
+// LandlockScopesABI is the first Landlock ABI with the signal and
+// abstract-socket scopes, which is Linux 6.12.
+const LandlockScopesABI = 6
 
 // reportedMechanisms are the ones a report can confirm; user
 // namespaces are clone flags, so a failed one fails Start instead.
-var reportedMechanisms = []string{MechNoNewPrivs, MechLandlock, MechNetNS, MechNetFilter, MechSeccomp, MechCgroups}
+var reportedMechanisms = []string{MechNoNewPrivs, MechLandlock, MechLandlockScopes, MechNetNS, MechNetFilter, MechSeccomp, MechCgroups}
 
 // EnforcementReport records which confinement layers actually applied
 // to one subprocess, as opposed to which were requested.
@@ -73,6 +78,8 @@ func (p *Policy) Requests(mech string) bool {
 		return n.Seccomp.HasRules()
 	case MechNoNewPrivs:
 		return n.NoNewPrivs
+	case MechLandlockScopes:
+		return n.NoNewPrivs
 	case MechNetNS:
 		return n.Namespaces.Network
 	case MechNetFilter:
@@ -93,6 +100,8 @@ func (r EnforcementReport) applied(mech string) bool {
 		return r.SeccompRules > 0
 	case MechNoNewPrivs:
 		return r.NoNewPrivs
+	case MechLandlockScopes:
+		return r.LandlockScoped
 	case MechNetNS:
 		return r.NetNS
 	case MechNetFilter:
