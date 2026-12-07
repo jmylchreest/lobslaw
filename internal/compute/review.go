@@ -210,7 +210,7 @@ func (f *ReviewFork) memoryThreshold() int {
 }
 
 func (a *Agent) considerChatReview(ctx context.Context, req ProcessMessageRequest, resp *ProcessMessageResponse) {
-	if a.cfg.Review == nil || TaskIDFrom(ctx) != "" || ctx.Err() != nil || strings.TrimSpace(resp.Reply) == "" {
+	if turnAbandoned(ctx) != nil || a.cfg.Review == nil || TaskIDFrom(ctx) != "" || ctx.Err() != nil || strings.TrimSpace(resp.Reply) == "" {
 		return
 	}
 	if id, ok := turn.IdentityFrom(ctx); ok {

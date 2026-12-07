@@ -822,7 +822,7 @@ func (a *Agent) recallContext(ctx context.Context, req *ProcessMessageRequest) {
 // turn is preferable to dropping the user's reply for a backend
 // hiccup.
 func (a *Agent) maybeIngestTurn(ctx context.Context, req ProcessMessageRequest, reply string, calls []ToolInvocation) {
-	if turn.ProvenanceFrom(ctx) == turn.ProvenanceDerived || a.cfg.EpisodicIngester == nil || reply == "" || req.SkipEpisodicIngest || req.Bot.IsSpecialist() || isolatedTask(ctx, req) {
+	if turnAbandoned(ctx) != nil || turn.ProvenanceFrom(ctx) == turn.ProvenanceDerived || a.cfg.EpisodicIngester == nil || reply == "" || req.SkipEpisodicIngest || req.Bot.IsSpecialist() || isolatedTask(ctx, req) {
 		return
 	}
 	// Channel and ChatID come from the request, which is where they
@@ -1024,6 +1024,12 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 
 func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, resuming bool) (result *ProcessMessageResponse, runErr error) {
 	defer func() {
+		if err := turnAbandoned(ctx); err != nil {
+			runErr = err
+			if TaskIDFrom(ctx) == "" {
+				result = nil
+			}
+		}
 		if runErr != nil && TaskIDFrom(ctx) != "" {
 			resp.Messages = messages
 			resp.BudgetState = req.Budget.State()
@@ -1050,6 +1056,11 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// to the budget and should not: it would then be able to refuse a
 	// turn on the budget's behalf, halfway through, from inside a tool.
 	ctx, costs := WithCostCollector(ctx)
+	defer func() {
+		for _, cost := range costs.Drain() {
+			req.Budget.RecordCostUSD(cost)
+		}
+	}()
 
 	// Attribution is flushed on EVERY exit — normal, budget-exceeded,
 	// confirmation, hard timeout, loop exhausted. A turn that ended
@@ -1074,50 +1085,18 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// successful tool result must never turn a spend increase into replay.
 	// A pending batch also retains its untouched suffix: dropping those calls
 	// would hand the provider a transcript missing requested tool results.
-	if resuming && resumePendingInvocation(ctx, messages) {
-		if tc, idx, ok := pendingToolCall(messages); ok {
-			pending := append([]ToolCall{tc}, unansweredToolCalls(messages, idx)...)
-			for callIndex, tc := range pending {
-				if callIndex > 0 {
-					idx = len(messages)
-					messages = append(messages, Message{})
-				}
-				resumeCtx := ctx
-				// Old continuations have no prepared input. When hooks are configured,
-				// prepare afresh and ask again rather than apply an old answer to a rewrite.
-				if messages[idx].PreparedToolCall == nil && a.cfg.Executor != nil && a.cfg.Executor.hasPreHooks(tc.Name, req.TurnID, req.Claims) && (a.cfg.Skills == nil || !a.cfg.Skills.Has(tc.Name)) {
-					resumeCtx = turn.WithoutApproval(ctx)
-				}
-				inv, confirmation, err := a.runToolCallWithPrepared(resumeCtx, req, tc, messages[idx].PreparedToolCall)
-				resp.ToolCalls = append(resp.ToolCalls, inv)
-				if err != nil {
-					messages[idx] = toolResultForTurn(ctx, tc, inv)
-					return nil, fmt.Errorf("resume tool call %q: %w", tc.Name, err)
-				}
-				if confirmation != nil {
-					messages[idx] = toolResultForTurn(ctx, tc, inv)
-					// Still gated — a second, different question rather
-					// than the one just answered. Hand it back up so the
-					// channel can ask it, instead of looping here.
-					resp.NeedsConfirmation = true
-					resp.ConfirmationReason = confirmation.Reason
-					resp.ConfirmationAction = confirmation.Action
-					resp.ConfirmationResource = confirmation.Resource
-					resp.ConfirmationGrantable = confirmation.Grantable
-					resp.ConfirmationLabels = confirmation.Labels
-					resp.BudgetState = req.Budget.State()
-					resp.Messages = messages
-					return resp, nil
-				}
-				// In place: the model must see the RESULT where it last saw
-				// the refusal. Appending instead would leave both, and the
-				// refusal is the more emphatic of the two.
-				messages[idx] = toolResultForTurn(ctx, tc, inv)
-			}
+	if resuming {
+		var err error
+		messages, err = a.resumeToolCalls(ctx, req, messages, resp)
+		if err != nil || resp.NeedsConfirmation {
+			return resp, err
 		}
 	}
 
 	for loop := range a.cfg.MaxToolLoops {
+		if err := turnAbandoned(ctx); err != nil {
+			return resp, err
+		}
 		if dec := req.Budget.Check(); dec.Exceeded {
 			resp.NeedsConfirmation = true
 			resp.ConfirmationReason = fmt.Sprintf("budget exceeded on %s", dec.ExceededOn)
@@ -1149,6 +1128,9 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			if d := req.Budget.RecordCostUSD(rec); d.Exceeded {
 				budgetDecision = d
 			}
+		}
+		if err := turnAbandoned(ctx); err != nil {
+			return resp, err
 		}
 		if budgetDecision.Exceeded {
 			resp.NeedsConfirmation = true
@@ -1208,6 +1190,9 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 		// Dispatch each tool call through the Executor. Results come
 		// back as tool-role messages for the next LLM round-trip.
 		for _, tc := range chatResp.ToolCalls {
+			if err := turnAbandoned(ctx); err != nil {
+				return resp, err
+			}
 			toolStart := time.Now()
 			inv, confirmation, err := a.runToolCall(ctx, req, tc)
 			resp.ToolCalls = append(resp.ToolCalls, inv)
@@ -1238,6 +1223,57 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// turn with tools disabled so the user always gets a reply,
 	// even if it's "I tried X, Y, Z and couldn't finish."
 	return a.finishExhaustedLoop(ctx, req, messages, resp)
+}
+
+// resumeToolCalls retains the pending batch so approval never silently drops its suffix.
+func (a *Agent) resumeToolCalls(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse) ([]Message, error) {
+	if resumePendingInvocation(ctx, messages) {
+		if tc, idx, ok := pendingToolCall(messages); ok {
+			pending := append([]ToolCall{tc}, unansweredToolCalls(messages, idx)...)
+			for callIndex, tc := range pending {
+				if err := turnAbandoned(ctx); err != nil {
+					return messages, err
+				}
+				if callIndex > 0 {
+					idx = len(messages)
+					messages = append(messages, Message{})
+				}
+				resumeCtx := ctx
+				// Old continuations have no prepared input. When hooks are configured,
+				// prepare afresh and ask again rather than apply an old answer to a rewrite.
+				if messages[idx].PreparedToolCall == nil && a.cfg.Executor != nil && a.cfg.Executor.hasPreHooks(tc.Name, req.TurnID, req.Claims) && (a.cfg.Skills == nil || !a.cfg.Skills.Has(tc.Name)) {
+					resumeCtx = turn.WithoutApproval(ctx)
+				}
+				inv, confirmation, err := a.runToolCallWithPrepared(resumeCtx, req, tc, messages[idx].PreparedToolCall)
+				resp.ToolCalls = append(resp.ToolCalls, inv)
+				if err != nil {
+					messages[idx] = toolResultForTurn(ctx, tc, inv)
+					return messages, fmt.Errorf("resume tool call %q: %w", tc.Name, err)
+				}
+				if confirmation != nil {
+					messages[idx] = toolResultForTurn(ctx, tc, inv)
+					// Still gated — a second, different question rather
+					// than the one just answered. Hand it back up so the
+					// channel can ask it, instead of looping here.
+					resp.NeedsConfirmation = true
+					resp.ConfirmationReason = confirmation.Reason
+					resp.ConfirmationAction = confirmation.Action
+					resp.ConfirmationResource = confirmation.Resource
+					resp.ConfirmationGrantable = confirmation.Grantable
+					resp.ConfirmationLabels = confirmation.Labels
+					resp.BudgetState = req.Budget.State()
+					resp.Messages = messages
+					return messages, nil
+				}
+				// In place: the model must see the RESULT where it last saw
+				// the refusal. Appending instead would leave both, and the
+				// refusal is the more emphatic of the two.
+				messages[idx] = toolResultForTurn(ctx, tc, inv)
+			}
+		}
+	}
+
+	return messages, nil
 }
 
 // selectedAnswer runs the chain's later steps, unless nobody can receive the result.
@@ -1297,6 +1333,9 @@ func (a *Agent) interruptedLLMCall(ctx context.Context, req ProcessMessageReques
 }
 
 func (a *Agent) finishExhaustedLoop(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse) (*ProcessMessageResponse, error) {
+	if err := turnAbandoned(ctx); err != nil {
+		return resp, err
+	}
 	if TaskIDFrom(ctx) != "" {
 		resp.Messages = messages
 		resp.BudgetState = req.Budget.State()
@@ -1368,6 +1407,9 @@ func (a *Agent) forceSummaryReply(
 
 	chatResp, err := a.callLLM(ctx, forcedReq, forced)
 	if err != nil {
+		if abandoned := turnAbandoned(ctx); abandoned != nil {
+			return resp, abandoned
+		}
 		// Can't even get a summary out — fall back to a static
 		// apology so the user sees SOMETHING rather than silence.
 		a.cfg.Logger.Warn("agent: forced-summary LLM call failed; returning static fallback",
@@ -1386,6 +1428,9 @@ func (a *Agent) forceSummaryReply(
 	if req.Budget != nil {
 		req.Budget.RecordCostUSD(chatResp.cost)
 		resp.BudgetState = req.Budget.State()
+	}
+	if err := turnAbandoned(ctx); err != nil {
+		return resp, err
 	}
 	resp.Reply = StripReasoningTags(chatResp.Content)
 	messages = append(messages, Message{Role: "assistant", Content: chatResp.Content})
@@ -1586,6 +1631,9 @@ type chatWithCost struct {
 // PostLLMCall hooks around it, and packages the usage with a cost
 // record. The caller records spend via TurnBudget.RecordCostUSD.
 func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages []Message) (*chatWithCost, error) {
+	if err := turnAbandoned(ctx); err != nil {
+		return nil, err
+	}
 	if err := checkTaskExecution(ctx); err != nil {
 		return nil, err
 	}
@@ -1741,6 +1789,9 @@ type dispatchResult struct {
 // immediately; they're not indicators of provider failure and
 // retrying wouldn't help.
 func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispatchResult, error) {
+	if err := turnAbandoned(ctx); err != nil {
+		return nil, err
+	}
 	// Single-provider mode: no registry wired, no chain to walk. The
 	// floor cannot be enforced here — there is no tier to read, only a
 	// bare LLMProvider — so boot-time validation is what covers this
@@ -1776,6 +1827,9 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 		attempt    int
 	)
 	for _, entry := range chain {
+		if err := turnAbandoned(ctx); err != nil {
+			return nil, err
+		}
 		// Checked at EVERY candidate, not just the first: a failover is
 		// precisely when an unchecked floor would be lowered, silently,
 		// on the hop the operator never sees.

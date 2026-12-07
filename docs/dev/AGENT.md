@@ -280,7 +280,10 @@ RunTurn or ResumeTurn RPC, by cancellation or deadline, is terminal on the compu
 node: the caller's deadline is the turn's, so a detached summary could never be
 delivered. The same holds on the success path: a reply that completes after the
 RPC ended is neither refined by later chain steps nor queued for episodic memory.
-In-process turns keep the summary fallback.
+Successful provider results are accounted before checking abandonment; fresh and
+resumed tool batches check again before each dispatch. Abandoned turns start no
+further providers or tools and publish no reply or confirmation. Task errors retain
+their execution evidence. In-process turns keep the summary fallback.
 
 ### What lives in the loop vs. downstream
 
