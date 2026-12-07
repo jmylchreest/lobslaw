@@ -19,7 +19,7 @@ func TestApplyRefusesPathsOnlyPolicy(t *testing.T) {
 	for name, p := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if err := Apply(exec.Command("/usr/bin/true"), p); !errors.Is(err, ErrUnsupportedPlatform) {
+			if _, err := Apply(exec.Command("/usr/bin/true"), p); !errors.Is(err, ErrUnsupportedPlatform) {
 				t.Errorf("Apply = %v, want ErrUnsupportedPlatform", err)
 			}
 		})
@@ -29,7 +29,7 @@ func TestApplyRefusesPathsOnlyPolicy(t *testing.T) {
 func TestApplyAllowsUnconfinedPolicy(t *testing.T) {
 	t.Parallel()
 	for name, p := range map[string]*Policy{"nil": nil, "empty": {}} {
-		if err := Apply(exec.Command("/usr/bin/true"), p); err != nil {
+		if _, err := Apply(exec.Command("/usr/bin/true"), p); err != nil {
 			t.Errorf("%s: Apply = %v, want nil", name, err)
 		}
 	}

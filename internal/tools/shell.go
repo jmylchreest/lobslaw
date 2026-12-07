@@ -151,7 +151,8 @@ func runShellCommand(ctx context.Context, args map[string]string, operator *sand
 	if err != nil {
 		return nil, 1, fmt.Errorf("shell_command: policy: %w", err)
 	}
-	if err := sandbox.Apply(c, sbPolicy); err != nil {
+	conf, err := sandbox.Apply(c, sbPolicy)
+	if err != nil {
 		return nil, 1, fmt.Errorf("shell_command: sandbox apply: %w", err)
 	}
 
@@ -162,6 +163,7 @@ func runShellCommand(ctx context.Context, args map[string]string, operator *sand
 	c.Stdout = &stdoutBuf
 	c.Stderr = &stderrBuf
 	_ = c.Run()
+	compute.RecordConfinement(ctx, conf.Report())
 	stdout := []byte(stdoutBuf.String())
 	stderr := []byte(stderrBuf.String())
 	exitCode := 0

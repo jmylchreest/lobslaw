@@ -48,6 +48,8 @@ type InvokeResult struct {
 	Stderr    []byte
 	Truncated bool
 	params    map[string]string
+	// Confinement is what the sandbox applied; nil when the tool ran in-process unconfined.
+	Confinement *sandbox.EnforcementReport
 }
 
 // ExecutorConfig tunes executor behaviour. Zero values take safe
@@ -334,19 +336,22 @@ func (e *Executor) runBuiltin(ctx context.Context, req InvokeRequest, name strin
 	if !ok {
 		return nil, fmt.Errorf("%w: builtin %q not registered", ErrToolPathInvalid, name)
 	}
+	ctx, slot := withConfinementSlot(ctx)
 	stdout, exitCode, err := fn(ctx, req.Params)
 	if err != nil {
 		return &InvokeResult{
-			started:  true,
-			ExitCode: exitCode,
-			Stdout:   stdout,
-			Stderr:   []byte(err.Error()),
+			started:     true,
+			ExitCode:    exitCode,
+			Stdout:      stdout,
+			Stderr:      []byte(err.Error()),
+			Confinement: slot.report,
 		}, nil
 	}
 	return &InvokeResult{
-		started:  true,
-		ExitCode: exitCode,
-		Stdout:   stdout,
+		started:     true,
+		ExitCode:    exitCode,
+		Stdout:      stdout,
+		Confinement: slot.report,
 	}, nil
 }
 
@@ -373,7 +378,8 @@ func (e *Executor) runSubprocess(ctx context.Context, req InvokeRequest, path st
 	// can't stall Wait().
 	cmd.WaitDelay = executorWaitDelay
 
-	if err := sandbox.Apply(cmd, sbPolicy); err != nil {
+	conf, err := sandbox.Apply(cmd, sbPolicy)
+	if err != nil {
 		return nil, fmt.Errorf("sandbox: %w", err)
 	}
 
@@ -382,13 +388,14 @@ func (e *Executor) runSubprocess(ctx context.Context, req InvokeRequest, path st
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 
-	err := execretry.Run(runCtx, cmd)
+	err = execretry.RunWith(runCtx, cmd, conf.Retry)
 
 	result := &InvokeResult{
-		started:   cmd.Process != nil,
-		Stdout:    stdout.Bytes(),
-		Stderr:    stderr.Bytes(),
-		Truncated: stdout.truncated || stderr.truncated,
+		started:     cmd.Process != nil,
+		Stdout:      stdout.Bytes(),
+		Stderr:      stderr.Bytes(),
+		Truncated:   stdout.truncated || stderr.truncated,
+		Confinement: new(conf.Report()),
 	}
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		result.ExitCode = exitErr.ExitCode()

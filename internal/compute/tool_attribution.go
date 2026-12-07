@@ -131,7 +131,7 @@ func (t *toolAttributor) noteTool(inv ToolInvocation, elapsed time.Duration, sta
 		// against another provider, so nothing "advanced".
 		outcome = trace.OutcomeAborted
 	}
-	t.rec.Record(trace.Span{
+	span := trace.Span{
 		TurnID:     t.turnID,
 		SpanID:     spanID,
 		Kind:       trace.KindToolCall,
@@ -142,7 +142,12 @@ func (t *toolAttributor) noteTool(inv ToolInvocation, elapsed time.Duration, sta
 		ResultSize: resultBytes,
 		Usage:      trace.Usage{PromptTokens: resultTokens},
 		Error:      inv.Error,
-	})
+	}
+	// Absent for in-process tools; a subprocess with no policy reports "none".
+	if inv.Confinement != nil {
+		span.Confinement = inv.Confinement.String()
+	}
+	t.rec.Record(span)
 }
 
 // flush emits one context-carry span per tool.

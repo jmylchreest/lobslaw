@@ -1975,6 +1975,9 @@ message TraceSpan {
   // Position in a failover chain, 0-based. What makes "my primary is
   // never used" answerable.
   int32 attempt = 19;
+  // A tool call's applied sandbox layers: mechanism names and counts,
+  // never paths or error text.
+  string confinement = 20;
 }
 
 // IdentityService repoints a principal after a channel rebinding.

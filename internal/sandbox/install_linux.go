@@ -8,6 +8,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"strconv"
 	"syscall"
 
 	seccomp "github.com/elastic/go-seccomp-bpf"
@@ -39,7 +40,10 @@ import (
 // clearing any transport env vars (e.g. LOBSLAW_SANDBOX_POLICY)
 // before calling this, so the target binary inherits a clean env.
 // The caller must exit on error; the thread may already be restricted.
-func InstallAndExec(p *Policy, path string, argv, env []string) error {
+//
+// report, when non-nil, receives what was installed before execve or
+// before an install error returns, and is closed either way.
+func InstallAndExec(p *Policy, report *os.File, path string, argv, env []string) error {
 	if p == nil {
 		return fmt.Errorf("InstallAndExec: nil Policy")
 	}
@@ -54,32 +58,81 @@ func InstallAndExec(p *Policy, path string, argv, env []string) error {
 	// that thread through exec, and never return it to the pool on failure.
 	runtime.LockOSThread()
 
-	if p.NoNewPrivs {
-		if err := setNoNewPrivs(); err != nil {
-			return fmt.Errorf("set PR_SET_NO_NEW_PRIVS: %w", err)
+	rep, err := install(p)
+	if report != nil {
+		if err != nil {
+			rep.Error = err.Error()
+		}
+		werr := writeReport(report, rep)
+		// Closed here rather than left to O_CLOEXEC, so the target can never hold it.
+		if cerr := report.Close(); werr == nil {
+			werr = cerr
+		}
+		if err == nil && werr != nil {
+			return fmt.Errorf("write enforcement report: %w", werr)
 		}
 	}
-
-	// Landlock install (Phase 4.5.5b).
-	if err := installLandlock(p); err != nil {
-		return fmt.Errorf("install landlock: %w", err)
+	if err != nil {
+		return err
 	}
-
-	// Netfilter install (Phase E.5). Runs in the netns the parent
-	// already unshare()d into via Cloneflags|CLONE_NEWNET. Must come
-	// AFTER Landlock (so the policy file restrictions apply to the
-	// nft binary) but BEFORE seccomp (so the netlink/setsockopt
-	// syscalls nft uses aren't blocked).
-	if err := installNetfilter(p); err != nil {
-		return fmt.Errorf("install netfilter: %w", err)
-	}
-
-	// Seccomp install (Phase 4.5.5c).
-	if err := installSeccomp(p); err != nil {
-		return fmt.Errorf("install seccomp: %w", err)
-	}
-
 	return syscall.Exec(path, argv, env)
+}
+
+// install applies each layer in InstallAndExec's order and records what
+// took effect. Netfilter sits between Landlock and seccomp, so its
+// netlink calls are not filtered.
+func install(p *Policy) (rep EnforcementReport, err error) {
+	rep = EnforcementReport{Sandboxed: true, NetNS: p.Namespaces.Network}
+	if p.CPUQuota > 0 || p.MemoryLimitMB > 0 {
+		rep.CgroupLimits = CgroupRequestedNotApplied
+	}
+	// Read back at the end whatever the outcome: Landlock and seccomp
+	// can set it too, and the report states what holds, not what was asked.
+	defer func() { rep.NoNewPrivs = noNewPrivsSet() }()
+
+	if p.NoNewPrivs {
+		if err := setNoNewPrivs(); err != nil {
+			return rep, fmt.Errorf("set PR_SET_NO_NEW_PRIVS: %w", err)
+		}
+	}
+	if rep.LandlockABI, rep.LandlockRules, err = installLandlock(p); err != nil {
+		return rep, fmt.Errorf("install landlock: %w", err)
+	}
+	if err := installNetfilter(p); err != nil {
+		return rep, fmt.Errorf("install netfilter: %w", err)
+	}
+	rep.NetFilter = p.NetworkFilter
+	if rep.SeccompRules, err = installSeccomp(p); err != nil {
+		return rep, fmt.Errorf("install seccomp: %w", err)
+	}
+	return rep, nil
+}
+
+// noNewPrivsSet asks the kernel for the calling thread's flag.
+func noNewPrivsSet() bool {
+	v, err := unix.PrctlRetInt(unix.PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0)
+	return err == nil && v == 1
+}
+
+// ReportFile opens the descriptor named by ReportFDEnvVar and removes
+// the variable, so the target never learns of it. Nil when the parent
+// asked for no report.
+func ReportFile() (*os.File, error) {
+	raw, ok := os.LookupEnv(ReportFDEnvVar)
+	if !ok {
+		return nil, nil
+	}
+	if err := os.Unsetenv(ReportFDEnvVar); err != nil {
+		return nil, fmt.Errorf("unset %s: %w", ReportFDEnvVar, err)
+	}
+	fd, err := strconv.Atoi(raw)
+	// 0-2 are stdio and never the report pipe.
+	if err != nil || fd < 3 {
+		return nil, fmt.Errorf("%s=%q is not an inherited descriptor", ReportFDEnvVar, raw)
+	}
+	// Go hands ExtraFiles to the child without close-on-exec; restore it before anything can exec.
+	unix.CloseOnExec(fd)
+	return os.NewFile(uintptr(fd), "sandbox-report"), nil
 }
 
 // setNoNewPrivs sets PR_SET_NO_NEW_PRIVS=1 on the current OS thread.
@@ -106,10 +159,11 @@ func setNoNewPrivs() error {
 // Landlock requires PR_SET_NO_NEW_PRIVS=1 — the library sets it for
 // us if we haven't already (though we typically have via Policy.NoNewPrivs).
 //
-// No-op when both Mounts and AllowedPaths are empty.
-func installLandlock(p *Policy) error {
+// Returns the ABI that took effect (0 when none did) and the number of
+// paths ruled. No-op when both Mounts and AllowedPaths are empty.
+func installLandlock(p *Policy) (abi, paths int, err error) {
 	if len(p.AllowedPaths) == 0 && len(p.Mounts) == 0 {
-		return nil
+		return 0, 0, nil
 	}
 
 	rules := make([]landlock.Rule, 0, len(p.Mounts)+2)
@@ -120,6 +174,7 @@ func installLandlock(p *Policy) error {
 			continue
 		}
 		rules = append(rules, landlock.PathAccess(access, m.Path).IgnoreIfMissing())
+		paths++
 	}
 
 	if len(p.AllowedPaths) > 0 {
@@ -139,8 +194,21 @@ func installLandlock(p *Policy) error {
 		}
 	}
 
-	return landlock.V5.BestEffort().RestrictPaths(rules...)
+	paths += len(p.AllowedPaths)
+
+	if err := landlock.V5.BestEffort().RestrictPaths(rules...); err != nil {
+		return 0, paths, err
+	}
+	// BestEffort downgrades to the kernel's ABI and no-ops without one.
+	kernel, err := llsyscall.LandlockGetABIVersion()
+	if err != nil || kernel <= 0 {
+		return 0, paths, nil
+	}
+	return min(landlockTargetABI, kernel), paths, nil
 }
+
+// landlockTargetABI is the ABI installLandlock asks for (landlock.V5).
+const landlockTargetABI = 5
 
 // fileAccessFS is every right that means something on a file.
 //
@@ -218,16 +286,18 @@ func isDirectory(path string) bool {
 // Arch-unknown syscall names (e.g. "umount" on x86_64, which only
 // has "umount2") are silently skipped — they can't be called by the
 // target anyway, so denying them is a no-op regardless.
-func installSeccomp(p *Policy) error {
+//
+// Returns the number of syscalls the installed filter denies.
+func installSeccomp(p *Policy) (int, error) {
 	if !p.Seccomp.HasRules() {
-		return nil
+		return 0, nil
 	}
 	names, err := filterKnownSyscalls(p.Seccomp.Deny)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if len(names) == 0 {
-		return nil
+		return 0, nil
 	}
 	filter := seccomp.Filter{
 		NoNewPrivs: true,
@@ -242,7 +312,10 @@ func installSeccomp(p *Policy) error {
 			},
 		},
 	}
-	return seccomp.LoadFilter(filter)
+	if err := seccomp.LoadFilter(filter); err != nil {
+		return 0, err
+	}
+	return len(names), nil
 }
 
 // filterKnownSyscalls drops entries that the seccomp library's

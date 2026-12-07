@@ -47,8 +47,9 @@ func (a *AgentAdapter) Invoke(ctx context.Context, req compute.SkillInvokeReques
 		return nil, err
 	}
 	return &compute.SkillInvokeResult{
-		ExitCode: res.ExitCode,
-		Stdout:   res.Stdout,
-		Stderr:   res.Stderr,
+		ExitCode:    res.ExitCode,
+		Stdout:      res.Stdout,
+		Stderr:      res.Stderr,
+		Confinement: &res.Confinement,
 	}, nil
 }

@@ -41,9 +41,11 @@ func TestApplyPreservesCallerPolicy(t *testing.T) {
 	}
 	cmd := exec.Command("/bin/true")
 	cmd.Env = []string{sandbox.PolicyEnvVar + "=stale"}
-	if err := sandbox.Apply(cmd, p); err != nil {
+	conf, err := sandbox.Apply(cmd, p)
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer conf.Report()
 	checkChildPolicyDefaults(t, cmd, p.Mounts)
 	after, err := sandbox.EncodePolicy(p)
 	if err != nil {
@@ -69,10 +71,12 @@ func TestApplySharedRegistryPolicyConcurrently(t *testing.T) {
 			wg.Go(func() {
 				<-start
 				cmd := exec.Command("/bin/true")
-				if err := sandbox.Apply(cmd, registry.PolicyFor("probe")); err != nil {
+				conf, err := sandbox.Apply(cmd, registry.PolicyFor("probe"))
+				if err != nil {
 					t.Error(err)
 					return
 				}
+				defer conf.Report()
 				checkChildPolicyDefaults(t, cmd, p.Mounts)
 			})
 		}

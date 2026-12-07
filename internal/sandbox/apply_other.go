@@ -16,16 +16,16 @@ var ErrUnsupportedPlatform = errors.New("sandbox namespace support is Linux-only
 // Apply is a no-op on non-Linux platforms. Returns
 // ErrUnsupportedPlatform when a sandbox was actually configured so
 // callers don't silently run without the protections they asked for.
-func Apply(cmd *exec.Cmd, p *Policy) error {
+func Apply(cmd *exec.Cmd, p *Policy) (*Confinement, error) {
 	if p == nil {
-		return nil
+		return nil, nil
 	}
 	// Paths are Landlock's input; skipping them here ran a paths-only policy unconfined.
 	if p.Namespaces.Enabled() || p.NoNewPrivs || p.Seccomp.HasRules() || p.CPUQuota > 0 || p.MemoryLimitMB > 0 ||
 		len(p.Mounts) > 0 || len(p.AllowedPaths) > 0 {
-		return ErrUnsupportedPlatform
+		return nil, ErrUnsupportedPlatform
 	}
-	return nil
+	return nil, nil
 }
 
 // CapabilityReport is a minimal non-Linux stub. Every capability

@@ -125,6 +125,12 @@ type Span struct {
 	// Attempt is the position in a failover chain, 0-based. It is what
 	// makes "my primary is never used" answerable.
 	Attempt int `json:"attempt,omitempty"`
+
+	// Confinement is a tool_call's applied sandbox layers, as mechanism
+	// names and counts ("no_new_privs landlock:v5/12 seccomp:31"), or
+	// "none". A string so trace stays free of the sandbox package; it
+	// never carries paths or error text.
+	Confinement string `json:"confinement,omitempty"`
 }
 
 // SkippedSpan builds the record for a candidate that was never tried.

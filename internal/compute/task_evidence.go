@@ -15,7 +15,7 @@ func invocationResult(inv *ToolInvocation, result *InvokeResult) {
 	if result == nil {
 		return
 	}
-	inv.ExitCode, inv.Output = result.ExitCode, combineOutputs(result)
+	inv.ExitCode, inv.Output, inv.Confinement = result.ExitCode, combineOutputs(result), result.Confinement
 	if result.started {
 		inv.ExecutionStatus = turn.ReceiptExecuted
 	}

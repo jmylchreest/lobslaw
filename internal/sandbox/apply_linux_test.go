@@ -15,7 +15,7 @@ import (
 func TestApplyNilPolicyIsNoOp(t *testing.T) {
 	t.Parallel()
 	cmd := exec.Command("/bin/true")
-	if err := Apply(cmd, nil); err != nil {
+	if _, err := Apply(cmd, nil); err != nil {
 		t.Fatal(err)
 	}
 	if cmd.SysProcAttr != nil {
@@ -30,7 +30,7 @@ func TestApplyEmptyPolicyIsNoOp(t *testing.T) {
 	t.Parallel()
 	cmd := exec.Command("/bin/true")
 	p := &Policy{}
-	if err := Apply(cmd, p); err != nil {
+	if _, err := Apply(cmd, p); err != nil {
 		t.Fatal(err)
 	}
 	if cmd.SysProcAttr != nil && cmd.SysProcAttr.Cloneflags != 0 {
@@ -53,7 +53,7 @@ func TestApplyUserNamespaceActuallyIsolatesUID(t *testing.T) {
 	}
 
 	cmd := exec.Command("/bin/cat", "/proc/self/status")
-	if err := Apply(cmd, p); err != nil {
+	if _, err := Apply(cmd, p); err != nil {
 		t.Fatal(err)
 	}
 	var stdout bytes.Buffer
@@ -97,7 +97,7 @@ func TestApplyUserNamespaceBlocksHostMountTableChanges(t *testing.T) {
 			`mount -t tmpfs tmpfs /tmp/sandbox-mnt-test && `+
 			`echo mount-ok && `+
 			`umount /tmp/sandbox-mnt-test`)
-	if err := Apply(cmd, p); err != nil {
+	if _, err := Apply(cmd, p); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer

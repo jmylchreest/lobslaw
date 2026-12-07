@@ -55,8 +55,12 @@ func runSandboxExec(args []string) error {
 	if err != nil {
 		return err
 	}
+	report, err := sandbox.ReportFile()
+	if err != nil {
+		return err
+	}
 	env := os.Environ()
-	return sandbox.InstallAndExec(policy, target, argv, env)
+	return sandbox.InstallAndExec(policy, report, target, argv, env)
 }
 
 // parseTargetInvocation splits `["--", "/bin/tool", "arg1", "arg2"]`

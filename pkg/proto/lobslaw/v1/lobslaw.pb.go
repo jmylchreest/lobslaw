@@ -11931,7 +11931,10 @@ type TraceSpan struct {
 	Error string `protobuf:"bytes,18,opt,name=error,proto3" json:"error,omitempty"`
 	// Position in a failover chain, 0-based. What makes "my primary is
 	// never used" answerable.
-	Attempt       int32 `protobuf:"varint,19,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	Attempt int32 `protobuf:"varint,19,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	// A tool call's applied sandbox layers: mechanism names and counts,
+	// never paths or error text.
+	Confinement   string `protobuf:"bytes,20,opt,name=confinement,proto3" json:"confinement,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12097,6 +12100,13 @@ func (x *TraceSpan) GetAttempt() int32 {
 		return x.Attempt
 	}
 	return 0
+}
+
+func (x *TraceSpan) GetConfinement() string {
+	if x != nil {
+		return x.Confinement
+	}
+	return ""
 }
 
 type RebindRequest struct {
@@ -24687,7 +24697,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x10ReadTurnResponse\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12+\n" +
 	"\x05spans\x18\x02 \x03(\v2\x15.lobslaw.v1.TraceSpanR\x05spans\x12\x18\n" +
-	"\aenabled\x18\x03 \x01(\bR\aenabled\"\xc6\x04\n" +
+	"\aenabled\x18\x03 \x01(\bR\aenabled\"\xe8\x04\n" +
 	"\tTraceSpan\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x17\n" +
 	"\aspan_id\x18\x02 \x01(\tR\x06spanId\x12\x1b\n" +
@@ -24710,7 +24720,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\bquantity\x18\x10 \x01(\x01R\bquantity\x12\x1b\n" +
 	"\tbilled_to\x18\x11 \x01(\tR\bbilledTo\x12\x14\n" +
 	"\x05error\x18\x12 \x01(\tR\x05error\x12\x18\n" +
-	"\aattempt\x18\x13 \x01(\x05R\aattempt\"L\n" +
+	"\aattempt\x18\x13 \x01(\x05R\aattempt\x12 \n" +
+	"\vconfinement\x18\x14 \x01(\tR\vconfinement\"L\n" +
 	"\rRebindRequest\x12\x12\n" +
 	"\x04from\x18\x01 \x01(\tR\x04from\x12\x0e\n" +
 	"\x02to\x18\x02 \x01(\tR\x02to\x12\x17\n" +

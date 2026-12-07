@@ -7,35 +7,15 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/sandbox"
 )
 
-// sandboxMechanism pairs a kernel mechanism a policy can ask for with
-// the Probe field that says whether this host has it.
-type sandboxMechanism struct {
+// sandboxMechanisms pairs each mechanism a policy can ask for with the
+// Probe field that says whether this host has it.
+var sandboxMechanisms = []struct {
 	name      string
-	usedBy    func(*sandbox.Policy) bool
 	available func(sandbox.CapabilityReport) bool
-}
-
-var sandboxMechanisms = []sandboxMechanism{
-	{
-		name:      "landlock",
-		usedBy:    func(p *sandbox.Policy) bool { return len(p.Mounts) > 0 || len(p.AllowedPaths) > 0 },
-		available: func(r sandbox.CapabilityReport) bool { return r.LandlockSupported },
-	},
-	{
-		name: "seccomp",
-		usedBy: func(p *sandbox.Policy) bool {
-			// Normalise adds the default filter to any enforcing policy, so judge the policy Apply sees.
-			local := *p
-			local.Normalise()
-			return local.Seccomp.HasRules()
-		},
-		available: func(r sandbox.CapabilityReport) bool { return r.SeccompSupported },
-	},
-	{
-		name:      "user_namespaces",
-		usedBy:    func(p *sandbox.Policy) bool { return p.Namespaces.User },
-		available: func(r sandbox.CapabilityReport) bool { return r.UserNamespacesSupported },
-	},
+}{
+	{sandbox.MechLandlock, func(r sandbox.CapabilityReport) bool { return r.LandlockSupported }},
+	{sandbox.MechSeccomp, func(r sandbox.CapabilityReport) bool { return r.SeccompSupported }},
+	{sandbox.MechUserNS, func(r sandbox.CapabilityReport) bool { return r.UserNamespacesSupported }},
 }
 
 // The mechanisms skills.buildPolicy and tools.buildShellPolicy always
@@ -58,7 +38,7 @@ var (
 func missingSandboxMechanisms(r sandbox.CapabilityReport, policies []*sandbox.Policy) []string {
 	var missing []string
 	for _, m := range sandboxMechanisms {
-		if !m.available(r) && slices.ContainsFunc(policies, m.usedBy) {
+		if !m.available(r) && slices.ContainsFunc(policies, func(p *sandbox.Policy) bool { return p.Requests(m.name) }) {
 			missing = append(missing, m.name)
 		}
 	}

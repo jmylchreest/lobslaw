@@ -275,6 +275,7 @@ func TestTheSerialisedSpanHasNowhereToPutContent(t *testing.T) {
 	s, dir := sink(t, 0)
 	span := aSpan("turn-1", 0)
 	span.Error = "429 rate limited"
+	span.Confinement = "no_new_privs landlock:v5/12 seccomp:31 missing:netfilter"
 	if err := s.Write(span); err != nil {
 		t.Fatal(err)
 	}
