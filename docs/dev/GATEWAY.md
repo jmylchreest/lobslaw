@@ -704,7 +704,11 @@ When an agent turn returns `NeedsConfirmation`, the channels resume automaticall
 - **Slack:** Block Kit approvals restore the stored continuation and send the reply or further confirmation back to the originating thread.
 
 A failed cluster heartbeat cancels the lease-bound execution and persistence context
-with `ErrLeaseLost`. The local gate stays held until the handler unwinds and releases;
+with `turn.ErrLeaseLost` (also exposed as `gateway.ErrLeaseLost`). An independent
+lease-loss signal suppresses cache and durable transcript writes even when caller
+cancellation came first. Losing ownership during a console approval wait returns
+an interruption to both streaming callers, without a final actionable prompt.
+The local gate stays held until the handler unwinds and releases;
 heartbeats remain independent of hard timeouts during that unwind. Without a cluster
 leaser, the execution context is the caller's original context.
 

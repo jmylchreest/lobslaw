@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
 type deadlineProvider func(context.Context, ChatRequest) (*ChatResponse, error)
@@ -120,5 +122,54 @@ func TestSummariserRoleDeadline(t *testing.T) {
 	s := NewDreamSummarizer(rm.ForWithTimeout(RoleSummariser), "m", quietLog(), nil)
 	if _, _, err := s.Summarize(context.Background(), []string{"event"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLeaseLossSkipsDetachedSummary(t *testing.T) {
+	for _, mode := range []string{"lease loss", "caller then lease loss", "hard timeout"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			lost := make(chan struct{})
+			ctx = turn.WithLeaseLoss(ctx, lost)
+			calls := 0
+			provider := deadlineProvider(func(callCtx context.Context, _ ChatRequest) (*ChatResponse, error) {
+				calls++
+				if calls > 1 {
+					if callCtx.Err() != nil {
+						t.Error("summary inherited cancelled context")
+					}
+					return &ChatResponse{Content: "timeout summary"}, nil
+				}
+				switch mode {
+				case "lease loss":
+					close(lost)
+					cancel(turn.ErrLeaseLost)
+				case "caller then lease loss":
+					cancel(context.Canceled)
+					close(lost)
+				}
+				<-callCtx.Done()
+				return nil, callCtx.Err()
+			})
+			env := newTestEnv(t)
+			a, err := NewAgent(AgentConfig{Provider: provider, Executor: env.executor})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "hard timeout" {
+				var stop context.CancelFunc
+				ctx, stop = context.WithTimeout(ctx, time.Second)
+				defer stop()
+			}
+			resp, err := a.RunToolCallLoop(ctx, ProcessMessageRequest{Budget: mkBudget(t, BudgetCaps{})})
+			if mode == "hard timeout" {
+				if err != nil || calls != 2 || resp == nil || resp.Reply != "timeout summary" {
+					t.Fatalf("timeout: calls=%d resp=%+v err=%v", calls, resp, err)
+				}
+			} else if calls != 1 || !errors.Is(err, turn.ErrLeaseLost) {
+				t.Fatalf("ownership loss: calls=%d err=%v", calls, err)
+			}
+		})
 	}
 }

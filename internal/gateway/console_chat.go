@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -164,6 +165,11 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		if werr != nil {
 			s.log.Warn("rest: prompt wait aborted",
 				"prompt_id", p.ID, "turn_id", req.TurnID, "err", werr)
+			if errors.Is(werr, ErrLeaseLost) {
+				stopGuards()
+				responder.Close()
+				return messageResponse{}, consoleRPCError(werr)
+			}
 			break
 		}
 		if decision != PromptApproved {

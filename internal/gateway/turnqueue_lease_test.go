@@ -261,3 +261,44 @@ func TestLeaseExecutionContext(t *testing.T) {
 		})
 	}
 }
+
+func TestLeaseLossAfterCallerCancellationSuppressesHistory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		parent, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		leaser := &fakeLeaser{beatErr: errors.New("ownership CAS failed"), beatErrAt: 1}
+		g := NewTurnGate(QueueOff, 0, discardLogger()).WithLeaser(leaser, time.Second)
+		lease, d := g.Acquire(parent, "conversation", "turn", "hi")
+		if d != Admitted {
+			t.Fatal(d)
+		}
+		defer lease.Release()
+		cancel()
+		synctest.Sleep(time.Second)
+		synctest.Wait()
+		ctx := lease.Context()
+		if !errors.Is(context.Cause(ctx), context.Canceled) {
+			t.Fatalf("first cancellation cause = %v", context.Cause(ctx))
+		}
+		if !errors.Is(leaseExecutionError(ctx, context.Canceled), ErrLeaseLost) {
+			t.Error("caller cancellation hid ownership loss from runner errors")
+		}
+		for _, supersede := range []bool{false, true} {
+			store := newFakeSessionStore()
+			conv := newConversationLog(store, nil, ConversationConfig{}, discardLogger())
+			ref := SessionRef{Channel: "rest", ChannelID: "conversation"}
+			msgs := []turn.Message{{Role: "assistant", Content: "stale result"}}
+			if supersede {
+				conv.Supersede(ctx, ref, "turn", msgs)
+			} else {
+				conv.Append(ctx, ref, "turn", msgs)
+			}
+			if got := conv.cache.Load(cacheKey(ref)); len(got) != 0 {
+				t.Errorf("supersede=%v: cached stale transcript: %v", supersede, got)
+			}
+			if store.appends != 0 || len(store.msgs[cacheKey(ref)]) != 0 {
+				t.Errorf("supersede=%v: persisted stale transcript", supersede)
+			}
+		}
+	})
+}

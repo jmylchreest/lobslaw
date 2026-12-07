@@ -162,7 +162,7 @@ func (c *conversationLog) Supersede(ctx context.Context, ref SessionRef, turnID 
 }
 
 func (c *conversationLog) appendTurn(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message, supersede bool) {
-	if errors.Is(context.Cause(ctx), ErrLeaseLost) || len(msgs) == 0 {
+	if turn.LeaseLost(ctx) || len(msgs) == 0 {
 		return
 	}
 	msgs = append([]turn.Message(nil), msgs...)

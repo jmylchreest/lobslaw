@@ -271,6 +271,10 @@ The build order was: resolver (pure config logic) → promptgen (pure string bui
 | `MaxToolLoops` hit | `ErrMaxToolLoops` error | Broken model spinning in tool-call loop; protect budget |
 | `nil` Budget | Immediate error at entry | Config bug; fail loudly |
 
+Ownership loss (`turn.ErrLeaseLost` or the lease-loss signal on the context)
+interrupts the runner without a detached summary call. Hard timeouts retain the
+bounded summary fallback.
+
 ### What lives in the loop vs. downstream
 
 The loop deliberately **doesn't** re-dispatch PreToolUse / PostToolUse hooks — those fire inside `Executor.Invoke`. Same for policy evaluation and sandbox Apply. Keeps the loop a composition site, not a reimplementation of Phase 4.

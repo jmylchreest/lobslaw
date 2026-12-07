@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
 // A turn is Load history → run the agent (seconds, with tool loops) →
@@ -123,6 +125,7 @@ type Lease struct {
 
 	ctx    context.Context
 	cancel context.CancelCauseFunc
+	lost   chan struct{}
 
 	// cluster is the raft-backed lease, nil when no leaser is wired.
 	cluster LeaseHandle
@@ -151,8 +154,11 @@ func (l *Lease) Context() context.Context { return l.ctx }
 
 // leaseExecutionError preserves ownership loss when a runner returns context.Canceled.
 func leaseExecutionError(ctx context.Context, err error) error {
-	if cause := context.Cause(ctx); errors.Is(cause, ErrLeaseLost) {
-		return cause
+	if turn.LeaseLost(ctx) {
+		if cause := context.Cause(ctx); errors.Is(cause, ErrLeaseLost) {
+			return cause
+		}
+		return ErrLeaseLost
 	}
 	return err
 }
@@ -657,7 +663,7 @@ func (g *TurnGate) Mode() QueueMode { return g.mode }
 // different maps. SessionLeaser is the part that holds across nodes.
 
 // ErrLeaseLost identifies cancellation caused by losing cluster conversation ownership.
-var ErrLeaseLost = errors.New("gateway: cluster turn lease lost")
+var ErrLeaseLost = turn.ErrLeaseLost
 
 // ErrLeaseUnavailable means the cluster lease for this conversation
 // could not be taken. The adapter translates the memory package's
@@ -718,7 +724,8 @@ func (g *TurnGate) mint(ctx context.Context, key, turnID string, batch, batchTur
 		g.release(key)
 		return nil, Dropped
 	}
-	l.ctx, l.cancel = context.WithCancelCause(ctx)
+	l.lost = make(chan struct{})
+	l.ctx, l.cancel = context.WithCancelCause(turn.WithLeaseLoss(ctx, l.lost))
 	l.cluster = handle
 	l.stopBeat = make(chan struct{})
 	go l.beat(g.heartbeat)
@@ -745,6 +752,7 @@ func (l *Lease) beat(every time.Duration) {
 			// hand the conversation to a peer mid-write.
 			if err := l.cluster.Heartbeat(context.WithoutCancel(context.Background())); err != nil {
 				cause := fmt.Errorf("%w: %w", ErrLeaseLost, err)
+				close(l.lost)
 				l.cancel(cause)
 				l.log.Warn("gateway: lost the cluster lease mid-turn",
 					"key", l.key, "err", cause)

@@ -1133,31 +1133,8 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			attribution.noteLLMCall(chatResp.pricing)
 		}
 		if err != nil {
-			// Context deadline / cancellation (e.g. gateway
-			// hard-timeout) → produce a graceful user-visible reply
-			// rather than a silent error. It needs a FRESH context,
-			// because the one that just expired would cancel the
-			// summary call before it started.
-			//
-			// Fresh but BOUNDED. context.Background() here meant a
-			// provider that had stopped responding — the usual reason
-			// a turn hits its hard timeout — was re-entered with a
-			// context that could never cancel, so the timeout the
-			// gateway set was defeated by the code meant to report it
-			// gracefully and the request hung until the client gave up.
 			if ctx.Err() != nil {
-				a.cfg.Logger.Warn("agent: turn context ended during LLM call",
-					"turn_id", req.TurnID, "task_id", TaskIDFrom(ctx), "err", ctx.Err())
-				// A graceful chat reply is not evidence that assigned work
-				// completed. Return the interrupted task with its evidence so
-				// the durable runner records uncertainty instead of success.
-				if TaskIDFrom(ctx) != "" {
-					return resp, fmt.Errorf("task interrupted during LLM call: %w", ctx.Err())
-				}
-				summaryCtx, cancel := context.WithTimeout(
-					context.WithoutCancel(ctx), a.summaryReplyTimeout())
-				defer cancel()
-				return a.forceSummaryReply(summaryCtx, req, messages, resp, "hard_timeout")
+				return a.interruptedLLMCall(ctx, req, messages, resp)
 			}
 			return nil, fmt.Errorf("LLM call: %w", err)
 		}
@@ -1258,6 +1235,36 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// turn with tools disabled so the user always gets a reply,
 	// even if it's "I tried X, Y, Z and couldn't finish."
 	return a.finishExhaustedLoop(ctx, req, messages, resp)
+}
+
+// Context deadline / cancellation (e.g. gateway
+// hard-timeout) → produce a graceful user-visible reply
+// rather than a silent error. It needs a FRESH context,
+// because the one that just expired would cancel the
+// summary call before it started.
+//
+// Fresh but BOUNDED. context.Background() here meant a
+// provider that had stopped responding — the usual reason
+// a turn hits its hard timeout — was re-entered with a
+// context that could never cancel, so the timeout the
+// gateway set was defeated by the code meant to report it
+// gracefully and the request hung until the client gave up.
+func (a *Agent) interruptedLLMCall(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse) (*ProcessMessageResponse, error) {
+	if turn.LeaseLost(ctx) {
+		return resp, turn.ErrLeaseLost
+	}
+	a.cfg.Logger.Warn("agent: turn context ended during LLM call",
+		"turn_id", req.TurnID, "task_id", TaskIDFrom(ctx), "err", ctx.Err())
+	// A graceful chat reply is not evidence that assigned work
+	// completed. Return the interrupted task with its evidence so
+	// the durable runner records uncertainty instead of success.
+	if TaskIDFrom(ctx) != "" {
+		return resp, fmt.Errorf("task interrupted during LLM call: %w", ctx.Err())
+	}
+	summaryCtx, cancel := context.WithTimeout(
+		context.WithoutCancel(ctx), a.summaryReplyTimeout())
+	defer cancel()
+	return a.forceSummaryReply(summaryCtx, req, messages, resp, "hard_timeout")
 }
 
 func (a *Agent) finishExhaustedLoop(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse) (*ProcessMessageResponse, error) {
