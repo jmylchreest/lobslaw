@@ -195,7 +195,7 @@ func (l *Loader) Start(ctx context.Context, discovered []DiscoveredManifest) err
 					"name", name, "plugin", d.PluginDir)
 				continue
 			}
-			if err := l.startServerLocked(ctx, name, cfg); err != nil {
+			if err := l.loadServerLocked(ctx, name, cfg); err != nil {
 				l.log.Warn("mcp: server failed to start",
 					"name", name, "plugin", d.PluginDir, "err", err)
 			}
@@ -224,7 +224,7 @@ func (l *Loader) StartDirect(ctx context.Context, servers map[string]ServerConfi
 			l.log.Warn("mcp: duplicate server name — keeping first", "name", name, "source", "config")
 			continue
 		}
-		if err := l.startServerLocked(ctx, name, cfg); err != nil {
+		if err := l.loadServerLocked(ctx, name, cfg); err != nil {
 			l.log.Warn("mcp: server failed to start", "name", name, "source", "config", "err", err)
 		}
 	}
@@ -262,6 +262,16 @@ func (l *Loader) transportFor(ctx context.Context, name string, cfg ServerConfig
 		return nil, nil, errors.New("needs either a command (stdio) or a url (remote)")
 	}
 	return l.spawnStdio(ctx, name, cfg, env)
+}
+
+// loadServerLocked starts a server newly taken from config or a runtime addition.
+// reconnect calls startServerLocked directly, so the unpinned WARN is logged once per load.
+func (l *Loader) loadServerLocked(ctx context.Context, name string, cfg ServerConfig) error {
+	if spec, unpinned := cfg.unpinnedPackage(); unpinned {
+		l.log.Warn("mcp: server launches a package with no exact version, so each start may run a newer release",
+			"name", name, "spec", spec)
+	}
+	return l.startServerLocked(ctx, name, cfg)
 }
 
 // startServerLocked spawns one server. Separated so tests can
@@ -726,7 +736,7 @@ func (l *Loader) AddServer(ctx context.Context, name string, spec tools.MCPServe
 	if err := l.nameFreeLocked(name); err != nil {
 		return err
 	}
-	return l.startServerLocked(ctx, name, cfg)
+	return l.loadServerLocked(ctx, name, cfg)
 }
 
 // NameFree reports why a runtime addition may not take name, or nil.
