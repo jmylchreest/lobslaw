@@ -13,7 +13,9 @@ flowchart TB
     B --> C[Seed messages:<br/>system + history + user]
     C --> D[["LLM round-trip"]]
     D --> E{Response has<br/>ToolCalls?}
-    E -- No --> F[Return assistant Reply]
+    E -- No --> N[Run later chain steps]
+    N --> O[Store selected answer in final assistant message]
+    O --> F[Return assistant Reply]
     E -- Yes --> G{For each<br/>ToolCall}
     G --> H[Budget.RecordToolCall]
     H --> I{Exceeded?}
@@ -107,6 +109,7 @@ sequenceDiagram
     Note over Budget: exceed → NeedsConfirmation
 
     alt text-only
+      Note over Agent: Run later chain steps; store selected answer in final assistant message
       Agent-->>Channel: Reply + BudgetState
     else tool_calls
       loop each tool call
