@@ -23,6 +23,10 @@ var (
 	anyUserNS     = sync.OnceValue(func() bool { return unshareWorks("--user") })
 )
 
+// CapableUserNS says whether a new user namespace grants its first process
+// capabilities here.
+func CapableUserNS() bool { return capableUserNS() }
+
 // RequireCapableUserNS skips the test where a new user namespace grants no
 // capabilities, so its network namespace and nft rules cannot be set up.
 func RequireCapableUserNS(t testing.TB) {

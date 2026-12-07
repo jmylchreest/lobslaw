@@ -100,9 +100,11 @@ func TestDefaultPolicyConfinesAStdioServer(t *testing.T) {
 		t.Fatalf("server read: %q\n%s", out, logs)
 	}
 	rep := res.Confinement
-	// Without CAP_SETPCAP and with capabilities in the bounding set, the
-	// helper can't clear them, so only NoNewPrivs holds the line.
-	wantCaps := helperDropsCapabilities(t)
+	// A helper in a user namespace that grants capabilities holds
+	// CAP_SETPCAP there. Otherwise it has this process's credentials, and
+	// without CAP_SETPCAP and with capabilities in the bounding set it can't
+	// clear them, so only NoNewPrivs holds the line.
+	wantCaps := sandboxtest.CapableUserNS() || helperDropsCapabilities(t)
 	if rep == nil || !rep.Sandboxed || rep.LandlockABI == 0 || rep.SeccompRules == 0 || !rep.NoNewPrivs || rep.CapsDropped != wantCaps || rep.NetNS || rep.Error != "" {
 		t.Fatalf("report = %+v, want caps_dropped %v", rep, wantCaps)
 	}
