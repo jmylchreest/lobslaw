@@ -44,7 +44,8 @@ Out of scope: kernel exploits, hardware side-channels, the agent itself being co
 | Root inside the tool's user namespace rewrites its own nftables rules | Capability drop (and no capabilities regained on `execve`) |
 | Tool signals lobslaw or another process of the same user | Landlock signal scope (kernel 6.12 or later) |
 | Tool connects to a host service on an abstract unix socket | Landlock abstract-socket scope (kernel 6.12 or later) |
-| Isolated tool reaches a host outside its `network` list | Network namespace + nftables; only the proxy, and so the ACL, is reachable |
+| Isolated tool reaches a host outside its `network` list over TCP, UDP or raw sockets | Network namespace + nftables; only the proxy, and so the ACL, is reachable |
+| Tool makes a nested user namespace to regain capabilities | Seccomp refuses `clone` with any `CLONE_NEW*` flag and `clone3` outright |
 
 ## What the sandbox doesn't cover
 
@@ -65,6 +66,10 @@ The floor is not a boundary — a shell reaches those paths by other means, whic
 sandbox is for. It means a misconfigured policy cannot reach `rm -rf /`.
 
 For tools with broad capabilities (anything that writes, executes, or sends data off the host), `require_confirmation` is the correct defence — not tighter sandboxing.
+
+### Pathname Unix sockets
+
+`network_isolation` does not cover Unix sockets at a filesystem path. They are not network-namespaced, the tool shares the host's mount namespace, and neither Landlock nor seccomp can filter a `connect` by path. An isolated tool can still reach host sockets under `/run` and `/var/run`: `systemd-resolved` or D-Bus (DNS lookups that bypass the egress proxy and its ACL), local HTTP-over-socket daemons, and `/var/run/docker.sock` if the service user is in the `docker` group, which is host root. A private mount namespace that hides them, tracked in [#582](https://github.com/jmylchreest/lobslaw/issues/582), is the fix. Until then, keep the service user out of the `docker` group.
 
 ## Architecture: why a reexec helper?
 

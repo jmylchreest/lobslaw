@@ -60,7 +60,7 @@ then installs the requested kernel restrictions before executing the tool:
 | 6 | Allowed hostnames | Smokescreen ACL for `skill/<name>` or `mcp/<name>` | Requires traffic to pass through the proxy |
 | 7 | Capabilities in the user namespace | [Capability drop](#capability-drop) | A tool that is uid 0 in its user namespace holds and regains nothing across `execve` |
 | 8 | Signals and abstract-socket connects | Landlock scopes (ABI 6, kernel 6.12 or later) | The tool can reach only processes and abstract sockets in its own Landlock domain |
-| 9 | Syscalls | Seccomp BPF deny-list | Denied calls return `-EPERM`, not `SIGSYS` |
+| 9 | Syscalls | Seccomp BPF deny-list, plus [no new namespaces](#seccomp-and-nested-namespaces) | Denied calls return `-EPERM`, not `SIGSYS`; `clone3` returns `-ENOSYS` |
 
 **Install ordering is load-bearing:** NoNewPrivs → (in a network namespace:
 loopback up, relay started) → Landlock → nftables → capability drop → seccomp →
@@ -262,6 +262,31 @@ Limits:
   by hand (server-memory 2.2.3) was unaffected; a tool that relied on root's
   file-permission bypass inside its namespace would not be.
 
+## Seccomp and nested namespaces
+
+A new user namespace gives its first process a full capability set, and the
+capability drop does not carry into it. A tool that could create one would
+regain `CAP_NET_ADMIN` and `CAP_SYS_ADMIN` over fresh namespaces, and with them
+the nf_tables and netlink kernel surface. `unshare` is on the deny-list, but
+`clone` can create the same namespaces, so whenever a seccomp filter installs
+(`installSeccomp`, `internal/sandbox/install_linux.go`) it also:
+
+- refuses `clone` with `-EPERM` when its flags carry any `CLONE_NEW*` bit
+  (`NEWUSER`, `NEWNS`, `NEWPID`, `NEWNET`, `NEWUTS`, `NEWIPC`, `NEWCGROUP`,
+  `NEWTIME`). The flags are argument 0 on both amd64 and arm64;
+- answers `clone3` with `-ENOSYS`. Its flags sit in a struct the filter cannot
+  read, so it is refused whole and libc and Go fall back to `clone`, as Docker's
+  and Chrome's profiles do.
+
+Namespaces are made by the parent's `SysProcAttr` before the helper installs
+the filter, so the target's own namespaces are unaffected. Threads, `fork` and
+`os/exec` use `clone` without `CLONE_NEW*` and keep working. The two rules are
+counted in the report's `seccomp:N`.
+
+A tool that needs namespaces after it starts cannot have them. That includes a
+skill or MCP server that runs lobslaw itself, bubblewrap, `podman` and
+`unshare`-based tools: their nested `clone` fails with `EPERM`.
+
 ## The proxy relay
 
 A network namespace has no route out, and most non-Go HTTP libraries cannot use
@@ -423,6 +448,7 @@ a one-time WARN (`sandbox_mode = none`, matching `debug_sandbox`).
 **Not covered by this sandbox:**
 
 - Without `network_isolation` a server can dial any host directly.
+- With `network_isolation` it can still connect to pathname Unix sockets on the host; see [Pathname Unix sockets](#pathname-unix-sockets).
 
 ### Tool-definition pinning
 
@@ -494,6 +520,31 @@ Non-isolated subprocesses can ignore `HTTP_PROXY` and connect directly. That
 covers a skill without `network_isolation` and a stdio MCP server without it.
 Loading a skill without a `network` list remains allowed and does not imply it
 is offline.
+
+### Pathname Unix sockets
+
+`network_isolation` does not stop a tool connecting to a Unix socket at a
+filesystem path. Pathname sockets are not network-namespaced, the tool shares
+the host mount namespace, and no Landlock right covers `connect` to one (the
+kernel's abstract-socket scope, ABI 6, covers abstract sockets only). Seccomp
+cannot filter by path. An isolated tool can therefore reach anything under
+`/run` and `/var/run` that its user may open:
+
+- `systemd-resolved`'s varlink socket or the D-Bus system bus, which resolve
+  attacker-chosen names. That is an exfiltration channel that bypasses
+  smokescreen and its ACL;
+- local HTTP-over-Unix-socket daemons;
+- `/var/run/docker.sock` when the service user is in the `docker` group, because
+  supplementary groups survive into the user namespace. That is host root.
+
+A host listener outside the tool's policy paths was reached from an isolated
+server in a test; the DNS and docker routes are inferred from it. The relay's
+own use of the egress socket relies on the same reachability.
+
+Until a private mount namespace lands (#582: an empty root with only the granted
+paths bound in), keep the service user out of the `docker` group, and treat
+`network_isolation` as closing TCP, UDP and raw sockets, not every channel to
+the host.
 
 ### Best-effort degradation
 
