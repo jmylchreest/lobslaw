@@ -45,7 +45,7 @@ func confinedTrue(t testing.TB, target string) *sandbox.Policy {
 func runConfined(t *testing.T, bin string, p *sandbox.Policy, argv ...string) (sandbox.EnforcementReport, string) {
 	t.Helper()
 	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/bin"}
 	conf, err := sandbox.Apply(cmd, p)
 	if err != nil {
 		t.Fatal(err)

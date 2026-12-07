@@ -54,7 +54,7 @@ func TestReportRoundTrip(t *testing.T) {
 	t.Parallel()
 	want := EnforcementReport{
 		Sandboxed: true, LandlockABI: 5, LandlockRules: 12, NetNS: true, NetFilter: true,
-		SeccompRules: 31, NoNewPrivs: true, CgroupLimits: CgroupRequestedNotApplied, Error: "install seccomp: x",
+		SeccompRules: 31, NoNewPrivs: true, CapsDropped: true, CgroupLimits: CgroupRequestedNotApplied, Error: "install seccomp: x",
 	}
 	var buf bytes.Buffer
 	if err := writeReport(&buf, want); err != nil {
@@ -97,11 +97,11 @@ func TestReadReportRejectsWhatAChildShouldNotSend(t *testing.T) {
 // and nothing a tool or its policy could put a secret in.
 func TestReportStringCarriesNoPathsOrErrorText(t *testing.T) {
 	t.Parallel()
-	r := EnforcementReport{Sandboxed: true, NoNewPrivs: true, LandlockABI: 4, LandlockRules: 2,
+	r := EnforcementReport{Sandboxed: true, NoNewPrivs: true, LandlockABI: 4, LandlockRules: 2, CapsDropped: true,
 		SeccompRules: 30, Error: "install landlock: populating ruleset for \"/home/alice/.ssh\"",
 		Missing: []string{MechNetFilter}}
 	got := r.String()
-	if want := "no_new_privs landlock:v4/2 seccomp:30 install-error missing:netfilter"; got != want {
+	if want := "no_new_privs landlock:v4/2 caps_dropped seccomp:30 install-error missing:netfilter"; got != want {
 		t.Errorf("String = %q, want %q", got, want)
 	}
 	if (EnforcementReport{}).String() != "none" {

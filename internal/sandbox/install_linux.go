@@ -27,7 +27,9 @@ import (
 //
 //  1. PR_SET_NO_NEW_PRIVS (prereq for Landlock; blocks setuid)
 //  2. Landlock filesystem restriction (see Phase 4.5.5b)
-//  3. Seccomp BPF syscall filter (see Phase 4.5.5c)
+//  3. nftables egress rules, when the policy filters the network
+//  4. Dropping every capability (caps_linux.go)
+//  5. Seccomp BPF syscall filter (see Phase 4.5.5c)
 //
 // Then it calls execve(path, argv, env). On success this function
 // does not return — the target binary takes over the process.
@@ -83,8 +85,8 @@ func InstallAndExec(p *Policy, report *os.File, path string, argv, env []string)
 }
 
 // install applies each layer in InstallAndExec's order and records what
-// took effect. Netfilter sits between Landlock and seccomp, so its
-// netlink calls are not filtered.
+// took effect. Netfilter and the capability drop sit between Landlock
+// and seccomp, so their calls are not filtered.
 func install(p *Policy) (rep EnforcementReport, err error) {
 	rep = EnforcementReport{Sandboxed: true, NetNS: p.Namespaces.Network}
 	if p.CPUQuota > 0 || p.MemoryLimitMB > 0 {
@@ -106,6 +108,11 @@ func install(p *Policy) (rep EnforcementReport, err error) {
 		return rep, fmt.Errorf("install netfilter: %w", err)
 	}
 	rep.NetFilter = p.NetworkFilter
+	// After nft, which needs CAP_NET_ADMIN; before seccomp, so no deny-list can block it.
+	if err := dropCapabilities(); err != nil {
+		return rep, fmt.Errorf("drop capabilities: %w", err)
+	}
+	rep.CapsDropped = capsCleared()
 	if rep.SeccompRules, err = installSeccomp(p); err != nil {
 		return rep, fmt.Errorf("install seccomp: %w", err)
 	}
