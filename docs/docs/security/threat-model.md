@@ -102,7 +102,7 @@ The sandbox is the **last line** — it bounds blast radius after policy, hooks,
 - Stop a tool that has been *granted* a scope from using it. If you grant a skill `gmail.readwrite`, it can read and write your gmail.
 - Prevent kernel exploits. CLONE_NEWUSER + Landlock + seccomp narrow the kernel attack surface but don't eliminate it.
 - Stop a stdio MCP server, or a skill, without `network_isolation` from connecting to a host directly. Its `networks` list is then advisory and `mcp_list` says so.
-- Isolate an MCP server's `install` command from the network. It runs before each start under the server's own sandbox policy and private cache, but without `network_isolation`, because it has to reach the package registry.
+- Isolate an MCP server's `install` command from the network. It runs before each start under the server's own sandbox policy and private cache, but without `network_isolation`, because it has to reach the package registry. The exception is a node whose `[sandbox] require` lists `netns`: there an isolated server's install keeps its isolation, and the registry must be in the server's `networks`.
 - Guarantee that confinement applied. Landlock degrades silently on a kernel without it. The node warns at boot and per tool, `lobslaw trace` shows what applied to each call, and `[sandbox] require` refuses instead of degrading.
 
 The complementary defence layers are documented in [policy engine](/security/policy-engine), [sandbox](/security/sandbox), and [egress and ACL](/security/egress-and-acl).
