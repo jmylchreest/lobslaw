@@ -17,10 +17,11 @@ import (
 )
 
 // scopePolicies are the two shapes every reexec'd tool takes: one with
-// filesystem rules, and one with none, which had no Landlock at all.
+// filesystem rules, and one with none, which had no Landlock at all. The
+// rules include the devices: sh opens /dev/null for a background job's stdin.
 func scopePolicies(t *testing.T) map[string]*sandbox.Policy {
 	t.Helper()
-	paths, err := (&sandbox.PolicySpec{Presets: []string{"system-libs"}, NoNewPrivs: true}).ToPolicy()
+	paths, err := (&sandbox.PolicySpec{Presets: []string{"system-libs", "devices"}, NoNewPrivs: true}).ToPolicy()
 	if err != nil {
 		t.Fatal(err)
 	}
