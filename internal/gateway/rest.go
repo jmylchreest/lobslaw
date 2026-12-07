@@ -891,8 +891,8 @@ func (s *Server) handlePromptResolve(w http.ResponseWriter, r *http.Request, id 
 }
 
 func (s *Server) promptVisible(p *Prompt, authn requestAuth) bool {
-	if !s.cfg.RequireAuth && !authn.FromPeer {
-		return true
+	if !s.cfg.RequireAuth && !authn.FromPeer && p.RaisedFor == "" {
+		return authn.Claims != nil && authn.Claims.UserID == "anon"
 	}
 	if p.RaisedFor == "" || authn.Claims == nil {
 		return false
