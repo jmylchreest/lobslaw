@@ -198,18 +198,29 @@ func listenConfined(args []string) (*net.TCPListener, error) {
 	return ln, nil
 }
 
+// Seams for the reparenting fallback, replaced in tests.
+var (
+	pidfdOpen    = unix.PidfdOpen
+	relayGetppid = os.Getppid
+	relayExit    = func() { os.Exit(0) }
+	reparentPoll = time.Second
+)
+
 // exitWithParent ends the relay when the tool that started it exits.
 // Pdeathsig alone is not enough: the tool's Landlock signal scope stops
 // it reaching the relay, which sits in a domain of its own.
 func exitWithParent() error {
 	ppid := os.Getppid()
-	fd, err := unix.PidfdOpen(ppid, 0)
-	if errors.Is(err, unix.ENOSYS) {
+	fd, err := pidfdOpen(ppid, 0)
+	switch {
+	case errors.Is(err, unix.ENOSYS):
 		// Older than any kernel with scopes, so Pdeathsig still arrives.
 		return nil
-	}
-	if err != nil {
-		return err
+	case err != nil:
+		// A host seccomp profile can refuse pidfd_open with EPERM. Polling
+		// for reparenting is slower, but the isolated tool still starts.
+		go exitWhenReparented(ppid)
+		return nil
 	}
 	// Reparented before the open: the tool is already gone.
 	if os.Getppid() != ppid {
@@ -226,34 +237,85 @@ func exitWithParent() error {
 	return nil
 }
 
+// exitWhenReparented ends the relay once it no longer has ppid as its
+// parent, that is once the tool has exited.
+func exitWhenReparented(ppid int) {
+	tick := time.NewTicker(reparentPoll)
+	defer tick.Stop()
+	for range tick.C {
+		if relayGetppid() != ppid {
+			relayExit()
+			return
+		}
+	}
+}
+
+// Relay bounds; variables so tests can shrink them.
+var (
+	// relayMaxConns caps the connections one relay holds open, each with
+	// its own upstream socket. Further clients wait in the listen backlog.
+	relayMaxConns = 64
+	// relayIdleTimeout closes a connection with no bytes in either direction.
+	relayIdleTimeout = 5 * time.Minute
+)
+
 func serveRelay(ln *net.TCPListener, socket string) error {
 	addr := &net.UnixAddr{Name: socket, Net: "unix"}
+	slots, idle := make(chan struct{}, relayMaxConns), relayIdleTimeout
 	for {
+		// Taken before accepting, so a client over the cap costs nothing
+		// here and nothing upstream until a slot frees.
+		slots <- struct{}{}
 		c, err := ln.AcceptTCP()
 		if err != nil {
 			return fmt.Errorf("accept: %w", err)
 		}
-		go relayConn(c, addr)
+		go func() {
+			defer func() { <-slots }()
+			relayConn(c, addr, idle)
+		}()
 	}
 }
 
 // relayConn copies one connection in both directions, passing each
 // half-close on so a client's request body ends where it should.
-func relayConn(c *net.TCPConn, addr *net.UnixAddr) {
+func relayConn(c *net.TCPConn, addr *net.UnixAddr, idle time.Duration) {
 	defer func() { _ = c.Close() }()
 	u, err := net.DialUnix("unix", nil, addr)
 	if err != nil {
 		return
 	}
 	defer func() { _ = u.Close() }()
+	// Traffic either way keeps both sides open, so a one-way download is
+	// not idle; a connection quiet both ways times out.
+	touch := func() {
+		deadline := time.Now().Add(idle)
+		_ = c.SetReadDeadline(deadline)
+		_ = u.SetReadDeadline(deadline)
+	}
+	touch()
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		_, _ = io.Copy(u, c)
+		_, _ = io.Copy(u, touchingReader{c, touch})
 		_ = u.CloseWrite()
 	})
 	wg.Go(func() {
-		_, _ = io.Copy(c, u)
+		_, _ = io.Copy(c, touchingReader{u, touch})
 		_ = c.CloseWrite()
 	})
 	wg.Wait()
+}
+
+// touchingReader calls touch after every read that returned data.
+type touchingReader struct {
+	r     io.Reader
+	touch func()
+}
+
+func (t touchingReader) Read(p []byte) (int, error) {
+	n, err := t.r.Read(p)
+	if n > 0 {
+		t.touch()
+	}
+	return n, err
 }
