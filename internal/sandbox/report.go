@@ -144,6 +144,9 @@ func (r EnforcementReport) String() string {
 	if r.NetFilter {
 		add(MechNetFilter)
 	}
+	if r.CapsDropped {
+		add("caps_dropped")
+	}
 	if r.SeccompRules > 0 {
 		add(MechSeccomp + ":" + strconv.Itoa(r.SeccompRules))
 	}
