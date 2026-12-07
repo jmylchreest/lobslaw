@@ -375,6 +375,13 @@ func isDirectory(path string) bool {
 // has "umount2") are silently skipped — they can't be called by the
 // target anyway, so denying them is a no-op regardless.
 //
+// Whenever a filter installs it also refuses clone with any CLONE_NEW*
+// flag and answers clone3 with ENOSYS. unshare is on the deny-list, but
+// a nested user namespace made through clone hands back a full
+// capability set, which the capability drop cannot reach. clone3 takes
+// its flags from a struct the filter cannot read, so it fails with
+// ENOSYS and libc falls back to clone, as Docker's and Chrome's profiles do.
+//
 // Returns the number of syscalls the installed filter denies.
 func installSeccomp(p *Policy) (int, error) {
 	if !p.Seccomp.HasRules() {
@@ -384,9 +391,6 @@ func installSeccomp(p *Policy) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if len(names) == 0 {
-		return 0, nil
-	}
 	filter := seccomp.Filter{
 		NoNewPrivs: true,
 		Flag:       seccomp.FilterFlagTSync,
@@ -394,8 +398,22 @@ func installSeccomp(p *Policy) (int, error) {
 			DefaultAction: seccomp.ActionAllow,
 			Syscalls: []seccomp.SyscallGroup{
 				{
+					// Argument 0 holds the flags on x86_64 and arm64 alike.
+					NamesWithCondtions: []seccomp.NameWithConditions{{
+						Name: "clone",
+						Conditions: seccomp.ArgumentConditions{
+							{Argument: 0, Operation: seccomp.BitsSet, Value: cloneNamespaceFlags},
+						},
+					}},
 					Action: seccomp.ActionErrno,
+				},
+				{
+					Names:  []string{"clone3"},
+					Action: seccomp.ActionErrno | seccomp.Action(unix.ENOSYS),
+				},
+				{
 					Names:  names,
+					Action: seccomp.ActionErrno,
 				},
 			},
 		},
@@ -403,8 +421,12 @@ func installSeccomp(p *Policy) (int, error) {
 	if err := seccomp.LoadFilter(filter); err != nil {
 		return 0, err
 	}
-	return len(names), nil
+	return len(names) + 2, nil
 }
+
+// cloneNamespaceFlags is every CLONE_NEW* bit.
+const cloneNamespaceFlags = unix.CLONE_NEWUSER | unix.CLONE_NEWNS | unix.CLONE_NEWPID |
+	unix.CLONE_NEWNET | unix.CLONE_NEWUTS | unix.CLONE_NEWIPC | unix.CLONE_NEWCGROUP | unix.CLONE_NEWTIME
 
 // filterKnownSyscalls drops entries that the seccomp library's
 // per-arch syscall table doesn't recognise on the current arch.
