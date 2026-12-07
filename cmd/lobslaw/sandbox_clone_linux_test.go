@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/jmylchreest/lobslaw/internal/sandbox"
+	"github.com/jmylchreest/lobslaw/internal/sandbox/sandboxtest"
 )
 
 const cloneProbeEnv = "LOBSLAW_TEST_CLONE_PROBE"
@@ -44,6 +45,7 @@ func errnoName(err error) string {
 // filter must refuse clone with CLONE_NEW* and send clone3 to its
 // clone fallback, while threads and fork+exec keep working.
 func TestTheTargetCannotMakeANestedNamespace(t *testing.T) {
+	sandboxtest.RequireUserNS(t)
 	bin := buildHelperBinary(t)
 	p := &sandbox.Policy{
 		Namespaces: sandbox.NamespaceSet{User: true, PID: true},
