@@ -31,6 +31,7 @@ type Loader struct {
 	clientInfo     ClientInfo
 	proxyURL       func(role string, isolated bool) string
 	operatorPolicy func(server string) *sandbox.Policy
+	cacheDir       string
 	// apply is sandbox.Apply; tests about the loader stand in for it.
 	apply       func(*exec.Cmd, *sandbox.Policy) (*sandbox.Confinement, error)
 	egressFor   func(server string) egress.Client
@@ -68,6 +69,12 @@ type LoaderConfig struct {
 	// nil. Read at every spawn, so an edit applies from the next start.
 	OperatorPolicy func(server string) *sandbox.Policy
 
+	// CacheDir is the absolute root under which each launcher server
+	// gets a private directory for its package caches and tools. Empty
+	// means no node data_dir: a launcher server then fails to start
+	// rather than share a cache.
+	CacheDir string
+
 	// Egress supplies remote servers' clients under role mcp/<name>. Nil is the active provider.
 	Egress egress.Provider
 
@@ -98,6 +105,7 @@ func NewLoader(cfg LoaderConfig) *Loader {
 		clientInfo:     cfg.ClientInfo,
 		proxyURL:       cfg.ProxyURL,
 		operatorPolicy: cfg.OperatorPolicy,
+		cacheDir:       cfg.CacheDir,
 		apply:          sandbox.Apply,
 		egressFor:      egressFor,
 		allowRemote:    cfg.AllowRemote,
@@ -329,7 +337,7 @@ func (l *Loader) connectServer(ctx context.Context, name string, cfg ServerConfi
 	}
 
 	if len(cfg.Install) > 0 {
-		if err := l.runInstall(ctx, name, cfg.Install, env); err != nil {
+		if err := l.runInstall(ctx, name, cfg, env); err != nil {
 			return nil, nil, nil, err
 		}
 	}
@@ -426,19 +434,45 @@ func (l *Loader) toolByName(name string) (*managedTool, bool) {
 // is generous (5 min) since first-run package fetches can be slow
 // over a cold pip/npm cache. Subsequent boots are fast because
 // uv/bun cache hits are no-ops.
-func (l *Loader) runInstall(ctx context.Context, name string, install []string, env []string) error {
+func (l *Loader) runInstall(ctx context.Context, name string, cfg ServerConfig, env []string) error {
+	install := cfg.Install
 	if len(install) == 0 {
 		return nil
 	}
 	installCtx, cancel := context.WithTimeout(ctx, dependencyInstallTimeout)
 	defer cancel()
 
-	// Unsandboxed: it fetches from a package registry and writes the
-	// launcher's cache, once, before the confined server starts.
+	// DECISION: install runs under the server's own policy and cache, not
+	// unsandboxed. The server can write its cache, so anything unconfined
+	// that ran from it would hand the server a way out. Registry access is
+	// the proxy's, as before: only network isolation is dropped, because
+	// the registry is not among the hosts the server itself may reach.
 	cmd := exec.CommandContext(installCtx, install[0], install[1:]...)
-	cmd.Env = l.serverEnv(name, serverEnvNames, env, false)
+	cache, err := l.serverCache(name, cfg.Command, install[0])
+	if err != nil {
+		return fmt.Errorf("mcp: server %q install: %w", name, err)
+	}
+	unisolated := cfg
+	unisolated.NetworkIsolation = false
+	policy, envNames, err := l.serverPolicy(name, unisolated, cache, cmd.Path)
+	if err != nil {
+		return fmt.Errorf("mcp: server %q install policy: %w", name, err)
+	}
+	cmd.Env = l.serverEnv(name, envNames, env, cache, false)
+	conf, err := l.confine(cmd, name, unisolated, policy)
+	if err != nil {
+		return fmt.Errorf("mcp: server %q install: %w", name, err)
+	}
 	l.log.Info("mcp: install starting", "server", name, "command", install)
 	out, err := cmd.CombinedOutput()
+	// On every path: reading it also releases the report pipe.
+	rep := conf.Report()
+	if err := rep.Err(); err != nil {
+		return fmt.Errorf("mcp: server %q install sandbox: %w", name, err)
+	}
+	if rep.Error != "" {
+		return fmt.Errorf("mcp: server %q install sandbox: %s", name, rep.Error)
+	}
 	if err != nil {
 		return fmt.Errorf("mcp: server %q install %v failed: %w (output: %s)", name, install, err, strings.TrimSpace(string(out)))
 	}

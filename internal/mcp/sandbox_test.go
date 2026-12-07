@@ -72,9 +72,14 @@ func mountAt(p *sandbox.Policy, path string) *sandbox.PolicyMount {
 func TestDefaultServerPolicy(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	l := NewLoader(LoaderConfig{})
+	cacheRoot := t.TempDir()
+	l := NewLoader(LoaderConfig{CacheDir: cacheRoot})
 	bin := t.TempDir()
-	p, envNames, err := l.serverPolicy("srv", ServerConfig{Command: "npx"}, filepath.Join(bin, "npx"))
+	cache, err := l.serverCache("srv", "npx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, envNames, err := l.serverPolicy("srv", ServerConfig{Command: "npx"}, cache, filepath.Join(bin, "npx"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,22 +91,26 @@ func TestDefaultServerPolicy(t *testing.T) {
 		t.Error("a server that did not ask for isolation got a network namespace")
 	}
 	for path, want := range map[string]sandbox.PolicyMount{
-		bin:                         {Read: true, Exec: true},
-		"/tmp":                      {Read: true, Write: true},
-		"/usr":                      {Read: true, Exec: true},
-		"/dev/null":                 {Read: true, Write: true},
-		filepath.Join(home, ".npm"): {Read: true, Write: true, Exec: true},
+		bin:                             {Read: true, Exec: true},
+		"/tmp":                          {Read: true, Write: true},
+		"/usr":                          {Read: true, Exec: true},
+		"/dev/null":                     {Read: true, Write: true},
+		filepath.Join(cacheRoot, "srv"): {Read: true, Write: true, Exec: true},
 	} {
 		got := mountAt(p, path)
 		if got == nil || got.Read != want.Read || got.Write != want.Write || got.Exec != want.Exec {
 			t.Errorf("%s: mount = %+v, want %+v", path, got, want)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(home, ".npm")); err != nil {
+	npmCache := filepath.Join(cacheRoot, "srv", "npm")
+	if _, err := os.Stat(npmCache); err != nil {
 		t.Errorf("the npx cache was not created: %v", err)
 	}
-	if mountAt(p, filepath.Join(home, ".cache", "uv")) != nil || mountAt(p, home) != nil {
-		t.Errorf("npx got another launcher's cache, or all of HOME: %+v", p.Mounts)
+	if !slices.Equal(cache.env, []string{"npm_config_cache=" + npmCache}) {
+		t.Errorf("cache env = %v", cache.env)
+	}
+	if mountAt(p, filepath.Join(home, ".npm")) != nil || mountAt(p, filepath.Join(home, ".cache", "uv")) != nil || mountAt(p, home) != nil {
+		t.Errorf("npx was granted the shared home caches, another launcher's, or all of HOME: %+v", p.Mounts)
 	}
 	if !slices.Equal(envNames, []string{"PATH", "HOME"}) {
 		t.Errorf("env names = %v", envNames)
@@ -111,9 +120,64 @@ func TestDefaultServerPolicy(t *testing.T) {
 	}
 }
 
+// Each launcher is pointed at the server's own directory, and the host's
+// runtime tree is readable and executable but never writable.
+func TestServerCacheIsPrivateAndRuntimeIsReadOnly(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root := t.TempDir()
+	l := NewLoader(LoaderConfig{CacheDir: root})
+
+	uv, err := l.serverCache("a", "uvx", "uv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"UV_CACHE_DIR", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_PYTHON_INSTALL_DIR"} {
+		if !slices.ContainsFunc(uv.env, func(kv string) bool {
+			return strings.HasPrefix(kv, v+"="+filepath.Join(root, "a")+string(filepath.Separator))
+		}) {
+			t.Errorf("%s does not point under the server's directory: %v", v, uv.env)
+		}
+	}
+
+	// A path that does not exist gets no rule.
+	if err := os.MkdirAll(filepath.Join(home, ".bun", "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bun, err := l.serverCache("b", "bunx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bun.dir != filepath.Join(root, "b") || bun.dir == uv.dir {
+		t.Errorf("servers share a cache: %q, %q", bun.dir, uv.dir)
+	}
+	p, _, err := l.serverPolicy("b", ServerConfig{Command: "bunx"}, bun, "/usr/bin/bunx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := mountAt(p, filepath.Join(home, ".bun", "bin"))
+	if bun.runtime == nil || runtime == nil || !runtime.Read || !runtime.Exec || runtime.Write {
+		t.Errorf("bun runtime mount = %+v, want read and execute only", runtime)
+	}
+	if mountAt(p, filepath.Join(home, ".bun")) != nil {
+		t.Error("the whole bun tree was granted")
+	}
+
+	if c, err := l.serverCache("c", "sh"); err != nil || c.dir != "" || c.env != nil {
+		t.Errorf("a non-launcher got a cache: %+v, %v", c, err)
+	}
+	for _, name := range []string{"..", ".", "a/b", ""} {
+		if _, err := l.serverCache(name, "npx"); err == nil {
+			t.Errorf("name %q was accepted for a cache directory", name)
+		}
+	}
+	if _, err := NewLoader(LoaderConfig{}).serverCache("a", "npx"); err == nil {
+		t.Error("a launcher server got a cache with no cache root")
+	}
+}
+
 func TestIsolatedServerPolicy(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	p, _, err := NewLoader(LoaderConfig{}).serverPolicy("srv", ServerConfig{Command: "uvx", NetworkIsolation: true}, "/usr/bin/uvx")
+	p, _, err := NewLoader(LoaderConfig{}).serverPolicy("srv", ServerConfig{Command: "uvx", NetworkIsolation: true}, serverCache{}, "/usr/bin/uvx")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +203,7 @@ func TestOperatorPolicyExtendsTheDefault(t *testing.T) {
 			EnvWhitelist: []string{"LANG"},
 		}
 	}})
-	p, envNames, err := l.serverPolicy("srv", ServerConfig{Command: "sh"}, "/bin/sh")
+	p, envNames, err := l.serverPolicy("srv", ServerConfig{Command: "sh"}, serverCache{}, "/bin/sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +244,7 @@ func TestServerEnvironmentIsNotInherited(t *testing.T) {
 		t.Errorf("server saw %q", out)
 	}
 	// The install command was the other place the node's environment leaked.
-	cmdEnv := l.serverEnv("x", serverEnvNames, nil, false)
+	cmdEnv := l.serverEnv("x", serverEnvNames, nil, serverCache{}, false)
 	if cmdEnv == nil || slices.ContainsFunc(cmdEnv, func(kv string) bool { return strings.HasPrefix(kv, "LOBSLAW_MCP_PARENT_SECRET=") }) {
 		t.Errorf("install env = %q; nil inherits everything", cmdEnv)
 	}
@@ -193,7 +257,7 @@ func TestServerProxyFollowsIsolation(t *testing.T) {
 		gotRole, gotIsolated = role, isolated
 		return "http://proxy.test"
 	}})
-	env := l.serverEnv("gh", nil, []string{"A=b"}, true)
+	env := l.serverEnv("gh", nil, []string{"A=b"}, serverCache{}, true)
 	if gotRole != "mcp/gh" || !gotIsolated || !slices.Contains(env, "HTTPS_PROXY=http://proxy.test") || !slices.Contains(env, "A=b") {
 		t.Errorf("role %q isolated %v env %q", gotRole, gotIsolated, env)
 	}
