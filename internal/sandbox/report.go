@@ -144,6 +144,9 @@ func (r EnforcementReport) String() string {
 	if r.NetFilter {
 		add(MechNetFilter)
 	}
+	if r.Relay {
+		add("relay")
+	}
 	if r.CapsDropped {
 		add("caps_dropped")
 	}

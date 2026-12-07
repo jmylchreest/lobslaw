@@ -98,26 +98,13 @@ func NewLoader(cfg LoaderConfig) *Loader {
 	}
 }
 
-// proxyEnv returns HTTPS_PROXY/HTTP_PROXY/NO_PROXY env entries for
-// the given server-role. Returns nil when no proxyURL function is
-// wired. Both upper- and lower-case forms emitted because different
-// HTTP libraries honour different casings.
+// proxyEnv returns the proxy environment for the given server-role,
+// or nil when no proxyURL function is wired.
 func (l *Loader) proxyEnv(role string) []string {
 	if l.proxyURL == nil {
 		return nil
 	}
-	url := l.proxyURL(role)
-	if url == "" {
-		return nil
-	}
-	return []string{
-		"HTTPS_PROXY=" + url,
-		"https_proxy=" + url,
-		"HTTP_PROXY=" + url,
-		"http_proxy=" + url,
-		"NO_PROXY=",
-		"no_proxy=",
-	}
+	return egress.SubprocessProxyEnv(l.proxyURL(role))
 }
 
 // managedServer is one live MCP server the loader is responsible

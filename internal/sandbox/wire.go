@@ -12,6 +12,10 @@ import (
 // dispatch share the same string.
 const HelperSubcommand = "sandbox-exec"
 
+// RelaySubcommand is the hidden `lobslaw <sub>` argument for the proxy
+// relay the helper starts inside an isolated network namespace.
+const RelaySubcommand = "sandbox-relay"
+
 // PolicyEnvVar is the env variable used to ferry a serialised Policy
 // from the parent agent into the sandbox-exec helper child. Chosen
 // (rather than argv) so the policy doesn't appear in `ps`.

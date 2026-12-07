@@ -41,7 +41,7 @@ func TestDropCapabilitiesEmptiesEverySetAndLocksNoRoot(t *testing.T) {
 		bits    int
 	)
 	onDisposableThread(func() {
-		if err = dropCapabilities(); err != nil {
+		if err = dropCapabilities(unix.Syscall6); err != nil {
 			return
 		}
 		cleared = capsCleared()
@@ -75,7 +75,7 @@ func TestDropCapabilitiesWithoutSetpcap(t *testing.T) {
 		if err = unix.Capset(&hdr, &empty[0]); err != nil {
 			return
 		}
-		if err = dropCapabilities(); err != nil {
+		if err = dropCapabilities(unix.Syscall6); err != nil {
 			return
 		}
 		if eff, prm, _, err = capget(); err != nil {

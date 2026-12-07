@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/binaries"
+	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/sandbox"
 	"github.com/jmylchreest/lobslaw/internal/storage"
 )
@@ -316,21 +317,7 @@ func (i *Invoker) Invoke(ctx context.Context, req InvokeRequest) (*InvokeResult,
 		env = append(env, credEnv...)
 	}
 	if i.proxyURL != nil {
-		role := "skill/" + skill.Name()
-		proxy := i.proxyURL(role, skill.Manifest.NetworkIsolation)
-		// Both lower-case and upper-case forms — different HTTP
-		// libraries honour different casings (curl reads lower,
-		// Go reads either, Python's requests reads upper). NO_PROXY
-		// is empty so the subprocess can't bypass the proxy by
-		// hardcoding a no-proxy hostname.
-		env = append(env,
-			"HTTPS_PROXY="+proxy,
-			"https_proxy="+proxy,
-			"HTTP_PROXY="+proxy,
-			"http_proxy="+proxy,
-			"NO_PROXY=",
-			"no_proxy=",
-		)
+		env = append(env, egress.SubprocessProxyEnv(i.proxyURL("skill/"+skill.Name(), skill.Manifest.NetworkIsolation))...)
 	}
 	policy, err := buildPolicy(skill, argv[0], i.storage, i.mounts)
 	if err != nil {

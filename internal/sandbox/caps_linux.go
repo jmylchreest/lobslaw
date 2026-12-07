@@ -5,6 +5,8 @@ package sandbox
 import (
 	"errors"
 	"fmt"
+	"syscall"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -22,11 +24,22 @@ const (
 // maxCaps bounds the bounding-set walk: v3 capability masks are 64 bits.
 const maxCaps = 64
 
-// dropCapabilities empties every capability set of the calling thread,
-// the one that goes on to execve, so a target that is uid 0 in its user
-// namespace starts with nothing and regains nothing. The caller must
-// hold the thread (runtime.LockOSThread) and have set NoNewPrivs.
-func dropCapabilities() error {
+// syscall6 is unix.Syscall6, for the calling thread, or
+// syscall.AllThreadsSyscall6, for every thread of a process that keeps
+// running.
+type syscall6 func(trap, a1, a2, a3, a4, a5, a6 uintptr) (r1, r2 uintptr, err syscall.Errno)
+
+// Package-level so the pointers handed to an indirect syscall never move.
+var (
+	capsetHeader = unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	capsetEmpty  [2]unix.CapUserData
+)
+
+// dropCapabilities empties every capability set on the threads sys runs
+// on, so a process that is uid 0 in its user namespace holds nothing and
+// regains nothing on exec. The caller must have set NoNewPrivs; with
+// unix.Syscall6 it must also hold the thread (runtime.LockOSThread).
+func dropCapabilities(sys syscall6) error {
 	eff, _, _, err := capget()
 	if err != nil {
 		return err
@@ -37,7 +50,7 @@ func dropCapabilities() error {
 		if err != nil {
 			return fmt.Errorf("read securebits: %w", err)
 		}
-		if err := unix.Prctl(unix.PR_SET_SECUREBITS, uintptr(bits|secbitsNoRootLocked), 0, 0, 0); err != nil {
+		if err := prctl(sys, unix.PR_SET_SECUREBITS, uintptr(bits|secbitsNoRootLocked), 0); err != nil {
 			return fmt.Errorf("set securebits: %w", err)
 		}
 		_, last, err := boundingSet()
@@ -45,19 +58,24 @@ func dropCapabilities() error {
 			return err
 		}
 		for c := range last + 1 {
-			if err := unix.Prctl(unix.PR_CAPBSET_DROP, uintptr(c), 0, 0, 0); err != nil {
+			if err := prctl(sys, unix.PR_CAPBSET_DROP, uintptr(c), 0); err != nil {
 				return fmt.Errorf("drop capability %d from the bounding set: %w", c, err)
 			}
 		}
 	}
 	// EINVAL is a kernel before 4.3, which has no ambient set to clear.
-	if err := unix.Prctl(unix.PR_CAP_AMBIENT, unix.PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0); err != nil && !errors.Is(err, unix.EINVAL) {
+	if err := prctl(sys, unix.PR_CAP_AMBIENT, unix.PR_CAP_AMBIENT_CLEAR_ALL, 0); err != nil && !errors.Is(err, unix.EINVAL) {
 		return fmt.Errorf("clear ambient capabilities: %w", err)
 	}
-	hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
-	var empty [2]unix.CapUserData
-	if err := unix.Capset(&hdr, &empty[0]); err != nil {
-		return fmt.Errorf("capset: %w", err)
+	if _, _, e := sys(unix.SYS_CAPSET, uintptr(unsafe.Pointer(&capsetHeader)), uintptr(unsafe.Pointer(&capsetEmpty[0])), 0, 0, 0, 0); e != 0 {
+		return fmt.Errorf("capset: %w", e)
+	}
+	return nil
+}
+
+func prctl(sys syscall6, option, arg2, arg3 uintptr) error {
+	if _, _, e := sys(unix.SYS_PRCTL, option, arg2, arg3, 0, 0, 0); e != 0 {
+		return e
 	}
 	return nil
 }
