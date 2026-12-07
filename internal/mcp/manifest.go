@@ -62,6 +62,10 @@ type ServerConfig struct {
 	// the allowlist.
 	Networks []string `json:"networks,omitempty"`
 
+	// NetworkIsolation puts a stdio server in its own network namespace,
+	// so Networks is enforced rather than advisory.
+	NetworkIsolation bool `json:"network_isolation,omitempty"`
+
 	Command   string            `json:"command"`
 	Args      []string          `json:"args,omitempty"`
 	Env       map[string]string `json:"env,omitempty"`

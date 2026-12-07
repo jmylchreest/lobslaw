@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -811,5 +812,42 @@ func TestCmdBuilderSurfacesARefusalAsAnError(t *testing.T) {
 	refused, ok := errors.AsType[*sandbox.RefusedError](err)
 	if !ok || refused.Mechanism != sandbox.MechUserNS || res.ExitCode != -1 {
 		t.Fatalf("Run = %+v, %v; want a user_namespaces refusal", res, err)
+	}
+}
+
+// The whole policy, pinned field by field as buildPolicy wrote it before
+// it moved onto sandbox.SubprocessPolicy, so the move changed nothing.
+func TestPolicyShapeIsUnchanged(t *testing.T) {
+	t.Parallel()
+	skill := &Skill{
+		Manifest:    Manifest{Name: "s", Version: "1.0.0", Runtime: RuntimePython, Handler: "h", NetworkIsolation: true, NetworkAllowDNS: true},
+		ManifestDir: "/mnt/skills/s",
+		HandlerPath: "/mnt/skills/s/h",
+	}
+	for runtime, want := range map[string][]sandbox.PolicyMount{
+		"/usr/bin/python3": {
+			{Path: "/mnt/skills/s", Read: true, Exec: true},
+			{Path: "/usr/bin", Read: true, Exec: true},
+			{Path: "/tmp", Read: true, Write: true},
+		},
+		// Not resolved on PATH, so no runtime directory.
+		"python3": {
+			{Path: "/mnt/skills/s", Read: true, Exec: true},
+			{Path: "/tmp", Read: true, Write: true},
+		},
+	} {
+		p, err := buildPolicy(skill, runtime, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(p, &sandbox.Policy{
+			Namespaces:      sandbox.NamespaceSet{User: true, PID: true, IPC: true, UTS: true, Network: true},
+			NoNewPrivs:      true,
+			NetworkFilter:   true,
+			NetworkAllowDNS: true,
+			Mounts:          want,
+		}) {
+			t.Errorf("%s: policy = %+v", runtime, p)
+		}
 	}
 }

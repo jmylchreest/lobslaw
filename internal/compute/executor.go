@@ -372,7 +372,7 @@ func (e *Executor) runSubprocess(ctx context.Context, req InvokeRequest, path st
 	if sbPolicy != nil && sbPolicy.EnvWhitelist != nil {
 		whitelist = sbPolicy.EnvWhitelist
 	}
-	cmd.Env = buildEnv(whitelist)
+	cmd.Env = ParentEnv(whitelist)
 	// WaitDelay force-closes stdio after context cancel so a child
 	// process that inherited our pipes (e.g. sleep inside a shell)
 	// can't stall Wait().
@@ -576,11 +576,10 @@ func substituteArgv(tmpl []string, params map[string]string) ([]string, error) {
 	return out, nil
 }
 
-// buildEnv constructs the subprocess environment from the whitelist.
-// Only the named variables leak through; default is empty env. This
-// keeps secrets like API keys from accidentally reaching tools that
-// don't need them.
-func buildEnv(whitelist []string) []string {
+// ParentEnv returns only the named variables from this process's
+// environment, so secrets like API keys never reach a subprocess by
+// default. Never nil: a nil exec.Cmd.Env inherits everything.
+func ParentEnv(whitelist []string) []string {
 	env := make([]string, 0, len(whitelist))
 	for _, name := range whitelist {
 		if v, ok := os.LookupEnv(name); ok {

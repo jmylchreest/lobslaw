@@ -112,7 +112,7 @@ func TestRemoteServerOutsideACLIsRefusedByTheProxy(t *testing.T) {
 	dial := func() error {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		_, err := l.transportFor(ctx, "weather", cfg, nil)
+		_, _, err := l.transportFor(ctx, "weather", cfg, nil)
 		return err
 	}
 

@@ -251,13 +251,19 @@ trusted_publishers = "./trusted_publishers.toml"
 # Remote (url) servers are refused at start unless this is true.
 allow_remote = false
 
-# A local server, spawned and spoken to over stdio. networks is what the
-# subprocess may reach; empty means nothing.
+# A local server, spawned and spoken to over stdio. On Linux it runs
+# under Landlock, seccomp and NoNewPrivs with no capabilities; widen its
+# filesystem in <config-dir>/policy.d/mcp/<name>.toml. networks is what
+# it may reach through the egress proxy; empty means nothing. Without
+# network_isolation that list is advisory, because the server can
+# connect directly. network_isolation = true makes it enforced (Linux,
+# needs security.egress_uds_path, and the server must honour HTTPS_PROXY).
 # [mcp.servers.minimax]
 # command    = "uvx"
 # args       = ["minimax-mcp-server"]
 # secret_env = { MINIMAX_API_KEY = "env:MINIMAX_API_KEY" }
 # networks   = ["api.minimax.chat"]
+# network_isolation = true
 # trust_tier = "public"      # default; checked against SOUL.md min_trust_tier
 
 # A remote server over SSE. https only, loopback included; the url's host

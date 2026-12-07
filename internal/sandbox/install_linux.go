@@ -189,10 +189,18 @@ func installLandlock(p *Policy) (abi, paths int, err error) {
 		return 0, 0, nil
 	}
 
+	kernel, err := llsyscall.LandlockGetABIVersion()
+	if err != nil {
+		kernel = 0
+	}
 	rules := make([]landlock.Rule, 0, len(p.Mounts)+2)
 
 	for _, m := range p.Mounts {
 		access := mountModeAccessFS(m)
+		// BestEffort drops all of Landlock for a refer rule on ABI 1, which forbids refer anyway.
+		if kernel < 2 {
+			access &^= landlock.AccessFSSet(llsyscall.AccessFSRefer)
+		}
 		if access == 0 {
 			continue
 		}
@@ -223,8 +231,7 @@ func installLandlock(p *Policy) (abi, paths int, err error) {
 		return 0, paths, err
 	}
 	// BestEffort downgrades to the kernel's ABI and no-ops without one.
-	kernel, err := llsyscall.LandlockGetABIVersion()
-	if err != nil || kernel <= 0 {
+	if kernel <= 0 {
 		return 0, paths, nil
 	}
 	return min(landlockTargetABI, kernel), paths, nil
@@ -274,7 +281,8 @@ func mountModeAccessFS(m PolicyMount) landlock.AccessFSSet {
 		a |= landlock.AccessFSSet(llsyscall.AccessFSExecute)
 	}
 	if m.Write {
-		a |= landlock.AccessFSSet(llsyscall.AccessFSWriteFile |
+		// Refer: linking or renaming between directories, as package caches do, is EXDEV without it.
+		a |= landlock.AccessFSSet(llsyscall.AccessFSWriteFile | llsyscall.AccessFSRefer |
 			llsyscall.AccessFSRemoveDir | llsyscall.AccessFSRemoveFile |
 			llsyscall.AccessFSMakeChar | llsyscall.AccessFSMakeDir |
 			llsyscall.AccessFSMakeReg | llsyscall.AccessFSMakeSock |

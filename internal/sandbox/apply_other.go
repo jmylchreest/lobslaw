@@ -2,16 +2,7 @@
 
 package sandbox
 
-import (
-	"errors"
-	"os/exec"
-)
-
-// ErrUnsupportedPlatform is returned by Apply on non-Linux systems.
-// Namespace-based sandboxing is a Linux-specific feature; operators
-// running on macOS or Windows run without the sandbox (and should
-// be aware of that choice).
-var ErrUnsupportedPlatform = errors.New("sandbox namespace support is Linux-only")
+import "os/exec"
 
 // Apply is a no-op on non-Linux platforms. Returns
 // ErrUnsupportedPlatform when a sandbox was actually configured so

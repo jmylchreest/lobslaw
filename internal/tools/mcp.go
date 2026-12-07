@@ -78,6 +78,15 @@ type MCPServerView struct {
 	// means never: health then describes the handshake at startup
 	// and nothing since, which is worth being able to tell apart.
 	LastCallAt string `json:"last_call_at,omitempty"`
+
+	// Confinement is what the sandbox applied when a stdio server was
+	// spawned ("none" when unconfined); empty for a remote server.
+	Confinement string `json:"confinement,omitempty"`
+
+	// NetworkACL is "enforced" for a server in its own network
+	// namespace, and "advisory" for one with networks that could
+	// ignore the proxy and connect directly.
+	NetworkACL string `json:"network_acl,omitempty"`
 }
 
 // MCPManagementConfig wires the builtins. Nil registry skips

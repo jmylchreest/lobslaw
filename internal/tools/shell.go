@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -140,12 +138,7 @@ func runShellCommand(ctx context.Context, args map[string]string, operator *sand
 	}
 	c.Env = []string{"PATH=" + strings.Join(shellPATH, ":"), "HOME=/tmp"}
 	if operator != nil && operator.EnvWhitelist != nil {
-		c.Env = []string{}
-		for _, name := range operator.EnvWhitelist {
-			if value, ok := os.LookupEnv(name); ok {
-				c.Env = append(c.Env, name+"="+value)
-			}
-		}
+		c.Env = compute.ParentEnv(operator.EnvWhitelist)
 	}
 	sbPolicy, err := buildShellPolicy(operator)
 	if err != nil {
@@ -252,22 +245,10 @@ func buildShellPolicy(operator *sandbox.Policy) (*sandbox.Policy, error) {
 		Mounts:     append(append([]sandbox.PolicyMount(nil), shellSystemPaths...), mounts...),
 	}
 	if operator != nil {
-		if operator.CPUQuota != 0 || operator.MemoryLimitMB != 0 || len(operator.DangerousCmdsDeny) > 0 {
-			return nil, errors.New("CPU, memory and command deny controls are not supported by the shell sandbox")
+		var err error
+		if policy, err = policy.Extend(operator); err != nil {
+			return nil, err
 		}
-		if !operator.NetworkFilter && (len(operator.NetworkAllowCIDR) > 0 || operator.NetworkAllowDNS) {
-			return nil, errors.New("network allow rules require NetworkFilter enforcement")
-		}
-		// Own the slices passed to Apply: registry policies are shared across calls.
-		policy.AllowedPaths = slices.Clone(operator.AllowedPaths)
-		policy.ReadOnlyPaths = slices.Clone(operator.ReadOnlyPaths)
-		policy.Mounts = append(policy.Mounts, operator.Mounts...)
-		policy.Namespaces = operator.Namespaces
-		policy.NetworkFilter = operator.NetworkFilter
-		policy.NetworkAllowDNS = operator.NetworkAllowDNS
-		policy.NetworkAllowCIDR = slices.Clone(operator.NetworkAllowCIDR)
-		// Operator denials supplement the compiled baseline, never disable it.
-		policy.Seccomp.Deny = append(slices.Clone(sandbox.DefaultSeccompPolicy.Deny), operator.Seccomp.Deny...)
 	}
 	if err := policy.Validate(); err != nil {
 		return nil, err
