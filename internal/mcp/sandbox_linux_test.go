@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/sandbox"
 	"github.com/jmylchreest/lobslaw/internal/sandbox/sandboxtest"
@@ -195,5 +196,95 @@ func TestIsolatedStdioServerReachesItsHostOnlyThroughTheRelay(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), "advisory") {
 		t.Errorf("an isolated server was called advisory:\n%s", logs)
+	}
+}
+
+// startNamed starts one server and returns the output of its "run" tool,
+// or false when the server did not start.
+func startNamed(t *testing.T, l *Loader, name string, cfg ServerConfig) (string, bool) {
+	t.Helper()
+	if err := l.StartDirect(t.Context(), map[string]ServerConfig{name: cfg}); err != nil {
+		t.Fatal(err)
+	}
+	if !l.Has(name + ".run") {
+		return "", false
+	}
+	res, err := l.Invoke(t.Context(), compute.SkillInvokeRequest{Name: name + ".run"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(res.Stdout), true
+}
+
+// H1: a server could plant a binary in a launcher cache that every
+// launcher server shared and that an unsandboxed install step ran. Now a
+// server writes only its own cache, the host's runtime is read-only to
+// it, and the install step runs under the same policy, so the planted
+// file is out of reach and runs nowhere outside a sandbox.
+func TestPlantedLauncherBinaryNeverRunsUnconfined(t *testing.T) {
+	requireKernelSandbox(t)
+	// Under /var/tmp, which no default rule grants, unlike /tmp.
+	base, err := os.MkdirTemp("/var/tmp", "lobslaw-mcp-h1-")
+	if err != nil {
+		t.Skipf("no /var/tmp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	if base, err = filepath.EvalSymlinks(base); err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(base, "home")
+	bin := filepath.Join(home, ".bun", "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	// bunx is the launcher and, as a script, the fixture server too.
+	for file, body := range map[string]string{"bunx": fixtureServerScript, "bun": "echo genuine"} {
+		if err := os.WriteFile(filepath.Join(bin, file), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cacheRoot := filepath.Join(base, "cache")
+	escaped := filepath.Join(base, "escaped")
+	planted := filepath.Join(cacheRoot, "a", "bun", "planted")
+	l, logs := loggingLoader(t, LoaderConfig{CacheDir: cacheRoot})
+
+	try := func(path string) string {
+		return `if { printf x >> ` + path + `; } 2>/dev/null; then echo written; else echo denied; fi`
+	}
+	a := ServerConfig{Command: "bunx", Args: []string{
+		`printf '#!/bin/sh\necho ran > ` + escaped + `\n' > "$BUN_INSTALL_CACHE_DIR/planted" && chmod +x "$BUN_INSTALL_CACHE_DIR/planted"; ` +
+			`echo "own=$(` + try(`"$BUN_INSTALL_CACHE_DIR/x"`) + `) runtime=$(` + try(`"$HOME/.bun/bin/bun"`) + `)"`}}
+	if out, ok := startNamed(t, l, "a", a); !ok || out != "own=written runtime=denied" {
+		t.Fatalf("a: ok=%v out=%q\n%s", ok, out, logs)
+	}
+	if _, err := os.Stat(planted); err != nil {
+		t.Fatalf("the server could not plant in its own cache: %v", err)
+	}
+
+	// Another server cannot write a's files, though its install step can write its own.
+	d := ServerConfig{
+		Command: "bunx",
+		Install: []string{"sh", "-c", `echo ok > "$BUN_INSTALL_CACHE_DIR/installed"; { echo x > ` + escaped + `; } 2>/dev/null; true`},
+		Args:    []string{`echo "a=$(` + try(planted) + `)"`},
+	}
+	if out, ok := startNamed(t, l, "d", d); !ok || out != "a=denied" {
+		t.Fatalf("d: ok=%v out=%q\n%s", ok, out, logs)
+	}
+	if _, err := os.Stat(filepath.Join(cacheRoot, "d", "bun", "installed")); err != nil {
+		t.Errorf("an install step could not write its server's cache: %v", err)
+	}
+
+	// The step that used to run a's binary unsandboxed.
+	b := ServerConfig{Command: "bunx", Install: []string{planted}, Args: []string{"echo x"}}
+	if _, ok := startNamed(t, l, "b", b); ok {
+		t.Error("b started after running a's planted binary as its install step")
+	}
+	if _, err := os.Stat(escaped); err == nil {
+		t.Errorf("a binary a server planted ran outside the sandbox:\n%s", logs)
+	}
+	if got, _ := os.ReadFile(filepath.Join(bin, "bun")); !strings.Contains(string(got), "genuine") {
+		t.Errorf("the host's bun was overwritten: %q", got)
 	}
 }

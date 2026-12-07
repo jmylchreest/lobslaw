@@ -61,7 +61,12 @@ const skillsCacheDirName = "skills-cache"
 // silent contradiction startMaterialiser warns about, arriving through
 // a different door.
 func skillsCacheRoot(dataDir string) (string, error) {
-	root, err := filepath.Abs(filepath.Join(dataDir, skillsCacheDirName))
+	return absDataSubdir(dataDir, skillsCacheDirName)
+}
+
+// absDataSubdir is a per-node directory under data_dir, as an absolute path.
+func absDataSubdir(dataDir, name string) (string, error) {
+	root, err := filepath.Abs(filepath.Join(dataDir, name))
 	if err != nil {
 		return "", fmt.Errorf("resolve data_dir %q: %w", dataDir, err)
 	}
