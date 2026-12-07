@@ -2,10 +2,12 @@ package tools
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
@@ -43,6 +45,7 @@ type MCPServerSpec struct {
 const (
 	MCPAddTool          = "mcp_add"
 	MCPRemoteAddAction  = "mcp:add-remote"
+	MCPStdioAddAction   = "mcp:add-stdio"
 	mcpParamName        = "name"
 	mcpParamURL         = "url"
 	mcpRemoteAddSummary = "add remote MCP server %q at %s; its tools and their descriptions will come from that host"
@@ -132,20 +135,19 @@ type MCPManagementConfig struct {
 	Registry MCPRegistry
 }
 
-// MCPAddGate refuses a remote mcp_add that would fail or reach outside the operator's
-// hosts, and asks about the rest by name and host:port; a stdio addition passes through.
+// MCPAddGate validates runtime additions and requires confirmation before adding a server.
 func MCPAddGate(reg MCPRegistry) func(context.Context, *types.Claims, map[string]string) error {
 	return func(ctx context.Context, _ *types.Claims, args map[string]string) error {
-		rawURL := strings.TrimSpace(args[mcpParamURL])
-		if rawURL == "" {
-			return nil
-		}
 		name, err := mcpServerName(args)
 		if err != nil {
 			return err
 		}
 		if err := reg.NameFree(name); err != nil {
 			return fmt.Errorf("%s: %w", MCPAddTool, err)
+		}
+		rawURL := strings.TrimSpace(args[mcpParamURL])
+		if rawURL == "" {
+			return confirmStdioMCPAdd(ctx, name, args)
 		}
 		target, err := reg.RemoteAddTarget(rawURL)
 		if err != nil {
@@ -155,6 +157,46 @@ func MCPAddGate(reg MCPRegistry) func(context.Context, *types.Claims, map[string
 			fmt.Sprintf(mcpRemoteAddSummary, name, target.Host),
 			types.ToolEffects{State: types.ToolWrites, Network: true})
 	}
+}
+
+// confirmStdioMCPAdd binds approval to the full specification while showing only env keys.
+func confirmStdioMCPAdd(ctx context.Context, name string, args map[string]string) error {
+	spec, err := mcpAddSpec(args)
+	if err != nil {
+		return err
+	}
+	if spec.Command == "" {
+		return fmt.Errorf("mcp_add: command is required for stdio")
+	}
+	keys := make([]string, 0, len(spec.Env))
+	for key := range spec.Env {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	raw, _ := json.Marshal(spec)
+	resource := fmt.Sprintf("%s %x", name, sha256.Sum256(raw))
+	summary := fmt.Sprintf("add stdio MCP server %q with command %q, args %q and env keys %q", name, spec.Command, spec.Args, keys)
+	return compute.ConfirmExactOperation(ctx, MCPStdioAddAction, resource, summary,
+		types.ToolEffects{State: types.ToolWrites})
+}
+
+// mcpAddSpec parses mcp_add arguments once, so the confirmation binds what the handler adds.
+func mcpAddSpec(args map[string]string) (MCPServerSpec, error) {
+	spec := MCPServerSpec{
+		Command: strings.TrimSpace(args["command"]),
+		URL:     strings.TrimSpace(args[mcpParamURL]),
+	}
+	if raw := args["args"]; raw != "" {
+		if err := json.Unmarshal([]byte(raw), &spec.Args); err != nil {
+			return spec, fmt.Errorf("mcp_add: args must be a JSON array of strings: %w", err)
+		}
+	}
+	if raw := args["env"]; raw != "" {
+		if err := json.Unmarshal([]byte(raw), &spec.Env); err != nil {
+			return spec, fmt.Errorf("mcp_add: env must be a JSON object of strings: %w", err)
+		}
+	}
+	return spec, nil
 }
 
 // MCPApproveGate asks about exactly the pending definition, by digest, so an
@@ -339,19 +381,9 @@ func newMCPAddHandler(reg MCPRegistry) compute.BuiltinFunc {
 		if err != nil {
 			return nil, 2, err
 		}
-		spec := MCPServerSpec{
-			Command: strings.TrimSpace(args["command"]),
-			URL:     strings.TrimSpace(args[mcpParamURL]),
-		}
-		if raw, ok := args["args"]; ok && raw != "" {
-			if err := json.Unmarshal([]byte(raw), &spec.Args); err != nil {
-				return nil, 2, fmt.Errorf("mcp_add: args must be a JSON array of strings: %w", err)
-			}
-		}
-		if raw, ok := args["env"]; ok && raw != "" {
-			if err := json.Unmarshal([]byte(raw), &spec.Env); err != nil {
-				return nil, 2, fmt.Errorf("mcp_add: env must be a JSON object of strings: %w", err)
-			}
+		spec, err := mcpAddSpec(args)
+		if err != nil {
+			return nil, 2, err
 		}
 		// Which shapes are allowed is config's rule, applied by the registry.
 		if err := reg.AddServer(ctx, name, spec); err != nil {
