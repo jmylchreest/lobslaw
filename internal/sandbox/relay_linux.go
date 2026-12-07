@@ -212,13 +212,11 @@ var (
 func exitWithParent() error {
 	ppid := os.Getppid()
 	fd, err := pidfdOpen(ppid, 0)
-	switch {
-	case errors.Is(err, unix.ENOSYS):
-		// Older than any kernel with scopes, so Pdeathsig still arrives.
-		return nil
-	case err != nil:
-		// A host seccomp profile can refuse pidfd_open with EPERM. Polling
-		// for reparenting is slower, but the isolated tool still starts.
+	if err != nil {
+		// An old kernel answers ENOSYS, and a host seccomp profile can
+		// answer ENOSYS or EPERM without running the call, so neither says
+		// Pdeathsig will arrive. Polling for reparenting is slower, but it
+		// works wherever the relay can start.
 		go exitWhenReparented(ppid)
 		return nil
 	}
