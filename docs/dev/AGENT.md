@@ -273,7 +273,8 @@ The build order was: resolver (pure config logic) → promptgen (pure string bui
 
 Ownership loss (`turn.ErrLeaseLost` or the lease-loss signal on the context)
 interrupts the runner without a detached summary call. Hard timeouts retain the
-bounded summary fallback.
+bounded summary fallback, which still stops with `turn.ErrLeaseLost` if ownership
+is lost while it runs.
 
 ### What lives in the loop vs. downstream
 

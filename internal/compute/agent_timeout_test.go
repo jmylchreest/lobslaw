@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -172,4 +173,32 @@ func TestLeaseLossSkipsDetachedSummary(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLeaseLossStopsTimeoutSummary(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		lost := make(chan struct{})
+		ctx, stop := context.WithTimeout(turn.WithLeaseLoss(t.Context(), lost), time.Second)
+		defer stop()
+		calls := 0
+		provider := deadlineProvider(func(callCtx context.Context, _ ChatRequest) (*ChatResponse, error) {
+			calls++
+			if calls > 1 {
+				close(lost)
+			}
+			<-callCtx.Done()
+			return nil, callCtx.Err()
+		})
+		env := newTestEnv(t)
+		a, err := NewAgent(AgentConfig{Provider: provider, Executor: env.executor, SummaryTimeout: time.Minute})
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		_, err = a.RunToolCallLoop(ctx, ProcessMessageRequest{Budget: mkBudget(t, BudgetCaps{})})
+		// The timeout ends the first call; losing the lease must end the summary well before its minute.
+		if calls != 2 || !errors.Is(err, turn.ErrLeaseLost) || time.Since(start) >= time.Minute {
+			t.Fatalf("calls=%d err=%v after %v", calls, err, time.Since(start))
+		}
+	})
 }

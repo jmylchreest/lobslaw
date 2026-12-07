@@ -1261,10 +1261,15 @@ func (a *Agent) interruptedLLMCall(ctx context.Context, req ProcessMessageReques
 	if TaskIDFrom(ctx) != "" {
 		return resp, fmt.Errorf("task interrupted during LLM call: %w", ctx.Err())
 	}
-	summaryCtx, cancel := context.WithTimeout(
-		context.WithoutCancel(ctx), a.summaryReplyTimeout())
+	detached, stop := turn.WithoutCancelUntilLeaseLoss(ctx)
+	defer stop()
+	summaryCtx, cancel := context.WithTimeout(detached, a.summaryReplyTimeout())
 	defer cancel()
-	return a.forceSummaryReply(summaryCtx, req, messages, resp, "hard_timeout")
+	reply, err := a.forceSummaryReply(summaryCtx, req, messages, resp, "hard_timeout")
+	if turn.LeaseLost(summaryCtx) {
+		return resp, turn.ErrLeaseLost
+	}
+	return reply, err
 }
 
 func (a *Agent) finishExhaustedLoop(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse) (*ProcessMessageResponse, error) {

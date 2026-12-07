@@ -3,6 +3,7 @@ package turn
 import (
 	"context"
 	"errors"
+	"sync"
 )
 
 // ErrLeaseLost identifies work interrupted by losing cluster conversation ownership.
@@ -24,4 +25,25 @@ func LeaseLost(ctx context.Context) bool {
 	default:
 		return errors.Is(context.Cause(ctx), ErrLeaseLost)
 	}
+}
+
+// WithoutCancelUntilLeaseLoss outlives ctx's deadline but still stops when ownership is lost.
+func WithoutCancelUntilLeaseLoss(ctx context.Context) (context.Context, context.CancelFunc) {
+	detached, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	lost, _ := ctx.Value(leaseLossKey{}).(<-chan struct{})
+	if lost == nil {
+		return detached, func() { cancel(nil) }
+	}
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-lost:
+			cancel(ErrLeaseLost)
+		case <-done:
+		}
+	}()
+	return detached, sync.OnceFunc(func() {
+		close(done)
+		cancel(nil)
+	})
 }
