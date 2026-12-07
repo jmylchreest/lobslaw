@@ -496,8 +496,10 @@ code within that interpreter, including content on a mount without `x`.
 `landlock.V5.BestEffort().RestrictPaths(...)` uses only Landlock's filesystem
 half. **Landlock restricts no egress here.** Adding `RestrictNet` would permit
 TCP ports, not destination addresses: permitting the proxy's ephemeral
-loopback port would permit that port on any host. An isolated skill instead
-uses a UDS, leaving no proxy TCP connection for Landlock to restrict.
+loopback port would permit that port on any host. An isolated tool's client
+instead connects over TCP to the relay on loopback inside the tool's own network
+namespace, and the relay reaches the proxy over the UDS. No TCP connection leaves
+that namespace; its nftables policy, not Landlock, is what stops other egress.
 
 Landlock network rules do not cover UDP or raw sockets. Any future Landlock-net
 work would still leave those outside its scope. The separate network namespace
