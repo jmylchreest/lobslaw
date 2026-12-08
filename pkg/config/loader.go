@@ -196,7 +196,15 @@ func (c *Config) Validate() error {
 	if err := validateSandboxRequire(c.Sandbox.Require); err != nil {
 		return err
 	}
+	signals := 0
 	for _, ch := range c.Gateway.Channels {
+		// One bot number, one signal-cli: `lobslaw signal link` and the
+		// node must agree on which entry, data directory and account.
+		if ch.Type == "signal" {
+			if signals++; signals > 1 {
+				return fmt.Errorf("%w: only one [[gateway.channels]] entry may have type = \"signal\"", types.ErrInvalidConfig)
+			}
+		}
 		if ch.NotifyTasks && (ch.Type != "telegram" || c.UIWeb.PublicURL == "") {
 			return fmt.Errorf("%w: notify_tasks requires a Telegram channel and [ui-web].public_url", types.ErrInvalidConfig)
 		}

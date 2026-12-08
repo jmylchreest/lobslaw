@@ -688,7 +688,8 @@ bot_token_ref = "env:TELEGRAM_BOT_TOKEN"
 type      = "rest"
 
 [[gateway.channels]]
-# signal-cli, linked to the bot number with `lobslaw signal link`. The
+# signal-cli, linked to the bot number with `lobslaw signal link`. At
+# most one channel may have type = "signal". The
 # node runs it as a child over stdin and stdout, confined, reaching only
 # Signal's hosts, and on one node of a cluster at a time. It needs Linux
 # with Landlock and user and network namespaces, [security]
