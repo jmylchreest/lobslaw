@@ -28,11 +28,13 @@ import (
 //  1. PR_SET_NO_NEW_PRIVS (prereq for Landlock; blocks setuid)
 //  2. In a network namespace: lo up, and the proxy relay when env
 //     routes through the egress socket (relay_linux.go)
-//  3. Landlock filesystem restriction (see Phase 4.5.5b), with signal
+//  3. In a user namespace with paths, a private root holding only
+//     those paths (root_linux.go)
+//  4. Landlock filesystem restriction (see Phase 4.5.5b), with signal
 //     and abstract-socket scopes from ABI 6
-//  4. nftables egress rules, when the policy filters the network
-//  5. Dropping every capability (caps_linux.go)
-//  6. Seccomp BPF syscall filter (see Phase 4.5.5c)
+//  5. nftables egress rules, when the policy filters the network
+//  6. Dropping every capability (caps_linux.go)
+//  7. Seccomp BPF syscall filter (see Phase 4.5.5c)
 //
 // Then it calls execve(path, argv, env). On success this function
 // does not return — the target binary takes over the process.
@@ -113,6 +115,10 @@ func install(p *Policy, env []string) (rep EnforcementReport, _ []string, err er
 		if env, rep.Relay, err = startRelay(env); err != nil {
 			return rep, nil, fmt.Errorf("start proxy relay: %w", err)
 		}
+	}
+	// After the relay, which keeps the host's tree; before Landlock, which then rules the new one.
+	if rep.PrivateRoot, err = installPrivateRoot(p, env); err != nil {
+		return rep, nil, fmt.Errorf("install private root: %w", err)
 	}
 	if err := installLandlock(p, &rep); err != nil {
 		return rep, nil, fmt.Errorf("install landlock: %w", err)

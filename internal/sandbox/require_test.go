@@ -13,7 +13,7 @@ import (
 // pkg/config stays free of internal imports; this holds them together.
 func TestConfigMechanismsMatchTheSandbox(t *testing.T) {
 	t.Parallel()
-	want := []string{MechLandlock, MechLandlockScopes, MechSeccomp, MechNoNewPrivs, MechNetNS, MechUserNS}
+	want := []string{MechLandlock, MechLandlockScopes, MechSeccomp, MechNoNewPrivs, MechNetNS, MechUserNS, MechPrivateRoot}
 	if !slices.Equal(slices.Sorted(slices.Values(config.SandboxMechanisms)), slices.Sorted(slices.Values(want))) {
 		t.Errorf("config.SandboxMechanisms = %v, want %v", config.SandboxMechanisms, want)
 	}

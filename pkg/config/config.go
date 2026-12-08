@@ -1994,7 +1994,7 @@ type SandboxConfig struct {
 
 // SandboxMechanisms are the names [sandbox] require accepts. They match
 // internal/sandbox's Mech* constants, which a test there holds them to.
-var SandboxMechanisms = []string{"landlock", "landlock_scopes", "seccomp", "no_new_privs", "netns", "user_namespaces"}
+var SandboxMechanisms = []string{"landlock", "landlock_scopes", "seccomp", "no_new_privs", "netns", "user_namespaces", "private_root"}
 
 // AuditConfig is the [audit] section. The two sinks are independent
 // and may both be enabled: raft replicates the log cluster-wide,

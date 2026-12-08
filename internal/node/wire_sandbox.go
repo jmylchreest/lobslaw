@@ -19,8 +19,17 @@ var sandboxMechanisms = []struct {
 	{sandbox.MechLandlockScopes, func(r sandbox.CapabilityReport) bool { return r.LandlockABIVersion >= sandbox.LandlockScopesABI }},
 	{sandbox.MechSeccomp, func(r sandbox.CapabilityReport) bool { return r.SeccompSupported }},
 	{sandbox.MechUserNS, func(r sandbox.CapabilityReport) bool { return r.UserNamespacesSupported }},
+	{sandbox.MechPrivateRoot, func(r sandbox.CapabilityReport) bool { return r.PrivateRootSupported }},
 	{sandbox.MechNoNewPrivs, func(r sandbox.CapabilityReport) bool { return r.NoNewPrivsSupported }},
 	{sandbox.MechNetNS, func(r sandbox.CapabilityReport) bool { return r.NetNamespacesSupported }},
+}
+
+// probeSandbox is sandbox.Probe with a private root actually built in a
+// disposable child, so boot refuses a required one the host can't make.
+func probeSandbox() sandbox.CapabilityReport {
+	r := sandbox.Probe()
+	r.PrivateRootSupported = r.UserNamespacesSupported && sandbox.PrivateRootWorks()
+	return r
 }
 
 // The mechanisms skills, stdio MCP servers and tools.buildShellPolicy

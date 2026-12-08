@@ -24,6 +24,10 @@ const RelaySubcommand = "sandbox-relay"
 // credentials, so this grants it nothing new.
 const RelayJVMParam = "jvm"
 
+// RootProbeSubcommand is the hidden `lobslaw <sub>` argument for the
+// disposable child PrivateRootWorks builds a private root in.
+const RootProbeSubcommand = "sandbox-root-probe"
+
 // PolicyEnvVar is the env variable used to ferry a serialised Policy
 // from the parent agent into the sandbox-exec helper child. Chosen
 // (rather than argv) so the policy doesn't appear in `ps`.

@@ -53,20 +53,23 @@ then installs the requested kernel restrictions before executing the tool:
 | # | Concern | Mechanism | Limit / role |
 |---|---|---|---|
 | 1 | Privilege escalation across `execve` | `PR_SET_NO_NEW_PRIVS` | Prerequisite for Landlock; prevents gaining privileges through exec |
-| 2 | Readable / writable paths | Landlock `RestrictPaths`, per-mount bits | `mountModeAccessFS` preserves r/w/x, so `rx` cannot grant write |
-| 3 | Executable paths | Landlock `AccessFSExecute` | Controls `execve` by path; interpreter evaluation is outside this model |
-| 4 | Egress from isolated skills and MCP servers | Network namespace + nftables drop-all-but-loopback, plus the [proxy relay](#the-proxy-relay) | The relay listens on loopback inside the namespace and forwards to the egress Unix-domain socket (UDS); no direct route out under the default policy |
-| 5 | Egress from non-isolated subprocesses | `HTTP_PROXY` / `HTTPS_PROXY` environment → smokescreen | Advisory: a subprocess can ignore the variables |
-| 6 | Allowed hostnames | Smokescreen ACL for `skill/<name>` or `mcp/<name>` | Requires traffic to pass through the proxy |
-| 7 | Capabilities in the user namespace | [Capability drop](#capability-drop) | A tool that is uid 0 in its user namespace holds and regains nothing across `execve` |
-| 8 | Signals and abstract-socket connects | Landlock scopes (ABI 6, kernel 6.12 or later) | The tool can reach only processes and abstract sockets in its own Landlock domain |
-| 9 | Syscalls | Seccomp BPF deny-list, plus [no new namespaces](#seccomp-and-nested-namespaces) | Denied calls return `-EPERM`, not `SIGSYS`; `clone3` returns `-ENOSYS` |
+| 2 | Visible paths | [Private root](#private-root) in a mount namespace | Only granted paths exist; needs a user namespace, so `shell_command` has none |
+| 3 | Readable / writable paths | Landlock `RestrictPaths`, per-mount bits | `mountModeAccessFS` preserves r/w/x, so `rx` cannot grant write |
+| 4 | Executable paths | Landlock `AccessFSExecute` | Controls `execve` by path; interpreter evaluation is outside this model |
+| 5 | Egress from isolated skills and MCP servers | Network namespace + nftables drop-all-but-loopback, plus the [proxy relay](#the-proxy-relay) | The relay listens on loopback inside the namespace and forwards to the egress Unix-domain socket (UDS); no direct route out under the default policy |
+| 6 | Egress from non-isolated subprocesses | `HTTP_PROXY` / `HTTPS_PROXY` environment → smokescreen | Advisory: a subprocess can ignore the variables |
+| 7 | Allowed hostnames | Smokescreen ACL for `skill/<name>` or `mcp/<name>` | Requires traffic to pass through the proxy |
+| 8 | Capabilities in the user namespace | [Capability drop](#capability-drop) | A tool that is uid 0 in its user namespace holds and regains nothing across `execve` |
+| 9 | Signals and abstract-socket connects | Landlock scopes (ABI 6, kernel 6.12 or later) | The tool can reach only processes and abstract sockets in its own Landlock domain |
+| 10 | Syscalls | Seccomp BPF deny-list, plus [no new namespaces](#seccomp-and-nested-namespaces) | Denied calls return `-EPERM`, not `SIGSYS`; `clone3` returns `-ENOSYS` |
 
 **Install ordering is load-bearing:** NoNewPrivs → (in a network namespace:
-loopback up, relay started) → Landlock → nftables → capability drop → seccomp →
-`execve`. NoNewPrivs is required for Landlock. The relay is started before
-Landlock because it is a re-exec of this binary, which the tool's Landlock
-policy would not let it execute; it confines itself. Landlock comes before
+loopback up, relay started) → private root → Landlock → nftables → capability
+drop → seccomp → `execve`. NoNewPrivs is required for Landlock. The relay is
+started before Landlock because it is a re-exec of this binary, which the tool's
+Landlock policy would not let it execute; it confines itself. It also starts
+before the private root, so it keeps the host's tree and its egress socket.
+Landlock follows the private root, so its rules name paths in the new tree. Landlock comes before
 nftables so its filesystem policy also covers the `nft` binary. nftables comes
 before the capability drop because `nft` needs `CAP_NET_ADMIN`, and the drop
 comes before seccomp so no deny-list can block it. Seccomp is last so a
@@ -195,7 +198,7 @@ require = ["landlock", "seccomp", "no_new_privs"]
 
 Off by default, because best-effort is the right default for a personal
 single-node install. When set, degrading to less becomes a refusal, node-wide.
-Names: `landlock`, `landlock_scopes` (ABI 6, Linux 6.12), `seccomp`, `no_new_privs`, `netns`, `user_namespaces`. An
+Names: `landlock`, `landlock_scopes` (ABI 6, Linux 6.12), `seccomp`, `no_new_privs`, `netns`, `user_namespaces`, `private_root`. An
 unknown name fails config load, since a misspelt requirement would otherwise
 require nothing.
 
@@ -227,6 +230,45 @@ than a refusal on the first tool call.
 There is no `require` name for capability dropping or the relay, and
 `netfilter` is not a name either: it is a configured filter whose failure
 already aborts execution.
+
+## Private root
+
+A tool in its own user namespace whose policy grants paths gets a root
+holding only those paths (`internal/sandbox/root_linux.go`). Landlock already
+stops it reading or writing anything else, but not `stat`, `readlink` or
+`connect` to a Unix socket at a path, so without this a tool could list the
+host's tree and reach sockets under `/run`. The helper, on its locked thread:
+
+1. unshares a mount namespace and makes every mount private;
+2. opens each granted path, following symlinks (a missing one is skipped, as
+   Landlock's `IgnoreIfMissing` does);
+3. mounts a tmpfs, binds each grant at its own path, then narrows the bind:
+   read-only unless granted write, `noexec` unless granted exec, `nosuid`
+   always, on every submount (`mount_setattr`, Linux 5.12; earlier kernels
+   narrow the top mount only). Never `nodev`, since `/dev/null` is a grant. A
+   grant of `/tmp`, where the root is assembled, is bound without its
+   submounts, since a recursive bind would carry the root's own tmpfs;
+4. recreates the host's symlinks in the directories it made, where they lead
+   into the root: `/lib` on a merged-`/usr` host, which every binary names its
+   loader through, or `/etc/resolv.conf` under systemd-resolved. Preset paths
+   are canonical, so without these the names tools use would be missing;
+5. `pivot_root`s into the tmpfs, detaches the old root, makes `/` read-only
+   and returns to the working directory if it is in the root, else `/`.
+
+`/proc` is absent unless granted, as it is unreadable under Landlock anyway. A
+tool that reads `/proc/self/exe` or `/proc/cpuinfo` gets `ENOENT` rather than
+`EACCES`.
+
+The boot check does not take the user-namespace sysctls as proof: it builds a
+private root in a disposable child (`sandbox.PrivateRootWorks`, the hidden
+`sandbox-root-probe` subcommand), since a container's seccomp profile or an LSM
+can refuse the mount setup they allow. `debug_sandbox` shows the result as
+`private_root_supported`.
+
+A kernel that refuses the mount namespace leaves the tool on Landlock alone and
+the report shows `private_root` missing; any failure after the namespace exists
+fails the command. A policy with no paths, or one granting `/`, gets none.
+`shell_command` runs without a user namespace, so it keeps the host's tree.
 
 ## Capability drop
 
@@ -488,7 +530,7 @@ a one-time WARN (`sandbox_mode = none`, matching `debug_sandbox`).
 **Not covered by this sandbox:**
 
 - Without `network_isolation` a server can dial any host directly.
-- With `network_isolation` it can still connect to pathname Unix sockets on the host; see [Pathname Unix sockets](#pathname-unix-sockets).
+- On a host that refuses user namespaces it runs in lobslaw's own, with no [private root](#private-root), so it sees the host's tree and its pathname Unix sockets. An isolated server fails to start there instead.
 
 ### Tool-definition pinning
 
@@ -571,12 +613,13 @@ is offline.
 
 ### Pathname Unix sockets
 
-`network_isolation` does not stop a tool connecting to a Unix socket at a
-filesystem path. Pathname sockets are not network-namespaced, the tool shares
-the host mount namespace, and no Landlock right covers `connect` to one (the
-kernel's abstract-socket scope, ABI 6, covers abstract sockets only). Seccomp
-cannot filter by path. An isolated tool can therefore reach anything under
-`/run` and `/var/run` that its user may open:
+Pathname Unix sockets are not network-namespaced, no Landlock right covers
+`connect` to one (the abstract-socket scope, ABI 6, covers abstract sockets
+only), and seccomp cannot filter by path. Skills and stdio MCP servers are
+covered by the [private root](#private-root): a socket that is not under a
+granted path does not exist for them. A tool without one, `shell_command` or a
+server on a host that refuses user namespaces, can reach anything under `/run`
+and `/var/run` that its user may open:
 
 - `systemd-resolved`'s varlink socket or the D-Bus system bus, which resolve
   attacker-chosen names. That is an exfiltration channel that bypasses
@@ -586,13 +629,14 @@ cannot filter by path. An isolated tool can therefore reach anything under
   supplementary groups survive into the user namespace. That is host root.
 
 A host listener outside the tool's policy paths was reached from an isolated
-server in a test; the DNS and docker routes are inferred from it. The relay's
-own use of the egress socket relies on the same reachability.
+server in a test; the DNS and docker routes are inferred from it. The relay
+keeps the host's tree, since it starts before the private root, so its egress
+socket needs no grant.
 
-Until a private mount namespace lands (#582: an empty root with only the granted
-paths bound in), keep the service user out of the `docker` group, and treat
-`network_isolation` as closing TCP, UDP and raw sockets, not every channel to
-the host.
+A private root still holds every socket under a granted path. Skills and stdio
+MCP servers are granted `/tmp`, so a socket there (an X11 display, an
+`ssh-agent`, `tmux`) stays reachable. While `shell_command` keeps the host's
+tree, keep the service user out of the `docker` group.
 
 ### Best-effort degradation
 
