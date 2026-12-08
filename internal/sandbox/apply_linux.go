@@ -20,13 +20,12 @@ import (
 //   - CLONE_NEWUSER/NEWNS/NEWPID/NEWNET/NEWUTS/NEWIPC based on p.Namespaces
 //   - UidMappings/GidMappings (map the calling UID to root-inside-userns,
 //     the standard unprivileged pattern)
-//   - PR_SET_NO_NEW_PRIVS + Landlock + seccomp via the reexec helper
+//   - PR_SET_NO_NEW_PRIVS + private root + Landlock + seccomp via the reexec helper
 //     — cmd is rewritten to invoke /proc/self/exe sandbox-exec, which
 //     installs these layers in the child post-fork pre-execve.
 //
 // Deferred (see DEFERRED.md):
 //
-//   - pivot_root (superseded by Landlock)
 //   - cgroup v2 cpu.max and memory.max writes
 //   - nftables egress rules in the network namespace
 //

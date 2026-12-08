@@ -30,7 +30,8 @@ Out of scope: kernel exploits, hardware side-channels, the agent itself being co
 
 | Attack | Defeated by |
 |---|---|
-| Tool reads `/etc/passwd` it was never allowed | Landlock + mount namespace |
+| Tool reads `/etc/passwd` it was never allowed | Private root + Landlock |
+| Tool lists or `stat`s host paths it was never granted | Private root (skills and stdio MCP servers) |
 | Tool writes outside `allowed_paths` | Landlock |
 | Tool `mount`s tmpfs over `/tmp` to spoof caches | seccomp (`mount`) + mount namespace |
 | Tool calls `ptrace` on the agent | seccomp (`ptrace`) + PID namespace |
@@ -69,7 +70,7 @@ For tools with broad capabilities (anything that writes, executes, or sends data
 
 ### Pathname Unix sockets
 
-`network_isolation` does not cover Unix sockets at a filesystem path. They are not network-namespaced, the tool shares the host's mount namespace, and neither Landlock nor seccomp can filter a `connect` by path. An isolated tool can still reach host sockets under `/run` and `/var/run`: `systemd-resolved` or D-Bus (DNS lookups that bypass the egress proxy and its ACL), local HTTP-over-socket daemons, and `/var/run/docker.sock` if the service user is in the `docker` group, which is host root. A private mount namespace that hides them, tracked in [#582](https://github.com/jmylchreest/lobslaw/issues/582), is the fix. Until then, keep the service user out of the `docker` group.
+Unix sockets at a filesystem path are not network-namespaced, and neither Landlock nor seccomp can filter a `connect` by path. Skills and stdio MCP servers run in a private root that holds only their granted paths, so host sockets under `/run` and `/var/run` don't exist for them. Two gaps remain. Sockets under a granted path stay reachable, and that includes `/tmp` (X11, `ssh-agent`, `tmux`). And `shell_command`, or any tool on a host that refuses user namespaces, keeps the host's tree. Such a tool can reach `systemd-resolved` or D-Bus (DNS lookups that bypass the egress proxy and its ACL), local HTTP-over-socket daemons, and `/var/run/docker.sock` if the service user is in the `docker` group, which is host root. Keep the service user out of the `docker` group.
 
 ## Architecture: why a reexec helper?
 
@@ -134,7 +135,7 @@ Landlock is best-effort: on a kernel without it the filesystem restriction silen
 
 ## Stdio MCP servers
 
-On Linux a stdio MCP server runs under NoNewPrivs, Landlock, seccomp and dropped capabilities, sees only `PATH`, `HOME` and its own `env`, and can read and execute only the system libraries, its own command's directory and a launcher cache that no other server can reach. `<config-dir>/policy.d/mcp/<name>.toml` widens that. It gets its own user, PID, IPC and UTS namespaces, and falls back to lobslaw's own, with a warning, only on a host that refuses them. `network_isolation = true` also gives it a network namespace and the relay, so that its `networks` list is enforced rather than advisory. The `install` command runs before the server under the same policy and cache. Off Linux a stdio server runs unconfined. See [MCP servers](/configuration/reference#mcpserversname).
+On Linux a stdio MCP server runs under NoNewPrivs, a private root, Landlock, seccomp and dropped capabilities, sees only `PATH`, `HOME` and its own `env`, and can read and execute only the system libraries, its own command's directory and a launcher cache that no other server can reach. `<config-dir>/policy.d/mcp/<name>.toml` widens that. It gets its own user, PID, IPC and UTS namespaces, and falls back to lobslaw's own, with a warning, only on a host that refuses them. `network_isolation = true` also gives it a network namespace and the relay, so that its `networks` list is enforced rather than advisory. The `install` command runs before the server under the same policy and cache. Off Linux a stdio server runs unconfined. See [MCP servers](/configuration/reference#mcpserversname).
 
 A server's tool definitions are pinned: after its session is rebuilt, a tool whose description or schema changed, or that is new, is withheld until the operator approves it with `mcp_approve`. This covers remote servers today.
 

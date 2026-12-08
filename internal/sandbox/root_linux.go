@@ -1,0 +1,390 @@
+//go:build linux
+
+package sandbox
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"golang.org/x/sys/unix"
+)
+
+// rootBase is where the new root is assembled before pivot_root. Any
+// directory serves; the tmpfs covers it only in the new namespace.
+const rootBase = "/tmp"
+
+// installPrivateRoot gives the target a root holding only its grants: a
+// mount namespace of this thread's own, a read-only tmpfs as /, and each
+// granted path bind-mounted at its own path, read-only unless granted
+// write, noexec unless granted exec, nosuid always. What was not granted
+// is not there to stat, connect to or execute, whatever Landlock covers.
+//
+// It runs after the relay starts, which keeps the original namespace and
+// so still reaches the egress socket, and before Landlock, whose rules
+// then name the same paths in the new tree. False without error when the
+// policy needs none or the kernel refuses the namespace; any failure once
+// the namespace exists is an error, so a half-built root never runs.
+func installPrivateRoot(p *Policy, env []string) (bool, error) {
+	grants := rootGrants(p)
+	if len(grants) == 0 {
+		return false, nil
+	}
+	var cwd unix.Stat_t
+	if err := unix.Stat(".", &cwd); err != nil {
+		return false, fmt.Errorf("stat working directory: %w", err)
+	}
+	wd, _ := unix.Getwd()
+	// Implies CLONE_FS, so the cwd and root change for this thread only;
+	// the helper is locked to it through execve.
+	if err := unix.Unshare(unix.CLONE_NEWNS); err != nil {
+		if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EINVAL) {
+			return false, nil
+		}
+		return false, fmt.Errorf("unshare mount namespace: %w", err)
+	}
+	if err := buildRoot(grants); err != nil {
+		return false, err
+	}
+	enterWorkingDir(cwd, wd, env)
+	return true, nil
+}
+
+type rootSource struct {
+	rootGrant
+	fd   int
+	real string // where fd leads on the host
+}
+
+func buildRoot(grants []rootGrant) error {
+	if err := unix.Mount("", "/", "", unix.MS_REC|unix.MS_PRIVATE, ""); err != nil {
+		return fmt.Errorf("make mounts private: %w", err)
+	}
+	// Opened in the new namespace, as a bind's source must be, and before
+	// the tmpfs covers rootBase, which may hold a grant.
+	srcs := make([]rootSource, 0, len(grants))
+	defer func() {
+		for _, s := range srcs {
+			_ = unix.Close(s.fd)
+		}
+	}()
+	for _, g := range grants {
+		fd, err := unix.Open(g.Path, unix.O_PATH|unix.O_CLOEXEC, 0)
+		if errors.Is(err, unix.ENOENT) {
+			continue // as Landlock's IgnoreIfMissing
+		}
+		if err != nil {
+			return fmt.Errorf("open grant %s: %w", g.Path, err)
+		}
+		real, err := os.Readlink(fdPath(fd))
+		if err != nil {
+			_ = unix.Close(fd)
+			return fmt.Errorf("resolve grant %s: %w", g.Path, err)
+		}
+		srcs = append(srcs, rootSource{g, fd, real})
+	}
+	links := linksIntoRoot(grants)
+
+	if err := unix.Mount("lobslaw-root", rootBase, "tmpfs", unix.MS_NOSUID|unix.MS_NODEV, "mode=0755"); err != nil {
+		return fmt.Errorf("mount root tmpfs: %w", err)
+	}
+	base, err := unix.Open(rootBase, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return fmt.Errorf("open root tmpfs: %w", err)
+	}
+	defer func() { _ = unix.Close(base) }()
+	var baseSt unix.Stat_t
+	if err := unix.Fstat(base, &baseSt); err != nil {
+		return fmt.Errorf("stat root tmpfs: %w", err)
+	}
+	for _, s := range srcs {
+		if err := bindGrant(base, baseSt.Dev, s); err != nil {
+			return fmt.Errorf("bind grant %s: %w", s.Path, err)
+		}
+	}
+	for _, l := range links {
+		if err := placeLink(base, baseSt.Dev, l); err != nil {
+			return fmt.Errorf("link %s: %w", filepath.Join(l.dir, l.name), err)
+		}
+	}
+
+	if err := unix.Chdir(rootBase); err != nil {
+		return fmt.Errorf("enter root tmpfs: %w", err)
+	}
+	if err := unix.PivotRoot(".", "."); err != nil {
+		return fmt.Errorf("pivot_root: %w", err)
+	}
+	// The old root is stacked on the new one; detaching it takes every host mount with it.
+	if err := unix.Unmount(".", unix.MNT_DETACH); err != nil {
+		return fmt.Errorf("detach old root: %w", err)
+	}
+	if err := unix.Chdir("/"); err != nil {
+		return fmt.Errorf("enter new root: %w", err)
+	}
+	if err := unix.Mount("", "/", "", unix.MS_REMOUNT|unix.MS_BIND|unix.MS_RDONLY|unix.MS_NOSUID|unix.MS_NODEV, ""); err != nil {
+		return fmt.Errorf("make root read-only: %w", err)
+	}
+	return nil
+}
+
+// errCrossesLink marks a mountpoint path that passes through a symlink
+// inside an earlier grant.
+var errCrossesLink = errors.New("path crosses a symlink")
+
+// bindGrant mounts s at its own path under base, or, when that path
+// passes through a symlink in an earlier grant, at the path the symlink
+// leads to, so the link resolves to it inside the root too.
+func bindGrant(base int, baseDev uint64, s rootSource) error {
+	var st unix.Stat_t
+	if err := unix.Fstat(s.fd, &st); err != nil {
+		return err
+	}
+	dir := st.Mode&unix.S_IFMT == unix.S_IFDIR
+	parent, name, err := mountpoint(base, baseDev, s.Path, dir)
+	if errors.Is(err, errCrossesLink) {
+		parent, name, err = mountpoint(base, baseDev, s.real, dir)
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(parent) }()
+
+	target, err := unix.Openat(parent, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	// A recursive bind copies every mount below its source, and the root's
+	// own tmpfs is one below a grant that holds rootBase, /tmp itself.
+	flags := uintptr(unix.MS_BIND | unix.MS_REC)
+	if pathWithin(rootBase, s.real) {
+		flags = unix.MS_BIND
+	}
+	err = unix.Mount(fdPath(s.fd), fdPath(target), "", flags, "")
+	_ = unix.Close(target)
+	if err != nil {
+		return err
+	}
+	// Reopened: the descriptor from before the bind names what it covers.
+	root, err := unix.Openat(parent, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(root) }()
+	return restrictBind(root, s.rootGrant)
+}
+
+// mountpoint walks path under base one component at a time, never
+// following a symlink, and makes what is missing on the root's own
+// tmpfs: directories, and a final empty file or directory to match the
+// grant. It returns the final component's parent and name. Anything
+// missing inside an earlier grant is an error rather than made on the
+// host's filesystem.
+func mountpoint(base int, baseDev uint64, path string, dir bool) (int, string, error) {
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	cur, err := unix.Dup(base)
+	if err != nil {
+		return -1, "", err
+	}
+	unix.CloseOnExec(cur)
+	ok := false
+	defer func() {
+		if !ok {
+			_ = unix.Close(cur)
+		}
+	}()
+	onTmpfs := func(fd int) bool {
+		var st unix.Stat_t
+		return unix.Fstat(fd, &st) == nil && st.Dev == baseDev
+	}
+
+	for _, comp := range parts[:len(parts)-1] {
+		next, err := unix.Openat(cur, comp, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if errors.Is(err, unix.ENOENT) && onTmpfs(cur) {
+			if err = unix.Mkdirat(cur, comp, 0o755); err == nil {
+				next, err = unix.Openat(cur, comp, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+			}
+		}
+		if err != nil {
+			return -1, "", err
+		}
+		var st unix.Stat_t
+		if err := unix.Fstat(next, &st); err != nil {
+			_ = unix.Close(next)
+			return -1, "", err
+		}
+		_ = unix.Close(cur)
+		cur = next
+		switch st.Mode & unix.S_IFMT {
+		case unix.S_IFDIR:
+		case unix.S_IFLNK:
+			return -1, "", errCrossesLink
+		default:
+			return -1, "", unix.ENOTDIR
+		}
+	}
+
+	name := parts[len(parts)-1]
+	var st unix.Stat_t
+	err = unix.Fstatat(cur, name, &st, unix.AT_SYMLINK_NOFOLLOW)
+	switch {
+	case err == nil && st.Mode&unix.S_IFMT == unix.S_IFLNK:
+		return -1, "", errCrossesLink
+	case errors.Is(err, unix.ENOENT) && onTmpfs(cur):
+		if dir {
+			err = unix.Mkdirat(cur, name, 0o755)
+		} else {
+			err = unix.Mknodat(cur, name, unix.S_IFREG|0o644, 0)
+		}
+	}
+	if err != nil {
+		return -1, "", err
+	}
+	ok = true
+	return cur, name, nil
+}
+
+// restrictBind narrows a fresh bind to its grant, on every mount it
+// carries where the kernel can (5.12), else on its top mount.
+func restrictBind(root int, g rootGrant) error {
+	attr := uint64(unix.MOUNT_ATTR_NOSUID)
+	if !g.Write {
+		attr |= unix.MOUNT_ATTR_RDONLY
+	}
+	if !g.Exec {
+		attr |= unix.MOUNT_ATTR_NOEXEC
+	}
+	err := unix.MountSetattr(root, "", unix.AT_EMPTY_PATH|unix.AT_RECURSIVE, &unix.MountAttr{Attr_set: attr})
+	if !errors.Is(err, unix.ENOSYS) {
+		return err
+	}
+
+	// A remount must restate the flags the host locked on the source,
+	// or the kernel refuses it. Never nodev: /dev/null is a grant.
+	var sfs unix.Statfs_t
+	if err := unix.Fstatfs(root, &sfs); err != nil {
+		return err
+	}
+	flags := uintptr(unix.MS_BIND | unix.MS_REMOUNT | unix.MS_NOSUID)
+	for st, ms := range map[int64]uintptr{
+		unix.ST_RDONLY: unix.MS_RDONLY, unix.ST_NODEV: unix.MS_NODEV, unix.ST_NOEXEC: unix.MS_NOEXEC,
+		unix.ST_NOATIME: unix.MS_NOATIME, unix.ST_NODIRATIME: unix.MS_NODIRATIME, unix.ST_RELATIME: unix.MS_RELATIME,
+	} {
+		if sfs.Flags&st != 0 {
+			flags |= ms
+		}
+	}
+	if !g.Write {
+		flags |= unix.MS_RDONLY
+	}
+	if !g.Exec {
+		flags |= unix.MS_NOEXEC
+	}
+	return unix.Mount("", fdPath(root), "", flags, "")
+}
+
+// enterWorkingDir returns to the directory the helper started in, by
+// $PWD or its real path wd, whichever names it in the new root; else it
+// stays at /. Compared by inode, which a bind keeps.
+func enterWorkingDir(was unix.Stat_t, wd string, env []string) {
+	var tries []string
+	for _, kv := range env {
+		if pwd, ok := strings.CutPrefix(kv, "PWD="); ok {
+			tries = append(tries, pwd)
+		}
+	}
+	tries = append(tries, wd)
+	for _, dir := range tries {
+		var st unix.Stat_t
+		if strings.HasPrefix(dir, "/") && unix.Stat(dir, &st) == nil && st.Dev == was.Dev && st.Ino == was.Ino && unix.Chdir(dir) == nil {
+			return
+		}
+	}
+}
+
+// hostLink is a symlink the host has in a directory the root makes.
+type hostLink struct{ dir, name, target string }
+
+// linksIntoRoot lists the host's symlinks in each directory above a
+// grant that lead into the root. Grants are canonical paths, so without
+// these the names tools use would be missing: /lib on a merged-/usr
+// host, whose binaries all name their loader through it, or
+// /etc/resolv.conf where systemd-resolved owns it. A link leading
+// anywhere else is left out, so it says nothing about the host.
+func linksIntoRoot(grants []rootGrant) []hostLink {
+	dirs := map[string]bool{"/": true}
+	var within []string
+	for _, g := range grants {
+		for d := filepath.Dir(g.Path); d != "/"; d = filepath.Dir(d) {
+			dirs[d] = true
+		}
+		within = append(within, g.Path)
+		if real, err := filepath.EvalSymlinks(g.Path); err == nil && real != g.Path {
+			within = append(within, real)
+		}
+	}
+	inRoot := func(path string) bool {
+		for _, w := range within {
+			if pathWithin(path, w) || pathWithin(w, path) {
+				return true
+			}
+		}
+		return false
+	}
+	var out []hostLink
+	for dir := range dirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.Type()&fs.ModeSymlink == 0 {
+				continue
+			}
+			path := filepath.Join(dir, e.Name())
+			target, err := os.Readlink(path)
+			if err != nil {
+				continue
+			}
+			if real, err := filepath.EvalSymlinks(path); err == nil && inRoot(real) {
+				out = append(out, hostLink{dir, e.Name(), target})
+			}
+		}
+	}
+	return out
+}
+
+// placeLink recreates l in the root, where its directory is one the root
+// made and the name is still free. A directory inside a grant already
+// holds the host's own entries.
+func placeLink(base int, baseDev uint64, l hostLink) error {
+	dir, err := unix.Dup(base)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(dir) }()
+	for comp := range strings.SplitSeq(strings.TrimPrefix(l.dir, "/"), "/") {
+		if comp == "" {
+			continue
+		}
+		next, err := unix.Openat(dir, comp, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if err != nil {
+			return nil // not in the root: nothing above it was granted
+		}
+		_ = unix.Close(dir)
+		dir = next
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(dir, &st); err != nil || st.Dev != baseDev {
+		return err
+	}
+	if unix.Fstatat(dir, l.name, &st, unix.AT_SYMLINK_NOFOLLOW) == nil {
+		return nil
+	}
+	return unix.Symlinkat(l.target, dir, l.name)
+}
+
+func fdPath(fd int) string { return "/proc/self/fd/" + strconv.Itoa(fd) }

@@ -30,6 +30,7 @@ const (
 	MechNetNS          = "netns"
 	MechNetFilter      = "netfilter"
 	MechUserNS         = "user_namespaces"
+	MechPrivateRoot    = "private_root"
 	MechCgroups        = "cgroups"
 )
 
@@ -39,12 +40,13 @@ const LandlockScopesABI = 6
 
 // reportedMechanisms are the ones a report can confirm; user
 // namespaces are clone flags, so a failed one fails Start instead.
-var reportedMechanisms = []string{MechNoNewPrivs, MechLandlock, MechLandlockScopes, MechNetNS, MechNetFilter, MechSeccomp, MechCgroups}
+var reportedMechanisms = []string{MechNoNewPrivs, MechPrivateRoot, MechLandlock, MechLandlockScopes, MechNetNS, MechNetFilter, MechSeccomp, MechCgroups}
 
 // EnforcementReport records which confinement layers actually applied
 // to one subprocess, as opposed to which were requested.
 type EnforcementReport struct {
 	Sandboxed      bool   `json:"sandboxed"`
+	PrivateRoot    bool   `json:"private_root,omitempty"`
 	LandlockABI    int    `json:"landlock_abi"`
 	LandlockRules  int    `json:"landlock_rules"`
 	LandlockScoped bool   `json:"landlock_scoped,omitempty"` // signal and abstract-socket scopes; ABI 6 brings both
@@ -86,6 +88,8 @@ func (p *Policy) Requests(mech string) bool {
 		return n.NetworkFilter
 	case MechUserNS:
 		return n.Namespaces.User
+	case MechPrivateRoot:
+		return len(rootGrants(&n)) > 0
 	case MechCgroups:
 		return n.CPUQuota > 0 || n.MemoryLimitMB > 0
 	}
@@ -100,6 +104,8 @@ func (r EnforcementReport) applied(mech string) bool {
 		return r.SeccompRules > 0
 	case MechNoNewPrivs:
 		return r.NoNewPrivs
+	case MechPrivateRoot:
+		return r.PrivateRoot
 	case MechLandlockScopes:
 		return r.LandlockScoped
 	case MechNetNS:
@@ -144,6 +150,9 @@ func (r EnforcementReport) String() string {
 	}
 	if r.NoNewPrivs {
 		add(MechNoNewPrivs)
+	}
+	if r.PrivateRoot {
+		add(MechPrivateRoot)
 	}
 	if r.LandlockABI > 0 || r.LandlockScoped {
 		add(MechLandlock)
