@@ -2,9 +2,15 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"net/http"
+	"strings"
 	"testing"
+
+	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
 // discardLogger keeps the refusal paths quiet: they log deliberately
@@ -181,3 +187,110 @@ func TestSlackSessionGrantUsesThePromptsConversation(t *testing.T) {
 }
 
 func (f *fakePrompts) ExpireTurn(string, string, string) error { return nil }
+
+func TestSlackConfirmationPayloadPreservesLiteralReason(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{
+		`add stdio MCP server "files" with command "mcp-files", args ["--root" "/data"] and env keys ["TOKEN"]`,
+		"args [\"*bold* _italic_ ~strike~ `code` <https://example.test|label> <@U123> <!channel> &amp; :smile:\"]",
+		"",
+	} {
+		for _, mode := range []string{"post", "update", "update-fallback"} {
+			t.Run(mode+"/"+reason, func(t *testing.T) {
+				var sent []slackCall
+				client := &http.Client{Transport: telegramAttachmentTransport(func(req *http.Request) (*http.Response, error) {
+					var body map[string]any
+					if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+						t.Fatal(err)
+					}
+					sent = append(sent, slackCall{Method: strings.TrimPrefix(req.URL.Path, "/"), Body: body})
+					if mode == "update-fallback" && req.URL.Path == "/chat.update" {
+						return nil, errors.New("update unavailable")
+					}
+					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header),
+						Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+				})}
+				h := &SlackHandler{
+					cfg: SlackConfig{Prompts: NewPromptRegistry()}, log: discardLogger(),
+					api: newSlackAPI("token", "https://slack.test", client),
+				}
+				r := &slackResponder{h: h, channel: "C1", thread: "1.1"}
+				if mode != "post" {
+					r.ts = "1.2"
+				}
+				h.sendConfirmationBlocks(t.Context(), r, turn.Request{TurnID: "t1"},
+					&turn.Response{ConfirmationReason: reason},
+					SessionRef{Channel: ChannelSlack, ChannelID: "C1/1.1", UserID: "alice"})
+				method := "chat.postMessage"
+				if mode == "update" {
+					method = "chat.update"
+				}
+				var calls []slackCall
+				for _, call := range sent {
+					if call.Method == method {
+						calls = append(calls, call)
+					}
+				}
+				if len(calls) != 1 {
+					t.Fatalf("%s calls = %d, want 1", method, len(calls))
+				}
+				body := calls[0].Body
+				wantFallback := "Confirmation required: " + reason
+				wantFallback = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(wantFallback)
+				if body["text"] != wantFallback || body["mrkdwn"] != false || body["parse"] != "none" {
+					t.Fatalf("formatted fallback: %+v", body)
+				}
+				blocks := body["blocks"].([]any)
+				text := blocks[0].(map[string]any)["text"].(map[string]any)
+				if text["type"] != "plain_text" || text["emoji"] != false || text["text"] != "Confirmation required\n"+reason {
+					t.Fatalf("formatted reason: %+v", text)
+				}
+				elements := blocks[1].(map[string]any)["elements"].([]any)
+				if len(elements) != 2 {
+					t.Fatalf("buttons = %d, want approve once and deny", len(elements))
+				}
+				approve := elements[0].(map[string]any)["action_id"].(string)
+				p, err := h.cfg.Prompts.Get(strings.TrimPrefix(approve, "prompt:approve:"))
+				if err != nil || p.Reason != reason || p.RaisedFor != "alice" {
+					t.Fatalf("registered prompt = %+v, error = %v", p, err)
+				}
+			})
+		}
+	}
+}
+
+type failingCreatePrompts struct{ Prompts }
+
+func (failingCreatePrompts) Create(NewPrompt) (*Prompt, error) { return nil, errors.New("store down") }
+
+func TestSlackUnregisteredConfirmationIsLiteral(t *testing.T) {
+	t.Parallel()
+	reason := "args [\"*bold* <!channel> <https://example.test|label>\"]"
+	var sent []map[string]any
+	client := &http.Client{Transport: telegramAttachmentTransport(func(req *http.Request) (*http.Response, error) {
+		var body map[string]any
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		sent = append(sent, body)
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header),
+			Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})}
+	h := &SlackHandler{
+		cfg: SlackConfig{Prompts: failingCreatePrompts{NewPromptRegistry()}}, log: discardLogger(),
+		api: newSlackAPI("token", "https://slack.test", client),
+	}
+	r := &slackResponder{h: h, channel: "C1", thread: "1.1"}
+	h.sendConfirmationBlocks(t.Context(), r, turn.Request{TurnID: "t1"},
+		&turn.Response{ConfirmationReason: reason}, SessionRef{Channel: ChannelSlack, ChannelID: "C1/1.1", UserID: "alice"})
+	if len(sent) != 1 {
+		t.Fatalf("calls = %d, want 1", len(sent))
+	}
+	if sent[0]["mrkdwn"] != false || strings.Contains(sent[0]["text"].(string), "<!channel>") {
+		t.Fatalf("fallback is formatted: %+v", sent[0])
+	}
+	text := sent[0]["blocks"].([]any)[0].(map[string]any)["text"].(map[string]any)
+	if text["type"] != "plain_text" || text["text"] != "Confirmation required\n"+reason {
+		t.Fatalf("reason is not literal: %+v", text)
+	}
+}

@@ -442,8 +442,13 @@ action `mcp:add-remote`, resource `<name> <url>`, not grantable, so an
 answer covers that one addition and no session or `always` grant can
 stand in for it. It names `host:port`, exactly what is dialled. The
 loader repeats the name, allow_remote and host checks in `AddServer`, so
-the rule holds without the gate. A stdio `mcp_add` is not confirmed; it
-predates R32 and stays under ordinary tool policy.
+the rule holds without the gate. A stdio `mcp_add` also pauses at the
+operation gate for one-operation approval: action `mcp:add-stdio`, resource
+`<name> <sha256>` of the parsed specification, not grantable. The prompt
+shows the name, literal command and arguments, and sorted environment
+keys without their values. The digest includes the environment values;
+any specification change requires fresh approval. Session and permanent
+grants cannot replace this confirmation. Ordinary tool policy still applies.
 
 An addition's role is not in config, so `mcpRuntime` (internal/node)
 pins `mcp/<name>` to the approved host before the dial, after checking

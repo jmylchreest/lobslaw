@@ -872,8 +872,13 @@ tool does not mention one. A remote addition:
   dial, and that answer covers that one addition,
 - may not reuse a name declared here, even one that failed to start.
 
-It is node-local and lasts until restart, like every `mcp_add`. A stdio
-`mcp_add` is not confirmed; it is governed by policy as before.
+Every `mcp_add` is node-local and lasts until restart. A stdio addition
+also pauses for confirmation, showing the server name, literal command
+and arguments, and environment variable names without their values.
+Approval covers one addition with that exact specification, including
+environment values; changing it requires fresh approval. Session and
+permanent grants cannot replace this confirmation. Ordinary tool policy
+still applies.
 
 ## `[sandbox]`
 

@@ -124,3 +124,33 @@ func TestStdioMCPAddConfirmationReachesUserAndResumes(t *testing.T) {
 		t.Fatalf("approved addition did not proceed: additions=%d, confirmation=%v", reg.additions, resumed.NeedsConfirmation)
 	}
 }
+
+func TestStdioMCPAddRefusesIncompleteAndLegacyApprovals(t *testing.T) {
+	t.Parallel()
+	gate := MCPAddGate(&stdioMCPRegistry{})
+	args := map[string]string{"name": "files", "command": "mcp-files"}
+	err := gate(t.Context(), nil, args)
+	confirmation, ok := errors.AsType[*compute.ConfirmationRequest](err)
+	if !ok {
+		t.Fatalf("expected confirmation, got %v", err)
+	}
+	for _, approval := range []struct{ action, resource string }{
+		{"", ""},
+		{MCPStdioAddAction, ""},
+		{"", confirmation.Resource},
+		{MCPStdioAddAction, "files"},
+		{MCPRemoteAddAction, confirmation.Resource},
+	} {
+		ctx := compute.WithTurnApproval(t.Context(), approval.action, approval.resource)
+		if err := gate(ctx, nil, args); !errors.Is(err, compute.ErrRequireConfirm) {
+			t.Errorf("incomplete approval %+v accepted: %v", approval, err)
+		}
+	}
+	ctx := compute.WithTurnApproval(t.Context(), confirmation.Action, confirmation.Resource)
+	if err := gate(ctx, nil, args); err != nil {
+		t.Fatalf("exact approval with empty optional fields refused: %v", err)
+	}
+	if err := gate(ctx, nil, args); !errors.Is(err, compute.ErrRequireConfirm) {
+		t.Fatalf("one-operation approval reused: %v", err)
+	}
+}

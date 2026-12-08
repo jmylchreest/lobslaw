@@ -46,7 +46,7 @@ func (h *SlackHandler) sendConfirmationBlocks(ctx context.Context, r *slackRespo
 	})
 	if err != nil {
 		h.log.Error("slack: prompt registration failed", "err", err)
-		r.writeFinal(ctx, "Confirmation required: "+resp.ConfirmationReason, nil)
+		r.writeFinal(ctx, "Confirmation required: "+resp.ConfirmationReason, []any{slackPlainSection("Confirmation required\n" + resp.ConfirmationReason)})
 		return
 	}
 
@@ -90,13 +90,7 @@ func (h *SlackHandler) sendConfirmationBlocks(ctx context.Context, r *slackRespo
 	buttons = append(buttons, button("Deny", "prompt:deny:"+p.ID, "danger"))
 
 	blocks := []any{
-		map[string]any{
-			"type": "section",
-			"text": map[string]any{
-				"type": "mrkdwn",
-				"text": "*Confirmation required*\n" + resp.ConfirmationReason,
-			},
-		},
+		slackPlainSection("Confirmation required\n" + resp.ConfirmationReason),
 		map[string]any{"type": "actions", "elements": buttons},
 	}
 
@@ -471,4 +465,9 @@ func (h *SlackHandler) resumeAfterApproval(ctx context.Context, p *Prompt, threa
 	// produces its file, so this is the delivery point that matters
 	// for anything gated behind an approval.
 	h.SendAttachments(ctx, channel, thread, resp.Attachments, h.cfg.ArtifactOpener)
+}
+
+// slackPlainSection shows text literally, so a confirmation reads exactly as it was raised.
+func slackPlainSection(text string) map[string]any {
+	return map[string]any{"type": "section", "text": map[string]any{"type": "plain_text", "text": text, "emoji": false}}
 }
