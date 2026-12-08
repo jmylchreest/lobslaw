@@ -230,12 +230,12 @@ func (inst Install) execDirs() []string {
 
 // Protect registers with the sandbox what no tool may be granted while
 // the channel runs: dataDir, which holds the keys, in any way; and, for
-// writing, everything signal-cli executes from (its install root, its
-// Java, the system's executables and libraries) and wherever a link in
-// its install root or its Java leads. A tool able to write any of them
-// could put its own code in signal-cli's place, inside the sandbox that
-// holds the keys and reaches Signal. Pass it as SpawnConfig.Protection,
-// and release it once the channel stops.
+// writing, everything signal-cli executes from (its executable, install
+// root, Java, the system's executables and libraries) and wherever a
+// link in its library directory or its Java leads. A tool able to write
+// any of them could put its own code in signal-cli's place, inside the
+// sandbox that holds the keys and reaches Signal. Pass it as
+// SpawnConfig.Protection, and release it once the channel stops.
 func Protect(inst Install, dataDir string) (*sandbox.Protection, error) {
 	policy, err := spawnPolicy(inst, dataDir, nil)
 	if err != nil {
@@ -252,9 +252,6 @@ func Protect(inst Install, dataDir string) (*sandbox.Protection, error) {
 		if m.Exec {
 			add(m.Path)
 		}
-	}
-	if err := readable(inst.Command); err != nil {
-		return nil, err
 	}
 	for _, dir := range inst.runtimeDirs() {
 		targets, err := linkTargets(dir)
@@ -288,8 +285,8 @@ func isDir(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// readable fails for a path signal-cli needs and lobslaw's user cannot
-// read: it would fail at start, and nothing under it could be checked.
+// readable fails for a tree signal-cli loads from that lobslaw's user
+// cannot list: no link in it could be checked.
 func readable(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
@@ -300,9 +297,10 @@ func readable(path string) error {
 
 // linkTargets is where each symlink under dir leads, outside dir: a JDK
 // links its configuration out to /etc, for one. dir itself must be
-// readable. A directory below it that lobslaw's user cannot read is
-// skipped: it is another package's, in a shared library directory, and
-// signal-cli, running as the same user, cannot read through it either.
+// readable. A directory below it that lobslaw's user cannot search is
+// skipped: signal-cli, running as the same user, can reach nothing under
+// it, by name or otherwise. One it can search but not list is refused:
+// signal-cli could still open what is in it by name, links included.
 func linkTargets(dir string) ([]string, error) {
 	if err := readable(dir); err != nil {
 		return nil, err
@@ -311,7 +309,10 @@ func linkTargets(dir string) ([]string, error) {
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if path != dir && errors.Is(err, fs.ErrPermission) {
-				return fs.SkipDir
+				if !searchable(path) {
+					return fs.SkipDir
+				}
+				return fmt.Errorf("%s can be searched but not listed, so links signal-cli may follow in it cannot be checked; make it readable, or not searchable, by this user: %w", path, err)
 			}
 			return err
 		}

@@ -414,3 +414,103 @@ func TestProtectIgnoresUnrelatedUnreadableDirsInASharedPrefix(t *testing.T) {
 		t.Fatal("registered with signal-cli's own libraries unreadable")
 	}
 }
+
+// A native build runs from a launcher its user may only execute: Protect
+// resolves and registers it without reading it.
+func TestProtectAcceptsAnExecuteOnlyNativeLauncher(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file, so nothing here is execute-only")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The test binary, as a native executable that runs and exits.
+	self, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := filepath.Join(root, "opt", "signal-cli", "bin", "signal-cli")
+	if err := os.MkdirAll(filepath.Dir(command), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(command, self, 0o100); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(command, "-test.run=^$").CombinedOutput(); err != nil {
+		t.Fatalf("the execute-only launcher does not run: %v\n%s", err, out)
+	}
+	t.Setenv("JAVA_HOME", "")
+	t.Setenv("PATH", "/nonexistent")
+	dataDir, err := PrepareDataDir(filepath.Join(root, "signal"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := ResolveInstall(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	protection, err := Protect(inst, dataDir)
+	if err != nil {
+		t.Fatalf("an execute-only launcher stopped registration: %v", err)
+	}
+	defer protection.Release()
+	grant := &sandbox.Policy{Mounts: []sandbox.PolicyMount{{Path: command, Read: true, Write: true}}}
+	if err := sandbox.CheckProtected(grant); !errors.Is(err, sandbox.ErrProtected) {
+		t.Fatalf("a write grant to the launcher: %v, want it refused", err)
+	}
+}
+
+// A directory in signal-cli's libraries that its user may search but not
+// list can still hold what signal-cli loads, by name, so its links cannot
+// be checked: Protect refuses. One its user cannot search at all is
+// unreachable, by signal-cli too, and is skipped.
+func TestProtectRefusesALibraryDirItCanSearchButNotList(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root lists every directory, so nothing here is unlistable")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	install := filepath.Join(root, "opt", "signal-cli")
+	command := filepath.Join(install, "bin", "signal-cli")
+	writeExecutable(t, command)
+	private := filepath.Join(install, "lib", "private")
+	outside := filepath.Join(root, "outside", "extra.jar")
+	writeExecutable(t, outside)
+	if err := os.MkdirAll(private, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(private, "extra.jar")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(private, 0o755) })
+	t.Setenv("JAVA_HOME", "")
+	t.Setenv("PATH", "/nonexistent")
+	dataDir, err := PrepareDataDir(filepath.Join(root, "signal"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := ResolveInstall(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	protect := func(mode os.FileMode) error {
+		t.Helper()
+		if err := os.Chmod(private, mode); err != nil {
+			t.Fatal(err)
+		}
+		p, err := Protect(inst, dataDir)
+		if err == nil {
+			p.Release()
+		}
+		return err
+	}
+	if err := protect(0o100); err == nil || !strings.Contains(err.Error(), private) {
+		t.Fatalf("search-only %s: Protect = %v, want it refused, naming the directory", private, err)
+	}
+	if err := protect(0); err != nil {
+		t.Fatalf("unsearchable %s: Protect = %v, want it skipped", private, err)
+	}
+}
