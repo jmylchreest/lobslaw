@@ -33,9 +33,11 @@ const signalLeaseTTL = 30 * time.Second
 // tolerates: each node judges the lease's expiry by its own clock.
 const signalClockSkew = 5 * time.Second
 
-// signalLeasePrefix keeps the channel's lease apart from conversation
-// leases in the same bucket, whose keys never start with it.
-const signalLeasePrefix = "singleton/signal/"
+// signalLeaseName is the channel's lease, kept apart from conversation
+// leases in the same bucket, whose keys hold a colon. One Signal channel
+// is supported, so the name is fixed: it never carries the bot's number
+// into logs or the replicated lease table.
+const signalLeaseName = "singleton/signal"
 
 // signalChannel is the supervised signal-cli behind a signal channel.
 type signalChannel struct {
@@ -93,15 +95,14 @@ func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChanne
 	if err != nil {
 		return nil, err
 	}
-	name := signalLeasePrefix + ch.Account
-	sc := &signalChannel{sup: sup, name: name, unprotect: unprotect}
+	sc := &signalChannel{sup: sup, name: signalLeaseName, unprotect: unprotect}
 	if n.raft == nil || n.store == nil {
 		// One node, no cluster: nothing to coordinate with.
 		sc.gate = ownedGate{}
 		sc.run = func(context.Context) {}
 		return sc, nil
 	}
-	lg := singleton.NewLeaseGate(name, signalLessor{memory.NewLeaseService(n.raft, n.store, memory.LeaseConfig{
+	lg := singleton.NewLeaseGate(signalLeaseName, signalLessor{memory.NewLeaseService(n.raft, n.store, memory.LeaseConfig{
 		NodeID: n.cfg.NodeID,
 		TTL:    signalLeaseTTL,
 		Logger: n.log,

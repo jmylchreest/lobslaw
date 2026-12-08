@@ -325,7 +325,7 @@ func TestLosingTheLeaseStopsTheChild(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const ttl = 30 * time.Second
 		lessor := &testLessor{}
-		gate := singleton.NewLeaseGate("singleton/signal/"+testAccount, lessor, ttl, discard)
+		gate := singleton.NewLeaseGate("singleton/signal", lessor, ttl, discard)
 		sp := &fakeSpawner{next: func() *fakeCLI { return newFakeCLI(answerVersion) }}
 		s := newTestSupervisor(t, sp, 0)
 
@@ -333,7 +333,7 @@ func TestLosingTheLeaseStopsTheChild(t *testing.T) {
 		defer cancel()
 		go gate.Run(ctx)
 		runDone := make(chan error, 1)
-		go func() { runDone <- singleton.Run(ctx, gate, "singleton/signal/"+testAccount, discard, s.Run) }()
+		go func() { runDone <- singleton.Run(ctx, gate, "singleton/signal", discard, s.Run) }()
 		synctest.Wait()
 		if sp.count() != 1 || !s.Healthy() {
 			t.Fatalf("starts=%d healthy=%v with the lease held", sp.count(), s.Healthy())

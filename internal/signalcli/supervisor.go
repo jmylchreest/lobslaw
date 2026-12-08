@@ -89,6 +89,8 @@ func NewSupervisor(cfg SupervisorConfig) (*Supervisor, error) {
 // Args is signal-cli's command line for the account: JSON-RPC on stdin
 // and stdout, and no receiving until a subscribeReceive asks for it, so
 // messages wait on Signal's server while nothing here can handle them.
+// The account stays in argv, readable in /proc by local users: -a is the
+// only way to run one account's JSON-RPC, and the number is not secret.
 func (s *Supervisor) Args() []string {
 	return []string{"-d", s.cfg.DataDir, "-a", s.cfg.Account, "jsonRpc", "--receive-mode=manual"}
 }
@@ -250,13 +252,17 @@ func (s *Supervisor) setHealthy(h bool) {
 	}
 }
 
-// logStderr logs signal-cli's diagnostics, one capped line at a time.
+// logStderr logs signal-cli's diagnostics, one capped line at a time,
+// at most stderrLinesPerMinute a minute, with phone numbers masked.
 func logStderr(r io.Reader, log *slog.Logger) {
 	br := bufio.NewReaderSize(r, maxStderrLine)
+	limit := logLimit{limit: stderrLinesPerMinute, window: time.Minute}
 	for {
 		line, err := br.ReadSlice('\n')
 		if len(line) > 0 {
-			log.Info("signal-cli", "stderr", string(trimNewline(line)))
+			if ok, dropped := limit.allow(); ok {
+				log.Info("signal-cli", "stderr", redactNumbers(trimNewline(line)), "suppressed", dropped)
+			}
 		}
 		if errors.Is(err, bufio.ErrBufferFull) {
 			continue

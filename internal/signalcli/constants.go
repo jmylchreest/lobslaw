@@ -41,4 +41,7 @@ const (
 
 	// maxStderrLine caps one logged line of signal-cli's stderr.
 	maxStderrLine = 4096
+
+	// stderrLinesPerMinute caps how much of signal-cli's stderr is logged.
+	stderrLinesPerMinute = 30
 )

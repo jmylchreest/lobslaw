@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // The methods a client may send. A client is built with one set and can
@@ -94,6 +95,8 @@ type Client struct {
 	quitOnce sync.Once
 
 	oversized, malformed, unmatched, unexpected atomic.Uint64
+	// oversizedLog keeps a stream of oversized frames to one warning a minute.
+	oversizedLog logLimit
 }
 
 type reply struct {
@@ -119,6 +122,8 @@ func newClient(r io.Reader, w io.Writer, methods methodSet, account string, log 
 		events:  make(chan Envelope, eventBuffer),
 		done:    make(chan struct{}),
 		quit:    make(chan struct{}),
+
+		oversizedLog: logLimit{limit: 1, window: time.Minute},
 	}
 	go c.readLoop(r)
 	go c.writeLoop(w)
@@ -281,7 +286,9 @@ func (c *Client) readLoop(r io.Reader) {
 		line, err = br.ReadSlice('\n')
 		if errors.Is(err, bufio.ErrBufferFull) {
 			c.oversized.Add(1)
-			c.log.Warn("signal-cli: dropped an oversized frame", "limit_bytes", MaxFrameBytes)
+			if ok, dropped := c.oversizedLog.allow(); ok {
+				c.log.Warn("signal-cli: dropped an oversized frame", "limit_bytes", MaxFrameBytes, "suppressed", dropped)
+			}
 			if err = skipLine(br); err != nil {
 				break
 			}
