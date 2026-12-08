@@ -29,9 +29,8 @@ func PrepareDataDir(dir string, forbidden []string) (string, error) {
 	}
 	// JAVA_TOOL_OPTIONS carries it, split on whitespace with no quoting
 	// lobslaw can rely on, so one such character could add a JVM option.
-	if i := strings.IndexFunc(dir, unsafePathRune); i >= 0 {
-		r, _ := utf8.DecodeRuneInString(dir[i:])
-		return "", fmt.Errorf("signal data directory %q contains %q; use a path without whitespace, quotes or control characters", dir, r)
+	if err := checkPathRunes(dir); err != nil {
+		return "", err
 	}
 	dir = filepath.Clean(dir)
 	if err := os.MkdirAll(dir, dataDirMode); err != nil {
@@ -56,6 +55,10 @@ func PrepareDataDir(dir string, forbidden []string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return "", fmt.Errorf("signal data directory: %w", err)
+	}
+	// A link above it can lead somewhere the configured path did not say.
+	if err := checkPathRunes(resolved); err != nil {
+		return "", err
 	}
 	for parent := filepath.Dir(resolved); ; parent = filepath.Dir(parent) {
 		if err := checkAncestor(dir, parent); err != nil {
@@ -88,6 +91,14 @@ func CheckGrants(dataDir string, grants []string) error {
 		if within(dataDir, g) || within(g, dataDir) {
 			return fmt.Errorf("signal data directory %q overlaps %q, which tools can reach; move it outside every tool grant, storage mount, the incoming directory and temporary directories", dataDir, grant)
 		}
+	}
+	return nil
+}
+
+func checkPathRunes(dir string) error {
+	if i := strings.IndexFunc(dir, unsafePathRune); i >= 0 {
+		r, _ := utf8.DecodeRuneInString(dir[i:])
+		return fmt.Errorf("signal data directory %q contains %q; use a path without whitespace, quotes or control characters", dir, r)
 	}
 	return nil
 }

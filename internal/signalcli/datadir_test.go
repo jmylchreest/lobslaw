@@ -133,3 +133,24 @@ func TestPrepareDataDirChecksEveryDirectoryAboveIt(t *testing.T) {
 		t.Fatalf("refused a data directory under a sticky directory: %v", err)
 	}
 }
+
+// The resolved path is what reaches JAVA_TOOL_OPTIONS, so a link above
+// the data directory leading to a path with a space is refused too.
+func TestPrepareDataDirChecksTheResolvedPathsCharacters(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	spaced := filepath.Join(root, "a -javaagent:x")
+	if err := os.Mkdir(spaced, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(spaced, link); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := PrepareDataDir(filepath.Join(link, "signal"), nil); err == nil {
+		t.Fatalf("accepted %q, which would split JAVA_TOOL_OPTIONS", got)
+	}
+}
