@@ -27,6 +27,9 @@ const jvmTmpDir = "tmp"
 // bundle (it pins Signal's own) and no resolver (the proxy resolves).
 var signalPresets = []string{"system-libs", "devices"}
 
+// signalRequire are the mechanisms signal-cli must get or not start.
+var signalRequire = []string{sandbox.MechLandlock, sandbox.MechUserNS, sandbox.MechNetNS, sandbox.MechNetFilter}
+
 // SpawnConfig is how signal-cli is started.
 type SpawnConfig struct {
 	// Command is signal-cli, a path or a name looked up on PATH; empty
@@ -44,7 +47,7 @@ type SpawnConfig struct {
 // ExecSpawner starts signal-cli confined: its own user, PID, IPC, UTS
 // and network namespaces, Landlock with the data directory as its only
 // writable path, and egress only through the relay to Role's hosts.
-// Where the platform has no sandbox it starts unconfined, said once.
+// Where any of that cannot apply, signal-cli does not start.
 func ExecSpawner(cfg SpawnConfig) (Spawner, error) {
 	if cfg.Command == "" {
 		cfg.Command = DefaultCommand
@@ -62,7 +65,6 @@ func ExecSpawner(cfg SpawnConfig) (Spawner, error) {
 	if cfg.Apply == nil {
 		cfg.Apply = sandbox.Apply
 	}
-	var warned sandbox.OnceWarner
 	return func(_ context.Context, args []string) (*Child, error) {
 		// The JVM's temporary directory; a missing path gets no Landlock rule.
 		if err := os.MkdirAll(filepath.Join(cfg.DataDir, jvmTmpDir), dataDirMode); err != nil {
@@ -76,17 +78,13 @@ func ExecSpawner(cfg SpawnConfig) (Spawner, error) {
 		}
 		cmd := exec.Command(path, args...)
 		cmd.Env = spawnEnv(cfg.DataDir)
-		conf, err := cfg.Apply(cmd, policy)
-		switch {
-		case errors.Is(err, sandbox.ErrUnsupportedPlatform):
-			warned.Warn(cfg.Log, "unconfined", "signal-cli starts unconfined with direct network access; this platform has no sandbox")
-			conf = nil
-		case err != nil:
-			return nil, fmt.Errorf("sandbox: %w", err)
-		case cfg.ProxyURL == "":
+		if cfg.ProxyURL == "" {
 			return nil, errors.New("signal-cli runs in its own network namespace and reaches Signal only through the egress socket; set security.egress_uds_path")
-		default:
-			cmd.Env = append(cmd.Env, egress.SubprocessProxyEnv(jvmProxyURL(cfg.ProxyURL))...)
+		}
+		cmd.Env = append(cmd.Env, egress.SubprocessProxyEnv(jvmProxyURL(cfg.ProxyURL))...)
+		conf, err := cfg.Apply(cmd, policy)
+		if err != nil {
+			return nil, fmt.Errorf("sandbox: %w", err)
 		}
 		return startChild(cmd, conf, cfg.Log)
 	}, nil
@@ -120,9 +118,7 @@ func startChild(cmd *exec.Cmd, conf *sandbox.Confinement, log *slog.Logger) (*Ch
 		}
 		return nil, fmt.Errorf("sandbox: %w", err)
 	}
-	if conf != nil {
-		sandbox.WarnDegraded(log, egress.SignalRole, rep)
-	}
+	sandbox.WarnDegraded(log, egress.SignalRole, rep)
 	return &Child{
 		Stdin:  stdin,
 		Stdout: stdout,
@@ -140,6 +136,9 @@ func spawnPolicy(command, dataDir string) (*sandbox.Policy, error) {
 	base := sandbox.SubprocessPolicy{ExecDirs: execDirs(command), Isolated: true}.Build()
 	base.Mounts = slices.DeleteFunc(base.Mounts, func(m sandbox.PolicyMount) bool { return m.Path == "/tmp" })
 	base.Mounts = append(base.Mounts, sandbox.PolicyMount{Path: dataDir, Read: true, Write: true})
+	// Refused, not degraded, if any of these cannot apply: they are what
+	// keeps the keys and the control channel to signal-cli alone.
+	base.Require = signalRequire
 	p, err := base.WithPresets(signalPresets...)
 	if err != nil {
 		return nil, err

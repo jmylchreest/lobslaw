@@ -863,6 +863,10 @@ Run it on the node that will hold the data directory, with the channel not
 running there: two signal-cli processes on one data directory wait on each
 other's locks.
 
+It refuses to run wherever the node would refuse the channel: off Linux,
+without Landlock or user and network namespaces, or where `shell_command`
+would run without Landlock.
+
 ## `lobslaw sandbox-exec`
 
 Hidden subcommand — invoked only by the sandbox reexec helper, never by the operator directly. Reads `LOBSLAW_SANDBOX_POLICY` env, installs NoNewPrivs + Landlock + seccomp, then `execve`s the target. See [Sandbox](/security/sandbox).

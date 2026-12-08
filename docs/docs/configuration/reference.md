@@ -690,14 +690,19 @@ type      = "rest"
 [[gateway.channels]]
 # signal-cli, linked to the bot number with `lobslaw signal link`. The
 # node runs it as a child over stdin and stdout, confined, reaching only
-# Signal's hosts, and on one node of a cluster at a time. On Linux it
-# needs [security] egress_uds_path.
+# Signal's hosts, and on one node of a cluster at a time. It needs Linux
+# with Landlock and user and network namespaces, [security]
+# egress_uds_path, and Landlock on shell_command (a local storage mount
+# or a policy.d policy for it). Anywhere else the channel does not start:
+# an unconfined tool could read its keys or write to its input.
 type    = "signal"
 account = "+447700900123"      # the number `lobslaw signal link` printed
 # signal-cli on PATH when empty.
 signal_cli = "/opt/signal-cli/bin/signal-cli"
 # Holds the linked device's identity keys. Empty → <data_dir>/signal.
-# Must be 0700 and outside every storage mount, incoming_dir and /tmp.
+# Must be 0700 and outside every storage mount, incoming_dir and /tmp,
+# with no whitespace or quotes in the path, and under directories only
+# root or the node's user can write.
 signal_data_dir = "/var/lib/lobslaw/signal"
 # Cap on the wait between signal-cli restarts; zero → 5m.
 restart_max_backoff = "5m"

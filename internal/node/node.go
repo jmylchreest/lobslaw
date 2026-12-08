@@ -931,6 +931,9 @@ func (n *Node) Shutdown(ctx context.Context) error {
 	if n.unprotectRaftPaths != nil {
 		defer n.unprotectRaftPaths()
 	}
+	if n.signal != nil {
+		defer n.signal.unprotect()
+	}
 
 	// Drained first, before the gRPC stop. A shutdown that discards the
 	// buffer loses precisely the spans from the turn that was in flight
@@ -1101,6 +1104,9 @@ func (n *Node) closePartial() {
 	}
 	if n.unprotectRaftPaths != nil {
 		defer n.unprotectRaftPaths()
+	}
+	if n.signal != nil {
+		defer n.signal.unprotect()
 	}
 	n.stopBackground(context.Background())
 	n.stopTracing()

@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/sandbox"
 	"github.com/jmylchreest/lobslaw/internal/signalcli"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
@@ -41,21 +43,29 @@ type signalChannel struct {
 	gate singleton.Gate
 	run  func(context.Context)
 	name string
+	// unprotect takes the data directory off the hardline floor.
+	unprotect func()
 }
 
 // buildSignalChannel prepares signal-cli's supervision for ch. Nothing
 // subscribes to received messages yet, so the child runs with receiving
 // off and every message waits on Signal's server.
 func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChannel, error) {
+	probe := sandbox.Probe()
+	if err := n.applySandboxRequire(probe); err != nil {
+		return nil, err
+	}
+	// The host half of the check fails boot; the tool half needs the
+	// tools wired, so it runs before every start of signal-cli.
+	if err := signalToolsConfined(probe, false); err != nil {
+		return nil, err
+	}
 	dataDir, err := signalDataDir(ch.SignalDataDir, n.cfg.DataDir)
 	if err != nil {
 		return nil, err
 	}
 	forbidden := toolReachablePaths(n.incomingDir(), n.cfg.Storage.Mounts, n.cfg.DataDir)
 	if dataDir, err = signalcli.PrepareDataDir(dataDir, forbidden); err != nil {
-		return nil, err
-	}
-	if err := n.applySandboxRequire(sandbox.Probe()); err != nil {
 		return nil, err
 	}
 	spawn, err := signalcli.ExecSpawner(signalcli.SpawnConfig{
@@ -71,6 +81,7 @@ func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChanne
 		DataDir:           dataDir,
 		Account:           ch.Account,
 		Forbidden:         forbidden,
+		Preflight:         n.signalPreflight,
 		Spawn:             spawn,
 		MaxRestartBackoff: ch.RestartMaxBackoff,
 		Log:               n.log.With("channel", "signal"),
@@ -78,8 +89,12 @@ func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChanne
 	if err != nil {
 		return nil, err
 	}
+	unprotect, err := policy.ProtectDir("signal-keys", "this is signal-cli's data directory, which holds the Signal channel's identity keys", dataDir)
+	if err != nil {
+		return nil, err
+	}
 	name := signalLeasePrefix + ch.Account
-	sc := &signalChannel{sup: sup, name: name}
+	sc := &signalChannel{sup: sup, name: name, unprotect: unprotect}
 	if n.raft == nil || n.store == nil {
 		// One node, no cluster: nothing to coordinate with.
 		sc.gate = ownedGate{}
@@ -115,6 +130,74 @@ func (n *Node) startSignal(ctx context.Context) {
 			n.log.Error("signal channel stopped", "err", err)
 		}
 	}()
+}
+
+// signalPreflight runs before every start of signal-cli.
+func (n *Node) signalPreflight() error {
+	return signalToolsConfined(sandbox.Probe(), n.shellUnconfined())
+}
+
+// shellUnconfined reports whether this node's shell_command, if it has
+// one, would run with no Landlock at all.
+func (n *Node) shellUnconfined() bool {
+	if n.toolRegistry == nil {
+		return false
+	}
+	if _, ok := n.toolRegistry.Get("shell_command"); !ok {
+		return false
+	}
+	return tools.ShellUnconfined(n.toolRegistry.PolicyFor("shell_command"))
+}
+
+// SignalLinkPreflight is the node's confinement check for `lobslaw signal
+// link`, judged from config: the host, and whether shell_command would
+// run without Landlock on a node booted from cfg with policyDirs.
+func SignalLinkPreflight(cfg *config.Config, policyDirs []string) error {
+	return signalToolsConfined(sandbox.Probe(), shellUnconfinedByConfig(cfg, policyDirs))
+}
+
+// shellUnconfinedByConfig mirrors shellUnconfined without a running
+// node: a local storage mount or a policy.d policy for shell_command
+// gives it Landlock. A policy.d that fails to load counts as none.
+func shellUnconfinedByConfig(cfg *config.Config, policyDirs []string) bool {
+	for _, m := range cfg.Storage.Mounts {
+		if m.Label != "" && m.Type == "local" && m.Path != "" {
+			return false
+		}
+	}
+	if len(policyDirs) == 0 {
+		return true
+	}
+	res, err := sandbox.LoadPolicyDirs(policyDirs, sandbox.LoadOptions{})
+	return err != nil || res.Policies["shell_command"] == nil
+}
+
+// signalToolsConfined is why a tool on this node could reach signal-cli's
+// keys or its input, or nil. Both are out of a tool's reach only through
+// Landlock: its grants keep the data directory away, and its ptrace
+// scope keeps /proc/<pid>/fd shut for a process outside the tool's
+// domain. A tool without it has the node's uid and nothing else in its
+// way, so the channel does not start, on any host, until every tool has
+// it. signal-cli needs its own namespaces as well.
+func signalToolsConfined(r sandbox.CapabilityReport, shellUnconfined bool) error {
+	var missing []string
+	if !r.LandlockSupported {
+		missing = append(missing, sandbox.MechLandlock)
+	}
+	if !r.UserNamespacesSupported {
+		missing = append(missing, sandbox.MechUserNS)
+	}
+	if !r.NetNamespacesSupported {
+		missing = append(missing, sandbox.MechNetNS)
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("signal: this host (%s %s) lacks %s; without them a tool could read signal-cli's identity keys or write to its input, so the Signal channel needs Linux with all three",
+			r.OS, r.KernelVersion, strings.Join(missing, ", "))
+	}
+	if shellUnconfined {
+		return errors.New("signal: shell_command runs without Landlock on this node, which has no storage mounts and no policy.d policy for it, so a shell command could read signal-cli's identity keys; configure either before the Signal channel can start")
+	}
+	return nil
 }
 
 // signalProxyURL is the egress socket URL for signal-cli's role, or ""

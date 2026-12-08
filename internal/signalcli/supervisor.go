@@ -33,6 +33,9 @@ type SupervisorConfig struct {
 	// Forbidden are the paths tools are granted; the data directory must
 	// lie outside all of them.
 	Forbidden []string
+	// Preflight, when set, runs before every start and must return nil:
+	// the node uses it to refuse while any tool runs unconfined.
+	Preflight func() error
 
 	Spawn Spawner
 
@@ -134,9 +137,15 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	}
 }
 
-// check runs the data directory's checks again before every start: the
-// directory, or a directory above it, may have changed since the last.
+// check runs the preflight and the data directory's checks again before
+// every start: tool policies, the directory, or a directory above it may
+// have changed since the last.
 func (s *Supervisor) check() error {
+	if s.cfg.Preflight != nil {
+		if err := s.cfg.Preflight(); err != nil {
+			return err
+		}
+	}
 	dir, err := PrepareDataDir(s.cfg.DataDir, s.cfg.Forbidden)
 	if err != nil {
 		return err

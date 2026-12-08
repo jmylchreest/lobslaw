@@ -67,8 +67,8 @@ func fakeEgressSocket(t *testing.T) (string, <-chan string) {
 // nothing else it can reach, has no route out, and its JVM-style CONNECT
 // reaches the egress socket carrying the role's credentials.
 func TestSupervisedProcessIsConfinedAndSpeaksJSONRPC(t *testing.T) {
-	if runtime.GOOS == "linux" && !sandbox.Probe().UserNamespacesSupported {
-		t.Skip("user namespaces unavailable; the confined path cannot run here")
+	if runtime.GOOS != "linux" || !sandbox.Probe().UserNamespacesSupported {
+		t.Skip("needs Linux with user namespaces; elsewhere signal-cli does not start at all")
 	}
 	root := t.TempDir()
 	dataDir, err := PrepareDataDir(filepath.Join(root, "signal"), nil)
@@ -140,9 +140,6 @@ func TestSupervisedProcessIsConfinedAndSpeaksJSONRPC(t *testing.T) {
 		if strings.HasPrefix(kv, "LOBSLAW_") && !strings.HasPrefix(kv, "LOBSLAW_SANDBOX") {
 			t.Errorf("child environment carries %s", kv)
 		}
-	}
-	if runtime.GOOS != "linux" {
-		return
 	}
 	if obs.CanaryRead {
 		t.Error("child read a file outside its grants")

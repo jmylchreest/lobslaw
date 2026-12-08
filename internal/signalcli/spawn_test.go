@@ -2,7 +2,10 @@ package signalcli
 
 import (
 	"net/url"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -30,6 +33,11 @@ func TestSpawnPolicyWritesOnlyTheDataDirectory(t *testing.T) {
 	}
 	if !p.NoNewPrivs {
 		t.Fatal("NoNewPrivs off")
+	}
+	for _, m := range []string{sandbox.MechLandlock, sandbox.MechUserNS, sandbox.MechNetNS, sandbox.MechNetFilter} {
+		if !slices.Contains(p.Require, m) {
+			t.Errorf("%s not required; signal-cli would start without it", m)
+		}
 	}
 	for _, m := range p.Mounts {
 		if m.Write && m.Path != dataDir && !strings.HasPrefix(m.Path, "/dev/") {
@@ -88,5 +96,47 @@ func TestExecSpawnerNeedsSignalCLI(t *testing.T) {
 	t.Parallel()
 	if _, err := ExecSpawner(SpawnConfig{Command: "/nonexistent/signal-cli", DataDir: "/d"}); err == nil {
 		t.Fatal("accepted a missing signal-cli")
+	}
+}
+
+// There is no unconfined fallback on any platform: a sandbox that cannot
+// apply means signal-cli does not start.
+func TestExecSpawnerRefusesWhenTheSandboxCannotApply(t *testing.T) {
+	t.Parallel()
+	dataDir, err := PrepareDataDir(filepath.Join(t.TempDir(), "signal"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, apply := range map[string]func(*exec.Cmd, *sandbox.Policy) (*sandbox.Confinement, error){
+		"no sandbox on this platform": func(*exec.Cmd, *sandbox.Policy) (*sandbox.Confinement, error) {
+			return nil, sandbox.ErrUnsupportedPlatform
+		},
+		"a required mechanism missing": func(*exec.Cmd, *sandbox.Policy) (*sandbox.Confinement, error) {
+			return nil, &sandbox.RefusedError{Mechanism: sandbox.MechLandlock}
+		},
+	} {
+		spawn, err := ExecSpawner(SpawnConfig{Command: self, DataDir: dataDir, ProxyURL: "unix:///run/egress.sock?role=r&secret=s", Apply: apply, Log: discard})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if child, err := spawn(t.Context(), LinkArgs(dataDir)); err == nil {
+			child.Kill()
+			t.Errorf("%s: signal-cli started", name)
+		}
+	}
+	// And the real sandbox, wherever this runs: off Linux it cannot apply.
+	if runtime.GOOS != "linux" {
+		spawn, err := ExecSpawner(SpawnConfig{Command: self, DataDir: dataDir, ProxyURL: "unix:///run/egress.sock?role=r&secret=s", Log: discard})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if child, err := spawn(t.Context(), LinkArgs(dataDir)); err == nil {
+			child.Kill()
+			t.Error("signal-cli started unconfined")
+		}
 	}
 }

@@ -64,6 +64,9 @@ func signalLink(args []string) {
 	if !ok {
 		exitWith(`signal link: no [[gateway.channels]] entry with type = "signal"`)
 	}
+	if err := node.SignalLinkPreflight(cfg, resolvePolicyDirs(nil, cfg)); err != nil {
+		exitWith(fmt.Sprintf("signal link: %v", err))
+	}
 	dataDir, forbidden, err := node.SignalPaths(cfg, ch)
 	if err != nil {
 		exitWith(fmt.Sprintf("signal link: %v", err))
