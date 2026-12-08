@@ -241,3 +241,90 @@ func TestShellPolicyGrantingProtectedKeysIsRefused(t *testing.T) {
 		t.Fatalf("err = %v, out = %s; want the policy refused before the shell ran", err, out)
 	}
 }
+
+// A shell policy granting the data directory, or a directory above it,
+// is refused when the shell launches, straight after the reload that
+// published it, with no supervisor or preflight in the way. Whether the
+// loader rejects the file, so the tool falls back to no policy and the
+// node's Landlock requirement refuses it, or the policy was loaded
+// before the channel registered its protection and Apply refuses the
+// grant, nothing starts. Not parallel: protections and the Landlock
+// requirement are process-wide.
+func TestShellLaunchRefusesAReloadedPolicyOverTheKeys(t *testing.T) {
+	if !sandbox.Probe().LandlockSupported {
+		t.Skip("Landlock unavailable; the Signal channel refuses to start on this host")
+	}
+	keys, _, _, _ := signalFixture(t)
+	dataDir := filepath.Dir(keys)
+	prev := sandbox.Required()
+	sandbox.SetRequired([]string{sandbox.MechLandlock})
+	t.Cleanup(func() { sandbox.SetRequired(prev) })
+
+	dir := t.TempDir()
+	file := filepath.Join(dir, "shell_command.toml")
+	valid := []byte("no_new_privs = true\n")
+	if err := os.WriteFile(file, valid, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	builtins, registry := NewBuiltins(), NewRegistry()
+	if err := RegisterShellBuiltin(builtins, registry); err != nil {
+		t.Fatal(err)
+	}
+	watcher := sandbox.NewWatcher(dir, registry, sandbox.LoadOptions{}, 20*time.Millisecond)
+	if err := watcher.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	handler, _ := builtins.Get("shell_command")
+	marker := filepath.Join(t.TempDir(), "spawned")
+	launch := func(name string) error {
+		t.Helper()
+		out, _, err := handler(context.Background(), map[string]string{"command": "touch " + marker + "; cat " + keys})
+		if strings.Contains(string(out), "identity-key-material") {
+			t.Errorf("%s: the shell read the keys", name)
+		}
+		if _, statErr := os.Stat(marker); statErr == nil {
+			t.Errorf("%s: the shell started", name)
+		}
+		return err
+	}
+	waitFor := func(want func(*sandbox.Policy) bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for !want(registry.PolicyFor("shell_command")) {
+			if time.Now().After(deadline) {
+				t.Fatal("the reload never reached the registry")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	grants := func(path string) []byte { return []byte("paths = [\"" + path + ":r\"]\n") }
+
+	// Loaded before the channel registered its protection, as at boot.
+	if err := os.WriteFile(file, grants(filepath.Dir(dataDir)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(func(p *sandbox.Policy) bool { return p != nil && len(p.Mounts) > 0 })
+	protection, err := sandbox.Protect("the Signal channel", []string{dataDir}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer protection.Release()
+	if err := launch("loaded before the protection"); !errors.Is(err, sandbox.ErrProtected) {
+		t.Errorf("loaded before the protection: err = %v, want the grant refused", err)
+	}
+
+	// Reloaded while the protection is registered.
+	for name, path := range map[string]string{"the data directory": dataDir, "a directory above it": filepath.Dir(dataDir)} {
+		if err := os.WriteFile(file, valid, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(func(p *sandbox.Policy) bool { return p != nil && len(p.Mounts) == 0 })
+		if err := os.WriteFile(file, grants(path), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(func(p *sandbox.Policy) bool { return p == nil }) // rejected at load
+		if err := launch("a reload granting " + name); err == nil {
+			t.Errorf("a reload granting %s: the shell was not refused", name)
+		}
+	}
+}
