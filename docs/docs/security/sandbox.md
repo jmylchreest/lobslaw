@@ -139,7 +139,7 @@ A tool in its own user namespace that is granted `/dev/shm`, as the `devices` pr
 
 ## Protected paths
 
-Some paths are off limits to every tool, whatever its policy grants. While a Signal channel runs, no tool may be granted signal-cli's data directory in any way, and none may be granted write access to signal-cli, its install directory or the Java it runs on. A grant of a directory above one of them counts. A tool whose policy would grant one, through a preset, `policy.d`, a storage mount or an MCP server's directories, is refused before it starts, and a `policy.d` file that grants one is rejected when it loads.
+Some paths are off limits to every tool, whatever its policy grants. While a Signal channel runs, no tool may be granted signal-cli's data directory in any way, and none may be granted write access to anything signal-cli runs: signal-cli itself, its install directory, the Java it runs on or the system's own programs and libraries. lobslaw resolves signal-cli and its Java once, following every link, and runs exactly those, so repointing a link later changes nothing. A grant of a directory above one of them counts. A tool whose policy would grant one, through a preset, `policy.d`, a storage mount or an MCP server's directories, is refused before it starts, and a `policy.d` file that grants one is rejected when it loads.
 
 ## Stdio MCP servers
 

@@ -91,12 +91,16 @@ func TestSupervisedProcessIsConfinedAndSpeaksJSONRPC(t *testing.T) {
 	}
 	// Registered as the node does: signal-cli's own policy still grants
 	// what no other policy may.
-	protection, err := Protect(self, dataDir)
+	install, err := ResolveInstall(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	protection, err := Protect(install, dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer protection.Release()
-	spawn, err := ExecSpawner(SpawnConfig{Command: self, DataDir: dataDir, ProxyURL: proxyURL, Protection: protection, Log: discard})
+	spawn, err := ExecSpawner(SpawnConfig{Install: install, DataDir: dataDir, ProxyURL: proxyURL, Protection: protection, Log: discard})
 	if err != nil {
 		t.Fatal(err)
 	}

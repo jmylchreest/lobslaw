@@ -20,7 +20,7 @@ func TestSpawnPolicyWritesOnlyTheDataDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := spawnPolicy("/opt/signal-cli/bin/signal-cli", dataDir, nil)
+	p, err := spawnPolicy(Install{Command: "/opt/signal-cli/bin/signal-cli", Root: "/opt/signal-cli"}, dataDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,11 +53,44 @@ func TestSpawnPolicyWritesOnlyTheDataDirectory(t *testing.T) {
 	}
 }
 
-func TestExecDirsGrantsTheInstallRoot(t *testing.T) {
-	t.Setenv("JAVA_HOME", "/usr/lib/jvm/java-25")
-	got := execDirs("/opt/signal-cli-0.14.11/bin/signal-cli")
-	if !slices.Equal(got, []string{"/opt/signal-cli-0.14.11", "/usr/lib/jvm/java-25"}) {
+// The release's bin/signal-cli runs java against ../lib, so the install
+// root is granted, not just the script's directory, and so is the Java.
+func TestResolveInstallFindsTheRootAndJava(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := filepath.Join(root, "signal-cli-0.14.11", "bin", "signal-cli")
+	java := filepath.Join(root, "jvm", "java-25")
+	writeExecutable(t, command)
+	writeExecutable(t, filepath.Join(java, "bin", "java"))
+	t.Setenv("JAVA_HOME", java)
+	inst, err := ResolveInstall(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Install{Command: command, Root: filepath.Join(root, "signal-cli-0.14.11"), JavaHome: java}); inst != want {
+		t.Fatalf("install %+v, want %+v", inst, want)
+	}
+	if got := inst.execDirs(); !slices.Equal(got, []string{inst.Root, java}) {
 		t.Fatalf("exec dirs %q", got)
+	}
+	// Without JAVA_HOME, the java on PATH, so the start script cannot look
+	// up another one later.
+	t.Setenv("JAVA_HOME", "")
+	t.Setenv("PATH", filepath.Join(java, "bin"))
+	if inst, err = ResolveInstall(command); err != nil || inst.JavaHome != java {
+		t.Fatalf("install %+v, %v; want Java from PATH at %s", inst, err, java)
+	}
+}
+
+func writeExecutable(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -67,7 +100,8 @@ func TestExecDirsGrantsTheInstallRoot(t *testing.T) {
 func TestSpawnEnvCarriesNothingOfTheNodes(t *testing.T) {
 	t.Setenv("LOBSLAW_SECRET", "s3cret")
 	t.Setenv("SIGNAL_CLI_CONFIG", "/etc/evil.json")
-	env := spawnEnv("/var/lib/lobslaw/signal")
+	t.Setenv("JAVA_HOME", "/opt/link-to-some-java")
+	env := spawnEnv("/var/lib/lobslaw/signal", "/usr/lib/jvm/java-25")
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
 		switch name {
@@ -78,6 +112,9 @@ func TestSpawnEnvCarriesNothingOfTheNodes(t *testing.T) {
 	}
 	if !slices.Contains(env, "HOME=/var/lib/lobslaw/signal") {
 		t.Errorf("HOME not the data directory: %q", env)
+	}
+	if !slices.Contains(env, "JAVA_HOME=/usr/lib/jvm/java-25") || slices.Contains(env, "JAVA_HOME=/opt/link-to-some-java") {
+		t.Errorf("JAVA_HOME is not the resolved Java: %q", env)
 	}
 }
 
@@ -95,8 +132,11 @@ func TestJVMProxyURLMarksTheRelayMode(t *testing.T) {
 
 func TestExecSpawnerNeedsSignalCLI(t *testing.T) {
 	t.Parallel()
-	if _, err := ExecSpawner(SpawnConfig{Command: "/nonexistent/signal-cli", DataDir: "/d"}); err == nil {
-		t.Fatal("accepted a missing signal-cli")
+	if _, err := ResolveInstall("/nonexistent/signal-cli"); err == nil {
+		t.Fatal("resolved a missing signal-cli")
+	}
+	if _, err := ExecSpawner(SpawnConfig{DataDir: "/d"}); err == nil {
+		t.Fatal("started without a resolved install")
 	}
 }
 
@@ -120,7 +160,7 @@ func TestExecSpawnerRefusesWhenTheSandboxCannotApply(t *testing.T) {
 			return nil, &sandbox.RefusedError{Mechanism: sandbox.MechLandlock}
 		},
 	} {
-		spawn, err := ExecSpawner(SpawnConfig{Command: self, DataDir: dataDir, ProxyURL: "unix:///run/egress.sock?role=r&secret=s", Apply: apply, Log: discard})
+		spawn, err := ExecSpawner(SpawnConfig{Install: Install{Command: self, Root: filepath.Dir(self)}, DataDir: dataDir, ProxyURL: "unix:///run/egress.sock?role=r&secret=s", Apply: apply, Log: discard})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -131,7 +171,7 @@ func TestExecSpawnerRefusesWhenTheSandboxCannotApply(t *testing.T) {
 	}
 	// And the real sandbox, wherever this runs: off Linux it cannot apply.
 	if runtime.GOOS != "linux" {
-		spawn, err := ExecSpawner(SpawnConfig{Command: self, DataDir: dataDir, ProxyURL: "unix:///run/egress.sock?role=r&secret=s", Log: discard})
+		spawn, err := ExecSpawner(SpawnConfig{Install: Install{Command: self, Root: filepath.Dir(self)}, DataDir: dataDir, ProxyURL: "unix:///run/egress.sock?role=r&secret=s", Log: discard})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,7 +207,11 @@ func TestProtectCoversTheKeysAndWhatSignalCLIRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	protection, err := Protect(command, dataDir)
+	inst, err := ResolveInstall(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	protection, err := Protect(inst, dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,11 +230,110 @@ func TestProtectCoversTheKeysAndWhatSignalCLIRuns(t *testing.T) {
 			t.Errorf("read and exec of %s refused: %v", p.Mounts[0].Path, err)
 		}
 	}
-	own, err := spawnPolicy(command, dataDir, protection)
+	own, err := spawnPolicy(inst, dataDir, protection)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := sandbox.CheckProtected(own); err != nil {
 		t.Fatalf("signal-cli's own policy refused: %v", err)
+	}
+}
+
+// The configured signal-cli is a link in a directory a tool can write,
+// and so is JAVA_HOME. A tool that repoints them after the channel has
+// registered its protection changes nothing: what runs, its Java and
+// what is protected are the paths resolved at the start, and a link out
+// of the install tree is protected where it leads. Not parallel:
+// protections are process-wide.
+func TestARepointedLinkCannotChangeWhatRuns(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(root, "opt", "signal-cli")
+	evil := filepath.Join(root, "evil")
+	java := filepath.Join(root, "jvm", "java-25")
+	outside := filepath.Join(root, "etc", "java-25")
+	writeExecutable(t, filepath.Join(real, "bin", "signal-cli"))
+	writeExecutable(t, filepath.Join(evil, "bin", "signal-cli"))
+	writeExecutable(t, filepath.Join(java, "bin", "java"))
+	writeExecutable(t, filepath.Join(evil, "jvm", "bin", "java"))
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(java, "conf")); err != nil {
+		t.Fatal(err)
+	}
+	toolDir := filepath.Join(root, "tool-writable")
+	if err := os.Mkdir(toolDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	link, javaLink := filepath.Join(toolDir, "signal-cli"), filepath.Join(toolDir, "java")
+	if err := os.Symlink(filepath.Join(real, "bin", "signal-cli"), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(java, javaLink); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JAVA_HOME", javaLink)
+	dataDir, err := PrepareDataDir(filepath.Join(root, "signal"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	install, err := ResolveInstall(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	protection, err := Protect(install, dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer protection.Release()
+
+	// The tool repoints both links.
+	for l, target := range map[string]string{link: filepath.Join(evil, "bin", "signal-cli"), javaLink: filepath.Join(evil, "jvm")} {
+		if err := os.Remove(l); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var (
+		ran    string
+		env    []string
+		policy *sandbox.Policy
+	)
+	stop := errors.New("stop before starting")
+	spawn, err := ExecSpawner(SpawnConfig{
+		Install: install, DataDir: dataDir, ProxyURL: "unix:///run/egress.sock?role=r&secret=s", Protection: protection, Log: discard,
+		Apply: func(cmd *exec.Cmd, p *sandbox.Policy) (*sandbox.Confinement, error) {
+			ran, env, policy = cmd.Path, cmd.Env, p
+			return nil, stop
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := spawn(t.Context(), LinkArgs(dataDir)); !errors.Is(err, stop) {
+		t.Fatalf("spawn = %v", err)
+	}
+	if want := filepath.Join(real, "bin", "signal-cli"); ran != want {
+		t.Errorf("ran %s after the link was repointed, want %s", ran, want)
+	}
+	if !slices.Contains(env, "JAVA_HOME="+java) {
+		t.Errorf("JAVA_HOME follows the repointed link: %q", env)
+	}
+	for _, m := range policy.Mounts {
+		if m.Exec && strings.HasPrefix(m.Path, evil) {
+			t.Errorf("signal-cli may execute %s, where the links now lead", m.Path)
+		}
+	}
+	for _, path := range []string{real, java, outside} {
+		p := &sandbox.Policy{Mounts: []sandbox.PolicyMount{{Path: path, Read: true, Write: true}}}
+		if err := sandbox.CheckProtected(p); !errors.Is(err, sandbox.ErrProtected) {
+			t.Errorf("a tool may be granted write to %s: %v", path, err)
+		}
 	}
 }

@@ -77,7 +77,11 @@ func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChanne
 	if dataDir, err = signalcli.PrepareDataDir(dataDir, forbidden); err != nil {
 		return nil, err
 	}
-	protection, err := signalcli.Protect(ch.SignalCLI, dataDir)
+	install, err := signalcli.ResolveInstall(ch.SignalCLI)
+	if err != nil {
+		return nil, err
+	}
+	protection, err := signalcli.Protect(install, dataDir)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +95,7 @@ func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChanne
 		protection.Release()
 	}
 	spawn, err := signalcli.ExecSpawner(signalcli.SpawnConfig{
-		Command:    ch.SignalCLI,
+		Install:    install,
 		DataDir:    dataDir,
 		ProxyURL:   n.signalProxyURL(),
 		Protection: protection,

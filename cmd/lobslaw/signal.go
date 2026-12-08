@@ -75,7 +75,11 @@ func signalLink(args []string) error {
 	if dataDir, err = signalcli.PrepareDataDir(dataDir, forbidden); err != nil {
 		return err
 	}
-	protection, err := signalcli.Protect(ch.SignalCLI, dataDir)
+	install, err := signalcli.ResolveInstall(ch.SignalCLI)
+	if err != nil {
+		return err
+	}
+	protection, err := signalcli.Protect(install, dataDir)
 	if err != nil {
 		return err
 	}
@@ -105,7 +109,7 @@ func signalLink(args []string) error {
 	defer func() { _ = prov.Stop(context.Background()) }()
 
 	spawn, err := signalcli.ExecSpawner(signalcli.SpawnConfig{
-		Command:    ch.SignalCLI,
+		Install:    install,
 		DataDir:    dataDir,
 		ProxyURL:   prov.SubprocessUDSProxyURL(egress.SignalRole),
 		Protection: protection,

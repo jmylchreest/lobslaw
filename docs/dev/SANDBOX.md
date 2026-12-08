@@ -285,9 +285,15 @@ A component that keeps secrets or code on disk registers them with
 `sandbox.Protect` while it runs (`internal/sandbox/protected.go`). Each
 protection names paths no other policy may grant at all, and paths no other
 policy may grant write to. The Signal channel protects its data directory,
-which holds the linked device's identity keys, from any grant, and signal-cli's
-executable, its install root and `JAVA_HOME` from write grants, through which a
-tool could put its own code in signal-cli's place.
+which holds the linked device's identity keys, from any grant. From write
+grants it protects everything signal-cli executes from: its executable and
+install root, its Java, the system's executables and libraries, and wherever a
+link in the install root or the Java leads (a JDK links its configuration out
+to `/etc`). A tool able to write any of them could put its own code in
+signal-cli's place. The executable and the Java are resolved once, every link
+followed, and those resolved paths are both what is protected and what runs:
+`JAVA_HOME` is passed resolved, and taken from the `java` on `PATH` when unset,
+so a link a tool repoints later changes nothing.
 
 `Apply` checks every policy before anything is spawned, so the rule holds for
 every spawner and every source of grants: presets, `policy.d` and its hot
