@@ -77,7 +77,8 @@ func egressSocketProxy(env []string) (*url.URL, bool) {
 
 // startRelay starts the relay when env routes through the egress socket
 // and returns env pointed at it. The target keeps its own role
-// credentials: they authenticate that role and no other.
+// credentials: they authenticate that role and no other. A JVM target
+// gets none: the relay adds them, and a JVM reads no proxy variable.
 func startRelay(env []string) ([]string, bool, error) {
 	socket, ok := egressSocketProxy(env)
 	if !ok {
@@ -97,12 +98,11 @@ func startRelay(env []string) ([]string, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	proxy := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), User: url.UserPassword(role, secret)}
-	env = withProxyEnv(env, proxy.String())
 	if jvm {
-		env = withJVMProxy(env, port)
+		return withJVMProxy(withoutProxyEnv(env), port), true, nil
 	}
-	return env, true, nil
+	proxy := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), User: url.UserPassword(role, secret)}
+	return withProxyEnv(env, proxy.String()), true, nil
 }
 
 // proxyAuthorization is the header value smokescreen expects for role.
@@ -132,12 +132,20 @@ func withJVMProxy(env []string, port int) []string {
 
 // withProxyEnv replaces every proxy variable in env with the relay's.
 func withProxyEnv(env []string, proxyURL string) []string {
-	set := append(egress.SubprocessProxyEnv(proxyURL), "NODE_USE_ENV_PROXY=1")
-	replaced := func(kv string) bool {
+	return append(withoutProxyEnv(env), proxyEnvSet(proxyURL)...)
+}
+
+// withoutProxyEnv drops every proxy variable from env.
+func withoutProxyEnv(env []string) []string {
+	set := proxyEnvSet("x")
+	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
 		return slices.ContainsFunc(set, func(s string) bool { return strings.HasPrefix(s, k+"=") })
-	}
-	return append(slices.DeleteFunc(slices.Clone(env), replaced), set...)
+	})
+}
+
+func proxyEnvSet(proxyURL string) []string {
+	return append(egress.SubprocessProxyEnv(proxyURL), "NODE_USE_ENV_PROXY=1")
 }
 
 // spawnRelay execs `/proc/self/exe sandbox-relay <socket>` and waits for
@@ -151,7 +159,10 @@ func spawnRelay(socket, auth string) (int, error) {
 	defer func() { _ = r.Close() }()
 	env := []string{}
 	if auth != "" {
-		// In the environment, not argv, which any process of the user can read.
+		// In the environment, which only this uid can read through /proc,
+		// not argv, which every local user can. The relay unsetting it
+		// does not clear /proc/<pid>/environ; the target holds the same
+		// credentials anyway.
 		env = append(env, relayAuthEnv+"="+auth)
 	}
 	cmd := &exec.Cmd{

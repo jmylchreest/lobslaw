@@ -136,11 +136,7 @@ func TestSupervisedProcessIsConfinedAndSpeaksJSONRPC(t *testing.T) {
 	if !obs.DataDirWrite {
 		t.Error("child could not write its data directory")
 	}
-	for _, kv := range obs.Env {
-		if strings.HasPrefix(kv, "LOBSLAW_") && !strings.HasPrefix(kv, "LOBSLAW_SANDBOX") {
-			t.Errorf("child environment carries %s", kv)
-		}
-	}
+	checkChildEnv(t, obs.Env)
 	if obs.CanaryRead {
 		t.Error("child read a file outside its grants")
 	}
@@ -157,6 +153,18 @@ func TestSupervisedProcessIsConfinedAndSpeaksJSONRPC(t *testing.T) {
 		}
 	default:
 		t.Error("nothing reached the egress socket")
+	}
+}
+
+// checkChildEnv refuses the node's own variables and any proxy variable:
+// the relay holds the role's secret, and a JVM has no use for it.
+func checkChildEnv(t *testing.T, env []string) {
+	t.Helper()
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "LOBSLAW_") && !strings.HasPrefix(kv, "LOBSLAW_SANDBOX") ||
+			strings.Contains(kv, "s3cret") || strings.Contains(strings.ToLower(kv), "_proxy=") {
+			t.Errorf("child environment carries %s", kv)
+		}
 	}
 }
 

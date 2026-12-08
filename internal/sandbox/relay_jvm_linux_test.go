@@ -80,6 +80,22 @@ func TestWithJVMProxyAppendsToTheParentsOptions(t *testing.T) {
 
 // A JVM-mode relay hands the upstream a CONNECT with the credentials
 // added, then carries the tunnel's bytes both ways untouched.
+// A JVM reads no proxy variable, so a JVM target is left none: the role's
+// secret stays with the relay, which adds it.
+func TestWithoutProxyEnvDropsTheCredentials(t *testing.T) {
+	t.Parallel()
+	env := withoutProxyEnv([]string{
+		"PATH=/usr/bin",
+		"HTTPS_PROXY=unix:///run/egress.sock?role=r&secret=s3cret",
+		"http_proxy=unix:///run/egress.sock?role=r&secret=s3cret",
+		"NODE_USE_ENV_PROXY=1",
+		"JAVA_TOOL_OPTIONS=-Xmx64m",
+	})
+	if !slices.Equal(env, []string{"PATH=/usr/bin", "JAVA_TOOL_OPTIONS=-Xmx64m"}) {
+		t.Fatalf("env %q", env)
+	}
+}
+
 func TestJVMRelayAuthenticatesTheTunnel(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "egress.sock")
 	ln, err := net.Listen("unix", path)

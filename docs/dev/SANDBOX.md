@@ -324,8 +324,10 @@ JVM's default `ProxySelector`, with no username or password. A parent that
 spawns a JVM adds `jvm=1` to the egress socket URL (`sandbox.RelayJVMParam`),
 and then:
 
-1. the helper also appends `-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=<port>`
-   (and the `http.` pair) to `JAVA_TOOL_OPTIONS`, after anything the parent set;
+1. the helper drops every proxy variable from the target's environment, so the
+   role's secret never reaches the JVM, and appends
+   `-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=<port>` (and the `http.`
+   pair) to `JAVA_TOOL_OPTIONS`, after anything the parent set;
 2. the relay is started with the role's `Proxy-Authorization` value in its
    environment, never its argv;
 3. for each connection the relay reads the first request head, up to 8 KiB and
@@ -333,11 +335,12 @@ and then:
    every other head, including a `CONNECT` that carries credentials of its own,
    is forwarded unchanged. From there the connection is the same byte pipe.
 
-This grants the target nothing new. Its own environment already holds the same
-role and secret in `HTTPS_PROXY`, the relay listens only inside the target's
-network namespace, so no other process can reach it, and smokescreen still
-checks the credentials and the role's host list. Without `jvm=1` the relay
-parses nothing, as before.
+This grants the target nothing it was not issued: the credentials are its own
+role's, the relay listens only inside the target's network namespace, so no
+other process can reach it, and smokescreen still checks the credentials and
+the role's host list. The relay unsets its copy at start, but that does not
+clear `/proc/<pid>/environ`, which the node's uid can read. Without `jvm=1` the
+relay parses nothing, as before.
 
 The relay confines itself before serving: NoNewPrivs, every capability dropped
 on every thread, Landlock with no rules (no filesystem, no TCP bind or connect,
