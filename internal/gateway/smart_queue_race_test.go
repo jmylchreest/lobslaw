@@ -25,15 +25,42 @@ func (j *gatedJudge) Related(_ context.Context, pending []string, _ string) (boo
 	return <-j.verdict, nil
 }
 
+// judged waits for the judge to be asked, bounded so a change that skips
+// the judge fails with a reason rather than at the package timeout.
+func judged(t *testing.T, j *gatedJudge) []string {
+	t.Helper()
+	select {
+	case pending := <-j.called:
+		return pending
+	case <-time.After(3 * time.Second):
+		t.Fatal("the judge was never asked")
+		return nil
+	}
+}
+
+// deliver hands the judge its verdict, bounded in the same way.
+func deliver(t *testing.T, j *gatedJudge, related bool) {
+	t.Helper()
+	select {
+	case j.verdict <- related:
+	case <-time.After(3 * time.Second):
+		t.Fatal("nothing took the judge's verdict")
+	}
+}
+
 type acquired struct {
 	lease *Lease
 	d     Disposition
 }
 
 func acquireAsync(g *TurnGate, key, turnID, text string) <-chan acquired {
+	return acquireAsyncCtx(context.Background(), g, key, turnID, text)
+}
+
+func acquireAsyncCtx(ctx context.Context, g *TurnGate, key, turnID, text string) <-chan acquired {
 	out := make(chan acquired, 1)
 	go func() {
-		l, d := g.Acquire(context.Background(), key, turnID, text)
+		l, d := g.Acquire(ctx, key, turnID, text)
 		out <- acquired{l, d}
 	}()
 	return out
@@ -84,7 +111,7 @@ func TestSmartJudgedMessageRunsWhenTheConversationWentIdle(t *testing.T) {
 			bCh := acquireAsync(g, key, "b", "second")
 			waitForWaiter(t, g, key)
 			cCh := acquireAsync(g, key, "c", "third")
-			<-j.called // c is being judged against b
+			judged(t, j) // c is being judged against b
 
 			a.lease.Release()
 			b := mustAcquire(t, bCh, "second")
@@ -94,7 +121,7 @@ func TestSmartJudgedMessageRunsWhenTheConversationWentIdle(t *testing.T) {
 			b.lease.Release()
 			waitIdle(t, g, key)
 
-			j.verdict <- tc.related
+			deliver(t, j, tc.related)
 			c := mustAcquire(t, cCh, "third")
 			if c.d != Admitted || c.lease == nil {
 				t.Fatalf("third got %v; a message judged after its conversation went idle must run", c.d)
@@ -126,7 +153,7 @@ func TestSmartFoldsOnlyIntoTheWaiterItJudged(t *testing.T) {
 	bCh := acquireAsync(g, key, "b", "second")
 	waitForWaiter(t, g, key)
 	cCh := acquireAsync(g, key, "c", "third")
-	if pending := <-j.called; len(pending) != 1 || pending[0] != "second" {
+	if pending := judged(t, j); len(pending) != 1 || pending[0] != "second" {
 		t.Fatalf("judged against %v", pending)
 	}
 
@@ -135,7 +162,7 @@ func TestSmartFoldsOnlyIntoTheWaiterItJudged(t *testing.T) {
 	fCh := acquireAsync(g, key, "f", "unrelated newcomer")
 	waitForWaiter(t, g, key)
 
-	j.verdict <- true
+	deliver(t, j, true)
 	// Settled means folded into the newcomer or queued behind it; either
 	// way, before the newcomer can run.
 	deadline := time.Now().Add(3 * time.Second)
@@ -165,4 +192,40 @@ func TestSmartFoldsOnlyIntoTheWaiterItJudged(t *testing.T) {
 		t.Fatalf("third got %v; it must run as its own turn", c.d)
 	}
 	c.lease.Release()
+}
+
+// A caller that gives up while its message is being judged is dropped,
+// even if the conversation has gone idle by the time the verdict lands,
+// and the conversation still answers the next message.
+func TestSmartDropsAMessageCancelledWhileJudged(t *testing.T) {
+	t.Parallel()
+	for _, learn := range []bool{true, false} {
+		j := newGatedJudge()
+		g := raceGate(j, learn)
+		const key = "s"
+
+		a := mustAcquire(t, acquireAsync(g, key, "a", "first"), "first")
+		bCh := acquireAsync(g, key, "b", "second")
+		waitForWaiter(t, g, key)
+		ctx, cancel := context.WithCancel(context.Background())
+		cCh := acquireAsyncCtx(ctx, g, key, "c", "third")
+		judged(t, j)
+		cancel()
+
+		a.lease.Release()
+		b := mustAcquire(t, bCh, "second")
+		b.lease.Release()
+		waitIdle(t, g, key)
+
+		deliver(t, j, false)
+		c := mustAcquire(t, cCh, "third")
+		if c.d != Dropped || c.lease != nil {
+			t.Fatalf("learn=%v: a cancelled message got %v with lease %v; it must be dropped", learn, c.d, c.lease)
+		}
+		d := mustAcquire(t, acquireAsync(g, key, "d", "fourth"), "fourth")
+		if d.d != Admitted {
+			t.Fatalf("learn=%v: a later message got %v; the conversation is wedged", learn, d.d)
+		}
+		d.lease.Release()
+	}
 }

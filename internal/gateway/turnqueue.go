@@ -405,6 +405,14 @@ func (g *TurnGate) acquireTurn(ctx context.Context, key, turnID, text string, no
 			g.mu.Unlock()
 			related := g.foldsWith(ctx, pending, text)
 			g.mu.Lock()
+			// A caller that gave up while the judge thought is dropped
+			// here, as wait would drop it: admitting it below would hand
+			// its abandoned request a lease. The judge's own timeout is a
+			// child context, so it never reaches this.
+			if ctx.Err() != nil {
+				g.mu.Unlock()
+				return nil, Dropped
+			}
 			// Everything below is re-read, because the queue moved on
 			// while the judge thought. A conversation that finished
 			// every turn meanwhile has nobody left to admit this
