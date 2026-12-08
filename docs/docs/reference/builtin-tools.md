@@ -120,9 +120,13 @@ Sensitive — operator-only by default. See [OAuth and credentials](/security/oa
 | Tool | Risk | Description |
 |---|---|---|
 | `clawhub_install` | reversible | Stage a ClawHub proposal for human activation; requires tool and owner-scoped proposal grants |
-| `mcp_add` | mutating | Start an MCP server on this node. A remote `url` is offered only with `[mcp] allow_remote`, must reach a configured host, and asks for confirmation naming it |
+| `mcp_add` | mutating | Start an MCP server on this node after a pause for one-operation approval. Stdio confirmation shows the name, literal command and arguments, and environment keys, hiding values; approval binds the exact specification, including those values. Session and permanent grants cannot replace it. A remote `url` is offered only with `[mcp] allow_remote`, must reach a configured destination, and asks for confirmation naming it |
 | `mcp_list` | read | List wired MCP servers, each with its transport (`stdio` or `sse`). A stdio server also shows what the sandbox applied (`confinement`) and whether its `networks` list is `enforced` or `advisory`; tools withheld because their definition changed appear under `pending_reapproval` |
 | `mcp_approve` | communicating | Register an MCP tool that `mcp_list` shows under `pending_reapproval`, and accept its new definition. Takes `server`, `tool` and `sha256` exactly as listed, and asks for confirmation naming the digest and showing the new description and schema (and the approved ones, for a change), marked untrusted and size-capped |
+
+`mcp_add` refuses confirmation summaries over 2,978 UTF-8
+bytes before prompting, including when resuming older approvals. The complete
+review text must fit every channel; it is never shortened to fit.
 
 ## Shell
 

@@ -224,7 +224,7 @@ func (a *slackAPI) setAssistantStatus(ctx context.Context, channel, threadTS, st
 func (a *slackAPI) updateMessage(ctx context.Context, channel, ts, text string, blocks []any) error {
 	body := map[string]any{"channel": channel, "ts": ts, "text": text}
 	if blocks != nil {
-		body["blocks"] = blocks
+		setSlackBlockText(body, text, blocks)
 	}
 	_, err := a.call(ctx, "chat.update", a.botToken, body)
 	return err
@@ -249,12 +249,21 @@ func (a *slackAPI) postMessageTS(ctx context.Context, channel, threadTS, text st
 // client that cannot render the blocks, so a blocks-only message
 // arrives on a phone as an empty push.
 func (a *slackAPI) postBlocks(ctx context.Context, channel, threadTS, text string, blocks []any) error {
-	body := map[string]any{"channel": channel, "text": text, "blocks": blocks}
+	body := map[string]any{"channel": channel}
+	setSlackBlockText(body, text, blocks)
 	if threadTS != "" {
 		body["thread_ts"] = threadTS
 	}
 	_, err := a.call(ctx, "chat.postMessage", a.botToken, body)
 	return err
+}
+
+// setSlackBlockText preserves literal fallback text when posting or updating blocks.
+func setSlackBlockText(body map[string]any, text string, blocks []any) {
+	body["text"] = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(text)
+	body["blocks"] = blocks
+	body["mrkdwn"] = false
+	body["parse"] = "none"
 }
 
 // getUploadURL reserves an upload slot and returns where to PUT the

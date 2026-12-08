@@ -74,8 +74,8 @@ func TestRemoteMCPAddAsksNamingTheHost(t *testing.T) {
 	if err := gate(compute.WithTurnApproval(t.Context(), req.Action, req.Resource), nil, args); err != nil {
 		t.Errorf("approved addition still gated: %v", err)
 	}
-	if err := gate(t.Context(), nil, map[string]string{"name": "fs", "command": "mcp-fs"}); err != nil {
-		t.Errorf("stdio addition gated: %v", err)
+	if err := gate(t.Context(), nil, map[string]string{"name": "fs", "command": "mcp-fs"}); !errors.Is(err, compute.ErrRequireConfirm) {
+		t.Errorf("stdio addition requires confirmation: %v", err)
 	}
 
 	// An addition that would fail anyway is refused before anyone is asked.
