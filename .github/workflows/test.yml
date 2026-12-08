@@ -290,8 +290,12 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends nftables
       - name: test confined subprocesses
         # -count=1: setup-go restores the test cache, and these must actually run.
+        # bash, which GitHub runs with pipefail, so a failing go test fails
+        # the step through the tee and grep.
+        shell: bash
         run: go test -count=1 -shuffle=on -v ./internal/sandbox/... ./internal/signalcli/... ./internal/mcp/... ./cmd/lobslaw/ | tee "$RUNNER_TEMP/sandbox.log" | grep -E '^(ok|FAIL|--- (FAIL|SKIP))'
       - name: the confined tests ran
+        shell: bash
         run: |
           for t in TestSupervisedProcessIsConfinedAndSpeaksJSONRPC TestIsolatedStdioServerReachesItsHostOnlyThroughTheRelay TestPrivateRootUnderLandlock TestPrivateRootHidesUngrantedSockets; do
             grep -q -- "--- PASS: $t " "$RUNNER_TEMP/sandbox.log" || { echo "$t did not run and pass"; grep -A3 -- "--- [A-Z]*: $t " "$RUNNER_TEMP/sandbox.log"; exit 1; }
