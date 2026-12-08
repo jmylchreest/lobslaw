@@ -16,6 +16,14 @@ const HelperSubcommand = "sandbox-exec"
 // relay the helper starts inside an isolated network namespace.
 const RelaySubcommand = "sandbox-relay"
 
+// RelayJVMParam is the egress socket URL parameter that, set to "1" by
+// the parent, asks the relay to serve a JVM: Java reads no proxy variables and
+// cannot send proxy credentials, so the helper also sets the JVM's proxy
+// properties and the relay adds the target's own role credentials to a
+// CONNECT that has none. The target's environment already holds those
+// credentials, so this grants it nothing new.
+const RelayJVMParam = "jvm"
+
 // PolicyEnvVar is the env variable used to ferry a serialised Policy
 // from the parent agent into the sandbox-exec helper child. Chosen
 // (rather than argv) so the policy doesn't appear in `ps`.

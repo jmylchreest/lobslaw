@@ -306,7 +306,7 @@ the `unix://<path>?role=<role>&secret=<secret>` form the parent issues
    `http://<role>:<secret>@127.0.0.1:<port>` through the single
    `egress.SubprocessProxyEnv` helper, and sets `NODE_USE_ENV_PROXY=1`.
 
-The relay is a **pure byte pipe**. Each accepted loopback connection is copied
+The relay is a **pure byte pipe** (except in [JVM mode](#jvm-mode), below). Each accepted loopback connection is copied
 in both directions to a fresh connection to the egress socket, with half-close
 passed on. It parses no HTTP and adds or changes no headers: the target sends
 `Proxy-Authorization: Basic role:secret` itself, and smokescreen checks it. The
@@ -314,6 +314,30 @@ target therefore keeps its own role credentials in its environment. The secret
 authenticates that role and no other, so a target that rewrites the user name to
 another role is refused by the proxy (407); it gains nothing it could not already
 do as itself.
+
+### JVM mode
+
+A JVM reads no proxy variables, and Java's HTTP stacks cannot send proxy
+credentials from configuration alone. signal-cli is the case in point: its
+OkHttp clients and libsignal's Rust connections both take the proxy from the
+JVM's default `ProxySelector`, with no username or password. A parent that
+spawns a JVM adds `jvm=1` to the egress socket URL (`sandbox.RelayJVMParam`),
+and then:
+
+1. the helper also appends `-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=<port>`
+   (and the `http.` pair) to `JAVA_TOOL_OPTIONS`, after anything the parent set;
+2. the relay is started with the role's `Proxy-Authorization` value in its
+   environment, never its argv;
+3. for each connection the relay reads the first request head, up to 8 KiB and
+   30 seconds. A `CONNECT` with no `Proxy-Authorization` gets the role's added;
+   every other head, including a `CONNECT` that carries credentials of its own,
+   is forwarded unchanged. From there the connection is the same byte pipe.
+
+This grants the target nothing new. Its own environment already holds the same
+role and secret in `HTTPS_PROXY`, the relay listens only inside the target's
+network namespace, so no other process can reach it, and smokescreen still
+checks the credentials and the role's host list. Without `jvm=1` the relay
+parses nothing, as before.
 
 The relay confines itself before serving: NoNewPrivs, every capability dropped
 on every thread, Landlock with no rules (no filesystem, no TCP bind or connect,
