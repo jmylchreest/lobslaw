@@ -486,11 +486,12 @@ type messageRequest struct {
 // fields a channel client needs.
 // confirmationRequired answers a JSON client whose turn stopped at a confirmation.
 type confirmationRequired struct {
-	Error              string `json:"error"`
-	Status             string `json:"status"`
-	StreamingRequired  bool   `json:"streaming_required"`
-	ConfirmationReason string `json:"confirmation_reason,omitempty"`
-	TurnID             string `json:"turn_id,omitempty"`
+	Error                  string `json:"error"`
+	Status                 string `json:"status"`
+	StreamingRequired      bool   `json:"streaming_required"`
+	AuthenticationRequired bool   `json:"authentication_required,omitempty"`
+	ConfirmationReason     string `json:"confirmation_reason,omitempty"`
+	TurnID                 string `json:"turn_id,omitempty"`
 }
 
 type messageResponse struct {
@@ -635,14 +636,19 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	if out.NeedsConfirmation {
 		// A JSON client cannot answer a prompt, so it learns at once rather than at the turn's timeout.
+		message := "confirmation needed; interactive approval requires streaming (SSE); retry with Accept: text/event-stream"
+		if callerCannotAnswerPrompts(claims) {
+			message = "confirmation needed; " + anonymousApprovalGuidance
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(confirmationRequired{
-			Error:              "confirmation needed; interactive approval requires streaming (SSE); retry with Accept: text/event-stream",
-			Status:             restStatusNeedsConfirmation,
-			StreamingRequired:  true,
-			ConfirmationReason: out.ConfirmationReason,
-			TurnID:             out.TurnID,
+			Error:                  message,
+			Status:                 restStatusNeedsConfirmation,
+			StreamingRequired:      true,
+			AuthenticationRequired: callerCannotAnswerPrompts(claims),
+			ConfirmationReason:     out.ConfirmationReason,
+			TurnID:                 out.TurnID,
 		})
 		return
 	}
@@ -897,7 +903,7 @@ func (s *Server) handlePromptResolve(w http.ResponseWriter, r *http.Request, id 
 }
 
 func (s *Server) promptVisible(p *Prompt, authn requestAuth) bool {
-	if p == nil || authn.Claims == nil || authn.Claims.UserID == types.AnonymousUserID || p.RaisedFor == "" || p.RaisedFor == types.AnonymousUserID {
+	if p == nil || callerCannotAnswerPrompts(authn.Claims) || p.RaisedFor == "" || p.RaisedFor == types.AnonymousUserID {
 		return false
 	}
 	return p.RaisedFor == authn.Claims.UserID

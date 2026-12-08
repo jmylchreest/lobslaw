@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -23,12 +24,14 @@ import (
 func TestRESTJSONConfirmationRequiresStreaming(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name       string
-		configured bool
-		flushable  bool
-		accept     string
+		name          string
+		configured    bool
+		flushable     bool
+		accept        string
+		authenticated bool
 	}{
-		{name: "with registry", configured: true, flushable: true},
+		{name: "anonymous with registry", configured: true, flushable: true},
+		{name: "authenticated with registry", configured: true, flushable: true, authenticated: true},
 		{name: "without registry", flushable: true},
 		{name: "SSE without flusher", configured: true, accept: "text/event-stream"},
 	} {
@@ -36,7 +39,7 @@ func TestRESTJSONConfirmationRequiresStreaming(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				registry := NewPromptRegistry()
 				runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1)}
-				cfg := RESTConfig{QueueMode: QueueOff, TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}
+				cfg := RESTConfig{JWTValidator: webAuthValidator(t), QueueMode: QueueOff, TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}
 				if tc.configured {
 					cfg.Prompts = registry
 				}
@@ -51,6 +54,9 @@ func TestRESTJSONConfirmationRequiresStreaming(t *testing.T) {
 					}
 					r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"message":"write","session_id":"chat"}`))
 					r.Header.Set("Accept", tc.accept)
+					if tc.authenticated {
+						r.Header.Set("Authorization", "Bearer "+mintJWTWith(t, "alice", nil))
+					}
 					s.handleMessages(writer, r)
 					if elapsed := time.Since(started); elapsed != 0 {
 						t.Fatalf("confirmation advanced the clock by %v", elapsed)
@@ -59,12 +65,13 @@ func TestRESTJSONConfirmationRequiresStreaming(t *testing.T) {
 						t.Fatalf("response = %d %s: %s", w.Code, w.Header().Get("Content-Type"), w.Body.String())
 					}
 					var out struct {
-						Error              string `json:"error"`
-						Status             string `json:"status"`
-						StreamingRequired  bool   `json:"streaming_required"`
-						PromptID           string `json:"prompt_id"`
-						TurnID             string `json:"turn_id"`
-						ConfirmationReason string `json:"confirmation_reason"`
+						Error                  string `json:"error"`
+						Status                 string `json:"status"`
+						StreamingRequired      bool   `json:"streaming_required"`
+						AuthenticationRequired bool   `json:"authentication_required"`
+						PromptID               string `json:"prompt_id"`
+						TurnID                 string `json:"turn_id"`
+						ConfirmationReason     string `json:"confirmation_reason"`
 					}
 					if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 						t.Fatal(err)
@@ -72,8 +79,15 @@ func TestRESTJSONConfirmationRequiresStreaming(t *testing.T) {
 					if out.Status != "needs_confirmation" || !out.StreamingRequired || out.PromptID != "" || out.ConfirmationReason != "write needs approval" {
 						t.Fatalf("missing confirmation details: %+v", out)
 					}
-					if !strings.Contains(out.Error, "Accept: text/event-stream") {
-						t.Fatalf("missing SSE retry guidance: %q", out.Error)
+					wantError := "confirmation needed; interactive approval requires streaming (SSE); retry with Accept: text/event-stream"
+					if !tc.authenticated {
+						wantError = "confirmation needed; approval requires an authenticated caller; retry with a bearer token and Accept: text/event-stream"
+					}
+					if out.Error != wantError || out.AuthenticationRequired == tc.authenticated {
+						t.Fatalf("incorrect retry guidance: %+v", out)
+					}
+					if tc.authenticated && bytes.Contains(w.Body.Bytes(), []byte(`"authentication_required"`)) {
+						t.Fatal("authenticated response shape changed")
 					}
 					if out.TurnID == "" {
 						t.Fatal("missing turn ID")
@@ -541,26 +555,31 @@ func TestRESTKeepsACallerSuppliedTurnID(t *testing.T) {
 	}
 }
 
-func TestRESTAnonymousSSEConfirmationTimesOut(t *testing.T) {
+func TestRESTAnonymousSSEConfirmationRequiresAuthentication(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		registry := NewPromptRegistry()
 		runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1)}
-		s := NewServer(RESTConfig{Prompts: registry, ConfirmationTTL: time.Second, TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}, runner)
+		s := NewServer(RESTConfig{Prompts: registry, TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}, runner)
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"message":"write"}`))
 		r.Header.Set("Accept", "text/event-stream")
+		started := time.Now()
 		s.handleMessages(w, r)
-		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Confirmation timed_out") || len(runner.resumed) != 0 {
-			t.Fatalf("anonymous turn did not expire: %d %s", w.Code, w.Body.String())
+		if elapsed := time.Since(started); elapsed != 0 {
+			t.Errorf("confirmation advanced the clock by %v", elapsed)
 		}
-		if len(registry.prompts) != 1 {
-			t.Fatalf("prompts=%d, want 1", len(registry.prompts))
+		events := readSSE(t, bufio.NewReader(w.Body))
+		if w.Code != http.StatusOK || len(events) != 1 || events[0].Name != "final" {
+			t.Fatalf("expected an immediate final event: %d %s", w.Code, w.Body.String())
 		}
-		for _, p := range registry.prompts {
-			if p.RaisedFor != "anon" || p.Decision != PromptTimedOut {
-				t.Fatalf("unexpected anonymous prompt: %+v", p)
-			}
+		out := events[0].Data
+		wantReason := "write needs approval; approval requires an authenticated caller; retry with a bearer token and Accept: text/event-stream"
+		if out["needs_confirmation"] != true || out["confirmation_reason"] != wantReason || out["prompt_id"] != nil || out["turn_id"] == "" {
+			t.Errorf("missing authentication guidance: %+v", out)
+		}
+		if len(registry.prompts) != 0 || len(runner.resumed) != 0 {
+			t.Fatal("anonymous confirmation registered a prompt or resumed the action")
 		}
 	})
 }

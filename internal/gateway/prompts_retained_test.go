@@ -3,14 +3,17 @@ package gateway
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
@@ -105,11 +108,12 @@ func TestPromptOwnershipWithRetainedRecords(t *testing.T) {
 	}
 }
 
-func TestTypedAnonymousChatTimesOut(t *testing.T) {
+func TestTypedAnonymousChatRequiresAuthentication(t *testing.T) {
 	for _, bot := range []string{"", "worker"} {
 		t.Run(bot, func(t *testing.T) {
+			registry := NewPromptRegistry()
 			runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1)}
-			backend := NewServer(RESTConfig{ConfirmationTTL: time.Second, Prompts: NewPromptRegistry(), Bots: &memBots{recs: map[string]*pb.BotRecord{"worker": {Id: "worker", Owner: "user:anon"}}}}, runner)
+			backend := NewServer(RESTConfig{ConfirmationTTL: time.Minute, Prompts: registry, Bots: &memBots{recs: map[string]*pb.BotRecord{"worker": {Id: "worker", Owner: "user:anon"}}}}, runner)
 			client := testConsoleClient(t, backend)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -117,55 +121,69 @@ func TestTypedAnonymousChatTimesOut(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			var guidance string
 			for {
 				event, err := stream.Recv()
+				if err == io.EOF {
+					break
+				}
 				if err != nil {
 					t.Fatal(err)
 				}
-				id := event.GetNeedsConfirmation().GetPromptId()
-				if id == "" {
-					continue
+				if event.GetNeedsConfirmation() != nil {
+					t.Fatal("anonymous turn registered an unanswerable prompt")
 				}
-				p, err := backend.cfg.Prompts.Get(id)
-				if err != nil || p.RaisedFor != types.AnonymousUserID {
-					t.Fatalf("anonymous prompt = %+v, err=%v", p, err)
-				}
-				query := &pb.QueryConsoleRequest{Identity: consoleTestIdentity(), Query: &pb.QueryConsoleRequest_Prompt{Prompt: &pb.ConsoleTarget{Id: id}}}
-				if _, err := client.QueryConsole(ctx, query); status.Code(err) != codes.NotFound {
-					t.Fatalf("authenticated caller read anonymous prompt: %v", err)
-				}
-				query.Identity = consoleIdentity(anonClaims("public"))
-				if _, err := client.QueryConsole(ctx, query); status.Code(err) != codes.NotFound {
-					t.Fatalf("anonymous caller read prompt: %v", err)
-				}
-				_, err = client.MutateConsole(ctx, &pb.MutateConsoleRequest{Identity: query.Identity, Operation: &pb.MutateConsoleRequest_ResolvePrompt{ResolvePrompt: &pb.ConsolePromptDecision{Id: id}}})
-				if status.Code(err) != codes.NotFound {
-					t.Fatalf("anonymous caller answered prompt: %v", err)
-				}
-				for {
-					event, err := stream.Recv()
-					if err != nil {
-						t.Fatal(err)
+				if bot == "" && event.GetFinal() != nil {
+					final := event.GetFinal()
+					if !final.GetNeedsConfirmation() || final.GetPromptId() != "" {
+						t.Fatalf("unexpected confirmation shape: %v", final)
 					}
-					text := event.GetFinal().GetReply()
-					if bot != "" {
-						text = event.GetReply().GetText()
-					}
-					if text != "" {
-						if !strings.Contains(text, "timed_out") {
-							t.Fatalf("unexpected reply: %q", text)
-						}
-						break
-					}
+					guidance = final.GetConfirmationReason()
+				} else if bot != "" {
+					guidance = event.GetError().GetMessage()
 				}
-				p, err = backend.cfg.Prompts.Get(id)
-				if err != nil || p.Decision != PromptTimedOut || len(runner.resumed) != 0 {
-					t.Fatalf("anonymous turn did not expire: %+v, err=%v", p, err)
-				}
-				return
+			}
+			want := "write needs approval; approval requires an authenticated caller; retry with a bearer token and Accept: text/event-stream"
+			if guidance != want {
+				t.Fatalf("missing authentication guidance: %q", guidance)
+			}
+			if len(registry.prompts) != 0 || len(runner.resumed) != 0 {
+				t.Fatal("anonymous confirmation registered a prompt or resumed the action")
 			}
 		})
 	}
+}
+
+func TestRetainedAnonymousChatRequiresAuthentication(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		registry := NewPromptRegistry()
+		runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1)}
+		s := NewServer(RESTConfig{Prompts: registry, TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}, runner)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		request := chatTurnRequest{ID: "turn", Message: "write", SessionID: "session"}
+		if _, _, err := s.chatTurns.create(types.AnonymousUserID, request, cancel); err != nil {
+			t.Fatal(err)
+		}
+		started := time.Now()
+		s.executeChatTurn(ctx, anonClaims("public"), request, "", nil, func() {}, cancel)
+		if elapsed := time.Since(started); elapsed != 0 {
+			t.Errorf("confirmation advanced the clock by %v", elapsed)
+		}
+		got := s.chatTurns.get(types.AnonymousUserID, request.ID)
+		var result pb.ConsoleReply
+		if err := protojson.Unmarshal(got.Data, &result); err != nil {
+			t.Fatal(err)
+		}
+		want := "write needs approval; approval requires an authenticated caller; retry with a bearer token and Accept: text/event-stream"
+		if got.State != "completed" || got.Event != "final" || !result.NeedsConfirmation || result.ConfirmationReason != want || result.PromptId != "" {
+			t.Errorf("missing final authentication guidance: %+v", got)
+		}
+		if len(registry.prompts) != 0 || len(runner.resumed) != 0 {
+			t.Fatal("anonymous confirmation registered a prompt or resumed the action")
+		}
+	})
 }
 
 func TestChannelPromptsRejectReservedOwners(t *testing.T) {
