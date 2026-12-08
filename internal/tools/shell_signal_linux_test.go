@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -215,4 +216,28 @@ type shellResult struct {
 	Stdout   string `json:"stdout"`
 	Stderr   string `json:"stderr"`
 	ExitCode int    `json:"exit_code"`
+}
+
+// A shell_command policy, from policy.d or anywhere else, that grants
+// the Signal data directory is refused before the shell starts while the
+// channel's protection is registered. Not parallel: protections are
+// process-wide.
+func TestShellPolicyGrantingProtectedKeysIsRefused(t *testing.T) {
+	keys, _, _, _ := signalFixture(t)
+	dataDir := filepath.Dir(keys)
+	protection, err := sandbox.Protect("the Signal channel", []string{dataDir}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer protection.Release()
+	builtins, registry := NewBuiltins(), NewRegistry()
+	if err := RegisterShellBuiltin(builtins, registry); err != nil {
+		t.Fatal(err)
+	}
+	registry.SetPolicy("shell_command", &sandbox.Policy{Mounts: []sandbox.PolicyMount{{Path: dataDir, Read: true}}})
+	handler, _ := builtins.Get("shell_command")
+	out, _, err := handler(context.Background(), map[string]string{"command": "cat " + keys})
+	if !errors.Is(err, sandbox.ErrProtected) || strings.Contains(string(out), "identity-key-material") {
+		t.Fatalf("err = %v, out = %s; want the policy refused before the shell ran", err, out)
+	}
 }

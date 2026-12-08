@@ -255,6 +255,12 @@ func loadToolPolicies(dir, prefix string, into map[string]*Policy, result *LoadR
 			result.Rejected = append(result.Rejected, prefix+name)
 			continue
 		}
+		// Apply would refuse it every time; say so once, here.
+		if err := CheckProtected(policy); err != nil {
+			result.Rejected = append(result.Rejected, prefix+name)
+			result.Errors = append(result.Errors, fmt.Errorf("%s: %w", path, err))
+			continue
+		}
 		into[name] = policy
 	}
 	return nil

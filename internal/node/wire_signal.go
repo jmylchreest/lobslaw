@@ -46,7 +46,8 @@ type signalChannel struct {
 	gate singleton.Gate
 	run  func(context.Context)
 	name string
-	// unprotect takes the data directory off the hardline floor.
+	// unprotect takes the data directory off the hardline floor and
+	// releases the channel's sandbox protection.
 	unprotect func()
 }
 
@@ -72,32 +73,44 @@ func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChanne
 	if dataDir, err = signalcli.PrepareDataDir(dataDir, forbidden); err != nil {
 		return nil, err
 	}
+	protection, err := signalcli.Protect(ch.SignalCLI, dataDir)
+	if err != nil {
+		return nil, err
+	}
+	unprotect, err := policy.ProtectDir("signal-keys", "this is signal-cli's data directory, which holds the Signal channel's identity keys", dataDir)
+	if err != nil {
+		protection.Release()
+		return nil, err
+	}
+	release := func() {
+		unprotect()
+		protection.Release()
+	}
 	spawn, err := signalcli.ExecSpawner(signalcli.SpawnConfig{
-		Command:  ch.SignalCLI,
-		DataDir:  dataDir,
-		ProxyURL: n.signalProxyURL(),
-		Log:      n.log,
+		Command:    ch.SignalCLI,
+		DataDir:    dataDir,
+		ProxyURL:   n.signalProxyURL(),
+		Protection: protection,
+		Log:        n.log,
 	})
 	if err != nil {
+		release()
 		return nil, err
 	}
 	sup, err := signalcli.NewSupervisor(signalcli.SupervisorConfig{
 		DataDir:           dataDir,
 		Account:           ch.Account,
 		Forbidden:         forbidden,
-		Preflight:         func() error { return n.signalPreflight(dataDir) },
+		Preflight:         n.signalPreflight,
 		Spawn:             spawn,
 		MaxRestartBackoff: ch.RestartMaxBackoff,
 		Log:               n.log.With("channel", "signal"),
 	})
 	if err != nil {
+		release()
 		return nil, err
 	}
-	unprotect, err := policy.ProtectDir("signal-keys", "this is signal-cli's data directory, which holds the Signal channel's identity keys", dataDir)
-	if err != nil {
-		return nil, err
-	}
-	sc := &signalChannel{sup: sup, name: signalLeaseName, unprotect: unprotect}
+	sc := &signalChannel{sup: sup, name: signalLeaseName, unprotect: release}
 	if n.raft == nil || n.store == nil {
 		// One node, no cluster: nothing to coordinate with.
 		sc.gate = ownedGate{}
@@ -136,10 +149,11 @@ func (n *Node) startSignal(ctx context.Context) {
 }
 
 // signalPreflight runs before every start of signal-cli and after every
-// health probe. Beside the host and the shell having Landlock, the shell's
-// grants, an operator's policy.d policy among them, must stay clear of the
-// data directory.
-func (n *Node) signalPreflight(dataDir string) error {
+// health probe. Beside the host and the shell having Landlock, the
+// shell's policy, an operator's policy.d policy among them, must be one
+// the sandbox's protections allow: Apply would refuse every command
+// otherwise, and the operator should hear why from the channel.
+func (n *Node) signalPreflight() error {
 	if err := signalToolsConfined(sandbox.Probe(), n.shellUnconfined()); err != nil {
 		return err
 	}
@@ -149,19 +163,7 @@ func (n *Node) signalPreflight(dataDir string) error {
 	if _, ok := n.toolRegistry.Get("shell_command"); !ok {
 		return nil
 	}
-	return shellClearOf(dataDir, n.toolRegistry.PolicyFor("shell_command"))
-}
-
-// shellClearOf refuses a shell whose grants under operator reach dataDir.
-func shellClearOf(dataDir string, operator *sandbox.Policy) error {
-	grants, err := tools.ShellGrantedPaths(operator)
-	if err != nil {
-		return fmt.Errorf("signal: shell_command's policy: %w", err)
-	}
-	if err := signalcli.CheckGrants(dataDir, grants); err != nil {
-		return fmt.Errorf("signal: shell_command's grants, policy.d included: %w", err)
-	}
-	return nil
+	return shellAllowed(n.toolRegistry.PolicyFor("shell_command"))
 }
 
 // shellUnconfined reports whether this node's shell_command, if it has
@@ -176,12 +178,29 @@ func (n *Node) shellUnconfined() bool {
 	return tools.ShellUnconfined(n.toolRegistry.PolicyFor("shell_command"))
 }
 
+// shellAllowed refuses a shell whose policy under operator grants what a
+// registered protection forbids.
+func shellAllowed(operator *sandbox.Policy) error {
+	p, err := tools.ShellPolicy(operator)
+	if err != nil {
+		return fmt.Errorf("signal: shell_command's policy: %w", err)
+	}
+	if err := sandbox.CheckProtected(p); err != nil {
+		return fmt.Errorf("signal: shell_command, policy.d included: %w", err)
+	}
+	return nil
+}
+
 // SignalLinkPreflight is the node's confinement check for `lobslaw signal
 // link`, judged from config: the host, whether shell_command would run
 // without Landlock on a node booted from cfg with policyDirs, and whether
-// its grants would reach dataDir, as PrepareDataDir resolved it.
-func SignalLinkPreflight(cfg *config.Config, policyDirs []string, dataDir string) error {
-	shell, unconfined := shellPolicyByConfig(cfg, policyDirs)
+// its policy grants what the channel's protection forbids. Call it with
+// the protection registered.
+func SignalLinkPreflight(cfg *config.Config, policyDirs []string) error {
+	shell, unconfined, err := shellPolicyByConfig(cfg, policyDirs)
+	if err != nil {
+		return err
+	}
 	if err := signalToolsConfined(sandbox.Probe(), unconfined); err != nil {
 		return err
 	}
@@ -190,29 +209,35 @@ func SignalLinkPreflight(cfg *config.Config, policyDirs []string, dataDir string
 		// checked with the rest of the tool grants.
 		shell = &sandbox.Policy{}
 	}
-	return shellClearOf(dataDir, shell)
+	return shellAllowed(shell)
 }
 
 // shellPolicyByConfig mirrors shellUnconfined without a running node: it
 // returns the policy.d policy for shell_command, if any, and whether the
 // shell would get no Landlock: no local storage mount and no such policy.
-// A policy.d that fails to load counts as none.
-func shellPolicyByConfig(cfg *config.Config, policyDirs []string) (*sandbox.Policy, bool) {
+// A policy.d that fails to load counts as none; one refused for granting
+// a protected path is returned as that error.
+func shellPolicyByConfig(cfg *config.Config, policyDirs []string) (*sandbox.Policy, bool, error) {
 	var policy *sandbox.Policy
 	if len(policyDirs) > 0 {
 		if res, err := sandbox.LoadPolicyDirs(policyDirs, sandbox.LoadOptions{}); err == nil {
+			for _, err := range res.Errors {
+				if errors.Is(err, sandbox.ErrProtected) {
+					return nil, false, fmt.Errorf("signal: policy.d: %w", err)
+				}
+			}
 			policy = res.Policies["shell_command"]
 		}
 	}
 	if policy != nil {
-		return policy, false
+		return policy, false, nil
 	}
 	for _, m := range cfg.Storage.Mounts {
 		if m.Label != "" && m.Type == "local" && m.Path != "" {
-			return nil, false
+			return nil, false, nil
 		}
 	}
-	return nil, true
+	return nil, true, nil
 }
 
 // signalToolsConfined is why a tool on this node could reach signal-cli's

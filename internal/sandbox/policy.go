@@ -95,6 +95,11 @@ type Policy struct {
 	// refused. Apply adds the node-wide list (SetRequired); the helper
 	// enforces it before execve.
 	Require []string `json:"require,omitempty"`
+
+	// Holder, when set, is the Protection whose paths this policy may
+	// grant: the policy of the component that registered it. Never
+	// serialised; the parent checks it before anything is spawned.
+	Holder *Protection `json:"-"`
 }
 
 // PolicyMount is one filesystem area the subprocess may access,

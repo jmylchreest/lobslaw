@@ -1,6 +1,7 @@
 package node
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -107,57 +108,49 @@ func TestShellWithAnOperatorPolicyIsConfined(t *testing.T) {
 // The link command judges the shell from config, as the node would boot.
 func TestShellPolicyByConfig(t *testing.T) {
 	t.Parallel()
-	if _, unconfined := shellPolicyByConfig(&config.Config{}, nil); !unconfined {
+	if _, unconfined, _ := shellPolicyByConfig(&config.Config{}, nil); !unconfined {
 		t.Error("no mounts and no policy.d: shell reported confined")
 	}
 	remote := &config.Config{}
 	remote.Storage.Mounts = []config.StorageMountConfig{{Label: "s3", Type: "rclone"}}
-	if _, unconfined := shellPolicyByConfig(remote, nil); !unconfined {
+	if _, unconfined, _ := shellPolicyByConfig(remote, nil); !unconfined {
 		t.Error("a remote mount grants the shell nothing, but counted as confining it")
 	}
 	local := &config.Config{}
 	local.Storage.Mounts = []config.StorageMountConfig{{Label: "work", Type: "local", Path: "/srv/work"}}
-	if _, unconfined := shellPolicyByConfig(local, nil); unconfined {
+	if _, unconfined, _ := shellPolicyByConfig(local, nil); unconfined {
 		t.Error("a local mount gives the shell Landlock, but it was reported unconfined")
 	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "shell_command.toml"), []byte("[sandbox]\nno_new_privs = true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if p, unconfined := shellPolicyByConfig(&config.Config{}, []string{dir}); unconfined || p == nil {
+	if p, unconfined, _ := shellPolicyByConfig(&config.Config{}, []string{dir}); unconfined || p == nil {
 		t.Error("a policy.d policy for shell_command was not counted")
 	}
 }
 
 // An operator's shell policy is what gives a node without storage mounts
-// its Landlock, and nothing else checks what it grants. One that reaches
-// the data directory, or a directory above it, is refused; so is a data
-// directory under one of the shell's own system paths.
-func TestShellGrantsMustStayClearOfTheDataDir(t *testing.T) {
-	t.Parallel()
-	root := outsideShellGrants(t)
-	dataDir := filepath.Join(root, "lobslaw", "signal")
-	etc, err := filepath.EvalSymlinks("/etc")
+// its Landlock. One granting what the channel's protection forbids is
+// refused by the preflight, which names it, as well as by every Apply.
+func TestShellAllowedChecksTheChannelsProtection(t *testing.T) { // not parallel: protections are process-wide
+	dataDir := filepath.Join(outsideShellGrants(t), "signal")
+	if err := os.Mkdir(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := shellAllowed(&sandbox.Policy{Mounts: []sandbox.PolicyMount{{Path: filepath.Dir(dataDir), Read: true}}}); err != nil {
+		t.Fatalf("refused with nothing protected: %v", err)
+	}
+	prot, err := sandbox.Protect("the Signal channel", []string{dataDir}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, tc := range map[string]struct {
-		dataDir string
-		policy  *sandbox.Policy
-	}{
-		"a mount above it":       {dataDir, &sandbox.Policy{Mounts: []sandbox.PolicyMount{{Path: filepath.Join(root, "lobslaw"), Read: true}}}},
-		"a mount inside it":      {dataDir, &sandbox.Policy{Mounts: []sandbox.PolicyMount{{Path: filepath.Join(dataDir, "data"), Read: true}}}},
-		"an allowed path":        {dataDir, &sandbox.Policy{AllowedPaths: []string{root}}},
-		"a read-only path":       {dataDir, &sandbox.Policy{ReadOnlyPaths: []string{dataDir}}},
-		"under the shell's /etc": {filepath.Join(etc, "lobslaw", "signal"), &sandbox.Policy{}},
-	} {
-		if err := shellClearOf(tc.dataDir, tc.policy); err == nil {
-			t.Errorf("%s: a shell reaching the data directory was allowed", name)
-		}
+	defer prot.Release()
+	if err := shellAllowed(&sandbox.Policy{Mounts: []sandbox.PolicyMount{{Path: filepath.Dir(dataDir), Read: true}}}); !errors.Is(err, sandbox.ErrProtected) {
+		t.Fatalf("a shell policy over the data directory: err = %v, want it refused", err)
 	}
-	unrelated := &sandbox.Policy{Mounts: []sandbox.PolicyMount{{Path: filepath.Join(root, "work"), Read: true, Write: true}}}
-	if err := shellClearOf(dataDir, unrelated); err != nil {
-		t.Errorf("an unrelated mount refused: %v", err)
+	if err := shellAllowed(&sandbox.Policy{}); err != nil {
+		t.Fatalf("the shell's own floor refused: %v", err)
 	}
 }
 
@@ -181,8 +174,7 @@ func TestSignalChannelRequiresLandlockOfEveryCommand(t *testing.T) {
 
 // The preflight the supervisor runs checks the live shell policy, so a
 // policy.d reload that grants the data directory stops signal-cli.
-func TestSignalPreflightRefusesAShellPolicyOverTheDataDir(t *testing.T) {
-	t.Parallel()
+func TestSignalPreflightRefusesAShellPolicyOverTheDataDir(t *testing.T) { // not parallel: protections are process-wide
 	if signalToolsConfined(sandbox.Probe(), false) != nil {
 		t.Skip("this host cannot run the Signal channel at all")
 	}
@@ -191,14 +183,22 @@ func TestSignalPreflightRefusesAShellPolicyOverTheDataDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	dataDir := filepath.Join(outsideShellGrants(t), "signal")
+	if err := os.Mkdir(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	prot, err := sandbox.Protect("the Signal channel", []string{dataDir}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prot.Release()
 	n := &Node{toolRegistry: reg}
 	reg.SetPolicy("shell_command", &sandbox.Policy{})
-	if err := n.signalPreflight(dataDir); err != nil {
+	if err := n.signalPreflight(); err != nil {
 		t.Fatalf("refused a shell policy clear of the data directory: %v", err)
 	}
 	reg.SetPolicy("shell_command", &sandbox.Policy{Mounts: []sandbox.PolicyMount{{Path: filepath.Dir(dataDir), Read: true}}})
-	if err := n.signalPreflight(dataDir); err == nil {
-		t.Fatal("allowed a shell policy granting the data directory's parent")
+	if err := n.signalPreflight(); !errors.Is(err, sandbox.ErrProtected) {
+		t.Fatalf("a shell policy granting the data directory's parent: err = %v", err)
 	}
 }
 

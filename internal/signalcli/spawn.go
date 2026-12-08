@@ -39,6 +39,9 @@ type SpawnConfig struct {
 	// ProxyURL is the egress socket URL for Role, as
 	// SubprocessUDSProxyURL issues it. Required where the sandbox runs.
 	ProxyURL string
+	// Protection is what Protect registered for this channel; signal-cli's
+	// own policy is the one allowed to grant it.
+	Protection *sandbox.Protection
 	// Apply confines the command; sandbox.Apply in production.
 	Apply func(*exec.Cmd, *sandbox.Policy) (*sandbox.Confinement, error)
 	Log   *slog.Logger
@@ -49,15 +52,9 @@ type SpawnConfig struct {
 // writable path, and egress only through the relay to Role's hosts.
 // Where any of that cannot apply, signal-cli does not start.
 func ExecSpawner(cfg SpawnConfig) (Spawner, error) {
-	if cfg.Command == "" {
-		cfg.Command = DefaultCommand
-	}
-	path, err := exec.LookPath(cfg.Command)
+	path, err := resolveCommand(cfg.Command)
 	if err != nil {
-		return nil, fmt.Errorf("signal-cli: %w", err)
-	}
-	if path, err = filepath.Abs(path); err != nil {
-		return nil, fmt.Errorf("signal-cli: %w", err)
+		return nil, err
 	}
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
@@ -72,7 +69,7 @@ func ExecSpawner(cfg SpawnConfig) (Spawner, error) {
 		}
 		// Built per start, after the data directory exists: Landlock
 		// drops a rule for a path that is missing when it is resolved.
-		policy, err := spawnPolicy(path, cfg.DataDir)
+		policy, err := spawnPolicy(path, cfg.DataDir, cfg.Protection)
 		if err != nil {
 			return nil, fmt.Errorf("signal-cli sandbox policy: %w", err)
 		}
@@ -132,7 +129,7 @@ func startChild(cmd *exec.Cmd, conf *sandbox.Confinement, log *slog.Logger) (*Ch
 // and writes only the data directory. /tmp, which every tool shares, is
 // left out: the JVM's temporary files go under the data directory, so no
 // tool can swap the native library the JVM extracts before it loads it.
-func spawnPolicy(command, dataDir string) (*sandbox.Policy, error) {
+func spawnPolicy(command, dataDir string, holder *sandbox.Protection) (*sandbox.Policy, error) {
 	base := sandbox.SubprocessPolicy{ExecDirs: execDirs(command), Isolated: true}.Build()
 	base.Mounts = slices.DeleteFunc(base.Mounts, func(m sandbox.PolicyMount) bool { return m.Path == "/tmp" })
 	base.Mounts = append(base.Mounts, sandbox.PolicyMount{Path: dataDir, Read: true, Write: true})
@@ -143,7 +140,45 @@ func spawnPolicy(command, dataDir string) (*sandbox.Policy, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The one policy that may grant what Protect registered.
+	p.Holder = holder
 	return &p, p.Validate()
+}
+
+// resolveCommand is signal-cli's absolute path: command, or
+// DefaultCommand when empty, looked up on PATH.
+func resolveCommand(command string) (string, error) {
+	if command == "" {
+		command = DefaultCommand
+	}
+	path, err := exec.LookPath(command)
+	if err != nil {
+		return "", fmt.Errorf("signal-cli: %w", err)
+	}
+	if path, err = filepath.Abs(path); err != nil {
+		return "", fmt.Errorf("signal-cli: %w", err)
+	}
+	return path, nil
+}
+
+// Protect registers with the sandbox what no tool may be granted while
+// the channel runs: dataDir, which holds the keys, in any way; and
+// signal-cli's executable, its install root and JAVA_HOME for writing,
+// through which a tool could put its own code in signal-cli's place,
+// inside the sandbox that holds the keys and reaches Signal. Pass it as
+// SpawnConfig.Protection, and release it once the channel stops.
+func Protect(command, dataDir string) (*sandbox.Protection, error) {
+	path, err := resolveCommand(command)
+	if err != nil {
+		return nil, err
+	}
+	noWrite := []string{path}
+	for _, dir := range execDirs(path) {
+		if _, err := os.Stat(dir); err == nil {
+			noWrite = append(noWrite, dir)
+		}
+	}
+	return sandbox.Protect("the Signal channel", []string{dataDir}, noWrite)
 }
 
 // execDirs grants the install root, not just the script's directory: the

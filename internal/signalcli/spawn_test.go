@@ -1,6 +1,7 @@
 package signalcli
 
 import (
+	"errors"
 	"net/url"
 	"os"
 	"os/exec"
@@ -19,7 +20,7 @@ func TestSpawnPolicyWritesOnlyTheDataDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := spawnPolicy("/opt/signal-cli/bin/signal-cli", dataDir)
+	p, err := spawnPolicy("/opt/signal-cli/bin/signal-cli", dataDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,5 +139,58 @@ func TestExecSpawnerRefusesWhenTheSandboxCannotApply(t *testing.T) {
 			child.Kill()
 			t.Error("signal-cli started unconfined")
 		}
+	}
+}
+
+// No tool may be granted the keys at all, nor write to signal-cli, its
+// install root or the Java it runs on: either would let a tool's code run
+// as signal-cli, beside the keys. Not parallel: protections are
+// process-wide.
+func TestProtectCoversTheKeysAndWhatSignalCLIRuns(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	install := filepath.Join(root, "opt", "signal-cli")
+	java := filepath.Join(root, "jvm")
+	for _, d := range []string{filepath.Join(install, "bin"), java} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	command := filepath.Join(install, "bin", "signal-cli")
+	if err := os.WriteFile(command, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JAVA_HOME", java)
+	dataDir, err := PrepareDataDir(filepath.Join(root, "signal"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	protection, err := Protect(command, dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer protection.Release()
+
+	grant := func(path string, write bool) *sandbox.Policy {
+		return &sandbox.Policy{Mounts: []sandbox.PolicyMount{{Path: path, Read: true, Write: write, Exec: !write}}}
+	}
+	for _, p := range []*sandbox.Policy{grant(dataDir, false), grant(root, false), grant(install, true), grant(command, true), grant(java, true)} {
+		if err := sandbox.CheckProtected(p); !errors.Is(err, sandbox.ErrProtected) {
+			t.Errorf("granting %s (write %v): err = %v, want it refused", p.Mounts[0].Path, p.Mounts[0].Write, err)
+		}
+	}
+	for _, p := range []*sandbox.Policy{grant(install, false), grant(java, false)} {
+		if err := sandbox.CheckProtected(p); err != nil {
+			t.Errorf("read and exec of %s refused: %v", p.Mounts[0].Path, err)
+		}
+	}
+	own, err := spawnPolicy(command, dataDir, protection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sandbox.CheckProtected(own); err != nil {
+		t.Fatalf("signal-cli's own policy refused: %v", err)
 	}
 }

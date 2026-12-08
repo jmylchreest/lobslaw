@@ -75,7 +75,12 @@ func signalLink(args []string) error {
 	if dataDir, err = signalcli.PrepareDataDir(dataDir, forbidden); err != nil {
 		return err
 	}
-	if err := node.SignalLinkPreflight(cfg, resolvePolicyDirs(nil, cfg), dataDir); err != nil {
+	protection, err := signalcli.Protect(ch.SignalCLI, dataDir)
+	if err != nil {
+		return err
+	}
+	defer protection.Release()
+	if err := node.SignalLinkPreflight(cfg, resolvePolicyDirs(nil, cfg)); err != nil {
 		return err
 	}
 	sandbox.SetRequired(cfg.Sandbox.Require)
@@ -100,10 +105,11 @@ func signalLink(args []string) error {
 	defer func() { _ = prov.Stop(context.Background()) }()
 
 	spawn, err := signalcli.ExecSpawner(signalcli.SpawnConfig{
-		Command:  ch.SignalCLI,
-		DataDir:  dataDir,
-		ProxyURL: prov.SubprocessUDSProxyURL(egress.SignalRole),
-		Log:      log,
+		Command:    ch.SignalCLI,
+		DataDir:    dataDir,
+		ProxyURL:   prov.SubprocessUDSProxyURL(egress.SignalRole),
+		Protection: protection,
+		Log:        log,
 	})
 	if err != nil {
 		return err

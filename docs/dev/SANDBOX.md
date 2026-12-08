@@ -270,6 +270,30 @@ the report shows `private_root` missing; any failure after the namespace exists
 fails the command. A policy with no paths, or one granting `/`, gets none.
 `shell_command` runs without a user namespace, so it keeps the host's tree.
 
+## Protected paths
+
+A component that keeps secrets or code on disk registers them with
+`sandbox.Protect` while it runs (`internal/sandbox/protected.go`). Each
+protection names paths no other policy may grant at all, and paths no other
+policy may grant write to. The Signal channel protects its data directory,
+which holds the linked device's identity keys, from any grant, and signal-cli's
+executable, its install root and `JAVA_HOME` from write grants, through which a
+tool could put its own code in signal-cli's place.
+
+`Apply` checks every policy before anything is spawned, so the rule holds for
+every spawner and every source of grants: presets, `policy.d` and its hot
+reloads, storage mounts, an MCP server's command and launcher directories, and
+skills. The `policy.d` loader also rejects a file that grants a protected path,
+with the reason, so the operator hears of it once rather than at every call.
+Grants and protected paths are compared resolved, in both directions: a grant
+of a parent covers the protected path, and a grant inside it is part of it. A
+grant that does not exist yet is resolved through its deepest existing
+ancestor. Only the holder's own policy (`Policy.Holder`, never serialised)
+may grant what it registered.
+
+The in-process fs builtins do not spawn, so the hardline floor protects the
+same data directory for them (`policy.ProtectDir`).
+
 ## Capability drop
 
 A tool in a user namespace is uid 0 there, and root keeps its capabilities

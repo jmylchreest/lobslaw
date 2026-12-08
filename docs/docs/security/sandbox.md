@@ -133,6 +133,10 @@ Landlock is best-effort: on a kernel without it the filesystem restriction silen
 - **Each call.** The helper records which layers applied. `lobslaw trace <turn>` shows them in its `CONFINEMENT` column (for example `no_new_privs landlock:v5/12 seccomp:31`; `none` means the tool had no sandbox), and the node logs a WARN, once per tool and mechanism, when a tool ran with less than its policy asked for. Tracing is off by default, and no audit entry is written per tool call.
 - **Refusing.** `[sandbox] require = ["landlock", "seccomp"]` makes a tool that would run without a listed mechanism fail instead, before its code starts. A tool with no policy is refused too. The node also refuses to start on a host that lacks one. See [configuration](/configuration/reference#sandbox).
 
+## Protected paths
+
+Some paths are off limits to every tool, whatever its policy grants. While a Signal channel runs, no tool may be granted signal-cli's data directory in any way, and none may be granted write access to signal-cli, its install directory or the Java it runs on. A grant of a directory above one of them counts. A tool whose policy would grant one, through a preset, `policy.d`, a storage mount or an MCP server's directories, is refused before it starts, and a `policy.d` file that grants one is rejected when it loads.
+
 ## Stdio MCP servers
 
 On Linux a stdio MCP server runs under NoNewPrivs, a private root, Landlock, seccomp and dropped capabilities, sees only `PATH`, `HOME` and its own `env`, and can read and execute only the system libraries, its own command's directory and a launcher cache that no other server can reach. `<config-dir>/policy.d/mcp/<name>.toml` widens that. It gets its own user, PID, IPC and UTS namespaces, and falls back to lobslaw's own, with a warning, only on a host that refuses them. `network_isolation = true` also gives it a network namespace and the relay, so that its `networks` list is enforced rather than advisory. The `install` command runs before the server under the same policy and cache. Off Linux a stdio server runs unconfined. See [MCP servers](/configuration/reference#mcpserversname).
