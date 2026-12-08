@@ -704,7 +704,8 @@ account = "+447700900123"      # the number `lobslaw signal link` printed
 # signal-cli on PATH when empty.
 signal_cli = "/opt/signal-cli/bin/signal-cli"
 # Holds the linked device's identity keys. Empty → <data_dir>/signal.
-# Must be 0700 and outside every storage mount, incoming_dir and /tmp,
+# Must be 0700 and outside every storage mount, incoming_dir, /tmp and
+# every path shell_command is granted, its policy.d policy included,
 # with no whitespace or quotes in the path, and under directories only
 # root or the node's user can write.
 signal_data_dir = "/var/lib/lobslaw/signal"

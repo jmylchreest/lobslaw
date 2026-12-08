@@ -68,14 +68,14 @@ func signalLink(args []string) error {
 	if !ok {
 		return errors.New(`no [[gateway.channels]] entry with type = "signal"`)
 	}
-	if err := node.SignalLinkPreflight(cfg, resolvePolicyDirs(nil, cfg)); err != nil {
-		return err
-	}
 	dataDir, forbidden, err := node.SignalPaths(cfg, ch)
 	if err != nil {
 		return err
 	}
 	if dataDir, err = signalcli.PrepareDataDir(dataDir, forbidden); err != nil {
+		return err
+	}
+	if err := node.SignalLinkPreflight(cfg, resolvePolicyDirs(nil, cfg), dataDir); err != nil {
 		return err
 	}
 	sandbox.SetRequired(cfg.Sandbox.Require)

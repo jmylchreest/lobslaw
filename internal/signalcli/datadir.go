@@ -65,21 +65,31 @@ func PrepareDataDir(dir string, forbidden []string) (string, error) {
 			break
 		}
 	}
-	for _, grant := range forbidden {
+	if err := CheckGrants(resolved, forbidden); err != nil {
+		return "", err
+	}
+	return resolved, nil
+}
+
+// CheckGrants refuses a data directory, as PrepareDataDir resolved it,
+// that overlaps any of grants: paths a tool may reach. A grant is
+// compared after resolving symlinks, so a link cannot smuggle the data
+// directory into it, and one that does not exist yet still names where a
+// tool will be allowed.
+func CheckGrants(dataDir string, grants []string) error {
+	for _, grant := range grants {
 		if grant == "" {
 			continue
 		}
 		g, err := filepath.EvalSymlinks(grant)
 		if err != nil {
-			// A grant that does not exist yet still names where a tool
-			// will be allowed; compare its cleaned form.
 			g = filepath.Clean(grant)
 		}
-		if within(resolved, g) || within(g, resolved) {
-			return "", fmt.Errorf("signal data directory %q overlaps %q, which tools can reach; move it outside every storage mount, the incoming directory and temporary directories", dir, grant)
+		if within(dataDir, g) || within(g, dataDir) {
+			return fmt.Errorf("signal data directory %q overlaps %q, which tools can reach; move it outside every tool grant, storage mount, the incoming directory and temporary directories", dataDir, grant)
 		}
 	}
-	return resolved, nil
+	return nil
 }
 
 func unsafePathRune(r rune) bool {

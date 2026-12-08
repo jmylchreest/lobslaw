@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -260,6 +261,25 @@ func buildShellPolicy(operator *sandbox.Policy) (*sandbox.Policy, error) {
 // active and no operator policy applies, so buildShellPolicy returns nil.
 func ShellUnconfined(operator *sandbox.Policy) bool {
 	return len(LandlockMounts()) == 0 && operator == nil
+}
+
+// ShellGrantedPaths is every path shell_command may reach under operator:
+// its system floor, the storage mounts and the operator policy's own
+// paths, presets included. Nil when the shell would run unconfined, which
+// ShellUnconfined reports.
+func ShellGrantedPaths(operator *sandbox.Policy) ([]string, error) {
+	if ShellUnconfined(operator) {
+		return nil, nil
+	}
+	p, err := buildShellPolicy(operator)
+	if err != nil || p == nil {
+		return nil, err
+	}
+	paths := slices.Concat(p.AllowedPaths, p.ReadOnlyPaths)
+	for _, m := range p.Mounts {
+		paths = append(paths, m.Path)
+	}
+	return paths, nil
 }
 
 // stderrForLog is the logging sink for the one-time shell-not-sandboxed
