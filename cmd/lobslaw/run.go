@@ -109,6 +109,7 @@ var commandSummaries = map[string]string{
 	"enrol":         "ask a cluster for an operator credential",
 	"nodeid":        "print this machine's node id",
 	"context":       "named clusters this CLI can reach",
+	"signal":        "link signal-cli to the bot number for the Signal channel",
 	"doctor":        "check a node's configuration and reachability",
 	"embed-eval":    "measure an embedding model against this node's own memories",
 	"sandbox-exec":  "internal reexec helper; not typed by hand",

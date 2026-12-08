@@ -149,6 +149,7 @@ func topLevelDispatchers() []topLevelCommand {
 		{name: "enrol", dispatch: dispatchEnrol},
 		{name: "nodeid", dispatch: dispatchNodeID},
 		{name: "context", dispatch: dispatchContext},
+		{name: "signal", dispatch: dispatchSignal},
 		{name: "doctor", dispatch: dispatchDoctor},
 		{name: "embed-eval", dispatch: dispatchEmbedEval},
 		// Documented despite being reexec helpers nobody types: they

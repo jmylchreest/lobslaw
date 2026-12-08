@@ -71,6 +71,8 @@ lobslaw session            # read conversation transcripts
   session list             # one line per conversation
   session show <id>        # full transcript
   session search <text>    # substring search across transcripts
+lobslaw signal             # signal-cli for the Signal channel
+  signal link              # link signal-cli to the bot number as a secondary device
 lobslaw sandbox-exec       # hidden — used by the sandbox reexec helper
 lobslaw sandbox-relay      # hidden — proxy relay inside an isolated tool's network namespace
 ```
@@ -838,6 +840,28 @@ seeded at boot instead.
 
 There is no `session forget`. Deleting a conversation is a replicated
 operation and goes through the running node.
+
+## `lobslaw signal link`
+
+Links signal-cli to the bot's Signal number as a secondary device. The number's
+primary device stays on a phone you hold, so you can unlink lobslaw from that
+phone at any time.
+
+```bash
+lobslaw signal link --config config.toml
+lobslaw signal link --config config.toml --device-name "home lobslaw"
+```
+
+It reads the `type = "signal"` entry in `[[gateway.channels]]`, prepares the
+channel's data directory (mode 0700, outside every storage mount, the incoming
+directory and `/tmp`), and runs signal-cli confined, reaching only Signal's
+hosts. It prints a QR code and a `sgnl://` link: on the phone, open Signal,
+then Settings, Linked devices, Link new device, and scan it. When the phone
+accepts, it prints the linked number; set that as the channel's `account`.
+
+Run it on the node that will hold the data directory, with the channel not
+running there: two signal-cli processes on one data directory wait on each
+other's locks.
 
 ## `lobslaw sandbox-exec`
 
