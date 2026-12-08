@@ -408,9 +408,16 @@ var PrivateRootWorks = sync.OnceValue(func() bool {
 	if os.Getenv(rootProbeEnv) != "" || !userNamespacesAvailable() {
 		return false
 	}
+	// A directory of the probe's own, not one of the install's: a binary
+	// at /lobslaw would otherwise grant /, which gets no private root.
+	dir, err := os.MkdirTemp("", "lobslaw-root-probe-")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.Remove(dir) }()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/proc/self/exe", RootProbeSubcommand)
+	cmd := exec.CommandContext(ctx, "/proc/self/exe", RootProbeSubcommand, dir)
 	cmd.Env = []string{rootProbeEnv + "=1"}
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Cloneflags:                 syscall.CLONE_NEWUSER,
@@ -422,19 +429,23 @@ var PrivateRootWorks = sync.OnceValue(func() bool {
 	return cmd.Run() == nil
 })
 
-// runRootProbe is the probe's child: it builds a root holding a device
-// file and a directory, as a tool's would, and exits 0 once inside it.
-func runRootProbe([]string) error {
-	runtime.LockOSThread()
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	p := &Policy{Namespaces: NamespaceSet{User: true}, Mounts: []PolicyMount{
+// rootProbePolicy is what the probe builds a root from: a device file
+// and the probe's own directory, as a tool's policy holds.
+func rootProbePolicy(dir string) *Policy {
+	return &Policy{Namespaces: NamespaceSet{User: true}, Mounts: []PolicyMount{
 		{Path: "/dev/null", Read: true, Write: true},
-		{Path: filepath.Dir(exe), Read: true, Exec: true},
+		{Path: dir, Read: true, Write: true},
 	}}
-	applied, err := installPrivateRoot(p, nil)
+}
+
+// runRootProbe is the probe's child: it builds a root from
+// rootProbePolicy and exits 0 once inside it.
+func runRootProbe(args []string) error {
+	runtime.LockOSThread()
+	if len(args) != 1 || !filepath.IsAbs(args[0]) {
+		return fmt.Errorf("want one absolute directory, got %q", args)
+	}
+	applied, err := installPrivateRoot(rootProbePolicy(args[0]), nil)
 	if err != nil {
 		return err
 	}
