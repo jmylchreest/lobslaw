@@ -20,8 +20,9 @@ const RelaySubcommand = "sandbox-relay"
 // the parent, asks the relay to serve a JVM: Java reads no proxy variables and
 // cannot send proxy credentials, so the helper also sets the JVM's proxy
 // properties and the relay adds the target's own role credentials to a
-// CONNECT that has none. The target's environment already holds those
-// credentials, so this grants it nothing new.
+// CONNECT that has none. The helper drops the proxy variables from the
+// target's environment, so the credentials stay with the relay, and the
+// target can reach no host its own role does not allow.
 const RelayJVMParam = "jvm"
 
 // RootProbeSubcommand is the hidden `lobslaw <sub>` argument for the

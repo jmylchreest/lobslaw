@@ -161,8 +161,8 @@ func spawnRelay(socket, auth string) (int, error) {
 	if auth != "" {
 		// In the environment, which only this uid can read through /proc,
 		// not argv, which every local user can. The relay unsetting it
-		// does not clear /proc/<pid>/environ; the target holds the same
-		// credentials anyway.
+		// does not clear /proc/<pid>/environ. They are the target's own
+		// role's credentials, though the target never sees them.
 		env = append(env, relayAuthEnv+"="+auth)
 	}
 	cmd := &exec.Cmd{
