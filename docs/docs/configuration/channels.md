@@ -298,7 +298,7 @@ jwt_secret_ref = "env:LOBSLAW_JWT_SECRET"
 
 The validator verifies the signature and expiry. When `issuer` is set, a token's `iss` must equal it, and a token with no `iss` is rejected. The audience (`aud`) is not checked, so with a shared identity provider such as Cloudflare Access, any application's token from that issuer is accepted. The token's `sub` names the user: it must equal a `[[user.channels]]` `type = "rest"` address (see [User scopes](#user-scopes)).
 
-`require_auth = true` rejects requests without a valid token. With it false, a valid token is still honoured and requests without one run anonymously in the default scope.
+`require_auth = true` rejects requests without a valid token. With it false, a valid token is still honoured and requests without one run anonymously in the default scope, as user `anon`. A token whose `sub` is `anon` is not honoured: it is refused when auth is required and treated as anonymous otherwise. An anonymous caller can see and answer only prompts raised for `anon`; a prompt with no owner is visible to nobody.
 
 Unknown keys are ignored rather than rejected, so a misspelt or per-channel `require_auth` leaves the endpoint open without any warning.
 

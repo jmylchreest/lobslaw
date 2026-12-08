@@ -723,6 +723,12 @@ func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, er
 			"err", err, "remote", r.RemoteAddr)
 		return anonClaims(s.cfg.DefaultScope), nil
 	}
+	if claims.UserID == types.AnonymousUserID {
+		if required {
+			return nil, fmt.Errorf("token subject %q is reserved", claims.UserID)
+		}
+		return anonClaims(s.cfg.DefaultScope), nil
+	}
 	if claims.Scope == "" {
 		claims.Scope = s.cfg.DefaultScope
 	}
@@ -734,7 +740,7 @@ func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, er
 // logs show a distinct-from-real identity even without a JWT.
 func anonClaims(scope string) *types.Claims {
 	return &types.Claims{
-		UserID: "anon",
+		UserID: types.AnonymousUserID,
 		Scope:  scope,
 	}
 }
@@ -891,9 +897,6 @@ func (s *Server) handlePromptResolve(w http.ResponseWriter, r *http.Request, id 
 }
 
 func (s *Server) promptVisible(p *Prompt, authn requestAuth) bool {
-	if !s.cfg.RequireAuth && !authn.FromPeer && p.RaisedFor == "" {
-		return authn.Claims != nil && authn.Claims.UserID == "anon"
-	}
 	if p.RaisedFor == "" || authn.Claims == nil {
 		return false
 	}
