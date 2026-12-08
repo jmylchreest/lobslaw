@@ -262,6 +262,43 @@ jobs:
 
     needs: changes
     if: needs.changes.outputs.backend == 'true'
+  # Tests that run a tool confined through the proxy relay. The relay
+  # needs a CGO_ENABLED=0 binary, which -race can't build, and Ubuntu's
+  # AppArmor gives an unprivileged user namespace no capabilities, so in
+  # the test job these skip. Here they must run: the last step fails if
+  # any of them skipped.
+  sandbox:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - name: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: setup go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: allow capable user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: install nftables
+        run: sudo apt-get install -y --no-install-recommends nftables
+      - name: test confined subprocesses
+        # -count=1: setup-go restores the test cache, and these must actually run.
+        run: go test -count=1 -shuffle=on -v ./internal/sandbox/... ./internal/signalcli/... ./internal/mcp/... ./cmd/lobslaw/ | tee "$RUNNER_TEMP/sandbox.log" | grep -E '^(ok|FAIL|--- (FAIL|SKIP))'
+      - name: the confined tests ran
+        run: |
+          for t in TestSupervisedProcessIsConfinedAndSpeaksJSONRPC TestIsolatedStdioServerReachesItsHostOnlyThroughTheRelay TestPrivateRootUnderLandlock TestPrivateRootHidesUngrantedSockets; do
+            grep -q -- "--- PASS: $t " "$RUNNER_TEMP/sandbox.log" || { echo "$t did not run and pass"; grep -A3 -- "--- [A-Z]*: $t " "$RUNNER_TEMP/sandbox.log"; exit 1; }
+          done
+
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
   test-raft:
     runs-on: ubuntu-latest
     permissions:
