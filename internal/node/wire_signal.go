@@ -25,8 +25,9 @@ const signalDataDirName = "signal"
 
 // signalLeaseTTL bounds how long a node that has stopped heartbeating
 // keeps the Signal channel from every other node. Its holder gives the
-// channel up a third of the way in and signal-cli then has StopGrace to
-// exit, which leaves signalClockSkew before another node may start it.
+// channel up a third of the way in, and signal-cli then has StopGrace to
+// exit. That leaves a heartbeat interval of slack for a give-up that
+// lands late, and signalClockSkew, before another node may start it.
 const signalLeaseTTL = 30 * time.Second
 
 // signalClockSkew is the clock difference between nodes the lease

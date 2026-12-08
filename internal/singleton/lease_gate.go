@@ -99,10 +99,10 @@ func (g *LeaseGate) Unwatch(_ string, ch <-chan bool) {
 // It retries acquisition every heartbeat interval while another node
 // holds it, and publishes every change of ownership to watchers.
 func (g *LeaseGate) Run(ctx context.Context) {
-	interval := g.ttl / leaseHeartbeatDivisor
+	interval := LeaseHeartbeatEvery(g.ttl)
 	stale := LeaseStaleAfter(g.ttl)
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	timer := time.NewTimer(0)
+	defer timer.Stop()
 
 	var (
 		lease Lease
@@ -131,6 +131,9 @@ func (g *LeaseGate) Run(ctx context.Context) {
 
 	for {
 		attempt := time.Now()
+		if held && lease != nil && !attempt.Before(renewed.Add(stale)) {
+			drop("no heartbeat landed within the safety margin", nil)
+		}
 		switch {
 		case held && lease != nil:
 			err := heartbeat(ctx, lease, renewed.Add(stale))
@@ -161,12 +164,27 @@ func (g *LeaseGate) Run(ctx context.Context) {
 				g.log.Debug("singleton lease not acquired", "name", g.name, "err", err)
 			}
 		}
+		// The next heartbeat, or the margin running out, whichever is
+		// first: a renewal that started off the heartbeat grid must not
+		// leave a failed one judged a whole interval late.
+		next := attempt.Add(interval)
+		if held && lease != nil {
+			next = earliest(next, renewed.Add(stale))
+		}
+		timer.Reset(time.Until(next))
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		}
 	}
+}
+
+func earliest(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
 }
 
 // heartbeat renews lease, waiting no later than deadline. A renewal
@@ -200,6 +218,9 @@ func (g *LeaseGate) publish(owned bool) {
 		sub <- owned
 	}
 }
+
+// LeaseHeartbeatEvery is how often a gate with this TTL heartbeats.
+func LeaseHeartbeatEvery(ttl time.Duration) time.Duration { return ttl / leaseHeartbeatDivisor }
 
 // LeaseStaleAfter is how long after the last renewal started a gate
 // with this TTL gives ownership up. Whatever the gate guards must stop

@@ -244,3 +244,59 @@ func TestLeaseGateMarginHoldsWhateverTheHeartbeatLatency(t *testing.T) {
 		})
 	}
 }
+
+// offGridLessor takes just over a heartbeat interval to acquire, so the
+// next renewal starts off the heartbeat grid. One heartbeat succeeds;
+// the rest fail at once, as with no raft leader.
+type offGridLessor struct {
+	mu       sync.Mutex
+	renewals int
+	renewed  time.Time
+}
+
+func (l *offGridLessor) Acquire(context.Context, string) (Lease, error) {
+	time.Sleep(LeaseHeartbeatEvery(testTTL) + time.Millisecond)
+	return offGridLease{l}, nil
+}
+
+func (l *offGridLessor) lastRenewal() time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.renewed
+}
+
+type offGridLease struct{ l *offGridLessor }
+
+func (o offGridLease) Heartbeat(context.Context) error {
+	o.l.mu.Lock()
+	defer o.l.mu.Unlock()
+	if o.l.renewals > 0 {
+		return errors.New("no leader")
+	}
+	o.l.renewals++
+	o.l.renewed = time.Now()
+	return nil
+}
+
+func (offGridLease) Release(context.Context) {}
+
+// Heartbeats that fail fast are not judged only on the heartbeat grid:
+// ownership goes when the margin runs out, not up to an interval later.
+func TestLeaseGateGivesUpOnTimeOffTheHeartbeatGrid(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		lessor := &offGridLessor{}
+		g, cancel, done := startGate(t, lessor)
+		defer func() { cancel(); <-done }()
+		ch := g.Watch("signal")
+		defer g.Unwatch("signal", ch)
+		for !<-ch {
+		}
+		if <-ch {
+			t.Fatal("ownership reported again instead of lost")
+		}
+		if held := time.Since(lessor.lastRenewal()); held > LeaseStaleAfter(testTTL) {
+			t.Fatalf("ownership given up %s after the last renewal started, past the %s margin", held, LeaseStaleAfter(testTTL))
+		}
+	})
+}

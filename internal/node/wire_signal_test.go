@@ -45,10 +45,14 @@ func TestSignalPathsDefaultUnderDataDirAndListToolGrants(t *testing.T) {
 
 // Two signal-cli processes for one account must never overlap: the old
 // holder's child is gone before the lease could expire for another node.
+// The budget holds even if the give-up lands a whole heartbeat late, as
+// it could on a host too loaded to run its timer on time.
 func TestSignalChildStopsInsideItsLease(t *testing.T) {
 	t.Parallel()
-	if stop := singleton.LeaseStaleAfter(signalLeaseTTL) + signalcli.StopGrace + signalClockSkew; stop >= signalLeaseTTL {
-		t.Fatalf("signal-cli may run %s after the last renewal, not inside the %s lease", stop, signalLeaseTTL)
+	stop := singleton.LeaseStaleAfter(signalLeaseTTL) + singleton.LeaseHeartbeatEvery(signalLeaseTTL) +
+		signalcli.StopGrace + signalClockSkew
+	if stop > signalLeaseTTL {
+		t.Fatalf("signal-cli may run %s after the last renewal started, past the %s lease", stop, signalLeaseTTL)
 	}
 }
 
