@@ -42,13 +42,17 @@ const signalLeaseName = "singleton/signal"
 
 // signalChannel is the supervised signal-cli behind a signal channel.
 type signalChannel struct {
-	sup  *signalcli.Supervisor
-	gate singleton.Gate
-	run  func(context.Context)
-	name string
+	// hold runs the supervisor while this node owns the channel, and
+	// returns once signal-cli has been stopped and reaped and the lease,
+	// if any, released.
+	hold func(context.Context) error
 	// unprotect takes the data directory off the hardline floor and
 	// releases the channel's sandbox protection.
 	unprotect func()
+
+	// stop and done are set by startSignal.
+	stop context.CancelFunc
+	done chan struct{}
 }
 
 // buildSignalChannel prepares signal-cli's supervision for ch. Nothing
@@ -110,11 +114,12 @@ func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChanne
 		release()
 		return nil, err
 	}
-	sc := &signalChannel{sup: sup, name: signalLeaseName, unprotect: release}
+	sc := &signalChannel{unprotect: release}
 	if n.raft == nil || n.store == nil {
 		// One node, no cluster: nothing to coordinate with.
-		sc.gate = ownedGate{}
-		sc.run = func(context.Context) {}
+		sc.hold = func(ctx context.Context) error {
+			return singleton.Run(ctx, ownedGate{}, signalLeaseName, n.log, sup.Run)
+		}
 		return sc, nil
 	}
 	lg := singleton.NewLeaseGate(signalLeaseName, signalLessor{memory.NewLeaseService(n.raft, n.store, memory.LeaseConfig{
@@ -122,7 +127,7 @@ func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChanne
 		TTL:    signalLeaseTTL,
 		Logger: n.log,
 	})}, signalLeaseTTL, n.log)
-	sc.gate, sc.run = lg, lg.Run
+	sc.hold = func(ctx context.Context) error { return lg.Hold(ctx, n.log, sup.Run) }
 	return sc, nil
 }
 
@@ -135,18 +140,38 @@ func (n *Node) startSignal(ctx context.Context) {
 	if sc == nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	go sc.run(ctx)
+	ctx, sc.stop = context.WithCancel(ctx)
+	sc.done = make(chan struct{})
 	go func() {
-		// Ending the lease too, so a node that cannot run the channel
-		// does not keep it from one that can.
-		defer cancel()
-		err := singleton.Run(ctx, sc.gate, sc.name, n.log, sc.sup.Run)
+		defer close(sc.done)
+		// Returning releases the lease too, so a node that cannot run
+		// the channel does not keep it from one that can.
+		err := sc.hold(ctx)
 		if err != nil && ctx.Err() == nil {
 			n.log.Error("signal channel stopped", "err", err)
 		}
 	}()
 }
+
+// stopSignal stops signal-cli and waits for the lease to be released,
+// before shutdown takes raft away. A child that will not stop in time
+// keeps the lease, which then lapses rather than being cleared under it.
+func (n *Node) stopSignal() {
+	sc := n.signal
+	if sc == nil || sc.stop == nil {
+		return
+	}
+	sc.stop()
+	select {
+	case <-sc.done:
+	case <-time.After(signalStopWait):
+		n.log.Warn("signal-cli did not stop in time; its lease will lapse", "waited", signalStopWait)
+	}
+}
+
+// signalStopWait bounds how long shutdown waits for signal-cli to stop:
+// its grace, plus time to reap it and release the lease.
+const signalStopWait = signalcli.StopGrace + 5*time.Second
 
 // signalPreflight runs before every start of signal-cli and after every
 // health probe. Beside the host and the shell having Landlock, the

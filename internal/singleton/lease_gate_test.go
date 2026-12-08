@@ -300,3 +300,76 @@ func TestLeaseGateGivesUpOnTimeOffTheHeartbeatGrid(t *testing.T) {
 		}
 	})
 }
+
+// releaseLessor records when its lease is released.
+type releaseLessor struct {
+	mu       sync.Mutex
+	released time.Time
+}
+
+func (l *releaseLessor) Acquire(context.Context, string) (Lease, error) { return releaseLease{l}, nil }
+
+func (l *releaseLessor) releasedAt() time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.released
+}
+
+type releaseLease struct{ l *releaseLessor }
+
+func (releaseLease) Heartbeat(context.Context) error { return nil }
+
+func (r releaseLease) Release(context.Context) {
+	r.l.mu.Lock()
+	defer r.l.mu.Unlock()
+	r.l.released = time.Now()
+}
+
+// On shutdown the lease outlasts the work it guards: a workload that
+// takes a while to stop, as signal-cli does in its grace period, is
+// stopped and has returned before another node may take the lease.
+func TestHoldReleasesTheLeaseOnlyAfterWorkHasStopped(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const drain = 10 * time.Second
+		lessor := &releaseLessor{}
+		g := NewLeaseGate("signal", lessor, testTTL, nil)
+		var (
+			mu      sync.Mutex
+			started bool
+			stopped time.Time
+		)
+		work := func(ctx context.Context) error {
+			mu.Lock()
+			started = true
+			mu.Unlock()
+			<-ctx.Done()
+			time.Sleep(drain) // stopping takes a while
+			mu.Lock()
+			stopped = time.Now()
+			mu.Unlock()
+			return ctx.Err()
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- g.Hold(ctx, nil, work) }()
+		synctest.Wait()
+		mu.Lock()
+		running := started
+		mu.Unlock()
+		if !running {
+			t.Fatal("work did not start with the lease held")
+		}
+		cancel()
+		synctest.Wait()
+		if !lessor.releasedAt().IsZero() {
+			t.Fatal("lease released while the work was still stopping")
+		}
+		<-done
+		mu.Lock()
+		defer mu.Unlock()
+		if released := lessor.releasedAt(); released.IsZero() || released.Before(stopped) {
+			t.Fatalf("lease released at %v, work stopped at %v; want the release after", released, stopped)
+		}
+	})
+}

@@ -187,6 +187,26 @@ func earliest(a, b time.Time) time.Time {
 	return a
 }
 
+// Hold runs work while this node holds the lease, as Run does with the
+// gate, and keeps the lease until work has returned. Work and the gate
+// would otherwise see ctx end together, and the gate could release the
+// lease while work was still stopping, letting another node start its
+// own copy. If work never returns the lease is never released: it
+// lapses once this process stops heartbeating, which is the safe way
+// for an unconfirmed stop to end.
+func (g *LeaseGate) Hold(ctx context.Context, log *slog.Logger, work func(context.Context) error) error {
+	gctx, stop := context.WithCancel(context.WithoutCancel(ctx))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		g.Run(gctx)
+	}()
+	err := Run(ctx, g, g.name, log, work)
+	stop()
+	<-done
+	return err
+}
+
 // heartbeat renews lease, waiting no later than deadline. A renewal
 // still running then could not save the margin anyway, and a lessor
 // that ignores its context must not keep the gate owned past it.

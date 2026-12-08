@@ -931,6 +931,8 @@ func (n *Node) Shutdown(ctx context.Context) error {
 	}
 	close(n.shutdownOnce)
 	n.automaticUpgrade.stop()
+	// While raft still runs, so the lease can be released.
+	n.stopSignal()
 	if n.unprotectRaftPaths != nil {
 		defer n.unprotectRaftPaths()
 	}
