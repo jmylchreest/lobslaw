@@ -337,3 +337,80 @@ func TestARepointedLinkCannotChangeWhatRuns(t *testing.T) {
 		}
 	}
 }
+
+// signal-cli installed straight into a shared prefix, as with a launcher
+// at /usr/local/bin/signal-cli, shares that prefix with other software,
+// some of it unreadable to lobslaw's user. Registration looks only at
+// what signal-cli runs from, so an unrelated unreadable directory there
+// does not stop the channel; a path signal-cli itself needs that cannot
+// be read still does. Not parallel: protections are process-wide.
+func TestProtectIgnoresUnrelatedUnreadableDirsInASharedPrefix(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory, so nothing here is unreadable")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := filepath.Join(root, "usr", "local")
+	command := filepath.Join(prefix, "bin", "signal-cli")
+	writeExecutable(t, command)
+	writeExecutable(t, filepath.Join(prefix, "lib", "signal-cli-0.14.11.jar"))
+	unreadable := func(dir string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(dir, "inside"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	}
+	unreadable(filepath.Join(prefix, "somethingelse"))          // a sibling of signal-cli's tree
+	unreadable(filepath.Join(prefix, "lib", "another-package")) // another package's libraries
+	t.Setenv("JAVA_HOME", "")
+	t.Setenv("PATH", "/nonexistent")
+	dataDir, err := PrepareDataDir(filepath.Join(root, "signal"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := ResolveInstall(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	protection, err := Protect(inst, dataDir)
+	if err != nil {
+		t.Fatalf("an unrelated unreadable directory stopped registration: %v", err)
+	}
+	var ran string
+	stop := errors.New("stop before starting")
+	spawn, err := ExecSpawner(SpawnConfig{
+		Install: inst, DataDir: dataDir, ProxyURL: "unix:///run/egress.sock?role=r&secret=s", Protection: protection, Log: discard,
+		Apply: func(cmd *exec.Cmd, p *sandbox.Policy) (*sandbox.Confinement, error) {
+			ran = cmd.Path
+			return nil, errors.Join(stop, sandbox.CheckProtected(p))
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Stopped by the stand-in, not refused by its own protection.
+	if _, err := spawn(t.Context(), LinkArgs(dataDir)); !errors.Is(err, stop) || errors.Is(err, sandbox.ErrProtected) {
+		t.Fatalf("spawn = %v", err)
+	}
+	if ran != command {
+		t.Fatalf("ran %q, want %q", ran, command)
+	}
+	protection.Release()
+
+	// signal-cli's own library directory, unreadable, still refuses.
+	lib := filepath.Join(prefix, "lib")
+	if err := os.Chmod(lib, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(lib, 0o755) })
+	if p, err := Protect(inst, dataDir); err == nil {
+		p.Release()
+		t.Fatal("registered with signal-cli's own libraries unreadable")
+	}
+}

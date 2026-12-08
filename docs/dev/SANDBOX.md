@@ -291,10 +291,16 @@ policy may grant write to. The Signal channel protects its data directory,
 which holds the linked device's identity keys, from any grant. From write
 grants it protects everything signal-cli executes from: its executable and
 install root, its Java, the system's executables and libraries, and wherever a
-link in the install root or the Java leads (a JDK links its configuration out
-to `/etc`). A tool able to write any of them could put its own code in
-signal-cli's place. The executable and the Java are resolved once, every link
-followed, and those resolved paths are both what is protected and what runs:
+link in its `lib` directory or its Java leads (a JDK links its configuration
+out to `/etc`). Only those trees are walked, not the install root, which for a
+launcher installed straight into a shared prefix such as `/usr/local` is the
+whole prefix; a directory in them that lobslaw's user cannot read is another
+package's and is skipped, since signal-cli runs as the same user and cannot
+read through it either. The trees themselves, and the launcher, must be
+readable, or the channel does not start. A tool able to write any of them
+could put its own code in signal-cli's place. The executable and the Java are
+resolved once, every link followed, and those resolved paths are both what is
+protected and what runs:
 `JAVA_HOME` is passed resolved, and taken from the `java` on `PATH` when unset,
 so a link a tool repoints later changes nothing.
 

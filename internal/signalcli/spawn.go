@@ -253,7 +253,10 @@ func Protect(inst Install, dataDir string) (*sandbox.Protection, error) {
 			add(m.Path)
 		}
 	}
-	for _, dir := range inst.execDirs() {
+	if err := readable(inst.Command); err != nil {
+		return nil, err
+	}
+	for _, dir := range inst.runtimeDirs() {
 		targets, err := linkTargets(dir)
 		if err != nil {
 			return nil, err
@@ -265,13 +268,55 @@ func Protect(inst Install, dataDir string) (*sandbox.Protection, error) {
 	return sandbox.Protect("the Signal channel", []string{dataDir}, noWrite)
 }
 
+// runtimeDirs are the trees signal-cli loads code from, walked for links
+// that lead out of them: its library directory and its Java. Not the
+// install root, which for a launcher installed straight into a shared
+// prefix such as /usr/local is that whole prefix, other software and all.
+func (inst Install) runtimeDirs() []string {
+	var dirs []string
+	if lib := filepath.Join(inst.Root, "lib"); isDir(lib) {
+		dirs = append(dirs, lib)
+	}
+	if inst.JavaHome != "" {
+		dirs = append(dirs, inst.JavaHome)
+	}
+	return dirs
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// readable fails for a path signal-cli needs and lobslaw's user cannot
+// read: it would fail at start, and nothing under it could be checked.
+func readable(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("signal-cli install: %w", err)
+	}
+	return f.Close()
+}
+
 // linkTargets is where each symlink under dir leads, outside dir: a JDK
-// links its configuration out to /etc, for one.
+// links its configuration out to /etc, for one. dir itself must be
+// readable. A directory below it that lobslaw's user cannot read is
+// skipped: it is another package's, in a shared library directory, and
+// signal-cli, running as the same user, cannot read through it either.
 func linkTargets(dir string) ([]string, error) {
+	if err := readable(dir); err != nil {
+		return nil, err
+	}
 	var out []string
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.Type()&fs.ModeSymlink == 0 {
+		if err != nil {
+			if path != dir && errors.Is(err, fs.ErrPermission) {
+				return fs.SkipDir
+			}
 			return err
+		}
+		if d.Type()&fs.ModeSymlink == 0 {
+			return nil
 		}
 		target, err := filepath.EvalSymlinks(path)
 		if err != nil {
