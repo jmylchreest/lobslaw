@@ -71,8 +71,8 @@ func TestSupervisedProcessIsConfinedAndSpeaksJSONRPC(t *testing.T) {
 		t.Skip("user namespaces unavailable; the confined path cannot run here")
 	}
 	root := t.TempDir()
-	dataDir := filepath.Join(root, "signal")
-	if err := PrepareDataDir(dataDir, nil); err != nil {
+	dataDir, err := PrepareDataDir(filepath.Join(root, "signal"), nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	canary := filepath.Join(t.TempDir(), "canary")

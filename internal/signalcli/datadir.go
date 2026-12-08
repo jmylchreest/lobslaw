@@ -5,45 +5,65 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // dataDirMode is the only mode the data directory may have: it holds
 // the linked device's identity keys in plaintext.
 const dataDirMode fs.FileMode = 0o700
 
-// PrepareDataDir creates dir 0700 when missing and checks an existing one.
-// It refuses a directory that is not absolute, is a symlink, is not owned
-// by this process's user, has any group or other permission bit, or lies
-// inside one of forbidden: the paths tools are granted. Each forbidden
-// path is compared after resolving symlinks, so a link cannot smuggle the
-// data directory into a grant.
-func PrepareDataDir(dir string, forbidden []string) error {
+// PrepareDataDir creates dir 0700 when missing, checks it, and returns
+// it with every symlink resolved; use that path from then on. It refuses
+// a directory whose path holds whitespace, a quote or a control
+// character, that is not absolute, is a symlink, is not owned by this
+// process's user, has any group or other permission bit, sits under a
+// directory another user could rename it out of, or overlaps one of
+// forbidden: the paths tools are granted. Each forbidden path is
+// compared after resolving symlinks, so a link cannot smuggle the data
+// directory into a grant.
+func PrepareDataDir(dir string, forbidden []string) (string, error) {
 	if !filepath.IsAbs(dir) {
-		return fmt.Errorf("signal data directory %q must be absolute", dir)
+		return "", fmt.Errorf("signal data directory %q must be absolute", dir)
+	}
+	// JAVA_TOOL_OPTIONS carries it, split on whitespace with no quoting
+	// lobslaw can rely on, so one such character could add a JVM option.
+	if i := strings.IndexFunc(dir, unsafePathRune); i >= 0 {
+		r, _ := utf8.DecodeRuneInString(dir[i:])
+		return "", fmt.Errorf("signal data directory %q contains %q; use a path without whitespace, quotes or control characters", dir, r)
 	}
 	dir = filepath.Clean(dir)
 	if err := os.MkdirAll(dir, dataDirMode); err != nil {
-		return fmt.Errorf("signal data directory: %w", err)
+		return "", fmt.Errorf("signal data directory: %w", err)
 	}
 	info, err := os.Lstat(dir)
 	if err != nil {
-		return fmt.Errorf("signal data directory: %w", err)
+		return "", fmt.Errorf("signal data directory: %w", err)
 	}
 	if info.Mode()&fs.ModeSymlink != 0 {
-		return fmt.Errorf("signal data directory %q is a symlink; name the directory itself", dir)
+		return "", fmt.Errorf("signal data directory %q is a symlink; name the directory itself", dir)
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("signal data directory %q is not a directory", dir)
+		return "", fmt.Errorf("signal data directory %q is not a directory", dir)
 	}
 	if perm := info.Mode().Perm(); perm&^dataDirMode != 0 {
-		return fmt.Errorf("signal data directory %q has mode %#o; it holds identity keys and must be %#o (chmod 700 it)", dir, perm, dataDirMode)
+		return "", fmt.Errorf("signal data directory %q has mode %#o; it holds identity keys and must be %#o (chmod 700 it)", dir, perm, dataDirMode)
 	}
 	if err := checkOwner(dir, info); err != nil {
-		return err
+		return "", err
 	}
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return fmt.Errorf("signal data directory: %w", err)
+		return "", fmt.Errorf("signal data directory: %w", err)
+	}
+	for parent := filepath.Dir(resolved); ; parent = filepath.Dir(parent) {
+		if err := checkAncestor(dir, parent); err != nil {
+			return "", err
+		}
+		if parent == filepath.Dir(parent) {
+			break
+		}
 	}
 	for _, grant := range forbidden {
 		if grant == "" {
@@ -56,10 +76,14 @@ func PrepareDataDir(dir string, forbidden []string) error {
 			g = filepath.Clean(grant)
 		}
 		if within(resolved, g) || within(g, resolved) {
-			return fmt.Errorf("signal data directory %q overlaps %q, which tools can reach; move it outside every storage mount, the incoming directory and temporary directories", dir, grant)
+			return "", fmt.Errorf("signal data directory %q overlaps %q, which tools can reach; move it outside every storage mount, the incoming directory and temporary directories", dir, grant)
 		}
 	}
-	return nil
+	return resolved, nil
+}
+
+func unsafePathRune(r rune) bool {
+	return unicode.IsSpace(r) || unicode.IsControl(r) || r == '"' || r == '\'' || r == '\\' || r == utf8.RuneError
 }
 
 // within reports whether path is root or lies beneath it.

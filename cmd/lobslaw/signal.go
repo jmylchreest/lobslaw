@@ -68,7 +68,7 @@ func signalLink(args []string) {
 	if err != nil {
 		exitWith(fmt.Sprintf("signal link: %v", err))
 	}
-	if err := signalcli.PrepareDataDir(dataDir, forbidden); err != nil {
+	if dataDir, err = signalcli.PrepareDataDir(dataDir, forbidden); err != nil {
 		exitWith(fmt.Sprintf("signal link: %v", err))
 	}
 	sandbox.SetRequired(cfg.Sandbox.Require)

@@ -27,6 +27,7 @@ type Spawner func(ctx context.Context, args []string) (*Child, error)
 
 // SupervisorConfig configures a Supervisor.
 type SupervisorConfig struct {
+	// DataDir is the data directory as PrepareDataDir returned it.
 	DataDir string
 	Account string
 	// Forbidden are the paths tools are granted; the data directory must
@@ -105,14 +106,14 @@ func (s *Supervisor) Healthy() bool {
 
 // Run keeps signal-cli running until ctx ends, then stops it and
 // returns ctx's error. Losing the cluster lease is ctx ending. A data
-// directory that fails its checks ends Run at once: restarting cannot
-// fix it.
+// directory that fails its checks before any start ends Run at once:
+// restarting cannot fix it.
 func (s *Supervisor) Run(ctx context.Context) error {
-	if err := PrepareDataDir(s.cfg.DataDir, s.cfg.Forbidden); err != nil {
-		return err
-	}
 	backoff := s.cfg.RestartBackoff
 	for {
+		if err := s.check(); err != nil {
+			return err
+		}
 		started := time.Now()
 		err := s.runOnce(ctx)
 		if ctx.Err() != nil {
@@ -131,6 +132,19 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		}
 		backoff = min(backoff*2, s.cfg.MaxRestartBackoff)
 	}
+}
+
+// check runs the data directory's checks again before every start: the
+// directory, or a directory above it, may have changed since the last.
+func (s *Supervisor) check() error {
+	dir, err := PrepareDataDir(s.cfg.DataDir, s.cfg.Forbidden)
+	if err != nil {
+		return err
+	}
+	if dir != s.cfg.DataDir {
+		return fmt.Errorf("signal data directory %q now resolves to %q; a directory on its path was replaced", s.cfg.DataDir, dir)
+	}
+	return nil
 }
 
 // runOnce starts one child and returns when it has exited and been

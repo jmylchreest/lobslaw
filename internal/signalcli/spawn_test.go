@@ -12,8 +12,8 @@ import (
 
 func TestSpawnPolicyWritesOnlyTheDataDirectory(t *testing.T) {
 	t.Parallel()
-	dataDir := filepath.Join(t.TempDir(), "signal")
-	if err := PrepareDataDir(dataDir, nil); err != nil {
+	dataDir, err := PrepareDataDir(filepath.Join(t.TempDir(), "signal"), nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	p, err := spawnPolicy("/opt/signal-cli/bin/signal-cli", dataDir)

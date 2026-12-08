@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -16,8 +17,12 @@ import (
 
 func newTestSupervisor(t *testing.T, sp *fakeSpawner, maxBackoff time.Duration) *Supervisor {
 	t.Helper()
+	dir, err := PrepareDataDir(filepath.Join(t.TempDir(), "signal"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	s, err := NewSupervisor(SupervisorConfig{
-		DataDir:           filepath.Join(t.TempDir(), "signal"),
+		DataDir:           dir,
 		Account:           testAccount,
 		Spawn:             sp.spawn,
 		MaxRestartBackoff: maxBackoff,
@@ -384,6 +389,50 @@ func TestUnsafeDataDirEndsRunBeforeStarting(t *testing.T) {
 	}
 	if sp.count() != 0 {
 		t.Fatal("signal-cli started anyway")
+	}
+}
+
+// The data directory is checked again before every start. One whose
+// path was redirected since the last start is refused, not followed.
+func TestARedirectedDataDirEndsRunBeforeTheNextStart(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Join(root, "state")
+	dir, err := PrepareDataDir(filepath.Join(parent, "signal"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := filepath.Join(root, "elsewhere")
+	if _, err := PrepareDataDir(filepath.Join(elsewhere, "signal"), nil); err != nil {
+		t.Fatal(err)
+	}
+	sp := &fakeSpawner{}
+	sp.next = func() *fakeCLI {
+		f := newFakeCLI(answerVersion)
+		go func() {
+			// Swap the directory above the data directory, then exit.
+			if err := os.Rename(parent, parent+".old"); err != nil {
+				t.Error(err)
+			}
+			if err := os.Symlink(elsewhere, parent); err != nil {
+				t.Error(err)
+			}
+			f.exit()
+		}()
+		return f
+	}
+	s, err := NewSupervisor(SupervisorConfig{DataDir: dir, Account: testAccount, Spawn: sp.spawn, RestartBackoff: time.Millisecond, Log: discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "now resolves to") {
+		t.Fatalf("Run = %v, want the redirected directory refused", err)
+	}
+	if n := sp.count(); n != 1 {
+		t.Fatalf("%d starts, want none after the directory moved", n)
 	}
 }
 

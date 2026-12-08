@@ -12,3 +12,7 @@ import (
 func checkOwner(string, fs.FileInfo) error {
 	return errors.New("the signal channel needs a unix host")
 }
+
+func checkAncestor(string, string) error {
+	return errors.New("the signal channel needs a unix host")
+}

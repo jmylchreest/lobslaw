@@ -51,6 +51,10 @@ func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChanne
 	if err != nil {
 		return nil, err
 	}
+	forbidden := toolReachablePaths(n.incomingDir(), n.cfg.Storage.Mounts, n.cfg.DataDir)
+	if dataDir, err = signalcli.PrepareDataDir(dataDir, forbidden); err != nil {
+		return nil, err
+	}
 	if err := n.applySandboxRequire(sandbox.Probe()); err != nil {
 		return nil, err
 	}
@@ -66,7 +70,7 @@ func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChanne
 	sup, err := signalcli.NewSupervisor(signalcli.SupervisorConfig{
 		DataDir:           dataDir,
 		Account:           ch.Account,
-		Forbidden:         toolReachablePaths(n.incomingDir(), n.cfg.Storage.Mounts, n.cfg.DataDir),
+		Forbidden:         forbidden,
 		Spawn:             spawn,
 		MaxRestartBackoff: ch.RestartMaxBackoff,
 		Log:               n.log.With("channel", "signal"),
