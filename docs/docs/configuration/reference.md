@@ -170,7 +170,6 @@ See [GitHub setup](/features/github).
 ```toml
 [policy]
 enabled               = true
-unknown_user_scope    = "public"      # NEVER set to anything else for prod
 
 [[policy.rules]]
 id          = "owner-soul-tools"
@@ -592,6 +591,14 @@ See [the policy engine](/security/policy-engine) for the tiers, the approval mod
 optional model verdict.
 
 ## `[gateway]`
+
+For `gateway.unknown_user_scope`, `denied`, `deny`, `none` and `reject` are reserved
+rejection words (case-insensitive, with surrounding whitespace ignored). They reject
+unmapped Telegram and Slack users and require authentication for REST requests, even when
+`require_auth = false`. Startup logs state that unknown users are rejected.
+Other scope names grant access subject to policy, including wildcard rules; a
+scope name alone does not restrict tools. Empty or whitespace-only channel mappings
+reject the sender without falling through to the default scope.
 
 ```toml
 [gateway]

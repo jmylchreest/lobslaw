@@ -262,6 +262,9 @@ func NewServer(cfg RESTConfig, runner turn.Runner) *Server {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
+	if rejectsUnknownUsers(cfg.DefaultScope) {
+		cfg.Logger.Info("rest: unknown users are rejected")
+	}
 	chatTurns := newChatTurns()
 	chatTurns.log = cfg.Logger
 	return &Server{
@@ -695,6 +698,7 @@ func (s *Server) jsonErr(w http.ResponseWriter, status int, reason string) {
 //
 // A required request without a configured validator is refused.
 func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, error) {
+	required = required || rejectsUnknownUsers(s.cfg.DefaultScope)
 	token := auth.ExtractBearer(r.Header.Get("Authorization"))
 
 	if s.cfg.JWTValidator == nil {

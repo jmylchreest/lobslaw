@@ -94,6 +94,12 @@ The `RESTConfig` `JWTValidator` + `RequireAuth` pair gives four regimes for **Be
 | nil | false | Everyone gets `DefaultScope`. Good for trusted environments / development. |
 | nil | true | **Fail-closed.** Every request 401. Intentional: "I asked for auth but provided no validator" is an operator error that shouldn't silently allow traffic. |
 
+A `DefaultScope` of `denied`, `deny`, `none` or `reject` requires authentication
+even when `RequireAuth` is false; matching ignores case and surrounding whitespace.
+Telegram and Slack reject unmapped senders for these fallback values, or for an
+empty or whitespace-only fallback. Empty or whitespace-only channel mappings
+reject the sender without using the fallback.
+
 Validated tokens with a missing `scope` claim default to `DefaultScope` rather than an empty string.
 
 Identity is never taken from the JSON body. JWT `sub` is resolved through `identity.Resolver` and `[[user.channels]]` (`type = "rest"`, `address = <jwt sub>`) onto `[[user]].id`. Display-name changes do not change that id.
@@ -307,7 +313,7 @@ sequenceDiagram
       end
     else new
       Handler->>Handler: resolveScope(user) via UserIDScopes / UnknownUserScope
-      alt unmapped user + no default scope
+      alt empty mapping or unmapped user + rejected fallback
         Handler-->>TG: 200 (silent drop)
       else
         Handler->>Agent: RunToolCallLoop(req)

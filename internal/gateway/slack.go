@@ -265,6 +265,9 @@ func NewSlackHandler(cfg SlackConfig, runner turn.Runner) (*SlackHandler, error)
 	if logger == nil {
 		logger = slog.Default()
 	}
+	if rejectsUnknownUsers(cfg.UnknownUserScope) {
+		logger.Info("slack: unknown users are rejected")
+	}
 	if len(cfg.AllowedChannels) == 0 {
 		// Not an error — a closed channel is a valid, if useless,
 		// configuration — but it is almost always a mistake, and the
@@ -592,13 +595,8 @@ func (h *SlackHandler) isAllowedChannel(channelID string) bool {
 // resolveScope maps a Slack user id to a scope. Same shape and same
 // contract as the Telegram handler's, including the silent drop.
 func (h *SlackHandler) resolveScope(userID string) (string, bool) {
-	if scope, ok := h.cfg.UserScopes[userID]; ok {
-		return scope, true
-	}
-	if h.cfg.UnknownUserScope != "" {
-		return h.cfg.UnknownUserScope, true
-	}
-	return "", false
+	scope, mapped := h.cfg.UserScopes[userID]
+	return channelUserScope(scope, mapped, h.cfg.UnknownUserScope)
 }
 
 // slackUserIdentity is the channel's own name for a user, used when no

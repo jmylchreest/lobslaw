@@ -484,6 +484,10 @@ func NewTelegramHandler(cfg TelegramConfig, runner turn.Runner) (*TelegramHandle
 	if logger == nil {
 		logger = slog.Default()
 	}
+	if rejectsUnknownUsers(cfg.UnknownUserScope) {
+		cfg.UnknownUserScope = ""
+		logger.Info("telegram: unknown users are rejected")
+	}
 	h := &TelegramHandler{
 		notificationRetry: make(map[string]time.Time),
 		cfg:               cfg,
@@ -569,7 +573,7 @@ func (h *TelegramHandler) handleEdit(ctx context.Context, msg *tgMessage) {
 func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supersede bool) {
 	scope, ok := h.resolveScope(msg.From)
 	if !ok {
-		h.log.Warn("telegram: unknown user, UnknownUserScope empty — dropping",
+		h.log.Warn("telegram: no scope authorised for user — dropping",
 			"user_id", userIDOf(msg.From),
 			"username", usernameOf(msg.From))
 		// No reply — silent drop for unmapped users. Operators who
@@ -1250,20 +1254,13 @@ func (h *TelegramHandler) postJSON(method string, body any) {
 	}
 }
 
-// resolveScope maps a Telegram user → lobslaw scope. Returns
-// (scope, true) when resolved, (_, false) when the user is unknown
-// AND no default is configured.
+// resolveScope admits a mapped Telegram scope or an allowed fallback, rejecting empty scopes.
 func (h *TelegramHandler) resolveScope(from *tgUser) (string, bool) {
 	if from == nil {
-		return h.cfg.UnknownUserScope, h.cfg.UnknownUserScope != ""
+		return channelUserScope("", false, h.cfg.UnknownUserScope)
 	}
-	if scope, ok := h.cfg.UserIDScopes[from.ID]; ok {
-		return scope, true
-	}
-	if h.cfg.UnknownUserScope != "" {
-		return h.cfg.UnknownUserScope, true
-	}
-	return "", false
+	scope, mapped := h.cfg.UserIDScopes[from.ID]
+	return channelUserScope(scope, mapped, h.cfg.UnknownUserScope)
 }
 
 // rolesFor looks up the declared roles for a channel user id. Kept
