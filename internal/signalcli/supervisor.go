@@ -110,9 +110,9 @@ func (s *Supervisor) Healthy() bool {
 }
 
 // Run keeps signal-cli running until ctx ends, then stops it and
-// returns ctx's error. Losing the cluster lease is ctx ending. A data
-// directory that fails its checks before any start ends Run at once:
-// restarting cannot fix it.
+// returns ctx's error. Losing the cluster lease is ctx ending. A failed
+// preflight or data directory check before any start ends Run at once:
+// restarting cannot fix either.
 func (s *Supervisor) Run(ctx context.Context) error {
 	backoff := s.cfg.RestartBackoff
 	for {
