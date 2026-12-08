@@ -323,10 +323,11 @@ By default, the gateway rejects Telegram users who aren't explicitly allowed. Yo
 
 For `gateway.unknown_user_scope`, `denied`, `deny`, `none` and `reject` are reserved
 rejection words (case-insensitive, with surrounding whitespace ignored). They reject
-unmapped Telegram users and require authentication for REST requests, even when
+unmapped Telegram and Slack users and require authentication for REST requests, even when
 `require_auth = false`. Startup logs state that unknown users are rejected.
 Other scope names grant access subject to policy, including wildcard rules; a
-scope name alone does not restrict tools.
+scope name alone does not restrict tools. Empty or whitespace-only channel mappings
+reject the sender without falling through to the default scope.
 
 The value is a lobslaw security scope. `owner` typically has full access; `family` or `public` can be restricted via policy rules. An unknown user is dropped silently unless you set `unknown_user_scope` under `[gateway]`:
 
@@ -348,7 +349,7 @@ Three easy ways:
 If you've already configured the bot with your token but haven't added your user_id yet, a less-convenient fourth option: message your bot, then check the lobslaw logs for a line like:
 
 ```
-WARN telegram: unknown user, UnknownUserScope empty — dropping user_id=6972251926 username=yourhandle
+WARN telegram: no scope authorised for user — dropping user_id=6972251926 username=yourhandle
 ```
 
 ### Conversation memory

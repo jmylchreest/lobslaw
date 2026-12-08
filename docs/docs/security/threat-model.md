@@ -35,7 +35,10 @@ The sandbox does **not** defend against this — it bounds blast radius once a t
 
 ### 3. A non-operator user on a shared channel
 
-Someone messages your bot who isn't you. Their messages enter the agent loop with the `scope:public` (or whatever `unknown_user_scope` you've configured) claim.
+Someone messages your bot who isn't you. Unmapped Telegram and Slack senders are
+rejected when `unknown_user_scope` is empty, whitespace-only or a reserved rejection
+word (`denied`, `deny`, `none` or `reject`, ignoring case and surrounding whitespace).
+With an allowed fallback, their messages enter the agent loop with that scope claim.
 
 **Defended by:** policy engine — every sensitive tool's allow rules are scoped (`subject = "scope:owner"`). Strangers default-deny on credentials, OAuth, soul mutations. Rate-limit + per-channel quotas live at the gateway.
 

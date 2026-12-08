@@ -27,7 +27,7 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 
 	scope, ok := h.resolveScope(ev.User)
 	if !ok {
-		h.log.Warn("slack: unknown user, UnknownUserScope empty — dropping",
+		h.log.Warn("slack: no scope authorised for user — dropping",
 			"slack_user_id", ev.User, "channel", ev.Channel)
 		return
 	}

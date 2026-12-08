@@ -335,10 +335,11 @@ resume, including when the budget is exhausted.
 
 For `gateway.unknown_user_scope`, `denied`, `deny`, `none` and `reject` are reserved
 rejection words (case-insensitive, with surrounding whitespace ignored). They reject
-unmapped Telegram users and require authentication for REST requests, even when
+unmapped Telegram and Slack users and require authentication for REST requests, even when
 `require_auth = false`. Startup logs state that unknown users are rejected.
 Other scope names grant access subject to policy, including wildcard rules; a
-scope name alone does not restrict tools.
+scope name alone does not restrict tools. Empty or whitespace-only channel mappings
+reject the sender without falling through to the default scope.
 
 Without explicit scope binding, users fall through to `gateway.unknown_user_scope` (recommended: `public`, or empty to reject). Scopes:
 
