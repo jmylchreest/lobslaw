@@ -78,8 +78,8 @@ type Client struct {
 	account string
 	log     *slog.Logger
 
-	wmu sync.Mutex
-	w   io.Writer
+	// writes hands lines to writeLoop, the only writer of stdin.
+	writes chan write
 
 	nextID atomic.Uint64
 
@@ -101,6 +101,11 @@ type reply struct {
 	err    error
 }
 
+type write struct {
+	line []byte
+	errc chan error
+}
+
 func newClient(r io.Reader, w io.Writer, methods methodSet, account string, log *slog.Logger) *Client {
 	if log == nil {
 		log = slog.Default()
@@ -109,13 +114,14 @@ func newClient(r io.Reader, w io.Writer, methods methodSet, account string, log 
 		methods: methods,
 		account: account,
 		log:     log,
-		w:       w,
+		writes:  make(chan write),
 		pending: make(map[uint64]chan reply),
 		events:  make(chan Envelope, eventBuffer),
 		done:    make(chan struct{}),
 		quit:    make(chan struct{}),
 	}
 	go c.readLoop(r)
+	go c.writeLoop(w)
 	return c
 }
 
@@ -167,7 +173,9 @@ type request struct {
 
 // Call sends method with params and decodes the result into out, which
 // may be nil. params must marshal to a JSON object, or be nil. A context
-// without a deadline gets DefaultCallTimeout.
+// without a deadline gets DefaultCallTimeout. Call returns when ctx ends
+// even if signal-cli has stopped reading its input, but a request
+// already handed to the writer may still reach signal-cli afterwards.
 func (c *Client) Call(ctx context.Context, method string, params, out any) error {
 	if _, ok := c.methods[method]; !ok {
 		return fmt.Errorf("%w: %q", ErrMethodNotAllowed, method)
@@ -209,27 +217,50 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 	c.mu.Unlock()
 	defer c.forget(id)
 
-	c.wmu.Lock()
-	_, err = c.w.Write(line)
-	c.wmu.Unlock()
-	if err != nil {
-		return fmt.Errorf("signal-cli %s: write: %w", method, err)
-	}
-
+	errc := make(chan error, 1)
 	select {
-	case r := <-ch:
-		if r.err != nil {
-			return r.err
-		}
-		if out == nil {
-			return nil
-		}
-		if err := json.Unmarshal(r.result, out); err != nil {
-			return fmt.Errorf("signal-cli %s: decode result: %w", method, err)
-		}
-		return nil
+	case c.writes <- write{line: line, errc: errc}:
+	case <-c.done:
+		return c.Err()
 	case <-ctx.Done():
 		return fmt.Errorf("signal-cli %s: %w", method, ctx.Err())
+	}
+	for {
+		select {
+		case err := <-errc:
+			if err != nil {
+				return fmt.Errorf("signal-cli %s: write: %w", method, err)
+			}
+			errc = nil
+		case r := <-ch:
+			if r.err != nil {
+				return r.err
+			}
+			if out == nil {
+				return nil
+			}
+			if err := json.Unmarshal(r.result, out); err != nil {
+				return fmt.Errorf("signal-cli %s: decode result: %w", method, err)
+			}
+			return nil
+		case <-ctx.Done():
+			return fmt.Errorf("signal-cli %s: %w", method, ctx.Err())
+		}
+	}
+}
+
+// writeLoop owns stdin. A child that stops reading blocks this goroutine
+// alone, never a caller: Call waits on its context while it waits here.
+// Closing stdin unblocks the write in progress.
+func (c *Client) writeLoop(w io.Writer) {
+	for {
+		select {
+		case req := <-c.writes:
+			_, err := w.Write(req.line)
+			req.errc <- err
+		case <-c.done:
+			return
+		}
 	}
 }
 

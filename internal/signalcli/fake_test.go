@@ -30,6 +30,9 @@ type fakeCLI struct {
 	// ignoreEOF keeps the fake running after its stdin closes, as a
 	// wedged child would, so only Kill ends it.
 	ignoreEOF bool
+	// readLimit, when set, is how many lines the fake reads before it
+	// stops reading stdin altogether, as a hung JVM does; only Kill ends it.
+	readLimit int
 	answer    func(f *fakeCLI, req fakeRequest)
 
 	mu       sync.Mutex
@@ -66,11 +69,13 @@ func (f *fakeCLI) start() *Child {
 			<-f.exited
 			return nil
 		},
-		Kill: func() {
-			f.killOnce.Do(func() { close(f.killed) })
-			f.exit()
-		},
+		Kill: f.kill,
 	}
+}
+
+func (f *fakeCLI) kill() {
+	f.killOnce.Do(func() { close(f.killed) })
+	f.exit()
 }
 
 func (f *fakeCLI) serve() {
@@ -83,9 +88,14 @@ func (f *fakeCLI) serve() {
 		f.mu.Lock()
 		f.raw = append(f.raw, line)
 		f.requests = append(f.requests, req)
+		read := len(f.raw)
 		f.mu.Unlock()
 		if f.answer != nil {
 			f.answer(f, req)
+		}
+		if read == f.readLimit {
+			<-f.killed
+			break
 		}
 	}
 	if f.ignoreEOF {

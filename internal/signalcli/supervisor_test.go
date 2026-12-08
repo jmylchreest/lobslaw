@@ -237,6 +237,81 @@ func TestStopKillsAChildThatIgnoresItsInputClosing(t *testing.T) {
 	})
 }
 
+// A child that stops reading its input wedges the probe in a blocked
+// write. The probe still fails at its timeout and the child is replaced.
+func TestAChildThatStopsReadingIsReplaced(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		spawned := 0
+		sp := &fakeSpawner{}
+		sp.next = func() *fakeCLI {
+			spawned++ // under the spawner's lock
+			f := newFakeCLI(answerVersion)
+			if spawned == 1 {
+				f.readLimit = 1 // answers the startup probe, then reads nothing
+			}
+			return f
+		}
+		s := newTestSupervisor(t, sp, 0)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- s.Run(ctx) }()
+		synctest.Wait()
+		if !s.Healthy() {
+			t.Fatal("not healthy after the startup probe")
+		}
+		time.Sleep(DefaultHealthInterval + healthTimeout)
+		synctest.Wait()
+		if s.Healthy() {
+			t.Fatal("still healthy with a probe stuck past its timeout")
+		}
+		time.Sleep(stopGrace + DefaultRestartBackoff)
+		synctest.Wait()
+		select {
+		case <-sp.fake(0).killed:
+		default:
+			t.Fatal("the child that stopped reading was not killed")
+		}
+		if n := sp.count(); n != 2 || !s.Healthy() {
+			t.Fatalf("starts=%d healthy=%v, want the child replaced", n, s.Healthy())
+		}
+		cancel()
+		<-done
+	})
+}
+
+// Losing the lease, or shutting down, while a probe is stuck behind a
+// blocked write still stops the child, within the grace period.
+func TestStopReachesAChildThatStopsReading(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		sp := &fakeSpawner{next: func() *fakeCLI {
+			f := newFakeCLI(answerVersion)
+			f.readLimit = 1
+			return f
+		}}
+		s := newTestSupervisor(t, sp, 0)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- s.Run(ctx) }()
+		time.Sleep(DefaultHealthInterval + time.Second) // the second probe is blocked
+		synctest.Wait()
+		stopped := time.Now()
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run = %v, want context.Canceled", err)
+		}
+		if waited := time.Since(stopped); waited > stopGrace {
+			t.Fatalf("stopping took %s, longer than the %s grace", waited, stopGrace)
+		}
+		select {
+		case <-sp.fake(0).killed:
+		default:
+			t.Fatal("child not killed")
+		}
+	})
+}
+
 // Decision D6: the child runs only while this node holds the channel's
 // lease. Losing it stops the child cleanly and starts nothing until the
 // lease is back.

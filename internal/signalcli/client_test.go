@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -270,4 +271,32 @@ func TestCallHonoursItsContext(t *testing.T) {
 	if err := c.Call(ctx, methodVersion, nil, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want the deadline", err)
 	}
+}
+
+// A child that stops reading its input fills the pipe. Calls queued
+// behind the blocked write still return when their context ends.
+func TestCallHonoursItsContextWhileStdinIsBlocked(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeCLI(nil)
+		f.readLimit = 1
+		child := f.start()
+		c := newClient(child.Stdout, child.Stdin, daemonMethods, testAccount, discard)
+		defer func() {
+			f.kill()
+			<-c.Done()
+		}()
+		for i := range 3 {
+			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			start := time.Now()
+			err := c.Call(ctx, methodSend, map[string]string{"message": "hi"}, nil)
+			cancel()
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("call %d: err = %v, want the deadline", i, err)
+			}
+			if waited := time.Since(start); waited != 100*time.Millisecond {
+				t.Fatalf("call %d returned after %s, not at its deadline", i, waited)
+			}
+		}
+	})
 }
