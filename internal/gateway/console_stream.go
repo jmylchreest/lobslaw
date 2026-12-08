@@ -45,7 +45,7 @@ func (s *Server) ChatConsole(in *pb.ChatConsoleRequest, stream grpc.ServerStream
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	claims, _ := ctx.Value(forwardedConsoleIdentity{}).(*types.Claims)
-	sink := &consoleEvents{stream: stream, cancel: cancel}
+	sink := &consoleEvents{stream: stream, cancel: cancel, json: in.GetJsonResponse()}
 	if in.GetBot() != "" {
 		err = s.runBotChat(ctx, claims, in.Bot, in.Message, "", nil, func() (chatEmitter, error) {
 			return func(name string, payload proto.Message) { _ = sink.event(name, payload) }, nil
@@ -85,9 +85,12 @@ type consoleEvents struct {
 	sendErr error
 	cancel  context.CancelFunc
 	closed  bool
+	// json mirrors the gateway caller's own JSON response, which cannot
+	// answer a prompt, so the turn must not raise one and wait.
+	json bool
 }
 
-func (*consoleEvents) Streaming() bool { return true }
+func (w *consoleEvents) Streaming() bool { return !w.json }
 
 func (w *consoleEvents) Typing(context.Context) error {
 	return w.event("typing", &pb.ConsoleProgress{})

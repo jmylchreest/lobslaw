@@ -177,11 +177,11 @@ func (s *Server) remoteConsoleRoute(w http.ResponseWriter, r *http.Request) {
 	identity := consoleIdentity(authn.Claims)
 	if r.Method == http.MethodPost {
 		if fields, ok := consoleMatch("/v1/bots/{bot}/messages", r.URL.Path); ok {
-			s.remoteConsoleChat(w, r.WithContext(ctx), identity, fields["bot"].(string))
+			s.remoteConsoleChat(w, r.WithContext(ctx), authn.Claims, identity, fields["bot"].(string))
 			return
 		}
 		if r.URL.Path == "/v1/messages" {
-			s.remoteConsoleChat(w, r.WithContext(ctx), identity, "")
+			s.remoteConsoleChat(w, r.WithContext(ctx), authn.Claims, identity, "")
 			return
 		}
 	}
@@ -374,7 +374,7 @@ func (s *Server) remoteCapabilities(ctx context.Context, claims *types.Claims) (
 	return result, err
 }
 
-func (s *Server) remoteConsoleChat(w http.ResponseWriter, r *http.Request, identity *pb.ConsoleIdentity, bot string) {
+func (s *Server) remoteConsoleChat(w http.ResponseWriter, r *http.Request, claims *types.Claims, identity *pb.ConsoleIdentity, bot string) {
 	var body messageRequest
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, consoleBodyLimit)).Decode(&body) != nil {
 		s.jsonErr(w, http.StatusBadRequest, "invalid message")
@@ -384,12 +384,12 @@ func (s *Server) remoteConsoleChat(w http.ResponseWriter, r *http.Request, ident
 		s.jsonErr(w, http.StatusBadRequest, "remote console uploads are not supported")
 		return
 	}
-	stream, err := s.cfg.RemoteConsole.ChatConsole(r.Context(), &pb.ChatConsoleRequest{Identity: identity, Bot: bot, Message: body.Message, SessionId: body.SessionID, TurnId: body.TurnID, Model: body.Model})
+	streaming := bot != "" || acceptsEventStream(r)
+	stream, err := s.cfg.RemoteConsole.ChatConsole(r.Context(), &pb.ChatConsoleRequest{Identity: identity, Bot: bot, Message: body.Message, SessionId: body.SessionID, TurnId: body.TurnID, Model: body.Model, JsonResponse: !streaming})
 	if err != nil {
 		consoleHTTPError(s, w, err)
 		return
 	}
-	streaming := bot != "" || acceptsEventStream(r)
 	if streaming {
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	}
@@ -425,7 +425,11 @@ func (s *Server) remoteConsoleChat(w http.ResponseWriter, r *http.Request, ident
 			payload = consolePublicValue(m.Get(f).Message())
 		}
 		if !streaming {
-			if part.GetFinal() != nil {
+			if final := part.GetFinal(); final != nil {
+				if final.NeedsConfirmation {
+					writeConfirmationRequired(w, claims, final.ConfirmationReason, final.TurnId)
+					return
+				}
 				respondJSON(w, http.StatusOK, payload)
 				return
 			}

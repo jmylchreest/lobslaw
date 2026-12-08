@@ -635,26 +635,32 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if out.NeedsConfirmation {
-		// A JSON client cannot answer a prompt, so it learns at once rather than at the turn's timeout.
-		message := "confirmation needed; interactive approval requires streaming (SSE); retry with Accept: text/event-stream"
-		if callerCannotAnswerPrompts(claims) {
-			message = "confirmation needed; " + anonymousApprovalGuidance
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(confirmationRequired{
-			Error:                  message,
-			Status:                 restStatusNeedsConfirmation,
-			StreamingRequired:      true,
-			AuthenticationRequired: callerCannotAnswerPrompts(claims),
-			ConfirmationReason:     out.ConfirmationReason,
-			TurnID:                 out.TurnID,
-		})
+		writeConfirmationRequired(w, claims, out.ConfirmationReason, out.TurnID)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
 
+}
+
+// writeConfirmationRequired answers a JSON client whose turn stopped at a
+// confirmation, on a local runner and a forwarding gateway alike. It cannot
+// answer a prompt, so it learns at once rather than at the turn's timeout.
+func writeConfirmationRequired(w http.ResponseWriter, claims *types.Claims, reason, turnID string) {
+	message := "confirmation needed; interactive approval requires streaming (SSE); retry with Accept: text/event-stream"
+	if callerCannotAnswerPrompts(claims) {
+		message = "confirmation needed; " + anonymousApprovalGuidance
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(confirmationRequired{
+		Error:                  message,
+		Status:                 restStatusNeedsConfirmation,
+		StreamingRequired:      true,
+		AuthenticationRequired: callerCannotAnswerPrompts(claims),
+		ConfirmationReason:     reason,
+		TurnID:                 turnID,
+	})
 }
 
 // handleHealthz returns 200 as long as the server is running.

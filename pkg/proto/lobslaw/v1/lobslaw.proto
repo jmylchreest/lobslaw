@@ -3111,6 +3111,10 @@ message ChatConsoleRequest {
   string session_id = 4;
   string turn_id = 5;
   string model = 6;
+  // The caller asked for one JSON reply, so the turn must not wait on a
+  // prompt it cannot answer. Unset means a streaming caller, which is what
+  // a gateway that predates this field always forwards.
+  bool json_response = 7;
 }
 
 // Human review is separate from task execution approval. The digest pins all
