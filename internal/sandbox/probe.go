@@ -24,9 +24,12 @@ type CapabilityReport struct {
 	NoNewPrivsSupported     bool   `json:"no_new_privs_supported"`
 	UserNamespacesSupported bool   `json:"user_namespaces_supported"`
 	NetNamespacesSupported  bool   `json:"net_namespaces_supported"`
-	CgroupV2Mounted         bool   `json:"cgroup_v2_mounted"`
-	DaemonUnderSandbox      bool   `json:"daemon_under_sandbox"`
-	SandboxMode             string `json:"sandbox_mode"` // "enforces-tools" | "none"
+	// PrivateRootSupported is false from Probe; PrivateRootWorks answers
+	// it by building one, which Probe, called freely, does not do.
+	PrivateRootSupported bool   `json:"private_root_supported"`
+	CgroupV2Mounted      bool   `json:"cgroup_v2_mounted"`
+	DaemonUnderSandbox   bool   `json:"daemon_under_sandbox"`
+	SandboxMode          string `json:"sandbox_mode"` // "enforces-tools" | "none"
 }
 
 // Probe reports the live capabilities of the host. Safe to call

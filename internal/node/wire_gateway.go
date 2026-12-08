@@ -17,7 +17,6 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/mcp"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/notify"
-	"github.com/jmylchreest/lobslaw/internal/sandbox"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
 	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -586,7 +585,7 @@ func mcpCacheRoot(dataDir string) (string, error) {
 func (n *Node) startMCPFromConfig(ctx context.Context) error {
 	// A gateway-only node never ran wireCompute's check, and Apply only
 	// holds servers to [sandbox] require once it is set.
-	if err := n.applySandboxRequire(sandbox.Probe()); err != nil {
+	if err := n.applySandboxRequire(probeSandbox()); err != nil {
 		return err
 	}
 	if n.mcpLoader == nil {

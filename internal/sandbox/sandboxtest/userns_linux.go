@@ -24,7 +24,21 @@ var (
 	processNS     = sync.OnceValue(func() bool {
 		return unshareWorks("--user", "--map-root-user", "--pid", "--fork", "--ipc", "--uts")
 	})
+	mountNS = sync.OnceValue(func() bool { return unshareWorks("--user", "--map-root-user", "--mount") })
 )
+
+// RequireMountNS skips the test where a new user namespace can't add the
+// mount namespace a private root is built in.
+func RequireMountNS(t testing.TB) {
+	t.Helper()
+	if !mountNS() {
+		t.Skip("a new user namespace can't add a mount namespace here (AppArmor restrict_unprivileged_userns, a container seccomp profile, or no unshare)")
+	}
+}
+
+// MountNamespacesWork says whether a new user namespace can add a mount
+// namespace with private propagation, as unshare(1) makes by default.
+func MountNamespacesWork() bool { return mountNS() }
 
 // ProcessNamespacesWork says whether a new user namespace grants its first
 // process the capabilities to add the PID, IPC and UTS namespaces a

@@ -12,7 +12,6 @@ import (
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
-	"github.com/jmylchreest/lobslaw/internal/sandbox"
 )
 
 // debugInspector exposes Node state to agent-side debug builtins.
@@ -249,7 +248,7 @@ func (d *debugInspector) DebugVersion() string {
 // the typed report into the map[string]any shape DebugInspector
 // expects.
 func (d *debugInspector) DebugSandbox() map[string]any {
-	r := sandbox.Probe()
+	r := probeSandbox()
 	return map[string]any{
 		"os":                        r.OS,
 		"kernel_version":            r.KernelVersion,
@@ -259,6 +258,7 @@ func (d *debugInspector) DebugSandbox() map[string]any {
 		"no_new_privs_supported":    r.NoNewPrivsSupported,
 		"user_namespaces_supported": r.UserNamespacesSupported,
 		"net_namespaces_supported":  r.NetNamespacesSupported,
+		"private_root_supported":    r.PrivateRootSupported,
 		"cgroup_v2_mounted":         r.CgroupV2Mounted,
 		"daemon_under_sandbox":      r.DaemonUnderSandbox,
 		"sandbox_mode":              r.SandboxMode,
