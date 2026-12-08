@@ -627,6 +627,9 @@ func (h *SlackHandler) principalFor(ctx context.Context, teamID, userID string) 
 	if principal.IsZero() {
 		return fallback
 	}
+	if principal.ID() == "" || principal.ID() == types.AnonymousUserID {
+		return fallback // a binding onto a reserved id never yields that identity
+	}
 	return principal.ID()
 }
 

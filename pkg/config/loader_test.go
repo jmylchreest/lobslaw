@@ -360,3 +360,22 @@ func TestLoadValidatesSandboxRequire(t *testing.T) {
 		t.Fatalf("env form: %v, %v", cfg, err)
 	}
 }
+
+func TestValidateRejectsTheAnonymousUserID(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{types.AnonymousUserID, " anon "} {
+		cfg := &Config{Users: []UserConfig{{ID: id}}}
+		if err := cfg.Validate(); !errors.Is(err, types.ErrInvalidConfig) {
+			t.Fatalf("[[user]] id %q: err=%v, want ErrInvalidConfig", id, err)
+		}
+	}
+	for _, id := range []string{types.AnonymousUserID} {
+		alias := &Config{Identity: IdentityConfig{Aliases: map[string]string{"tg-1": id}}}
+		if err := alias.Validate(); !errors.Is(err, types.ErrInvalidConfig) {
+			t.Fatalf("alias onto reserved id %q: err=%v, want ErrInvalidConfig", id, err)
+		}
+	}
+	if err := (&Config{Users: []UserConfig{{ID: "alice"}}}).Validate(); err != nil {
+		t.Fatalf("ordinary user id rejected: %v", err)
+	}
+}

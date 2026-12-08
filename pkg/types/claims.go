@@ -5,6 +5,9 @@ import (
 	"time"
 )
 
+// AnonymousUserID is the user id given to unauthenticated requests; no real principal may use it.
+const AnonymousUserID = "anon"
+
 // Claims is the validated JWT payload. The raw token is discarded
 // at validation time and never held here.
 //

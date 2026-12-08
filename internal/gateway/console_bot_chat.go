@@ -143,7 +143,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 	// id down the wire for the console to render buttons against, and
 	// block until the person on the other end of the stream answers or
 	// the TTL fires.
-	for resp.NeedsConfirmation && s.cfg.Prompts != nil {
+	for resp.NeedsConfirmation && s.cfg.Prompts != nil && !callerCannotAnswerPrompts(claims) {
 		ttl := s.cfg.ConfirmationTTL
 		if ttl <= 0 {
 			ttl = 5 * time.Minute
@@ -211,16 +211,24 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		s.conv.Append(ctx, sessionRef, turnID, newTurn)
 	}
 
+	emitBotChatResult(emit, claims, resp, turnID, botID)
+	return nil
+}
+
+func emitBotChatResult(emit chatEmitter, claims *types.Claims, resp *turn.Response, turnID, botID string) {
 	// Still needing confirmation here means the ask itself could not be
 	// raised — no prompt registry, or the loop was skipped. Say so
 	// rather than sending an empty reply the console would render as a
 	// silent turn.
 	if resp.NeedsConfirmation {
+		message := "this turn needs your approval and no prompt registry is wired: " + resp.ConfirmationReason
+		if callerCannotAnswerPrompts(claims) {
+			message = resp.ConfirmationReason + "; " + anonymousApprovalGuidance
+		}
 		emit("error", &pb.ConsoleFailure{
-			Message: "this turn needs your approval and no prompt registry is wired: " +
-				resp.ConfirmationReason,
+			Message: message,
 		})
-		return nil
+		return
 	}
 
 	emit("reply", &pb.ConsoleBotReply{
@@ -237,7 +245,6 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		CostUsd:        resp.BudgetState.SpendUSD,
 		SessionId:      botChannel + ":" + botID,
 	})
-	return nil
 }
 
 // Give the runner an owner-filtered snapshot of work the person can see in

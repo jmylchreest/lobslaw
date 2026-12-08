@@ -299,7 +299,7 @@ func (s *Server) authenticateRequest(r *http.Request) (requestAuth, error) {
 			// Re-read enrollment after a restart: persisted sessions must not
 			// retain access or roles removed from the node configuration.
 			user, ok := s.enrolledUser(r.Context(), sess.UserID)
-			if !ok {
+			if !ok || sess.UserID == "" || sess.UserID == types.AnonymousUserID {
 				return requestAuth{}, fmt.Errorf("login user is no longer enrolled")
 			}
 			authn := requestAuth{
@@ -325,7 +325,11 @@ func (s *Server) authenticateRequest(r *http.Request) (requestAuth, error) {
 	if err != nil {
 		return requestAuth{}, err
 	}
+	wasAnonymous := claims.UserID == types.AnonymousUserID
 	s.applyRESTIdentity(r.Context(), claims)
+	if !wasAnonymous && (claims.UserID == "" || claims.UserID == types.AnonymousUserID) {
+		return requestAuth{}, fmt.Errorf("resolved user id is reserved")
+	}
 	return requestAuth{Claims: claims}, nil
 }
 

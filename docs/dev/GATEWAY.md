@@ -39,9 +39,15 @@ sequenceDiagram
       Runner-->>Server: resp
       alt JSON response (no usable SSE stream)
         Server->>Server: release session, register no prompt
-        Server-->>Client: 409 needs_confirmation, streaming_required=true, reason
-      else SSE with Prompts configured
-        Server->>Prompts: Create(..., RaisedFor=canonical user)
+        alt anonymous caller
+          Server-->>Client: 409 needs_confirmation, streaming_required=true, authentication_required=true, reason<br/>Retry with Bearer token and SSE
+        else authenticated caller
+          Server-->>Client: 409 needs_confirmation, streaming_required=true, reason<br/>Retry with Accept: text/event-stream and authentication
+        end
+      else anonymous SSE caller
+        Server-->>Client: final needs_confirmation with reason; approval requires authentication
+      else authenticated SSE with Prompts configured
+        Server->>Prompts: Create(..., RaisedFor=claims.UserID)
         Prompts-->>Server: Prompt{ID,...}
         Server-->>Client: SSE needs_confirmation with prompt_id
         Client->>Server: POST /v1/prompts/id/resolve
@@ -57,9 +63,9 @@ sequenceDiagram
   end
 ```
 
-An SSE client can poll `GET /v1/prompts/<id>` for state and confirms via `POST /v1/prompts/<id>/resolve` with `{"approve": bool}`. Knowing a prompt id is not access: with `RequireAuth` the caller must be the user the prompt was raised for.
+An authenticated SSE client can poll `GET /v1/prompts/<id>` for state and confirms via `POST /v1/prompts/<id>/resolve` with `{"approve": bool}`. The caller must own the prompt even when authentication is optional. Anonymous callers must authenticate to approve.
 
-A JSON client cannot answer a prompt, so a turn that needs confirmation returns HTTP 409 at once with `status: "needs_confirmation"`, `streaming_required: true`, the reason and the `turn_id`. No prompt, timer or continuation is created, and the conversation gate is released. Console streams and retained turns report themselves as streaming and keep the confirmation loop. See the [REST response example](../docs/configuration/channels.md#rest).
+A JSON client cannot answer a prompt, so a turn that needs confirmation returns HTTP 409 at once with `status: "needs_confirmation"`, `streaming_required: true`, the reason and the `turn_id`. Anonymous callers also receive `authentication_required: true` and must retry with a bearer token and `Accept: text/event-stream`. No prompt, timer or continuation is created, and the conversation gate is released. A ui-web node forwarding to a compute backend behaves the same once both run a version with `ChatConsoleRequest.json_response`: the forwarding node passes the caller's JSON response mode in it, so the backend raises no prompt, and the forwarding node answers with this same 409. Until then the caller waits for the prompt to expire and gets 200 only where the compute node still raises one, which needs prompt storage configured: a compute node from before this change raises one for any caller, and an upgraded one behind an older ui-web node only for an authenticated caller. Otherwise the confirmation comes back at once, and an upgraded ui-web node answers it with this 409 while an older one answers 200. Upgrade compute nodes before ui-web nodes, so each ui-web node gives the 409 as soon as it is upgraded. Earlier actions may already have run, so check them before retrying. Authenticated console streams and retained turns keep the confirmation loop; anonymous streams end immediately with the reason and authentication guidance. See the [REST response example](../docs/configuration/channels.md#rest).
 
 ### Routes
 
@@ -704,8 +710,8 @@ A node with `FunctionGateway` but no `FunctionCompute` has no agent to dispatch 
 
 When an agent turn returns `NeedsConfirmation`, the channels resume automatically on approval:
 
-- **REST (SSE):** `handleMessages` long-polls `PromptRegistry.Wait` in a loop. Approved → `agent.ResumeFromConfirmation` with a `Budget.Relax()`'d turn budget, then loop again if the resumed turn hits another confirmation. Denied / TimedOut → short "Confirmation denied/timed_out: <reason>" reply. The stream stays open through confirmation and resumption.
-- **REST (JSON):** returns HTTP 409 immediately when confirmation is needed, with the reason and turn ID. Interactive approval requires resubmitting with SSE; no prompt is registered and no continuation is stored.
+- **REST (SSE):** authenticated callers keep the stream open while `handleMessages` long-polls `PromptRegistry.Wait` in a loop. Approved → `agent.ResumeFromConfirmation` with a `Budget.Relax()`'d turn budget, then loop again if the resumed turn hits another confirmation. Denied / TimedOut → short "Confirmation denied/timed_out: <reason>" reply. Anonymous callers instead receive the reason and authentication guidance immediately, without a prompt or wait.
+- **REST (JSON):** returns HTTP 409 immediately when confirmation is needed, with the reason and turn ID. Interactive approval requires resubmitting with authentication and SSE; anonymous callers also receive `authentication_required: true`. No prompt is registered and no continuation is stored. Check actions already performed before resubmitting.
 - **Telegram:** `handleMessage` sends the inline keyboard and stores the paused turn as the prompt's `Continuation`. `handleCallbackQuery` on Approve reads it back, relaxes the budget, calls `agent.ResumeFromConfirmation`, and `sendMessage`s the final reply. Because the continuation is on the record rather than in a handler's map, the tap can land on a node that never sent the keyboard, and an approval after a restart resumes the turn instead of telling the user to resend.
 - **Slack:** Block Kit approvals restore the stored continuation and send the reply or further confirmation back to the originating thread.
 
@@ -863,8 +869,8 @@ expiry without inheriting immortality. Worth lowering alongside a short
 
 Confirmation rendering. R10 proposed a `Prompt` method on `Responder`,
 and the two channels differ genuinely: Telegram sends an inline
-keyboard and waits for a callback, REST emits a prompt id over SSE and
-long-polls; JSON requires an SSE retry. An interface over two things that differ that
+keyboard and waits for a callback, authenticated REST emits a prompt id over SSE and
+long-polls; JSON requires an authenticated SSE retry. An interface over two things that differ that
 much, for a third channel that does not exist, would be a guess rather
 than a generalisation — it can be added when a channel arrives that
 makes the right shape obvious.

@@ -486,11 +486,12 @@ type messageRequest struct {
 // fields a channel client needs.
 // confirmationRequired answers a JSON client whose turn stopped at a confirmation.
 type confirmationRequired struct {
-	Error              string `json:"error"`
-	Status             string `json:"status"`
-	StreamingRequired  bool   `json:"streaming_required"`
-	ConfirmationReason string `json:"confirmation_reason,omitempty"`
-	TurnID             string `json:"turn_id,omitempty"`
+	Error                  string `json:"error"`
+	Status                 string `json:"status"`
+	StreamingRequired      bool   `json:"streaming_required"`
+	AuthenticationRequired bool   `json:"authentication_required,omitempty"`
+	ConfirmationReason     string `json:"confirmation_reason,omitempty"`
+	TurnID                 string `json:"turn_id,omitempty"`
 }
 
 type messageResponse struct {
@@ -634,21 +635,32 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if out.NeedsConfirmation {
-		// A JSON client cannot answer a prompt, so it learns at once rather than at the turn's timeout.
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(confirmationRequired{
-			Error:              "confirmation needed; interactive approval requires streaming (SSE); retry with Accept: text/event-stream",
-			Status:             restStatusNeedsConfirmation,
-			StreamingRequired:  true,
-			ConfirmationReason: out.ConfirmationReason,
-			TurnID:             out.TurnID,
-		})
+		writeConfirmationRequired(w, claims, out.ConfirmationReason, out.TurnID)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
 
+}
+
+// writeConfirmationRequired answers a JSON client whose turn stopped at a
+// confirmation, on a local runner and a forwarding gateway alike. It cannot
+// answer a prompt, so it learns at once rather than at the turn's timeout.
+func writeConfirmationRequired(w http.ResponseWriter, claims *types.Claims, reason, turnID string) {
+	message := "confirmation needed; interactive approval requires streaming (SSE); retry with Accept: text/event-stream"
+	if callerCannotAnswerPrompts(claims) {
+		message = "confirmation needed; " + anonymousApprovalGuidance
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(confirmationRequired{
+		Error:                  message,
+		Status:                 restStatusNeedsConfirmation,
+		StreamingRequired:      true,
+		AuthenticationRequired: callerCannotAnswerPrompts(claims),
+		ConfirmationReason:     reason,
+		TurnID:                 turnID,
+	})
 }
 
 // handleHealthz returns 200 as long as the server is running.
@@ -723,6 +735,12 @@ func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, er
 			"err", err, "remote", r.RemoteAddr)
 		return anonClaims(s.cfg.DefaultScope), nil
 	}
+	if claims.UserID == types.AnonymousUserID {
+		if required {
+			return nil, fmt.Errorf("token subject %q is reserved", claims.UserID)
+		}
+		return anonClaims(s.cfg.DefaultScope), nil
+	}
 	if claims.Scope == "" {
 		claims.Scope = s.cfg.DefaultScope
 	}
@@ -734,7 +752,7 @@ func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, er
 // logs show a distinct-from-real identity even without a JWT.
 func anonClaims(scope string) *types.Claims {
 	return &types.Claims{
-		UserID: "anon",
+		UserID: types.AnonymousUserID,
 		Scope:  scope,
 	}
 }
@@ -891,10 +909,7 @@ func (s *Server) handlePromptResolve(w http.ResponseWriter, r *http.Request, id 
 }
 
 func (s *Server) promptVisible(p *Prompt, authn requestAuth) bool {
-	if !s.cfg.RequireAuth && !authn.FromPeer {
-		return true
-	}
-	if p.RaisedFor == "" || authn.Claims == nil {
+	if p == nil || callerCannotAnswerPrompts(authn.Claims) || p.RaisedFor == "" || p.RaisedFor == types.AnonymousUserID {
 		return false
 	}
 	return p.RaisedFor == authn.Claims.UserID

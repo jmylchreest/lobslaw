@@ -36,6 +36,9 @@ type PromptAPI interface {
 }
 
 func (s *Service) Prompt(ctx context.Context, claims *types.Claims, id string) (PromptView, error) {
+	if claims == nil || claims.UserID == "" || claims.UserID == types.AnonymousUserID {
+		return PromptView{}, ErrPromptNotFound
+	}
 	if _, err := caller(ctx, claims); err != nil {
 		return PromptView{}, err
 	}
@@ -46,7 +49,7 @@ func (s *Service) Prompt(ctx context.Context, claims *types.Claims, id string) (
 	if err != nil {
 		return PromptView{}, err
 	}
-	if rec.RaisedFor == "" || rec.RaisedFor != claims.UserID {
+	if rec.RaisedFor == "" || rec.RaisedFor == types.AnonymousUserID || rec.RaisedFor != claims.UserID {
 		return PromptView{}, ErrPromptNotFound
 	}
 	if rec.View.Decision == "timed_out" || (rec.View.Decision == "pending" && !rec.View.ExpiresAt.IsZero() && time.Now().After(rec.View.ExpiresAt)) {

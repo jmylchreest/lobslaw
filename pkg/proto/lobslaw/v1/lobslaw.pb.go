@@ -20217,13 +20217,17 @@ func (*MutateConsoleResponse_TaskRecovery) isMutateConsoleResponse_Result() {}
 func (*MutateConsoleResponse_LearnedDecision) isMutateConsoleResponse_Result() {}
 
 type ChatConsoleRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Identity      *ConsoleIdentity       `protobuf:"bytes,1,opt,name=identity,proto3" json:"identity,omitempty"`
-	Bot           string                 `protobuf:"bytes,2,opt,name=bot,proto3" json:"bot,omitempty"`
-	Message       string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
-	SessionId     string                 `protobuf:"bytes,4,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	TurnId        string                 `protobuf:"bytes,5,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
-	Model         string                 `protobuf:"bytes,6,opt,name=model,proto3" json:"model,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Identity  *ConsoleIdentity       `protobuf:"bytes,1,opt,name=identity,proto3" json:"identity,omitempty"`
+	Bot       string                 `protobuf:"bytes,2,opt,name=bot,proto3" json:"bot,omitempty"`
+	Message   string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	SessionId string                 `protobuf:"bytes,4,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	TurnId    string                 `protobuf:"bytes,5,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	Model     string                 `protobuf:"bytes,6,opt,name=model,proto3" json:"model,omitempty"`
+	// The caller asked for one JSON reply, so the turn must not wait on a
+	// prompt it cannot answer. Unset means a streaming caller, which is what
+	// a gateway that predates this field always forwards.
+	JsonResponse  bool `protobuf:"varint,7,opt,name=json_response,json=jsonResponse,proto3" json:"json_response,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -20298,6 +20302,13 @@ func (x *ChatConsoleRequest) GetModel() string {
 		return x.Model
 	}
 	return ""
+}
+
+func (x *ChatConsoleRequest) GetJsonResponse() bool {
+	if x != nil {
+		return x.JsonResponse
+	}
+	return false
 }
 
 // Human review is separate from task execution approval. The digest pins all
@@ -25436,7 +25447,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"taskCancel\x12N\n" +
 	"\rtask_recovery\x18\b \x01(\v2'.lobslaw.v1.RecoverTaskApprovalResponseH\x00R\ftaskRecovery\x12U\n" +
 	"\x10learned_decision\x18\t \x01(\v2(.lobslaw.v1.ConsoleLearnedDecisionResultH\x00R\x0flearnedDecisionB\b\n" +
-	"\x06result\"\xc7\x01\n" +
+	"\x06result\"\xec\x01\n" +
 	"\x12ChatConsoleRequest\x127\n" +
 	"\bidentity\x18\x01 \x01(\v2\x1b.lobslaw.v1.ConsoleIdentityR\bidentity\x12\x10\n" +
 	"\x03bot\x18\x02 \x01(\tR\x03bot\x12\x18\n" +
@@ -25444,7 +25455,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x04 \x01(\tR\tsessionId\x12\x17\n" +
 	"\aturn_id\x18\x05 \x01(\tR\x06turnId\x12\x14\n" +
-	"\x05model\x18\x06 \x01(\tR\x05model\"\x80\x02\n" +
+	"\x05model\x18\x06 \x01(\tR\x05model\x12#\n" +
+	"\rjson_response\x18\a \x01(\bR\fjsonResponse\"\x80\x02\n" +
 	"\x14ConsoleLearnedChange\x12 \n" +
 	"\vdescription\x18\x01 \x01(\tR\vdescription\x12\x12\n" +
 	"\x04body\x18\x02 \x01(\tR\x04body\x12A\n" +

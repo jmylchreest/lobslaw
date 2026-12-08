@@ -26,6 +26,12 @@ import (
 
 func newRaftPrompts(t *testing.T) *RaftPrompts {
 	t.Helper()
+	prompts, _ := newReloadableRaftPrompts(t)
+	return prompts
+}
+
+func newReloadableRaftPrompts(t *testing.T) (*RaftPrompts, func() *RaftPrompts) {
+	t.Helper()
 	dataDir := t.TempDir()
 	key, err := crypto.GenerateKey()
 	if err != nil {
@@ -35,30 +41,49 @@ func newRaftPrompts(t *testing.T) *RaftPrompts {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, inmem := raft.NewInmemTransport("prompt-conformance")
-	node, err := memory.NewRaft(memory.RaftConfig{
-		NodeID: "prompt-conformance", LocalAddr: "prompt-conformance",
-		DataDir: dataDir, Bootstrap: true, Transport: inmem,
-	}, memory.NewFSM(store))
-	if err != nil {
-		t.Fatal(err)
+	var node *memory.RaftNode
+	open := func() *RaftPrompts {
+		t.Helper()
+		_, inmem := raft.NewInmemTransport("prompt-conformance")
+		node, err = memory.NewRaft(memory.RaftConfig{
+			NodeID: "prompt-conformance", LocalAddr: "prompt-conformance",
+			DataDir: dataDir, Bootstrap: true, Transport: inmem,
+		}, memory.NewFSM(store))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := node.WaitForLeader(t.Context(), testPromptRaftTimeout); err != nil {
+			t.Fatal(err)
+		}
+		// Wait for the leader loop to accept commands before using the fixture.
+		if err := node.Barrier(testPromptRaftTimeout); err != nil {
+			t.Fatal(err)
+		}
+		ps, err := memory.NewPromptStore(memory.PromptStoreConfig{Raft: conformanceApplier{node}, Store: store})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return NewRaftPrompts(ps, "conformance-node", compute.BudgetCaps{})
 	}
+	prompts := open()
 	t.Cleanup(func() {
 		_ = node.Shutdown()
 		_ = store.Close()
 	})
-	if err := node.WaitForLeader(t.Context(), testPromptRaftTimeout); err != nil {
-		t.Fatal(err)
+	return prompts, func() *RaftPrompts {
+		t.Helper()
+		if err := node.Shutdown(); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		store, err = memory.OpenStore(filepath.Join(dataDir, "state.db"), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return open()
 	}
-	// State becomes Leader before synchronous observers let the leader loop accept commands.
-	if err := node.Barrier(testPromptRaftTimeout); err != nil {
-		t.Fatal(err)
-	}
-	ps, err := memory.NewPromptStore(memory.PromptStoreConfig{Raft: conformanceApplier{node}, Store: store})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return NewRaftPrompts(ps, "conformance-node", compute.BudgetCaps{})
 }
 
 // Allow race-enabled shared runners to finish the fixture's first commit.

@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // sendConfirmationBlocks renders a paused turn as a Block Kit message.
@@ -234,12 +236,13 @@ func (h *SlackHandler) handleInteraction(ctx context.Context, in slackInteractio
 // cannot attribute an answer to.
 func (h *SlackHandler) mayResolve(ctx context.Context, promptID, teamID, userID, channel, thread string) bool {
 	p, err := h.cfg.Prompts.Get(promptID)
-	if err != nil || p == nil {
-		// Expired or reaped rather than an authorisation failure;
-		// Resolve reports it properly a moment later.
-		return true
+	if errors.Is(err, ErrPromptNotFound) {
+		return true // expired or reaped: Resolve fails and reports it, granting nothing
 	}
-	if p.RaisedFor == "" {
+	if err != nil || p == nil {
+		return false // an owner that cannot be read cannot authorise a decision
+	}
+	if p.RaisedFor == "" || p.RaisedFor == types.AnonymousUserID {
 		h.log.Warn("slack: refusing a tap on a prompt with no recorded audience", "prompt", promptID)
 		h.sendText(ctx, channel, thread, "This confirmation cannot be attributed to anyone; it was not applied.")
 		return false
@@ -267,7 +270,7 @@ func (h *SlackHandler) mayResolve(ctx context.Context, promptID, teamID, userID,
 // rebind. The raw channel-derived id is accepted too, for a prompt
 // raised before any binding existed.
 func (h *SlackHandler) isAudience(ctx context.Context, teamID, userID, raisedFor string) bool {
-	if raisedFor == "" || userID == "" {
+	if raisedFor == "" || raisedFor == types.AnonymousUserID || userID == "" {
 		return false
 	}
 	if h.principalFor(ctx, teamID, userID) == raisedFor {

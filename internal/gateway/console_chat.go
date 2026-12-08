@@ -21,6 +21,12 @@ type chatResponder interface {
 	Close()
 }
 
+const anonymousApprovalGuidance = "approval requires an authenticated caller; retry with a bearer token and Accept: text/event-stream"
+
+func callerCannotAnswerPrompts(claims *types.Claims) bool {
+	return claims == nil || claims.UserID == "" || claims.UserID == types.AnonymousUserID
+}
+
 func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, req messageRequest, attachments []types.Attachment, begin func() chatResponder) (messageResponse, error) {
 	if err := reqCtx.Err(); err != nil {
 		return messageResponse{}, consoleRPCError(err)
@@ -131,7 +137,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 	// clients that don't understand prompt_id still see the reason in
 	// the response body.
 	var lastPromptID string
-	for resp.NeedsConfirmation && responder.Streaming() && s.cfg.Prompts != nil {
+	for resp.NeedsConfirmation && responder.Streaming() && s.cfg.Prompts != nil && !callerCannotAnswerPrompts(claims) {
 		ttl := s.cfg.ConfirmationTTL
 		if ttl <= 0 {
 			ttl = DefaultPromptTTL
@@ -213,6 +219,10 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		}
 	}
 
+	confirmationReason := resp.ConfirmationReason
+	if resp.NeedsConfirmation && responder.Streaming() && callerCannotAnswerPrompts(claims) {
+		confirmationReason += "; " + anonymousApprovalGuidance
+	}
 	out := messageResponse{
 		// Appended after the transcript was persisted above, and to
 		// the outbound text only. A notice recorded as an assistant
@@ -220,7 +230,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		Reply: s.cfg.Notices.Append(reqCtx, "rest",
 			sessionRef.ChannelID, noticeSubject(claims), resp.Reply),
 		NeedsConfirmation:  resp.NeedsConfirmation,
-		ConfirmationReason: resp.ConfirmationReason,
+		ConfirmationReason: confirmationReason,
 		PromptID:           lastPromptID,
 		TurnID:             req.TurnID,
 		Budget: budgetStateJSON{

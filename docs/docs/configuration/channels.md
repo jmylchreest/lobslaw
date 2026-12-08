@@ -203,8 +203,8 @@ HTTP/1.1 200 OK
 
 Streaming uses `Accept: text/event-stream` and returns server-sent events (SSE).
 
-Interactive confirmation requires SSE. If a JSON turn reaches a confirmation
-gate, it returns immediately with HTTP 409:
+Interactive confirmation requires authentication and SSE. If an authenticated
+JSON turn reaches a confirmation gate, it returns immediately with HTTP 409:
 
 ```json
 {
@@ -216,7 +216,9 @@ gate, it returns immediately with HTTP 409:
 }
 ```
 
-No prompt is registered and the session is released. To approve, resubmit with `Accept: text/event-stream`: the stream emits a `needs_confirmation` event with a `prompt_id`, which you resolve with `POST /v1/prompts/<id>/resolve` and `{"approve": true}` while the stream stays open. Actions earlier in the JSON turn may already have run, so check them before resubmitting.
+No prompt is registered and the session is released. Anonymous callers also receive `authentication_required: true` and the error `confirmation needed; approval requires an authenticated caller; retry with a bearer token and Accept: text/event-stream`. They must authenticate to approve; changing only `Accept` cannot complete approval. Anonymous SSE turns end immediately with the confirmation reason and authentication guidance, without registering a prompt.
+
+To approve, resubmit with `Authorization: Bearer <jwt>` and `Accept: text/event-stream` (or keep an existing authenticated login cookie): the stream emits a `needs_confirmation` event with a `prompt_id`, which you resolve as the same authenticated user with `POST /v1/prompts/<id>/resolve` and `{"approve": true}` while the stream stays open. Actions earlier in the JSON turn may already have run, so check them before resubmitting.
 
 REST has **no async push** — replies are request/response. Use Telegram (or wire a webhook) for push notifications.
 
@@ -298,7 +300,9 @@ jwt_secret_ref = "env:LOBSLAW_JWT_SECRET"
 
 The validator verifies the signature and expiry. When `issuer` is set, a token's `iss` must equal it, and a token with no `iss` is rejected. The audience (`aud`) is not checked, so with a shared identity provider such as Cloudflare Access, any application's token from that issuer is accepted. The token's `sub` names the user: it must equal a `[[user.channels]]` `type = "rest"` address (see [User scopes](#user-scopes)).
 
-`require_auth = true` rejects requests without a valid token. With it false, a valid token is still honoured and requests without one run anonymously in the default scope.
+`require_auth = true` rejects requests without a valid token. With it false, a valid token is still honoured and requests without one run anonymously in the default scope, as user `anon`. The user id `anon` cannot be a bearer identity: its tokens are refused when auth is required and treated as anonymous otherwise.
+
+Reading or answering a prompt over REST needs an authenticated caller who owns it. Anonymous callers receive 404 for every prompt, and anonymous turns needing approval end without registering one. Retained prompts with empty owners or `anon` owners are visible to nobody, including after a restart or upgrade.
 
 Unknown keys are ignored rather than rejected, so a misspelt or per-channel `require_auth` leaves the endpoint open without any warning.
 

@@ -90,7 +90,7 @@ func (h *TelegramHandler) handleCalendarCallback(ctx context.Context, q *tgCallb
 	if err != nil {
 		return
 	}
-	if p.Action != "calendar:ui" || p.Channel != "telegram" || p.ChannelID != strconv.FormatInt(q.Message.Chat.ID, 10) || p.RaisedFor != claims.UserID || p.Decision != PromptPending || !p.ExpiresAt.After(time.Now()) {
+	if p.Action != "calendar:ui" || p.Channel != "telegram" || p.ChannelID != strconv.FormatInt(q.Message.Chat.ID, 10) || p.RaisedFor == "" || p.RaisedFor == types.AnonymousUserID || p.RaisedFor != claims.UserID || p.Decision != PromptPending || !p.ExpiresAt.After(time.Now()) {
 		return
 	}
 	var target calendarUI

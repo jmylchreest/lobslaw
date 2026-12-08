@@ -172,6 +172,9 @@ func (c *Config) Validate() error {
 	if err := validateSecretProviders(c.Secrets); err != nil {
 		return err
 	}
+	if err := validateAnonymousReserved(c.Users, c.Identity.Aliases); err != nil {
+		return err
+	}
 	if err := validateQueueMode(c.Gateway.QueueMode); err != nil {
 		return err
 	}
@@ -210,6 +213,21 @@ func (c *Config) ValidateSelectedFunctions(functions []types.NodeFunction) error
 	ui := c.UIWeb
 	ui.Enabled = ui.Enabled || slices.Contains(functions, types.FunctionUIWeb)
 	return validateUIWebAuth(ui, c.Auth)
+}
+
+// validateAnonymousReserved reserves the anonymous caller identity for the gateway.
+func validateAnonymousReserved(users []UserConfig, aliases map[string]string) error {
+	for _, u := range users {
+		if strings.TrimSpace(u.ID) == types.AnonymousUserID {
+			return fmt.Errorf("%w: [[user]] id %q is reserved for unauthenticated requests", types.ErrInvalidConfig, u.ID)
+		}
+	}
+	for from, to := range aliases {
+		if strings.TrimSpace(to) == types.AnonymousUserID {
+			return fmt.Errorf("%w: [identity.aliases] %q maps to %q, which is reserved for unauthenticated requests", types.ErrInvalidConfig, from, to)
+		}
+	}
+	return nil
 }
 
 // validateUIWebAuth refuses an unauthenticated console. The node's

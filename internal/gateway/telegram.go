@@ -945,13 +945,13 @@ func (h *TelegramHandler) sendConfirmationKeyboard(chatID int64, req turn.Reques
 // is the wrong way to be wrong about who approved something.
 func (h *TelegramHandler) mayResolve(ctx context.Context, promptID string, q *tgCallbackQuery) bool {
 	p, err := h.cfg.Prompts.Get(promptID)
-	if err != nil || p == nil {
-		// Not an authorisation failure — the prompt expired or was
-		// reaped. Resolve would say so anyway; this just stops the
-		// lookup being repeated.
-		return true
+	if errors.Is(err, ErrPromptNotFound) {
+		return true // expired or reaped: Resolve fails and reports it, granting nothing
 	}
-	if p.RaisedFor == "" {
+	if err != nil || p == nil {
+		return false // an owner that cannot be read cannot authorise a decision
+	}
+	if p.RaisedFor == "" || p.RaisedFor == types.AnonymousUserID {
 		h.log.Warn("telegram: refusing a callback on a prompt with no recorded audience",
 			"prompt", promptID)
 		h.answerCallback(q, "This confirmation cannot be attributed to anyone; it was not applied.")
@@ -986,7 +986,7 @@ func (h *TelegramHandler) mayResolve(ctx context.Context, promptID string, q *tg
 // Widening to the numeric form admits nobody extra: the id is the
 // stable identity underneath, and a different user matches neither.
 func (h *TelegramHandler) isAudience(ctx context.Context, u *tgUser, raisedFor string) bool {
-	if raisedFor == "" || u == nil {
+	if raisedFor == "" || raisedFor == types.AnonymousUserID || u == nil {
 		return false
 	}
 	if h.principalFor(ctx, u) == raisedFor {
@@ -1407,6 +1407,9 @@ func (h *TelegramHandler) principalFor(ctx context.Context, u *tgUser) string {
 	}
 	if principal.IsZero() {
 		return fallback
+	}
+	if principal.ID() == "" || principal.ID() == types.AnonymousUserID {
+		return fallback // a binding onto a reserved id never yields that identity
 	}
 	return principal.ID()
 }
