@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -234,9 +235,11 @@ func (h *SlackHandler) handleInteraction(ctx context.Context, in slackInteractio
 // cannot attribute an answer to.
 func (h *SlackHandler) mayResolve(ctx context.Context, promptID, teamID, userID, channel, thread string) bool {
 	p, err := h.cfg.Prompts.Get(promptID)
+	if errors.Is(err, ErrPromptNotFound) {
+		return true // expired or reaped: Resolve fails and reports it, granting nothing
+	}
 	if err != nil || p == nil {
-		// An unavailable owner cannot authorise a decision, even if Resolve could succeed.
-		return false
+		return false // an owner that cannot be read cannot authorise a decision
 	}
 	if !principalPromptOwner(p.RaisedFor) {
 		h.log.Warn("slack: refusing a tap on a prompt with no recorded audience", "prompt", promptID)

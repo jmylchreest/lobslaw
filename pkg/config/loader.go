@@ -230,7 +230,9 @@ func validateAnonymousReserved(users []UserConfig, aliases map[string]string) er
 	return nil
 }
 
-// validateUIWebAuth requires authentication when the browser console is enabled.
+// validateUIWebAuth refuses an unauthenticated console. The node's
+// REST bind is host-empty (`:port`), which is every interface, so
+// loopback exemption lives at the listener rather than here.
 func validateUIWebAuth(ui UIWebConfig, auth AuthConfig) error {
 	if !ui.Enabled || auth.RequireAuth {
 		return nil

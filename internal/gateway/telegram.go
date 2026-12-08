@@ -945,9 +945,11 @@ func (h *TelegramHandler) sendConfirmationKeyboard(chatID int64, req turn.Reques
 // is the wrong way to be wrong about who approved something.
 func (h *TelegramHandler) mayResolve(ctx context.Context, promptID string, q *tgCallbackQuery) bool {
 	p, err := h.cfg.Prompts.Get(promptID)
+	if errors.Is(err, ErrPromptNotFound) {
+		return true // expired or reaped: Resolve fails and reports it, granting nothing
+	}
 	if err != nil || p == nil {
-		// An unavailable owner cannot authorise a decision, even if Resolve could succeed.
-		return false
+		return false // an owner that cannot be read cannot authorise a decision
 	}
 	if !principalPromptOwner(p.RaisedFor) {
 		h.log.Warn("telegram: refusing a callback on a prompt with no recorded audience",
@@ -1407,7 +1409,7 @@ func (h *TelegramHandler) principalFor(ctx context.Context, u *tgUser) string {
 		return fallback
 	}
 	if !principalPromptOwner(principal.ID()) {
-		return ""
+		return fallback // a binding onto a reserved id never yields that identity
 	}
 	return principal.ID()
 }

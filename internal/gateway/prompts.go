@@ -141,7 +141,16 @@ type NewPrompt struct {
 	// one that would need its own audience check.
 	Enrolment string
 
-	// RaisedFor is the canonical user id or the explicit anonymous prompt owner marker.
+	// RaisedFor is the channel-native id of the user this question is
+	// being asked OF — the Telegram user id, not the canonical
+	// principal, because that is what a callback arrives carrying.
+	//
+	// Captured when the prompt is raised rather than read off the
+	// answer, for the reason the "always" grant path already gives:
+	// a callback is attacker-shaped input, and the turn that
+	// triggered the confirmation is not.
+	//
+	// An anonymous REST caller is recorded as types.AnonymousPromptOwner, never as a user id.
 	RaisedFor string
 }
 
@@ -186,7 +195,8 @@ type Prompt struct {
 	// Continuation is the paused turn, when the channel stored one.
 	Continuation *Continuation
 
-	// RaisedFor carries the same owner representation as NewPrompt.RaisedFor.
+	// RaisedFor is the channel-native id of the user the question was
+	// asked of. Only they may answer it; see NewPrompt.RaisedFor.
 	RaisedFor string
 
 	// Enrolment is the operator enrolment request this answers, if any.

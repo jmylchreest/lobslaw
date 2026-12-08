@@ -628,7 +628,7 @@ func (h *SlackHandler) principalFor(ctx context.Context, teamID, userID string) 
 		return fallback
 	}
 	if !principalPromptOwner(principal.ID()) {
-		return ""
+		return fallback // a binding onto a reserved id never yields that identity
 	}
 	return principal.ID()
 }
