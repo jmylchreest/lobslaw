@@ -1,3 +1,5 @@
+//go:build linux
+
 package signalcli
 
 import (
@@ -9,12 +11,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/jmylchreest/lobslaw/internal/sandbox"
+	"github.com/jmylchreest/lobslaw/internal/sandbox/sandboxtest"
 )
 
 // fakeEgressSocket stands in for smokescreen's Unix socket: it records
@@ -67,8 +68,9 @@ func fakeEgressSocket(t *testing.T) (string, <-chan string) {
 // nothing else it can reach, has no route out, and its JVM-style CONNECT
 // reaches the egress socket carrying the role's credentials.
 func TestSupervisedProcessIsConfinedAndSpeaksJSONRPC(t *testing.T) {
-	if runtime.GOOS != "linux" || !sandbox.Probe().UserNamespacesSupported {
-		t.Skip("needs Linux with user namespaces; elsewhere signal-cli does not start at all")
+	sandboxtest.RequireCapableUserNS(t)
+	if cgoBuild {
+		t.Skip("the proxy relay needs a CGO_ENABLED=0 binary, as released: CGO_ENABLED=0 go test -run TestSupervisedProcess ./internal/signalcli/")
 	}
 	root := t.TempDir()
 	dataDir, err := PrepareDataDir(filepath.Join(root, "signal"), nil)
