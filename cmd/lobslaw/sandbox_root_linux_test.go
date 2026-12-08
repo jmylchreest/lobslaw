@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -243,5 +244,47 @@ echo x >/dev/null && echo devnull=ok
 	wantLines(t, out, "okalias=ok", "tmpscratch=ok", "stray=absent", "devnull=ok")
 	if !rep.PrivateRoot {
 		t.Errorf("report = %+v, want a private root", rep)
+	}
+}
+
+// Landlock can't stop a connect to a Unix socket at a path; the private
+// root can, by leaving the socket out. A socket in a granted directory
+// still answers.
+func TestPrivateRootHidesUngrantedSockets(t *testing.T) {
+	sandboxtest.RequireMountNS(t)
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3 to connect with")
+	}
+	python, err = filepath.EvalSymlinks(python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := buildHelperBinary(t)
+	granted := t.TempDir()
+	outside := filepath.Dir(hostSecret(t))
+	for _, dir := range []string{granted, outside} {
+		l, err := net.Listen("unix", filepath.Join(dir, "sock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = l.Close() })
+	}
+	p := rootPolicy(sandbox.PolicyMount{Path: granted, Read: true, Write: true})
+	p.Mounts = append(p.Mounts, sandbox.PolicyMount{Path: filepath.Dir(python), Read: true, Exec: true})
+
+	connect := `import socket, sys
+for name, path in (("granted", sys.argv[1]), ("outside", sys.argv[2])):
+    s = socket.socket(socket.AF_UNIX)
+    try:
+        s.connect(path)
+        print(name + "=connected")
+    except OSError:
+        print(name + "=refused")
+`
+	rep, out := runConfinedIn(t, bin, "/", p, nil, python, "-c", connect, filepath.Join(granted, "sock"), filepath.Join(outside, "sock"))
+	wantLines(t, out, "granted=connected", "outside=refused")
+	if !rep.PrivateRoot || rep.LandlockABI == 0 && landlockSupported(t) {
+		t.Errorf("report = %+v (%s), want a private root under Landlock", rep, rep)
 	}
 }
