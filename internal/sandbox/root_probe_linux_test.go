@@ -27,26 +27,43 @@ func TestRootProbePolicyAlwaysWantsARoot(t *testing.T) {
 	}
 }
 
-// A relative $TMPDIR once handed the child a relative path, which it
-// refuses, so boot refused private_root on a host that could build one.
-func TestRootProbeDirIsAbsoluteUnderARelativeTMPDIR(t *testing.T) {
-	t.Chdir(t.TempDir())
-	if err := os.Mkdir("scratch", 0o755); err != nil {
+// The probe directory is absolute and names the directory made, whatever
+// $TMPDIR is. A relative one once reached the child as a relative path,
+// which it refuses; one through a symlink and then ".." was cleaned by
+// text into a path that did not exist, so the grant was skipped and the
+// directory left behind.
+func TestRootProbeDirNamesWhatItMade(t *testing.T) {
+	base := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(base, "a", "b"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("TMPDIR", "scratch")
-	dir, err := rootProbeDir()
-	if err != nil {
+	if err := os.Symlink(filepath.Join(base, "a", "b"), filepath.Join(base, "link")); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Remove(dir) })
-	if !filepath.IsAbs(dir) {
-		t.Fatalf("probe directory %q is relative", dir)
-	}
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatal(err)
-	}
-	if len(rootGrants(rootProbePolicy(dir))) != 2 {
-		t.Errorf("probe policy from %q gets no private root", dir)
+	t.Chdir(base)
+	for name, tmpdir := range map[string]string{
+		"relative":          "a",
+		"symlink then ..":   filepath.Join(base, "link", ".."),
+		"relative, symlink": filepath.Join("link", ".."),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("TMPDIR", tmpdir)
+			dir, err := rootProbeDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !filepath.IsAbs(dir) {
+				t.Fatalf("probe directory %q is relative", dir)
+			}
+			if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+				t.Fatalf("probe directory %q is not the one made: %v", dir, err)
+			}
+			if err := os.Remove(dir); err != nil {
+				t.Errorf("removing by the returned path: %v", err)
+			}
+			if len(rootGrants(rootProbePolicy(dir))) != 2 {
+				t.Errorf("probe policy from %q gets no private root", dir)
+			}
+		})
 	}
 }

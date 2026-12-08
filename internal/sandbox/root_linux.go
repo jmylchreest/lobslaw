@@ -429,18 +429,18 @@ var PrivateRootWorks = sync.OnceValue(func() bool {
 
 // rootProbeDir makes the directory the probe's child grants: one of the
 // probe's own, not the install's, since a binary at /lobslaw would grant
-// /, which gets no private root. Absolute even under a relative $TMPDIR.
+// /, which gets no private root. Absolute and real, whatever $TMPDIR is.
 func rootProbeDir() (string, error) {
-	dir, err := os.MkdirTemp("", "lobslaw-root-probe-")
+	// Resolved before the directory is made, so the path handed on names
+	// it: cleaning a $TMPDIR of "link/.." by text would name another.
+	parent, err := filepath.EvalSymlinks(os.TempDir())
 	if err != nil {
 		return "", err
 	}
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		_ = os.Remove(dir)
+	if parent, err = filepath.Abs(parent); err != nil {
 		return "", err
 	}
-	return abs, nil
+	return os.MkdirTemp(parent, "lobslaw-root-probe-")
 }
 
 // rootProbePolicy is what the probe builds a root from: a device file
@@ -458,6 +458,10 @@ func runRootProbe(args []string) error {
 	runtime.LockOSThread()
 	if len(args) != 1 || !filepath.IsAbs(args[0]) {
 		return fmt.Errorf("want one absolute directory, got %q", args)
+	}
+	// A missing grant is skipped, which would leave only /dev/null to bind.
+	if st, err := os.Stat(args[0]); err != nil || !st.IsDir() {
+		return fmt.Errorf("probe directory %q is not there", args[0])
 	}
 	applied, err := installPrivateRoot(rootProbePolicy(args[0]), nil)
 	if err != nil {
