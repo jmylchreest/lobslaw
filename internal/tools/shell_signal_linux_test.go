@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,43 +27,7 @@ func TestConfinedShellCannotReachSignalKeysOrInput(t *testing.T) {
 	if !sandbox.Probe().LandlockSupported {
 		t.Skip("Landlock unavailable; the Signal channel refuses to start on this host")
 	}
-	// Outside every shell grant, as the node requires of the real one.
-	dataDir, err := os.MkdirTemp("/var/tmp", "signal-")
-	if err != nil {
-		t.Skipf("no directory outside the shell's grants: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dataDir) })
-	keys := filepath.Join(dataDir, "identity")
-	if err := os.WriteFile(keys, []byte("identity-key-material"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	// The supervised child: reads JSON-RPC lines on stdin.
-	child := exec.Command("/bin/cat")
-	stdin, err := child.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := child.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = stdin.Close()
-		_ = child.Wait()
-	})
-	lines := make(chan string, 8)
-	go func() {
-		sc := bufio.NewScanner(stdout)
-		for sc.Scan() {
-			lines <- sc.Text()
-		}
-		close(lines)
-	}()
-	childInput := "/proc/" + strconv.Itoa(child.Process.Pid) + "/fd/0"
+	keys, childInput, lines, stdin := signalFixture(t)
 
 	inject := `printf '{"jsonrpc":"2.0","id":1,"method":"send"}\n' >` + childInput
 	read := "cat " + keys
@@ -126,6 +91,122 @@ func TestConfinedShellCannotReachSignalKeysOrInput(t *testing.T) {
 			t.Errorf("child received %q from a confined shell", got)
 		case <-timeout:
 			t.Fatal("child did not exit")
+		}
+	}
+}
+
+// signalFixture is a data directory outside every shell grant, holding a
+// key file, and a supervised child reading lines on stdin. It returns the
+// key file, the child's /proc stdin path, what the child receives, and
+// the child's input, closing which ends it.
+func signalFixture(t *testing.T) (keys, childInput string, lines <-chan string, stdin io.WriteCloser) {
+	t.Helper()
+	// Outside every shell grant, as the node requires of the real one.
+	dataDir, err := os.MkdirTemp("/var/tmp", "signal-")
+	if err != nil {
+		t.Skipf("no directory outside the shell's grants: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dataDir) })
+	keys = filepath.Join(dataDir, "identity")
+	if err := os.WriteFile(keys, []byte("identity-key-material"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// The supervised child: reads JSON-RPC lines on stdin.
+	child := exec.Command("/bin/cat")
+	stdin, err = child.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := child.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = stdin.Close()
+		_ = child.Wait()
+	})
+	received := make(chan string, 8)
+	go func() {
+		sc := bufio.NewScanner(stdout)
+		for sc.Scan() {
+			received <- sc.Text()
+		}
+		close(received)
+	}()
+	return keys, "/proc/" + strconv.Itoa(child.Process.Pid) + "/fd/0", received, stdin
+
+}
+
+// A policy.d reload that clears the shell's policy, by a typo or by
+// deleting the file, must not leave the shell unconfined beside a Signal
+// channel. The node then requires Landlock of every sandboxed command,
+// so the shell is refused instead of run.
+func TestShellPolicyReloadCannotUnconfineTheShell(t *testing.T) {
+	if !sandbox.Probe().LandlockSupported {
+		t.Skip("Landlock unavailable; the Signal channel refuses to start on this host")
+	}
+	keys, childInput, lines, _ := signalFixture(t)
+	// As the node sets it once a Signal channel is built. Not parallel:
+	// the requirement is process-wide.
+	prev := sandbox.Required()
+	sandbox.SetRequired([]string{sandbox.MechLandlock})
+	t.Cleanup(func() { sandbox.SetRequired(prev) })
+
+	dir := t.TempDir()
+	file := filepath.Join(dir, "shell_command.toml")
+	valid := []byte("[sandbox]\nno_new_privs = true\n")
+	if err := os.WriteFile(file, valid, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	builtins, registry := NewBuiltins(), NewRegistry()
+	if err := RegisterShellBuiltin(builtins, registry); err != nil {
+		t.Fatal(err)
+	}
+	watcher := sandbox.NewWatcher(dir, registry, sandbox.LoadOptions{}, 20*time.Millisecond)
+	if err := watcher.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor := func(unconfined bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for ShellUnconfined(registry.PolicyFor("shell_command")) != unconfined {
+			if time.Now().After(deadline) {
+				t.Fatalf("shell policy never became unconfined=%v", unconfined)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	handler, _ := builtins.Get("shell_command")
+	inject := `printf 'injected\n' >` + childInput
+	for name, clear := range map[string]func() error{
+		"a typo":   func() error { return os.WriteFile(file, []byte("[sandbox\nno_new_privs = true\n"), 0o600) },
+		"deletion": func() error { return os.Remove(file) },
+	} {
+		if err := os.WriteFile(file, valid, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(false)
+		if err := clear(); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(true) // the watcher has cleared the policy
+		for _, cmd := range []string{"cat " + keys, inject} {
+			out, _, err := handler(context.Background(), map[string]string{"command": cmd})
+			if err == nil {
+				t.Errorf("after %s, %q ran with the policy cleared: %s", name, cmd, out)
+			}
+			if strings.Contains(string(out), "identity-key-material") {
+				t.Errorf("after %s, the shell read the keys", name)
+			}
+		}
+		select {
+		case got := <-lines:
+			t.Errorf("after %s, the child received %q", name, got)
+		case <-time.After(200 * time.Millisecond):
 		}
 	}
 }

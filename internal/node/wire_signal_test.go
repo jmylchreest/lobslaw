@@ -124,3 +124,21 @@ func TestShellUnconfinedByConfig(t *testing.T) {
 		t.Error("a policy.d policy for shell_command was not counted")
 	}
 }
+
+// Once a Signal channel is built, every sandboxed command must get
+// Landlock: a shell whose policy a policy.d reload has cleared is then
+// refused rather than run without it.
+func TestSignalChannelRequiresLandlockOfEveryCommand(t *testing.T) {
+	t.Parallel()
+	n := &Node{cfg: Config{SandboxRequire: []string{sandbox.MechSeccomp}}}
+	if got := n.requiredMechanisms(); !slices.Equal(got, []string{sandbox.MechSeccomp}) {
+		t.Fatalf("without Signal: %q", got)
+	}
+	n.signalRequiresLandlock = true
+	if got := n.requiredMechanisms(); !slices.Equal(got, []string{sandbox.MechSeccomp, sandbox.MechLandlock}) {
+		t.Fatalf("with Signal: %q", got)
+	}
+	if got := n.cfg.SandboxRequire; !slices.Equal(got, []string{sandbox.MechSeccomp}) {
+		t.Fatalf("configured list changed: %q", got)
+	}
+}

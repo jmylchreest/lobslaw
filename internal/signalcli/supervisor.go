@@ -33,8 +33,9 @@ type SupervisorConfig struct {
 	// Forbidden are the paths tools are granted; the data directory must
 	// lie outside all of them.
 	Forbidden []string
-	// Preflight, when set, runs before every start and must return nil:
-	// the node uses it to refuse while any tool runs unconfined.
+	// Preflight, when set, runs before every start and after every
+	// health probe, and must return nil: the node uses it to refuse, and
+	// to stop signal-cli, while any tool would run unconfined.
 	Preflight func() error
 
 	Spawn Spawner
@@ -124,6 +125,11 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		// A child stopped by a failed preflight ends Run now, not after
+		// a backoff spent waiting to refuse the restart.
+		if cerr := s.check(); cerr != nil {
+			return cerr
+		}
 		if time.Since(started) >= stableRun {
 			backoff = s.cfg.RestartBackoff
 		}
@@ -205,6 +211,13 @@ func (s *Supervisor) watch(ctx context.Context, c *Client) error {
 			return nil
 		case err != nil:
 			return fmt.Errorf("signal-cli failed its health probe: %w", err)
+		}
+		// Tool policies reload while the child runs; one that leaves a
+		// tool unconfined must stop it, not wait for a restart.
+		if s.cfg.Preflight != nil {
+			if err := s.cfg.Preflight(); err != nil {
+				return err
+			}
 		}
 		s.setHealthy(true)
 		timeout = healthTimeout

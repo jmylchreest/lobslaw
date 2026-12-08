@@ -436,6 +436,60 @@ func TestARedirectedDataDirEndsRunBeforeTheNextStart(t *testing.T) {
 	}
 }
 
+// A tool policy reloaded while signal-cli runs can leave a tool
+// unconfined. The preflight runs after every probe, and a failure stops
+// the child and ends Run, rather than waiting for a restart.
+func TestAFailingPreflightStopsTheRunningChild(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			mu     sync.Mutex
+			broken error
+		)
+		sp := &fakeSpawner{next: func() *fakeCLI { return newFakeCLI(answerVersion) }}
+		dir, err := PrepareDataDir(filepath.Join(t.TempDir(), "signal"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := NewSupervisor(SupervisorConfig{
+			DataDir: dir, Account: testAccount, Spawn: sp.spawn, Log: discard,
+			Preflight: func() error {
+				mu.Lock()
+				defer mu.Unlock()
+				return broken
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- s.Run(t.Context()) }()
+		synctest.Wait()
+		if !s.Healthy() {
+			t.Fatal("not healthy with the preflight passing")
+		}
+		reloaded := errors.New("shell_command runs without Landlock")
+		mu.Lock()
+		broken = reloaded
+		mu.Unlock()
+		changed := time.Now()
+		if err := <-done; !errors.Is(err, reloaded) {
+			t.Fatalf("Run = %v, want the preflight's error", err)
+		}
+		if took := time.Since(changed); took > DefaultHealthInterval {
+			t.Fatalf("child ran %s after the preflight failed, want at most one probe interval", took)
+		}
+		select {
+		case <-sp.fake(0).exited:
+		default:
+			t.Fatal("child still running")
+		}
+		if n := sp.count(); n != 1 {
+			t.Fatalf("%d starts, want none after the preflight failed", n)
+		}
+	})
+}
+
 type testLessor struct {
 	mu        sync.Mutex
 	acquire   error

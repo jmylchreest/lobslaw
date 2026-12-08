@@ -54,6 +54,7 @@ type signalChannel struct {
 // off and every message waits on Signal's server.
 func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChannel, error) {
 	probe := sandbox.Probe()
+	n.signalRequiresLandlock = true
 	if err := n.applySandboxRequire(probe); err != nil {
 		return nil, err
 	}

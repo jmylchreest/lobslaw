@@ -527,6 +527,9 @@ type Node struct {
 
 	shutdownOnce       chan struct{}
 	unprotectRaftPaths func()
+	// signalRequiresLandlock holds every sandboxed command to Landlock
+	// once a Signal channel is built; see requiredMechanisms.
+	signalRequiresLandlock bool
 	// background holds work that outlives its caller; Shutdown stops it before raft closes.
 	background *lifecycle.Group
 

@@ -694,7 +694,11 @@ type      = "rest"
 # with Landlock and user and network namespaces, [security]
 # egress_uds_path, and Landlock on shell_command (a local storage mount
 # or a policy.d policy for it). Anywhere else the channel does not start:
-# an unconfined tool could read its keys or write to its input.
+# an unconfined tool could read its keys or write to its input. While the
+# channel runs, every sandboxed command must get Landlock, as if
+# [sandbox] require named it, so a policy.d reload that clears a tool's
+# policy refuses the tool rather than running it unconfined, and stops
+# signal-cli if shell_command loses its Landlock.
 type    = "signal"
 account = "+447700900123"      # the number `lobslaw signal link` printed
 # signal-cli on PATH when empty.
