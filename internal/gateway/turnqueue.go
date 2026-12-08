@@ -361,28 +361,7 @@ func (g *TurnGate) acquireTurn(ctx context.Context, key, turnID, text string, no
 	}
 
 	if !st.running {
-		st.running = true
-		// Read under the lock, before it is dropped: the window is
-		// per-session state and decays on read.
-		window := g.windowFor(st, time.Now())
-		g.mu.Unlock()
-		// A window applies to an idle session too, or the first
-		// fragment of a burst always starts its own turn and only the
-		// rest fold — which is the case the mode exists to prevent.
-		//
-		// Zero means start now. That is smart's default: the window
-		// is the entire latency cost of these modes, and a session
-		// that has never bursted should not pay it.
-		if !noFold && (g.mode == QueueDebounce || g.mode == QueueSmart) && window > 0 {
-			// Disposition comes from foldWindow, not from here. It used
-			// to be a hardcoded Admitted, which was a lie the moment a
-			// leaser refused: mint returns (nil, Dropped) when another
-			// node holds the conversation, foldWindow passed the nil
-			// lease up, and the caller — told Admitted — dereferenced
-			// lease.Batch and panicked.
-			return g.foldWindow(ctx, key, turnID, text, window)
-		}
-		return g.mint(ctx, key, turnID, []string{text}, []string{turnID}, 0, continuation)
+		return g.startIdle(ctx, st, key, turnID, text, noFold, continuation)
 	}
 
 	// Past here the session is BUSY, so this message is the evidence a
@@ -421,32 +400,46 @@ func (g *TurnGate) acquireTurn(ctx context.Context, key, turnID, text string, no
 		// network call, and holding the gate across one would stall
 		// every other conversation on this node.
 		if !noFold && canFoldWaiters(st.waiters) {
-			pending := append([]string(nil), st.waiters[0].batch...)
+			judged := st.waiters[0]
+			pending := append([]string(nil), judged.batch...)
 			g.mu.Unlock()
-			if g.foldsWith(ctx, pending, text) {
-				g.mu.Lock()
-				// Re-checked after the unlock: the waiter may have
-				// been admitted or dropped while the judge thought.
-				// Folding into a batch that has already run would
-				// answer nobody.
-				if st := g.sessions[key]; st != nil && canFoldWaiters(st.waiters) {
-					st.waiters[0].batch = append(st.waiters[0].batch, text)
-					st.waiters[0].batchTurnIDs = append(st.waiters[0].batchTurnIDs, turnID)
-					g.mu.Unlock()
-					return nil, Folded
-				}
+			related := g.foldsWith(ctx, pending, text)
+			g.mu.Lock()
+			// A caller that gave up while the judge thought is dropped
+			// here, as wait would drop it: admitting it below would hand
+			// its abandoned request a lease. The judge's own timeout is a
+			// child context, so it never reaches this.
+			if ctx.Err() != nil {
 				g.mu.Unlock()
+				return nil, Dropped
+			}
+			// Everything below is re-read, because the queue moved on
+			// while the judge thought. A conversation that finished
+			// every turn meanwhile has nobody left to admit this
+			// message, so it starts the next turn itself.
+			st = g.sessions[key]
+			if st == nil {
+				st = &gateState{}
+				g.sessions[key] = st
+			}
+			if !st.running {
+				return g.startIdle(ctx, st, key, turnID, text, noFold, false)
+			}
+			// Folded only into the waiter that was judged, and only
+			// while it is still queued: one that has run would answer
+			// nobody, and a newer waiter in its place is a message the
+			// judge never saw. Waiters leave from the front or by
+			// cancelling, so a judged waiter still queued is still first.
+			if related && len(st.waiters) > 0 && st.waiters[0] == judged && canFoldWaiters(st.waiters) {
+				judged.batch = append(judged.batch, text)
+				judged.batchTurnIDs = append(judged.batchTurnIDs, turnID)
+				g.mu.Unlock()
+				return nil, Folded
 			}
 			// Unrelated, or the fold raced: queue it as its own turn.
 			// NEVER dropped — hermes-agent's adapter takes the same
 			// position, appending to queued_prompts when a redirect
 			// does not land rather than discarding the message.
-			g.mu.Lock()
-			st = g.sessions[key]
-			if st == nil {
-				st = &gateState{running: true}
-				g.sessions[key] = st
-			}
 			w := &waiter{noFold: noFold, ready: make(chan Disposition, 1), turnID: turnID, batch: []string{text}, batchTurnIDs: []string{turnID}}
 			st.waiters = append(st.waiters, w)
 			g.mu.Unlock()
@@ -477,6 +470,33 @@ func (g *TurnGate) acquireTurn(ctx context.Context, key, turnID, text string, no
 	st.waiters = append(st.waiters, w)
 	g.mu.Unlock()
 	return g.wait(ctx, key, w)
+}
+
+// startIdle makes this message the owner of an idle session. Called with
+// the lock held; returns with it released.
+func (g *TurnGate) startIdle(ctx context.Context, st *gateState, key, turnID, text string, noFold, continuation bool) (*Lease, Disposition) {
+	st.running = true
+	// Read under the lock, before it is dropped: the window is
+	// per-session state and decays on read.
+	window := g.windowFor(st, time.Now())
+	g.mu.Unlock()
+	// A window applies to an idle session too, or the first
+	// fragment of a burst always starts its own turn and only the
+	// rest fold — which is the case the mode exists to prevent.
+	//
+	// Zero means start now. That is smart's default: the window
+	// is the entire latency cost of these modes, and a session
+	// that has never bursted should not pay it.
+	if !noFold && (g.mode == QueueDebounce || g.mode == QueueSmart) && window > 0 {
+		// Disposition comes from foldWindow, not from here. It used
+		// to be a hardcoded Admitted, which was a lie the moment a
+		// leaser refused: mint returns (nil, Dropped) when another
+		// node holds the conversation, foldWindow passed the nil
+		// lease up, and the caller — told Admitted — dereferenced
+		// lease.Batch and panicked.
+		return g.foldWindow(ctx, key, turnID, text, window)
+	}
+	return g.mint(ctx, key, turnID, []string{text}, []string{turnID}, 0, continuation)
 }
 
 // Non-foldable work stops later text overtaking it by folding into an earlier turn.
