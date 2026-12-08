@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -40,7 +41,10 @@ func dispatchSignal(args []string) bool {
 	if len(rest) == 0 || rest[0] != "link" {
 		exitWith("usage: lobslaw signal link [--config path] [--device-name name]")
 	}
-	signalLink(rest[1:])
+	// The one exit, after signalLink's deferred cleanup has run.
+	if err := signalLink(rest[1:]); err != nil {
+		exitWith("signal link: " + err.Error())
+	}
 	return true
 }
 
@@ -48,38 +52,40 @@ func dispatchSignal(args []string) bool {
 // It runs signal-cli exactly as the node does, confined and reaching
 // only Signal's hosts, through an egress proxy of its own. Run it on the
 // node that will hold the data directory, with the channel not running.
-func signalLink(args []string) {
+func signalLink(args []string) error {
 	fs := newFlagSet("signal link", flag.ExitOnError)
 	cfgPath := fs.String("config", envOr("LOBSLAW_CONFIG", ""), "path to config.toml")
 	deviceName := fs.String("device-name", defaultSignalDeviceName, "name the phone shows for this linked device")
 	_ = fs.Parse(args)
 	if *cfgPath == "" {
-		exitWith("signal link: --config (or LOBSLAW_CONFIG) required")
+		return errors.New("--config (or LOBSLAW_CONFIG) required")
 	}
 	cfg, err := config.Load(config.LoadOptions{Path: *cfgPath})
 	if err != nil {
-		exitWith(fmt.Sprintf("signal link: load config: %v", err))
+		return fmt.Errorf("load config: %w", err)
 	}
 	ch, ok := signalChannel(cfg)
 	if !ok {
-		exitWith(`signal link: no [[gateway.channels]] entry with type = "signal"`)
+		return errors.New(`no [[gateway.channels]] entry with type = "signal"`)
 	}
 	if err := node.SignalLinkPreflight(cfg, resolvePolicyDirs(nil, cfg)); err != nil {
-		exitWith(fmt.Sprintf("signal link: %v", err))
+		return err
 	}
 	dataDir, forbidden, err := node.SignalPaths(cfg, ch)
 	if err != nil {
-		exitWith(fmt.Sprintf("signal link: %v", err))
+		return err
 	}
 	if dataDir, err = signalcli.PrepareDataDir(dataDir, forbidden); err != nil {
-		exitWith(fmt.Sprintf("signal link: %v", err))
+		return err
 	}
 	sandbox.SetRequired(cfg.Sandbox.Require)
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	sockDir, err := os.MkdirTemp("", "lobslaw-signal-link-")
+	// Under the data directory, which no tool can reach, rather than
+	// /tmp, where a tool could swap the socket while linking runs.
+	sockDir, err := os.MkdirTemp(dataDir, "link-")
 	if err != nil {
-		exitWith(fmt.Sprintf("signal link: %v", err))
+		return err
 	}
 	defer func() { _ = os.RemoveAll(sockDir) }()
 	prov, err := egress.NewSmokescreenProvider(egress.SmokescreenConfig{
@@ -89,7 +95,7 @@ func signalLink(args []string) {
 		Logger:        log,
 	})
 	if err != nil {
-		exitWith(fmt.Sprintf("signal link: egress proxy: %v", err))
+		return fmt.Errorf("egress proxy: %w", err)
 	}
 	defer func() { _ = prov.Stop(context.Background()) }()
 
@@ -100,20 +106,25 @@ func signalLink(args []string) {
 		Log:      log,
 	})
 	if err != nil {
-		exitWith(fmt.Sprintf("signal link: %v", err))
+		return err
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, signalLinkTimeout)
 	defer cancel()
-	linked, err := signalcli.Link(ctx, spawn, dataDir, *deviceName, log, func(uri string) {
+	linked, err := signalcli.Link(ctx, spawn, dataDir, *deviceName, ch.Account, log, func(uri string) {
 		printLinkCode(os.Stdout, uri)
 	})
 	if err != nil {
-		exitWith(fmt.Sprintf("signal link: %v", err))
+		return err
+	}
+	if ch.Account != "" {
+		_, _ = fmt.Fprintf(os.Stdout, "\nLinked to %s, the channel's account.\n", linked.Number)
+		return nil
 	}
 	_, _ = fmt.Fprintf(os.Stdout, "\nLinked to %s. Set it on the signal channel:\n\n  account = %q\n", linked.Number, linked.Number)
+	return nil
 }
 
 // signalChannel is the config's signal channel. Only one is supported:

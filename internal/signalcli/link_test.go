@@ -3,7 +3,9 @@ package signalcli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -33,7 +35,7 @@ func TestLinkShowsTheURIAndReportsTheLinkedNumber(t *testing.T) {
 	t.Parallel()
 	sp := &fakeSpawner{next: func() *fakeCLI { return newFakeCLI(linkingFake(testLinkURI)) }}
 	var shown string
-	linked, err := Link(t.Context(), sp.spawn, "/data/signal", "lobslaw", discard, func(uri string) { shown = uri })
+	linked, err := Link(t.Context(), sp.spawn, "/data/signal", "lobslaw", testAccount, discard, func(uri string) { shown = uri })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +67,7 @@ func TestLinkRefusesAnythingButADeviceLinkURI(t *testing.T) {
 	} {
 		sp := &fakeSpawner{next: func() *fakeCLI { return newFakeCLI(linkingFake(uri)) }}
 		shown := false
-		if _, err := Link(t.Context(), sp.spawn, "/d", "lobslaw", discard, func(string) { shown = true }); err == nil || shown {
+		if _, err := Link(t.Context(), sp.spawn, "/d", "lobslaw", "", discard, func(string) { shown = true }); err == nil || shown {
 			t.Errorf("uri %q: err=%v shown=%v", uri, err, shown)
 		}
 	}
@@ -84,5 +86,34 @@ func TestFinishLinkRefusesABadDeviceName(t *testing.T) {
 	}
 	if len(f.methods()) != 0 {
 		t.Fatal("a refused name still reached signal-cli")
+	}
+}
+
+// Anyone who sees the code can scan it first. A link that ends on any
+// number but the channel's account is reported as wrong, not adopted.
+func TestLinkRefusesAnotherAccount(t *testing.T) {
+	t.Parallel()
+	sp := &fakeSpawner{next: func() *fakeCLI { return newFakeCLI(linkingFake(testLinkURI)) }}
+	_, err := Link(t.Context(), sp.spawn, "/d", "lobslaw", "+447700900999", discard, func(string) {})
+	if !errors.Is(err, ErrWrongAccount) || !strings.Contains(err.Error(), "Linked devices") {
+		t.Fatalf("err = %v, want the wrong account reported with how to unlink it", err)
+	}
+}
+
+// A link cut short after the code was shown may still have been accepted
+// on the phone; the error says where to look.
+func TestInterruptedLinkSaysToCheckThePhone(t *testing.T) {
+	t.Parallel()
+	sp := &fakeSpawner{next: func() *fakeCLI {
+		return newFakeCLI(func(f *fakeCLI, req fakeRequest) {
+			if req.Method == methodStartLink {
+				linkingFake(testLinkURI)(f, req)
+			} // finishLink: no answer until ctx ends
+		})
+	}}
+	ctx, cancel := context.WithCancel(t.Context())
+	_, err := Link(ctx, sp.spawn, "/d", "lobslaw", testAccount, discard, func(string) { cancel() })
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "Linked devices") {
+		t.Fatalf("err = %v, want the interruption with where to check", err)
 	}
 }

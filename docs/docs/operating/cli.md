@@ -857,7 +857,11 @@ channel's data directory (mode 0700, outside every storage mount, the incoming
 directory and `/tmp`), and runs signal-cli confined, reaching only Signal's
 hosts. It prints a QR code and a `sgnl://` link: on the phone, open Signal,
 then Settings, Linked devices, Link new device, and scan it. When the phone
-accepts, it prints the linked number; set that as the channel's `account`.
+accepts, it prints the linked number; set that as the channel's `account`. If
+the channel already names an `account`, a link that ends on any other number
+(someone else scanned the code first) is reported as an error, with how to
+unlink it. If linking is interrupted after the code is shown, check Linked
+devices on the phone and unlink any stray entry before trying again.
 
 Run it on the node that will hold the data directory, with the channel not
 running there: two signal-cli processes on one data directory wait on each

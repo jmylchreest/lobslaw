@@ -32,8 +32,10 @@ func LinkArgs(dataDir string) []string {
 
 // Link runs signal-cli in linking mode, hands show the URI the owner's
 // phone must scan, and waits for the phone to accept it. ctx bounds the
-// whole exchange, including the wait for the scan.
-func Link(ctx context.Context, spawn Spawner, dataDir, deviceName string, log *slog.Logger, show func(uri string)) (Linked, error) {
+// whole exchange, including the wait for the scan. account, when set, is
+// the only number the link may end on: anyone who sees the URI can scan
+// it with their own phone first.
+func Link(ctx context.Context, spawn Spawner, dataDir, deviceName, account string, log *slog.Logger, show func(uri string)) (Linked, error) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -62,8 +64,21 @@ func Link(ctx context.Context, spawn Spawner, dataDir, deviceName string, log *s
 		return Linked{}, err
 	}
 	show(uri)
-	return c.FinishLink(ctx, uri, deviceName)
+	linked, err := c.FinishLink(ctx, uri, deviceName)
+	if err != nil {
+		// The phone may have accepted before the wait ended.
+		return Linked{}, fmt.Errorf("%w; if the phone accepted the link, unlink %q under Settings > Linked devices on it before linking again", err, deviceName)
+	}
+	if account != "" && linked.Number != account {
+		return linked, fmt.Errorf("%w: the code was scanned for %s, not the channel's account %s; on that phone, unlink %q under Settings > Linked devices (the channel never runs that account)",
+			ErrWrongAccount, linked.Number, account, deviceName)
+	}
+	return linked, nil
 }
+
+// ErrWrongAccount is a link that ended on a number other than the
+// channel's account.
+var ErrWrongAccount = errors.New("linked the wrong account")
 
 // Linked is the account a finished link added to the data directory.
 type Linked struct {
