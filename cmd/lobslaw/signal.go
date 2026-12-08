@@ -85,7 +85,7 @@ func signalLink(args []string) error {
 	}
 	sandbox.SetRequired(cfg.Sandbox.Require)
 
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	log := slog.Default()
 	// Under the data directory, which no tool can reach, rather than
 	// /tmp, where a tool could swap the socket while linking runs.
 	sockDir, err := os.MkdirTemp(dataDir, "link-")
