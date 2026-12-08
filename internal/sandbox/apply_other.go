@@ -12,6 +12,9 @@ func Apply(cmd *exec.Cmd, p *Policy) (*Confinement, error) {
 	if p == nil {
 		return nil, nil
 	}
+	if err := CheckProtected(p); err != nil {
+		return nil, err
+	}
 	// Nothing is enforced here, so any requirement is unmet.
 	if len(p.Require) > 0 {
 		return nil, &RefusedError{Mechanism: p.Require[0]}

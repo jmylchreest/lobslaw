@@ -78,7 +78,11 @@ func buildRoot(grants []rootGrant) error {
 			_ = unix.Close(s.fd)
 		}
 	}()
+	shm := ownShm(grants)
 	for _, g := range grants {
+		if shm != nil && g.Path == sharedMemoryDir {
+			continue
+		}
 		fd, err := unix.Open(g.Path, unix.O_PATH|unix.O_CLOEXEC, 0)
 		if errors.Is(err, unix.ENOENT) {
 			continue // as Landlock's IgnoreIfMissing
@@ -117,6 +121,11 @@ func buildRoot(grants []rootGrant) error {
 			return fmt.Errorf("link %s: %w", filepath.Join(l.dir, l.name), err)
 		}
 	}
+	if shm != nil {
+		if err := mountOwnShm(base, baseSt.Dev, *shm); err != nil {
+			return fmt.Errorf("mount %s: %w", sharedMemoryDir, err)
+		}
+	}
 
 	if err := unix.Chdir(rootBase); err != nil {
 		return fmt.Errorf("enter root tmpfs: %w", err)
@@ -135,6 +144,53 @@ func buildRoot(grants []rootGrant) error {
 		return fmt.Errorf("make root read-only: %w", err)
 	}
 	return nil
+}
+
+// sharedMemoryDir is POSIX shared memory. A grant of it gets a tmpfs of
+// the tool's own, not the host's: shm_open names are global there, so a
+// tool would otherwise share them with every other tool, the node and
+// any sandboxed daemon such as signal-cli.
+const sharedMemoryDir = "/dev/shm"
+
+// ownShm is the /dev/shm grant to give a tmpfs of the tool's own, or nil.
+// Only a grant of /dev/shm alone gets one. A grant inside it names a host
+// object the tool is meant to share, and a grant of /dev names the host's
+// devices; either way the host's /dev/shm is bound as it is, so no
+// granted path is hidden under a fresh tmpfs.
+func ownShm(grants []rootGrant) *rootGrant {
+	var shm *rootGrant
+	for i, g := range grants {
+		switch {
+		case g.Path == sharedMemoryDir:
+			shm = &grants[i]
+		case pathWithin(g.Path, sharedMemoryDir), pathWithin(sharedMemoryDir, g.Path):
+			return nil
+		}
+	}
+	return shm
+}
+
+// mountOwnShm mounts a fresh tmpfs at /dev/shm in the root, sticky and
+// world-writable as the host's is, narrowed to the grant.
+func mountOwnShm(base int, baseDev uint64, g rootGrant) error {
+	parent, name, err := mountpoint(base, baseDev, g.Path, true)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(parent) }()
+	target, err := unix.Openat(parent, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(target) }()
+	flags := uintptr(unix.MS_NOSUID | unix.MS_NODEV)
+	if !g.Write {
+		flags |= unix.MS_RDONLY
+	}
+	if !g.Exec {
+		flags |= unix.MS_NOEXEC
+	}
+	return unix.Mount("lobslaw-shm", fdPath(target), "tmpfs", flags, "mode=1777")
 }
 
 // errCrossesLink marks a mountpoint path that passes through a symlink

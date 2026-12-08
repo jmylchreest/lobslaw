@@ -686,6 +686,32 @@ bot_token_ref = "env:TELEGRAM_BOT_TOKEN"
 # The REST listener is [gateway] http_port; a channel has no listen
 # address of its own.
 type      = "rest"
+
+[[gateway.channels]]
+# signal-cli, linked to the bot number with `lobslaw signal link`. At
+# most one channel may have type = "signal". The
+# node runs it as a child over stdin and stdout, confined, reaching only
+# Signal's hosts, and on one node of a cluster at a time. It needs Linux
+# with Landlock and user and network namespaces, [security]
+# egress_uds_path, and Landlock on shell_command (a local storage mount
+# or a policy.d policy for it). Anywhere else the channel does not start:
+# an unconfined tool could read its keys or write to its input. While the
+# channel runs, every sandboxed command must get Landlock, as if
+# [sandbox] require named it, so a policy.d reload that clears a tool's
+# policy refuses the tool rather than running it unconfined, and stops
+# signal-cli if shell_command loses its Landlock.
+type    = "signal"
+account = "+447700900123"      # the number `lobslaw signal link` printed
+# signal-cli on PATH when empty.
+signal_cli = "/opt/signal-cli/bin/signal-cli"
+# Holds the linked device's identity keys. Empty → <data_dir>/signal.
+# Must be 0700 and outside every storage mount, incoming_dir, /tmp and
+# every path shell_command is granted, its policy.d policy included,
+# with no whitespace or quotes in the path, and under directories only
+# root or the node's user can write.
+signal_data_dir = "/var/lib/lobslaw/signal"
+# Cap on the wait between signal-cli restarts; zero → 5m.
+restart_max_backoff = "5m"
 ```
 
 ## `[mcp]`

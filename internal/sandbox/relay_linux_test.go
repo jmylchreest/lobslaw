@@ -97,7 +97,7 @@ func startTestRelay(t testing.TB, socket string) (string, func()) {
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		_ = serveRelay(ln, socket)
+		_ = serveRelay(ln, socket, "")
 	}()
 	return ln.Addr().String(), func() { _ = ln.Close(); <-stopped }
 }

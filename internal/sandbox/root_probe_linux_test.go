@@ -75,3 +75,23 @@ func TestRootProbeDirNamesWhatItMade(t *testing.T) {
 		})
 	}
 }
+
+// Only a grant of /dev/shm alone gets a tmpfs of the tool's own.
+func TestOwnShmOnlyForAGrantOfSharedMemoryAlone(t *testing.T) {
+	t.Parallel()
+	shm := rootGrant{Path: "/dev/shm", Write: true}
+	for name, tc := range map[string]struct {
+		grants []rootGrant
+		own    bool
+	}{
+		"alone":                {[]rootGrant{{Path: "/dev/null", Write: true}, shm, {Path: "/usr", Exec: true}}, true},
+		"not granted":          {[]rootGrant{{Path: "/dev/null", Write: true}}, false},
+		"with a grant inside":  {[]rootGrant{shm, {Path: "/dev/shm/pulse-shm-1"}}, false},
+		"under a grant of dev": {[]rootGrant{{Path: "/dev"}, shm}, false},
+		"beside a sibling":     {[]rootGrant{shm, {Path: "/dev/shmem"}}, true},
+	} {
+		if got := ownShm(tc.grants) != nil; got != tc.own {
+			t.Errorf("%s: own tmpfs = %v, want %v", name, got, tc.own)
+		}
+	}
+}

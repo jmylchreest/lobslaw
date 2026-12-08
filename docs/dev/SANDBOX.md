@@ -259,6 +259,18 @@ host's tree and reach sockets under `/run`. The helper, on its locked thread:
 tool that reads `/proc/self/exe` or `/proc/cpuinfo` gets `ENOENT` rather than
 `EACCES`.
 
+A grant of `/dev/shm`, which the `devices` preset gives, is not the host's: the
+root gets a fresh tmpfs there, sticky and world-writable as the host's is,
+narrowed to the grant. `shm_open` names are global within a `/dev/shm`, so with
+the host's a tool would share them with every other tool, the node and a
+sandboxed daemon such as signal-cli. Only a grant of `/dev/shm` on its own gets
+one. A policy that also grants a path inside `/dev/shm` names a host object the
+tool is meant to share, and one that grants all of `/dev` names the host's
+devices: either way the host's `/dev/shm` is bound as it is, so no granted path
+is hidden under a fresh tmpfs. `shell_command`, with no user
+namespace and so no private root, still shares the host's `/dev/shm`, as do the
+node and any other unsandboxed process.
+
 The boot check does not take the user-namespace sysctls as proof: it builds a
 private root in a disposable child (`sandbox.PrivateRootWorks`, the hidden
 `sandbox-root-probe` subcommand), since a container's seccomp profile or an LSM
@@ -269,6 +281,43 @@ A kernel that refuses the mount namespace leaves the tool on Landlock alone and
 the report shows `private_root` missing; any failure after the namespace exists
 fails the command. A policy with no paths, or one granting `/`, gets none.
 `shell_command` runs without a user namespace, so it keeps the host's tree.
+
+## Protected paths
+
+A component that keeps secrets or code on disk registers them with
+`sandbox.Protect` while it runs (`internal/sandbox/protected.go`). Each
+protection names paths no other policy may grant at all, and paths no other
+policy may grant write to. The Signal channel protects its data directory,
+which holds the linked device's identity keys, from any grant. From write
+grants it protects everything signal-cli executes from: its executable and
+install root, its Java, the system's executables and libraries, and wherever a
+link in its `lib` directory or its Java leads (a JDK links its configuration
+out to `/etc`). Only those trees are walked, not the install root, which for a
+launcher installed straight into a shared prefix such as `/usr/local` is the
+whole prefix. A directory in them that lobslaw's user cannot search is
+skipped, since signal-cli runs as the same user and can reach nothing under it.
+One it can search but not list is refused: signal-cli could still open what is
+in it by name, and its links cannot be checked. The trees themselves must be
+readable, or the channel does not start; the launcher need only be executable.
+A tool able to write any of them could put its own code in signal-cli's place.
+The executable and the Java are resolved once, every link followed, and those
+resolved paths are both what is protected and what runs: `JAVA_HOME` is passed
+resolved, and taken from the `java` on `PATH` when unset, so a link a tool
+repoints later changes nothing.
+
+`Apply` checks every policy before anything is spawned, so the rule holds for
+every spawner and every source of grants: presets, `policy.d` and its hot
+reloads, storage mounts, an MCP server's command and launcher directories, and
+skills. The `policy.d` loader also rejects a file that grants a protected path,
+with the reason, so the operator hears of it once rather than at every call.
+Grants and protected paths are compared resolved, in both directions: a grant
+of a parent covers the protected path, and a grant inside it is part of it. A
+grant that does not exist yet is resolved through its deepest existing
+ancestor. Only the holder's own policy (`Policy.Holder`, never serialised)
+may grant what it registered.
+
+The in-process fs builtins do not spawn, so the hardline floor protects the
+same data directory for them (`policy.ProtectDir`).
 
 ## Capability drop
 
@@ -348,7 +397,7 @@ the `unix://<path>?role=<role>&secret=<secret>` form the parent issues
    `http://<role>:<secret>@127.0.0.1:<port>` through the single
    `egress.SubprocessProxyEnv` helper, and sets `NODE_USE_ENV_PROXY=1`.
 
-The relay is a **pure byte pipe**. Each accepted loopback connection is copied
+The relay is a **pure byte pipe** (except in [JVM mode](#jvm-mode), below). Each accepted loopback connection is copied
 in both directions to a fresh connection to the egress socket, with half-close
 passed on. It parses no HTTP and adds or changes no headers: the target sends
 `Proxy-Authorization: Basic role:secret` itself, and smokescreen checks it. The
@@ -356,6 +405,33 @@ target therefore keeps its own role credentials in its environment. The secret
 authenticates that role and no other, so a target that rewrites the user name to
 another role is refused by the proxy (407); it gains nothing it could not already
 do as itself.
+
+### JVM mode
+
+A JVM reads no proxy variables, and Java's HTTP stacks cannot send proxy
+credentials from configuration alone. signal-cli is the case in point: its
+OkHttp clients and libsignal's Rust connections both take the proxy from the
+JVM's default `ProxySelector`, with no username or password. A parent that
+spawns a JVM adds `jvm=1` to the egress socket URL (`sandbox.RelayJVMParam`),
+and then:
+
+1. the helper drops every proxy variable from the target's environment, so the
+   role's secret never reaches the JVM, and appends
+   `-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=<port>` (and the `http.`
+   pair) to `JAVA_TOOL_OPTIONS`, after anything the parent set;
+2. the relay is started with the role's `Proxy-Authorization` value in its
+   environment, never its argv;
+3. for each connection the relay reads the first request head, up to 8 KiB and
+   30 seconds. A `CONNECT` with no `Proxy-Authorization` gets the role's added;
+   every other head, including a `CONNECT` that carries credentials of its own,
+   is forwarded unchanged. From there the connection is the same byte pipe.
+
+This grants the target nothing it was not issued: the credentials are its own
+role's, the relay listens only inside the target's network namespace, so no
+other process can reach it, and smokescreen still checks the credentials and
+the role's host list. The relay unsets its copy at start, but that does not
+clear `/proc/<pid>/environ`, which the node's uid can read. Without `jvm=1` the
+relay parses nothing, as before.
 
 The relay confines itself before serving: NoNewPrivs, every capability dropped
 on every thread, Landlock with no rules (no filesystem, no TCP bind or connect,

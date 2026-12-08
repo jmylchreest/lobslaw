@@ -4,6 +4,8 @@ package sandbox
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -75,7 +77,8 @@ func egressSocketProxy(env []string) (*url.URL, bool) {
 
 // startRelay starts the relay when env routes through the egress socket
 // and returns env pointed at it. The target keeps its own role
-// credentials: they authenticate that role and no other.
+// credentials: they authenticate that role and no other. A JVM target
+// gets none: the relay adds them, and a JVM reads no proxy variable.
 func startRelay(env []string) ([]string, bool, error) {
 	socket, ok := egressSocketProxy(env)
 	if !ok {
@@ -86,37 +89,86 @@ func startRelay(env []string) ([]string, bool, error) {
 	if role == "" || secret == "" {
 		return nil, false, errors.New("egress socket URL carries no role credentials")
 	}
-	port, err := spawnRelay(socket.Path)
+	jvm := q.Get(RelayJVMParam) == "1"
+	var auth string
+	if jvm {
+		auth = proxyAuthorization(role, secret)
+	}
+	port, err := spawnRelay(socket.Path, auth)
 	if err != nil {
 		return nil, false, err
+	}
+	if jvm {
+		return withJVMProxy(withoutProxyEnv(env), port), true, nil
 	}
 	proxy := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), User: url.UserPassword(role, secret)}
 	return withProxyEnv(env, proxy.String()), true, nil
 }
 
+// proxyAuthorization is the header value smokescreen expects for role.
+func proxyAuthorization(role, secret string) string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(role+":"+secret))
+}
+
+// jvmToolOptions is read by every HotSpot JVM at start, whatever script
+// launches it.
+const jvmToolOptions = "JAVA_TOOL_OPTIONS"
+
+// withJVMProxy points the JVM's proxy properties at the relay, after any
+// options the parent set. The JVM's default ProxySelector reads them, and
+// so does any library that asks it.
+func withJVMProxy(env []string, port int) []string {
+	p := strconv.Itoa(port)
+	props := "-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=" + p + " -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=" + p
+	out := slices.Clone(env)
+	for i, kv := range slices.Backward(out) {
+		if v, ok := strings.CutPrefix(kv, jvmToolOptions+"="); ok {
+			out[i] = jvmToolOptions + "=" + strings.TrimSpace(v+" "+props)
+			return out
+		}
+	}
+	return append(out, jvmToolOptions+"="+props)
+}
+
 // withProxyEnv replaces every proxy variable in env with the relay's.
 func withProxyEnv(env []string, proxyURL string) []string {
-	set := append(egress.SubprocessProxyEnv(proxyURL), "NODE_USE_ENV_PROXY=1")
-	replaced := func(kv string) bool {
+	return append(withoutProxyEnv(env), proxyEnvSet(proxyURL)...)
+}
+
+// withoutProxyEnv drops every proxy variable from env.
+func withoutProxyEnv(env []string) []string {
+	set := proxyEnvSet("x")
+	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
 		return slices.ContainsFunc(set, func(s string) bool { return strings.HasPrefix(s, k+"=") })
-	}
-	return append(slices.DeleteFunc(slices.Clone(env), replaced), set...)
+	})
+}
+
+func proxyEnvSet(proxyURL string) []string {
+	return append(egress.SubprocessProxyEnv(proxyURL), "NODE_USE_ENV_PROXY=1")
 }
 
 // spawnRelay execs `/proc/self/exe sandbox-relay <socket>` and waits for
 // the port it listens on. It runs before the helper's Landlock, which
 // would deny exec of this binary, and the relay confines itself.
-func spawnRelay(socket string) (int, error) {
+func spawnRelay(socket, auth string) (int, error) {
 	r, w, err := os.Pipe()
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = r.Close() }()
+	env := []string{}
+	if auth != "" {
+		// In the environment, which only this uid can read through /proc,
+		// not argv, which every local user can. The relay unsetting it
+		// does not clear /proc/<pid>/environ. They are the target's own
+		// role's credentials, though the target never sees them.
+		env = append(env, relayAuthEnv+"="+auth)
+	}
 	cmd := &exec.Cmd{
 		Path:   "/proc/self/exe",
 		Args:   []string{"lobslaw", RelaySubcommand, socket},
-		Env:    []string{},
+		Env:    env,
 		Stdout: w,
 		// Fires when this locked thread ends: as the target after execve, or on an install error.
 		SysProcAttr: &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL},
@@ -146,9 +198,13 @@ func spawnRelay(socket string) (int, error) {
 
 // RunRelay is `lobslaw sandbox-relay <socket>`: it listens on loopback
 // inside the tool's network namespace and copies bytes to and from the
-// egress socket. It parses nothing; smokescreen checks the credentials.
+// egress socket. It parses nothing unless started for a JVM, when it
+// reads each request head to add missing credentials; smokescreen checks
+// the credentials either way.
 // The port, or "error: ...", goes to stdout as one line.
 func RunRelay(args []string) error {
+	auth := os.Getenv(relayAuthEnv)
+	_ = os.Unsetenv(relayAuthEnv)
 	ln, err := listenConfined(args)
 	if err != nil {
 		_, _ = fmt.Fprintf(os.Stdout, "error: %v\n", err)
@@ -158,7 +214,7 @@ func RunRelay(args []string) error {
 		return err
 	}
 	_ = os.Stdout.Close()
-	return serveRelay(ln, args[0])
+	return serveRelay(ln, args[0], auth)
 }
 
 // listenConfined binds the relay's port, then confines the relay so
@@ -257,7 +313,7 @@ var (
 	relayIdleTimeout = 5 * time.Minute
 )
 
-func serveRelay(ln *net.TCPListener, socket string) error {
+func serveRelay(ln *net.TCPListener, socket, auth string) error {
 	addr := &net.UnixAddr{Name: socket, Net: "unix"}
 	slots, idle := make(chan struct{}, relayMaxConns), relayIdleTimeout
 	for {
@@ -270,20 +326,29 @@ func serveRelay(ln *net.TCPListener, socket string) error {
 		}
 		go func() {
 			defer func() { <-slots }()
-			relayConn(c, addr, idle)
+			relayConn(c, addr, idle, auth)
 		}()
 	}
 }
 
 // relayConn copies one connection in both directions, passing each
 // half-close on so a client's request body ends where it should.
-func relayConn(c *net.TCPConn, addr *net.UnixAddr, idle time.Duration) {
+func relayConn(c *net.TCPConn, addr *net.UnixAddr, idle time.Duration, auth string) {
 	defer func() { _ = c.Close() }()
 	u, err := net.DialUnix("unix", nil, addr)
 	if err != nil {
 		return
 	}
 	defer func() { _ = u.Close() }()
+	var src io.Reader = c
+	if auth != "" {
+		_ = c.SetReadDeadline(time.Now().Add(relayHeadTimeout))
+		br, err := forwardHead(c, u, auth)
+		if err != nil {
+			return
+		}
+		src = br
+	}
 	// Progress either way, a read or a write, keeps both sides open, so a
 	// one-way download is not idle. With no progress anywhere, a copy
 	// stuck reading or stuck writing to a peer that stopped consuming
@@ -296,7 +361,7 @@ func relayConn(c *net.TCPConn, addr *net.UnixAddr, idle time.Duration) {
 	touch()
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		_, _ = io.Copy(touchingWriter{u, touch}, touchingReader{c, touch})
+		_, _ = io.Copy(touchingWriter{u, touch}, touchingReader{src, touch})
 		_ = u.CloseWrite()
 	})
 	wg.Go(func() {
@@ -332,4 +397,50 @@ func (t touchingWriter) Write(p []byte) (int, error) {
 		t.touch()
 	}
 	return n, err
+}
+
+// Bounds on the request head a JVM-mode relay reads before forwarding.
+var (
+	relayHeadMax     = 8 << 10
+	relayHeadTimeout = 30 * time.Second
+)
+
+// relayAuthEnv carries a JVM-mode relay's Proxy-Authorization value.
+const relayAuthEnv = "LOBSLAW_RELAY_PROXY_AUTH"
+
+var errRelayHead = errors.New("request head too long or malformed")
+
+// forwardHead copies c's first request head to u, adding auth to a
+// CONNECT that carries no Proxy-Authorization of its own. Every other
+// head passes unchanged, so a target that sends credentials, or a plain
+// HTTP request, is relayed exactly as before. It returns the reader the
+// rest of c must be copied from, which may hold bytes already read.
+func forwardHead(c io.Reader, u io.Writer, auth string) (*bufio.Reader, error) {
+	br := bufio.NewReaderSize(c, relayHeadMax)
+	var head []byte
+	connect, hasAuth := false, false
+	for first := true; ; first = false {
+		line, err := br.ReadSlice('\n')
+		if err != nil || len(head)+len(line) > relayHeadMax {
+			return nil, errRelayHead
+		}
+		if first {
+			connect = bytes.HasPrefix(line, []byte("CONNECT "))
+		}
+		if bytes.Equal(line, []byte("\r\n")) || bytes.Equal(line, []byte("\n")) {
+			if connect && !hasAuth {
+				head = append(head, "Proxy-Authorization: "+auth+"\r\n"...)
+			}
+			head = append(head, line...)
+			break
+		}
+		if name, _, ok := bytes.Cut(line, []byte(":")); ok && strings.EqualFold(string(bytes.TrimSpace(name)), "Proxy-Authorization") {
+			hasAuth = true
+		}
+		head = append(head, line...)
+	}
+	if _, err := u.Write(head); err != nil {
+		return nil, err
+	}
+	return br, nil
 }

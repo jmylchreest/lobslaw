@@ -498,6 +498,9 @@ type Node struct {
 	telegramHandler *gateway.TelegramHandler
 	promptRegistry  gateway.Prompts
 
+	// signal supervises signal-cli for a signal channel; nil without one.
+	signal *signalChannel
+
 	// enrolments queues operator certificate requests; enrolmentSvc
 	// is the gRPC face of it, retained so the separate enrolment
 	// listener can serve a narrowed view of the same service.
@@ -524,6 +527,9 @@ type Node struct {
 
 	shutdownOnce       chan struct{}
 	unprotectRaftPaths func()
+	// signalRequiresLandlock holds every sandboxed command to Landlock
+	// once a Signal channel is built; see requiredMechanisms.
+	signalRequiresLandlock bool
 	// background holds work that outlives its caller; Shutdown stops it before raft closes.
 	background *lifecycle.Group
 
@@ -899,6 +905,7 @@ func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat start
 		}()
 	}
 
+	n.startSignal(ctx)
 	n.automaticUpgrade.start(ctx)
 	select {
 	case err := <-errCh:
@@ -924,8 +931,13 @@ func (n *Node) Shutdown(ctx context.Context) error {
 	}
 	close(n.shutdownOnce)
 	n.automaticUpgrade.stop()
+	// While raft still runs, so the lease can be released.
+	n.stopSignal()
 	if n.unprotectRaftPaths != nil {
 		defer n.unprotectRaftPaths()
+	}
+	if n.signal != nil {
+		defer n.signal.unprotect()
 	}
 
 	// Drained first, before the gRPC stop. A shutdown that discards the
@@ -1097,6 +1109,9 @@ func (n *Node) closePartial() {
 	}
 	if n.unprotectRaftPaths != nil {
 		defer n.unprotectRaftPaths()
+	}
+	if n.signal != nil {
+		defer n.signal.unprotect()
 	}
 	n.stopBackground(context.Background())
 	n.stopTracing()

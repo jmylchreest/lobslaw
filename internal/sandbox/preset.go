@@ -253,7 +253,8 @@ var BuiltinPresets = []Preset{
 			{"/dev/urandom", AccessR},
 			// POSIX shared memory. shm_open lands here, which is how
 			// Python's multiprocessing and several crypto libraries
-			// allocate; a tmpfs like /tmp, which is already granted.
+			// allocate. A tool with a private root gets a tmpfs of
+			// its own here rather than the host's.
 			{"/dev/shm", AccessRW},
 		},
 	},

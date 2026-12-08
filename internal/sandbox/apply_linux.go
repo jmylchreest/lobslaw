@@ -48,6 +48,9 @@ func Apply(cmd *exec.Cmd, p *Policy) (*Confinement, error) {
 	if m := unrequested(p); m != "" {
 		return nil, &RefusedError{Mechanism: m}
 	}
+	if err := CheckProtected(p); err != nil {
+		return nil, err
+	}
 
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}

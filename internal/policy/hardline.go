@@ -348,6 +348,9 @@ func CheckPath(path string) (PathVerdict, error) {
 	if raftErr := checkRaftPath(resolved); raftErr != nil {
 		return PathDenied, raftErr
 	}
+	if ownedErr := checkOwnedDir(resolved); ownedErr != nil {
+		return PathDenied, ownedErr
+	}
 	resolvedVerdict, resolvedErr := checkPathPatterns(resolved)
 	if resolvedVerdict != PathAllowed {
 		return resolvedVerdict, resolvedErr

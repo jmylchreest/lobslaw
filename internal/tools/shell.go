@@ -227,8 +227,7 @@ var shellNoMountWarnOnce sync.Once
 // an operator policy are wired (test/dev), so existing
 // integration tests that don't set up storage keep working.
 func buildShellPolicy(operator *sandbox.Policy) (*sandbox.Policy, error) {
-	mounts := LandlockMounts()
-	if len(mounts) == 0 && operator == nil {
+	if ShellUnconfined(operator) {
 		shellNoMountWarnOnce.Do(func() {
 			// One-time signal: the operator hasn't wired any storage
 			// mounts so shell_command falls open. This is the right
@@ -242,7 +241,7 @@ func buildShellPolicy(operator *sandbox.Policy) (*sandbox.Policy, error) {
 	}
 	policy := &sandbox.Policy{
 		NoNewPrivs: true,
-		Mounts:     append(append([]sandbox.PolicyMount(nil), shellSystemPaths...), mounts...),
+		Mounts:     append(append([]sandbox.PolicyMount(nil), shellSystemPaths...), LandlockMounts()...),
 	}
 	if operator != nil {
 		var err error
@@ -254,6 +253,24 @@ func buildShellPolicy(operator *sandbox.Policy) (*sandbox.Policy, error) {
 		return nil, err
 	}
 	return policy, nil
+}
+
+// ShellUnconfined reports whether shell_command runs with no Landlock at
+// all under operator, its policy.d policy or nil: no storage mount is
+// active and no operator policy applies, so buildShellPolicy returns nil.
+func ShellUnconfined(operator *sandbox.Policy) bool {
+	return len(LandlockMounts()) == 0 && operator == nil
+}
+
+// ShellPolicy is the policy shell_command runs under with operator, its
+// policy.d policy or nil: its system floor, the storage mounts and the
+// operator's own grants. Nil when it would run unconfined, which
+// ShellUnconfined reports.
+func ShellPolicy(operator *sandbox.Policy) (*sandbox.Policy, error) {
+	if ShellUnconfined(operator) {
+		return nil, nil
+	}
+	return buildShellPolicy(operator)
 }
 
 // stderrForLog is the logging sink for the one-time shell-not-sandboxed

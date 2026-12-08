@@ -2,6 +2,7 @@ package egress
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/pkg/config"
@@ -319,8 +320,29 @@ func addGatewayRoles(roles map[string][]string, in ACLInputs) {
 			// Slack's Web API uses slack.com; Socket Mode and file downloads
 			// also use subdomains, including a per-connection WebSocket host.
 			roles["gateway/slack"] = []string{"slack.com", "*.slack.com"}
+		case "signal":
+			roles[SignalRole] = slices.Clone(SignalServiceHosts)
 		}
 	}
+}
+
+// SignalRole is signal-cli's egress role.
+const SignalRole = "gateway/signal"
+
+// SignalServiceHosts are the hosts signal-cli 0.14 with libsignal 0.108
+// connects to as a linked device, all on 443. chat.signal.org serves REST
+// and device linking; grpc.chat.signal.org carries libsignal's chat
+// websockets. Read from signal-cli's LiveConfig and libsignal's
+// production environment, not from observed traffic.
+var SignalServiceHosts = []string{
+	"chat.signal.org",
+	"grpc.chat.signal.org",
+	"cdn.signal.org",
+	"cdn2.signal.org",
+	"cdn3.signal.org",
+	"storage.signal.org",
+	"cdsi.signal.org",
+	"svr2.signal.org",
 }
 
 // hostOf extracts the host portion from a URL. Returns "" if the URL

@@ -1761,6 +1761,23 @@ type GatewayChannelConfig struct {
 	// events would govern what the agent HEARS while leaving what it
 	// can GO AND READ wide open.
 	AllowedChannels []string `koanf:"allowed_channels,omitempty"`
+
+	// Signal channel fields. Only consulted when Type == "signal".
+	//
+	// Account is the bot number signal-cli is linked to, in E.164
+	// form. `lobslaw signal link` prints it once the phone accepts the
+	// link. The number's primary device stays on a phone the owner
+	// holds; signal-cli is a linked secondary.
+	Account string `koanf:"account,omitempty"`
+	// SignalCLI is the signal-cli executable; empty looks it up on PATH.
+	SignalCLI string `koanf:"signal_cli,omitempty"`
+	// SignalDataDir holds signal-cli's account, including its identity
+	// keys in plaintext. Empty is <data_dir>/signal. It must be 0700 and
+	// outside every storage mount, the incoming directory and /tmp.
+	SignalDataDir string `koanf:"signal_data_dir,omitempty"`
+	// RestartMaxBackoff caps the wait between signal-cli restarts. Zero
+	// takes five minutes.
+	RestartMaxBackoff time.Duration `koanf:"restart_max_backoff,omitempty"`
 }
 
 // SecretsConfig is the [secrets] section: where secret references

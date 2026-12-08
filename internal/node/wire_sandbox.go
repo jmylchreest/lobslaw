@@ -75,8 +75,20 @@ func (n *Node) applySandboxRequire(r sandbox.CapabilityReport) error {
 		return fmt.Errorf("sandbox: [sandbox] require names %s, which this host (%s %s) cannot apply",
 			strings.Join(missing, ", "), r.OS, r.KernelVersion)
 	}
-	sandbox.SetRequired(n.cfg.SandboxRequire)
+	sandbox.SetRequired(n.requiredMechanisms())
 	return nil
+}
+
+// requiredMechanisms is [sandbox] require, plus Landlock once a Signal
+// channel is built: a tool without it could read signal-cli's keys or
+// write to its input, so a command whose policy would leave it without
+// Landlock, including one a policy.d reload has just cleared, is refused
+// rather than run.
+func (n *Node) requiredMechanisms() []string {
+	if !n.signalRequiresLandlock || slices.Contains(n.cfg.SandboxRequire, sandbox.MechLandlock) {
+		return n.cfg.SandboxRequire
+	}
+	return append(slices.Clone(n.cfg.SandboxRequire), sandbox.MechLandlock)
 }
 
 // warnSandboxGaps logs once at boot when tool policies ask for more
