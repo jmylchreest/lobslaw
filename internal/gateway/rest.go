@@ -723,7 +723,7 @@ func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, er
 			"err", err, "remote", r.RemoteAddr)
 		return anonClaims(s.cfg.DefaultScope), nil
 	}
-	if claims.UserID == types.AnonymousUserID || claims.UserID == types.AnonymousPromptOwner {
+	if claims.UserID == types.AnonymousUserID {
 		if required {
 			return nil, fmt.Errorf("token subject %q is reserved", claims.UserID)
 		}
@@ -897,10 +897,10 @@ func (s *Server) handlePromptResolve(w http.ResponseWriter, r *http.Request, id 
 }
 
 func (s *Server) promptVisible(p *Prompt, authn requestAuth) bool {
-	if p == nil || p.RaisedFor == "" || p.RaisedFor == types.AnonymousUserID {
+	if p == nil || authn.Claims == nil || authn.Claims.UserID == types.AnonymousUserID || p.RaisedFor == "" || p.RaisedFor == types.AnonymousUserID {
 		return false
 	}
-	return p.RaisedFor == promptOwner(authn.Claims)
+	return p.RaisedFor == authn.Claims.UserID
 }
 
 func (s *Server) promptExpired(p *Prompt) bool {

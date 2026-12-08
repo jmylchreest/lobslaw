@@ -10,6 +10,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // sendConfirmationBlocks renders a paused turn as a Block Kit message.
@@ -241,7 +242,7 @@ func (h *SlackHandler) mayResolve(ctx context.Context, promptID, teamID, userID,
 	if err != nil || p == nil {
 		return false // an owner that cannot be read cannot authorise a decision
 	}
-	if !principalPromptOwner(p.RaisedFor) {
+	if p.RaisedFor == "" || p.RaisedFor == types.AnonymousUserID {
 		h.log.Warn("slack: refusing a tap on a prompt with no recorded audience", "prompt", promptID)
 		h.sendText(ctx, channel, thread, "This confirmation cannot be attributed to anyone; it was not applied.")
 		return false
@@ -269,7 +270,7 @@ func (h *SlackHandler) mayResolve(ctx context.Context, promptID, teamID, userID,
 // rebind. The raw channel-derived id is accepted too, for a prompt
 // raised before any binding existed.
 func (h *SlackHandler) isAudience(ctx context.Context, teamID, userID, raisedFor string) bool {
-	if !principalPromptOwner(raisedFor) || userID == "" {
+	if raisedFor == "" || raisedFor == types.AnonymousUserID || userID == "" {
 		return false
 	}
 	if h.principalFor(ctx, teamID, userID) == raisedFor {

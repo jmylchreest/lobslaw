@@ -14,74 +14,102 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 func TestPromptOwnershipWithRetainedRecords(t *testing.T) {
-	eachPromptImpl(t, func(t *testing.T, registry Prompts) {
-		for _, mode := range []string{"optional", "required", "peer"} {
-			for _, owner := range []string{"", "anon", "alice", types.AnonymousPromptOwner} {
-				for _, caller := range []string{"anon", "alice", types.AnonymousPromptOwner} {
-					t.Run(mode+"/"+owner+"/"+caller, func(t *testing.T) {
-						var p *Prompt
-						var err error
-						prompts := registry
+	for _, impl := range []string{"in-memory", "raft"} {
+		t.Run(impl, func(t *testing.T) {
+			t.Parallel()
+			var registry Prompts = NewPromptRegistry()
+			var reload func() *RaftPrompts
+			if impl == "raft" {
+				registry, reload = newReloadableRaftPrompts(t)
+			}
+			type testCase struct {
+				mode, owner, caller, id string
+			}
+			var cases []testCase
+			for _, mode := range []string{"optional", "required", "peer", "console"} {
+				for _, owner := range []string{"", "anon", "alice", "anonymous:\x00"} {
+					for _, caller := range []string{"", "anon", "alice", "anonymous:\x00"} {
+						var id string
 						if r, ok := registry.(*RaftPrompts); ok {
-							if owner == types.AnonymousPromptOwner {
-								p, err = r.Create(NewPrompt{RaisedFor: promptOwner(anonClaims("public")), TTL: time.Hour})
-							} else {
-								// Retain old ownership without passing through new creation code.
-								var rec *pb.PromptRecord
-								rec, err = r.store.Create(&pb.PromptRecord{RaisedFor: owner, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))})
-								if err == nil {
-									p, err = r.Get(rec.Id)
-								}
+							// Write retained owners directly, without the gateway creation path.
+							rec, err := r.store.Create(&pb.PromptRecord{RaisedFor: owner, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))})
+							if err != nil {
+								t.Fatal(err)
 							}
-							// A fresh gateway must read the owner from the retained Raft record.
-							prompts = NewRaftPrompts(r.store, "restarted", r.caps)
+							id = rec.Id
 						} else {
-							p, err = registry.Create(NewPrompt{RaisedFor: owner, TTL: time.Hour})
+							p, err := registry.Create(NewPrompt{RaisedFor: owner, TTL: time.Hour})
+							if err != nil {
+								t.Fatal(err)
+							}
+							id = p.ID
 						}
-						if err != nil {
-							t.Fatal(err)
+						cases = append(cases, testCase{mode, owner, caller, id})
+					}
+				}
+			}
+			if reload != nil {
+				registry = reload()
+			}
+			client := testConsoleClient(t, NewServer(RESTConfig{Prompts: registry}, nil))
+			for _, tc := range cases {
+				t.Run(tc.mode+"/"+tc.owner+"/"+tc.caller, func(t *testing.T) {
+					allowed := tc.owner != "" && tc.owner != types.AnonymousUserID && tc.owner == tc.caller
+					authn := requestAuth{Claims: &types.Claims{UserID: tc.caller}, FromPeer: tc.mode == "peer"}
+					if tc.mode == "console" {
+						// Empty identities are rejected before the console operation is dispatched.
+						want := codes.NotFound
+						if tc.caller == "" {
+							want = codes.InvalidArgument
+						} else if allowed {
+							want = codes.OK
 						}
-						srv := NewServer(RESTConfig{Prompts: prompts, RequireAuth: mode == "required"}, nil)
-						authn := requestAuth{Claims: &types.Claims{UserID: caller}, FromPeer: mode == "peer"}
+						identity := consoleIdentity(authn.Claims)
+						_, readErr := client.QueryConsole(t.Context(), &pb.QueryConsoleRequest{Identity: identity, Query: &pb.QueryConsoleRequest_Prompt{Prompt: &pb.ConsoleTarget{Id: tc.id}}})
+						_, resolveErr := client.MutateConsole(t.Context(), &pb.MutateConsoleRequest{Identity: identity, Operation: &pb.MutateConsoleRequest_ResolvePrompt{ResolvePrompt: &pb.ConsolePromptDecision{Id: tc.id, Approve: true}}})
+						if status.Code(readErr) != want || status.Code(resolveErr) != want {
+							t.Fatalf("read=%v resolve=%v, want %v", readErr, resolveErr, want)
+						}
+					} else {
+						srv := NewServer(RESTConfig{Prompts: registry, RequireAuth: tc.mode == "required"}, nil)
 						want := http.StatusNotFound
-						if owner == "alice" && caller == "alice" || owner == types.AnonymousPromptOwner && caller == "anon" {
+						if allowed {
 							want = http.StatusOK
 						}
 						for _, method := range []string{http.MethodGet, http.MethodPost} {
-							req := httptest.NewRequest(method, "/v1/prompts/"+p.ID, strings.NewReader(`{"approve":true}`))
+							req := httptest.NewRequest(method, "/v1/prompts/"+tc.id, strings.NewReader(`{"approve":true}`))
 							w := httptest.NewRecorder()
 							if method == http.MethodGet {
-								srv.handlePromptGet(w, req, p.ID, authn)
+								srv.handlePromptGet(w, req, tc.id, authn)
 							} else {
-								srv.handlePromptResolve(w, req, p.ID, authn)
+								srv.handlePromptResolve(w, req, tc.id, authn)
 							}
 							if w.Code != want {
 								t.Errorf("%s: status %d, want %d: %s", method, w.Code, want, w.Body.String())
 							}
 						}
-						snap, err := prompts.Get(p.ID)
-						if err != nil {
-							t.Fatal(err)
-						}
-						if (snap.Decision == PromptApproved) != (want == http.StatusOK) {
-							t.Fatalf("unexpected retained decision: %s", snap.Decision)
-						}
-					})
-				}
+					}
+					snap, err := registry.Get(tc.id)
+					if err != nil || (snap.Decision == PromptApproved) != allowed {
+						t.Fatalf("unexpected retained decision: %+v, err=%v", snap, err)
+					}
+				})
 			}
-		}
-	})
+		})
+	}
 }
 
-func TestTypedAnonymousChatRecordsExplicitOwner(t *testing.T) {
+func TestTypedAnonymousChatTimesOut(t *testing.T) {
 	for _, bot := range []string{"", "worker"} {
 		t.Run(bot, func(t *testing.T) {
-			backend := NewServer(RESTConfig{Prompts: NewPromptRegistry(), Bots: &memBots{recs: map[string]*pb.BotRecord{"worker": {Id: "worker", Owner: "user:anon"}}}}, &approvalConsoleRunner{})
+			runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1)}
+			backend := NewServer(RESTConfig{ConfirmationTTL: time.Second, Prompts: NewPromptRegistry(), Bots: &memBots{recs: map[string]*pb.BotRecord{"worker": {Id: "worker", Owner: "user:anon"}}}}, runner)
 			client := testConsoleClient(t, backend)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -99,7 +127,7 @@ func TestTypedAnonymousChatRecordsExplicitOwner(t *testing.T) {
 					continue
 				}
 				p, err := backend.cfg.Prompts.Get(id)
-				if err != nil || p.RaisedFor != types.AnonymousPromptOwner {
+				if err != nil || p.RaisedFor != types.AnonymousUserID {
 					t.Fatalf("anonymous prompt = %+v, err=%v", p, err)
 				}
 				query := &pb.QueryConsoleRequest{Identity: consoleTestIdentity(), Query: &pb.QueryConsoleRequest_Prompt{Prompt: &pb.ConsoleTarget{Id: id}}}
@@ -107,12 +135,32 @@ func TestTypedAnonymousChatRecordsExplicitOwner(t *testing.T) {
 					t.Fatalf("authenticated caller read anonymous prompt: %v", err)
 				}
 				query.Identity = consoleIdentity(anonClaims("public"))
-				if _, err := client.QueryConsole(ctx, query); err != nil {
-					t.Fatal(err)
+				if _, err := client.QueryConsole(ctx, query); status.Code(err) != codes.NotFound {
+					t.Fatalf("anonymous caller read prompt: %v", err)
 				}
 				_, err = client.MutateConsole(ctx, &pb.MutateConsoleRequest{Identity: query.Identity, Operation: &pb.MutateConsoleRequest_ResolvePrompt{ResolvePrompt: &pb.ConsolePromptDecision{Id: id}}})
-				if err != nil {
-					t.Fatal(err)
+				if status.Code(err) != codes.NotFound {
+					t.Fatalf("anonymous caller answered prompt: %v", err)
+				}
+				for {
+					event, err := stream.Recv()
+					if err != nil {
+						t.Fatal(err)
+					}
+					text := event.GetFinal().GetReply()
+					if bot != "" {
+						text = event.GetReply().GetText()
+					}
+					if text != "" {
+						if !strings.Contains(text, "timed_out") {
+							t.Fatalf("unexpected reply: %q", text)
+						}
+						break
+					}
+				}
+				p, err = backend.cfg.Prompts.Get(id)
+				if err != nil || p.Decision != PromptTimedOut || len(runner.resumed) != 0 {
+					t.Fatalf("anonymous turn did not expire: %+v, err=%v", p, err)
 				}
 				return
 			}
@@ -122,7 +170,7 @@ func TestTypedAnonymousChatRecordsExplicitOwner(t *testing.T) {
 
 func TestChannelPromptsRejectReservedOwners(t *testing.T) {
 	ctx := context.Background()
-	for _, owner := range []string{"", "anon", types.AnonymousPromptOwner, "alice"} {
+	for _, owner := range []string{"", "anon", "alice"} {
 		t.Run(owner, func(t *testing.T) {
 			resolver := identity.NewResolver(map[string]string{"tg-1": owner, "slack-T0-U1": owner})
 			registry := NewPromptRegistry()
@@ -133,6 +181,9 @@ func TestChannelPromptsRejectReservedOwners(t *testing.T) {
 			}
 			q := &tgCallbackQuery{From: &tgUser{ID: 1}}
 			want := owner == "alice"
+			if !want && h.principalFor(ctx, q.From) != "tg-1" {
+				t.Fatal("reserved Telegram principal did not fall back to the channel id")
+			}
 			if got := h.mayResolve(ctx, p.ID, q); got != want {
 				t.Errorf("Telegram mayResolve=%v, want %v", got, want)
 			}
@@ -143,6 +194,9 @@ func TestChannelPromptsRejectReservedOwners(t *testing.T) {
 				t.Errorf("Telegram review err=%v, want allowed=%v", err, want)
 			}
 			slack := &SlackHandler{cfg: SlackConfig{Identity: resolver, Prompts: &fakePrompts{prompt: p}}, log: discardLogger(), api: newSlackAPI("test", "", &http.Client{Transport: pendingScopeTransport{}})}
+			if !want && slack.principalFor(ctx, "T0", "U1") != "slack-T0-U1" {
+				t.Fatal("reserved Slack principal did not fall back to the channel id")
+			}
 			if got := slack.mayResolve(ctx, p.ID, "T0", "U1", "", ""); got != want {
 				t.Errorf("Slack mayResolve=%v, want %v", got, want)
 			}
@@ -171,13 +225,13 @@ func TestChannelPromptsRejectReservedOwners(t *testing.T) {
 }
 
 func TestChannelPromptLookupMustSucceed(t *testing.T) {
-	for _, prompts := range []*fakePrompts{{}, {err: errors.New("unavailable")}, {prompt: &Prompt{RaisedFor: "tg-1"}}} {
+	for _, prompts := range []*fakePrompts{{}, {err: ErrPromptNotFound}, {err: errors.New("unavailable")}, {prompt: &Prompt{RaisedFor: "tg-1"}}} {
 		telegram := &TelegramHandler{cfg: TelegramConfig{Prompts: prompts}}
-		want := prompts.prompt != nil
+		want := prompts.prompt != nil || errors.Is(prompts.err, ErrPromptNotFound)
 		if got := telegram.mayResolve(t.Context(), "p", &tgCallbackQuery{From: &tgUser{ID: 1}}); got != want {
 			t.Errorf("Telegram lookup err=%v: allowed=%v, want %v", prompts.err, got, want)
 		}
-		if want {
+		if prompts.prompt != nil {
 			prompts.prompt.RaisedFor = "slack-T0-U1"
 		}
 		slack := &SlackHandler{cfg: SlackConfig{Prompts: prompts}}

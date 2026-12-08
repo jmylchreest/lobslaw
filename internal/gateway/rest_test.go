@@ -92,10 +92,11 @@ func TestRESTSSEConfirmationResumes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		registry := NewPromptRegistry()
 		runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1)}
-		s := NewServer(RESTConfig{Prompts: registry, TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}, runner)
+		s := NewServer(RESTConfig{Prompts: registry, JWTValidator: webAuthValidator(t), TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}, runner)
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"message":"write"}`))
 		r.Header.Set("Accept", "text/event-stream")
+		r.Header.Set("Authorization", "Bearer "+mintJWTWith(t, "alice", nil))
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
@@ -117,8 +118,12 @@ func TestRESTSSEConfirmationResumes(t *testing.T) {
 		if event.PromptID == "" || event.Reason != "write needs approval" {
 			t.Fatalf("missing confirmation details: %+v", event)
 		}
-		if err := registry.Resolve(event.PromptID, PromptApproved, PromptScopeOnce); err != nil {
-			t.Fatal(err)
+		resolve := httptest.NewRequest(http.MethodPost, "/v1/prompts/"+event.PromptID+"/resolve", strings.NewReader(`{"approve":true}`))
+		resolve.Header.Set("Authorization", r.Header.Get("Authorization"))
+		answer := httptest.NewRecorder()
+		s.handlePrompt(answer, resolve)
+		if answer.Code != http.StatusOK {
+			t.Fatalf("owner could not answer: %d %s", answer.Code, answer.Body.String())
 		}
 		<-done
 		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/event-stream" || !strings.Contains(w.Body.String(), `"reply":"done"`) || len(runner.resumed) != 1 {
@@ -534,4 +539,28 @@ func TestRESTKeepsACallerSuppliedTurnID(t *testing.T) {
 	if out.TurnID != "caller-owned-1" {
 		t.Errorf("turn id = %q, want the caller's own %q", out.TurnID, "caller-owned-1")
 	}
+}
+
+func TestRESTAnonymousSSEConfirmationTimesOut(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		registry := NewPromptRegistry()
+		runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1)}
+		s := NewServer(RESTConfig{Prompts: registry, ConfirmationTTL: time.Second, TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}, runner)
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"message":"write"}`))
+		r.Header.Set("Accept", "text/event-stream")
+		s.handleMessages(w, r)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Confirmation timed_out") || len(runner.resumed) != 0 {
+			t.Fatalf("anonymous turn did not expire: %d %s", w.Code, w.Body.String())
+		}
+		if len(registry.prompts) != 1 {
+			t.Fatalf("prompts=%d, want 1", len(registry.prompts))
+		}
+		for _, p := range registry.prompts {
+			if p.RaisedFor != "anon" || p.Decision != PromptTimedOut {
+				t.Fatalf("unexpected anonymous prompt: %+v", p)
+			}
+		}
+	})
 }

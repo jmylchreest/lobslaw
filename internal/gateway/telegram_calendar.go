@@ -45,7 +45,7 @@ func (h *TelegramHandler) calendarPost(ctx context.Context, chat int64, claims *
 		if err != nil {
 			return err
 		}
-		p, err := h.cfg.Prompts.Create(NewPrompt{Action: "calendar:ui", Resource: string(raw), Channel: "telegram", ChannelID: strconv.FormatInt(chat, 10), RaisedFor: promptOwner(claims), TTL: 15 * time.Minute})
+		p, err := h.cfg.Prompts.Create(NewPrompt{Action: "calendar:ui", Resource: string(raw), Channel: "telegram", ChannelID: strconv.FormatInt(chat, 10), RaisedFor: claims.UserID, TTL: 15 * time.Minute})
 		if err != nil {
 			return err
 		}
@@ -90,7 +90,7 @@ func (h *TelegramHandler) handleCalendarCallback(ctx context.Context, q *tgCallb
 	if err != nil {
 		return
 	}
-	if p.Action != "calendar:ui" || p.Channel != "telegram" || p.ChannelID != strconv.FormatInt(q.Message.Chat.ID, 10) || !principalPromptOwner(p.RaisedFor) || p.RaisedFor != claims.UserID || p.Decision != PromptPending || !p.ExpiresAt.After(time.Now()) {
+	if p.Action != "calendar:ui" || p.Channel != "telegram" || p.ChannelID != strconv.FormatInt(q.Message.Chat.ID, 10) || p.RaisedFor == "" || p.RaisedFor == types.AnonymousUserID || p.RaisedFor != claims.UserID || p.Decision != PromptPending || !p.ExpiresAt.After(time.Now()) {
 		return
 	}
 	var target calendarUI

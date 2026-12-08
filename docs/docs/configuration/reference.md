@@ -940,8 +940,6 @@ address = "alice@idp"
 `id` is the canonical principal id — the same value `[identity.aliases]`
 maps channel ids onto. Everything else is keyed off it. `anon` is reserved
 for unauthenticated REST requests and is rejected here and as an alias target.
-The anonymous prompt owner marker (`anonymous:` followed by NUL) is also reserved;
-it cannot name a user, alias target or bearer identity.
 
 ### `roles`
 

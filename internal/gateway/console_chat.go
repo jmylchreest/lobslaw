@@ -148,7 +148,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 			TTL:       ttl,
 			Action:    resp.ConfirmationAction,
 			Resource:  resp.ConfirmationResource,
-			RaisedFor: promptOwner(claims),
+			RaisedFor: userID,
 		})
 		if perr != nil {
 			s.log.Warn("rest: prompt registration failed — returning confirmation as-is", "err", perr)

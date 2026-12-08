@@ -18,7 +18,7 @@ import (
 
 func TestRESTAnonymousPromptOwnership(t *testing.T) {
 	t.Parallel()
-	for _, owner := range []string{"tg-123", "alice", "anon", "", types.AnonymousPromptOwner} {
+	for _, owner := range []string{"tg-123", "alice", "anon", "", "anonymous:\x00"} {
 		t.Run(owner, func(t *testing.T) {
 			t.Parallel()
 			reg := NewPromptRegistry()
@@ -26,33 +26,37 @@ func TestRESTAnonymousPromptOwnership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			srv := NewServer(RESTConfig{Prompts: reg}, nil)
+			srv := NewServer(RESTConfig{Prompts: reg, JWTValidator: webAuthValidator(t)}, nil)
 			want := http.StatusNotFound
-			if owner == types.AnonymousPromptOwner {
-				want = http.StatusOK
-			}
-			for _, method := range []string{http.MethodGet, http.MethodPost} {
-				path := "/v1/prompts/" + p.ID
-				if method == http.MethodPost {
-					path += "/resolve"
-				}
-				req := httptest.NewRequest(method, path, strings.NewReader(`{"approve":true}`))
-				w := httptest.NewRecorder()
-				srv.handlePrompt(w, req)
-				if w.Code != want {
-					t.Fatalf("%s prompt for %q: status %d, want %d", method, owner, w.Code, want)
+			for _, token := range []string{"", "invalid", mintJWTWith(t, types.AnonymousUserID, nil)} {
+				for _, method := range []string{http.MethodGet, http.MethodPost} {
+					path := "/v1/prompts/" + p.ID
+					unknownPath := "/v1/prompts/unknown"
+					if method == http.MethodPost {
+						path += "/resolve"
+						unknownPath += "/resolve"
+					}
+					request := func(path string) *httptest.ResponseRecorder {
+						req := httptest.NewRequest(method, path, strings.NewReader(`{"approve":true}`))
+						if token != "" {
+							req.Header.Set("Authorization", "Bearer "+token)
+						}
+						w := httptest.NewRecorder()
+						srv.handlePrompt(w, req)
+						return w
+					}
+					w, unknown := request(path), request(unknownPath)
+					if w.Code != want || w.Code != unknown.Code || w.Body.String() != unknown.Body.String() {
+						t.Fatalf("%s prompt for %q: %d %s, unknown: %d %s", method, owner, w.Code, w.Body.String(), unknown.Code, unknown.Body.String())
+					}
 				}
 			}
 			snap, err := reg.Get(p.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			decision := PromptPending
-			if want == http.StatusOK {
-				decision = PromptApproved
-			}
-			if snap.Decision != decision {
-				t.Fatalf("decision=%v, want %v", snap.Decision, decision)
+			if snap.Decision != PromptPending {
+				t.Fatalf("decision=%v, want pending", snap.Decision)
 			}
 		})
 	}
@@ -61,8 +65,12 @@ func TestRESTAnonymousPromptOwnership(t *testing.T) {
 func TestRESTPromptVisibilityRequiresCaller(t *testing.T) {
 	t.Parallel()
 	srv := NewServer(RESTConfig{}, nil)
+	if srv.promptVisible(nil, requestAuth{Claims: &types.Claims{UserID: "alice"}}) {
+		t.Fatal("nil prompt visible")
+	}
 	for _, authn := range []requestAuth{
 		{},
+		{Claims: &types.Claims{}},
 		{Claims: &types.Claims{UserID: "alice"}},
 		{Claims: &types.Claims{UserID: types.AnonymousUserID}},
 		{Claims: &types.Claims{UserID: types.AnonymousUserID}, FromPeer: true},
@@ -92,7 +100,7 @@ func TestRESTTokenCannotClaimTheAnonymousID(t *testing.T) {
 		}
 		return s
 	}
-	for _, subject := range []string{types.AnonymousUserID, types.AnonymousPromptOwner} {
+	for _, subject := range []string{types.AnonymousUserID} {
 		for _, required := range []bool{true, false} {
 			srv := NewServer(RESTConfig{JWTValidator: validator, RequireAuth: required, DefaultScope: "public"}, nil)
 			req := httptest.NewRequest(http.MethodGet, "/v1/prompts/x", nil).WithContext(context.Background())
@@ -149,6 +157,37 @@ func TestRESTRejectsLegacyAnonymousBinding(t *testing.T) {
 			}
 		} else if err != nil || claims.Claims.UserID != "alice" {
 			t.Errorf("legitimate login: claims=%+v err=%v", claims, err)
+		}
+	}
+}
+
+func TestRESTAuthenticatedPromptOwner(t *testing.T) {
+	t.Parallel()
+	for _, required := range []bool{false, true} {
+		for _, owner := range []string{"alice", "anonymous:\x00"} {
+			registry := NewPromptRegistry()
+			p, err := registry.Create(NewPrompt{RaisedFor: owner, TTL: time.Minute})
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := NewServer(RESTConfig{Prompts: registry, JWTValidator: webAuthValidator(t), RequireAuth: required}, nil)
+			for _, method := range []string{http.MethodGet, http.MethodPost} {
+				path := "/v1/prompts/" + p.ID
+				if method == http.MethodPost {
+					path += "/resolve"
+				}
+				r := httptest.NewRequest(method, path, strings.NewReader(`{"approve":true}`))
+				r.Header.Set("Authorization", "Bearer "+mintJWTWith(t, owner, nil))
+				w := httptest.NewRecorder()
+				srv.handlePrompt(w, r)
+				if w.Code != http.StatusOK {
+					t.Fatalf("%s owner %q: %d %s", method, owner, w.Code, w.Body.String())
+				}
+			}
+			snap, err := registry.Get(p.ID)
+			if err != nil || snap.Decision != PromptApproved {
+				t.Fatalf("owner approval missing: %+v, err=%v", snap, err)
+			}
 		}
 	}
 }

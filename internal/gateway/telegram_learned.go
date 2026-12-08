@@ -74,7 +74,7 @@ func (h *TelegramHandler) listLearned(ctx context.Context, chatID int64, claims 
 		}
 		fmt.Fprintf(&text, "\n%s (%s)\n", r.Name, kind)
 		target, _ := json.Marshal(learnedTarget{ID: r.ID, Revision: r.Revision, Digest: r.Digest, UserID: claims.UserID})
-		p, err := h.cfg.Prompts.Create(NewPrompt{Action: "learned:open", Resource: string(target), Channel: "telegram", ChannelID: strconv.FormatInt(chatID, 10), RaisedFor: promptOwner(claims), TTL: learnedReviewTTL})
+		p, err := h.cfg.Prompts.Create(NewPrompt{Action: "learned:open", Resource: string(target), Channel: "telegram", ChannelID: strconv.FormatInt(chatID, 10), RaisedFor: claims.UserID, TTL: learnedReviewTTL})
 		if err != nil {
 			return err
 		}
@@ -99,7 +99,7 @@ func (h *TelegramHandler) showLearned(ctx context.Context, chatID int64, claims 
 		return err
 	}
 	target, _ := json.Marshal(learnedTarget{ID: r.ID, Revision: r.Revision, Digest: r.Digest, UserID: claims.UserID})
-	p, err := h.cfg.Prompts.Create(NewPrompt{Action: learnedReviewAction, Resource: string(target), Reason: r.Name, Channel: "telegram", ChannelID: strconv.FormatInt(chatID, 10), RaisedFor: promptOwner(claims), TTL: learnedReviewTTL})
+	p, err := h.cfg.Prompts.Create(NewPrompt{Action: learnedReviewAction, Resource: string(target), Reason: r.Name, Channel: "telegram", ChannelID: strconv.FormatInt(chatID, 10), RaisedFor: claims.UserID, TTL: learnedReviewTTL})
 	if err != nil {
 		return err
 	}

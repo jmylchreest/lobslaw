@@ -6,23 +6,20 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
-	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
-// startRESTWithPrompts brings up a Server with a PromptRegistry wired
-// and returns the base URL + the registry so tests can both exercise
-// the HTTP endpoints and assert on the underlying registry state.
-func startRESTWithPrompts(t *testing.T, agent *compute.Agent) (string, *PromptRegistry) {
+// startRESTWithPrompts returns the URL, registry and authenticated headers for prompt requests.
+func startRESTWithPrompts(t *testing.T, agent *compute.Agent) (string, *PromptRegistry, http.Header) {
 	t.Helper()
 	reg := NewPromptRegistry()
 	srv := NewServer(RESTConfig{
 		Addr:            "127.0.0.1:0",
+		JWTValidator:    webAuthValidator(t),
 		Prompts:         reg,
 		ConfirmationTTL: time.Minute,
 	}, agent)
@@ -44,22 +41,19 @@ func startRESTWithPrompts(t *testing.T, agent *compute.Agent) (string, *PromptRe
 		cancel()
 		wg.Wait()
 	})
-	return "http://" + srv.Addr(), reg
+	return "http://" + srv.Addr(), reg, http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice", nil)}}
 }
 
 func TestRESTPromptGetReturnsState(t *testing.T) {
 	t.Parallel()
-	url, reg := startRESTWithPrompts(t, nil)
+	url, reg, headers := startRESTWithPrompts(t, nil)
 
-	p, err := reg.Create(NewPrompt{TurnID: "turn-99", Reason: "scary action", Channel: "rest", RaisedFor: types.AnonymousPromptOwner, TTL: time.Minute})
+	p, err := reg.Create(NewPrompt{TurnID: "turn-99", Reason: "scary action", Channel: "rest", RaisedFor: "alice", TTL: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	resp, err := http.Get(url + "/v1/prompts/" + p.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp := doJSON(t, http.MethodGet, url+"/v1/prompts/"+p.ID, "", headers)
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET prompt: %d", resp.StatusCode)
@@ -78,11 +72,8 @@ func TestRESTPromptGetReturnsState(t *testing.T) {
 
 func TestRESTPromptGetUnknownIs404(t *testing.T) {
 	t.Parallel()
-	url, _ := startRESTWithPrompts(t, nil)
-	resp, err := http.Get(url + "/v1/prompts/doesnotexist")
-	if err != nil {
-		t.Fatal(err)
-	}
+	url, _, headers := startRESTWithPrompts(t, nil)
+	resp := doJSON(t, http.MethodGet, url+"/v1/prompts/doesnotexist", "", headers)
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("unknown id should 404; got %d", resp.StatusCode)
@@ -91,14 +82,10 @@ func TestRESTPromptGetUnknownIs404(t *testing.T) {
 
 func TestRESTPromptResolveApprove(t *testing.T) {
 	t.Parallel()
-	url, reg := startRESTWithPrompts(t, nil)
-	p, _ := reg.Create(NewPrompt{TurnID: "t", Reason: "r", Channel: "rest", RaisedFor: types.AnonymousPromptOwner, TTL: time.Minute})
+	url, reg, headers := startRESTWithPrompts(t, nil)
+	p, _ := reg.Create(NewPrompt{TurnID: "t", Reason: "r", Channel: "rest", RaisedFor: "alice", TTL: time.Minute})
 
-	resp, err := http.Post(url+"/v1/prompts/"+p.ID+"/resolve",
-		"application/json", strings.NewReader(`{"approve":true}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp := doJSON(t, http.MethodPost, url+"/v1/prompts/"+p.ID+"/resolve", `{"approve":true}`, headers)
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		raw, _ := io.ReadAll(resp.Body)
@@ -119,14 +106,10 @@ func TestRESTPromptResolveApprove(t *testing.T) {
 
 func TestRESTPromptResolveDeny(t *testing.T) {
 	t.Parallel()
-	url, reg := startRESTWithPrompts(t, nil)
-	p, _ := reg.Create(NewPrompt{TurnID: "t", Reason: "r", Channel: "rest", RaisedFor: types.AnonymousPromptOwner, TTL: time.Minute})
+	url, reg, headers := startRESTWithPrompts(t, nil)
+	p, _ := reg.Create(NewPrompt{TurnID: "t", Reason: "r", Channel: "rest", RaisedFor: "alice", TTL: time.Minute})
 
-	resp, err := http.Post(url+"/v1/prompts/"+p.ID+"/resolve",
-		"application/json", strings.NewReader(`{"approve":false}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp := doJSON(t, http.MethodPost, url+"/v1/prompts/"+p.ID+"/resolve", `{"approve":false}`, headers)
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("deny status: %d", resp.StatusCode)
@@ -141,20 +124,18 @@ func TestRESTPromptResolveDeny(t *testing.T) {
 // can't flip a decision after it's been recorded.
 func TestRESTPromptResolveDoubleIs409(t *testing.T) {
 	t.Parallel()
-	url, reg := startRESTWithPrompts(t, nil)
-	p, _ := reg.Create(NewPrompt{TurnID: "t", Reason: "r", Channel: "rest", RaisedFor: types.AnonymousPromptOwner, TTL: time.Minute})
+	url, reg, headers := startRESTWithPrompts(t, nil)
+	p, _ := reg.Create(NewPrompt{TurnID: "t", Reason: "r", Channel: "rest", RaisedFor: "alice", TTL: time.Minute})
 
 	// First resolve succeeds.
-	resp1, _ := http.Post(url+"/v1/prompts/"+p.ID+"/resolve",
-		"application/json", strings.NewReader(`{"approve":true}`))
+	resp1 := doJSON(t, http.MethodPost, url+"/v1/prompts/"+p.ID+"/resolve", `{"approve":true}`, headers)
 	defer func() { _ = resp1.Body.Close() }()
 	if resp1.StatusCode != http.StatusOK {
 		t.Fatalf("first resolve: %d", resp1.StatusCode)
 	}
 
 	// Second attempt must 409.
-	resp2, _ := http.Post(url+"/v1/prompts/"+p.ID+"/resolve",
-		"application/json", strings.NewReader(`{"approve":false}`))
+	resp2 := doJSON(t, http.MethodPost, url+"/v1/prompts/"+p.ID+"/resolve", `{"approve":false}`, headers)
 	defer func() { _ = resp2.Body.Close() }()
 	if resp2.StatusCode != http.StatusConflict {
 		t.Errorf("second resolve should 409; got %d", resp2.StatusCode)
@@ -163,12 +144,8 @@ func TestRESTPromptResolveDoubleIs409(t *testing.T) {
 
 func TestRESTPromptResolveUnknownIs404(t *testing.T) {
 	t.Parallel()
-	url, _ := startRESTWithPrompts(t, nil)
-	resp, err := http.Post(url+"/v1/prompts/nonexistent/resolve",
-		"application/json", strings.NewReader(`{"approve":true}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	url, _, headers := startRESTWithPrompts(t, nil)
+	resp := doJSON(t, http.MethodPost, url+"/v1/prompts/nonexistent/resolve", `{"approve":true}`, headers)
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("unknown prompt resolve should 404; got %d", resp.StatusCode)
@@ -177,13 +154,9 @@ func TestRESTPromptResolveUnknownIs404(t *testing.T) {
 
 func TestRESTPromptResolveRejectsBadJSON(t *testing.T) {
 	t.Parallel()
-	url, reg := startRESTWithPrompts(t, nil)
-	p, _ := reg.Create(NewPrompt{TurnID: "t", Reason: "r", Channel: "rest", RaisedFor: types.AnonymousPromptOwner, TTL: time.Minute})
-	resp, err := http.Post(url+"/v1/prompts/"+p.ID+"/resolve",
-		"application/json", strings.NewReader("not json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	url, reg, headers := startRESTWithPrompts(t, nil)
+	p, _ := reg.Create(NewPrompt{TurnID: "t", Reason: "r", Channel: "rest", RaisedFor: "alice", TTL: time.Minute})
+	resp := doJSON(t, http.MethodPost, url+"/v1/prompts/"+p.ID+"/resolve", "not json", headers)
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("bad JSON should 400; got %d", resp.StatusCode)
@@ -192,13 +165,10 @@ func TestRESTPromptResolveRejectsBadJSON(t *testing.T) {
 
 func TestRESTPromptGetWrongMethod(t *testing.T) {
 	t.Parallel()
-	url, reg := startRESTWithPrompts(t, nil)
-	p, _ := reg.Create(NewPrompt{TurnID: "t", Reason: "r", Channel: "rest", RaisedFor: types.AnonymousPromptOwner, TTL: time.Minute})
+	url, reg, headers := startRESTWithPrompts(t, nil)
+	p, _ := reg.Create(NewPrompt{TurnID: "t", Reason: "r", Channel: "rest", RaisedFor: "alice", TTL: time.Minute})
 	// POST on the bare id endpoint should 405.
-	resp, err := http.Post(url+"/v1/prompts/"+p.ID, "application/json", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp := doJSON(t, http.MethodPost, url+"/v1/prompts/"+p.ID, "", headers)
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("POST on GET-only endpoint should 405; got %d", resp.StatusCode)
@@ -207,12 +177,9 @@ func TestRESTPromptGetWrongMethod(t *testing.T) {
 
 func TestRESTPromptResolveWrongMethod(t *testing.T) {
 	t.Parallel()
-	url, reg := startRESTWithPrompts(t, nil)
-	p, _ := reg.Create(NewPrompt{TurnID: "t", Reason: "r", Channel: "rest", RaisedFor: types.AnonymousPromptOwner, TTL: time.Minute})
-	resp, err := http.Get(url + "/v1/prompts/" + p.ID + "/resolve")
-	if err != nil {
-		t.Fatal(err)
-	}
+	url, reg, headers := startRESTWithPrompts(t, nil)
+	p, _ := reg.Create(NewPrompt{TurnID: "t", Reason: "r", Channel: "rest", RaisedFor: "alice", TTL: time.Minute})
+	resp := doJSON(t, http.MethodGet, url+"/v1/prompts/"+p.ID+"/resolve", "", headers)
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("GET on resolve endpoint should 405; got %d", resp.StatusCode)

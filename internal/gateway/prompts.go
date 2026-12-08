@@ -9,14 +9,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/console"
-	"github.com/jmylchreest/lobslaw/pkg/types"
 )
-
-func principalPromptOwner(owner string) bool {
-	return owner != "" && owner != types.AnonymousUserID && owner != types.AnonymousPromptOwner
-}
-
-func promptOwner(claims *types.Claims) string { return claims.PromptOwner() }
 
 // Sentinel errors for the prompt flow. Callers map these to HTTP
 // status codes / user-visible messages.
@@ -149,8 +142,6 @@ type NewPrompt struct {
 	// answer, for the reason the "always" grant path already gives:
 	// a callback is attacker-shaped input, and the turn that
 	// triggered the confirmation is not.
-	//
-	// An anonymous REST caller is recorded as types.AnonymousPromptOwner, never as a user id.
 	RaisedFor string
 }
 
@@ -196,7 +187,7 @@ type Prompt struct {
 	Continuation *Continuation
 
 	// RaisedFor is the channel-native id of the user the question was
-	// asked of. Only they may answer it; see NewPrompt.RaisedFor.
+	// asked of. Only they may answer it.
 	RaisedFor string
 
 	// Enrolment is the operator enrolment request this answers, if any.

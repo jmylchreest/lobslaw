@@ -156,7 +156,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 			TTL:       ttl,
 			Action:    resp.ConfirmationAction,
 			Resource:  resp.ConfirmationResource,
-			RaisedFor: promptOwner(claims),
+			RaisedFor: userID,
 		})
 		if perr != nil {
 			emit("error", &pb.ConsoleFailure{

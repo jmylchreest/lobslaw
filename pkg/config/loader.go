@@ -215,15 +215,15 @@ func (c *Config) ValidateSelectedFunctions(functions []types.NodeFunction) error
 	return validateUIWebAuth(ui, c.Auth)
 }
 
-// validateAnonymousReserved reserves anonymous caller and prompt identities for the gateway.
+// validateAnonymousReserved reserves the anonymous caller identity for the gateway.
 func validateAnonymousReserved(users []UserConfig, aliases map[string]string) error {
 	for _, u := range users {
-		if strings.TrimSpace(u.ID) == types.AnonymousUserID || strings.TrimSpace(u.ID) == types.AnonymousPromptOwner {
+		if strings.TrimSpace(u.ID) == types.AnonymousUserID {
 			return fmt.Errorf("%w: [[user]] id %q is reserved for unauthenticated requests", types.ErrInvalidConfig, u.ID)
 		}
 	}
 	for from, to := range aliases {
-		if strings.TrimSpace(to) == types.AnonymousUserID || strings.TrimSpace(to) == types.AnonymousPromptOwner {
+		if strings.TrimSpace(to) == types.AnonymousUserID {
 			return fmt.Errorf("%w: [identity.aliases] %q maps to %q, which is reserved for unauthenticated requests", types.ErrInvalidConfig, from, to)
 		}
 	}
