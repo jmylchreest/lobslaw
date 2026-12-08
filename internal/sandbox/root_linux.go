@@ -408,9 +408,7 @@ var PrivateRootWorks = sync.OnceValue(func() bool {
 	if os.Getenv(rootProbeEnv) != "" || !userNamespacesAvailable() {
 		return false
 	}
-	// A directory of the probe's own, not one of the install's: a binary
-	// at /lobslaw would otherwise grant /, which gets no private root.
-	dir, err := os.MkdirTemp("", "lobslaw-root-probe-")
+	dir, err := rootProbeDir()
 	if err != nil {
 		return false
 	}
@@ -428,6 +426,22 @@ var PrivateRootWorks = sync.OnceValue(func() bool {
 	}
 	return cmd.Run() == nil
 })
+
+// rootProbeDir makes the directory the probe's child grants: one of the
+// probe's own, not the install's, since a binary at /lobslaw would grant
+// /, which gets no private root. Absolute even under a relative $TMPDIR.
+func rootProbeDir() (string, error) {
+	dir, err := os.MkdirTemp("", "lobslaw-root-probe-")
+	if err != nil {
+		return "", err
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		_ = os.Remove(dir)
+		return "", err
+	}
+	return abs, nil
+}
 
 // rootProbePolicy is what the probe builds a root from: a device file
 // and the probe's own directory, as a tool's policy holds.
