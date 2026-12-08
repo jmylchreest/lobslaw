@@ -46,7 +46,7 @@ func (s *Service) Prompt(ctx context.Context, claims *types.Claims, id string) (
 	if err != nil {
 		return PromptView{}, err
 	}
-	if rec.RaisedFor == "" || rec.RaisedFor != claims.UserID {
+	if rec.RaisedFor == "" || rec.RaisedFor == types.AnonymousUserID || rec.RaisedFor != claims.PromptOwner() {
 		return PromptView{}, ErrPromptNotFound
 	}
 	if rec.View.Decision == "timed_out" || (rec.View.Decision == "pending" && !rec.View.ExpiresAt.IsZero() && time.Now().After(rec.View.ExpiresAt)) {

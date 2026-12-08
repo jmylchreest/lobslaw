@@ -10,13 +10,15 @@ import (
 
 	jwtlib "github.com/golang-jwt/jwt/v5"
 
+	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/pkg/auth"
+	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 func TestRESTAnonymousPromptOwnership(t *testing.T) {
 	t.Parallel()
-	for _, owner := range []string{"tg-123", "alice", "anon", ""} {
+	for _, owner := range []string{"tg-123", "alice", "anon", "", types.AnonymousPromptOwner} {
 		t.Run(owner, func(t *testing.T) {
 			t.Parallel()
 			reg := NewPromptRegistry()
@@ -26,7 +28,7 @@ func TestRESTAnonymousPromptOwnership(t *testing.T) {
 			}
 			srv := NewServer(RESTConfig{Prompts: reg}, nil)
 			want := http.StatusNotFound
-			if owner == types.AnonymousUserID {
+			if owner == types.AnonymousPromptOwner {
 				want = http.StatusOK
 			}
 			for _, method := range []string{http.MethodGet, http.MethodPost} {
@@ -90,23 +92,63 @@ func TestRESTTokenCannotClaimTheAnonymousID(t *testing.T) {
 		}
 		return s
 	}
-	for _, required := range []bool{true, false} {
-		srv := NewServer(RESTConfig{JWTValidator: validator, RequireAuth: required, DefaultScope: "public"}, nil)
-		req := httptest.NewRequest(http.MethodGet, "/v1/prompts/x", nil).WithContext(context.Background())
-		req.Header.Set("Authorization", "Bearer "+sign(types.AnonymousUserID))
-		claims, err := srv.authenticate(req, required)
-		if required {
-			if err == nil {
-				t.Fatal("required auth accepted a token for the reserved anonymous id")
+	for _, subject := range []string{types.AnonymousUserID, types.AnonymousPromptOwner} {
+		for _, required := range []bool{true, false} {
+			srv := NewServer(RESTConfig{JWTValidator: validator, RequireAuth: required, DefaultScope: "public"}, nil)
+			req := httptest.NewRequest(http.MethodGet, "/v1/prompts/x", nil).WithContext(context.Background())
+			req.Header.Set("Authorization", "Bearer "+sign(subject))
+			claims, err := srv.authenticate(req, required)
+			if required {
+				if err == nil {
+					t.Fatal("required auth accepted a token for the reserved anonymous id")
+				}
+				continue
 			}
-			continue
+			if err != nil || claims.UserID != types.AnonymousUserID || claims.Scope != "public" {
+				t.Fatalf("optional auth: claims=%+v err=%v, want anonymous claims in the default scope", claims, err)
+			}
+			req.Header.Set("Authorization", "Bearer "+sign("alice"))
+			if claims, err := srv.authenticate(req, required); err != nil || claims.UserID != "alice" || claims.Scope != "owner" {
+				t.Fatalf("real token: claims=%+v err=%v", claims, err)
+			}
 		}
-		if err != nil || claims.UserID != types.AnonymousUserID || claims.Scope != "public" {
-			t.Fatalf("optional auth: claims=%+v err=%v, want anonymous claims in the default scope", claims, err)
+	}
+}
+
+func TestRESTRejectsLegacyAnonymousBinding(t *testing.T) {
+	validator, err := auth.NewValidator(auth.Config{AllowHS256: true, HS256Secret: restTestSecret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := jwtlib.NewWithClaims(jwtlib.SigningMethodHS256, jwtlib.MapClaims{"sub": "old-user", "scope": "owner"})
+	signed, err := token.SignedString([]byte(restTestSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []string{"anon", "alice"} {
+		srv := NewServer(RESTConfig{JWTValidator: validator, Identity: identity.NewResolver(map[string]string{"old-user": owner}), Users: []config.UserConfig{{ID: owner}}}, nil)
+		req := httptest.NewRequest(http.MethodGet, "/v1/prompts/x", nil)
+		req.Header.Set("Authorization", "Bearer "+signed)
+		claims, err := srv.authenticateRequest(req)
+		if owner == "anon" {
+			if err == nil {
+				t.Error("retained binding authenticated as anonymous", claims)
+			}
+		} else if err != nil || claims.Claims.UserID != "alice" {
+			t.Errorf("legitimate binding: claims=%+v err=%v", claims, err)
 		}
-		req.Header.Set("Authorization", "Bearer "+sign("alice"))
-		if claims, err := srv.authenticate(req, required); err != nil || claims.UserID != "alice" || claims.Scope != "owner" {
-			t.Fatalf("real token: claims=%+v err=%v", claims, err)
+		if err := srv.logins.put(&loginSession{ID: "retained", UserID: owner}); err != nil {
+			t.Fatal(err)
+		}
+		req = httptest.NewRequest(http.MethodGet, "/v1/prompts/x", nil)
+		req.AddCookie(&http.Cookie{Name: LoginCookieName, Value: "retained"})
+		claims, err = srv.authenticateRequest(req)
+		if owner == "anon" {
+			if err == nil {
+				t.Error("retained login authenticated as anonymous", claims)
+			}
+		} else if err != nil || claims.Claims.UserID != "alice" {
+			t.Errorf("legitimate login: claims=%+v err=%v", claims, err)
 		}
 	}
 }

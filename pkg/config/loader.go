@@ -215,24 +215,22 @@ func (c *Config) ValidateSelectedFunctions(functions []types.NodeFunction) error
 	return validateUIWebAuth(ui, c.Auth)
 }
 
-// validateUIWebAuth refuses an unauthenticated console. The node's
-// REST bind is host-empty (`:port`), which is every interface, so
-// loopback exemption lives at the listener rather than here.
-// validateAnonymousReserved keeps the unauthenticated user id from naming a real principal.
+// validateAnonymousReserved reserves anonymous caller and prompt identities for the gateway.
 func validateAnonymousReserved(users []UserConfig, aliases map[string]string) error {
 	for _, u := range users {
-		if strings.TrimSpace(u.ID) == types.AnonymousUserID {
+		if strings.TrimSpace(u.ID) == types.AnonymousUserID || strings.TrimSpace(u.ID) == types.AnonymousPromptOwner {
 			return fmt.Errorf("%w: [[user]] id %q is reserved for unauthenticated requests", types.ErrInvalidConfig, u.ID)
 		}
 	}
 	for from, to := range aliases {
-		if strings.TrimSpace(to) == types.AnonymousUserID {
+		if strings.TrimSpace(to) == types.AnonymousUserID || strings.TrimSpace(to) == types.AnonymousPromptOwner {
 			return fmt.Errorf("%w: [identity.aliases] %q maps to %q, which is reserved for unauthenticated requests", types.ErrInvalidConfig, from, to)
 		}
 	}
 	return nil
 }
 
+// validateUIWebAuth requires authentication when the browser console is enabled.
 func validateUIWebAuth(ui UIWebConfig, auth AuthConfig) error {
 	if !ui.Enabled || auth.RequireAuth {
 		return nil

@@ -41,7 +41,7 @@ sequenceDiagram
         Server->>Server: release session, register no prompt
         Server-->>Client: 409 needs_confirmation, streaming_required=true, reason
       else SSE with Prompts configured
-        Server->>Prompts: Create(..., RaisedFor=canonical user)
+        Server->>Prompts: Create(..., RaisedFor=canonical user or anonymous marker)
         Prompts-->>Server: Prompt{ID,...}
         Server-->>Client: SSE needs_confirmation with prompt_id
         Client->>Server: POST /v1/prompts/id/resolve

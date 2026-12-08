@@ -235,11 +235,10 @@ func (h *SlackHandler) handleInteraction(ctx context.Context, in slackInteractio
 func (h *SlackHandler) mayResolve(ctx context.Context, promptID, teamID, userID, channel, thread string) bool {
 	p, err := h.cfg.Prompts.Get(promptID)
 	if err != nil || p == nil {
-		// Expired or reaped rather than an authorisation failure;
-		// Resolve reports it properly a moment later.
-		return true
+		// An unavailable owner cannot authorise a decision, even if Resolve could succeed.
+		return false
 	}
-	if p.RaisedFor == "" {
+	if !principalPromptOwner(p.RaisedFor) {
 		h.log.Warn("slack: refusing a tap on a prompt with no recorded audience", "prompt", promptID)
 		h.sendText(ctx, channel, thread, "This confirmation cannot be attributed to anyone; it was not applied.")
 		return false
@@ -267,7 +266,7 @@ func (h *SlackHandler) mayResolve(ctx context.Context, promptID, teamID, userID,
 // rebind. The raw channel-derived id is accepted too, for a prompt
 // raised before any binding existed.
 func (h *SlackHandler) isAudience(ctx context.Context, teamID, userID, raisedFor string) bool {
-	if raisedFor == "" || userID == "" {
+	if !principalPromptOwner(raisedFor) || userID == "" {
 		return false
 	}
 	if h.principalFor(ctx, teamID, userID) == raisedFor {

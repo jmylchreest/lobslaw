@@ -19,6 +19,8 @@ import (
 	"context"
 	"sort"
 	"strings"
+
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // Principal is a canonical, cluster-wide identity: the thing a record
@@ -65,7 +67,7 @@ const RoleOperator = "operator"
 // without knowing the encoding.
 func User(id string) Principal {
 	id = strings.TrimSpace(id)
-	if id == "" {
+	if id == "" || id == types.AnonymousPromptOwner {
 		return ""
 	}
 	return Principal(KindUser + ":" + id)

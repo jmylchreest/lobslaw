@@ -43,7 +43,7 @@ func (h *TelegramHandler) pendingReview(id string, chatID int64, userID string) 
 	if err != nil {
 		return nil, err
 	}
-	if p.Channel != "telegram" || p.ChannelID != strconv.FormatInt(chatID, 10) || p.RaisedFor != userID {
+	if p.Channel != "telegram" || p.ChannelID != strconv.FormatInt(chatID, 10) || !principalPromptOwner(p.RaisedFor) || p.RaisedFor != userID {
 		return nil, errReviewNotYours
 	}
 	if p.Decision != PromptPending {

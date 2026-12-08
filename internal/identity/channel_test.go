@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // Telegram's user id is the @username when the user has one, and a
@@ -187,6 +189,22 @@ func TestIDStripsTheKind(t *testing.T) {
 	} {
 		if got := p.ID(); got != want {
 			t.Errorf("%q.ID() = %q, want %q", p, got, want)
+		}
+	}
+}
+
+func TestAnonymousPromptOwnerCannotNameAPrincipal(t *testing.T) {
+	for _, id := range []string{types.AnonymousPromptOwner, "alice"} {
+		wantZero := id == types.AnonymousPromptOwner
+		if got := User(id); got.IsZero() != wantZero {
+			t.Errorf("User(%q)=%q", id, got)
+		}
+		r := NewResolver(map[string]string{"alias": id}).WithBindings(fakeBindings{byAddress: map[string]string{"rest:address": id}})
+		if got := r.Resolve("alias"); got.IsZero() != wantZero {
+			t.Errorf("alias for %q=%q", id, got)
+		}
+		if got, err := r.ResolveChannel(t.Context(), "rest", "address", "fallback"); err != nil || got.IsZero() != wantZero {
+			t.Errorf("binding for %q=%q, err=%v", id, got, err)
 		}
 	}
 }

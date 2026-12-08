@@ -627,6 +627,9 @@ func (h *SlackHandler) principalFor(ctx context.Context, teamID, userID string) 
 	if principal.IsZero() {
 		return fallback
 	}
+	if !principalPromptOwner(principal.ID()) {
+		return ""
+	}
 	return principal.ID()
 }
 
