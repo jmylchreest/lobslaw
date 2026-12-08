@@ -78,10 +78,9 @@ func buildRoot(grants []rootGrant) error {
 			_ = unix.Close(s.fd)
 		}
 	}()
-	var shm *rootGrant
+	shm := ownShm(grants)
 	for _, g := range grants {
-		if g.Path == sharedMemoryDir {
-			shm = &g
+		if shm != nil && g.Path == sharedMemoryDir {
 			continue
 		}
 		fd, err := unix.Open(g.Path, unix.O_PATH|unix.O_CLOEXEC, 0)
@@ -152,6 +151,24 @@ func buildRoot(grants []rootGrant) error {
 // tool would otherwise share them with every other tool, the node and
 // any sandboxed daemon such as signal-cli.
 const sharedMemoryDir = "/dev/shm"
+
+// ownShm is the /dev/shm grant to give a tmpfs of the tool's own, or nil.
+// Only a grant of /dev/shm alone gets one. A grant inside it names a host
+// object the tool is meant to share, and a grant of /dev names the host's
+// devices; either way the host's /dev/shm is bound as it is, so no
+// granted path is hidden under a fresh tmpfs.
+func ownShm(grants []rootGrant) *rootGrant {
+	var shm *rootGrant
+	for i, g := range grants {
+		switch {
+		case g.Path == sharedMemoryDir:
+			shm = &grants[i]
+		case pathWithin(g.Path, sharedMemoryDir), pathWithin(sharedMemoryDir, g.Path):
+			return nil
+		}
+	}
+	return shm
+}
 
 // mountOwnShm mounts a fresh tmpfs at /dev/shm in the root, sticky and
 // world-writable as the host's is, narrowed to the grant.

@@ -318,3 +318,33 @@ echo x > `+toolFile+` && echo shm-write=ok || echo shm-write=denied
 		t.Errorf("report = %+v, want a private root", rep)
 	}
 }
+
+// A grant inside /dev/shm names a host object the tool is meant to share.
+// Beside the devices preset's grant of /dev/shm itself, it stays bound,
+// rather than hidden under a fresh tmpfs, and the tool keeps the host's
+// /dev/shm as a whole.
+func TestPrivateRootKeepsAGrantInsideSharedMemory(t *testing.T) {
+	sandboxtest.RequireMountNS(t)
+	bin := buildHelperBinary(t)
+	shared, err := os.CreateTemp("/dev/shm", "lobslaw-shared-")
+	if err != nil {
+		t.Skipf("no writable /dev/shm on this host: %v", err)
+	}
+	if _, err := shared.WriteString("host-object"); err != nil {
+		t.Fatal(err)
+	}
+	_ = shared.Close()
+	t.Cleanup(func() { _ = os.Remove(shared.Name()) })
+
+	p := rootPolicy(
+		sandbox.PolicyMount{Path: "/dev/shm", Read: true, Write: true},
+		sandbox.PolicyMount{Path: shared.Name(), Read: true},
+	)
+	rep, out := runConfinedIn(t, bin, "/", p, nil, "/bin/sh", "-c", `
+cat `+shared.Name()+` && echo && echo shared=readable || echo shared=hidden
+`)
+	wantLines(t, out, "host-object", "shared=readable")
+	if !rep.PrivateRoot {
+		t.Errorf("report = %+v, want a private root", rep)
+	}
+}
