@@ -80,6 +80,12 @@ func (n *Node) wireGateway() error {
 				return fmt.Errorf("gateway.channels[%d] (webhook): %w", i, err)
 			}
 			webhooks = append(webhooks, h)
+		case "signal":
+			sc, err := n.buildSignalChannel(ch)
+			if err != nil {
+				return fmt.Errorf("gateway.channels[%d] (signal): %w", i, err)
+			}
+			n.signal = sc
 		case "rest":
 			// REST is the base HTTP surface — no separate handler
 			// to register; ignore so operators can list it explicitly.

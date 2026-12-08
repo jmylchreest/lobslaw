@@ -498,6 +498,9 @@ type Node struct {
 	telegramHandler *gateway.TelegramHandler
 	promptRegistry  gateway.Prompts
 
+	// signal supervises signal-cli for a signal channel; nil without one.
+	signal *signalChannel
+
 	// enrolments queues operator certificate requests; enrolmentSvc
 	// is the gRPC face of it, retained so the separate enrolment
 	// listener can serve a narrowed view of the same service.
@@ -899,6 +902,7 @@ func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat start
 		}()
 	}
 
+	n.startSignal(ctx)
 	n.automaticUpgrade.start(ctx)
 	select {
 	case err := <-errCh:

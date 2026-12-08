@@ -686,6 +686,21 @@ bot_token_ref = "env:TELEGRAM_BOT_TOKEN"
 # The REST listener is [gateway] http_port; a channel has no listen
 # address of its own.
 type      = "rest"
+
+[[gateway.channels]]
+# signal-cli, linked to the bot number with `lobslaw signal link`. The
+# node runs it as a child over stdin and stdout, confined, reaching only
+# Signal's hosts, and on one node of a cluster at a time. On Linux it
+# needs [security] egress_uds_path.
+type    = "signal"
+account = "+447700900123"      # the number `lobslaw signal link` printed
+# signal-cli on PATH when empty.
+signal_cli = "/opt/signal-cli/bin/signal-cli"
+# Holds the linked device's identity keys. Empty → <data_dir>/signal.
+# Must be 0700 and outside every storage mount, incoming_dir and /tmp.
+signal_data_dir = "/var/lib/lobslaw/signal"
+# Cap on the wait between signal-cli restarts; zero → 5m.
+restart_max_backoff = "5m"
 ```
 
 ## `[mcp]`

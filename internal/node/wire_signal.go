@@ -1,0 +1,203 @@
+package node
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/jmylchreest/lobslaw/internal/egress"
+	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/sandbox"
+	"github.com/jmylchreest/lobslaw/internal/signalcli"
+	"github.com/jmylchreest/lobslaw/internal/singleton"
+	"github.com/jmylchreest/lobslaw/internal/tools"
+	"github.com/jmylchreest/lobslaw/pkg/config"
+)
+
+// signalDataDirName is signal-cli's data directory under data_dir when
+// the channel names none.
+const signalDataDirName = "signal"
+
+// signalLeaseTTL bounds how long a node that has stopped heartbeating
+// keeps the Signal channel from every other node. Its holder gives the
+// channel up after two thirds of it, so two nodes never run signal-cli
+// for one account at once; a second instance would block on signal-cli's
+// own account lock in any case.
+const signalLeaseTTL = 30 * time.Second
+
+// signalLeasePrefix keeps the channel's lease apart from conversation
+// leases in the same bucket, whose keys never start with it.
+const signalLeasePrefix = "singleton/signal/"
+
+// signalChannel is the supervised signal-cli behind a signal channel.
+type signalChannel struct {
+	sup  *signalcli.Supervisor
+	gate singleton.Gate
+	run  func(context.Context)
+	name string
+}
+
+// buildSignalChannel prepares signal-cli's supervision for ch. Nothing
+// subscribes to received messages yet, so the child runs with receiving
+// off and every message waits on Signal's server.
+func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChannel, error) {
+	dataDir, err := signalDataDir(ch.SignalDataDir, n.cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := n.applySandboxRequire(sandbox.Probe()); err != nil {
+		return nil, err
+	}
+	spawn, err := signalcli.ExecSpawner(signalcli.SpawnConfig{
+		Command:  ch.SignalCLI,
+		DataDir:  dataDir,
+		ProxyURL: n.signalProxyURL(),
+		Log:      n.log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sup, err := signalcli.NewSupervisor(signalcli.SupervisorConfig{
+		DataDir:           dataDir,
+		Account:           ch.Account,
+		Forbidden:         toolReachablePaths(n.incomingDir(), n.cfg.Storage.Mounts, n.cfg.DataDir),
+		Spawn:             spawn,
+		MaxRestartBackoff: ch.RestartMaxBackoff,
+		Log:               n.log.With("channel", "signal"),
+	})
+	if err != nil {
+		return nil, err
+	}
+	name := signalLeasePrefix + ch.Account
+	sc := &signalChannel{sup: sup, name: name}
+	if n.raft == nil || n.store == nil {
+		// One node, no cluster: nothing to coordinate with.
+		sc.gate = ownedGate{}
+		sc.run = func(context.Context) {}
+		return sc, nil
+	}
+	lg := singleton.NewLeaseGate(name, signalLessor{memory.NewLeaseService(n.raft, n.store, memory.LeaseConfig{
+		NodeID: n.cfg.NodeID,
+		TTL:    signalLeaseTTL,
+		Logger: n.log,
+	})}, signalLeaseTTL, n.log)
+	sc.gate, sc.run = lg, lg.Run
+	return sc, nil
+}
+
+// startSignal runs signal-cli for as long as this node holds the
+// channel's lease. A supervisor that stops for a reason restarting
+// cannot fix, such as an unsafe data directory, leaves the channel down
+// and the rest of the node running.
+func (n *Node) startSignal(ctx context.Context) {
+	sc := n.signal
+	if sc == nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	go sc.run(ctx)
+	go func() {
+		// Ending the lease too, so a node that cannot run the channel
+		// does not keep it from one that can.
+		defer cancel()
+		err := singleton.Run(ctx, sc.gate, sc.name, n.log, sc.sup.Run)
+		if err != nil && ctx.Err() == nil {
+			n.log.Error("signal channel stopped", "err", err)
+		}
+	}()
+}
+
+// signalProxyURL is the egress socket URL for signal-cli's role, or ""
+// when the node has no egress socket.
+func (n *Node) signalProxyURL() string {
+	if n.egressProvider == nil {
+		return ""
+	}
+	return n.egressProvider.SubprocessUDSProxyURL(egress.SignalRole)
+}
+
+// toolReachablePaths are the places a tool may be granted, which the
+// Signal data directory must stay out of: the storage mounts, the
+// incoming directory, the MCP servers' caches and the shared temporary
+// directories.
+func toolReachablePaths(incomingDir string, mounts []config.StorageMountConfig, dataDir string) []string {
+	paths := []string{incomingDir, "/tmp", os.TempDir(), "/dev/shm"}
+	for _, m := range mounts {
+		paths = append(paths, m.Path)
+	}
+	if cache, err := mcpCacheRoot(dataDir); err == nil {
+		paths = append(paths, cache)
+	}
+	return paths
+}
+
+// SignalPaths resolves a signal channel's data directory and the paths
+// it must stay outside, as the node does, for `lobslaw signal link`.
+func SignalPaths(cfg *config.Config, ch config.GatewayChannelConfig) (string, []string, error) {
+	dir, err := signalDataDir(ch.SignalDataDir, cfg.Cluster.DataDir)
+	if err != nil {
+		return "", nil, err
+	}
+	incoming := cfg.Gateway.IncomingDir
+	if incoming == "" {
+		incoming = tools.DefaultIncomingDir
+	}
+	return dir, toolReachablePaths(incoming, cfg.Storage.Mounts, cfg.Cluster.DataDir), nil
+}
+
+// signalDataDir is the channel's data directory, absolute.
+func signalDataDir(configured, dataDir string) (string, error) {
+	if configured == "" {
+		if dataDir == "" {
+			return "", errors.New("signal: set signal_data_dir, or data_dir for its default")
+		}
+		return absDataSubdir(dataDir, signalDataDirName)
+	}
+	abs, err := filepath.Abs(configured)
+	if err != nil {
+		return "", fmt.Errorf("signal_data_dir %q: %w", configured, err)
+	}
+	return abs, nil
+}
+
+// signalLessor adapts memory.LeaseService to singleton.Lessor.
+type signalLessor struct{ inner *memory.LeaseService }
+
+func (l signalLessor) Acquire(ctx context.Context, key string) (singleton.Lease, error) {
+	lease, err := l.inner.Acquire(ctx, key, "")
+	if err != nil {
+		return nil, err
+	}
+	if lease == nil {
+		return nil, nil
+	}
+	return signalLease{lease}, nil
+}
+
+type signalLease struct{ inner *memory.SessionLease }
+
+func (l signalLease) Heartbeat(ctx context.Context) error {
+	err := l.inner.Heartbeat(ctx)
+	if errors.Is(err, memory.ErrLeaseLost) {
+		return fmt.Errorf("%w: %w", singleton.ErrLeaseLost, err)
+	}
+	return err
+}
+
+func (l signalLease) Release(ctx context.Context) { l.inner.Release(ctx) }
+
+// ownedGate always owns its singleton: a node with no raft has no peer.
+type ownedGate struct{}
+
+func (ownedGate) Owned(string) bool { return true }
+
+func (ownedGate) Watch(string) <-chan bool {
+	ch := make(chan bool, 1)
+	ch <- true
+	return ch
+}
+
+func (ownedGate) Unwatch(string, <-chan bool) {}

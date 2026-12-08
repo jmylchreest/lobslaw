@@ -3,6 +3,7 @@ package egress
 import (
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 
 	smokeacl "github.com/stripe/smokescreen/pkg/smokescreen/acl/v1"
@@ -58,6 +59,22 @@ func TestBuildTelegramAlwaysAddsAPIHost(t *testing.T) {
 	got := Build(in)
 	if hosts := got.Roles["gateway/telegram"]; !equalSet(hosts, []string{"api.telegram.org"}) {
 		t.Errorf("gateway/telegram = %v", hosts)
+	}
+}
+
+// signal-cli reaches Signal's service hosts and nothing else; no
+// wildcard, so a lookalike subdomain is not covered.
+func TestBuildSignalAddsOnlySignalServiceHosts(t *testing.T) {
+	t.Parallel()
+	got := Build(ACLInputs{Channels: []config.GatewayChannelConfig{{Type: "signal"}}})
+	hosts := got.Roles[SignalRole]
+	if !equalSet(hosts, SignalServiceHosts) {
+		t.Errorf("%s = %v", SignalRole, hosts)
+	}
+	for _, h := range hosts {
+		if strings.Contains(h, "*") || !strings.HasSuffix(h, ".signal.org") {
+			t.Errorf("host %q is not an exact signal.org host", h)
+		}
 	}
 }
 
