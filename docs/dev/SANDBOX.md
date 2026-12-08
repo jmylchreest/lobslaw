@@ -259,6 +259,15 @@ host's tree and reach sockets under `/run`. The helper, on its locked thread:
 tool that reads `/proc/self/exe` or `/proc/cpuinfo` gets `ENOENT` rather than
 `EACCES`.
 
+A grant of `/dev/shm`, which the `devices` preset gives, is not the host's: the
+root gets a fresh tmpfs there, sticky and world-writable as the host's is,
+narrowed to the grant. `shm_open` names are global within a `/dev/shm`, so with
+the host's a tool would share them with every other tool, the node and a
+sandboxed daemon such as signal-cli. A grant of a path inside `/dev/shm`, or of
+all of `/dev`, is still bound from the host. `shell_command`, with no user
+namespace and so no private root, still shares the host's `/dev/shm`, as do the
+node and any other unsandboxed process.
+
 The boot check does not take the user-namespace sysctls as proof: it builds a
 private root in a disposable child (`sandbox.PrivateRootWorks`, the hidden
 `sandbox-root-probe` subcommand), since a container's seccomp profile or an LSM

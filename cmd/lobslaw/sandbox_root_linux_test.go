@@ -288,3 +288,33 @@ for name, path in (("granted", sys.argv[1]), ("outside", sys.argv[2])):
 		t.Errorf("report = %+v (%s), want a private root under Landlock", rep, rep)
 	}
 }
+
+// A tool granted /dev/shm gets a tmpfs of its own there. It sees none of
+// the host's shared memory, and what it writes stays out of the host's,
+// so a tool shares no shm_open names with the node, other tools or a
+// sandboxed daemon such as signal-cli.
+func TestPrivateRootGivesAToolItsOwnSharedMemory(t *testing.T) {
+	sandboxtest.RequireMountNS(t)
+	bin := buildHelperBinary(t)
+	hostFile, err := os.CreateTemp("/dev/shm", "lobslaw-host-")
+	if err != nil {
+		t.Skipf("no writable /dev/shm on this host: %v", err)
+	}
+	_ = hostFile.Close()
+	t.Cleanup(func() { _ = os.Remove(hostFile.Name()) })
+	toolFile := filepath.Join("/dev/shm", filepath.Base(hostFile.Name())+"-tool")
+	t.Cleanup(func() { _ = os.Remove(toolFile) })
+
+	p := rootPolicy(sandbox.PolicyMount{Path: "/dev/shm", Read: true, Write: true})
+	rep, out := runConfinedIn(t, bin, "/", p, nil, "/bin/sh", "-c", `
+test -e `+hostFile.Name()+` && echo host-shm=visible || echo host-shm=absent
+echo x > `+toolFile+` && echo shm-write=ok || echo shm-write=denied
+`)
+	wantLines(t, out, "host-shm=absent", "shm-write=ok")
+	if _, err := os.Stat(toolFile); err == nil {
+		t.Error("the tool's shared memory reached the host's /dev/shm")
+	}
+	if !rep.PrivateRoot {
+		t.Errorf("report = %+v, want a private root", rep)
+	}
+}

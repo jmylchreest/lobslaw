@@ -133,6 +133,10 @@ Landlock is best-effort: on a kernel without it the filesystem restriction silen
 - **Each call.** The helper records which layers applied. `lobslaw trace <turn>` shows them in its `CONFINEMENT` column (for example `no_new_privs landlock:v5/12 seccomp:31`; `none` means the tool had no sandbox), and the node logs a WARN, once per tool and mechanism, when a tool ran with less than its policy asked for. Tracing is off by default, and no audit entry is written per tool call.
 - **Refusing.** `[sandbox] require = ["landlock", "seccomp"]` makes a tool that would run without a listed mechanism fail instead, before its code starts. A tool with no policy is refused too. The node also refuses to start on a host that lacks one. See [configuration](/configuration/reference#sandbox).
 
+## Shared memory
+
+A tool in its own user namespace that is granted `/dev/shm`, as the `devices` preset does, gets an empty one of its own rather than the host's, so it shares no shared-memory names with lobslaw, other tools or signal-cli. `shell_command` runs without a user namespace and still uses the host's `/dev/shm`.
+
 ## Protected paths
 
 Some paths are off limits to every tool, whatever its policy grants. While a Signal channel runs, no tool may be granted signal-cli's data directory in any way, and none may be granted write access to signal-cli, its install directory or the Java it runs on. A grant of a directory above one of them counts. A tool whose policy would grant one, through a preset, `policy.d`, a storage mount or an MCP server's directories, is refused before it starts, and a `policy.d` file that grants one is rejected when it loads.
