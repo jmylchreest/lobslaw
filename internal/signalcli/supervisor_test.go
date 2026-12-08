@@ -195,7 +195,7 @@ func TestFailedProbeRestartsTheChild(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
 		go func() { done <- s.Run(ctx) }()
-		time.Sleep(DefaultHealthInterval + healthTimeout + stopGrace + time.Minute)
+		time.Sleep(DefaultHealthInterval + healthTimeout + StopGrace + time.Minute)
 		synctest.Wait()
 		if n := sp.count(); n != 2 {
 			t.Fatalf("%d starts, want the wedged child replaced once", n)
@@ -226,8 +226,8 @@ func TestStopKillsAChildThatIgnoresItsInputClosing(t *testing.T) {
 		stopped := time.Now()
 		cancel()
 		<-done
-		if waited := time.Since(stopped); waited != stopGrace {
-			t.Fatalf("stopped after %s, want the %s grace", waited, stopGrace)
+		if waited := time.Since(stopped); waited != StopGrace {
+			t.Fatalf("stopped after %s, want the %s grace", waited, StopGrace)
 		}
 		select {
 		case <-sp.fake(0).killed:
@@ -265,7 +265,7 @@ func TestAChildThatStopsReadingIsReplaced(t *testing.T) {
 		if s.Healthy() {
 			t.Fatal("still healthy with a probe stuck past its timeout")
 		}
-		time.Sleep(stopGrace + DefaultRestartBackoff)
+		time.Sleep(StopGrace + DefaultRestartBackoff)
 		synctest.Wait()
 		select {
 		case <-sp.fake(0).killed:
@@ -301,8 +301,8 @@ func TestStopReachesAChildThatStopsReading(t *testing.T) {
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatalf("Run = %v, want context.Canceled", err)
 		}
-		if waited := time.Since(stopped); waited > stopGrace {
-			t.Fatalf("stopping took %s, longer than the %s grace", waited, stopGrace)
+		if waited := time.Since(stopped); waited > StopGrace {
+			t.Fatalf("stopping took %s, longer than the %s grace", waited, StopGrace)
 		}
 		select {
 		case <-sp.fake(0).killed:

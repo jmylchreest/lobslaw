@@ -23,10 +23,13 @@ const signalDataDirName = "signal"
 
 // signalLeaseTTL bounds how long a node that has stopped heartbeating
 // keeps the Signal channel from every other node. Its holder gives the
-// channel up after two thirds of it, so two nodes never run signal-cli
-// for one account at once; a second instance would block on signal-cli's
-// own account lock in any case.
+// channel up a third of the way in and signal-cli then has StopGrace to
+// exit, which leaves signalClockSkew before another node may start it.
 const signalLeaseTTL = 30 * time.Second
+
+// signalClockSkew is the clock difference between nodes the lease
+// tolerates: each node judges the lease's expiry by its own clock.
+const signalClockSkew = 5 * time.Second
 
 // signalLeasePrefix keeps the channel's lease apart from conversation
 // leases in the same bucket, whose keys never start with it.

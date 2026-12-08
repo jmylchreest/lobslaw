@@ -51,7 +51,7 @@ func Link(ctx context.Context, spawn Spawner, dataDir, deviceName string, log *s
 		_ = child.Stdin.Close()
 		select {
 		case <-c.Done():
-		case <-time.After(stopGrace):
+		case <-time.After(StopGrace):
 			child.Kill()
 			<-c.Done()
 		}

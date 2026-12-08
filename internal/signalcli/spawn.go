@@ -105,7 +105,7 @@ func startChild(cmd *exec.Cmd, conf *sandbox.Confinement, log *slog.Logger) (*Ch
 	if err != nil {
 		return nil, err
 	}
-	cmd.WaitDelay = stopGrace
+	cmd.WaitDelay = StopGrace
 	err = cmd.Start()
 	// Read on every path: it also releases the report pipe.
 	rep := conf.Report()

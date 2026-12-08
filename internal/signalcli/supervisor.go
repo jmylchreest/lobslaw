@@ -198,17 +198,17 @@ func (s *Supervisor) watch(ctx context.Context, c *Client) error {
 }
 
 // stop closes stdin, which ends signal-cli's JSON-RPC loop, and kills it
-// if it has not exited after stopGrace.
+// if it has not exited after StopGrace.
 func (s *Supervisor) stop(child *Child, c *Client) {
 	s.setHealthy(false)
 	c.Abandon()
 	_ = child.Stdin.Close()
-	timer := time.NewTimer(stopGrace)
+	timer := time.NewTimer(StopGrace)
 	defer timer.Stop()
 	select {
 	case <-c.Done():
 	case <-timer.C:
-		s.log.Warn("signal-cli did not exit after its input closed; killing it", "grace", stopGrace)
+		s.log.Warn("signal-cli did not exit after its input closed; killing it", "grace", StopGrace)
 		child.Kill()
 	}
 }

@@ -35,9 +35,9 @@ const (
 	// call in this time is wedged and is restarted.
 	healthTimeout = 10 * time.Second
 
-	// stopGrace is how long the child gets to exit after its stdin
+	// StopGrace is how long the child gets to exit after its stdin
 	// closes before it is killed.
-	stopGrace = 10 * time.Second
+	StopGrace = 10 * time.Second
 
 	// maxStderrLine caps one logged line of signal-cli's stderr.
 	maxStderrLine = 4096

@@ -5,6 +5,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/jmylchreest/lobslaw/internal/signalcli"
+	"github.com/jmylchreest/lobslaw/internal/singleton"
+
 	"github.com/jmylchreest/lobslaw/pkg/config"
 )
 
@@ -33,5 +36,14 @@ func TestSignalPathsDefaultUnderDataDirAndListToolGrants(t *testing.T) {
 	}
 	if _, _, err := SignalPaths(&config.Config{}, config.GatewayChannelConfig{Type: "signal"}); err == nil {
 		t.Fatal("no data_dir and no signal_data_dir accepted")
+	}
+}
+
+// Two signal-cli processes for one account must never overlap: the old
+// holder's child is gone before the lease could expire for another node.
+func TestSignalChildStopsInsideItsLease(t *testing.T) {
+	t.Parallel()
+	if stop := singleton.LeaseStaleAfter(signalLeaseTTL) + signalcli.StopGrace + signalClockSkew; stop >= signalLeaseTTL {
+		t.Fatalf("signal-cli may run %s after the last renewal, not inside the %s lease", stop, signalLeaseTTL)
 	}
 }

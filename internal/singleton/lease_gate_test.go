@@ -169,3 +169,78 @@ func TestLeaseGateDropsOwnershipBeforeTheLeaseCouldExpire(t *testing.T) {
 		}
 	})
 }
+
+// stampingLessor stamps the lease's expiry when a heartbeat starts, as
+// memory.LeaseService does, and takes latency to answer, ignoring its
+// context as a stuck apply would. One heartbeat succeeds; then the node
+// is cut off and every later one fails.
+type stampingLessor struct {
+	latency time.Duration
+
+	mu       sync.Mutex
+	renewals int
+	expiry   time.Time
+}
+
+func (l *stampingLessor) Acquire(context.Context, string) (Lease, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.expiry = time.Now().Add(testTTL)
+	return stampingLease{l}, nil
+}
+
+func (l *stampingLessor) expiresAt() time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.expiry
+}
+
+type stampingLease struct{ l *stampingLessor }
+
+func (s stampingLease) Heartbeat(context.Context) error {
+	stamp := time.Now().Add(testTTL)
+	time.Sleep(s.l.latency)
+	s.l.mu.Lock()
+	defer s.l.mu.Unlock()
+	if s.l.renewals > 0 {
+		return errors.New("partitioned")
+	}
+	s.l.renewals++
+	s.l.expiry = stamp
+	return nil
+}
+
+func (stampingLease) Release(context.Context) {}
+
+// However slow the heartbeat, ownership goes a third of the TTL after
+// the last renewal started, leaving the rest of the TTL before another
+// node could take the lease.
+func TestLeaseGateMarginHoldsWhateverTheHeartbeatLatency(t *testing.T) {
+	t.Parallel()
+	for _, latency := range []time.Duration{0, 3 * time.Second, 9 * time.Second, time.Hour} {
+		t.Run(latency.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				lessor := &stampingLessor{latency: latency}
+				g, cancel, done := startGate(t, lessor)
+				defer func() {
+					cancel()
+					<-done
+					time.Sleep(latency) // an abandoned heartbeat finishing
+				}()
+				synctest.Wait()
+				ch := g.Watch("signal")
+				defer g.Unwatch("signal", ch)
+				if !<-ch {
+					t.Fatal("not owned after acquiring")
+				}
+				if <-ch {
+					t.Fatal("ownership reported again instead of lost")
+				}
+				margin := time.Until(lessor.expiresAt())
+				if want := testTTL - LeaseStaleAfter(testTTL); margin < want {
+					t.Fatalf("ownership given up %s before the lease expires, want at least %s", margin, want)
+				}
+			})
+		})
+	}
+}

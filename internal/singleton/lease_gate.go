@@ -45,9 +45,10 @@ type LeaseGate struct {
 }
 
 // NewLeaseGate builds a gate for name. ttl must be the lease's own TTL:
-// the gate heartbeats at a third of it and gives ownership up once two
-// thirds have passed without a successful heartbeat, so it stops before
-// any other node could see the lease expire.
+// the gate heartbeats every sixth of it and gives ownership up once a
+// third has passed since the last renewal started, wherever that renewal
+// is. The work it guards then has the rest of the TTL, less clock skew,
+// to stop before any other node could see the lease expire.
 func NewLeaseGate(name string, lessor Lessor, ttl time.Duration, log *slog.Logger) *LeaseGate {
 	if log == nil {
 		log = slog.Default()
@@ -99,13 +100,15 @@ func (g *LeaseGate) Unwatch(_ string, ch <-chan bool) {
 // holds it, and publishes every change of ownership to watchers.
 func (g *LeaseGate) Run(ctx context.Context) {
 	interval := g.ttl / leaseHeartbeatDivisor
-	stale := g.ttl * leaseStaleNumerator / leaseHeartbeatDivisor
+	stale := LeaseStaleAfter(g.ttl)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	var (
-		lease   Lease
-		held    bool
+		lease Lease
+		held  bool
+		// renewed is when the last successful acquire or heartbeat
+		// started: the lessor stamps the expiry then, not when it lands.
 		renewed time.Time
 	)
 	drop := func(reason string, err error) {
@@ -127,31 +130,29 @@ func (g *LeaseGate) Run(ctx context.Context) {
 	}()
 
 	for {
-		if held {
-			if lease != nil {
-				hctx, cancel := context.WithTimeout(ctx, interval)
-				err := lease.Heartbeat(hctx)
-				cancel()
-				switch {
-				case err == nil:
-					renewed = time.Now()
-				case ctx.Err() != nil:
-					return
-				case errors.Is(err, ErrLeaseLost):
-					drop("taken over", err)
-				case time.Since(renewed) >= stale:
-					drop("heartbeat failing past the safety margin", err)
-				default:
-					g.log.Debug("singleton lease heartbeat failed; retrying", "name", g.name, "err", err)
-				}
+		attempt := time.Now()
+		switch {
+		case held && lease != nil:
+			err := heartbeat(ctx, lease, renewed.Add(stale))
+			switch {
+			case err == nil:
+				renewed = attempt
+			case ctx.Err() != nil:
+				return
+			case errors.Is(err, ErrLeaseLost):
+				drop("taken over", err)
+			case !time.Now().Before(renewed.Add(stale)):
+				drop("no heartbeat landed within the safety margin", err)
+			default:
+				g.log.Debug("singleton lease heartbeat failed; retrying", "name", g.name, "err", err)
 			}
-		} else {
+		case !held:
 			actx, cancel := context.WithTimeout(ctx, interval)
 			l, err := g.lessor.Acquire(actx, g.name)
 			cancel()
 			switch {
 			case err == nil:
-				held, lease, renewed = true, l, time.Now()
+				held, lease, renewed = true, l, attempt
 				g.log.Info("singleton lease acquired", "name", g.name)
 				g.publish(true)
 			case ctx.Err() != nil:
@@ -165,6 +166,22 @@ func (g *LeaseGate) Run(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
+	}
+}
+
+// heartbeat renews lease, waiting no later than deadline. A renewal
+// still running then could not save the margin anyway, and a lessor
+// that ignores its context must not keep the gate owned past it.
+func heartbeat(ctx context.Context, lease Lease, deadline time.Time) error {
+	hctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	errc := make(chan error, 1)
+	go func() { errc <- lease.Heartbeat(hctx) }()
+	select {
+	case err := <-errc:
+		return err
+	case <-hctx.Done():
+		return hctx.Err()
 	}
 }
 
@@ -184,10 +201,15 @@ func (g *LeaseGate) publish(owned bool) {
 	}
 }
 
-// The heartbeat runs at ttl/3 and ownership is dropped at 2*ttl/3
-// without a renewal, leaving a third of the TTL as margin against clock
-// skew and a slow apply before another node may take the lease over.
+// LeaseStaleAfter is how long after the last renewal started a gate
+// with this TTL gives ownership up. Whatever the gate guards must stop
+// within ttl less this, less clock skew between nodes.
+func LeaseStaleAfter(ttl time.Duration) time.Duration { return ttl / leaseStaleDivisor }
+
+// A heartbeat every sixth of the TTL and a give-up at a third tolerate
+// one failed heartbeat, and leave two thirds of the TTL for the guarded
+// work to stop and for clock skew.
 const (
-	leaseHeartbeatDivisor = 3
-	leaseStaleNumerator   = 2
+	leaseHeartbeatDivisor = 6
+	leaseStaleDivisor     = 3
 )
