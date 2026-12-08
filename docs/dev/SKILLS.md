@@ -450,6 +450,11 @@ keys without their values. The digest includes the environment values;
 any specification change requires fresh approval. Session and permanent
 grants cannot replace this confirmation. Ordinary tool policy still applies.
 
+All `mcp_add` and `mcp_approve` confirmation summaries must fit within 2,978
+UTF-8 bytes, leaving room for the confirmation prefix on every channel.
+Longer summaries are refused before prompting, including when resuming
+an older approval; the review text is never shortened to fit.
+
 An addition's role is not in config, so `mcpRuntime` (internal/node)
 pins `mcp/<name>` to the approved host before the dial, after checking
 the name is free, and drops it on a failed dial or a successful

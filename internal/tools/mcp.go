@@ -53,6 +53,9 @@ const (
 	mcpNameForbidden = "./\\ "
 )
 
+// Reserve Slack's prefix; a byte bound also fits Telegram's character and UTF-16 limits.
+const mcpConfirmationSummaryLimit = 3000 - len("Confirmation required\n")
+
 // The mcp_approve builtin and the action its confirmation is asked under.
 const (
 	MCPApproveTool       = "mcp_approve"
@@ -153,7 +156,7 @@ func MCPAddGate(reg MCPRegistry) func(context.Context, *types.Claims, map[string
 		if err != nil {
 			return fmt.Errorf("%s: %w", MCPAddTool, err)
 		}
-		return compute.ConfirmExactOperation(ctx, MCPRemoteAddAction, name+" "+rawURL,
+		return confirmMCPOperation(ctx, MCPAddTool, MCPRemoteAddAction, name+" "+rawURL,
 			fmt.Sprintf(mcpRemoteAddSummary, name, target.Host),
 			types.ToolEffects{State: types.ToolWrites, Network: true})
 	}
@@ -176,8 +179,16 @@ func confirmStdioMCPAdd(ctx context.Context, name string, args map[string]string
 	raw, _ := json.Marshal(spec)
 	resource := fmt.Sprintf("%s %x", name, sha256.Sum256(raw))
 	summary := fmt.Sprintf("add stdio MCP server %q with command %q, args %q and env keys %q", name, spec.Command, spec.Args, keys)
-	return compute.ConfirmExactOperation(ctx, MCPStdioAddAction, resource, summary,
+	return confirmMCPOperation(ctx, MCPAddTool, MCPStdioAddAction, resource, summary,
 		types.ToolEffects{State: types.ToolWrites})
+}
+
+// Check size before accepting even an exact approval restored from an older record.
+func confirmMCPOperation(ctx context.Context, tool, action, resource, summary string, effects types.ToolEffects) error {
+	if len(summary) > mcpConfirmationSummaryLimit {
+		return fmt.Errorf("%s: confirmation summary exceeds the %d-byte limit", tool, mcpConfirmationSummaryLimit)
+	}
+	return compute.ConfirmExactOperation(ctx, action, resource, summary, effects)
 }
 
 // mcpAddSpec parses mcp_add arguments once, so the confirmation binds what the handler adds.
@@ -208,7 +219,7 @@ func MCPApproveGate(reg MCPRegistry) func(context.Context, *types.Claims, map[st
 		if err != nil {
 			return err
 		}
-		return compute.ConfirmExactOperation(ctx, MCPApproveToolAction, server+"."+tool+" "+sum,
+		return confirmMCPOperation(ctx, MCPApproveTool, MCPApproveToolAction, server+"."+tool+" "+sum,
 			mcpApproveSummary(pending, server, tool, sum),
 			types.ToolEffects{State: types.ToolWrites})
 	}

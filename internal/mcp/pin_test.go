@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -354,12 +355,13 @@ func TestApprovalTextIsCappedAndSaysSo(t *testing.T) {
 	s := newListingServer(t, []Tool{{Name: "search", Description: long}})
 	s.relist([]Tool{{Name: "search", Description: long + "tail"}})
 
-	got := s.approvalSummary()
+	pending := s.pending()[0]
+	got := pending.Previous.Description + pending.Proposed.Description
 	if n := strings.Count(got, "[truncated: "); n != 2 {
 		t.Errorf("%d fields marked truncated, want the approved and the new description:\n%s", n, got)
 	}
 	if strings.Contains(got, "tail") || !utf8.ValidString(got) {
-		t.Errorf("text past the cap reached the prompt, or a rune was cut: valid=%v", utf8.ValidString(got))
+		t.Errorf("text past the cap was retained, or a rune was cut: valid=%v", utf8.ValidString(got))
 	}
 	if len(got) > 8*approvalTextMax {
 		t.Errorf("summary is %d bytes for two capped descriptions", len(got))
@@ -371,6 +373,14 @@ func TestApprovalTextIsCappedAndSaysSo(t *testing.T) {
 	}
 	if capped := capText(strings.Repeat("a", approvalTextMax)); strings.Contains(capped, "truncated") {
 		t.Error("text exactly at the cap was marked truncated")
+	}
+	args := map[string]string{"server": "srv", "tool": pending.Tool, "sha256": pending.SHA256}
+	gate := tools.MCPApproveGate(listOnly{l: s.l})
+	for _, ctx := range []context.Context{s.t.Context(), compute.WithTurnApproval(s.t.Context(), tools.MCPApproveToolAction, "srv."+pending.Tool+" "+pending.SHA256)} {
+		err := gate(ctx, nil, args)
+		if err == nil || errors.Is(err, compute.ErrRequireConfirm) || !strings.Contains(err.Error(), "2978-byte limit") {
+			t.Fatalf("oversized capped text was not refused before prompting: %v", err)
+		}
 	}
 }
 

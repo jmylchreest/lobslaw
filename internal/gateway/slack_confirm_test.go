@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
+	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
@@ -292,5 +296,76 @@ func TestSlackUnregisteredConfirmationIsLiteral(t *testing.T) {
 	text := sent[0]["blocks"].([]any)[0].(map[string]any)["text"].(map[string]any)
 	if text["type"] != "plain_text" || text["text"] != "Confirmation required\n"+reason {
 		t.Fatalf("reason is not literal: %+v", text)
+	}
+}
+
+type confirmationMCPRegistry struct{ tools.MCPRegistry }
+
+func (confirmationMCPRegistry) NameFree(string) error { return nil }
+
+func TestSlackMCPConfirmationSizeBound(t *testing.T) {
+	t.Parallel()
+	gate := tools.MCPAddGate(confirmationMCPRegistry{})
+	args := map[string]string{"name": "files", "command": "mcp-files", "args": `["x"]`}
+	base, ok := errors.AsType[*compute.ConfirmationRequest](gate(t.Context(), nil, args))
+	if !ok {
+		t.Fatal("ordinary specification did not prompt")
+	}
+	for _, size := range []int{len(base.Summary), 2977, 2978, 2979} {
+		args["args"] = `["` + strings.Repeat("x", size-len(base.Summary)+1) + `"]`
+		err := gate(t.Context(), nil, args)
+		if size > 2978 {
+			if err == nil || errors.Is(err, compute.ErrRequireConfirm) {
+				t.Fatalf("oversized specification was not refused before prompting: %v", err)
+			}
+			continue
+		}
+		confirmation, ok := errors.AsType[*compute.ConfirmationRequest](err)
+		if !ok || confirmation.Summary != strings.Replace(base.Summary, `["x"]`, args["args"], 1) {
+			t.Fatalf("literal specification was changed: %v", err)
+		}
+		for _, mode := range []string{"post", "update", "update-fallback", "registration-error"} {
+			t.Run(fmt.Sprintf("%d/%s", size, mode), func(t *testing.T) {
+				var sent []map[string]any
+				client := &http.Client{Transport: telegramAttachmentTransport(func(req *http.Request) (*http.Response, error) {
+					var body map[string]any
+					if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+						t.Fatal(err)
+					}
+					sent = append(sent, body)
+					if mode == "update-fallback" && req.URL.Path == "/chat.update" {
+						return nil, errors.New("update unavailable")
+					}
+					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header),
+						Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+				})}
+				h := &SlackHandler{cfg: SlackConfig{Prompts: NewPromptRegistry()}, log: discardLogger(),
+					api: newSlackAPI("token", "https://slack.test", client)}
+				if mode == "registration-error" {
+					h.cfg.Prompts = failingCreatePrompts{h.cfg.Prompts}
+				}
+				r := &slackResponder{h: h, channel: "C1", thread: "1.1"}
+				if mode == "update" || mode == "update-fallback" {
+					r.ts = "1.2"
+				}
+				h.sendConfirmationBlocks(t.Context(), r, turn.Request{TurnID: "t1"},
+					&turn.Response{ConfirmationReason: confirmation.Summary},
+					SessionRef{Channel: ChannelSlack, ChannelID: "C1/1.1", UserID: "alice"})
+				if len(sent) == 0 {
+					t.Fatal("no confirmation delivered")
+				}
+				for _, body := range sent {
+					blocks := body["blocks"].([]any)
+					section := blocks[0].(map[string]any)["text"].(map[string]any)
+					text := section["text"].(string)
+					if section["type"] != "plain_text" || text != "Confirmation required\n"+confirmation.Summary || utf8.RuneCountInString(text) > 3000 {
+						t.Fatal("full literal specification does not fit the Slack section")
+					}
+					if mode != "registration-error" && len(blocks) != 2 {
+						t.Fatal("confirmation controls were not delivered")
+					}
+				}
+			})
+		}
 	}
 }

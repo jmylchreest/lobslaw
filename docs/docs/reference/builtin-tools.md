@@ -124,6 +124,10 @@ Sensitive — operator-only by default. See [OAuth and credentials](/security/oa
 | `mcp_list` | read | List wired MCP servers, each with its transport (`stdio` or `sse`). A stdio server also shows what the sandbox applied (`confinement`) and whether its `networks` list is `enforced` or `advisory`; tools withheld because their definition changed appear under `pending_reapproval` |
 | `mcp_approve` | communicating | Register an MCP tool that `mcp_list` shows under `pending_reapproval`, and accept its new definition. Takes `server`, `tool` and `sha256` exactly as listed, and asks for confirmation naming the digest and showing the new description and schema (and the approved ones, for a change), marked untrusted and size-capped |
 
+`mcp_add` and `mcp_approve` refuse confirmation summaries over 2,978 UTF-8
+bytes before prompting, including when resuming older approvals. The complete
+review text must fit every channel; it is never shortened to fit.
+
 ## Shell
 
 | Tool | Risk | Description |
