@@ -9,8 +9,9 @@ import (
 // helpers are the hidden subcommands a parent reexecs /proc/self/exe
 // into. Neither returns on success.
 var helpers = map[string]func(args []string) error{
-	HelperSubcommand: runExec,
-	RelaySubcommand:  RunRelay,
+	HelperSubcommand:    runExec,
+	RelaySubcommand:     RunRelay,
+	RootProbeSubcommand: runRootProbe,
 }
 
 // IsHelper reports whether name is one of the hidden subcommands.

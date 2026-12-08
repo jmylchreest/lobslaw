@@ -19,6 +19,7 @@ var fullHost = sandbox.CapabilityReport{
 	UserNamespacesSupported: true,
 	NoNewPrivsSupported:     true,
 	NetNamespacesSupported:  true,
+	PrivateRootSupported:    true,
 }
 
 func TestMissingSandboxMechanisms(t *testing.T) {
@@ -31,6 +32,10 @@ func TestMissingSandboxMechanisms(t *testing.T) {
 	noLandlock.LandlockABIVersion = 0
 	noSeccomp.SeccompSupported = false
 	noUserNS.UserNamespacesSupported = false
+	noUserNS.PrivateRootSupported = false
+	// User namespaces allowed, but the mount setup a private root needs refused.
+	noRoot := fullHost
+	noRoot.PrivateRootSupported = false
 	belowScopes := fullHost
 	belowScopes.LandlockABIVersion = sandbox.LandlockScopesABI - 1
 
@@ -50,6 +55,7 @@ func TestMissingSandboxMechanisms(t *testing.T) {
 		{"seccomp missing, normalised into a paths-only policy", noSeccomp, []*sandbox.Policy{pathsOnly}, []string{"seccomp"}},
 		{"seccomp missing, namespaces alone do not normalise into it", noSeccomp, []*sandbox.Policy{namespacesOnly}, nil},
 		{"user namespaces missing, shell does not use them", noUserNS, []*sandbox.Policy{shellPolicyShape}, nil},
+		{"private root refused, skills use one", noRoot, []*sandbox.Policy{shellPolicyShape, subprocessPolicyShape}, []string{"private_root"}},
 		{"user namespaces missing, skills use them", noUserNS, []*sandbox.Policy{shellPolicyShape, subprocessPolicyShape}, []string{"user_namespaces", "private_root"}},
 		{"bare host, operator policies only", sandbox.CapabilityReport{}, []*sandbox.Policy{namespacesOnly, pathsOnly},
 			[]string{"landlock", "landlock_scopes", "seccomp", "user_namespaces", "no_new_privs"}},
@@ -131,6 +137,11 @@ func TestApplySandboxRequireFailsBootOnAMissingMechanism(t *testing.T) {
 	belowScopes.LandlockABIVersion = sandbox.LandlockScopesABI - 1
 	if got := requiredButUnavailable(belowScopes, []string{sandbox.MechLandlockScopes, sandbox.MechLandlock}); !slices.Equal(got, []string{sandbox.MechLandlockScopes}) {
 		t.Errorf("ABI 5 host = %v", got)
+	}
+	refused := fullHost
+	refused.PrivateRootSupported = false
+	if got := requiredButUnavailable(refused, []string{sandbox.MechUserNS, sandbox.MechPrivateRoot}); !slices.Equal(got, []string{sandbox.MechPrivateRoot}) {
+		t.Errorf("host refusing mount setup = %v", got)
 	}
 	if got := requiredButUnavailable(sandbox.CapabilityReport{}, []string{sandbox.MechNetNS, sandbox.MechNoNewPrivs}); !slices.Equal(got, []string{sandbox.MechNoNewPrivs, sandbox.MechNetNS}) {
 		t.Errorf("bare host = %v", got)

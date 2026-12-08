@@ -259,6 +259,12 @@ host's tree and reach sockets under `/run`. The helper, on its locked thread:
 tool that reads `/proc/self/exe` or `/proc/cpuinfo` gets `ENOENT` rather than
 `EACCES`.
 
+The boot check does not take the user-namespace sysctls as proof: it builds a
+private root in a disposable child (`sandbox.PrivateRootWorks`, the hidden
+`sandbox-root-probe` subcommand), since a container's seccomp profile or an LSM
+can refuse the mount setup they allow. `debug_sandbox` shows the result as
+`private_root_supported`.
+
 A kernel that refuses the mount namespace leaves the tool on Landlock alone and
 the report shows `private_root` missing; any failure after the namespace exists
 fails the command. A policy with no paths, or one granting `/`, gets none.

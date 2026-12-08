@@ -201,7 +201,7 @@ func (n *Node) wireCompute() error {
 	if n.skillRegistry != nil {
 		n.skillRegistry.SetPolicySink(n.toolRegistry)
 	}
-	probe := sandbox.Probe()
+	probe := probeSandbox()
 	if err := n.applySandboxRequire(probe); err != nil {
 		return err
 	}

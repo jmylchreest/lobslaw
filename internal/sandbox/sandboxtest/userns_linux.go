@@ -36,6 +36,10 @@ func RequireMountNS(t testing.TB) {
 	}
 }
 
+// MountNamespacesWork says whether a new user namespace can add a mount
+// namespace with private propagation, as unshare(1) makes by default.
+func MountNamespacesWork() bool { return mountNS() }
+
 // ProcessNamespacesWork says whether a new user namespace grants its first
 // process the capabilities to add the PID, IPC and UTS namespaces a
 // non-isolated stdio server runs in. It asks for no network namespace.

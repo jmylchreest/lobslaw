@@ -3,13 +3,19 @@
 package sandbox
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -385,6 +391,58 @@ func placeLink(base int, baseDev uint64, l hostLink) error {
 		return nil
 	}
 	return unix.Symlinkat(l.target, dir, l.name)
+}
+
+// rootProbeEnv marks the probe's own child, so a binary that does not
+// dispatch RootProbeSubcommand can never probe again from inside it.
+const rootProbeEnv = "LOBSLAW_SANDBOX_ROOT_PROBE"
+
+// PrivateRootWorks reports whether this host can build a private root,
+// by building one in a disposable child: a user namespace mapped as a
+// tool's is, then the helper's own mount namespace, tmpfs, binds,
+// mount_setattr and pivot_root. The sysctls behind
+// UserNamespacesSupported cannot vouch for those; a container's seccomp
+// profile or an LSM can refuse any step. Answered once per process. The
+// binary must dispatch RootProbeSubcommand, as lobslaw's main does.
+var PrivateRootWorks = sync.OnceValue(func() bool {
+	if os.Getenv(rootProbeEnv) != "" || !userNamespacesAvailable() {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/proc/self/exe", RootProbeSubcommand)
+	cmd.Env = []string{rootProbeEnv + "=1"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Cloneflags:                 syscall.CLONE_NEWUSER,
+		UidMappings:                []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
+		GidMappings:                []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
+		GidMappingsEnableSetgroups: false,
+		Pdeathsig:                  syscall.SIGKILL,
+	}
+	return cmd.Run() == nil
+})
+
+// runRootProbe is the probe's child: it builds a root holding a device
+// file and a directory, as a tool's would, and exits 0 once inside it.
+func runRootProbe([]string) error {
+	runtime.LockOSThread()
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	p := &Policy{Namespaces: NamespaceSet{User: true}, Mounts: []PolicyMount{
+		{Path: "/dev/null", Read: true, Write: true},
+		{Path: filepath.Dir(exe), Read: true, Exec: true},
+	}}
+	applied, err := installPrivateRoot(p, nil)
+	if err != nil {
+		return err
+	}
+	if !applied {
+		return errors.New("the kernel refused a mount namespace")
+	}
+	os.Exit(0)
+	return nil
 }
 
 func fdPath(fd int) string { return "/proc/self/fd/" + strconv.Itoa(fd) }
