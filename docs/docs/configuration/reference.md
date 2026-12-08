@@ -880,7 +880,7 @@ environment values; changing it requires fresh approval. Session and
 permanent grants cannot replace this confirmation. Ordinary tool policy
 still applies.
 
-For both forms of `mcp_add` and for `mcp_approve`, a confirmation summary
+For both forms of `mcp_add`, a confirmation summary
 over 2,978 UTF-8 bytes is refused before prompting, so the complete review
 text fits every channel. This also applies when resuming older approvals;
 the review text is never shortened to fit.

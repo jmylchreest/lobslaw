@@ -95,8 +95,6 @@ func TestMCPConfirmationSummaryLimit(t *testing.T) {
 	const summaryLimit = 2978
 	for _, field := range []string{
 		"stdio name", "stdio command", "stdio args", "stdio env keys", "remote name",
-		"approve server", "approve tool", "approve description", "approve schema",
-		"approve previous description", "approve previous schema",
 	} {
 		t.Run(field, func(t *testing.T) {
 			t.Parallel()

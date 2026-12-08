@@ -219,7 +219,7 @@ func MCPApproveGate(reg MCPRegistry) func(context.Context, *types.Claims, map[st
 		if err != nil {
 			return err
 		}
-		return confirmMCPOperation(ctx, MCPApproveTool, MCPApproveToolAction, server+"."+tool+" "+sum,
+		return compute.ConfirmExactOperation(ctx, MCPApproveToolAction, server+"."+tool+" "+sum,
 			mcpApproveSummary(pending, server, tool, sum),
 			types.ToolEffects{State: types.ToolWrites})
 	}
