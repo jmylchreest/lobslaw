@@ -41,10 +41,15 @@ func TestRootProbeDirNamesWhatItMade(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(base)
+	want, err := filepath.EvalSymlinks(filepath.Join(base, "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Concatenated, not joined: filepath.Join would clean "link/.." away.
 	for name, tmpdir := range map[string]string{
 		"relative":          "a",
-		"symlink then ..":   filepath.Join(base, "link", ".."),
-		"relative, symlink": filepath.Join("link", ".."),
+		"symlink then ..":   base + "/link/..",
+		"relative, symlink": "link/..",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("TMPDIR", tmpdir)
@@ -57,6 +62,9 @@ func TestRootProbeDirNamesWhatItMade(t *testing.T) {
 			}
 			if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 				t.Fatalf("probe directory %q is not the one made: %v", dir, err)
+			}
+			if filepath.Dir(dir) != want {
+				t.Errorf("probe directory %q is not in %s, where %q leads", dir, want, tmpdir)
 			}
 			if err := os.Remove(dir); err != nil {
 				t.Errorf("removing by the returned path: %v", err)
