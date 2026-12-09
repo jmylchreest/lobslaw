@@ -158,6 +158,16 @@ func (hh *signalConfirmHarness) answer(t *testing.T, sender string, ts int64, te
 	return hh.f.sent()[before]
 }
 
+// recorded waits until sender's record names id: it is written once
+// the confirmation has been sent, after the message a test waits for.
+func (hh *signalConfirmHarness) recorded(t *testing.T, sender, id string) {
+	t.Helper()
+	signalEventually(t, func() bool {
+		raw, err := hh.h.cfg.ChannelState.Get(t.Context(), ChannelSignal, "prompts-"+sender)
+		return err == nil && strings.Contains(string(raw), id)
+	})
+}
+
 // answerRaw delivers env and waits for the reply it gets.
 func (hh *signalConfirmHarness) answerRaw(t *testing.T, env string) string {
 	t.Helper()
@@ -487,6 +497,7 @@ func TestSignalUnreadableConfirmationRecordDeniesItsConfirmation(t *testing.T) {
 	st := &memChannelState{}
 	hh := newSignalConfirmHarness(t, SignalConfig{ChannelState: st})
 	id := hh.ask(t, signalTestACI, 1765200000000, "save it")
+	hh.recorded(t, signalTestACI, id)
 	if err := st.Put(t.Context(), ChannelSignal, "prompts-"+signalTestACI, []byte("{not json")); err != nil {
 		t.Fatal(err)
 	}
@@ -668,6 +679,7 @@ func TestSignalAnswerSurvivesARestart(t *testing.T) {
 	t.Parallel()
 	hh := newSignalConfirmHarness(t, SignalConfig{})
 	id := hh.ask(t, signalTestACI, 1765200000000, "save it")
+	hh.recorded(t, signalTestACI, id)
 
 	restarted := &signalConfirmHarness{
 		runner: hh.runner, prompts: hh.prompts, approvals: hh.approvals,
