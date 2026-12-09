@@ -189,8 +189,7 @@ func (h *SignalHandler) settlePending(ctx context.Context, lease *Lease, msg sig
 		h.reask(held, msg.sender, p, pending, "Please reply with %s.")
 		return true
 	}
-	h.restoreScope(p, pending)
-	h.resolveAnswer(ctx, lease, msg, p, verb)
+	h.resolveAnswer(ctx, lease, msg, p, pending, verb)
 	return true
 }
 
@@ -284,8 +283,12 @@ func (h *SignalHandler) reask(ctx context.Context, sender string, p *Prompt, pen
 // and resumes the paused turn on an approval. lease holds the
 // conversation; it is released before the resume, which queues for the
 // conversation as a continuation does on the other channels.
-func (h *SignalHandler) resolveAnswer(ctx context.Context, lease *Lease, msg signalMessage, p *Prompt, verb string) {
+func (h *SignalHandler) resolveAnswer(ctx context.Context, lease *Lease, msg signalMessage, p *Prompt, pending signalPending, verb string) {
 	held := lease.Context()
+	// Whatever happens next, this prompt is finished here, so its
+	// remembered operation goes; the grant helpers take it first when
+	// they need it.
+	defer h.takePendingScope(p.ID)
 	// Read again: the prompt may have been answered elsewhere, or have
 	// expired, since it was looked up.
 	cur, err := h.cfg.Prompts.Get(p.ID)
@@ -303,9 +306,7 @@ func (h *SignalHandler) resolveAnswer(ctx context.Context, lease *Lease, msg sig
 		h.reply(held, msg.sender, "That confirmation has expired, so nothing was approved.")
 		return
 	}
-	// Whatever the verb, this prompt is finished, so its remembered
-	// operation goes; the grant helpers take it first when they need it.
-	defer h.takePendingScope(p.ID)
+	h.restoreScope(p, pending)
 	// Read before resolving: Resolve is a CAS that can lose to another
 	// node, and the loser must not consume the turn it did not win.
 	prompt, getErr := h.cfg.Prompts.Get(p.ID)

@@ -411,6 +411,79 @@ func TestSignalWiderAnswerSurvivesARestart(t *testing.T) {
 	}
 }
 
+// When the prompt fails its last check before resolving, a recreated
+// handler keeps nothing for it: no operation is left behind with no
+// expiry to clear it.
+func TestSignalFailedRecheckLeavesNoOperationBehind(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"read fails", "already resolved", "expired"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			hh := newSignalConfirmHarness(t, SignalConfig{})
+			id := hh.ask(t, signalTestACI, 1765200000000, "save it")
+			hh.recorded(t, signalTestACI, id)
+			cfg := hh.h.cfg
+			recheck := &failingRecheckPrompts{signalRecordingPrompts: hh.prompts, how: how}
+			cfg.Prompts = recheck
+			restarted := newTestSignalHandler(t, cfg, hh.runner)
+			f := serveSignal(t, restarted)
+			f.deliver(signalQuote(signalTestACI, 1765200000001, "2", hh.f.sentStamp("Reply with a number")))
+			signalEventually(t, func() bool { return len(f.sent()) > 0 })
+			settle()
+			if recheck.gets() < 2 {
+				t.Fatalf("the recheck was not reached: %d reads", recheck.gets())
+			}
+			restarted.pendingScopeMu.Lock()
+			n := len(restarted.pendingScope)
+			restarted.pendingScopeMu.Unlock()
+			if n != 0 {
+				t.Fatalf("%d operations left behind after the recheck %s", n, how)
+			}
+			if hh.runner.resumes() != 0 {
+				t.Fatal("resumed after a failed recheck")
+			}
+		})
+	}
+}
+
+// failingRecheckPrompts answers the first read of a prompt truly, and
+// every later one as how says: the read fails, or the prompt has been
+// resolved, or has expired.
+type failingRecheckPrompts struct {
+	*signalRecordingPrompts
+	how string
+
+	mu sync.Mutex
+	n  int
+}
+
+func (p *failingRecheckPrompts) gets() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.n
+}
+
+func (p *failingRecheckPrompts) Get(id string) (*Prompt, error) {
+	p.mu.Lock()
+	p.n++
+	n := p.n
+	p.mu.Unlock()
+	pr, err := p.signalRecordingPrompts.Get(id)
+	if n == 1 || err != nil {
+		return pr, err
+	}
+	cp := *pr
+	switch p.how {
+	case "read fails":
+		return nil, errors.New("raft: no quorum")
+	case "already resolved":
+		cp.Decision = PromptDenied
+	case "expired":
+		cp.ExpiresAt = time.Now().Add(-time.Minute)
+	}
+	return &cp, nil
+}
+
 // A confirmation sent without a timestamp has nothing a quote can name,
 // so after a restart an unquoted reply still cannot answer it.
 func TestSignalUnstampedConfirmationNeedsItsOwnClockAfterARestart(t *testing.T) {
