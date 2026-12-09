@@ -80,11 +80,13 @@ func (n *Node) wireGateway() error {
 			}
 			webhooks = append(webhooks, h)
 		case "signal":
-			sc, err := n.buildSignalChannel(ch)
-			if err != nil {
+			if runner == nil {
+				n.log.Warn("gateway: skipping signal; no turn runner", "index", i)
+				continue
+			}
+			if err := n.wireSignal(ch, runner); err != nil {
 				return fmt.Errorf("gateway.channels[%d] (signal): %w", i, err)
 			}
-			n.signal = sc
 		case "rest":
 			// REST is the base HTTP surface — no separate handler
 			// to register; ignore so operators can list it explicitly.
@@ -455,6 +457,57 @@ func (n *Node) buildTelegramHandler(ch config.GatewayChannelConfig, runner turn.
 		Compactor:         n.newSessionCompactor(),
 		Conversation:      n.conversationConfig(),
 		TeamRouter:        n.teamRouterOrNil(),
+	}, runner)
+}
+
+// wireSignal builds the Signal handler and the supervised signal-cli it
+// receives from.
+func (n *Node) wireSignal(ch config.GatewayChannelConfig, runner turn.Runner) error {
+	h, err := n.buildSignalHandler(ch, runner)
+	if err != nil {
+		return err
+	}
+	sc, err := n.buildSignalChannel(ch, h.Serve)
+	if err != nil {
+		return err
+	}
+	n.signal = sc
+	return nil
+}
+
+// buildSignalHandler builds the handler that answers Signal direct
+// messages. It receives from signal-cli only on the node that holds the
+// channel's lease, so its dedup record is written through raft for the
+// node that takes the channel over next.
+func (n *Node) buildSignalHandler(ch config.GatewayChannelConfig, runner turn.Runner) (*gateway.SignalHandler, error) {
+	var channelState gateway.ChannelStateStore
+	if n.raft != nil && n.store != nil {
+		channelState = memory.NewChannelStateService(n.raft, n.store)
+	}
+	return gateway.NewSignalHandler(gateway.SignalConfig{
+		UserScopes:        ch.UserScopes,
+		Roles:             n.resolveUserRoles,
+		Identity:          n.identityResolver(),
+		DefaultBudget:     compute.FromComputeConfig(n.cfg.Compute),
+		TeamRouter:        n.teamRouterOrNil(),
+		Notices:           n.notices,
+		Leaser:            n.newSessionLeaser(),
+		Sessions:          n.newSessionStore(),
+		Compactor:         n.newSessionCompactor(),
+		Conversation:      n.conversationConfig(),
+		QueueMode:         gateway.ParseQueueMode(n.cfg.Gateway.QueueMode),
+		QueueDebounce:     n.cfg.Gateway.QueueDebounce,
+		RelatednessJudge:  n.newRelatednessJudge(),
+		QueueBurstWindow:  n.cfg.Gateway.QueueBurstWindow,
+		QueueBurstReset:   n.cfg.Gateway.QueueBurstReset,
+		TypingInterval:    n.cfg.Gateway.TypingInterval,
+		InterimTimeout:    n.cfg.Gateway.InterimTimeout,
+		HardTimeout:       n.cfg.Gateway.HardTimeout,
+		Soul:              n.soulProvider,
+		SessionGrants:     n.sessionGrantsView(),
+		CommandAuthorizer: n.commandAuthorizerOrNil(),
+		ChannelState:      channelState,
+		Logger:            n.log.With("channel", "signal"),
 	}, runner)
 }
 

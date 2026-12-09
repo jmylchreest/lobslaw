@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // Envelope is one received Signal message, as far as lobslaw reads it.
@@ -19,6 +20,10 @@ type Envelope struct {
 	SourceDevice int          `json:"sourceDevice"`
 	Timestamp    int64        `json:"timestamp"`
 	DataMessage  *DataMessage `json:"dataMessage"`
+
+	// Received is when this node read the notification from signal-cli,
+	// before it waited in Events.
+	Received time.Time `json:"-"`
 }
 
 // DataMessage is the content of an ordinary message.

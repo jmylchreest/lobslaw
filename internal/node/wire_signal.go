@@ -55,10 +55,10 @@ type signalChannel struct {
 	done chan struct{}
 }
 
-// buildSignalChannel prepares signal-cli's supervision for ch. Nothing
-// subscribes to received messages yet, so the child runs with receiving
-// off and every message waits on Signal's server.
-func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChannel, error) {
+// buildSignalChannel prepares signal-cli's supervision for ch, with
+// serve receiving from each child once it is healthy. Until then, and
+// whenever no child runs, messages wait on Signal's server.
+func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig, serve func(context.Context, *signalcli.Client) error) (*signalChannel, error) {
 	probe := sandbox.Probe()
 	n.signalRequiresLandlock = true
 	if err := n.applySandboxRequire(probe); err != nil {
@@ -111,6 +111,7 @@ func (n *Node) buildSignalChannel(ch config.GatewayChannelConfig) (*signalChanne
 		Forbidden:         forbidden,
 		Preflight:         n.signalPreflight,
 		Spawn:             spawn,
+		Serve:             serve,
 		MaxRestartBackoff: ch.RestartMaxBackoff,
 		Log:               n.log.With("channel", "signal"),
 	})

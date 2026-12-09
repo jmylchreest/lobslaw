@@ -300,3 +300,16 @@ func TestCallHonoursItsContextWhileStdinIsBlocked(t *testing.T) {
 		}
 	})
 }
+
+// A received envelope carries when it was read from signal-cli, so a
+// consumer can count the time it then spent waiting in Events.
+func TestReceivedEnvelopesCarryWhenTheyWereRead(t *testing.T) {
+	t.Parallel()
+	c, f := newDaemonClient(t, nil)
+	before := time.Now()
+	f.write(receiveFrame(testAccount, textEnvelope("hello")))
+	env := <-c.Events()
+	if env.Received.Before(before) || env.Received.After(time.Now()) {
+		t.Fatalf("Received = %v, want the time it was read", env.Received)
+	}
+}
