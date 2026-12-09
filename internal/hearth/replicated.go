@@ -93,6 +93,7 @@ func (s *Service) loadReplicated(ctx context.Context) error {
 		if err := json.Unmarshal(record.Data, w); err != nil {
 			return err
 		}
+		numberJobs(w)
 		s.state[owner], s.revision[owner] = w, record.Revision
 	}
 	return nil

@@ -236,6 +236,12 @@ func TestJobAndDeliveryDecodePreReplyRecord(t *testing.T) {
 	if err := json.Unmarshal(store.records[testOwner].Data, &after); err != nil {
 		t.Fatal(err)
 	}
+	// The only addition on save is the backfilled job number.
+	if job, ok := after.Jobs["job-1"].(map[string]any); !ok || job["number"] != float64(1) {
+		t.Fatalf("job number not backfilled: %v", after.Jobs["job-1"])
+	} else {
+		delete(job, "number")
+	}
 	if !reflect.DeepEqual(after, before) {
 		t.Fatalf("jobs or deliveries changed on save:\n%s", store.records[testOwner].Data)
 	}

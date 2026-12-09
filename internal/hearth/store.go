@@ -40,6 +40,7 @@ type Job struct {
 	Origin   string     `json:"origin,omitempty"`
 	Delivery string     `json:"delivery,omitempty"`
 	Replies  []JobReply `json:"replies,omitempty"` // newest last, at most jobReplyLimit
+	Number   int        `json:"number,omitempty"`  // per-owner, issued once, never reused
 }
 
 type Outcome struct{ State, Task, Text, Error string }
@@ -176,6 +177,7 @@ type workspace struct {
 	Blobs       map[string][]byte         `json:"blobs,omitempty"`
 	Prefs       Preferences               `json:"prefs"`
 	Sample      string                    `json:"sample"`
+	JobNumber   int                       `json:"jobNumber,omitempty"` // highest job number issued
 }
 
 func newWorkspace() *workspace {
@@ -276,7 +278,13 @@ func openLocal(dir string, opts Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s, json.Unmarshal(p, &s.state)
+	if err := json.Unmarshal(p, &s.state); err != nil {
+		return nil, err
+	}
+	for _, w := range s.state {
+		numberJobs(w)
+	}
+	return s, nil
 }
 
 var errNoChange = errors.New("workspace unchanged")

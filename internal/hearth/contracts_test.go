@@ -152,6 +152,7 @@ func TestContractsFixture(t *testing.T) {
 		"jobReplyRequest":       func(t *testing.T, raw json.RawMessage) { checkJobReplyRequest(t, sections["jobWithReplies"], raw) },
 		"jobWithReplies":        checkJobWithReplies,
 		"deliveryWithTask":      checkDeliveryWithTask,
+		"jobWithNumber":         checkJobWithNumber,
 		"scheduleOnce":          schedule,
 		"scheduleOnceCompleted": schedule,
 		"scheduleCustom":        schedule,
@@ -238,4 +239,20 @@ func checkDeliveryWithTask(t *testing.T, raw json.RawMessage) {
 	got := getSnapshot(t, s, testOwner).Deliveries[0]
 	got.Date = want.Date
 	sameJSON(t, got, raw)
+}
+
+// checkJobWithNumber queues a first job, then the section's job, which must be issued number 2.
+func checkJobWithNumber(t *testing.T, raw json.RawMessage) {
+	j := strictRoundTrip[Job](t, raw)
+	j.Number = 0
+	s := chatJobService(t, Options{})
+	if err := s.edit(testOwner, func(w *workspace) error {
+		if err := queue(w, Job{ID: "job-first", Created: j.Created.Add(-time.Hour), State: "queued"}); err != nil {
+			return err
+		}
+		return queue(w, j)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sameJSON(t, getSnapshot(t, s, testOwner).Jobs[0], raw)
 }
