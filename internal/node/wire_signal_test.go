@@ -1,13 +1,18 @@
 package node
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/sandbox"
 	"github.com/jmylchreest/lobslaw/internal/signalcli"
@@ -247,4 +252,106 @@ func (signalTestRunner) Run(context.Context, turn.Request) (*turn.Response, erro
 
 func (signalTestRunner) Resume(context.Context, turn.Request, []turn.Message) (*turn.Response, error) {
 	return &turn.Response{}, nil
+}
+
+// #578: an unpaired sender gets nothing. Signal does not take the
+// gateway-wide unknown_user_scope, however permissive it is: only a
+// sender listed in the channel's user_scopes runs a turn.
+func TestSignalIgnoresTheGatewaysUnknownUserScope(t *testing.T) {
+	t.Parallel()
+	const (
+		account = "+447700900123"
+		known   = "6d3c1a2b-0f4e-4c5d-9a8b-7c6d5e4f3a2b"
+		unknown = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+	)
+	n := &Node{log: slog.New(slog.DiscardHandler)}
+	n.cfg.Gateway.UnknownUserScope = "public"
+	runner := &countingSignalRunner{}
+	h, err := n.buildSignalHandler(config.GatewayChannelConfig{
+		Type: "signal", UserScopes: map[string]string{known: "owner"},
+	}, runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stdinR, stdinW := io.Pipe()
+	stdoutR, stdoutW := io.Pipe()
+	var (
+		mu      sync.Mutex
+		methods []string
+	)
+	go func() {
+		defer func() { _ = stdoutW.Close() }()
+		sc := bufio.NewScanner(stdinR)
+		for sc.Scan() {
+			var req struct {
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+			}
+			_ = json.Unmarshal(sc.Bytes(), &req)
+			mu.Lock()
+			methods = append(methods, req.Method)
+			mu.Unlock()
+			result := `{"results":[{"type":"SUCCESS"}]}`
+			if req.Method == "subscribeReceive" {
+				result = `0`
+			}
+			_, _ = io.WriteString(stdoutW, `{"jsonrpc":"2.0","id":`+string(req.ID)+`,"result":`+result+"}\n")
+			if req.Method == "subscribeReceive" {
+				for _, sender := range []string{unknown, known} {
+					_, _ = io.WriteString(stdoutW, `{"jsonrpc":"2.0","method":"receive","params":{"subscription":0,"result":{"account":"`+account+
+						`","envelope":{"sourceUuid":"`+sender+`","timestamp":1765200000000,"dataMessage":{"timestamp":1765200000000,"message":"hi"}}}}}`+"\n")
+				}
+			}
+		}
+	}()
+	c := signalcli.NewClient(stdoutR, stdinW, account, n.log)
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- h.Serve(ctx, c) }()
+	defer func() {
+		cancel()
+		<-served
+		c.Abandon()
+		_ = stdinW.Close()
+		<-c.Done()
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for runner.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := runner.senders(); !slices.Equal(got, []string{known}) {
+		t.Fatalf("turns ran for %q; only the listed sender should get one", got)
+	}
+}
+
+// countingSignalRunner records whose turns ran.
+type countingSignalRunner struct {
+	mu   sync.Mutex
+	from []string
+}
+
+func (r *countingSignalRunner) Run(_ context.Context, req turn.Request) (*turn.Response, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.from = append(r.from, req.ChannelID)
+	return &turn.Response{Reply: "ok"}, nil
+}
+
+func (r *countingSignalRunner) Resume(context.Context, turn.Request, []turn.Message) (*turn.Response, error) {
+	return &turn.Response{}, nil
+}
+
+func (r *countingSignalRunner) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.from)
+}
+
+func (r *countingSignalRunner) senders() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.from)
 }

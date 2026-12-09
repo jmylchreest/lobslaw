@@ -294,19 +294,6 @@ func TestSignalUnmappedSenderIsDroppedBeforeIdentity(t *testing.T) {
 	}
 }
 
-func TestSignalUnknownUserScopeLetsAnUnmappedSenderIn(t *testing.T) {
-	t.Parallel()
-	runner := &scriptedRunner{replies: []string{"hello stranger"}}
-	h := newTestSignalHandler(t, SignalConfig{UnknownUserScope: "public"}, runner)
-	f := serveSignal(t, h)
-
-	f.deliver(signalText(signalOtherACI, 1765200000000, "hi"))
-	signalEventually(t, func() bool { return slices.Contains(f.sent(), "hello stranger") })
-	if s := runner.runs()[0].Claims.Scope; s != "public" {
-		t.Fatalf("scope %q, want the unknown-user scope", s)
-	}
-}
-
 // Decision D4: direct messages only.
 func TestSignalGroupMessagesAreIgnored(t *testing.T) {
 	t.Parallel()

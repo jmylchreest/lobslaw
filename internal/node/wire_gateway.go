@@ -486,7 +486,6 @@ func (n *Node) buildSignalHandler(ch config.GatewayChannelConfig, runner turn.Ru
 	}
 	return gateway.NewSignalHandler(gateway.SignalConfig{
 		UserScopes:        ch.UserScopes,
-		UnknownUserScope:  n.cfg.Gateway.UnknownUserScope,
 		Roles:             n.resolveUserRoles,
 		Identity:          n.identityResolver(),
 		DefaultBudget:     compute.FromComputeConfig(n.cfg.Compute),

@@ -594,11 +594,13 @@ optional model verdict.
 
 For `gateway.unknown_user_scope`, `denied`, `deny`, `none` and `reject` are reserved
 rejection words (case-insensitive, with surrounding whitespace ignored). They reject
-unmapped Telegram, Slack and Signal users and require authentication for REST requests, even when
+unmapped Telegram and Slack users and require authentication for REST requests, even when
 `require_auth = false`. Startup logs state that unknown users are rejected.
 Other scope names grant access subject to policy, including wildcard rules; a
 scope name alone does not restrict tools. Empty or whitespace-only channel mappings
-reject the sender without falling through to the default scope.
+reject the sender without falling through to the default scope. Signal does not
+use `unknown_user_scope` at all: only senders listed in its channel's
+`user_scopes` reach the bot.
 
 ```toml
 [gateway]
@@ -714,11 +716,13 @@ signal_data_dir = "/var/lib/lobslaw/signal"
 restart_max_backoff = "5m"
 
 # Who may talk to the bot, by the sender's ACI: the account UUID Signal
-# keeps when a number changes. Phone numbers are refused at boot. A
-# message from a sender with no entry is dropped, and logged with its
-# ACI, unless [gateway] unknown_user_scope is set. Only direct messages
-# are answered; group messages are ignored. A [[user.channels]] binding
-# of type "signal" takes the same ACI as its address.
+# keeps when a number changes. Phone numbers are refused at boot, and so
+# are two keys for one ACI. This is the only way in: [gateway]
+# unknown_user_scope does not apply to Signal, and a [[user.channels]]
+# binding of type "signal" (its address is the same ACI) says who a
+# sender is, not whether they may talk to the bot. A sender with no
+# entry gets no reply and no read receipt, and is logged at debug with
+# its ACI. Only direct messages are answered; group messages are ignored.
 [gateway.channels.user_scopes]
 "6d3c1a2b-0f4e-4c5d-9a8b-7c6d5e4f3a2b" = "owner"
 ```

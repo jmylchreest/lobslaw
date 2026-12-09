@@ -62,10 +62,10 @@ const signalTruncated = "\n\n[reply truncated]"
 type SignalConfig struct {
 	// UserScopes maps a sender's ACI to a lobslaw scope. The phone number
 	// is not an identity: numbers change and can be hidden, the ACI does
-	// not. Unmapped senders fall through to UnknownUserScope, and an
-	// empty one drops them.
-	UserScopes       map[string]string
-	UnknownUserScope string
+	// not. It is the only way in: a sender with no entry, or an empty
+	// one, is dropped, and the gateway's unknown_user_scope does not
+	// apply, so nobody unlisted reaches the bot until pairing does.
+	UserScopes map[string]string
 
 	Roles    func(userID string) []string
 	Identity *identity.Resolver
@@ -154,9 +154,6 @@ func NewSignalHandler(cfg SignalConfig, runner turn.Runner) (*SignalHandler, err
 	logger := cfg.Logger
 	if logger == nil {
 		logger = slog.Default()
-	}
-	if rejectsUnknownUsers(cfg.UnknownUserScope) {
-		logger.Info("signal: unknown users are rejected")
 	}
 	if cfg.ChannelState == nil {
 		logger.Warn("signal: no channel state store; a message redelivered after a restart may be answered twice")
@@ -265,7 +262,7 @@ func (h *SignalHandler) accept(ctx context.Context, env signalcli.Envelope) (sig
 	// unmapped sender must be refused here or not at all.
 	scope, ok := h.resolveScope(env.SourceUUID)
 	if !ok {
-		h.log.Warn("signal: no scope authorised for sender; dropping", "sender", env.SourceUUID)
+		h.log.Debug("signal: sender not in user_scopes; dropping", "sender", env.SourceUUID)
 		return signalMessage{}, false
 	}
 	first, err := h.firstDelivery(ctx, env.SourceUUID, env.Timestamp)
@@ -287,8 +284,8 @@ func (h *SignalHandler) accept(ctx context.Context, env signalcli.Envelope) (sig
 }
 
 func (h *SignalHandler) resolveScope(aci string) (string, bool) {
-	scope, mapped := h.cfg.UserScopes[aci]
-	return channelUserScope(scope, mapped, h.cfg.UnknownUserScope)
+	scope := strings.TrimSpace(h.cfg.UserScopes[aci])
+	return scope, scope != ""
 }
 
 // signalUserIdentity is the channel's own name for a sender with no
