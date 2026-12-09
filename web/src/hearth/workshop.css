@@ -315,6 +315,12 @@
 
 .hb-create-job > h1,.hb-schedules > h1,.hb-delivery-settings > h1 { margin-block-start: 29px; }
 .hb-create-job .hb-form-layout { margin-top: 25px; }
+.hb-blueprints { margin-top: 24px; }
+.hb-blueprints > p { margin-block: 6px 12px; color: var(--hb-muted); }
+.hb-blueprints ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); gap: 10px; padding: 0; margin: 0; list-style: none; }
+.hb-blueprints li { border: 1px solid var(--hb-rule); border-radius: 12px; padding: 12px; }
+.hb-blueprints li p { margin-top: 7px; color: var(--hb-muted); }
+.hb-blueprints button[aria-pressed="true"] { background: var(--hb-moss-light); border-color: var(--hb-moss); }
 .hb-job-form { display: grid; align-content: start; gap: 16px; min-width: 0; }
 .hb-job-form .hb-field { display: grid; gap: 6px; }
 .hb-job-form small,.hb-form-options { color: var(--hb-muted); font-size: var(--hb-text-small); }

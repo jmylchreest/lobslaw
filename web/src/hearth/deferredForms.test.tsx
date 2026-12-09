@@ -257,6 +257,7 @@ const previews = [
     label: "Preview first run",
     path: "preview-schedule",
     result: { next: "2026-12-06T06:30:00Z" },
+    previewValue: { next: "2026-12-06T06:30:00Z", draft: JSON.stringify(cases[0].payload) },
     valueIndex: 8,
     errorIndex: 9,
   },
@@ -265,12 +266,13 @@ const previews = [
     label: "Test read-only check",
     path: "test-monitor",
     result: { value: "healthy" },
+    previewValue: expect.stringMatching(/^Read-only check succeeded: healthy/),
     valueIndex: 3,
     errorIndex: 2,
   },
 ];
 
-for (const { Component, label, path, result, valueIndex, errorIndex } of previews) {
+for (const { Component, label, path, result, previewValue, valueIndex, errorIndex } of previews) {
   describe(label, () => {
     it("uses its own action, blocks duplicate clicks and keeps the submit locked", async () => {
       const post = vi.spyOn(hearthApi, "post").mockResolvedValue(result);
@@ -285,9 +287,7 @@ for (const { Component, label, path, result, valueIndex, errorIndex } of preview
       expect(post).toHaveBeenCalledOnce();
       expect(post.mock.calls[0][0]).toBe(path);
       expect(post.mock.calls[0][1]).toEqual(cases[Component === GiveJob ? 0 : 1].payload);
-      expect(harness.setters[valueIndex]).toHaveBeenCalledWith(
-        expect.stringMatching(/^(First run:|Read-only check succeeded: healthy)/),
-      );
+      expect(harness.setters[valueIndex]).toHaveBeenCalledWith(previewValue);
       expect(harness.mutate).not.toHaveBeenCalled();
       expect(harness.navigate).not.toHaveBeenCalled();
     });

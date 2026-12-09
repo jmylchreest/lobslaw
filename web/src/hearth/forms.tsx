@@ -10,6 +10,43 @@ import { date, hearthApi, type JobInput, type Prefs, type Routine } from "./mode
 import { Icon } from "./Icon";
 import { GitHubPanel } from "./GitHubPanel";
 
+const scheduleBlueprints = [
+  {
+    title: "Morning brief",
+    description: "See today's priorities, deadlines and blockers at a glance.",
+    outcome: "Prepare a short morning brief: today's commitments and deadlines, up to three priorities, and anything that needs my attention.",
+    cadence: "weekdays",
+    time: "08:00",
+  },
+  {
+    title: "Weekly review",
+    description: "Review last week's progress and decide what to carry forward.",
+    outcome: "Summarize last week's completed work, unresolved items and blockers. Suggest up to three priorities for the coming week.",
+    cadence: "weekly",
+    time: "09:00",
+  },
+  {
+    title: "Evening wind-down",
+    description: "Close out the day and pick a first step for tomorrow.",
+    outcome: "Summarize what was completed today, identify anything to carry forward, and suggest one useful first step for tomorrow.",
+    cadence: "daily",
+    time: "18:00",
+  },
+];
+
+function formatFirstRun(next: string, zone: string) {
+  const instant = new Date(next);
+  const options: Intl.DateTimeFormatOptions = {
+    weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone,
+  };
+  try {
+    return `First run: ${instant.toLocaleString([], options)} (${zone})`;
+  } catch {
+    // The server can know a newer IANA zone than the browser.
+    return `First run: ${instant.toLocaleString([], { ...options, timeZone: "UTC" })} (UTC)`;
+  }
+}
+
 export function GiveJob() {
   const { state, bots, team, mutate, setMessage } = useDesk();
   const nav = useNavigate();
@@ -33,10 +70,11 @@ export function GiveJob() {
   const [cadence, setCadence] = useState("daily");
   const [time, setTime] = useState("06:30");
   const [zone, setZone] = useState(state.prefs.timezone);
-  const [extra, setExtra] = useState("");
+  const [firstRun, setFirstRun] = useState<{ draft: string; next: string }>();
   const [error, setError] = useState("");
   const [showInputs, setShowInputs] = useState(false);
   const [filename, setFilename] = useState("");
+  const [blueprint, setBlueprint] = useState("");
   const choice = bot || bots.find((b) => b.enabled && b.is_coordinator)?.id || bots.find((b) => b.enabled)?.id || "";
   const payload: JobInput = {
     title: title.trim() || outcome.trim().split(/\n/)[0].slice(0, 76),
@@ -46,11 +84,21 @@ export function GiveJob() {
     context: context || state.notes?.[choice] || "",
     formats: files,
   };
+  const schedule = { ...payload, cadence, time, timezone: zone };
+  const draft = JSON.stringify(schedule);
+  const previewNext = firstRun?.draft === draft ? firstRun.next : "";
+  const hasUpcomingPreview = () => Date.parse(previewNext) > Date.now();
+  const previewRequired = !!blueprint && !hasUpcomingPreview();
+  const previewText = hasUpcomingPreview() ? formatFirstRun(previewNext, cadence === "quick" ? "UTC" : zone) : "";
   const running = useRef(false);
   const { pending: previewing, run: runPreview } = useAsyncAction();
   const [, save, saving] = useActionState(async () => {
     try {
-      await mutate("schedules", { ...payload, cadence, time, timezone: zone });
+      if (blueprint && !hasUpcomingPreview()) {
+        setError("Preview the first run again before creating this schedule.");
+        return;
+      }
+      await mutate("schedules", schedule);
       setMessage("Recurring schedule saved.");
       nav("/schedules");
     } catch (error) {
@@ -71,24 +119,33 @@ export function GiveJob() {
   }
 
   function preview() {
-    if (running.current) return;
+    if (running.current || !choice) return;
     running.current = true;
     setError("");
+    setFirstRun(undefined);
     runPreview(async () => {
       try {
-        const schedule = await hearthApi.post<Routine>("preview-schedule", {
-          ...payload,
-          cadence,
-          time,
-          timezone: zone,
-        });
-        setExtra(`First run: ${date(schedule.next)}`);
+        const result = await hearthApi.post<Routine>("preview-schedule", schedule);
+        setFirstRun({ draft, next: result.next });
       } catch (error) {
         setError((error as Error).message);
       } finally {
         running.current = false;
       }
     });
+  }
+  function loadBlueprint(template: (typeof scheduleBlueprints)[number]) {
+    setBlueprint(template.title);
+    setTitle(template.title);
+    setOutcome([
+      template.outcome,
+      "Use the supplied context, available workshop activity, and any read-only sources specified for this job. Say what information is missing instead of guessing. Report in the Inbox only; do not change external records or contact anyone.",
+    ].join("\n\n"));
+    setCadence(template.cadence);
+    setTime(template.time);
+    setFiles([]);
+    setFirstRun(undefined);
+    setError("");
   }
   const addFile = async (f?: File) => {
     if (!f) return;
@@ -120,6 +177,28 @@ export function GiveJob() {
           Drafted from <Link to={`/jobs/${encodeURIComponent(source.id)}`}>{source.title}</Link>. Edit the reusable
           steps and timing before saving.
         </p>
+      )}
+      {!source && !query.get("outcome") && (
+        <section className="hb-blueprints" aria-labelledby="hb-blueprints-heading">
+          <h2 id="hb-blueprints-heading">Automation blueprints</h2>
+          <p>Choose a starting point for the job and timing, then edit the draft and preview its first run.</p>
+          <ul>
+            {scheduleBlueprints.map((template) => (
+              <li key={template.title}>
+                <button
+                  type="button"
+                  className="hb-btn"
+                  aria-pressed={blueprint === template.title}
+                  disabled={busy}
+                  onClick={() => loadBlueprint(template)}
+                >
+                  {template.title}
+                </button>
+                <p>{template.description}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       <div className="hb-form-layout">
         <form className="hb-job-form" action={save} onSubmit={beginSave}>
@@ -189,10 +268,7 @@ export function GiveJob() {
                 Repeat
                 <select
                   value={cadence}
-                  onChange={(e) => {
-                    setCadence(e.target.value);
-                    setExtra("");
-                  }}
+                  onChange={(e) => setCadence(e.target.value)}
                 >
                   <option value="daily">Daily</option>
                   <option value="weekdays">Every weekday</option>
@@ -207,20 +283,14 @@ export function GiveJob() {
                     <input
                       type="time"
                       value={time}
-                      onChange={(e) => {
-                        setTime(e.target.value);
-                        setExtra("");
-                      }}
+                      onChange={(e) => setTime(e.target.value)}
                     />
                   </label>
                   <label>
                     Timezone
                     <input
                       value={zone}
-                      onChange={(e) => {
-                        setZone(e.target.value);
-                        setExtra("");
-                      }}
+                      onChange={(e) => setZone(e.target.value)}
                     />
                   </label>
                 </div>
@@ -250,7 +320,8 @@ export function GiveJob() {
             </label>
             <input id="hb-title" maxLength={180} value={title} onChange={(e) => setTitle(e.target.value)} />
           </details>
-          {extra && <p role="status">{extra}</p>}
+          {previewText && <p role="status">{previewText}</p>}
+          {previewRequired && <p>Preview the first run of this draft to enable creation.</p>}
           {error && (
             <div role="alert" className="hb-notice">
               {error}
@@ -260,7 +331,7 @@ export function GiveJob() {
             <SubmitButton
               className="hb-btn primary"
               busy={saving}
-              disabled={previewing || !choice}
+              disabled={previewing || !choice || previewRequired}
               pendingLabel="Saving…"
             >
               Create recurring schedule
@@ -268,7 +339,7 @@ export function GiveJob() {
             <Link className="hb-text-btn" to="/schedules">
               Cancel
             </Link>
-            <button className="hb-btn " type="button" onClick={preview} disabled={busy} aria-busy={previewing}>
+            <button className="hb-btn " type="button" onClick={preview} disabled={busy || !choice} aria-busy={previewing}>
               Preview first run
             </button>
           </div>
@@ -278,6 +349,7 @@ export function GiveJob() {
               <div className="hb-actions">
                 <Button
                   onClick={() => {
+                    setBlueprint("");
                     setTitle("Morning workshop brief");
                     setOutcome("Summarise the sample support queue and give me the next steps.");
                   }}
@@ -286,6 +358,7 @@ export function GiveJob() {
                 </Button>
                 <Button
                   onClick={() => {
+                    setBlueprint("");
                     setTitle("Check the orchard notebook");
                     setOutcome("Check the notebook for changed dates. [sample approval]");
                     setBot("fern");
@@ -302,10 +375,9 @@ export function GiveJob() {
           <dl>
             <dt>First run</dt>
             <dd>
-              {extra ||
-                (cadence === "once"
-                  ? "As soon as the hob is ready."
-                  : "See the first run before you create the schedule.")}
+              {cadence === "once"
+                ? "As soon as the hob is ready."
+                : "Preview uses the timezone you choose."}
             </dd>
             <dt>Permission to act</dt>
             <dd>Hobs ask before accessing a restricted source or taking an action that needs approval.</dd>

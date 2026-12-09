@@ -457,6 +457,57 @@ try {
   await link("Last job").click();
   await link("Read delivery →").waitFor();
 
+  await page.goto(origin + "/schedules/new");
+  const createSchedule = button("Create recurring schedule");
+  const scheduleWrites = [];
+  const trackScheduleWrites = (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/v1/hearth/schedules") {
+      scheduleWrites.push(request.postDataJSON());
+    }
+  };
+  page.on("request", trackScheduleWrites);
+  await page.getByRole("heading", { name: "Automation blueprints" }).waitFor();
+  for (const [name, cadence, time] of [
+    ["Weekly review", "weekly", "09:00"],
+    ["Evening wind-down", "daily", "18:00"],
+    ["Morning brief", "weekdays", "08:00"],
+  ]) {
+    const blueprint = button(name);
+    await blueprint.click();
+    assert.equal(await blueprint.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.getByLabel("Repeat").inputValue(), cadence);
+    assert.equal(await page.getByLabel("At", { exact: true }).inputValue(), time);
+    assert.equal(await page.getByLabel("Deliver as").inputValue(), "");
+    assert.equal(await createSchedule.isDisabled(), true, "a draft should require a preview");
+  }
+  await page.getByLabel("Timezone").fill("Asia/Tokyo");
+  for (const prompt of ["Summarize today's production queue.", "Summarize today's support queue."]) {
+    await page.getByLabel("The job").fill(prompt);
+    assert.equal(await createSchedule.isDisabled(), true, "editing the job should invalidate its preview");
+    assert.equal(await page.getByText(/^First run: /).count(), 0, "the form showed a stale preview");
+    const preview = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/v1/hearth/preview-schedule");
+    await button("Preview first run").click();
+    const previewResponse = await preview;
+    assert.ok(previewResponse.ok());
+    assert.equal(previewResponse.request().postDataJSON().outcome, prompt);
+    await page.getByText(/^First run: .+\(Asia\/Tokyo\)$/).waitFor();
+    assert.equal(await createSchedule.isEnabled(), true);
+  }
+  assert.equal(scheduleWrites.length, 0, "choosing or previewing a blueprint created a schedule");
+  await createSchedule.click();
+  const morning = page.getByRole("region", { name: "Recurring jobs" }).locator(".hb-table-row").filter({ hasText: "Morning brief" });
+  await morning.getByText("Weekdays · 08:00", { exact: true }).waitFor();
+  assert.equal(scheduleWrites.length, 1);
+  assert.equal(scheduleWrites[0].outcome, "Summarize today's support queue.");
+  assert.equal(scheduleWrites[0].timezone, "Asia/Tokyo");
+  assert.deepEqual(scheduleWrites[0].formats, []);
+  page.off("request", trackScheduleWrites);
+  await page.reload();
+  await morning.getByText("Morning brief", { exact: true }).waitFor();
+  await morning.getByRole("button", { name: "Run now" }).click();
+  await morning.getByRole("link", { name: "Last job" }).click();
+  await link("Read delivery →").waitFor();
+
   await page.setViewportSize({width:390,height:844});
   await page.goto(origin + "/settings/delivery");
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();

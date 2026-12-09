@@ -15,6 +15,31 @@ Cron-style task scheduling, raft-replicated, agent-runnable.
 
 The scheduler runs both. Scheduled tasks recur until cancelled; commitments run once.
 
+## Automation blueprints in Hearth
+
+In the Hearth console, open **Schedules → New schedule** and choose a starting point:
+
+| Blueprint | Default schedule | Inbox report |
+|---|---|---|
+| Morning brief | Weekdays at 08:00 | Today's deadlines, priorities and blockers |
+| Weekly review | Mondays at 09:00 | Last week's progress and priorities to carry forward |
+| Evening wind-down | Daily at 18:00 | What got done, what's left and where to start tomorrow |
+
+The draft uses your workshop timezone. Edit the job, assignee, timing and any
+source material it should use. Select **Preview first run** to check the date
+and time. **Create recurring schedule** is the step that enables the job.
+Results arrive in the Inbox, and you can pause or run the schedule from
+**Schedules**.
+
+```mermaid
+flowchart LR
+    Blueprint["Choose a blueprint"] --> Draft["Edit the draft"]
+    Draft --> Preview["Preview the first run"]
+    Preview --> Approve["Create recurring schedule"]
+    Approve --> Schedule["Save to the Hearth schedule list"]
+    Schedule --> Inbox["Deliver results to the Inbox"]
+```
+
 ## Anatomy
 
 ```protobuf
