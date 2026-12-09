@@ -520,3 +520,89 @@ func (t testLease) Heartbeat(context.Context) error {
 }
 
 func (testLease) Release(context.Context) {}
+
+// Serve starts once the child has answered its first probe, gets that
+// child's client, and receives what signal-cli delivers.
+func TestServeReceivesOnceTheChildIsHealthy(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		sp := &fakeSpawner{next: func() *fakeCLI {
+			return newFakeCLI(func(f *fakeCLI, req fakeRequest) {
+				switch req.Method {
+				case methodSubscribeReceive:
+					f.reply(req, `0`)
+					f.write(receiveFrame(testAccount, textEnvelope("hello")))
+				default:
+					answerVersion(f, req)
+				}
+			})
+		}}
+		s := newTestSupervisor(t, sp, 0)
+		var (
+			mu       sync.Mutex
+			healthy  bool
+			received []string
+		)
+		s.cfg.Serve = func(ctx context.Context, c *Client) error {
+			mu.Lock()
+			healthy = s.Healthy() && s.Client() == c
+			mu.Unlock()
+			if err := c.Subscribe(ctx); err != nil {
+				return err
+			}
+			for env := range c.Events() {
+				mu.Lock()
+				received = append(received, env.DataMessage.Message)
+				mu.Unlock()
+			}
+			return nil
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- s.Run(ctx) }()
+		synctest.Wait()
+		mu.Lock()
+		if !healthy {
+			t.Error("Serve started before the child answered its probe, or with another client")
+		}
+		if !slices.Equal(received, []string{"hello"}) {
+			t.Errorf("received %q", received)
+		}
+		mu.Unlock()
+		cancel()
+		<-done
+		if got := sp.fake(0).methods(); !slices.Contains(got, methodSubscribeReceive) {
+			t.Fatalf("stdin saw %q", got)
+		}
+	})
+}
+
+// A child nothing receives from is no use: when Serve gives up, the
+// child is stopped and a new one started, which Serve gets in turn.
+func TestServeGivingUpRestartsTheChild(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		sp := &fakeSpawner{next: func() *fakeCLI { return newFakeCLI(answerVersion) }}
+		s := newTestSupervisor(t, sp, time.Second)
+		var mu sync.Mutex
+		serves := 0
+		s.cfg.Serve = func(context.Context, *Client) error {
+			mu.Lock()
+			defer mu.Unlock()
+			serves++
+			return errors.New("subscribe refused")
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- s.Run(ctx) }()
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		cancel()
+		<-done
+		mu.Lock()
+		defer mu.Unlock()
+		if n := sp.count(); n < 3 || serves != n {
+			t.Fatalf("%d starts and %d serves; each child should be served once and replaced", n, serves)
+		}
+	})
+}

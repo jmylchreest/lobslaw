@@ -40,6 +40,13 @@ type SupervisorConfig struct {
 
 	Spawn Spawner
 
+	// Serve, when set, receives for each child once it has answered its
+	// first health probe. It returns once c's Events is closed, when the
+	// child has gone, or ctx, Run's, has ended; anything it starts may
+	// outlive the child but not ctx. A child whose Serve returns while
+	// it still runs is stopped and restarted: nothing would be receiving.
+	Serve func(ctx context.Context, c *Client) error
+
 	// Zero values take the package defaults.
 	RestartBackoff    time.Duration
 	MaxRestartBackoff time.Duration
@@ -178,11 +185,16 @@ func (s *Supervisor) runOnce(ctx context.Context) error {
 	s.setClient(c)
 	defer s.setClient(nil)
 
-	reason := s.watch(ctx, c)
+	var serving <-chan error
+	reason := s.watch(ctx, c, &serving)
 	if reason != nil {
 		s.stop(child, c)
 	}
 	<-c.Done()
+	if serving != nil {
+		// Events is closed by now, so Serve is returning.
+		<-serving
+	}
 	c.Abandon()
 	_ = child.Stdin.Close()
 	waitErr := child.Wait()
@@ -197,8 +209,9 @@ func (s *Supervisor) runOnce(ctx context.Context) error {
 
 // watch probes c until it ends by itself (nil) or must be stopped (the
 // reason). The first probe waits out the JVM's start; the child is not
-// healthy until it has answered.
-func (s *Supervisor) watch(ctx context.Context, c *Client) error {
+// healthy until it has answered, and Serve starts once it has, its
+// result channel left in serving.
+func (s *Supervisor) watch(ctx context.Context, c *Client, serving *<-chan error) error {
 	timeout := startupTimeout
 	for {
 		pctx, cancel := context.WithTimeout(ctx, timeout)
@@ -221,6 +234,11 @@ func (s *Supervisor) watch(ctx context.Context, c *Client) error {
 		}
 		s.setHealthy(true)
 		timeout = healthTimeout
+		if s.cfg.Serve != nil && *serving == nil {
+			done := make(chan error, 1)
+			go func() { done <- s.cfg.Serve(ctx, c) }()
+			*serving = done
+		}
 
 		timer := time.NewTimer(s.cfg.HealthInterval)
 		select {
@@ -230,6 +248,19 @@ func (s *Supervisor) watch(ctx context.Context, c *Client) error {
 		case <-ctx.Done():
 			timer.Stop()
 			return ctx.Err()
+		case err := <-*serving:
+			timer.Stop()
+			*serving = nil
+			switch {
+			case c.Err() != nil:
+				// The connection ended, which closed Events.
+				return nil
+			case ctx.Err() != nil:
+				return ctx.Err()
+			case err == nil:
+				err = errors.New("the receiver returned")
+			}
+			return fmt.Errorf("signal-cli: receiving stopped: %w", err)
 		case <-timer.C:
 		}
 	}
