@@ -541,3 +541,38 @@ func TestSignalLeaseNeverFreeAsksForAResend(t *testing.T) {
 	f.deliver(msg)
 	signalEventually(t, func() bool { return slices.Contains(f.sent(), "pong") })
 }
+
+// Signal answers every message on its own, whatever the gateway's queue
+// mode: a message folded into another's turn would be marked read
+// before that turn was admitted, and lost with it if the conversation's
+// lease were refused.
+func TestSignalRunsEachMessageEvenInDebounceMode(t *testing.T) {
+	t.Parallel()
+	hold := make(chan struct{})
+	runner := &scriptedRunner{replies: []string{"one", "two"}, hold: hold}
+	h := newTestSignalHandler(t, SignalConfig{
+		UserScopes:    map[string]string{signalTestACI: "owner"},
+		Leaser:        &refusingThenLeaser{refusals: 1},
+		QueueMode:     QueueDebounce,
+		QueueDebounce: 200 * time.Millisecond,
+	}, runner)
+	h.leaseRetry = 5 * time.Millisecond
+	f := serveSignal(t, h)
+
+	stamps := map[string]int64{"first": 1765200000000, "second": 1765200000001}
+	f.deliver(signalText(signalTestACI, stamps["first"], "first"))
+	f.deliver(signalText(signalTestACI, stamps["second"], "second"))
+	signalEventually(t, func() bool { return len(runner.runs()) == 1 })
+	settle()
+	running := runner.runs()[0].Message
+	if got := f.receipts(); !slices.Equal(got, []int64{stamps[running]}) {
+		t.Fatalf("receipts %v while only %q's turn is running", got, running)
+	}
+	close(hold)
+	signalEventually(t, func() bool { return len(runner.runs()) == 2 && len(f.receipts()) == 2 })
+	got := []string{runner.runs()[0].Message, runner.runs()[1].Message}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"first", "second"}) {
+		t.Fatalf("turns ran %q; each message should run as its own turn", got)
+	}
+}

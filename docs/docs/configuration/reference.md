@@ -723,6 +723,9 @@ restart_max_backoff = "5m"
 # sender is, not whether they may talk to the bot. A sender with no
 # entry gets no reply and no read receipt, and is logged at debug with
 # its ACI. Only direct messages are answered; group messages are ignored.
+# Each message is its own turn: [gateway] queue_mode "debounce" and
+# "smart" apply as "serial" here, since a folded message would be marked
+# read before the turn it joined was taken.
 [gateway.channels.user_scopes]
 "6d3c1a2b-0f4e-4c5d-9a8b-7c6d5e4f3a2b" = "owner"
 ```

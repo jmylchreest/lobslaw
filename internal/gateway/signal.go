@@ -158,6 +158,13 @@ func NewSignalHandler(cfg SignalConfig, runner turn.Runner) (*SignalHandler, err
 	if cfg.ChannelState == nil {
 		logger.Warn("signal: no channel state store; a message redelivered after a restart may be answered twice")
 	}
+	// No folding: a message folded into another's turn is marked read
+	// before that turn is admitted, and would be lost with it if the
+	// conversation's lease were refused.
+	if cfg.QueueMode == QueueDebounce || cfg.QueueMode == QueueSmart {
+		logger.Info("signal: queue_mode applies as serial on this channel; each message is its own turn", "queue_mode", cfg.QueueMode)
+		cfg.QueueMode = QueueSerial
+	}
 	h := &SignalHandler{
 		cfg:        cfg,
 		runner:     runner,
