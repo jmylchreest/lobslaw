@@ -594,7 +594,7 @@ optional model verdict.
 
 For `gateway.unknown_user_scope`, `denied`, `deny`, `none` and `reject` are reserved
 rejection words (case-insensitive, with surrounding whitespace ignored). They reject
-unmapped Telegram and Slack users and require authentication for REST requests, even when
+unmapped Telegram, Slack and Signal users and require authentication for REST requests, even when
 `require_auth = false`. Startup logs state that unknown users are rejected.
 Other scope names grant access subject to policy, including wildcard rules; a
 scope name alone does not restrict tools. Empty or whitespace-only channel mappings
@@ -712,6 +712,15 @@ signal_cli = "/opt/signal-cli/bin/signal-cli"
 signal_data_dir = "/var/lib/lobslaw/signal"
 # Cap on the wait between signal-cli restarts; zero → 5m.
 restart_max_backoff = "5m"
+
+# Who may talk to the bot, by the sender's ACI: the account UUID Signal
+# keeps when a number changes. Phone numbers are refused at boot. A
+# message from a sender with no entry is dropped, and logged with its
+# ACI, unless [gateway] unknown_user_scope is set. Only direct messages
+# are answered; group messages are ignored. A [[user.channels]] binding
+# of type "signal" takes the same ACI as its address.
+[gateway.channels.user_scopes]
+"6d3c1a2b-0f4e-4c5d-9a8b-7c6d5e4f3a2b" = "owner"
 ```
 
 ## `[mcp]`

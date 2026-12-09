@@ -1,7 +1,9 @@
 package node
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +13,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/signalcli"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
 	"github.com/jmylchreest/lobslaw/internal/tools"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 
 	"github.com/jmylchreest/lobslaw/pkg/config"
@@ -216,4 +219,32 @@ func outsideShellGrants(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return resolved
+}
+
+// Senders are keyed by ACI (decision D3), so a number in user_scopes
+// stops boot rather than locking its person out without a word.
+func TestSignalHandlerRefusesANumberInUserScopes(t *testing.T) {
+	t.Parallel()
+	n := &Node{log: slog.New(slog.DiscardHandler)}
+	var runner signalTestRunner
+	if _, err := n.buildSignalHandler(config.GatewayChannelConfig{
+		Type: "signal", UserScopes: map[string]string{"+447700900999": "owner"},
+	}, runner); err == nil {
+		t.Fatal("a phone number was accepted as a user_scopes key")
+	}
+	if _, err := n.buildSignalHandler(config.GatewayChannelConfig{
+		Type: "signal", UserScopes: map[string]string{"6d3c1a2b-0f4e-4c5d-9a8b-7c6d5e4f3a2b": "owner"},
+	}, runner); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type signalTestRunner struct{}
+
+func (signalTestRunner) Run(context.Context, turn.Request) (*turn.Response, error) {
+	return &turn.Response{}, nil
+}
+
+func (signalTestRunner) Resume(context.Context, turn.Request, []turn.Message) (*turn.Response, error) {
+	return &turn.Response{}, nil
 }
