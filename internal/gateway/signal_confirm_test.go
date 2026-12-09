@@ -404,6 +404,25 @@ func TestSignalAnswerToACancelledConfirmationAnswersNothing(t *testing.T) {
 	}
 }
 
+// The message that asks again repeats the answers, so a reply quoting it
+// answers the same confirmation.
+func TestSignalReplyQuotingTheReaskAnswers(t *testing.T) {
+	t.Parallel()
+	hh := newSignalConfirmHarness(t, SignalConfig{})
+	id := hh.ask(t, signalTestACI, 1765200000000, "save it")
+	hh.answer(t, signalTestACI, 1765200000001, "9")
+	hh.answer(t, signalTestACI, 1765200000002, "8")
+	first := hh.f.sentStamp("Nothing has been approved. Please reply")
+	got := hh.answerRaw(t, signalQuote(signalTestACI, 1765200000003, "1", first))
+	if strings.HasPrefix(got, "Nothing has been approved.") {
+		t.Fatalf("a reply quoting the re-ask got %q", got)
+	}
+	signalEventually(t, func() bool { return hh.runner.resumes() == 1 })
+	if d, s := hh.decision(t, id); d != PromptApproved || s != PromptScopeOnce {
+		t.Fatalf("prompt %v/%v", d, s)
+	}
+}
+
 // A new confirmation replaces one still waiting: only one can be
 // answered at a time.
 func TestSignalNewConfirmationReplacesTheOld(t *testing.T) {

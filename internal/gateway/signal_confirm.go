@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -39,9 +40,9 @@ import (
 type signalPending struct {
 	ID      string               `json:"id"`
 	Options []ConfirmationOption `json:"options"`
-	// Stamp is the confirmation message's Signal timestamp, which a
-	// reply quoting it carries.
-	Stamp int64 `json:"stamp"`
+	// Stamps are the Signal timestamps of the confirmation and of each
+	// message that asked it again, which a reply quoting one carries.
+	Stamps []int64 `json:"stamps"`
 	// Shown is when its send returned, in Unix nanoseconds, on the clock
 	// that stamps a message's arrival. A message that arrived by then was
 	// not written as an answer to it.
@@ -95,7 +96,7 @@ func (h *SignalHandler) raiseConfirmation(ctx context.Context, req turn.Request,
 		_ = h.cfg.Prompts.Resolve(p.ID, PromptDenied, PromptScopeOnce)
 		return
 	}
-	if err := h.replacePending(ctx, sender, signalPending{ID: p.ID, Options: options, Stamp: stamp, Shown: time.Now().UnixNano()}); err != nil {
+	if err := h.replacePending(ctx, sender, signalPending{ID: p.ID, Options: options, Stamps: []int64{stamp}, Shown: time.Now().UnixNano()}); err != nil {
 		// A prompt no reply can be bound to could only time out; close it
 		// now and say so, rather than leave a question nobody can answer.
 		h.log.Error("signal: could not record the prompt; denying it", "prompt_id", p.ID, "err", err)
@@ -148,18 +149,47 @@ func (h *SignalHandler) settlePending(ctx context.Context, lease *Lease, msg sig
 		h.reply(held, msg.sender, "Your earlier confirmation was cancelled because you sent a new message, so nothing was approved.")
 		return false
 	}
-	reask := signalPromptText(Confirmation{ID: p.ID, Reason: p.Reason, Options: pending.Options})
-	if msg.quoted != 0 && msg.quoted != pending.Stamp {
-		h.reply(held, msg.sender, fmt.Sprintf("Nothing has been approved. That replies to a different message; to answer this confirmation, reply with one of the numbers 1 to %d, or yes, or no.\n\n", len(pending.Options))+reask)
+	if msg.quoted != 0 && !slices.Contains(pending.Stamps, msg.quoted) {
+		h.reask(held, msg.sender, p, pending, "That replies to a different message; to answer this confirmation, reply with one of the numbers 1 to %d, or yes, or no.")
 		return true
 	}
 	verb, ok := signalAnswer(msg.text, pending.Options)
 	if !ok {
-		h.reply(held, msg.sender, fmt.Sprintf("Nothing has been approved. Please reply with one of the numbers 1 to %d, or yes, or no.\n\n", len(pending.Options))+reask)
+		h.reask(held, msg.sender, p, pending, "Please reply with one of the numbers 1 to %d, or yes, or no.")
 		return true
 	}
 	h.resolveAnswer(ctx, lease, msg, p, verb)
 	return true
+}
+
+// signalStampsKept bounds the timestamps kept for one confirmation: the
+// confirmation's own and those of the latest messages asking it again.
+const signalStampsKept = 16
+
+// reask asks sender again about p, saying why with how, which takes the
+// number of answers. A reply quoting the message it sends answers p too.
+func (h *SignalHandler) reask(ctx context.Context, sender string, p *Prompt, pending signalPending, how string) {
+	stamp, err := h.sendStamped(ctx, sender, "Nothing has been approved. "+fmt.Sprintf(how, len(pending.Options))+"\n\n"+
+		signalPromptText(Confirmation{ID: p.ID, Reason: p.Reason, Options: pending.Options}))
+	if err != nil {
+		h.log.Error("signal: reply not delivered", "recipient", sender, "err", err)
+		return
+	}
+	h.promptsMu.Lock()
+	defer h.promptsMu.Unlock()
+	e, _, err := h.loadPending(ctx, sender)
+	if err == nil && e.ID == p.ID {
+		e.Stamps = append(e.Stamps, stamp)
+		if over := len(e.Stamps) - signalStampsKept; over > 0 {
+			e.Stamps = append(e.Stamps[:1], e.Stamps[1+over:]...)
+		}
+		err = h.storePending(ctx, sender, e)
+	}
+	if err != nil {
+		// A reply quoting it then asks again; one quoting the
+		// confirmation, or none, still answers.
+		h.log.Warn("signal: could not record a message asking again", "prompt_id", p.ID, "err", err)
+	}
 }
 
 // resolveAnswer applies verb to p, as Telegram's and Slack's taps do,
