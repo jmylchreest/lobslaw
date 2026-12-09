@@ -162,8 +162,9 @@ func (h *SignalHandler) settlePending(ctx context.Context, lease *Lease, msg sig
 	}
 	if !msg.received.After(shown) || !looksLikeAnswer(msg.text) {
 		// Written before the question was asked, or not an answer to it.
-		h.cancelPending(held, msg.sender, p.ID)
-		h.reply(held, msg.sender, "Your earlier confirmation was cancelled because you sent a new message, so nothing was approved.")
+		if h.cancelPending(held, msg.sender, p.ID) {
+			h.reply(held, msg.sender, "Your earlier confirmation was cancelled because you sent a new message, so nothing was approved.")
+		}
 		return false
 	}
 	quotesIt := msg.quoted != 0 && slices.Contains(pending.Stamps, msg.quoted)
@@ -193,21 +194,28 @@ func signalCommandDropsConfirmation(name, args string) bool {
 }
 
 // cancelWaiting denies the confirmation waiting for msg's sender, if
-// there is one, and reports whether there was.
-func (h *SignalHandler) cancelWaiting(ctx context.Context, msg signalMessage) bool {
+// there is one, and returns what to tell them about it, or nothing. A
+// command runs outside the conversation's order, so an answer can
+// resolve the confirmation first; then that answer stands.
+func (h *SignalHandler) cancelWaiting(ctx context.Context, msg signalMessage) string {
 	if h.cfg.Prompts == nil {
-		return false
+		return ""
 	}
 	_, p, _, err := h.pendingFor(ctx, msg.sender, msg.claims.UserID)
 	if err != nil {
 		h.log.Warn("signal: could not read the sender's pending confirmation", "sender", msg.sender, "err", err)
-		return false
+		return ""
 	}
 	if p == nil {
-		return false
+		return ""
 	}
-	h.cancelPending(ctx, msg.sender, p.ID)
-	return true
+	if h.cancelPending(ctx, msg.sender, p.ID) {
+		return "Your waiting confirmation was cancelled too, so nothing was approved."
+	}
+	if cur, err := h.cfg.Prompts.Get(p.ID); err == nil && cur.Decision == PromptApproved {
+		return "Your answer to the waiting confirmation had already gone through, so it stands."
+	}
+	return ""
 }
 
 // signalStampsKept bounds the timestamps kept for one confirmation: the
@@ -410,13 +418,16 @@ func (h *SignalHandler) replacePending(ctx context.Context, sender string, next 
 }
 
 // cancelPending denies the confirmation id that sender's new message
-// replaced, and drops it from the record.
-func (h *SignalHandler) cancelPending(ctx context.Context, sender, id string) {
-	if err := h.cfg.Prompts.Resolve(id, PromptDenied, PromptScopeOnce); err != nil && !errors.Is(err, ErrPromptResolved) {
+// replaced, drops it from the record, and reports whether the denial
+// took: something else can resolve it first.
+func (h *SignalHandler) cancelPending(ctx context.Context, sender, id string) bool {
+	err := h.cfg.Prompts.Resolve(id, PromptDenied, PromptScopeOnce)
+	if err != nil && !errors.Is(err, ErrPromptResolved) {
 		h.log.Warn("signal: could not cancel a confirmation", "prompt_id", id, "err", err)
 	}
 	h.takePendingScope(id)
 	h.dropPrompt(ctx, sender, id)
+	return err == nil
 }
 
 // dropPrompt clears sender's record if it still names id.

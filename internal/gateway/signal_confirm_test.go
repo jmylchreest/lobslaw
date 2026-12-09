@@ -580,6 +580,42 @@ func TestSignalStartingAfreshCancelsAWaitingConfirmation(t *testing.T) {
 	}
 }
 
+// A command that cancels a confirmation runs outside the conversation's
+// order, so an answer can resolve the confirmation first. The reply then
+// says the answer went through, not that anything was cancelled.
+func TestSignalStartingAfreshAfterAnAnswerSaysSo(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"/new", "/grants revoke"} {
+		t.Run(command, func(t *testing.T) {
+			t.Parallel()
+			hh := newSignalConfirmHarness(t, SignalConfig{CommandAuthorizer: fakeAuthz{allow: true}, SessionGrants: &fakeGrants{}})
+			hh.h.cfg.Prompts = answeredFirstPrompts{hh.prompts}
+			id := hh.ask(t, signalTestACI, 1765200000000, "save it")
+			got := hh.answer(t, signalTestACI, 1765200000001, command)
+			if strings.Contains(got, "cancelled") || strings.Contains(got, "nothing was approved") {
+				t.Fatalf("%s claimed a cancellation the answer beat: %q", command, got)
+			}
+			if !strings.Contains(got, "already gone through, so it stands") {
+				t.Fatalf("%s did not say the answer went through: %q", command, got)
+			}
+			if d, _ := hh.decision(t, id); d != PromptApproved {
+				t.Fatalf("prompt %v", d)
+			}
+		})
+	}
+}
+
+// answeredFirstPrompts approves a prompt just before a deny of it, as an
+// answer winning the race would.
+type answeredFirstPrompts struct{ *signalRecordingPrompts }
+
+func (p answeredFirstPrompts) Resolve(id string, d PromptDecision, s PromptScope) error {
+	if d == PromptDenied {
+		_ = p.signalRecordingPrompts.Resolve(id, PromptApproved, PromptScopeOnce)
+	}
+	return p.signalRecordingPrompts.Resolve(id, d, s)
+}
+
 // A record that becomes unreadable while its confirmation waits denies
 // that confirmation, so nothing can still answer it elsewhere.
 func TestSignalUnreadableConfirmationRecordDeniesItsConfirmation(t *testing.T) {

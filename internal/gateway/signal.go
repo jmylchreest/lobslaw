@@ -443,12 +443,15 @@ func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
 		h.receipt(ctx, msg.sender, msg.timestamp)
 		// Starting afresh drops the paused turn too, rather than leave it
 		// to resume into what the sender asked to drop.
-		cancelled := signalCommandDropsConfirmation(name, args) && h.cancelWaiting(ctx, msg)
+		var note string
+		if signalCommandDropsConfirmation(name, args) {
+			note = h.cancelWaiting(ctx, msg)
+		}
 		out := h.commands.Dispatch(ctx, CommandRequest{
 			Name: name, Args: args, Claims: msg.claims, Session: session,
 		})
-		if cancelled {
-			out += "\n\nYour waiting confirmation was cancelled too, so nothing was approved."
+		if note != "" {
+			out += "\n\n" + note
 		}
 		h.reply(ctx, msg.sender, out)
 		return
