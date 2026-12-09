@@ -12,9 +12,13 @@ import (
 )
 
 func TestWorkAudienceChannelResume(t *testing.T) {
-	for _, channel := range []string{"telegram", "slack"} {
+	for _, channel := range []string{"telegram", "slack", ChannelSignal} {
 		for _, saved := range []*bool{nil, new(false), new(true)} {
 			for _, originShared := range []bool{true, false} {
+				// Signal answers direct messages only.
+				if channel == ChannelSignal && originShared {
+					continue
+				}
 				name := "unknown"
 				if saved != nil {
 					name = fmt.Sprint(*saved)
@@ -40,12 +44,16 @@ func TestWorkAudienceChannelResume(t *testing.T) {
 							channelID = "-555"
 							sessionID = channelID
 						}
-						if channel == "slack" {
+						switch channel {
+						case "slack":
 							channelID = "D1"
 							if originShared {
 								channelID = "C1"
 							}
 							sessionID = channelID + "/123.45"
+						case ChannelSignal:
+							channelID = signalTestACI
+							sessionID = channelID
 						}
 						prompt := &Prompt{ID: "prompt", TurnID: "turn", ChannelID: channelID, SessionID: sessionID, RaisedFor: "alice", Continuation: cont}
 						gate := NewTurnGate(QueueSerial, time.Second, discardLogger())

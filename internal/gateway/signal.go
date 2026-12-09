@@ -12,10 +12,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/lifecycle"
+	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/signalcli"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -91,9 +93,18 @@ type SignalConfig struct {
 	SessionGrants     SessionGrants
 	CommandAuthorizer CommandAuthorizer
 
+	// Prompts, ConfirmationTTL, Approvals and ApprovalRules carry the
+	// same meaning as Telegram's and Slack's. Nil Prompts leaves a turn
+	// that needs confirmation paused, saying why.
+	Prompts         Prompts
+	ConfirmationTTL time.Duration
+	Approvals       SessionApprover
+	ApprovalRules   *policy.ApprovalRules
+
 	// ChannelState keeps the timestamps of messages already handled, so
 	// one signal-cli redelivers after a restart never runs a second
-	// turn. Nil keeps them in memory only, which a restart forgets.
+	// turn, and the prompts each sender may answer. Nil keeps both in
+	// memory only, which a restart forgets.
 	ChannelState ChannelStateStore
 
 	Logger *slog.Logger
@@ -127,6 +138,18 @@ type SignalHandler struct {
 	// handled timestamps. seen is that record when ChannelState is nil.
 	seenMu sync.Mutex
 	seen   map[string][]int64
+
+	// promptsMu serialises a sender's record of the confirmation they
+	// may answer. pendingPrompts is that record when ChannelState is nil,
+	// and otherwise the copy this node last wrote, which names the
+	// confirmation in a stored record that can no longer be read.
+	promptsMu      sync.Mutex
+	pendingPrompts map[string]signalPending
+
+	// pendingScope is the operation behind each prompt that offered a
+	// scoped approval, for the grant its answer records.
+	pendingScopeMu sync.Mutex
+	pendingScope   map[string]scopedOperation
 }
 
 // NewSignalHandler builds the handler. A user_scopes key that is not an
@@ -167,14 +190,16 @@ func NewSignalHandler(cfg SignalConfig, runner turn.Runner) (*SignalHandler, err
 		cfg.QueueMode = QueueSerial
 	}
 	h := &SignalHandler{
-		cfg:        cfg,
-		runner:     runner,
-		log:        logger,
-		turns:      lifecycle.NewSlots(chatTurnMaxActive),
-		conv:       newConversationLog(cfg.Sessions, cfg.Compactor, cfg.Conversation, logger),
-		leaseRetry: continuationLeaseRetryInterval,
-		leaseWait:  signalLeaseWait,
-		seen:       make(map[string][]int64),
+		cfg:            cfg,
+		runner:         runner,
+		log:            logger,
+		turns:          lifecycle.NewSlots(chatTurnMaxActive),
+		conv:           newConversationLog(cfg.Sessions, cfg.Compactor, cfg.Conversation, logger),
+		leaseRetry:     continuationLeaseRetryInterval,
+		leaseWait:      signalLeaseWait,
+		seen:           make(map[string][]int64),
+		pendingPrompts: make(map[string]signalPending),
+		pendingScope:   make(map[string]scopedOperation),
 	}
 	var leaser SessionLeaser
 	if cfg.Leaser != nil {
@@ -201,6 +226,8 @@ type signalMessage struct {
 	// in the client's buffer, being recorded and resolving its sender
 	// all count against its wait for the conversation's lease.
 	received time.Time
+	// quoted is the timestamp of the message it replies to, or zero.
+	quoted int64
 }
 
 // Serve receives from c until signal-cli's output ends or ctx does. It
@@ -292,7 +319,11 @@ func (h *SignalHandler) accept(ctx context.Context, env signalcli.Envelope) (sig
 	}
 	claims := &types.Claims{UserID: h.principalFor(ctx, env.SourceUUID), Scope: scope}
 	claims.Roles = h.rolesFor(claims.UserID)
-	return signalMessage{sender: env.SourceUUID, timestamp: env.Timestamp, text: dm.Message, claims: claims, received: env.Received}, true
+	msg := signalMessage{sender: env.SourceUUID, timestamp: env.Timestamp, text: dm.Message, claims: claims, received: env.Received}
+	if dm.Quote != nil {
+		msg.quoted = dm.Quote.ID
+	}
+	return msg, true
 }
 
 func (h *SignalHandler) resolveScope(aci string) (string, bool) {
@@ -397,7 +428,10 @@ func (h *SignalHandler) storeSeen(ctx context.Context, sender string, seen []int
 
 // handleTurn runs one accepted message, in the same order as Telegram's
 // and Slack's handlers: commands, the conversation's gate, the transcript,
-// the run under the responsiveness guards, the reply.
+// the run under the responsiveness guards, the reply. Once through the
+// gate, a message is checked against the confirmation waiting for its
+// sender, if there is one: it answers it, or cancels it and runs as a
+// turn.
 func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
 	turnID := "signal-" + msg.sender + "-" + strconv.FormatInt(msg.timestamp, 10)
 	// The ACI is the conversation: a DM has one other party, and the
@@ -407,9 +441,19 @@ func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
 
 	if name, args, ok := telegramCommand(msg.text); ok && h.commands.Has(name) {
 		h.receipt(ctx, msg.sender, msg.timestamp)
-		h.reply(ctx, msg.sender, h.commands.Dispatch(ctx, CommandRequest{
+		// Starting afresh drops the paused turn too, rather than leave it
+		// to resume into what the sender asked to drop.
+		var note string
+		if signalCommandDropsConfirmation(name, args) {
+			note = h.cancelWaiting(ctx, msg)
+		}
+		out := h.commands.Dispatch(ctx, CommandRequest{
 			Name: name, Args: args, Claims: msg.claims, Session: session,
-		}))
+		})
+		if note != "" {
+			out += "\n\n" + note
+		}
+		h.reply(ctx, msg.sender, out)
 		return
 	}
 
@@ -435,7 +479,13 @@ func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
 		return
 	}
 	defer lease.Release()
+	outer := ctx
 	ctx = lease.Context()
+	// In the conversation's order, so no turn's reply can come between a
+	// confirmation and the message that answers it.
+	if h.settlePending(outer, lease, msg) {
+		return
+	}
 	if !h.turns.TryAcquire() {
 		h.log.Warn("signal: turn capacity reached; asking the sender to retry", "turn_id", turnID)
 		h.reply(ctx, msg.sender, turnCapacityReply)
@@ -482,22 +532,16 @@ func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
 		h.conv.Append(ctx, session, turnID, newTurn)
 	}
 
-	var text string
-	switch {
-	case resp.NeedsConfirmation:
-		// Approval by reply comes with numbered prompts; until then the
-		// turn pauses safely and says why.
-		text = "Confirmation required: " + resp.ConfirmationReason
-	case resp.Reply == "":
-		text = "(empty reply)"
-	default:
+	if resp.NeedsConfirmation {
+		h.raiseConfirmation(ctx, req, resp, session, msg.sender)
+		return
+	}
+	text := resp.Reply
+	if text != "" {
 		text = h.cfg.Notices.Append(ctx, ChannelSignal, msg.sender, grantSubject(msg.claims), resp.Reply,
 			"user:"+signalUserIdentity(msg.sender))
 	}
-	if n := len(resp.Attachments); n > 0 {
-		text += fmt.Sprintf("\n\n(This turn made %d file(s), and files can't be sent over Signal yet.)", n)
-	}
-	h.reply(ctx, msg.sender, text)
+	h.reply(ctx, msg.sender, signalReplyText(text, resp.Attachments))
 }
 
 // admit takes the conversation for a turn through the gate. held is
@@ -595,12 +639,19 @@ func (h *SignalHandler) reply(ctx context.Context, recipient, text string) {
 }
 
 func (h *SignalHandler) send(ctx context.Context, recipient, text string) error {
+	_, err := h.sendStamped(ctx, recipient, text)
+	return err
+}
+
+// sendStamped sends text and returns the sent message's timestamp, which
+// a reply quoting it carries.
+func (h *SignalHandler) sendStamped(ctx context.Context, recipient, text string) (int64, error) {
 	if strings.TrimSpace(text) == "" {
-		return nil
+		return 0, nil
 	}
 	c := h.currentClient()
 	if c == nil {
-		return errors.New("signal-cli is not running")
+		return 0, errors.New("signal-cli is not running")
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signalCallTimeout)
 	defer cancel()
@@ -663,4 +714,176 @@ func (r *signalResponder) Interim(ctx context.Context, text string) error {
 
 func (r *signalResponder) Final(ctx context.Context, text string) error {
 	return r.h.send(ctx, r.recipient, text)
+}
+
+// Prompt sends the question with its answers numbered, since Signal has
+// no buttons. The reply is one of the numbers, or yes for the first
+// (approve once) or no for the last (deny).
+func (r *signalResponder) Prompt(ctx context.Context, c Confirmation) error {
+	return r.h.send(ctx, r.recipient, signalPromptText(c))
+}
+
+func signalPromptText(c Confirmation) string {
+	var b strings.Builder
+	reason, cut := signalReason(c.Reason)
+	b.WriteString(reason)
+	if cut {
+		b.WriteString("\n\nThis is too long to show in full here, so over Signal it can only be denied.")
+	}
+	b.WriteString("\n\nReply with a number:")
+	for i, o := range c.Options {
+		fmt.Fprintf(&b, "\n%d. %s", i+1, o.Label)
+	}
+	yes, no := signalWordAnswers(c.Options)
+	switch {
+	case yes && no:
+		fmt.Fprintf(&b, "\n\nOr reply yes for 1, or no for %d.", len(c.Options))
+	case yes:
+		b.WriteString("\n\nOr reply yes for 1.")
+	case no:
+		fmt.Fprintf(&b, "\n\nOr reply no for %d.", len(c.Options))
+	}
+	return b.String()
+}
+
+// signalWordAnswers reports whether yes and no answer options: yes
+// stands for the first when it is approve once, no for the last when it
+// is deny.
+func signalWordAnswers(options []ConfirmationOption) (yes, no bool) {
+	if len(options) == 0 {
+		return false, false
+	}
+	return options[0].Verb == "approve", options[len(options)-1].Verb == "deny"
+}
+
+// signalAnswerChoices names the replies options accept, as in "reply
+// with one of the numbers 1 to 5, or yes, or no".
+func signalAnswerChoices(options []ConfirmationOption) string {
+	choices := "1"
+	if len(options) > 1 {
+		choices = fmt.Sprintf("one of the numbers 1 to %d", len(options))
+	}
+	yes, no := signalWordAnswers(options)
+	if yes {
+		choices += ", or yes"
+	}
+	if no {
+		choices += ", or no"
+	}
+	return choices
+}
+
+// signalReasonMax bounds the reason as sent, so a long one cannot push
+// the answers below it past the cap on a message. A reason cut to fit
+// is not one the sender has seen, so it can only be denied.
+const signalReasonMax = 4 << 10
+
+// signalReasonWidth is the longest line of a reason as sent, in runes.
+// A longer line would be wrapped by the phone, and the wrapped part
+// would start without its marker.
+const signalReasonWidth = 40
+
+// signalReasonCut reports whether reason is too long to send in full.
+func signalReasonCut(reason string) bool {
+	_, cut := signalReason(reason)
+	return cut
+}
+
+// signalReasonText is a confirmation's reason as sent. The reason can be
+// a command the model chose, so it is set apart as a block with "> " at
+// the start of every line, and nothing in it can stand where an answer
+// would. Every character that starts a new line in a Signal app does so
+// here; invisible format characters, which can reorder a line or hide
+// its marker, are dropped; runs of blank characters become one space;
+// and lines are wrapped here, short enough that a phone will not wrap
+// them again and start a line without the marker.
+func signalReasonText(reason string) string {
+	text, _ := signalReason(reason)
+	return text
+}
+
+// signalReason renders reason as signalReasonText does, and reports
+// whether it had to be cut short.
+func signalReason(reason string) (string, bool) {
+	var b strings.Builder
+	b.WriteString("Confirmation required:")
+	for _, line := range signalReasonLines(reason) {
+		for _, part := range wrapRunes(line, signalReasonWidth) {
+			if b.Len()+len("\n> ")+len(part) > signalReasonMax {
+				b.WriteString("\n> (cut short)")
+				return b.String(), true
+			}
+			b.WriteString("\n> ")
+			b.WriteString(part)
+		}
+	}
+	return b.String(), false
+}
+
+// signalReasonLines splits reason at every hard line break, drops
+// control and invisible format characters, and folds each run of blank
+// characters into one space.
+func signalReasonLines(reason string) []string {
+	var (
+		lines []string
+		b     strings.Builder
+		blank bool
+	)
+	end := func() {
+		lines = append(lines, strings.TrimSpace(b.String()))
+		b.Reset()
+		blank = false
+	}
+	for _, r := range reason {
+		switch {
+		case r == '\n' || r == '\r' || r == '\v' || r == '\f' || r == '\u0085' || r == '\u2028' || r == '\u2029':
+			end()
+		case signalBlank(r):
+			blank = true
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
+		default:
+			if blank && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			blank = false
+			b.WriteRune(r)
+		}
+	}
+	end()
+	return lines
+}
+
+// signalBlank reports whether r shows as empty space: Unicode's spaces,
+// and the letters and symbols that render as nothing visible.
+func signalBlank(r rune) bool {
+	switch r {
+	case '\u2800', '\u3164', '\u115f', '\u1160', '\uffa0', '\u17b4', '\u17b5', '\u034f':
+		return true
+	}
+	return unicode.IsSpace(r)
+}
+
+// wrapRunes splits line into parts of at most width runes, at the last
+// space that fits where there is one.
+func wrapRunes(line string, width int) []string {
+	var parts []string
+	for utf8.RuneCountInString(line) > width {
+		cut, n := 0, 0
+		for i := range line {
+			if n == width {
+				cut = i
+				break
+			}
+			n++
+		}
+		part := line[:cut]
+		if sp := strings.LastIndexByte(part, ' '); sp > 0 {
+			part = line[:sp]
+			line = line[sp+1:]
+		} else {
+			line = line[cut:]
+		}
+		parts = append(parts, part)
+	}
+	return append(parts, line)
 }

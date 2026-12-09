@@ -96,7 +96,7 @@ func (pendingScopeTransport) RoundTrip(*http.Request) (*http.Response, error) {
 }
 
 func TestPendingScopeExpiresWithoutATap(t *testing.T) {
-	for _, channel := range []string{"telegram", "slack"} {
+	for _, channel := range []string{"telegram", "slack", ChannelSignal} {
 		t.Run(channel, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				const ttl = time.Minute
@@ -137,6 +137,22 @@ func TestPendingScopeExpiresWithoutATap(t *testing.T) {
 						resp,
 						session,
 					)
+					take = h.takePendingScope
+					size = func() int {
+						h.pendingScopeMu.Lock()
+						defer h.pendingScopeMu.Unlock()
+						return len(h.pendingScope)
+					}
+				case ChannelSignal:
+					h := &SignalHandler{
+						cfg: SignalConfig{Prompts: prompts}, log: discardLogger(),
+						pendingPrompts: make(map[string]signalPending),
+						pendingScope:   make(map[string]scopedOperation),
+					}
+					// A confirmation that cannot be sent is denied, so this one needs signal-cli.
+					_, c := newSignalFake(t)
+					h.setClient(c)
+					h.raiseConfirmation(t.Context(), req, resp, session, signalTestACI)
 					take = h.takePendingScope
 					size = func() int {
 						h.pendingScopeMu.Lock()

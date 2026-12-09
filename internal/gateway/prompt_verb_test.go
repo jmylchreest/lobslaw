@@ -15,6 +15,12 @@ func recordingGrants(session, always string, noun string) (grantFns, *[]string) 
 	}, called
 }
 
+// resolvePromptVerbOK resolves with a resolve that always wins.
+func resolvePromptVerbOK(verb string, grants grantFns) (promptOutcome, bool) {
+	out, ok, _ := resolvePromptVerb(verb, func(PromptDecision, PromptScope) error { return nil }, grants)
+	return out, ok
+}
+
 // The property this extraction exists for: a grant that could not be
 // recorded must narrow to a one-shot AND must not tell the user the
 // agent will stop asking. Getting only half of that right is the
@@ -24,7 +30,7 @@ func TestAFailedGrantNarrowsAndSaysNothingMore(t *testing.T) {
 	t.Parallel()
 	for _, verb := range []string{"approve-session", "approve-always"} {
 		grants, _ := recordingGrants("", "", "conversation")
-		out, ok := resolvePromptVerb(verb, grants)
+		out, ok := resolvePromptVerbOK(verb, grants)
 		if !ok {
 			t.Fatalf("%s: not recognised", verb)
 		}
@@ -45,7 +51,7 @@ func TestARecordedGrantKeepsItsScope(t *testing.T) {
 	t.Parallel()
 	grants, _ := recordingGrants("shell:run git status", "shell:run git status", "conversation")
 
-	sess, _ := resolvePromptVerb("approve-session", grants)
+	sess, _ := resolvePromptVerbOK("approve-session", grants)
 	if sess.Scope != PromptScopeSession {
 		t.Errorf("Scope = %v, want PromptScopeSession", sess.Scope)
 	}
@@ -53,7 +59,7 @@ func TestARecordedGrantKeepsItsScope(t *testing.T) {
 		t.Errorf("the reply should name what was granted: %q", sess.Reply)
 	}
 
-	always, _ := resolvePromptVerb("approve-always", grants)
+	always, _ := resolvePromptVerbOK("approve-always", grants)
 	if always.Scope != PromptScopeAlways {
 		t.Errorf("Scope = %v, want PromptScopeAlways", always.Scope)
 	}
@@ -67,8 +73,8 @@ func TestTheChannelKeepsItsOwnNoun(t *testing.T) {
 	slack, _ := recordingGrants("x", "x", "conversation")
 	tg, _ := recordingGrants("x", "x", "chat")
 
-	s, _ := resolvePromptVerb("approve-session", slack)
-	g, _ := resolvePromptVerb("approve-session", tg)
+	s, _ := resolvePromptVerbOK("approve-session", slack)
+	g, _ := resolvePromptVerbOK("approve-session", tg)
 
 	if !strings.Contains(s.Reply, "conversation") {
 		t.Errorf("slack reply lost its noun: %q", s.Reply)
@@ -86,7 +92,7 @@ func TestOnceAndDenyRecordNoGrant(t *testing.T) {
 		"deny":    PromptDenied,
 	} {
 		grants, called := recordingGrants("x", "x", "conversation")
-		out, ok := resolvePromptVerb(verb, grants)
+		out, ok := resolvePromptVerbOK(verb, grants)
 		if !ok || out.Decision != want || out.Scope != PromptScopeOnce {
 			t.Errorf("%s: got %+v ok=%v", verb, out, ok)
 		}
@@ -100,7 +106,7 @@ func TestOnceAndDenyRecordNoGrant(t *testing.T) {
 func TestAnUnknownVerbIsRefused(t *testing.T) {
 	t.Parallel()
 	grants, called := recordingGrants("x", "x", "conversation")
-	if _, ok := resolvePromptVerb("approve-everything-forever", grants); ok {
+	if _, ok := resolvePromptVerbOK("approve-everything-forever", grants); ok {
 		t.Error("an unrecognised verb was accepted")
 	}
 	if len(*called) != 0 {
@@ -122,5 +128,65 @@ func TestResolveFailureRepliesStayDistinct(t *testing.T) {
 			t.Errorf("%v shares a reply with another cause: %q", err, r)
 		}
 		seen[r] = true
+	}
+}
+
+// A grant takes effect only once the resolve it belongs to has won: an
+// answer whose resolve loses to another, or fails to be written, records
+// nothing, and the caller is told why.
+func TestAGrantWaitsForItsResolveToWin(t *testing.T) {
+	t.Parallel()
+	for _, lost := range []error{ErrPromptResolved, ErrPromptNotFound, errors.New("raft: no quorum")} {
+		for _, verb := range []string{"approve", "approve-session", "approve-session-risk", "approve-always", "deny"} {
+			grants, called := recordingGrants("x", "x", "conversation")
+			grants.sessionRisk = func() string { *called = append(*called, "risk"); return "x" }
+			_, ok, err := resolvePromptVerb(verb, func(PromptDecision, PromptScope) error { return lost }, grants)
+			if !ok || !errors.Is(err, lost) {
+				t.Errorf("%s with %v: ok=%v err=%v", verb, lost, ok, err)
+			}
+			if len(*called) != 0 {
+				t.Errorf("%s recorded %v though its resolve failed with %v", verb, *called, lost)
+			}
+		}
+	}
+}
+
+// The resolve comes first, with the scope the verb asks for, and the
+// grant after it, before resolvePromptVerb returns and so before any
+// resume.
+func TestTheGrantFollowsItsResolve(t *testing.T) {
+	t.Parallel()
+	for verb, want := range map[string]PromptScope{
+		"approve-session":      PromptScopeSession,
+		"approve-session-risk": PromptScopeSession,
+		"approve-always":       PromptScopeAlways,
+	} {
+		var steps []string
+		grants := grantFns{
+			session:     func() string { steps = append(steps, "grant"); return "x" },
+			sessionRisk: func() string { steps = append(steps, "grant"); return "x" },
+			always:      func() string { steps = append(steps, "grant"); return "x" },
+			noun:        "conversation",
+		}
+		out, _, err := resolvePromptVerb(verb, func(d PromptDecision, s PromptScope) error {
+			steps = append(steps, "resolve")
+			if d != PromptApproved || s != want {
+				t.Errorf("%s resolved %v/%v, want approved/%v", verb, d, s, want)
+			}
+			return nil
+		}, grants)
+		if err != nil || out.Scope != want || strings.Join(steps, ",") != "resolve,grant" {
+			t.Errorf("%s: %v, scope %v, steps %v", verb, err, out.Scope, steps)
+		}
+	}
+}
+
+// An unknown verb resolves nothing.
+func TestAnUnknownVerbResolvesNothing(t *testing.T) {
+	t.Parallel()
+	resolved := false
+	grants, _ := recordingGrants("x", "x", "conversation")
+	if _, ok, _ := resolvePromptVerb("approve-everything-forever", func(PromptDecision, PromptScope) error { resolved = true; return nil }, grants); ok || resolved {
+		t.Errorf("ok=%v resolved=%v", ok, resolved)
 	}
 }

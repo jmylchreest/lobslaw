@@ -148,6 +148,23 @@ priority = 20
 
 `slack_search` is a bounded local scan over recent history, not a workspace search: Slack's `search.messages` needs `search:read`, a user-token scope a bot cannot hold. Treat a miss as "not in recent history", never as "never said".
 
+## Signal
+
+Signal is linked with [`lobslaw signal link`](../operating/cli.md) and configured as a `type = "signal"` entry in `[[gateway.channels]]`; the [reference](./reference.md) lists its keys and what it needs to start. It answers direct messages only, from the ACIs in its `user_scopes`.
+
+### Answering a confirmation
+
+Signal has no buttons, so a confirmation arrives with its answers numbered. Reply with one of the numbers, or `yes` for approve once and `no` for deny where the message offers them. A reply that looks like an answer but isn't one of those, such as `6` or `1.`, is asked again and approves nothing. A request too long to show in full can only be denied over Signal. If it should run, send the request again from a channel that can show it in full and approve it there: approving the Signal confirmation anywhere else does not carry on the paused turn.
+
+Only the latest confirmation can be answered. It is cancelled, approving nothing, by:
+
+- any other message, which then runs as usual;
+- `/new` or `/grants revoke`;
+- a newer confirmation;
+- the timeout, `[gateway] confirmation_timeout` (15 minutes by default).
+
+After a restart, or once the channel has moved to another node, the answer has to quote the confirmation: reply to it, or to the message asking again, with Signal's reply (swipe the message). An answer that quotes nothing is asked again, and one that quotes a different message answers nothing.
+
 ## Commands {#commands}
 
 Slash commands share one dispatcher across channels, so `/new` means the same thing everywhere. Built in: `help`, `whoami`, `status`, `new`.

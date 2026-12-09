@@ -10,7 +10,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
-	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -161,7 +160,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 			break
 		}
 		lastPromptID = p.ID
-		if err := responder.event("needs_confirmation", &pb.ConsoleConfirmation{PromptId: p.ID, Reason: resp.ConfirmationReason, Action: resp.ConfirmationAction, Resource: resp.ConfirmationResource}); err != nil {
+		if err := responder.Prompt(turnCtx, Confirmation{ID: p.ID, Reason: resp.ConfirmationReason, Action: resp.ConfirmationAction, Resource: resp.ConfirmationResource}); err != nil {
 			s.log.Warn("rest: send confirmation", "err", err)
 			break
 		}

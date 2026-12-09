@@ -42,6 +42,9 @@ func (f *fakeResponder) Final(_ context.Context, text string) error {
 	return nil
 }
 
+// Prompt is never called by the timers.
+func (f *fakeResponder) Prompt(context.Context, Confirmation) error { return nil }
+
 func (f *fakeResponder) counts() (typing int, interim, final []string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -865,26 +865,9 @@ func (h *TelegramHandler) sendConfirmationKeyboard(chatID int64, req turn.Reques
 		return
 	}
 
-	buttons := []map[string]string{
-		{"text": "Approve once", "callback_data": "prompt:approve:" + p.ID},
-	}
-	// "for this chat" is offered only when a policy rule asked AND the
-	// answer is worth remembering. A budget confirmation is about
-	// spend, not an operation, so there is nothing coherent to remember
-	// — and a button that silenced future budget warnings would be the
-	// last thing an operator wants on that particular prompt. A shell
-	// command with no stable form is the other case: policy evaluates
-	// it, but no grant could name it, so remembering is not on offer.
-	perCommand := resp.ConfirmationAction != "" && resp.ConfirmationResource != "" && resp.ConfirmationGrantable
-	// The tier offer does NOT require grantability, and that is the
-	// whole point of it. The commands with no stable form to remember
-	// are exactly the ones an environment-probing agent produces, so
-	// the per-command button is missing precisely when the repetition
-	// is worst. A tier is nameable even when the command is not.
-	perTier := resp.ConfirmationAction != "" && riskGrantOffered(resp.ConfirmationLabels)
-
-	if perCommand || perTier {
-		subject := grantSubject(req.Claims)
+	subject := grantSubject(req.Claims)
+	options, scoped := confirmationOptions(resp, subject, h.cfg.ApprovalRules != nil, "Approve for this chat")
+	if scoped {
 		h.pendingScopeMu.Lock()
 		h.pendingScope[p.ID] = scopedOperation{
 			action:   resp.ConfirmationAction,
@@ -896,35 +879,9 @@ func (h *TelegramHandler) sendConfirmationKeyboard(chatID int64, req turn.Reques
 		time.AfterFunc(time.Until(p.ExpiresAt), func() {
 			h.takePendingScope(p.ID)
 		})
-
-		if perCommand {
-			buttons = append(buttons, map[string]string{
-				"text": "Approve for this chat", "callback_data": "prompt:approve-session:" + p.ID,
-			})
-		}
-		if perTier {
-			buttons = append(buttons, map[string]string{
-				"text":          riskGrantLabel(resp.ConfirmationLabels),
-				"callback_data": "prompt:approve-session-risk:" + p.ID,
-			})
-		}
-		// "Always" is offered only when there is a principal to bind it
-		// to and somewhere to record it. Nil ApprovalRules hides the
-		// button rather than showing one that silently does nothing.
-		if perCommand && subject != "" && h.cfg.ApprovalRules != nil {
-			buttons = append(buttons, map[string]string{
-				"text": "Always allow", "callback_data": "prompt:approve-always:" + p.ID,
-			})
-		}
 	}
-	buttons = append(buttons, map[string]string{
-		"text": "Deny", "callback_data": "prompt:deny:" + p.ID,
-	})
-
-	h.postJSON("sendMessage", map[string]any{
-		"chat_id":      chatID,
-		"text":         "Confirmation required: " + resp.ConfirmationReason,
-		"reply_markup": map[string]any{"inline_keyboard": keyboardRows(buttons)},
+	_ = (&telegramResponder{h: h, chatID: chatID}).Prompt(context.Background(), Confirmation{
+		ID: p.ID, Reason: resp.ConfirmationReason, Action: p.Action, Resource: p.Resource, Options: options,
 	})
 }
 
@@ -1062,6 +1019,14 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 	}
 	// Read again after the gate: the prompt may have changed while this tap waited.
 	if p, err := h.cfg.Prompts.Get(promptID); err == nil {
+		if p.Channel != "telegram" {
+			// Only Telegram's own prompts. A REST or console turn waits
+			// on its prompt and resumes the moment it resolves, before a
+			// grant this tap records after winning could be written.
+			h.log.Warn("telegram: refusing a callback on another channel's prompt", "prompt", promptID, "channel", p.Channel)
+			h.answerCallback(q, "That confirmation can't be answered here.")
+			return
+		}
 		if p.Decision != PromptPending {
 			h.answerCallback(q, resolveFailureReply(ErrPromptResolved))
 			return
@@ -1083,35 +1048,33 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 	// ever grew, keyed by prompts nobody will tap again.
 	defer h.takePendingScope(promptID)
 
-	var decision PromptDecision
-	var scope PromptScope
-	outcome, ok := resolvePromptVerb(verb, grantFns{
-		session:     func() string { return h.grantForSession(ctx, promptID, q) },
-		sessionRisk: func() string { return h.grantForRisk(ctx, promptID, q) },
-		always:      func() string { return h.grantAlways(ctx, promptID, q) },
-		noun:        "chat",
-	})
-	if !ok {
-		h.log.Debug("telegram: unknown prompt verb", "verb", verb, "data", q.Data)
-		return
-	}
-	decision, scope, reply := outcome.Decision, outcome.Scope, outcome.Reply
-
 	// Read before resolving. Resolve is a CAS that can lose to another
 	// node, and the loser must not consume the turn it did not win.
 	prompt, getErr := h.cfg.Prompts.Get(promptID)
 
-	if err := h.cfg.Prompts.Resolve(promptID, decision, scope); err != nil {
+	outcome, ok, err := resolvePromptVerb(verb,
+		func(d PromptDecision, s PromptScope) error { return h.cfg.Prompts.Resolve(promptID, d, s) },
+		grantFns{
+			session:     func() string { return h.grantForSession(ctx, promptID, q) },
+			sessionRisk: func() string { return h.grantForRisk(ctx, promptID, q) },
+			always:      func() string { return h.grantAlways(ctx, promptID, q) },
+			noun:        "chat",
+		})
+	if !ok {
+		h.log.Debug("telegram: unknown prompt verb", "verb", verb, "data", q.Data)
+		return
+	}
+	if err != nil {
 		h.log.Error("telegram: resolve failed", "err", err, "id", promptID)
-		reply = resolveFailureReply(err)
 		if q.Message != nil {
-			h.sendText(q.Message.Chat.ID, reply)
+			h.sendText(q.Message.Chat.ID, resolveFailureReply(err))
 		}
 		return
 	}
+	decision := outcome.Decision
 
 	if q.Message != nil {
-		h.sendText(q.Message.Chat.ID, reply)
+		h.sendText(q.Message.Chat.ID, outcome.Reply)
 	}
 	// An enrolment answer goes somewhere other than a paused turn.
 	// Handled before the continuation branch below, and for DENIED as

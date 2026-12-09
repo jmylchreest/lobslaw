@@ -36,6 +36,9 @@ type signalCall struct {
 	Method string
 	Params map[string]any
 	At     time.Time
+	// Stamp is the timestamp a send was answered with, as the sent
+	// message's id that a quote of it carries.
+	Stamp int64
 }
 
 // signalFake is a signal-cli on in-process pipes.
@@ -45,6 +48,9 @@ type signalFake struct {
 
 	mu    sync.Mutex
 	calls []signalCall
+	sends int64
+	// unstamped answers sends with no timestamp.
+	unstamped bool
 }
 
 func newSignalFake(t *testing.T) (*signalFake, *signalcli.Client) {
@@ -75,14 +81,22 @@ func (f *signalFake) serve() {
 			continue
 		}
 		f.mu.Lock()
-		f.calls = append(f.calls, signalCall{req.Method, req.Params, time.Now()})
+		call := signalCall{Method: req.Method, Params: req.Params, At: time.Now()}
+		if req.Method == "send" && !f.unstamped {
+			f.sends++
+			call.Stamp = 1765300000000 + f.sends
+		}
+		f.calls = append(f.calls, call)
 		f.mu.Unlock()
 		result := `{}`
 		switch req.Method {
 		case "subscribeReceive":
 			result = `0`
 		case "send":
-			result = `{"timestamp":1765200009999,"results":[{"type":"SUCCESS"}]}`
+			result = `{"timestamp":` + strconv.FormatInt(call.Stamp, 10) + `,"results":[{"type":"SUCCESS"}]}`
+			if call.Stamp == 0 {
+				result = `{"results":[{"type":"SUCCESS"}]}`
+			}
 		}
 		f.write(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"result":` + result + `}`)
 	}
@@ -115,6 +129,16 @@ func (f *signalFake) sent() []string {
 		out = append(out, c.Params["message"].(string))
 	}
 	return out
+}
+
+// sentStamp is the timestamp of the first message sent that contains text.
+func (f *signalFake) sentStamp(text string) int64 {
+	for _, c := range f.callsTo("send") {
+		if strings.Contains(c.Params["message"].(string), text) {
+			return c.Stamp
+		}
+	}
+	return 0
 }
 
 // receipts is the timestamps of every message marked read.

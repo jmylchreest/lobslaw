@@ -52,20 +52,9 @@ func (h *SlackHandler) sendConfirmationBlocks(ctx context.Context, r *slackRespo
 		return
 	}
 
-	buttons := []any{button("Approve once", "prompt:approve:"+p.ID, "primary")}
-
-	// "for this conversation" and "always" are offered only when a
-	// policy rule asked the question. A budget confirmation is about
-	// spend, so there is no operation to remember and a button that
-	// silenced future budget warnings would be actively harmful.
-	perCommand := resp.ConfirmationAction != "" && resp.ConfirmationResource != "" && resp.ConfirmationGrantable
-	// Offered without grantability, for the reason the Telegram path
-	// explains: a command with no stable form cannot be named by a
-	// grant, but its tier can, and those are the commands that repeat.
-	perTier := resp.ConfirmationAction != "" && riskGrantOffered(resp.ConfirmationLabels)
-
-	if perCommand || perTier {
-		subject := grantSubject(req.Claims)
+	subject := grantSubject(req.Claims)
+	options, scoped := confirmationOptions(resp, subject, h.cfg.ApprovalRules != nil, "Approve here")
+	if scoped {
 		h.pendingScopeMu.Lock()
 		h.pendingScope[p.ID] = scopedOperation{
 			action:   resp.ConfirmationAction,
@@ -77,34 +66,38 @@ func (h *SlackHandler) sendConfirmationBlocks(ctx context.Context, r *slackRespo
 		time.AfterFunc(time.Until(p.ExpiresAt), func() {
 			h.takePendingScope(p.ID)
 		})
-
-		if perCommand {
-			buttons = append(buttons, button("Approve here", "prompt:approve-session:"+p.ID, ""))
-		}
-		if perTier {
-			buttons = append(buttons,
-				button(riskGrantLabel(resp.ConfirmationLabels), "prompt:approve-session-risk:"+p.ID, ""))
-		}
-		if perCommand && subject != "" && h.cfg.ApprovalRules != nil {
-			buttons = append(buttons, button("Always allow", "prompt:approve-always:"+p.ID, ""))
-		}
 	}
-	buttons = append(buttons, button("Deny", "prompt:deny:"+p.ID, "danger"))
+	_ = r.Prompt(ctx, Confirmation{
+		ID: p.ID, Reason: resp.ConfirmationReason, Action: p.Action, Resource: p.Resource, Options: options,
+	})
+}
 
+// Prompt writes the question into the placeholder as Block Kit buttons.
+// action_id carries "prompt:<verb>:<id>", which is how a tap is routed
+// back without a side table; Slack caps it at 255 bytes.
+//
+// The plain text is the notification body and the fallback for a
+// client that cannot render blocks; without it the prompt arrives on a
+// phone as an empty message. It replaces "working on it" rather than
+// appearing under it.
+func (r *slackResponder) Prompt(ctx context.Context, c Confirmation) error {
+	buttons := make([]any, 0, len(c.Options))
+	for _, o := range c.Options {
+		style := ""
+		switch o.Verb {
+		case "approve":
+			style = "primary"
+		case "deny":
+			style = "danger"
+		}
+		buttons = append(buttons, button(o.Label, "prompt:"+o.Verb+":"+c.ID, style))
+	}
 	blocks := []any{
-		slackPlainSection("Confirmation required\n" + resp.ConfirmationReason),
+		slackPlainSection("Confirmation required\n" + c.Reason),
 		map[string]any{"type": "actions", "elements": buttons},
 	}
-
-	// The plain text is the notification body and the fallback for any
-	// client that cannot render blocks. Without it the prompt arrives
-	// on a phone as an empty message.
-	//
-	// Written into the placeholder: the question replaces "working on
-	// it" rather than appearing under it, so the user is not left
-	// deciding whether the bot is still thinking as well as asking.
-	fallback := "Confirmation required: " + resp.ConfirmationReason
-	r.writeFinal(ctx, fallback, blocks)
+	r.writeFinal(ctx, "Confirmation required: "+c.Reason, blocks)
+	return nil
 }
 
 func button(label, actionID, style string) map[string]any {
@@ -162,6 +155,14 @@ func (h *SlackHandler) handleInteraction(ctx context.Context, in slackInteractio
 	// Read before resolving: Resolve is a CAS that can lose to another
 	// node, and the loser must not consume the turn it did not win.
 	prompt, getErr := h.cfg.Prompts.Get(promptID)
+	if getErr == nil && prompt != nil && prompt.Channel != ChannelSlack {
+		// Only Slack's own prompts. A REST or console turn waits on its
+		// prompt and resumes the moment it resolves, before a grant this
+		// tap records after winning could be written.
+		h.log.Warn("slack: refusing a tap on another channel's prompt", "prompt", promptID, "channel", prompt.Channel)
+		h.sendText(ctx, channel, thread, "That confirmation can't be answered here.")
+		return
+	}
 
 	// The conversation a grant is scoped to comes from the PROMPT, not
 	// from the tap.
@@ -188,26 +189,26 @@ func (h *SlackHandler) handleInteraction(ctx context.Context, in slackInteractio
 	// only ever grows, keyed by prompts that will never be tapped again.
 	defer h.takePendingScope(promptID)
 
-	outcome, ok := resolvePromptVerb(verb, grantFns{
-		session:     func() string { return h.grantForSession(ctx, promptID, grantSession) },
-		sessionRisk: func() string { return h.grantForRisk(ctx, promptID, grantSession) },
-		always:      func() string { return h.grantAlways(ctx, promptID) },
-		noun:        "conversation",
-	})
+	outcome, ok, err := resolvePromptVerb(verb,
+		func(d PromptDecision, s PromptScope) error { return h.cfg.Prompts.Resolve(promptID, d, s) },
+		grantFns{
+			session:     func() string { return h.grantForSession(ctx, promptID, grantSession) },
+			sessionRisk: func() string { return h.grantForRisk(ctx, promptID, grantSession) },
+			always:      func() string { return h.grantAlways(ctx, promptID) },
+			noun:        "conversation",
+		})
 	if !ok {
 		h.log.Debug("slack: unknown prompt verb", "verb", verb)
 		return
 	}
-	decision, scope, reply := outcome.Decision, outcome.Scope, outcome.Reply
-
-	if err := h.cfg.Prompts.Resolve(promptID, decision, scope); err != nil {
+	if err != nil {
 		h.log.Error("slack: resolve failed", "err", err, "id", promptID)
 		h.sendText(ctx, channel, thread, resolveFailureReply(err))
 		return
 	}
-	h.sendText(ctx, channel, thread, reply)
+	h.sendText(ctx, channel, thread, outcome.Reply)
 
-	if decision == PromptDenied {
+	if outcome.Decision == PromptDenied {
 		return
 	}
 	if getErr != nil || prompt == nil || prompt.Continuation == nil {

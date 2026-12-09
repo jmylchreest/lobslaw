@@ -31,6 +31,13 @@ type DataMessage struct {
 	Timestamp int64      `json:"timestamp"`
 	Message   string     `json:"message"`
 	GroupInfo *GroupInfo `json:"groupInfo"`
+	Quote     *Quote     `json:"quote"`
+}
+
+// Quote is present when a message replies to an earlier one.
+type Quote struct {
+	// ID is the quoted message's timestamp, as its sender's Send gave it.
+	ID int64 `json:"id"`
 }
 
 // GroupInfo is present when a message was sent to a group.
