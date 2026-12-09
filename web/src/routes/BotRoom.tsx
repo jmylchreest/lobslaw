@@ -114,8 +114,13 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       setDraft("Brief me. What is the team working on, what landed since I last asked, and what needs a decision from me?");
     }
   }, [params]);
+  // When the draft was dropped in for you (Ask Bracken, a new hob's starter), the Composer holds off Enter-to-send briefly.
+  const [seededAt, setSeededAt] = useState<number>();
   useEffect(() => {
-    if (presentation && typeof firstTask === "string" && !draft.trim()) setDraft(firstTask);
+    if (presentation && typeof firstTask === "string" && !draft.trim()) {
+      setDraft(firstTask);
+      setSeededAt(Date.now());
+    }
   }, [botId, firstTask, location.key]);
   const [settings, setSettings] = useState(false);
   const [visitedSettings, setVisitedSettings] = useState(false);
@@ -372,7 +377,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
             room.current?.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
           }}>{label}</button>)}
         </div>}
-        <Composer conversation={`bot:${botId}`} draft={draft} onChange={setDraft} onSend={(...args) => { follow.current = true; send(...args); }} busy={busy} onStop={() => stop(botId)} context={presentation?.report?.label} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`}
+        <Composer conversation={`bot:${botId}`} draft={draft} seededAt={seededAt} onChange={setDraft} onSend={(...args) => { follow.current = true; send(...args); }} busy={busy} onStop={() => stop(botId)} context={presentation?.report?.label} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`}
           docked={presentation ? composerCommands.map(({ label, name, to }) => <button key={label} type="button" className="hb-command" aria-label={name} onClick={() => navigate(to)}>{label}</button>) : undefined} />
       </Collapse>
     </div>

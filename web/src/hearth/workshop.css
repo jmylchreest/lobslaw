@@ -259,8 +259,7 @@
 .hb-tab-count { flex: none; padding: 1px 5px; border-radius: var(--hb-radius-xs); background: var(--hb-soft-rule); color: var(--hb-body); font: 400 var(--hb-text-small)/1.4 var(--hb-mono); }
 .hb-tab-count.attention { background: var(--hb-ember-fill); color: var(--hb-ember-fill-ink); font-weight: 500; }
 .hb-search { display: flex; flex: none; align-items: center; gap: 8px; width: 260px; height: 32px; margin-left: auto; padding: 0 10px; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius); background-color: var(--hb-ground); color: var(--hb-muted); font: var(--hb-text-body)/1.3 var(--hb-sans); text-align: left; transition: border-color var(--hb-quick) var(--hb-ease); }
-.hb-search:hover:not([aria-disabled=true]) { border-color: var(--hb-control); }
-.hb-search[aria-disabled=true] { cursor: default; }
+.hb-search:hover { border-color: var(--hb-control); }
 .hb-search .hb-icon { stroke-width: 2; }
 .hb-search > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hb-search kbd { color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-mono); }

@@ -8,6 +8,7 @@ const drawerCss = readFileSync(new URL("./styles/drawer.css", import.meta.url), 
 const scheduleCss = readFileSync(new URL("./styles/schedule.css", import.meta.url), "utf8");
 const inboxCss = readFileSync(new URL("./styles/inbox.css", import.meta.url), "utf8");
 const teamCss = readFileSync(new URL("./styles/team.css", import.meta.url), "utf8");
+const commandCss = readFileSync(new URL("./styles/command-bar.css", import.meta.url), "utf8");
 
 function scopeTokens(stylesheet, selector) {
   const scope = stylesheet.split(`${selector} {`)[1]?.split("\n}")[0] ?? "";
@@ -193,6 +194,23 @@ describe("Hob contrast", () => {
     expect(contrast(declaration(".btn.primary", "color", sharedCss),
       declaration(".btn.primary", "background", sharedCss))).toBeGreaterThanOrEqual(4.5);
   });
+  it("marks the command bar's active option with a bar that stays above 3:1 on the press fill", () => {
+    expect(tokens["--hb-active-indicator"]).toBe("inset 3px 0 0 0 var(--hb-focus)");
+    expect(declaration(".hb-command-option[aria-selected=true]", "box-shadow", commandCss)).toBe("var(--hb-active-indicator)");
+    expect(declaration(".hb-command-option[aria-selected=true]", "background-image", commandCss)).toBe("linear-gradient(var(--hb-press), var(--hb-press))");
+    expect(declaration(".hb-command-bar", "background", commandCss)).toBe("var(--hb-raised)");
+    // --hb-press is ink mixed in at a percentage over the surface; blend it over the bar's raised surface.
+    const blend = (values) => {
+      const [, percent] = resolve(hb("press"), values).match(/var\(--hb-ink\)\s+([\d.]+)%/);
+      const over = colour(hb("raised"), values), ink = colour(hb("ink"), values), share = Number(percent) / 100;
+      const channel = (hex, i) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+      return `#${[0, 1, 2].map(i => Math.round(channel(ink, i) * share + channel(over, i) * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+    };
+    for (const [theme, values] of themes) {
+      const fill = blend(values);
+      expect(contrast(hb("focus"), fill, { ...values, "--fill": fill }), `${theme}: focus on the press fill ${fill}`).toBeGreaterThanOrEqual(3);
+    }
+  });
   it("uses a 12px floor and an 11px tracked uppercase eyebrow", () => {
     expect(parseFloat(tokens["--hb-text-small"])).toBeGreaterThanOrEqual(12);
     expect(parseFloat(tokens["--hb-text-eyebrow"])).toBeGreaterThanOrEqual(11);
@@ -202,5 +220,6 @@ describe("Hob contrast", () => {
     expect(todayCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(drawerCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(scheduleCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
+    expect(commandCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
   });
 });
