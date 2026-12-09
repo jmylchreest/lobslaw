@@ -677,6 +677,42 @@ func TestSignalReasonTooLongToShowCanOnlyBeDenied(t *testing.T) {
 	}
 }
 
+// The prompt offers yes and no only where they map to an answer on
+// offer: yes to approve once first, no to deny last.
+func TestSignalPromptOffersOnlyTheWordsThatMapToAnAnswer(t *testing.T) {
+	t.Parallel()
+	approve := ConfirmationOption{Verb: "approve", Label: "Approve once"}
+	session := ConfirmationOption{Verb: "approve-session", Label: "Approve for this conversation"}
+	deny := ConfirmationOption{Verb: "deny", Label: "Deny"}
+	for _, c := range []struct {
+		options []ConfirmationOption
+		tail    string
+	}{
+		{[]ConfirmationOption{approve, deny}, "1. Approve once\n2. Deny\n\nOr reply yes for 1, or no for 2."},
+		{[]ConfirmationOption{deny}, "1. Deny\n\nOr reply no for 1."},
+		{[]ConfirmationOption{approve}, "1. Approve once\n\nOr reply yes for 1."},
+		{[]ConfirmationOption{session}, "1. Approve for this conversation"},
+	} {
+		want := "Confirmation required:\n> x\n\nReply with a number:\n" + c.tail
+		if got := signalPromptText(Confirmation{Reason: "x", Options: c.options}); got != want {
+			t.Errorf("got\n%q\nwant\n%q", got, want)
+		}
+	}
+}
+
+// A deny-only prompt asks again in words that fit it.
+func TestSignalDenyOnlyPromptAsksAgainInItsOwnWords(t *testing.T) {
+	t.Parallel()
+	hh := newSignalConfirmHarness(t, SignalConfig{})
+	hh.ask(t, signalTestACI, 1765200000000, "save "+strings.Repeat("harmless ", 600)+"| sh")
+	if !strings.HasSuffix(hh.lastSent(), "1. Deny\n\nOr reply no for 1.") {
+		t.Fatalf("prompt ends %q", hh.lastSent()[len(hh.lastSent())-60:])
+	}
+	if got := hh.answer(t, signalTestACI, 1765200000001, "2"); !strings.HasPrefix(got, "Nothing has been approved. Please reply with 1, or no.\n\n") {
+		t.Fatalf("re-ask %q", got[:80])
+	}
+}
+
 // The reason is the model's choice of command, so it is set apart from
 // the answers and cannot draw a list of its own.
 func TestSignalPromptReasonCannotDrawItsOwnAnswers(t *testing.T) {

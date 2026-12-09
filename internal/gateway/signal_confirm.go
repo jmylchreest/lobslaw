@@ -170,16 +170,16 @@ func (h *SignalHandler) settlePending(ctx context.Context, lease *Lease, msg sig
 	quotesIt := msg.quoted != 0 && slices.Contains(pending.Stamps, msg.quoted)
 	switch {
 	case msg.quoted != 0 && !quotesIt:
-		h.reask(held, msg.sender, p, pending, "That replies to a different message; to answer this confirmation, reply with one of the numbers 1 to %d, or yes, or no.")
+		h.reask(held, msg.sender, p, pending, "That replies to a different message; to answer this confirmation, reply with %s.")
 		return true
 	case !local && !quotesIt:
 		// A quote of the question shows the answer came after it.
-		h.reask(held, msg.sender, p, pending, "I can't tell that it was sent after this confirmation. To answer, reply to this message (swipe it) with one of the numbers 1 to %d, or yes, or no.")
+		h.reask(held, msg.sender, p, pending, "I can't tell that it was sent after this confirmation. To answer, reply to this message (swipe it) with %s.")
 		return true
 	}
 	verb, ok := signalAnswer(msg.text, pending.Options)
 	if !ok {
-		h.reask(held, msg.sender, p, pending, "Please reply with one of the numbers 1 to %d, or yes, or no.")
+		h.reask(held, msg.sender, p, pending, "Please reply with %s.")
 		return true
 	}
 	h.resolveAnswer(ctx, lease, msg, p, verb)
@@ -223,9 +223,9 @@ func (h *SignalHandler) cancelWaiting(ctx context.Context, msg signalMessage) st
 const signalStampsKept = 16
 
 // reask asks sender again about p, saying why with how, which takes the
-// number of answers. A reply quoting the message it sends answers p too.
+// replies it accepts. A reply quoting the message it sends answers p too.
 func (h *SignalHandler) reask(ctx context.Context, sender string, p *Prompt, pending signalPending, how string) {
-	stamp, err := h.sendStamped(ctx, sender, "Nothing has been approved. "+fmt.Sprintf(how, len(pending.Options))+"\n\n"+
+	stamp, err := h.sendStamped(ctx, sender, "Nothing has been approved. "+fmt.Sprintf(how, signalAnswerChoices(pending.Options))+"\n\n"+
 		signalPromptText(Confirmation{ID: p.ID, Reason: p.Reason, Options: pending.Options}))
 	if err != nil {
 		h.log.Error("signal: reply not delivered", "recipient", sender, "err", err)

@@ -730,12 +730,47 @@ func signalPromptText(c Confirmation) string {
 	if cut {
 		b.WriteString("\n\nThis is too long to show in full here, so over Signal it can only be denied.")
 	}
-	b.WriteString("\n\nReply with a number:\n")
+	b.WriteString("\n\nReply with a number:")
 	for i, o := range c.Options {
-		fmt.Fprintf(&b, "%d. %s\n", i+1, o.Label)
+		fmt.Fprintf(&b, "\n%d. %s", i+1, o.Label)
 	}
-	fmt.Fprintf(&b, "\nOr reply yes for 1, or no for %d.", len(c.Options))
+	yes, no := signalWordAnswers(c.Options)
+	switch {
+	case yes && no:
+		fmt.Fprintf(&b, "\n\nOr reply yes for 1, or no for %d.", len(c.Options))
+	case yes:
+		b.WriteString("\n\nOr reply yes for 1.")
+	case no:
+		fmt.Fprintf(&b, "\n\nOr reply no for %d.", len(c.Options))
+	}
 	return b.String()
+}
+
+// signalWordAnswers reports whether yes and no answer options: yes
+// stands for the first when it is approve once, no for the last when it
+// is deny.
+func signalWordAnswers(options []ConfirmationOption) (yes, no bool) {
+	if len(options) == 0 {
+		return false, false
+	}
+	return options[0].Verb == "approve", options[len(options)-1].Verb == "deny"
+}
+
+// signalAnswerChoices names the replies options accept, as in "reply
+// with one of the numbers 1 to 5, or yes, or no".
+func signalAnswerChoices(options []ConfirmationOption) string {
+	choices := "1"
+	if len(options) > 1 {
+		choices = fmt.Sprintf("one of the numbers 1 to %d", len(options))
+	}
+	yes, no := signalWordAnswers(options)
+	if yes {
+		choices += ", or yes"
+	}
+	if no {
+		choices += ", or no"
+	}
+	return choices
 }
 
 // signalReasonMax bounds the reason as sent, so a long one cannot push
