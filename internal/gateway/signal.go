@@ -713,7 +713,12 @@ func (r *signalResponder) Prompt(ctx context.Context, c Confirmation) error {
 
 func signalPromptText(c Confirmation) string {
 	var b strings.Builder
-	b.WriteString(signalReasonText(c.Reason) + "\n\nReply with a number:\n")
+	reason, cut := signalReason(c.Reason)
+	b.WriteString(reason)
+	if cut {
+		b.WriteString("\n\nThis is too long to show in full here, so over Signal it can only be denied.")
+	}
+	b.WriteString("\n\nReply with a number:\n")
 	for i, o := range c.Options {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, o.Label)
 	}
@@ -722,8 +727,15 @@ func signalPromptText(c Confirmation) string {
 }
 
 // signalReasonMax bounds the reason as sent, so a long one cannot push
-// the answers below it past the cap on a message.
+// the answers below it past the cap on a message. A reason cut to fit
+// is not one the sender has seen, so it can only be denied.
 const signalReasonMax = 4 << 10
+
+// signalReasonCut reports whether reason is too long to send in full.
+func signalReasonCut(reason string) bool {
+	_, cut := signalReason(reason)
+	return cut
+}
 
 // signalReasonText is a confirmation's reason as sent. The reason can be
 // a command the model chose, so it is set apart as a block with "> " at
@@ -732,12 +744,19 @@ const signalReasonMax = 4 << 10
 // here, and invisible format characters, which can reorder a line or
 // hide its marker, are dropped.
 func signalReasonText(reason string) string {
+	text, _ := signalReason(reason)
+	return text
+}
+
+// signalReason renders reason as signalReasonText does, and reports
+// whether it had to be cut short.
+func signalReason(reason string) (string, bool) {
 	var b strings.Builder
 	b.WriteString("Confirmation required:\n> ")
 	for _, r := range reason {
 		if b.Len() >= signalReasonMax {
 			b.WriteString(" (cut short)")
-			break
+			return b.String(), true
 		}
 		switch {
 		case r == '\n' || r == '\r' || r == '\v' || r == '\f' || r == '\u0085' || r == '\u2028' || r == '\u2029':
@@ -749,5 +768,5 @@ func signalReasonText(reason string) string {
 			b.WriteRune(r)
 		}
 	}
-	return b.String()
+	return b.String(), false
 }

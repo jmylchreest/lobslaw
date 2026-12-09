@@ -82,6 +82,10 @@ func (h *SignalHandler) raiseConfirmation(ctx context.Context, req turn.Request,
 	}
 	subject := grantSubject(req.Claims)
 	options, scoped := confirmationOptions(resp, subject, h.cfg.ApprovalRules != nil, "Approve for this conversation")
+	if signalReasonCut(resp.ConfirmationReason) {
+		// The sender cannot see all of what an approval would run.
+		options, scoped = []ConfirmationOption{{Verb: "deny", Label: "Deny"}}, false
+	}
 	stamp, err := h.sendStamped(ctx, sender, signalPromptText(Confirmation{
 		ID: p.ID, Reason: resp.ConfirmationReason, Action: p.Action, Resource: p.Resource, Options: options,
 	}))
