@@ -99,5 +99,13 @@
     "team": "team-1",
     "step": "Reading your calendar",
     "updated": "2026-12-09T08:00:45Z"
+  },
+  "search": {
+    "query": "pricing",
+    "results": [
+      {"type": "schedule", "id": "sched-custom", "title": "Pricing watch", "snippet": "Check competitor pricing pages", "link": "/schedules", "bot": "pip", "date": "2026-12-11T07:00:00Z"},
+      {"type": "artifact", "id": "job-123", "title": "Competitor pricing scan", "snippet": "…over the quarter. Three vendors raised pricing for the team tier in November, one cut it, and one moved seats into a new bundle. Each figure below links to it…", "link": "/artifacts/job-123?version=2", "bot": "pip", "date": "2026-12-08T17:10:00Z"}
+    ],
+    "truncated": false
   }
 }
