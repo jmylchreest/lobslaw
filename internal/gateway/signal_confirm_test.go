@@ -460,6 +460,24 @@ func TestSignalCommandRunsWhileAConfirmationWaits(t *testing.T) {
 	signalEventually(t, func() bool { return hh.runner.resumes() == 1 })
 }
 
+// A record that becomes unreadable while its confirmation waits denies
+// that confirmation, so nothing can still answer it elsewhere.
+func TestSignalUnreadableConfirmationRecordDeniesItsConfirmation(t *testing.T) {
+	t.Parallel()
+	st := &memChannelState{}
+	hh := newSignalConfirmHarness(t, SignalConfig{ChannelState: st})
+	id := hh.ask(t, signalTestACI, 1765200000000, "save it")
+	if err := st.Put(t.Context(), ChannelSignal, "prompts-"+signalTestACI, []byte("{not json")); err != nil {
+		t.Fatal(err)
+	}
+	if got := hh.answer(t, signalTestACI, 1765200000001, "1"); !strings.Contains(got, "nothing was approved") {
+		t.Fatalf("got %q", got)
+	}
+	if d, _ := hh.decision(t, id); d != PromptDenied || hh.runner.resumes() != 0 {
+		t.Fatalf("prompt %v, %d resumes", d, hh.runner.resumes())
+	}
+}
+
 // A record of waiting confirmations that cannot be read is dropped, not
 // kept as a reason to refuse every message from the sender.
 func TestSignalUnreadableConfirmationRecordDoesNotLockTheSenderOut(t *testing.T) {

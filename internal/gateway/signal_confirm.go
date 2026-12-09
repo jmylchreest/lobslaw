@@ -281,9 +281,9 @@ func looksLikeAnswer(text string) bool {
 func (h *SignalHandler) pendingFor(ctx context.Context, sender, principal string) (signalPending, *Prompt, bool, error) {
 	h.promptsMu.Lock()
 	defer h.promptsMu.Unlock()
-	e, err := h.loadPending(ctx, sender)
+	e, dropped, err := h.loadPending(ctx, sender)
 	if err != nil || e.ID == "" {
-		return signalPending{}, nil, false, err
+		return signalPending{}, nil, dropped, err
 	}
 	p, err := h.cfg.Prompts.Get(e.ID)
 	if err != nil && !errors.Is(err, ErrPromptNotFound) {
@@ -315,7 +315,7 @@ func signalAudience(principal, sender, raisedFor string) bool {
 func (h *SignalHandler) replacePending(ctx context.Context, sender string, next signalPending) error {
 	h.promptsMu.Lock()
 	defer h.promptsMu.Unlock()
-	old, err := h.loadPending(ctx, sender)
+	old, _, err := h.loadPending(ctx, sender)
 	if err != nil {
 		return err
 	}
@@ -344,7 +344,7 @@ func (h *SignalHandler) dropPrompt(ctx context.Context, sender, id string) {
 	defer h.promptsMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signalCallTimeout)
 	defer cancel()
-	e, err := h.loadPending(ctx, sender)
+	e, _, err := h.loadPending(ctx, sender)
 	if err == nil && e.ID == id {
 		err = h.storePending(ctx, sender, signalPending{})
 	}
@@ -354,44 +354,66 @@ func (h *SignalHandler) dropPrompt(ctx context.Context, sender, id string) {
 }
 
 // loadPending reads sender's record. One that cannot be parsed is
-// dropped rather than refuse the sender's every message: the prompt it
-// named can no longer be answered here, and times out as a denial.
-func (h *SignalHandler) loadPending(ctx context.Context, sender string) (signalPending, error) {
+// dropped rather than refuse the sender's every message, and dropped
+// reports that.
+func (h *SignalHandler) loadPending(ctx context.Context, sender string) (e signalPending, dropped bool, err error) {
 	if h.cfg.ChannelState == nil {
-		return h.pendingPrompts[sender], nil
+		return h.pendingPrompts[sender], false, nil
 	}
 	raw, err := h.cfg.ChannelState.Get(ctx, ChannelSignal, "prompts-"+sender)
 	switch {
 	case errors.Is(err, types.ErrNotFound):
-		return signalPending{}, nil
+		return signalPending{}, false, nil
 	case err != nil:
-		return signalPending{}, err
+		return signalPending{}, false, err
 	}
-	var e signalPending
 	if err := json.Unmarshal(raw, &e); err != nil {
-		h.log.Warn("signal: unreadable confirmation record dropped", "sender", sender, "err", err)
-		if err := h.storePending(ctx, sender, signalPending{}); err != nil {
-			h.log.Warn("signal: could not clear the unreadable confirmation record", "sender", sender, "err", err)
-		}
-		return signalPending{}, nil
+		h.dropUnreadable(ctx, sender, err)
+		return signalPending{}, true, nil
 	}
-	return e, nil
+	return e, false, nil
 }
 
-func (h *SignalHandler) storePending(ctx context.Context, sender string, e signalPending) error {
-	if h.cfg.ChannelState == nil {
-		if e.ID == "" {
-			delete(h.pendingPrompts, sender)
-		} else {
-			h.pendingPrompts[sender] = e
+// dropUnreadable clears sender's unreadable record and denies the
+// confirmation it named, so it cannot still be answered another way. The
+// record cannot say which that was; the copy this node last wrote can.
+// After a restart, or on a node that did not write it, there is no copy,
+// and the confirmation waits until it expires.
+func (h *SignalHandler) dropUnreadable(ctx context.Context, sender string, cause error) {
+	last := h.pendingPrompts[sender]
+	if err := h.storePending(ctx, sender, signalPending{}); err != nil {
+		h.log.Warn("signal: could not clear the unreadable confirmation record", "sender", sender, "err", err)
+	}
+	if last.ID == "" {
+		h.log.Warn("signal: unreadable confirmation record dropped; its confirmation is not known here and waits until it expires", "sender", sender, "err", cause)
+		return
+	}
+	h.log.Warn("signal: unreadable confirmation record dropped; denying its confirmation", "sender", sender, "prompt_id", last.ID, "err", cause)
+	if p, err := h.cfg.Prompts.Get(last.ID); err == nil && p.Channel == ChannelSignal && p.ChannelID == sender {
+		if err := h.cfg.Prompts.Resolve(last.ID, PromptDenied, PromptScopeOnce); err != nil && !errors.Is(err, ErrPromptResolved) {
+			h.log.Warn("signal: could not deny the unreadable record's confirmation", "prompt_id", last.ID, "err", err)
 		}
-		return nil
 	}
-	raw, err := json.Marshal(e)
-	if err != nil {
-		return err
+	h.takePendingScope(last.ID)
+}
+
+// storePending writes sender's record, and keeps a copy in memory.
+func (h *SignalHandler) storePending(ctx context.Context, sender string, e signalPending) error {
+	if h.cfg.ChannelState != nil {
+		raw, err := json.Marshal(e)
+		if err != nil {
+			return err
+		}
+		if err := h.cfg.ChannelState.Put(ctx, ChannelSignal, "prompts-"+sender, raw); err != nil {
+			return err
+		}
 	}
-	return h.cfg.ChannelState.Put(ctx, ChannelSignal, "prompts-"+sender, raw)
+	if e.ID == "" {
+		delete(h.pendingPrompts, sender)
+	} else {
+		h.pendingPrompts[sender] = e
+	}
+	return nil
 }
 
 // signalResumeSession is the conversation a resumed leg runs in. UserID

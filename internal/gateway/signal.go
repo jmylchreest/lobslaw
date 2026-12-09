@@ -140,7 +140,9 @@ type SignalHandler struct {
 	seen   map[string][]int64
 
 	// promptsMu serialises a sender's record of the confirmation they
-	// may answer; pendingPrompts is that record when ChannelState is nil.
+	// may answer. pendingPrompts is that record when ChannelState is nil,
+	// and otherwise the copy this node last wrote, which names the
+	// confirmation in a stored record that can no longer be read.
 	promptsMu      sync.Mutex
 	pendingPrompts map[string]signalPending
 
