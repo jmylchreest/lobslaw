@@ -82,6 +82,12 @@ func (r *restResponder) Final(_ context.Context, text string) error {
 	return r.event("final", map[string]any{"reply": text})
 }
 
+// Prompt streams the confirmation for the client to render and answer
+// through POST /v1/prompts/<id>/resolve.
+func (r *restResponder) Prompt(_ context.Context, c Confirmation) error {
+	return r.event("needs_confirmation", consoleConfirmation(c))
+}
+
 // sendFinal emits the turn's full payload as the closing event. The
 // REST response carries tool calls and budget state as well as the
 // reply, so Final's text-only shape is not enough for it — Final

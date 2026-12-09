@@ -287,6 +287,9 @@ func (r *retainedResponder) Interim(_ context.Context, text string) error {
 }
 func (r *retainedResponder) Final(context.Context, string) error { return nil }
 func (r *retainedResponder) Close()                              {}
+func (r *retainedResponder) Prompt(_ context.Context, c Confirmation) error {
+	return r.event("needs_confirmation", consoleConfirmation(c))
+}
 func (r *retainedResponder) event(name string, payload any) error {
 	if message, ok := payload.(proto.Message); ok {
 		r.emit(name, message)

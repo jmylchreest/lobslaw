@@ -32,6 +32,22 @@ func (r *telegramResponder) Final(_ context.Context, text string) error {
 	return nil
 }
 
+// Prompt sends the question with an inline keyboard. Each button's
+// callback_data is "prompt:<verb>:<id>", which handleCallbackQuery
+// parses back without a side table.
+func (r *telegramResponder) Prompt(_ context.Context, c Confirmation) error {
+	buttons := make([]map[string]string, 0, len(c.Options))
+	for _, o := range c.Options {
+		buttons = append(buttons, map[string]string{"text": o.Label, "callback_data": "prompt:" + o.Verb + ":" + c.ID})
+	}
+	r.h.postJSON("sendMessage", map[string]any{
+		"chat_id":      r.chatID,
+		"text":         "Confirmation required: " + c.Reason,
+		"reply_markup": map[string]any{"inline_keyboard": keyboardRows(buttons)},
+	})
+	return nil
+}
+
 // startResponsivenessGuards adapts the handler's config onto the
 // shared timers. Kept as a method so the call site reads the same as
 // it did before the timers moved out of this package's Telegram half.

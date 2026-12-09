@@ -664,3 +664,20 @@ func (r *signalResponder) Interim(ctx context.Context, text string) error {
 func (r *signalResponder) Final(ctx context.Context, text string) error {
 	return r.h.send(ctx, r.recipient, text)
 }
+
+// Prompt sends the question with its answers numbered, since Signal has
+// no buttons. The reply is one of the numbers, or yes for the first
+// (approve once) or no for the last (deny).
+func (r *signalResponder) Prompt(ctx context.Context, c Confirmation) error {
+	return r.h.send(ctx, r.recipient, signalPromptText(c))
+}
+
+func signalPromptText(c Confirmation) string {
+	var b strings.Builder
+	b.WriteString("Confirmation required: " + c.Reason + "\n\nReply with a number:\n")
+	for i, o := range c.Options {
+		fmt.Fprintf(&b, "%d. %s\n", i+1, o.Label)
+	}
+	fmt.Fprintf(&b, "\nOr reply yes for 1, or no for %d.", len(c.Options))
+	return b.String()
+}

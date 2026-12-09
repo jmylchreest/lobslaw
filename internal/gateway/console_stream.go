@@ -101,6 +101,9 @@ func (w *consoleEvents) Interim(_ context.Context, text string) error {
 func (w *consoleEvents) Final(_ context.Context, text string) error {
 	return w.event("final", &pb.ConsoleReply{Reply: text})
 }
+func (w *consoleEvents) Prompt(_ context.Context, c Confirmation) error {
+	return w.event("needs_confirmation", consoleConfirmation(c))
+}
 func (w *consoleEvents) Close() { w.mu.Lock(); defer w.mu.Unlock(); w.closed = true }
 func (w *consoleEvents) event(name string, payload any) error {
 	w.mu.Lock()

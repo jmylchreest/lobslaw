@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -19,14 +21,12 @@ import (
 
 // Responder is how a channel speaks back during a turn.
 //
-// Deliberately three methods, not four. R10 proposed a Prompt method
-// too, and confirmation rendering is genuinely different in shape per
-// channel — Telegram sends an inline keyboard and waits for a callback,
-// REST streams a prompt id over SSE and long-polls. Both support approval. An
-// interface over two things that differ that much, for a third channel
-// that does not exist yet, would be a guess rather than a
-// generalisation; it can be added when a channel arrives that makes
-// the right shape obvious.
+// Prompt arrived with Signal, the first channel with no buttons. What
+// the channels share is the question and the answers on offer; how they
+// show them differs (an inline keyboard, Block Kit, an SSE event, a
+// numbered list), and how the answer comes back differs again, so that
+// stays with each channel. The answer resolves the registered prompt,
+// and a paused turn resumes through its continuation.
 type Responder interface {
 	// Typing signals that work is happening. A no-op where the channel
 	// has no such concept — a webhook has nobody watching.
@@ -38,6 +38,65 @@ type Responder interface {
 
 	// Final delivers the turn's reply.
 	Final(ctx context.Context, text string) error
+
+	// Prompt asks the user to answer a registered confirmation. It
+	// returns once the question is shown, not answered; the registry
+	// denies a prompt nobody answers before it expires.
+	Prompt(ctx context.Context, c Confirmation) error
+}
+
+// Confirmation is a registered prompt as a channel shows it.
+type Confirmation struct {
+	ID       string
+	Reason   string
+	Action   string
+	Resource string
+	// Options are the answers on offer, in the order every channel shows
+	// them: approve once first, deny last. Empty where the client renders
+	// its own, as the console does.
+	Options []ConfirmationOption
+}
+
+// ConfirmationOption is one answer: the verb resolvePromptVerb reads,
+// and the words a channel shows for it.
+type ConfirmationOption struct {
+	Verb  string
+	Label string
+}
+
+// confirmationOptions is what a confirmation offers. The per-command
+// and per-tier answers need a policy rule's operation behind them, and
+// "always" needs a principal to bind the rule to and somewhere to
+// record it. sessionLabel names "approve for the rest of this
+// conversation" in the channel's own word. scoped reports whether any
+// answer beyond once and deny is offered, so the caller remembers the
+// operation for it.
+func confirmationOptions(resp *turn.Response, subject string, canAlways bool, sessionLabel string) (opts []ConfirmationOption, scoped bool) {
+	opts = []ConfirmationOption{{Verb: "approve", Label: "Approve once"}}
+	// A budget confirmation is about spend, not an operation, so there
+	// is nothing to remember; a command with no stable form cannot be
+	// named by a grant.
+	perCommand := resp.ConfirmationAction != "" && resp.ConfirmationResource != "" && resp.ConfirmationGrantable
+	// Offered without grantability: a tier is nameable when the command
+	// is not, and those are the commands that repeat.
+	perTier := resp.ConfirmationAction != "" && riskGrantOffered(resp.ConfirmationLabels)
+	if perCommand {
+		opts = append(opts, ConfirmationOption{Verb: "approve-session", Label: sessionLabel})
+	}
+	if perTier {
+		opts = append(opts, ConfirmationOption{Verb: "approve-session-risk", Label: riskGrantLabel(resp.ConfirmationLabels)})
+	}
+	if perCommand && subject != "" && canAlways {
+		opts = append(opts, ConfirmationOption{Verb: "approve-always", Label: "Always allow"})
+	}
+	opts = append(opts, ConfirmationOption{Verb: "deny", Label: "Deny"})
+	return opts, perCommand || perTier
+}
+
+// consoleConfirmation is the event REST and the console stream for a
+// confirmation; their clients render the answers themselves.
+func consoleConfirmation(c Confirmation) *pb.ConsoleConfirmation {
+	return &pb.ConsoleConfirmation{PromptId: c.ID, Reason: c.Reason, Action: c.Action, Resource: c.Resource}
 }
 
 // responsivenessDefaults apply when a config leaves a timer at zero.

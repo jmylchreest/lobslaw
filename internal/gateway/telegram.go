@@ -865,26 +865,9 @@ func (h *TelegramHandler) sendConfirmationKeyboard(chatID int64, req turn.Reques
 		return
 	}
 
-	buttons := []map[string]string{
-		{"text": "Approve once", "callback_data": "prompt:approve:" + p.ID},
-	}
-	// "for this chat" is offered only when a policy rule asked AND the
-	// answer is worth remembering. A budget confirmation is about
-	// spend, not an operation, so there is nothing coherent to remember
-	// — and a button that silenced future budget warnings would be the
-	// last thing an operator wants on that particular prompt. A shell
-	// command with no stable form is the other case: policy evaluates
-	// it, but no grant could name it, so remembering is not on offer.
-	perCommand := resp.ConfirmationAction != "" && resp.ConfirmationResource != "" && resp.ConfirmationGrantable
-	// The tier offer does NOT require grantability, and that is the
-	// whole point of it. The commands with no stable form to remember
-	// are exactly the ones an environment-probing agent produces, so
-	// the per-command button is missing precisely when the repetition
-	// is worst. A tier is nameable even when the command is not.
-	perTier := resp.ConfirmationAction != "" && riskGrantOffered(resp.ConfirmationLabels)
-
-	if perCommand || perTier {
-		subject := grantSubject(req.Claims)
+	subject := grantSubject(req.Claims)
+	options, scoped := confirmationOptions(resp, subject, h.cfg.ApprovalRules != nil, "Approve for this chat")
+	if scoped {
 		h.pendingScopeMu.Lock()
 		h.pendingScope[p.ID] = scopedOperation{
 			action:   resp.ConfirmationAction,
@@ -896,35 +879,9 @@ func (h *TelegramHandler) sendConfirmationKeyboard(chatID int64, req turn.Reques
 		time.AfterFunc(time.Until(p.ExpiresAt), func() {
 			h.takePendingScope(p.ID)
 		})
-
-		if perCommand {
-			buttons = append(buttons, map[string]string{
-				"text": "Approve for this chat", "callback_data": "prompt:approve-session:" + p.ID,
-			})
-		}
-		if perTier {
-			buttons = append(buttons, map[string]string{
-				"text":          riskGrantLabel(resp.ConfirmationLabels),
-				"callback_data": "prompt:approve-session-risk:" + p.ID,
-			})
-		}
-		// "Always" is offered only when there is a principal to bind it
-		// to and somewhere to record it. Nil ApprovalRules hides the
-		// button rather than showing one that silently does nothing.
-		if perCommand && subject != "" && h.cfg.ApprovalRules != nil {
-			buttons = append(buttons, map[string]string{
-				"text": "Always allow", "callback_data": "prompt:approve-always:" + p.ID,
-			})
-		}
 	}
-	buttons = append(buttons, map[string]string{
-		"text": "Deny", "callback_data": "prompt:deny:" + p.ID,
-	})
-
-	h.postJSON("sendMessage", map[string]any{
-		"chat_id":      chatID,
-		"text":         "Confirmation required: " + resp.ConfirmationReason,
-		"reply_markup": map[string]any{"inline_keyboard": keyboardRows(buttons)},
+	_ = (&telegramResponder{h: h, chatID: chatID}).Prompt(context.Background(), Confirmation{
+		ID: p.ID, Reason: resp.ConfirmationReason, Action: p.Action, Resource: p.Resource, Options: options,
 	})
 }
 
