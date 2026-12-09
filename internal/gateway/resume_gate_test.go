@@ -42,13 +42,16 @@ func (s continuationSessionStore) Append(
 }
 
 func TestChannelResumeHoldsConversationGateThroughPersistence(t *testing.T) {
-	for _, channel := range []string{"telegram", "slack"} {
+	for _, channel := range []string{"telegram", "slack", ChannelSignal} {
 		for _, mode := range []QueueMode{QueueSerial, QueueLatest, QueueDebounce, QueueOff, QueueSmart} {
 			t.Run(channel+"/"+string(mode), func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					ref := SessionRef{Channel: channel, ChannelID: "555.notice.thread", UserID: "alice"}
-					if channel == "slack" {
+					switch channel {
+					case "slack":
 						ref.ChannelID = "C1/123.45"
+					case ChannelSignal:
+						ref.ChannelID = signalTestACI
 					}
 					key := cacheKey(ref)
 					leaser := &fakeLeaser{}
@@ -93,8 +96,11 @@ func TestChannelResumeHoldsConversationGateThroughPersistence(t *testing.T) {
 						ID: "prompt", TurnID: "paused-turn", SessionID: ref.ChannelID, RaisedFor: ref.UserID,
 						ChannelID: "555", Continuation: &Continuation{Messages: prior},
 					}
-					if channel == "slack" {
+					switch channel {
+					case "slack":
 						p.ChannelID = "C1"
+					case ChannelSignal:
+						p.ChannelID = signalTestACI
 					}
 					resume := channelResumeForTest(channel, g, conv, runner, p)
 					done := make(chan struct{})
@@ -145,7 +151,7 @@ func TestChannelResumeHoldsConversationGateThroughPersistence(t *testing.T) {
 }
 
 func TestChannelResumeReleasesGateOnErrorOrFurtherConfirmation(t *testing.T) {
-	for _, channel := range []string{"telegram", "slack"} {
+	for _, channel := range []string{"telegram", "slack", ChannelSignal} {
 		for _, outcome := range []string{"error", "confirmation"} {
 			t.Run(channel+"/"+outcome, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
@@ -192,6 +198,15 @@ func channelResumeWithDecision(channel string, g *TurnGate, conv *conversationLo
 		}
 		return func() { h.resumeAfterApproval(context.Background(), p) }
 	}
+	if channel == ChannelSignal {
+		h := &SignalHandler{
+			gate: g, conv: conv, runner: runner, log: discardLogger(),
+			cfg:            SignalConfig{Prompts: &fakePrompts{prompt: &Prompt{ID: "next", Decision: decision}}},
+			pendingPrompts: make(map[string][]signalPending),
+			pendingScope:   make(map[string]scopedOperation),
+		}
+		return func() { h.resumeAfterApproval(context.Background(), p) }
+	}
 	h := &SlackHandler{
 		gate: g, conv: conv, runner: runner, log: discardLogger(),
 		api: newSlackAPI("test", "https://slack.invalid", client),
@@ -200,9 +215,9 @@ func channelResumeWithDecision(channel string, g *TurnGate, conv *conversationLo
 	return func() { h.resumeAfterApproval(context.Background(), p, "123.45") }
 }
 
-// Sheardo on #511: both channels refuse a resume whose approval expired while it waited for the gate.
+// Sheardo on #511: every channel refuses a resume whose approval expired while it waited for the gate.
 func TestChannelResumeRefusesExpiredApproval(t *testing.T) {
-	for _, channel := range []string{"telegram", "slack"} {
+	for _, channel := range []string{"telegram", "slack", ChannelSignal} {
 		t.Run(channel, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				g := NewTurnGate(QueueSerial, 0, discardLogger()).WithLeaser(&fakeLeaser{}, time.Hour)
@@ -222,7 +237,7 @@ func TestChannelResumeRefusesExpiredApproval(t *testing.T) {
 }
 
 func TestChannelResumeStopsOnLeaseLoss(t *testing.T) {
-	for _, channel := range []string{"telegram", "slack"} {
+	for _, channel := range []string{"telegram", "slack", ChannelSignal} {
 		t.Run(channel, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				leaser := &fakeLeaser{beatErr: errors.New("ownership CAS failed"), beatErrAt: 1}

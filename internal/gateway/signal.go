@@ -16,6 +16,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/lifecycle"
+	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/signalcli"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -91,9 +92,18 @@ type SignalConfig struct {
 	SessionGrants     SessionGrants
 	CommandAuthorizer CommandAuthorizer
 
+	// Prompts, ConfirmationTTL, Approvals and ApprovalRules carry the
+	// same meaning as Telegram's and Slack's. Nil Prompts leaves a turn
+	// that needs confirmation paused, saying why.
+	Prompts         Prompts
+	ConfirmationTTL time.Duration
+	Approvals       SessionApprover
+	ApprovalRules   *policy.ApprovalRules
+
 	// ChannelState keeps the timestamps of messages already handled, so
 	// one signal-cli redelivers after a restart never runs a second
-	// turn. Nil keeps them in memory only, which a restart forgets.
+	// turn, and the prompts each sender may answer. Nil keeps both in
+	// memory only, which a restart forgets.
 	ChannelState ChannelStateStore
 
 	Logger *slog.Logger
@@ -127,6 +137,16 @@ type SignalHandler struct {
 	// handled timestamps. seen is that record when ChannelState is nil.
 	seenMu sync.Mutex
 	seen   map[string][]int64
+
+	// promptsMu serialises a sender's record of the prompts they may
+	// answer; pendingPrompts is that record when ChannelState is nil.
+	promptsMu      sync.Mutex
+	pendingPrompts map[string][]signalPending
+
+	// pendingScope is the operation behind each prompt that offered a
+	// scoped approval, for the grant its answer records.
+	pendingScopeMu sync.Mutex
+	pendingScope   map[string]scopedOperation
 }
 
 // NewSignalHandler builds the handler. A user_scopes key that is not an
@@ -167,14 +187,16 @@ func NewSignalHandler(cfg SignalConfig, runner turn.Runner) (*SignalHandler, err
 		cfg.QueueMode = QueueSerial
 	}
 	h := &SignalHandler{
-		cfg:        cfg,
-		runner:     runner,
-		log:        logger,
-		turns:      lifecycle.NewSlots(chatTurnMaxActive),
-		conv:       newConversationLog(cfg.Sessions, cfg.Compactor, cfg.Conversation, logger),
-		leaseRetry: continuationLeaseRetryInterval,
-		leaseWait:  signalLeaseWait,
-		seen:       make(map[string][]int64),
+		cfg:            cfg,
+		runner:         runner,
+		log:            logger,
+		turns:          lifecycle.NewSlots(chatTurnMaxActive),
+		conv:           newConversationLog(cfg.Sessions, cfg.Compactor, cfg.Conversation, logger),
+		leaseRetry:     continuationLeaseRetryInterval,
+		leaseWait:      signalLeaseWait,
+		seen:           make(map[string][]int64),
+		pendingPrompts: make(map[string][]signalPending),
+		pendingScope:   make(map[string]scopedOperation),
 	}
 	var leaser SessionLeaser
 	if cfg.Leaser != nil {
@@ -397,8 +419,13 @@ func (h *SignalHandler) storeSeen(ctx context.Context, sender string, seen []int
 
 // handleTurn runs one accepted message, in the same order as Telegram's
 // and Slack's handlers: commands, the conversation's gate, the transcript,
-// the run under the responsiveness guards, the reply.
+// the run under the responsiveness guards, the reply. A message from a
+// sender with a confirmation waiting is that confirmation's answer, and
+// never a turn.
 func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
+	if h.answerPending(ctx, msg) {
+		return
+	}
 	turnID := "signal-" + msg.sender + "-" + strconv.FormatInt(msg.timestamp, 10)
 	// The ACI is the conversation: a DM has one other party, and the
 	// client has checked it is a canonical UUID, which session keys
@@ -482,22 +509,16 @@ func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
 		h.conv.Append(ctx, session, turnID, newTurn)
 	}
 
-	var text string
-	switch {
-	case resp.NeedsConfirmation:
-		// Approval by reply comes with numbered prompts; until then the
-		// turn pauses safely and says why.
-		text = "Confirmation required: " + resp.ConfirmationReason
-	case resp.Reply == "":
-		text = "(empty reply)"
-	default:
+	if resp.NeedsConfirmation {
+		h.raiseConfirmation(ctx, req, resp, session, msg.sender)
+		return
+	}
+	text := resp.Reply
+	if text != "" {
 		text = h.cfg.Notices.Append(ctx, ChannelSignal, msg.sender, grantSubject(msg.claims), resp.Reply,
 			"user:"+signalUserIdentity(msg.sender))
 	}
-	if n := len(resp.Attachments); n > 0 {
-		text += fmt.Sprintf("\n\n(This turn made %d file(s), and files can't be sent over Signal yet.)", n)
-	}
-	h.reply(ctx, msg.sender, text)
+	h.reply(ctx, msg.sender, signalReplyText(text, resp.Attachments))
 }
 
 // admit takes the conversation for a turn through the gate. held is

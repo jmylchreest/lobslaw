@@ -506,6 +506,10 @@ func (n *Node) buildSignalHandler(ch config.GatewayChannelConfig, runner turn.Ru
 		Soul:              n.soulProvider,
 		SessionGrants:     n.sessionGrantsView(),
 		CommandAuthorizer: n.commandAuthorizerOrNil(),
+		Prompts:           n.promptRegistry,
+		ConfirmationTTL:   n.cfg.Gateway.ConfirmationTimeout,
+		Approvals:         n.approvals,
+		ApprovalRules:     n.approvalRules,
 		ChannelState:      channelState,
 		Logger:            n.log.With("channel", "signal"),
 	}, runner)
