@@ -49,6 +49,8 @@ type signalFake struct {
 	mu    sync.Mutex
 	calls []signalCall
 	sends int64
+	// unstamped answers sends with no timestamp.
+	unstamped bool
 }
 
 func newSignalFake(t *testing.T) (*signalFake, *signalcli.Client) {
@@ -80,7 +82,7 @@ func (f *signalFake) serve() {
 		}
 		f.mu.Lock()
 		call := signalCall{Method: req.Method, Params: req.Params, At: time.Now()}
-		if req.Method == "send" {
+		if req.Method == "send" && !f.unstamped {
 			f.sends++
 			call.Stamp = 1765300000000 + f.sends
 		}
@@ -92,6 +94,9 @@ func (f *signalFake) serve() {
 			result = `0`
 		case "send":
 			result = `{"timestamp":` + strconv.FormatInt(call.Stamp, 10) + `,"results":[{"type":"SUCCESS"}]}`
+			if call.Stamp == 0 {
+				result = `{"results":[{"type":"SUCCESS"}]}`
+			}
 		}
 		f.write(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"result":` + result + `}`)
 	}

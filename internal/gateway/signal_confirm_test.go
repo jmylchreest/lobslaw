@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strconv"
@@ -371,6 +372,69 @@ func TestSignalLaterMessageCancelsAnEarlierConfirmation(t *testing.T) {
 	}
 }
 
+// A confirmation sent without a timestamp has nothing a quote can name,
+// so after a restart an unquoted reply still cannot answer it.
+func TestSignalUnstampedConfirmationNeedsItsOwnClockAfterARestart(t *testing.T) {
+	t.Parallel()
+	hh := newSignalConfirmHarness(t, SignalConfig{})
+	hh.f.mu.Lock()
+	hh.f.unstamped = true
+	hh.f.mu.Unlock()
+	id := hh.ask(t, signalTestACI, 1765200000000, "save it")
+	hh.recorded(t, signalTestACI, id)
+	restarted := &signalConfirmHarness{
+		runner: hh.runner, prompts: hh.prompts, approvals: hh.approvals,
+		h: newTestSignalHandler(t, hh.h.cfg, hh.runner),
+	}
+	restarted.f = serveSignal(t, restarted.h)
+	if got := restarted.answer(t, signalTestACI, 1765200000001, "1"); !strings.HasPrefix(got, "Nothing has been approved.") {
+		t.Fatalf("got %q", got)
+	}
+	if d, _ := restarted.decision(t, id); d != PromptPending || hh.runner.resumes() != 0 {
+		t.Fatalf("prompt %v, %d resumes", d, hh.runner.resumes())
+	}
+}
+
+// Whether a message came after the confirmation is judged on the clock
+// that cannot step back, while this process remembers the send: a step
+// back in the wall clock cannot make a message sent before the
+// confirmation answer it.
+func TestSignalWallClockStepCannotMakeAnEarlierMessageAnAnswer(t *testing.T) {
+	t.Parallel()
+	hold := make(chan struct{})
+	// The wall clock stepped back before the send returned, so the
+	// recorded send time is earlier than the message's arrival.
+	st := &steppedShownState{}
+	hh := newSignalConfirmHarness(t, SignalConfig{ChannelState: st})
+	hh.runner.hold = hold
+	hh.f.deliver(signalText(signalTestACI, 1765200000000, "write the summary"))
+	signalEventually(t, func() bool { return hh.runner.ran() == 1 })
+	hh.f.deliver(signalText(signalTestACI, 1765200000001, "1"))
+	settle()
+	close(hold)
+	signalEventually(t, func() bool { return hh.runner.ran() == 2 })
+	settle()
+	first := hh.prompts.raised()[0]
+	if d, _ := hh.decision(t, first); d != PromptDenied || hh.runner.resumes() != 0 {
+		t.Fatalf("a 1 sent before the confirmation answered it: %v, %d resumes", d, hh.runner.resumes())
+	}
+}
+
+// steppedShownState records every confirmation as sent at the Unix epoch,
+// as a wall clock stepped far back would.
+type steppedShownState struct{ memChannelState }
+
+func (s *steppedShownState) Put(ctx context.Context, channel, key string, value []byte) error {
+	if strings.HasPrefix(key, "prompts-") {
+		var e map[string]any
+		if json.Unmarshal(value, &e) == nil && e["id"] != "" {
+			e["shown"] = 1
+			value, _ = json.Marshal(e)
+		}
+	}
+	return s.memChannelState.Put(ctx, channel, key, value)
+}
+
 // A number meant for a confirmation that a later message cancelled is
 // not applied to the confirmation that came after it, where the same
 // number can be a broader grant.
@@ -699,8 +763,10 @@ func TestSignalAnswerParsing(t *testing.T) {
 	}
 }
 
-// The prompts a sender may answer are kept in channel state, so a reply
-// after a restart still finds the question it answers.
+// The confirmation a sender may answer is kept in channel state, so it
+// can still be answered after a restart. Its send time there is on the
+// wall clock, which can step, so an answer then has to quote the
+// confirmation, or a message asking it again, to show it came after.
 func TestSignalAnswerSurvivesARestart(t *testing.T) {
 	t.Parallel()
 	hh := newSignalConfirmHarness(t, SignalConfig{})
@@ -712,7 +778,13 @@ func TestSignalAnswerSurvivesARestart(t *testing.T) {
 		h: newTestSignalHandler(t, hh.h.cfg, hh.runner),
 	}
 	restarted.f = serveSignal(t, restarted.h)
-	restarted.answer(t, signalTestACI, 1765200000001, "1")
+	if got := restarted.answer(t, signalTestACI, 1765200000001, "1"); !strings.HasPrefix(got, "Nothing has been approved.") {
+		t.Fatalf("an unquoted answer after a restart got %q", got)
+	}
+	if d, _ := restarted.decision(t, id); d != PromptPending {
+		t.Fatalf("an unquoted answer after a restart resolved the prompt: %v", d)
+	}
+	restarted.f.deliver(signalQuote(signalTestACI, 1765200000002, "1", hh.f.sentStamp("Reply with a number")))
 	signalEventually(t, func() bool { return hh.runner.resumes() == 1 })
 	if d, _ := restarted.decision(t, id); d != PromptApproved {
 		t.Fatalf("answer after a restart left the prompt %v", d)

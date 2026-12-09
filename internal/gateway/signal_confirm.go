@@ -47,6 +47,10 @@ type signalPending struct {
 	// that stamps a message's arrival. A message that arrived by then was
 	// not written as an answer to it.
 	Shown int64 `json:"shown"`
+	// shown is the same instant with its monotonic reading, known only to
+	// the process that raised the confirmation. The wall clock can step
+	// back; this cannot.
+	shown time.Time
 }
 
 // raiseConfirmation registers a paused turn's prompt and asks sender.
@@ -96,7 +100,12 @@ func (h *SignalHandler) raiseConfirmation(ctx context.Context, req turn.Request,
 		_ = h.cfg.Prompts.Resolve(p.ID, PromptDenied, PromptScopeOnce)
 		return
 	}
-	if err := h.replacePending(ctx, sender, signalPending{ID: p.ID, Options: options, Stamps: []int64{stamp}, Shown: time.Now().UnixNano()}); err != nil {
+	shown := time.Now()
+	entry := signalPending{ID: p.ID, Options: options, Shown: shown.UnixNano(), shown: shown}
+	if stamp != 0 {
+		entry.Stamps = []int64{stamp}
+	}
+	if err := h.replacePending(ctx, sender, entry); err != nil {
 		// A prompt no reply can be bound to could only time out; close it
 		// now and say so, rather than leave a question nobody can answer.
 		h.log.Error("signal: could not record the prompt; denying it", "prompt_id", p.ID, "err", err)
@@ -143,14 +152,28 @@ func (h *SignalHandler) settlePending(ctx context.Context, lease *Lease, msg sig
 		}
 		return false
 	}
-	if !msg.received.After(time.Unix(0, pending.Shown)) || !looksLikeAnswer(msg.text) {
+	// Raised by this process, its monotonic send time says whether msg
+	// came after it. Otherwise only the wall clock's is known, which can
+	// step back, so it can say msg came before, never that it came after.
+	local := !pending.shown.IsZero()
+	shown := pending.shown
+	if !local {
+		shown = time.Unix(0, pending.Shown)
+	}
+	if !msg.received.After(shown) || !looksLikeAnswer(msg.text) {
 		// Written before the question was asked, or not an answer to it.
 		h.cancelPending(held, msg.sender, p.ID)
 		h.reply(held, msg.sender, "Your earlier confirmation was cancelled because you sent a new message, so nothing was approved.")
 		return false
 	}
-	if msg.quoted != 0 && !slices.Contains(pending.Stamps, msg.quoted) {
+	quotesIt := msg.quoted != 0 && slices.Contains(pending.Stamps, msg.quoted)
+	switch {
+	case msg.quoted != 0 && !quotesIt:
 		h.reask(held, msg.sender, p, pending, "That replies to a different message; to answer this confirmation, reply with one of the numbers 1 to %d, or yes, or no.")
+		return true
+	case !local && !quotesIt:
+		// A quote of the question shows the answer came after it.
+		h.reask(held, msg.sender, p, pending, "I can't tell that it was sent after this confirmation. To answer, reply to this message (swipe it) with one of the numbers 1 to %d, or yes, or no.")
 		return true
 	}
 	verb, ok := signalAnswer(msg.text, pending.Options)
@@ -203,7 +226,7 @@ func (h *SignalHandler) reask(ctx context.Context, sender string, p *Prompt, pen
 	h.promptsMu.Lock()
 	defer h.promptsMu.Unlock()
 	e, _, err := h.loadPending(ctx, sender)
-	if err == nil && e.ID == p.ID {
+	if err == nil && e.ID == p.ID && stamp != 0 {
 		e.Stamps = append(e.Stamps, stamp)
 		if over := len(e.Stamps) - signalStampsKept; over > 0 {
 			e.Stamps = append(e.Stamps[:1], e.Stamps[1+over:]...)
@@ -340,6 +363,9 @@ func (h *SignalHandler) pendingFor(ctx context.Context, sender, principal string
 	if err != nil || e.ID == "" {
 		return signalPending{}, nil, dropped, err
 	}
+	if m := h.pendingPrompts[sender]; m.ID == e.ID {
+		e.shown = m.shown
+	}
 	p, err := h.cfg.Prompts.Get(e.ID)
 	if err != nil && !errors.Is(err, ErrPromptNotFound) {
 		return signalPending{}, nil, false, err
@@ -465,9 +491,12 @@ func (h *SignalHandler) storePending(ctx context.Context, sender string, e signa
 	}
 	if e.ID == "" {
 		delete(h.pendingPrompts, sender)
-	} else {
-		h.pendingPrompts[sender] = e
+		return nil
 	}
+	if m := h.pendingPrompts[sender]; m.ID == e.ID && e.shown.IsZero() {
+		e.shown = m.shown
+	}
+	h.pendingPrompts[sender] = e
 	return nil
 }
 
