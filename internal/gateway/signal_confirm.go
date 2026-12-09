@@ -349,7 +349,9 @@ func (h *SignalHandler) dropPrompt(ctx context.Context, sender, id string) {
 	}
 }
 
-// loadPending reads sender's record.
+// loadPending reads sender's record. One that cannot be parsed is
+// dropped rather than refuse the sender's every message: the prompt it
+// named can no longer be answered here, and times out as a denial.
 func (h *SignalHandler) loadPending(ctx context.Context, sender string) (signalPending, error) {
 	if h.cfg.ChannelState == nil {
 		return h.pendingPrompts[sender], nil
@@ -363,7 +365,11 @@ func (h *SignalHandler) loadPending(ctx context.Context, sender string) (signalP
 	}
 	var e signalPending
 	if err := json.Unmarshal(raw, &e); err != nil {
-		return signalPending{}, fmt.Errorf("signal: confirmation record for %s: %w", sender, err)
+		h.log.Warn("signal: unreadable confirmation record dropped", "sender", sender, "err", err)
+		if err := h.storePending(ctx, sender, signalPending{}); err != nil {
+			h.log.Warn("signal: could not clear the unreadable confirmation record", "sender", sender, "err", err)
+		}
+		return signalPending{}, nil
 	}
 	return e, nil
 }

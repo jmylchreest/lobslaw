@@ -460,6 +460,23 @@ func TestSignalCommandRunsWhileAConfirmationWaits(t *testing.T) {
 	signalEventually(t, func() bool { return hh.runner.resumes() == 1 })
 }
 
+// A record of waiting confirmations that cannot be read is dropped, not
+// kept as a reason to refuse every message from the sender.
+func TestSignalUnreadableConfirmationRecordDoesNotLockTheSenderOut(t *testing.T) {
+	t.Parallel()
+	st := &memChannelState{}
+	if err := st.Put(t.Context(), ChannelSignal, "prompts-"+signalTestACI, []byte("{not json")); err != nil {
+		t.Fatal(err)
+	}
+	hh := newSignalConfirmHarness(t, SignalConfig{ChannelState: st})
+	id := hh.ask(t, signalTestACI, 1765200000000, "save it")
+	hh.answer(t, signalTestACI, 1765200000001, "1")
+	signalEventually(t, func() bool { return hh.runner.resumes() == 1 })
+	if d, _ := hh.decision(t, id); d != PromptApproved {
+		t.Fatalf("prompt %v", d)
+	}
+}
+
 // The reason is the model's choice of command, so it is set apart from
 // the answers and cannot draw a list of its own.
 func TestSignalPromptReasonCannotDrawItsOwnAnswers(t *testing.T) {
