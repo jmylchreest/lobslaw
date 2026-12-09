@@ -441,9 +441,16 @@ func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
 
 	if name, args, ok := telegramCommand(msg.text); ok && h.commands.Has(name) {
 		h.receipt(ctx, msg.sender, msg.timestamp)
-		h.reply(ctx, msg.sender, h.commands.Dispatch(ctx, CommandRequest{
+		// Starting afresh drops the paused turn too, rather than leave it
+		// to resume into what the sender asked to drop.
+		cancelled := signalCommandDropsConfirmation(name, args) && h.cancelWaiting(ctx, msg)
+		out := h.commands.Dispatch(ctx, CommandRequest{
 			Name: name, Args: args, Claims: msg.claims, Session: session,
-		}))
+		})
+		if cancelled {
+			out += "\n\nYour waiting confirmation was cancelled too, so nothing was approved."
+		}
+		h.reply(ctx, msg.sender, out)
 		return
 	}
 

@@ -162,6 +162,31 @@ func (h *SignalHandler) settlePending(ctx context.Context, lease *Lease, msg sig
 	return true
 }
 
+// signalCommandDropsConfirmation reports whether a command starts the
+// conversation afresh or withdraws what it approved, either of which a
+// paused turn should not outlive.
+func signalCommandDropsConfirmation(name, args string) bool {
+	return name == "new" || (name == "grants" && strings.EqualFold(strings.TrimSpace(args), "revoke"))
+}
+
+// cancelWaiting denies the confirmation waiting for msg's sender, if
+// there is one, and reports whether there was.
+func (h *SignalHandler) cancelWaiting(ctx context.Context, msg signalMessage) bool {
+	if h.cfg.Prompts == nil {
+		return false
+	}
+	_, p, _, err := h.pendingFor(ctx, msg.sender, msg.claims.UserID)
+	if err != nil {
+		h.log.Warn("signal: could not read the sender's pending confirmation", "sender", msg.sender, "err", err)
+		return false
+	}
+	if p == nil {
+		return false
+	}
+	h.cancelPending(ctx, msg.sender, p.ID)
+	return true
+}
+
 // signalStampsKept bounds the timestamps kept for one confirmation: the
 // confirmation's own and those of the latest messages asking it again.
 const signalStampsKept = 16

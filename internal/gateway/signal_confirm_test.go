@@ -480,14 +480,40 @@ func TestSignalCommandRunsWhileAConfirmationWaits(t *testing.T) {
 	t.Parallel()
 	hh := newSignalConfirmHarness(t, SignalConfig{})
 	id := hh.ask(t, signalTestACI, 1765200000000, "save it")
-	if got := hh.answer(t, signalTestACI, 1765200000001, "/new"); strings.Contains(got, "approved") {
-		t.Fatalf("/new got %q", got)
+	if got := hh.answer(t, signalTestACI, 1765200000001, "/help"); strings.Contains(got, "approved") {
+		t.Fatalf("/help got %q", got)
 	}
 	if d, _ := hh.decision(t, id); d != PromptPending {
 		t.Fatalf("prompt %v after a command", d)
 	}
 	hh.answer(t, signalTestACI, 1765200000002, "1")
 	signalEventually(t, func() bool { return hh.runner.resumes() == 1 })
+}
+
+// Starting afresh, or revoking the conversation's grants, cancels the
+// confirmation waiting, rather than leave a paused turn to resume into
+// what the sender asked to drop.
+func TestSignalStartingAfreshCancelsAWaitingConfirmation(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"/new", "/grants revoke", "/grants REVOKE "} {
+		t.Run(command, func(t *testing.T) {
+			t.Parallel()
+			hh := newSignalConfirmHarness(t, SignalConfig{CommandAuthorizer: fakeAuthz{allow: true}, SessionGrants: &fakeGrants{}})
+			id := hh.ask(t, signalTestACI, 1765200000000, "save it")
+			if got := hh.answer(t, signalTestACI, 1765200000001, command); !strings.Contains(got, "cancelled") {
+				t.Fatalf("%s got %q", command, got)
+			}
+			if d, _ := hh.decision(t, id); d != PromptDenied {
+				t.Fatalf("prompt %v after %s", d, command)
+			}
+			hh.f.deliver(signalText(signalTestACI, 1765200000002, "1"))
+			signalEventually(t, func() bool { return hh.runner.ran() == 2 })
+			settle()
+			if hh.runner.resumes() != 0 {
+				t.Fatalf("a 1 after %s resumed the paused turn", command)
+			}
+		})
+	}
 }
 
 // A record that becomes unreadable while its confirmation waits denies
