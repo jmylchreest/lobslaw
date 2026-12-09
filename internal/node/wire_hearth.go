@@ -177,6 +177,9 @@ func (n *Node) registerHearthDelivery(h *hearth.Service) error {
 	if err := n.registerHearthPeerMessages(); err != nil {
 		return err
 	}
+	if err := n.registerHearthProgress(h); err != nil {
+		return err
+	}
 	if err := n.builtinsRegistry.Register(name, func(ctx context.Context, args map[string]string) ([]byte, int, error) {
 		id, ok := turn.IdentityFrom(ctx)
 		owner := id.BotOwner.String()
@@ -232,4 +235,53 @@ func (n *Node) registerHearthPeerMessages() error {
 		return err
 	}
 	return n.toolRegistry.Register(&types.ToolDef{Name: hearthPeerTool, Path: compute.BuiltinScheme + hearthPeerTool, RiskTier: types.RiskCommunicating, Description: "Send a message directly to another agent in this workshop. Use for a note, sharing information, or a question they can read on their next turn. Use bot_list to find their ID. This delivers a message without launching work; use ask_bot or inbox_post for a delegated task when allowed.", ParametersSchema: []byte(`{"type":"object","properties":{"bot_id":{"type":"string"},"text":{"type":"string"}},"required":["bot_id","text"],"additionalProperties":false}`)})
+}
+
+const hearthProgressTool = "post_hob_progress"
+
+// Progress is a transient in-memory console hint, so it is reversible and needs no confirmation.
+func (n *Node) registerHearthProgress(h *hearth.Service) error {
+	const stepArg, percentArg = "step", "percent"
+	if err := n.builtinsRegistry.Register(hearthProgressTool, func(ctx context.Context, args map[string]string) ([]byte, int, error) {
+		id, ok := turn.IdentityFrom(ctx)
+		owner := id.BotOwner.String()
+		if !ok || !id.IsBot() || id.Shared || owner == "" || n.validateTeamClaims(ctx, owner, id.OriginalClaims) != nil {
+			return nil, 2, errors.New("progress requires a named hob acting for its owner")
+		}
+		bot, err := n.botSvc.Get(ctx, id.BotID)
+		if err != nil || bot.GetOwner() != owner {
+			return nil, 2, errors.New("progress owner mismatch")
+		}
+		if scope, ok := compute.TaskScopeFrom(ctx); ok && (scope.Owner != owner || scope.Actor != id.Principal.String()) {
+			return nil, 2, errors.New("progress task belongs to another hob")
+		}
+		for key := range args {
+			if key != stepArg && key != percentArg {
+				return nil, 2, errors.New("unknown argument")
+			}
+		}
+		percent, err := hearth.ParseProgressPercent(args[percentArg])
+		if err != nil {
+			return nil, 2, err
+		}
+		if err := h.PostProgress(ctx, owner, id.BotID, bot.GetGroupId(), compute.TaskIDFrom(ctx), id.BotChatTurnID(), args[stepArg], percent); err != nil {
+			return nil, 2, err
+		}
+		return []byte(`{"recorded":true}`), 0, nil
+	}); err != nil {
+		return err
+	}
+	schema, err := json.Marshal(map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			stepArg:    map[string]any{"type": "string", "maxLength": hearth.ProgressStepMaxRunes, "description": `What you are doing now, in a few words, e.g. "Comparing three pricing pages"`},
+			percentArg: map[string]any{"type": "integer", "minimum": 0, "maximum": hearth.ProgressPercentMax, "description": "Optional estimate of how much of this job is done"},
+		},
+		"required":             []string{stepArg},
+		"additionalProperties": false,
+	})
+	if err != nil {
+		return err
+	}
+	return n.toolRegistry.Register(&types.ToolDef{Name: hearthProgressTool, Path: compute.BuiltinScheme + hearthProgressTool, RiskTier: types.RiskReversible, Description: "Show the owner what you are working on during a Hob job; it appears live on the job card. Call it when you start a new step, not for every action. Only your latest step is kept. Skip it for short replies.", ParametersSchema: schema})
 }

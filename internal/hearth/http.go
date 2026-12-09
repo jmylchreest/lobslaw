@@ -25,6 +25,8 @@ type Snapshot struct {
 	Last         time.Time         `json:"last"`
 	Demo         bool              `json:"demo"`
 	Hosts        []string          `json:"hosts,omitempty"`
+	Progress     []Progress        `json:"progress,omitempty"` // newest first
+	Now          time.Time         `json:"now"`                // server time, so "updated Ns ago" ignores client clock skew
 }
 
 // SchedulePreview is the schedule as it would be saved and its next previewRunCount runs.
@@ -42,6 +44,8 @@ func (s *Service) snapshot(owner string) Snapshot {
 		out.ChatExample = sampleChatExample
 	}
 	w := s.state[owner]
+	out.Now = time.Now().UTC()
+	out.Progress = s.liveProgress(owner, w, out.Now)
 	if w == nil {
 		return out
 	}

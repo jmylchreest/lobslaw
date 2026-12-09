@@ -18,6 +18,15 @@ func TaskIDFrom(ctx context.Context) string {
 	return ""
 }
 
+// TaskScopeFrom returns the claimed task bound to this execution leg, if any.
+func TaskScopeFrom(ctx context.Context) (turn.TaskScope, bool) {
+	t, ok := ctx.Value(taskExecutionKey{}).(*taskExecution)
+	if !ok {
+		return turn.TaskScope{}, false
+	}
+	return t.scope, true
+}
+
 type taskExecution struct {
 	scope turn.TaskScope
 	check func(context.Context, *pb.CheckGrantTaskApprovalRequest) (*pb.CheckGrantTaskApprovalResponse, error)
