@@ -41,7 +41,7 @@ type signalPending struct {
 func (h *SignalHandler) raiseConfirmation(ctx context.Context, req turn.Request, resp *turn.Response, session SessionRef, sender string) {
 	if h.cfg.Prompts == nil {
 		// No registry: the turn pauses safely and says why.
-		h.reply(ctx, sender, "Confirmation required: "+resp.ConfirmationReason)
+		h.reply(ctx, sender, signalReasonText(resp.ConfirmationReason))
 		return
 	}
 	ttl := h.cfg.ConfirmationTTL
@@ -63,7 +63,7 @@ func (h *SignalHandler) raiseConfirmation(ctx context.Context, req turn.Request,
 	})
 	if err != nil {
 		h.log.Error("signal: prompt registration failed", "err", err)
-		h.reply(ctx, sender, "Confirmation required: "+resp.ConfirmationReason)
+		h.reply(ctx, sender, signalReasonText(resp.ConfirmationReason))
 		return
 	}
 	subject := grantSubject(req.Claims)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
@@ -695,10 +696,41 @@ func (r *signalResponder) Prompt(ctx context.Context, c Confirmation) error {
 
 func signalPromptText(c Confirmation) string {
 	var b strings.Builder
-	b.WriteString("Confirmation required: " + c.Reason + "\n\nReply with a number:\n")
+	b.WriteString(signalReasonText(c.Reason) + "\n\nReply with a number:\n")
 	for i, o := range c.Options {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, o.Label)
 	}
 	fmt.Fprintf(&b, "\nOr reply yes for 1, or no for %d.", len(c.Options))
+	return b.String()
+}
+
+// signalReasonMax bounds the reason as sent, so a long one cannot push
+// the answers below it past the cap on a message.
+const signalReasonMax = 4 << 10
+
+// signalReasonText is a confirmation's reason as sent. The reason can be
+// a command the model chose, so it is set apart as a block with "> " at
+// the start of every line, and nothing in it can stand where an answer
+// would. Every character that starts a new line in a Signal app does so
+// here, and invisible format characters, which can reorder a line or
+// hide its marker, are dropped.
+func signalReasonText(reason string) string {
+	var b strings.Builder
+	b.WriteString("Confirmation required:\n> ")
+	for _, r := range reason {
+		if b.Len() >= signalReasonMax {
+			b.WriteString(" (cut short)")
+			break
+		}
+		switch {
+		case r == '\n' || r == '\r' || r == '\v' || r == '\f' || r == '\u0085' || r == '\u2028' || r == '\u2029':
+			b.WriteString("\n> ")
+		case r == '\t':
+			b.WriteByte(' ')
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
+		default:
+			b.WriteRune(r)
+		}
+	}
 	return b.String()
 }

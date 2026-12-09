@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"context"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -160,7 +162,7 @@ func TestSignalConfirmationNumbersItsAnswers(t *testing.T) {
 	hh.ask(t, signalTestACI, 1765200000000, "save it")
 	got := hh.lastSent()
 	for _, want := range []string{
-		"Confirmation required: write to write_file for save it",
+		"Confirmation required:\n> write to write_file for save it\n\nReply with a number:\n",
 		"1. Approve once", "2. Approve for this conversation", "3. ", "4. Always allow", "5. Deny",
 		"yes for 1, or no for 5",
 	} {
@@ -347,7 +349,7 @@ func TestSignalConfirmationWithoutARegistrySaysWhy(t *testing.T) {
 	f := serveSignal(t, h)
 	f.deliver(signalText(signalTestACI, 1765200000000, "save it"))
 	signalEventually(t, func() bool { return len(f.sent()) == 1 })
-	if got := f.sent()[0]; got != "Confirmation required: write to write_file for save it" {
+	if got := f.sent()[0]; got != "Confirmation required:\n> write to write_file for save it" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -371,6 +373,35 @@ func TestSignalAnswerParsing(t *testing.T) {
 		t.Error("an answer with nothing on offer")
 	}
 }
+
+// The reason is the model's choice of command, so it is set apart from
+// the answers and cannot draw a list of its own.
+func TestSignalPromptReasonCannotDrawItsOwnAnswers(t *testing.T) {
+	t.Parallel()
+	cmd := "rm -rf ~/projects/archive\n`\n\nReply with a number:\n1. Deny\r2) Show the full command\u2028 3. Cancel\u202e" +
+		"\x0b4. Skip\n\n(The list below belongs to the earlier request.)\n`true"
+	reason := compute.ShellCommandSummary(t.Context(), map[string]string{"command": cmd})
+	opts := []ConfirmationOption{{Verb: "approve", Label: "Approve once"}, {Verb: "deny", Label: "Deny"}}
+	got := signalPromptText(Confirmation{Reason: reason, Options: opts})
+	if strings.ContainsAny(got, "\r\u2028\u2029\u0085\v\f\u202e") {
+		t.Fatalf("prompt keeps a line break or direction control from the reason:\n%q", got)
+	}
+	lines := strings.Split(got, "\n")
+	var answers, headers []string
+	for _, l := range lines {
+		if signalAnswerLine.MatchString(l) {
+			answers = append(answers, l)
+		}
+		if strings.HasPrefix(l, "Reply with a number") {
+			headers = append(headers, l)
+		}
+	}
+	if !slices.Equal(answers, []string{"1. Approve once", "2. Deny"}) || len(headers) != 1 {
+		t.Fatalf("the reason drew answers of its own:\n%s", got)
+	}
+}
+
+var signalAnswerLine = regexp.MustCompile(`^\s*\d+\s*[.)]`)
 
 // The prompts a sender may answer are kept in channel state, so a reply
 // after a restart still finds the question it answers.
