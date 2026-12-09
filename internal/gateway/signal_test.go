@@ -448,3 +448,25 @@ func TestSignalReplyIsCapped(t *testing.T) {
 		t.Fatal("a short reply was changed")
 	}
 }
+
+// Two keys for one ACI, in different case, are a conflict the operator
+// must settle: taking whichever the map yields last would make access
+// depend on iteration order.
+func TestSignalUserScopesRefuseTwoKeysForOneACI(t *testing.T) {
+	t.Parallel()
+	scopes := map[string]string{signalTestACI: "owner", strings.ToUpper(signalTestACI): ""}
+	if _, err := NewSignalHandler(SignalConfig{
+		UserScopes: map[string]string{signalTestACI: "owner", " " + signalTestACI + " ": "public"},
+	}, &scriptedRunner{}); err == nil {
+		t.Fatal("a key differing only in whitespace was accepted beside its ACI")
+	}
+	for range 50 {
+		_, err := NewSignalHandler(SignalConfig{UserScopes: scopes, Logger: discardLogger()}, &scriptedRunner{})
+		if err == nil {
+			t.Fatal("two user_scopes keys for one ACI were accepted")
+		}
+		if !strings.Contains(err.Error(), strconv.Quote(signalTestACI)) || !strings.Contains(err.Error(), strconv.Quote(strings.ToUpper(signalTestACI))) {
+			t.Fatalf("error does not name both keys: %v", err)
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -121,12 +122,19 @@ func NewSignalHandler(cfg SignalConfig, runner turn.Runner) (*SignalHandler, err
 		return nil, errors.New("signal: runner required")
 	}
 	scopes := make(map[string]string, len(cfg.UserScopes))
-	for k, v := range cfg.UserScopes {
+	keyFor := make(map[string]string, len(cfg.UserScopes))
+	// Sorted, so a conflict is reported the same way every time.
+	for _, k := range slices.Sorted(maps.Keys(cfg.UserScopes)) {
 		aci := strings.ToLower(strings.TrimSpace(k))
 		if !signalcli.IsACI(aci) {
 			return nil, fmt.Errorf("signal: user_scopes key %q is not an ACI; Signal senders are keyed by their account UUID, not their number", k)
 		}
-		scopes[aci] = v
+		// Keeping either would let map order decide this sender's access.
+		if prev, dup := keyFor[aci]; dup {
+			return nil, fmt.Errorf("signal: user_scopes keys %q and %q are the same ACI; keep one", prev, k)
+		}
+		keyFor[aci] = k
+		scopes[aci] = cfg.UserScopes[k]
 	}
 	cfg.UserScopes = scopes
 	logger := cfg.Logger
