@@ -1019,6 +1019,14 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 	}
 	// Read again after the gate: the prompt may have changed while this tap waited.
 	if p, err := h.cfg.Prompts.Get(promptID); err == nil {
+		if p.Channel != "telegram" {
+			// Only Telegram's own prompts. A REST or console turn waits
+			// on its prompt and resumes the moment it resolves, before a
+			// grant this tap records after winning could be written.
+			h.log.Warn("telegram: refusing a callback on another channel's prompt", "prompt", promptID, "channel", p.Channel)
+			h.answerCallback(q, "That confirmation can't be answered here.")
+			return
+		}
 		if p.Decision != PromptPending {
 			h.answerCallback(q, resolveFailureReply(ErrPromptResolved))
 			return

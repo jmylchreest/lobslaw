@@ -155,6 +155,14 @@ func (h *SlackHandler) handleInteraction(ctx context.Context, in slackInteractio
 	// Read before resolving: Resolve is a CAS that can lose to another
 	// node, and the loser must not consume the turn it did not win.
 	prompt, getErr := h.cfg.Prompts.Get(promptID)
+	if getErr == nil && prompt != nil && prompt.Channel != ChannelSlack {
+		// Only Slack's own prompts. A REST or console turn waits on its
+		// prompt and resumes the moment it resolves, before a grant this
+		// tap records after winning could be written.
+		h.log.Warn("slack: refusing a tap on another channel's prompt", "prompt", promptID, "channel", prompt.Channel)
+		h.sendText(ctx, channel, thread, "That confirmation can't be answered here.")
+		return
+	}
 
 	// The conversation a grant is scoped to comes from the PROMPT, not
 	// from the tap.
