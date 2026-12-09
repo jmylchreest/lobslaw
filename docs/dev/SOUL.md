@@ -10,11 +10,20 @@ The adjuster owns the effective snapshot. File reload replaces its baseline; too
 
 The soul is standing configuration, never the current task. The existing prompt contract precedes its Markdown guidance, and the guidance carries an additional instruction to apply it silently rather than acknowledge, recite, or answer it. The user message stays separate. Recording-provider tests verify this separation; they do not prove every model will follow the guidance on every turn.
 
+`lobslaw init` writes the selected voice as ordinary Markdown so the operator can edit it without
+maintaining a runtime preset reference. The runtime fallback uses Direct. For a recognized legacy
+stock file, `Load` substitutes the current Direct body in memory. The allowlist fingerprints complete
+files with normalized line endings, independently of the frontmatter schema version. Even a comment
+or a custom name opts out of stock matching. No file is rewritten, so startup and reload also work
+with read-only container mounts.
+
 Sources: `internal/soul/loader.go`, `adjuster.go`, `mutate.go`, `store.go`; `internal/node/soul_tune_adapter.go`, `soul_tune_service.go`, `wire_compute.go`; `internal/compute/agent.go`; `pkg/promptgen/generate.go`, `sections.go`.
 
 ```mermaid
 flowchart LR
+    Init["lobslaw init: select voice and display name"] --> File
     File[Operator SOUL.md] --> Loader[Validated baseline loader]
+    Default["Direct guidance: missing file or exact legacy stock match"] --> Loader
     Loader --> Adjuster[Effective soul adjuster]
     Overlay[Chief overlay soul:tune] --> Adjuster
     BotOverlay[Per-bot overlay soul:tune:id] --> Adjuster
@@ -54,7 +63,7 @@ sequenceDiagram
 
 | Field | Current behavior | Consequence |
 |---|---|---|
-| `name` | Stored, tunable, shown by `soul_get`; deliberately omitted by `BuildIdentity` | A rename changes metadata; it does not automatically insert a named character into the prompt. An operator can still explicitly name a persona in prose. |
+| `name` | Stored, tunable, shown by `soul_get`; the validated effective name is a display label in the main assistant's prompt | The label takes precedence over old names in standing guidance; it conveys no product identity. Invalid legacy names are omitted from the prompt. Named bots use their own display names. |
 | `persona_description` | Rendered in the identity section | Keep it about disposition and role, not an instruction to perform the current task. |
 | Markdown body | Rendered as standing soul guidance after the prompt contract | Put detailed writing preferences here. It is not a conversation message. |
 | `scope` | Defaults to `default`; rendered as identity metadata | It does not select among souls or establish authorization. Do not mistake it for a confidentiality boundary. |

@@ -119,7 +119,13 @@ start. See [Data migrations](/operating/data-migrations).
 
 ## `lobslaw init`
 
-Interactive scaffold — walks through prompts, writes `config.toml`, `.env`, `data/`, `audit/`, `certs/`. See [Getting Started → From Source](/getting-started/from-source) for the full walkthrough.
+Interactive scaffold — walks through prompts, writes `config.toml`, `.env`, `SOUL.md`,
+`data/`, `audit/`, and `certs/`. See [Getting Started → From Source](/getting-started/from-source)
+for the full walkthrough.
+
+With `--non-interactive`, set `LOBSLAW_INIT_SOUL_PRESET` to `direct` (the default), `warm`, or
+`dry-wit`. Existing customized `SOUL.md` files keep their guidance on upgrade; edit the file
+directly to change an existing deployment's voice.
 
 ## `lobslaw doctor`
 

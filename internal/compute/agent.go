@@ -744,6 +744,11 @@ func (a *Agent) fillDefaults(ctx context.Context, req *ProcessMessageRequest) er
 			// Language choice is turn-local. Never mutate a shared baseline or
 			// classify configuration, recalled context, or the previous reply.
 			turnConfig := *config
+			// Named bots already have a label in their own brief.
+			turnConfig.Name = ""
+			if req.BotID == "" && req.Bot == nil {
+				turnConfig.Name, _ = soul.SanitiseName(config.Name)
+			}
 			if turnConfig.Language.Detect {
 				if detected := a.cfg.LanguageDetector.Detect(soul.LanguageSample(req.Message)); detected != "" {
 					turnConfig.Language.Default = detected

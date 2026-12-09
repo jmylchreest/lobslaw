@@ -28,10 +28,15 @@ cd ~/.config/lobslaw
 ~/path/to/lobslaw init
 ```
 
+Setup asks for an assistant name and shows sample replies for **Direct**, **Warm**, and
+**Dry wit**. Press Enter for Direct. The choice is saved in `SOUL.md`, which you can edit
+later.
+
 Interactive prompts produce:
 
 - `config.toml` — main config.
 - `.env` — secrets, chmod 0600.
+- `SOUL.md` — the assistant's display name and writing guidance.
 - `data/` — raft state, vector index, episodic memory.
 - `audit/` — JSONL audit log.
 - `certs/` — generated next.

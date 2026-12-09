@@ -30,13 +30,13 @@ func TestGenerateZeroInputStillProducesSections(t *testing.T) {
 func TestGenerateWithSoul(t *testing.T) {
 	t.Parallel()
 	soul := &types.SoulConfig{
-		Name:               "Jarvis", // MUST NOT appear
+		Name:               "Jarvis",
 		Scope:              "personal",
 		PersonaDescription: "A helpful assistant.",
 	}
 	got := Generate(GenerateInput{Soul: soul})
-	if strings.Contains(got, "Jarvis") {
-		t.Error("SECURITY: soul name must not appear in the assembled prompt")
+	if !strings.Contains(got, `display name: "Jarvis"`) {
+		t.Error("assistant display label missing")
 	}
 	if !strings.Contains(got, "A helpful assistant.") {
 		t.Error("persona description missing")

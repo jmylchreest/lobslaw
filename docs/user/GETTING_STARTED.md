@@ -18,10 +18,14 @@ cd ~/.config/lobslaw    # or wherever you want the data dir
 lobslaw init
 ```
 
+Choose a display name and preview **Direct**, **Warm**, and **Dry wit** before selecting a voice.
+Press Enter for Direct. You can edit the resulting `SOUL.md` later.
+
 Interactive prompts produce:
 
 - `config.toml` — the main config.
 - `.env` — your secrets (chmod 0600). Never commit this.
+- `SOUL.md` — the assistant's display name and writing guidance.
 - `data/` — raft state, vector index, episodic memory.
 - `audit/` — JSONL audit log.
 - `certs/` — mTLS material (generated next).
