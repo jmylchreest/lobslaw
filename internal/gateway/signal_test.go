@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strconv"
@@ -469,4 +470,87 @@ func TestSignalUserScopesRefuseTwoKeysForOneACI(t *testing.T) {
 			t.Fatalf("error does not name both keys: %v", err)
 		}
 	}
+}
+
+// refusingThenLeaser refuses the conversation lease, as a node does
+// while another still holds it, until refusals run out.
+type refusingThenLeaser struct {
+	mu       sync.Mutex
+	refusals int
+	attempts int
+}
+
+func (l *refusingThenLeaser) AcquireLease(context.Context, string, string) (LeaseHandle, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.attempts++
+	if l.refusals != 0 {
+		l.refusals--
+		return nil, fmt.Errorf("%w: held by node-b", ErrLeaseUnavailable)
+	}
+	return nopLeaseHandle{}, nil
+}
+
+type nopLeaseHandle struct{}
+
+func (nopLeaseHandle) Heartbeat(context.Context) error { return nil }
+func (nopLeaseHandle) Release(context.Context)         {}
+
+// While another node still holds the conversation, as it does through
+// an ownership handoff, the message is not dropped and not marked read:
+// it waits for the conversation, then runs.
+func TestSignalLeaseRefusalWaitsForTheConversation(t *testing.T) {
+	t.Parallel()
+	leaser := &refusingThenLeaser{refusals: 1}
+	runner := &scriptedRunner{replies: []string{"pong"}}
+	h := newTestSignalHandler(t, SignalConfig{
+		UserScopes: map[string]string{signalTestACI: "owner"},
+		Leaser:     leaser,
+	}, runner)
+	f := serveSignal(t, h)
+
+	f.deliver(signalText(signalTestACI, 1765200000000, "ping"))
+	signalEventually(t, func() bool { return slices.Contains(f.sent(), "pong") })
+	if got := f.receipts(); !slices.Equal(got, []int64{1765200000000}) {
+		t.Fatalf("receipts %v, want one, once the turn was admitted", got)
+	}
+	if n := len(runner.runs()); n != 1 {
+		t.Fatalf("%d turns", n)
+	}
+}
+
+// A conversation that never comes free leaves the message unread and
+// out of the record, and the sender is asked to send it again: a
+// redelivery of it is then acted on, not taken for a duplicate.
+func TestSignalLeaseNeverFreeAsksForAResend(t *testing.T) {
+	t.Parallel()
+	leaser := &refusingThenLeaser{refusals: -1}
+	runner := &scriptedRunner{replies: []string{"pong"}}
+	state := &memChannelState{}
+	h := newTestSignalHandler(t, SignalConfig{
+		UserScopes:   map[string]string{signalTestACI: "owner"},
+		Leaser:       leaser,
+		ChannelState: state,
+	}, runner)
+	h.leaseRetry, h.leaseWait = 5*time.Millisecond, 50*time.Millisecond
+	f := serveSignal(t, h)
+
+	msg := signalText(signalTestACI, 1765200000000, "ping")
+	f.deliver(msg)
+	signalEventually(t, func() bool { return len(f.sent()) == 1 })
+	if !strings.Contains(f.sent()[0], "send it again") {
+		t.Fatalf("sender told %q", f.sent()[0])
+	}
+	if got := f.receipts(); len(got) != 0 {
+		t.Fatalf("receipts %v for a message nothing acted on", got)
+	}
+	if n := len(runner.runs()); n != 0 {
+		t.Fatalf("%d turns", n)
+	}
+
+	leaser.mu.Lock()
+	leaser.refusals = 0
+	leaser.mu.Unlock()
+	f.deliver(msg)
+	signalEventually(t, func() bool { return slices.Contains(f.sent(), "pong") })
 }

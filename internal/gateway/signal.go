@@ -46,6 +46,12 @@ const (
 
 	// signalCallTimeout bounds one call to signal-cli on the reply path.
 	signalCallTimeout = 30 * time.Second
+
+	// signalLeaseWait is how long a message waits for a conversation
+	// another node still holds, as one does through an ownership
+	// handoff: long enough for that node's turn to reach its hard
+	// timeout and finish.
+	signalLeaseWait = DefaultHardTimeout + time.Minute
 )
 
 // signalTruncated ends a reply cut at signalMaxReplyBytes.
@@ -109,9 +115,17 @@ type SignalHandler struct {
 	clientMu sync.Mutex
 	client   *signalcli.Client
 
-	// seen is the in-memory record of handled timestamps per sender,
-	// used when ChannelState is nil. Only Serve's loop touches it.
-	seen map[string][]int64
+	// leases, when a leaser is wired, tells a conversation another node
+	// holds from a message the queue let go: the gate reports both as
+	// Dropped. leaseRetry and leaseWait pace and bound the wait for it.
+	leases     *refusalLeaser
+	leaseRetry time.Duration
+	leaseWait  time.Duration
+
+	// seenMu serialises reading and rewriting a sender's record of
+	// handled timestamps. seen is that record when ChannelState is nil.
+	seenMu sync.Mutex
+	seen   map[string][]int64
 }
 
 // NewSignalHandler builds the handler. A user_scopes key that is not an
@@ -148,17 +162,24 @@ func NewSignalHandler(cfg SignalConfig, runner turn.Runner) (*SignalHandler, err
 		logger.Warn("signal: no channel state store; a message redelivered after a restart may be answered twice")
 	}
 	h := &SignalHandler{
-		cfg:    cfg,
-		runner: runner,
-		log:    logger,
-		gate: NewTurnGate(cfg.QueueMode, cfg.QueueDebounce, logger).
-			WithLeaser(cfg.Leaser, 0).
-			WithJudge(cfg.RelatednessJudge).
-			WithBurst(cfg.QueueBurstWindow, cfg.QueueBurstReset),
-		turns: lifecycle.NewSlots(chatTurnMaxActive),
-		conv:  newConversationLog(cfg.Sessions, cfg.Compactor, cfg.Conversation, logger),
-		seen:  make(map[string][]int64),
+		cfg:        cfg,
+		runner:     runner,
+		log:        logger,
+		turns:      lifecycle.NewSlots(chatTurnMaxActive),
+		conv:       newConversationLog(cfg.Sessions, cfg.Compactor, cfg.Conversation, logger),
+		leaseRetry: continuationLeaseRetryInterval,
+		leaseWait:  signalLeaseWait,
+		seen:       make(map[string][]int64),
 	}
+	var leaser SessionLeaser
+	if cfg.Leaser != nil {
+		h.leases = &refusalLeaser{inner: cfg.Leaser, refused: make(map[string]bool)}
+		leaser = h.leases
+	}
+	h.gate = NewTurnGate(cfg.QueueMode, cfg.QueueDebounce, logger).
+		WithLeaser(leaser, 0).
+		WithJudge(cfg.RelatednessJudge).
+		WithBurst(cfg.QueueBurstWindow, cfg.QueueBurstReset)
 	h.commands = NewCommandSet(cfg.CommandAuthorizer, logger)
 	RegisterBuiltinCommands(h.commands, h.conv)
 	RegisterGrantCommands(h.commands, cfg.SessionGrants)
@@ -300,21 +321,11 @@ func (h *SignalHandler) rolesFor(userID string) []string {
 // and records it before anything acts on it. A sender's timestamps are
 // the message ids Signal itself uses, so the pair names one message.
 func (h *SignalHandler) firstDelivery(ctx context.Context, sender string, timestamp int64) (bool, error) {
-	key := "seen-" + sender
-	var seen []int64
-	if h.cfg.ChannelState == nil {
-		seen = h.seen[sender]
-	} else {
-		raw, err := h.cfg.ChannelState.Get(ctx, ChannelSignal, key)
-		switch {
-		case errors.Is(err, types.ErrNotFound):
-		case err != nil:
-			return false, err
-		default:
-			if err := json.Unmarshal(raw, &seen); err != nil {
-				return false, fmt.Errorf("signal: seen record for %s: %w", sender, err)
-			}
-		}
+	h.seenMu.Lock()
+	defer h.seenMu.Unlock()
+	seen, err := h.loadSeen(ctx, sender)
+	if err != nil {
+		return false, err
 	}
 	if slices.Contains(seen, timestamp) {
 		return false, nil
@@ -323,18 +334,56 @@ func (h *SignalHandler) firstDelivery(ctx context.Context, sender string, timest
 	if over := len(seen) - signalSeenPerSender; over > 0 {
 		seen = seen[over:]
 	}
-	if h.cfg.ChannelState == nil {
-		h.seen[sender] = seen
-		return true, nil
-	}
-	raw, err := json.Marshal(seen)
-	if err != nil {
-		return false, err
-	}
-	if err := h.cfg.ChannelState.Put(ctx, ChannelSignal, key, raw); err != nil {
+	if err := h.storeSeen(ctx, sender, seen); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// forget takes a message the handler gave up on out of the record, so a
+// redelivery of it is acted on rather than taken for a duplicate.
+func (h *SignalHandler) forget(ctx context.Context, sender string, timestamp int64) {
+	h.seenMu.Lock()
+	defer h.seenMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signalCallTimeout)
+	defer cancel()
+	seen, err := h.loadSeen(ctx, sender)
+	if err == nil {
+		err = h.storeSeen(ctx, sender, slices.DeleteFunc(seen, func(ts int64) bool { return ts == timestamp }))
+	}
+	if err != nil {
+		h.log.Warn("signal: could not clear a message from the record; a redelivery of it will be ignored", "sender", sender, "err", err)
+	}
+}
+
+func (h *SignalHandler) loadSeen(ctx context.Context, sender string) ([]int64, error) {
+	if h.cfg.ChannelState == nil {
+		return h.seen[sender], nil
+	}
+	raw, err := h.cfg.ChannelState.Get(ctx, ChannelSignal, "seen-"+sender)
+	switch {
+	case errors.Is(err, types.ErrNotFound):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	var seen []int64
+	if err := json.Unmarshal(raw, &seen); err != nil {
+		return nil, fmt.Errorf("signal: seen record for %s: %w", sender, err)
+	}
+	return seen, nil
+}
+
+func (h *SignalHandler) storeSeen(ctx context.Context, sender string, seen []int64) error {
+	if h.cfg.ChannelState == nil {
+		h.seen[sender] = seen
+		return nil
+	}
+	raw, err := json.Marshal(seen)
+	if err != nil {
+		return err
+	}
+	return h.cfg.ChannelState.Put(ctx, ChannelSignal, "seen-"+sender, raw)
 }
 
 // handleTurn runs one accepted message, in the same order as Telegram's
@@ -355,7 +404,14 @@ func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
 		return
 	}
 
-	lease, disposition := h.gate.acquire(ctx, cacheKey(session), turnID, msg.text, false)
+	lease, disposition, held := h.admit(ctx, cacheKey(session), turnID, msg.text)
+	if held {
+		// Not marked read and not kept as seen: nothing has acted on it.
+		h.log.Warn("signal: conversation still held by another node; asking the sender to resend", "turn_id", turnID)
+		h.forget(ctx, msg.sender, msg.timestamp)
+		h.reply(ctx, msg.sender, "I couldn't pick that message up just now. Please send it again.")
+		return
+	}
 	// Read only now: the message is part of a turn, or was let go on
 	// purpose. One that never got this far was never acted on.
 	h.receipt(ctx, msg.sender, msg.timestamp)
@@ -433,6 +489,56 @@ func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
 		text += fmt.Sprintf("\n\n(This turn made %d file(s), and files can't be sent over Signal yet.)", n)
 	}
 	h.reply(ctx, msg.sender, text)
+}
+
+// admit takes the conversation for a turn through the gate. While
+// another node holds it, which the gate reports as Dropped, admit waits
+// and asks again, up to leaseWait; held is true if it never came free.
+func (h *SignalHandler) admit(ctx context.Context, key, turnID, text string) (lease *Lease, d Disposition, held bool) {
+	deadline := time.Now().Add(h.leaseWait)
+	for {
+		lease, d = h.gate.acquire(ctx, key, turnID, text, false)
+		if d != Dropped || h.leases == nil || !h.leases.took(turnID) {
+			return lease, d, false
+		}
+		if !time.Now().Before(deadline) {
+			return nil, Dropped, true
+		}
+		timer := time.NewTimer(h.leaseRetry)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, Dropped, true
+		}
+	}
+}
+
+// refusalLeaser records the turns whose conversation lease was refused.
+type refusalLeaser struct {
+	inner SessionLeaser
+
+	mu      sync.Mutex
+	refused map[string]bool
+}
+
+func (l *refusalLeaser) AcquireLease(ctx context.Context, key, turnID string) (LeaseHandle, error) {
+	handle, err := l.inner.AcquireLease(ctx, key, turnID)
+	if err != nil {
+		l.mu.Lock()
+		l.refused[turnID] = true
+		l.mu.Unlock()
+	}
+	return handle, err
+}
+
+// took reports, once, whether turnID's lease was refused.
+func (l *refusalLeaser) took(turnID string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	refused := l.refused[turnID]
+	delete(l.refused, turnID)
+	return refused
 }
 
 // reply sends text to recipient through the running signal-cli. Errors
