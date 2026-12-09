@@ -552,6 +552,7 @@ func buildNodeConfig(cfg *config.Config, nodeID string, funcs []types.NodeFuncti
 		MemorySession:    cfg.Memory.Session,
 
 		MemoryWriteApproval:       cfg.Memory.WriteApproval,
+		MemoryProfileReview:       cfg.Memory.ProfileReview,
 		MemoryPinnedProfileChars:  cfg.Memory.PinnedProfileChars,
 		MemoryPinnedNotesChars:    cfg.Memory.PinnedNotesChars,
 		SelfLearningMode:          cfg.SelfLearning.Mode,

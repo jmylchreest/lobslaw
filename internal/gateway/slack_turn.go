@@ -129,6 +129,12 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 		BotID:               resolveTeamBot(ctx, h.cfg.TeamRouter, ChannelSlack, convID, userID),
 	}
 
+	var profile *ProfileTurn
+	if ev.Subtype == "" && ev.BotID == "" && len(ev.Files) == 0 && len(lease.Batch) <= 1 {
+		order, eventUnix := slackProfileEvent(ev.TS)
+		profile = profileTurn(ctx, h.cfg.ProfileMemory, agentReq, ev.Text, order, eventUnix)
+	}
+
 	// The placeholder goes up here, before the agent runs, and every
 	// branch below rewrites it rather than posting again.
 	turnCtx, responder, cleanup := h.startResponsivenessGuards(ctx, ev.Channel, thread, statusThread(ev))
@@ -145,7 +151,7 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 	}
 
 	if newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex); len(newTurn) > 0 {
-		h.conv.Append(ctx, sessionRef, turnID, newTurn)
+		appendProfileTurn(ctx, h.conv, sessionRef, turnID, newTurn, false, profile, resp)
 	}
 
 	switch {

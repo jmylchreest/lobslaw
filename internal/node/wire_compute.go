@@ -567,6 +567,7 @@ func (n *Node) wireAgent(binariesProvider func() []promptgen.BinaryInfo) error {
 		SkillsProvider:    n.skillIndexProvider(),
 		SkillAllowed:      n.skillAllowed,
 		PinnedProvider:    n.pinnedProvider(),
+		LearnedProfile:    n.learnedProfile,
 		ProposalsProvider: n.proposalsProvider(),
 		// Populated after this stage by wire-review-fork, which needs
 		// the RoleMap built here. Set on the agent below rather than

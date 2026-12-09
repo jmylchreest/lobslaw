@@ -90,7 +90,7 @@ func openStore(path string, key crypto.Key, readOnly bool, preflight func(*Store
 				return err
 			}
 			for _, name := range allBuckets {
-				if (state.Active < 2 && isTeamBucket(name)) || (state.Active < 3 && name == BucketEmbedOutbox) {
+				if inactiveBucket(name, state.Active) {
 					continue
 				}
 				if _, err := tx.CreateBucketIfNotExists([]byte(name)); err != nil {

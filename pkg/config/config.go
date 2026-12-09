@@ -102,8 +102,9 @@ type MemoryConfig struct {
 	// Characters, not tokens: a character count is model-independent,
 	// and a limit that moves when the tokeniser changes is not one an
 	// operator can reason about. Zero takes the defaults.
-	PinnedProfileChars int `koanf:"pinned_profile_chars"`
-	PinnedNotesChars   int `koanf:"pinned_notes_chars"`
+	PinnedProfileChars int  `koanf:"pinned_profile_chars"`
+	PinnedNotesChars   int  `koanf:"pinned_notes_chars"`
+	ProfileReview      bool `koanf:"profile_review"`
 
 	// WriteApproval stages agent-initiated memory writes for approval
 	// instead of letting them land. Off by default.

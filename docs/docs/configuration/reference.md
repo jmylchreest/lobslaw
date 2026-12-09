@@ -56,6 +56,57 @@ key_ref = "env:LOBSLAW_MEMORY_KEY"   # base64 32-byte key
 target = "local"
 ```
 
+### Automatic profile memory
+
+Profile review is disabled by default. It learns a small set of standing
+preferences (reply length, summaries, formatting, spelling and units) from
+authenticated Telegram and Slack DMs with the main assistant.
+
+After activating data contract 11, enable the feature on the nodes that
+participate. Telegram and Slack need a gateway with a Raft-backed transcript
+store. Raft members that can become leader need local compute and the explicitly
+assigned review provider. The provider must declare
+`trust_tier = "private"` or `"local"` and satisfy the configured trust floor.
+
+```toml
+[memory]
+profile_review = true
+
+[compute.roles.review]
+provider = "private-model" # label of an existing [[compute.providers]] entry
+
+[[policy.rules]]
+id = "profile-memory-command-alice"
+subject = "user:alice"
+action = "command:exec"
+resource = "profile_memory"
+effect = "allow"
+
+[[policy.rules]]
+id = "profile-memory-add-alice"
+subject = "user:alice"
+action = "memory:write"
+resource = "pinned:profile"
+effect = "allow"
+```
+
+Each person enables learning with `/profile_memory on` in a DM (Slack:
+`/lobslaw profile_memory on`, or the deployment's configured slash command).
+Use `show` to inspect manual and learned entries, `off` to stop learning and
+hide learned entries from future prompts, and `forget <field>` to remove a
+learned entry. For Telegram, bind the user's numeric ID if the account is
+otherwise identified only by its username. General preferences, such as
+“I prefer metric units,” are eligible; one-off requests are not.
+
+One review is due per ten eligible completed turns in a conversation. Only
+new plain-text messages after opting in are eligible. Start a fresh chat if the
+existing transcript contains connector-derived or otherwise untrusted context.
+If policy denies a write or requires a confirmation, the automatic review skips
+it. Learned preferences are used only in authenticated private turns with a
+private or local provider. Manual pins remain separate. The field names for
+`forget` are `response_length`, `summary_placement`, `formatting`, `spelling`,
+and `units`.
+
 ## `[storage]`
 
 ```toml

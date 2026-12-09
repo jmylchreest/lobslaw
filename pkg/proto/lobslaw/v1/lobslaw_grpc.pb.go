@@ -2857,6 +2857,110 @@ var SoulTuneService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
+	ProfileMemoryService_ProfileMemory_FullMethodName = "/lobslaw.v1.ProfileMemoryService/ProfileMemory"
+)
+
+// ProfileMemoryServiceClient is the client API for ProfileMemoryService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// ProfileMemoryService is a peer-only route to the current Raft leader.
+type ProfileMemoryServiceClient interface {
+	ProfileMemory(ctx context.Context, in *ProfileMemoryRequest, opts ...grpc.CallOption) (*ProfileMemoryResponse, error)
+}
+
+type profileMemoryServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewProfileMemoryServiceClient(cc grpc.ClientConnInterface) ProfileMemoryServiceClient {
+	return &profileMemoryServiceClient{cc}
+}
+
+func (c *profileMemoryServiceClient) ProfileMemory(ctx context.Context, in *ProfileMemoryRequest, opts ...grpc.CallOption) (*ProfileMemoryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProfileMemoryResponse)
+	err := c.cc.Invoke(ctx, ProfileMemoryService_ProfileMemory_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ProfileMemoryServiceServer is the server API for ProfileMemoryService service.
+// All implementations should embed UnimplementedProfileMemoryServiceServer
+// for forward compatibility.
+//
+// ProfileMemoryService is a peer-only route to the current Raft leader.
+type ProfileMemoryServiceServer interface {
+	ProfileMemory(context.Context, *ProfileMemoryRequest) (*ProfileMemoryResponse, error)
+}
+
+// UnimplementedProfileMemoryServiceServer should be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedProfileMemoryServiceServer struct{}
+
+func (UnimplementedProfileMemoryServiceServer) ProfileMemory(context.Context, *ProfileMemoryRequest) (*ProfileMemoryResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ProfileMemory not implemented")
+}
+func (UnimplementedProfileMemoryServiceServer) testEmbeddedByValue() {}
+
+// UnsafeProfileMemoryServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to ProfileMemoryServiceServer will
+// result in compilation errors.
+type UnsafeProfileMemoryServiceServer interface {
+	mustEmbedUnimplementedProfileMemoryServiceServer()
+}
+
+func RegisterProfileMemoryServiceServer(s grpc.ServiceRegistrar, srv ProfileMemoryServiceServer) {
+	// If the following call pancis, it indicates UnimplementedProfileMemoryServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&ProfileMemoryService_ServiceDesc, srv)
+}
+
+func _ProfileMemoryService_ProfileMemory_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ProfileMemoryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ProfileMemoryServiceServer).ProfileMemory(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ProfileMemoryService_ProfileMemory_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ProfileMemoryServiceServer).ProfileMemory(ctx, req.(*ProfileMemoryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// ProfileMemoryService_ServiceDesc is the grpc.ServiceDesc for ProfileMemoryService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var ProfileMemoryService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "lobslaw.v1.ProfileMemoryService",
+	HandlerType: (*ProfileMemoryServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "ProfileMemory",
+			Handler:    _ProfileMemoryService_ProfileMemory_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "lobslaw/v1/lobslaw.proto",
+}
+
+const (
 	EnrolmentService_SubmitEnrolment_FullMethodName = "/lobslaw.v1.EnrolmentService/SubmitEnrolment"
 	EnrolmentService_PollEnrolment_FullMethodName   = "/lobslaw.v1.EnrolmentService/PollEnrolment"
 	EnrolmentService_ListEnrolments_FullMethodName  = "/lobslaw.v1.EnrolmentService/ListEnrolments"

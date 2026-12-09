@@ -1606,6 +1606,76 @@ message PinnedMemory {
   // silently drop one another's writes.
   uint64 revision = 6;
   string claimed_by = 7;
+  ProfileMemoryState profile_memory = 8;
+}
+
+message ProfileMemoryState {
+  bool enabled = 1;
+  string generation = 2;
+  map<string, string> learned = 3;
+  int64 evidence_after_unix = 4;
+}
+
+// ProfileMemoryService is a peer-only route to the current Raft leader.
+service ProfileMemoryService {
+  rpc ProfileMemory(ProfileMemoryRequest) returns (ProfileMemoryResponse);
+}
+
+enum ProfileMemoryAction {
+  PROFILE_MEMORY_ACTION_UNSPECIFIED = 0;
+  PROFILE_MEMORY_ACTION_READ = 1;
+  PROFILE_MEMORY_ACTION_ENABLE = 2;
+  PROFILE_MEMORY_ACTION_DISABLE = 3;
+  PROFILE_MEMORY_ACTION_FORGET = 4;
+}
+
+message ProfileMemoryRequest {
+  string user_id = 1;
+  ProfileMemoryAction action = 2;
+  string field = 3;
+}
+
+message ProfileMemoryResponse {
+  PinnedMemory profile = 1;
+}
+
+message ProfileReviewSource {
+  string turn_id = 1;
+  uint64 seq = 2;
+  bytes digest = 3;
+  string scope = 4;
+  uint64 event_order = 5;
+  int64 event_unix = 6;
+  uint32 text_bytes = 7;
+}
+
+message ProfileReviewWindow {
+  string session_id = 1;
+  string user_id = 2;
+  string generation = 3;
+  uint64 last_event_order = 4;
+  repeated ProfileReviewSource ready = 5;
+  repeated ProfileReviewSource paused = 6;
+  string claim = 7;
+  int64 lease_until_unix = 8;
+  uint32 attempts = 9;
+}
+
+message ProfileReviewFact {
+  string field = 1;
+  string value = 2;
+  uint64 source_seq = 3;
+}
+
+message ProfileReviewUpdate {
+  string session_id = 1;
+  string generation = 2;
+  string claim = 3;
+  int64 now_unix = 4;
+  bool finish = 5;
+  uint64 profile_revision = 6;
+  repeated ProfileReviewFact facts = 7;
+  uint32 profile_cap = 8;
 }
 
 // -----------------------------------------------------------------------------
@@ -2171,6 +2241,11 @@ message SessionAppendRecord {
   SessionRecord session = 1;
   repeated SessionMessage messages = 2;
   repeated string evict_keys = 3;
+  ProfileReviewSource profile_source = 4;
+  string profile_generation = 5;
+  string profile_resume_turn = 6;
+  bool profile_complete = 7;
+  string profile_edit_turn = 8;
 }
 
 // -----------------------------------------------------------------------------
@@ -2284,6 +2359,7 @@ message LogEntry {
     UpgradeCommand upgrade = 1001;
     TaskAdmission task_admission = 101;
     EmbedOutboxUpdate embed_outbox_update = 102;
+    ProfileReviewUpdate profile_review_update = 103;
   }
   // LOG_OP_CLAIM only: the value we expect on the current record's
   // claimed_by field before we write. Used to enforce CAS semantics.

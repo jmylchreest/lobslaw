@@ -363,7 +363,7 @@ func (s *SessionService) PutSummary(ctx context.Context, ref SessionRef, summary
 // every turn from live state, so a persisted copy would be stale the
 // moment SOUL or the tool list changed.
 func (s *SessionService) Append(ctx context.Context, ref SessionRef, turnID string, msgs []TranscriptMessage) (*lobslawv1.SessionRecord, error) {
-	return s.appendTurn(ctx, ref, turnID, msgs, false)
+	return s.appendTurn(ctx, ref, turnID, msgs, false, nil)
 }
 
 // Supersede replaces every message of turnID with msgs in one append entry (R40).
@@ -371,10 +371,14 @@ func (s *SessionService) Supersede(ctx context.Context, ref SessionRef, turnID s
 	if turnID == "" {
 		return nil, errors.New("session: supersede requires turn_id")
 	}
-	return s.appendTurn(ctx, ref, turnID, msgs, true)
+	return s.appendTurn(ctx, ref, turnID, msgs, true, nil)
 }
 
-func (s *SessionService) appendTurn(ctx context.Context, ref SessionRef, turnID string, msgs []TranscriptMessage, supersede bool) (*lobslawv1.SessionRecord, error) {
+func (s *SessionService) AppendProfileTurn(ctx context.Context, ref SessionRef, turnID string, msgs []TranscriptMessage, supersede bool, profile ProfileTurn) (*lobslawv1.SessionRecord, error) {
+	return s.appendTurn(ctx, ref, turnID, msgs, supersede, &profile)
+}
+
+func (s *SessionService) appendTurn(ctx context.Context, ref SessionRef, turnID string, msgs []TranscriptMessage, supersede bool, profile *ProfileTurn) (*lobslawv1.SessionRecord, error) {
 	if s.store == nil {
 		return nil, errors.New("session: store not wired")
 	}
@@ -471,6 +475,9 @@ func (s *SessionService) appendTurn(ctx context.Context, ref SessionRef, turnID 
 			},
 		},
 	}
+	if profile != nil && s.store.ProfileMemoryActive() && rec.UserId == ref.UserID {
+		profile.addTo(entry.GetSessionAppend(), turnID, supersede)
+	}
 	data, err := proto.Marshal(entry)
 	if err != nil {
 		return nil, fmt.Errorf("session: marshal: %w", err)
@@ -479,7 +486,11 @@ func (s *SessionService) appendTurn(ctx context.Context, ref SessionRef, turnID 
 	if supersede {
 		apply = s.raft.ApplyContext
 	}
-	if _, err := apply(ctx, data, sessionApplyTimeout); err != nil {
+	result, err := apply(ctx, data, sessionApplyTimeout)
+	if err != nil {
+		return nil, fmt.Errorf("session: raft apply: %w", err)
+	}
+	if err, ok := result.(error); ok {
 		return nil, fmt.Errorf("session: raft apply: %w", err)
 	}
 	return rec, nil

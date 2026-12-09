@@ -92,7 +92,8 @@ func (h *SlackHandler) handleSlashCommand(ctx context.Context, sc slackSlashComm
 			ChannelID: sc.ChannelID,
 			UserID:    claims.UserID,
 		},
-		Shared: shared,
+		Shared:    shared,
+		profileDM: !shared,
 	})
 	h.replyToCommand(ctx, sc, reply)
 }

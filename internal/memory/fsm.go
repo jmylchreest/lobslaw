@@ -300,6 +300,9 @@ func (f *FSM) Apply(l *raft.Log) any {
 }
 
 func (f *FSM) applyPut(entry *lobslawv1.LogEntry) error {
+	if p := entry.GetProfileReviewUpdate(); p != nil {
+		return f.applyProfileReview(p)
+	}
 	if p, ok := entry.Payload.(*lobslawv1.LogEntry_EmbedOutboxUpdate); ok {
 		return f.applyEmbedOutbox(p.EmbedOutboxUpdate)
 	}
@@ -348,7 +351,7 @@ func (f *FSM) applyPut(entry *lobslawv1.LogEntry) error {
 	if err := f.bumpRevision(bucket, entry.Id, payload); err != nil {
 		return err
 	}
-	bytes, err := proto.Marshal(payload)
+	bytes, err := proto.MarshalOptions{Deterministic: bucket == BucketPinned}.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("marshal %s payload: %w", bucket, err)
 	}
@@ -597,7 +600,10 @@ func (f *FSM) applySessionAppend(rec *lobslawv1.SessionAppendRecord) error {
 		if err != nil {
 			return fmt.Errorf("marshal session %s: %w", rec.Session.Id, err)
 		}
-		return batch.Put(BucketSessions, rec.Session.Id, bytes)
+		if err := batch.Put(BucketSessions, rec.Session.Id, bytes); err != nil {
+			return err
+		}
+		return batch.recordProfileEvidence(rec)
 	})
 }
 
@@ -605,6 +611,11 @@ func (f *FSM) applySessionAppend(rec *lobslawv1.SessionAppendRecord) error {
 // its key range.
 func (f *FSM) purgeSession(sessionID string) error {
 	return f.batch(func(batch *StoreBatch) error {
+		if batch.tx.Bucket([]byte(bucketProfileReviews)) != nil {
+			if err := batch.Delete(bucketProfileReviews, sessionID); err != nil {
+				return err
+			}
+		}
 		if err := batch.DeletePrefix(BucketSessionMessages, sessionMessagePrefix(sessionID)); err != nil {
 			return err
 		}
@@ -758,7 +769,7 @@ func (f *FSM) applyClaim(entry *lobslawv1.LogEntry) error {
 	// current record.
 	setRevision(newPayload, expectedRev+1)
 
-	bytes, err := proto.Marshal(newPayload)
+	bytes, err := proto.MarshalOptions{Deterministic: bucket == BucketPinned}.Marshal(newPayload)
 	if err != nil {
 		return fmt.Errorf("marshal %s payload: %w", bucket, err)
 	}

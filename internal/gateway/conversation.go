@@ -154,14 +154,14 @@ func (c *conversationLog) Load(ctx context.Context, ref SessionRef) Transcript {
 // history is bad, but failing a turn the agent already completed —
 // after tools ran and the user got a reply — is worse.
 func (c *conversationLog) Append(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message) {
-	c.appendTurn(ctx, ref, turnID, msgs, false)
+	c.appendTurn(ctx, ref, turnID, msgs, false, nil)
 }
 
 func (c *conversationLog) Supersede(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message) {
-	c.appendTurn(ctx, ref, turnID, msgs, true)
+	c.appendTurn(ctx, ref, turnID, msgs, true, nil)
 }
 
-func (c *conversationLog) appendTurn(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message, supersede bool) {
+func (c *conversationLog) appendTurn(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message, supersede bool, profile *ProfileTurn) {
 	if turn.LeaseLost(ctx) || len(msgs) == 0 {
 		return
 	}
@@ -181,7 +181,13 @@ func (c *conversationLog) appendTurn(ctx context.Context, ref SessionRef, turnID
 	if supersede {
 		appendTurn = c.durable.Supersede
 	}
-	if err := appendTurn(ctx, ref, turnID, msgs); err != nil {
+	var err error
+	if store, ok := c.durable.(profileSessionStore); profile != nil && ok {
+		err = store.AppendProfileTurn(ctx, ref, turnID, msgs, supersede, *profile)
+	} else {
+		err = appendTurn(ctx, ref, turnID, msgs)
+	}
+	if err != nil {
 		if errors.Is(err, ErrSessionUnavailable) {
 			c.log.Debug("session: not persisted (node is not the raft leader); in-memory history retained",
 				"channel", ref.Channel, "channel_id", ref.ChannelID, "turn_id", turnID)

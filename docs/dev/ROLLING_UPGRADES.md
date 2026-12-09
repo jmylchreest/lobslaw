@@ -370,3 +370,15 @@ fields on ordinary writes and reject them on strict raw/archive validation.
 Reapply edge settings after activation. The CI rolling rehearsal uses pinned
 contract-9 baseline `148f436fb1a5100474ae4f91c8dfd4dbe021321b`, covering omission
 before activation and retained restrictions after member restarts and snapshots.
+
+### Contract 11: grounded profile memory
+
+`lobslaw-data-v11-profile-memory` adds an encrypted review-window bucket,
+optional pinned profile fields and Raft mutations that commit the profile and
+review progress together. It is a manual 10 → 11 transition; activation
+creates the bucket and does not schedule historical conversations. Before
+activation the new profile writes are refused, and transcript appends use the
+previous shape. Profile review is still off until an operator enables it and a
+user opts in. `TestRollingProfileMemory` accepts a contract-10 memory test
+binary via `LOBSLAW_PROFILE_MEMORY_BASELINE` to rehearse the transition, a
+leadership change before the tenth eligible turn, and readback after restart.

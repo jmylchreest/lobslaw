@@ -119,6 +119,7 @@ type Config struct {
 	// MemoryWriteApproval stages agent-initiated memory writes for
 	// approval. Off by default.
 	MemoryWriteApproval bool
+	MemoryProfileReview bool
 
 	// MemoryPinnedProfileChars / MemoryPinnedNotesChars cap the
 	// always-on blocks. Zero takes the defaults.
@@ -872,6 +873,7 @@ func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat start
 	// materialiser below, which every node must run because a cache is
 	// per-node and a lifecycle is not.
 	n.startCurator(ctx)
+	n.startProfileReview(ctx)
 	n.startGrantSweeper(ctx)
 
 	if err := n.startMaterialiser(ctx); err != nil {

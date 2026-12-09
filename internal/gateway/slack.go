@@ -123,6 +123,7 @@ type SlackConfig struct {
 	// unregistered rather than answering "none" on a node that
 	// cannot answer at all.
 	SessionGrants SessionGrants
+	ProfileMemory ProfileMemory
 
 	// CommandAuthorizer gates slash commands through the policy engine.
 	// Nil refuses every command rather than allowing them: a command
@@ -293,6 +294,7 @@ func NewSlackHandler(cfg SlackConfig, runner turn.Runner) (*SlackHandler, error)
 	RegisterBuiltinCommands(h.commands, h.conv)
 	// Nil leaves /grants unregistered — see RegisterGrantCommands.
 	RegisterGrantCommands(h.commands, cfg.SessionGrants)
+	registerProfileMemory(h.commands, cfg.ProfileMemory)
 	return h, nil
 }
 

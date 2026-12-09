@@ -12,10 +12,11 @@ func isTeamBucket(name string) bool { return slices.Contains(teamBuckets, name) 
 
 // Data contracts that introduced persisted features.
 const (
-	contractTeams       uint32 = 2
-	contractEmbedOutbox uint32 = 3
-	contractWatchState  uint32 = 4
-	contractBotCapacity uint32 = 5
+	contractTeams         uint32 = 2
+	contractEmbedOutbox   uint32 = 3
+	contractWatchState    uint32 = 4
+	contractBotCapacity   uint32 = 5
+	contractProfileMemory uint32 = 11
 )
 
 // contractFeatures names what each contract admits, for refusals.
@@ -28,6 +29,7 @@ var contractFeatures = map[uint32]string{
 	contractUntrustedExposure:   "untrusted exposure",
 	contractExposedActions:      "exposed actions",
 	contractWorkRestrictions:    "delegated work restrictions",
+	contractProfileMemory:       "grounded profile memory",
 }
 
 // fieldContract is the contract that introduced a field. These change
@@ -44,11 +46,22 @@ func fieldContract(field protoreflect.FieldDescriptor) uint32 {
 	}
 	number := field.Number()
 	switch field.ContainingMessage().Name() {
+	case "PinnedMemory":
+		if field.Name() == "profile_memory" {
+			return contractProfileMemory
+		}
+	case "SessionAppendRecord":
+		if number >= 4 && number <= 8 {
+			return contractProfileMemory
+		}
 	case "BotRecord":
 		if field.Name() == "exposed_actions" {
 			return contractExposedActions
 		}
 	case "LogEntry":
+		if field.Name() == "profile_review_update" {
+			return contractProfileMemory
+		}
 		if field.Name() == "bot_group_limit" {
 			return contractBotCapacity
 		}

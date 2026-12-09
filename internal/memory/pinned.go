@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jmylchreest/lobslaw/internal/ids"
+	"github.com/jmylchreest/lobslaw/internal/profilememory"
 	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
@@ -116,10 +119,13 @@ func (p *PinnedStore) Get(kind PinnedKind, userID string) (*lobslawv1.PinnedMemo
 		return nil, errors.New("pinned memory: user id required")
 	}
 	raw, err := p.store.Get(BucketPinned, pinnedKey(kind, userID))
-	if err != nil {
+	if IsNotFound(err) {
 		return &lobslawv1.PinnedMemory{
 			Id: pinnedKey(kind, userID), UserId: userID, Kind: string(kind),
 		}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read pinned memory: %w", err)
 	}
 	var rec lobslawv1.PinnedMemory
 	if err := proto.Unmarshal(raw, &rec); err != nil {
@@ -135,7 +141,7 @@ func (p *PinnedStore) Usage(kind PinnedKind, userID string) (used, capacity int,
 	if err != nil {
 		return 0, 0, err
 	}
-	return renderedLen(rec.Entries), p.caps[kind], nil
+	return renderedLen(rec.Entries) + renderedLen(profilememory.Entries(rec.GetProfileMemory().GetLearned())), p.caps[kind], nil
 }
 
 // Add appends an entry.
@@ -211,7 +217,7 @@ func uniqueMatch(entries []string, match string) (int, error) {
 }
 
 // mutate applies a change under the cap, the guard, and a CAS.
-func (p *PinnedStore) mutate(_ context.Context, kind PinnedKind, userID string, fn func([]string) ([]string, error)) error {
+func (p *PinnedStore) mutate(ctx context.Context, kind PinnedKind, userID string, fn func([]string) ([]string, error)) error {
 	if userID == "" {
 		return errors.New("pinned memory: user id required")
 	}
@@ -238,31 +244,72 @@ func (p *PinnedStore) mutate(_ context.Context, kind PinnedKind, userID string, 
 		}
 	}
 
-	if used, limit := renderedLen(next), p.caps[kind]; used > limit {
+	if state := current.ProfileMemory; state != nil {
+		fenceProfileEvidence(state)
+	}
+	used := renderedLen(next) + renderedLen(profilememory.Entries(current.GetProfileMemory().GetLearned()))
+	if limit := p.caps[kind]; used > limit {
 		return fmt.Errorf("%w: %s would be %d characters, limit is %d — remove or consolidate an entry first",
 			ErrPinnedFull, kind, used, limit)
 	}
 
-	updated := &lobslawv1.PinnedMemory{
-		Id:        pinnedKey(kind, userID),
-		UserId:    userID,
-		Kind:      string(kind),
-		Entries:   next,
-		UpdatedAt: timestamppb.Now(),
-		ClaimedBy: "",
+	current.Entries = next
+	return p.save(ctx, current)
+}
+
+func (p *PinnedStore) SetProfileMemory(ctx context.Context, userID string, enable bool) error {
+	current, err := p.Get(PinnedProfile, userID)
+	if err != nil {
+		return err
 	}
+	if current.GetProfileMemory().GetEnabled() == enable {
+		return nil
+	}
+	if current.ProfileMemory == nil {
+		current.ProfileMemory = &lobslawv1.ProfileMemoryState{}
+	}
+	current.ProfileMemory.Enabled = enable
+	fenceProfileEvidence(current.ProfileMemory)
+	return p.save(ctx, current)
+}
+
+func (p *PinnedStore) ForgetLearned(ctx context.Context, userID, field string) error {
+	current, err := p.Get(PinnedProfile, userID)
+	if err != nil {
+		return err
+	}
+	state := current.ProfileMemory
+	if state.GetLearned()[field] == "" {
+		return ErrEntryNotFound
+	}
+	delete(state.Learned, field)
+	fenceProfileEvidence(state)
+	return p.save(ctx, current)
+}
+
+func fenceProfileEvidence(state *lobslawv1.ProfileMemoryState) {
+	state.Generation = ids.New()
+	state.EvidenceAfterUnix = time.Now().Unix()
+}
+
+func (p *PinnedStore) save(ctx context.Context, record *lobslawv1.PinnedMemory) error {
+	record.UpdatedAt = timestamppb.Now()
 	entry := &lobslawv1.LogEntry{
 		Op:               lobslawv1.LogOp_LOG_OP_CLAIM,
-		Id:               updated.Id,
-		Payload:          &lobslawv1.LogEntry_Pinned{Pinned: updated},
+		Id:               record.Id,
+		Payload:          &lobslawv1.LogEntry_Pinned{Pinned: record},
 		ExpectedClaimer:  "",
-		ExpectedRevision: &current.Revision,
+		ExpectedRevision: &record.Revision,
 	}
 	data, err := proto.Marshal(entry)
 	if err != nil {
 		return fmt.Errorf("pinned memory: marshal: %w", err)
 	}
-	res, err := p.raft.Apply(data, pinnedApplyTimeout)
+	apply := p.raft.Apply
+	if raft, ok := p.raft.(*RaftNode); ok {
+		apply = func(data []byte, timeout time.Duration) (any, error) { return raft.ApplyOrForward(ctx, data, timeout) }
+	}
+	res, err := apply(data, pinnedApplyTimeout)
 	if err != nil {
 		return fmt.Errorf("pinned memory: raft apply: %w", err)
 	}

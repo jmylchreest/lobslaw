@@ -38,7 +38,8 @@ func TestStateProtocolPairs(t *testing.T) {
 		{7, ConnectorProvenanceStateProtocol, true},
 		{8, UntrustedExposureStateProtocol, true},
 		{9, ExposedActionsStateProtocol, true},
-		{10, ClusterProtocol, true},
+		{10, WorkRestrictionsStateProtocol, true},
+		{11, ClusterProtocol, true},
 		{3, ClusterProtocol, false},
 		{4, EmbedOutboxStateProtocol, false},
 		{5, "", false},
@@ -48,8 +49,8 @@ func TestStateProtocolPairs(t *testing.T) {
 			t.Errorf("CompatibleState(%d, %q) = %v", test.version, test.protocol, got)
 		}
 	}
-	if StateVersion != 10 || ClusterProtocol != "lobslaw-data-v10-work-restrictions" {
-		t.Fatalf("contract 10 is %d/%q", StateVersion, ClusterProtocol)
+	if StateVersion != 11 || ClusterProtocol != "lobslaw-data-v11-profile-memory" {
+		t.Fatalf("contract 11 is %d/%q", StateVersion, ClusterProtocol)
 	}
 }
 

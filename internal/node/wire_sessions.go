@@ -370,14 +370,18 @@ func toComputeMessages(in []memory.TranscriptMessage) []compute.Message {
 }
 
 func (a *sessionStoreAdapter) Append(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message) error {
-	return a.appendTurn(ctx, ref, turnID, msgs, false)
+	return a.appendTurn(ctx, ref, turnID, msgs, false, nil)
 }
 
 func (a *sessionStoreAdapter) Supersede(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message) error {
-	return a.appendTurn(ctx, ref, turnID, msgs, true)
+	return a.appendTurn(ctx, ref, turnID, msgs, true, nil)
 }
 
-func (a *sessionStoreAdapter) appendTurn(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message, supersede bool) error {
+func (a *sessionStoreAdapter) AppendProfileTurn(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message, supersede bool, profile gateway.ProfileTurn) error {
+	return a.appendTurn(ctx, ref, turnID, msgs, supersede, &profile)
+}
+
+func (a *sessionStoreAdapter) appendTurn(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message, supersede bool, profile *gateway.ProfileTurn) error {
 	out := make([]memory.TranscriptMessage, 0, len(msgs))
 	for _, m := range msgs {
 		out = append(out, memory.TranscriptMessage{
@@ -388,6 +392,10 @@ func (a *sessionStoreAdapter) appendTurn(ctx context.Context, ref gateway.Sessio
 			ToolCalls:           toTranscriptToolCalls(m.ToolCalls),
 			ToolCallID:          m.ToolCallID,
 		})
+	}
+	if profile != nil {
+		_, err := a.inner.AppendProfileTurn(ctx, toMemoryRef(ref), turnID, out, supersede, memory.ProfileTurn(*profile))
+		return translateSessionErr(err)
 	}
 	appendTurn := a.inner.Append
 	if supersede {

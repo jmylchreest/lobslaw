@@ -72,6 +72,9 @@ func validateStateFormat(tx *bolt.Tx, cipher *crypto.Cipher, validateRecords boo
 		if state.Active < 2 && isTeamBucket(string(name)) {
 			return errors.New("contract 1 contains team-only buckets")
 		}
+		if state.Active < contractProfileMemory && string(name) == bucketProfileReviews {
+			return errors.New("contract below 11 contains profile reviews")
+		}
 		if !slices.Contains(allBuckets, string(name)) {
 			return fmt.Errorf("unsupported state bucket %q; use a binary supporting the source features", name)
 		}
@@ -133,6 +136,9 @@ func upgradeStateDB(db *bolt.DB, cipher *crypto.Cipher) error {
 			}},
 			{From: 9, To: 10, Name: "work-restrictions-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
 				return tx, activateContract(tx, 10)
+			}},
+			{From: 10, To: 11, Name: "profile-memory-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
+				return tx, activateContract(tx, 11)
 			}},
 		}
 
