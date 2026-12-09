@@ -197,7 +197,9 @@ type signalMessage struct {
 	timestamp int64
 	text      string
 	claims    *types.Claims
-	// received is when it came off signal-cli's output.
+	// received is when the client read it from signal-cli: time spent
+	// in the client's buffer, being recorded and resolving its sender
+	// all count against its wait for the conversation's lease.
 	received time.Time
 }
 
@@ -218,9 +220,7 @@ func (h *SignalHandler) Serve(ctx context.Context, c *signalcli.Client) error {
 			if !ok {
 				return nil
 			}
-			// Before anything else: recording the message and resolving
-			// its sender take time its wait for the lease must include.
-			msg, ok := h.accept(ctx, env, time.Now())
+			msg, ok := h.accept(ctx, env)
 			if !ok {
 				continue
 			}
@@ -255,7 +255,7 @@ func (h *SignalHandler) currentClient() *signalcli.Client {
 // accept decides, in arrival order, whether env becomes a turn: a direct
 // text message, from a sender with a scope, not seen before. Runs on
 // Serve's loop, so the record of what was seen needs no lock.
-func (h *SignalHandler) accept(ctx context.Context, env signalcli.Envelope, received time.Time) (signalMessage, bool) {
+func (h *SignalHandler) accept(ctx context.Context, env signalcli.Envelope) (signalMessage, bool) {
 	dm := env.DataMessage
 	switch {
 	case dm == nil:
@@ -292,7 +292,7 @@ func (h *SignalHandler) accept(ctx context.Context, env signalcli.Envelope, rece
 	}
 	claims := &types.Claims{UserID: h.principalFor(ctx, env.SourceUUID), Scope: scope}
 	claims.Roles = h.rolesFor(claims.UserID)
-	return signalMessage{sender: env.SourceUUID, timestamp: env.Timestamp, text: dm.Message, claims: claims, received: received}, true
+	return signalMessage{sender: env.SourceUUID, timestamp: env.Timestamp, text: dm.Message, claims: claims, received: env.Received}, true
 }
 
 func (h *SignalHandler) resolveScope(aci string) (string, bool) {

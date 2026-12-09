@@ -689,3 +689,36 @@ func TestSignalLeaseWaitIncludesRecordingTheMessage(t *testing.T) {
 		t.Fatalf("told to resend %s after arriving; recording took %s and the wait is %s", late, write, wait)
 	}
 }
+
+// A message waiting in the client's buffer while another sender's is
+// recorded has been received all the same: its wait for the lease runs
+// from when signal-cli delivered it, not from when Serve got to it.
+func TestSignalLeaseWaitIncludesTimeInTheClientsBuffer(t *testing.T) {
+	t.Parallel()
+	const (
+		wait  = 200 * time.Millisecond
+		write = 300 * time.Millisecond
+	)
+	h := newTestSignalHandler(t, SignalConfig{
+		UserScopes:   map[string]string{signalTestACI: "owner", signalOtherACI: "owner"},
+		Leaser:       &refusingThenLeaser{refusals: -1},
+		ChannelState: &memChannelState{firstPutDelay: write},
+	}, &scriptedRunner{})
+	h.leaseRetry, h.leaseWait = 5*time.Millisecond, wait
+	f := serveSignal(t, h)
+
+	arrived := time.Now()
+	f.deliver(signalText(signalTestACI, 1765200000000, "first sender"))
+	f.deliver(signalText(signalOtherACI, 1765200000001, "second sender"))
+	signalEventually(t, func() bool { return len(f.callsTo("send")) == 2 })
+	for _, c := range f.callsTo("send") {
+		if r := c.Params["recipient"].([]any); r[0] != signalOtherACI {
+			continue
+		}
+		// Its wait ran out while the first sender's message was recorded,
+		// so it gets one attempt at the lease and no more waiting.
+		if late := c.At.Sub(arrived); late > write+wait/2 {
+			t.Fatalf("second sender told to resend %s after arriving; it waited %s in the buffer and the wait is %s", late, write, wait)
+		}
+	}
+}

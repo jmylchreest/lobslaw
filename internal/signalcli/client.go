@@ -406,6 +406,7 @@ func (c *Client) handleNotification(f frame) {
 		c.drop(&c.unexpected, "unknown notification")
 		return
 	}
+	received := time.Now()
 	env, err := decodeReceive(f.Params, c.account)
 	if errors.Is(err, errUndecryptable) {
 		c.drop(&c.unexpected, err.Error())
@@ -415,6 +416,7 @@ func (c *Client) handleNotification(f frame) {
 		c.drop(&c.malformed, err.Error())
 		return
 	}
+	env.Received = received
 	select {
 	case c.events <- env:
 	case <-c.quit:
