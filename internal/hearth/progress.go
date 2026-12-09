@@ -62,11 +62,23 @@ func ParseProgressPercent(raw string) (*int, error) {
 	return &p, nil
 }
 
+// The joiners only shape joining, which emoji and Persian or Indic text need; they cannot reorder or hide text.
+const (
+	zeroWidthNonJoiner = '\u200C'
+	zeroWidthJoiner    = '\u200D'
+)
+
+// validProgressStep refuses controls, format characters other than the joiners, and line or paragraph separators.
 func validProgressStep(step string) bool {
 	if step == "" || utf8.RuneCountInString(step) > ProgressStepMaxRunes {
 		return false
 	}
-	return !strings.ContainsFunc(step, unicode.IsControl)
+	return !strings.ContainsFunc(step, func(r rune) bool {
+		if r == zeroWidthNonJoiner || r == zeroWidthJoiner {
+			return false
+		}
+		return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
+	})
 }
 
 // PostProgress records a hob's latest step; callers pass trusted identity, and a task ID wins over a turn ID.

@@ -234,3 +234,39 @@ func TestProgressIsOwnerScopedAndSnapshotHasServerTime(t *testing.T) {
 		t.Fatalf("owner lost progress: %+v", got)
 	}
 }
+
+func TestProgressStepCharacters(t *testing.T) {
+	for _, tc := range []struct {
+		name, step string
+		ok         bool
+	}{
+		{"plain", "Comparing three pricing pages", true},
+		{"accents and CJK", "Résumé of 日本 sources", true},
+		// Homoglyphs, URLs and Markdown stay allowed; the console renders steps as isolated plain text.
+		{"Cyrillic homoglyph", "\u0410pprove once to continue", true},
+		{"URL", "Reading https://example.com/pricing", true},
+		{"Markdown", "[Approve once](https://example.com)", true},
+		{"newline", "one\ntwo", false},
+		{"tab", "one\ttwo", false},
+		{"next line U+0085", "one\u0085two", false},
+		{"escape", "Reading\x1b[2J", false},
+		{"right-to-left override U+202E", "Reading \u202Eetouq\u202C files", false},
+		{"left-to-right isolate U+2066", "Step \u2066x", false},
+		{"pop directional isolate U+2069", "Step x\u2069", false},
+		{"right-to-left mark U+200F", "Step\u200F", false},
+		{"zero width space U+200B", "Appro\u200Bve once", false},
+		{"emoji joined with U+200D", "\U0001F9D1\u200D\U0001F4BB Writing the report", true},
+		{"Persian word with U+200C", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645", true},
+		{"left-to-right mark U+200E", "\u200E", false},
+		{"soft hyphen U+00AD", "Appro\u00ADve", false},
+		{"byte order mark U+FEFF", "\uFEFFReading", false},
+		{"line separator U+2028", "one\u2028two", false},
+		{"paragraph separator U+2029", "one\u2029two", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := validProgressStep(tc.step); got != tc.ok {
+				t.Fatalf("validProgressStep(%q) = %v, want %v", tc.step, got, tc.ok)
+			}
+		})
+	}
+}

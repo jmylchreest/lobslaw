@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -72,8 +73,15 @@ func TestHobProgressToolChecksTheCaller(t *testing.T) {
 	private := func() turn.Identity {
 		return turn.Identity{BotID: "fern", Principal: identity.Bot("fern"), BotOwner: identity.User("alice"), UserID: "alice", OriginalClaims: &types.Claims{UserID: "alice"}, TurnID: "chat-turn", Channel: "bot", ChannelID: "fern"}
 	}
+	// live stands in for the durable task store: the task still holds authority.
+	live := func(context.Context, *pb.CheckGrantTaskApprovalRequest) (*pb.CheckGrantTaskApprovalResponse, error) {
+		return &pb.CheckGrantTaskApprovalResponse{}, nil
+	}
+	inTaskChecked := func(ctx context.Context, owner, actor string, check func(context.Context, *pb.CheckGrantTaskApprovalRequest) (*pb.CheckGrantTaskApprovalResponse, error)) context.Context {
+		return compute.WithTaskExecution(ctx, turn.TaskScope{ID: "task-1", Owner: owner, Actor: actor, ClaimToken: "claim"}, check)
+	}
 	inTask := func(ctx context.Context, owner, actor string) context.Context {
-		return compute.WithTaskExecution(ctx, turn.TaskScope{ID: "task-1", Owner: owner, Actor: actor, ClaimToken: "claim"}, nil)
+		return inTaskChecked(ctx, owner, actor, live)
 	}
 	step := map[string]string{"step": "Reading your calendar"}
 	for _, tc := range []struct {
@@ -96,6 +104,12 @@ func TestHobProgressToolChecksTheCaller(t *testing.T) {
 		}, args: step, want: "progress owner mismatch"},
 		{name: "task claimed by another hob", id: private, task: func(ctx context.Context) context.Context { return inTask(ctx, "user:alice", "bot:pip") }, args: step, want: "belongs to another hob"},
 		{name: "task for another owner", id: private, task: func(ctx context.Context) context.Context { return inTask(ctx, "user:bob", "bot:fern") }, args: step, want: "belongs to another hob"},
+		{name: "task no longer live", id: private, task: func(ctx context.Context) context.Context {
+			return inTaskChecked(ctx, "user:alice", "bot:fern", func(context.Context, *pb.CheckGrantTaskApprovalRequest) (*pb.CheckGrantTaskApprovalResponse, error) {
+				return nil, errors.New("task approval was cancelled")
+			})
+		}, args: step, want: "task approval was cancelled"},
+		{name: "task without durable authority", id: private, task: func(ctx context.Context) context.Context { return inTaskChecked(ctx, "user:alice", "bot:fern", nil) }, args: step, want: "no durable authority"},
 		{name: "no task and no private turn", id: func() turn.Identity { id := private(); id.Channel, id.ChannelID = "", ""; return id }, args: step, want: "only for a task or your private conversation"},
 		{name: "another hob's conversation", id: func() turn.Identity { id := private(); id.ChannelID = "pip"; return id }, args: step, want: "only for a task or your private conversation"},
 		{name: "unknown argument", id: private, args: map[string]string{"step": "Reading", "job": "job-1"}, want: "unknown argument"},
@@ -177,5 +191,27 @@ func TestHobProgressKeyForChatAndTaskTurns(t *testing.T) {
 	got = hearthProgress(t, n)
 	if len(got) != 2 || got[0].Task != task.Id || got[0].Turn != "" || got[0].Percent == nil || *got[0].Percent != 40 {
 		t.Fatalf("task leg progress: %+v", got)
+	}
+}
+
+// Progress is reversible but not read-only, so in promptguard-flagged work each call still needs approval.
+func TestHobProgressNeedsApprovalInFlaggedWork(t *testing.T) {
+	n := bootHearthProgressNode(t, compute.NewMockProvider())
+	executor := compute.NewExecutor(n.toolRegistry, n.policyEngine, nil, compute.ExecutorConfig{}, n.log)
+	executor.SetBuiltins(n.builtinsRegistry)
+	claims := &types.Claims{UserID: "alice"}
+	ctx := turn.WithIdentity(t.Context(), turn.Identity{BotID: "fern", Principal: identity.Bot("fern"), BotOwner: identity.User("alice"), UserID: "alice", OriginalClaims: claims, TurnID: "chat-turn", Channel: "bot", ChannelID: "fern"})
+	call := compute.InvokeRequest{ToolName: hearthProgressTool, Params: map[string]string{"step": "Reading your calendar"}, Claims: claims, TurnID: "chat-turn"}
+	if _, err := executor.Invoke(turn.WithRestrictions(ctx, &pb.WorkRestrictions{Flagged: true}), call); !errors.Is(err, compute.ErrRequireConfirm) {
+		t.Fatalf("flagged work: got %v, want a confirmation request", err)
+	}
+	if got := hearthProgress(t, n); len(got) != 0 {
+		t.Fatalf("unapproved flagged call recorded progress: %+v", got)
+	}
+	if _, err := executor.Invoke(ctx, call); err != nil {
+		t.Fatalf("unflagged call: %v", err)
+	}
+	if got := hearthProgress(t, n); len(got) != 1 {
+		t.Fatalf("unflagged call did not record progress: %+v", got)
 	}
 }

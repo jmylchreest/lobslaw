@@ -252,8 +252,8 @@ func (n *Node) registerHearthProgress(h *hearth.Service) error {
 		if err != nil || bot.GetOwner() != owner {
 			return nil, 2, errors.New("progress owner mismatch")
 		}
-		if scope, ok := compute.TaskScopeFrom(ctx); ok && (scope.Owner != owner || scope.Actor != id.Principal.String()) {
-			return nil, 2, errors.New("progress task belongs to another hob")
+		if err := compute.CheckTaskBelongsTo(ctx, owner, id.Principal.String()); err != nil {
+			return nil, 2, fmt.Errorf("progress task unavailable: %w", err)
 		}
 		for key := range args {
 			if key != stepArg && key != percentArg {
