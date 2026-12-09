@@ -7,9 +7,11 @@ export const SEEDED_SEND_GUARD_MS = 500;
 // Pressing one of these alone is not a decision about the draft, so it leaves the hold in place.
 const modifierKeys = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 
-export function Composer({ conversation, draft, seededAt, onChange, onSend, busy, onStop, disabled, context, placeholder = "Message your assistant…", docked }: {
+export function Composer({ conversation, draft, seededAt, onChange, onSend, busy, onStop, disabled, context, placeholder = "Message your assistant…", label = "Message", busyHint, docked }: {
   conversation: string; draft: string; onChange: (value: string) => void; onSend: (ids: string[], files: MessageFile[]) => void;
-  busy: boolean; onStop?: () => void; disabled?: boolean; context?: ReactNode; placeholder?: string;
+  busy: boolean; onStop?: () => void; disabled?: boolean; context?: ReactNode; placeholder?: string; label?: string;
+  /** Said while the conversation is busy with a turn this composer didn't send; Send keeps its label, disabled. */
+  busyHint?: string;
   /** When the draft was seeded for the reader (Date.now()); an Enter straight after belongs to the gesture that seeded it. */
   seededAt?: number;
   /** Opt-in: a docked box with a toolbar under the field, holding these tools, the keyboard hint and Send. */
@@ -56,7 +58,7 @@ export function Composer({ conversation, draft, seededAt, onChange, onSend, busy
   }, [draft]);
   const field = (
     <div className="composer-field grow">
-      <label className="sr-only" htmlFor={id}>Message</label>
+      <label className="sr-only" htmlFor={id}>{label}</label>
       <textarea id={id} ref={input} className="ta" rows={1} value={draft} placeholder={placeholder} disabled={disabled} aria-describedby={[context && `${id}-context`, docked && `${id}-hint`].filter(Boolean).join(" ") || undefined}
         enterKeyHint="enter" onFocus={() => { focusedAt.current = Date.now(); }} onChange={(event) => { handled.current = seededAt; onChange(event.target.value); }} onKeyDown={(event) => {
           if (event.key !== "Enter" && !modifierKeys.has(event.key)) handled.current = seededAt;
@@ -96,16 +98,16 @@ export function Composer({ conversation, draft, seededAt, onChange, onSend, busy
       <div className="composer-tools">
         {attach}
         {docked}
-        <span className="composer-hint" id={`${id}-hint`}>{busy ? (onStop ? "Your reply continues if you close this tab." : "Waiting for the assistant…") : "Enter to send"}</span>
-        {busy && onStop ? stop : <button className="btn primary composer-send" type="submit" disabled={!canSend}>{busy ? "Sending…" : "Send"}</button>}
+        <span className="composer-hint" id={`${id}-hint`}>{busy ? (onStop ? "Your reply continues if you close this tab." : busyHint ?? "Waiting for the assistant…") : "Enter to send"}</span>
+        {busy && onStop ? stop : <button className="btn primary composer-send" type="submit" disabled={!canSend}>{busy && !busyHint ? "Sending…" : "Send"}</button>}
       </div>
     </div> : <>
       <div className="composer-in">
         {attach}
         {field}
-        {busy && onStop ? stop : <button className="btn primary" type="submit" disabled={!canSend}>{busy ? "Sending…" : "Send"}</button>}
+        {busy && onStop ? stop : <button className="btn primary" type="submit" disabled={!canSend}>{busy && !busyHint ? "Sending…" : "Send"}</button>}
       </div>
-      <div className="composer-hint">{busy ? (onStop ? "Your reply continues if you close this tab. Reopen to reconnect." : "Waiting for the assistant…") : "Enter to send · Shift + Enter for a new line"}</div>
+      <div className="composer-hint">{busy ? (onStop ? "Your reply continues if you close this tab. Reopen to reconnect." : busyHint ?? "Waiting for the assistant…") : "Enter to send · Shift + Enter for a new line"}</div>
     </>}
   </form>;
 }

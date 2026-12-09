@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, type TaskApproval } from "../api";
 import { useChatSessions } from "../components/ChatSessions";
 import { TaskCard, taskState } from "../routes/TaskApprovals";
-import { askWhyMessage, askWhyRequest, type AskWhyRequest } from "./askWhy";
+import { askWhyRequest, sendAskWhy, type AskWhyRequest } from "./askWhy";
 import { HobPortrait } from "./HobPortrait";
 import { Icon } from "./Icon";
 import type { Job } from "./model";
@@ -19,7 +19,8 @@ export const CHANGED_NOTICE = "This request changed while it was open. Check it 
 /** How long Ask why waits for its question to show in the hob's thread before giving up on moving focus to it. */
 const ASK_FOCUS_MS = 15_000;
 
-export interface DrawerRequest { task: string; bot: string; heading: string }
+/** The task to review, who asked, and the Hearth job it pauses, if any. */
+export interface DrawerRequest { task: string; bot: string; heading: string; job?: string }
 type SampleAction = "approve" | "deny";
 export const SAMPLE_RECEIPT: Record<SampleAction, string> = { approve: "Approved once.", deny: "Denied." };
 interface Drawer {
@@ -91,14 +92,14 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, thread
   const inFlight = useRef(new Set<string>());
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const askWhy = useCallback((asked: AskWhyRequest) => {
-    const { bot, name } = asked;
+    const { bot } = asked;
     if (inFlight.current.has(bot) || latest.current[bot]?.busy) return;
     inFlight.current.add(bot);
     setSending(new Set(inFlight.current));
     const path = threadPath(bot);
     const before = new Set((latest.current[bot]?.messages ?? []).map(message => message.id));
     if (here.current !== path) navigate(path);
-    void Promise.race([send(bot, askWhyMessage(asked), name), focusQuestion(before, () => here.current === path)]).finally(() => {
+    void Promise.race([sendAskWhy(send, asked), focusQuestion(before, () => here.current === path)]).finally(() => {
       inFlight.current.delete(bot);
       setSending(new Set(inFlight.current));
     });
@@ -124,6 +125,10 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, thread
     {request && <ApprovalDrawer key={request.task} request={request} botName={botName} onClose={close} />}
   </DrawerContext>;
 }
+
+/** What the drawer's Ask why sends: the job, when the request pauses a Hearth job of the asking hob, else the task's quoted operation. */
+export const drawerAsk = (request: DrawerRequest, bot: string, name: string, task: TaskApproval): AskWhyRequest =>
+  request.job && bot === request.bot ? { bot, name, job: request.job } : askWhyRequest({ bot, name, approval: task });
 
 /** After a refused decision, fetch the record again so the drawer shows what is current, and say if it changed. */
 export async function recheck(load: () => Promise<TaskApproval | undefined>, seen?: TaskApproval) {
@@ -200,7 +205,7 @@ export function ApprovalDrawer({ request, botName, onClose, initial }: {
           : <div className="hb-today-skeleton" aria-hidden="true"><i /><i /><i /></div>}
       </div>
       {task && bot && <footer className="hb-drawer-foot">
-        <AskWhy request={askWhyRequest({ bot, name, approval: task })} label={`Ask ${name} why`} ghost onAsk={close} />
+        <AskWhy request={drawerAsk(request, bot, name, task)} label={`Ask ${name} why`} ghost onAsk={close} />
       </footer>}
     </div>
   </dialog>;
@@ -222,7 +227,7 @@ function AskWhy({ request, label, describedBy, ghost, onAsk }: { request: AskWhy
 export function RequestActions({ bot, name, job, approval, task, demo, describedBy, fallback, namedAsk }: {
   bot: string;
   name: string;
-  job?: Pick<Job, "id" | "title" | "state" | "task">;
+  job?: Pick<Job, "id" | "bot" | "title" | "state" | "task">;
   approval?: TaskApproval;
   task?: string;
   demo?: boolean;
@@ -233,7 +238,7 @@ export function RequestActions({ bot, name, job, approval, task, demo, described
 }) {
   const drawer = useApprovalDrawer();
   // Only a hob can be asked in a thread; a request from a person or another actor gets no Ask why.
-  const ask = (!approval || approval.actor.startsWith("bot:")) && <AskWhy request={askWhyRequest({ bot, name, job, approval, demo })} label={namedAsk ? `Ask ${name} why` : "Ask why"} describedBy={describedBy} />;
+  const ask = (!approval || approval.actor.startsWith("bot:")) && <AskWhy request={askWhyRequest({ bot, name, job, approval, task: task ?? approval?.id ?? job?.task, demo })} label={namedAsk ? `Ask ${name} why` : "Ask why"} describedBy={describedBy} />;
   const [pending, setPending] = useState<SampleAction>();
   const [failed, setFailed] = useState("");
   const taskId = task ?? (job?.task && !isSampleRequest(job, demo) ? job.task : undefined);
@@ -258,7 +263,7 @@ export function RequestActions({ bot, name, job, approval, task, demo, described
     const heading = requestCopy({ name, job, approval, demo }).heading;
     return <div className="hb-request-actions">
       <button type="button" className="hb-btn primary" aria-haspopup="dialog" aria-describedby={describedBy}
-        onClick={() => drawer.open({ task: taskId, bot, heading })}>Review</button>
+        onClick={() => drawer.open({ task: taskId, bot, heading, job: job && job.task === taskId && job.bot === bot ? job.id : undefined })}>Review</button>
       {ask}
     </div>;
   }
@@ -266,8 +271,10 @@ export function RequestActions({ bot, name, job, approval, task, demo, described
 }
 
 /** A hob's pending request, shown in its own conversation. */
-export function PendingRequestCard({ bot, name, job, approval, demo, at }: {
+export function PendingRequestCard({ bot, name, job, approval, demo, at, context = "asks permission" }: {
   bot: string; name: string; job?: Job; approval?: TaskApproval; demo?: boolean; at: number;
+  /** What follows the hob's name, for example the job the request belongs to. */
+  context?: ReactNode;
 }) {
   const id = useId();
   const copy = requestCopy({ name, job, approval, demo });
@@ -275,7 +282,7 @@ export function PendingRequestCard({ bot, name, job, approval, demo, at }: {
   return <div className="msg hb-request" data-request={task ?? job?.id}>
     <HobPortrait bot={bot} size={32} />
     <section className="grow" aria-labelledby={`${id}-q`}>
-      <div className="from">{name}<span className="hb-request-context">asks permission</span><time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</time></div>
+      <div className="from">{name}<span className="hb-request-context">{context}</span><time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</time></div>
       <h3 id={`${id}-q`} className="hb-request-question">{copy.heading}</h3>
       <div className="hb-request-strip">
         <p id={`${id}-d`}>{copy.detail}</p>
