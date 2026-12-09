@@ -373,6 +373,44 @@ func TestSignalLaterMessageCancelsAnEarlierConfirmation(t *testing.T) {
 	}
 }
 
+// A wider answer keeps its meaning when the handler is recreated between
+// the confirmation and the reply: the operation it grants is kept with
+// the confirmation, not only in the handler that raised it.
+func TestSignalWiderAnswerSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		reply string
+		scope PromptScope
+	}{{"2", PromptScopeSession}, {"3", PromptScopeSession}, {"4", PromptScopeAlways}} {
+		t.Run(c.reply, func(t *testing.T) {
+			t.Parallel()
+			hh := newSignalConfirmHarness(t, SignalConfig{})
+			id := hh.ask(t, signalTestACI, 1765200000000, "save it")
+			hh.recorded(t, signalTestACI, id)
+			restarted := &signalConfirmHarness{
+				runner: hh.runner, prompts: hh.prompts, approvals: hh.approvals,
+				h: newTestSignalHandler(t, hh.h.cfg, hh.runner),
+			}
+			restarted.f = serveSignal(t, restarted.h)
+			restarted.f.deliver(signalQuote(signalTestACI, 1765200000001, c.reply, hh.f.sentStamp("Reply with a number")))
+			signalEventually(t, func() bool { return hh.runner.resumes() == 1 })
+			if d, s := hh.decision(t, id); d != PromptApproved || s != c.scope {
+				t.Fatalf("prompt %v/%v, want approved/%v", d, s, c.scope)
+			}
+			ctx := turn.WithIdentity(t.Context(), turn.Identity{Channel: ChannelSignal, ChannelID: signalTestACI})
+			rules, _ := hh.h.cfg.ApprovalRules.FromApprovals()
+			granted := map[string]bool{
+				"2": hh.approvals.Granted(ctx, "tool:exec", "write_file"),
+				"3": hh.approvals.Granted(ctx, "tool:exec", riskGrantResource(commandrisk.LabelWrites)),
+				"4": len(rules) == 1,
+			}
+			if !granted[c.reply] {
+				t.Fatalf("%s after a restart recorded nothing", c.reply)
+			}
+		})
+	}
+}
+
 // A confirmation sent without a timestamp has nothing a quote can name,
 // so after a restart an unquoted reply still cannot answer it.
 func TestSignalUnstampedConfirmationNeedsItsOwnClockAfterARestart(t *testing.T) {

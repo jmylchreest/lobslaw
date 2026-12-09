@@ -47,6 +47,10 @@ type signalPending struct {
 	// that stamps a message's arrival. A message that arrived by then was
 	// not written as an answer to it.
 	Shown int64 `json:"shown"`
+	// Labels are the risk labels of the operation behind a wider answer,
+	// which the prompt itself does not carry. The rest of that operation
+	// is the prompt's own: its action, resource and who it was raised for.
+	Labels []commandrisk.RiskLabel `json:"labels,omitempty"`
 	// shown is the same instant with its monotonic reading, known only to
 	// the process that raised the confirmation. The wall clock can step
 	// back; this cannot.
@@ -102,6 +106,9 @@ func (h *SignalHandler) raiseConfirmation(ctx context.Context, req turn.Request,
 	}
 	shown := time.Now()
 	entry := signalPending{ID: p.ID, Options: options, Shown: shown.UnixNano(), shown: shown}
+	if scoped {
+		entry.Labels = resp.ConfirmationLabels
+	}
 	if stamp != 0 {
 		entry.Stamps = []int64{stamp}
 	}
@@ -182,8 +189,33 @@ func (h *SignalHandler) settlePending(ctx context.Context, lease *Lease, msg sig
 		h.reask(held, msg.sender, p, pending, "Please reply with %s.")
 		return true
 	}
+	h.restoreScope(p, pending)
 	h.resolveAnswer(ctx, lease, msg, p, verb)
 	return true
+}
+
+// restoreScope puts back the operation behind p's wider answers when
+// this handler did not raise p, after a restart or on another node, so
+// a wider answer grants what it offered rather than narrowing quietly.
+// It is rebuilt from the prompt record, with only the risk labels taken
+// from the sender's record, and only if a wider answer was offered.
+func (h *SignalHandler) restoreScope(p *Prompt, pending signalPending) {
+	if p.Action == "" || p.Resource == "" || !slices.ContainsFunc(pending.Options, func(o ConfirmationOption) bool {
+		return o.Verb == "approve-session" || o.Verb == "approve-session-risk" || o.Verb == "approve-always"
+	}) {
+		return
+	}
+	h.pendingScopeMu.Lock()
+	defer h.pendingScopeMu.Unlock()
+	if _, ok := h.pendingScope[p.ID]; ok {
+		return
+	}
+	h.pendingScope[p.ID] = scopedOperation{
+		action:   p.Action,
+		resource: p.Resource,
+		subject:  grantSubject(&types.Claims{UserID: p.RaisedFor}),
+		labels:   pending.Labels,
+	}
 }
 
 // signalCommandDropsConfirmation reports whether a command starts the
