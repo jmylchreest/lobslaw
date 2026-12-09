@@ -576,3 +576,53 @@ func TestSignalRunsEachMessageEvenInDebounceMode(t *testing.T) {
 		t.Fatalf("turns ran %q; each message should run as its own turn", got)
 	}
 }
+
+// gatedLeaser holds the first lease attempt until released, refuses it,
+// and grants every later one.
+type gatedLeaser struct {
+	release chan struct{}
+	once    sync.Once
+	first   chan struct{}
+}
+
+func (l *gatedLeaser) AcquireLease(ctx context.Context, _, _ string) (LeaseHandle, error) {
+	isFirst := false
+	l.once.Do(func() { isFirst = true })
+	if isFirst {
+		close(l.first)
+		select {
+		case <-l.release:
+		case <-ctx.Done():
+		}
+		return nil, fmt.Errorf("%w: held by node-b", ErrLeaseUnavailable)
+	}
+	return nopLeaseHandle{}, nil
+}
+
+// A message waiting for a conversation another node holds keeps its
+// place: one that arrives meanwhile runs after it, not before.
+func TestSignalLeaseRetryKeepsArrivalOrder(t *testing.T) {
+	t.Parallel()
+	leaser := &gatedLeaser{release: make(chan struct{}), first: make(chan struct{})}
+	runner := &scriptedRunner{replies: []string{"one", "two"}}
+	h := newTestSignalHandler(t, SignalConfig{
+		UserScopes: map[string]string{signalTestACI: "owner"},
+		Leaser:     leaser,
+	}, runner)
+	h.leaseRetry = 5 * time.Millisecond
+	f := serveSignal(t, h)
+
+	f.deliver(signalText(signalTestACI, 1765200000000, "first"))
+	<-leaser.first
+	f.deliver(signalText(signalTestACI, 1765200000001, "second"))
+	settle()
+	close(leaser.release)
+	signalEventually(t, func() bool { return len(runner.runs()) == 2 })
+	if a, b := runner.runs()[0].Message, runner.runs()[1].Message; a != "first" || b != "second" {
+		t.Fatalf("turns ran %q then %q; the first message lost its place", a, b)
+	}
+	signalEventually(t, func() bool { return len(f.receipts()) == 2 })
+	if got := f.receipts(); !slices.Equal(got, []int64{1765200000000, 1765200000001}) {
+		t.Fatalf("receipts %v, want arrival order", got)
+	}
+}
