@@ -1,7 +1,9 @@
 import { expect, it } from "vitest";
 import type { Bot, InboxItem, TaskApproval } from "../api";
 import type { Job, Snapshot } from "./model";
-import { hobRole, hobStatus, inboxSummary } from "./presentation";
+import { approveVersion, deliveryKind, deliveryTag, fileKilobytes, hobRole, hobStatus, inboxSummary, listTime, needsYouLabel, nextRunParts, plainText, teamActivity, teamSummary } from "./presentation";
+import type { Delivery } from "./model";
+import { readFindings } from "./ReportReading";
 
 const bot = { id: "bracken", enabled: true, is_coordinator: true, description: "Briefs & triage" } as Bot;
 const approval = (id: string, actor = "bot:bracken", state = "TASK_APPROVAL_STATE_WAITING"): TaskApproval => ({ id, actor, state, revision: "1" } as TaskApproval);
@@ -45,4 +47,112 @@ it("counts repeated unread deliveries once, as the Inbox shows them", () => {
   const delivery = (id: string, read: boolean) => ({ id, title: "Workshop brief", kind: "result", artifact: "report", text: "", bot: bot.id, team: "ours", date: `2026-12-06T0${id}:00:00Z`, read, archived: false });
   const state = { jobs: [], deliveries: [delivery("1", false), delivery("2", false), delivery("3", true)] } as unknown as Snapshot;
   expect(inboxSummary(state, "ours", [bot], [], {}).unread).toBe(1);
+});
+
+it("sums up the team in one line, as the Team board does", () => {
+  expect(teamSummary([{ name: "Fern", status: "Needs you" }, { name: "Pip", status: "Working" }, { name: "Bracken", status: "Available" }]))
+    .toBe("One hob needs you. Pip is working; Bracken is free for new work.");
+  expect(teamSummary([{ name: "Fern", status: "Needs you" }, { name: "Pip", status: "Needs you" }, { name: "Bracken", status: "Off duty" }])).toBe("Two hobs need you.");
+  expect(teamSummary([{ name: "Fern", status: "Available" }, { name: "Pip", status: "Available" }, { name: "Bracken", status: "Available" }]))
+    .toBe("Fern, Pip and Bracken are free for new work.");
+  expect(teamSummary([])).toBe("See what’s in progress and what’s ready to read.");
+  expect(needsYouLabel("Fern")).toBe("Fern needs you");
+});
+
+it("counts the hobs whose cards say they need you, an uncertain outcome included, so the summary agrees with the cards", () => {
+  const bots = [bot, { ...bot, id: "fern", is_coordinator: false }, { ...bot, id: "pip", is_coordinator: false }] as Bot[];
+  const job = (id: string, owner: string, state: string) => ({ id, bot: owner, state, team: "ours", title: id, created: "2026-12-06T12:00:00Z" });
+  const state = { jobs: [job("scan", "fern", "uncertain"), job("draft", "pip", "working")], deliveries: [] } as unknown as Snapshot;
+  const people = bots.map(b => ({ name: b.id, status: hobStatus(b, state, [approval("task-1", "bot:bracken")], {}, []) }));
+  const cards = people.filter(p => p.status === "Needs you").length;
+  expect(cards).toBe(2);
+  expect(teamSummary(people)).toBe("Two hobs need you. pip is working.");
+});
+
+it("lists the team's handoffs, deliveries and requests newest first, and only this team's", () => {
+  const bots = [bot, { ...bot, id: "pip", display_name: "Pip", is_coordinator: false }] as Bot[];
+  const work = (id: string, status: string, created: string, completed?: string) => ({ id, recipient: "pip", sender: "bot:bracken", subject: "Summarise the queue", kind: "task", status, created_at: created, completed_at: completed } as unknown as InboxItem);
+  const delivery = (id: string, bot: string, date: string, archived = false) => ({ id, title: `Report ${id}`, bot, date, archived } as Delivery);
+  const rows = teamActivity({
+    activity: [work("a", "claimed", "2026-12-06T08:06:00Z"), work("b", "done", "2026-12-06T07:00:00Z", "2026-12-06T07:30:00Z"), { ...work("c", "claimed", "2026-12-06T09:00:00Z"), recipient: "stranger" }],
+    deliveries: [delivery("1", "bracken", "2026-12-06T08:05:00Z"), delivery("2", "bracken", "2026-12-06T09:30:00Z", true)],
+    waiting: [{ id: "scan", bot: "pip", title: "Pricing scan", state: "waiting", created: "2026-12-06T07:55:00Z" } as Job],
+    approvals: [approval("task-1", "bot:pip")],
+    bots,
+  });
+  expect(rows.map(row => [row.kind, row.bot, row.text, row.tail ?? "", row.link?.to ?? ""])).toEqual([
+    ["Handoff", "pip", "started Summarise the queue", " for bracken", ""],
+    ["Delivered", "bracken", "delivered", "", "/inbox/1"],
+    ["Needs you", "pip", "paused Pricing scan until you decide", "", ""],
+    ["Finished", "pip", "finished Summarise the queue", " for bracken", ""],
+    ["Needs you", "pip", "is waiting for your approval", "", ""],
+  ]);
+  expect(teamActivity({ activity: [], deliveries: [], waiting: [], approvals: [], bots, limit: 1 })).toEqual([]);
+});
+
+it("reads a lead and two or more headings as numbered findings, and leaves other Markdown alone", () => {
+  const report = "I read the queue.\n\n## Is it still working?\n\nShow the step.\n\n## Where did that number come from?\n\nCite it.";
+  expect(readFindings(report)).toEqual({ lead: "I read the queue.", findings: [
+    { title: "Is it still working?", body: "Show the step." },
+    { title: "Where did that number come from?", body: "Cite it." },
+  ] });
+  expect(readFindings("Just one.\n\n## Heading\n\nText")).toBeUndefined();
+  // Titles are plain text: inline markers and link syntax go, the words stay.
+  expect(readFindings("Lead.\n\n## **Prices** rose at `two`\n\nA.\n\n## Delivery *times* slipped, see [the log](https://example.com) ##\n\nB.")!.findings.map(f => f.title))
+    .toEqual(["Prices rose at two", "Delivery times slipped, see the log"]);
+  expect(plainText("> __Bold__ and `code` in [a link](x)")).toBe("Bold and code in a link");
+});
+
+it("removes only Markdown syntax, leaving a lone #, _ or > as written", () => {
+  expect(plainText("## **Prices** rose at `two`")).toBe("Prices rose at two");
+  expect(plainText("Issue #42 on file_name > limit")).toBe("Issue #42 on file_name > limit");
+  expect(plainText("See [the pricing log](https://example.com/log) and ![a chart](chart.png)")).toBe("See the pricing log and a chart");
+  expect(plainText("Delivery *times* slipped; _two_ suppliers, 3 * 4 = 12")).toBe("Delivery times slipped; two suppliers, 3 * 4 = 12");
+  expect(readFindings("```\n## not a heading\n```\n## A\n\nx\n## B\n\ny")).toBeUndefined();
+});
+
+it("shows a list time as the 24-hour clock today and the day and month before that", () => {
+  const now = new Date(2026, 11, 9, 15, 0);
+  expect(listTime(new Date(2026, 11, 9, 8, 5).toISOString(), now)).toBe(new Date(2026, 11, 9, 8, 5).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hourCycle: "h23" }));
+  expect(listTime(new Date(2026, 11, 9, 18, 30).getTime(), now)).toMatch(/18.30/);
+  expect(listTime(new Date(2026, 11, 7, 8, 5).toISOString(), now)).toBe(new Date(2026, 11, 7).toLocaleDateString([], { day: "numeric", month: "short" }));
+});
+
+it("gives a next run's 24-hour time and says today, tomorrow or the date", () => {
+  const now = new Date(2026, 11, 9, 23, 0);
+  const at = (day: number) => new Date(2026, 11, day, 6, 30).toISOString();
+  expect(nextRunParts(new Date(2026, 11, 9, 23, 30).toISOString(), now)).toEqual({ time: "23:30", day: "today" });
+  expect(nextRunParts(at(10), now)).toEqual({ time: "06:30", day: "tomorrow" });
+  expect(nextRunParts(at(12), now)).toEqual({ time: "06:30", day: new Date(2026, 11, 12).toLocaleDateString([], { day: "numeric", month: "short" }) });
+});
+
+it("approves a version, says so, then moves focus off the button it removed; a refusal is said and focus stays", async () => {
+  const steps: string[] = [];
+  const hooks = (approve: () => Promise<unknown>) => ({ approve, announce: (text: string) => steps.push(text), moveFocus: () => steps.push("focus") });
+  await approveVersion(hooks(async () => steps.push("approve")), 2);
+  expect(steps).toEqual(["approve", "Version 2 approved.", "focus"]);
+  steps.length = 0;
+  await approveVersion(hooks(async () => { throw new Error("This artifact changed. Reload and try again."); }), 2);
+  expect(steps).toEqual(["This artifact changed. Reload and try again."]);
+});
+
+it("rounds a file size up to whole kilobytes and never shows less than one", () => {
+  expect(fileKilobytes(0)).toBe(1);
+  expect(fileKilobytes(1)).toBe(1);
+  expect(fileKilobytes(1024)).toBe(1);
+  expect(fileKilobytes(1025)).toBe(2);
+});
+
+it("names each kind of delivery the same way on its row and its reading pane", () => {
+  expect(deliveryKind({ artifact: "a1", kind: "result" })).toEqual({ label: "Report", verb: "delivered a report" });
+  expect(deliveryKind({ kind: "reminder" })).toEqual({ label: "Reminder", verb: "sent a reminder" });
+  expect(deliveryKind({ kind: "update" })).toEqual({ label: "Update", verb: "sent an update" });
+  expect(deliveryKind({ kind: "result" })).toEqual({ label: "Delivery", verb: "delivered" });
+});
+
+it("tags a row with its saved file's format, or MD for a note with no file", () => {
+  expect(deliveryTag([{ format: "pdf" }, { format: "csv" }])).toBe("PDF");
+  expect(deliveryTag([{ format: "csv" }])).toBe("CSV");
+  expect(deliveryTag([])).toBe("MD");
+  expect(deliveryTag()).toBe("MD");
 });

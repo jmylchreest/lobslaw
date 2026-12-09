@@ -81,7 +81,9 @@ export function hobRole(bot: Pick<Bot, "description" | "is_coordinator">) {
   return bot.description || (bot.is_coordinator ? "Chief of staff" : "Specialist");
 }
 
-export function hobStatus(bot: Bot, state: Snapshot | undefined, approvals: TaskApproval[], sessions: Record<string, SessionActivity>, work: InboxItem[]) {
+export type HobStatus = "Needs you" | "Working" | "Available" | "Off duty";
+
+export function hobStatus(bot: Bot, state: Snapshot | undefined, approvals: TaskApproval[], sessions: Record<string, SessionActivity>, work: InboxItem[]): HobStatus {
   if (!bot.enabled) return "Off duty";
   if (sessions[bot.id]?.ask || state?.jobs?.some(j => j.bot === bot.id && needsReview(j)) || approvals.some(a => a.actor === `bot:${bot.id}` && a.state === "TASK_APPROVAL_STATE_WAITING")) return "Needs you";
   if (sessions[bot.id]?.busy || state?.jobs?.some(j => j.bot === bot.id && isActiveJob(j)) || work.some(i => i.recipient === bot.id && i.status === "claimed")) return "Working";
@@ -92,4 +94,121 @@ export function hobStatus(bot: Bot, state: Snapshot | undefined, approvals: Task
 export function deliveryUpdate(versions: readonly Delivery[], value: { read?: boolean; archived?: boolean }) {
   const [first, ...rest] = versions;
   return first && { id: first.id, body: rest.length ? { ...value, versions: rest.map(d => d.id) } : value };
+}
+
+/** Approves a version, says so, then moves focus to what replaces the button; a refusal is said and focus stays put. */
+export async function approveVersion({ approve, announce, moveFocus }: {
+  approve: () => Promise<unknown>; announce: (text: string) => void; moveFocus: () => void;
+}, version: number) {
+  try { await approve(); }
+  catch (e) { announce((e as Error).message); return; }
+  announce(`Version ${version} approved.`);
+  moveFocus();
+}
+
+/** A hob's Markdown as plain text: link, image, code, paired emphasis and leading heading or quote syntax go; a lone #, _ or > stays. */
+export const plainText = (text: string) => text
+  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+  .replace(/`([^`\n]+)`/g, "$1")
+  .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+  .replace(/(^|[^\w*])\*(?=\S)(.+?)(?<=\S)\*(?![\w*])/gm, "$1$2")
+  .replace(/(^|[^\w])_(?=\S)(.+?)(?<=\S)_(?!\w)/gm, "$1$2")
+  .replace(/^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]?)/gm, "")
+  .trim();
+
+/** The label every needs-you card carries, for a job's request and a task approval alike. */
+export const needsYouLabel = (name: string) => `${name} needs you`;
+
+/** A time in a list column: the 24-hour clock today, the day and month before that, so the column stays narrow in every locale. */
+export function listTime(value: string | number, now = new Date()) {
+  const at = new Date(value);
+  return at.toDateString() === now.toDateString()
+    ? at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hourCycle: "h23" })
+    : at.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+const DAY_MS = 86_400_000;
+/** A hob's next scheduled run as the Team card shows it: the 24-hour time, then today, tomorrow or the date. */
+export function nextRunParts(next: string, now = new Date()) {
+  const at = new Date(next), start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((start(at) - start(now)) / DAY_MS);
+  return {
+    time: at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+    day: days === 0 ? "today" : days === 1 ? "tomorrow" : at.toLocaleDateString([], { day: "numeric", month: "short" }),
+  };
+}
+
+const BYTES_PER_KB = 1024;
+/** A file's size as whole kilobytes, never less than one, as the Files list shows it. */
+export const fileKilobytes = (bytes: number) => Math.max(1, Math.ceil(bytes / BYTES_PER_KB));
+
+/** What an Inbox delivery is: its label on the reading pane and the byline verb. */
+export function deliveryKind(delivery: Pick<Delivery, "artifact" | "kind">): { label: string; verb: string } {
+  if (delivery.artifact) return { label: "Report", verb: "delivered a report" };
+  if (delivery.kind === "reminder") return { label: "Reminder", verb: "sent a reminder" };
+  if (delivery.kind === "update") return { label: "Update", verb: "sent an update" };
+  return { label: "Delivery", verb: "delivered" };
+}
+
+const NOTE_TAG = "MD";
+/** The type tag on an Inbox row: the saved file's format, or MD for a written note with no file. */
+export const deliveryTag = (files: readonly { format: string }[] = []) => files[0]?.format.toUpperCase() || NOTE_TAG;
+
+const listNames = (names: string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+const NUMBER_WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
+
+/** The line under "Your team", read with the cards below it: who needs you, who is working and who is free. */
+export function teamSummary(people: readonly { name: string; status: HobStatus }[]) {
+  const named = (status: HobStatus) => people.filter(p => p.status === status).map(p => p.name);
+  const needs = named("Needs you").length, working = named("Working"), free = named("Available");
+  const lines: string[] = [];
+  if (needs) lines.push(`${NUMBER_WORDS[needs] ?? needs} ${needs === 1 ? "hob needs" : "hobs need"} you.`);
+  const doing = [
+    working.length ? `${listNames(working)} ${working.length === 1 ? "is" : "are"} working` : "",
+    free.length ? `${listNames(free)} ${free.length === 1 ? "is" : "are"} free for new work` : "",
+  ].filter(Boolean);
+  if (doing.length) lines.push(`${doing.join("; ")}.`);
+  return lines.join(" ") || "See what’s in progress and what’s ready to read.";
+}
+
+export type ActivityKind = "Handoff" | "Finished" | "Stopped" | "Delivered" | "Needs you";
+export interface ActivityRow { id: string; at: number; bot: string; text: string; link?: { to: string; label: string }; tail?: string; kind: ActivityKind }
+const ACTIVITY_ROWS = 8;
+const timeOf = (value?: string) => Date.parse(value || "") || 0;
+
+/** The team's recent activity, newest first: handoffs from the activity feed, deliveries, and requests waiting on you. */
+export function teamActivity({ activity, deliveries, waiting, approvals, bots, limit = ACTIVITY_ROWS }: {
+  activity: readonly InboxItem[];
+  deliveries: readonly Delivery[];
+  waiting: readonly Job[];
+  approvals: readonly TaskApproval[];
+  bots: Bot[];
+  limit?: number;
+}) {
+  const ours = new Set(bots.map(b => b.id));
+  const rows: ActivityRow[] = [];
+  for (const item of activity) {
+    if (!ours.has(item.recipient) || !["task", "question"].includes(item.kind)) continue;
+    const subject = sourceSubject(item.subject) || "assigned work";
+    const sender = item.sender.startsWith("bot:") ? item.sender.slice(4) : "";
+    const tail = sender && sender !== item.recipient ? ` for ${botName(bots, sender)}` : "";
+    const id = `work:${item.recipient}:${item.id}`;
+    const ended = timeOf(item.completed_at) || timeOf(item.created_at);
+    if (item.status === "done") rows.push({ id, at: ended, bot: item.recipient, text: `finished ${subject}`, tail, kind: "Finished" });
+    else if (item.status === "failed" || item.status === "cancelled") rows.push({ id, at: ended, bot: item.recipient, text: `stopped ${subject}`, tail, kind: "Stopped" });
+    else rows.push({ id, at: timeOf(item.created_at), bot: item.recipient, text: `started ${subject}`, tail, kind: "Handoff" });
+  }
+  for (const d of deliveries) {
+    if (d.archived || !ours.has(d.bot)) continue;
+    rows.push({ id: `delivery:${d.id}`, at: timeOf(d.date), bot: d.bot, text: "delivered", link: { to: `/inbox/${encodeURIComponent(d.id)}`, label: d.title }, kind: "Delivered" });
+  }
+  for (const j of waiting) {
+    if (ours.has(j.bot)) rows.push({ id: `job:${j.id}`, at: timeOf(j.created), bot: j.bot, kind: "Needs you",
+      text: j.state === "uncertain" ? `needs you to check what happened to ${j.title}` : `paused ${j.title} until you decide` });
+  }
+  for (const a of approvals) {
+    const bot = a.actor.replace(/^bot:/, "");
+    if (ours.has(bot)) rows.push({ id: `task:${a.id}`, at: timeOf(a.createdAt), bot, text: "is waiting for your approval", kind: "Needs you" });
+  }
+  return rows.sort((a, b) => b.at - a.at).slice(0, limit);
 }
