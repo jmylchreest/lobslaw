@@ -21,9 +21,11 @@ const paths = {
   chevron: "M9 6l6 6-6 6",
   check: "M4 12l5 5L20 6",
   plus: "M12 5v14M5 12h14",
-  share: "M8 11l8-5m-8 7 8 5M8 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M22 4a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M22 20a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+  search: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0z M20 20l-3.9-3.9",
+  signOut: "M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4 M9 16l-4-4 4-4 M5 12h11",
+  share:"M8 11l8-5m-8 7 8 5M8 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M22 4a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M22 20a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
 } as const;
 export type IconName = keyof typeof paths;
 export function Icon({name,size=18}:{name:IconName;size?:number}) {
-  return <svg className="hb-icon" viewBox={name === "settings" ? "-1 0 26 27" : "0 0 24 24"} width={size} height={size} fill="none" stroke="currentColor" strokeWidth={name==="more"?3:1.65} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>;
+  return <svg className="hb-icon" viewBox={name === "settings" ? "-1 0 26 27" : "0 0 24 24"} width={size} height={size} fill="none" stroke="currentColor" strokeWidth={name==="more"?3:1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>;
 }

@@ -5,32 +5,36 @@ const css = readFileSync(new URL("./workshop.css", import.meta.url), "utf8");
 const sharedCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 
 function scopeTokens(stylesheet, selector) {
-  const scope = stylesheet.split(`${selector} {`)[1].split("\n}")[0];
+  const scope = stylesheet.split(`${selector} {`)[1]?.split("\n}")[0] ?? "";
   return Object.fromEntries([...scope.matchAll(/(--[\w-]+):\s*([^;{}]+);/g)]
     .map(([, name, value]) => [name, value.trim()]));
 }
 
 const defaults = scopeTokens(sharedCss, ":root");
-const hobTokens = scopeTokens(css, ".hb");
-const tokens = { ...defaults, ...hobTokens };
+const tokens = { ...defaults, ...scopeTokens(css, ".hb") };
+// Each theme scope overrides the light tokens on the same .hb element, so its aliases resolve against it.
+const themes = [["light", tokens]];
+const dark = scopeTokens(css, '.hb[data-theme="dark"]');
+if (Object.keys(dark).length) themes.push(["dark", { ...tokens, ...dark }]);
+
 function resolve(value, values = tokens) {
   const token = /^var\((--[\w-]+)\)$/.exec(value);
   return token ? resolve(values[token[1]], values) : value;
 }
-function colour(value) {
-  value = resolve(value);
+function colour(value, values) {
+  value = resolve(value, values);
   expect(value).toMatch(/^#[\da-f]{6}$/i);
   return value;
 }
-function luminance(value) {
-  const hex = colour(value);
+function luminance(value, values) {
+  const hex = colour(value, values);
   return [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
     const channel = parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16) / 255;
     return sum + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
   }, 0);
 }
-function contrast(foreground, background) {
-  const a = luminance(foreground), b = luminance(background);
+function contrast(foreground, background, values = tokens) {
+  const a = luminance(foreground, values), b = luminance(background, values);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 function declaration(selector, property, stylesheet = css) {
@@ -40,7 +44,9 @@ function declaration(selector, property, stylesheet = css) {
   expect(value, `${selector} ${property}`).toBeDefined();
   return value;
 }
-const surfaces = ["ground", "card", "deep", "moss-light", "amber"].map(name => `var(--hb-${name})`);
+const hb = name => `var(--hb-${name})`;
+const surfaces = ["ground", "card", "deep", "raised", "moss-light", "amber", "ember-light", "soft-rule"].map(hb);
+const textTokens = ["ink", "body", "muted", "faint", "moss", "leaf", "moss-deep", "ember", "danger"];
 
 describe("Hob contrast", () => {
   it("themes shared text roles without changing the dark console's sizes", () => {
@@ -71,46 +77,70 @@ describe("Hob contrast", () => {
     expect(defaults["--routine-off-opacity"]).toBe("0.6");
     expect(contrast("var(--mid)", "var(--hb-card)")).toBeGreaterThanOrEqual(4.5);
   });
-  for (const name of ["ink", "muted", "faint", "moss", "ember"]) {
-    it(`${name} text passes AA on every workshop paper surface`, () => {
-      for (const surface of surfaces) {
-        expect(contrast(`var(--hb-${name})`, surface), `${name} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+  for (const [theme, values] of themes) {
+    describe(`${theme} theme`, () => {
+      for (const name of textTokens) {
+        it(`${name} text passes AA on every workshop surface`, () => {
+          for (const surface of surfaces) {
+            expect(contrast(hb(name), surface, values), `${name} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+          }
+        });
       }
+      it("keeps faint visibly apart from muted, lighter in light and dimmer in dark", () => {
+        expect(contrast(hb("faint"), hb("muted"), values)).toBeGreaterThan(1.2);
+        const [faint, muted] = [luminance(hb("faint"), values), luminance(hb("muted"), values)];
+        if (theme === "light") expect(faint).toBeGreaterThan(muted);
+        else expect(faint).toBeLessThan(muted);
+      });
+      it("keeps inherited status colours readable", () => {
+        for (const name of ["hi", "mid", "low", "brand", "brand-hi", "ok", "busy", "warn", "bad", "idle"]) {
+          for (const surface of surfaces) expect(contrast(`var(--${name})`, surface, values), `${name} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+      });
+      it("checks text on solid fills, badges, counts, account initials and primary buttons", () => {
+        for (const [fg, bg] of [["--hb-ember-fill-ink", "--hb-ember-fill"], ["--hb-danger-ink", "--hb-danger"],
+          ["--hb-danger", "--hb-danger-light"], ["--primary-ink", "--hb-button-hover"], ["--hb-moss-deep", "--hb-moss-light"],
+          ["--hb-card", "--hb-ink"]]) {
+          expect(contrast(`var(${fg})`, `var(${bg})`, values), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const selector of [".hb-badge", ".hb-badge.waiting", ".hb-badge.delivered,.hb-badge.working",
+          ".hb-badge.failed,.hb-badge.denied,.hb-badge.uncertain", ".hb-count", ".hb-tab-count", ".hb-tab-count.attention", ".hb-decision-pill",
+          ".hb-user", ".hb-btn.primary", ".hb-tag", ".hb-tag.moss", ".hb-tag.next"]) {
+          expect(contrast(declaration(selector, "color"), declaration(selector, "background"), values), selector).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(contrast(declaration(".hb :is(button, input, select, textarea):disabled", "color"),
+          declaration(".hb :is(.btn, .hb-btn):disabled", "background"), values)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(declaration(".hb-btn.primary", "color"),
+          declaration(".hb-btn.primary:hover:not(:disabled)", "background"), values)).toBeGreaterThanOrEqual(4.5);
+      });
+      it("keeps focus rings, control boundaries, status rings and progress above 3:1", () => {
+        for (const surface of surfaces) {
+          expect(contrast(hb("control"), surface, values), `control on ${surface}`).toBeGreaterThanOrEqual(3);
+          expect(contrast(hb("focus"), surface, values), `focus on ${surface}`).toBeGreaterThanOrEqual(3);
+        }
+        // Channel rows sit on ground, and the selected row is moss-light.
+        for (const ring of ["moss-ring", "ember-ring", "idle-ring"]) {
+          for (const surface of ["deep", "ground", "raised", "card", "moss-light"]) {
+            expect(contrast(hb(ring), hb(surface), values), `${ring} on ${surface}`).toBeGreaterThanOrEqual(3);
+          }
+        }
+        expect(contrast(hb("moss-ring"), hb("soft-rule"), values), "moss-ring on the progress track").toBeGreaterThanOrEqual(3);
+        // The job card's pending step segment is the rule colour.
+        for (const step of ["step-done", "step-wait"]) {
+          expect(contrast(hb(step), hb("rule"), values), `${step} beside a pending step`).toBeGreaterThanOrEqual(3);
+        }
+        // The selected header tab is marked by a 2px bar on the header.
+        expect(contrast(hb("button"), hb("card"), values)).toBeGreaterThanOrEqual(3);
+      });
     });
   }
-  it("keeps faint visibly lighter than muted", () => {
-    expect(contrast("var(--hb-faint)", "var(--hb-muted)")).toBeGreaterThan(1.2);
-    expect(luminance("var(--hb-faint)")).toBeGreaterThan(luminance("var(--hb-muted)"));
-  });
-  it("keeps inherited status colours readable", () => {
-    for (const name of ["hi", "mid", "low", "brand", "brand-hi", "ok", "busy", "warn", "bad", "idle"]) {
-      for (const surface of surfaces) expect(contrast(`var(--${name})`, surface)).toBeGreaterThanOrEqual(4.5);
-    }
-  });
-  it("checks badges, account initials and enabled and disabled primary buttons", () => {
-    for (const selector of [".hb-badge", ".hb-badge.waiting", ".hb-badge.delivered,.hb-badge.working",
-      ".hb-badge.failed,.hb-badge.denied,.hb-badge.uncertain", ".hb-user", ".hb-btn.primary",
-      ]) {
-      expect(contrast(declaration(selector, "color"), declaration(selector, "background")), selector).toBeGreaterThanOrEqual(4.5);
-    }
-    expect(contrast(declaration(".hb :is(button, input, select, textarea):disabled", "color"),
-      declaration(".hb :is(.btn, .hb-btn):disabled", "background"))).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(declaration(".hb-btn.primary", "color"),
-      declaration(".hb-btn.primary:hover:not(:disabled)", "background")))
-      .toBeGreaterThanOrEqual(4.5);
-    expect(contrast(declaration(".btn.primary", "color", sharedCss),
-      declaration(".btn.primary", "background", sharedCss))).toBeGreaterThanOrEqual(4.5);
-    expect(declaration(".hb :is(button, input, select, textarea):disabled", "opacity")).toBe("1");
-  });
-  it("keeps focus rings and control boundaries above 3:1", () => {
+  it("uses one focus ring everywhere, with the dark console's status mark still legible", () => {
     expect(declaration(".hb :is(a, button, input, select, textarea, summary, [tabindex]:not([tabindex='-1'])):focus-visible", "outline"))
       .toBe("2px solid var(--hb-focus)");
-    for (const surface of surfaces) {
-      expect(contrast("var(--hb-control)", surface)).toBeGreaterThanOrEqual(3);
-      expect(contrast("var(--hb-focus)", surface)).toBeGreaterThanOrEqual(3);
-    }
-    expect(contrast("var(--hb-focus)", declaration(".hb-user", "background"))).toBeGreaterThanOrEqual(3);
     expect(contrast(declaration(".status-mark", "color", sharedCss), "var(--hb-moss)")).toBeGreaterThanOrEqual(3);
+    expect(declaration(".hb :is(button, input, select, textarea):disabled", "opacity")).toBe("1");
+    expect(contrast(declaration(".btn.primary", "color", sharedCss),
+      declaration(".btn.primary", "background", sharedCss))).toBeGreaterThanOrEqual(4.5);
   });
   it("uses a 12px floor and an 11px tracked uppercase eyebrow", () => {
     expect(parseFloat(tokens["--hb-text-small"])).toBeGreaterThanOrEqual(12);

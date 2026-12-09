@@ -29,8 +29,8 @@ export default defineConfig({
     name: "hearth-font-licenses",
     apply: "build",
     generateBundle() {
-      const licenses = ["inter", "fraunces", "source-serif-4"].map(name =>
-        `${name}\n\n${readFileSync(new URL(`./node_modules/@fontsource-variable/${name}/LICENSE`, import.meta.url), "utf8")}`,
+      const licenses = ["@fontsource-variable/instrument-sans", "@fontsource/dm-mono"].map(name =>
+        `${name}\n\n${readFileSync(new URL(`./node_modules/${name}/LICENSE`, import.meta.url), "utf8")}`,
       );
       this.emitFile({ type: "asset", fileName: "assets/hearth-font-licenses.txt", source: licenses.join("\n\n") });
     },

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Hearth } from "./Hearth";
+import { AccountMenu } from "./WorkspaceIdentity";
 import type { Snapshot } from "./model";
 
 const harness = vi.hoisted(() => ({ index: 0, values: [] as unknown[] }));
@@ -38,25 +39,91 @@ function render(path: string, snapshot = state) {
   return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><Hearth/></MemoryRouter>);
 }
 
-it("keeps the complete workspace header identical across Home, Inbox, Hobs, Schedules, Settings and Approvals", () => {
-  const headers = ["/", "/inbox", "/hobs", "/schedules", "/settings/delivery", "/approvals"].map(path =>
-    render(path).match(/<header class="hb-top">.*?<\/header>/s)![0]);
-  expect(headers[0]).toContain("Hollow Lane workshop");
-  expect(headers[0]).toContain("James");
-  expect(headers[0]).toContain("Sample workshop");
-  for (const header of headers) expect(header).toBe(headers[0]);
+it("keeps the brand, workshop and account in the header, identical across Home, Inbox, Hobs, Schedules, Settings and Approvals", () => {
+  const pages = ["/", "/inbox", "/hobs", "/schedules", "/settings/delivery", "/approvals"].map(path => render(path));
+  const brands = pages.map(html => html.match(/<div class="hb-brand">.*?<nav /s)![0]);
+  expect(brands[0]).toContain('aria-label="Hob home"');
+  expect(brands[0]).toContain("Hollow Lane workshop");
+  for (const brand of brands) expect(brand).toBe(brands[0]);
+  const accounts = pages.map(html => html.match(/<div class="hb-account">.*?<\/header>/s)![0]);
+  expect(accounts[0]).toContain('aria-label="James, account menu"');
+  for (const account of accounts) expect(account).toBe(accounts[0]);
+  // The shortcut glyph stays out of the jump field's name.
+  expect(pages[0]).toMatch(/<span>Jump to job, hob or file<\/span><kbd aria-hidden="true">/);
+  // Phones show the same controls in their own header, so desktop renders no second copy.
+  expect(pages[0]).not.toContain('<header class="hb-top">');
 });
 
-it("keeps the rail heartbeat hidden when healthy and shows a stale check without losing Settings", () => {
+it("keeps Settings, sound, the sample label and the workshop switcher in the account menu", () => {
+  const menu = (demo: boolean) => {
+    harness.index = 0;
+    harness.values = [true];
+    return renderToStaticMarkup(<MemoryRouter><AccountMenu user="user:james" demo={demo} groups={[{ id: "ours", name: "Hollow Lane workshop" }, { id: "theirs", name: "Mill workshop" }] as never} team={{ id: "ours", name: "Hollow Lane workshop" } as never} onGroupChange={vi.fn()}/></MemoryRouter>);
+  };
+  const sample = menu(true);
+  expect(sample).toContain('aria-expanded="true"');
+  expect(sample).toContain('<li class="hb-account-name">James</li>');
+  expect(sample).toMatch(/href="\/settings\/delivery"[^>]*>.*?Settings<\/a>/s);
+  expect(sample).toContain("Sound preferences");
+  expect(sample).toContain('<li class="hb-account-workshop">');
+  expect(sample).toContain('aria-label="Workshop"');
+  expect(sample).toContain('<li class="hb-account-demo">Sample workshop</li>');
+  expect(sample).not.toContain("Sign out");
+  const real = menu(false);
+  expect(real).toContain("Sign out");
+  expect(real).not.toContain("Sample workshop");
+});
+
+it("counts what needs you on Hobs and what is unread on Inbox, keeping each tab named for its section", () => {
+  const deliveries = [{ id: "d1", title: "Brief", text: "x", bot: "bracken", team: "ours", date: state.last, read: false, archived: false, kind: "result" }];
+  const jobs = [{ id: "scan", bot: "bracken", team: "ours", state: "waiting", title: "Scan", created: state.last }];
+  const html = render("/", { ...state, deliveries, jobs } as unknown as Snapshot);
+  const link = (path: string) => html.match(new RegExp(`<a [^>]*href="${path}"[^>]*>.*?</a>`, "s"))![0];
+  expect(link("/hobs")).toMatch(/<span class="hb-tab-count attention" id="[^"]+">1<span class="sr-only"> needs you<\/span><\/span>/);
+  expect(link("/inbox")).toMatch(/<span class="hb-tab-count" id="[^"]+">1<span class="sr-only"> unread<\/span><\/span>/);
+  for (const path of ["/hobs", "/inbox"]) {
+    const name = link(path).match(/aria-labelledby="([^"]+)"/)![1], meta = link(path).match(/aria-describedby="([^"]+)"/)![1];
+    expect(link(path)).toContain(`id="${name}">${path === "/hobs" ? "Hobs" : "Inbox"}</span>`);
+    expect(link(path)).toContain(`id="${meta}"`);
+  }
+  expect(render("/").match(/<a [^>]*href="\/inbox"[^>]*>/)![0]).not.toContain("aria-describedby");
+});
+
+it("says how many hobs a working lead is coordinating", () => {
+  harness.index = 0;
+  const item = (id: string, recipient: string, status: string) => ({ id, recipient, sender: "bot:bracken", subject: id, kind: "task", status, priority: 0, attempts: 1 });
+  const bots = [{ id: "bracken", display_name: "Bracken", enabled: true, is_coordinator: true, group_id: "ours" },
+    { id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }, { id: "pip", display_name: "Pip", enabled: true, group_id: "ours" }];
+  harness.values = [false, [], [item("a", "fern", "claimed"), item("b", "pip", "waiting"), item("c", "pip", "claimed"), item("d", "bracken", "claimed"), item("e", "fern", "done")],
+    state, bots, [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "", "", ""];
+  const html = renderToStaticMarkup(<MemoryRouter initialEntries={["/"]}><Hearth/></MemoryRouter>);
+  expect(html.match(/<nav class="hb-channel-list".*?<\/nav>/s)![0]).toContain('aria-label="Bracken, coordinating 2 hobs, lead"');
+});
+
+it("gives each hob a status ring, a spoken status and a count of what it is waiting on", () => {
+  const html = render("/", { ...state, jobs: [{ id: "scan", bot: "bracken", team: "ours", state: "waiting", title: "Scan", created: state.last }] } as unknown as Snapshot);
+  const row = html.match(/<nav class="hb-channel-list".*?<\/nav>/s)![0];
+  expect(row).toContain('class="active attention" aria-current="page"');
+  expect(row).toContain('class="hb-ring attention" aria-hidden="true"');
+  expect(row).toContain('aria-label="Bracken, needs you, 1 request"');
+  expect(row).toContain('<span class="hb-count">1</span>');
+  expect(row).not.toContain("hb-channel-role");
+  const idle = render("/").match(/<nav class="hb-channel-list".*?<\/nav>/s)![0];
+  expect(idle).toContain('aria-label="Bracken, available, lead"');
+  expect(idle).toContain('<span class="hb-channel-role">lead</span>');
+  // Job threads arrive with their own change, so the list holds only Hobs for now.
+  expect(idle).not.toContain("Job threads");
+});
+
+it("keeps the channel list heartbeat hidden when healthy and shows a stale check with a way to Settings", () => {
   const healthy = render("/");
   expect(healthy).not.toContain('class="hb-pulse"');
-  expect(healthy).toContain('href="/settings/delivery"');
   const stale = render("/", { ...state, last: "2026-12-06T11:00:00Z" });
-  expect(stale).toContain('class="hb-pulse"');
   expect(stale).toContain("Last Hearth check");
+  expect(stale.match(/<div class="hb-pulse">.*?<\/div>/s)![0]).toContain('href="/settings/delivery"');
   const paused = render("/", { ...state, prefs: { ...state.prefs, checksPaused: true } });
   expect(paused).toContain("Automatic source checks paused.");
-  // Resume lives on Schedules, so the rail links there; Schedules says it itself.
+  // Resume lives on Schedules, so the channel list links there; Schedules says it itself.
   expect(paused.match(/<div class="hb-pulse">.*?<\/div>/s)![0]).toContain('href="/schedules"');
   expect(render("/schedules", { ...state, prefs: { ...state.prefs, checksPaused: true } })).not.toContain('class="hb-pulse"');
 });
@@ -68,7 +135,7 @@ it("lays pages out the same for every form of a URL the router accepts", () => {
   for (const path of ["/inbox/delivery-1", "/Inbox/delivery-1/", "/jobs/job-1"]) expect(layout(path), path).toContain("hb-focused");
   // An extra segment is the not-found page, which keeps the workspace header.
   for (const path of ["/inbox/", "/Inbox/delivery-1/not-a-route"]) expect(layout(path), path).not.toContain("hb-focused");
-  const coordinatorLink = (path: string) => render(path).match(/<nav class="hb-chat-list".*?<\/nav>/s)![0].match(/<a [^>]*>/)![0];
+  const coordinatorLink = (path: string) => render(path).match(/<nav class="hb-channel-list".*?<\/nav>/s)![0].match(/<a [^>]*>/)![0];
   for (const path of ["/", "/bots/bracken", "/bots/bracken/", "/bots/%62racken"]) expect(coordinatorLink(path), path).toContain('aria-current="page"');
   expect(coordinatorLink("/inbox")).not.toContain('aria-current="page"');
 });

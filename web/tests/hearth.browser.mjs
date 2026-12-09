@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { chromium } from "playwright";
+import { expect } from "playwright/test";
 
 const origin = "http://127.0.0.1:4186";
 const data = await mkdtemp(join(tmpdir(), "hob-flow-"));
@@ -72,6 +73,78 @@ async function assertHobAccessibility(page) {
   });
   assert.deepEqual(failures, [], `Hob accessibility at ${page.url()}`);
 }
+// Desktop keeps the workshop, sections and account in one header; phones keep a compact header and Settings in the tab bar.
+async function assertShellControls(page, phone, needsYou) {
+  const viewport = page.viewportSize();
+  const onScreen = async (locator, what) => {
+    const box = await locator.boundingBox();
+    assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height, `${what} is off screen at ${viewport.width}px`);
+  };
+  // The header swaps on a media query, so it can lag the viewport change by a render.
+  await page.locator(".hb-top").waitFor({ state: phone ? "visible" : "detached" });
+  const header = page.locator(phone ? ".hb-top" : ".hb-header");
+  await onScreen(header.getByText("Hollow Lane workshop", { exact: true }), "the workshop name");
+  const decisions = page.locator(".hb-room .room-actions").getByRole("link", { name: `${needsYou} ${needsYou === 1 ? "decision" : "decisions"} waiting`, exact: true });
+  await onScreen(decisions, "the decision pill");
+  assert.equal(await decisions.getAttribute("href"), "/inbox?filter=needs");
+  const sections = page.getByRole("navigation", { name: "Sections", exact: true });
+  for (const name of phone ? ["Chat", "Hobs", "Inbox", "Files", "Settings"] : ["Chat", "Inbox", "Schedules", "Files", "Hobs"]) {
+    await onScreen(sections.getByRole("link", { name, exact: true }), `the ${name} section`);
+  }
+  if (phone) assert.equal(await sections.getByRole("link", { name: "Settings", exact: true }).getAttribute("href"), "/settings/delivery");
+  else await onScreen(header.getByRole("button", { name: "Jump to job, hob or file", exact: true }), "the jump field");
+  const account = header.locator(".hb-account");
+  const toggle = account.getByRole("button", { name: /account menu$/ });
+  await onScreen(toggle, "the account menu");
+  await toggle.click();
+  const menu = account.locator(".hb-account-menu");
+  await onScreen(menu, "the open account menu");
+  assert.equal(await menu.getByRole("link", { name: "Settings", exact: true }).getAttribute("href"), "/settings/delivery");
+  assert.equal(await menu.getByRole("link", { name: "Sound preferences", exact: true }).getAttribute("href"), "/settings/delivery");
+  await onScreen(menu.getByText("Sample workshop", { exact: true }), "the Sample workshop label");
+  assert.equal(await menu.getByRole("button", { name: "Sign out" }).count(), 0, "the sample workshop offered Sign out");
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached" });
+  assert.ok(await toggle.evaluate(el => el === document.activeElement), "closing the account menu lost focus");
+}
+// Counts what the desktop header and channel list show, and lists anything there or in the page that spills out, is covered or scrolls sideways.
+async function shellFit(page) {
+  return page.evaluate(() => {
+    const seen = {}, problems = [];
+    const outside = (box, bounds) => box.left < bounds.left - 0.5 || box.right > bounds.right + 0.5 || box.top < bounds.top - 0.5 || box.bottom > bounds.bottom + 0.5;
+    const regions = {
+      header: [".hb-header", { brand: ".hb-wordmark", workshop: ".hb-brand .hb-workshop", tabs: ".hb-tabs a", counts: ".hb-tab-count", search: ".hb-search", account: ".hb-account-toggle" }],
+      channels: [".hb-channels", { hobs: ".hb-channel-group > a:not(.hb-channel-link)", requests: ".hb-channel-group .hb-count" }],
+    };
+    for (const [region, [root, parts]] of Object.entries(regions)) {
+      const container = document.querySelector(root), bounds = container.getBoundingClientRect();
+      if (bounds.left < -0.5 || bounds.right > innerWidth + 0.5) problems.push(`the ${region} is wider than the window`);
+      for (const [part, selector] of Object.entries(parts)) {
+        const shown = [...container.querySelectorAll(selector)].filter(el => el.checkVisibility());
+        seen[part] = shown.length;
+        for (const el of shown) {
+          const box = el.getBoundingClientRect(), name = `${part} "${el.textContent.trim()}"`;
+          if (outside(box, bounds)) problems.push(`${name} spills out of the ${region}`);
+          if (outside(box, el.parentElement.getBoundingClientRect()) && getComputedStyle(el.parentElement).overflow !== "visible") problems.push(`${name} is clipped by its container`);
+          if (!el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) problems.push(`${name} is covered at its centre`);
+        }
+      }
+    }
+    // Page content may scroll inside its own scroller, but must not be cut off at the edge of main, which clips sideways overflow.
+    const main = document.querySelector("main"), mainBox = main.getBoundingClientRect();
+    const scrolled = el => { for (let up = el.parentElement; up && up !== main; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowX)) return true; return false; };
+    let checked = 0;
+    for (const el of main.querySelectorAll("*")) {
+      if (!el.checkVisibility({ visibilityProperty: true })) continue;
+      const box = el.getBoundingClientRect();
+      if (box.width <= 1 || box.height <= 1 || scrolled(el)) continue;
+      checked++;
+      if (box.left < mainBox.left - 0.5 || box.right > mainBox.right + 0.5) problems.push(`${el.tagName.toLowerCase()} "${el.textContent.trim().slice(0, 40)}" spills out of the page`);
+    }
+    if (document.documentElement.scrollWidth > document.documentElement.clientWidth) problems.push("the page scrolls sideways");
+    return { seen, checked, problems };
+  });
+}
 let browser;
 try {
   for (let attempt = 0; ; attempt++) {
@@ -96,6 +169,11 @@ try {
   page.on("pageerror", e => errors.push(e.message));
   const button = (name) => page.getByRole("button", { name, exact: true });
   const link = (name) => page.getByRole("link", { name, exact: true });
+  // Desktop reaches Settings through the account menu in the header.
+  const openSettings = async () => {
+    await page.locator(".hb-header .hb-account").getByRole("button", { name: /account menu$/ }).click();
+    await page.locator(".hb-account-menu").getByRole("link", { name: "Settings", exact: true }).click();
+  };
   const switchAccount = async (name) => {
     const reloaded = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
     await button(name).click();
@@ -114,25 +192,171 @@ try {
   await page.goto(origin);
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "main chat overflows horizontally at 1440×900");
-  const hobsLink = page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Hobs", exact: true });
-  assert.ok(await hobsLink.isVisible(), "desktop sidebar is missing Hobs");
+  const workspaceNav = page.getByRole("navigation", { name: "Sections", exact: true });
+  const hobsLink = workspaceNav.getByRole("link", { name: "Hobs", exact: true });
+  assert.ok(await hobsLink.isVisible(), "desktop header is missing Hobs");
   assert.equal(await hobsLink.getAttribute("href"), "/hobs");
-  const inboxBadge = page.locator('.hb-nav-count');
-  await inboxBadge.waitFor();
-  const needsYou = Number(await inboxBadge.textContent());
-  assert.equal(await inboxBadge.getAttribute("aria-label"), `${needsYou} needs you`);
-  await page.locator('.hb-summary').getByText(`${needsYou} awaiting you`, { exact: true }).waitFor();
-  const homeHeader = await page.locator(".hb-top").innerText();
-  const railRoles = await page.locator('.hb-chat-list a small').allTextContents();
-  assert.equal(await page.locator(".hb-room .tag.brand").textContent(), railRoles[0]);
+  // Counts describe their tabs rather than renaming them: decisions waiting sit on Hobs, unread deliveries on Inbox.
+  const needsBadge = hobsLink.locator(".hb-tab-count.attention");
+  await needsBadge.waitFor();
+  const needsYou = Number(await needsBadge.evaluate(el => el.firstChild.textContent));
+  assert.ok(needsYou > 0, "the sample has no decision waiting");
+  assert.equal(await needsBadge.textContent(), `${needsYou} ${needsYou === 1 ? "needs" : "need"} you`);
+  await expect(hobsLink).toHaveAccessibleDescription(`${needsYou} ${needsYou === 1 ? "needs" : "need"} you`);
+  const inboxLink = workspaceNav.getByRole("link", { name: "Inbox", exact: true });
+  const unreadMeta = inboxLink.locator(".hb-tab-count");
+  const unread = Number(await unreadMeta.evaluate(el => el.firstChild.textContent));
+  assert.ok(unread > 0, "the sample has no unread delivery");
+  assert.equal(await unreadMeta.textContent(), `${unread} unread`);
+  await expect(inboxLink).toHaveAccessibleDescription(`${unread} unread`);
+  assert.equal(await inboxLink.locator(".hb-tab-count.attention").count(), 0, "Inbox still carries the needs-you count");
+  // The tabs follow the brand in keyboard order.
+  await link("Hob home").focus();
+  const tabOrder = [];
+  for (let step = 0; step < 8 && tabOrder.length < 5; step++) {
+    await page.keyboard.press("Tab");
+    const href = await page.evaluate(() => document.activeElement.closest(".hb-tabs") ? document.activeElement.getAttribute("href") : null);
+    if (href) tabOrder.push(href);
+  }
+  assert.deepEqual(tabOrder, ["/", "/inbox", "/schedules", "/artifacts", "/hobs"], "the header tabs are not all reachable by keyboard");
+  for (const [width, height, phone] of [[1440, 950, false], [390, 844, true]]) {
+    await page.setViewportSize({ width, height });
+    await assertShellControls(page, phone, needsYou);
+  }
+  // From 661px (the narrowest desktop) to 1440px, nothing in the header, channel list or page may spill out, be covered or push the page sideways.
+  for (const width of [661, 760, 900, 901, 1024, 1180, 1181, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 950 });
+    await page.locator(".hb-top").waitFor({ state: "detached" });
+    await expect(page.locator(".hb-brand .hb-workshop")).toBeVisible({ visible: width > 900 });
+    const { seen, checked, problems } = await shellFit(page);
+    assert.ok(checked > 0, `nothing in the chat was measured at ${width}px`);
+    assert.deepEqual({ seen, problems }, { seen: { brand: 1, workshop: width > 900 ? 1 : 0, tabs: 5, counts: 2, search: 1, account: 1, hobs: 3, requests: 1 }, problems: [] }, `the shell overflowed at ${width}px`);
+  }
+  // Each section holds the same at the collapse points: 661px is the narrowest desktop, 900px moves the workshop to the account menu, 1180px shrinks the jump field.
+  {
+    const fitContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
+    const fitPage = await fitContext.newPage();
+    fitPage.on("pageerror", e => errors.push(e.message));
+    fitPage.on("console", message => {
+      if (message.text().includes("Content Security Policy")) cspViolations.push(`${fitPage.url()}: ${message.text()}`);
+    });
+    const fitSections = fitPage.getByRole("navigation", { name: "Sections", exact: true });
+    for (const [tab, path, heading] of [["Inbox", "/inbox", "Inbox"], ["Schedules", "/schedules", "A rhythm for your Hobs."], ["Files", "/artifacts", "A home for finished work."], ["Hobs", "/hobs", "Your Hobs, at a glance."]]) {
+      await fitPage.setViewportSize({ width: 1440, height: 950 });
+      await fitPage.goto(origin + path);
+      await fitPage.getByRole("main").getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
+      await fitSections.getByRole("link", { name: tab, exact: true }).and(fitPage.locator('[aria-current="page"]')).waitFor();
+      const wide = await shellFit(fitPage);
+      assert.deepEqual(wide.problems, [], `the shell overflowed on ${path} at 1440px`);
+      assert.deepEqual([wide.seen.brand, wide.seen.workshop, wide.seen.tabs, wide.seen.search, wide.seen.account, wide.seen.hobs], [1, 1, 5, 1, 1, 3], `the shell on ${path} is missing a part at 1440px`);
+      for (const width of [661, 900, 1180]) {
+        await fitPage.setViewportSize({ width, height: 950 });
+        await expect(fitPage.locator(".hb-brand .hb-workshop")).toBeVisible({ visible: width > 900 });
+        const { seen, checked, problems } = await shellFit(fitPage);
+        assert.ok(checked > 0, `nothing on ${path} was measured at ${width}px`);
+        assert.deepEqual({ seen, problems }, { seen: { ...wide.seen, workshop: width > 900 ? 1 : 0 }, problems: [] }, `the shell or page overflowed on ${path} at ${width}px`);
+      }
+    }
+    await fitContext.close();
+  }
+  // With two workshops the switcher lists both, in the header above 900px and in the account menu from 661px to 900px, and choosing one switches the roster.
+  {
+    const twoContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
+    const twoPage = await twoContext.newPage();
+    twoPage.on("pageerror", e => errors.push(e.message));
+    twoPage.on("console", message => {
+      if (message.text().includes("Content Security Policy")) cspViolations.push(`${twoPage.url()}: ${message.text()}`);
+    });
+    // The preview serves one fixed workshop and cannot create another, so a second is added to its answers here.
+    await twoPage.route(url => url.pathname === "/v1/groups", async route => {
+      const response = await route.fetch();
+      const original = await response.json();
+      await route.fulfill({ response, json: { groups: [...original.groups, { id: "other", name: "Other workshop", bots: 1, revision: 1 }] } });
+    });
+    await twoPage.route(url => url.pathname === "/v1/bots", async route => {
+      const response = await route.fetch();
+      const original = await response.json();
+      await route.fulfill({ response, json: { bots: original.bots.map(b => b.id === "pip" ? { ...b, group_id: "other" } : b) } });
+    });
+    const banner = twoPage.getByRole("banner");
+    const headerSwitcher = banner.locator(".hb-brand").getByRole("combobox", { name: "Workshop", exact: true });
+    const toggle = banner.getByRole("button", { name: /account menu$/ });
+    const menu = banner.locator(".hb-account-menu");
+    const menuSwitcher = menu.getByRole("combobox", { name: "Workshop", exact: true });
+    const roster = twoPage.getByRole("navigation", { name: "Conversations", exact: true }).locator(".hb-channel-name");
+    const shows = async (coordinator, hobs) => {
+      await twoPage.getByRole("main").getByRole("heading", { name: coordinator, exact: true }).waitFor();
+      await expect.poll(() => roster.evaluateAll(names => names.map(name => name.firstChild.textContent.trim()))).toEqual(hobs);
+    };
+    const workshops = ["Hollow Lane workshop", "Other workshop"];
+    await twoPage.goto(origin);
+    await shows("Bracken", ["Bracken", "Fern"]);
+    await expect(headerSwitcher).toBeVisible();
+    assert.deepEqual(await headerSwitcher.getByRole("option").allTextContents(), workshops);
+    await toggle.click();
+    await menu.waitFor();
+    await expect(menuSwitcher).toBeHidden();
+    await twoPage.keyboard.press("Escape");
+    await menu.waitFor({ state: "detached" });
+    for (const [width, choice, coordinator, hobs] of [[900, "other", "Pip", ["Pip"]], [661, "hollow", "Bracken", ["Bracken", "Fern"]]]) {
+      await twoPage.setViewportSize({ width, height: 950 });
+      await expect(headerSwitcher).toBeHidden();
+      await toggle.click();
+      await expect(menuSwitcher).toBeVisible();
+      assert.deepEqual(await menuSwitcher.getByRole("option").allTextContents(), workshops);
+      await menuSwitcher.selectOption(choice);
+      await shows(coordinator, hobs);
+      if (await menu.isVisible()) await twoPage.keyboard.press("Escape");
+      await menu.waitFor({ state: "detached" });
+    }
+    await twoPage.setViewportSize({ width: 1440, height: 950 });
+    await headerSwitcher.selectOption("other");
+    await shows("Pip", ["Pip"]);
+    await expect(headerSwitcher).toHaveValue("other");
+    await twoContext.close();
+  }
+  // Below 901px the workshop leaves the header for the account menu.
+  await page.setViewportSize({ width: 661, height: 950 });
+  const narrowAccount = page.locator(".hb-header .hb-account");
+  await narrowAccount.getByRole("button", { name: /account menu$/ }).click();
+  await narrowAccount.locator(".hb-account-workshop").getByText("Hollow Lane workshop", { exact: true }).waitFor({ state: "visible" });
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 660, height: 950 });
+  await page.locator(".hb-top").waitFor();
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await page.reload();
+  await page.getByRole("heading", { name: "Bracken", exact: true }).waitFor();
+  const homeHeader = await page.locator(".hb-brand").innerText();
+  const homeRole = await page.locator(".hb-room .tag.brand").textContent();
+  // The channel list speaks each hob's status; only the one waiting on you gets the attention ring and a request count.
+  const channels = page.getByRole("navigation", { name: "Conversations", exact: true });
+  const railRows = await channels.getByRole("link").evaluateAll(rows => rows.map(row => ({
+    label: row.getAttribute("aria-label"),
+    ring: ["working", "attention"].find(tone => row.querySelector(".hb-ring").classList.contains(tone)) ?? "available",
+    count: row.querySelector(".hb-count")?.textContent ?? "",
+    role: row.querySelector(".hb-channel-role")?.textContent ?? "",
+  })).map(row => ({ ...row, name: row.label.split(", ")[0], status: row.label.split(", ")[1] })));
+  assert.deepEqual(railRows, [
+    { label: "Bracken, available, lead", ring: "available", count: "", role: "lead", name: "Bracken", status: "available" },
+    { label: "Fern, needs you, 1 request", ring: "attention", count: "1", role: "", name: "Fern", status: "needs you" },
+    { label: "Pip, available", ring: "available", count: "", role: "", name: "Pip", status: "available" },
+  ]);
+  await expect(channels.getByRole("link", { name: "Fern, needs you, 1 request", exact: true })).toBeVisible();
+  await expect(channels.getByText(/^(Job threads|No job threads yet\.)$/)).toHaveCount(0);
   await page.goto(origin + "/inbox");
   await button(`Needs you · ${needsYou}`).waitFor();
-  assert.equal(await page.locator(".hb-top").innerText(), homeHeader, "Home and Inbox headers differ");
-  await button("Unread · 2").waitFor();
+  assert.equal(await page.locator(".hb-brand").innerText(), homeHeader, "Home and Inbox headers differ");
+  await button(`Unread · ${unread}`).waitFor();
   await page.goto(origin + "/hobs");
   await page.locator(".hb-hob-person").first().waitFor();
-  const rosterRoles = await page.locator('.hb-hob-person small').allTextContents();
-  assert.deepEqual([...rosterRoles].sort(), [...railRoles].sort());
+  // Chat and the roster word a hob's role the same way, and the roster agrees with the channel list on each status.
+  const rosterRows = await page.locator(".hb-hob-row").evaluateAll(rows => Object.fromEntries(rows.map(row => [
+    row.querySelector(".hb-hob-person strong").textContent,
+    { role: row.querySelector(".hb-hob-person small").textContent, status: row.querySelector(".hb-hob-main .hb-badge").textContent },
+  ])));
+  assert.equal(rosterRows.Bracken.role, homeRole);
+  assert.deepEqual(Object.keys(rosterRows).sort(), railRows.map(row => row.name).sort());
+  for (const { name, status } of railRows) assert.equal(rosterRows[name].status.toLowerCase(), status, `channel list and roster disagree on ${name}`);
   for (const name of ["Bracken", "Pip"]) {
     await page.locator(".hb-hob-row").filter({ has: page.locator(".hb-hob-person strong", { hasText: name }) }).getByText("Available", { exact: true }).waitFor();
   }
@@ -149,7 +373,7 @@ try {
   await page.reload();
   await button("Catch me up").waitFor();
   assert.equal(await button("Hide brief until restored in Settings").count(), 0, "dismissed brief returned after reload");
-  await link("Account settings").click();
+  await openSettings();
   const quietHours = page.getByRole("switch", { name: "Quiet hours", exact: true });
   await quietHours.waitFor();
   if (await quietHours.isChecked()) await quietHours.click();
@@ -217,23 +441,33 @@ try {
   await page.unroute(workspaceSource);
   await page.goto(origin);
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
-  const rail = page.locator(".hb-rail");
-  const workspace = page.getByRole("navigation", { name: "Workspace", exact: true });
+  const rail = page.locator(".hb-channels");
+  const workspace = page.getByRole("navigation", { name: "Sections", exact: true });
   const conversations = page.getByRole("navigation", { name: "Conversations", exact: true });
   const roster = await conversations.getByRole("link").allTextContents();
+  assert.deepEqual(await conversations.locator(".hb-channel-name").evaluateAll(names => names.map(name => name.firstChild.textContent)), ["Bracken", "Fern", "Pip"]);
   const originalRail = await rail.elementHandle();
   const originalBox = await rail.boundingBox();
-  for (const [name, path] of [[/^Inbox(?: \d+ needs you)?$/, "/inbox"], ["Files", "/artifacts"], ["Schedules", "/schedules"], ["Settings", "/settings/delivery"]]) {
-    const tab = workspace.getByRole("link", { name, exact: true });
-    await tab.click();
-    await page.waitForURL(origin + path);
-    await tab.and(page.locator('[aria-current="page"]')).waitFor();
+  // Desktop reaches Settings from the account menu in the header, not the section tabs.
+  const keepsChannels = async () => {
     await assertHobAccessibility(page);
     assert.deepEqual(await conversations.getByRole("link").allTextContents(), roster);
     assert.ok(await rail.evaluate((el, original) => el === original, originalRail));
     const { x, width } = await rail.boundingBox();
     assert.deepEqual([x, width], [originalBox.x, originalBox.width]);
+  };
+  for (const [name, path] of [["Inbox", "/inbox"], ["Files", "/artifacts"], ["Schedules", "/schedules"], ["Hobs", "/hobs"], ["Chat", "/"]]) {
+    const tab = workspace.getByRole("link", { name, exact: true });
+    await tab.click();
+    await page.waitForURL(origin + path);
+    await tab.and(page.locator('[aria-current="page"]')).waitFor();
+    await keepsChannels();
   }
+  await openSettings();
+  await page.waitForURL(origin + "/settings/delivery");
+  await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
+  await expect(workspace.locator('[aria-current="page"]'), "a section tab claimed Settings").toHaveCount(0);
+  await keepsChannels();
   await link("Hob home").click();
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
   assert.equal(await page.getByRole("link", { name: /give a job/i }).count(), 0);
@@ -413,26 +647,26 @@ try {
   await button("Grant access").click();
   await page.getByLabel("Restricted link").waitFor();
   const restricted = await page.getByLabel("Restricted link").inputValue();
-  await link("Account settings").click();
+  await openSettings();
   await switchAccount("Use sample reviewer");
   await page.goto(restricted);
   await page.getByRole("heading", { name: "What people keep asking us" }).waitFor();
   assert.match(await page.locator("main").innerText(), /Shared report · v2/i);
-  await link("Account settings").click();
+  await openSettings();
   await switchAccount("Use sample owner");
   await page.goto(origin+path);
   const revocation = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === `/v1/hearth${path}` && r.request().postDataJSON()?.action === "revoke");
   await button("Revoke").click();
   assert.ok((await revocation).ok(), "revoking the share failed");
   await button("Revoke").waitFor({ state: "hidden" });
-  await link("Account settings").click();
+  await openSettings();
   await switchAccount("Use sample reviewer");
   const denied = page.waitForResponse(r => r.request().method() === "GET" && new URL(r.url()).pathname.startsWith("/v1/hearth/shared/"));
   await page.goto(restricted);
   assert.equal((await denied).status(), 404, "the revoked reviewer can still open the saved URL");
   await page.getByRole("main").getByText("This version is unavailable to your account.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("heading", { name: "What people keep asking us" }).count(), 0);
-  await link("Account settings").click();
+  await openSettings();
   await switchAccount("Use sample owner");
   await page.goto(origin+"/schedules");
   await link("Add a monitor").click();
@@ -458,6 +692,7 @@ try {
   await link("Read delivery →").waitFor();
 
   await page.setViewportSize({width:390,height:844});
+  const tabBar = page.locator(".hb-tabbar");
   await page.goto(origin + "/settings/delivery");
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
   for (const height of [844, 667, 760]) {
@@ -466,7 +701,7 @@ try {
     const root = page.locator("#root");
     await root.evaluate(el => { el.scrollTop = 0; });
     const pinned = async () => {
-      const box = await rail.boundingBox();
+      const box = await tabBar.boundingBox();
       assert.ok(Math.abs(box.y + box.height - (height - 10)) <= 1, "tab bar left the viewport bottom");
     };
     await pinned();
@@ -475,7 +710,7 @@ try {
     await pinned();
     await button("Save preferences").scrollIntoViewIfNeeded();
     const save = await button("Save preferences").boundingBox();
-    const bar = await rail.boundingBox();
+    const bar = await tabBar.boundingBox();
     // Scrolling can leave a sub-pixel offset at the top edge.
     assert.ok(save.y > -1, "Save preferences is above the viewport");
     assert.ok(save.y + save.height <= bar.y, "Save preferences is covered by the tab bar");
@@ -492,9 +727,10 @@ try {
     assert.ok(await page.locator(".hb-top").evaluate(header => {
       const workshop = header.querySelector(".hb-workshop"), style = getComputedStyle(workshop);
       const box = workshop.getBoundingClientRect(), headerBox = header.getBoundingClientRect();
+      const account = header.querySelector(".hb-account-toggle").getBoundingClientRect();
       return style.whiteSpace === "nowrap" && workshop.clientHeight <= parseFloat(style.lineHeight) + 1
-        && box.left >= headerBox.left && box.right <= headerBox.right
-        && getComputedStyle(header.querySelector(".hb-demo-label")).display === "none";
+        && box.left >= headerBox.left && box.right <= account.left
+        && account.right <= headerBox.right && account.width >= 44 && account.height >= 44;
     }), "phone workspace header wrapped or overflowed");
   };
   await assertPhoneWorkspaceHeader();
@@ -503,7 +739,7 @@ try {
   await page.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
   await assertPhoneWorkspaceHeader();
   assert.equal(await page.locator(".hb-top").innerText(), phoneHomeHeader);
-  // Phones have no rail heartbeat, so a pause is said above the page instead.
+  // Phones have no channel list heartbeat, so a pause is said above the page instead.
   await page.goto(origin + "/schedules");
   await button("Pause automatic source checks").click();
   await button("Resume automatic source checks").waitFor();
@@ -523,7 +759,7 @@ try {
   await button("Pause automatic source checks").waitFor();
   await page.goto(origin);
   await page.getByRole("textbox", { name: "Message" }).waitFor();
-  // The rail leaves a tablet's chat column as narrow as a phone's, so the header keeps the same layout up to 860px.
+  // The channel list leaves a tablet's chat column as narrow as a phone's, so the header keeps the same layout up to 860px.
   for (const width of [760, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const phoneHeader = await page.locator(".hb-room .room-head").evaluate(header => {
@@ -646,6 +882,11 @@ try {
     await route.fulfill({ response, json: { bots: original.bots.map(b => b.id === "pip" ? { ...b, group_id: "other" } : b) } });
   });
   await page.reload();
+  // The workshop switcher sits beside the wordmark on desktop and in the header on phones.
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await page.locator(".hb-brand").getByLabel("Workshop", { exact: true }).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator(".hb-top").getByLabel("Workshop", { exact: true }).waitFor();
   await button("Catch me up").click();
   await briefing.getByText(/Checked at/).waitFor();
   await page.getByLabel("Workshop", { exact: true }).selectOption("other");

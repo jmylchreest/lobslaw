@@ -1,4 +1,4 @@
-import { createContext, useCallback, use, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { createContext, useCallback, use, useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useMatch, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
 import { Markdown } from "../components/Markdown";
@@ -21,7 +21,8 @@ import { DailyBrief, useDailyBriefVisibility } from "./DailyBrief";
 import { TeachOnce } from "./TeachOnce";
 import { botName, deliveryUpdate, groupDeliveries, hobRole, hobStatus, inboxSummary, isActiveJob, type InboxSummary } from "./presentation";
 import { AnswerLink } from "./AnswerLink";
-import { WorkspaceHeader } from "./WorkspaceHeader";
+import { usePhoneLayout, WorkspaceHeader } from "./WorkspaceHeader";
+import { AccountMenu, WorkspaceIdentity } from "./WorkspaceIdentity";
 import "./workshop.css";
 
 interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void }
@@ -39,6 +40,8 @@ function pulseStatus(state:Snapshot|undefined) {
 }
 const clock = (value:string) => new Date(value).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
 function isToday(value:string) {return new Date(value).toDateString() === new Date().toDateString()}
+const closedWork = new Set(["done", "failed", "cancelled"]);
+const applePlatform = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 function age(value:string) {const mins=Math.max(0,Math.floor((Date.now()-Date.parse(value))/60000));return mins<1?"Just now":mins<60?`${mins}m ago`:isToday(value)?clock(value):date(value)}
 function excerpt(text:string) {
   const plain=text.replace(/\[([^\]]+)\]\([^)]*\)/g,"$1").replace(/[*_`>#]/g,"").trim().split(/\n\s*\n/)[0].replace(/^[ \t]*[-+] /gm,"").replace(/\s*\n\s*/g," · ");
@@ -154,47 +157,89 @@ export function Hearth() {
   const details = [useMatch("/inbox/:deliveryId"), useMatch("/artifacts/:artifactId"), useMatch("/hobs/:botId"), useMatch("/jobs/:jobId")];
   const mobileDetail = details.some(Boolean);
   const pulse = pulseStatus(state);
-  const nav: { to: string; icon: IconName; label: string; mobile: string }[] = [
-    { to: "/", icon: "chat", label: "Main chat", mobile: "Chat" },
-    { to: "/hobs", icon: "hobs", label: "Hobs", mobile: "Hobs" },
-    { to: "/inbox", icon: "inbox", label: "Inbox", mobile: "Inbox" },
-    { to: "/artifacts", icon: "files", label: "Files", mobile: "Files" },
-    { to: "/schedules", icon: "clock", label: "Schedules", mobile: "" },
-    { to: "/settings/delivery", icon: "settings", label: "Settings", mobile: "Settings" },
+  const phone = usePhoneLayout();
+  const navIds = useId();
+  // Desktop sections sit in the header; phones keep their bottom tab bar, with Settings in it.
+  const sections: { to: string; icon: IconName; label: string }[] = phone ? [
+    { to: "/", icon: "chat", label: "Chat" },
+    { to: "/hobs", icon: "hobs", label: "Hobs" },
+    { to: "/inbox", icon: "inbox", label: "Inbox" },
+    { to: "/artifacts", icon: "files", label: "Files" },
+    { to: "/settings/delivery", icon: "settings", label: "Settings" },
+  ] : [
+    { to: "/", icon: "chat", label: "Chat" },
+    { to: "/inbox", icon: "inbox", label: "Inbox" },
+    { to: "/schedules", icon: "clock", label: "Schedules" },
+    { to: "/artifacts", icon: "files", label: "Files" },
+    { to: "/hobs", icon: "hobs", label: "Hobs" },
   ];
+  const sectionNav = (
+    <nav className={phone ? "hb-tabbar" : "hb-tabs"} aria-label="Sections">
+      {sections.map(({ to, icon, label }, index) => {
+        // Counts describe the link, so its name stays the section's name.
+        const needs = to === "/hobs" ? summary.needsYou : 0;
+        const unread = to === "/inbox" ? summary.unread : 0;
+        const id = `${navIds}-${index}`, described = needs > 0 || unread > 0;
+        const content = <>
+          {phone && <Icon name={icon} />}
+          <span id={described ? `${id}-name` : undefined}>{label}</span>
+          {needs > 0 && <span className="hb-tab-count attention" id={`${id}-meta`}>{needs}<span className="sr-only"> {needs === 1 ? "needs" : "need"} you</span></span>}
+          {unread > 0 && <span className="hb-tab-count" id={`${id}-meta`}>{unread}<span className="sr-only"> unread</span></span>}
+        </>;
+        const naming = { "aria-labelledby": described ? `${id}-name` : undefined, "aria-describedby": described ? `${id}-meta` : undefined };
+        // Chat stays current in any hob's conversation, which NavLink cannot express.
+        return to === "/"
+          ? <Link key={to} to={to} className={chat ? "active" : ""} aria-current={chat ? "page" : undefined} {...naming}>{content}</Link>
+          : <NavLink key={to} to={to} className={({ isActive }) => isActive ? "active" : ""} {...naming}>{content}</NavLink>;
+      })}
+    </nav>
+  );
 
   return (
     <PortraitSlots value={workshopPortraits(bots)}>
       <div className={`hb${mobileDetail ? " hb-focused" : ""}${chat ? " hb-chat-workspace" : ""}`}>
         <a className="hb-skip" href="#hearth-main">Skip to content</a>
-        <WorkspaceHeader groups={groups} team={team} user={user} demo={!!state?.demo} needsYou={summary.needsYou} onGroupChange={setGroup}/>
+        {phone ? <WorkspaceHeader groups={groups} team={team} user={user} demo={!!state?.demo} onGroupChange={setGroup}/> : (
+          <header className="hb-header">
+            <div className="hb-brand">
+              <Link to="/" aria-label="Hob home" className="hb-wordmark"><img src="/hob/wordmark-hob.webp" alt="Hob" /></Link>
+              <WorkspaceIdentity groups={groups} team={team} onGroupChange={setGroup}/>
+            </div>
+            {sectionNav}
+            <button type="button" className="hb-search" aria-disabled="true">
+              <Icon name="search" size={14}/><span>Jump to job, hob or file</span><kbd aria-hidden="true">{applePlatform() ? "⌘K" : "Ctrl K"}</kbd>
+            </button>
+            <AccountMenu user={user} demo={!!state?.demo} groups={groups} team={team} onGroupChange={setGroup}/>
+          </header>
+        )}
         <div className="hb-layout">
-          <aside className="hb-rail">
-            <nav className="hb-chat-list" aria-label="Conversations">
-              <div className="hb-eyebrow">Conversations</div>
-              {[...(coordinator ? [coordinator] : []), ...bots.filter(b => b.id !== coordinator?.id)].map(b => {
-                const isCoordinator = b.id === coordinator?.id;
-                const active = chatBot === b.id || isCoordinator && home;
-                const status = hobStatus(b, state, teamApprovals, sessions, work);
-                return (
-                  <Link to={isCoordinator ? "/" : `/bots/${encodeURIComponent(b.id)}`} className={active ? "active" : ""} key={b.id} aria-current={active ? "page" : undefined}>
-                    <Portrait bot={b.id} size={34} />
-                    <span><strong>{b.display_name || b.id}</strong><small>{hobRole(b)}</small></span>
-                    {(status === "Needs you" || status === "Working") && <span className={`hb-chat-status ${status === "Needs you" ? "waiting" : "working"}`} title={status} aria-label={status} />}
-                  </Link>
-                );
-              })}
-              {state && !state.demo && <NavLink to="/bots/new" className="hb-add-agent"><Icon name="plus" size={16} /> Add agent</NavLink>}
-            </nav>
-            <nav className="hb-workspace-links" aria-label="Workspace">
-              {nav.map(({ to, icon, label, mobile }) => (
-                <NavLink end={to === "/"} key={to} to={to} className={({ isActive }) => `${isActive || chat && to === "/" ? "active" : ""}${mobile ? "" : " desktop-only"}${to === "/" ? " mobile-only" : ""}`}>
-                  <Icon name={icon} />
-                  <span className="hb-desktop-name">{label}</span>
-                  <span className="hb-mobile-name">{mobile}</span>
-                  {to === "/inbox" && summary.needsYou > 0 && <span className="hb-nav-count" aria-label={`${summary.needsYou} needs you`}>{summary.needsYou}</span>}
-                </NavLink>
-              ))}
+          {!phone && <aside className="hb-channels">
+            <nav className="hb-channel-list" aria-label="Conversations">
+              <div className="hb-channel-group" role="group" aria-labelledby={`${navIds}-hobs`}>
+                <div className="hb-eyebrow" id={`${navIds}-hobs`}>Hobs</div>
+                {[...(coordinator ? [coordinator] : []), ...bots.filter(b => b.id !== coordinator?.id)].map(b => {
+                  const isCoordinator = b.id === coordinator?.id;
+                  const active = chatBot === b.id || isCoordinator && home;
+                  const status = hobStatus(b, state, teamApprovals, sessions, work);
+                  const requests = summary.waiting.filter(j => j.bot === b.id).length
+                    + summary.otherApprovals.filter(a => a.actor === `bot:${b.id}`).length + (sessions[b.id]?.ask ? 1 : 0);
+                  const tone = status === "Working" ? "working" : status === "Needs you" ? "attention" : "";
+                  // A working lead names how many hobs hold work it handed out and that is still open.
+                  const helping = isCoordinator && status === "Working"
+                    ? new Set(work.filter(i => i.sender === `bot:${b.id}` && i.recipient !== b.id && !closedWork.has(i.status)).map(i => i.recipient)).size : 0;
+                  const line = helping ? `coordinating ${helping} ${helping === 1 ? "hob" : "hobs"}` : status.toLowerCase();
+                  const trailing = requests > 0 ? `, ${requests} ${requests === 1 ? "request" : "requests"}` : isCoordinator ? ", lead" : "";
+                  return (
+                    <Link to={isCoordinator ? "/" : `/bots/${encodeURIComponent(b.id)}`} className={[active && "active", tone].filter(Boolean).join(" ")} key={b.id} aria-current={active ? "page" : undefined}
+                      aria-label={`${b.display_name || b.id}, ${line}${trailing}`}>
+                      <span className={`hb-ring ${tone}`} aria-hidden="true"><Portrait bot={b.id} size={28} /></span>
+                      <span className="hb-channel-name">{b.display_name || b.id}</span>
+                      {requests > 0 ? <span className="hb-count">{requests}</span> : isCoordinator && <span className="hb-channel-role">lead</span>}
+                    </Link>
+                  );
+                })}
+                {state && !state.demo && <NavLink to="/bots/new" className="hb-channel-link">Add agent</NavLink>}
+              </div>
             </nav>
             {(pulse.warning || !!error || state?.prefs.checksPaused && !onSchedules) && <div className="hb-pulse">
               <b><Icon name="pulse" size={16} /> {error ? "Hearth status unavailable" : pulse.label}</b>
@@ -202,7 +247,7 @@ export function Hearth() {
               {state?.prefs.checksPaused && !onSchedules && <p>Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
               <Link to="/settings/delivery">Settings →</Link>
             </div>}
-          </aside>
+          </aside>}
           <main id="hearth-main" tabIndex={-1}>
             {error && <div className="hb-notice" role="alert">{state ? "Latest status unavailable. " : ""}{error} <Button onClick={retry}>Retry</Button></div>}
             {/* Phones have no rail heartbeat, so a pause is said here; Schedules already says it. */}
@@ -239,6 +284,7 @@ export function Hearth() {
             )}
           </main>
         </div>
+        {phone && sectionNav}
       </div>
     </PortraitSlots>
   );
@@ -285,6 +331,7 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
     briefing: main ? (refresh,onClose,onRefresh)=><CatchUpCard refresh={refresh} onClose={onClose} onRefresh={onRefresh} bots={bots} team={team?.id} name={bot.display_name||bot.id} portrait={<Portrait bot={bot.id} size={42}/>} prompts={prompts}/> : undefined,
     dailyBrief: main && ready && showDailyBrief ? restoreFocus => <DailyBrief bots={bots} state={state} user={user} team={team?.id} inbox={inbox} approvals={approvals} prompts={prompts} onDismiss={()=>{setShowDailyBrief(false);restoreFocus()}}/> : undefined,
     taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports},
+    headerStatus:inbox.needsYou>0?<Link className="hb-decision-pill" to="/inbox?filter=needs">{inbox.needsYou} {inbox.needsYou===1?"decision":"decisions"} waiting</Link>:undefined,
   }}/></div>;
 }
 
