@@ -11,6 +11,8 @@
 .hb-drawer-head p { margin: 2px 0 0; color: var(--hb-muted); font-size: var(--hb-text-small); }
 .hb-drawer-head .hb-icon-btn { flex: none; }
 .hb-drawer-body { flex: 1; min-height: 0; padding: 20px 24px; overflow-y: auto; overscroll-behavior: contain; }
+/* Ask why sits apart from the decisions above it, at the footer's inline end, so it never reads as one of them. */
+.hb-drawer-foot { display: flex; flex: none; justify-content: flex-end; padding: 16px 24px; border-top: 1px solid var(--hb-soft-rule); background: var(--hb-card); }
 .hb-drawer-error { display: grid; justify-items: start; gap: 8px; padding: 10px 12px; border-inline-start: 3px solid var(--hb-danger); border-radius: var(--hb-radius); background: var(--hb-danger-light); }
 .hb-drawer-error p { margin: 0; color: var(--hb-body); }
 .hb-drawer-notice { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--hb-amber-line); border-radius: var(--hb-radius); background: var(--hb-amber); color: var(--hb-body); font-size: var(--hb-text-control); }
@@ -36,6 +38,11 @@
 
 /* ---------- actions on every surface that shows a request ---------- */
 .hb-request-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Ask why moves focus to the question in the thread; it takes the house ring, which the global rule leaves off tabindex -1. */
+.hb .thread .msg[tabindex="-1"]:focus-visible { outline: 2px solid var(--hb-focus); outline-offset: 2px; border-radius: var(--hb-radius); }
+.hb-label-swap { display: inline-grid; }
+.hb-label-swap > * { grid-area: 1 / 1; }
+.hb-label-swap > .off { visibility: hidden; }
 .hb-inline-error { flex-basis: 100%; margin: 0; color: var(--hb-danger); font-size: var(--hb-text-control); }
 .hb-today-needs .hb-request-actions > .hb-btn { min-height: 32px; padding: 0 12px; font-weight: 400; }
 .hb-today-needs .hb-request-actions > .hb-btn.primary { flex: 1; font-weight: 600; }
@@ -54,7 +61,11 @@
   .hb-drawer-body { padding-inline: 16px; }
   .hb-drawer .task-card .btn { min-height: 44px; }
   .hb-drawer .task-decision .btn { margin: 0 0 8px; }
+  .hb-drawer-foot { padding: 8px 16px; }
+  .hb-drawer-foot .hb-btn { min-height: 44px; }
   .hb-request-strip { width: 100%; }
+  /* Each 36px button reaches 5px out to 44px, so a 10px gap lets neighbouring areas meet without overlapping. */
+  .hb-request-strip .hb-request-actions { gap: 10px; }
   .hb-today-needs .hb-request-actions { gap: 10px; }
   .hb-request-strip .hb-btn,.hb-today-needs .hb-request-actions > .hb-btn,.hb-drawer-head .hb-icon-btn { position: relative; }
   .hb-request-strip .hb-btn,.hb-today-needs .hb-request-actions > .hb-btn { min-height: 36px; }

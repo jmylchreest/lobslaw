@@ -7,6 +7,9 @@ import { answerSample, ApprovalDrawer, ApprovalDrawerProvider, CHANGED_NOTICE, P
 import type { Job } from "./model";
 import { requestCopy } from "./presentation";
 
+const chat = vi.hoisted(() => ({ sessions: {} as Record<string, { busy: boolean; messages: { id: string }[] }>, send: async () => {} }));
+vi.mock("../components/ChatSessions", () => ({ useChatSessions: () => chat }));
+
 const task = (fields: Partial<TaskApproval> = {}): TaskApproval => ({
   id: "task-1", actor: "bot:fern", revision: "3", state: "TASK_APPROVAL_STATE_WAITING", createdAt: "2026-12-09T11:00:00Z",
   operation: { action: "tool:web_fetch", resource: "https://example.com/prices", summary: "Open the pricing page", grantable: true, labels: ["network", "untrusted"] },
@@ -14,9 +17,9 @@ const task = (fields: Partial<TaskApproval> = {}): TaskApproval => ({
 } as TaskApproval);
 const job = (fields: Partial<Job> = {}): Job => ({ id: "scan", title: "Pricing scan", outcome: "", bot: "fern", team: "ours", context: "", formats: [], created: "2026-12-09T11:00:00Z", state: "waiting", task: "task-1", ...fields });
 const render = (node: React.ReactNode, drawer = true) => renderToStaticMarkup(<MemoryRouter>
-  {drawer ? <ApprovalDrawerProvider decideSample={async () => {}} announce={() => {}} botName={id => id}>{node}</ApprovalDrawerProvider> : node}
+  {drawer ? <ApprovalDrawerProvider decideSample={async () => {}} announce={() => {}} botName={id => id} threadPath={id => `/bots/${id}`}>{node}</ApprovalDrawerProvider> : node}
 </MemoryRouter>);
-const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/gs)].map(match => match[1].replace(/<[^>]+>/g, "").trim()).filter(Boolean);
+const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/gs)].map(match => match[1].replace(/<span class="off">.*?<\/span>/g, "").replace(/<[^>]+>/g, "").trim()).filter(Boolean);
 const hobName = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
 
 it.each([
@@ -54,7 +57,36 @@ it("never answers a real task in one click outside the drawer", () => {
   ];
   for (const html of real) {
     expect(html).not.toMatch(/Approve|Deny|Allow/);
-    expect(buttons(html).concat(html.includes(">Review</a>") ? ["Review"] : [])).toEqual(["Review"]);
+    const decisions = buttons(html).filter(label => !/^Ask (Fern )?why$/.test(label));
+    expect(decisions.concat(html.includes(">Review</a>") ? ["Review"] : [])).toEqual(["Review"]);
+  }
+});
+
+it("offers Ask why beside every request the Hearth shows, naming the hob where the card does not", () => {
+  const card = render(<RequestActions bot="fern" name="Fern" approval={task()} task="task-1" describedBy="q" fallback="/approvals/task-1" />);
+  expect(card).toContain('<button type="button" class="hb-btn hb-ask-why" aria-describedby="q"><span class="hb-label-swap"><span>Ask why</span><span class="off">Asking…</span></span></button>');
+  expect(buttons(render(<PendingRequestCard bot="fern" name="Fern" approval={task()} at={0} />))).toEqual(["Review", "Ask Fern why"]);
+  const drawer = render(<ApprovalDrawer request={{ task: "task-1", bot: "fern", heading: "Fern needs your approval" }} botName={hobName} onClose={() => {}} initial={task()} />);
+  expect(drawer).toContain('<footer class="hb-drawer-foot"><button type="button" class="hb-btn hb-ask-why ghost"><span class="hb-label-swap"><span>Ask Fern why</span><span class="off">Asking…</span></span></button></footer>');
+  // Outside the Hearth there is no thread to ask in, so only the link to the request's page shows.
+  expect(buttons(render(<RequestActions bot="fern" name="Fern" approval={task()} task="task-1" fallback="/approvals/task-1" />, false))).toEqual([]);
+});
+
+it("offers Ask why only for a hob's request, since only a hob has a thread to ask in", () => {
+  const fromPerson = task({ actor: "user:sam" });
+  for (const html of [
+    render(<RequestActions bot="user:sam" name="sam" approval={fromPerson} task="task-1" fallback="/approvals/task-1" />),
+    render(<PendingRequestCard bot="user:sam" name="sam" approval={fromPerson} at={0} />),
+  ]) expect(buttons(html)).toEqual(["Review"]);
+});
+
+it("holds Ask why while the hob is still replying, so a second click can't ask again", () => {
+  chat.sessions = { fern: { busy: true, messages: [] } };
+  try {
+    expect(render(<RequestActions bot="fern" name="Fern" approval={task()} task="task-1" fallback="/approvals/task-1" />))
+      .toContain('<button type="button" class="hb-btn hb-ask-why" aria-busy="true" disabled=""><span class="hb-label-swap"><span>Ask why</span><span class="off">Asking…</span></span></button>');
+  } finally {
+    chat.sessions = {};
   }
 });
 
@@ -64,7 +96,7 @@ it("keeps the sample workshop's one-click answer, under the same words as every 
   const copy = requestCopy({ name: "Fern", job: sample, demo: true });
   expect(html).toContain(`>${copy.heading}</h3><div class="hb-request-strip"><p id=`);
   expect(html).toContain(copy.detail);
-  expect(buttons(html)).toEqual(["Approve once", "Deny"]);
+  expect(buttons(html)).toEqual(["Approve once", "Deny", "Ask Fern why"]);
   // Without the Hearth's drawer and sample action, it links to the job page instead.
   expect(render(<RequestActions bot="fern" name="Fern" job={sample} demo fallback="/jobs/pricing-scan" />, false)).toMatch(/href="\/jobs\/pricing-scan"[^>]*>Review<\/a>/);
 });
