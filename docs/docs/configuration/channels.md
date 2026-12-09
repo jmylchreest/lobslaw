@@ -154,7 +154,7 @@ Signal is linked with [`lobslaw signal link`](../operating/cli.md) and configure
 
 ### Answering a confirmation
 
-Signal has no buttons, so a confirmation arrives with its answers numbered. Reply with one of the numbers, or `yes` for approve once and `no` for deny where the message offers them. A reply that looks like an answer but isn't one of those, such as `6` or `1.`, is asked again and approves nothing. A request too long to show in full can only be denied over Signal; approve it from the console or REST if it should run.
+Signal has no buttons, so a confirmation arrives with its answers numbered. Reply with one of the numbers, or `yes` for approve once and `no` for deny where the message offers them. A reply that looks like an answer but isn't one of those, such as `6` or `1.`, is asked again and approves nothing. A request too long to show in full can only be denied over Signal. If it should run, send the request again from a channel that can show it in full and approve it there: approving the Signal confirmation anywhere else does not carry on the paused turn.
 
 Only the latest confirmation can be answered. It is cancelled, approving nothing, by:
 
