@@ -56,57 +56,71 @@ type grantFns struct {
 	noun string
 }
 
-// resolvePromptVerb maps a tapped verb to its outcome.
+// resolvePromptVerb resolves a prompt for a tapped verb through resolve,
+// and records the grant the verb asks for only once that resolve has won.
 //
 // ok is false for a verb nothing recognises, which the caller logs and
-// drops. Not an error: an unknown verb is a malformed callback, and
-// the honest response to attacker-shaped input is silence.
+// drops, having resolved nothing. Not an error: an unknown verb is a
+// malformed callback, and the honest response to attacker-shaped input
+// is silence. err is resolve's: the prompt was not resolved by this
+// answer, and nothing was granted.
 //
-// The grant calls happen HERE rather than after Resolve, deliberately.
-// Recording the grant first means a resumed turn already sees it;
-// resolving first lets the resume race the grant and ask a second time
-// for the same operation.
-func resolvePromptVerb(verb string, grants grantFns) (promptOutcome, bool) {
+// The order is the point. Resolve is the compare-and-set that decides
+// whose answer counts, so a grant written before it could outlive a
+// denial that won, or a resolve that failed. Written after it, and
+// before this returns, the grant is in place before the caller resumes
+// the turn, so the resumed turn still sees it.
+//
+// A grant that cannot be recorded leaves the approval as it was won,
+// for this call only, and the reply says only "Approved.". The prompt
+// itself keeps the scope that was asked for; what is in effect is what
+// the grant stores hold.
+func resolvePromptVerb(verb string, resolve func(PromptDecision, PromptScope) error, grants grantFns) (promptOutcome, bool, error) {
 	if grants.sessionRisk == nil {
 		// A channel that does not offer the tier button never renders
 		// the verb either, so a callback carrying it is malformed
 		// input rather than a missing feature.
 		grants.sessionRisk = func() string { return "" }
 	}
+	var (
+		scope PromptScope
+		grant func() string
+		reply func(granted string) string
+	)
 	switch verb {
 	case "approve":
-		return promptOutcome{PromptApproved, PromptScopeOnce, "Approved."}, true
-
+		scope = PromptScopeOnce
 	case "approve-session":
-		granted := grants.session()
-		if granted == "" {
-			// Downgraded, and the reply says only "Approved." — the
-			// user must not be told the agent will stop asking when it
-			// will not.
-			return promptOutcome{PromptApproved, PromptScopeOnce, "Approved."}, true
-		}
-		return promptOutcome{PromptApproved, PromptScopeSession,
-			sessionGrantReply(granted, grants.noun)}, true
-
+		scope, grant = PromptScopeSession, grants.session
+		reply = func(g string) string { return sessionGrantReply(g, grants.noun) }
 	case "approve-session-risk":
-		granted := grants.sessionRisk()
-		if granted == "" {
-			return promptOutcome{PromptApproved, PromptScopeOnce, "Approved."}, true
-		}
-		return promptOutcome{PromptApproved, PromptScopeSession,
-			riskGrantReply(granted, grants.noun)}, true
-
+		scope, grant = PromptScopeSession, grants.sessionRisk
+		reply = func(g string) string { return riskGrantReply(g, grants.noun) }
 	case "approve-always":
-		granted := grants.always()
-		if granted == "" {
-			return promptOutcome{PromptApproved, PromptScopeOnce, "Approved."}, true
-		}
-		return promptOutcome{PromptApproved, PromptScopeAlways, alwaysGrantReply(granted)}, true
-
+		scope, grant = PromptScopeAlways, grants.always
+		reply = alwaysGrantReply
 	case "deny":
-		return promptOutcome{PromptDenied, PromptScopeOnce, "Denied."}, true
+		if err := resolve(PromptDenied, PromptScopeOnce); err != nil {
+			return promptOutcome{}, true, err
+		}
+		return promptOutcome{PromptDenied, PromptScopeOnce, "Denied."}, true, nil
+	default:
+		return promptOutcome{}, false, nil
 	}
-	return promptOutcome{}, false
+	if err := resolve(PromptApproved, scope); err != nil {
+		return promptOutcome{}, true, err
+	}
+	once := promptOutcome{PromptApproved, PromptScopeOnce, "Approved."}
+	if grant == nil {
+		return once, true, nil
+	}
+	granted := grant()
+	if granted == "" {
+		// Narrowed, and the reply says only "Approved.": the user must
+		// not be told the agent will stop asking when it will not.
+		return once, true, nil
+	}
+	return promptOutcome{PromptApproved, scope, reply(granted)}, true, nil
 }
 
 // resolveFailureReply is what the user is told when Resolve refuses.

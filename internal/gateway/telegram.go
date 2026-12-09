@@ -1040,35 +1040,33 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 	// ever grew, keyed by prompts nobody will tap again.
 	defer h.takePendingScope(promptID)
 
-	var decision PromptDecision
-	var scope PromptScope
-	outcome, ok := resolvePromptVerb(verb, grantFns{
-		session:     func() string { return h.grantForSession(ctx, promptID, q) },
-		sessionRisk: func() string { return h.grantForRisk(ctx, promptID, q) },
-		always:      func() string { return h.grantAlways(ctx, promptID, q) },
-		noun:        "chat",
-	})
-	if !ok {
-		h.log.Debug("telegram: unknown prompt verb", "verb", verb, "data", q.Data)
-		return
-	}
-	decision, scope, reply := outcome.Decision, outcome.Scope, outcome.Reply
-
 	// Read before resolving. Resolve is a CAS that can lose to another
 	// node, and the loser must not consume the turn it did not win.
 	prompt, getErr := h.cfg.Prompts.Get(promptID)
 
-	if err := h.cfg.Prompts.Resolve(promptID, decision, scope); err != nil {
+	outcome, ok, err := resolvePromptVerb(verb,
+		func(d PromptDecision, s PromptScope) error { return h.cfg.Prompts.Resolve(promptID, d, s) },
+		grantFns{
+			session:     func() string { return h.grantForSession(ctx, promptID, q) },
+			sessionRisk: func() string { return h.grantForRisk(ctx, promptID, q) },
+			always:      func() string { return h.grantAlways(ctx, promptID, q) },
+			noun:        "chat",
+		})
+	if !ok {
+		h.log.Debug("telegram: unknown prompt verb", "verb", verb, "data", q.Data)
+		return
+	}
+	if err != nil {
 		h.log.Error("telegram: resolve failed", "err", err, "id", promptID)
-		reply = resolveFailureReply(err)
 		if q.Message != nil {
-			h.sendText(q.Message.Chat.ID, reply)
+			h.sendText(q.Message.Chat.ID, resolveFailureReply(err))
 		}
 		return
 	}
+	decision := outcome.Decision
 
 	if q.Message != nil {
-		h.sendText(q.Message.Chat.ID, reply)
+		h.sendText(q.Message.Chat.ID, outcome.Reply)
 	}
 	// An enrolment answer goes somewhere other than a paused turn.
 	// Handled before the continuation branch below, and for DENIED as

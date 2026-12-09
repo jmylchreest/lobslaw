@@ -181,26 +181,26 @@ func (h *SlackHandler) handleInteraction(ctx context.Context, in slackInteractio
 	// only ever grows, keyed by prompts that will never be tapped again.
 	defer h.takePendingScope(promptID)
 
-	outcome, ok := resolvePromptVerb(verb, grantFns{
-		session:     func() string { return h.grantForSession(ctx, promptID, grantSession) },
-		sessionRisk: func() string { return h.grantForRisk(ctx, promptID, grantSession) },
-		always:      func() string { return h.grantAlways(ctx, promptID) },
-		noun:        "conversation",
-	})
+	outcome, ok, err := resolvePromptVerb(verb,
+		func(d PromptDecision, s PromptScope) error { return h.cfg.Prompts.Resolve(promptID, d, s) },
+		grantFns{
+			session:     func() string { return h.grantForSession(ctx, promptID, grantSession) },
+			sessionRisk: func() string { return h.grantForRisk(ctx, promptID, grantSession) },
+			always:      func() string { return h.grantAlways(ctx, promptID) },
+			noun:        "conversation",
+		})
 	if !ok {
 		h.log.Debug("slack: unknown prompt verb", "verb", verb)
 		return
 	}
-	decision, scope, reply := outcome.Decision, outcome.Scope, outcome.Reply
-
-	if err := h.cfg.Prompts.Resolve(promptID, decision, scope); err != nil {
+	if err != nil {
 		h.log.Error("slack: resolve failed", "err", err, "id", promptID)
 		h.sendText(ctx, channel, thread, resolveFailureReply(err))
 		return
 	}
-	h.sendText(ctx, channel, thread, reply)
+	h.sendText(ctx, channel, thread, outcome.Reply)
 
-	if decision == PromptDenied {
+	if outcome.Decision == PromptDenied {
 		return
 	}
 	if getErr != nil || prompt == nil || prompt.Continuation == nil {

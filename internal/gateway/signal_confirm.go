@@ -274,20 +274,21 @@ func (h *SignalHandler) resolveAnswer(ctx context.Context, lease *Lease, msg sig
 	// Whatever the verb, this prompt is finished, so its remembered
 	// operation goes; the grant helpers take it first when they need it.
 	defer h.takePendingScope(p.ID)
-	outcome, ok := resolvePromptVerb(verb, grantFns{
-		session:     func() string { return h.grantForSession(held, p.ID, p.SessionID) },
-		sessionRisk: func() string { return h.grantForRisk(held, p.ID, p.SessionID) },
-		always:      func() string { return h.grantAlways(held, p.ID) },
-		noun:        "conversation",
-	})
+	// Read before resolving: Resolve is a CAS that can lose to another
+	// node, and the loser must not consume the turn it did not win.
+	prompt, getErr := h.cfg.Prompts.Get(p.ID)
+	outcome, ok, err := resolvePromptVerb(verb,
+		func(d PromptDecision, s PromptScope) error { return h.cfg.Prompts.Resolve(p.ID, d, s) },
+		grantFns{
+			session:     func() string { return h.grantForSession(held, p.ID, p.SessionID) },
+			sessionRisk: func() string { return h.grantForRisk(held, p.ID, p.SessionID) },
+			always:      func() string { return h.grantAlways(held, p.ID) },
+			noun:        "conversation",
+		})
 	if !ok {
 		h.log.Error("signal: an offered answer has no verb", "verb", verb)
 		return
 	}
-	// Read before resolving: Resolve is a CAS that can lose to another
-	// node, and the loser must not consume the turn it did not win.
-	prompt, getErr := h.cfg.Prompts.Get(p.ID)
-	err = h.cfg.Prompts.Resolve(p.ID, outcome.Decision, outcome.Scope)
 	h.dropPrompt(held, msg.sender, p.ID)
 	if err != nil {
 		h.log.Error("signal: resolve failed", "prompt_id", p.ID, "err", err)

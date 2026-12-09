@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"slices"
 	"strconv"
@@ -603,6 +604,59 @@ func TestSignalStartingAfreshAfterAnAnswerSaysSo(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A grant takes effect only once the approval it belongs to has won.
+// If the resolve loses to a denial, or cannot be written, nothing the
+// answer asked for is left behind.
+func TestSignalAnswerThatLosesItsResolveGrantsNothing(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"denied first", "write fails"} {
+		for _, reply := range []string{"2", "3", "4"} {
+			t.Run(how+"/"+reply, func(t *testing.T) {
+				t.Parallel()
+				hh := newSignalConfirmHarness(t, SignalConfig{})
+				hh.h.cfg.Prompts = losingResolvePrompts{hh.prompts, how == "write fails"}
+				id := hh.ask(t, signalTestACI, 1765200000000, "save it")
+				got := hh.answer(t, signalTestACI, 1765200000001, reply)
+				if !strings.Contains(got, "resolved") && !strings.Contains(got, "Couldn't") {
+					t.Fatalf("got %q", got)
+				}
+				settle()
+				ctx := turn.WithIdentity(t.Context(), turn.Identity{Channel: ChannelSignal, ChannelID: signalTestACI})
+				if hh.approvals.Granted(ctx, "tool:exec", "write_file") ||
+					hh.approvals.Granted(ctx, "tool:exec", riskGrantResource(commandrisk.LabelWrites)) {
+					t.Fatal("a conversation grant outlived the answer that lost")
+				}
+				if rules, err := hh.h.cfg.ApprovalRules.FromApprovals(); err != nil || len(rules) != 0 {
+					t.Fatalf("a permanent rule outlived the answer that lost: %d, %v", len(rules), err)
+				}
+				if hh.runner.resumes() != 0 {
+					t.Fatal("resumed after losing the resolve")
+				}
+				if d, _ := hh.decision(t, id); d == PromptApproved {
+					t.Fatalf("prompt %v", d)
+				}
+			})
+		}
+	}
+}
+
+// losingResolvePrompts loses every approval: a denial resolves the
+// prompt first, or the write fails.
+type losingResolvePrompts struct {
+	*signalRecordingPrompts
+	writeFails bool
+}
+
+func (p losingResolvePrompts) Resolve(id string, d PromptDecision, s PromptScope) error {
+	if d == PromptApproved {
+		if p.writeFails {
+			return errors.New("raft: no quorum")
+		}
+		_ = p.signalRecordingPrompts.Resolve(id, PromptDenied, PromptScopeOnce)
+	}
+	return p.signalRecordingPrompts.Resolve(id, d, s)
 }
 
 // answeredFirstPrompts approves a prompt just before a deny of it, as an
