@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jmylchreest/lobslaw/internal/commandrisk"
 	"github.com/jmylchreest/lobslaw/internal/policy"
@@ -16,28 +17,41 @@ import (
 )
 
 // Approvals by reply. Signal has no buttons, so a confirmation is sent
-// with its answers numbered, and the sender's next message is read as
-// the answer: exactly one of the numbers, or yes for the first (approve
-// once) or no for the last (deny). Anything else asks again and
-// approves nothing, so a typo can narrow an answer and never widen it.
+// with its answers numbered, and read back from the sender's messages.
 //
-// A reply answers the newest pending prompt raised for its sender in
-// their conversation. Which prompts those are, and which answers each
-// offered, is kept per sender through channel state, so a restart or a
-// move of the channel to another node keeps both.
+// A sender has at most one confirmation they can answer, and a message
+// is checked against it only once the conversation's gate has let the
+// message in, in order with the conversation's turns. The message
+// answers it only if it arrived after the confirmation was sent, quotes
+// nothing or quotes the confirmation, and is exactly one of the offered
+// numbers, or yes for the first (approve once) or no for the last
+// (deny). A reply shaped like an answer that is not one asks again;
+// any other message cancels the confirmation, says so, and runs as a
+// turn. So a message meant for something else never approves, and a
+// typo narrows an answer and never widens it.
+//
+// The confirmation, the answers it offered and when it was sent are kept
+// per sender in channel state, so a restart, or a move of the channel to
+// another node, keeps them.
 
-// signalPendingPerSender bounds the prompts remembered for one sender.
-// The registry expires them; this only keeps the record from growing.
-const signalPendingPerSender = 16
-
-// signalPending is one prompt a sender may answer, with the answers it
-// offered in the order they were numbered.
+// signalPending is the one confirmation a sender may answer. The zero
+// value is none.
 type signalPending struct {
 	ID      string               `json:"id"`
 	Options []ConfirmationOption `json:"options"`
+	// Stamp is the confirmation message's Signal timestamp, which a
+	// reply quoting it carries.
+	Stamp int64 `json:"stamp"`
+	// Shown is when its send returned, in Unix nanoseconds, on the clock
+	// that stamps a message's arrival. A message that arrived by then was
+	// not written as an answer to it.
+	Shown int64 `json:"shown"`
 }
 
 // raiseConfirmation registers a paused turn's prompt and asks sender.
+// It runs with the conversation held, by the turn or the resumed leg
+// that paused, so no message is checked against the prompt before it is
+// recorded.
 func (h *SignalHandler) raiseConfirmation(ctx context.Context, req turn.Request, resp *turn.Response, session SessionRef, sender string) {
 	if h.cfg.Prompts == nil {
 		// No registry: the turn pauses safely and says why.
@@ -68,12 +82,21 @@ func (h *SignalHandler) raiseConfirmation(ctx context.Context, req turn.Request,
 	}
 	subject := grantSubject(req.Claims)
 	options, scoped := confirmationOptions(resp, subject, h.cfg.ApprovalRules != nil, "Approve for this conversation")
-	if err := h.rememberPrompt(ctx, sender, signalPending{ID: p.ID, Options: options}); err != nil {
-		// A prompt no reply can be bound to could only time out; say so
-		// now, and close it, rather than ask a question nobody can answer.
+	stamp, err := h.sendStamped(ctx, sender, signalPromptText(Confirmation{
+		ID: p.ID, Reason: resp.ConfirmationReason, Action: p.Action, Resource: p.Resource, Options: options,
+	}))
+	if err != nil {
+		// Nobody saw the question, so nobody can answer it.
+		h.log.Error("signal: confirmation not delivered; denying it", "prompt_id", p.ID, "err", err)
+		_ = h.cfg.Prompts.Resolve(p.ID, PromptDenied, PromptScopeOnce)
+		return
+	}
+	if err := h.replacePending(ctx, sender, signalPending{ID: p.ID, Options: options, Stamp: stamp, Shown: time.Now().UnixNano()}); err != nil {
+		// A prompt no reply can be bound to could only time out; close it
+		// now and say so, rather than leave a question nobody can answer.
 		h.log.Error("signal: could not record the prompt; denying it", "prompt_id", p.ID, "err", err)
 		_ = h.cfg.Prompts.Resolve(p.ID, PromptDenied, PromptScopeOnce)
-		h.reply(ctx, sender, "That needs your confirmation, but I couldn't record the question, so nothing was approved. Please ask again.")
+		h.reply(ctx, sender, "I couldn't record that confirmation, so it has been cancelled and nothing was approved. Please ask again.")
 		return
 	}
 	if scoped {
@@ -87,86 +110,84 @@ func (h *SignalHandler) raiseConfirmation(ctx context.Context, req turn.Request,
 		h.pendingScopeMu.Unlock()
 		time.AfterFunc(time.Until(p.ExpiresAt), func() { h.takePendingScope(p.ID) })
 	}
-	_ = (&signalResponder{h: h, recipient: sender}).Prompt(ctx, Confirmation{
-		ID: p.ID, Reason: resp.ConfirmationReason, Action: p.Action, Resource: p.Resource, Options: options,
-	})
 }
 
-// answerPending reads msg as the answer to its sender's newest pending
-// prompt, if there is one, and reports whether it did. A message that
-// is not one of the offered answers is still consumed: it asks again.
-func (h *SignalHandler) answerPending(ctx context.Context, msg signalMessage) bool {
+// settlePending checks msg, let in by the conversation's gate under
+// lease, against the confirmation waiting for its sender, and reports
+// whether msg was used up: answered with, asked again about, or refused.
+// A message it returns false for runs as a turn; if a confirmation was
+// waiting, it has been cancelled. ctx is the message's own, outliving
+// the lease for the resume an approval starts.
+func (h *SignalHandler) settlePending(ctx context.Context, lease *Lease, msg signalMessage) bool {
 	if h.cfg.Prompts == nil {
 		return false
 	}
-	pending, p, lapsed, err := h.newestPending(ctx, msg.sender, msg.claims.UserID)
+	held := lease.Context()
+	pending, p, lapsed, err := h.pendingFor(held, msg.sender, msg.claims.UserID)
 	if err != nil {
-		// Not run as a turn, and not bound to an older prompt: which one
-		// is newest cannot be told.
-		h.log.Warn("signal: could not read the sender's pending prompts", "sender", msg.sender, "err", err)
-		h.receipt(ctx, msg.sender, msg.timestamp)
-		h.reply(ctx, msg.sender, "I couldn't check what is waiting for your answer, so nothing was approved. Please send that again.")
+		// Not run as a turn: one could pass a confirmation it should have
+		// cancelled, and leave it to be answered by a later reply.
+		h.log.Warn("signal: could not read the sender's pending confirmation", "sender", msg.sender, "err", err)
+		h.reply(held, msg.sender, "I couldn't check whether a confirmation is waiting for your answer, so nothing was approved and I haven't acted on that message. Please send it again.")
 		return true
 	}
 	if p == nil {
 		if lapsed && looksLikeAnswer(msg.text) {
-			h.receipt(ctx, msg.sender, msg.timestamp)
-			h.reply(ctx, msg.sender, "That confirmation has expired or was already answered, so nothing was approved.")
+			h.reply(held, msg.sender, "That confirmation has expired or was already answered, so nothing was approved.")
 			return true
 		}
 		return false
 	}
-	verb, ok := signalAnswer(msg.text, pending.Options)
-	if !ok {
-		h.receipt(ctx, msg.sender, msg.timestamp)
-		h.reply(ctx, msg.sender, fmt.Sprintf("Nothing has been approved. Please reply with one of the numbers 1 to %d, or yes, or no.\n\n", len(pending.Options))+
-			signalPromptText(Confirmation{ID: p.ID, Reason: p.Reason, Options: pending.Options}))
+	if !msg.received.After(time.Unix(0, pending.Shown)) || !looksLikeAnswer(msg.text) {
+		// Written before the question was asked, or not an answer to it.
+		h.cancelPending(held, msg.sender, p.ID)
+		h.reply(held, msg.sender, "Your earlier confirmation was cancelled because you sent a new message, so nothing was approved.")
+		return false
+	}
+	reask := signalPromptText(Confirmation{ID: p.ID, Reason: p.Reason, Options: pending.Options})
+	if msg.quoted != 0 && msg.quoted != pending.Stamp {
+		h.reply(held, msg.sender, fmt.Sprintf("Nothing has been approved. That replies to a different message; to answer this confirmation, reply with one of the numbers 1 to %d, or yes, or no.\n\n", len(pending.Options))+reask)
 		return true
 	}
-	h.resolveAnswer(ctx, msg, p, verb)
+	verb, ok := signalAnswer(msg.text, pending.Options)
+	if !ok {
+		h.reply(held, msg.sender, fmt.Sprintf("Nothing has been approved. Please reply with one of the numbers 1 to %d, or yes, or no.\n\n", len(pending.Options))+reask)
+		return true
+	}
+	h.resolveAnswer(ctx, lease, msg, p, verb)
 	return true
 }
 
 // resolveAnswer applies verb to p, as Telegram's and Slack's taps do,
-// and resumes the paused turn on an approval.
-func (h *SignalHandler) resolveAnswer(ctx context.Context, msg signalMessage, p *Prompt, verb string) {
-	resumeCtx := ctx
-	var lease *Lease
-	if p.Continuation != nil {
-		// In order with the conversation's turns, as a tap is.
-		var d Disposition
-		lease, d = h.gate.acquireContinuation(ctx, cacheKey(signalResumeSession(p)), p.TurnID)
-		if d != Admitted {
-			h.log.Warn("signal: answer admission failed", "prompt_id", p.ID, "err", ctx.Err())
-			h.reply(context.WithoutCancel(ctx), msg.sender, "I couldn't take that answer just now, so nothing was approved. Please answer again.")
-			return
-		}
-		defer lease.Release()
-		ctx = lease.Context()
-	}
-	h.receipt(ctx, msg.sender, msg.timestamp)
-	defer h.dropPrompt(ctx, msg.sender, p.ID)
-	// Read again after the gate: the prompt may have been answered or
-	// expired while this reply waited.
+// and resumes the paused turn on an approval. lease holds the
+// conversation; it is released before the resume, which queues for the
+// conversation as a continuation does on the other channels.
+func (h *SignalHandler) resolveAnswer(ctx context.Context, lease *Lease, msg signalMessage, p *Prompt, verb string) {
+	held := lease.Context()
+	// Read again: the prompt may have been answered elsewhere, or have
+	// expired, since it was looked up.
 	cur, err := h.cfg.Prompts.Get(p.ID)
 	switch {
 	case err != nil:
-		h.reply(ctx, msg.sender, resolveFailureReply(err))
+		h.dropPrompt(held, msg.sender, p.ID)
+		h.reply(held, msg.sender, resolveFailureReply(err))
 		return
 	case cur.Decision != PromptPending:
-		h.reply(ctx, msg.sender, resolveFailureReply(ErrPromptResolved))
+		h.dropPrompt(held, msg.sender, p.ID)
+		h.reply(held, msg.sender, resolveFailureReply(ErrPromptResolved))
 		return
 	case time.Now().After(cur.ExpiresAt):
-		h.reply(ctx, msg.sender, "That confirmation has expired, so nothing was approved.")
+		h.dropPrompt(held, msg.sender, p.ID)
+		h.reply(held, msg.sender, "That confirmation has expired, so nothing was approved.")
 		return
 	}
 	// Whatever the verb, this prompt is finished, so its remembered
 	// operation goes; the grant helpers take it first when they need it.
 	defer h.takePendingScope(p.ID)
 	outcome, ok := resolvePromptVerb(verb, grantFns{
-		session:     func() string { return h.grantForSession(ctx, p.ID, p.SessionID) },
-		sessionRisk: func() string { return h.grantForRisk(ctx, p.ID, p.SessionID) },
-		always:      func() string { return h.grantAlways(ctx, p.ID) },
+		session:     func() string { return h.grantForSession(held, p.ID, p.SessionID) },
+		sessionRisk: func() string { return h.grantForRisk(held, p.ID, p.SessionID) },
+		always:      func() string { return h.grantAlways(held, p.ID) },
 		noun:        "conversation",
 	})
 	if !ok {
@@ -176,22 +197,24 @@ func (h *SignalHandler) resolveAnswer(ctx context.Context, msg signalMessage, p 
 	// Read before resolving: Resolve is a CAS that can lose to another
 	// node, and the loser must not consume the turn it did not win.
 	prompt, getErr := h.cfg.Prompts.Get(p.ID)
-	if err := h.cfg.Prompts.Resolve(p.ID, outcome.Decision, outcome.Scope); err != nil {
+	err = h.cfg.Prompts.Resolve(p.ID, outcome.Decision, outcome.Scope)
+	h.dropPrompt(held, msg.sender, p.ID)
+	if err != nil {
 		h.log.Error("signal: resolve failed", "prompt_id", p.ID, "err", err)
-		h.reply(ctx, msg.sender, resolveFailureReply(err))
+		h.reply(held, msg.sender, resolveFailureReply(err))
 		return
 	}
-	h.reply(ctx, msg.sender, outcome.Reply)
+	h.reply(held, msg.sender, outcome.Reply)
 	if outcome.Decision == PromptDenied {
 		return
 	}
 	if getErr != nil || prompt == nil || prompt.Continuation == nil {
 		h.log.Warn("signal: approve with no continuation", "prompt_id", p.ID, "err", getErr)
-		h.reply(ctx, msg.sender, "I've lost track of that turn. Please send it again.")
+		h.reply(held, msg.sender, "I've lost track of that turn. Please send it again.")
 		return
 	}
 	lease.Release()
-	h.resumeAfterApproval(resumeCtx, prompt)
+	h.resumeAfterApproval(ctx, prompt)
 }
 
 // signalAnswer maps a reply onto one of the offered answers: exactly the
@@ -226,54 +249,50 @@ func signalAnswer(text string, options []ConfirmationOption) (string, bool) {
 	return options[n-1].Verb, true
 }
 
-// looksLikeAnswer reports whether text is shaped like an answer to a
-// prompt, so one sent after the prompt lapsed is told so rather than
-// run as a turn.
+// looksLikeAnswer reports whether text is shaped like an answer, right
+// or wrong: yes, no, y or n, or a number with no letters around it. One
+// that is not right is asked about again rather than run as a turn.
 func looksLikeAnswer(text string) bool {
 	t := strings.ToLower(strings.TrimSpace(text))
-	if t == "yes" || t == "no" {
+	switch t {
+	case "yes", "no", "y", "n":
 		return true
 	}
-	_, err := strconv.ParseUint(t, 10, 8)
-	return err == nil
+	digit := false
+	for _, r := range t {
+		switch {
+		case unicode.IsDigit(r):
+			digit = true
+		case unicode.IsLetter(r):
+			return false
+		}
+	}
+	return digit
 }
 
-// newestPending is sender's newest prompt still waiting for them, with
-// the answers it offered. Prompts that have been answered, expired or
-// were raised for someone else are dropped from the record; lapsed
-// reports whether any were.
-func (h *SignalHandler) newestPending(ctx context.Context, sender, principal string) (signalPending, *Prompt, bool, error) {
+// pendingFor is the confirmation waiting for sender, with the answers it
+// offered, or nil if there is none. A recorded one that has been
+// answered, has expired or was raised for someone else is dropped from
+// the record, and lapsed reports that.
+func (h *SignalHandler) pendingFor(ctx context.Context, sender, principal string) (signalPending, *Prompt, bool, error) {
 	h.promptsMu.Lock()
 	defer h.promptsMu.Unlock()
-	list, err := h.loadPrompts(ctx, sender)
-	if err != nil {
+	e, err := h.loadPending(ctx, sender)
+	if err != nil || e.ID == "" {
 		return signalPending{}, nil, false, err
 	}
-	var (
-		keep  []signalPending
-		found *Prompt
-		entry signalPending
-	)
-	for _, e := range list {
-		p, err := h.cfg.Prompts.Get(e.ID)
-		if err != nil && !errors.Is(err, ErrPromptNotFound) {
-			return signalPending{}, nil, false, err
-		}
-		if err != nil || p.Decision != PromptPending || time.Now().After(p.ExpiresAt) ||
-			p.Channel != ChannelSignal || p.ChannelID != sender || !signalAudience(principal, sender, p.RaisedFor) {
-			continue
-		}
-		// The list is oldest first, so the last kept is the newest.
-		found, entry = p, e
-		keep = append(keep, e)
+	p, err := h.cfg.Prompts.Get(e.ID)
+	if err != nil && !errors.Is(err, ErrPromptNotFound) {
+		return signalPending{}, nil, false, err
 	}
-	lapsed := len(keep) < len(list)
-	if lapsed {
-		if err := h.storePrompts(ctx, sender, keep); err != nil {
-			return entry, found, lapsed, err
+	if err != nil || p.Decision != PromptPending || time.Now().After(p.ExpiresAt) ||
+		p.Channel != ChannelSignal || p.ChannelID != sender || !signalAudience(principal, sender, p.RaisedFor) {
+		if err := h.storePending(ctx, sender, signalPending{}); err != nil {
+			h.log.Warn("signal: could not clear a finished confirmation from the record", "prompt_id", e.ID, "err", err)
 		}
+		return signalPending{}, nil, true, nil
 	}
-	return entry, found, lapsed, nil
+	return e, p, false, nil
 }
 
 // signalAudience reports whether the sender is who a prompt was raised
@@ -286,64 +305,79 @@ func signalAudience(principal, sender, raisedFor string) bool {
 	return raisedFor == principal || raisedFor == signalUserIdentity(sender)
 }
 
-func (h *SignalHandler) rememberPrompt(ctx context.Context, sender string, e signalPending) error {
+// replacePending records next as the confirmation sender may answer. One
+// still waiting before it is denied: only the newest question asked can
+// be answered.
+func (h *SignalHandler) replacePending(ctx context.Context, sender string, next signalPending) error {
 	h.promptsMu.Lock()
 	defer h.promptsMu.Unlock()
-	list, err := h.loadPrompts(ctx, sender)
+	old, err := h.loadPending(ctx, sender)
 	if err != nil {
 		return err
 	}
-	list = append(list, e)
-	if over := len(list) - signalPendingPerSender; over > 0 {
-		list = list[over:]
+	if old.ID != "" && old.ID != next.ID {
+		if err := h.cfg.Prompts.Resolve(old.ID, PromptDenied, PromptScopeOnce); err == nil {
+			h.log.Info("signal: earlier confirmation denied; a newer one replaced it", "prompt_id", old.ID)
+		}
+		h.takePendingScope(old.ID)
 	}
-	return h.storePrompts(ctx, sender, list)
+	return h.storePending(ctx, sender, next)
 }
 
+// cancelPending denies the confirmation id that sender's new message
+// replaced, and drops it from the record.
+func (h *SignalHandler) cancelPending(ctx context.Context, sender, id string) {
+	if err := h.cfg.Prompts.Resolve(id, PromptDenied, PromptScopeOnce); err != nil && !errors.Is(err, ErrPromptResolved) {
+		h.log.Warn("signal: could not cancel a confirmation", "prompt_id", id, "err", err)
+	}
+	h.takePendingScope(id)
+	h.dropPrompt(ctx, sender, id)
+}
+
+// dropPrompt clears sender's record if it still names id.
 func (h *SignalHandler) dropPrompt(ctx context.Context, sender, id string) {
 	h.promptsMu.Lock()
 	defer h.promptsMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signalCallTimeout)
 	defer cancel()
-	list, err := h.loadPrompts(ctx, sender)
-	if err == nil {
-		kept := list[:0]
-		for _, e := range list {
-			if e.ID != id {
-				kept = append(kept, e)
-			}
-		}
-		err = h.storePrompts(ctx, sender, kept)
+	e, err := h.loadPending(ctx, sender)
+	if err == nil && e.ID == id {
+		err = h.storePending(ctx, sender, signalPending{})
 	}
 	if err != nil {
-		h.log.Warn("signal: could not drop an answered prompt from the record", "prompt_id", id, "err", err)
+		h.log.Warn("signal: could not drop a finished confirmation from the record", "prompt_id", id, "err", err)
 	}
 }
 
-func (h *SignalHandler) loadPrompts(ctx context.Context, sender string) ([]signalPending, error) {
+// loadPending reads sender's record.
+func (h *SignalHandler) loadPending(ctx context.Context, sender string) (signalPending, error) {
 	if h.cfg.ChannelState == nil {
 		return h.pendingPrompts[sender], nil
 	}
 	raw, err := h.cfg.ChannelState.Get(ctx, ChannelSignal, "prompts-"+sender)
 	switch {
 	case errors.Is(err, types.ErrNotFound):
-		return nil, nil
+		return signalPending{}, nil
 	case err != nil:
-		return nil, err
+		return signalPending{}, err
 	}
-	var list []signalPending
-	if err := json.Unmarshal(raw, &list); err != nil {
-		return nil, fmt.Errorf("signal: prompt record for %s: %w", sender, err)
+	var e signalPending
+	if err := json.Unmarshal(raw, &e); err != nil {
+		return signalPending{}, fmt.Errorf("signal: confirmation record for %s: %w", sender, err)
 	}
-	return list, nil
+	return e, nil
 }
 
-func (h *SignalHandler) storePrompts(ctx context.Context, sender string, list []signalPending) error {
+func (h *SignalHandler) storePending(ctx context.Context, sender string, e signalPending) error {
 	if h.cfg.ChannelState == nil {
-		h.pendingPrompts[sender] = list
+		if e.ID == "" {
+			delete(h.pendingPrompts, sender)
+		} else {
+			h.pendingPrompts[sender] = e
+		}
 		return nil
 	}
-	raw, err := json.Marshal(list)
+	raw, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}

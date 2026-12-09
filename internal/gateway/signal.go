@@ -139,10 +139,10 @@ type SignalHandler struct {
 	seenMu sync.Mutex
 	seen   map[string][]int64
 
-	// promptsMu serialises a sender's record of the prompts they may
-	// answer; pendingPrompts is that record when ChannelState is nil.
+	// promptsMu serialises a sender's record of the confirmation they
+	// may answer; pendingPrompts is that record when ChannelState is nil.
 	promptsMu      sync.Mutex
-	pendingPrompts map[string][]signalPending
+	pendingPrompts map[string]signalPending
 
 	// pendingScope is the operation behind each prompt that offered a
 	// scoped approval, for the grant its answer records.
@@ -196,7 +196,7 @@ func NewSignalHandler(cfg SignalConfig, runner turn.Runner) (*SignalHandler, err
 		leaseRetry:     continuationLeaseRetryInterval,
 		leaseWait:      signalLeaseWait,
 		seen:           make(map[string][]int64),
-		pendingPrompts: make(map[string][]signalPending),
+		pendingPrompts: make(map[string]signalPending),
 		pendingScope:   make(map[string]scopedOperation),
 	}
 	var leaser SessionLeaser
@@ -224,6 +224,8 @@ type signalMessage struct {
 	// in the client's buffer, being recorded and resolving its sender
 	// all count against its wait for the conversation's lease.
 	received time.Time
+	// quoted is the timestamp of the message it replies to, or zero.
+	quoted int64
 }
 
 // Serve receives from c until signal-cli's output ends or ctx does. It
@@ -315,7 +317,11 @@ func (h *SignalHandler) accept(ctx context.Context, env signalcli.Envelope) (sig
 	}
 	claims := &types.Claims{UserID: h.principalFor(ctx, env.SourceUUID), Scope: scope}
 	claims.Roles = h.rolesFor(claims.UserID)
-	return signalMessage{sender: env.SourceUUID, timestamp: env.Timestamp, text: dm.Message, claims: claims, received: env.Received}, true
+	msg := signalMessage{sender: env.SourceUUID, timestamp: env.Timestamp, text: dm.Message, claims: claims, received: env.Received}
+	if dm.Quote != nil {
+		msg.quoted = dm.Quote.ID
+	}
+	return msg, true
 }
 
 func (h *SignalHandler) resolveScope(aci string) (string, bool) {
@@ -420,13 +426,11 @@ func (h *SignalHandler) storeSeen(ctx context.Context, sender string, seen []int
 
 // handleTurn runs one accepted message, in the same order as Telegram's
 // and Slack's handlers: commands, the conversation's gate, the transcript,
-// the run under the responsiveness guards, the reply. A message from a
-// sender with a confirmation waiting is that confirmation's answer, and
-// never a turn.
+// the run under the responsiveness guards, the reply. Once through the
+// gate, a message is checked against the confirmation waiting for its
+// sender, if there is one: it answers it, or cancels it and runs as a
+// turn.
 func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
-	if h.answerPending(ctx, msg) {
-		return
-	}
 	turnID := "signal-" + msg.sender + "-" + strconv.FormatInt(msg.timestamp, 10)
 	// The ACI is the conversation: a DM has one other party, and the
 	// client has checked it is a canonical UUID, which session keys
@@ -463,7 +467,13 @@ func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
 		return
 	}
 	defer lease.Release()
+	outer := ctx
 	ctx = lease.Context()
+	// In the conversation's order, so no turn's reply can come between a
+	// confirmation and the message that answers it.
+	if h.settlePending(outer, lease, msg) {
+		return
+	}
 	if !h.turns.TryAcquire() {
 		h.log.Warn("signal: turn capacity reached; asking the sender to retry", "turn_id", turnID)
 		h.reply(ctx, msg.sender, turnCapacityReply)
@@ -617,12 +627,19 @@ func (h *SignalHandler) reply(ctx context.Context, recipient, text string) {
 }
 
 func (h *SignalHandler) send(ctx context.Context, recipient, text string) error {
+	_, err := h.sendStamped(ctx, recipient, text)
+	return err
+}
+
+// sendStamped sends text and returns the sent message's timestamp, which
+// a reply quoting it carries.
+func (h *SignalHandler) sendStamped(ctx context.Context, recipient, text string) (int64, error) {
 	if strings.TrimSpace(text) == "" {
-		return nil
+		return 0, nil
 	}
 	c := h.currentClient()
 	if c == nil {
-		return errors.New("signal-cli is not running")
+		return 0, errors.New("signal-cli is not running")
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signalCallTimeout)
 	defer cancel()

@@ -146,9 +146,12 @@ func TestPendingScopeExpiresWithoutATap(t *testing.T) {
 				case ChannelSignal:
 					h := &SignalHandler{
 						cfg: SignalConfig{Prompts: prompts}, log: discardLogger(),
-						pendingPrompts: make(map[string][]signalPending),
+						pendingPrompts: make(map[string]signalPending),
 						pendingScope:   make(map[string]scopedOperation),
 					}
+					// A confirmation that cannot be sent is denied, so this one needs signal-cli.
+					_, c := newSignalFake(t)
+					h.setClient(c)
 					h.raiseConfirmation(t.Context(), req, resp, session, signalTestACI)
 					take = h.takePendingScope
 					size = func() int {

@@ -22,8 +22,8 @@ func TestMessageCallsWriteSignalCLIsParameters(t *testing.T) {
 	if err := c.Subscribe(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Send(ctx, testACI, "hello"); err != nil {
-		t.Fatal(err)
+	if ts, err := c.Send(ctx, testACI, "hello"); err != nil || ts != 1765200000500 {
+		t.Fatalf("send = %d, %v", ts, err)
 	}
 	if err := c.SendTyping(ctx, testACI); err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestSendReportsARecipientFailure(t *testing.T) {
 	c, _ := newDaemonClient(t, func(f *fakeCLI, req fakeRequest) {
 		f.reply(req, `{"timestamp":1,"results":[{"recipientAddress":{"uuid":"`+testACI+`"},"type":"UNREGISTERED_FAILURE"}]}`)
 	})
-	if err := c.Send(t.Context(), testACI, "hello"); err == nil {
+	if _, err := c.Send(t.Context(), testACI, "hello"); err == nil {
 		t.Fatal("a send that failed for its recipient reported success")
 	}
 }
@@ -67,7 +67,7 @@ func TestMessageCallsRefuseAnythingButAnACIOrANumber(t *testing.T) {
 	c, f := newDaemonClient(t, answerVersion)
 	ctx := t.Context()
 	for _, r := range []string{"", "--help", "-a", "6D3C1A2B-0F4E-4C5D-9A8B-7C6D5E4F3A2B", "group.dGVzdA==", "447700900999", "+44 7700 900999"} {
-		if err := c.Send(ctx, r, "hi"); err == nil {
+		if _, err := c.Send(ctx, r, "hi"); err == nil {
 			t.Errorf("Send to %q accepted", r)
 		}
 		if err := c.SendTyping(ctx, r); err == nil {
@@ -77,7 +77,7 @@ func TestMessageCallsRefuseAnythingButAnACIOrANumber(t *testing.T) {
 			t.Errorf("SendReceipt to %q accepted", r)
 		}
 	}
-	if err := c.Send(ctx, testACI, ""); err == nil {
+	if _, err := c.Send(ctx, testACI, ""); err == nil {
 		t.Error("an empty message accepted")
 	}
 	if err := c.SendReceipt(ctx, testACI, 0); err == nil {

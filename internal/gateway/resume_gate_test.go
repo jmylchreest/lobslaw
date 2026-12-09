@@ -202,7 +202,7 @@ func channelResumeWithDecision(channel string, g *TurnGate, conv *conversationLo
 		h := &SignalHandler{
 			gate: g, conv: conv, runner: runner, log: discardLogger(),
 			cfg:            SignalConfig{Prompts: &fakePrompts{prompt: &Prompt{ID: "next", Decision: decision}}},
-			pendingPrompts: make(map[string][]signalPending),
+			pendingPrompts: make(map[string]signalPending),
 			pendingScope:   make(map[string]scopedOperation),
 		}
 		return func() { h.resumeAfterApproval(context.Background(), p) }

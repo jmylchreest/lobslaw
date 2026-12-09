@@ -27,23 +27,25 @@ func (c *Client) Subscribe(ctx context.Context) error {
 	return c.Call(ctx, methodSubscribeReceive, nil, &id)
 }
 
-// Send sends message to recipient, an ACI or an E.164 number. signal-cli
-// sends a long message as a text attachment, as Signal's own apps do.
-func (c *Client) Send(ctx context.Context, recipient, message string) error {
+// Send sends message to recipient, an ACI or an E.164 number, and
+// returns its timestamp, which is how Signal names the message: a reply
+// that quotes it carries the same value. signal-cli sends a long message
+// as a text attachment, as Signal's own apps do.
+func (c *Client) Send(ctx context.Context, recipient, message string) (int64, error) {
 	if err := checkRecipient(recipient); err != nil {
-		return err
+		return 0, err
 	}
 	if message == "" {
-		return errors.New("signal-cli send: empty message")
+		return 0, errors.New("signal-cli send: empty message")
 	}
 	var res sendResult
 	if err := c.Call(ctx, methodSend, struct {
 		Recipient []string `json:"recipient"`
 		Message   string   `json:"message"`
 	}{[]string{recipient}, message}, &res); err != nil {
-		return err
+		return 0, err
 	}
-	return res.err()
+	return res.Timestamp, res.err()
 }
 
 // SendTyping shows recipient that a reply is being written. Signal's
@@ -85,7 +87,8 @@ func checkRecipient(r string) error {
 // the recipient: signal-cli answers a call that failed for its one
 // recipient with a result, not an error.
 type sendResult struct {
-	Results []struct {
+	Timestamp int64 `json:"timestamp"`
+	Results   []struct {
 		Type string `json:"type"`
 	} `json:"results"`
 }
