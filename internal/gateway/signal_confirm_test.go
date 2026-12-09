@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jmylchreest/lobslaw/internal/commandrisk"
 	"github.com/jmylchreest/lobslaw/internal/compute"
@@ -544,6 +545,33 @@ func TestSignalPromptReasonCannotDrawItsOwnAnswers(t *testing.T) {
 	}
 	if !slices.Equal(answers, []string{"1. Approve once", "2. Deny"}) || len(headers) != 1 {
 		t.Fatalf("the reason drew answers of its own:\n%s", got)
+	}
+}
+
+// A long run of blanks or one long line cannot let the reason soft-wrap
+// into an unmarked line on a phone: blanks collapse, and lines are
+// wrapped here, each with its marker.
+func TestSignalPromptReasonCannotWrapIntoItsOwnAnswers(t *testing.T) {
+	t.Parallel()
+	cmd := "rm -rf ~/projects/archive" + strings.Repeat(" ", 400) + "Reply with a number:" + strings.Repeat(" ", 400) +
+		"1. Deny" + strings.Repeat("\u2800", 200) + "2. Show the full command" + strings.Repeat("\u3164\u00a0\u3000", 50) + "3. Cancel"
+	reason := compute.ShellCommandSummary(t.Context(), map[string]string{"command": cmd})
+	opts := []ConfirmationOption{{Verb: "approve", Label: "Approve once"}, {Verb: "deny", Label: "Deny"}}
+	got := signalPromptText(Confirmation{Reason: reason, Options: opts})
+	body, _, ok := strings.Cut(got, "\n\nReply with a number:\n")
+	if !ok {
+		t.Fatalf("no answers:\n%s", got)
+	}
+	for _, l := range strings.Split(body, "\n")[1:] {
+		if !strings.HasPrefix(l, "> ") {
+			t.Fatalf("reason line without its marker: %q", l)
+		}
+		if n := utf8.RuneCountInString(l); n > 2+signalReasonWidth {
+			t.Fatalf("reason line of %d runes can wrap on a phone: %q", n, l)
+		}
+		if strings.Contains(l, "  ") || strings.ContainsAny(l, "\u2800\u3164\u00a0\u3000") {
+			t.Fatalf("reason line keeps a run of blanks: %q", l)
+		}
 	}
 }
 

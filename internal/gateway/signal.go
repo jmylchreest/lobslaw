@@ -733,6 +733,11 @@ func signalPromptText(c Confirmation) string {
 // is not one the sender has seen, so it can only be denied.
 const signalReasonMax = 4 << 10
 
+// signalReasonWidth is the longest line of a reason as sent, in runes.
+// A longer line would be wrapped by the phone, and the wrapped part
+// would start without its marker.
+const signalReasonWidth = 40
+
 // signalReasonCut reports whether reason is too long to send in full.
 func signalReasonCut(reason string) bool {
 	_, cut := signalReason(reason)
@@ -743,8 +748,10 @@ func signalReasonCut(reason string) bool {
 // a command the model chose, so it is set apart as a block with "> " at
 // the start of every line, and nothing in it can stand where an answer
 // would. Every character that starts a new line in a Signal app does so
-// here, and invisible format characters, which can reorder a line or
-// hide its marker, are dropped.
+// here; invisible format characters, which can reorder a line or hide
+// its marker, are dropped; runs of blank characters become one space;
+// and lines are wrapped here, short enough that a phone will not wrap
+// them again and start a line without the marker.
 func signalReasonText(reason string) string {
 	text, _ := signalReason(reason)
 	return text
@@ -754,21 +761,84 @@ func signalReasonText(reason string) string {
 // whether it had to be cut short.
 func signalReason(reason string) (string, bool) {
 	var b strings.Builder
-	b.WriteString("Confirmation required:\n> ")
-	for _, r := range reason {
-		if b.Len() >= signalReasonMax {
-			b.WriteString(" (cut short)")
-			return b.String(), true
-		}
-		switch {
-		case r == '\n' || r == '\r' || r == '\v' || r == '\f' || r == '\u0085' || r == '\u2028' || r == '\u2029':
+	b.WriteString("Confirmation required:")
+	for _, line := range signalReasonLines(reason) {
+		for _, part := range wrapRunes(line, signalReasonWidth) {
+			if b.Len()+len("\n> ")+len(part) > signalReasonMax {
+				b.WriteString("\n> (cut short)")
+				return b.String(), true
+			}
 			b.WriteString("\n> ")
-		case r == '\t':
-			b.WriteByte(' ')
-		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
-		default:
-			b.WriteRune(r)
+			b.WriteString(part)
 		}
 	}
 	return b.String(), false
+}
+
+// signalReasonLines splits reason at every hard line break, drops
+// control and invisible format characters, and folds each run of blank
+// characters into one space.
+func signalReasonLines(reason string) []string {
+	var (
+		lines []string
+		b     strings.Builder
+		blank bool
+	)
+	end := func() {
+		lines = append(lines, strings.TrimSpace(b.String()))
+		b.Reset()
+		blank = false
+	}
+	for _, r := range reason {
+		switch {
+		case r == '\n' || r == '\r' || r == '\v' || r == '\f' || r == '\u0085' || r == '\u2028' || r == '\u2029':
+			end()
+		case signalBlank(r):
+			blank = true
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
+		default:
+			if blank && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			blank = false
+			b.WriteRune(r)
+		}
+	}
+	end()
+	return lines
+}
+
+// signalBlank reports whether r shows as empty space: Unicode's spaces,
+// and the letters and symbols that render as nothing visible.
+func signalBlank(r rune) bool {
+	switch r {
+	case '\u2800', '\u3164', '\u115f', '\u1160', '\uffa0', '\u17b4', '\u17b5', '\u034f':
+		return true
+	}
+	return unicode.IsSpace(r)
+}
+
+// wrapRunes splits line into parts of at most width runes, at the last
+// space that fits where there is one.
+func wrapRunes(line string, width int) []string {
+	var parts []string
+	for utf8.RuneCountInString(line) > width {
+		cut, n := 0, 0
+		for i := range line {
+			if n == width {
+				cut = i
+				break
+			}
+			n++
+		}
+		part := line[:cut]
+		if sp := strings.LastIndexByte(part, ' '); sp > 0 {
+			part = line[:sp]
+			line = line[sp+1:]
+		} else {
+			line = line[cut:]
+		}
+		parts = append(parts, part)
+	}
+	return append(parts, line)
 }
