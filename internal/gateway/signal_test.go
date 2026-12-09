@@ -178,6 +178,9 @@ type memChannelState struct {
 	mu     sync.Mutex
 	values map[string][]byte
 	putErr error
+	// firstPutDelay slows the first write, as a raft round trip can.
+	firstPutDelay time.Duration
+	puts          int
 }
 
 func (s *memChannelState) Get(_ context.Context, channel, key string) ([]byte, error) {
@@ -193,6 +196,9 @@ func (s *memChannelState) Get(_ context.Context, channel, key string) ([]byte, e
 func (s *memChannelState) Put(_ context.Context, channel, key string, value []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.puts++; s.puts == 1 {
+		time.Sleep(s.firstPutDelay)
+	}
 	if s.putErr != nil {
 		return s.putErr
 	}
@@ -655,5 +661,31 @@ func TestSignalLeaseWaitCountsFromEachMessagesArrival(t *testing.T) {
 	}
 	if n := len(runner.runs()); n != 0 || len(f.receipts()) != 0 {
 		t.Fatalf("%d turns and receipts %v while the conversation was held elsewhere", n, f.receipts())
+	}
+}
+
+// The wait for a held conversation counts from when the message came
+// off signal-cli, so time spent recording it does not buy it more.
+func TestSignalLeaseWaitIncludesRecordingTheMessage(t *testing.T) {
+	t.Parallel()
+	const (
+		wait  = 200 * time.Millisecond
+		write = 300 * time.Millisecond
+	)
+	h := newTestSignalHandler(t, SignalConfig{
+		UserScopes:   map[string]string{signalTestACI: "owner"},
+		Leaser:       &refusingThenLeaser{refusals: -1},
+		ChannelState: &memChannelState{firstPutDelay: write},
+	}, &scriptedRunner{})
+	h.leaseRetry, h.leaseWait = 5*time.Millisecond, wait
+	f := serveSignal(t, h)
+
+	arrived := time.Now()
+	f.deliver(signalText(signalTestACI, 1765200000000, "ping"))
+	signalEventually(t, func() bool { return len(f.callsTo("send")) == 1 })
+	// The budget ran out while the message was recorded, so it gets one
+	// attempt at the lease and no more waiting.
+	if late := f.callsTo("send")[0].At.Sub(arrived); late > write+wait/2 {
+		t.Fatalf("told to resend %s after arriving; recording took %s and the wait is %s", late, write, wait)
 	}
 }
