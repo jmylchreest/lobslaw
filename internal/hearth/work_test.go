@@ -73,7 +73,7 @@ func TestTickSkipsAnOverlappingSchedule(t *testing.T) {
 	}
 	if err := s.edit(testOwner, func(w *workspace) error {
 		w.Jobs["working"] = &Job{ID: "working", State: "working"}
-		w.Schedules["due"] = &Schedule{ID: "due", Title: "Daily", Outcome: "Read the notes", Bot: "fern", Next: time.Now().Add(-time.Hour), Cadence: "daily", Time: "08:00", Timezone: "UTC", Last: "working"}
+		w.Schedules["due"] = &Schedule{ID: "due", Title: "Daily", Outcome: "Read the notes", Bot: "fern", Next: time.Now().Add(-time.Hour), Cadence: CadenceDaily, Time: "08:00", Timezone: "UTC", Last: "working"}
 		return nil
 	}); err != nil {
 		t.Fatal(err)

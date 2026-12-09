@@ -3,12 +3,30 @@ package hearth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
+	"slices"
 	"time"
 	_ "time/tzdata"
 )
 
 const Interval = 3 * time.Second
+
+const (
+	quickInterval = 30 * time.Second
+	weeklyDay     = time.Monday
+	// Today plus two weeks, so a one-weekday schedule still finds a run when next week's slot is in a DST gap.
+	scheduleSearchDays = 15
+	clockLayout        = "15:04"
+	previewRunCount    = 4
+	onceMaxLead        = 366 * 24 * time.Hour
+)
+
+var (
+	errNoCadence = errors.New("choose a schedule cadence")
+	// errOnceDue tells a one-off schedule whose time has passed from an invalid one.
+	errOnceDue = errors.New("this one-off schedule's time has passed")
+)
 
 func (s *Service) Run(ctx context.Context) {
 	t := time.NewTicker(Interval)
@@ -54,7 +72,7 @@ func (s *Service) Tick(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			if !schedule.Paused && !schedule.Next.After(now) {
+			if !schedule.Paused && schedule.Completed.IsZero() && !schedule.Next.After(now) {
 				_ = s.runSchedule(ctx, owner, schedule.ID, false)
 			}
 		}
@@ -71,29 +89,122 @@ func (s *Service) Tick(ctx context.Context) {
 	s.last = time.Now().UTC()
 	s.mu.Unlock()
 }
-func nextTime(a Schedule, after time.Time) (time.Time, error) {
-	if a.Cadence == "quick" {
-		return after.Add(30 * time.Second), nil
+func (c Cadence) valid() bool {
+	switch c {
+	case CadenceQuick, CadenceDaily, CadenceWeekdays, CadenceWeekly, CadenceOnce, CadenceCustom:
+		return true
 	}
-	if a.Cadence != "daily" && a.Cadence != "weekdays" && a.Cadence != "weekly" {
-		return time.Time{}, errors.New("choose a schedule cadence")
+	return false
+}
+
+// normaliseSchedule checks a cadence's fields, rejects unused ones and sorts custom days canonically.
+func normaliseSchedule(a *Schedule, now time.Time) error {
+	if !a.Cadence.valid() {
+		return errNoCadence
 	}
+	if a.Date != "" && a.Cadence != CadenceOnce {
+		return errors.New("a date applies only to a one-off schedule")
+	}
+	if len(a.Days) > 0 && a.Cadence != CadenceCustom {
+		return errors.New("days apply only to a custom schedule")
+	}
+	switch a.Cadence {
+	case CadenceCustom:
+		if len(a.Days) == 0 {
+			return errors.New("choose at least one day")
+		}
+		for _, d := range a.Days {
+			if d < time.Sunday || d > time.Saturday {
+				return errors.New("choose days from Sunday to Saturday")
+			}
+		}
+		slices.Sort(a.Days)
+		for i := 1; i < len(a.Days); i++ {
+			if a.Days[i] == a.Days[i-1] {
+				return errors.New("choose each day once")
+			}
+		}
+	case CadenceOnce:
+		l, at, err := scheduleClock(*a)
+		if err != nil {
+			return err
+		}
+		n, err := onceAt(a.Date, at, l)
+		if err != nil {
+			return err
+		}
+		if !n.After(now) {
+			return errors.New("choose a date and time in the future")
+		}
+		if n.After(now.Add(onceMaxLead)) {
+			return errors.New("choose a date within a year")
+		}
+	}
+	return nil
+}
+
+func scheduleClock(a Schedule) (*time.Location, time.Time, error) {
 	l, err := workspaceLocation(a.Timezone)
 	if err != nil {
-		return time.Time{}, errors.New("choose an IANA timezone, such as UTC or Europe/London")
+		return nil, time.Time{}, errors.New("choose an IANA timezone, such as UTC or Europe/London")
 	}
-	at, err := time.Parse("15:04", a.Time)
+	at, err := time.Parse(clockLayout, a.Time)
 	if err != nil {
-		return time.Time{}, errors.New("choose a time of day")
+		return nil, time.Time{}, errors.New("choose a time of day")
+	}
+	return l, at, nil
+}
+
+// onceAt is a one-off run's instant on date in l; a wall clock in a DST gap is rejected.
+func onceAt(date string, at time.Time, l *time.Location) (time.Time, error) {
+	d, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		return time.Time{}, errors.New("choose a date")
+	}
+	n := time.Date(d.Year(), d.Month(), d.Day(), at.Hour(), at.Minute(), 0, 0, l)
+	if n.Hour() != at.Hour() || n.Minute() != at.Minute() {
+		return time.Time{}, fmt.Errorf("that time does not exist on that date in %s; choose another time", l)
+	}
+	return n, nil
+}
+
+func nextTime(a Schedule, after time.Time) (time.Time, error) {
+	if !a.Cadence.valid() {
+		return time.Time{}, errNoCadence
+	}
+	if a.Cadence == CadenceQuick {
+		return after.Add(quickInterval), nil
+	}
+	l, at, err := scheduleClock(a)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if a.Cadence == CadenceOnce {
+		n, err := onceAt(a.Date, at, l)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if !n.After(after) {
+			return time.Time{}, errOnceDue
+		}
+		return n.UTC(), nil
 	}
 	local := after.In(l)
-	for i := range 8 {
+	for i := range scheduleSearchDays {
 		d := local.AddDate(0, 0, i)
-		if a.Cadence == "weekdays" && (d.Weekday() == time.Saturday || d.Weekday() == time.Sunday) {
-			continue
-		}
-		if a.Cadence == "weekly" && d.Weekday() != time.Monday {
-			continue
+		switch wd := d.Weekday(); a.Cadence {
+		case CadenceWeekdays:
+			if wd == time.Saturday || wd == time.Sunday {
+				continue
+			}
+		case CadenceWeekly:
+			if wd != weeklyDay {
+				continue
+			}
+		case CadenceCustom:
+			if !slices.Contains(a.Days, wd) {
+				continue
+			}
 		}
 		n := time.Date(d.Year(), d.Month(), d.Day(), at.Hour(), at.Minute(), 0, 0, l)
 		if n.Hour() == at.Hour() && n.Minute() == at.Minute() && n.After(after) {
@@ -101,6 +212,24 @@ func nextTime(a Schedule, after time.Time) (time.Time, error) {
 		}
 	}
 	return time.Time{}, errors.New("no matching date")
+}
+
+// previewRuns chains nextTime from now: previewRunCount runs, or a one-off's single run.
+func previewRuns(a Schedule, now time.Time) ([]time.Time, error) {
+	count := previewRunCount
+	if a.Cadence == CadenceOnce {
+		count = 1
+	}
+	runs := make([]time.Time, 0, count)
+	for after := now; len(runs) < count; {
+		n, err := nextTime(a, after)
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, n)
+		after = n
+	}
+	return runs, nil
 }
 func (s *Service) runSchedule(ctx context.Context, owner, id string, manual bool) error {
 	s.mu.Lock()
@@ -120,7 +249,7 @@ func (s *Service) runSchedule(ctx context.Context, owner, id string, manual bool
 			return errNotFound
 		}
 		now := time.Now().UTC()
-		if !manual && (a.Paused || a.Next.After(now)) {
+		if !manual && (a.Paused || !a.Completed.IsZero() || a.Next.After(now)) {
 			return nil
 		}
 		if validation != nil {
@@ -144,6 +273,11 @@ func (s *Service) runSchedule(ctx context.Context, owner, id string, manual bool
 				a.Last = j.ID
 				a.Status = "Queued"
 			}
+		}
+		if !manual && a.Cadence == CadenceOnce {
+			// Whatever happened, a one-off schedule never runs again.
+			a.Completed = now
+			return nil
 		}
 		if !manual {
 			n, err := nextTime(*a, now)

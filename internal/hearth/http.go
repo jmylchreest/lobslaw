@@ -27,6 +27,12 @@ type Snapshot struct {
 	Hosts        []string          `json:"hosts,omitempty"`
 }
 
+// SchedulePreview is the schedule as it would be saved and its next previewRunCount runs.
+type SchedulePreview struct {
+	Schedule
+	Runs []time.Time `json:"runs"`
+}
+
 func (s *Service) snapshot(owner string) Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -200,6 +206,9 @@ func (s *Service) updateRecord(w http.ResponseWriter, r *http.Request, owner, ki
 					case "pause":
 						a.Paused = true
 					case "resume":
+						if !a.Completed.IsZero() {
+							return errors.New("this one-off schedule has already run")
+						}
 						n, e := nextTime(*a, time.Now())
 						if e != nil {
 							return e
@@ -278,16 +287,27 @@ func (s *Service) postCollection(w http.ResponseWriter, r *http.Request, owner, 
 	case "schedules", "preview-schedule":
 		var in struct {
 			JobInput
-			Cadence, Time, Timezone string
+			Cadence        Cadence
+			Time, Timezone string
+			Date           string
+			Days           []time.Weekday
 		}
 		if err = decode(w, r, &in); err == nil {
 			err = s.validateJob(ctx, owner, in.JobInput)
-			if in.Cadence == "quick" && !s.opts.Sample {
+			if in.Cadence == CadenceQuick && !s.opts.Sample {
 				err = errors.New("quick runs are only available in the test workspace")
 			}
 			if err == nil {
-				a := Schedule{ID: newID(), JobInput: in.JobInput, Cadence: in.Cadence, Time: in.Time, Timezone: in.Timezone}
-				a.Next, err = nextTime(a, time.Now())
+				now := time.Now()
+				a := Schedule{ID: newID(), JobInput: in.JobInput, Cadence: in.Cadence, Time: in.Time, Timezone: in.Timezone, Date: in.Date, Days: in.Days}
+				if err = normaliseSchedule(&a, now); err == nil {
+					a.Next, err = nextTime(a, now)
+				}
+				if err == nil && path == "preview-schedule" {
+					runs, e := previewRuns(a, now)
+					result(w, SchedulePreview{Schedule: a, Runs: runs}, e)
+					return
+				}
 				if err == nil && path == "schedules" {
 					err = s.edit(owner, func(w *workspace) error {
 						if len(w.Schedules) >= 20 {
