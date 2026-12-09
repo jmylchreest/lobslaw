@@ -34,7 +34,7 @@ ARG WEB_VARIANT=with-web
 # a `go build` that has not been preceded by the Vite build produces a
 # binary whose console answers ErrNotBuilt. Every published image and
 # release binary was in that state.
-FROM node:22-slim AS web
+FROM node:26-slim AS web
 
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./

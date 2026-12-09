@@ -16,7 +16,7 @@ Give a job to your chief of staff, follow the handoffs to specialists, and read 
 
 ## Try the workshop
 
-From a checkout, with [Go 1.27+](go.mod) and Node.js 22 or newer:
+From a checkout, with [Go 1.27+](go.mod) and Node.js 26 or newer:
 
 ```sh
 npm --prefix web ci
