@@ -178,7 +178,7 @@ func NewSignalHandler(cfg SignalConfig, runner turn.Runner) (*SignalHandler, err
 	}
 	var leaser SessionLeaser
 	if cfg.Leaser != nil {
-		h.leases = &retryLeaser{inner: cfg.Leaser, h: h, refused: make(map[string]bool)}
+		h.leases = &retryLeaser{inner: cfg.Leaser, h: h, deadlines: make(map[string]time.Time), refused: make(map[string]bool)}
 		leaser = h.leases
 	}
 	h.gate = NewTurnGate(cfg.QueueMode, cfg.QueueDebounce, logger).
@@ -197,6 +197,8 @@ type signalMessage struct {
 	timestamp int64
 	text      string
 	claims    *types.Claims
+	// received is when signal-cli delivered it.
+	received time.Time
 }
 
 // Serve receives from c until signal-cli's output ends or ctx does. It
@@ -288,7 +290,7 @@ func (h *SignalHandler) accept(ctx context.Context, env signalcli.Envelope) (sig
 	}
 	claims := &types.Claims{UserID: h.principalFor(ctx, env.SourceUUID), Scope: scope}
 	claims.Roles = h.rolesFor(claims.UserID)
-	return signalMessage{sender: env.SourceUUID, timestamp: env.Timestamp, text: dm.Message, claims: claims}, true
+	return signalMessage{sender: env.SourceUUID, timestamp: env.Timestamp, text: dm.Message, claims: claims, received: time.Now()}, true
 }
 
 func (h *SignalHandler) resolveScope(aci string) (string, bool) {
@@ -409,7 +411,7 @@ func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
 		return
 	}
 
-	lease, disposition, held := h.admit(ctx, cacheKey(session), turnID, msg.text)
+	lease, disposition, held := h.admit(ctx, cacheKey(session), turnID, msg.text, msg.received)
 	if held {
 		// Not marked read and not kept as seen: nothing has acted on it.
 		h.log.Warn("signal: conversation still held by another node; asking the sender to resend", "turn_id", turnID)
@@ -499,9 +501,17 @@ func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
 // admit takes the conversation for a turn through the gate. held is
 // true if the conversation's lease was refused throughout: the gate
 // reports that as Dropped too, and only the leaser knows which it was.
-func (h *SignalHandler) admit(ctx context.Context, key, turnID, text string) (lease *Lease, d Disposition, held bool) {
+// The wait for the lease counts from arrived, so a message queued behind
+// another that is waiting gets no longer to wait than that one.
+func (h *SignalHandler) admit(ctx context.Context, key, turnID, text string, arrived time.Time) (lease *Lease, d Disposition, held bool) {
+	if h.leases == nil {
+		lease, d = h.gate.acquire(ctx, key, turnID, text, false)
+		return lease, d, false
+	}
+	h.leases.start(turnID, arrived.Add(h.leaseWait))
 	lease, d = h.gate.acquire(ctx, key, turnID, text, false)
-	if d == Dropped && h.leases != nil && h.leases.took(turnID) {
+	refused := h.leases.settle(turnID)
+	if d == Dropped && refused {
 		return nil, Dropped, true
 	}
 	return lease, d, false
@@ -511,22 +521,50 @@ func (h *SignalHandler) admit(ctx context.Context, key, turnID, text string) (le
 // through an ownership handoff. The gate takes the lease while it holds
 // the message's place in the local queue, so waiting here, rather than
 // after the gate gives up, keeps later messages behind this one, as a
-// continuation's retry in TurnGate.mint does. It records the turns it
-// gave up on, for admit.
+// continuation's retry in TurnGate.mint does. Each message waits until
+// its own deadline, set from when it arrived, and is asked for the lease
+// at least once. It records the turns it gave up on, for admit.
 type retryLeaser struct {
 	inner SessionLeaser
-	// h paces and bounds the wait, with leaseRetry and leaseWait.
+	// h paces the wait, with leaseRetry.
 	h *SignalHandler
 
-	mu      sync.Mutex
-	refused map[string]bool
+	mu        sync.Mutex
+	deadlines map[string]time.Time
+	refused   map[string]bool
+}
+
+// start sets turnID's deadline, before the gate asks for its lease.
+func (l *retryLeaser) start(turnID string, deadline time.Time) {
+	l.mu.Lock()
+	l.deadlines[turnID] = deadline
+	l.mu.Unlock()
+}
+
+// settle reports whether turnID's lease was refused, and forgets it.
+func (l *retryLeaser) settle(turnID string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	refused := l.refused[turnID]
+	delete(l.refused, turnID)
+	delete(l.deadlines, turnID)
+	return refused
+}
+
+func (l *retryLeaser) deadline(turnID string) time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if d, ok := l.deadlines[turnID]; ok {
+		return d
+	}
+	return time.Now().Add(l.h.leaseWait)
 }
 
 func (l *retryLeaser) AcquireLease(ctx context.Context, key, turnID string) (LeaseHandle, error) {
-	deadline := time.Now().Add(l.h.leaseWait)
+	deadline := l.deadline(turnID)
 	handle, err := l.inner.AcquireLease(ctx, key, turnID)
 	for errors.Is(err, ErrLeaseUnavailable) && time.Now().Before(deadline) && ctx.Err() == nil {
-		timer := time.NewTimer(l.h.leaseRetry)
+		timer := time.NewTimer(min(l.h.leaseRetry, time.Until(deadline)))
 		select {
 		case <-timer.C:
 		case <-ctx.Done():
@@ -543,15 +581,6 @@ func (l *retryLeaser) AcquireLease(ctx context.Context, key, turnID string) (Lea
 		l.mu.Unlock()
 	}
 	return handle, err
-}
-
-// took reports, once, whether turnID's lease was refused.
-func (l *retryLeaser) took(turnID string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	refused := l.refused[turnID]
-	delete(l.refused, turnID)
-	return refused
 }
 
 // reply sends text to recipient through the running signal-cli. Errors

@@ -35,6 +35,7 @@ const (
 type signalCall struct {
 	Method string
 	Params map[string]any
+	At     time.Time
 }
 
 // signalFake is a signal-cli on in-process pipes.
@@ -74,7 +75,7 @@ func (f *signalFake) serve() {
 			continue
 		}
 		f.mu.Lock()
-		f.calls = append(f.calls, signalCall{req.Method, req.Params})
+		f.calls = append(f.calls, signalCall{req.Method, req.Params, time.Now()})
 		f.mu.Unlock()
 		result := `{}`
 		switch req.Method {
@@ -624,5 +625,35 @@ func TestSignalLeaseRetryKeepsArrivalOrder(t *testing.T) {
 	signalEventually(t, func() bool { return len(f.receipts()) == 2 })
 	if got := f.receipts(); !slices.Equal(got, []int64{1765200000000, 1765200000001}) {
 		t.Fatalf("receipts %v, want arrival order", got)
+	}
+}
+
+// Each message's wait for a conversation another node holds counts from
+// when it arrived, not from when the messages ahead of it gave up, so
+// every queued message is told to resend within one wait of arriving.
+func TestSignalLeaseWaitCountsFromEachMessagesArrival(t *testing.T) {
+	t.Parallel()
+	const wait = 200 * time.Millisecond
+	runner := &scriptedRunner{}
+	h := newTestSignalHandler(t, SignalConfig{
+		UserScopes: map[string]string{signalTestACI: "owner"},
+		Leaser:     &refusingThenLeaser{refusals: -1},
+	}, runner)
+	h.leaseRetry, h.leaseWait = 5*time.Millisecond, wait
+	f := serveSignal(t, h)
+
+	var arrived []time.Time
+	for i := range 3 {
+		arrived = append(arrived, time.Now())
+		f.deliver(signalText(signalTestACI, 1765200000000+int64(i), "message "+strconv.Itoa(i)))
+	}
+	signalEventually(t, func() bool { return len(f.callsTo("send")) == 3 })
+	for i, c := range f.callsTo("send") {
+		if late := c.At.Sub(arrived[i]); late > wait+wait/2 {
+			t.Errorf("message %d told to resend %s after it arrived; the wait is %s", i, late, wait)
+		}
+	}
+	if n := len(runner.runs()); n != 0 || len(f.receipts()) != 0 {
+		t.Fatalf("%d turns and receipts %v while the conversation was held elsewhere", n, f.receipts())
 	}
 }
