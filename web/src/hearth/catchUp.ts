@@ -37,6 +37,26 @@ export async function loadCatchUp(signal: AbortSignal): Promise<BriefingData> {
   };
 }
 
+function newest<T extends { revision?: string | number }>(rows: readonly T[], key: (row: T) => string) {
+  const latest = new Map<string, T>();
+  for (const row of rows) {
+    const prior = latest.get(key(row));
+    if (!prior || BigInt(row.revision ?? 0) >= BigInt(prior.revision ?? 0)) latest.set(key(row), row);
+  }
+  return [...latest.values()];
+}
+
+/** The workshop as the page last polled it, completed by the last full catch-up: a record keeps its newest revision from either. */
+export function mergeBriefing(live: BriefingData, fetched?: BriefingData): BriefingData {
+  if (!fetched) return live;
+  return {
+    ...live,
+    approvals: newest([...fetched.approvals, ...live.approvals], row => row.id),
+    activity: newest([...fetched.activity, ...live.activity], item => `${item.recipient}:${item.id}`),
+    issues: fetched.issues,
+  };
+}
+
 async function loadApprovals(signal: AbortSignal) {
   const records: TaskApproval[] = [];
   const seen = new Set<string>();

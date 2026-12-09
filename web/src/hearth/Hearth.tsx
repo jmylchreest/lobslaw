@@ -4,7 +4,7 @@ import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "..
 import { Markdown } from "../components/Markdown";
 import { useChatSessions } from "../components/ChatSessions";
 import { MascotPortrait } from "../components/Mascot";
-import { BotRoom } from "../routes/BotRoom";
+import { BotRoom, messageClock } from "../routes/BotRoom";
 import { NewBot } from "../routes/NewBot";
 import { TaskApprovals } from "../routes/TaskApprovals";
 import { LearnedReviews } from "../routes/LearnedReviews";
@@ -13,18 +13,18 @@ import { GiveJob, Schedules, Settings, MonitorForm } from "./forms";
 import { date, hearthApi, inQuietHours, labels, reportChatPath, type Artifact, type Delivery, type Snapshot } from "./model";
 import { Icon, type IconName } from "./Icon";
 import { ReportReading, readReportSections } from "./ReportReading";
-import { CatchUpCard } from "./CatchUpCard";
 import { HobPortrait, PortraitSlots, workshopPortraits } from "./HobPortrait";
 import { ScheduleReceiptCard, useScheduleReceipts } from "./ScheduleReceiptCard";
 import type { ConversationPresentation } from "../routes/BotRoom";
-import { DailyBrief, useDailyBriefVisibility } from "./DailyBrief";
+import { CatchUpButton, TodayPanel, TodaySheet, useTodayColumn, useTodayPanelVisibility } from "./TodayPanel";
 import { TeachOnce } from "./TeachOnce";
 import { botName, deliveryUpdate, groupDeliveries, hobRole, hobStatus, inboxSummary, isActiveJob, type InboxSummary } from "./presentation";
 import { AnswerLink } from "./AnswerLink";
 import { usePhoneLayout, WorkspaceHeader } from "./WorkspaceHeader";
-import { AccountMenu, HomeWordmark, WorkspaceIdentity } from "./WorkspaceIdentity";
+import { AccountMenu, HomeWordmark, personName, WorkspaceIdentity } from "./WorkspaceIdentity";
 import { useHearthTheme } from "./hearthTheme";
 import "./workshop.css";
+import "./styles/today.css";
 
 interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void }
 const Context = createContext<Desk | null>(null);
@@ -145,7 +145,7 @@ export function Hearth() {
   }
 
   const team = groups.find(g => g.id === group) || groups.find(g => g.is_default) || groups[0];
-  const [showDailyBrief, setShowDailyBrief] = useDailyBriefVisibility(user, team?.id);
+  const [showDailyBrief, setShowDailyBrief] = useTodayPanelVisibility(user, team?.id);
   const bots = roster.filter(b => !team || b.group_id === team.id);
   const coordinator = bots.find(b => b.is_coordinator && b.enabled) || bots.find(b => b.enabled);
   const summary = inboxSummary(state, team?.id, bots, approvals, sessions);
@@ -314,14 +314,21 @@ function LegacyAssignment(){
 }
 
 function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<void>}){
-  const {botId}=useParams();const {state,bots,coordinator,team,user,inbox,taskRecords,debug,showDailyBrief,setShowDailyBrief,approvals}=useDesk();
+  const {botId}=useParams();const {state,bots,coordinator,team,user,inbox,taskRecords,work,debug,showDailyBrief}=useDesk();
   const {sessions}=useChatSessions();
   const [params,setParams]=useSearchParams();
   const id=botId||coordinator?.id;
   const bot=bots.find(b=>b.id===id);
   const {receipts,stale,reload}=useScheduleReceipts(bot?.id,user,!!(id&&sessions[id]?.busy));
+  const wide=useTodayColumn();
+  const [sheet,setSheet]=useState(false);
+  const [refresh,setRefresh]=useState(0);
+  const todayButton=useRef<HTMLButtonElement>(null);
+  const main=!!bot&&bot.id===coordinator?.id;
+  const column=main&&ready&&showDailyBrief&&wide;
+  // The sheet only stands in for the column, so it goes when the column fits.
+  useEffect(()=>{if(column)setSheet(false)},[column]);
   if(!bot)return <div className="hb-page"><h1>{ready?botId?"Conversation unavailable":"Meet your first hob":"Opening the conversation…"}</h1>{ready&&<Link className="hb-btn primary" to={botId?"/":"/bots/new"}>{botId?"Back to main chat":"Add a hob"}</Link>}</div>;
-  const main=bot.id===coordinator?.id;
   const attached=state.artifacts?.find(a=>a.id===params.get("report")&&a.bot===bot.id&&(!team||a.team===team.id));
   const attachedVersion=attached?.versions.find(v=>v.number===Number(params.get("version")));
   const detach=()=>setParams(current=>{const next=new URLSearchParams(current);next.delete("report");next.delete("version");return next},{replace:true});
@@ -332,7 +339,7 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
   const publications:ConversationPresentation["publications"]=(state.deliveries||[]).filter(d=>(!team||d.team===team.id)&&(d.bot===id||main&&!!d.turn)).filter(d=>!!d.turn||!!d.artifact&&!d.archived).map(d=>{
     const artifact=state.artifacts?.find(a=>a.id===d.artifact),version=artifact?.versions.find(v=>v.number===d.version);
     const text=d.text||version?.text;
-    return {id:d.id,at:Date.parse(d.date),node:<div className="msg hb-posted-message"><Portrait bot={d.bot} size={32}/><div className="grow"><div className="from">{botName(bots,d.bot)}</div>{d.kind!=="reminder"&&<strong>{d.title}</strong>}{text&&(version?<ReportReading text={text} demo={state.demo}/>:<Markdown>{text}</Markdown>)}{artifact&&version&&<Files artifact={artifact} version={version.number}/>}</div></div>};
+    return {id:d.id,at:Date.parse(d.date),node:<div className="msg hb-posted-message"><Portrait bot={d.bot} size={32}/><div className="grow"><div className="from">{botName(bots,d.bot)}<time dateTime={d.date}>{messageClock(Date.parse(d.date))}</time></div>{d.kind!=="reminder"&&<strong>{d.title}</strong>}{text&&(version?<ReportReading text={text} demo={state.demo}/>:<Markdown>{text}</Markdown>)}{artifact&&version&&<Files artifact={artifact} version={version.number}/>}</div></div>};
   });
   for(const receipt of receipts){
     publications.push({id:`schedule-${receipt.id}`,turn:receipt.turn_id,at:Date.parse(receipt.created_at),
@@ -344,18 +351,27 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
     return artifact?.versions.some(v=>v.number===d.version)?[{id:d.id,turn:d.turn,title:artifact.title,to:`/artifacts/${encodeURIComponent(artifact.id)}?version=${d.version}`}]:[];
   });
   const prompts=bots.flatMap(({id})=>sessions[id]?.ask ? [{...sessions[id].ask,bot:id}] : []);
-  return <div className="hb-conversation"><BotRoom key={JSON.stringify([user,team?.id,bot.id])} conversationId={bot.id} onChanged={()=>void onChanged()} presentation={{main,role:hobRole(bot),demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report,
-    briefing: main ? (refresh,onClose,onRefresh)=><CatchUpCard refresh={refresh} onClose={onClose} onRefresh={onRefresh} bots={bots} team={team?.id} name={bot.display_name||bot.id} portrait={<Portrait bot={bot.id} size={42}/>} prompts={prompts}/> : undefined,
-    dailyBrief: main && ready && showDailyBrief ? restoreFocus => <DailyBrief bots={bots} state={state} user={user} team={team?.id} inbox={inbox} approvals={approvals} prompts={prompts} onDismiss={()=>{setShowDailyBrief(false);restoreFocus()}}/> : undefined,
+  const catchUp=()=>setRefresh(value=>value+1);
+  const today=(headingId?:string,onRefresh?:()=>void)=><TodayPanel key={JSON.stringify([user,team?.id])} state={state} bots={bots} team={team?.id} approvals={taskRecords} activity={work} prompts={prompts}
+    lead={bot.id} refresh={refresh} onRefresh={onRefresh} headingId={headingId}/>;
+  // The Today panel carries the decisions while it shows, so the header pill steps aside.
+  const decisions=!column&&inbox.needsYou>0?<Link className="hb-decision-pill" to="/inbox?filter=needs">{inbox.needsYou} {inbox.needsYou===1?"decision":"decisions"} waiting</Link>:undefined;
+  const closeSheet=()=>{setSheet(false);todayButton.current?.focus()};
+  return <div className={`hb-conversation${column?" with-today":""}`}><BotRoom key={JSON.stringify([user,team?.id,bot.id])} conversationId={bot.id} onChanged={()=>void onChanged()} presentation={{main,role:hobRole(bot),demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report,
     taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports},
-    headerStatus:inbox.needsYou>0?<Link className="hb-decision-pill" to="/inbox?filter=needs">{inbox.needsYou} {inbox.needsYou===1?"decision":"decisions"} waiting</Link>:undefined,
-  }}/></div>;
+    suggestions:main&&state.chatExample?[{label:"Try an example",text:state.chatExample}]:undefined,you:personName(user),
+    headerActions:<>{decisions}{main&&(column?<CatchUpButton onClick={catchUp}/>
+      :<button ref={todayButton} type="button" className="hb-btn hb-head-btn" aria-haspopup="dialog" aria-expanded={sheet} onClick={()=>setSheet(true)}>Today</button>)}</>,
+  }}/>
+  {column&&today()}
+  {sheet&&!column&&<TodaySheet onClose={closeSheet}>{headingId=>today(headingId,catchUp)}</TodaySheet>}
+  </div>;
 }
 
 export function Files({artifact,version,shared=false}:{artifact:Artifact;version:number;shared?:boolean}){
   const files=artifact.versions.find(v=>v.number===version)?.files||[];
   if(!files.length)return null;
-  return <section className="hb-files"><h3>Attached files</h3>{files.map(f=><a key={f.format} href={`/v1/hearth/${shared?"shared":"artifacts"}/${encodeURIComponent(artifact.id)}/${version}/${encodeURIComponent(f.format)}`} download={f.name}><Icon name="files"/><span><b>{f.name}</b><small>{f.format.toUpperCase()} · {Math.max(1,Math.ceil(f.size/1024))} KB</small></span><strong>Download <Icon name="download" size={15}/></strong></a>)}</section>;
+  return <section className="hb-files"><h3>Attached files</h3>{files.map(f=><a key={f.format} href={`/v1/hearth/${shared?"shared":"artifacts"}/${encodeURIComponent(artifact.id)}/${version}/${encodeURIComponent(f.format)}`} download={f.name}><span className="hb-file-tag">{f.format.toUpperCase()}</span><span><b>{f.name}</b><small>{Math.max(1,Math.ceil(f.size/1024))} KB</small></span><strong>Download <Icon name="download" size={15}/></strong></a>)}</section>;
 }
 function Inbox(){
   const {state,bots,inbox,mutate,setMessage}=useDesk();const {deliveryId}=useParams();const [query,setQuery]=useSearchParams();const navigate=useNavigate();

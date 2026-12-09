@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { InboxItem, TaskApproval } from "../api";
-import { jobStepResult, liveJobsForRoom, liveJobStatus, truncatedJobResult } from "./liveJobs";
+import { formatElapsed, jobElapsed, jobProgress, jobStepResult, liveJobsForRoom, liveJobStatus, liveStepLabels, truncatedJobResult, type LiveJobStep } from "./liveJobs";
 
 const work = (id: string, fields: Partial<InboxItem> = {}): InboxItem => ({
   id, recipient: "fern", sender: "bot:bracken", kind: "task", status: "pending", subject: id, priority: 0, attempts: 0, origin_turn_id: "turn-1", ...fields,
@@ -49,4 +49,25 @@ it("never prefers a shortened activity result to full task or inbox evidence", (
   expect(jobStepResult(step)).toBe("full task result");
   expect(jobStepResult(step, work(item.id, { result: "full inbox result" }))).toBe("full inbox result");
   expect(jobStepResult({ ...step, approval: undefined })).toBeUndefined();
+});
+
+const step = (status: LiveJobStep["status"], created: string, completed?: string): LiveJobStep =>
+  ({ item: work(`${status}-${created}`, { created_at: created, completed_at: completed }), status });
+
+it("counts a job's steps for its progress bar, with the paused ones apart", () => {
+  const running = [step("done", "2026-12-09T08:00:00Z", "2026-12-09T08:00:30Z"), step("waiting", "2026-12-09T08:00:31Z"), step("queued", "2026-12-09T08:00:32Z")];
+  expect(jobProgress(running)).toEqual({ total: 3, done: 1, needs: 1, over: false, label: "Step 2 of 3" });
+  const finished = [step("done", "2026-12-09T08:00:00Z", "2026-12-09T08:00:20Z"), step("done", "2026-12-09T08:00:05Z", "2026-12-09T08:00:41Z")];
+  expect(jobProgress(finished)).toEqual({ total: 2, done: 2, needs: 0, over: true, label: "2 of 2 steps" });
+  expect(jobProgress([step("done", "2026-12-09T08:00:00Z"), step("failed", "2026-12-09T08:00:01Z")]).label).toBe("1 of 2 steps");
+  expect(liveStepLabels.waiting).toBe("Needs you");
+});
+
+it("times a job to now while it runs and to its last completion once it ends", () => {
+  const now = Date.parse("2026-12-09T08:01:12Z");
+  expect(jobElapsed([step("done", "2026-12-09T08:00:00Z", "2026-12-09T08:00:30Z"), step("working", "2026-12-09T08:00:31Z")], now)).toBe(72_000);
+  expect(jobElapsed([step("done", "2026-12-09T08:00:00Z", "2026-12-09T08:00:20Z"), step("done", "2026-12-09T08:00:05Z", "2026-12-09T08:00:41Z")], now)).toBe(41_000);
+  expect(jobElapsed([step("done", "2026-12-09T08:00:00Z")], now)).toBeUndefined();
+  expect(jobElapsed([step("queued", "")], now)).toBeUndefined();
+  expect([41_000, 59_999, 72_000, 3_723_000].map(formatElapsed)).toEqual(["41s", "59s", "1m 12s", "1h 2m"]);
 });

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 
 const css = readFileSync(new URL("./workshop.css", import.meta.url), "utf8");
 const sharedCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+const todayCss = readFileSync(new URL("./styles/today.css", import.meta.url), "utf8");
 
 function scopeTokens(stylesheet, selector) {
   const scope = stylesheet.split(`${selector} {`)[1]?.split("\n}")[0] ?? "";
@@ -113,6 +114,18 @@ describe("Hob contrast", () => {
         expect(contrast(declaration(".hb-btn.primary", "color"),
           declaration(".hb-btn.primary:hover:not(:disabled)", "background"), values)).toBeGreaterThanOrEqual(4.5);
       });
+      it("checks the chat's status chips, avatar initial and time chip", () => {
+        for (const selector of [".hb-live-job-status", ".hb-live-job-status.working", ".hb-live-job-status.done",
+          ".hb-live-job-status:is(.waiting, .uncertain)", ".hb-live-job-status.failed", ".hb-you", ".hb-today-time"]) {
+          expect(contrast(declaration(selector, "color", todayCss), declaration(selector, "background", todayCss), values), selector).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const selector of [".hb-file-tag", ".hb-command", ".hb-today-connect"]) {
+          expect(contrast(declaration(selector, "color", todayCss), hb("card"), values), selector).toBeGreaterThanOrEqual(4.5);
+        }
+        // The running step's stripes show the card between them, so the ring colour must hold 3:1 on the card.
+        expect(declaration(".hb-live-job-segments i[data-status=working]", "background", todayCss)).toMatch(/^repeating-linear-gradient\(90deg, var\(--hb-moss-ring\) 0 6px, transparent 6px 9px\)$/);
+        expect(contrast(hb("moss-ring"), hb("card"), values), "running stripe on the card").toBeGreaterThanOrEqual(3);
+      });
       it("keeps focus rings, control boundaries, status rings and progress above 3:1", () => {
         for (const surface of surfaces) {
           expect(contrast(hb("control"), surface, values), `control on ${surface}`).toBeGreaterThanOrEqual(3);
@@ -154,5 +167,6 @@ describe("Hob contrast", () => {
     expect(declaration(".hb-eyebrow", "text-transform")).toBe("uppercase");
     expect(parseFloat(declaration(".hb-eyebrow", "letter-spacing"))).toBeGreaterThan(0);
     expect(css).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
+    expect(todayCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
   });
 });

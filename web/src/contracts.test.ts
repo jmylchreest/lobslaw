@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import fixtureJSON from "./hearth/contracts.fixture.json?raw";
+import type { AgendaReason, DailyAgenda, DailyEvent } from "./hearth/model";
 import { fromBinary, fromJsonString, fromJson, toBinary, toJson } from "@bufbuild/protobuf";
 import { ConsoleBotPatchSchema, ConsoleBotSchema, TaskApprovalRecordSchema } from "./gen/lobslaw/v1/lobslaw_pb";
 
@@ -31,5 +33,30 @@ describe("generated console contracts", () => {
   const task = fromJson(TaskApprovalRecordSchema, { state: "TASK_APPROVAL_STATE_WAITING", revision: "12" });
   expect(toJson(TaskApprovalRecordSchema, task).state).toBe("TASK_APPROVAL_STATE_WAITING");
   expect(() => fromJson(TaskApprovalRecordSchema, { state: "WAITING" })).toThrow();
+ });
+});
+
+// The dailyAgenda section is real server output, rebuilt and compared by internal/google/calendar/contracts_test.go.
+describe("daily agenda contract", () => {
+ const reasons = { not_configured: true, no_calendars: true, partial: true } satisfies Record<AgendaReason, true>;
+ const fields = new Set<string>(["events", "complete", "warning", "reason", "timezone"] satisfies (keyof DailyAgenda)[]);
+ const eventFields = new Set<string>(["title", "start", "allDay", "calendar", "link"] satisfies (keyof DailyEvent)[]);
+ const agendas = (JSON.parse(fixtureJSON) as { dailyAgenda: Record<string, Record<string, unknown>> }).dailyAgenda;
+
+ it.each(Object.entries(agendas))("reads %s as a DailyAgenda", (_, agenda) => {
+  expect(Object.keys(agenda).filter(key => !fields.has(key))).toEqual([]);
+  expect(Array.isArray(agenda.events)).toBe(true);
+  expect(typeof agenda.complete).toBe("boolean");
+  expect(typeof agenda.timezone).toBe("string");
+  if (agenda.warning !== undefined) expect(typeof agenda.warning).toBe("string");
+  if (agenda.reason !== undefined) expect(Object.keys(reasons)).toContain(agenda.reason);
+  for (const event of agenda.events as Record<string, unknown>[]) {
+   expect(Object.keys(event).filter(key => !eventFields.has(key))).toEqual([]);
+   expect([typeof event.title, typeof event.start, typeof event.allDay, typeof event.calendar]).toEqual(["string", "string", "boolean", "string"]);
+  }
+ });
+
+ it("has an example for every reason", () => {
+  expect(Object.values(agendas).map(agenda => agenda.reason).sort()).toEqual(Object.keys(reasons).sort());
  });
 });

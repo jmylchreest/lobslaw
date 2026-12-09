@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { deliveryUpdate, groupDeliveries } from "./presentation";
-import { recentInbox } from "./DailyBrief";
+import { recentDeliveries } from "./TodayPanel";
 import type { Delivery, Snapshot } from "./model";
 
 const delivery = (id: string, date: string, changes: Partial<Delivery> = {}): Delivery => ({
@@ -45,7 +45,7 @@ it("uses the same groups in the brief, with older versions retained and archived
     delivery("future", "2026-12-07T11:00:00Z", { title: "Tomorrow" }),
     delivery("past", "2026-12-04T11:00:00Z", { title: "Last week" }),
   ] } as unknown as Snapshot;
-  expect(recentInbox(state, "ours", now).deliveries)
+  expect(recentDeliveries(state, "ours", now))
     .toEqual([{ latest, versions: [latest, older], label: "Workshop brief · 2 versions" }]);
 });
 

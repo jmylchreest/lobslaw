@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toolDisplayName } from "../toolNames";
 import { api, type Bot, type InboxItem, type ReportReference, type TaskApproval, type TranscriptMessage } from "../api";
 import { InboxSummaryNotice } from "../components/InboxSummaryNotice";
@@ -54,12 +54,25 @@ export interface ConversationPresentation {
   demo?: boolean;
   debug?: boolean;
   report?: { reference: ReportReference; label: ReactNode };
-  briefing?: (refresh: number, close: () => void, reload: () => void) => ReactNode;
-  dailyBrief?: (restoreFocus: () => void) => ReactNode;
   taskRecords?: TaskApproval[];
   liveJobs?: { bots: string[]; reports: LiveJobReport[] };
   /** Shown first among the header actions, for example the decisions waiting on the reader. */
-  headerStatus?: ReactNode;
+  headerActions?: ReactNode;
+  /** Chips above the composer that put their text in the box; the send stays with the reader. */
+  suggestions?: { label: string; text: string }[];
+  /** The reader's display name, shown beside what they said. */
+  you?: string;
+}
+
+// Shortcuts under the composer, each opening a page that already exists; chat itself parses no commands.
+const composerCommands = [{ label: "/schedule", name: "New schedule", to: "/schedules/new" }];
+export const messageClock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+function dayLabel(at: number) {
+  const day = new Date(at), today = new Date();
+  if (day.toDateString() === today.toDateString()) return "Today";
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  return day.toDateString() === yesterday.toDateString() ? "Yesterday" : day.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
 }
 
 export function BotRoom({ onChanged, conversationId, presentation }: { onChanged: () => void; conversationId?: string; presentation?: ConversationPresentation }) {
@@ -88,6 +101,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // the manager's question — you should get to word it.
   const [params] = useSearchParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const firstTask = location.state?.firstTask;
   const selectedWork = params.get("work");
   useEffect(() => {
@@ -100,11 +114,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   }, [botId, firstTask, location.key]);
   const [settings, setSettings] = useState(false);
   const [visitedSettings, setVisitedSettings] = useState(false);
-  const [briefingOpen, setBriefingOpen] = useState(false);
-  const [briefingRefresh, setBriefingRefresh] = useState(0);
-  const briefingId = useId();
-  const briefingButton = useRef<HTMLButtonElement>(null);
-  const briefingPanel = useRef<HTMLDivElement>(null);
+  const room = useRef<HTMLDivElement>(null);
   const notify = useFeedback();
   const arrivals = useNewItems(work, botId);
   const threadPane = useRef<HTMLDivElement>(null);
@@ -172,12 +182,12 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   }, [settings, showsReplies]);
   const pin = useEffectEvent(() => {
     const pane = threadPane.current;
-    if (!pane || settings || briefingOpen && !ask || !follow.current && !ask || selectedWork && focusedWork.current !== selectedWork) return;
+    if (!pane || settings || !follow.current && !ask || selectedWork && focusedWork.current !== selectedWork) return;
     // Instant, because smooth scrolls lag behind text that is still streaming in.
     pane.scrollTo({ top: pane.scrollHeight, behavior: "instant" });
   });
   // Re-pin whenever the thread's content changes.
-  useLayoutEffect(() => pin(), [said, work, feed, working, partial, ask, settings, selectedWork, briefingOpen]);
+  useLayoutEffect(() => pin(), [said, work, feed, working, partial, ask, settings, selectedWork]);
   // The thread only mounts once the bot has loaded.
   const threadMounted = bot != null;
   useLayoutEffect(() => {
@@ -197,23 +207,16 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     if (!target) return;
     focusedWork.current = selectedWork;
     follow.current = false;
+    // A job's steps sit in its closed Job details; open it so the step can be shown.
+    const disclosure = target.closest("details");
+    if (disclosure) disclosure.open = true;
     target.scrollIntoView({ block: "center" });
+    // This scroll is ours, so landing near the bottom must not turn following back on before Job details grows.
+    if (threadPane.current) lastScrollTop.current = threadPane.current.scrollTop;
   }, [selectedWork, settings, work, feed]);
   useEffect(() => {
     if (settings) threadPane.current?.scrollTo({ top: 0, behavior: "auto" });
   }, [settings]);
-  useEffect(() => {
-    if (!briefingOpen || settings) return;
-    briefingPanel.current?.focus({ preventScroll: true });
-    briefingPanel.current?.scrollIntoView({ block: "start" });
-  }, [briefingOpen, settings]);
-
-  const refreshBriefing = () => setBriefingRefresh(value => value + 1);
-  const closeBriefing = () => {
-    setBriefingOpen(false);
-    briefingButton.current?.focus();
-  };
-
   const send = (ids: string[] = [], files: MessageFile[] = []) => void sendMessage(botId, draft.trim(), bot?.display_name || botId, ids, files, presentation?.report?.reference);
 
   if (error) return <div className="wrap"><Err error={error} /></div>;
@@ -232,6 +235,8 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   for (const message of said) {
     if (message.durableTurnId && !message.debugOnly) turnTimes.set(message.durableTurnId, Math.max(turnTimes.get(message.durableTurnId) ?? 0, message.at));
   }
+  // A suggestion already sent in this conversation isn't offered again.
+  const suggestions = (presentation?.suggestions ?? []).filter(({ text }) => !said.some(message => message.from === "me" && message.text.trim() === text.trim()));
   const live = presentation?.liveJobs;
   const taskRecords = presentation?.taskRecords ?? [];
   const tasks = new Map(taskRecords.map(task => [task.id, task]));
@@ -251,7 +256,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     ...(grouped?.jobs ?? []).map(job => {
       const request = requests.get(job.id);
       const title = request?.text.replace(/^\/task\b\s*/, "").replace(/\s+/g, " ").trim() || "Work from this conversation";
-      return { kind: "live-job" as const, job, title: title.length > 100 ? `${title.slice(0, 97)}…` : title, at: request ? request.at + 0.5 : job.at };
+      return { kind: "live-job" as const, job, title, at: request ? request.at + 0.5 : job.at };
     }),
     ...said.filter(e => !presentation || presentation.debug || !e.debugOnly),
     ...(presentation?.publications ?? []).map(item => ({ ...item, at: item.turn && turnTimes.has(item.turn) ? turnTimes.get(item.turn)! + 0.5 : item.at, kind: "posted" as const })),
@@ -260,36 +265,36 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       at: liveReply.at, animate: true, pending: true,
     }] : []),
   ].sort((a, b) => a.at - b.at);
+  // A day line goes before the first dated entry of each day; history read back without times has none.
+  let lastDay = "";
+  const dayStarts = new Set(thread.filter(e => {
+    if (e.at <= 1) return false;
+    const day = new Date(e.at).toDateString();
+    if (day === lastDay) return false;
+    lastDay = day;
+    return true;
+  }));
 
   return (
-    <div className={`chat${presentation ? " hb-room" : ""}`} style={presentation ? undefined : botVars(bot.id)}>
+    <div ref={room} className={`chat${presentation ? " hb-room" : ""}`} style={presentation ? undefined : botVars(bot.id)}>
       <header className="room-head">
-        {portrait?.(bot.id, 38, ask ? "waiting" : busy || (work ?? []).some(item => item.status === "claimed") ? "working" : undefined) ?? <Mascot id={bot.id} size={30} dim={!bot.enabled} working={busy || (work ?? []).some((item) => item.status === "claimed")} />}
+        {portrait?.(bot.id, 24, ask ? "waiting" : busy || (work ?? []).some(item => item.status === "claimed") ? "working" : undefined) ?? <Mascot id={bot.id} size={30} dim={!bot.enabled} working={busy || (work ?? []).some((item) => item.status === "claimed")} />}
         <div className="grow">
           <div className="room-nm">
             {presentation ? <h1>{name}</h1> : name}
-            {bot.is_coordinator && <span className="tag brand">{presentation ? presentation.role : "coordinator"}</span>}
+            {bot.is_coordinator && !presentation && <span className="tag brand">coordinator</span>}
             {!bot.enabled && <span className="tag warn">disabled</span>}
           </div>
-          {/* The coordinator's role already shows as its tag. */}
-          {(presentation?.demo || !(bot.is_coordinator && presentation?.role === bot.description)) && <div className="meta">{presentation?.demo ? "Scripted preview · no model connected" : bot.description || `bot:${bot.id}`}</div>}
+          {presentation ? <div className="meta">{[bot.is_coordinator ? presentation.role : bot.description, presentation.demo && "Scripted preview · no model connected"].filter(Boolean).join(" · ")}</div>
+            : <div className="meta">{bot.description || `bot:${bot.id}`}</div>}
         </div>
         <div className="room-actions">
-          {presentation?.headerStatus}
-          {presentation?.briefing && <button ref={briefingButton} type="button" className="btn ghost sm hb-catch-up-toggle" aria-expanded={briefingOpen && !settings} aria-controls={briefingOpen ? briefingId : undefined} onClick={() => {
-            follow.current = false;
-            setSettings(false);
-            setBriefingOpen(true);
-            refreshBriefing();
-            if (briefingOpen && !settings) briefingPanel.current?.scrollIntoView({ block: "start" });
-          }}>Catch me up</button>}
-          {sample && <button type="button" className="btn ghost sm" onClick={() => setDraft(sample)} disabled={busy || !!draft.trim()}>Try an example</button>}
-          {!presentation?.demo && <button className="btn ghost sm" aria-expanded={settings} aria-controls="bot-settings" onClick={() => { setSettings((v) => !v); setVisitedSettings(true); }}>
+          {presentation?.headerActions}
+          {!presentation?.demo && <button className={presentation ? "hb-btn hb-head-btn" : "btn ghost sm"} aria-expanded={settings} aria-controls="bot-settings" onClick={() => { setSettings((v) => !v); setVisitedSettings(true); }}>
             {settings ? "Close" : "Settings"}
           </button>}
         </div>
       </header>
-      {!settings && presentation?.dailyBrief?.(() => briefingButton.current?.focus())}
 
       {/* What a screen reader is told, and the only thing on this
           screen that is live.
@@ -305,6 +310,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       <div ref={showThread} className="thread" tabIndex={0} aria-label={settings ? "Bot settings" : "Conversation"} onScroll={event => {
         // Only the reader scrolls up; our own pinning and growing content never do.
         const el = event.currentTarget;
+        if (el.scrollTop === lastScrollTop.current) return;
         if (el.scrollHeight - el.clientHeight - el.scrollTop < bottomThreshold) follow.current = true;
         else if (el.scrollTop < lastScrollTop.current) follow.current = false;
         lastScrollTop.current = el.scrollTop;
@@ -324,24 +330,25 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           <Collapse open={!settings}>
             <div className="col gap-lg">
               {(!presentation || presentation.debug) && <BotHistory key={bot.id} botId={bot.id} />}
-              {thread.length === 0 && !working && !briefingOpen && (
+              {thread.length === 0 && !working && (
                 <div className="opening">
                   {portrait?.(bot.id, 78) ?? <Mascot id={bot.id} size={56} />}
                   <div className="nm">{presentation?.main ? `What can we take care of?` : name}</div>
                   <div className="desc">{sample ? "Ask for the current time, or load the workshop example to see how the team hands off work." : presentation?.main ? `Tell ${name} what you need. Your chief of staff can work with the other hobs and bring their findings back here.` : bot.description || "Ask it something."}</div>
                 </div>
               )}
-              {thread.map((e) =>
-                e.kind === "said" ? <Said key={e.id} e={e} bot={bot} portrait={portrait} debug={!presentation || !!presentation.debug} />
+              {/* One flat keyed list, so an entry gaining or losing its day line keeps its element and state. */}
+              {thread.flatMap((e) => {
+                const divider = presentation && dayStarts.has(e) ? <div className="hb-day" key={`day-${e.at}`}><span>{dayLabel(e.at)}</span></div> : null;
+                const entry = e.kind === "said" ? <Said key={e.id} e={e} bot={bot} portrait={portrait} debug={!presentation || !!presentation.debug} you={presentation ? presentation.you || "You" : undefined} />
                 : e.kind === "live-job" ? <LiveJobCard key={`job-${e.job.id}`} job={e.job} title={e.title} names={names} portrait={portrait} demo={presentation?.demo}
                     reports={live?.reports.filter(report => report.turn === e.job.id) ?? []} onChanged={() => { reloadWork(); reloadFeed(); }} />
                 : e.kind === "posted" ? <div className="hb-publication" key={e.id}>{e.node}</div>
                 : e.kind === "sent" ? <Handoff key={`s-${e.item.id}`} item={e.item} names={names} />
                 : e.kind === "exchange" ? <AgentExchangeCard key={`x-${e.item.id}`} item={e.item} reply={e.reply} viewer={bot.id} names={names} portrait={portrait} task={tasks.get(e.item.task_id || e.reply?.task_id || "")} />
-                : <Work key={e.item.id} item={e.item} botId={bot.id} onChanged={reloadWork} arrived={arrivals.has(e.item.id)} presentation={presentation} />)}
-              {briefingOpen && !settings && presentation?.briefing && <div id={briefingId} ref={briefingPanel} tabIndex={-1} aria-label="Workshop catch-up" className="hb-catch-up-frame" onKeyDown={event => {
-                if (event.key === "Escape") { event.stopPropagation(); closeBriefing(); }
-              }}>{presentation.briefing(briefingRefresh, closeBriefing, refreshBriefing)}</div>}
+                : <Work key={e.item.id} item={e.item} botId={bot.id} onChanged={reloadWork} arrived={arrivals.has(e.item.id)} presentation={presentation} />;
+                return divider ? [divider, entry] : [entry];
+              })}
               {ask && <Approval ask={ask} onAnswered={() => answered(botId)} />}
               {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} /><button className="btn ghost sm" onClick={() => {
                 const last = [...said].reverse().find((message) => message.from === "me");
@@ -353,7 +360,14 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       </div>
 
       <Collapse open={!settings} className="composer-reveal">
-        <Composer conversation={`bot:${botId}`} draft={draft} onChange={setDraft} onSend={(...args) => { follow.current = true; send(...args); }} busy={busy} onStop={() => stop(botId)} context={presentation?.report?.label} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`} />
+        {!!suggestions.length && !busy && !draft.trim() && <div className="hb-suggestions" role="group" aria-label="Suggestions">
+          {suggestions.map(({ label, text }) => <button key={label} type="button" className="hb-chip" onClick={() => {
+            setDraft(text);
+            room.current?.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+          }}>{label}</button>)}
+        </div>}
+        <Composer conversation={`bot:${botId}`} draft={draft} onChange={setDraft} onSend={(...args) => { follow.current = true; send(...args); }} busy={busy} onStop={() => stop(botId)} context={presentation?.report?.label} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`}
+          docked={presentation ? composerCommands.map(({ label, name, to }) => <button key={label} type="button" className="hb-command" aria-label={name} onClick={() => navigate(to)}>{label}</button>) : undefined} />
       </Collapse>
     </div>
   );
@@ -521,15 +535,21 @@ function Working({ active }: { active: boolean }) {
   );
 }
 
-function Said({ e, bot, portrait, debug = true }: { e: Extract<Entry, { kind: "said" }>; bot: Bot; portrait?: RoomPortrait; debug?: boolean }) {
+function Said({ e, bot, portrait, debug = true, you }: { e: Extract<Entry, { kind: "said" }>; bot: Bot; portrait?: RoomPortrait; debug?: boolean; you?: string }) {
+  // The Hearth shows each message flat, with who said it and, when known, when.
+  const time = you !== undefined && e.at > 1 ? <time dateTime={new Date(e.at).toISOString()}>{messageClock(e.at)}</time> : null;
   if (e.from === "me") {
+    if (you !== undefined) return <div className={`msg me${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}>
+      <span className="hb-you" aria-hidden="true">{you.slice(0, 1)}</span>
+      <div className="grow"><div className="from">{you}{time}</div><div className="txt"><MessageFiles files={e.files} />{e.text}</div></div>
+    </div>;
     return <div className={`msg me${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}><div className="bubble"><MessageFiles files={e.files} />{e.text}</div></div>;
   }
   return (
     <div className={`msg${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}>
       {portrait?.(bot.id, 32, e.pending ? "working" : undefined) ?? <Mascot id={bot.id} size={30} working={e.pending} />}
       <div className="grow">
-        <div className="from">{bot.display_name || bot.id}</div>
+        <div className="from">{bot.display_name || bot.id}{time}</div>
         {/* A notice is our own generated sentence, not model output —
             rendering it as markdown would be pretending otherwise. */}
         <Collapse open={!!e.pending && !e.text} className="reply-thinking"><Working active={!!e.pending && !e.text} /></Collapse>
