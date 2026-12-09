@@ -277,6 +277,11 @@
 .hb-channel-group > a.active { --hb-ring-gap: var(--hb-moss-light); background-color: var(--hb-moss-light); box-shadow: var(--hb-active-indicator); }
 .hb-channel-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hb-channel-group > :is(a.active, a.attention) .hb-channel-name { font-weight: 600; }
+.hb-channel-text { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr); gap: 1px; min-width: 0; }
+/* The hob's step ellipsises; the percent stays in view. */
+.hb-channel-status { display: flex; gap: .3em; min-width: 0; color: var(--hb-muted); font-size: var(--hb-text-small); line-height: 1.3; white-space: nowrap; }
+.hb-channel-status bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hb-channel-percent { flex: none; color: var(--hb-leaf); font-family: var(--hb-mono); }
 .hb-channel-role { flex: none; color: var(--hb-muted); font-size: var(--hb-text-small); font-weight: 500; }
 .hb-channel-link { justify-self: start; padding: 4px 8px; border-radius: var(--hb-radius); color: var(--hb-moss); font-size: var(--hb-text-small); }
 .hb-channel-link:hover { color: var(--hb-moss-deep); text-decoration: underline; text-underline-offset: 3px; }

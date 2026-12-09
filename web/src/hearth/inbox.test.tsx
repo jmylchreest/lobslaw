@@ -25,6 +25,8 @@ function render(route: string, state: string, extra: Partial<Snapshot> = {}, tas
   snapshot.deliveries = extra.deliveries ?? [];
   snapshot.artifacts = extra.artifacts ?? [];
   snapshot.schedules = extra.schedules ?? [];
+  snapshot.progress = extra.progress;
+  snapshot.now = extra.now ?? "";
   harness.index = 0;
   harness.values = [false, approvals, [], snapshot, [{ id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }],
     [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "", "", ""];
@@ -165,9 +167,9 @@ it("shows what each hob is doing now, then the team's activity", () => {
   const working = render("/hobs", "working");
   expect(working).toContain("<h1>Your team</h1><p>Fern is working.</p>");
   const busy = working.match(/<article class="hb-team-card working"[^>]*>(.*?)<\/article>/s)![0];
-  // A bar needs a known percent, which arrives with hob progress reports; until then the card names the work.
+  // Without a progress report there is no bar: the card names the work and when it started.
   expect(busy).not.toContain('role="progressbar"');
-  expect(busy).toContain('<p class="hb-team-title">Pricing scan</p><p class="hb-team-meta">In progress · started ');
+  expect(busy).toContain('<p class="hb-team-title">Pricing scan</p><div class="hb-work-progress"><p class="hb-work-progress-meta">In progress · started ');
   expect(busy).toContain('<span class="hb-team-chip working">Working</span>');
   expect(busy).toMatch(/href="\/jobs\/scan"[^>]*>Watch (<!-- -->)?Fern(<!-- -->)? work/);
   const free = render("/hobs", "delivered", { ...report(), schedules: [{ id: "daily", bot: "fern", title: "Daily pricing check", next: "2099-01-05T06:30:00Z", paused: false }] } as unknown as Partial<Snapshot>);
@@ -188,4 +190,43 @@ it("links a moved hob's roster row to its result in this workshop", () => {
   expect(row).not.toContain("old-workshop");
   // Nor does the team's activity list another workshop's delivery.
   expect(render("/hobs", "uncertain", { deliveries: [delivery("old-workshop", "theirs", "2026-12-06T13:00:00Z")] } as unknown as Partial<Snapshot>)).not.toContain("old-workshop");
+});
+
+const reported = (seconds: number, percent?: number) => ({
+  now: "2026-12-09T12:00:00Z",
+  progress: [{ task: "task-1", job: "scan", bot: "fern", team: "ours", step: "Comparing \u202Ethree pricing pages", percent, updated: new Date(Date.parse("2026-12-09T12:00:00Z") - seconds * 1000).toISOString() }],
+}) as Partial<Snapshot>;
+const workingCard = (extra: Partial<Snapshot>) => render("/hobs", "working", extra).match(/<article class="hb-team-card working"[^>]*>(.*?)<\/article>/s)![0];
+
+it("shows a working hob's reported percent, bar and step on its Team card", () => {
+  const card = workingCard(reported(12, 60));
+  expect(card).toContain('<p class="hb-team-title">Pricing scan<span class="hb-team-percent">60%</span></p>');
+  expect(card).toMatch(/<span class="hb-progress-bar" role="progressbar" aria-label="Fern&#x27;s progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60"><i style="width:60%"><\/i><\/span>/);
+  // The hob's words are plain text and isolated; the card already names the hob.
+  expect(card).toMatch(/<span class="hb-progress-note"><bdi>Comparing \u202Ethree pricing pages<\/bdi> <span class="hb-progress-age">· updated 12s ago<\/span><\/span>/);
+});
+
+it("shows the step without a bar when the hob gives no percent", () => {
+  const card = workingCard(reported(40));
+  expect(card).not.toContain('role="progressbar"');
+  expect(card).not.toContain("hb-team-percent");
+  expect(card).toContain("<bdi>Comparing \u202Ethree pricing pages</bdi>");
+});
+
+it("drops a stale report's percent and says how long the hob has been quiet", () => {
+  const card = workingCard(reported(6 * 60, 60));
+  expect(card).not.toContain('role="progressbar"');
+  expect(card).not.toContain("hb-team-percent");
+  expect(card).toMatch(/<span class="hb-progress-note stale">.*no update for 6m<\/span>/s);
+});
+
+it("puts a working hob's fresh report under its name in the hob list", () => {
+  const list = (extra: Partial<Snapshot>) => render("/artifacts", "working", extra).match(/<nav class="hb-channel-list"[^>]*>(.*?)<\/nav>/s)![1];
+  const fresh = list(reported(12, 60));
+  expect(fresh).toMatch(/aria-label="Fern, working, lead" aria-describedby="[^"]+-fern-progress"/);
+  expect(fresh).toMatch(/<span class="hb-channel-status" id="[^"]+-fern-progress"><span class="sr-only">Working · <\/span><bdi>Comparing \u202Ethree pricing pages<\/bdi> <span class="hb-channel-percent">60%<\/span><\/span>/);
+  for (const quiet of [list(reported(6 * 60, 60)), list({})]) {
+    expect(quiet).not.toContain("hb-channel-status");
+    expect(quiet).not.toContain("aria-describedby");
+  }
 });

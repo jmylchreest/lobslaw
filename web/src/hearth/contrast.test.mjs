@@ -9,6 +9,7 @@ const scheduleCss = readFileSync(new URL("./styles/schedule.css", import.meta.ur
 const inboxCss = readFileSync(new URL("./styles/inbox.css", import.meta.url), "utf8");
 const teamCss = readFileSync(new URL("./styles/team.css", import.meta.url), "utf8");
 const commandCss = readFileSync(new URL("./styles/command-bar.css", import.meta.url), "utf8");
+const progressCss = readFileSync(new URL("./styles/progress.css", import.meta.url), "utf8");
 
 function scopeTokens(stylesheet, selector) {
   const scope = stylesheet.split(`${selector} {`)[1]?.split("\n}")[0] ?? "";
@@ -183,6 +184,26 @@ describe("Hob contrast", () => {
         }
         // Card portraits ring the hob's status across a 2px gap of the card colour.
         expect(declaration(".hb-team-portrait.asks", "box-shadow", teamCss)).toBe("0 0 0 2px var(--hb-raised), 0 0 0 4px var(--hb-ember-ring)");
+      });
+      it("keeps hob progress readable wherever it shows", () => {
+        // The fill shows the percent against its track, in the bar and in a job card's step segment.
+        expect(contrast(declaration(".hb-progress-bar > i", "background", progressCss), declaration(".hb-progress-bar", "background", progressCss), values)).toBeGreaterThanOrEqual(3);
+        expect(declaration(".hb-live-job-segments i[data-fill]", "background", todayCss)).toBe("var(--hb-fill-paint) 0 0 / var(--hb-fill) 100% no-repeat, var(--hb-soft-rule)");
+        expect(declaration(".hb-live-job-segments i[data-fill]", "--hb-fill-paint", todayCss)).toBe("repeating-linear-gradient(90deg, var(--hb-moss-ring) 0 6px, transparent 6px 9px)");
+        expect(declaration(".hb-live-job-segments i[data-fill][data-status=done]", "--hb-fill-paint", todayCss)).toBe("linear-gradient(var(--hb-step-done), var(--hb-step-done))");
+        expect(contrast(hb("step-done"), hb("soft-rule"), values), "done fill on the track").toBeGreaterThanOrEqual(3);
+        for (const surface of ["card", "raised", "deep"]) {
+          for (const selector of [".hb-progress-note", ".hb-work-progress-meta"]) {
+            expect(contrast(declaration(selector, "color", progressCss), hb(surface), values), `${selector} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+          }
+          expect(contrast(declaration(".hb-progress-note :is(strong, bdi)", "color", progressCss), hb(surface), values), `step on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+        // The hob list's status line sits on its own row, selected or not.
+        for (const surface of ["ground", "moss-light"]) {
+          expect(contrast(declaration(".hb-channel-status", "color"), hb(surface), values), `status on ${surface}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(declaration(".hb-channel-percent", "color"), hb(surface), values), `percent on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(contrast(declaration(".hb-team-percent", "color", teamCss), hb("raised"), values)).toBeGreaterThanOrEqual(4.5);
       });
     });
   }

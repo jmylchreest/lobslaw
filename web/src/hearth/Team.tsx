@@ -5,6 +5,8 @@ import { RequestActions } from "./ApprovalDrawer";
 import { Portrait, useDesk } from "./Hearth";
 import { age, hobRole, hobStatus, isActiveJob, listTime, nextRunParts, requestCopy, teamActivity, teamSummary, type ActivityKind, type ActivityRow, type HobStatus } from "./presentation";
 import type { Delivery, Job, Routine } from "./model";
+import { WorkProgress } from "./HobProgress";
+import { progressForHob, progressForWork, progressView, serverNow, type ProgressView } from "./progress";
 
 const STATUS_TONE: Record<HobStatus, string> = { "Needs you": "asks", Working: "working", Available: "available", "Off duty": "off" };
 const STATUS_ORDER: HobStatus[] = ["Needs you", "Working", "Available", "Off duty"];
@@ -25,7 +27,10 @@ export function Team() {
     const delivery = inbox.entries.find(d => d.bot === b.id && !d.archived);
     const next = (state.schedules || []).filter(s => s.bot === b.id && !s.paused && Date.parse(s.next)).sort((x, y) => Date.parse(x.next) - Date.parse(y.next))[0];
     const status = hobStatus(b, state, approvals, sessions, work);
-    return { b, name: b.display_name || b.id, request, ask, review, active, delivery, next, status };
+    // A running job shows its own report; a hob in conversation shows its newest one.
+    const report = status === "Working" ? active ? progressForWork(state.progress, { job: active.id }) : progressForHob(state.progress, b.id) : undefined;
+    const progress = report && progressView(report, serverNow(state));
+    return { b, name: b.display_name || b.id, request, ask, review, active, delivery, next, status, progress };
   }).sort((x, y) => STATUS_ORDER.indexOf(x.status) - STATUS_ORDER.indexOf(y.status));
   const rows = teamActivity({ activity: work, deliveries: inbox.entries, waiting: inbox.waiting, approvals: inbox.otherApprovals, bots });
   return <div className="hb-team-page">
@@ -51,9 +56,9 @@ export function Team() {
   </div>;
 }
 
-function TeamCard({ b, name, request, ask, review, active, delivery, next, status, demo, approval }: {
+function TeamCard({ b, name, request, ask, review, active, delivery, next, status, progress, demo, approval }: {
   b: Bot; name: string; request?: Job; ask?: ReturnType<typeof useDesk>["inbox"]["otherApprovals"][number]; review?: Job; active?: Job;
-  delivery?: Delivery; next?: Routine; status: HobStatus; demo: boolean; approval?: ReturnType<typeof useDesk>["taskRecords"][number];
+  delivery?: Delivery; next?: Routine; status: HobStatus; progress?: ProgressView; demo: boolean; approval?: ReturnType<typeof useDesk>["taskRecords"][number];
 }) {
   const tone = STATUS_TONE[status];
   const chat = `/bots/${encodeURIComponent(b.id)}`;
@@ -90,10 +95,11 @@ function TeamCard({ b, name, request, ask, review, active, delivery, next, statu
     </>;
     footer = <Link className="hb-team-link" to={active ? `/jobs/${encodeURIComponent(active.id)}` : chat}>{active ? `Watch ${name} work` : `Message ${name}`}</Link>;
   } else if (status === "Working") {
-    // Step progress and a percent bar arrive with hob progress reports; until then the card names the work and when it started.
+    // The bar needs a percent from the hob; without a report the card names the work and when it started.
     body = <div className="hb-team-work">
-      <p className="hb-team-title">{active?.title ?? "In a conversation"}</p>
-      <p className="hb-team-meta">{active ? `In progress · started ${age(active.created).toLowerCase()}` : "In progress"}</p>
+      <p className="hb-team-title">{active?.title ?? "In a conversation"}{progress?.percent !== undefined && <span className="hb-team-percent">{progress.percent}%</span>}</p>
+      <WorkProgress view={progress} label={`${name}'s progress`}
+        fallback={active ? `In progress · started ${age(active.created).toLowerCase()}` : "In progress"} />
     </div>;
     footer = <Link className="hb-team-link" to={active ? `/jobs/${encodeURIComponent(active.id)}` : chat}>Watch {name} work</Link>;
   } else {

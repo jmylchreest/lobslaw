@@ -10,6 +10,8 @@ import { HobPortrait } from "./HobPortrait";
 import { botName, groupDeliveries, isActiveJob, requestCopy } from "./presentation";
 import { jobProgress, jobStepTitle, liveJobsForRoom } from "./liveJobs";
 import { RequestActions } from "./ApprovalDrawer";
+import { ProgressBar } from "./HobProgress";
+import { progressForWork, progressView, serverNow } from "./progress";
 import { loadCatchUp, mergeBriefing, summarizeCatchUp, type BriefingData, type BriefingPrompt, type BriefingSource } from "./catchUp";
 
 /** Matches today.css: from this width the panel is a column beside the chat; below it, a sheet. */
@@ -77,18 +79,24 @@ export function comingUp(state: Snapshot, team: string | undefined) {
     .sort((a, b) => Date.parse(a.next) - Date.parse(b.next));
 }
 
-/** A job in flight: a workshop job, or work the lead handed out from chat, which names its current step as the job card does. */
-export interface UnderwayJob { id: string; bot: string; title: string; to: string; step?: string }
+/** A job in flight: a workshop job, or work the lead handed out from chat, which names its current step as the job card does; percent is the hob's latest fresh report. */
+export interface UnderwayJob { id: string; bot: string; title: string; to: string; step?: string; percent?: number }
 
 /** What is running now, without what waits on the reader, which Needs you already shows. */
 export function underway(state: Snapshot, team: string | undefined, lead: string, bots: readonly string[], activity: readonly InboxItem[], approvals: readonly TaskApproval[]): UnderwayJob[] {
+  const now = serverNow(state);
+  const percent = (work: Parameters<typeof progressForWork>[1]) => {
+    const entry = progressForWork(state.progress, work);
+    return entry && progressView(entry, now).percent;
+  };
   const jobs = (state.jobs ?? []).filter(job => (!team || job.team === team) && isActiveJob(job))
-    .map(job => ({ id: job.id, bot: job.bot, title: job.title, to: `/jobs/${encodeURIComponent(job.id)}` }));
+    .map(job => ({ id: job.id, bot: job.bot, title: job.title, to: `/jobs/${encodeURIComponent(job.id)}`, percent: percent({ job: job.id }) }));
   const handedOut = liveJobsForRoom(lead, bots, [], activity, approvals).jobs.flatMap(job => {
     const progress = jobProgress(job.steps);
     if (progress.over || progress.needs) return [];
     const current = job.steps.find(step => step.status !== "done") ?? job.steps[0];
-    return [{ id: job.id, bot: current.item.recipient, title: jobStepTitle(current), to: "/", step: progress.label }];
+    const tasks = job.steps.flatMap(step => step.item.task_id ? [step.item.task_id] : []);
+    return [{ id: job.id, bot: current.item.recipient, title: jobStepTitle(current), to: "/", step: progress.label, percent: percent({ turn: job.id, tasks }) }];
   });
   return [...jobs, ...handedOut];
 }
@@ -187,13 +195,18 @@ export function TodayPanel({ state, bots, team, approvals, activity, prompts, le
       <section className="hb-today-card hb-today-underway" aria-labelledby={`${heading}-underway`}>
         <h3 id={`${heading}-underway`} className="hb-eyebrow">Underway</h3>
         {running.length ? <ul className="hb-today-running">
-          {running.slice(0, shownUnderway).map(job => <li key={job.id}>
-            <Link to={job.to} aria-label={job.step ? `${job.title}, ${job.step.toLowerCase()}` : undefined}>
-              <HobPortrait bot={job.bot} size={20} />
-              <span className="grow">{job.title}</span>
-              {job.step && <span className="hb-today-steps">{job.step}</span>}
-            </Link>
-          </li>)}
+          {running.slice(0, shownUnderway).map(job => {
+            const said = [job.step?.toLowerCase(), job.percent !== undefined && `${job.percent}%`].filter(Boolean).join(", ");
+            return <li key={job.id}>
+              <Link to={job.to} aria-label={said ? `${job.title}, ${said}` : undefined}>
+                <HobPortrait bot={job.bot} size={20} />
+                <span className="grow">{job.title}</span>
+                {/* A known percent replaces the step fraction on screen; the link's name keeps both. */}
+                {job.percent !== undefined ? <span className="hb-today-steps">{job.percent}%</span> : job.step && <span className="hb-today-steps">{job.step}</span>}
+              </Link>
+              {job.percent !== undefined && <ProgressBar percent={job.percent} label={`${job.title} progress`} />}
+            </li>;
+          })}
         </ul> : <p className="hb-today-empty">Nothing running.</p>}
       </section>
       <section className="hb-today-card hb-today-delivered-card" aria-labelledby={`${heading}-delivered`}>

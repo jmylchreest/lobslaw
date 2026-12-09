@@ -11,6 +11,22 @@ import (
 	"time"
 )
 
+func TestSampleExampleReportsProgressOnItsTurn(t *testing.T) {
+	s := progressService(t, SampleOptions())
+	start := time.Now().UTC()
+	v := sampleTurn{ID: "chat-example", Bot: "bracken", Message: sampleChatExample, State: "running", Created: start}
+	for _, tc := range []struct {
+		at      time.Duration
+		percent int
+	}{{0, 30}, {sampleFernFinishes, 70}} {
+		s.reportSampleProgress(testOwner, v, start.Add(tc.at))
+		got := s.snapshot(testOwner).Progress
+		if len(got) != 1 || got[0].Turn != v.ID || got[0].Task != "" || got[0].Bot != "bracken" || got[0].Percent == nil || *got[0].Percent != tc.percent || !validProgressStep(got[0].Step) {
+			t.Fatalf("after %v the sample progress is %+v, want one valid entry for turn %q at %d%%", tc.at, got, v.ID, tc.percent)
+		}
+	}
+}
+
 func progressService(t *testing.T, opts Options) *Service {
 	t.Helper()
 	s, err := Open(t.TempDir(), opts)

@@ -20,6 +20,7 @@ import { withoutLeadingRecall } from "../sourceBlocks";
 import { Icon } from "../hearth/Icon";
 import { LiveJobCard } from "../hearth/LiveJobCard";
 import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../hearth/liveJobs";
+import type { Progress } from "../hearth/model";
 
 /** One bot, one room.
  *
@@ -55,7 +56,8 @@ export interface ConversationPresentation {
   debug?: boolean;
   report?: { reference: ReportReference; label: ReactNode };
   taskRecords?: TaskApproval[];
-  liveJobs?: { bots: string[]; reports: LiveJobReport[] };
+  /** Progress entries come newest first; now is the server's clock, for their ages. */
+  liveJobs?: { bots: string[]; reports: LiveJobReport[]; progress?: Progress[] | null; now?: number };
   /** Shown first among the header actions, for example the decisions waiting on the reader. */
   headerActions?: ReactNode;
   /** Chips above the composer that put their text in the box; the send stays with the reader. */
@@ -352,7 +354,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                 const divider = presentation && dayStarts.has(e) ? <div className="hb-day" key={`day-${e.at}`}><span>{dayLabel(e.at)}</span></div> : null;
                 const entry = e.kind === "said" ? <Said key={e.id} e={e} bot={bot} portrait={portrait} debug={!presentation || !!presentation.debug} you={presentation ? presentation.you || "You" : undefined} />
                 : e.kind === "live-job" ? <LiveJobCard key={`job-${e.job.id}`} job={e.job} title={e.title} names={names} portrait={portrait} demo={presentation?.demo}
-                    reports={live?.reports.filter(report => report.turn === e.job.id) ?? []} onChanged={() => { reloadWork(); reloadFeed(); }} />
+                    reports={live?.reports.filter(report => report.turn === e.job.id) ?? []} progress={live?.progress} now={live?.now} onChanged={() => { reloadWork(); reloadFeed(); }} />
                 : e.kind === "posted" ? <div className="hb-publication" key={e.id}>{e.node}</div>
                 : e.kind === "sent" ? <Handoff key={`s-${e.item.id}`} item={e.item} names={names} />
                 : e.kind === "exchange" ? <AgentExchangeCard key={`x-${e.item.id}`} item={e.item} reply={e.reply} viewer={bot.id} names={names} portrait={portrait} task={tasks.get(e.item.task_id || e.reply?.task_id || "")} />
