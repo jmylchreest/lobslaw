@@ -129,7 +129,7 @@ it("keeps the channel list heartbeat hidden when healthy and shows a stale check
 });
 
 it("lays pages out the same for every form of a URL the router accepts", () => {
-  const layout = (path: string) => render(path).match(/<div class="hb( [^"]*)?">/)![0];
+  const layout = (path: string) => render(path).match(/<div class="hb( [^"]*)?" data-theme="light">/)![0];
   for (const path of ["/", "/bots/fern", "/bots/fern/", "/Bots/fern"]) expect(layout(path), path).toContain("hb-chat-workspace");
   for (const path of ["/bots/new", "/Bots/New", "/Bots/%6Eew/", "/inbox"]) expect(layout(path), path).not.toContain("hb-chat-workspace");
   for (const path of ["/inbox/delivery-1", "/Inbox/delivery-1/", "/jobs/job-1"]) expect(layout(path), path).toContain("hb-focused");

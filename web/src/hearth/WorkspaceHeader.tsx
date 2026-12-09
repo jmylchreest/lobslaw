@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { Link } from "react-router-dom";
 import type { Group } from "../api";
-import { AccountMenu, WorkspaceIdentity } from "./WorkspaceIdentity";
+import { AccountMenu, HomeWordmark, WorkspaceIdentity } from "./WorkspaceIdentity";
 
 /** Matches the phone breakpoint in workshop.css, where the header tabs become a bottom tab bar. */
 export const PHONE_LAYOUT = "(max-width: 660px)";
@@ -22,7 +21,7 @@ export function WorkspaceHeader({ groups, team, user, demo, onGroupChange }: {
   groups: Group[]; team?: Group; user: string; demo: boolean; onGroupChange: (id: string) => void;
 }) {
   return <header className="hb-top">
-    <Link to="/" aria-label="Hob home" className="hb-wordmark"><img src="/hob/wordmark-hob.webp" alt="Hob" /></Link>
+    <HomeWordmark />
     <WorkspaceIdentity groups={groups} team={team} onGroupChange={onGroupChange} />
     <AccountMenu user={user} demo={demo} groups={groups} team={team} onGroupChange={onGroupChange} />
   </header>;

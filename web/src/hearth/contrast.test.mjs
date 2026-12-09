@@ -132,6 +132,12 @@ describe("Hob contrast", () => {
         // The selected header tab is marked by a 2px bar on the header.
         expect(contrast(hb("button"), hb("card"), values)).toBeGreaterThanOrEqual(3);
       });
+      it("keeps selection cues above 3:1, since the selected fills alone barely differ", () => {
+        for (const [fg, bg] of [["focus", "moss-light"], ["moss", "moss-light"], ["moss", "card"], ["control", "soft-rule"], ["button", "ground"]]) {
+          expect(contrast(hb(fg), hb(bg), values), `${fg} on ${bg}`).toBeGreaterThanOrEqual(3);
+        }
+        expect(resolve(declaration(".hb-segmented label:has(:checked)", "box-shadow"), values)).toContain("inset 0 0 0 1px var(--hb-control)");
+      });
     });
   }
   it("uses one focus ring everywhere, with the dark console's status mark still legible", () => {
