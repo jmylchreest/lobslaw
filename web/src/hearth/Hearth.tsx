@@ -273,13 +273,14 @@ export function Hearth() {
                     <Route path="/schedules" element={<Schedules />} />
                     <Route path="/schedules/new" element={<GiveJob />} />
                     <Route path="/schedules/monitor" element={<MonitorForm />} />
+                    <Route path="/settings" element={<Navigate to="/settings/delivery" replace />} />
                     <Route path="/settings/delivery" element={<Settings />} />
                     <Route path="/bots/new" element={<NewBot hearth group={team} onCreated={loadContext} />} />
                     <Route path="/bots/:botId" element={<Conversation ready={!!user} onChanged={loadContext} />} />
                     <Route path="/approvals" element={<TaskApprovals />} />
                     <Route path="/approvals/:taskId" element={<TaskApprovals />} />
                     <Route path="/learned" element={<LearnedReviews />} />
-                    <Route path="*" element={<div className="hb-page"><h1>Nothing here</h1><Link to="/inbox">Back to Inbox</Link></div>} />
+                    <Route path="*" element={<NotFound />} />
                   </Routes>
                 </MascotPortrait>
               </Context>
@@ -290,6 +291,20 @@ export function Hearth() {
       </div>
     </PortraitSlots>
   );
+}
+
+function NotFound(){
+  return <section className="hb-page hb-not-found" aria-labelledby="not-found-title">
+    <div className="hb-card elevated">
+      <span className="hb-eyebrow">Page not found</span>
+      <h1 id="not-found-title">Nothing here</h1>
+      <p>This address doesn’t match a page in your workshop. It may have moved, or the link may be mistyped.</p>
+      <div className="hb-actions">
+        <Link className="hb-btn primary" to="/"><Icon name="chat" size={16}/> Back to chat</Link>
+        <Link className="hb-btn" to="/inbox"><Icon name="inbox" size={16}/> Back to Inbox</Link>
+      </div>
+    </div>
+  </section>;
 }
 
 function LegacyAssignment(){
@@ -371,7 +386,7 @@ function Inbox(){
   const archive=async () => {
     if(!selected||!await updateGroup("archived",!selected.archived))return;
     if(selected.archived)setMessage("Restored to your Inbox.");
-    else{chooseFilter(filter);setMessage("Delivery archived. Saved artifacts are still in All artifacts.")}
+    else{chooseFilter(filter);setMessage("Delivery archived. Saved files are still in Files.")}
   };
   return <div className={`hb-inbox ${deliveryId?"selected":""}`}>
     <section className="hb-inbox-list" aria-label="Inbox">
@@ -408,7 +423,7 @@ function Inbox(){
       {!selected?<div className="hb-empty"><h2>Updates from your hobs</h2><p>Open a delivery or return to your main conversation.</p><Link className="hb-btn primary" to="/">Back to main chat</Link></div>:<>
         <div className="hb-readerbar">
           <Link className="hb-mobile-return" aria-label="Back to Inbox" to={`/inbox${filter!=="all"?`?filter=${filter}`:""}`}><Icon name="back" size={16}/> Inbox</Link>
-          <span className="hb-reader-status">{artifact?"Saved to your artifacts":selected.kind==="update"?"Agent update":"Job activity"}</span>
+          <span className="hb-reader-status">{artifact?"Saved to Files":selected.kind==="update"?"Agent update":"Job activity"}</span>
           <span className="hb-reader-status-mobile">{artifact&&<>Saved <Icon name="check" size={14}/></>}</span>
           <button type="button" className="hb-icon-btn" aria-label={groupRead?"Mark unread":"Mark read"} title={groupRead?"Mark unread":"Mark read"} disabled={updating} onClick={()=>startUpdate(async()=>{await updateGroup("read",!groupRead)})}><Icon name="mail"/></button>
           <button type="button" className="hb-icon-btn" aria-label={selected.archived?"Restore to Inbox":"Archive"} title={selected.archived?"Restore to Inbox":"Archive"} disabled={updating} onClick={()=>startUpdate(archive)}><Icon name={selected.archived?"restore":"archive"}/></button>

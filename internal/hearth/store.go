@@ -85,8 +85,24 @@ type Preferences struct {
 	ChecksPaused bool   `json:"checksPaused"`
 	QuietStart   string `json:"quietStart"`
 	QuietEnd     string `json:"quietEnd"`
-	Timezone     string `json:"timezone"`
+	// Timezone is an IANA zone; empty until saved, read as defaultTimezone.
+	Timezone string `json:"timezone"`
 }
+
+// defaultTimezone is the zone an unset workspace or schedule zone reads as.
+const defaultTimezone = "UTC"
+
+// workspaceLocation reads empty as defaultTimezone and refuses "Local", so the server's zone never decides run times.
+func workspaceLocation(zone string) (*time.Location, error) {
+	if zone == "" {
+		zone = defaultTimezone
+	}
+	if zone == "Local" {
+		return nil, errors.New("the server's local zone is not an IANA timezone")
+	}
+	return time.LoadLocation(zone)
+}
+
 type Schedule struct {
 	ID string `json:"id"`
 	JobInput
@@ -146,7 +162,7 @@ type workspace struct {
 }
 
 func newWorkspace() *workspace {
-	return &workspace{Jobs: map[string]*Job{}, Artifacts: map[string]*Artifact{}, Deliveries: map[string]*Delivery{}, Schedules: map[string]*Schedule{}, Monitors: map[string]*monitorRecord{}, Notes: map[string]string{}, Prefs: Preferences{Timezone: "UTC"}, Sample: "healthy"}
+	return &workspace{Jobs: map[string]*Job{}, Artifacts: map[string]*Artifact{}, Deliveries: map[string]*Delivery{}, Schedules: map[string]*Schedule{}, Monitors: map[string]*monitorRecord{}, Notes: map[string]string{}, Sample: "healthy"}
 }
 
 type Options struct {

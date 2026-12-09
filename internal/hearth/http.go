@@ -30,7 +30,7 @@ type Snapshot struct {
 func (s *Service) snapshot(owner string) Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := Snapshot{Last: s.last, Demo: s.opts.Sample, Hosts: s.opts.AllowedHosts, Prefs: Preferences{Timezone: "UTC"}}
+	out := Snapshot{Last: s.last, Demo: s.opts.Sample, Hosts: s.opts.AllowedHosts}
 	out.CanSaveSkill = s.opts.ProposeSkill != nil
 	if s.opts.Sample {
 		out.ChatExample = sampleChatExample
@@ -357,8 +357,7 @@ func (s *Service) updateSettings(w http.ResponseWriter, r *http.Request, owner, 
 	case "settings":
 		var in Preferences
 		if err = decode(w, r, &in); err == nil {
-			l, e := time.LoadLocation(in.Timezone)
-			if e != nil || l == time.Local || in.Timezone == "" {
+			if _, e := workspaceLocation(in.Timezone); e != nil {
 				err = errors.New("enter an IANA timezone")
 			} else if in.QuietStart != "" || in.QuietEnd != "" {
 				_, a := time.Parse("15:04", in.QuietStart)

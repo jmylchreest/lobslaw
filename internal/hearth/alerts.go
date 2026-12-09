@@ -20,7 +20,7 @@ func (s *Service) Quiet(owner string, now time.Time) bool {
 	if p.QuietStart == "" || p.QuietEnd == "" {
 		return false
 	}
-	z, err := time.LoadLocation(p.Timezone)
+	z, err := workspaceLocation(p.Timezone)
 	if err != nil {
 		return false
 	}

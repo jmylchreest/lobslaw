@@ -173,3 +173,10 @@ it("reads, archives and links a group's versions as one, keeping the current fil
   expect(html).toContain('href="/inbox/v1?filter=archived"');
   expect(html).toContain('href="/inbox/v2?filter=archived"');
 });
+
+it("gives an unknown address a page that leads back to chat and the Inbox", () => {
+  const page = render("/no-such-page").match(/<section class="hb-page hb-not-found".*?<\/section>/s)![0];
+  expect(page).toContain('<h1 id="not-found-title">Nothing here</h1>');
+  expect(page).toMatch(/<a class="hb-btn primary" href="\/"[^>]*>.*?Back to chat<\/a>/s);
+  expect(page).toMatch(/<a class="hb-btn" href="\/inbox"[^>]*>.*?Back to Inbox<\/a>/s);
+});

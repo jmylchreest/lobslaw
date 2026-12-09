@@ -28,11 +28,11 @@ export function Library() {
   if (sort === "oldest") visible.reverse();
   return (
     <div className="hb-page hb-library">
-      <h1>A home for finished work.</h1>
-      <p>Reports, briefs and files from every Hob. Reading or archiving a delivery never removes its artifact.</p>
+      <h1>Files</h1>
+      <p>Reports, briefs and files from every Hob. Reading or archiving a delivery never removes its files.</p>
       <div className="hb-library-filters">
         <input
-          aria-label="Search artifacts"
+          aria-label="Search files"
           placeholder="Search titles, reports or filenames…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -51,7 +51,7 @@ export function Library() {
             </option>
           ))}
         </select>
-        <select aria-label="Sort artifacts" value={sort} onChange={(e) => setSort(e.target.value)}>
+        <select aria-label="Sort files" value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="newest">Newest first</option>
           <option value="oldest">Oldest first</option>
         </select>
@@ -89,7 +89,7 @@ export function Library() {
         })}
         {!visible.length && (
           <p className="hb-empty">
-            {search || author || format ? "No artifacts match those filters." : "No work has been delivered yet."}
+            {search || author || format ? "No files match those filters." : "No work has been delivered yet."}
           </p>
         )}
       </div>
@@ -186,7 +186,7 @@ export function ArtifactView() {
       <div className="hb-artifact-bar">
         <nav className="hb-breadcrumb" aria-label="Breadcrumb">
           <Link to="/artifacts">
-            <Icon name="back" size={16} /> All artifacts
+            <Icon name="back" size={16} /> Files
           </Link>
           <span>/</span>
           <strong>{name}’s report</strong>

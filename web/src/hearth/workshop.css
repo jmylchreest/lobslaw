@@ -571,7 +571,13 @@
 .hb-settings-spread { grid-template-columns: minmax(0,1.5fr) minmax(230px,1fr); }
 .hb-pref-line { min-height: 70px; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--hb-rule); }
 .hb-pref-line p,.hb-account-section p { color: var(--hb-muted); margin-top: 3px; font-size: var(--hb-text-small); }
-.hb-quiet-fields { margin-top: 14px; padding: 10px 16px 14px; }
+.hb .hb-timezone-line :is(select, input:not([type=checkbox])) { flex: 0 1 260px; width: auto; min-width: 0; }
+.hb-not-found { display: grid; place-items: center; min-height: calc(100dvh - var(--hb-chrome) - 2 * var(--hb-space-8)); }
+.hb-not-found .hb-card { width: min(100%, 480px); margin: 0; padding: var(--hb-space-7); }
+.hb-not-found h1 { margin: 6px 0 8px; }
+.hb-not-found p { color: var(--hb-muted); }
+.hb-not-found .hb-actions { margin: var(--hb-space-5) 0 0; }
+.hb-quiet-fields { margin-top: 14px; padding: 14px 16px; }
 .hb-quiet-fields .hb-toolbar { margin-top: 0; }
 .hb-quiet-fields .hb-toolbar > label { min-width: 0; }
 .hb-account-section { padding-top: 10px; }

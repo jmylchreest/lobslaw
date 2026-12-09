@@ -163,7 +163,8 @@ try {
     });
     return opened;
   };
-  const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block" });
+  // The Settings time zone starts as the browser's, and the sample clock replies in the saved zone, so the zone is pinned.
+  const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
   page.setDefaultTimeout(18000);
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -180,6 +181,9 @@ try {
     await reloaded;
     await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
   };
+  // Top-level pages are reached from the header, so they carry no breadcrumb; their sub-pages keep one.
+  const assertNoBreadcrumb = async (section) =>
+    assert.equal(await page.locator('nav[aria-label="Breadcrumb"]').count(), 0, `${section} shows a breadcrumb`);
 
   await page.route("**/v1/hearth/daily-agenda?**", route => route.fulfill({ json: { complete: true, timezone: "UTC", events: [
     { title: "Workshop planning", start: new Date().toISOString(), allDay: false, calendar: "Work", link: "https://calendar.google.com/calendar/event?eid=example" },
@@ -241,7 +245,7 @@ try {
       if (message.text().includes("Content Security Policy")) cspViolations.push(`${fitPage.url()}: ${message.text()}`);
     });
     const fitSections = fitPage.getByRole("navigation", { name: "Sections", exact: true });
-    for (const [tab, path, heading] of [["Inbox", "/inbox", "Inbox"], ["Schedules", "/schedules", "A rhythm for your Hobs."], ["Files", "/artifacts", "A home for finished work."], ["Hobs", "/hobs", "Your Hobs, at a glance."]]) {
+    for (const [tab, path, heading] of [["Inbox", "/inbox", "Inbox"], ["Schedules", "/schedules", "A rhythm for your Hobs."], ["Files", "/artifacts", "Files"], ["Hobs", "/hobs", "Your Hobs, at a glance."]]) {
       await fitPage.setViewportSize({ width: 1440, height: 950 });
       await fitPage.goto(origin + path);
       await fitPage.getByRole("main").getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
@@ -373,18 +377,30 @@ try {
   await page.reload();
   await button("Catch me up").waitFor();
   assert.equal(await button("Hide brief until restored in Settings").count(), 0, "dismissed brief returned after reload");
+  // Nothing has been saved yet, so a browser elsewhere is offered its own zone rather than a seeded one.
+  const chicago = await browser.newPage({ serviceWorkers: "block", timezoneId: "America/Chicago" });
+  chicago.on("pageerror", e => errors.push(e.message));
+  await chicago.goto(origin + "/settings/delivery");
+  await expect(chicago.getByRole("combobox", { name: "Time zone", exact: true })).toHaveValue("America/Chicago");
+  await chicago.close();
   await openSettings();
   const quietHours = page.getByRole("switch", { name: "Quiet hours", exact: true });
   await quietHours.waitFor();
   if (await quietHours.isChecked()) await quietHours.click();
   assert.equal(await page.getByLabel("Quiet from", { exact: true }).count(), 0);
   assert.equal(await page.getByLabel("Quiet until", { exact: true }).count(), 0);
-  const timezone = page.getByRole("combobox", { name: "Timezone", exact: true });
+  // The time zone has its own row; Quiet hours only holds the quiet times.
+  const timezone = page.locator("section.hb-timezone-line").getByRole("combobox", { name: "Time zone", exact: true });
   assert.equal(await timezone.evaluate(el => el.tagName), "SELECT");
   assert.equal(await timezone.inputValue(), "UTC");
+  await expect(timezone).toHaveAccessibleDescription("Schedules and quiet hours follow this zone.");
+  // Quiet hours is its switch row plus the quiet-time fields under it, where the time zone used to sit.
+  const quietBox = page.locator("section.hb-pref-line:has(#quiet-hours-label), .hb-quiet-fields");
   assert.equal(await page.getByText("Always on", { exact: true }).evaluate(el => el.classList.contains("hb-badge")), false);
   await quietHours.click();
   assert.ok(await quietHours.isChecked());
+  await quietBox.getByLabel("Quiet from", { exact: true }).waitFor();
+  assert.equal(await quietBox.getByRole("combobox").count(), 0, "Quiet hours still holds the time zone");
   await page.getByLabel("Quiet from", { exact: true }).fill("21:30");
   await page.getByLabel("Quiet until", { exact: true }).fill("06:30");
   await button("Save preferences").click();
@@ -400,6 +416,17 @@ try {
   assert.equal(await quietHours.isChecked(), false);
   assert.equal(await page.getByLabel("Quiet from", { exact: true }).count(), 0);
   assert.equal(await page.getByLabel("Quiet until", { exact: true }).count(), 0);
+  // An unknown address gets a page with a way back, and bare /settings opens the first Settings page.
+  await page.goto(origin + "/no-such-page");
+  const notFound = page.getByRole("region", { name: "Nothing here", exact: true });
+  await notFound.getByRole("heading", { name: "Nothing here", exact: true, level: 1 }).waitFor();
+  assert.equal(await notFound.getByRole("link", { name: "Back to chat", exact: true }).getAttribute("href"), "/");
+  assert.equal(await notFound.getByRole("link", { name: "Back to Inbox", exact: true }).getAttribute("href"), "/inbox");
+  await assertHobAccessibility(page);
+  await page.goto(origin + "/settings");
+  await page.waitForURL(origin + "/settings/delivery");
+  await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
+  await assertNoBreadcrumb("Settings");
 
   const demoGitHub = page.getByRole("region", { name: "GitHub connection" });
   await demoGitHub.getByText("Not connected", { exact: true }).waitFor();
@@ -634,9 +661,11 @@ try {
   await button("Archive").click();
   await page.waitForURL(url => url.pathname === "/inbox");
   await link("Files").click();
-  await page.getByLabel("Search artifacts").fill("What people keep");
+  await page.getByRole("heading", { name: "Files", exact: true, level: 1 }).waitFor();
+  await page.getByLabel("Search files").fill("What people keep");
   await page.getByRole("link", { name: /What people keep asking us/ }).click();
   const path = new URL(page.url()).pathname;
+  assert.equal(await page.getByRole("navigation", { name: "Breadcrumb", exact: true }).getByRole("link", { name: "Files", exact: true }).getAttribute("href"), "/artifacts");
   await page.getByLabel("What would you like changed or reviewed?").fill("Add a named next step");
   await button("Request revision").click();
   await page.getByRole("option", { name: "v2" }).waitFor({state:"attached"});
@@ -669,6 +698,8 @@ try {
   await openSettings();
   await switchAccount("Use sample owner");
   await page.goto(origin+"/schedules");
+  await link("Add a monitor").waitFor();
+  await assertNoBreadcrumb("Schedules");
   await link("Add a monitor").click();
   await button("Fill sample connection").click();
   await button("Test read-only check").click();
@@ -683,6 +714,7 @@ try {
   await button("Check now").click();
   await page.getByText(/^Fix verified\. Observed: healthy · Last/).waitFor();
   await link("New schedule").click();
+  assert.equal(await page.getByRole("navigation", { name: "Breadcrumb", exact: true }).getByRole("link", { name: "Schedules", exact: true }).getAttribute("href"), "/schedules");
   await page.getByText("Sample jobs",{exact:true}).click();
   await button("Use sample brief").click();
   await page.getByLabel("Repeat").selectOption("quick");
