@@ -387,7 +387,9 @@ try {
   const today = page.getByRole("complementary", { name: "Today", exact: true });
   const calendar = today.getByRole("region", { name: "Calendar", exact: true });
   assert.equal(await calendar.getByRole("link", { name: "Workshop planning" }).getAttribute("href"), "https://calendar.google.com/calendar/event?eid=example");
-  assert.equal(await today.getByRole("link", { name: "Review: Competitor pricing scan", exact: true }).getAttribute("href"), "/jobs/pricing-scan");
+  // The sample's request reads the same on every surface and is answered here in one click.
+  await today.getByText("Fern wants to open Sample notebook", { exact: true }).waitFor();
+  assert.equal(await today.getByRole("button", { name: "Approve once", exact: true }).count(), 1);
   await today.getByRole("status").getByText(/checked at/).waitFor();
   await expect(today.locator('[aria-busy="true"]')).toHaveCount(0);
   await assertHobAccessibility(page);
@@ -667,7 +669,7 @@ try {
   assert.doesNotMatch(await ownExample.innerText(), /memory:recall|Earlier reminder for the model/);
   await page.unroute(brackenHistory);
 
-  const pending = today.getByRole("link", { name: "Review: Competitor pricing scan", exact: true });
+  const pending = today.getByRole("button", { name: "Approve once", exact: true });
   const pipReport = today.getByRole("region", { name: "Delivered · 24h", exact: true }).getByRole("link", { name: /^What people keep asking us/ });
   await message.fill("Keep this draft");
   await button("Catch me up").click();
@@ -676,9 +678,14 @@ try {
   assert.match(await pipReport.getAttribute("href"), /^\/inbox\/[^/]+$/);
   assert.equal(await message.inputValue(), "Keep this draft");
   await pending.click();
-  await button("Approve once").click();
-  await link("Read delivery →").waitFor();
-  await link("Hob home").click();
+  await today.getByText("Nothing needs you.", { exact: true }).waitFor();
+  await page.getByRole("status").filter({ hasText: "Approved once." }).waitFor();
+  await page.waitForFunction(() => document.activeElement && document.activeElement !== document.body);
+  assert.ok(await page.evaluate(() => {
+    const focused = document.activeElement;
+    const todayHeading = document.querySelector("aside.hb-today h2");
+    return focused === todayHeading || !!focused?.closest(".hb-request-actions");
+  }), "focus fell to the page after Approve once");
   await button("Catch me up").click();
   await today.getByText("Nothing needs you.", { exact: true }).waitFor();
   assert.equal(await pending.count(), 0);
@@ -1470,7 +1477,7 @@ try {
   await stoppedJob.getByRole("button", { name: "Stop step: Verify the draft", exact: true }).click();
   assert.equal((await cancellation).postDataJSON().revision, "9");
   await stoppedJob.getByRole("status").getByText("Outcome uncertain", { exact: true }).waitFor();
-  await stoppedJob.getByRole("link", { name: "Review uncertain outcome · Fern" }).waitFor();
+  await stoppedJob.getByRole("button", { name: "Review uncertain outcome · Fern" }).waitFor();
   // Chat and Today, in their own browser: flat messages, the composer's command chips and hint, and the Today column's cards.
   {
     const warmContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
@@ -1498,7 +1505,7 @@ try {
     ] } }));
     await warmPage.goto(origin);
     await warmPage.getByRole("heading", { name: "Bracken", exact: true }).waitFor();
-    const sample = await post("/v1/hearth/jobs", { request: "today-sample", title: "Today notebook check", outcome: "Check the notebook [sample approval]", bot: "fern", team: "hollow", context: "", formats: [] });
+    await post("/v1/hearth/jobs", { request: "today-sample", title: "Today notebook check", outcome: "Check the notebook [sample approval]", bot: "fern", team: "hollow", context: "", formats: [] });
 
     // The Today column lists its cards in a fixed order from 1280px, and gives way to the header's Today button below that.
     const today = warmPage.getByRole("complementary", { name: "Today", exact: true });
@@ -1512,10 +1519,16 @@ try {
     await today.waitFor({ state: "detached" });
     await warmPage.getByRole("button", { name: "Today", exact: true }).waitFor();
     await warmPage.setViewportSize({ width: 1440, height: 950 });
-    // Needs you offers Review for both kinds of request: the sample's opens its job, a real task its approval.
+    // Needs you answers the sample in one click and sends a real task to the review drawer.
     const needs = today.getByRole("region", { name: "Needs you", exact: true });
-    await expect(needs.getByRole("link", { name: "Review: Today notebook check", exact: true })).toHaveAttribute("href", `/jobs/${encodeURIComponent(sample.id)}`, { timeout: 15_000 });
-    await expect(needs.getByRole("link", { name: /^Review: / }).and(warmPage.locator('[href="/approvals/real-task"]'))).toHaveCount(1);
+    const sampleRequest = needs.getByRole("listitem").filter({ has: warmPage.getByRole("button", { name: "Approve once", exact: true }) });
+    await expect(sampleRequest).toHaveCount(1, { timeout: 15_000 });
+    await expect(sampleRequest.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
+    await sampleRequest.getByRole("button", { name: "Approve once", exact: true }).click();
+    await expect(sampleRequest).toHaveCount(0);
+    const review = needs.getByRole("button", { name: "Review", exact: true });
+    await expect(review).toHaveCount(1);
+    await expect(review).toHaveAttribute("aria-haspopup", "dialog");
     // Underway shows the handed-out work with its step fraction, without a progress bar.
     const underway = today.getByRole("region", { name: "Underway", exact: true });
     const running = underway.getByRole("link", { name: "Write up the price changes, step 2 of 2", exact: true });
@@ -1550,9 +1563,13 @@ try {
     await expect(warmPage.locator(".msg .bubble")).toHaveCount(0);
     await warmContext.close();
   }
-  // On a touch phone, Send and the /schedule chip can be tapped across at least 44px each way, padding included.
+  // On a touch phone, Send, the /schedule chip, Today's Review and the drawer's Close can each be tapped across at least 44px each way.
   {
     const touchContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block", timezoneId: "UTC" });
+    const touchTask = { id: "touch-task", actor: "bot:pip", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
+      operation: { action: "tool:web_fetch", resource: "https://example.com/prices", summary: "Open the pricing page", grantable: true, labels: ["network"] } };
+    await touchContext.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [touchTask] } }));
+    await touchContext.route(url => url.pathname === "/v1/task-approvals/touch-task", route => route.fulfill({ json: { record: touchTask } }));
     const touchPage = await touchContext.newPage();
     touchPage.on("pageerror", e => errors.push(e.message));
     touchPage.on("console", message => {
@@ -1561,18 +1578,125 @@ try {
     await touchPage.goto(origin);
     await touchPage.getByRole("textbox", { name: "Message", exact: true }).waitFor();
     assert.ok(await touchPage.evaluate(() => matchMedia("(pointer: coarse)").matches), "the phone did not report a coarse pointer");
-    for (const name of ["Send", "New schedule"]) {
-      const target = await touchPage.getByRole("button", { name, exact: true }).evaluate(el => {
+    const assertTapArea = async (name, target) => {
+      const area = await target.evaluate(el => {
         const box = el.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2;
         const reach = (dx, dy) => { let step = 0; while (step < 40 && el.contains(document.elementFromPoint(x + dx * (step + 0.5), y + dy * (step + 0.5)))) step += 0.5; return step; };
         return { width: reach(-1, 0) + reach(1, 0), height: reach(0, -1) + reach(0, 1) };
       });
-      assert.ok(target.width >= 44 && target.height >= 44, `${name} can be tapped across only ${target.width}×${target.height}px on a touch phone`);
-    }
+      assert.ok(area.width >= 44 && area.height >= 44, `${name} can be tapped across only ${area.width}×${area.height}px on a touch phone`);
+    };
+    for (const name of ["Send", "New schedule"]) await assertTapArea(name, touchPage.getByRole("button", { name, exact: true }));
+    await touchPage.getByRole("button", { name: "Today", exact: true }).click();
+    const touchReview = touchPage.getByRole("dialog", { name: "Today", exact: true }).getByRole("region", { name: "Needs you", exact: true }).getByRole("button", { name: "Review", exact: true });
+    await assertTapArea("Today's Review", touchReview);
+    await touchReview.click();
+    const touchDrawer = touchPage.getByRole("dialog", { name: "Pip needs your approval", exact: true });
+    await touchDrawer.getByText("tool:web_fetch https://example.com/prices", { exact: true }).waitFor();
+    await touchDrawer.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+    await assertTapArea("The drawer's Close", touchDrawer.getByRole("button", { name: "Close", exact: true }));
     await touchContext.close();
   }
+  // Approvals: the waiting hob's own thread carries its request, and a real task is reviewed in the drawer.
+  const approvalsContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
+  const approvalsPage = await approvalsContext.newPage();
+  approvalsPage.on("pageerror", e => errors.push(e.message));
+  approvalsPage.on("console", message => {
+    if (message.text().includes("Content Security Policy")) cspViolations.push(`${approvalsPage.url()}: ${message.text()}`);
+  });
+  // The workshop's own sample request was answered from the Today panel, so ask Fern for another.
+  await approvalsPage.goto(origin);
+  const asked = await approvalsPage.evaluate(() => fetch("/v1/hearth/jobs", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ request: "second-sample", title: "Second pricing scan", outcome: "Check the last source [sample approval]", bot: "fern", team: "hollow", context: "", formats: [] }) }).then(r => r.ok));
+  assert.ok(asked, "could not ask Fern for another sample request");
+  await approvalsPage.goto(origin + "/bots/fern");
+  const fernRequest = approvalsPage.getByRole("main").getByRole("region", { name: "Fern wants to open Sample notebook", exact: true });
+  await fernRequest.getByText("Read-only, for Second pricing scan only. The job is paused.", { exact: true }).waitFor();
+  const fernApprove = fernRequest.getByRole("button", { name: "Approve once", exact: true });
+  await expect(fernApprove).toHaveAccessibleDescription("Fern wants to open Sample notebook");
+  await fernApprove.click();
+  await fernRequest.waitFor({ state: "detached" });
+
+  // Pip's task is mocked: first an ordinary request, later one that needs more budget.
+  const drawerTask = { id: "drawer-task", actor: "bot:pip", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
+    operation: { action: "tool:web_fetch", resource: "https://example.com/prices", summary: "Open the pricing page", grantable: true, labels: ["network"] } };
+  let pipTask = drawerTask;
+  await approvalsContext.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [pipTask] } }));
+  await approvalsContext.route(url => url.pathname === "/v1/task-approvals/drawer-task", route => route.fulfill({ json: { record: pipTask } }));
+  await approvalsContext.route("**/v1/task-approvals/drawer-task/decide", route => {
+    assert.deepEqual(route.request().postDataJSON(), { revision: "1", choice: "once" });
+    pipTask = { ...drawerTask, revision: "2", state: "TASK_APPROVAL_STATE_READY" };
+    return route.fulfill({ json: { record: pipTask } });
+  });
+  // A real task never offers a one-click answer outside the drawer: Pip's thread offers Review only.
+  await approvalsPage.goto(origin + "/bots/pip");
+  const pipRequest = approvalsPage.getByRole("main").getByRole("region", { name: "Pip needs your approval", exact: true });
+  await pipRequest.waitFor();
+  assert.deepEqual(await pipRequest.getByRole("button").allInnerTexts(), ["Review"]);
+  await approvalsPage.goto(origin);
+  const reviewToday = approvalsPage.getByRole("complementary", { name: "Today", exact: true });
+  const review = reviewToday.getByRole("button", { name: "Review", exact: true });
+  await expect(review).toHaveAccessibleDescription("Pip needs your approval");
+  assert.equal(await reviewToday.getByRole("button", { name: "Approve once", exact: true }).count(), 0);
+  const drawer = approvalsPage.getByRole("dialog", { name: "Pip needs your approval", exact: true });
+  const openDrawer = async () => {
+    await review.click();
+    await drawer.getByText("tool:web_fetch https://example.com/prices", { exact: true }).waitFor();
+    await drawer.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+  };
+  const reviewFocused = async how => assert.ok(await review.evaluate(el => el === document.activeElement), `focus did not return to Review after ${how}`);
+  // Tab and Shift+Tab go round the drawer's own controls: focus never leaves, and the stops repeat in a cycle.
+  const assertTabCycles = async key => {
+    const stops = [];
+    for (let i = 0; i < 16; i++) {
+      await approvalsPage.keyboard.press(key);
+      stops.push(await drawer.evaluate(el => [...el.querySelectorAll("*")].indexOf(document.activeElement)));
+    }
+    const distinct = new Set(stops).size;
+    assert.ok(!stops.includes(-1), `${key} left the drawer: ${stops}`);
+    assert.ok(distinct >= 2 && distinct <= stops.length / 2 && stops.every((stop, i) => i < distinct || stop === stops[i - distinct]), `${key} did not cycle inside the drawer: ${stops}`);
+  };
+  await openDrawer();
+  assert.ok(await drawer.getByRole("heading", { name: "Pip needs your approval", exact: true }).evaluate(el => el === document.activeElement), "the drawer did not take focus");
+  for (const label of ["Approve once", "Allow this operation for this task", "Allow network for this task", "Deny", "Cancel task"]) {
+    await drawer.getByRole("button", { name: label, exact: true }).waitFor();
+  }
+  await approvalsPage.keyboard.press("Escape");
+  await drawer.waitFor({ state: "detached" });
+  await reviewFocused("Escape");
+  await openDrawer();
+  await drawer.getByRole("button", { name: "Close", exact: true }).click();
+  await drawer.waitFor({ state: "detached" });
+  await reviewFocused("Close");
+  await openDrawer();
+  const drawerBox = await drawer.boundingBox();
+  assert.ok(drawerBox.x >= 24, "the drawer left no backdrop to click");
+  await approvalsPage.mouse.click(drawerBox.x / 2, 475);
+  await drawer.waitFor({ state: "detached" });
+  await reviewFocused("a backdrop click");
+  await openDrawer();
+  await assertTabCycles("Tab");
+  await assertTabCycles("Shift+Tab");
+  // Deciding goes through the task's own decision and closes the drawer once the request is answered.
+  await drawer.getByRole("button", { name: "Approve once", exact: true }).click();
+  await drawer.waitFor({ state: "detached" });
+  await reviewToday.getByText("Nothing needs you.", { exact: true }).waitFor();
+  assert.ok(await approvalsPage.evaluate(() => document.activeElement?.id === "hearth-main"), "focus was lost after the request was answered");
+  // A budget extension ends on number fields and a disabled Extend button; Tab still goes round inside.
+  pipTask = { ...drawerTask, operation: { ...drawerTask.operation, requiresBudgetExtension: true } };
+  await approvalsPage.reload();
+  await openDrawer();
+  await drawer.getByLabel("Extra calls", { exact: true }).waitFor();
+  assert.ok(await drawer.getByRole("button", { name: "Extend budget and queue resume", exact: true }).isDisabled());
+  assert.equal(await drawer.getByRole("button", { name: "Approve once", exact: true }).count(), 0);
+  await assertTabCycles("Tab");
+  await assertTabCycles("Shift+Tab");
+  await approvalsPage.keyboard.press("Escape");
+  await drawer.waitFor({ state: "detached" });
+  await approvalsContext.close();
   assert.deepEqual(errors, []);
   assert.deepEqual(cspViolations, []);
+
   console.log("Hob workspace: starter catalog, schedule receipts, daily brief, live job cards, teach once, chat, catch-up, approvals, files, sharing and recurring work passed.");
 } finally {
   await browser?.close();

@@ -1,0 +1,67 @@
+/* Approvals: the review drawer, the request actions every surface shares, and the request in a hob's thread. */
+
+/* ---------- the drawer ---------- */
+.hb-drawer { box-sizing: border-box; inset: 0; width: min(480px, 100vw - 48px); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; padding: 0; border: 0; border-inline-start: 1px solid var(--hb-rule); border-radius: var(--hb-radius-lg) 0 0 var(--hb-radius-lg); background: var(--hb-card); color: var(--hb-ink); box-shadow: var(--hb-shadow-drawer); }
+.hb-drawer[open] { animation: hb-drawer-in var(--hb-slide) var(--hb-ease); }
+.hb-drawer::backdrop { background: var(--hb-scrim); }
+.hb-drawer-in { display: flex; flex-direction: column; height: 100%; }
+.hb-drawer-head { display: flex; align-items: center; gap: 12px; flex: none; box-sizing: border-box; min-height: 64px; padding: 8px 16px 8px 24px; border-bottom: 1px solid var(--hb-rule); }
+.hb-drawer-head .grow { min-width: 0; }
+.hb .hb-drawer-head h2 { margin: 0; font: 700 var(--hb-heading-card)/1.25 var(--hb-sans); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.hb-drawer-head p { margin: 2px 0 0; color: var(--hb-muted); font-size: var(--hb-text-small); }
+.hb-drawer-head .hb-icon-btn { flex: none; }
+.hb-drawer-body { flex: 1; min-height: 0; padding: 20px 24px; overflow-y: auto; overscroll-behavior: contain; }
+.hb-drawer-error { display: grid; justify-items: start; gap: 8px; padding: 10px 12px; border-inline-start: 3px solid var(--hb-danger); border-radius: var(--hb-radius); background: var(--hb-danger-light); }
+.hb-drawer-error p { margin: 0; color: var(--hb-body); }
+.hb-drawer-notice { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--hb-amber-line); border-radius: var(--hb-radius); background: var(--hb-amber); color: var(--hb-body); font-size: var(--hb-text-control); }
+/* The task page's card, sitting in the drawer rather than on a page of cards; display: block undoes the legacy global .waiting row. */
+.hb-drawer .task-card { display: block; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+/* The drawer header already names the hob, so the card's own portrait and name row go. */
+.hb-drawer .task-actor { display: none; }
+.hb .hb-drawer .task-title { margin: 0; color: var(--hb-ink); font: 600 var(--hb-text-lead)/1.4 var(--hb-sans); letter-spacing: 0; }
+.hb-drawer .task-card-head { align-items: center; }
+.hb-drawer .task-section { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--hb-soft-rule); color: var(--hb-body); font-size: var(--hb-text-body); }
+.hb-drawer .task-section > .lbl { margin-bottom: 8px; color: var(--hb-faint); font: 700 var(--hb-text-eyebrow)/1.3 var(--hb-sans); letter-spacing: .06em; text-transform: uppercase; }
+.hb-drawer .task-card pre { padding: 10px 12px; border: 1px solid var(--hb-soft-rule); border-radius: var(--hb-radius-md); background: var(--hb-ground); color: var(--hb-ink); font: var(--hb-text-small)/1.5 var(--hb-mono); }
+.hb-drawer .task-decision { margin: 20px 0 12px; padding: 16px 0 0; border: 0; border-top: 1px solid var(--hb-rule); border-radius: 0; }
+.hb-drawer .task-decision legend { float: left; width: 100%; margin-bottom: 8px; padding: 0; color: var(--hb-ink); font-weight: 600; }
+/* Hearth buttons over the task page's: radius 10 and 36px, with Deny secondary as everywhere else. */
+.hb-drawer .task-card .btn { min-height: 36px; padding: 0 16px; border-radius: var(--hb-radius); font: 400 var(--hb-text-control)/1.3 var(--hb-sans); box-shadow: none; }
+/* The task page spaces these with 4px all round, which indents them from the body's left edge. */
+.hb-drawer .task-decision .btn { margin: 0 8px 8px 0; }
+.hb-drawer .task-card .btn:not(.primary) { border: 1px solid var(--hb-rule); background: var(--hb-card); color: var(--hb-body); }
+.hb-drawer .task-card .btn:not(.primary):hover:not(:disabled) { border-color: var(--hb-control); background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); color: var(--hb-ink); }
+.hb-drawer .task-card .btn.primary { border: 1px solid var(--hb-button); font-weight: 600; }
+@keyframes hb-drawer-in { from { opacity: 0; transform: translateX(24px); } }
+
+/* ---------- actions on every surface that shows a request ---------- */
+.hb-request-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hb-inline-error { flex-basis: 100%; margin: 0; color: var(--hb-danger); font-size: var(--hb-text-control); }
+.hb-today-needs .hb-request-actions > .hb-btn { min-height: 32px; padding: 0 12px; font-weight: 400; }
+.hb-today-needs .hb-request-actions > .hb-btn.primary { flex: 1; font-weight: 600; }
+
+/* ---------- the request in the waiting hob's own thread: a flat message and its permission strip ---------- */
+.hb-room .msg.hb-request { align-items: flex-start; }
+.hb-request-context { color: var(--hb-faint); font: 400 var(--hb-text-small)/1.4 var(--hb-sans); }
+.hb .hb-request-question { margin: 2px 0 0; color: var(--hb-ink); font: 400 var(--hb-text-body)/1.55 var(--hb-sans); letter-spacing: normal; }
+.hb-request-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; box-sizing: border-box; width: min(var(--hb-inline-card), 100%); margin-top: 8px; padding: 8px 10px; border: 1px solid var(--hb-amber-line); border-radius: var(--hb-radius); background: var(--hb-amber); overflow-wrap: anywhere; }
+.hb-request-strip > p { flex: 1 1 12em; min-width: 0; margin: 0; color: var(--hb-body); font-size: var(--hb-text-small); line-height: 1.45; }
+.hb-request-strip .hb-btn { min-height: 28px; padding: 0 12px; border-radius: var(--hb-radius); font: 600 var(--hb-text-control)/1 var(--hb-sans); }
+.hb-request-strip .hb-btn:not(.primary) { border-color: var(--hb-amber-line); background-color: transparent; font-weight: 400; }
+
+@media (max-width: 660px) {
+  .hb-drawer { width: 100vw; border-inline-start: 0; border-radius: 0; }
+  .hb-drawer-body { padding-inline: 16px; }
+  .hb-drawer .task-card .btn { min-height: 44px; }
+  .hb-drawer .task-decision .btn { margin: 0 0 8px; }
+  .hb-request-strip { width: 100%; }
+  .hb-today-needs .hb-request-actions { gap: 10px; }
+  .hb-request-strip .hb-btn,.hb-today-needs .hb-request-actions > .hb-btn,.hb-drawer-head .hb-icon-btn { position: relative; }
+  .hb-request-strip .hb-btn,.hb-today-needs .hb-request-actions > .hb-btn { min-height: 36px; }
+  /* A positioned ::before starts inside any border, so 36px bordered buttons and the 34px borderless Close each reach 5px out to make 44px. */
+  .hb-request-strip .hb-btn::before,.hb-today-needs .hb-request-actions > .hb-btn::before,.hb-drawer-head .hb-icon-btn::before { content: ""; position: absolute; inset: -5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hb-drawer[open] { animation-duration: 100ms; animation-name: hb-drawer-fade; }
+}
+@keyframes hb-drawer-fade { from { opacity: 0; } }

@@ -7,8 +7,9 @@ import { FALLBACK_TIMEZONE } from "./timezone";
 import { hearthApi, type AgendaReason, type DailyAgenda as Agenda, type Snapshot } from "./model";
 import { Icon } from "./Icon";
 import { HobPortrait } from "./HobPortrait";
-import { botName, groupDeliveries, isActiveJob } from "./presentation";
+import { botName, groupDeliveries, isActiveJob, requestCopy } from "./presentation";
 import { jobProgress, jobStepTitle, liveJobsForRoom } from "./liveJobs";
+import { RequestActions } from "./ApprovalDrawer";
 import { loadCatchUp, mergeBriefing, summarizeCatchUp, type BriefingData, type BriefingPrompt, type BriefingSource } from "./catchUp";
 
 /** Matches today.css: from this width the panel is a column beside the chat; below it, a sheet. */
@@ -159,7 +160,8 @@ export function TodayPanel({ state, bots, team, approvals, activity, prompts, le
   const agenda = calendar.data?.day === day && calendar.data.zone === zone ? calendar.data.agenda : undefined;
 
   const live: BriefingData = { workspace: state, approvals, activity, issues: {}, checkedAt: now };
-  const briefing = summarizeCatchUp(mergeBriefing(live, checked?.data), bots, team, prompts);
+  const merged = mergeBriefing(live, checked?.data);
+  const briefing = summarizeCatchUp(merged, bots, team, prompts);
   const issues = Object.entries(checked?.data.issues ?? {}) as [BriefingSource, "unavailable" | "partial"][];
   const delivered = recentDeliveries(state, team, now);
   const runs = comingUp(state, team);
@@ -181,7 +183,7 @@ export function TodayPanel({ state, bots, team, approvals, activity, prompts, le
       {!!issues.length && <ul className="hb-today-issues" aria-label="Catch-up status">
         {issues.map(([source, issue]) => <li key={source}>{sourceNames[source]}: {issue === "partial" ? "only some records loaded." : "unavailable."}</li>)}
       </ul>}
-      <NeedsYou items={briefing.needs} bots={bots} now={now} partial={issues.length > 0} />
+      <NeedsYou items={briefing.needs} bots={bots} now={now} partial={issues.length > 0} state={state} approvals={merged.approvals} />
       <section className="hb-today-card hb-today-underway" aria-labelledby={`${heading}-underway`}>
         <h3 id={`${heading}-underway`} className="hb-eyebrow">Underway</h3>
         {running.length ? <ul className="hb-today-running">
@@ -236,7 +238,9 @@ export function CatchUpButton({ onClick, busy }: { onClick: () => void; busy?: b
   return <button type="button" className="hb-btn hb-head-btn hb-catch-up" aria-busy={busy || undefined} onClick={onClick}>Catch me up</button>;
 }
 
-function NeedsYou({ items, bots, now, partial }: { items: ReturnType<typeof summarizeCatchUp>["needs"]; bots: Bot[]; now: number; partial: boolean }) {
+function NeedsYou({ items, bots, now, partial, state, approvals }: {
+  items: ReturnType<typeof summarizeCatchUp>["needs"]; bots: Bot[]; now: number; partial: boolean; state: Snapshot; approvals: TaskApproval[];
+}) {
   const id = useId();
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? items : items.slice(0, shownNeeds);
@@ -248,18 +252,25 @@ function NeedsYou({ items, bots, now, partial }: { items: ReturnType<typeof summ
     </div>
     {items.length ? <ul>
       {shown.map(item => {
-        const prompt = item.id.startsWith("prompt:");
-        const action = prompt ? "Answer" : "Review";
+        const name = botName(bots, item.bot);
+        const headingId = `${id}-${item.id}`;
+        // A hob's chat question is answered in its conversation; everything else is a request with a review.
+        if (item.id.startsWith("prompt:")) return <li key={item.id}>
+          <div className="hb-today-request">
+            <HobPortrait bot={item.bot} size={32} />
+            <div className="grow"><strong id={headingId}>{item.title}</strong><small>{name} · {item.status}</small></div>
+          </div>
+          <Link className="hb-btn primary" to={item.to} aria-describedby={headingId}>Answer</Link>
+        </li>;
+        const job = state.jobs?.find(candidate => candidate.id === item.job);
+        const approval = approvals.find(candidate => candidate.id === item.task);
+        const copy = requestCopy({ name, job, approval, demo: state.demo });
         return <li key={item.id}>
           <div className="hb-today-request">
             <HobPortrait bot={item.bot} size={32} />
-            <div className="grow">
-              <strong>{item.title}</strong>
-              <small>{botName(bots, item.bot)} · {item.status}</small>
-            </div>
+            <div className="grow"><strong id={headingId}>{copy.heading}</strong><small>{copy.detail}</small></div>
           </div>
-          {/* Review opens the page that already decides; the review drawer comes in its own change. */}
-          <Link className="hb-btn primary" to={item.to} aria-label={`${action}: ${item.title}`}>{action}</Link>
+          <RequestActions bot={item.bot} name={name} job={job} approval={approval} task={approval?.id} demo={state.demo} describedBy={headingId} fallback={item.to} />
         </li>;
       })}
     </ul> : <p className="hb-today-empty"><Icon name="check" size={14} />{partial ? "Nothing needs you in the records that loaded." : "Nothing needs you."}</p>}

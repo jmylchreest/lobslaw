@@ -610,7 +610,8 @@ func (s *Service) jobAction(r *http.Request, owner, id, action string) error {
 				a.State = "cancelled"
 			}
 		case "approve", "deny":
-			if !s.opts.Sample || a.State != "waiting" {
+			// Only the sample workshop's own request is answered in one click; a real task is decided through its task approval.
+			if !s.opts.Sample || a.State != "waiting" || a.Task != "sample" {
 				return errConflict
 			}
 			if action == "approve" {

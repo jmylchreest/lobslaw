@@ -86,6 +86,9 @@ export interface BriefingItem {
   to: string;
   action: string;
   at: number;
+  /** The workspace job and task record behind a request, so a surface can offer its review. */
+  job?: string;
+  task?: string;
 }
 interface Candidate extends BriefingItem { section: BriefingSection; rank: number }
 export interface BriefingPrompt { id: string; bot: string; reason: string }
@@ -120,7 +123,7 @@ export function summarizeCatchUp(data: BriefingData, bots: readonly Pick<Bot, "i
     const common = {
       id: job ? `job:${job.id}` : `task:${approval.id}`,
       title: job?.title || sourceSubject(approval.operation?.summary || approval.operation?.action || "") || "Assigned work",
-      bot: approval.actor.slice(4), to: taskPath(approval.id), at: timestamp(approval.createdAt),
+      bot: approval.actor.slice(4), to: taskPath(approval.id), at: timestamp(approval.createdAt), job: job?.id, task: approval.id,
     };
     if (state === "WAITING" || state === "OUTCOME_UNKNOWN") {
       add({ ...common, section: "needs", rank: 5, status: approvalStatus(state), action: "Review request" });
@@ -131,7 +134,7 @@ export function summarizeCatchUp(data: BriefingData, bots: readonly Pick<Bot, "i
 
   for (const job of jobs) {
     if (job.task && approvals.has(job.task)) continue; // The approval record has the current execution state.
-    const common = { id: `job:${job.id}`, title: job.title, bot: job.bot, at: timestamp(job.created) };
+    const common = { id: `job:${job.id}`, title: job.title, bot: job.bot, at: timestamp(job.created), job: job.id, task: job.task };
     if (needsReview(job)) {
       const to = job.task && !data.workspace?.demo ? taskPath(job.task) : jobPath(job.id);
       add({ ...common, section: "needs", rank: 5, status: job.state === "uncertain" ? "Outcome uncertain" : "Needs approval", to, action: "Review request" });

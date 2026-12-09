@@ -4,6 +4,8 @@ import { api, type InboxItem, type TaskApproval } from "../api";
 import { Markdown } from "../components/Markdown";
 import { useAsyncAction, useLoad } from "../components/ui";
 import { Icon } from "./Icon";
+import { useApprovalDrawer } from "./ApprovalDrawer";
+import { requestCopy } from "./presentation";
 import { formatElapsed, jobElapsed, jobProgress, jobStepResult, jobStepTitle, liveJobLabels, liveJobStatus, liveStepLabels, statusFromTask, truncatedJobResult, type LiveJob, type LiveJobReport, type LiveJobStep } from "./liveJobs";
 
 export function LiveJobCard({
@@ -24,6 +26,7 @@ export function LiveJobCard({
   onChanged: () => void;
 }) {
   const { pending, run } = useAsyncAction();
+  const drawer = useApprovalDrawer();
   const [stopping, setStopping] = useState<string>();
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
@@ -88,12 +91,13 @@ export function LiveJobCard({
         <span>{progress.label}{waiting && ` · ${name(waiting)} is waiting on you`}{elapsed !== undefined && ` · ${formatElapsed(elapsed)}`}</span>
       </p>
       {!!reviews.length && <div className="hb-live-job-links">
-        {reviews.map((step) => (
-          <Link key={step.item.id} to={`/approvals/${encodeURIComponent(step.item.task_id!)}`}>
-            {step.status === "waiting" ? "Review request" : "Review uncertain outcome"} · {name(step)}{" "}
-            <Icon name="arrow" size={14} />
-          </Link>
-        ))}
+        {reviews.map((step) => {
+          const label = <>{step.status === "waiting" ? "Review request" : "Review uncertain outcome"} · {name(step)} <Icon name="arrow" size={14} /></>;
+          return drawer
+            ? <button key={step.item.id} type="button" className="hb-text-btn" aria-haspopup="dialog"
+                onClick={() => drawer.open({ task: step.item.task_id!, bot: step.item.recipient, heading: requestCopy({ name: name(step), approval: step.approval }).heading })}>{label}</button>
+            : <Link key={step.item.id} to={`/approvals/${encodeURIComponent(step.item.task_id!)}`}>{label}</Link>;
+        })}
       </div>}
       {/* Steps and reports stay in the page while closed, so a ?work= link can find and open them. */}
       <details className="hb-live-job-details" onToggle={(e) => setExpanded(e.currentTarget.open)}>
