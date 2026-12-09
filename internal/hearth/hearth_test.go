@@ -49,11 +49,11 @@ func TestDeliveryAttachmentSurvivesRestartAndNeedsGrant(t *testing.T) {
 	}
 	ctx := context.Background()
 	want := "name,status\nfern,done\n"
-	id, err := s.PostDelivery(ctx, "user:james", "fern", "hollow", "turn-test", "Status", "Report ready", "status.csv", base64.StdEncoding.EncodeToString([]byte(want)))
+	id, err := s.PostDelivery(ctx, "user:james", "fern", "hollow", "turn-test", "", "Status", "Report ready", "status.csv", base64.StdEncoding.EncodeToString([]byte(want)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PostDelivery(ctx, "user:james", "fern", "hollow", "turn-test", "Duplicate", "Do not replace", "", ""); err != nil {
+	if _, err := s.PostDelivery(ctx, "user:james", "fern", "hollow", "turn-test", "", "Duplicate", "Do not replace", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.edit("user:james", func(w *workspace) error { w.Deliveries[id].Archived = true; return nil }); err != nil {
@@ -139,7 +139,7 @@ func TestDeliveryGroupUpdatesAllVersionsOrNone(t *testing.T) {
 	ctx := context.Background()
 	var ids []string
 	for _, turn := range []string{"turn-1", "turn-2"} {
-		id, err := s.PostDelivery(ctx, "user:james", "fern", "hollow", turn, "Weekly report", "Report ready", "", "")
+		id, err := s.PostDelivery(ctx, "user:james", "fern", "hollow", turn, "", "Weekly report", "Report ready", "", "")
 		if err != nil {
 			t.Fatal(err)
 		}

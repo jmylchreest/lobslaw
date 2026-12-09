@@ -167,7 +167,7 @@ func TestRetainedAnonymousChatRequiresAuthentication(t *testing.T) {
 			t.Fatal(err)
 		}
 		started := time.Now()
-		s.executeChatTurn(ctx, anonClaims("public"), request, "", nil, func() {}, cancel)
+		s.executeChatTurn(ctx, anonClaims("public"), request, "", botChatJob{}, nil, func() {}, cancel)
 		if elapsed := time.Since(started); elapsed != 0 {
 			t.Errorf("confirmation advanced the clock by %v", elapsed)
 		}

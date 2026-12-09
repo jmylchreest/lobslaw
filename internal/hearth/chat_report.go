@@ -40,5 +40,5 @@ func (s *Service) ChatReport(owner, bot string, ref types.ReportReference) (stri
 	if len(v.Text) > bodyLimit {
 		text += "\n\n[Report excerpt ends here.]"
 	}
-	return fmt.Sprintf("%s (version %d)\n\n%s", trimBytes(artifact.Title, 480), v.Number, text), nil
+	return fmt.Sprintf("%s (version %d)\n\n%s", trimBytes(artifact.Title, chatTitleBytes), v.Number, text), nil
 }

@@ -29,16 +29,17 @@ type JobInput struct {
 
 type Job struct {
 	JobInput
-	ID       string    `json:"id"`
-	Created  time.Time `json:"created"`
-	Request  string    `json:"request,omitempty"`
-	State    string    `json:"state"`
-	Task     string    `json:"task,omitempty"`
-	Error    string    `json:"error,omitempty"`
-	Artifact string    `json:"artifact,omitempty"`
-	Base     int       `json:"base,omitempty"`
-	Origin   string    `json:"origin,omitempty"`
-	Delivery string    `json:"delivery,omitempty"`
+	ID       string     `json:"id"`
+	Created  time.Time  `json:"created"`
+	Request  string     `json:"request,omitempty"`
+	State    string     `json:"state"`
+	Task     string     `json:"task,omitempty"`
+	Error    string     `json:"error,omitempty"`
+	Artifact string     `json:"artifact,omitempty"`
+	Base     int        `json:"base,omitempty"`
+	Origin   string     `json:"origin,omitempty"`
+	Delivery string     `json:"delivery,omitempty"`
+	Replies  []JobReply `json:"replies,omitempty"` // newest last, at most jobReplyLimit
 }
 
 type Outcome struct{ State, Task, Text, Error string }
@@ -77,6 +78,7 @@ type Delivery struct {
 	Version  int       `json:"version,omitempty"`
 	Job      string    `json:"job,omitempty"`
 	Turn     string    `json:"turn,omitempty"`
+	Task     string    `json:"task,omitempty"` // task approval ID of the hob turn that posted it
 	Read     bool      `json:"read"`
 	Archived bool      `json:"archived"`
 }

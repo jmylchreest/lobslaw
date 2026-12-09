@@ -112,6 +112,10 @@ func (s *Server) createRetainedChatTurn(w http.ResponseWriter, r *http.Request, 
 		s.jsonErr(w, http.StatusServiceUnavailable, "uploads are unavailable on remote console gateways")
 		return
 	}
+	job, ok := s.retainedChatJob(w, owner, request)
+	if !ok {
+		return
+	}
 	report, ok := s.retainedChatReport(w, owner, request)
 	if !ok {
 		return
@@ -150,7 +154,7 @@ func (s *Server) createRetainedChatTurn(w http.ResponseWriter, r *http.Request, 
 		stop()
 		releaseUploads()
 	} else {
-		go s.executeChatTurn(ctx, authn.Claims, request, report, attachments, releaseUploads, stop)
+		go s.executeChatTurn(ctx, authn.Claims, request, report, job, attachments, releaseUploads, stop)
 	}
 	respondJSON(w, http.StatusAccepted, turn)
 }
@@ -175,6 +179,27 @@ func (s *Server) retainedChatReport(w http.ResponseWriter, owner string, request
 	return report, true
 }
 
+// retainedChatJob returns a job's context when the job belongs to the signed-in owner and this hob.
+func (s *Server) retainedChatJob(w http.ResponseWriter, owner string, request chatTurnRequest) (botChatJob, bool) {
+	if request.Job == "" {
+		return botChatJob{}, true
+	}
+	if request.Bot == "" || request.Report != nil {
+		s.jsonErr(w, http.StatusBadRequest, "reply to a job in its hob's conversation")
+		return botChatJob{}, false
+	}
+	if s.cfg.Hearth == nil || s.cfg.RemoteConsole != nil {
+		s.jsonErr(w, http.StatusServiceUnavailable, "job context is unavailable on this gateway")
+		return botChatJob{}, false
+	}
+	context, err := s.cfg.Hearth.ChatJob(canonicalUserPrincipal(owner), request.Bot, request.Job)
+	if err != nil {
+		s.jsonErr(w, http.StatusNotFound, "job unavailable in this conversation")
+		return botChatJob{}, false
+	}
+	return botChatJob{ID: request.Job, Request: request.ID, Context: context}, true
+}
+
 func (s *Server) chatTurnVisible(ctx context.Context, claims *types.Claims, bot string, w http.ResponseWriter) bool {
 	if bot == "" {
 		return true
@@ -196,7 +221,7 @@ func (s *Server) chatTurnVisible(ctx context.Context, claims *types.Claims, bot 
 	return true
 }
 
-func (s *Server) executeChatTurn(ctx context.Context, claims *types.Claims, request chatTurnRequest, report string, attachments []types.Attachment, releaseUploads func(), stop context.CancelFunc) {
+func (s *Server) executeChatTurn(ctx context.Context, claims *types.Claims, request chatTurnRequest, report string, job botChatJob, attachments []types.Attachment, releaseUploads func(), stop context.CancelFunc) {
 	defer s.chatTurns.wg.Done()
 	defer stop()
 	defer releaseUploads()
@@ -244,7 +269,7 @@ func (s *Server) executeChatTurn(ctx context.Context, claims *types.Claims, requ
 				}
 			}
 		case request.Bot != "":
-			err = s.runBotChat(ctx, claims, request.Bot, request.Message, report, attachments, func() (chatEmitter, error) { return emit, nil })
+			err = s.runBotChat(ctx, claims, request.Bot, request.Message, report, job, attachments, func() (chatEmitter, error) { return emit, nil })
 		default:
 			var result messageResponse
 			result, err = s.runConsoleChat(ctx, claims, messageRequest{Message: request.Message, SessionID: request.SessionID, TurnID: request.ID}, attachments, func() chatResponder { return &retainedResponder{emit: emit} })

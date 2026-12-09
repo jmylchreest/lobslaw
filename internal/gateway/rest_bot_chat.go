@@ -77,7 +77,7 @@ func (s *Server) handleBotChat(w http.ResponseWriter, r *http.Request, botID str
 	}
 	ctx, stopStream := s.bindStream(r.Context(), authn.LoginID)
 	defer stopStream()
-	err = s.runBotChat(ctx, authn.Claims, botID, body.Message, "", attachments, func() (chatEmitter, error) {
+	err = s.runBotChat(ctx, authn.Claims, botID, body.Message, "", botChatJob{}, attachments, func() (chatEmitter, error) {
 		flusher, ok := w.(http.Flusher)
 		if !ok {
 			// Without flushing, SSE is just a slow JSON response that
