@@ -6,7 +6,15 @@ export interface Delivery { id:string; title:string; kind:string; text:string; b
 export interface FileInfo { name:string; format:string; size:number }
 export interface Version { number:number; text:string; date:string; job:string; base?:number; files:FileInfo[] }
 export interface Artifact { id:string; title:string; bot:string; team:string; approved?:number; versions:Version[]; shares?:Record<string,number> }
-export interface Routine extends JobInput { id:string; cadence:string; time:string; timezone:string; paused:boolean; next:string; last?:string; status?:string }
+export type Cadence = "quick" | "daily" | "weekdays" | "weekly" | "once" | "custom";
+export interface Routine extends JobInput { id:string; cadence:Cadence; time:string; timezone:string; date?:string; days?:number[]; paused:boolean; next:string; last?:string; status?:string; completed?:string }
+export interface SchedulePreview extends Routine { runs:string[] }
+// The server rejects date on any cadence but once and days on any but custom.
+type ScheduleTiming =
+  | { cadence:"once"; date:string; days?:never }
+  | { cadence:"custom"; days:number[]; date?:never }
+  | { cadence:Exclude<Cadence,"once"|"custom">; date?:never; days?:never };
+export type ScheduleRequest = JobInput & { time:string; timezone:string } & ScheduleTiming;
 export interface Monitor { id:string; name:string; bot:string; team:string; url:string; header:string; protocol?:string; readAction?:string; fixAction?:string; investigation?:string; field:string; match:string; fixUrl:string; fixBody:string; interval:number; paused:boolean; next:string; last:string; status:string; history?:{at:string;status:string}[] }
 /** Why a daily agenda is empty or incomplete (calendar.AgendaReason in internal/google/calendar/daily_agenda.go). */
 export type AgendaReason = "not_configured" | "no_calendars" | "partial";
@@ -19,6 +27,7 @@ export const hearthApi = {
   get: <T>(path = "", signal?: AbortSignal) => request<T>(`/v1/hearth${path ? `/${path}` : ""}`, { signal }),
   post: <T>(path:string, value:unknown) => request<T>(`/v1/hearth/${path}`,{method:"POST",body:JSON.stringify(value)}),
 };
+export const previewSchedule = (input:ScheduleRequest) => hearthApi.post<SchedulePreview>("preview-schedule", input);
 export function reportChatPath(artifact: Pick<Artifact,"id"|"bot">, version: number) {
   return `/bots/${encodeURIComponent(artifact.bot)}?${new URLSearchParams({ report: artifact.id, version: String(version) })}`;
 }

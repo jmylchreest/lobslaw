@@ -239,7 +239,7 @@
   .hb-room .composer-in.docked .composer-field { flex: 1; min-width: 0; }
   .hb-room .composer-in.docked .ta { padding: 6px 0; border-radius: 0; font-size: 16px; }
   .composer-tools { gap: 10px; padding: 0; }
-  .hb-room .composer-tools .composer-hint { display: none; }
+  .hb-room .composer-tools .composer-hint,.hb-command + .hb-command { display: none; }
   .hb-command,.hb-room .composer-tools .attach-button,.hb-room .composer-tools .composer-send,.hb-room .composer-tools .composer-stop { position: relative; height: 36px; min-height: 36px; }
   .hb-room .composer-tools .attach-button { width: 36px; }
   .hb-room .composer-tools .attach-button::before,.hb .hb-today-close::before { content: ""; position: absolute; inset: -4px; }

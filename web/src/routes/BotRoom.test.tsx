@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BotRoom, type ConversationPresentation } from "./BotRoom";
+import { BotRoom, composerCommands, type ConversationPresentation } from "./BotRoom";
 
 const hooks = vi.hoisted(() => ({ layout: [] as (() => void | (() => void))[], resize: undefined as (() => void) | undefined, loadIndex: 0 }));
 vi.mock("react", async original => ({
@@ -102,4 +102,11 @@ describe("thread following under fast growth", () => {
     hooks.resize?.();
     expect(pane.scrollTo).toHaveBeenCalledWith({ top: 900, behavior: "instant" });
   });
+});
+
+it("offers New job and New schedule as shortcuts to the builder, with Once chosen for New job", () => {
+  expect(composerCommands.map(({ label, name, to }) => [label, name, to])).toEqual([
+    ["/job", "New job", "/schedules/new?cadence=once"],
+    ["/schedule", "New schedule", "/schedules/new"],
+  ]);
 });

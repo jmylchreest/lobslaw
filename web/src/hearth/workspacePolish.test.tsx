@@ -137,10 +137,10 @@ it("lays pages out the same for every form of a URL the router accepts", () => {
   for (const path of ["/inbox/", "/Inbox/delivery-1/not-a-route"]) expect(layout(path), path).not.toContain("hb-focused");
   const coordinatorLink = (path: string) => render(path).match(/<nav class="hb-channel-list".*?<\/nav>/s)![0].match(/<a [^>]*>/)![0];
   for (const path of ["/", "/bots/bracken", "/bots/bracken/", "/bots/%62racken"]) expect(coordinatorLink(path), path).toContain('aria-current="page"');
-  expect(coordinatorLink("/schedules")).not.toContain('aria-current="page"');
-  // Inbox and Team fill the width under the header; other pages keep the hob list.
-  for (const path of ["/inbox", "/inbox/delivery-1", "/hobs"]) expect(render(path), path).not.toContain('class="hb-channel-list"');
-  for (const path of ["/inbox/delivery-1/not-a-route", "/hobs/fern", "/schedules"]) expect(render(path), path).toContain('class="hb-channel-list"');
+  expect(coordinatorLink("/artifacts")).not.toContain('aria-current="page"');
+  // Inbox, Team and Schedules fill the width under the header; other pages keep the hob list.
+  for (const path of ["/inbox", "/inbox/delivery-1", "/hobs", "/schedules", "/schedules/new", "/schedules/monitor"]) expect(render(path), path).not.toContain('class="hb-channel-list"');
+  for (const path of ["/inbox/delivery-1/not-a-route", "/hobs/fern", "/artifacts"]) expect(render(path), path).toContain('class="hb-channel-list"');
 });
 
 it("shows one Inbox card for repeated deliveries and lets readers open each earlier version", () => {

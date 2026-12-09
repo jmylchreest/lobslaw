@@ -254,8 +254,8 @@ try {
       if (message.text().includes("Content Security Policy")) cspViolations.push(`${fitPage.url()}: ${message.text()}`);
     });
     const fitSections = fitPage.getByRole("navigation", { name: "Sections", exact: true });
-    // Inbox and Team fill the width under the header, so only the other pages list the hobs.
-    for (const [tab, path, heading, hobs] of [["Inbox", "/inbox", "Inbox", 0], ["Schedules", "/schedules", "A rhythm for your Hobs.", 3], ["Files", "/artifacts", "Files", 3], ["Team", "/hobs", "Your team", 0]]) {
+    // Inbox, Team and Schedules fill the width under the header, so only the other pages list the hobs.
+    for (const [tab, path, heading, hobs] of [["Inbox", "/inbox", "Inbox", 0], ["Schedules", "/schedules", "A rhythm for your Hobs.", 0], ["Files", "/artifacts", "Files", 3], ["Team", "/hobs", "Your team", 0]]) {
       await fitPage.setViewportSize({ width: 1440, height: 950 });
       await fitPage.goto(origin + path);
       await fitPage.getByRole("main").getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
@@ -377,12 +377,12 @@ try {
   }
   await page.goto(origin);
   assert.ok(await button("Send").isDisabled());
-  // The composer's shortcut opens the schedule builder rather than writing a command chat would not understand.
+  // The composer's shortcuts open the schedule builder rather than writing a command chat would not understand.
   const newSchedule = button("New schedule");
   assert.equal(await newSchedule.innerText(), "/schedule");
-  assert.equal(await page.getByRole("button", { name: "New job", exact: true }).count(), 0);
+  assert.equal(await button("New job").innerText(), "/job");
   await newSchedule.click();
-  await page.getByRole("heading", { name: "Set up recurring work.", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "What should be ready when you return?", exact: true }).waitFor();
   assert.equal(new URL(page.url()).pathname, "/schedules/new");
   await page.goBack();
   await page.getByRole("textbox", { name: "Message" }).waitFor();
@@ -503,7 +503,7 @@ try {
   await link("Save as a routine").click();
   const routineDraft = await page.getByLabel("The job", { exact: true }).inputValue();
   assert.equal(routineDraft, longBrief);
-  assert.equal(await page.getByLabel("Who should take it?").inputValue(), "pip");
+  assert.ok(await page.getByRole("radio", { name: /^Pip/ }).isChecked());
   await page.unroute(workspaceSource);
   await page.goto(origin);
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
@@ -522,7 +522,7 @@ try {
     const { x, width } = await rail.boundingBox();
     assert.deepEqual([x, width], [originalBox.x, originalBox.width]);
   };
-  for (const [name, path] of [["Files", "/artifacts"], ["Schedules", "/schedules"], ["Chat", "/"]]) {
+  for (const [name, path] of [["Files", "/artifacts"], ["Chat", "/"]]) {
     const tab = workspace.getByRole("link", { name, exact: true });
     await tab.click();
     await page.waitForURL(origin + path);
@@ -534,8 +534,8 @@ try {
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
   await expect(workspace.locator('[aria-current="page"]'), "a section tab claimed Settings").toHaveCount(0);
   await keepsChannels();
-  // Inbox and Team fill the width under the header; the hob list steps aside and comes back unchanged.
-  for (const [name, path] of [["Inbox", "/inbox"], ["Team", "/hobs"]]) {
+  // Inbox, Team and Schedules fill the width under the header; the hob list steps aside and comes back unchanged.
+  for (const [name, path] of [["Inbox", "/inbox"], ["Team", "/hobs"], ["Schedules", "/schedules"]]) {
     const tab = workspace.getByRole("link", { name, exact: true });
     await tab.click();
     await page.waitForURL(origin + path);
@@ -796,11 +796,89 @@ try {
   assert.equal(await page.getByRole("navigation", { name: "Breadcrumb", exact: true }).getByRole("link", { name: "Schedules", exact: true }).getAttribute("href"), "/schedules");
   await page.getByText("Sample jobs",{exact:true}).click();
   await button("Use sample brief").click();
-  await page.getByLabel("Repeat").selectOption("quick");
-  await button("Create recurring schedule").click();
+  await page.getByRole("radio", { name: "Every 30 seconds · test" }).check();
+  await button("Create schedule").click();
   await button("Run now").click();
   await link("Last job").click();
   await link("Read delivery →").waitFor();
+
+  // The schedule builder, from a browser in Chicago: its zone, Once and Custom cadences, and the live Summary.
+  {
+    const scheduler = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "America/Chicago" });
+    scheduler.on("pageerror", e => errors.push(e.message));
+    // The owner saved a zone in Settings above; the sample reviewer has none, so the builder offers the browser's.
+    await scheduler.context().addCookies([{ name: "hob_sample_account", value: "reviewer", url: origin }]);
+    const chicagoDay = days => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.now() + days * 86_400_000);
+    const openBuilder = async () => {
+      await scheduler.goto(origin + "/schedules/new");
+      await scheduler.getByRole("heading", { name: "What should be ready when you return?", exact: true }).waitFor();
+    };
+    const summary = scheduler.getByRole("complementary", { name: "Summary", exact: true });
+    const sentence = summary.locator(".hb-sb-sentence");
+    const runs = summary.getByRole("listitem");
+    const previewRun = scheduler.getByRole("button", { name: "Preview first run", exact: true }), create = scheduler.getByRole("button", { name: "Create schedule", exact: true });
+    // The zone is always a real one: the browser's by default, and the picker offers no empty choice.
+    await openBuilder();
+    await scheduler.locator(".hb-sb-zone").getByText("America/Chicago", { exact: true }).waitFor();
+    await scheduler.getByRole("button", { name: "Change time zone", exact: true }).click();
+    const zone = scheduler.getByLabel("Time zone", { exact: true });
+    assert.equal(await zone.inputValue(), "America/Chicago");
+    assert.equal(await zone.locator('option[value=""]').count(), 0, "the zone picker offers no zone");
+    for (const cadence of ["Daily", "Once", "Custom"]) {
+      await scheduler.getByRole("radio", { name: cadence, exact: true }).check();
+      if (cadence === "Custom") await scheduler.getByRole("button", { name: "Wednesday", exact: true }).click();
+      await assertHobAccessibility(scheduler);
+    }
+    // A schedule in another zone than the workspace's says so in the list.
+    await scheduler.getByRole("radio", { name: "Daily", exact: true }).check();
+    await scheduler.getByLabel("The job", { exact: true }).fill("Send the morning digest for Tokyo.");
+    await zone.selectOption("Asia/Tokyo");
+    await expect(sentence).toContainText("Asia/Tokyo time");
+    await create.click();
+    await scheduler.waitForURL(origin + "/schedules");
+    await scheduler.locator(".hb-table-row").filter({ hasText: "Send the morning digest for Tokyo." }).getByText("Every day · 06:30 · Asia/Tokyo", { exact: true }).waitFor();
+    // Custom days: the Summary waits for a day, then lists the next four runs on the chosen days.
+    await openBuilder();
+    await scheduler.getByLabel("The job", { exact: true }).fill("Summarise the support queue for the team.");
+    await scheduler.getByText("Job title (optional)", { exact: true }).click();
+    await scheduler.getByLabel("Title", { exact: true }).fill("Custom day digest");
+    await scheduler.getByRole("radio", { name: /^Fern/ }).check();
+    await scheduler.getByRole("radio", { name: "Custom", exact: true }).check();
+    await summary.getByText("Choose at least one day.", { exact: true }).waitFor();
+    for (const action of [previewRun, create]) {
+      assert.ok(await action.isDisabled(), "a custom schedule with no days could be previewed or created");
+      await expect(action).toHaveAccessibleDescription("Choose at least one day.");
+    }
+    for (const day of ["Monday", "Thursday"]) await scheduler.getByRole("button", { name: day, exact: true }).click();
+    assert.deepEqual(await Promise.all(["Monday", "Tuesday", "Thursday"].map(day => scheduler.getByRole("button", { name: day, exact: true }).getAttribute("aria-pressed"))), ["true", "false", "true"]);
+    await scheduler.getByLabel("Time", { exact: true }).fill("07:15");
+    await expect(sentence).toContainText("on Mondays and Thursdays at 07:15 America/Chicago time");
+    await expect(runs).toHaveCount(4);
+    for (const run of await runs.allInnerTexts()) assert.match(run, /^(Mon|Thu) /);
+    await previewRun.click();
+    await summary.getByRole("status").filter({ hasText: /^First run: (Mon|Thu) .* at 07:15, America\/Chicago time\.$/ }).waitFor();
+    await create.click();
+    await scheduler.waitForURL(origin + "/schedules");
+    await scheduler.locator(".hb-table-row").filter({ hasText: "Custom day digest" }).getByText("Mon, Thu · 07:15", { exact: true }).waitFor();
+    // Once: the date starts tomorrow in the schedule's zone, and the Summary shows the single run.
+    await openBuilder();
+    await scheduler.getByLabel("The job", { exact: true }).fill("Check the orchard notebook once.");
+    await scheduler.getByRole("radio", { name: "Once", exact: true }).check();
+    const onceDate = scheduler.getByLabel("Date", { exact: true });
+    assert.equal(await onceDate.inputValue(), chicagoDay(1));
+    assert.equal(await onceDate.getAttribute("max"), chicagoDay(365));
+    const once = chicagoDay(40), [year, month, day] = once.split("-").map(Number), onceDay = new Date(Date.UTC(year, month - 1, day, 12));
+    const named = options => onceDay.toLocaleDateString("en-GB", { timeZone: "UTC", ...options });
+    await onceDate.fill(once);
+    await scheduler.getByLabel("Time", { exact: true }).fill("09:00");
+    await expect(sentence).toContainText(`once, on ${named({ weekday: "long" })} ${day} ${named({ month: "long" })} ${year}, at 09:00 America/Chicago time`);
+    const onceLabel = named({ weekday: "short", day: "numeric", month: "short" });
+    await expect(runs).toHaveText([onceLabel]);
+    await create.click();
+    await scheduler.waitForURL(origin + "/schedules");
+    await scheduler.locator(".hb-table-row").filter({ hasText: "Check the orchard notebook once." }).getByText(`Once · ${onceLabel} · 09:00`, { exact: true }).waitFor();
+    await scheduler.close();
+  }
 
   await page.setViewportSize({width:390,height:844});
   const tabBar = page.locator(".hb-tabbar");
@@ -1549,9 +1627,21 @@ try {
     await composer.fill("check this week's prices");
     await warmPage.getByRole("button", { name: "New schedule", exact: true }).click();
     await warmPage.waitForURL(origin + "/schedules/new");
-    await warmPage.getByRole("heading", { name: "Set up recurring work.", exact: true }).waitFor();
+    await warmPage.getByRole("heading", { name: "What should be ready when you return?", exact: true }).waitFor();
     assert.ok(await settled());
     assert.deepEqual(turns, [], "the /schedule chip sent the draft");
+    // The /job chip opens the same builder with Once chosen, sends nothing and leaves the draft as it was.
+    await warmPage.goto(origin);
+    await composer.fill("check this week's prices");
+    await warmPage.getByRole("button", { name: "New job", exact: true }).click();
+    await warmPage.waitForURL(origin + "/schedules/new?cadence=once");
+    await warmPage.getByRole("heading", { name: "What should be ready when you return?", exact: true }).waitFor();
+    assert.ok(await warmPage.getByRole("radio", { name: "Once", exact: true }).isChecked(), "New job did not choose Once");
+    assert.ok(!await warmPage.getByRole("radio", { name: "Daily", exact: true }).isChecked(), "New job left Daily chosen");
+    await warmPage.goBack();
+    await expect(composer).toHaveValue("check this week's prices");
+    assert.ok(await settled());
+    assert.deepEqual(turns, [], "the /job chip sent the draft");
     await warmPage.goto(origin);
     await composer.waitFor();
     // Messages are flat: no bubble, the sender's name and a mono time above the text, for the reader and for the hob.
@@ -1569,7 +1659,7 @@ try {
     await expect(warmPage.locator(".msg .bubble")).toHaveCount(0);
     await warmContext.close();
   }
-  // On a touch phone, Send, the /schedule chip, Today's Review and the drawer's Close can each be tapped across at least 44px each way.
+  // On a touch phone, Send, the /job chip, Today's Review, the drawer's Close and the builder's options each take a 44px tap; /schedule steps aside there.
   {
     const touchContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block", timezoneId: "UTC" });
     const touchTask = { id: "touch-task", actor: "bot:pip", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
@@ -1585,6 +1675,7 @@ try {
     await touchPage.getByRole("textbox", { name: "Message", exact: true }).waitFor();
     assert.ok(await touchPage.evaluate(() => matchMedia("(pointer: coarse)").matches), "the phone did not report a coarse pointer");
     const assertTapArea = async (name, target) => {
+      await target.evaluate(el => el.scrollIntoView({ block: "center" }));
       const area = await target.evaluate(el => {
         const box = el.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2;
         const reach = (dx, dy) => { let step = 0; while (step < 40 && el.contains(document.elementFromPoint(x + dx * (step + 0.5), y + dy * (step + 0.5)))) step += 0.5; return step; };
@@ -1592,7 +1683,8 @@ try {
       });
       assert.ok(area.width >= 44 && area.height >= 44, `${name} can be tapped across only ${area.width}×${area.height}px on a touch phone`);
     };
-    for (const name of ["Send", "New schedule"]) await assertTapArea(name, touchPage.getByRole("button", { name, exact: true }));
+    for (const name of ["Send", "New job"]) await assertTapArea(name, touchPage.getByRole("button", { name, exact: true }));
+    await expect(touchPage.getByRole("button", { name: "New schedule", exact: true })).toBeHidden();
     await touchPage.getByRole("button", { name: "Today", exact: true }).click();
     const touchReview = touchPage.getByRole("dialog", { name: "Today", exact: true }).getByRole("region", { name: "Needs you", exact: true }).getByRole("button", { name: "Review", exact: true });
     await assertTapArea("Today's Review", touchReview);
@@ -1601,6 +1693,15 @@ try {
     await touchDrawer.getByText("tool:web_fetch https://example.com/prices", { exact: true }).waitFor();
     await touchDrawer.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
     await assertTapArea("The drawer's Close", touchDrawer.getByRole("button", { name: "Close", exact: true }));
+    await touchPage.goto(origin + "/schedules/new");
+    await touchPage.getByRole("heading", { name: "What should be ready when you return?", exact: true }).waitFor();
+    await assertTapArea("The Once option", touchPage.locator("label.hb-sb-option").filter({ hasText: "Once" }));
+    await assertTapArea("The CSV format", touchPage.getByRole("button", { name: "CSV", exact: true }));
+    await assertTapArea("The first Try chip", touchPage.locator(".hb-sb-suggestions .hb-chip").first());
+    await assertTapArea("The breadcrumb's Schedules link", touchPage.getByRole("navigation", { name: "Breadcrumb", exact: true }).getByRole("link", { name: "Schedules", exact: true }));
+    await assertTapArea("Change time zone", touchPage.getByRole("button", { name: "Change time zone", exact: true }));
+    await assertTapArea("The time", touchPage.getByLabel("Time", { exact: true }));
+    await assertTapArea("Create schedule", touchPage.getByRole("button", { name: "Create schedule", exact: true }));
     // The reader's back link and 32px icon buttons reach 44px by overhang on a touch phone.
     await touchPage.goto(origin + "/inbox");
     await touchPage.getByRole("region", { name: "Inbox", exact: true }).getByRole("button", { name: /What people keep asking us/ }).first().click();

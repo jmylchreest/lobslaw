@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
-import fixtureJSON from "./hearth/contracts.fixture.json?raw";
-import type { AgendaReason, DailyAgenda, DailyEvent } from "./hearth/model";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fromBinary, fromJsonString, fromJson, toBinary, toJson } from "@bufbuild/protobuf";
 import { ConsoleBotPatchSchema, ConsoleBotSchema, TaskApprovalRecordSchema } from "./gen/lobslaw/v1/lobslaw_pb";
+import fixtureJSON from "./hearth/contracts.fixture.json?raw";
+import * as api from "./api";
+import { previewSchedule, type AgendaReason, type Cadence, type DailyAgenda, type DailyEvent, type Routine, type SchedulePreview, type ScheduleRequest } from "./hearth/model";
 
 describe("generated console contracts", () => {
  it("preserves omitted, false, empty-string and empty-list patches", () => {
@@ -60,3 +61,78 @@ describe("daily agenda contract", () => {
   expect(Object.values(agendas).map(agenda => agenda.reason).sort()).toEqual(Object.keys(reasons).sort());
  });
 });
+// Each Shape lists a Hearth type's fields, so a fixture section that passes expectShape has exactly the keys the type declares.
+type Shape<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? "optional" : "required" };
+const fixture: Record<string, unknown> = JSON.parse(fixtureJSON);
+
+function expectShape<T>(value: unknown, shape: Shape<T>): asserts value is T {
+ expect(value).toBeTypeOf("object");
+ const keys = Object.keys(value as object);
+ const known: string[] = Object.keys(shape);
+ const required = Object.entries(shape).filter(([, need]) => need === "required").map(([key]) => key);
+ expect(keys.filter(key => !known.includes(key))).toEqual([]);
+ expect(required.filter(key => !keys.includes(key))).toEqual([]);
+}
+const instant = (value: string) => expect(new Date(value).toISOString().replace(".000Z", "Z")).toBe(value);
+
+const cadences: Record<Cadence, true> = { quick: true, daily: true, weekdays: true, weekly: true, once: true, custom: true };
+const routineShape: Shape<Routine> = {
+ id: "required", title: "required", outcome: "required", bot: "required", team: "required", context: "required", formats: "required",
+ cadence: "required", time: "required", timezone: "required", date: "optional", days: "optional", paused: "required",
+ next: "required", last: "optional", status: "optional", completed: "optional",
+};
+const previewShape: Shape<SchedulePreview> = { ...routineShape, runs: "required" };
+
+function expectSchedule(value: Routine) {
+ expect(Object.keys(cadences)).toContain(value.cadence);
+ instant(value.next);
+ if (value.completed !== undefined) instant(value.completed);
+ if (value.cadence === "once") expect(value.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+ else expect(value.date).toBeUndefined();
+ if (value.cadence === "custom") {
+  expect(value.days?.length).toBeGreaterThan(0);
+  expect(value.days).toEqual([...new Set(value.days)].sort());
+  for (const day of value.days!) expect(Number.isInteger(day) && day >= 0 && day <= 6).toBe(true);
+ } else expect(value.days).toBeUndefined();
+}
+
+describe("Hearth schedule contracts", () => {
+ afterEach(() => vi.restoreAllMocks());
+ it.each(["scheduleOnce", "scheduleOnceCompleted", "scheduleCustom"])("%s matches Routine", name => {
+  const schedule = fixture[name];
+  expectShape<Routine>(schedule, routineShape);
+  expectSchedule(schedule);
+ });
+ it.each([["schedulePreviewCustom", 4], ["schedulePreviewOnce", 1]] as const)("%s matches SchedulePreview with %i runs", (name, count) => {
+  const preview = fixture[name];
+  expectShape<SchedulePreview>(preview, previewShape);
+  expectSchedule(preview);
+  expect(preview.runs).toHaveLength(count);
+  preview.runs.forEach(instant);
+  expect(preview.runs[0]).toBe(preview.next);
+ });
+ it("posts the request to preview-schedule", async () => {
+  const request = vi.spyOn(api, "request").mockResolvedValue(fixture.schedulePreviewCustom);
+  const body: ScheduleRequest = { title: "Pricing watch", outcome: "Check competitor pricing pages", bot: "pip", team: "team-1", context: "", formats: ["md"], cadence: "custom", time: "07:00", timezone: "Europe/London", days: [1, 3, 5] };
+  await previewSchedule(body);
+  expect(request).toHaveBeenCalledWith("/v1/hearth/preview-schedule", { method: "POST", body: JSON.stringify(body) });
+ });
+ it("sends date only for once and days only for custom", () => {
+  const job = { title: "t", outcome: "o", bot: "b", team: "g", context: "", formats: ["md"], time: "07:00", timezone: "Europe/London" };
+  const request = (value: ScheduleRequest) => value.cadence;
+  expect([
+   request({ ...job, cadence: "once", date: "2026-12-24" }),
+   request({ ...job, cadence: "custom", days: [1, 3] }),
+   request({ ...job, cadence: "daily" }),
+   // @ts-expect-error a once schedule needs a date
+   request({ ...job, cadence: "once" }),
+   // @ts-expect-error a custom schedule needs days
+   request({ ...job, cadence: "custom" }),
+   // @ts-expect-error days apply only to custom
+   request({ ...job, cadence: "daily", days: [1] }),
+   // @ts-expect-error a date applies only to once
+   request({ ...job, cadence: "weekly", date: "2026-12-24" }),
+  ]).toHaveLength(7);
+ });
+});
+

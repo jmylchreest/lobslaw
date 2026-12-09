@@ -4,15 +4,21 @@ import { SubmitButton, Switch, useAsyncAction } from "../components/ui";
 import { api, request } from "../api";
 import { PushControls } from "../components/PushControls";
 import { InstallApp } from "../components/Pwa";
-import { Button, chime, useDesk } from "./Hearth";
-import { botName } from "./presentation";
-import { date, hearthApi, type JobInput, type Prefs, type Routine } from "./model";
+import { Button, chime, Portrait, useDesk } from "./Hearth";
+import { botName, hobRole } from "./presentation";
+import { date, hearthApi, previewSchedule, type JobInput, type Prefs, type ScheduleRequest } from "./model";
 import { Icon } from "./Icon";
 import { GitHubPanel } from "./GitHubPanel";
-import { timeZoneOrBrowser } from "./timezone";
+import { browserTimeZone, isTimeZone, timeZoneOrBrowser } from "./timezone";
+import { cadenceOptions, deliveryFormats, ONCE_MAX_DAYS, routineFrequency, runLabel, scheduleRequest, scheduleSentence, scheduleSuggestions, scheduleZone, timingProblem, weekdays, zoneDate, zoneOptions, type ScheduleTimingForm } from "./schedule";
 import { themePreferences, useHearthTheme, type ThemePreference } from "./hearthTheme";
 
 const themeLabels: Record<ThemePreference, string> = { system: "System", light: "Light", dark: "Dark" };
+
+// Long enough that typing the job does not ask the server for runs on every keystroke.
+const PREVIEW_DELAY_MS = 500;
+
+type RunsPreview = { key: string; runs?: string[]; error?: string };
 
 export function GiveJob() {
   const { state, bots, team, mutate, setMessage } = useDesk();
@@ -33,15 +39,22 @@ export function GiveJob() {
     source && bots.some((b) => b.id === source.bot && b.enabled) ? source.bot : query.get("bot") || "",
   );
   const [context, setContext] = useState("");
-  const [files, setFiles] = useState(source?.formats ?? ["pdf", "csv"]);
-  const [cadence, setCadence] = useState("daily");
-  const [time, setTime] = useState("06:30");
-  const [zone, setZone] = useState(() => timeZoneOrBrowser(state.prefs.timezone));
+  const [files, setFiles] = useState(source?.formats ?? ["pdf"]);
+  const [timing, setTiming] = useState<ScheduleTimingForm>(() => {
+    const zone = scheduleZone(state.prefs.timezone);
+    // New job in the composer opens the builder with ?cadence=once; any cadence the builder offers can be asked for.
+    const asked = cadenceOptions.find((option) => option.value === query.get("cadence") && (!option.sampleOnly || state.demo));
+    return { cadence: asked?.value ?? "daily", time: "06:30", date: zoneDate(zone, 1), days: [], zone };
+  });
+  const [changingZone, setChangingZone] = useState(false);
+  const [runs, setRuns] = useState<RunsPreview>();
   const [extra, setExtra] = useState("");
   const [error, setError] = useState("");
   const [showInputs, setShowInputs] = useState(false);
   const [filename, setFilename] = useState("");
-  const choice = bot || bots.find((b) => b.enabled && b.is_coordinator)?.id || bots.find((b) => b.enabled)?.id || "";
+  const hobs = bots.filter((b) => b.enabled);
+  const lead = hobs.find((b) => b.is_coordinator) || hobs[0];
+  const choice = bot || lead?.id || "";
   const payload: JobInput = {
     title: title.trim() || outcome.trim().split(/\n/)[0].slice(0, 76),
     outcome,
@@ -50,12 +63,16 @@ export function GiveJob() {
     context: context || state.notes?.[choice] || "",
     formats: files,
   };
+  const body = scheduleRequest(payload, timing);
+  const problem = timingProblem(timing);
+  const previewKey = choice && outcome.trim() && !problem ? JSON.stringify(body) : "";
   const running = useRef(false);
+  const zonePicker = useRef<HTMLSelectElement>(null);
   const { pending: previewing, run: runPreview } = useAsyncAction();
   const [, save, saving] = useActionState(async () => {
     try {
-      await mutate("schedules", { ...payload, cadence, time, timezone: zone });
-      setMessage("Recurring schedule saved.");
+      await mutate("schedules", body);
+      setMessage("Schedule saved.");
       nav("/schedules");
     } catch (error) {
       setError((error as Error).message);
@@ -65,8 +82,35 @@ export function GiveJob() {
   }, undefined);
   const busy = saving || previewing;
 
+  useEffect(() => {
+    if (!previewKey) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      previewSchedule(JSON.parse(previewKey) as ScheduleRequest).then(
+        (preview) => live && setRuns({ key: previewKey, runs: preview.runs }),
+        (error: Error) => live && setRuns({ key: previewKey, error: error.message }),
+      );
+    }, PREVIEW_DELAY_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [previewKey]);
+
+  // "Change" unmounts once pressed, so keyboard focus moves on to the picker that replaces it.
+  useEffect(() => {
+    if (changingZone) zonePicker.current?.focus();
+  }, [changingZone]);
+
+  function changeTiming(change: Partial<ScheduleTimingForm>) {
+    setTiming({ ...timing, ...change });
+    setExtra("");
+    setError("");
+  }
+
   function beginSave(event: FormEvent<HTMLFormElement>) {
-    if (running.current) {
+    if (running.current || problem) {
+      if (problem) setError(problem);
       event.preventDefault();
       return;
     }
@@ -76,17 +120,18 @@ export function GiveJob() {
 
   function preview() {
     if (running.current) return;
+    if (problem) {
+      setError(problem);
+      return;
+    }
     running.current = true;
     setError("");
     runPreview(async () => {
       try {
-        const schedule = await hearthApi.post<Routine>("preview-schedule", {
-          ...payload,
-          cadence,
-          time,
-          timezone: zone,
-        });
-        setExtra(`First run: ${date(schedule.next)}`);
+        const schedule = await previewSchedule(body);
+        setRuns({ key: JSON.stringify(body), runs: schedule.runs });
+        const first = runLabel(schedule.runs[0], timing.zone, timing.cadence);
+        setExtra(`First run: ${first}${timing.cadence === "quick" ? "" : ` at ${timing.time}`}, ${timing.zone} time.`);
       } catch (error) {
         setError((error as Error).message);
       } finally {
@@ -108,44 +153,72 @@ export function GiveJob() {
       setError("Could not read the file");
     }
   };
+  const toggleFormat = (format: string) =>
+    setFiles(deliveryFormats.map((f) => f.value).filter((f) => (f === format) !== files.includes(f)));
+  const saved = isTimeZone(state.prefs.timezone) ? state.prefs.timezone : "";
+  const zoneOrigin =
+    timing.zone === saved ? "from Settings" : timing.zone === browserTimeZone() ? "from this browser" : "chosen here";
+  const who = choice ? botName(bots, choice) : "";
+  const sentence = scheduleSentence({ who, title: title.trim(), form: timing, formats: files });
+  const current = runs && runs.key === previewKey ? runs : undefined;
   return (
-    <div className="hb-page hb-create-job">
-      <nav className="hb-breadcrumb" aria-label="Breadcrumb">
-        <Link to="/schedules">
-          <Icon name="back" size={16} /> Schedules
-        </Link>
-        <span>/</span>
-        <span>New schedule</span>
-      </nav>
-      <h1>Set up recurring work.</h1>
-      <p>Tell Hob what to do on a schedule. You can also ask about recurring work in your main chat.</p>
-      {source && (
-        <p>
-          Drafted from <Link to={`/jobs/${encodeURIComponent(source.id)}`}>{source.title}</Link>. Edit the reusable
-          steps and timing before saving.
-        </p>
-      )}
-      <div className="hb-form-layout">
-        <form className="hb-job-form" action={save} onSubmit={beginSave}>
-          <section className="hb-field">
+    <div className="hb-schedule-page">
+      <form className="hb-schedule-builder" action={save} onSubmit={beginSave}>
+        <div className="hb-sb-main">
+          <nav className="hb-breadcrumb" aria-label="Breadcrumb">
+            <Link to="/schedules">Schedules</Link>
+            <span aria-hidden="true">/</span>
+            <span>New schedule</span>
+          </nav>
+          <div className="hb-sb-intro">
+            <h1>What should be ready when you return?</h1>
+            {source && (
+              <p>
+                Drafted from <Link to={`/jobs/${encodeURIComponent(source.id)}`}>{source.title}</Link>. Edit the
+                reusable steps and timing before saving.
+              </p>
+            )}
+          </div>
+          <section className="hb-sb-field">
             <label htmlFor="hb-outcome">The job</label>
             <textarea
               id="hb-outcome"
               required
               maxLength={12000}
-              rows={2}
-              placeholder="What should be ready when you return?"
+              rows={3}
+              placeholder="Summarise the support queue and flag anything that needs a reply today."
+              aria-describedby="hb-outcome-hint"
               value={outcome}
               onChange={(e) => setOutcome(e.target.value)}
             />
-            <small>Be specific about the result you want, not every step.</small>
-          </section>
-          <section className="hb-field hb-source-field">
-            <div className="hb-actions">
+            <div className="hb-sb-suggestions">
+              <span id="hb-outcome-hint">Try:</span>
+              {scheduleSuggestions.map((suggestion) => (
+                <button
+                  type="button"
+                  className="hb-chip"
+                  key={suggestion.title}
+                  onClick={() => {
+                    setTitle(suggestion.title);
+                    setOutcome(suggestion.outcome);
+                  }}
+                >
+                  {suggestion.title}
+                </button>
+              ))}
+            </div>
+            <div className="hb-sb-extras">
               <Button onClick={() => setShowInputs(!showInputs)}>
                 <Icon name="plus" size={15} /> Add files or links
               </Button>
               {filename && <small>{filename}</small>}
+              <details className="hb-sb-title">
+                <summary>Job title (optional)</summary>
+                <label className="sr-only" htmlFor="hb-title">
+                  Title
+                </label>
+                <input id="hb-title" maxLength={180} value={title} onChange={(e) => setTitle(e.target.value)} />
+              </details>
             </div>
             {showInputs && (
               <div className="hb-card stack">
@@ -167,117 +240,143 @@ export function GiveJob() {
               </div>
             )}
           </section>
-          <section className="hb-field">
-            <label htmlFor="hb-assignee">Who should take it?</label>
-            <select id="hb-assignee" value={bot} onChange={(e) => setBot(e.target.value)}>
-              <option value="">Let the Hobs choose</option>
-              {bots
-                .filter((b) => b.enabled)
-                .map((b) => (
-                  <option value={b.id} key={b.id}>
-                    {b.display_name}
-                  </option>
-                ))}
-            </select>
-            {choice && (
-              <small>
-                {bot
-                  ? `${botName(bots, choice)} will take this job.`
-                  : `${botName(bots, choice)} will take it and can coordinate handoffs.`}
-              </small>
-            )}
-          </section>
-          {cadence !== "once" && (
-            <section className="hb-time-fields">
-              <label>
-                Repeat
-                <select
-                  value={cadence}
-                  onChange={(e) => {
-                    setCadence(e.target.value);
-                    setExtra("");
-                  }}
-                >
-                  <option value="daily">Daily</option>
-                  <option value="weekdays">Every weekday</option>
-                  <option value="weekly">Weekly · Monday</option>
-                  {state.demo && <option value="quick">Every 30 seconds · test</option>}
-                </select>
+          <fieldset className="hb-sb-field hb-sb-hobs">
+            <legend>Who takes it</legend>
+            <label className="hb-sb-hob">
+              <input type="radio" name="hob" value="" checked={!bot} onChange={() => setBot("")} />
+              <span className="hb-sb-hob-art" aria-hidden="true">A</span>
+              <span>
+                <strong>Auto</strong>
+                <small>{lead ? `${botName(bots, lead.id)} picks` : "No hob is on duty"}</small>
+              </span>
+            </label>
+            {hobs.map((b) => (
+              <label className="hb-sb-hob" key={b.id}>
+                <input type="radio" name="hob" value={b.id} checked={bot === b.id} onChange={() => setBot(b.id)} />
+                <Portrait bot={b.id} size={28} />
+                <span>
+                  <strong>{b.display_name || b.id}</strong>
+                  <small>{hobRole(b)}</small>
+                </span>
               </label>
-              {cadence !== "quick" && (
-                <div className="hb-time-pair">
-                  <label>
-                    At
-                    <input
-                      type="time"
-                      value={time}
-                      onChange={(e) => {
-                        setTime(e.target.value);
-                        setExtra("");
-                      }}
-                    />
+            ))}
+          </fieldset>
+          <fieldset className="hb-sb-field hb-sb-when">
+            <legend>When</legend>
+            <div className="hb-sb-when-row">
+              <div className="hb-sb-options">
+                {cadenceOptions
+                  .filter((option) => !option.sampleOnly || state.demo)
+                  .map((option) => (
+                    <label key={option.value} className="hb-sb-option">
+                      <input
+                        type="radio"
+                        name="cadence"
+                        value={option.value}
+                        checked={timing.cadence === option.value}
+                        onChange={() => changeTiming({ cadence: option.value })}
+                      />
+                      {timing.cadence === option.value && <Icon name="check" size={12} />}
+                      {option.label}
+                    </label>
+                  ))}
+              </div>
+              {timing.cadence !== "quick" && (
+                <div className="hb-sb-time">
+                  <span aria-hidden="true">at</span>
+                  <label className="sr-only" htmlFor="hb-time">
+                    Time
                   </label>
-                  <label>
-                    Timezone
-                    <input
-                      value={zone}
-                      onChange={(e) => {
-                        setZone(e.target.value);
-                        setExtra("");
-                      }}
-                    />
-                  </label>
+                  <input
+                    id="hb-time"
+                    type="time"
+                    required
+                    value={timing.time}
+                    onChange={(e) => changeTiming({ time: e.target.value })}
+                  />
                 </div>
               )}
-            </section>
-          )}
-          <section className="hb-field">
-            <label>
-              Deliver as
-              <select
-                value={files.join(",")}
-                onChange={(e) => setFiles(e.target.value ? e.target.value.split(",") : [])}
-              >
-                <option value="pdf,csv">Report with PDF and CSV</option>
-                <option value="">Report in Inbox</option>
-                <option value="pdf">Report with PDF</option>
-                <option value="csv">Report with CSV</option>
-                <option value="md">Report with Markdown</option>
-              </select>
-            </label>
-            <small>Saved to your Inbox and artifact library.</small>
-          </section>
-          <details className="hb-form-options">
-            <summary>Job title (optional)</summary>
-            <label className="sr-only" htmlFor="hb-title">
-              Title
-            </label>
-            <input id="hb-title" maxLength={180} value={title} onChange={(e) => setTitle(e.target.value)} />
-          </details>
-          {extra && <p role="status">{extra}</p>}
-          {error && (
-            <div role="alert" className="hb-notice">
-              {error}
             </div>
-          )}
-          <div className="hb-actions">
-            <SubmitButton
-              className="hb-btn primary"
-              busy={saving}
-              disabled={previewing || !choice}
-              pendingLabel="Saving…"
-            >
-              Create recurring schedule
-            </SubmitButton>
-            <Link className="hb-text-btn" to="/schedules">
-              Cancel
-            </Link>
-            <button className="hb-btn " type="button" onClick={preview} disabled={busy} aria-busy={previewing}>
-              Preview first run
-            </button>
-          </div>
+            {timing.cadence === "once" && (
+              <div className="hb-sb-date">
+                <label htmlFor="hb-date">Date</label>
+                <input
+                  id="hb-date"
+                  type="date"
+                  required
+                  min={zoneDate(timing.zone)}
+                  max={zoneDate(timing.zone, ONCE_MAX_DAYS)}
+                  value={timing.date}
+                  onChange={(e) => changeTiming({ date: e.target.value })}
+                />
+              </div>
+            )}
+            {timing.cadence === "custom" && (
+              <div className="hb-sb-days" role="group" aria-labelledby="hb-days-label">
+                <span id="hb-days-label">Days</span>
+                {weekdays.map((w) => {
+                  const on = timing.days.includes(w.day);
+                  return (
+                    <button
+                      type="button"
+                      className="hb-sb-option"
+                      key={w.day}
+                      aria-pressed={on}
+                      aria-label={w.name}
+                      onClick={() =>
+                        changeTiming({ days: on ? timing.days.filter((d) => d !== w.day) : [...timing.days, w.day] })
+                      }
+                    >
+                      {on && <Icon name="check" size={12} />}
+                      {w.short}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {changingZone ? (
+              <div className="hb-sb-zone-pick">
+                <label htmlFor="hb-zone">Time zone</label>
+                <select id="hb-zone" ref={zonePicker} value={timing.zone} onChange={(e) => changeTiming({ zone: e.target.value })}>
+                  {zoneOptions(timing.zone).map((zone) => (
+                    <option key={zone} value={zone}>
+                      {zone}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <p className="hb-sb-zone">
+                <span className="sr-only">Time zone: </span>
+                <span>{timing.zone}</span>
+                <span> · {zoneOrigin} · </span>
+                <button type="button" className="hb-text-btn" onClick={() => setChangingZone(true)}>
+                  Change<span className="sr-only"> time zone</span>
+                </button>
+              </p>
+            )}
+          </fieldset>
+          <fieldset className="hb-sb-field hb-sb-deliver">
+            <legend>Deliver as</legend>
+            <div className="hb-sb-pills">
+              <span className="hb-sb-always">Inbox note, always</span>
+              {deliveryFormats.map((format) => (
+                <button
+                  type="button"
+                  className={`hb-sb-option${format.value === "md" ? "" : " mono"}`}
+                  key={format.value}
+                  aria-pressed={files.includes(format.value)}
+                  onClick={() => toggleFormat(format.value)}
+                >
+                  {files.includes(format.value) && <Icon name="check" size={12} />}
+                  {format.label}
+                </button>
+              ))}
+            </div>
+            <small>Files are attached to the note and saved to your library.</small>
+          </fieldset>
           {state.demo && (
-            <details className="hb-form-options">
+            <details className="hb-sb-samples">
               <summary>Sample jobs</summary>
               <div className="hb-actions">
                 <Button
@@ -300,30 +399,77 @@ export function GiveJob() {
               </div>
             </details>
           )}
-        </form>
-        <aside className="hb-form-aside">
-          <h2>You stay in control</h2>
-          <dl>
-            <dt>First run</dt>
-            <dd>
-              {extra ||
-                (cadence === "once"
-                  ? "As soon as the hob is ready."
-                  : "See the first run before you create the schedule.")}
-            </dd>
-            <dt>Permission to act</dt>
-            <dd>Hobs ask before accessing a restricted source or taking an action that needs approval.</dd>
-            <dt>While you sleep</dt>
-            <dd>Work continues during quiet hours. Finished work goes to your Inbox.</dd>
-          </dl>
+        </div>
+        <aside className="hb-sb-aside" aria-labelledby="hb-summary-title">
+          <div className="hb-sb-summary">
+            <h2 id="hb-summary-title" className="hb-eyebrow">
+              Summary
+            </h2>
+            <h3>{payload.title || "Your new schedule"}</h3>
+            <p className="hb-sb-sentence">
+              {sentence.map((part, i) => (part.strong ? <b key={i}>{part.text}</b> : part.text))}
+            </p>
+            <h4>Next runs</h4>
+            {current?.runs ? (
+              <ul className="hb-sb-runs">
+                {current.runs.map((at, i, runs) => (
+                  <li key={at} className="hb-sb-run">
+                    <time dateTime={at}>{runLabel(at, timing.zone, timing.cadence, runs[i - 1])}</time>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="hb-sb-runs-note" id="hb-runs-note">
+                {current?.error ||
+                  problem ||
+                  (!outcome.trim() ? "Describe the job to see when it runs." : "Working out the next runs…")}
+              </p>
+            )}
+            <p className="hb-sb-permission">
+              {choice ? <Portrait bot={choice} size={20} /> : <Icon name="lock" size={16} />}
+              <span>
+                {who || "Your hob"} asks before opening a source for the first time or taking an action that needs
+                approval.
+              </span>
+            </p>
+            {extra && <p role="status">{extra}</p>}
+            {error && (
+              <div role="alert" className="hb-notice">
+                {error}
+              </div>
+            )}
+            <div className="hb-sb-submit">
+              <button
+                className="hb-btn"
+                type="button"
+                onClick={preview}
+                disabled={busy || !!problem}
+                aria-describedby={problem ? "hb-runs-note" : undefined}
+                aria-busy={previewing}
+              >
+                Preview first run
+              </button>
+              <SubmitButton
+                className="hb-btn primary"
+                busy={saving}
+                disabled={previewing || !choice || !!problem}
+                aria-describedby={problem ? "hb-runs-note" : undefined}
+                pendingLabel="Saving…"
+              >
+                Create schedule
+              </SubmitButton>
+              <small>Pause or edit any time from Schedules.</small>
+            </div>
+          </div>
         </aside>
-      </div>
+      </form>
     </div>
   );
 }
 
 export function Schedules() {
   const { state, team, bots, mutate, setMessage } = useDesk();
+  const workspaceZone = scheduleZone(state.prefs.timezone);
   const { run } = useAsyncAction();
   function acts(section: string, id: string, action: string) {
     run(async () => {
@@ -360,7 +506,7 @@ export function Schedules() {
     .sort()[0];
   const scheduleList = (state.schedules || []).filter((a) => !team || a.team === team.id);
   const nextRun = scheduleList
-    .filter((s) => !s.paused)
+    .filter((s) => !s.paused && !s.completed)
     .map((s) => s.next)
     .sort()[0];
   return (
@@ -389,17 +535,8 @@ export function Schedules() {
                 {botName(bots, a.bot)} · {(a.formats || []).map((f) => f.toUpperCase()).join(" / ") || "Inbox report"}
               </small>
             </div>
-            <span className="hb-schedule-frequency">
-              {a.cadence === "weekdays"
-                ? "Weekdays"
-                : a.cadence === "quick"
-                  ? "Every 30 seconds"
-                  : a.cadence === "weekly"
-                    ? "Mondays"
-                    : "Every day"}
-              {a.cadence !== "quick" ? ` · ${a.time}` : ""}
-            </span>
-            <span>{a.paused ? "—" : date(a.next)}</span>
+            <span className="hb-schedule-frequency">{routineFrequency(a, workspaceZone)}</span>
+            <span>{a.paused || a.completed ? "—" : date(a.next)}</span>
             <span className="hb-version-label">{a.paused ? "Paused" : a.status || "Active"}</span>
             <div className="hb-actions">
               {a.last && (

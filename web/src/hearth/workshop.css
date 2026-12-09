@@ -430,7 +430,6 @@
 .hb-table-row .hb-actions { margin: 0; }
 .hb-artifact-spread { display: grid; gap: 16px; }
 .hb-artifact-spread.compare { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
-.hb-form-layout { display: grid; grid-template-columns: minmax(0,1.68fr) minmax(230px,1fr); gap: clamp(20px,3vw,42px); align-items: start; margin-top: 24px; }
 .hb-form-narrow { max-width: 760px; }
 .hb label,.hb legend { font-size: var(--hb-text-small); font-weight: 650; }
 .hb label:not(.hb-check) { display: block; }
@@ -448,23 +447,12 @@
 .hb-empty,.hb-loading { padding: 18px 21px; color: var(--hb-muted); }
 .hb-empty > p,.hb-empty > .hb-btn { margin-top: 8px; }
 
-.hb-create-job > h1,.hb-schedules > h1,.hb-delivery-settings > h1 { margin-block-start: 29px; }
-.hb-create-job .hb-form-layout { margin-top: 25px; }
-.hb-job-form { display: grid; align-content: start; gap: 16px; min-width: 0; }
-.hb-job-form .hb-field { display: grid; gap: 6px; }
-.hb-job-form small,.hb-form-options { color: var(--hb-muted); font-size: var(--hb-text-small); }
-.hb-job-form > .hb-actions,.hb-job-form .hb-source-field .hb-actions { margin: 0; }
-.hb-job-form label select { margin-top: 6px; }
-.hb-job-form .hb-source-field .hb-card { margin: 0; }
+.hb-schedules > h1,.hb-delivery-settings > h1 { margin-block-start: 29px; }
 .hb-form-aside { padding: 22px 23px; border-radius: 12px; background: var(--hb-ground); color: var(--hb-muted); }
 .hb-form-aside h2 { margin-bottom: 17px; }
 .hb-form-aside dt { margin-top: 16px; color: var(--hb-ink); font-weight: 650; }
 .hb-form-aside dd { margin: 5px 0 0; }
 .hb-form-aside > p + p { margin-top: 10px; }
-.hb-time-fields,.hb-time-pair { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; }
-.hb-time-fields input { margin-top: 6px; }
-.hb-form-options summary { width: fit-content; cursor: pointer; }
-.hb-form-options > input,.hb-form-options > .hb-actions { margin-block-start: 7px; }
 
 .hb-library { padding: 33px clamp(20px,2.7vw,44px); }
 .hb-library > p { margin: 22px 0 16px; }
@@ -581,7 +569,7 @@
   .hb-reading .md { font-size: 17px; }
   .hb-reader-actions .hb-btn, .hb-reader-detail-link { min-height: 42px; }
   .hb-page { padding: 13px var(--hb-margin) 25px; }
-  .hb-form-layout,.hb-artifact-spread.compare { display: block; }
+  .hb-artifact-spread.compare { display: block; }
   .hb-table > a,.hb-table-row { grid-template-columns: minmax(0,1fr) auto; padding-inline: 12px; }
   .hb-table-head { display: none; }
   .hb-table-row > .hb-actions { grid-column: 1/-1; }
@@ -601,11 +589,7 @@
   .hb-job-index a { min-width: max-content; font-size: var(--hb-text-small); padding: 5px; }
   .hb-job-index > .hb-eyebrow,.hb-job-index > .hb-text-btn { display: none; }
   .hb-job-record { padding: 17px var(--hb-margin); }
-  .hb-create-job > h1,.hb-schedules > h1,.hb-delivery-settings > h1 { margin-block-start: 20px; }
-  .hb-create-job .hb-job-form { gap: 13px; }
-  .hb-create-job .hb-form-aside { display: none; }
-  .hb-time-fields { display: block; }
-  .hb-time-pair { margin-top: 9px; }
+  .hb-schedules > h1,.hb-delivery-settings > h1 { margin-block-start: 20px; }
   .hb-artifact-layout,.hb-artifact-layout.comparing .hb-artifact-aside { display: block; }
   .hb-artifact-layout .hb-reader-heading { align-items: flex-start; }
   .hb-report-title > .hb-portrait { width: 44px; height: 44px; }
