@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -202,6 +203,9 @@ func TestCalendarAgendaReportsPartialFailuresAndNicknameCollisions(t *testing.T)
 	}
 	if failed != 1 || events != 1 {
 		t.Fatalf("lost sources %+v", result)
+	}
+	if brief := briefEvents(result, time.UTC); brief.Reason != AgendaPartial || brief.Complete {
+		t.Fatalf("partial brief %+v", brief)
 	}
 }
 

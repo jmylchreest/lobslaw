@@ -22,6 +22,9 @@ type AgendaResult struct {
 	Warning   string           `json:"warning,omitempty"`
 }
 
+// noCalendarsWarning is the agenda warning when no calendar is selected.
+const noCalendarsWarning = "No calendars selected for this view."
+
 // Agenda retains source identities and failures; an incomplete result never proves availability.
 func (s *Service) Agenda(ctx context.Context, start, end, mode string) (AgendaResult, error) {
 	out := AgendaResult{Complete: true, Calendars: []CalendarEvents{}}
@@ -81,7 +84,7 @@ func (s *Service) Agenda(ctx context.Context, start, end, mode string) (AgendaRe
 	}
 	if len(out.Calendars) == 0 {
 		out.Complete = false
-		out.Warning = "No calendars selected for this view."
+		out.Warning = noCalendarsWarning
 	}
 	if mode == "availability" {
 		out.Warning = "These are events from availability calendars, not a free/busy guarantee. Do not assert availability when complete=false. Consider all-day events and time zones."

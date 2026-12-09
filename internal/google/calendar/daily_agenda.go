@@ -16,11 +16,42 @@ type DailyEvent struct {
 	Link     string `json:"link,omitempty"`
 }
 
+// AgendaReason says why a daily agenda is empty or incomplete, without matching warning text.
+type AgendaReason string
+
+const (
+	// AgendaNotConfigured: calendar is not set up on this node.
+	AgendaNotConfigured AgendaReason = "not_configured"
+	// AgendaNoCalendars: no calendar is selected for the agenda.
+	AgendaNoCalendars AgendaReason = "no_calendars"
+	// AgendaPartial: at least one selected calendar could not be read.
+	AgendaPartial AgendaReason = "partial"
+)
+
 type DailyAgenda struct {
 	Events   []DailyEvent `json:"events"`
 	Complete bool         `json:"complete"`
 	Warning  string       `json:"warning,omitempty"`
+	Reason   AgendaReason `json:"reason,omitempty"`
 	TimeZone string       `json:"timezone"`
+}
+
+// NotConfiguredAgenda is the daily agenda of a node without calendar.
+func NotConfiguredAgenda() DailyAgenda {
+	return DailyAgenda{Events: []DailyEvent{}, Warning: "Calendar isn’t connected on this node.", Reason: AgendaNotConfigured}
+}
+
+// agendaReason reads the sources, not the warning, which availability mode and the calendar limit also set.
+func agendaReason(agenda AgendaResult) AgendaReason {
+	if len(agenda.Calendars) == 0 {
+		return AgendaNoCalendars
+	}
+	for _, c := range agenda.Calendars {
+		if c.Error != "" {
+			return AgendaPartial
+		}
+	}
+	return ""
 }
 
 func agendaDay(now time.Time, location *time.Location) (time.Time, time.Time) {
@@ -51,7 +82,7 @@ func (s *Service) DailyAgenda(ctx context.Context, now time.Time, timezone strin
 // Keep only what the brief uses. Do not send attendees, account identifiers,
 // descriptions, calendar IDs, or upstream error bodies to the card.
 func briefEvents(agenda AgendaResult, location *time.Location) DailyAgenda {
-	out := DailyAgenda{Events: []DailyEvent{}, Complete: agenda.Complete, Warning: agenda.Warning, TimeZone: location.String()}
+	out := DailyAgenda{Events: []DailyEvent{}, Complete: agenda.Complete, Warning: agenda.Warning, Reason: agendaReason(agenda), TimeZone: location.String()}
 	type timedEvent struct {
 		event DailyEvent
 		at    time.Time

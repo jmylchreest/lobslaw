@@ -51,7 +51,7 @@ func TestDailyAgendaWithoutCalendar(t *testing.T) {
 			if err := json.NewDecoder(w.Body).Decode(&agenda); err != nil {
 				t.Fatal(err)
 			}
-			if agenda.Events == nil || len(agenda.Events) != 0 || agenda.Complete || agenda.Warning != "Calendar isn’t connected on this node." {
+			if agenda.Events == nil || len(agenda.Events) != 0 || agenda.Complete || agenda.Warning != "Calendar isn’t connected on this node." || agenda.Reason != calendar.AgendaNotConfigured {
 				t.Fatalf("wrong disconnected agenda: %+v", agenda)
 			}
 		})

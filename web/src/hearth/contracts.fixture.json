@@ -1,0 +1,7 @@
+{
+  "dailyAgenda": {
+    "notConfigured": {"events": [], "complete": false, "warning": "Calendar isn’t connected on this node.", "reason": "not_configured", "timezone": ""},
+    "noCalendars": {"events": [], "complete": false, "warning": "No calendars selected for this view.", "reason": "no_calendars", "timezone": "Europe/London"},
+    "partial": {"events": [{"title": "Design review", "start": "2026-12-09T10:00:00Z", "allDay": false, "calendar": "Work"}], "complete": false, "reason": "partial", "timezone": "UTC"}
+  }
+}

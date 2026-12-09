@@ -94,6 +94,7 @@ func main() {
 	mux.HandleFunc("GET /v1/uploads", func(w http.ResponseWriter, r *http.Request) {
 		write(w, map[string]any{"enabled": false, "media_types": []string{}, "max_bytes": 0, "max_files": 0})
 	})
+	mux.HandleFunc("GET /v1/hearth/daily-agenda", sampleDailyAgenda)
 	mux.HandleFunc("GET /v1/learned-reviews", func(w http.ResponseWriter, r *http.Request) { write(w, map[string]any{"reviews": []any{}}) })
 	mux.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This integration is not configured in the sample workspace", http.StatusServiceUnavailable)
