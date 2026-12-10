@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,10 @@ type fakeObservation struct {
 	DirectDial    bool     `json:"direct_dial"`
 	ProxyResponse string   `json:"proxy_response"`
 	ProxyErr      string   `json:"proxy_err"`
+	// What /proc shows it: its own executable, the test's process, another's environment.
+	Executable     string `json:"executable"`
+	SawHostProcess bool   `json:"saw_host_process"`
+	ReadEnviron    bool   `json:"read_environ"`
 }
 
 // fakeSignalCLIMain records what its sandbox lets it do into the data
@@ -46,6 +51,20 @@ func fakeSignalCLIMain(dataDir string) int {
 		_ = c.Close()
 	}
 	obs.ProxyResponse, obs.ProxyErr = connectThroughJVMProxy()
+	obs.Executable, _ = os.Readlink("/proc/self/exe")
+	if pid, err := os.ReadFile(filepath.Join(dataDir, "test-pid")); err == nil {
+		_, err := os.Stat("/proc/" + string(pid))
+		obs.SawHostProcess = err == nil
+	}
+	// The relay, in the same PID namespace, holds the role's secret in its environment.
+	environs, _ := filepath.Glob("/proc/[0-9]*/environ")
+	for _, path := range environs {
+		if path != "/proc/"+strconv.Itoa(os.Getpid())+"/environ" {
+			if _, err := os.ReadFile(path); err == nil {
+				obs.ReadEnviron = true
+			}
+		}
+	}
 	if b, err := json.Marshal(obs); err == nil {
 		_ = os.WriteFile(filepath.Join(dataDir, "observation.json"), b, 0o600)
 	}
