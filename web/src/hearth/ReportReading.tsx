@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { Markdown } from "../components/Markdown";
 import { Icon } from "./Icon";
+import { plainText } from "./presentation";
 
 interface ReportSections {
   request: string;
@@ -28,9 +29,30 @@ export function readReportSections(text: string, demo: boolean): ReportSections 
   return { request, findings, next, sample };
 }
 
-export function ReportReading({ sections, text, demo }: { sections?: ReportSections; text: string; demo?: boolean }) {
+/** A lead paragraph and two or more `##` headings read as numbered findings; code fences and reference definitions keep their Markdown. */
+export function readFindings(text: string) {
+  const source = text.replace(/\r\n/g, "\n").trim();
+  if (/^ {0,3}(?:`{3,}|~{3,}|\[[^\]\n]+\]:)/m.test(source)) return;
+  const headings = [...source.matchAll(/^ {0,3}##[ \t]+(.+?)[ \t#]*$/gm)];
+  if (headings.length < 2) return;
+  const findings = headings.map((match, i) => ({
+    title: plainText(match[1]),
+    body: source.slice(match.index + match[0].length, headings[i + 1]?.index).trim(),
+  }));
+  return { lead: source.slice(0, headings[0].index).trim(), findings };
+}
+
+export function ReportReading({ sections, text, demo, numbered = false }: { sections?: ReportSections; text: string; demo?: boolean; numbered?: boolean }) {
   const id = useId();
   sections ??= demo !== undefined ? readReportSections(text, demo) : undefined;
+  const findings = !sections && numbered ? readFindings(text) : undefined;
+  if (findings) return <div className="hb-reading hb-findings">
+    {findings.lead && <div className="hb-report-lead"><Markdown>{findings.lead}</Markdown></div>}
+    <ol className="hb-finding-list">{findings.findings.map((finding, i) => <li key={i} className="hb-finding">
+      <span className="hb-finding-number" aria-hidden="true">{i + 1}</span>
+      <div><h3>{finding.title}</h3>{finding.body && <Markdown>{finding.body}</Markdown>}</div>
+    </li>)}</ol>
+  </div>;
   if (!sections) return <div className="hb-reading"><Markdown>{text}</Markdown></div>;
 
   return <div className="hb-reading hb-report-sections">

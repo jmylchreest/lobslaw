@@ -5,6 +5,8 @@ const css = readFileSync(new URL("./workshop.css", import.meta.url), "utf8");
 const sharedCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 const todayCss = readFileSync(new URL("./styles/today.css", import.meta.url), "utf8");
 const drawerCss = readFileSync(new URL("./styles/drawer.css", import.meta.url), "utf8");
+const inboxCss = readFileSync(new URL("./styles/inbox.css", import.meta.url), "utf8");
+const teamCss = readFileSync(new URL("./styles/team.css", import.meta.url), "utf8");
 
 function scopeTokens(stylesheet, selector) {
   const scope = stylesheet.split(`${selector} {`)[1]?.split("\n}")[0] ?? "";
@@ -154,6 +156,31 @@ describe("Hob contrast", () => {
           expect(contrast(hb(fg), hb(bg), values), `${fg} on ${bg}`).toBeGreaterThanOrEqual(3);
         }
         expect(resolve(declaration(".hb-segmented label:has(:checked)", "box-shadow"), values)).toContain("inset 0 0 0 1px var(--hb-control)");
+      });
+      it("keeps the Inbox tags, selected row and Team chips readable", () => {
+        for (const selector of [".hb-file-type", ".hb-file-type.pdf", ".hb-file-type.csv", ".hb-row-tile", ".hb-version-chip"]) {
+          const background = selector === ".hb-version-chip" ? hb("card") : declaration(selector, "background", inboxCss);
+          expect(contrast(declaration(selector, "color", inboxCss), background, values), selector).toBeGreaterThanOrEqual(4.5);
+        }
+        // A selected row keeps its moss-light fill under the pointer, with the leading bar as its 3:1 cue.
+        expect(declaration(".hb-inbox-row.on:hover, .hb-inbox-row.on:active", "background-image", inboxCss)).toBe("none");
+        expect(declaration(".hb-inbox-row.on", "background-color", inboxCss)).toBe(hb("moss-light"));
+        expect(declaration(".hb-inbox-row.on", "box-shadow", inboxCss)).toBe("var(--hb-active-indicator)");
+        expect(contrast(hb("focus"), hb("moss-light"), values)).toBeGreaterThanOrEqual(3);
+        // The pressed Archived icon takes the selected segment's card fill and control ring, 3:1 on the list ground.
+        const narrow = inboxCss.slice(inboxCss.indexOf("@media (max-width: 875px)"));
+        for (const property of ["background-color", "box-shadow"]) {
+          expect(declaration(".hb-archived[aria-pressed=true]", property, narrow), property).toBe(declaration(".hb-segments button[aria-pressed=true]", property, inboxCss));
+        }
+        expect(contrast(hb("control"), declaration(".hb-inbox-list", "background", inboxCss), values)).toBeGreaterThanOrEqual(3);
+        for (const selector of [".hb-row-top time", ".hb-row-summary"]) {
+          expect(contrast(declaration(selector, "color", inboxCss), hb("moss-light"), values), selector).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const selector of [".hb-team-chip", ".hb-team-chip.asks", ".hb-team-chip.working", ".hb-team-tag", ".hb-team-tag.delivered", ".hb-team-tag.asks", ".hb-team-time"]) {
+          expect(contrast(declaration(selector, "color", teamCss), declaration(selector, "background", teamCss), values), selector).toBeGreaterThanOrEqual(4.5);
+        }
+        // Card portraits ring the hob's status across a 2px gap of the card colour.
+        expect(declaration(".hb-team-portrait.asks", "box-shadow", teamCss)).toBe("0 0 0 2px var(--hb-raised), 0 0 0 4px var(--hb-ember-ring)");
       });
     });
   }

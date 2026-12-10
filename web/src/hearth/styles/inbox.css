@@ -1,0 +1,141 @@
+/* Inbox: the list column with its filter, needs-you cards and rows; the reading pane as a document. */
+
+.hb-inbox { grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); }
+.hb-inbox-list { display: flex; flex-direction: column; gap: 14px; padding: 18px 14px; border-right: 1px solid var(--hb-rule); background: var(--hb-ground); }
+.hb-inbox-head { display: flex; align-items: center; gap: 10px; padding: 0 4px; }
+.hb .hb-inbox-head h1 { flex: 1; min-width: 0; margin: 0; font: 700 var(--hb-heading-list)/1.15 var(--hb-sans); letter-spacing: -.01em; }
+
+/* ---------- filter (every unselected segment muted) ---------- */
+.hb-segments { display: flex; flex: none; gap: 2px; padding: 3px; border-radius: var(--hb-radius); background: var(--hb-soft-rule); }
+.hb-segments button { min-height: 28px; padding: 0 10px; border: 0; border-radius: var(--hb-radius-md); background: transparent; color: var(--hb-muted); font: 500 var(--hb-text-control)/1 var(--hb-sans); white-space: nowrap; transition: background-color var(--hb-quick) var(--hb-ease), box-shadow var(--hb-quick) var(--hb-ease), color var(--hb-quick) var(--hb-ease); }
+.hb-segments button:hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); color: var(--hb-ink); }
+.hb-segments button:active { background-image: linear-gradient(var(--hb-press), var(--hb-press)); }
+.hb-segments button[aria-pressed=true] { background-color: var(--hb-card); box-shadow: var(--hb-shadow-xs), inset 0 0 0 1px var(--hb-control); color: var(--hb-ink); font-weight: 600; }
+/* Packed controls keep their ring inside; this outranks the global .hb :is(…):focus-visible rule, as the rail does. */
+.hb .hb-segments button[type=button]:focus-visible { outline: 2px solid var(--hb-focus); outline-offset: -2px; }
+.hb-archived { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--hb-radius-md); background: transparent; color: var(--hb-muted); font: 500 var(--hb-text-control)/1 var(--hb-sans); }
+.hb-archived .hb-icon { display: none; }
+.hb-archived:hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); color: var(--hb-ink); }
+.hb-archived[aria-pressed=true] { color: var(--hb-ink); font-weight: 600; text-decoration: underline 2px var(--hb-button); text-underline-offset: 4px; }
+
+/* ---------- needs-you cards (the Today Needs-you card) ---------- */
+.hb-needs-list { display: grid; gap: 10px; }
+.hb-needs-card { display: grid; gap: 10px; padding: 14px 16px; border-top: 3px solid var(--hb-ember-ring); border-radius: var(--hb-radius-lg); background: var(--hb-raised); box-shadow: var(--hb-shadow-card); font-size: var(--hb-text-body); overflow-wrap: anywhere; }
+.hb-needs-head { display: flex; align-items: flex-start; gap: 10px; }
+.hb-needs-head > .hb-portrait { margin: 4px; box-shadow: 0 0 0 2px var(--hb-raised), 0 0 0 4px var(--hb-ember-ring); }
+.hb-needs-head .grow { min-width: 0; }
+.hb-needs-eyebrow { display: flex; align-items: baseline; gap: 8px; }
+.hb-needs-eyebrow > span { flex: 1; min-width: 0; color: var(--hb-ember); font: 700 var(--hb-text-eyebrow)/1.2 var(--hb-sans); letter-spacing: .06em; text-transform: uppercase; }
+.hb-needs-eyebrow time { flex: none; color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-mono); }
+.hb .hb-needs-card h3 { margin: 4px 0 0; color: var(--hb-ink); font: 600 var(--hb-text-input)/1.35 var(--hb-sans); }
+.hb-needs-card > p { margin: 0; color: var(--hb-muted); font-size: var(--hb-text-small); line-height: 1.5; }
+.hb-needs-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hb-needs-actions .hb-request-actions { display: contents; }
+.hb-needs-actions .hb-btn { min-height: 32px; padding: 0 12px; font-weight: 400; }
+.hb-needs-actions .hb-btn.primary { flex: 1; font-weight: 600; }
+.hb-needs-actions .hb-btn.ghost { color: var(--hb-muted); }
+
+/* ---------- day dividers and rows ---------- */
+.hb-inbox-group { display: flex; align-items: center; gap: 10px; padding: 2px 4px; color: var(--hb-faint); font: 600 var(--hb-text-small)/1 var(--hb-sans); }
+.hb-inbox-group::before, .hb-inbox-group::after { content: ""; flex: 1; height: 1px; background: var(--hb-rule); }
+.hb-inbox-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px; border: 0; border-radius: var(--hb-radius); background: transparent; color: var(--hb-ink); font-size: var(--hb-text-body); text-align: left; transition: background-color var(--hb-quick) var(--hb-ease); }
+.hb-inbox-group + .hb-inbox-row, .hb-inbox-list > div + div > .hb-inbox-row { margin-top: 2px; }
+.hb-inbox-row:hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
+.hb-inbox-row:active { background-image: linear-gradient(var(--hb-press), var(--hb-press)); }
+.hb button.hb-inbox-row[type=button]:focus-visible { outline: 2px solid var(--hb-focus); outline-offset: -2px; }
+.hb-inbox-row.on { background-color: var(--hb-moss-light); box-shadow: var(--hb-active-indicator); }
+/* Selected is already the strongest state; an overlay on top would take its time text below 4.5:1. */
+.hb-inbox-row.on:hover, .hb-inbox-row.on:active { background-image: none; }
+.hb-inbox-row .hb-dot, .hb-dot-space { flex: none; width: 8px; height: 8px; margin: 5px 0 0; }
+.hb-row-tile { display: grid; flex: none; place-items: center; width: 34px; height: 24px; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius-sm); background: var(--hb-card); color: var(--hb-body); font: 400 var(--hb-text-small)/1 var(--hb-mono); }
+.hb-row-main { display: grid; flex: 1; gap: 3px; min-width: 0; }
+.hb-row-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.hb-row-top strong { flex: 1; min-width: 0; overflow: hidden; font-weight: 500; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.hb-inbox-row.unread .hb-row-top strong { font-weight: 600; }
+.hb-row-top time { flex: none; color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-mono); }
+.hb-row-summary { overflow: hidden; color: var(--hb-muted); font-size: var(--hb-text-small); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- reading pane ---------- */
+.hb-reader { background: var(--hb-card); }
+.hb .hb-readerbar { flex-wrap: nowrap; justify-content: flex-start; gap: 10px; min-height: 60px; padding: 8px 28px; border-bottom: 1px solid var(--hb-rule); background: var(--hb-card); color: var(--hb-body); font-size: var(--hb-text-body); }
+/* One row on desktop: the byline gives way and ellipsises, so the tools keep their natural width. */
+.hb-reader-byline { display: flex; flex: 1 1 0; align-items: center; gap: 10px; min-width: 0; }
+.hb-reader-byline .grow { display: grid; gap: 3px; min-width: 0; }
+.hb-reader-who { overflow: hidden; color: var(--hb-muted); text-overflow: ellipsis; white-space: nowrap; }
+.hb-reader-who strong { color: var(--hb-ink); font-weight: 600; }
+.hb-reader-byline time { color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-mono); }
+.hb-reader-tools { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 10px; margin-left: auto; }
+.hb-reader-tools > .hb-btn { min-height: 32px; padding: 0 12px; }
+.hb-reader-tools > .hb-btn.primary { padding: 0 14px; }
+.hb-version-chip { padding: 3px 7px; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius-sm); color: var(--hb-body); font: 400 var(--hb-text-small)/1.2 var(--hb-mono); white-space: nowrap; }
+/* Approving moves focus to the version chip; it takes the house ring, which the global rule leaves off tabindex -1. */
+.hb .hb-version-chip[tabindex="-1"]:focus-visible { outline: 2px solid var(--hb-focus); outline-offset: 2px; }
+.hb .hb-reader-icon { width: 32px; height: 32px; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius); background-color: var(--hb-card); color: var(--hb-body); }
+.hb .hb-reader-icon .hb-icon { width: 16px; height: 16px; stroke-width: 2; }
+.hb-paper-ground { flex: 1; padding: 36px 0; }
+.hb .hb-paper { display: grid; gap: 18px; width: min(100% - 56px, 640px); padding: 0; }
+.hb-paper-eyebrow { margin: 0; color: var(--hb-faint); font: 700 var(--hb-text-eyebrow)/1.2 var(--hb-sans); letter-spacing: .06em; text-transform: uppercase; }
+.hb .hb-paper > h2 { margin: 0; font: 700 var(--hb-heading-report)/1.15 var(--hb-sans); letter-spacing: -.02em; }
+.hb .hb-paper .hb-delivery-versions { margin: 0; font-size: var(--hb-text-body); }
+.hb .hb-paper .hb-report-lead .md { color: var(--hb-body); font: 400 var(--hb-text-lead)/1.65 var(--hb-sans); }
+.hb-report-lead .md > :last-child { margin-bottom: 0; }
+.hb-findings { display: grid; gap: 18px; }
+.hb-finding-list { display: grid; gap: 18px; margin: 0; padding: 0; list-style: none; }
+.hb-finding { display: flex; align-items: flex-start; gap: 14px; }
+.hb-finding > div { min-width: 0; }
+.hb-finding-number { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--hb-moss-light); color: var(--hb-moss-deep); font: 500 13px/1 var(--hb-mono); }
+.hb .hb-finding h3 { margin: 4px 0 4px; color: var(--hb-ink); font: 600 var(--hb-text-lead)/1.4 var(--hb-sans); }
+.hb .hb-paper .hb-finding .md { color: var(--hb-body); font: 400 var(--hb-text-body)/1.6 var(--hb-sans); }
+.hb-finding .md > :last-child { margin-bottom: 0; }
+
+/* ---------- file chips ---------- */
+.hb-file-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.hb-file-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 8px 12px; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius); background: var(--hb-card); color: var(--hb-ink); font-size: var(--hb-text-body); text-decoration: none; }
+.hb-file-chip:hover { border-color: var(--hb-control); background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
+.hb-file-type { padding: 1px 5px; border-radius: var(--hb-radius-xs); background: var(--hb-soft-rule); color: var(--hb-body); font: 500 var(--hb-text-small)/1.3 var(--hb-mono); }
+.hb-file-type.pdf { background: var(--hb-ember-fill); color: var(--hb-ember-fill-ink); }
+.hb-file-type.csv { background: var(--hb-button); color: var(--primary-ink); }
+.hb-file-name { font-weight: 600; }
+.hb-file-size { color: var(--hb-faint); font-size: var(--hb-text-small); }
+.hb .hb-paper .hb-reader-actions { margin: 0; }
+
+@media (max-width: 875px) {
+  .hb-inbox { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); }
+  .hb-archived { width: 28px; padding: 0; justify-content: center; }
+  .hb-archived .hb-icon { display: block; }
+  .hb-archived > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .hb-archived[aria-pressed=true] { background-color: var(--hb-card); box-shadow: var(--hb-shadow-xs), inset 0 0 0 1px var(--hb-control); }
+}
+/* Two rows on a narrow reader: the byline with the read and archive icons, then the version and actions. */
+@media (max-width: 999px) {
+  .hb .hb-readerbar { flex-wrap: wrap; }
+  .hb-reader-tools { display: contents; }
+  .hb-reader-byline { order: 1; flex: 1 1 calc(100% - 2 * (32px + 10px)); }
+  .hb-reader-tools > .hb-reader-icon { order: 2; }
+  .hb-reader-tools > :is(.hb-version-chip, .hb-btn) { order: 3; }
+}
+@media (max-width: 660px) {
+  .hb-inbox-list { padding: 8px var(--hb-margin) 20px; border: 0; background: transparent; }
+  .hb-inbox-head { flex-wrap: wrap; }
+  .hb-segments { flex: 1; }
+  .hb-segments button { flex: 1; }
+  /* The phone shows the list or the reader, never both, so no row in the list reads as open. */
+  .hb-inbox-row.on { background-color: transparent; box-shadow: none; }
+  .hb .hb-readerbar { padding: 10px 14px; }
+  /* Three rows: the way back with the read and archive icons, the byline, then the actions. */
+  .hb-reader-tools > .hb-reader-icon { order: 1; }
+  .hb-reader-byline { order: 2; flex-basis: 100%; }
+  .hb-paper-ground { padding: 20px 0; }
+  .hb .hb-paper { width: calc(100% - 2 * var(--hb-margin)); }
+}
+/* Touch phones get 44px targets by overhang, as the Today and drawer buttons do; bordered controls reach one pixel further. */
+@media (max-width: 660px) and (pointer: coarse) {
+  .hb-segments button, .hb-archived, .hb-readerbar .hb-mobile-return, .hb-needs-actions .hb-btn, .hb-reader-tools > .hb-btn, .hb .hb-reader-icon, .hb-file-chip { position: relative; }
+  .hb-segments button::before { content: ""; position: absolute; inset: -8px 0; }
+  .hb-archived::before { content: ""; position: absolute; inset: -8px; }
+  .hb-readerbar .hb-mobile-return::before { content: ""; position: absolute; inset: -12px -4px; }
+  .hb-needs-actions .hb-btn::before, .hb-reader-tools > .hb-btn::before { content: ""; position: absolute; inset: -7px -5px; }
+  .hb .hb-reader-icon::before { content: ""; position: absolute; inset: -7px; }
+  .hb-file-chip::before { content: ""; position: absolute; inset: -5px; }
+  .hb-needs-actions, .hb .hb-readerbar { gap: 14px; }
+}

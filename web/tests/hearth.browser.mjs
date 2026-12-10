@@ -95,7 +95,7 @@ async function assertShellControls(page, phone, needsYou) {
     assert.equal(await decisions.getAttribute("href"), "/inbox?filter=needs");
   }
   const sections = page.getByRole("navigation", { name: "Sections", exact: true });
-  for (const name of phone ? ["Chat", "Hobs", "Inbox", "Files", "Settings"] : ["Chat", "Inbox", "Schedules", "Files", "Hobs"]) {
+  for (const name of phone ? ["Chat", "Team", "Inbox", "Files", "Settings"] : ["Chat", "Inbox", "Schedules", "Files", "Team"]) {
     await onScreen(sections.getByRole("link", { name, exact: true }), `the ${name} section`);
   }
   if (phone) assert.equal(await sections.getByRole("link", { name: "Settings", exact: true }).getAttribute("href"), "/settings/delivery");
@@ -124,7 +124,9 @@ async function shellFit(page) {
       channels: [".hb-channels", { hobs: ".hb-channel-group > a:not(.hb-channel-link)", requests: ".hb-channel-group .hb-count" }],
     };
     for (const [region, [root, parts]] of Object.entries(regions)) {
-      const container = document.querySelector(root), bounds = container.getBoundingClientRect();
+      const container = document.querySelector(root);
+      if (!container) continue;
+      const bounds = container.getBoundingClientRect();
       if (bounds.left < -0.5 || bounds.right > innerWidth + 0.5) problems.push(`the ${region} is wider than the window`);
       for (const [part, selector] of Object.entries(parts)) {
         const shown = [...container.querySelectorAll(selector)].filter(el => el.checkVisibility());
@@ -204,10 +206,10 @@ try {
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "main chat overflows horizontally at 1440×900");
   const workspaceNav = page.getByRole("navigation", { name: "Sections", exact: true });
-  const hobsLink = workspaceNav.getByRole("link", { name: "Hobs", exact: true });
-  assert.ok(await hobsLink.isVisible(), "desktop header is missing Hobs");
+  const hobsLink = workspaceNav.getByRole("link", { name: "Team", exact: true });
+  assert.ok(await hobsLink.isVisible(), "desktop header is missing Team");
   assert.equal(await hobsLink.getAttribute("href"), "/hobs");
-  // Counts describe their tabs rather than renaming them: decisions waiting sit on Hobs, unread deliveries on Inbox.
+  // Counts describe their tabs rather than renaming them: decisions waiting sit on Team, unread deliveries on Inbox.
   const needsBadge = hobsLink.locator(".hb-tab-count.attention");
   await needsBadge.waitFor();
   const needsYou = Number(await needsBadge.evaluate(el => el.firstChild.textContent));
@@ -252,14 +254,15 @@ try {
       if (message.text().includes("Content Security Policy")) cspViolations.push(`${fitPage.url()}: ${message.text()}`);
     });
     const fitSections = fitPage.getByRole("navigation", { name: "Sections", exact: true });
-    for (const [tab, path, heading] of [["Inbox", "/inbox", "Inbox"], ["Schedules", "/schedules", "A rhythm for your Hobs."], ["Files", "/artifacts", "Files"], ["Hobs", "/hobs", "Your Hobs, at a glance."]]) {
+    // Inbox and Team fill the width under the header, so only the other pages list the hobs.
+    for (const [tab, path, heading, hobs] of [["Inbox", "/inbox", "Inbox", 0], ["Schedules", "/schedules", "A rhythm for your Hobs.", 3], ["Files", "/artifacts", "Files", 3], ["Team", "/hobs", "Your team", 0]]) {
       await fitPage.setViewportSize({ width: 1440, height: 950 });
       await fitPage.goto(origin + path);
       await fitPage.getByRole("main").getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
       await fitSections.getByRole("link", { name: tab, exact: true }).and(fitPage.locator('[aria-current="page"]')).waitFor();
       const wide = await shellFit(fitPage);
       assert.deepEqual(wide.problems, [], `the shell overflowed on ${path} at 1440px`);
-      assert.deepEqual([wide.seen.brand, wide.seen.workshop, wide.seen.tabs, wide.seen.search, wide.seen.account, wide.seen.hobs], [1, 1, 5, 1, 1, 3], `the shell on ${path} is missing a part at 1440px`);
+      assert.deepEqual([wide.seen.brand, wide.seen.workshop, wide.seen.tabs, wide.seen.search, wide.seen.account, wide.seen.hobs ?? 0], [1, 1, 5, 1, 1, hobs], `the shell on ${path} is missing a part at 1440px`);
       for (const width of [661, 900, 1180]) {
         await fitPage.setViewportSize({ width, height: 950 });
         await expect(fitPage.locator(".hb-brand .hb-workshop")).toBeVisible({ visible: width > 900 });
@@ -360,17 +363,17 @@ try {
   assert.equal(await page.locator(".hb-brand").innerText(), homeHeader, "Home and Inbox headers differ");
   await button(`Unread · ${unread}`).waitFor();
   await page.goto(origin + "/hobs");
-  await page.locator(".hb-hob-person").first().waitFor();
-  // Chat and the roster word a hob's role the same way, and the roster agrees with the channel list on each status.
-  const rosterRows = await page.locator(".hb-hob-row").evaluateAll(rows => Object.fromEntries(rows.map(row => [
-    row.querySelector(".hb-hob-person strong").textContent,
-    { role: row.querySelector(".hb-hob-person small").textContent, status: row.querySelector(".hb-hob-main .hb-badge").textContent },
+  await page.getByRole("heading", { name: "Your team", level: 1, exact: true }).waitFor();
+  // Chat and the Team cards word a hob's role the same way, and the cards agree with the channel list on each status.
+  const rosterRows = await page.getByRole("main").getByRole("article").evaluateAll(cards => Object.fromEntries(cards.map(card => [
+    card.querySelector("h2").textContent,
+    { role: card.querySelector("h2 + p").textContent, status: card.querySelector(".hb-team-chip").textContent },
   ])));
-  assert.ok(homeRole.startsWith(rosterRows.Bracken.role), `chat says "${homeRole}", the roster "${rosterRows.Bracken.role}"`);
+  assert.ok(homeRole.startsWith(rosterRows.Bracken.role), `chat says "${homeRole}", the Team card "${rosterRows.Bracken.role}"`);
   assert.deepEqual(Object.keys(rosterRows).sort(), railRows.map(row => row.name).sort());
-  for (const { name, status } of railRows) assert.equal(rosterRows[name].status.toLowerCase(), status, `channel list and roster disagree on ${name}`);
+  for (const { name, status } of railRows) assert.equal(rosterRows[name].status.toLowerCase(), status, `channel list and Team card disagree on ${name}`);
   for (const name of ["Bracken", "Pip"]) {
-    await page.locator(".hb-hob-row").filter({ has: page.locator(".hb-hob-person strong", { hasText: name }) }).getByText("Available", { exact: true }).waitFor();
+    await page.getByRole("article", { name, exact: true }).getByText("Available", { exact: true }).waitFor();
   }
   await page.goto(origin);
   assert.ok(await button("Send").isDisabled());
@@ -519,7 +522,7 @@ try {
     const { x, width } = await rail.boundingBox();
     assert.deepEqual([x, width], [originalBox.x, originalBox.width]);
   };
-  for (const [name, path] of [["Inbox", "/inbox"], ["Files", "/artifacts"], ["Schedules", "/schedules"], ["Hobs", "/hobs"], ["Chat", "/"]]) {
+  for (const [name, path] of [["Files", "/artifacts"], ["Schedules", "/schedules"], ["Chat", "/"]]) {
     const tab = workspace.getByRole("link", { name, exact: true });
     await tab.click();
     await page.waitForURL(origin + path);
@@ -531,6 +534,18 @@ try {
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
   await expect(workspace.locator('[aria-current="page"]'), "a section tab claimed Settings").toHaveCount(0);
   await keepsChannels();
+  // Inbox and Team fill the width under the header; the hob list steps aside and comes back unchanged.
+  for (const [name, path] of [["Inbox", "/inbox"], ["Team", "/hobs"]]) {
+    const tab = workspace.getByRole("link", { name, exact: true });
+    await tab.click();
+    await page.waitForURL(origin + path);
+    await tab.and(page.locator('[aria-current="page"]')).waitFor();
+    await expect(conversations).toHaveCount(0);
+    await assertHobAccessibility(page);
+  }
+  await workspace.getByRole("link", { name: "Chat", exact: true }).click();
+  await page.waitForURL(origin + "/");
+  await expect(conversations.getByRole("link")).toHaveText(roster);
   await link("Hob home").click();
   await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
   assert.equal(await page.getByRole("link", { name: /give a job/i }).count(), 0);
@@ -879,7 +894,7 @@ try {
   await page.goto(origin+"/inbox");
   await page.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.locator(".hb-mail:not(.needs)").first().click();
+  await page.getByRole("region", { name: "Inbox", exact: true }).getByRole("button", { name: /What people keep asking us/ }).first().click();
   await page.waitForURL(/inbox\//);
   await page.locator(".hb-inbox-list").waitFor({ state: "hidden" });
   await workspace.getByRole("link", { name: "Chat", exact: true }).waitFor({ state: "visible" });
@@ -948,13 +963,13 @@ try {
   await button("Send").click();
   await page.getByRole("article", { name: "Live job", exact: true }).nth(1).getByRole("status").getByText("Ready to read", { exact: true }).waitFor();
   await page.goto(origin + "/inbox");
-  const groupedBrief = page.locator(".hb-delivery").filter({ has: page.locator("strong", { hasText: /^Workshop brief( · \d+ versions)?$/ }) });
+  const groupedBrief = page.getByRole("region", { name: "Inbox", exact: true }).getByRole("button").filter({ has: page.getByText(/^Workshop brief( · \d+ versions)?$/) });
   await groupedBrief.getByText("Workshop brief · 2 versions", { exact: true }).waitFor();
   assert.equal(await groupedBrief.count(), 1);
-  assert.equal(await groupedBrief.locator(".hb-dot").count(), 1);
+  assert.equal(await groupedBrief.getByRole("img", { name: "Unread", exact: true }).count(), 1);
   await groupedBrief.click();
   // Opening the latest version reads the earlier one it replaces.
-  await groupedBrief.locator(".hb-dot").waitFor({ state: "detached" });
+  await groupedBrief.getByRole("img", { name: "Unread", exact: true }).waitFor({ state: "detached" });
   const versions = page.locator(".hb-delivery-versions");
   await versions.getByText("All 2 versions", { exact: true }).click();
   assert.equal(await versions.getByRole("link").count(), 2);
@@ -977,7 +992,7 @@ try {
   assert.equal(groupWrites.length, 1);
   assert.equal(groupWrites[0].versions.length, 1);
   await page.goto(origin + "/inbox");
-  await page.locator(".hb-delivery").first().waitFor();
+  await page.getByRole("region", { name: "Inbox", exact: true }).getByRole("button", { name: /What people keep asking us/ }).first().waitFor();
   assert.equal(await groupedBrief.count(), 0);
   await page.goto(origin + "/inbox?filter=archived");
   await groupedBrief.getByText("Workshop brief · 2 versions", { exact: true }).waitFor();
@@ -1119,24 +1134,15 @@ try {
     const snapshot = await response.json();
     await route.fulfill({ response, json: { ...snapshot, jobs: [] } });
   });
-  await catalog.goto(origin + "/hobs?filter=Working");
-  const filters = catalog.locator(".hb-roster-filters");
-  await filters.getByRole("button", { name: "All", exact: true }).waitFor();
-  assert.ok(await filters.getByRole("button", { name: "Working · 0", exact: true }).isDisabled());
-  assert.ok(await filters.getByRole("button", { name: "Needs you · 0", exact: true }).isDisabled());
-  await catalog.getByText("No hobs match this filter.", { exact: true }).waitFor();
-  for (const chip of await filters.getByRole("button").all()) {
-    const name = await chip.textContent();
-    assert.equal(await chip.isDisabled(), name.endsWith(" · 0"));
-  }
-  const allFilter = filters.getByRole("button", { name: "All", exact: true });
-  assert.equal(await allFilter.isDisabled(), false);
-  await allFilter.click();
-  await catalog.locator(".hb-hob-row").first().waitFor();
-  await allFilter.focus();
-  await catalog.keyboard.press("Tab");
-  const nextEnabledFilter = filters.locator("button:not(:disabled)").nth(1);
-  assert.ok(await nextEnabledFilter.evaluate(el => el === document.activeElement));
+  await catalog.goto(origin + "/hobs");
+  const quietTeam = catalog.getByRole("main");
+  await quietTeam.getByRole("heading", { name: "Your team", level: 1, exact: true }).waitFor();
+  // With no jobs nobody is working or waiting on you: the summary says so, and every card offers new work instead.
+  await quietTeam.getByText("Bracken, Fern, Pip and Code Reviewer are free for new work.", { exact: true }).waitFor();
+  const quietCards = quietTeam.getByRole("article");
+  await expect(quietCards).toHaveCount(4);
+  for (const card of await quietCards.all()) await expect(card.getByRole("link", { name: /^Give .+ a job$/ })).toBeVisible();
+  for (const action of ["Approve once", "Deny", "Review"]) await expect(quietTeam.getByRole("button", { name: action, exact: true })).toHaveCount(0);
   await catalog.close();
 
   const githubPage = await browser.newPage({ serviceWorkers: "block" });
@@ -1595,6 +1601,16 @@ try {
     await touchDrawer.getByText("tool:web_fetch https://example.com/prices", { exact: true }).waitFor();
     await touchDrawer.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
     await assertTapArea("The drawer's Close", touchDrawer.getByRole("button", { name: "Close", exact: true }));
+    // The reader's back link and 32px icon buttons reach 44px by overhang on a touch phone.
+    await touchPage.goto(origin + "/inbox");
+    await touchPage.getByRole("region", { name: "Inbox", exact: true }).getByRole("button", { name: /What people keep asking us/ }).first().click();
+    const touchReader = touchPage.getByRole("region", { name: "Delivery", exact: true });
+    await touchReader.getByRole("heading", { level: 2 }).waitFor();
+    await assertTapArea("The Inbox back link", touchPage.getByRole("link", { name: "Back to Inbox", exact: true }));
+    await assertTapArea("Mark read", touchReader.getByRole("button", { name: /^Mark (un)?read$/ }));
+    await assertTapArea("Archive", touchReader.getByRole("button", { name: "Archive", exact: true }));
+    await touchPage.goto(origin + "/inbox");
+    await assertTapArea("The Archived filter", touchPage.getByRole("button", { name: "Archived", exact: true }));
     await touchContext.close();
   }
   // Approvals: the waiting hob's own thread carries its request, and a real task is reviewed in the drawer.
@@ -1694,6 +1710,131 @@ try {
   await approvalsPage.keyboard.press("Escape");
   await drawer.waitFor({ state: "detached" });
   await approvalsContext.close();
+
+  // Inbox and Team, on work this block asks for itself (a report from Pip, its revision and a request), since earlier steps change the sample report.
+  {
+    const teamContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
+    const teamPage = await teamContext.newPage();
+    teamPage.on("pageerror", e => errors.push(e.message));
+    teamPage.on("console", message => {
+      if (message.text().includes("Content Security Policy")) cspViolations.push(`${teamPage.url()}: ${message.text()}`);
+    });
+    const post = (path, body) => teamPage.evaluate(async ([path, body]) => {
+      const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`);
+      return response.json();
+    }, [path, body]);
+    const snapshot = () => teamPage.evaluate(() => fetch("/v1/hearth").then(response => response.json()));
+    await teamPage.goto(origin + "/inbox");
+    await teamPage.getByRole("heading", { name: "Inbox", exact: true, level: 1 }).waitFor();
+    const asPip = { bot: "pip", team: "hollow", context: "" };
+    const report = await post("/v1/hearth/jobs", { ...asPip, request: "inbox-reading", title: "Inbox reading check", outcome: "Summarise the reading pane", formats: ["pdf", "csv"] });
+    const reportVersions = () => snapshot().then(s => s.artifacts?.find(a => a.id === report.id)?.versions.length ?? 0);
+    await expect.poll(reportVersions, { timeout: 30_000, message: "Pip's report was not delivered" }).toBe(1);
+    // A revision comes back as two ## headings, which the reading pane numbers.
+    await post(`/v1/hearth/artifacts/${encodeURIComponent(report.id)}`, { action: "revise", version: 1, expected: 0, text: "Number the findings" });
+    await expect.poll(reportVersions, { timeout: 30_000, message: "Pip's revision was not delivered" }).toBe(2);
+    const deliveries = (await snapshot()).deliveries.filter(d => d.artifact === report.id).sort((a, b) => a.version - b.version);
+    assert.deepEqual(deliveries.map(d => d.version), [1, 2]);
+    const latest = deliveries[1].id;
+    const request = await post("/v1/hearth/jobs", { ...asPip, request: "inbox-request", title: "Inbox notebook check", outcome: "Check the inbox source [sample approval]", formats: [] });
+
+    const inboxList = teamPage.getByRole("region", { name: "Inbox", exact: true });
+    const segment = name => inboxList.getByRole("group", { name: "Filter", exact: true }).getByRole("button", { name, exact: true });
+    const unreadDot = teamPage.getByRole("img", { name: "Unread", exact: true });
+    const reportRow = inboxList.getByRole("button", { name: /Inbox reading check · 2 versions/ });
+    const pipAsks = inboxList.getByRole("article", { name: "Pip wants to open Sample notebook", exact: true });
+    await reportRow.waitFor();
+    await pipAsks.waitFor();
+    await expect(segment("All")).toHaveAttribute("aria-pressed", "true");
+    // Needs you shows the requests and nothing else; the label carries the count.
+    await segment(/^Needs you · \d+$/).click();
+    await teamPage.waitForURL(origin + "/inbox?filter=needs");
+    await expect(segment(/^Needs you/)).toHaveAttribute("aria-pressed", "true");
+    await expect(segment("All")).toHaveAttribute("aria-pressed", "false");
+    await expect(pipAsks.getByRole("button", { name: "Approve once", exact: true })).toBeVisible();
+    await expect(pipAsks.getByRole("link", { name: "Details", exact: true })).toHaveAttribute("href", `/jobs/${encodeURIComponent(request.id)}`);
+    await expect(reportRow).toHaveCount(0);
+    // Unread lists the new report and only rows that carry the unread dot, and no requests.
+    await segment(/^Unread · \d+$/).click();
+    await teamPage.waitForURL(origin + "/inbox?filter=unread");
+    await expect(segment(/^Unread/)).toHaveAttribute("aria-pressed", "true");
+    await expect(reportRow.getByRole("img", { name: "Unread", exact: true })).toBeVisible();
+    await expect(inboxList.getByRole("button").filter({ has: teamPage.locator("time") }).filter({ hasNot: unreadDot })).toHaveCount(0);
+    await expect(pipAsks).toHaveCount(0);
+    await segment("All").click();
+    await teamPage.waitForURL(origin + "/inbox");
+    await expect(segment("All")).toHaveAttribute("aria-pressed", "true");
+    await assertHobAccessibility(teamPage);
+
+    // The reading pane reads the revision as a document: numbered findings, its files and the version's actions.
+    await reportRow.click();
+    await teamPage.waitForURL(origin + "/inbox/" + encodeURIComponent(latest));
+    const reader = teamPage.getByRole("region", { name: "Delivery", exact: true });
+    await reader.getByRole("heading", { name: "Inbox reading check", level: 2, exact: true }).waitFor();
+    await reader.getByText("Pip delivered a report", { exact: false }).waitFor();
+    await reader.getByText("v2", { exact: true }).waitFor();
+    const findings = reader.getByRole("listitem").filter({ has: teamPage.getByRole("heading", { level: 3 }) });
+    await findings.first().waitFor();
+    assert.deepEqual(await findings.getByRole("heading", { level: 3 }).allTextContents(), ["Requested changes", "Revised findings"]);
+    assert.equal(await findings.first().evaluate(el => el.parentElement.tagName), "OL", "the findings are not a numbered list");
+    const files = reader.getByRole("list", { name: "Attached files", exact: true });
+    await expect(files.getByRole("link")).toHaveCount(2);
+    for (const format of ["pdf", "csv"]) {
+      const file = files.getByRole("link", { name: new RegExp(`report\\.${format}`) });
+      await expect(file).toHaveAttribute("href", `/v1/hearth/artifacts/${encodeURIComponent(report.id)}/2/${format}`);
+      await expect(file).toHaveAttribute("download", `report.${format}`);
+    }
+    await expect(reader.getByRole("link", { name: "Ask Pip", exact: true })).toHaveAttribute("href", `/bots/pip?report=${encodeURIComponent(report.id)}&version=2`);
+    await expect(reader.getByRole("link", { name: "Share", exact: true })).toHaveAttribute("href", `/artifacts/${encodeURIComponent(report.id)}?version=2&section=share`);
+    await assertHobAccessibility(teamPage);
+    // Approve version approves the version shown, then steps aside.
+    await reader.getByRole("button", { name: "Approve version", exact: true }).click();
+    await teamPage.getByRole("status").filter({ hasText: "Version 2 approved." }).waitFor();
+    // The button that had focus is gone, so focus moves to the badge that now says Approved rather than to the page.
+    const approvedBadge = reader.getByText("v2 · Approved", { exact: true });
+    await approvedBadge.waitFor();
+    await expect(approvedBadge).toBeFocused();
+    assert.notEqual(await teamPage.evaluate(() => document.activeElement?.tagName), "BODY", "focus fell to the page after Approve version");
+    await expect(reader.getByRole("button", { name: "Approve version", exact: true })).toHaveCount(0);
+    assert.equal((await snapshot()).artifacts.find(a => a.id === report.id).approved, 2);
+    await assertHobAccessibility(teamPage);
+
+    // Team: Pip's card carries the same request, answered in one click as the sample allows.
+    await teamPage.getByRole("navigation", { name: "Sections", exact: true }).getByRole("link", { name: "Team", exact: true }).click();
+    await teamPage.getByRole("heading", { name: "Your team", level: 1, exact: true }).waitFor();
+    const pipCard = teamPage.getByRole("article", { name: "Pip", exact: true });
+    await pipCard.getByText("Pip wants to open Sample notebook", { exact: true }).waitFor();
+    await pipCard.getByText("Inbox notebook check", { exact: true }).waitFor();
+    await pipCard.getByText(/^Paused /).waitFor();
+    await pipCard.getByText("Needs you", { exact: true }).waitFor();
+    await expect(pipCard.getByRole("link", { name: "Message Pip", exact: true })).toHaveAttribute("href", "/bots/pip");
+    await assertHobAccessibility(teamPage);
+    // The Activity timeline runs newest first: the request, then the revision's delivery above the first version's.
+    const activity = teamPage.getByRole("complementary", { name: "Activity", exact: true });
+    const delivered = activity.getByRole("listitem").filter({ has: teamPage.getByRole("link", { name: "Inbox reading check", exact: true }) });
+    await expect(delivered).toHaveCount(2);
+    assert.deepEqual(await delivered.getByRole("link").evaluateAll(links => links.map(link => link.getAttribute("href"))),
+      deliveries.toReversed().map(d => `/inbox/${encodeURIComponent(d.id)}`), "the revision is not listed above the first version");
+    for (const row of await delivered.all()) {
+      await expect(row.getByText("Delivered", { exact: true })).toBeVisible();
+      await expect(row.locator("time")).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
+    }
+    const asked = activity.getByRole("listitem").filter({ hasText: "Pip paused Inbox notebook check until you decide" });
+    await asked.getByText("Needs you", { exact: true }).waitFor();
+    const times = await activity.locator("time").evaluateAll(els => els.map(el => Date.parse(el.getAttribute("datetime"))));
+    assert.ok(times.length >= 3, "the activity is missing rows");
+    assert.deepEqual(times, times.toSorted((a, b) => b - a), "the activity is not newest first");
+    await pipCard.getByRole("button", { name: "Approve once", exact: true }).click();
+    await expect(pipCard.getByText("Pip wants to open Sample notebook", { exact: true })).toHaveCount(0);
+    await expect(asked).toHaveCount(0);
+    // The sample worker delivers an approved job on its next heartbeat, which clears its task, so either state proves the approval.
+    const approved = (await snapshot()).jobs.find(j => j.id === request.id);
+    assert.ok(approved.state === "working" ? approved.task === "sample-approved" : approved.state === "delivered", `the approved job is ${approved.state} with task ${approved.task}`);
+    await delivered.first().getByRole("link").click();
+    await teamPage.waitForURL(origin + "/inbox/" + encodeURIComponent(latest));
+    await teamContext.close();
+  }
   assert.deepEqual(errors, []);
   assert.deepEqual(cspViolations, []);
 

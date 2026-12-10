@@ -39,7 +39,7 @@ function render(path: string, snapshot = state) {
   return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><Hearth/></MemoryRouter>);
 }
 
-it("keeps the brand, workshop and account in the header, identical across Home, Inbox, Hobs, Schedules, Settings and Approvals", () => {
+it("keeps the brand, workshop and account in the header, identical across Home, Inbox, Team, Schedules, Settings and Approvals", () => {
   const pages = ["/", "/inbox", "/hobs", "/schedules", "/settings/delivery", "/approvals"].map(path => render(path));
   const brands = pages.map(html => html.match(/<div class="hb-brand">.*?<nav /s)![0]);
   expect(brands[0]).toContain('aria-label="Hob home"');
@@ -74,7 +74,7 @@ it("keeps Settings, sound, the sample label and the workshop switcher in the acc
   expect(real).not.toContain("Sample workshop");
 });
 
-it("counts what needs you on Hobs and what is unread on Inbox, keeping each tab named for its section", () => {
+it("counts what needs you on Team and what is unread on Inbox, keeping each tab named for its section", () => {
   const deliveries = [{ id: "d1", title: "Brief", text: "x", bot: "bracken", team: "ours", date: state.last, read: false, archived: false, kind: "result" }];
   const jobs = [{ id: "scan", bot: "bracken", team: "ours", state: "waiting", title: "Scan", created: state.last }];
   const html = render("/", { ...state, deliveries, jobs } as unknown as Snapshot);
@@ -83,7 +83,7 @@ it("counts what needs you on Hobs and what is unread on Inbox, keeping each tab 
   expect(link("/inbox")).toMatch(/<span class="hb-tab-count" id="[^"]+">1<span class="sr-only"> unread<\/span><\/span>/);
   for (const path of ["/hobs", "/inbox"]) {
     const name = link(path).match(/aria-labelledby="([^"]+)"/)![1], meta = link(path).match(/aria-describedby="([^"]+)"/)![1];
-    expect(link(path)).toContain(`id="${name}">${path === "/hobs" ? "Hobs" : "Inbox"}</span>`);
+    expect(link(path)).toContain(`id="${name}">${path === "/hobs" ? "Team" : "Inbox"}</span>`);
     expect(link(path)).toContain(`id="${meta}"`);
   }
   expect(render("/").match(/<a [^>]*href="\/inbox"[^>]*>/)![0]).not.toContain("aria-describedby");
@@ -137,14 +137,17 @@ it("lays pages out the same for every form of a URL the router accepts", () => {
   for (const path of ["/inbox/", "/Inbox/delivery-1/not-a-route"]) expect(layout(path), path).not.toContain("hb-focused");
   const coordinatorLink = (path: string) => render(path).match(/<nav class="hb-channel-list".*?<\/nav>/s)![0].match(/<a [^>]*>/)![0];
   for (const path of ["/", "/bots/bracken", "/bots/bracken/", "/bots/%62racken"]) expect(coordinatorLink(path), path).toContain('aria-current="page"');
-  expect(coordinatorLink("/inbox")).not.toContain('aria-current="page"');
+  expect(coordinatorLink("/schedules")).not.toContain('aria-current="page"');
+  // Inbox and Team fill the width under the header; other pages keep the hob list.
+  for (const path of ["/inbox", "/inbox/delivery-1", "/hobs"]) expect(render(path), path).not.toContain('class="hb-channel-list"');
+  for (const path of ["/inbox/delivery-1/not-a-route", "/hobs/fern", "/schedules"]) expect(render(path), path).toContain('class="hb-channel-list"');
 });
 
 it("shows one Inbox card for repeated deliveries and lets readers open each earlier version", () => {
   const deliveries = [1, 3, 2].map(n => ({ id: `delivery-${n}`, title: "Workshop brief", text: `Result ${n}`, bot: "bracken", team: "ours", date: `2026-12-06T0${n}:00:00Z`, read: false, archived: false, kind: "result", artifact: "report" }));
   const snapshot = { ...state, deliveries };
   const html = render("/inbox", snapshot);
-  expect(html.match(/class="hb-mail hb-delivery /g)).toHaveLength(1);
+  expect(html.match(/class="hb-inbox-row[ "]/g)).toHaveLength(1);
   expect(html).toContain("Workshop brief · 3 versions");
   expect(html).toContain("Result 3");
   for (const n of [1, 2, 3]) expect(html).toContain(`href="/inbox/delivery-${n}"`);
@@ -157,7 +160,7 @@ it("shows the same grouped card on the Unread tab when only an older version is 
     { id: "v2", title: "Workshop brief", text: "New result", bot: "bracken", team: "ours", date: "2026-12-06T10:00:00Z", read: true, archived: false, kind: "result", artifact: "report" },
   ];
   const html = render("/inbox?filter=unread", { ...state, deliveries });
-  expect(html.match(/class="hb-mail hb-delivery /g)).toHaveLength(1);
+  expect(html.match(/class="hb-inbox-row[ "]/g)).toHaveLength(1);
   expect(html).toContain("Workshop brief · 2 versions");
   expect(html).toContain("New result");
   expect(html).not.toContain("Old result");
