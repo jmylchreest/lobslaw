@@ -687,7 +687,7 @@ func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef)
 }
 
 // Skills have no builtin risk declaration, so sending their arguments counts as communication.
-func (e *Executor) checkSkillPolicy(ctx context.Context, claims *types.Claims, name string) error {
+func (e *Executor) checkSkillPolicy(ctx context.Context, claims *types.Claims, name string, operatorRead bool) error {
 	if err := e.CheckPolicy(ctx, claims, "tool:exec", name); err != nil {
 		return err
 	}
@@ -695,6 +695,12 @@ func (e *Executor) checkSkillPolicy(ctx context.Context, claims *types.Claims, n
 	// Skills dispatch first, so a colliding name must not borrow a builtin exemption.
 	if registered, ok := e.registry.Get(name); ok && !strings.HasPrefix(registered.Path, BuiltinScheme) {
 		tool = registered
+	}
+	// The exemption holds only when the dispatcher that will run the call declared it too.
+	if tool.OperatorRead && !operatorRead {
+		unexempt := *tool
+		unexempt.OperatorRead = false
+		tool = &unexempt
 	}
 	return e.confirmTurnExposure(ctx, tool)
 }

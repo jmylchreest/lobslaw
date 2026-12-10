@@ -2308,7 +2308,8 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		return inv, nil, nil
 	}
 	if a.cfg.Executor != nil {
-		if err := a.cfg.Executor.checkSkillPolicy(ctx, req.Claims, tc.Name); err != nil {
+		reader, _ := a.cfg.Skills.(operatorReader)
+		if err := a.cfg.Executor.checkSkillPolicy(ctx, req.Claims, tc.Name, reader != nil && reader.OperatorRead(tc.Name)); err != nil {
 			inv.Error = err.Error()
 			if errors.Is(err, ErrRequireConfirm) {
 				inv.prepared = &PreparedToolCall{CallID: tc.ID, ToolName: tc.Name, TurnID: req.TurnID, OriginalArguments: tc.Arguments, Params: maps.Clone(params), DispatchKind: "skill", Approvals: approvals.snapshot()}

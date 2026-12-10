@@ -581,6 +581,14 @@ func (l *Loader) Has(name string) bool {
 	return ok
 }
 
+// OperatorRead reports whether the operator declared name read-only in its server's config.
+func (l *Loader) OperatorRead(name string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t, ok := l.tools[name]
+	return ok && slices.Contains(t.server.cfg.ReadOnlyTools, t.rawName)
+}
+
 // Invoke dispatches a tool call to the owning MCP server. Errors
 // from the wire (transport, protocol, malformed response) surface
 // as Go errors so the agent records them as tool-call errors; a

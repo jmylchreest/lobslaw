@@ -37,6 +37,21 @@ func (c *SkillDispatcherChain) Has(name string) bool {
 	return false
 }
 
+// OperatorRead asks only the dispatcher that will run name, so a colliding skill never borrows an MCP read exemption.
+func (c *SkillDispatcherChain) OperatorRead(name string) bool {
+	for _, d := range c.dispatchers {
+		if d == nil || !d.Has(name) {
+			continue
+		}
+		r, ok := d.(operatorReader)
+		return ok && r.OperatorRead(name)
+	}
+	return false
+}
+
+// operatorReader is a dispatcher that knows which of its tools the operator declared read-only.
+type operatorReader interface{ OperatorRead(name string) bool }
+
 // Invoke routes to the first dispatcher that claims name. If none
 // claim, returns a descriptive error — the agent treats this the
 // same as any other skill-invocation failure.

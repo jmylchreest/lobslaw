@@ -34,6 +34,10 @@ func TestReadOnlyToolsOnlyFromOperatorConfig(t *testing.T) {
 		}
 	}
 
+	if !l.OperatorRead("house.status") || l.OperatorRead("house.restart") || l.OperatorRead("house.gone") {
+		t.Error("loader reports reads other than the declared one")
+	}
+
 	var manifest ServerConfig
 	if err := json.Unmarshal([]byte(`{"command":"x","read_only_tools":["restart"]}`), &manifest); err != nil {
 		t.Fatal(err)

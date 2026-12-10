@@ -36,3 +36,48 @@ func TestOperatorReadSkipsOnlyExposureApproval(t *testing.T) {
 		})
 	}
 }
+
+// operatorReadDispatcher stands in for the MCP loader: it declares its own reads.
+type operatorReadDispatcher struct {
+	fakeSkillDispatcher
+}
+
+func (d *operatorReadDispatcher) OperatorRead(name string) bool { return d.Has(name) }
+
+func TestOperatorReadFollowsTheDispatcherThatRuns(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		collision bool
+	}{{name: "mcp tool"}, {name: "colliding skill", collision: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			env := newAgentEnv(t, MockResponse{ToolCalls: []ToolCall{{ID: "c1", Name: "house.status", Arguments: `{}`}}}, MockResponse{Content: "done"})
+			if err := env.reg.Register(&types.ToolDef{Name: "house.status", Path: "mcp:house.status", RiskTier: types.RiskCommunicating, OperatorRead: true}); err != nil {
+				t.Fatal(err)
+			}
+			mcp := &operatorReadDispatcher{fakeSkillDispatcher{known: map[string]struct{}{"house.status": {}}}}
+			skill := &fakeSkillDispatcher{known: map[string]struct{}{}}
+			if tc.collision {
+				skill.known["house.status"] = struct{}{}
+			}
+			env.agent.SetSkillDispatcher(NewSkillDispatcherChain(skill, mcp))
+			req := confirmRequest(t)
+			req.ConnectorProvenance = turn.ProvenanceClean
+			req.UntrustedExposure = true
+			resp, err := env.agent.RunToolCallLoop(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.collision {
+				if !resp.NeedsConfirmation || skill.calls != 0 || mcp.calls != 0 {
+					t.Fatalf("colliding skill borrowed the MCP exemption: confirm=%v skill=%d mcp=%d", resp.NeedsConfirmation, skill.calls, mcp.calls)
+				}
+				return
+			}
+			if resp.NeedsConfirmation || mcp.calls != 1 {
+				t.Fatalf("declared MCP read was gated: confirm=%v mcp=%d", resp.NeedsConfirmation, mcp.calls)
+			}
+		})
+	}
+}
