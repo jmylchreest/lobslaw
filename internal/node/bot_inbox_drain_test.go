@@ -21,11 +21,12 @@ import (
 
 func TestInboxDrainExposure(t *testing.T) {
 	for _, tc := range []struct {
-		name, sender  string
-		exposed, want bool
+		name, sender              string
+		classified, exposed, want bool
 	}{
-		{name: "clean operator", sender: "operator"},
-		{name: "exposed operator", sender: "operator", exposed: true, want: true},
+		{name: "clean operator", sender: "operator", classified: true},
+		{name: "exposed operator", sender: "operator", classified: true, exposed: true, want: true},
+		{name: "retained operator", sender: "operator", want: true},
 		{name: "bot", sender: "bot:research", want: true},
 		{name: "schedule", sender: "schedule:daily", want: true},
 		{name: "notification", sender: "notify:monitor", want: true},
@@ -55,7 +56,7 @@ func TestInboxDrainExposure(t *testing.T) {
 			if _, err := n.botSvc.Put(ctx, &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true}, 0); err != nil {
 				t.Fatal(err)
 			}
-			item, err := n.inboxSvc.Post(ctx, &pb.BotInboxItem{Recipient: "worker", Sender: tc.sender, RequestedBy: "user:alice", TaskClaims: turn.ClaimsToProto(&types.Claims{UserID: "alice"}), ConnectorProvenance: turn.ProvenanceClean, UntrustedExposure: tc.exposed, Kind: pb.InboxKind_INBOX_KIND_TASK, Body: "Send a note."})
+			item, err := n.inboxSvc.Post(ctx, &pb.BotInboxItem{Recipient: "worker", Sender: tc.sender, RequestedBy: "user:alice", TaskClaims: turn.ClaimsToProto(&types.Claims{UserID: "alice"}), ConnectorProvenance: turn.ProvenanceClean, UntrustedExposure: tc.exposed, ExposureClassified: tc.classified, Kind: pb.InboxKind_INBOX_KIND_TASK, Body: "Send a note."})
 			if err != nil {
 				t.Fatal(err)
 			}

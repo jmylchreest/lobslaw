@@ -59,7 +59,7 @@ func TestHearthSubmitExposure(t *testing.T) {
 			if err != nil || len(items) != 1 {
 				t.Fatalf("posted items=%v: %v", items, err)
 			}
-			if items[0].Sender != "operator" || items[0].UntrustedExposure != tc.want {
+			if items[0].Sender != "operator" || !items[0].ExposureClassified || items[0].UntrustedExposure != tc.want {
 				t.Fatalf("posted sender=%q exposed=%v; want operator exposed=%v", items[0].Sender, items[0].UntrustedExposure, tc.want)
 			}
 		})
