@@ -2,12 +2,23 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { FilePreview, useUploads } from "./Uploads";
 import { formatFileSize, type MessageFile } from "../uploads";
 
-export function Composer({ conversation, draft, onChange, onSend, busy, onStop, disabled, context, placeholder = "Message your assistant…", docked }: {
+/** After a draft is dropped in for you, Enter alone won't send it for this long, unless you type or press another key first. */
+export const SEEDED_SEND_GUARD_MS = 500;
+// Pressing one of these alone is not a decision about the draft, so it leaves the hold in place.
+const modifierKeys = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
+
+export function Composer({ conversation, draft, seededAt, onChange, onSend, busy, onStop, disabled, context, placeholder = "Message your assistant…", docked }: {
   conversation: string; draft: string; onChange: (value: string) => void; onSend: (ids: string[], files: MessageFile[]) => void;
   busy: boolean; onStop?: () => void; disabled?: boolean; context?: ReactNode; placeholder?: string;
+  /** When the draft was seeded for the reader (Date.now()); an Enter straight after belongs to the gesture that seeded it. */
+  seededAt?: number;
   /** Opt-in: a docked box with a toolbar under the field, holding these tools, the keyboard hint and Send. */
   docked?: ReactNode;
 }) {
+  const handled = useRef<number>(undefined);
+  const focusedAt = useRef(0);
+  // The hold runs from the later of seeding and focus: with a held key, focus only arrives on its release.
+  const enterHeld = () => seededAt !== undefined && handled.current !== seededAt && Date.now() - Math.max(seededAt, focusedAt.current) < SEEDED_SEND_GUARD_MS;
   const id = useId();
   const input = useRef<HTMLTextAreaElement>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -47,9 +58,10 @@ export function Composer({ conversation, draft, onChange, onSend, busy, onStop, 
     <div className="composer-field grow">
       <label className="sr-only" htmlFor={id}>Message</label>
       <textarea id={id} ref={input} className="ta" rows={1} value={draft} placeholder={placeholder} disabled={disabled} aria-describedby={[context && `${id}-context`, docked && `${id}-hint`].filter(Boolean).join(" ") || undefined}
-        enterKeyHint="enter" onChange={(event) => onChange(event.target.value)} onKeyDown={(event) => {
+        enterKeyHint="enter" onFocus={() => { focusedAt.current = Date.now(); }} onChange={(event) => { handled.current = seededAt; onChange(event.target.value); }} onKeyDown={(event) => {
+          if (event.key !== "Enter" && !modifierKeys.has(event.key)) handled.current = seededAt;
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia("(pointer: coarse)").matches) {
-            event.preventDefault(); submit();
+            event.preventDefault(); if (!event.repeat && !enterHeld()) submit();
           }
         }} onPaste={(event) => {
           const files = Array.from(event.clipboardData.files);

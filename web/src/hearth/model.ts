@@ -15,6 +15,10 @@ type ScheduleTiming =
   | { cadence:"custom"; days:number[]; date?:never }
   | { cadence:Exclude<Cadence,"once"|"custom">; date?:never; days?:never };
 export type ScheduleRequest = JobInput & { time:string; timezone:string } & ScheduleTiming;
+// Hobs are not searched server-side; the command bar matches them from the bot list.
+export type SearchKind = "artifact" | "delivery" | "job" | "schedule";
+export interface SearchResult { type:SearchKind; id:string; title:string; snippet:string; link:string; bot:string; date:string }
+export interface SearchResponse { query:string; results:SearchResult[]; truncated:boolean }
 export interface Monitor { id:string; name:string; bot:string; team:string; url:string; header:string; protocol?:string; readAction?:string; fixAction?:string; investigation?:string; field:string; match:string; fixUrl:string; fixBody:string; interval:number; paused:boolean; next:string; last:string; status:string; history?:{at:string;status:string}[] }
 /** Why a daily agenda is empty or incomplete (calendar.AgendaReason in internal/google/calendar/daily_agenda.go). */
 export type AgendaReason = "not_configured" | "no_calendars" | "partial";
@@ -28,6 +32,7 @@ export const hearthApi = {
   post: <T>(path:string, value:unknown) => request<T>(`/v1/hearth/${path}`,{method:"POST",body:JSON.stringify(value)}),
 };
 export const previewSchedule = (input:ScheduleRequest) => hearthApi.post<SchedulePreview>("preview-schedule", input);
+export const searchWorkspace = (q:string, signal?:AbortSignal) => hearthApi.get<SearchResponse>(`search?${new URLSearchParams({ q })}`, signal);
 export function reportChatPath(artifact: Pick<Artifact,"id"|"bot">, version: number) {
   return `/bots/${encodeURIComponent(artifact.bot)}?${new URLSearchParams({ report: artifact.id, version: String(version) })}`;
 }

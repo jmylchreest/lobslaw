@@ -3,7 +3,7 @@ import { fromBinary, fromJsonString, fromJson, toBinary, toJson } from "@bufbuil
 import { ConsoleBotPatchSchema, ConsoleBotSchema, TaskApprovalRecordSchema } from "./gen/lobslaw/v1/lobslaw_pb";
 import fixtureJSON from "./hearth/contracts.fixture.json?raw";
 import * as api from "./api";
-import { previewSchedule, type AgendaReason, type Cadence, type DailyAgenda, type DailyEvent, type Routine, type SchedulePreview, type ScheduleRequest } from "./hearth/model";
+import { previewSchedule, searchWorkspace, type AgendaReason, type Cadence, type DailyAgenda, type DailyEvent, type Routine, type SchedulePreview, type ScheduleRequest, type SearchKind, type SearchResponse, type SearchResult } from "./hearth/model";
 
 describe("generated console contracts", () => {
  it("preserves omitted, false, empty-string and empty-list patches", () => {
@@ -133,6 +133,32 @@ describe("Hearth schedule contracts", () => {
    // @ts-expect-error a date applies only to once
    request({ ...job, cadence: "weekly", date: "2026-12-24" }),
   ]).toHaveLength(7);
+ });
+});
+
+const searchKinds: Record<SearchKind, true> = { artifact: true, delivery: true, job: true, schedule: true };
+const searchShape: Shape<SearchResponse> = { query: "required", results: "required", truncated: "required" };
+const resultShape: Shape<SearchResult> = { type: "required", id: "required", title: "required", snippet: "required", link: "required", bot: "required", date: "required" };
+
+describe("Hearth search contracts", () => {
+ afterEach(() => vi.restoreAllMocks());
+ it("search matches SearchResponse", () => {
+  const search = fixture.search;
+  expectShape<SearchResponse>(search, searchShape);
+  expect(search.truncated).toBeTypeOf("boolean");
+  for (const result of search.results) {
+   expectShape<SearchResult>(result, resultShape);
+   expect(Object.keys(searchKinds)).toContain(result.type);
+   expect(result.link.startsWith("/")).toBe(true);
+   expect([...result.snippet].length).toBeLessThanOrEqual(160);
+   instant(result.date);
+  }
+ });
+ it("queries the owner's workspace with an encoded q", async () => {
+  const request = vi.spyOn(api, "request").mockResolvedValue({ query: "a&b", results: [], truncated: false });
+  const signal = new AbortController().signal;
+  await searchWorkspace("a&b c", signal);
+  expect(request).toHaveBeenCalledWith("/v1/hearth/search?q=a%26b+c", { signal });
  });
 });
 

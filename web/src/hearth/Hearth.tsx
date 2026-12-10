@@ -24,12 +24,15 @@ import { Team } from "./Team";
 import { usePhoneLayout, WorkspaceHeader } from "./WorkspaceHeader";
 import { AccountMenu, HomeWordmark, personName, WorkspaceIdentity } from "./WorkspaceIdentity";
 import { useHearthTheme } from "./hearthTheme";
+import { CommandBar } from "./CommandBar";
+import { isCommandShortcut } from "./commandItems";
 import "./workshop.css";
 import "./styles/today.css";
 import "./styles/drawer.css";
 import "./styles/inbox.css";
 import "./styles/team.css";
 import "./styles/schedule.css";
+import "./styles/command-bar.css";
 
 interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void }
 const Context = createContext<Desk | null>(null);
@@ -70,6 +73,17 @@ export function Hearth() {
   const [group, setGroup] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [commandOpen, setCommandOpen] = useState(false);
+  useEffect(() => {
+    // Registered only while the Hearth is mounted, so ⌘K does nothing on the rest of the console.
+    const open = (event: KeyboardEvent) => {
+      if (!isCommandShortcut(event)) return;
+      event.preventDefault();
+      setCommandOpen(true);
+    };
+    document.addEventListener("keydown", open);
+    return () => document.removeEventListener("keydown", open);
+  }, []);
   const seen = useRef<Set<string> | null>(null);
 
   function setDebug(value: boolean) {
@@ -216,7 +230,7 @@ export function Hearth() {
               <WorkspaceIdentity groups={groups} team={team} onGroupChange={setGroup}/>
             </div>
             {sectionNav}
-            <button type="button" className="hb-search" aria-disabled="true">
+            <button type="button" className="hb-search" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K" title={`Jump to job, hob or file (${applePlatform() ? "⌘K" : "Ctrl K"})`} onClick={() => setCommandOpen(true)}>
               <Icon name="search" size={14}/><span>Jump to job, hob or file</span><kbd aria-hidden="true">{applePlatform() ? "⌘K" : "Ctrl K"}</kbd>
             </button>
             <AccountMenu user={user} demo={!!state?.demo} groups={groups} team={team} onGroupChange={setGroup}/>
@@ -298,6 +312,7 @@ export function Hearth() {
           </main>
         </div>
         {phone && sectionNav}
+        {state && <CommandBar open={commandOpen} onClose={() => setCommandOpen(false)} bots={bots} coordinator={coordinator} demo={state.demo} />}
       </div>
     </PortraitSlots>
   );

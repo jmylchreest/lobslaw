@@ -1,0 +1,51 @@
+/* The ⌘K command bar: a modal dialog with a combobox over a grouped listbox. */
+
+.hb-command-bar { position: fixed; inset: 12vh 0 auto; width: min(640px, 100vw - 32px); max-width: none; max-height: calc(100dvh - 24vh); margin: 0 auto; padding: 0; overflow: hidden; border: 1px solid var(--hb-card-line); border-radius: var(--hb-radius-lg); background: var(--hb-raised); box-shadow: var(--hb-shadow-float); color: var(--hb-ink); font: var(--hb-text-body)/1.4 var(--hb-sans); }
+.hb-command-bar[open] { display: flex; animation: hb-command-in var(--hb-slide) var(--hb-ease); }
+.hb-command-bar::backdrop { background: var(--hb-scrim); }
+@keyframes hb-command-in { from { opacity: 0; transform: translateY(-6px); } }
+
+.hb-command-panel { display: flex; flex-direction: column; width: 100%; min-height: 0; }
+.hb-command-input { display: flex; flex: none; align-items: center; gap: 10px; min-height: 52px; padding: 0 14px; border-bottom: 1px solid var(--hb-soft-rule); color: var(--hb-muted); }
+/* The active option carries the list's indicator; the field keeps a ring round its text so focus on it still shows (WCAG 2.4.7). */
+.hb .hb-command-input input[role=combobox] { flex: 1; width: auto; min-width: 0; min-height: 36px; margin-inline: -4px 0; padding: 0 8px; border: 0; border-radius: var(--hb-radius-sm); background: transparent; color: var(--hb-ink); font-size: 16px; }
+.hb .hb-command-input input[role=combobox]:focus-visible { outline: 2px solid var(--hb-focus); outline-offset: 0; }
+.hb .hb-command-input input[role=combobox]::placeholder { color: var(--hb-faint); }
+.hb-command-input kbd { padding: 1px 5px; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius-xs); color: var(--hb-faint); font: 400 var(--hb-text-small)/1.4 var(--hb-mono); }
+
+.hb-command-list { flex: 1; min-height: 0; margin: 0; padding: 4px 8px 8px; overflow-y: auto; list-style: none; }
+.hb-command-list ul { margin: 0; padding: 0; list-style: none; }
+.hb-command-label { padding: 10px 12px 4px; color: var(--hb-faint); }
+.hb-command-option { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: var(--hb-radius); color: var(--hb-ink); cursor: pointer; }
+.hb-command-option > .hb-icon { flex: none; color: var(--hb-muted); }
+.hb-command-option > .hb-portrait { flex: none; width: 20px; height: 20px; border-radius: 50%; }
+.hb-command-option:hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
+.hb-command-option:active { background-image: linear-gradient(var(--hb-press), var(--hb-press)); }
+.hb-command-option[aria-selected=true] { background-image: linear-gradient(var(--hb-press), var(--hb-press)); box-shadow: var(--hb-active-indicator); }
+.hb-command-option[aria-disabled=true] { color: var(--hb-muted); cursor: default; }
+.hb-command-option[aria-disabled=true]:hover { background-image: none; }
+.hb-command-text { display: grid; flex: 1; min-width: 0; padding-block: 8px; }
+.hb-command-text,.hb-command-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Search titles and snippets are the owner's text and may carry bidi controls; each stays in its own run. */
+.hb-command-option bdi { unicode-bidi: isolate; }
+.hb-command-snippet { color: var(--hb-muted); font-size: var(--hb-text-small); }
+.hb-command-option > small { flex: none; max-width: 45%; overflow: hidden; color: var(--hb-muted); font-size: var(--hb-text-small); text-overflow: ellipsis; white-space: nowrap; }
+.hb-command-ask { margin-top: 4px; }
+.hb-command-asked { display: block; }
+.hb-command-ask > .hb-icon { color: var(--hb-moss); }
+.hb-command-ask b { font-weight: 600; }
+.hb-command-ask bdi { color: var(--hb-body); }
+.hb-command-note { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; color: var(--hb-muted); font-size: var(--hb-text-small); }
+.hb-command-note.error .hb-icon { color: var(--hb-danger); }
+
+@media (max-width: 660px) {
+  .hb-command-bar { inset: 8px 0 auto; width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+  .hb-command-option { min-height: 44px; }
+  .hb .hb-command-input input[role=combobox] { min-height: 44px; }
+  /* Narrow rows give the title its width first; the meta line truncates before it does. */
+  .hb-command-text:has(+ small) { flex: 1 0 auto; max-width: 68%; }
+  .hb-command-option > small { flex: 0 1 auto; min-width: 0; max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hb-command-bar[open] { animation: none; }
+}
