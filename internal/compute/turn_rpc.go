@@ -2,6 +2,7 @@ package compute
 
 import (
 	"context"
+	"errors"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -45,7 +46,7 @@ func (s *TurnServer) RunTurn(ctx context.Context, req *lobslawv1.RunTurnRequest)
 	}
 	resp, err := runner.Run(context.WithValue(ctx, turnTransportKey{}, true), turnReq)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "run turn: %v", err)
+		return nil, turnStatus(ctx, "run turn", err)
 	}
 	return responseToProto(resp), nil
 }
@@ -70,7 +71,7 @@ func (s *TurnServer) ResumeTurn(ctx context.Context, req *lobslawv1.ResumeTurnRe
 	ctx = turn.WithTurnApproval(ctx, req.ApprovalAction, req.ApprovalResource)
 	resp, err := runner.Resume(ctx, turnReq, prior)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "resume turn: %v", err)
+		return nil, turnStatus(ctx, "resume turn", err)
 	}
 	return &lobslawv1.ResumeTurnResponse{Response: responseToProto(resp)}, nil
 }
@@ -80,6 +81,15 @@ func (s *TurnServer) ready() (turn.Runner, error) {
 		return nil, status.Error(codes.FailedPrecondition, "this node has no local compute")
 	}
 	return s.runner, nil
+}
+
+// turnStatus reports a failed turn. One ended by the RPC's own deadline or
+// cancellation keeps that code, which the server may see before the client does.
+func turnStatus(ctx context.Context, op string, err error) error {
+	if ctx.Err() != nil && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+		return status.FromContextError(ctx.Err()).Err()
+	}
+	return status.Errorf(codes.Internal, "%s: %v", op, err)
 }
 
 // authenticatedRequest rebuilds a turn from the wire request and

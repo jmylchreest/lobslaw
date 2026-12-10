@@ -276,3 +276,52 @@ func TestRemoteTurnEndsWithItsRPC(t *testing.T) {
 		}
 	}
 }
+
+// failingTurnRunner fails every turn with err, or with its context's error when err is nil.
+type failingTurnRunner struct{ err error }
+
+func (r failingTurnRunner) fail(ctx context.Context) error {
+	if r.err != nil {
+		return fmt.Errorf("provider: %w", r.err)
+	}
+	return fmt.Errorf("provider: %w", ctx.Err())
+}
+
+func (r failingTurnRunner) Run(ctx context.Context, _ turn.Request) (*turn.Response, error) {
+	return nil, r.fail(ctx)
+}
+
+func (r failingTurnRunner) Resume(ctx context.Context, _ turn.Request, _ []turn.Message) (*turn.Response, error) {
+	return nil, r.fail(ctx)
+}
+
+// The server can see the RPC's deadline before the client does; the code it sends must still say so.
+// A runner's own timeout, or any other failure, is still the server's.
+func TestATurnEndedByItsRPCKeepsTheRPCsCode(t *testing.T) {
+	t.Parallel()
+	req := &lobslawv1.RunTurnRequest{Claims: &lobslawv1.Claims{UserId: "alice"}}
+	expired, stop := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer stop()
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		err  error
+		want codes.Code
+	}{
+		{"rpc deadline", expired, nil, codes.DeadlineExceeded},
+		{"rpc cancelled", cancelled, nil, codes.Canceled},
+		{"runner deadline, live rpc", t.Context(), context.DeadlineExceeded, codes.Internal},
+		{"runner cancelled, live rpc", t.Context(), context.Canceled, codes.Internal},
+		{"runner failure, ended rpc", expired, errors.New("provider refused"), codes.Internal},
+	} {
+		s := NewTurnServer(failingTurnRunner{err: tc.err})
+		if _, err := s.RunTurn(tc.ctx, req); status.Code(err) != tc.want {
+			t.Errorf("%s: RunTurn = %v, want %v", tc.name, err, tc.want)
+		}
+		if _, err := s.ResumeTurn(tc.ctx, &lobslawv1.ResumeTurnRequest{Request: req}); status.Code(err) != tc.want {
+			t.Errorf("%s: ResumeTurn = %v, want %v", tc.name, err, tc.want)
+		}
+	}
+}
