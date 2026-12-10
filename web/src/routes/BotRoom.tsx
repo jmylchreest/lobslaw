@@ -62,6 +62,8 @@ export interface ConversationPresentation {
   suggestions?: { label: string; text: string }[];
   /** The reader's display name, shown beside what they said. */
   you?: string;
+  /** Requests this hob is waiting on, shown at the foot of its thread. */
+  pending?: ReactNode;
 }
 
 // Shortcuts under the composer, each opening a page that already exists; chat itself parses no commands.
@@ -330,7 +332,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           <Collapse open={!settings}>
             <div className="col gap-lg">
               {(!presentation || presentation.debug) && <BotHistory key={bot.id} botId={bot.id} />}
-              {thread.length === 0 && !working && (
+              {thread.length === 0 && !working && !presentation?.pending && (
                 <div className="opening">
                   {portrait?.(bot.id, 78) ?? <Mascot id={bot.id} size={56} />}
                   <div className="nm">{presentation?.main ? `What can we take care of?` : name}</div>
@@ -349,6 +351,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                 : <Work key={e.item.id} item={e.item} botId={bot.id} onChanged={reloadWork} arrived={arrivals.has(e.item.id)} presentation={presentation} />;
                 return divider ? [divider, entry] : [entry];
               })}
+              {presentation?.pending}
               {ask && <Approval ask={ask} onAnswered={() => answered(botId)} />}
               {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} /><button className="btn ghost sm" onClick={() => {
                 const last = [...said].reverse().find((message) => message.from === "me");

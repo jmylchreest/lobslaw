@@ -18,32 +18,61 @@ vi.mock("../routes/BotRoom", () => ({ BotRoom: () => null }));
 beforeEach(() => vi.stubGlobal("localStorage", { getItem: () => null }));
 afterEach(() => vi.unstubAllGlobals());
 
-function render(route: string, state: string, extra: Partial<Snapshot> = {}) {
-  const snapshot = { artifacts: [], deliveries: [], schedules: [], monitors: [], last: "", prefs: { timezone: "UTC" },
-    jobs: [{ id: "scan", bot: "fern", team: "ours", state, task: "task-1", title: "Pricing scan", created: "2026-12-06T12:00:00Z" }] } as unknown as Snapshot;
+function render(route: string, state: string, extra: Partial<Snapshot> = {}, task = "task-1", approvals: unknown[] = []) {
+  const snapshot = { artifacts: [], deliveries: [], schedules: [], monitors: [], last: "", prefs: { timezone: "UTC" }, demo: !!extra.demo,
+    jobs: [{ id: "scan", bot: "fern", team: "ours", state, task, title: "Pricing scan", created: "2026-12-06T12:00:00Z" }] } as unknown as Snapshot;
   snapshot.jobs = [...snapshot.jobs!, ...extra.jobs ?? []];
   snapshot.deliveries = extra.deliveries ?? [];
   harness.index = 0;
-  harness.values = [false, [], [], snapshot, [{ id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }],
+  harness.values = [false, approvals, [], snapshot, [{ id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }],
     [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "", "", ""];
   return renderToStaticMarkup(<MemoryRouter initialEntries={[route]}><Hearth/></MemoryRouter>);
 }
 
-const inbox = (state: string) => render("/inbox?filter=needs", state).match(/<article class="hb-mail needs">(.*?)<\/article>/s)![1];
-const roster = (state: string, extra?: Partial<Snapshot>) => render("/hobs", state, extra).match(/<article class="hb-hob-row[^"]*">(.*?)<\/article>/s)![0];
+const inbox = (state: string, extra?: Partial<Snapshot>, task?: string) => render("/inbox?filter=needs", state, extra, task).match(/<article class="hb-mail needs">(.*?)<\/article>/s)![1];
+const roster = (state: string, extra?: Partial<Snapshot>, task?: string) => render("/hobs", state, extra, task).match(/<article class="hb-hob-row[^"]*">(.*?)<\/article>/s)![0];
 
-it("asks the person to answer a waiting job", () => {
+const review = /<button type="button" class="hb-btn primary" aria-haspopup="dialog" aria-describedby="[^"]+">Review<\/button>/;
+
+it("offers a real task's request for review in the drawer, never in one click", () => {
   const card = inbox("waiting");
-  expect(card).toContain("Pricing scan is paused until you answer.");
-  expect(card).toMatch(/href="\/jobs\/scan"[^>]*>Answer Fern/);
+  expect(card).toContain("<h3 id=\"needs-scan\">Fern needs your approval</h3><p>Pricing scan is paused until you decide.</p>");
+  expect(card).toMatch(review);
+  expect(card).not.toContain("Approve once");
+  expect(card).not.toContain(">Deny<");
+});
+
+it("answers the sample workshop's request in one click, worded as everywhere else", () => {
+  const card = inbox("waiting", { demo: true }, "sample");
+  expect(card).toContain("Fern wants to open Sample notebook");
+  expect(card).toContain("Read-only, for Pricing scan only. The job is paused.");
+  expect(card).toMatch(/<button type="button" class="hb-btn primary" aria-describedby="needs-scan">Approve once<\/button><button type="button" class="hb-btn" aria-describedby="needs-scan">Deny<\/button>/);
+  expect(card).not.toContain("aria-haspopup");
+  // The same request, the same words and the same actions, on the Team roster.
+  const row = roster("waiting", { demo: true }, "sample");
+  expect(row).toContain("Fern wants to open Sample notebook");
+  expect(row).toContain(">Approve once</button>");
+});
+
+it("shows a task approval with no job behind it on the hob's Team card, for review", () => {
+  const approval = { id: "task-9", actor: "bot:fern", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: "2026-12-06T12:00:00Z",
+    operation: { action: "tool:web_fetch", resource: "https://example.com/prices", summary: "Open the pricing page" } };
+  const row = render("/hobs", "done", {}, "", [approval]).match(/<article class="hb-hob-row[^"]*">(.*?)<\/article>/s)![0];
+  expect(row).toContain('<article class="hb-hob-row needs">');
+  expect(row).toContain('<strong id="request-fern">Fern needs your approval</strong><p>Open the pricing page. The task is paused until you decide.</p>');
+  expect(row).toMatch(/<button type="button" class="hb-btn primary" aria-haspopup="dialog" aria-describedby="request-fern">Review<\/button>/);
+  expect(row).not.toContain("Approve once");
 });
 
 it("sends an uncertain job to review what happened, not to an answer", () => {
   const card = inbox("uncertain");
-  expect(card).toContain("It isn’t clear whether Pricing scan finished. Check what happened before running it again.");
-  expect(card).toMatch(/href="\/jobs\/scan"[^>]*>Review what happened/);
+  expect(card).toContain("Fern’s last step may have run");
+  expect(card).toContain("Check what happened to Pricing scan before running it again.");
+  expect(card).toMatch(review);
   expect(card).not.toContain("Answer");
-  expect(card).not.toContain("paused until you answer");
+  expect(card).not.toContain("Approve once");
+  // Without a task record, the job page is where recovery happens.
+  expect(inbox("uncertain", {}, "")).toMatch(/href="\/jobs\/scan"[^>]*>Review<\/a>/);
 });
 
 it("offers review, not an answer or a new job, for a hob whose job is uncertain", () => {
@@ -52,7 +81,10 @@ it("offers review, not an answer or a new job, for a hob whose job is uncertain"
   expect(row).toMatch(/href="\/jobs\/scan"[^>]*>Review what happened/);
   expect(row).not.toContain("Ready for another job");
   expect(row).not.toContain("Answer");
-  expect(roster("waiting")).toMatch(/href="\/jobs\/scan"[^>]*>Answer Fern/);
+  const waiting = roster("waiting");
+  expect(waiting).toContain("Fern needs your approval");
+  expect(waiting).toMatch(review);
+  expect(waiting).not.toContain("Approve once");
 });
 
 it("keeps links to current work and results beside an uncertain job's review", () => {

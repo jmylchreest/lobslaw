@@ -181,3 +181,30 @@ func TestDeliveryGroupUpdatesAllVersionsOrNone(t *testing.T) {
 		t.Fatalf("an oversized group update returned %d", code)
 	}
 }
+
+func TestSampleApprovalAnswersOnlyTheSampleRequest(t *testing.T) {
+	s, err := Open(t.TempDir(), Options{Sample: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.edit(testOwner, func(w *workspace) error {
+		w.Jobs["real"] = &Job{ID: "real", Title: "Real", State: "waiting", Task: "task-123"}
+		w.Jobs["sample"] = &Job{ID: "sample", Title: "Sample", State: "waiting", Task: "sample"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, state string
+		code      int
+	}{{"real", "waiting", http.StatusConflict}, {"sample", "working", http.StatusOK}} {
+		r := httptest.NewRecorder()
+		s.Serve(r, httptest.NewRequest("POST", "/v1/hearth/jobs/"+tc.id, strings.NewReader(`{"action":"approve"}`)), testOwner)
+		s.mu.Lock()
+		state := s.state[testOwner].Jobs[tc.id].State
+		s.mu.Unlock()
+		if r.Code != tc.code || state != tc.state {
+			t.Fatalf("approve %s = %d with state %q, want %d and %q", tc.id, r.Code, state, tc.code, tc.state)
+		}
+	}
+}

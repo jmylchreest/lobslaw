@@ -76,11 +76,14 @@ export function TaskCard({
   reload,
   compact = false,
   actorName,
+  onError,
 }: {
   task: TaskApproval;
   reload: () => void | Promise<void>;
   compact?: boolean;
   actorName?: string;
+  /** Told when an action fails, for example because the task changed under it. */
+  onError?: (error: Error) => void;
 }) {
   const { pending: busy, run } = useAsyncAction();
   const [error, setError] = useState<Error | null>(null);
@@ -108,6 +111,7 @@ export function TaskCard({
         notify("Task decision saved");
       } catch (err) {
         setError(err as Error);
+        onError?.(err as Error);
       }
     });
   }

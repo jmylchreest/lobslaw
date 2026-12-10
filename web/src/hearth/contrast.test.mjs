@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 const css = readFileSync(new URL("./workshop.css", import.meta.url), "utf8");
 const sharedCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 const todayCss = readFileSync(new URL("./styles/today.css", import.meta.url), "utf8");
+const drawerCss = readFileSync(new URL("./styles/drawer.css", import.meta.url), "utf8");
 
 function scopeTokens(stylesheet, selector) {
   const scope = stylesheet.split(`${selector} {`)[1]?.split("\n}")[0] ?? "";
@@ -119,6 +120,9 @@ describe("Hob contrast", () => {
           ".hb-live-job-status:is(.waiting, .uncertain)", ".hb-live-job-status.failed", ".hb-you", ".hb-today-time"]) {
           expect(contrast(declaration(selector, "color", todayCss), declaration(selector, "background", todayCss), values), selector).toBeGreaterThanOrEqual(4.5);
         }
+        for (const [selector, surface] of [[".hb-request-strip > p", "amber"], [".hb-request-context", "card"], [".hb-drawer-head p", "card"], [".hb-drawer-notice", "amber"]]) {
+          expect(contrast(declaration(selector, "color", drawerCss), hb(surface), values), selector).toBeGreaterThanOrEqual(4.5);
+        }
         for (const selector of [".hb-file-tag", ".hb-command", ".hb-today-connect"]) {
           expect(contrast(declaration(selector, "color", todayCss), hb("card"), values), selector).toBeGreaterThanOrEqual(4.5);
         }
@@ -168,5 +172,6 @@ describe("Hob contrast", () => {
     expect(parseFloat(declaration(".hb-eyebrow", "letter-spacing"))).toBeGreaterThan(0);
     expect(css).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(todayCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
+    expect(drawerCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
   });
 });

@@ -18,13 +18,14 @@ import { ScheduleReceiptCard, useScheduleReceipts } from "./ScheduleReceiptCard"
 import type { ConversationPresentation } from "../routes/BotRoom";
 import { CatchUpButton, TodayPanel, TodaySheet, useTodayColumn, useTodayPanelVisibility } from "./TodayPanel";
 import { TeachOnce } from "./TeachOnce";
-import { botName, deliveryUpdate, groupDeliveries, hobRole, hobStatus, inboxSummary, isActiveJob, type InboxSummary } from "./presentation";
-import { AnswerLink } from "./AnswerLink";
+import { age, botName, deliveryUpdate, groupDeliveries, hobRole, hobStatus, inboxSummary, isActiveJob, isSampleRequest, requestCopy, type InboxSummary } from "./presentation";
+import { ApprovalDrawerProvider, PendingRequestCard, RequestActions, TASK_DECIDED } from "./ApprovalDrawer";
 import { usePhoneLayout, WorkspaceHeader } from "./WorkspaceHeader";
 import { AccountMenu, HomeWordmark, personName, WorkspaceIdentity } from "./WorkspaceIdentity";
 import { useHearthTheme } from "./hearthTheme";
 import "./workshop.css";
 import "./styles/today.css";
+import "./styles/drawer.css";
 
 interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void }
 const Context = createContext<Desk | null>(null);
@@ -43,7 +44,6 @@ const clock = (value:string) => new Date(value).toLocaleTimeString([], {hour:"nu
 function isToday(value:string) {return new Date(value).toDateString() === new Date().toDateString()}
 const closedWork = new Set(["done", "failed", "cancelled"]);
 const applePlatform = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-function age(value:string) {const mins=Math.max(0,Math.floor((Date.now()-Date.parse(value))/60000));return mins<1?"Just now":mins<60?`${mins}m ago`:isToday(value)?clock(value):date(value)}
 function excerpt(text:string) {
   const plain=text.replace(/\[([^\]]+)\]\([^)]*\)/g,"$1").replace(/[*_`>#]/g,"").trim().split(/\n\s*\n/)[0].replace(/^[ \t]*[-+] /gm,"").replace(/\s*\n\s*/g," · ");
   return plain.length>102?plain.slice(0,100).replace(/\s+\S*$/,"…"):plain;
@@ -126,10 +126,12 @@ export function Hearth() {
       void loadContext();
     };
     window.addEventListener("lobslaw:chat-completed", completed);
+    window.addEventListener(TASK_DECIDED, refresh);
     return () => {
       live = false;
       clearInterval(interval);
       window.removeEventListener("lobslaw:chat-completed", completed);
+      window.removeEventListener(TASK_DECIDED, refresh);
     };
   }, [loadContext]);
 
@@ -258,6 +260,7 @@ export function Hearth() {
             {!state ? (!error && <p className="hb-loading">Opening your workspace…</p>) : (
               <Context value={{ inbox: summary, work, state, bots, team, user, reload: load, mutate, setMessage, coordinator, approvals: teamApprovals, taskRecords: approvals, debug, setDebug, showDailyBrief, setShowDailyBrief }}>
                 <MascotPortrait value={renderHearthPortrait}>
+                <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)}>
                   <Routes>
                     <Route path="/" element={<Conversation ready={!!user} onChanged={loadContext} />} />
                     <Route path="/coordinator" element={<Navigate to="/" replace />} />
@@ -282,6 +285,7 @@ export function Hearth() {
                     <Route path="/learned" element={<LearnedReviews />} />
                     <Route path="*" element={<NotFound />} />
                   </Routes>
+                </ApprovalDrawerProvider>
                 </MascotPortrait>
               </Context>
             )}
@@ -351,6 +355,12 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
     return artifact?.versions.some(v=>v.number===d.version)?[{id:d.id,turn:d.turn,title:artifact.title,to:`/artifacts/${encodeURIComponent(artifact.id)}?version=${d.version}`}]:[];
   });
   const prompts=bots.flatMap(({id})=>sessions[id]?.ask ? [{...sessions[id].ask,bot:id}] : []);
+  // The hob that is waiting shows what it waits on, in its own conversation.
+  const name=bot.display_name||bot.id;
+  const pending=[
+    ...inbox.waiting.filter(j=>j.bot===bot.id).map(j=><PendingRequestCard key={`job:${j.id}`} bot={bot.id} name={name} job={j} approval={taskRecords.find(t=>t.id===j.task)} demo={state.demo} at={Date.parse(j.created)}/>),
+    ...inbox.otherApprovals.filter(a=>a.actor===`bot:${bot.id}`).map(a=><PendingRequestCard key={`task:${a.id}`} bot={bot.id} name={name} approval={a} at={Date.parse(a.createdAt||"")||Date.now()}/>),
+  ];
   const catchUp=()=>setRefresh(value=>value+1);
   const today=(headingId?:string,onRefresh?:()=>void)=><TodayPanel key={JSON.stringify([user,team?.id])} state={state} bots={bots} team={team?.id} approvals={taskRecords} activity={work} prompts={prompts}
     lead={bot.id} refresh={refresh} onRefresh={onRefresh} headingId={headingId}/>;
@@ -358,7 +368,7 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
   const decisions=!column&&inbox.needsYou>0?<Link className="hb-decision-pill" to="/inbox?filter=needs">{inbox.needsYou} {inbox.needsYou===1?"decision":"decisions"} waiting</Link>:undefined;
   const closeSheet=()=>{setSheet(false);todayButton.current?.focus()};
   return <div className={`hb-conversation${column?" with-today":""}`}><BotRoom key={JSON.stringify([user,team?.id,bot.id])} conversationId={bot.id} onChanged={()=>void onChanged()} presentation={{main,role:hobRole(bot),demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report,
-    taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports},
+    taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports},pending:pending.length?pending:undefined,
     suggestions:main&&state.chatExample?[{label:"Try an example",text:state.chatExample}]:undefined,you:personName(user),
     headerActions:<>{decisions}{main&&(column?<CatchUpButton onClick={catchUp}/>
       :<button ref={todayButton} type="button" className="hb-btn hb-head-btn" aria-haspopup="dialog" aria-expanded={sheet} onClick={()=>setSheet(true)}>Today</button>)}</>,
@@ -374,7 +384,7 @@ export function Files({artifact,version,shared=false}:{artifact:Artifact;version
   return <section className="hb-files"><h3>Attached files</h3>{files.map(f=><a key={f.format} href={`/v1/hearth/${shared?"shared":"artifacts"}/${encodeURIComponent(artifact.id)}/${version}/${encodeURIComponent(f.format)}`} download={f.name}><span className="hb-file-tag">{f.format.toUpperCase()}</span><span><b>{f.name}</b><small>{Math.max(1,Math.ceil(f.size/1024))} KB</small></span><strong>Download <Icon name="download" size={15}/></strong></a>)}</section>;
 }
 function Inbox(){
-  const {state,bots,inbox,mutate,setMessage}=useDesk();const {deliveryId}=useParams();const [query,setQuery]=useSearchParams();const navigate=useNavigate();
+  const {state,bots,inbox,mutate,setMessage,taskRecords}=useDesk();const {deliveryId}=useParams();const [query,setQuery]=useSearchParams();const navigate=useNavigate();
   const reader=useRef<HTMLElement>(null);
   const {sessions}=useChatSessions();
   const {entries,waiting,otherApprovals:visibleOther,prompts,unread,needsYou:questions}=inbox;
@@ -412,10 +422,12 @@ function Inbox(){
       </div></div>
       {(filter==="all"||filter==="needs")&&<>{waiting.map(j=>{
         const name=botName(bots,j.bot);
-        // An uncertain job has nothing to answer; its page offers recovery.
-        const uncertain=j.state==="uncertain";
-        return <article key={j.id} className="hb-mail needs"><span className="hb-eyebrow"><span className="hb-needs-desktop">Needs you &nbsp;·&nbsp; {name} &nbsp;·&nbsp; {clock(j.created)}</span><span className="hb-needs-mobile">{name} · Needs you</span></span><h3>{state.demo&&j.id==="pricing-scan"?"May I check one more source?":j.title}</h3><p>{uncertain?`It isn’t clear whether ${j.title} finished. Check what happened before running it again.`:`${j.title} is paused until you answer.`}</p>{uncertain?<Link className="hb-btn" to={`/jobs/${encodeURIComponent(j.id)}`}>Review what happened <Icon name="arrow" size={15}/></Link>:<AnswerLink to={`/jobs/${encodeURIComponent(j.id)}`} name={name}/>}</article>;
-      })}{visibleOther.map(a=><article key={a.id} className="hb-mail needs"><span className="hb-eyebrow">Needs you</span><h3>{a.operation?.summary || a.operation?.action || "Review requested action"}</h3><Link className="hb-btn primary" to={`/approvals/${a.id}`}>Open request <Icon name="arrow" size={15}/></Link></article>)}</>}
+        const approval=taskRecords.find(t=>t.id===j.task),copy=requestCopy({name,job:j,approval,demo:state.demo}),heading=`needs-${j.id}`;
+        return <article key={j.id} className="hb-mail needs"><span className="hb-eyebrow"><span className="hb-needs-desktop">Needs you &nbsp;·&nbsp; {name} &nbsp;·&nbsp; {clock(j.created)}</span><span className="hb-needs-mobile">{name} · Needs you</span></span><h3 id={heading}>{copy.heading}</h3><p>{copy.detail}</p><RequestActions bot={j.bot} name={name} job={j} approval={approval} demo={state.demo} describedBy={heading} fallback={`/jobs/${encodeURIComponent(j.id)}`}/></article>;
+      })}{visibleOther.map(a=>{
+        const bot=a.actor.replace(/^bot:/,""),name=botName(bots,bot),copy=requestCopy({name,approval:a}),heading=`needs-${a.id}`;
+        return <article key={a.id} className="hb-mail needs"><span className="hb-eyebrow">{name} · Needs you</span><h3 id={heading}>{copy.heading}</h3><p>{copy.detail}</p><RequestActions bot={bot} name={name} approval={a} task={a.id} describedBy={heading} fallback={`/approvals/${encodeURIComponent(a.id)}`}/></article>;
+      })}</>}
       {(filter==="all"||filter==="needs")&&prompts.map(b=><article key={b.id} className="hb-mail needs"><span className="hb-eyebrow">{b.display_name||b.id} · Needs you</span><h3>{sessions[b.id].ask?.reason||"A conversation needs your answer"}</h3><Link className="hb-btn primary" to={`/bots/${encodeURIComponent(b.id)}`}>Open conversation <Icon name="arrow" size={15}/></Link></article>)}
       {filter!=="needs"&&items.map(({latest:d,versions,label},i)=>{
         const group=filter==="archived"?"Archived":isToday(d.date)?"Today · Recent deliveries":new Date(d.date).toLocaleDateString([], {month:"short",day:"numeric"});
@@ -465,15 +477,15 @@ function Inbox(){
 }
 
 function Hobs(){
-  const {bots,state,approvals,work,inbox}=useDesk();const {sessions}=useChatSessions();const [params,setParams]=useSearchParams();
+  const {bots,state,approvals,work,inbox,taskRecords}=useDesk();const {sessions}=useChatSessions();const [params,setParams]=useSearchParams();
   const filter=params.get("filter")||"All";
   const people=bots.map(b=>{
     const jobs=(state.jobs||[]).filter(j=>j.bot===b.id);
-    const request=jobs.find(j=>j.state==="waiting"),review=request?undefined:jobs.find(j=>j.state==="uncertain"),active=jobs.find(isActiveJob),latest=jobs[0];
+    const request=jobs.find(j=>j.state==="waiting"),ask=request?undefined:inbox.otherApprovals.find(a=>a.actor===`bot:${b.id}`),review=request||ask?undefined:jobs.find(j=>j.state==="uncertain"),active=jobs.find(isActiveJob),latest=jobs[0];
     // Results come from this workshop's Inbox, which is where Read opens them.
     const delivery=inbox.entries.find(d=>d.bot===b.id&&!d.archived&&d.kind==="result");
     const status=hobStatus(b,state,approvals,sessions,work);
-    return {b,request,review,active,delivery,status,latest};
+    return {b,request,ask,review,active,delivery,status,latest};
   });
   const rank=["Needs you","Working","Available","Off duty"];
   const visible=people.filter(p=>filter==="All"||p.status===filter).sort((a,b)=>rank.indexOf(a.status)-rank.indexOf(b.status));
@@ -484,12 +496,12 @@ function Hobs(){
     <div className="hb-roster-heading"><div><strong>Your Hobs</strong><span>{bots.length} {bots.length===1?"companion":"companions"}</span></div>
       <div className="hb-filters hb-roster-filters">{["All","Working","Needs you","Available"].map(v=><button key={v} disabled={v!=="All"&&!people.some(p=>p.status===v)} aria-pressed={v===filter} onClick={()=>setParams(v==="All"?{}:{filter:v})}>{v}{v!=="All"&&` · ${people.filter(p=>p.status===v).length}`}</button>)}</div>
       {!state.demo&&<Link className="hb-btn primary" to="/bots/new"><Icon name="plus" size={15}/> Add agent</Link>}</div>
-    <div className="hb-cast">{visible.map(({b,request,review,active,delivery,status,latest})=>{
+    <div className="hb-cast">{visible.map(({b,request,ask,review,active,delivery,status,latest})=>{
       const name=b.display_name||b.id, job=request||active||review;
-      return <article className={`hb-hob-row${request||review?" needs":""}`} key={b.id}>
+      return <article className={`hb-hob-row${request||ask||review?" needs":""}`} key={b.id}>
         <div className="hb-hob-main"><Link className="hb-hob-person" to={`/bots/${encodeURIComponent(b.id)}`}><Icon name="chevron" size={14}/><Portrait bot={b.id} size={38}/><span><strong>{name}</strong><small>{hobRole(b)}</small></span></Link>
-          <Badge state={status==="Needs you"?"waiting":status==="Working"?"working":status}/><span className="hb-hob-activity">{job?<Link to={`/jobs/${job.id}`}>{request?`Needs an answer to continue ${job.title.toLowerCase()}.`:job===review?`Check whether ${job.title.toLowerCase()} finished.`:job.title}</Link>:delivery?`Finished ${delivery.title.toLowerCase()}. Ready for another job.`:b.enabled?"Ready for another job.":"Currently off duty."}</span><small className="hb-hob-time">{latest?age(latest.created):""}</small></div>
-        {request?<div className="hb-hob-answer"><div><strong>{state.demo&&request.id==="pricing-scan"?"May I check one more source?":"A decision is needed"}</strong><p>This job stays paused until you decide.</p></div><AnswerLink to={`/jobs/${encodeURIComponent(request.id)}`} name={name}/></div>:review?<div className="hb-hob-answer"><div><strong>Outcome unclear</strong><p>Check what happened before running it again.</p></div><Link className="hb-btn" to={`/jobs/${encodeURIComponent(review.id)}`}>Review what happened <Icon name="arrow" size={15}/></Link></div>:null}{!request&&(delivery?<div className="hb-hob-result"><Icon name="check" size={15}/><strong>{delivery.title}</strong><small>Delivered {clock(delivery.date)}</small><Link to={`/inbox/${delivery.id}`}>Read <Icon name="arrow" size={15}/></Link></div>:active?<div className="hb-hob-result only-mobile"><Link className="hb-btn" to={`/jobs/${active.id}`}>View work <Icon name="arrow" size={15}/></Link></div>:null)}
+          <Badge state={status==="Needs you"?"waiting":status==="Working"?"working":status}/><span className="hb-hob-activity">{ask&&!job?"Waiting for your approval to continue.":job?<Link to={`/jobs/${job.id}`}>{request?`Needs an answer to continue ${job.title.toLowerCase()}.`:job===review?`Check whether ${job.title.toLowerCase()} finished.`:job.title}</Link>:delivery?`Finished ${delivery.title.toLowerCase()}. Ready for another job.`:b.enabled?"Ready for another job.":"Currently off duty."}</span><small className="hb-hob-time">{latest?age(latest.created):""}</small></div>
+        {request?(()=>{const approval=taskRecords.find(t=>t.id===request.task),copy=requestCopy({name,job:request,approval,demo:state.demo});return <div className="hb-hob-answer"><div><strong id={`request-${b.id}`}>{copy.heading}</strong><p>{copy.detail}</p></div><RequestActions bot={b.id} name={name} job={request} approval={approval} demo={state.demo} describedBy={`request-${b.id}`} fallback={`/jobs/${encodeURIComponent(request.id)}`}/></div>})():ask?(()=>{const copy=requestCopy({name,approval:ask});return <div className="hb-hob-answer"><div><strong id={`request-${b.id}`}>{copy.heading}</strong><p>{copy.detail}</p></div><RequestActions bot={b.id} name={name} approval={ask} task={ask.id} describedBy={`request-${b.id}`} fallback={`/approvals/${encodeURIComponent(ask.id)}`}/></div>})():review?<div className="hb-hob-answer"><div><strong>Outcome unclear</strong><p>Check what happened before running it again.</p></div><Link className="hb-btn" to={`/jobs/${encodeURIComponent(review.id)}`}>Review what happened <Icon name="arrow" size={15}/></Link></div>:null}{!request&&!ask&&(delivery?<div className="hb-hob-result"><Icon name="check" size={15}/><strong>{delivery.title}</strong><small>Delivered {clock(delivery.date)}</small><Link to={`/inbox/${delivery.id}`}>Read <Icon name="arrow" size={15}/></Link></div>:active?<div className="hb-hob-result only-mobile"><Link className="hb-btn" to={`/jobs/${active.id}`}>View work <Icon name="arrow" size={15}/></Link></div>:null)}
       </article>;
     })}{!visible.length&&<p className="hb-empty">{bots.length?"No hobs match this filter.":"There are no hobs in this workshop yet."}</p>}</div>
     <p className="hb-roster-status"><Icon name="pulse" size={16}/> {pulse.label} · {pulse.time.toLowerCase()}. Finished work goes to your Inbox.</p>
@@ -504,7 +516,7 @@ function HobProfile(){
 }
 
 function JobDetail(){
-  const {jobId}=useParams();const {state,bots,mutate,setMessage}=useDesk();const j=state.jobs?.find(a=>a.id===jobId);
+  const {jobId}=useParams();const {state,bots,mutate,setMessage,taskRecords}=useDesk();const j=state.jobs?.find(a=>a.id===jobId);
   if(!j)return <p className="hb-empty">Job not found.</p>;
   const name=botName(bots,j.bot),b=bots.find(b=>b.id===j.bot);
   const related=(state.jobs||[]).filter(other=>other.bot===j.bot);
@@ -516,7 +528,7 @@ function JobDetail(){
         <section className="hb-job-brief"><div className="hb-eyebrow">You · {clock(j.created)}</div><Markdown>{j.outcome.replace("[sample approval]","")}</Markdown></section>
         {j.error&&<p className="hb-notice" role="alert">{j.error}</p>}
         <details className="hb-job-details"><summary>View work so far</summary><ol className="hb-joblist"><li>{date(j.created)} · Assigned to {name}</li>{j.task&&<li>Execution record · {state.demo?"sample permission":<Link to={`/approvals/${j.task}`}>Open task evidence</Link>}</li>}<li>Latest status: {labels[j.state]||j.state}</li></ol></details>
-        {j.state==="waiting"&&(state.demo?<div className="hb-job-permission"><h3>May I open the sample source?</h3><p className="hb-source-name">Sample notebook</p><p>Access is for this read and this job only.</p><div className="hb-actions"><Button tone="primary" onClick={()=>act("approve")}>Approve once</Button><Button onClick={()=>act("deny")}>Deny</Button></div></div>:j.task?<div className="hb-job-permission"><h3>{name} is waiting for a decision.</h3><Link className="hb-btn primary" to={`/approvals/${j.task}`}>Review exact operation <Icon name="arrow" size={15}/></Link></div>:null)}
+        {j.state==="waiting"&&(isSampleRequest(j,state.demo)||j.task)&&(()=>{const approval=taskRecords.find(t=>t.id===j.task),copy=requestCopy({name,job:j,approval,demo:state.demo});return <div className="hb-job-permission"><h3 id="job-request">{copy.heading}</h3><p>{copy.detail}</p><RequestActions bot={j.bot} name={name} job={j} approval={approval} demo={state.demo} describedBy="job-request" fallback={`/approvals/${encodeURIComponent(j.task??"")}`}/></div>})()}
         {j.state==="uncertain"&&j.task&&<Link to={`/approvals/${j.task}`}>Inspect task recovery →</Link>}
         <div className="hb-actions">{j.delivery&&<Link className="hb-btn primary" to={`/inbox/${j.delivery}`}>Read delivery →</Link>}{(isActiveJob(j)||j.state==="waiting")&&<Button onClick={()=>{if(window.confirm("Stop this job? Work already performed cannot be undone."))act("cancel")}}>Stop job</Button>}{["failed","cancelled","denied"].includes(j.state)&&<Button onClick={()=>act("retry")}>Start again</Button>}{!state.demo&&<Link className="hb-btn" to={`/bots/${j.bot}`}>Message {name}</Link>}</div>
         {j.state==="delivered"&&<TeachOnce key={j.id} job={j} skillAvailable={!!state.canSaveSkill}/>}
