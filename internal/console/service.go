@@ -55,6 +55,8 @@ type Config struct {
 	Groups      GroupAPI
 	Inbox       InboxAPI
 	Logger      *slog.Logger
+	// Chains are the [[compute.chains]] labels a bot's model_role may name.
+	Chains []string
 }
 type Service struct {
 	cfg Config

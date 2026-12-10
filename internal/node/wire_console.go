@@ -268,6 +268,11 @@ func (n *Node) consoleConfigView() *gateway.ConfigView {
 		})
 	}
 
+	chains := make([]string, 0, len(n.cfg.Compute.Chains))
+	for _, c := range n.cfg.Compute.Chains {
+		chains = append(chains, c.Label)
+	}
+
 	channels := make([]gateway.ConfigChannelRow, 0, len(n.cfg.Gateway.Channels))
 	for _, ch := range n.cfg.Gateway.Channels {
 		channels = append(channels, gateway.ConfigChannelRow{Type: ch.Type, Enabled: true})
@@ -290,6 +295,7 @@ func (n *Node) consoleConfigView() *gateway.ConfigView {
 		},
 		Compute: gateway.ConfigComputeView{
 			Providers:        providers,
+			Chains:           chains,
 			MaxToolCalls:     n.cfg.Compute.Limits.MaxToolCallsPerTurn,
 			SelfLearningMode: n.cfg.SelfLearningMode,
 		},

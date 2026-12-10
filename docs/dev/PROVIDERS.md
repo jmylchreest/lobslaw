@@ -955,31 +955,20 @@ something lobslaw can verify.
 
 ---
 
-## Chains do not route yet
+## How chains route
 
-`[[compute.chains]]` is parsed, validated for coherence, and **inert**.
-`Resolver.Resolve` has no callers: `ResolveRequest` is constructed
-nowhere and `Node.Resolver()` is never read.
+`Agent.resolveRoute` runs once at turn start and sets the route that
+`dispatchWithBackup` starts its walk from. In order:
 
-What actually selects a provider for a turn:
+1. A bot's `model_role` names a chain. `Resolver.ResolveNamed` builds it
+   without the preflight judge. Resumed turns reapply it (`botRoute`),
+   so an approval does not move a bot onto `roles.main`.
+2. An explicit hint names a chain by label.
+3. The first chain whose trigger matches the judge's signal.
+4. `default_chain`.
 
-```
-roles.main  →  the primary provider
-            →  its `backup` link
-            →  that provider's `backup` link
-            →  …
-```
-
-`ProviderRegistry.Chain` walks those links. It knows nothing about
-chain triggers, multi-step chains, or per-chain `min_trust_tier`.
-
-An operator who writes a chain and sees it accepted is entitled to
-think it does something, so a node with chains configured logs a
-warning at boot naming them and saying what routes instead. Warn rather
-than refuse: a config accepted yesterday must not stop a node booting
-today, and a chain is inert rather than dangerous — the turn still runs,
-on the provider it would have run on anyway.
-
-The resolver is kept for its validation. A chain naming a provider that
-does not exist still fails to wire, and deleting the resolver would
-silently start accepting broken chains before the routing lands.
+No match starts at `roles.main`. Every candidate still passes
+`buildDecision`'s floors and the walk's per-candidate floor, so naming a
+chain cannot lower either. A bot chain that fails a floor or no longer
+exists logs a warning and falls through to the steps below it. The
+console accepts only configured chain labels for `model_role`.

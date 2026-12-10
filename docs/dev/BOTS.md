@@ -352,6 +352,14 @@ and archive validation reject it. Reapply the setting after activation. There is
 no backfill or new bucket. Each turn resolves its own bot setting, including
 resumed tasks and delegated work, so one bot's `deny` does not affect another.
 
+### Model chain
+
+`BotRecord.model_role` names a `[[compute.chains]]` label the bot's turns run on.
+Owners set it through the bot create/update API (`model_role`) or the Hearth;
+the console refuses a label that is not configured. Empty keeps the node's
+routing. It is field 8 of the original record, so it needs no contract
+activation. See PROVIDERS.md, "How chains route", for precedence and floors.
+
 ### Tool ceilings on delegated work
 
 `BotRecord.message_ceilings` is an owner-managed map from target bot ID to

@@ -42,6 +42,7 @@ type ConfigComputeView struct {
 	// A console that showed endpoints would be a console that showed
 	// which host holds the API key.
 	Providers        []ConfigProviderRow `json:"providers"`
+	Chains           []string            `json:"chains"`
 	MaxToolCalls     int                 `json:"max_tool_calls_per_turn"`
 	SelfLearningMode string              `json:"self_learning_mode,omitempty"`
 }

@@ -17437,6 +17437,7 @@ type ConsoleBot struct {
 	UpdatedAt       string                  `protobuf:"bytes,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	ExposedActions  string                  `protobuf:"bytes,13,opt,name=exposed_actions,json=exposedActions,proto3" json:"exposed_actions,omitempty"`
 	MessageCeilings map[string]*ToolCeiling `protobuf:"bytes,14,rep,name=message_ceilings,json=messageCeilings,proto3" json:"message_ceilings,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	ModelRole       string                  `protobuf:"bytes,15,opt,name=model_role,json=modelRole,proto3" json:"model_role,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -17567,6 +17568,13 @@ func (x *ConsoleBot) GetMessageCeilings() map[string]*ToolCeiling {
 		return x.MessageCeilings
 	}
 	return nil
+}
+
+func (x *ConsoleBot) GetModelRole() string {
+	if x != nil {
+		return x.ModelRole
+	}
+	return ""
 }
 
 type ConsoleBots struct {
@@ -19366,8 +19374,10 @@ type ConsoleBotPatch struct {
 	Enabled         *bool                  `protobuf:"varint,8,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
 	GroupId         *string                `protobuf:"bytes,9,opt,name=group_id,json=groupId,proto3,oneof" json:"group_id,omitempty"`
 	MessageCeilings *ConsoleCeilings       `protobuf:"bytes,11,opt,name=message_ceilings,json=messageCeilings,proto3" json:"message_ceilings,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// A [[compute.chains]] label; empty keeps the node's routing.
+	ModelRole     *string `protobuf:"bytes,12,opt,name=model_role,json=modelRole,proto3,oneof" json:"model_role,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ConsoleBotPatch) Reset() {
@@ -19475,6 +19485,13 @@ func (x *ConsoleBotPatch) GetMessageCeilings() *ConsoleCeilings {
 		return x.MessageCeilings
 	}
 	return nil
+}
+
+func (x *ConsoleBotPatch) GetModelRole() string {
+	if x != nil && x.ModelRole != nil {
+		return *x.ModelRole
+	}
+	return ""
 }
 
 type ConsoleGroupWrite struct {
@@ -25200,7 +25217,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\"=\n" +
 	"\fConsoleTools\x12-\n" +
-	"\x05tools\x18\x01 \x03(\v2\x17.lobslaw.v1.ConsoleToolR\x05tools\"\xd0\x04\n" +
+	"\x05tools\x18\x01 \x03(\v2\x17.lobslaw.v1.ConsoleToolR\x05tools\"\xef\x04\n" +
 	"\n" +
 	"ConsoleBot\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
@@ -25220,7 +25237,9 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\n" +
 	"updated_at\x18\f \x01(\tR\tupdatedAt\x12'\n" +
 	"\x0fexposed_actions\x18\r \x01(\tR\x0eexposedActions\x12V\n" +
-	"\x10message_ceilings\x18\x0e \x03(\v2+.lobslaw.v1.ConsoleBot.MessageCeilingsEntryR\x0fmessageCeilings\x1a[\n" +
+	"\x10message_ceilings\x18\x0e \x03(\v2+.lobslaw.v1.ConsoleBot.MessageCeilingsEntryR\x0fmessageCeilings\x12\x1d\n" +
+	"\n" +
+	"model_role\x18\x0f \x01(\tR\tmodelRole\x1a[\n" +
 	"\x14MessageCeilingsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
 	"\x05value\x18\x02 \x01(\v2\x17.lobslaw.v1.ToolCeilingR\x05value:\x028\x01\"9\n" +
@@ -25378,7 +25397,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x06values\x18\x01 \x03(\v2'.lobslaw.v1.ConsoleCeilings.ValuesEntryR\x06values\x1aR\n" +
 	"\vValuesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
-	"\x05value\x18\x02 \x01(\v2\x17.lobslaw.v1.ToolCeilingR\x05value:\x028\x01\"\xca\x04\n" +
+	"\x05value\x18\x02 \x01(\v2\x17.lobslaw.v1.ToolCeilingR\x05value:\x028\x01\"\xfd\x04\n" +
 	"\x0fConsoleBotPatch\x12,\n" +
 	"\x0fexposed_actions\x18\n" +
 	" \x01(\tH\x00R\x0eexposedActions\x88\x01\x01\x12\x0e\n" +
@@ -25392,7 +25411,9 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"mayMessage\x12\x1d\n" +
 	"\aenabled\x18\b \x01(\bH\x05R\aenabled\x88\x01\x01\x12\x1e\n" +
 	"\bgroup_id\x18\t \x01(\tH\x06R\agroupId\x88\x01\x01\x12F\n" +
-	"\x10message_ceilings\x18\v \x01(\v2\x1b.lobslaw.v1.ConsoleCeilingsR\x0fmessageCeilingsB\x12\n" +
+	"\x10message_ceilings\x18\v \x01(\v2\x1b.lobslaw.v1.ConsoleCeilingsR\x0fmessageCeilings\x12\"\n" +
+	"\n" +
+	"model_role\x18\f \x01(\tH\aR\tmodelRole\x88\x01\x01B\x12\n" +
 	"\x10_exposed_actionsB\v\n" +
 	"\t_revisionB\x0f\n" +
 	"\r_display_nameB\x0e\n" +
@@ -25400,7 +25421,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\r_instructionsB\n" +
 	"\n" +
 	"\b_enabledB\v\n" +
-	"\t_group_id\"\xb5\x01\n" +
+	"\t_group_idB\r\n" +
+	"\v_model_role\"\xb5\x01\n" +
 	"\x11ConsoleGroupWrite\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +

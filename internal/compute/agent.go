@@ -1004,6 +1004,8 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	ctx = a.withSkillAccess(ctx, req)
 	ctx = a.withTaskToolAccess(ctx, req)
 	ctx = WithBudget(ctx, req.Budget)
+	// A resumed turn keeps its bot's chain; triggered chains are not re-judged here.
+	ctx = WithRoute(ctx, a.botRoute(req))
 	// This is the same turn. Its system prompt is already part of the
 	// continuation; refreshing the soul here would assemble an unused prompt
 	// and could prevent resumption when a remote store is unavailable.

@@ -1046,14 +1046,17 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
   const [tools, setTools] = useState<string[]>(bot.tools);
   const [edges, setEdges] = useState<string[]>(bot.may_message);
   const [ceilings, setCeilings] = useState(bot.message_ceilings ?? {});
+  const [modelRole, setModelRole] = useState(bot.model_role ?? "");
   const catalogue = useLoad(() => api.tools());
+  const node = useLoad(() => api.config());
+  const chains = node.data?.compute.chains ?? [];
   const roster = useLoad(() => api.listBots());
   const { pending: busy, run } = useAsyncAction();
   const [error, setError] = useState<Error | null>(null);
   const [saved, setSaved] = useState(false);
   useEffect(() => {
     setSaved(false);
-  }, [f, tools, edges, ceilings]);
+  }, [f, tools, edges, ceilings, modelRole]);
   useEffect(() => {
     if (!saved) return;
     const timer = setTimeout(() => setSaved(false), 2500);
@@ -1078,6 +1081,7 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
           tools,
           may_message: edges,
           message_ceilings: ceilings,
+          model_role: modelRole,
         }),
       });
       setSaved(!patch);
@@ -1118,6 +1122,18 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
         />
         <div className="hint">Rides on every turn this bot takes. The role, not a task.</div>
       </div>
+      {(chains.length > 0 || modelRole) && (
+        <div className="field">
+          <label htmlFor="bot-model">Model</label>
+          <select id="bot-model" className="in" value={modelRole} onChange={(e) => setModelRole(e.target.value)}>
+            <option value="">Node default</option>
+            {[...new Set([...chains, ...(modelRole ? [modelRole] : [])])].map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+          <div className="hint">A chain from the node's config. Its trust floor still applies, so a chain below it runs on the default.</div>
+        </div>
+      )}
       <MultiSelect
         label="Tools"
         options={(catalogue.data ?? []).map((t) => ({

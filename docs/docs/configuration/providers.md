@@ -185,6 +185,37 @@ vision  = "openrouter"
 | `audio` | audio turns |
 | `pdf` | pdf turns |
 
+## Chains
+
+A chain names where a turn starts and, optionally, steps that rework its answer on other providers.
+
+```toml
+[[compute.chains]]
+label = "claude"
+steps = [{ provider = "claude-direct" }]
+
+# Answer on the local model, then have Claude improve the reply.
+[[compute.chains]]
+label = "local-then-claude"
+steps = [{ provider = "local" }, { provider = "claude-direct", role = "reviewer" }]
+```
+
+The first step runs the whole turn, tools included. Each later step runs once on the answer, using
+its `prompt_template` or a default "improve this reply" prompt. If a later step fails, the reply
+from the step before it is kept.
+
+A chain is used when:
+
+- **A hob names it.** Set the hob's model in the Hearth or console (`model_role` in the API). Its
+  turns start on that chain without asking the preflight model, and keep it when resumed after an
+  approval. Only chains in this config can be chosen.
+- **Its `trigger` matches,** from the preflight model's judgement of complexity and domains.
+- **It is `default_chain`.**
+
+Otherwise the turn starts at `roles.main`. A chain is held to the soul's `min_trust_tier` and its
+own `min_trust_tier` at every step. A chain that fails a floor is skipped and the turn routes as
+if it were not named.
+
 ## Reference
 
 - `internal/compute/providers.go` — `ProviderRegistry` + capability matching
