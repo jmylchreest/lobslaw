@@ -82,6 +82,31 @@ function dayLabel(at: number) {
   return day.toDateString() === yesterday.toDateString() ? "Yesterday" : day.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
 }
 
+/** Loads a hob's stored conversation into its chat session once, so a thread shows what was said before this visit. */
+export function useStoredConversation(botId: string, history: (botId: string, messages: ChatMessage[]) => void) {
+  useEffect(() => {
+    let live = true;
+    // The console files a bot's own conversation under bot:<id>, the address the turn runner writes to.
+    const id = `bot:${botId}`;
+    Promise.all([api.transcript(id, true), api.botSessions(botId)])
+      .then(([msgs, sessions]) => {
+        if (!live) return;
+        // Stored messages have no timestamp, so they are spaced back from the session's last write; sequence still decides their order.
+        const anchor = sessions.find((x) => x.id === id)?.updated_at;
+        const end = anchor ? new Date(anchor).getTime() : Date.now();
+        const entries = msgs.map(toEntry).filter((e): e is ChatMessage => e !== null);
+        const spacing = 30_000;
+        entries.forEach((e, i) => { e.at = end - (entries.length - 1 - i) * spacing; });
+        history(botId, entries);
+      })
+      // A bot nobody has spoken to yet has no transcript, so a 404 is not a failure worth showing.
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [botId, history]);
+}
+
 export function BotRoom({ onChanged, conversationId, presentation }: { onChanged: () => void; conversationId?: string; presentation?: ConversationPresentation }) {
   const { botId: routeId = "" } = useParams();
   const botId = conversationId ?? routeId;
@@ -142,36 +167,8 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // runner writes it and reads it back, so the bot remembers too —
   // and not showing it made a refresh look like the conversation had
   // been thrown away.
-  useEffect(() => {
-    setSettings(false); setVisitedSettings(false);
-    let live = true;
-    // The console files a bot's own conversation under bot:<id>, the
-    // same address the turn runner writes to.
-    const id = `bot:${botId}`;
-    Promise.all([api.transcript(id, true), api.botSessions(botId)])
-      .then(([msgs, sessions]) => {
-        if (!live) return;
-        // Stored messages carry a sequence number and no timestamp, so
-        // they cannot be placed on the same clock as queue items
-        // without one. Anchoring to when the session was last written
-        // and spacing backwards puts the conversation at roughly the
-        // right point among the work, which is what the single
-        // timeline promises. Sequence still decides their order
-        // relative to each other, which is the part that must be exact.
-        const anchor = sessions.find((x) => x.id === id)?.updated_at;
-        const end = anchor ? new Date(anchor).getTime() : Date.now();
-        const entries = msgs.map(toEntry).filter((e): e is ChatMessage => e !== null);
-        const spacing = 30_000;
-        entries.forEach((e, i) => { e.at = end - (entries.length - 1 - i) * spacing; });
-        history(botId, entries);
-      })
-      // A bot nobody has spoken to yet has no transcript, and a 404
-      // here is that — not a failure worth showing.
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [botId, history]);
+  useEffect(() => { setSettings(false); setVisitedSettings(false); }, [botId]);
+  useStoredConversation(botId, history);
 
   // The queue moves without you. Polling keeps the thread honest
   // rather than frozen at whatever it was when you arrived.

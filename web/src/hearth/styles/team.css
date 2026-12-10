@@ -28,6 +28,7 @@
 .hb-team-card p { margin: 0; }
 .hb-team-work { display: grid; gap: 4px; }
 .hb-team-title { display: flex; align-items: baseline; gap: 8px; color: var(--hb-ink); font-weight: 600; }
+.hb-team-number { flex: none; color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
 .hb-team-percent { margin-left: auto; color: var(--hb-leaf); font: 500 var(--hb-text-small)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
 .hb-team-meta { color: var(--hb-muted); font-size: var(--hb-text-small); }
 .hb-team-meta a { color: var(--hb-moss); font-weight: 600; }

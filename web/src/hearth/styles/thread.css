@@ -1,0 +1,50 @@
+/* Job threads: their rows in the channel list, the All jobs page and the thread itself. */
+.hb-thread-group { display: grid; gap: 2px; }
+.hb-thread-group > .hb-eyebrow { padding: 0 8px 6px; letter-spacing: .05em; }
+.hb-thread-row { display: flex; align-items: center; gap: 8px; min-width: 0; height: 30px; padding: 0 8px; border-radius: var(--hb-radius); color: var(--hb-ink); font-size: var(--hb-text-body); text-decoration: none; }
+.hb-thread-row:hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
+.hb-thread-row:active { background-image: linear-gradient(var(--hb-press), var(--hb-press)); }
+.hb-thread-row.active { background-color: var(--hb-moss-light); box-shadow: var(--hb-active-indicator); }
+.hb :is(.hb-thread-group, .hb-thread-index) a[href]:focus-visible { outline-offset: -2px; }
+.hb-thread-number { flex: none; min-width: 3ch; color: var(--hb-muted); font: 400 var(--hb-text-small)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
+.hb-thread-row.attention .hb-thread-number,.hb-thread-id.attention { color: var(--hb-ember); }
+.hb-thread-row.working .hb-thread-number,.hb-thread-id.working { color: var(--hb-leaf); }
+.hb-thread-title { flex: 1; min-width: 0; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.hb-thread-row:is(.attention, .active) .hb-thread-title { font-weight: 600; }
+.hb-thread-row.done { color: var(--hb-muted); }
+@media (pointer: coarse) {
+  .hb-thread-row { height: auto; min-height: 44px; }
+  .hb-thread-group .hb-channel-link { display: flex; align-items: center; min-height: 44px; }
+}
+
+.hb-all-jobs { display: grid; gap: 18px; max-width: 720px; }
+.hb-all-jobs > section { display: grid; gap: 6px; }
+.hb-all-jobs h2.hb-eyebrow { margin: 0; padding: 0 8px 6px; font: 600 var(--hb-text-eyebrow)/1.2 var(--hb-sans); letter-spacing: .05em; color: var(--hb-faint); }
+.hb-thread-index { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.hb-thread-index .hb-thread-row { height: 40px; }
+
+.hb-job-thread .room-nm { min-width: 0; }
+.hb-job-thread .room-nm h1 { min-width: 0; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.hb-thread-id { flex: none; color: var(--hb-muted); font: 400 var(--hb-text-small)/1 var(--hb-mono); }
+.hb-job-thread .room-head .grow { flex-wrap: nowrap; }
+.hb-thread-text { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hb-thread-quiet { margin: 2px 0 0; color: var(--hb-muted); }
+.hb-thread-percent { color: var(--hb-leaf); font-family: var(--hb-mono); }
+.hb-thread-event { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .35em; margin: 0; padding: 4px 0 4px 44px; color: var(--hb-muted); font-size: var(--hb-text-small); line-height: 1.4; }
+.hb-thread-event strong { color: var(--hb-body); font-weight: 600; }
+.hb-thread-event time,.hb-job-thread .from time { color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
+.hb-thread-event time { margin-left: .4em; }
+.hb-thread-file { display: flex; align-items: center; gap: 10px; width: min(var(--hb-inline-card), 100%); margin-top: 8px; padding: 8px 10px; border: 1px solid var(--hb-card-line); border-radius: var(--hb-radius); background: var(--hb-card); color: var(--hb-ink); text-decoration: none; }
+.hb-thread-file:hover { border-color: var(--hb-control); }
+.hb .hb-thread-file:focus-visible { outline-offset: 2px; }
+.hb-thread-file-name { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.hb-thread-file-size { flex: none; color: var(--hb-faint); font-size: var(--hb-text-small); }
+.hb-thread-context { margin: 0; color: var(--hb-muted); font-size: var(--hb-text-small); }
+.hb-thread-context a { color: var(--hb-moss); font-weight: 600; }
+.hb-thread-busy { display: none; }
+@media (max-width: 660px) {
+  .hb-thread-context.busy .hb-thread-busy { display: inline; }
+  .hb-thread-context.busy .hb-thread-route { display: none; }
+  .hb-thread-event { padding-left: 38px; }
+  .hb-thread-file { width: 100%; }
+}

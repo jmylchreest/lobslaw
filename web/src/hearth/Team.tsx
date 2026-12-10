@@ -6,6 +6,7 @@ import { Portrait, useDesk } from "./Hearth";
 import { age, hobRole, hobStatus, isActiveJob, listTime, nextRunParts, requestCopy, teamActivity, teamSummary, type ActivityKind, type ActivityRow, type HobStatus } from "./presentation";
 import type { Delivery, Job, Routine } from "./model";
 import { WorkProgress } from "./HobProgress";
+import { threadPath, type JobThread } from "./jobThreads";
 import { progressForHob, progressForWork, progressView, serverNow, type ProgressView } from "./progress";
 
 const STATUS_TONE: Record<HobStatus, string> = { "Needs you": "asks", Working: "working", Available: "available", "Off duty": "off" };
@@ -15,7 +16,7 @@ const ACTIVITY_TAG: Partial<Record<ActivityKind, string>> = { Handoff: "handoff"
 
 /** The Team page: one card per hob with what it is doing now, beside the team's recent activity. */
 export function Team() {
-  const { bots, state, approvals, work, inbox, taskRecords } = useDesk();
+  const { bots, state, approvals, work, inbox, taskRecords, threads } = useDesk();
   const { sessions } = useChatSessions();
   const people = bots.map(b => {
     const jobs = (state.jobs || []).filter(j => j.bot === b.id);
@@ -30,7 +31,9 @@ export function Team() {
     // A running job shows its own report; a hob in conversation shows its newest one.
     const report = status === "Working" ? active ? progressForWork(state.progress, { job: active.id }) : progressForHob(state.progress, b.id) : undefined;
     const progress = report && progressView(report, serverNow(state));
-    return { b, name: b.display_name || b.id, request, ask, review, active, delivery, next, status, progress };
+    // Work handed out in chat has a thread too: the newest open one with a step for this hob.
+    const handed = threads.filter(t => t.kind === "chat" && t.open && t.live?.steps.some(step => step.item.recipient === b.id)).sort((x, y) => y.at - x.at)[0];
+    return { b, name: b.display_name || b.id, request, ask, review, active, handed, delivery, next, status, progress };
   }).sort((x, y) => STATUS_ORDER.indexOf(x.status) - STATUS_ORDER.indexOf(y.status));
   const rows = teamActivity({ activity: work, deliveries: inbox.entries, waiting: inbox.waiting, approvals: inbox.otherApprovals, bots });
   return <div className="hb-team-page">
@@ -56,8 +59,12 @@ export function Team() {
   </div>;
 }
 
-function TeamCard({ b, name, request, ask, review, active, delivery, next, status, progress, demo, approval }: {
-  b: Bot; name: string; request?: Job; ask?: ReturnType<typeof useDesk>["inbox"]["otherApprovals"][number]; review?: Job; active?: Job;
+function JobNumber({ job }: { job: Job }) {
+  return job.number ? <span className="hb-team-number">HOB-{job.number}</span> : null;
+}
+
+function TeamCard({ b, name, request, ask, review, active, handed, delivery, next, status, progress, demo, approval }: {
+  b: Bot; name: string; request?: Job; ask?: ReturnType<typeof useDesk>["inbox"]["otherApprovals"][number]; review?: Job; active?: Job; handed?: JobThread;
   delivery?: Delivery; next?: Routine; status: HobStatus; progress?: ProgressView; demo: boolean; approval?: ReturnType<typeof useDesk>["taskRecords"][number];
 }) {
   const tone = STATUS_TONE[status];
@@ -69,7 +76,7 @@ function TeamCard({ b, name, request, ask, review, active, delivery, next, statu
     const since = request?.created ?? ask?.createdAt;
     body = <>
       <div className="hb-team-work">
-        <p className="hb-team-title">{request ? request.title : ask?.operation?.summary || "Task approval"}</p>
+        <p className="hb-team-title">{request ? <><JobNumber job={request} />{request.title}</> : ask?.operation?.summary || "Task approval"}</p>
         {since && <p className="hb-team-meta">Paused {age(since).toLowerCase()}</p>}
       </div>
       <div className="hb-team-permission">
@@ -84,7 +91,7 @@ function TeamCard({ b, name, request, ask, review, active, delivery, next, statu
     const copy = requestCopy({ name, job: review });
     // Other work and the last result stay reachable beside the review.
     body = <>
-      <div className="hb-team-work"><p className="hb-team-title">{review.title}</p></div>
+      <div className="hb-team-work"><p className="hb-team-title"><JobNumber job={review} />{review.title}</p></div>
       <div className="hb-team-permission">
         <p className="hb-team-question" id={questionId}>{copy.heading}</p>
         <p className="hb-team-scope">{copy.detail}</p>
@@ -93,15 +100,16 @@ function TeamCard({ b, name, request, ask, review, active, delivery, next, statu
       {active ? <p className="hb-team-meta">Also working on <Link to={`/jobs/${encodeURIComponent(active.id)}`}>{active.title}</Link></p>
         : delivery && <p className="hb-team-meta">Last delivered <Link to={`/inbox/${encodeURIComponent(delivery.id)}`}>{delivery.title}</Link></p>}
     </>;
-    footer = <Link className="hb-team-link" to={active ? `/jobs/${encodeURIComponent(active.id)}` : chat}>{active ? `Watch ${name} work` : `Message ${name}`}</Link>;
+    footer = <Link className="hb-team-link" to={active ? threadPath(active.id) : chat}>{active ? "Open job thread" : `Message ${name}`}</Link>;
   } else if (status === "Working") {
     // The bar needs a percent from the hob; without a report the card names the work and when it started.
     body = <div className="hb-team-work">
-      <p className="hb-team-title">{active?.title ?? "In a conversation"}{progress?.percent !== undefined && <span className="hb-team-percent">{progress.percent}%</span>}</p>
+      <p className="hb-team-title">{active ? <><JobNumber job={active} />{active.title}</> : "In a conversation"}{progress?.percent !== undefined && <span className="hb-team-percent">{progress.percent}%</span>}</p>
       <WorkProgress view={progress} label={`${name}'s progress`}
         fallback={active ? `In progress · started ${age(active.created).toLowerCase()}` : "In progress"} />
     </div>;
-    footer = <Link className="hb-team-link" to={active ? `/jobs/${encodeURIComponent(active.id)}` : chat}>Watch {name} work</Link>;
+    const thread = active ?? handed;
+    footer = <Link className="hb-team-link" to={thread ? threadPath(thread.id) : chat}>{thread ? "Open job thread" : `Watch ${name} work`}</Link>;
   } else {
     const run = next && nextRunParts(next.next);
     body = <ul className="hb-team-latest">

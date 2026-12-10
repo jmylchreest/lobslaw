@@ -11,6 +11,8 @@ export interface ChatMessage {
   tools?: string[]; attempts?: string[]; tokens?: number; cost?: number; sessionId?: string;
   transcript?: TaskMessage[]; receipts?: ToolReceipt[];
   files?: MessageFile[];
+  /** The Hearth job a message was sent about. */
+  job?: string;
 }
 interface ChatSession {
   messages: ChatMessage[]; historyLoaded: boolean; busy: boolean; working: boolean; draft: string;
@@ -36,7 +38,7 @@ function mergeHistory(history: ChatMessage[], live: ChatMessage[], latest: strin
 }
 const ChatContext = createContext<{
   sessions: Record<string, ChatSession>;
-  send: (botId: string, text: string, name: string, uploadIDs?: string[], files?: MessageFile[], report?: ReportReference) => Promise<void>;
+  send: (botId: string, text: string, name: string, uploadIDs?: string[], files?: MessageFile[], report?: ReportReference, job?: string) => Promise<void>;
   stop: (botId: string) => void;
   recover: (botId: string, name: string) => Promise<void>;
   history: (botId: string, messages: ChatMessage[]) => void;
@@ -170,7 +172,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     } catch { discovered.current.delete(botId); }
   }, [watch]);
 
-  const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = [], report?: ReportReference) => {
+  const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = [], report?: ReportReference, job?: string) => {
     if ((!text.trim() && !uploadIDs.length) || watchers.current.has(botId)) return;
     const controller = new AbortController();
     watchers.current.set(botId, controller);
@@ -179,7 +181,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     try {
       // Retrying the same id recovers a lost creation response, never a second turn.
       let turn: ChatTurn;
-      try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs, report); }
+      try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs, report, job); }
       catch (error) {
         if (error instanceof ApiError && error.status === 409) {
           const latest = await api.latestChatTurn(botId);
@@ -188,12 +190,12 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (error instanceof ApiError) throw error;
-        try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs, report); }
+        try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs, report, job); }
         catch { turn = await api.chatTurn(id); }
       }
       if (!mounted.current) return;
       acceptUploads(botId ? `bot:${botId}` : "assistant", uploadIDs);
-      update(botId, (s) => ({ ...s, draft: "", messages: [...s.messages, { kind: "said", id: `message-${turn.id}`, from: "me", text, at: Date.parse(turn.created_at), animate: true, files }] }));
+      update(botId, (s) => ({ ...s, draft: "", messages: [...s.messages, { kind: "said", id: `message-${turn.id}`, from: "me", text, at: Date.parse(turn.created_at), animate: true, files, job }] }));
       await watch(botId, turn, name, controller, false);
     } catch (error) {
       if (mounted.current) update(botId, (s) => ({ ...s, busy: false, liveReply: null, error: error as Error }));

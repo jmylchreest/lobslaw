@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import type { TaskApproval } from "../api";
 import { TaskCard } from "../routes/TaskApprovals";
-import { answerSample, ApprovalDrawer, ApprovalDrawerProvider, CHANGED_NOTICE, PendingRequestCard, recheck, RequestActions } from "./ApprovalDrawer";
+import { answerSample, ApprovalDrawer, ApprovalDrawerProvider, CHANGED_NOTICE, drawerAsk, PendingRequestCard, recheck, RequestActions } from "./ApprovalDrawer";
 import type { Job } from "./model";
 import { requestCopy } from "./presentation";
 
@@ -116,6 +116,14 @@ it("names the hob the record says is asking, whichever control opened it", () =>
   expect(html).toContain("<p>Pip asks permission · <time");
   // Neither the opener's name nor its portrait.
   expect(html.toLowerCase()).not.toContain("fern");
+});
+
+it("asks from the drawer about the Hearth job a request pauses, and quotes the task's operation otherwise", () => {
+  const request = { task: "task-1", bot: "fern", heading: "Fern needs your approval" };
+  expect(drawerAsk({ ...request, job: "scan" }, "fern", "Fern", task())).toEqual({ bot: "fern", name: "Fern", job: "scan" });
+  expect(drawerAsk(request, "fern", "Fern", task())).toEqual({ bot: "fern", name: "Fern", title: undefined, operation: "Open the pricing page" });
+  // The record says another hob is asking, so the job, which belongs to Fern, is not attached.
+  expect(drawerAsk({ ...request, job: "scan" }, "pip", "Pip", task({ actor: "bot:pip" })).job).toBeUndefined();
 });
 
 it("fetches the record again after a refused decision, and says when it changed", async () => {

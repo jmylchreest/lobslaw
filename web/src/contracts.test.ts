@@ -3,7 +3,7 @@ import { fromBinary, fromJsonString, fromJson, toBinary, toJson } from "@bufbuil
 import { ConsoleBotPatchSchema, ConsoleBotSchema, TaskApprovalRecordSchema } from "./gen/lobslaw/v1/lobslaw_pb";
 import fixtureJSON from "./hearth/contracts.fixture.json?raw";
 import * as api from "./api";
-import { previewSchedule, searchWorkspace, type AgendaReason, type Cadence, type DailyAgenda, type DailyEvent, type Progress, type Routine, type SchedulePreview, type ScheduleRequest, type SearchKind, type SearchResponse, type SearchResult, type Snapshot } from "./hearth/model";
+import { previewSchedule, searchWorkspace, type AgendaReason, type Cadence, type DailyAgenda, type DailyEvent, type Delivery, type Job, type JobReply, type Progress, type Routine, type SchedulePreview, type ScheduleRequest, type SearchKind, type SearchResponse, type SearchResult, type Snapshot } from "./hearth/model";
 
 describe("generated console contracts", () => {
  it("preserves omitted, false, empty-string and empty-list patches", () => {
@@ -162,6 +162,45 @@ describe("Hearth search contracts", () => {
  });
 });
 
+const jobShape: Shape<Job> = {
+ id: "required", title: "required", outcome: "required", bot: "required", team: "required", context: "required", formats: "required",
+ created: "required", state: "required", task: "optional", error: "optional", origin: "optional", delivery: "optional", artifact: "optional", replies: "optional", number: "optional",
+};
+const replyShape: Shape<JobReply> = { id: "required", turn: "required", at: "required" };
+const deliveryShape: Shape<Delivery> = {
+ id: "required", title: "required", kind: "required", text: "required", bot: "required", team: "required", date: "required",
+ artifact: "optional", version: "optional", job: "optional", turn: "optional", task: "optional", read: "required", archived: "required",
+};
+
+describe("Hearth job reply contracts", () => {
+ afterEach(() => vi.restoreAllMocks());
+ it("jobWithReplies matches Job, each reply a JobReply", () => {
+  const job = fixture.jobWithReplies;
+  expectShape<Job>(job, jobShape);
+  for (const reply of job.replies!) {
+   expectShape<JobReply>(reply, replyShape);
+   instant(reply.at);
+  }
+ });
+ it("jobWithNumber matches Job and carries a positive whole number", () => {
+  const job = fixture.jobWithNumber;
+  expectShape<Job>(job, jobShape);
+  expect(Number.isInteger(job.number) && job.number! > 0).toBe(true);
+ });
+ it("deliveryWithTask matches Delivery and names its task", () => {
+  const delivery = fixture.deliveryWithTask;
+  expectShape<Delivery>(delivery, deliveryShape);
+  expect(delivery.task).toBeTruthy();
+ });
+ it("posts a reply about a job as jobReplyRequest", async () => {
+  const sent = fixture.jobReplyRequest as { id: string; bot: string; message: string; job: string };
+  const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
+  await api.api.createChatTurn(sent.id, sent.bot, sent.message, undefined, [], undefined, sent.job);
+  const [path, init] = request.mock.calls[0] as [string, RequestInit];
+  expect(path).toBe("/v1/chat-turns");
+  expect(JSON.parse(init.body as string)).toEqual({ ...sent, upload_ids: [] });
+ });
+});
 
 const progressShape: Shape<Progress> = {
  task: "optional", turn: "optional", job: "optional", bot: "required", team: "required", step: "required", percent: "optional", updated: "required",

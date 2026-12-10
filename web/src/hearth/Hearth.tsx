@@ -27,6 +27,9 @@ import { AccountMenu, HomeWordmark, personName, WorkspaceIdentity } from "./Work
 import { useHearthTheme } from "./hearthTheme";
 import { CommandBar } from "./CommandBar";
 import { isCommandShortcut } from "./commandItems";
+import { AllJobs, JobThreadRows, JobThreadView } from "./JobThread";
+import { channelThreads, jobThreads, threadLabel, type JobThread } from "./jobThreads";
+import { liveJobsForRoom } from "./liveJobs";
 import "./workshop.css";
 import "./styles/today.css";
 import "./styles/drawer.css";
@@ -35,8 +38,9 @@ import "./styles/team.css";
 import "./styles/schedule.css";
 import "./styles/command-bar.css";
 import "./styles/progress.css";
+import "./styles/thread.css";
 
-interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void }
+interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void; threads:JobThread[] }
 const Context = createContext<Desk | null>(null);
 export const useDesk = () => use(Context)!;
 export function Badge({state}:{state:string}) {return <span className={`hb-badge ${state}`}>{labels[state]||state}</span>}
@@ -172,13 +176,18 @@ export function Hearth() {
   const coordinator = bots.find(b => b.is_coordinator && b.enabled) || bots.find(b => b.enabled);
   const summary = inboxSummary(state, team?.id, bots, approvals, sessions);
   const teamApprovals = summary.requests;
+  // Hearth jobs are narrowed to this workshop's; work started in chat belongs to its lead.
+  const leadWork = coordinator ? liveJobsForRoom(coordinator.id, bots.map(b => b.id), [], work, approvals).jobs : [];
+  const threads = jobThreads({ jobs: state?.jobs || [], live: leadWork, lead: coordinator?.id, deliveries: state?.deliveries || [] })
+    .filter(thread => thread.kind === "chat" || !team || thread.job?.team === team.id);
   // Layout follows the route <Routes> renders: useMatch decodes the path and matches it as the routes below do.
   const home = !!useMatch("/");
   // Inbox and Team fill the width under the header; the hob list is chat navigation.
   const wide = [useMatch("/inbox"), useMatch("/inbox/:deliveryId"), useMatch("/hobs"), useMatch("/schedules/*")].some(Boolean);
   const botRoute = useMatch("/bots/:botId"), newBot = !!useMatch("/bots/new");
   const chatBot = newBot ? undefined : botRoute?.params.botId;
-  const chat = home || !!chatBot;
+  const threadRoute = useMatch("/threads/:threadId");
+  const chat = home || !!chatBot || !!threadRoute;
   const details = [useMatch("/inbox/:deliveryId"), useMatch("/artifacts/:artifactId"), useMatch("/hobs/:botId"), useMatch("/jobs/:jobId")];
   const mobileDetail = details.some(Boolean);
   const pulse = pulseStatus(state);
@@ -274,6 +283,7 @@ export function Hearth() {
                 })}
                 {state && !state.demo && <NavLink to="/bots/new" className="hb-channel-link">Add agent</NavLink>}
               </div>
+              {threads.length > 0 && <JobThreadRows threads={channelThreads(threads, serverNow(state))} current={threadRoute?.params.threadId} labelId={`${navIds}-threads`} />}
             </nav>
             {(pulse.warning || !!error || state?.prefs.checksPaused && !onSchedules) && <div className="hb-pulse">
               <b><Icon name="pulse" size={16} /> {error ? "Hearth status unavailable" : pulse.label}</b>
@@ -288,7 +298,7 @@ export function Hearth() {
             {state?.prefs.checksPaused && !onSchedules && <p className="hb-notice hb-paused-note">Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
             {message && <div className="hb-receipt" role="status">{message}<button onClick={() => setMessage("")} aria-label="Dismiss message">×</button></div>}
             {!state ? (!error && <p className="hb-loading">Opening your workspace…</p>) : (
-              <Context value={{ inbox: summary, work, state, bots, team, user, reload: load, mutate, setMessage, coordinator, approvals: teamApprovals, taskRecords: approvals, debug, setDebug, showDailyBrief, setShowDailyBrief }}>
+              <Context value={{ inbox: summary, work, state, bots, team, user, reload: load, mutate, setMessage, coordinator, approvals: teamApprovals, taskRecords: approvals, debug, setDebug, showDailyBrief, setShowDailyBrief, threads }}>
                 <MascotPortrait value={renderHearthPortrait}>
                 <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)}
                   threadPath={id => id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(id)}`}>
@@ -301,6 +311,8 @@ export function Hearth() {
                     <Route path="/hobs/:botId" element={<HobProfile />} />
                     <Route path="/jobs/new" element={<LegacyAssignment />} />
                     <Route path="/jobs/:jobId" element={<JobDetail />} />
+                    <Route path="/threads" element={<AllJobs />} />
+                    <Route path="/threads/:threadId" element={<JobThreadView />} />
                     <Route path="/artifacts" element={<Library />} />
                     <Route path="/artifacts/:artifactId" element={<ArtifactView />} />
                     <Route path="/shared/:artifactId" element={<Shared />} />
@@ -350,7 +362,7 @@ function LegacyAssignment(){
 }
 
 function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<void>}){
-  const {botId}=useParams();const {state,bots,coordinator,team,user,inbox,taskRecords,work,debug,showDailyBrief}=useDesk();
+  const {botId}=useParams();const {state,bots,coordinator,team,user,inbox,taskRecords,work,debug,showDailyBrief,threads}=useDesk();
   const {sessions}=useChatSessions();
   const [params,setParams]=useSearchParams();
   const id=botId||coordinator?.id;
@@ -390,7 +402,7 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
   // The hob that is waiting shows what it waits on, in its own conversation.
   const name=bot.display_name||bot.id;
   const pending=[
-    ...inbox.waiting.filter(j=>j.bot===bot.id).map(j=><PendingRequestCard key={`job:${j.id}`} bot={bot.id} name={name} job={j} approval={taskRecords.find(t=>t.id===j.task)} demo={state.demo} at={Date.parse(j.created)}/>),
+    ...inbox.waiting.filter(j=>j.bot===bot.id).map(j=>{const thread=threads.find(t=>t.id===j.id),label=thread&&threadLabel(thread);return <PendingRequestCard key={`job:${j.id}`} bot={bot.id} name={name} job={j} approval={taskRecords.find(t=>t.id===j.task)} demo={state.demo} at={Date.parse(j.created)} context={label?`asks permission in ${label}`:undefined}/>}),
     ...inbox.otherApprovals.filter(a=>a.actor===`bot:${bot.id}`).map(a=><PendingRequestCard key={`task:${a.id}`} bot={bot.id} name={name} approval={a} at={Date.parse(a.createdAt||"")||Date.now()}/>),
   ];
   const catchUp=()=>setRefresh(value=>value+1);

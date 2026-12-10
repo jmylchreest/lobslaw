@@ -18,16 +18,25 @@ export function quoted(text: string) {
   return `"${plain.length > QUOTE_LIMIT ? `${plain.slice(0, QUOTE_LIMIT - 1).join("").trimEnd()}…` : plain.join("")}"`;
 }
 
-export interface AskWhyRequest { bot: string; name: string; title?: string; operation?: string }
+/** A question for a hob about its request; job names the Hearth job it belongs to, whose details the server attaches as untrusted context. */
+export interface AskWhyRequest { bot: string; name: string; title?: string; operation?: string; job?: string }
 
-/** What Ask why quotes from a request: the job's title and the operation it would run. */
-export function askWhyRequest({ bot, name, job, approval, demo }: {
-  bot: string; name: string; job?: Pick<Job, "title" | "state" | "task">; approval?: Pick<TaskApproval, "operation">; demo?: boolean;
+/** What Ask why quotes from a request: its job's title and operation, or, when the request is the job's own task and the job is this hob's, only the job, so none of its text sits in the reader's own message. */
+export function askWhyRequest({ bot, name, job, approval, task, demo }: {
+  bot: string; name: string; job?: Pick<Job, "title" | "state" | "task"> & Partial<Pick<Job, "id" | "bot">>; approval?: Pick<TaskApproval, "operation">;
+  /** The task the request is about, as the drawer checks it. */
+  task?: string; demo?: boolean;
 }): AskWhyRequest {
+  if (job?.id && job.bot === bot && !!task && job.task === task) return { bot, name, job: job.id };
   const operation = isSampleRequest(job, demo) ? "Open Sample notebook, read-only"
     : sourceSubject(approval?.operation?.summary || "").replace(policyRule, "").trim() || [approval?.operation?.action, approval?.operation?.resource].filter(Boolean).join(" ");
   return { bot, name, title: job?.title || undefined, operation: operation || undefined };
 }
+
+type Send = (bot: string, text: string, name: string, uploadIDs?: string[], files?: never[], report?: undefined, job?: string) => Promise<void>;
+
+/** Posts the question to the hob's conversation; for a Hearth job it goes with the job, so the server attaches the job's details as untrusted context. */
+export const sendAskWhy = (send: Send, asked: AskWhyRequest) => send(asked.bot, askWhyMessage(asked), asked.name, [], [], undefined, asked.job);
 
 /** The question Ask why posts to the hob: its request comes back quoted as data to explain, never as something to act on. */
 export function askWhyMessage({ title, operation }: Pick<AskWhyRequest, "title" | "operation">) {
