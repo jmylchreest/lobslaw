@@ -33,7 +33,6 @@
 .hb-needs-actions .hb-request-actions { display: contents; }
 .hb-needs-actions .hb-btn { min-height: 32px; padding: 0 12px; font-weight: 400; }
 .hb-needs-actions .hb-btn.primary { flex: 1; font-weight: 600; }
-.hb-needs-actions .hb-btn.ghost { color: var(--hb-muted); }
 
 /* ---------- day dividers and rows ---------- */
 .hb-inbox-group { display: flex; align-items: center; gap: 10px; padding: 2px 4px; color: var(--hb-faint); font: 600 var(--hb-text-small)/1 var(--hb-sans); }

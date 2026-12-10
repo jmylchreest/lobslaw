@@ -1,7 +1,9 @@
 import { createContext, use, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, type TaskApproval } from "../api";
+import { useChatSessions } from "../components/ChatSessions";
 import { TaskCard, taskState } from "../routes/TaskApprovals";
+import { askWhyMessage, askWhyRequest, type AskWhyRequest } from "./askWhy";
 import { HobPortrait } from "./HobPortrait";
 import { Icon } from "./Icon";
 import type { Job } from "./model";
@@ -14,6 +16,8 @@ const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tab
 /** Frames to wait for an answered request's card to leave the page before moving focus on. */
 const REMOVAL_FRAMES = 30;
 export const CHANGED_NOTICE = "This request changed while it was open. Check it again before deciding.";
+/** How long Ask why waits for its question to show in the hob's thread before giving up on moving focus to it. */
+const ASK_FOCUS_MS = 15_000;
 
 export interface DrawerRequest { task: string; bot: string; heading: string }
 type SampleAction = "approve" | "deny";
@@ -22,6 +26,10 @@ interface Drawer {
   open: (request: DrawerRequest) => void;
   /** Only the sample workshop's request is answered here; the server refuses it for anything else. */
   decideSample: (job: string, action: SampleAction, from: HTMLElement) => Promise<unknown>;
+  /** Posts the question to the hob's own thread and goes there; it never answers the request. */
+  askWhy: (request: AskWhyRequest) => void;
+  /** "sending" while a question to this hob is on its way, "busy" while the hob is still replying, so one click asks once. */
+  asking: (bot: string) => "sending" | "busy" | undefined;
 }
 const DrawerContext = createContext<Drawer | null>(null);
 export const useApprovalDrawer = () => use(DrawerContext);
@@ -33,6 +41,23 @@ export async function answerSample({ decide, announce, moveFocus }: {
   await decide();
   announce(SAMPLE_RECEIPT[action]);
   moveFocus();
+}
+
+/** Focuses the reader's new message in the open thread once it shows, so the question is what the reader lands on. */
+function focusQuestion(before: Set<string>, onThread: () => boolean, deadline = Date.now() + ASK_FOCUS_MS) {
+  return new Promise<void>(resolve => {
+    const look = () => {
+      const added = onThread() ? [...document.querySelectorAll<HTMLElement>('.thread .msg.me[data-message-id^="message-"]')].find(el => !before.has(el.dataset.messageId ?? "")) : undefined;
+      if (added) {
+        added.tabIndex = -1;
+        added.focus();
+        return resolve();
+      }
+      if (Date.now() > deadline) return resolve();
+      requestAnimationFrame(look);
+    };
+    look();
+  });
 }
 
 /** Where focus goes when the control that had it was answered away: the next request on the same surface, else the Today heading, else the page. */
@@ -48,13 +73,37 @@ function focusAfterAnswer(from: HTMLElement, surface: Element | null, frame = 0)
   next?.focus();
 }
 
-export function ApprovalDrawerProvider({ decideSample, announce, botName, children }: {
+export function ApprovalDrawerProvider({ decideSample, announce, botName, threadPath, children }: {
   decideSample: (job: string, action: SampleAction) => Promise<unknown>;
   announce: (text: string) => void;
   botName: (id: string) => string;
+  threadPath: (bot: string) => string;
   children: ReactNode;
 }) {
   const [request, setRequest] = useState<DrawerRequest>();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const here = useRef(pathname);
+  here.current = pathname;
+  const { sessions, send } = useChatSessions();
+  const latest = useRef(sessions);
+  latest.current = sessions;
+  const inFlight = useRef(new Set<string>());
+  const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
+  const askWhy = useCallback((asked: AskWhyRequest) => {
+    const { bot, name } = asked;
+    if (inFlight.current.has(bot) || latest.current[bot]?.busy) return;
+    inFlight.current.add(bot);
+    setSending(new Set(inFlight.current));
+    const path = threadPath(bot);
+    const before = new Set((latest.current[bot]?.messages ?? []).map(message => message.id));
+    if (here.current !== path) navigate(path);
+    void Promise.race([send(bot, askWhyMessage(asked), name), focusQuestion(before, () => here.current === path)]).finally(() => {
+      inFlight.current.delete(bot);
+      setSending(new Set(inFlight.current));
+    });
+  }, [navigate, send, threadPath]);
+  const asking = useCallback((bot: string) => sending.has(bot) ? "sending" as const : sessions[bot]?.busy ? "busy" as const : undefined, [sending, sessions]);
   const opener = useRef<Element | null>(null);
   const open = useCallback((next: DrawerRequest) => {
     opener.current = document.activeElement;
@@ -70,7 +119,7 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, childr
     const target = opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : document.getElementById("hearth-main");
     target?.focus();
   };
-  return <DrawerContext value={{ open, decideSample: answer }}>
+  return <DrawerContext value={{ open, decideSample: answer, askWhy, asking }}>
     {children}
     {request && <ApprovalDrawer key={request.task} request={request} botName={botName} onClose={close} />}
   </DrawerContext>;
@@ -150,12 +199,27 @@ export function ApprovalDrawer({ request, botName, onClose, initial }: {
           : error ? <div className="hb-drawer-error" role="alert"><p>Couldn’t load this request.</p><button type="button" className="hb-btn sm" onClick={() => void load()}>Try again</button></div>
           : <div className="hb-today-skeleton" aria-hidden="true"><i /><i /><i /></div>}
       </div>
+      {task && bot && <footer className="hb-drawer-foot">
+        <AskWhy request={askWhyRequest({ bot, name, approval: task })} label={`Ask ${name} why`} ghost onAsk={close} />
+      </footer>}
     </div>
   </dialog>;
 }
 
-/** The action a pending request offers wherever it shows: one click for the sample workshop, the review drawer for a real task, else its page. */
-export function RequestActions({ bot, name, job, approval, task, demo, describedBy, fallback }: {
+/** Ask the hob why: posts a question to its thread through the drawer's provider, and can't approve or deny anything. */
+function AskWhy({ request, label, describedBy, ghost, onAsk }: { request: AskWhyRequest; label: string; describedBy?: string; ghost?: boolean; onAsk?: () => void }) {
+  const drawer = useApprovalDrawer();
+  if (!drawer) return null;
+  const state = drawer.asking(request.bot);
+  return <button type="button" className={`hb-btn hb-ask-why${ghost ? " ghost" : ""}`} aria-describedby={describedBy} aria-busy={state ? true : undefined} disabled={!!state}
+    onClick={() => { onAsk?.(); drawer.askWhy(request); }}>
+    {/* Both labels hold the width, so the row can't reflow and put another button under a second click. */}
+    <span className="hb-label-swap"><span className={state === "sending" ? "off" : undefined}>{label}</span><span className={state === "sending" ? undefined : "off"}>Asking…</span></span>
+  </button>;
+}
+
+/** The action a pending request offers wherever it shows: one click for the sample workshop, the review drawer for a real task, else its page; each with Ask why. */
+export function RequestActions({ bot, name, job, approval, task, demo, describedBy, fallback, namedAsk }: {
   bot: string;
   name: string;
   job?: Pick<Job, "id" | "title" | "state" | "task">;
@@ -164,8 +228,12 @@ export function RequestActions({ bot, name, job, approval, task, demo, described
   demo?: boolean;
   describedBy?: string;
   fallback: string;
+  /** Name the hob on Ask why, where the card around it doesn't. */
+  namedAsk?: boolean;
 }) {
   const drawer = useApprovalDrawer();
+  // Only a hob can be asked in a thread; a request from a person or another actor gets no Ask why.
+  const ask = (!approval || approval.actor.startsWith("bot:")) && <AskWhy request={askWhyRequest({ bot, name, job, approval, demo })} label={namedAsk ? `Ask ${name} why` : "Ask why"} describedBy={describedBy} />;
   const [pending, setPending] = useState<SampleAction>();
   const [failed, setFailed] = useState("");
   const taskId = task ?? (job?.task && !isSampleRequest(job, demo) ? job.task : undefined);
@@ -182,6 +250,7 @@ export function RequestActions({ bot, name, job, approval, task, demo, described
       <button type="button" className="hb-btn" aria-describedby={describedBy} aria-busy={pending === "deny" || undefined} disabled={!!pending} onClick={event => decide("deny", event.currentTarget)}>
         {pending === "deny" ? "Denying…" : "Deny"}
       </button>
+      {ask}
       {failed && <p className="hb-inline-error" role="alert">{failed}</p>}
     </div>;
   }
@@ -190,6 +259,7 @@ export function RequestActions({ bot, name, job, approval, task, demo, described
     return <div className="hb-request-actions">
       <button type="button" className="hb-btn primary" aria-haspopup="dialog" aria-describedby={describedBy}
         onClick={() => drawer.open({ task: taskId, bot, heading })}>Review</button>
+      {ask}
     </div>;
   }
   return <div className="hb-request-actions"><Link className="hb-btn primary" to={fallback} aria-describedby={describedBy}>Review</Link></div>;
@@ -209,7 +279,7 @@ export function PendingRequestCard({ bot, name, job, approval, demo, at }: {
       <h3 id={`${id}-q`} className="hb-request-question">{copy.heading}</h3>
       <div className="hb-request-strip">
         <p id={`${id}-d`}>{copy.detail}</p>
-        <RequestActions bot={bot} name={name} job={job} approval={approval} task={task} demo={demo} describedBy={`${id}-q`}
+        <RequestActions bot={bot} name={name} job={job} approval={approval} task={task} demo={demo} describedBy={`${id}-q`} namedAsk
           fallback={task ? `/approvals/${encodeURIComponent(task)}` : `/jobs/${encodeURIComponent(job?.id ?? "")}`} />
       </div>
     </section>

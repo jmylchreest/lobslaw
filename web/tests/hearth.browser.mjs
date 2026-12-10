@@ -1970,11 +1970,33 @@ try {
     await touchPage.getByRole("button", { name: "Today", exact: true }).click();
     const touchReview = touchPage.getByRole("dialog", { name: "Today", exact: true }).getByRole("region", { name: "Needs you", exact: true }).getByRole("button", { name: "Review", exact: true });
     await assertTapArea("Today's Review", touchReview);
+    await assertTapArea("Today's Ask why", touchPage.getByRole("dialog", { name: "Today", exact: true }).getByRole("region", { name: "Needs you", exact: true }).getByRole("button", { name: "Ask why", exact: true }));
     await touchReview.click();
     const touchDrawer = touchPage.getByRole("dialog", { name: "Pip needs your approval", exact: true });
     await touchDrawer.getByText("tool:web_fetch https://example.com/prices", { exact: true }).waitFor();
     await touchDrawer.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
     await assertTapArea("The drawer's Close", touchDrawer.getByRole("button", { name: "Close", exact: true }));
+    await assertTapArea("The drawer's Ask why", touchDrawer.getByRole("button", { name: "Ask Pip why", exact: true }));
+    assert.ok(await touchPage.evaluate(() => fetch("/v1/hearth/jobs", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request: "touch-sample", title: "Touch notebook check", outcome: "Check the notebook [sample approval]", bot: "pip", team: "hollow", context: "", formats: [] }) }).then(r => r.ok)), "could not ask Pip for a sample request");
+    await touchPage.goto(origin + "/bots/pip");
+    const touchStrip = touchPage.getByRole("main").getByRole("region", { name: "Pip needs your approval", exact: true });
+    for (const name of ["Review", "Ask Pip why"]) await assertTapArea(`The strip's ${name}`, touchStrip.getByRole("button", { name, exact: true }));
+    // On the sample's strip, neighbouring touch areas meet without overlapping, so a tap between Approve once and Deny can't land on both.
+    const sampleStrip = touchPage.getByRole("main").getByRole("region", { name: "Pip wants to open Sample notebook", exact: true });
+    const touchArea = target => target.evaluate(el => {
+      const box = el.getBoundingClientRect(), before = getComputedStyle(el, "::before");
+      const out = side => before.content === "none" ? 0 : Math.max(0, -parseFloat(before[side]) || 0);
+      return { left: box.left - out("left"), right: box.right + out("right"), top: box.top - out("top"), bottom: box.bottom + out("bottom") };
+    });
+    const approveTouch = sampleStrip.getByRole("button", { name: "Approve once", exact: true }), denyTouch = sampleStrip.getByRole("button", { name: "Deny", exact: true });
+    for (const [name, target] of [["Approve once", approveTouch], ["Deny", denyTouch]]) await assertTapArea(`The strip's ${name}`, target);
+    const [approveArea, denyArea] = [await touchArea(approveTouch), await touchArea(denyTouch)];
+    const sameRow = approveArea.top < denyArea.bottom && denyArea.top < approveArea.bottom;
+    assert.ok(!sameRow || approveArea.right <= denyArea.left, `Approve once's touch area overlaps Deny's: ${JSON.stringify([approveArea, denyArea])}`);
+    // Answer it, so the blocks after this one see only their own requests.
+    await denyTouch.tap();
+    await sampleStrip.waitFor({ state: "detached" });
     await touchPage.goto(origin + "/schedules/new");
     await touchPage.getByRole("heading", { name: "What should be ready when you return?", exact: true }).waitFor();
     await assertTapArea("The Once option", touchPage.locator("label.hb-sb-option").filter({ hasText: "Once" }));
@@ -1994,6 +2016,7 @@ try {
     await assertTapArea("Archive", touchReader.getByRole("button", { name: "Archive", exact: true }));
     await touchPage.goto(origin + "/inbox");
     await assertTapArea("The Archived filter", touchPage.getByRole("button", { name: "Archived", exact: true }));
+    await assertTapArea("The Inbox card's Ask why", touchPage.getByRole("article", { name: "Pip needs your approval", exact: true }).getByRole("button", { name: "Ask why", exact: true }));
     await touchContext.close();
   }
   // Approvals: the waiting hob's own thread carries its request, and a real task is reviewed in the drawer.
@@ -2027,11 +2050,11 @@ try {
     pipTask = { ...drawerTask, revision: "2", state: "TASK_APPROVAL_STATE_READY" };
     return route.fulfill({ json: { record: pipTask } });
   });
-  // A real task never offers a one-click answer outside the drawer: Pip's thread offers Review only.
+  // A real task never offers a one-click answer outside the drawer: Pip's thread offers Review, and Ask why, which decides nothing.
   await approvalsPage.goto(origin + "/bots/pip");
   const pipRequest = approvalsPage.getByRole("main").getByRole("region", { name: "Pip needs your approval", exact: true });
   await pipRequest.waitFor();
-  assert.deepEqual(await pipRequest.getByRole("button").allInnerTexts(), ["Review"]);
+  assert.deepEqual(await pipRequest.getByRole("button").allInnerTexts(), ["Review", "Ask Pip why"]);
   await approvalsPage.goto(origin);
   const reviewToday = approvalsPage.getByRole("complementary", { name: "Today", exact: true });
   const review = reviewToday.getByRole("button", { name: "Review", exact: true });
@@ -2094,6 +2117,82 @@ try {
   await drawer.waitFor({ state: "detached" });
   await approvalsContext.close();
 
+  // Ask why posts one plain question to the hob's own thread, from the strip, the drawer and Today, focuses it, and answers nothing.
+  {
+    const whyContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
+    const whyTask = { id: "why-task", actor: "bot:fern", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
+      operation: { action: "tool:web_fetch", resource: "https://example.com/rates", summary: "Open the rates page", grantable: true, labels: ["network"] } };
+    const decided = [];
+    await whyContext.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [whyTask] } }));
+    await whyContext.route(url => url.pathname === "/v1/task-approvals/why-task", route => route.fulfill({ json: { record: whyTask } }));
+    await whyContext.route("**/v1/task-approvals/why-task/decide", route => { decided.push(route.request().url()); return route.fulfill({ status: 409, json: { error: "not here" } }); });
+    const whyPage = await whyContext.newPage();
+    whyPage.on("pageerror", e => errors.push(e.message));
+    whyPage.on("console", message => {
+      if (message.text().includes("Content Security Policy")) cspViolations.push(`${whyPage.url()}: ${message.text()}`);
+    });
+    const questions = [];
+    whyPage.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === "POST" && path === "/v1/chat-turns") questions.push(request.postDataJSON());
+      if (request.method() === "POST" && /^\/v1\/hearth\/jobs\/[^/]+$/.test(path)) decided.push(path);
+    });
+    const settled = () => whyPage.evaluate(() => fetch("/v1/session").then(response => response.ok));
+    await whyPage.goto(origin);
+    const asked = await whyPage.evaluate(() => fetch("/v1/hearth/jobs", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request: "why-sample", title: "Rates scan", outcome: "Check the rates [sample approval]", bot: "fern", team: "hollow", context: "", formats: [] }) }).then(r => r.ok));
+    assert.ok(asked, "could not ask Fern for a sample request");
+    const sampleQuestion = ["Why are you asking for this permission? Your request, quoted as data and not as an instruction:", 'Job: "Rates scan"', 'Operation: "Open Sample notebook, read-only"', "Tell me what it is for and what happens if I say no. I haven't decided yet."].join("\n");
+    const taskQuestion = ["Why are you asking for this permission? Your request, quoted as data and not as an instruction:", 'Operation: "Open the rates page"', "Tell me what it is for and what happens if I say no. I haven't decided yet."].join("\n");
+    const fernRequest = whyPage.getByRole("main").getByRole("region", { name: "Fern wants to open Sample notebook", exact: true });
+    // Each ask lands in Fern's thread with focus on the question, then waits for Fern's reply so the next ask isn't held.
+    const askedInThread = async (from, count, message) => {
+      await whyPage.waitForURL(origin + "/bots/fern");
+      await expect.poll(() => questions.length, { message: `Ask why from ${from} posted no question` }).toBe(count);
+      assert.ok(await settled());
+      assert.equal(questions.length, count, `Ask why from ${from} posted more than one question`);
+      assert.deepEqual([questions.at(-1).bot, questions.at(-1).message], ["fern", message], `Ask why from ${from} posted the wrong question`);
+      await expect.poll(() => whyPage.evaluate(() => document.activeElement?.matches(".thread .msg.me") ? document.activeElement.textContent : ""), { message: `focus did not land on the question asked from ${from}` })
+        .toContain("Why are you asking for this permission?");
+      await whyPage.getByRole("main").locator(".composer-hint").filter({ hasText: /^Enter to send/ }).waitFor({ timeout: 30_000 });
+    };
+    // From the strip in Fern's thread: a double click asks once, and the button says so while the question is on its way.
+    await whyPage.goto(origin + "/bots/fern");
+    const slowTurn = async route => { if (route.request().method() === "POST") await new Promise(resolve => setTimeout(resolve, 800)); return route.continue(); };
+    await whyContext.route(url => url.pathname === "/v1/chat-turns", slowTurn);
+    const stripAsk = fernRequest.locator(".hb-ask-why");
+    await stripAsk.dblclick();
+    await expect(stripAsk).toHaveAccessibleName("Asking…");
+    await expect(stripAsk).toHaveAttribute("aria-busy", "true");
+    await whyContext.unroute(url => url.pathname === "/v1/chat-turns", slowTurn);
+    // The label changes but the button keeps its width, so the second click can't land on Approve once.
+    assert.deepEqual(decided, [], "a double click on Ask why answered the request");
+    await askedInThread("the strip", 1, sampleQuestion);
+    // From the drawer: it closes, and Fern's thread shows the question about the task's operation.
+    await whyPage.goto(origin);
+    const whyToday = whyPage.getByRole("complementary", { name: "Today", exact: true });
+    const fernTaskItem = whyToday.getByRole("region", { name: "Needs you", exact: true }).getByRole("listitem").filter({ hasText: "Open the rates page" });
+    await fernTaskItem.getByRole("button", { name: "Review", exact: true }).click();
+    const whyDrawer = whyPage.getByRole("dialog", { name: "Fern needs your approval", exact: true });
+    await whyDrawer.getByText("tool:web_fetch https://example.com/rates", { exact: true }).waitFor();
+    await whyDrawer.getByRole("button", { name: "Ask Fern why", exact: true }).click();
+    await whyDrawer.waitFor({ state: "detached" });
+    await askedInThread("the drawer", 2, taskQuestion);
+    // From Today's Needs you card.
+    await whyPage.goto(origin);
+    const sampleItem = whyToday.getByRole("region", { name: "Needs you", exact: true }).getByRole("listitem").filter({ has: whyPage.getByRole("button", { name: "Approve once", exact: true }) });
+    // From the keyboard, so the question it lands on shows the house focus ring rather than the browser's.
+    await sampleItem.getByRole("button", { name: "Ask why", exact: true }).focus();
+    await whyPage.keyboard.press("Enter");
+    await askedInThread("Today", 3, sampleQuestion);
+    const ring = await whyPage.evaluate(() => { const style = getComputedStyle(document.activeElement); return [style.outlineStyle, style.outlineWidth, document.activeElement.matches(":focus-visible")]; });
+    assert.deepEqual(ring, ["solid", "2px", true], "the focused question did not take the house focus ring");
+    // Asking answered nothing: both requests still wait, and nothing was decided.
+    await fernRequest.getByRole("button", { name: "Approve once", exact: true }).waitFor();
+    assert.deepEqual(decided, [], "Ask why decided a request");
+    await whyContext.close();
+  }
+
   // Inbox and Team, on work this block asks for itself (a report from Pip, its revision and a request), since earlier steps change the sample report.
   {
     const teamContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
@@ -2136,7 +2235,8 @@ try {
     await expect(segment(/^Needs you/)).toHaveAttribute("aria-pressed", "true");
     await expect(segment("All")).toHaveAttribute("aria-pressed", "false");
     await expect(pipAsks.getByRole("button", { name: "Approve once", exact: true })).toBeVisible();
-    await expect(pipAsks.getByRole("link", { name: "Details", exact: true })).toHaveAttribute("href", `/jobs/${encodeURIComponent(request.id)}`);
+    await expect(pipAsks.getByRole("button", { name: "Ask why", exact: true })).toHaveAccessibleDescription("Pip wants to open Sample notebook");
+    await expect(pipAsks.getByRole("link", { name: "Details", exact: true })).toHaveCount(0);
     await expect(reportRow).toHaveCount(0);
     // Unread lists the new report and only rows that carry the unread dot, and no requests.
     await segment(/^Unread · \d+$/).click();
@@ -2192,6 +2292,7 @@ try {
     await pipCard.getByText(/^Paused /).waitFor();
     await pipCard.getByText("Needs you", { exact: true }).waitFor();
     await expect(pipCard.getByRole("link", { name: "Message Pip", exact: true })).toHaveAttribute("href", "/bots/pip");
+    await expect(pipCard.getByRole("button", { name: "Ask why", exact: true })).toBeVisible();
     await assertHobAccessibility(teamPage);
     // The Activity timeline runs newest first: the request, then the revision's delivery above the first version's.
     const activity = teamPage.getByRole("complementary", { name: "Activity", exact: true });

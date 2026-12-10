@@ -290,7 +290,8 @@ export function Hearth() {
             {!state ? (!error && <p className="hb-loading">Opening your workspace…</p>) : (
               <Context value={{ inbox: summary, work, state, bots, team, user, reload: load, mutate, setMessage, coordinator, approvals: teamApprovals, taskRecords: approvals, debug, setDebug, showDailyBrief, setShowDailyBrief }}>
                 <MascotPortrait value={renderHearthPortrait}>
-                <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)}>
+                <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)}
+                  threadPath={id => id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(id)}`}>
                   <Routes>
                     <Route path="/" element={<Conversation ready={!!user} onChanged={loadContext} />} />
                     <Route path="/coordinator" element={<Navigate to="/" replace />} />
@@ -489,14 +490,12 @@ function Inbox(){
           const approval=taskRecords.find(t=>t.id===j.task),copy=requestCopy({name,job:j,approval,demo:state.demo}),heading=`needs-${j.id}`;
           return <NeedsCard key={j.id} bot={j.bot} name={name} when={j.created} heading={heading} title={copy.heading} detail={copy.detail}>
             <RequestActions bot={j.bot} name={name} job={j} approval={approval} demo={state.demo} describedBy={heading} fallback={`/jobs/${encodeURIComponent(j.id)}`}/>
-            <Link className="hb-btn ghost sm" to={`/jobs/${encodeURIComponent(j.id)}`} aria-describedby={heading}>Details</Link>
           </NeedsCard>;
         })}
         {visibleOther.map(a=>{
           const bot=a.actor.replace(/^bot:/,""),name=botName(bots,bot),copy=requestCopy({name,approval:a}),heading=`needs-${a.id}`;
           return <NeedsCard key={a.id} bot={bot} name={name} when={a.createdAt} heading={heading} title={copy.heading} detail={copy.detail}>
             <RequestActions bot={bot} name={name} approval={a} task={a.id} describedBy={heading} fallback={`/approvals/${encodeURIComponent(a.id)}`}/>
-            <Link className="hb-btn ghost sm" to={`/approvals/${encodeURIComponent(a.id)}`} aria-describedby={heading}>Details</Link>
           </NeedsCard>;
         })}
         {prompts.map(b=><NeedsCard key={b.id} bot={b.id} name={b.display_name||b.id} heading={`needs-chat-${b.id}`} title={sessions[b.id].ask?.reason||"A conversation needs your answer"}>

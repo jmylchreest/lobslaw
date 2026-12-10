@@ -18,6 +18,9 @@ vi.mock("../components/ui", () => ({
   }),
 }));
 
+const chat = vi.hoisted(() => ({ sessions: {} as Record<string, { busy: boolean; messages: { id: string }[] }>, send: async () => {} }));
+vi.mock("../components/ChatSessions", () => ({ useChatSessions: () => chat }));
+
 const now = Date.parse("2026-12-09T12:00:00Z");
 const bots = [{ id: "bracken", display_name: "Bracken" }, { id: "fern", display_name: "Fern" }] as Bot[];
 const job = (id: string, fields: Partial<Job> = {}): Job => ({ id, title: id, outcome: "", bot: "fern", team: "ours", context: "", formats: [], created: "2026-12-09T11:50:00Z", state: "waiting", ...fields });
@@ -29,7 +32,7 @@ const snapshot = (fields: Partial<Snapshot> = {}): Snapshot => ({ jobs: [], arti
 function panel(state = snapshot(), { approvals = [] as TaskApproval[], prompts = [] as { id: string; bot: string; reason: string }[], activity = [] as InboxItem[], refresh, drawer = false }: { approvals?: TaskApproval[]; prompts?: { id: string; bot: string; reason: string }[]; activity?: InboxItem[]; refresh?: () => void; drawer?: boolean } = {}) {
   const today = <TodayPanel state={state} bots={bots} team="ours" approvals={approvals} activity={activity} prompts={prompts} lead="bracken" refresh={0} onRefresh={refresh} headingId="today" />;
   return renderToStaticMarkup(<MemoryRouter>
-    {drawer ? <ApprovalDrawerProvider decideSample={async () => {}} announce={() => {}} botName={id => id}>{today}</ApprovalDrawerProvider> : today}
+    {drawer ? <ApprovalDrawerProvider decideSample={async () => {}} announce={() => {}} botName={id => id} threadPath={id => `/bots/${id}`}>{today}</ApprovalDrawerProvider> : today}
   </MemoryRouter>);
 }
 const section = (html: string, id: string) => html.match(new RegExp(`<section[^>]*aria-labelledby="${id}"[^>]*>(.*?)</section>`, "s"))![0];
