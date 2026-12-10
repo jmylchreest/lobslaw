@@ -53,6 +53,8 @@ type CommandRequest struct {
 	// Shared marks a conversation others can read. A command that
 	// would print something private needs to know.
 	Shared bool
+	// profileDM is set by channels that verified the direct-message sender.
+	profileDM bool
 }
 
 // CommandFunc runs a command and returns what to show the caller.

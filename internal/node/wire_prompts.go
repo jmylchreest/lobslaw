@@ -10,6 +10,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
+	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 // promptSweeperName is the singleton key for the expiry sweeper.
@@ -141,6 +142,9 @@ func (n *Node) wirePinnedMemory() error {
 		return fmt.Errorf("pinned memory: %w", err)
 	}
 	n.pinnedStore = pinned
+	if n.server != nil && n.cfg.MemoryProfileReview {
+		lobslawv1.RegisterProfileMemoryServiceServer(n.server, &profileMemoryServer{n: n})
+	}
 
 	// Dream tidies these blocks when they near their cap, so the
 	// pressure produces curation in the background rather than a write

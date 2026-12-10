@@ -234,6 +234,7 @@ type AgentConfig struct {
 	// is for. Writes are durable immediately; the rendered snapshot
 	// refreshes at the next session boundary.
 	PinnedProvider func(sessionKey, userID string) promptgen.PinnedBlocks
+	LearnedProfile func(ctx context.Context, channel, address, userID string) []string
 
 	// Review is the post-turn fork that decides whether a turn taught
 	// anything worth keeping. Nil disables it entirely — which is what
@@ -404,6 +405,7 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 
 // ProcessMessageRequest is the per-turn input.
 type ProcessMessageRequest struct {
+	learnedProfile      string
 	WorkRestrictions    *pb.WorkRestrictions   `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
@@ -675,6 +677,7 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 	if err := a.fillDefaults(ctx, &req); err != nil {
 		return nil, err
 	}
+	req.learnedProfile = a.learnedProfileFor(ctx, req)
 	seeded := a.seedMessages(req)
 	// The user message is the last thing seedMessages appends, so
 	// the turn starts there. When the caller sent no text (media
@@ -1019,6 +1022,7 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	if err := a.fillDefaults(ctx, &req); err != nil {
 		return nil, err
 	}
+	req.learnedProfile = a.learnedProfileFor(ctx, req)
 	msgs := make([]Message, len(priorMessages))
 	copy(msgs, priorMessages)
 	// Everything handed in was already recorded when the turn
@@ -1649,6 +1653,9 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 		Model:    req.Model,
 		Tools:    req.Tools,
 	}
+	if req.learnedProfile != "" {
+		ctx = context.WithValue(ctx, learnedProfileKey{}, req.learnedProfile)
+	}
 	dispatched, err := a.dispatchWithBackup(ctx, chatReq)
 	if err != nil {
 		return nil, err
@@ -1852,7 +1859,12 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 			continue
 		}
 		started := time.Now()
-		resp, err := chatWithTimeout(ctx, entry.Client, req, a.cfg.Roles.TimeoutFor(RoleMain))
+		request := req
+		if entry.TrustTier.AtLeast(types.TrustPrivate) {
+			block, _ := ctx.Value(learnedProfileKey{}).(string)
+			request.Messages = addLearnedProfile(req.Messages, block)
+		}
+		resp, err := chatWithTimeout(ctx, entry.Client, request, a.cfg.Roles.TimeoutFor(RoleMain))
 		elapsed := time.Since(started)
 		if err == nil {
 			a.cfg.Health.RecordSuccess(entry.Label)

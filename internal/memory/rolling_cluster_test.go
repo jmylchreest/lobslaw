@@ -137,6 +137,23 @@ func (s *rollingRPC) UpgradeStatus(context.Context, *pb.UpgradeStatusRequest) (*
 func (s *rollingRPC) ChangeUpgrade(ctx context.Context, r *pb.ChangeUpgradeRequest) (*pb.ChangeUpgradeResponse, error) {
 
 	switch r.Action {
+	case "test-profile-first-nine":
+		return s.advanceProfileReview(ctx, 1, memory.ProfileReviewInterval-1)
+	case "test-profile-tenth":
+		return s.advanceProfileReview(ctx, memory.ProfileReviewInterval, memory.ProfileReviewInterval)
+	case "test-profile-memory":
+		pinned, err := memory.NewPinnedStore(s.node, s.store, memory.PinnedConfig{})
+		if err != nil {
+			return nil, err
+		}
+		record, err := pinned.Get(memory.PinnedProfile, "rolling")
+		if err != nil {
+			return nil, err
+		}
+		if record.GetProfileMemory().GetLearned()["units"] != "metric" {
+			return nil, errors.New("learned profile not replicated")
+		}
+		return &pb.ChangeUpgradeResponse{}, nil
 	case "test-work-restrictions", "test-work-restrictions-omitted":
 		return s.verifyWorkRestrictions(r.Action == "test-work-restrictions-omitted")
 	case "test-exposed-actions", "test-exposed-actions-omitted":
@@ -452,6 +469,14 @@ func TestRollingWorkRestrictions(t *testing.T) {
 	testRollingContracts(t, old, 9, 10)
 }
 
+func TestRollingProfileMemory(t *testing.T) {
+	old := os.Getenv("LOBSLAW_PROFILE_MEMORY_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_PROFILE_MEMORY_BASELINE to the contract-10 baseline memory test binary")
+	}
+	testRollingContracts(t, old, 10, 11)
+}
+
 func TestRollingExposedActions(t *testing.T) {
 	old := os.Getenv("LOBSLAW_EXPOSED_ACTIONS_BASELINE")
 	if old == "" {
@@ -571,6 +596,24 @@ func testRollingContracts(t *testing.T, old string, active, target uint32) {
 	}
 	if err := leader.writeFeature(target); err != nil {
 		t.Fatal("new contract write", err)
+	}
+	if target == 11 {
+		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-profile-first-nine"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, next := range nodes {
+			if next != leader {
+				if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "transfer", TargetNodeId: next.cfg.ID}); err != nil {
+					t.Fatal(err)
+				}
+				leader = next
+				break
+			}
+		}
+		rollingWait(t, func() bool { s, err := leader.status(); return err == nil && s.LeaderAddress == leader.cfg.Addr })
+		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-profile-tenth"}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	rollingVerifyOutbox(t, leader, target)
 	rollingVerifyWatch(t, nodes, target)
@@ -844,6 +887,10 @@ func (rollingEmbedder) Model() string                                    { retur
 
 func (c *rollingChild) writeFeature(target uint32) error {
 	switch target {
+	case 11:
+		record := &pb.PinnedMemory{Id: "profile:rolling", UserId: "rolling", Kind: "profile",
+			ProfileMemory: &pb.ProfileMemoryState{Enabled: true, Generation: "rolling"}}
+		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: record.Id, Payload: &pb.LogEntry_Pinned{Pinned: record}})
 	case 10:
 		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-restrictions", Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{Id: "rolling-restrictions", WorkRestrictions: &pb.WorkRestrictions{Flagged: true, Ceilings: []*pb.ToolCeiling{{Allow: []string{"read_file"}, Sender: "reader", Recipient: "worker"}}}}}})
 	case 9:
@@ -899,6 +946,12 @@ func rollingActivate(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingFeatureBeforeActivation(t *testing.T, leader *rollingChild, target uint32) {
 	t.Helper()
+	if target == 11 {
+		if err := leader.writeFeature(target); err == nil {
+			t.Fatal("profile memory write accepted before activation")
+		}
+		return
+	}
 	if target == 10 {
 		if err := leader.writeFeature(target); err != nil {
 			t.Fatal("restriction-bearing write refused before activation", err)
@@ -988,10 +1041,13 @@ func rollingVerifyWatch(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingVerifyAudience(t *testing.T, nodes []*rollingChild, target uint32) {
 	t.Helper()
-	if target != 6 && target != 7 && target != 8 && target != 9 && target != 10 {
+	if target < 6 || target > 11 {
 		return
 	}
 	action := "test-work-audience"
+	if target == 11 {
+		action = "test-profile-memory"
+	}
 	if target == 10 {
 		action = "test-work-restrictions"
 	}
@@ -1010,6 +1066,49 @@ func rollingVerifyAudience(t *testing.T, nodes []*rollingChild, target uint32) {
 			return err == nil
 		})
 	}
+}
+
+func (s *rollingRPC) advanceProfileReview(ctx context.Context, first, last int) (*pb.ChangeUpgradeResponse, error) {
+	const preference = "I prefer metric units."
+	pinned, err := memory.NewPinnedStore(s.node, s.store, memory.PinnedConfig{})
+	if err != nil {
+		return nil, err
+	}
+	sessions := memory.NewSessionService(s.node, s.store, memory.SessionConfig{})
+	review := memory.NewProfileReviewStore(s.node, pinned)
+	ref := memory.SessionRef{Channel: "telegram", ChannelID: "123", UserID: "rolling"}
+	for i := first; i <= last; i++ {
+		_, err := sessions.AppendProfileTurn(ctx, ref, fmt.Sprintf("tg-%d", i), []memory.TranscriptMessage{
+			{Role: "user", Content: preference, ConnectorProvenance: pb.ConnectorProvenance_CONNECTOR_PROVENANCE_CLEAN},
+		}, false, memory.ProfileTurn{Generation: "rolling", Text: preference, Scope: "owner", Order: uint64(i), EventUnix: 1, Complete: true})
+		if err != nil {
+			return nil, err
+		}
+	}
+	window, err := review.Next(ctx)
+	if last < memory.ProfileReviewInterval {
+		if !memory.IsNotFound(err) {
+			return nil, fmt.Errorf("review must wait for ten turns: %v", err)
+		}
+		return &pb.ChangeUpgradeResponse{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	claim, err := review.Claim(ctx, window)
+	if err != nil {
+		return nil, err
+	}
+	record, evidence, err := review.Read(window, claim)
+	if err != nil {
+		return nil, err
+	}
+	seq := window.Ready[0].Seq
+	if len(evidence) != memory.ProfileReviewInterval || evidence[seq] != preference {
+		return nil, errors.New("new leader lost review evidence")
+	}
+	err = review.Finish(ctx, window, claim, record.GetRevision(), []*pb.ProfileReviewFact{{Field: "units", Value: "metric", SourceSeq: seq}})
+	return &pb.ChangeUpgradeResponse{}, err
 }
 
 func (s *rollingRPC) verifyWorkRestrictions(omitted bool) (*pb.ChangeUpgradeResponse, error) {

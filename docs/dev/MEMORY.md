@@ -971,6 +971,40 @@ must read an index before it can change one line — a round trip to edit
 a sentence. An ambiguous fragment is **refused rather than guessed at**:
 editing the wrong memory is worse than being told to be more specific.
 
+### Grounded profile review
+
+Automatic learning is separate from skill review and from the manual pinned
+snapshot. The gateway attaches the consent generation and a digest of the
+original, authenticated DM message to the same Raft entry as the transcript.
+The review window stores bounded references and progress; it does not duplicate
+transcript text. Resumed and edited turns use the original event identity.
+
+```mermaid
+flowchart LR
+    DM["Eligible private DM"] --> Tx["Transcript append + evidence reference"]
+    Tx --> Window["Ten completed turns"]
+    Window --> Claim["Raft leader claims a review"]
+    Claim --> Model["Screened statements → one tool-free review"]
+    Model --> Policy["Validate source and check current write policy"]
+    Policy --> Commit["Raft: verify claim, source, consent and revision; add + advance"]
+    Commit --> Prompt["Fresh private provider request"]
+```
+
+Only verified standing preferences from the fixed vocabulary are sent to the
+review model. Its response selects a field and value; the server renders the
+stored entry. A source edit, transcript deletion, opt-out or profile mutation
+can invalidate an in-flight result. The cursor and accepted additions commit
+together. A full profile, conflicting evidence or a required confirmation
+does not change the profile. Dream can still curate manual pins; learned fields
+are never rewritten by that pass.
+
+The learned block is read from the current leader and added only to private
+provider requests above the required trust floor. It is absent from frozen
+system prompts and is read again after confirmation. Learnable fields and
+manual entries share the character cap. Logical archives keep learned fields
+but omit consent and review windows; encrypted physical snapshots keep all
+three. See [operator configuration](../docs/configuration/reference.md#automatic-profile-memory).
+
 ### Two guards worth knowing about
 
 **promptguard on write.** These blocks are agent-written and land in

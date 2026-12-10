@@ -147,6 +147,13 @@ func (f *FSM) applyArchiveMutation(tx *bolt.Tx, mutation *lobslawv1.ArchiveMutat
 			return "", err
 		}
 	}
+	if kind.bucket == BucketSessions {
+		if reviews := tx.Bucket([]byte(bucketProfileReviews)); reviews != nil {
+			if err := reviews.Delete([]byte(mutation.Id)); err != nil {
+				return "", err
+			}
+		}
+	}
 	if mutation.Delete {
 		return kind.bucket, deleteArchiveValue(tx, f.store, kind.bucket, mutation.Id)
 	}
@@ -163,7 +170,7 @@ func (f *FSM) applyArchiveMutation(tx *bolt.Tx, mutation *lobslawv1.ArchiveMutat
 	if vector, ok := msg.(*lobslawv1.VectorRecord); ok {
 		vector.Norm = norm(vector.Embedding)
 	}
-	raw, err := proto.Marshal(msg)
+	raw, err := proto.MarshalOptions{Deterministic: kind.bucket == BucketPinned}.Marshal(msg)
 	if err != nil {
 		return "", err
 	}

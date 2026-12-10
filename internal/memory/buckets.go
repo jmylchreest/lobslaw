@@ -214,9 +214,18 @@ const BucketIntegrationState = "integration_state"
 // BucketEmbedOutbox holds pending and failed embeddings, keyed by episodic record ID.
 const BucketEmbedOutbox = "embed_outbox"
 
+const bucketProfileReviews = "profile_reviews"
+
+func inactiveBucket(name string, active uint32) bool {
+	return (active < contractTeams && isTeamBucket(name)) ||
+		(active < contractEmbedOutbox && name == BucketEmbedOutbox) ||
+		(active < contractProfileMemory && name == bucketProfileReviews)
+}
+
 // allBuckets lists every bucket the store ensures exists on open.
 var allBuckets = []string{
 	BucketEmbedOutbox,
+	bucketProfileReviews,
 	BucketIntegrationSettings,
 	BucketIntegrationState,
 	BucketSkillInstallations,

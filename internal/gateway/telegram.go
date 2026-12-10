@@ -240,6 +240,7 @@ type TelegramConfig struct {
 	// unregistered rather than answering "none" on a node that
 	// cannot answer at all.
 	SessionGrants SessionGrants
+	ProfileMemory ProfileMemory
 
 	// CommandAuthorizer gates slash commands through the policy engine.
 	// Nil refuses every command rather than allowing them: a command is
@@ -354,13 +355,15 @@ type tgUpdate struct {
 }
 
 type tgMessage struct {
-	ReplyToMessage *tgMessage `json:"reply_to_message,omitempty"`
-	MessageID      int64      `json:"message_id"`
-	From           *tgUser    `json:"from,omitempty"`
-	Chat           tgChat     `json:"chat"`
-	Text           string     `json:"text,omitempty"`
-	Caption        string     `json:"caption,omitempty"`
-	Date           int64      `json:"date"`
+	ReplyToMessage *tgMessage      `json:"reply_to_message,omitempty"`
+	MessageID      int64           `json:"message_id"`
+	From           *tgUser         `json:"from,omitempty"`
+	Chat           tgChat          `json:"chat"`
+	Text           string          `json:"text,omitempty"`
+	Caption        string          `json:"caption,omitempty"`
+	Date           int64           `json:"date"`
+	ForwardOrigin  json.RawMessage `json:"forward_origin,omitempty"`
+	ViaBot         *tgUser         `json:"via_bot,omitempty"`
 
 	// Media — presence (non-nil/non-empty) means the user sent
 	// something we can't process as text yet. We acknowledge with a
@@ -398,6 +401,7 @@ type tgUser struct {
 	ID        int64  `json:"id"`
 	Username  string `json:"username,omitempty"`
 	FirstName string `json:"first_name,omitempty"`
+	IsBot     bool   `json:"is_bot,omitempty"`
 }
 
 type tgChat struct {
@@ -512,6 +516,7 @@ func NewTelegramHandler(cfg TelegramConfig, runner turn.Runner) (*TelegramHandle
 	h.registerGitHubCommand()
 	// Nil leaves /grants unregistered — see RegisterGrantCommands.
 	RegisterGrantCommands(h.commands, cfg.SessionGrants)
+	registerProfileMemory(h.commands, cfg.ProfileMemory)
 	return h, nil
 }
 
@@ -613,10 +618,12 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 	// lease, load a transcript, or reach the model — /new in particular
 	// would otherwise queue behind the very conversation it exists to
 	// discard.
+	profileDM := verifiedTelegramProfileDM(msg)
 	if !supersede && h.handleCommand(ctx, msg.Chat.ID, turnText(msg), CommandRequest{
-		Claims:  claims,
-		Session: sessionRef,
-		Shared:  isSharedChat(msg.Chat),
+		Claims:    claims,
+		Session:   sessionRef,
+		Shared:    isSharedChat(msg.Chat),
+		profileDM: profileDM && len(msg.ForwardOrigin) == 0 && msg.ViaBot == nil,
 	}) {
 		return
 	}
@@ -721,6 +728,16 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 		contextNote += promptgen.WrapContext([]promptgen.ContextBlock{{Source: "notification-context", Trust: promptgen.TrustUntrusted, Content: notification.Context}})
 		agentReq.ConversationHistory = append([]turn.Message{{Role: "system", Content: contextNote}}, prior.Messages...)
 	}
+	if h.cfg.ProfileMemory != nil && !profileDM {
+		agentReq.SharedConversation = true
+	}
+
+	var profile *ProfileTurn
+	if notification == nil && profileDM && msg.ViaBot == nil &&
+		msg.MessageID > 0 && len(msg.ForwardOrigin) == 0 && !messageHasMedia(msg) &&
+		(supersede || len(lease.Batch) <= 1) {
+		profile = profileTurn(ctx, h.cfg.ProfileMemory, agentReq, msg.Text, uint64(msg.MessageID), msg.Date)
+	}
 
 	// Wrap the agent call with the responsiveness guards: typing
 	// indicator keep-alive, interim "still working" message (if
@@ -755,11 +772,7 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 	// doesn't permanently swamp the buffer; oldest messages drop
 	// when the cap is hit.
 	if newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex); len(newTurn) > 0 {
-		if supersede {
-			h.conv.Supersede(ctx, sessionRef, turnID, newTurn)
-		} else {
-			h.conv.Append(ctx, sessionRef, turnID, newTurn)
-		}
+		appendProfileTurn(ctx, h.conv, sessionRef, turnID, newTurn, supersede, profile, resp)
 	}
 
 	switch {
@@ -1181,7 +1194,7 @@ func (h *TelegramHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 	// ResumeFromConfirmation sets TurnStartIndex to the end of what
 	// it was handed — so this appends exactly the new tail.
 	if newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex); len(newTurn) > 0 {
-		h.conv.Append(ctx, session, cont.Request.TurnID, newTurn)
+		appendProfileTurn(ctx, h.conv, session, cont.Request.TurnID, newTurn, false, resumeProfileTurn(h.cfg.ProfileMemory, cont.Request), resp)
 	}
 
 	switch {

@@ -143,6 +143,13 @@ func portableMessage(msg protoreflect.Message) error {
 	if len(msg.GetUnknown()) > 0 {
 		return errors.New("source contains unknown protobuf fields; export with a newer binary")
 	}
+	if msg.Descriptor().Name() == "ProfileMemoryState" {
+		// The learned entries are portable; consent and outstanding work are deployment-local.
+		fields := msg.Descriptor().Fields()
+		msg.Clear(fields.ByName("enabled"))
+		msg.Clear(fields.ByName("generation"))
+		msg.Clear(fields.ByName("evidence_after_unix"))
+	}
 	for _, name := range []protoreflect.Name{"embedding", "norm", "embedding_model", "claimed_by", "claim_expires_at", "revision", "task_claims"} {
 		if f := msg.Descriptor().Fields().ByName(name); f != nil {
 			msg.Clear(f)
@@ -168,6 +175,10 @@ func portableMessage(msg protoreflect.Message) error {
 			}
 		case f.Message() != nil:
 			found = portableMessage(v.Message())
+			if found == nil && f.Message().Name() == "ProfileMemoryState" &&
+				!v.Message().Has(f.Message().Fields().ByName("learned")) {
+				msg.Clear(f)
+			}
 		}
 		return found == nil
 	})

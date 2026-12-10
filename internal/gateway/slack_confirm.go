@@ -454,7 +454,7 @@ func (h *SlackHandler) resumeAfterApproval(ctx context.Context, p *Prompt, threa
 	}
 
 	if newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex); len(newTurn) > 0 {
-		h.conv.Append(ctx, session, cont.Request.TurnID, newTurn)
+		appendProfileTurn(ctx, h.conv, session, cont.Request.TurnID, newTurn, false, resumeProfileTurn(h.cfg.ProfileMemory, cont.Request), resp)
 	}
 
 	switch {
