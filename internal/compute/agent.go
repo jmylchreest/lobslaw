@@ -322,6 +322,8 @@ type SkillInvokeRequest struct {
 	Params map[string]any
 	Claims *types.Claims
 	TurnID string
+	// OperatorReadBinding is the entry policy passed as a declared read; the dispatcher refuses to call any other.
+	OperatorReadBinding any
 }
 
 // SkillInvokeResult is the subprocess outcome. Matches the relevant
@@ -2292,11 +2294,30 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 
 // runSkillToolCall keeps skill approval and prepared-call binding together;
 // executor approvals cannot be replayed against a newly registered skill.
+// skillTarget is the dispatcher that runs name: the chain's first claimant, or a lone dispatcher that claims it.
+func (a *Agent) skillTarget(name string) SkillDispatcher {
+	if chain, ok := a.cfg.Skills.(interface{ Target(string) SkillDispatcher }); ok {
+		return chain.Target(name)
+	}
+	if a.cfg.Skills != nil && a.cfg.Skills.Has(name) {
+		return a.cfg.Skills
+	}
+	return nil
+}
+
 func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest, tc ToolCall, prepared *PreparedToolCall, params map[string]string, inv ToolInvocation) (ToolInvocation, *pendingConfirmation, error) {
 
 	if prepared != nil && prepared.DispatchKind != "skill" {
 		return inv, nil, fmt.Errorf("prepared executor tool now resolves to a skill")
 	}
+	// Resolved once, so the policy check and the call cannot land on different dispatchers.
+	target := a.skillTarget(tc.Name)
+	if target == nil {
+		inv.Error = fmt.Sprintf("tool %q is no longer available", tc.Name)
+		return inv, nil, nil
+	}
+	operatorRead := false
+	var readBinding any
 	var previous []PreparedApproval
 	if prepared != nil {
 		previous = prepared.Approvals
@@ -2308,7 +2329,10 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		return inv, nil, nil
 	}
 	if a.cfg.Executor != nil {
-		if err := a.cfg.Executor.checkSkillPolicy(ctx, req.Claims, tc.Name); err != nil {
+		if reader, ok := target.(operatorReader); ok {
+			readBinding, operatorRead = reader.OperatorRead(tc.Name)
+		}
+		if err := a.cfg.Executor.checkSkillPolicy(ctx, req.Claims, tc.Name, operatorRead); err != nil {
 			inv.Error = err.Error()
 			if errors.Is(err, ErrRequireConfirm) {
 				inv.prepared = &PreparedToolCall{CallID: tc.ID, ToolName: tc.Name, TurnID: req.TurnID, OriginalArguments: tc.Arguments, Params: maps.Clone(params), DispatchKind: "skill", Approvals: approvals.snapshot()}
@@ -2330,11 +2354,12 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		return inv, nil, err
 	}
 	ctx = turn.WithExposureTool(ctx, tc.Name)
-	skillRes, err := a.cfg.Skills.Invoke(ctx, SkillInvokeRequest{
-		Name:   tc.Name,
-		Params: skillParams,
-		Claims: req.Claims,
-		TurnID: req.TurnID,
+	skillRes, err := target.Invoke(ctx, SkillInvokeRequest{
+		Name:                tc.Name,
+		Params:              skillParams,
+		Claims:              req.Claims,
+		TurnID:              req.TurnID,
+		OperatorReadBinding: readBinding,
 	})
 	exposed := true
 	if a.cfg.Executor != nil {

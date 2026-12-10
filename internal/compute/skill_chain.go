@@ -37,6 +37,22 @@ func (c *SkillDispatcherChain) Has(name string) bool {
 	return false
 }
 
+// Target returns the dispatcher that claims name, or nil, so a caller can check and run the same one.
+func (c *SkillDispatcherChain) Target(name string) SkillDispatcher {
+	for _, d := range c.dispatchers {
+		if d != nil && d.Has(name) {
+			return d
+		}
+	}
+	return nil
+}
+
+// operatorReader is a dispatcher that knows which of its tools the operator declared read-only.
+// The binding names the exact entry checked, for Invoke to hold the call to.
+type operatorReader interface {
+	OperatorRead(name string) (binding any, read bool)
+}
+
 // Invoke routes to the first dispatcher that claims name. If none
 // claim, returns a descriptive error — the agent treats this the
 // same as any other skill-invocation failure.

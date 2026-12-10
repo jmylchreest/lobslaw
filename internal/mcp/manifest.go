@@ -88,6 +88,9 @@ type ServerConfig struct {
 
 	// Only the operator's config can vouch for a server's output; a manifest never can.
 	TrustOutput bool `json:"-"`
+
+	// Only the operator's config can declare a tool read-only; a manifest never can.
+	ReadOnlyTools []string `json:"-"`
 }
 
 // asConfig shares config's rules; the conversion stops compiling if the two shapes drift.

@@ -184,11 +184,11 @@ func TestExposedActionsExternalRetrievalNames(t *testing.T) {
 			env := newAgentEnv(t)
 			ctx := turn.WithProvenance(t.Context(), turn.ProvenanceClean)
 			turn.IncludeExposure(ctx, true, "external")
-			if err := env.executor.checkSkillPolicy(ctx, &types.Claims{UserID: "alice"}, name); !errors.Is(err, ErrRequireConfirm) {
+			if err := env.executor.checkSkillPolicy(ctx, &types.Claims{UserID: "alice"}, name, false); !errors.Is(err, ErrRequireConfirm) {
 				t.Fatalf("unregistered skill borrowed retrieval name: %v", err)
 			}
 			builtinEnv, _ := exposureEnvironment(t)
-			if err := builtinEnv.executor.checkSkillPolicy(ctx, &types.Claims{UserID: "alice"}, name); !errors.Is(err, ErrRequireConfirm) {
+			if err := builtinEnv.executor.checkSkillPolicy(ctx, &types.Claims{UserID: "alice"}, name, false); !errors.Is(err, ErrRequireConfirm) {
 				t.Fatalf("skill borrowed a builtin retrieval definition: %v", err)
 			}
 			if err := env.reg.Register(&types.ToolDef{Name: name, Path: "mcp:external." + name, RiskTier: types.RiskCommunicating}); err != nil {

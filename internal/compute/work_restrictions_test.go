@@ -116,7 +116,7 @@ func TestWorkRestrictionsExternalDispatch(t *testing.T) {
 			if _, err := env.executor.Invoke(ctx, InvokeRequest{ToolName: "notify", Claims: &types.Claims{UserID: "alice"}}); !errors.Is(err, ErrPolicyDenied) {
 				t.Fatalf("external tool bypassed ceiling: %v", err)
 			}
-			if err := env.executor.checkSkillPolicy(ctx, &types.Claims{UserID: "alice"}, "notify"); !errors.Is(err, ErrPolicyDenied) {
+			if err := env.executor.checkSkillPolicy(ctx, &types.Claims{UserID: "alice"}, "notify", false); !errors.Is(err, ErrPolicyDenied) {
 				t.Fatalf("skill bypassed ceiling: %v", err)
 			}
 		})

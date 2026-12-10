@@ -173,6 +173,8 @@ type managedTool struct {
 	tool    Tool
 	rawName string
 	server  *managedServer
+	// digest is the pin admitted for the definition, the same identity pinning compares.
+	digest string
 }
 
 // Start launches every discovered-and-enabled server, initializes
@@ -348,13 +350,27 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 		// name so the LLM sees e.g. "gmail.search" instead of just
 		// "search" (which would collide across servers).
 		t.Name = qualified
-		l.tools[qualified] = &managedTool{tool: t, rawName: raw, server: srv}
+		l.tools[qualified] = &managedTool{tool: t, rawName: raw, server: srv, digest: approved.digest}
 		pins[raw] = approved
+	}
+	for _, raw := range unofferedTools(cfg.ReadOnlyTools, tools) {
+		l.log.Warn("mcp: read_only_tools names a tool the server does not offer", "server", name, "tool", raw)
 	}
 	l.log.Info("mcp: server ready",
 		"name", name, "server_name", client.ServerInfo().Name,
 		"tools", len(tools))
 	return nil
+}
+
+// unofferedTools checks the server's own list, so a tool awaiting pin approval still counts as offered.
+func unofferedTools(names []string, offered []Tool) []string {
+	var missing []string
+	for _, n := range names {
+		if !slices.ContainsFunc(offered, func(t Tool) bool { return t.Name == n }) {
+			missing = append(missing, n)
+		}
+	}
+	return missing
 }
 
 func (l *Loader) connectServer(ctx context.Context, name string, cfg ServerConfig) (*Client, []Tool, *sandbox.EnforcementReport, error) {
@@ -528,6 +544,7 @@ func (l *Loader) registerServer(name string, client *Client, tools []Tool, cfg S
 	srv := &managedServer{name: name, client: client, cfg: cfg}
 	l.servers[name] = srv
 	for _, t := range tools {
+		digest, _ := toolDigest(t)
 		t, ok := l.vetTool(name, cfg, t)
 		if !ok {
 			continue
@@ -535,7 +552,7 @@ func (l *Loader) registerServer(name string, client *Client, tools []Tool, cfg S
 		raw := t.Name
 		qualified := name + "." + raw
 		t.Name = qualified
-		l.tools[qualified] = &managedTool{tool: t, rawName: raw, server: srv}
+		l.tools[qualified] = &managedTool{tool: t, rawName: raw, server: srv, digest: digest}
 	}
 }
 
@@ -567,6 +584,39 @@ func (l *Loader) Has(name string) bool {
 	return ok
 }
 
+// OperatorRead reports whether the operator declared name read-only, and binds the entry it checked.
+func (l *Loader) OperatorRead(name string) (any, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t, ok := l.tools[name]
+	if !ok || !t.declaredRead() {
+		return nil, false
+	}
+	return t.binding(), true
+}
+
+// toolBinding identifies the server, tool and admitted definition a policy decision covered.
+type toolBinding struct {
+	server, url, command, args, rawName, digest string
+}
+
+func (t *managedTool) binding() toolBinding {
+	cfg := t.server.cfg
+	return toolBinding{
+		server: t.server.name, url: cfg.URL, command: cfg.Command, args: strings.Join(cfg.Args, "\x00"),
+		rawName: t.rawName, digest: t.digest,
+	}
+}
+
+// holds reports whether t is still the declared read that policy bound, or nothing was bound.
+func (t *managedTool) holds(bound any) bool {
+	return bound == nil || (t.declaredRead() && bound == any(t.binding()))
+}
+
+func (t *managedTool) declaredRead() bool {
+	return slices.Contains(t.server.cfg.ReadOnlyTools, t.rawName)
+}
+
 // Invoke dispatches a tool call to the owning MCP server. Errors
 // from the wire (transport, protocol, malformed response) surface
 // as Go errors so the agent records them as tool-call errors; a
@@ -579,6 +629,10 @@ func (l *Loader) Invoke(ctx context.Context, req compute.SkillInvokeRequest) (*c
 	l.mu.Unlock()
 	if !ok {
 		return nil, l.missingToolErr(req.Name)
+	}
+	// A replacement entry, even another declared read, must not receive arguments policy passed for this one.
+	if !t.holds(req.OperatorReadBinding) {
+		return nil, fmt.Errorf("mcp: %q changed after it was checked; ask again", req.Name)
 	}
 	// Checked per call: the soul's floor is tunable at runtime.
 	if floor, tier := l.trustFloor(), config.EffectiveMCPTrustTier(t.server.cfg.TrustTier); !compute.MeetsFloor(floor, tier) {
@@ -622,7 +676,9 @@ func (l *Loader) Invoke(ctx context.Context, req compute.SkillInvokeRequest) (*c
 		if rebuildErr := l.reconnect(ctx, t.server.name); rebuildErr != nil {
 			l.log.Warn("mcp: could not rebuild the session",
 				"server", t.server.name, "err", rebuildErr)
-		} else if fresh, ok := l.toolByName(req.Name); ok {
+		} else if fresh, ok := l.toolByName(req.Name); ok && (fresh.binding() != t.binding() || !fresh.holds(req.OperatorReadBinding)) {
+			err = fmt.Errorf("mcp: %q changed while reconnecting; ask again", req.Name)
+		} else if ok {
 			served = fresh.server
 			res, err = fresh.server.client.CallTool(ctx, fresh.rawName, req.Params)
 		} else {
@@ -890,6 +946,7 @@ func (t *managedTool) toolDef() *types.ToolDef {
 	if t.server.cfg.TrustOutput {
 		def.OutputUntrusted = new(false)
 	}
+	def.OperatorRead = slices.Contains(t.server.cfg.ReadOnlyTools, t.rawName)
 	return def
 }
 
