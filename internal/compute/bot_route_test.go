@@ -2,6 +2,11 @@ package compute
 
 import (
 	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/pkg/config"
@@ -48,5 +53,71 @@ func TestAResumedBotTurnKeepsItsChain(t *testing.T) {
 	}
 	if len(*calls) == 0 || (*calls)[0] != "big" {
 		t.Errorf("calls = %v; the resumed turn left the bot's chain", *calls)
+	}
+}
+
+// floorAgent has a local provider that fails over to backup, behind a chain that demands local trust.
+func floorAgent(t *testing.T, backupTier types.TrustTier, steps []config.ChainStepConfig) (*Agent, *[]string) {
+	t.Helper()
+	calls := &[]string{}
+	reg := NewProviderRegistry()
+	reg.Register(ProviderEntry{Label: "home", TrustTier: types.TrustLocal, Client: &scriptedProvider{label: "home", calls: calls}})
+	reg.Register(ProviderEntry{Label: "flaky", TrustTier: types.TrustLocal, Backup: "backup", Client: &scriptedProvider{label: "flaky", err: Transient(errors.New("down")), calls: calls}})
+	reg.Register(ProviderEntry{Label: "backup", TrustTier: backupTier, Client: &scriptedProvider{label: "backup", calls: calls}})
+	cfg := &config.ComputeConfig{
+		Providers: []config.ProviderConfig{
+			{Label: "home", Endpoint: "https://example.invalid", Model: "h", TrustTier: types.TrustLocal},
+			{Label: "flaky", Endpoint: "https://example.invalid", Model: "f", TrustTier: types.TrustLocal},
+			{Label: "backup", Endpoint: "https://example.invalid", Model: "b", TrustTier: backupTier},
+		},
+		Chains: []config.ChainConfig{{Label: "home-only", MinTrustTier: types.TrustLocal, Steps: steps}},
+	}
+	resolver, err := NewResolver(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Agent{cfg: AgentConfig{
+		Provider:     &scriptedProvider{label: "unused", calls: calls},
+		Providers:    reg,
+		PrimaryLabel: "home",
+		Resolver:     resolver,
+		MaxToolLoops: DefaultMaxToolLoops,
+		Logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}}, calls
+}
+
+func TestABotChainKeepsItsFloorThroughFailover(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		tier types.TrustTier
+		want bool
+	}{{name: "backup below the chain floor", tier: types.TrustPublic}, {name: "backup at the chain floor", tier: types.TrustLocal, want: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a, calls := floorAgent(t, tc.tier, []config.ChainStepConfig{{Provider: "flaky"}})
+			req := ProcessMessageRequest{Message: "hello", Bot: &BotProfile{ID: "house", ModelRole: "home-only"}}
+			ctx := WithRoute(context.Background(), a.resolveRoute(context.Background(), req))
+			_, err := a.dispatchWithBackup(ctx, ChatRequest{})
+			if used := slices.Contains(*calls, "backup"); used != tc.want || (err == nil) != tc.want {
+				t.Fatalf("calls = %v, err = %v; want backup used = %v", *calls, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestAChainStepKeepsTheChainFloorThroughFailover(t *testing.T) {
+	t.Parallel()
+	a, calls := floorAgent(t, types.TrustPublic, []config.ChainStepConfig{{Provider: "home"}, {Provider: "flaky", Role: "reviewer"}})
+	budget, err := NewTurnBudget(BudgetCaps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := a.RunToolCallLoop(context.Background(), ProcessMessageRequest{Message: "hello", Budget: budget, Bot: &BotProfile{ID: "house", ModelRole: "home-only"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(*calls, "backup") || !strings.Contains(resp.Reply, "home") {
+		t.Fatalf("calls = %v, reply = %q; the reviewer step failed over below the chain floor", *calls, resp.Reply)
 	}
 }

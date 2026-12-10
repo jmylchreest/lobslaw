@@ -213,7 +213,7 @@ A chain is used when:
 - **It is `default_chain`.**
 
 Otherwise the turn starts at `roles.main`. A chain is held to the soul's `min_trust_tier` and its
-own `min_trust_tier` at every step. A chain that fails a floor is skipped and the turn routes as
+own `min_trust_tier` at every step, including any backup a step fails over to. A chain that fails a floor is skipped and the turn routes as
 if it were not named.
 
 ## Reference

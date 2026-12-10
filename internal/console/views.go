@@ -23,6 +23,9 @@ type BotView struct {
 	Revision        uint64                            `json:"revision"`
 	CreatedAt       string                            `json:"created_at,omitempty"`
 	UpdatedAt       string                            `json:"updated_at,omitempty"`
+
+	// ModelRoleChoices are the chains the node holding this bot accepts.
+	ModelRoleChoices []string `json:"model_role_choices,omitempty"`
 }
 
 type InboxItemView struct {

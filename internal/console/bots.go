@@ -47,7 +47,7 @@ func (s *Service) Bots(ctx context.Context, claims *types.Claims) ([]BotView, er
 	out := []BotView{}
 	for _, r := range records {
 		if bots.MayModify(r, owner) {
-			out = append(out, BotViewOf(r))
+			out = append(out, s.botView(r))
 		}
 	}
 	return out, nil
@@ -57,7 +57,7 @@ func (s *Service) Bot(ctx context.Context, claims *types.Claims, id string) (Bot
 	if err != nil {
 		return BotView{}, err
 	}
-	return BotViewOf(rec), nil
+	return s.botView(rec), nil
 }
 func (s *Service) CreateBot(ctx context.Context, claims *types.Claims, body BotView) (BotView, error) {
 	owner, err := caller(ctx, claims)
@@ -85,7 +85,7 @@ func (s *Service) CreateBot(ctx context.Context, claims *types.Claims, body BotV
 		return BotView{}, err
 	}
 	s.audit(claims, "bot:create", rec.Id, rec.DisplayName)
-	return BotViewOf(rec), nil
+	return s.botView(rec), nil
 }
 func (s *Service) UpdateBot(ctx context.Context, claims *types.Claims, id string, body BotPatch) (BotView, error) {
 	rec, err := s.ownedBot(ctx, claims, id)
@@ -140,7 +140,7 @@ func (s *Service) UpdateBot(ctx context.Context, claims *types.Claims, id string
 		return BotView{}, err
 	}
 	s.audit(claims, "bot:update", id, updated.DisplayName)
-	return BotViewOf(updated), nil
+	return s.botView(updated), nil
 }
 func (s *Service) DeleteBot(ctx context.Context, claims *types.Claims, id string) error {
 	if _, err := s.ownedBot(ctx, claims, id); err != nil {
@@ -159,4 +159,11 @@ func (s *Service) checkModelRole(role string) error {
 		return nil
 	}
 	return fmt.Errorf("%w: model_role %q is not a configured chain", ErrInvalid, role)
+}
+
+// botView offers the chains this node accepts, so a split deployment's picker matches the node that validates.
+func (s *Service) botView(rec *pb.BotRecord) BotView {
+	v := BotViewOf(rec)
+	v.ModelRoleChoices = s.cfg.Chains
+	return v
 }

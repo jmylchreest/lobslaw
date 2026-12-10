@@ -2881,6 +2881,8 @@ message ConsoleBot {
   string exposed_actions = 13;
   map<string, ToolCeiling> message_ceilings = 14;
   string model_role = 15;
+  // The chains the node holding this bot accepts for model_role.
+  repeated string model_role_choices = 16;
 }
 message ConsoleBots {
   repeated ConsoleBot bots = 1;

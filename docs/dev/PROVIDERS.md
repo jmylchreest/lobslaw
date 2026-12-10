@@ -969,6 +969,10 @@ something lobslaw can verify.
 
 No match starts at `roles.main`. Every candidate still passes
 `buildDecision`'s floors and the walk's per-candidate floor, so naming a
-chain cannot lower either. A bot chain that fails a floor or no longer
+chain cannot lower either. The route carries the chain's own
+`min_trust_tier`, and the walk uses the stronger of it and the soul's,
+for the main dispatch and for each later step's walk. A bot chain that fails a floor or no longer
 exists logs a warning and falls through to the steps below it. The
-console accepts only configured chain labels for `model_role`.
+console accepts only configured chain labels for `model_role` and
+returns them on each bot as `model_role_choices`, from the node that
+holds the bot, which is what the Hearth picker lists.

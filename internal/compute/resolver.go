@@ -67,6 +67,9 @@ type ResolveDecision struct {
 	// this chain matched — useful in audit logs + debug output
 	// ("complexity >= 70", "domain=finance", "default fallback").
 	TriggerReason string
+
+	// Floor is the chain's own min_trust_tier, which failover must keep too.
+	Floor types.TrustTier
 }
 
 // ResolveStep is one concrete provider invocation in a chain.
@@ -362,6 +365,7 @@ func (r *Resolver) buildDecision(ch config.ChainConfig, req ResolveRequest, reas
 		ChainLabel:    ch.Label,
 		Steps:         steps,
 		TriggerReason: reason,
+		Floor:         ch.MinTrustTier,
 	}, nil
 }
 

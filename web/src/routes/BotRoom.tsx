@@ -1037,6 +1037,11 @@ function BotHistoryList({ botId }: { botId: string }) {
   </div>;
 }
 
+// Sent only when changed, so a retained chain that was removed cannot block other edits.
+export function modelRolePatch(saved: string | undefined, chosen: string): { model_role?: string } {
+  return chosen === (saved ?? "") ? {} : { model_role: chosen };
+}
+
 function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
   const [f, setF] = useState({
     display_name: bot.display_name,
@@ -1048,8 +1053,7 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
   const [ceilings, setCeilings] = useState(bot.message_ceilings ?? {});
   const [modelRole, setModelRole] = useState(bot.model_role ?? "");
   const catalogue = useLoad(() => api.tools());
-  const node = useLoad(() => api.config());
-  const chains = node.data?.compute.chains ?? [];
+  const chains = bot.model_role_choices ?? [];
   const roster = useLoad(() => api.listBots());
   const { pending: busy, run } = useAsyncAction();
   const [error, setError] = useState<Error | null>(null);
@@ -1081,7 +1085,7 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
           tools,
           may_message: edges,
           message_ceilings: ceilings,
-          model_role: modelRole,
+          ...modelRolePatch(bot.model_role, modelRole),
         }),
       });
       setSaved(!patch);

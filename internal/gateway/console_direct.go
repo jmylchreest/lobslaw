@@ -19,7 +19,7 @@ import (
 
 // These projections are deliberate public allowlists, independent of storage records.
 func protoBotView(v console.BotView) *pb.ConsoleBot {
-	return &pb.ConsoleBot{MessageCeilings: v.MessageCeilings, Id: v.ID, ExposedActions: v.ExposedActions, ModelRole: v.ModelRole, DisplayName: v.DisplayName, Description: v.Description, Instructions: v.Instructions, IsCoordinator: v.IsCoordinator, GroupId: v.GroupID, Enabled: v.Enabled, Tools: v.Tools, MayMessage: v.MayMessage, Revision: v.Revision, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt}
+	return &pb.ConsoleBot{MessageCeilings: v.MessageCeilings, Id: v.ID, ExposedActions: v.ExposedActions, ModelRole: v.ModelRole, ModelRoleChoices: v.ModelRoleChoices, DisplayName: v.DisplayName, Description: v.Description, Instructions: v.Instructions, IsCoordinator: v.IsCoordinator, GroupId: v.GroupID, Enabled: v.Enabled, Tools: v.Tools, MayMessage: v.MayMessage, Revision: v.Revision, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt}
 }
 func protoGroupView(v console.GroupView) *pb.ConsoleGroup {
 	return &pb.ConsoleGroup{Id: v.ID, Name: v.Name, Description: v.Description, CoordinatorBotId: v.Coordinator, IsDefault: v.IsDefault, Owner: v.Owner, Mine: v.Mine, Revision: v.Revision, Bots: int32(v.Bots)}

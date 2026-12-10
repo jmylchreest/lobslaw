@@ -105,7 +105,6 @@ export interface NodeConfig {
   };
   compute: {
     providers: { label: string; trust_tier?: string; roles?: string[] }[];
-    chains?: string[];
     max_tool_calls_per_turn: number;
     self_learning_mode?: string;
   };

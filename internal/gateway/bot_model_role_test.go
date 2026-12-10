@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"google.golang.org/grpc/codes"
@@ -32,7 +33,7 @@ func TestConsoleBotModelRoleNamesAConfiguredChain(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if bots.recs["worker"].ModelRole != tc.role || out.GetBot().ModelRole != tc.role {
+			if bots.recs["worker"].ModelRole != tc.role || out.GetBot().ModelRole != tc.role || !slices.Equal(out.GetBot().ModelRoleChoices, []string{"claude"}) {
 				t.Fatalf("model_role lost in mutation or view: %v", out)
 			}
 		})

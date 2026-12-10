@@ -17438,8 +17438,10 @@ type ConsoleBot struct {
 	ExposedActions  string                  `protobuf:"bytes,13,opt,name=exposed_actions,json=exposedActions,proto3" json:"exposed_actions,omitempty"`
 	MessageCeilings map[string]*ToolCeiling `protobuf:"bytes,14,rep,name=message_ceilings,json=messageCeilings,proto3" json:"message_ceilings,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	ModelRole       string                  `protobuf:"bytes,15,opt,name=model_role,json=modelRole,proto3" json:"model_role,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The chains the node holding this bot accepts for model_role.
+	ModelRoleChoices []string `protobuf:"bytes,16,rep,name=model_role_choices,json=modelRoleChoices,proto3" json:"model_role_choices,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ConsoleBot) Reset() {
@@ -17575,6 +17577,13 @@ func (x *ConsoleBot) GetModelRole() string {
 		return x.ModelRole
 	}
 	return ""
+}
+
+func (x *ConsoleBot) GetModelRoleChoices() []string {
+	if x != nil {
+		return x.ModelRoleChoices
+	}
+	return nil
 }
 
 type ConsoleBots struct {
@@ -25217,7 +25226,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\"=\n" +
 	"\fConsoleTools\x12-\n" +
-	"\x05tools\x18\x01 \x03(\v2\x17.lobslaw.v1.ConsoleToolR\x05tools\"\xef\x04\n" +
+	"\x05tools\x18\x01 \x03(\v2\x17.lobslaw.v1.ConsoleToolR\x05tools\"\x9d\x05\n" +
 	"\n" +
 	"ConsoleBot\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
@@ -25239,7 +25248,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x0fexposed_actions\x18\r \x01(\tR\x0eexposedActions\x12V\n" +
 	"\x10message_ceilings\x18\x0e \x03(\v2+.lobslaw.v1.ConsoleBot.MessageCeilingsEntryR\x0fmessageCeilings\x12\x1d\n" +
 	"\n" +
-	"model_role\x18\x0f \x01(\tR\tmodelRole\x1a[\n" +
+	"model_role\x18\x0f \x01(\tR\tmodelRole\x12,\n" +
+	"\x12model_role_choices\x18\x10 \x03(\tR\x10modelRoleChoices\x1a[\n" +
 	"\x14MessageCeilingsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
 	"\x05value\x18\x02 \x01(\v2\x17.lobslaw.v1.ToolCeilingR\x05value:\x028\x01\"9\n" +
