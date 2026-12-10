@@ -276,3 +276,43 @@ func TestRemoteTurnEndsWithItsRPC(t *testing.T) {
 		}
 	}
 }
+
+// endedTurnRunner fails a turn as a runner does when its context ends.
+type endedTurnRunner struct{}
+
+func (endedTurnRunner) Run(ctx context.Context, _ turn.Request) (*turn.Response, error) {
+	return nil, fmt.Errorf("provider: %w", ctx.Err())
+}
+
+func (endedTurnRunner) Resume(ctx context.Context, _ turn.Request, _ []turn.Message) (*turn.Response, error) {
+	return nil, fmt.Errorf("provider: %w", ctx.Err())
+}
+
+// The server can see the RPC's deadline before the client does; the code it sends must still say so.
+func TestATurnEndedByItsRPCKeepsTheRPCsCode(t *testing.T) {
+	t.Parallel()
+	s := NewTurnServer(endedTurnRunner{})
+	req := &lobslawv1.RunTurnRequest{Claims: &lobslawv1.Claims{UserId: "alice"}}
+	expired, stop := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer stop()
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want codes.Code
+	}{{"deadline", expired, codes.DeadlineExceeded}, {"cancelled", cancelled, codes.Canceled}} {
+		_, err := s.RunTurn(tc.ctx, req)
+		if status.Code(err) != tc.want {
+			t.Errorf("%s: RunTurn = %v, want %v", tc.name, err, tc.want)
+		}
+		_, err = s.ResumeTurn(tc.ctx, &lobslawv1.ResumeTurnRequest{Request: req})
+		if status.Code(err) != tc.want {
+			t.Errorf("%s: ResumeTurn = %v, want %v", tc.name, err, tc.want)
+		}
+	}
+	// A turn that fails on its own, while the RPC is live, is still the server's fault.
+	if _, err := s.RunTurn(t.Context(), req); status.Code(err) != codes.Internal {
+		t.Errorf("live RPC: RunTurn = %v, want Internal", err)
+	}
+}
