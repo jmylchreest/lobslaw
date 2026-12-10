@@ -1,31 +1,29 @@
+import { useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import type { Group } from "../api";
-import { Icon } from "./Icon";
+import { AccountMenu, WorkspaceIdentity } from "./WorkspaceIdentity";
 
-const personName = (name: string) => name.replace(/^user:/, "").replace(/^./, c => c.toUpperCase());
+/** Matches the phone breakpoint in workshop.css, where the header tabs become a bottom tab bar. */
+export const PHONE_LAYOUT = "(max-width: 660px)";
 
-export function WorkspaceHeader({ groups, team, user, demo, needsYou, onGroupChange }: {
-  groups: Group[]; team?: Group; user: string; demo: boolean; needsYou: number; onGroupChange: (id: string) => void;
+function watchPhoneLayout(change: () => void) {
+  const query = window.matchMedia(PHONE_LAYOUT);
+  query.addEventListener("change", change);
+  return () => query.removeEventListener("change", change);
+}
+
+/** Whether the phone layout applies. Server rendering assumes desktop. */
+export function usePhoneLayout() {
+  return useSyncExternalStore(watchPhoneLayout, () => window.matchMedia(PHONE_LAYOUT).matches, () => false);
+}
+
+/** The phone header. On desktop the same controls live in the header beside the section tabs. */
+export function WorkspaceHeader({ groups, team, user, demo, onGroupChange }: {
+  groups: Group[]; team?: Group; user: string; demo: boolean; onGroupChange: (id: string) => void;
 }) {
   return <header className="hb-top">
-    <Link to="/" aria-label="Hob home"><img width="52" src="/hob/wordmark-hob.webp" alt="Hob" /></Link>
-    <div className="hb-workshop">
-      {groups.length > 1 ? (
-        <select aria-label="Workshop" value={team?.id} onChange={e => onGroupChange(e.target.value)}>
-          {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-        </select>
-      ) : team?.name || "Your workshop"}
-    </div>
-    {user && <span className="hb-header-greet">· {personName(user)}</span>}
-    {demo && <span className="hb-demo-label">Sample workshop</span>}
-    <div className="hb-summary">
-      {needsYou > 0 && <Link to="/inbox?filter=needs" className="attention"><Icon name="question" size={14}/>{needsYou} awaiting you</Link>}
-    </div>
-    <div className="hb-header-controls">
-      <Link to="/settings/delivery" className="hb-icon-btn" aria-label="Sound preferences" title="Sound preferences"><Icon name="sound"/></Link>
-      <Link className="hb-user" to="/settings/delivery" aria-label="Account settings" title={demo ? "Account settings · Sample workshop" : "Account settings"}>
-        {personName(user).slice(0, 1)}
-      </Link>
-    </div>
+    <Link to="/" aria-label="Hob home" className="hb-wordmark"><img src="/hob/wordmark-hob.webp" alt="Hob" /></Link>
+    <WorkspaceIdentity groups={groups} team={team} onGroupChange={onGroupChange} />
+    <AccountMenu user={user} demo={demo} groups={groups} team={team} onGroupChange={onGroupChange} />
   </header>;
 }

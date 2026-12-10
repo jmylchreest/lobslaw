@@ -58,6 +58,8 @@ export interface ConversationPresentation {
   dailyBrief?: (restoreFocus: () => void) => ReactNode;
   taskRecords?: TaskApproval[];
   liveJobs?: { bots: string[]; reports: LiveJobReport[] };
+  /** Shown first among the header actions, for example the decisions waiting on the reader. */
+  headerStatus?: ReactNode;
 }
 
 export function BotRoom({ onChanged, conversationId, presentation }: { onChanged: () => void; conversationId?: string; presentation?: ConversationPresentation }) {
@@ -273,6 +275,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           {(presentation?.demo || !(bot.is_coordinator && presentation?.role === bot.description)) && <div className="meta">{presentation?.demo ? "Scripted preview · no model connected" : bot.description || `bot:${bot.id}`}</div>}
         </div>
         <div className="room-actions">
+          {presentation?.headerStatus}
           {presentation?.briefing && <button ref={briefingButton} type="button" className="btn ghost sm hb-catch-up-toggle" aria-expanded={briefingOpen && !settings} aria-controls={briefingOpen ? briefingId : undefined} onClick={() => {
             follow.current = false;
             setSettings(false);
