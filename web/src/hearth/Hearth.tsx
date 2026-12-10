@@ -23,6 +23,9 @@ import { ApprovalDrawerProvider, PendingRequestCard, RequestActions, TASK_DECIDE
 import { Team } from "./Team";
 import { progressForHob, progressView, serverNow } from "./progress";
 import { usePhoneLayout, WorkspaceHeader } from "./WorkspaceHeader";
+import { MoreTab } from "./MoreSheet";
+import { NeedsYouBanner, PhoneChips } from "./PhoneBar";
+import { BOARD_PATH, hobRequests } from "./phone";
 import { AccountMenu, HomeWordmark, personName, WorkspaceIdentity } from "./WorkspaceIdentity";
 import { useHearthTheme } from "./hearthTheme";
 import { CommandBar } from "./CommandBar";
@@ -42,6 +45,7 @@ import "./styles/command-bar.css";
 import "./styles/progress.css";
 import "./styles/thread.css";
 import "./styles/board.css";
+import "./styles/phone.css";
 
 interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void; threads:JobThread[] }
 const Context = createContext<Desk | null>(null);
@@ -210,13 +214,12 @@ export function Hearth() {
     document.addEventListener("keydown", toggle);
     return () => document.removeEventListener("keydown", toggle);
   }, [docking]);
-  // Desktop sections sit in the header; phones keep their bottom tab bar, with Settings in it.
+  // Desktop sections sit in the header; phones keep a bottom bar, with the rest under More.
   const sections: { to: string; icon: IconName; label: string }[] = phone ? [
     { to: "/", icon: "chat", label: "Chat" },
-    { to: "/hobs", icon: "hobs", label: "Team" },
+    { to: BOARD_PATH, icon: "board", label: "Board" },
     { to: "/inbox", icon: "inbox", label: "Inbox" },
-    { to: "/artifacts", icon: "files", label: "Files" },
-    { to: "/settings/delivery", icon: "settings", label: "Settings" },
+    { to: "/schedules", icon: "clock", label: "Schedules" },
   ] : [
     { to: "/", icon: "chat", label: "Chat" },
     { to: "/board", icon: "board", label: "Board" },
@@ -244,6 +247,7 @@ export function Hearth() {
           ? <Link key={to} to={to} className={chat ? "active" : ""} aria-current={chat ? "page" : undefined} {...naming}>{content}</Link>
           : <NavLink key={to} to={to} className={({ isActive }) => isActive ? "active" : ""} {...naming}>{content}</NavLink>;
       })}
+      {phone && <MoreTab needsYou={summary.needsYou} user={user} demo={!!state?.demo} onSearch={() => setCommandOpen(true)} />}
     </nav>
   );
 
@@ -251,7 +255,10 @@ export function Hearth() {
     <PortraitSlots value={workshopPortraits(bots)}>
       <div className={`hb${mobileDetail ? " hb-focused" : ""}${chat ? " hb-chat-workspace" : ""}`} data-theme={theme}>
         <a className="hb-skip" href="#hearth-main">Skip to content</a>
-        {phone ? <WorkspaceHeader groups={groups} team={team} user={user} demo={!!state?.demo} onGroupChange={setGroup}/> : (
+        {phone ? <WorkspaceHeader groups={groups} team={team} onGroupChange={setGroup}>
+          <PhoneChips bots={bots} coordinator={coordinator} state={state} approvals={teamApprovals} work={work} inbox={summary} threads={threads}
+            currentBot={home ? coordinator?.id : chatBot} currentThread={threadRoute?.params.threadId} />
+        </WorkspaceHeader> : (
           <header className="hb-header">
             <div className="hb-brand">
               <HomeWordmark />
@@ -276,8 +283,7 @@ export function Hearth() {
                   const isCoordinator = b.id === coordinator?.id;
                   const active = chatBot === b.id || isCoordinator && home;
                   const status = hobStatus(b, state, teamApprovals, sessions, work);
-                  const requests = summary.waiting.filter(j => j.bot === b.id).length
-                    + summary.otherApprovals.filter(a => a.actor === `bot:${b.id}`).length + (sessions[b.id]?.ask ? 1 : 0);
+                  const requests = hobRequests(summary, sessions, b.id);
                   const tone = status === "Working" ? "working" : status === "Needs you" ? "attention" : "";
                   // A working lead names how many hobs hold work it handed out and that is still open.
                   const helping = isCoordinator && status === "Working"
@@ -322,6 +328,7 @@ export function Hearth() {
                 <MascotPortrait value={renderHearthPortrait}>
                 <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)}
                   threadPath={id => id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(id)}`}>
+                  {phone && chat && <NeedsYouBanner />}
                   <Routes>
                     <Route path="/" element={<Conversation ready={!!user} onChanged={loadContext} />} />
                     <Route path="/coordinator" element={<Navigate to="/" replace />} />

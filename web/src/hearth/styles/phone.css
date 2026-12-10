@@ -1,0 +1,88 @@
+/* Phone: header with the view toggle and chips, the needs-you banner, the bottom bar and the More sheet. */
+@media (max-width: 660px) {
+  .hb { --hb-phone-bar: 57px; --hb-chrome: 93px; }
+  .hb-chat-workspace .hb-layout { background: var(--hb-card); }
+
+  /* Neighbouring hit areas share the 10px row gap (5px each way), so a tap there lands on one control only. */
+  .hb-top { display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; height: var(--hb-chrome); padding: 12px 14px 10px; border-bottom: 1px solid var(--hb-rule); background: var(--hb-card); }
+  .hb-top-row { display: flex; align-items: center; gap: 8px; height: 30px; min-width: 0; }
+  .hb-top .hb-wordmark { position: relative; }
+  .hb-top .hb-wordmark::before { content: ""; position: absolute; inset: -12px -4px -7px; }
+  .hb-top .hb-workspace-id { flex: 1; min-width: 0; }
+  .hb-top .hb-workshop { overflow: hidden; color: var(--hb-ink); font: 600 14px/1.3 var(--hb-sans); white-space: nowrap; text-overflow: ellipsis; }
+  .hb .hb-top .hb-workshop select { min-height: 45px; margin: -10px 0 -5px; }
+
+  .hb-view-toggle { display: flex; flex: none; border: 1px solid var(--hb-rule); border-radius: 10px; }
+  .hb .hb-view-toggle button { position: relative; height: 28px; padding: 0 12px; border: 0; border-radius: 0; background: var(--hb-card); color: var(--hb-body); font: 400 13px/1 var(--hb-sans); }
+  .hb .hb-view-toggle button:first-child { border-radius: 9px 0 0 9px; }
+  .hb .hb-view-toggle button:last-child { border-radius: 0 9px 9px 0; }
+  .hb-view-toggle button::before { content: ""; position: absolute; inset: -11px 0 -6px; }
+  .hb-view-toggle button:hover:not([aria-pressed="true"]) { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); color: var(--hb-ink); }
+  .hb .hb-view-toggle button[aria-pressed="true"] { background: var(--hb-ink); color: var(--hb-card); font-weight: 500; }
+
+  .hb-chips { display: flex; gap: 6px; box-sizing: border-box; height: 45px; margin: -5px -14px -10px; padding: 5px 14px 10px; overflow-x: auto; scrollbar-width: none; }
+  .hb-chips::-webkit-scrollbar { display: none; }
+  .hb-chips > a { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; height: 30px; min-width: 44px; padding: 0 10px; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius-pill); background: var(--hb-card); color: var(--hb-ink); font: 400 13px/1 var(--hb-sans); white-space: nowrap; }
+  .hb-chips > a::before { content: ""; position: absolute; inset: -6px -1px -11px; }
+  .hb-chips > a:hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
+  .hb-chips > a.active { border-color: var(--hb-moss); background: var(--hb-moss-light); color: var(--hb-moss-deep); font-weight: 600; }
+  .hb-chips .hb-count { padding: 0 4px; font-size: 12px; }
+  .hb-chip-hob { padding-left: 6px; }
+  .hb-chip-ring { flex: none; line-height: 0; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--hb-card), 0 0 0 3px var(--hb-idle-ring); }
+  .hb-chip-ring.working { box-shadow: 0 0 0 1.5px var(--hb-card), 0 0 0 3px var(--hb-moss-ring); }
+  .hb-chip-ring.attention { box-shadow: 0 0 0 1.5px var(--hb-card), 0 0 0 3px var(--hb-ember-ring); }
+  .hb-chips > a.active .hb-chip-ring { box-shadow: none; }
+  .hb-chip-ring .hb-portrait { width: 18px; height: 18px; }
+  .hb-chip-number { color: var(--hb-body); font: 400 12px/1 var(--hb-mono); }
+  .hb-chips > a.active .hb-chip-number { color: inherit; }
+
+  .hb .hb-phone-banner { position: relative; display: flex; flex: none; align-items: center; gap: 8px; box-sizing: border-box; min-height: 44px; margin: 10px 14px 0; padding: 8px 10px; border: 1px solid var(--hb-amber-line); border-radius: 10px; background: var(--hb-amber); color: var(--hb-ink); font: 400 13px/1.35 var(--hb-sans); text-align: start; }
+  .hb-phone-banner::before { content: ""; position: absolute; inset: -3px 0; }
+  .hb-phone-banner:hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
+  .hb-phone-banner-mark { flex: none; width: 8px; height: 8px; border-radius: var(--hb-radius-bar); background: var(--hb-ember-fill); }
+  .hb-phone-banner-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hb-phone-banner-text b { font-weight: 600; }
+  .hb-phone-banner-more { color: var(--hb-muted); }
+  .hb-phone-banner-action { flex: none; color: var(--hb-moss); font-weight: 600; }
+  /* The banner says it on phones, so the chat header's pill steps aside. */
+  .hb-room .room-actions .hb-decision-pill { display: none; }
+  .hb-room.hb-job-thread .room-head { grid-template-columns: 24px minmax(0,1fr) auto; }
+  .hb-room.hb-job-thread .room-actions { grid-column: 3; grid-row: 1; }
+
+  /* The Board stacks its columns and scrolls with the page, above the bottom bar. */
+  .hb-board-layout { height: auto; min-height: calc(100dvh - var(--hb-chrome) - var(--hb-phone-bar)); }
+  .hb-board { gap: 16px; padding: 16px 14px 20px; overflow: visible; }
+  .hb-board-head { flex-wrap: wrap; row-gap: 16px; }
+  .hb-board-columns { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .hb-board-id { white-space: nowrap; }
+  .hb-board-head :is(.hb-board-time-filter, .hb-btn) { position: relative; }
+  .hb-board-time-filter::before { content: ""; position: absolute; inset: -8px 0; }
+  .hb-board-head .hb-btn::before { content: ""; position: absolute; inset: -9px -1px; }
+
+  .hb-tabbar { position: fixed; inset: auto 0 0; z-index: 8; display: flex; justify-content: space-around; box-sizing: border-box; height: calc(var(--hb-phone-bar) + env(safe-area-inset-bottom, 0px)); padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--hb-rule); background: var(--hb-ground); }
+  .hb .hb-tabbar > :is(a, button) { position: relative; display: flex; flex: 0 1 68px; flex-direction: column; align-items: center; gap: 2px; min-width: 0; min-height: 44px; padding: 4px 0 0; border: 0; border-radius: var(--hb-radius); background: none; color: var(--hb-muted); font: 400 12px/1.3 var(--hb-sans); }
+  .hb-tabbar > :is(a, button)::before { content: ""; position: absolute; inset: -6px 0; }
+  .hb-tabbar > :is(a, button):active { background-image: linear-gradient(var(--hb-press), var(--hb-press)); }
+  .hb-tabbar > :is(a, button) .hb-icon { width: 20px; height: 20px; stroke-width: 2; }
+  .hb-tabbar > button .hb-icon { stroke-width: 3; }
+  .hb .hb-tabbar > .active { color: var(--hb-ink); font-weight: 600; }
+  .hb-tabbar > a.active .hb-icon { color: var(--hb-moss); stroke-width: 2.2; }
+  .hb-tabbar > button.active .hb-icon { color: var(--hb-moss); }
+  .hb-tabbar .hb-tab-count { position: absolute; top: 0; right: 14px; padding: 0 4px; border-radius: var(--hb-radius-xs); background: var(--hb-ink); color: var(--hb-card); font: 500 12px/1.4 var(--hb-mono); }
+
+  .hb-more-sheet { box-sizing: border-box; inset: auto 0 0; width: 100%; max-width: none; max-height: calc(100dvh - 48px); margin: auto 0 0; padding: 8px 8px calc(12px + env(safe-area-inset-bottom, 0px)); border: 0; border-top: 1px solid var(--hb-rule); border-radius: 14px 14px 0 0; background: var(--hb-card); color: var(--hb-ink); overflow-y: auto; }
+  .hb-more-sheet[open] { animation: hb-more-in var(--hb-slide) var(--hb-ease); }
+  .hb-more-sheet::backdrop { background: var(--hb-scrim); }
+  .hb-more-sheet ul { margin: 0; padding: 0; list-style: none; }
+  .hb .hb-more-sheet li > :is(a, button) { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 12px; border: 0; border-radius: var(--hb-radius); background: none; color: var(--hb-ink); font: 500 15px/1.3 var(--hb-sans); text-align: start; }
+  .hb-more-sheet li > :is(a, button):hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
+  .hb-more-sheet li .hb-icon { flex: none; color: var(--hb-muted); }
+  .hb .hb-more-sheet li > a.active { background-color: var(--hb-moss-light); box-shadow: var(--hb-active-indicator); font-weight: 600; }
+  .hb-more-sheet li .hb-count { margin-left: auto; }
+  .hb-more-who { margin: 8px 12px 0; color: var(--hb-muted); font-size: 13px; }
+  .hb .hb-more-close { width: calc(100% - 24px); min-height: 44px; margin: 10px 12px 0; }
+}
+@keyframes hb-more-in { from { transform: translateY(24px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .hb-more-sheet[open] { animation: none; }
+}
