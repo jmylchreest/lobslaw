@@ -351,6 +351,11 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 		l.tools[qualified] = &managedTool{tool: t, rawName: raw, server: srv}
 		pins[raw] = approved
 	}
+	for _, raw := range cfg.ReadOnlyTools {
+		if _, ok := l.tools[name+"."+raw]; !ok {
+			l.log.Warn("mcp: read_only_tools names a tool the server does not offer", "server", name, "tool", raw)
+		}
+	}
 	l.log.Info("mcp: server ready",
 		"name", name, "server_name", client.ServerInfo().Name,
 		"tools", len(tools))
@@ -889,6 +894,9 @@ func (t *managedTool) toolDef() *types.ToolDef {
 	}
 	if t.server.cfg.TrustOutput {
 		def.OutputUntrusted = new(false)
+	}
+	if slices.Contains(t.server.cfg.ReadOnlyTools, t.rawName) {
+		def.RiskTier = types.RiskReversible
 	}
 	return def
 }

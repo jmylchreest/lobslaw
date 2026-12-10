@@ -808,6 +808,7 @@ networks = ["api.minimax.chat"]
 | `disabled` | both | Declared but not started |
 | `trust_tier` | both | `public` (default), `private` or `local`. Checked against `min_trust_tier` in SOUL.md before a call's arguments are sent, the same floor providers meet |
 | `trust_output` | both | `true` declares that the server returns your own data, such as device state, rather than text other people wrote. Its output then doesn't count as untrusted content, so calling it doesn't make later outbound or irreversible actions need approval. Default `false`; only this config can set it, never a plugin manifest or `mcp_add` |
+| `read_only_tools` | both | Tool names, as the server lists them, that only read your own data and change nothing. They count as reads rather than outbound actions, so after a turn has read untrusted content they still run without approval; the server's other tools stay gated. Their arguments are still sent to the server, so list only tools that change nothing. A blank or repeated name is a config error; a name the server doesn't offer is logged. Default empty; only this config can set it, never a plugin manifest or `mcp_add` |
 
 **A remote url is `https://` or nothing.** `http://` is refused,
 `localhost` and `127.0.0.1` included: a plaintext exemption for local

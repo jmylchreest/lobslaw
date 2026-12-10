@@ -1338,6 +1338,10 @@ type MCPServerConfig struct {
 	// TrustOutput declares that this server returns the operator's own data, such as
 	// device state, rather than text other people wrote, so reading it doesn't expose a turn.
 	TrustOutput bool `koanf:"trust_output,omitempty"`
+
+	// ReadOnlyTools names tools, as the server lists them, that only read the operator's own
+	// data and change nothing; they are registered reversible, so reading them needs no approval.
+	ReadOnlyTools []string `koanf:"read_only_tools,omitempty"`
 }
 
 // CommandClassConfig is one entry of [compute.command_classes].

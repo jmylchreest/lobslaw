@@ -79,6 +79,21 @@ func EffectiveMCPTrustTier(declared types.TrustTier) types.TrustTier {
 	return declared
 }
 
+// validateReadOnlyTools refuses blank and repeated names, which would hide a typo.
+func validateReadOnlyTools(names []string) error {
+	seen := make(map[string]struct{}, len(names))
+	for _, n := range names {
+		if strings.TrimSpace(n) == "" || n != strings.TrimSpace(n) {
+			return fmt.Errorf("mcp: read_only_tools entry %q must be a tool name without spaces", n)
+		}
+		if _, dup := seen[n]; dup {
+			return fmt.Errorf("mcp: read_only_tools lists %q twice", n)
+		}
+		seen[n] = struct{}{}
+	}
+	return nil
+}
+
 // Validate refuses neither shape, both shapes, or remote without allow_remote.
 func (s MCPServerConfig) Validate(allowRemote bool) error {
 	remote, local := s.Remote(), strings.TrimSpace(s.Command) != ""
@@ -87,6 +102,9 @@ func (s MCPServerConfig) Validate(allowRemote bool) error {
 		return ErrMCPTransportConflict
 	case !remote && !local:
 		return ErrMCPNoTransport
+	}
+	if err := validateReadOnlyTools(s.ReadOnlyTools); err != nil {
+		return err
 	}
 	if s.TrustTier != types.TrustUnset && !s.TrustTier.IsValid() {
 		return fmt.Errorf("mcp: trust_tier %d is out of range; use 1..%d or a name (public, private, local)",

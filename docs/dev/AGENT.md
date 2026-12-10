@@ -518,6 +518,8 @@ is an optional operator declaration; MCP, skill and subprocess output defaults t
 untrusted, while builtin sources declare their untrusted output explicitly. An
 operator can mark one MCP server's output trusted with `trust_output = true` in
 `[mcp.servers.<name>]`; manifests and runtime additions cannot.
+`read_only_tools` in the same section registers the named tools reversible, so the
+exposure gate treats them as reads; it is likewise config-only.
 Neither model text nor tool arguments can set or clear either marker.
 Operator-configured `storage.mounts[].untrusted` also exposes filesystem content
 and names through `turn.IncludeExposure`, attributed to the reading tool.
