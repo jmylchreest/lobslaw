@@ -268,7 +268,8 @@ func TestARebuiltSessionKeepsADeclaredRead(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = l.Close() })
 	for range 2 {
-		if _, err := l.Invoke(ctx, compute.SkillInvokeRequest{Name: "fake.ping", RequireOperatorRead: true}); err != nil {
+		bound, _ := l.OperatorRead("fake.ping")
+		if _, err := l.Invoke(ctx, compute.SkillInvokeRequest{Name: "fake.ping", OperatorReadBinding: bound}); err != nil {
 			t.Fatalf("declared read refused across a rebuilt session: %v", err)
 		}
 	}

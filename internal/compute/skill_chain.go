@@ -48,7 +48,10 @@ func (c *SkillDispatcherChain) Target(name string) SkillDispatcher {
 }
 
 // operatorReader is a dispatcher that knows which of its tools the operator declared read-only.
-type operatorReader interface{ OperatorRead(name string) bool }
+// The binding names the exact entry checked, for Invoke to hold the call to.
+type operatorReader interface {
+	OperatorRead(name string) (binding any, read bool)
+}
 
 // Invoke routes to the first dispatcher that claims name. If none
 // claim, returns a descriptive error — the agent treats this the

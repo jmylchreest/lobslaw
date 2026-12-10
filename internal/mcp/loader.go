@@ -581,12 +581,33 @@ func (l *Loader) Has(name string) bool {
 	return ok
 }
 
-// OperatorRead reports whether the operator declared name read-only in its server's config.
-func (l *Loader) OperatorRead(name string) bool {
+// OperatorRead reports whether the operator declared name read-only, and binds the entry it checked.
+func (l *Loader) OperatorRead(name string) (any, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	t, ok := l.tools[name]
-	return ok && t.declaredRead()
+	if !ok || !t.declaredRead() {
+		return nil, false
+	}
+	return t.binding(), true
+}
+
+// toolBinding identifies the server, tool and definition a policy decision covered.
+type toolBinding struct {
+	server, url, command, args, rawName, description, schema string
+}
+
+func (t *managedTool) binding() toolBinding {
+	cfg := t.server.cfg
+	return toolBinding{
+		server: t.server.name, url: cfg.URL, command: cfg.Command, args: strings.Join(cfg.Args, "\x00"),
+		rawName: t.rawName, description: t.tool.Description, schema: string(t.tool.InputSchema),
+	}
+}
+
+// holds reports whether t is still the declared read that policy bound, or nothing was bound.
+func (t *managedTool) holds(bound any) bool {
+	return bound == nil || (t.declaredRead() && bound == any(t.binding()))
 }
 
 func (t *managedTool) declaredRead() bool {
@@ -606,9 +627,9 @@ func (l *Loader) Invoke(ctx context.Context, req compute.SkillInvokeRequest) (*c
 	if !ok {
 		return nil, l.missingToolErr(req.Name)
 	}
-	// Checked on the entry being called, so a definition swapped in after policy cannot inherit the exemption.
-	if req.RequireOperatorRead && !t.declaredRead() {
-		return nil, fmt.Errorf("mcp: %q is no longer a declared read; ask again", req.Name)
+	// A replacement entry, even another declared read, must not receive arguments policy passed for this one.
+	if !t.holds(req.OperatorReadBinding) {
+		return nil, fmt.Errorf("mcp: %q changed after it was checked; ask again", req.Name)
 	}
 	// Checked per call: the soul's floor is tunable at runtime.
 	if floor, tier := l.trustFloor(), config.EffectiveMCPTrustTier(t.server.cfg.TrustTier); !compute.MeetsFloor(floor, tier) {
@@ -652,7 +673,7 @@ func (l *Loader) Invoke(ctx context.Context, req compute.SkillInvokeRequest) (*c
 		if rebuildErr := l.reconnect(ctx, t.server.name); rebuildErr != nil {
 			l.log.Warn("mcp: could not rebuild the session",
 				"server", t.server.name, "err", rebuildErr)
-		} else if fresh, ok := l.toolByName(req.Name); ok && (fresh.server.name != t.server.name || fresh.rawName != t.rawName || (req.RequireOperatorRead && !fresh.declaredRead())) {
+		} else if fresh, ok := l.toolByName(req.Name); ok && (fresh.binding() != t.binding() || !fresh.holds(req.OperatorReadBinding)) {
 			err = fmt.Errorf("mcp: %q changed while reconnecting; ask again", req.Name)
 		} else if ok {
 			served = fresh.server

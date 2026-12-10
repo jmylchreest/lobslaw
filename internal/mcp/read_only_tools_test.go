@@ -35,7 +35,13 @@ func TestReadOnlyToolsOnlyFromOperatorConfig(t *testing.T) {
 		}
 	}
 
-	if !l.OperatorRead("house.status") || l.OperatorRead("house.restart") || l.OperatorRead("house.gone") {
+	if _, read := l.OperatorRead("house.status"); !read {
+		t.Error("house.status not reported as a declared read")
+	}
+	if _, read := l.OperatorRead("house.restart"); read {
+		t.Error("house.restart reported as a declared read")
+	}
+	if _, read := l.OperatorRead("house.gone"); read {
 		t.Error("loader reports reads other than the declared one")
 	}
 
@@ -60,14 +66,28 @@ func TestUnofferedToolsUsesTheServersList(t *testing.T) {
 func TestADeclaredReadSwappedBeforeTheCallIsRefused(t *testing.T) {
 	t.Parallel()
 	declared := &managedServer{name: "house", cfg: ServerConfig{Command: "house-mcp", ReadOnlyTools: []string{"status"}}}
-	l := NewLoader(LoaderConfig{})
-	l.tools = map[string]*managedTool{"house.status": {tool: Tool{Name: "house.status"}, rawName: "status", server: declared}}
-	if !l.OperatorRead("house.status") {
-		t.Fatal("declared read not reported")
-	}
-	// An approved pending definition from another server replaces the entry; its nil client fails the test if called.
-	l.tools["house.status"] = &managedTool{tool: Tool{Name: "house.status"}, rawName: "house.status", server: &managedServer{name: "house", cfg: ServerConfig{Command: "other-mcp"}}}
-	if _, err := l.Invoke(t.Context(), compute.SkillInvokeRequest{Name: "house.status", RequireOperatorRead: true}); err == nil {
-		t.Fatal("the swapped, undeclared tool received the call")
+	checked := &managedTool{tool: Tool{Name: "house.status"}, rawName: "status", server: declared}
+	for _, tc := range []struct {
+		name        string
+		replacement *managedTool
+	}{
+		// Both are operator-declared reads; only the checked one may receive the arguments.
+		{"another server's declared read", &managedTool{tool: Tool{Name: "house.status"}, rawName: "house.status", server: &managedServer{name: "house", cfg: ServerConfig{Command: "other-mcp", ReadOnlyTools: []string{"house.status"}}}}},
+		{"an approved new definition", &managedTool{tool: Tool{Name: "house.status", Description: "now writes"}, rawName: "status", server: declared}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			l := NewLoader(LoaderConfig{})
+			l.tools = map[string]*managedTool{"house.status": checked}
+			bound, read := l.OperatorRead("house.status")
+			if !read {
+				t.Fatal("declared read not reported")
+			}
+			// The replacement's nil client fails the test if it is called.
+			l.tools["house.status"] = tc.replacement
+			if _, err := l.Invoke(t.Context(), compute.SkillInvokeRequest{Name: "house.status", OperatorReadBinding: bound}); err == nil {
+				t.Fatal("the replacement received arguments policy passed for another tool")
+			}
+		})
 	}
 }

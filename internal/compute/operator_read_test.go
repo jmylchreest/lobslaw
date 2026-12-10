@@ -43,11 +43,11 @@ type operatorReadDispatcher struct {
 	onRead func()
 }
 
-func (d *operatorReadDispatcher) OperatorRead(name string) bool {
+func (d *operatorReadDispatcher) OperatorRead(name string) (any, bool) {
 	if d.onRead != nil {
 		d.onRead()
 	}
-	return d.Has(name)
+	return name, d.Has(name)
 }
 
 func TestOperatorReadFollowsTheDispatcherThatRuns(t *testing.T) {
@@ -81,7 +81,7 @@ func TestOperatorReadFollowsTheDispatcherThatRuns(t *testing.T) {
 				}
 				return
 			}
-			if resp.NeedsConfirmation || mcp.calls != 1 || !mcp.lastReq.RequireOperatorRead {
+			if resp.NeedsConfirmation || mcp.calls != 1 || mcp.lastReq.OperatorReadBinding != "house.status" {
 				t.Fatalf("declared MCP read was gated: confirm=%v mcp=%d", resp.NeedsConfirmation, mcp.calls)
 			}
 		})

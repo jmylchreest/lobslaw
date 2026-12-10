@@ -322,8 +322,8 @@ type SkillInvokeRequest struct {
 	Params map[string]any
 	Claims *types.Claims
 	TurnID string
-	// RequireOperatorRead is set when policy passed the call as a declared read; the dispatcher refuses any other target.
-	RequireOperatorRead bool
+	// OperatorReadBinding is the entry policy passed as a declared read; the dispatcher refuses to call any other.
+	OperatorReadBinding any
 }
 
 // SkillInvokeResult is the subprocess outcome. Matches the relevant
@@ -2317,6 +2317,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		return inv, nil, nil
 	}
 	operatorRead := false
+	var readBinding any
 	var previous []PreparedApproval
 	if prepared != nil {
 		previous = prepared.Approvals
@@ -2328,8 +2329,9 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		return inv, nil, nil
 	}
 	if a.cfg.Executor != nil {
-		reader, _ := target.(operatorReader)
-		operatorRead = reader != nil && reader.OperatorRead(tc.Name)
+		if reader, ok := target.(operatorReader); ok {
+			readBinding, operatorRead = reader.OperatorRead(tc.Name)
+		}
 		if err := a.cfg.Executor.checkSkillPolicy(ctx, req.Claims, tc.Name, operatorRead); err != nil {
 			inv.Error = err.Error()
 			if errors.Is(err, ErrRequireConfirm) {
@@ -2357,7 +2359,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		Params:              skillParams,
 		Claims:              req.Claims,
 		TurnID:              req.TurnID,
-		RequireOperatorRead: operatorRead,
+		OperatorReadBinding: readBinding,
 	})
 	exposed := true
 	if a.cfg.Executor != nil {
