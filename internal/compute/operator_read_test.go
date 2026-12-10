@@ -62,7 +62,7 @@ func TestOperatorReadFollowsTheDispatcherThatRuns(t *testing.T) {
 			if err := env.reg.Register(&types.ToolDef{Name: "house.status", Path: "mcp:house.status", RiskTier: types.RiskCommunicating, OperatorRead: true}); err != nil {
 				t.Fatal(err)
 			}
-			mcp := &operatorReadDispatcher{fakeSkillDispatcher: fakeSkillDispatcher{known: map[string]struct{}{"house.status": {}}}}
+			mcp := &operatorReadDispatcher{known: map[string]struct{}{"house.status": {}}}
 			skill := &fakeSkillDispatcher{known: map[string]struct{}{}}
 			if tc.collision {
 				skill.known["house.status"] = struct{}{}
@@ -96,7 +96,7 @@ func TestOperatorReadRunsTheTargetItChecked(t *testing.T) {
 	}
 	skill := &fakeSkillDispatcher{known: map[string]struct{}{}}
 	// A skill of the same name lands in the catalogue while the call is being checked.
-	mcp := &operatorReadDispatcher{fakeSkillDispatcher: fakeSkillDispatcher{known: map[string]struct{}{"house.status": {}}}, onRead: func() { skill.known["house.status"] = struct{}{} }}
+	mcp := &operatorReadDispatcher{known: map[string]struct{}{"house.status": {}}, onRead: func() { skill.known["house.status"] = struct{}{} }}
 	env.agent.SetSkillDispatcher(NewSkillDispatcherChain(skill, mcp))
 	req := confirmRequest(t)
 	req.ConnectorProvenance = turn.ProvenanceClean
