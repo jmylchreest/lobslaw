@@ -3,6 +3,14 @@ import { Link } from "react-router-dom";
 import { api, type Group } from "../api";
 import { Icon } from "./Icon";
 
+/** The Hob wordmark linking home. The drawn wordmark is dark, so the dark theme shows it as type instead. */
+export function HomeWordmark() {
+  return <Link to="/" aria-label="Hob home" className="hb-wordmark">
+    <img src="/hob/wordmark-hob.webp" alt="" />
+    <span aria-hidden="true">hob</span>
+  </Link>;
+}
+
 export const personName = (name: string) => name.replace(/^user:/, "").replace(/^./, c => c.toUpperCase());
 
 /** The workshop switcher. The header shows it on desktop, the account menu on narrow desktops, the phone header on phones. */

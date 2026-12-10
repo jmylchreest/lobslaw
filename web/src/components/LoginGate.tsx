@@ -2,6 +2,7 @@ import { useActionState, useCallback, useEffect, useRef, useState, type FormEven
 import { ApiError, api } from "../api";
 import { Err, Spinner, SubmitButton } from "./ui";
 import { clearLocalPush } from "../pushBinding";
+import { useHearthTheme } from "../hearth/hearthTheme";
 
 const signInFlag = "hob:signed-in:v1";
 
@@ -59,6 +60,7 @@ export function SignIn({ onIn, error, onClearError }: {
   error: Error | null;
   onClearError: () => void;
 }) {
+  const { theme } = useHearthTheme();
   const [code, setCode] = useState("");
   const [returning] = useState(hasSignedIn);
   const [signInForm, setSignInForm] = useState<"code" | "token">("code");
@@ -111,10 +113,11 @@ export function SignIn({ onIn, error, onClearError }: {
   }
 
   return (
-    <div className="hb hb-signin login">
+    <div className="hb hb-signin login" data-theme={theme}>
       <section className="login-card" aria-labelledby="login-title">
         <div className="login-brand">
-          <img src="/hob/wordmark-hob.webp" width={74} alt="Hob" />
+          {/* Same wordmark as the Hearth header: the drawn mark in light, type in dark. */}
+          <span className="hb-wordmark" role="img" aria-label="Hob"><img src="/hob/wordmark-hob.webp" width={74} alt="" /><span aria-hidden="true">hob</span></span>
           <div className="login-kicker">The Hearth</div>
         </div>
         <div className="login-intro">

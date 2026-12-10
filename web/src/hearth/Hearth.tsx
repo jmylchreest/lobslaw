@@ -22,7 +22,8 @@ import { TeachOnce } from "./TeachOnce";
 import { botName, deliveryUpdate, groupDeliveries, hobRole, hobStatus, inboxSummary, isActiveJob, type InboxSummary } from "./presentation";
 import { AnswerLink } from "./AnswerLink";
 import { usePhoneLayout, WorkspaceHeader } from "./WorkspaceHeader";
-import { AccountMenu, WorkspaceIdentity } from "./WorkspaceIdentity";
+import { AccountMenu, HomeWordmark, WorkspaceIdentity } from "./WorkspaceIdentity";
+import { useHearthTheme } from "./hearthTheme";
 import "./workshop.css";
 
 interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void }
@@ -158,6 +159,7 @@ export function Hearth() {
   const mobileDetail = details.some(Boolean);
   const pulse = pulseStatus(state);
   const phone = usePhoneLayout();
+  const { theme } = useHearthTheme();
   const navIds = useId();
   // Desktop sections sit in the header; phones keep their bottom tab bar, with Settings in it.
   const sections: { to: string; icon: IconName; label: string }[] = phone ? [
@@ -197,12 +199,12 @@ export function Hearth() {
 
   return (
     <PortraitSlots value={workshopPortraits(bots)}>
-      <div className={`hb${mobileDetail ? " hb-focused" : ""}${chat ? " hb-chat-workspace" : ""}`}>
+      <div className={`hb${mobileDetail ? " hb-focused" : ""}${chat ? " hb-chat-workspace" : ""}`} data-theme={theme}>
         <a className="hb-skip" href="#hearth-main">Skip to content</a>
         {phone ? <WorkspaceHeader groups={groups} team={team} user={user} demo={!!state?.demo} onGroupChange={setGroup}/> : (
           <header className="hb-header">
             <div className="hb-brand">
-              <Link to="/" aria-label="Hob home" className="hb-wordmark"><img src="/hob/wordmark-hob.webp" alt="Hob" /></Link>
+              <HomeWordmark />
               <WorkspaceIdentity groups={groups} team={team} onGroupChange={setGroup}/>
             </div>
             {sectionNav}

@@ -9,6 +9,9 @@ import { botName } from "./presentation";
 import { date, hearthApi, type JobInput, type Prefs, type Routine } from "./model";
 import { Icon } from "./Icon";
 import { GitHubPanel } from "./GitHubPanel";
+import { themePreferences, useHearthTheme, type ThemePreference } from "./hearthTheme";
+
+const themeLabels: Record<ThemePreference, string> = { system: "System", light: "Light", dark: "Dark" };
 
 export function GiveJob() {
   const { state, bots, team, mutate, setMessage } = useDesk();
@@ -782,6 +785,7 @@ const defaultQuietHours = { quietStart: "22:00", quietEnd: "07:00" };
 
 export function Settings() {
   const { state, user, bots, team, mutate, setMessage, debug, setDebug, showDailyBrief, setShowDailyBrief } = useDesk();
+  const theme = useHearthTheme();
   const [prefs, setPrefs] = useState<Prefs>(state.prefs);
   const change = (key: keyof Prefs, value: string | boolean) => setPrefs((p) => ({ ...p, [key]: value }));
   const submitting = useRef(false);
@@ -858,6 +862,18 @@ export function Settings() {
         <input type="checkbox" checked={debug} onChange={(e) => setDebug(e.target.checked)} aria-describedby="activity-description" />
         <span>Show tool activity in chat<small id="activity-description">See the steps your helpers take as they work.</small></span>
       </label>
+      <fieldset className="hb-appearance" aria-describedby="appearance-description">
+        <legend>Appearance</legend>
+        <small id="appearance-description">System follows this device. Saved in this browser.</small>
+        <div className="hb-segmented">
+          {themePreferences.map((option) => (
+            <label key={option}>
+              <input type="radio" name="hob-theme" value={option} checked={theme.preference === option} onChange={() => theme.setPreference(option)} />
+              {themeLabels[option]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <div className="hb-settings-spread">
         <div>
           <form className="hb-settings-form" action={save} onSubmit={beginSave}>
