@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -32,7 +35,7 @@
     "@types/react-dom": "^19.0.1",
     "@vitejs/plugin-react": "^4.3.4",
     "fake-indexeddb": "^6.2.5",
-    "playwright": "1.58.2",
+    "playwright": "1.65.2",
     "typescript": "~5.7.2",
     "vite": "^6.0.3",
     "vite-plugin-pwa": "^2.0.0",
