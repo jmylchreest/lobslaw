@@ -147,6 +147,37 @@ UTC applies. Old bot-owned routines without a saved human owner must be recreate
 from an authenticated conversation. Recurring instructions use the agent's
 existing tools and access; they do not grant new integrations or credentials.
 
+### Hearth schedules and progress
+
+With the Hearth enabled (see the [Hearth guide](../../web/HEARTH.md#enable-on-a-node)),
+people create schedules under **Schedules**, **New schedule**. The cadences are:
+
+- **Once**: one run at a date and time in the future, no more than a year ahead.
+  Once that run is dispatched or skipped, the schedule is complete and never runs
+  again. **Run now** does not use it up. A time that does not exist on that date
+  because the clocks change is refused.
+- **Daily**, **Weekdays** (Monday to Friday) and **Weekly** (Mondays).
+- **Custom**: one or more days of the week.
+
+Each schedule keeps an IANA time zone. The form starts with the browser's zone; a
+schedule or workspace with no zone runs in UTC. Before saving, the form shows the
+next four runs, or the single run of a **Once** schedule. Schedules saved before
+**Once** and **Custom** existed load unchanged.
+
+Hobs can show what they are doing with the `post_hob_progress` tool. It takes
+`step`, one line of up to 120 characters, and an optional `percent`, a whole number
+from 0 to 100. The console shows it on the job card, under the hob in the channel
+list, in **Underway** and on **Team**. Only a named hob acting for its owner can
+call it, for its current task or its private conversation with the owner. Step
+text with control characters, bidi marks or line separators is refused. The tool
+needs no confirmation.
+
+The Hearth node keeps only the latest report for each task or conversation, up to
+32 per owner, in memory. A report is dropped when its job ends, after 30 minutes
+without an update, or when the node restarts; the job card then falls back to step
+counts. A hob with an explicit tools list needs `post_hob_progress` added, as it
+would `post_hob_delivery`.
+
 ### Console access and tasks
 
 If the node is reachable on more than loopback, `require_auth` is mandatory: the process refuses to start without it. A binary built without `make web` still starts; the console is simply missing and the log says so.

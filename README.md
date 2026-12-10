@@ -10,7 +10,7 @@ Give a job to your chief of staff, follow the handoffs to specialists, and read 
 
 **[Try the workshop](#try-the-workshop)** · **[Run Hob on your own node](#run-hob-on-your-own-node)** · **[Read the architecture](docs/dev/ARCHITECTURE.md)**
 
-![Hob’s main chat shows Bracken handing work to Fern and Pip, then replying with a summary and a Markdown attachment. The sidebar keeps all three conversations in reach.](docs/static/img/hob/chat.png)
+![Hob’s main chat shows Bracken handing work to Fern and Pip, then replying with a summary and a Markdown attachment. The channel list keeps all three hobs and their job threads in reach, beside the Today panel.](docs/static/img/hob/chat.png)
 
 *The Hearth, Hob’s workspace, running with the built-in sample team.*
 
@@ -53,7 +53,7 @@ These are the roles in the sample workshop. On your own node, you can add agents
 *Files keeps versions and sharing together. Archiving an Inbox delivery leaves the saved report available.*
 
 <p align="center">
-  <img src="docs/static/img/hob/phone.png" width="320" alt="Hob on a phone showing Fern’s pending request, Bracken and Pip’s status, and the bottom navigation for Chat, Hobs, Inbox, Files, and Settings." />
+  <img src="docs/static/img/hob/phone.png" width="320" alt="Hob on a phone showing a banner for Fern’s pending request, chips for Bracken, Fern, Pip and the open job, and the bottom navigation for Chat, Board, Inbox, Schedules, and More." />
 </p>
 
 ## Run Hob on your own node

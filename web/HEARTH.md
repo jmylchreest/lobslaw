@@ -10,13 +10,28 @@ go run ./cmd/hob-preview -data /path/to/private/sample-data
 
 Open `http://127.0.0.1:4185`. The test workshop runs the same workspace API, encrypted store, scheduler, report downloads, monitor rules and restricted shares as the console. Its chat uses a scripted example; clock questions read the server clock in the workshop’s configured time zone. Other requests need a configured model. The source buttons change a sample status; preview mode cannot connect to an external host or send notifications. Use a trusted interface for the preview listener.
 
-1. Open **Main chat** with Bracken. Choose **Try an example** and send it. A **Live job** card shows Fern’s and Pip’s steps as they run. Open Fern’s step to message her, then return to Bracken for the summary and linked report. Expand **Job details** to read each step’s result. **Catch me up** summarises what needs you, what finished in the last 24 hours, and what’s underway. Open **Inbox** for requests that need a decision and **Files** for saved attachments.
-2. Archive a delivery, go to **All artifacts**, and reopen the report. Ask for a revision, compare versions, approve the version, and grant `reviewer` access. Switch accounts in **Settings** to open the restricted link.
-3. Under **Schedules**, create a 30-second sample schedule or use **Run now**. For a monitor, use **Fill sample connection**, test the read, then optionally enable the fix. Save, simulate a failure, and use **Check now**.
+The header holds the tabs **Chat**, **Board**, **Inbox**, **Schedules**, **Files** and **Team**, the **Jump to job, hob or file** field, and your account menu, which holds Settings. The Inbox tab counts unread deliveries; the Team tab counts requests that need you. In Chat, the left column lists your hobs, each with a status ring, its current step and a count of requests waiting on you, then **Job threads**, one per job, and **All jobs**.
 
-The Inbox tab badge and header pill count requests that need you. The Inbox filters show that same **Needs you** count separately from unread deliveries. Hobs use their configured role description across the rail and roster; idle hobs are **Available**, including after a delivery.
+1. Open **Chat** with Bracken. Choose **Try an example** and send it. A job card shows Fern’s and Pip’s steps as they run, the step the working hob last reported, how far along it is and when it last changed. The same line shows under Bracken in the channel list and in **Underway**. Expand **Job details** to read each step’s result, then read Bracken’s summary and the attached brief.
+2. The **Today** column beside the chat shows what needs you, what is underway, what was delivered in the last 24 hours, today’s calendar and the next schedule runs. **Catch me up** refreshes it. On narrower screens, the **Today** button opens it. Turn off **Show the Today panel** in Settings to hide it.
+3. Fern is waiting to open the sample notebook. Choose **Ask why** to send her a question in her own conversation; asking does not answer the request. Then choose **Approve once** or **Deny**. The same request, in the same words, shows in Today, Inbox, Team, Fern’s conversation and the job’s thread. The workshop’s sample request is answered in one click. A real task shows **Review** instead, which opens a drawer with the exact operation, **Approve once**, any grants on offer, **Deny** and **Cancel task**.
+4. Open the job from **Job threads** to see its request, steps, any request for you and its deliveries. Write in **Message Fern about this job**: Fern gets the job’s request and latest step with your message. A message there cannot approve, deny or change the job.
+5. Open **Board** to see jobs under **Needs you**, **In progress** and **Done today**, filtered by when they started and by hob. Select a card to open its thread in the chat dock. **⌘J** (Ctrl+J) shows or hides the dock, and **Open job** opens the full thread. **New job** opens the schedule form with **Once** chosen.
+6. Press **⌘K** (Ctrl+K), or select the jump field, to go to a page, switch theme, or search jobs, files and schedules. **Ask Bracken** puts what you typed into the main chat’s message box.
+7. In **Inbox**, filter by **All**, **Needs you**, **Unread** or **Archived**. Open Pip’s report to ask Pip about it, share it or approve the version. Under **Files**, reopen the report, ask for a revision, compare versions, approve one and grant `reviewer` access. Switch accounts in **Settings** to open the restricted link.
+8. Under **Schedules**, choose **New schedule**. Describe the job, pick a hob or **Auto**, then **Once** (a date within a year), **Daily**, **Weekdays**, **Weekly** or **Custom** days, and a time. The time zone is your browser’s until you choose **Change**. The Summary says in plain words when the job runs and lists the next runs. Use **Preview first run** to try it, then **Create schedule**. The workshop also offers **Every 30 seconds · test**, and **Run now** runs a saved schedule straight away. For a monitor, use **Fill sample connection**, test the read, then optionally enable the fix. Save, simulate a failure, and use **Check now**.
 
-![Bracken’s catch-up summarises a pending approval, a finished report, and a queued job.](../docs/static/img/hob/catch-up.png)
+**Team** shows each hob’s status and current work: a request waiting on you, its progress, or its last delivery. An Activity timeline lists recent steps, pauses and deliveries. Hobs show their configured role description on Team; idle hobs are **Available**, including after a delivery.
+
+**Appearance** in Settings switches between **System**, **Light** and **Dark**. System follows the device; the choice is saved in this browser.
+
+On a phone, the header has a **Chat** and **Board** switch and a row of hobs and open jobs. A banner names the first request that needs you; **Review** opens it. The bottom bar holds **Chat**, **Board**, **Inbox**, **Schedules** and **More**, which has Team, Files, All jobs, Settings and Search.
+
+![Bracken’s chat with a running job card at 70%, the same progress in the channel list and Underway, and Fern’s request under Needs you.](../docs/static/img/hob/catch-up.png)
+
+![The Board with Fern’s request under Needs you and its job thread open in the chat dock.](../docs/static/img/hob/board.png)
+
+![A new custom schedule on Mondays and Thursdays, with its plain-English summary and next four runs.](../docs/static/img/hob/new-schedule.png)
 
 Run the workshop browser test after building the web assets:
 
@@ -34,9 +49,7 @@ In a live Hob chat, a saved reminder shows **Once**, its due time, and **Cancel*
 
 ![Bracken’s chat with a one-time stretch reminder and a recurring weekday workshop brief.](../docs/static/img/hob/schedule-receipts.png)
 
-**Today’s brief** in the main chat shows today’s agenda and recent workshop Inbox changes as soon as you open Hob. Connect [Google Calendar](../docs/docs/features/google-calendar.md) and select calendars for the agenda view to populate the calendar section. Times use the workshop timezone. Source links open the event or work record, and the brief offers a next step when one is available.
-
-Dismiss the brief with **×**. It stays hidden in this browser for this workshop until you turn on **Show Today’s brief in chat** in Settings.
+The **Calendar** card in the Today panel shows today’s agenda once you connect [Google Calendar](../docs/docs/features/google-calendar.md) and select calendars for the agenda view; until then it offers **Connect calendar**. Times use the workspace time zone, set under **Time zone** in Settings.
 
 An authenticated node with local compute, active teams, and replicated memory can opt in to the Hearth:
 
@@ -53,7 +66,7 @@ hearth_monitor_form_reads = []
 hearth_monitor_form_writes = []
 ```
 
-Hearth jobs use the normal bot inbox drain and task approvals. Job inputs support small text and CSV. Report exports support PDF, CSV (section/text records), and Markdown. Agents can also call `post_hob_delivery` to send a note or one small exact PDF/CSV/text attachment per turn. Workspace records are encrypted and committed to Raft; its snapshots include workspace jobs, reports, deliveries, settings and monitor rules. Maintain one active Hearth gateway. The browser console must run beside local compute; a remote console frontend cannot serve Hearth yet.
+Hearth jobs use the normal bot inbox drain and task approvals. Job inputs support small text and CSV. Report exports support PDF, CSV (section/text records), and Markdown. Agents can also call `post_hob_delivery` to send a note or one small exact PDF/CSV/text attachment per turn. They can call `post_hob_progress` to show the step they are on, and optionally a percent, on the job card, channel list and Team; see [Hearth schedules and progress](../docs/user/CHANNELS.md#hearth-schedules-and-progress) for limits and access. Workspace records are encrypted and committed to Raft; its snapshots include workspace jobs, reports, deliveries, settings and monitor rules. Maintain one active Hearth gateway. The browser console must run beside local compute; a remote console frontend cannot serve Hearth yet.
 
 On startup, an existing experimental `<data_dir>/hearth/workspace.enc` and its key are read for migration. An account is imported only when it has no replicated workspace record. A workspace supports up to 32 MiB of uncompressed state and 1 MiB compressed. Schedule and job history have separate limits; old terminal job rows may be reclaimed without removing reports or deliveries.
 
