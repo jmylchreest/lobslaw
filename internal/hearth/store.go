@@ -210,6 +210,8 @@ type Service struct {
 	revision map[string]uint64
 	legacy   map[string]*workspace
 	loaded   atomic.Bool
+	// progress is owner -> task or turn key -> latest entry, in memory only, guarded by mu.
+	progress map[string]map[string]Progress
 }
 
 func Open(dir string, opts Options) (*Service, error) {

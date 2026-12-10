@@ -87,6 +87,9 @@ func (s *Service) Tick(ctx context.Context) {
 	}
 	s.mu.Lock()
 	s.last = time.Now().UTC()
+	for owner := range s.progress {
+		s.pruneProgress(owner, s.state[owner], s.last)
+	}
 	s.mu.Unlock()
 }
 func (c Cadence) valid() bool {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -90,6 +91,20 @@ func TestContractsFixture(t *testing.T) {
 			t.Fatalf("runs are %v, previewRuns gives %v", p.Runs, runs)
 		}
 	}
+	progress := func(t *testing.T, raw json.RawMessage) {
+		p := strictRoundTrip[Progress](t, raw)
+		if (p.Task == "") == (p.Turn == "") || p.Job != "" && p.Task == "" {
+			t.Fatalf("progress needs a task or a turn, and a job only with a task: %+v", p)
+		}
+		if !validProgressStep(p.Step) {
+			t.Fatalf("step %q would be rejected", p.Step)
+		}
+		if p.Percent != nil {
+			if _, err := ParseProgressPercent(strconv.Itoa(*p.Percent)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	checks := map[string]func(*testing.T, json.RawMessage){
 		"dailyAgenda":           func(*testing.T, json.RawMessage) {}, // checked in internal/google/calendar
 		"scheduleOnce":          schedule,
@@ -97,6 +112,8 @@ func TestContractsFixture(t *testing.T) {
 		"scheduleCustom":        schedule,
 		"schedulePreviewCustom": preview,
 		"schedulePreviewOnce":   preview,
+		"progressJob":           progress,
+		"progressTurn":          progress,
 	}
 	for name, raw := range sections {
 		check, ok := checks[name]

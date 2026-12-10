@@ -83,5 +83,21 @@
     "paused": false,
     "next": "2026-12-24T09:00:00Z",
     "runs": ["2026-12-24T09:00:00Z"]
+  },
+  "progressJob": {
+    "task": "task-01JF0000000000000000000000",
+    "job": "job-123",
+    "bot": "pip",
+    "team": "team-1",
+    "step": "Comparing three pricing pages",
+    "percent": 60,
+    "updated": "2026-12-09T08:00:30Z"
+  },
+  "progressTurn": {
+    "turn": "01JF0000000000000000000001",
+    "bot": "fern",
+    "team": "team-1",
+    "step": "Reading your calendar",
+    "updated": "2026-12-09T08:00:45Z"
   }
 }

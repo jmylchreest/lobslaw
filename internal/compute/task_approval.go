@@ -18,6 +18,20 @@ func TaskIDFrom(ctx context.Context) string {
 	return ""
 }
 
+var errTaskNotOwned = errors.New("the task belongs to another hob or owner")
+
+// CheckTaskBelongsTo checks the leg's claimed task, if any, is owner's and actor's and still live, without exposing its claim token.
+func CheckTaskBelongsTo(ctx context.Context, owner, actor string) error {
+	t, ok := ctx.Value(taskExecutionKey{}).(*taskExecution)
+	if !ok {
+		return nil
+	}
+	if t.scope.Owner != owner || t.scope.Actor != actor {
+		return errTaskNotOwned
+	}
+	return checkTaskExecution(ctx)
+}
+
 type taskExecution struct {
 	scope turn.TaskScope
 	check func(context.Context, *pb.CheckGrantTaskApprovalRequest) (*pb.CheckGrantTaskApprovalResponse, error)
