@@ -47,7 +47,7 @@ func (n *Node) startBotChatTask(ctx context.Context, request turn.Request) (*pb.
 	}
 	var item *pb.BotInboxItem
 	if request.Channel == "bot" && request.ChannelID == request.BotID {
-		item = &pb.BotInboxItem{WorkRestrictions: req.WorkRestrictions, Recipient: req.BotID, Sender: "operator", RequestedBy: profile.Owner, Kind: pb.InboxKind_INBOX_KIND_TASK, Body: req.Message, OriginTurnId: request.TurnID, SharedConversation: new(request.SharedConversation), UntrustedExposure: request.UntrustedExposure, ConnectorProvenance: request.ConnectorProvenance}
+		item = &pb.BotInboxItem{WorkRestrictions: req.WorkRestrictions, Recipient: req.BotID, Sender: operatorInboxSender, RequestedBy: profile.Owner, Kind: pb.InboxKind_INBOX_KIND_TASK, Body: req.Message, OriginTurnId: request.TurnID, SharedConversation: new(request.SharedConversation), UntrustedExposure: request.UntrustedExposure, ConnectorProvenance: request.ConnectorProvenance}
 	}
 	response, err := n.startTask(leg, req, item, profile.IsCoordinator, request.Channel != "" && !request.SharedConversation)
 	if err != nil && response == nil {

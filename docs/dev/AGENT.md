@@ -519,6 +519,8 @@ untrusted, while builtin sources declare their untrusted output explicitly. An
 operator can mark one MCP server's output trusted with `trust_output = true` in
 `[mcp.servers.<name>]`; manifests and runtime additions cannot.
 Neither model text nor tool arguments can set or clear either marker.
+Inbox items start a turn exposed, except operator items, which carry the exposure
+recorded when posted; Hearth jobs with job material or a monitor value are recorded exposed.
 Operator-configured `storage.mounts[].untrusted` also exposes filesystem content
 and names through `turn.IncludeExposure`, attributed to the reading tool.
 Mount checks resolve symlinks and traversal; recursive operations include nested

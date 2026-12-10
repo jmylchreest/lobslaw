@@ -2,6 +2,7 @@ package node
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"slices"
@@ -12,10 +13,76 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/memory/memorytest"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
+
+func TestInboxDrainExposure(t *testing.T) {
+	for _, tc := range []struct {
+		name, sender  string
+		exposed, want bool
+	}{
+		{name: "clean operator", sender: "operator"},
+		{name: "exposed operator", sender: "operator", exposed: true, want: true},
+		{name: "bot", sender: "bot:research", want: true},
+		{name: "schedule", sender: "schedule:daily", want: true},
+		{name: "notification", sender: "notify:monitor", want: true},
+		{name: "peer", sender: "peer:research", want: true},
+		{name: "unknown", want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := compute.NewMockProvider(compute.MockResponse{ToolCalls: []compute.ToolCall{{ID: "send", Name: "send_note", Arguments: `{}`}}}, compute.MockResponse{Content: "Done."})
+			n := scheduledContextNode(t, provider)
+			memorytest.ActivateContracts(t, n.raft, 8)
+			approvals, err := memory.NewTaskApprovalStore(n.raft, n.store)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n.taskApprovals = &taskApprovalServer{n: n, store: approvals}
+			if err := n.toolRegistry.Register(&types.ToolDef{Name: "send_note", Path: compute.BuiltinScheme + "send_note", RiskTier: types.RiskCommunicating}); err != nil {
+				t.Fatal(err)
+			}
+			var called bool
+			if err := n.builtinsRegistry.Register("send_note", func(context.Context, map[string]string) ([]byte, int, error) {
+				called = true
+				return []byte("sent"), 0, nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			if _, err := n.botSvc.Put(ctx, &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true}, 0); err != nil {
+				t.Fatal(err)
+			}
+			item, err := n.inboxSvc.Post(ctx, &pb.BotInboxItem{Recipient: "worker", Sender: tc.sender, RequestedBy: "user:alice", TaskClaims: turn.ClaimsToProto(&types.Claims{UserID: "alice"}), ConnectorProvenance: turn.ProvenanceClean, UntrustedExposure: tc.exposed, Kind: pb.InboxKind_INBOX_KIND_TASK, Body: "Send a note."})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := n.drainOneInboxItem(ctx, "worker"); err != nil {
+				t.Fatal(err)
+			}
+			stored, err := n.inboxSvc.Get(ctx, "worker", item.Id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task, err := n.taskApprovalAPI().GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: stored.TaskId, Owner: "user:alice"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if task.Record.UntrustedExposure != tc.want || called == tc.want {
+				t.Fatalf("turn exposed=%v, tool called=%v; want exposed=%v, called=%v", task.Record.UntrustedExposure, called, tc.want, !tc.want)
+			}
+			if tc.want {
+				if stored.Status != pb.InboxStatus_INBOX_STATUS_WAITING || task.Record.GetOperation().GetAction() != "tool:exposed_turn" {
+					t.Fatalf("expected exposure approval: inbox=%v task=%v", stored, task.Record)
+				}
+			} else if stored.Status != pb.InboxStatus_INBOX_STATUS_DONE {
+				t.Fatalf("clean operator work did not finish: %v", stored)
+			}
+		})
+	}
+}
 
 func TestInboxDrainPromptguardDelivery(t *testing.T) {
 	var delivered string
