@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -119,5 +120,23 @@ func TestCorruptLoginStorePreventsStartup(t *testing.T) {
 	s := NewServer(RESTConfig{Addr: "127.0.0.1:0", LoginSessionFile: path}, nil)
 	if err := s.Start(context.Background()); err == nil {
 		t.Fatal("corrupt store silently discarded")
+	}
+}
+
+func TestSessionCarriesTheEnrolledDisplayName(t *testing.T) {
+	for _, tc := range []struct{ name, want string }{{"Alice", "Alice"}, {"", ""}} {
+		s := startWebREST(t, nil, func(c *RESTConfig) { c.Users[0].DisplayName = tc.name })
+		base := webBaseURL(s)
+		cookie := loginCookie(doJSON(t, http.MethodPost, base+"/v1/session", "", http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice@idp", nil)}}))
+		if cookie == nil {
+			t.Fatal("login failed")
+		}
+		var info map[string]string
+		if err := json.NewDecoder(doJSON(t, http.MethodGet, base+"/v1/session", "", cookieHeader(cookie)).Body).Decode(&info); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := info["display_name"]; got != tc.want || ok != (tc.want != "") {
+			t.Errorf("display_name %q: session = %v", tc.name, info)
+		}
 	}
 }

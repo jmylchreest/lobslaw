@@ -35,7 +35,7 @@ function render(path: string, snapshot = state) {
   harness.index = 0;
   harness.values = [false, [], [], snapshot,
     [{ id: "bracken", display_name: "Bracken", enabled: true, is_coordinator: true, group_id: "ours" }],
-    [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "", "", ""];
+    [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "Jim Hollow", "", "", ""];
   return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><Hearth/></MemoryRouter>);
 }
 
@@ -46,7 +46,8 @@ it("keeps the brand, workshop and account in the header, identical across Home, 
   expect(brands[0]).toContain("Hollow Lane workshop");
   for (const brand of brands) expect(brand).toBe(brands[0]);
   const accounts = pages.map(html => html.match(/<div class="hb-account">.*?<\/header>/s)![0]);
-  expect(accounts[0]).toContain('aria-label="James, account menu"');
+  // The session's display name, not the user id.
+  expect(accounts[0]).toContain('aria-label="Jim Hollow, account menu"');
   for (const account of accounts) expect(account).toBe(accounts[0]);
   // The shortcut glyph stays out of the jump field's name.
   expect(pages[0]).toMatch(/<span>Jump to job, hob or file<\/span><kbd aria-hidden="true">/);
@@ -95,7 +96,7 @@ it("says how many hobs a working lead is coordinating", () => {
   const bots = [{ id: "bracken", display_name: "Bracken", enabled: true, is_coordinator: true, group_id: "ours" },
     { id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }, { id: "pip", display_name: "Pip", enabled: true, group_id: "ours" }];
   harness.values = [false, [], [item("a", "fern", "claimed"), item("b", "pip", "waiting"), item("c", "pip", "claimed"), item("d", "bracken", "claimed"), item("e", "fern", "done")],
-    state, bots, [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "", "", ""];
+    state, bots, [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
   const html = renderToStaticMarkup(<MemoryRouter initialEntries={["/"]}><Hearth/></MemoryRouter>);
   expect(html.match(/<nav class="hb-channel-list".*?<\/nav>/s)![0]).toContain('aria-label="Bracken, coordinating 2 hobs, lead"');
 });

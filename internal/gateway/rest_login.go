@@ -195,8 +195,13 @@ func (s *Server) handleSessionGet(w http.ResponseWriter, r *http.Request) {
 		s.jsonErr(w, http.StatusUnauthorized, err.Error())
 		return
 	}
+	info := map[string]string{"user_id": authn.Claims.UserID}
+	// The name the operator gave this person, for the console to greet them by.
+	if u, ok := s.enrolledUser(r.Context(), authn.Claims.UserID); ok && strings.TrimSpace(u.DisplayName) != "" {
+		info["display_name"] = strings.TrimSpace(u.DisplayName)
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"user_id": authn.Claims.UserID})
+	_ = json.NewEncoder(w).Encode(info)
 }
 
 func (s *Server) handleSessionRevoke(w http.ResponseWriter, r *http.Request) {

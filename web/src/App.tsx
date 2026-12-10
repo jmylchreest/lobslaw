@@ -317,7 +317,8 @@ function Shell() {
 function Signed() {
   const { data } = useLoad(() => api.session());
   const id = data?.user_id ?? "";
-  return <><InstallApp /><PushControls userId={id} />{id && id !== "anon" && <div className="signed">{id.startsWith("user:") ? id.slice("user:".length) : id}</div>}</>;
+  const name = data?.display_name ?? (id.startsWith("user:") ? id.slice("user:".length) : id);
+  return <><InstallApp /><PushControls userId={id} />{id && id !== "anon" && <div className="signed">{name}</div>}</>;
 }
 
 /** The team switcher.

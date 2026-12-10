@@ -83,6 +83,7 @@ export function Hearth() {
   const [roster, setRoster] = useState<Bot[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [user, setUser] = useState("");
+  const [userName, setUserName] = useState("");
   const [group, setGroup] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -126,6 +127,7 @@ export function Hearth() {
       setRoster(bots);
       setGroups(teams);
       setUser(session.user_id);
+      setUserName(session.display_name ?? session.user_id);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -247,7 +249,7 @@ export function Hearth() {
           ? <Link key={to} to={to} className={chat ? "active" : ""} aria-current={chat ? "page" : undefined} {...naming}>{content}</Link>
           : <NavLink key={to} to={to} className={({ isActive }) => isActive ? "active" : ""} {...naming}>{content}</NavLink>;
       })}
-      {phone && <MoreTab needsYou={summary.needsYou} user={user} demo={!!state?.demo} onSearch={() => setCommandOpen(true)} />}
+      {phone && <MoreTab needsYou={summary.needsYou} user={userName} demo={!!state?.demo} onSearch={() => setCommandOpen(true)} />}
     </nav>
   );
 
@@ -271,7 +273,7 @@ export function Hearth() {
             {docking && <button type="button" className="hb-dock-toggle" aria-pressed={dock} aria-keyshortcuts="Meta+J Control+J" onClick={() => setDock(open => !open)}>
               <Icon name="chat" size={14}/><span>Chat</span><kbd aria-hidden="true">{applePlatform() ? "⌘J" : "Ctrl J"}</kbd>
             </button>}
-            <AccountMenu user={user} demo={!!state?.demo} groups={groups} team={team} onGroupChange={setGroup}/>
+            <AccountMenu user={userName} demo={!!state?.demo} groups={groups} team={team} onGroupChange={setGroup}/>
           </header>
         )}
         <div className={`hb-layout${wide ? " wide" : ""}`}>
