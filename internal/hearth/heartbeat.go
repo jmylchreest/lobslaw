@@ -78,8 +78,8 @@ func nextTime(a Schedule, after time.Time) (time.Time, error) {
 	if a.Cadence != "daily" && a.Cadence != "weekdays" && a.Cadence != "weekly" {
 		return time.Time{}, errors.New("choose a schedule cadence")
 	}
-	l, err := time.LoadLocation(a.Timezone)
-	if err != nil || a.Timezone == "Local" || a.Timezone == "" {
+	l, err := workspaceLocation(a.Timezone)
+	if err != nil {
 		return time.Time{}, errors.New("choose an IANA timezone, such as UTC or Europe/London")
 	}
 	at, err := time.Parse("15:04", a.Time)

@@ -427,14 +427,29 @@ describe("Settings controls", () => {
     try {
       const html = renderToStaticMarkup(<Settings />);
       expect(Intl.supportedValuesOf).toHaveBeenCalledWith("timeZone");
-      expect(html).toContain(`<select required="">${options}</select>`);
+      expect(html).toContain(`<select required="" aria-labelledby="timezone-label" aria-describedby="timezone-description">${options}</select>`);
+    } finally { harness.prefs = prefs; }
+  });
+
+  it("starts an unset time zone at the browser's zone, in its own row outside Quiet hours", () => {
+    vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["America/Chicago", "Europe/London"]);
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "America/Chicago" } as Intl.ResolvedDateTimeFormatOptions);
+    const prefs = harness.prefs;
+    harness.prefs = { ...prefs, timezone: "" };
+    try {
+      const html = renderToStaticMarkup(<Settings />);
+      const row = html.match(/<section class="hb-pref-line hb-timezone-line">.*?<\/section>/s)![0];
+      expect(row).toContain('<strong id="timezone-label">Time zone</strong>');
+      expect(row).toContain('<option value="America/Chicago" selected="">America/Chicago</option>');
+      expect(row).not.toContain('<option value=""');
+      expect(html.match(/<div class="hb-form-aside hb-quiet-fields">.*?<\/div>/s)![0]).not.toContain("timezone");
     } finally { harness.prefs = prefs; }
   });
 
   it("keeps a chosen zone in the browser's order, so arrow keys move through the list", () => {
     vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["Africa/Abidjan", "Africa/Accra", "Europe/London"]);
     harness.values[0] = { ...harness.prefs, timezone: "Africa/Accra" };
-    expect(renderToStaticMarkup(<Settings />)).toContain('<select required=""><option value="UTC">UTC</option><option value="Africa/Abidjan">Africa/Abidjan</option><option value="Africa/Accra" selected="">Africa/Accra</option><option value="Europe/London">Europe/London</option></select>');
+    expect(renderToStaticMarkup(<Settings />)).toContain('<select required="" aria-labelledby="timezone-label" aria-describedby="timezone-description"><option value="UTC">UTC</option><option value="Africa/Abidjan">Africa/Abidjan</option><option value="Africa/Accra" selected="">Africa/Accra</option><option value="Europe/London">Europe/London</option></select>');
   });
 
   it("falls back to a timezone field where the browser can't list timezones", () => {
@@ -442,7 +457,7 @@ describe("Settings controls", () => {
     try {
       harness.values[0] = { ...harness.prefs, timezone: "Europe/London" };
       const html = renderToStaticMarkup(<Settings />);
-      expect(html).toContain('<input required="" value="Europe/London"/>');
+      expect(html).toContain('<input required="" aria-labelledby="timezone-label" aria-describedby="timezone-description" value="Europe/London"/>');
       expect(html).not.toContain("<select");
     } finally { vi.unstubAllGlobals(); }
   });

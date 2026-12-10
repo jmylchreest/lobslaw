@@ -281,8 +281,8 @@ func sampleAsksClock(message string) bool {
 }
 
 func sampleClockReply(now time.Time, zone string) string {
-	location, err := time.LoadLocation(zone)
-	if zone == "" || zone == "Local" || err != nil {
+	location, err := workspaceLocation(zone)
+	if err != nil {
 		location = time.UTC
 	}
 	return fmt.Sprintf("It’s **%s** (%s).", now.In(location).Format("15:04"), location.String())
@@ -299,7 +299,7 @@ func (s *Service) advanceSampleChat(ctx context.Context, owner string, v sampleT
 	}
 	s.mu.Lock()
 	account := s.state[owner]
-	zone := "UTC"
+	var zone string // no workspace yet reads as UTC, like an unset zone
 	sampleFollowup := false
 	if account != nil {
 		zone = account.Prefs.Timezone

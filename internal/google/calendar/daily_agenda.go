@@ -29,11 +29,17 @@ func agendaDay(now time.Time, location *time.Location) (time.Time, time.Time) {
 	return start, start.AddDate(0, 0, 1)
 }
 
-func (s *Service) DailyAgenda(ctx context.Context, now time.Time, timezone string) (DailyAgenda, error) {
+// agendaLocation reads an empty, invalid or "Local" zone as UTC.
+func agendaLocation(timezone string) *time.Location {
 	location, err := time.LoadLocation(timezone)
 	if err != nil || timezone == "Local" {
-		location = time.UTC
+		return time.UTC
 	}
+	return location
+}
+
+func (s *Service) DailyAgenda(ctx context.Context, now time.Time, timezone string) (DailyAgenda, error) {
+	location := agendaLocation(timezone)
 	start, end := agendaDay(now, location)
 	agenda, err := s.Agenda(ctx, start.Format(time.RFC3339), end.Format(time.RFC3339), "agenda")
 	if err != nil {
