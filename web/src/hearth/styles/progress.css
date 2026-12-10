@@ -1,0 +1,15 @@
+/* Hob progress: a 4px bar only for a known percent, and the hob's own step named and isolated. */
+
+.hb-progress-bar { display: block; height: 4px; overflow: hidden; border-radius: var(--hb-radius-bar); background: var(--hb-soft-rule); }
+.hb-progress-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--hb-moss-ring); transition: width var(--hb-quick) var(--hb-ease); }
+.hb-progress-note { color: var(--hb-muted); }
+.hb-progress-note :is(strong, bdi) { color: var(--hb-body); }
+.hb-progress-note strong { font-weight: 600; }
+.hb-progress-note.stale bdi { color: var(--hb-muted); }
+.hb-progress-age { white-space: nowrap; }
+.hb-work-progress { display: grid; gap: 6px; margin-top: 2px; }
+.hb-work-progress-meta { margin: 0; color: var(--hb-muted); font-size: var(--hb-text-small); line-height: 1.45; overflow-wrap: anywhere; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hb-progress-bar > i { transition: none; }
+}

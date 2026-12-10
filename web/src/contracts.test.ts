@@ -3,7 +3,7 @@ import { fromBinary, fromJsonString, fromJson, toBinary, toJson } from "@bufbuil
 import { ConsoleBotPatchSchema, ConsoleBotSchema, TaskApprovalRecordSchema } from "./gen/lobslaw/v1/lobslaw_pb";
 import fixtureJSON from "./hearth/contracts.fixture.json?raw";
 import * as api from "./api";
-import { previewSchedule, searchWorkspace, type AgendaReason, type Cadence, type DailyAgenda, type DailyEvent, type Routine, type SchedulePreview, type ScheduleRequest, type SearchKind, type SearchResponse, type SearchResult } from "./hearth/model";
+import { previewSchedule, searchWorkspace, type AgendaReason, type Cadence, type DailyAgenda, type DailyEvent, type Progress, type Routine, type SchedulePreview, type ScheduleRequest, type SearchKind, type SearchResponse, type SearchResult, type Snapshot } from "./hearth/model";
 
 describe("generated console contracts", () => {
  it("preserves omitted, false, empty-string and empty-list patches", () => {
@@ -162,3 +162,25 @@ describe("Hearth search contracts", () => {
  });
 });
 
+
+const progressShape: Shape<Progress> = {
+ task: "optional", turn: "optional", job: "optional", bot: "required", team: "required", step: "required", percent: "optional", updated: "required",
+};
+// The snapshot carries the server's clock so "updated Ns ago" never uses the browser's.
+const snapshotProgress: Pick<Shape<Snapshot>, "progress" | "now"> = { progress: "optional", now: "required" };
+
+describe("Hearth progress contracts", () => {
+ it.each([["progressJob", "task"], ["progressTurn", "turn"]] as const)("%s matches Progress keyed by %s", (name, key) => {
+  const progress = fixture[name];
+  expectShape<Progress>(progress, progressShape);
+  expect(progress[key]).toBeTruthy();
+  expect(progress[key === "task" ? "turn" : "task"]).toBeUndefined();
+  if (progress.job !== undefined) expect(progress.task).toBeTruthy();
+  expect(progress.step.length).toBeGreaterThan(0);
+  if (progress.percent !== undefined) expect(Number.isInteger(progress.percent) && progress.percent >= 0 && progress.percent <= 100).toBe(true);
+  instant(progress.updated);
+ });
+ it("requires the server clock on the snapshot", () => {
+  expect(snapshotProgress).toEqual({ progress: "optional", now: "required" });
+ });
+});

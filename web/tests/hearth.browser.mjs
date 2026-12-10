@@ -588,7 +588,26 @@ try {
     await route.fulfill({ response, json: item });
   });
   await button("Try an example").click();
+  // Responses that would show the example finished wait until the progress checks are done, so those checks never race the turn's few seconds.
+  let exampleTurn, releaseFinish;
+  const finishHeld = new Promise(resolve => { releaseFinish = resolve; });
+  const finishing = url => url.pathname === "/v1/activity" || /^\/v1\/chat-turns(\/[^/]+)?$/.test(url.pathname);
+  await page.route(finishing, async route => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json().catch(() => undefined);
+    const turn = body?.turn ?? body;
+    const finished = exampleTurn && (turn?.id === exampleTurn ? turn.state !== "running"
+      : (body?.items ?? []).some(item => item.origin_turn_id === exampleTurn && item.recipient === "pip" && item.status === "done"));
+    if (!finished) return body === undefined ? route.fulfill({ response }) : route.fulfill({ response, json: body });
+    await finishHeld;
+    await route.fallback();
+  });
+  const sending = request => { if (request.method() === "POST" && new URL(request.url()).pathname === "/v1/chat-turns") exampleTurn = request.postDataJSON().id; };
+  page.on("request", sending);
   await button("Send").click();
+  await expect.poll(() => exampleTurn).toBeTruthy();
+  page.off("request", sending);
   // Fern's transcript is temporarily unavailable on the first visit. The
   // retained turn can still finish, and a later transcript read must merge it.
   const fernHistory = /\/v1\/sessions\/bot(?:%3A|:)fern\?chat=1$/i;
@@ -601,7 +620,25 @@ try {
   // The steps sit in the closed Job details, so count them in the page rather than the accessibility tree.
   assert.equal(await job.locator(".hb-live-job-steps > li").count(), 2);
   const workingHeight = (await job.boundingBox()).height;
+  // Bracken reports progress on the example's turn: the card names him and his step, fills the running segment, and his hob row repeats it.
+  const report = job.locator(".hb-live-job-summary .hb-progress-note");
+  await expect(report.locator("strong")).toHaveText("Bracken");
+  await expect(report.locator("bdi")).toHaveText(/^(Fern is checking the workshop notebook|Pip is summarising what the team needs)$/);
+  await expect(report).toContainText(/· updated \d+s ago$/);
+  await expect(job.locator(".hb-live-job-line")).toHaveText(/^Step [12] of 2 · (30|70)% · /);
+  // The percent is a share of the whole job: the filled part of the segments matches it, read in one go so a newer report cannot land between the two.
+  const fill = await job.evaluate(card => {
+    const stated = Number(card.querySelector(".hb-live-job-line").textContent.match(/ · (\d+)% · /)[1]);
+    const segments = [...card.querySelectorAll(".hb-live-job-segments i")].map(el => ({ width: el.getBoundingClientRect().width, share: el.hasAttribute("data-fill") ? parseFloat(getComputedStyle(el).backgroundSize) / 100 : 0 }));
+    return { stated, share: 100 * segments.reduce((sum, s) => sum + s.width * s.share, 0) / segments.reduce((sum, s) => sum + s.width, 0) };
+  });
+  assert.ok(Math.abs(fill.share - fill.stated) <= 2, `the segments fill ${fill.share.toFixed(1)}% of the track for a stated ${fill.stated}%`);
+  await expect(page.getByRole("navigation", { name: "Conversations", exact: true }).getByRole("link", { name: "Bracken, working, lead", exact: true }))
+    .toHaveAccessibleDescription(/^Working · (Fern is checking the workshop notebook|Pip is summarising what the team needs) (30|70)%$/);
+  releaseFinish();
   await job.getByRole("status").getByText("Ready to read", { exact: true }).waitFor();
+  assert.equal(await report.count(), 0, "a finished job still shows its last progress report");
+  await page.unroute(finishing);
   // The card keeps its height when the work finishes, so the thread does not jump.
   assert.ok(Math.abs((await job.boundingBox()).height - workingHeight) <= 1, `the job card changed height from ${workingHeight}px when work finished`);
   assert.ok(await job.evaluate((el, original) => el === original, originalJob), "the job card was replaced when work finished");

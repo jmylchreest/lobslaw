@@ -89,8 +89,15 @@
 .hb-live-job-segments i[data-status=working] { background: repeating-linear-gradient(90deg, var(--hb-moss-ring) 0 6px, transparent 6px 9px); }
 .hb-live-job-segments i:is([data-status=waiting], [data-status=uncertain]) { background: var(--hb-step-wait); }
 .hb-live-job-segments i:is([data-status=failed], [data-status=stopped]) { background: var(--hb-danger); }
+/* A job-level percent fills the segments over the progress track: done steps solid, others in the running stripe, so dark keeps them apart. */
+.hb-live-job-segments i[data-fill] { --hb-fill-paint: repeating-linear-gradient(90deg, var(--hb-moss-ring) 0 6px, transparent 6px 9px); background: var(--hb-fill-paint) 0 0 / var(--hb-fill) 100% no-repeat, var(--hb-soft-rule); }
+.hb-live-job-segments i[data-fill][data-status=done] { --hb-fill-paint: linear-gradient(var(--hb-step-done), var(--hb-step-done)); }
 .hb-live-job-summary { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--hb-muted); font-size: var(--hb-text-small); line-height: 1.4; }
-.hb-live-job-summary > span:last-child { min-width: 0; margin-left: 2px; }
+.hb-live-job-line { min-width: 0; margin-left: 2px; }
+/* The hob's step takes what the line leaves and ellipsises, so the card keeps its height; Job details shows it whole. */
+.hb-live-job-summary .hb-progress-note { display: flex; flex: 1 1 0; gap: .3em; min-width: 4em; white-space: nowrap; }
+.hb-live-job-summary .hb-progress-note bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hb-live-job-report { margin: 6px 0 0; font-size: var(--hb-text-small); line-height: 1.5; }
 .hb-live-job-steps { list-style: none; margin: 0; padding: 4px 0 0; border-top: 1px solid var(--hb-soft-rule); }
 .hb-live-job-steps li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 36px; padding: 4px 6px; border-radius: var(--hb-radius-sm); font-size: var(--hb-text-small); scroll-margin-block: 12px; }
 .hb-live-job-steps a { color: var(--hb-ink); }
@@ -184,6 +191,7 @@
 .hb-today-running a { display: flex; align-items: center; gap: 10px; color: var(--hb-ink); font-weight: 600; }
 .hb-today-running a:hover .grow { text-decoration: underline; text-underline-offset: 3px; }
 .hb-today-running .grow { min-width: 0; }
+.hb-today-running li { display: grid; gap: 6px; }
 .hb-today-steps { flex: none; color: var(--hb-leaf); font: 500 var(--hb-text-small)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
 .hb-today-delivered { gap: 4px; }
 .hb-today-delivered a { display: flex; align-items: center; gap: 10px; min-height: 28px; color: var(--hb-body); font-weight: 400; }
@@ -225,7 +233,8 @@
   .hb-room .msg > .hb-portrait { width: 28px; height: 28px; }
   .hb-you { width: 28px; height: 28px; font-size: var(--hb-text-small); }
   .hb-live-job { padding: 10px; }
-  .hb-live-job-summary > span:not(:last-child) { display: none; }
+  .hb-live-job-hob { display: none; }
+  .hb-live-job-line { margin-left: 0; }
   /* The chip leaves the phone card but its status is still announced. */
   .hb-live-job-status { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .hb-room .hb-files a { width: 100%; gap: 8px; }

@@ -1,5 +1,6 @@
 const toolNames = new Map<string, string>([
   ["post_hob_delivery", "Send to your Inbox"],
+  ["post_hob_progress", "Report progress"],
   ["fetch_url", "Read a web page"],
   ["web_search", "Search the web"],
   ["watch_create", "Set up a watch"],

@@ -21,6 +21,7 @@ import { TeachOnce } from "./TeachOnce";
 import { botName, deliveryKind, deliveryTag, deliveryUpdate, fileKilobytes, groupDeliveries, hobRole, hobStatus, inboxSummary, isActiveJob, isSampleRequest, listTime, approveVersion, needsYouLabel, plainText, requestCopy, type InboxSummary } from "./presentation";
 import { ApprovalDrawerProvider, PendingRequestCard, RequestActions, TASK_DECIDED } from "./ApprovalDrawer";
 import { Team } from "./Team";
+import { progressForHob, progressView, serverNow } from "./progress";
 import { usePhoneLayout, WorkspaceHeader } from "./WorkspaceHeader";
 import { AccountMenu, HomeWordmark, personName, WorkspaceIdentity } from "./WorkspaceIdentity";
 import { useHearthTheme } from "./hearthTheme";
@@ -33,6 +34,7 @@ import "./styles/inbox.css";
 import "./styles/team.css";
 import "./styles/schedule.css";
 import "./styles/command-bar.css";
+import "./styles/progress.css";
 
 interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void }
 const Context = createContext<Desk | null>(null);
@@ -253,11 +255,19 @@ export function Hearth() {
                     ? new Set(work.filter(i => i.sender === `bot:${b.id}` && i.recipient !== b.id && !closedWork.has(i.status)).map(i => i.recipient)).size : 0;
                   const line = helping ? `coordinating ${helping} ${helping === 1 ? "hob" : "hobs"}` : status.toLowerCase();
                   const trailing = requests > 0 ? `, ${requests} ${requests === 1 ? "request" : "requests"}` : isCoordinator ? ", lead" : "";
+                  // A working hob's fresh report sits under its name; the link's name stays the hob and its state.
+                  const report = status === "Working" ? progressForHob(state?.progress, b.id) : undefined;
+                  const view = report && progressView(report, serverNow(state));
+                  const progress = view && !view.stale ? view : undefined;
+                  const reported = progress && `${navIds}-${b.id}-progress`;
                   return (
                     <Link to={isCoordinator ? "/" : `/bots/${encodeURIComponent(b.id)}`} className={[active && "active", tone].filter(Boolean).join(" ")} key={b.id} aria-current={active ? "page" : undefined}
-                      aria-label={`${b.display_name || b.id}, ${line}${trailing}`}>
+                      aria-label={`${b.display_name || b.id}, ${line}${trailing}`} aria-describedby={reported}>
                       <span className={`hb-ring ${tone}`} aria-hidden="true"><Portrait bot={b.id} size={28} /></span>
-                      <span className="hb-channel-name">{b.display_name || b.id}</span>
+                      {progress ? <span className="hb-channel-text">
+                        <span className="hb-channel-name">{b.display_name || b.id}</span>
+                        <span className="hb-channel-status" id={reported}><span className="sr-only">Working · </span><bdi>{progress.step}</bdi>{progress.percent !== undefined && <> <span className="hb-channel-percent">{progress.percent}%</span></>}</span>
+                      </span> : <span className="hb-channel-name">{b.display_name || b.id}</span>}
                       {requests > 0 ? <span className="hb-count">{requests}</span> : isCoordinator && <span className="hb-channel-role">lead</span>}
                     </Link>
                   );
@@ -389,7 +399,7 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
   const decisions=!column&&inbox.needsYou>0?<Link className="hb-decision-pill" to="/inbox?filter=needs">{inbox.needsYou} {inbox.needsYou===1?"decision":"decisions"} waiting</Link>:undefined;
   const closeSheet=()=>{setSheet(false);todayButton.current?.focus()};
   return <div className={`hb-conversation${column?" with-today":""}`}><BotRoom key={JSON.stringify([user,team?.id,bot.id])} conversationId={bot.id} onChanged={()=>void onChanged()} presentation={{main,role:hobRole(bot),demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report,
-    taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports},pending:pending.length?pending:undefined,
+    taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports,progress:state.progress,now:serverNow(state)},pending:pending.length?pending:undefined,
     suggestions:main&&state.chatExample?[{label:"Try an example",text:state.chatExample}]:undefined,you:personName(user),
     headerActions:<>{decisions}{main&&(column?<CatchUpButton onClick={catchUp}/>
       :<button ref={todayButton} type="button" className="hb-btn hb-head-btn" aria-haspopup="dialog" aria-expanded={sheet} onClick={()=>setSheet(true)}>Today</button>)}</>,

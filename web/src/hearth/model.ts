@@ -15,6 +15,7 @@ type ScheduleTiming =
   | { cadence:"custom"; days:number[]; date?:never }
   | { cadence:Exclude<Cadence,"once"|"custom">; date?:never; days?:never };
 export type ScheduleRequest = JobInput & { time:string; timezone:string } & ScheduleTiming;
+export interface Progress { task?:string; turn?:string; job?:string; bot:string; team:string; step:string; percent?:number; updated:string }
 // Hobs are not searched server-side; the command bar matches them from the bot list.
 export type SearchKind = "artifact" | "delivery" | "job" | "schedule";
 export interface SearchResult { type:SearchKind; id:string; title:string; snippet:string; link:string; bot:string; date:string }
@@ -25,7 +26,7 @@ export type AgendaReason = "not_configured" | "no_calendars" | "partial";
 export interface DailyEvent { title:string; start:string; allDay:boolean; calendar:string; link?:string }
 export interface DailyAgenda { events:DailyEvent[]; complete:boolean; warning?:string; reason?:AgendaReason; timezone:string }
 export interface Prefs { sound:boolean; quietStart:string; quietEnd:string; timezone:string; checksPaused:boolean }
-export interface Snapshot { jobs:Job[]|null; artifacts:Artifact[]|null; deliveries:Delivery[]|null; schedules:Routine[]|null; monitors:Monitor[]|null; notes:Record<string,string>|null; prefs:Prefs; last:string; demo:boolean; chatExample?:string; hosts?:string[]; canSaveSkill?:boolean }
+export interface Snapshot { jobs:Job[]|null; artifacts:Artifact[]|null; deliveries:Delivery[]|null; schedules:Routine[]|null; monitors:Monitor[]|null; notes:Record<string,string>|null; prefs:Prefs; last:string; demo:boolean; chatExample?:string; hosts?:string[]; canSaveSkill?:boolean; progress?:Progress[]; now:string }
 
 export const hearthApi = {
   get: <T>(path = "", signal?: AbortSignal) => request<T>(`/v1/hearth${path ? `/${path}` : ""}`, { signal }),

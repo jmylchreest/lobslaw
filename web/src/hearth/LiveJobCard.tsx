@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, type InboxItem, type TaskApproval } from "../api";
 import { Markdown } from "../components/Markdown";
@@ -6,6 +6,9 @@ import { useAsyncAction, useLoad } from "../components/ui";
 import { Icon } from "./Icon";
 import { useApprovalDrawer } from "./ApprovalDrawer";
 import { requestCopy } from "./presentation";
+import type { Progress } from "./model";
+import { ProgressNote } from "./HobProgress";
+import { progressForWork, progressView, segmentFills } from "./progress";
 import { formatElapsed, jobElapsed, jobProgress, jobStepResult, jobStepTitle, liveJobLabels, liveJobStatus, liveStepLabels, statusFromTask, truncatedJobResult, type LiveJob, type LiveJobReport, type LiveJobStep } from "./liveJobs";
 
 export function LiveJobCard({
@@ -15,6 +18,8 @@ export function LiveJobCard({
   names,
   portrait,
   demo,
+  progress: entries,
+  now,
   onChanged,
 }: {
   job: LiveJob;
@@ -23,6 +28,9 @@ export function LiveJobCard({
   names: Map<string, string>;
   portrait?: (id: string, size: number, state?: "working" | "waiting") => ReactNode;
   demo?: boolean;
+  /** The workshop's hob progress reports, newest first, and the server's clock. */
+  progress?: readonly Progress[] | null;
+  now?: number;
   onChanged: () => void;
 }) {
   const { pending, run } = useAsyncAction();
@@ -77,6 +85,11 @@ export function LiveJobCard({
   const elapsed = jobElapsed(steps, Date.now());
   const waiting = steps.find(step => step.status === "waiting" || step.status === "uncertain");
   const hobs = [...new Set(steps.map(step => step.item.recipient))];
+  // A hob reports on its task, or the lead on the turn that started the job; a finished job has nothing left to report.
+  const entry = progress.over ? undefined : progressForWork(entries, { turn: job.id, tasks: steps.flatMap(step => step.item.task_id ? [step.item.task_id] : []) });
+  const report = entry && progressView(entry, now ?? Date.now());
+  const reporter = entry && (names.get(entry.bot) || entry.bot);
+  const fills = segmentFills(steps.length, report?.percent);
   const reviews = steps.filter(step => step.item.task_id && (step.status === "waiting" || step.status === "uncertain"));
   return (
     <article className="hb-live-job" aria-label="Live job" data-job-id={job.id}>
@@ -85,10 +98,15 @@ export function LiveJobCard({
         <span className={`hb-live-job-status ${status}`} role="status">{label}</span>
       </header>
       {/* One segment per step; the line below says the same in words. */}
-      <div className="hb-live-job-segments" aria-hidden="true">{steps.map(step => <i key={step.item.id} data-status={step.status} />)}</div>
+      <div className="hb-live-job-segments" aria-hidden="true">{steps.map((step, index) => {
+        // A known percent is a share of the whole job, filled across the segments, so the card keeps its height.
+        const fill = fills[index];
+        return <i key={step.item.id} data-status={step.status} data-fill={fill ? "" : undefined} style={fill ? { "--hb-fill": `${Math.round(fill * 1000) / 10}%` } as CSSProperties : undefined} />;
+      })}</div>
       <p className="hb-live-job-summary">
-        {hobs.map(hob => <span key={hob}>{portrait?.(hob, 16)}</span>)}
-        <span>{progress.label}{waiting && ` · ${name(waiting)} is waiting on you`}{elapsed !== undefined && ` · ${formatElapsed(elapsed)}`}</span>
+        {hobs.map(hob => <span key={hob} className="hb-live-job-hob">{portrait?.(hob, 16)}</span>)}
+        <span className="hb-live-job-line">{progress.label}{report?.percent !== undefined && ` · ${report.percent}%`}{waiting && ` · ${name(waiting)} is waiting on you`}{elapsed !== undefined && ` · ${formatElapsed(elapsed)}`}</span>
+        {report && reporter && <ProgressNote view={report} name={reporter} />}
       </p>
       {!!reviews.length && <div className="hb-live-job-links">
         {reviews.map((step) => {
@@ -103,6 +121,7 @@ export function LiveJobCard({
       <details className="hb-live-job-details" onToggle={(e) => setExpanded(e.currentTarget.open)}>
         <summary>Job details</summary>
         <p className="hb-live-job-request">{title}</p>
+        {report && reporter && <p className="hb-live-job-report"><ProgressNote view={report} name={reporter} /></p>}
         <ol className="hb-live-job-steps">
           {steps.map((step) => (
             <li key={step.item.id} data-work-id={step.item.id} data-status={step.status}>

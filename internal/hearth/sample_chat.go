@@ -118,7 +118,19 @@ func (s *Service) startSampleTurn(w http.ResponseWriter, r *http.Request, owner 
 		a.Chat[in.ID] = &v
 		return nil
 	})
+	if err == nil && v.State == "running" && sampleDelegates(v) {
+		s.reportSampleProgress(owner, v, now)
+	}
 	result(w, v, err)
+}
+
+// reportSampleProgress plays the lead's reports on the workshop example, keyed by its turn as a real chat turn's are.
+func (s *Service) reportSampleProgress(owner string, v sampleTurn, now time.Time) {
+	step, percent := "Fern is checking the workshop notebook", 30
+	if now.Sub(v.Created) >= sampleFernFinishes {
+		step, percent = "Pip is summarising what the team needs", 70
+	}
+	s.recordProgress(owner, Progress{Turn: v.ID, Bot: v.Bot, Team: "hollow", Step: step, Percent: &percent, Updated: now})
 }
 
 func (s *Service) stopSampleTurn(w http.ResponseWriter, owner, id string) {
@@ -223,7 +235,7 @@ func sampleHandoffs(turns []*sampleTurn) []sampleWork {
 		}
 		for index, a := range steps {
 			i := sampleWork{ID: v.ID + "-" + a.bot, Sender: "bot:bracken", Recipient: a.bot, Subject: a.title, Body: v.Message, Status: "claimed", Kind: "task", OriginTurn: v.ID, Created: v.Created.Add(time.Duration(index+1) * time.Millisecond)}
-			fernDone := v.Created.Add(2 * time.Second)
+			fernDone := v.Created.Add(sampleFernFinishes)
 			switch v.State {
 			case "completed":
 				i.Status = "done"
@@ -243,6 +255,9 @@ func sampleHandoffs(turns []*sampleTurn) []sampleWork {
 	}
 	return out
 }
+
+// sampleFernFinishes is when Fern's step of the workshop example completes.
+const sampleFernFinishes = 2 * time.Second
 
 // Only the opt-in workshop example plays a simulated handoff. In particular,
 // mentioning a team member in an unrelated request cannot create fake work.
@@ -295,6 +310,9 @@ func completeSampleTurn(v *sampleTurn, text string, now time.Time) {
 
 func (s *Service) advanceSampleChat(ctx context.Context, owner string, v sampleTurn, now time.Time) {
 	if now.Sub(v.Created) < 5*time.Second {
+		if sampleDelegates(v) {
+			s.reportSampleProgress(owner, v, now)
+		}
 		return
 	}
 	s.mu.Lock()

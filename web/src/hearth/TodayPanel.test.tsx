@@ -24,7 +24,7 @@ const job = (id: string, fields: Partial<Job> = {}): Job => ({ id, title: id, ou
 const delivery = (id: string, fields: Partial<Delivery> = {}): Delivery => ({ id, title: id, kind: "result", text: "", bot: "fern", team: "ours", date: "2026-12-09T08:05:00Z", read: false, archived: false, ...fields });
 const routine = (id: string, next: string, fields: Partial<Routine> = {}): Routine => ({ id, title: id, outcome: "", bot: "fern", team: "ours", context: "", formats: [], cadence: "daily", time: "06:30", timezone: "UTC", paused: false, next, ...fields });
 const work = (id: string, fields: Partial<InboxItem> = {}): InboxItem => ({ id, recipient: "fern", sender: "bot:bracken", kind: "task", status: "claimed", subject: id, priority: 0, attempts: 0, origin_turn_id: "turn-1", created_at: "2026-12-09T11:00:00Z", ...fields });
-const snapshot = (fields: Partial<Snapshot> = {}): Snapshot => ({ jobs: [], artifacts: [], deliveries: [], schedules: [], monitors: [], notes: {}, prefs: { timezone: "UTC", sound: false, quietStart: "", quietEnd: "", checksPaused: false }, last: "", demo: false, ...fields });
+const snapshot = (fields: Partial<Snapshot> = {}): Snapshot => ({ jobs: [], artifacts: [], deliveries: [], schedules: [], monitors: [], notes: {}, prefs: { timezone: "UTC", sound: false, quietStart: "", quietEnd: "", checksPaused: false }, last: "", demo: false, now: new Date(now).toISOString(), ...fields });
 
 function panel(state = snapshot(), { approvals = [] as TaskApproval[], prompts = [] as { id: string; bot: string; reason: string }[], activity = [] as InboxItem[], refresh, drawer = false }: { approvals?: TaskApproval[]; prompts?: { id: string; bot: string; reason: string }[]; activity?: InboxItem[]; refresh?: () => void; drawer?: boolean } = {}) {
   const today = <TodayPanel state={state} bots={bots} team="ours" approvals={approvals} activity={activity} prompts={prompts} lead="bracken" refresh={0} onRefresh={refresh} headingId="today" />;
@@ -141,6 +141,24 @@ it("shows each running job with its portrait and, for handed-out work, its curre
   expect(html).toMatch(/<a aria-label="Write it up, step 2 of 2" href="\/"[^>]*><img[^>]*><span class="grow">Write it up<\/span><span class="hb-today-steps">Step 2 of 2<\/span><\/a>/);
   // A percent and its bar wait until a hob reports one.
   expect(html).not.toContain("progressbar");
+});
+
+it("adds a fresh reported percent and its bar to running work, by job or by the turn that handed it out", () => {
+  const updated = (seconds: number) => new Date(now - seconds * 1000).toISOString();
+  const progress = [
+    { turn: "turn-1", bot: "bracken", team: "ours", step: "Pip is writing it up", percent: 70, updated: updated(5) },
+    { task: "task-9", job: "report", bot: "fern", team: "ours", step: "Reading the queue", percent: 40, updated: updated(6 * 60) },
+  ];
+  const state = snapshot({ jobs: [job("report", { title: "Support report", state: "working" })], progress });
+  const activity = [work("check", { subject: "Check the notebook", status: "done" }), work("write", { subject: "Write it up" })];
+  expect(underway(state, "ours", "bracken", ["bracken", "fern"], activity, [])).toEqual([
+    { id: "report", bot: "fern", title: "Support report", to: "/jobs/report" },
+    { id: "turn-1", bot: "fern", title: "Write it up", to: "/", step: "Step 2 of 2", percent: 70 },
+  ]);
+  const html = section(panel(state, { activity }), "today-underway");
+  expect(html).toMatch(/<a aria-label="Write it up, step 2 of 2, 70%" href="\/"[^>]*><img[^>]*><span class="grow">Write it up<\/span><span class="hb-today-steps">70%<\/span><\/a><span class="hb-progress-bar" role="progressbar" aria-label="Write it up progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70">/);
+  // The support report's progress is stale, so it keeps no percent or bar.
+  expect(html.match(/role="progressbar"/g)).toHaveLength(1);
 });
 
 it("lists the last day's deliveries newest first, marking unread ones", () => {

@@ -12,7 +12,7 @@ const task = (id: string, state: TaskApproval["state"], fields: Partial<TaskAppr
 const result = (id: string, fields: Partial<Delivery> = {}): Delivery => ({ id, title: id, bot: "pip", team: "hollow", date: recent, kind: "result", text: "", archived: false, read: false, ...fields });
 const report = (id: string, fields: Partial<Artifact> = {}): Artifact => ({ id, title: id, bot: "pip", team: "hollow", versions: [{ number: 1, text: "", date: recent, job: "", files: [] }], ...fields });
 const activity = (id: string, fields: Partial<InboxItem> = {}): InboxItem => ({ id, recipient: "pip", sender: "bot:bracken", kind: "task", status: "claimed", subject: id, priority: 0, attempts: 1, created_at: old, ...fields });
-const snapshot = (fields: Partial<Snapshot> = {}): Snapshot => ({ jobs: [], artifacts: [], deliveries: [], schedules: [], monitors: [], notes: {}, prefs: { timezone: "UTC", sound: false, quietStart: "", quietEnd: "", checksPaused: false }, last: recent, demo: false, ...fields });
+const snapshot = (fields: Partial<Snapshot> = {}): Snapshot => ({ jobs: [], artifacts: [], deliveries: [], schedules: [], monitors: [], notes: {}, prefs: { timezone: "UTC", sound: false, quietStart: "", quietEnd: "", checksPaused: false }, last: recent, demo: false, now: recent, ...fields });
 const data = (fields: Partial<BriefingData> = {}): BriefingData => ({ workspace: snapshot(), approvals: [], activity: [], issues: {}, checkedAt, ...fields });
 
 afterEach(() => vi.unstubAllGlobals());
