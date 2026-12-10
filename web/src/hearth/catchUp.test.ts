@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InboxItem, TaskApproval } from "../api";
-import { loadCatchUp, summarizeCatchUp, type BriefingData } from "./catchUp";
+import { loadCatchUp, mergeBriefing, summarizeCatchUp, type BriefingData } from "./catchUp";
 import type { Artifact, Delivery, Job, Snapshot } from "./model";
 
 const checkedAt = Date.parse("2026-12-03T12:00:00Z");
@@ -86,4 +86,19 @@ describe("loading the briefing", () => {
     expect(fetched.issues).toEqual({ approvals: "partial" });
     expect(fetched.approvals.map(row => row.id)).toEqual(["first"]);
   });
+});
+
+it("keeps each record's newest revision when a full catch-up meets the polled workshop", () => {
+  const live = data({ approvals: [task("shared", "TASK_APPROVAL_STATE_COMPLETED", { revision: "3" })], activity: [activity("work", { revision: 2, status: "done" })] });
+  const fetched = data({
+    approvals: [task("shared", "TASK_APPROVAL_STATE_WAITING", { revision: "2" }), task("older-page", "TASK_APPROVAL_STATE_WAITING")],
+    activity: [activity("work", { revision: 1 }), activity("work", { recipient: "fern", revision: 1 })],
+    issues: { activity: "partial" },
+  });
+  const merged = mergeBriefing(live, fetched);
+  expect(merged.approvals.map(row => [row.id, row.state])).toEqual([["shared", "TASK_APPROVAL_STATE_COMPLETED"], ["older-page", "TASK_APPROVAL_STATE_WAITING"]]);
+  expect(merged.activity.map(item => [item.recipient, item.status])).toEqual([["pip", "done"], ["fern", "claimed"]]);
+  expect(merged.issues).toEqual({ activity: "partial" });
+  expect(merged.workspace).toBe(live.workspace);
+  expect(mergeBriefing(live)).toBe(live);
 });

@@ -84,9 +84,16 @@ async function assertShellControls(page, phone, needsYou) {
   await page.locator(".hb-top").waitFor({ state: phone ? "visible" : "detached" });
   const header = page.locator(phone ? ".hb-top" : ".hb-header");
   await onScreen(header.getByText("Hollow Lane workshop", { exact: true }), "the workshop name");
-  const decisions = page.locator(".hb-room .room-actions").getByRole("link", { name: `${needsYou} ${needsYou === 1 ? "decision" : "decisions"} waiting`, exact: true });
-  await onScreen(decisions, "the decision pill");
-  assert.equal(await decisions.getAttribute("href"), "/inbox?filter=needs");
+  // From 1280px the Today panel sits beside the chat and carries the decisions, so the header pill steps aside.
+  if (viewport.width >= 1280) {
+    const today = page.getByRole("complementary", { name: "Today", exact: true });
+    await onScreen(today.getByRole("heading", { name: "Needs you", exact: true }), "the Today panel's Needs you");
+    assert.equal(await page.locator(".hb-room .room-actions .hb-decision-pill").count(), 0, "the decision pill repeats the Today panel");
+  } else {
+    const decisions = page.locator(".hb-room .room-actions").getByRole("link", { name: `${needsYou} ${needsYou === 1 ? "decision" : "decisions"} waiting`, exact: true });
+    await onScreen(decisions, "the decision pill");
+    assert.equal(await decisions.getAttribute("href"), "/inbox?filter=needs");
+  }
   const sections = page.getByRole("navigation", { name: "Sections", exact: true });
   for (const name of phone ? ["Chat", "Hobs", "Inbox", "Files", "Settings"] : ["Chat", "Inbox", "Schedules", "Files", "Hobs"]) {
     await onScreen(sections.getByRole("link", { name, exact: true }), `the ${name} section`);
@@ -331,7 +338,8 @@ try {
   await page.reload();
   await page.getByRole("heading", { name: "Bracken", exact: true }).waitFor();
   const homeHeader = await page.locator(".hb-brand").innerText();
-  const homeRole = await page.locator(".hb-room .tag.brand").textContent();
+  // The header's line under the name opens with the lead hob's role.
+  const homeRole = await page.locator(".hb-room .room-head .meta").textContent();
   // The channel list speaks each hob's status; only the one waiting on you gets the attention ring and a request count.
   const channels = page.getByRole("navigation", { name: "Conversations", exact: true });
   const railRows = await channels.getByRole("link").evaluateAll(rows => rows.map(row => ({
@@ -358,7 +366,7 @@ try {
     row.querySelector(".hb-hob-person strong").textContent,
     { role: row.querySelector(".hb-hob-person small").textContent, status: row.querySelector(".hb-hob-main .hb-badge").textContent },
   ])));
-  assert.equal(rosterRows.Bracken.role, homeRole);
+  assert.ok(homeRole.startsWith(rosterRows.Bracken.role), `chat says "${homeRole}", the roster "${rosterRows.Bracken.role}"`);
   assert.deepEqual(Object.keys(rosterRows).sort(), railRows.map(row => row.name).sort());
   for (const { name, status } of railRows) assert.equal(rosterRows[name].status.toLowerCase(), status, `channel list and roster disagree on ${name}`);
   for (const name of ["Bracken", "Pip"]) {
@@ -366,17 +374,34 @@ try {
   }
   await page.goto(origin);
   assert.ok(await button("Send").isDisabled());
-  await assertHobAccessibility(page);
-  await page.getByText("Today’s brief", { exact: true }).click();
-  const calendar = page.getByRole("region", { name: "Today’s calendar" });
+  // The composer's shortcut opens the schedule builder rather than writing a command chat would not understand.
+  const newSchedule = button("New schedule");
+  assert.equal(await newSchedule.innerText(), "/schedule");
+  assert.equal(await page.getByRole("button", { name: "New job", exact: true }).count(), 0);
+  await newSchedule.click();
+  await page.getByRole("heading", { name: "Set up recurring work.", exact: true }).waitFor();
+  assert.equal(new URL(page.url()).pathname, "/schedules/new");
+  await page.goBack();
+  await page.getByRole("textbox", { name: "Message" }).waitFor();
+  assert.equal(await page.getByRole("textbox", { name: "Message" }).inputValue(), "");
+  const today = page.getByRole("complementary", { name: "Today", exact: true });
+  const calendar = today.getByRole("region", { name: "Calendar", exact: true });
   assert.equal(await calendar.getByRole("link", { name: "Workshop planning" }).getAttribute("href"), "https://calendar.google.com/calendar/event?eid=example");
-  assert.equal(await link("Next step: Review Competitor pricing scan").getAttribute("href"), "/jobs/pricing-scan");
-  await button("Hide brief until restored in Settings").click();
-  await page.getByText("Today’s brief", { exact: true }).waitFor({ state: "detached" });
+  assert.equal(await today.getByRole("link", { name: "Review: Competitor pricing scan", exact: true }).getAttribute("href"), "/jobs/pricing-scan");
+  await today.getByRole("status").getByText(/checked at/).waitFor();
+  await expect(today.locator('[aria-busy="true"]')).toHaveCount(0);
+  await assertHobAccessibility(page);
+  // Catch me up checks the workshop again: hold one source so the check is seen running, then finishing.
+  let releaseCheck;
+  const heldCheck = new Promise(resolve => { releaseCheck = resolve; });
+  const approvalsSource = url => url.pathname === "/v1/task-approvals";
+  await page.route(approvalsSource, async route => { await heldCheck; await route.continue(); });
+  await button("Catch me up").click();
+  await today.getByRole("status").getByText("Checking the workshop…", { exact: true }).waitFor();
+  releaseCheck();
+  await page.unroute(approvalsSource);
+  await today.getByRole("status").getByText(/checked at/).waitFor();
   assert.ok(await button("Catch me up").evaluate(el => document.activeElement === el));
-  await page.reload();
-  await button("Catch me up").waitFor();
-  assert.equal(await button("Hide brief until restored in Settings").count(), 0, "dismissed brief returned after reload");
   // Nothing has been saved yet, so a browser elsewhere is offered its own zone rather than a seeded one.
   const chicago = await browser.newPage({ serviceWorkers: "block", timezoneId: "America/Chicago" });
   chicago.on("pageerror", e => errors.push(e.message));
@@ -433,11 +458,20 @@ try {
   await demoGitHub.getByText("Available in a live workshop", { exact: true }).waitFor();
   assert.equal(await demoGitHub.getByRole("button").count(), 0);
   assert.equal(demoGitHubRequests, 0);
-  const showBrief = page.getByRole("checkbox", { name: "Show Today’s brief in chat" });
-  assert.equal(await showBrief.isChecked(), false);
-  await showBrief.check();
+  // Settings hides the Today panel for this browser; the header's Today button still opens it as a sheet.
+  const showToday = page.getByRole("checkbox", { name: "Show the Today panel" });
+  assert.equal(await showToday.isChecked(), true);
+  await showToday.uncheck();
   await link("Hob home").click();
-  await button("Hide brief until restored in Settings").waitFor();
+  await button("Today").waitFor();
+  assert.equal(await today.count(), 0, "the hidden Today panel still showed");
+  await page.reload();
+  await button("Today").waitFor();
+  assert.equal(await today.count(), 0, "the hidden Today panel returned after reload");
+  await openSettings();
+  await showToday.check();
+  await link("Hob home").click();
+  await today.waitFor();
   const longBrief = "Summarise the support queue. " + "手順".repeat(1600) + " Keep the closing constraint.";
   const workspaceSource = url => url.pathname === "/v1/hearth";
   await page.route(workspaceSource, async route => {
@@ -546,14 +580,20 @@ try {
   await job.getByRole("status").getByText("Working", { exact: true }).waitFor();
   const originalJob = await job.elementHandle();
   const jobID = await job.getAttribute("data-job-id");
-  assert.equal(await job.getByRole("listitem").count(), 2);
+  // The steps sit in the closed Job details, so count them in the page rather than the accessibility tree.
+  assert.equal(await job.locator(".hb-live-job-steps > li").count(), 2);
+  const workingHeight = (await job.boundingBox()).height;
   await job.getByRole("status").getByText("Ready to read", { exact: true }).waitFor();
+  // The card keeps its height when the work finishes, so the thread does not jump.
+  assert.ok(Math.abs((await job.boundingBox()).height - workingHeight) <= 1, `the job card changed height from ${workingHeight}px when work finished`);
   assert.ok(await job.evaluate((el, original) => el === original, originalJob), "the job card was replaced when work finished");
   await page.getByText(/Fern checked the notebook and Pip pulled the findings together/).waitFor();
   await page.waitForFunction(() => {
     const thread = document.querySelector(".thread");
     return thread && thread.scrollHeight - thread.clientHeight - thread.scrollTop < 2;
   }, null, { timeout: 5000 }).catch(async () => assert.fail("the thread did not follow Bracken's reply: " + await page.evaluate(() => { const t = document.querySelector(".thread"); return `top=${t?.scrollTop} max=${t && t.scrollHeight - t.clientHeight} threads=${document.querySelectorAll(".thread").length} url=${location.href}`; })));
+  assert.equal(fullResultReads, 0, "closed job details fetched a full result");
+  await job.getByText("Job details", { exact: true }).click();
   await handoff.click();
   await page.getByRole("heading",{name:"Fern",exact:true}).waitFor();
   const exchange = page.getByRole("link",{name:/Asked by Bracken/});
@@ -564,19 +604,37 @@ try {
   await page.getByText(/In the workshop example, the notes don’t confirm a date yet/).waitFor();
   await link("Hob home").click();
   await page.getByText(/Fern checked the notebook and Pip pulled the findings together/).waitFor();
+  await job.getByText("Job details", { exact: true }).click();
   await job.getByRole("link", { name: "Read report: Workshop brief", exact: true }).waitFor();
   assert.match(await job.getByRole("link", { name: "Read report: Workshop brief", exact: true }).getAttribute("href"), /^\/artifacts\/[^?]+\?version=1$/);
-  assert.equal(fullResultReads, 0, "closed job details fetched a full result");
-  await job.getByText("Job details", { exact: true }).click();
   await job.getByText(/Confirm the date first, then use the latest notes/).waitFor();
   await job.getByText(longResultTail, { exact: true }).waitFor();
-  assert.equal(fullResultReads, 1);
+  assert.equal(fullResultReads, 2, "each opening of Job details reads the full result once");
   // Opening Job details while the thread follows keeps its start on screen.
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   const summary = await job.getByText("Job details", { exact: true }).boundingBox(), thread = await page.locator(".thread").boundingBox();
   assert.ok(summary.y >= thread.y && summary.y + summary.height <= thread.y + thread.height, `Job details scrolled out of view: summary ${summary.y}, thread ${thread.y}-${thread.y + thread.height}`);
   assert.equal(await job.getByText("This is only the activity summary.", { exact: true }).count(), 0);
   await page.getByRole("link",{name:/workshop-brief\.md/}).waitFor();
+  // A link to one of the job's steps opens its closed Job details and shows the step.
+  const stepID = await job.locator(".hb-live-job-steps > li").first().getAttribute("data-work-id");
+  await page.goto(`${origin}/?work=${encodeURIComponent(stepID)}`);
+  await expect.poll(() => job.locator("details.hb-live-job-details").evaluate(details => details.open)).toBe(true);
+  await expect(job.locator(`[data-work-id="${stepID}"]`)).toBeInViewport();
+  // Bracken's messages land after a ?work= link has opened Job details, so the card stops being the day's first entry; it must stay the same, open element.
+  const brackenMessages = url => url.pathname === "/v1/chat-turns" && url.searchParams.get("bot") === "bracken" || /^\/v1\/sessions\/bot(?:%3A|:)bracken$/i.test(url.pathname);
+  let releaseMessages;
+  const messagesHeld = new Promise(resolve => { releaseMessages = resolve; });
+  await page.route(brackenMessages, async route => { await messagesHeld; await route.fallback(); });
+  await page.goto(`${origin}/?work=${encodeURIComponent(stepID)}`);
+  const openedDetails = job.locator("details.hb-live-job-details");
+  await expect.poll(() => openedDetails.evaluate(details => details.open)).toBe(true);
+  await openedDetails.evaluate(details => { details.dataset.opened = "true"; });
+  releaseMessages();
+  await page.locator(".msg.me .txt").filter({ hasText: /Ask Fern to check the workshop notebook/ }).first().waitFor();
+  await expect(job.locator('details.hb-live-job-details[data-opened="true"][open]')).toHaveCount(1);
+  await expect(job.locator(`[data-work-id="${stepID}"]`)).toBeInViewport();
+  await page.unroute(brackenMessages);
   await page.unroute(fernHistory);
   const loadedFernHistory = page.waitForResponse(response=>fernHistory.test(response.url())&&response.ok());
   await handoff.click();
@@ -604,39 +662,38 @@ try {
   await job.getByRole("status").getByText("Ready to read", { exact: true }).waitFor();
   assert.equal(await job.getAttribute("data-job-id"), jobID);
   assert.equal(await job.count(), 1);
-  const ownExample = page.locator(".msg.me .bubble").filter({ hasText: /Ask Fern to check the workshop notebook/ });
+  const ownExample = page.locator(".msg.me .txt").filter({ hasText: /Ask Fern to check the workshop notebook/ });
   assert.equal(await ownExample.count(), 1);
   assert.doesNotMatch(await ownExample.innerText(), /memory:recall|Earlier reminder for the model/);
   await page.unroute(brackenHistory);
 
-  const briefing = page.getByRole("article", { name: "Workshop catch-up", exact: true });
-  const pending = briefing.getByRole("link", { name: "Review request: Competitor pricing scan", exact: true });
-  const pipReport = briefing.getByRole("link", { name: "Read report: What people keep asking us", exact: true });
+  const pending = today.getByRole("link", { name: "Review: Competitor pricing scan", exact: true });
+  const pipReport = today.getByRole("region", { name: "Delivered · 24h", exact: true }).getByRole("link", { name: /^What people keep asking us/ });
   await message.fill("Keep this draft");
   await button("Catch me up").click();
   await pending.waitFor();
   assert.equal(await pipReport.count(), 1);
-  assert.equal(await pipReport.getAttribute("href"), "/artifacts/support-report?version=1");
+  assert.match(await pipReport.getAttribute("href"), /^\/inbox\/[^/]+$/);
   assert.equal(await message.inputValue(), "Keep this draft");
   await pending.click();
   await button("Approve once").click();
   await link("Read delivery →").waitFor();
   await link("Hob home").click();
   await button("Catch me up").click();
-  await briefing.getByText("Nothing waiting for a decision.", { exact: true }).waitFor();
+  await today.getByText("Nothing needs you.", { exact: true }).waitFor();
   assert.equal(await pending.count(), 0);
   assert.equal(await message.inputValue(), "Keep this draft");
   await page.route("**/v1/task-approvals?**", route => route.fulfill({ status: 503, body: "unavailable" }));
-  await briefing.getByRole("button", { name: "Refresh catch-up" }).click();
-  await briefing.getByText("Task approvals: unavailable.", { exact: true }).waitFor();
-  assert.equal(await briefing.getByText("Nothing waiting for a decision.", { exact: true }).count(), 0);
+  await button("Catch me up").click();
+  await today.getByText("Task approvals: unavailable.", { exact: true }).waitFor();
+  assert.equal(await today.getByText("Nothing needs you.", { exact: true }).count(), 0);
   await page.unroute("**/v1/task-approvals?**");
-  await briefing.getByRole("button", { name: "Refresh catch-up" }).click();
-  await briefing.getByText("Nothing waiting for a decision.", { exact: true }).waitFor();
-  assert.equal(await briefing.count(), 1);
+  await button("Catch me up").click();
+  await today.getByText("Nothing needs you.", { exact: true }).waitFor();
+  assert.equal(await today.count(), 1);
   await pipReport.click();
-  await page.getByRole("heading", { name: "What people keep asking us", exact: true }).waitFor();
-  assert.match(page.url(), /\/artifacts\/support-report\?version=1$/);
+  await page.getByRole("region", { name: "Delivery", exact: true }).getByRole("heading", { name: "What people keep asking us", exact: true }).waitFor();
+  assert.match(page.url(), /\/inbox\/[^/]+$/);
   await page.goto(origin+"/jobs/pricing-scan");
   await link("Read delivery →").click();
   const delivery = page.getByRole("region", { name: "Delivery" });
@@ -794,21 +851,19 @@ try {
   // The channel list leaves a tablet's chat column as narrow as a phone's, so the header keeps the same layout up to 860px.
   for (const width of [760, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    const phoneHeader = await page.locator(".hb-room .room-head").evaluate(header => {
-      const pill = header.querySelector(".tag.brand"), subtitle = header.querySelector(".meta");
-      const pillStyle = getComputedStyle(pill);
-      const pillContent = pill.getBoundingClientRect().height - parseFloat(pillStyle.paddingTop) - parseFloat(pillStyle.paddingBottom)
-        - parseFloat(pillStyle.borderTopWidth) - parseFloat(pillStyle.borderBottomWidth);
+    const measure = () => page.locator(".hb-room .room-head").evaluate(header => {
       const range = document.createRange();
-      range.selectNodeContents(subtitle);
+      range.selectNodeContents(header.querySelector(".meta"));
       const identity = header.querySelector(".grow").getBoundingClientRect();
       const name = header.querySelector("h1");
-      return { pillContent, lineHeight: parseFloat(pillStyle.lineHeight), subtitleLines: range.getClientRects().length,
+      // An ellipsis adds a second rect on the same line, so count lines by their tops.
+      return { subtitleLines: new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size,
         actionsTop: header.querySelector(".room-actions").getBoundingClientRect().top, identityBottom: identity.bottom,
         nameShown: identity.width > 0 && name.scrollWidth <= name.clientWidth };
     });
-    assert.ok(phoneHeader.nameShown, `chat name hidden or cut off at ${width}px`);
-    assert.ok(Math.abs(phoneHeader.pillContent - phoneHeader.lineHeight) < 1, `role pill wrapped onto more than one line at ${width}px`);
+    // The header lays out again after the resize, so wait for it to settle before measuring.
+    await expect.poll(async () => (await measure()).nameShown, { message: `chat name hidden or cut off at ${width}px` }).toBe(true);
+    const phoneHeader = await measure();
     assert.equal(phoneHeader.subtitleLines, 1, `chat subtitle wrapped at ${width}px`);
     assert.ok(phoneHeader.actionsTop >= phoneHeader.identityBottom, `chat actions squeezed beside the identity at ${width}px`);
   }
@@ -830,33 +885,59 @@ try {
   assert.ok(jobBox && jobBox.x >= 0 && jobBox.x + jobBox.width <= 390, "live job card overflowed the phone viewport");
   await assertHobAccessibility(page);
 
-  const phoneBrief = page.locator(".hb-daily-brief details");
-  if (!await phoneBrief.evaluate(el => el.open)) await phoneBrief.locator("summary").click();
-  const composer = await message.boundingBox();
-  await button("Catch me up").click();
-  await briefing.getByRole("heading", { name: "Workshop catch-up", exact: true }).waitFor();
-  await briefing.getByText(/Checked at/).waitFor();
-  assert.ok(await page.evaluate(() => {
-    const card = document.querySelector(".hb-catch-up").getBoundingClientRect();
-    return card.left >= 0 && card.right <= innerWidth;
-  }), "the briefing overflowed the phone viewport");
-  assert.deepEqual(await message.boundingBox(), composer, "opening the briefing moved the composer");
+  // Below 1280px the header's Today button opens the panel as a modal sheet; on a phone it fills the screen.
   assert.ok(await page.evaluate(() => {
     const thread = document.querySelector(".hb-room .thread").getBoundingClientRect();
     const composer = document.querySelector(".composer-reveal").getBoundingClientRect();
-    const brief = document.querySelector(".hb-daily-brief");
-    const visibleConversation = [...document.querySelectorAll(".hb-room .thread :is(.msg,.hb-live-job)")].some(el => {
-      const box = el.getBoundingClientRect();
-      return Math.min(box.bottom, thread.bottom, composer.top) - Math.max(box.top, thread.top, 0) >= 20;
-    });
-    return visibleConversation && Math.min(thread.bottom, composer.top) - Math.max(thread.top, 0) >= 120
-      && brief.getBoundingClientRect().height <= innerHeight * 0.24 + 1 && getComputedStyle(brief).overflowY === "auto";
-  }), "expanded brief and catch-up hid the thread above the composer");
-  await briefing.getByRole("button", { name: "Close catch-up" }).click();
-  assert.equal(await briefing.count(), 0);
-  assert.equal(await button("Catch me up").evaluate(el => el === document.activeElement), true);
+    return Math.min(thread.bottom, composer.top) - Math.max(thread.top, 0) >= 120;
+  }), "the header and composer hid the thread");
+  const composer = await message.boundingBox();
+  await button("Today").click();
+  const sheet = page.getByRole("dialog", { name: "Today", exact: true });
+  await sheet.getByRole("status").getByText(/checked at/).waitFor();
+  assert.ok(await sheet.getByRole("heading", { name: "Today", exact: true }).evaluate(el => el === document.activeElement), "the Today sheet did not take focus");
+  // It slides in from the right, so measure once it has landed.
+  assert.ok(await sheet.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished));
+    const box = el.getBoundingClientRect();
+    return box.left >= 0 && box.right <= innerWidth;
+  }), "the Today sheet overflowed the phone viewport");
+  await sheet.getByRole("button", { name: "Catch me up" }).click();
+  await sheet.getByRole("status").getByText(/checked at/).waitFor();
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "detached" });
+  assert.deepEqual(await message.boundingBox(), composer, "the Today sheet moved the composer");
+  assert.equal(await button("Today").evaluate(el => el === document.activeElement), true);
+  const todayButtonFocused = () => button("Today").evaluate(el => el === document.activeElement);
+  await button("Today").click();
+  await sheet.getByRole("button", { name: "Close Today", exact: true }).click();
+  await sheet.waitFor({ state: "detached" });
+  assert.ok(await todayButtonFocused(), "closing the Today sheet lost focus");
+  // Between phone and 1280px the sheet leaves the chat dimmed beside it; a click there closes it.
+  await page.setViewportSize({ width: 1024, height: 844 });
+  await page.locator(".hb-top").waitFor({ state: "detached" });
+  await button("Today").click();
+  await sheet.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+  const sheetBox = await sheet.boundingBox();
+  assert.ok(sheetBox.x >= 24, "the Today sheet left no backdrop to click");
+  await page.mouse.click(sheetBox.x / 2, 422);
+  await sheet.waitFor({ state: "detached" });
+  assert.ok(await todayButtonFocused(), "clicking beside the Today sheet lost focus");
+  // Widening to the column closes the sheet rather than leaving a modal over the column.
+  await button("Today").click();
+  await sheet.waitFor();
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await sheet.waitFor({ state: "detached" });
+  await today.getByRole("heading", { name: "Today", exact: true }).waitFor();
+  assert.equal(await page.locator("dialog[open]").count(), 0, "a modal stayed open over the Today column");
+  await message.focus();
+  assert.ok(await message.evaluate(el => el === document.activeElement), "the chat stayed inert after the sheet closed");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator(".hb-top").waitFor();
 
-  await button("Try an example").click();
+  // The example chip goes once the example has been sent, so run it again from the workshop's own text.
+  assert.equal(await button("Try an example").count(), 0, "the example was offered again after it ran");
+  await message.fill(await page.evaluate(() => fetch("/v1/hearth").then(response => response.json()).then(snapshot => snapshot.chatExample)));
   await button("Send").click();
   await page.getByRole("article", { name: "Live job", exact: true }).nth(1).getByRole("status").getByText("Ready to read", { exact: true }).waitFor();
   await page.goto(origin + "/inbox");
@@ -919,14 +1000,17 @@ try {
   await page.locator(".hb-brand").getByLabel("Workshop", { exact: true }).waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator(".hb-top").getByLabel("Workshop", { exact: true }).waitFor();
-  await button("Catch me up").click();
-  await briefing.getByText(/Checked at/).waitFor();
+  await button("Today").click();
+  await sheet.getByRole("status").getByText(/checked at/).waitFor();
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "detached" });
   await page.getByLabel("Workshop", { exact: true }).selectOption("other");
   await page.getByRole("heading", { name: "Pip", exact: true }).waitFor();
-  assert.equal(await briefing.count(), 0);
-  await button("Catch me up").click();
-  await briefing.getByText(/Checked at/).waitFor();
-  assert.equal(await pipReport.count(), 0, "a report from Hollow Lane was shown in another workshop");
+  await button("Today").click();
+  await sheet.getByRole("status").getByText(/checked at/).waitFor();
+  assert.equal(await sheet.getByText(/What people keep asking us/).count(), 0, "a report from Hollow Lane was shown in another workshop");
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "detached" });
 
   // Exercise the NewBot component against controlled tool discovery and
   // creation results. Its suggested first task must remain an unsent draft.
@@ -1233,12 +1317,20 @@ try {
     ] } });
   });
   await midnight.goto(origin);
-  await midnight.locator(".hb-daily-brief details[open]").waitFor();
+  await midnight.getByRole("complementary", { name: "Today", exact: true }).waitFor();
   await midnight.getByText("Before midnight", { exact: false }).waitFor();
   await midnight.clock.fastForward(31_000);
   await midnight.getByText("After midnight", { exact: false }).waitFor();
   assert.equal(await midnight.getByText("Before midnight", { exact: false }).count(), 0);
   await midnight.close();
+  // The workshop has no calendar service, so its agenda says not_configured and the panel invites a connection.
+  const unconnected = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+  unconnected.on("pageerror", e => errors.push(e.message));
+  await unconnected.goto(origin);
+  const connect = unconnected.getByRole("complementary", { name: "Today", exact: true }).getByRole("region", { name: "Calendar", exact: true }).getByRole("link", { name: "Connect calendar", exact: true });
+  assert.match(await connect.getAttribute("href"), /docs\/docs\/features\/google-calendar\.md$/);
+  assert.equal(await unconnected.getByText("Calendar couldn’t be refreshed.", { exact: true }).count(), 0);
+  await unconnected.close();
 
   // Appearance: System follows the device until the reader picks Light or Dark, which this browser keeps for every tab.
   const themed = await browser.newContext({ viewport: { width: 1440, height: 950 }, colorScheme: "light", serviceWorkers: "block", timezoneId: "UTC" });
@@ -1308,6 +1400,12 @@ try {
       await chatTab.locator(".hb-top").waitFor({ state: phone ? "visible" : "detached" });
       await chatTab.locator('.hb[data-theme="dark"] main h1').first().waitFor();
       assert.ok(luminance(await chatTab.locator(".hb").evaluate(el => getComputedStyle(el).backgroundColor)) < 0.02, `${path} is not painted dark at ${width}px`);
+      if (path === "/" && !phone) {
+        // The Today column, loaded, in dark.
+        const darkToday = chatTab.getByRole("complementary", { name: "Today", exact: true });
+        await darkToday.getByRole("status").getByText(/checked at/).waitFor();
+        await expect(darkToday.locator('[aria-busy="true"]')).toHaveCount(0);
+      }
       await assertHobAccessibility(chatTab);
     }
     // A hovered primary button keeps its text readable and still changes colour.
@@ -1366,13 +1464,113 @@ try {
   await page.route("**/v1/task-approvals/stop-task/cancel", route => route.fulfill({ json: { record: { ...activeTask, revision: "10", state: "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN" } } }));
   await page.reload();
   const stoppedJob = job.filter({ hasText: "Verify the draft" });
-  await stoppedJob.getByText("Verify the draft", { exact: true }).waitFor();
   await stoppedJob.getByText("Job details", { exact: true }).click();
+  await stoppedJob.getByText("Verify the draft", { exact: true }).first().waitFor();
   const cancellation = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/stop-task/cancel"));
   await stoppedJob.getByRole("button", { name: "Stop step: Verify the draft", exact: true }).click();
   assert.equal((await cancellation).postDataJSON().revision, "9");
   await stoppedJob.getByRole("status").getByText("Outcome uncertain", { exact: true }).waitFor();
   await stoppedJob.getByRole("link", { name: "Review uncertain outcome · Fern" }).waitFor();
+  // Chat and Today, in their own browser: flat messages, the composer's command chips and hint, and the Today column's cards.
+  {
+    const warmContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
+    const warmPage = await warmContext.newPage();
+    warmPage.on("pageerror", e => errors.push(e.message));
+    warmPage.on("console", message => {
+      if (message.text().includes("Content Security Policy")) cspViolations.push(`${warmPage.url()}: ${message.text()}`);
+    });
+    const turns = [];
+    warmPage.on("request", request => { if (request.method() === "POST" && new URL(request.url()).pathname === "/v1/chat-turns") turns.push(request.url()); });
+    const settled = () => warmPage.evaluate(() => fetch("/v1/session").then(response => response.ok));
+    const post = (path, body) => warmPage.evaluate(async ([path, body]) => {
+      const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`);
+      return response.json();
+    }, [path, body]);
+    // Bracken has handed out two steps and one is done; a real task waits on Fern's approval.
+    const handedAt = new Date(Date.now() - 60_000).toISOString(), doneAt = new Date(Date.now() - 30_000).toISOString();
+    await warmPage.route(url => url.pathname === "/v1/activity", route => route.fulfill({ json: { items: [
+      { id: "underway-check", recipient: "fern", sender: "bot:bracken", kind: "task", status: "done", priority: 0, attempts: 1, subject: "Check the price list", origin_turn_id: "underway-turn", created_at: handedAt, completed_at: doneAt },
+      { id: "underway-write", recipient: "pip", sender: "bot:bracken", kind: "task", status: "claimed", priority: 0, attempts: 1, subject: "Write up the price changes", origin_turn_id: "underway-turn", created_at: doneAt },
+    ] } }));
+    await warmPage.route(url => url.pathname === "/v1/task-approvals", route => route.fulfill({ json: { records: [
+      { id: "real-task", actor: "bot:fern", state: "TASK_APPROVAL_STATE_WAITING", revision: "3", createdAt: new Date().toISOString(), operation: { action: "send", resource: "email", summary: "Send the price summary" } },
+    ] } }));
+    await warmPage.goto(origin);
+    await warmPage.getByRole("heading", { name: "Bracken", exact: true }).waitFor();
+    const sample = await post("/v1/hearth/jobs", { request: "today-sample", title: "Today notebook check", outcome: "Check the notebook [sample approval]", bot: "fern", team: "hollow", context: "", formats: [] });
+
+    // The Today column lists its cards in a fixed order from 1280px, and gives way to the header's Today button below that.
+    const today = warmPage.getByRole("complementary", { name: "Today", exact: true });
+    const cards = ["Needs you", "Underway", "Delivered · 24h", "Calendar", "Coming up"];
+    for (const width of [1440, 1280]) {
+      await warmPage.setViewportSize({ width, height: 950 });
+      await today.waitFor();
+      assert.deepEqual(await today.getByRole("heading", { level: 3 }).allTextContents(), cards, `the Today cards are out of order at ${width}px`);
+    }
+    await warmPage.setViewportSize({ width: 1279, height: 950 });
+    await today.waitFor({ state: "detached" });
+    await warmPage.getByRole("button", { name: "Today", exact: true }).waitFor();
+    await warmPage.setViewportSize({ width: 1440, height: 950 });
+    // Needs you offers Review for both kinds of request: the sample's opens its job, a real task its approval.
+    const needs = today.getByRole("region", { name: "Needs you", exact: true });
+    await expect(needs.getByRole("link", { name: "Review: Today notebook check", exact: true })).toHaveAttribute("href", `/jobs/${encodeURIComponent(sample.id)}`, { timeout: 15_000 });
+    await expect(needs.getByRole("link", { name: /^Review: / }).and(warmPage.locator('[href="/approvals/real-task"]'))).toHaveCount(1);
+    // Underway shows the handed-out work with its step fraction, without a progress bar.
+    const underway = today.getByRole("region", { name: "Underway", exact: true });
+    const running = underway.getByRole("link", { name: "Write up the price changes, step 2 of 2", exact: true });
+    await expect(running).toBeVisible({ timeout: 15_000 });
+    await expect(running.getByText("Step 2 of 2", { exact: true })).toBeVisible();
+    await expect(underway.getByRole("progressbar")).toHaveCount(0);
+
+    // The /schedule chip opens the schedule builder and sends nothing, even with a draft written.
+    await warmPage.getByText("Enter to send", { exact: true }).waitFor();
+    const composer = warmPage.getByRole("textbox", { name: "Message", exact: true });
+    await expect(composer).toHaveAccessibleDescription("Enter to send");
+    await composer.fill("check this week's prices");
+    await warmPage.getByRole("button", { name: "New schedule", exact: true }).click();
+    await warmPage.waitForURL(origin + "/schedules/new");
+    await warmPage.getByRole("heading", { name: "Set up recurring work.", exact: true }).waitFor();
+    assert.ok(await settled());
+    assert.deepEqual(turns, [], "the /schedule chip sent the draft");
+    await warmPage.goto(origin);
+    await composer.waitFor();
+    // Messages are flat: no bubble, the sender's name and a mono time above the text, for the reader and for the hob.
+    await composer.fill("hello");
+    await warmPage.keyboard.press("Enter");
+    const reply = warmPage.locator(".msg:not(.me)").filter({ hasText: /You.re in the sample workshop/ });
+    await reply.waitFor({ timeout: 20_000 });
+    const mine = warmPage.locator(".msg.me").filter({ hasText: "hello" }).last();
+    assert.equal(turns.length, 1);
+    for (const [message, who] of [[mine, "your message"], [reply, "Bracken's reply"]]) {
+      const time = message.locator(".from time");
+      await expect(time).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
+      assert.match(await time.evaluate(el => getComputedStyle(el).fontFamily), /DM Mono/, `${who} has no mono time`);
+    }
+    await expect(warmPage.locator(".msg .bubble")).toHaveCount(0);
+    await warmContext.close();
+  }
+  // On a touch phone, Send and the /schedule chip can be tapped across at least 44px each way, padding included.
+  {
+    const touchContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block", timezoneId: "UTC" });
+    const touchPage = await touchContext.newPage();
+    touchPage.on("pageerror", e => errors.push(e.message));
+    touchPage.on("console", message => {
+      if (message.text().includes("Content Security Policy")) cspViolations.push(`${touchPage.url()}: ${message.text()}`);
+    });
+    await touchPage.goto(origin);
+    await touchPage.getByRole("textbox", { name: "Message", exact: true }).waitFor();
+    assert.ok(await touchPage.evaluate(() => matchMedia("(pointer: coarse)").matches), "the phone did not report a coarse pointer");
+    for (const name of ["Send", "New schedule"]) {
+      const target = await touchPage.getByRole("button", { name, exact: true }).evaluate(el => {
+        const box = el.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+        const reach = (dx, dy) => { let step = 0; while (step < 40 && el.contains(document.elementFromPoint(x + dx * (step + 0.5), y + dy * (step + 0.5)))) step += 0.5; return step; };
+        return { width: reach(-1, 0) + reach(1, 0), height: reach(0, -1) + reach(0, 1) };
+      });
+      assert.ok(target.width >= 44 && target.height >= 44, `${name} can be tapped across only ${target.width}×${target.height}px on a touch phone`);
+    }
+    await touchContext.close();
+  }
   assert.deepEqual(errors, []);
   assert.deepEqual(cspViolations, []);
   console.log("Hob workspace: starter catalog, schedule receipts, daily brief, live job cards, teach once, chat, catch-up, approvals, files, sharing and recurring work passed.");

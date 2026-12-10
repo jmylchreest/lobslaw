@@ -42,6 +42,36 @@ export function liveJobStatus(steps: LiveJobStep[]): LiveJobStatus {
   return "tracked";
 }
 
+/** A step's own label: short beside its portrait, and a paused step is the reader's to unblock. The card keeps "Completed" and "Needs approval". */
+export const liveStepLabels: Record<LiveJobStatus, string> = { ...liveJobLabels, waiting: "Needs you", done: "Done" };
+const ended = new Set<LiveJobStatus>(["done", "failed", "stopped"]);
+const second = 1000;
+const minute = 60 * second;
+const hour = 60 * minute;
+
+export function jobProgress(steps: readonly LiveJobStep[]) {
+  const done = steps.filter(step => step.status === "done").length;
+  const needs = steps.filter(step => step.status === "waiting" || step.status === "uncertain").length;
+  const next = steps.findIndex(step => step.status !== "done");
+  const over = steps.every(step => ended.has(step.status));
+  return { total: steps.length, done, needs, over, label: over || next < 0 ? `${done} of ${steps.length} steps` : `Step ${next + 1} of ${steps.length}` };
+}
+
+/** How long the job has run: to its last completion once every step has ended, to now before that. */
+export function jobElapsed(steps: readonly LiveJobStep[], now: number) {
+  const starts = steps.map(step => timestamp(step.item.created_at)).filter(Boolean);
+  if (!starts.length) return undefined;
+  const start = Math.min(...starts);
+  const end = steps.every(step => ended.has(step.status)) ? Math.max(...steps.map(step => timestamp(step.item.completed_at))) : now;
+  return end >= start ? end - start : undefined;
+}
+
+export function formatElapsed(ms: number) {
+  if (ms < minute) return `${Math.floor(ms / second)}s`;
+  if (ms < hour) return `${Math.floor(ms / minute)}m ${Math.floor((ms % minute) / second)}s`;
+  return `${Math.floor(ms / hour)}h ${Math.floor((ms % hour) / minute)}m`;
+}
+
 export function liveJobsForRoom(bot: string, workshopBots: readonly string[], inbox: readonly InboxItem[], activity: readonly InboxItem[], approvals: readonly TaskApproval[]) {
   const scope = new Set(workshopBots);
   const key = (item: InboxItem) => `${item.recipient}:${item.id}`;

@@ -14,7 +14,7 @@ vi.mock("react", async original => ({
   },
 }));
 vi.mock("../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {} }) }));
-vi.mock("../routes/BotRoom", () => ({ BotRoom: () => null }));
+vi.mock(import("../routes/BotRoom"), async importOriginal => ({ ...await importOriginal(), BotRoom: () => null }));
 vi.mock("../routes/TaskApprovals", () => ({ TaskApprovals: () => null }));
 vi.mock("./forms", () => ({ GiveJob: () => null, Schedules: () => null, Settings: () => null, MonitorForm: () => null }));
 vi.mock("./ScheduleReceiptCard", () => ({ ScheduleReceiptCard: () => null, useScheduleReceipts: () => ({ receipts: [] }) }));

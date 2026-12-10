@@ -8,6 +8,10 @@ export interface Version { number:number; text:string; date:string; job:string; 
 export interface Artifact { id:string; title:string; bot:string; team:string; approved?:number; versions:Version[]; shares?:Record<string,number> }
 export interface Routine extends JobInput { id:string; cadence:string; time:string; timezone:string; paused:boolean; next:string; last?:string; status?:string }
 export interface Monitor { id:string; name:string; bot:string; team:string; url:string; header:string; protocol?:string; readAction?:string; fixAction?:string; investigation?:string; field:string; match:string; fixUrl:string; fixBody:string; interval:number; paused:boolean; next:string; last:string; status:string; history?:{at:string;status:string}[] }
+/** Why a daily agenda is empty or incomplete (calendar.AgendaReason in internal/google/calendar/daily_agenda.go). */
+export type AgendaReason = "not_configured" | "no_calendars" | "partial";
+export interface DailyEvent { title:string; start:string; allDay:boolean; calendar:string; link?:string }
+export interface DailyAgenda { events:DailyEvent[]; complete:boolean; warning?:string; reason?:AgendaReason; timezone:string }
 export interface Prefs { sound:boolean; quietStart:string; quietEnd:string; timezone:string; checksPaused:boolean }
 export interface Snapshot { jobs:Job[]|null; artifacts:Artifact[]|null; deliveries:Delivery[]|null; schedules:Routine[]|null; monitors:Monitor[]|null; notes:Record<string,string>|null; prefs:Prefs; last:string; demo:boolean; chatExample?:string; hosts?:string[]; canSaveSkill?:boolean }
 
