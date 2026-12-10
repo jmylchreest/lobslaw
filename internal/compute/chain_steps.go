@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"text/template"
+
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // Multi-step chains: a chain's later steps run as a PIPELINE.
@@ -120,8 +122,9 @@ func (a *Agent) runChainStep(
 	// provider's backups instead of failing the step — the chain-step
 	// fallthrough R8 asked for, using the walk that already existed.
 	stepCtx := WithRoute(ctx, &Route{
-		StartLabel: step.Provider.Label,
-		ChainLabel: step.Role,
+		StartLabel:   step.Provider.Label,
+		ChainLabel:   step.Role,
+		MinTrustTier: chainFloor(ctx),
 	})
 
 	// One user message, not the conversation. The template is the
@@ -158,4 +161,12 @@ func renderStepPrompt(tmpl string, data stepPrompt) (string, error) {
 		return "", err
 	}
 	return out.String(), nil
+}
+
+// chainFloor keeps the chain's floor on a step's own backup walk.
+func chainFloor(ctx context.Context) types.TrustTier {
+	if route := RouteFrom(ctx); route != nil {
+		return route.MinTrustTier
+	}
+	return types.TrustUnset
 }

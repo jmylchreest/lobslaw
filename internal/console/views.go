@@ -10,6 +10,7 @@ import (
 type BotView struct {
 	MessageCeilings map[string]*lobslawv1.ToolCeiling `json:"message_ceilings"`
 	ExposedActions  string                            `json:"exposed_actions"`
+	ModelRole       string                            `json:"model_role,omitempty"`
 	ID              string                            `json:"id"`
 	DisplayName     string                            `json:"display_name"`
 	Description     string                            `json:"description"`
@@ -22,6 +23,9 @@ type BotView struct {
 	Revision        uint64                            `json:"revision"`
 	CreatedAt       string                            `json:"created_at,omitempty"`
 	UpdatedAt       string                            `json:"updated_at,omitempty"`
+
+	// ModelRoleChoices are the chains the node holding this bot accepts.
+	ModelRoleChoices []string `json:"model_role_choices,omitempty"`
 }
 
 type InboxItemView struct {
@@ -60,6 +64,7 @@ func BotViewOf(rec *lobslawv1.BotRecord) BotView {
 		ID:              rec.GetId(),
 		MessageCeilings: rec.GetMessageCeilings(),
 		ExposedActions:  rec.GetExposedActions(),
+		ModelRole:       rec.GetModelRole(),
 		DisplayName:     rec.GetDisplayName(),
 		Description:     rec.GetDescription(),
 		Instructions:    rec.GetInstructions(),

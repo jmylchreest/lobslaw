@@ -2880,6 +2880,9 @@ message ConsoleBot {
   string updated_at = 12;
   string exposed_actions = 13;
   map<string, ToolCeiling> message_ceilings = 14;
+  string model_role = 15;
+  // The chains the node holding this bot accepts for model_role.
+  repeated string model_role_choices = 16;
 }
 message ConsoleBots {
   repeated ConsoleBot bots = 1;
@@ -3049,6 +3052,8 @@ message ConsoleBotPatch {
   optional bool enabled = 8;
   optional string group_id = 9;
   ConsoleCeilings message_ceilings = 11;
+  // A [[compute.chains]] label; empty keeps the node's routing.
+  optional string model_role = 12;
 }
 message ConsoleGroupWrite {
   string id = 1;

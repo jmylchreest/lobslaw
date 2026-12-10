@@ -3,6 +3,7 @@ package console
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
@@ -15,6 +16,7 @@ import (
 type BotPatch struct {
 	MessageCeilings *map[string]*pb.ToolCeiling `json:"message_ceilings"`
 	ExposedActions  *string                     `json:"exposed_actions"`
+	ModelRole       *string                     `json:"model_role"`
 	Revision        *uint64                     `json:"revision"`
 	DisplayName     *string                     `json:"display_name"`
 	Description     *string                     `json:"description"`
@@ -45,7 +47,7 @@ func (s *Service) Bots(ctx context.Context, claims *types.Claims) ([]BotView, er
 	out := []BotView{}
 	for _, r := range records {
 		if bots.MayModify(r, owner) {
-			out = append(out, BotViewOf(r))
+			out = append(out, s.botView(r))
 		}
 	}
 	return out, nil
@@ -55,7 +57,7 @@ func (s *Service) Bot(ctx context.Context, claims *types.Claims, id string) (Bot
 	if err != nil {
 		return BotView{}, err
 	}
-	return BotViewOf(rec), nil
+	return s.botView(rec), nil
 }
 func (s *Service) CreateBot(ctx context.Context, claims *types.Claims, body BotView) (BotView, error) {
 	owner, err := caller(ctx, claims)
@@ -75,12 +77,15 @@ func (s *Service) CreateBot(ctx context.Context, claims *types.Claims, body BotV
 	if _, err = s.ownedGroup(ctx, claims, groupID); err != nil {
 		return BotView{}, err
 	}
-	rec, err := s.cfg.Bots.Put(ctx, &pb.BotRecord{MessageCeilings: body.MessageCeilings, Id: body.ID, ExposedActions: body.ExposedActions, DisplayName: body.DisplayName, Description: body.Description, Instructions: body.Instructions, Tools: body.Tools, MayMessage: body.MayMessage, Enabled: true, GroupId: groupID, Owner: owner, CreatedBy: owner}, 0)
+	if err = s.checkModelRole(body.ModelRole); err != nil {
+		return BotView{}, err
+	}
+	rec, err := s.cfg.Bots.Put(ctx, &pb.BotRecord{MessageCeilings: body.MessageCeilings, Id: body.ID, ExposedActions: body.ExposedActions, ModelRole: body.ModelRole, DisplayName: body.DisplayName, Description: body.Description, Instructions: body.Instructions, Tools: body.Tools, MayMessage: body.MayMessage, Enabled: true, GroupId: groupID, Owner: owner, CreatedBy: owner}, 0)
 	if err != nil {
 		return BotView{}, err
 	}
 	s.audit(claims, "bot:create", rec.Id, rec.DisplayName)
-	return BotViewOf(rec), nil
+	return s.botView(rec), nil
 }
 func (s *Service) UpdateBot(ctx context.Context, claims *types.Claims, id string, body BotPatch) (BotView, error) {
 	rec, err := s.ownedBot(ctx, claims, id)
@@ -96,6 +101,12 @@ func (s *Service) UpdateBot(ctx context.Context, claims *types.Claims, id string
 	}
 	if body.ExposedActions != nil {
 		current.ExposedActions = *body.ExposedActions
+	}
+	if body.ModelRole != nil {
+		if err = s.checkModelRole(*body.ModelRole); err != nil {
+			return BotView{}, err
+		}
+		current.ModelRole = *body.ModelRole
 	}
 	if body.DisplayName != nil {
 		current.DisplayName = *body.DisplayName
@@ -129,7 +140,7 @@ func (s *Service) UpdateBot(ctx context.Context, claims *types.Claims, id string
 		return BotView{}, err
 	}
 	s.audit(claims, "bot:update", id, updated.DisplayName)
-	return BotViewOf(updated), nil
+	return s.botView(updated), nil
 }
 func (s *Service) DeleteBot(ctx context.Context, claims *types.Claims, id string) error {
 	if _, err := s.ownedBot(ctx, claims, id); err != nil {
@@ -140,4 +151,19 @@ func (s *Service) DeleteBot(ctx context.Context, claims *types.Claims, id string
 	}
 	s.audit(claims, "bot:delete", id, "")
 	return nil
+}
+
+// checkModelRole accepts only a chain the operator configured; empty keeps the node's routing.
+func (s *Service) checkModelRole(role string) error {
+	if role == "" || slices.Contains(s.cfg.Chains, role) {
+		return nil
+	}
+	return fmt.Errorf("%w: model_role %q is not a configured chain", ErrInvalid, role)
+}
+
+// botView offers the chains this node accepts, so a split deployment's picker matches the node that validates.
+func (s *Service) botView(rec *pb.BotRecord) BotView {
+	v := BotViewOf(rec)
+	v.ModelRoleChoices = s.cfg.Chains
+	return v
 }

@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BotRoom, composerCommands, type ConversationPresentation } from "./BotRoom";
+import { BotRoom, composerCommands, modelRolePatch, type ConversationPresentation } from "./BotRoom";
 
 const hooks = vi.hoisted(() => ({ layout: [] as (() => void | (() => void))[], resize: undefined as (() => void) | undefined, loadIndex: 0 }));
 vi.mock("react", async original => ({
@@ -109,4 +109,13 @@ it("offers New job and New schedule as shortcuts to the builder, with Once chose
     ["/job", "New job", "/schedules/new?cadence=once"],
     ["/schedule", "New schedule", "/schedules/new"],
   ]);
+});
+
+describe("model choice", () => {
+  it("sends model_role only when the owner changed it, including back to the node default", () => {
+    expect(modelRolePatch("removed-chain", "removed-chain")).toEqual({});
+    expect(modelRolePatch(undefined, "")).toEqual({});
+    expect(modelRolePatch(undefined, "claude")).toEqual({ model_role: "claude" });
+    expect(modelRolePatch("claude", "")).toEqual({ model_role: "" });
+  });
 });

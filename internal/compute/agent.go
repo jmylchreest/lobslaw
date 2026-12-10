@@ -1006,6 +1006,8 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	ctx = a.withSkillAccess(ctx, req)
 	ctx = a.withTaskToolAccess(ctx, req)
 	ctx = WithBudget(ctx, req.Budget)
+	// A resumed turn keeps its bot's chain; triggered chains are not re-judged here.
+	ctx = WithRoute(ctx, a.botRoute(req))
 	// This is the same turn. Its system prompt is already part of the
 	// continuation; refreshing the soul here would assemble an unused prompt
 	// and could prevent resumption when a remote store is unavailable.
@@ -1802,7 +1804,8 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 	// unchanged, so the trust floor, health cooldowns and per-attempt
 	// spans all still apply to every candidate after the first.
 	start := a.cfg.PrimaryLabel
-	if route := RouteFrom(ctx); route != nil && route.StartLabel != "" {
+	route := RouteFrom(ctx)
+	if route != nil && route.StartLabel != "" {
 		start = route.StartLabel
 	}
 	chain := a.cfg.Providers.Chain(start)
@@ -1814,7 +1817,7 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 	// Read once per dispatch rather than once per candidate, so a
 	// soul tuned mid-chain cannot let one turn use two different
 	// floors.
-	floor := FloorOf(a.cfg.Soul)
+	floor := effectiveFloor(FloorOf(a.cfg.Soul), route)
 
 	var (
 		lastErr    error

@@ -67,6 +67,9 @@ type ResolveDecision struct {
 	// this chain matched — useful in audit logs + debug output
 	// ("complexity >= 70", "domain=finance", "default fallback").
 	TriggerReason string
+
+	// Floor is the chain's own min_trust_tier, which failover must keep too.
+	Floor types.TrustTier
 }
 
 // ResolveStep is one concrete provider invocation in a chain.
@@ -234,6 +237,19 @@ func (r *Resolver) ChainCount() int {
 	return len(r.chains)
 }
 
+// ResolveNamed resolves the chain a bot names, held to the same floors as any other.
+func (r *Resolver) ResolveNamed(label string, req ResolveRequest) (*ResolveDecision, error) {
+	if !req.MinTrustTier.IsValid() {
+		req.MinTrustTier = types.TrustPublic
+	}
+	for _, ch := range r.chains {
+		if ch.Label == label {
+			return r.buildDecision(ch, req, "bot chain")
+		}
+	}
+	return nil, fmt.Errorf("%w: no chain %q", ErrNoProvider, label)
+}
+
 // Resolve picks a provider chain for req. Algorithm (from PLAN.md
 // Phase 5.1):
 //
@@ -349,6 +365,7 @@ func (r *Resolver) buildDecision(ch config.ChainConfig, req ResolveRequest, reas
 		ChainLabel:    ch.Label,
 		Steps:         steps,
 		TriggerReason: reason,
+		Floor:         ch.MinTrustTier,
 	}, nil
 }
 

@@ -31,6 +31,8 @@ type Route struct {
 	Steps []ResolveStep
 	// Judgment is the signal the decision was made on.
 	Judgment Judgment
+	// MinTrustTier is the chain's own floor; every candidate in the walk must meet it.
+	MinTrustTier types.TrustTier
 }
 
 // WithRoute attaches a route to the context.
@@ -59,13 +61,13 @@ func (a *Agent) resolveRoute(ctx context.Context, req ProcessMessageRequest) *Ro
 	if a.cfg.Resolver == nil {
 		return nil
 	}
+	if route := a.botRoute(req); route != nil {
+		return route
+	}
 
 	judgment := a.cfg.Judge.Judge(ctx, req.Message, req.Hint)
 
-	floor := types.TrustUnset
-	if a.cfg.Soul != nil {
-		floor = FloorOf(a.cfg.Soul)
-	}
+	floor := a.routeFloor()
 	decision, err := a.cfg.Resolver.Resolve(ResolveRequest{
 		Complexity:   judgment.Complexity,
 		Domains:      judgment.Domains,
@@ -118,6 +120,8 @@ func (a *Agent) resolveRoute(ctx context.Context, req ProcessMessageRequest) *Ro
 		Reason:     decision.TriggerReason,
 		Steps:      decision.Steps,
 		Judgment:   judgment,
+
+		MinTrustTier: decision.Floor,
 	}
 	a.cfg.Logger.Debug("routing: chain selected",
 		"chain", route.ChainLabel,
@@ -128,4 +132,36 @@ func (a *Agent) resolveRoute(ctx context.Context, req ProcessMessageRequest) *Ro
 		"hint", judgment.Hint,
 		"domains", judgment.Domains)
 	return route
+}
+
+// botRoute runs a bot on the chain its owner chose, without asking the preflight to judge the turn.
+func (a *Agent) botRoute(req ProcessMessageRequest) *Route {
+	if a.cfg.Resolver == nil || req.Bot == nil || req.Bot.ModelRole == "" {
+		return nil
+	}
+	decision, err := a.cfg.Resolver.ResolveNamed(req.Bot.ModelRole, ResolveRequest{Scope: scopeOf(req.Claims), MinTrustTier: a.routeFloor()})
+	if err != nil || len(decision.Steps) == 0 {
+		// The backup walk still enforces the floor, so routing as usual lowers nothing.
+		a.cfg.Logger.Warn("routing: bot chain did not resolve; routing as usual", "bot", req.Bot.ID, "chain", req.Bot.ModelRole, "error", err)
+		return nil
+	}
+	return &Route{StartLabel: decision.Steps[0].Provider.Label, ChainLabel: decision.ChainLabel, Reason: decision.TriggerReason, Steps: decision.Steps, Judgment: NeutralJudgment(), MinTrustTier: decision.Floor}
+}
+
+func (a *Agent) routeFloor() types.TrustTier {
+	if a.cfg.Soul == nil {
+		return types.TrustUnset
+	}
+	return FloorOf(a.cfg.Soul)
+}
+
+// effectiveFloor is the soul's floor, raised to the route's chain floor when that is set and stronger.
+func effectiveFloor(soul types.TrustTier, route *Route) types.TrustTier {
+	if route == nil || !route.MinTrustTier.IsValid() {
+		return soul
+	}
+	if soul == TrustUnsetFloor || route.MinTrustTier.AtLeast(soul) {
+		return route.MinTrustTier
+	}
+	return soul
 }
