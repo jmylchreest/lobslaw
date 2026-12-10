@@ -4,17 +4,23 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // contractsFixture is shared with the web contract tests, so Go and TypeScript check the same sample.
 var contractsFixture = filepath.Join("..", "..", "web", "src", "hearth", "contracts.fixture.json")
+
+// fixtureReport is the latest version of the report the search section finds.
+const fixtureReport = "## Summary\n\nWe compared the published plans of five vendors over the quarter.\n\nThree vendors raised pricing for the team tier in November, one cut it, and one moved seats into a new bundle. Each figure below links to its source page, captured on 8 December.\n\n## Findings\n\n1. Team tiers rose by 12% on average."
 
 // fixtureNow is the instant the fixture's run times were computed from.
 var fixtureNow = time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)
@@ -105,6 +111,42 @@ func TestContractsFixture(t *testing.T) {
 			}
 		}
 	}
+	search := func(t *testing.T, raw json.RawMessage) {
+		res := strictRoundTrip[SearchResponse](t, raw)
+		if len(res.Query) > searchQueryMaxBytes || utf8.RuneCountInString(res.Query) < searchQueryMinRunes || len(res.Results) > searchResultLimit {
+			t.Fatalf("response outside the search caps: %+v", res)
+		}
+		for _, r := range res.Results {
+			if !slices.Contains(searchKindOrder[:], r.Type) || !strings.HasPrefix(r.Link, "/") || utf8.RuneCountInString(r.Snippet) > searchSnippetRunes {
+				t.Fatalf("result outside the contract: %+v", r)
+			}
+		}
+		// Real server output: the custom schedule, a v2 report, and its job and delivery, which the artifact replaces.
+		var a Schedule
+		if err := json.Unmarshal(sections["scheduleCustom"], &a); err != nil {
+			t.Fatal(err)
+		}
+		reported := time.Date(2026, 12, 8, 17, 10, 0, 0, time.UTC)
+		w := newWorkspace()
+		w.Schedules[a.ID] = &a
+		w.Artifacts["job-123"] = &Artifact{ID: "job-123", Title: "Competitor pricing scan", Bot: "pip", Team: "team-1", Versions: []Version{
+			{Number: 1, Text: "First pass.", Date: reported.Add(-time.Hour), Job: "job-122"},
+			{Number: 2, Text: fixtureReport, Date: reported, Job: "job-123"},
+		}}
+		w.Jobs["job-123"] = &Job{ID: "job-123", Title: "Competitor pricing scan", Outcome: "Compare competitor pricing pages", Bot: "pip", Team: "team-1", State: "delivered", Artifact: "job-123", Created: reported.Add(-time.Hour)}
+		w.Deliveries["job-123"] = &Delivery{ID: "job-123", Title: "Competitor pricing scan", Kind: "result", Bot: "pip", Team: "team-1", Date: reported, Artifact: "job-123", Version: 2}
+		code, _, body := getSearch(t, searchService(t, map[string]*workspace{testOwner: w}), testOwner, res.Query)
+		var got, want any
+		if err := json.Unmarshal([]byte(body), &got); err != nil || code != http.StatusOK {
+			t.Fatalf("%d %s", code, body)
+		}
+		if err := json.Unmarshal(raw, &want); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("the server returns\n%s", body)
+		}
+	}
 	checks := map[string]func(*testing.T, json.RawMessage){
 		"dailyAgenda":           func(*testing.T, json.RawMessage) {}, // checked in internal/google/calendar
 		"scheduleOnce":          schedule,
@@ -114,6 +156,7 @@ func TestContractsFixture(t *testing.T) {
 		"schedulePreviewOnce":   preview,
 		"progressJob":           progress,
 		"progressTurn":          progress,
+		"search":                search,
 	}
 	for name, raw := range sections {
 		check, ok := checks[name]

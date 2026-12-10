@@ -101,6 +101,9 @@ func result(w http.ResponseWriter, value any, err error) {
 	if errors.Is(err, errConflict) {
 		code = 409
 	}
+	if errors.Is(err, errBusy) {
+		code = http.StatusTooManyRequests
+	}
 	respond(w, code, map[string]string{"error": err.Error()})
 }
 
@@ -125,6 +128,10 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, owner string) {
 				s.seed(owner)
 			}
 			result(w, s.snapshot(owner), nil)
+			return
+		}
+		if path == "search" {
+			s.search(w, r, owner)
 			return
 		}
 		if len(p) >= 2 && (p[0] == "shared" || p[0] == "artifacts") {

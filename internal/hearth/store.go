@@ -212,6 +212,8 @@ type Service struct {
 	loaded   atomic.Bool
 	// progress is owner -> task or turn key -> latest entry, in memory only, guarded by mu.
 	progress map[string]map[string]Progress
+	// searching holds owners with a search in flight, guarded by mu.
+	searching map[string]struct{}
 }
 
 func Open(dir string, opts Options) (*Service, error) {
