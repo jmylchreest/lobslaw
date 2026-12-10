@@ -103,16 +103,31 @@ func workspaceLocation(zone string) (*time.Location, error) {
 	return time.LoadLocation(zone)
 }
 
+// Cadence is how often a schedule runs.
+type Cadence string
+
+const (
+	CadenceQuick    Cadence = "quick" // sample workshop only, every quickInterval
+	CadenceDaily    Cadence = "daily"
+	CadenceWeekdays Cadence = "weekdays" // Monday to Friday
+	CadenceWeekly   Cadence = "weekly"   // weeklyDay only
+	CadenceOnce     Cadence = "once"     // Schedule.Date at Schedule.Time, then completed
+	CadenceCustom   Cadence = "custom"   // each day in Schedule.Days
+)
+
 type Schedule struct {
 	ID string `json:"id"`
 	JobInput
-	Cadence  string    `json:"cadence"`
-	Time     string    `json:"time"`
-	Timezone string    `json:"timezone"`
-	Paused   bool      `json:"paused"`
-	Next     time.Time `json:"next"`
-	Last     string    `json:"last,omitempty"`
-	Status   string    `json:"status,omitempty"`
+	Cadence   Cadence        `json:"cadence"`
+	Time      string         `json:"time"`
+	Timezone  string         `json:"timezone"`
+	Date      string         `json:"date,omitempty"` // CadenceOnce only: time.DateOnly in Timezone
+	Days      []time.Weekday `json:"days,omitempty"` // CadenceCustom only: ascending and unique
+	Paused    bool           `json:"paused"`
+	Next      time.Time      `json:"next"`
+	Last      string         `json:"last,omitempty"`
+	Status    string         `json:"status,omitempty"`
+	Completed time.Time      `json:"completed,omitzero"` // CadenceOnce: when its single run was dispatched or skipped
 }
 type Monitor struct {
 	ID            string        `json:"id"`
