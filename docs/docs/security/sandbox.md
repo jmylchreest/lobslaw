@@ -137,7 +137,7 @@ Landlock is best-effort: on a kernel without it the filesystem restriction silen
 
 A tool in its own user namespace that is granted `/dev/shm`, as the `devices` preset does, gets an empty one of its own rather than the host's, so it shares no shared-memory names with lobslaw, other tools or signal-cli. A tool whose policy also grants something inside `/dev/shm`, or all of `/dev`, keeps the host's. `shell_command` runs without a user namespace and still uses the host's `/dev/shm`.
 
-Likewise, a tool in its own PID namespace and private root that is granted `/proc` gets a fresh `/proc` for that namespace. It shows only the tool's own processes, never the host's. signal-cli is granted it read-only, because the dynamic loader and the JVM need `/proc/self`.
+Likewise, a tool in its own PID namespace and private root that is granted `/proc` on its own gets a fresh `/proc` for that namespace, showing only the tool's own processes. A tool whose policy also grants something inside `/proc` keeps the host's, as does one without its own PID namespace. signal-cli is granted `/proc` alone, read-only, because the dynamic loader and the JVM need `/proc/self`.
 
 ## Protected paths
 

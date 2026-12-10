@@ -160,16 +160,7 @@ func TestSupervisedProcessIsConfinedAndSpeaksJSONRPC(t *testing.T) {
 	if obs.DirectDial {
 		t.Error("child reached the network directly")
 	}
-	// The dynamic loader resolves $ORIGIN through it, as Java's launcher needs.
-	if obs.Executable != self {
-		t.Errorf("/proc/self/exe = %q, want %q", obs.Executable, self)
-	}
-	if obs.SawHostProcess {
-		t.Error("child's /proc shows the host's processes")
-	}
-	if obs.ReadEnviron {
-		t.Error("child read another process's environment")
-	}
+	checkChildProc(t, obs, self)
 	if obs.ProxyResponse != "HTTP/1.1 200 Connection established" {
 		t.Errorf("CONNECT through the JVM proxy options: %q %s", obs.ProxyResponse, obs.ProxyErr)
 	}
@@ -180,6 +171,21 @@ func TestSupervisedProcessIsConfinedAndSpeaksJSONRPC(t *testing.T) {
 		}
 	default:
 		t.Error("nothing reached the egress socket")
+	}
+}
+
+// checkChildProc wants a /proc of the child's own: its executable
+// resolves, as Java's launcher needs, and no other process shows through.
+func checkChildProc(t *testing.T, obs fakeObservation, self string) {
+	t.Helper()
+	if obs.Executable != self {
+		t.Errorf("/proc/self/exe = %q, want %q", obs.Executable, self)
+	}
+	if obs.SawHostProcess {
+		t.Error("child's /proc shows the host's processes")
+	}
+	if obs.ReadEnviron {
+		t.Error("child read another process's environment")
 	}
 }
 
