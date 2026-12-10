@@ -83,10 +83,6 @@ func (s *TurnServer) ready() (turn.Runner, error) {
 	return s.runner, nil
 }
 
-// authenticatedRequest rebuilds a turn from the wire request and
-// refuses an empty user. The peer certificate authenticates the
-// calling node and is never substituted for Claims — that would grant
-// the unrestricted audience to a machine identity.
 // turnStatus reports a failed turn. One ended by the RPC's own deadline or
 // cancellation keeps that code, which the server may see before the client does.
 func turnStatus(ctx context.Context, op string, err error) error {
@@ -96,6 +92,10 @@ func turnStatus(ctx context.Context, op string, err error) error {
 	return status.Errorf(codes.Internal, "%s: %v", op, err)
 }
 
+// authenticatedRequest rebuilds a turn from the wire request and
+// refuses an empty user. The peer certificate authenticates the
+// calling node and is never substituted for Claims — that would grant
+// the unrestricted audience to a machine identity.
 func authenticatedRequest(req *lobslawv1.RunTurnRequest) (turn.Request, error) {
 	if req == nil || req.Claims == nil || req.Claims.UserId == "" {
 		return turn.Request{}, status.Error(codes.InvalidArgument,
