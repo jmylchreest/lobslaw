@@ -1502,6 +1502,8 @@ message BotInboxItem {
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 29;
   WorkRestrictions work_restrictions = 30;
+  // Set only by a writer that classified untrusted_exposure; absent means exposed.
+  bool exposure_classified = 31;
 }
 
 // CredentialRecord holds an OAuth (or other-provider) credential

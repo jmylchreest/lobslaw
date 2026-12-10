@@ -27,6 +27,7 @@ const (
 	builtinAllowSeedPriority  int32         = 1
 	builtinDenySeedPriority   int32         = 10
 	userOwnerPrefix                         = "user:"
+	operatorInboxSender                     = "operator"
 	// Allow framing overhead above the skill bundle's application limit.
 	maxNodeGRPCMessageBytes int = 3 * memory.DefaultMaxSkillTotalBytes
 )

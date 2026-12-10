@@ -9874,8 +9874,10 @@ type BotInboxItem struct {
 	// Runner-owned exposure survives derived work and cannot be cleared by model input.
 	UntrustedExposure bool              `protobuf:"varint,29,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
 	WorkRestrictions  *WorkRestrictions `protobuf:"bytes,30,opt,name=work_restrictions,json=workRestrictions,proto3" json:"work_restrictions,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Set only by a writer that classified untrusted_exposure; absent means exposed.
+	ExposureClassified bool `protobuf:"varint,31,opt,name=exposure_classified,json=exposureClassified,proto3" json:"exposure_classified,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *BotInboxItem) Reset() {
@@ -10116,6 +10118,13 @@ func (x *BotInboxItem) GetWorkRestrictions() *WorkRestrictions {
 		return x.WorkRestrictions
 	}
 	return nil
+}
+
+func (x *BotInboxItem) GetExposureClassified() bool {
+	if x != nil {
+		return x.ExposureClassified
+	}
+	return false
 }
 
 // CredentialRecord holds an OAuth (or other-provider) credential
@@ -24497,7 +24506,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\n" +
 	"claimed_by\x18\n" +
 	" \x01(\tR\tclaimedBy\x12\x14\n" +
-	"\x05owner\x18\v \x01(\tR\x05owner\"\xc7\t\n" +
+	"\x05owner\x18\v \x01(\tR\x05owner\"\xf8\t\n" +
 	"\fBotInboxItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x16\n" +
@@ -24535,7 +24544,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x13shared_conversation\x18\x1b \x01(\bH\x00R\x12sharedConversation\x88\x01\x01\x12R\n" +
 	"\x14connector_provenance\x18\x1c \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
 	"\x12untrusted_exposure\x18\x1d \x01(\bR\x11untrustedExposure\x12I\n" +
-	"\x11work_restrictions\x18\x1e \x01(\v2\x1c.lobslaw.v1.WorkRestrictionsR\x10workRestrictionsB\x16\n" +
+	"\x11work_restrictions\x18\x1e \x01(\v2\x1c.lobslaw.v1.WorkRestrictionsR\x10workRestrictions\x12/\n" +
+	"\x13exposure_classified\x18\x1f \x01(\bR\x12exposureClassifiedB\x16\n" +
 	"\x14_shared_conversation\"\xce\a\n" +
 	"\x10CredentialRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
