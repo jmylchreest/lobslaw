@@ -57,7 +57,7 @@ func TestConsoleApprovalLeaseLossInterruptsStreams(t *testing.T) {
 					if caller == "grpc" {
 						streamErr = s.ChatConsole(&pb.ChatConsoleRequest{Identity: consoleTestIdentity(), Message: request.Message, SessionId: request.SessionID, TurnId: request.ID}, stream)
 					} else {
-						s.executeChatTurn(ctx, &types.Claims{UserID: "alice"}, request, "", nil, func() {}, cancel)
+						s.executeChatTurn(ctx, &types.Claims{UserID: "alice"}, request, "", botChatJob{}, nil, func() {}, cancel)
 					}
 				}()
 				synctest.Wait()

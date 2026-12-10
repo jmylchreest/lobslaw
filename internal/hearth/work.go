@@ -2,6 +2,7 @@ package hearth
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -63,8 +64,26 @@ func queue(w *workspace, j Job) error {
 			return err
 		}
 	}
+	w.JobNumber++
+	j.Number = w.JobNumber
 	w.Jobs[j.ID] = &j
 	return nil
+}
+
+// numberJobs gives jobs saved before numbering one in start order, after every number already issued.
+func numberJobs(w *workspace) {
+	var missing []*Job
+	for _, j := range w.Jobs {
+		if j.Number == 0 {
+			missing = append(missing, j)
+		}
+		w.JobNumber = max(w.JobNumber, j.Number)
+	}
+	slices.SortFunc(missing, func(a, b *Job) int { return cmp.Or(a.Created.Compare(b.Created), cmp.Compare(a.ID, b.ID)) })
+	for _, j := range missing {
+		w.JobNumber++
+		j.Number = w.JobNumber
+	}
 }
 
 func pruneJobs(w *workspace, now time.Time) error {
@@ -147,7 +166,11 @@ func (s *Service) create(ctx context.Context, owner, request string, in JobInput
 				return errNoChange
 			}
 		}
-		return queue(w, j)
+		if err := queue(w, j); err != nil {
+			return err
+		}
+		j.Number = w.Jobs[j.ID].Number
+		return nil
 	})
 	return j, err
 }

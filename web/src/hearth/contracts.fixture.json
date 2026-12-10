@@ -107,5 +107,9 @@
       {"type": "artifact", "id": "job-123", "title": "Competitor pricing scan", "snippet": "…over the quarter. Three vendors raised pricing for the team tier in November, one cut it, and one moved seats into a new bundle. Each figure below links to it…", "link": "/artifacts/job-123?version=2", "bot": "pip", "date": "2026-12-08T17:10:00Z"}
     ],
     "truncated": false
-  }
+  },
+  "jobReplyRequest": {"id": "chat-01JF0000000000000000000002", "bot": "fern", "message": "Can you include the March prices too?", "job": "job-123"},
+  "jobWithReplies": {"id": "job-123", "title": "Competitor pricing scan", "outcome": "Compare three vendors", "bot": "fern", "team": "team-1", "formats": ["pdf"], "context": "", "created": "2026-12-09T08:00:00Z", "state": "working", "task": "task-01JF0000000000000000000000", "origin": "schedule:sched-custom", "replies": [{"id": "chat-01JF0000000000000000000002", "turn": "01JF0000000000000000000003", "at": "2026-12-09T08:05:00Z"}]},
+  "deliveryWithTask": {"id": "note-029459ad9f4cf9d061e0ea7001079950", "title": "Halfway notes", "kind": "update", "text": "Two of three vendors read.", "bot": "fern", "team": "team-1", "date": "2026-12-09T08:04:00Z", "turn": "01JF0000000000000000000004", "task": "task-01JF0000000000000000000000", "read": false, "archived": false},
+  "jobWithNumber": {"id": "job-124", "title": "Weekly pricing check", "outcome": "Compare three vendors again", "bot": "fern", "team": "team-1", "formats": ["md"], "context": "", "created": "2026-12-09T09:00:00Z", "state": "queued", "origin": "schedule:sched-custom", "number": 2}
 }

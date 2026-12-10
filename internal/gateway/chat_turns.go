@@ -38,6 +38,8 @@ type chatTurnRequest struct {
 	Message   string                 `json:"message"`
 	UploadIDs []string               `json:"upload_ids,omitempty"`
 	Report    *types.ReportReference `json:"report,omitempty"`
+	// Job is a Hearth job of this hob that the message is about.
+	Job string `json:"job,omitempty"`
 }
 
 type chatFile struct {
@@ -48,7 +50,7 @@ type chatFile struct {
 }
 
 func sameChatRequest(a, b chatTurnRequest) bool {
-	return a.ID == b.ID && a.Bot == b.Bot && a.SessionID == b.SessionID && a.Message == b.Message && slices.Equal(a.UploadIDs, b.UploadIDs) && a.Report.Equal(b.Report)
+	return a.ID == b.ID && a.Bot == b.Bot && a.SessionID == b.SessionID && a.Message == b.Message && slices.Equal(a.UploadIDs, b.UploadIDs) && a.Report.Equal(b.Report) && a.Job == b.Job
 }
 
 type chatTurn struct {

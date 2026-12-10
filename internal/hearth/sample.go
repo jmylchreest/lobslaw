@@ -57,6 +57,7 @@ func (s *Service) seed(owner string) {
 		addDelivery(w, Delivery{ID: job.ID, Title: job.Title, Kind: "result", Bot: "pip", Team: "hollow", Date: v.Date, Artifact: job.ID, Version: 1, Job: job.ID})
 		addDelivery(w, Delivery{ID: "morning-note", Title: "Your morning brief", Kind: "update", Bot: "bracken", Team: "hollow", Date: now.Add(-42 * time.Minute), Text: "The workshop is ready. Pip left a finished report, and Fern has one request for you.\n\n[Talk with Bracken in the main chat](/) if you want the team to look into anything else."})
 		w.Jobs["pricing-scan"] = &Job{ID: "pricing-scan", Bot: "fern", Team: "hollow", Title: "Competitor pricing scan", Outcome: "Check the last source [sample approval]", Formats: []string{"pdf"}, Created: now.Add(-10 * time.Minute), State: "waiting", Task: "sample"}
+		numberJobs(w)
 		return nil
 	})
 }

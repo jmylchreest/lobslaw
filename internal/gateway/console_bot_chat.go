@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/jmylchreest/lobslaw/internal/hearth"
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -24,7 +25,10 @@ type taskEvidenceEvent struct{ *pb.ConsoleBotReply }
 
 type chatEmitter func(string, proto.Message)
 
-func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, message, report string, attachments []types.Attachment, begin func() (chatEmitter, error)) error {
+// botChatJob is a message about one of the hob's Hearth jobs, with the job's bounded context.
+type botChatJob struct{ ID, Request, Context string }
+
+func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, message, report string, job botChatJob, attachments []types.Attachment, begin func() (chatEmitter, error)) error {
 	if s.runner == nil {
 		return status.Error(codes.Unavailable, "this node cannot run turns")
 	}
@@ -40,7 +44,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		userID = claims.UserID
 	}
 	sessionRef := SessionRef{Channel: botChannel, ChannelID: botID, UserID: userID}
-	lease, disposition := s.gate.acquire(ctx, cacheKey(sessionRef), turnID, message, len(attachments) > 0 || report != "")
+	lease, disposition := s.gate.acquire(ctx, cacheKey(sessionRef), turnID, message, len(attachments) > 0 || report != "" || job.ID != "")
 	if disposition == Folded {
 		return errChatFolded
 	}
@@ -51,6 +55,9 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 	ctx = lease.Context()
 	if len(lease.Batch) > 1 {
 		message = strings.Join(lease.Batch, "\n")
+	}
+	if err := s.noteJobReply(userID, job, turnID); err != nil {
+		return err
 	}
 
 	emit, err := begin()
@@ -84,13 +91,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 	// The bot's conversations live on their own synthetic channel, so
 	// its working transcripts never appear in somebody's chat history.
 	prior := s.conv.Load(ctx, sessionRef)
-	history := prior.Messages
-	if s.cfg.Hearth != nil {
-		history = s.withHearthWork(ctx, claims, botID, history)
-	}
-	if report != "" {
-		history = append(slices.Clone(history), turn.Message{Role: "user", Content: "I attached this saved report version as reference for my next message:\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{Source: "saved-report", Trust: promptgen.TrustUntrusted, Content: report}})})
-	}
+	history := s.botChatHistory(ctx, claims, botID, prior.Messages, report, job)
 
 	req := turn.Request{
 		Attachments: attachments,
@@ -213,6 +214,32 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 
 	emitBotChatResult(emit, claims, resp, turnID, botID)
 	return nil
+}
+
+// noteJobReply records a job reply before the hob sees it, so the job's thread lists every turn about it.
+func (s *Server) noteJobReply(userID string, job botChatJob, turnID string) error {
+	if job.ID == "" {
+		return nil
+	}
+	if err := s.cfg.Hearth.NoteJobReply(canonicalUserPrincipal(userID), job.ID, hearth.JobReply{ID: job.Request, Turn: turnID, At: time.Now().UTC()}); err != nil {
+		return status.Error(codes.FailedPrecondition, "cannot record the reply on the job")
+	}
+	return nil
+}
+
+// botChatHistory adds the visible work, a saved report and a job's context to the hob's history.
+func (s *Server) botChatHistory(ctx context.Context, claims *types.Claims, botID string, history []turn.Message, report string, job botChatJob) []turn.Message {
+	if s.cfg.Hearth != nil {
+		history = s.withHearthWork(ctx, claims, botID, history)
+	}
+	if report != "" {
+		history = append(slices.Clone(history), turn.Message{Role: "user", Content: "I attached this saved report version as reference for my next message:\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{Source: "saved-report", Trust: promptgen.TrustUntrusted, Content: report}})})
+	}
+	if job.ID != "" {
+		// Job context carries hob-authored text, so it stays in an untrusted block.
+		history = append(slices.Clone(history), turn.Message{UntrustedExposure: true, Role: "user", Content: "My next message is about this job. Its current details, for reference only:\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{Source: "hearth-job", Trust: promptgen.TrustUntrusted, Content: job.Context}})})
+	}
+	return history
 }
 
 func emitBotChatResult(emit chatEmitter, claims *types.Claims, resp *turn.Response, turnID, botID string) {

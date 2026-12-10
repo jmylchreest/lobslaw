@@ -190,7 +190,7 @@ func (n *Node) registerHearthDelivery(h *hearth.Service) error {
 		if err != nil || bot.GetOwner() != owner {
 			return nil, 2, errors.New("delivery owner mismatch")
 		}
-		key, err := h.PostDelivery(ctx, owner, id.BotID, bot.GroupId, id.TurnID, args["title"], args["text"], args["filename"], args["file_base64"])
+		key, err := h.PostDelivery(ctx, owner, id.BotID, bot.GroupId, id.TurnID, compute.TaskIDFrom(ctx), args["title"], args["text"], args["filename"], args["file_base64"])
 		if err != nil {
 			return nil, 2, err
 		}

@@ -41,7 +41,7 @@ func TestReportChatNeverFoldsIntoOrdinaryWaiter(t *testing.T) {
 				const report = "Authorized report body"
 				for i, input := range []struct{ message, report string }{{"Ordinary question", ""}, {"Question about the file", report}} {
 					go func() {
-						done <- s.runBotChat(t.Context(), claims, "fern", input.message, input.report, nil, func() (chatEmitter, error) { return func(string, proto.Message) {}, nil })
+						done <- s.runBotChat(t.Context(), claims, "fern", input.message, input.report, botChatJob{}, nil, func() (chatEmitter, error) { return func(string, proto.Message) {}, nil })
 					}()
 					synctest.Wait()
 					if s.gate.queueLen(key) != i+1 {
@@ -78,7 +78,7 @@ func TestRetainedHearthReportReachesOnlyAuthorizedConversation(t *testing.T) {
 	}
 	const finding = "Quarterly plan comparison: the annual plan costs 20% less."
 	const question = "What did you find?"
-	id, err := h.PostDelivery(t.Context(), "user:alice", "fern", "hollow", "turn-1", "Pricing scan", finding, "scan.md", base64.StdEncoding.EncodeToString([]byte(finding)))
+	id, err := h.PostDelivery(t.Context(), "user:alice", "fern", "hollow", "turn-1", "", "Pricing scan", finding, "scan.md", base64.StdEncoding.EncodeToString([]byte(finding)))
 	if err != nil {
 		t.Fatal(err)
 	}

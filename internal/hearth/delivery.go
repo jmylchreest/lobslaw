@@ -15,15 +15,15 @@ import (
 
 // PostDelivery accepts one bounded delivery per named agent turn. The caller
 // derives owner, actor, and turn ID from trusted execution identity.
-func (s *Service) PostDelivery(ctx context.Context, owner, bot, team, turnID, title, text, filename, encoded string) (string, error) {
-	return s.postDelivery(ctx, owner, bot, team, turnID, title, text, filename, encoded, "update")
+func (s *Service) PostDelivery(ctx context.Context, owner, bot, team, turnID, task, title, text, filename, encoded string) (string, error) {
+	return s.postDelivery(ctx, owner, bot, team, turnID, task, title, text, filename, encoded, "update")
 }
 
 func (s *Service) PostReminder(ctx context.Context, owner, bot, team, id, text string) (string, error) {
-	return s.postDelivery(ctx, owner, bot, team, "reminder-"+id, "Reminder", text, "", "", "reminder")
+	return s.postDelivery(ctx, owner, bot, team, "reminder-"+id, "", "Reminder", text, "", "", "reminder")
 }
 
-func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, title, text, filename, encoded, kind string) (string, error) {
+func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, task, title, text, filename, encoded, kind string) (string, error) {
 	if err := s.ready(ctx); err != nil {
 		return "", err
 	}
@@ -66,7 +66,7 @@ func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, ti
 			return errNoChange
 		}
 		now := time.Now().UTC()
-		d := Delivery{ID: id, Title: title, Text: text, Bot: bot, Team: team, Kind: kind, Date: now, Turn: turnID}
+		d := Delivery{ID: id, Title: title, Text: text, Bot: bot, Team: team, Kind: kind, Date: now, Turn: turnID, Task: task}
 		if file.Blob != "" {
 			if w.Blobs == nil {
 				w.Blobs = map[string][]byte{}

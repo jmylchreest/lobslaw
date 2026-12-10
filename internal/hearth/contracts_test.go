@@ -149,6 +149,10 @@ func TestContractsFixture(t *testing.T) {
 	}
 	checks := map[string]func(*testing.T, json.RawMessage){
 		"dailyAgenda":           func(*testing.T, json.RawMessage) {}, // checked in internal/google/calendar
+		"jobReplyRequest":       func(t *testing.T, raw json.RawMessage) { checkJobReplyRequest(t, sections["jobWithReplies"], raw) },
+		"jobWithReplies":        checkJobWithReplies,
+		"deliveryWithTask":      checkDeliveryWithTask,
+		"jobWithNumber":         checkJobWithNumber,
 		"scheduleOnce":          schedule,
 		"scheduleOnceCompleted": schedule,
 		"scheduleCustom":        schedule,
@@ -171,4 +175,84 @@ func TestContractsFixture(t *testing.T) {
 			t.Errorf("fixture has no %q section", name)
 		}
 	}
+}
+
+func sameJSON(t *testing.T, value any, raw json.RawMessage) {
+	t.Helper()
+	out, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, want any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the server gives\n%s", out)
+	}
+}
+
+// checkJobWithReplies rebuilds the section by recording its replies on the job.
+func checkJobWithReplies(t *testing.T, raw json.RawMessage) {
+	j := strictRoundTrip[Job](t, raw)
+	s := chatJobService(t, Options{})
+	replies := j.Replies
+	j.Replies = nil
+	addTestJob(t, s, testOwner, j)
+	for _, r := range replies {
+		if err := s.NoteJobReply(testOwner, j.ID, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sameJSON(t, getSnapshot(t, s, testOwner).Jobs[0], raw)
+}
+
+// checkJobReplyRequest sends the section to the sample conversation, which takes the console's fields.
+func checkJobReplyRequest(t *testing.T, job, raw json.RawMessage) {
+	var in sampleTurnRequest
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&in); err != nil {
+		t.Fatal(err)
+	}
+	s := chatJobService(t, SampleOptions())
+	addTestJob(t, s, testOwner, strictRoundTrip[Job](t, job))
+	if code, body := postSampleTurn(t, s, testOwner, string(raw)); code != http.StatusOK {
+		t.Fatalf("the sample conversation refuses the request: %d %s", code, body)
+	}
+	replies := s.state[testOwner].Jobs[in.Job].Replies
+	if in.Job == "" || in.Bot == "" || replies[len(replies)-1].ID != in.ID {
+		t.Fatalf("reply not recorded on %q: %+v", in.Job, replies)
+	}
+}
+
+// checkDeliveryWithTask rebuilds the section through PostDelivery; only the posting time is taken from it.
+func checkDeliveryWithTask(t *testing.T, raw json.RawMessage) {
+	want := strictRoundTrip[Delivery](t, raw)
+	s := chatJobService(t, Options{})
+	if _, err := s.PostDelivery(t.Context(), testOwner, want.Bot, want.Team, want.Turn, want.Task, want.Title, want.Text, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	got := getSnapshot(t, s, testOwner).Deliveries[0]
+	got.Date = want.Date
+	sameJSON(t, got, raw)
+}
+
+// checkJobWithNumber queues a first job, then the section's job, which must be issued number 2.
+func checkJobWithNumber(t *testing.T, raw json.RawMessage) {
+	j := strictRoundTrip[Job](t, raw)
+	j.Number = 0
+	s := chatJobService(t, Options{})
+	if err := s.edit(testOwner, func(w *workspace) error {
+		if err := queue(w, Job{ID: "job-first", Created: j.Created.Add(-time.Hour), State: "queued"}); err != nil {
+			return err
+		}
+		return queue(w, j)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sameJSON(t, getSnapshot(t, s, testOwner).Jobs[0], raw)
 }

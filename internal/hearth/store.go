@@ -29,16 +29,18 @@ type JobInput struct {
 
 type Job struct {
 	JobInput
-	ID       string    `json:"id"`
-	Created  time.Time `json:"created"`
-	Request  string    `json:"request,omitempty"`
-	State    string    `json:"state"`
-	Task     string    `json:"task,omitempty"`
-	Error    string    `json:"error,omitempty"`
-	Artifact string    `json:"artifact,omitempty"`
-	Base     int       `json:"base,omitempty"`
-	Origin   string    `json:"origin,omitempty"`
-	Delivery string    `json:"delivery,omitempty"`
+	ID       string     `json:"id"`
+	Created  time.Time  `json:"created"`
+	Request  string     `json:"request,omitempty"`
+	State    string     `json:"state"`
+	Task     string     `json:"task,omitempty"`
+	Error    string     `json:"error,omitempty"`
+	Artifact string     `json:"artifact,omitempty"`
+	Base     int        `json:"base,omitempty"`
+	Origin   string     `json:"origin,omitempty"`
+	Delivery string     `json:"delivery,omitempty"`
+	Replies  []JobReply `json:"replies,omitempty"` // newest last, at most jobReplyLimit
+	Number   int        `json:"number,omitempty"`  // per-owner, issued once, never reused
 }
 
 type Outcome struct{ State, Task, Text, Error string }
@@ -77,6 +79,7 @@ type Delivery struct {
 	Version  int       `json:"version,omitempty"`
 	Job      string    `json:"job,omitempty"`
 	Turn     string    `json:"turn,omitempty"`
+	Task     string    `json:"task,omitempty"` // task approval ID of the hob turn that posted it
 	Read     bool      `json:"read"`
 	Archived bool      `json:"archived"`
 }
@@ -174,6 +177,7 @@ type workspace struct {
 	Blobs       map[string][]byte         `json:"blobs,omitempty"`
 	Prefs       Preferences               `json:"prefs"`
 	Sample      string                    `json:"sample"`
+	JobNumber   int                       `json:"jobNumber,omitempty"` // highest job number issued
 }
 
 func newWorkspace() *workspace {
@@ -274,7 +278,13 @@ func openLocal(dir string, opts Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s, json.Unmarshal(p, &s.state)
+	if err := json.Unmarshal(p, &s.state); err != nil {
+		return nil, err
+	}
+	for _, w := range s.state {
+		numberJobs(w)
+	}
+	return s, nil
 }
 
 var errNoChange = errors.New("workspace unchanged")

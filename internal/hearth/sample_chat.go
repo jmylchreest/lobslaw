@@ -25,6 +25,16 @@ type sampleTurn struct {
 	Created time.Time              `json:"created_at"`
 	Updated time.Time              `json:"updated_at"`
 	Report  *types.ReportReference `json:"report,omitempty"`
+	Job     string                 `json:"job,omitempty"`
+}
+
+// sampleTurnRequest has the same fields as the console's POST /v1/chat-turns.
+type sampleTurnRequest struct {
+	ID, Bot, Message string
+	SessionID        string                 `json:"session_id"`
+	Uploads          []string               `json:"upload_ids"`
+	Report           *types.ReportReference `json:"report"`
+	Job              string                 `json:"job"`
 }
 
 type sampleWork struct {
@@ -65,14 +75,13 @@ func (s *Service) SampleConversation(w http.ResponseWriter, r *http.Request, own
 }
 
 func (s *Service) startSampleTurn(w http.ResponseWriter, r *http.Request, owner string) {
-	var in struct {
-		ID, Bot, Message string
-		SessionID        string                 `json:"session_id"`
-		Uploads          []string               `json:"upload_ids"`
-		Report           *types.ReportReference `json:"report"`
-	}
+	var in sampleTurnRequest
 	if err := decode(w, r, &in); err != nil {
 		result(w, nil, err)
+		return
+	}
+	if in.Job != "" && in.Report != nil {
+		result(w, nil, errJobReply)
 		return
 	}
 	if !sampleBot(in.Bot) || !strings.HasPrefix(in.ID, "chat-") || len(in.ID) > 80 || strings.ContainsAny(in.ID, "/?#") || strings.TrimSpace(in.Message) == "" || len(in.Message) > 4000 || len(in.Uploads) > 0 {
@@ -80,13 +89,13 @@ func (s *Service) startSampleTurn(w http.ResponseWriter, r *http.Request, owner 
 		return
 	}
 	now := time.Now().UTC()
-	v := sampleTurn{ID: in.ID, Bot: in.Bot, Message: in.Message, State: "running", Event: "start", Data: map[string]string{"turnId": in.ID}, Created: now, Updated: now, Report: in.Report}
+	v := sampleTurn{ID: in.ID, Bot: in.Bot, Message: in.Message, State: "running", Event: "start", Data: map[string]string{"turnId": in.ID}, Created: now, Updated: now, Report: in.Report, Job: in.Job}
 	err := s.edit(owner, func(a *workspace) error {
 		if a.Chat == nil {
 			a.Chat = map[string]*sampleTurn{}
 		}
 		if old := a.Chat[in.ID]; old != nil {
-			if old.Bot != in.Bot || old.Message != in.Message || !old.Report.Equal(in.Report) {
+			if old.Bot != in.Bot || old.Message != in.Message || !old.Report.Equal(in.Report) || old.Job != in.Job {
 				return errConflict
 			}
 			v = *old
@@ -99,6 +108,13 @@ func (s *Service) startSampleTurn(w http.ResponseWriter, r *http.Request, owner 
 			if old.Bot == in.Bot && old.State == "running" {
 				return errConflict
 			}
+		}
+		if v.Job != "" {
+			j, err := jobForChat(a, v.Bot, v.Job)
+			if err != nil {
+				return err
+			}
+			addJobReply(j, JobReply{ID: v.ID, Turn: v.ID, At: now})
 		}
 		var reportReply string
 		if v.Report != nil {
@@ -343,7 +359,7 @@ func (s *Service) advanceSampleChat(ctx context.Context, owner string, v sampleT
 	}
 	if sampleDelegates(v) {
 		text = "In this example, Fern checked the notebook and Pip pulled the findings together. **The next step is to confirm the date**, then prepare the brief from the latest notes. You can open either hob’s conversation to see the handoff."
-		_, err := s.PostDelivery(ctx, owner, "bracken", "hollow", v.ID, "Workshop brief", "Sample summary from Fern and Pip.", "workshop-brief.md", base64.StdEncoding.EncodeToString([]byte("# Workshop brief\n\nConfirm the date, then prepare the brief from the latest notes.\n")))
+		_, err := s.PostDelivery(ctx, owner, "bracken", "hollow", v.ID, "", "Workshop brief", "Sample summary from Fern and Pip.", "workshop-brief.md", base64.StdEncoding.EncodeToString([]byte("# Workshop brief\n\nConfirm the date, then prepare the brief from the latest notes.\n")))
 		if err == nil {
 			text += " I’ve attached a copy here as well."
 		}

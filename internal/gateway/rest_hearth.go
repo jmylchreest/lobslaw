@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/hearth"
 	"github.com/jmylchreest/lobslaw/internal/notify"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -15,6 +16,8 @@ type HearthWorkspace interface {
 	Quiet(string, time.Time) bool
 	Alerts(string, time.Time) []notify.Event
 	ChatReport(owner, bot string, ref types.ReportReference) (string, error)
+	ChatJob(owner, bot, job string) (string, error)
+	NoteJobReply(owner, job string, reply hearth.JobReply) error
 }
 
 func (s *Server) handleHearth(w http.ResponseWriter, r *http.Request) {
