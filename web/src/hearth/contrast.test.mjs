@@ -5,6 +5,7 @@ const css = readFileSync(new URL("./workshop.css", import.meta.url), "utf8");
 const sharedCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 const todayCss = readFileSync(new URL("./styles/today.css", import.meta.url), "utf8");
 const drawerCss = readFileSync(new URL("./styles/drawer.css", import.meta.url), "utf8");
+const scheduleCss = readFileSync(new URL("./styles/schedule.css", import.meta.url), "utf8");
 const inboxCss = readFileSync(new URL("./styles/inbox.css", import.meta.url), "utf8");
 const teamCss = readFileSync(new URL("./styles/team.css", import.meta.url), "utf8");
 
@@ -200,5 +201,6 @@ describe("Hob contrast", () => {
     expect(css).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(todayCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(drawerCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
+    expect(scheduleCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
   });
 });

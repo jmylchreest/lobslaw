@@ -29,6 +29,7 @@ import "./styles/today.css";
 import "./styles/drawer.css";
 import "./styles/inbox.css";
 import "./styles/team.css";
+import "./styles/schedule.css";
 
 interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void }
 const Context = createContext<Desk | null>(null);
@@ -158,7 +159,7 @@ export function Hearth() {
   // Layout follows the route <Routes> renders: useMatch decodes the path and matches it as the routes below do.
   const home = !!useMatch("/");
   // Inbox and Team fill the width under the header; the hob list is chat navigation.
-  const wide = [useMatch("/inbox"), useMatch("/inbox/:deliveryId"), useMatch("/hobs")].some(Boolean);
+  const wide = [useMatch("/inbox"), useMatch("/inbox/:deliveryId"), useMatch("/hobs"), useMatch("/schedules/*")].some(Boolean);
   const botRoute = useMatch("/bots/:botId"), newBot = !!useMatch("/bots/new");
   const chatBot = newBot ? undefined : botRoute?.params.botId;
   const chat = home || !!chatBot;

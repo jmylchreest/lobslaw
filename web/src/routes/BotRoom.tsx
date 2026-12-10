@@ -67,7 +67,10 @@ export interface ConversationPresentation {
 }
 
 // Shortcuts under the composer, each opening a page that already exists; chat itself parses no commands.
-const composerCommands = [{ label: "/schedule", name: "New schedule", to: "/schedules/new" }];
+export const composerCommands = [
+  { label: "/job", name: "New job", to: "/schedules/new?cadence=once" },
+  { label: "/schedule", name: "New schedule", to: "/schedules/new" },
+];
 export const messageClock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 function dayLabel(at: number) {
   const day = new Date(at), today = new Date();

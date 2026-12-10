@@ -6,6 +6,7 @@ import { api } from "../api";
 import { hearthApi } from "./model";
 
 const harness = vi.hoisted(() => ({
+  search: "outcome=Review+the+queue&bot=fern",
   actions: [] as (() => Promise<void>)[],
   forms: [] as { action?: unknown; onSubmit?: (event: { preventDefault: () => void }) => void }[],
   buttons: [] as { children?: unknown; onClick?: () => void }[],
@@ -73,7 +74,7 @@ vi.mock("react-router-dom", () => ({
   ),
   useNavigate: () => harness.navigate,
   useParams: () => ({ artifactId: harness.artifact.id }),
-  useSearchParams: () => [new URLSearchParams("outcome=Review+the+queue&bot=fern"), vi.fn()],
+  useSearchParams: () => [new URLSearchParams(harness.search), vi.fn()],
 }));
 vi.mock("./Hearth", () => ({
   useDesk: () => ({
@@ -109,6 +110,7 @@ vi.mock("./GitHubPanel", () => ({ GitHubPanel: () => null }));
 vi.mock("./ReportReading", () => ({ ReportReading: () => null, readReportSections: () => undefined }));
 
 beforeEach(() => {
+  harness.search = "outcome=Review+the+queue&bot=fern";
   vi.restoreAllMocks();
   harness.actions = [];
   harness.forms = [];
@@ -138,13 +140,13 @@ const cases = [
       bot: "fern",
       team: "team",
       context: "",
-      formats: ["pdf", "csv"],
+      formats: ["pdf"],
       cadence: "daily",
       time: "06:30",
       timezone: "Europe/London",
     },
     label: "Saving…",
-    message: "Recurring schedule saved.",
+    message: "Schedule saved.",
   },
   {
     name: "standing brief",
@@ -256,7 +258,7 @@ const previews = [
     Component: GiveJob,
     label: "Preview first run",
     path: "preview-schedule",
-    result: { next: "2026-12-06T06:30:00Z" },
+    result: { next: "2026-12-06T06:30:00Z", runs: ["2026-12-06T06:30:00Z", "2026-12-07T06:30:00Z"] },
     valueIndex: 8,
     errorIndex: 9,
   },
@@ -386,6 +388,82 @@ it.each([
   const html = renderToStaticMarkup(<Component />);
   expect(html).toContain("&lt;img");
   expect(html).not.toContain('<img src="x"');
+});
+
+describe("schedule builder", () => {
+  const timingIndex = 5;
+  const zonePickerIndex = 6;
+  const job = { title: "Review the queue", outcome: "Review the queue", bot: "fern", team: "team", context: "", formats: ["pdf"] };
+
+  it.each([
+    [{ cadence: "once", time: "09:00", date: "2026-12-24", days: [1], zone: "Asia/Tokyo" }, { cadence: "once", time: "09:00", date: "2026-12-24", timezone: "Asia/Tokyo" }],
+    [{ cadence: "custom", time: "07:15", date: "2026-12-24", days: [5, 1], zone: "Europe/London" }, { cadence: "custom", time: "07:15", days: [1, 5], timezone: "Europe/London" }],
+    [{ cadence: "weekly", time: "06:30", date: "2026-12-24", days: [2], zone: "Europe/London" }, { cadence: "weekly", time: "06:30", timezone: "Europe/London" }],
+  ])("saves %o as its own request body", async (timing, body) => {
+    harness.values[timingIndex] = timing;
+    renderToStaticMarkup(<GiveJob />);
+    await harness.actions[0]();
+    expect(harness.mutate).toHaveBeenCalledExactlyOnceWith("schedules", { ...job, ...body });
+  });
+
+  it("will not save a custom schedule with no days", async () => {
+    harness.values[timingIndex] = { cadence: "custom", time: "07:00", date: "", days: [], zone: "Europe/London" };
+    renderToStaticMarkup(<GiveJob />);
+    const preventDefault = vi.fn();
+    harness.forms[0].onSubmit!({ preventDefault });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(harness.setters[9]).toHaveBeenCalledWith("Choose at least one day.");
+  });
+
+  it("starts with a PDF alongside the Inbox note, marked with a check", () => {
+    const html = renderToStaticMarkup(<GiveJob />);
+    expect(html).toMatch(/<button type="button" class="hb-sb-option mono" aria-pressed="true"><svg[^>]*>.*?<\/svg>PDF<\/button>/);
+    expect(html).toContain('<button type="button" class="hb-sb-option mono" aria-pressed="false">CSV</button>');
+    expect(html).toContain('<span class="hb-sb-always">Inbox note, always</span>');
+  });
+
+  it("opens with Once chosen when New job asks for it, and with Daily otherwise", () => {
+    const chosen = (html: string) => [...html.matchAll(/<input type="radio" name="cadence"( checked="")? value="([a-z]+)"/g)].filter(match => match[1]).map(match => match[2]);
+    harness.search = "cadence=once";
+    const once = renderToStaticMarkup(<GiveJob />);
+    expect(chosen(once)).toEqual(["once"]);
+    expect(once).toMatch(/<label class="hb-sb-option"><input type="radio" name="cadence" checked="" value="once"\/><svg[^>]*>.*?<\/svg>Once<\/label>/);
+    expect(once).toContain('id="hb-date"');
+    for (const search of ["", "cadence=hourly"]) {
+      harness.search = search;
+      expect(chosen(renderToStaticMarkup(<GiveJob />)), search).toEqual(["daily"]);
+    }
+  });
+
+  it("disables preview and save while the timing is incomplete, and says why", () => {
+    harness.values[timingIndex] = { cadence: "once", time: "09:00", date: "", days: [], zone: "Europe/London" };
+    const html = renderToStaticMarkup(<GiveJob />);
+    expect(html).toContain('<p class="hb-sb-runs-note" id="hb-runs-note">Choose a date.</p>');
+    for (const label of ["Preview first run", "Create schedule"])
+      expect(html).toMatch(new RegExp(`<button(?=[^>]*disabled="")(?=[^>]*aria-describedby="hb-runs-note")[^>]*>${label}</button>`));
+  });
+
+  it("names the zone in the Summary and offers no empty zone", () => {
+    harness.values[zonePickerIndex] = true;
+    const html = renderToStaticMarkup(<GiveJob />);
+    expect(html).toContain("Europe/London time");
+    expect(html).toMatch(/<select id="hb-zone">/);
+    expect(html).toContain('<option value="Europe/London" selected="">Europe/London</option>');
+    expect(html).not.toContain('<option value="">');
+  });
+
+  it.each(["", "Local"])("starts from the browser's zone when the saved zone is %o", (saved) => {
+    const prefs = harness.prefs;
+    harness.prefs = { ...prefs, timezone: saved };
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "America/Chicago" } as Intl.ResolvedDateTimeFormatOptions);
+    try {
+      const html = renderToStaticMarkup(<GiveJob />);
+      expect(html).toContain("<span>America/Chicago</span><span> · from this browser · </span>");
+      expect(html).toContain("America/Chicago time");
+    } finally {
+      harness.prefs = prefs;
+    }
+  });
 });
 
 it("keeps a failed sample button action from escaping the transition", async () => {
