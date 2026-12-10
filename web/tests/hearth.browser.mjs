@@ -96,7 +96,7 @@ async function assertShellControls(page, phone, needsYou) {
     assert.equal(await decisions.getAttribute("href"), "/inbox?filter=needs");
   }
   const sections = page.getByRole("navigation", { name: "Sections", exact: true });
-  for (const name of phone ? ["Chat", "Team", "Inbox", "Files", "Settings"] : ["Chat", "Inbox", "Schedules", "Files", "Team"]) {
+  for (const name of phone ? ["Chat", "Team", "Inbox", "Files", "Settings"] : ["Chat", "Board", "Inbox", "Schedules", "Files", "Team"]) {
     await onScreen(sections.getByRole("link", { name, exact: true }), `the ${name} section`);
   }
   if (phone) assert.equal(await sections.getByRole("link", { name: "Settings", exact: true }).getAttribute("href"), "/settings/delivery");
@@ -237,12 +237,12 @@ try {
   // The tabs follow the brand in keyboard order.
   await link("Hob home").focus();
   const tabOrder = [];
-  for (let step = 0; step < 8 && tabOrder.length < 5; step++) {
+  for (let step = 0; step < 9 && tabOrder.length < 6; step++) {
     await page.keyboard.press("Tab");
     const href = await page.evaluate(() => document.activeElement.closest(".hb-tabs") ? document.activeElement.getAttribute("href") : null);
     if (href) tabOrder.push(href);
   }
-  assert.deepEqual(tabOrder, ["/", "/inbox", "/schedules", "/artifacts", "/hobs"], "the header tabs are not all reachable by keyboard");
+  assert.deepEqual(tabOrder, ["/", "/board", "/inbox", "/schedules", "/artifacts", "/hobs"], "the header tabs are not all reachable by keyboard");
   for (const [width, height, phone] of [[1440, 950, false], [390, 844, true]]) {
     await page.setViewportSize({ width, height });
     await assertShellControls(page, phone, needsYou);
@@ -254,7 +254,7 @@ try {
     await expect(page.locator(".hb-brand .hb-workshop")).toBeVisible({ visible: width > 900 });
     const { seen, checked, problems } = await shellFit(page);
     assert.ok(checked > 0, `nothing in the chat was measured at ${width}px`);
-    assert.deepEqual({ seen, problems }, { seen: { brand: 1, workshop: width > 900 ? 1 : 0, tabs: 5, counts: 2, search: 1, account: 1, hobs: 3, requests: 1, threads: 3 }, problems: [] }, `the shell overflowed at ${width}px`);
+    assert.deepEqual({ seen, problems }, { seen: { brand: 1, workshop: width > 900 ? 1 : 0, tabs: 6, counts: 2, search: 1, account: 1, hobs: 3, requests: 1, threads: 3 }, problems: [] }, `the shell overflowed at ${width}px`);
   }
   // Each section holds the same at the collapse points: 661px is the narrowest desktop, 900px moves the workshop to the account menu, 1180px shrinks the jump field.
   {
@@ -265,15 +265,15 @@ try {
       if (message.text().includes("Content Security Policy")) cspViolations.push(`${fitPage.url()}: ${message.text()}`);
     });
     const fitSections = fitPage.getByRole("navigation", { name: "Sections", exact: true });
-    // Inbox, Team and Schedules fill the width under the header, so only the other pages list the hobs.
-    for (const [tab, path, heading, hobs] of [["Inbox", "/inbox", "Inbox", 0], ["Schedules", "/schedules", "A rhythm for your Hobs.", 0], ["Files", "/artifacts", "Files", 3], ["Team", "/hobs", "Your team", 0]]) {
+    // Board, Inbox, Team and Schedules fill the width under the header, so only the other pages list the hobs.
+    for (const [tab, path, heading, hobs] of [["Board", "/board", "Board", 0], ["Inbox", "/inbox", "Inbox", 0], ["Schedules", "/schedules", "A rhythm for your Hobs.", 0], ["Files", "/artifacts", "Files", 3], ["Team", "/hobs", "Your team", 0]]) {
       await fitPage.setViewportSize({ width: 1440, height: 950 });
       await fitPage.goto(origin + path);
       await fitPage.getByRole("main").getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
       await fitSections.getByRole("link", { name: tab, exact: true }).and(fitPage.locator('[aria-current="page"]')).waitFor();
       const wide = await shellFit(fitPage);
       assert.deepEqual(wide.problems, [], `the shell overflowed on ${path} at 1440px`);
-      assert.deepEqual([wide.seen.brand, wide.seen.workshop, wide.seen.tabs, wide.seen.search, wide.seen.account, wide.seen.hobs ?? 0], [1, 1, 5, 1, 1, hobs], `the shell on ${path} is missing a part at 1440px`);
+      assert.deepEqual([wide.seen.brand, wide.seen.workshop, wide.seen.tabs, wide.seen.search, wide.seen.account, wide.seen.hobs ?? 0], [1, 1, 6, 1, 1, hobs], `the shell on ${path} is missing a part at 1440px`);
       for (const width of [661, 900, 1180]) {
         await fitPage.setViewportSize({ width, height: 950 });
         await expect(fitPage.locator(".hb-brand .hb-workshop")).toBeVisible({ visible: width > 900 });
@@ -2513,6 +2513,134 @@ try {
     released = true;
     await workContext.unrouteAll({ behavior: "ignoreErrors" });
     await workContext.close();
+  }
+
+  // The Board: jobs in three counted columns with time and hob filters, every card reachable by keyboard, and a ⌘J chat dock that opens a card's thread and replies in it.
+  {
+    const boardContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block", timezoneId: "UTC" });
+    const boardPage = await boardContext.newPage();
+    boardPage.on("pageerror", e => errors.push(e.message));
+    boardPage.on("console", message => {
+      if (message.text().includes("Content Security Policy")) cspViolations.push(`${boardPage.url()}: ${message.text()}`);
+    });
+    const turns = [], decided = [];
+    boardPage.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === "POST" && path === "/v1/chat-turns") turns.push(request.postDataJSON());
+      if (request.method() === "POST" && /^\/v1\/hearth\/jobs\/[^/]+$/.test(path)) decided.push(path);
+    });
+    const snapshot = () => boardPage.evaluate(() => fetch("/v1/hearth").then(response => response.json()));
+    await boardPage.goto(origin + "/board");
+    const main = boardPage.getByRole("main");
+    await main.getByRole("heading", { name: "Board", level: 1, exact: true }).waitFor();
+    const sections = boardPage.getByRole("navigation", { name: "Sections", exact: true });
+    await expect(sections.getByRole("link", { name: "Board", exact: true })).toHaveAttribute("aria-current", "page");
+    assert.equal(await boardPage.locator(".hb-channels").count(), 0, "the Board shows the channel list");
+    const job = await boardPage.evaluate(() => fetch("/v1/hearth/jobs", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request: "board-sample", title: "Board notebook check", outcome: "Check the board source [sample approval]", bot: "fern", team: "hollow", context: "", formats: [] }) }).then(r => r.ok ? r.json() : undefined));
+    assert.ok(job?.id, "could not give Fern a job");
+    const column = name => main.locator(".hb-board-column").filter({ has: boardPage.getByRole("heading", { name: new RegExp(`^${name}, \\d+$`), level: 2 }) });
+    const card = column("Needs you").getByRole("article", { name: "Board notebook check", exact: true });
+    await card.waitFor({ timeout: 30_000 });
+    const number = (await snapshot()).jobs.find(j => j.id === job.id).number;
+    assert.ok(number > 0, "the job has no server number");
+    await expect(card.locator(".hb-board-id")).toHaveText(`HOB-${number}`);
+    await expect(card.getByText("Permission", { exact: true })).toBeVisible();
+    await expect(card.getByText("Fern wants to open Sample notebook.", { exact: true })).toBeVisible();
+    // Each column's count is its number of cards, and an empty column says so.
+    for (const name of ["Needs you", "In progress", "Done today"]) {
+      const cards = await column(name).getByRole("article").count();
+      await expect(column(name).getByRole("heading", { level: 2 }), `the ${name} count is not its card count`).toHaveAccessibleName(`${name}, ${cards}`);
+      await expect(column(name).locator(".hb-board-count")).toHaveText(String(cards));
+      if (!cards) await column(name).getByText("Nothing here", { exact: true }).waitFor();
+    }
+    await expect(main.getByRole("link", { name: "New job", exact: true })).toHaveAttribute("href", "/schedules/new?cadence=once");
+    // Keyboard: Tab from New job reaches every card in reading order.
+    const cardIds = await main.locator(".hb-board-title button").evaluateAll(buttons => buttons.map(button => button.dataset.thread));
+    assert.ok(cardIds.includes(job.id));
+    await main.getByRole("link", { name: "New job", exact: true }).focus();
+    const reached = [];
+    for (const _ of cardIds) {
+      await boardPage.keyboard.press("Tab");
+      reached.push(await boardPage.evaluate(() => document.activeElement?.dataset.thread));
+    }
+    assert.deepEqual(reached, cardIds, "Tab did not reach every card");
+    // Enter on the card opens its thread in the dock, with focus in the composer and the card marked open.
+    const open = card.getByRole("button", { name: "Board notebook check", exact: true });
+    await open.focus();
+    await boardPage.keyboard.press("Enter");
+    await boardPage.waitForURL(`${origin}/board?job=${encodeURIComponent(job.id)}`);
+    const dock = boardPage.getByRole("complementary", { name: "Chat", exact: true });
+    const toggle = boardPage.locator(".hb-header").getByRole("button", { name: /^Chat/ });
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(toggle).toHaveAttribute("aria-keyshortcuts", "Meta+J Control+J");
+    const box = dock.getByRole("textbox", { name: "Message Fern about this job", exact: true });
+    await expect(box).toBeFocused();
+    await expect(open).toHaveAttribute("aria-current", "true");
+    await expect(card.getByText("Discussing in chat", { exact: true })).toBeVisible();
+    await expect(dock.locator(".hb-dock-head .hb-thread-id")).toHaveText(`HOB-${number}`);
+    await expect(dock.getByRole("link", { name: "Open job", exact: true })).toHaveAttribute("href", `/threads/${job.id}`);
+    await dock.getByRole("region", { name: "Fern wants to open Sample notebook", exact: true }).waitFor();
+    await expect(dock.locator(".thread-in .msg.me").first()).toContainText("Check the board source");
+    // The dock sits beside the columns at its 400px width rather than over them.
+    const [boardBox, dockBox] = [await main.locator(".hb-board").boundingBox(), await dock.boundingBox()];
+    assert.ok(Math.abs(dockBox.width - 400) <= 1 && boardBox.x + boardBox.width <= dockBox.x + 0.5, `the dock is ${dockBox.width}px wide at ${dockBox.x}, the Board ends at ${boardBox.x + boardBox.width}`);
+    // A reply goes to Fern with the job attached and Fern's answer lands in the dock; nothing is decided.
+    await box.fill("Which notebook pages?");
+    await dock.getByRole("button", { name: "Send", exact: true }).click();
+    await expect.poll(() => turns.length, { message: "the reply was not sent" }).toBe(1);
+    assert.deepEqual([turns[0].bot, turns[0].message, turns[0].job], ["fern", "Which notebook pages?", job.id]);
+    // The scripted answer depends on Fern's earlier talk, so the check is that an answer follows the message.
+    await expect.poll(() => dock.locator(".thread-in .col > *").evaluateAll(entries => entries.slice(-2).map(entry => entry.matches(".msg.me") ? `me:${entry.querySelector(".txt")?.textContent}` : entry.matches(".msg:not(.hb-request)") && !entry.hasAttribute("aria-busy") ? "hob" : "other")),
+      { timeout: 30_000, message: "Fern's answer did not follow the reply in the dock" }).toEqual(["me:Which notebook pages?", "hob"]);
+    await dock.locator(".composer-hint").filter({ hasText: /^Enter to send/ }).waitFor({ timeout: 30_000 });
+    await assertHobAccessibility(boardPage);
+    // ⌘J closes the dock and returns focus to the card; ⌘J opens it again on the same card; Escape closes it.
+    await box.focus();
+    await boardPage.keyboard.press("Control+j");
+    await dock.waitFor({ state: "detached" });
+    await expect(open).toBeFocused();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await boardPage.keyboard.press("Control+j");
+    await expect(box).toBeFocused();
+    await boardPage.keyboard.press("Escape");
+    await dock.waitFor({ state: "detached" });
+    await expect(open).toBeFocused();
+    // The header toggle and the dock's Close do the same.
+    await toggle.click();
+    await dock.getByRole("button", { name: "Close chat", exact: true }).click();
+    await dock.waitFor({ state: "detached" });
+    await expect(open).toBeFocused();
+    // The time filter is a menu worked by keyboard; All keeps the card, and the hob filter hides another hob's work.
+    const time = main.getByRole("button", { name: "Started: This week", exact: true });
+    await expect(time).toHaveAttribute("aria-haspopup", "menu");
+    await time.focus();
+    await boardPage.keyboard.press("Enter");
+    const timeMenu = main.getByRole("menu", { name: "Started", exact: true });
+    await expect(timeMenu.getByRole("menuitemradio", { name: "This week", exact: true })).toBeFocused();
+    await boardPage.keyboard.press("ArrowDown");
+    await expect(timeMenu.getByRole("menuitemradio", { name: "All", exact: true })).toBeFocused();
+    await boardPage.keyboard.press("Enter");
+    await timeMenu.waitFor({ state: "detached" });
+    await expect(main.getByRole("button", { name: "Started: All", exact: true })).toBeFocused();
+    await card.waitFor();
+    await main.getByRole("button", { name: "Hob: All hobs", exact: true }).click();
+    await main.getByRole("menu", { name: "Hob", exact: true }).getByRole("menuitemradio", { name: "Pip", exact: true }).click();
+    await expect(card).toHaveCount(0);
+    await main.getByRole("button", { name: "Hob: Pip", exact: true }).click();
+    await main.getByRole("menu", { name: "Hob", exact: true }).getByRole("menuitemradio", { name: "All hobs", exact: true }).click();
+    await card.waitFor();
+    assert.deepEqual(decided, [], "the Board decided a request");
+    // The header keeps the toggle and every tab inside it from the narrowest desktop up, with the dock open.
+    await toggle.click();
+    for (const width of [661, 900, 1180, 1440]) {
+      await boardPage.setViewportSize({ width, height: 900 });
+      const { problems } = await shellFit(boardPage);
+      assert.deepEqual(problems, [], `the Board overflowed at ${width}px with the dock open`);
+      const toggleBox = await toggle.boundingBox(), header = await boardPage.locator(".hb-header").boundingBox();
+      assert.ok(toggleBox && toggleBox.x + toggleBox.width <= header.x + header.width, `the dock toggle spills out of the header at ${width}px`);
+    }
+    await boardContext.close();
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(cspViolations, []);

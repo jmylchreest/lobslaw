@@ -127,7 +127,7 @@ export function listTime(value: string | number, now = new Date()) {
     : at.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
 /** A hob's next scheduled run as the Team card shows it: the 24-hour time, then today, tomorrow or the date. */
 export function nextRunParts(next: string, now = new Date()) {
   const at = new Date(next), start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();

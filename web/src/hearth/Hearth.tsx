@@ -30,6 +30,8 @@ import { isCommandShortcut } from "./commandItems";
 import { AllJobs, JobThreadRows, JobThreadView } from "./JobThread";
 import { channelThreads, jobThreads, threadLabel, type JobThread } from "./jobThreads";
 import { liveJobsForRoom } from "./liveJobs";
+import { Board } from "./Board";
+import { isDockShortcut } from "./boardCards";
 import "./workshop.css";
 import "./styles/today.css";
 import "./styles/drawer.css";
@@ -39,6 +41,7 @@ import "./styles/schedule.css";
 import "./styles/command-bar.css";
 import "./styles/progress.css";
 import "./styles/thread.css";
+import "./styles/board.css";
 
 interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void; threads:JobThread[] }
 const Context = createContext<Desk | null>(null);
@@ -90,6 +93,8 @@ export function Hearth() {
     document.addEventListener("keydown", open);
     return () => document.removeEventListener("keydown", open);
   }, []);
+  const onBoard = !!useMatch({ path: "/board", end: true });
+  const [dock, setDock] = useState(false);
   const seen = useRef<Set<string> | null>(null);
 
   function setDebug(value: boolean) {
@@ -182,8 +187,8 @@ export function Hearth() {
     .filter(thread => thread.kind === "chat" || !team || thread.job?.team === team.id);
   // Layout follows the route <Routes> renders: useMatch decodes the path and matches it as the routes below do.
   const home = !!useMatch("/");
-  // Inbox and Team fill the width under the header; the hob list is chat navigation.
-  const wide = [useMatch("/inbox"), useMatch("/inbox/:deliveryId"), useMatch("/hobs"), useMatch("/schedules/*")].some(Boolean);
+  // Full-width pages under the header; the hob list is chat navigation.
+  const wide = [useMatch("/inbox"), useMatch("/inbox/:deliveryId"), useMatch("/hobs"), useMatch("/schedules/*"), useMatch("/board")].some(Boolean);
   const botRoute = useMatch("/bots/:botId"), newBot = !!useMatch("/bots/new");
   const chatBot = newBot ? undefined : botRoute?.params.botId;
   const threadRoute = useMatch("/threads/:threadId");
@@ -194,6 +199,17 @@ export function Hearth() {
   const phone = usePhoneLayout();
   const { theme } = useHearthTheme();
   const navIds = useId();
+  const docking = onBoard && !phone;
+  useEffect(() => {
+    if (!docking) return;
+    const toggle = (event: KeyboardEvent) => {
+      if (!isDockShortcut(event)) return;
+      event.preventDefault();
+      setDock(open => !open);
+    };
+    document.addEventListener("keydown", toggle);
+    return () => document.removeEventListener("keydown", toggle);
+  }, [docking]);
   // Desktop sections sit in the header; phones keep their bottom tab bar, with Settings in it.
   const sections: { to: string; icon: IconName; label: string }[] = phone ? [
     { to: "/", icon: "chat", label: "Chat" },
@@ -203,6 +219,7 @@ export function Hearth() {
     { to: "/settings/delivery", icon: "settings", label: "Settings" },
   ] : [
     { to: "/", icon: "chat", label: "Chat" },
+    { to: "/board", icon: "board", label: "Board" },
     { to: "/inbox", icon: "inbox", label: "Inbox" },
     { to: "/schedules", icon: "clock", label: "Schedules" },
     { to: "/artifacts", icon: "files", label: "Files" },
@@ -244,6 +261,9 @@ export function Hearth() {
             <button type="button" className="hb-search" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K" title={`Jump to job, hob or file (${applePlatform() ? "⌘K" : "Ctrl K"})`} onClick={() => setCommandOpen(true)}>
               <Icon name="search" size={14}/><span>Jump to job, hob or file</span><kbd aria-hidden="true">{applePlatform() ? "⌘K" : "Ctrl K"}</kbd>
             </button>
+            {docking && <button type="button" className="hb-dock-toggle" aria-pressed={dock} aria-keyshortcuts="Meta+J Control+J" onClick={() => setDock(open => !open)}>
+              <Icon name="chat" size={14}/><span>Chat</span><kbd aria-hidden="true">{applePlatform() ? "⌘J" : "Ctrl J"}</kbd>
+            </button>}
             <AccountMenu user={user} demo={!!state?.demo} groups={groups} team={team} onGroupChange={setGroup}/>
           </header>
         )}
@@ -305,6 +325,7 @@ export function Hearth() {
                   <Routes>
                     <Route path="/" element={<Conversation ready={!!user} onChanged={loadContext} />} />
                     <Route path="/coordinator" element={<Navigate to="/" replace />} />
+                    <Route path="/board" element={<Board dock={docking && dock} onDock={setDock} />} />
                     <Route path="/inbox" element={<Inbox />} />
                     <Route path="/inbox/:deliveryId" element={<Inbox />} />
                     <Route path="/hobs" element={<Team />} />
