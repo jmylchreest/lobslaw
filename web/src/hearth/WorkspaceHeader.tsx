@@ -1,6 +1,7 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import type { Group } from "../api";
-import { AccountMenu, HomeWordmark, WorkspaceIdentity } from "./WorkspaceIdentity";
+import { ChatBoardToggle } from "./PhoneBar";
+import { HomeWordmark, WorkspaceIdentity } from "./WorkspaceIdentity";
 
 /** Matches the phone breakpoint in workshop.css, where the header tabs become a bottom tab bar. */
 export const PHONE_LAYOUT = "(max-width: 660px)";
@@ -16,13 +17,16 @@ export function usePhoneLayout() {
   return useSyncExternalStore(watchPhoneLayout, () => window.matchMedia(PHONE_LAYOUT).matches, () => false);
 }
 
-/** The phone header. On desktop the same controls live in the header beside the section tabs. */
-export function WorkspaceHeader({ groups, team, user, demo, onGroupChange }: {
-  groups: Group[]; team?: Group; user: string; demo: boolean; onGroupChange: (id: string) => void;
+/** The phone header: the workspace, the Chat | Board toggle, then the chips row. On desktop the workspace sits in the header beside the section tabs. */
+export function WorkspaceHeader({ groups, team, onGroupChange, children }: {
+  groups: Group[]; team?: Group; onGroupChange: (id: string) => void; children: ReactNode;
 }) {
   return <header className="hb-top">
-    <HomeWordmark />
-    <WorkspaceIdentity groups={groups} team={team} onGroupChange={onGroupChange} />
-    <AccountMenu user={user} demo={demo} groups={groups} team={team} onGroupChange={onGroupChange} />
+    <div className="hb-top-row">
+      <HomeWordmark />
+      <WorkspaceIdentity groups={groups} team={team} onGroupChange={onGroupChange} />
+      <ChatBoardToggle />
+    </div>
+    {children}
   </header>;
 }

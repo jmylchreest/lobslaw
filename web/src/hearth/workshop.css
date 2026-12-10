@@ -540,19 +540,8 @@
 @media (max-width: 660px) {
   .hb { --hb-margin: 20px; --hb-text-body: 14px; --hb-text-control: 13px; --hb-text-input: 15px; }
   .hb-inbox-shortcut,.hb-header-job,.hb-greeting-note { display: none; }
-  .hb-top { display: flex; align-items: center; gap: 12px; height: var(--hb-header-height); padding: 0 var(--hb-margin); background: var(--hb-deep); }
-  .hb-top .hb-wordmark img { height: 24px; }
-  .hb-top .hb-workspace-id { min-width: 0; margin-left: auto; }
-  .hb-top .hb-workshop { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 0 10px 0 8px; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius-pill); background: var(--hb-card); color: var(--hb-body); font: 500 var(--hb-text-small)/26px var(--hb-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .hb-top .hb-workshop::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--hb-moss-ring); }
-  .hb-top .hb-account-toggle { width: 44px; height: 44px; }
-  .hb-layout { display: block; min-height: auto; padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); background: var(--hb-deep); }
+  .hb-layout { display: block; min-height: auto; padding-bottom: calc(var(--hb-phone-bar) + env(safe-area-inset-bottom, 0px)); background: var(--hb-deep); }
   .hb-layout > main { min-height: 0; background: transparent; overflow: visible; }
-  .hb-tabbar { display: grid; grid-template-columns: repeat(5,1fr); gap: 2px; position: fixed; bottom: max(10px,env(safe-area-inset-bottom)); left: 14px; right: 14px; z-index: 8; padding: 4px; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius-pill); background: var(--hb-card); }
-  .hb-tabbar a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 49px; padding: 5px 0; border-radius: var(--hb-radius-pill); color: var(--hb-body); font-size: var(--hb-text-small); font-weight: 500; }
-  .hb-tabbar a:active { background-image: linear-gradient(var(--hb-press), var(--hb-press)); }
-  .hb-tabbar a.active { background-color: var(--hb-moss-light); color: var(--hb-moss); font-weight: 600; }
-  .hb-tabbar .hb-tab-count { position: absolute; right: 13%; top: 2px; }
   .hb-paused-note { display: block; }
   .hb-account-workshop { display: none; }
   .hb-focused .hb-top,.hb-focused .hb-greeting { display: none; }
