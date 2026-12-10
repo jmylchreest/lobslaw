@@ -351,15 +351,24 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 		l.tools[qualified] = &managedTool{tool: t, rawName: raw, server: srv}
 		pins[raw] = approved
 	}
-	for _, raw := range cfg.ReadOnlyTools {
-		if _, ok := l.tools[name+"."+raw]; !ok {
-			l.log.Warn("mcp: read_only_tools names a tool the server does not offer", "server", name, "tool", raw)
-		}
+	for _, raw := range unofferedTools(cfg.ReadOnlyTools, tools) {
+		l.log.Warn("mcp: read_only_tools names a tool the server does not offer", "server", name, "tool", raw)
 	}
 	l.log.Info("mcp: server ready",
 		"name", name, "server_name", client.ServerInfo().Name,
 		"tools", len(tools))
 	return nil
+}
+
+// unofferedTools checks the server's own list, so a tool awaiting pin approval still counts as offered.
+func unofferedTools(names []string, offered []Tool) []string {
+	var missing []string
+	for _, n := range names {
+		if !slices.ContainsFunc(offered, func(t Tool) bool { return t.Name == n }) {
+			missing = append(missing, n)
+		}
+	}
+	return missing
 }
 
 func (l *Loader) connectServer(ctx context.Context, name string, cfg ServerConfig) (*Client, []Tool, *sandbox.EnforcementReport, error) {
@@ -895,9 +904,7 @@ func (t *managedTool) toolDef() *types.ToolDef {
 	if t.server.cfg.TrustOutput {
 		def.OutputUntrusted = new(false)
 	}
-	if slices.Contains(t.server.cfg.ReadOnlyTools, t.rawName) {
-		def.RiskTier = types.RiskReversible
-	}
+	def.OperatorRead = slices.Contains(t.server.cfg.ReadOnlyTools, t.rawName)
 	return def
 }
 

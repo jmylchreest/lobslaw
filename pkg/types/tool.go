@@ -47,6 +47,8 @@ type ToolDef struct {
 	SidecarOnly    bool         `json:"sidecar_only,omitempty"`
 	RiskTier       RiskTier     `json:"risk_tier"`
 	Effects        *ToolEffects `json:"effects,omitempty"`
+	// OperatorRead exempts the tool from exposure approval only; only operator config can set it.
+	OperatorRead bool `json:"-"`
 }
 
 // ToolPermission is a per-tool grant attached to a role or session.

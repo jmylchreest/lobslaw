@@ -1340,7 +1340,7 @@ type MCPServerConfig struct {
 	TrustOutput bool `koanf:"trust_output,omitempty"`
 
 	// ReadOnlyTools names tools, as the server lists them, that only read the operator's own
-	// data and change nothing; they are registered reversible, so reading them needs no approval.
+	// data and change nothing, so an exposed turn may call them without approval.
 	ReadOnlyTools []string `koanf:"read_only_tools,omitempty"`
 }
 

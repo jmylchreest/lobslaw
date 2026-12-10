@@ -661,7 +661,7 @@ func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef)
 	connectorRead := builtin && turn.ConnectorTool(name) && readOnly && !tool.Effects.Reads
 	// Retrieval is exempt only on the builtin dispatch path, never by an external tool's name.
 	retrieval := builtin && tool.RiskTier == types.RiskCommunicating && (name == "fetch_url" || name == "web_search")
-	exposed := turn.ExposureFrom(ctx) && risky && !connectorRead
+	exposed := turn.ExposureFrom(ctx) && risky && !connectorRead && !tool.OperatorRead
 	reason := ""
 	if exposed && (private || (!retrieval && mode != types.ExposedActionsOff)) {
 		reason = turnExposureReason

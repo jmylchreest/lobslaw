@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/pkg/config"
@@ -28,12 +29,8 @@ func TestReadOnlyToolsOnlyFromOperatorConfig(t *testing.T) {
 		l.tools["house."+raw] = &managedTool{tool: Tool{Name: "house." + raw}, rawName: raw, server: srv}
 	}
 	for _, def := range l.ToolDefs() {
-		want := types.RiskCommunicating
-		if def.Name == "house.status" {
-			want = types.RiskReversible
-		}
-		if def.RiskTier != want {
-			t.Errorf("%s risk = %s, want %s", def.Name, def.RiskTier, want)
+		if want := def.Name == "house.status"; def.OperatorRead != want || def.RiskTier != types.RiskCommunicating {
+			t.Errorf("%s operator read = %v, risk = %s; want %v, communicating", def.Name, def.OperatorRead, def.RiskTier, want)
 		}
 	}
 
@@ -43,5 +40,14 @@ func TestReadOnlyToolsOnlyFromOperatorConfig(t *testing.T) {
 	}
 	if len(manifest.ReadOnlyTools) != 0 {
 		t.Error("a manifest declared its own tools read-only")
+	}
+}
+
+func TestUnofferedToolsUsesTheServersList(t *testing.T) {
+	t.Parallel()
+	// A tool held back for pin approval is still in the server's own list.
+	got := unofferedTools([]string{"status", "pending", "gone"}, []Tool{{Name: "status"}, {Name: "pending"}})
+	if !slices.Equal(got, []string{"gone"}) {
+		t.Fatalf("unoffered = %v, want [gone]", got)
 	}
 }
