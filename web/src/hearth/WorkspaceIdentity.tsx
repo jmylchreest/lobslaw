@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { Link } from "react-router-dom";
-import { api, type Group } from "../api";
+import { api, type Group, type SessionInfo } from "../api";
 import { Icon } from "./Icon";
 
 /** The Hob wordmark linking home. The drawn wordmark is dark, so the dark theme shows it as type instead. */
@@ -12,6 +12,8 @@ export function HomeWordmark() {
 }
 
 export const personName = (name: string) => name.replace(/^user:/, "").replace(/^./, c => c.toUpperCase());
+/** The name to show for a session: the operator's display name as written, else the id tidied. */
+export const sessionName = (session: SessionInfo) => session.display_name || personName(session.user_id);
 
 /** The workshop switcher. The header shows it on desktop, the account menu on narrow desktops, the phone header on phones. */
 export function WorkspaceIdentity({ groups, team, onGroupChange }: {
@@ -29,15 +31,14 @@ export function WorkspaceIdentity({ groups, team, onGroupChange }: {
 }
 
 /** Who is signed in, with Settings, sound, the sample label and signing out. */
-export function AccountMenu({ user, demo, groups, team, onGroupChange }: {
-  user: string; demo: boolean; groups: Group[]; team?: Group; onGroupChange: (id: string) => void;
+export function AccountMenu({ name, demo, groups, team, onGroupChange }: {
+  name: string; demo: boolean; groups: Group[]; team?: Group; onGroupChange: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [signingOut, startSignOut] = useTransition();
   const root = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const menuId = useId();
-  const name = personName(user);
 
   useEffect(() => {
     if (!open) return;

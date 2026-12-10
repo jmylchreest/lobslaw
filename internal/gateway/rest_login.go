@@ -195,8 +195,25 @@ func (s *Server) handleSessionGet(w http.ResponseWriter, r *http.Request) {
 		s.jsonErr(w, http.StatusUnauthorized, err.Error())
 		return
 	}
+	info := map[string]string{"user_id": authn.Claims.UserID}
+	if name := s.displayName(r.Context(), authn.Claims.UserID); name != "" {
+		info["display_name"] = name
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"user_id": authn.Claims.UserID})
+	_ = json.NewEncoder(w).Encode(info)
+}
+
+// displayName is the name the operator gave an enrolled person, for the
+// console to greet them by. An anonymous caller has none, whatever enrolment matches.
+func (s *Server) displayName(ctx context.Context, userID string) string {
+	if userID == types.AnonymousUserID {
+		return ""
+	}
+	u, ok := s.enrolledUser(ctx, userID)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(u.DisplayName)
 }
 
 func (s *Server) handleSessionRevoke(w http.ResponseWriter, r *http.Request) {

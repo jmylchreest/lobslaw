@@ -29,7 +29,7 @@ function render(route: string, state: string, extra: Partial<Snapshot> = {}, tas
   snapshot.now = extra.now ?? "";
   harness.index = 0;
   harness.values = [false, approvals, [], snapshot, [{ id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }],
-    [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "", "", ""];
+    [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
   return renderToStaticMarkup(<MemoryRouter initialEntries={[route]}><Hearth/></MemoryRouter>);
 }
 
@@ -110,7 +110,7 @@ it("opens the thread of work the lead handed a hob in chat from its working card
   const work = [{ id: "step-1", recipient: "pip", sender: "bot:bracken", kind: "task", status: "claimed", subject: "Summarise the notes", origin_turn_id: "turn-1", created_at: "2026-12-06T12:00:00Z" }];
   const bots = [{ id: "bracken", display_name: "Bracken", enabled: true, is_coordinator: true, group_id: "ours" }, { id: "pip", display_name: "Pip", enabled: true, group_id: "ours" }];
   harness.index = 0;
-  harness.values = [false, [], work, snapshot, bots, [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "", "", ""];
+  harness.values = [false, [], work, snapshot, bots, [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
   const page = renderToStaticMarkup(<MemoryRouter initialEntries={["/hobs"]}><Hearth/></MemoryRouter>);
   const pip = page.match(/<article class="hb-team-card working" aria-labelledby="team-pip">(.*?)<\/article>/s)![0];
   expect(pip).toMatch(/href="\/threads\/turn-1"[^>]*>Open job thread</);

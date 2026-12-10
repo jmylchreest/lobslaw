@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/pkg/config"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 func TestBrowserLoginSurvivesRestartAndLogoutStaysRevoked(t *testing.T) {
@@ -119,5 +121,42 @@ func TestCorruptLoginStorePreventsStartup(t *testing.T) {
 	s := NewServer(RESTConfig{Addr: "127.0.0.1:0", LoginSessionFile: path}, nil)
 	if err := s.Start(context.Background()); err == nil {
 		t.Fatal("corrupt store silently discarded")
+	}
+}
+
+func TestSessionCarriesTheEnrolledDisplayName(t *testing.T) {
+	for _, tc := range []struct{ name, want string }{{"Alice", "Alice"}, {"", ""}} {
+		s := startWebREST(t, nil, func(c *RESTConfig) { c.Users[0].DisplayName = tc.name })
+		base := webBaseURL(s)
+		cookie := loginCookie(doJSON(t, http.MethodPost, base+"/v1/session", "", http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice@idp", nil)}}))
+		if cookie == nil {
+			t.Fatal("login failed")
+		}
+		var info map[string]string
+		if err := json.NewDecoder(doJSON(t, http.MethodGet, base+"/v1/session", "", cookieHeader(cookie)).Body).Decode(&info); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := info["display_name"]; got != tc.want || ok != (tc.want != "") {
+			t.Errorf("display_name %q: session = %v", tc.name, info)
+		}
+	}
+}
+
+// An anonymous caller is never greeted by an enrolled person's name, even one the matcher would find.
+func TestAnonymousSessionCarriesNoDisplayName(t *testing.T) {
+	t.Parallel()
+	users := []config.UserConfig{{ID: "ANON", DisplayName: "Someone enrolled", Channels: []config.UserChannelAddrConfig{{Type: ChannelREST, Address: types.AnonymousUserID}}}}
+	s := NewServer(RESTConfig{Users: users, DefaultScope: "public"}, nil)
+	w := httptest.NewRecorder()
+	s.handleSessionGet(w, httptest.NewRequest(http.MethodGet, "/v1/session", nil))
+	var info map[string]string
+	if err := json.NewDecoder(w.Body).Decode(&info); err != nil {
+		t.Fatalf("status %d: %v", w.Code, err)
+	}
+	if info["user_id"] != types.AnonymousUserID {
+		t.Fatalf("not anonymous: %v", info)
+	}
+	if _, ok := info["display_name"]; ok {
+		t.Errorf("anonymous session = %v", info)
 	}
 }

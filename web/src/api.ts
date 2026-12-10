@@ -42,7 +42,7 @@ export type InboxItem = Require<Omit<REST<ConsoleInboxItemJson>, "revision" | "t
 
 export interface GitHubStatus { connected: boolean; pending: boolean; login?: string; flow?: "pending" | "connected" | "denied" | "expired" | "failed" }
 export interface GitHubConnectInfo { url: string; code: string }
-export interface SessionInfo { user_id: string }
+export interface SessionInfo { user_id: string; display_name?: string }
 export interface ReportReference { id: string; version: number }
 export interface ChatTurn {
   id: string; bot?: string; session_id?: string; message: string;
