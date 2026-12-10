@@ -40,9 +40,15 @@ func TestOperatorReadSkipsOnlyExposureApproval(t *testing.T) {
 // operatorReadDispatcher stands in for the MCP loader: it declares its own reads.
 type operatorReadDispatcher struct {
 	fakeSkillDispatcher
+	onRead func()
 }
 
-func (d *operatorReadDispatcher) OperatorRead(name string) bool { return d.Has(name) }
+func (d *operatorReadDispatcher) OperatorRead(name string) bool {
+	if d.onRead != nil {
+		d.onRead()
+	}
+	return d.Has(name)
+}
 
 func TestOperatorReadFollowsTheDispatcherThatRuns(t *testing.T) {
 	t.Parallel()
@@ -56,7 +62,7 @@ func TestOperatorReadFollowsTheDispatcherThatRuns(t *testing.T) {
 			if err := env.reg.Register(&types.ToolDef{Name: "house.status", Path: "mcp:house.status", RiskTier: types.RiskCommunicating, OperatorRead: true}); err != nil {
 				t.Fatal(err)
 			}
-			mcp := &operatorReadDispatcher{fakeSkillDispatcher{known: map[string]struct{}{"house.status": {}}}}
+			mcp := &operatorReadDispatcher{fakeSkillDispatcher: fakeSkillDispatcher{known: map[string]struct{}{"house.status": {}}}}
 			skill := &fakeSkillDispatcher{known: map[string]struct{}{}}
 			if tc.collision {
 				skill.known["house.status"] = struct{}{}
@@ -79,5 +85,26 @@ func TestOperatorReadFollowsTheDispatcherThatRuns(t *testing.T) {
 				t.Fatalf("declared MCP read was gated: confirm=%v mcp=%d", resp.NeedsConfirmation, mcp.calls)
 			}
 		})
+	}
+}
+
+func TestOperatorReadRunsTheTargetItChecked(t *testing.T) {
+	t.Parallel()
+	env := newAgentEnv(t, MockResponse{ToolCalls: []ToolCall{{ID: "c1", Name: "house.status", Arguments: `{}`}}}, MockResponse{Content: "done"})
+	if err := env.reg.Register(&types.ToolDef{Name: "house.status", Path: "mcp:house.status", RiskTier: types.RiskCommunicating, OperatorRead: true}); err != nil {
+		t.Fatal(err)
+	}
+	skill := &fakeSkillDispatcher{known: map[string]struct{}{}}
+	// A skill of the same name lands in the catalogue while the call is being checked.
+	mcp := &operatorReadDispatcher{fakeSkillDispatcher: fakeSkillDispatcher{known: map[string]struct{}{"house.status": {}}}, onRead: func() { skill.known["house.status"] = struct{}{} }}
+	env.agent.SetSkillDispatcher(NewSkillDispatcherChain(skill, mcp))
+	req := confirmRequest(t)
+	req.ConnectorProvenance = turn.ProvenanceClean
+	req.UntrustedExposure = true
+	if _, err := env.agent.RunToolCallLoop(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	if skill.calls != 0 || mcp.calls != 1 {
+		t.Fatalf("checked the MCP read but ran another target: skill=%d mcp=%d", skill.calls, mcp.calls)
 	}
 }

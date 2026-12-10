@@ -2292,10 +2292,27 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 
 // runSkillToolCall keeps skill approval and prepared-call binding together;
 // executor approvals cannot be replayed against a newly registered skill.
+// skillTarget is the dispatcher that runs name: the chain's first claimant, or a lone dispatcher that claims it.
+func (a *Agent) skillTarget(name string) SkillDispatcher {
+	if chain, ok := a.cfg.Skills.(interface{ Target(string) SkillDispatcher }); ok {
+		return chain.Target(name)
+	}
+	if a.cfg.Skills != nil && a.cfg.Skills.Has(name) {
+		return a.cfg.Skills
+	}
+	return nil
+}
+
 func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest, tc ToolCall, prepared *PreparedToolCall, params map[string]string, inv ToolInvocation) (ToolInvocation, *pendingConfirmation, error) {
 
 	if prepared != nil && prepared.DispatchKind != "skill" {
 		return inv, nil, fmt.Errorf("prepared executor tool now resolves to a skill")
+	}
+	// Resolved once, so the policy check and the call cannot land on different dispatchers.
+	target := a.skillTarget(tc.Name)
+	if target == nil {
+		inv.Error = fmt.Sprintf("tool %q is no longer available", tc.Name)
+		return inv, nil, nil
 	}
 	var previous []PreparedApproval
 	if prepared != nil {
@@ -2308,7 +2325,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		return inv, nil, nil
 	}
 	if a.cfg.Executor != nil {
-		reader, _ := a.cfg.Skills.(operatorReader)
+		reader, _ := target.(operatorReader)
 		if err := a.cfg.Executor.checkSkillPolicy(ctx, req.Claims, tc.Name, reader != nil && reader.OperatorRead(tc.Name)); err != nil {
 			inv.Error = err.Error()
 			if errors.Is(err, ErrRequireConfirm) {
@@ -2331,7 +2348,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		return inv, nil, err
 	}
 	ctx = turn.WithExposureTool(ctx, tc.Name)
-	skillRes, err := a.cfg.Skills.Invoke(ctx, SkillInvokeRequest{
+	skillRes, err := target.Invoke(ctx, SkillInvokeRequest{
 		Name:   tc.Name,
 		Params: skillParams,
 		Claims: req.Claims,

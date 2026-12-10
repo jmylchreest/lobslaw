@@ -37,16 +37,14 @@ func (c *SkillDispatcherChain) Has(name string) bool {
 	return false
 }
 
-// OperatorRead asks only the dispatcher that will run name, so a colliding skill never borrows an MCP read exemption.
-func (c *SkillDispatcherChain) OperatorRead(name string) bool {
+// Target returns the dispatcher that claims name, or nil, so a caller can check and run the same one.
+func (c *SkillDispatcherChain) Target(name string) SkillDispatcher {
 	for _, d := range c.dispatchers {
-		if d == nil || !d.Has(name) {
-			continue
+		if d != nil && d.Has(name) {
+			return d
 		}
-		r, ok := d.(operatorReader)
-		return ok && r.OperatorRead(name)
 	}
-	return false
+	return nil
 }
 
 // operatorReader is a dispatcher that knows which of its tools the operator declared read-only.
