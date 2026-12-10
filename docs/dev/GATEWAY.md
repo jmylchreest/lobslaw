@@ -82,7 +82,7 @@ User-data routes (`/v1/*` except login's Bearer exchange) return **401** when `R
 | `GET  /v1/plan` | Upcoming commitments + scheduled tasks | 200, 401, 405, 500 |
 | `GET  /v1/capabilities` | Discovery flags (does not grant access) | 200, 401 |
 | `POST /v1/session` | JWT → opaque login cookie | 200, 401, 403 (not enrolled) |
-| `GET  /v1/session` | Current login identity | 200, 401 |
+| `GET  /v1/session` | Current login identity: `user_id`, the stable identity, and `display_name` when the enrolled user has one | 200, 401 |
 | `DELETE /v1/session` | Revoke cookie + cancel tracked streams | 200, 401, 403 |
 | `GET  /` | Embedded SPA when FunctionUIWeb is on and assets were built | 200, 404 |
 | `POST /telegram` | Telegram webhook (if `Telegram` configured on the server) | 200, 401 |

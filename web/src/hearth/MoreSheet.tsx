@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { NavLink, useMatch } from "react-router-dom";
 import { Icon, type IconName } from "./Icon";
-import { personName } from "./WorkspaceIdentity";
 
 const places: { to: string; icon: IconName; label: string }[] = [
   { to: "/hobs", icon: "hobs", label: "Team" },
@@ -11,7 +10,7 @@ const places: { to: string; icon: IconName; label: string }[] = [
 ];
 
 /** The bottom bar's More tab and its sheet: Team, Files, All jobs, Settings and Search, which phones have no other way to open. */
-export function MoreTab({ needsYou, user, demo, onSearch }: { needsYou: number; user: string; demo: boolean; onSearch: () => void }) {
+export function MoreTab({ needsYou, name, demo, onSearch }: { needsYou: number; name: string; demo: boolean; onSearch: () => void }) {
   const [open, setOpen] = useState(false);
   const elsewhere = [useMatch("/hobs/*"), useMatch("/artifacts/*"), useMatch("/threads"), useMatch("/settings/*")].some(Boolean);
   return <>
@@ -19,11 +18,11 @@ export function MoreTab({ needsYou, user, demo, onSearch }: { needsYou: number; 
       <Icon name="more" />
       <span>More</span>
     </button>
-    {open && <MoreSheet needsYou={needsYou} user={user} demo={demo} onClose={() => setOpen(false)} onSearch={onSearch} />}
+    {open && <MoreSheet needsYou={needsYou} name={name} demo={demo} onClose={() => setOpen(false)} onSearch={onSearch} />}
   </>;
 }
 
-function MoreSheet({ needsYou, user, demo, onClose, onSearch }: { needsYou: number; user: string; demo: boolean; onClose: () => void; onSearch: () => void }) {
+export function MoreSheet({ needsYou, name, demo, onClose, onSearch }: { needsYou: number; name: string; demo: boolean; onClose: () => void; onSearch: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   useEffect(() => {
@@ -38,7 +37,6 @@ function MoreSheet({ needsYou, user, demo, onClose, onSearch }: { needsYou: numb
     close();
     onSearch();
   };
-  const name = personName(user);
   return <dialog ref={dialog} className="hb-more-sheet" aria-labelledby={heading} onClose={onClose}
     onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <h2 id={heading} className="sr-only">More</h2>

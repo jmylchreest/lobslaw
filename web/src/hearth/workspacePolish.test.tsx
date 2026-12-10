@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Hearth } from "./Hearth";
-import { AccountMenu } from "./WorkspaceIdentity";
+import { MoreSheet } from "./MoreSheet";
+import { AccountMenu, sessionName } from "./WorkspaceIdentity";
 import type { Snapshot } from "./model";
 
 const harness = vi.hoisted(() => ({ index: 0, values: [] as unknown[] }));
@@ -35,7 +36,7 @@ function render(path: string, snapshot = state) {
   harness.index = 0;
   harness.values = [false, [], [], snapshot,
     [{ id: "bracken", display_name: "Bracken", enabled: true, is_coordinator: true, group_id: "ours" }],
-    [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "Jim Hollow", "", "", ""];
+    [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "e.e. Hollow", "", "", ""];
   return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><Hearth/></MemoryRouter>);
 }
 
@@ -46,8 +47,8 @@ it("keeps the brand, workshop and account in the header, identical across Home, 
   expect(brands[0]).toContain("Hollow Lane workshop");
   for (const brand of brands) expect(brand).toBe(brands[0]);
   const accounts = pages.map(html => html.match(/<div class="hb-account">.*?<\/header>/s)![0]);
-  // The session's display name, not the user id.
-  expect(accounts[0]).toContain('aria-label="Jim Hollow, account menu"');
+  // The session's display name, as the operator wrote it.
+  expect(accounts[0]).toContain('aria-label="e.e. Hollow, account menu"');
   for (const account of accounts) expect(account).toBe(accounts[0]);
   // The shortcut glyph stays out of the jump field's name.
   expect(pages[0]).toMatch(/<span>Jump to job, hob or file<\/span><kbd aria-hidden="true">/);
@@ -59,7 +60,7 @@ it("keeps Settings, sound, the sample label and the workshop switcher in the acc
   const menu = (demo: boolean) => {
     harness.index = 0;
     harness.values = [true];
-    return renderToStaticMarkup(<MemoryRouter><AccountMenu user="user:james" demo={demo} groups={[{ id: "ours", name: "Hollow Lane workshop" }, { id: "theirs", name: "Mill workshop" }] as never} team={{ id: "ours", name: "Hollow Lane workshop" } as never} onGroupChange={vi.fn()}/></MemoryRouter>);
+    return renderToStaticMarkup(<MemoryRouter><AccountMenu name="James" demo={demo} groups={[{ id: "ours", name: "Hollow Lane workshop" }, { id: "theirs", name: "Mill workshop" }] as never} team={{ id: "ours", name: "Hollow Lane workshop" } as never} onGroupChange={vi.fn()}/></MemoryRouter>);
   };
   const sample = menu(true);
   expect(sample).toContain('aria-expanded="true"');
@@ -183,4 +184,14 @@ it("gives an unknown address a page that leads back to chat and the Inbox", () =
   expect(page).toContain('<h1 id="not-found-title">Nothing here</h1>');
   expect(page).toMatch(/<a class="hb-btn primary" href="\/"[^>]*>.*?Back to chat<\/a>/s);
   expect(page).toMatch(/<a class="hb-btn" href="\/inbox"[^>]*>.*?Back to Inbox<\/a>/s);
+});
+
+it("shows a display name as written and tidies only an id", () => {
+  expect(sessionName({ user_id: "user:james", display_name: "e.e. cummings" })).toBe("e.e. cummings");
+  expect(sessionName({ user_id: "user:james", display_name: "user: studios" })).toBe("user: studios");
+  expect(sessionName({ user_id: "user:james" })).toBe("James");
+  harness.index = 0;
+  harness.values = [];
+  const sheet = renderToStaticMarkup(<MemoryRouter><MoreSheet needsYou={0} name="e.e. cummings" demo={false} onClose={vi.fn()} onSearch={vi.fn()}/></MemoryRouter>);
+  expect(sheet).toContain("Signed in as e.e. cummings");
 });

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/pkg/config"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 func TestBrowserLoginSurvivesRestartAndLogoutStaysRevoked(t *testing.T) {
@@ -138,5 +139,24 @@ func TestSessionCarriesTheEnrolledDisplayName(t *testing.T) {
 		if got, ok := info["display_name"]; got != tc.want || ok != (tc.want != "") {
 			t.Errorf("display_name %q: session = %v", tc.name, info)
 		}
+	}
+}
+
+// An anonymous caller is never greeted by an enrolled person's name, even one the matcher would find.
+func TestAnonymousSessionCarriesNoDisplayName(t *testing.T) {
+	t.Parallel()
+	users := []config.UserConfig{{ID: "ANON", DisplayName: "Someone enrolled", Channels: []config.UserChannelAddrConfig{{Type: ChannelREST, Address: types.AnonymousUserID}}}}
+	s := NewServer(RESTConfig{Users: users, DefaultScope: "public"}, nil)
+	w := httptest.NewRecorder()
+	s.handleSessionGet(w, httptest.NewRequest(http.MethodGet, "/v1/session", nil))
+	var info map[string]string
+	if err := json.NewDecoder(w.Body).Decode(&info); err != nil {
+		t.Fatalf("status %d: %v", w.Code, err)
+	}
+	if info["user_id"] != types.AnonymousUserID {
+		t.Fatalf("not anonymous: %v", info)
+	}
+	if _, ok := info["display_name"]; ok {
+		t.Errorf("anonymous session = %v", info)
 	}
 }

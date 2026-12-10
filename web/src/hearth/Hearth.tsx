@@ -26,7 +26,7 @@ import { usePhoneLayout, WorkspaceHeader } from "./WorkspaceHeader";
 import { MoreTab } from "./MoreSheet";
 import { NeedsYouBanner, PhoneChips } from "./PhoneBar";
 import { BOARD_PATH, hobRequests } from "./phone";
-import { AccountMenu, HomeWordmark, personName, WorkspaceIdentity } from "./WorkspaceIdentity";
+import { AccountMenu, HomeWordmark, personName, sessionName, WorkspaceIdentity } from "./WorkspaceIdentity";
 import { useHearthTheme } from "./hearthTheme";
 import { CommandBar } from "./CommandBar";
 import { isCommandShortcut } from "./commandItems";
@@ -127,7 +127,7 @@ export function Hearth() {
       setRoster(bots);
       setGroups(teams);
       setUser(session.user_id);
-      setUserName(session.display_name ?? session.user_id);
+      setUserName(sessionName(session));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -249,7 +249,7 @@ export function Hearth() {
           ? <Link key={to} to={to} className={chat ? "active" : ""} aria-current={chat ? "page" : undefined} {...naming}>{content}</Link>
           : <NavLink key={to} to={to} className={({ isActive }) => isActive ? "active" : ""} {...naming}>{content}</NavLink>;
       })}
-      {phone && <MoreTab needsYou={summary.needsYou} user={userName} demo={!!state?.demo} onSearch={() => setCommandOpen(true)} />}
+      {phone && <MoreTab needsYou={summary.needsYou} name={userName} demo={!!state?.demo} onSearch={() => setCommandOpen(true)} />}
     </nav>
   );
 
@@ -273,7 +273,7 @@ export function Hearth() {
             {docking && <button type="button" className="hb-dock-toggle" aria-pressed={dock} aria-keyshortcuts="Meta+J Control+J" onClick={() => setDock(open => !open)}>
               <Icon name="chat" size={14}/><span>Chat</span><kbd aria-hidden="true">{applePlatform() ? "⌘J" : "Ctrl J"}</kbd>
             </button>}
-            <AccountMenu user={userName} demo={!!state?.demo} groups={groups} team={team} onGroupChange={setGroup}/>
+            <AccountMenu name={userName} demo={!!state?.demo} groups={groups} team={team} onGroupChange={setGroup}/>
           </header>
         )}
         <div className={`hb-layout${wide ? " wide" : ""}`}>
