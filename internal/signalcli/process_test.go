@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +85,9 @@ func TestSupervisedProcessIsConfinedAndSpeaksJSONRPC(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dataDir, "canary-path"), []byte(canary), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dataDir, "test-pid"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	proxyURL, heads := fakeEgressSocket(t)
 	self, err := os.Executable()
 	if err != nil {
@@ -155,6 +159,16 @@ func TestSupervisedProcessIsConfinedAndSpeaksJSONRPC(t *testing.T) {
 	}
 	if obs.DirectDial {
 		t.Error("child reached the network directly")
+	}
+	// The dynamic loader resolves $ORIGIN through it, as Java's launcher needs.
+	if obs.Executable != self {
+		t.Errorf("/proc/self/exe = %q, want %q", obs.Executable, self)
+	}
+	if obs.SawHostProcess {
+		t.Error("child's /proc shows the host's processes")
+	}
+	if obs.ReadEnviron {
+		t.Error("child read another process's environment")
 	}
 	if obs.ProxyResponse != "HTTP/1.1 200 Connection established" {
 		t.Errorf("CONNECT through the JVM proxy options: %q %s", obs.ProxyResponse, obs.ProxyErr)

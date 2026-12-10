@@ -53,7 +53,7 @@ func installPrivateRoot(p *Policy, env []string) (bool, error) {
 		}
 		return false, fmt.Errorf("unshare mount namespace: %w", err)
 	}
-	if err := buildRoot(grants); err != nil {
+	if err := buildRoot(grants, p.Namespaces.PID); err != nil {
 		return false, err
 	}
 	enterWorkingDir(cwd, wd, env)
@@ -66,7 +66,7 @@ type rootSource struct {
 	real string // where fd leads on the host
 }
 
-func buildRoot(grants []rootGrant) error {
+func buildRoot(grants []rootGrant, ownPID bool) error {
 	if err := unix.Mount("", "/", "", unix.MS_REC|unix.MS_PRIVATE, ""); err != nil {
 		return fmt.Errorf("make mounts private: %w", err)
 	}
@@ -79,8 +79,12 @@ func buildRoot(grants []rootGrant) error {
 		}
 	}()
 	shm := ownShm(grants)
+	var proc *rootGrant
+	if ownPID {
+		proc = ownDir(grants, procDir)
+	}
 	for _, g := range grants {
-		if shm != nil && g.Path == sharedMemoryDir {
+		if (shm != nil && g.Path == sharedMemoryDir) || (proc != nil && g.Path == procDir) {
 			continue
 		}
 		fd, err := unix.Open(g.Path, unix.O_PATH|unix.O_CLOEXEC, 0)
@@ -126,6 +130,11 @@ func buildRoot(grants []rootGrant) error {
 			return fmt.Errorf("mount %s: %w", sharedMemoryDir, err)
 		}
 	}
+	if proc != nil {
+		if err := mountOwnProc(base, baseSt.Dev, *proc); err != nil {
+			return fmt.Errorf("mount %s: %w", procDir, err)
+		}
+	}
 
 	if err := unix.Chdir(rootBase); err != nil {
 		return fmt.Errorf("enter root tmpfs: %w", err)
@@ -157,17 +166,45 @@ const sharedMemoryDir = "/dev/shm"
 // object the tool is meant to share, and a grant of /dev names the host's
 // devices; either way the host's /dev/shm is bound as it is, so no
 // granted path is hidden under a fresh tmpfs.
-func ownShm(grants []rootGrant) *rootGrant {
-	var shm *rootGrant
+func ownShm(grants []rootGrant) *rootGrant { return ownDir(grants, sharedMemoryDir) }
+
+// procDir is the process filesystem. In a PID namespace of the target's
+// own, a grant of it alone gets a procfs of that namespace, showing only
+// the target's processes; the host's is never bound there. The dynamic
+// loader resolves $ORIGIN through /proc/self/exe, and the JVM reads it.
+const procDir = "/proc"
+
+// ownDir is the grant of dir alone, with no grant inside or above it, or nil.
+func ownDir(grants []rootGrant, dir string) *rootGrant {
+	var own *rootGrant
 	for i, g := range grants {
 		switch {
-		case g.Path == sharedMemoryDir:
-			shm = &grants[i]
-		case pathWithin(g.Path, sharedMemoryDir), pathWithin(sharedMemoryDir, g.Path):
+		case g.Path == dir:
+			own = &grants[i]
+		case pathWithin(g.Path, dir), pathWithin(dir, g.Path):
 			return nil
 		}
 	}
-	return shm
+	return own
+}
+
+// mountOwnProc mounts a procfs of this PID namespace at /proc in the root.
+func mountOwnProc(base int, baseDev uint64, g rootGrant) error {
+	parent, name, err := mountpoint(base, baseDev, g.Path, true)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(parent) }()
+	target, err := unix.Openat(parent, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(target) }()
+	flags := uintptr(unix.MS_NOSUID | unix.MS_NODEV | unix.MS_NOEXEC)
+	if !g.Write {
+		flags |= unix.MS_RDONLY
+	}
+	return unix.Mount("proc", fdPath(target), "proc", flags, "")
 }
 
 // mountOwnShm mounts a fresh tmpfs at /dev/shm in the root, sticky and

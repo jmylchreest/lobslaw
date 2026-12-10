@@ -28,8 +28,9 @@ const jvmTmpDir = "tmp"
 // bundle (it pins Signal's own) and no resolver (the proxy resolves).
 var signalPresets = []string{"system-libs", "devices"}
 
-// signalRequire are the mechanisms signal-cli must get or not start.
-var signalRequire = []string{sandbox.MechLandlock, sandbox.MechUserNS, sandbox.MechNetNS, sandbox.MechNetFilter}
+// signalRequire are the mechanisms signal-cli must get or not start. Without
+// the private root, its /proc grant would be the host's.
+var signalRequire = []string{sandbox.MechLandlock, sandbox.MechUserNS, sandbox.MechNetNS, sandbox.MechNetFilter, sandbox.MechPrivateRoot}
 
 // SpawnConfig is how signal-cli is started.
 type SpawnConfig struct {
@@ -136,6 +137,8 @@ func spawnPolicy(inst Install, dataDir string, holder *sandbox.Protection) (*san
 	base := sandbox.SubprocessPolicy{ExecDirs: inst.execDirs(), Isolated: true}.Build()
 	base.Mounts = slices.DeleteFunc(base.Mounts, func(m sandbox.PolicyMount) bool { return m.Path == "/tmp" })
 	base.Mounts = append(base.Mounts, sandbox.PolicyMount{Path: dataDir, Read: true, Write: true})
+	// The JVM finds its libraries through /proc/self/exe. The private root gives it a /proc of its own PID namespace.
+	base.Mounts = append(base.Mounts, sandbox.PolicyMount{Path: "/proc", Read: true})
 	// Refused, not degraded, if any of these cannot apply: they are what
 	// keeps the keys and the control channel to signal-cli alone.
 	base.Require = signalRequire
