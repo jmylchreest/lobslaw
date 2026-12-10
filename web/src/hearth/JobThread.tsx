@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Markdown } from "../components/Markdown";
 import { useBotChat } from "../components/ChatSessions";
@@ -54,7 +54,8 @@ export function JobThreadView() {
   return <ThreadRoom key={thread.id} thread={thread} />;
 }
 
-function ThreadRoom({ thread }: { thread: JobThread }) {
+/** A thread and its composer; the Board's dock passes its own head in place of the page header. */
+export function ThreadRoom({ thread, head }: { thread: JobThread; head?: ReactNode }) {
   const { state, bots, taskRecords, user, coordinator } = useDesk();
   const { session, send, stop, history, showsReplies } = useBotChat(thread.bot);
   useStoredConversation(thread.bot, history);
@@ -92,14 +93,14 @@ function ThreadRoom({ thread }: { thread: JobThread }) {
   </p>;
   return <div className="hb-conversation">
     <div className="chat hb-room hb-job-thread">
-      <header className="room-head">
+      {head ?? <header className="room-head">
         <Portrait bot={thread.bot} size={24} />
         <div className="grow">
           <div className="room-nm">{label && <span className={`hb-thread-id ${thread.tone}`}>{label}</span>}<h1><bdi dir="auto">{thread.title}</bdi></h1></div>
           <div className="meta">{name} · {thread.state.replace(/^./, c => c.toUpperCase())}</div>
         </div>
         {thread.job && <div className="room-actions"><Link className="hb-btn hb-head-btn" to={`/jobs/${encodeURIComponent(thread.job.id)}`}>Work record</Link></div>}
-      </header>
+      </header>}
       <div ref={element => { pane.current = element; return showsReplies(element); }} className="thread" tabIndex={0} aria-label={`${called} thread`}>
         <div className="thread-in">
           <div className="col gap-lg">

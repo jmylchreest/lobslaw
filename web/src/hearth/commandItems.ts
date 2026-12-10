@@ -39,6 +39,7 @@ export type WorkspaceState =
 
 const goTo: CommandOption[] = [
   { kind: "go", key: "go-chat", label: "Main chat", icon: "chat", to: "/" },
+  { kind: "go", key: "go-board", label: "Board", icon: "board", to: "/board" },
   { kind: "go", key: "go-inbox", label: "Inbox", icon: "inbox", to: "/inbox" },
   { kind: "go", key: "go-hobs", label: "Team", icon: "hobs", to: "/hobs" },
   { kind: "go", key: "go-files", label: "Files", icon: "files", to: "/artifacts" },

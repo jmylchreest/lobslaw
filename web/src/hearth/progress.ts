@@ -2,9 +2,9 @@ import type { Progress, Snapshot } from "./model";
 
 /** A report older than this no longer says what the hob is doing now, so its percent and bar go. */
 export const PROGRESS_STALE_MS = 5 * 60_000;
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
+export const SECOND = 1000;
+export const MINUTE = 60 * SECOND;
+export const HOUR = 60 * MINUTE;
 
 /** A hob's latest report as the console shows it; step is the hob's own words and is only ever rendered as plain text. */
 export interface ProgressView { bot: string; step: string; percent?: number; age: number; stale: boolean }
