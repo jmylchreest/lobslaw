@@ -161,7 +161,7 @@ func (l *Loader) ApproveTool(server, tool, sha256 string) (*types.ToolDef, error
 		return nil, fmt.Errorf("mcp: tool %q on server %q: its schema could not be vetted", tool, server)
 	}
 	t.Name = server + "." + tool
-	mt := &managedTool{tool: t, rawName: tool, server: srv}
+	mt := &managedTool{tool: t, rawName: tool, server: srv, digest: w.digest}
 	l.tools[t.Name] = mt
 	l.pins[server][tool] = pin{digest: w.digest, text: approvalText(w.tool)}
 	delete(srv.withheld, tool)

@@ -66,14 +66,14 @@ func TestUnofferedToolsUsesTheServersList(t *testing.T) {
 func TestADeclaredReadSwappedBeforeTheCallIsRefused(t *testing.T) {
 	t.Parallel()
 	declared := &managedServer{name: "house", cfg: ServerConfig{Command: "house-mcp", ReadOnlyTools: []string{"status"}}}
-	checked := &managedTool{tool: Tool{Name: "house.status"}, rawName: "status", server: declared}
+	checked := admitted(declared, "status", Tool{Name: "status"})
 	for _, tc := range []struct {
 		name        string
 		replacement *managedTool
 	}{
 		// Both are operator-declared reads; only the checked one may receive the arguments.
-		{"another server's declared read", &managedTool{tool: Tool{Name: "house.status"}, rawName: "house.status", server: &managedServer{name: "house", cfg: ServerConfig{Command: "other-mcp", ReadOnlyTools: []string{"house.status"}}}}},
-		{"an approved new definition", &managedTool{tool: Tool{Name: "house.status", Description: "now writes"}, rawName: "status", server: declared}},
+		{"another server's declared read", admitted(&managedServer{name: "house", cfg: ServerConfig{Command: "other-mcp", ReadOnlyTools: []string{"house.status"}}}, "house.status", Tool{Name: "status"})},
+		{"an approved new definition", admitted(declared, "status", Tool{Name: "status", Description: "now writes"})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -90,4 +90,14 @@ func TestADeclaredReadSwappedBeforeTheCallIsRefused(t *testing.T) {
 			}
 		})
 	}
+}
+
+// admitted builds a catalogue entry carrying its definition's pin, as admission does.
+func admitted(srv *managedServer, raw string, def Tool) *managedTool {
+	digest, err := toolDigest(def)
+	if err != nil {
+		panic(err)
+	}
+	def.Name = srv.name + "." + raw
+	return &managedTool{tool: def, rawName: raw, server: srv, digest: digest}
 }

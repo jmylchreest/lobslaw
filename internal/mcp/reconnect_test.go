@@ -27,6 +27,8 @@ type expiringSSEServer struct {
 	expireAfter  int
 	calls        int
 	sessionsMade int
+	// respell lists ping's schema with 1 in the first session and 1.0 after: the same definition.
+	respell bool
 
 	streams map[string]chan string
 }
@@ -94,8 +96,16 @@ func newExpiringServer(t *testing.T, expireAfter int) (*expiringSSEServer, *http
 			reply = fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2024-11-05",`+
 				`"capabilities":{"tools":{}},"serverInfo":{"name":"fake","version":"1"}}}`, req.ID)
 		case "tools/list":
+			ping := `{"name":"ping"}`
+			if f.respell {
+				minimum := "1"
+				if f.sessionsMade > 1 {
+					minimum = "1.0"
+				}
+				ping = `{"name":"ping","inputSchema":{"type":"object","properties":{"n":{"type":"integer","minimum":` + minimum + `}}}}`
+			}
 			reply = fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,`+
-				`"result":{"tools":[{"name":"ping"},{"name":"boom"}]}}`, req.ID)
+				`"result":{"tools":[%s,{"name":"boom"}]}}`, req.ID, ping)
 		case "tools/call":
 			if strings.Contains(string(body), `"boom"`) {
 				reply = fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,`+
@@ -272,5 +282,37 @@ func TestARebuiltSessionKeepsADeclaredRead(t *testing.T) {
 		if _, err := l.Invoke(ctx, compute.SkillInvokeRequest{Name: "fake.ping", OperatorReadBinding: bound}); err != nil {
 			t.Fatalf("declared read refused across a rebuilt session: %v", err)
 		}
+	}
+}
+
+func TestARebuiltSessionWithAnEquivalentSchemaRetries(t *testing.T) {
+	t.Parallel()
+	for _, declared := range []bool{false, true} {
+		t.Run(fmt.Sprintf("declared=%v", declared), func(t *testing.T) {
+			t.Parallel()
+			fake, srv := newExpiringServer(t, 1)
+			fake.respell = true
+			l := newRemoteLoader(srv)
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			cfg := ServerConfig{URL: srv.URL + "/sse"}
+			if declared {
+				cfg.ReadOnlyTools = []string{"ping"}
+			}
+			if err := l.StartDirect(ctx, map[string]ServerConfig{"fake": cfg}); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = l.Close() })
+			bound, _ := l.OperatorRead("fake.ping")
+			// The second call finds its session gone; the rebuilt one relists ping as 1.0, which pinning admits.
+			for range 2 {
+				if _, err := l.Invoke(ctx, compute.SkillInvokeRequest{Name: "fake.ping", OperatorReadBinding: bound}); err != nil {
+					t.Fatalf("call refused across an equivalent relisting: %v", err)
+				}
+			}
+			if fake.sessionCount() < 2 {
+				t.Fatalf("sessions = %d; the session was never rebuilt", fake.sessionCount())
+			}
+		})
 	}
 }

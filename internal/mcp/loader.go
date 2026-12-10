@@ -173,6 +173,8 @@ type managedTool struct {
 	tool    Tool
 	rawName string
 	server  *managedServer
+	// digest is the pin admitted for the definition, the same identity pinning compares.
+	digest string
 }
 
 // Start launches every discovered-and-enabled server, initializes
@@ -348,7 +350,7 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 		// name so the LLM sees e.g. "gmail.search" instead of just
 		// "search" (which would collide across servers).
 		t.Name = qualified
-		l.tools[qualified] = &managedTool{tool: t, rawName: raw, server: srv}
+		l.tools[qualified] = &managedTool{tool: t, rawName: raw, server: srv, digest: approved.digest}
 		pins[raw] = approved
 	}
 	for _, raw := range unofferedTools(cfg.ReadOnlyTools, tools) {
@@ -542,6 +544,7 @@ func (l *Loader) registerServer(name string, client *Client, tools []Tool, cfg S
 	srv := &managedServer{name: name, client: client, cfg: cfg}
 	l.servers[name] = srv
 	for _, t := range tools {
+		digest, _ := toolDigest(t)
 		t, ok := l.vetTool(name, cfg, t)
 		if !ok {
 			continue
@@ -549,7 +552,7 @@ func (l *Loader) registerServer(name string, client *Client, tools []Tool, cfg S
 		raw := t.Name
 		qualified := name + "." + raw
 		t.Name = qualified
-		l.tools[qualified] = &managedTool{tool: t, rawName: raw, server: srv}
+		l.tools[qualified] = &managedTool{tool: t, rawName: raw, server: srv, digest: digest}
 	}
 }
 
@@ -592,16 +595,16 @@ func (l *Loader) OperatorRead(name string) (any, bool) {
 	return t.binding(), true
 }
 
-// toolBinding identifies the server, tool and definition a policy decision covered.
+// toolBinding identifies the server, tool and admitted definition a policy decision covered.
 type toolBinding struct {
-	server, url, command, args, rawName, description, schema string
+	server, url, command, args, rawName, digest string
 }
 
 func (t *managedTool) binding() toolBinding {
 	cfg := t.server.cfg
 	return toolBinding{
 		server: t.server.name, url: cfg.URL, command: cfg.Command, args: strings.Join(cfg.Args, "\x00"),
-		rawName: t.rawName, description: t.tool.Description, schema: string(t.tool.InputSchema),
+		rawName: t.rawName, digest: t.digest,
 	}
 }
 
