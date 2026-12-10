@@ -256,3 +256,20 @@ func TestHealthReflectsTheLastCall(t *testing.T) {
 		t.Error("unhealthy with no reason given, which is the state this replaced")
 	}
 }
+
+func TestARebuiltSessionKeepsADeclaredRead(t *testing.T) {
+	t.Parallel()
+	_, srv := newExpiringServer(t, 1)
+	l := newRemoteLoader(srv)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := l.StartDirect(ctx, map[string]ServerConfig{"fake": {URL: srv.URL + "/sse", ReadOnlyTools: []string{"ping"}}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	for range 2 {
+		if _, err := l.Invoke(ctx, compute.SkillInvokeRequest{Name: "fake.ping", RequireOperatorRead: true}); err != nil {
+			t.Fatalf("declared read refused across a rebuilt session: %v", err)
+		}
+	}
+}

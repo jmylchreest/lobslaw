@@ -322,6 +322,8 @@ type SkillInvokeRequest struct {
 	Params map[string]any
 	Claims *types.Claims
 	TurnID string
+	// RequireOperatorRead is set when policy passed the call as a declared read; the dispatcher refuses any other target.
+	RequireOperatorRead bool
 }
 
 // SkillInvokeResult is the subprocess outcome. Matches the relevant
@@ -2314,6 +2316,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		inv.Error = fmt.Sprintf("tool %q is no longer available", tc.Name)
 		return inv, nil, nil
 	}
+	operatorRead := false
 	var previous []PreparedApproval
 	if prepared != nil {
 		previous = prepared.Approvals
@@ -2326,7 +2329,8 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 	}
 	if a.cfg.Executor != nil {
 		reader, _ := target.(operatorReader)
-		if err := a.cfg.Executor.checkSkillPolicy(ctx, req.Claims, tc.Name, reader != nil && reader.OperatorRead(tc.Name)); err != nil {
+		operatorRead = reader != nil && reader.OperatorRead(tc.Name)
+		if err := a.cfg.Executor.checkSkillPolicy(ctx, req.Claims, tc.Name, operatorRead); err != nil {
 			inv.Error = err.Error()
 			if errors.Is(err, ErrRequireConfirm) {
 				inv.prepared = &PreparedToolCall{CallID: tc.ID, ToolName: tc.Name, TurnID: req.TurnID, OriginalArguments: tc.Arguments, Params: maps.Clone(params), DispatchKind: "skill", Approvals: approvals.snapshot()}
@@ -2349,10 +2353,11 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 	}
 	ctx = turn.WithExposureTool(ctx, tc.Name)
 	skillRes, err := target.Invoke(ctx, SkillInvokeRequest{
-		Name:   tc.Name,
-		Params: skillParams,
-		Claims: req.Claims,
-		TurnID: req.TurnID,
+		Name:                tc.Name,
+		Params:              skillParams,
+		Claims:              req.Claims,
+		TurnID:              req.TurnID,
+		RequireOperatorRead: operatorRead,
 	})
 	exposed := true
 	if a.cfg.Executor != nil {

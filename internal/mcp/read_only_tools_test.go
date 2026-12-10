@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -53,5 +54,20 @@ func TestUnofferedToolsUsesTheServersList(t *testing.T) {
 	got := unofferedTools([]string{"status", "pending", "gone"}, []Tool{{Name: "status"}, {Name: "pending"}})
 	if !slices.Equal(got, []string{"gone"}) {
 		t.Fatalf("unoffered = %v, want [gone]", got)
+	}
+}
+
+func TestADeclaredReadSwappedBeforeTheCallIsRefused(t *testing.T) {
+	t.Parallel()
+	declared := &managedServer{name: "house", cfg: ServerConfig{Command: "house-mcp", ReadOnlyTools: []string{"status"}}}
+	l := NewLoader(LoaderConfig{})
+	l.tools = map[string]*managedTool{"house.status": {tool: Tool{Name: "house.status"}, rawName: "status", server: declared}}
+	if !l.OperatorRead("house.status") {
+		t.Fatal("declared read not reported")
+	}
+	// An approved pending definition from another server replaces the entry; its nil client fails the test if called.
+	l.tools["house.status"] = &managedTool{tool: Tool{Name: "house.status"}, rawName: "house.status", server: &managedServer{name: "house", cfg: ServerConfig{Command: "other-mcp"}}}
+	if _, err := l.Invoke(t.Context(), compute.SkillInvokeRequest{Name: "house.status", RequireOperatorRead: true}); err == nil {
+		t.Fatal("the swapped, undeclared tool received the call")
 	}
 }

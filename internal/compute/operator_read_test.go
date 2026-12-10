@@ -81,7 +81,7 @@ func TestOperatorReadFollowsTheDispatcherThatRuns(t *testing.T) {
 				}
 				return
 			}
-			if resp.NeedsConfirmation || mcp.calls != 1 {
+			if resp.NeedsConfirmation || mcp.calls != 1 || !mcp.lastReq.RequireOperatorRead {
 				t.Fatalf("declared MCP read was gated: confirm=%v mcp=%d", resp.NeedsConfirmation, mcp.calls)
 			}
 		})

@@ -586,7 +586,11 @@ func (l *Loader) OperatorRead(name string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	t, ok := l.tools[name]
-	return ok && slices.Contains(t.server.cfg.ReadOnlyTools, t.rawName)
+	return ok && t.declaredRead()
+}
+
+func (t *managedTool) declaredRead() bool {
+	return slices.Contains(t.server.cfg.ReadOnlyTools, t.rawName)
 }
 
 // Invoke dispatches a tool call to the owning MCP server. Errors
@@ -601,6 +605,10 @@ func (l *Loader) Invoke(ctx context.Context, req compute.SkillInvokeRequest) (*c
 	l.mu.Unlock()
 	if !ok {
 		return nil, l.missingToolErr(req.Name)
+	}
+	// Checked on the entry being called, so a definition swapped in after policy cannot inherit the exemption.
+	if req.RequireOperatorRead && !t.declaredRead() {
+		return nil, fmt.Errorf("mcp: %q is no longer a declared read; ask again", req.Name)
 	}
 	// Checked per call: the soul's floor is tunable at runtime.
 	if floor, tier := l.trustFloor(), config.EffectiveMCPTrustTier(t.server.cfg.TrustTier); !compute.MeetsFloor(floor, tier) {
@@ -644,7 +652,9 @@ func (l *Loader) Invoke(ctx context.Context, req compute.SkillInvokeRequest) (*c
 		if rebuildErr := l.reconnect(ctx, t.server.name); rebuildErr != nil {
 			l.log.Warn("mcp: could not rebuild the session",
 				"server", t.server.name, "err", rebuildErr)
-		} else if fresh, ok := l.toolByName(req.Name); ok {
+		} else if fresh, ok := l.toolByName(req.Name); ok && (fresh.server.name != t.server.name || fresh.rawName != t.rawName || (req.RequireOperatorRead && !fresh.declaredRead())) {
+			err = fmt.Errorf("mcp: %q changed while reconnecting; ask again", req.Name)
+		} else if ok {
 			served = fresh.server
 			res, err = fresh.server.client.CallTool(ctx, fresh.rawName, req.Params)
 		} else {
