@@ -8,6 +8,10 @@ it("names the page, as the router matches it", () => {
     .toEqual(["Hob", "Board · Hob", "Board · Hob", "Inbox · Hob", "Inbox · Hob", "Schedules · Hob", "Files · Hob", "Team · Hob", "Jobs · Hob", "Settings · Hob", "Hob"]);
 });
 
+it("names no page for a path the router does not know", () => {
+  for (const path of ["/settings/delivery/extra", "/inbox/d1/extra", "/schedules/other", "/shared", "/learned/extra"]) expect(title(path), path).toBe("Hob");
+});
+
 it("leads with how many requests need you and prefers a hob's or job's own name", () => {
   expect(title("/", 2)).toBe("(2) Hob");
   expect(title("/inbox", 1)).toBe("(1) Inbox · Hob");
