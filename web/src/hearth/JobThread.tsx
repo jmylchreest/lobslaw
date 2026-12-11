@@ -135,7 +135,7 @@ function Entry({ entry, thread, name, label, you }: { entry: ThreadEntry; thread
       </div>;
     case "step": {
       const hob = botName(bots, entry.bot);
-      const words = { assigned: "took this job", handed: "started", finished: "finished", stopped: "stopped", failed: "could not finish" }[entry.event];
+      const words = { assigned: "took this job", handed: "started", finished: "finished", stopped: "stopped", failed: "could not finish", denied: "stopped, permission denied" }[entry.event];
       return <p className="hb-thread-event"><strong>{hob}</strong> {words}{entry.title && <> <bdi dir="auto">{entry.title}</bdi></>}<When at={entry.at} /></p>;
     }
     case "progress":
