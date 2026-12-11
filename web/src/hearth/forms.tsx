@@ -1,11 +1,13 @@
 import { useActionState, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { SubmitButton, Switch, useAsyncAction } from "../components/ui";
 import { api, request } from "../api";
 import { PushControls } from "../components/PushControls";
 import { InstallApp } from "../components/Pwa";
 import { Button, chime, Portrait, useDesk } from "./Hearth";
-import { botName, hobRole } from "./presentation";
+import { HobPicker, jobTaker } from "./HobPicker";
+import { carriedJob } from "./newJobDraft";
+import { botName } from "./presentation";
 import { date, hearthApi, previewSchedule, type JobInput, type Prefs, type ScheduleRequest } from "./model";
 import { Icon } from "./Icon";
 import { GitHubPanel } from "./GitHubPanel";
@@ -24,6 +26,8 @@ export function GiveJob() {
   const { state, bots, team, mutate, setMessage } = useDesk();
   const nav = useNavigate();
   const [query] = useSearchParams();
+  // New job carries its text here through router state, since it may be too private for an address.
+  const carried = carriedJob(useLocation().state);
   const source = state.jobs?.find(
     (job) => job.id === query.get("from") && job.state === "delivered" && (!team || job.team === team.id),
   );
@@ -33,16 +37,16 @@ export function GiveJob() {
       ? state.demo
         ? source.outcome.replaceAll("[sample approval]", "").trim()
         : source.outcome
-      : query.get("outcome") || "",
+      : carried.text || query.get("outcome") || "",
   );
   const [bot, setBot] = useState(
-    source && bots.some((b) => b.id === source.bot && b.enabled) ? source.bot : query.get("bot") || "",
+    source && bots.some((b) => b.id === source.bot && b.enabled) ? source.bot : carried.bot || query.get("bot") || "",
   );
   const [context, setContext] = useState("");
   const [files, setFiles] = useState(source?.formats ?? ["pdf"]);
   const [timing, setTiming] = useState<ScheduleTimingForm>(() => {
     const zone = scheduleZone(state.prefs.timezone);
-    // New job in the composer opens the builder with ?cadence=once; any cadence the builder offers can be asked for.
+    // New job's Schedule for later opens the builder with ?cadence=once; any cadence the builder offers can be asked for.
     const asked = cadenceOptions.find((option) => option.value === query.get("cadence") && (!option.sampleOnly || state.demo));
     return { cadence: asked?.value ?? "daily", time: "06:30", date: zoneDate(zone, 1), days: [], zone };
   });
@@ -52,15 +56,13 @@ export function GiveJob() {
   const [error, setError] = useState("");
   const [showInputs, setShowInputs] = useState(false);
   const [filename, setFilename] = useState("");
-  const hobs = bots.filter((b) => b.enabled);
-  const lead = hobs.find((b) => b.is_coordinator) || hobs[0];
-  const choice = bot || lead?.id || "";
+  const taker = jobTaker(bots, bot, team, state.notes);
+  const choice = taker.bot;
   const payload: JobInput = {
     title: title.trim() || outcome.trim().split(/\n/)[0].slice(0, 76),
     outcome,
-    bot: choice,
-    team: team?.id || bots.find((b) => b.id === choice)?.group_id || "",
-    context: context || state.notes?.[choice] || "",
+    ...taker,
+    context: context || taker.context,
     formats: files,
   };
   const body = scheduleRequest(payload, timing);
@@ -240,27 +242,7 @@ export function GiveJob() {
               </div>
             )}
           </section>
-          <fieldset className="hb-sb-field hb-sb-hobs">
-            <legend>Who takes it</legend>
-            <label className="hb-sb-hob">
-              <input type="radio" name="hob" value="" checked={!bot} onChange={() => setBot("")} />
-              <span className="hb-sb-hob-art" aria-hidden="true">A</span>
-              <span>
-                <strong>Auto</strong>
-                <small>{lead ? `${botName(bots, lead.id)} picks` : "No hob is on duty"}</small>
-              </span>
-            </label>
-            {hobs.map((b) => (
-              <label className="hb-sb-hob" key={b.id}>
-                <input type="radio" name="hob" value={b.id} checked={bot === b.id} onChange={() => setBot(b.id)} />
-                <Portrait bot={b.id} size={28} />
-                <span>
-                  <strong>{b.display_name || b.id}</strong>
-                  <small>{hobRole(b)}</small>
-                </span>
-              </label>
-            ))}
-          </fieldset>
+          <HobPicker bots={bots} value={bot} onChange={setBot} />
           <fieldset className="hb-sb-field hb-sb-when">
             <legend>When</legend>
             <div className="hb-sb-when-row">

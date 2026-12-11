@@ -104,9 +104,9 @@ describe("thread following under fast growth", () => {
   });
 });
 
-it("offers New job and New schedule as shortcuts to the builder, with Once chosen for New job", () => {
+it("offers New job, which opens its dialog, and New schedule as shortcuts", () => {
   expect(composerCommands.map(({ label, name, to }) => [label, name, to])).toEqual([
-    ["/job", "New job", "/schedules/new?cadence=once"],
+    ["/job", "New job", undefined],
     ["/schedule", "New schedule", "/schedules/new"],
   ]);
 });

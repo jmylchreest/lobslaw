@@ -13,17 +13,19 @@ export const SEARCH_QUERY_MIN_RUNES = 2;
 export const SEARCH_QUERY_MAX_BYTES = 200;
 const HTTP_TOO_MANY_REQUESTS = 429;
 
+/** As much of the text as fits in this many UTF-8 bytes, cut on a whole character. */
+export const cutToBytes = (text: string, max: number) => text.slice(0, new TextEncoder().encodeInto(text, new Uint8Array(max)).read);
+
 /** The query the server is sent, or "" when too short: trimmed as the server trims and cut to the byte cap on a whole character, so a long paste still searches. */
 export function serverQuery(text: string) {
   const trimmed = text.trim();
-  const room = new Uint8Array(SEARCH_QUERY_MAX_BYTES);
-  const { read } = new TextEncoder().encodeInto(trimmed, room);
-  const capped = trimmed.slice(0, read).trim();
+  const capped = cutToBytes(trimmed, SEARCH_QUERY_MAX_BYTES).trim();
   return [...capped].length < SEARCH_QUERY_MIN_RUNES ? "" : capped;
 }
 
 export type CommandOption =
   | { kind: "go"; key: string; label: string; icon: IconName; to: string; meta?: string; disabled?: string }
+  | { kind: "job"; key: string; label: string; icon: IconName; meta?: string; disabled?: string }
   | { kind: "hob"; key: string; label: string; to: string; bot: string; meta: string }
   | { kind: "result"; key: string; result: SearchResult; icon: IconName; meta: string }
   | { kind: "theme"; key: string; label: string; icon: IconName; theme: Theme }
@@ -51,6 +53,7 @@ function actions(hobsOnDuty: boolean, demo: boolean, theme: Theme): CommandOptio
   const needsHob = hobsOnDuty ? undefined : "Add a hob first";
   const other: Theme = theme === "dark" ? "light" : "dark";
   return [
+    { kind: "job", key: "act-job", label: "New job", icon: "plus", meta: needsHob, disabled: needsHob },
     { kind: "go", key: "act-schedule", label: "New schedule", icon: "clock", to: "/schedules/new", meta: needsHob, disabled: needsHob },
     { kind: "go", key: "act-monitor", label: "Add a monitor", icon: "pulse", to: "/schedules/monitor", meta: needsHob, disabled: needsHob },
     ...(demo ? [] : [{ kind: "go", key: "act-hob", label: "Add a hob", icon: "plus", to: "/bots/new" } as const]),
@@ -71,7 +74,7 @@ export function commandGroups({ text, bots, coordinator, demo, theme, workspace,
   const query = fold(text.trim());
   const onDuty = bots.filter(b => b.enabled);
   const nameOf = (id: string) => bots.find(b => b.id === id)?.display_name || id;
-  const local = (options: CommandOption[]) => options.filter(o => (o.kind === "go" || o.kind === "theme") && (!query || matches(query, o.label)));
+  const local = (options: CommandOption[]) => options.filter(o => (o.kind === "go" || o.kind === "job" || o.kind === "theme") && (!query || matches(query, o.label)));
   const groups: CommandGroup[] = [
     { key: "go", label: "Go to", options: local(goTo) },
     { key: "actions", label: "Actions", options: local(actions(onDuty.length > 0, demo, theme)) },
@@ -114,7 +117,7 @@ export function isAppPath(link: string, origin = window.location.origin) {
   }
 }
 
-export const enabled = (option: CommandOption) => option.kind !== "go" || !option.disabled;
+export const enabled = (option: CommandOption) => !("disabled" in option && option.disabled);
 
 /** What a key does in the bar's input: move the active option, activate it, close the bar, or nothing. */
 export type KeyOutcome = { active: string } | { activate: CommandOption } | { close: true } | undefined;

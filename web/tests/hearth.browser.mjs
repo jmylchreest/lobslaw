@@ -1287,7 +1287,7 @@ try {
   await quietTeam.getByText("Bracken, Fern, Pip and Code Reviewer are free for new work.", { exact: true }).waitFor();
   const quietCards = quietTeam.getByRole("article");
   await expect(quietCards).toHaveCount(4);
-  for (const card of await quietCards.all()) await expect(card.getByRole("link", { name: /^Give .+ a job$/ })).toBeVisible();
+  for (const card of await quietCards.all()) await expect(card.getByRole("button", { name: /^Give .+ a job$/ })).toBeVisible();
   for (const action of ["Approve once", "Deny", "Review"]) await expect(quietTeam.getByRole("button", { name: action, exact: true })).toHaveCount(0);
   await catalog.close();
 
@@ -1942,18 +1942,35 @@ try {
     await warmPage.getByRole("heading", { name: "What should be ready when you return?", exact: true }).waitFor();
     assert.ok(await settled());
     assert.deepEqual(turns, [], "the /schedule chip sent the draft");
-    // The /job chip opens the same builder with Once chosen, sends nothing and leaves the draft as it was.
+    // The /job chip opens New job, sends nothing and leaves the draft as it was.
     await warmPage.goto(origin);
     await composer.fill("check this week's prices");
     await warmPage.getByRole("button", { name: "New job", exact: true }).click();
-    await warmPage.waitForURL(origin + "/schedules/new?cadence=once");
-    await warmPage.getByRole("heading", { name: "What should be ready when you return?", exact: true }).waitFor();
-    assert.ok(await warmPage.getByRole("radio", { name: "Once", exact: true }).isChecked(), "New job did not choose Once");
-    assert.ok(!await warmPage.getByRole("radio", { name: "Daily", exact: true }).isChecked(), "New job left Daily chosen");
-    await warmPage.goBack();
+    const chipJob = warmPage.getByRole("dialog", { name: "New job", exact: true });
+    const chipText = chipJob.getByRole("textbox", { name: "What needs doing?", exact: true });
+    await expect(chipText).toBeFocused();
+    await expect(chipJob.getByRole("radio", { name: /^Auto/ })).toBeChecked();
+    await warmPage.keyboard.press("Escape");
+    await chipJob.waitFor({ state: "detached" });
+    await expect(warmPage.getByRole("button", { name: "New job", exact: true })).toBeFocused();
     await expect(composer).toHaveValue("check this week's prices");
     assert.ok(await settled());
     assert.deepEqual(turns, [], "the /job chip sent the draft");
+    // "/job" typed in the composer opens New job with the rest, and the reader's draft goes with it.
+    await composer.fill("/job check this week's prices");
+    await warmPage.keyboard.press("Enter");
+    await expect(chipText).toHaveValue("check this week's prices");
+    await expect(composer).toHaveValue("");
+    // Closing keeps what was typed for the next time New job opens.
+    await chipJob.getByRole("button", { name: "Close", exact: true }).click();
+    await warmPage.keyboard.press("Control+k");
+    await warmPage.getByRole("combobox", { name: "Search or ask anything", exact: true }).fill("new job");
+    await warmPage.keyboard.press("Enter");
+    await expect(chipText).toHaveValue("check this week's prices");
+    await expect(chipText).toBeFocused();
+    await warmPage.keyboard.press("Escape");
+    await chipJob.waitFor({ state: "detached" });
+    assert.deepEqual(turns, [], "the /job command was sent as chat");
     await warmPage.goto(origin);
     await composer.waitFor();
     // Messages are flat: no bubble, the sender's name and a mono time above the text, for the reader and for the hob.
@@ -1970,6 +1987,52 @@ try {
     }
     await expect(warmPage.locator(".msg .bubble")).toHaveCount(0);
     await warmContext.close();
+  }
+  // New job starts a job once however often Start now is pressed, keeps the text when that fails, and can be scheduled instead.
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const jobContext = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block", timezoneId: "UTC" });
+    const jobPage = await jobContext.newPage();
+    jobPage.on("pageerror", e => errors.push(e.message));
+    const posts = [];
+    let refuse = true;
+    await jobPage.route("**/v1/hearth/jobs", route => {
+      posts.push(route.request().postDataJSON());
+      return refuse ? route.fulfill({ status: 500, json: { error: "The workshop is busy" } }) : route.continue();
+    });
+    await jobPage.goto(origin + "/hobs");
+    await jobPage.getByRole("button", { name: "Give Pip a job", exact: true }).click();
+    const dialog = jobPage.getByRole("dialog", { name: "New job", exact: true });
+    const text = dialog.getByRole("textbox", { name: "What needs doing?", exact: true }), start = dialog.getByRole("button", { name: "Start now", exact: true });
+    const pip = dialog.getByRole("radio", { name: /^Pip/ });
+    await expect(text).toBeFocused();
+    await expect(pip).toBeChecked();
+    await expect(start).toBeDisabled();
+    await text.fill("Tidy the reading list\nKeep the newest ten");
+    // Measured once it has finished sliding in.
+    await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+    const box = await dialog.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height, `New job does not fit at ${width}px: ${JSON.stringify(box)}`);
+    await assertHobAccessibility(jobPage, ".hb-new-job");
+    await start.click();
+    await expect(dialog.getByRole("alert")).toContainText("The workshop is busy");
+    await expect(text).toHaveValue("Tidy the reading list\nKeep the newest ten");
+    await expect(pip).toBeChecked();
+    refuse = false;
+    await start.dblclick();
+    await jobPage.waitForURL(/\/threads\/[^/]+$/);
+    await jobPage.getByRole("main").getByRole("heading", { name: "Tidy the reading list", level: 1, exact: true }).waitFor();
+    assert.equal(posts.length, 2, "a double click started the job twice");
+    assert.equal(posts[0].request, posts[1].request, "the retry was sent as a different job");
+    assert.equal(posts[1].bot, "pip");
+    await jobPage.goto(origin + "/board");
+    await jobPage.getByRole("main").getByRole("button", { name: "New job", exact: true }).click();
+    await expect(text).toHaveValue("");
+    await text.fill("Check the prices");
+    await dialog.getByRole("button", { name: "Schedule for later", exact: true }).click();
+    await jobPage.waitForURL(origin + "/schedules/new?cadence=once");
+    await expect(jobPage.getByRole("textbox", { name: "The job", exact: true })).toHaveValue("Check the prices");
+    assert.ok(await jobPage.getByRole("radio", { name: "Once", exact: true }).isChecked(), "Schedule for later did not choose Once");
+    await jobContext.close();
   }
   // On a touch phone, Send, the /job chip, Today's Review, the drawer's Close and the builder's options each take a 44px tap; /schedule steps aside there.
   {
@@ -2567,11 +2630,10 @@ try {
       await expect(column(name).locator(".hb-board-count")).toHaveText(String(cards));
       if (!cards) await column(name).getByText("Nothing here", { exact: true }).waitFor();
     }
-    await expect(main.getByRole("link", { name: "New job", exact: true })).toHaveAttribute("href", "/schedules/new?cadence=once");
     // Keyboard: Tab from New job reaches every card in reading order.
     const cardIds = await main.locator(".hb-board-title button").evaluateAll(buttons => buttons.map(button => button.dataset.thread));
     assert.ok(cardIds.includes(job.id));
-    await main.getByRole("link", { name: "New job", exact: true }).focus();
+    await main.getByRole("button", { name: "New job", exact: true }).focus();
     const reached = [];
     for (const _ of cardIds) {
       await boardPage.keyboard.press("Tab");
@@ -2757,7 +2819,7 @@ try {
     await boardHeading.waitFor();
     await expect(boardHeading).toHaveText("Board");
     const board = phonePage.getByRole("main");
-    for (const [name, target] of [["The Board's Started", board.getByRole("button", { name: /^Started: / })], ["The Board's Hob", board.getByRole("button", { name: /^Hob: / })], ["The Board's New job", board.getByRole("link", { name: "New job", exact: true })]]) {
+    for (const [name, target] of [["The Board's Started", board.getByRole("button", { name: /^Started: / })], ["The Board's Hob", board.getByRole("button", { name: /^Hob: / })], ["The Board's New job", board.getByRole("button", { name: "New job", exact: true })]]) {
       await assertTapArea(name, target);
     }
     // Phone columns stack full width, and every card and its ID fit on one line inside its column.
