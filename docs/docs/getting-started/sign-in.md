@@ -59,6 +59,8 @@ Assistants can't create sign-in codes, even for the server's owner. This keeps l
    jwt_secret_ref = "env:LOBSLAW_JWT_SECRET"
    ```
 
+   `jwt_secret_ref` only names where the secret is. Before you start or restart the Lobslaw service, set `LOBSLAW_JWT_SECRET` in that service's environment to the secret you sign tokens with, for example one made with `openssl rand -base64 48`. If it is not set, the service stops at start-up with an error that includes `env var "LOBSLAW_JWT_SECRET" not set`.
+
    See [JWT validation](../configuration/channels#jwt-validation) for what is checked.
 
 2. Add the person under `[[user]]`, with a `rest` channel whose `address` is the subject their token will carry:
@@ -73,6 +75,6 @@ Assistants can't create sign-in codes, even for the server's owner. This keeps l
    address = "alice@idp"   # must equal the token's sub
    ```
 
-3. Give them a login token: a JWT whose `sub` is that address and whose `iss` is the `issuer` above. That is a token from your identity provider, or an HS256 token you sign with the shared secret.
+3. Give them a login token: a JWT whose `sub` is that address and whose `iss` is the `issuer` above. That is a token from your identity provider, or an HS256 token you sign with the same secret as `LOBSLAW_JWT_SECRET`.
 
 Run `lobslaw doctor` to check the user and channel wiring.
