@@ -78,7 +78,7 @@ function cardView(card: BoardCard, { bots, taskRecords, demo, now }: { bots: Bot
     view.heading = requestCopy({ name, job: thread.job, approval, demo }).heading;
   } else if (column === "progress") {
     Object.assign(view, { percent: card.percent, fraction: card.fraction, step: card.step, age: boardAge(card.moved, now) });
-  } else view.ended = thread.ended;
+  } else Object.assign(view, { chip: thread.state.replace(/^./, c => c.toUpperCase()), ended: thread.ended });
   return view;
 }
 
@@ -95,7 +95,7 @@ const Card = memo(function Card({ view, open, onOpen }: { view: CardView; open: 
   return <article className={`hb-board-card is-${column}${open ? " open" : ""}`} aria-labelledby={`${id}-title`}>
     <div className="hb-board-top">
       {view.label && <span className="hb-board-id">{view.label}</span>}
-      {view.chip && <span className="hb-board-chip">{view.chip}</span>}
+      {view.chip && <span className={`hb-board-chip${column === "done" ? ` ${view.state}` : ""}`}>{view.chip}</span>}
       {column === "progress" && (view.percent !== undefined ? <span className="hb-board-value">{view.percent}%</span> : view.fraction && <span className="hb-board-value"><span aria-hidden="true">{view.fraction}</span><span className="sr-only">Step {view.fraction.replace("/", " of ")}</span></span>)}
       {column === "done" && view.ended ? <time className="hb-board-time" dateTime={new Date(view.ended).toISOString()}>{listTime(view.ended)}</time> : null}
     </div>
@@ -113,7 +113,7 @@ const Card = memo(function Card({ view, open, onOpen }: { view: CardView; open: 
   </article>;
 }, (a, b) => a.open === b.open && a.onOpen === b.onOpen && sameView(a.view, b.view));
 
-/** The Board: every job in Needs you, In progress and Done today, filtered by when it started and by hob, with the chat dock beside it. */
+/** The Board: every job in Needs you, In progress and Finished, filtered by time and by hob, with the chat dock beside it. */
 export function Board({ dock, onDock }: { dock: boolean; onDock: (open: boolean) => void }) {
   const { threads, state, bots, taskRecords } = useDesk();
   const [params, setParams] = useSearchParams();
@@ -147,7 +147,7 @@ export function Board({ dock, onDock }: { dock: boolean; onDock: (open: boolean)
     <section className="hb-board" aria-labelledby="board-title">
       <div className="hb-board-head">
         <h1 id="board-title">Board</h1>
-        <ChoiceMenu label="Started" value={time} options={BOARD_TIMES} onChange={setTime} className="hb-board-time-filter" />
+        <ChoiceMenu label="Time" value={time} options={BOARD_TIMES} onChange={setTime} className="hb-board-time-filter" />
         <span className="hb-board-spacer" />
         <ChoiceMenu label="Hob" value={hob} options={hobOptions} onChange={setHob} className="hb-btn hb-board-filter" />
         <Link className="hb-btn primary hb-board-new" to="/schedules/new?cadence=once">New job</Link>
