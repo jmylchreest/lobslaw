@@ -45,7 +45,7 @@ func (s *Service) seed(owner string) {
 			return nil
 		}
 		now := time.Now().UTC()
-		job := Job{ID: "support-report", Title: "What people keep asking us", Outcome: "Summarise the support queue", Bot: "pip", Team: "hollow", Formats: []string{"pdf", "csv"}, Created: now.Add(-48 * time.Minute), State: "delivered", Artifact: "support-report", Delivery: "support-report"}
+		job := Job{ID: "support-report", Title: "What people keep asking us", Outcome: "Summarise the support queue", Bot: "pip", Team: "hollow", Formats: []string{"pdf", "csv"}, Created: now.Add(-48 * time.Minute), Ended: now.Add(-30 * time.Minute), State: "delivered", Artifact: "support-report", Delivery: "support-report"}
 		text := "I read the example support queue. Three questions kept coming back.\n\n## Is it still working?\n\nPeople want to tell a slow job from a stalled one. Show the current step and when it last changed.\n\n## Where did that number come from?\n\nPut the source beside each figure so someone else can verify it.\n\n## Can I get it back?\n\nKeep finished work in All artifacts, separate from chat and Inbox read state."
 		v := Version{Number: 1, Text: text, Date: now.Add(-30 * time.Minute), Job: job.ID}
 		for _, format := range job.Formats {

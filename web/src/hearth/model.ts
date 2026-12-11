@@ -3,7 +3,7 @@ import { request } from "../api";
 export interface JobInput { title:string; outcome:string; bot:string; team:string; context:string; formats:string[] }
 /** A message the person sent a job's hob about the job: the chat-turn ID, the server's turn ID and when. */
 export interface JobReply { id:string; turn:string; at:string }
-export interface Job extends JobInput { id:string; created:string; state:string; task?:string; error?:string; origin?:string; delivery?:string; artifact?:string; replies?:JobReply[]; number?:number }
+export interface Job extends JobInput { id:string; created:string; ended?:string; state:string; task?:string; error?:string; origin?:string; delivery?:string; artifact?:string; replies?:JobReply[]; number?:number }
 export interface Delivery { id:string; title:string; kind:string; text:string; bot:string; team:string; date:string; artifact?:string; version?:number; job?:string; turn?:string; task?:string; read:boolean; archived:boolean }
 export interface FileInfo { name:string; format:string; size:number }
 export interface Version { number:number; text:string; date:string; job:string; base?:number; files:FileInfo[] }
