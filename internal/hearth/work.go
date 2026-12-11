@@ -192,7 +192,7 @@ func accepted(w *workspace, request string, in JobInput, now time.Time) (*Job, e
 			a, _ := json.Marshal(prior.JobInput)
 			b, _ := json.Marshal(in)
 			if !bytes.Equal(a, b) {
-				return nil, errConflict
+				return nil, fmt.Errorf("%w: this request already started HOB-%d", errConflict, prior.Number)
 			}
 			return prior, nil
 		}

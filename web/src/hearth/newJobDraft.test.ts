@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ApiError } from "../api";
 import go from "../../../internal/hearth/work.go?raw";
-import { carriedJob, JOB_TITLE_MAX_BYTES, jobAttempt, jobCommand, jobTitle, type Attempts } from "./newJobDraft";
+import { carriedJob, JOB_TITLE_MAX_BYTES, jobCommand, jobRequest, jobTitle, type Attempts } from "./newJobDraft";
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
@@ -24,29 +23,22 @@ it("reads /job only as a whole first word", () => {
   for (const text of ["/jobs list", "/jobscan", "please /job scan", "job scan", "/Job scan"]) expect(jobCommand(text), text).toBeUndefined();
 });
 
-describe("a job sent again", () => {
-  const job = { title: "Scan", outcome: "Scan", bot: "fern", team: "hollow", context: "", formats: ["pdf"] };
-  const lost = new TypeError("Failed to fetch");
-
-  it("goes exactly as first sent while its outcome is unknown, even after another job is refused", () => {
+describe("a job's request ID", () => {
+  it("stays the same until the job is known to have started, whatever went wrong in between", () => {
     const attempts: Attempts = new Map();
-    const first = jobAttempt(attempts, { text: "Scan", bot: "" }, job);
-    first.settle(lost);
-    jobAttempt(attempts, { text: "Scan twice", bot: "" }, job).settle(new ApiError(400, "refused"));
-    // Auto now resolves to another lead, but the person asked for the same thing.
-    expect(jobAttempt(attempts, { text: "Scan", bot: "" }, { ...job, bot: "pip", context: "New notes" }).sent).toBe(first.sent);
+    const asked = { text: "Scan", bot: "", team: "hollow" };
+    const first = jobRequest(attempts, asked).request;
+    jobRequest(attempts, { ...asked, text: "Scan twice" });
+    expect(jobRequest(attempts, asked).request).toBe(first);
+    jobRequest(attempts, asked).started();
+    expect(jobRequest(attempts, asked).request).not.toBe(first);
   });
 
-  it("is new once the server has answered, or when the person asks for something else", () => {
+  it("is new when the person asks for something else", () => {
     const attempts: Attempts = new Map();
     const asked = { text: "Scan", bot: "fern", team: "hollow" };
-    const sent = (error?: unknown) => { const attempt = jobAttempt(attempts, asked, job); attempt.settle(error); return attempt.sent.request; };
-    const lostOnce = sent(lost);
-    expect(sent(new ApiError(502, "Bad gateway"))).toBe(lostOnce);
-    expect(sent(new ApiError(409, "request already accepted"))).toBe(lostOnce);
-    expect(sent()).toBe(lostOnce);
-    expect(sent(new ApiError(400, "refused"))).not.toBe(lostOnce);
-    for (const other of [{ text: "Scan twice" }, { bot: "pip" }, { team: "other" }]) expect(jobAttempt(attempts, { ...asked, ...other }, job).sent.request).not.toBe(lostOnce);
+    const first = jobRequest(attempts, asked).request;
+    for (const other of [{ text: "Scan twice" }, { bot: "pip" }, { team: "other" }]) expect(jobRequest(attempts, { ...asked, ...other }).request).not.toBe(first);
   });
 });
 

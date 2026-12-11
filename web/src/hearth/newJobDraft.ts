@@ -1,11 +1,10 @@
 import { cutToBytes } from "./commandItems";
-import { ApiError } from "../api";
-import { id, type JobInput } from "./model";
+import { id } from "./model";
 
 /** What New job holds: the text, and the chosen hob or "" for Auto. */
 export interface JobDraft { text: string; bot: string }
-/** Jobs sent whose outcome is unknown, by what the person asked for. */
-export type Attempts = Map<string, JobInput & { request: string }>;
+/** Request IDs for jobs not yet known to have started, by what the person asked for. */
+export type Attempts = Map<string, string>;
 export const emptyDraft: JobDraft = { text: "", bot: "" };
 
 /** The server's limit on a job's title (validateJob in internal/hearth/work.go). */
@@ -13,14 +12,12 @@ export const JOB_TITLE_MAX_BYTES = 180;
 /** A job's title: its first line with words, within the server's limit. */
 export const jobTitle = (text: string) => cutToBytes(text.trim().split(/\r?\n/)[0].trim(), JOB_TITLE_MAX_BYTES).trim();
 
-/** What to send when the person asks for a job: an earlier send of the same request whose outcome is unknown goes again exactly as it was, so the server starts it once. */
-export function jobAttempt(attempts: Attempts, asked: { text: string; bot: string; team?: string }, job: JobInput) {
+/** The request ID for what the person asked for. It stays the same until the job is known to have started, so the server never starts it twice. */
+export function jobRequest(attempts: Attempts, asked: { text: string; bot: string; team?: string }) {
   const key = JSON.stringify([asked.text, asked.bot, asked.team ?? ""]);
-  const sent = attempts.get(key) ?? { ...job, request: id() };
-  attempts.set(key, sent);
-  // Forgotten once the server has answered: it started the job, or refused it without starting it. A conflict means it was accepted.
-  const settle = (error?: unknown) => { if (!error || error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 409) attempts.delete(key); };
-  return { sent, settle };
+  const request = attempts.get(key) ?? id();
+  attempts.set(key, request);
+  return { request, started: () => attempts.delete(key) };
 }
 
 /** The text after "/job" when that is the whole first word, else undefined. */

@@ -6,7 +6,7 @@ import { HobPicker, jobTaker } from "./HobPicker";
 import { Icon } from "./Icon";
 import { threadPath } from "./jobThreads";
 import type { Job } from "./model";
-import { emptyDraft, jobAttempt, jobTitle, type Attempts, type JobDraft } from "./newJobDraft";
+import { emptyDraft, jobRequest, jobTitle, type Attempts, type JobDraft } from "./newJobDraft";
 
 /** New job: says what needs doing and who takes it, then starts it now or carries it to the schedule form. */
 export function NewJob({ initial, attempts, onDraft, onClose }: { initial: JobDraft; attempts: Attempts; onDraft: (draft: JobDraft) => void; onClose: () => void }) {
@@ -17,22 +17,21 @@ export function NewJob({ initial, attempts, onDraft, onClose }: { initial: JobDr
   const htmlId = useId();
   const [draft, setDraft] = useState(initial);
   const text = draft.text.trim();
-  // A hob remembered from before may have gone off duty since; Auto takes it then, but a retry still goes to the hob first asked for.
+  // A hob remembered from before may have gone off duty since; Auto takes it then.
   const bot = bots.some(b => b.id === draft.bot && b.enabled) ? draft.bot : "";
   const job = { title: jobTitle(text), outcome: text, ...jobTaker(bots, bot, team, state.notes), formats: ["pdf"] };
   const ready = !!text && !!job.bot;
   const running = useRef(false);
   const [error, start, busy] = useActionState(async () => {
-    const { sent, settle } = jobAttempt(attempts, { text, bot: draft.bot, team: team?.id }, job);
+    const { request, started: done } = jobRequest(attempts, { text, bot: draft.bot, team: team?.id });
     try {
-      const started = await mutate<Job>("jobs", sent);
-      settle();
+      const started = await mutate<Job>("jobs", { ...job, request });
+      done();
       onDraft(emptyDraft);
       dialog.current?.close();
       navigate(threadPath(started.id));
       return "";
     } catch (error) {
-      settle(error);
       return (error as Error).message;
     } finally {
       running.current = false;
