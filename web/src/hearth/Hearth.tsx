@@ -40,7 +40,7 @@ import "./styles/today.css";
 import "./styles/drawer.css";
 import "./styles/new-job.css";
 import { NewJob } from "./NewJob";
-import { emptyDraft, type JobDraft } from "./newJobDraft";
+import { emptyDraft, type Attempts, type JobDraft } from "./newJobDraft";
 import "./styles/inbox.css";
 import "./styles/team.css";
 import "./styles/schedule.css";
@@ -107,6 +107,8 @@ export function Hearth() {
   const [jobDraft, setJobDraft] = useState<JobDraft>();
   // Kept after New job closes, so reopening it finds what was typed.
   const keptJob = useRef(emptyDraft);
+  // Outlives the dialog, so a job whose reply was lost is never started twice.
+  const [jobAttempts] = useState<Attempts>(() => new Map());
   const newJob = useCallback((job?: Partial<JobDraft>) => setJobDraft(keptJob.current = { ...(keptJob.current.text.trim() ? keptJob.current : emptyDraft), ...job }), []);
   const { key: visit } = useLocation();
 
@@ -366,7 +368,7 @@ export function Hearth() {
                     <Route path="/learned" element={<LearnedReviews />} />
                     <Route path="*" element={<NotFound />} />
                   </Routes>
-                  {jobDraft && <NewJob initial={jobDraft} onDraft={draft => { keptJob.current = draft; }} onClose={() => setJobDraft(undefined)} />}
+                  {jobDraft && <NewJob initial={jobDraft} attempts={jobAttempts} onDraft={draft => { keptJob.current = draft; }} onClose={() => setJobDraft(undefined)} />}
                 </ApprovalDrawerProvider>
                 </MascotPortrait>
               </Context>

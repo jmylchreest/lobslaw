@@ -2033,13 +2033,20 @@ try {
     await jobPage.keyboard.press("Enter");
     await expect(text).toHaveValue("Tidy the reading list\nKeep the newest ten");
     await expect(pip).toBeChecked();
+    // Another job refused in between does not make the first a new one.
+    await text.fill("Tidy the reading list");
+    reply = "refused";
+    await start.click();
+    await expect.poll(() => posts.length).toBe(3);
+    await text.fill("Tidy the reading list\nKeep the newest ten");
     reply = "sent";
     await start.dblclick();
     await jobPage.waitForURL(/\/threads\/[^/]+$/);
     await jobPage.getByRole("main").getByRole("heading", { name: "Tidy the reading list", level: 1, exact: true }).waitFor();
-    assert.equal(posts.length, 3, "a double click started the job twice");
-    assert.deepEqual(posts.map(post => post.request), Array(3).fill(posts[0].request), "a retry was sent as a different job");
-    assert.equal(posts[2].bot, "pip");
+    assert.equal(posts.length, 4, "a double click started the job twice");
+    assert.deepEqual([0, 1, 3].map(i => posts[i].request), Array(3).fill(posts[0].request), "a retry was sent as a different job");
+    assert.notEqual(posts[2].request, posts[0].request, "a different job reused the first one's request");
+    assert.equal(posts[3].bot, "pip");
     const { jobs } = await jobPage.evaluate(() => fetch("/v1/hearth").then(response => response.json()));
     assert.equal(jobs.filter(started => started.request === posts[0].request).length, 1, "a lost reply started the job twice");
     await jobPage.goto(origin + "/board");

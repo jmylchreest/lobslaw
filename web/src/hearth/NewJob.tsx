@@ -6,10 +6,10 @@ import { HobPicker, jobTaker } from "./HobPicker";
 import { Icon } from "./Icon";
 import { threadPath } from "./jobThreads";
 import type { Job } from "./model";
-import { emptyDraft, jobTitle, jobToSend, type JobDraft } from "./newJobDraft";
+import { emptyDraft, jobAttempt, jobTitle, type Attempts, type JobDraft } from "./newJobDraft";
 
 /** New job: says what needs doing and who takes it, then starts it now or carries it to the schedule form. */
-export function NewJob({ initial, onDraft, onClose }: { initial: JobDraft; onDraft: (draft: JobDraft) => void; onClose: () => void }) {
+export function NewJob({ initial, attempts, onDraft, onClose }: { initial: JobDraft; attempts: Attempts; onDraft: (draft: JobDraft) => void; onClose: () => void }) {
   const { state, bots, team, mutate } = useDesk();
   const navigate = useNavigate();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -23,16 +23,16 @@ export function NewJob({ initial, onDraft, onClose }: { initial: JobDraft; onDra
   const ready = !!text && !!job.bot;
   const running = useRef(false);
   const [error, start, busy] = useActionState(async () => {
-    const sent = jobToSend(job, draft.sent);
-    // Kept before sending: a reply can be lost after the server has started the job.
-    change({ sent });
+    const { sent, settle } = jobAttempt(attempts, { text, bot, team: team?.id }, job);
     try {
-      const started = await mutate<Job>("jobs", sent.job);
+      const started = await mutate<Job>("jobs", sent);
+      settle();
       onDraft(emptyDraft);
       dialog.current?.close();
       navigate(threadPath(started.id));
       return "";
     } catch (error) {
+      settle(error);
       return (error as Error).message;
     } finally {
       running.current = false;
