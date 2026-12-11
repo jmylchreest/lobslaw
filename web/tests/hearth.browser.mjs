@@ -2642,7 +2642,7 @@ try {
     await expect(card.getByText("Permission", { exact: true })).toBeVisible();
     await expect(card.getByText("Fern wants to open Sample notebook.", { exact: true })).toBeVisible();
     // Each column's count is its number of cards, and an empty column says so.
-    for (const name of ["Needs you", "In progress", "Done today"]) {
+    for (const name of ["Needs you", "In progress", "Finished"]) {
       const cards = await column(name).getByRole("article").count();
       await expect(column(name).getByRole("heading", { level: 2 }), `the ${name} count is not its card count`).toHaveAccessibleName(`${name}, ${cards}`);
       await expect(column(name).locator(".hb-board-count")).toHaveText(String(cards));
@@ -2705,17 +2705,17 @@ try {
     await dock.waitFor({ state: "detached" });
     await expect(open).toBeFocused();
     // The time filter is a menu worked by keyboard; All keeps the card, and the hob filter hides another hob's work.
-    const time = main.getByRole("button", { name: "Started: This week", exact: true });
+    const time = main.getByRole("button", { name: "Time: This week", exact: true });
     await expect(time).toHaveAttribute("aria-haspopup", "menu");
     await time.focus();
     await boardPage.keyboard.press("Enter");
-    const timeMenu = main.getByRole("menu", { name: "Started", exact: true });
+    const timeMenu = main.getByRole("menu", { name: "Time", exact: true });
     await expect(timeMenu.getByRole("menuitemradio", { name: "This week", exact: true })).toBeFocused();
     await boardPage.keyboard.press("ArrowDown");
     await expect(timeMenu.getByRole("menuitemradio", { name: "All", exact: true })).toBeFocused();
     await boardPage.keyboard.press("Enter");
     await timeMenu.waitFor({ state: "detached" });
-    await expect(main.getByRole("button", { name: "Started: All", exact: true })).toBeFocused();
+    await expect(main.getByRole("button", { name: "Time: All", exact: true })).toBeFocused();
     await card.waitFor();
     await main.getByRole("button", { name: "Hob: All hobs", exact: true }).click();
     await main.getByRole("menu", { name: "Hob", exact: true }).getByRole("menuitemradio", { name: "Pip", exact: true }).click();
@@ -2837,7 +2837,7 @@ try {
     await boardHeading.waitFor();
     await expect(boardHeading).toHaveText("Board");
     const board = phonePage.getByRole("main");
-    for (const [name, target] of [["The Board's Started", board.getByRole("button", { name: /^Started: / })], ["The Board's Hob", board.getByRole("button", { name: /^Hob: / })], ["The Board's New job", board.getByRole("button", { name: "New job", exact: true })]]) {
+    for (const [name, target] of [["The Board's Time", board.getByRole("button", { name: /^Time: / })], ["The Board's Hob", board.getByRole("button", { name: /^Hob: / })], ["The Board's New job", board.getByRole("button", { name: "New job", exact: true })]]) {
       await assertTapArea(name, target);
     }
     // Phone columns stack full width, and every card and its ID fit on one line inside its column.

@@ -38,14 +38,18 @@ export interface JobThread {
 
 const jobStates: Record<string, string> = {
   queued: "queued", admitted: "queued", working: "working", waiting: "needs you", uncertain: "needs you",
-  delivered: "done", failed: "failed", cancelled: "stopped", denied: "stopped",
+  delivered: "done", failed: "failed", cancelled: "stopped", denied: "denied",
 };
 const liveStates: Record<LiveJobStatus, string> = {
   queued: "queued", working: "working", tracked: "working", waiting: "needs you", uncertain: "needs you", done: "done", failed: "failed", stopped: "stopped",
 };
-const finished = new Set(["done", "failed", "stopped"]);
+const finished = new Set(["done", "failed", "stopped", "denied"]);
 const tone = (state: string): ThreadTone => state === "needs you" ? "attention" : finished.has(state) ? "done" : "working";
 const time = (value?: string) => Date.parse(value ?? "") || 0;
+
+/** When a job ended; jobs older than the server's end time use their last delivery, then their start. */
+const jobEnded = (job: Job, own: readonly Delivery[]) => time(job.ended) || Math.max(time(job.created), ...own.map(d => time(d.date)));
+const jobDeliveries = (job: Job, deliveries: readonly Delivery[]) => deliveries.filter(d => d.id === job.delivery || d.job === job.id || !!job.task && d.task === job.task);
 
 /** A Hearth job's number with the prefix messages use, or nothing for work started in chat. */
 export const threadLabel = (thread: Pick<JobThread, "number">) => thread.number ? `HOB-${thread.number}` : undefined;
@@ -66,9 +70,8 @@ export function jobThreads({ jobs, live, lead, deliveries }: {
   const threads: JobThread[] = [
     ...jobs.map(job => {
       const state = jobStates[job.state] ?? job.state;
-      const delivered = job.delivery ? deliveries.find(d => d.id === job.delivery) : undefined;
       return { id: job.id, kind: "job" as const, number: job.number, title: safeTitle(job.title), bot: job.bot, tone: tone(state), state, needs: state === "needs you" ? 1 : 0,
-        at: time(job.created), ended: finished.has(state) ? time(delivered?.date) || time(job.created) : undefined, open: !finished.has(state), job };
+        at: time(job.created), ended: finished.has(state) ? jobEnded(job, jobDeliveries(job, deliveries)) : undefined, open: !finished.has(state), job };
     }),
     ...(lead ? live : []).map(work => {
       const state = liveStates[liveJobStatus(work.steps)];
@@ -106,7 +109,7 @@ export function sendReply(send: SendTurn, thread: Pick<JobThread, "kind" | "id" 
 }
 
 /** A change a thread notes in words: a hob taking the job, starting or finishing a step, or stopping. */
-export type ThreadEvent = "assigned" | "handed" | "finished" | "stopped" | "failed";
+export type ThreadEvent = "assigned" | "handed" | "finished" | "stopped" | "failed" | "denied";
 /** One entry in a thread's timeline. */
 export type ThreadEntry =
   | { kind: "request"; key: string; at: number; text?: string }
@@ -118,10 +121,10 @@ export type ThreadEntry =
 
 // Things that share a moment read in the order they happen: the request, who took it, progress, the request for permission, results, then talk.
 const rank: Record<ThreadEntry["kind"], number> = { request: 0, step: 1, progress: 2, permission: 3, delivery: 4, said: 5 };
-const eventRank: Record<ThreadEvent, number> = { assigned: 0, handed: 0, finished: 1, stopped: 1, failed: 1 };
+const eventRank: Record<ThreadEvent, number> = { assigned: 0, handed: 0, finished: 1, stopped: 1, failed: 1, denied: 1 };
 const stepRank = (entry: ThreadEntry) => entry.kind === "step" ? eventRank[entry.event] : 0;
 const byTime = (a: ThreadEntry, b: ThreadEntry) => a.at - b.at || rank[a.kind] - rank[b.kind] || stepRank(a) - stepRank(b) || a.key.localeCompare(b.key);
-const endState: Partial<Record<string, ThreadEvent>> = { delivered: "finished", failed: "failed", cancelled: "stopped", denied: "stopped" };
+const endState: Partial<Record<string, ThreadEvent>> = { delivered: "finished", failed: "failed", cancelled: "stopped", denied: "denied" };
 
 /** The reader's messages about a job and the hob's answers, from the hob's conversation: those the job records as replies and any just sent from the thread. */
 function replies(job: Job, messages: readonly ChatMessage[]): ThreadEntry[] {
@@ -171,12 +174,13 @@ export function hearthJobEntries({ job, deliveries, progress, approvals, message
   if ((job.state === "waiting" || job.state === "uncertain") && job.task) {
     entries.push({ kind: "permission", key: `permission-${job.task}`, at: Math.max(created, time(approval?.createdAt)), bot: job.bot, job, approval });
   }
-  const own = deliveries.filter(d => d.job === job.id || !!job.task && d.task === job.task);
+  const own = jobDeliveries(job, deliveries);
   for (const delivery of own) entries.push({ kind: "delivery", key: `delivery-${delivery.id}`, at: time(delivery.date), delivery });
   const ended = endState[job.state];
   if (ended) {
-    const result = own.find(d => d.id === job.delivery);
-    entries.push({ kind: "step", key: "ended", at: result ? time(result.date) - 1 : Math.max(created, ...own.map(d => time(d.date))), bot: job.bot, event: ended });
+    // The server posts the closing delivery under the job's own ID.
+    const result = own.find(d => d.id === (job.delivery || job.id));
+    entries.push({ kind: "step", key: "ended", at: result ? time(result.date) - 1 : jobEnded(job, own), bot: job.bot, event: ended });
   }
   entries.push(...replies(job, messages));
   return entries.sort(byTime);

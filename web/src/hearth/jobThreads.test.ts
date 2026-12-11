@@ -70,6 +70,23 @@ describe("job threads in the channel list", () => {
     const threads = jobThreads({ jobs: [job({ state: "delivered", created, delivery: "result" })], live: [], deliveries: [delivery({ id: "result", date: at(50) })] });
     expect(channelThreads(threads, now).map(t => t.id)).toEqual(["scan"]);
   });
+
+  it("dates a job that ended without a result by the server's end time, then its last delivery, then its start", () => {
+    const ended = (fields: Partial<Job>, deliveries: Delivery[] = []) => jobThreads({ jobs: [job({ state: "failed", ...fields })], live: [], deliveries })[0].ended;
+    const own = [delivery({ id: "scan", job: "scan", date: at(20) }), delivery({ id: "other", job: "other", date: at(50) })];
+    expect(ended({ ended: at(30) }, own)).toBe(Date.parse(at(30)));
+    expect(ended({}, own)).toBe(Date.parse(at(20)));
+    expect(ended({})).toBe(Date.parse(at(0)));
+    expect(ended({ state: "working" }, own)).toBeUndefined();
+  });
+
+  it("tells a denied job from a stopped one, and dates its last step by when it ended", () => {
+    const denied = job({ state: "denied", ended: at(30), replies: [{ id: "chat-2", turn: "turn-2", at: at(6) }] });
+    expect(jobThreads({ jobs: [denied, job({ id: "b", state: "cancelled" })], live: [], deliveries: [] }).map(t => [t.state, t.tone, t.open])).toEqual([["stopped", "done", false], ["denied", "done", false]]);
+    const entries = hearthJobEntries({ job: denied, deliveries: [], approvals: [], messages: [] });
+    expect(kinds(entries)).toEqual(["request", "step:assigned", "said:me", "step:denied"]);
+    expect(entries.at(-1)!.at).toBe(Date.parse(at(30)));
+  });
 });
 
 describe("replying from a thread", () => {

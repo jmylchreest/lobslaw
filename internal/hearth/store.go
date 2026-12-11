@@ -32,6 +32,7 @@ type Job struct {
 	ID       string     `json:"id"`
 	Created  time.Time  `json:"created"`
 	Request  string     `json:"request,omitempty"`
+	Ended    time.Time  `json:"ended,omitzero"` // stamped by edit
 	State    string     `json:"state"`
 	Task     string     `json:"task,omitempty"`
 	Error    string     `json:"error,omitempty"`
@@ -311,6 +312,7 @@ func (s *Service) edit(owner string, fn func(*workspace) error) error {
 		}
 		return err
 	}
+	stampEnded(old, w, time.Now().UTC())
 	if s.replica != nil {
 		return s.saveReplicated(owner, w)
 	}
@@ -325,6 +327,24 @@ func (s *Service) edit(owner string, fn func(*workspace) error) error {
 	}
 	return nil
 }
+
+// stampEnded dates each job as it ends; one that ended before the field existed stays undated.
+func stampEnded(old, w *workspace, now time.Time) {
+	for id, j := range w.Jobs {
+		if !terminal(j.State) {
+			j.Ended = time.Time{}
+			continue
+		}
+		var prior *Job
+		if old != nil {
+			prior = old.Jobs[id]
+		}
+		if j.Ended.IsZero() && (prior == nil || !terminal(prior.State)) {
+			j.Ended = now
+		}
+	}
+}
+
 func (s *Service) save() error {
 	p, err := json.Marshal(s.state)
 	if err != nil {

@@ -16,24 +16,18 @@ const threadsOf = (jobs: Job[], work: LiveJob[] = []) => jobThreads({ jobs, live
 const one = (fields: Partial<Job>) => threadsOf([job(fields)])[0];
 
 describe("the Board's columns", () => {
-  it("puts waiting work in Needs you, open work in In progress and work finished today in Done today", () => {
-    expect(boardColumn(one({ state: "waiting", task: "t" }), now)).toBe("needs");
-    expect(boardColumn(one({ state: "uncertain", task: "t" }), now)).toBe("needs");
-    expect(boardColumn(one({ state: "working" }), now)).toBe("progress");
-    expect(boardColumn(one({ state: "queued" }), now)).toBe("progress");
-    expect(boardColumn(one({ state: "delivered" }), now)).toBe("done");
-    expect(boardColumn(one({ state: "failed" }), now)).toBe("done");
-  });
-
-  it("drops work that finished before today, however recently", () => {
-    const yesterday = one({ state: "delivered", created: iso(local(9, 23, 59)) });
-    expect(boardColumn(yesterday, now)).toBeUndefined();
-    expect(boardColumn({ ...yesterday, ended: local(10, 0) }, now)).toBe("done");
+  it("puts waiting work in Needs you, open work in In progress and finished work, however it ended, in Finished", () => {
+    expect(boardColumn(one({ state: "waiting", task: "t" }))).toBe("needs");
+    expect(boardColumn(one({ state: "uncertain", task: "t" }))).toBe("needs");
+    expect(boardColumn(one({ state: "working" }))).toBe("progress");
+    expect(boardColumn(one({ state: "queued" }))).toBe("progress");
+    expect(boardColumn(one({ state: "delivered" }))).toBe("done");
+    for (const state of ["failed", "cancelled", "denied"]) expect(boardColumn(one({ state }))).toBe("done");
   });
 
   it("keeps a chat turn waiting on any step in Needs you", () => {
     const [thread] = threadsOf([], [live([{ item: item({}), status: "done" }, { item: item({ id: "j", recipient: "pip" }), status: "waiting" }])]);
-    expect(boardColumn(thread, now)).toBe("needs");
+    expect(boardColumn(thread)).toBe("needs");
   });
 });
 
@@ -45,6 +39,21 @@ describe("the Board's filters", () => {
     expect([today, lastWeek, older].map(t => inBoardTime(t, "today", now))).toEqual([true, false, false]);
     expect([today, lastWeek, older].map(t => inBoardTime(t, "week", now))).toEqual([true, true, false]);
     expect([today, lastWeek, older].map(t => inBoardTime(t, "all", now))).toEqual([true, true, true]);
+  });
+
+  it("narrows finished work by when it ended, and keeps how it ended", () => {
+    const threads = threadsOf([
+      job({ id: "denied-today", state: "denied", created: iso(local(1, 8)), ended: iso(local(10, 8)) }),
+      job({ id: "failed-tuesday", state: "failed", created: iso(local(1, 8)), ended: iso(local(8, 8)) }),
+      job({ id: "stopped-long-ago", state: "cancelled", created: iso(local(1, 8)), ended: iso(local(1, 9)) }),
+      job({ id: "done-today", state: "delivered", created: iso(local(10, 6)), ended: iso(local(10, 7)) }),
+      job({ id: "still-open", created: iso(local(1, 8)) }),
+    ]);
+    const done = (time: "today" | "week" | "all") => boardColumns(threads, { time, hob: "", now }).done.map(({ thread }) => [thread.id, thread.state]);
+    const today = [["denied-today", "denied"], ["done-today", "done"]], week = [...today, ["failed-tuesday", "failed"]];
+    expect(done("today")).toEqual(today);
+    expect(done("week")).toEqual(week);
+    expect(done("all")).toEqual([...week, ["stopped-long-ago", "stopped"]]);
   });
 
   it("matches a hob that owns the job or holds any step of it, and every hob when none is chosen", () => {
