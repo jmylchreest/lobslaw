@@ -12,10 +12,10 @@ Hob has no self-signup. The person who runs the server adds you, then you sign i
 2. **On the server, get a code.** Run this where the server runs, with the token from step 1:
 
    ```sh
-   LOBSLAW_LOGIN_TOKEN='<your login token>' lobslaw login --config <path to config.toml>
+   LOBSLAW_LOGIN_TOKEN='your-login-token' lobslaw login --config '/etc/lobslaw/config.toml'
    ```
 
-   It prints a six-digit code, such as `482 913`. You can pass the token with `--token` instead.
+   Replace `your-login-token` with your token, and the path with where the server's `config.toml` is. Keep the quotes. It prints a six-digit code, such as `482 913`. You can pass the token with `--token` instead.
 3. **Enter the code** on the Hob sign-in page within five minutes.
 
 Each code works once. You stay signed in on that browser for 30 days.
@@ -32,7 +32,9 @@ Assistants can't create sign-in codes, even for the server's owner. This keeps l
 
 ## For the server's owner: add a person
 
-1. Turn on the console and require sign-in:
+1. Turn on the console, require sign-in, and choose how the server checks login tokens. Without one of these two, no token is accepted and `lobslaw login` fails.
+
+   Tokens from an identity provider, checked against its published keys:
 
    ```toml
    [ui-web]
@@ -40,7 +42,24 @@ Assistants can't create sign-in codes, even for the server's owner. This keeps l
 
    [auth]
    require_auth = true
+   issuer       = "https://<team>.cloudflareaccess.com"
+   jwks_url     = "https://<team>.cloudflareaccess.com/cdn-cgi/access/certs"
    ```
+
+   Or tokens you sign yourself with a shared secret of at least 32 bytes:
+
+   ```toml
+   [ui-web]
+   enabled = true
+
+   [auth]
+   require_auth   = true
+   issuer         = "lobslaw-home"
+   allow_hs256    = true
+   jwt_secret_ref = "env:LOBSLAW_JWT_SECRET"
+   ```
+
+   See [JWT validation](../configuration/channels#jwt-validation) for what is checked.
 
 2. Add the person under `[[user]]`, with a `rest` channel whose `address` is the subject their token will carry:
 
@@ -54,6 +73,6 @@ Assistants can't create sign-in codes, even for the server's owner. This keeps l
    address = "alice@idp"   # must equal the token's sub
    ```
 
-3. Give them a login token: a JWT whose `sub` is that address, signed by the issuer in `[auth]`. That is a token from your identity provider, or an HS256 token signed with `jwt_secret_ref`. See [JWT validation](../configuration/channels#jwt-validation).
+3. Give them a login token: a JWT whose `sub` is that address and whose `iss` is the `issuer` above. That is a token from your identity provider, or an HS256 token you sign with the shared secret.
 
 Run `lobslaw doctor` to check the user and channel wiring.
