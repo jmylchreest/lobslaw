@@ -17,13 +17,13 @@ export function NewJob({ initial, attempts, onDraft, onClose }: { initial: JobDr
   const htmlId = useId();
   const [draft, setDraft] = useState(initial);
   const text = draft.text.trim();
-  // A hob remembered from before may have gone off duty since; Auto takes it then.
+  // A hob remembered from before may have gone off duty since; Auto takes it then, but a retry still goes to the hob first asked for.
   const bot = bots.some(b => b.id === draft.bot && b.enabled) ? draft.bot : "";
   const job = { title: jobTitle(text), outcome: text, ...jobTaker(bots, bot, team, state.notes), formats: ["pdf"] };
   const ready = !!text && !!job.bot;
   const running = useRef(false);
   const [error, start, busy] = useActionState(async () => {
-    const { sent, settle } = jobAttempt(attempts, { text, bot, team: team?.id }, job);
+    const { sent, settle } = jobAttempt(attempts, { text, bot: draft.bot, team: team?.id }, job);
     try {
       const started = await mutate<Job>("jobs", sent);
       settle();

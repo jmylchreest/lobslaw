@@ -18,8 +18,8 @@ export function jobAttempt(attempts: Attempts, asked: { text: string; bot: strin
   const key = JSON.stringify([asked.text, asked.bot, asked.team ?? ""]);
   const sent = attempts.get(key) ?? { ...job, request: id() };
   attempts.set(key, sent);
-  // Forgotten once the server has answered: it started the job, or refused it without starting it.
-  const settle = (error?: unknown) => { if (!error || error instanceof ApiError && error.status >= 400 && error.status < 500) attempts.delete(key); };
+  // Forgotten once the server has answered: it started the job, or refused it without starting it. A conflict means it was accepted.
+  const settle = (error?: unknown) => { if (!error || error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 409) attempts.delete(key); };
   return { sent, settle };
 }
 

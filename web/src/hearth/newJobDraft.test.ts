@@ -43,6 +43,7 @@ describe("a job sent again", () => {
     const sent = (error?: unknown) => { const attempt = jobAttempt(attempts, asked, job); attempt.settle(error); return attempt.sent.request; };
     const lostOnce = sent(lost);
     expect(sent(new ApiError(502, "Bad gateway"))).toBe(lostOnce);
+    expect(sent(new ApiError(409, "request already accepted"))).toBe(lostOnce);
     expect(sent()).toBe(lostOnce);
     expect(sent(new ApiError(400, "refused"))).not.toBe(lostOnce);
     for (const other of [{ text: "Scan twice" }, { bot: "pip" }, { team: "other" }]) expect(jobAttempt(attempts, { ...asked, ...other }, job).sent.request).not.toBe(lostOnce);

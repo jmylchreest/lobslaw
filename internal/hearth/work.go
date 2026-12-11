@@ -147,24 +147,28 @@ func (s *Service) create(ctx context.Context, owner, request string, in JobInput
 	if strings.TrimSpace(request) == "" || len(request) > 96 {
 		return Job{}, errors.New("request ID is required")
 	}
+	// A retry gets its job back before validation, even if the hob has gone off duty since.
+	s.mu.Lock()
+	prior, err := accepted(s.state[owner], request, in, time.Now().UTC())
+	s.mu.Unlock()
+	if err != nil {
+		return Job{}, err
+	}
+	if prior != nil {
+		return *prior, nil
+	}
 	if err := s.validateJob(ctx, owner, in); err != nil {
 		return Job{}, err
 	}
 	j := Job{ID: newID(), JobInput: in, Request: request, Created: time.Now().UTC(), State: "queued"}
-	err := s.edit(owner, func(w *workspace) error {
-		if receipt, ok := w.JobReceipts[request]; ok && j.Created.Before(receipt.Expires) {
-			return fmt.Errorf("%w: request already accepted as job %s; its job history has been pruned", errConflict, receipt.JobID)
+	err = s.edit(owner, func(w *workspace) error {
+		prior, err := accepted(w, request, in, j.Created)
+		if prior != nil {
+			j = *prior
+			return errNoChange
 		}
-		for _, prior := range w.Jobs {
-			if prior.Origin == "" && prior.Request == request {
-				a, _ := json.Marshal(prior.JobInput)
-				b, _ := json.Marshal(in)
-				if !bytes.Equal(a, b) {
-					return errConflict
-				}
-				j = *prior
-				return errNoChange
-			}
+		if err != nil {
+			return err
 		}
 		if err := queue(w, j); err != nil {
 			return err
@@ -173,6 +177,27 @@ func (s *Service) create(ctx context.Context, owner, request string, in JobInput
 		return nil
 	})
 	return j, err
+}
+
+// accepted is the job a request was already accepted as, or a conflict when the request is reused for other work.
+func accepted(w *workspace, request string, in JobInput, now time.Time) (*Job, error) {
+	if w == nil {
+		return nil, nil
+	}
+	if receipt, ok := w.JobReceipts[request]; ok && now.Before(receipt.Expires) {
+		return nil, fmt.Errorf("%w: request already accepted as job %s; its job history has been pruned", errConflict, receipt.JobID)
+	}
+	for _, prior := range w.Jobs {
+		if prior.Origin == "" && prior.Request == request {
+			a, _ := json.Marshal(prior.JobInput)
+			b, _ := json.Marshal(in)
+			if !bytes.Equal(a, b) {
+				return nil, errConflict
+			}
+			return prior, nil
+		}
+	}
+	return nil, nil
 }
 
 func terminal(state string) bool {
