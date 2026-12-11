@@ -88,9 +88,12 @@ describe("sign-in guidance", () => {
     const { html } = render();
     expect(html).toContain('id="login-title">Sign in to Hob</h1>');
     expect(html).not.toContain("Welcome back");
-    expect(html).toContain("Your team of helpers, on your own server.");
-    expect(html).toContain("<ol><li>On the server, run <code>lobslaw login</code>.</li><li>Enter the code here.</li></ol>");
-    expect(html).toContain("https://github.com/jmylchreest/lobslaw/blob/main/docs/user/CHANNELS.md#browser-console");
+    expect(html).toContain("Give a job to an AI team on your own server. It asks before it acts.");
+    expect(html).toContain('href="https://github.com/jmylchreest/lobslaw#try-the-workshop">See how Hob works</a>');
+    expect(html).toContain("<li>Ask the server’s owner to add you and give you a login token.</li>");
+    expect(html).toContain("<li>On the server, run <code>lobslaw login --config &lt;path&gt;</code> with your login token.</li>");
+    expect(html).toContain("<li>Enter the code here within five minutes.</li>");
+    expect(html).toContain('href="https://github.com/jmylchreest/lobslaw/blob/main/docs/docs/getting-started/sign-in.md">How to get a login token</a>');
     expect(html).toContain("Sign in with a token (advanced)");
   });
 
@@ -135,5 +138,14 @@ describe("sign-in guidance", () => {
     expect(html).toContain("That code didn’t work. Codes work once and expire after five minutes.");
     expect(html).not.toContain("invalid or expired login code");
     expect(html).not.toContain("Try again");
+  });
+
+  it("puts a code error under the code field and ties the two together", () => {
+    state.error = new ApiError(401, "invalid or expired login code");
+    const { html } = render();
+    const field = html.slice(html.indexOf('<div class="field">'), html.indexOf("</form>"));
+    expect(field).toMatch(/<input[^>]*aria-describedby="code-hint code-error"[^>]*aria-invalid="true"/);
+    expect(field).toContain('<div class="login-error" id="code-error" role="alert">');
+    expect(html.match(/role="alert"/g)).toHaveLength(1);
   });
 });
