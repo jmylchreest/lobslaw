@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import go from "../../../internal/hearth/work.go?raw";
-import { carriedJob, JOB_TITLE_MAX_BYTES, jobCommand, jobTitle } from "./newJobDraft";
+import { carriedJob, JOB_TITLE_MAX_BYTES, jobCommand, jobTitle, jobToSend } from "./newJobDraft";
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
@@ -21,6 +21,13 @@ it("reads /job only as a whole first word", () => {
   expect(jobCommand("/job")).toBe("");
   expect(jobCommand("/job  scan the prices\nthen stop")).toBe("scan the prices\nthen stop");
   for (const text of ["/jobs list", "/jobscan", "please /job scan", "job scan", "/Job scan"]) expect(jobCommand(text), text).toBeUndefined();
+});
+
+it("sends a job again as it was first sent, and a changed one as a new job", () => {
+  const job = { title: "Scan", outcome: "Scan", bot: "fern", team: "hollow", context: "", formats: ["pdf"] };
+  const sent = jobToSend(job);
+  expect(jobToSend({ ...job, context: "New notes" }, sent)).toBe(sent);
+  for (const change of [{ outcome: "Scan twice" }, { bot: "pip" }, { team: "other" }]) expect(jobToSend({ ...job, ...change }, sent).job.request).not.toBe(sent.job.request);
 });
 
 it("takes a carried draft only from its own router state", () => {

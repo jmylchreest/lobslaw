@@ -1994,10 +1994,14 @@ try {
     const jobPage = await jobContext.newPage();
     jobPage.on("pageerror", e => errors.push(e.message));
     const posts = [];
-    let refuse = true;
-    await jobPage.route("**/v1/hearth/jobs", route => {
+    let reply = "refused";
+    await jobPage.route("**/v1/hearth/jobs", async route => {
       posts.push(route.request().postDataJSON());
-      return refuse ? route.fulfill({ status: 500, json: { error: "The workshop is busy" } }) : route.continue();
+      if (reply === "refused") return route.fulfill({ status: 500, json: { error: "The workshop is busy" } });
+      if (reply === "sent") return route.continue();
+      // Lost: the server starts the job, but its reply never arrives.
+      await route.fetch();
+      await route.abort();
     });
     await jobPage.goto(origin + "/hobs");
     await jobPage.getByRole("button", { name: "Give Pip a job", exact: true }).click();
@@ -2017,13 +2021,27 @@ try {
     await expect(dialog.getByRole("alert")).toContainText("The workshop is busy");
     await expect(text).toHaveValue("Tidy the reading list\nKeep the newest ten");
     await expect(pip).toBeChecked();
-    refuse = false;
+    reply = "lost";
+    await start.click();
+    await expect.poll(() => posts.length).toBe(2);
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    // Closing and reopening New job must not start it again.
+    await jobPage.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await jobPage.keyboard.press("Control+k");
+    await jobPage.getByRole("combobox", { name: "Search or ask anything", exact: true }).fill("new job");
+    await jobPage.keyboard.press("Enter");
+    await expect(text).toHaveValue("Tidy the reading list\nKeep the newest ten");
+    await expect(pip).toBeChecked();
+    reply = "sent";
     await start.dblclick();
     await jobPage.waitForURL(/\/threads\/[^/]+$/);
     await jobPage.getByRole("main").getByRole("heading", { name: "Tidy the reading list", level: 1, exact: true }).waitFor();
-    assert.equal(posts.length, 2, "a double click started the job twice");
-    assert.equal(posts[0].request, posts[1].request, "the retry was sent as a different job");
-    assert.equal(posts[1].bot, "pip");
+    assert.equal(posts.length, 3, "a double click started the job twice");
+    assert.deepEqual(posts.map(post => post.request), Array(3).fill(posts[0].request), "a retry was sent as a different job");
+    assert.equal(posts[2].bot, "pip");
+    const { jobs } = await jobPage.evaluate(() => fetch("/v1/hearth").then(response => response.json()));
+    assert.equal(jobs.filter(started => started.request === posts[0].request).length, 1, "a lost reply started the job twice");
     await jobPage.goto(origin + "/board");
     await jobPage.getByRole("main").getByRole("button", { name: "New job", exact: true }).click();
     await expect(text).toHaveValue("");

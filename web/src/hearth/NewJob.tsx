@@ -5,8 +5,8 @@ import { useDesk } from "./Hearth";
 import { HobPicker, jobTaker } from "./HobPicker";
 import { Icon } from "./Icon";
 import { threadPath } from "./jobThreads";
-import { id, type Job } from "./model";
-import { emptyDraft, jobTitle, type JobDraft } from "./newJobDraft";
+import type { Job } from "./model";
+import { emptyDraft, jobTitle, jobToSend, type JobDraft } from "./newJobDraft";
 
 /** New job: says what needs doing and who takes it, then starts it now or carries it to the schedule form. */
 export function NewJob({ initial, onDraft, onClose }: { initial: JobDraft; onDraft: (draft: JobDraft) => void; onClose: () => void }) {
@@ -22,13 +22,12 @@ export function NewJob({ initial, onDraft, onClose }: { initial: JobDraft; onDra
   const job = { title: jobTitle(text), outcome: text, ...jobTaker(bots, bot, team, state.notes), formats: ["pdf"] };
   const ready = !!text && !!job.bot;
   const running = useRef(false);
-  // A retry of the same job reuses its request id, so the server starts it once.
-  const sent = useRef<{ body: string; request: string }>(undefined);
   const [error, start, busy] = useActionState(async () => {
-    const body = JSON.stringify(job);
-    if (sent.current?.body !== body) sent.current = { body, request: id() };
+    const sent = jobToSend(job, draft.sent);
+    // Kept before sending: a reply can be lost after the server has started the job.
+    change({ sent });
     try {
-      const started = await mutate<Job>("jobs", { ...job, request: sent.current.request });
+      const started = await mutate<Job>("jobs", sent.job);
       onDraft(emptyDraft);
       dialog.current?.close();
       navigate(threadPath(started.id));
