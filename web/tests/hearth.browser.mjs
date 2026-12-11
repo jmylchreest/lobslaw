@@ -1605,6 +1605,47 @@ try {
   assert.ok(await themeChoice("System").isChecked(), "System was not kept after a reload");
   await themed.close();
 
+  // Sign-in tells a stranger what Hob is, and explains a wrong code under the field it belongs to.
+  for (const [width, height, theme] of [[1440, 900, "light"], [1440, 900, "dark"], [390, 844, "light"]]) {
+    const signInContext = await browser.newContext({ viewport: { width, height }, colorScheme: theme, serviceWorkers: "block", reducedMotion: "reduce" });
+    const page = await signInContext.newPage();
+    page.on("pageerror", e => errors.push(e.message));
+    const pictures = [];
+    page.on("request", request => { if (request.url().includes("/hob/sign-in-")) pictures.push(new URL(request.url()).pathname); });
+    await page.route("**/v1/session", route => route.fulfill({ status: 401, json: { error: route.request().method() === "POST" ? "invalid or expired login code" : "unauthorized" } }));
+    await page.goto(origin);
+    await expect(page.getByText("Give a job to an AI team on your own server. It asks before it acts.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "See how Hob works" })).toHaveAttribute("href", "https://github.com/jmylchreest/lobslaw#try-the-workshop");
+    await expect(page.getByRole("link", { name: "How to get a login token" })).toBeVisible();
+    // The picture is for wide screens, in the page's theme; a phone never downloads it and keeps the code field and button in view.
+    const picture = page.getByRole("img", { name: /^The sample workshop/ });
+    if (width > 1100) {
+      await expect(picture).toBeVisible();
+      await expect.poll(() => picture.evaluate(img => img.complete && img.naturalWidth)).toBe(1200);
+      assert.deepEqual(pictures, [`/hob/sign-in-${theme}.webp`], `the ${theme} page loaded the wrong picture`);
+    } else {
+      await expect(picture).toBeHidden();
+      await page.waitForLoadState("networkidle");
+      assert.deepEqual(pictures, [], "a phone downloaded the workshop picture");
+    }
+    const code = page.getByLabel("One-time code");
+    const signIn = page.getByRole("button", { name: /Sign in with code/ });
+    for (const target of [code, signIn]) {
+      const box = await target.boundingBox();
+      assert.ok(box && box.y >= 0 && box.y + box.height <= height, `${await target.evaluate(el => el.id || el.textContent)} is out of view at ${width}px`);
+    }
+    await code.fill("123456");
+    await signIn.click();
+    const error = page.getByRole("alert");
+    await expect(error).toHaveText("That code didn’t work. Codes work once and expire after five minutes.");
+    await expect(code).toBeFocused();
+    await expect(code).toHaveAttribute("aria-invalid", "true");
+    assert.equal(await code.getAttribute("aria-describedby"), "code-hint code-error");
+    assert.ok(await error.evaluate(el => !!el.closest(".field")?.querySelector("#code")), "the error is not under the code field");
+    await assertHobAccessibility(page);
+    await signInContext.close();
+  }
+
   // The ⌘K command bar: open it from anywhere in the Hearth, search the workspace, or hand a question to Bracken.
   {
     const commandContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC", colorScheme: "light" });
