@@ -45,7 +45,7 @@ describe("result grouping", () => {
   it("offers only Go to and Actions for an empty query", () => {
     expect(shape("")).toEqual([
       ["Go to", ["go-chat", "go-board", "go-inbox", "go-hobs", "go-files", "go-schedules", "go-settings", "go-help"]],
-      ["Actions", ["act-schedule", "act-monitor", "act-theme"]],
+      ["Actions", ["act-job", "act-schedule", "act-monitor", "act-theme"]],
     ]);
   });
 
@@ -99,7 +99,7 @@ describe("result grouping", () => {
 
   it("disables hob actions when no hob is on duty, and says why", () => {
     const actions = groups("", { status: "idle" }, [{ ...fern, enabled: false }]).find(g => g.key === "actions")!.options;
-    expect(actions).toMatchObject([{ key: "act-schedule", disabled: "Add a hob first", meta: "Add a hob first" }, { key: "act-monitor", disabled: "Add a hob first" }, { key: "act-theme" }]);
+    expect(actions).toMatchObject([{ key: "act-job", disabled: "Add a hob first" }, { key: "act-schedule", disabled: "Add a hob first", meta: "Add a hob first" }, { key: "act-monitor", disabled: "Add a hob first" }, { key: "act-theme" }]);
   });
 
   it("asks the lead hob, with the text as typed, only when there is a query", () => {

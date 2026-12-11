@@ -21,6 +21,7 @@ import { Icon } from "../hearth/Icon";
 import { LiveJobCard } from "../hearth/LiveJobCard";
 import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../hearth/liveJobs";
 import type { Progress } from "../hearth/model";
+import { jobCommand } from "../hearth/newJobDraft";
 
 /** One bot, one room.
  *
@@ -53,6 +54,8 @@ export interface ConversationPresentation {
   example?: string;
   main?: boolean;
   demo?: boolean;
+  /** Opens New job, with any text asked for after /job. */
+  onNewJob?: (text?: string) => void;
   debug?: boolean;
   report?: { reference: ReportReference; label: ReactNode };
   taskRecords?: TaskApproval[];
@@ -68,9 +71,9 @@ export interface ConversationPresentation {
   pending?: ReactNode;
 }
 
-// Shortcuts under the composer, each opening a page that already exists; chat itself parses no commands.
+// Shortcuts under the composer. Sending "/job" with or without text also opens New job; chat itself parses no commands.
 export const composerCommands = [
-  { label: "/job", name: "New job", to: "/schedules/new?cadence=once" },
+  { label: "/job", name: "New job", to: undefined },
   { label: "/schedule", name: "New schedule", to: "/schedules/new" },
 ];
 export const messageClock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -226,7 +229,12 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   useEffect(() => {
     if (settings) threadPane.current?.scrollTo({ top: 0, behavior: "auto" });
   }, [settings]);
-  const send = (ids: string[] = [], files: MessageFile[] = []) => void sendMessage(botId, draft.trim(), bot?.display_name || botId, ids, files, presentation?.report?.reference);
+  const send = (ids: string[] = [], files: MessageFile[] = []) => {
+    const job = presentation?.onNewJob && !ids.length ? jobCommand(draft) : undefined;
+    if (job === undefined) return void sendMessage(botId, draft.trim(), bot?.display_name || botId, ids, files, presentation?.report?.reference);
+    presentation!.onNewJob!(job);
+    setDraft("");
+  };
 
   if (error) return <div className="wrap"><Err error={error} /></div>;
   if (loading && !bot) return <Spinner />;
@@ -377,7 +385,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           }}>{label}</button>)}
         </div>}
         <Composer conversation={`bot:${botId}`} draft={draft} seededAt={seededAt} onChange={setDraft} onSend={(...args) => { follow.current = true; send(...args); }} busy={busy} onStop={() => stop(botId)} context={presentation?.report?.label} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`}
-          docked={presentation ? composerCommands.map(({ label, name, to }) => <button key={label} type="button" className="hb-command" aria-label={name} onClick={() => navigate(to)}>{label}</button>) : undefined} />
+          docked={presentation ? composerCommands.map(({ label, name, to }) => <button key={label} type="button" className="hb-command" aria-label={name} onClick={() => to ? navigate(to) : presentation.onNewJob?.()}>{label}</button>) : undefined} />
       </Collapse>
     </div>
   );

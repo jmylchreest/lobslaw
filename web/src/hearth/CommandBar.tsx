@@ -10,10 +10,10 @@ import {
   type CommandGroup, type CommandOption, type WorkspaceState,
 } from "./commandItems";
 
-type Props = { open: boolean; onClose: () => void; bots: Bot[]; coordinator?: Bot; demo: boolean };
+type Props = { open: boolean; onClose: () => void; bots: Bot[]; coordinator?: Bot; demo: boolean; onNewJob: () => void };
 
 /** The ⌘K bar: a modal dialog with a combobox input over a listbox of local items, hobs and workspace results. */
-export function CommandBar({ open, onClose, bots, coordinator, demo }: Props) {
+export function CommandBar({ open, onClose, bots, coordinator, demo, onNewJob }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
@@ -62,11 +62,16 @@ export function CommandBar({ open, onClose, bots, coordinator, demo }: Props) {
       dialog.current?.close();
       (document.activeElement as HTMLElement | null)?.blur();
     }
+    // Closed first, so New job takes the focus after the dialog hands it back.
+    if (option.kind === "job") dialog.current?.close();
     close();
     switch (option.kind) {
       case "ask":
         navigate("/", { state: { firstTask: option.text } });
         focusDraftAfterRelease(option.text, heldKey);
+        break;
+      case "job":
+        onNewJob();
         break;
       case "theme":
         setThemePreference(option.theme);
@@ -162,6 +167,7 @@ function WorkspaceNote({ workspace }: { workspace: WorkspaceState }) {
 function OptionBody({ option }: { option: CommandOption }) {
   switch (option.kind) {
     case "go":
+    case "job":
       return <><Icon name={option.icon} size={16} /><span className="hb-command-text">{option.label}</span>{option.meta && <small><bdi>{option.meta}</bdi></small>}</>;
     case "link":
       return <><Icon name={option.icon} size={16} /><span className="hb-command-text">{option.label}<span className="sr-only"> (opens in a new tab)</span></span></>;

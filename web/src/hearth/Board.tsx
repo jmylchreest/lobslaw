@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { threadLabel, threadPath } from "./jobThreads";
 import { usePhoneLayout } from "./WorkspaceHeader";
 import { Portrait, useDesk } from "./Hearth";
@@ -115,7 +115,7 @@ const Card = memo(function Card({ view, open, onOpen }: { view: CardView; open: 
 
 /** The Board: every job in Needs you, In progress and Finished, filtered by time and by hob, with the chat dock beside it. */
 export function Board({ dock, onDock }: { dock: boolean; onDock: (open: boolean) => void }) {
-  const { threads, state, bots, taskRecords } = useDesk();
+  const { threads, state, bots, taskRecords, newJob } = useDesk();
   const [params, setParams] = useSearchParams();
   const [time, setTime] = useState<BoardTime>(DEFAULT_BOARD_TIME);
   const [hob, setHob] = useState("");
@@ -150,7 +150,7 @@ export function Board({ dock, onDock }: { dock: boolean; onDock: (open: boolean)
         <ChoiceMenu label="Time" value={time} options={BOARD_TIMES} onChange={setTime} className="hb-board-time-filter" />
         <span className="hb-board-spacer" />
         <ChoiceMenu label="Hob" value={hob} options={hobOptions} onChange={setHob} className="hb-btn hb-board-filter" />
-        <Link className="hb-btn primary hb-board-new" to="/schedules/new?cadence=once">New job</Link>
+        <button type="button" className="hb-btn primary hb-board-new" aria-haspopup="dialog" onClick={() => newJob()}>New job</button>
       </div>
       <div className="hb-board-columns" ref={grid}>
         {BOARD_COLUMNS.map(({ id, title }) => <BoardList key={id} column={id} title={title} cards={columns[id].map(card => cardView(card, { bots, taskRecords, demo: state.demo, now }))} open={dock ? openCard?.thread.id : undefined} onOpen={show} />)}

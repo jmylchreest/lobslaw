@@ -7,6 +7,7 @@ import { hearthApi } from "./model";
 
 const harness = vi.hoisted(() => ({
   search: "outcome=Review+the+queue&bot=fern",
+  carried: undefined as unknown,
   actions: [] as (() => Promise<void>)[],
   forms: [] as { action?: unknown; onSubmit?: (event: { preventDefault: () => void }) => void }[],
   buttons: [] as { children?: unknown; onClick?: () => void }[],
@@ -73,6 +74,7 @@ vi.mock("react-router-dom", () => ({
     </a>
   ),
   useNavigate: () => harness.navigate,
+  useLocation: () => ({ state: harness.carried }),
   useParams: () => ({ artifactId: harness.artifact.id }),
   useSearchParams: () => [new URLSearchParams(harness.search), vi.fn()],
 }));
@@ -111,6 +113,7 @@ vi.mock("./ReportReading", () => ({ ReportReading: () => null, readReportSection
 
 beforeEach(() => {
   harness.search = "outcome=Review+the+queue&bot=fern";
+  harness.carried = undefined;
   vi.restoreAllMocks();
   harness.actions = [];
   harness.forms = [];
@@ -422,7 +425,7 @@ describe("schedule builder", () => {
     expect(html).toContain('<span class="hb-sb-always">Inbox note, always</span>');
   });
 
-  it("opens with Once chosen when New job asks for it, and with Daily otherwise", () => {
+  it("opens with Once chosen when New job is scheduled for later, and with Daily otherwise", () => {
     const chosen = (html: string) => [...html.matchAll(/<input type="radio" name="cadence"( checked="")? value="([a-z]+)"/g)].filter(match => match[1]).map(match => match[2]);
     harness.search = "cadence=once";
     const once = renderToStaticMarkup(<GiveJob />);
@@ -433,6 +436,14 @@ describe("schedule builder", () => {
       harness.search = search;
       expect(chosen(renderToStaticMarkup(<GiveJob />)), search).toEqual(["daily"]);
     }
+  });
+
+  it("starts from the job New job carried over", () => {
+    harness.search = "cadence=once";
+    harness.carried = { job: { text: "Scan the prices", bot: "fern" } };
+    const html = renderToStaticMarkup(<GiveJob />);
+    expect(html).toMatch(/<textarea id="hb-outcome"[^>]*>Scan the prices<\/textarea>/);
+    expect(html).toContain('<input type="radio" name="hob" checked="" value="fern"/>');
   });
 
   it("disables preview and save while the timing is incomplete, and says why", () => {

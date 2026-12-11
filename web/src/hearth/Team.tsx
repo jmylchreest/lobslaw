@@ -16,7 +16,7 @@ const ACTIVITY_TAG: Partial<Record<ActivityKind, string>> = { Handoff: "handoff"
 
 /** The Team page: one card per hob with what it is doing now, beside the team's recent activity. */
 export function Team() {
-  const { bots, state, approvals, work, inbox, taskRecords, threads } = useDesk();
+  const { bots, state, approvals, work, inbox, taskRecords, threads, newJob } = useDesk();
   const { sessions } = useChatSessions();
   const people = bots.map(b => {
     const jobs = (state.jobs || []).filter(j => j.bot === b.id);
@@ -44,10 +44,10 @@ export function Team() {
           <p>{teamSummary(people)}</p>
         </div>
         {!state.demo && <Link className="hb-btn" to="/bots/new">Add agent</Link>}
-        <Link className="hb-btn primary hb-team-cta" to="/">New job</Link>
+        <button type="button" className="hb-btn primary hb-team-cta" aria-haspopup="dialog" onClick={() => newJob()}>New job</button>
       </header>
       <div className="hb-team-grid">
-        {people.map(p => <TeamCard key={p.b.id} {...p} demo={state.demo} approval={p.request && taskRecords.find(t => t.id === p.request!.task)} />)}
+        {people.map(p => <TeamCard key={p.b.id} {...p} onGive={() => newJob({ bot: p.b.id })} demo={state.demo} approval={p.request && taskRecords.find(t => t.id === p.request!.task)} />)}
         {!people.length && <p className="hb-empty">There are no hobs in this workshop yet.</p>}
       </div>
     </div>
@@ -63,9 +63,9 @@ function JobNumber({ job }: { job: Job }) {
   return job.number ? <span className="hb-team-number">HOB-{job.number}</span> : null;
 }
 
-function TeamCard({ b, name, request, ask, review, active, handed, delivery, next, status, progress, demo, approval }: {
+function TeamCard({ b, name, request, ask, review, active, handed, delivery, next, status, progress, demo, approval, onGive }: {
   b: Bot; name: string; request?: Job; ask?: ReturnType<typeof useDesk>["inbox"]["otherApprovals"][number]; review?: Job; active?: Job; handed?: JobThread;
-  delivery?: Delivery; next?: Routine; status: HobStatus; progress?: ProgressView; demo: boolean; approval?: ReturnType<typeof useDesk>["taskRecords"][number];
+  delivery?: Delivery; next?: Routine; status: HobStatus; progress?: ProgressView; demo: boolean; approval?: ReturnType<typeof useDesk>["taskRecords"][number]; onGive: () => void;
 }) {
   const tone = STATUS_TONE[status];
   const chat = `/bots/${encodeURIComponent(b.id)}`;
@@ -124,7 +124,8 @@ function TeamCard({ b, name, request, ask, review, active, handed, delivery, nex
         <span className="hb-team-day">{run.day}</span>
       </li>}
     </ul>;
-    footer = <Link className="hb-btn hb-team-give" to={chat}>{status === "Off duty" ? `Open ${name}` : `Give ${name} a job`}</Link>;
+    footer = status === "Off duty" ? <Link className="hb-btn hb-team-give" to={chat}>Open {name}</Link>
+      : <button type="button" className="hb-btn hb-team-give" aria-haspopup="dialog" onClick={onGive}>Give {name} a job</button>;
   }
   return <article className={`hb-team-card ${tone}`} aria-labelledby={`team-${b.id}`}>
     <header className="hb-team-head">
