@@ -28,7 +28,7 @@ export type AgendaReason = "not_configured" | "no_calendars" | "partial";
 export interface DailyEvent { title:string; start:string; allDay:boolean; calendar:string; link?:string }
 export interface DailyAgenda { events:DailyEvent[]; complete:boolean; warning?:string; reason?:AgendaReason; timezone:string }
 export interface Prefs { sound:boolean; quietStart:string; quietEnd:string; timezone:string; checksPaused:boolean }
-export interface Snapshot { jobs:Job[]|null; artifacts:Artifact[]|null; deliveries:Delivery[]|null; schedules:Routine[]|null; monitors:Monitor[]|null; notes:Record<string,string>|null; prefs:Prefs; last:string; demo:boolean; chatExample?:string; hosts?:string[]; canSaveSkill?:boolean; progress?:Progress[]; now:string }
+export interface Snapshot { jobs:Job[]|null; artifacts:Artifact[]|null; deliveries:Delivery[]|null; schedules:Routine[]|null; monitors:Monitor[]|null; notes:Record<string,string>|null; prefs:Prefs; last:string; demo:boolean; chatExample?:string; chatStarted?:boolean; hosts?:string[]; canSaveSkill?:boolean; progress?:Progress[]; now:string }
 
 export const hearthApi = {
   get: <T>(path = "", signal?: AbortSignal) => request<T>(`/v1/hearth${path ? `/${path}` : ""}`, { signal }),

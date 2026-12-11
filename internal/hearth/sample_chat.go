@@ -319,6 +319,20 @@ func sampleClockReply(now time.Time, zone string) string {
 	return fmt.Sprintf("It’s **%s** (%s).", now.In(location).Format("15:04"), location.String())
 }
 
+// sampleWhy is Fern's reason for a sample notebook request, so Ask why shows what a hob would say. %s is the job.
+const sampleWhy = "I’m working on %s, and the notes I need are in the Sample notebook. I’d only read it, and only for this job. If you say no, I won’t open it: I’ll finish with what I have and tell you what I couldn’t check. The job waits until you decide."
+
+// sampleAbilities answers "What can you do?" for each sample hob, saying plainly that no model is connected.
+var sampleAbilities = map[string]string{
+	"bracken": "I take what you need, plan it, and hand the parts to the right hob: Fern researches and Pip writes reports and summaries. Their findings come back here, and anything that touches your files or accounts waits for your approval. No model is connected in this preview, so use **Try an example** to watch a handoff.",
+	"fern":    "I research: I check sources and bring back what I found, with links. I ask before opening anything of yours, like the notebook request waiting in your Inbox. No model is connected in this preview, so my replies here are scripted.",
+	"pip":     "I turn findings and notes into reports and summaries you can share. No model is connected in this preview, so to see me work with Fern, use **Try an example** in Bracken’s chat.",
+}
+
+var sampleAbilityQuestion = regexp.MustCompile(`\b(?:what can (?:you|u) do|what do you do|what are you for|how can you help|what can you help with)\b`)
+
+func sampleAsksAbilities(words string) bool { return sampleAbilityQuestion.MatchString(words) }
+
 func completeSampleTurn(v *sampleTurn, text string, now time.Time) {
 	v.State, v.Event, v.Updated = "completed", "reply", now
 	v.Data = map[string]string{"text": text, "turnId": v.ID}
@@ -335,8 +349,12 @@ func (s *Service) advanceSampleChat(ctx context.Context, owner string, v sampleT
 	account := s.state[owner]
 	var zone string // no workspace yet reads as UTC, like an unset zone
 	sampleFollowup := false
+	jobTitle := "this job"
 	if account != nil {
 		zone = account.Prefs.Timezone
+		if j := account.Jobs[v.Job]; j != nil && j.Title != "" {
+			jobTitle = "**" + j.Title + "**"
+		}
 		if v.Bot == "fern" || v.Bot == "pip" {
 			for _, prior := range account.Chat {
 				if !prior.Created.After(v.Created) && prior.State != "cancelled" && sampleDelegates(*prior) {
@@ -347,15 +365,19 @@ func (s *Service) advanceSampleChat(ctx context.Context, owner string, v sampleT
 		}
 	}
 	s.mu.Unlock()
-	text := "This workshop is a scripted preview. I can tell you the time or run the example under **Try an example**; a connected model is needed for other requests."
+	text := "This workshop is a scripted preview with no model connected. Ask what I can do, or use **Try an example** in Bracken’s chat to see a handoff."
 	words := sampleWords(v.Message)
 	switch {
 	case sampleAsksClock(v.Message): // Also finish clock questions left running by an older preview.
 		text = sampleClockReply(now, zone)
+	case v.Bot == "fern" && strings.HasPrefix(words, "why are you asking for this permission"):
+		text = fmt.Sprintf(sampleWhy, jobTitle)
 	case sampleFollowup && (strings.Contains(words, "notebook") || strings.Contains(words, "the date") || strings.Contains(words, "the notes")):
 		text = "In the workshop example, the notes don’t confirm a date yet. Your message is saved in this conversation."
 	case words == "hello" || words == "hi" || words == "hey":
-		text = "Hello! You’re in the sample workshop. Ask me for the current time, or use **Try an example** to see a handoff."
+		text = "Hello! You’re in the sample workshop. Ask what I can do, or use **Try an example** in Bracken’s chat to see a handoff."
+	case sampleAsksAbilities(words):
+		text = sampleAbilities[v.Bot]
 	}
 	if sampleDelegates(v) {
 		text = "In this example, Fern checked the notebook and Pip pulled the findings together. **The next step is to confirm the date**, then prepare the brief from the latest notes. You can open either hob’s conversation to see the handoff."

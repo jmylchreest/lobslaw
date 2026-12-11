@@ -1,4 +1,4 @@
-import { useActionState, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { SubmitButton, Switch, useAsyncAction } from "../components/ui";
 import { api, request } from "../api";
@@ -31,13 +31,15 @@ export function GiveJob() {
   const source = state.jobs?.find(
     (job) => job.id === query.get("from") && job.state === "delivered" && (!team || job.team === team.id),
   );
-  const [title, setTitle] = useState(source?.title ?? "");
+  // An example picked on the empty Schedules page fills the form.
+  const example = scheduleSuggestions.find((suggestion) => suggestion.title === query.get("example"));
+  const [title, setTitle] = useState(source?.title ?? example?.title ?? "");
   const [outcome, setOutcome] = useState(
     source
       ? state.demo
         ? source.outcome.replaceAll("[sample approval]", "").trim()
         : source.outcome
-      : carried.text || query.get("outcome") || "",
+      : carried.text || example?.outcome || query.get("outcome") || "",
   );
   const [bot, setBot] = useState(
     source && bots.some((b) => b.id === source.bot && b.enabled) ? source.bot : carried.bot || query.get("bot") || "",
@@ -501,7 +503,7 @@ export function Schedules() {
           <Icon name="plus" size={15} /> New schedule
         </Link>
       </div>
-      <section className="hb-table hb-schedule-table" aria-label="Recurring jobs">
+      {!!scheduleList.length && <section className="hb-table hb-schedule-table" aria-label="Recurring jobs">
         <div className="hb-table-head" aria-hidden="true">
           <span>Job</span>
           <span>When</span>
@@ -533,8 +535,25 @@ export function Schedules() {
             </div>
           </div>
         ))}
-        {!scheduleList.length && <p className="hb-empty">No recurring jobs yet.</p>}
-      </section>
+      </section>}
+      {!scheduleList.length && (
+        <section className="hb-schedule-examples" aria-labelledby="hb-schedule-examples">
+          <h2 id="hb-schedule-examples">Start with an example</h2>
+          <ul>
+            {scheduleSuggestions.map((suggestion) => (
+              <li key={suggestion.title}>
+                <b>{suggestion.title}</b>
+                <p>{suggestion.outcome}</p>
+                <Link className="hb-btn" to={`/schedules/new?example=${encodeURIComponent(suggestion.title)}`} aria-label={`Use ${suggestion.title}`}>
+                  Use this
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {/* Until there is a schedule, how the heartbeat and quiet hours work is one click away rather than in the way. */}
+      <AboutSchedules folded={!scheduleList.length}>
       <div className="hb-schedule-spread">
         <section className="hb-form-aside">
           <h2>The Hearth’s heartbeat</h2>
@@ -563,6 +582,7 @@ export function Schedules() {
           </Link>
         </section>
       </div>
+      </AboutSchedules>
       <div className="hb-schedule-toolbar hb-monitor-heading">
         <h2>Standing briefs</h2>
         <Link className="hb-btn" to="/schedules/monitor">
@@ -1092,3 +1112,7 @@ export function Settings() {
   );
 }
 async function apiLogout(){await api.logout();window.location.reload()}
+
+function AboutSchedules({ folded, children }: { folded: boolean; children: ReactNode }) {
+  return folded ? <details className="hb-schedule-about"><summary>How the heartbeat and quiet hours work</summary>{children}</details> : children;
+}

@@ -15,6 +15,7 @@ import (
 type Snapshot struct {
 	CanSaveSkill bool              `json:"canSaveSkill,omitempty"`
 	ChatExample  string            `json:"chatExample,omitempty"`
+	ChatStarted  bool              `json:"chatStarted,omitempty"` // sample only: the visitor has sent a message
 	Jobs         []Job             `json:"jobs"`
 	Artifacts    []Artifact        `json:"artifacts"`
 	Deliveries   []Delivery        `json:"deliveries"`
@@ -50,6 +51,7 @@ func (s *Service) snapshot(owner string) Snapshot {
 		return out
 	}
 	out.Prefs, out.Notes = w.Prefs, w.Notes
+	out.ChatStarted = s.opts.Sample && len(w.Chat) > 0
 	for _, v := range w.Jobs {
 		out.Jobs = append(out.Jobs, *v)
 	}
