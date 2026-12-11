@@ -71,6 +71,9 @@ export function CommandBar({ open, onClose, bots, coordinator, demo }: Props) {
       case "theme":
         setThemePreference(option.theme);
         break;
+      case "link":
+        window.open(option.href, "_blank", "noopener,noreferrer");
+        break;
       case "result":
         if (isAppPath(option.result.link)) navigate(option.result.link);
         break;
@@ -160,6 +163,8 @@ function OptionBody({ option }: { option: CommandOption }) {
   switch (option.kind) {
     case "go":
       return <><Icon name={option.icon} size={16} /><span className="hb-command-text">{option.label}</span>{option.meta && <small><bdi>{option.meta}</bdi></small>}</>;
+    case "link":
+      return <><Icon name={option.icon} size={16} /><span className="hb-command-text">{option.label}<span className="sr-only"> (opens in a new tab)</span></span></>;
     case "theme":
       return <><Icon name={option.icon} size={16} /><span className="hb-command-text">{option.label}</span></>;
     case "hob":

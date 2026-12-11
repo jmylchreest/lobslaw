@@ -306,7 +306,7 @@ function CalendarBody({ agenda, loading, error, retry }: { agenda?: Agenda; load
   if (!agenda.complete && !events.length && !connect) return failed(agenda.warning || "Some calendar data was unavailable.");
   if (!agenda.complete && connect) return <>
     <p>Connect Google Calendar and today’s meetings appear here.</p>
-    <a className="hb-today-connect" href={CALENDAR_GUIDE} target="_blank" rel="noopener noreferrer">Connect calendar</a>
+    <a className="hb-today-connect" href={CALENDAR_GUIDE} target="_blank" rel="noopener noreferrer">How to connect<span className="sr-only"> (opens in a new tab)</span></a>
   </>;
   return <>
     {!agenda.complete && <p className="hb-today-empty">{agenda.warning || "Some calendar data was unavailable."}</p>}

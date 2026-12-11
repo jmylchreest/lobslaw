@@ -114,6 +114,7 @@ export function SignIn({ onIn, error, onClearError }: {
 
   return (
     <div className="hb hb-signin login" data-theme={theme}>
+      <title>Sign in · Hob</title>
       <section className="login-card" aria-labelledby="login-title">
         <div className="login-brand">
           {/* Same wordmark as the Hearth header: the drawn mark in light, type in dark. */}

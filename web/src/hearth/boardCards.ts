@@ -1,4 +1,4 @@
-import type { JobThread } from "./jobThreads";
+import { threadLabel, type JobThread } from "./jobThreads";
 import type { Progress } from "./model";
 import { progressForWork, progressView, SECOND, MINUTE, HOUR } from "./progress";
 import { DAY_MS } from "./presentation";
@@ -71,9 +71,8 @@ export function boardCard(thread: JobThread, column: BoardColumn, progress: read
   const entry = thread.open ? progressForWork(progress, thread.job ? { job: thread.id, tasks: thread.job.task ? [thread.job.task] : [] } : { turn: thread.id, tasks }) : undefined;
   const view = entry && progressView(entry, now);
   const next = steps.findIndex(step => step.status !== "done");
-  const number = thread.job?.number;
   return {
-    thread, column, label: number ? `HOB-${number}` : undefined, hob: boardHob(thread),
+    thread, column, label: threadLabel(thread), hob: boardHob(thread),
     percent: view?.percent,
     fraction: steps.length > 1 && next >= 0 ? `${next + 1}/${steps.length}` : undefined,
     step: view && !view.stale ? view.step : undefined,

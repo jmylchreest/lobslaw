@@ -1,0 +1,16 @@
+import { expect, it } from "vitest";
+import { pageTitle } from "./pageTitle";
+
+const title = (pathname: string, needsYou = 0, name?: string) => pageTitle({ pathname }, needsYou, name);
+
+it("names the page, as the router matches it", () => {
+  expect(["/", "/board", "/Board/", "/inbox", "/inbox/d1", "/schedules/new", "/artifacts/a1", "/hobs", "/threads", "/settings/delivery", "/no-such-page"].map(path => title(path)))
+    .toEqual(["Hob", "Board · Hob", "Board · Hob", "Inbox · Hob", "Inbox · Hob", "Schedules · Hob", "Files · Hob", "Team · Hob", "Jobs · Hob", "Settings · Hob", "Hob"]);
+});
+
+it("leads with how many requests need you and prefers a hob's or job's own name", () => {
+  expect(title("/", 2)).toBe("(2) Hob");
+  expect(title("/inbox", 1)).toBe("(1) Inbox · Hob");
+  expect(title("/bots/fern", 0, "Fern")).toBe("Fern · Hob");
+  expect(title("/threads/scan", 3, "Pricing\u202Escan")).toBe("(3) Pricing scan · Hob");
+});

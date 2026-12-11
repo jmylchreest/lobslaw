@@ -6,7 +6,7 @@
 .hb-thread-row:active { background-image: linear-gradient(var(--hb-press), var(--hb-press)); }
 .hb-thread-row.active { background-color: var(--hb-moss-light); box-shadow: var(--hb-active-indicator); }
 .hb :is(.hb-thread-group, .hb-thread-index) a[href]:focus-visible { outline-offset: -2px; }
-.hb-thread-number { flex: none; min-width: 3ch; color: var(--hb-muted); font: 400 var(--hb-text-small)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
+.hb-thread-number { flex: none; min-width: 6ch; color: var(--hb-muted); font: 400 var(--hb-text-small)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
 .hb-thread-row.attention .hb-thread-number,.hb-thread-id.attention { color: var(--hb-ember); }
 .hb-thread-row.working .hb-thread-number,.hb-thread-id.working { color: var(--hb-leaf); }
 .hb-thread-title { flex: 1; min-width: 0; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
