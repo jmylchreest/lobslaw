@@ -56,7 +56,7 @@ it("keeps the brand, workshop and account in the header, identical across Home, 
   expect(pages[0]).not.toContain('<header class="hb-top">');
 });
 
-it("keeps Settings, sound, the sample label and the workshop switcher in the account menu", () => {
+it("keeps Settings, Help, the sample label and the workshop switcher in the account menu", () => {
   const menu = (demo: boolean) => {
     harness.index = 0;
     harness.values = [true];
@@ -66,7 +66,7 @@ it("keeps Settings, sound, the sample label and the workshop switcher in the acc
   expect(sample).toContain('aria-expanded="true"');
   expect(sample).toContain('<li class="hb-account-name">James</li>');
   expect(sample).toMatch(/href="\/settings\/delivery"[^>]*>.*?Settings<\/a>/s);
-  expect(sample).toContain("Sound preferences");
+  expect(sample).toMatch(/href="https:\/\/github\.com\/[^"]*HEARTH\.md" target="_blank" rel="noopener noreferrer">.*?Help/s);
   expect(sample).toContain('<li class="hb-account-workshop">');
   expect(sample).toContain('aria-label="Workshop"');
   expect(sample).toContain('<li class="hb-account-demo">Sample workshop</li>');
@@ -76,18 +76,18 @@ it("keeps Settings, sound, the sample label and the workshop switcher in the acc
   expect(real).not.toContain("Sample workshop");
 });
 
-it("counts what needs you on Team and what is unread on Inbox, keeping each tab named for its section", () => {
+it("counts what needs you and what is unread on Inbox, keeping the tab named for its section", () => {
   const deliveries = [{ id: "d1", title: "Brief", text: "x", bot: "bracken", team: "ours", date: state.last, read: false, archived: false, kind: "result" }];
   const jobs = [{ id: "scan", bot: "bracken", team: "ours", state: "waiting", title: "Scan", created: state.last }];
   const html = render("/", { ...state, deliveries, jobs } as unknown as Snapshot);
   const link = (path: string) => html.match(new RegExp(`<a [^>]*href="${path}"[^>]*>.*?</a>`, "s"))![0];
-  expect(link("/hobs")).toMatch(/<span class="hb-tab-count attention" id="[^"]+">1<span class="sr-only"> needs you<\/span><\/span>/);
+  expect(link("/hobs")).not.toContain("hb-tab-count");
+  expect(link("/inbox")).toMatch(/<span class="hb-tab-count attention" id="[^"]+">1<span class="sr-only"> needs you<\/span><\/span>/);
   expect(link("/inbox")).toMatch(/<span class="hb-tab-count" id="[^"]+">1<span class="sr-only"> unread<\/span><\/span>/);
-  for (const path of ["/hobs", "/inbox"]) {
-    const name = link(path).match(/aria-labelledby="([^"]+)"/)![1], meta = link(path).match(/aria-describedby="([^"]+)"/)![1];
-    expect(link(path)).toContain(`id="${name}">${path === "/hobs" ? "Team" : "Inbox"}</span>`);
-    expect(link(path)).toContain(`id="${meta}"`);
-  }
+  const inbox = link("/inbox"), name = inbox.match(/aria-labelledby="([^"]+)"/)![1], meta = inbox.match(/aria-describedby="([^"]+)"/)![1].split(" ");
+  expect(inbox).toContain(`id="${name}">Inbox</span>`);
+  expect(meta).toHaveLength(2);
+  for (const id of meta) expect(inbox).toContain(`id="${id}"`);
   expect(render("/").match(/<a [^>]*href="\/inbox"[^>]*>/)![0]).not.toContain("aria-describedby");
 });
 
@@ -192,6 +192,6 @@ it("shows a display name as written and tidies only an id", () => {
   expect(sessionName({ user_id: "user:james" })).toBe("James");
   harness.index = 0;
   harness.values = [];
-  const sheet = renderToStaticMarkup(<MemoryRouter><MoreSheet needsYou={0} name="e.e. cummings" demo={false} onClose={vi.fn()} onSearch={vi.fn()}/></MemoryRouter>);
+  const sheet = renderToStaticMarkup(<MemoryRouter><MoreSheet name="e.e. cummings" demo={false} onClose={vi.fn()} onSearch={vi.fn()}/></MemoryRouter>);
   expect(sheet).toContain("Signed in as e.e. cummings");
 });

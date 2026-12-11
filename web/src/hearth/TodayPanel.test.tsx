@@ -187,27 +187,27 @@ it("offers the calendar guide when calendar isn't connected, and a retry when it
   const unavailable = section(panel(), "today-calendar");
   expect(unavailable).toContain("Connect Google Calendar and today’s meetings appear here.");
   expect(unavailable).not.toContain("Calendar isn’t connected on this node.");
-  expect(unavailable).toContain(`href="${CALENDAR_GUIDE}" target="_blank" rel="noopener noreferrer">Connect calendar</a>`);
+  expect(unavailable).toContain(`href="${CALENDAR_GUIDE}" target="_blank" rel="noopener noreferrer">How to connect<`);
   expect(CALENDAR_GUIDE).toMatch(/docs\/docs\/features\/google-calendar\.md$/);
 
   calendar.agenda = agendas.noCalendars;
-  expect(section(panel(), "today-calendar")).toContain(">Connect calendar</a>");
+  expect(section(panel(), "today-calendar")).toContain(">How to connect<");
 
   // The reason decides, not the wording: the same warning without a reason is not a missing connection.
   calendar.agenda = { ...agendas.notConfigured, reason: undefined };
-  expect(section(panel(), "today-calendar")).not.toContain("Connect calendar");
+  expect(section(panel(), "today-calendar")).not.toContain("How to connect");
 
   // A calendar that failed leaves the agenda incomplete: with events they're listed under the warning, without any it's a failure.
   calendar.agenda = agendas.partial;
   const listed = section(panel(), "today-calendar");
   expect(listed).toContain("Some calendar data was unavailable.");
   expect(listed).toContain("Design review");
-  expect(listed).not.toContain("Connect calendar");
+  expect(listed).not.toContain("How to connect");
   for (const empty of [{ ...agendas.partial, events: [] }, { events: [], complete: false, timezone: "UTC" }]) {
     calendar.agenda = empty;
     const failed = section(panel(), "today-calendar");
     expect(failed).toContain('role="alert"><p>Some calendar data was unavailable.</p>');
-    expect(failed).not.toContain("Connect calendar");
+    expect(failed).not.toContain("How to connect");
   }
 
   calendar.agenda = undefined;
@@ -215,7 +215,7 @@ it("offers the calendar guide when calendar isn't connected, and a retry when it
   const failed = section(panel(), "today-calendar");
   expect(failed).toContain('role="alert"><p>Calendar couldn’t be refreshed.</p>');
   expect(failed).toContain(">Try again</button>");
-  expect(failed).not.toContain("Connect calendar");
+  expect(failed).not.toContain("How to connect");
 
   calendar.error = null;
   calendar.agenda = { events: [{ title: "Workshop planning", start: "2026-12-09T14:00:00Z", allDay: false, calendar: "Work", link: "https://calendar.google.com/calendar/event?eid=example" }], complete: true, timezone: "UTC" };

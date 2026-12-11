@@ -110,7 +110,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       if (turn.event === "needs_confirmation" && active) return { ...common, notice: "Your approval is needed to continue.", ask: {
         id: String(data.promptId ?? data.prompt_id ?? ""), reason: String(data.reason ?? ""), action: String(data.action ?? ""), resource: String(data.resource ?? ""),
       } };
-      if (active) return { ...common, ask: null, partial: turn.event === "delta" ? String(data.text ?? "") : s.partial, notice: "Waiting for your reply. You can safely close this tab." };
+      if (active) return { ...common, ask: null, partial: turn.event === "delta" ? String(data.text ?? "") : s.partial, notice: "Working on a reply. You can safely close this tab." };
       if (turn.event === "reply" || turn.event === "final") {
         const reply = botReply(data);
         const text = String(reply.text ?? data.reply ?? "");

@@ -16,6 +16,8 @@ export function age(value: string) {
     : date(value);
 }
 
+export const HEARTH_GUIDE = "https://github.com/jmylchreest/lobslaw/blob/main/web/HEARTH.md";
+
 export const botName = (bots: Bot[], id: string) => bots.find(bot => bot.id === id)?.display_name || id || "Hob";
 
 export type InboxSummary = ReturnType<typeof inboxSummary>;

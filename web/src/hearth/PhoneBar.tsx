@@ -44,7 +44,7 @@ export function PhoneChips({ bots, coordinator, state, approvals, work, inbox, t
       const current = currentThread === thread.id;
       const requests = thread.needs ? `, ${thread.needs} ${thread.needs === 1 ? "request" : "requests"}` : "";
       return <Link key={thread.id} to={threadPath(thread.id)} className={`hb-chip-job ${thread.tone}${current ? " active" : ""}`} aria-current={current ? "page" : undefined}>
-        <span className="hb-chip-number" aria-hidden="true">{thread.number}</span>
+        <span className="hb-chip-number" aria-hidden="true">{threadLabel(thread)}</span>
         <span className="sr-only">{threadLabel(thread)}, <bdi>{thread.title}</bdi>, {thread.state}{requests}</span>
         {thread.needs > 0 && <span className="hb-count" aria-hidden="true">{thread.needs}</span>}
       </Link>;

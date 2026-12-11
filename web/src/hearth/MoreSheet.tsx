@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { NavLink, useMatch } from "react-router-dom";
 import { Icon, type IconName } from "./Icon";
+import { HEARTH_GUIDE } from "./presentation";
 
 const places: { to: string; icon: IconName; label: string }[] = [
   { to: "/hobs", icon: "hobs", label: "Team" },
@@ -9,8 +10,8 @@ const places: { to: string; icon: IconName; label: string }[] = [
   { to: "/settings/delivery", icon: "settings", label: "Settings" },
 ];
 
-/** The bottom bar's More tab and its sheet: Team, Files, All jobs, Settings and Search, which phones have no other way to open. */
-export function MoreTab({ needsYou, name, demo, onSearch }: { needsYou: number; name: string; demo: boolean; onSearch: () => void }) {
+/** The bottom bar's More tab and its sheet: Team, Files, All jobs, Settings, Search and Help, which phones have no other way to open. */
+export function MoreTab({ name, demo, onSearch }: { name: string; demo: boolean; onSearch: () => void }) {
   const [open, setOpen] = useState(false);
   const elsewhere = [useMatch("/hobs/*"), useMatch("/artifacts/*"), useMatch("/threads"), useMatch("/settings/*")].some(Boolean);
   return <>
@@ -18,11 +19,11 @@ export function MoreTab({ needsYou, name, demo, onSearch }: { needsYou: number; 
       <Icon name="more" />
       <span>More</span>
     </button>
-    {open && <MoreSheet needsYou={needsYou} name={name} demo={demo} onClose={() => setOpen(false)} onSearch={onSearch} />}
+    {open && <MoreSheet name={name} demo={demo} onClose={() => setOpen(false)} onSearch={onSearch} />}
   </>;
 }
 
-export function MoreSheet({ needsYou, name, demo, onClose, onSearch }: { needsYou: number; name: string; demo: boolean; onClose: () => void; onSearch: () => void }) {
+export function MoreSheet({ name, demo, onClose, onSearch }: { name: string; demo: boolean; onClose: () => void; onSearch: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   useEffect(() => {
@@ -41,22 +42,23 @@ export function MoreSheet({ needsYou, name, demo, onClose, onSearch }: { needsYo
     onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <h2 id={heading} className="sr-only">More</h2>
     <ul>
-      {places.map(({ to, icon, label }) => {
-        // The count describes the link, so its name stays the place's name.
-        const counted = to === "/hobs" && needsYou > 0;
-        return <li key={to}>
-          <NavLink to={to} end={to === "/threads"} onClick={close} aria-labelledby={counted ? `${heading}-team` : undefined} aria-describedby={counted ? `${heading}-needs` : undefined}>
-            <Icon name={icon} size={20} />
-            <span id={counted ? `${heading}-team` : undefined}>{label}</span>
-            {counted && <span className="hb-count" id={`${heading}-needs`}>{needsYou}<span className="sr-only"> {needsYou === 1 ? "needs" : "need"} you</span></span>}
-          </NavLink>
-        </li>;
-      })}
+      {places.map(({ to, icon, label }) => <li key={to}>
+        <NavLink to={to} end={to === "/threads"} onClick={close}>
+          <Icon name={icon} size={20} />
+          <span>{label}</span>
+        </NavLink>
+      </li>)}
       <li>
         <button type="button" onClick={search}>
           <Icon name="search" size={20} />
           <span>Search</span>
         </button>
+      </li>
+      <li>
+        <a href={HEARTH_GUIDE} target="_blank" rel="noopener noreferrer" onClick={close}>
+          <Icon name="question" size={20} />
+          <span>Help<span className="sr-only"> (opens in a new tab)</span></span>
+        </a>
       </li>
     </ul>
     {(name || demo) && <p className="hb-more-who">{demo ? "Sample workshop" : `Signed in as ${name}`}</p>}

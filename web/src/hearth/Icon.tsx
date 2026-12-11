@@ -10,7 +10,6 @@ const paths = {
   working: "M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3",
   question: "M9 9a3 3 0 1 1 4 2.8c-.7.3-1 1-1 2.2m0 3h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z",
   book: "M12 5v16M2 4h5a5 5 0 0 1 5 4 5 5 0 0 1 5-4h5v14h-5a5 5 0 0 0-5 3 5 5 0 0 0-5-3H2z",
-  sound: "M3 9v6h4l5 4V5L7 9H3z M16 9a5 5 0 0 1 0 6 M19 6a9 9 0 0 1 0 12",
   mail: "M3 5h18v14H3z M3 6l9 7 9-7",
   archive: "M3 3h18v4H3z M5 7v13h14V7 M10 11h4",
   restore: "M3 3h18v4H3z M5 7v13h14V7 M9 14l3-3 3 3m-3-3v6",

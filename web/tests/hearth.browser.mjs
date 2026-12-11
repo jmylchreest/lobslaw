@@ -122,7 +122,7 @@ async function assertShellControls(page, phone, needsYou) {
   const menu = account.locator(".hb-account-menu");
   await onScreen(menu, "the open account menu");
   assert.equal(await menu.getByRole("link", { name: "Settings", exact: true }).getAttribute("href"), "/settings/delivery");
-  assert.equal(await menu.getByRole("link", { name: "Sound preferences", exact: true }).getAttribute("href"), "/settings/delivery");
+  await expect(menu.getByRole("link", { name: "Help (opens in a new tab)", exact: true })).toHaveAttribute("rel", "noopener noreferrer");
   await onScreen(menu.getByText("Sample workshop", { exact: true }), "the Sample workshop label");
   assert.equal(await menu.getByRole("button", { name: "Sign out" }).count(), 0, "the sample workshop offered Sign out");
   await page.keyboard.press("Escape");
@@ -234,20 +234,20 @@ try {
   const hobsLink = workspaceNav.getByRole("link", { name: "Team", exact: true });
   assert.ok(await hobsLink.isVisible(), "desktop header is missing Team");
   assert.equal(await hobsLink.getAttribute("href"), "/hobs");
-  // Counts describe their tabs rather than renaming them: decisions waiting sit on Team, unread deliveries on Inbox.
-  const needsBadge = hobsLink.locator(".hb-tab-count.attention");
+  // Counts describe their tabs rather than renaming them: Inbox carries both decisions waiting and unread deliveries.
+  const inboxLink = workspaceNav.getByRole("link", { name: "Inbox", exact: true });
+  const needsBadge = inboxLink.locator(".hb-tab-count.attention");
   await needsBadge.waitFor();
   const needsYou = Number(await needsBadge.evaluate(el => el.firstChild.textContent));
   assert.ok(needsYou > 0, "the sample has no decision waiting");
   assert.equal(await needsBadge.textContent(), `${needsYou} ${needsYou === 1 ? "needs" : "need"} you`);
-  await expect(hobsLink).toHaveAccessibleDescription(`${needsYou} ${needsYou === 1 ? "needs" : "need"} you`);
-  const inboxLink = workspaceNav.getByRole("link", { name: "Inbox", exact: true });
-  const unreadMeta = inboxLink.locator(".hb-tab-count");
+  const unreadMeta = inboxLink.locator(".hb-tab-count:not(.attention)");
   const unread = Number(await unreadMeta.evaluate(el => el.firstChild.textContent));
   assert.ok(unread > 0, "the sample has no unread delivery");
   assert.equal(await unreadMeta.textContent(), `${unread} unread`);
-  await expect(inboxLink).toHaveAccessibleDescription(`${unread} unread`);
-  assert.equal(await inboxLink.locator(".hb-tab-count.attention").count(), 0, "Inbox still carries the needs-you count");
+  await expect(inboxLink).toHaveAccessibleDescription(`${needsYou} ${needsYou === 1 ? "needs" : "need"} you ${unread} unread`);
+  assert.equal(await hobsLink.locator(".hb-tab-count").count(), 0, "Team still carries a count");
+  await expect(page).toHaveTitle(`(${needsYou}) Hob`);
   // The tabs follow the brand in keyboard order.
   await link("Hob home").focus();
   const tabOrder = [];
@@ -382,12 +382,12 @@ try {
     { label: "Pip, available", ring: "available", count: "", role: "", name: "Pip", status: "available" },
   ]);
   await expect(channels.getByRole("link", { name: "Fern, needs you, 1 request", exact: true })).toBeVisible();
-  // Under the hobs each job has a thread: its bare number in its state's colour, its title, and its state in words for screen readers.
+  // Under the hobs each job has a thread: its number in its state's colour, its title, and its state in words for screen readers.
   const jobThreadRows = channels.getByRole("group", { name: "Job threads", exact: true });
   assert.deepEqual(await jobThreadRows.locator(".hb-thread-row").evaluateAll(rows => rows.map(row => [row.className, row.querySelector(".hb-thread-number").textContent,
     row.querySelector(".hb-thread-title").textContent, row.querySelector(".sr-only").textContent, row.getAttribute("href")])), [
-    ["hb-thread-row attention", "2", "Competitor pricing scan", ", needs you, 1 request", "/threads/pricing-scan"],
-    ["hb-thread-row done", "1", "What people keep asking us", ", done", "/threads/support-report"],
+    ["hb-thread-row attention", "HOB-2", "Competitor pricing scan", ", needs you, 1 request", "/threads/pricing-scan"],
+    ["hb-thread-row done", "HOB-1", "What people keep asking us", ", done", "/threads/support-report"],
   ]);
   await expect(jobThreadRows.getByRole("link", { name: "All jobs", exact: true })).toHaveAttribute("href", "/threads");
   await page.goto(origin + "/inbox");
@@ -1486,7 +1486,7 @@ try {
   const unconnected = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
   unconnected.on("pageerror", e => errors.push(e.message));
   await unconnected.goto(origin);
-  const connect = unconnected.getByRole("complementary", { name: "Today", exact: true }).getByRole("region", { name: "Calendar", exact: true }).getByRole("link", { name: "Connect calendar", exact: true });
+  const connect = unconnected.getByRole("complementary", { name: "Today", exact: true }).getByRole("region", { name: "Calendar", exact: true }).getByRole("link", { name: "How to connect (opens in a new tab)", exact: true });
   assert.match(await connect.getAttribute("href"), /docs\/docs\/features\/google-calendar\.md$/);
   assert.equal(await unconnected.getByText("Calendar couldn’t be refreshed.", { exact: true }).count(), 0);
   await unconnected.close();
@@ -2257,11 +2257,12 @@ try {
     const main = threadPage.getByRole("main");
     await main.getByRole("heading", { name: "Tariff scan", level: 1, exact: true }).waitFor();
     const number = await threadRow.locator(".hb-thread-number").textContent();
-    await expect(main.locator(".room-head .hb-thread-id")).toHaveText(`HOB-${number}`);
+    await expect(main.locator(".room-head .hb-thread-id")).toHaveText(number);
+    await expect(threadPage).toHaveTitle(/^\(\d+\) Tariff scan · Hob$/);
     // The request reads first, then who took it, then the request waiting on you, named by the job it belongs to.
     const request = main.getByRole("region", { name: "Fern needs your approval", exact: true });
     await request.waitFor();
-    await expect(request.locator(".hb-request-context")).toHaveText(`in HOB-${number}`);
+    await expect(request.locator(".hb-request-context")).toHaveText(`in ${number}`);
     assert.deepEqual(await request.getByRole("button").allInnerTexts(), ["Review", "Ask Fern why"]);
     const order = () => main.locator(".thread-in .col > *").evaluateAll(entries => entries.map(entry => entry.matches(".hb-request") ? "request" : entry.matches(".hb-thread-event") ? "event" : entry.matches(".msg.me") ? "me" : "hob"));
     assert.deepEqual(await order(), ["me", "event", "request"]);
@@ -2715,7 +2716,7 @@ try {
     await jobChip.click();
     await phonePage.waitForURL(/\/threads\/[^/]+$/);
     await expect(jobChip).toHaveAttribute("aria-current", "page");
-    await expect(phonePage.getByRole("main").locator(".room-head .hb-thread-id")).toHaveText(`HOB-${number}`);
+    await expect(phonePage.getByRole("main").locator(".room-head .hb-thread-id")).toHaveText(number);
     await expect(view.getByRole("button", { name: "Chat", exact: true })).toHaveAttribute("aria-pressed", "true");
     const workRecord = phonePage.getByRole("main").getByRole("link", { name: "Work record", exact: true });
     const [recordBox, titleBox] = [await workRecord.boundingBox(), await phonePage.getByRole("main").locator(".room-head h1").boundingBox()];
