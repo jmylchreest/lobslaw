@@ -2,7 +2,7 @@ import { ApiError } from "../api";
 import type { Bot } from "../api";
 import type { IconName } from "./Icon";
 import type { SearchKind, SearchResponse, SearchResult } from "./model";
-import { hobRole, listTime } from "./presentation";
+import { HEARTH_GUIDE, hobRole, listTime } from "./presentation";
 import type { Theme } from "./hearthTheme";
 
 /** How long typing must pause before the workspace is searched. */
@@ -28,6 +28,7 @@ export type CommandOption =
   | { kind: "job"; key: string; label: string; icon: IconName; meta?: string; disabled?: string }
   | { kind: "hob"; key: string; label: string; to: string; bot: string; meta: string }
   | { kind: "result"; key: string; result: SearchResult; icon: IconName; meta: string }
+  | { kind: "link"; key: string; label: string; icon: IconName; href: string }
   | { kind: "theme"; key: string; label: string; icon: IconName; theme: Theme }
   | { kind: "ask"; key: string; text: string; who: string };
 export type CommandGroup = { key: string; label: string; options: CommandOption[] };
@@ -47,6 +48,7 @@ const goTo: CommandOption[] = [
   { kind: "go", key: "go-files", label: "Files", icon: "files", to: "/artifacts" },
   { kind: "go", key: "go-schedules", label: "Schedules", icon: "clock", to: "/schedules" },
   { kind: "go", key: "go-settings", label: "Settings", icon: "settings", to: "/settings/delivery" },
+  { kind: "link", key: "go-help", label: "Help", icon: "question", href: HEARTH_GUIDE },
 ];
 
 function actions(hobsOnDuty: boolean, demo: boolean, theme: Theme): CommandOption[] {
@@ -74,7 +76,7 @@ export function commandGroups({ text, bots, coordinator, demo, theme, workspace,
   const query = fold(text.trim());
   const onDuty = bots.filter(b => b.enabled);
   const nameOf = (id: string) => bots.find(b => b.id === id)?.display_name || id;
-  const local = (options: CommandOption[]) => options.filter(o => (o.kind === "go" || o.kind === "job" || o.kind === "theme") && (!query || matches(query, o.label)));
+  const local = (options: CommandOption[]) => options.filter(o => (o.kind === "go" || o.kind === "job" || o.kind === "link" || o.kind === "theme") && (!query || matches(query, o.label)));
   const groups: CommandGroup[] = [
     { key: "go", label: "Go to", options: local(goTo) },
     { key: "actions", label: "Actions", options: local(actions(onDuty.length > 0, demo, theme)) },

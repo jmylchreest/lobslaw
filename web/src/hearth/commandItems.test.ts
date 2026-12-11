@@ -44,7 +44,7 @@ describe("server limits", () => {
 describe("result grouping", () => {
   it("offers only Go to and Actions for an empty query", () => {
     expect(shape("")).toEqual([
-      ["Go to", ["go-chat", "go-board", "go-inbox", "go-hobs", "go-files", "go-schedules", "go-settings"]],
+      ["Go to", ["go-chat", "go-board", "go-inbox", "go-hobs", "go-files", "go-schedules", "go-settings", "go-help"]],
       ["Actions", ["act-job", "act-schedule", "act-monitor", "act-theme"]],
     ]);
   });

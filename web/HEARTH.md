@@ -10,7 +10,7 @@ go run ./cmd/hob-preview -data /path/to/private/sample-data
 
 Open `http://127.0.0.1:4185`. The test workshop runs the same workspace API, encrypted store, scheduler, report downloads, monitor rules and restricted shares as the console. Its chat uses a scripted example; clock questions read the server clock in the workshop’s configured time zone. Other requests need a configured model. The source buttons change a sample status; preview mode cannot connect to an external host or send notifications. Use a trusted interface for the preview listener.
 
-The header holds the tabs **Chat**, **Board**, **Inbox**, **Schedules**, **Files** and **Team**, the **Jump to job, hob or file** field, and your account menu, which holds Settings. The Inbox tab counts unread deliveries; the Team tab counts requests that need you. In Chat, the left column lists your hobs, each with a status ring, its current step and a count of requests waiting on you, then **Job threads**, one per job, and **All jobs**.
+The header holds the tabs **Chat**, **Board**, **Inbox**, **Schedules**, **Files** and **Team**, the **Jump to job, hob or file** field, and your account menu, which holds Settings and Help. The Inbox tab counts requests that need you and unread deliveries. In Chat, the left column lists your hobs, each with a status ring, its current step and a count of requests waiting on you, then **Job threads**, one per job, and **All jobs**.
 
 1. Open **Chat** with Bracken. Choose **Try an example** and send it. A job card shows Fern’s and Pip’s steps as they run, the step the working hob last reported, how far along it is and when it last changed. The same line shows under Bracken in the channel list and in **Underway**. Expand **Job details** to read each step’s result, then read Bracken’s summary and the attached brief.
 2. The **Today** column beside the chat shows what needs you, what is underway, what was delivered in the last 24 hours, today’s calendar and the next schedule runs. **Catch me up** refreshes it. On narrower screens, the **Today** button opens it. Turn off **Show the Today panel** in Settings to hide it.
@@ -25,7 +25,7 @@ The header holds the tabs **Chat**, **Board**, **Inbox**, **Schedules**, **Files
 
 **Appearance** in Settings switches between **System**, **Light** and **Dark**. System follows the device; the choice is saved in this browser.
 
-On a phone, the header has a **Chat** and **Board** switch and a row of hobs and open jobs. A banner names the first request that needs you; **Review** opens it. The bottom bar holds **Chat**, **Board**, **Inbox**, **Schedules** and **More**, which has Team, Files, All jobs, Settings and Search.
+On a phone, the header has a **Chat** and **Board** switch and a row of hobs and open jobs. A banner names the first request that needs you; **Review** opens it. The bottom bar holds **Chat**, **Board**, **Inbox**, **Schedules** and **More**, which has Team, Files, All jobs, Settings, Search and Help.
 
 ![Bracken’s chat with a running job card at 70%, the same progress in the channel list and Underway, and Fern’s request under Needs you.](../docs/static/img/hob/catch-up.png)
 
@@ -49,7 +49,7 @@ In a live Hob chat, a saved reminder shows **Once**, its due time, and **Cancel*
 
 ![Bracken’s chat with a one-time stretch reminder and a recurring weekday workshop brief.](../docs/static/img/hob/schedule-receipts.png)
 
-The **Calendar** card in the Today panel shows today’s agenda once you connect [Google Calendar](../docs/docs/features/google-calendar.md) and select calendars for the agenda view; until then it offers **Connect calendar**. Times use the workspace time zone, set under **Time zone** in Settings.
+The **Calendar** card in the Today panel shows today’s agenda once you connect [Google Calendar](../docs/docs/features/google-calendar.md) and select calendars for the agenda view; until then it offers **How to connect**. Times use the workspace time zone, set under **Time zone** in Settings.
 
 An authenticated node with local compute, active teams, and replicated memory can opt in to the Hearth:
 

@@ -19,6 +19,7 @@ import type { ConversationPresentation } from "../routes/BotRoom";
 import { CatchUpButton, TodayPanel, TodaySheet, useTodayColumn, useTodayPanelVisibility } from "./TodayPanel";
 import { TeachOnce } from "./TeachOnce";
 import { botName, deliveryKind, deliveryTag, deliveryUpdate, fileKilobytes, groupDeliveries, hobRole, hobStatus, inboxSummary, isActiveJob, isSampleRequest, listTime, approveVersion, needsYouLabel, plainText, requestCopy, type InboxSummary } from "./presentation";
+import { pageTitle } from "./pageTitle";
 import { ApprovalDrawerProvider, PendingRequestCard, RequestActions, TASK_DECIDED } from "./ApprovalDrawer";
 import { Team } from "./Team";
 import { progressForHob, progressView, serverNow } from "./progress";
@@ -209,8 +210,12 @@ export function Hearth() {
   const chatBot = newBot ? undefined : botRoute?.params.botId;
   const threadRoute = useMatch("/threads/:threadId");
   const chat = home || !!chatBot || !!threadRoute;
-  const details = [useMatch("/inbox/:deliveryId"), useMatch("/artifacts/:artifactId"), useMatch("/hobs/:botId"), useMatch("/jobs/:jobId")];
+  const profileRoute = useMatch("/hobs/:botId");
+  const details = [useMatch("/inbox/:deliveryId"), useMatch("/artifacts/:artifactId"), profileRoute, useMatch("/jobs/:jobId")];
   const mobileDetail = details.some(Boolean);
+  const titleBot = chatBot ?? profileRoute?.params.botId;
+  const place = threadRoute ? threads.find(t => t.id === threadRoute.params.threadId)?.title : titleBot && botName(bots, titleBot);
+  const title = pageTitle(useLocation(), summary.needsYou, place);
   const pulse = pulseStatus(state);
   const phone = usePhoneLayout();
   const { theme } = useHearthTheme();
@@ -244,27 +249,29 @@ export function Hearth() {
     <nav className={phone ? "hb-tabbar" : "hb-tabs"} aria-label="Sections">
       {sections.map(({ to, icon, label }, index) => {
         // Counts describe the link, so its name stays the section's name.
-        const needs = to === "/hobs" ? summary.needsYou : 0;
+        const needs = to === "/inbox" ? summary.needsYou : 0;
         const unread = to === "/inbox" ? summary.unread : 0;
-        const id = `${navIds}-${index}`, described = needs > 0 || unread > 0;
+        const id = `${navIds}-${index}`;
+        const meta = [needs > 0 && `${id}-needs`, unread > 0 && `${id}-unread`].filter(Boolean).join(" ");
         const content = <>
           {phone && <Icon name={icon} />}
-          <span id={described ? `${id}-name` : undefined}>{label}</span>
-          {needs > 0 && <span className="hb-tab-count attention" id={`${id}-meta`}>{needs}<span className="sr-only"> {needs === 1 ? "needs" : "need"} you</span></span>}
-          {unread > 0 && <span className="hb-tab-count" id={`${id}-meta`}>{unread}<span className="sr-only"> unread</span></span>}
+          <span id={meta ? `${id}-name` : undefined}>{label}</span>
+          {needs > 0 && <span className="hb-tab-count attention" id={`${id}-needs`}>{needs}<span className="sr-only"> {needs === 1 ? "needs" : "need"} you</span></span>}
+          {unread > 0 && <span className="hb-tab-count" id={`${id}-unread`}>{unread}<span className="sr-only"> unread</span></span>}
         </>;
-        const naming = { "aria-labelledby": described ? `${id}-name` : undefined, "aria-describedby": described ? `${id}-meta` : undefined };
+        const naming = { "aria-labelledby": meta ? `${id}-name` : undefined, "aria-describedby": meta || undefined };
         // Chat stays current in any hob's conversation, which NavLink cannot express.
         return to === "/"
           ? <Link key={to} to={to} className={chat ? "active" : ""} aria-current={chat ? "page" : undefined} {...naming}>{content}</Link>
           : <NavLink key={to} to={to} className={({ isActive }) => isActive ? "active" : ""} {...naming}>{content}</NavLink>;
       })}
-      {phone && <MoreTab needsYou={summary.needsYou} name={userName} demo={!!state?.demo} onSearch={() => setCommandOpen(true)} />}
+      {phone && <MoreTab name={userName} demo={!!state?.demo} onSearch={() => setCommandOpen(true)} />}
     </nav>
   );
 
   return (
     <PortraitSlots value={workshopPortraits(bots)}>
+      <title>{title}</title>
       <div className={`hb${mobileDetail ? " hb-focused" : ""}${chat ? " hb-chat-workspace" : ""}`} data-theme={theme}>
         <a className="hb-skip" href="#hearth-main">Skip to content</a>
         {phone ? <WorkspaceHeader groups={groups} team={team} onGroupChange={setGroup}>
