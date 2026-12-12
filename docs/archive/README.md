@@ -7,5 +7,5 @@ These documents preserve the reasoning behind earlier versions. Check the
 | Document | What it records | Current reference |
 |---|---|---|
 | [Implementation plan](PLAN.md) | Original phases, milestones and acceptance tests | [Roadmap](../../ROADMAP.md) |
-| [System design](DESIGN.md) | MVP architecture and early configuration | [Architecture](../dev/ARCHITECTURE.md) and [configuration](../docs/configuration/reference.md) |
-| [Local ML sidecars](LOCAL_ML_SIDECARS.md) | Early transcription, vision and PDF deployment examples | [Provider configuration](../docs/configuration/providers.md) |
+| [System design](DESIGN.md) | MVP architecture and early configuration | [Architecture](../dev/ARCHITECTURE.md) and [configuration](../user/configuration/reference.md) |
+| [Local ML sidecars](LOCAL_ML_SIDECARS.md) | Early transcription, vision and PDF deployment examples | [Provider configuration](../user/configuration/providers.md) |

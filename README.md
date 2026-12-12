@@ -10,7 +10,7 @@ Give a job to your chief of staff, follow the handoffs to specialists, and read 
 
 **[Try the workshop](#try-the-workshop)** · **[Run Hob on your own node](#run-hob-on-your-own-node)** · **[Read the architecture](docs/dev/ARCHITECTURE.md)**
 
-![Hob’s main chat shows Bracken handing work to Fern and Pip, then replying with a summary and a Markdown attachment. The channel list keeps all three hobs and their job threads in reach, beside the Today panel.](docs/static/img/hob/chat.png)
+![Hob’s main chat shows Bracken handing work to Fern and Pip, then replying with a summary and a Markdown attachment. The channel list keeps all three hobs and their job threads in reach, beside the Today panel.](docs/images/hob/chat.png)
 
 *The Hearth, Hob’s workspace, running with the built-in sample team.*
 
@@ -44,21 +44,21 @@ These are the roles in the sample workshop. On your own node, you can add agents
 3. **Keep the result in Files.** Read the report in the browser, download available PDF, CSV, or Markdown files, or ask the author a follow-up about a specific version. Request a revision, compare versions, or share an approved version with a named account.
 4. **Set work for later.** Ask for a one-time reminder, schedule a recurring brief, or have a monitor check a configured source. Scheduled work runs on the node without an open browser tab.
 
-![Hob’s Inbox shows Fern’s pending approval request beside a readable report from Pip with PDF and CSV downloads.](docs/static/img/hob/inbox.png)
+![Hob’s Inbox shows Fern’s pending approval request beside a readable report from Pip with PDF and CSV downloads.](docs/images/hob/inbox.png)
 
 *Inbox puts work that needs you next to work that’s ready to read.*
 
-![A saved report in Hob’s Files view, with its version picker, delivery history, and account-specific sharing controls.](docs/static/img/hob/report.png)
+![A saved report in Hob’s Files view, with its version picker, delivery history, and account-specific sharing controls.](docs/images/hob/report.png)
 
 *Files keeps versions and sharing together. Archiving an Inbox delivery leaves the saved report available.*
 
 <p align="center">
-  <img src="docs/static/img/hob/phone.png" width="320" alt="Hob on a phone showing a banner for Fern’s pending request, chips for Bracken, Fern, Pip and the open job, and the bottom navigation for Chat, Board, Inbox, Schedules, and More." />
+  <img src="docs/images/hob/phone.png" width="320" alt="Hob on a phone showing a banner for Fern’s pending request, chips for Bracken, Fern, Pip and the open job, and the bottom navigation for Chat, Board, Inbox, Schedules, and More." />
 </p>
 
 ## Run Hob on your own node
 
-Start with the [container setup](docs/docs/getting-started/docker-compose.md) or [build from source](docs/docs/getting-started/from-source.md). From source, build the web assets before building the `lobslaw` binary (`npm --prefix web ci` and `npm --prefix web run build`). Configure a [model provider](docs/docs/configuration/providers.md) and enable teams and Hearth on an authenticated node with local compute and replicated memory. Run one active Hearth gateway.
+Start with the [container setup](docs/user/getting-started/docker-compose.md) or [build from source](docs/user/getting-started/from-source.md). From source, build the web assets before building the `lobslaw` binary (`npm --prefix web ci` and `npm --prefix web run build`). Configure a [model provider](docs/user/configuration/providers.md) and enable teams and Hearth on an authenticated node with local compute and replicated memory. Run one active Hearth gateway.
 
 ```toml
 [compute-teams]
@@ -78,4 +78,4 @@ Follow the [browser sign-in guide](docs/user/CHANNELS.md#browser-console) to enr
 
 Lobslaw runs the agents, records durable jobs and approvals, and stores encrypted workspace records through Raft. Cluster nodes communicate over mTLS. Tool calls are checked against policy, and Linux sandboxing isolates supported tools. You choose where inference runs: if you configure a hosted provider, the model requests go to that provider.
 
-[Configuration reference](docs/docs/configuration/reference.md) · [Operator guides](docs/user/) · [Developer docs](docs/dev/) · [Roadmap](ROADMAP.md) · [MIT licence](LICENSE)
+[Configuration reference](docs/user/configuration/reference.md) · [Operator guides](docs/user/) · [Developer docs](docs/dev/) · [Roadmap](ROADMAP.md) · [MIT licence](LICENSE)

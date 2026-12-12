@@ -957,7 +957,7 @@ The destination checks any present manifest signature against its trusted keys
 even with signing policy off; conversion does not claim to verify that identity.
 A release signature additionally covers schedule declarations and dependencies.
 Signature verification and human activation remain separate requirements.
-See [portable sharing](../docs/features/skill-sharing.md) for commands and limits.
+See [portable sharing](../user/features/skill-sharing.md) for commands and limits.
 
 ## The dev source
 

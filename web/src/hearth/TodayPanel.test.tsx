@@ -188,7 +188,7 @@ it("offers the calendar guide when calendar isn't connected, and a retry when it
   expect(unavailable).toContain("Connect Google Calendar and today’s meetings appear here.");
   expect(unavailable).not.toContain("Calendar isn’t connected on this node.");
   expect(unavailable).toContain(`href="${CALENDAR_GUIDE}" target="_blank" rel="noopener noreferrer">How to connect<`);
-  expect(CALENDAR_GUIDE).toMatch(/docs\/docs\/features\/google-calendar\.md$/);
+  expect(CALENDAR_GUIDE).toMatch(/docs\/user\/features\/google-calendar\.md$/);
 
   calendar.agenda = agendas.noCalendars;
   expect(section(panel(), "today-calendar")).toContain(">How to connect<");

@@ -186,7 +186,7 @@ against the upstream release tags. The original pins were unverified.
 
 ## Built-in embedder (`internal/embedder`)
 
-A pure-Go BERT / XLM-RoBERTa encoder so a node embeds its own memories in-process — no API key, no endpoint, and nothing leaving the machine at query time. Complete and in use; see `docs/docs/features/memory.md` for models, configuration and measurements.
+A pure-Go BERT / XLM-RoBERTa encoder so a node embeds its own memories in-process — no API key, no endpoint, and nothing leaving the machine at query time. Complete and in use; see `docs/user/features/memory.md` for models, configuration and measurements.
 
 Three things are deliberately not done.
 

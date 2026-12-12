@@ -540,7 +540,7 @@ Optional stdout response:
 argument patch, applied in hook order; subsequent hooks see earlier changes.
 The executor rechecks the effective arguments before execution. Confirmation
 continuations retain prepared input so approval does not rerun the hook chain.
-See [Hooks](../docs/reference/hooks.md) for the supported contract.
+See [Hooks](../user/reference/hooks.md) for the supported contract.
 
 **Events:**
 
@@ -622,7 +622,7 @@ command = "rtk"
 args = ["compress"]
 ```
 
-Use RTK hooks with the supported event and response contract in [Hooks](../docs/reference/hooks.md); configuration matching uses exact strings.
+Use RTK hooks with the supported event and response contract in [Hooks](../user/reference/hooks.md); configuration matching uses exact strings.
 
 ### Gateway Node
 

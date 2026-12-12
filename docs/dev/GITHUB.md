@@ -1,7 +1,7 @@
 # GitHub
 
 The opt-in read-only connector uses a GitHub App's device flow and expiring
-user-to-server tokens. See the [setup guide](../docs/features/github.md) and
+user-to-server tokens. See the [setup guide](../user/features/github.md) and
 `oauth-via-gateway-channels` in the shared AIDE decisions for the existing
 channel-based device-flow convention. GitHub documents the
 [user-token boundary and device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app).

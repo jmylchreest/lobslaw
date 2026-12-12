@@ -27,11 +27,11 @@ The header holds the tabs **Chat**, **Board**, **Inbox**, **Schedules**, **Files
 
 On a phone, the header has a **Chat** and **Board** switch and a row of hobs and open jobs. A banner names the first request that needs you; **Review** opens it. The bottom bar holds **Chat**, **Board**, **Inbox**, **Schedules** and **More**, which has Team, Files, All jobs, Settings, Search and Help.
 
-![Bracken’s chat with a running job card at 70%, the same progress in the channel list and Underway, and Fern’s request under Needs you.](../docs/static/img/hob/catch-up.png)
+![Bracken’s chat with a running job card at 70%, the same progress in the channel list and Underway, and Fern’s request under Needs you.](../docs/images/hob/catch-up.png)
 
-![The Board with Fern’s request under Needs you and its job thread open in the chat dock.](../docs/static/img/hob/board.png)
+![The Board with Fern’s request under Needs you and its job thread open in the chat dock.](../docs/images/hob/board.png)
 
-![A new custom schedule on Mondays and Thursdays, with its plain-English summary and next four runs.](../docs/static/img/hob/new-schedule.png)
+![A new custom schedule on Mondays and Thursdays, with its plain-English summary and next four runs.](../docs/images/hob/new-schedule.png)
 
 Run the workshop browser test after building the web assets:
 
@@ -47,9 +47,9 @@ Set `CHROME_BIN` to use an already installed Chromium or Chrome. CI builds the b
 
 In a live Hob chat, a saved reminder shows **Once**, its due time, and **Cancel**. A recurring routine shows its cadence, next run, and **Pause**. The receipts stay beside the chat request when you reload.
 
-![Bracken’s chat with a one-time stretch reminder and a recurring weekday workshop brief.](../docs/static/img/hob/schedule-receipts.png)
+![Bracken’s chat with a one-time stretch reminder and a recurring weekday workshop brief.](../docs/images/hob/schedule-receipts.png)
 
-The **Calendar** card in the Today panel shows today’s agenda once you connect [Google Calendar](../docs/docs/features/google-calendar.md) and select calendars for the agenda view; until then it offers **How to connect**. Times use the workspace time zone, set under **Time zone** in Settings.
+The **Calendar** card in the Today panel shows today’s agenda once you connect [Google Calendar](../docs/user/features/google-calendar.md) and select calendars for the agenda view; until then it offers **How to connect**. Times use the workspace time zone, set under **Time zone** in Settings.
 
 An authenticated node with local compute, active teams, and replicated memory can opt in to the Hearth:
 
