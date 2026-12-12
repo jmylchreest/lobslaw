@@ -1,7 +1,7 @@
 /* Inbox: the list column with its filter, needs-you cards and rows; the reading pane as a document. */
 
 .hb-inbox { grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); }
-.hb-inbox-list { display: flex; flex-direction: column; gap: 14px; padding: 18px 14px; border-right: 1px solid var(--hb-rule); background: var(--hb-ground); }
+.hb-inbox-list { display: flex; flex-direction: column; gap: 14px; padding: 18px calc(var(--hb-margin) - 4px); border-right: 1px solid var(--hb-rule); background: var(--hb-ground); }
 .hb-inbox-head { display: flex; align-items: center; gap: 10px; padding: 0 4px; }
 .hb .hb-inbox-head h1 { flex: 1; min-width: 0; margin: 0; font: 700 var(--hb-heading-list)/1.15 var(--hb-display); letter-spacing: 0; }
 
@@ -114,7 +114,7 @@
   .hb-reader-tools > :is(.hb-version-chip, .hb-btn) { order: 3; }
 }
 @media (max-width: 660px) {
-  .hb-inbox-list { padding: 8px var(--hb-margin) 20px; border: 0; background: transparent; }
+  .hb-inbox-list { padding: 8px calc(var(--hb-margin) - 4px) 20px; border: 0; background: transparent; }
   .hb-inbox-head { flex-wrap: wrap; }
   .hb-segments { flex: 1; }
   .hb-segments button { flex: 1; }

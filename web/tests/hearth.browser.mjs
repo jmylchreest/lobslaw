@@ -279,8 +279,8 @@ try {
       if (message.text().includes("Content Security Policy")) cspViolations.push(`${fitPage.url()}: ${message.text()}`);
     });
     const fitSections = fitPage.getByRole("navigation", { name: "Sections", exact: true });
-    // Board, Inbox, Team and Schedules fill the width under the header, so only the other pages list the hobs.
-    for (const [tab, path, heading, hobs] of [["Board", "/board", "Board", 0], ["Inbox", "/inbox", "Inbox", 0], ["Schedules", "/schedules", "A rhythm for your Hobs.", 0], ["Files", "/artifacts", "Files", 3], ["Team", "/hobs", "Your team", 0]]) {
+    // Only Chat and job threads list the hobs; every other page fills the width under the header.
+    for (const [tab, path, heading, hobs] of [["Board", "/board", "Board", 0], ["Inbox", "/inbox", "Inbox", 0], ["Schedules", "/schedules", "A rhythm for your Hobs.", 0], ["Files", "/artifacts", "Files", 0], ["Team", "/hobs", "Your team", 0]]) {
       await fitPage.setViewportSize({ width: 1440, height: 950 });
       await fitPage.goto(origin + path);
       await fitPage.getByRole("main").getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
@@ -606,20 +606,22 @@ try {
     const { x, width } = await rail.boundingBox();
     assert.deepEqual([x, width], [originalBox.x, originalBox.width]);
   };
-  for (const [name, path] of [["Files", "/artifacts"], ["Chat", "/"]]) {
-    const tab = workspace.getByRole("link", { name, exact: true });
-    await tab.click();
-    await page.waitForURL(origin + path);
-    await tab.and(page.locator('[aria-current="page"]')).waitFor();
-    await keepsChannels();
-  }
+  // Chat and job threads share the hob list, which stays put between them.
+  await conversations.getByRole("link", { name: "All jobs", exact: true }).click();
+  await page.waitForURL(origin + "/threads");
+  await keepsChannels();
+  await workspace.getByRole("link", { name: "Chat", exact: true }).click();
+  await page.waitForURL(origin + "/");
+  // The greeting fades in; contrast is read once it has settled.
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().map(animation => animation.finished)));
+  await keepsChannels();
   await openSettings();
   await page.waitForURL(origin + "/settings/delivery");
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
   await expect(workspace.locator('[aria-current="page"]'), "a section tab claimed Settings").toHaveCount(0);
-  await keepsChannels();
-  // Inbox, Team and Schedules fill the width under the header; the hob list steps aside and comes back unchanged.
-  for (const [name, path] of [["Inbox", "/inbox"], ["Team", "/hobs"], ["Schedules", "/schedules"]]) {
+  await expect(conversations).toHaveCount(0);
+  // Every other page fills the width under the header; the hob list steps aside and comes back unchanged.
+  for (const [name, path] of [["Files", "/artifacts"], ["Inbox", "/inbox"], ["Team", "/hobs"], ["Schedules", "/schedules"]]) {
     const tab = workspace.getByRole("link", { name, exact: true });
     await tab.click();
     await page.waitForURL(origin + path);
@@ -1039,17 +1041,19 @@ try {
     assert.ok(await page.locator(".hb-top").evaluate(header => {
       const workshop = header.querySelector(".hb-workshop"), style = getComputedStyle(workshop);
       const box = workshop.getBoundingClientRect(), headerBox = header.getBoundingClientRect();
-      const toggle = header.querySelector(".hb-view-toggle").getBoundingClientRect();
+      const actions = header.querySelector(".hb-top-actions").getBoundingClientRect();
       return style.whiteSpace === "nowrap" && workshop.clientHeight <= parseFloat(style.lineHeight) + 1
-        && box.left >= headerBox.left && box.right <= toggle.left && toggle.right <= headerBox.right;
+        && box.left >= headerBox.left && box.right <= actions.left && actions.right <= headerBox.right;
     }), "phone workspace header wrapped or overflowed");
   };
   await assertPhoneWorkspaceHeader();
-  const phoneHomeHeader = await page.locator(".hb-top").innerText();
+  // The header is the same on every page, apart from the open room's own buttons.
+  const phoneHeader = () => page.locator(".hb-top").evaluate(header => [...header.querySelectorAll(".hb-workshop, .hb-chips a")].map(el => el.textContent.trim()));
+  const phoneHomeHeader = await phoneHeader();
   await page.goto(origin + "/inbox");
   await page.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
   await assertPhoneWorkspaceHeader();
-  assert.equal(await page.locator(".hb-top").innerText(), phoneHomeHeader);
+  assert.deepEqual(await phoneHeader(), phoneHomeHeader);
   // Phones have no channel list heartbeat, so a pause is said above the page instead.
   await page.goto(origin + "/schedules");
   await button("Pause automatic source checks").click();
@@ -1070,8 +1074,8 @@ try {
   await button("Pause automatic source checks").waitFor();
   await page.goto(origin);
   await page.getByRole("textbox", { name: "Message" }).waitFor();
-  // The channel list leaves a tablet's chat column as narrow as a phone's, so the header keeps the same layout up to 860px.
-  for (const width of [760, 390]) {
+  // The channel list leaves a tablet's chat column narrow, so its actions go under the name; phones move them into the top row.
+  for (const width of [760]) {
     await page.setViewportSize({ width, height: 844 });
     const measure = () => page.locator(".hb-room .room-head").evaluate(header => {
       const range = document.createRange();
@@ -1089,6 +1093,7 @@ try {
     assert.equal(phoneHeader.subtitleLines, 1, `chat subtitle wrapped at ${width}px`);
     assert.ok(phoneHeader.actionsTop >= phoneHeader.identityBottom, `chat actions squeezed beside the identity at ${width}px`);
   }
+  await page.setViewportSize({ width: 390, height: 844 });
   await message.fill("What time is it right now?");
   await assertReplyToastClear(page, () => button("Send").click());
   await page.goto(origin+"/inbox");
@@ -1300,15 +1305,14 @@ try {
   assert.deepEqual(created.tools, ["web_search"]);
   assert.equal(created.instructions, researcherInstructions);
   assert.equal(sentTurns, 0);
-  // Hobs after the first three have a drawn portrait, which the phone header keeps beside the name.
+  // Hobs after the first three have a drawn portrait, which the phone's chip and the tablet's header keep beside the name.
   await catalog.setViewportSize({ width: 390, height: 844 });
+  const chip = catalog.locator(".hb-chips a", { hasText: "Researcher" });
+  await expect(chip.locator(".hb-portrait"), "the phone chip lost the drawn portrait").toHaveCount(1);
   const drawn = () => catalog.locator(".hb-room .room-head").evaluate(header => {
     const portrait = header.querySelector(":scope > svg.hb-portrait");
-    return { shown: !!portrait && getComputedStyle(portrait).display !== "none", identity: header.querySelector(".grow").getBoundingClientRect().width };
+    return { shown: !!portrait && getComputedStyle(portrait).display !== "none" };
   });
-  const phone = await drawn();
-  assert.ok(phone.shown, "the drawn portrait was hidden in the phone chat header");
-  assert.ok(phone.identity > 200, `the phone chat header squeezed the name into ${phone.identity}px`);
   // Bare header icons stay hidden up to 860px, so the portrait must hold there too.
   await catalog.setViewportSize({ width: 760, height: 844 });
   assert.ok((await drawn()).shown, "the drawn portrait was hidden in the tablet chat header");
@@ -2865,16 +2869,19 @@ try {
     await phonePage.getByRole("textbox", { name: "Message", exact: true }).waitFor();
     assert.ok(await phonePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the phone chat scrolls sideways");
     const top = phonePage.locator(".hb-top");
-    const view = top.getByRole("group", { name: "View", exact: true });
-    await expect(view.getByRole("button", { name: "Chat", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(view.getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "false");
+    // Chat and Board live in the bottom bar only, and the room's buttons share the top row, so the chat starts under 160px.
+    assert.equal(await top.getByRole("group", { name: "View" }).count(), 0, "the phone header still has a Chat/Board switch");
+    const today = top.getByRole("button", { name: "Today", exact: true });
+    await expect(today).toBeVisible();
+    assert.ok((await phonePage.locator(".thread").boundingBox()).y < 160, "the phone header is 160px or taller");
+    await expect(phonePage.getByRole("heading", { name: "Bracken", level: 1 })).toHaveCount(1);
     const chips = top.getByRole("navigation", { name: "Hobs and jobs", exact: true });
     const bracken = chips.getByRole("link", { name: /^Bracken, / });
     await expect(bracken).toHaveAttribute("aria-current", "page");
     const jobChip = chips.getByRole("link", { name: /^HOB-\d+, .+, needs you, 1 request$/ }).first();
     await jobChip.waitFor({ timeout: 30_000 });
     const sections = phonePage.getByRole("navigation", { name: "Sections", exact: true });
-    for (const [name, target] of [["Chat", view.getByRole("button", { name: "Chat", exact: true })], ["Board", view.getByRole("button", { name: "Board", exact: true })],
+    for (const [name, target] of [["Today", today],
       ["the Bracken chip", bracken], ["the job chip", jobChip], ["the wordmark", top.getByRole("link", { name: "Hob home", exact: true })],
       ...["Chat", "Board", "Inbox", "Schedules"].map(tab => [`the ${tab} tab`, sections.getByRole("link", { name: tab, exact: true })]), ["More", sections.getByRole("button", { name: "More", exact: true })]]) {
       await assertTapArea(name, target);
@@ -2900,7 +2907,7 @@ try {
     await phonePage.waitForURL(/\/threads\/[^/]+$/);
     await expect(jobChip).toHaveAttribute("aria-current", "page");
     await expect(phonePage.getByRole("main").locator(".room-head .hb-thread-id")).toHaveText(number);
-    await expect(view.getByRole("button", { name: "Chat", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(sections.getByRole("link", { name: "Chat", exact: true })).toHaveAttribute("aria-current", "page");
     const workRecord = phonePage.getByRole("main").getByRole("link", { name: "Work record", exact: true });
     const [recordBox, titleBox] = [await workRecord.boundingBox(), await phonePage.getByRole("main").locator(".room-head h1").boundingBox()];
     assert.ok(recordBox.y < titleBox.y + titleBox.height && recordBox.y + recordBox.height > titleBox.y, "Work record wrapped below the thread title");
@@ -2932,10 +2939,9 @@ try {
     await expect(sheet).toHaveCount(0);
     await phonePage.keyboard.press("Escape");
     await commandBar.waitFor({ state: "hidden" });
-    // The Board tab and the toggle's Board open the Board view, once it is mounted.
+    // The Board tab opens the Board view, once it is mounted.
     await sections.getByRole("link", { name: "Board", exact: true }).click();
     await phonePage.waitForURL(origin + "/board");
-    await expect(view.getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(sections.getByRole("link", { name: "Board", exact: true })).toHaveAttribute("aria-current", "page");
     const boardHeading = phonePage.getByRole("main").getByRole("heading", { level: 1 }).first();
     await boardHeading.waitFor();
@@ -2962,15 +2968,15 @@ try {
     });
     assert.deepEqual(boardFit, { columns: 3, ids: boardFit.ids, problems: [] }, "the phone Board does not fit");
     assert.ok(boardFit.ids > 0, "the phone Board showed no job IDs to measure");
-    await view.getByRole("button", { name: "Chat", exact: true }).click();
+    await sections.getByRole("link", { name: "Chat", exact: true }).click();
     await phonePage.waitForURL(origin + "/");
-    await view.getByRole("button", { name: "Board", exact: true }).click();
+    await sections.getByRole("link", { name: "Board", exact: true }).click();
     await phonePage.waitForURL(origin + "/board");
     // Desktop keeps its header and channel list, with none of the phone's controls.
     await phonePage.setViewportSize({ width: 1440, height: 900 });
     await phonePage.goto(origin);
     await phonePage.locator(".hb-header").waitFor();
-    for (const selector of [".hb-top", ".hb-chips", ".hb-tabbar", ".hb-phone-banner", ".hb-view-toggle"]) {
+    for (const selector of [".hb-top", ".hb-chips", ".hb-tabbar", ".hb-phone-banner", ".hb-top-actions"]) {
       assert.equal(await phonePage.locator(selector).count(), 0, `desktop shows the phone's ${selector}`);
     }
     await phonePage.getByRole("navigation", { name: "Conversations", exact: true }).waitFor();
