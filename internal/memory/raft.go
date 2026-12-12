@@ -60,10 +60,11 @@ type RaftConfig struct {
 // operate on the inner fields directly — use the Apply/Shutdown
 // methods.
 type RaftNode struct {
-	control        chan struct{}
-	leadership     leadershipFence
-	upgradeProbe   func(context.Context, raft.Server) (*UpgradePeer, error)
-	automaticReady func() bool
+	control         chan struct{}
+	leadership      leadershipFence
+	upgradeProbe    func(context.Context, raft.Server) (*UpgradePeer, error)
+	automaticReady  func() bool
+	memberReadiness memberReadiness
 
 	Raft      *raft.Raft
 	transport raft.Transport
@@ -224,10 +225,7 @@ func NewRaft(cfg RaftConfig, fsm *FSM) (*RaftNode, error) {
 // "existing node — resume and verify membership".
 func (n *RaftNode) HadStateOnBoot() bool { return n.hadState }
 
-// IsInConfiguration reports whether this node's LocalID appears in
-// the cluster's currently committed configuration. False on a virgin
-// node (empty config); also false if a stale data dir was carried
-// over from a previous identity (the "lptjmfw" orphan case).
+// IsInConfiguration reports whether this node's LocalID appears in the latest configuration.
 func (n *RaftNode) IsInConfiguration() bool {
 	cfgFuture := n.Raft.GetConfiguration()
 	if err := cfgFuture.Error(); err != nil {
@@ -241,9 +239,49 @@ func (n *RaftNode) IsInConfiguration() bool {
 	return false
 }
 
-// ConfigurationServers returns the raft servers currently in the
-// committed configuration. Useful for diagnostics + the orphan
-// fail-fast message ("you're not in the config; the config has X").
+// CommittedSelfAddress reports the latest address and whether its configuration is committed.
+func (n *RaftNode) CommittedSelfAddress() (raft.ServerAddress, bool) {
+	return committedSelfAddress(n.selfAddress, n.Raft.CommitIndex, n.configurationAbove)
+}
+
+// maxPendingScan bounds the log tail read when checking for an uncommitted configuration.
+const maxPendingScan = 1024
+
+// committedSelfAddress reads the address either side of the pending check, so a rollback during the check is not certified.
+func committedSelfAddress(self func() raft.ServerAddress, commitIndex func() uint64, pending func(commit uint64) bool) (raft.ServerAddress, bool) {
+	addr := self()
+	commit := commitIndex()
+	if addr == "" || commit == 0 || pending(commit) {
+		return addr, false
+	}
+	return addr, self() == addr
+}
+
+func (n *RaftNode) selfAddress() raft.ServerAddress {
+	for _, s := range n.ConfigurationServers() {
+		if s.ID == n.nodeID {
+			return s.Address
+		}
+	}
+	return ""
+}
+
+// configurationAbove reports whether a configuration entry may sit above commit; unreadable or oversized tails count as pending.
+func (n *RaftNode) configurationAbove(commit uint64) bool {
+	last, err := n.logStore.LastIndex()
+	if err != nil || last-min(last, commit) > maxPendingScan {
+		return true
+	}
+	for index := commit + 1; index <= last; index++ {
+		var entry raft.Log
+		if err := n.logStore.GetLog(index, &entry); err != nil || entry.Type == raft.LogConfiguration {
+			return true
+		}
+	}
+	return false
+}
+
+// ConfigurationServers returns the latest Raft configuration, which may be uncommitted.
 func (n *RaftNode) ConfigurationServers() []raft.Server {
 	cfgFuture := n.Raft.GetConfiguration()
 	if err := cfgFuture.Error(); err != nil {
@@ -389,12 +427,9 @@ func (n *RaftNode) startStateWatch() {
 	})
 }
 
-// publishLeadership emits the current leadership state to whatever
-// callback was last registered via SetLeadershipCallback. Always
-// reads State() fresh — never trusts a cached value — so it's the
-// authoritative reconcile point. Safe to call from anywhere; no-op
-// when no callback is wired.
+// publishLeadership reconciles readiness and emits the current leadership state to the registered callback.
 func (n *RaftNode) publishLeadership() {
+	n.updateReadinessBarrier()
 	n.onLeadershipMu.RLock()
 	cb := n.onLeadership
 	n.onLeadershipMu.RUnlock()

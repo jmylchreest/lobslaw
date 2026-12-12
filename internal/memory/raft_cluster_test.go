@@ -1,6 +1,7 @@
 package memory_test
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/tls"
 	"crypto/x509"
@@ -113,6 +114,22 @@ func TestRaftClusterOverGRPC(t *testing.T) {
 		n.raft = r
 	}
 
+	for _, n := range nodes {
+		n.raft.SetUpgradeProbe(func(_ context.Context, member raft.Server) (*memory.UpgradePeer, error) {
+			for _, remote := range nodes {
+				if remote.id == string(member.ID) {
+					status, err := remote.raft.UpgradeStatus()
+					if err != nil {
+						return nil, err
+					}
+					state, err := remote.store.ContractState()
+					return &memory.UpgradePeer{ID: status.NodeId, Supported: status.SupportedContracts, State: state, AppliedIndex: status.AppliedIndex}, err
+				}
+			}
+			return nil, errors.New("unknown member")
+		})
+	}
+
 	// Bootstrap node 0 as the single initial voter, wait for leadership.
 	leader := nodes[0]
 	bootstrapFuture := leader.raft.Raft.BootstrapCluster(raft.Configuration{
@@ -164,6 +181,13 @@ func TestRaftClusterOverGRPC(t *testing.T) {
 	// Poll each node's store for the replicated record.
 	for _, n := range nodes {
 		waitForRecord(t, n.fsm, "replicated-rule", 5*time.Second)
+		deadline := time.Now().Add(5 * time.Second)
+		for ready, _ := n.raft.MemberReady(); !ready; ready, _ = n.raft.MemberReady() {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s did not become ready", n.id)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 		raw, err := n.fsm.Store().Get(memory.BucketPolicyRules, "replicated-rule")
 		if err != nil {
 			t.Fatalf("%s: Store.Get: %v", n.id, err)

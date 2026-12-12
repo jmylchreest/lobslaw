@@ -240,6 +240,8 @@ type Server struct {
 	ready      bool // flipped to true when Start() completes bind; checked by /readyz
 	console    http.Handler
 	remoteCaps *capabilitiesResponse
+
+	membershipReady func() (bool, string)
 }
 
 // NewServer constructs the REST server with explicit dependencies.
@@ -307,6 +309,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/v1/uploads/", s.handleUploadDelete)
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	mux.HandleFunc("/readyz", s.handleReadyz)
+	mux.HandleFunc("/readyz/raft", s.handleRaftReadyz)
 	mux.HandleFunc("/v1/session", s.handleSession)
 	mux.HandleFunc("/v1/session/code", s.handleSessionCode)
 	mux.HandleFunc("/v1/tools", s.consoleRoute(s.handleTools))
@@ -688,6 +691,33 @@ func (s *Server) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(`{"status":"ready"}`))
+}
+
+// SetMembershipReady sets the optional local Raft readiness check.
+func (s *Server) SetMembershipReady(fn func() (bool, string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.membershipReady = fn
+}
+
+// handleRaftReadyz adds local Raft membership and catch-up checks to readiness.
+func (s *Server) handleRaftReadyz(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	ready, check := s.ready, s.membershipReady
+	s.mu.Unlock()
+	if !ready || s.runner == nil || check == nil {
+		s.handleReadyz(w, r)
+		return
+	}
+	status := "ready"
+	code := http.StatusOK
+	if ok, reason := check(); !ok {
+		status = reason
+		code = http.StatusServiceUnavailable
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
 }
 
 // jsonErr writes a minimal JSON error body. Kept internal so all

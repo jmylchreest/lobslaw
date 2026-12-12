@@ -39,6 +39,7 @@ func restRouteAuthTable() map[string]restRouteClass {
 		"/":                       restRoutePublic,
 		"/healthz":                restRoutePublic,
 		"/readyz":                 restRoutePublic,
+		"/readyz/raft":            restRoutePublic,
 		"/telegram":               restRouteOwnAuth,
 		"/v1/messages":            restRouteUserData,
 		"/v1/hearth":              restRouteUserData,

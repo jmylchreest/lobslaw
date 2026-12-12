@@ -1,0 +1,40 @@
+{% include "layouts/head.html" %}
+{% include "layouts/docs-navigation.html" %}
+{% set home = base_path|add:"docs/v/"|add:manual_version|add:"/" %}
+{% if href == home %}
+{% include "layouts/landing.html" %}
+<details class="wrap prose"><summary>All guides</summary>{{ content|safe }}</details>
+{% else %}
+<div class="reader">
+  <aside><a class="back" href="{{ home }}">← &nbsp; Operator guides</a>
+    <details open><summary>Contents</summary><nav aria-label="Manual contents">{{ manual_tree|safe }}</nav></details>
+  </aside>
+  <main id="main" class="prose"><h1>{{ title }}</h1>{{ content|safe }}</main>
+  {% if toc %}<nav class="outline" aria-label="On this page"><h2>On this page</h2>
+    {% for h in toc %}<a class="lvl-{{ h.level }}" href="#{{ h.id }}">{{ h.text }}</a>{% endfor %}
+  </nav>{% endif %}
+</div>
+<script>
+const contents = document.querySelector('aside details');
+if (matchMedia('(max-width: 840px)').matches) contents.open = false;
+// Group the generated tree while keeping every guide accessible without JavaScript.
+for (const item of contents.querySelectorAll('nav > ul > li')) {
+  const children = item.querySelector(':scope > ul');
+  if (!children) continue;
+  const label = item.firstElementChild;
+  const group = document.createElement('details');
+  const heading = document.createElement('summary');
+  heading.textContent = label.textContent;
+  group.open = !!item.querySelector('[aria-current="page"]');
+  if (label.matches('a')) {
+    const overview = document.createElement('li');
+    label.textContent = 'Overview';
+    overview.append(label);
+    children.prepend(overview);
+  }
+  group.append(heading, children);
+  item.replaceChildren(group);
+}
+</script>
+{% endif %}
+{% include "layouts/end.html" %}
