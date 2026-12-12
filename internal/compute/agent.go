@@ -406,6 +406,7 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 
 // ProcessMessageRequest is the per-turn input.
 type ProcessMessageRequest struct {
+	CheckpointQuestions bool                   `json:"-"`
 	Clarifier           *turn.Clarifier        `json:"-"`
 	WorkRestrictions    *pb.WorkRestrictions   `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
@@ -527,6 +528,8 @@ type ProcessMessageRequest struct {
 
 // ProcessMessageResponse is the per-turn output.
 type ProcessMessageResponse struct {
+	Question            *turn.Question         `json:"-"`
+	QuestionCaps        turn.BudgetCaps        `json:"-"`
 	WorkRestrictions    *pb.WorkRestrictions   `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
@@ -603,6 +606,7 @@ type ProcessMessageResponse struct {
 
 // ToolInvocation records one tool call's lifecycle within a turn.
 type ToolInvocation struct {
+	question        *turn.Question
 	ExecutionStatus string
 	budgetPending   bool
 	prepared        *PreparedToolCall
@@ -686,7 +690,7 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 	if len(seeded) > 0 && seeded[len(seeded)-1].Role == "user" {
 		turnStart = len(seeded) - 1
 	}
-	return a.runLoop(ctx, req, seeded, &ProcessMessageResponse{TurnStartIndex: turnStart}, false)
+	return a.runLoop(ctx, req, seeded, &ProcessMessageResponse{TurnStartIndex: turnStart}, startTurn)
 }
 
 // fillDefaults populates req.Tools from the agent's Registry and
@@ -991,13 +995,13 @@ func toPromptgenTools(tools []Tool) []promptgen.ToolInfo {
 // It shares RunToolCallLoop's panic boundary.
 func (a *Agent) ResumeFromConfirmation(ctx context.Context, req ProcessMessageRequest, priorMessages []Message) (resp *ProcessMessageResponse, err error) {
 	err = lifecycle.Recover(a.cfg.Logger, func() error {
-		resp, err = a.resumeFromConfirmation(ctx, req, priorMessages)
+		resp, err = a.resumeTurn(ctx, req, priorMessages, "")
 		return err
 	})
 	return resp, err
 }
 
-func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRequest, priorMessages []Message) (*ProcessMessageResponse, error) {
+func (a *Agent) resumeTurn(ctx context.Context, req ProcessMessageRequest, priorMessages []Message, answer string) (*ProcessMessageResponse, error) {
 	if req.Budget == nil {
 		return nil, errors.New("ResumeFromConfirmation: req.Budget is required")
 	}
@@ -1037,10 +1041,17 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	}
 	msgs := make([]Message, len(priorMessages))
 	copy(msgs, priorMessages)
+	if answer != "" {
+		// A question was the sole call. Supply its missing result without
+		// dispatching any tool or entering the approval adapter.
+		tc := msgs[len(msgs)-1].ToolCalls[0]
+		msgs = append(msgs, toolResultForTurn(ctx, tc, ToolInvocation{Output: answer, ExecutionStatus: turn.ReceiptExecuted}))
+		return a.runLoop(ctx, req, msgs, &ProcessMessageResponse{TurnStartIndex: len(priorMessages)}, afterAnswer)
+	}
 	// Everything handed in was already recorded when the turn
 	// stopped for confirmation; only what the resumed leg appends
 	// is new.
-	return a.runLoop(ctx, req, msgs, &ProcessMessageResponse{TurnStartIndex: len(msgs)}, true)
+	return a.runLoop(ctx, req, msgs, &ProcessMessageResponse{TurnStartIndex: len(msgs)}, afterApproval)
 }
 
 func priorToolRounds(messages []Message, resuming bool) int {
@@ -1055,7 +1066,15 @@ func priorToolRounds(messages []Message, resuming bool) int {
 	return usedRounds
 }
 
-func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, resuming bool) (result *ProcessMessageResponse, runErr error) {
+type turnPhase uint8
+
+const (
+	startTurn turnPhase = iota
+	afterApproval
+	afterAnswer
+)
+
+func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, phase turnPhase) (result *ProcessMessageResponse, runErr error) {
 	defer func() {
 		if err := turnAbandoned(ctx); err != nil {
 			runErr = err
@@ -1118,7 +1137,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// successful tool result must never turn a spend increase into replay.
 	// A pending batch also retains its untouched suffix: dropping those calls
 	// would hand the provider a transcript missing requested tool results.
-	if resuming {
+	if phase == afterApproval {
 		var err error
 		messages, err = a.resumeToolCalls(ctx, req, messages, resp, costs)
 		if err != nil || resp.NeedsConfirmation {
@@ -1127,7 +1146,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	}
 
 	// Approval finishes the current batch without renewing this turn's round allowance.
-	usedRounds := priorToolRounds(messages, resuming)
+	usedRounds := priorToolRounds(messages, phase != startTurn)
 	for loop := usedRounds; loop < a.cfg.MaxToolLoops; loop++ {
 		if err := turnAbandoned(ctx); err != nil {
 			return resp, err
@@ -1236,6 +1255,10 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			}
 			toolStart := time.Now()
 			inv, confirmation, err := a.runToolCall(ctx, req, tc)
+			if inv.question != nil {
+				resp.Question, resp.QuestionCaps, resp.Messages = inv.question, req.Budget.Caps(), messages
+				return resp, nil
+			}
 			recordCollectedCosts(req.Budget, costs)
 			resp.ToolCalls = append(resp.ToolCalls, inv)
 			if err != nil {

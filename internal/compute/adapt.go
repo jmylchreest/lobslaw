@@ -44,6 +44,7 @@ func requestFromTurn(req turn.Request) (ProcessMessageRequest, error) {
 	budget.Restore(req.Spent)
 	return ProcessMessageRequest{
 		Clarifier:           req.Clarifier,
+		CheckpointQuestions: req.CheckpointQuestions,
 		Message:             req.Message,
 		Claims:              req.Claims,
 		Principal:           req.Principal,
@@ -77,6 +78,8 @@ func responseToTurn(resp *ProcessMessageResponse) *turn.Response {
 		calls[i] = turn.ToolInvocation{CallID: c.CallID, ToolName: c.ToolName, Args: c.Args, Output: c.Output, ExitCode: c.ExitCode, Error: c.Error, ExecutionStatus: c.ExecutionStatus}
 	}
 	return &turn.Response{
+		Question:              resp.Question,
+		QuestionCaps:          resp.QuestionCaps,
 		Reply:                 resp.Reply,
 		WorkRestrictions:      resp.WorkRestrictions,
 		UntrustedExposure:     resp.UntrustedExposure,
