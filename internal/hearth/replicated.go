@@ -10,9 +10,15 @@ import (
 	"time"
 )
 
+// ErrWorkspaceFull means the store rejected the size before attempting a write.
+var ErrWorkspaceFull = errors.New("hearth: workspace storage is full")
+
 type WorkspaceRecord struct {
 	Revision uint64
 	Data     []byte
+	// Save-only headroom for compact completion records, including the end
+	// timestamp, task reference and a short diagnostic for each active job.
+	ReserveBytes int
 }
 
 // WorkspaceStore commits an owner's complete durable state by revision.
@@ -108,7 +114,16 @@ func (s *Service) saveReplicated(owner string, w *workspace) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	rev := s.revision[owner]
-	if err := s.replica.Save(ctx, owner, WorkspaceRecord{Revision: rev, Data: data}); err != nil {
+	record := WorkspaceRecord{Revision: rev, Data: data}
+	for _, j := range w.Jobs {
+		if !terminal(j.State) {
+			record.ReserveBytes += 512
+		}
+	}
+	if err := s.replica.Save(ctx, owner, record); err != nil {
+		if errors.Is(err, ErrWorkspaceFull) {
+			return err
+		}
 		// A failed acknowledgement may still have committed. Refresh the
 		// authoritative revision before the next edit retries.
 		refresh, stop := context.WithTimeout(context.Background(), time.Second)

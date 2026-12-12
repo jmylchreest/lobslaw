@@ -146,8 +146,15 @@ func TestMemberReadyHeldFSMAndLeaderBarrier(t *testing.T) {
 	if err := leader.Raft.LeadershipTransferToServer(follower.nodeID, follower.localAddr).Error(); err != nil {
 		t.Fatal(err)
 	}
-	if !follower.IsLeader() {
-		t.Fatal("transfer did not elect the held follower")
+	// Transfer completes when the old leader steps down. Wait for the
+	// target's election and leader announcement without issuing a barrier,
+	// which cannot finish while this test holds the FSM.
+	if err := follower.WaitForLeader(t.Context(), testRaftTimeout); err != nil {
+		t.Fatalf("transfer did not elect the held follower: %v", err)
+	}
+	waitForKnownLeader(t, follower)
+	if _, id := follower.Raft.LeaderWithID(); id != follower.nodeID || !follower.IsLeader() {
+		t.Fatalf("expected held follower to lead, got %q", id)
 	}
 	if ready, status := follower.MemberReady(); ready || status != "catching-up" {
 		t.Fatalf("leader before barrier = %v, %q", ready, status)
@@ -168,7 +175,7 @@ func TestMemberReadyHeldFSMAndLeaderBarrier(t *testing.T) {
 func TestMemberReadyProbeAndCache(t *testing.T) {
 	nodes := controlCluster(t)
 	follower := nodes[1]
-	waitReadyFollower(t, follower)
+	waitForKnownLeader(t, follower)
 	for _, tc := range []struct {
 		name  string
 		probe func(context.Context, raft.Server) (*UpgradePeer, error)
@@ -225,12 +232,12 @@ func TestMemberReadyProbeAndCache(t *testing.T) {
 	}
 }
 
-func waitReadyFollower(t *testing.T, node *RaftNode) {
+func waitForKnownLeader(t *testing.T, node *RaftNode) {
 	t.Helper()
 	deadline := time.Now().Add(testRaftTimeout)
 	for addr, _ := node.Raft.LeaderWithID(); addr == ""; addr, _ = node.Raft.LeaderWithID() {
 		if time.Now().After(deadline) {
-			t.Fatal("follower has no leader")
+			t.Fatal("member has no known leader")
 		}
 		time.Sleep(testRaftPollInterval)
 	}
