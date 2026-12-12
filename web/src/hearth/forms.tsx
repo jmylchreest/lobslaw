@@ -2,6 +2,7 @@ import { useActionState, useEffect, useMemo, useRef, useState, type FormEvent, t
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { SubmitButton, Switch, useAsyncAction } from "../components/ui";
 import { api, request } from "../api";
+import { questionPreference, questionsEnabled } from "../components/ChatSessions";
 import { PushControls } from "../components/PushControls";
 import { InstallApp } from "../components/Pwa";
 import { Button, chime, Portrait, useDesk } from "./Hearth";
@@ -916,6 +917,21 @@ export function MonitorForm() {
 
 const defaultQuietHours = { quietStart: "22:00", quietEnd: "07:00" };
 
+function QuestionPreference({ demo }: { demo: boolean }) {
+  const { setMessage } = useDesk();
+  const [questions, setQuestions] = useState(questionsEnabled);
+  return (
+      <label className="hb-check hb-chat-preference">
+        <input type="checkbox" checked={questions} onChange={e => {
+          try { localStorage.setItem(questionPreference, String(e.target.checked)); }
+          catch { setMessage("Could not save this browser preference."); return; }
+          setQuestions(e.target.checked);
+        }} aria-describedby="questions-description" />
+        <span>Allow clarification questions<small id="questions-description">In private chats on this browser, a hob can pause once for up to five minutes to ask for missing details.{demo && " Try “Compare competitor prices” in Bracken’s chat."}</small></span>
+      </label>
+  );
+}
+
 export function Settings() {
   const { state, user, bots, team, mutate, setMessage, debug, setDebug, showDailyBrief, setShowDailyBrief } = useDesk();
   const theme = useHearthTheme();
@@ -988,6 +1004,7 @@ export function Settings() {
         <input type="checkbox" checked={debug} onChange={(e) => setDebug(e.target.checked)} aria-describedby="activity-description" />
         <span>Show tool activity in chat<small id="activity-description">See the steps your helpers take as they work.</small></span>
       </label>
+      <QuestionPreference demo={state.demo} />
       <fieldset className="hb-appearance" aria-describedby="appearance-description">
         <legend>Appearance</legend>
         <small id="appearance-description">System follows this device. Saved in this browser.</small>

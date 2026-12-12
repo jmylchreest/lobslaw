@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -79,28 +80,32 @@ func chatThumbnail(path string) []byte {
 	return nil
 }
 
-type transcriptUpload struct {
-	Text  string
-	Files []chatFile
+type transcriptExtras struct {
+	Clarification *turn.Clarification
+	Text          string
+	Files         []chatFile
 }
 
 // Match journal records to durable transcript messages by the server's
 // reply turn ID, and never by user-supplied text or a temporary file path.
-func (t *chatTurns) transcriptUploads(owner, bot string) map[string]transcriptUpload {
+func (t *chatTurns) transcriptMetadata(owner, bot string) map[string]transcriptExtras {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	uploads := make(map[string]transcriptUpload)
+	extras := make(map[string]transcriptExtras)
 	now := time.Now()
 	for _, turn := range t.entries {
-		if turn.Owner != owner || turn.Bot != bot || turn.Event != "reply" || len(turn.Files) == 0 || now.Sub(turn.CreatedAt) >= chatTurnTTL {
+		if turn.Owner != owner || turn.Bot != bot || turn.Event != "reply" || now.Sub(turn.CreatedAt) >= chatTurnTTL {
+			continue
+		}
+		if len(turn.Files) == 0 && (turn.Clarification == nil || turn.Clarification.Answer == nil) {
 			continue
 		}
 		var reply struct {
 			TurnID string `json:"turnId"`
 		}
 		if json.Unmarshal(turn.Data, &reply) == nil && reply.TurnID != "" {
-			uploads[reply.TurnID] = transcriptUpload{Text: turn.Message, Files: slices.Clone(turn.Files)}
+			extras[reply.TurnID] = transcriptExtras{Clarification: turn.Clarification, Text: turn.Message, Files: slices.Clone(turn.Files)}
 		}
 	}
-	return uploads
+	return extras
 }

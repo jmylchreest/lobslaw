@@ -1,3 +1,4 @@
+import { checkClarification } from "./clarification.browser.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -1077,7 +1078,7 @@ try {
   // The channel list leaves a tablet's chat column narrow, so its actions go under the name; phones move them into the top row.
   for (const width of [760]) {
     await page.setViewportSize({ width, height: 844 });
-    const measure = () => page.locator(".hb-room .room-head").evaluate(header => {
+    const measure = () => page.locator(".hb-room .room-head:has(.room-actions)").evaluate(header => {
       const range = document.createRange();
       range.selectNodeContents(header.querySelector(".meta"));
       const identity = header.querySelector(".grow").getBoundingClientRect();
@@ -1895,10 +1896,17 @@ try {
     const composer = heldPage.getByRole("textbox", { name: "Message" });
     const composerFocused = () => composer.evaluate(el => el === document.activeElement && el.selectionStart === el.value.length);
     const sendable = heldPage.getByRole("button", { name: "Send", exact: true });
+    // The first paint can show an idle composer before recovery finds the previous turn.
+    // Let it finish before freezing the clock used by the chat polling loop.
+    await expect.poll(async () => {
+      const response = await heldContext.request.get(origin + "/v1/chat-turns?bot=bracken");
+      assert.ok(response.ok());
+      return (await response.json()).turn?.state;
+    }, { timeout: 15000 }).toBe("completed");
     await heldPage.clock.install();
     await heldPage.goto(origin + "/");
-    // The turn sent above is still running; wait for its reply so nothing below passes just because chat is busy.
-    await heldPage.locator(".composer-hint").getByText("Enter to send", { exact: true }).waitFor();
+    await expect(heldPage.locator(".composer-hint")).toHaveText("Enter to send");
+    await expect(sendable).toBeVisible();
     await heldPage.clock.pauseAt(await heldPage.evaluate(() => Date.now() + 1_000));
     for (const [opener, enter] of [["composer", "held"], ["header", "held"], ["composer", "after Shift"], ["header", "after Shift"]]) {
       const text = `deploy everything now, from the ${opener}, Enter ${enter}`;
@@ -2985,6 +2993,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(cspViolations, []);
 
+  await checkClarification(browser, origin, assertHobAccessibility);
   console.log("Hob workspace: starter catalog, schedule receipts, daily brief, live job cards, teach once, chat, catch-up, approvals, files, sharing and recurring work passed.");
 } finally {
   await browser?.close();

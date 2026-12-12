@@ -12,24 +12,28 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 type sampleTurn struct {
-	ID      string                 `json:"id"`
-	Bot     string                 `json:"bot"`
-	Message string                 `json:"message"`
-	State   string                 `json:"state"`
-	Event   string                 `json:"event"`
-	Data    map[string]string      `json:"data"`
-	Created time.Time              `json:"created_at"`
-	Updated time.Time              `json:"updated_at"`
-	Report  *types.ReportReference `json:"report,omitempty"`
-	Job     string                 `json:"job,omitempty"`
+	AllowQuestions bool                   `json:"allow_questions,omitempty"`
+	Clarification  *turn.Clarification    `json:"clarification,omitempty"`
+	ID             string                 `json:"id"`
+	Bot            string                 `json:"bot"`
+	Message        string                 `json:"message"`
+	State          string                 `json:"state"`
+	Event          string                 `json:"event"`
+	Data           map[string]string      `json:"data"`
+	Created        time.Time              `json:"created_at"`
+	Updated        time.Time              `json:"updated_at"`
+	Report         *types.ReportReference `json:"report,omitempty"`
+	Job            string                 `json:"job,omitempty"`
 }
 
 // sampleTurnRequest has the same fields as the console's POST /v1/chat-turns.
 type sampleTurnRequest struct {
+	AllowQuestions   bool `json:"allow_questions"`
 	ID, Bot, Message string
 	SessionID        string                 `json:"session_id"`
 	Uploads          []string               `json:"upload_ids"`
@@ -63,6 +67,8 @@ func (s *Service) SampleConversation(w http.ResponseWriter, r *http.Request, own
 	w.Header().Set("Cache-Control", "no-store")
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	switch {
+	case len(parts) == 4 && parts[1] == "chat-turns" && parts[3] == "answer" && r.Method == http.MethodPost:
+		s.answerSampleQuestion(w, r, owner, parts[2])
 	case len(parts) == 2 && parts[1] == "chat-turns" && r.Method == http.MethodPost:
 		s.startSampleTurn(w, r, owner)
 	case len(parts) == 3 && parts[1] == "chat-turns" && r.Method == http.MethodDelete:
@@ -89,13 +95,13 @@ func (s *Service) startSampleTurn(w http.ResponseWriter, r *http.Request, owner 
 		return
 	}
 	now := time.Now().UTC()
-	v := sampleTurn{ID: in.ID, Bot: in.Bot, Message: in.Message, State: "running", Event: "start", Data: map[string]string{"turnId": in.ID}, Created: now, Updated: now, Report: in.Report, Job: in.Job}
+	v := sampleTurn{AllowQuestions: in.AllowQuestions, ID: in.ID, Bot: in.Bot, Message: in.Message, State: "running", Event: "start", Data: map[string]string{"turnId": in.ID}, Created: now, Updated: now, Report: in.Report, Job: in.Job}
 	err := s.edit(owner, func(a *workspace) error {
 		if a.Chat == nil {
 			a.Chat = map[string]*sampleTurn{}
 		}
 		if old := a.Chat[in.ID]; old != nil {
-			if old.Bot != in.Bot || old.Message != in.Message || !old.Report.Equal(in.Report) || old.Job != in.Job {
+			if old.AllowQuestions != in.AllowQuestions || old.Bot != in.Bot || old.Message != in.Message || !old.Report.Equal(in.Report) || old.Job != in.Job {
 				return errConflict
 			}
 			v = *old
@@ -105,7 +111,7 @@ func (s *Service) startSampleTurn(w http.ResponseWriter, r *http.Request, owner 
 			return errors.New("sample conversation history is full")
 		}
 		for _, old := range a.Chat {
-			if old.Bot == in.Bot && old.State == "running" {
+			if old.Bot == in.Bot && (old.State == "running" || old.State == "waiting") {
 				return errConflict
 			}
 		}
@@ -124,13 +130,7 @@ func (s *Service) startSampleTurn(w http.ResponseWriter, r *http.Request, owner 
 			}
 			reportReply = sampleReportReply(artifact.Title, version)
 		}
-		if sampleAsksClock(v.Message) {
-			// A clock reading is live data. Return it directly from the
-			// saved workshop time zone without starting simulated work.
-			completeSampleTurn(&v, sampleClockReply(now, a.Prefs.Timezone), now)
-		} else if reportReply != "" {
-			completeSampleTurn(&v, reportReply, now)
-		}
+		initialSampleReply(&v, now, a.Prefs.Timezone, reportReply)
 		a.Chat[in.ID] = &v
 		return nil
 	})
@@ -138,6 +138,25 @@ func (s *Service) startSampleTurn(w http.ResponseWriter, r *http.Request, owner 
 		s.reportSampleProgress(owner, v, now)
 	}
 	result(w, v, err)
+}
+
+func initialSampleReply(v *sampleTurn, now time.Time, zone, reportReply string) {
+	if sampleAsksClock(v.Message) {
+		// A clock reading is live data. Return it directly from the
+		// saved workshop time zone without starting simulated work.
+		completeSampleTurn(v, sampleClockReply(now, zone), now)
+	} else if reportReply != "" {
+		completeSampleTurn(v, reportReply, now)
+	}
+	if v.AllowQuestions && v.State == "running" && v.Bot == "bracken" && sampleWords(v.Message) == "compare competitor prices" {
+		v.State, v.Event = "waiting", "needs_answer"
+		question := turn.Question{
+			Text:    "Which billing period should I compare?",
+			Reason:  "Annual discounts can change the ranking.",
+			Options: []string{"Monthly", "Annual", "Both"},
+		}
+		v.Clarification = &turn.Clarification{ID: newID(), ExpiresAt: now.Add(5 * time.Minute), Question: question}
+	}
 }
 
 // reportSampleProgress plays the lead's reports on the workshop example, keyed by its turn as a real chat turn's are.
@@ -156,7 +175,7 @@ func (s *Service) stopSampleTurn(w http.ResponseWriter, owner, id string) {
 		if v == nil {
 			return errNotFound
 		}
-		if v.State == "running" {
+		if v.State == "running" || v.State == "waiting" {
 			v.State = "cancelled"
 			v.Event = "error"
 			v.Updated = time.Now().UTC()
@@ -200,7 +219,11 @@ func (s *Service) readSampleConversation(w http.ResponseWriter, r *http.Request,
 			if v.Bot != id || v.State != "completed" {
 				continue
 			}
-			messages = append(messages, map[string]any{"seq": len(messages) + 1, "role": "user", "content": v.Message, "turn_id": v.ID}, map[string]any{"seq": len(messages) + 2, "role": "assistant", "content": v.Data["text"], "turn_id": v.ID})
+			user := map[string]any{"seq": len(messages) + 1, "role": "user", "content": v.Message, "turn_id": v.ID}
+			if v.Clarification != nil && v.Clarification.Answer != nil {
+				user["clarification"] = v.Clarification
+			}
+			messages = append(messages, user, map[string]any{"seq": len(messages) + 2, "role": "assistant", "content": v.Data["text"], "turn_id": v.ID})
 		}
 		result(w, map[string]any{"messages": messages}, nil)
 	case len(parts) == 4 && parts[1] == "bots" && parts[3] == "sessions":
@@ -391,6 +414,50 @@ func (s *Service) advanceSampleChat(ctx context.Context, owner string, v sampleT
 		if current != nil && current.State == "running" {
 			completeSampleTurn(current, text, now)
 		}
+		return nil
+	})
+}
+
+func (s *Service) answerSampleQuestion(w http.ResponseWriter, r *http.Request, owner, id string) {
+	var a turn.Answer
+	if err := decode(w, r, &a); err != nil || !a.Valid() {
+		result(w, nil, errors.New("enter a valid answer"))
+		return
+	}
+	err := s.edit(owner, func(ws *workspace) error {
+		t := ws.Chat[id]
+		if t == nil || t.Clarification == nil || t.Clarification.ID != a.QuestionID {
+			return errNotFound
+		}
+		if prior := t.Clarification.Answer; prior != nil && *prior == a {
+			return errNoChange
+		}
+		now := time.Now().UTC()
+		if t.State != "waiting" || !now.Before(t.Clarification.ExpiresAt) {
+			return errConflict
+		}
+		t.Clarification.Answer = &a
+		text := "This preview uses sample prices. For both plans, Acorn costs £12 per month or £120 per year. Birch costs £11 per month or £126 per year."
+		switch a.Text {
+		case "Monthly":
+			text = "Sample monthly prices are £12 for Acorn and £11 for Birch. Birch costs £1 less per month."
+		case "Annual":
+			text = "Sample annual prices are £120 for Acorn and £126 for Birch. Acorn costs £6 less per year."
+		}
+		completeSampleTurn(t, text, now)
+		return nil
+	})
+	result(w, map[string]bool{"accepted": err == nil}, err)
+}
+
+func (s *Service) expireSampleQuestion(owner, id string, now time.Time) {
+	_ = s.edit(owner, func(w *workspace) error {
+		t := w.Chat[id]
+		if t == nil || t.State != "waiting" {
+			return errNoChange
+		}
+		t.State, t.Event, t.Updated = "failed", "error", now
+		t.Data = map[string]string{"message": "The question expired without an answer."}
 		return nil
 	})
 }

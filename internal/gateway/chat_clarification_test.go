@@ -28,7 +28,9 @@ func (r *clarificationRunner) Run(ctx context.Context, req turn.Request) (*turn.
 
 func TestRetainedChatClarification(t *testing.T) {
 	runner := &clarificationRunner{}
+	transcript := &uploadTranscript{}
 	server := startWebREST(t, runner, func(c *RESTConfig) {
+		c.Transcripts = transcript
 		c.Bots = stubBots{rec: &pb.BotRecord{Id: "chief", Owner: "user:alice", Enabled: true}}
 	})
 	auth := http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice@idp", nil)}}
@@ -57,6 +59,27 @@ func TestRetainedChatClarification(t *testing.T) {
 	post(path, strings.Replace(body, "Both", "Monthly", 1), auth, 409)
 	if runner.calls.Load() != 1 || !strings.Contains(string(final.Data), "Using Both") {
 		t.Fatalf("unexpected response %s", final.Data)
+	}
+	var reply struct {
+		TurnID string `json:"turnId"`
+	}
+	if err := json.Unmarshal(final.Data, &reply); err != nil || reply.TurnID == "" {
+		t.Fatalf("missing durable turn ID: %s", final.Data)
+	}
+	transcript.turnID = reply.TurnID
+	resp := doJSON(t, http.MethodGet, webBaseURL(server)+"/v1/sessions/bot:chief?chat=1", "", auth)
+	defer func() { _ = resp.Body.Close() }()
+	var view struct {
+		Messages []struct{ Clarification *turn.Clarification }
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&view); err != nil || len(view.Messages) != 1 {
+		t.Fatalf("chat transcript unavailable: %v", err)
+	}
+	if q := view.Messages[0].Clarification; q == nil || q.ID != pending.Clarification.ID || q.Answer == nil || q.Answer.Text != "Both" {
+		t.Fatal("missing answer receipt in transcript")
+	}
+	if len(server.chatTurns.transcriptMetadata("bob", "chief")) > 0 {
+		t.Fatal("another user matched an answer receipt")
 	}
 }
 

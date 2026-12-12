@@ -99,7 +99,7 @@ func TestChatPreviewSurvivesJournalRestartAndStaysWithOwner(t *testing.T) {
 	if err != nil || thumbnail.Width != 128 || thumbnail.Height != 64 {
 		t.Fatalf("invalid thumbnail after restart: %+v, %v", thumbnail, err)
 	}
-	if got := restarted.chatTurns.transcriptUploads("bob", "chief"); len(got) != 0 {
+	if got := restarted.chatTurns.transcriptMetadata("bob", "chief"); len(got) != 0 {
 		t.Fatal("another account matched the preview")
 	}
 }

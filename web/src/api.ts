@@ -44,7 +44,13 @@ export interface GitHubStatus { connected: boolean; pending: boolean; login?: st
 export interface GitHubConnectInfo { url: string; code: string }
 export interface SessionInfo { user_id: string; display_name?: string }
 export interface ReportReference { id: string; version: number }
+export interface Clarification {
+  id: string; question: string; reason?: string; options?: string[]; expires_at: string;
+  answer?: { question_id: string; answer_id: string; text: string };
+}
 export interface ChatTurn {
+  job?: string;
+  clarification?: Clarification;
   id: string; bot?: string; session_id?: string; message: string;
   state: "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
   event?: string; data?: Record<string, unknown>; created_at: string; updated_at: string;
@@ -85,7 +91,7 @@ export interface Capabilities {
 }
 export type Session = Require<Omit<REST<ConsoleSessionJson>, "messages"> & { messages: LegacyInt64 },
  "id" | "channel" | "channel_id">;
-export type TranscriptMessage = Require<Omit<REST<ConsoleMessageJson>, "seq"> & {seq:LegacyInt64; files?: MessageFile[]},
+export type TranscriptMessage = Require<Omit<REST<ConsoleMessageJson>, "seq"> & {seq:LegacyInt64; files?: MessageFile[]; clarification?: Clarification},
  "role" | "content">;
 
 // Configuration is an intentional operator-facing allowlist, not a storage schema.
@@ -191,9 +197,10 @@ export const api = {
   githubStatus: (signal?: AbortSignal) => request<GitHubStatus>("/v1/github", { signal }),
   connectGitHub: (signal?: AbortSignal) => request<GitHubConnectInfo>("/v1/github", { method: "POST", signal }),
   disconnectGitHub: (signal?: AbortSignal) => request<void>("/v1/github", { method: "DELETE", signal }),
-  createChatTurn: (id: string, bot: string, message: string, session_id?: string, upload_ids: string[] = [], report?: ReportReference, job?: string) => request<ChatTurn>("/v1/chat-turns", { method: "POST", body: JSON.stringify({ id, bot, message, session_id, upload_ids, report, job }) }),
+  createChatTurn: (id: string, bot: string, message: string, session_id?: string, upload_ids: string[] = [], report?: ReportReference, job?: string, allowQuestions = false) => request<ChatTurn>("/v1/chat-turns", { method: "POST", body: JSON.stringify({ id, bot, message, session_id, upload_ids, report, job, allow_questions: allowQuestions || undefined }) }),
   chatTurn: (id: string) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`),
   latestChatTurn: (bot: string, session_id = bot ? "" : "console") => request<{ turn: ChatTurn | null }>(`/v1/chat-turns?bot=${encodeURIComponent(bot)}&session_id=${encodeURIComponent(session_id)}`),
+  answerChatTurn: (id: string, answer: NonNullable<Clarification["answer"]>) => request<{ accepted: boolean }>(`/v1/chat-turns/${encodeURIComponent(id)}/answer`, { method: "POST", body: JSON.stringify(answer) }),
   stopChatTurn: (id: string) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`, { method: "DELETE" }),
   uploadPolicy: () => request<UploadPolicy>("/v1/uploads"),
   removeUpload: (id: string) => request<void>(`/v1/uploads/${encodeURIComponent(id)}`, { method: "DELETE" }),

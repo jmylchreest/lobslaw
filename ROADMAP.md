@@ -80,7 +80,7 @@ Status is the tree as of 2026-11-28 (see [Status drift](#status-drift) for detai
 | **R39** | [A commitment that closes](#r39--a-commitment-that-closes) | ⬜ | 🟠 P1 | M | — |
 | **R40** | [An edit is not a new message](#r40--an-edit-is-not-a-new-message) | ✅ | 🟠 P1 | M | — |
 | **R41** | [A voice note deserves a voice note](#r41--a-voice-note-deserves-a-voice-note) | ⬜ | 🟡 P2 | M | — |
-| **R42** | [Asking is cheaper than guessing](#r42--asking-is-cheaper-than-guessing) | ⬜ | 🟠 P1 | M | — |
+| **R42** | [Asking is cheaper than guessing](#r42--asking-is-cheaper-than-guessing) | 🟨 | 🟠 P1 | M | — |
 
 ### Bookkeeping (reviewed 2026-08-17)
 
@@ -5789,7 +5789,12 @@ explicitly enabled; `isSharedChat` already tells the handler which it is in.
 
 ## R42 — asking is cheaper than guessing
 
-⬜ **Not started.** 🟠 P1.
+🟨 **Partial.** 🟠 P1.
+
+The [private Hob chat pilot](docs/dev/RESUMABLE_CHAT.md#optional-clarification-in-private-bot-chat)
+lets a local bot ask once during a live turn when the user opts in.
+Expiry stops the turn. Durable checkpoints, background jobs and other
+channels remain future work. The original proposal follows.
 
 ### Problem
 
