@@ -1,0 +1,9 @@
+sites:
+  - id: hob
+    title: Hob
+    base_url: http://127.0.0.1:18743
+    theme: press
+    search: lexical
+    documentation:
+      directory: docs/user
+      versions: ["preview"]
