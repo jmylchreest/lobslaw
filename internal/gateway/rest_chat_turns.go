@@ -33,6 +33,10 @@ func (s *Server) handleChatTurns(w http.ResponseWriter, r *http.Request) {
 	}
 	owner := authn.Claims.UserID
 	id := strings.TrimPrefix(r.URL.Path, "/v1/chat-turns")
+	if target, ok := strings.CutSuffix(strings.TrimPrefix(id, "/"), "/answer"); ok && chatRequestID.MatchString(target) {
+		s.answerChatTurn(w, r, authn, target)
+		return
+	}
 	if id != "" {
 		if !strings.HasPrefix(id, "/") || !chatRequestID.MatchString(id[1:]) {
 			s.jsonErr(w, http.StatusNotFound, "turn not found")
@@ -269,7 +273,7 @@ func (s *Server) executeChatTurn(ctx context.Context, claims *types.Claims, requ
 				}
 			}
 		case request.Bot != "":
-			err = s.runBotChat(ctx, claims, request.Bot, request.Message, report, job, attachments, func() (chatEmitter, error) { return emit, nil })
+			err = s.runBotChat(ctx, claims, request.Bot, request.Message, report, job, attachments, s.chatTurns.clarifier(claims.UserID, request), func() (chatEmitter, error) { return emit, nil })
 		default:
 			var result messageResponse
 			result, err = s.runConsoleChat(ctx, claims, messageRequest{Message: request.Message, SessionID: request.SessionID, TurnID: request.ID}, attachments, func() chatResponder { return &retainedResponder{emit: emit} })
