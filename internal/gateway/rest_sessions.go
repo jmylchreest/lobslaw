@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/console"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
 // SessionBrowser is the read-only slice of the session service the
@@ -82,16 +83,20 @@ func (s *Server) handleSessionTranscript(w http.ResponseWriter, r *http.Request)
 	}
 	if bot, ok := strings.CutPrefix(id, botChannel+":"); ok && r.URL.Query().Get("chat") == "1" && authenticatedUploadClaims(authn.Claims) {
 		w.Header().Set("Cache-Control", "no-store")
-		uploads := s.chatTurns.transcriptUploads(authn.Claims.UserID, bot)
+		extras := s.chatTurns.transcriptMetadata(authn.Claims.UserID, bot)
 		type message struct {
 			console.MessageView
-			Files []chatFile `json:"files,omitempty"`
+			Clarification *turn.Clarification `json:"clarification,omitempty"`
+			Files         []chatFile          `json:"files,omitempty"`
 		}
 		view := make([]message, 0, len(rows))
 		for _, row := range rows {
 			m := message{MessageView: row}
-			if upload, ok := uploads[row.TurnID]; ok && row.Role == "user" {
-				m.Content, m.Files = upload.Text, upload.Files
+			if extra, ok := extras[row.TurnID]; ok && row.Role == "user" {
+				m.Clarification = extra.Clarification
+				if len(extra.Files) > 0 {
+					m.Content, m.Files = extra.Text, extra.Files
+				}
 			}
 			view = append(view, m)
 		}

@@ -49,13 +49,49 @@ export async function checkClarification(browser, origin, assertHobAccessibility
     assert.equal(submissions.length, 2);
     assert.deepEqual(submissions[0], submissions[1]);
     await expect(field).toHaveCount(0);
+    const composer = page.getByRole("textbox", { name: "Message", exact: true });
+    await expect(composer).toBeFocused();
     const receipt = page.getByText("Both, in GBP", { exact: true });
     await expect(receipt).toHaveCount(1);
+    await composer.fill("Hello");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await page.getByText(/Hello! You’re in the sample workshop/).waitFor();
     await page.reload();
     await expect(receipt).toHaveCount(1);
     await ask();
-    await page.getByRole("button", { name: "Stop work", exact: true }).click();
+    await page.getByRole("button", { name: "Stop work", exact: true }).press("Enter");
     await expect(field).toHaveCount(0);
+    await expect(composer).toBeFocused();
+
+    // Two jobs for the same bot. Only the originating thread can answer.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const createJob = title => page.evaluate(async title => {
+      const response = await fetch("/v1/hearth/jobs", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request: crypto.randomUUID(), title, outcome: "Check the prices", bot: "bracken", team: "hollow", context: "", formats: [] }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      return (await response.json()).id;
+    }, title);
+    const job = await createJob("Annual comparison");
+    const sibling = await createJob("Discount check");
+    const thread = id => page.goto(origin + "/threads/" + id);
+    await thread(job);
+    const box = page.getByRole("textbox", { name: "Message Bracken about this job" });
+    await box.fill("Compare competitor prices");
+    await box.press("Enter");
+    await expect(field).toBeVisible();
+    await thread(sibling);
+    await expect(page.getByRole("link", { name: /needs your input in chat/ })).toHaveAttribute("href", "/");
+    await expect(field).toHaveCount(0);
+    await thread(job);
+    await field.fill("Both for the annual review");
+    await send.press("Enter");
+    await expect(box).toBeFocused();
+    const jobReceipt = page.locator(".hb-job-thread .answer-receipt").filter({ hasText: "Both for the annual review" });
+    await expect(jobReceipt).toHaveCount(1);
+    await page.reload();
+    await expect(jobReceipt).toHaveCount(1);
   } finally {
     await page.close();
   }

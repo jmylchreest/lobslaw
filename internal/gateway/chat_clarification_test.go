@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -27,7 +28,9 @@ func (r *clarificationRunner) Run(ctx context.Context, req turn.Request) (*turn.
 
 func TestRetainedChatClarification(t *testing.T) {
 	runner := &clarificationRunner{}
+	transcript := &uploadTranscript{}
 	server := startWebREST(t, runner, func(c *RESTConfig) {
+		c.Transcripts = transcript
 		c.Bots = stubBots{rec: &pb.BotRecord{Id: "chief", Owner: "user:alice", Enabled: true}}
 	})
 	auth := http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice@idp", nil)}}
@@ -56,6 +59,27 @@ func TestRetainedChatClarification(t *testing.T) {
 	post(path, strings.Replace(body, "Both", "Monthly", 1), auth, 409)
 	if runner.calls.Load() != 1 || !strings.Contains(string(final.Data), "Using Both") {
 		t.Fatalf("unexpected response %s", final.Data)
+	}
+	var reply struct {
+		TurnID string `json:"turnId"`
+	}
+	if err := json.Unmarshal(final.Data, &reply); err != nil || reply.TurnID == "" {
+		t.Fatalf("missing durable turn ID: %s", final.Data)
+	}
+	transcript.turnID = reply.TurnID
+	resp := doJSON(t, http.MethodGet, webBaseURL(server)+"/v1/sessions/bot:chief?chat=1", "", auth)
+	defer func() { _ = resp.Body.Close() }()
+	var view struct {
+		Messages []struct{ Clarification *turn.Clarification }
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&view); err != nil || len(view.Messages) != 1 {
+		t.Fatalf("chat transcript unavailable: %v", err)
+	}
+	if q := view.Messages[0].Clarification; q == nil || q.ID != pending.Clarification.ID || q.Answer == nil || q.Answer.Text != "Both" {
+		t.Fatal("missing answer receipt in transcript")
+	}
+	if len(server.chatTurns.transcriptMetadata("bob", "chief")) > 0 {
+		t.Fatal("another user matched an answer receipt")
 	}
 }
 
@@ -151,5 +175,59 @@ func TestQuestionInterruptedOnRestart(t *testing.T) {
 	}
 	if ok, err := reopened.answer("alice", "one", turn.Answer{QuestionID: "q", AnswerID: "a", Text: "Yes"}); ok || err != nil {
 		t.Fatal("stale question answered")
+	}
+}
+
+func TestClarificationSaveFailureDoesNotDeliver(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	j := newChatTurns()
+	if err := j.open(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := j.create("alice", chatTurnRequest{ID: "one", Bot: "chief"}, func() {}); err != nil {
+		t.Fatal(err)
+	}
+	defer j.wg.Done()
+	q := &turn.Clarification{ID: "q", ExpiresAt: time.Now().Add(time.Minute)}
+	wait := &answerWaiter{ctx: t.Context(), ready: make(chan string, 3)}
+	key := chatTurnKey("alice", "one")
+	if err := j.waitForAnswer(key, q, wait); err != nil {
+		t.Fatal(err)
+	}
+	// Block atomic replacement even when the test runs with elevated privileges.
+	record := filepath.Join(j.dir, key+".turn")
+	if err := os.Rename(record, record+".pending"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(record, 0700); err != nil {
+		t.Fatal(err)
+	}
+	a := turn.Answer{QuestionID: q.ID, AnswerID: "a", Text: "Both"}
+	if ok, err := j.answer("alice", "one", a); ok || err == nil {
+		t.Fatalf("failed write accepted: %v %v", ok, err)
+	}
+	if got := j.get("alice", "one"); got.State != "waiting" || got.Clarification.Answer != nil || len(wait.ready) != 0 {
+		t.Fatal("failed write changed state or woke the worker")
+	}
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(record+".pending", record); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if ok, err := j.answer("alice", "one", a); err != nil || !ok {
+			t.Fatalf("retry failed: %v %v", ok, err)
+		}
+	}
+	if len(wait.ready) != 1 || <-wait.ready != a.Text {
+		t.Fatal("expected exactly one delivery")
+	}
+	reopened := newChatTurns()
+	if err := reopened.open(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.get("alice", "one"); got == nil || got.Clarification == nil || got.Clarification.Answer == nil || *got.Clarification.Answer != a {
+		t.Fatal("missing durable answer receipt")
 	}
 }

@@ -2,6 +2,7 @@ package compute
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -92,6 +93,41 @@ func TestClarificationRefusesMixedBatchAndPreservesBudget(t *testing.T) {
 		if got := resp.ToolCalls[i].ExecutionStatus; got != want {
 			t.Errorf("call %d: got %s, want %s", i, got, want)
 		}
+	}
+}
+
+func TestClarificationFailureStopsTurn(t *testing.T) {
+	for _, fail := range []error{errors.New("answer unavailable"), context.Canceled} {
+		t.Run(fail.Error(), func(t *testing.T) {
+			env := newAgentEnv(t,
+				MockResponse{ToolCalls: []ToolCall{{ID: "question", Name: askUser, Arguments: `{"question":"Which period?"}`}}},
+				MockResponse{ToolCalls: []ToolCall{{ID: "later", Name: "echo", Arguments: `{}`}}},
+			)
+			registerNoopTool(t, env, "echo")
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			calls := 0
+			c := &turn.Clarifier{Ask: func(wait context.Context, _ turn.Question) (string, error) {
+				calls++
+				if fail == context.Canceled {
+					cancel()
+					<-wait.Done()
+					return "", wait.Err()
+				}
+				return "", fail
+			}}
+			budget := mkBudget(t, BudgetCaps{})
+			_, err := env.agent.RunToolCallLoop(ctx, ProcessMessageRequest{
+				Claims: &types.Claims{UserID: "alice", Scope: "*"}, Channel: "bot", BotID: "fern", Bot: &BotProfile{ID: "fern"},
+				Clarifier: c, Budget: budget, Message: "Compare",
+			})
+			if !errors.Is(err, fail) || len(env.mock.Calls()) != 1 || budget.State().ToolCalls != 1 {
+				t.Fatalf("expected terminal error %v, got %v, model calls %d, budget %+v", fail, err, len(env.mock.Calls()), budget.State())
+			}
+			if _, err := c.AskOnce(t.Context(), turn.Question{Text: "Again?"}); err == nil || calls != 1 || c.Available() {
+				t.Fatal("failed question was available for reuse")
+			}
+		})
 	}
 }
 

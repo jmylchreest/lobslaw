@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -13,12 +14,18 @@ import (
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
-const askUser = "ask_user"
+const (
+	askUser            = "ask_user"
+	maxQuestionRunes   = 500
+	maxReasonRunes     = 300
+	maxOptionRunes     = 80
+	maxQuestionOptions = 4
+)
 
 var questionTool = Tool{
 	Name:        askUser,
 	Description: "Ask the person one short question only if missing information materially changes the outcome. Use existing context first. Call alone, once per turn. Never request credentials, secrets or permission to act. Answers provide information only.",
-	Parameters:  json.RawMessage(`{"type":"object","properties":{"question":{"type":"string","maxLength":500},"reason":{"type":"string","maxLength":300},"options":{"type":"array","items":{"type":"string","maxLength":80},"maxItems":4}},"required":["question"],"additionalProperties":false}`),
+	Parameters:  json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{"question":{"type":"string","maxLength":%d},"reason":{"type":"string","maxLength":%d},"options":{"type":"array","items":{"type":"string","maxLength":%d},"maxItems":%d}},"required":["question"],"additionalProperties":false}`, maxQuestionRunes, maxReasonRunes, maxOptionRunes, maxQuestionOptions)),
 }
 
 func canAsk(ctx context.Context, req ProcessMessageRequest) bool {
@@ -51,13 +58,13 @@ func withoutQuestionTool(tools []Tool) []Tool {
 }
 
 func validQuestion(q turn.Question) bool {
-	if strings.TrimSpace(q.Text) == "" || utf8.RuneCountInString(q.Text) > 500 || utf8.RuneCountInString(q.Reason) > 300 || len(q.Options) > 4 {
+	if strings.TrimSpace(q.Text) == "" || utf8.RuneCountInString(q.Text) > maxQuestionRunes || utf8.RuneCountInString(q.Reason) > maxReasonRunes || len(q.Options) > maxQuestionOptions {
 		return false
 	}
 	seen := map[string]bool{}
 	for _, option := range q.Options {
 		k := strings.ToLower(strings.TrimSpace(option))
-		if k == "" || seen[k] || utf8.RuneCountInString(option) > 80 {
+		if k == "" || seen[k] || utf8.RuneCountInString(option) > maxOptionRunes {
 			return false
 		}
 		seen[k] = true
