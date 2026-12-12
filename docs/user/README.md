@@ -39,6 +39,7 @@ Start with [installation](getting-started/index.md) or go straight to
 
 ### Features
 
+- [Schedule a morning brief](recipes/morning-brief.md)
 - [Host Binary Requirements](features/binary-install.md)
 - [ClawHub](features/clawhub.md)
 - [Commitments](features/commitments.md)
