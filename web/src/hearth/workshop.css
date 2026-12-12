@@ -79,7 +79,8 @@
   --hb-ease: cubic-bezier(.22, 1, .36, 1);
   --hb-quick: 120ms;
   --hb-slide: 220ms;
-  --hb-margin: clamp(28px, 4.5vw, 72px);
+  /* Every page's content starts this far from the frame's edge. */
+  --hb-margin: 24px;
   --hb-header-height: 52px;
   --hb-rail: 232px;
   --hb-today: 330px;
@@ -376,7 +377,8 @@
 .hb-reader-detail-link:hover { text-decoration: underline; }
 
 /* Flat roster; supporting forms and artifact views sit on the cream canvas. */
-.hb-page { padding: 37px var(--hb-margin); max-width: 1500px; margin-inline: auto; }
+.hb-page { padding: 28px var(--hb-margin); max-width: 1500px; }
+.hb .wrap { margin-inline: 0; padding-inline: var(--hb-margin); }
 .hb-page > h1,.hb-reader-heading { margin: 7px 0 9px; }
 .hb-page > p { color: var(--hb-muted); }
 .hb-page > h2 { margin: 22px 0 10px; }
@@ -447,7 +449,7 @@
 .hb-form-aside dd { margin: 5px 0 0; }
 .hb-form-aside > p + p { margin-top: 10px; }
 
-.hb-library { padding: 33px clamp(20px,2.7vw,44px); }
+.hb-library { padding-block: 33px; }
 .hb-library > p { margin: 22px 0 16px; }
 .hb-library-filters { display: flex; flex-wrap: wrap; gap: 9px; margin: 0 0 20px; }
 .hb-library-filters input { flex: 1 1 240px; width: auto !important; }
