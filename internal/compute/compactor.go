@@ -10,6 +10,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
 // Compaction defaults.
@@ -256,7 +257,7 @@ func truncateToTokens(s string, maxTokens int) string {
 	}
 	// Cut at a sentence boundary where one is close to the limit, so
 	// the summary doesn't end mid-word.
-	cut := truncateAtRune(s, maxBytes)
+	cut := textutil.PrefixBytes(s, maxBytes)
 	if i := strings.LastIndexAny(cut, ".!?\n"); i > maxBytes/2 {
 		return cut[:i+1]
 	}

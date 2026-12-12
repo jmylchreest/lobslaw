@@ -19,6 +19,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
 // Scheduling admits work; the ordinary durable task worker executes it. A slow
@@ -89,7 +90,7 @@ func (n *Node) dispatchBotSchedule(ctx context.Context, task *pb.ScheduledTaskRe
 				previous += "\nPrevious error: " + item.Error
 			}
 			if len(previous) > 2000 {
-				previous = previous[:2000] + "… (read the previous inbox item for full evidence)"
+				previous = textutil.PrefixBytes(previous, 2000) + "… (read the previous inbox item for full evidence)"
 			}
 		}
 	}

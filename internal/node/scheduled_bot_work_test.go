@@ -45,11 +45,15 @@ func putTestSchedule(t *testing.T, n *Node, task *pb.ScheduledTaskRecord) {
 
 func TestRecurringBotWorkSurvivesRestartAndDeliversOutcome(t *testing.T) {
 	var scheduleID string
+	// The first byte of the final rune lands exactly at the 2,000-byte excerpt limit.
+	const lead = "Daily outcome: checked the assigned work."
+	prefix := lead + strings.Repeat("x", 1999-len(lead))
+	outcome := prefix + "界"
 	provider := compute.NewMockProviderFunc(func(req compute.ChatRequest, index int) (compute.MockResponse, error) {
 		if index == 0 {
 			return compute.MockResponse{ToolCalls: []compute.ToolCall{{ID: "checkpoint", Name: "schedule_update", Arguments: `{"id":"` + scheduleID + `","checkpoint":"processed revision abc123"}`}}}, nil
 		}
-		return compute.MockResponse{Content: "Daily outcome: checked the assigned work."}, nil
+		return compute.MockResponse{Content: outcome}, nil
 	})
 	cfg := auditTaskConfig(t)
 	calls, forbidden := 0, 0
@@ -79,14 +83,14 @@ func TestRecurringBotWorkSurvivesRestartAndDeliversOutcome(t *testing.T) {
 	if task.Owner != "bot:worker" || task.Params["requested_by"] != "user:alice" || !strings.HasPrefix(task.Schedule, "CRON_TZ=Europe/London ") {
 		t.Fatalf("identity/timezone lost: %+v", task)
 	}
-	exerciseScheduledOccurrence(t, n, task)
+	exerciseScheduledOccurrence(t, n, task, outcome)
 	stop()
 	provider2 := compute.NewMockProviderFunc(func(req compute.ChatRequest, _ int) (compute.MockResponse, error) {
 		var text strings.Builder
 		for _, m := range req.Messages {
 			text.WriteString(m.Content)
 		}
-		if !strings.Contains(text.String(), "processed revision abc123") || !strings.Contains(text.String(), "Daily outcome: checked") {
+		if !strings.Contains(text.String(), "processed revision abc123") || !strings.Contains(text.String(), prefix+"… (read the previous inbox item") {
 			t.Error("next run lost checkpoint or previous outcome")
 		}
 		return compute.MockResponse{Content: "No new changes."}, nil
@@ -119,7 +123,7 @@ func TestRecurringBotWorkSurvivesRestartAndDeliversOutcome(t *testing.T) {
 	}
 }
 
-func exerciseScheduledOccurrence(t *testing.T, n *Node, task *pb.ScheduledTaskRecord) {
+func exerciseScheduledOccurrence(t *testing.T, n *Node, task *pb.ScheduledTaskRecord, outcome string) {
 	t.Helper()
 	id := task.Id
 	task.NextRun = timestamppb.New(time.Now().Add(-time.Second))
@@ -165,7 +169,7 @@ func exerciseScheduledOccurrence(t *testing.T, n *Node, task *pb.ScheduledTaskRe
 		t.Fatal(err)
 	}
 	item, err := n.inboxSvc.Get(t.Context(), "worker", occurrence)
-	if err != nil || item.Status != pb.InboxStatus_INBOX_STATUS_DONE || item.Result != "Daily outcome: checked the assigned work." {
+	if err != nil || item.Status != pb.InboxStatus_INBOX_STATUS_DONE || item.Result != outcome {
 		t.Fatalf("outcome not delivered: %+v %v", item, err)
 	}
 	if !strings.HasSuffix(item.Sender, ":always") {
