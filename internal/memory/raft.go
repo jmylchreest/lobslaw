@@ -60,10 +60,11 @@ type RaftConfig struct {
 // operate on the inner fields directly — use the Apply/Shutdown
 // methods.
 type RaftNode struct {
-	control        chan struct{}
-	leadership     leadershipFence
-	upgradeProbe   func(context.Context, raft.Server) (*UpgradePeer, error)
-	automaticReady func() bool
+	control         chan struct{}
+	leadership      leadershipFence
+	upgradeProbe    func(context.Context, raft.Server) (*UpgradePeer, error)
+	automaticReady  func() bool
+	memberReadiness memberReadiness
 
 	Raft      *raft.Raft
 	transport raft.Transport
@@ -426,12 +427,9 @@ func (n *RaftNode) startStateWatch() {
 	})
 }
 
-// publishLeadership emits the current leadership state to whatever
-// callback was last registered via SetLeadershipCallback. Always
-// reads State() fresh — never trusts a cached value — so it's the
-// authoritative reconcile point. Safe to call from anywhere; no-op
-// when no callback is wired.
+// publishLeadership reconciles readiness and emits the current leadership state to the registered callback.
 func (n *RaftNode) publishLeadership() {
+	n.updateReadinessBarrier()
 	n.onLeadershipMu.RLock()
 	cb := n.onLeadership
 	n.onLeadershipMu.RUnlock()
