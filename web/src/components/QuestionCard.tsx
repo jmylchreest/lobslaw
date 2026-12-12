@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { api, type Clarification } from "../api";
 import { requestID, useChatSessions } from "./ChatSessions";
 import "./QuestionCard.css";
@@ -25,10 +25,25 @@ export function QuestionCard({ bot, question }: { bot: string; question: Clarifi
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+  useLayoutEffect(() => {
+    const card = field.current?.form;
+    const room = card?.closest(".chat");
+    return () => {
+      if (!card?.contains(document.activeElement)) return;
+      // Let the next approval take focus and never follow a route change.
+      queueMicrotask(() => {
+        if (room?.isConnected && document.activeElement === document.body) {
+          room.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+        }
+      });
+    };
+  }, []);
   async function submit() {
     const text = draft.trim();
     if (!session?.turnId || !text || tooLong || !seconds || submitting.current) return;
     submitting.current = true;
+    // Disabling the submit button would otherwise drop keyboard focus.
+    field.current?.focus();
     setBusy(true);
     setError("");
     if (attempt.current?.text !== text) {

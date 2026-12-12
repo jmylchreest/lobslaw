@@ -523,7 +523,7 @@ function toEntry(m: TranscriptMessage): Entry | null {
   // `at` is filled in by the caller, which knows when the session was
   // last written; a sequence number alone cannot be compared against
   // the epoch timestamps everything else on the timeline uses.
-  return { kind: "said", id: `stored-${m.seq}`, from: m.role === "user" ? "me" : "bot", text, files: display.files, at: 0, durableTurnId: m.turn_id, debugOnly: m.role === "assistant" && !!m.tool_calls };
+  return { kind: "said", id: `stored-${m.seq}`, from: m.role === "user" ? "me" : "bot", text, files: display.files, at: 0, durableTurnId: m.turn_id, clarification: m.clarification, debugOnly: m.role === "assistant" && !!m.tool_calls };
 }
 
 /** Shown from the moment you hit Send until the reply lands.

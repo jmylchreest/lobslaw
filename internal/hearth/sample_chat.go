@@ -219,7 +219,11 @@ func (s *Service) readSampleConversation(w http.ResponseWriter, r *http.Request,
 			if v.Bot != id || v.State != "completed" {
 				continue
 			}
-			messages = append(messages, map[string]any{"seq": len(messages) + 1, "role": "user", "content": v.Message, "turn_id": v.ID}, map[string]any{"seq": len(messages) + 2, "role": "assistant", "content": v.Data["text"], "turn_id": v.ID})
+			user := map[string]any{"seq": len(messages) + 1, "role": "user", "content": v.Message, "turn_id": v.ID}
+			if v.Clarification != nil && v.Clarification.Answer != nil {
+				user["clarification"] = v.Clarification
+			}
+			messages = append(messages, user, map[string]any{"seq": len(messages) + 2, "role": "assistant", "content": v.Data["text"], "turn_id": v.ID})
 		}
 		result(w, map[string]any{"messages": messages}, nil)
 	case len(parts) == 4 && parts[1] == "bots" && parts[3] == "sessions":

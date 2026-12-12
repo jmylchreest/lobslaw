@@ -91,7 +91,7 @@ export interface Capabilities {
 }
 export type Session = Require<Omit<REST<ConsoleSessionJson>, "messages"> & { messages: LegacyInt64 },
  "id" | "channel" | "channel_id">;
-export type TranscriptMessage = Require<Omit<REST<ConsoleMessageJson>, "seq"> & {seq:LegacyInt64; files?: MessageFile[]},
+export type TranscriptMessage = Require<Omit<REST<ConsoleMessageJson>, "seq"> & {seq:LegacyInt64; files?: MessageFile[]; clarification?: Clarification},
  "role" | "content">;
 
 // Configuration is an intentional operator-facing allowlist, not a storage schema.

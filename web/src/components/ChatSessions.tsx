@@ -40,7 +40,7 @@ function mergeHistory(history: ChatMessage[], live: ChatMessage[], latest: strin
     const match = !m.debugOnly && live.find(n => !taken.has(n.id) && n.from === m.from && n.text === m.text.trim() && (m.durableTurnId && m.durableTurnId === n.durableTurnId || pair && tail.includes(m) && newest.includes(n)));
     if (!match) return m;
     taken.add(match.id);
-    return { ...match, files: match.files ?? m.files, durableTurnId: m.durableTurnId ?? match.durableTurnId };
+    return { ...match, clarification: match.clarification ?? m.clarification, files: match.files ?? m.files, durableTurnId: m.durableTurnId ?? match.durableTurnId };
   });
   return [...merged, ...live.filter(m => !taken.has(m.id))];
 }
