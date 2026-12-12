@@ -51,6 +51,7 @@ const (
 // TelegramConfig configures the Telegram channel — either as an
 // inbound webhook receiver or an outbound long-poll client.
 type TelegramConfig struct {
+	QuestionDir string
 	// Selective task notices use numeric private-chat bindings and durable
 	// message-to-agent context, never model-supplied routing arguments.
 	NotifyTasks            bool
@@ -291,6 +292,7 @@ type ChannelStateStore interface {
 // server's mux at /telegram so HTTPS + port are shared. Stateless
 // per request except for the HTTP client (connection pool).
 type TelegramHandler struct {
+	questions              *questionStore
 	notificationMu         sync.Mutex
 	notificationDispatchMu sync.Mutex
 	notificationRetry      map[string]time.Time
@@ -488,7 +490,12 @@ func NewTelegramHandler(cfg TelegramConfig, runner turn.Runner) (*TelegramHandle
 		cfg.UnknownUserScope = ""
 		logger.Info("telegram: unknown users are rejected")
 	}
+	questions, err := openQuestions(cfg.QuestionDir, "telegram", cfg.BotToken, runner)
+	if err != nil {
+		return nil, err
+	}
 	h := &TelegramHandler{
+		questions:         questions,
 		notificationRetry: make(map[string]time.Time),
 		cfg:               cfg,
 		runner:            runner,
@@ -505,7 +512,7 @@ func NewTelegramHandler(cfg TelegramConfig, runner turn.Runner) (*TelegramHandle
 		conv:              newConversationLog(cfg.Sessions, cfg.Compactor, cfg.Conversation, logger),
 	}
 	h.commands = NewCommandSet(cfg.CommandAuthorizer, logger)
-	RegisterBuiltinCommands(h.commands, h.conv)
+	RegisterBuiltinCommands(h.commands, questionResetter{h.conv, h.questions})
 	h.registerLearnedCommand()
 	h.registerTaskCommand()
 	h.registerCalendarCommand()
@@ -600,6 +607,9 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 		ChannelID: strconv.FormatInt(msg.Chat.ID, 10),
 		UserID:    claims.UserID,
 	}
+	if h.telegramAnswer(ctx, msg, supersede) {
+		return
+	}
 	notification, err := h.notificationReply(ctx, msg, canonicalUserPrincipal(claims.UserID))
 	if err != nil {
 		h.log.Warn("telegram: notification reply refused", "err", err)
@@ -661,6 +671,12 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 	}
 	defer h.turns.Release()
 
+	if privateTelegramUser(msg.Chat, msg.From) {
+		if notice := h.questions.blocked(sessionRef, turnID); notice != "" {
+			h.sendText(msg.Chat.ID, notice)
+			return
+		}
+	}
 	prior, turnID, ok := h.prepareTurnReplay(ctx, msg, sessionRef, turnID, lease.BatchTurnIDs, supersede)
 	if !ok {
 		return
@@ -699,6 +715,7 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 	userID := claims.UserID
 	channelID := strconv.FormatInt(msg.Chat.ID, 10)
 	agentReq := turn.Request{
+		CheckpointQuestions: h.canAskTelegram(msg, supersede, notification),
 		Message:             body,
 		Attachments:         im.Attachments,
 		Claims:              claims,
@@ -744,6 +761,11 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 	// interstitial per denial so the user sees exactly what was
 	// blocked and why.
 	h.notifyPolicyDenials(msg.Chat.ID, resp.ToolCalls)
+	if resp.Question != nil {
+		h.askTelegram(turnCtx, msg, agentReq, resp)
+		h.SendAttachments(ctx, msg.Chat.ID, resp.Attachments, h.cfg.ArtifactOpener)
+		return
+	}
 
 	// Persist the FULL message thread from this turn (user message,
 	// every intermediate assistant with tool_calls, every tool
@@ -754,13 +776,7 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 	// total messages (not turns) so a single multi-tool turn
 	// doesn't permanently swamp the buffer; oldest messages drop
 	// when the cap is hit.
-	if newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex); len(newTurn) > 0 {
-		if supersede {
-			h.conv.Supersede(ctx, sessionRef, turnID, newTurn)
-		} else {
-			h.conv.Append(ctx, sessionRef, turnID, newTurn)
-		}
-	}
+	h.conv.appendTurn(ctx, sessionRef, turnID, newTurnMessages(resp.Messages, resp.TurnStartIndex), supersede)
 
 	switch {
 	case resp.NeedsConfirmation && h.cfg.Prompts != nil:
@@ -973,6 +989,11 @@ func (h *TelegramHandler) answerCallback(q *tgCallbackQuery, text string) {
 // removes the "loading" spinner on the user's side; the resolution
 // outcome is surfaced via a plain sendMessage confirmation.
 func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallbackQuery) {
+	if strings.HasPrefix(q.Data, "ask:") {
+		h.postJSON("answerCallbackQuery", map[string]any{"callback_query_id": q.ID})
+		h.telegramQuestionTap(ctx, q)
+		return
+	}
 	// Always ack the callback so the client UI stops spinning.
 	defer h.postJSON("answerCallbackQuery", map[string]any{
 		"callback_query_id": q.ID,
@@ -991,6 +1012,10 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 		return
 	}
 
+	h.handlePromptTap(ctx, q)
+}
+
+func (h *TelegramHandler) handlePromptTap(ctx context.Context, q *tgCallbackQuery) {
 	parts := strings.SplitN(q.Data, ":", 3)
 	if len(parts) != 3 || parts[0] != "prompt" {
 		h.log.Debug("telegram: unhandled callback_data shape", "data", q.Data)

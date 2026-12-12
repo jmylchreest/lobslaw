@@ -29,6 +29,9 @@ be retried with the identical request ID.
 
 ## Optional clarification in private bot chat
 
+This section covers the web API. [Private Telegram and Slack questions](../docs/configuration/channels.md#private-clarification-questions)
+use separate gateway checkpoints and release the worker while waiting.
+
 Pass `allow_questions: true` on creation to let a local bot ask one question
 during this turn. The setting participates in request ID conflict checks.
 The bot's tool policy must allow `ask_user`. Explicit `/task` commands,

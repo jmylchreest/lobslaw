@@ -38,6 +38,9 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 	}
 	claims.Roles = h.rolesFor(claims.UserID)
 
+	if h.slackAnswer(ctx, teamID, ev) {
+		return
+	}
 	convID := conversationID(ev)
 	thread := replyThread(ev)
 	shared := isSharedSlackConversation(ev)
@@ -83,6 +86,12 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 	}
 	defer h.turns.Release()
 
+	if !shared {
+		if notice := h.questions.blocked(sessionRef, turnID); notice != "" {
+			h.sendText(ctx, ev.Channel, thread, notice)
+			return
+		}
+	}
 	prior := h.conv.Load(ctx, sessionRef)
 
 	// lease.Batch is this message plus anything folded into it while
@@ -114,6 +123,7 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 
 	userID := claims.UserID
 	agentReq := turn.Request{
+		CheckpointQuestions: h.questions != nil && !shared && teamID != "" && ev.User != "" && slackChannelIsDM(ev.Channel),
 		Message:             body,
 		Attachments:         im.Attachments,
 		Claims:              claims,
@@ -144,6 +154,11 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 		return
 	}
 
+	if resp.Question != nil {
+		h.askSlack(turnCtx, teamID, ev.User, responder, agentReq, resp)
+		h.SendAttachments(ctx, ev.Channel, thread, resp.Attachments, h.cfg.ArtifactOpener)
+		return
+	}
 	if newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex); len(newTurn) > 0 {
 		h.conv.Append(ctx, sessionRef, turnID, newTurn)
 	}

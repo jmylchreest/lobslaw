@@ -1707,7 +1707,9 @@ type UserChannelAddrConfig struct {
 // selects the channel implementation ("telegram", "webhook", …) and
 // determines which of the fields below are consulted.
 type GatewayChannelConfig struct {
-	Type string `koanf:"type"`
+	// AllowQuestions permits a local agent to pause private Telegram or Slack turns.
+	AllowQuestions bool   `koanf:"allow_questions,omitempty"`
+	Type           string `koanf:"type"`
 	// NotifyTasks enables selective task/routine notices for Telegram DMs.
 	// Requires ui-web.public_url and numeric enrolled Telegram addresses.
 	NotifyTasks bool `koanf:"notify_tasks,omitempty"`

@@ -133,6 +133,12 @@ func (h *SlackHandler) handleInteraction(ctx context.Context, in slackInteractio
 		return
 	}
 
+	if strings.HasPrefix(in.Actions[0].ActionID, "ask:") {
+		if len(in.Actions) == 1 && slackChannelIsDM(channel) && in.Message.TS != "" && (in.Message.ThreadTS == "" || in.Message.ThreadTS == in.Message.TS) {
+			h.handleSlackAnswer(ctx, h.teamOr(in.Team.ID), in.User.ID, channel, in.Message.TS, in.Actions[0].ActionID, "")
+		}
+		return
+	}
 	parts := strings.SplitN(in.Actions[0].ActionID, ":", 3)
 	if len(parts) != 3 || parts[0] != "prompt" {
 		h.log.Debug("slack: unhandled action_id shape", "action_id", in.Actions[0].ActionID)

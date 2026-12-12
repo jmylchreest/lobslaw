@@ -279,6 +279,16 @@ func (n *Node) wireNotifySinks(tg *gateway.TelegramHandler, sl *gateway.SlackHan
 	n.log.Debug("compute: notify registered")
 }
 
+func (n *Node) channelQuestionDir(ch config.GatewayChannelConfig) (string, error) {
+	if !ch.AllowQuestions {
+		return "", nil
+	}
+	if n.cfg.DataDir == "" {
+		return "", errors.New("allow_questions requires a data directory")
+	}
+	return filepath.Join(n.cfg.DataDir, "auth", "channel-questions"), nil
+}
+
 // buildSlackHandler resolves both Slack tokens and constructs the
 // handler. Two tokens with different jobs: the bot token signs Web API
 // calls, the app token opens Socket Mode. Either missing is fatal at
@@ -309,7 +319,12 @@ func (n *Node) buildSlackHandler(ch config.GatewayChannelConfig, runner turn.Run
 		gate = n.leaderGate
 	}
 
+	questionDir, err := n.channelQuestionDir(ch)
+	if err != nil {
+		return nil, err
+	}
 	return gateway.NewSlackHandler(gateway.SlackConfig{
+		QuestionDir:       questionDir,
 		BotToken:          botToken,
 		AppToken:          appToken,
 		AllowedChannels:   ch.AllowedChannels,
@@ -413,7 +428,12 @@ func (n *Node) buildTelegramHandler(ch config.GatewayChannelConfig, runner turn.
 			}
 		}
 	}
+	questionDir, err := n.channelQuestionDir(ch)
+	if err != nil {
+		return nil, err
+	}
 	return gateway.NewTelegramHandler(gateway.TelegramConfig{
+		QuestionDir: questionDir,
 		NotifyTasks: ch.NotifyTasks, ConsoleURL: n.cfg.UIWeb.PublicURL, NotificationRecipients: recipients,
 		IncomingDir:      n.incomingDir(),
 		Notices:          n.notices,

@@ -288,11 +288,15 @@ func (h *TelegramHandler) sendNoticeMessage(ctx context.Context, chat, replyTo i
 	if replyTo != 0 {
 		body["reply_parameters"] = map[string]any{"message_id": replyTo, "allow_sending_without_reply": true}
 	}
+	return h.telegramMessageID(ctx, "sendMessage", body)
+}
+
+func (h *TelegramHandler) telegramMessageID(ctx context.Context, method string, body map[string]any) (int64, error) {
 	data, err := json.Marshal(body)
 	if err != nil {
 		return 0, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.base+"/bot"+h.cfg.BotToken+"/sendMessage", bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.base+"/bot"+h.cfg.BotToken+"/"+method, bytes.NewReader(data))
 	if err != nil {
 		return 0, errors.New("invalid Telegram API request")
 	}

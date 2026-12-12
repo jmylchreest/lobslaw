@@ -10,6 +10,35 @@ A **channel** is a way for users to talk to lobslaw. Telegram is the most-tested
 Every channel authorises inbound messages from its **own** `user_scopes` map. `[[user]]` binds identity, timezone and roles — it grants **no** access. A channel with an empty `user_scopes` and an empty `gateway.unknown_user_scope` silently drops every message, with no reply and only a log line. That looks identical to a broken connection.
 :::
 
+## Private clarification questions
+
+Set `allow_questions = true` in an existing Telegram or Slack
+`[[gateway.channels]]` entry to let a local agent ask one question during a
+private conversation. The default is off. Place the setting before any
+`[gateway.channels.user_scopes]` table. The gateway needs a writable
+`data_dir`, local compute and a tool policy that permits `ask_user`.
+Slack also needs DM events and Interactivity (see [Slack app setup](#slack-app-setup)).
+
+Choose a button or send up to 2,000 characters of text. In Telegram use
+**Reply** on the question. In Slack reply in the question's thread. Use
+**Stop** to end the turn, or let it expire after five minutes. A reset
+with `/new` (Slack `/lobslaw new`) also closes pending questions in that conversation. Leave
+secrets out of answers. They become part of the conversation history.
+An answer cannot authorise an action or raise a budget.
+
+While waiting, the gateway releases the turn slot and conversation lease.
+It keeps encrypted checkpoints under `<data_dir>/auth/channel-questions/`.
+Recovery requires the same disk and bot token. Token rotation or failover
+to a different node leaves pending questions behind. The gateway rechecks
+the sender, permissions and bot routing before accepting an answer.
+It consumes the checkpoint before continuing, so a crash during resumed
+work can interrupt that work without replaying it.
+
+Each bot installation can wait on up to 16 questions, one per conversation.
+Checkpoints are limited to 512 KiB. The journal holds up to 1,024 records,
+including closed receipts kept to recognise retries. Opening the journal
+or saving a question prunes receipts 24 hours past the question deadline.
+
 ## Telegram
 
 ```toml

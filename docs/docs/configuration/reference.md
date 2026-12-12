@@ -680,6 +680,8 @@ telegram_edit_window = "15m"
 [[gateway.channels]]
 type      = "telegram"
 bot_token_ref = "env:TELEGRAM_BOT_TOKEN"
+# Allow a local agent to ask one question in a private chat (Telegram or Slack).
+allow_questions = false
 
 [gateway.channels.user_scopes]
 "123456789" = "owner"        # chat_id → scope override

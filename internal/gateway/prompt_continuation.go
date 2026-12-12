@@ -10,6 +10,8 @@ import (
 type Continuation = turn.Continuation
 
 func continuationRequest(req turn.Request, resp *turn.Response) turn.Request {
+	// A retained approval must behave like a decoded approval after restart.
+	req.CheckpointQuestions = false
 	if resp != nil {
 		req.Spent = resp.BudgetState
 		req.WorkRestrictions = turn.CombineRestrictions(req.WorkRestrictions, resp.WorkRestrictions)

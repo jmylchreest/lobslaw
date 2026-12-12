@@ -52,6 +52,7 @@ const (
 // identity resolution are configured once in wire_gateway.go rather
 // than diverging per channel.
 type SlackConfig struct {
+	QuestionDir string
 	// BotToken ("xoxb-…") authenticates every Web API call. AppToken
 	// ("xapp-…") opens the Socket Mode connection and does nothing
 	// else. Both are required; they are not interchangeable.
@@ -165,10 +166,11 @@ type SlackConfig struct {
 // why this channel needs no public ingress and no request signature
 // verification.
 type SlackHandler struct {
-	cfg    SlackConfig
-	runner turn.Runner
-	log    *slog.Logger
-	api    *slackAPI
+	questions *questionStore
+	cfg       SlackConfig
+	runner    turn.Runner
+	log       *slog.Logger
+	api       *slackAPI
 
 	// identityMu guards botUserID and teamID. They are rewritten every
 	// time socketLoop re-authenticates, which singleton.Run does on
@@ -275,11 +277,16 @@ func NewSlackHandler(cfg SlackConfig, runner turn.Runner) (*SlackHandler, error)
 		// a broken connection.
 		logger.Warn("slack: allowed_channels is empty; every conversation will be refused. Set allowed_channels = [\"*\"] to open it.")
 	}
+	questions, err := openQuestions(cfg.QuestionDir, "slack", cfg.BotToken, runner)
+	if err != nil {
+		return nil, err
+	}
 	h := &SlackHandler{
-		cfg:    cfg,
-		runner: runner,
-		log:    logger,
-		api:    newSlackAPI(cfg.BotToken, cfg.APIBase, client),
+		questions: questions,
+		cfg:       cfg,
+		runner:    runner,
+		log:       logger,
+		api:       newSlackAPI(cfg.BotToken, cfg.APIBase, client),
 		gate: NewTurnGate(cfg.QueueMode, cfg.QueueDebounce, logger).
 			WithLeaser(cfg.Leaser, 0).
 			WithJudge(cfg.RelatednessJudge).
@@ -290,7 +297,7 @@ func NewSlackHandler(cfg SlackConfig, runner turn.Runner) (*SlackHandler, error)
 		conv:         newConversationLog(cfg.Sessions, cfg.Compactor, cfg.Conversation, logger),
 	}
 	h.commands = NewCommandSet(cfg.CommandAuthorizer, logger)
-	RegisterBuiltinCommands(h.commands, h.conv)
+	RegisterBuiltinCommands(h.commands, questionResetter{h.conv, h.questions})
 	// Nil leaves /grants unregistered — see RegisterGrantCommands.
 	RegisterGrantCommands(h.commands, cfg.SessionGrants)
 	return h, nil

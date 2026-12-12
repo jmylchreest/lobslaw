@@ -236,6 +236,21 @@ The console never automatically retries a decision or approves newer content
 using an older inspection. **Task approvals** remain separate: allowing a task
 to continue does not approve a learned skill for activation.
 
+## Answering questions in Telegram and Slack
+
+When the operator enables `allow_questions` for a channel, the assistant
+can pause a private request to ask for a missing detail. For example,
+if you ask it to compare prices, it might ask whether to compare monthly
+or annual costs. Choose an option or give your own answer.
+
+- In Telegram, use **Reply** on the question itself.
+- In a Slack DM, reply in the thread under the question.
+
+You have up to five minutes. Use **Stop** to cancel. Earlier actions
+stay in effect. The assistant checks your access again and continues
+the original request. Any approval it needs comes separately. Keep
+answers to 2,000 characters or fewer and leave out passwords and other secrets.
+
 ## Telegram
 
 lobslaw supports two transports for Telegram: **poll** (outbound-only long-polling, right for personal deployments) and **webhook** (inbound HTTPS, right for cloud deployments with a stable public URL).
