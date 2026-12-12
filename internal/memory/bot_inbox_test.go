@@ -523,3 +523,30 @@ func TestInboxIsExportable(t *testing.T) {
 func timestamppbPast() *timestamppb.Timestamp {
 	return timestamppb.New(time.Now().Add(-time.Hour))
 }
+
+func TestInboxCancelBeforePost(t *testing.T) {
+	svc := newTestInbox(t, 0)
+	ctx := t.Context()
+	at := time.Now()
+	item := &lobslawv1.BotInboxItem{Recipient: "pip", Sender: "operator", RequestedBy: "user:alice", Body: "work"}
+	cancel := func(id string) error {
+		return svc.CancelBeforePost(ctx, item.Recipient, id, item.Sender, item.RequestedBy, at)
+	}
+	if err := cancel("first"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.PostOnce(ctx, item, "first", at)
+	if err != nil || got.Status != lobslawv1.InboxStatus_INBOX_STATUS_CANCELLED {
+		t.Fatalf("late post: %v %v", got, err)
+	}
+	if _, err := svc.PostOnce(ctx, item, "second", at); err != nil {
+		t.Fatal(err)
+	}
+	if err := cancel("second"); !errors.Is(err, ErrClaimConflict) {
+		t.Fatalf("stale cancellation: %v", err)
+	}
+	got, err = svc.Get(ctx, item.Recipient, "second")
+	if err != nil || got.Status != lobslawv1.InboxStatus_INBOX_STATUS_PENDING {
+		t.Fatalf("overwrote live item: %v %v", got, err)
+	}
+}

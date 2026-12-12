@@ -624,7 +624,8 @@ func (s *Service) jobAction(r *http.Request, owner, id, action string) error {
 		})
 	}
 	if action == "cancel" && !terminal(j.State) {
-		if j.State != "queued" && s.opts.Cancel != nil {
+		// A queued job may already have reached the worker before an acknowledgement was lost.
+		if s.opts.Cancel != nil {
 			if err := s.opts.Cancel(r.Context(), owner, *j); err != nil {
 				return err
 			}
@@ -637,7 +638,7 @@ func (s *Service) jobAction(r *http.Request, owner, id, action string) error {
 		}
 		switch action {
 		case "cancel":
-			if a.State != "queued" && s.opts.Cancel != nil {
+			if s.opts.Cancel != nil {
 				a.State = "working"
 			} else {
 				a.State = "cancelled"
