@@ -10,6 +10,10 @@ go run ./cmd/hob-preview -data /path/to/private/sample-data
 
 Open `http://127.0.0.1:4185`. The test workshop runs the same workspace API, encrypted store, scheduler, report downloads, monitor rules and restricted shares as the console. Its chat uses a scripted example; clock questions read the server clock in the workshop’s configured time zone. Other requests need a configured model. The source buttons change a sample status; preview mode cannot connect to an external host or send notifications. Use a trusted interface for the preview listener.
 
+To try a clarification, turn on **Allow clarification questions** in **Settings** and send Bracken “Compare competitor prices”. Pick **Monthly**, **Annual** or **Both**, or write your own answer. You can edit a choice before selecting **Send answer**. The preview uses sample prices.
+
+The setting starts off and applies to private chats on this browser. A hob can pause once per message for up to five minutes. Find the question in **Inbox → Needs you** or reopen the chat on the same gateway. Moving between views keeps your draft. Reloading restores the question and clears unsent text. Stop, timeout or a gateway restart ends unfinished work. Your answer does not approve actions. See [resumable chat](../docs/dev/RESUMABLE_CHAT.md#optional-clarification-in-private-bot-chat) for limits.
+
 The header holds the tabs **Chat**, **Board**, **Inbox**, **Schedules**, **Files** and **Team**, the **Jump to job, hob or file** field, and your account menu, which holds Settings and Help. The Inbox tab counts requests that need you and unread deliveries. In Chat, the left column lists your hobs, each with a status ring, its current step and a count of requests waiting on you, then **Job threads**, one per job, and **All jobs**.
 
 1. Open **Chat** with Bracken. Choose **Try an example** and send it. A job card shows Fern’s and Pip’s steps as they run, the step the working hob last reported, how far along it is and when it last changed. The same line shows under Bracken in the channel list and in **Underway**. Expand **Job details** to read each step’s result, then read Bracken’s summary and the attached brief.

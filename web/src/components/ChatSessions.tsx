@@ -1,10 +1,17 @@
 import { createContext, useCallback, use, useEffect, useRef, useState, type ReactNode } from "react";
-import { ApiError, api, botReply, type ChatTurn, type ReportReference, type TaskMessage, type ToolReceipt } from "../api";
+import { ApiError, api, botReply, type ChatTurn, type Clarification, type ReportReference, type TaskMessage, type ToolReceipt } from "../api";
 import { useFeedback } from "./Motion";
 import type { MessageFile } from "../uploads";
 import { useUploadAcceptance } from "./Uploads";
 
+export const questionPreference = "hob-chat-questions";
+export function questionsEnabled() {
+  try { return localStorage.getItem(questionPreference) === "true"; }
+  catch { return false; }
+}
+
 export interface ChatMessage {
+  clarification?: Clarification;
   kind: "said"; id: string; from: "me" | "bot"; text: string; at: number;
   durableTurnId?: string; debugOnly?: boolean;
   notice?: boolean; animate?: boolean; pending?: boolean; recovered?: boolean;
@@ -16,9 +23,10 @@ export interface ChatMessage {
 }
 interface ChatSession {
   messages: ChatMessage[]; historyLoaded: boolean; busy: boolean; working: boolean; draft: string;
+  answerDraft?: string;
   partial: string; liveReply: { id: string; at: number } | null; turnId: string | null;
   notice: string; error: Error | null; reconnecting: boolean;
-  ask: { id: string; reason: string; action?: string; resource?: string } | null;
+  ask: { question?: Clarification; id: string; reason: string; action?: string; resource?: string } | null;
 }
 const empty: ChatSession = { messages: [], historyLoaded: false, busy: false, working: false, draft: "", partial: "", liveReply: null, turnId: null, notice: "", error: null, ask: null, reconnecting: false };
 
@@ -42,12 +50,13 @@ const ChatContext = createContext<{
   stop: (botId: string) => void;
   recover: (botId: string, name: string) => Promise<void>;
   history: (botId: string, messages: ChatMessage[]) => void;
+  answerDraft: (botId: string, text: string) => void;
   answered: (botId: string) => void;
   draft: (botId: string, value: string) => void;
   viewing: (botId: string) => () => void;
 } | null>(null);
 
-function requestID() {
+export function requestID() {
   const bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
   return `chat-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
@@ -97,16 +106,24 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       const recordedPair = recovered && s.historyLoaded && turn.state === "completed" && tail[0]?.from === "me" && tail[0]?.text === turn.message.trim() && tail[1]?.from === "bot" && tail[1]?.text === recordedReply.trim() && (!durableTurnId || !tail[0].durableTurnId || durableTurnId === tail[0].durableTurnId);
       const inTranscript = (from: ChatMessage["from"], text: string) => !!durableTurnId && messages.some(m=>m.id.startsWith("stored-") && !m.debugOnly && m.durableTurnId===durableTurnId && m.from===from && m.text===text.trim());
       if (!messages.some((message) => message.id === `message-${turn.id}`) && !recordedPair && !inTranscript("me",turn.message)) {
-        messages = [...messages, { kind: "said", id: `message-${turn.id}`, from: "me", text: turn.message, at, recovered, animate: !recovered, files: turn.files, durableTurnId }];
+        messages = [...messages, { kind: "said", id: `message-${turn.id}`, from: "me", text: turn.message, at, recovered, animate: !recovered, files: turn.files, job: turn.job, durableTurnId }];
       }
       if (durableTurnId) messages = messages.map(m => {
         if (m.id === `message-${turn.id}`) return { ...m, durableTurnId };
         if (m.from === "me" && m.durableTurnId === durableTurnId && turn.files?.some(f => f.preview_jpeg) && !m.files?.some(f => f.file || f.preview_jpeg)) return { ...m, files: turn.files };
         return m;
       });
+      const question = turn.clarification;
+      if (question?.answer) messages = messages.map(m =>
+        m.from === "me" && (m.id === `message-${turn.id}` || (recordedPair && m === tail[0]) || (durableTurnId && m.durableTurnId === durableTurnId))
+          ? { ...m, clarification: question } : m);
       const active = turn.state === "running" || turn.state === "waiting";
-      const common = { ...s, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: null,
+      const common = { ...s, answerDraft: undefined, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: null,
         liveReply: active ? { id: replyId, at: at + 1 } : null };
+      if (turn.event === "needs_answer" && active && question) return {
+        ...common, notice: "Your input is needed to continue.", answerDraft: s.ask?.id === question.id ? s.answerDraft : "",
+        ask: { id: question.id, reason: question.question, question },
+      };
       if (turn.event === "needs_confirmation" && active) return { ...common, notice: "Your approval is needed to continue.", ask: {
         id: String(data.promptId ?? data.prompt_id ?? ""), reason: String(data.reason ?? ""), action: String(data.action ?? ""), resource: String(data.resource ?? ""),
       } };
@@ -151,7 +168,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       catch (error) {
         if (!mounted.current) break;
         if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
-          update(botId, (s) => ({ ...s, busy: false, liveReply: null, error, reconnecting: false }));
+          update(botId, (s) => ({ ...s, busy: false, ask: null, answerDraft: undefined, liveReply: null, error, reconnecting: false }));
           break;
         }
         update(botId, (s) => ({ ...s, reconnecting: true, notice: "Reconnecting… your reply continues on the server." }));
@@ -181,7 +198,8 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     try {
       // Retrying the same id recovers a lost creation response, never a second turn.
       let turn: ChatTurn;
-      try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs, report, job); }
+      const questions = !!botId && questionsEnabled();
+      try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs, report, job, questions); }
       catch (error) {
         if (error instanceof ApiError && error.status === 409) {
           const latest = await api.latestChatTurn(botId);
@@ -190,7 +208,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (error instanceof ApiError) throw error;
-        try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs, report, job); }
+        try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs, report, job, questions); }
         catch { turn = await api.chatTurn(id); }
       }
       if (!mounted.current) return;
@@ -213,10 +231,11 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     if (s.historyLoaded) return s;
     return { ...s, historyLoaded: true, messages: mergeHistory(messages, s.messages, s.turnId) };
   }), [update]);
+  const answerDraft = useCallback((botId: string, text: string) => update(botId, s => ({ ...s, answerDraft: text })), [update]);
   const answered = useCallback((botId: string) => update(botId, (s) => ({ ...s, ask: null })), [update]);
   const draft = useCallback((botId: string, value: string) => update(botId, (s) => ({ ...s, draft: value })), [update]);
   return (
-    <ChatContext value={{ sessions, send, stop, recover, history, answered, draft, viewing }}>
+    <ChatContext value={{ sessions, send, stop, recover, history, answered, answerDraft, draft, viewing }}>
       {children}
     </ChatContext>
   );

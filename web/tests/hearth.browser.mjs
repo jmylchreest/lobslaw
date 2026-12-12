@@ -1,3 +1,4 @@
+import { checkClarification } from "./clarification.browser.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -2992,6 +2993,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(cspViolations, []);
 
+  await checkClarification(browser, origin, assertHobAccessibility);
   console.log("Hob workspace: starter catalog, schedule receipts, daily brief, live job cards, teach once, chat, catch-up, approvals, files, sharing and recurring work passed.");
 } finally {
   await browser?.close();

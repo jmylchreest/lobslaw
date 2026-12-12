@@ -55,6 +55,9 @@ func (s *Service) Tick(ctx context.Context) {
 	for owner, w := range snap {
 		if s.opts.Sample {
 			for _, chat := range w.Chat {
+				if chat.State == "waiting" && chat.Clarification != nil && !now.Before(chat.Clarification.ExpiresAt) {
+					s.expireSampleQuestion(owner, chat.ID, now)
+				}
 				if chat.State == "running" {
 					s.advanceSampleChat(ctx, owner, *chat, now)
 				}

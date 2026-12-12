@@ -1,3 +1,4 @@
+import { QuestionCard, AnswerReceipt } from "../components/QuestionCard";
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -392,7 +393,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                 return divider ? [divider, entry] : [entry];
               })}
               {presentation?.pending}
-              {ask && <Approval ask={ask} onAnswered={() => answered(botId)} />}
+              {ask?.question ? <QuestionCard key={ask.id} bot={botId} question={ask.question} /> : ask && <Approval ask={ask} onAnswered={() => answered(botId)} />}
               {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} /><button className="btn ghost sm" onClick={() => {
                 const last = [...said].reverse().find((message) => message.from === "me");
                 if (last) setDraft(last.text);
@@ -579,9 +580,9 @@ function Said({ e, bot, portrait, debug = true, you }: { e: Extract<Entry, { kin
   if (e.from === "me") {
     if (you !== undefined) return <div className={`msg me${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}>
       <span className="hb-you" aria-hidden="true">{you.slice(0, 1)}</span>
-      <div className="grow"><div className="from">{you}{time}</div><div className="txt"><MessageFiles files={e.files} />{e.text}</div></div>
+      <div className="grow"><div className="from">{you}{time}</div><div className="txt"><MessageFiles files={e.files} />{e.text}<AnswerReceipt question={e.clarification} /></div></div>
     </div>;
-    return <div className={`msg me${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}><div className="bubble"><MessageFiles files={e.files} />{e.text}</div></div>;
+    return <div className={`msg me${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}><div className="bubble"><MessageFiles files={e.files} />{e.text}<AnswerReceipt question={e.clarification} /></div></div>;
   }
   return (
     <div className={`msg${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}>

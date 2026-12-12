@@ -1,3 +1,4 @@
+import { AnswerReceipt, QuestionCard } from "../components/QuestionCard";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Markdown } from "../components/Markdown";
@@ -79,7 +80,7 @@ export function ThreadRoom({ thread, head }: { thread: JobThread; head?: ReactNo
   useLayoutEffect(() => {
     const el = pane.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [last, entries.length, answering]);
+  }, [last, entries.length, answering, session.ask?.id]);
   const reply = (ids: string[], files: MessageFile[]) => {
     setSending(true);
     void sendReply(send, thread, draft.trim(), name, ids, files).finally(() => setSending(false));
@@ -106,7 +107,7 @@ export function ThreadRoom({ thread, head }: { thread: JobThread; head?: ReactNo
         <div className="thread-in">
           <div className="col gap-lg">
             {entries.map(entry => <Entry key={entry.key} entry={entry} thread={thread} name={name} label={called} you={you} />)}
-            {session.ask ? <div className="msg" role="status"><Portrait bot={thread.bot} size={32} /><div className="grow"><div className="from">{name}</div><p className="txt hb-thread-quiet"><Link to={chat}>{name} needs you to confirm in its chat</Link></p></div></div>
+            {answering && session.ask?.question ? <QuestionCard key={session.ask.id} question={session.ask.question} bot={thread.bot} /> : session.ask ? <div className="msg" role="status"><Portrait bot={thread.bot} size={32} /><div className="grow"><div className="from">{name}</div><p className="txt hb-thread-quiet"><Link to={chat}>{name} {session.ask.question ? "needs your input in chat" : "needs you to confirm in its chat"}</Link></p></div></div>
               : answering && <div className="msg" aria-busy="true"><Portrait bot={thread.bot} size={32} state="working" /><div className="grow"><div className="from">{name}</div><p className="txt hb-thread-quiet">Replying…</p></div></div>}
           </div>
         </div>
@@ -163,7 +164,7 @@ function Entry({ entry, thread, name, label, you }: { entry: ThreadEntry; thread
       if (entry.from === "me") return <div className="msg me" data-message-id={entry.message?.id}>
         <span className="hb-you" aria-hidden="true">{you.slice(0, 1)}</span>
         <div className="grow"><div className="from">{you}<When at={entry.at} /></div>
-          {entry.message ? <p className="txt hb-thread-text">{entry.message.text}</p> : <p className="txt hb-thread-quiet">This message is in <Link to={`/bots/${encodeURIComponent(thread.bot)}`}>your chat with {name}</Link>.</p>}</div>
+          {entry.message ? <p className="txt hb-thread-text">{entry.message.text}<AnswerReceipt question={entry.message.clarification} /></p> : <p className="txt hb-thread-quiet">This message is in <Link to={`/bots/${encodeURIComponent(thread.bot)}`}>your chat with {name}</Link>.</p>}</div>
       </div>;
       return <div className="msg" data-message-id={entry.message?.id}>
         <Portrait bot={thread.bot} size={32} />
