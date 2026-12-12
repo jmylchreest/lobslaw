@@ -43,6 +43,7 @@ func requestFromTurn(req turn.Request) (ProcessMessageRequest, error) {
 	}
 	budget.Restore(req.Spent)
 	return ProcessMessageRequest{
+		Clarifier:           req.Clarifier,
 		Message:             req.Message,
 		Claims:              req.Claims,
 		Principal:           req.Principal,
