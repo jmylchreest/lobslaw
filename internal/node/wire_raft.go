@@ -143,12 +143,14 @@ func (n *Node) establishRaftMembership(ctx context.Context) error {
 			n.log.Info("raft: resuming with existing state",
 				"node_id", n.cfg.NodeID,
 				"servers", formatServers(n.raft.ConfigurationServers()))
-			if old, stale := n.raft.StaleSelfAddress(); stale {
-				n.log.Info("raft: reconciling changed advertise address", "old_address", old, "new_address", n.advertise)
-				join := func(ctx context.Context, leader raft.ServerAddress) error {
+			if old, committed := n.raft.CommittedSelfAddress(); !committed || old != raft.ServerAddress(n.advertise) {
+				if old != raft.ServerAddress(n.advertise) {
+					n.log.Info("raft: reconciling changed advertise address", "old_address", old, "new_address", n.advertise)
+				}
+				join := func(ctx context.Context, seeds []string) error {
 					// Report each failed attempt once in the reconciliation loop.
 					ctx = logging.Into(ctx, slog.New(slog.DiscardHandler))
-					return n.discCli.JoinCluster(ctx, []string{string(leader)}, discovery.DefaultDialTimeout)
+					return n.discCli.JoinCluster(ctx, seeds, discovery.DefaultDialTimeout)
 				}
 				go func() {
 					_ = reconcileRaftAddress(ctx, n.raft, raft.ServerID(n.cfg.NodeID), raft.ServerAddress(n.advertise), join, raftAddressRetryInterval, n.log)
@@ -210,35 +212,38 @@ func (n *Node) establishRaftMembership(ctx context.Context) error {
 type raftAddressMembership interface {
 	IsLeader() bool
 	LeaderAddress() raft.ServerAddress
-	StaleSelfAddress() (raft.ServerAddress, bool)
+	ConfigurationServers() []raft.Server
+	CommittedSelfAddress() (raft.ServerAddress, bool)
 	AddVoterContext(context.Context, raft.ServerID, raft.ServerAddress) error
 }
 
-func reconcileRaftAddress(ctx context.Context, member raftAddressMembership, id raft.ServerID, addr raft.ServerAddress, join func(context.Context, raft.ServerAddress) error, retry time.Duration, log *slog.Logger) error {
-	old, stale := member.StaleSelfAddress()
-	if !stale {
-		return nil
-	}
+func reconcileRaftAddress(ctx context.Context, member raftAddressMembership, id raft.ServerID, addr raft.ServerAddress, join func(context.Context, []string) error, retry time.Duration, log *slog.Logger) error {
+	old, _ := member.CommittedSelfAddress()
 	ticker := time.NewTicker(retry)
 	defer ticker.Stop()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if recorded, _ := member.StaleSelfAddress(); recorded == addr {
-			log.Info("raft: advertise address reconciled", "old_address", old, "new_address", addr)
+		recorded, committed := member.CommittedSelfAddress()
+		if committed && recorded == addr {
+			if old != addr {
+				log.Info("raft: advertise address reconciled", "old_address", old, "new_address", addr)
+			}
 			return nil
 		}
-		attemptCtx, cancel := context.WithTimeout(ctx, discovery.DefaultDialTimeout)
-		var err error
-		if member.IsLeader() {
-			err = member.AddVoterContext(attemptCtx, id, addr)
-		} else if leader := member.LeaderAddress(); leader != "" {
-			err = join(attemptCtx, leader)
-		}
-		cancel()
-		if err != nil {
-			log.Warn("raft: advertise address reconciliation failed", "err", err)
+		if recorded != addr {
+			attemptCtx, cancel := context.WithTimeout(ctx, discovery.DefaultDialTimeout)
+			var err error
+			if member.IsLeader() {
+				err = member.AddVoterContext(attemptCtx, id, addr)
+			} else if seeds := reconcileSeeds(member, id); len(seeds) > 0 {
+				err = join(attemptCtx, seeds)
+			}
+			cancel()
+			if err != nil {
+				log.Warn("raft: advertise address reconciliation failed", "err", err)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -299,4 +304,18 @@ func formatServers(servers []raft.Server) []string {
 		out = append(out, fmt.Sprintf("%s@%s(%s)", s.ID, s.Address, s.Suffrage))
 	}
 	return out
+}
+
+// reconcileSeeds names the leader, or the other members when no leader is known, since a moved follower may not hear from it.
+func reconcileSeeds(member raftAddressMembership, id raft.ServerID) []string {
+	if leader := member.LeaderAddress(); leader != "" {
+		return []string{string(leader)}
+	}
+	var seeds []string
+	for _, server := range member.ConfigurationServers() {
+		if server.ID != id {
+			seeds = append(seeds, string(server.Address))
+		}
+	}
+	return seeds
 }

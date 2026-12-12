@@ -224,10 +224,7 @@ func NewRaft(cfg RaftConfig, fsm *FSM) (*RaftNode, error) {
 // "existing node — resume and verify membership".
 func (n *RaftNode) HadStateOnBoot() bool { return n.hadState }
 
-// IsInConfiguration reports whether this node's LocalID appears in
-// the cluster's currently committed configuration. False on a virgin
-// node (empty config); also false if a stale data dir was carried
-// over from a previous identity (the "lptjmfw" orphan case).
+// IsInConfiguration reports whether this node's LocalID appears in the latest configuration.
 func (n *RaftNode) IsInConfiguration() bool {
 	cfgFuture := n.Raft.GetConfiguration()
 	if err := cfgFuture.Error(); err != nil {
@@ -241,19 +238,33 @@ func (n *RaftNode) IsInConfiguration() bool {
 	return false
 }
 
-// StaleSelfAddress reports this node's recorded address and whether it differs from LocalAddr.
-func (n *RaftNode) StaleSelfAddress() (raft.ServerAddress, bool) {
+// CommittedSelfAddress reports the latest address and whether its configuration is committed.
+func (n *RaftNode) CommittedSelfAddress() (raft.ServerAddress, bool) {
+	commit := n.Raft.CommitIndex()
+	var addr raft.ServerAddress
 	for _, s := range n.ConfigurationServers() {
 		if s.ID == n.nodeID {
-			return s.Address, s.Address != n.localAddr
+			addr = s.Address
+			break
 		}
 	}
-	return "", false
+	if addr == "" || commit == 0 {
+		return addr, false
+	}
+	last, err := n.logStore.LastIndex()
+	if err != nil {
+		return addr, false
+	}
+	for index := commit + 1; index <= last; index++ {
+		var entry raft.Log
+		if err := n.logStore.GetLog(index, &entry); err != nil || entry.Type == raft.LogConfiguration {
+			return addr, false
+		}
+	}
+	return addr, true
 }
 
-// ConfigurationServers returns the raft servers currently in the
-// committed configuration. Useful for diagnostics + the orphan
-// fail-fast message ("you're not in the config; the config has X").
+// ConfigurationServers returns the latest Raft configuration, which may be uncommitted.
 func (n *RaftNode) ConfigurationServers() []raft.Server {
 	cfgFuture := n.Raft.GetConfiguration()
 	if err := cfgFuture.Error(); err != nil {
