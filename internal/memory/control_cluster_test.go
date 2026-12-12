@@ -74,7 +74,7 @@ func transferControlLeader(t *testing.T, from, to *RaftNode) {
 }
 
 func TestControlRejectsLeadershipTurnoverDuringProbe(t *testing.T) {
-	for _, operation := range []string{"membership", "transfer"} {
+	for _, operation := range []string{"membership", "transfer", "remove"} {
 		t.Run(operation, func(t *testing.T) {
 			nodes := controlCluster(t)
 			entered, release := make(chan struct{}), make(chan struct{})
@@ -100,7 +100,11 @@ func TestControlRejectsLeadershipTurnoverDuringProbe(t *testing.T) {
 					done <- nodes[0].AddVoter("d", "d")
 					return
 				}
-				_, err := nodes[0].ChangeUpgrade(context.Background(), &pb.ChangeUpgradeRequest{Action: "transfer", TargetNodeId: "b"})
+				action, target := "transfer", "b"
+				if operation == "remove" {
+					action, target = "remove", "c"
+				}
+				_, err := nodes[0].ChangeUpgrade(context.Background(), &pb.ChangeUpgradeRequest{Action: action, TargetNodeId: target})
 				done <- err
 			}()
 			<-entered

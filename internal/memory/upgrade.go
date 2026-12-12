@@ -156,6 +156,9 @@ func (n *RaftNode) changeUpgrade(ctx context.Context, req *pb.ChangeUpgradeReque
 	if req.Action == "transfer" {
 		return n.transferUpgradeLeader(ctx, before, req.TargetNodeId)
 	}
+	if req.Action == "remove" {
+		return n.removeUpgradeMember(ctx, before, req.TargetNodeId)
+	}
 	if automaticFence != "" {
 		if before.automaticFence() != automaticFence {
 			return nil, errControlChanged
@@ -319,4 +322,71 @@ func (n *RaftNode) transferUpgradeLeader(ctx context.Context, before controlView
 		return n.UpgradeStatus()
 	}
 	return nil, errors.New("target is not a configured voter")
+}
+
+func (n *RaftNode) removeUpgradeMember(ctx context.Context, before controlView, id string) (*pb.UpgradeStatusResponse, error) {
+	if id == "" {
+		return nil, errors.New("target node id required")
+	}
+	if id == string(n.nodeID) {
+		return nil, errors.New("cannot remove the leader; transfer leadership first")
+	}
+	if before.state.Prepared != nil {
+		return nil, fmt.Errorf("membership is frozen by upgrade %s", before.state.Prepared.ID)
+	}
+	index := slices.IndexFunc(before.servers, func(server raft.Server) bool { return string(server.ID) == id })
+	if index < 0 {
+		return nil, errors.New("target is not a configured member")
+	}
+	member := before.servers[index]
+	remaining := slices.DeleteFunc(slices.Clone(before.servers), func(server raft.Server) bool {
+		return server.ID == member.ID || server.Suffrage != raft.Voter
+	})
+	if len(remaining) == 0 {
+		return nil, errors.New("cannot remove the last voter")
+	}
+	reachable := 0
+	if slices.ContainsFunc(remaining, func(server raft.Server) bool { return server.ID == n.nodeID }) {
+		reachable++
+	}
+	for _, server := range remaining {
+		// Stop once a majority answers, so a dead voter cannot use up the deadline.
+		if reachable > len(remaining)/2 {
+			break
+		}
+		if server.ID == n.nodeID {
+			continue
+		}
+		if n.upgradeProbe == nil {
+			return nil, errors.New("member verification unavailable")
+		}
+		probeCtx, cancel := context.WithTimeout(ctx, upgradeTimeout)
+		peer, err := n.upgradeProbe(probeCtx, server)
+		cancel()
+		if err == nil && peer != nil && peer.ID == string(server.ID) {
+			reachable++
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if reachable <= len(remaining)/2 {
+		return nil, errors.New("remaining voters cannot form a reachable majority")
+	}
+	lease, after, err := n.readControl(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer lease.release()
+	if !before.matches(after) {
+		return nil, errControlChanged
+	}
+	future, err := n.enqueueControl(ctx, before.generation, func(time.Duration) raft.Future { return n.Raft.RemoveServer(member.ID, 0, 0) })
+	if err != nil {
+		return nil, err
+	}
+	if err := lease.wait(ctx, future); err != nil {
+		return nil, err
+	}
+	return n.UpgradeStatus()
 }
