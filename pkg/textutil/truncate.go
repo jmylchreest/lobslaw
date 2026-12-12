@@ -69,3 +69,18 @@ func Sanitise(s string) string {
 	}
 	return strings.ToValidUTF8(s, "�")
 }
+
+// PrefixBytes returns the longest complete UTF-8 prefix within a byte budget.
+// Use it for storage limits where a rune count cannot guarantee a fit.
+func PrefixBytes(s string, budget int) string {
+	if budget <= 0 {
+		return ""
+	}
+	if len(s) <= budget {
+		return s
+	}
+	for budget > 0 && !utf8.RuneStart(s[budget]) {
+		budget--
+	}
+	return s[:budget]
+}

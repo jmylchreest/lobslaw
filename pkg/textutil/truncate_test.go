@@ -96,3 +96,17 @@ func TestSanitiseRepairsWhatWeDidNotBreak(t *testing.T) {
 		t.Errorf("Sanitise altered valid text: %q", got)
 	}
 }
+
+func TestPrefixBytes(t *testing.T) {
+	for _, r := range []string{"é", "界", "🦞"} {
+		for n := 0; n <= len(r); n++ {
+			want := "a"
+			if n == len(r) {
+				want += r
+			}
+			if got := PrefixBytes("a"+r+"b", 1+n); got != want {
+				t.Fatalf("cut %q after %d bytes: %q", r, n, got)
+			}
+		}
+	}
+}
