@@ -164,7 +164,7 @@ checkpoint after each completed review. A truncated listing is incomplete.
 `watch_create` probes cannot use GitHub tools by design. Their source-reading
 tools are limited to `fetch_url`, `web_search` and `current_time` (with
 `watch_report` for reporting the result); see the
-[scheduler boundaries](../../dev/SCHEDULER.md). Use a scheduled Hob task for
+[scheduler boundaries](https://github.com/jmylchreest/lobslaw/blob/main/docs/dev/SCHEDULER.md). Use a scheduled Hob task for
 repository checks.
 
 Comments, reviews and webhooks are not available.
