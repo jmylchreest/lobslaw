@@ -27,7 +27,8 @@ func (s *completionStore) Save(ctx context.Context, owner string, record Workspa
 func TestCompletionCapacity(t *testing.T) {
 	for _, quota := range []bool{false, true} {
 		t.Run(fmt.Sprintf("quota=%t", quota), func(t *testing.T) {
-			store := &completionStore{memWorkspaceStore: memWorkspaceStore{records: map[string]WorkspaceRecord{}}, reject: errors.New("temporarily unavailable")}
+			store := &completionStore{reject: errors.New("temporarily unavailable")}
+			store.records = make(map[string]WorkspaceRecord)
 			if quota {
 				store.reject = ErrWorkspaceFull
 			}

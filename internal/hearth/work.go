@@ -270,55 +270,7 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 		return
 	}
 	err = s.edit(owner, func(w *workspace) error {
-		r := w.Jobs[j.ID]
-		if r == nil || terminal(r.State) {
-			return errNoChange
-		}
-		r.State, r.Task, r.Error = o.State, o.Task, o.Error
-		if o.State != "done" {
-			if terminal(o.State) {
-				addDelivery(w, Delivery{ID: r.ID, Title: r.Title, Kind: "job", Text: "The job ended: " + o.State, Bot: r.Bot, Team: r.Team, Date: time.Now().UTC(), Job: r.ID})
-			}
-			return nil
-		}
-		if strings.TrimSpace(o.Text) == "" {
-			r.State = "failed"
-			r.Error = "The worker did not return a report."
-			return nil
-		}
-		if len(o.Text) > 128<<10 {
-			r.State = "failed"
-			r.Error = "The report exceeds the workspace size limit. Inspect the result in the hob's conversation."
-			return nil
-		}
-		a := w.Artifacts[r.Artifact]
-		if a == nil {
-			a = &Artifact{ID: r.ID, Title: r.Title, Bot: r.Bot, Team: r.Team}
-			w.Artifacts[a.ID] = a
-		}
-		if len(a.Versions) >= 20 {
-			r.State = "failed"
-			r.Error = "This artifact reached its version limit."
-			return nil
-		}
-		v := Version{Number: len(a.Versions) + 1, Text: o.Text, Date: time.Now().UTC(), Job: r.ID, Base: r.Base, Files: []File{}}
-		for _, format := range r.Formats {
-			b, _ := renderFile(a.Title, v, format)
-			if w.Blobs == nil {
-				w.Blobs = map[string][]byte{}
-			}
-			key := r.ID + "-" + format
-			w.Blobs[key] = b
-			v.Files = append(v.Files, File{Name: "report." + format, Format: format, Size: len(b), Blob: key})
-		}
-		a.Versions = append(a.Versions, v)
-		r.Artifact, r.Delivery, r.State = a.ID, r.ID, "delivered"
-		addDelivery(w, Delivery{ID: r.ID, Title: a.Title, Kind: "result", Bot: r.Bot, Team: r.Team, Date: v.Date, Artifact: a.ID, Version: v.Number, Job: r.ID})
-		if w.Deliveries[r.ID] == nil {
-			r.Delivery = ""
-			r.Error = "The inbox is full. The report is available in the library."
-		}
-		return nil
+		return recordJobOutcome(w, j.ID, o)
 	})
 	if !errors.Is(err, ErrWorkspaceFull) || (o.State != "done" && !terminal(o.State)) {
 		return
@@ -339,6 +291,58 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 		}
 		return nil
 	})
+}
+
+func recordJobOutcome(w *workspace, id string, o Outcome) error {
+	r := w.Jobs[id]
+	if r == nil || terminal(r.State) {
+		return errNoChange
+	}
+	r.State, r.Task, r.Error = o.State, o.Task, o.Error
+	if o.State != "done" {
+		if terminal(o.State) {
+			addDelivery(w, Delivery{ID: r.ID, Title: r.Title, Kind: "job", Text: "The job ended: " + o.State, Bot: r.Bot, Team: r.Team, Date: time.Now().UTC(), Job: r.ID})
+		}
+		return nil
+	}
+	if strings.TrimSpace(o.Text) == "" {
+		r.State = "failed"
+		r.Error = "The worker did not return a report."
+		return nil
+	}
+	if len(o.Text) > 128<<10 {
+		r.State = "failed"
+		r.Error = "The report exceeds the workspace size limit. Inspect the result in the hob's conversation."
+		return nil
+	}
+	a := w.Artifacts[r.Artifact]
+	if a == nil {
+		a = &Artifact{ID: r.ID, Title: r.Title, Bot: r.Bot, Team: r.Team}
+		w.Artifacts[a.ID] = a
+	}
+	if len(a.Versions) >= 20 {
+		r.State = "failed"
+		r.Error = "This artifact reached its version limit."
+		return nil
+	}
+	v := Version{Number: len(a.Versions) + 1, Text: o.Text, Date: time.Now().UTC(), Job: r.ID, Base: r.Base, Files: []File{}}
+	for _, format := range r.Formats {
+		b, _ := renderFile(a.Title, v, format)
+		if w.Blobs == nil {
+			w.Blobs = map[string][]byte{}
+		}
+		key := r.ID + "-" + format
+		w.Blobs[key] = b
+		v.Files = append(v.Files, File{Name: "report." + format, Format: format, Size: len(b), Blob: key})
+	}
+	a.Versions = append(a.Versions, v)
+	r.Artifact, r.Delivery, r.State = a.ID, r.ID, "delivered"
+	addDelivery(w, Delivery{ID: r.ID, Title: a.Title, Kind: "result", Bot: r.Bot, Team: r.Team, Date: v.Date, Artifact: a.ID, Version: v.Number, Job: r.ID})
+	if w.Deliveries[r.ID] == nil {
+		r.Delivery = ""
+		r.Error = "The inbox is full. The report is available in the library."
+	}
+	return nil
 }
 
 func renderFile(title string, v Version, format string) ([]byte, string) {
