@@ -58,3 +58,6 @@ certs/*.key
 # second copy of the tree, ~12MB, one `git add -A` from nesting the repository
 # inside itself.
 .claude/
+
+# Local design canvas
+/gethob.pen

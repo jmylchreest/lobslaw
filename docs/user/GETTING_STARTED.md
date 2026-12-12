@@ -6,7 +6,7 @@ This guide assumes a single host running Linux. Multi-node clusters use the same
 
 ## Prerequisites
 
-- Go 1.22+ (only if building from source — released binaries skip this).
+- Go 1.27+ (only if building from source — released binaries skip this).
 - A Telegram bot token (talk to [@BotFather](https://t.me/BotFather)).
 - An LLM provider API key. OpenRouter is the easy default — sign up at [openrouter.ai](https://openrouter.ai/) and grab a key.
 - A Google Cloud OAuth client (only if using the Google Workspace skill). [Console → APIs & Services → Credentials → "TVs and Limited Input Devices"](https://console.cloud.google.com/apis/credentials).
@@ -198,6 +198,6 @@ A working `compose.yml` lives at [`deploy/docker/cluster.yml`](../../deploy/dock
 
 ## Where to go next
 
-- [`DESIGN.md`](../../DESIGN.md) — architecture overview.
+- [Architecture](../dev/ARCHITECTURE.md) — architecture overview.
 - [`CHANNELS.md`](CHANNELS.md) — REST + webhook channel details.
 - [`docs/dev/`](../dev/) — developer-side docs for hacking on the codebase.

@@ -28,7 +28,7 @@ import (
 var tomlKeyRe = regexp.MustCompile(`(?m)^([a-z_0-9]+)\s*=`)
 
 // referencePath is resolved at init, before any test in this package changes directory.
-var referencePath, _ = filepath.Abs(filepath.Join("..", "..", "docs", "docs", "configuration", "reference.md"))
+var referencePath, _ = filepath.Abs(filepath.Join("..", "..", "docs", "user", "configuration", "reference.md"))
 
 // knownWrongInTheReference is documentation debt, enumerated so it is
 // visible rather than absent.
@@ -81,7 +81,7 @@ func TestEveryDocumentedKeyExists(t *testing.T) {
 // own source of false alarms.
 func documentedTOMLKeys(t *testing.T) []string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "docs", "configuration", "reference.md"))
+	raw, err := os.ReadFile(referencePath)
 	if err != nil {
 		t.Skipf("configuration reference not readable: %v", err)
 	}

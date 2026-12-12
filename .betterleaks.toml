@@ -30,7 +30,7 @@ condition = "AND"
 # here IS the underscore, and a regex for "_" would allowlist every
 # one-character credential anywhere.
 regexTarget = "match"
-paths = ['''docs/docs/security/egress-and-acl\.md''']
+paths = ['''docs/(docs|user)/security/egress-and-acl\.md''']
 regexes = ['''skill%2F[a-z0-9-]+:_@127\.0\.0\.1''']
 
 [[allowlists]]

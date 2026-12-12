@@ -2,7 +2,9 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"sync/atomic"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/dataformat"
 	"github.com/jmylchreest/lobslaw/internal/discovery"
 	"github.com/jmylchreest/lobslaw/internal/grpcinterceptors"
+	"github.com/jmylchreest/lobslaw/internal/logging"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
@@ -141,6 +144,19 @@ func (n *Node) establishRaftMembership(ctx context.Context) error {
 			n.log.Info("raft: resuming with existing state",
 				"node_id", n.cfg.NodeID,
 				"servers", formatServers(n.raft.ConfigurationServers()))
+			if old, committed := n.raft.CommittedSelfAddress(); !committed || old != raft.ServerAddress(n.advertise) {
+				if old != raft.ServerAddress(n.advertise) {
+					n.log.Info("raft: reconciling changed advertise address", "old_address", old, "new_address", n.advertise)
+				}
+				join := func(ctx context.Context, seeds []string) error {
+					// Report each failed attempt once in the reconciliation loop.
+					ctx = logging.Into(ctx, slog.New(slog.DiscardHandler))
+					return n.discCli.JoinCluster(ctx, seeds, discovery.DefaultDialTimeout)
+				}
+				go func() {
+					_ = reconcileRaftAddress(ctx, n.raft, raft.ServerID(n.cfg.NodeID), raft.ServerAddress(n.advertise), join, raftAddressRetryInterval, n.log)
+				}()
+			}
 			return nil
 		}
 		return fmt.Errorf("raft data dir at %q has prior state but does not list this node (%q) as a voter — current servers: %v. "+
@@ -194,6 +210,42 @@ func (n *Node) establishRaftMembership(ctx context.Context) error {
 	return nil
 }
 
+type raftAddressMembership interface {
+	IsLeader() bool
+	LeaderAddress() raft.ServerAddress
+	ConfigurationServers() []raft.Server
+	CommittedSelfAddress() (raft.ServerAddress, bool)
+	AddVoterContext(context.Context, raft.ServerID, raft.ServerAddress) error
+}
+
+func reconcileRaftAddress(ctx context.Context, member raftAddressMembership, id raft.ServerID, addr raft.ServerAddress, join func(context.Context, []string) error, retry time.Duration, log *slog.Logger) error {
+	old, _ := member.CommittedSelfAddress()
+	ticker := time.NewTicker(retry)
+	defer ticker.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		recorded, committed := member.CommittedSelfAddress()
+		if committed && recorded == addr {
+			if old != addr {
+				log.Info("raft: advertise address reconciled", "old_address", old, "new_address", addr)
+			}
+			return nil
+		}
+		if recorded != addr {
+			if err := reconcileAttempt(ctx, member, id, addr, join); err != nil {
+				log.Warn("raft: advertise address reconciliation failed", "err", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
 func bootstrapReason(candidates []string) string {
 	if len(candidates) == 0 {
 		return "no seeds configured and no broadcast peer heard"
@@ -245,4 +297,38 @@ func formatServers(servers []raft.Server) []string {
 		out = append(out, fmt.Sprintf("%s@%s(%s)", s.ID, s.Address, s.Suffrage))
 	}
 	return out
+}
+
+// reconcileAttempt gives each seed its own deadline, so one unresponsive peer cannot starve the rest.
+func reconcileAttempt(ctx context.Context, member raftAddressMembership, id raft.ServerID, addr raft.ServerAddress, join func(context.Context, []string) error) error {
+	if member.IsLeader() {
+		attemptCtx, cancel := context.WithTimeout(ctx, discovery.DefaultDialTimeout)
+		defer cancel()
+		return member.AddVoterContext(attemptCtx, id, addr)
+	}
+	var errs []error
+	for _, seed := range reconcileSeeds(member, id) {
+		attemptCtx, cancel := context.WithTimeout(ctx, discovery.DefaultDialTimeout)
+		err := join(attemptCtx, []string{seed})
+		cancel()
+		if err == nil {
+			return nil
+		}
+		errs = append(errs, fmt.Errorf("%s: %w", seed, err))
+	}
+	return errors.Join(errs...)
+}
+
+// reconcileSeeds names the leader, or the other members when no leader is known, since a moved follower may not hear from it.
+func reconcileSeeds(member raftAddressMembership, id raft.ServerID) []string {
+	if leader := member.LeaderAddress(); leader != "" {
+		return []string{string(leader)}
+	}
+	var seeds []string
+	for _, server := range member.ConfigurationServers() {
+		if server.ID != id {
+			seeds = append(seeds, string(server.Address))
+		}
+	}
+	return seeds
 }

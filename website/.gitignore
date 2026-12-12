@@ -1,0 +1,21 @@
+node_modules/
+.generated/
+dist/
+storybook-static/
+*.log
+
+test-results/
+playwright-report/
+
+# Local review booklet and full-resolution screenshot bundles
+/design/exports/
+
+.wrangler/
+.dev.vars*
+.env*
+
+__pycache__/
+
+# Local Pen canvas and its design-only references
+/gethob.pen
+/design/
