@@ -114,6 +114,14 @@ During a supported rollout, replace one follower at a time, wait for catch-up,
 and preserve a majority of healthy voters. Transfer leadership before replacing
 the leader using `lobslaw cluster upgrade transfer --context prod --member NODE_ID`. A two-voter cluster cannot retain quorum while one member is stopped.
 Orchestrators should wait on `/readyz/raft` before replacing the next member.
+It requires ordinary gateway readiness, voting membership and a known leader.
+A follower must successfully probe the current leader with a matching member ID
+and have durably applied at least the leader’s reported FSM watermark; its own
+Raft commit or dispatched index is insufficient. Missing or failed leader probes
+fail closed. A leader becomes ready after a Raft barrier completes in its current
+leadership term, including when the cluster is idle. Results are cached for up to
+one second and leader probes have a one-second timeout. The signal establishes
+catch-up to the sampled leader watermark, not a pause in concurrent writes.
 This feature does not install binaries or automatically remove unavailable members.
 
 During rollout, binaries continue using the active contract, including snapshot

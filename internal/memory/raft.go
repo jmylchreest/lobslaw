@@ -60,10 +60,11 @@ type RaftConfig struct {
 // operate on the inner fields directly — use the Apply/Shutdown
 // methods.
 type RaftNode struct {
-	control        chan struct{}
-	leadership     leadershipFence
-	upgradeProbe   func(context.Context, raft.Server) (*UpgradePeer, error)
-	automaticReady func() bool
+	control         chan struct{}
+	leadership      leadershipFence
+	upgradeProbe    func(context.Context, raft.Server) (*UpgradePeer, error)
+	automaticReady  func() bool
+	memberReadiness memberReadiness
 
 	Raft      *raft.Raft
 	transport raft.Transport
@@ -241,48 +242,6 @@ func (n *RaftNode) IsInConfiguration() bool {
 	return false
 }
 
-// MemberReady reports whether this node is a caught-up voting member with a leader.
-func (n *RaftNode) MemberReady() (bool, string) {
-	cfg := n.Raft.GetConfiguration()
-	if err := cfg.Error(); err != nil {
-		return false, "not-voter"
-	}
-	voter := false
-	for _, server := range cfg.Configuration().Servers {
-		if server.ID == n.nodeID && server.Suffrage == raft.Voter {
-			voter = true
-			break
-		}
-	}
-	if !voter {
-		return false, "not-voter"
-	}
-	leader, _ := n.Raft.LeaderWithID()
-	if leader == "" {
-		return false, "no-leader"
-	}
-	commit := n.Raft.CommitIndex()
-	if commit == 0 || n.Raft.AppliedIndex() < commit {
-		return false, "catching-up"
-	}
-	// GetConfiguration exposes the latest configuration, which may be uncommitted.
-	for index := n.Raft.LastIndex(); index > commit; index-- {
-		var entry raft.Log
-		if err := n.logStore.GetLog(index, &entry); err != nil || entry.Type == raft.LogConfiguration {
-			return false, "catching-up"
-		}
-	}
-	switch n.Raft.State() {
-	case raft.Leader:
-		return true, "ready"
-	case raft.Follower:
-		if last := n.Raft.LastContact(); !last.IsZero() && time.Since(last) <= memberReadyContactTimeout {
-			return true, "ready"
-		}
-	}
-	return false, "catching-up"
-}
-
 // ConfigurationServers returns the raft servers currently in the
 // committed configuration. Useful for diagnostics + the orphan
 // fail-fast message ("you're not in the config; the config has X").
@@ -431,12 +390,9 @@ func (n *RaftNode) startStateWatch() {
 	})
 }
 
-// publishLeadership emits the current leadership state to whatever
-// callback was last registered via SetLeadershipCallback. Always
-// reads State() fresh — never trusts a cached value — so it's the
-// authoritative reconcile point. Safe to call from anywhere; no-op
-// when no callback is wired.
+// publishLeadership reconciles readiness and emits the current leadership state to the registered callback.
 func (n *RaftNode) publishLeadership() {
+	n.updateReadinessBarrier()
 	n.onLeadershipMu.RLock()
 	cb := n.onLeadership
 	n.onLeadershipMu.RUnlock()
