@@ -439,3 +439,22 @@ func TestReconcileSeeds(t *testing.T) {
 		})
 	}
 }
+
+func TestReconcileAttemptTriesEverySeed(t *testing.T) {
+	member := &fakeAddressMembership{leaderCalls: 1, peers: []raft.Server{{ID: "self"}, {ID: "a", Address: "a:7443"}, {ID: "b", Address: "b:7443"}}}
+	var tried []string
+	join := func(ctx context.Context, seeds []string) error {
+		tried = append(tried, seeds...)
+		if seeds[0] == "a:7443" {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return nil
+	}
+	if err := reconcileAttempt(t.Context(), member, "self", "new", join); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(tried, []string{"a:7443", "b:7443"}) {
+		t.Fatalf("tried %q, want both seeds", tried)
+	}
+}

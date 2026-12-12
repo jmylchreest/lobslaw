@@ -240,28 +240,44 @@ func (n *RaftNode) IsInConfiguration() bool {
 
 // CommittedSelfAddress reports the latest address and whether its configuration is committed.
 func (n *RaftNode) CommittedSelfAddress() (raft.ServerAddress, bool) {
-	commit := n.Raft.CommitIndex()
-	var addr raft.ServerAddress
+	return committedSelfAddress(n.selfAddress, n.Raft.CommitIndex, n.configurationAbove)
+}
+
+// maxPendingScan bounds the log tail read when checking for an uncommitted configuration.
+const maxPendingScan = 1024
+
+// committedSelfAddress reads the address either side of the pending check, so a rollback during the check is not certified.
+func committedSelfAddress(self func() raft.ServerAddress, commitIndex func() uint64, pending func(commit uint64) bool) (raft.ServerAddress, bool) {
+	addr := self()
+	commit := commitIndex()
+	if addr == "" || commit == 0 || pending(commit) {
+		return addr, false
+	}
+	return addr, self() == addr
+}
+
+func (n *RaftNode) selfAddress() raft.ServerAddress {
 	for _, s := range n.ConfigurationServers() {
 		if s.ID == n.nodeID {
-			addr = s.Address
-			break
+			return s.Address
 		}
 	}
-	if addr == "" || commit == 0 {
-		return addr, false
-	}
+	return ""
+}
+
+// configurationAbove reports whether a configuration entry may sit above commit; unreadable or oversized tails count as pending.
+func (n *RaftNode) configurationAbove(commit uint64) bool {
 	last, err := n.logStore.LastIndex()
-	if err != nil {
-		return addr, false
+	if err != nil || last-min(last, commit) > maxPendingScan {
+		return true
 	}
 	for index := commit + 1; index <= last; index++ {
 		var entry raft.Log
 		if err := n.logStore.GetLog(index, &entry); err != nil || entry.Type == raft.LogConfiguration {
-			return addr, false
+			return true
 		}
 	}
-	return addr, true
+	return false
 }
 
 // ConfigurationServers returns the latest Raft configuration, which may be uncommitted.

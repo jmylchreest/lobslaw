@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync/atomic"
@@ -233,15 +234,7 @@ func reconcileRaftAddress(ctx context.Context, member raftAddressMembership, id 
 			return nil
 		}
 		if recorded != addr {
-			attemptCtx, cancel := context.WithTimeout(ctx, discovery.DefaultDialTimeout)
-			var err error
-			if member.IsLeader() {
-				err = member.AddVoterContext(attemptCtx, id, addr)
-			} else if seeds := reconcileSeeds(member, id); len(seeds) > 0 {
-				err = join(attemptCtx, seeds)
-			}
-			cancel()
-			if err != nil {
+			if err := reconcileAttempt(ctx, member, id, addr, join); err != nil {
 				log.Warn("raft: advertise address reconciliation failed", "err", err)
 			}
 		}
@@ -304,6 +297,26 @@ func formatServers(servers []raft.Server) []string {
 		out = append(out, fmt.Sprintf("%s@%s(%s)", s.ID, s.Address, s.Suffrage))
 	}
 	return out
+}
+
+// reconcileAttempt gives each seed its own deadline, so one unresponsive peer cannot starve the rest.
+func reconcileAttempt(ctx context.Context, member raftAddressMembership, id raft.ServerID, addr raft.ServerAddress, join func(context.Context, []string) error) error {
+	if member.IsLeader() {
+		attemptCtx, cancel := context.WithTimeout(ctx, discovery.DefaultDialTimeout)
+		defer cancel()
+		return member.AddVoterContext(attemptCtx, id, addr)
+	}
+	var errs []error
+	for _, seed := range reconcileSeeds(member, id) {
+		attemptCtx, cancel := context.WithTimeout(ctx, discovery.DefaultDialTimeout)
+		err := join(attemptCtx, []string{seed})
+		cancel()
+		if err == nil {
+			return nil
+		}
+		errs = append(errs, fmt.Errorf("%s: %w", seed, err))
+	}
+	return errors.Join(errs...)
 }
 
 // reconcileSeeds names the leader, or the other members when no leader is known, since a moved follower may not hear from it.

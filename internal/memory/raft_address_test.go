@@ -30,18 +30,45 @@ func TestCommittedSelfAddress(t *testing.T) {
 	}
 }
 
-func TestCommittedSelfAddressPendingLogs(t *testing.T) {
+func TestCommittedSelfAddressReadsConsistently(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
-		kind      raft.LogType
-		gap       bool
-		closed    bool
+		reads     []raft.ServerAddress
+		commit    uint64
+		pending   bool
 		committed bool
 	}{
-		{name: "command", kind: raft.LogCommand, committed: true},
-		{name: "configuration", kind: raft.LogConfiguration},
-		{name: "unreadable entry", kind: raft.LogCommand, gap: true},
-		{name: "unreadable last index", kind: raft.LogCommand, closed: true},
+		{name: "committed", reads: []raft.ServerAddress{"new", "new"}, commit: 5, committed: true},
+		{name: "configuration pending", reads: []raft.ServerAddress{"new", "new"}, commit: 5, pending: true},
+		{name: "commit unknown", reads: []raft.ServerAddress{"new", "new"}},
+		{name: "rolled back during check", reads: []raft.ServerAddress{"new", "old"}, commit: 6},
+		{name: "not a member", reads: []raft.ServerAddress{"", ""}, commit: 5},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			self := func() raft.ServerAddress {
+				addr := tt.reads[calls]
+				calls++
+				return addr
+			}
+			addr, committed := committedSelfAddress(self, func() uint64 { return tt.commit }, func(uint64) bool { return tt.pending })
+			if addr != tt.reads[0] || committed != tt.committed {
+				t.Fatalf("committedSelfAddress() = (%q, %v), want (%q, %v)", addr, committed, tt.reads[0], tt.committed)
+			}
+		})
+	}
+}
+
+func TestConfigurationAbove(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		kind    raft.LogType
+		gap     bool
+		pending bool
+	}{
+		{name: "command", kind: raft.LogCommand},
+		{name: "configuration", kind: raft.LogConfiguration, pending: true},
+		{name: "unreadable entry", kind: raft.LogCommand, gap: true, pending: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			node := newSingleNodeRaft(t, true)
@@ -50,20 +77,16 @@ func TestCommittedSelfAddressPendingLogs(t *testing.T) {
 			if err := node.Raft.Shutdown().Error(); err != nil {
 				t.Fatal(err)
 			}
-			index := node.Raft.CommitIndex() + 1
+			commit := node.Raft.CommitIndex()
+			index := commit + 1
 			if tt.gap {
 				index++
 			}
 			if err := node.logStore.StoreLog(&raft.Log{Index: index, Type: tt.kind}); err != nil {
 				t.Fatal(err)
 			}
-			if tt.closed {
-				if err := node.logStore.Close(); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if addr, committed := node.CommittedSelfAddress(); addr != "solo" || committed != tt.committed {
-				t.Fatalf("CommittedSelfAddress() = (%q, %v), want (solo, %v)", addr, committed, tt.committed)
+			if got := node.configurationAbove(commit); got != tt.pending {
+				t.Fatalf("configurationAbove() = %v, want %v", got, tt.pending)
 			}
 		})
 	}
