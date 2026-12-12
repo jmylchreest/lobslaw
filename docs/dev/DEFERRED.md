@@ -1,6 +1,6 @@
 # Deferred Work
 
-Items consciously deferred past MVP. Each has a short note on why it's deferred and what would trigger revisiting it. Items marked LANDED have been removed — git history is authoritative.
+These notes record why work was deferred and what might justify revisiting it. Check the [roadmap](../../ROADMAP.md) and current implementation before picking up an item.
 
 ## Modality routing
 
@@ -179,31 +179,10 @@ References like `memory.snapshot.target = "storage:r2-backup"` work today as `<m
 
 ---
 
-## Infrastructure / Workflow
+## Workflow maintenance
 
-### Verify SHA pins in `.github/workflows/*.yml`
-
-Workflow SHAs are pinned but were recalled from training data, not verified against published tags.
-
-**Trigger to revisit:** First CI run that reports a SHA mismatch, OR routine dependency review (renovate config with `pinDigests: true`).
-
----
-
-### Branch protection on `origin`
-
-Required checks + PR workflow. Solo-work today; direct-to-main is fine.
-
-**Trigger to revisit:** First external contributor, or first public release.
-
----
-
-## Dev Environment Notes
-
-### `get-key` alias
-
-The user's OpenRouter API key is accessed via the zsh alias `get-key OPENROUTER_API_KEY_LOBSLAW`. Local-dev convenience, not a lobslaw concern — lobslaw reads `env:OPENROUTER_API_KEY_LOBSLAW` at runtime. Workflow: `OPENROUTER_API_KEY_LOBSLAW=$(get-key OPENROUTER_API_KEY_LOBSLAW) ./lobslaw ...`.
-
----
+During dependency reviews, verify pinned action SHAs in `.github/workflows/`
+against the upstream release tags. The original pins were unverified.
 
 ## Built-in embedder (`internal/embedder`)
 

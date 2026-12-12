@@ -23,7 +23,7 @@ LOBSLAW_QWEN_API_KEY=... LOBSLAW_MINIMAX_API_KEY=... \
 
 The model behind `[compute.roles] command_risk`, which reads a shell command the
 static classifier could not and answers with a label from the closed set. See
-[the policy engine](docs/docs/security/policy-engine.md) for what it governs.
+[the policy engine](../docs/security/policy-engine.md) for what it governs.
 
 ### What the task actually needs
 

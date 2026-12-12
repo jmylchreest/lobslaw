@@ -228,7 +228,7 @@ verdict_trust = "resolve_unknown"  # advisory (default) | resolve_unknown
 confirmation is being composed. A reasoning model that spends thirty seconds
 thinking has its verdict discarded every time, and the only symptom is that
 nothing changes. Measure with `lobslaw policy classify --with-model` before
-choosing, and see [the model comparison](https://github.com/jmylchreest/lobslaw/blob/main/MODEL_COMPARISON.md).
+choosing, and see [the model comparison](https://github.com/jmylchreest/lobslaw/blob/main/docs/dev/MODEL_COMPARISON.md).
 
 It answers the **same closed vocabulary** the classifier uses, and nothing else:
 no prose ever reaches the prompt, and a reply that is unparseable, outside the

@@ -143,7 +143,7 @@ Extra state nodes are Raft replicas for durability, not a memory service other n
 
 ---
 
-## Phase status
+## Original implementation phases
 
 | Phase | Components shipped | See |
 |---|---|---|
@@ -157,7 +157,7 @@ Extra state nodes are Raft replicas for durability, not a memory service other n
 | 9 | Storage (Manager + Watcher + local/nfs/rclone backends + StorageService gRPC) | [STORAGE.md](STORAGE.md) |
 | 8 | Skills (manifest parsing, registry, python/bash invoker, sandbox integration, agent dispatch, plugin CLI, MCP client, ed25519 signing, RTK hooks) | [SKILLS.md](SKILLS.md) |
 | 10 | SOUL (loader, dynamic adjustment with LLM/regex classifier + cooldown + persist, lingua-go language detection, min-trust-tier validation) | internal/soul |
-| 11+ | Audit, Polish | see PLAN.md |
+| 11+ | Audit, Polish | [Archived plan](../archive/PLAN.md) |
 
 ---
 

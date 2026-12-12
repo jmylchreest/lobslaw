@@ -78,4 +78,4 @@ Follow the [browser sign-in guide](docs/user/CHANNELS.md#browser-console) to enr
 
 Lobslaw runs the agents, records durable jobs and approvals, and stores encrypted workspace records through Raft. Cluster nodes communicate over mTLS. Tool calls are checked against policy, and Linux sandboxing isolates supported tools. You choose where inference runs: if you configure a hosted provider, the model requests go to that provider.
 
-[Configuration reference](docs/docs/configuration/reference.md) · [Developer docs](docs/dev/) · [Roadmap](ROADMAP.md) · [MIT licence](LICENSE)
+[Configuration reference](docs/docs/configuration/reference.md) · [Operator guides](docs/user/) · [Developer docs](docs/dev/) · [Roadmap](ROADMAP.md) · [MIT licence](LICENSE)

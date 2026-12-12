@@ -1,5 +1,7 @@
 # Implementation Plan: Lobslaw
 
+> **Archived.** See the [archive index](README.md) for current guidance.
+
 ## Overview
 
 Lobslaw is a large, feature-rich project. This plan breaks implementation into ordered phases where each phase builds on the previous. Dependencies are explicit — read them before starting any phase.
@@ -703,7 +705,7 @@ Bootstrap loader with truncation (`bootstrap_max_chars`, `bootstrap_total_max_ch
 
 **Goal:** Accept user messages via REST and Telegram; deliver confirmations inline.
 
-Shipped in Phases 6a–6h plus the Phase 6d.2 (JWKS) and auto-resume follow-ups. End-to-end path: REST `POST /v1/messages` → `auth` (HS256 or JWKS-backed RS256/ES256/EdDSA) → `compute.Agent.RunToolCallLoop` → LLM + tools → JSON reply. Telegram webhook: update → same agent path. Confirmations arrive as REST `prompt_id` (with `/v1/prompts/<id>` + `/resolve`) or as a Telegram inline keyboard (`prompt:approve:<id>` / `prompt:deny:<id>` callback_data), and are auto-resumed on approve via `agent.ResumeFromConfirmation` + `TurnBudget.Relax()`. Boot wiring: `node.Node.wireGateway` constructs `gateway.Server` from `cfg.Gateway.*`; channel list is config-driven and extensible (switch-by-Type dispatch). See [docs/dev/GATEWAY.md](docs/dev/GATEWAY.md).
+Shipped in Phases 6a–6h plus the Phase 6d.2 (JWKS) and auto-resume follow-ups. End-to-end path: REST `POST /v1/messages` → `auth` (HS256 or JWKS-backed RS256/ES256/EdDSA) → `compute.Agent.RunToolCallLoop` → LLM + tools → JSON reply. Telegram webhook: update → same agent path. Confirmations arrive as REST `prompt_id` (with `/v1/prompts/<id>` + `/resolve`) or as a Telegram inline keyboard (`prompt:approve:<id>` / `prompt:deny:<id>` callback_data), and are auto-resumed on approve via `agent.ResumeFromConfirmation` + `TurnBudget.Relax()`. Boot wiring: `node.Node.wireGateway` constructs `gateway.Server` from `cfg.Gateway.*`; channel list is config-driven and extensible (switch-by-Type dispatch). See [docs/dev/GATEWAY.md](../dev/GATEWAY.md).
 
 Follow-ups deferred past Phase 6:
 - `GET /v1/plan` + `GET /v1/health` — land with Phase 7 / Phase 11 respectively.
@@ -762,7 +764,7 @@ Unknown Telegram user → configurable `gateway.unknown_user_scope` (default: re
 
 **Goal:** Scheduled tasks and commitments fire at the right time, claimed exactly once across the cluster.
 
-Shipped in Phases 7a–7d. Sleep-until-due loop in `internal/scheduler` with a Raft-CAS claim primitive (`LOG_OP_CLAIM`) + FSM scheduler-change callback for wake propagation. `internal/plan.Service` backs three gRPC RPCs (`GetPlan`, `AddCommitment`, `CancelCommitment`) + REST `GET /v1/plan`. Boot wiring in `node.Node` constructs both alongside the Raft stack and registers the built-in `agent:turn` handler when the agent is also present. See [docs/dev/SCHEDULER.md](docs/dev/SCHEDULER.md).
+Shipped in Phases 7a–7d. Sleep-until-due loop in `internal/scheduler` with a Raft-CAS claim primitive (`LOG_OP_CLAIM`) + FSM scheduler-change callback for wake propagation. `internal/plan.Service` backs three gRPC RPCs (`GetPlan`, `AddCommitment`, `CancelCommitment`) + REST `GET /v1/plan`. Boot wiring in `node.Node` constructs both alongside the Raft stack and registers the built-in `agent:turn` handler when the agent is also present. See [docs/dev/SCHEDULER.md](../dev/SCHEDULER.md).
 
 Exit criterion met: single node boots, `PlanService.AddCommitment` with a due-now commitment → scheduler fires a registered handler within seconds via the FSM-callback wake path. `TestSchedulerConcurrentClaimOnlyOneWins` exercises the exactly-one-fires invariant across two schedulers sharing one Raft group.
 
@@ -825,7 +827,7 @@ The `skill:agenda` user-facing skill — which renders `PlanService.GetPlan` out
 
 ## Phase 8: Skills + Plugins — **partial (8a + 8b shipped)**
 
-**Shipped:** manifest parsing, validation (runtime allowlist, traversal blocks, default modes), Registry with semver-highest-wins + deterministic tiebreak + mount watch + fallback-on-remove, Invoker with python/bash runtime dispatch, JSON-on-stdin params, capped stdio, `LOBSLAW_STORAGE_<LABEL>` env vars. Tests pin each path including the invoker's rejection of storage access without a configured Manager and an unknown label. See [docs/dev/SKILLS.md](docs/dev/SKILLS.md).
+**Shipped:** manifest parsing, validation (runtime allowlist, traversal blocks, default modes), Registry with semver-highest-wins + deterministic tiebreak + mount watch + fallback-on-remove, Invoker with python/bash runtime dispatch, JSON-on-stdin params, capped stdio, `LOBSLAW_STORAGE_<LABEL>` env vars. Tests pin each path including the invoker's rejection of storage access without a configured Manager and an unknown label. See [docs/dev/SKILLS.md](../dev/SKILLS.md).
 
 **Deferred as clearly-scoped follow-ups:**
 - **8b.2 Sandbox integration.** Shipped. `Invoker` builds a `sandbox.Policy` per invocation and the production `CmdBuilder` wraps `cmd.Start` with `sandbox.Apply`. Composition: manifest dir + runtime dir read-only, /tmp writable, declared storage labels added per mode.
@@ -896,7 +898,7 @@ RTK ships as PreToolUse + PostToolUse hooks. When RTK is enabled in config (`[[h
 
 **Goal:** The storage function materialises cluster-wide mount config into local mounts and exposes a unified `Watcher` API so subscribers (skills registry, config loader, plugin loader) react to file changes across all backend types.
 
-Shipped with path-resolution semantics instead of the original `unshare --mount` + bind-mount design — the sandbox already gates filesystem access via Landlock (see [SANDBOX.md](docs/dev/SANDBOX.md)) so the literal `/cluster/store/{label}` path added no security, only CAP_SYS_ADMIN requirement + Linux-only behaviour. Consumers call `storage.Manager.Resolve(label) → path`. See [docs/dev/STORAGE.md](docs/dev/STORAGE.md).
+Shipped with path-resolution semantics instead of the original `unshare --mount` + bind-mount design — the sandbox already gates filesystem access via Landlock (see [SANDBOX.md](../dev/SANDBOX.md)) so the literal `/cluster/store/{label}` path added no security, only CAP_SYS_ADMIN requirement + Linux-only behaviour. Consumers call `storage.Manager.Resolve(label) → path`. See [docs/dev/STORAGE.md](../dev/STORAGE.md).
 
 All three backend types ship: `local:` (host directory), `nfs:` (kernel NFS via `mount -t nfs`), `rclone:` (FUSE subprocess via `rclone mount --daemon`). Raft-replicated config via `StorageService.AddMount / RemoveMount / ListMounts`; FSM change hook drives local Manager reconciliation on every node. Watcher composes fsnotify (near-zero-latency local-origin writes) with periodic scan (catches remote-origin writes on nfs/rclone).
 

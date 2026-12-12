@@ -604,7 +604,7 @@ The atomicity of Resolve matters: a split lock would let multiple concurrent cal
 |---|---|
 | `once` | This turn only. |
 | `session` | A conversation-scoped grant in the replicated store, expiring after `security.session_grant_ttl` (default 24h) and revocable. Process-local only when no durable store is wired. |
-| `always` | Mints a policy allow rule with `created_by = "approval:<prompt_id>"`. See [Policy Engine](/security/policy-engine) for the constraints on minting and `lobslaw policy approvals` / `revoke-approvals` for listing and undoing them. |
+| `always` | Mints a policy allow rule with `created_by = "approval:<prompt_id>"`. See [Policy Engine](../docs/security/policy-engine.md) for the constraints on minting and `lobslaw policy approvals` / `revoke-approvals` for listing and undoing them. |
 
 Telegram and Slack render one button per **available** scope; REST takes `{"approve": true, "scope": "session"}`. An unrecognised scope narrows to `once` — a typo must never widen a grant.
 
@@ -621,7 +621,7 @@ Both channels name what they granted in the reply (`Approved — I won't ask abo
 said "this" would be asking the user to take the narrow reading on trust. Shared by both channels
 via `alwaysGrantReply` / `sessionGrantReply` so the two cannot drift.
 
-No scope can reach past the [hardline floor](/security/hardline-floor).
+No scope can reach past the [hardline floor](../docs/security/hardline-floor.md).
 
 ---
 
@@ -920,7 +920,7 @@ Callouts deferred past Phase 6h:
 - **ACME / Let's Encrypt.** TLS certs are passed explicitly; automatic issuance isn't wired.
 - **REST cross-node resume.** REST holds the connection open and resumes in the request that raised the prompt, so it stores no continuation. A REST turn approved elsewhere still records the decision, but the original request has to be re-sent.
 
-See [PLAN.md Phase 6](../../PLAN.md#phase-6-channels-rest--telegram--shipped) for the shipped-scope summary.
+See [PLAN.md Phase 6](../archive/PLAN.md#phase-6-channels-rest--telegram--shipped) for the shipped-scope summary.
 
 ---
 

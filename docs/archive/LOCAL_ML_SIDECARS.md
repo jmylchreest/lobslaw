@@ -1,5 +1,7 @@
 # Local ML sidecars
 
+> **Archived.** See the [archive index](README.md) for current guidance.
+
 How to keep multimodal work (STT, vision, PDF) entirely on-host instead of routing to OpenAI / OpenRouter / MiniMax.
 
 The lobslaw side needs **zero code changes** for this. The capability-driven modality router (`compute.SelectByCapability`) is endpoint-agnostic — `endpoint = "http://whisper:8000/v1/audio/transcriptions"` and `endpoint = "https://api.openai.com/v1/audio/transcriptions"` are equivalent as long as both speak the OpenAI-compatible wire shape. The work is purely:

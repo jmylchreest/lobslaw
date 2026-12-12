@@ -9,7 +9,7 @@
 # Env-var overrides use double underscore between sections and keep
 # single underscores within a key name:
 #   LOBSLAW__MEMORY__RAFT_PORT=9999 → memory.raft_port
-# See DESIGN.md for the full configuration reference.
+# See docs/docs/configuration/reference.md for the full configuration reference.
 
 # Node identity is derived at boot from $LOBSLAW_NODE_ID or the
 # short hostname; the cert from `lobslaw cluster sign-node` is bound

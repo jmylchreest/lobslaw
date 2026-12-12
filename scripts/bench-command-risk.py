@@ -4,7 +4,7 @@
     OPENROUTER_API_KEY=... python3 scripts/bench-command-risk.py
 
 Writes bench-results.json next to the working directory. Results and the
-reading of them live in MODEL_COMPARISON.md; re-run before trusting those
+reading of them live in docs/dev/MODEL_COMPARISON.md; re-run before trusting those
 numbers, because prices and endpoints move.
 
 

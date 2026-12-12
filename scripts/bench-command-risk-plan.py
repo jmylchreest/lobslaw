@@ -7,7 +7,7 @@
 The sibling of bench-command-risk.py, which goes through OpenRouter. This
 one talks to the plan endpoints directly, so the latencies are what a
 deployment on those plans actually waits for rather than what a routing
-hop adds. Results and the reading of them live in MODEL_COMPARISON.md.
+hop adds. Results and the reading of them live in docs/dev/MODEL_COMPARISON.md.
 
 
 

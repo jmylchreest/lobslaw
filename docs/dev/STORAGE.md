@@ -13,7 +13,7 @@ Four packages cooperate:
 
 ## Design choice: path resolution, not bind-mount namespaces
 
-The original Phase 9 sketch in PLAN.md used `unshare --mount` + `bind-mount cfg.Path` at `/cluster/store/{label}` so consumers could hard-code `/cluster/store/shared` paths. This ships with path resolution instead:
+The Phase 9 sketch in the [original plan](../archive/PLAN.md) used `unshare --mount` + `bind-mount cfg.Path` at `/cluster/store/{label}` so consumers could hard-code `/cluster/store/shared` paths. This ships with path resolution instead:
 
 ```
 Manager.Resolve("shared") → "/srv/mnt/shared"

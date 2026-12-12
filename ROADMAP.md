@@ -1,16 +1,11 @@
-# Roadmap — proposed work
+# Roadmap
 
-Ordered, designed work that is **not yet built**. Distinct from the other planning docs:
+The [order of work](#order-of-work) tracks proposals and their implementation
+status. See [deferred work](docs/dev/DEFERRED.md) for items with a reason to
+wait and a trigger for revisiting them.
 
-| Doc | Holds |
-|---|---|
-| [PLAN.md](PLAN.md) | The phase plan — what shipped, in order, with scope notes |
-| [DESIGN.md](DESIGN.md) | Design of things that exist |
-| [DEFERRED.md](DEFERRED.md) | Conscious "not now" items with revisit triggers |
-| **ROADMAP.md** (this) | Proposed next work: problem → design → acceptance |
-
-Items graduate out of here: into `PLAN.md` as a phase when scheduled, into `DEFERRED.md` if
-consciously dropped, or deleted once shipped (git history is authoritative).
+The [developer guides](docs/dev/) describe the implementation. The
+[archive](docs/archive/) preserves the original design and phase plan.
 
 ## Basis
 
@@ -65,9 +60,9 @@ Status is the tree as of 2026-11-28 (see [Status drift](#status-drift) for detai
 | **R17** | [Self-taught lifecycle (curator)](#r17--self-taught-lifecycle-curator) | ✅ | 🟡 P2 | M | — |
 | **R18** | [Skills in the cluster store](#r18--skills-in-the-cluster-store) | ✅ | 🟠 P1 | L | R15, R17 |
 | **R19** | [Sign and pin the skill handler](#r19--sign-and-pin-the-skill-handler) | ✅ | 🔴 P0 | S | — |
-| **R22** | [Provider / modality layer](#r22--provider--modality-layer) — *[Providers](/dev/PROVIDERS)* | ✅ | 🟠 P1 | L | R23, R24 |
-| **R23** | [External drivers as skills](#r23--external-drivers-as-skills) — *[Providers](/dev/PROVIDERS)* | ⬜ | 🟡 P2 | M | — |
-| **R24** | [Turn trace export](#r24--turn-trace-export) — *[Trace](/dev/TRACE)* | ✅ | 🟠 P1 | M | — |
+| **R22** | [Provider / modality layer](#r22--provider--modality-layer) — *[Providers](docs/dev/PROVIDERS.md)* | ✅ | 🟠 P1 | L | R23, R24 |
+| **R23** | [External drivers as skills](#r23--external-drivers-as-skills) — *[Providers](docs/dev/PROVIDERS.md)* | ⬜ | 🟡 P2 | M | — |
+| **R24** | [Turn trace export](#r24--turn-trace-export) — *[Trace](docs/dev/TRACE.md)* | ✅ | 🟠 P1 | M | — |
 | **R27** | [The config sweep](#r27--the-config-sweep-done-2026-08-17) | ✅ | 🟠 P1 | M | — |
 | **R25** | [Retire the node functions that select nothing](#r25--retire-the-node-functions-that-do-not-select-anything) | ✅ | 🟡 P2 | S | — |
 | **R26** | [A second vendor per generation modality](#r26--a-second-vendor-per-generation-modality) | ✅ | 🟠 P1 | M | R22 |
@@ -1248,7 +1243,7 @@ The proposal below was one list. It is now two items — see [Re-split](#re-spli
 
 🟨 **Items 1–4 done (2026-11-30); item 5, the `lobslaw history` CLI, is open.** Everything here
 operates on result lists the current code already produces. No new bucket, no FSM-resident derived
-state, no migration. See [MEMORY.md, Ranking](/dev/MEMORY#ranking).
+state, no migration. See [MEMORY.md, Ranking](docs/dev/MEMORY.md#ranking).
 
 Where the build departs from the proposal below:
 
@@ -3115,7 +3110,7 @@ the commit message rather than quietly rewriting the test.
 
 ## R22 — Provider / modality layer
 
-Full design: [`docs/dev/PROVIDERS.md`](/dev/PROVIDERS). Decision:
+Full design: [`docs/dev/PROVIDERS.md`](docs/dev/PROVIDERS.md). Decision:
 `lobslaw-provider-modality`.
 
 ### Problem
@@ -3172,7 +3167,7 @@ the thing that moved was one of four axes: interaction shape, billing
 unit, credential kind, artifact delivery. They will keep moving. So the
 interface makes those the only things a driver states, and everything
 above it blind to them — full definitions in
-[PROVIDERS](/dev/PROVIDERS#the-interface).
+[PROVIDERS](docs/dev/PROVIDERS.md#the-interface).
 
 The load-bearing choices:
 
@@ -3480,7 +3475,7 @@ of them.
 
 ## R23 — External drivers as skills
 
-Full design: [`docs/dev/PROVIDERS.md`](/dev/PROVIDERS). Decision:
+Full design: [`docs/dev/PROVIDERS.md`](docs/dev/PROVIDERS.md). Decision:
 `lobslaw-external-drivers`.
 
 ### Problem
@@ -3524,7 +3519,7 @@ is irrelevant for generation and unacceptable for `chat`.
 
 ## R24 — Turn trace export
 
-Full design: [`docs/dev/TRACE.md`](/dev/TRACE). Decision:
+Full design: [`docs/dev/TRACE.md`](docs/dev/TRACE.md). Decision:
 `lobslaw-turn-trace`.
 
 ### Problem
@@ -5440,7 +5435,7 @@ early with no resolver, so the judge is never called. Any measurement has to sta
 ## R38 — a watch that only speaks when something changed
 
 ✅ **Done (2026-11-30).** 🟠 P1. `internal/watch` plus `watch_create` / `watch_list` / `watch_cancel` /
-`watch_report`; the mechanics are in [SCHEDULER.md](/dev/SCHEDULER). Three choices the text below
+`watch_report`; the mechanics are in [SCHEDULER.md](docs/dev/SCHEDULER.md). Three choices the text below
 left open: the first report is announced (it is the baseline, and a threshold already met must not
 stay silent), `max_failures` is a per-watch parameter clamped to 1–20, and `stopped_reason` /
 `max_failures` were added to `WatchState` so `watch_list` can say why a watch ended. `WatchState`

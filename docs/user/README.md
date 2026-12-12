@@ -1,26 +1,17 @@
-# lobslaw — User Docs
+# Operator guides
 
-For people installing, configuring, and running lobslaw. Developer docs live in [`../dev/`](../dev/).
+Start with [installation](../docs/getting-started/index.md) or go straight to
+[Docker Compose](../docs/getting-started/docker-compose.md) or
+[building from source](../docs/getting-started/from-source.md).
 
-## Status
-
-User docs are stubs until the project reaches running-end-to-end state (Phase 5 ships the first useful agent loop; Phase 6 adds channels). This directory will grow as features become user-visible.
-
-## Planned contents
-
-| Doc | Topic |
+| Task | Guide |
 |---|---|
-| `OVERVIEW.md` | What lobslaw is, how it differs from hosted assistants, threat model |
-| `INSTALL.md` | Container image, binary install, required dependencies |
-| `CONFIG.md` | `config.toml` reference — every knob with defaults |
-| `CLUSTER.md` | Running as a cluster — seed nodes, mTLS bootstrap, adding members |
-| `SKILLS.md` | Installing and authoring skills; `policy.d/` for operator overrides |
-| [`CHANNELS.md`](./CHANNELS.md) | REST / Telegram channel setup and message flow |
-| `BACKUP.md` | Snapshotting, restoring, migrating between nodes |
-| `TROUBLESHOOTING.md` | Common failure modes and resolutions |
-| `FAQ.md` | Recurring questions |
+| Connect to a running node | [Sign in](../docs/getting-started/sign-in.md) and [send a first message](../docs/getting-started/first-message.md) |
+| Configure a deployment | [Configuration reference](../docs/configuration/reference.md), [providers](../docs/configuration/providers.md) and [secrets](../docs/configuration/secrets.md) |
+| Set up Telegram and Google Workspace | [Single-host walkthrough](GETTING_STARTED.md) |
+| Connect a channel | [Channel configuration](../docs/configuration/channels.md) and [channel walkthroughs](CHANNELS.md) |
+| Manage a cluster | [Membership](../docs/operating/cluster-membership.md) and [certificate rotation](../docs/operating/cert-rotation.md) |
+| Export, import or back up data | [Portable archives](ARCHIVE.md) |
+| Diagnose problems | [Doctor](../docs/operating/doctor.md) and [CLI reference](../docs/operating/cli.md) |
 
-## If you're looking for something now
-
-- **What is lobslaw?** — [../../README.md](../../README.md) at repo root has the entry-point.
-- **How do the internals work?** — [`../dev/`](../dev/) has subsystem docs.
+For implementation details, see the [developer guides](../dev/).
