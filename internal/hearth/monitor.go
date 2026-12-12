@@ -192,6 +192,22 @@ func (s *Service) observation(ctx context.Context, m monitorRecord, owner string
 	return value, nil
 }
 
+const alertsFull = "archive inbox items to resume monitor checks"
+
+// Keep the receipt in the same edit as the observation or fix. Replaying
+// delivery must never run an investigation or an external write again.
+func addMonitorAlert(w *workspace, d Delivery) {
+	if !addDelivery(w, d) {
+		w.PendingAlerts = append(w.PendingAlerts, d)
+	}
+}
+
+func deliverPendingAlerts(w *workspace) {
+	for len(w.PendingAlerts) > 0 && addDelivery(w, w.PendingAlerts[0]) {
+		w.PendingAlerts = w.PendingAlerts[1:]
+	}
+}
+
 func (s *Service) check(ctx context.Context, owner, id string, manual bool) error {
 	if !s.checks.TryLock() {
 		return errConflict
@@ -207,6 +223,11 @@ func (s *Service) check(ctx context.Context, owner, id string, manual bool) erro
 	if m == nil {
 		return errNotFound
 	}
+	// Checks are serialized and each produces at most one alert. Reserve
+	// room before reading or acting, even if the inbox fills during a call.
+	if len(w.PendingAlerts) >= maxDeliveries {
+		return errors.New(alertsFull)
+	}
 	if m.Attempt != "" {
 		if m.Paused {
 			return nil
@@ -218,7 +239,7 @@ func (s *Service) check(ctx context.Context, owner, id string, manual bool) erro
 			}
 			a.Paused = true
 			a.Status = "Previous fix outcome uncertain; inspect the source before resuming"
-			addDelivery(w, Delivery{ID: a.Attempt, Title: a.Name, Kind: "update", Bot: a.Bot, Team: a.Team, Text: a.Status, Date: time.Now().UTC()})
+			addMonitorAlert(w, Delivery{ID: a.Attempt, Title: a.Name, Kind: "update", Bot: a.Bot, Team: a.Team, Text: a.Status, Date: time.Now().UTC()})
 			return nil
 		})
 	}
@@ -258,7 +279,7 @@ func (s *Service) recordObservation(owner, id string, m *monitorRecord, value st
 		if readErr != nil {
 			msg := readErr.Error()
 			if a.Status != msg {
-				addDelivery(w, Delivery{ID: newID(), Title: a.Name, Text: msg, Kind: "update", Bot: a.Bot, Team: a.Team, Date: now})
+				addMonitorAlert(w, Delivery{ID: newID(), Title: a.Name, Text: msg, Kind: "update", Bot: a.Bot, Team: a.Team, Date: now})
 			}
 			a.Status = msg
 			return nil
@@ -274,7 +295,7 @@ func (s *Service) recordObservation(owner, id string, m *monitorRecord, value st
 				a.Attempt = attempt
 				a.Status = "Applying the configured fix"
 			} else {
-				addDelivery(w, Delivery{ID: newID(), Title: a.Name, Text: "The monitored field **" + a.Field + "** is now: " + value, Kind: "update", Bot: a.Bot, Team: a.Team, Date: now})
+				addMonitorAlert(w, Delivery{ID: newID(), Title: a.Name, Text: "The monitored field **" + a.Field + "** is now: " + value, Kind: "update", Bot: a.Bot, Team: a.Team, Date: now})
 			}
 			if a.Investigation != "" && a.FixURL == "" {
 				j := Job{ID: newID(), Title: a.Name, Outcome: a.Investigation, Bot: a.Bot, Team: a.Team, Context: "Observed field " + a.Field + ": " + value, Formats: []string{"pdf", "csv"}, Created: now, State: "queued", Origin: "monitor:" + id}
@@ -346,7 +367,7 @@ func (s *Service) dispatchMonitorFix(ctx context.Context, owner, id string, m *m
 		} else {
 			a.Paused = true
 		}
-		addDelivery(w, Delivery{ID: attempt, Title: a.Name, Text: msg, Kind: "update", Bot: a.Bot, Team: a.Team, Date: time.Now().UTC()})
+		addMonitorAlert(w, Delivery{ID: attempt, Title: a.Name, Text: msg, Kind: "update", Bot: a.Bot, Team: a.Team, Date: time.Now().UTC()})
 		return nil
 	})
 }
@@ -362,7 +383,7 @@ func (s *Service) blockFix(owner, id, attempt, msg string) error {
 		a.Attempt = ""
 		a.Paused = true
 		a.Status = msg
-		addDelivery(w, Delivery{ID: attempt, Title: a.Name, Kind: "update", Bot: a.Bot, Team: a.Team, Text: msg, Date: time.Now().UTC()})
+		addMonitorAlert(w, Delivery{ID: attempt, Title: a.Name, Kind: "update", Bot: a.Bot, Team: a.Team, Text: msg, Date: time.Now().UTC()})
 		return nil
 	})
 }
