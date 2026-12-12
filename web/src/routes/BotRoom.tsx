@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toolDisplayName } from "../toolNames";
 import { api, type Bot, type InboxItem, type ReportReference, type TaskApproval, type TranscriptMessage } from "../api";
@@ -64,6 +65,8 @@ export interface ConversationPresentation {
   liveJobs?: { bots: string[]; reports: LiveJobReport[]; progress?: Progress[] | null; now?: number };
   /** Shown first among the header actions, for example the decisions waiting on the reader. */
   headerActions?: ReactNode;
+  /** Where the header actions render instead of the room head, as on phones; the name row is then for screen readers only. */
+  actionsSlot?: HTMLElement | null;
   /** Chips above the composer that put their text in the box; the send stays with the reader. */
   /** Shown under the greeting; firstOnly ones go once the chat has begun, the rest move above the message box. */
   suggestions?: { label: string; text: string; firstOnly?: boolean }[];
@@ -311,9 +314,15 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     return true;
   }));
 
+  const actions = <div className="room-actions">
+    {presentation?.headerActions}
+    {!presentation?.demo && <button className={presentation ? "hb-btn hb-head-btn" : "btn ghost sm"} aria-expanded={settings} aria-controls="bot-settings" onClick={() => { setSettings((v) => !v); setVisitedSettings(true); }}>
+      {settings ? "Close" : "Settings"}
+    </button>}
+  </div>;
   return (
     <div ref={room} className={`chat${presentation ? " hb-room" : ""}`} style={presentation ? undefined : botVars(bot.id)}>
-      <header className="room-head">
+      <header className={`room-head${presentation?.actionsSlot ? " sr-only" : ""}`}>
         {portrait?.(bot.id, 24, ask ? "waiting" : busy || (work ?? []).some(item => item.status === "claimed") ? "working" : undefined) ?? <Mascot id={bot.id} size={30} dim={!bot.enabled} working={busy || (work ?? []).some((item) => item.status === "claimed")} />}
         <div className="grow">
           <div className="room-nm">
@@ -324,12 +333,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           {presentation ? <div className="meta">{[bot.is_coordinator ? presentation.role : bot.description, presentation.demo && "Scripted preview · no model connected"].filter(Boolean).join(" · ")}</div>
             : <div className="meta">{bot.description || `bot:${bot.id}`}</div>}
         </div>
-        <div className="room-actions">
-          {presentation?.headerActions}
-          {!presentation?.demo && <button className={presentation ? "hb-btn hb-head-btn" : "btn ghost sm"} aria-expanded={settings} aria-controls="bot-settings" onClick={() => { setSettings((v) => !v); setVisitedSettings(true); }}>
-            {settings ? "Close" : "Settings"}
-          </button>}
-        </div>
+        {(slot => slot ? createPortal(actions, slot) : actions)(presentation?.actionsSlot)}
       </header>
 
       {/* What a screen reader is told, and the only thing on this
