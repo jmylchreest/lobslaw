@@ -208,7 +208,7 @@ func terminal(state string) bool {
 	return false
 }
 
-func addDelivery(w *workspace, d Delivery) {
+func addDelivery(w *workspace, d Delivery) bool {
 	if len(w.Deliveries) >= maxDeliveries {
 		var oldest *Delivery
 		for _, entry := range w.Deliveries {
@@ -220,9 +220,11 @@ func addDelivery(w *workspace, d Delivery) {
 			delete(w.Deliveries, oldest.ID)
 		}
 	}
-	if len(w.Deliveries) < 500 {
-		w.Deliveries[d.ID] = &d
+	if len(w.Deliveries) >= maxDeliveries {
+		return false
 	}
+	w.Deliveries[d.ID] = &d
+	return true
 }
 
 func (s *Service) stepJob(ctx context.Context, owner string, j Job) {

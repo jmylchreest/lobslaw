@@ -65,7 +65,11 @@ func (s *Service) snapshot(owner string) Snapshot {
 		out.Schedules = append(out.Schedules, *v)
 	}
 	for _, v := range w.Monitors {
-		out.Monitors = append(out.Monitors, v.Monitor)
+		m := v.Monitor
+		if !m.Paused && len(w.PendingAlerts) >= maxDeliveries {
+			m.Status = alertsFull
+		}
+		out.Monitors = append(out.Monitors, m)
 	}
 	sort.Slice(out.Jobs, func(i, j int) bool { return out.Jobs[i].Created.After(out.Jobs[j].Created) })
 	sort.Slice(out.Deliveries, func(i, j int) bool { return out.Deliveries[i].Date.After(out.Deliveries[j].Date) })
@@ -190,6 +194,9 @@ func (s *Service) updateRecord(w http.ResponseWriter, r *http.Request, owner, ki
 					if in.Archived != nil {
 						d.Archived = *in.Archived
 					}
+				}
+				if in.Archived != nil && *in.Archived {
+					deliverPendingAlerts(w)
 				}
 				return nil
 			})
