@@ -192,7 +192,7 @@ func (s *Service) observation(ctx context.Context, m monitorRecord, owner string
 	return value, nil
 }
 
-const alertsFull = "Monitor checks are waiting for space. Archive inbox items to resume."
+const alertsFull = "archive inbox items to resume monitor checks"
 
 // Keep the receipt in the same edit as the observation or fix. Replaying
 // delivery must never run an investigation or an external write again.
