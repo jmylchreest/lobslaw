@@ -41,7 +41,7 @@ func TestReportChatNeverFoldsIntoOrdinaryWaiter(t *testing.T) {
 				const report = "Authorized report body"
 				for i, input := range []struct{ message, report string }{{"Ordinary question", ""}, {"Question about the file", report}} {
 					go func() {
-						done <- s.runBotChat(t.Context(), claims, "fern", input.message, input.report, botChatJob{}, nil, func() (chatEmitter, error) { return func(string, proto.Message) {}, nil })
+						done <- s.runBotChat(t.Context(), claims, "fern", input.message, input.report, botChatJob{}, nil, nil, func() (chatEmitter, error) { return func(string, proto.Message) {}, nil })
 					}()
 					synctest.Wait()
 					if s.gate.queueLen(key) != i+1 {

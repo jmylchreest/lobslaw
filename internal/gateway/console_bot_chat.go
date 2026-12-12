@@ -28,7 +28,7 @@ type chatEmitter func(string, proto.Message)
 // botChatJob is a message about one of the hob's Hearth jobs, with the job's bounded context.
 type botChatJob struct{ ID, Request, Context string }
 
-func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, message, report string, job botChatJob, attachments []types.Attachment, begin func() (chatEmitter, error)) error {
+func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, message, report string, job botChatJob, attachments []types.Attachment, clarifier *turn.Clarifier, begin func() (chatEmitter, error)) error {
 	if s.runner == nil {
 		return status.Error(codes.Unavailable, "this node cannot run turns")
 	}
@@ -130,6 +130,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		emit("reply", taskEvidenceEvent{taskChatReply(task, turnID)})
 		return nil
 	}
+	req.Clarifier = clarifier
 	resp, err := s.runner.Run(ctx, req)
 	err = leaseExecutionError(ctx, err)
 	if err != nil {
