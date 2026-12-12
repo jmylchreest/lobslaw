@@ -1,4 +1,4 @@
-/* Phone: header with the view toggle and chips, the needs-you banner, the bottom bar and the More sheet. */
+/* Phone: header with the room's buttons and chips, the needs-you banner, the bottom bar and the More sheet. */
 @media (max-width: 660px) {
   .hb { --hb-phone-bar: 57px; --hb-chrome: 93px; }
   .hb-chat-workspace .hb-layout { background: var(--hb-card); }
@@ -12,13 +12,6 @@
   .hb-top .hb-workshop { overflow: hidden; color: var(--hb-ink); font: 600 14px/1.3 var(--hb-sans); white-space: nowrap; text-overflow: ellipsis; }
   .hb .hb-top .hb-workshop select { min-height: 45px; margin: -10px 0 -5px; }
 
-  .hb-view-toggle { display: flex; flex: none; border: 1px solid var(--hb-rule); border-radius: 10px; }
-  .hb .hb-view-toggle button { position: relative; height: 28px; padding: 0 12px; border: 0; border-radius: 0; background: var(--hb-card); color: var(--hb-body); font: 400 13px/1 var(--hb-sans); }
-  .hb .hb-view-toggle button:first-child { border-radius: 9px 0 0 9px; }
-  .hb .hb-view-toggle button:last-child { border-radius: 0 9px 9px 0; }
-  .hb-view-toggle button::before { content: ""; position: absolute; inset: -11px 0 -6px; }
-  .hb-view-toggle button:hover:not([aria-pressed="true"]) { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); color: var(--hb-ink); }
-  .hb .hb-view-toggle button[aria-pressed="true"] { background: var(--hb-ink); color: var(--hb-card); font-weight: 500; }
 
   .hb-chips { display: flex; gap: 6px; box-sizing: border-box; height: 45px; margin: -5px -14px -10px; padding: 5px 14px 10px; overflow-x: auto; scrollbar-width: none; }
   .hb-chips::-webkit-scrollbar { display: none; }
@@ -45,13 +38,19 @@
   .hb-phone-banner-more { color: var(--hb-muted); }
   .hb-phone-banner-action { flex: none; color: var(--hb-moss); font-weight: 600; }
   /* The banner says it on phones, so the chat header's pill steps aside. */
-  .hb-room .room-actions .hb-decision-pill { display: none; }
+  .hb .room-actions .hb-decision-pill { display: none; }
   .hb-room.hb-job-thread .room-head { grid-template-columns: 24px minmax(0,1fr) auto; }
   .hb-room.hb-job-thread .room-actions { grid-column: 3; grid-row: 1; }
+  /* The name row is for screen readers once its buttons move up; block layout keeps its heading a real box. */
+  .hb-room .room-head.sr-only { display: block; min-height: 0; padding: 0; }
+  .hb-top-actions { display: flex; flex: none; margin-left: auto; }
+  .hb-top-actions .room-actions { display: flex; gap: 6px; }
+  .hb-top-actions .hb-btn { position: relative; min-height: 32px; }
+  .hb-top-actions .hb-btn::before { content: ""; position: absolute; inset: -12px -4px -6px; }
 
   /* The Board stacks its columns and scrolls with the page, above the bottom bar. */
   .hb-board-layout { height: auto; min-height: calc(100dvh - var(--hb-chrome) - var(--hb-phone-bar)); }
-  .hb-board { gap: 16px; padding: 16px 14px 20px; overflow: visible; }
+  .hb-board { gap: 16px; padding: 16px var(--hb-margin) 20px; overflow: visible; }
   .hb-board-head { flex-wrap: wrap; row-gap: 16px; }
   .hb-board-columns { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .hb-board-id { white-space: nowrap; }

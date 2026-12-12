@@ -1,7 +1,7 @@
 /* The schedule builder at /schedules/new: the form, then a Summary card beside it. */
 
 .hb-schedule-page { min-height: calc(100dvh - var(--hb-chrome)); background: var(--hb-deep); }
-.hb-schedule-builder { display: grid; grid-template-columns: minmax(0, 720px) 380px; justify-content: center; gap: 28px; padding: 26px 32px; }
+.hb-schedule-builder { display: grid; grid-template-columns: minmax(0, 720px) 380px; gap: 28px; padding: 26px var(--hb-margin); }
 .hb-sb-main { display: grid; align-content: start; gap: 22px; min-width: 0; }
 .hb-sb-main > .hb-breadcrumb { column-gap: 4px; font-size: var(--hb-text-small); }
 .hb-sb-main > .hb-breadcrumb a { color: var(--hb-moss); font-weight: 600; }

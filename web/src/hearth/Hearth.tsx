@@ -53,7 +53,7 @@ import "./styles/thread.css";
 import "./styles/board.css";
 import "./styles/phone.css";
 
-interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void; threads:JobThread[]; newJob:(job?:Partial<JobDraft>)=>void }
+interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void; threads:JobThread[]; newJob:(job?:Partial<JobDraft>)=>void; topActions:HTMLDivElement|null }
 const Context = createContext<Desk | null>(null);
 export const useDesk = () => use(Context)!;
 export function Badge({state}:{state:string}) {return <span className={`hb-badge ${state}`}>{labels[state]||state}</span>}
@@ -205,12 +205,14 @@ export function Hearth() {
     .filter(thread => thread.kind === "chat" || !team || thread.job?.team === team.id);
   // Layout follows the route <Routes> renders: useMatch decodes the path and matches it as the routes below do.
   const home = !!useMatch("/");
-  // Full-width pages under the header; the hob list is chat navigation.
-  const wide = [useMatch("/inbox"), useMatch("/inbox/:deliveryId"), useMatch("/hobs"), useMatch("/schedules/*"), useMatch("/board")].some(Boolean);
   const botRoute = useMatch("/bots/:botId"), newBot = !!useMatch("/bots/new");
   const chatBot = newBot ? undefined : botRoute?.params.botId;
   const threadRoute = useMatch("/threads/:threadId");
   const chat = home || !!chatBot || !!threadRoute;
+  // The hob list is chat navigation, so only chat and job threads show it; every other page is full width.
+  const threadPage = [useMatch("/threads"), useMatch("/jobs/:jobId")].some(Boolean);
+  const wide = !chat && !threadPage;
+  const approvalsRoute = !!useMatch("/approvals/*");
   const profileRoute = useMatch("/hobs/:botId");
   const details = [useMatch("/inbox/:deliveryId"), useMatch("/artifacts/:artifactId"), profileRoute, useMatch("/jobs/:jobId")];
   const mobileDetail = details.some(Boolean);
@@ -221,6 +223,8 @@ export function Hearth() {
   const phone = usePhoneLayout();
   const { theme } = useHearthTheme();
   const navIds = useId();
+  // On phones the room's buttons sit in the header's top row, so the hob's name row can go.
+  const [topActions, setTopActions] = useState<HTMLDivElement | null>(null);
   const docking = onBoard && !phone;
   useEffect(() => {
     if (!docking) return;
@@ -264,7 +268,7 @@ export function Hearth() {
         // Chat stays current in any hob's conversation, which NavLink cannot express.
         return to === "/"
           ? <Link key={to} to={to} className={chat ? "active" : ""} aria-current={chat ? "page" : undefined} {...naming}>{content}</Link>
-          : <NavLink key={to} to={to} className={({ isActive }) => isActive ? "active" : ""} {...naming}>{content}</NavLink>;
+          : <NavLink key={to} to={to} className={({ isActive }) => isActive || to === "/inbox" && approvalsRoute ? "active" : ""} {...naming}>{content}</NavLink>;
       })}
       {phone && <MoreTab name={userName} demo={!!state?.demo} onSearch={() => setCommandOpen(true)} />}
     </nav>
@@ -275,7 +279,7 @@ export function Hearth() {
       <title>{title}</title>
       <div className={`hb${mobileDetail ? " hb-focused" : ""}${chat ? " hb-chat-workspace" : ""}`} data-theme={theme}>
         <a className="hb-skip" href="#hearth-main">Skip to content</a>
-        {phone ? <WorkspaceHeader groups={groups} team={team} onGroupChange={setGroup}>
+        {phone ? <WorkspaceHeader groups={groups} team={team} onGroupChange={setGroup} actionsRef={setTopActions}>
           <PhoneChips bots={bots} coordinator={coordinator} state={state} approvals={teamApprovals} work={work} inbox={summary} threads={threads}
             currentBot={home ? coordinator?.id : chatBot} currentThread={threadRoute?.params.threadId} />
         </WorkspaceHeader> : (
@@ -344,7 +348,7 @@ export function Hearth() {
             {state?.prefs.checksPaused && !onSchedules && <p className="hb-notice hb-paused-note">Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
             {message && <div className="hb-receipt" role="status">{message}<button onClick={() => setMessage("")} aria-label="Dismiss message">×</button></div>}
             {!state ? (!error && <p className="hb-loading">Opening your workspace…</p>) : (
-              <Context value={{ inbox: summary, work, state, bots, team, user, reload: load, mutate, setMessage, coordinator, approvals: teamApprovals, taskRecords: approvals, debug, setDebug, showDailyBrief, setShowDailyBrief, threads, newJob }}>
+              <Context value={{ inbox: summary, work, state, bots, team, user, reload: load, mutate, setMessage, coordinator, approvals: teamApprovals, taskRecords: approvals, debug, setDebug, showDailyBrief, setShowDailyBrief, threads, newJob, topActions }}>
                 <MascotPortrait value={renderHearthPortrait}>
                 <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)} quietSample={state.demo && !state.chatStarted}
                   threadPath={id => id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(id)}`}>
@@ -411,7 +415,7 @@ function LegacyAssignment(){
 }
 
 function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<void>}){
-  const {botId}=useParams();const {state,bots,coordinator,team,user,inbox,taskRecords,work,debug,showDailyBrief,threads,newJob}=useDesk();
+  const {botId}=useParams();const {state,bots,coordinator,team,user,inbox,taskRecords,work,debug,showDailyBrief,threads,newJob,topActions}=useDesk();
   const {sessions}=useChatSessions();
   const [params,setParams]=useSearchParams();
   const id=botId||coordinator?.id;
@@ -466,6 +470,7 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
     taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports,progress:state.progress,now:serverNow(state)},pending:pending.length?pending:undefined,
     suggestions:main&&state.chatExample?[{label:"Try an example",text:state.chatExample}]
       :main&&!state.demo&&serverTools?startersFor(bot.tools,serverTools.map(t=>t.name)).slice(0,3).map(s=>({label:s.start,text:s.first,firstOnly:true})):undefined,you:personName(user),
+    actionsSlot:topActions,
     headerActions:<>{decisions}{main&&(column?<CatchUpButton onClick={catchUp}/>
       :<button ref={todayButton} type="button" className="hb-btn hb-head-btn" aria-haspopup="dialog" aria-expanded={sheet} onClick={()=>setSheet(true)}>Today</button>)}</>,
   }}/>
