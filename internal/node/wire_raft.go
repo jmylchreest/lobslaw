@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sync/atomic"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/dataformat"
 	"github.com/jmylchreest/lobslaw/internal/discovery"
 	"github.com/jmylchreest/lobslaw/internal/grpcinterceptors"
+	"github.com/jmylchreest/lobslaw/internal/logging"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
@@ -141,6 +143,15 @@ func (n *Node) establishRaftMembership(ctx context.Context) error {
 			n.log.Info("raft: resuming with existing state",
 				"node_id", n.cfg.NodeID,
 				"servers", formatServers(n.raft.ConfigurationServers()))
+			if old, stale := n.raft.StaleSelfAddress(); stale {
+				n.log.Info("raft: reconciling changed advertise address", "old_address", old, "new_address", n.advertise)
+				join := func(ctx context.Context, leader raft.ServerAddress) error {
+					// Report each failed attempt once in the reconciliation loop.
+					ctx = logging.Into(ctx, slog.New(slog.DiscardHandler))
+					return n.discCli.JoinCluster(ctx, []string{string(leader)}, discovery.DefaultDialTimeout)
+				}
+				go reconcileRaftAddress(ctx, n.raft, raft.ServerID(n.cfg.NodeID), raft.ServerAddress(n.advertise), join, raftAddressRetryInterval, n.log)
+			}
 			return nil
 		}
 		return fmt.Errorf("raft data dir at %q has prior state but does not list this node (%q) as a voter — current servers: %v. "+
@@ -192,6 +203,47 @@ func (n *Node) establishRaftMembership(ctx context.Context) error {
 		"node_id", n.cfg.NodeID,
 		"reason", bootstrapReason(candidates))
 	return nil
+}
+
+type raftAddressMembership interface {
+	IsLeader() bool
+	LeaderAddress() raft.ServerAddress
+	StaleSelfAddress() (raft.ServerAddress, bool)
+	AddVoterContext(context.Context, raft.ServerID, raft.ServerAddress) error
+}
+
+func reconcileRaftAddress(ctx context.Context, member raftAddressMembership, id raft.ServerID, addr raft.ServerAddress, join func(context.Context, raft.ServerAddress) error, retry time.Duration, log *slog.Logger) error {
+	old, stale := member.StaleSelfAddress()
+	if !stale {
+		return nil
+	}
+	ticker := time.NewTicker(retry)
+	defer ticker.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if recorded, _ := member.StaleSelfAddress(); recorded == addr {
+			log.Info("raft: advertise address reconciled", "old_address", old, "new_address", addr)
+			return nil
+		}
+		attemptCtx, cancel := context.WithTimeout(ctx, discovery.DefaultDialTimeout)
+		var err error
+		if member.IsLeader() {
+			err = member.AddVoterContext(attemptCtx, id, addr)
+		} else if leader := member.LeaderAddress(); leader != "" {
+			err = join(attemptCtx, leader)
+		}
+		cancel()
+		if err != nil {
+			log.Warn("raft: advertise address reconciliation failed", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 func bootstrapReason(candidates []string) string {

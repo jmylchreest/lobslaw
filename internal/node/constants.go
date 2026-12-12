@@ -13,6 +13,7 @@ const (
 	defaultRaftJoinTimeout    time.Duration = 30 * time.Second
 	joinCandidateWait         time.Duration = 2 * time.Second
 	membershipPollInterval    time.Duration = 200 * time.Millisecond
+	raftAddressRetryInterval  time.Duration = 5 * time.Second
 	startupLeaderWait         time.Duration = 5 * time.Second
 	nodeGracefulStopTimeout   time.Duration = 10 * time.Second
 	backgroundStopTimeout     time.Duration = 10 * time.Second

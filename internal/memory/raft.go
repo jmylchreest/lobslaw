@@ -241,6 +241,16 @@ func (n *RaftNode) IsInConfiguration() bool {
 	return false
 }
 
+// StaleSelfAddress reports this node's recorded address and whether it differs from LocalAddr.
+func (n *RaftNode) StaleSelfAddress() (raft.ServerAddress, bool) {
+	for _, s := range n.ConfigurationServers() {
+		if s.ID == n.nodeID {
+			return s.Address, s.Address != n.localAddr
+		}
+	}
+	return "", false
+}
+
 // ConfigurationServers returns the raft servers currently in the
 // committed configuration. Useful for diagnostics + the orphan
 // fail-fast message ("you're not in the config; the config has X").
