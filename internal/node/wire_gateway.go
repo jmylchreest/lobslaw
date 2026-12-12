@@ -17,6 +17,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/mcp"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/notify"
+	"github.com/jmylchreest/lobslaw/internal/questionjournal"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
 	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -280,6 +281,16 @@ func (n *Node) wireNotifySinks(tg *gateway.TelegramHandler, sl *gateway.SlackHan
 	n.log.Debug("compute: notify registered")
 }
 
+func (n *Node) channelQuestions(ch config.GatewayChannelConfig, token string) (gateway.QuestionJournal, error) {
+	if !ch.AllowQuestions {
+		return nil, nil
+	}
+	if n.cfg.DataDir == "" {
+		return nil, errors.New("allow_questions requires a data directory")
+	}
+	return questionjournal.Open(filepath.Join(n.cfg.DataDir, "auth", "channel-questions"), ch.Type, token)
+}
+
 // buildSlackHandler resolves both Slack tokens and constructs the
 // handler. Two tokens with different jobs: the bot token signs Web API
 // calls, the app token opens Socket Mode. Either missing is fatal at
@@ -310,7 +321,12 @@ func (n *Node) buildSlackHandler(ch config.GatewayChannelConfig, runner turn.Run
 		gate = n.leaderGate
 	}
 
+	questions, err := n.channelQuestions(ch, botToken)
+	if err != nil {
+		return nil, err
+	}
 	return gateway.NewSlackHandler(gateway.SlackConfig{
+		Questions:         questions,
 		BotToken:          botToken,
 		AppToken:          appToken,
 		AllowedChannels:   ch.AllowedChannels,
@@ -414,7 +430,12 @@ func (n *Node) buildTelegramHandler(ch config.GatewayChannelConfig, runner turn.
 			}
 		}
 	}
+	questions, err := n.channelQuestions(ch, botToken)
+	if err != nil {
+		return nil, err
+	}
 	return gateway.NewTelegramHandler(gateway.TelegramConfig{
+		Questions:   questions,
 		NotifyTasks: ch.NotifyTasks, ConsoleURL: n.cfg.UIWeb.PublicURL, NotificationRecipients: recipients,
 		IncomingDir:      n.incomingDir(),
 		Notices:          n.notices,

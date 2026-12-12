@@ -196,6 +196,10 @@ func (c *Config) Validate() error {
 	if err := validateSandboxRequire(c.Sandbox.Require); err != nil {
 		return err
 	}
+	return c.validateGatewayChannels()
+}
+
+func (c *Config) validateGatewayChannels() error {
 	signals := 0
 	for _, ch := range c.Gateway.Channels {
 		// One bot number, one signal-cli: `lobslaw signal link` and the
@@ -204,6 +208,9 @@ func (c *Config) Validate() error {
 			if signals++; signals > 1 {
 				return fmt.Errorf("%w: only one [[gateway.channels]] entry may have type = \"signal\"", types.ErrInvalidConfig)
 			}
+		}
+		if ch.AllowQuestions && ch.Type != "telegram" && ch.Type != "slack" {
+			return fmt.Errorf("%w: allow_questions is unsupported on %s. Use Telegram or Slack", types.ErrInvalidConfig, ch.Type)
 		}
 		if ch.NotifyTasks && (ch.Type != "telegram" || c.UIWeb.PublicURL == "") {
 			return fmt.Errorf("%w: notify_tasks requires a Telegram channel and [ui-web].public_url", types.ErrInvalidConfig)

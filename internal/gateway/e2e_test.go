@@ -46,6 +46,13 @@ func ensureEchoBinary(t *testing.T) string {
 // responses AND verify the agent's call log.
 func buildTestAgentStack(t *testing.T, responses ...compute.MockResponse) (*compute.Agent, *tools.Registry, *compute.MockProvider) {
 	t.Helper()
+	return buildPolicyAgentStack(t, &lobslawv1.PolicyRule{
+		Id: "allow-all", Subject: "*", Action: "*", Resource: "*", Effect: "allow", Priority: 1,
+	}, nil, responses...)
+}
+
+func buildPolicyAgentStack(t *testing.T, rule *lobslawv1.PolicyRule, builtins *tools.Builtins, responses ...compute.MockResponse) (*compute.Agent, *tools.Registry, *compute.MockProvider) {
+	t.Helper()
 	dir := t.TempDir()
 
 	key, err := crypto.GenerateKey()
@@ -58,12 +65,6 @@ func buildTestAgentStack(t *testing.T, responses ...compute.MockResponse) (*comp
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	// Seed an allow-all policy rule so the Executor's policy gate
-	// doesn't reject tool invocations.
-	rule := &lobslawv1.PolicyRule{
-		Id: "allow-all", Subject: "*", Action: "*", Resource: "*",
-		Effect: "allow", Priority: 1,
-	}
 	raw, err := proto.Marshal(rule)
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +78,9 @@ func buildTestAgentStack(t *testing.T, responses ...compute.MockResponse) (*comp
 	hooksDisp := hooks.NewDispatcher(nil, nil)
 	executor := compute.NewExecutor(registry, policyEngine, hooksDisp, compute.ExecutorConfig{}, nil)
 
+	if builtins != nil {
+		executor.SetBuiltins(builtins)
+	}
 	provider := compute.NewMockProvider(responses...)
 	agent, err := compute.NewAgent(compute.AgentConfig{
 		Provider: provider,

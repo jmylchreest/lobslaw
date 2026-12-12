@@ -130,3 +130,43 @@ func TestClarificationFailureStopsTurn(t *testing.T) {
 		})
 	}
 }
+
+func TestChannelClarificationRestoresBudget(t *testing.T) {
+	for _, channel := range []string{"telegram", "slack"} {
+		t.Run(channel, func(t *testing.T) {
+			env := newAgentEnv(t,
+				MockResponse{ToolCalls: []ToolCall{{ID: "billing", Name: askUser, Arguments: `{"question":"Period?"}`}}},
+				MockResponse{ToolCalls: []ToolCall{{ID: "later", Name: "echo", Arguments: `{}`}}},
+			)
+			registerNoopTool(t, env, "echo")
+			req := turn.Request{CheckpointQuestions: true, Claims: &types.Claims{UserID: "alice", Scope: "*"}, Channel: channel, ChannelID: "direct", TurnID: "original", Message: "Compare", Caps: turn.BudgetCaps{MaxToolCalls: 1}}
+			paused, err := env.agent.Run(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if paused.Question == nil || paused.NeedsConfirmation || paused.BudgetState.ToolCalls != 1 || len(env.mock.Calls()) != 1 {
+				t.Fatalf("did not pause: %+v", paused)
+			}
+			req.Spent = paused.BudgetState
+			req.Caps = turn.BudgetCaps{}
+			final, err := env.agent.ResumeQuestion(t.Context(), req, paused.Messages, "Monthly", paused.QuestionCaps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !final.NeedsConfirmation || !strings.Contains(final.ConfirmationReason, "tool_calls") {
+				t.Fatalf("lost budget cap: %+v", final)
+			}
+			calls := env.mock.Calls()
+			if len(calls) != 2 || slices.ContainsFunc(calls[1].Tools, func(tool Tool) bool { return tool.Name == askUser }) {
+				t.Fatal("question was replayed or offered again")
+			}
+			result := calls[1].Messages[len(calls[1].Messages)-1]
+			if result.ToolCallID != "billing" || result.Role != "tool" || !strings.Contains(result.Content, "Monthly") {
+				t.Fatalf("bad binding: %+v", result)
+			}
+			if _, err = env.agent.ResumeQuestion(t.Context(), req, final.Messages, "yes", paused.QuestionCaps); err == nil {
+				t.Fatal("approval accepted as a question")
+			}
+		})
+	}
+}

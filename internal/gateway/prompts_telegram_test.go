@@ -44,7 +44,7 @@ func newTGPromptHarness(t *testing.T, agent *compute.Agent, cfg TelegramConfig) 
 		h.calls = append(h.calls, tgAPICall{Method: method, Body: body})
 		h.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true}`))
+		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":987}}`))
 	}))
 	t.Cleanup(h.api.Close)
 

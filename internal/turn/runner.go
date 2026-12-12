@@ -9,3 +9,10 @@ type Runner interface {
 	Run(ctx context.Context, req Request) (*Response, error)
 	Resume(ctx context.Context, req Request, prior []Message) (*Response, error)
 }
+
+// QuestionRunner is implemented only by a local runner that can restore a
+// paused tool call without granting approval or relaxing its budget.
+type QuestionRunner interface {
+	Runner
+	ResumeQuestion(ctx context.Context, req Request, prior []Message, answer string, savedCaps BudgetCaps) (*Response, error)
+}
