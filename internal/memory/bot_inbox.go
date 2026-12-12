@@ -16,6 +16,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/textutil"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -181,7 +182,7 @@ func (s *InboxService) Journal(ctx context.Context, item *lobslawv1.BotInboxItem
 	item.CompletedAt = item.CreatedAt
 	item.Revision = 1
 	item.ClaimedBy, item.ClaimExpiresAt, item.Attempts = "", nil, 0
-	item.Result = truncate(item.Result, MaxInboxResult)
+	item.Result = textutil.PrefixBytes(item.Result, MaxInboxResult)
 	if err := s.apply(ctx, lobslawv1.LogOp_LOG_OP_PUT, item, nil, ""); err != nil {
 		return nil, err
 	}
@@ -326,7 +327,7 @@ func (s *InboxService) Resolve(ctx context.Context, recipient, id string, outcom
 		return nil, ErrClaimConflict
 	}
 	next := proto.Clone(item).(*lobslawv1.BotInboxItem)
-	next.Result = truncate(outcome.Result, MaxInboxResult)
+	next.Result = textutil.PrefixBytes(outcome.Result, MaxInboxResult)
 	next.WorkRestrictions = turn.CombineRestrictions(item.WorkRestrictions, outcome.WorkRestrictions)
 	next.UntrustedExposure = item.UntrustedExposure || outcome.UntrustedExposure
 	next.ConnectorProvenance = turn.CombineProvenance(item.ConnectorProvenance, outcome.ConnectorProvenance)
@@ -572,7 +573,7 @@ func validateInboxItem(item *lobslawv1.BotInboxItem) error {
 	if !botIDPattern.MatchString(item.GetRecipient()) {
 		return fmt.Errorf("inbox: recipient %q is not a valid bot id", item.GetRecipient())
 	}
-	item.Subject = truncate(strings.TrimSpace(item.GetSubject()), MaxInboxSubject)
+	item.Subject = textutil.PrefixBytes(strings.TrimSpace(item.GetSubject()), MaxInboxSubject)
 	if strings.TrimSpace(item.GetBody()) == "" {
 		return errors.New("inbox: body required; an empty item is a turn with nothing to do")
 	}
@@ -580,7 +581,7 @@ func validateInboxItem(item *lobslawv1.BotInboxItem) error {
 		return fmt.Errorf("inbox: body is %d bytes, over the %d-byte cap; it becomes a turn's prompt", n, MaxInboxBody)
 	}
 	if item.GetSubject() == "" {
-		item.Subject = truncate(firstLine(item.GetBody()), MaxInboxSubject)
+		item.Subject = textutil.PrefixBytes(firstLine(item.GetBody()), MaxInboxSubject)
 	}
 	if item.GetKind() == lobslawv1.InboxKind_INBOX_KIND_UNSPECIFIED {
 		item.Kind = lobslawv1.InboxKind_INBOX_KIND_TASK
@@ -647,13 +648,6 @@ func InboxStatusName(s lobslawv1.InboxStatus) string { return inboxStatusName(s)
 // InboxKindName renders a kind for a human.
 func InboxKindName(k lobslawv1.InboxKind) string {
 	return strings.ToLower(strings.TrimPrefix(k.String(), "INBOX_KIND_"))
-}
-
-func truncate(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	return s[:max]
 }
 
 func firstLine(s string) string {
