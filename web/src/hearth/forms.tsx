@@ -50,7 +50,7 @@ export function GiveJob() {
     const zone = scheduleZone(state.prefs.timezone);
     // New job's Schedule for later opens the builder with ?cadence=once; any cadence the builder offers can be asked for.
     const asked = cadenceOptions.find((option) => option.value === query.get("cadence") && (!option.sampleOnly || state.demo));
-    return { cadence: asked?.value ?? "daily", time: "06:30", date: zoneDate(zone, 1), days: [], zone };
+    return { cadence: asked?.value ?? example?.cadence ?? "daily", time: "06:30", date: zoneDate(zone, 1), days: [], zone };
   });
   const [changingZone, setChangingZone] = useState(false);
   const [runs, setRuns] = useState<RunsPreview>();
@@ -205,6 +205,7 @@ export function GiveJob() {
                   onClick={() => {
                     setTitle(suggestion.title);
                     setOutcome(suggestion.outcome);
+                    changeTiming({ cadence: suggestion.cadence });
                   }}
                 >
                   {suggestion.title}

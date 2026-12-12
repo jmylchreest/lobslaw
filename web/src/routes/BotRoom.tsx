@@ -362,7 +362,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                   {portrait?.(bot.id, 78) ?? <Mascot id={bot.id} size={56} />}
                   <div className="nm">{presentation?.main ? `What can we take care of?` : name}</div>
                   <div className="desc">{sample ? "Load the workshop example to see how the team hands off work. No model is connected, so replies are scripted." : presentation?.main ? `Tell ${name} what you need. Your chief of staff can work with the other hobs and bring their findings back here.` : bot.description || "Ask it something."}</div>
-                  {starters}
+                  {!draft.trim() && starters}
                 </div>
               )}
               {/* One flat keyed list, so an entry gaining or losing its day line keeps its element and state. */}

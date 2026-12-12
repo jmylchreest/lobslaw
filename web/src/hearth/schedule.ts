@@ -23,12 +23,12 @@ export const cadenceOptions: readonly { value: Cadence; label: string; sampleOnl
 export const deliveryFormats = [{ value: "pdf", label: "PDF" }, { value: "csv", label: "CSV" }, { value: "md", label: "Markdown" }] as const;
 
 const dailyBrief = hobStarters.find(starter => starter.name === "Daily Brief")!;
-/** Ready-made jobs offered as chips above the job field. */
-export const scheduleSuggestions = [
-  { title: "Morning brief", outcome: dailyBrief.first },
-  { title: "Support queue digest", outcome: "Summarise the support queue: what came in, what is stuck and what needs a reply today." },
-  { title: "Weekly GitHub summary", outcome: "Summarise this week's pull requests and issues: what merged, what is waiting for review and anything blocked." },
-] as const;
+/** Ready-made jobs offered as chips above the job field, each with the cadence its title promises. */
+export const scheduleSuggestions: readonly { title: string; outcome: string; cadence: Cadence }[] = [
+  { title: "Morning brief", outcome: dailyBrief.first, cadence: "daily" },
+  { title: "Support queue digest", outcome: "Summarise the support queue: what came in, what is stuck and what needs a reply today.", cadence: "daily" },
+  { title: "Weekly GitHub summary", outcome: "Summarise this week's pull requests and issues: what merged, what is waiting for review and anything blocked.", cadence: "weekly" },
+];
 
 /** The zone a new schedule starts in: the workspace's saved zone when it is valid, otherwise the browser's. Never "". */
 export const scheduleZone = (saved: string | undefined) => isTimeZone(saved) ? saved : browserTimeZone();

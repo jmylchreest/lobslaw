@@ -308,6 +308,12 @@ try {
     await expect(opening.getByText("What can we take care of?")).toBeVisible();
     await expect(opening.getByRole("group", { name: "Suggestions" }).getByRole("button", { name: "Try an example", exact: true })).toBeVisible();
     await expect(opening).not.toContainText("current time");
+    // A typed draft hides the chips, so one click cannot replace it.
+    const firstMessage = firstPage.getByRole("textbox", { name: "Message" });
+    await firstMessage.fill("My own words");
+    assert.equal(await firstPage.getByRole("button", { name: "Try an example", exact: true }).count(), 0, "a starter could replace the typed draft");
+    await firstMessage.fill("");
+    await expect(opening.getByRole("button", { name: "Try an example", exact: true })).toBeVisible();
     const approve = firstPage.getByRole("complementary", { name: "Today", exact: true }).getByRole("button", { name: "Approve once", exact: true });
     await expect(approve).toBeVisible();
     await expect(approve).not.toHaveClass(/\bprimary\b/);
@@ -320,10 +326,24 @@ try {
     await expect(about).not.toHaveAttribute("open");
     await expect(about.getByRole("heading", { name: "The Hearth’s heartbeat" })).toBeHidden();
     await assertHobAccessibility(firstPage);
-    await examples.getByRole("link", { name: "Use Support queue digest", exact: true }).click();
+    // An example brings its cadence with it, so the weekly one saves as weekly.
+    await examples.getByRole("link", { name: "Use Weekly GitHub summary", exact: true }).click();
     await firstPage.waitForURL(url => url.pathname === "/schedules/new");
-    await expect(firstPage.locator("#hb-title")).toHaveValue("Support queue digest");
-    await expect(firstPage.locator("#hb-outcome")).toHaveValue(/^Summarise the support queue/);
+    await expect(firstPage.locator("#hb-title")).toHaveValue("Weekly GitHub summary");
+    await expect(firstPage.locator("#hb-outcome")).toHaveValue(/^Summarise this week's pull requests/);
+    await expect(firstPage.getByRole("radio", { name: "Weekly", exact: true })).toBeChecked();
+    let savedSchedule;
+    await firstPage.route("**/v1/hearth/schedules", route => {
+      if (route.request().method() !== "POST") return route.continue();
+      savedSchedule = route.request().postDataJSON();
+      return route.fulfill({ status: 409, json: { error: "not saved in this test" } });
+    });
+    await firstPage.getByRole("button", { name: "Create schedule", exact: true }).click();
+    await expect.poll(() => savedSchedule?.cadence).toBe("weekly");
+    assert.equal(savedSchedule.title, "Weekly GitHub summary");
+    // The chips under the job field carry theirs too.
+    await firstPage.getByRole("button", { name: "Support queue digest", exact: true }).click();
+    await expect(firstPage.getByRole("radio", { name: "Daily", exact: true })).toBeChecked();
     await firstContext.close();
   }
   // With two workshops the switcher lists both, in the header above 900px and in the account menu from 661px to 900px, and choosing one switches the roster.
