@@ -252,9 +252,11 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 				return nil
 			}
 			return errNoChange
-		}); err != nil {
+		}); err != nil && !errors.Is(err, ErrWorkspaceFull) {
 			return
 		}
+		// Even a legacy workspace without reserved space can read a
+		// successful PostOnce and try to commit its terminal state.
 		j.State, j.Error = "working", ""
 	}
 	if s.opts.Read == nil {
@@ -267,7 +269,7 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 	if o.State != "done" && o.State == j.State && o.Task == j.Task && o.Error == j.Error {
 		return
 	}
-	_ = s.edit(owner, func(w *workspace) error {
+	err = s.edit(owner, func(w *workspace) error {
 		r := w.Jobs[j.ID]
 		if r == nil || terminal(r.State) {
 			return errNoChange
@@ -313,7 +315,27 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 		r.Artifact, r.Delivery, r.State = a.ID, r.ID, "delivered"
 		addDelivery(w, Delivery{ID: r.ID, Title: a.Title, Kind: "result", Bot: r.Bot, Team: r.Team, Date: v.Date, Artifact: a.ID, Version: v.Number, Job: r.ID})
 		if w.Deliveries[r.ID] == nil {
-			return errors.New("inbox is full")
+			r.Delivery = ""
+			r.Error = "The inbox is full. The report is available in the library."
+		}
+		return nil
+	})
+	if !errors.Is(err, ErrWorkspaceFull) || (o.State != "done" && !terminal(o.State)) {
+		return
+	}
+	// The rejected copy (including blobs and any new version) was never
+	// published. Start from the committed workspace and keep the outcome
+	// without a delivery. Transient failures retry on the next heartbeat.
+	_ = s.edit(owner, func(w *workspace) error {
+		r := w.Jobs[j.ID]
+		if r == nil || terminal(r.State) {
+			return errNoChange
+		}
+		r.State, r.Task = o.State, o.Task
+		r.Error = "Workspace storage is full. Inspect the worker's execution record."
+		if o.State == "done" {
+			r.State = "failed"
+			r.Error = "Work finished, but the workspace is full. Check the worker's result before starting again."
 		}
 		return nil
 	})
