@@ -92,9 +92,10 @@ func TestReconcileRaftAddress(t *testing.T) {
 				return
 			}
 			wantCalls := 1
-			if name == "already matching" {
+			switch name {
+			case "already matching":
 				wantCalls = 0
-			} else if name == "retry failure" || name == "await configuration" {
+			case "retry failure", "await configuration":
 				wantCalls = 2
 			}
 			if err != nil || member.stale || calls != wantCalls {

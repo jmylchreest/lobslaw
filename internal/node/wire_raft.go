@@ -150,7 +150,9 @@ func (n *Node) establishRaftMembership(ctx context.Context) error {
 					ctx = logging.Into(ctx, slog.New(slog.DiscardHandler))
 					return n.discCli.JoinCluster(ctx, []string{string(leader)}, discovery.DefaultDialTimeout)
 				}
-				go reconcileRaftAddress(ctx, n.raft, raft.ServerID(n.cfg.NodeID), raft.ServerAddress(n.advertise), join, raftAddressRetryInterval, n.log)
+				go func() {
+					_ = reconcileRaftAddress(ctx, n.raft, raft.ServerID(n.cfg.NodeID), raft.ServerAddress(n.advertise), join, raftAddressRetryInterval, n.log)
+				}()
 			}
 			return nil
 		}
