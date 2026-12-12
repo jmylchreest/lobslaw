@@ -416,4 +416,4 @@ REST images and audio use a two-step flow: send raw bytes to `/v1/uploads`
 with a supported media `Content-Type`, then include `upload_ids: ["upload-…"]`
 in `/v1/messages`. Both requests require a valid JWT for the same user and must
 reach the same gateway process. Upload IDs expire after one hour and do not
-survive restart. See [upload examples and limits](../docs/configuration/channels.md).
+survive restart. See [upload examples and limits](configuration/channels.md).
