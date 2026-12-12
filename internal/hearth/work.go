@@ -252,9 +252,11 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 				return nil
 			}
 			return errNoChange
-		}); err != nil {
+		}); err != nil && !errors.Is(err, ErrWorkspaceFull) {
 			return
 		}
+		// Even a legacy workspace without reserved space can read a
+		// successful PostOnce and try to commit its terminal state.
 		j.State, j.Error = "working", ""
 	}
 	if s.opts.Read == nil {
@@ -267,56 +269,80 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 	if o.State != "done" && o.State == j.State && o.Task == j.Task && o.Error == j.Error {
 		return
 	}
+	err = s.edit(owner, func(w *workspace) error {
+		return recordJobOutcome(w, j.ID, o)
+	})
+	if !errors.Is(err, ErrWorkspaceFull) || (o.State != "done" && !terminal(o.State)) {
+		return
+	}
+	// The rejected copy (including blobs and any new version) was never
+	// published. Start from the committed workspace and keep the outcome
+	// without a delivery. Transient failures retry on the next heartbeat.
 	_ = s.edit(owner, func(w *workspace) error {
 		r := w.Jobs[j.ID]
 		if r == nil || terminal(r.State) {
 			return errNoChange
 		}
-		r.State, r.Task, r.Error = o.State, o.Task, o.Error
-		if o.State != "done" {
-			if terminal(o.State) {
-				addDelivery(w, Delivery{ID: r.ID, Title: r.Title, Kind: "job", Text: "The job ended: " + o.State, Bot: r.Bot, Team: r.Team, Date: time.Now().UTC(), Job: r.ID})
-			}
-			return nil
-		}
-		if strings.TrimSpace(o.Text) == "" {
+		r.State, r.Task = o.State, o.Task
+		r.Error = "Workspace storage is full. Inspect the worker's execution record."
+		if o.State == "done" {
 			r.State = "failed"
-			r.Error = "The worker did not return a report."
-			return nil
-		}
-		if len(o.Text) > 128<<10 {
-			r.State = "failed"
-			r.Error = "The report exceeds the workspace size limit. Inspect the result in the hob's conversation."
-			return nil
-		}
-		a := w.Artifacts[r.Artifact]
-		if a == nil {
-			a = &Artifact{ID: r.ID, Title: r.Title, Bot: r.Bot, Team: r.Team}
-			w.Artifacts[a.ID] = a
-		}
-		if len(a.Versions) >= 20 {
-			r.State = "failed"
-			r.Error = "This artifact reached its version limit."
-			return nil
-		}
-		v := Version{Number: len(a.Versions) + 1, Text: o.Text, Date: time.Now().UTC(), Job: r.ID, Base: r.Base, Files: []File{}}
-		for _, format := range r.Formats {
-			b, _ := renderFile(a.Title, v, format)
-			if w.Blobs == nil {
-				w.Blobs = map[string][]byte{}
-			}
-			key := r.ID + "-" + format
-			w.Blobs[key] = b
-			v.Files = append(v.Files, File{Name: "report." + format, Format: format, Size: len(b), Blob: key})
-		}
-		a.Versions = append(a.Versions, v)
-		r.Artifact, r.Delivery, r.State = a.ID, r.ID, "delivered"
-		addDelivery(w, Delivery{ID: r.ID, Title: a.Title, Kind: "result", Bot: r.Bot, Team: r.Team, Date: v.Date, Artifact: a.ID, Version: v.Number, Job: r.ID})
-		if w.Deliveries[r.ID] == nil {
-			return errors.New("inbox is full")
+			r.Error = "Work finished, but the workspace is full. Check the worker's result before starting again."
 		}
 		return nil
 	})
+}
+
+func recordJobOutcome(w *workspace, id string, o Outcome) error {
+	r := w.Jobs[id]
+	if r == nil || terminal(r.State) {
+		return errNoChange
+	}
+	r.State, r.Task, r.Error = o.State, o.Task, o.Error
+	if o.State != "done" {
+		if terminal(o.State) {
+			addDelivery(w, Delivery{ID: r.ID, Title: r.Title, Kind: "job", Text: "The job ended: " + o.State, Bot: r.Bot, Team: r.Team, Date: time.Now().UTC(), Job: r.ID})
+		}
+		return nil
+	}
+	if strings.TrimSpace(o.Text) == "" {
+		r.State = "failed"
+		r.Error = "The worker did not return a report."
+		return nil
+	}
+	if len(o.Text) > 128<<10 {
+		r.State = "failed"
+		r.Error = "The report exceeds the workspace size limit. Inspect the result in the hob's conversation."
+		return nil
+	}
+	a := w.Artifacts[r.Artifact]
+	if a == nil {
+		a = &Artifact{ID: r.ID, Title: r.Title, Bot: r.Bot, Team: r.Team}
+		w.Artifacts[a.ID] = a
+	}
+	if len(a.Versions) >= 20 {
+		r.State = "failed"
+		r.Error = "This artifact reached its version limit."
+		return nil
+	}
+	v := Version{Number: len(a.Versions) + 1, Text: o.Text, Date: time.Now().UTC(), Job: r.ID, Base: r.Base, Files: []File{}}
+	for _, format := range r.Formats {
+		b, _ := renderFile(a.Title, v, format)
+		if w.Blobs == nil {
+			w.Blobs = map[string][]byte{}
+		}
+		key := r.ID + "-" + format
+		w.Blobs[key] = b
+		v.Files = append(v.Files, File{Name: "report." + format, Format: format, Size: len(b), Blob: key})
+	}
+	a.Versions = append(a.Versions, v)
+	r.Artifact, r.Delivery, r.State = a.ID, r.ID, "delivered"
+	addDelivery(w, Delivery{ID: r.ID, Title: a.Title, Kind: "result", Bot: r.Bot, Team: r.Team, Date: v.Date, Artifact: a.ID, Version: v.Number, Job: r.ID})
+	if w.Deliveries[r.ID] == nil {
+		r.Delivery = ""
+		r.Error = "The inbox is full. The report is available in the library."
+	}
+	return nil
 }
 
 func renderFile(title string, v Version, format string) ([]byte, string) {

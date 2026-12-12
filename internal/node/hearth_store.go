@@ -83,8 +83,11 @@ func decodeHearthRecord(key crypto.Key, sealed []byte) ([]byte, error) {
 }
 
 func (s hearthStore) Save(ctx context.Context, owner string, record hearth.WorkspaceRecord) error {
-	if !strings.HasPrefix(owner, "user:") || s.key == (crypto.Key{}) || len(record.Data) > hearthJSONLimit {
-		return errors.New("hearth: invalid owner or workspace storage is full")
+	if !strings.HasPrefix(owner, "user:") || s.key == (crypto.Key{}) {
+		return errors.New("hearth: invalid owner or missing workspace key")
+	}
+	if record.ReserveBytes < 0 || len(record.Data) > hearthJSONLimit-record.ReserveBytes {
+		return hearth.ErrWorkspaceFull
 	}
 	var packed bytes.Buffer
 	w := gzip.NewWriter(&packed)
@@ -94,8 +97,8 @@ func (s hearthStore) Save(ctx context.Context, owner string, record hearth.Works
 	if err := w.Close(); err != nil {
 		return err
 	}
-	if packed.Len() > hearthCompressedLimit {
-		return errors.New("hearth: workspace storage is full")
+	if packed.Len() > hearthCompressedLimit-record.ReserveBytes {
+		return hearth.ErrWorkspaceFull
 	}
 	sealed, err := crypto.Seal(s.key, packed.Bytes())
 	if err != nil {
