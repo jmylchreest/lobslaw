@@ -20,9 +20,9 @@ it("puts Chat, Board, Inbox, Schedules, Files and Team in the header tabs, in th
   expect(link).toContain('aria-current="page"');
 });
 
-it.each(["/approvals", "/approvals/request"])("does not highlight Inbox on %s", path => {
+it.each(["/approvals", "/approvals/request"])("highlights Inbox on %s without calling it the current page", path => {
   const inbox = workspace(path).match(/<a [^>]*href="\/inbox"[^>]*>/)![0];
-  expect(inbox).not.toContain("active");
+  expect(inbox).toContain('class="active"');
   expect(inbox).not.toContain("aria-current");
 });
 

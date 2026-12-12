@@ -235,7 +235,7 @@ it("drops a stale report's percent and says how long the hob has been quiet", ()
 });
 
 it("puts a working hob's fresh report under its name in the hob list", () => {
-  const list = (extra: Partial<Snapshot>) => render("/artifacts", "working", extra).match(/<nav class="hb-channel-list"[^>]*>(.*?)<\/nav>/s)![1];
+  const list = (extra: Partial<Snapshot>) => render("/threads", "working", extra).match(/<nav class="hb-channel-list"[^>]*>(.*?)<\/nav>/s)![1];
   const fresh = list(reported(12, 60));
   expect(fresh).toMatch(/aria-label="Fern, working, lead" aria-describedby="[^"]+-fern-progress"/);
   expect(fresh).toMatch(/<span class="hb-channel-status" id="[^"]+-fern-progress"><span class="sr-only">Working · <\/span><bdi>Comparing \u202Ethree pricing pages<\/bdi> <span class="hb-channel-percent">60%<\/span><\/span>/);
@@ -246,7 +246,7 @@ it("puts a working hob's fresh report under its name in the hob list", () => {
 });
 
 it("lists job threads under the hobs in the channel list, which Inbox, Team and Schedules leave out", () => {
-  const list = render("/artifacts", "waiting").replaceAll(" data-discover=\"true\"", "").match(/<nav class="hb-channel-list"[^>]*>(.*?)<\/nav>/s)![1];
+  const list = render("/threads", "waiting").replaceAll(" data-discover=\"true\"", "").match(/<nav class="hb-channel-list"[^>]*>(.*?)<\/nav>/s)![1];
   expect(list).toMatch(/<div class="hb-thread-group" role="group" aria-labelledby="([^"]+)"><div class="hb-eyebrow" id="\1">Job threads<\/div>/);
   expect(list).toContain('<a class="hb-thread-row attention" href="/threads/scan"><span class="hb-thread-number">HOB-142</span><span class="hb-thread-title"><bdi dir="auto">Pricing scan</bdi></span><span class="sr-only">, needs you, 1 request</span>');
   for (const route of ["/inbox", "/hobs", "/schedules"]) expect(render(route, "waiting")).not.toContain("hb-thread-row");

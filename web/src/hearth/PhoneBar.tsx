@@ -1,24 +1,12 @@
-import { useMatch, useNavigate, Link } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import type { Bot, InboxItem, TaskApproval } from "../api";
 import { useChatSessions } from "../components/ChatSessions";
 import { useApprovalDrawer } from "./ApprovalDrawer";
 import { Portrait, useDesk } from "./Hearth";
 import { threadLabel, threadPath, type JobThread } from "./jobThreads";
 import type { Snapshot } from "./model";
-import { BOARD_PATH, hobRequests, jobChips, phoneDecisions, type PhoneDecision } from "./phone";
+import { hobRequests, jobChips, phoneDecisions, type PhoneDecision } from "./phone";
 import { botName, hobStatus, isSampleRequest, requestCopy, type InboxSummary } from "./presentation";
-
-/** The phone header's Chat | Board toggle; each side opens its view. */
-export function ChatBoardToggle() {
-  const navigate = useNavigate();
-  const home = !!useMatch("/"), bot = useMatch("/bots/:botId"), thread = !!useMatch("/threads/:threadId");
-  const chat = home || thread || !!bot && bot.params.botId !== "new";
-  const board = !!useMatch(BOARD_PATH);
-  return <div className="hb-view-toggle" role="group" aria-label="View">
-    <button type="button" aria-pressed={chat} onClick={() => navigate("/")}>Chat</button>
-    <button type="button" aria-pressed={board} onClick={() => navigate(BOARD_PATH)}>Board</button>
-  </div>;
-}
 
 /** The phone's chips row: each hob with its status ring and requests, then a chip per open job thread. */
 export function PhoneChips({ bots, coordinator, state, approvals, work, inbox, threads, currentBot, currentThread }: {
