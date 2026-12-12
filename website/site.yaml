@@ -1,0 +1,26 @@
+sites:
+  - id: hob
+    title: Hob
+    description: A self-hosted AI team of your own.
+    base_url: "{env:HOME_URL}"
+    theme: press
+    routing:
+      - match: "orchard-assets/**"
+        publisher: r2
+        base_url: "{env:R2_PUBLIC_URL}"
+
+publishers:
+  - id: r2
+    driver: cloudflare-r2
+    bucket: "{env:R2_BUCKET}"
+    account_id: "{env:CLOUDFLARE_ACCOUNT_ID}"
+    public_url: "{env:R2_PUBLIC_URL}"
+    delete_orphaned: false
+  - id: worker
+    driver: command
+    command: ["wrangler", "deploy", "--name", "{env:SITE_WORKER}", "--config", "{env:ORCHARD_CONFIG}", "--assets", "{dir}"]
+
+environments:
+  - name: production
+    publish: [r2, worker]
+    allow_publish: false

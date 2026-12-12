@@ -14,7 +14,7 @@ formats and backup path. Current data is reused on subsequent restarts.
 
 Historical logs with ambiguous schema provenance require the explicit offline
 workflow, and cluster-wide contract changes wait for compatible, ready members.
-See [Data upgrades and recovery](../../docs/docs/operating/data-migrations.md).
+See [Data upgrades and recovery](../../docs/user/operating/data-migrations.md).
 Do not remove the data volume or regenerate its memory key when updating.
 
 ## Layout
