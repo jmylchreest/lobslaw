@@ -10,12 +10,9 @@ For people modifying lobslaw itself. End-user docs live in [`../user/`](../user/
 
 | Area | Doc | Covers |
 |---|---|---|
-| Cluster / Raft | *(tbd — MEMORY.md covers storage-side for now)* | Node startup, membership, Raft transport |
 | Discovery | [DISCOVERY.md](DISCOVERY.md) | Seed list, DNS expansion, UDP broadcast |
 | Memory | [MEMORY.md](MEMORY.md) | Store, Recall, Search, FindClusters, Forget, Dream + merge flow, Adjudicator |
 | Sandbox | [SANDBOX.md](SANDBOX.md) | Namespaces, Landlock, seccomp, reexec helper, policy.d |
-| Policy engine | *(tbd — linked from MEMORY.md + SANDBOX.md for now)* | Rule walk, conditions, evaluator injection |
-| Executor | *(tbd)* | Tool invocation pipeline, env whitelist, capped output |
 | Agent loop | [AGENT.md](AGENT.md) | RunToolCallLoop, resolver, promptgen, LLM client, budget |
 | Bots | [BOTS.md](BOTS.md) | Named agents as principals, ownership, per-bot soul overlay |
 | Providers | [PROVIDERS.md](PROVIDERS.md) | **Design.** Drivers vs providers, modalities as tools, per-modality failover, external drivers as skills |
@@ -23,7 +20,25 @@ For people modifying lobslaw itself. End-user docs live in [`../user/`](../user/
 | Gateway (channels) | [GATEWAY.md](GATEWAY.md) | REST server, Telegram webhook, confirmation prompts, JWT validator |
 | Scheduler | [SCHEDULER.md](SCHEDULER.md) | Sleep-until-due loop, CAS claim, PlanService, built-in agent:turn handler |
 | Storage | [STORAGE.md](STORAGE.md) | Mount Manager + Watcher, local/nfs/rclone backends, StorageService gRPC |
-| Skills | [SKILLS.md](SKILLS.md) | Manifest-driven user skills, registry + invoker (python/bash), sandbox integration pending |
+| Skills | [SKILLS.md](SKILLS.md) | Manifest-driven user skills, registry + invoker (python/bash), sandbox integration |
+
+## Operations and integrations
+
+- [Data migrations](DATA_MIGRATIONS.md), [rolling upgrades](ROLLING_UPGRADES.md) and [backups](BACKUP.md)
+- [Console operations](CONSOLE_OPERATIONS.md), [attachments](CONSOLE_ATTACHMENTS.md) and [resumable chat](RESUMABLE_CHAT.md)
+- [Task approvals](TASK_APPROVALS.md) and [logging and redaction](LOGGING.md)
+- [Google Calendar](GOOGLE_CALENDAR.md) and [GitHub](GITHUB.md)
+- [Soul format and effective state](SOUL.md)
+- [Command-risk model comparison](MODEL_COMPARISON.md)
+
+## Project history and plans
+
+- [Roadmap](../../ROADMAP.md) and [deferred work](DEFERRED.md)
+- [Historical design, implementation plan and deployment notes](../archive/)
+
+## Contributing
+
+Create a feature branch and keep commits small and focused.
 
 ## Conventions
 
@@ -100,15 +115,3 @@ The scanner matters most for `.aide/shared/`: it is committed, this repository
 is public, and the export above is automatic — so a credential an agent writes
 into a decision mid-session is published on the next push, with no human having
 read that diff. Everything else in a commit, you wrote and reviewed.
-
-## Contributing
-
-*(TODO — this section lands with Phase 12 polish. For now: create a feature branch, keep commits small and topical, respect the conventions above.)*
-
-- [Soul implementation and format review](SOUL.md) — effective state, prompt separation, field audit, and proposed extensions.
-
-- [Logging and secret redaction](LOGGING.md) — shared filtering pipeline, dependency adapters, and safe errors.
-
-- [Google Calendar](GOOGLE_CALENDAR.md): per-user OAuth, independent read/write grants, exact event confirmations, and deployment setup.
-
-- [GitHub](GITHUB.md): per-user GitHub App device flow, read tools and egress boundaries.

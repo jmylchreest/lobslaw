@@ -6,7 +6,7 @@ import { useHearthTheme } from "../hearth/hearthTheme";
 
 const signInFlag = "hob:signed-in:v1";
 const tryHob = "https://github.com/jmylchreest/lobslaw#try-the-workshop";
-const signInGuide = "https://github.com/jmylchreest/lobslaw/blob/main/docs/docs/getting-started/sign-in.md";
+const signInGuide = "https://github.com/jmylchreest/lobslaw/blob/main/docs/user/getting-started/sign-in.md";
 
 function hasSignedIn() {
   try { return localStorage.getItem(signInFlag) === "true"; } catch { return false; }

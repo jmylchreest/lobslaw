@@ -137,6 +137,12 @@ func (s *rollingRPC) UpgradeStatus(context.Context, *pb.UpgradeStatusRequest) (*
 func (s *rollingRPC) ChangeUpgrade(ctx context.Context, r *pb.ChangeUpgradeRequest) (*pb.ChangeUpgradeResponse, error) {
 
 	switch r.Action {
+	case "test-member-ready":
+		if ready, status := s.node.MemberReady(); !ready {
+			return nil, errors.New(status)
+		}
+		out, err := s.node.UpgradeStatus()
+		return &pb.ChangeUpgradeResponse{Status: out}, err
 	case "test-work-restrictions", "test-work-restrictions-omitted":
 		return s.verifyWorkRestrictions(r.Action == "test-work-restrictions-omitted")
 	case "test-exposed-actions", "test-exposed-actions-omitted":
@@ -1029,4 +1035,32 @@ func (s *rollingRPC) verifyWorkRestrictions(omitted bool) (*pb.ChangeUpgradeResp
 		return nil, errors.New("work restrictions lost across rollout")
 	}
 	return &pb.ChangeUpgradeResponse{}, nil
+}
+
+// TestRollingReadiness exercises the real leader status RPC used by follower probes.
+func TestRollingReadiness(t *testing.T) {
+	candidate, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := newRollingChildren(t, candidate)
+	leader := nodes[0]
+	rollingWait(t, func() bool { return currentRollingLeader(nodes) == leader })
+	for _, n := range nodes[1:] {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		_, err := pb.NewNodeServiceClient(leader.conn).AddMember(ctx, &pb.AddMemberRequest{NodeId: n.cfg.ID, Address: n.cfg.Addr, Voter: true})
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := leader.write("readiness"); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range nodes {
+		rollingWait(t, func() bool {
+			_, err := n.change(&pb.ChangeUpgradeRequest{Action: "test-member-ready"})
+			return err == nil
+		})
+	}
 }
