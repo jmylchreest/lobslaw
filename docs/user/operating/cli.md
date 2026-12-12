@@ -912,3 +912,13 @@ Transfer leadership to a caught-up configured voter before replacing the leader:
 ```sh
 lobslaw cluster upgrade transfer --context prod --member node-2
 ```
+
+Remove a retired or failed member (the member itself can be offline):
+
+```sh
+lobslaw cluster upgrade remove --context prod --member node-3
+```
+
+Transfer leadership away before stopping and removing a leader. Removal requires
+`--member`, no prepared upgrade transition, and a reachable majority of the
+remaining voters with verified identities. See [cluster membership](cluster-membership.md).

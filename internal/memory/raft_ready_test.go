@@ -146,8 +146,13 @@ func TestMemberReadyHeldFSMAndLeaderBarrier(t *testing.T) {
 	if err := leader.Raft.LeadershipTransferToServer(follower.nodeID, follower.localAddr).Error(); err != nil {
 		t.Fatal(err)
 	}
-	if !follower.IsLeader() {
-		t.Fatal("transfer did not elect the held follower")
+	// The transfer future resolves before the target has won the election.
+	deadline = time.Now().Add(testRaftTimeout)
+	for !follower.IsLeader() {
+		if time.Now().After(deadline) {
+			t.Fatal("transfer did not elect the held follower")
+		}
+		time.Sleep(testRaftPollInterval)
 	}
 	if ready, status := follower.MemberReady(); ready || status != "catching-up" {
 		t.Fatalf("leader before barrier = %v, %q", ready, status)

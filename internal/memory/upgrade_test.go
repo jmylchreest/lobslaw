@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -194,4 +195,113 @@ func TestUpgradeCompletedRetryChecksTarget(t *testing.T) {
 		t.Fatal("retry accepted after membership changed")
 	}
 
+}
+
+func TestRemoveUpgradeMemberStoppedFollower(t *testing.T) {
+	nodes := controlCluster(t)
+	leader := nodes[0]
+	if err := nodes[2].Shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	var probed []raft.ServerID
+	leader.SetUpgradeProbe(func(ctx context.Context, member raft.Server) (*UpgradePeer, error) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Fatal("probe has no deadline")
+		}
+		probed = append(probed, member.ID)
+		if member.ID != nodes[1].nodeID {
+			t.Fatalf("probed %s; want remaining follower b", member.ID)
+		}
+		return &UpgradePeer{ID: string(member.ID)}, nil
+	})
+	status, err := leader.ChangeUpgrade(t.Context(), &pb.ChangeUpgradeRequest{Action: "remove", TargetNodeId: "c"})
+	if err != nil || status == nil {
+		t.Fatalf("remove = %v, %v", status, err)
+	}
+	if !slices.Equal(probed, []raft.ServerID{"b"}) {
+		t.Fatalf("probed %v; want [b]", probed)
+	}
+	servers := leader.ConfigurationServers()
+	if len(servers) != 2 || !slices.ContainsFunc(servers, func(s raft.Server) bool { return s.ID == "a" && s.Suffrage == raft.Voter }) || !slices.ContainsFunc(servers, func(s raft.Server) bool { return s.ID == "b" && s.Suffrage == raft.Voter }) {
+		t.Fatalf("remaining configuration = %v", servers)
+	}
+	applyHandOffTestRule(t, leader, "after-removal")
+}
+
+func TestRemoveUpgradeMemberRefusals(t *testing.T) {
+	nodes := controlCluster(t)
+	leader := nodes[0]
+	before := configurationFingerprint(leader.ConfigurationServers())
+	for _, tc := range []struct{ id, want string }{
+		{"", "target node id required"},
+		{"a", "transfer leadership first"},
+		{"unknown", "not a configured member"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			if _, err := leader.ChangeUpgrade(t.Context(), &pb.ChangeUpgradeRequest{Action: "remove", TargetNodeId: tc.id}); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("remove %q = %v; want %q", tc.id, err, tc.want)
+			}
+		})
+	}
+	leader.SetUpgradeProbe(func(_ context.Context, server raft.Server) (*UpgradePeer, error) {
+		for _, node := range nodes {
+			if node.nodeID == server.ID {
+				state, err := node.fsm.store.ContractState()
+				return &UpgradePeer{ID: string(server.ID), State: state, Supported: dataformat.SupportedContracts()}, err
+			}
+		}
+		return nil, errors.New("unknown member")
+	})
+	if _, err := leader.ChangeUpgrade(t.Context(), &pb.ChangeUpgradeRequest{Action: "prepare", TransitionId: "remove-freeze", Target: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := leader.ChangeUpgrade(t.Context(), &pb.ChangeUpgradeRequest{Action: "remove", TargetNodeId: "c"}); err == nil || !strings.Contains(err.Error(), "membership is frozen by upgrade remove-freeze") {
+		t.Fatalf("remove while prepared = %v", err)
+	}
+	if after := configurationFingerprint(leader.ConfigurationServers()); before != after {
+		t.Fatal("refused removal changed configuration")
+	}
+}
+
+func TestRemoveUpgradeMemberRequiresRemainingMajority(t *testing.T) {
+	for _, mode := range []string{"offline", "identity mismatch", "nil peer", "no probe"} {
+		t.Run(mode, func(t *testing.T) {
+			nodes := controlCluster(t)
+			leader := nodes[0]
+			if err := nodes[2].Shutdown(); err != nil {
+				t.Fatal(err)
+			}
+			before := configurationFingerprint(leader.ConfigurationServers())
+			leader.SetUpgradeProbe(func(_ context.Context, member raft.Server) (*UpgradePeer, error) {
+				if member.ID != "b" {
+					t.Fatalf("probed removal target: %s", member.ID)
+				}
+				switch mode {
+				case "offline":
+					if err := nodes[1].Shutdown(); err != nil {
+						t.Fatal(err)
+					}
+					return nil, errors.New("offline")
+				case "nil peer":
+					return nil, nil
+				default:
+					return &UpgradePeer{ID: "wrong"}, nil
+				}
+			})
+			if mode == "no probe" {
+				leader.SetUpgradeProbe(nil)
+			}
+			_, err := leader.ChangeUpgrade(t.Context(), &pb.ChangeUpgradeRequest{Action: "remove", TargetNodeId: "c"})
+			want := "remaining voters cannot form a reachable majority"
+			if mode == "no probe" {
+				want = "member verification unavailable"
+			}
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("remove = %v; want %q", err, want)
+			}
+			if after := configurationFingerprint(leader.ConfigurationServers()); before != after {
+				t.Fatal("refused removal changed configuration")
+			}
+		})
+	}
 }

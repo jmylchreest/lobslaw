@@ -157,3 +157,19 @@ func repoCmdDir(t *testing.T) string {
 	}
 	return cwd
 }
+
+func TestClusterUpgradeMemberRequired(t *testing.T) {
+	for _, action := range []string{"transfer", "remove"} {
+		t.Run(action, func(t *testing.T) {
+			if err := clusterUpgrade([]string{action}); err == nil || err.Error() != "--member is required" {
+				t.Fatalf("cluster upgrade %s = %v; want --member is required", action, err)
+			}
+		})
+	}
+}
+
+func TestClusterUpgradeUsageIncludesRemove(t *testing.T) {
+	if err := clusterUpgrade(nil); err == nil || !strings.Contains(err.Error(), "transfer or remove") {
+		t.Fatalf("cluster upgrade usage = %v; want remove listed", err)
+	}
+}

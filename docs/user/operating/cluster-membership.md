@@ -39,23 +39,29 @@ When a node restarts after `[cluster] advertise_addr` changes, it automatically 
 
 The new node fetches a snapshot from the leader, replays the live raft log, joins quorum.
 
-## Removing a node
+## Removing a member
 
-1. **Stop** the node you want to remove (graceful: `kill -TERM`).
+An authenticated operator can remove a member through the leader:
 
-2. **Tell consensus** to drop it:
+```bash
+lobslaw cluster upgrade remove --context prod --member node-3
+```
 
-   ```bash
-   lobslaw cluster remove-peer --id node-3
-   ```
+To retire a host, transfer leadership away first if it is the leader:
 
-3. **Wipe** the removed node's data dir if you're decommissioning it (otherwise the bolt files contain everything raft replicated, including encrypted credentials).
+```bash
+lobslaw cluster upgrade transfer --context prod --member node-2
+```
+
+Then stop the retiring node (`kill -TERM`) and remove it with the command above. The removed member can already be offline and is not probed. Wipe its data directory when decommissioning the host; it contains replicated data, including encrypted credentials.
+
+Removal is refused for the leader (transfer leadership first), an unknown ID, the last voter, or while an upgrade transition is prepared. The leader must also verify the identities of a reachable majority of the voters that would remain, including itself. The existing cluster must still have quorum to commit the removal. Unreachable members are never removed automatically.
 
 ## Replacing a failed node
 
 A failed node looks the same as a removed-and-re-added node:
 
-1. `cluster remove-peer --id <failed-id>`
+1. `lobslaw cluster upgrade remove --context prod --member <failed-id>`
 2. Provision a new host (different node ID).
 3. Add it via the steps above.
 
@@ -78,7 +84,7 @@ Moving the cluster to new hardware:
 
 1. Stand up new nodes alongside old (so quorum stays intact).
 2. Add new nodes to consensus one at a time; each fetches snapshot + log.
-3. Remove old nodes one at a time; each step keeps quorum.
+3. Transfer leadership to a new node, then stop and remove old nodes one at a time; each step keeps quorum.
 4. Decommission old hardware.
 
 Don't try to "back up bolt files and restore on new host" — raft state needs to migrate through proper consensus channels, not file copies.
@@ -86,5 +92,6 @@ Don't try to "back up bolt files and restore on new host" — raft state needs t
 ## Reference
 
 - `internal/discovery/registry.go` — peer registry
-- `internal/memory/raft.go` — peer add/remove via `RemovePeer/AddVoter`
-- `cmd/lobslaw/cluster.go` — `add-peer`, `remove-peer`, `reset` subcommands
+- `internal/memory/raft.go` — membership additions via `AddVoterContext`
+- `internal/memory/upgrade.go` — operator removal via `RemoveServer`
+- `cmd/lobslaw/cluster_upgrade.go` — operator upgrade and membership commands
