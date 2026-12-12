@@ -662,3 +662,21 @@ func firstLine(s string) string {
 	}
 	return strings.TrimSpace(s)
 }
+
+// CancelBeforePost reserves a trusted PostOnce ID with a terminal record.
+// The same create-only CAS as PostOnce makes a stale "missing" read safe.
+// If admission won, return the conflict so the caller can cancel the live item.
+func (s *InboxService) CancelBeforePost(ctx context.Context, recipient, id, sender, owner string, at time.Time) error {
+	if s.raft == nil || id == "" || sender == "" || owner == "" || at.IsZero() {
+		return errors.New("inbox: cancellation requires a configured inbox and occurrence identity")
+	}
+	item := &lobslawv1.BotInboxItem{
+		Id: id, Recipient: recipient, Sender: sender, RequestedBy: owner, Revision: 1,
+		Status: lobslawv1.InboxStatus_INBOX_STATUS_CANCELLED,
+		Body:   "Cancelled before admission", CreatedAt: timestamppb.New(at), CompletedAt: timestamppb.Now(),
+	}
+	if err := validateInboxItem(item); err != nil {
+		return err
+	}
+	return s.apply(ctx, lobslawv1.LogOp_LOG_OP_CLAIM, item, new(uint64), "")
+}
