@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="{{ lang }}" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% include "layouts/appearance-head.html" %}
+<title>{% if title %}{{ title }} · {% endif %}{{ site_title }}</title>
+{{ seo_head|safe }}
+<link rel="icon" href="{{ base_path }}favicon.ico" sizes="any">
+<link rel="icon" href="{{ base_path }}favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="{{ base_path }}apple-touch-icon.png">
+<link rel="stylesheet" href="/mantine.css">
+<link rel="stylesheet" href="/orchard.css">
+{% if has_code %}<link rel="stylesheet" href="{{ base_path }}vendor/highlight/github-dark.min.css">
+<script defer src="{{ base_path }}vendor/highlight/highlight.min.js" onload="hljs.highlightAll()"></script>{% endif %}
+{% if search %}<script type="module" src="{{ base_path }}search-ui.js"></script>{% endif %}
+{% if has_mermaid %}
+<script defer src="{{ base_path }}vendor/mermaid/mermaid.min.js"></script>
+<script defer src="{{ base_path }}mermaid-init.js"></script>
+{% endif %}
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to content</a>
