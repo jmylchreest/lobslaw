@@ -65,7 +65,7 @@ sequenceDiagram
 
 An authenticated SSE client can poll `GET /v1/prompts/<id>` for state and confirms via `POST /v1/prompts/<id>/resolve` with `{"approve": bool}`. The caller must own the prompt even when authentication is optional. Anonymous callers must authenticate to approve.
 
-A JSON client cannot answer a prompt, so a turn that needs confirmation returns HTTP 409 at once with `status: "needs_confirmation"`, `streaming_required: true`, the reason and the `turn_id`. Anonymous callers also receive `authentication_required: true` and must retry with a bearer token and `Accept: text/event-stream`. No prompt, timer or continuation is created, and the conversation gate is released. A ui-web node forwarding to a compute backend behaves the same once both run a version with `ChatConsoleRequest.json_response`: the forwarding node passes the caller's JSON response mode in it, so the backend raises no prompt, and the forwarding node answers with this same 409. Until then the caller waits for the prompt to expire and gets 200 only where the compute node still raises one, which needs prompt storage configured: a compute node from before this change raises one for any caller, and an upgraded one behind an older ui-web node only for an authenticated caller. Otherwise the confirmation comes back at once, and an upgraded ui-web node answers it with this 409 while an older one answers 200. Upgrade compute nodes before ui-web nodes, so each ui-web node gives the 409 as soon as it is upgraded. Earlier actions may already have run, so check them before retrying. Authenticated console streams and retained turns keep the confirmation loop; anonymous streams end immediately with the reason and authentication guidance. See the [REST response example](../docs/configuration/channels.md#rest).
+A JSON client cannot answer a prompt, so a turn that needs confirmation returns HTTP 409 at once with `status: "needs_confirmation"`, `streaming_required: true`, the reason and the `turn_id`. Anonymous callers also receive `authentication_required: true` and must retry with a bearer token and `Accept: text/event-stream`. No prompt, timer or continuation is created, and the conversation gate is released. A ui-web node forwarding to a compute backend behaves the same once both run a version with `ChatConsoleRequest.json_response`: the forwarding node passes the caller's JSON response mode in it, so the backend raises no prompt, and the forwarding node answers with this same 409. Until then the caller waits for the prompt to expire and gets 200 only where the compute node still raises one, which needs prompt storage configured: a compute node from before this change raises one for any caller, and an upgraded one behind an older ui-web node only for an authenticated caller. Otherwise the confirmation comes back at once, and an upgraded ui-web node answers it with this 409 while an older one answers 200. Upgrade compute nodes before ui-web nodes, so each ui-web node gives the 409 as soon as it is upgraded. Earlier actions may already have run, so check them before retrying. Authenticated console streams and retained turns keep the confirmation loop; anonymous streams end immediately with the reason and authentication guidance. See the [REST response example](../user/configuration/channels.md#rest).
 
 ### Routes
 
@@ -604,7 +604,7 @@ The atomicity of Resolve matters: a split lock would let multiple concurrent cal
 |---|---|
 | `once` | This turn only. |
 | `session` | A conversation-scoped grant in the replicated store, expiring after `security.session_grant_ttl` (default 24h) and revocable. Process-local only when no durable store is wired. |
-| `always` | Mints a policy allow rule with `created_by = "approval:<prompt_id>"`. See [Policy Engine](/security/policy-engine) for the constraints on minting and `lobslaw policy approvals` / `revoke-approvals` for listing and undoing them. |
+| `always` | Mints a policy allow rule with `created_by = "approval:<prompt_id>"`. See [Policy Engine](../user/security/policy-engine.md) for the constraints on minting and `lobslaw policy approvals` / `revoke-approvals` for listing and undoing them. |
 
 Telegram and Slack render one button per **available** scope; REST takes `{"approve": true, "scope": "session"}`. An unrecognised scope narrows to `once` — a typo must never widen a grant.
 
@@ -621,7 +621,7 @@ Both channels name what they granted in the reply (`Approved — I won't ask abo
 said "this" would be asking the user to take the narrow reading on trust. Shared by both channels
 via `alwaysGrantReply` / `sessionGrantReply` so the two cannot drift.
 
-No scope can reach past the [hardline floor](/security/hardline-floor).
+No scope can reach past the [hardline floor](../user/security/hardline-floor.md).
 
 ---
 
@@ -920,7 +920,7 @@ Callouts deferred past Phase 6h:
 - **ACME / Let's Encrypt.** TLS certs are passed explicitly; automatic issuance isn't wired.
 - **REST cross-node resume.** REST holds the connection open and resumes in the request that raised the prompt, so it stores no continuation. A REST turn approved elsewhere still records the decision, but the original request has to be re-sent.
 
-See [PLAN.md Phase 6](../../PLAN.md#phase-6-channels-rest--telegram--shipped) for the shipped-scope summary.
+See [PLAN.md Phase 6](../archive/PLAN.md#phase-6-channels-rest--telegram--shipped) for the shipped-scope summary.
 
 ---
 
@@ -1113,7 +1113,7 @@ require a valid JWT even when anonymous text chat is enabled. Uploads remain
 local to one gateway process in `incoming_dir`: provision 256 MiB plus headroom
 for other channels and abandoned directories. The process caps 128 files;
 each owner caps 64 MiB / 32 files, including full-size in-flight reservations.
-See [REST media configuration](../docs/configuration/channels.md) for formats,
+See [REST media configuration](../user/configuration/channels.md) for formats,
 expiry, routing affinity and examples.
 
 ### Inbound webhook confirmations
