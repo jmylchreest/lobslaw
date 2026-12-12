@@ -1,0 +1,37 @@
+{
+  "name": "hob-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node --import tsx build.tsx && python3 build.py",
+    "preview": "ORCHARD_PREVIEW=1 HOME_URL=http://127.0.0.1:18742 DOCS_URL=http://127.0.0.1:18743 npm run build && python3 build.py --serve",
+    "storybook": "python3 build.py --assets && storybook dev -p 6006 --host 127.0.0.1 --no-open",
+    "build-storybook": "python3 build.py --assets && storybook build",
+    "check": "tsc --noEmit",
+    "test": "playwright test",
+    "theme": "node --import tsx build.tsx && python3 build.py --theme"
+  },
+  "dependencies": {
+    "@fontsource-variable/alegreya": "^5.3.1",
+    "@fontsource-variable/instrument-sans": "^5.3.1",
+    "@fontsource/dm-mono": "^5.3.1",
+    "@mantine/core": "^8.3.18",
+    "@mantine/hooks": "^8.3.18",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@storybook/addon-docs": "^10.6.10",
+    "@storybook/react-vite": "^10.6.10",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "prettier": "^3.10.2",
+    "storybook": "^10.6.10",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "wrangler": "4.156.0"
+  }
+}
