@@ -22,6 +22,7 @@ import { LiveJobCard } from "../hearth/LiveJobCard";
 import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../hearth/liveJobs";
 import type { Progress } from "../hearth/model";
 import { jobCommand } from "../hearth/newJobDraft";
+import { clock } from "../hearth/presentation";
 
 /** One bot, one room.
  *
@@ -77,7 +78,6 @@ export const composerCommands = [
   { label: "/job", name: "New job", to: undefined },
   { label: "/schedule", name: "New schedule", to: "/schedules/new" },
 ];
-export const messageClock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 function dayLabel(at: number) {
   const day = new Date(at), today = new Date();
   if (day.toDateString() === today.toDateString()) return "Today";
@@ -162,6 +162,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   const follow = useRef(true);
   const lastScrollTop = useRef(0);
   const focusedWork = useRef<string | null>(null);
+  const holdWork = useRef(false);
   useEffect(() => { follow.current = true; lastScrollTop.current = 0; }, [botId]);
 
   // A new bot is a new room. Carrying the spoken lines across would
@@ -195,7 +196,14 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   }, [settings, showsReplies]);
   const pin = useEffectEvent(() => {
     const pane = threadPane.current;
-    if (!pane || settings || !follow.current && !ask || selectedWork && focusedWork.current !== selectedWork) return;
+    if (!pane || settings) return;
+    // Until the reader scrolls, a linked step stays in view while earlier messages land above it.
+    if (!ask && holdWork.current && selectedWork && focusedWork.current === selectedWork) {
+      pane.querySelector(`[data-work-id="${CSS.escape(selectedWork)}"]`)?.scrollIntoView({ block: "center" });
+      lastScrollTop.current = pane.scrollTop;
+      return;
+    }
+    if (!follow.current && !ask || selectedWork && focusedWork.current !== selectedWork) return;
     // Instant, because smooth scrolls lag behind text that is still streaming in.
     pane.scrollTo({ top: pane.scrollHeight, behavior: "instant" });
   });
@@ -214,12 +222,13 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     return () => observer.disconnect();
   }, [threadMounted]);
   useEffect(() => {
-    if (!selectedWork) { focusedWork.current = null; return; }
+    if (!selectedWork) { focusedWork.current = null; holdWork.current = false; return; }
     if (settings || focusedWork.current === selectedWork) return;
     const target = threadPane.current?.querySelector(`[data-work-id="${CSS.escape(selectedWork)}"]`);
     if (!target) return;
     focusedWork.current = selectedWork;
     follow.current = false;
+    holdWork.current = true;
     // A job's steps sit in its closed Job details; open it so the step can be shown.
     const disclosure = target.closest("details");
     if (disclosure) disclosure.open = true;
@@ -338,6 +347,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
         // Only the reader scrolls up; our own pinning and growing content never do.
         const el = event.currentTarget;
         if (el.scrollTop === lastScrollTop.current) return;
+        holdWork.current = false;
         if (el.scrollHeight - el.clientHeight - el.scrollTop < bottomThreshold) follow.current = true;
         else if (el.scrollTop < lastScrollTop.current) follow.current = false;
         lastScrollTop.current = el.scrollTop;
@@ -561,7 +571,7 @@ function Working({ active }: { active: boolean }) {
 
 function Said({ e, bot, portrait, debug = true, you }: { e: Extract<Entry, { kind: "said" }>; bot: Bot; portrait?: RoomPortrait; debug?: boolean; you?: string }) {
   // The Hearth shows each message flat, with who said it and, when known, when.
-  const time = you !== undefined && e.at > 1 ? <time dateTime={new Date(e.at).toISOString()}>{messageClock(e.at)}</time> : null;
+  const time = you !== undefined && e.at > 1 ? <time dateTime={new Date(e.at).toISOString()}>{clock(e.at)}</time> : null;
   if (e.from === "me") {
     if (you !== undefined) return <div className={`msg me${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}>
       <span className="hb-you" aria-hidden="true">{you.slice(0, 1)}</span>

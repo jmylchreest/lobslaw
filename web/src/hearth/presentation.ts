@@ -6,13 +6,16 @@ type SessionActivity = { ask?: unknown; busy?: boolean };
 const MINUTE = 60_000;
 const HOUR_MINUTES = 60;
 
+/** A clock time in the reader's own locale, so 12- or 24-hour follows their browser. */
+export const clock = (value: string | number, timeZone?: string) => new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone });
+
 /** How long ago something happened: minutes within the hour, the clock time today, the date before that. */
 export function age(value: string) {
   const mins = Math.max(0, Math.floor((Date.now() - Date.parse(value)) / MINUTE));
   if (mins < 1) return "Just now";
   if (mins < HOUR_MINUTES) return `${mins}m ago`;
   return new Date(value).toDateString() === new Date().toDateString()
-    ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    ? clock(value)
     : date(value);
 }
 
@@ -121,21 +124,21 @@ export const plainText = (text: string) => text
 /** The label every needs-you card carries, for a job's request and a task approval alike. */
 export const needsYouLabel = (name: string) => `${name} needs you`;
 
-/** A time in a list column: the 24-hour clock today, the day and month before that, so the column stays narrow in every locale. */
+/** A time in a list column: the clock time today, the day and month before that. */
 export function listTime(value: string | number, now = new Date()) {
   const at = new Date(value);
   return at.toDateString() === now.toDateString()
-    ? at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hourCycle: "h23" })
+    ? clock(value)
     : at.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
 export const DAY_MS = 86_400_000;
-/** A hob's next scheduled run as the Team card shows it: the 24-hour time, then today, tomorrow or the date. */
+/** A hob's next scheduled run as the Team card shows it: the clock time, then today, tomorrow or the date. */
 export function nextRunParts(next: string, now = new Date()) {
   const at = new Date(next), start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((start(at) - start(now)) / DAY_MS);
   return {
-    time: at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+    time: clock(next),
     day: days === 0 ? "today" : days === 1 ? "tomorrow" : at.toLocaleDateString([], { day: "numeric", month: "short" }),
   };
 }

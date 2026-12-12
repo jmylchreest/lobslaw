@@ -153,15 +153,15 @@ export function Board({ dock, onDock }: { dock: boolean; onDock: (open: boolean)
         <button type="button" className="hb-btn primary hb-board-new" aria-haspopup="dialog" onClick={() => newJob()}>New job</button>
       </div>
       <div className="hb-board-columns" ref={grid}>
-        {BOARD_COLUMNS.map(({ id, title }) => <BoardList key={id} column={id} title={title} cards={columns[id].map(card => cardView(card, { bots, taskRecords, demo: state.demo, now }))} open={dock ? openCard?.thread.id : undefined} onOpen={show} />)}
+        {BOARD_COLUMNS.map(({ id, title, empty }) => <BoardList key={id} column={id} title={title} empty={empty} cards={columns[id].map(card => cardView(card, { bots, taskRecords, demo: state.demo, now }))} open={dock ? openCard?.thread.id : undefined} onOpen={show} />)}
       </div>
     </section>
     {dock && <ChatDock thread={open} label={label} onClose={() => onDock(false)} />}
   </div>;
 }
 
-const BoardList = memo(function BoardList({ column, title, cards, open, onOpen }: {
-  column: BoardColumn; title: string; cards: CardView[]; open?: string; onOpen: (id: string) => void;
+const BoardList = memo(function BoardList({ column, title, empty, cards, open, onOpen }: {
+  column: BoardColumn; title: string; empty: string; cards: CardView[]; open?: string; onOpen: (id: string) => void;
 }) {
   const id = useId();
   return <section className={`hb-board-column is-${column}`} aria-labelledby={`${id}-head`}>
@@ -170,7 +170,7 @@ const BoardList = memo(function BoardList({ column, title, cards, open, onOpen }
     </h2>
     {cards.length ? <div className="hb-board-cards">
       {cards.map(view => <Card key={view.id} view={view} open={view.id === open} onOpen={onOpen} />)}
-    </div> : <p className="hb-board-empty">Nothing here</p>}
+    </div> : <p className="hb-board-empty">{empty}</p>}
   </section>;
-}, (a, b) => a.column === b.column && a.title === b.title && a.open === b.open && a.onOpen === b.onOpen
+}, (a, b) => a.column === b.column && a.title === b.title && a.empty === b.empty && a.open === b.open && a.onOpen === b.onOpen
   && a.cards.length === b.cards.length && a.cards.every((view, index) => sameView(view, b.cards[index])));

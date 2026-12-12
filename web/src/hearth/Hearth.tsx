@@ -4,7 +4,7 @@ import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "..
 import { Markdown } from "../components/Markdown";
 import { useChatSessions } from "../components/ChatSessions";
 import { MascotPortrait } from "../components/Mascot";
-import { BotRoom, messageClock } from "../routes/BotRoom";
+import { BotRoom } from "../routes/BotRoom";
 import { useLoad } from "../components/ui";
 import { startersFor } from "./hobStarters";
 import { NewBot } from "../routes/NewBot";
@@ -20,7 +20,7 @@ import { ScheduleReceiptCard, useScheduleReceipts } from "./ScheduleReceiptCard"
 import type { ConversationPresentation } from "../routes/BotRoom";
 import { CatchUpButton, TodayPanel, TodaySheet, useTodayColumn, useTodayPanelVisibility } from "./TodayPanel";
 import { TeachOnce } from "./TeachOnce";
-import { botName, deliveryKind, deliveryTag, deliveryUpdate, fileKilobytes, groupDeliveries, hobRole, hobStatus, inboxSummary, isActiveJob, isSampleRequest, listTime, approveVersion, needsYouLabel, plainText, requestCopy, type InboxSummary } from "./presentation";
+import { botName, clock, deliveryKind, deliveryTag, deliveryUpdate, fileKilobytes, groupDeliveries, hobRole, hobStatus, inboxSummary, isActiveJob, isSampleRequest, listTime, approveVersion, needsYouLabel, plainText, requestCopy, type InboxSummary } from "./presentation";
 import { pageTitle } from "./pageTitle";
 import { ApprovalDrawerProvider, PendingRequestCard, RequestActions, TASK_DECIDED } from "./ApprovalDrawer";
 import { Team } from "./Team";
@@ -66,7 +66,6 @@ function pulseStatus(state:Snapshot|undefined) {
   if(seconds>45) return {warning:true,label:"Last Hearth check", time:date(state?.last)};
   return {warning:false,label:"Hearth is awake", time:seconds<10?"Checked just now":`Checked ${Math.floor(seconds)} seconds ago`};
 }
-const clock = (value:string) => new Date(value).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
 function isToday(value:string) {return new Date(value).toDateString() === new Date().toDateString()}
 const closedWork = new Set(["done", "failed", "cancelled"]);
 const applePlatform = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -439,7 +438,7 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
   const publications:ConversationPresentation["publications"]=(state.deliveries||[]).filter(d=>(!team||d.team===team.id)&&(d.bot===id||main&&!!d.turn)).filter(d=>!!d.turn||!!d.artifact&&!d.archived).map(d=>{
     const artifact=state.artifacts?.find(a=>a.id===d.artifact),version=artifact?.versions.find(v=>v.number===d.version);
     const text=d.text||version?.text;
-    return {id:d.id,at:Date.parse(d.date),node:<div className="msg hb-posted-message"><Portrait bot={d.bot} size={32}/><div className="grow"><div className="from">{botName(bots,d.bot)}<time dateTime={d.date}>{messageClock(Date.parse(d.date))}</time></div>{d.kind!=="reminder"&&<strong>{d.title}</strong>}{text&&(version?<ReportReading text={text} demo={state.demo}/>:<Markdown>{text}</Markdown>)}{artifact&&version&&<Files artifact={artifact} version={version.number}/>}</div></div>};
+    return {id:d.id,at:Date.parse(d.date),node:<div className="msg hb-posted-message"><Portrait bot={d.bot} size={32}/><div className="grow"><div className="from">{botName(bots,d.bot)}<time dateTime={d.date}>{clock(Date.parse(d.date))}</time></div>{d.kind!=="reminder"&&<strong>{d.title}</strong>}{text&&(version?<ReportReading text={text} demo={state.demo}/>:<Markdown>{text}</Markdown>)}{artifact&&version&&<Files artifact={artifact} version={version.number}/>}</div></div>};
   });
   for(const receipt of receipts){
     publications.push({id:`schedule-${receipt.id}`,turn:receipt.turn_id,at:Date.parse(receipt.created_at),

@@ -8,10 +8,10 @@ export type BoardColumn = "needs" | "progress" | "done";
 /** How far back the Board looks, by when a job ended or, while open, started. */
 export type BoardTime = "today" | "week" | "all";
 
-export const BOARD_COLUMNS: readonly { id: BoardColumn; title: string }[] = [
-  { id: "needs", title: "Needs you" },
-  { id: "progress", title: "In progress" },
-  { id: "done", title: "Finished" },
+export const BOARD_COLUMNS: readonly { id: BoardColumn; title: string; empty: string }[] = [
+  { id: "needs", title: "Needs you", empty: "Nothing is waiting on you." },
+  { id: "progress", title: "In progress", empty: "No jobs running. Start one with New job." },
+  { id: "done", title: "Finished", empty: "Finished jobs land here." },
 ];
 export const BOARD_TIMES: readonly { id: BoardTime; label: string }[] = [
   { id: "today", label: "Today" },

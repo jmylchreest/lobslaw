@@ -20,7 +20,7 @@
 .hb-sb-suggestions > span,.hb-sb-days > span { margin-inline-end: 2px; color: var(--hb-muted); font-size: var(--hb-text-small); }
 .hb-sb-suggestions .hb-chip { min-height: 26px; padding: 0 10px; color: var(--hb-body); font-size: var(--hb-text-small); }
 .hb-sb-extras { gap: 12px; }
-.hb-sb-title summary,.hb-sb-samples summary { width: fit-content; cursor: pointer; }
+.hb-sb-title summary,.hb-sb-samples summary { width: fit-content; line-height: 24px; cursor: pointer; }
 .hb-sb-title > input,.hb-sb-samples > .hb-actions { margin-block-start: 7px; }
 .hb-sb-field > .hb-card { margin: 0; }
 
@@ -53,7 +53,7 @@
 .hb .hb-sb-time input[type=time],.hb .hb-sb-date input[type=date] { width: auto; height: 34px; min-height: 0; padding: 0 10px; border: 1px solid var(--hb-control); border-radius: var(--hb-radius); background: var(--hb-card); color: var(--hb-ink); font: 400 var(--hb-text-body)/1 var(--hb-mono); }
 .hb .hb-sb-zone-pick select { width: auto; max-width: 280px; height: 34px; min-height: 0; padding-block: 0; }
 .hb-sb-zone { margin: 0; color: var(--hb-muted); font-size: var(--hb-text-small); }
-.hb .hb-sb-zone .hb-text-btn { min-height: 0; padding: 0; color: var(--hb-moss); font-size: var(--hb-text-small); font-weight: 600; }
+.hb .hb-sb-zone .hb-text-btn { min-height: 24px; padding: 0; color: var(--hb-moss); font-size: var(--hb-text-small); font-weight: 600; }
 .hb-sb-always { display: inline-flex; align-items: center; height: 34px; box-sizing: border-box; padding: 0 12px; border: 1px dashed var(--hb-control); border-radius: var(--hb-radius); color: var(--hb-muted); font-size: var(--hb-text-body); }
 
 /* The Summary: its top rule is decoration only, so it carries no meaning and sits outside the contrast checks. */

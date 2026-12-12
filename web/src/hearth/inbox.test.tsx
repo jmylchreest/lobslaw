@@ -190,7 +190,7 @@ it("shows what each hob is doing now, then the team's activity", () => {
   const card = free.match(/<article class="hb-team-card available"[^>]*>(.*?)<\/article>/s)![0];
   expect(card).toContain('<span class="hb-team-label">Last delivered</span>');
   expect(card).toMatch(/href="\/inbox\/support-report"[^>]*>What people keep asking us/);
-  expect(card).toMatch(/<time class="hb-team-time" dateTime="2099-01-05T06:30:00Z">\d\d:\d\d<\/time><span class="grow">Daily pricing check<\/span><span class="hb-team-day">[^<]+<\/span>/);
+  expect(card).toMatch(/<time class="hb-team-time" dateTime="2099-01-05T06:30:00Z">\d{1,2}:\d\d( [AP]M)?<\/time><span class="grow">Daily pricing check<\/span><span class="hb-team-day">[^<]+<\/span>/);
   expect(card).toMatch(/>Give (<!-- -->)?Fern(<!-- -->)? a job<\/button>/);
   expect(free).toContain('<h2 id="team-activity">Activity</h2>');
   expect(free).toMatch(/<aside class="hb-team-activity" aria-labelledby="team-activity">/);

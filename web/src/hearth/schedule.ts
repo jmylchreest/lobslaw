@@ -146,7 +146,7 @@ export function routineFrequency(routine: Pick<Routine, "cadence" | "time" | "da
 /** A run instant as the Summary lists it, in the schedule's zone; after a run in the same month, the month is left out. */
 export function runLabel(at: string, zone: string, cadence: Cadence, previous?: string) {
   const when = new Date(at);
-  if (cadence === "quick") return when.toLocaleTimeString("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  if (cadence === "quick") return when.toLocaleTimeString([], { timeZone: zone, hour: "numeric", minute: "2-digit", second: "2-digit" });
   const month = (instant: Date) => instant.toLocaleDateString("en-GB", { timeZone: zone, year: "numeric", month: "short" });
   const sameMonth = previous !== undefined && month(new Date(previous)) === month(when);
   // Every run is at the same wall-clock time in the zone, which the sentence already gives.

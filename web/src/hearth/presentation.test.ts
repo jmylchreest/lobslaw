@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { Bot, InboxItem, TaskApproval } from "../api";
 import type { Job, Snapshot } from "./model";
-import { approveVersion, deliveryKind, deliveryTag, fileKilobytes, hobRole, hobStatus, inboxSummary, listTime, needsYouLabel, nextRunParts, plainText, teamActivity, teamSummary } from "./presentation";
+import { approveVersion, clock, deliveryKind, deliveryTag, fileKilobytes, hobRole, hobStatus, inboxSummary, listTime, needsYouLabel, nextRunParts, plainText, teamActivity, teamSummary } from "./presentation";
 import type { Delivery } from "./model";
 import { readFindings } from "./ReportReading";
 
@@ -111,19 +111,19 @@ it("removes only Markdown syntax, leaving a lone #, _ or > as written", () => {
   expect(readFindings("```\n## not a heading\n```\n## A\n\nx\n## B\n\ny")).toBeUndefined();
 });
 
-it("shows a list time as the 24-hour clock today and the day and month before that", () => {
+it("shows a list time as the reader's clock today and the day and month before that", () => {
   const now = new Date(2026, 11, 9, 15, 0);
-  expect(listTime(new Date(2026, 11, 9, 8, 5).toISOString(), now)).toBe(new Date(2026, 11, 9, 8, 5).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hourCycle: "h23" }));
-  expect(listTime(new Date(2026, 11, 9, 18, 30).getTime(), now)).toMatch(/18.30/);
+  expect(listTime(new Date(2026, 11, 9, 8, 5).toISOString(), now)).toBe(new Date(2026, 11, 9, 8, 5).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
+  expect(listTime(new Date(2026, 11, 9, 18, 30).getTime(), now)).toMatch(/(18|6).30/);
   expect(listTime(new Date(2026, 11, 7, 8, 5).toISOString(), now)).toBe(new Date(2026, 11, 7).toLocaleDateString([], { day: "numeric", month: "short" }));
 });
 
-it("gives a next run's 24-hour time and says today, tomorrow or the date", () => {
+it("gives a next run's clock time and says today, tomorrow or the date", () => {
   const now = new Date(2026, 11, 9, 23, 0);
   const at = (day: number) => new Date(2026, 11, day, 6, 30).toISOString();
-  expect(nextRunParts(new Date(2026, 11, 9, 23, 30).toISOString(), now)).toEqual({ time: "23:30", day: "today" });
-  expect(nextRunParts(at(10), now)).toEqual({ time: "06:30", day: "tomorrow" });
-  expect(nextRunParts(at(12), now)).toEqual({ time: "06:30", day: new Date(2026, 11, 12).toLocaleDateString([], { day: "numeric", month: "short" }) });
+  expect(nextRunParts(new Date(2026, 11, 9, 23, 30).toISOString(), now)).toEqual({ time: clock(new Date(2026, 11, 9, 23, 30).getTime()), day: "today" });
+  expect(nextRunParts(at(10), now)).toEqual({ time: clock(at(10)), day: "tomorrow" });
+  expect(nextRunParts(at(12), now)).toEqual({ time: clock(at(12)), day: new Date(2026, 11, 12).toLocaleDateString([], { day: "numeric", month: "short" }) });
 });
 
 it("approves a version, says so, then moves focus off the button it removed; a refusal is said and focus stays", async () => {

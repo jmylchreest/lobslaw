@@ -4,11 +4,10 @@ import { api, type Group, type SessionInfo } from "../api";
 import { Icon } from "./Icon";
 import { HEARTH_GUIDE } from "./presentation";
 
-/** The Hob wordmark linking home. The drawn wordmark is dark, so the dark theme shows it as type instead. */
+/** The Hob wordmark linking home. */
 export function HomeWordmark() {
   return <Link to="/" aria-label="Hob home" className="hb-wordmark">
     <img src="/hob/wordmark-hob.webp" alt="" />
-    <span aria-hidden="true">hob</span>
   </Link>;
 }
 

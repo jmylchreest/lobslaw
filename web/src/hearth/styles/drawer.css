@@ -8,7 +8,7 @@
 .hb-drawer-head { display: flex; align-items: center; gap: 12px; flex: none; box-sizing: border-box; min-height: 64px; padding: 8px 16px 8px 24px; border-bottom: 1px solid var(--hb-rule); }
 .hb-drawer-head .grow { min-width: 0; }
 .hb .hb-drawer-head h2 { margin: 0; font: 700 var(--hb-heading-card)/1.25 var(--hb-display); letter-spacing: 0; overflow-wrap: anywhere; }
-.hb-drawer-head p { margin: 2px 0 0; color: var(--hb-muted); font-size: var(--hb-text-small); }
+.hb-drawer-head p { margin: 2px 0 0; color: var(--hb-muted); font-size: var(--hb-text-body); }
 .hb-drawer-head .hb-icon-btn { flex: none; }
 .hb-drawer-body { flex: 1; min-height: 0; padding: 20px 24px; overflow-y: auto; overscroll-behavior: contain; }
 /* Ask why sits apart from the decisions above it, at the footer's inline end, so it never reads as one of them. */
@@ -52,7 +52,7 @@
 .hb-request-context { color: var(--hb-faint); font: 400 var(--hb-text-small)/1.4 var(--hb-sans); }
 .hb .hb-request-question { margin: 2px 0 0; color: var(--hb-ink); font: 400 var(--hb-text-body)/1.55 var(--hb-sans); letter-spacing: normal; }
 .hb-request-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; box-sizing: border-box; width: min(var(--hb-inline-card), 100%); margin-top: 8px; padding: 8px 10px; border: 1px solid var(--hb-amber-line); border-radius: var(--hb-radius); background: var(--hb-amber); overflow-wrap: anywhere; }
-.hb-request-strip > p { flex: 1 1 12em; min-width: 0; margin: 0; color: var(--hb-body); font-size: var(--hb-text-small); line-height: 1.45; }
+.hb-request-strip > p { flex: 1 1 12em; min-width: 0; margin: 0; color: var(--hb-body); font-size: var(--hb-text-body); line-height: 1.45; }
 .hb-request-strip .hb-btn { min-height: 28px; padding: 0 12px; border-radius: var(--hb-radius); font: 600 var(--hb-text-control)/1 var(--hb-sans); }
 .hb-request-strip .hb-btn:not(.primary) { border-color: var(--hb-amber-line); background-color: transparent; font-weight: 400; }
 

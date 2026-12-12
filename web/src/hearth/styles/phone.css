@@ -36,7 +36,7 @@
   .hb-chip-number { color: var(--hb-body); font: 400 12px/1 var(--hb-mono); }
   .hb-chips > a.active .hb-chip-number { color: inherit; }
 
-  .hb .hb-phone-banner { position: relative; display: flex; flex: none; align-items: center; gap: 8px; box-sizing: border-box; min-height: 44px; margin: 10px 14px 0; padding: 8px 10px; border: 1px solid var(--hb-amber-line); border-radius: 10px; background: var(--hb-amber); color: var(--hb-ink); font: 400 13px/1.35 var(--hb-sans); text-align: start; }
+  .hb .hb-phone-banner { position: relative; display: flex; flex: none; align-items: center; gap: 8px; box-sizing: border-box; min-height: 44px; margin: 10px 14px 0; padding: 8px 10px; border: 1px solid var(--hb-amber-line); border-radius: 10px; background: var(--hb-amber); color: var(--hb-ink); font: 400 var(--hb-text-body)/1.35 var(--hb-sans); text-align: start; }
   .hb-phone-banner::before { content: ""; position: absolute; inset: -3px 0; }
   .hb-phone-banner:hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
   .hb-phone-banner-mark { flex: none; width: 8px; height: 8px; border-radius: var(--hb-radius-bar); background: var(--hb-ember-fill); }
