@@ -34,12 +34,18 @@ func TestResumeKeepsOriginalSoulPrompt(t *testing.T) {
 }
 
 func TestSoulSnapshotStaysInSystemPrompt(t *testing.T) {
+	t.Parallel()
 	const question = "What is seven times six?"
 	const guidance = "Use short sentences and dry humour."
 	s := soul.DefaultSoul()
 	s.Body = guidance
+	s.Config.Name = "Fable"
 	s.Config.Verbosity = types.VerbosityConcise
 	s.Config.Language.SpellingLocale = "en-GB"
+	adjuster, err := soul.NewAdjuster(soul.AdjusterConfig{Soul: s, Store: soul.NewMemoryTuneStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var seen []ChatRequest
 	provider := NewMockProviderFunc(func(req ChatRequest, _ int) (MockResponse, error) {
 		seen = append(seen, req)
@@ -48,19 +54,36 @@ func TestSoulSnapshotStaysInSystemPrompt(t *testing.T) {
 	reads := 0
 	a, err := NewAgent(AgentConfig{Provider: provider, SoulSnapshot: func(context.Context) (*soul.Soul, error) {
 		reads++
-		return s, nil
+		effective := adjuster.Soul()
+		return &effective, nil
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
+	for i := range 4 {
 		budget, _ := NewTurnBudget(BudgetCaps{})
-		if _, err := a.RunToolCallLoop(context.Background(), ProcessMessageRequest{Message: question, Budget: budget}); err != nil {
+		req := ProcessMessageRequest{Message: question, Budget: budget}
+		if i == 2 {
+			req.Bot = &BotProfile{DisplayName: "Archivist"}
+		}
+		if i == 3 {
+			invalid := *s
+			invalid.Config.Name = "#Invalid name"
+			adjuster.ReplaceBaseline(&invalid)
+			if err := adjuster.Reset(t.Context(), "name"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := a.RunToolCallLoop(t.Context(), req); err != nil {
 			t.Fatal(err)
 		}
-		s.Body = "Use complete sentences."
+		if i == 0 {
+			if _, err := adjuster.SetName(t.Context(), "Robin"); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	if reads != 2 {
+	if reads != 4 {
 		t.Fatalf("snapshot reads = %d; want one per turn", reads)
 	}
 	for i, req := range seen {
@@ -76,12 +99,15 @@ func TestSoulSnapshotStaysInSystemPrompt(t *testing.T) {
 		if user != question {
 			t.Fatalf("soul contaminated user message: %q", user)
 		}
-		want := guidance
-		if i == 1 {
-			want = s.Body
-		}
-		if !strings.Contains(system, want) || !strings.Contains(system, "not a question") || !strings.Contains(system, "Do not acknowledge") || !strings.Contains(system, "Keep replies concise") || !strings.Contains(system, "en-GB") {
+		if !strings.Contains(system, guidance) || !strings.Contains(system, "not a question") || !strings.Contains(system, "Do not acknowledge") || !strings.Contains(system, "Keep replies concise") || !strings.Contains(system, "en-GB") {
 			t.Fatalf("soul or its configuration framing missing from turn %d", i)
+		}
+		want := []string{`display name: "Fable"`, `display name: "Robin"`, "You are Archivist.", ""}[i]
+		if !strings.Contains(system, want) {
+			t.Errorf("turn %d missing %q", i, want)
+		}
+		if (i >= 2 && strings.Contains(system, "display name:")) || strings.Contains(system, "#Invalid name") {
+			t.Errorf("turn %d leaked an invalid or inapplicable name", i)
 		}
 	}
 }

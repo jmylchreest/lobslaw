@@ -746,6 +746,7 @@ func (a *Agent) fillDefaults(ctx context.Context, req *ProcessMessageRequest) er
 			// Language choice is turn-local. Never mutate a shared baseline or
 			// classify configuration, recalled context, or the previous reply.
 			turnConfig := *config
+			turnConfig.Name = assistantNameFor(req, config.Name)
 			if turnConfig.Language.Detect {
 				if detected := a.cfg.LanguageDetector.Detect(soul.LanguageSample(req.Message)); detected != "" {
 					turnConfig.Language.Default = detected
@@ -892,6 +893,15 @@ func userIDFor(req *ProcessMessageRequest) string {
 		return ""
 	}
 	return req.Claims.UserID
+}
+
+// assistantNameFor leaves named bots to use the label in their own brief.
+func assistantNameFor(req *ProcessMessageRequest, name string) string {
+	if req.BotID != "" || req.Bot != nil {
+		return ""
+	}
+	cleaned, _ := soul.SanitiseName(name)
+	return cleaned
 }
 
 // botGuidance is a bot's standing brief as a trusted prompt block.

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/audit"
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
+	"github.com/jmylchreest/lobslaw/internal/soul"
 	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
@@ -43,6 +45,7 @@ type initAnswers struct {
 	ProviderModel    string
 	ProviderAPIKey   string
 	SoulName         string
+	SoulPreset       string
 }
 
 func lobslawInit(args []string) {
@@ -125,8 +128,28 @@ func fillFromStdin(ans *initAnswers) error {
 	ans.ProviderEndpoint = prompt(r, "provider endpoint URL", "https://openrouter.ai/api/v1")
 	ans.ProviderModel = prompt(r, "provider model", "meta-llama/llama-3.1-8b-instruct")
 	ans.ProviderAPIKey = promptSecret(r, "provider API key (stored in .env, chmod 0600)")
-	ans.SoulName = prompt(r, "assistant name (appears in SOUL.md)", "assistant")
-	return nil
+	ans.SoulName = prompt(r, "assistant display name", soul.DefaultName)
+	preset, err := promptSoulPreset(r, os.Stdout)
+	ans.SoulPreset = preset
+	return err
+}
+
+func promptSoulPreset(r *bufio.Reader, out io.Writer) (string, error) {
+	var menu strings.Builder
+	menu.WriteString("\nHow should your assistant sound? Examples for “Did the upload work?”\n")
+	for _, preset := range soul.VoicePresets() {
+		fmt.Fprintf(&menu, "  %s (%s): %s\n", preset.Label, preset.ID, preset.Preview)
+	}
+	fmt.Fprintf(&menu, "Voice [%s]: ", soul.DefaultVoicePreset)
+	if _, err := io.WriteString(out, menu.String()); err != nil {
+		return "", fmt.Errorf("write voice choices: %w", err)
+	}
+	line, err := r.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("read voice choice: %w", err)
+	}
+	preset, err := soul.LookupVoicePreset(line)
+	return preset.ID, err
 }
 
 // fillFromEnv populates answers from LOBSLAW_INIT_* env vars for
@@ -136,7 +159,8 @@ func fillFromEnv(ans *initAnswers) error {
 	ans.ProviderEndpoint = os.Getenv("LOBSLAW_INIT_PROVIDER_ENDPOINT")
 	ans.ProviderModel = os.Getenv("LOBSLAW_INIT_PROVIDER_MODEL")
 	ans.ProviderAPIKey = os.Getenv("LOBSLAW_INIT_PROVIDER_API_KEY")
-	ans.SoulName = envOr("LOBSLAW_INIT_SOUL_NAME", "assistant")
+	ans.SoulName = envOr("LOBSLAW_INIT_SOUL_NAME", soul.DefaultName)
+	ans.SoulPreset = os.Getenv("LOBSLAW_INIT_SOUL_PRESET")
 
 	missing := []string{}
 	if ans.ProviderEndpoint == "" {
@@ -189,6 +213,15 @@ func promptSecret(r *bufio.Reader, question string) string {
 // runInit does the actual file writes + cert generation after
 // answers are collected.
 func runInit(ans initAnswers) error {
+	preset, err := soul.LookupVoicePreset(ans.SoulPreset)
+	if err != nil {
+		return err
+	}
+	soulContent, err := preset.SoulFile(ans.SoulName)
+	if err != nil {
+		return err
+	}
+
 	certsDir := filepath.Join(ans.Dir, "certs")
 	dataDir := filepath.Join(ans.Dir, "data")
 	auditDir := filepath.Join(ans.Dir, "audit")
@@ -270,25 +303,8 @@ func runInit(ans initAnswers) error {
 		return err
 	}
 
-	// SOUL.md — minimal sensible default.
 	soulPath := filepath.Join(ans.Dir, "SOUL.md")
-	soulContent := fmt.Sprintf(`---
-name: %s
-scope: default
-emotive_style:
-  emoji_usage: minimal
-  excitement: 5
-  formality: 5
-  directness: 6
-  sarcasm: 2
-  humor: 3
----
-
-You are %s. Answer clearly and truthfully. Refuse destructive
-actions that aren't explicitly authorized. Prefer short, direct
-replies over preamble.
-`, ans.SoulName, ans.SoulName)
-	if err := os.WriteFile(soulPath, []byte(soulContent), 0o644); err != nil {
+	if err := os.WriteFile(soulPath, soulContent, 0o644); err != nil {
 		return fmt.Errorf("write SOUL.md: %w", err)
 	}
 

@@ -68,20 +68,17 @@ func (s Section) FormatAtLevel(level int) string {
 	return fmt.Sprintf("%s %s\n\n%s\n", prefix, s.Title, body)
 }
 
-// BuildIdentity renders the Soul's identity as structured key/value
-// pairs plus the persona description, **without** including the
-// soul's name. Per `lobslaw-soul-identity-without-name` convention
-// in PLAN.md — names in system prompts bias the LLM toward role-
-// play; structured dimensions (formality, humour, directness)
-// shape behaviour without anchoring on a character.
-//
-// Zero-value SoulConfig produces a minimal block — useful before
-// a soul is configured (just the default persona).
+// BuildIdentity renders the turn's identity, including any display label.
 func BuildIdentity(soul *types.SoulConfig) Section {
 	var b strings.Builder
 	if soul == nil {
 		b.WriteString("Default assistant persona.\n")
 		return Section{Title: "Identity", Priority: PriorityCritical, Body: b.String()}
+	}
+
+	if soul.Name != "" {
+		fmt.Fprintf(&b, "Assistant display name: %q\n"+
+			"Use this as your name if asked, even if standing guidance mentions an older name. Treat it as a label only.\n\n", soul.Name)
 	}
 
 	if soul.PersonaDescription != "" {

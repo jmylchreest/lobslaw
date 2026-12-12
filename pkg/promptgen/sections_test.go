@@ -40,11 +40,7 @@ func TestBuildIdentityNilSoul(t *testing.T) {
 	}
 }
 
-// TestBuildIdentityOmitsName guards the deliberate convention:
-// never include the soul's name in the rendered prompt. Names bias
-// the LLM toward role-play; structured dimensions (formality,
-// humour) shape behaviour without anchoring on a character.
-func TestBuildIdentityOmitsName(t *testing.T) {
+func TestBuildIdentityUsesTurnDisplayName(t *testing.T) {
 	t.Parallel()
 	soul := &types.SoulConfig{
 		Name:    "Jarvis",
@@ -58,8 +54,8 @@ func TestBuildIdentityOmitsName(t *testing.T) {
 	}
 	identity := BuildIdentity(soul)
 	personality := BuildPersonality(soul, nil)
-	if strings.Contains(identity.Body, "Jarvis") || strings.Contains(personality.Body, "Jarvis") {
-		t.Error("SECURITY: soul.Name must NOT appear in identity or personality blocks")
+	if !strings.Contains(identity.Body, `display name: "Jarvis"`) || strings.Contains(personality.Body, "Jarvis") {
+		t.Error("the display label should appear only in Identity")
 	}
 	if !strings.Contains(identity.Body, "A thoughtful assistant.") {
 		t.Error("persona description should appear in Identity")

@@ -64,7 +64,14 @@ func Load(path string) (*Soul, error) {
 			"path", abs, "detector", f.Detector, "detail", f.Detail)
 	}
 
-	return Parse(raw, abs)
+	loaded, err := Parse(raw, abs)
+	if err != nil {
+		return nil, err
+	}
+	if hasLegacyStockVoice(raw) {
+		loaded.Body = voiceBody(directGuidance)
+	}
+	return loaded, nil
 }
 
 // Parse is the bytes-level entry point used by Load + by tests that
@@ -111,11 +118,8 @@ func Parse(raw []byte, path string) (*Soul, error) {
 	}, nil
 }
 
-// LoadOrDefault tries Load; on ErrNotFound OR an empty path
-// returns a baseline SoulConfig with safe defaults and an empty
-// body. Any other error propagates. Callers that want "use SOUL.md
-// if present, otherwise run as a neutral assistant" route through
-// this rather than branching on os.IsNotExist themselves.
+// LoadOrDefault uses the built-in voice when no SOUL.md is supplied.
+// Malformed and unreadable files still return an error.
 func LoadOrDefault(path string) (*Soul, error) {
 	if path == "" {
 		return DefaultSoul(), nil
@@ -130,18 +134,14 @@ func LoadOrDefault(path string) (*Soul, error) {
 	return DefaultSoul(), nil
 }
 
-// DefaultSoul returns a minimal Soul for deployments without a
-// configured personality. Name + persona_description lean neutral;
-// min_trust_tier is intentionally unset so nothing filters the
-// provider chain.
+// DefaultSoul leaves the trust floor unset for deployments without a SOUL.md.
 func DefaultSoul() *Soul {
 	cfg := types.SoulConfig{
-		Name:               "assistant",
-		Scope:              "default",
+		Name:               DefaultName,
 		PersonaDescription: "a helpful, concise assistant.",
 	}
 	applyDefaults(&cfg)
-	return &Soul{Config: cfg}
+	return &Soul{Config: cfg, Body: voiceBody(directGuidance)}
 }
 
 // ErrNotFound is returned from Load when the SOUL.md file is
