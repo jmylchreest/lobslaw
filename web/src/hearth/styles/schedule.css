@@ -6,7 +6,7 @@
 .hb-sb-main > .hb-breadcrumb { column-gap: 4px; font-size: var(--hb-text-small); }
 .hb-sb-main > .hb-breadcrumb a { color: var(--hb-moss); font-weight: 600; }
 .hb-sb-main > .hb-breadcrumb > span[aria-hidden] { color: var(--hb-faint); }
-.hb .hb-sb-intro h1 { margin: -8px 0 0; font: 700 var(--hb-heading-hero)/1.2 var(--hb-sans); letter-spacing: -.02em; }
+.hb .hb-sb-intro h1 { margin: -8px 0 0; font: 700 var(--hb-heading-hero)/1.2 var(--hb-display); letter-spacing: 0; }
 .hb-sb-intro p { margin: 8px 0 0; color: var(--hb-muted); font-size: var(--hb-text-body); }
 
 .hb fieldset.hb-sb-field { min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -20,7 +20,7 @@
 .hb-sb-suggestions > span,.hb-sb-days > span { margin-inline-end: 2px; color: var(--hb-muted); font-size: var(--hb-text-small); }
 .hb-sb-suggestions .hb-chip { min-height: 26px; padding: 0 10px; color: var(--hb-body); font-size: var(--hb-text-small); }
 .hb-sb-extras { gap: 12px; }
-.hb-sb-title summary,.hb-sb-samples summary { width: fit-content; cursor: pointer; }
+.hb-sb-title summary,.hb-sb-samples summary { width: fit-content; line-height: 24px; cursor: pointer; }
 .hb-sb-title > input,.hb-sb-samples > .hb-actions { margin-block-start: 7px; }
 .hb-sb-field > .hb-card { margin: 0; }
 
@@ -53,15 +53,15 @@
 .hb .hb-sb-time input[type=time],.hb .hb-sb-date input[type=date] { width: auto; height: 34px; min-height: 0; padding: 0 10px; border: 1px solid var(--hb-control); border-radius: var(--hb-radius); background: var(--hb-card); color: var(--hb-ink); font: 400 var(--hb-text-body)/1 var(--hb-mono); }
 .hb .hb-sb-zone-pick select { width: auto; max-width: 280px; height: 34px; min-height: 0; padding-block: 0; }
 .hb-sb-zone { margin: 0; color: var(--hb-muted); font-size: var(--hb-text-small); }
-.hb .hb-sb-zone .hb-text-btn { min-height: 0; padding: 0; color: var(--hb-moss); font-size: var(--hb-text-small); font-weight: 600; }
+.hb .hb-sb-zone .hb-text-btn { min-height: 24px; padding: 0; color: var(--hb-moss); font-size: var(--hb-text-small); font-weight: 600; }
 .hb-sb-always { display: inline-flex; align-items: center; height: 34px; box-sizing: border-box; padding: 0 12px; border: 1px dashed var(--hb-control); border-radius: var(--hb-radius); color: var(--hb-muted); font-size: var(--hb-text-body); }
 
 /* The Summary: its top rule is decoration only, so it carries no meaning and sits outside the contrast checks. */
 .hb-sb-aside { min-width: 0; padding-top: 42px; }
-.hb-sb-summary { display: grid; gap: 14px; padding: 20px; border-top: 3px solid var(--hb-button); border-radius: var(--hb-radius-lg); background: var(--hb-raised); box-shadow: var(--hb-shadow-card); }
-.hb .hb-sb-summary > h2 { margin: 0; color: var(--hb-faint); font: 700 var(--hb-text-eyebrow)/1.3 var(--hb-sans); letter-spacing: .06em; text-transform: uppercase; }
+.hb-sb-summary { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius-lg); background: var(--hb-raised); box-shadow: var(--hb-shadow-card); }
+.hb .hb-sb-summary > h2 { margin: 0; color: var(--hb-faint); font: 600 var(--hb-text-body)/1.3 var(--hb-sans); }
 /* A long job stands in for a missing title, so it shows two lines and an ellipsis; the heading keeps the whole text. */
-.hb .hb-sb-summary h3 { display: -webkit-box; margin: -6px 0 0; min-width: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; color: var(--hb-ink); font: 700 var(--hb-heading-card)/1.25 var(--hb-sans); }
+.hb .hb-sb-summary h3 { display: -webkit-box; margin: -6px 0 0; min-width: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; color: var(--hb-ink); font: 700 var(--hb-heading-card)/1.25 var(--hb-display); }
 .hb-sb-sentence { margin: 0; color: var(--hb-ink); font-size: var(--hb-text-input); line-height: 1.6; overflow-wrap: anywhere; }
 .hb-sb-sentence b { font-weight: 600; }
 .hb .hb-sb-summary h4 { margin: 0 0 -6px; color: var(--hb-body); font: 600 var(--hb-text-small)/1.3 var(--hb-sans); }

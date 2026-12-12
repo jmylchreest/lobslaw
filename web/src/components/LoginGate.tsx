@@ -128,8 +128,8 @@ export function SignIn({ onIn, error, onClearError }: {
       <div className="login-layout">
         <section className="login-card" aria-labelledby="login-title">
           <div className="login-brand">
-            {/* Same wordmark as the Hearth header: the drawn mark in light, type in dark. */}
-            <span className="hb-wordmark" role="img" aria-label="Hob"><img src="/hob/wordmark-hob.webp" width={74} alt="" /><span aria-hidden="true">hob</span></span>
+            {/* Same wordmark as the Hearth header. */}
+            <span className="hb-wordmark" role="img" aria-label="Hob"><img src="/hob/wordmark-hob.webp" width={74} alt="" /></span>
             <div className="login-kicker">The Hearth</div>
           </div>
           <div className="login-intro">

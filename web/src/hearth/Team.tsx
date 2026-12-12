@@ -77,7 +77,7 @@ function TeamCard({ b, name, request, ask, review, active, handed, delivery, nex
     body = <>
       <div className="hb-team-work">
         <p className="hb-team-title">{request ? <><JobNumber job={request} />{request.title}</> : ask?.operation?.summary || "Task approval"}</p>
-        {since && <p className="hb-team-meta">Paused {age(since).toLowerCase()}</p>}
+        {since && <p className="hb-team-meta">Paused {age(since).replace("Just now", "just now")}</p>}
       </div>
       <div className="hb-team-permission">
         <p className="hb-team-question" id={questionId}>{copy.heading}</p>

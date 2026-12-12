@@ -65,7 +65,7 @@ describe("result grouping", () => {
     expect(hobs[1]).toMatchObject({ to: "/bots/pip", meta: "Off duty" });
   });
 
-  it("dates results as the Inbox does, with a 24-hour clock today, even for an en-US reader", () => {
+  it("dates results as the Inbox does, in the reader's own clock today", () => {
     const toTime = Date.prototype.toLocaleTimeString, toDate = Date.prototype.toLocaleDateString;
     const time = vi.spyOn(Date.prototype, "toLocaleTimeString").mockImplementation(function (this: Date, _locales, options) { return toTime.call(this, "en-US", options); });
     const day = vi.spyOn(Date.prototype, "toLocaleDateString").mockImplementation(function (this: Date, _locales, options) { return toDate.call(this, "en-US", options); });
@@ -75,7 +75,7 @@ describe("result grouping", () => {
       const today = new Date(2026, 11, 9, 21, 4).toISOString(), older = new Date(2026, 11, 8, 17, 10).toISOString();
       const workspace: WorkspaceState = { status: "done", results: [result("a", "Pricing today", { date: today }), result("b", "Pricing before", { date: older })] };
       const metas = commandGroups({ text: "pricing", bots, coordinator: bracken, demo: true, theme: "light", workspace }).find(g => g.key === "workspace")!.options.map(o => o.kind === "result" && o.meta);
-      expect(metas).toEqual(["File · Fern · 21:04", "File · Fern · Dec 8"]);
+      expect(metas).toEqual(["File · Fern · 9:04 PM", "File · Fern · Dec 8"]);
     } finally {
       vi.useRealTimers();
       time.mockRestore();

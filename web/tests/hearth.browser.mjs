@@ -305,7 +305,7 @@ try {
     firstPage.on("pageerror", e => errors.push(e.message));
     await firstPage.goto(origin);
     const opening = firstPage.locator(".opening");
-    await expect(opening.getByText("What can we take care of?")).toBeVisible();
+    await expect(opening.getByText("What's on the bench today?")).toBeVisible();
     await expect(opening.getByRole("group", { name: "Suggestions" }).getByRole("button", { name: "Try an example", exact: true })).toBeVisible();
     await expect(opening).not.toContainText("current time");
     // A typed draft hides the chips, so one click cannot replace it.
@@ -1566,7 +1566,7 @@ try {
   assert.ok(await themeChoice("System").isChecked());
   await expect(settingsTab.locator(".hb")).toHaveAttribute("data-theme", "light");
   const wordmark = chatTab.getByRole("link", { name: "Hob home", exact: true });
-  assert.ok(await wordmark.locator("img").isVisible() && await wordmark.locator("span").isHidden(), "light theme lost the drawn wordmark");
+  assert.ok(await wordmark.locator("img").isVisible(), "light theme lost the drawn wordmark");
   // On System, a device switch applies at once.
   await settingsTab.emulateMedia({ colorScheme: "dark" });
   await expect(settingsTab.locator(".hb")).toHaveAttribute("data-theme", "dark");
@@ -1582,9 +1582,9 @@ try {
   assert.equal(await settingsTab.evaluate(() => localStorage.getItem("hob-theme")), "dark");
   await expect(chatTab.locator(".hb")).toHaveAttribute("data-theme", "dark", { timeout: 2000 });
   await chatTab.evaluate(() => delete document.hidden);
-  // The drawn wordmark is dark ink, so dark shows it as type behind the same single home link.
-  await wordmark.locator("span").getByText("hob", { exact: true }).waitFor();
-  assert.ok(await wordmark.locator("img").isHidden(), "dark theme kept the dark wordmark image");
+  // Dark shows the drawn wordmark lightened, behind the same single home link.
+  await expect(wordmark.locator("img")).toBeVisible();
+  assert.match(await wordmark.locator("img").evaluate(img => getComputedStyle(img).filter), /invert/, "dark theme kept the dark wordmark ink");
   assert.equal(await chatTab.getByRole("link", { name: "Hob home", exact: true }).count(), 1);
   await themeChoice("Dark").focus();
   await settingsTab.keyboard.press("ArrowLeft");
@@ -1641,17 +1641,16 @@ try {
   await signInTab.goto(origin);
   await expect(signInTab.locator(".hb-signin")).toHaveAttribute("data-theme", "dark");
   await assertHobAccessibility(signInTab);
-  // Sign-in shows the same wordmark as the header: type in dark, the drawn mark in light.
+  // Sign-in shows the same drawn wordmark as the header, lightened in dark.
   const signInMark = signInTab.getByRole("img", { name: "Hob", exact: true });
-  await expect(signInMark.getByText("hob", { exact: true })).toBeVisible();
-  await expect(signInMark.locator("img")).toBeHidden();
+  await expect(signInMark.locator("img")).toBeVisible();
+  assert.match(await signInMark.locator("img").evaluate(img => getComputedStyle(img).filter), /invert/, "sign-in kept the dark wordmark ink in dark");
   await themeChoice("System").check();
   assert.equal(await settingsTab.evaluate(() => localStorage.getItem("hob-theme")), null, "System kept a stored theme");
   await expect(settingsTab.locator(".hb")).toHaveAttribute("data-theme", "light");
   await expect(chatTab.locator(".hb")).toHaveAttribute("data-theme", "light");
   await expect(signInTab.locator(".hb-signin")).toHaveAttribute("data-theme", "light");
-  await expect(signInMark.locator("img")).toBeVisible();
-  await expect(signInMark.getByText("hob", { exact: true })).toBeHidden();
+  assert.doesNotMatch(await signInMark.locator("img").evaluate(img => getComputedStyle(img).filter), /invert/, "sign-in lightened the wordmark in light");
   // With nothing stored, System follows the device again, even after a reload.
   await settingsTab.emulateMedia({ colorScheme: "dark" });
   await settingsTab.reload();
@@ -2068,7 +2067,7 @@ try {
     assert.deepEqual(turns, [], "the /job command was sent as chat");
     await warmPage.goto(origin);
     await composer.waitFor();
-    // Messages are flat: no bubble, the sender's name and a mono time above the text, for the reader and for the hob.
+    // Messages are flat: no bubble, the sender's name and a tabular time above the text, for the reader and for the hob.
     await composer.fill("hello");
     await warmPage.keyboard.press("Enter");
     const reply = warmPage.locator(".msg:not(.me)").filter({ hasText: /You.re in the sample workshop/ });
@@ -2078,7 +2077,7 @@ try {
     for (const [message, who] of [[mine, "your message"], [reply, "Bracken's reply"]]) {
       const time = message.locator(".from time");
       await expect(time).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
-      assert.match(await time.evaluate(el => getComputedStyle(el).fontFamily), /DM Mono/, `${who} has no mono time`);
+      assert.equal(await time.evaluate(el => getComputedStyle(el).fontVariantNumeric), "tabular-nums", `${who} has no tabular time`);
     }
     await expect(warmPage.locator(".msg .bubble")).toHaveCount(0);
     await warmContext.close();
@@ -2751,7 +2750,7 @@ try {
       const cards = await column(name).getByRole("article").count();
       await expect(column(name).getByRole("heading", { level: 2 }), `the ${name} count is not its card count`).toHaveAccessibleName(`${name}, ${cards}`);
       await expect(column(name).locator(".hb-board-count")).toHaveText(String(cards));
-      if (!cards) await column(name).getByText("Nothing here", { exact: true }).waitFor();
+      if (!cards) await column(name).locator(".hb-board-empty").waitFor();
     }
     // Keyboard: Tab from New job reaches every card in reading order.
     const cardIds = await main.locator(".hb-board-title button").evaluateAll(buttons => buttons.map(button => button.dataset.thread));

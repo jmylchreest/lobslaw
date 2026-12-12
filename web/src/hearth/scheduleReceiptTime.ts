@@ -1,3 +1,5 @@
+import { clock } from "./presentation";
+
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export function receiptCadence(schedule = "") {
@@ -37,7 +39,6 @@ export function receiptTime(value: string, timezone: string, now = new Date()) {
   const date = new Date(value);
   if (Number.isNaN(date.valueOf())) return "—";
   const localDate = new Intl.DateTimeFormat(undefined, { timeZone: timezone, dateStyle: "medium" });
-  const time = new Intl.DateTimeFormat(undefined, { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  const clock = time.format(date);
-  return localDate.format(now) === localDate.format(date) ? clock : `${localDate.format(date)} · ${clock}`;
+  const time = clock(date.valueOf(), timezone);
+  return localDate.format(now) === localDate.format(date) ? time : `${localDate.format(date)} · ${time}`;
 }

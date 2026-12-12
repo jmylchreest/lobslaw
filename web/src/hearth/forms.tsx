@@ -1083,8 +1083,8 @@ export function Settings() {
           </section>
         </div>
         <aside className="hb-card stack hb-delivery-preview">
-          <div className="hb-eyebrow">Inbox preview</div>
-          <h2>A little work, done overnight.</h2>
+          <div className="hb-eyebrow">Inbox</div>
+          <h2>Latest deliveries</h2>
           {deliveries.length ? (
             <ul>
               {deliveries.map((d) => (

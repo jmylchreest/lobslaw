@@ -1,6 +1,6 @@
 /* Job threads: their rows in the channel list, the All jobs page and the thread itself. */
 .hb-thread-group { display: grid; gap: 2px; }
-.hb-thread-group > .hb-eyebrow { padding: 0 8px 6px; letter-spacing: .05em; }
+.hb-thread-group > .hb-eyebrow { padding: 0 8px 6px; }
 .hb-thread-row { display: flex; align-items: center; gap: 8px; min-width: 0; height: 30px; padding: 0 8px; border-radius: var(--hb-radius); color: var(--hb-ink); font-size: var(--hb-text-body); text-decoration: none; }
 .hb-thread-row:hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
 .hb-thread-row:active { background-image: linear-gradient(var(--hb-press), var(--hb-press)); }
@@ -19,7 +19,7 @@
 
 .hb-all-jobs { display: grid; gap: 18px; max-width: 720px; }
 .hb-all-jobs > section { display: grid; gap: 6px; }
-.hb-all-jobs h2.hb-eyebrow { margin: 0; padding: 0 8px 6px; font: 600 var(--hb-text-eyebrow)/1.2 var(--hb-sans); letter-spacing: .05em; color: var(--hb-faint); }
+.hb-all-jobs h2.hb-eyebrow { margin: 0; padding: 0 8px 6px; font: 600 var(--hb-text-eyebrow)/1.2 var(--hb-sans); color: var(--hb-faint); }
 .hb-thread-index { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .hb-thread-index .hb-thread-row { height: 40px; }
 
@@ -32,7 +32,7 @@
 .hb-thread-percent { color: var(--hb-leaf); font-family: var(--hb-mono); }
 .hb-thread-event { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .35em; margin: 0; padding: 4px 0 4px 44px; color: var(--hb-muted); font-size: var(--hb-text-small); line-height: 1.4; }
 .hb-thread-event strong { color: var(--hb-body); font-weight: 600; }
-.hb-thread-event time,.hb-job-thread .from time { color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
+.hb-thread-event time,.hb-job-thread .from time { color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-sans); font-variant-numeric: tabular-nums; }
 .hb-thread-event time { margin-left: .4em; }
 .hb-thread-file { display: flex; align-items: center; gap: 10px; width: min(var(--hb-inline-card), 100%); margin-top: 8px; padding: 8px 10px; border: 1px solid var(--hb-card-line); border-radius: var(--hb-radius); background: var(--hb-card); color: var(--hb-ink); text-decoration: none; }
 .hb-thread-file:hover { border-color: var(--hb-control); }

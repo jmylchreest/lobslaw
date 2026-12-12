@@ -5,10 +5,10 @@ import { Markdown, SourceMarkdown } from "./Markdown";
 import { SourceText, TranscriptText } from "./SourceContent";
 
 const receiptLabels: Record<string, string> = {
-  executed: "Executed — not proof of success",
-  refused: "Refused — not executed",
-  approval_required: "Awaiting approval — not executed",
-  budget_required: "Awaiting budget — not executed",
+  executed: "Executed, not proof of success",
+  refused: "Refused, not executed",
+  approval_required: "Awaiting approval, not executed",
+  budget_required: "Awaiting budget, not executed",
   outcome_unknown: "Outcome unknown",
 };
 

@@ -2,12 +2,11 @@ import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type
 import { Link } from "react-router-dom";
 import type { Bot, InboxItem, TaskApproval } from "../api";
 import { useLoad } from "../components/ui";
-import { messageClock } from "../routes/BotRoom";
 import { FALLBACK_TIMEZONE } from "./timezone";
 import { hearthApi, type AgendaReason, type DailyAgenda as Agenda, type Snapshot } from "./model";
 import { Icon } from "./Icon";
 import { HobPortrait } from "./HobPortrait";
-import { botName, groupDeliveries, isActiveJob, requestCopy } from "./presentation";
+import { botName, clock, groupDeliveries, isActiveJob, requestCopy } from "./presentation";
 import { jobProgress, jobStepTitle, liveJobsForRoom } from "./liveJobs";
 import { RequestActions } from "./ApprovalDrawer";
 import { ProgressBar } from "./HobProgress";
@@ -102,7 +101,7 @@ export function underway(state: Snapshot, team: string | undefined, lead: string
 }
 
 function runLabel(at: number, now: number) {
-  return new Date(at).toDateString() === new Date(now).toDateString() ? messageClock(at) : `${new Date(at).toLocaleDateString([], { weekday: "short" })} ${messageClock(at)}`;
+  return new Date(at).toDateString() === new Date(now).toDateString() ? clock(at) : `${new Date(at).toLocaleDateString([], { weekday: "short" })} ${clock(at)}`;
 }
 function since(at: number, now: number) {
   const minutes = Math.max(0, Math.floor((now - at) / 60_000));
@@ -183,7 +182,7 @@ export function TodayPanel({ state, bots, team, approvals, activity, prompts, le
         <span role="status">
           {checking ? "Checking the workshop…" : <>
             {new Date(checkedAt).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}
-            {" · "}<span className="sr-only">checked at </span>{messageClock(checkedAt)}
+            {" · "}<span className="sr-only">checked at </span>{clock(checkedAt)}
           </>}
         </span>
         {onRefresh && <CatchUpButton onClick={onRefresh} busy={checking} />}
@@ -221,7 +220,7 @@ export function TodayPanel({ state, bots, team, approvals, activity, prompts, le
               <Link to={`/inbox/${encodeURIComponent(latest.id)}`} className={unread ? "unread" : undefined}>
                 <span className="hb-today-dot" aria-hidden="true" />
                 <span className="grow">{label}{unread && <span className="sr-only">, unread</span>}</span>
-                <time dateTime={latest.date}>{messageClock(Date.parse(latest.date))}</time>
+                <time dateTime={latest.date}>{clock(Date.parse(latest.date))}</time>
               </Link>
             </li>;
           })}
