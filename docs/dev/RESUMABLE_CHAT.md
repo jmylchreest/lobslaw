@@ -27,6 +27,31 @@ outstanding execution; credential expiry and gateway shutdown also bound it.
 Network reconnects never resubmit a message. A lost creation response can safely
 be retried with the identical request ID.
 
+## Optional clarification in private bot chat
+
+Pass `allow_questions: true` on creation to let a local bot ask one question
+during this turn. The setting participates in request ID conflict checks.
+The bot's tool policy must allow `ask_user`. Explicit `/task` commands,
+background work, remote runners and the single-assistant console do not
+receive the callback.
+
+While the state is `waiting` and the event is `needs_answer`, display the
+`clarification` object's `question`, optional `reason` and up to four
+`options` as plain text. Its `id` and `expires_at` come from the gateway.
+The original call occupies its active chat slot for up to five minutes,
+bounded by the remaining turn and login lifetime. Stop or expiry ends
+the turn without inferring an answer. Earlier effects remain in place.
+
+Send `POST /v1/chat-turns/<id>/answer` with `{question_id, answer_id, text}`.
+Use the question ID and a fresh client ID in the same format as a turn ID.
+Text must be nonblank and at most 2,000 characters. The body limit is 16 KiB.
+The gateway checks current bot access and records the answer before waking
+the tool. An identical retry returns the same acknowledgement. Competing or
+late submissions return 409. The receipt is available as `clarification.answer`
+on the retained turn. An answer supplies information to the original call.
+It grants no permissions or extra budget. Continue polling for the result
+or a separate approval request.
+
 ## Persistence and bounds
 
 When browser-session persistence is configured, the gateway stores encrypted

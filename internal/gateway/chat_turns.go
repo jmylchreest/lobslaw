@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/atomicfile"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -32,12 +33,13 @@ const (
 const turnCapacityReply = "I'm working on too many conversations right now. Send that again in a minute."
 
 type chatTurnRequest struct {
-	ID        string                 `json:"id"`
-	Bot       string                 `json:"bot,omitempty"`
-	SessionID string                 `json:"session_id,omitempty"`
-	Message   string                 `json:"message"`
-	UploadIDs []string               `json:"upload_ids,omitempty"`
-	Report    *types.ReportReference `json:"report,omitempty"`
+	AllowQuestions bool                   `json:"allow_questions,omitempty"`
+	ID             string                 `json:"id"`
+	Bot            string                 `json:"bot,omitempty"`
+	SessionID      string                 `json:"session_id,omitempty"`
+	Message        string                 `json:"message"`
+	UploadIDs      []string               `json:"upload_ids,omitempty"`
+	Report         *types.ReportReference `json:"report,omitempty"`
 	// Job is a Hearth job of this hob that the message is about.
 	Job string `json:"job,omitempty"`
 }
@@ -50,10 +52,12 @@ type chatFile struct {
 }
 
 func sameChatRequest(a, b chatTurnRequest) bool {
-	return a.ID == b.ID && a.Bot == b.Bot && a.SessionID == b.SessionID && a.Message == b.Message && slices.Equal(a.UploadIDs, b.UploadIDs) && a.Report.Equal(b.Report) && a.Job == b.Job
+	return a.AllowQuestions == b.AllowQuestions && a.ID == b.ID && a.Bot == b.Bot && a.SessionID == b.SessionID && a.Message == b.Message && slices.Equal(a.UploadIDs, b.UploadIDs) && a.Report.Equal(b.Report) && a.Job == b.Job
 }
 
 type chatTurn struct {
+	Clarification *turn.Clarification `json:"clarification,omitempty"`
+	waiter        *answerWaiter
 	chatTurnRequest
 	Owner     string          `json:"-"`
 	State     string          `json:"state"`
@@ -236,6 +240,7 @@ func copyChatTurn(turn *chatTurn) *chatTurn {
 	copy.UploadIDs = append([]string(nil), turn.UploadIDs...)
 	copy.Files = append([]chatFile(nil), turn.Files...)
 	copy.cancel = nil
+	copy.waiter = nil
 	return &copy
 }
 
@@ -326,9 +331,10 @@ func (t *chatTurns) event(owner, id, event string, data json.RawMessage) error {
 	case "reply", "final", "accepted":
 		next.State = "completed"
 	case "error":
+		next.waiter = nil
 		next.State = "failed"
 	case "working", "typing", "interim":
-		// Preserve the pending confirmation across heartbeat ticks.
+		// Preserve the pending question or confirmation across heartbeat ticks.
 		// Interim counts too: it fires 30 s in, while the prompt may still be being read.
 		if turn.State == "waiting" {
 			return nil
@@ -344,6 +350,7 @@ func (t *chatTurns) event(owner, id, event string, data json.RawMessage) error {
 		// The worker cannot make this result durable. Release the in-memory
 		// conversation rather than leaving it running until Stop or restart.
 		turn.State, turn.Event = "interrupted", "error"
+		turn.waiter = nil
 		turn.Data = chatErrorData("Cannot retain the reply. Inspect the recorded conversation before sending again.")
 		turn.UpdatedAt = next.UpdatedAt
 		return err
@@ -361,6 +368,7 @@ func (t *chatTurns) stop(owner, id string) *chatTurn {
 	}
 	if activeChatTurn(turn.State) {
 		turn.State, turn.Event, turn.Data = "cancelled", "error", chatErrorData("Response stopped. Any actions already performed are not undone.")
+		turn.waiter = nil
 		turn.UpdatedAt = time.Now().UTC()
 		if err := t.save(turn); err != nil {
 			turn.State = "interrupted"
