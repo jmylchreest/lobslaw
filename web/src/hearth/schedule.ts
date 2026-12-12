@@ -23,7 +23,7 @@ export const cadenceOptions: readonly { value: Cadence; label: string; sampleOnl
 export const deliveryFormats = [{ value: "pdf", label: "PDF" }, { value: "csv", label: "CSV" }, { value: "md", label: "Markdown" }] as const;
 
 const dailyBrief = hobStarters.find(starter => starter.name === "Daily Brief")!;
-/** Ready-made jobs offered as chips above the job field, each with the cadence its title promises. */
+/** Ready-made jobs offered as chips above the job field; cadence is the default an empty-page example starts with. */
 export const scheduleSuggestions: readonly { title: string; outcome: string; cadence: Cadence }[] = [
   { title: "Morning brief", outcome: dailyBrief.first, cadence: "daily" },
   { title: "Support queue digest", outcome: "Summarise the support queue: what came in, what is stuck and what needs a reply today.", cadence: "daily" },

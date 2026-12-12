@@ -205,7 +205,6 @@ export function GiveJob() {
                   onClick={() => {
                     setTitle(suggestion.title);
                     setOutcome(suggestion.outcome);
-                    changeTiming({ cadence: suggestion.cadence });
                   }}
                 >
                   {suggestion.title}

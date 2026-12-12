@@ -341,9 +341,13 @@ try {
     await firstPage.getByRole("button", { name: "Create schedule", exact: true }).click();
     await expect.poll(() => savedSchedule?.cadence).toBe("weekly");
     assert.equal(savedSchedule.title, "Weekly GitHub summary");
-    // The chips under the job field carry theirs too.
+    // A chip under the job field changes only the text, so a chosen cadence and its days stay.
+    await firstPage.getByRole("radio", { name: "Custom", exact: true }).check();
+    await firstPage.getByRole("button", { name: "Tuesday", exact: true }).click();
     await firstPage.getByRole("button", { name: "Support queue digest", exact: true }).click();
-    await expect(firstPage.getByRole("radio", { name: "Daily", exact: true })).toBeChecked();
+    await expect(firstPage.locator("#hb-title")).toHaveValue("Support queue digest");
+    await expect(firstPage.getByRole("radio", { name: "Custom", exact: true })).toBeChecked();
+    await expect(firstPage.getByRole("button", { name: "Tuesday", exact: true })).toHaveAttribute("aria-pressed", "true");
     await firstContext.close();
   }
   // With two workshops the switcher lists both, in the header above 900px and in the account menu from 661px to 900px, and choosing one switches the roster.
