@@ -5793,7 +5793,7 @@ explicitly enabled; `isSharedChat` already tells the handler which it is in.
 
 The [private Hob chat pilot](docs/dev/RESUMABLE_CHAT.md#optional-clarification-in-private-bot-chat)
 lets a local bot ask once during a live turn when the user opts in.
-Expiry stops the turn. [Private Telegram and Slack conversations](docs/docs/configuration/channels.md#private-clarification-questions)
+Expiry stops the turn. [Private Telegram and Slack conversations](docs/user/configuration/channels.md#private-clarification-questions)
 can resume from an encrypted checkpoint on the same gateway. Background
 jobs and cross-node recovery remain future work. The original proposal follows.
 
