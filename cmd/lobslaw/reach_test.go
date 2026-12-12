@@ -257,7 +257,7 @@ func TestEveryDispatchedCommandIsDocumented(t *testing.T) {
 // hand-maintained list is a second thing to forget.
 func documentedCommands(t *testing.T) []string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "docs", "operating", "cli.md"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "user", "operating", "cli.md"))
 	if err != nil {
 		t.Skipf("CLI reference not readable: %v", err)
 	}
