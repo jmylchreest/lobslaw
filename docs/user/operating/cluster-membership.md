@@ -2,6 +2,8 @@
 
 Adding and removing nodes (only relevant for multi-node deployments — skip if you're running single-node).
 
+When a node restarts after `[cluster] advertise_addr` changes, it automatically updates its recorded Raft address through the leader. Its node ID and existing data are preserved.
+
 ## Adding a node
 
 1. **Generate a node cert** for the new host, signed by the existing CA:
