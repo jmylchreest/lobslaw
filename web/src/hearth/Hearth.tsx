@@ -5,6 +5,8 @@ import { Markdown } from "../components/Markdown";
 import { useChatSessions } from "../components/ChatSessions";
 import { MascotPortrait } from "../components/Mascot";
 import { BotRoom, messageClock } from "../routes/BotRoom";
+import { useLoad } from "../components/ui";
+import { startersFor } from "./hobStarters";
 import { NewBot } from "../routes/NewBot";
 import { TaskApprovals } from "../routes/TaskApprovals";
 import { LearnedReviews } from "../routes/LearnedReviews";
@@ -345,7 +347,7 @@ export function Hearth() {
             {!state ? (!error && <p className="hb-loading">Opening your workspace…</p>) : (
               <Context value={{ inbox: summary, work, state, bots, team, user, reload: load, mutate, setMessage, coordinator, approvals: teamApprovals, taskRecords: approvals, debug, setDebug, showDailyBrief, setShowDailyBrief, threads, newJob }}>
                 <MascotPortrait value={renderHearthPortrait}>
-                <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)}
+                <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)} quietSample={state.demo && !state.chatStarted}
                   threadPath={id => id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(id)}`}>
                   {phone && chat && <NeedsYouBanner />}
                   <Routes>
@@ -424,6 +426,8 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
   const column=main&&ready&&showDailyBrief&&wide;
   // The sheet only stands in for the column, so it goes when the column fits.
   useEffect(()=>{if(column)setSheet(false)},[column]);
+  // A real lead offers first tasks it can carry out; the sample has its own example.
+  const serverTools=useLoad(()=>main&&!state.demo?api.tools():Promise.resolve([]),[main,state.demo]).data;
   if(!bot)return <div className="hb-page"><h1>{ready?botId?"Conversation unavailable":"Meet your first hob":"Opening the conversation…"}</h1>{ready&&<Link className="hb-btn primary" to={botId?"/":"/bots/new"}>{botId?"Back to main chat":"Add a hob"}</Link>}</div>;
   const attached=state.artifacts?.find(a=>a.id===params.get("report")&&a.bot===bot.id&&(!team||a.team===team.id));
   const attachedVersion=attached?.versions.find(v=>v.number===Number(params.get("version")));
@@ -461,7 +465,8 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
   const closeSheet=()=>{setSheet(false);todayButton.current?.focus()};
   return <div className={`hb-conversation${column?" with-today":""}`}><BotRoom key={JSON.stringify([user,team?.id,bot.id])} conversationId={bot.id} onChanged={()=>void onChanged()} presentation={{main,onNewJob:text=>newJob({bot:main?"":bot.id,...(text&&{text})}),role:hobRole(bot),demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report,
     taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports,progress:state.progress,now:serverNow(state)},pending:pending.length?pending:undefined,
-    suggestions:main&&state.chatExample?[{label:"Try an example",text:state.chatExample}]:undefined,you:personName(user),
+    suggestions:main&&state.chatExample?[{label:"Try an example",text:state.chatExample}]
+      :main&&!state.demo&&serverTools?startersFor(bot.tools,serverTools.map(t=>t.name)).slice(0,3).map(s=>({label:s.start,text:s.first,firstOnly:true})):undefined,you:personName(user),
     headerActions:<>{decisions}{main&&(column?<CatchUpButton onClick={catchUp}/>
       :<button ref={todayButton} type="button" className="hb-btn hb-head-btn" aria-haspopup="dialog" aria-expanded={sheet} onClick={()=>setSheet(true)}>Today</button>)}</>,
   }}/>

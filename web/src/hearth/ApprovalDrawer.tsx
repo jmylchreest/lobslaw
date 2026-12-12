@@ -31,6 +31,8 @@ interface Drawer {
   askWhy: (request: AskWhyRequest) => void;
   /** "sending" while a question to this hob is on its way, "busy" while the hob is still replying, so one click asks once. */
   asking: (bot: string) => "sending" | "busy" | undefined;
+  /** The sample's request stays secondary until the visitor has sent a message, so it never outranks trying the example. */
+  quietSample: boolean;
 }
 const DrawerContext = createContext<Drawer | null>(null);
 export const useApprovalDrawer = () => use(DrawerContext);
@@ -74,8 +76,9 @@ function focusAfterAnswer(from: HTMLElement, surface: Element | null, frame = 0)
   next?.focus();
 }
 
-export function ApprovalDrawerProvider({ decideSample, announce, botName, threadPath, children }: {
+export function ApprovalDrawerProvider({ decideSample, announce, botName, threadPath, quietSample = false, children }: {
   decideSample: (job: string, action: SampleAction) => Promise<unknown>;
+  quietSample?: boolean;
   announce: (text: string) => void;
   botName: (id: string) => string;
   threadPath: (bot: string) => string;
@@ -120,7 +123,7 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, thread
     const target = opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : document.getElementById("hearth-main");
     target?.focus();
   };
-  return <DrawerContext value={{ open, decideSample: answer, askWhy, asking }}>
+  return <DrawerContext value={{ open, decideSample: answer, askWhy, asking, quietSample }}>
     {children}
     {request && <ApprovalDrawer key={request.task} request={request} botName={botName} onClose={close} />}
   </DrawerContext>;
@@ -249,7 +252,7 @@ export function RequestActions({ bot, name, job, approval, task, demo, described
       drawer.decideSample(job.id, action, from).catch((error: Error) => setFailed(error.message)).finally(() => setPending(undefined));
     };
     return <div className="hb-request-actions">
-      <button type="button" className="hb-btn primary" aria-describedby={describedBy} aria-busy={pending === "approve" || undefined} disabled={!!pending} onClick={event => decide("approve", event.currentTarget)}>
+      <button type="button" className={drawer.quietSample ? "hb-btn" : "hb-btn primary"} aria-describedby={describedBy} aria-busy={pending === "approve" || undefined} disabled={!!pending} onClick={event => decide("approve", event.currentTarget)}>
         {pending === "approve" ? "Approving…" : "Approve once"}
       </button>
       <button type="button" className="hb-btn" aria-describedby={describedBy} aria-busy={pending === "deny" || undefined} disabled={!!pending} onClick={event => decide("deny", event.currentTarget)}>

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { hobStarters } from "./hobStarters";
+import { hobStarters, startersFor } from "./hobStarters";
 
 it("keeps catalog descriptions separate from agent instructions", () => {
   expect(hobStarters).toHaveLength(5);
@@ -20,4 +20,14 @@ it("gives the Code Reviewer repository rules and only GitHub read tools", () => 
     expect(starter.brief).toContain(instruction);
   }
   expect(starter.first).toContain("Ask me for a PR link");
+});
+
+it("offers only starters a hob can carry out with the server's tools", () => {
+  const server = ["web_search", "fetch_url", "current_time", "inbox_list", "read_file"];
+  const names = (hob: string[]) => startersFor(hob, server).map(starter => starter.name);
+  // An empty list means the hob has every tool the server has.
+  expect(names([])).toEqual(["Researcher", "Daily Brief"]);
+  expect(names(["inbox_list", "current_time", "web_search"])).toEqual(["Daily Brief"]);
+  expect(startersFor([], [])).toEqual([]);
+  for (const starter of hobStarters) expect(starter.start.length).toBeLessThan(30);
 });

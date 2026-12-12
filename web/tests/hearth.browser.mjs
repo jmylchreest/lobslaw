@@ -298,6 +298,58 @@ try {
     }
     await fitContext.close();
   }
+  // A first visit leads with something to try: the example sits under the greeting, and Fern's request does not outrank it.
+  {
+    const firstContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
+    const firstPage = await firstContext.newPage();
+    firstPage.on("pageerror", e => errors.push(e.message));
+    await firstPage.goto(origin);
+    const opening = firstPage.locator(".opening");
+    await expect(opening.getByText("What can we take care of?")).toBeVisible();
+    await expect(opening.getByRole("group", { name: "Suggestions" }).getByRole("button", { name: "Try an example", exact: true })).toBeVisible();
+    await expect(opening).not.toContainText("current time");
+    // A typed draft hides the chips, so one click cannot replace it.
+    const firstMessage = firstPage.getByRole("textbox", { name: "Message" });
+    await firstMessage.fill("My own words");
+    assert.equal(await firstPage.getByRole("button", { name: "Try an example", exact: true }).count(), 0, "a starter could replace the typed draft");
+    await firstMessage.fill("");
+    await expect(opening.getByRole("button", { name: "Try an example", exact: true })).toBeVisible();
+    const approve = firstPage.getByRole("complementary", { name: "Today", exact: true }).getByRole("button", { name: "Approve once", exact: true });
+    await expect(approve).toBeVisible();
+    await expect(approve).not.toHaveClass(/\bprimary\b/);
+    // With no schedules, three examples come first and the heartbeat explanation is one click away.
+    await firstPage.goto(origin + "/schedules");
+    const examples = firstPage.getByRole("region", { name: "Start with an example", exact: true });
+    await expect(examples.getByRole("listitem")).toHaveCount(3);
+    assert.equal(await firstPage.getByRole("region", { name: "Recurring jobs", exact: true }).count(), 0, "an empty schedule table is shown");
+    const about = firstPage.locator(".hb-schedule-about");
+    await expect(about).not.toHaveAttribute("open");
+    await expect(about.getByRole("heading", { name: "The Hearth’s heartbeat" })).toBeHidden();
+    await assertHobAccessibility(firstPage);
+    // An example brings its cadence with it, so the weekly one saves as weekly.
+    await examples.getByRole("link", { name: "Use Weekly GitHub summary", exact: true }).click();
+    await firstPage.waitForURL(url => url.pathname === "/schedules/new");
+    await expect(firstPage.locator("#hb-title")).toHaveValue("Weekly GitHub summary");
+    await expect(firstPage.locator("#hb-outcome")).toHaveValue(/^Summarise this week's pull requests/);
+    await expect(firstPage.getByRole("radio", { name: "Weekly", exact: true })).toBeChecked();
+    let savedSchedule;
+    await firstPage.route("**/v1/hearth/schedules", route => {
+      if (route.request().method() !== "POST") return route.continue();
+      savedSchedule = route.request().postDataJSON();
+      return route.fulfill({ status: 409, json: { error: "not saved in this test" } });
+    });
+    await firstPage.getByRole("button", { name: "Create schedule", exact: true }).click();
+    await expect.poll(() => savedSchedule?.cadence).toBe("weekly");
+    assert.equal(savedSchedule.title, "Weekly GitHub summary");
+    // A chip under the job field changes only the text, so a chosen cadence and its days stay.
+    await firstPage.getByRole("radio", { name: "Custom", exact: true }).check();
+    await firstPage.getByRole("button", { name: "Tuesday", exact: true }).click();
+    await firstPage.getByRole("button", { name: "Support queue digest", exact: true }).click();
+    await expect(firstPage.locator("#hb-title")).toHaveValue("Support queue digest");
+    await expect(firstPage.getByRole("radio", { name: "Custom", exact: true })).toBeChecked();
+    await expect(firstPage.getByRole("button", { name: "Tuesday", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await firstContext.close();
+  }
   // With two workshops the switcher lists both, in the header above 900px and in the account menu from 661px to 900px, and choosing one switches the roster.
   {
     const twoContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
@@ -594,8 +646,10 @@ try {
   assert.equal(await page.getByRole("article", { name: "Live job", exact: true }).count(), 0);
   await message.fill("Ask Fern to research air fares for my holiday");
   await button("Send").click();
-  await page.getByText(/a connected model is needed for other requests/).waitFor();
+  await page.getByText(/This workshop is a scripted preview with no model connected\./).waitFor();
   assert.equal(await page.getByRole("article", { name: "Live job", exact: true }).count(), 0);
+  // Nothing suggests asking for the time; the answers to first questions are covered by the hearth package's tests.
+  assert.equal(await page.getByText(/current time/i).count(), 0, "the sample still suggests asking for the time");
   const longResultTail = "The original notebook entry includes an unconfirmed date.";
   let fullResultReads = 0;
   await page.route(url => url.pathname === "/v1/activity", async route => {
@@ -2319,6 +2373,8 @@ try {
     // The label changes but the button keeps its width, so the second click can't land on Approve once.
     assert.deepEqual(decided, [], "a double click on Ask why answered the request");
     await askedInThread("the strip", 1, sampleQuestion, asked.id);
+    // The sample answers with a reason, naming the job, and what saying no would do.
+    await whyPage.getByRole("main").locator(".thread-in .msg:not(.me)").filter({ hasText: "I’m working on Rates scan" }).filter({ hasText: "If you say no, I won’t open it" }).waitFor();
     // From the drawer: it closes, and Fern's thread shows the question about the task's operation.
     await whyPage.goto(origin);
     const whyToday = whyPage.getByRole("complementary", { name: "Today", exact: true });
@@ -2413,7 +2469,7 @@ try {
     assert.deepEqual([turns[0].bot, turns[0].message, turns[0].job], ["fern", "Which tariffs are in scope?", job.id]);
     await expect.poll(async () => (await snapshot()).jobs.find(j => j.id === job.id)?.replies?.map(r => r.id), { message: "the job did not record the reply" }).toEqual([turns[0].id]);
     await main.locator(".composer-hint").filter({ hasText: /^Enter to send/ }).waitFor({ timeout: 30_000 });
-    await main.locator(".thread-in .msg:not(.me)").filter({ hasText: "This workshop is a scripted preview." }).waitFor();
+    await main.locator(".thread-in .msg:not(.me)").filter({ hasText: "This workshop is a scripted preview with no model connected." }).waitFor();
     assert.deepEqual(await order(), ["me", "event", "request", "me", "hob"]);
     await expect(main.locator(".thread-in .msg.me").last()).toContainText("Which tariffs are in scope?");
     await assertHobAccessibility(threadPage);

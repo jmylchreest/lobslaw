@@ -19,7 +19,7 @@ beforeEach(() => vi.stubGlobal("localStorage", { getItem: () => null }));
 afterEach(() => vi.unstubAllGlobals());
 
 function render(route: string, state: string, extra: Partial<Snapshot> = {}, task = "task-1", approvals: unknown[] = []) {
-  const snapshot = { artifacts: [], deliveries: [], schedules: [], monitors: [], last: "", prefs: { timezone: "UTC" }, demo: !!extra.demo,
+  const snapshot = { artifacts: [], deliveries: [], schedules: [], monitors: [], last: "", prefs: { timezone: "UTC" }, demo: !!extra.demo, chatStarted: extra.chatStarted,
     jobs: [{ id: "scan", bot: "fern", team: "ours", state, task, title: "Pricing scan", number: 142, created: "2026-12-06T12:00:00Z" }] } as unknown as Snapshot;
   snapshot.jobs = [...snapshot.jobs!, ...extra.jobs ?? []];
   snapshot.deliveries = extra.deliveries ?? [];
@@ -53,7 +53,9 @@ it("answers the sample workshop's request in one click, worded as everywhere els
   const card = inbox("waiting", { demo: true }, "sample");
   expect(card).toContain("Fern wants to open Sample notebook");
   expect(card).toContain("Read-only, for Pricing scan only. The job is paused.");
-  expect(card).toMatch(/<button type="button" class="hb-btn primary" aria-describedby="needs-scan">Approve once<\/button><button type="button" class="hb-btn" aria-describedby="needs-scan">Deny<\/button>/);
+  // Until the visitor has sent a message, trying the example outranks a request they never started.
+  expect(card).toMatch(/<button type="button" class="hb-btn" aria-describedby="needs-scan">Approve once<\/button><button type="button" class="hb-btn" aria-describedby="needs-scan">Deny<\/button>/);
+  expect(inbox("waiting", { demo: true, chatStarted: true }, "sample")).toMatch(/<button type="button" class="hb-btn primary" aria-describedby="needs-scan">Approve once<\/button>/);
   expect(card).not.toContain("aria-haspopup");
   expect(card).toContain("<span>Fern needs you</span>");
   // The same request, the same words and the same actions, on the Team roster.
