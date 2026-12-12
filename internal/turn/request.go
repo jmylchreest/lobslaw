@@ -11,6 +11,7 @@ import (
 // never hold a live budget object — Caps and Spent are enough for a
 // local or remote runner to reconstruct one.
 type Request struct {
+	Clarifier           *Clarifier             `json:"-"`
 	WorkRestrictions    *pb.WorkRestrictions   `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`

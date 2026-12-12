@@ -406,6 +406,7 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 
 // ProcessMessageRequest is the per-turn input.
 type ProcessMessageRequest struct {
+	Clarifier           *turn.Clarifier        `json:"-"`
 	WorkRestrictions    *pb.WorkRestrictions   `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
@@ -708,6 +709,7 @@ func (a *Agent) fillDefaults(ctx context.Context, req *ProcessMessageRequest) er
 		// the existing embedding service.
 		req.Tools = a.cfg.Registry.LLMTools()
 	}
+	req.Tools = clarificationTools(ctx, *req)
 	req.Tools = a.visibleTaskTools(ctx, *req)
 	guidance := botGuidance(req.Bot)
 	if req.Bot != nil && req.Bot.IsCoordinator && req.Channel == "bot" {
@@ -1041,6 +1043,18 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	return a.runLoop(ctx, req, msgs, &ProcessMessageResponse{TurnStartIndex: len(msgs)}, true)
 }
 
+func priorToolRounds(messages []Message, resuming bool) int {
+	usedRounds := 0
+	if resuming {
+		for i := len(messages) - 1; i >= 0 && messages[i].Role != "user"; i-- {
+			if messages[i].Role == "assistant" && len(messages[i].ToolCalls) > 0 {
+				usedRounds++
+			}
+		}
+	}
+	return usedRounds
+}
+
 func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, resuming bool) (result *ProcessMessageResponse, runErr error) {
 	defer func() {
 		if err := turnAbandoned(ctx); err != nil {
@@ -1113,14 +1127,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	}
 
 	// Approval finishes the current batch without renewing this turn's round allowance.
-	usedRounds := 0
-	if resuming {
-		for i := len(messages) - 1; i >= 0 && messages[i].Role != "user"; i-- {
-			if messages[i].Role == "assistant" && len(messages[i].ToolCalls) > 0 {
-				usedRounds++
-			}
-		}
-	}
+	usedRounds := priorToolRounds(messages, resuming)
 	for loop := usedRounds; loop < a.cfg.MaxToolLoops; loop++ {
 		if err := turnAbandoned(ctx); err != nil {
 			return resp, err
@@ -1213,6 +1220,14 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			return resp, nil
 		}
 
+		if mixedQuestion(chatResp.ToolCalls) {
+			for _, tc := range chatResp.ToolCalls {
+				inv := ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Error: "No calls executed. Ask a question separately before proceeding.", ExecutionStatus: turn.ReceiptRefused}
+				resp.ToolCalls = append(resp.ToolCalls, inv)
+				messages = append(messages, toolResultForTurn(ctx, tc, inv))
+			}
+			continue
+		}
 		// Dispatch each tool call through the Executor. Results come
 		// back as tool-role messages for the next LLM round-trip.
 		for _, tc := range chatResp.ToolCalls {
@@ -1662,6 +1677,9 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 		Messages: messages,
 		Model:    req.Model,
 		Tools:    req.Tools,
+	}
+	if req.Clarifier != nil && !req.Clarifier.Available() {
+		chatReq.Tools = withoutQuestionTool(chatReq.Tools)
 	}
 	dispatched, err := a.dispatchWithBackup(ctx, chatReq)
 	if err != nil {
@@ -2145,11 +2163,15 @@ func (a *Agent) runToolCallWithPrepared(ctx context.Context, req ProcessMessageR
 	return inv, pending, err
 }
 
+func matchesPreparedCall(p *PreparedToolCall, turnID string, tc ToolCall) bool {
+	return p.CallID == tc.ID && p.ToolName == tc.Name && p.TurnID == turnID && p.OriginalArguments == tc.Arguments
+}
+
 func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest, tc ToolCall, prepared *PreparedToolCall) (ToolInvocation, *pendingConfirmation, error) {
 	if err := checkTaskExecution(ctx); err != nil {
 		return ToolInvocation{}, nil, err
 	}
-	if prepared != nil && (prepared.CallID != tc.ID || prepared.ToolName != tc.Name || prepared.TurnID != req.TurnID || prepared.OriginalArguments != tc.Arguments) {
+	if prepared != nil && !matchesPreparedCall(prepared, req.TurnID, tc) {
 		return ToolInvocation{}, nil, fmt.Errorf("prepared tool call does not match the pending call")
 	}
 
@@ -2172,6 +2194,9 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 		}, &pendingConfirmation{Reason: fmt.Sprintf("budget exceeded on %s", budgetDec.ExceededOn)}, nil
 	}
 
+	if tc.Name == askUser {
+		return askForClarification(ctx, req, tc)
+	}
 	params, err := parseToolArgs(tc.Arguments)
 	// Inject synthetic args from the request context so builtins
 	// like commitment_create can capture the originating channel
