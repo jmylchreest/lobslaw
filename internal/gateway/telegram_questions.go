@@ -47,7 +47,7 @@ func (h *TelegramHandler) askTelegram(ctx context.Context, msg *tgMessage, req t
 		"reply_markup":         map[string]any{"inline_keyboard": rows},
 	}
 	if _, err = h.telegramMessageID(ctx, "editMessageText", body); err != nil {
-		_, _ = h.questions.consume(key, q.ID)
+		_, _ = h.questions.Consume(key, q.ID)
 		h.sendText(chat, questionFailed)
 	}
 }

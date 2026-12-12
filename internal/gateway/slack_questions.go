@@ -53,7 +53,7 @@ func (h *SlackHandler) askSlack(ctx context.Context, team, user string, r *slack
 	text := prompt.String()
 	blocks := []any{slackPlainSection(text), map[string]any{"type": "actions", "elements": buttons}}
 	if err = h.api.updateMessage(ctx, r.channel, ts, text, blocks); err != nil {
-		_, _ = h.questions.consume(key, q.ID)
+		_, _ = h.questions.Consume(key, q.ID)
 		h.sendText(ctx, r.channel, "", questionFailed)
 	}
 }

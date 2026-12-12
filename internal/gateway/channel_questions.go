@@ -142,7 +142,7 @@ func (h questionHandler) resolve(ctx context.Context, q *channelQuestion, key, a
 	if ctx.Err() != nil {
 		return
 	}
-	won, err := h.store.consume(key, q.ID)
+	won, err := h.store.Consume(key, q.ID)
 	if err != nil {
 		h.notify(questionUnavailable)
 		return
@@ -197,7 +197,7 @@ type questionResetter struct {
 
 func (r questionResetter) Forget(ctx context.Context, ref SessionRef) error {
 	if r.questions != nil {
-		if err := r.questions.cancelSession(ref); err != nil {
+		if err := r.questions.CancelSession(ref); err != nil {
 			return err
 		}
 	}

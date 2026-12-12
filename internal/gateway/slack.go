@@ -52,7 +52,7 @@ const (
 // identity resolution are configured once in wire_gateway.go rather
 // than diverging per channel.
 type SlackConfig struct {
-	QuestionDir string
+	Questions QuestionJournal
 	// BotToken ("xoxb-…") authenticates every Web API call. AppToken
 	// ("xapp-…") opens the Socket Mode connection and does nothing
 	// else. Both are required; they are not interchangeable.
@@ -277,7 +277,7 @@ func NewSlackHandler(cfg SlackConfig, runner turn.Runner) (*SlackHandler, error)
 		// a broken connection.
 		logger.Warn("slack: allowed_channels is empty; every conversation will be refused. Set allowed_channels = [\"*\"] to open it.")
 	}
-	questions, err := openQuestions(cfg.QuestionDir, "slack", cfg.BotToken, runner)
+	questions, err := openQuestions(cfg.Questions, runner)
 	if err != nil {
 		return nil, err
 	}

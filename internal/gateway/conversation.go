@@ -37,11 +37,7 @@ const (
 var ErrSessionUnavailable = errors.New("gateway: durable session store unavailable")
 
 // SessionRef identifies one conversation to the durable store.
-type SessionRef struct {
-	Channel   string
-	ChannelID string
-	UserID    string
-}
+type SessionRef = turn.SessionRef
 
 // SessionStore is the durable transcript interface. Implemented by an
 // adapter over memory.SessionService; kept as a gateway-local

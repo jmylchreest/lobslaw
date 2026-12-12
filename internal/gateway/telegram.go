@@ -51,7 +51,7 @@ const (
 // TelegramConfig configures the Telegram channel — either as an
 // inbound webhook receiver or an outbound long-poll client.
 type TelegramConfig struct {
-	QuestionDir string
+	Questions QuestionJournal
 	// Selective task notices use numeric private-chat bindings and durable
 	// message-to-agent context, never model-supplied routing arguments.
 	NotifyTasks            bool
@@ -490,7 +490,7 @@ func NewTelegramHandler(cfg TelegramConfig, runner turn.Runner) (*TelegramHandle
 		cfg.UnknownUserScope = ""
 		logger.Info("telegram: unknown users are rejected")
 	}
-	questions, err := openQuestions(cfg.QuestionDir, "telegram", cfg.BotToken, runner)
+	questions, err := openQuestions(cfg.Questions, runner)
 	if err != nil {
 		return nil, err
 	}

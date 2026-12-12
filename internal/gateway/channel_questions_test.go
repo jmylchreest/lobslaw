@@ -1,15 +1,26 @@
 package gateway
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/questionjournal"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 )
+
+func testQuestionJournal(t *testing.T, dir, channel string) QuestionJournal {
+	t.Helper()
+	if dir == "" {
+		return nil
+	}
+	journal, err := questionjournal.Open(dir, channel, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return journal
+}
 
 func questionAgent(t *testing.T) (*compute.Agent, *compute.MockProvider) {
 	t.Helper()
@@ -52,7 +63,8 @@ func TestTelegramChannelQuestion(t *testing.T) {
 	for _, method := range []string{"button", "reply", "stop"} {
 		t.Run(method, func(t *testing.T) {
 			agent, p := questionAgent(t)
-			cfg := TelegramConfig{QuestionDir: t.TempDir(), UnknownUserScope: "public"}
+			dir := t.TempDir()
+			cfg := TelegramConfig{Questions: testQuestionJournal(t, dir, "telegram"), UnknownUserScope: "public"}
 			h := newTGPromptHarness(t, agent, cfg)
 			chat := tgChat{ID: 42, Type: "private"}
 			from := &tgUser{ID: 42}
@@ -62,10 +74,6 @@ func TestTelegramChannelQuestion(t *testing.T) {
 			q, err := h.handler.questions.find(key)
 			if err != nil || q == nil {
 				t.Fatalf("no checkpoint: %v, %+v", err, h.capturedCalls())
-			}
-			raw, err := os.ReadFile(h.handler.questions.path)
-			if err != nil || strings.Contains(string(raw), "Compare prices") {
-				t.Fatal("invalid encrypted checkpoint")
 			}
 			if len(h.handler.turns) != 0 {
 				t.Fatal("slot held while parked")
@@ -81,6 +89,7 @@ func TestTelegramChannelQuestion(t *testing.T) {
 			if choice != q.action("1") || len(choice) > 64 {
 				t.Fatalf("bad button: %s", choice)
 			}
+			cfg.Questions = testQuestionJournal(t, dir, "telegram")
 			h = newTGPromptHarness(t, agent, cfg)
 			original := &tgMessage{Chat: chat, MessageID: 987}
 			tap := func(id int64, data string) {
@@ -116,7 +125,8 @@ func TestSlackChannelQuestion(t *testing.T) {
 	for _, method := range []string{"button", "thread", "stop"} {
 		t.Run(method, func(t *testing.T) {
 			agent, p := questionAgent(t)
-			cfg := SlackConfig{AllowedChannels: []string{"*"}, UnknownUserScope: "public", QuestionDir: t.TempDir()}
+			dir := t.TempDir()
+			cfg := SlackConfig{AllowedChannels: []string{"*"}, UnknownUserScope: "public", Questions: testQuestionJournal(t, dir, "slack")}
 			h := newSlackHarness(t, agent, cfg)
 			ctx := t.Context()
 			ev := dmEvent("Compare")
@@ -133,6 +143,7 @@ func TestSlackChannelQuestion(t *testing.T) {
 			if action != q.action("0") {
 				t.Fatal("wrong action")
 			}
+			cfg.Questions = testQuestionJournal(t, dir, "slack")
 			h = newSlackHarness(t, agent, cfg)
 			tap := slackInteraction{Type: "block_actions", Team: slackTeamRef{ID: ev.TeamID}, Channel: slackChanRef{ID: ev.Event.Channel}, User: slackActor{ID: "other"}, Message: slackMsgRef{TS: ts}, Actions: []slackAction{{ActionID: action}}}
 			h.h.handleInteraction(ctx, tap)
@@ -181,47 +192,9 @@ func TestChannelQuestionMalformedCheckpoint(t *testing.T) {
 	}
 }
 
-func TestChannelQuestionExpiryAndConcurrentClaims(t *testing.T) {
-	agent, _ := questionAgent(t)
-	dir := t.TempDir()
-	open := func() *questionStore {
-		s, err := openQuestions(dir, "slack", "secret", agent)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s
-	}
-	a, b := open(), open()
-	for _, expired := range []bool{true, false} {
-		expires := time.Now().Add(time.Minute)
-		key := "live"
-		if expired {
-			expires = time.Now().Add(-time.Minute)
-			key = "expired"
-		}
-		if err := a.save(key, &channelQuestion{ID: key, TurnID: key, Expires: expires, Continuation: []byte{1}}); err != nil {
-			t.Fatal(err)
-		}
-		results := make(chan bool, 2)
-		for _, s := range []*questionStore{a, b} {
-			go func() {
-				won, err := s.consume(key, key)
-				if err != nil {
-					t.Error(err)
-				}
-				results <- won
-			}()
-		}
-		first, second := <-results, <-results
-		if first && second || (first || second) == expired {
-			t.Fatal("unexpected claim result")
-		}
-	}
-}
-
 func TestChannelQuestionResetAndRevocation(t *testing.T) {
 	agent, p := questionAgent(t)
-	cfg := TelegramConfig{QuestionDir: t.TempDir(), UserIDScopes: map[int64]string{42: "owner"}, CommandAuthorizer: fakeAuthz{allow: true}}
+	cfg := TelegramConfig{Questions: testQuestionJournal(t, t.TempDir(), "telegram"), UserIDScopes: map[int64]string{42: "owner"}, CommandAuthorizer: fakeAuthz{allow: true}}
 	h := newTGPromptHarness(t, agent, cfg).handler
 	msg := tgMessage{Chat: tgChat{ID: 42, Type: "private"}, From: &tgUser{ID: 42}, MessageID: 11, Text: "Compare"}
 	ctx := t.Context()
@@ -280,14 +253,14 @@ func TestChannelQuestionVisibility(t *testing.T) {
 				ev.Event.Channel = "C1"
 				ev.Event.ChannelType = "channel"
 			}
-			h := newSlackHarness(t, agent, SlackConfig{AllowedChannels: []string{"*"}, UnknownUserScope: "public", QuestionDir: dir})
+			h := newSlackHarness(t, agent, SlackConfig{AllowedChannels: []string{"*"}, UnknownUserScope: "public", Questions: testQuestionJournal(t, dir, "slack")})
 			h.h.handleEvent(t.Context(), ev)
 		} else {
 			chat := tgChat{Type: "private", ID: 42}
 			if tc.shared {
 				chat = tgChat{Type: "group", ID: -100}
 			}
-			h := newTGPromptHarness(t, agent, TelegramConfig{UnknownUserScope: "public", QuestionDir: dir})
+			h := newTGPromptHarness(t, agent, TelegramConfig{UnknownUserScope: "public", Questions: testQuestionJournal(t, dir, "telegram")})
 			h.handler.handleMessage(t.Context(), &tgMessage{From: &tgUser{ID: 42}, Chat: chat, MessageID: 1, Text: "Hello"})
 		}
 		calls := provider.Calls()
