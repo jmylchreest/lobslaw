@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/pkg/textutil"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -132,14 +133,8 @@ func truncateDoc(s string, max int) (string, bool) {
 	if len(s) <= max {
 		return s, false
 	}
-	cut := max
-	for cut > 0 && !isRuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut], true
+	return textutil.PrefixBytes(s, max), true
 }
-
-func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
 // truncationNote says so in words, because a document that stops
 // mid-sentence otherwise reads as a document that ends there.

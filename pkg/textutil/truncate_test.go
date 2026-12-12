@@ -110,3 +110,29 @@ func TestPrefixBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestPrefixBytesBoundaries(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		in   string
+		n    int
+		want string
+	}{
+		{"under budget", "hello", 10, "hello"},
+		{"exact", "hello", 5, "hello"},
+		{"ascii cut", "hello", 3, "hel"},
+		{"mid rune backs off", "日本語", 4, "日"},
+		{"on boundary keeps whole", "日本語", 6, "日本"},
+		{"cut before first rune", "日本語", 2, ""},
+		{"zero", "日本語", 0, ""},
+		{"negative", "日本語", -1, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := PrefixBytes(tc.in, tc.n); got != tc.want {
+				t.Errorf("PrefixBytes(%q, %d) = %q, want %q", tc.in, tc.n, got, tc.want)
+			}
+		})
+	}
+}
