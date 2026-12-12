@@ -104,8 +104,8 @@ try {
   await page.getByText("completed after resumption", { exact: true }).waitFor();
   await page.getByText("Transcript and execution receipts", { exact: true }).click();
   await page.getByText("resumed coordinator reply", { exact: true }).waitFor();
-  await page.getByText("write_file · Executed — not proof of success", { exact: true }).waitFor();
-  await page.getByText("delete_file · Refused — not executed", { exact: true }).waitFor();
+  await page.getByText("write_file · Executed, not proof of success", { exact: true }).waitFor();
+  await page.getByText("delete_file · Refused, not executed", { exact: true }).waitFor();
   for (const recoverable of [false, true]) {
     task = { ...task, state: "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN", revision: recoverable ? "10" : "8", recoverable };
     await page.getByRole("button", { name: "Refresh task", exact: true }).click();
@@ -126,7 +126,7 @@ try {
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await page.locator(".thread").getByText("coordinator completed", { exact: true }).waitFor();
   await page.getByText("Transcript and execution receipts", { exact: true }).click();
-  await page.getByText("write_file · Awaiting approval — not executed", { exact: true }).waitFor();
+  await page.getByText("write_file · Awaiting approval, not executed", { exact: true }).waitFor();
   teams = false;
   await page.goto(origin);
   await page.getByLabel("Message", { exact: true }).fill("Show the result");

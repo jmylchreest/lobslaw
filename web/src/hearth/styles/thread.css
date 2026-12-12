@@ -32,7 +32,7 @@
 .hb-thread-percent { color: var(--hb-leaf); font-family: var(--hb-mono); }
 .hb-thread-event { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .35em; margin: 0; padding: 4px 0 4px 44px; color: var(--hb-muted); font-size: var(--hb-text-small); line-height: 1.4; }
 .hb-thread-event strong { color: var(--hb-body); font-weight: 600; }
-.hb-thread-event time,.hb-job-thread .from time { color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
+.hb-thread-event time,.hb-job-thread .from time { color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-sans); font-variant-numeric: tabular-nums; }
 .hb-thread-event time { margin-left: .4em; }
 .hb-thread-file { display: flex; align-items: center; gap: 10px; width: min(var(--hb-inline-card), 100%); margin-top: 8px; padding: 8px 10px; border: 1px solid var(--hb-card-line); border-radius: var(--hb-radius); background: var(--hb-card); color: var(--hb-ink); text-decoration: none; }
 .hb-thread-file:hover { border-color: var(--hb-control); }

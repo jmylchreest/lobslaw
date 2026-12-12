@@ -9,6 +9,39 @@
  * It also drops ~450KB of bundle for a handful of layouts.
  */
 
+/* Both scopes share the bundled faces, so the console never falls back to a system font. */
+@font-face {
+  font-family: "Hob Alegreya";
+  src: url("@fontsource-variable/alegreya/files/alegreya-latin-wght-normal.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Hob Alegreya";
+  src: url("@fontsource-variable/alegreya/files/alegreya-latin-wght-italic.woff2") format("woff2");
+  font-weight: 400 900;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Hob Instrument Sans";
+  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Hob DM Mono";
+  src: url("@fontsource/dm-mono/files/dm-mono-latin-400-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Hob DM Mono";
+  src: url("@fontsource/dm-mono/files/dm-mono-latin-500-normal.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+
 .pwa-status {
   position: fixed;
   z-index: 100;
@@ -30,10 +63,10 @@
   /* Surfaces climb in very small steps. Dark UI reads as depth through
      highlight and shadow, not through lightness jumps — a big step
      between card and canvas looks like a cut-out, not a card. */
-  --canvas: #000000;
-  --s1: #0c0c0e;
-  --s2: #141417;
-  --s3: #1e1e23;
+  --canvas: #0d0c0a;
+  --s1: #151310;
+  --s2: #1c1a16;
+  --s3: #26231e;
 
   /* The 1px inner top highlight is what makes a dark card look lit
      rather than painted. It does more for depth than any shadow. */
@@ -46,14 +79,14 @@
   /* Three text weights, and the contrast between them IS the
      hierarchy. hi is near-white: the subject of a queue row is what
      gets scanned, and it must outweigh the body beneath it. */
-  --hi: #f4f4f7;
-  --mid: #a3a3b0;
+  --hi: #f2eee8;
+  --mid: #b0a89c;
   /* 4.85:1 on the input surface. It was #63636f — 3.10:1, below the
      4.5:1 body-text floor — and this token is not only decoration: it
      carries placeholders, receipts, timestamps and every "last thing
      this bot said" preview. De-emphasis comes from the hierarchy with
      --mid and --hi above it, not from being hard to read. */
-  --low: #82828f;
+  --low: #928b80;
 
   --brand: #ff7a45;
   --brand-hi: #ff9166;
@@ -63,7 +96,7 @@
   --busy: #4d9bf5;
   --bad: #ff5a5f;
   --warn: #e0a03c;
-  --idle: #71717f;
+  --idle: #7d766c;
 
   /* The dark console keeps these sizes; the Hob scope raises them to its 12px floor. */
   --text-small: 11.5px;
@@ -77,7 +110,7 @@
   --status-mark-ink: #06250f;
   --text-hover: #fff;
   --button-hover-border: rgba(255,255,255,0.2);
-  --primary-background: linear-gradient(180deg, var(--brand-hi), var(--brand));
+  --primary-background: var(--brand);
   --primary-hover-background: var(--brand-hi);
   --primary-ink: #2a1408;
 
@@ -85,8 +118,8 @@
   --r: 10px;
   --r-lg: 14px;
 
-  --sans: ui-sans-serif, -apple-system, "Segoe UI", Inter, system-ui, sans-serif;
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: "Hob Instrument Sans", system-ui, sans-serif;
+  --mono: "Hob DM Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: dark;
 }
@@ -114,12 +147,12 @@ button, input, textarea, select { font: inherit; color: inherit; }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb {
-  background: #26262f;
+  background: #2e2a24;
   border-radius: 99px;
   border: 3px solid transparent;
   background-clip: content-box;
 }
-::-webkit-scrollbar-thumb:hover { background: #33333f; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: #3a352e; background-clip: content-box; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::selection { background: var(--brand-dim); }
 
@@ -528,7 +561,7 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
   display: grid;
   place-items: center;
   padding: calc(32px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom));
-  background: radial-gradient(ellipse at 50% 25%, var(--brand-dim), transparent 60%);
+  background: var(--canvas);
 }
 .login-card {
   width: min(420px, 100%);
@@ -536,7 +569,7 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
   flex-direction: column;
   gap: 24px;
   padding: 32px;
-  background: linear-gradient(160deg, var(--s2), var(--s1) 55%);
+  background: var(--s1);
   border: 1px solid var(--edge-hi);
   border-radius: var(--r-lg);
   box-shadow: var(--lift), 0 20px 70px -28px rgba(0, 0, 0, 0.8);
@@ -715,7 +748,7 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 /* Recent work, in the same timeline language as a bot's own thread —
    a rail with a node per event — so the two views do not look like
    two different applications. */
-.ledger { position: sticky; top: 34px; max-height: calc(100vh - 110px); overflow-y: auto; }
+.ledger { position: sticky; top: 34px; max-height: calc(100dvh - 110px); overflow-y: auto; }
 @media (max-width: 1100px) { .ledger { position: static; max-height: none; } }
 
 .led {
@@ -761,7 +794,7 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .desknav .nm { font-size: 13px; font-weight: 600; }
 .deskicon {
   width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
-  background: linear-gradient(180deg, var(--s3), var(--s2));
+  background: var(--s2);
   border: 1px solid var(--edge-hi); color: var(--brand); font-size: 11px; flex-shrink: 0;
 }
 

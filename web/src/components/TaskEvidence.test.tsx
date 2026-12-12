@@ -15,7 +15,7 @@ describe("durable execution evidence", () => {
     const html = renderToStaticMarkup(<TaskEvidence
       transcript={[{ role: "user", content: "original question" }, { role: "assistant", toolCalls: [{ id: "call", name: "write", arguments: "{}" }] }, { role: "tool", content: "resumed output", toolCallId: "call" }, { role: "assistant", content: "resumed final reply" }]}
       receipts={["executed", "refused", "approval_required", "budget_required", "outcome_unknown", ""].map((executionStatus) => ({ toolName: "write", executionStatus, exitCode: 1, error: "detail" }))} />);
-    for (const text of ["original question", "resumed output", "resumed final reply", "Requested tool", "Executed — not proof of success", "Refused — not executed", "Awaiting approval — not executed", "Awaiting budget — not executed", "Outcome unknown", "Exit code: 1"]) expect(html).toContain(text);
-    expect(html.match(/Executed — not proof of success/g)).toHaveLength(1);
+    for (const text of ["original question", "resumed output", "resumed final reply", "Requested tool", "Executed, not proof of success", "Refused, not executed", "Awaiting approval, not executed", "Awaiting budget, not executed", "Outcome unknown", "Exit code: 1"]) expect(html).toContain(text);
+    expect(html.match(/Executed, not proof of success/g)).toHaveLength(1);
   });
 });

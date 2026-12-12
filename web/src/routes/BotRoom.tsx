@@ -342,7 +342,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
               {thread.length === 0 && !working && !presentation?.pending && (
                 <div className="opening">
                   {portrait?.(bot.id, 78) ?? <Mascot id={bot.id} size={56} />}
-                  <div className="nm">{presentation?.main ? `What can we take care of?` : name}</div>
+                  <div className="nm">{presentation?.main ? `What's on the bench today?` : name}</div>
                   <div className="desc">{sample ? "Ask for the current time, or load the workshop example to see how the team hands off work." : presentation?.main ? `Tell ${name} what you need. Your chief of staff can work with the other hobs and bring their findings back here.` : bot.description || "Ask it something."}</div>
                 </div>
               )}

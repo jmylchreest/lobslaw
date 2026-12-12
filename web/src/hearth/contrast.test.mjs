@@ -77,7 +77,7 @@ describe("Hob contrast", () => {
     expect(declaration(".source-original pre", "font", sharedCss)).toBe("var(--text-small)/1.6 var(--mono)");
     expect(css).not.toContain(".hb :is(.st");
     expect(css).not.toContain(".hb :is(.lbl");
-    expect(defaults["--primary-background"]).toBe("linear-gradient(180deg, var(--brand-hi), var(--brand))");
+    expect(defaults["--primary-background"]).toBe("var(--brand)");
   });
   it("keeps paused routine text readable without fading it", () => {
     expect(resolve(declaration(".routine.off", "opacity", sharedCss))).toBe("1");
@@ -232,11 +232,11 @@ describe("Hob contrast", () => {
       expect(contrast(hb("focus"), fill, { ...values, "--fill": fill }), `${theme}: focus on the press fill ${fill}`).toBeGreaterThanOrEqual(3);
     }
   });
-  it("uses a 12px floor and an 11px tracked uppercase eyebrow", () => {
+  it("uses a 12px floor and a sentence-case eyebrow at body size", () => {
     expect(parseFloat(tokens["--hb-text-small"])).toBeGreaterThanOrEqual(12);
     expect(parseFloat(tokens["--hb-text-eyebrow"])).toBeGreaterThanOrEqual(11);
-    expect(declaration(".hb-eyebrow", "text-transform")).toBe("uppercase");
-    expect(parseFloat(declaration(".hb-eyebrow", "letter-spacing"))).toBeGreaterThan(0);
+    expect(css).not.toMatch(/\.hb-eyebrow \{[^}]*uppercase/);
+    expect(declaration(".hb-eyebrow", "font")).toContain("var(--hb-text-body)");
     expect(css).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(todayCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(drawerCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);

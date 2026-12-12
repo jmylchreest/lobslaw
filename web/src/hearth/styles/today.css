@@ -35,9 +35,10 @@
 .hb-room .thread-in:not(:has(.opening)) { justify-content: flex-end; }
 /* Messages carry their own padding, so the thread's column only spaces the cards between them. */
 .hb-room .thread-in .col.gap-lg:has(> .msg) { gap: 8px; }
-.hb-room .opening { padding: clamp(28px, 12vh, 130px) 4px 22px; }
-.hb-room .opening .nm { font: 700 var(--hb-heading-page)/1.2 var(--hb-sans); letter-spacing: -.02em; color: var(--hb-ink); }
-.hb-room .opening .desc { margin-top: 10px; max-width: 420px; color: var(--hb-muted); font-size: var(--hb-text-body); }
+/* The greeting reads as the opening line of a page, left-aligned under the hob's portrait. */
+.hb-room .opening { align-items: flex-start; padding: clamp(28px, 12vh, 130px) 4px 22px; text-align: left; }
+.hb-room .opening .nm { margin-top: 18px; font: 700 clamp(30px, 2.6vw, 38px)/1.1 var(--hb-display); letter-spacing: -.01em; color: var(--hb-ink); }
+.hb-room .opening .desc { margin-top: 10px; max-width: 46ch; margin-inline: 0; color: var(--hb-muted); font-size: var(--hb-text-lead); line-height: 1.55; }
 
 .hb-day { display: flex; align-items: center; gap: 10px; padding: 6px 0 10px; color: var(--hb-faint); font: 600 var(--hb-text-small)/1.3 var(--hb-sans); }
 .hb-day::before,.hb-day::after { content: ""; flex: 1; height: 1px; background: var(--hb-soft-rule); }
@@ -48,7 +49,7 @@
 .hb-room .msg .grow { min-width: 0; }
 .hb-you { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--hb-radius); background: var(--hb-stone); color: var(--hb-ink); font: 600 var(--hb-text-body)/1 var(--hb-sans); text-transform: uppercase; }
 .hb-room .msg .from { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--hb-ink); font: 600 var(--hb-text-body)/1.4 var(--hb-sans); }
-.hb-room .msg .from time { color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
+.hb-room .msg .from time { color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-sans); font-variant-numeric: tabular-nums; }
 .hb-room .msg .txt { margin-top: 2px; color: var(--hb-ink); font-size: var(--hb-text-body); line-height: 1.55; }
 .hb-room .msg .txt.notice { color: var(--hb-ember); }
 .hb-room .ev { border-color: var(--hb-rule); }
@@ -157,23 +158,26 @@
 /* ---------- the Today column ---------- */
 .hb-today { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding: 14px; border-left: 1px solid var(--hb-rule); background: var(--hb-deep); overflow-y: auto; }
 .hb-today-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; }
-.hb .hb-today-head h2 { margin: 0; font: 700 var(--hb-heading-panel)/1.2 var(--hb-sans); letter-spacing: -.01em; }
+.hb .hb-today-head h2 { margin: 0; font: 700 var(--hb-heading-panel)/1.2 var(--hb-display); letter-spacing: 0; }
 .hb-today-head [role=status] { color: var(--hb-faint); font-size: var(--hb-text-small); }
 .hb-today-head .hb-catch-up { margin-left: auto; }
 .hb-today-issues { margin: 0; padding: 8px 10px 8px 26px; border: 1px solid var(--hb-amber-line); border-radius: var(--hb-radius); background: var(--hb-amber); color: var(--hb-body); font-size: var(--hb-text-small); }
 .hb-today-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--hb-radius-lg); background: var(--hb-raised); box-shadow: var(--hb-shadow-card); font-size: var(--hb-text-body); overflow-wrap: anywhere; }
+/* Only a pending decision is raised; the rest read as sections of one column. */
+.hb-today-card:not(.has-requests) { padding: 14px 2px 4px; border-top: 1px solid var(--hb-rule); border-radius: 0; background: none; box-shadow: none; }
 .hb-today-card > p { margin: 0; color: var(--hb-body); line-height: 1.5; }
 .hb-today-card > .hb-btn { align-self: flex-start; }
-.hb .hb-today-card .hb-eyebrow { flex: 1; margin: 0; color: var(--hb-muted); font: 700 var(--hb-text-eyebrow)/1.3 var(--hb-sans); letter-spacing: .06em; text-transform: uppercase; }
+.hb .hb-today-card .hb-eyebrow { flex: 1; margin: 0; color: var(--hb-muted); font: 600 var(--hb-text-body)/1.3 var(--hb-sans); }
 .hb .hb-today-underway .hb-eyebrow,.hb .hb-today-delivered-card .hb-eyebrow { color: var(--hb-leaf); }
 .hb-today-eyebrow { display: flex; align-items: center; gap: 8px; }
-.hb-today-eyebrow > span { color: var(--hb-faint); font: 400 var(--hb-text-small)/1.3 var(--hb-mono); }
+.hb-today-eyebrow > span { color: var(--hb-faint); font: 400 var(--hb-text-small)/1.3 var(--hb-sans); font-variant-numeric: tabular-nums; }
 .hb-today-eyebrow > a { color: var(--hb-moss); font-size: var(--hb-text-small); font-weight: 600; }
 .hb-today-eyebrow > a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .hb-today-empty { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--hb-muted); }
 .hb-today-empty .hb-icon { color: var(--hb-moss); }
 
-.hb-today-needs.has-requests { border-top: 3px solid var(--hb-ember-ring); }
+/* A pending decision sits on warm paper with a quiet rule, not a coloured stripe. */
+.hb-today-needs.has-requests { border: 1px solid var(--hb-amber-line); background: var(--hb-amber); box-shadow: none; }
 .hb .hb-today-needs.has-requests .hb-eyebrow { color: var(--hb-ember); }
 .hb-today-needs ul { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
 .hb-today-needs li { display: grid; gap: 10px; }
@@ -197,7 +201,7 @@
 .hb-today-delivered a { display: flex; align-items: center; gap: 10px; min-height: 28px; color: var(--hb-body); font-weight: 400; }
 .hb-today-delivered a.unread { color: var(--hb-ink); font-weight: 500; }
 .hb-today-delivered a:hover .grow { text-decoration: underline; text-underline-offset: 3px; }
-.hb-today-delivered time { flex: none; color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
+.hb-today-delivered time { flex: none; color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-sans); font-variant-numeric: tabular-nums; }
 .hb-today-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--hb-idle-ring); }
 .hb-today-delivered a.unread .hb-today-dot { background: var(--hb-moss-ring); }
 .hb-today-runs { gap: 8px; }
@@ -205,7 +209,7 @@
 .hb-today-runs a { color: var(--hb-ink); }
 .hb-today-runs a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .hb-today-runs small { color: var(--hb-muted); }
-.hb-today-time { flex: none; padding: 3px 7px; border-radius: var(--hb-radius-sm); background: var(--hb-moss-light); color: var(--hb-moss-deep); font: 500 var(--hb-text-small)/1.3 var(--hb-mono); font-variant-numeric: tabular-nums; }
+.hb-today-time { flex: none; padding: 3px 7px; border-radius: var(--hb-radius-sm); background: var(--hb-moss-light); color: var(--hb-moss-deep); font: 500 var(--hb-text-small)/1.3 var(--hb-sans); font-variant-numeric: tabular-nums; }
 .hb-today-connect { align-self: flex-start; display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius-pill); background: var(--hb-card); color: var(--hb-moss); font: 600 var(--hb-text-small)/1 var(--hb-sans); }
 .hb-today-connect:hover { border-color: var(--hb-control); background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
 .hb-today-card > a:not(.hb-btn, .hb-today-connect) { color: var(--hb-moss); font-weight: 600; }

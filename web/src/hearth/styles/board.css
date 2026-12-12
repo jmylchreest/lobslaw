@@ -4,7 +4,7 @@
 .hb-board { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 18px 20px; overflow-y: auto; }
 
 .hb-board-head { display: flex; align-items: center; gap: 10px; }
-.hb .hb-board-head h1 { margin: 0; color: var(--hb-ink); font: 600 var(--hb-heading-card)/1.2 var(--hb-sans); letter-spacing: -.01em; }
+.hb .hb-board-head h1 { margin: 0; color: var(--hb-ink); font: 700 var(--hb-heading-card)/1.2 var(--hb-display); letter-spacing: 0; }
 .hb-board-spacer { flex: 1; }
 .hb-board-menu { position: relative; }
 .hb-board-time-filter { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--hb-radius); background: transparent; color: var(--hb-muted); font: 400 var(--hb-text-body)/1 var(--hb-sans); }
@@ -28,7 +28,7 @@
 .hb-board-marker { flex: none; width: 8px; height: 8px; border-radius: var(--hb-radius-bar); background: var(--hb-moss); }
 .hb-board-column.is-needs .hb-board-marker { background: var(--hb-ember-fill); }
 .hb-board-column.is-progress .hb-board-marker { background: var(--hb-moss-ring); }
-.hb-board-count { color: var(--hb-faint); font: 400 var(--hb-text-body)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
+.hb-board-count { color: var(--hb-faint); font: 400 var(--hb-text-body)/1 var(--hb-sans); font-variant-numeric: tabular-nums; }
 .hb-board-cards { display: grid; gap: 8px; }
 .hb .hb-board-empty { display: grid; place-items: center; height: 64px; margin: 0; border: 1px dashed var(--hb-rule); border-radius: var(--hb-radius); color: var(--hb-faint); font-size: var(--hb-text-small); }
 
@@ -41,7 +41,7 @@
 .hb-board-chip,.hb-board-value,.hb-board-time { margin-left: auto; }
 .hb-board-chip { padding: 2px 6px; border-radius: var(--hb-radius-xs); background: var(--hb-ember-light); color: var(--hb-ember); font: 600 var(--hb-text-small)/1.3 var(--hb-sans); }
 .hb-board-value { color: var(--hb-leaf); font: 400 var(--hb-text-small)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
-.hb-board-time { color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
+.hb-board-time { color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-sans); font-variant-numeric: tabular-nums; }
 .hb .hb-board-title { margin: 0; font: 600 var(--hb-text-input)/1.35 var(--hb-sans); }
 .hb-board-title button { all: unset; display: block; overflow-wrap: anywhere; color: var(--hb-ink); cursor: pointer; text-align: start; }
 .hb-board-title button::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }

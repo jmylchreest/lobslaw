@@ -3,7 +3,7 @@
 .hb-inbox { grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); }
 .hb-inbox-list { display: flex; flex-direction: column; gap: 14px; padding: 18px 14px; border-right: 1px solid var(--hb-rule); background: var(--hb-ground); }
 .hb-inbox-head { display: flex; align-items: center; gap: 10px; padding: 0 4px; }
-.hb .hb-inbox-head h1 { flex: 1; min-width: 0; margin: 0; font: 700 var(--hb-heading-list)/1.15 var(--hb-sans); letter-spacing: -.01em; }
+.hb .hb-inbox-head h1 { flex: 1; min-width: 0; margin: 0; font: 700 var(--hb-heading-list)/1.15 var(--hb-display); letter-spacing: 0; }
 
 /* ---------- filter (every unselected segment muted) ---------- */
 .hb-segments { display: flex; flex: none; gap: 2px; padding: 3px; border-radius: var(--hb-radius); background: var(--hb-soft-rule); }
@@ -20,13 +20,13 @@
 
 /* ---------- needs-you cards (the Today Needs-you card) ---------- */
 .hb-needs-list { display: grid; gap: 10px; }
-.hb-needs-card { display: grid; gap: 10px; padding: 14px 16px; border-top: 3px solid var(--hb-ember-ring); border-radius: var(--hb-radius-lg); background: var(--hb-raised); box-shadow: var(--hb-shadow-card); font-size: var(--hb-text-body); overflow-wrap: anywhere; }
+.hb-needs-card { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--hb-amber-line); border-radius: var(--hb-radius-lg); background: var(--hb-amber); font-size: var(--hb-text-body); overflow-wrap: anywhere; }
 .hb-needs-head { display: flex; align-items: flex-start; gap: 10px; }
 .hb-needs-head > .hb-portrait { margin: 4px; box-shadow: 0 0 0 2px var(--hb-raised), 0 0 0 4px var(--hb-ember-ring); }
 .hb-needs-head .grow { min-width: 0; }
 .hb-needs-eyebrow { display: flex; align-items: baseline; gap: 8px; }
-.hb-needs-eyebrow > span { flex: 1; min-width: 0; color: var(--hb-ember); font: 700 var(--hb-text-eyebrow)/1.2 var(--hb-sans); letter-spacing: .06em; text-transform: uppercase; }
-.hb-needs-eyebrow time { flex: none; color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-mono); }
+.hb-needs-eyebrow > span { flex: 1; min-width: 0; color: var(--hb-ember); font: 600 var(--hb-text-body)/1.3 var(--hb-sans); }
+.hb-needs-eyebrow time { flex: none; color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-sans); font-variant-numeric: tabular-nums; }
 .hb .hb-needs-card h3 { margin: 4px 0 0; color: var(--hb-ink); font: 600 var(--hb-text-input)/1.35 var(--hb-sans); }
 .hb-needs-card > p { margin: 0; color: var(--hb-muted); font-size: var(--hb-text-small); line-height: 1.5; }
 .hb-needs-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -51,7 +51,7 @@
 .hb-row-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .hb-row-top strong { flex: 1; min-width: 0; overflow: hidden; font-weight: 500; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .hb-inbox-row.unread .hb-row-top strong { font-weight: 600; }
-.hb-row-top time { flex: none; color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-mono); }
+.hb-row-top time { flex: none; color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-sans); font-variant-numeric: tabular-nums; }
 .hb-row-summary { overflow: hidden; color: var(--hb-muted); font-size: var(--hb-text-small); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- reading pane ---------- */
@@ -62,7 +62,7 @@
 .hb-reader-byline .grow { display: grid; gap: 3px; min-width: 0; }
 .hb-reader-who { overflow: hidden; color: var(--hb-muted); text-overflow: ellipsis; white-space: nowrap; }
 .hb-reader-who strong { color: var(--hb-ink); font-weight: 600; }
-.hb-reader-byline time { color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-mono); }
+.hb-reader-byline time { color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-sans); font-variant-numeric: tabular-nums; }
 .hb-reader-tools { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 10px; margin-left: auto; }
 .hb-reader-tools > .hb-btn { min-height: 32px; padding: 0 12px; }
 .hb-reader-tools > .hb-btn.primary { padding: 0 14px; }
@@ -73,8 +73,8 @@
 .hb .hb-reader-icon .hb-icon { width: 16px; height: 16px; stroke-width: 2; }
 .hb-paper-ground { flex: 1; padding: 36px 0; }
 .hb .hb-paper { display: grid; gap: 18px; width: min(100% - 56px, 640px); padding: 0; }
-.hb-paper-eyebrow { margin: 0; color: var(--hb-faint); font: 700 var(--hb-text-eyebrow)/1.2 var(--hb-sans); letter-spacing: .06em; text-transform: uppercase; }
-.hb .hb-paper > h2 { margin: 0; font: 700 var(--hb-heading-report)/1.15 var(--hb-sans); letter-spacing: -.02em; }
+.hb-paper-eyebrow { margin: 0; color: var(--hb-faint); font: 600 var(--hb-text-body)/1.3 var(--hb-sans); }
+.hb .hb-paper > h2 { margin: 0; font: 700 var(--hb-heading-report)/1.15 var(--hb-display); letter-spacing: 0; }
 .hb .hb-paper .hb-delivery-versions { margin: 0; font-size: var(--hb-text-body); }
 .hb .hb-paper .hb-report-lead .md { color: var(--hb-body); font: 400 var(--hb-text-lead)/1.65 var(--hb-sans); }
 .hb-report-lead .md > :last-child { margin-bottom: 0; }

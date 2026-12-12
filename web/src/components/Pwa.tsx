@@ -66,7 +66,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   return <InstallContext value={{ installed, prompt, clear: () => setPrompt(null) }}>
     {children}
     {(!online || needRefresh) && <div className="pwa-status" role="status">
-      {!online ? <span>Offline — reconnect to chat and manage tasks. Messages are not queued.</span>
+      {!online ? <span>Offline. Reconnect to chat and manage tasks. Messages are not queued.</span>
         : <><span>A Hob update is ready. Finish your chat and save drafts before reloading.</span>
           <button className="btn" onClick={() => void updateServiceWorker(true)}>Reload to update</button></>}
     </div>}
