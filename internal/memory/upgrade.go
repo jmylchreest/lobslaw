@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -82,6 +83,63 @@ func (n *RaftNode) ChangeUpgrade(ctx context.Context, req *pb.ChangeUpgradeReque
 		return nil, errors.New("automatic transition IDs are reserved for cluster control")
 	}
 	return n.changeUpgrade(ctx, req, "", 0)
+}
+
+// HandOffLeadership transfers leadership to a caught-up voter using the upgrade safety checks.
+func (n *RaftNode) HandOffLeadership(ctx context.Context) (raft.ServerID, error) {
+	if n.Raft.State() != raft.Leader {
+		return "", nil
+	}
+	cfg := n.Raft.GetConfiguration()
+	if err := cfg.Error(); err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(cfg.Configuration().Servers, func(s raft.Server) bool { return s.ID != n.nodeID && s.Suffrage == raft.Voter }) {
+		return "", nil
+	}
+	ctx, cancel := controlContext(ctx, upgradeTimeout)
+	defer cancel()
+	lease, before, err := n.readControl(ctx)
+	if err != nil {
+		return "", err
+	}
+	lease.release()
+	before.servers = slices.Clone(before.servers)
+	slices.SortFunc(before.servers, func(a, b raft.Server) int { return cmp.Compare(a.ID, b.ID) })
+	var failures []error
+	for _, member := range before.servers {
+		if member.ID == n.nodeID || member.Suffrage != raft.Voter {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if n.upgradeProbe == nil {
+			return "", errors.New("leadership hand-off: member verification unavailable")
+		}
+		peer, err := n.upgradeProbe(ctx, member)
+		if err == nil {
+			switch {
+			case peer == nil || peer.ID != string(member.ID):
+				err = errors.New("member identity mismatch")
+			case peer.State.Active != before.state.Active || peer.State.Epoch != before.state.Epoch || peer.AppliedIndex < before.applied:
+				err = errors.New("member has not caught up")
+			default:
+				err = peer.supports(before.state.Required())
+			}
+		}
+		if err == nil {
+			_, err = n.ChangeUpgrade(ctx, &pb.ChangeUpgradeRequest{Action: "transfer", TargetNodeId: string(member.ID)})
+			if err == nil {
+				return member.ID, nil
+			}
+		}
+		failures = append(failures, fmt.Errorf("member %s: %w", member.ID, err))
+	}
+	if len(failures) == 0 {
+		return "", nil
+	}
+	return "", fmt.Errorf("leadership hand-off: no qualifying voter: %w", errors.Join(failures...))
 }
 
 func (n *RaftNode) changeUpgrade(ctx context.Context, req *pb.ChangeUpgradeRequest, automaticFence string, automaticIndex uint64) (*pb.UpgradeStatusResponse, error) {

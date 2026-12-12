@@ -16,6 +16,7 @@ const (
 	raftAddressRetryInterval  time.Duration = 5 * time.Second
 	startupLeaderWait         time.Duration = 5 * time.Second
 	nodeGracefulStopTimeout   time.Duration = 10 * time.Second
+	leadershipHandOffTimeout  time.Duration = 5 * time.Second
 	backgroundStopTimeout     time.Duration = 10 * time.Second
 	egressStopTimeout         time.Duration = 2 * time.Second
 	pprofReadHeaderTimeout    time.Duration = 5 * time.Second

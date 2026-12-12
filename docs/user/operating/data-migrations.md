@@ -112,7 +112,12 @@ Only explicitly supported contract combinations can run together.
 
 During a supported rollout, replace one follower at a time, wait for catch-up,
 and preserve a majority of healthy voters. Transfer leadership before replacing
-the leader using `lobslaw cluster upgrade transfer --context prod --member NODE_ID`. A two-voter cluster cannot retain quorum while one member is stopped.
+the leader using `lobslaw cluster upgrade transfer --context prod --member NODE_ID`,
+and confirm the new leader before stopping it. A leader already running a binary
+with graceful hand-off also tries to transfer to a caught-up voter when stopped
+gracefully, but this is best-effort: an older binary does not, and a hand-off that
+times out or finds no qualifying voter lets shutdown continue. A two-voter cluster
+cannot retain quorum while one member is stopped.
 Orchestrators should wait on `/readyz/raft` before replacing the next member.
 It requires ordinary gateway readiness, voting membership and a known leader.
 A follower must successfully probe the current leader with a matching member ID

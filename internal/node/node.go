@@ -931,6 +931,20 @@ func (n *Node) Shutdown(ctx context.Context) error {
 	}
 	close(n.shutdownOnce)
 	n.automaticUpgrade.stop()
+	if n.raft != nil {
+		started := time.Now()
+		handOffCtx, cancel := context.WithTimeout(ctx, leadershipHandOffTimeout)
+		target, err := n.raft.HandOffLeadership(handOffCtx)
+		cancel()
+		switch {
+		case err != nil:
+			n.log.Warn("raft leadership hand-off failed; continuing shutdown", "err", err, "duration", time.Since(started))
+		case target != "":
+			n.log.Info("raft leadership handed off", "target", target, "duration", time.Since(started))
+		default:
+			n.log.Debug("raft leadership hand-off unnecessary")
+		}
+	}
 	// While raft still runs, so the lease can be released.
 	n.stopSignal()
 	if n.unprotectRaftPaths != nil {
