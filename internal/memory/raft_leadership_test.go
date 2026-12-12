@@ -19,7 +19,7 @@ import (
 )
 
 func TestHandOffLeadershipTransfersToCaughtUpVoter(t *testing.T) {
-	for _, mode := range []string{"first voter", "first voter unavailable", "checked transfer rejects first voter"} {
+	for _, mode := range []string{"first voter", "first voter unavailable", "checked transfer rejects first voter", "first probe times out", "second probe times out"} {
 		t.Run(mode, func(t *testing.T) {
 			nodes := controlCluster(t)
 			leader := nodes[0]
@@ -38,8 +38,12 @@ func TestHandOffLeadershipTransfersToCaughtUpVoter(t *testing.T) {
 				}
 			}
 			var probed []raft.ServerID
-			leader.SetUpgradeProbe(func(_ context.Context, member raft.Server) (*UpgradePeer, error) {
+			leader.SetUpgradeProbe(func(ctx context.Context, member raft.Server) (*UpgradePeer, error) {
 				probed = append(probed, member.ID)
+				if member.ID == "b" && (mode == "first probe times out" || mode == "second probe times out" && len(probed) == 2) {
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
 				if member.ID == "b" && (mode == "first voter unavailable" || mode == "checked transfer rejects first voter" && len(probed) == 2) {
 					return nil, errors.New("unavailable")
 				}
@@ -55,9 +59,14 @@ func TestHandOffLeadershipTransfersToCaughtUpVoter(t *testing.T) {
 			if mode != "first voter" {
 				target = nodes[2]
 			}
-			id, err := leader.HandOffLeadership(ctx)
+			handOffCtx, cancelHandOff := context.WithTimeout(ctx, 2*time.Second)
+			defer cancelHandOff()
+			id, err := leader.HandOffLeadership(handOffCtx)
 			if err != nil || id != target.nodeID {
 				t.Fatalf("HandOffLeadership = %q, %v; want %q, nil", id, err, target.nodeID)
+			}
+			if err := handOffCtx.Err(); err != nil {
+				t.Fatalf("hand-off exceeded the overall budget: %v", err)
 			}
 			if len(probed) == 0 || probed[0] != "b" {
 				t.Fatalf("voters not tried in stable order: %v", probed)

@@ -104,20 +104,19 @@ func (n *RaftNode) HandOffLeadership(ctx context.Context) (raft.ServerID, error)
 		return "", err
 	}
 	lease.release()
-	before.servers = slices.Clone(before.servers)
-	slices.SortFunc(before.servers, func(a, b raft.Server) int { return cmp.Compare(a.ID, b.ID) })
+	candidates := slices.DeleteFunc(slices.Clone(before.servers), func(s raft.Server) bool { return s.ID == n.nodeID || s.Suffrage != raft.Voter })
+	slices.SortFunc(candidates, func(a, b raft.Server) int { return cmp.Compare(a.ID, b.ID) })
 	var failures []error
-	for _, member := range before.servers {
-		if member.ID == n.nodeID || member.Suffrage != raft.Voter {
-			continue
-		}
+	deadline, _ := ctx.Deadline()
+	for i, member := range candidates {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
 		if n.upgradeProbe == nil {
 			return "", errors.New("leadership hand-off: member verification unavailable")
 		}
-		peer, err := n.upgradeProbe(ctx, member)
+		attemptCtx, cancelAttempt := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(candidates)-i))
+		peer, err := n.upgradeProbe(attemptCtx, member)
 		if err == nil {
 			switch {
 			case peer == nil || peer.ID != string(member.ID):
@@ -129,10 +128,11 @@ func (n *RaftNode) HandOffLeadership(ctx context.Context) (raft.ServerID, error)
 			}
 		}
 		if err == nil {
-			_, err = n.ChangeUpgrade(ctx, &pb.ChangeUpgradeRequest{Action: "transfer", TargetNodeId: string(member.ID)})
-			if err == nil {
-				return member.ID, nil
-			}
+			_, err = n.ChangeUpgrade(attemptCtx, &pb.ChangeUpgradeRequest{Action: "transfer", TargetNodeId: string(member.ID)})
+		}
+		cancelAttempt()
+		if err == nil {
+			return member.ID, nil
 		}
 		failures = append(failures, fmt.Errorf("member %s: %w", member.ID, err))
 	}
