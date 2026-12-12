@@ -13,6 +13,7 @@ Default. Mounts on the gateway HTTP port (8443 by default) at:
 - `GET /v1/capabilities` — which surfaces this node has (does not grant access)
 - `POST /v1/session` — exchange a JWT for a login cookie; `DELETE /v1/session` revokes it
 - `GET /healthz`, `GET /readyz` — health probes (ungated)
+- `GET /readyz/raft` — ungated readiness probe for orchestrators; applies `/readyz` checks, then requires a local Raft voter with a known leader. Followers must successfully probe the current leader with a matching member ID and have a durable FSM watermark at least as high as the leader’s reported durable FSM watermark. Missing or failed probes fail closed. Leaders must have completed a post-election Raft barrier in their current term. Results are cached for up to one second; leader probes have a one-second timeout. Returns 200 with `{"status":"ready"}` or 503 with a status word (`starting`, `agent-not-configured`, `not-voter`, `no-leader` or `catching-up`), without indexes, member IDs or addresses. Nodes without local Raft use the same checks as `/readyz`.
 
 A body field named `user_id` is ignored. Who you are comes from the Bearer token or the login cookie, resolved to `[[user]].id`. To enrol a browser user, declare them under `[[user]]` with `[[user.channels]] type = "rest"` and `address` equal to their JWT `sub`. Logging in does not make them an operator.
 
@@ -433,4 +434,4 @@ REST images and audio use a two-step flow: send raw bytes to `/v1/uploads`
 with a supported media `Content-Type`, then include `upload_ids: ["upload-…"]`
 in `/v1/messages`. Both requests require a valid JWT for the same user and must
 reach the same gateway process. Upload IDs expire after one hour and do not
-survive restart. See [upload examples and limits](../docs/configuration/channels.md).
+survive restart. See [upload examples and limits](configuration/channels.md).

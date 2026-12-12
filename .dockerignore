@@ -31,3 +31,7 @@ Dockerfile*
 # Docs — binaries don't need them, operators read them out-of-band
 *.md
 docs/
+
+# Standalone Colophon sites and design sources
+website/
+gethob.pen

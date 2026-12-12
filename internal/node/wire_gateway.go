@@ -192,6 +192,7 @@ func (n *Node) wireGateway() error {
 		return err
 	}
 	n.gatewaySrv = gateway.NewServer(cfg, runner)
+	n.wireGatewayReadiness()
 	if n.server != nil && n.agent != nil {
 		lobslawv1.RegisterConsoleServiceServer(n.server, n.gatewaySrv)
 	}
@@ -755,4 +756,11 @@ func restWriteTimeout(g config.GatewayConfig) time.Duration {
 	// Margin so the agent's own forced-summary path is what ends a slow
 	// turn, not the socket.
 	return hard + gatewayWriteDeadlineSlack
+}
+
+// wireGatewayReadiness installs the optional local Raft readiness check.
+func (n *Node) wireGatewayReadiness() {
+	if n.raft != nil {
+		n.gatewaySrv.SetMembershipReady(n.raft.MemberReady)
+	}
 }
