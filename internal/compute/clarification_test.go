@@ -1,0 +1,96 @@
+package compute
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/pkg/types"
+)
+
+func TestClarificationSameTurn(t *testing.T) {
+	question := ToolCall{ID: "billing", Name: askUser, Arguments: `{"question":"Which period?","options":["Monthly","Annual"]}`}
+	env := newAgentEnv(t,
+		MockResponse{ToolCalls: []ToolCall{{ID: "source", Name: "echo", Arguments: `{"msg":"plans"}`}}},
+		MockResponse{ToolCalls: []ToolCall{question}},
+		MockResponse{ToolCalls: []ToolCall{{ID: "again", Name: askUser, Arguments: question.Arguments}}},
+		MockResponse{Content: "Both plans"},
+	)
+	registerEchoTool(t, env)
+	asks := 0
+	c := &turn.Clarifier{Ask: func(_ context.Context, q turn.Question) (string, error) {
+		asks++
+		if q.Text != "Which period?" || len(q.Options) != 2 {
+			t.Fatalf("bad question: %+v", q)
+		}
+		return "Both please", nil
+	}}
+	req := ProcessMessageRequest{
+		TurnID: "one", BotID: "fern", Bot: &BotProfile{ID: "fern"}, Channel: "bot",
+		Claims: &types.Claims{UserID: "alice", Scope: "*"}, Message: "Compare", Clarifier: c, Budget: mkBudget(t, BudgetCaps{}),
+	}
+	resp, err := env.agent.RunToolCallLoop(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asks != 1 || resp.Reply != "Both plans" || len(resp.ToolCalls) != 3 || resp.ToolCalls[2].Error == "" || resp.BudgetState.ToolCalls != 3 {
+		t.Fatalf("unexpected turn: %+v", resp)
+	}
+	calls := env.mock.Calls()
+	if !slices.ContainsFunc(calls[0].Tools, func(tool Tool) bool { return tool.Name == askUser }) {
+		t.Fatal("missing tool")
+	}
+	if slices.ContainsFunc(calls[2].Tools, func(tool Tool) bool { return tool.Name == askUser }) {
+		t.Fatal("spent question still advertised")
+	}
+	msgs := calls[2].Messages
+	last := msgs[len(msgs)-1]
+	if last.ToolCallID != "billing" || !strings.Contains(last.Content, "Both please") {
+		t.Fatalf("bad result: %+v", last)
+	}
+}
+
+func TestClarificationEligibility(t *testing.T) {
+	c := &turn.Clarifier{Ask: func(context.Context, turn.Question) (string, error) { t.Fatal("question dispatched"); return "", nil }}
+	for _, req := range []ProcessMessageRequest{
+		{BotID: "a", Channel: "bot"},
+		{BotID: "a", Channel: "bot", Clarifier: c, SharedConversation: true},
+		{BotID: "a", Channel: "bot", Clarifier: c, IsReviewFork: true},
+		{BotID: "a", Channel: "schedule", Clarifier: c},
+	} {
+		if canAsk(t.Context(), req) {
+			t.Fatal("question offered outside private chat")
+		}
+	}
+	if validQuestion(turn.Question{Text: " ", Options: []string{"a"}}) || validQuestion(turn.Question{Text: "Q", Options: []string{"a", " A"}}) {
+		t.Fatal("invalid question accepted")
+	}
+}
+
+func TestClarificationRefusesMixedBatchAndPreservesBudget(t *testing.T) {
+	q := ToolCall{ID: "question", Name: askUser, Arguments: `{"question":"Which period?"}`}
+	env := newAgentEnv(t,
+		MockResponse{ToolCalls: []ToolCall{{ID: "premature", Name: "echo", Arguments: `{}`}, {ID: "mixed", Name: askUser, Arguments: q.Arguments}}},
+		MockResponse{ToolCalls: []ToolCall{q}},
+		MockResponse{ToolCalls: []ToolCall{{ID: "after", Name: "echo", Arguments: `{}`}}},
+	)
+	registerNoopTool(t, env, "echo")
+	c := &turn.Clarifier{Ask: func(context.Context, turn.Question) (string, error) { return "Monthly", nil }}
+	resp, err := env.agent.RunToolCallLoop(t.Context(), ProcessMessageRequest{
+		Claims: &types.Claims{UserID: "alice", Scope: "*"}, Channel: "bot", BotID: "fern", Bot: &BotProfile{ID: "fern"}, Clarifier: c,
+		Budget: mkBudget(t, BudgetCaps{MaxToolCalls: 1}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !resp.NeedsConfirmation || !strings.Contains(resp.ConfirmationReason, "tool_calls") || len(resp.ToolCalls) != 4 {
+		t.Fatalf("expected a separate budget approval: %+v", resp)
+	}
+	for i, want := range []string{turn.ReceiptRefused, turn.ReceiptRefused, turn.ReceiptExecuted, turn.ReceiptBudgetRequired} {
+		if got := resp.ToolCalls[i].ExecutionStatus; got != want {
+			t.Errorf("call %d: got %s, want %s", i, got, want)
+		}
+	}
+}
