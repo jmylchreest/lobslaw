@@ -16,6 +16,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/hearth"
+	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -122,8 +123,16 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 		},
 		Cancel: func(ctx context.Context, owner string, j hearth.Job) error {
 			i, e := n.inboxSvc.Get(ctx, j.Bot, hearthInboxID(j))
-			if e != nil || i.GetRequestedBy() != owner {
+			if errors.Is(e, memory.ErrInboxNotFound) && j.State == "queued" {
+				return n.inboxSvc.CancelBeforePost(ctx, j.Bot, hearthInboxID(j), operatorInboxSender, owner, j.Created)
+			}
+			if e != nil || i.GetRequestedBy() != owner || i.GetSender() != operatorInboxSender {
 				return errors.New("job unavailable")
+			}
+			// A terminal item won the race. Let Read report the actual outcome.
+			switch i.Status {
+			case pb.InboxStatus_INBOX_STATUS_CANCELLED, pb.InboxStatus_INBOX_STATUS_FAILED, pb.InboxStatus_INBOX_STATUS_DONE:
+				return nil
 			}
 			if i.TaskId != "" && tasks != nil {
 				t, e := tasks.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: i.TaskId, Owner: owner})
