@@ -5,6 +5,7 @@ For people modifying lobslaw itself. End-user docs live in [`../user/`](../user/
 ## Start here
 
 - [**ARCHITECTURE.md**](ARCHITECTURE.md) — the overarching component diagram (C4 container level) and the landmarks every contributor needs to know.
+- [Hob rename checklist](HOB_RENAME.md) covers compatibility, rollout and the Colophon preview.
 
 ## Subsystem docs
 
