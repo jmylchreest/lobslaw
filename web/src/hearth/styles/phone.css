@@ -69,6 +69,9 @@
   .hb-tabbar > a.active .hb-icon { color: var(--hb-moss); stroke-width: 2.2; }
   .hb-tabbar > button.active .hb-icon { color: var(--hb-moss); }
   .hb-tabbar .hb-tab-count { position: absolute; top: 0; right: 14px; padding: 0 4px; border-radius: var(--hb-radius-xs); background: var(--hb-ink); color: var(--hb-card); font: 500 12px/1.4 var(--hb-mono); }
+  .hb-tabbar .hb-tab-count.attention { background: var(--hb-ember-fill); color: var(--hb-ember-fill-ink); }
+  /* One badge fits a tab; the unread count stays in its description. */
+  .hb-tabbar .hb-tab-count.attention + .hb-tab-count { display: none; }
 
   .hb-more-sheet { box-sizing: border-box; inset: auto 0 0; width: 100%; max-width: none; max-height: calc(100dvh - 48px); margin: auto 0 0; padding: 8px 8px calc(12px + env(safe-area-inset-bottom, 0px)); border: 0; border-top: 1px solid var(--hb-rule); border-radius: 14px 14px 0 0; background: var(--hb-card); color: var(--hb-ink); overflow-y: auto; }
   .hb-more-sheet[open] { animation: hb-more-in var(--hb-slide) var(--hb-ease); }
@@ -78,7 +81,6 @@
   .hb-more-sheet li > :is(a, button):hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
   .hb-more-sheet li .hb-icon { flex: none; color: var(--hb-muted); }
   .hb .hb-more-sheet li > a.active { background-color: var(--hb-moss-light); box-shadow: var(--hb-active-indicator); font-weight: 600; }
-  .hb-more-sheet li .hb-count { margin-left: auto; }
   .hb-more-who { margin: 8px 12px 0; color: var(--hb-muted); font-size: 13px; }
   .hb .hb-more-close { width: calc(100% - 24px); min-height: 44px; margin: 10px 12px 0; }
 }

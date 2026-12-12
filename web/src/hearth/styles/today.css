@@ -129,6 +129,7 @@
 /* ---------- the docked composer ---------- */
 .hb-room .composer-reveal { background: var(--hb-card); }
 .hb-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 auto; padding: 4px 20px 0; }
+.opening .hb-suggestions { justify-content: center; margin-top: 18px; padding: 0; }
 .hb-room .composer { padding: 12px 20px 16px; border-top: 0; background: transparent; }
 .hb-room .composer-in.docked { display: flex; flex-direction: column; align-items: stretch; gap: 0; border: 1px solid var(--hb-control); border-radius: var(--hb-radius-md); background: var(--hb-card); }
 .hb-room .composer-in.docked .ta { min-height: 0; padding: 12px 12px 6px; border: 0; border-radius: var(--hb-radius-md) var(--hb-radius-md) 0 0; background: transparent; color: var(--hb-ink); font-size: var(--hb-text-input); line-height: 1.5; box-shadow: none; }

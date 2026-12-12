@@ -14,8 +14,9 @@ import { personName } from "./WorkspaceIdentity";
 /** One job in a list of threads: its number coloured by state, its title, and the state and request count in words. */
 function ThreadRow({ thread, current }: { thread: JobThread; current?: boolean }) {
   const requests = thread.needs ? `, ${thread.needs} ${thread.needs === 1 ? "request" : "requests"}` : "";
+  const label = threadLabel(thread);
   return <Link to={threadPath(thread.id)} className={`hb-thread-row ${thread.tone}${current ? " active" : ""}`} aria-current={current ? "page" : undefined}>
-    {!!thread.number && <span className="hb-thread-number">{thread.number}</span>}
+    {label && <span className="hb-thread-number">{label}</span>}
     <span className="hb-thread-title"><bdi dir="auto">{thread.title}</bdi></span>
     <span className="sr-only">, {thread.state}{requests}</span>
     {thread.needs > 0 && <span className="hb-count" aria-hidden="true">{thread.needs}</span>}
@@ -134,7 +135,7 @@ function Entry({ entry, thread, name, label, you }: { entry: ThreadEntry; thread
       </div>;
     case "step": {
       const hob = botName(bots, entry.bot);
-      const words = { assigned: "took this job", handed: "started", finished: "finished", stopped: "stopped", failed: "could not finish" }[entry.event];
+      const words = { assigned: "took this job", handed: "started", finished: "finished", stopped: "stopped", failed: "could not finish", denied: "stopped, permission denied" }[entry.event];
       return <p className="hb-thread-event"><strong>{hob}</strong> {words}{entry.title && <> <bdi dir="auto">{entry.title}</bdi></>}<When at={entry.at} /></p>;
     }
     case "progress":

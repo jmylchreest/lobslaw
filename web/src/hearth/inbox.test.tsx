@@ -19,7 +19,7 @@ beforeEach(() => vi.stubGlobal("localStorage", { getItem: () => null }));
 afterEach(() => vi.unstubAllGlobals());
 
 function render(route: string, state: string, extra: Partial<Snapshot> = {}, task = "task-1", approvals: unknown[] = []) {
-  const snapshot = { artifacts: [], deliveries: [], schedules: [], monitors: [], last: "", prefs: { timezone: "UTC" }, demo: !!extra.demo,
+  const snapshot = { artifacts: [], deliveries: [], schedules: [], monitors: [], last: "", prefs: { timezone: "UTC" }, demo: !!extra.demo, chatStarted: extra.chatStarted,
     jobs: [{ id: "scan", bot: "fern", team: "ours", state, task, title: "Pricing scan", number: 142, created: "2026-12-06T12:00:00Z" }] } as unknown as Snapshot;
   snapshot.jobs = [...snapshot.jobs!, ...extra.jobs ?? []];
   snapshot.deliveries = extra.deliveries ?? [];
@@ -53,7 +53,9 @@ it("answers the sample workshop's request in one click, worded as everywhere els
   const card = inbox("waiting", { demo: true }, "sample");
   expect(card).toContain("Fern wants to open Sample notebook");
   expect(card).toContain("Read-only, for Pricing scan only. The job is paused.");
-  expect(card).toMatch(/<button type="button" class="hb-btn primary" aria-describedby="needs-scan">Approve once<\/button><button type="button" class="hb-btn" aria-describedby="needs-scan">Deny<\/button>/);
+  // Until the visitor has sent a message, trying the example outranks a request they never started.
+  expect(card).toMatch(/<button type="button" class="hb-btn" aria-describedby="needs-scan">Approve once<\/button><button type="button" class="hb-btn" aria-describedby="needs-scan">Deny<\/button>/);
+  expect(inbox("waiting", { demo: true, chatStarted: true }, "sample")).toMatch(/<button type="button" class="hb-btn primary" aria-describedby="needs-scan">Approve once<\/button>/);
   expect(card).not.toContain("aria-haspopup");
   expect(card).toContain("<span>Fern needs you</span>");
   // The same request, the same words and the same actions, on the Team roster.
@@ -189,7 +191,7 @@ it("shows what each hob is doing now, then the team's activity", () => {
   expect(card).toContain('<span class="hb-team-label">Last delivered</span>');
   expect(card).toMatch(/href="\/inbox\/support-report"[^>]*>What people keep asking us/);
   expect(card).toMatch(/<time class="hb-team-time" dateTime="2099-01-05T06:30:00Z">\d\d:\d\d<\/time><span class="grow">Daily pricing check<\/span><span class="hb-team-day">[^<]+<\/span>/);
-  expect(card).toMatch(/>Give (<!-- -->)?Fern(<!-- -->)? a job<\/a>/);
+  expect(card).toMatch(/>Give (<!-- -->)?Fern(<!-- -->)? a job<\/button>/);
   expect(free).toContain('<h2 id="team-activity">Activity</h2>');
   expect(free).toMatch(/<aside class="hb-team-activity" aria-labelledby="team-activity">/);
   expect(free).toMatch(/<strong>Fern<\/strong> (<!-- -->)?delivered(<!-- -->)? <a href="\/inbox\/support-report"[^>]*>What people keep asking us<\/a><\/p><span class="hb-team-tag delivered">Delivered<\/span>/);
@@ -246,6 +248,6 @@ it("puts a working hob's fresh report under its name in the hob list", () => {
 it("lists job threads under the hobs in the channel list, which Inbox, Team and Schedules leave out", () => {
   const list = render("/artifacts", "waiting").replaceAll(" data-discover=\"true\"", "").match(/<nav class="hb-channel-list"[^>]*>(.*?)<\/nav>/s)![1];
   expect(list).toMatch(/<div class="hb-thread-group" role="group" aria-labelledby="([^"]+)"><div class="hb-eyebrow" id="\1">Job threads<\/div>/);
-  expect(list).toContain('<a class="hb-thread-row attention" href="/threads/scan"><span class="hb-thread-number">142</span><span class="hb-thread-title"><bdi dir="auto">Pricing scan</bdi></span><span class="sr-only">, needs you, 1 request</span>');
+  expect(list).toContain('<a class="hb-thread-row attention" href="/threads/scan"><span class="hb-thread-number">HOB-142</span><span class="hb-thread-title"><bdi dir="auto">Pricing scan</bdi></span><span class="sr-only">, needs you, 1 request</span>');
   for (const route of ["/inbox", "/hobs", "/schedules"]) expect(render(route, "waiting")).not.toContain("hb-thread-row");
 });

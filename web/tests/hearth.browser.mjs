@@ -122,7 +122,7 @@ async function assertShellControls(page, phone, needsYou) {
   const menu = account.locator(".hb-account-menu");
   await onScreen(menu, "the open account menu");
   assert.equal(await menu.getByRole("link", { name: "Settings", exact: true }).getAttribute("href"), "/settings/delivery");
-  assert.equal(await menu.getByRole("link", { name: "Sound preferences", exact: true }).getAttribute("href"), "/settings/delivery");
+  await expect(menu.getByRole("link", { name: "Help (opens in a new tab)", exact: true })).toHaveAttribute("rel", "noopener noreferrer");
   await onScreen(menu.getByText("Sample workshop", { exact: true }), "the Sample workshop label");
   assert.equal(await menu.getByRole("button", { name: "Sign out" }).count(), 0, "the sample workshop offered Sign out");
   await page.keyboard.press("Escape");
@@ -234,20 +234,20 @@ try {
   const hobsLink = workspaceNav.getByRole("link", { name: "Team", exact: true });
   assert.ok(await hobsLink.isVisible(), "desktop header is missing Team");
   assert.equal(await hobsLink.getAttribute("href"), "/hobs");
-  // Counts describe their tabs rather than renaming them: decisions waiting sit on Team, unread deliveries on Inbox.
-  const needsBadge = hobsLink.locator(".hb-tab-count.attention");
+  // Counts describe their tabs rather than renaming them: Inbox carries both decisions waiting and unread deliveries.
+  const inboxLink = workspaceNav.getByRole("link", { name: "Inbox", exact: true });
+  const needsBadge = inboxLink.locator(".hb-tab-count.attention");
   await needsBadge.waitFor();
   const needsYou = Number(await needsBadge.evaluate(el => el.firstChild.textContent));
   assert.ok(needsYou > 0, "the sample has no decision waiting");
   assert.equal(await needsBadge.textContent(), `${needsYou} ${needsYou === 1 ? "needs" : "need"} you`);
-  await expect(hobsLink).toHaveAccessibleDescription(`${needsYou} ${needsYou === 1 ? "needs" : "need"} you`);
-  const inboxLink = workspaceNav.getByRole("link", { name: "Inbox", exact: true });
-  const unreadMeta = inboxLink.locator(".hb-tab-count");
+  const unreadMeta = inboxLink.locator(".hb-tab-count:not(.attention)");
   const unread = Number(await unreadMeta.evaluate(el => el.firstChild.textContent));
   assert.ok(unread > 0, "the sample has no unread delivery");
   assert.equal(await unreadMeta.textContent(), `${unread} unread`);
-  await expect(inboxLink).toHaveAccessibleDescription(`${unread} unread`);
-  assert.equal(await inboxLink.locator(".hb-tab-count.attention").count(), 0, "Inbox still carries the needs-you count");
+  await expect(inboxLink).toHaveAccessibleDescription(`${needsYou} ${needsYou === 1 ? "needs" : "need"} you ${unread} unread`);
+  assert.equal(await hobsLink.locator(".hb-tab-count").count(), 0, "Team still carries a count");
+  await expect(page).toHaveTitle(`(${needsYou}) Hob`);
   // The tabs follow the brand in keyboard order.
   await link("Hob home").focus();
   const tabOrder = [];
@@ -297,6 +297,58 @@ try {
       }
     }
     await fitContext.close();
+  }
+  // A first visit leads with something to try: the example sits under the greeting, and Fern's request does not outrank it.
+  {
+    const firstContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
+    const firstPage = await firstContext.newPage();
+    firstPage.on("pageerror", e => errors.push(e.message));
+    await firstPage.goto(origin);
+    const opening = firstPage.locator(".opening");
+    await expect(opening.getByText("What's on the bench today?")).toBeVisible();
+    await expect(opening.getByRole("group", { name: "Suggestions" }).getByRole("button", { name: "Try an example", exact: true })).toBeVisible();
+    await expect(opening).not.toContainText("current time");
+    // A typed draft hides the chips, so one click cannot replace it.
+    const firstMessage = firstPage.getByRole("textbox", { name: "Message" });
+    await firstMessage.fill("My own words");
+    assert.equal(await firstPage.getByRole("button", { name: "Try an example", exact: true }).count(), 0, "a starter could replace the typed draft");
+    await firstMessage.fill("");
+    await expect(opening.getByRole("button", { name: "Try an example", exact: true })).toBeVisible();
+    const approve = firstPage.getByRole("complementary", { name: "Today", exact: true }).getByRole("button", { name: "Approve once", exact: true });
+    await expect(approve).toBeVisible();
+    await expect(approve).not.toHaveClass(/\bprimary\b/);
+    // With no schedules, three examples come first and the heartbeat explanation is one click away.
+    await firstPage.goto(origin + "/schedules");
+    const examples = firstPage.getByRole("region", { name: "Start with an example", exact: true });
+    await expect(examples.getByRole("listitem")).toHaveCount(3);
+    assert.equal(await firstPage.getByRole("region", { name: "Recurring jobs", exact: true }).count(), 0, "an empty schedule table is shown");
+    const about = firstPage.locator(".hb-schedule-about");
+    await expect(about).not.toHaveAttribute("open");
+    await expect(about.getByRole("heading", { name: "The Hearth’s heartbeat" })).toBeHidden();
+    await assertHobAccessibility(firstPage);
+    // An example brings its cadence with it, so the weekly one saves as weekly.
+    await examples.getByRole("link", { name: "Use Weekly GitHub summary", exact: true }).click();
+    await firstPage.waitForURL(url => url.pathname === "/schedules/new");
+    await expect(firstPage.locator("#hb-title")).toHaveValue("Weekly GitHub summary");
+    await expect(firstPage.locator("#hb-outcome")).toHaveValue(/^Summarise this week's pull requests/);
+    await expect(firstPage.getByRole("radio", { name: "Weekly", exact: true })).toBeChecked();
+    let savedSchedule;
+    await firstPage.route("**/v1/hearth/schedules", route => {
+      if (route.request().method() !== "POST") return route.continue();
+      savedSchedule = route.request().postDataJSON();
+      return route.fulfill({ status: 409, json: { error: "not saved in this test" } });
+    });
+    await firstPage.getByRole("button", { name: "Create schedule", exact: true }).click();
+    await expect.poll(() => savedSchedule?.cadence).toBe("weekly");
+    assert.equal(savedSchedule.title, "Weekly GitHub summary");
+    // A chip under the job field changes only the text, so a chosen cadence and its days stay.
+    await firstPage.getByRole("radio", { name: "Custom", exact: true }).check();
+    await firstPage.getByRole("button", { name: "Tuesday", exact: true }).click();
+    await firstPage.getByRole("button", { name: "Support queue digest", exact: true }).click();
+    await expect(firstPage.locator("#hb-title")).toHaveValue("Support queue digest");
+    await expect(firstPage.getByRole("radio", { name: "Custom", exact: true })).toBeChecked();
+    await expect(firstPage.getByRole("button", { name: "Tuesday", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await firstContext.close();
   }
   // With two workshops the switcher lists both, in the header above 900px and in the account menu from 661px to 900px, and choosing one switches the roster.
   {
@@ -382,12 +434,12 @@ try {
     { label: "Pip, available", ring: "available", count: "", role: "", name: "Pip", status: "available" },
   ]);
   await expect(channels.getByRole("link", { name: "Fern, needs you, 1 request", exact: true })).toBeVisible();
-  // Under the hobs each job has a thread: its bare number in its state's colour, its title, and its state in words for screen readers.
+  // Under the hobs each job has a thread: its number in its state's colour, its title, and its state in words for screen readers.
   const jobThreadRows = channels.getByRole("group", { name: "Job threads", exact: true });
   assert.deepEqual(await jobThreadRows.locator(".hb-thread-row").evaluateAll(rows => rows.map(row => [row.className, row.querySelector(".hb-thread-number").textContent,
     row.querySelector(".hb-thread-title").textContent, row.querySelector(".sr-only").textContent, row.getAttribute("href")])), [
-    ["hb-thread-row attention", "2", "Competitor pricing scan", ", needs you, 1 request", "/threads/pricing-scan"],
-    ["hb-thread-row done", "1", "What people keep asking us", ", done", "/threads/support-report"],
+    ["hb-thread-row attention", "HOB-2", "Competitor pricing scan", ", needs you, 1 request", "/threads/pricing-scan"],
+    ["hb-thread-row done", "HOB-1", "What people keep asking us", ", done", "/threads/support-report"],
   ]);
   await expect(jobThreadRows.getByRole("link", { name: "All jobs", exact: true })).toHaveAttribute("href", "/threads");
   await page.goto(origin + "/inbox");
@@ -594,8 +646,10 @@ try {
   assert.equal(await page.getByRole("article", { name: "Live job", exact: true }).count(), 0);
   await message.fill("Ask Fern to research air fares for my holiday");
   await button("Send").click();
-  await page.getByText(/a connected model is needed for other requests/).waitFor();
+  await page.getByText(/This workshop is a scripted preview with no model connected\./).waitFor();
   assert.equal(await page.getByRole("article", { name: "Live job", exact: true }).count(), 0);
+  // Nothing suggests asking for the time; the answers to first questions are covered by the hearth package's tests.
+  assert.equal(await page.getByText(/current time/i).count(), 0, "the sample still suggests asking for the time");
   const longResultTail = "The original notebook entry includes an unconfirmed date.";
   let fullResultReads = 0;
   await page.route(url => url.pathname === "/v1/activity", async route => {
@@ -1287,7 +1341,7 @@ try {
   await quietTeam.getByText("Bracken, Fern, Pip and Code Reviewer are free for new work.", { exact: true }).waitFor();
   const quietCards = quietTeam.getByRole("article");
   await expect(quietCards).toHaveCount(4);
-  for (const card of await quietCards.all()) await expect(card.getByRole("link", { name: /^Give .+ a job$/ })).toBeVisible();
+  for (const card of await quietCards.all()) await expect(card.getByRole("button", { name: /^Give .+ a job$/ })).toBeVisible();
   for (const action of ["Approve once", "Deny", "Review"]) await expect(quietTeam.getByRole("button", { name: action, exact: true })).toHaveCount(0);
   await catalog.close();
 
@@ -1486,7 +1540,7 @@ try {
   const unconnected = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
   unconnected.on("pageerror", e => errors.push(e.message));
   await unconnected.goto(origin);
-  const connect = unconnected.getByRole("complementary", { name: "Today", exact: true }).getByRole("region", { name: "Calendar", exact: true }).getByRole("link", { name: "Connect calendar", exact: true });
+  const connect = unconnected.getByRole("complementary", { name: "Today", exact: true }).getByRole("region", { name: "Calendar", exact: true }).getByRole("link", { name: "How to connect (opens in a new tab)", exact: true });
   assert.match(await connect.getAttribute("href"), /docs\/docs\/features\/google-calendar\.md$/);
   assert.equal(await unconnected.getByText("Calendar couldn’t be refreshed.", { exact: true }).count(), 0);
   await unconnected.close();
@@ -1604,6 +1658,47 @@ try {
   await expect(settingsTab.locator(".hb")).toHaveAttribute("data-theme", "dark");
   assert.ok(await themeChoice("System").isChecked(), "System was not kept after a reload");
   await themed.close();
+
+  // Sign-in tells a stranger what Hob is, and explains a wrong code under the field it belongs to.
+  for (const [width, height, theme] of [[1440, 900, "light"], [1440, 900, "dark"], [390, 844, "light"]]) {
+    const signInContext = await browser.newContext({ viewport: { width, height }, colorScheme: theme, serviceWorkers: "block", reducedMotion: "reduce" });
+    const page = await signInContext.newPage();
+    page.on("pageerror", e => errors.push(e.message));
+    const pictures = [];
+    page.on("request", request => { if (request.url().includes("/hob/sign-in-")) pictures.push(new URL(request.url()).pathname); });
+    await page.route("**/v1/session", route => route.fulfill({ status: 401, json: { error: route.request().method() === "POST" ? "invalid or expired login code" : "unauthorized" } }));
+    await page.goto(origin);
+    await expect(page.getByText("Give a job to an AI team on your own server. It asks before it acts.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "See how Hob works" })).toHaveAttribute("href", "https://github.com/jmylchreest/lobslaw#try-the-workshop");
+    await expect(page.getByRole("link", { name: "How to get a login token" })).toBeVisible();
+    // The picture is for wide screens, in the page's theme; a phone never downloads it and keeps the code field and button in view.
+    const picture = page.getByRole("img", { name: /^The sample workshop/ });
+    if (width > 1100) {
+      await expect(picture).toBeVisible();
+      await expect.poll(() => picture.evaluate(img => img.complete && img.naturalWidth)).toBe(1200);
+      assert.deepEqual(pictures, [`/hob/sign-in-${theme}.webp`], `the ${theme} page loaded the wrong picture`);
+    } else {
+      await expect(picture).toBeHidden();
+      await page.waitForLoadState("networkidle");
+      assert.deepEqual(pictures, [], "a phone downloaded the workshop picture");
+    }
+    const code = page.getByLabel("One-time code");
+    const signIn = page.getByRole("button", { name: /Sign in with code/ });
+    for (const target of [code, signIn]) {
+      const box = await target.boundingBox();
+      assert.ok(box && box.y >= 0 && box.y + box.height <= height, `${await target.evaluate(el => el.id || el.textContent)} is out of view at ${width}px`);
+    }
+    await code.fill("123456");
+    await signIn.click();
+    const error = page.getByRole("alert");
+    await expect(error).toHaveText("That code didn’t work. Codes work once and expire after five minutes.");
+    await expect(code).toBeFocused();
+    await expect(code).toHaveAttribute("aria-invalid", "true");
+    assert.equal(await code.getAttribute("aria-describedby"), "code-hint code-error");
+    assert.ok(await error.evaluate(el => !!el.closest(".field")?.querySelector("#code")), "the error is not under the code field");
+    await assertHobAccessibility(page);
+    await signInContext.close();
+  }
 
   // The ⌘K command bar: open it from anywhere in the Hearth, search the workspace, or hand a question to Bracken.
   {
@@ -1942,18 +2037,35 @@ try {
     await warmPage.getByRole("heading", { name: "What should be ready when you return?", exact: true }).waitFor();
     assert.ok(await settled());
     assert.deepEqual(turns, [], "the /schedule chip sent the draft");
-    // The /job chip opens the same builder with Once chosen, sends nothing and leaves the draft as it was.
+    // The /job chip opens New job, sends nothing and leaves the draft as it was.
     await warmPage.goto(origin);
     await composer.fill("check this week's prices");
     await warmPage.getByRole("button", { name: "New job", exact: true }).click();
-    await warmPage.waitForURL(origin + "/schedules/new?cadence=once");
-    await warmPage.getByRole("heading", { name: "What should be ready when you return?", exact: true }).waitFor();
-    assert.ok(await warmPage.getByRole("radio", { name: "Once", exact: true }).isChecked(), "New job did not choose Once");
-    assert.ok(!await warmPage.getByRole("radio", { name: "Daily", exact: true }).isChecked(), "New job left Daily chosen");
-    await warmPage.goBack();
+    const chipJob = warmPage.getByRole("dialog", { name: "New job", exact: true });
+    const chipText = chipJob.getByRole("textbox", { name: "What needs doing?", exact: true });
+    await expect(chipText).toBeFocused();
+    await expect(chipJob.getByRole("radio", { name: /^Auto/ })).toBeChecked();
+    await warmPage.keyboard.press("Escape");
+    await chipJob.waitFor({ state: "detached" });
+    await expect(warmPage.getByRole("button", { name: "New job", exact: true })).toBeFocused();
     await expect(composer).toHaveValue("check this week's prices");
     assert.ok(await settled());
     assert.deepEqual(turns, [], "the /job chip sent the draft");
+    // "/job" typed in the composer opens New job with the rest, and the reader's draft goes with it.
+    await composer.fill("/job check this week's prices");
+    await warmPage.keyboard.press("Enter");
+    await expect(chipText).toHaveValue("check this week's prices");
+    await expect(composer).toHaveValue("");
+    // Closing keeps what was typed for the next time New job opens.
+    await chipJob.getByRole("button", { name: "Close", exact: true }).click();
+    await warmPage.keyboard.press("Control+k");
+    await warmPage.getByRole("combobox", { name: "Search or ask anything", exact: true }).fill("new job");
+    await warmPage.keyboard.press("Enter");
+    await expect(chipText).toHaveValue("check this week's prices");
+    await expect(chipText).toBeFocused();
+    await warmPage.keyboard.press("Escape");
+    await chipJob.waitFor({ state: "detached" });
+    assert.deepEqual(turns, [], "the /job command was sent as chat");
     await warmPage.goto(origin);
     await composer.waitFor();
     // Messages are flat: no bubble, the sender's name and a mono time above the text, for the reader and for the hob.
@@ -1970,6 +2082,77 @@ try {
     }
     await expect(warmPage.locator(".msg .bubble")).toHaveCount(0);
     await warmContext.close();
+  }
+  // New job starts a job once however often Start now is pressed, keeps the text when that fails, and can be scheduled instead.
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const jobContext = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block", timezoneId: "UTC" });
+    const jobPage = await jobContext.newPage();
+    jobPage.on("pageerror", e => errors.push(e.message));
+    const posts = [];
+    let reply = "refused";
+    await jobPage.route("**/v1/hearth/jobs", async route => {
+      posts.push(route.request().postDataJSON());
+      if (reply === "refused") return route.fulfill({ status: 500, json: { error: "The workshop is busy" } });
+      if (reply === "sent") return route.continue();
+      // Lost: the server starts the job, but its reply never arrives.
+      await route.fetch();
+      await route.abort();
+    });
+    await jobPage.goto(origin + "/hobs");
+    await jobPage.getByRole("button", { name: "Give Pip a job", exact: true }).click();
+    const dialog = jobPage.getByRole("dialog", { name: "New job", exact: true });
+    const text = dialog.getByRole("textbox", { name: "What needs doing?", exact: true }), start = dialog.getByRole("button", { name: "Start now", exact: true });
+    const pip = dialog.getByRole("radio", { name: /^Pip/ });
+    await expect(text).toBeFocused();
+    await expect(pip).toBeChecked();
+    await expect(start).toBeDisabled();
+    await text.fill("Tidy the reading list\nKeep the newest ten");
+    // Measured once it has finished sliding in.
+    await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+    const box = await dialog.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height, `New job does not fit at ${width}px: ${JSON.stringify(box)}`);
+    await assertHobAccessibility(jobPage, ".hb-new-job");
+    await start.click();
+    await expect(dialog.getByRole("alert")).toContainText("The workshop is busy");
+    await expect(text).toHaveValue("Tidy the reading list\nKeep the newest ten");
+    await expect(pip).toBeChecked();
+    reply = "lost";
+    await start.click();
+    await expect.poll(() => posts.length).toBe(2);
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    // Closing and reopening New job must not start it again.
+    await jobPage.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await jobPage.keyboard.press("Control+k");
+    await jobPage.getByRole("combobox", { name: "Search or ask anything", exact: true }).fill("new job");
+    await jobPage.keyboard.press("Enter");
+    await expect(text).toHaveValue("Tidy the reading list\nKeep the newest ten");
+    await expect(pip).toBeChecked();
+    // Another job refused in between does not make the first a new one.
+    await text.fill("Tidy the reading list");
+    reply = "refused";
+    await start.click();
+    await expect.poll(() => posts.length).toBe(3);
+    await text.fill("Tidy the reading list\nKeep the newest ten");
+    reply = "sent";
+    await start.dblclick();
+    await jobPage.waitForURL(/\/threads\/[^/]+$/);
+    await jobPage.getByRole("main").getByRole("heading", { name: "Tidy the reading list", level: 1, exact: true }).waitFor();
+    assert.equal(posts.length, 4, "a double click started the job twice");
+    assert.deepEqual([0, 1, 3].map(i => posts[i].request), Array(3).fill(posts[0].request), "a retry was sent as a different job");
+    assert.notEqual(posts[2].request, posts[0].request, "a different job reused the first one's request");
+    assert.equal(posts[3].bot, "pip");
+    const { jobs } = await jobPage.evaluate(() => fetch("/v1/hearth").then(response => response.json()));
+    assert.equal(jobs.filter(started => started.request === posts[0].request).length, 1, "a lost reply started the job twice");
+    await jobPage.goto(origin + "/board");
+    await jobPage.getByRole("main").getByRole("button", { name: "New job", exact: true }).click();
+    await expect(text).toHaveValue("");
+    await text.fill("Check the prices");
+    await dialog.getByRole("button", { name: "Schedule for later", exact: true }).click();
+    await jobPage.waitForURL(origin + "/schedules/new?cadence=once");
+    await expect(jobPage.getByRole("textbox", { name: "The job", exact: true })).toHaveValue("Check the prices");
+    assert.ok(await jobPage.getByRole("radio", { name: "Once", exact: true }).isChecked(), "Schedule for later did not choose Once");
+    await jobContext.close();
   }
   // On a touch phone, Send, the /job chip, Today's Review, the drawer's Close and the builder's options each take a 44px tap; /schedule steps aside there.
   {
@@ -2190,6 +2373,8 @@ try {
     // The label changes but the button keeps its width, so the second click can't land on Approve once.
     assert.deepEqual(decided, [], "a double click on Ask why answered the request");
     await askedInThread("the strip", 1, sampleQuestion, asked.id);
+    // The sample answers with a reason, naming the job, and what saying no would do.
+    await whyPage.getByRole("main").locator(".thread-in .msg:not(.me)").filter({ hasText: "I’m working on Rates scan" }).filter({ hasText: "If you say no, I won’t open it" }).waitFor();
     // From the drawer: it closes, and Fern's thread shows the question about the task's operation.
     await whyPage.goto(origin);
     const whyToday = whyPage.getByRole("complementary", { name: "Today", exact: true });
@@ -2257,11 +2442,12 @@ try {
     const main = threadPage.getByRole("main");
     await main.getByRole("heading", { name: "Tariff scan", level: 1, exact: true }).waitFor();
     const number = await threadRow.locator(".hb-thread-number").textContent();
-    await expect(main.locator(".room-head .hb-thread-id")).toHaveText(`HOB-${number}`);
+    await expect(main.locator(".room-head .hb-thread-id")).toHaveText(number);
+    await expect(threadPage).toHaveTitle(/^\(\d+\) Tariff scan · Hob$/);
     // The request reads first, then who took it, then the request waiting on you, named by the job it belongs to.
     const request = main.getByRole("region", { name: "Fern needs your approval", exact: true });
     await request.waitFor();
-    await expect(request.locator(".hb-request-context")).toHaveText(`in HOB-${number}`);
+    await expect(request.locator(".hb-request-context")).toHaveText(`in ${number}`);
     assert.deepEqual(await request.getByRole("button").allInnerTexts(), ["Review", "Ask Fern why"]);
     const order = () => main.locator(".thread-in .col > *").evaluateAll(entries => entries.map(entry => entry.matches(".hb-request") ? "request" : entry.matches(".hb-thread-event") ? "event" : entry.matches(".msg.me") ? "me" : "hob"));
     assert.deepEqual(await order(), ["me", "event", "request"]);
@@ -2283,7 +2469,7 @@ try {
     assert.deepEqual([turns[0].bot, turns[0].message, turns[0].job], ["fern", "Which tariffs are in scope?", job.id]);
     await expect.poll(async () => (await snapshot()).jobs.find(j => j.id === job.id)?.replies?.map(r => r.id), { message: "the job did not record the reply" }).toEqual([turns[0].id]);
     await main.locator(".composer-hint").filter({ hasText: /^Enter to send/ }).waitFor({ timeout: 30_000 });
-    await main.locator(".thread-in .msg:not(.me)").filter({ hasText: "This workshop is a scripted preview." }).waitFor();
+    await main.locator(".thread-in .msg:not(.me)").filter({ hasText: "This workshop is a scripted preview with no model connected." }).waitFor();
     assert.deepEqual(await order(), ["me", "event", "request", "me", "hob"]);
     await expect(main.locator(".thread-in .msg.me").last()).toContainText("Which tariffs are in scope?");
     await assertHobAccessibility(threadPage);
@@ -2561,17 +2747,16 @@ try {
     await expect(card.getByText("Permission", { exact: true })).toBeVisible();
     await expect(card.getByText("Fern wants to open Sample notebook.", { exact: true })).toBeVisible();
     // Each column's count is its number of cards, and an empty column says so.
-    for (const name of ["Needs you", "In progress", "Done today"]) {
+    for (const name of ["Needs you", "In progress", "Finished"]) {
       const cards = await column(name).getByRole("article").count();
       await expect(column(name).getByRole("heading", { level: 2 }), `the ${name} count is not its card count`).toHaveAccessibleName(`${name}, ${cards}`);
       await expect(column(name).locator(".hb-board-count")).toHaveText(String(cards));
       if (!cards) await column(name).getByText("Nothing here", { exact: true }).waitFor();
     }
-    await expect(main.getByRole("link", { name: "New job", exact: true })).toHaveAttribute("href", "/schedules/new?cadence=once");
     // Keyboard: Tab from New job reaches every card in reading order.
     const cardIds = await main.locator(".hb-board-title button").evaluateAll(buttons => buttons.map(button => button.dataset.thread));
     assert.ok(cardIds.includes(job.id));
-    await main.getByRole("link", { name: "New job", exact: true }).focus();
+    await main.getByRole("button", { name: "New job", exact: true }).focus();
     const reached = [];
     for (const _ of cardIds) {
       await boardPage.keyboard.press("Tab");
@@ -2625,17 +2810,17 @@ try {
     await dock.waitFor({ state: "detached" });
     await expect(open).toBeFocused();
     // The time filter is a menu worked by keyboard; All keeps the card, and the hob filter hides another hob's work.
-    const time = main.getByRole("button", { name: "Started: This week", exact: true });
+    const time = main.getByRole("button", { name: "Time: This week", exact: true });
     await expect(time).toHaveAttribute("aria-haspopup", "menu");
     await time.focus();
     await boardPage.keyboard.press("Enter");
-    const timeMenu = main.getByRole("menu", { name: "Started", exact: true });
+    const timeMenu = main.getByRole("menu", { name: "Time", exact: true });
     await expect(timeMenu.getByRole("menuitemradio", { name: "This week", exact: true })).toBeFocused();
     await boardPage.keyboard.press("ArrowDown");
     await expect(timeMenu.getByRole("menuitemradio", { name: "All", exact: true })).toBeFocused();
     await boardPage.keyboard.press("Enter");
     await timeMenu.waitFor({ state: "detached" });
-    await expect(main.getByRole("button", { name: "Started: All", exact: true })).toBeFocused();
+    await expect(main.getByRole("button", { name: "Time: All", exact: true })).toBeFocused();
     await card.waitFor();
     await main.getByRole("button", { name: "Hob: All hobs", exact: true }).click();
     await main.getByRole("menu", { name: "Hob", exact: true }).getByRole("menuitemradio", { name: "Pip", exact: true }).click();
@@ -2715,7 +2900,7 @@ try {
     await jobChip.click();
     await phonePage.waitForURL(/\/threads\/[^/]+$/);
     await expect(jobChip).toHaveAttribute("aria-current", "page");
-    await expect(phonePage.getByRole("main").locator(".room-head .hb-thread-id")).toHaveText(`HOB-${number}`);
+    await expect(phonePage.getByRole("main").locator(".room-head .hb-thread-id")).toHaveText(number);
     await expect(view.getByRole("button", { name: "Chat", exact: true })).toHaveAttribute("aria-pressed", "true");
     const workRecord = phonePage.getByRole("main").getByRole("link", { name: "Work record", exact: true });
     const [recordBox, titleBox] = [await workRecord.boundingBox(), await phonePage.getByRole("main").locator(".room-head h1").boundingBox()];
@@ -2757,7 +2942,7 @@ try {
     await boardHeading.waitFor();
     await expect(boardHeading).toHaveText("Board");
     const board = phonePage.getByRole("main");
-    for (const [name, target] of [["The Board's Started", board.getByRole("button", { name: /^Started: / })], ["The Board's Hob", board.getByRole("button", { name: /^Hob: / })], ["The Board's New job", board.getByRole("link", { name: "New job", exact: true })]]) {
+    for (const [name, target] of [["The Board's Time", board.getByRole("button", { name: /^Time: / })], ["The Board's Hob", board.getByRole("button", { name: /^Hob: / })], ["The Board's New job", board.getByRole("button", { name: "New job", exact: true })]]) {
       await assertTapArea(name, target);
     }
     // Phone columns stack full width, and every card and its ID fit on one line inside its column.

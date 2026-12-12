@@ -500,6 +500,12 @@
 .hb-schedule-spread { align-items: stretch; }
 .hb-schedule-quiet { padding: 19px 0; color: var(--hb-muted); }
 .hb-schedule-quiet p { margin: 13px 0; }
+.hb-schedule-examples { margin-top: 21px; }
+.hb-schedule-examples ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap: 14px; margin: 12px 0 0; padding: 0; list-style: none; }
+.hb-schedule-examples li { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 18px; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius-lg); background: var(--hb-card); }
+.hb-schedule-examples li p { flex: 1; margin: 0; color: var(--hb-muted); }
+.hb-schedule-about { margin-top: 21px; }
+.hb-schedule-about > summary { width: fit-content; padding: 12px 0; line-height: 20px; color: var(--hb-ink); font-weight: 600; cursor: pointer; }
 .hb-health { color: var(--hb-moss); }
 .hb-monitor-heading { border-bottom: 1px solid var(--hb-rule); padding-bottom: 9px; margin-top: 24px; }
 .hb-settings-spread { grid-template-columns: minmax(0,1.5fr) minmax(230px,1fr); }
@@ -636,6 +642,15 @@
 .hb-signin .login-intro h1 { font: 700 var(--hb-heading-page)/1.15 var(--hb-display); letter-spacing: 0; }
 .hb-signin .login-intro p { color: var(--hb-muted); }
 .hb-signin .login-code { letter-spacing: .19em; }
+.hb-signin .login-more { display: inline-flex; align-items: center; min-height: 44px; color: var(--hb-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.hb-signin .login-layout { display: flex; align-items: center; justify-content: center; gap: 56px; width: min(100%, 1180px); }
+.hb-signin .login-card { flex: none; }
+.hb-signin .login-showcase { display: none; }
+@media (min-width: 1100px) {
+  .hb-signin .login-showcase { display: block; flex: 1; min-width: 0; margin: 0; }
+  .hb-signin .login-showcase img { display: block; width: 100%; height: auto; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius-lg); box-shadow: var(--hb-shadow-float); }
+  .hb-signin .login-showcase figcaption { width: fit-content; margin: 14px auto 0; padding: 4px 12px; border-radius: var(--hb-radius-pill); background: var(--hb-card); color: var(--hb-muted); font: 500 var(--hb-text-small)/1.4 var(--hb-sans); }
+}
 @media (max-width: 660px) {
   .hb-chat-workspace .hb-layout > main { height: 100%; }
   .hb-chat-handoff { margin-left: 0; width: 100%; }

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { Link } from "react-router-dom";
 import { api, type Group, type SessionInfo } from "../api";
 import { Icon } from "./Icon";
+import { HEARTH_GUIDE } from "./presentation";
 
 /** The Hob wordmark linking home. The drawn wordmark is dark, so the dark theme shows it as type instead. */
 export function HomeWordmark() {
@@ -30,7 +31,7 @@ export function WorkspaceIdentity({ groups, team, onGroupChange }: {
   </div>;
 }
 
-/** Who is signed in, with Settings, sound, the sample label and signing out. */
+/** Who is signed in, with Settings, help, the sample label and signing out. */
 export function AccountMenu({ name, demo, groups, team, onGroupChange }: {
   name: string; demo: boolean; groups: Group[]; team?: Group; onGroupChange: (id: string) => void;
 }) {
@@ -76,7 +77,7 @@ export function AccountMenu({ name, demo, groups, team, onGroupChange }: {
     {open && <ul className="hb-account-menu" id={menuId}>
       {name && <li className="hb-account-name">{name}</li>}
       <li><Link to="/settings/delivery" onClick={close}><Icon name="settings" size={16} /> Settings</Link></li>
-      <li><Link to="/settings/delivery" onClick={close}><Icon name="sound" size={16} /> Sound preferences</Link></li>
+      <li><a href={HEARTH_GUIDE} target="_blank" rel="noopener noreferrer" onClick={close}><Icon name="question" size={16} /> Help<span className="sr-only"> (opens in a new tab)</span></a></li>
       <li className="hb-account-workshop"><WorkspaceIdentity groups={groups} team={team} onGroupChange={onGroupChange} /></li>
       {demo && <li className="hb-account-demo">Sample workshop</li>}
       {!demo && <li className="hb-account-signout">

@@ -1,0 +1,17 @@
+/* New job: a dialog in the middle of the page, or a sheet from the bottom on phones. */
+.hb-new-job { box-sizing: border-box; width: min(560px, 100vw - 48px); max-width: none; max-height: calc(100dvh - 48px); margin: auto; padding: 0; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius-lg); background: var(--hb-card); color: var(--hb-ink); }
+.hb-new-job[open] { animation: hb-new-job-in var(--hb-slide) var(--hb-ease); }
+.hb-new-job::backdrop { background: var(--hb-scrim); }
+.hb-new-job-in { display: grid; gap: 20px; padding: 20px 24px 24px; }
+.hb-new-job-head { display: flex; align-items: center; justify-content: space-between; }
+.hb .hb-new-job-head h2 { margin: 0; font: 700 var(--hb-heading-card)/1.25 var(--hb-sans); letter-spacing: -.01em; }
+.hb-new-job-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.hb-new-job-error { margin: 0; padding: 10px 12px; border-inline-start: 3px solid var(--hb-danger); border-radius: var(--hb-radius); background: var(--hb-danger-light); color: var(--hb-body); overflow-wrap: anywhere; }
+@keyframes hb-new-job-in { from { opacity: 0; transform: translateY(12px); } }
+@media (max-width: 660px) {
+  .hb-new-job { inset: auto 0 0; width: 100%; margin: auto 0 0; border-width: 1px 0 0; border-radius: var(--hb-radius-lg) var(--hb-radius-lg) 0 0; }
+  .hb-new-job-in { padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
+  .hb-new-job-head .hb-icon-btn { min-width: 44px; min-height: 44px; }
+  .hb-new-job-foot .hb-btn { flex: 1; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .hb-new-job[open] { animation: none; } }

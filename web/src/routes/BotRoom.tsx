@@ -21,6 +21,7 @@ import { Icon } from "../hearth/Icon";
 import { LiveJobCard } from "../hearth/LiveJobCard";
 import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../hearth/liveJobs";
 import type { Progress } from "../hearth/model";
+import { jobCommand } from "../hearth/newJobDraft";
 
 /** One bot, one room.
  *
@@ -53,6 +54,8 @@ export interface ConversationPresentation {
   example?: string;
   main?: boolean;
   demo?: boolean;
+  /** Opens New job, with any text asked for after /job. */
+  onNewJob?: (text?: string) => void;
   debug?: boolean;
   report?: { reference: ReportReference; label: ReactNode };
   taskRecords?: TaskApproval[];
@@ -61,16 +64,17 @@ export interface ConversationPresentation {
   /** Shown first among the header actions, for example the decisions waiting on the reader. */
   headerActions?: ReactNode;
   /** Chips above the composer that put their text in the box; the send stays with the reader. */
-  suggestions?: { label: string; text: string }[];
+  /** Shown under the greeting; firstOnly ones go once the chat has begun, the rest move above the message box. */
+  suggestions?: { label: string; text: string; firstOnly?: boolean }[];
   /** The reader's display name, shown beside what they said. */
   you?: string;
   /** Requests this hob is waiting on, shown at the foot of its thread. */
   pending?: ReactNode;
 }
 
-// Shortcuts under the composer, each opening a page that already exists; chat itself parses no commands.
+// Shortcuts under the composer. Sending "/job" with or without text also opens New job; chat itself parses no commands.
 export const composerCommands = [
-  { label: "/job", name: "New job", to: "/schedules/new?cadence=once" },
+  { label: "/job", name: "New job", to: undefined },
   { label: "/schedule", name: "New schedule", to: "/schedules/new" },
 ];
 export const messageClock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -226,7 +230,12 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   useEffect(() => {
     if (settings) threadPane.current?.scrollTo({ top: 0, behavior: "auto" });
   }, [settings]);
-  const send = (ids: string[] = [], files: MessageFile[] = []) => void sendMessage(botId, draft.trim(), bot?.display_name || botId, ids, files, presentation?.report?.reference);
+  const send = (ids: string[] = [], files: MessageFile[] = []) => {
+    const job = presentation?.onNewJob && !ids.length ? jobCommand(draft) : undefined;
+    if (job === undefined) return void sendMessage(botId, draft.trim(), bot?.display_name || botId, ids, files, presentation?.report?.reference);
+    presentation!.onNewJob!(job);
+    setDraft("");
+  };
 
   if (error) return <div className="wrap"><Err error={error} /></div>;
   if (loading && !bot) return <Spinner />;
@@ -274,6 +283,15 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       at: liveReply.at, animate: true, pending: true,
     }] : []),
   ].sort((a, b) => a.at - b.at);
+  const opening = thread.length === 0 && !working && !presentation?.pending;
+  // Starters sit under the greeting while the chat is empty, then above the message box. A click fills the box and sends nothing.
+  const shown = opening ? suggestions : suggestions.filter(suggestion => !suggestion.firstOnly);
+  const starters = !!shown.length && <div className="hb-suggestions" role="group" aria-label="Suggestions">
+    {shown.map(({ label, text }) => <button key={label} type="button" className="hb-chip" onClick={() => {
+      setDraft(text);
+      room.current?.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+    }}>{label}</button>)}
+  </div>;
   // A day line goes before the first dated entry of each day; history read back without times has none.
   let lastDay = "";
   const dayStarts = new Set(thread.filter(e => {
@@ -339,11 +357,12 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           <Collapse open={!settings}>
             <div className="col gap-lg">
               {(!presentation || presentation.debug) && <BotHistory key={bot.id} botId={bot.id} />}
-              {thread.length === 0 && !working && !presentation?.pending && (
+              {opening && (
                 <div className="opening">
                   {portrait?.(bot.id, 78) ?? <Mascot id={bot.id} size={56} />}
                   <div className="nm">{presentation?.main ? `What's on the bench today?` : name}</div>
-                  <div className="desc">{sample ? "Ask for the current time, or load the workshop example to see how the team hands off work." : presentation?.main ? `Tell ${name} what you need. Your chief of staff can work with the other hobs and bring their findings back here.` : bot.description || "Ask it something."}</div>
+                  <div className="desc">{sample ? "Load the workshop example to see how the team hands off work. No model is connected, so replies are scripted." : presentation?.main ? `Tell ${name} what you need. Your chief of staff can work with the other hobs and bring their findings back here.` : bot.description || "Ask it something."}</div>
+                  {!draft.trim() && starters}
                 </div>
               )}
               {/* One flat keyed list, so an entry gaining or losing its day line keeps its element and state. */}
@@ -370,14 +389,9 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       </div>
 
       <Collapse open={!settings} className="composer-reveal">
-        {!!suggestions.length && !busy && !draft.trim() && <div className="hb-suggestions" role="group" aria-label="Suggestions">
-          {suggestions.map(({ label, text }) => <button key={label} type="button" className="hb-chip" onClick={() => {
-            setDraft(text);
-            room.current?.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
-          }}>{label}</button>)}
-        </div>}
+        {!opening && !busy && !draft.trim() && starters}
         <Composer conversation={`bot:${botId}`} draft={draft} seededAt={seededAt} onChange={setDraft} onSend={(...args) => { follow.current = true; send(...args); }} busy={busy} onStop={() => stop(botId)} context={presentation?.report?.label} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`}
-          docked={presentation ? composerCommands.map(({ label, name, to }) => <button key={label} type="button" className="hb-command" aria-label={name} onClick={() => navigate(to)}>{label}</button>) : undefined} />
+          docked={presentation ? composerCommands.map(({ label, name, to }) => <button key={label} type="button" className="hb-command" aria-label={name} onClick={() => to ? navigate(to) : presentation.onNewJob?.()}>{label}</button>) : undefined} />
       </Collapse>
     </div>
   );

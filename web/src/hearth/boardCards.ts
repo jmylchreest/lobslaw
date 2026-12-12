@@ -1,17 +1,17 @@
-import type { JobThread } from "./jobThreads";
+import { threadLabel, type JobThread } from "./jobThreads";
 import type { Progress } from "./model";
 import { progressForWork, progressView, SECOND, MINUTE, HOUR } from "./progress";
 import { DAY_MS } from "./presentation";
 
 /** The Board's three columns, in reading order. */
 export type BoardColumn = "needs" | "progress" | "done";
-/** How far back the Board looks, by when a job started. */
+/** How far back the Board looks, by when a job ended or, while open, started. */
 export type BoardTime = "today" | "week" | "all";
 
 export const BOARD_COLUMNS: readonly { id: BoardColumn; title: string }[] = [
   { id: "needs", title: "Needs you" },
   { id: "progress", title: "In progress" },
-  { id: "done", title: "Done today" },
+  { id: "done", title: "Finished" },
 ];
 export const BOARD_TIMES: readonly { id: BoardTime; label: string }[] = [
   { id: "today", label: "Today" },
@@ -39,17 +39,16 @@ export interface BoardCard {
 
 const startOfDay = (now: number) => new Date(now).setHours(0, 0, 0, 0);
 
-/** The column a thread sits in, or none once it finished before today. */
-export function boardColumn(thread: Pick<JobThread, "tone" | "open" | "ended" | "at">, now: number): BoardColumn | undefined {
+/** The column a thread sits in. */
+export function boardColumn(thread: Pick<JobThread, "tone" | "open">): BoardColumn {
   if (thread.tone === "attention") return "needs";
-  if (thread.open) return "progress";
-  return (thread.ended ?? thread.at) >= startOfDay(now) ? "done" : undefined;
+  return thread.open ? "progress" : "done";
 }
 
-/** Whether a thread started inside the chosen window. */
-export function inBoardTime(thread: Pick<JobThread, "at">, time: BoardTime, now: number) {
+/** Whether a thread ended, or started while it is open, inside the chosen window. */
+export function inBoardTime(thread: Pick<JobThread, "at" | "ended">, time: BoardTime, now: number) {
   if (time === "all") return true;
-  return thread.at >= (time === "today" ? startOfDay(now) : now - WEEK_MS);
+  return (thread.ended ?? thread.at) >= (time === "today" ? startOfDay(now) : now - WEEK_MS);
 }
 
 /** The hob doing the work now: a Hearth job's own hob, or the step in hand for work handed out from chat. */
@@ -71,9 +70,8 @@ export function boardCard(thread: JobThread, column: BoardColumn, progress: read
   const entry = thread.open ? progressForWork(progress, thread.job ? { job: thread.id, tasks: thread.job.task ? [thread.job.task] : [] } : { turn: thread.id, tasks }) : undefined;
   const view = entry && progressView(entry, now);
   const next = steps.findIndex(step => step.status !== "done");
-  const number = thread.job?.number;
   return {
-    thread, column, label: number ? `HOB-${number}` : undefined, hob: boardHob(thread),
+    thread, column, label: threadLabel(thread), hob: boardHob(thread),
     percent: view?.percent,
     fraction: steps.length > 1 && next >= 0 ? `${next + 1}/${steps.length}` : undefined,
     step: view && !view.stale ? view.step : undefined,
@@ -87,8 +85,8 @@ export function boardColumns(threads: readonly JobThread[], { time, hob, progres
 }): Record<BoardColumn, BoardCard[]> {
   const columns: Record<BoardColumn, BoardCard[]> = { needs: [], progress: [], done: [] };
   for (const thread of threads) {
-    const column = boardColumn(thread, now);
-    if (column && inBoardTime(thread, time, now) && boardHasHob(thread, hob)) columns[column].push(boardCard(thread, column, progress, now));
+    const column = boardColumn(thread);
+    if (inBoardTime(thread, time, now) && boardHasHob(thread, hob)) columns[column].push(boardCard(thread, column, progress, now));
   }
   columns.needs.sort((a, b) => b.thread.at - a.thread.at);
   columns.progress.sort((a, b) => b.thread.at - a.thread.at);

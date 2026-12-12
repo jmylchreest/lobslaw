@@ -3,7 +3,7 @@ import { request } from "../api";
 export interface JobInput { title:string; outcome:string; bot:string; team:string; context:string; formats:string[] }
 /** A message the person sent a job's hob about the job: the chat-turn ID, the server's turn ID and when. */
 export interface JobReply { id:string; turn:string; at:string }
-export interface Job extends JobInput { id:string; created:string; state:string; task?:string; error?:string; origin?:string; delivery?:string; artifact?:string; replies?:JobReply[]; number?:number }
+export interface Job extends JobInput { id:string; created:string; ended?:string; state:string; task?:string; error?:string; origin?:string; delivery?:string; artifact?:string; replies?:JobReply[]; number?:number }
 export interface Delivery { id:string; title:string; kind:string; text:string; bot:string; team:string; date:string; artifact?:string; version?:number; job?:string; turn?:string; task?:string; read:boolean; archived:boolean }
 export interface FileInfo { name:string; format:string; size:number }
 export interface Version { number:number; text:string; date:string; job:string; base?:number; files:FileInfo[] }
@@ -28,7 +28,7 @@ export type AgendaReason = "not_configured" | "no_calendars" | "partial";
 export interface DailyEvent { title:string; start:string; allDay:boolean; calendar:string; link?:string }
 export interface DailyAgenda { events:DailyEvent[]; complete:boolean; warning?:string; reason?:AgendaReason; timezone:string }
 export interface Prefs { sound:boolean; quietStart:string; quietEnd:string; timezone:string; checksPaused:boolean }
-export interface Snapshot { jobs:Job[]|null; artifacts:Artifact[]|null; deliveries:Delivery[]|null; schedules:Routine[]|null; monitors:Monitor[]|null; notes:Record<string,string>|null; prefs:Prefs; last:string; demo:boolean; chatExample?:string; hosts?:string[]; canSaveSkill?:boolean; progress?:Progress[]; now:string }
+export interface Snapshot { jobs:Job[]|null; artifacts:Artifact[]|null; deliveries:Delivery[]|null; schedules:Routine[]|null; monitors:Monitor[]|null; notes:Record<string,string>|null; prefs:Prefs; last:string; demo:boolean; chatExample?:string; chatStarted?:boolean; hosts?:string[]; canSaveSkill?:boolean; progress?:Progress[]; now:string }
 
 export const hearthApi = {
   get: <T>(path = "", signal?: AbortSignal) => request<T>(`/v1/hearth${path ? `/${path}` : ""}`, { signal }),

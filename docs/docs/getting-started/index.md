@@ -11,6 +11,7 @@ There are three ways to run lobslaw:
 | [Docker Compose](/getting-started/docker-compose) | Anyone who wants it running fast — single-node, or a 3-node test cluster | ~5 min |
 | [From source](/getting-started/from-source) | Developers, custom builds, non-Linux hosts | ~15 min |
 | [First message](/getting-started/first-message) | After it's running — verify it works end-to-end | ~2 min |
+| [Sign in to Hob](/getting-started/sign-in) | Anyone opening the browser console | ~2 min |
 
 **Most people run a single node.** Multi-node is only worth the operational overhead if you actually need fault tolerance — same machine going down, etc. The single-node case is the default; the multi-node case is a config tweak (just add peers to `[cluster] peers`).
 

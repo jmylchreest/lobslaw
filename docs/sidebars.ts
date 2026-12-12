@@ -11,6 +11,7 @@ const sidebars: SidebarsConfig = {
         "getting-started/docker-compose",
         "getting-started/from-source",
         "getting-started/first-message",
+        "getting-started/sign-in",
       ],
     },
     {
