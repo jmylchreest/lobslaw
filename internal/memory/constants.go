@@ -28,6 +28,7 @@ const (
 	DefaultRaftElectionTimeout    time.Duration = 500 * time.Millisecond
 	DefaultRaftLeaderLeaseTimeout time.Duration = 250 * time.Millisecond
 	DefaultRaftCommitTimeout      time.Duration = 50 * time.Millisecond
+	memberReadyContactTimeout     time.Duration = 5 * time.Second
 	leaderPollInterval            time.Duration = 200 * time.Millisecond
 	stateLogInterval              time.Duration = 30 * time.Second
 	stateReconcileInterval        time.Duration = 1 * time.Second

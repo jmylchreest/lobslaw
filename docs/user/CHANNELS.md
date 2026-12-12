@@ -13,6 +13,7 @@ Default. Mounts on the gateway HTTP port (8443 by default) at:
 - `GET /v1/capabilities` — which surfaces this node has (does not grant access)
 - `POST /v1/session` — exchange a JWT for a login cookie; `DELETE /v1/session` revokes it
 - `GET /healthz`, `GET /readyz` — health probes (ungated)
+- `GET /readyz/raft` — ungated readiness probe for orchestrators; applies `/readyz` checks, then requires a caught-up local Raft voter with a known leader and, on followers, leader contact within 5 seconds. Returns 200 with `{"status":"ready"}` or 503 with a status word (`starting`, `agent-not-configured`, `not-voter`, `no-leader` or `catching-up`), without indexes, member IDs or addresses. Nodes without local Raft use the same checks as `/readyz`.
 
 A body field named `user_id` is ignored. Who you are comes from the Bearer token or the login cookie, resolved to `[[user]].id`. To enrol a browser user, declare them under `[[user]]` with `[[user.channels]] type = "rest"` and `address` equal to their JWT `sub`. Logging in does not make them an operator.
 

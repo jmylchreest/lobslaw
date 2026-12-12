@@ -191,6 +191,9 @@ func (n *Node) wireGateway() error {
 		return err
 	}
 	n.gatewaySrv = gateway.NewServer(cfg, runner)
+	if n.raft != nil {
+		n.gatewaySrv.SetMembershipReady(n.raft.MemberReady)
+	}
 	if n.server != nil && n.agent != nil {
 		lobslawv1.RegisterConsoleServiceServer(n.server, n.gatewaySrv)
 	}
