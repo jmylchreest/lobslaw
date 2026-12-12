@@ -1,7 +1,7 @@
 /* Team (/hobs): one card per hob with what it is doing now, beside the team's activity. */
 
 .hb-team-page { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: calc(100dvh - var(--hb-chrome)); background: var(--hb-deep); }
-.hb-team-main { display: flex; flex-direction: column; gap: 22px; min-width: 0; padding: 28px 32px; }
+.hb-team-main { display: flex; flex-direction: column; gap: 22px; min-width: 0; padding: 28px var(--hb-margin); }
 .hb-team-intro { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
 .hb-team-intro .grow { flex: 1; min-width: min(100%, 320px); }
 .hb .hb-team-intro h1 { margin: 0; font: 700 var(--hb-heading-page)/1.15 var(--hb-display); letter-spacing: 0; }

@@ -1,7 +1,7 @@
 /* The Board: three columns of job cards, and the chat dock beside them. */
 .hb-board-layout { display: grid; grid-template-columns: minmax(0, 1fr); height: calc(100dvh - var(--hb-chrome)); background: var(--hb-deep); }
 .hb-board-layout.docked { grid-template-columns: minmax(0, 1fr) var(--hb-dock); }
-.hb-board { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 18px 20px; overflow-y: auto; }
+.hb-board { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 18px var(--hb-margin); overflow-y: auto; }
 
 .hb-board-head { display: flex; align-items: center; gap: 10px; }
 .hb .hb-board-head h1 { margin: 0; color: var(--hb-ink); font: 700 var(--hb-heading-card)/1.2 var(--hb-display); letter-spacing: 0; }
