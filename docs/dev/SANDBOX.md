@@ -711,7 +711,7 @@ that error aborts execution.
 `Policy.Validate` rejects negative `CPUQuota` and `MemoryLimitMB`, but applying
 a policy does not create a cgroup, write `cpu.max` / `memory.max`, or attach
 the subprocess. These values impose no CPU or memory limit. The cgroup v2
-installer remains deliberately [deferred](../../DEFERRED.md#cgroup-v2-install-cpu--memory-limits).
+installer remains deliberately [deferred](DEFERRED.md#cgroup-v2-install-cpu--memory-limits).
 Cancellation and `WaitDelay` do not substitute for CPU or memory quotas.
 
 ### Prompt injection / tool-call legitimacy

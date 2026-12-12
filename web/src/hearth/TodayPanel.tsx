@@ -16,7 +16,7 @@ import { loadCatchUp, mergeBriefing, summarizeCatchUp, type BriefingData, type B
 /** Matches today.css: from this width the panel is a column beside the chat; below it, a sheet. */
 export const TODAY_COLUMN = "(min-width: 1280px)";
 /** Operators connect Google Calendar on the node; the panel links to their guide. */
-export const CALENDAR_GUIDE = "https://github.com/jmylchreest/lobslaw/blob/main/docs/docs/features/google-calendar.md";
+export const CALENDAR_GUIDE = "https://github.com/jmylchreest/lobslaw/blob/main/docs/user/features/google-calendar.md";
 /** Reasons that mean there is no calendar to read yet, rather than one that failed. */
 const unconnected = new Set<AgendaReason | undefined>(["not_configured", "no_calendars"]);
 const deliveredWindow = 24 * 60 * 60 * 1000;

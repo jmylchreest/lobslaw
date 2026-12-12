@@ -1545,7 +1545,7 @@ try {
   unconnected.on("pageerror", e => errors.push(e.message));
   await unconnected.goto(origin);
   const connect = unconnected.getByRole("complementary", { name: "Today", exact: true }).getByRole("region", { name: "Calendar", exact: true }).getByRole("link", { name: "How to connect (opens in a new tab)", exact: true });
-  assert.match(await connect.getAttribute("href"), /docs\/docs\/features\/google-calendar\.md$/);
+  assert.match(await connect.getAttribute("href"), /docs\/user\/features\/google-calendar\.md$/);
   assert.equal(await unconnected.getByText("Calendar couldn’t be refreshed.", { exact: true }).count(), 0);
   await unconnected.close();
 

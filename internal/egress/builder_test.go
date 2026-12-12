@@ -312,7 +312,7 @@ func TestANonGitHubMirrorGetsOnlyItsOwnHost(t *testing.T) {
 }
 
 // HuggingFace is where public checkpoints live and what
-// docs/docs/configuration/reference.md tells a new operator to put in
+// docs/user/configuration/reference.md tells a new operator to put in
 // download_url — and every /resolve/main/<file> URL answers 302 to a
 // signed CDN host. Allowing only huggingface.co therefore denied the
 // documented configuration: the node died at boot on a URL copied

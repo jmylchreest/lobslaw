@@ -1,7 +1,7 @@
 # Google Calendar
 
 For deployment configuration and user commands, see the
-[user-facing Calendar guide](../docs/features/google-calendar.md).
+[user-facing Calendar guide](../user/features/google-calendar.md).
 
 Google Calendar is an opt-in, first-party connector for every authenticated
 lobslaw user. Each user connects their own Google account and selects calendars

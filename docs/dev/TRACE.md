@@ -106,7 +106,7 @@ estimation.
 a per-token price describe chat and embedding. They do not describe the
 generation modalities, which bill per image, per megapixel, per second
 of video, per second of GPU, or in credits against a plan — see
-[PROVIDERS](/dev/PROVIDERS#billing-is-not-tokens).
+[PROVIDERS](PROVIDERS.md#billing-is-not-tokens).
 
 Multiplying a zero token count by a per-token price yields **zero**,
 and a cost report stating that a video generation was free is worse

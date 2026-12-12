@@ -209,7 +209,7 @@ amnesia: material aging past the verbatim window is folded into a running
 summary stored on the `SessionRecord`, and injected as its own system message.
 
 Every knob is in `[compute.context]` — see the
-[configuration reference](../docs/configuration/reference.md#compute) for the
+[configuration reference](../user/configuration/reference.md#compute) for the
 full list and sizing guidance. The compaction ones:
 
 | Knob | Default | Effect |

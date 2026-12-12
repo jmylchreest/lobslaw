@@ -93,7 +93,7 @@ describe("sign-in guidance", () => {
     expect(html).toContain("<li>Ask the server’s owner to add you and give you a login token.</li>");
     expect(html).toContain("<li>On the server, run <code>lobslaw login --config &lt;path&gt;</code> with your login token.</li>");
     expect(html).toContain("<li>Enter the code here within five minutes.</li>");
-    expect(html).toContain('href="https://github.com/jmylchreest/lobslaw/blob/main/docs/docs/getting-started/sign-in.md">How to get a login token</a>');
+    expect(html).toContain('href="https://github.com/jmylchreest/lobslaw/blob/main/docs/user/getting-started/sign-in.md">How to get a login token</a>');
     expect(html).toContain("Sign in with a token (advanced)");
   });
 
