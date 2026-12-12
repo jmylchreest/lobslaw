@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -15,7 +16,7 @@ func TestChannelQuestionsOptIn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-		} else if !errors.Is(err, types.ErrInvalidConfig) {
+		} else if !errors.Is(err, types.ErrInvalidConfig) || !strings.Contains(err.Error(), kind) {
 			t.Errorf("%s: %v", kind, err)
 		}
 	}

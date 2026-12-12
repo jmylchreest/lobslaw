@@ -210,7 +210,7 @@ func (c *Config) validateGatewayChannels() error {
 			}
 		}
 		if ch.AllowQuestions && ch.Type != "telegram" && ch.Type != "slack" {
-			return fmt.Errorf("%w: allow_questions requires a Telegram or Slack channel", types.ErrInvalidConfig)
+			return fmt.Errorf("%w: allow_questions is unsupported on %s. Use Telegram or Slack", types.ErrInvalidConfig, ch.Type)
 		}
 		if ch.NotifyTasks && (ch.Type != "telegram" || c.UIWeb.PublicURL == "") {
 			return fmt.Errorf("%w: notify_tasks requires a Telegram channel and [ui-web].public_url", types.ErrInvalidConfig)

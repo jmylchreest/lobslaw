@@ -251,6 +251,8 @@ stay in effect. The assistant checks your access again and continues
 the original request. Any approval it needs comes separately. Keep
 answers to 2,000 characters or fewer and leave out passwords and other secrets.
 
+Signal supports confirmations. It does not yet support clarification questions. Leave `allow_questions` off for Signal.
+
 ## Telegram
 
 lobslaw supports two transports for Telegram: **poll** (outbound-only long-polling, right for personal deployments) and **webhook** (inbound HTTPS, right for cloud deployments with a stable public URL).

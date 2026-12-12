@@ -1,13 +1,18 @@
 package gateway
 
 import (
+	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/questionjournal"
+	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 func testQuestionJournal(t *testing.T, dir, channel string) QuestionJournal {
@@ -267,5 +272,58 @@ func TestChannelQuestionVisibility(t *testing.T) {
 		if len(calls) != 1 || slices.ContainsFunc(calls[0].Tools, func(tool compute.Tool) bool { return tool.Name == "ask_user" }) {
 			t.Fatalf("wrong tool visibility: %+v", tc)
 		}
+	}
+}
+
+func TestTelegramChannelQuestionRequiresSeparateApproval(t *testing.T) {
+	const tool = "record_choice"
+	builtins := tools.NewBuiltins()
+	var executed atomic.Int32
+	if err := builtins.Register(tool, func(context.Context, map[string]string) ([]byte, int, error) {
+		executed.Add(1)
+		return []byte("recorded"), 0, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	agent, reg, provider := buildPolicyAgentStack(t, &pb.PolicyRule{
+		Id: "confirm-choice", Subject: "*", Action: "tool:exec", Resource: tool, Effect: "require_confirmation", Priority: 100,
+	}, builtins,
+		compute.MockResponse{ToolCalls: []compute.ToolCall{{ID: "billing", Name: "ask_user", Arguments: `{"question":"Which period?","options":["Annual"]}`}}},
+		compute.MockResponse{ToolCalls: []compute.ToolCall{{ID: "action", Name: tool, Arguments: `{}`}}},
+		compute.MockResponse{Content: "Recorded"},
+	)
+	if err := reg.Register(&types.ToolDef{Name: tool, Path: "builtin:" + tool, RiskTier: types.RiskReversible}); err != nil {
+		t.Fatal(err)
+	}
+	h := newTGPromptHarness(t, agent, TelegramConfig{Questions: testQuestionJournal(t, t.TempDir(), "telegram"), UnknownUserScope: "public", DefaultBudget: turn.BudgetCaps{MaxToolCalls: 10}})
+	chat := tgChat{ID: 42, Type: "private"}
+	from := &tgUser{ID: 42}
+	ctx := t.Context()
+	h.handler.handleMessage(ctx, &tgMessage{From: from, Chat: chat, MessageID: 10, Text: "Record my choice"})
+	q, err := h.handler.questions.find(telegramQuestionKey(42, 987))
+	if err != nil || q == nil {
+		t.Fatalf("no question: %v", err)
+	}
+	tap := func(data string, id int64) {
+		h.handler.handleCallbackQuery(ctx, &tgCallbackQuery{ID: "tap", From: from, Message: &tgMessage{Chat: chat, MessageID: id}, Data: data})
+	}
+	tap(q.action("0"), 987)
+	checkQuestionAnswer(t, provider, "Annual")
+	if executed.Load() != 0 {
+		t.Fatal("answer authorised a tool")
+	}
+	ids := h.registry.pendingIDs()
+	if len(ids) != 1 || len(buttonTexts(t, h.capturedCalls())) == 0 {
+		t.Fatal("missing separate approval prompt")
+	}
+	approval := "prompt:approve:" + ids[0]
+	p, err := h.registry.Get(ids[0])
+	if err != nil || p == nil || p.Action != "tool:exec" || p.Resource != tool || p.TurnID != q.TurnID {
+		t.Fatalf("wrong policy prompt: %+v, %v", p, err)
+	}
+	tap(approval, 988)
+	tap(approval, 988)
+	if executed.Load() != 1 || len(provider.Calls()) != 3 {
+		t.Fatalf("tool executions %d, model calls %d", executed.Load(), len(provider.Calls()))
 	}
 }

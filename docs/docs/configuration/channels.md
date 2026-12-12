@@ -39,6 +39,8 @@ Checkpoints are limited to 512 KiB. The journal holds up to 1,024 records,
 including closed receipts kept to recognise retries. Opening the journal
 or saving a question prunes receipts 24 hours past the question deadline.
 
+Signal supports confirmations. It does not yet support clarification questions. Leave `allow_questions` off for Signal.
+
 ## Telegram
 
 ```toml
