@@ -1268,13 +1268,14 @@ try {
   await catalog.goto(origin + "/bots/new");
   await catalog.getByRole("heading", { name: "Hob catalog", exact: true }).waitFor();
   const cards = catalog.locator(".hb-catalog-card");
-  assert.equal(await cards.count(), 5);
+  assert.equal(await cards.count(), 6);
   for (const [name, description, tools] of [
     ["Researcher", "Finds reliable sources and brings you clear answers.", ["Search the web", "Read a web page", "Check the time"]],
     ["Daily Brief", "Summarises what needs your attention and suggests a next step.", ["Check your Inbox", "Check the time"]],
     ["Report Writer", "Turns your notes into a clear report with practical next steps.", ["Read a file", "Send to your Inbox"]],
     ["Watchkeeper", "Watches a source and flags changes that matter to you.", ["Read a web page", "Set up a watch", "Check the time"]],
-    ["Code Reviewer", "Checks pull requests for bugs, security risks and missing tests.", ["List GitHub repositories", "List pull requests", "Read a pull request", "Read pull request changes", "Read a GitHub file"]],
+    ["Code Reviewer", "Checks pull requests for bugs, security risks and missing tests.", ["List GitHub repositories", "List pull requests", "Read a pull request", "Read pull request changes", "Read a GitHub file", "Read check runs", "Read commit status", "Read pull request commits", "Read pull request reviews", "Read pull request comments", "Compare GitHub refs", "Comment on GitHub", "Review on GitHub"]],
+    ["Code Engineer", "Prepares bounded file changes on its own branch and opens a pull request.", ["List GitHub repositories", "List pull requests", "Read a pull request", "Read pull request changes", "Read a GitHub file", "Read check runs", "Read commit status", "Read pull request commits", "Read pull request reviews", "Read pull request comments", "Compare GitHub refs", "Create a GitHub branch", "Commit GitHub changes", "Open a pull request"]],
   ]) {
     const card = cards.filter({ has: catalog.getByRole("heading", { name, exact: true }) });
     assert.equal(await card.locator(":scope > p").textContent(), description);
