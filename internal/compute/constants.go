@@ -8,8 +8,9 @@ const (
 )
 
 const (
-	flaggedWorkReason    = "delegated work matched promptguard; writes and execution require per-call approval"
-	exposedActionsReason = "this turn read untrusted content"
-	turnExposureAction   = "tool:exposed_turn"
-	turnExposureReason   = "this turn holds private data and read untrusted content"
+	githubApprovalPreviewBytes = 4096
+	flaggedWorkReason          = "delegated work matched promptguard; writes and execution require per-call approval"
+	exposedActionsReason       = "this turn read untrusted content"
+	turnExposureAction         = "tool:exposed_turn"
+	turnExposureReason         = "this turn holds private data and read untrusted content"
 )

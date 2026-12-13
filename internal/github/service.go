@@ -1,4 +1,5 @@
 // Package github reads GitHub App repositories using each user's own credentials.
+// It also provides bounded writes through the same user connection.
 package github
 
 import (
@@ -21,6 +22,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/oauth"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/config"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // Credentials stores and issues each user's GitHub connection credentials.
@@ -45,9 +47,13 @@ type Config struct {
 	APIBaseURL   string
 	Client       *http.Client
 	Credentials  Credentials
+	Audit        func(context.Context, types.AuditEntry) error
+	// RepositoryAccess may narrow the node scope with caller policy, never widen it.
+	RepositoryAccess func(context.Context, string) error
 }
 
 // Service manages GitHub connections and read-only API access.
+// Explicit write methods require a reconnected credential and audit callback.
 type Service struct {
 	cfg        Config
 	client     *http.Client
@@ -88,10 +94,11 @@ type ConnectInfo struct {
 
 // Status describes the user's GitHub connection.
 type Status struct {
-	Flow      FlowState `json:"flow,omitempty"`
-	Connected bool      `json:"connected"`
-	Pending   bool      `json:"pending"`
-	Login     string    `json:"login,omitempty"`
+	Flow        FlowState `json:"flow,omitempty"`
+	Connected   bool      `json:"connected"`
+	WriteAccess bool      `json:"write_access,omitempty"`
+	Pending     bool      `json:"pending"`
+	Login       string    `json:"login,omitempty"`
 }
 
 // New creates a GitHub connector.
@@ -287,7 +294,7 @@ func (s *Service) complete(ctx context.Context, key string, f *pendingFlow, tok 
 	if _, err := s.readJSON(ctx, "/user", tok.AccessToken, &who); err != nil || !validSegment(who.Login) {
 		return "GitHub account could not be verified. Use /github connect to try again.", FlowFailed
 	}
-	data, _ := json.Marshal(Status{Connected: true, Login: who.Login})
+	data, _ := json.Marshal(Status{Connected: true, Login: who.Login, WriteAccess: true})
 	unlock := s.lockOwner(key)
 	defer unlock()
 	s.mu.Lock()

@@ -243,7 +243,7 @@ func (e *Executor) Invoke(ctx context.Context, req InvokeRequest) (result *Invok
 	if err := e.PolicyAllow(ctx, req.Claims, "tool:exec", tool.Name); err != nil {
 		return nil, err
 	}
-	if err := e.confirmTurnExposure(ctx, tool); err != nil {
+	if err := e.confirmInvocationExposure(ctx, req.Claims, tool, req.Params); err != nil {
 		return nil, err
 	}
 	// A sensitive-but-not-secret path escalates a policy allow to a

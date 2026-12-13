@@ -524,7 +524,8 @@ func normaliseChannelType(s string) string {
 // seedEffect is a builtin's default by risk tier.
 func seedEffect(td *types.ToolDef) string {
 	// Shell approval modes classify each command; a tool-level gate would prompt twice.
-	if td.RiskTier == types.RiskIrreversible && td.Name != "shell_command" {
+	// GitHub builtin writes likewise have a repository/action gate; names on other paths do not borrow it.
+	if td.RiskTier == types.RiskIrreversible && td.Name != "shell_command" && !(compute.GitHubWriteTool(td.Name) && td.Path == compute.BuiltinScheme+td.Name) {
 		return "require_confirmation"
 	}
 	return "allow"

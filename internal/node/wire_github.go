@@ -33,14 +33,21 @@ func (n *Node) wireGitHub(b *tools.Builtins) error {
 		}
 	}
 	svc, err := github.New(github.Config{
-		MaxDiffBytes: c.MaxDiffBytes,
-		ClientID:     c.ClientID,
-		ClientSecret: secret,
-		APIBaseURL:   c.APIBaseURL,
-		Include:      c.Include,
-		Exclude:      c.Exclude,
-		Client:       egress.For(github.EgressRole).HTTPClient(),
-		Credentials:  n.credentialSvc.ForConnector("github"),
+		MaxDiffBytes:     c.MaxDiffBytes,
+		ClientID:         c.ClientID,
+		ClientSecret:     secret,
+		APIBaseURL:       c.APIBaseURL,
+		Include:          c.Include,
+		Exclude:          c.Exclude,
+		Client:           egress.For(github.EgressRole).HTTPClient(),
+		Credentials:      n.credentialSvc.ForConnector("github"),
+		RepositoryAccess: n.githubRepositoryAccess,
+		Audit: func(ctx context.Context, entry types.AuditEntry) error {
+			if n.auditLog == nil || len(n.auditLog.Sinks()) == 0 {
+				return errors.New("github: audit unavailable")
+			}
+			return n.auditLog.Append(ctx, entry)
+		},
 	})
 	if err != nil {
 		return err
@@ -134,4 +141,29 @@ func (n *Node) githubAccount() gateway.GitHubAccount {
 			return nil, console.ErrInvalid
 		}
 	}
+}
+
+// githubRepositoryAccess applies per-bot repository rules; without one, node scope applies.
+func (n *Node) githubRepositoryAccess(ctx context.Context, repository string) error {
+	id, ok := turn.IdentityFrom(ctx)
+	if !ok || id.Principal == "" || n.policyEngine == nil {
+		return console.ErrForbidden
+	}
+	claims := id.Claims()
+	callers := []*types.Claims{claims}
+	if id.Principal.IsBot() && claims.UserID != id.Principal.String() {
+		botClaims := *claims
+		botClaims.UserID = id.Principal.String()
+		callers = append(callers, &botClaims)
+	}
+	for _, caller := range callers {
+		decision, err := n.policyEngine.Evaluate(ctx, caller, "github:repository", repository)
+		if err != nil {
+			return errors.New("github: repository policy unavailable")
+		}
+		if decision.RuleID != "" && decision.Effect != types.EffectAllow {
+			return github.ErrRepositoryExcluded
+		}
+	}
+	return nil
 }

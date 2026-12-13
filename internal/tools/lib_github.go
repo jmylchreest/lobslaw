@@ -15,7 +15,10 @@ import (
 )
 
 // GitHubOperations provides read-only GitHub tool operations.
+// Reviewer evidence and write operations extend that shared user connection.
 type GitHubOperations interface {
+	GitHubReviewerReads
+	GitHubWrites
 	// Repos lists accessible repositories.
 	Repos(context.Context) (github.Repositories, error)
 	// PullRequests lists pull requests by state.
@@ -29,6 +32,7 @@ type GitHubOperations interface {
 }
 
 // GitHubToolDefs returns the read-only GitHub tool definitions.
+// It also includes irreversible write tools, gated separately by the executor.
 func GitHubToolDefs() []*types.ToolDef {
 	defs := []*types.ToolDef{}
 	for _, spec := range []struct {
@@ -40,6 +44,12 @@ func GitHubToolDefs() []*types.ToolDef {
 		{"github_pull_request", fmt.Sprintf("Read pull request metadata and up to %d changed files. truncated=true means more files exist.", github.MaxChangedFiles), []string{"owner", "repo", "number"}, []string{"owner", "repo", "number"}},
 		{"github_pull_request_diff", fmt.Sprintf("Read a unified pull request diff, optionally for one file using path. Defaults to a %d byte cap (operator configurable) with an explicit truncation marker.", github.MaxDiffBytes), []string{"owner", "repo", "number", "path"}, []string{"owner", "repo", "number"}},
 		{"github_file", fmt.Sprintf("Read one regular text file at an optional ref. Files over %d bytes are refused.", github.MaxFileBytes), []string{"owner", "repo", "path", "ref"}, []string{"owner", "repo", "path"}},
+		{"github_check_runs", fmt.Sprintf("Read up to %d check runs for ref; truncated means incomplete.", github.MaxReviewItems), []string{"owner", "repo", "ref"}, []string{"owner", "repo", "ref"}},
+		{"github_combined_status", fmt.Sprintf("Read combined status and up to %d commit statuses for ref.", github.MaxReviewItems), []string{"owner", "repo", "ref"}, []string{"owner", "repo", "ref"}},
+		{"github_pull_request_commits", fmt.Sprintf("Read up to %d commits on a pull request.", github.MaxReviewItems), []string{"owner", "repo", "number"}, []string{"owner", "repo", "number"}},
+		{"github_pull_request_reviews", fmt.Sprintf("Read up to %d reviews on a pull request.", github.MaxReviewItems), []string{"owner", "repo", "number"}, []string{"owner", "repo", "number"}},
+		{"github_pull_request_comments", fmt.Sprintf("Read up to %d discussion comments and %d inline comments on a pull request.", github.MaxReviewItems, github.MaxReviewItems), []string{"owner", "repo", "number"}, []string{"owner", "repo", "number"}},
+		{"github_compare", fmt.Sprintf("Compare base and head refs, with up to %d commits and %d changed files; no patches.", github.MaxReviewItems, github.MaxChangedFiles), []string{"owner", "repo", "base", "head"}, []string{"owner", "repo", "base", "head"}},
 	} {
 		properties := map[string]any{}
 		for _, key := range spec.keys {
@@ -66,7 +76,7 @@ func GitHubToolDefs() []*types.ToolDef {
 			},
 		})
 	}
-	return defs
+	return append(defs, githubWriteDefs()...)
 }
 
 // RegisterGitHubBuiltins registers the GitHub tool handlers.
@@ -109,6 +119,8 @@ func githubHandler(s GitHubOperations, def *types.ToolDef) compute.BuiltinFunc {
 			}
 		case "github_file":
 			value, err = s.File(ctx, args["owner"], args["repo"], args["path"], args["ref"])
+		default:
+			value, err = githubAction(ctx, s, def.Name, args)
 		}
 		if err != nil {
 			return nil, 1, err

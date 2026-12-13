@@ -136,3 +136,18 @@ func TestScheduledSeedConfirmationReturnsError(t *testing.T) {
 		})
 	}
 }
+
+func TestGitHubWriteSeedDefersOnlyBuiltinApproval(t *testing.T) {
+	for _, name := range []string{"github_comment", "github_review", "github_merge"} {
+		t.Run(name, func(t *testing.T) {
+			def := &types.ToolDef{Name: name, Path: compute.BuiltinScheme + name, RiskTier: types.RiskIrreversible}
+			if got := seedEffect(def); got != "allow" {
+				t.Fatalf("builtin seed %s", got)
+			}
+			def.Path = "/operator/external"
+			if got := seedEffect(def); got != "require_confirmation" {
+				t.Fatalf("external borrowed builtin gate: %s", got)
+			}
+		})
+	}
+}

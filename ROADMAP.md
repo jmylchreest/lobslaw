@@ -5856,3 +5856,42 @@ honest first version ships it available and rarely used rather than encouraged.
 - [ ] A scheduler-origin turn is not offered the tool at all.
 - [ ] An unanswered question times out into a resumed turn that states its assumption.
 - [ ] In a shared chat, only a principal who could resolve a confirmation can answer a question.
+
+
+## GitHub connector write actions — #643 (partial)
+
+PR 1 implements owner/Hob tools on the existing user connection. Repository
+scope still intersects the connected login's ownership, node include/exclude and
+GitHub's permissions. Named Reviewer and Maintainer sets use bot tool allowlists;
+optional `github:repository` policy narrows individual bots without new config.
+
+- [x] Bounded check runs, combined status, PR commits, reviews, discussion and
+  inline comments, and ref comparison; untrusted tool results.
+  `github.TestReviewerReads`, `github.TestPullRequestComments`,
+  `tools.TestGitHubBuiltinsWrapEveryResult`.
+- [x] Comments and reviews pause for approval after a PR read, then post through
+  the owner's connection with caller and resulting ID in the audit.
+  `node.TestHobGitHubCommentRequiresApprovalAndAudits`.
+- [x] An unattended write requires an exact bot/repository/action allow;
+  broader rules and previous once approvals do not waive a new write.
+  `compute.TestGitHubWriteApproval`,
+  `node.TestHobGitHubExactGrantAfterUntrustedRead`.
+- [x] Role tools are filtered before advertisement and dispatch; repository
+  exclusions refuse reads and writes before GitHub is called.
+  `node.TestHobGitHubRefusesOutOfRoleAndRepository`,
+  `compute.TestGitHubRolesFilterTools`.
+- [x] Squash only, with a recorded decision and expected head checked both
+  locally and atomically by GitHub. `github.TestStaleHeadNeverMerges`,
+  `github.TestMergeHeadChangeAtDispatch`.
+- [x] Legacy connections retain reads and require reconnection for writes;
+  separate users select separate connections; permission and audit failures
+  fail safely. `github.TestLegacyConnectionAndWriteScope`,
+  `github.TestReviewUsesEachUsersConnection`, `github.TestWriteErrorsAndAuditFailure`.
+- [ ] Engineer branch/commit/PR flow (PR 2).
+- [ ] Service identities and direct REST writes (PR 3, depends on #642).
+- [ ] App-bot identity; awaits maintainer decision on sealed app private keys.
+
+Tests above use fake GitHub endpoints; live installation permission upgrades and
+GitHub's refusal of self-approval have not been exercised against a real account.
+See [developer details](docs/dev/GITHUB.md) and the
+[user guide](docs/user/features/github.md).

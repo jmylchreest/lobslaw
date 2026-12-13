@@ -1,6 +1,6 @@
 # GitHub
 
-The opt-in read-only connector uses a GitHub App's device flow and expiring
+The opt-in connector uses a GitHub App's device flow and expiring
 user-to-server tokens. See the [setup guide](../user/features/github.md) and
 `oauth-via-gateway-channels` in the shared AIDE decisions for the existing
 channel-based device-flow convention. GitHub documents the
@@ -18,7 +18,7 @@ user boundary. Neither is stored here.
 human principal. The existing encrypted bucket and Raft refresh claim protocol
 handle persistence and rotation. The subject is a hash of that principal so two
 users connecting the same GitHub login have independent records. Connector data
-stores only the login and connection flag. No protobuf, Raft entry or data-contract
+stores the login, connection flag and a write-access marker. No protobuf, Raft entry or data-contract
 change is needed.
 
 GitHub Apps do not request OAuth scopes. The stored `github:read` scope is an
@@ -55,6 +55,15 @@ sequenceDiagram
     end
     Agent->>GitHub: Read allowed repository
     GitHub-->>Agent: Bounded untrusted content
+    Agent->>Agent: Check tool allowlist, repository policy and write policy
+    alt No exact bot/repository/action allow
+        Agent-->>Human: Pause prepared call for once approval
+        Human->>Agent: Approve exact prepared call
+    end
+    Agent->>Vault: Record caller, action, repository, number and merge decision in audit
+    Agent->>GitHub: Comment / review / squash merge with expected SHA
+    GitHub-->>Agent: Resulting ID or merged SHA
+    Agent->>Vault: Audit outcome and resulting ID
 ```
 
 ## Boundaries
@@ -142,15 +151,15 @@ for these endpoints. Hearth already requires a local authenticated console.
 
 `Status.flow` reports pending, connected, denied, expired or failed from the
 in-memory flow entry. It is absent when there is no recent flow. Credential data
-still contains only the login and connection flag. Disconnect clears the entry
+still contains the login, connection flag and write-access marker. Disconnect clears the entry
 and fences local pending persistence. The browser polls while pending, clears the code
 when the flow ends, offers status retry on read failures, and aborts requests on
 unmount. A 404 hides the panel; sample mode renders a static disabled panel and
 makes no connector calls.
 
-`wireGitHub` registers the five builtins and their tool definitions in the same
+`wireGitHub` registers the GitHub builtins and their tool definitions in the same
 registry exposed by `/v1/tools` and `api.tools()`. The Code Reviewer starter
-selects those available tools and leaves its PR-link task as an unsent draft.
+selects the Reviewer role tools and leaves its PR-link task as an unsent draft.
 Normal Hob turn identity supplies the bot record's trusted `BotOwner`;
 `credentialContext` substitutes that principal only for credential issuance,
 leaving the executor's bot policy identity intact. The integration test runs a
@@ -191,7 +200,9 @@ or ingested. Calendar shares both gaps. They are tracked in #533.
 
 ## Deferred
 
-- Writing comments or reviews.
+- Engineer branch, commit and PR actions (PR 2 of #643).
+- Service-identity REST actions (PR 3, blocked on #642).
+- App-bot identity: pending maintainer decision; no app private key or installation token.
 - Webhooks.
 - A built-in poller that compares head SHAs without a model turn and wakes the
   Hob only on change.
@@ -200,3 +211,68 @@ or ingested. Calendar shares both gaps. They are tracked in #533.
   `github.com` today, even with a different `api_base_url`.
 
 Changing the API base does not change the public GitHub device-flow endpoints.
+
+## Reviewer reads and irreversible writes (#643, PR 1)
+
+New reads are `github_check_runs`, `github_combined_status`,
+`github_pull_request_commits`, `github_pull_request_reviews`,
+`github_pull_request_comments` (discussion and inline comments) and `github_compare`.
+Lists take one locally constructed page of at most `MaxReviewItems` (100), with
+explicit truncation from Link headers and provider totals. Comments have a separate
+bound per list. Compare returns commit metadata and changed files, without patches;
+files are capped at `MaxChangedFiles`. All bodies are bounded by `responseLimit`
+before decoding. References are escaped as path segments. Every result uses the
+existing untrusted wrapper and exposure tracking.
+
+`github_comment`, `github_review` and `github_merge` declare write/network effects
+and irreversible risk. The executor recognises only these builtin dispatch paths
+and reuses #559's prepared-call continuation and one-shot approval. Approval runs
+after hooks and ordinary tool policy; a hard denial always wins. Every call asks,
+even with `exposed_actions=off` or a conversation grant. An unattended exception
+requires a winning policy allow with the exact subject `user:bot:<id>`, action
+`github:comment`, `github:review` or `github:merge`, and lowercase repository
+`owner/name`. Wildcard, role and human grants do not qualify. Exposure mode `deny`
+and flagged delegated work remain stricter. Prepared approvals cover one invocation,
+including its effective arguments; they do not approve another write in the turn.
+The seed is tool-level allow because this separate gate always asks; seeding a
+tool-level confirmation would ask twice and prevent the narrow policy exception.
+
+Roles are named tool sets (`tools.GitHubRoleTools`), applied using the existing
+bot tools allowlist. Reviewer has all reads, comment and review. Maintainer has
+all reads and merge. Engineer currently has reads only; its branch restrictions
+and write tools belong to PR 2. GitHub writes are withheld at advertisement and
+dispatch when a bot's tools list is empty: an implicit node default is no grant.
+The Code Reviewer starter selects the Reviewer set; existing Hobs keep their lists.
+
+Node ownership/include/exclude scope is unchanged and also gates writes.
+Optional `github:repository` policy rules further narrow any caller's scope; use
+higher-priority includes above a lower-priority deny-all, with exclusions above
+both. No matching rule preserves node scope. A denied repository is omitted from
+inventory and refused by direct reads and writes before token issuance. This uses
+ordinary policy records, without another role registry or configuration section.
+
+Reviews submit COMMENT, APPROVE or REQUEST_CHANGES directly (never a pending draft).
+Inline comments require the full reviewed `commit_id`, relative path, positive
+line, LEFT/RIGHT side and body. GitHub validates membership in that commit's diff.
+Writes are bounded to `MaxWriteBytes` (64 KiB encoded request); inline comments are
+also capped at `MaxInlineComments` (50). Merge requires a full expected head SHA and
+a nonempty bounded `decision`. It checks the current head first and sends the same
+SHA in the squash merge request, so GitHub atomically refuses a concurrent push.
+
+Successful new device connections set `write_access` in encrypted ConnectorData.
+Absent markers on existing connections keep reads working and refuse writes with
+reconnection guidance. This marker records reconnection with this connector
+version, not a claim about GitHub permission grants: GitHub still enforces app and
+installation permissions, and write 401/403 responses explain permissions and
+reconnection. Refresh retains ConnectorData and the internal `github:read`
+credential-issuance marker; it cannot upgrade an old connection to write access.
+
+The service requires an audit callback before dispatch. The node supplies the
+existing audit log; at least one configured sink is required. A pre-dispatch entry records canonical caller, action and
+`owner/repo#number`; merge also records its expected SHA and decision. A successful
+outcome entry stores the provider ID (or merge SHA) in `ResultHash`. Comment/review
+bodies and tokens are absent from audit. Failed or ambiguous requests are never
+automatically retried. Completion audit uses a bounded context independent of
+request cancellation; audit failures after dispatch explicitly report uncertainty.
+Both writes and reads use only the caller/owner's sealed connection. There is no
+direct service REST endpoint in this PR.

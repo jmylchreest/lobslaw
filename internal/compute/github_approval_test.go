@@ -1,0 +1,116 @@
+package compute
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/jmylchreest/lobslaw/internal/identity"
+	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
+)
+
+func TestGitHubWriteApproval(t *testing.T) {
+	for _, tc := range []struct {
+		name, subject, action, repo, effect string
+		mode                                types.ExposedActions
+		flagged                             bool
+		exposed, allow, deny                bool
+	}{
+		{name: "clean asks"},
+		{name: "exposed asks", exposed: true},
+		{name: "broad rule asks", subject: "*", action: "github:*", repo: "*", effect: "allow", exposed: true},
+		{name: "wrong repository asks", subject: "user:bot:reviewer", action: "github:comment", repo: "alice/other", effect: "allow", exposed: true},
+		{name: "wrong action asks", subject: "user:bot:reviewer", action: "github:merge", repo: "alice/repo", effect: "allow", exposed: true},
+		{name: "off still asks", mode: types.ExposedActionsOff, exposed: true},
+		{name: "deny exposure overrides exact grant", mode: types.ExposedActionsDeny, subject: "user:bot:reviewer", action: "github:comment", repo: "alice/repo", effect: "allow", exposed: true, deny: true},
+		{name: "flagged work still asks", flagged: true, subject: "user:bot:reviewer", action: "github:comment", repo: "alice/repo", effect: "allow", exposed: true},
+		{name: "wrong bot asks", subject: "user:bot:other", action: "github:comment", repo: "alice/repo", effect: "allow", exposed: true},
+		{name: "exact bot grant", subject: "user:bot:reviewer", action: "github:comment", repo: "alice/repo", effect: "allow", exposed: true, allow: true},
+		{name: "deny beats approval", subject: "user:bot:reviewer", action: "github:comment", repo: "alice/repo", effect: "deny", exposed: true, deny: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rules := []*pb.PolicyRule{}
+			if tc.effect != "" {
+				rules = append(rules, &pb.PolicyRule{Id: "rule", Subject: tc.subject, Action: tc.action, Resource: tc.repo, Effect: tc.effect})
+			}
+			e, _ := gatedExecutor(t, rules...)
+			ctx := turn.WithIdentity(turn.WithProvenance(t.Context(), turn.ProvenanceDerived), turn.Identity{Principal: identity.Bot("reviewer"), BotID: "reviewer", BotOwner: identity.User("alice"), UserID: "bot:reviewer"})
+			turn.IncludeExposure(ctx, tc.exposed)
+			ctx = context.WithValue(ctx, exposedActionsKey{}, tc.mode)
+			if tc.flagged {
+				ctx = turn.WithRestrictions(ctx, &pb.WorkRestrictions{Flagged: true})
+			}
+			args := map[string]string{"owner": "Alice", "repo": "Repo", "number": "7", "body": "hello"}
+			claims := &types.Claims{UserID: "bot:reviewer"}
+			if tc.deny {
+				approval, err := githubApprovalResource("github_comment", "alice/repo", args)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ctx = WithTurnApproval(ctx, "github:comment", approval)
+			}
+			err := e.checkGitHubWrite(ctx, claims, "github_comment", args)
+			if tc.allow {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if tc.deny {
+				if !errors.Is(err, ErrPolicyDenied) {
+					t.Fatalf("deny %v", err)
+				}
+				return
+			}
+			var req *ConfirmationRequest
+			if !errors.As(err, &req) || req.Action != "github:comment" || !strings.HasPrefix(req.Resource, "alice/repo#7 sha256:") || req.Grantable || !strings.Contains(req.Summary, "hello") {
+				t.Fatalf("confirmation %v", err)
+			}
+			for _, changed := range []map[string]string{
+				{"owner": "Alice", "repo": "Repo", "number": "8", "body": "hello"},
+				{"owner": "Alice", "repo": "Repo", "number": "7", "body": "changed"},
+			} {
+				if err := e.checkGitHubWrite(WithTurnApproval(ctx, req.Action, req.Resource), claims, "github_comment", changed); !errors.Is(err, ErrRequireConfirm) {
+					t.Fatalf("approval spent on a different write %v: %v", changed, err)
+				}
+			}
+			approved := WithTurnApproval(ctx, req.Action, req.Resource)
+			if err := e.checkGitHubWrite(approved, claims, "github_comment", args); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.checkGitHubWrite(approved, claims, "github_comment", args); !errors.Is(err, ErrRequireConfirm) {
+				t.Fatalf("approval reused: %v", err)
+			}
+			long := map[string]string{"owner": "Alice", "repo": "Repo", "number": "7", "body": strings.Repeat("x", githubApprovalPreviewBytes+1)}
+			if err := e.checkGitHubWrite(ctx, claims, "github_comment", long); err == nil || errors.As(err, &req) {
+				t.Fatalf("oversized body not refused: %v", err)
+			}
+		})
+	}
+}
+
+func TestGitHubRolesFilterTools(t *testing.T) {
+	all := []Tool{{Name: "github_file"}, {Name: "github_comment"}, {Name: "github_review"}, {Name: "github_merge"}}
+	for _, tc := range []struct {
+		name  string
+		tools []string
+		want  int
+	}{
+		{"ungranted", nil, 1}, {"reviewer", []string{"github_file", "github_comment", "github_review"}, 3}, {"maintainer", []string{"github_file", "github_merge"}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := (&BotProfile{Tools: tc.tools}).FilterTools(all)
+			if len(got) != tc.want {
+				t.Fatalf("offered %+v", got)
+			}
+			for _, tool := range got {
+				if tc.name == "reviewer" && tool.Name == "github_merge" {
+					t.Fatal("reviewer offered merge")
+				}
+			}
+		})
+	}
+}
