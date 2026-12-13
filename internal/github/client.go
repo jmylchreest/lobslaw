@@ -157,6 +157,14 @@ func (s *Service) repos(ctx context.Context, token, login string) (Repositories,
 					continue
 				}
 				key := strings.ToLower(repo.FullName)
+				if s.cfg.RepositoryAccess != nil {
+					if err := s.cfg.RepositoryAccess(ctx, key); err != nil {
+						if errors.Is(err, ErrRepositoryExcluded) {
+							continue
+						}
+						return out, err
+					}
+				}
 				if seen[key] {
 					continue
 				}
@@ -201,6 +209,11 @@ func (s *Service) repository(ctx context.Context, owner, repo string) (string, s
 	}
 	if !s.inScope(login, owner, repo) {
 		return "", "", errors.New("github: repository is outside this node's GitHub scope")
+	}
+	if s.cfg.RepositoryAccess != nil {
+		if err := s.cfg.RepositoryAccess(ctx, strings.ToLower(owner+"/"+repo)); err != nil {
+			return "", "", err
+		}
 	}
 	token, err := s.token(ctx)
 	if err != nil {

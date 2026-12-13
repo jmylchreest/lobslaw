@@ -25,6 +25,7 @@ type BotProfile struct {
 	Owner         string
 	IsCoordinator bool
 	// Tools is the registry filter. Empty means the node's full set.
+	// GitHub writes additionally require an explicitly named tool.
 	Tools []string
 	// Denied is subtracted after Tools, whatever Tools says.
 	// Empty allowlist means everything; Denied still removes ask_bot
@@ -63,6 +64,7 @@ func (p *BotProfile) MayMessageBot(target string) bool {
 // FilterTools narrows a tool list to what this bot may be shown.
 //
 // An empty allowlist means the node's full set, NOT the empty set.
+// GitHub writes are withheld until explicitly included in the allowlist.
 // Denied is subtracted last and unconditionally.
 func (p *BotProfile) FilterTools(all []Tool) []Tool {
 	if p == nil {
@@ -82,11 +84,15 @@ func (p *BotProfile) FilterTools(all []Tool) []Tool {
 		}
 		out = kept
 	}
-	if len(p.Denied) == 0 && !p.IsSpecialist() {
+	if len(p.Denied) == 0 && !p.IsSpecialist() && len(p.Tools) > 0 {
 		return out
 	}
 	kept := make([]Tool, 0, len(out))
 	for _, t := range out {
+		// Connector write roles must be explicitly granted, including for a coordinator.
+		if GitHubWriteTool(t.Name) && len(p.Tools) == 0 {
+			continue
+		}
 		if !slices.Contains(p.Denied, t.Name) && !(p.IsSpecialist() && specialistMemoryTool(t.Name)) {
 			kept = append(kept, t)
 		}

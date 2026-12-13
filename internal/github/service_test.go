@@ -168,7 +168,7 @@ func TestBegin(t *testing.T) {
 					t.Fatal("no authorisation result")
 				}
 				status, err := svc.Status(ctx)
-				if err != nil || status.Connected != tc.connected || status.Pending {
+				if err != nil || status.Connected != tc.connected || status.WriteAccess != tc.connected || status.Pending {
 					t.Fatalf("status: %+v %v", status, err)
 				}
 				wantFlow := map[string]FlowState{"success": FlowConnected, "denied": FlowDenied, "expired": FlowExpired, "unsafe-error": FlowFailed, "incomplete": FlowFailed}[tc.name]

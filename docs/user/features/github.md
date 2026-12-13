@@ -1,6 +1,7 @@
 # GitHub
 
-Read repositories, pull requests, diffs and text files through your own GitHub
+Read repositories, pull requests, diffs and text files, and approve comments,
+reviews and squash merges through your own GitHub
 account. Each user connects separately, including users whose agents run as Hob
 bots. No operator-wide repository token or app private key is stored.
 
@@ -11,7 +12,15 @@ Disable webhooks, enable **Device Flow**, and give it these repository permissio
 
 - Metadata: read-only.
 - Contents: read-only.
-- Pull requests: read-only.
+- Pull requests: read/write for comments and reviews (read-only for reads alone).
+- Issues: read/write for issue and PR discussion comments.
+- Checks and Commit statuses: read-only for the reviewer reads.
+
+Merge additionally needs Contents: read/write. A Reviewer-only deployment keeps
+Contents read-only. Accept the permission change on installations and reconnect
+users before writing. Existing connections continue to read; writes report that
+a reconnect is needed. A permission refusal from GitHub also prompts you to check
+app permissions and reconnect.
 
 Keep expiring user access tokens enabled. Choose where the app may be installed
 for your intended users. Copy the app's **Client ID**, rather than its App ID.
@@ -36,7 +45,7 @@ normally unnecessary. If configured, it uses the normal secret resolver and is
 sent only on refresh. Without a successful refresh, the user must connect again.
 Access tokens normally expire after about eight hours.
 
-Allow the command and read tools for the intended users or bots. For example:
+Allow the command and intended tools for the intended users or bots. For example:
 
 ```toml
 [[policy.rules]]
@@ -130,12 +139,13 @@ within this scope from the app's installation inventory.
 ## Review a pull request with a Hob
 
 Choose **Code Reviewer** from **Add agent** in the Hob catalog. When the connector
-is enabled, its five read tools are available in the tool picker. Connect your
+is enabled, its Reviewer tools are available in the tool picker. Connect your
 account, create the Hob and send its suggested first task with a PR link.
 
 The starter reads the repository's own rules before reviewing correctness,
 security, tests and docs. Findings cite a file and line and stay short. It cannot
-run the code or post comments or reviews to GitHub. An owner who has not connected
+run the code or merge. When you ask it to post a comment or review, it pauses for
+your approval before posting. An owner who has not connected
 gets a request to connect rather than access through another user's account.
 
 ## Keeping repository content private
@@ -163,4 +173,83 @@ tools are limited to `fetch_url`, `web_search` and `current_time` (with
 [scheduler boundaries](../../dev/SCHEDULER.md). Use a scheduled Hob task for
 repository checks.
 
-Comments, reviews and webhooks are not available.
+Webhooks are not available.
+
+## Reviewer evidence and write roles
+
+The additional reads are `github_check_runs` and `github_combined_status` (give
+`owner`, `repo`, `ref`), `github_pull_request_commits`,
+`github_pull_request_reviews` and `github_pull_request_comments` (give `owner`,
+`repo`, `number`), and `github_compare` (give `owner`, `repo`, `base`, `head`).
+They return at most 100 items per list with explicit truncation; PR comments
+include up to 100 discussion and 100 inline comments. Compare includes commit
+metadata and up to 100 changed filenames, without patches. These reads carry the
+same untrusted-content and repository-scope protections as PR text and diffs.
+
+Assign a named role by selecting its tools in the Hob's existing tools picker:
+
+| Role | Tools to select | Repository scope |
+|---|---|---|
+| Reviewer | All eleven GitHub reads, `github_comment`, `github_review` | Node ownership/include/exclude, optionally narrowed by caller policy |
+| Maintainer | All eleven GitHub reads, `github_merge` | The same scope, plus its merge policy |
+| Engineer | Reads only in this release | Branch, commit and PR tools follow in PR 2 |
+
+Tools outside the list are hidden and refused if called. An empty Hob tools list
+does not grant GitHub writes. Use explicit lists rather than `github_*` when
+defining role permissions, so future tools are not granted implicitly.
+
+To narrow one bot to one repository, add ordinary policy rules such as:
+
+```toml
+[[policy.rules]]
+id = "reviewer-repository"
+subject = "user:bot:reviewer"
+action = "github:repository"
+resource = "myorg/project"
+effect = "allow"
+priority = 20
+
+[[policy.rules]]
+id = "reviewer-other-repositories"
+subject = "user:bot:reviewer"
+action = "github:repository"
+resource = "*"
+effect = "deny"
+priority = 10
+```
+
+Higher-priority deny rules can exclude individual repositories. These rules also
+apply to reads and inventory. They never widen `security.github` scope or GitHub's
+authority. Without a matching repository rule, the existing node scope applies.
+
+`github_comment` takes a `body` and issue or PR `number`. `github_review` takes
+`event` (COMMENT, APPROVE or REQUEST_CHANGES), a body for COMMENT/REQUEST_CHANGES,
+and optional inline `comments`. Each inline comment has `path`, `line`, `side`
+(LEFT or RIGHT) and `body`; inline reviews also need the full reviewed `commit_id`.
+Requests are limited to 64 KiB, with at most 50 inline comments.
+
+`github_merge` takes `expected_head_sha` and a `decision` explaining why the PR
+should merge. The decision is recorded before dispatch. Only squash merges are
+supported; if the head changes, nothing merges and you must review the new head.
+
+Every write asks first, including after reading PR text and when a Hob has
+`exposed_actions=off`. Approve once for the exact prepared call. Ordinary tool
+policy, conversation grants and repository text cannot waive this approval.
+The prompt shows every field in full, so a write needing approval is refused if
+any field, such as the body or the inline comments, is over 4 KiB.
+An operator can permit unattended writes only with an exact bot, action and
+repository rule, for example `subject = "user:bot:reviewer"`,
+`action = "github:comment"`, `resource = "myorg/project"`, `effect = "allow"`.
+An exposed bot set to `deny` still refuses; flagged delegated work still asks.
+Keep the bot's tools and repository scope narrow when adding such a rule.
+
+Writes appear as the connected GitHub login, including writes from a Hob. GitHub
+refuses approving your own PR: to review as another account, another lobslaw user
+must connect that account and run their own Hob. Tokens stay sealed on the node
+and are never tool output. Write audit entries identify the user or bot,
+repository, issue/PR number, action and resulting ID. If an outcome is uncertain,
+inspect GitHub before retrying.
+
+Service identities and direct write REST calls are not included; they depend on
+#642. App-bot identity is awaiting a maintainer decision. No app private key is
+stored. Engineer branch, commit and PR tools follow in PR 2 of #643.

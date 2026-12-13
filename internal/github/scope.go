@@ -8,6 +8,9 @@ import (
 	"strings"
 )
 
+// ErrRepositoryExcluded lets bounded inventory omit repositories denied by caller policy.
+var ErrRepositoryExcluded = errors.New("github: repository is outside the caller’s GitHub scope")
+
 func (s *Service) scopeLogin(ctx context.Context) (string, error) {
 	ctx, key, err := credentialContext(ctx)
 	if err != nil {

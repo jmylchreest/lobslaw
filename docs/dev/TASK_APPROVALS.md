@@ -500,6 +500,12 @@ workspace writes remain reversible. Private-data exposure retains its stricter
 reason and rule, including retrieval. Neither always rules nor session grants
 satisfy an exposure confirmation: approval covers one invocation.
 
+GitHub writes use the same prepared-call and once-approval flow, with the
+repository and action in the question. Their only unattended exception is a
+winning allow that exactly names the trusted bot, lowercase repository and
+GitHub action; a broad rule cannot waive approval. `exposed_actions=deny` and
+flagged-work restrictions remain stricter. See [GitHub](GITHUB.md).
+
 The first exposing tool is runner-local, so persisted/resumed exposure uses a
 generic reason when that name is unavailable. Contract 9 adds only the bot
 setting, not another exposure field.

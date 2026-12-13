@@ -18,9 +18,13 @@ import (
 
 // Decision is the result of evaluating a request against the rules.
 type Decision struct {
-	Effect types.Effect // allow | deny | require_confirmation
-	RuleID string       // matched rule id; empty when default-deny
-	Reason string       // human-readable
+	// Matched selectors let sensitive connectors distinguish an exact grant from a wildcard.
+	Subject  string
+	Action   string
+	Resource string
+	Effect   types.Effect // allow | deny | require_confirmation
+	RuleID   string       // matched rule id; empty when default-deny
+	Reason   string       // human-readable
 }
 
 // ConditionEvaluator checks a typed Condition. Rule evaluation skips
@@ -147,7 +151,7 @@ func (e *Engine) Evaluate(ctx context.Context, claims *types.Claims, action, res
 			}
 			return Decision{
 				Effect: rule.Effect,
-				RuleID: rule.ID,
+				RuleID: rule.ID, Subject: rule.Subject, Action: rule.Action, Resource: rule.Resource,
 				Reason: fmt.Sprintf("rule %q applied without evaluating its conditions (%v)", rule.ID, err),
 			}, nil
 		} else if !ok {
@@ -156,7 +160,7 @@ func (e *Engine) Evaluate(ctx context.Context, claims *types.Claims, action, res
 
 		return Decision{
 			Effect: rule.Effect,
-			RuleID: rule.ID,
+			RuleID: rule.ID, Subject: rule.Subject, Action: rule.Action, Resource: rule.Resource,
 			Reason: fmt.Sprintf("rule %q matched (%s/%s)", rule.ID, rule.Action, rule.Resource),
 		}, nil
 	}

@@ -14,6 +14,10 @@ const (
 	MaxInstallations     = 20
 	MaxChangedFiles      = 100
 	MaxPullRequests      = 50
+	MaxReviewItems       = 100
+	MaxWriteBytes        = 64 << 10
+	MaxInlineComments    = 50
+	headSHABytes         = 40
 	responseLimit        = 1 << 20
 	requestTimeout       = 30 * time.Second
 	maxFlowLifetime      = 15 * time.Minute

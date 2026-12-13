@@ -13,6 +13,15 @@ const toolNames = new Map<string, string>([
   ["github_pull_request", "Read a pull request"],
   ["github_pull_request_diff", "Read pull request changes"],
   ["github_file", "Read a GitHub file"],
+  ["github_check_runs", "Read check runs"],
+  ["github_combined_status", "Read commit status"],
+  ["github_pull_request_commits", "Read pull request commits"],
+  ["github_pull_request_reviews", "Read pull request reviews"],
+  ["github_pull_request_comments", "Read pull request comments"],
+  ["github_compare", "Compare GitHub refs"],
+  ["github_comment", "Comment on GitHub"],
+  ["github_review", "Review on GitHub"],
+  ["github_merge", "Merge a pull request"],
 ]);
 
 export function toolDisplayName(id: string): string {
