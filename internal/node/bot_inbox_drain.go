@@ -174,7 +174,7 @@ func (n *Node) drainOneInboxItem(ctx context.Context, recipient string) error {
 		_, resolveErr := n.inboxSvc.Resolve(ctx, recipient, item.Id, memory.InboxOutcome{ClaimRevision: item.Revision, Claimer: item.ClaimedBy, Err: err})
 		return errors.Join(err, resolveErr)
 	}
-	if item.RequestedBy == "" || item.RequestedBy != profile.Owner {
+	if !turn.IsServiceInbox(item) && (item.RequestedBy == "" || item.RequestedBy != profile.Owner) {
 		_, err := n.inboxSvc.Resolve(ctx, recipient, item.Id, memory.InboxOutcome{ClaimRevision: item.Revision, Claimer: item.ClaimedBy, Err: errors.New("inbox owner does not match current bot owner")})
 		return err
 	}

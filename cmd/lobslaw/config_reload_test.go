@@ -116,3 +116,19 @@ func TestLoggingReloadUpdatesChildrenAndIsolatesOtherLoggers(t *testing.T) {
 		t.Fatalf("child retained removed filter: %s", output.String())
 	}
 }
+
+func TestServiceReloadDoesNotRequireRestart(t *testing.T) {
+	t.Parallel()
+	a, b := &config.Config{}, &config.Config{}
+	b.Gateway.Services = []config.GatewayServiceConfig{{Name: "ci", TokenRef: "env:CI_TOKEN", MayPost: []string{"worker"}, Kinds: []string{"fyi"}}}
+	if changed := restartRequiredSections(a, b); len(changed) != 0 {
+		t.Fatalf("service changes require restart: %v", changed)
+	}
+	b.Gateway.HTTPPort++
+	if changed := restartRequiredSections(a, b); len(changed) != 1 || changed[0] != "gateway" {
+		t.Fatalf("listener change lost: %v", changed)
+	}
+	if len(b.Gateway.Services) != 1 {
+		t.Fatal("comparison changed configuration")
+	}
+}

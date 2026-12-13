@@ -150,7 +150,7 @@ func inboxPushEvent(bot *pb.ConsoleBot, item *pb.ConsoleInboxItem, task *pb.Task
 	if name == "" {
 		name = bot.Id
 	}
-	e := push.Event{ID: fmt.Sprintf("%s:%s:%d", item.Id, item.Status, item.Revision), Title: name, URL: "/bots/" + url.PathEscape(bot.Id), Icon: "/__agent-icons/" + url.PathEscape(bot.Id), BotID: bot.Id, TaskID: item.TaskId, InboxID: item.Id}
+	e := push.Event{ID: fmt.Sprintf("%s:%s:%d", item.Id, item.Status, item.Revision), Title: name, URL: "/bots/" + url.PathEscape(bot.Id), Icon: "/__agent-icons/" + url.PathEscape(bot.Id), BotID: bot.Id, TaskID: item.TaskId, InboxID: item.Id, UntrustedExposure: item.UntrustedExposure}
 	e.At, _ = time.Parse(time.RFC3339Nano, item.CompletedAt)
 	if e.At.IsZero() {
 		e.At, _ = time.Parse(time.RFC3339Nano, item.CreatedAt)

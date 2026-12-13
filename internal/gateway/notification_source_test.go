@@ -41,6 +41,8 @@ func TestNotificationSourceFindsLateFailureLocallyAndThroughPeer(t *testing.T) {
 		put(&pb.BotInboxItem{Id: fmt.Sprintf("%026d", i), Recipient: "worker", RequestedBy: "user:alice", Sender: "bot:worker", Status: pb.InboxStatus_INBOX_STATUS_DONE, CreatedAt: timestamppb.Now()})
 	}
 	put(&pb.BotInboxItem{Id: fmt.Sprintf("%026d", 0), Recipient: "worker", RequestedBy: "user:alice", Status: pb.InboxStatus_INBOX_STATUS_FAILED, Error: "New failure on old work", CompletedAt: timestamppb.Now()})
+	put(&pb.BotInboxItem{Id: "service", Recipient: "worker", RequestedBy: "service:ci", Sender: "service:ci", UntrustedExposure: true, Status: pb.InboxStatus_INBOX_STATUS_FAILED, Error: "Service work failed", CompletedAt: timestamppb.Now()})
+	put(&pb.BotInboxItem{Id: "unverified-service", Recipient: "worker", RequestedBy: "service:ci", Sender: "bot:worker", Status: pb.InboxStatus_INBOX_STATUS_FAILED, Error: "Unverified service evidence", CompletedAt: timestamppb.Now()})
 	put(&pb.BotInboxItem{Id: "previous-owner", Recipient: "worker", RequestedBy: "user:bob", Status: pb.InboxStatus_INBOX_STATUS_FAILED, Error: "Private previous-owner evidence", CompletedAt: timestamppb.Now()})
 	backend := startWebREST(t, nil, func(c *RESTConfig) {
 		c.Bots = &memBots{recs: map[string]*pb.BotRecord{"worker": {Id: "worker", Owner: "user:alice", Enabled: true}}}
@@ -49,12 +51,16 @@ func TestNotificationSourceFindsLateFailureLocallyAndThroughPeer(t *testing.T) {
 	client := testConsoleClient(t, backend)
 	front := startWebREST(t, nil, func(c *RESTConfig) { c.RemoteConsole = client })
 	page, err := client.QueryConsole(t.Context(), &pb.QueryConsoleRequest{Identity: consoleTestIdentity(), Query: &pb.QueryConsoleRequest_NotificationCandidates{NotificationCandidates: &pb.ConsoleNotificationQuery{Bot: "worker", Limit: 20}}})
-	if err != nil || len(page.GetNotificationCandidates().GetItems()) != 1 {
+	if err != nil || len(page.GetNotificationCandidates().GetItems()) != 2 {
 		t.Fatalf("peer exposed another requester's evidence: %v %v", page, err)
 	}
 	for _, server := range []*Server{backend, front} {
 		events, err := server.notificationEvents(t.Context(), "user:alice")
-		if err != nil || len(events) != 1 || events[0].Body != "New failure on old work" {
+		bodies := map[string]bool{}
+		for _, event := range events {
+			bodies[event.Body] = true
+		}
+		if err != nil || len(events) != 2 || !bodies["New failure on old work"] || !bodies["Service work failed"] {
 			t.Fatalf("missed late failure: %+v %v", events, err)
 		}
 	}

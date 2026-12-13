@@ -41,3 +41,8 @@ const (
 	webhookMaxRequestBytes    int64 = 64 << 10
 	notifyResponseDrainBytes  int64 = 4 << 10
 )
+
+const (
+	servicePostLimit  = 60
+	servicePostWindow = time.Minute
+)

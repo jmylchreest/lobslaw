@@ -35,7 +35,7 @@ const DefaultInboxMaxPending = 200
 // provider call nothing else would report as the cause.
 const (
 	MaxInboxSubject = 200
-	MaxInboxBody    = 16 << 10
+	MaxInboxBody    = bots.MaxInboxBody
 	MaxInboxResult  = 16 << 10
 )
 
@@ -122,6 +122,15 @@ func (s *InboxService) post(ctx context.Context, item *lobslawv1.BotInboxItem, o
 		return nil, errors.New("inbox: raft not wired")
 	}
 	item = proto.Clone(item).(*lobslawv1.BotInboxItem)
+	if turn.IsServiceInbox(item) {
+		state, err := s.store.ContractState()
+		if err != nil {
+			return nil, err
+		}
+		if state.Active < contractUntrustedExposure {
+			return nil, fmt.Errorf("inbox: service posts require active data contract %d", contractUntrustedExposure)
+		}
+	}
 	if err := validateInboxItem(item); err != nil {
 		return nil, err
 	}

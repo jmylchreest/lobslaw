@@ -32,6 +32,7 @@ import (
 
 // RESTConfig tunes the REST channel.
 type RESTConfig struct {
+	Services []config.GatewayService
 	// UIWebEnabled records runtime intent even when this binary excludes web support.
 	UIWebEnabled  bool
 	RemoteConsole lobslawv1.ConsoleServiceClient
@@ -225,6 +226,9 @@ type Server struct {
 	// gate serialises turns per session. See turnqueue.go.
 	gate *TurnGate
 
+	servicesMu sync.RWMutex
+	services   []*serviceCredential
+
 	cfg       RESTConfig
 	runner    turn.Runner
 	log       *slog.Logger
@@ -269,7 +273,7 @@ func NewServer(cfg RESTConfig, runner turn.Runner) *Server {
 	}
 	chatTurns := newChatTurns()
 	chatTurns.log = cfg.Logger
-	return &Server{
+	s := &Server{
 		cfg:       cfg,
 		runner:    runner,
 		log:       cfg.Logger,
@@ -279,6 +283,8 @@ func NewServer(cfg RESTConfig, runner turn.Runner) *Server {
 		uploads:   newRESTUploads(cfg.IncomingDir),
 		chatTurns: chatTurns,
 	}
+	s.ReloadServices(cfg.Services)
+	return s
 }
 
 // registerRoutes wires HTTP adapters to their application services.
@@ -338,6 +344,12 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 
 }
 
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	s.registerRoutes(mux)
+	return s.withAccessLog(ui.WithSecurityHeaders(s.serviceBoundary(mux)))
+}
+
 // Start binds the listener and serves. Blocks until ctx is
 // cancelled or the HTTP server returns an error. A cancelled ctx
 // triggers a graceful shutdown with a bounded timeout.
@@ -355,8 +367,7 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.cfg.Telegram != nil && s.cfg.Telegram.NotificationsEnabled() {
 		s.cfg.Telegram.cfg.NotificationBotCheck = s.validateNotificationBot
 	}
-	mux := http.NewServeMux()
-	s.registerRoutes(mux)
+	handler := s.Handler()
 
 	if s.consoleEnabled() {
 		if err := checkConsoleBind(s.cfg.Addr, s.cfg.RequireAuth); err != nil {
@@ -371,7 +382,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.mu.Lock()
 	s.listener = ln
 	s.httpSrv = &http.Server{
-		Handler:      s.withAccessLog(ui.WithSecurityHeaders(mux)),
+		Handler:      handler,
 		ErrorLog:     logging.StandardLogger(s.log, slog.LevelError),
 		ReadTimeout:  s.cfg.ReadTimeout,
 		WriteTimeout: s.cfg.WriteTimeout,
@@ -742,6 +753,9 @@ func (s *Server) jsonErr(w http.ResponseWriter, status int, reason string) {
 func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, error) {
 	required = required || rejectsUnknownUsers(s.cfg.DefaultScope)
 	token := auth.ExtractBearer(r.Header.Get("Authorization"))
+	if s.serviceForToken(token) != nil {
+		return nil, errServiceCredential
+	}
 
 	if s.cfg.JWTValidator == nil {
 		if required {
@@ -756,7 +770,7 @@ func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, er
 		return anonClaims(s.cfg.DefaultScope), nil
 	}
 
-	claims, err := s.cfg.JWTValidator.Validate(token)
+	claims, err := s.validateUserToken(token)
 	if err != nil {
 		if required {
 			return nil, fmt.Errorf("token validation failed: %w", err)
@@ -764,6 +778,9 @@ func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, er
 		s.log.Warn("jwt validation failed; falling back to anon",
 			"err", err, "remote", r.RemoteAddr)
 		return anonClaims(s.cfg.DefaultScope), nil
+	}
+	if strings.HasPrefix(claims.UserID, "service:") {
+		return nil, errServiceCredential
 	}
 	if claims.UserID == types.AnonymousUserID {
 		if required {
