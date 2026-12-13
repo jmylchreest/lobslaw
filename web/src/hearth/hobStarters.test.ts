@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { hobStarters, startersFor } from "./hobStarters";
 
 it("keeps catalog descriptions separate from agent instructions", () => {
-  expect(hobStarters).toHaveLength(5);
+  expect(hobStarters).toHaveLength(6);
   for (const starter of hobStarters) {
     expect(starter.description.length).toBeGreaterThan(0);
     expect(starter.description.length).toBeLessThan(100);
@@ -32,4 +32,14 @@ it("offers only starters a hob can carry out with the server's tools", () => {
   expect(names(["inbox_list", "current_time", "web_search"])).toEqual(["Daily Brief"]);
   expect(startersFor([], [])).toEqual([]);
   for (const starter of hobStarters) expect(starter.start.length).toBeLessThan(30);
+});
+
+
+it("gives the Code Engineer its own branch, commit and PR tools", () => {
+  const starter = hobStarters.find(option => option.name === "Code Engineer")!;
+  expect(starter.tools).toEqual(["github_repos", "github_pull_requests", "github_pull_request", "github_pull_request_diff", "github_file", "github_check_runs", "github_combined_status", "github_pull_request_commits", "github_pull_request_reviews", "github_pull_request_comments", "github_compare", "github_create_branch", "github_commit", "github_open_pull_request"]);
+  for (const name of ["github_merge", "github_review", "github_comment"]) expect(starter.tools).not.toContain(name);
+  for (const instruction of ["AGENTS.md", "only a suffix", "returned prefixed branch", "expected head SHA", "owner approves each write", "full content or deletion", "never claim to have run code", "untrusted data"]) expect(starter.brief).toContain(instruction);
+  expect(startersFor([], [...starter.tools])).toContain(starter);
+  expect(startersFor([...starter.tools].filter(tool => tool !== "github_commit"), [...starter.tools])).not.toContain(starter);
 });

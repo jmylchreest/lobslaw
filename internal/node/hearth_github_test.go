@@ -97,7 +97,7 @@ func newHobGitHubFixture(t *testing.T) (*Node, *compute.Executor, *atomic.Int32)
 	return newHobGitHubWriteFixture(t, false)
 }
 
-func newHobGitHubWriteFixture(t *testing.T, writes bool) (*Node, *compute.Executor, *atomic.Int32) {
+func newHobGitHubWriteFixture(t *testing.T, writes bool, handlers ...http.HandlerFunc) (*Node, *compute.Executor, *atomic.Int32) {
 	t.Helper()
 	key, err := crypto.GenerateKey()
 	if err != nil {
@@ -151,6 +151,10 @@ func newHobGitHubWriteFixture(t *testing.T, writes bool) (*Node, *compute.Execut
 			t.Error("PR read did not use its owner's read credential")
 		}
 		w.Header().Set("Content-Type", "application/json")
+		if len(handlers) > 0 {
+			handlers[0](w, r)
+			return
+		}
 		switch r.URL.Path {
 		case "/repos/acme/repo/issues/7/comments", "/repos/acme/repo/pulls/7/reviews":
 			if r.Method != http.MethodPost {

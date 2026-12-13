@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,7 +17,12 @@ import (
 
 // GitHubWriteTool is the closed set of connector actions needing a repository decision.
 func GitHubWriteTool(name string) bool {
-	return name == "github_comment" || name == "github_review" || name == "github_merge"
+	switch name {
+	case "github_comment", "github_review", "github_merge", "github_create_branch", "github_commit", "github_open_pull_request":
+		return true
+	default:
+		return false
+	}
 }
 
 func (e *Executor) confirmInvocationExposure(ctx context.Context, claims *types.Claims, tool *types.ToolDef, params map[string]string) error {
@@ -106,11 +112,13 @@ func githubApprovalResource(name, resource string, params map[string]string) (st
 func githubApprovalSummary(reason, name, resource string, params map[string]string) (string, error) {
 	var summary strings.Builder
 	summary.WriteString(reason + ": " + name + " " + resource + "#" + params["number"])
-	for _, key := range []string{"event", "body", "comments", "commit_id", "expected_head_sha", "decision"} {
+	keys := make([]string, 0, len(params))
+	for key := range params {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
 		value := params[key]
-		if value == "" {
-			continue
-		}
 		if len(value) > githubApprovalPreviewBytes {
 			return "", fmt.Errorf("github: %s is %d bytes, over the %d bytes an approval can show; split it into shorter writes", key, len(value), githubApprovalPreviewBytes)
 		}

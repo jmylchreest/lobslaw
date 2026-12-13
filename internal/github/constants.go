@@ -17,6 +17,14 @@ const (
 	MaxReviewItems       = 100
 	MaxWriteBytes        = 64 << 10
 	MaxInlineComments    = 50
+	MaxCommitFiles       = 50
+	MaxCommitBytes       = MaxWriteBytes
+	MaxCommitPathBytes   = maxPathBytes
+	MaxBranchBytes       = 255
+	BranchPrefixFormat   = "hob/%s/"
+	userBranchSpace      = "_user"
+	gitFileMode          = "100644"
+	repositoryRouteParts = 5
 	headSHABytes         = 40
 	responseLimit        = 1 << 20
 	requestTimeout       = 30 * time.Second

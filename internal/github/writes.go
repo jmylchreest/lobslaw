@@ -36,6 +36,11 @@ type WriteResult struct {
 	Merged bool   `json:"merged,omitempty"`
 	URL    string `json:"html_url,omitempty"`
 	User   Actor  `json:"user"`
+	Branch string `json:"branch,omitempty"`
+	Number int    `json:"number,omitempty"`
+	Object struct {
+		SHA string `json:"sha,omitempty"`
+	} `json:"object,omitzero"`
 }
 
 func validSHA(sha string) bool {
@@ -50,7 +55,14 @@ func validBody(body string) bool {
 }
 
 func (s *Service) writeRepository(ctx context.Context, owner, repo string, number int) (string, string, error) {
-	root, token, err := s.numberedRepository(ctx, owner, repo, number)
+	if number <= 0 {
+		return "", "", errors.New("github: positive issue or pull request number required")
+	}
+	return s.writeRepositoryRoot(ctx, owner, repo)
+}
+
+func (s *Service) writeRepositoryRoot(ctx context.Context, owner, repo string) (string, string, error) {
+	root, token, err := s.repository(ctx, owner, repo)
 	if err != nil {
 		return "", "", err
 	}
@@ -157,14 +169,23 @@ func (s *Service) write(ctx context.Context, method, path, token, action, owner,
 	req.Header.Set("Content-Type", "application/json")
 	id, _ := turn.IdentityFrom(ctx)
 	entry := types.AuditEntry{ActorScope: id.Principal.String(), Action: "github:" + action, Target: strings.ToLower(owner+"/"+repo) + "#" + strconv.Itoa(number), Effect: types.EffectRequireConfirmation, Argv: decision}
+	if number == 0 {
+		entry.Target = strings.ToLower(owner + "/" + repo)
+	}
 	if err := s.cfg.Audit(ctx, entry); err != nil {
 		return WriteResult{}, errors.New("github: could not record write decision; nothing sent")
 	}
-	out, writeErr := s.sendWrite(req)
+	out, writeErr := s.sendWrite(req, path)
 	entry.Effect = types.EffectDeny
 	if writeErr == nil {
 		entry.Effect = types.EffectAllow
 		entry.ResultHash = out.SHA
+		if out.Object.SHA != "" {
+			entry.ResultHash = out.Object.SHA
+		}
+		if out.Number > 0 {
+			entry.Target += "#" + strconv.Itoa(out.Number)
+		}
 		if out.ID > 0 {
 			entry.ResultHash = strconv.FormatInt(out.ID, 10)
 		}
@@ -178,7 +199,7 @@ func (s *Service) write(ctx context.Context, method, path, token, action, owner,
 	return out, writeErr
 }
 
-func (s *Service) sendWrite(req *http.Request) (WriteResult, error) {
+func (s *Service) sendWrite(req *http.Request, path string) (WriteResult, error) {
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return WriteResult{}, errors.New("github: write outcome unknown; inspect GitHub before retrying")
@@ -198,8 +219,25 @@ func (s *Service) sendWrite(req *http.Request) (WriteResult, error) {
 		return WriteResult{}, errors.New("github: write response unavailable; inspect GitHub before retrying")
 	}
 	var out WriteResult
-	if json.Unmarshal(data, &out) != nil || (out.ID <= 0 && (!out.Merged || out.SHA == "")) {
+	if json.Unmarshal(data, &out) != nil || !verifiedWriteResult(path, out) {
 		return WriteResult{}, errors.New("github: write result unverified; inspect GitHub before retrying")
 	}
 	return out, nil
+}
+
+func verifiedWriteResult(path string, out WriteResult) bool {
+	parts := strings.SplitN(path, "/", repositoryRouteParts)
+	if len(parts) != repositoryRouteParts {
+		return false
+	}
+	switch parts[4] {
+	case "git/blobs", "git/trees", "git/commits":
+		return validSHA(out.SHA)
+	case "pulls":
+		return out.ID > 0 && out.Number > 0 && out.URL != ""
+	}
+	if parts[4] == "git/refs" || strings.HasPrefix(parts[4], "git/refs/heads/") {
+		return validSHA(out.Object.SHA)
+	}
+	return out.ID > 0 || out.Merged && out.SHA != ""
 }

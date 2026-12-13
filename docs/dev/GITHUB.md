@@ -60,8 +60,8 @@ sequenceDiagram
         Agent-->>Human: Pause prepared call for once approval
         Human->>Agent: Approve exact prepared call
     end
-    Agent->>Vault: Record caller, action, repository, number and merge decision in audit
-    Agent->>GitHub: Comment / review / squash merge with expected SHA
+    Agent->>Vault: Record caller, action, repository, branch, SHAs, number and decision in audit
+    Agent->>GitHub: Comment / review / squash merge / create branch / commit / open PR
     GitHub-->>Agent: Resulting ID or merged SHA
     Agent->>Vault: Audit outcome and resulting ID
 ```
@@ -200,7 +200,6 @@ or ingested. Calendar shares both gaps. They are tracked in #533.
 
 ## Deferred
 
-- Engineer branch, commit and PR actions (PR 2 of #643).
 - Service-identity REST actions (PR 3, blocked on #642).
 - App-bot identity: pending maintainer decision; no app private key or installation token.
 - Webhooks.
@@ -211,6 +210,70 @@ or ingested. Calendar shares both gaps. They are tracked in #533.
   `github.com` today, even with a different `api_base_url`.
 
 Changing the API base does not change the public GitHub device-flow endpoints.
+
+## Engineer writes (#643, PR 2)
+
+The Engineer set adds three builtin tools on the same owner connection. These
+tools accept no identity, force, draft or maintainer-permission overrides.
+
+| Tool | Parameters after `owner`, `repo` | Result |
+|---|---|---|
+| `github_create_branch` | `branch` suffix, `base_sha` | `branch`, `sha` |
+| `github_commit` | full `branch`, `expected_head_sha`, `message`, `files` | `branch`, `sha` |
+| `github_open_pull_request` | full `branch`, `base`, `expected_head_sha`, `title`, `body` | `number`, `html_url` |
+
+`BranchPrefixFormat` is `hob/%s/`, using the trusted bot ID, or `_user/` and the
+canonical human principal's ID. ASCII letters, digits and hyphens are preserved; every other
+UTF-8 byte becomes an underscore followed by two lowercase hex digits. Escaping
+underscores too avoids sanitisation collisions, and means no bot ID can become
+`_user`, so a Hob never reaches a human's branches. Shared conversations and identities
+other than humans and owned Hobs are refused. Creation accepts a suffix, rejects
+`hob/` and `refs/` prefixes, and creates `refs/heads/<prefix><suffix>`. Commit
+and PR tools require the full returned branch under that caller's prefix.
+
+Full branches are bounded by `MaxBranchBytes` (255 bytes). Validation rejects
+empty or dot-prefixed components, `.lock` component suffixes, leading `/` or `-`,
+trailing `/` or `.`, `..`, `@{`, control characters, spaces and `~^:?*[\`.
+All base and expected-head SHAs must be full 40-hex values.
+
+Files are `{path, content}` or `{path, delete:true}`. `MaxCommitFiles` is 50;
+`MaxCommitBytes` is 64 KiB including paths and content; `MaxCommitPathBytes` is
+4096 bytes. Paths must be unique and relative, without empty, `.` or `..`
+components, `.git` components (case-insensitive), backslashes, colons or control
+characters. Content must be valid UTF-8 text; control characters other than tab,
+CR and LF are refused. Empty text is permitted. The handler rejects unknown or
+duplicate JSON members, malformed Unicode and trailing JSON. Every encoded Git
+request is also limited to `MaxWriteBytes` (64 KiB), preflighted before any write.
+
+Before creating blobs, commit reads repository metadata and branch state,
+refuses default or protected branches (including absent protection metadata),
+and compares the expected head. It fetches that commit's tree, creates UTF-8
+blobs, creates a tree with `base_tree` and explicit null SHAs for deletions,
+then creates a commit with the expected head as its sole parent. Regular files
+use mode `100644`. Immediately before updating the ref it repeats default,
+protection and head checks. The update always sends `force=false`.
+
+Opening a PR checks that the base exists, including when it is the default
+branch, then rechecks the caller's branch head immediately before sending the
+request. It sends only head, base, title and body, leaving GitHub defaults for
+draft and maintainer modification. Only branch and commit need Contents write;
+opening a PR needs Pull requests write. GitHub enforces actual app permissions,
+with the same reconnect guidance as the other writes.
+
+GitHub's ref update and PR creation endpoints have no atomic expected-head
+parameter. A concurrent push after the final read can still race with either
+operation; `force=false` rejects divergent ref updates. This differs from the
+atomic SHA guard on squash merge. Failures can leave unattached Git objects;
+inspect GitHub before retrying. No write is retried automatically.
+
+All six writes share `GitHubWriteTool`, prepared-call approvals, caller scope and
+the audited sender. Approval hashes every effective parameter, including the
+complete files JSON; the prompt shows every key and value in full. A files
+payload over `githubApprovalPreviewBytes` (4 KiB) is refused when approval is
+needed, even if each individual file would fit. Split changes into smaller calls.
+Each Git write is audited before dispatch and after its outcome, with caller,
+repository, branch and known SHAs; the PR result audit adds its number. Outcome
+audits detach from cancellation. All results retain the untrusted wrapper.
 
 ## Reviewer reads and irreversible writes (#643, PR 1)
 
@@ -224,13 +287,15 @@ files are capped at `MaxChangedFiles`. All bodies are bounded by `responseLimit`
 before decoding. References are escaped as path segments. Every result uses the
 existing untrusted wrapper and exposure tracking.
 
-`github_comment`, `github_review` and `github_merge` declare write/network effects
+`github_comment`, `github_review`, `github_merge`, `github_create_branch`,
+`github_commit` and `github_open_pull_request` declare write/network effects
 and irreversible risk. The executor recognises only these builtin dispatch paths
 and reuses #559's prepared-call continuation and one-shot approval. Approval runs
 after hooks and ordinary tool policy; a hard denial always wins. Every call asks,
 even with `exposed_actions=off` or a conversation grant. An unattended exception
 requires a winning policy allow with the exact subject `user:bot:<id>`, action
-`github:comment`, `github:review` or `github:merge`, and lowercase repository
+`github:comment`, `github:review`, `github:merge`, `github:create_branch`,
+`github:commit` or `github:open_pull_request`, and lowercase repository
 `owner/name`. Wildcard, role and human grants do not qualify. Exposure mode `deny`
 and flagged delegated work remain stricter. Prepared approvals cover one invocation,
 including its effective arguments; they do not approve another write in the turn.
@@ -239,8 +304,8 @@ tool-level confirmation would ask twice and prevent the narrow policy exception.
 
 Roles are named tool sets (`tools.GitHubRoleTools`), applied using the existing
 bot tools allowlist. Reviewer has all reads, comment and review. Maintainer has
-all reads and merge. Engineer currently has reads only; its branch restrictions
-and write tools belong to PR 2. GitHub writes are withheld at advertisement and
+all reads and merge. Engineer has all reads, create branch, commit and open PR.
+GitHub writes are withheld at advertisement and
 dispatch when a bot's tools list is empty: an implicit node default is no grant.
 The Code Reviewer starter selects the Reviewer set; existing Hobs keep their lists.
 
