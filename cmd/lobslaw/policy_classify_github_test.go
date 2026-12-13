@@ -13,8 +13,8 @@ func TestGitHubToolClassification(t *testing.T) {
 	reads := 0
 	for _, td := range tools.GitHubToolDefs() {
 		if compute.GitHubWriteTool(td.Name) {
-			if err := policyClassify([]string{"--tool", td.Name}); err == nil {
-				t.Fatalf("write tool %s classified", td.Name)
+			if td.Effects == nil || td.Effects.State != types.ToolWrites || policyClassify([]string{"--tool", td.Name, "--json"}) != nil {
+				t.Fatalf("write tool %s not classified as a write", td.Name)
 			}
 			continue
 		}
