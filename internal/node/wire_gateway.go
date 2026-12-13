@@ -35,7 +35,8 @@ func (n *Node) wireGateway() error {
 		return fmt.Errorf("gateway requires compute function (no agent wired on this node)")
 	}
 
-	if err := n.wirePrompts(); err != nil {
+	services, err := n.prepareGateway()
+	if err != nil {
 		return err
 	}
 
@@ -124,10 +125,6 @@ func (n *Node) wireGateway() error {
 		}
 	}
 
-	services, err := config.ResolveGatewayServices(n.cfg.Gateway.Services, n.resolveChannelSecret)
-	if err != nil {
-		return err
-	}
 	cfg := gateway.RESTConfig{
 		Services:         services,
 		UIWebEnabled:     uiWeb,
@@ -747,6 +744,14 @@ func (n *Node) wireGatewayReadiness() {
 	if n.raft != nil {
 		n.gatewaySrv.SetMembershipReady(n.raft.MemberReady)
 	}
+}
+
+// prepareGateway runs setup that must succeed before any channel is built.
+func (n *Node) prepareGateway() ([]config.GatewayService, error) {
+	if err := n.wirePrompts(); err != nil {
+		return nil, err
+	}
+	return config.ResolveGatewayServices(n.cfg.Gateway.Services, n.resolveChannelSecret)
 }
 
 func (n *Node) ReloadGatewayServices(services []config.GatewayServiceConfig) error {

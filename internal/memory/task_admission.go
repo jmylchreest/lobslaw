@@ -111,6 +111,21 @@ func (s *TaskApprovalStore) admit(ctx context.Context, task *pb.TaskApprovalReco
 
 // Both records are admitted in the same encrypted Bolt transaction, serialized
 // by Raft. Rejected capacity/CAS/ownership checks publish neither record.
+// matchClaimedItem requires the stored claim to be the item being admitted, with the same requester.
+func matchClaimedItem(raw []byte, a *pb.TaskAdmission, item *pb.BotInboxItem) error {
+	var previous pb.BotInboxItem
+	if err := proto.Unmarshal(raw, &previous); err != nil {
+		return err
+	}
+	if previous.Revision != a.ExpectedRevision || previous.ClaimedBy != a.ExpectedClaimer || previous.Status != pb.InboxStatus_INBOX_STATUS_CLAIMED || previous.TaskId != "" || previous.RequestedBy != item.RequestedBy {
+		return ErrClaimConflict
+	}
+	if turn.IsServiceInbox(item) && (!turn.IsServiceInbox(&previous) || previous.Sender != item.Sender || !proto.Equal(previous.TaskClaims, item.TaskClaims)) {
+		return ErrClaimConflict
+	}
+	return nil
+}
+
 func (f *FSM) applyTaskAdmission(a *pb.TaskAdmission) error {
 	if a == nil || a.Task == nil || a.Inbox == nil || a.MaxPending == 0 || a.MaxPending > DefaultInboxMaxPending {
 		return errors.New("invalid task admission")
@@ -141,20 +156,10 @@ func (f *FSM) applyTaskAdmission(a *pb.TaskAdmission) error {
 		if !errors.Is(err, types.ErrNotFound) {
 			return ErrClaimConflict
 		}
-	} else {
-		if err != nil {
-			return ErrClaimConflict
-		}
-		var previous pb.BotInboxItem
-		if err := proto.Unmarshal(raw, &previous); err != nil {
-			return err
-		}
-		if previous.Revision != a.ExpectedRevision || previous.ClaimedBy != a.ExpectedClaimer || previous.Status != pb.InboxStatus_INBOX_STATUS_CLAIMED || previous.TaskId != "" || previous.RequestedBy != item.RequestedBy {
-			return ErrClaimConflict
-		}
-		if turn.IsServiceInbox(item) && (!turn.IsServiceInbox(&previous) || previous.Sender != item.Sender || !proto.Equal(previous.TaskClaims, item.TaskClaims)) {
-			return ErrClaimConflict
-		}
+	} else if err != nil {
+		return ErrClaimConflict
+	} else if err := matchClaimedItem(raw, a, item); err != nil {
+		return err
 	}
 	if err := f.checkInboxCapacity(&pb.LogEntry{Id: key, InboxMaxPending: a.MaxPending, Payload: &pb.LogEntry_BotInbox{BotInbox: item}}); err != nil {
 		return err

@@ -94,7 +94,7 @@ func (s *Server) notificationEventPage(ctx context.Context, owner, after string)
 		return out, err
 	}
 	for _, item := range page.Items {
-		if item.RequestedBy != owner {
+		if !notificationVisible(item, owner) {
 			continue
 		}
 		task, err := s.notificationTask(ctx, claims, owner, item)
@@ -180,6 +180,14 @@ func (s *Server) queryConsoleNotifications(ctx context.Context, in *pb.QueryCons
 		return nil, err
 	}
 	owner := canonicalUserPrincipal(claims.UserID)
-	page.Items = slices.DeleteFunc(page.Items, func(item *pb.ConsoleInboxItem) bool { return item.RequestedBy != owner })
+	page.Items = slices.DeleteFunc(page.Items, func(item *pb.ConsoleInboxItem) bool { return !notificationVisible(item, owner) })
 	return &pb.QueryConsoleResponse{Result: &pb.QueryConsoleResponse_NotificationCandidates{NotificationCandidates: page}}, nil
+}
+
+// notificationVisible lets the owner of a service-fed bot see service items; human items stay private.
+func notificationVisible(item *pb.ConsoleInboxItem, owner string) bool {
+	if item.RequestedBy == owner {
+		return true
+	}
+	return strings.HasPrefix(item.Sender, "service:") && len(item.Sender) > len("service:") && item.RequestedBy == item.Sender && item.UntrustedExposure
 }
