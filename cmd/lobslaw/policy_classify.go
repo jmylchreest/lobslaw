@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
@@ -45,6 +46,10 @@ var policyLocalOnly = map[string]func([]string) error{
 
 // policyClassify prints what the classifier makes of a command line.
 func policyClassify(args []string) error {
+	return policyClassifyTo(os.Stdout, args)
+}
+
+func policyClassifyTo(out io.Writer, args []string) error {
 	fs := newFlagSet("policy classify", flag.ExitOnError)
 	toolName := fs.String("tool", "", "classify a trusted connector builtin by name (no execution)")
 	asJSON := fs.Bool("json", false, "emit JSON")
@@ -73,9 +78,9 @@ func policyClassify(args []string) error {
 			if td.Name == *toolName {
 				labels := compute.ToolEffectLabels(*td.Effects)
 				if *asJSON {
-					return json.NewEncoder(os.Stdout).Encode(map[string]any{"tool": td.Name, "labels": labels, "effects": td.Effects, "requires_exact_confirmation": td.Effects.State == "write", "policy": policy})
+					return json.NewEncoder(out).Encode(map[string]any{"tool": td.Name, "labels": labels, "effects": td.Effects, "requires_exact_confirmation": td.Effects.State == "write", "policy": policy})
 				}
-				fmt.Printf("%s: %s\n%s\n", td.Name, commandrisk.RenderLabels(labels), explanation)
+				_, _ = fmt.Fprintf(out, "%s: %s\n%s\n", td.Name, commandrisk.RenderLabels(labels), explanation)
 				return nil
 			}
 		}
@@ -105,7 +110,7 @@ func policyClassify(args []string) error {
 	}
 
 	if *asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
 		return enc.Encode(struct {
 			Command  string                    `json:"command"`
@@ -129,17 +134,17 @@ func policyClassify(args []string) error {
 	if modelErr != nil {
 		diagnosticf("model verdict unavailable: %v\n\n", modelErr)
 	}
-	fmt.Println(commandrisk.RiskHeadline(v))
+	_, _ = fmt.Fprintln(out, commandrisk.RiskHeadline(v))
 	if len(v.Segments) > 1 {
-		fmt.Println()
-		fmt.Println("steps:")
+		_, _ = fmt.Fprintln(out)
+		_, _ = fmt.Fprintln(out, "steps:")
 		for i, seg := range v.Segments {
-			fmt.Printf("  %2d  %-28s %-20s %s\n",
+			_, _ = fmt.Fprintf(out, "  %2d  %-28s %-20s %s\n",
 				i+1, commandrisk.RenderLabels(seg.Labels), seg.Why, seg.Raw)
 		}
 	}
-	fmt.Println()
-	fmt.Println("under each approval mode:")
+	_, _ = fmt.Fprintln(out)
+	_, _ = fmt.Fprintln(out, "under each approval mode:")
 	outcomes := modeOutcomes(v)
 	for _, mode := range []compute.ApprovalMode{
 		compute.ApprovalStrict, compute.ApprovalStandard, compute.ApprovalTrusted,
@@ -148,11 +153,11 @@ func policyClassify(args []string) error {
 		if mode == compute.DefaultApprovalMode {
 			marker = "*"
 		}
-		fmt.Printf("  %s %-9s %s\n", marker, mode, outcomes[string(mode)])
+		_, _ = fmt.Fprintf(out, "  %s %-9s %s\n", marker, mode, outcomes[string(mode)])
 	}
-	fmt.Println()
-	fmt.Println("scratch roots:", strings.Join(commandrisk.ActiveScratchPaths(), ", "))
-	fmt.Println("(* is the shipped default; the hardline floor applies in every mode)")
+	_, _ = fmt.Fprintln(out)
+	_, _ = fmt.Fprintln(out, "scratch roots:", strings.Join(commandrisk.ActiveScratchPaths(), ", "))
+	_, _ = fmt.Fprintln(out, "(* is the shipped default; the hardline floor applies in every mode)")
 	return nil
 }
 

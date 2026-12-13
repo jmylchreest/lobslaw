@@ -1,9 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
-	"os"
 	"slices"
 	"testing"
 
@@ -20,27 +20,16 @@ type classification struct {
 	RequiresExactConfirmation bool                    `json:"requires_exact_confirmation"`
 }
 
-// classifyJSON runs the CLI and decodes what it prints, so the test checks the emitted verdict.
+// classifyJSON decodes what the CLI prints, so the test checks the emitted verdict.
 func classifyJSON(t *testing.T, tool string) classification {
 	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout := os.Stdout
-	os.Stdout = w
-	runErr := policyClassify([]string{"--tool", tool, "--json"})
-	os.Stdout = stdout
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	data, err := io.ReadAll(r)
-	if err != nil || runErr != nil {
-		t.Fatalf("classify %s: %v %v", tool, runErr, err)
+	var buf bytes.Buffer
+	if err := policyClassifyTo(&buf, []string{"--tool", tool, "--json"}); err != nil {
+		t.Fatalf("classify %s: %v", tool, err)
 	}
 	var out classification
-	if err := json.Unmarshal(data, &out); err != nil || out.Tool != tool {
-		t.Fatalf("classify %s printed %q: %v", tool, data, err)
+	if err := json.Unmarshal(buf.Bytes(), &out); err != nil || out.Tool != tool {
+		t.Fatalf("classify %s printed %q: %v", tool, buf.Bytes(), err)
 	}
 	return out
 }
@@ -66,7 +55,7 @@ func TestGitHubToolClassification(t *testing.T) {
 	if reads == 0 {
 		t.Fatal("no GitHub read tools")
 	}
-	if err := policyClassify([]string{"--tool", "github_file", "rm -rf /"}); err == nil {
+	if err := policyClassifyTo(io.Discard, []string{"--tool", "github_file", "rm -rf /"}); err == nil {
 		t.Fatal("mixed invocation accepted")
 	}
 }
