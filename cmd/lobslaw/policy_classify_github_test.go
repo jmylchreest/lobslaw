@@ -10,10 +10,15 @@ import (
 )
 
 func TestGitHubToolClassification(t *testing.T) {
-	if len(tools.GitHubToolDefs()) != 5 {
-		t.Fatal("expected five GitHub read tools")
-	}
+	reads := 0
 	for _, td := range tools.GitHubToolDefs() {
+		if compute.GitHubWriteTool(td.Name) {
+			if err := policyClassify([]string{"--tool", td.Name}); err == nil {
+				t.Fatalf("write tool %s classified", td.Name)
+			}
+			continue
+		}
+		reads++
 		if td.Effects == nil || td.Effects.State != types.ToolReads || !td.Effects.Network {
 			t.Fatalf("not read-only: %+v", td)
 		}
@@ -25,8 +30,8 @@ func TestGitHubToolClassification(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := policyClassify([]string{"--tool", "github_comment"}); err == nil {
-		t.Fatal("write tool classified")
+	if reads == 0 {
+		t.Fatal("no GitHub read tools")
 	}
 	if err := policyClassify([]string{"--tool", "github_file", "rm -rf /"}); err == nil {
 		t.Fatal("mixed invocation accepted")
