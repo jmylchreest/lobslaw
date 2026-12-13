@@ -19,6 +19,8 @@ type Event struct {
 	BotID     string    `json:"-"`
 	TaskID    string    `json:"-"`
 	InboxID   string    `json:"-"`
+	// UntrustedExposure marks events whose text came from untrusted content, such as a service.
+	UntrustedExposure bool `json:"-"`
 }
 
 type EventSource func(context.Context, string) ([]Event, error)

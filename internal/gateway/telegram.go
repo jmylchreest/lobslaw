@@ -720,6 +720,7 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 		contextNote := "The user is replying to a notification from you. Discuss the referenced work; this reply is not an approval of a pending operation. Task decisions are made through the web console. The notification may describe an earlier state; use inbox_read for current evidence when needed.\n"
 		contextNote += promptgen.WrapContext([]promptgen.ContextBlock{{Source: "notification-context", Trust: promptgen.TrustUntrusted, Content: notification.Context}})
 		agentReq.ConversationHistory = append([]turn.Message{{Role: "system", Content: contextNote}}, prior.Messages...)
+		agentReq.UntrustedExposure = agentReq.UntrustedExposure || notification.UntrustedExposure
 	}
 
 	// Wrap the agent call with the responsiveness guards: typing

@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/bots"
 	"github.com/jmylchreest/lobslaw/internal/console"
-	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/auth"
 	"github.com/jmylchreest/lobslaw/pkg/config"
@@ -131,7 +131,7 @@ func (s *Server) handleServiceInbox(w http.ResponseWriter, r *http.Request, botI
 		s.jsonErr(w, http.StatusForbidden, "forbidden")
 		return
 	}
-	if strings.TrimSpace(body.Body) == "" || len(body.Body) > memory.MaxInboxBody {
+	if strings.TrimSpace(body.Body) == "" || len(body.Body) > bots.MaxInboxBody {
 		s.jsonErr(w, http.StatusBadRequest, "invalid inbox body")
 		return
 	}

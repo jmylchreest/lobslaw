@@ -33,6 +33,8 @@ type telegramNoticeRef struct {
 	URL      string
 	Context  string
 	At       time.Time
+	// UntrustedExposure carries the notice's exposure into the owner's reply turn.
+	UntrustedExposure bool
 }
 
 type telegramNoticeState struct {
@@ -209,7 +211,7 @@ func (h *TelegramHandler) deliverChatNotice(ctx context.Context, chat int64, own
 	if event.TaskID != "" {
 		thread = noticeHash(owner + "/" + event.BotID + "/" + event.TaskID)
 	}
-	ref := telegramNoticeRef{Owner: owner, BotID: event.BotID, TaskID: event.TaskID, ThreadID: thread, URL: event.URL, Context: event.Title + "\n" + event.Body + "\nTask: " + event.TaskID + "\nOwn inbox item (inbox_read): " + event.InboxID, At: time.Now()}
+	ref := telegramNoticeRef{Owner: owner, BotID: event.BotID, TaskID: event.TaskID, ThreadID: thread, URL: event.URL, Context: event.Title + "\n" + event.Body + "\nTask: " + event.TaskID + "\nOwn inbox item (inbox_read): " + event.InboxID, At: time.Now(), UntrustedExposure: event.UntrustedExposure}
 	text := event.Title + "\n\n" + event.Body + "\n\nReply to this message to discuss it with this agent. Open the console for details and task decisions."
 	id, err := h.sendNoticeMessage(ctx, chat, 0, text, event.URL)
 	h.notificationMu.Lock()

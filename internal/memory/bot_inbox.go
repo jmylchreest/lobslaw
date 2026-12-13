@@ -35,7 +35,7 @@ const DefaultInboxMaxPending = 200
 // provider call nothing else would report as the cause.
 const (
 	MaxInboxSubject = 200
-	MaxInboxBody    = 16 << 10
+	MaxInboxBody    = bots.MaxInboxBody
 	MaxInboxResult  = 16 << 10
 )
 

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -139,6 +140,39 @@ func TestTelegramNoticeLinkDedupAndContextualReplySurviveRestart(t *testing.T) {
 	h.handleMessage(t.Context(), &tgMessage{MessageID: 903, From: &tgUser{ID: 42}, Chat: tgChat{ID: 42, Type: "private"}, Text: "Proceed", ReplyToMessage: &tgMessage{MessageID: 701}})
 	if runner.lastRequest().TurnID != "tg-901" {
 		t.Fatal("changed bot ownership was ignored")
+	}
+}
+
+// A notice built from untrusted service text keeps that exposure in the owner's reply turn.
+func TestTelegramExposedNoticeReplyKeepsExposure(t *testing.T) {
+	var sent atomic.Int64
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if !strings.HasSuffix(r.URL.Path, "/sendMessage") {
+			_, _ = w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, 700+sent.Add(1))
+	}))
+	defer api.Close()
+	cfg := TelegramConfig{BotToken: "123:test-token", Mode: TelegramModePoll, APIBase: api.URL, HTTPClient: api.Client(), NotifyTasks: true, ConsoleURL: "http://console", ChannelState: &noticeStateStore{}, NotificationRecipients: map[int64]string{42: "user:alice"}, UserIDScopes: map[int64]string{42: "owner"}, Identity: identity.NewResolver(nil).WithBindings(stubBindings{"telegram:42": "alice"}), NotificationBotCheck: func(context.Context, string, string) error { return nil }}
+	runner := &conversationalBotRunner{}
+	h, err := NewTelegramHandler(cfg, runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := []notify.Event{}
+	source := func(context.Context, string) ([]notify.Event, error) { return events, nil }
+	if err := h.DispatchNotifications(t.Context(), source); err != nil {
+		t.Fatal(err)
+	}
+	events = []notify.Event{{ID: "event:1", BotID: "tester", TaskID: "task-1", InboxID: "inbox-1", Title: "Tester needs your attention", Body: "Service subject", URL: "/approvals/task-1", At: time.Now(), UntrustedExposure: true}}
+	if err := h.DispatchNotifications(t.Context(), source); err != nil {
+		t.Fatal(err)
+	}
+	h.handleMessage(t.Context(), &tgMessage{MessageID: 900, From: &tgUser{ID: 42}, Chat: tgChat{ID: 42, Type: "private"}, Text: "What is this?", ReplyToMessage: &tgMessage{MessageID: 700 + sent.Load()}})
+	if req := runner.lastRequest(); req.TurnID != "tg-900" || req.BotID != "tester" || !req.UntrustedExposure {
+		t.Fatalf("exposed notice reply ran without exposure: %+v", req)
 	}
 }
 

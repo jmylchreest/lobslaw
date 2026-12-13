@@ -14,6 +14,9 @@ var ErrInboxFull = errors.New("inbox: recipient's queue is full")
 const ChiefBotID = "chief"
 const MaxInboxRecentItems = 1000
 
+// MaxInboxBody bounds an inbox body, which becomes a turn's prompt; gateways check it early.
+const MaxInboxBody = 16 << 10
+
 type InboxFilter struct {
 	Statuses []pb.InboxStatus
 	Kinds    []pb.InboxKind
