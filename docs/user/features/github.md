@@ -11,12 +11,12 @@ Create a **GitHub App** under GitHub Settings → Developer settings → GitHub 
 Disable webhooks, enable **Device Flow**, and give it these repository permissions:
 
 - Metadata: read-only.
-- Contents: read-only.
+- Contents: read/write for branch creation, commits and merges; read-only for reads alone.
 - Pull requests: read/write for comments and reviews (read-only for reads alone).
 - Issues: read/write for issue and PR discussion comments.
 - Checks and Commit statuses: read-only for the reviewer reads.
 
-Merge additionally needs Contents: read/write. A Reviewer-only deployment keeps
+Opening a PR needs Pull requests: read/write, without Contents write. A Reviewer-only deployment keeps
 Contents read-only. Accept the permission change on installations and reconnect
 users before writing. Existing connections continue to read; writes report that
 a reconnect is needed. A permission refusal from GitHub also prompts you to check
@@ -192,7 +192,7 @@ Assign a named role by selecting its tools in the Hob's existing tools picker:
 |---|---|---|
 | Reviewer | All eleven GitHub reads, `github_comment`, `github_review` | Node ownership/include/exclude, optionally narrowed by caller policy |
 | Maintainer | All eleven GitHub reads, `github_merge` | The same scope, plus its merge policy |
-| Engineer | Reads only in this release | Branch, commit and PR tools follow in PR 2 |
+| Engineer | All eleven GitHub reads, `github_create_branch`, `github_commit`, `github_open_pull_request` | The same repository scope; commits only on its own unprotected branch |
 
 Tools outside the list are hidden and refused if called. An empty Hob tools list
 does not grant GitHub writes. Use explicit lists rather than `github_*` when
@@ -232,11 +232,48 @@ Requests are limited to 64 KiB, with at most 50 inline comments.
 should merge. The decision is recorded before dispatch. Only squash merges are
 supported; if the head changes, nothing merges and you must review the new head.
 
+The **Code Engineer** starter selects the Engineer tools. It prepares changes
+for review, asks for approval of each write and cannot merge or submit reviews.
+All three tools require `owner` and `repo`:
+
+| Tool | Other parameters | Returns |
+|---|---|---|
+| `github_create_branch` | `branch` suffix, full 40-hex `base_sha` | Full `branch`, `sha` |
+| `github_commit` | Full `branch`, full `expected_head_sha`, `message`, `files` | `branch`, new commit `sha` |
+| `github_open_pull_request` | Full `branch`, `base`, full `expected_head_sha`, `title`, `body` | PR `number`, `html_url` |
+
+Creation adds `hob/<bot id>/` for a Hob or `hob/_user/<user id>/` for its human caller.
+Letters, digits and hyphens in IDs stay as written; other UTF-8 bytes become
+`_` followed by two lowercase hex digits, including underscores themselves.
+Use only a suffix such as `fix-login` when creating, then use the returned full
+branch in commit and PR calls. You can write only under your own prefix.
+Full names are limited to 255 bytes. Names with `..`, `@{`, control characters,
+spaces or `~^:?*[\` are refused, as are leading `/` or `-`, trailing `.` or `/`,
+empty or dot-prefixed components and components ending in `.lock`.
+
+`files` is an array of `{ "path": "src/file.go", "content": "full text" }`
+or `{ "path": "old.txt", "delete": true }`. Each call permits 1–50 files,
+at most 4096 bytes per path and 64 KiB total for paths and content. Paths must
+be unique and relative, without `.git`, `.` or `..` components, empty components,
+backslashes, colons or control characters. Content must be UTF-8 text; tabs and
+line breaks are accepted, binary control characters are refused. Empty content
+creates an empty file. Each encoded request must also fit within 64 KiB.
+
+Commits refuse default branches, protected branches and stale heads before any
+write. They preserve the parent tree, apply the requested files as regular files,
+and use the expected head as their sole parent. The branch is checked again
+before updating, always without force. PR creation checks the head and an
+existing base branch, then uses GitHub's defaults for draft and maintainer access.
+GitHub provides no atomic expected-head guard on ref updates or PR creation, so
+a concurrent push after the final check can still race. Divergent ref updates
+are refused; inspect the resulting head and PR if another writer is active.
+
 Every write asks first, including after reading PR text and when a Hob has
 `exposed_actions=off`. Approve once for the exact prepared call. Ordinary tool
 policy, conversation grants and repository text cannot waive this approval.
 The prompt shows every field in full, so a write needing approval is refused if
-any field, such as the body or the inline comments, is over 4 KiB.
+any field, such as the body, inline comments or complete files array, is over
+4 KiB. Split file changes into smaller approved commits when needed.
 An operator can permit unattended writes only with an exact bot, action and
 repository rule, for example `subject = "user:bot:reviewer"`,
 `action = "github:comment"`, `resource = "myorg/project"`, `effect = "allow"`.
@@ -252,4 +289,4 @@ inspect GitHub before retrying.
 
 Service identities and direct write REST calls are not included; they depend on
 #642. App-bot identity is awaiting a maintainer decision. No app private key is
-stored. Engineer branch, commit and PR tools follow in PR 2 of #643.
+stored.

@@ -5887,7 +5887,19 @@ optional `github:repository` policy narrows individual bots without new config.
   separate users select separate connections; permission and audit failures
   fail safely. `github.TestLegacyConnectionAndWriteScope`,
   `github.TestReviewUsesEachUsersConnection`, `github.TestWriteErrorsAndAuditFailure`.
-- [ ] Engineer branch/commit/PR flow (PR 2).
+- [x] Engineer branch/commit/PR flow (PR 2), with caller prefixes, bounded UTF-8
+  changes, expected heads, protected/default branch refusals and full approvals.
+  `github.TestEngineerBranchCommitPullRequest`,
+  `github.TestEngineerCommitGuardsBeforeWrites`,
+  `github.TestEngineerHeadChangesAndNonFastForward`,
+  `github.TestEngineerBranchNamesAndCallerPrefixes`,
+  `github.TestEngineerPullRequestGuards`,
+  `github.TestEngineerLegacyConnectionAndPermissions`,
+  `github.TestEngineerCancelledWriteAuditsWithoutRetry`,
+  `compute.TestGitHubEngineerApprovalBindsEveryField`,
+  `node.TestHobGitHubEngineerRequiresApprovalAndAudits`,
+  `node.TestHobGitHubEngineerOutOfRoleAndExcluded`,
+  `node.TestHobGitHubChangedFilesCannotUseApproval`.
 - [ ] Service identities and direct REST writes (PR 3, depends on #642).
 - [ ] App-bot identity; awaits maintainer decision on sealed app private keys.
 

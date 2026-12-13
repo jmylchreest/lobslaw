@@ -3,6 +3,8 @@ package compute
 import (
 	"context"
 	"errors"
+	"maps"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -93,13 +95,13 @@ func TestGitHubWriteApproval(t *testing.T) {
 }
 
 func TestGitHubRolesFilterTools(t *testing.T) {
-	all := []Tool{{Name: "github_file"}, {Name: "github_comment"}, {Name: "github_review"}, {Name: "github_merge"}}
+	all := []Tool{{Name: "github_file"}, {Name: "github_comment"}, {Name: "github_review"}, {Name: "github_merge"}, {Name: "github_create_branch"}, {Name: "github_commit"}, {Name: "github_open_pull_request"}}
 	for _, tc := range []struct {
 		name  string
 		tools []string
 		want  int
 	}{
-		{"ungranted", nil, 1}, {"reviewer", []string{"github_file", "github_comment", "github_review"}, 3}, {"maintainer", []string{"github_file", "github_merge"}, 2},
+		{"ungranted", nil, 1}, {"engineer", []string{"github_file", "github_create_branch", "github_commit", "github_open_pull_request"}, 4}, {"reviewer", []string{"github_file", "github_comment", "github_review"}, 3}, {"maintainer", []string{"github_file", "github_merge"}, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := (&BotProfile{Tools: tc.tools}).FilterTools(all)
@@ -110,6 +112,46 @@ func TestGitHubRolesFilterTools(t *testing.T) {
 				if tc.name == "reviewer" && tool.Name == "github_merge" {
 					t.Fatal("reviewer offered merge")
 				}
+			}
+		})
+	}
+}
+
+func TestGitHubEngineerApprovalBindsEveryField(t *testing.T) {
+	for _, name := range []string{"github_create_branch", "github_commit", "github_open_pull_request"} {
+		t.Run(name, func(t *testing.T) {
+			e, _ := gatedExecutor(t)
+			claims := &types.Claims{UserID: "alice"}
+			args := map[string]string{"owner": "alice", "repo": "repo", "branch": "hob/engineer/fix", "base_sha": strings.Repeat("a", 40), "expected_head_sha": strings.Repeat("a", 40), "base": "main", "message": "Fix", "title": "Fix", "body": "Details", "files": `[{"path":"file.go","content":"hello"},{"path":"old","delete":true}]`}
+			if !GitHubWriteTool(name) {
+				t.Fatal("write bypasses approval")
+			}
+			req, ok := errors.AsType[*ConfirmationRequest](e.checkGitHubWrite(t.Context(), claims, name, args))
+			if !ok {
+				t.Fatal("missing confirmation")
+			}
+			for key, value := range args {
+				if !strings.Contains(req.Summary, key+": "+strconv.Quote(value)) {
+					t.Fatalf("field %s not shown in full: %s", key, req.Summary)
+				}
+				changed := maps.Clone(args)
+				changed[key] += "changed"
+				ctx := WithTurnApproval(t.Context(), req.Action, req.Resource)
+				if err := e.checkGitHubWrite(ctx, claims, name, changed); !errors.Is(err, ErrRequireConfirm) {
+					t.Fatalf("changed %s reused approval: %v", key, err)
+				}
+				oversized := maps.Clone(args)
+				oversized[key] = strings.Repeat("x", githubApprovalPreviewBytes+1)
+				if err := e.checkGitHubWrite(t.Context(), claims, name, oversized); err == nil || errors.Is(err, ErrRequireConfirm) {
+					t.Fatalf("oversized %s not refused: %v", key, err)
+				}
+			}
+			ctx := WithTurnApproval(t.Context(), req.Action, req.Resource)
+			if err := e.checkGitHubWrite(ctx, claims, name, args); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.checkGitHubWrite(ctx, claims, name, args); !errors.Is(err, ErrRequireConfirm) {
+				t.Fatal("approval reused")
 			}
 		})
 	}

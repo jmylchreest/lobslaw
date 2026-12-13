@@ -22,6 +22,9 @@ const toolNames = new Map<string, string>([
   ["github_comment", "Comment on GitHub"],
   ["github_review", "Review on GitHub"],
   ["github_merge", "Merge a pull request"],
+  ["github_create_branch", "Create a GitHub branch"],
+  ["github_commit", "Commit GitHub changes"],
+  ["github_open_pull_request", "Open a pull request"],
 ]);
 
 export function toolDisplayName(id: string): string {
