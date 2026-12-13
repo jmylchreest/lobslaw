@@ -110,6 +110,53 @@ Validated tokens with a missing `scope` claim default to `DefaultScope` rather t
 
 Identity is never taken from the JSON body. JWT `sub` is resolved through `identity.Resolver` and `[[user.channels]]` (`type = "rest"`, `address = <jwt sub>`) onto `[[user]].id`. Display-name changes do not change that id.
 
+### Service inbox authentication
+
+`Server.Handler` puts `serviceBoundary` ahead of the complete mux, including
+public endpoints, embedded console assets and routes with their own secrets.
+A recognised service bearer cannot reach JWT validation, cookie exchange, typed
+console forwarding or a websocket upgrade. `authenticate`, `authenticateRequest`
+and the login JWT exchange also reject service credentials independently.
+JWT subjects cannot occupy the reserved `service:` namespace.
+
+`ResolveGatewayServices` validates names, explicit grants and secret references
+at load. Only SHA-256 digests enter the runtime credential table. Authentication
+hashes the presented token and uses `subtle.ConstantTimeCompare` on every
+fixed-size candidate, including misses, without an early exit. Refusals use a
+generic 403; structured audit logs retain service, bot, kind and reason only.
+The service inlet decodes the existing bounded inbox input and checks both lists
+before creating any item. The existing queue validates body and subject limits.
+
+Each service has a mutex-protected fixed window (60 posts per minute), returning
+429 and a rounded-up Retry-After. `ReloadGatewayServices` resolves a complete
+replacement table before swapping it under the gateway lock. Unchanged entries
+retain their windows. A request rechecks its entry after decoding and holds a
+read lock through admission, so an old authentication snapshot cannot outlive a
+completed reload. The config watcher applies this slice live; other gateway
+changes still report that they require restart. Invalid reloads keep the old table.
+
+```mermaid
+flowchart TD
+    Request[HTTP bearer request] --> Digests[Compare every service token digest]
+    Digests -->|no service match| Human[Existing user or route authentication]
+    Digests -->|service match| Route[Exact inbox POST, no upgrade]
+    Route -->|anything else| Deny[403 forbidden]
+    Route --> Grants[Exact bot and kind grants]
+    Grants -->|refused| Deny
+    Grants --> Window[Per-service fixed window]
+    Window -->|exhausted| Limited[429 with Retry-After]
+    Window --> Live[Recheck current credential under reload lock]
+    Live --> Inbox[Admit untrusted service item]
+    Reload[Config watcher: resolve and replace table] --> Live
+    Inbox --> Worker[Bot principal, empty roles and scope, shared audience]
+```
+
+Service work is admitted locally; a console-only node returns unavailable rather
+than asserting a service as a human over ConsoleService. The inbox storage guard
+requires active contract 8 before service admission so exposure cannot be
+silently stripped. See [Bots](BOTS.md#service-origin-inbox-work) for attribution
+and the approval-owner distinction.
+
 ### Web login sessions
 
 Browser clients exchange a JWT for an opaque HttpOnly `SameSite=Strict` cookie (`lobslaw_login`). There is no self-signup: `POST /v1/session` requires the JWT subject to match an operator-declared `[[user]]`. Web login copies `[[user]].roles` onto the session and **does not** grant `role:operator` from the JWT. Cookie-authenticated unsafe methods also check `Origin` against the request host. `DELETE /v1/session` drops the cookie and cancels any in-flight REST streams bound to it. Login sessions are in-memory; a restart means presenting the JWT again.

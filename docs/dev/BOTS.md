@@ -120,6 +120,44 @@ The marker is not a tool parameter or parsed message convention. Contract 7
 admits the persisted fields; earlier contracts omit them before proposal while
 unknown provenance retains the legacy learning rules.
 
+### Service-origin inbox work
+
+Service items retain `Sender` and `RequestedBy` as `service:<name>` throughout
+admission, waiting, completion and owner-facing projections. `TaskApprovalRecord.owner`
+remains the bot's human owner; a requester is attribution, not approval authority.
+Owner-posted items keep their existing `operator` sender and human requester.
+
+The gateway supplies restricted task claims naming `bot:<recipient>`, with no
+roles or scope, explicit shared audience and classified untrusted exposure.
+`turn.IsServiceInbox` recognises only that complete restricted shape. The drain
+permits it alongside the existing owner match, and the Raft admission checks
+preserve its original sender, requester and claims when linking a claimed item.
+A forged requester or elevated claims cannot pass that transition. Upgrade every voter before enabling service-origin work: older binaries require
+the inbox requester to equal the task owner. Service posts
+require active contract 8; earlier contracts would discard exposure metadata.
+
+The bot's tools and policy still decide what it can do. The shared audience
+blocks private connectors on the initial leg and after approval/resume, while
+exposure survives reads and checkpoints. The resume worker resolves the human
+approval owner from the current bot for service items, without replacing the
+service requester or saved bot claims. `inbox_read` and `inbox_list` expose a
+turn when returning service content just as for other untrusted inbox content.
+The web work card already renders this sender as “asked by service:<name>”.
+
+```mermaid
+flowchart LR
+    Service[Named service] --> Item[Sender and requester: service name]
+    Item --> Admission[Atomic inbox and task admission]
+    Human[Bot human owner] -->|owns approvals| Task[Task record]
+    Admission --> Task
+    Admission --> Retained[Inbox requester remains the service]
+    Task --> Run[Recipient bot principal, no human roles or scope]
+    Run --> Exposure[Untrusted exposure and shared audience]
+    Exposure --> Connector[Private connector refused]
+    Exposure --> Pause[Checkpoint for human approval]
+    Pause --> Run
+```
+
 ### Activity timeline reads
 
 `GET /v1/activity` lists the caller's owned bots from the roster and calls

@@ -124,7 +124,12 @@ func (n *Node) wireGateway() error {
 		}
 	}
 
+	services, err := config.ResolveGatewayServices(n.cfg.Gateway.Services, n.resolveChannelSecret)
+	if err != nil {
+		return err
+	}
 	cfg := gateway.RESTConfig{
+		Services:         services,
 		UIWebEnabled:     uiWeb,
 		IncomingDir:      n.incomingDir(),
 		Notices:          n.notices,
@@ -742,4 +747,15 @@ func (n *Node) wireGatewayReadiness() {
 	if n.raft != nil {
 		n.gatewaySrv.SetMembershipReady(n.raft.MemberReady)
 	}
+}
+
+func (n *Node) ReloadGatewayServices(services []config.GatewayServiceConfig) error {
+	resolved, err := config.ResolveGatewayServices(services, n.resolveChannelSecret)
+	if err != nil {
+		return err
+	}
+	if n.gatewaySrv != nil {
+		n.gatewaySrv.ReloadServices(resolved)
+	}
+	return nil
 }

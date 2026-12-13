@@ -82,6 +82,8 @@ Status is the tree as of 2026-11-28 (see [Status drift](#status-drift) for detai
 | **R41** | [A voice note deserves a voice note](#r41--a-voice-note-deserves-a-voice-note) | ⬜ | 🟡 P2 | M | — |
 | **R42** | [Asking is cheaper than guessing](#r42--asking-is-cheaper-than-guessing) | ⬜ | 🟠 P1 | M | — |
 
+| **R43** | [Service inbox credentials](#r43--service-inbox-credentials-642) | ✅ | 🟠 P1 | S | #643 part 3 |
+
 ### Bookkeeping (reviewed 2026-08-17)
 
 The status column and the acceptance boxes had drifted apart, in both directions. Corrected:
@@ -5907,3 +5909,32 @@ Tests above use fake GitHub endpoints; live installation permission upgrades and
 GitHub's refusal of self-approval have not been exercised against a real account.
 See [developer details](docs/dev/GITHUB.md) and the
 [user guide](docs/user/features/github.md).
+
+
+## R43 — service inbox credentials (#642)
+
+Named services have secret-reference credentials and may only post explicitly
+allowed kinds to explicitly listed bot inboxes. Human authentication and bot
+execution authority remain separate. No connector access is granted.
+
+- [x] Validate names, grants and resolved credentials at load —
+  `TestGatewayServicesLoadValidation`, `TestGatewayServiceFileSecret`.
+- [x] Permit only inbox POST; refuse other routes, methods, bots, kinds and
+  websocket upgrades — `TestServiceTokenOnlyReachesInboxPost`.
+- [x] Keep service tokens separate from JWTs and cookies and visit every hashed
+  candidate on misses — `TestServiceCredentialCannotAuthenticateAsUser`,
+  `TestServiceTokenComparisonUsesAllDigests`.
+- [x] Preserve service sender and requester through task admission and the owner
+  console; retain owner-posted behaviour — `TestServiceInboxPostAttribution`,
+  `TestServiceInboxAdmissionPreservesRequester`,
+  `TestServiceInboxAdmissionResumeAndConnectorIsolation`,
+  `TestServiceInboxCannotChangeRequesterAtAdmission`.
+- [x] Keep exposure and bot-only authority through reads, approval and resume;
+  refuse connector reads and older contracts that strip exposure —
+  `TestServiceInboxAdmissionResumeAndConnectorIsolation`,
+  `TestServiceInboxRequiresExposureContract`,
+  `TestServiceInboxRequiresRestrictedAuthority`.
+- [x] Bound bodies, audit outcomes, rate limit with Retry-After and revoke tokens
+  on reload, including requests still decoding — `TestServiceBodyLimitsAndAudit`,
+  `TestServiceRateLimitAndReload`, `TestServiceReloadRevokesInFlightAuthentication`,
+  `TestServiceReloadConcurrentPosts`, `TestServiceReloadDoesNotRequireRestart`.

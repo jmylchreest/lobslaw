@@ -1558,6 +1558,7 @@ type HooksConfig map[string][]types.HookConfig
 // the channels mounted on them, plus the defaults applied to turns
 // those channels dispatch.
 type GatewayConfig struct {
+	Services            []GatewayServiceConfig `koanf:"services"`
 	Enabled             bool                   `koanf:"enabled"`
 	HTTPPort            int                    `koanf:"http_port"`
 	Channels            []GatewayChannelConfig `koanf:"channels"`

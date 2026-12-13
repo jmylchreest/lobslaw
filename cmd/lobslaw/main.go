@@ -399,7 +399,7 @@ func main() {
 
 	// config.toml, watched. Only the parts that a running process can
 	// actually change are applied; everything else is reported.
-	go watchConfig(ctx, cfg, f, logger)
+	go watchConfig(ctx, cfg, f, logger, n)
 
 	if err := n.Start(ctx); err != nil {
 		logger.Error("node.Start", "error", err)
@@ -680,7 +680,7 @@ func effectiveLogging(flagLevel, flagFormat string, setOnWire map[string]bool, c
 // What an operator actually needs from a watcher is not silent
 // application: it is being told, at the moment of the edit, whether
 // this one lands or waits for a restart.
-func watchConfig(ctx context.Context, current *config.Config, f flags, logger *slog.Logger) {
+func watchConfig(ctx context.Context, current *config.Config, f flags, logger *slog.Logger, n *node.Node) {
 	path := current.Path()
 	if path == "" {
 		// Defaults-only boot with no file. Nothing to watch, and no
@@ -704,6 +704,10 @@ func watchConfig(ctx context.Context, current *config.Config, f flags, logger *s
 				"path", path, "err", err)
 			return
 		}
+		if err := n.ReloadGatewayServices(next.Gateway.Services); err != nil {
+			logger.Warn("config reload: service credentials unchanged", "err", err)
+			return
+		}
 		applyLoggingReload(running.Logging, next.Logging, f, logger)
 		if restart := restartRequiredSections(running, next); len(restart) > 0 {
 			logger.Warn("config reload: these sections changed but need a restart to take effect",
@@ -722,7 +726,12 @@ func watchConfig(ctx context.Context, current *config.Config, f flags, logger *s
 // need a restart, which is why that exclusion is not a claim that all
 // of [logging] is live.
 func restartRequiredSections(a, b *config.Config) []string {
-	changed := config.ChangedSections(a, b)
+	if a == nil || b == nil {
+		return nil
+	}
+	oldConfig, nextConfig := *a, *b
+	oldConfig.Gateway.Services, nextConfig.Gateway.Services = nil, nil
+	changed := config.ChangedSections(&oldConfig, &nextConfig)
 	out := make([]string, 0, len(changed))
 	for _, s := range changed {
 		if s == "logging" {

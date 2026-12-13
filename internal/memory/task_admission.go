@@ -72,7 +72,10 @@ func (s *TaskApprovalStore) admit(ctx context.Context, task *pb.TaskApprovalReco
 	} else {
 		item.Revision++
 	}
-	item.Status, item.TaskId, item.RequestedBy = pb.InboxStatus_INBOX_STATUS_WAITING, task.Id, task.Owner
+	if !turn.IsServiceInbox(item) {
+		item.RequestedBy = task.Owner
+	}
+	item.Status, item.TaskId = pb.InboxStatus_INBOX_STATUS_WAITING, task.Id
 	item.ClaimExpiresAt, item.CompletedAt = nil, nil
 	item.Result, item.Error = "", ""
 	task.Revision = 1
@@ -113,7 +116,7 @@ func (f *FSM) applyTaskAdmission(a *pb.TaskAdmission) error {
 		return errors.New("invalid task admission")
 	}
 	task, item := a.Task, a.Inbox
-	if task.Actor != "bot:"+item.Recipient || task.Owner == "" || item.RequestedBy != task.Owner || item.TaskId != task.Id {
+	if task.Actor != "bot:"+item.Recipient || task.Owner == "" || (item.RequestedBy != task.Owner && !turn.IsServiceInbox(item)) || item.TaskId != task.Id {
 		return errors.New("task admission identity mismatch")
 	}
 	bot, err := NewBotService(nil, f.store).Get(context.Background(), item.Recipient)
@@ -146,7 +149,10 @@ func (f *FSM) applyTaskAdmission(a *pb.TaskAdmission) error {
 		if err := proto.Unmarshal(raw, &previous); err != nil {
 			return err
 		}
-		if previous.Revision != a.ExpectedRevision || previous.ClaimedBy != a.ExpectedClaimer || previous.Status != pb.InboxStatus_INBOX_STATUS_CLAIMED || previous.TaskId != "" || previous.RequestedBy != task.Owner {
+		if previous.Revision != a.ExpectedRevision || previous.ClaimedBy != a.ExpectedClaimer || previous.Status != pb.InboxStatus_INBOX_STATUS_CLAIMED || previous.TaskId != "" || previous.RequestedBy != item.RequestedBy {
+			return ErrClaimConflict
+		}
+		if turn.IsServiceInbox(item) && (!turn.IsServiceInbox(&previous) || previous.Sender != item.Sender || !proto.Equal(previous.TaskClaims, item.TaskClaims)) {
 			return ErrClaimConflict
 		}
 	}

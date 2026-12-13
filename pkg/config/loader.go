@@ -175,6 +175,9 @@ func (c *Config) Validate() error {
 	if err := validateAnonymousReserved(c.Users, c.Identity.Aliases); err != nil {
 		return err
 	}
+	if err := ValidateGatewayServices(c.Gateway.Services); err != nil {
+		return err
+	}
 	if err := validateQueueMode(c.Gateway.QueueMode); err != nil {
 		return err
 	}

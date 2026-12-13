@@ -35,7 +35,7 @@ func (s *Server) handleSessionCode(w http.ResponseWriter, r *http.Request) {
 		s.jsonErr(w, http.StatusUnauthorized, "a Bearer JWT is required to mint a sign-in code")
 		return
 	}
-	claims, err := s.cfg.JWTValidator.Validate(token)
+	claims, err := s.validateUserToken(token)
 	if err != nil {
 		s.jsonErr(w, http.StatusUnauthorized, "invalid token")
 		return
@@ -75,7 +75,7 @@ func (s *Server) loginWithJWT(w http.ResponseWriter, r *http.Request, token stri
 		s.jsonErr(w, http.StatusUnauthorized, "auth required but no validator configured")
 		return
 	}
-	claims, err := s.cfg.JWTValidator.Validate(token)
+	claims, err := s.validateUserToken(token)
 	if err != nil {
 		s.jsonErr(w, http.StatusUnauthorized, "that token was not accepted")
 		return

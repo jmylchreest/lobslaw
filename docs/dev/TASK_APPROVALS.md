@@ -273,6 +273,19 @@ Portable export strips those claims; imported waiting work is cancelled, and
 linked tasks cannot be retried from a portable archive because task authority is
 not portable. Full Raft snapshots retain task records and their original leases.
 
+### Service requester attribution
+
+Service-origin work separates the inbox requester from the task approval owner.
+Atomic admission preserves `service:<name>` in the inbox and checks it against
+the claimed record, while the task remains owned by the bot's human owner.
+Resumption looks up that owner through the bot record for restricted service
+items. Saved claims remain the recipient bot's claims, with no human roles or
+scope, and retain exposure plus the shared audience that blocks connector access.
+Approval authorises a task invocation; it does not turn service content into the
+owner's words or supply the service with human credentials. Owner-posted items
+continue through the existing human requester path. See
+[service-origin inbox work](BOTS.md#service-origin-inbox-work).
+
 ### Result history and receipts
 
 Pause and finish commit the complete current-turn transcript and append the leg's

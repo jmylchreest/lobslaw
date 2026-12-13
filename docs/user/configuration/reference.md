@@ -1146,6 +1146,55 @@ backend  = "compute-1:7443"   # cluster gRPC of a compute node; required when co
 
 `[discovery]`, `[observability]`, `[hooks]` — see `pkg/config/config.go` for the full schema. These are stable but rarely-touched.
 
+## `[[gateway.services]]`
+
+Give each outside system its own inbox credential instead of an owner's JWT:
+
+```toml
+[[gateway.services]]
+name = "ops-runner"
+token_ref = "env:LOBSLAW_OPS_RUNNER_TOKEN"
+may_post = ["coordinator"]
+kinds = ["fyi", "task"]
+```
+
+Names are unique, start with a lowercase letter, contain only lowercase ASCII
+letters, digits, `_` or `-`, and are at most 63 bytes. `token_ref` is any secret
+ref the node resolves, including `[[secrets.providers]]` vaults, when the gateway
+starts and on reload. Use a separately
+generated random token of at least 32 bytes for each service. Literal, missing,
+empty, short and duplicate tokens are refused. Both lists must be non-empty;
+`may_post` contains exact bot IDs and `kinds` accepts `task`, `question`, `answer`,
+`result` and `fyi`. Requests must supply an explicitly allowed kind.
+
+Send `Authorization: Bearer <service token>` to
+`POST /v1/bots/{bot}/inbox` with the usual `kind`, `subject`, `body` and optional
+`priority` JSON fields. Only listed bots and kinds are permitted. Every other
+route, method and websocket upgrade is refused with 403, including sign-in,
+console reads and connector routes. Configure the service on a gateway hosting
+the bot registry and inbox; a console-only forwarding node cannot admit service
+work. Data contract 8 must already be active so exposure metadata is retained.
+No new data contract or schema is introduced.
+
+The sender and requester remain `service:<name>` in the owner's inbox and task
+history. The bot treats the content as untrusted and runs with its own identity,
+without the owner's roles, scope or connectors. Task approvals still belong to
+the bot's human owner. An inbox grant supplies no GitHub or Calendar access.
+
+Each service may post at most 60 items per minute per gateway process. Excess
+posts return 429 with `Retry-After` in seconds. The existing 16 KiB body limit,
+200-byte subject truncation and 1 MiB JSON request limit apply. Restarting a
+gateway resets its rate windows; an unchanged configuration reload preserves
+them. Accepted and refused requests produce structured logs with service, bot,
+kind and reason, without credentials or message content.
+
+The config-file watcher applies service changes without restarting the listener.
+Removing a service or rotating its resolved token revokes the old credential on
+that gateway as soon as reload completes; grant edits replace the old grants.
+Reload does not cancel work already admitted. Invalid configuration retains the
+last valid configuration. Apply changes on every gateway that accepts the token.
+After replacing a token file, save or touch `config.toml` to trigger a reload.
+
 ## Secret references
 
 Anywhere the schema says `*_ref`:

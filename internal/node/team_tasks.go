@@ -229,7 +229,15 @@ func (n *Node) resumeTeamTasks(ctx context.Context, recipient string) error {
 			continue
 		}
 		backend := n.taskApprovalAPI()
-		got, err := backend.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: item.TaskId, Owner: item.RequestedBy})
+		owner := item.RequestedBy
+		if turn.IsServiceInbox(item) {
+			profile, err := botResolverOrNil(n.botSvc).ResolveBot(ctx, recipient)
+			if err != nil {
+				return err
+			}
+			owner = profile.Owner
+		}
+		got, err := backend.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: item.TaskId, Owner: owner})
 		if err != nil {
 			return err
 		}
