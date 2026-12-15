@@ -229,7 +229,7 @@ type PullRequestSummary struct {
 	User   struct {
 		Login string `json:"login"`
 	} `json:"user"`
-	Draft bool `json:"draft"`
+	Draft *bool `json:"draft,omitempty"`
 	Head  struct {
 		SHA string `json:"sha"`
 		Ref string `json:"ref"`

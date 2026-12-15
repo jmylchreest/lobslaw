@@ -99,7 +99,9 @@ They return untrusted content: repository text cannot authorise actions.
 to `open` and also accepts `closed` or `all`. It returns up to 50 pull requests,
 most recently updated first, with each PR's number, title, author login, draft
 flag, head SHA, head ref, base ref, `updated_at` and `html_url`. `truncated=true`
-means more pull requests exist.
+means more pull requests exist. A missing or null `draft` is omitted and means
+unknown; explicit `false` and `true` values are retained. Use this listing for
+discovery; readiness still needs current, pinned PR metadata and other evidence.
 
 Lists are bounded to 20 installations and 500 repositories. Pull requests include
 at most 100 changed files. Diffs default to a 64 KiB cap with a truncation marker.
