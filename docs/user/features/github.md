@@ -203,6 +203,24 @@ Webhooks are not available.
 
 ## Reviewer evidence and write roles
 
+`github_pull_request` includes the author (`user.login`), draft state, current
+`requested_reviewers`, creation/update timestamps and the base repository's name
+and default branch, alongside the pinned head/base and changed files. At most 100
+requested reviewers are accepted; an oversized response is refused.
+
+Reviews retain `submitted_at`; discussion and inline comments retain `created_at`
+and `updated_at`; check runs retain `started_at` and `completed_at`; commit statuses
+retain `created_at` and `updated_at`. Missing timestamps are omitted, not filled
+with the current time. Consumers must treat them as unknown.
+
+These are source facts, not readiness decisions. A PR's `updated_at` is not a push
+time or a persisted first-seen observation. A current reviewer assignment does
+not prove when an author re-requested review. Compare complete, correctly scoped
+sources before ordering events or declaring a head ready. Truncated sources
+remain incomplete evidence. Durable review history and readiness policy require
+separate state and checks; a comment or successful check cannot grant authority.
+
+
 The additional reads are `github_check_runs` and `github_combined_status` (give
 `owner`, `repo`, `ref`), `github_pull_request_commits`,
 `github_pull_request_reviews` and `github_pull_request_comments` (give `owner`,
