@@ -125,6 +125,10 @@ per call. Optional `start_line` and `end_line` select an inclusive, 1-based rang
 without them, the window starts at line 1. Both limits apply even when a larger
 range is requested. The upstream file size limit remains 256 KiB.
 
+Credential-shaped spans are redacted across the complete fetched file before
+window selection. Each affected line retains a placeholder, preserving original
+source line numbers. The byte budget applies to the redacted content.
+
 The result includes `start_line`, `end_line`, `total_lines` and `truncated`.
 `truncated=true` means some file content is omitted, including lines before the
 requested start. When later lines exist, `next_start_line` identifies the next

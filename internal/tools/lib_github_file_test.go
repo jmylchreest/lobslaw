@@ -124,3 +124,74 @@ func TestGitHubFileEncodedBudgetAndContinuation(t *testing.T) {
 		t.Fatal("continuation lost or duplicated content")
 	}
 }
+
+func TestGitHubFileRedactsBeforeWindowing(t *testing.T) {
+	const body = "synthetic-credential-body"
+	// The credential starts at line 200 and ends at 203. An interior-only
+	// window has neither marker; the default window has only the opening one.
+	content := strings.Repeat("ordinary source\n", 199) + "-----BEGIN RSA PRIVATE KEY-----\n" + body + "\n" + body + "\n-----END RSA PRIVATE KEY-----\nafter credential\n"
+	stub := &githubLargeFileStub{content: content}
+	b := NewBuiltins()
+	if err := RegisterGitHubBuiltins(b, stub); err != nil {
+		t.Fatal(err)
+	}
+	handler, _ := b.Get("github_file")
+	for _, tc := range []struct {
+		start, end  string
+		first, last int
+	}{
+		{first: 1, last: 200},
+		{start: "201", end: "202", first: 201, last: 202},
+		{start: "201", first: 201, last: 204},
+		{start: "204", end: "204", first: 204, last: 204},
+	} {
+		args := map[string]string{"owner": "alice", "repo": "repo", "path": "file", "ref": "commit"}
+		if tc.start != "" {
+			args["start_line"] = tc.start
+		}
+		if tc.end != "" {
+			args["end_line"] = tc.end
+		}
+		data, code, err := handler(t.Context(), args)
+		if err != nil || code != 0 {
+			t.Fatalf("handler: %d %v", code, err)
+		}
+		out := string(data)
+		if strings.Contains(out, body) || strings.Contains(out, "PRIVATE KEY") {
+			t.Fatal("credential span leaked through a file window")
+		}
+		// Source metadata and content remain parseable after redaction and wrapping.
+		prefix := `<untrusted source="tool:github_file:output">` + "\n"
+		raw := strings.TrimSuffix(strings.TrimPrefix(out, prefix), "\n</untrusted>\n")
+		var v githubFileView
+		if err := json.Unmarshal([]byte(raw), &v); err != nil {
+			t.Fatalf("invalid window JSON: %v; output=%s", err, out)
+		}
+		if v.StartLine != tc.first || v.EndLine != tc.last || v.TotalLines != 204 {
+			t.Fatalf("source offsets shifted: %+v", v)
+		}
+		if tc.first == 204 && v.Content != "after credential\n" {
+			t.Fatalf("following source moved: %q", v.Content)
+		}
+		if tc.first == 201 && tc.last == 202 && v.Content != "[redacted]\n[redacted]\n" {
+			t.Fatalf("interior credential window: %q", v.Content)
+		}
+	}
+}
+
+func TestGitHubFileBudgetsRedactedContent(t *testing.T) {
+	// The unredacted first line exceeds the output budget; its sanitised form fits.
+	stub := &githubLargeFileStub{content: "-----BEGIN PRIVATE KEY-----" + strings.Repeat("x", githubFileWindowBytes) + "-----END PRIVATE KEY-----\nordinary source\n"}
+	b := NewBuiltins()
+	if err := RegisterGitHubBuiltins(b, stub); err != nil {
+		t.Fatal(err)
+	}
+	handler, _ := b.Get("github_file")
+	data, code, err := handler(t.Context(), map[string]string{"owner": "alice", "repo": "repo", "path": "file"})
+	if err != nil || code != 0 {
+		t.Fatalf("budget applied before redaction: %d %v", code, err)
+	}
+	if !strings.Contains(string(data), `"end_line":2`) || len(data) > githubFileWindowBytes {
+		t.Fatalf("unexpected sanitised window: %s", data)
+	}
+}

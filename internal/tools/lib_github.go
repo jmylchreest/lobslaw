@@ -126,6 +126,9 @@ func githubHandler(s GitHubOperations, def *types.ToolDef) compute.BuiltinFunc {
 			var file github.File
 			file, err = s.File(ctx, args["owner"], args["repo"], args["path"], args["ref"])
 			if err == nil {
+				// Multiline credentials must be recognised before a window
+				// can omit their boundary markers. Keep original line offsets.
+				file.Content = promptguard.RedactPreservingLines(file.Content)
 				value, err = githubFileWindow(file, args["ref"], start, end)
 			}
 		default:
