@@ -1,9 +1,0 @@
-# Reviewed synthetic private-key fixtures added by PR #683. These are Go
-# expressions and dummy bodies, not credentials. Keep the runtime fixtures.
-# Exact commit/path/rule/line fingerprints cover only the two reviewed matches,
-# including historical scans; no file or credential pattern is excluded.
-# TestRedactPreservingLines: synthetic-key-body and concatenated line endings.
-7dbc4993a8be4d4398b28f98aa7940f45d158845:internal/promptguard/promptguard_test.go:private-key:176
-# Window-boundary and byte-budget tests: synthetic-credential-body and repeated x.
-# The scanner's single match spans the two source-level fixture expressions.
-7dbc4993a8be4d4398b28f98aa7940f45d158845:internal/tools/lib_github_file_test.go:private-key:132
