@@ -123,6 +123,8 @@ Open the hob’s chat and select **Settings → Terminate a hob**. In the Hearth
 
 Check the name, team and ID before confirming. Finish or reassign open work and review schedules and monitors first. Termination removes the hob permanently and frees a team slot. It keeps past records and reserves the ID. To take a hob off duty temporarily, choose **Disable** in chat settings instead.
 
+You can [preview the animation](../images/hob/terminate-hob.gif) without removing a hob. With reduced motion enabled, the console shows the final pose immediately.
+
 ### Recurring agent work
 
 With the scheduler and compute-teams enabled, ask a named agent to do work on a
