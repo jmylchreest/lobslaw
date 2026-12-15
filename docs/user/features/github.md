@@ -206,7 +206,9 @@ Webhooks are not available.
 `github_pull_request` includes the author (`user.login`), draft state, current
 `requested_reviewers`, creation/update timestamps and the base repository's name
 and default branch, alongside the pinned head/base and changed files. At most 100
-requested reviewers are accepted; an oversized response is refused.
+requested reviewers are accepted; an oversized response is refused. A missing or
+null draft field is omitted from the result and means unknown; explicit `false`
+and `true` values are retained. Do not treat an absent draft field as non-draft.
 
 Reviews retain `submitted_at`; discussion and inline comments retain `created_at`
 and `updated_at`; check runs retain `started_at` and `completed_at`; commit statuses

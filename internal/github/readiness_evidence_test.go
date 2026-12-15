@@ -104,3 +104,50 @@ func TestMissingReadinessTimestampsRemainUnknown(t *testing.T) {
 		}
 	}
 }
+
+func TestPullRequestDraftEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, field  string
+		known, draft bool
+	}{
+		{name: "absent"},
+		{name: "null", field: `,"draft":null`},
+		{name: "false", field: `,"draft":false`, known: true},
+		{name: "true", field: `,"draft":true`, known: true, draft: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			svc, _ := readFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				switch r.URL.Path {
+				case "/repos/alice/repo/pulls/7":
+					writeJSON(w, `{"number":7,"changed_files":0`+tc.field+`}`)
+				case "/repos/alice/repo/pulls/7/files":
+					writeJSON(w, `[]`)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			})
+			result, err := svc.PullRequest(aliceContext(t), "alice", "repo", 7)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]any
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				t.Fatal(err)
+			}
+			got, present := fields["draft"]
+			if present != tc.known || (present && got != tc.draft) {
+				t.Fatalf("draft evidence: got value=%v present=%v; want value=%v present=%v", got, present, tc.draft, tc.known)
+			}
+			if calls != 2 {
+				t.Fatalf("request count=%d; want metadata plus files", calls)
+			}
+		})
+	}
+}

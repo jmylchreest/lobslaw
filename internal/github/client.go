@@ -281,7 +281,7 @@ type PullRequest struct {
 	URL                string  `json:"html_url"`
 	ChangedFiles       int     `json:"changed_files"`
 	User               Actor   `json:"user"`
-	Draft              bool    `json:"draft"`
+	Draft              *bool   `json:"draft,omitempty"`
 	RequestedReviewers []Actor `json:"requested_reviewers"`
 	CreatedAt          string  `json:"created_at,omitempty"`
 	UpdatedAt          string  `json:"updated_at,omitempty"`
