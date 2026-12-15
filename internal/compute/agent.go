@@ -2358,9 +2358,10 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 			return inv, nil, nil
 		}
 	}
-	skillParams := make(map[string]any, len(params))
-	for k, v := range params {
-		skillParams[k] = v
+	skillParams, err := skillToolArgs(tc.Arguments, params)
+	if err != nil {
+		inv.Error = fmt.Sprintf("parse skill args: %v", err)
+		return inv, nil, nil
 	}
 	// Skills bypass the executor, so the same last check sits here; errors below become tool output.
 	if err := turnAbandoned(ctx); err != nil {
@@ -2413,6 +2414,37 @@ func combineSkillOutputs(r *SkillInvokeResult) string {
 		out += string(r.Stderr)
 	}
 	return out
+}
+
+// skillToolArgs restores JSON values for skill and MCP dispatch. The executor's
+// string arguments are still used for policy and prepared calls, but sending
+// those strings to a typed endpoint turns an integer into a quoted string.
+// Only unchanged values recover their original type; effective parameter edits,
+// additions and removals remain authoritative. UseNumber preserves large integers.
+func skillToolArgs(arguments string, params map[string]string) (map[string]any, error) {
+	original, err := parseToolArgs(arguments)
+	if err != nil {
+		return nil, err
+	}
+	var typed map[string]any
+	if strings.TrimSpace(arguments) != "" {
+		decoder := json.NewDecoder(strings.NewReader(arguments))
+		decoder.UseNumber()
+		if err := decoder.Decode(&typed); err != nil {
+			return nil, err
+		}
+	}
+	out := make(map[string]any, len(params))
+	for name, value := range params {
+		if strings.HasPrefix(name, syntheticArgPrefix) {
+			continue
+		}
+		out[name] = value
+		if before, ok := original[name]; ok && before == value {
+			out[name] = typed[name]
+		}
+	}
+	return out, nil
 }
 
 // parseToolArgs turns the JSON-encoded args string from the LLM's
