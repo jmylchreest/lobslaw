@@ -118,6 +118,32 @@ For large pull requests, list changed files with `github_pull_request` first,
 then call `github_pull_request_diff` for each file using `path`. Truncated
 results include this guidance; a per-file diff can still exceed the cap.
 
+### Bounded file reads
+
+`github_file` returns at most 200 whole lines and 16 KiB of JSON-encoded content
+per call. Optional `start_line` and `end_line` select an inclusive, 1-based range;
+without them, the window starts at line 1. Both limits apply even when a larger
+range is requested. The upstream file size limit remains 256 KiB.
+
+Credential-shaped spans are redacted across the complete fetched file before
+window selection. Each affected line retains a placeholder, preserving original
+source line numbers. The byte budget applies to the redacted content.
+
+The result includes `start_line`, `end_line`, `total_lines` and `truncated`.
+`truncated=true` means some file content is omitted, including lines before the
+requested start. When later lines exist, `next_start_line` identifies the next
+window. Empty files have zero start, end and total lines. A single line larger
+than the byte budget is refused explicitly; use a targeted PR diff for evidence
+instead. No partial line is returned.
+
+Pin `ref` to the full head or base commit SHA when reading review evidence, and
+keep that ref when continuing. Read only the windows relevant to the changed
+code; do not load a large file window by window into one task. Omitted content
+must be reported as missing evidence, never counted as reviewed. These bounds
+limit each file result; a long sequence of tool calls can still fill a task's
+context. Use separate tasks for independent review slices.
+
+
 ## Repository scope
 
 GitHub App user tokens can read repositories where the app is installed and the

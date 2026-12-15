@@ -233,6 +233,32 @@ func Redact(s string) string {
 	return s
 }
 
+// RedactPreservingLines redacts complete credential spans before text is split
+// into evidence windows. Each affected source line retains a marker and its
+// original line ending, so partial windows cannot expose a credential body or
+// shift source line numbers. Call this on the complete bounded input, not pages.
+func RedactPreservingLines(s string) string {
+	for _, re := range redactPatterns {
+		s = re.ReplaceAllStringFunc(s, func(match string) string {
+			var b strings.Builder
+			for len(match) > 0 {
+				b.WriteString("[redacted]")
+				i := strings.IndexByte(match, '\n')
+				if i < 0 {
+					break
+				}
+				if i > 0 && match[i-1] == '\r' {
+					b.WriteByte('\r')
+				}
+				b.WriteByte('\n')
+				match = match[i+1:]
+			}
+			return b.String()
+		})
+	}
+	return s
+}
+
 // stripFlagTagSequences removes well-formed subdivision-flag tag
 // sequences: 🏴 followed by tag letters and terminated by the cancel
 // tag. Anything else in the tag block survives to be flagged.

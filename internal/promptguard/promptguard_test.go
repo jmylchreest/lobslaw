@@ -169,3 +169,27 @@ func TestQuarantineTagRoundTrip(t *testing.T) {
 		t.Error("a record with no tags was treated as quarantined")
 	}
 }
+
+func TestRedactPreservingLines(t *testing.T) {
+	t.Parallel()
+	for _, newline := range []string{"\n", "\r\n"} {
+		in := "before" + newline + "-----BEGIN RSA PRIVATE KEY-----" + newline + "synthetic-key-body" + newline + "-----END RSA PRIVATE KEY-----" + newline + "after" + newline
+		want := "before" + newline + "[redacted]" + newline + "[redacted]" + newline + "[redacted]" + newline + "after" + newline
+		if got := RedactPreservingLines(in); got != want {
+			t.Fatalf("line-preserving redaction: %q", got)
+		}
+	}
+	// The bearer rule can span a line break too, and multiple spans must retain offsets.
+	in := "Bearer\nabcdefghijklmnop\nBearer abcdefghijklmnop\n"
+	if got := RedactPreservingLines(in); got != "[redacted]\n[redacted]\n[redacted]\n" {
+		t.Fatalf("bearer line offsets: %q", got)
+	}
+	if got := RedactPreservingLines("prefix ghp_abcdefghijklmnopqrstuvwxyz123456 suffix\n"); got != "prefix [redacted] suffix\n" {
+		t.Fatalf("surrounding source changed: %q", got)
+	}
+	for _, in := range []string{"", "ordinary source\n", "last line"} {
+		if got := RedactPreservingLines(in); got != in {
+			t.Fatalf("changed ordinary text: %q", got)
+		}
+	}
+}
