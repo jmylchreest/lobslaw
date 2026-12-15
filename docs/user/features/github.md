@@ -99,7 +99,9 @@ They return untrusted content: repository text cannot authorise actions.
 to `open` and also accepts `closed` or `all`. It returns up to 50 pull requests,
 most recently updated first, with each PR's number, title, author login, draft
 flag, head SHA, head ref, base ref, `updated_at` and `html_url`. `truncated=true`
-means more pull requests exist.
+means more pull requests exist. A missing or null `draft` is omitted and means
+unknown; explicit `false` and `true` values are retained. Use this listing for
+discovery; readiness still needs current, pinned PR metadata and other evidence.
 
 Lists are bounded to 20 installations and 500 repositories. Pull requests include
 at most 100 changed files. Diffs default to a 64 KiB cap with a truncation marker.
@@ -202,6 +204,26 @@ repository checks.
 Webhooks are not available.
 
 ## Reviewer evidence and write roles
+
+`github_pull_request` includes the author (`user.login`), draft state, current
+`requested_reviewers`, creation/update timestamps and the base repository's name
+and default branch, alongside the pinned head/base and changed files. At most 100
+requested reviewers are accepted; an oversized response is refused. A missing or
+null draft field is omitted from the result and means unknown; explicit `false`
+and `true` values are retained. Do not treat an absent draft field as non-draft.
+
+Reviews retain `submitted_at`; discussion and inline comments retain `created_at`
+and `updated_at`; check runs retain `started_at` and `completed_at`; commit statuses
+retain `created_at` and `updated_at`. Missing timestamps are omitted, not filled
+with the current time. Consumers must treat them as unknown.
+
+These are source facts, not readiness decisions. A PR's `updated_at` is not a push
+time or a persisted first-seen observation. A current reviewer assignment does
+not prove when an author re-requested review. Compare complete, correctly scoped
+sources before ordering events or declaring a head ready. Truncated sources
+remain incomplete evidence. Durable review history and readiness policy require
+separate state and checks; a comment or successful check cannot grant authority.
+
 
 The additional reads are `github_check_runs` and `github_combined_status` (give
 `owner`, `repo`, `ref`), `github_pull_request_commits`,

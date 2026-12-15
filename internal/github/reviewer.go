@@ -27,22 +27,25 @@ type Commit struct {
 	} `json:"commit"`
 }
 type Review struct {
-	ID       int64  `json:"id"`
-	User     Actor  `json:"user"`
-	Body     string `json:"body"`
-	State    string `json:"state"`
-	CommitID string `json:"commit_id"`
-	URL      string `json:"html_url"`
+	SubmittedAt string `json:"submitted_at,omitempty"`
+	ID          int64  `json:"id"`
+	User        Actor  `json:"user"`
+	Body        string `json:"body"`
+	State       string `json:"state"`
+	CommitID    string `json:"commit_id"`
+	URL         string `json:"html_url"`
 }
 type Comment struct {
-	ID       int64  `json:"id"`
-	User     Actor  `json:"user"`
-	Body     string `json:"body"`
-	Path     string `json:"path,omitempty"`
-	Line     int    `json:"line,omitempty"`
-	Side     string `json:"side,omitempty"`
-	CommitID string `json:"commit_id,omitempty"`
-	URL      string `json:"html_url"`
+	CreatedAt string `json:"created_at,omitempty"`
+	UpdatedAt string `json:"updated_at,omitempty"`
+	ID        int64  `json:"id"`
+	User      Actor  `json:"user"`
+	Body      string `json:"body"`
+	Path      string `json:"path,omitempty"`
+	Line      int    `json:"line,omitempty"`
+	Side      string `json:"side,omitempty"`
+	CommitID  string `json:"commit_id,omitempty"`
+	URL       string `json:"html_url"`
 }
 type Comments struct {
 	Discussion []Comment `json:"discussion"`
@@ -50,12 +53,14 @@ type Comments struct {
 	Truncated  bool      `json:"truncated"`
 }
 type CheckRun struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	URL        string `json:"html_url"`
-	Output     struct {
+	StartedAt   string `json:"started_at,omitempty"`
+	CompletedAt string `json:"completed_at,omitempty"`
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Status      string `json:"status"`
+	Conclusion  string `json:"conclusion"`
+	URL         string `json:"html_url"`
+	Output      struct {
 		Title   string `json:"title"`
 		Summary string `json:"summary"`
 		Text    string `json:"text"`
@@ -67,6 +72,8 @@ type CheckRuns struct {
 	Truncated bool       `json:"truncated"`
 }
 type CommitStatus struct {
+	CreatedAt   string `json:"created_at,omitempty"`
+	UpdatedAt   string `json:"updated_at,omitempty"`
 	ID          int64  `json:"id"`
 	State       string `json:"state"`
 	Context     string `json:"context"`

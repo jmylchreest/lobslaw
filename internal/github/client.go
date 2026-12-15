@@ -229,7 +229,7 @@ type PullRequestSummary struct {
 	User   struct {
 		Login string `json:"login"`
 	} `json:"user"`
-	Draft bool `json:"draft"`
+	Draft *bool `json:"draft,omitempty"`
 	Head  struct {
 		SHA string `json:"sha"`
 		Ref string `json:"ref"`
@@ -274,19 +274,28 @@ func (s *Service) PullRequests(ctx context.Context, owner, repo, state string) (
 
 // PullRequest contains pull request metadata and a bounded changed-file list.
 type PullRequest struct {
-	Number       int    `json:"number"`
-	Title        string `json:"title"`
-	Body         string `json:"body"`
-	State        string `json:"state"`
-	URL          string `json:"html_url"`
-	ChangedFiles int    `json:"changed_files"`
-	Head         struct {
+	Number             int     `json:"number"`
+	Title              string  `json:"title"`
+	Body               string  `json:"body"`
+	State              string  `json:"state"`
+	URL                string  `json:"html_url"`
+	ChangedFiles       int     `json:"changed_files"`
+	User               Actor   `json:"user"`
+	Draft              *bool   `json:"draft,omitempty"`
+	RequestedReviewers []Actor `json:"requested_reviewers"`
+	CreatedAt          string  `json:"created_at,omitempty"`
+	UpdatedAt          string  `json:"updated_at,omitempty"`
+	Head               struct {
 		Ref string `json:"ref"`
 		SHA string `json:"sha"`
 	} `json:"head"`
 	Base struct {
-		Ref string `json:"ref"`
-		SHA string `json:"sha"`
+		Ref  string `json:"ref"`
+		SHA  string `json:"sha"`
+		Repo struct {
+			FullName      string `json:"full_name"`
+			DefaultBranch string `json:"default_branch"`
+		} `json:"repo"`
 	} `json:"base"`
 	Files     []ChangedFile `json:"files"`
 	Truncated bool          `json:"truncated"`
@@ -314,6 +323,9 @@ func (s *Service) PullRequest(ctx context.Context, owner, repo string, number in
 	path += "/pulls/" + strconv.Itoa(number)
 	if _, err := s.readJSON(ctx, path, token, &out); err != nil {
 		return out, err
+	}
+	if len(out.RequestedReviewers) > MaxReviewItems {
+		return PullRequest{}, errors.New("github: requested-reviewer response exceeded limit")
 	}
 	var files []ChangedFile
 	more, err := s.readJSON(ctx, path+"/files?per_page="+strconv.Itoa(MaxChangedFiles), token, &files)
