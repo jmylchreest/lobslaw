@@ -19,6 +19,7 @@ import { legacyChatFiles, type MessageFile } from "../uploads";
 import { agentExchanges, handoffProgress, isAgentNote, isAgentReply, isPeerItem, legacyAskReceipt } from "../hearth/agentExchanges";
 import { withoutLeadingRecall } from "../sourceBlocks";
 import { Icon } from "../hearth/Icon";
+import { TerminateButton } from "../hearth/TerminateHob";
 import { LiveJobCard } from "../hearth/LiveJobCard";
 import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../hearth/liveJobs";
 import type { Progress } from "../hearth/model";
@@ -366,6 +367,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
               <Settings bot={bot} onSaved={() => { reload(); onChanged(); notify("Bot settings saved"); }} />
               <Routines botId={bot.id} active={settings} controls={!!presentation} />
               <Knows botId={bot.id} />
+              <TerminateButton bot={bot} />
             </div>}
           </Collapse>
           <Collapse open={!settings}>

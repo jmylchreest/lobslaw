@@ -117,6 +117,12 @@ upgrade from the earlier unbound protocol, use **Reload to update**, then enable
 notifications again. The VAPID identity is preserved, but legacy device bindings
 are not allowed to receive private payloads.
 
+### Remove a hob
+
+Open the hob’s chat and select **Settings → Terminate a hob**. In the Hearth you can also open **Team**, select the hob’s name and choose **Terminate a hob**. The console hides this action for coordinators and the sample workshop.
+
+Check the name, team and ID before confirming. Finish or reassign open work and review schedules and monitors first. Termination removes the hob permanently and frees a team slot. It keeps past records and reserves the ID. To take a hob off duty temporarily, choose **Disable** in chat settings instead.
+
 ### Recurring agent work
 
 With the scheduler and compute-teams enabled, ask a named agent to do work on a

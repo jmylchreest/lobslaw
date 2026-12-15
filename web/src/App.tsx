@@ -13,6 +13,7 @@ import { Company } from "./routes/Company";
 import { Config } from "./routes/Config";
 import { NewBot } from "./routes/NewBot";
 import { Hearth } from "./hearth/Hearth";
+import { TerminationProvider } from "./hearth/TerminateHob";
 import { TaskApprovals } from "./routes/TaskApprovals";
 import { LearnedReviews, LearnedReviewNotice } from "./routes/LearnedReviews";
 import { FeedbackProvider, NavigationMarker, switchView, useFeedback } from "./components/Motion";
@@ -124,6 +125,7 @@ function Shell() {
   const mine = (bots ?? []).filter((b) => !current || b.group_id === current.id);
 
   const here = bots?.find((b) => pathname === `/bots/${encodeURIComponent(b.id)}`);
+  const roomTeam = here ? groups?.find(g => g.id === here.group_id) : current;
 
   return (
     <BotDirectory bots={bots}>
@@ -269,6 +271,7 @@ function Shell() {
         </aside>
 
         <main className="main" id="main" tabIndex={-1}>
+          <TerminationProvider bots={bots ?? []} team={roomTeam} work={feed ?? []} onDeleted={refresh}>
           <Routes>
             {/* Chat-first: opening the console lands you in a
               conversation with the coordinator, and clicking a bot
@@ -300,6 +303,7 @@ function Shell() {
               }
             />
           </Routes>
+          </TerminationProvider>
         </main>
       </div>
     </BotDirectory>
