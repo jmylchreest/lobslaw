@@ -1120,6 +1120,26 @@ emotive_style:
 	}
 }
 
+func TestNodeRejectsContextWindowSmallerThanReplyReserve(t *testing.T) {
+	t.Parallel()
+	nodeID := "window-node"
+	cfg := node.Config{
+		NodeID:     nodeID,
+		Functions:  []types.NodeFunction{types.FunctionCompute},
+		ListenAddr: "127.0.0.1:0",
+		Creds:      signNodeCert(t, filepath.Join(t.TempDir(), "certs"), nodeID),
+		Compute: config.ComputeConfig{
+			Providers: []config.ProviderConfig{
+				{Label: "tiny", Driver: "mock", Model: "m", TrustTier: types.TrustLocal, ContextTokens: compute.DefaultResponseReserveTokens},
+			},
+		},
+	}
+	_, err := node.New(cfg)
+	if err == nil || !strings.Contains(err.Error(), "context_tokens") || !strings.Contains(err.Error(), "tiny") {
+		t.Fatalf("a window no larger than the reply reserve should fail node.New naming the provider; got %v", err)
+	}
+}
+
 // TestNodeMinTrustTierPassesWhenProviderMeetsFloor — a private-
 // tier provider is accepted against a private floor.
 func TestNodeMinTrustTierPassesWhenProviderMeetsFloor(t *testing.T) {

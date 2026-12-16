@@ -25,9 +25,7 @@ const (
 	DefaultHistoryToolResultBytes = 512
 )
 
-// ContextBudget bounds how much prior conversation is replayed into a
-// turn. Applied to history only — never to the current user message
-// or to tool results produced during the turn in flight.
+// ContextBudget bounds replayed history; fitContextWindow separately fits the whole request to a declared window.
 //
 // It is a budget, not a limit: the numbers are estimates (see
 // estimateTokens) and the provider enforces the real context window.
@@ -42,6 +40,9 @@ type ContextBudget struct {
 	// many bytes, with a marker naming what was dropped. 0 disables
 	// elision.
 	HistoryToolResultBytes int
+
+	// ResponseReserveTokens is kept free for the reply when a provider declares its context window.
+	ResponseReserveTokens int
 }
 
 // DefaultContextBudget returns the budget applied when config leaves
@@ -50,6 +51,7 @@ func DefaultContextBudget() ContextBudget {
 	return ContextBudget{
 		TailTokens:             DefaultTailTokens,
 		HistoryToolResultBytes: DefaultHistoryToolResultBytes,
+		ResponseReserveTokens:  DefaultResponseReserveTokens,
 	}
 }
 
@@ -85,7 +87,11 @@ func elideToolResults(history []Message, maxBytes int) []Message {
 	var out []Message
 	copied := false
 	for i, m := range history {
-		if m.Role != "tool" || len(m.Content) <= maxBytes {
+		if m.Role != "tool" {
+			continue
+		}
+		elided, ok := withholdToolOutput(m.Content, maxBytes)
+		if !ok {
 			continue
 		}
 		if !copied {
@@ -93,10 +99,7 @@ func elideToolResults(history []Message, maxBytes int) []Message {
 			copy(out, history)
 			copied = true
 		}
-		kept := truncateAtRune(m.Content, maxBytes)
-		dropped := len(m.Content) - len(kept)
-		out[i].Content = kept +
-			fmt.Sprintf("\n… [%d bytes elided from replayed tool output]", dropped)
+		out[i].Content = elided
 	}
 	if !copied {
 		return history

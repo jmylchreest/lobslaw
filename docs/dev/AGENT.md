@@ -199,8 +199,29 @@ result often saves enough that no message has to be dropped at all — keeping t
 shape of the conversation is worth more than the bytes it lost.
 
 Token counts are estimated at 4 bytes/token, no tokenizer. It's a budget, not a
-limit; the provider enforces the real window, and vendoring a tokenizer per model
-family would be false precision.
+limit; vendoring a tokenizer per model family would be false precision.
+
+### Context window
+
+The history budget cannot stop one turn outgrowing the model: tool results
+gathered during the turn are sent in full. When a provider declares
+`context_tokens`, `callLLM` fits the whole request (system prompt, tool
+definitions, history, the turn's messages and tool results) before sending it.
+The smallest window along the turn's failover chain governs, so a backup never
+receives a request the primary would refuse.
+
+The usable space is the window less `response_reserve_tokens` (default 4096),
+less 25% headroom for the estimate undercounting code, JSON and non-Latin text.
+If the estimate is over, the oldest tool results are cut until it fits, keeping
+at least their first 256 bytes. The cut happens inside the `<untrusted>` block,
+which stays closed, and a marker after it says how many bytes were withheld and
+not shown. Messages are never dropped, so tool-call pairing and
+`TurnStartIndex` hold. The transcript keeps the reduced form, because it should
+record what the model saw; tool invocations and receipts keep their full output.
+
+When the parts that cannot be reduced do not fit, the call fails with
+`ContextWindowError` naming the sizes involved, instead of sending the request.
+Nothing is retried, so a tool that already ran is not run again.
 
 ### Rolling summary
 

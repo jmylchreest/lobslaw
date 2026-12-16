@@ -1145,6 +1145,8 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			}
 			return nil, fmt.Errorf("LLM call: %w", err)
 		}
+		// The transcript keeps what the model was shown, so withheld tool output stays marked as unseen.
+		messages = chatResp.sent
 
 		budgetDecision := req.Budget.RecordCostUSD(chatResp.cost)
 		// Whatever the tools spent this round-trip, recorded BEFORE the
@@ -1472,6 +1474,7 @@ func (a *Agent) forceSummaryReply(
 		return resp, err
 	}
 	resp.Reply = StripReasoningTags(chatResp.Content)
+	messages = chatResp.sent[: len(chatResp.sent)-1 : len(chatResp.sent)-1]
 	messages = append(messages, Message{Role: "assistant", Content: chatResp.Content})
 	resp.Messages = messages
 	if err := turnAbandoned(ctx); err != nil {
@@ -1634,6 +1637,8 @@ type chatWithCost struct {
 	// context-carry attribution can price re-sent tokens at the same
 	// rate the turn was actually billed at.
 	pricing types.ProviderPricing
+	// sent is the conversation as the provider received it, after any context-window fitting.
+	sent []Message
 }
 
 // callLLM dispatches the LLM round-trip, fires PreLLMCall /
@@ -1658,6 +1663,19 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 		}
 	}
 
+	if window := a.contextWindow(ctx); window > 0 {
+		fitted, fit, err := fitContextWindow(messages, req.Tools, window, a.cfg.ContextBudget.ResponseReserveTokens)
+		if err != nil {
+			return nil, err
+		}
+		if fit.shortened > 0 {
+			a.cfg.Logger.Warn("agent: tool output withheld to fit the context window",
+				"turn_id", req.TurnID, "task_id", TaskIDFrom(ctx), "window_tokens", fit.window, "usable_tokens", fit.usable,
+				"estimated_tokens_before", fit.estimatedBefore, "estimated_tokens_after", fit.estimatedAfter,
+				"headroom_percent", contextHeadroomPercent, "results_shortened", fit.shortened)
+		}
+		messages = fitted
+	}
 	chatReq := ChatRequest{
 		Messages: messages,
 		Model:    req.Model,
@@ -1700,7 +1718,7 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 		})
 	}
 
-	return &chatWithCost{ChatResponse: chatResp, cost: cost, pricing: dispatched.entry.Pricing}, nil
+	return &chatWithCost{ChatResponse: chatResp, cost: cost, pricing: dispatched.entry.Pricing, sent: messages}, nil
 }
 
 // ErrorText renders an error for a log attribute without panicking on
@@ -1813,12 +1831,8 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 	// The chain decides where the walk BEGINS; the walk itself is
 	// unchanged, so the trust floor, health cooldowns and per-attempt
 	// spans all still apply to every candidate after the first.
-	start := a.cfg.PrimaryLabel
 	route := RouteFrom(ctx)
-	if route != nil && route.StartLabel != "" {
-		start = route.StartLabel
-	}
-	chain := a.cfg.Providers.Chain(start)
+	chain := a.cfg.Providers.Chain(a.chainStart(ctx))
 	if len(chain) == 0 {
 		return a.bareDispatch(ctx, req)
 	}

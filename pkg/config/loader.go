@@ -152,10 +152,8 @@ func (c *Config) Validate() error {
 	if err := validateProviderBackups(c.Compute.Providers); err != nil {
 		return err
 	}
-	for _, p := range c.Compute.Providers {
-		if p.MaxConcurrent < 0 {
-			return fmt.Errorf("%w: provider %q: max_concurrent must not be negative", types.ErrInvalidConfig, p.Label)
-		}
+	if err := validateProviderLimits(c.Compute.Providers); err != nil {
+		return err
 	}
 	if err := validateTrustTiers(c.Compute.Providers); err != nil {
 		return err
@@ -284,6 +282,19 @@ func validateProfileCapture(p ProfileCaptureConfig) error {
 // field takes, so somebody who wrote it explicitly meant a tier and
 // got "unset" — and "0 is not a tier" is a far better thing to read
 // than silence.
+// validateProviderLimits rejects negative per-provider limits.
+func validateProviderLimits(providers []ProviderConfig) error {
+	for _, p := range providers {
+		if p.MaxConcurrent < 0 {
+			return fmt.Errorf("%w: provider %q: max_concurrent must not be negative", types.ErrInvalidConfig, p.Label)
+		}
+		if p.ContextTokens < 0 {
+			return fmt.Errorf("%w: provider %q: context_tokens must not be negative", types.ErrInvalidConfig, p.Label)
+		}
+	}
+	return nil
+}
+
 func validateTrustTiers(providers []ProviderConfig) error {
 	for _, p := range providers {
 		if p.TrustTier == types.TrustUnset {
@@ -553,6 +564,7 @@ func validateContextConfig(c ContextConfig) error {
 	}{
 		{"tail_tokens", c.TailTokens},
 		{"history_tool_result_bytes", c.HistoryToolResultBytes},
+		{"response_reserve_tokens", c.ResponseReserveTokens},
 		{"compact_keep_messages", c.CompactKeepMessages},
 		{"compact_trigger_tokens", c.CompactTriggerTokens},
 		{"compact_max_summary_tokens", c.CompactMaxSummaryTokens},
