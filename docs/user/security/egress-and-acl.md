@@ -85,6 +85,8 @@ clawhub_binary_hosts         = ["github.com", "objects.githubusercontent.com"]
 
 **`security.egress_allow_ranges` applies to every role and every port**, including permissive `fetch_url`, so use the narrowest range that works.
 
+Shared address space (`100.64.0.0/10`, which includes tailnets, and `198.18.0.0/15`) and NAT64 or 6to4 addresses that embed a private IPv4 address are refused for every role except `remote/<name>` roles, unless an `egress_allow_ranges` entry covers them or `egress_allow_private_ranges` is set. `fetch_url` also applies its own in-process guard to these ranges regardless, which neither setting lifts.
+
 A `[[remote]]` address (resolved `/32` or `/128`, or `allow_cidr`) is admitted only for its `remote/<name>` role. Every other role is refused that address on every port, checked after DNS resolution, so another hostname pointing at it is refused too. Only an explicit `egress_allow_ranges` entry overrides this.
 
 ### Reaching a service on your own network

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -161,6 +162,14 @@ func ssrfGuard(ctx context.Context, host string) error {
 }
 
 func isBlockedIP(ip net.IP) bool {
+	if addr, ok := netip.AddrFromSlice(ip); ok {
+		if egress.IsSharedRange(addr) {
+			return true
+		}
+		if v4, ok := egress.EmbeddedIPv4(addr); ok && isBlockedIP(net.IP(v4.AsSlice())) {
+			return true
+		}
+	}
 	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
 		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast() {
 		return true
