@@ -341,3 +341,30 @@ automatically retried. Completion audit uses a bounded context independent of
 request cancellation; audit failures after dispatch explicitly report uncertainty.
 Both writes and reads use only the caller/owner's sealed connection. There is no
 direct service REST endpoint in this PR.
+
+## Pull request timeline (#684, PR 2)
+
+`Service.PullRequestTimeline` reads `/repos/{o}/{r}/issues/{n}/timeline` through
+`numberedRepository`, so the scope and policy checks run before a token is issued,
+pages are built locally at `MaxReviewItems`, `responseLimit` applies before decoding,
+path segments are escaped and no provider URL is followed.
+
+GitHub returns the oldest events first, so the read returns the newest window. It
+fetches page 1, and when the Link header has `rel="last"` it parses only the page
+number from it (the URL host and path are never used), fetches that page and, if it
+holds fewer than `MaxReviewItems` events, the page before it (page 1 is reused when
+it is that page). It returns the newest `MaxReviewItems` events in chronological
+order, within `maxTimelineRequests` requests. `oldest_omitted` and `truncated` are set
+when older events were left out. A `rel="last"` that is non-numeric, below 1 or above
+`maxTimelinePage`, or a `rel="next"` without a usable last link, sets `truncated`
+without further requests and returns page 1, so `truncated` without `oldest_omitted`
+means newer events are missing. Consumers must hold, not release, on either.
+
+Kept events are `review_requested`, `review_request_removed`, `ready_for_review`,
+`convert_to_draft`, `head_ref_force_pushed` and `committed`, with actor login, `review_requester` login (the real
+requester, separate from `actor`), requested reviewer or team slug, a full 40-character lowercase SHA (`sha`, or `commit_id` for force
+pushes) and the time (`created_at`, or the committer date for commits). Every other
+type increments `omitted`. A missing, null or unparseable time is left empty, never
+filled; logins with control characters or over `maxLoginBytes` are dropped. The tool
+`github_pull_request_timeline` is a read in every role set and its output uses the
+untrusted wrapper.

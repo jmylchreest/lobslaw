@@ -306,6 +306,9 @@ func TestHobGitHubRefusesOutOfRoleAndRepository(t *testing.T) {
 		if _, err := n.githubSvc.PullRequests(ctx, "acme", "repo", ""); err == nil || !strings.Contains(err.Error(), "scope") {
 			t.Fatalf("read scope %v", err)
 		}
+		if _, err := n.githubSvc.PullRequestTimeline(ctx, "acme", "repo", 7); err == nil || !strings.Contains(err.Error(), "scope") {
+			t.Fatalf("timeline scope %v", err)
+		}
 		if _, err := n.githubSvc.Comment(ctx, "acme", "repo", 7, "comment"); err == nil || !strings.Contains(err.Error(), "scope") {
 			t.Fatalf("write scope %v", err)
 		}
