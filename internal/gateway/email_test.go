@@ -603,8 +603,8 @@ func TestEmailOutboxRecordsStayWithinTheirBudget(t *testing.T) {
 	}
 }
 
-// A reply whose References would overflow its record keeps the newest of them rather than going unkept.
-func TestEmailOutboxTrimsOldestReferences(t *testing.T) {
+// A reply whose References would overflow its record keeps the thread root and the newest of them, so the next message stays in the same conversation.
+func TestEmailOutboxTrimsReferencesKeepingTheRoot(t *testing.T) {
 	t.Parallel()
 	var refs []string
 	for i := range 4000 {
@@ -614,11 +614,16 @@ func TestEmailOutboxTrimsOldestReferences(t *testing.T) {
 	if err != nil || len(raw) > emailMaxRecordBytes {
 		t.Fatalf("record %d bytes, err %v", len(raw), err)
 	}
-	if len(r.References) == 0 || len(r.References) == len(refs) || r.References[len(r.References)-1] != refs[len(refs)-1] {
-		t.Fatalf("kept %d of %d references, newest kept %v", len(r.References), len(refs), r.References[len(r.References)-1] == refs[len(refs)-1])
+	kept := r.References
+	if len(kept) < 2 || len(kept) == len(refs) || kept[0] != refs[0] || kept[len(kept)-1] != refs[len(refs)-1] {
+		t.Fatalf("kept %d of %d references", len(kept), len(refs))
+	}
+	followUp := mailbox.Header{MessageID: "<next@example.com>", References: append(slices.Clone(kept), r.MessageID)}
+	if got, want := mailbox.ThreadKey(followUp), mailbox.ThreadKey(mailbox.Header{MessageID: "<x@example.com>", References: refs}); got != want {
+		t.Fatalf("follow-up thread %s, want %s", got, want)
 	}
 	var back emailOutgoing
-	if err := decodeOutgoing(raw, &back); err != nil || back.Reply.Text != r.Text || len(back.Reply.References) != len(r.References) {
+	if err := decodeOutgoing(raw, &back); err != nil || back.Reply.Text != r.Text || len(back.Reply.References) != len(kept) {
 		t.Fatalf("round trip: %v", err)
 	}
 }
@@ -676,7 +681,7 @@ func TestEmailInterruptedMoveSendsOnce(t *testing.T) {
 	sent := &sentMail{}
 	h := newTestEmailHandler(t, EmailConfig{ChannelState: state, Outbox: outbox}, &scriptedRunner{}, sent)
 	old.Reply.Text = capEmailReply(old.Reply.Text)
-	if _, err := h.place(t.Context(), emailOutgoing{Reply: old.Reply}); err != nil {
+	if _, err := h.place(t.Context(), emailOutgoing{Reply: old.Reply, MovedFrom: emailOutboxSlot(7)}); err != nil {
 		t.Fatal(err)
 	}
 	src := newFakeMailbox()
@@ -693,7 +698,7 @@ func TestEmailMoveMarksTheOldSlotInFlight(t *testing.T) {
 	state := legacyOutbox(t, emailOutboxSlot(0), emailLegacyOutgoing{Reply: legacyReply("<e@example.net>")})
 	h := newTestEmailHandler(t, EmailConfig{ChannelState: state, Outbox: newMemEmailOutbox()}, &scriptedRunner{}, &sentMail{})
 	raw, _ := state.Get(t.Context(), ChannelEmail, emailOutboxSlot(0))
-	if err := h.moveLegacyReply(t.Context(), emailOutboxSlot(0), raw); err != nil {
+	if _, err := h.moveLegacyReply(t.Context(), emailOutboxSlot(0), raw); err != nil {
 		t.Fatal(err)
 	}
 	marked, _ := state.Get(t.Context(), ChannelEmail, emailOutboxSlot(0))
@@ -702,5 +707,48 @@ func TestEmailMoveMarksTheOldSlotInFlight(t *testing.T) {
 	}
 	if err := json.Unmarshal(marked, &previous); err != nil || !previous.InFlight {
 		t.Fatalf("old slot during the move: %s", marked)
+	}
+}
+
+// A moved reply is held while its old slot cannot be freed, so it is sent once, after the old copy is gone.
+func TestEmailMovedReplyWaitsForItsOldSlotToClear(t *testing.T) {
+	t.Parallel()
+	slot := emailOutboxSlot(200)
+	raw, err := json.Marshal(emailLegacyOutgoing{Reply: legacyReply("<f@example.net>"), Attempts: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := &pickyState{values: map[string][]byte{ChannelEmail + ":" + slot: raw}}
+	state.failing(func(key string, value []byte) bool { return key == slot && len(value) == 0 })
+	cfg := EmailConfig{ChannelState: state, Outbox: newMemEmailOutbox()}
+	sent := &sentMail{}
+	src := newFakeMailbox()
+	for range 2 {
+		pollOnce(t, newTestEmailHandler(t, cfg, &scriptedRunner{}, sent), src)
+	}
+	if sent.attempts != 0 {
+		t.Fatalf("sent %d times while the old copy remained", sent.attempts)
+	}
+	state.failing(nil)
+	for range 3 {
+		pollOnce(t, newTestEmailHandler(t, cfg, &scriptedRunner{}, sent), src)
+	}
+	if sent.attempts != 1 || len(sent.all()) != 1 {
+		t.Fatalf("attempts %d, delivered %d", sent.attempts, len(sent.all()))
+	}
+}
+
+// Without a durable outbox the old outbox is left alone, so a restart cannot lose what it holds.
+func TestEmailLeavesTheOldOutboxWithoutADurableOutbox(t *testing.T) {
+	t.Parallel()
+	slot := emailOutboxSlot(3)
+	state := legacyOutbox(t, slot, emailLegacyOutgoing{Reply: legacyReply("<g@example.net>")})
+	before, _ := state.Get(t.Context(), ChannelEmail, slot)
+	sent := &sentMail{}
+	h := newTestEmailHandler(t, EmailConfig{ChannelState: state}, &scriptedRunner{}, sent)
+	pollOnce(t, h, newFakeMailbox())
+	after, _ := state.Get(t.Context(), ChannelEmail, slot)
+	if sent.attempts != 0 || !bytes.Equal(before, after) {
+		t.Fatalf("attempts %d, old slot changed %v", sent.attempts, !bytes.Equal(before, after))
 	}
 }
