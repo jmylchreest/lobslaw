@@ -226,8 +226,11 @@ const BucketReviewReceipts = "review_receipts"
 // BucketReviewDecisions holds each responsibility's bounded decision log, keyed by responsibility ID and time (contract 11).
 const BucketReviewDecisions = "review_decisions"
 
+// BucketReviewResponsibilitiesRetired holds one small record per deleted responsibility ID so the ID is never reused (contract 11).
+const BucketReviewResponsibilitiesRetired = "review_responsibilities_retired"
+
 // reviewBuckets are created only by the 10 to 11 activation.
-var reviewBuckets = []string{BucketReviewResponsibilities, BucketReviewObservations, BucketReviewReceipts, BucketReviewDecisions}
+var reviewBuckets = []string{BucketReviewResponsibilities, BucketReviewObservations, BucketReviewReceipts, BucketReviewDecisions, BucketReviewResponsibilitiesRetired}
 
 // allBuckets lists every bucket the store ensures exists on open.
 var allBuckets = []string{
@@ -276,4 +279,5 @@ var allBuckets = []string{
 	BucketReviewObservations,
 	BucketReviewReceipts,
 	BucketReviewDecisions,
+	BucketReviewResponsibilitiesRetired,
 }
