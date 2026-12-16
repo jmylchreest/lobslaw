@@ -23,7 +23,7 @@ Every node has:
 
 - The cluster CA cert (`certs/ca.pem`) — public, distributed.
 - Its own keypair signed by the CA (`certs/node.pem` + `certs/node-key.pem`).
-- The CA private key (`certs/ca-key.pem`) is **only on the bootstrap host**. Single-node deployments keep it on the host that generated it; multi-node deployments sign on a designated bootstrap node and don't distribute the CA private key.
+- The CA private key (`certs/ca-key.pem`) belongs **only on the bootstrap host**. `lobslaw init` does not keep it there: it writes `ca-key.pem` into the node's own `certs/` directory, beside `node-key.pem`. On a node set up that way, the key stays on that node until you move it, so a compromise of the node lets an attacker mint node certificates that peers accept.
 
 For a single-node deployment, mTLS is still wired — it covers the gateway listen socket and is the foundation for adding peers later without changing trust roots. You're paying minimal cost for considerable future flexibility.
 
@@ -85,6 +85,19 @@ For multi-node:
 2. Copy `ca.pem` (only — **not** `ca-key.pem`) to peers.
 3. On each peer, run `sign-node` against a copy of the CA key kept on the bootstrap host (over a side channel: SSH, password-protected file transfer, etc.).
 4. Discard the CA private key when no further joins are anticipated, or keep it offline.
+
+A node started with `lobslaw init` already has `certs/ca-key.pem`. Once its peers are signed, move that file to the same offline storage as the bootstrap copy. To sign a later node, copy the key back to the signing node for that one call, and pass it explicitly:
+
+```bash
+lobslaw cluster sign-node \
+  --ca-cert   certs/ca.pem \
+  --ca-key    /secure/offline/ca-key.pem \
+  --node-cert certs/node-2.pem \
+  --node-key  certs/node-2-key.pem \
+  --node-id   node-2
+```
+
+`--config` only finds the key when it sits beside `ca.pem`, so pass `--ca-key` explicitly. Delete the copy on the node when signing is done.
 
 ## Trust model
 
