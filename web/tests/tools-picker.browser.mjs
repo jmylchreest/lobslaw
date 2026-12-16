@@ -68,7 +68,7 @@ try {
   const openTools = async () => {
     await page.goto(`${origin}/bots/chief`);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    return page.getByLabel("Tools", { exact: true });
+    return page.getByRole("combobox", { name: "Tools", exact: true });
   };
   let tools = await openTools();
   await page.getByText("removed-guide is not installed on this node.").waitFor();
