@@ -34,6 +34,11 @@ const (
 	maxPathBytes         = 4096
 	maxRefBytes          = 1024
 	pageSize             = 100
+	maxLoginBytes        = 100
+	maxTimelineRequests  = 3
+	maxNodeIDBytes       = 100
+	maxEventIDBytes      = 19
+	maxTimelinePage      = 1000
 	credentialScope      = "github:read"
 	diffTruncationMarker = "\n[GitHub diff truncated at byte limit. List changed files with github_pull_request, then fetch diffs per file with github_pull_request_diff using path.]\n"
 )

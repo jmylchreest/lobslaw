@@ -46,6 +46,7 @@ func TestRepositoryScope(t *testing.T) {
 				func() error { _, err := svc.PullRequest(ctx, tc.owner, tc.repo, 7); return err },
 				func() error { _, err := svc.PullRequestDiff(ctx, tc.owner, tc.repo, 7, ""); return err },
 				func() error { _, err := svc.File(ctx, tc.owner, tc.repo, "file.txt", ""); return err },
+				func() error { _, err := svc.PullRequestTimeline(ctx, tc.owner, tc.repo, 7); return err },
 			} {
 				if tc.allowed {
 					seed(ctx, t, vault, time.Now().Add(time.Hour))
