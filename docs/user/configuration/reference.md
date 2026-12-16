@@ -129,12 +129,13 @@ reverse-proxy requirements, copyable policies, and account-linking commands.
 
 ### `[security.github]`
 
-Disabled by default. The per-user read-only connector requires a GitHub App with
-Device Flow enabled and read-only Metadata, Contents and Pull requests permissions.
+Disabled by default. The per-user connector requires a GitHub App with Device Flow
+enabled. Reads need read-only Metadata, Contents and Pull requests permissions;
+writes need the read/write permissions listed in [GitHub](../features/github.md#operator-setup).
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `enabled` | `false` | Register the connector command and read tools |
+| `enabled` | `false` | Register the connector command and the read and write tools |
 | `client_id` | empty | GitHub App Client ID; required when enabled |
 | `client_secret_ref` | empty | Optional and normally unnecessary; refresh works without it |
 | `api_base_url` | `https://api.github.com` | HTTPS API URL, without credentials, query or fragment |
