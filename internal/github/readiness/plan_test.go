@@ -109,6 +109,21 @@ func TestPlanSlices(t *testing.T) {
 	})
 }
 
+func TestPlanSlicesRefusesPathsRedactionWouldHide(t *testing.T) {
+	token := "ghp_" + strings.Repeat("A", 20)
+	for name, in := range map[string]PlanInput{
+		"a token-shaped changed file": input("src/" + token + ".go"),
+		"a path carrying the marker":  input("src/[redacted].go"),
+		"a token-shaped rules path":   {Key: newScenario().snap.Key, RulesPaths: []string{"docs/" + token + ".md"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := PlanSlices(in); !errors.Is(err, ErrPlanUncoverable) {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}
+
 func manyFiles(n int) []string {
 	out := make([]string, n)
 	for i := range out {

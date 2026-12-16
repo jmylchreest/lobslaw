@@ -219,6 +219,9 @@ var redactPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`),
 }
 
+// RedactedMarker replaces each credential-shaped span; text carrying it no longer says what it held.
+const RedactedMarker = "[redacted]"
+
 // Redact replaces credential-shaped substrings with a marker.
 //
 // For tool errors and MCP output on their way to a log or to the
@@ -228,7 +231,7 @@ var redactPatterns = []*regexp.Regexp{
 // readable.
 func Redact(s string) string {
 	for _, re := range redactPatterns {
-		s = re.ReplaceAllString(s, "[redacted]")
+		s = re.ReplaceAllString(s, RedactedMarker)
 	}
 	return s
 }
@@ -242,7 +245,7 @@ func RedactPreservingLines(s string) string {
 		s = re.ReplaceAllStringFunc(s, func(match string) string {
 			var b strings.Builder
 			for len(match) > 0 {
-				b.WriteString("[redacted]")
+				b.WriteString(RedactedMarker)
 				i := strings.IndexByte(match, '\n')
 				if i < 0 {
 					break

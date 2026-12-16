@@ -15,6 +15,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/github"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -40,6 +41,8 @@ var (
 	ErrPlanIncomplete = errors.New("readiness: changed files are incomplete")
 	// ErrPlanInvalid marks a plan that fails validation.
 	ErrPlanInvalid = errors.New("readiness: invalid review plan")
+	// ErrPlanUncoverable means a path changes under receipt redaction, so no stored receipt can prove it was read.
+	ErrPlanUncoverable = errors.New("readiness: a planned path cannot be proven read")
 )
 
 // PlanKey is the identity a plan and every receipt for it are bound to.
@@ -100,6 +103,9 @@ func PlanSlices(in PlanInput) ([]Plan, error) {
 	for _, p := range slices.Concat(headFiles, baseFiles, rules) {
 		if !validPlanPath(p) {
 			return nil, planInvalid("path %q", p)
+		}
+		if !coverablePath(p) {
+			return nil, fmt.Errorf("%w: %q", ErrPlanUncoverable, p)
 		}
 	}
 	perspectives := slices.Clone(in.Slices.GetPerspectives())
@@ -201,6 +207,11 @@ func validPlanPath(p string) bool {
 		}
 	}
 	return true
+}
+
+// coverablePath is false when receipt redaction would alter the path or it already carries the marker, since stored receipts hold the redacted form.
+func coverablePath(p string) bool {
+	return !strings.Contains(p, promptguard.RedactedMarker) && promptguard.Redact(p) == p
 }
 
 // Validate checks every field and that the slice ID is the hash of the plan's own content.

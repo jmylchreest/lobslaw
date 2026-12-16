@@ -179,7 +179,9 @@ A slice's receipt comes only from the task record's trusted receipts, never from
 perspectives sorted, groups of `max_files_per_slice`, default 10). Files that still exist are read at the
 head, removed files at the base, and the profile's rules paths at the base (a PR cannot weaken the rules it
 is judged by). The caller resolves the rules paths from the profile. A truncated changed-file list gives
-`ErrPlanIncomplete`: no plan, so no reviewed head. The slice ID is `s` plus a SHA-256 prefix of the key,
+`ErrPlanIncomplete`: no plan, so no reviewed head. Stored receipts are redacted, so a path that redaction
+would change, or that already carries `[redacted]`, gives `ErrPlanUncoverable`: no receipt could prove it was
+read, and the caller holds rather than plan a slice that can never complete. The slice ID is `s` plus a SHA-256 prefix of the key,
 perspective, attempt, group and every path, so `ParsePlan` rejects a tampered plan. The responsibility
 revision is data and not part of the ID, so a config edit keeps earlier receipts. Receipts are create-if-absent
 per slice, so a retry of a PARTIAL or UNCERTAIN slice needs a higher `Attempt` (a new ID); PR6 owns that decision.
@@ -195,7 +197,8 @@ and `truncated` equal to "not the whole file". Repository text sits inside strin
 it are neutralised, so it cannot add top-level fields; duplicate names make the output ambiguous and it is
 refused. A file is covered only when its windows, which must agree on the total, together span 1 to
 `total_lines`; a truncated window covers only its lines. `refused`, `approval_required`, `budget_required` and
-unrecorded statuses never count, and `outcome_unknown` marks the coverage uncertain.
+unrecorded statuses never count, and `outcome_unknown` marks the coverage uncertain. A receipt whose path
+carries `[redacted]` never counts, since it stands for every raw path that redacts the same way.
 
 A per-file `github_pull_request_diff` and `github_compare` never count: they are not pinned to a SHA, so they
 cannot prove which head was read. Every required file (changed files and rules paths) needs a full pinned

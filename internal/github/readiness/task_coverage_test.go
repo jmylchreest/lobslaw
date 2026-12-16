@@ -644,3 +644,17 @@ func TestPreviousHeadNeedsTheHeadMarker(t *testing.T) {
 		t.Fatalf("the baseline is not the marker time, so an earlier reply counted: %+v", d)
 	}
 }
+
+func TestCoverageRefusesRedactedReceiptPaths(t *testing.T) {
+	plan := testPlan(t, []string{"src/[redacted].go", "src/ok.go"}, nil, nil)
+	decoy := fileRead{call: "1", path: "src/ghp_" + strings.Repeat("A", 20) + ".go", ref: plan.Key.Head, start: 1, end: 3, total: 3}.receipt()
+	decoy.Args = promptguard.Redact(decoy.Args)
+	if !strings.Contains(decoy.Args, `"src/[redacted].go"`) {
+		t.Fatalf("stored args %s", decoy.Args)
+	}
+	honest := fullRead("2", "src/ok.go", plan.Key.Head, 4)
+	got := CoverageFromTask(plan, slices.Values([]*pb.TurnToolInvocation{decoy, honest}))
+	if !slices.Equal(got.Missing, []string{"head:src/[redacted].go"}) || !slices.Equal(got.Covered, []string{"head:src/ok.go"}) || !slices.Equal(got.CallIDs, []string{"2"}) {
+		t.Fatalf("%+v", got)
+	}
+}
