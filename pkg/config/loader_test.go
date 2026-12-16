@@ -246,6 +246,18 @@ func TestValidateContextConfigAllowsExplicitZero(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsNegativeContextWindowSettings(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]*Config{
+		"context_tokens":          {Compute: ComputeConfig{Providers: []ProviderConfig{{Label: "p", ContextTokens: -1}}}},
+		"response_reserve_tokens": {Compute: ComputeConfig{Context: ContextConfig{ResponseReserveTokens: new(-1)}}},
+	} {
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("negative %s: got %v", name, err)
+		}
+	}
+}
+
 // A typo in queue_mode silently became "serial" in the parser. Serial
 // is the safe mode, so nothing breaks — which is the problem: an
 // operator who asked for "debounce " and got serialisation would have

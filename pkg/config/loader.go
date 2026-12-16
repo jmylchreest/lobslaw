@@ -3,6 +3,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/mail"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -152,10 +154,8 @@ func (c *Config) Validate() error {
 	if err := validateProviderBackups(c.Compute.Providers); err != nil {
 		return err
 	}
-	for _, p := range c.Compute.Providers {
-		if p.MaxConcurrent < 0 {
-			return fmt.Errorf("%w: provider %q: max_concurrent must not be negative", types.ErrInvalidConfig, p.Label)
-		}
+	if err := validateProviderLimits(c.Compute.Providers); err != nil {
+		return err
 	}
 	if err := validateTrustTiers(c.Compute.Providers); err != nil {
 		return err
@@ -199,7 +199,12 @@ func (c *Config) Validate() error {
 	if err := validateSandboxRequire(c.Sandbox.Require); err != nil {
 		return err
 	}
-	signals := 0
+	return validateGatewayChannels(c)
+}
+
+// validateGatewayChannels checks [[gateway.channels]] entries against each other and their type.
+func validateGatewayChannels(c *Config) error {
+	signals, emails := 0, 0
 	for _, ch := range c.Gateway.Channels {
 		// One bot number, one signal-cli: `lobslaw signal link` and the
 		// node must agree on which entry, data directory and account.
@@ -208,11 +213,46 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("%w: only one [[gateway.channels]] entry may have type = \"signal\"", types.ErrInvalidConfig)
 			}
 		}
+		if ch.Type == "email" {
+			if emails++; emails > 1 {
+				return fmt.Errorf("%w: only one [[gateway.channels]] entry may have type = \"email\"", types.ErrInvalidConfig)
+			}
+			if err := validateEmailChannel(ch); err != nil {
+				return err
+			}
+		}
 		if ch.NotifyTasks && (ch.Type != "telegram" || c.UIWeb.PublicURL == "") {
 			return fmt.Errorf("%w: notify_tasks requires a Telegram channel and [ui-web].public_url", types.ErrInvalidConfig)
 		}
 		if ch.Ingest != nil && ch.Type != "webhook" {
 			return fmt.Errorf("%w: ingest is only supported on webhook channels", types.ErrInvalidConfig)
+		}
+	}
+	return nil
+}
+
+// validateEmailChannel checks an email channel's addresses, credentials and sender checks.
+func validateEmailChannel(ch GatewayChannelConfig) error {
+	if _, err := mail.ParseAddress(ch.Address); err != nil || !strings.Contains(ch.Address, "@") {
+		return fmt.Errorf("%w: email channel: address %q is not an email address", types.ErrInvalidConfig, ch.Address)
+	}
+	for key, addr := range map[string]string{"imap_addr": ch.IMAPAddr, "smtp_addr": ch.SMTPAddr} {
+		if host, port, err := net.SplitHostPort(addr); err != nil || host == "" || port == "" {
+			return fmt.Errorf("%w: email channel: %s %q must be host:port", types.ErrInvalidConfig, key, addr)
+		}
+	}
+	if strings.TrimSpace(ch.PasswordRef) == "" {
+		return fmt.Errorf("%w: email channel: password_ref is required", types.ErrInvalidConfig)
+	}
+	if len(ch.TrustedAuthservIDs) == 0 {
+		return fmt.Errorf("%w: email channel: trusted_authserv_ids is required; it names the receiving server whose SPF and DKIM results are believed", types.ErrInvalidConfig)
+	}
+	if ch.PollInterval < 0 {
+		return fmt.Errorf("%w: email channel: poll_interval must not be negative", types.ErrInvalidConfig)
+	}
+	for sender := range ch.UserScopes {
+		if _, err := mail.ParseAddress(sender); err != nil {
+			return fmt.Errorf("%w: email channel: user_scopes key %q is not an email address", types.ErrInvalidConfig, sender)
 		}
 	}
 	return nil
@@ -284,6 +324,19 @@ func validateProfileCapture(p ProfileCaptureConfig) error {
 // field takes, so somebody who wrote it explicitly meant a tier and
 // got "unset" — and "0 is not a tier" is a far better thing to read
 // than silence.
+// validateProviderLimits rejects negative per-provider limits.
+func validateProviderLimits(providers []ProviderConfig) error {
+	for _, p := range providers {
+		if p.MaxConcurrent < 0 {
+			return fmt.Errorf("%w: provider %q: max_concurrent must not be negative", types.ErrInvalidConfig, p.Label)
+		}
+		if p.ContextTokens < 0 {
+			return fmt.Errorf("%w: provider %q: context_tokens must not be negative", types.ErrInvalidConfig, p.Label)
+		}
+	}
+	return nil
+}
+
 func validateTrustTiers(providers []ProviderConfig) error {
 	for _, p := range providers {
 		if p.TrustTier == types.TrustUnset {
@@ -553,6 +606,7 @@ func validateContextConfig(c ContextConfig) error {
 	}{
 		{"tail_tokens", c.TailTokens},
 		{"history_tool_result_bytes", c.HistoryToolResultBytes},
+		{"response_reserve_tokens", c.ResponseReserveTokens},
 		{"compact_keep_messages", c.CompactKeepMessages},
 		{"compact_trigger_tokens", c.CompactTriggerTokens},
 		{"compact_max_summary_tokens", c.CompactMaxSummaryTokens},
