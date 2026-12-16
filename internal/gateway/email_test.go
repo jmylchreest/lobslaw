@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -397,13 +398,13 @@ func TestEmailRetriesAReplyTheServerNeverTook(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			state := &memChannelState{}
+			cfg := EmailConfig{ChannelState: &memChannelState{}, Outbox: newMemEmailOutbox()}
 			sent := &sentMail{errs: tc.errs}
-			h := newTestEmailHandler(t, EmailConfig{ChannelState: state}, &scriptedRunner{replies: []string{"done"}}, sent)
+			h := newTestEmailHandler(t, cfg, &scriptedRunner{replies: []string{"done"}}, sent)
 			src := newFakeMailbox(emailText(emailTestOwner, "m1@example.com", emailTestPass, "do it"))
 			pollOnce(t, h, src)
 			// After a restart, from the replicated outbox.
-			restarted := newTestEmailHandler(t, EmailConfig{ChannelState: state}, &scriptedRunner{}, sent)
+			restarted := newTestEmailHandler(t, cfg, &scriptedRunner{}, sent)
 			pollOnce(t, restarted, src)
 			pollOnce(t, restarted, src)
 			sent.mu.Lock()
@@ -477,49 +478,121 @@ func TestEmailTakesDeferredMailInTurn(t *testing.T) {
 	}
 }
 
+func newMemEmailOutbox() *memEmailOutbox {
+	return &memEmailOutbox{slots: make(map[string]memEmailSlot)}
+}
+
+// testOutbox wraps an outbox: failSwap refuses chosen writes, and stale serves reads from a copy taken earlier, as a lagging replica would.
+type testOutbox struct {
+	*memEmailOutbox
+	mu       sync.Mutex
+	failSwap func(value []byte) bool
+	stale    map[string]memEmailSlot
+	largest  int
+}
+
+func (o *testOutbox) Load(ctx context.Context, slot string) ([]byte, uint64, error) {
+	o.mu.Lock()
+	stale, ok := o.stale[slot]
+	o.mu.Unlock()
+	if ok {
+		return slices.Clone(stale.value), stale.revision, nil
+	}
+	return o.memEmailOutbox.Load(ctx, slot)
+}
+
+func (o *testOutbox) Swap(ctx context.Context, slot string, revision uint64, value []byte) error {
+	o.mu.Lock()
+	fail := o.failSwap
+	o.largest = max(o.largest, len(value))
+	o.mu.Unlock()
+	if fail != nil && fail(value) {
+		return errors.New("raft apply: no leader")
+	}
+	return o.memEmailOutbox.Swap(ctx, slot, revision, value)
+}
+
+// freeze makes later reads see the outbox as it is now.
+func (o *testOutbox) freeze() {
+	o.memEmailOutbox.mu.Lock()
+	defer o.memEmailOutbox.mu.Unlock()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.stale = maps.Clone(o.slots)
+}
+
 // A reply the server accepted is not sent again when clearing it from the outbox failed.
 func TestEmailNeverResendsAnAcceptedReply(t *testing.T) {
 	t.Parallel()
-	state := &pickyState{}
-	state.failing(func(key string, value []byte) bool {
-		return strings.HasPrefix(key, emailOutboxPrefix) && len(value) == 0
-	})
+	outbox := &testOutbox{memEmailOutbox: newMemEmailOutbox(), failSwap: func(value []byte) bool { return len(value) == 0 }}
+	cfg := EmailConfig{ChannelState: &memChannelState{}, Outbox: outbox}
 	sent := &sentMail{}
 	runner := &scriptedRunner{replies: []string{"done"}}
 	src := newFakeMailbox(emailText(emailTestOwner, "m1@example.com", emailTestPass, "do it"))
-	pollOnce(t, newTestEmailHandler(t, EmailConfig{ChannelState: state}, runner, sent), src)
-	state.failing(nil)
-	restarted := newTestEmailHandler(t, EmailConfig{ChannelState: state}, runner, sent)
+	pollOnce(t, newTestEmailHandler(t, cfg, runner, sent), src)
+	outbox.mu.Lock()
+	outbox.failSwap = nil
+	outbox.mu.Unlock()
+	restarted := newTestEmailHandler(t, cfg, runner, sent)
 	pollOnce(t, restarted, src)
 	pollOnce(t, restarted, src)
 	if sent.attempts != 1 || len(sent.all()) != 1 || len(runner.runs()) != 1 {
 		t.Fatalf("attempts %d, delivered %d, runs %d", sent.attempts, len(sent.all()), len(runner.runs()))
 	}
-	if raw, _ := restarted.loadSlotRaw(t.Context(), 0); len(raw) != 0 {
+	if _, used, _ := restarted.loadSlot(t.Context(), emailOutboxSlot(0)); used {
 		t.Fatal("the uncertain reply was left in the outbox")
 	}
 }
 
-// Each kept reply is its own write, so a queue of large replies never makes one oversized proposal.
+// A node reading the outbox from before a retry was accepted cannot claim the slot, so the reply is not sent twice.
+func TestEmailStaleOutboxReadNeverResends(t *testing.T) {
+	t.Parallel()
+	outbox := &testOutbox{memEmailOutbox: newMemEmailOutbox()}
+	cfg := EmailConfig{ChannelState: &memChannelState{}, Outbox: outbox}
+	notSent := fmt.Errorf("%w: smtp dial: connection refused", mailbox.ErrNotSent)
+	sent := &sentMail{errs: []error{notSent}}
+	src := newFakeMailbox(emailText(emailTestOwner, "m1@example.com", emailTestPass, "do it"))
+	pollOnce(t, newTestEmailHandler(t, cfg, &scriptedRunner{replies: []string{"done"}}, sent), src)
+	// The lagging replica still sees the reply waiting for a retry.
+	outbox.freeze()
+	outbox.mu.Lock()
+	lagging := outbox.stale
+	outbox.stale = nil
+	outbox.mu.Unlock()
+	pollOnce(t, newTestEmailHandler(t, cfg, &scriptedRunner{}, sent), src)
+	if len(sent.all()) != 1 {
+		t.Fatalf("retry not delivered: %d", len(sent.all()))
+	}
+	outbox.mu.Lock()
+	outbox.stale = lagging
+	outbox.mu.Unlock()
+	pollOnce(t, newTestEmailHandler(t, cfg, &scriptedRunner{}, sent), src)
+	if sent.attempts != 2 || len(sent.all()) != 1 {
+		t.Fatalf("a stale read sent the reply again: attempts %d, delivered %d", sent.attempts, len(sent.all()))
+	}
+}
+
+// Each kept reply is its own write, so a queue of large replies never makes one oversized record.
 func TestEmailOutboxWritesStayOneReplyLong(t *testing.T) {
 	t.Parallel()
 	const queued = 8
-	state := &pickyState{}
+	outbox := &testOutbox{memEmailOutbox: newMemEmailOutbox()}
 	notSent := fmt.Errorf("%w: smtp dial: connection refused", mailbox.ErrNotSent)
 	sent := &sentMail{errs: slices.Repeat([]error{notSent}, queued)}
-	runner := &scriptedRunner{replies: slices.Repeat([]string{strings.Repeat("x", 2*emailMaxReplyBytes)}, queued)}
-	h := newTestEmailHandler(t, EmailConfig{ChannelState: state}, runner, sent)
+	// Markup is the worst case for JSON escaping.
+	runner := &scriptedRunner{replies: slices.Repeat([]string{strings.Repeat("<", 2*emailMaxReplyBytes)}, queued)}
+	h := newTestEmailHandler(t, EmailConfig{ChannelState: &memChannelState{}, Outbox: outbox}, runner, sent)
 	src := newFakeMailbox()
 	for i := range queued {
 		src.add(emailText(emailTestOwner, fmt.Sprintf("m%d@example.com", i), emailTestPass, "do it"))
 	}
 	pollOnce(t, h, src)
-	for slot := range queued {
-		if out, ok, err := h.loadSlot(t.Context(), slot); err != nil || !ok || out.InFlight || out.Attempts != 1 {
-			t.Fatalf("slot %d: %+v kept %v err %v", slot, out, ok, err)
+	for n := range queued {
+		if out, used, err := h.loadSlot(t.Context(), emailOutboxSlot(n)); err != nil || !used || out.InFlight || out.Attempts != 1 {
+			t.Fatalf("slot %d: %+v kept %v err %v", n, out, used, err)
 		}
 	}
-	if state.largest > emailMaxReplyBytes+emailMaxReplyBytes/4 {
-		t.Fatalf("largest outbox write %d bytes for %d queued replies", state.largest, queued)
+	if outbox.largest > emailMaxReplyBytes+emailMaxReplyBytes/4 {
+		t.Fatalf("largest outbox write %d bytes for %d queued replies", outbox.largest, queued)
 	}
 }

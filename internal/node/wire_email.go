@@ -6,6 +6,8 @@ import (
 	"net"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
@@ -14,6 +16,8 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/singleton"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/config"
+	"github.com/jmylchreest/lobslaw/pkg/crypto"
+	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 // emailLeaseName is the email channel's lease: one node polls the mailbox, so two never race to answer it.
@@ -24,6 +28,35 @@ const emailLeaseTTL = 30 * time.Second
 
 // emailStopWait bounds how long shutdown waits for the poller to stop and release its lease.
 const emailStopWait = 10 * time.Second
+
+const (
+	// emailOutboxOwner and emailOutboxKind mark the email outbox's records in integration state.
+	emailOutboxOwner = "gateway/email"
+	emailOutboxKind  = "email-outbox"
+	// emailOutboxRetention is how long an untouched outbox slot lives before the reaper removes it; every write renews it.
+	emailOutboxRetention = 30 * 24 * time.Hour
+)
+
+// emailOutbox keeps the email outbox in encrypted integration state, whose compare-and-swap the leader decides, so a stale read cannot claim a slot.
+type emailOutbox struct{ store *memory.IntegrationStateStore }
+
+func (o emailOutbox) Load(ctx context.Context, slot string) ([]byte, uint64, error) {
+	rec, err := o.store.Get(ctx, emailOutboxOwner+"/"+slot)
+	if memory.IsCredentialNotFound(err) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	return rec.Data, rec.Revision, nil
+}
+
+func (o emailOutbox) Swap(ctx context.Context, slot string, revision uint64, value []byte) error {
+	return o.store.Save(ctx, &lobslawv1.IntegrationStateRecord{
+		Id: emailOutboxOwner + "/" + slot, Owner: emailOutboxOwner, Kind: emailOutboxKind, Data: value,
+		ExpiresAt: timestamppb.New(time.Now().Add(emailOutboxRetention)), Revision: revision,
+	})
+}
 
 // emailChannel polls the mailbox while this node holds the channel's lease.
 type emailChannel struct {
@@ -50,6 +83,10 @@ func (n *Node) wireEmail(ch config.GatewayChannelConfig, runner turn.Runner) err
 	var channelState gateway.ChannelStateStore
 	if n.raft != nil && n.store != nil {
 		channelState = memory.NewChannelStateService(n.raft, n.store)
+	}
+	var outbox gateway.EmailOutboxStore
+	if n.integrationState != nil && n.cfg.MemoryKey != (crypto.Key{}) {
+		outbox = emailOutbox{store: n.integrationState}
 	}
 	h, err := gateway.NewEmailHandler(gateway.EmailConfig{
 		Address:              ch.Address,
@@ -84,6 +121,7 @@ func (n *Node) wireEmail(ch config.GatewayChannelConfig, runner turn.Runner) err
 		SessionGrants:     n.sessionGrantsView(),
 		CommandAuthorizer: n.commandAuthorizerOrNil(),
 		ChannelState:      channelState,
+		Outbox:            outbox,
 		Logger:            n.log.With("channel", "email"),
 	}, runner)
 	if err != nil {
