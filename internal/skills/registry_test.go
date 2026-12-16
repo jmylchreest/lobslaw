@@ -303,3 +303,18 @@ handler: h.sh`), 0o644)
 		t.Error("broken skill should NOT register")
 	}
 }
+
+func TestRegistryPutRefusesBuiltinName(t *testing.T) {
+	t.Parallel()
+	r := NewRegistry(nil)
+	r.SetBuiltinGuard(func(name string) bool { return name == "current_time" })
+	r.Put(stubSkill("current_time", "1.0.0", "/tmp/a"))
+	r.Put(stubSkill("greeter", "1.0.0", "/tmp/b"))
+
+	if _, err := r.Get("current_time"); err == nil {
+		t.Error("a skill named like a builtin was registered")
+	}
+	if _, err := r.Get("greeter"); err != nil {
+		t.Errorf("a normal skill was refused: %v", err)
+	}
+}

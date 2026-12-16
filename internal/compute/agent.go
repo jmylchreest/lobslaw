@@ -2408,7 +2408,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 	})
 	exposed := true
 	if a.cfg.Executor != nil {
-		if tool, ok := a.cfg.Executor.registry.Get(tc.Name); ok {
+		if tool, ok := a.cfg.Executor.registry.Get(tc.Name); ok && !strings.HasPrefix(tool.Path, BuiltinScheme) {
 			exposed = tool.UntrustedOutput()
 		}
 	}

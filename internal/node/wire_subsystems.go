@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/clawhub"
+	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/discovery"
 	"github.com/jmylchreest/lobslaw/internal/grpcinterceptors"
 	"github.com/jmylchreest/lobslaw/internal/identity"
@@ -272,6 +273,7 @@ func (n *Node) wireStorageStage() error {
 // can be registered first.
 func (n *Node) wireSkills() error {
 	n.skillRegistry = skills.NewRegistry(n.log)
+	n.skillRegistry.SetBuiltinGuard(n.isBuiltinTool)
 	cfg := skills.InvokerConfig{
 		Registry:            n.skillRegistry,
 		Storage:             n.storageMgr,
@@ -295,6 +297,15 @@ func (n *Node) wireSkills() error {
 	}
 	n.skillAdapter = adapter
 	return nil
+}
+
+// isBuiltinTool reports whether name is registered as a builtin tool; read lazily so late registrations count.
+func (n *Node) isBuiltinTool(name string) bool {
+	if n.toolRegistry == nil {
+		return false
+	}
+	t, ok := n.toolRegistry.Get(name)
+	return ok && strings.HasPrefix(t.Path, compute.BuiltinScheme)
 }
 
 // wireClawhub wires retrieval only; all writes use the shared Raft staging path.
