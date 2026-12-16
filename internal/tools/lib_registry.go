@@ -85,10 +85,7 @@ func (r *Registry) Register(t *types.ToolDef) error {
 // because lobslaw's own code constructed the path). Untrusted
 // sources MUST go through RegisterExternal.
 //
-// Name collisions still surface via ErrToolExists — a skill named
-// "current_time" can't shadow the builtin if the builtin
-// registered first (which it does, since wireCompute runs before
-// the skill registry watcher).
+// Name collisions still surface via ErrToolExists; the skills Registry refuses builtin names itself.
 func (r *Registry) RegisterExternal(t *types.ToolDef) error {
 	if err := validateExternalTool(t); err != nil {
 		return err

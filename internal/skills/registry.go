@@ -40,7 +40,9 @@ type Registry struct {
 	// entirely — useful for tests that don't care about the
 	// sandbox layer. compute.Registry satisfies the interface.
 	policySink sandbox.PolicySink
-	log        *slog.Logger
+	// isBuiltin reports whether a name belongs to a builtin tool.
+	isBuiltin func(name string) bool
+	log       *slog.Logger
 	// scanned fingerprints directories already parsed, so a scan that
 	// finds nothing changed does no parsing. See scancache.go.
 	scanned map[string]string
@@ -63,6 +65,13 @@ func (r *Registry) SetPolicySink(sink sandbox.PolicySink) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.policySink = sink
+}
+
+// SetBuiltinGuard makes Put refuse any skill whose name isBuiltin reports as a builtin tool.
+func (r *Registry) SetBuiltinGuard(isBuiltin func(name string) bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.isBuiltin = isBuiltin
 }
 
 // NewRegistryWithPolicy exists for callers that pass a signing policy.
@@ -108,6 +117,11 @@ func (r *Registry) Put(skill *Skill) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	name := skill.Manifest.Name
+
+	if r.isBuiltin != nil && r.isBuiltin(name) {
+		r.log.Error("skills: refusing a skill that shadows a builtin tool", "skill", name, "dir", skill.ManifestDir)
+		return
+	}
 
 	// Replace any prior candidate with the same ManifestDir — that's
 	// "the file at this path changed" — then re-rank.
