@@ -11,7 +11,7 @@ How the cluster takes the operator from "I have a Google account" to "skill subp
 > cannot be issued to skills. The device-flow and skill-credential instructions
 > below describe the legacy credential subsystem, not Calendar setup.
 
-For the read-only GitHub connector, follow [GitHub setup](../features/github.md). It
+For the GitHub connector, which reads repositories and makes approved writes, follow [GitHub setup](../features/github.md). It
 uses a GitHub App device flow and per-user credentials under `[security.github]`.
 It does not use the legacy `[security.oauth.github]` skill-token configuration.
 

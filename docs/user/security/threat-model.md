@@ -61,19 +61,66 @@ One of the cluster's nodes is fully compromised — the attacker has the node's 
 
 A compromised node also holds the **operator CA private key**, which is online by
 design. The attacker can therefore mint operator credentials and administer the
-cluster. What they cannot do is mint a **node** certificate: peers verify each
-other against the cluster CA, whose key is not on the node. That boundary is the
-reason the two CAs are separate keys rather than one chain — a node that could
-sign peers would let one compromise grow without bound, each new peer receiving a
-full replica and able to admit more. See [Operator credentials and the two
-CAs](operator-credentials.md).
+cluster. Whether they can also mint a **node** certificate depends on where the
+**cluster CA** key is. It should be on no node: peers verify each other against
+the cluster CA alone, and a node that could sign peers would let one compromise
+grow without bound, each new peer receiving a full replica and able to admit more.
+That is why the two CAs are separate keys rather than one chain.
+
+`lobslaw init` leaves the cluster CA key on the node. It writes `certs/ca-key.pem`
+beside the node's own `node-key.pem`, so on a cluster started that way the first
+node holds the key, and an attacker who gets into that node can mint node
+certificates that peers accept. Move `ca-key.pem` offline once its peers are
+signed. [mTLS](mtls.md) describes how to bring it back to sign a later node. See
+[Operator credentials and the two CAs](operator-credentials.md).
 
 Recovery is proportionate: rotating the operator CA re-enrols every operator and
 leaves node identities untouched. Rotating the cluster CA is a rebuild.
 
 For single-node, full host compromise = full credential exposure (no peers to slow the attacker down). The defence at that point is the OS, not lobslaw.
 
-### 6. The host operating system
+### 6. A forged or unknown email sender (email channel only)
+
+A stranger mails the bot, or someone spoofs the address of a bound sender.
+
+**Defended by:** a sender must be listed in the channel's `user_scopes`, and unlisted mail is left unread and never answered. A listed sender is believed only when the receiving server named in `trusted_authserv_ids` records a login as that exact address (`smtp.auth`), or, for a domain in `trusted_sender_domains`, a DMARC pass or an aligned SPF or DKIM pass. Only the topmost `Authentication-Results` header is read. Email content is untrusted, and a turn that needs confirmation stops, because email cannot take confirmations.
+
+The operator must:
+
+- list only the receiving server's own name in `trusted_authserv_ids`, and make sure that server removes `Authentication-Results` headers that claim its name;
+- list a domain in `trusted_sender_domains` only if its mail service lets each account send solely as its own address. A domain pass does not show which account sent the mail, so another account on that domain could send as a bound address;
+- keep `user_scopes` to the people who should be able to instruct the bot.
+
+### 7. A holder of a service token
+
+An outside system with a `[[gateway.services]]` bearer token, or anyone who obtains that token.
+
+**Defended by:** the token must be at least 32 bytes, is held only as a SHA-256 digest and is compared in constant time. A service token is accepted only on `POST /v1/bots/{bot}/inbox`, for the bots in its `may_post` list and the kinds in its `kinds` list. Every other route is refused with 403, and a service token cannot be used as a user credential. The post is recorded as `service:<name>`, runs as the bot's own principal rather than the owner's, and is treated as untrusted. Each service may post 60 items a minute per gateway process.
+
+The holder can still fill the named bots' inboxes (up to 16 KiB per item) and try to steer those bots with the message text. An inbox grant gives no GitHub or Calendar access.
+
+The operator must:
+
+- generate a separate random token of at least 32 bytes for each service, and keep it in a secret reference rather than in the config file;
+- list only the bots and kinds that caller needs;
+- remove the service, or rotate its token, when the outside system is retired. Reload revokes the old token as soon as it completes.
+
+### 8. Text in a repository steering a GitHub write
+
+A turn that has read untrusted text, such as pull request descriptions, issue comments, diffs or email, may be steered into a GitHub write: a comment, a review, a squash merge, or a branch, commit or pull request. Writes post as the connected GitHub login.
+
+**Defended by:** every GitHub write needs approval for that exact call, unless an exact allow rule for one bot, action and repository applies. An approval is one-shot and bound to a digest of the call's parameters, so it cannot be reused for another write. Repository text cannot waive it, and an explicit `deny` rule always refuses. A bot whose `exposed_actions` is `deny` refuses writes in any turn that has read untrusted content. Writes are refused unless the connection has write access and the audit log is configured, and each write is recorded before it is sent. A merge runs only if the pull request's head still matches the `expected_head_sha` that was approved, and GitHub checks that SHA again within the merge request. An approving or change-requesting review must name the head commit it covers in `commit_id`, and is refused if the pull request has moved on since.
+
+The approval prompt shows every field in full, and a write with a field over 4 KiB is refused.
+
+The operator must:
+
+- read each approval prompt before approving it, since it is the only check on the exact call;
+- connect the GitHub App only to the repositories a bot needs, and give each bot only the write actions it needs;
+- keep any unattended allow rule to one bot, one action and one repository;
+- set `exposed_actions` to `deny` on bots that read untrusted text and should never write.
+
+### 9. The host operating system
 
 Kernel exploits, hardware side-channels, malicious firmware.
 
@@ -91,6 +138,9 @@ Kernel exploits, hardware side-channels, malicious firmware.
 | Node ↔ enrolling laptop | neither, until approved | the request | server-auth TLS; the laptop verifies the node via a CA fingerprint obtained out of band, and a human compares the key fingerprint before approving |
 | Confirmation prompt ↔ the person who taps it | the person the question was asked of | anyone else who can see the button | the audience is captured when the prompt is raised and compared principal-to-principal; fails closed |
 | User ↔ gateway | gateway | user (until claim resolution) | OAuth/JWT or channel-specific (Telegram chat ID + user prefs binding) |
+| Email sender ↔ email channel | channel | sender (until the receiving server vouches for the exact address) | `user_scopes` allow list; topmost `Authentication-Results` from a `trusted_authserv_ids` entry; `smtp.auth`, or a domain pass for a `trusted_sender_domains` entry |
+| Service token ↔ gateway inbox | gateway | outside system holding a `[[gateway.services]]` token | SHA-256 digest of the bearer token; `POST /v1/bots/{bot}/inbox` only, for listed bots and kinds; 60 posts a minute per service |
+| Operator ↔ GitHub writes | operator (approves each write) | the agent, and any repository text it has read | one-shot approval bound to the exact call; `deny` rules; head SHA checked on merge and on approving reviews |
 | Storage at rest | reader holding MemoryKey | bytes on disk | bbolt encryption per-bucket via `crypto.Seal` AEAD |
 
 ## What the sandbox doesn't cover

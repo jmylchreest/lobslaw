@@ -10,7 +10,7 @@ without a private key ever crossing the network.
 | | Cluster CA | Operator CA |
 |---|---|---|
 | Signs | **Nodes** | **People** |
-| Key lives | Offline, on the machine you ran `ca-init` on | **Online**, on the node |
+| Key lives | Offline, on the machine you ran `ca-init` on (`lobslaw init` leaves it on the first node: move it off) | **Online**, on the node |
 | Certificate carries | `ServerAuth` + `ClientAuth`, DNS SANs | `ClientAuth` only, `OU=operator`, no SAN |
 | Holder can | Join raft, replicate, serve peers | Administer; **refused on the raft transport** |
 | If the key leaks | Attacker can manufacture peers — total compromise | Attacker can impersonate operators — bad, bounded |
