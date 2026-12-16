@@ -141,6 +141,14 @@ func (s *rollingRPC) featureAction(action string) (*pb.ChangeUpgradeResponse, bo
 	var resp *pb.ChangeUpgradeResponse
 	var err error
 	switch action {
+	case "test-review-inbox-admission":
+		inbox := memory.NewInboxService(s.node, s.store, 0)
+		var admitted bool
+		admitted, err = inbox.ReviewInboxAdmitted("rolling-worker", "rolling-review")
+		if err == nil && !admitted {
+			err = errors.New("review inbox marker has not replicated")
+		}
+		resp = &pb.ChangeUpgradeResponse{}
 	case "write-review-state":
 		resp, err = s.writeReviewState()
 	case "write-review-retirements":
@@ -485,6 +493,14 @@ func TestRollingReviewState(t *testing.T) {
 		t.Skip("set LOBSLAW_REVIEW_STATE_BASELINE to the genuine contract-10 test binary")
 	}
 	testRollingContracts(t, old, 10, 11)
+}
+
+func TestRollingReviewAdmissions(t *testing.T) {
+	old := os.Getenv("LOBSLAW_REVIEW_ADMISSIONS_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_REVIEW_ADMISSIONS_BASELINE to the genuine contract-12 test binary")
+	}
+	testRollingContracts(t, old, 12, 13)
 }
 
 func TestRollingReviewRetirement(t *testing.T) {
@@ -895,6 +911,9 @@ func (rollingEmbedder) Model() string                                    { retur
 
 func (c *rollingChild) writeFeature(target uint32) error {
 	switch target {
+	case 13:
+		item := &pb.BotInboxItem{Id: "rolling-review", Recipient: "rolling-worker", Sender: "operator", RequestedBy: "user:test", Body: "pinned review", CorrelationId: memory.ReviewInboxPlanPrefix + "plan", Kind: pb.InboxKind_INBOX_KIND_TASK, Status: pb.InboxStatus_INBOX_STATUS_PENDING, CreatedAt: timestamppb.Now()}
+		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_CLAIM, Id: "rolling-worker:rolling-review", ExpectedRevision: new(uint64), Payload: &pb.LogEntry_BotInbox{BotInbox: item}})
 	case 12:
 		_, err := c.change(&pb.ChangeUpgradeRequest{Action: "write-review-retirement-bound"})
 		return err
@@ -1054,10 +1073,13 @@ func rollingVerifyWatch(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingVerifyAudience(t *testing.T, nodes []*rollingChild, target uint32) {
 	t.Helper()
-	if target != 6 && target != 7 && target != 8 && target != 9 && target != 10 && target != 11 && target != 12 {
+	if target != 6 && target != 7 && target != 8 && target != 9 && target != 10 && target != 11 && target != 12 && target != 13 {
 		return
 	}
 	action := "test-work-audience"
+	if target == 13 {
+		action = "test-review-inbox-admission"
+	}
 	if target == 12 {
 		action = "test-review-retirements"
 	}

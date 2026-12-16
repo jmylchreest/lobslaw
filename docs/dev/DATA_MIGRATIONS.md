@@ -59,7 +59,7 @@ rollout. The readable state/protocol pairs are 1 / `lobslaw-data-v1-main`,
 8 / `lobslaw-data-v8-untrusted-exposure`, 9 / `lobslaw-data-v9-exposed-actions`,
 10 / `lobslaw-data-v10-work-restrictions`, 11 / `lobslaw-data-v11-review-state`, and
 12 / `lobslaw-data-v12-review-retirement`.
-The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12,
+The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13,
 but opening or migrating a contract-2 directory does not activate 3. Only an
 already-contract-3 historical directory takes that migration step. Online
 activation creates the outbox and commits its one-shot backfill with the contract
@@ -324,3 +324,15 @@ for 12. Strict state validation rejects the counts bucket below 12 and any count
 a fixed-width value. Activation is manual: install compatible binaries on every member, then
 prepare and finalise target 12. The CI `review-retirement-upgrade` job uses the genuine
 contract-11 binary at `eeca43ad`.
+
+
+## Contract 13 review inbox admissions
+
+The 12 → 13 step creates `review_inbox_admissions`. A shadow inbox claim records
+its admission in the same transaction as its inbox item. Ordinary pruning leaves
+this marker intact. Before activation, proposals and replicas refuse shadow inbox
+writes, and an existing store at contract 12 has no admission bucket. Deploy to
+every member before preparing and finalising contract 13. Rollback to a binary
+that supports only contract 12 requires a pre-activation physical backup once
+contract 13 has been activated. The rolling test uses the contract-12 binary
+from `ce1aafcb`.

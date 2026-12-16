@@ -766,6 +766,9 @@ func (f *FSM) applyClaim(entry *lobslawv1.LogEntry) error {
 	if err != nil {
 		return fmt.Errorf("marshal %s payload: %w", bucket, err)
 	}
+	if item := entry.GetBotInbox(); expectedRev == 0 && isReviewInbox(item) {
+		return f.admitReviewInbox(entry.Id, bytes)
+	}
 	if item, ok := newPayload.(*lobslawv1.BotInboxItem); ok &&
 		(item.GetStatus() == lobslawv1.InboxStatus_INBOX_STATUS_DONE || item.GetStatus() == lobslawv1.InboxStatus_INBOX_STATUS_FAILED) &&
 		item.GetKind() != lobslawv1.InboxKind_INBOX_KIND_ANSWER && strings.HasPrefix(item.GetSender(), "bot:") {

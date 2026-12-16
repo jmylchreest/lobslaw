@@ -1134,6 +1134,7 @@ func (n *Node) registerAgentTurnHandlers() {
 	_ = n.scheduler.Handlers().RegisterCommitment(
 		GenerationPollHandlerRef, n.runGenerationPoll, scheduler.Idempotent())
 	n.registerWatchHandler()
+	n.registerReviewHandler()
 }
 
 // researchIDEntropy is a process-wide ULID monotonic source for

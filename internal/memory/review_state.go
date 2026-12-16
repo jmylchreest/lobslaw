@@ -358,6 +358,15 @@ func WithReviewClock(now func() time.Time) ReviewStateOption {
 	return func(s *ReviewStateStore) { s.now = now }
 }
 
+// ReviewAdmissionsActive reports whether shadow review tasks can be admitted.
+func (s *ReviewStateStore) ReviewAdmissionsActive() bool {
+	if s == nil || s.store == nil {
+		return false
+	}
+	state, err := s.store.ContractState()
+	return err == nil && state.Active >= contractReviewAdmissions
+}
+
 // NewReviewStateStore wires the review state API to a node and its store.
 func NewReviewStateStore(raft *RaftNode, store *Store, opts ...ReviewStateOption) *ReviewStateStore {
 	s := &ReviewStateStore{raft: raft, store: store, now: time.Now}

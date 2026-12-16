@@ -111,6 +111,15 @@ func (s *InboxService) PostOnce(ctx context.Context, item *lobslawv1.BotInboxIte
 	} else if !errors.Is(err, ErrInboxNotFound) {
 		return nil, err
 	}
+	if isReviewInbox(item) {
+		admitted, err := s.ReviewInboxAdmitted(item.Recipient, id)
+		if err != nil {
+			return nil, err
+		}
+		if admitted {
+			return nil, ErrReviewInboxRetired
+		}
+	}
 	return s.post(ctx, item, id, at)
 }
 

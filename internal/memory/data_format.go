@@ -109,6 +109,9 @@ func checkBucketAtContract(name string, b *bolt.Bucket, active uint32) error {
 	if active < contractReviewRetirement && isReviewRetirementBucket(name) {
 		return errors.New("contract below 12 contains review retirement counts")
 	}
+	if active < contractReviewAdmissions && name == bucketReviewInboxAdmissions {
+		return errors.New("contract below 13 contains review inbox admissions")
+	}
 	if active < 2 && isTeamBucket(name) {
 		return errors.New("contract 1 contains team-only buckets")
 	}
@@ -160,6 +163,9 @@ func upgradeStateDB(db *bolt.DB, cipher *crypto.Cipher) error {
 			}},
 			{From: 11, To: 12, Name: "review-retirement-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
 				return tx, activateContract(tx, 12, cipher)
+			}},
+			{From: 12, To: 13, Name: "review-inbox-admissions", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
+				return tx, activateContract(tx, 13, cipher)
 			}},
 		}
 
