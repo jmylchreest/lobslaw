@@ -97,9 +97,13 @@ func TestShutdownHandsOffLeadership(t *testing.T) {
 					t.Fatalf("no-target shutdown: probes = %d, departing node leader = %v", probes.Load(), leader.raft.IsLeader())
 				}
 			} else {
-				if !nodes[1].raft.IsLeader() || leader.raft.IsLeader() {
-					t.Fatal("leadership was not handed off before the shutdown drain")
+				if leader.raft.IsLeader() {
+					t.Fatal("departing node still leads at the shutdown drain")
 				}
+				// The transfer future can finish when the old leader steps
+				// down, before the target processes its winning vote. Keep
+				// the drain blocked until the target takes leadership.
+				waitForRoutineReplication(t, nodes[1].raft.IsLeader)
 			}
 			// Release the drain and require the complete shutdown to finish.
 			release <- struct{}{}
