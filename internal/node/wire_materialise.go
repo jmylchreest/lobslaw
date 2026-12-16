@@ -77,7 +77,7 @@ func absDataSubdir(dataDir, name string) (string, error) {
 // on a ticker. Returns nil having started nothing when there is
 // nothing to materialise.
 func (n *Node) startMaterialiser(ctx context.Context) error {
-	if n.selfTaught == nil || n.skillRegistry == nil {
+	if (n.selfTaught == nil && n.skillStore == nil) || n.skillRegistry == nil {
 		return nil
 	}
 	if n.cfg.DataDir == "" {
@@ -109,6 +109,11 @@ func (n *Node) startMaterialiser(ctx context.Context) error {
 		return fmt.Errorf("skills materialiser: %w", err)
 	}
 	n.materialiser = mat
+
+	if n.selfTaught == nil {
+		n.log.Info("skills: cache ready for imported skills", "root", root)
+		return nil
+	}
 
 	if err := n.materialiseOnce(); err != nil {
 		// Logged, not fatal. A node that cannot write its skill cache
