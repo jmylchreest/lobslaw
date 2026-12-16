@@ -31,7 +31,7 @@ const (
 	maxLegacyCases         = 5000
 	maxLegacyNoteBytes     = 512
 	maxLegacyPRNumber      = 1<<31 - 1
-	maxDecisionReplyBytes  = 4 << 20
+	maxReviewReplyBytes    = 4 << 20
 	maxDecisionRows        = 200
 	maxErrorBodyBytes      = 512
 	maxRepoOwnerBytes      = 39
@@ -43,12 +43,16 @@ const (
 )
 
 const reviewUsage = `Usage: lobslaw review compare --bot <id> --responsibility <id> --legacy <cases.json> [--json]
+       lobslaw review history --bot <id> --responsibility <id> [--json]
 
 Compares the native shadow decisions of one responsibility with the cases a
 legacy reviewer would have decided. Nothing is written anywhere.
 
 Connection: --url, or --config for the gateway port; sign in with --token or
 LOBSLAW_LOGIN_TOKEN, the same Bearer JWT as 'lobslaw login'.
+
+'review history' prints the recorded mode changes of one responsibility (its
+cutovers and rollbacks), newest first. Nothing is written anywhere.
 
 Exit status: 0 when every legacy case agrees (native-only cases are reported
 but do not fail), 3 when any case disagrees or has no native decision, 2 for
@@ -135,11 +139,16 @@ func dispatchReview(args []string) bool {
 }
 
 func runReview(args []string, stdout, stderr io.Writer, client *http.Client) int {
-	if len(args) == 0 || args[0] != "compare" {
-		_, _ = fmt.Fprintln(stderr, reviewUsage)
-		return reviewExitUsage
+	if len(args) > 0 {
+		switch args[0] {
+		case "compare":
+			return runReviewCompare(args[1:], stdout, stderr, client)
+		case "history":
+			return runReviewHistory(args[1:], stdout, stderr, client)
+		}
 	}
-	return runReviewCompare(args[1:], stdout, stderr, client)
+	_, _ = fmt.Fprintln(stderr, reviewUsage)
+	return reviewExitUsage
 }
 
 type reviewCompareOptions struct {
@@ -196,7 +205,7 @@ func compareFromNode(o *reviewCompareOptions, client *http.Client) (compareRepor
 	if strings.TrimSpace(o.token) == "" {
 		return compareReport{}, errors.New("--token or LOBSLAW_LOGIN_TOKEN containing an enrolled JWT is required")
 	}
-	endpoint, err := decisionsURL(o)
+	endpoint, err := reviewRouteURL(o, "decisions")
 	if err != nil {
 		return compareReport{}, err
 	}
@@ -213,8 +222,8 @@ func compareFromNode(o *reviewCompareOptions, client *http.Client) (compareRepor
 	return report, nil
 }
 
-// decisionsURL builds the decisions route and refuses to send a token over clear text beyond loopback.
-func decisionsURL(o *reviewCompareOptions) (string, error) {
+// reviewRouteURL builds one responsibility route and refuses to send a token over clear text beyond loopback.
+func reviewRouteURL(o *reviewCompareOptions, segment string) (string, error) {
 	base := o.baseURL
 	if base == "" {
 		if o.config == "" {
@@ -240,7 +249,7 @@ func decisionsURL(o *reviewCompareOptions) (string, error) {
 	default:
 		return "", errors.New("--url must be https unless it names a loopback address, so the token is never sent in clear text")
 	}
-	return u.JoinPath("v1", "bots", o.bot, "review-responsibilities", o.responsibility, "decisions").String(), nil
+	return u.JoinPath("v1", "bots", o.bot, "review-responsibilities", o.responsibility, segment).String(), nil
 }
 
 func isLoopbackHost(host string) bool {
@@ -251,7 +260,8 @@ func isLoopbackHost(host string) bool {
 	return err == nil && addr.IsLoopback()
 }
 
-func fetchDecisions(client *http.Client, endpoint, token string, timeout time.Duration) ([]nativeDecision, error) {
+// fetchReviewBody GETs one route with the Bearer token and returns the bounded body of a 200 reply.
+func fetchReviewBody(client *http.Client, endpoint, token string, timeout time.Duration) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -268,15 +278,23 @@ func fetchDecisions(client *http.Client, endpoint, token string, timeout time.Du
 		return nil, fmt.Errorf("cannot reach the node: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDecisionReplyBytes+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxReviewReplyBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read reply: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, statusError(resp.StatusCode, body)
 	}
-	if len(body) > maxDecisionReplyBytes {
-		return nil, fmt.Errorf("the node's reply is over %d bytes", maxDecisionReplyBytes)
+	if len(body) > maxReviewReplyBytes {
+		return nil, fmt.Errorf("the node's reply is over %d bytes", maxReviewReplyBytes)
+	}
+	return body, nil
+}
+
+func fetchDecisions(client *http.Client, endpoint, token string, timeout time.Duration) ([]nativeDecision, error) {
+	body, err := fetchReviewBody(client, endpoint, token, timeout)
+	if err != nil {
+		return nil, err
 	}
 	var reply decisionReply
 	if err := json.Unmarshal(body, &reply, jsontext.AllowDuplicateNames(false)); err != nil {

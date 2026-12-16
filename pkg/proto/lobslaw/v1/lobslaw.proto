@@ -2324,6 +2324,8 @@ message ReviewReceipt {
   string recheck_head_sha = 18;
   string recheck_base_sha = 19;
   google.protobuf.Timestamp created_at = 20;
+  // Review round of the head-complete marker; zero until a re-request starts another round (contract 14).
+  uint32 round = 21;
 }
 
 // ReviewDecision is one evaluation of a head. Each responsibility keeps a bounded newest-first log.
@@ -2344,6 +2346,64 @@ message ReviewDecision {
   repeated string unknown = 14;
   google.protobuf.Timestamp evaluated_at = 15;
   ReviewMode mode = 16;
+}
+
+// ReviewPostState is how far an active-mode post intent has got.
+enum ReviewPostState {
+  REVIEW_POST_STATE_UNSPECIFIED = 0;
+  REVIEW_POST_STATE_PENDING = 1;
+  REVIEW_POST_STATE_POSTED = 2;
+}
+
+// ReviewHeadEntry is one completed head of a pull request, written by the FSM when it applies a head-complete marker (contract 14).
+message ReviewHeadEntry {
+  string owner = 1;
+  string bot_id = 2;
+  string repository = 3;
+  uint64 pr_number = 4;
+  string head_sha = 5;
+  string base_sha = 6;
+  string profile_skill = 7;
+  string profile_version = 8;
+  google.protobuf.Timestamp completed_at = 9;
+  uint32 round = 10;
+}
+
+// ReviewModeChange is one recorded mode change of a responsibility, written by the FSM when a save changes the mode (contract 14).
+message ReviewModeChange {
+  string responsibility_id = 1;
+  string owner = 2;
+  string bot_id = 3;
+  ReviewMode from = 4;
+  ReviewMode to = 5;
+  string actor = 6;
+  google.protobuf.Timestamp at = 7;
+  string reason = 8;
+  // The responsibility revision the change produced.
+  uint64 revision = 9;
+  uint64 sequence = 10;
+}
+
+// ReviewPostIntent records that an active responsibility means to post one review for a head; PENDING becomes POSTED once with the GitHub review ID (contract 14).
+message ReviewPostIntent {
+  string owner = 1;
+  string bot_id = 2;
+  string repository = 3;
+  uint64 pr_number = 4;
+  string head_sha = 5;
+  string base_sha = 6;
+  string profile_skill = 7;
+  string profile_version = 8;
+  string responsibility_id = 9;
+  uint32 round = 10;
+  // The responsibility revision the intent was made at; posting needs the responsibility still active there.
+  uint64 responsibility_revision = 11;
+  ReviewPostState state = 12;
+  uint64 github_review_id = 13;
+  google.protobuf.Timestamp created_at = 14;
+  google.protobuf.Timestamp posted_at = 15;
+  // Record revision for compare-and-swap; the FSM sets it.
+  uint64 revision = 16;
 }
 
 message LogEntry {
@@ -2401,6 +2461,8 @@ message LogEntry {
     ReviewObservation review_observation = 104;
     ReviewReceipt review_receipt = 105;
     ReviewDecision review_decision = 106;
+    // Review history (contract 14): the post intent. The head index and mode history are written by the FSM, never proposed.
+    ReviewPostIntent review_post_intent = 107;
   }
   // LOG_OP_CLAIM only: the value we expect on the current record's
   // claimed_by field before we write. Used to enforce CAS semantics.

@@ -84,6 +84,7 @@ User-data routes (`/v1/*` except login's Bearer exchange) return **401** when `R
 | `GET`, `PATCH`, `DELETE /v1/bots/<id>/review-responsibilities/<rid>` | Read, edit or retire one and its schedule at its current `revision` (`?revision=` on delete) | 200, 204, 400, 401, 403, 404, 409, 500, 503 |
 | `POST /v1/bots/<id>/review-responsibilities/<rid>/mode` | Cut over (shadow to active) or roll back with `{mode, reason, revision}` | 200, 400, 401, 403, 404, 409, 500, 503 |
 | `GET /v1/bots/<id>/review-responsibilities/<rid>/decisions` | Read-only retained shadow decisions of one responsibility (newest 200, newest first), owner only | 200, 401, 403, 404, 405, 500, 503 |
+| `GET /v1/bots/<id>/review-responsibilities/<rid>/mode-history` | Read-only recorded mode changes of one responsibility (newest 64, newest first), owner only; empty below data contract 14 | 200, 401, 403, 404, 405, 500, 503 |
 | `GET  /v1/capabilities` | Discovery flags (does not grant access) | 200, 401 |
 | `POST /v1/session` | JWT → opaque login cookie | 200, 401, 403 (not enrolled) |
 | `GET  /v1/session` | Current login identity: `user_id`, the stable identity, and `display_name` when the enrolled user has one | 200, 401 |

@@ -20,6 +20,7 @@ const (
 	reviewSegment          = "review-responsibilities"
 	reviewModeSegment      = "mode"
 	reviewDecisionsSegment = "decisions"
+	reviewHistorySegment   = "mode-history"
 	// reviewRouteDepth is bot, collection, id and a trailing member.
 	reviewRouteDepth = 4
 )
@@ -33,7 +34,7 @@ func reviewRoute(rest string) (botID string, tail []string, ok bool) {
 	return parts[0], parts[2:], true
 }
 
-// handleBotReviews serves /v1/bots/{id}/review-responsibilities[/{rid}[/mode]]; the bot is already owner-checked.
+// handleBotReviews serves /v1/bots/{id}/review-responsibilities[/{rid}[/mode|/decisions|/mode-history]]; the bot is already owner-checked.
 func (s *Server) handleBotReviews(w http.ResponseWriter, r *http.Request, botID string, tail []string) {
 	if s.cfg.Reviews == nil {
 		s.jsonErr(w, http.StatusServiceUnavailable, "this node does not host review state")
@@ -48,6 +49,8 @@ func (s *Server) handleBotReviews(w http.ResponseWriter, r *http.Request, botID 
 		s.handleReviewMode(w, r, botID, tail[0])
 	case len(tail) == 2 && tail[0] != "" && tail[1] == reviewDecisionsSegment:
 		s.handleReviewDecisions(w, r, botID, tail[0])
+	case len(tail) == 2 && tail[0] != "" && tail[1] == reviewHistorySegment:
+		s.handleReviewModeHistory(w, r, botID, tail[0])
 	default:
 		s.jsonErr(w, http.StatusNotFound, "no such review responsibility route")
 	}
@@ -145,6 +148,20 @@ func (s *Server) handleReviewDecisions(w http.ResponseWriter, r *http.Request, b
 		return
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"bot": botID, "responsibility": id, "decisions": rows})
+}
+
+// handleReviewModeHistory serves the read-only mode history; the bot is owner-checked and the store binds the owner again.
+func (s *Server) handleReviewModeHistory(w http.ResponseWriter, r *http.Request, botID, id string) {
+	if r.Method != http.MethodGet {
+		s.jsonErr(w, http.StatusMethodNotAllowed, "GET")
+		return
+	}
+	rows, err := s.consoleOperations().ReviewModeHistory(r.Context(), s.consoleClaims(r), botID, id)
+	if err != nil {
+		s.reviewError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"bot": botID, "responsibility": id, "history": rows})
 }
 
 // reviewError maps a console error to its status; anything unrecognised is a server fault, never a retry hint.

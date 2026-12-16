@@ -14,13 +14,16 @@ func isReviewBucket(name string) bool {
 	return slices.Contains(reviewBuckets, name)
 }
 
+func isReviewHistoryBucket(name string) bool { return slices.Contains(reviewHistoryBuckets, name) }
+
 func isReviewRetirementBucket(name string) bool {
 	return slices.Contains(reviewRetirementBuckets, name)
 }
 
 // bucketAbsent reports whether opening or restoring a store should skip creating a bucket.
 func bucketAbsent(name string, active uint32) bool {
-	return (active < contractReviewAdmissions && name == bucketReviewInboxAdmissions) ||
+	return (active < contractReviewHistory && isReviewHistoryBucket(name)) ||
+		(active < contractReviewAdmissions && name == bucketReviewInboxAdmissions) ||
 		(active < contractTeams && isTeamBucket(name)) ||
 		(active < contractEmbedOutbox && name == BucketEmbedOutbox) ||
 		(active < contractReviewState && isReviewBucket(name)) ||
