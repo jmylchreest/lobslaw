@@ -42,8 +42,15 @@ deploy/docker/
 | `/etc/lobslaw/*`      | ro   | host bind mount              | config.toml (ro) + SOUL.md (rw)             |
 | `/var/lobslaw/data`   | rw   | persistent volume            | raft.db + state.db + snapshots + models     |
 | `/var/lobslaw/audit`  | rw   | persistent volume            | audit.jsonl ring                            |
-| `/var/lobslaw/skills` | rw   | persistent volume            | skill bundles from `clawhub_install`        |
+| `/var/lobslaw/skills` | rw   | persistent volume            | skill directories, `<name>/manifest.yaml`   |
 | `/workspace`          | rw   | host bind mount              | `~/.config/lobslaw/workspace` from the host |
+
+To add a skill, copy its directory into the volume; the node imports
+`/var/lobslaw/skills/<name>/manifest.yaml` without a restart:
+
+```sh
+docker compose cp ./<name> lobslaw:/var/lobslaw/skills/
+```
 
 PATH is
 `/lobslaw/usr/local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin`,

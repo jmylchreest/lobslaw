@@ -88,12 +88,10 @@ type  = "local"
 path  = "/lobslaw/usr/local"
 mode  = "rx"
 
-# Where clawhub_install lands skill bundles (manifest.yaml +
-# SKILL.md + handler scripts). RW for the lobslaw process; the
-# skills watcher scans this for new manifest.yaml files. Per-node
-# in this deploy — a multi-node cluster wanting "install on any
-# node, visible everywhere" should bind-mount a shared host volume
-# at this path.
+# Skill directories (manifest.yaml + SKILL.md + handler scripts) the
+# node imports into Raft. Backed by the "skills" named volume. Drop a
+# skill in with: docker compose cp ./<name> lobslaw:/var/lobslaw/skills/
+# ClawHub installs do not land here; they stage through Raft for review.
 [[storage.mounts]]
 label = "skill-tools"
 type  = "local"
@@ -540,11 +538,11 @@ bot_token_ref  = "env:LOBSLAW_TELEGRAM_BOT_TOKEN"
 path  = "/etc/lobslaw/SOUL.md"
 scope = "default"
 
-# Skills auto-discover under the workspace mount via fsnotify —
-# drop a manifest at $HOME/.config/lobslaw/workspace/skills/<name>/
-# on the host and the registry picks it up without restart.
+# Skills are imported from the skill-tools mount, one directory per
+# skill: docker compose cp ./<name> lobslaw:/var/lobslaw/skills/
+# The importer reads /var/lobslaw/skills/<name>/manifest.yaml only.
 [skills]
-storage_label  = "workspace"
+storage_label  = "skill-tools"
 signing_policy = "prefer"
 
 # The scheduler has no configuration. It always runs, its loop interval

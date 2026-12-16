@@ -101,7 +101,7 @@ services:
       - data:/var/lobslaw/data
       # Audit log (local JSONL sink).
       - audit:/var/lobslaw/audit
-      # Skill bundles landed by clawhub_install.
+      # Skill directories imported from the skill-tools mount.
       - skills:/var/lobslaw/skills
       # Operator-edited config + soul. config.toml is read-only; SOUL.md
       # is writable because the soul_* builtins edit it in place.
