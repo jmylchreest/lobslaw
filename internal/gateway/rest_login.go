@@ -177,7 +177,12 @@ func (s *Server) handleSessionLogin(w http.ResponseWriter, r *http.Request) {
 		Code     string `json:"code"`
 		Loopback bool   `json:"loopback"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, consoleBodyLimit)).Decode(&body); err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			s.jsonErr(w, http.StatusRequestEntityTooLarge, err.Error())
+			return
+		}
+	}
 	if code := digitsOnly(body.Code); code != "" {
 		s.loginWithCode(w, r, code)
 		return
