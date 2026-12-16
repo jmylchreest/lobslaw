@@ -2,11 +2,20 @@ package readiness
 
 import (
 	"iter"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+)
+
+// Head-complete marker vocabulary.
+const (
+	// HeadCompleteSlice is the reserved slice ID of the head-level marker written once every planned slice is COMPLETE.
+	HeadCompleteSlice = "head-complete"
+	// HeadCompletePerspective is the perspective recorded on a head-complete marker.
+	HeadCompletePerspective = "head"
 )
 
 // BaseReviewed is the value for BaseState.ReviewedHead: the base pull request's head must be the child's pinned base commit, in the same repository, owner, bot and profile, and fully reviewed.
@@ -48,6 +57,12 @@ func HeadReviewed(key memory.ReviewKey, planned []string, receipts []*lobslawv1.
 	return at, true
 }
 
+// headMarker reports a well-formed head-complete marker: COMPLETE, own recheck, and a sorted unique non-empty list of planned slice IDs.
+func headMarker(r *lobslawv1.ReviewReceipt) bool {
+	covered := r.GetCoveredPaths()
+	return r.GetSliceId() == HeadCompleteSlice && sliceComplete(r) && len(covered) > 0 && slices.IsSorted(covered) && len(slices.Compact(slices.Clone(covered))) == len(covered) && !slices.Contains(covered, HeadCompleteSlice)
+}
+
 // samePullRequest compares every identity field except the head and base, which decide exact or earlier.
 func samePullRequest(k, o memory.ReviewKey) bool {
 	o.HeadSHA, o.BaseSHA = k.HeadSHA, k.BaseSHA
@@ -64,7 +79,7 @@ func (e *evaluation) receipts(receipts []*lobslawv1.ReviewReceipt, planned []str
 	}
 	for _, r := range receipts {
 		rk := memory.ReviewKeyOf(r)
-		if !sliceComplete(r) || !samePullRequest(key, rk) || rk.HeadSHA == key.HeadSHA {
+		if !headMarker(r) || !samePullRequest(key, rk) || rk.HeadSHA == key.HeadSHA {
 			continue
 		}
 		earlier = true

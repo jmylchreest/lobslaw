@@ -33,7 +33,8 @@ type Coverage struct {
 	Uncertain bool
 }
 
-type readKey struct{ side, path string }
+// readKey is one file at one commit, so equal head and base pins share a read.
+type readKey struct{ sha, path string }
 
 type window struct{ start, end, total int }
 
@@ -57,10 +58,10 @@ type fileEnvelope struct {
 func CoverageFromTask(plan Plan, receipts iter.Seq[*pb.TurnToolInvocation]) Coverage {
 	need := make(map[readKey]struct{}, len(plan.Head)+len(plan.Base)+len(plan.Rules))
 	for _, p := range plan.Head {
-		need[readKey{sideHead, p}] = struct{}{}
+		need[readKey{plan.Key.Head, p}] = struct{}{}
 	}
 	for _, p := range slices.Concat(plan.Base, plan.Rules) {
-		need[readKey{sideBase, p}] = struct{}{}
+		need[readKey{plan.Key.Base, p}] = struct{}{}
 	}
 	var out Coverage
 	seen := make(map[readKey][]window, len(need))
@@ -99,22 +100,22 @@ func CoverageFromTask(plan Plan, receipts iter.Seq[*pb.TurnToolInvocation]) Cove
 }
 
 func (c *Coverage) mark(plan Plan, covered map[readKey]bool) {
-	add := func(side, label, path string) {
+	add := func(sha, label, path string) {
 		entry := label + ":" + path
-		if covered[readKey{side, path}] {
+		if covered[readKey{sha, path}] {
 			c.Covered = append(c.Covered, entry)
 		} else {
 			c.Missing = append(c.Missing, entry)
 		}
 	}
 	for _, p := range plan.Head {
-		add(sideHead, sideHead, p)
+		add(plan.Key.Head, sideHead, p)
 	}
 	for _, p := range plan.Base {
-		add(sideBase, sideBase, p)
+		add(plan.Key.Base, sideBase, p)
 	}
 	for _, p := range plan.Rules {
-		add(sideBase, sideRules, p)
+		add(plan.Key.Base, sideRules, p)
 	}
 }
 
@@ -127,13 +128,7 @@ func (p Plan) readOf(r *pb.TurnToolInvocation) (readKey, window, bool) {
 	if json.Unmarshal([]byte(r.GetArgs()), &args) != nil || !p.sameRepository(args.Owner, args.Repo) {
 		return readKey{}, window{}, false
 	}
-	var side string
-	switch args.Ref {
-	case p.Key.Head:
-		side = sideHead
-	case p.Key.Base:
-		side = sideBase
-	default:
+	if args.Ref != p.Key.Head && args.Ref != p.Key.Base {
 		return readKey{}, window{}, false
 	}
 	body, ok := envelopeBody(r.GetOutput())
@@ -148,7 +143,7 @@ func (p Plan) readOf(r *pb.TurnToolInvocation) (readKey, window, bool) {
 	if !w.valid() || *env.Truncated != (w.start > 1 || w.end < w.total) {
 		return readKey{}, window{}, false
 	}
-	return readKey{side, args.Path}, w, true
+	return readKey{args.Ref, args.Path}, w, true
 }
 
 func (p Plan) sameRepository(owner, repo string) bool {

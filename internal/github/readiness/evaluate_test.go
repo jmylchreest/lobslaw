@@ -63,6 +63,13 @@ func (s *scenario) receipt(head string, ago time.Duration, edit ...func(*lobslaw
 	s.receipts = append(s.receipts, r)
 }
 
+// marker adds a head-complete marker for an earlier head, created ago before now.
+func (s *scenario) marker(head string, ago time.Duration, edit ...func(*lobslawv1.ReviewReceipt)) {
+	s.receipt(head, ago, append([]func(*lobslawv1.ReviewReceipt){func(r *lobslawv1.ReviewReceipt) {
+		r.SliceId, r.CoveredPaths = HeadCompleteSlice, []string{sliceA, sliceB}
+	}}, edit...)...)
+}
+
 func (s *scenario) review(state string, ago time.Duration) {
 	s.snap.Reviews = append(s.snap.Reviews, github.Review{User: github.Actor{Login: "hob-bot"}, State: state, SubmittedAt: at(ago)})
 }
@@ -81,7 +88,7 @@ func (s *scenario) run(id int64, name, status, conclusion string, started time.D
 
 // reviewedAt gives the scenario an earlier review: a receipt on the old head and the reviewer asking for changes.
 func (s *scenario) reviewedEarlier(ago time.Duration) {
-	s.receipt(headA, ago)
+	s.marker(headA, ago)
 	s.review("CHANGES_REQUESTED", ago)
 }
 
@@ -169,11 +176,75 @@ func TestEvaluate(t *testing.T) {
 		{name: "receipt for another profile version is ignored", setup: func(s *scenario) {
 			s.receipt(headB, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) { r.ProfileVersion = "2" })
 		}},
-		{name: "new head after a review", setup: func(s *scenario) { s.receipt(headA, -3*time.Hour) }, releases: []ReleaseReason{ReleaseNewHead}},
+		{name: "new head after a review", setup: func(s *scenario) { s.marker(headA, -3*time.Hour) }, releases: []ReleaseReason{ReleaseNewHead}},
 		{name: "an earlier head with a partial receipt is no review", setup: func(s *scenario) {
-			s.receipt(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) {
+			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) {
 				r.Status = lobslawv1.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_PARTIAL
 			})
+		}},
+		{name: "one completed slice of an earlier head is no previous review", setup: func(s *scenario) {
+			s.receipt(headA, -3*time.Hour)
+			s.review("CHANGES_REQUESTED", -3*time.Hour)
+			s.comment("dev", "done", -time.Hour)
+		}},
+		{name: "an earlier head's slices without a marker give no baseline for a re-request", setup: func(s *scenario) {
+			s.receipt(headA, -3*time.Hour)
+			s.receipt(headA, -2*time.Hour, func(r *lobslawv1.ReviewReceipt) { r.SliceId = sliceB })
+			s.event("review_requested", author, -time.Hour)
+		}},
+		{name: "a marker for an earlier head releases new head", setup: func(s *scenario) {
+			s.receipt(headA, -4*time.Hour)
+			s.marker(headA, -3*time.Hour)
+		}, releases: []ReleaseReason{ReleaseNewHead}},
+		{name: "an earlier head's marker dates the baseline for a re-request", setup: func(s *scenario) {
+			s.marker(headA, -3*time.Hour)
+			s.event("review_requested", author, -time.Hour)
+		}, releases: []ReleaseReason{ReleaseReRequested, ReleaseNewHead}},
+		{name: "a marker for another profile version is ignored", setup: func(s *scenario) {
+			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) { r.ProfileVersion = "2" })
+		}},
+		{name: "a marker for another bot is ignored", setup: func(s *scenario) {
+			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) { r.BotId = "other" })
+		}},
+		{name: "a marker for another owner is ignored", setup: func(s *scenario) {
+			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) { r.Owner = "mallory" })
+		}},
+		{name: "a marker for another repository is ignored", setup: func(s *scenario) {
+			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) { r.Repository = "acme/other" })
+		}},
+		{name: "a marker for another pull request is ignored", setup: func(s *scenario) {
+			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) { r.PrNumber = 8 })
+		}},
+		{name: "a marker for another skill is ignored", setup: func(s *scenario) {
+			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) { r.ProfileSkill = "other" })
+		}},
+		{name: "a marker with no covered slices is ignored", setup: func(s *scenario) {
+			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) { r.CoveredPaths = nil })
+		}},
+		{name: "a marker with unsorted slices is ignored", setup: func(s *scenario) {
+			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) { r.CoveredPaths = []string{sliceB, sliceA} })
+		}},
+		{name: "a marker with duplicate slices is ignored", setup: func(s *scenario) {
+			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) { r.CoveredPaths = []string{sliceA, sliceA} })
+		}},
+		{name: "a marker with missing paths is ignored", setup: func(s *scenario) {
+			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) { r.MissingPaths = []string{"head:a.go"} })
+		}},
+		{name: "a marker with a wrong recheck is ignored", setup: func(s *scenario) {
+			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) { r.RecheckHeadSha = headB })
+		}},
+		{name: "a PARTIAL marker is ignored", setup: func(s *scenario) {
+			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) {
+				r.Status = lobslawv1.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_PARTIAL
+			})
+		}},
+		{name: "an UNCERTAIN marker is ignored", setup: func(s *scenario) {
+			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) {
+				r.Status = lobslawv1.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_UNCERTAIN
+			})
+		}},
+		{name: "a marker for the current head does not clear the hold", setup: func(s *scenario) {
+			s.marker(headB, -3*time.Hour)
 		}},
 		{name: "re-request by the author releases the reviewed head", setup: func(s *scenario) {
 			s.receipt(headB, -3*time.Hour)
@@ -234,11 +305,11 @@ func TestEvaluate(t *testing.T) {
 			s.comment("dev", "hmm", -time.Hour)
 		}, holds: []HoldReason{HoldAmbiguousReply}, releases: []ReleaseReason{ReleaseNewHead}},
 		{name: "approving review opens no follow-up", setup: func(s *scenario) {
-			s.receipt(headA, -3*time.Hour)
+			s.marker(headA, -3*time.Hour)
 			s.review("APPROVED", -3*time.Hour)
 		}, releases: []ReleaseReason{ReleaseNewHead}},
 		{name: "review with an unknown time is unknown", setup: func(s *scenario) {
-			s.receipt(headA, -3*time.Hour)
+			s.marker(headA, -3*time.Hour)
 			s.snap.Reviews = append(s.snap.Reviews, github.Review{User: github.Actor{Login: "hob-bot"}, State: "COMMENTED"})
 		}, holds: []HoldReason{HoldUnknownEvidence}, releases: []ReleaseReason{ReleaseNewHead}, unknown: []Source{SourceReviews}},
 		{name: "reply after a re-request needs no follow-up", setup: func(s *scenario) {
@@ -315,7 +386,7 @@ func TestEvaluate(t *testing.T) {
 			s.snap.Gaps = []Gap{{Source: SourceTimeline, Truncated: true}}
 		}, holds: []HoldReason{HoldReviewedHead, HoldTruncated}},
 		{name: "reviews unreadable after a review", setup: func(s *scenario) {
-			s.receipt(headA, -3*time.Hour)
+			s.marker(headA, -3*time.Hour)
 			s.snap.Gaps = []Gap{{Source: SourceReviews}}
 		}, holds: []HoldReason{HoldUnknownEvidence}, releases: []ReleaseReason{ReleaseNewHead}, unknown: []Source{SourceReviews}},
 		{name: "recheck failed", setup: func(s *scenario) { s.snap.Gaps = []Gap{{Source: SourceRecheck}} }, holds: []HoldReason{HoldUnknownEvidence}, unknown: []Source{SourceRecheck}},

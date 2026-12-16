@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/github"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -278,7 +282,7 @@ func TestSliceReceipt(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r, err := SliceReceipt(plan, tc.task(), tc.recheck, "inbox-1", t0)
+			r, err := SliceReceipt(plan, tc.task(), tc.recheck, dispatchFor(plan), t0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -303,7 +307,7 @@ func TestSliceReceipt(t *testing.T) {
 			pb.TaskApprovalState_TASK_APPROVAL_STATE_READY, pb.TaskApprovalState_TASK_APPROVAL_STATE_RESUMING, pb.TaskApprovalState_TASK_APPROVAL_STATE_UNSPECIFIED} {
 			task := completedTask(plan, allReads(plan)...)
 			task.State = state
-			if _, err := SliceReceipt(plan, task, ok, "", t0); !errors.Is(err, ErrTaskNotTerminal) {
+			if _, err := SliceReceipt(plan, task, ok, dispatchFor(plan), t0); !errors.Is(err, ErrTaskNotTerminal) {
 				t.Errorf("%v: %v", state, err)
 			}
 		}
@@ -311,17 +315,17 @@ func TestSliceReceipt(t *testing.T) {
 	t.Run("another owner's task is refused", func(t *testing.T) {
 		task := completedTask(plan, allReads(plan)...)
 		task.Owner = "mallory"
-		if _, err := SliceReceipt(plan, task, ok, "", t0); !errors.Is(err, ErrTaskMismatch) {
+		if _, err := SliceReceipt(plan, task, ok, dispatchFor(plan), t0); !errors.Is(err, ErrTaskMismatch) {
 			t.Fatal(err)
 		}
-		if _, err := SliceReceipt(plan, nil, ok, "", t0); !errors.Is(err, ErrTaskMismatch) {
+		if _, err := SliceReceipt(plan, nil, ok, dispatchFor(plan), t0); !errors.Is(err, ErrTaskMismatch) {
 			t.Fatal(err)
 		}
 	})
 	t.Run("an invalid plan is refused", func(t *testing.T) {
 		bad := plan
 		bad.Head = []string{"../x"}
-		if _, err := SliceReceipt(bad, completedTask(plan), ok, "", t0); !errors.Is(err, ErrPlanInvalid) {
+		if _, err := SliceReceipt(bad, completedTask(plan), ok, dispatchFor(plan), t0); !errors.Is(err, ErrPlanInvalid) {
 			t.Fatal(err)
 		}
 	})
@@ -331,27 +335,68 @@ type fakeStore struct {
 	got    []*pb.ReviewReceipt
 	err    error
 	stored *pb.ReviewReceipt
+	// byID is the create-if-absent view, keyed by key scope and slice ID.
+	byID map[string]*pb.ReviewReceipt
+}
+
+func (f *fakeStore) id(r *pb.ReviewReceipt) string {
+	return fmt.Sprint(memory.ReviewKeyOf(r), "/", r.GetSliceId())
 }
 
 func (f *fakeStore) PutReceipt(_ context.Context, in *pb.ReviewReceipt) (*pb.ReviewReceipt, error) {
 	f.got = append(f.got, in)
-	if f.stored != nil {
-		return f.stored, f.err
+	if f.err != nil {
+		return nil, f.err
 	}
-	return in, f.err
+	if f.stored != nil {
+		return f.stored, nil
+	}
+	if f.byID == nil {
+		f.byID = map[string]*pb.ReviewReceipt{}
+	}
+	if old, ok := f.byID[f.id(in)]; ok {
+		return old, nil
+	}
+	f.byID[f.id(in)] = in
+	return in, nil
+}
+
+func (f *fakeStore) Receipts(_ context.Context, key memory.ReviewKey) iter.Seq2[*pb.ReviewReceipt, error] {
+	return func(yield func(*pb.ReviewReceipt, error) bool) {
+		for _, r := range f.byID {
+			if memory.ReviewKeyOf(r) == key && !yield(r, nil) {
+				return
+			}
+		}
+	}
+}
+
+// markers counts the head-complete markers the store was asked to write.
+func (f *fakeStore) markers() (n int) {
+	for _, r := range f.got {
+		if r.SliceId == HeadCompleteSlice {
+			n++
+		}
+	}
+	return n
+}
+
+func dispatchFor(plan Plan) Dispatch {
+	return Dispatch{InboxID: "inbox-1", TaskID: "task-1", PlanID: plan.SliceID, Attempt: plan.Attempt}
 }
 
 func TestWriteSliceReceipt(t *testing.T) {
 	plan := testPlan(t, []string{"a.go"}, nil, nil)
+	planned := []string{plan.SliceID}
 	ok := Recheck{HeadSHA: plan.Key.Head, BaseSHA: plan.Key.Base}
 	store := &fakeStore{}
-	r, err := WriteSliceReceipt(t.Context(), store, plan, completedTask(plan, allReads(plan)...), ok, "inbox", t0)
-	if err != nil || len(store.got) != 1 || r.Status != pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_COMPLETE || !r.CreatedAt.AsTime().Equal(t0) {
+	r, err := WriteSliceReceipt(t.Context(), store, plan, planned, completedTask(plan, allReads(plan)...), ok, dispatchFor(plan), t0)
+	if err != nil || r.Status != pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_COMPLETE || !r.CreatedAt.AsTime().Equal(t0) || r.InboxId != "inbox-1" {
 		t.Fatalf("%+v %v", r, err)
 	}
 	t.Run("an existing receipt stands", func(t *testing.T) {
 		first := &pb.ReviewReceipt{SliceId: "kept", Status: pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_PARTIAL}
-		got, err := WriteSliceReceipt(t.Context(), &fakeStore{stored: first}, plan, completedTask(plan, allReads(plan)...), ok, "inbox", t0.Add(time.Hour))
+		got, err := WriteSliceReceipt(t.Context(), &fakeStore{stored: first}, plan, planned, completedTask(plan, allReads(plan)...), ok, dispatchFor(plan), t0.Add(time.Hour))
 		if err != nil || got != first {
 			t.Fatalf("%+v %v", got, err)
 		}
@@ -360,16 +405,177 @@ func TestWriteSliceReceipt(t *testing.T) {
 		s := &fakeStore{}
 		task := completedTask(plan)
 		task.State = pb.TaskApprovalState_TASK_APPROVAL_STATE_RUNNING
-		if _, err := WriteSliceReceipt(t.Context(), s, plan, task, ok, "", t0); !errors.Is(err, ErrTaskNotTerminal) || len(s.got) != 0 {
+		if _, err := WriteSliceReceipt(t.Context(), s, plan, planned, task, ok, dispatchFor(plan), t0); !errors.Is(err, ErrTaskNotTerminal) || len(s.got) != 0 {
 			t.Fatalf("%v %d", err, len(s.got))
 		}
 	})
 	t.Run("a store failure is wrapped", func(t *testing.T) {
 		boom := errors.New("boom")
-		if _, err := WriteSliceReceipt(t.Context(), &fakeStore{err: boom}, plan, completedTask(plan, allReads(plan)...), ok, "", t0); !errors.Is(err, boom) {
+		if _, err := WriteSliceReceipt(t.Context(), &fakeStore{err: boom}, plan, planned, completedTask(plan, allReads(plan)...), ok, dispatchFor(plan), t0); !errors.Is(err, boom) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("a mismatched task or plan ID refuses and writes nothing", func(t *testing.T) {
+		for name, edit := range map[string]func(*Dispatch){
+			"task ID":  func(d *Dispatch) { d.TaskID = "task-2" },
+			"plan ID":  func(d *Dispatch) { d.PlanID = "s" + strings.Repeat("0", 32) },
+			"attempt":  func(d *Dispatch) { d.Attempt++ },
+			"no inbox": func(d *Dispatch) { d.InboxID = "" },
+		} {
+			s := &fakeStore{}
+			d := dispatchFor(plan)
+			edit(&d)
+			if _, err := WriteSliceReceipt(t.Context(), s, plan, planned, completedTask(plan, allReads(plan)...), ok, d, t0); !errors.Is(err, ErrDispatchMismatch) || len(s.got) != 0 {
+				t.Errorf("%s: %v %d", name, err, len(s.got))
+			}
+		}
+	})
+	t.Run("the inbox ID comes only from the dispatch", func(t *testing.T) {
+		d := dispatchFor(plan)
+		d.InboxID = "trusted-inbox"
+		task := completedTask(plan, allReads(plan)...)
+		task.Transcript = append(task.Transcript, &pb.SessionMessage{Role: "assistant", Content: "inbox_id=forged"})
+		got, err := SliceReceipt(plan, task, ok, d, t0)
+		if err != nil || got.InboxId != "trusted-inbox" {
+			t.Fatalf("%+v %v", got, err)
+		}
+	})
+	t.Run("a planned set without the plan's own slice or with a foreign ID is refused", func(t *testing.T) {
+		tooMany := []string{plan.SliceID}
+		for i := range MaxPlanSlices {
+			tooMany = append(tooMany, fmt.Sprintf("s%032x", i))
+		}
+		for name, set := range map[string][]string{
+			"empty":    nil,
+			"foreign":  {"s" + strings.Repeat("1", 32)},
+			"reserved": {plan.SliceID, HeadCompleteSlice},
+			"too many": tooMany,
+		} {
+			s := &fakeStore{}
+			if _, err := WriteSliceReceipt(t.Context(), s, plan, set, completedTask(plan, allReads(plan)...), ok, dispatchFor(plan), t0); !errors.Is(err, ErrPlannedSlices) || len(s.got) != 0 {
+				t.Errorf("%s: %v %d", name, err, len(s.got))
+			}
+		}
+	})
+}
+
+// twoSlicePlans builds a two-slice plan set over a.go and b.go, one file per slice.
+func twoSlicePlans(t *testing.T) (plans []Plan, planned []string) {
+	t.Helper()
+	in := input()
+	in.Files = []github.ChangedFile{{Filename: "a.go", Status: "modified"}, {Filename: "b.go", Status: "modified"}}
+	in.Slices = &pb.ReviewSlicePolicy{MaxFilesPerSlice: 1}
+	plans, err := PlanSlices(in)
+	if err != nil || len(plans) != 2 {
+		t.Fatalf("%d %v", len(plans), err)
+	}
+	for _, p := range plans {
+		planned = append(planned, p.SliceID)
+	}
+	return plans, planned
+}
+
+func TestWriteSliceReceiptWritesTheHeadMarkerOnceOnTheLastSlice(t *testing.T) {
+	plans, planned := twoSlicePlans(t)
+	store := &fakeStore{}
+	write := func(p Plan, now time.Time) {
+		t.Helper()
+		ok := Recheck{HeadSHA: p.Key.Head, BaseSHA: p.Key.Base}
+		if _, err := WriteSliceReceipt(t.Context(), store, p, planned, completedTask(p, allReads(p)...), ok, dispatchFor(p), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(plans[0], t0)
+	if store.markers() != 0 {
+		t.Fatal("a marker was written with one of two slices complete")
+	}
+	write(plans[1], t0.Add(time.Minute))
+	if store.markers() != 1 {
+		t.Fatalf("%d markers after the last slice", store.markers())
+	}
+	write(plans[1], t0.Add(2*time.Minute))
+	write(plans[0], t0.Add(3*time.Minute))
+	if store.markers() != 1 {
+		t.Fatalf("%d markers after replays", store.markers())
+	}
+	var marker *pb.ReviewReceipt
+	for _, r := range store.got {
+		if r.SliceId == HeadCompleteSlice {
+			marker = r
+		}
+	}
+	k := plans[0].ReviewKey()
+	if memory.ReviewKeyOf(marker) != k || marker.Status != pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_COMPLETE || marker.RecheckHeadSha != k.HeadSHA || marker.RecheckBaseSha != k.BaseSHA ||
+		!slices.IsSorted(marker.CoveredPaths) || !slices.Equal(marker.CoveredPaths, slices.Sorted(slices.Values(planned))) || !headMarker(marker) {
+		t.Fatalf("%+v", marker)
+	}
+	if !reviewIDShape.MatchString(marker.SliceId) || len(marker.CoveredPaths) > memory.MaxReviewPaths {
+		t.Fatalf("marker outside the store's bounds: %q %d", marker.SliceId, len(marker.CoveredPaths))
+	}
+}
+
+// reviewIDShape mirrors the store's slice ID pattern, which the reserved marker ID and every planned ID must satisfy.
+var reviewIDShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+func TestPlannedSliceIDsFitTheStoreBounds(t *testing.T) {
+	if !reviewIDShape.MatchString(HeadCompleteSlice) || !reviewIDShape.MatchString(fmt.Sprintf("s%032x", 1)) {
+		t.Fatal("slice ID shape")
+	}
+	if validSliceID(HeadCompleteSlice) {
+		t.Fatal("the reserved ID is a valid planned ID")
+	}
+	if MaxPlanSlices > memory.MaxReviewPaths || sliceIDLen > memory.MaxReviewPathBytes {
+		t.Fatal("a full plan does not fit in the marker's covered list")
+	}
+}
+
+const sliceIDLen = len(sliceIDPrefix) + 2*sliceIDHashBytes
+
+func TestEqualPinsCreditHeadAndBaseFromOneRead(t *testing.T) {
+	in := input()
+	in.Key.BaseSHA = in.Key.HeadSHA
+	plans, err := PlanSlices(in)
+	if err != nil || len(plans) != 1 {
+		t.Fatalf("%d %v", len(plans), err)
+	}
+	plan := plans[0]
+	if len(plan.Head)+len(plan.Base) != 0 || !slices.Equal(plan.Rules, []string{"docs/RULES.md"}) {
+		t.Fatalf("%+v", plan)
+	}
+	read := []*pb.TurnToolInvocation{fullRead("r", "docs/RULES.md", plan.Key.Head, 5)}
+	if got := CoverageFromTask(plan, slices.Values(read)); len(got.Missing) != 0 || !slices.Equal(got.Covered, []string{"rules:docs/RULES.md"}) {
+		t.Fatalf("%+v", got)
+	}
+	ok := Recheck{HeadSHA: plan.Key.Head, BaseSHA: plan.Key.Base}
+	r, err := SliceReceipt(plan, completedTask(plan, read...), ok, dispatchFor(plan), t0)
+	if err != nil || r.Status != pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_COMPLETE {
+		t.Fatalf("%+v %v", r, err)
+	}
+	both := testPlan(t, []string{"a.go"}, []string{"gone.go"}, nil)
+	both.Key.Base = both.Key.Head
+	both.SliceID = both.computeID()
+	one := []*pb.TurnToolInvocation{fullRead("a", "a.go", both.Key.Head, 5), fullRead("g", "gone.go", both.Key.Head, 5)}
+	if got := CoverageFromTask(both, slices.Values(one)); len(got.Missing) != 0 || len(got.Covered) != 2 {
+		t.Fatalf("%+v", got)
+	}
+	if got := CoverageFromTask(both, slices.Values(one[:1])); !slices.Equal(got.Missing, []string{"base:gone.go"}) {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestWriteSliceReceiptWritesNoMarkerWhenASliceIsNotComplete(t *testing.T) {
+	plans, planned := twoSlicePlans(t)
+	store := &fakeStore{}
+	ok := Recheck{HeadSHA: plans[0].Key.Head, BaseSHA: plans[0].Key.Base}
+	if _, err := WriteSliceReceipt(t.Context(), store, plans[0], planned, completedTask(plans[0], allReads(plans[0])...), ok, dispatchFor(plans[0]), t0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WriteSliceReceipt(t.Context(), store, plans[1], planned, completedTask(plans[1]), ok, dispatchFor(plans[1]), t0); err != nil {
+		t.Fatal(err)
+	}
+	if store.markers() != 0 {
+		t.Fatal("a marker was written with a PARTIAL slice")
+	}
 }
 
 func BenchmarkCoverageFromTask(b *testing.B) {
@@ -392,5 +598,49 @@ func BenchmarkCoverageFromTask(b *testing.B) {
 		if got := CoverageFromTask(plan, slices.Values(receipts)); len(got.Missing) != 0 {
 			b.Fatal(got.Missing)
 		}
+	}
+}
+
+func TestPreviousHeadNeedsTheHeadMarker(t *testing.T) {
+	in := input()
+	in.Key.HeadSHA = headA
+	in.Files = []github.ChangedFile{{Filename: "a.go", Status: "modified"}, {Filename: "b.go", Status: "modified"}}
+	in.Slices = &pb.ReviewSlicePolicy{MaxFilesPerSlice: 1}
+	plans, err := PlanSlices(in)
+	if err != nil || len(plans) != 2 {
+		t.Fatalf("%d %v", len(plans), err)
+	}
+	planned := []string{plans[0].SliceID, plans[1].SliceID}
+	store := &fakeStore{}
+	write := func(p Plan, now time.Time) {
+		t.Helper()
+		ok := Recheck{HeadSHA: p.Key.Head, BaseSHA: p.Key.Base}
+		if _, err := WriteSliceReceipt(t.Context(), store, p, planned, completedTask(p, allReads(p)...), ok, dispatchFor(p), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	history := func() []*pb.ReviewReceipt {
+		out := slices.Collect(maps.Values(store.byID))
+		slices.SortFunc(out, func(a, b *pb.ReviewReceipt) int { return strings.Compare(a.SliceId, b.SliceId) })
+		return out
+	}
+	eval := func() Decision {
+		s := newScenario()
+		s.receipts = history()
+		s.review("CHANGES_REQUESTED", -3*time.Hour)
+		s.comment(author, "done", -150*time.Minute)
+		return Evaluate(s.policy, s.snap, s.obs, s.receipts, s.planned, s.now)
+	}
+	write(plans[0], t0.Add(-3*time.Hour))
+	if d := eval(); slices.Contains(d.Releases, ReleaseNewHead) || slices.Contains(d.Holds, HoldAwaitingAuthor) || slices.Contains(d.Releases, ReleaseAuthorReplied) {
+		t.Fatalf("one slice acted as a previous review: %+v", d)
+	}
+	write(plans[1], t0.Add(-2*time.Hour))
+	d := eval()
+	if !slices.Contains(d.Releases, ReleaseNewHead) {
+		t.Fatalf("both slices and the marker did not release new_head: %+v", d)
+	}
+	if slices.Contains(d.Releases, ReleaseAuthorReplied) || !slices.Contains(d.Holds, HoldAwaitingAuthor) {
+		t.Fatalf("the baseline is not the marker time, so an earlier reply counted: %+v", d)
 	}
 }
