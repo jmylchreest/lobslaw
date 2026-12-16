@@ -42,7 +42,7 @@ pre-upgrade source using its original binary and keys instead.
 
 | Surface | Current | Historical handling |
 |---|---|---|
-| State database / physical snapshot | 10 (delegated work restrictions) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
+| State database / physical snapshot | 11 (review state) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
 | Raft command envelope | 1 | Explicit historical profile for colliding fields; additive version on new proposals |
 | Physical directory manifest | 1 | Missing manifest allowed only when historical interpretation is unambiguous or explicitly selected |
 | Portable knowledge archive | 2 | Schema 1 upgrades without inventing SourceID; owner/source mappings remain explicit |
@@ -57,8 +57,8 @@ rollout. The readable state/protocol pairs are 1 / `lobslaw-data-v1-main`,
 2 / `lobslaw-data-v2-teams`, 3 / `lobslaw-data-v3-embed-outbox`,
 4 / `lobslaw-data-v4-watch`, 5 / `lobslaw-data-v5-bot-capacity`, 6 / `lobslaw-data-v6-work-audience`, 7 / `lobslaw-data-v7-connector-provenance`,
 8 / `lobslaw-data-v8-untrusted-exposure`, 9 / `lobslaw-data-v9-exposed-actions`,
-and 10 / `lobslaw-data-v10-work-restrictions`.
-The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10,
+10 / `lobslaw-data-v10-work-restrictions`, and 11 / `lobslaw-data-v11-review-state`.
+The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11,
 but opening or migrating a contract-2 directory does not activate 3. Only an
 already-contract-3 historical directory takes that migration step. Online
 activation creates the outbox and commits its one-shot backfill with the contract
@@ -298,3 +298,16 @@ archive validation refuse them. Install compatible binaries on every member,
 activate 10 explicitly, then reapply settings attempted during rollout. Previously
 queued work without a ceiling retains its existing behaviour. The CI
 `work-restrictions-upgrade` job uses the genuine contract-9 binary at `148f436f`.
+
+The 10 → 11 step creates the `review_responsibilities`, `review_observations`,
+`review_receipts`, `review_decisions` and `review_responsibilities_retired` buckets and admits the four review
+payloads on `LogEntry`. Contract 11 is manual and performs no backfill. These
+buckets are new, so nothing can be silently cleared: below 11 every write to them
+is refused before proposal with `review state requires active data contract 11`,
+the buckets are not created on open or restore, and strict raw-entry validation,
+archive validation and a bucket scan of a below-11 database reject them. Install
+compatible binaries on every member, activate 11 explicitly, then retry any review
+write that was refused. Observations, receipts and decisions travel in Raft and
+physical snapshots; the portable archive does not carry them. The CI
+`review-state-upgrade` job uses the genuine contract-10 binary at `e9c370ce`.
+See [REVIEW_READINESS.md](REVIEW_READINESS.md) for the record model.

@@ -2236,6 +2236,116 @@ message IntegrationStateRecord {
   string claimed_by = 7;
 }
 
+// ReviewMode is whether a responsibility only records shadow decisions or also dispatches reviews.
+enum ReviewMode {
+  REVIEW_MODE_UNSPECIFIED = 0;
+  REVIEW_MODE_SHADOW = 1;
+  REVIEW_MODE_ACTIVE = 2;
+}
+
+// ReviewStackPolicy is how a pull request stacked on another branch waits for its base.
+enum ReviewStackPolicy {
+  REVIEW_STACK_POLICY_UNSPECIFIED = 0;
+  REVIEW_STACK_POLICY_BASE_MERGED = 1;
+  REVIEW_STACK_POLICY_BASE_MERGED_OR_REVIEWED = 2;
+}
+
+// ReviewReceiptStatus is how much of a head a review slice proved.
+enum ReviewReceiptStatus {
+  REVIEW_RECEIPT_STATUS_UNSPECIFIED = 0;
+  REVIEW_RECEIPT_STATUS_COMPLETE = 1;
+  REVIEW_RECEIPT_STATUS_PARTIAL = 2;
+  REVIEW_RECEIPT_STATUS_UNCERTAIN = 3;
+}
+
+// ReviewSlicePolicy bounds how a head is split into review tasks.
+message ReviewSlicePolicy {
+  uint32 max_files_per_slice = 1;
+  repeated string perspectives = 2;
+}
+
+// ReviewResponsibility is an owner-configured native reviewer. Writes are compare-and-swap on revision.
+message ReviewResponsibility {
+  string id = 1;
+  string owner = 2;
+  string bot_id = 3;
+  repeated string repositories = 4;
+  repeated string author_include = 5;
+  repeated string author_exclude = 6;
+  string profile_skill = 7;
+  string profile_version = 8;
+  google.protobuf.Duration quiet_period = 9;
+  google.protobuf.Duration follow_up_timeout = 10;
+  repeated string required_checks = 11;
+  ReviewStackPolicy stack_policy = 12;
+  ReviewSlicePolicy slice_policy = 13;
+  ReviewMode mode = 14;
+  string mode_changed_by = 15;
+  google.protobuf.Timestamp mode_changed_at = 16;
+  string mode_reason = 17;
+  uint64 revision = 18;
+}
+
+// ReviewObservation is the trusted first sighting of one head. It is created once and never rewritten.
+message ReviewObservation {
+  string owner = 1;
+  string bot_id = 2;
+  string repository = 3;
+  uint64 pr_number = 4;
+  string head_sha = 5;
+  string base_sha = 6;
+  string profile_skill = 7;
+  string profile_version = 8;
+  uint64 responsibility_revision = 9;
+  google.protobuf.Timestamp first_seen_at = 10;
+  // Data only: the source's update time is not a push time.
+  google.protobuf.Timestamp source_updated_at = 11;
+}
+
+// ReviewReceipt is the proof of what one review slice covered at one head. It is created once.
+message ReviewReceipt {
+  string owner = 1;
+  string bot_id = 2;
+  string repository = 3;
+  uint64 pr_number = 4;
+  string head_sha = 5;
+  string base_sha = 6;
+  string profile_skill = 7;
+  string profile_version = 8;
+  uint64 responsibility_revision = 9;
+  string slice_id = 10;
+  string perspective = 11;
+  ReviewReceiptStatus status = 12;
+  repeated string covered_paths = 13;
+  repeated string missing_paths = 14;
+  string task_id = 15;
+  string inbox_id = 16;
+  repeated string receipt_call_ids = 17;
+  string recheck_head_sha = 18;
+  string recheck_base_sha = 19;
+  google.protobuf.Timestamp created_at = 20;
+}
+
+// ReviewDecision is one evaluation of a head. Each responsibility keeps a bounded newest-first log.
+message ReviewDecision {
+  string responsibility_id = 1;
+  string owner = 2;
+  string bot_id = 3;
+  string repository = 4;
+  uint64 pr_number = 5;
+  string head_sha = 6;
+  string base_sha = 7;
+  string profile_skill = 8;
+  string profile_version = 9;
+  uint64 responsibility_revision = 10;
+  bool eligible = 11;
+  repeated string holds = 12;
+  repeated string releases = 13;
+  repeated string unknown = 14;
+  google.protobuf.Timestamp evaluated_at = 15;
+  ReviewMode mode = 16;
+}
+
 message LogEntry {
   // Persisted envelope version; zero denotes an unversioned historical entry.
   uint32 schema_version = 1000;
@@ -2286,6 +2396,11 @@ message LogEntry {
     UpgradeCommand upgrade = 1001;
     TaskAdmission task_admission = 101;
     EmbedOutboxUpdate embed_outbox_update = 102;
+    // Review state (contract 11), in this order: responsibility, observation, receipt, decision.
+    ReviewResponsibility review_responsibility = 103;
+    ReviewObservation review_observation = 104;
+    ReviewReceipt review_receipt = 105;
+    ReviewDecision review_decision = 106;
   }
   // LOG_OP_CLAIM only: the value we expect on the current record's
   // claimed_by field before we write. Used to enforce CAS semantics.

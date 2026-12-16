@@ -10,6 +10,15 @@ var teamBuckets = []string{BucketBots, BucketGroups, BucketBotInbox, bucketTaskH
 
 func isTeamBucket(name string) bool { return slices.Contains(teamBuckets, name) }
 
+func isReviewBucket(name string) bool { return slices.Contains(reviewBuckets, name) }
+
+// bucketAbsent reports whether a bucket must not exist yet at the active contract.
+func bucketAbsent(name string, active uint32) bool {
+	return (active < contractTeams && isTeamBucket(name)) ||
+		(active < contractEmbedOutbox && name == BucketEmbedOutbox) ||
+		(active < contractReviewState && isReviewBucket(name))
+}
+
 // Data contracts that introduced persisted features.
 const (
 	contractTeams       uint32 = 2
@@ -28,7 +37,14 @@ var contractFeatures = map[uint32]string{
 	contractUntrustedExposure:   "untrusted exposure",
 	contractExposedActions:      "exposed actions",
 	contractWorkRestrictions:    "delegated work restrictions",
+	contractReviewState:         "review state",
 }
+
+// LogEntry payload field numbers of the review records.
+const (
+	reviewPayloadFirst protoreflect.FieldNumber = 103
+	reviewPayloadLast  protoreflect.FieldNumber = 106
+)
 
 // fieldContract is the contract that introduced a field. These change
 // behaviour, not presentation: an older runner would silently ignore them.
@@ -51,6 +67,9 @@ func fieldContract(field protoreflect.FieldDescriptor) uint32 {
 	case "LogEntry":
 		if field.Name() == "bot_group_limit" {
 			return contractBotCapacity
+		}
+		if number >= reviewPayloadFirst && number <= reviewPayloadLast {
+			return contractReviewState
 		}
 	case "ScheduledTaskRecord":
 		if number == 15 {

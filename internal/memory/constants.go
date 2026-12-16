@@ -77,3 +77,5 @@ const contractUntrustedExposure uint32 = 8
 const contractExposedActions uint32 = 9
 
 const contractWorkRestrictions uint32 = 10
+
+const contractReviewState uint32 = 11

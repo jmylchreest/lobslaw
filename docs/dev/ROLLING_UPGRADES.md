@@ -370,3 +370,16 @@ fields on ordinary writes and reject them on strict raw/archive validation.
 Reapply edge settings after activation. The CI rolling rehearsal uses pinned
 contract-9 baseline `148f436fb1a5100474ae4f91c8dfd4dbe021321b`, covering omission
 before activation and retained restrictions after member restarts and snapshots.
+
+### Contract 11: review state
+
+`lobslaw-data-v11-review-state` adds five encrypted buckets and `LogEntry` payloads
+for review responsibilities, observations, receipts and decisions. It is a manual
+10 → 11 transition that creates the buckets and backfills nothing. Before
+activation candidate binaries refuse every review write with a clear error, never
+clear it, and refuse to open or restore a below-11 database that holds the
+buckets. After activating 11, retry refused writes. The CI rolling rehearsal uses
+pinned contract-10 baseline `e9c370ce5cd3222ad574e2fec6d16647e592d416`
+(`TestRollingReviewState`), covering mixed leaders, refusal before activation,
+snapshot catch-up, and readback of the observation and receipt after activation
+and member restarts.

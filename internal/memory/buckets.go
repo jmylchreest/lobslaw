@@ -214,6 +214,24 @@ const BucketIntegrationState = "integration_state"
 // BucketEmbedOutbox holds pending and failed embeddings, keyed by episodic record ID.
 const BucketEmbedOutbox = "embed_outbox"
 
+// BucketReviewResponsibilities holds owner-configured review responsibilities, keyed by ID (contract 11).
+const BucketReviewResponsibilities = "review_responsibilities"
+
+// BucketReviewObservations holds first-seen records, keyed by the hash of the head's identity (contract 11).
+const BucketReviewObservations = "review_observations"
+
+// BucketReviewReceipts holds slice receipts, keyed by head identity hash and slice ID (contract 11).
+const BucketReviewReceipts = "review_receipts"
+
+// BucketReviewDecisions holds each responsibility's bounded decision log, keyed by responsibility ID and time (contract 11).
+const BucketReviewDecisions = "review_decisions"
+
+// BucketReviewResponsibilitiesRetired holds one small record per deleted responsibility ID so the ID is never reused (contract 11).
+const BucketReviewResponsibilitiesRetired = "review_responsibilities_retired"
+
+// reviewBuckets are created only by the 10 to 11 activation.
+var reviewBuckets = []string{BucketReviewResponsibilities, BucketReviewObservations, BucketReviewReceipts, BucketReviewDecisions, BucketReviewResponsibilitiesRetired}
+
 // allBuckets lists every bucket the store ensures exists on open.
 var allBuckets = []string{
 	BucketEmbedOutbox,
@@ -257,4 +275,9 @@ var allBuckets = []string{
 	BucketBots,
 	BucketGroups,
 	BucketBotInbox,
+	BucketReviewResponsibilities,
+	BucketReviewObservations,
+	BucketReviewReceipts,
+	BucketReviewDecisions,
+	BucketReviewResponsibilitiesRetired,
 }
