@@ -205,6 +205,8 @@ type SlackHandler struct {
 	// already ran, tool calls and all.
 	seenMu sync.Mutex
 	seen   map[string]time.Time
+	// lastSweep is the last full reap of seen.
+	lastSweep time.Time
 
 	conv *conversationLog
 
@@ -538,22 +540,25 @@ func eventKey(teamID string, ev slackEvent) string {
 	return teamID + ":" + ev.Channel + ":" + ev.TS
 }
 
-// firstSeen reports whether this is the first delivery of an event,
-// and records it. Mirrors the Telegram update-id cache, including its
-// eviction: without one a long-lived node's map grows without bound.
+// slackDedupTTL is how long a delivered event key is remembered.
+const slackDedupTTL = 10 * time.Minute
+
+// firstSeen reports whether the event key is new, sweeping stale entries once per TTL.
 func (h *SlackHandler) firstSeen(key string) bool {
-	const ttl = 10 * time.Minute
 	now := time.Now()
 
 	h.seenMu.Lock()
 	defer h.seenMu.Unlock()
-	if _, dup := h.seen[key]; dup {
-		return false
-	}
-	for k, at := range h.seen {
-		if now.Sub(at) > ttl {
-			delete(h.seen, k)
+	if now.Sub(h.lastSweep) > slackDedupTTL {
+		for k, at := range h.seen {
+			if now.Sub(at) > slackDedupTTL {
+				delete(h.seen, k)
+			}
 		}
+		h.lastSweep = now
+	}
+	if at, dup := h.seen[key]; dup && now.Sub(at) <= slackDedupTTL {
+		return false
 	}
 	h.seen[key] = now
 	return true
