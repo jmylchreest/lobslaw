@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/jmylchreest/lobslaw/internal/github"
+	"github.com/jmylchreest/lobslaw/internal/memory"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -200,16 +201,10 @@ func TestDiscoveryBudgetNeverSkipsAPullRequestThatWantsSlices(t *testing.T) {
 	disp := &demandDispatcher{want: map[string]int{"acme/a#1": 3, "acme/a#3": 3}}
 	d.Dispatcher = disp
 	var admitted []string
-	// Each firing stops at the first pull request still waiting, so the cursor never passes it.
-	wantCursor := []string{"", "acme/a#2", "acme/a#5", "acme/a#5"}
-	wantVisited := []int{1, 3, 3, 5}
 	for i := range 8 {
 		out, err := d.Run(t.Context(), in)
-		if err != nil || len(out.Queued) > MaxDispatchPerRun {
-			t.Fatalf("firing broke the slice bound: %+v %v", out, err)
-		}
-		if i < len(wantCursor) && (out.Cursor != wantCursor[i] || out.Visited != wantVisited[i]) {
-			t.Fatalf("firing %d: cursor %q visited %d, want %q and %d", i, out.Cursor, out.Visited, wantCursor[i], wantVisited[i])
+		if err != nil || len(out.Queued) > MaxDispatchPerRun || out.Visited == 0 {
+			t.Fatalf("firing %d broke the slice bound: %+v %v", i, out, err)
 		}
 		admitted = append(admitted, out.Queued...)
 		in.Cursor = out.Cursor
@@ -217,12 +212,97 @@ func TestDiscoveryBudgetNeverSkipsAPullRequestThatWantsSlices(t *testing.T) {
 	if len(admitted) != 6 || disp.want["acme/a#1"] != 0 || disp.want["acme/a#3"] != 0 {
 		t.Fatalf("a pull request starved: admitted=%v want=%v", admitted, disp.want)
 	}
-	if !slices.IsSorted(admitted) {
-		t.Fatalf("slices were not served in rotation order: %v", admitted)
+}
+
+// Ported from the security review: one eligible pull request owed many slices must not hide every other pull request.
+func TestDiscoveryOneLargePullRequestDoesNotStarveTheRest(t *testing.T) {
+	d, in := discoveryFixture("acme/a")
+	d.Lister = fakeLister{"acme/a": {prs: summaries(numbered(4))}}
+	disp := &demandDispatcher{want: map[string]int{"acme/a#1": 128, "acme/a#3": 2}}
+	d.Dispatcher = disp
+	visits := map[string]int{}
+	served3 := -1
+	for i := range 20 {
+		disp.calls = nil
+		out, err := d.Run(t.Context(), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range slices.Compact(slices.Sorted(slices.Values(disp.calls))) {
+			visits[k]++
+		}
+		if served3 < 0 && disp.want["acme/a#3"] == 0 {
+			served3 = i
+		}
+		in.Cursor = out.Cursor
 	}
-	first := disp.budgets[0]
-	if first != MaxDispatchPerRun {
-		t.Fatalf("the first pull request in a firing must get the whole budget, got %d", first)
+	for pr := 1; pr <= 4; pr++ {
+		if visits[fmt.Sprintf("acme/a#%d", pr)] < 10 {
+			t.Fatalf("a pull request was visited too rarely: %v", visits)
+		}
+	}
+	if served3 < 0 || served3 > 2 {
+		t.Fatalf("the small pull request waited %d firings behind the large one", served3)
+	}
+}
+
+func TestDiscoverySharesTheBudgetRoundRobinAndDeterministically(t *testing.T) {
+	run := func() (served map[string]int, order []string) {
+		d, in := discoveryFixture("acme/a")
+		d.Lister = fakeLister{"acme/a": {prs: summaries(numbered(4))}}
+		disp := &demandDispatcher{want: map[string]int{"acme/a#1": 9, "acme/a#2": 9, "acme/a#3": 9, "acme/a#4": 9}}
+		d.Dispatcher = disp
+		served = map[string]int{}
+		for i := range 8 {
+			out, err := d.Run(t.Context(), in)
+			if err != nil || len(out.Queued) != MaxDispatchPerRun {
+				t.Fatalf("firing %d: %+v %v", i, out, err)
+			}
+			for _, k := range out.Queued {
+				served[k]++
+			}
+			order = append(order, out.Queued...)
+			in.Cursor = out.Cursor
+			if i%2 == 1 {
+				for k, n := range served {
+					if n != (i+1)/2 {
+						t.Fatalf("after firing %d, %s has %d slices: %v", i, k, n, served)
+					}
+				}
+			}
+		}
+		return served, order
+	}
+	_, first := run()
+	_, second := run()
+	if !slices.Equal(first, second) {
+		t.Fatalf("round robin is not deterministic: %v vs %v", first, second)
+	}
+}
+
+func TestDiscoveryLonePullRequestStillGetsTheWholeBudget(t *testing.T) {
+	d, in := discoveryFixture("acme/a")
+	d.Lister = fakeLister{"acme/a": {prs: summaries(numbered(3))}}
+	d.Dispatcher = &demandDispatcher{want: map[string]int{"acme/a#2": 5}}
+	out, err := d.Run(t.Context(), in)
+	if err != nil || len(out.Queued) != MaxDispatchPerRun || out.Visited != 3 || out.Cursor != "acme/a#3" {
+		t.Fatalf("spare budget was wasted: %+v %v", out, err)
+	}
+}
+
+func TestDiscoveryFullInboxDoesNotStallTheRotation(t *testing.T) {
+	d, in := discoveryFixture("acme/a")
+	d.Lister = fakeLister{"acme/a": {prs: summaries(numbered(4))}}
+	disp := &demandDispatcher{want: map[string]int{"acme/a#2": 4}}
+	d.Dispatcher = dispatcherFunc(func(c context.Context, di DispatchInput) (DispatchResult, error) {
+		if di.PR == 1 {
+			return DispatchResult{Deferred: 3}, memory.ErrInboxFull
+		}
+		return disp.Run(c, di)
+	})
+	out, err := d.Run(t.Context(), in)
+	if !errors.Is(err, memory.ErrInboxFull) || out.Visited != 4 || len(out.Queued) != MaxDispatchPerRun || out.Cursor != "acme/a#4" {
+		t.Fatalf("a failing pull request stalled the others: %+v %v", out, err)
 	}
 }
 

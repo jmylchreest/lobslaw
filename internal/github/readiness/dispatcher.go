@@ -96,18 +96,17 @@ func (d Dispatcher) Run(ctx context.Context, in DispatchInput) (DispatchResult, 
 	}
 	key := memory.ReviewKey{Owner: r.Owner, BotID: r.BotId, Repository: in.Repository, PRNumber: in.PR, HeadSHA: pr.Head.SHA, BaseSHA: pr.Base.SHA, ProfileSkill: r.ProfileSkill, ProfileVersion: r.ProfileVersion}
 	plans, err := planSlices(PlanInput{Key: key, Revision: r.Revision, Slices: r.SlicePolicy, Files: pr.Files, FilesTruncated: pr.Truncated, RulesPaths: in.RulesPaths}, fitsReviewInbox)
-	if err != nil {
-		return out, err
+	if err == nil && len(plans) == 0 {
+		err = errors.New("review dispatcher: empty plan")
 	}
-	if len(plans) == 0 {
-		return out, errors.New("review dispatcher: empty plan")
+	if err != nil {
+		return out, errors.Join(err, d.holdUnplannable(ctx, r, key, err))
 	}
 	snap, err := Collect(ctx, d.Reader, key)
 	if err != nil {
 		return out, err
 	}
-	observation := &pb.ReviewObservation{Owner: key.Owner, BotId: key.BotID, Repository: key.Repository, PrNumber: key.PRNumber, HeadSha: key.HeadSHA, BaseSha: key.BaseSHA, ProfileSkill: key.ProfileSkill, ProfileVersion: key.ProfileVersion, ResponsibilityRevision: r.Revision}
-	obs, err := d.State.Observe(ctx, observation)
+	obs, err := d.State.Observe(ctx, newObservation(r, key))
 	if err != nil {
 		return out, err
 	}
@@ -136,8 +135,7 @@ func (d Dispatcher) Run(ctx context.Context, in DispatchInput) (DispatchResult, 
 			return DispatchResult{}, err
 		}
 	}
-	dec := &pb.ReviewDecision{ResponsibilityId: r.Id, Owner: key.Owner, BotId: key.BotID, Repository: key.Repository, PrNumber: key.PRNumber, HeadSha: key.HeadSHA, BaseSha: key.BaseSHA, ProfileSkill: key.ProfileSkill, ProfileVersion: key.ProfileVersion, ResponsibilityRevision: r.Revision, Mode: r.Mode, Eligible: out.Decision.Eligible, Holds: out.Decision.HoldStrings(), Releases: out.Decision.ReleaseStrings(), Unknown: out.Decision.UnknownStrings(), EvaluatedAt: timestamppb.New(now)}
-	if err = d.State.AppendDecision(ctx, dec); err != nil {
+	if err = d.State.AppendDecision(ctx, newDecision(r, key, out.Decision, now)); err != nil {
 		return out, err
 	}
 	for _, work := range pending {
@@ -151,6 +149,30 @@ func (d Dispatcher) Run(ctx context.Context, in DispatchInput) (DispatchResult, 
 		out.Queued = append(out.Queued, work.id)
 	}
 	return out, nil
+}
+
+func newObservation(r *pb.ReviewResponsibility, key memory.ReviewKey) *pb.ReviewObservation {
+	return &pb.ReviewObservation{Owner: key.Owner, BotId: key.BotID, Repository: key.Repository, PrNumber: key.PRNumber, HeadSha: key.HeadSHA, BaseSha: key.BaseSHA, ProfileSkill: key.ProfileSkill, ProfileVersion: key.ProfileVersion, ResponsibilityRevision: r.Revision}
+}
+
+func newDecision(r *pb.ReviewResponsibility, key memory.ReviewKey, dec Decision, now time.Time) *pb.ReviewDecision {
+	return &pb.ReviewDecision{ResponsibilityId: r.Id, Owner: key.Owner, BotId: key.BotID, Repository: key.Repository, PrNumber: key.PRNumber, HeadSha: key.HeadSHA, BaseSha: key.BaseSHA, ProfileSkill: key.ProfileSkill, ProfileVersion: key.ProfileVersion, ResponsibilityRevision: r.Revision, Mode: r.Mode, Eligible: dec.Eligible, Holds: dec.HoldStrings(), Releases: dec.ReleaseStrings(), Unknown: dec.UnknownStrings(), EvaluatedAt: timestamppb.New(now)}
+}
+
+// holdUnplannable observes the head and records why it cannot be reviewed, so the pull request is never invisible to compare and audit.
+func (d Dispatcher) holdUnplannable(ctx context.Context, r *pb.ReviewResponsibility, key memory.ReviewKey, cause error) error {
+	hold := HoldUnknownEvidence
+	if errors.Is(cause, ErrPlanIncomplete) {
+		hold = HoldTruncated
+	}
+	if _, err := d.State.Observe(ctx, newObservation(r, key)); err != nil {
+		return err
+	}
+	now := time.Now()
+	if d.Now != nil {
+		now = d.Now()
+	}
+	return d.State.AppendDecision(ctx, newDecision(r, key, Decision{Holds: []HoldReason{hold}}, now))
 }
 
 type reviewDispatch struct {
@@ -232,12 +254,30 @@ func (d Dispatcher) validate(in DispatchInput) error {
 	return nil
 }
 
+// finished is a terminal task whose slice still needs its receipt.
+type finished struct {
+	plan     Plan
+	task     *pb.TaskApprovalRecord
+	dispatch Dispatch
+}
+
 func (d Dispatcher) harvest(ctx context.Context, snap *Snapshot, plans []Plan, planned []string, firstSeen, now time.Time) (map[string]*pb.BotInboxItem, error) {
 	key := snap.Key
-	owner, repo, _ := strings.Cut(key.Repository, "/")
+	stored, err := ReceiptsOf(d.State.Receipts(ctx, key))
+	if err != nil {
+		return nil, err
+	}
+	_, reviewed := HeadReviewed(key, planned, stored)
+	// A slice with a receipt needs no work, unless every slice is COMPLETE and the head-complete marker that write should have made is missing.
+	repair := reviewed && !slices.ContainsFunc(stored, headMarker)
+	done := make(map[string]bool, len(stored))
+	for _, r := range stored {
+		done[r.GetSliceId()] = !repair
+	}
 	// Harvest existing work even while CI or readiness has changed. Completion still
 	// needs its own final pin recheck; a collector failure cannot prove completion.
 	existing := make(map[string]*pb.BotInboxItem, len(plans))
+	var ready []finished
 	for _, p := range plans {
 		id := dispatchInboxID(p, firstSeen)
 		item, e := d.Inbox.Get(ctx, key.BotID, id)
@@ -253,7 +293,7 @@ func (d Dispatcher) harvest(ctx context.Context, snap *Snapshot, plans []Plan, p
 			return nil, errors.New("review dispatcher: inbox plan binding mismatch")
 		}
 		existing[p.SliceID] = item
-		if item.TaskId == "" {
+		if item.TaskId == "" || done[p.SliceID] {
 			continue
 		}
 		task, e := d.Task(ctx, key.Owner, item.TaskId)
@@ -266,26 +306,38 @@ func (d Dispatcher) harvest(ctx context.Context, snap *Snapshot, plans []Plan, p
 		} else if e != nil {
 			return nil, e
 		}
-		recheck := Recheck{}
-		current, e := d.Reader.PullRequest(ctx, owner, repo, int(key.PRNumber))
-		if e != nil {
-			snap.Gaps = append(snap.Gaps, Gap{Source: SourceRecheck})
-		} else {
-			snap.Stale = snap.Stale || current.Head.SHA != key.HeadSHA || current.Base.SHA != key.BaseSHA
-			if state := openState(current.State); state != TriTrue {
-				snap.RecheckOpen = state
-			}
-			if openState(current.State) == TriTrue {
-				recheck = Recheck{HeadSHA: current.Head.SHA, BaseSHA: current.Base.SHA}
-			}
-		}
-		_, e = WriteSliceReceipt(ctx, d.State, saved, planned, task, recheck, dispatch, now)
+		ready = append(ready, finished{plan: saved, task: task, dispatch: dispatch})
+	}
+	if len(ready) == 0 {
+		return existing, nil
+	}
+	// DECISION: one re-read after every finished task was observed terminal serves all their receipts, so each recheck still postdates its own task.
+	recheck := d.recheck(ctx, snap)
+	for _, f := range ready {
+		_, e := WriteSliceReceipt(ctx, d.State, f.plan, planned, f.task, recheck, f.dispatch, now)
 		if e != nil && !errors.Is(e, ErrTaskNotTerminal) {
 			return nil, e
 		}
 	}
-
 	return existing, nil
+}
+
+// recheck re-reads the pull request once and folds a moved or closed result into the snapshot; an empty Recheck means it could not be proved.
+func (d Dispatcher) recheck(ctx context.Context, snap *Snapshot) Recheck {
+	key := snap.Key
+	owner, repo, _ := strings.Cut(key.Repository, "/")
+	current, err := d.Reader.PullRequest(ctx, owner, repo, int(key.PRNumber))
+	if err != nil {
+		snap.Gaps = append(snap.Gaps, Gap{Source: SourceRecheck})
+		return Recheck{}
+	}
+	snap.Stale = snap.Stale || current.Head.SHA != key.HeadSHA || current.Base.SHA != key.BaseSHA
+	state := openState(current.State)
+	if state != TriTrue {
+		snap.RecheckOpen = state
+		return Recheck{}
+	}
+	return Recheck{HeadSHA: current.Head.SHA, BaseSHA: current.Base.SHA}
 }
 
 func dispatchInboxID(p Plan, firstSeen time.Time) string {

@@ -231,6 +231,10 @@ func (s *Service) Propose(ctx context.Context, req *lobslawv1.ProposeRequest) (*
 		resp, err = s.raft.Apply(req.Entry, proposeTimeout)
 	}
 	if err != nil {
+		// A refusal on content is definite, so the forwarding follower must not treat it as an outage.
+		if status.Code(err) == codes.InvalidArgument {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
 		return nil, status.Errorf(codes.Internal, "raft apply: %v", err)
 	}
 	if fsmErr, ok := resp.(error); ok && fsmErr != nil {

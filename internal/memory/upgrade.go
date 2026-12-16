@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/hashicorp/raft"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/dataformat"
@@ -63,19 +65,36 @@ func transitionCommand(action string, t dataformat.Transition) *pb.UpgradeComman
 	return &pb.UpgradeCommand{Action: action, TransitionId: t.ID, ExpectedEpoch: t.Epoch, Target: t.Target, MembershipIndex: t.MembershipIndex, MembershipFingerprint: t.MembershipFingerprint, MemberIds: slices.Clone(t.Members)}
 }
 
+// ErrProposalRefused marks a proposal the leader refuses on its content, so retrying the same write cannot succeed.
+var ErrProposalRefused = errors.New("raft: proposal refused")
+
+// proposalRefusedError keeps the refusal's own text and reports it to a forwarding follower as a definite error, not an outage.
+type proposalRefusedError struct{ error }
+
+func (e proposalRefusedError) Unwrap() error { return e.error }
+
+func (proposalRefusedError) Is(target error) bool { return target == ErrProposalRefused }
+
+func (e proposalRefusedError) GRPCStatus() *status.Status {
+	return status.New(codes.InvalidArgument, e.Error())
+}
+
 func (n *RaftNode) validateProposal(raw []byte) error {
 	var entry pb.LogEntry
 	if err := proto.Unmarshal(raw, &entry); err != nil {
-		return err
+		return proposalRefusedError{err}
 	}
 	if entry.GetUpgrade() != nil {
-		return errors.New("upgrade control requires the operator upgrade service")
+		return proposalRefusedError{errors.New("upgrade control requires the operator upgrade service")}
 	}
 	state, err := n.fsm.store.ContractState()
 	if err != nil {
 		return err
 	}
-	return validateContractEntry(&entry, state)
+	if err = validateContractEntry(&entry, state); err != nil {
+		return proposalRefusedError{err}
+	}
+	return nil
 }
 
 func (n *RaftNode) ChangeUpgrade(ctx context.Context, req *pb.ChangeUpgradeRequest) (*pb.UpgradeStatusResponse, error) {

@@ -54,7 +54,7 @@ func newScheduleUpdateHandler(store *memory.Store, raft memoryRaftApplier) compu
 			if err := proto.Unmarshal(raw, &rec); err != nil {
 				return nil, 1, err
 			}
-			if !ownsSchedule(ctx, &rec) || rec.HandlerRef != ScheduleHandlerRef {
+			if !ownsSchedule(ctx, &rec) {
 				return nil, 2, errors.New("schedule_update: task not found")
 			}
 			if rec.Params == nil {
@@ -125,8 +125,9 @@ func newScheduleUpdateHandler(store *memory.Store, raft memoryRaftApplier) compu
 	}
 }
 
+// ownsSchedule admits only the caller's own agent-turn routines; system handlers stay invisible to tools.
 func ownsSchedule(ctx context.Context, rec *pb.ScheduledTaskRecord) bool {
-	if !ownedByCaller(ctx, rec.Owner) {
+	if rec.HandlerRef != ScheduleHandlerRef || !ownedByCaller(ctx, rec.Owner) {
 		return false
 	}
 	if owner := rec.Params["requested_by"]; owner != "" {

@@ -288,7 +288,7 @@ func TestDispatcherBudgetsRenderedPlansBeforeEligibility(t *testing.T) {
 			}
 			out, err := d.Run(t.Context(), in)
 			if !rulesFit {
-				if err == nil || len(st.decisions) != 0 || inbox.posts != 0 {
+				if err == nil || len(st.decisions) != 1 || st.decisions[0].Eligible || inbox.posts != 0 {
 					t.Fatalf("oversize rules were admitted: %v", err)
 				}
 				return
@@ -394,5 +394,34 @@ func TestDispatcherRevisionWidthDoesNotChangeAdmittedSlices(t *testing.T) {
 	in.Responsibility.Revision = 10
 	if _, err := d.Run(t.Context(), in); err != nil || inbox.posts != admitted {
 		t.Fatalf("revision change queued replacement coverage: %v, posts %d → %d", err, admitted, inbox.posts)
+	}
+}
+
+func TestDispatcherRecordsAHoldWhenAPullRequestCannotBePlanned(t *testing.T) {
+	token := "ghp_" + strings.Repeat("A", 20)
+	for _, tc := range []struct {
+		name  string
+		mod   func(*fakeReader)
+		hold  string
+		cause error
+	}{
+		{"uncoverable path", func(rd *fakeReader) { rd.prs[0].Files[0].Filename = "src/" + token + ".go" }, string(HoldUnknownEvidence), ErrPlanUncoverable},
+		{"truncated files", func(rd *fakeReader) { rd.prs[0].Truncated = true }, string(HoldTruncated), ErrPlanIncomplete},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, in, rd, st, inbox := dispatchFixture()
+			in.Responsibility.QuietPeriod = nil
+			tc.mod(rd)
+			_, err := d.Run(t.Context(), in)
+			if !errors.Is(err, tc.cause) {
+				t.Fatalf("planning error lost: %v", err)
+			}
+			if st.obs == nil || len(st.decisions) != 1 || st.decisions[0].Eligible || len(st.decisions[0].Holds) != 1 || st.decisions[0].Holds[0] != tc.hold || inbox.posts != 0 {
+				t.Fatalf("no typed hold recorded: obs=%v decisions=%v", st.obs, st.decisions)
+			}
+			if strings.Contains(fmt.Sprint(st.decisions, st.obs), token) {
+				t.Fatal("the raw path reached the decision record")
+			}
+		})
 	}
 }
