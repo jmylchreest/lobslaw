@@ -23,7 +23,7 @@ var embeddedTestHosts = map[string]string{
 func TestDenyRangesCoverSharedAndEmbedded(t *testing.T) {
 	t.Parallel()
 	got := DenyRanges()
-	for _, want := range []string{"100.64.0.0/10", "198.18.0.0/15", "64:ff9b::a00:0/104", "64:ff9b::c0a8:0/112", "2002:a00::/24", "2002:c0a8::/32"} {
+	for _, want := range []string{"100.64.0.0/10", "198.18.0.0/15", "0.0.0.0/8", "64:ff9b::a00:0/104", "64:ff9b::c0a8:0/112", "2002:a00::/24", "2002:c0a8::/32"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("DenyRanges missing %s", want)
 		}
@@ -59,6 +59,7 @@ func TestSmokescreenSharedRangePolicy(t *testing.T) {
 	}{
 		{name: "tailnet", role: "fetch_url", host: "100.100.100.100", wantCode: http.StatusProxyAuthRequired},
 		{name: "tailnet artifact", role: "artifact", host: "100.64.1.2", wantCode: http.StatusProxyAuthRequired},
+		{name: "this network", role: "fetch_url", host: "0.1.2.3", wantCode: http.StatusProxyAuthRequired},
 		{name: "benchmark", role: "fetch_url", host: "198.18.0.1", wantCode: http.StatusProxyAuthRequired},
 		{name: "nat64 private", role: "fetch_url", host: "nat64-private.test", wantCode: http.StatusProxyAuthRequired},
 		{name: "nat64 tailnet", role: "artifact", host: "nat64-tailnet.test", wantCode: http.StatusProxyAuthRequired},
