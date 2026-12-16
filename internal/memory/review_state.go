@@ -288,6 +288,8 @@ func validateReviewResponsibility(r *lobslawv1.ReviewResponsibility) error {
 	switch {
 	case !reviewIDPattern.MatchString(r.Id):
 		return reviewInvalid("responsibility id")
+	case r.Deleted:
+		return reviewInvalid("only the FSM retires a responsibility")
 	case !plainText(r.Owner, MaxReviewIdentityBytes):
 		return reviewInvalid("owner")
 	case !botIDPattern.MatchString(r.BotId):
@@ -544,7 +546,7 @@ func (s *ReviewStateStore) GetResponsibility(ctx context.Context, owner, botID, 
 	if err := proto.Unmarshal(raw, &rec); err != nil {
 		return nil, fmt.Errorf("review state: decode responsibility %s: %w", id, err)
 	}
-	if rec.Owner != owner || rec.BotId != botID {
+	if rec.Deleted || rec.Owner != owner || rec.BotId != botID {
 		return nil, ErrReviewNotFound
 	}
 	return &rec, nil
@@ -559,12 +561,12 @@ func (s *ReviewStateStore) ListResponsibilities(ctx context.Context, owner, botI
 		return yieldAll[*lobslawv1.ReviewResponsibility](nil, reviewInvalid("owner required"))
 	}
 	recs, err := s.scan[lobslawv1.ReviewResponsibility](BucketReviewResponsibilities, "", func(r *lobslawv1.ReviewResponsibility) bool {
-		return r.Owner == owner && (botID == "" || r.BotId == botID)
+		return !r.Deleted && r.Owner == owner && (botID == "" || r.BotId == botID)
 	})
 	return yieldAll(recs, err)
 }
 
-// DeleteResponsibility removes a responsibility at exactly the given revision.
+// DeleteResponsibility retires a responsibility at exactly the given revision; its ID is never reusable and its decisions go with it.
 func (s *ReviewStateStore) DeleteResponsibility(ctx context.Context, owner, botID, id string, revision uint64) error {
 	if _, err := s.GetResponsibility(ctx, owner, botID, id); err != nil {
 		return err
@@ -574,7 +576,7 @@ func (s *ReviewStateStore) DeleteResponsibility(ctx context.Context, owner, botI
 	return s.propose(ctx, entry)
 }
 
-// AppendDecision records an evaluation; the FSM prunes the log to the newest decisions in the same apply.
+// AppendDecision records an evaluation for a live responsibility; the FSM prunes the log to the newest decisions in the same apply.
 func (s *ReviewStateStore) AppendDecision(ctx context.Context, in *lobslawv1.ReviewDecision) error {
 	if err := validateReviewDecision(in); err != nil {
 		return err
