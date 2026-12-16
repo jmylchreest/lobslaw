@@ -81,18 +81,22 @@ func TestReviewStateRefusedBelowContract11(t *testing.T) {
 	t.Parallel()
 	svc, store := newReviewStack(t, 10)
 	key := testReviewKey()
-	writes := map[string]func() error{
-		"observation": func() error { _, err := store.Observe(t.Context(), testObservation(key)); return err },
-		"receipt": func() error {
+	// Ordered: a decision needs its responsibility to exist first.
+	writes := []struct {
+		name  string
+		write func() error
+	}{
+		{"observation", func() error { _, err := store.Observe(t.Context(), testObservation(key)); return err }},
+		{"receipt", func() error {
 			_, err := store.PutReceipt(t.Context(), testReceipt(key, "s1", pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_PARTIAL))
 			return err
-		},
-		"responsibility": func() error { _, err := store.SaveResponsibility(t.Context(), testResponsibility("r1")); return err },
-		"decision":       func() error { return store.AppendDecision(t.Context(), testReviewDecision("r1", testReviewTime)) },
+		}},
+		{"responsibility", func() error { _, err := store.SaveResponsibility(t.Context(), testResponsibility("r1")); return err }},
+		{"decision", func() error { return store.AppendDecision(t.Context(), testReviewDecision("r1", testReviewTime)) }},
 	}
-	for name, write := range writes {
-		if err := write(); err == nil || !strings.Contains(err.Error(), "requires active data contract 11") {
-			t.Fatalf("%s write below contract 11: %v", name, err)
+	for _, w := range writes {
+		if err := w.write(); err == nil || !strings.Contains(err.Error(), "requires active data contract 11") {
+			t.Fatalf("%s write below contract 11: %v", w.name, err)
 		}
 	}
 	for _, bucket := range reviewBuckets {
@@ -101,9 +105,9 @@ func TestReviewStateRefusedBelowContract11(t *testing.T) {
 		}
 	}
 	activateProvenanceContract(t, svc, 11)
-	for name, write := range writes {
-		if err := write(); err != nil {
-			t.Fatalf("%s write at contract 11: %v", name, err)
+	for _, w := range writes {
+		if err := w.write(); err != nil {
+			t.Fatalf("%s write at contract 11: %v", w.name, err)
 		}
 	}
 }
@@ -339,6 +343,125 @@ func TestReviewResponsibilityCapacity(t *testing.T) {
 	}
 }
 
+func responsibilityEntry(op pb.LogOp, rec *pb.ReviewResponsibility, revision uint64) *pb.LogEntry {
+	return &pb.LogEntry{Op: op, Id: rec.Id, ExpectedRevision: &revision, Payload: &pb.LogEntry_ReviewResponsibility{ReviewResponsibility: rec}}
+}
+
+func decisionCount(t *testing.T, svc *Service, id string) int {
+	t.Helper()
+	n := 0
+	if err := svc.store.ForEachPrefix(BucketReviewDecisions, reviewDecisionPrefix(id), func(string, []byte) error { n++; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestReviewResponsibilityIDIsNeverReused(t *testing.T) {
+	t.Parallel()
+	_, store := newReviewStack(t, 11)
+	original, err := store.SaveResponsibility(t.Context(), testResponsibility("reuse-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteResponsibility(t.Context(), testReviewOwner, testReviewBot, "reuse-1", original.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SaveResponsibility(t.Context(), testResponsibility("reuse-1")); !errors.Is(err, ErrClaimConflict) {
+		t.Fatalf("recreate at revision 0: %v", err)
+	}
+	stale := proto.Clone(original).(*pb.ReviewResponsibility)
+	stale.Mode, stale.ModeReason = pb.ReviewMode_REVIEW_MODE_ACTIVE, "delayed update"
+	if _, err := store.SaveResponsibility(t.Context(), stale); !errors.Is(err, ErrClaimConflict) {
+		t.Fatalf("delayed update after delete: %v", err)
+	}
+	for revision := range uint64(3) {
+		if _, err := store.SaveResponsibility(t.Context(), &pb.ReviewResponsibility{Id: "reuse-1", Owner: testReviewOwner, BotId: testReviewBot, Revision: revision, Repositories: []string{testReviewRepo}, ProfileSkill: "pr-review", ProfileVersion: "1.0.0", Mode: pb.ReviewMode_REVIEW_MODE_SHADOW}); !errors.Is(err, ErrClaimConflict) {
+			t.Fatalf("claim at revision %d on a retired ID: %v", revision, err)
+		}
+	}
+	delayedDelete := responsibilityEntry(pb.LogOp_LOG_OP_DELETE, &pb.ReviewResponsibility{Id: "reuse-1", Owner: testReviewOwner, BotId: testReviewBot}, original.Revision)
+	if err := store.propose(t.Context(), delayedDelete); !errors.Is(err, ErrClaimConflict) {
+		t.Fatalf("delayed delete after retirement: %v", err)
+	}
+	if err := store.DeleteResponsibility(t.Context(), testReviewOwner, testReviewBot, "reuse-1", original.Revision); !errors.Is(err, ErrReviewNotFound) {
+		t.Fatalf("delete through the store after retirement: %v", err)
+	}
+	forged := testResponsibility("forged-1")
+	forged.Deleted = true
+	if _, err := store.SaveResponsibility(t.Context(), forged); !errors.Is(err, ErrReviewInvalid) {
+		t.Fatalf("a caller wrote a tombstone: %v", err)
+	}
+	if _, err := store.GetResponsibility(t.Context(), testReviewOwner, testReviewBot, "reuse-1"); !errors.Is(err, ErrReviewNotFound) {
+		t.Fatalf("tombstone read: %v", err)
+	}
+	if n := len(collectReview(t, store.ListResponsibilities(t.Context(), testReviewOwner, ""))); n != 0 {
+		t.Fatalf("tombstone listed: %d", n)
+	}
+}
+
+func TestReviewTombstonesDoNotCountTowardCapacity(t *testing.T) {
+	t.Parallel()
+	_, store := newReviewStack(t, 11)
+	for i := range MaxReviewResponsibilitiesPerOwner {
+		saved, err := store.SaveResponsibility(t.Context(), testResponsibility(fmt.Sprintf("cap-%d", i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i < MaxReviewResponsibilitiesPerOwner/2 {
+			if err := store.DeleteResponsibility(t.Context(), testReviewOwner, testReviewBot, saved.Id, saved.Revision); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for i := range MaxReviewResponsibilitiesPerOwner / 2 {
+		if _, err := store.SaveResponsibility(t.Context(), testResponsibility(fmt.Sprintf("fresh-%d", i))); err != nil {
+			t.Fatalf("tombstones used capacity at %d: %v", i, err)
+		}
+	}
+	if _, err := store.SaveResponsibility(t.Context(), testResponsibility("fresh-over")); !errors.Is(err, ErrReviewInvalid) {
+		t.Fatalf("live responsibilities over the cap: %v", err)
+	}
+}
+
+func TestReviewDecisionsBindToALiveResponsibility(t *testing.T) {
+	t.Parallel()
+	svc, store := newReviewStack(t, 11)
+	if err := store.AppendDecision(t.Context(), testReviewDecision("missing-1", testReviewTime)); !errors.Is(err, ErrClaimConflict) {
+		t.Fatalf("decision for a missing responsibility: %v", err)
+	}
+	saved, err := store.SaveResponsibility(t.Context(), testResponsibility("bound-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreignOwner := testReviewDecision("bound-1", testReviewTime)
+	foreignOwner.Owner = "user:bob"
+	foreignBot := testReviewDecision("bound-1", testReviewTime)
+	foreignBot.BotId = "other"
+	for name, d := range map[string]*pb.ReviewDecision{"owner": foreignOwner, "bot": foreignBot} {
+		if err := store.AppendDecision(t.Context(), d); !errors.Is(err, ErrClaimConflict) {
+			t.Fatalf("decision with another %s: %v", name, err)
+		}
+	}
+	if n := decisionCount(t, svc, "bound-1"); n != 0 {
+		t.Fatalf("refused decisions stored: %d", n)
+	}
+	if err := store.AppendDecision(t.Context(), testReviewDecision("bound-1", testReviewTime)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteResponsibility(t.Context(), testReviewOwner, testReviewBot, "bound-1", saved.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if n := decisionCount(t, svc, "bound-1"); n != 0 {
+		t.Fatalf("decisions survived the delete: %d", n)
+	}
+	if err := store.AppendDecision(t.Context(), testReviewDecision("bound-1", testReviewTime.Add(time.Minute))); !errors.Is(err, ErrClaimConflict) {
+		t.Fatalf("decision for a retired responsibility: %v", err)
+	}
+	if n := decisionCount(t, svc, "bound-1"); n != 0 {
+		t.Fatalf("decision stored for a retired responsibility: %d", n)
+	}
+}
+
 func TestReviewDecisionsKeepNewest(t *testing.T) {
 	t.Parallel()
 	_, store := newReviewStack(t, 11)
@@ -456,6 +579,7 @@ func BenchmarkReviewStateApply(b *testing.B) {
 		}
 	})
 	b.Run("decision at cap", func(b *testing.B) {
+		apply(marshal(responsibilityEntry(pb.LogOp_LOG_OP_CLAIM, testResponsibility("bench"), 0)))
 		for i := range MaxReviewDecisionsPerResponsibility {
 			d := testReviewDecision("bench", testReviewTime.Add(time.Duration(i)*time.Second))
 			apply(marshal(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: reviewDecisionKey(d), Payload: &pb.LogEntry_ReviewDecision{ReviewDecision: d}}))

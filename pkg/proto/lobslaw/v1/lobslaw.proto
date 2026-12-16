@@ -2284,6 +2284,8 @@ message ReviewResponsibility {
   google.protobuf.Timestamp mode_changed_at = 16;
   string mode_reason = 17;
   uint64 revision = 18;
+  // Set only by the FSM on delete: a tombstone keeps the ID retired so a stale writer cannot reuse it.
+  bool deleted = 19;
 }
 
 // ReviewObservation is the trusted first sighting of one head. It is created once and never rewritten.

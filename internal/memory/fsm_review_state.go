@@ -72,10 +72,18 @@ func (f *FSM) applyReviewCreate(entry *lobslawv1.LogEntry, bucket, key string, r
 	return f.put(bucket, key, raw)
 }
 
+// applyReviewDecision appends only for a live responsibility with the same owner and bot.
 func (f *FSM) applyReviewDecision(entry *lobslawv1.LogEntry, rec *lobslawv1.ReviewDecision) error {
 	key := reviewDecisionKey(rec)
 	if err := errors.Join(validateReviewDecision(rec), requireReviewOp(entry, key, lobslawv1.LogOp_LOG_OP_PUT)); err != nil {
 		return err
+	}
+	current, err := f.currentReviewResponsibility(rec.ResponsibilityId)
+	if err != nil {
+		return err
+	}
+	if current == nil || current.Deleted || current.Owner != rec.Owner || current.BotId != rec.BotId {
+		return fmt.Errorf("%w: no live review responsibility %s for this owner and bot", ErrClaimConflict, rec.ResponsibilityId)
 	}
 	raw, err := proto.Marshal(rec)
 	if err != nil {
@@ -121,7 +129,7 @@ func (f *FSM) currentReviewResponsibility(id string) (*lobslawv1.ReviewResponsib
 	return &current, nil
 }
 
-// applyReviewResponsibility is CAS on revision: CLAIM creates at 0 or updates, DELETE removes; owner and bot never change.
+// applyReviewResponsibility is CAS on revision: CLAIM creates at 0 or updates, DELETE leaves a tombstone; owner and bot never change.
 func (f *FSM) applyReviewResponsibility(entry *lobslawv1.LogEntry, rec *lobslawv1.ReviewResponsibility) error {
 	if rec == nil || entry.Id != rec.Id || !reviewIDPattern.MatchString(rec.Id) {
 		return reviewInvalid("entry id does not match the responsibility")
@@ -133,6 +141,9 @@ func (f *FSM) applyReviewResponsibility(entry *lobslawv1.LogEntry, rec *lobslawv
 	current, err := f.currentReviewResponsibility(entry.Id)
 	if err != nil {
 		return err
+	}
+	if current != nil && current.Deleted {
+		return fmt.Errorf("%w: review responsibility %s is retired", ErrClaimConflict, entry.Id)
 	}
 	switch entry.Op {
 	case lobslawv1.LogOp_LOG_OP_CLAIM:
@@ -156,9 +167,23 @@ func (f *FSM) applyReviewResponsibility(entry *lobslawv1.LogEntry, rec *lobslawv
 		if err := checkReviewResponsibilityOwner(current, rec, expected); err != nil {
 			return err
 		}
-		return f.delete(BucketReviewResponsibilities, entry.Id)
+		return f.retireReviewResponsibility(current)
 	}
 	return reviewInvalid("%v is not allowed for a responsibility", entry.Op)
+}
+
+// retireReviewResponsibility swaps the record for a tombstone and drops its decisions in one transaction.
+func (f *FSM) retireReviewResponsibility(current *lobslawv1.ReviewResponsibility) error {
+	raw, err := proto.Marshal(&lobslawv1.ReviewResponsibility{Id: current.Id, Owner: current.Owner, BotId: current.BotId, Revision: current.Revision, Deleted: true})
+	if err != nil {
+		return fmt.Errorf("marshal %s tombstone: %w", BucketReviewResponsibilities, err)
+	}
+	return f.batch(func(b *StoreBatch) error {
+		if err := b.Put(BucketReviewResponsibilities, current.Id, raw); err != nil {
+			return err
+		}
+		return b.DeletePrefix(BucketReviewDecisions, reviewDecisionPrefix(current.Id))
+	})
 }
 
 func checkReviewResponsibilityOwner(current, rec *lobslawv1.ReviewResponsibility, expected uint64) error {
@@ -187,6 +212,9 @@ func (f *FSM) checkReviewResponsibilityCapacity(owner string) error {
 		var r lobslawv1.ReviewResponsibility
 		if err := proto.Unmarshal(raw, &r); err != nil {
 			return err
+		}
+		if r.Deleted {
+			return nil
 		}
 		total++
 		if r.Owner == owner {

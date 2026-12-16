@@ -2,12 +2,15 @@ package memory
 
 import (
 	"bytes"
+	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/hashicorp/raft"
 	bolt "go.etcd.io/bbolt"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -137,9 +140,11 @@ func TestReviewStateSurvivesFailoverRestartAndSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	seedLiveAndRetiredResponsibilities(t, first)
 	obsKey, receiptKey := reviewObservationKey(observed), reviewReceiptKey(receipt)
 	voters.waitConverged(t, voters...)
 	wantObs, wantReceipt := reviewRaw(t, voters[0], BucketReviewObservations, obsKey), reviewRaw(t, voters[0], BucketReviewReceipts, receiptKey)
+	wantResponsibilities := reviewResponsibilityBytes(t, voters[0])
 	assertSame := func(stage string, live ...*reviewVoter) {
 		t.Helper()
 		for _, v := range live {
@@ -148,6 +153,9 @@ func TestReviewStateSurvivesFailoverRestartAndSnapshot(t *testing.T) {
 			}
 			if got := reviewRaw(t, v, BucketReviewReceipts, receiptKey); !bytes.Equal(got, wantReceipt) {
 				t.Fatalf("%s: %s receipt differs", stage, v.id)
+			}
+			if got := reviewResponsibilityBytes(t, v); !slices.EqualFunc(got, wantResponsibilities, bytes.Equal) {
+				t.Fatalf("%s: %s responsibility or tombstone differs", stage, v.id)
 			}
 		}
 	}
@@ -205,4 +213,38 @@ func TestReviewStateSurvivesFailoverRestartAndSnapshot(t *testing.T) {
 	}
 	restoredVoter := &reviewVoter{id: "restored", store: restored}
 	assertSame("restored from snapshot", restoredVoter)
+	assertRetiredAfterRestore(t, restored)
+}
+
+func seedLiveAndRetiredResponsibilities(t *testing.T, store *ReviewStateStore) {
+	t.Helper()
+	if _, err := store.SaveResponsibility(t.Context(), testResponsibility("keep-1")); err != nil {
+		t.Fatal(err)
+	}
+	retired, err := store.SaveResponsibility(t.Context(), testResponsibility("gone-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendDecision(t.Context(), testReviewDecision("gone-1", testReviewTime)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteResponsibility(t.Context(), testReviewOwner, testReviewBot, "gone-1", retired.Revision); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func reviewResponsibilityBytes(t *testing.T, v *reviewVoter) [][]byte {
+	t.Helper()
+	return [][]byte{reviewRaw(t, v, BucketReviewResponsibilities, "keep-1"), reviewRaw(t, v, BucketReviewResponsibilities, "gone-1")}
+}
+
+func assertRetiredAfterRestore(t *testing.T, restored *Store) {
+	t.Helper()
+	raw, err := proto.Marshal(responsibilityEntry(pb.LogOp_LOG_OP_CLAIM, testResponsibility("gone-1"), 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err, _ := NewFSM(restored).Apply(&raft.Log{Data: raw}).(error); !errors.Is(err, ErrClaimConflict) {
+		t.Fatalf("recreate after restore: %v", err)
+	}
 }
