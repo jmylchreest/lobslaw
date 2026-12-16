@@ -16,7 +16,8 @@ or a physical snapshot restore all read back the same records.
 
 | Bucket | Record | Key | Write rule |
 |---|---|---|---|
-| `review_responsibilities` | `ReviewResponsibility` | responsibility ID | `LOG_OP_CLAIM`, compare-and-swap on `revision`; `LOG_OP_DELETE` at an exact revision leaves a tombstone |
+| `review_responsibilities` | `ReviewResponsibility` | responsibility ID | `LOG_OP_CLAIM`, compare-and-swap on `revision`; `LOG_OP_DELETE` at an exact revision retires the ID |
+| `review_responsibilities_retired` | `ReviewResponsibility` (ID, owner, bot, last revision only) | responsibility ID | written by the FSM on delete, never rewritten |
 | `review_observations` | `ReviewObservation` | hash of the key fields | create if absent |
 | `review_receipts` | `ReviewReceipt` | hash of the key fields, `/`, slice ID | create if absent |
 | `review_decisions` | `ReviewDecision` | responsibility ID, `/`, evaluation time, short key hash | append to a live responsibility, newest `MaxReviewDecisionsPerResponsibility` kept |
@@ -54,13 +55,15 @@ the FSM stores `revision + 1`. Owner and bot never change after creation, and a
 claim or delete from a different owner or bot conflicts. Storage of live records is
 capped at `MaxReviewResponsibilitiesPerOwner` and `MaxReviewResponsibilities`.
 
-An ID is never reused. Delete replaces the record with a tombstone (`deleted`, owner,
-bot and last revision) in the same apply transaction, and any later claim or delete
-for that ID conflicts. A recreate attempt or a delayed update or delete from a client
-holding an older revision therefore cannot overwrite or remove a replacement, because
-there is none. Tombstones are invisible to `GetResponsibility` and
-`ListResponsibilities`, do not count toward capacity, and travel in snapshots like any
-other record. Only the FSM writes one; a claim with `deleted` set is refused.
+An ID is never reused. Delete moves the record out of `review_responsibilities` and
+writes a small retired record (ID, owner, bot and last revision) to
+`review_responsibilities_retired` in the same apply transaction. Any later claim or
+delete first does a point lookup of that ID in the retired bucket and conflicts if it
+is there. A recreate attempt or a delayed update or delete from a client holding an
+older revision therefore cannot overwrite or remove a replacement, because there is
+none. Nothing else reads the retired bucket: capacity checks and listing scan only
+`review_responsibilities`, so their cost is bounded by live records and does not grow
+with retired IDs. Retired records travel in snapshots like any other record.
 
 ### Decisions
 
@@ -84,7 +87,7 @@ reads find nothing and every write fails with a clear error.
 ## Contract 11
 
 `dataformat.StateVersion` 11, protocol `lobslaw-data-v11-review-state`. The 10 to 11
-migration creates the four buckets and activation is manual, like contracts 9 and
+migration creates the five buckets and activation is manual, like contracts 9 and
 10. See [data migrations](DATA_MIGRATIONS.md) and
 [rolling upgrades](ROLLING_UPGRADES.md). Observations, receipts and decisions are
 not part of the portable archive; they are carried by Raft and physical snapshots.
@@ -93,7 +96,7 @@ not part of the portable archive; they are carried by Raft and physical snapshot
 
 All limits are named constants in `internal/memory/review_state.go`: list sizes,
 identifier and path lengths, reasons per decision, durations and retention.
-Retention of observations, receipts and responsibility tombstones is not bounded by this change.
+Retention of observations, receipts and retired responsibility records is not bounded by this change.
 
 ## Tests
 
@@ -102,6 +105,7 @@ head, transfers and stops the leader, restarts every member and restores a
 snapshot, and checks the observation and receipt bytes never change.
 `TestRollingReviewState` runs against the pinned contract-10 baseline.
 `TestReviewResponsibilityIDIsNeverReused`, `TestReviewDecisionsBindToALiveResponsibility`
-and `TestReviewTombstonesDoNotCountTowardCapacity` cover retirement, and the cluster test
-checks the tombstone is identical on every member and after a snapshot restore.
+and `TestReviewRetiredIDsDoNotCountTowardCapacity` and
+`TestReviewCreateAndListNeverWalkRetiredRecords` cover retirement, and the cluster test
+checks the retired record is identical on every member and after a snapshot restore.
 `BenchmarkReviewStateApply` measures FSM apply of each payload.

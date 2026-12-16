@@ -386,20 +386,15 @@ func TestReviewResponsibilityIDIsNeverReused(t *testing.T) {
 	if err := store.DeleteResponsibility(t.Context(), testReviewOwner, testReviewBot, "reuse-1", original.Revision); !errors.Is(err, ErrReviewNotFound) {
 		t.Fatalf("delete through the store after retirement: %v", err)
 	}
-	forged := testResponsibility("forged-1")
-	forged.Deleted = true
-	if _, err := store.SaveResponsibility(t.Context(), forged); !errors.Is(err, ErrReviewInvalid) {
-		t.Fatalf("a caller wrote a tombstone: %v", err)
-	}
 	if _, err := store.GetResponsibility(t.Context(), testReviewOwner, testReviewBot, "reuse-1"); !errors.Is(err, ErrReviewNotFound) {
-		t.Fatalf("tombstone read: %v", err)
+		t.Fatalf("retired read: %v", err)
 	}
 	if n := len(collectReview(t, store.ListResponsibilities(t.Context(), testReviewOwner, ""))); n != 0 {
-		t.Fatalf("tombstone listed: %d", n)
+		t.Fatalf("retired record listed: %d", n)
 	}
 }
 
-func TestReviewTombstonesDoNotCountTowardCapacity(t *testing.T) {
+func TestReviewRetiredIDsDoNotCountTowardCapacity(t *testing.T) {
 	t.Parallel()
 	_, store := newReviewStack(t, 11)
 	for i := range MaxReviewResponsibilitiesPerOwner {
@@ -415,11 +410,46 @@ func TestReviewTombstonesDoNotCountTowardCapacity(t *testing.T) {
 	}
 	for i := range MaxReviewResponsibilitiesPerOwner / 2 {
 		if _, err := store.SaveResponsibility(t.Context(), testResponsibility(fmt.Sprintf("fresh-%d", i))); err != nil {
-			t.Fatalf("tombstones used capacity at %d: %v", i, err)
+			t.Fatalf("retired IDs used capacity at %d: %v", i, err)
 		}
 	}
 	if _, err := store.SaveResponsibility(t.Context(), testResponsibility("fresh-over")); !errors.Is(err, ErrReviewInvalid) {
 		t.Fatalf("live responsibilities over the cap: %v", err)
+	}
+}
+
+// seedUnreadableRetired writes undecodable records so any scan of the retired bucket would fail.
+func seedUnreadableRetired(tb testing.TB, store *Store, n int) {
+	tb.Helper()
+	if err := store.loadDB().Update(func(tx *bolt.Tx) error {
+		bkt := tx.Bucket([]byte(BucketReviewResponsibilitiesRetired))
+		for i := range n {
+			if err := bkt.Put([]byte(fmt.Sprintf("old-%d", i)), []byte("not a sealed record")); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		tb.Fatal(err)
+	}
+}
+
+func TestReviewCreateAndListNeverWalkRetiredRecords(t *testing.T) {
+	t.Parallel()
+	svc, store := newReviewStack(t, 11)
+	const retired = 2000
+	seedUnreadableRetired(t, svc.store, retired)
+	live := 0
+	if err := svc.store.ForEach(BucketReviewResponsibilities, func(string, []byte) error { live++; return nil }); err != nil || live != 0 {
+		t.Fatalf("live bucket holds %d records: %v", live, err)
+	}
+	for i := range 3 {
+		if _, err := store.SaveResponsibility(t.Context(), testResponsibility(fmt.Sprintf("new-%d", i))); err != nil {
+			t.Fatalf("create with %d retired IDs: %v", retired, err)
+		}
+	}
+	if n := len(collectReview(t, store.ListResponsibilities(t.Context(), testReviewOwner, ""))); n != 3 {
+		t.Fatalf("listed %d live responsibilities", n)
 	}
 }
 
@@ -578,6 +608,25 @@ func BenchmarkReviewStateApply(b *testing.B) {
 			apply(raw)
 		}
 	})
+	for _, retired := range []int{0, 10000} {
+		b.Run(fmt.Sprintf("capacity check with %d retired", retired), func(b *testing.B) {
+			store, err := OpenStore(filepath.Join(b.TempDir(), "state.db"), key)
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.Cleanup(func() { _ = store.Close() })
+			if err := store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, contractReviewState) }); err != nil {
+				b.Fatal(err)
+			}
+			seedUnreadableRetired(b, store, retired)
+			capFSM := NewFSM(store)
+			for b.Loop() {
+				if err := capFSM.checkReviewResponsibilityCapacity(testReviewOwner); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 	b.Run("decision at cap", func(b *testing.B) {
 		apply(marshal(responsibilityEntry(pb.LogOp_LOG_OP_CLAIM, testResponsibility("bench"), 0)))
 		for i := range MaxReviewDecisionsPerResponsibility {
