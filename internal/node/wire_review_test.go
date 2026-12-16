@@ -1,41 +1,43 @@
 package node
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 
-	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/hashicorp/raft"
+
+	"github.com/jmylchreest/lobslaw/internal/bots"
+	"github.com/jmylchreest/lobslaw/internal/console"
+	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
-func TestReviewScheduleBindsOwnerBotAndExplicitScope(t *testing.T) {
-	good := func() *pb.ScheduledTaskRecord {
-		return &pb.ScheduledTaskRecord{Owner: "bot:flint", Params: map[string]string{"requested_by": "user:alice", "responsibility": "review", "repository": "acme/app", "pr": "7", "rules": "[\"docs/dev/README.md\"]"}}
+func TestReviewStoreErrorsBecomeDefiniteConsoleErrors(t *testing.T) {
+	forwarded := fmt.Errorf("%w: %w: limit reached", memory.ErrReviewInvalid, memory.ErrForwardRejected)
+	for name, tc := range map[string]struct {
+		in   error
+		want error
+	}{
+		"not found":                {memory.ErrReviewNotFound, bots.ErrNotFound},
+		"invalid record":           {fmt.Errorf("%w: repositories", memory.ErrReviewInvalid), console.ErrInvalid},
+		"leader rejected a write":  {forwarded, console.ErrInvalid},
+		"claim conflict":           {fmt.Errorf("%w: stale", memory.ErrClaimConflict), types.ErrConflict},
+		"no leader":                {memory.ErrNoLeader, console.ErrUnavailable},
+		"leader unreachable":       {fmt.Errorf("%w: dial", memory.ErrForwardUnavailable), console.ErrUnavailable},
+		"leadership lost mid-call": {fmt.Errorf("%w: %w", memory.ErrNotLeader, raft.ErrLeadershipLost), console.ErrUnavailable},
+	} {
+		if got := reviewStoreError(tc.in); !errors.Is(got, tc.want) {
+			t.Errorf("%s: %v does not match %v", name, got, tc.want)
+		}
 	}
-	if _, err := reviewScheduleInput(good()); err != nil {
-		t.Fatal(err)
+	if got := reviewStoreError(nil); got != nil {
+		t.Fatalf("nil became %v", got)
 	}
-	for _, key := range []string{"requested_by", "responsibility", "repository", "pr", "rules"} {
-		t.Run(key, func(t *testing.T) {
-			r := good()
-			delete(r.Params, key)
-			if _, err := reviewScheduleInput(r); err == nil {
-				t.Fatal("missing scope admitted")
-			}
-		})
+	if got := errors.New("disk fault"); reviewStoreError(got) != got {
+		t.Fatal("an unclassified fault must pass through unchanged")
 	}
-	r := good()
-	r.Owner = "user:alice"
-	if _, err := reviewScheduleInput(r); err == nil {
-		t.Fatal("non-bot schedule admitted")
-	}
-	r = good()
-	r.Params["rules"] = "[]"
-	if _, err := reviewScheduleInput(r); err == nil {
-		t.Fatal("empty rules admitted")
-	}
-}
-func TestReviewHandlerIsDormantWithoutDependencies(t *testing.T) {
-	n := &Node{}
-	if err := n.runReviewTask(t.Context(), &pb.ScheduledTaskRecord{}); err == nil {
-		t.Fatal("unconfigured handler ran")
+	if errors.Is(reviewStoreError(forwarded), console.ErrUnavailable) {
+		t.Fatal("a definite rejection must not look retryable")
 	}
 }

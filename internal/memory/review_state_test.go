@@ -570,7 +570,7 @@ func BenchmarkReviewStateApply(b *testing.B) {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { _ = store.Close() })
-	if err := store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, contractReviewState) }); err != nil {
+	if err := store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, contractReviewState, store.cipher) }); err != nil {
 		b.Fatal(err)
 	}
 	fsm := NewFSM(store)
@@ -621,7 +621,7 @@ func BenchmarkReviewStateApply(b *testing.B) {
 				b.Fatal(err)
 			}
 			b.Cleanup(func() { _ = store.Close() })
-			if err := store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, contractReviewState) }); err != nil {
+			if err := store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, contractReviewState, store.cipher) }); err != nil {
 				b.Fatal(err)
 			}
 			seedUnreadableRetired(b, store, retired)

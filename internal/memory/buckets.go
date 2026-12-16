@@ -229,11 +229,17 @@ const BucketReviewDecisions = "review_decisions"
 // BucketReviewResponsibilitiesRetired holds one small record per deleted responsibility ID so the ID is never reused (contract 11).
 const BucketReviewResponsibilitiesRetired = "review_responsibilities_retired"
 
+// BucketReviewRetiredCounts holds each owner's count of retired responsibility IDs, keyed by owner hash (contract 12).
+const BucketReviewRetiredCounts = "review_retired_counts"
+
 // bucketReviewInboxAdmissions retains shadow dispatch identities after inbox pruning.
 const bucketReviewInboxAdmissions = "review_inbox_admissions"
 
 // reviewBuckets are created only by the 10 to 11 activation.
 var reviewBuckets = []string{BucketReviewResponsibilities, BucketReviewObservations, BucketReviewReceipts, BucketReviewDecisions, BucketReviewResponsibilitiesRetired}
+
+// reviewRetirementBuckets are created only by the 11 to 12 activation.
+var reviewRetirementBuckets = []string{BucketReviewRetiredCounts}
 
 // allBuckets lists recognised state buckets, including ones created lazily.
 var allBuckets = []string{
@@ -284,4 +290,5 @@ var allBuckets = []string{
 	BucketReviewReceipts,
 	BucketReviewDecisions,
 	BucketReviewResponsibilitiesRetired,
+	BucketReviewRetiredCounts,
 }

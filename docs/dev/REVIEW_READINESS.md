@@ -1,7 +1,7 @@
 # Review readiness state
 
 Durable state behind owner-configured native pull request review (issue #684).
-This page covers the replicated records only (data contract 11). The readiness
+This page covers the replicated records only (data contracts 11 and 12). The readiness
 evaluator, coverage-bound receipts, the scheduler handler and the REST surface are
 separate changes that build on it.
 
@@ -18,6 +18,7 @@ or a physical snapshot restore all read back the same records.
 |---|---|---|---|
 | `review_responsibilities` | `ReviewResponsibility` | responsibility ID | `LOG_OP_CLAIM`, compare-and-swap on `revision`; `LOG_OP_DELETE` at an exact revision retires the ID |
 | `review_responsibilities_retired` | `ReviewResponsibility` (ID, owner, bot, last revision only) | responsibility ID | written by the FSM on delete, never rewritten |
+| `review_retired_counts` | 8-byte big-endian count | hash of the owner | written by the FSM on delete from contract 12, never by a client |
 | `review_observations` | `ReviewObservation` | hash of the key fields | create if absent |
 | `review_receipts` | `ReviewReceipt` | hash of the key fields, `/`, slice ID | create if absent |
 | `review_decisions` | `ReviewDecision` | responsibility ID, `/`, evaluation time, short key hash | append to a live responsibility, newest `MaxReviewDecisionsPerResponsibility` kept |
@@ -87,16 +88,82 @@ reads find nothing and every write fails with a clear error.
 ## Contract 11
 
 `dataformat.StateVersion` 11, protocol `lobslaw-data-v11-review-state`. The 10 to 11
-migration creates the review state buckets and activation is manual, like contracts 9 and
+migration creates the five buckets and activation is manual, like contracts 9 and
 10. See [data migrations](DATA_MIGRATIONS.md) and
 [rolling upgrades](ROLLING_UPGRADES.md). Observations, receipts and decisions are
 not part of the portable archive; they are carried by Raft and physical snapshots.
+
+## Contract 12
+
+`dataformat.StateVersion` 12, protocol `lobslaw-data-v12-review-retirement`. The 11 to 12
+migration creates `review_retired_counts` and backfills it from the retired bucket, so
+retirements made under contract 11 count. Activation is manual. Contract 11 is unchanged: below
+12 the apply path writes no count and checks no bound, exactly as before, so replicas on either
+side of the activation agree. The change adds no log payload or field, so there is no new
+writer to refuse; a binary that does not support 12 cannot take part in activating it.
 
 ## Bounds
 
 All limits are named constants in `internal/memory/review_state.go`: list sizes,
 identifier and path lengths, reasons per decision, durations and retention.
-Retention of observations, receipts, inbox admission markers and retired responsibility records is not bounded by this change.
+Retention of observations, receipts and inbox admission markers is not bounded by this change.
+
+From contract 12 retired IDs are bounded per owner. Each retirement adds one to the owner's
+count in `review_retired_counts`, an encrypted bucket keyed by the hash of the owner with a
+fixed-width value, in the same apply transaction as the delete. Create reads it by point
+lookup and refuses past `MaxReviewRetiredPerOwner` with the same invalid error as the other
+limits, so a client cannot grow the retired bucket without limit by creating and deleting. Delete
+and update are never refused. Open, restore and strict validation reject a counts bucket below
+12 and a count that is not eight bytes. `ReviewStateStore.RetiredResponsibilities` reads a
+count and returns 0 below contract 12.
+
+A write the leader refuses as invalid (a limit, say) reaches a forwarding follower as
+`ErrForwardRejected`, which the review store wraps in `ErrReviewInvalid`: a definite
+client error, never the retryable `ErrForwardUnavailable`.
+
+## Responsibility REST
+
+`/v1/bots/{id}/review-responsibilities` is served by `console.Service` over the
+review store, behind the same bot ownership check, cookie or JWT authentication and
+cookie CSRF check as the other bot routes. The owner is always the signed-in caller and
+the bot comes from the path; neither is read from a body. Bodies are JSON and unknown
+members are ignored.
+
+| Route | Body | Result |
+|---|---|---|
+| `GET .../review-responsibilities` | none | `{"bot", "responsibilities": [...]}` |
+| `POST .../review-responsibilities` | `repositories`, `profile_skill`, optional `author_include`, `author_exclude`, `required_checks`, `quiet_period`, `follow_up_timeout`, `stack_policy`, `slice_policy` | 201 and the record |
+| `GET .../review-responsibilities/{rid}` | none | the record |
+| `PATCH .../review-responsibilities/{rid}` | any of the create members, plus the `revision` you read | the record |
+| `DELETE .../review-responsibilities/{rid}?revision=N` | none | 204 |
+| `POST .../review-responsibilities/{rid}/mode` | `mode` (`shadow` or `active`), `reason`, `revision` | the record |
+
+The ID is generated by the server (`rr-` and 26 random characters) and is never taken from
+the client. A new responsibility is always `shadow`. `mode`, `mode_changed_*` and `revision`
+cannot be set by create or PATCH.
+
+Validation: `repositories` are lowercased, sorted and de-duplicated, and each must pass the
+node's GitHub scope syntax (`GitHubConfig.Validate`) as an exact `owner/name`; wildcards are
+refused. `profile_skill` must be installed on the node, and its current version is pinned
+into `profile_version`; sending `profile_skill` again in a PATCH re-pins it. Durations are
+Go durations (`15m`): `quiet_period` defaults to `DefaultReviewQuietPeriod`,
+`follow_up_timeout` defaults to `DefaultReviewFollowUpTimeout` and must be at least
+`MinReviewFollowUpTimeout`, since zero would release every follow-up hold at once, and both
+are capped at `MaxReviewDuration`. Everything else is bounded by the store's validation.
+
+PATCH, DELETE and mode take the revision the caller read. A missing or stale revision is 409,
+as for `UpdateBot`, and the store's compare-and-swap decides races. The mode route records
+the caller, the time and the required reason (plain text, at most `MaxReviewReasonBytes`) and
+changes no other field. Switching to the mode it is already in is refused.
+
+Statuses: 400 for an invalid request or a write the leader refused as invalid (including the
+per-owner limits), 403 for a bot the caller does not own, 404 for an unknown responsibility,
+409 for a stale revision, 503 while there is no reachable leader (the only retryable case) or
+the node hosts no review state, and 500 for anything else. A console-only forwarding node
+answers these routes as unsupported.
+
+The REST endpoints configure responsibilities. An operator configures the single-PR
+shadow schedule separately, as described below.
 
 ## Tests
 
@@ -109,6 +176,14 @@ and `TestReviewRetiredIDsDoNotCountTowardCapacity` and
 `TestReviewCreateAndListNeverWalkRetiredRecords` cover retirement, and the cluster test
 checks the retired record is identical on every member and after a snapshot restore.
 `BenchmarkReviewStateApply` measures FSM apply of each payload.
+`TestReviewRetirementBoundStartsAtContract12` shows that the bound is not enforced and nothing
+is counted below 12 and is enforced after activation, with other owners unaffected and
+deletes allowed at the cap. `TestReviewRetirementActivationCountsEachOwner` covers the backfill
+and `TestReviewRetirementStateIsIdenticalAcrossVoters` shows three voters hold identical
+counts after backfill, failover, restart and a snapshot restore, with the bound still
+enforced. `TestRollingReviewRetirement` runs against the pinned contract-11 baseline.
+`TestForwardedReviewRejectionIsDefinite` runs three voters with real forwarding to show
+a leader refusal reaches a follower as a definite error.
 
 ## Readiness evaluator (`internal/github/readiness`)
 
@@ -237,7 +312,6 @@ plan (another attempt) cannot clear the hold. For earlier heads, only well-forme
 re-requests and follow-up) and release `new_head`; a lone completed slice never does, and nothing for an earlier head can
 clear a hold. A caller fills `BaseState.ReviewedHead` for a stacked base with `BaseReviewed`,
 which uses `HeadReviewed` on the base pull request's own key and plan and also requires the base head to equal the child's pinned base SHA.
-
 ## Explicit shadow dispatcher
 
 `github:review-shadow` is a native scheduled-task handler. It runs only when contract

@@ -47,6 +47,7 @@ func (n *Node) wireConsoleBackend() error {
 		TeamRouter: n.teamRouterOrNil(), Tools: n.toolCatalogueOrNil(),
 		Sessions: n.newSessionStore(), Compactor: n.newSessionCompactor(), Conversation: n.conversationConfig(),
 		Transcripts: n.newSessionBrowser(), Routines: n.newRoutineLister(), Memory: n.newMemoryLister(),
+		Reviews: n.reviewStoreOrNil(), ReviewSkills: n.reviewSkillsOrNil(),
 		Plan:    planServiceOrNil(n.planSvc),
 		Learned: n.learnedReviews(), Notices: n.notices,
 	}, compute.Adapt(n.agent))

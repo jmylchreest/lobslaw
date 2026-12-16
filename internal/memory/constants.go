@@ -79,3 +79,5 @@ const contractExposedActions uint32 = 9
 const contractWorkRestrictions uint32 = 10
 
 const contractReviewState uint32 = 11
+
+const contractReviewRetirement uint32 = 12

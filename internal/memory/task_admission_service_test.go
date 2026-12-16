@@ -21,7 +21,7 @@ func TestServiceInboxRequiresExposureContract(t *testing.T) {
 	if _, err := inbox.Post(t.Context(), restrictedServiceItem()); err == nil {
 		t.Fatal("service exposure could be silently stripped")
 	}
-	if err := fsm.store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, contractUntrustedExposure) }); err != nil {
+	if err := fsm.store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, contractUntrustedExposure, fsm.store.cipher) }); err != nil {
 		t.Fatal(err)
 	}
 	item, err := inbox.Post(t.Context(), restrictedServiceItem())
@@ -43,7 +43,7 @@ func TestServiceInboxAdmissionPreservesRequester(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			raft, fsm := newTestRaft(t)
-			if err := fsm.store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, contractUntrustedExposure) }); err != nil {
+			if err := fsm.store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, contractUntrustedExposure, fsm.store.cipher) }); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := NewBotService(raft, fsm.store).Put(t.Context(), &pb.BotRecord{Id: "worker", Enabled: true, Owner: "user:alice"}, 0); err != nil {
@@ -83,7 +83,7 @@ func TestServiceInboxAdmissionPreservesRequester(t *testing.T) {
 func TestServiceInboxCannotChangeRequesterAtAdmission(t *testing.T) {
 	t.Parallel()
 	raft, fsm := newTestRaft(t)
-	if err := fsm.store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, contractUntrustedExposure) }); err != nil {
+	if err := fsm.store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, contractUntrustedExposure, fsm.store.cipher) }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := NewBotService(raft, fsm.store).Put(t.Context(), &pb.BotRecord{Id: "worker", Enabled: true, Owner: "user:alice"}, 0); err != nil {

@@ -14,12 +14,17 @@ func isReviewBucket(name string) bool {
 	return name == bucketReviewInboxAdmissions || slices.Contains(reviewBuckets, name)
 }
 
+func isReviewRetirementBucket(name string) bool {
+	return slices.Contains(reviewRetirementBuckets, name)
+}
+
 // bucketAbsent reports whether opening or restoring a store should skip creating a bucket.
 func bucketAbsent(name string, active uint32) bool {
 	return name == bucketReviewInboxAdmissions ||
 		(active < contractTeams && isTeamBucket(name)) ||
 		(active < contractEmbedOutbox && name == BucketEmbedOutbox) ||
-		(active < contractReviewState && isReviewBucket(name))
+		(active < contractReviewState && isReviewBucket(name)) ||
+		(active < contractReviewRetirement && isReviewRetirementBucket(name))
 }
 
 // Data contracts that introduced persisted features.
@@ -41,6 +46,7 @@ var contractFeatures = map[uint32]string{
 	contractExposedActions:      "exposed actions",
 	contractWorkRestrictions:    "delegated work restrictions",
 	contractReviewState:         "review state",
+	contractReviewRetirement:    "review retirement bound",
 }
 
 // LogEntry payload field numbers of the review records.

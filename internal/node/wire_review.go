@@ -2,94 +2,79 @@ package node
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"strconv"
-	"strings"
+	"iter"
 
-	"github.com/jmylchreest/lobslaw/internal/github/readiness"
-	"github.com/jmylchreest/lobslaw/internal/identity"
+	"github.com/jmylchreest/lobslaw/internal/bots"
+	"github.com/jmylchreest/lobslaw/internal/console"
+	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/memory"
-	"github.com/jmylchreest/lobslaw/internal/turn"
-	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
-// registerReviewHandler is dormant until an operator configures an explicit PR
-// schedule and shadow responsibility. It neither seeds schedules nor activates state.
-func (n *Node) registerReviewHandler() {
-	_ = n.scheduler.Handlers().RegisterTask(readiness.HandlerRef, n.runReviewTask)
+// reviewResponsibilities gives the console the review state store with its errors in the console's vocabulary.
+type reviewResponsibilities struct{ store *memory.ReviewStateStore }
+
+// reviewStoreOrNil is nil on a node that hosts no Raft state, so the routes answer unavailable.
+func (n *Node) reviewStoreOrNil() gateway.ReviewStore {
+	if n.raft == nil || n.store == nil {
+		return nil
+	}
+	return reviewResponsibilities{store: memory.NewReviewStateStore(n.raft, n.store)}
 }
 
-func reviewScheduleInput(t *pb.ScheduledTaskRecord) (readiness.DispatchInput, error) {
-	var in readiness.DispatchInput
-	if t == nil || !strings.HasPrefix(t.Owner, "bot:") || strings.TrimPrefix(t.Owner, "bot:") == "" {
-		return in, errors.New("review schedule: owned bot required")
+// reviewSkillsOrNil resolves profile skills lazily, since the registry can be populated after the gateway is wired.
+func (n *Node) reviewSkillsOrNil() gateway.ReviewSkills { return reviewSkills{n: n} }
+
+type reviewSkills struct{ n *Node }
+
+func (r reviewSkills) ProfileVersion(name string) (string, bool) {
+	if r.n.skillRegistry == nil {
+		return "", false
 	}
-	p := t.Params
-	if !strings.HasPrefix(p["requested_by"], "user:") || p["requested_by"] == "user:" || p["responsibility"] == "" || p["repository"] == "" {
-		return in, errors.New("review schedule: owner, responsibility and repository required")
+	skill, err := r.n.skillRegistry.Get(name)
+	if err != nil {
+		return "", false
 	}
-	pr, err := strconv.ParseUint(p["pr"], 10, 31)
-	if err != nil || pr == 0 {
-		return in, errors.New("review schedule: explicit PR required")
-	}
-	if err = json.Unmarshal([]byte(p["rules"]), &in.RulesPaths); err != nil || len(in.RulesPaths) == 0 || len(in.RulesPaths) > readiness.MaxRulesPaths {
-		return in, errors.New("review schedule: bounded rules path list required")
-	}
-	in.Repository, in.PR = p["repository"], pr
-	return in, nil
+	return skill.Manifest.Version, true
 }
 
-func (n *Node) runReviewTask(ctx context.Context, t *pb.ScheduledTaskRecord) error {
-	if n.store == nil || n.raft == nil || n.githubSvc == nil || n.inboxSvc == nil {
-		return errors.New("review schedule: native services unavailable")
+// reviewStoreError separates a definite client error from a retryable outage and leaves faults untouched.
+func reviewStoreError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, memory.ErrReviewNotFound):
+		return fmt.Errorf("%w: review responsibility", bots.ErrNotFound)
+	case errors.Is(err, memory.ErrReviewInvalid):
+		return fmt.Errorf("%w: %w", console.ErrInvalid, err)
+	case errors.Is(err, memory.ErrNoLeader), errors.Is(err, memory.ErrForwardUnavailable), memory.IsLeadershipChangeErr(err), errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%w: %w", console.ErrUnavailable, err)
 	}
-	in, err := reviewScheduleInput(t)
-	if err != nil {
-		return err
-	}
-	state := memory.NewReviewStateStore(n.raft, n.store)
-	if !state.Active() {
-		return errors.New("review schedule: data contract 11 is not active")
-	}
-	owner, bot := t.Params["requested_by"], strings.TrimPrefix(t.Owner, "bot:")
-	r, err := state.GetResponsibility(ctx, owner, bot, t.Params["responsibility"])
-	if err != nil {
-		return err
-	}
-	if r.GetOwner() != owner || r.GetBotId() != bot {
-		return errors.New("review schedule: responsibility ownership changed")
-	}
-	a, err := n.resolveTeamAuthority(ctx, owner, t.Owner)
-	if err != nil {
-		return err
-	}
-	// Connection management runs as the human. Repository reads run as the bot,
-	// using that owner's App credential and the existing per-bot repository gate.
-	userCtx := turn.WithIdentity(ctx, turn.Identity{UserID: a.Claims.UserID, Principal: identity.Principal(owner), Roles: a.Claims.Roles, Scope: a.Claims.Scope})
-	account, err := n.githubSvc.Status(userCtx)
-	if err != nil {
-		return err
-	}
-	if account.Login == "" {
-		return errors.New("review schedule: GitHub App connection login unavailable")
-	}
-	ctx = turn.WithIdentity(ctx, turn.Identity{UserID: a.Claims.UserID, Principal: identity.Bot(bot), BotID: bot, BotOwner: identity.Principal(owner), Specialist: !a.Bot.IsCoordinator, Roles: a.Claims.Roles, Scope: a.Claims.Scope})
-	in.Responsibility, in.ReviewerLogin, in.Claims = r, account.Login, turn.ClaimsToProto(a.Claims)
-	d := readiness.Dispatcher{Reader: n.githubSvc, State: state, Inbox: n.inboxSvc, Active: state.Active, Task: func(ctx context.Context, owner, id string) (*pb.TaskApprovalRecord, error) {
-		got, err := n.taskApprovalAPI().GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: id, Owner: owner})
-		if err != nil {
-			return nil, err
+	return err
+}
+
+func (r reviewResponsibilities) SaveResponsibility(ctx context.Context, rec *lobslawv1.ReviewResponsibility) (*lobslawv1.ReviewResponsibility, error) {
+	saved, err := r.store.SaveResponsibility(ctx, rec)
+	return saved, reviewStoreError(err)
+}
+
+func (r reviewResponsibilities) GetResponsibility(ctx context.Context, owner, botID, id string) (*lobslawv1.ReviewResponsibility, error) {
+	rec, err := r.store.GetResponsibility(ctx, owner, botID, id)
+	return rec, reviewStoreError(err)
+}
+
+func (r reviewResponsibilities) ListResponsibilities(ctx context.Context, owner, botID string) iter.Seq2[*lobslawv1.ReviewResponsibility, error] {
+	return func(yield func(*lobslawv1.ReviewResponsibility, error) bool) {
+		for rec, err := range r.store.ListResponsibilities(ctx, owner, botID) {
+			if !yield(rec, reviewStoreError(err)) {
+				return
+			}
 		}
-		return got.Record, nil
-	}}
-	out, err := d.Run(ctx, in)
-	if err != nil {
-		return fmt.Errorf("native shadow review: %w", err)
 	}
-	if len(out.Queued) > 0 {
-		n.wakeInboxDrain()
-	}
-	return nil
+}
+
+func (r reviewResponsibilities) DeleteResponsibility(ctx context.Context, owner, botID, id string, revision uint64) error {
+	return reviewStoreError(r.store.DeleteResponsibility(ctx, owner, botID, id, revision))
 }

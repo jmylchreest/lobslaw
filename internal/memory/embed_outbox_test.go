@@ -23,7 +23,7 @@ import (
 func newOutboxStore(t *testing.T) (*Store, string) {
 	t.Helper()
 	s, path := newTestStore(t)
-	if err := s.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, 3) }); err != nil {
+	if err := s.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, 3, s.cipher) }); err != nil {
 		t.Fatal(err)
 	}
 	return s, path
@@ -123,7 +123,7 @@ func TestEmbeddingOutboxIngestPending(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s, _ := newOutboxStore(t)
-			if err := s.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, 7) }); err != nil {
+			if err := s.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, 7, s.cipher) }); err != nil {
 				t.Fatal(err)
 			}
 			a := &outboxApplier{fsm: NewFSM(s)}

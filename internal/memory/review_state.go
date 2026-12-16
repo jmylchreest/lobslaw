@@ -17,6 +17,8 @@ import (
 	"unicode/utf8"
 
 	bolt "go.etcd.io/bbolt"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -32,6 +34,8 @@ const (
 	MaxReviewResponsibilities = 1024
 	// MaxReviewResponsibilitiesPerOwner caps stored responsibilities for one owner.
 	MaxReviewResponsibilitiesPerOwner = 64
+	// MaxReviewRetiredPerOwner caps the IDs one owner may ever retire from contract 12; past it no new responsibility is created.
+	MaxReviewRetiredPerOwner = 1024
 	// MaxReviewRepositories caps repositories on one responsibility.
 	MaxReviewRepositories = 64
 	// MaxReviewListEntries caps short lists such as authors, checks and perspectives.
@@ -66,12 +70,20 @@ const (
 var (
 	// ErrReviewNotFound is returned for a missing record and for one whose key fields differ.
 	ErrReviewNotFound = errors.New("review state: not found")
-	// ErrReviewInvalid marks a record that fails validation.
-	ErrReviewInvalid = errors.New("review state: invalid record")
+	// ErrReviewInvalid marks a record that fails validation; a forwarded rejection keeps this meaning on the follower.
+	ErrReviewInvalid error = reviewInvalidError{}
 
 	reviewRepoPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,99}/[a-z0-9._-]{1,100}$`)
 	reviewIDPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 )
+
+type reviewInvalidError struct{}
+
+func (reviewInvalidError) Error() string { return "review state: invalid record" }
+
+func (reviewInvalidError) GRPCStatus() *status.Status {
+	return status.New(codes.InvalidArgument, "review state: invalid record")
+}
 
 // ReviewKey is the identity every observation, receipt and decision is bound to.
 type ReviewKey struct {
@@ -383,6 +395,9 @@ func (s *ReviewStateStore) propose(ctx context.Context, entry *lobslawv1.LogEntr
 	}
 	res, err := s.raft.ApplyOrForward(ctx, raw, reviewApplyTimeout)
 	if err != nil {
+		if errors.Is(err, ErrForwardRejected) {
+			return fmt.Errorf("%w: %w", ErrReviewInvalid, err)
+		}
 		return fmt.Errorf("review state: raft apply: %w", err)
 	}
 	if applyErr, ok := res.(error); ok && applyErr != nil {

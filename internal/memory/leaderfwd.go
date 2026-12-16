@@ -41,6 +41,9 @@ var (
 	// Separate from ErrNoLeader so a misconfigured node does not
 	// look like an election that never ends.
 	ErrForwardUnavailable = errors.New("raft: cannot forward to leader")
+
+	// ErrForwardRejected means the leader refused the forwarded write as invalid; retrying the same write cannot succeed.
+	ErrForwardRejected = errors.New("raft: leader rejected the forwarded write")
 )
 
 // LeaderDialer opens a connection to a peer's gRPC server. The Raft
@@ -166,6 +169,9 @@ func (n *RaftNode) ApplyOrForward(ctx context.Context, data []byte, timeout time
 		&lobslawv1.ProposeRequest{Entry: data}); err != nil {
 		if status.Code(err) == codes.Aborted {
 			return nil, fmt.Errorf("%w: forwarded claim rejected", ErrClaimConflict)
+		}
+		if status.Code(err) == codes.InvalidArgument {
+			return nil, fmt.Errorf("%w: %s", ErrForwardRejected, status.Convert(err).Message())
 		}
 		// Includes the far side answering "not the leader" — it lost
 		// leadership between our read of LeaderAddress and the call.

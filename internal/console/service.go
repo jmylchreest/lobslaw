@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/bots"
 	"github.com/jmylchreest/lobslaw/internal/identity"
@@ -54,18 +55,28 @@ type Config struct {
 	Bots        BotAPI
 	Groups      GroupAPI
 	Inbox       InboxAPI
-	Logger      *slog.Logger
+	// Reviews and ReviewSkills back the review responsibility routes; nil answers unavailable.
+	Reviews      ReviewStore
+	ReviewSkills ReviewSkills
+	// Now stamps mode changes; nil uses the wall clock.
+	Now    func() time.Time
+	Logger *slog.Logger
 	// Chains are the [[compute.chains]] labels a bot's model_role may name.
 	Chains []string
 }
 type Service struct {
 	cfg Config
 	log *slog.Logger
+	now func() time.Time
 }
 
 func New(cfg Config) *Service {
 	log := logging.OrDefault(cfg.Logger)
-	return &Service{cfg: cfg, log: log}
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
+	}
+	return &Service{cfg: cfg, log: log, now: now}
 }
 func Principal(id string) string {
 	id = strings.TrimSpace(id)
