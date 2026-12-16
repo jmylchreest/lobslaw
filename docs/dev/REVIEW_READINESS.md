@@ -393,9 +393,11 @@ head is not an earlier head. Entries date the baseline for `new_head`, follow-up
 earlier head's marker. Both earlier-head history and reviewed-base release start at contract 14: below it
 (`ReviewHistoryActive` false) the dispatcher loads neither and the decision is unchanged. A failed read adds the
 `review_history` unknown source, which holds; it never releases. The index keeps the newest
-`MaxReviewHeadsPerPR` entries across all profile versions, so a full window with no entry for this profile may have
-pruned its last completion: that also adds `review_history` and holds. A matching entry in the window is newer than
-anything pruned, so the latest completion for the profile is then always present.
+`MaxReviewHeadsPerPR` entries across all profile versions, so a full window may have pruned the profile's last
+earlier head. Only a usable earlier head counts: same pull request and profile, another head SHA and a valid time, the
+same rule `Evaluate` applies. An entry for the current head on an older base is not one. A full window without a usable
+earlier head adds `review_history` and holds; one with it is newer than anything pruned, so the latest baseline is
+always present.
 
 `Collect` keeps the matched base pull request's number, head SHA and base SHA in `BaseState`. When the policy is
 `base_merged_or_reviewed` and the base is found and not merged, the dispatcher derives the base key (same owner,

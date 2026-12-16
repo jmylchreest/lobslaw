@@ -3,6 +3,7 @@ package readiness
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -229,6 +230,7 @@ func TestDispatcherSaturatedWindowWithoutAMatchHolds(t *testing.T) {
 		{name: "a full window with the profile's entry evicted holds", heads: otherVersionHeads(memory.MaxReviewHeadsPerPR), holds: []HoldReason{HoldUnknownEvidence}},
 		{name: "a full window holding a matching entry still uses it", heads: append(otherVersionHeads(memory.MaxReviewHeadsPerPR-1), headEntry(headA, -time.Hour)), holds: []HoldReason{HoldAwaitingAuthor}},
 		{name: "a window that is not full behaves as a first review", heads: otherVersionHeads(memory.MaxReviewHeadsPerPR - 1), eligible: true},
+		{name: "a full window whose only match is the current head on an old base holds", heads: append(otherVersionHeads(memory.MaxReviewHeadsPerPR-1), headEntry(headB, -30*time.Minute, func(h *pb.ReviewHeadEntry) { h.BaseSha = strings.Repeat("d", 40) })), holds: []HoldReason{HoldUnknownEvidence}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -174,11 +174,11 @@ func (d Dispatcher) loadHistory(ctx context.Context, policy Policy, snap *Snapsh
 		if h.GetCompletedAt().CheckValid() != nil {
 			continue
 		}
-		hk := memory.ReviewKeyOf(h)
-		matched = matched || hk.ProfileSkill == key.ProfileSkill && hk.ProfileVersion == key.ProfileVersion
-		snap.Earlier = append(snap.Earlier, EarlierHead{Key: hk, CompletedAt: h.GetCompletedAt().AsTime()})
+		e := EarlierHead{Key: memory.ReviewKeyOf(h), CompletedAt: h.GetCompletedAt().AsTime()}
+		matched = matched || usableEarlier(key, e.Key, e.CompletedAt)
+		snap.Earlier = append(snap.Earlier, e)
 	}
-	// A matching entry in the window is newer than anything pruned, so the latest completion for this profile is always present.
+	// A usable earlier head in the window is newer than anything pruned, so the latest baseline for this profile is always present.
 	if window >= memory.MaxReviewHeadsPerPR && !matched {
 		snap.Earlier = nil
 		snap.Gaps = append(snap.Gaps, Gap{Source: SourceHistory})
