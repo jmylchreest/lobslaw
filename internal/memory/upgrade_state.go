@@ -146,6 +146,9 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 	if _, ok := entry.Payload.(*pb.LogEntry_EmbedOutboxUpdate); ok && state.Active < contractEmbedOutbox {
 		return errors.New("embedding outbox requires active data contract 3")
 	}
+	if state.Active < contractReviewState && isReviewInbox(entry.GetBotInbox()) {
+		return errors.New("review inbox requires active data contract 11")
+	}
 	if state.Active >= contractReviewState {
 		return nil
 	}

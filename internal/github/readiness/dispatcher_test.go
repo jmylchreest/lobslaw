@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,10 +62,12 @@ func (s *dispatchState) AppendDecision(_ context.Context, d *pb.ReviewDecision) 
 }
 
 type dispatchInbox struct {
-	items map[string]*pb.BotInboxItem
-	posts int
+	items    map[string]*pb.BotInboxItem
+	admitted map[string]bool
+	posts    int
 }
 
+func (i *dispatchInbox) ReviewInboxAdmitted(_, id string) (bool, error) { return i.admitted[id], nil }
 func (i *dispatchInbox) Get(_ context.Context, bot, id string) (*pb.BotInboxItem, error) {
 	v, ok := i.items[id]
 	if !ok {
@@ -80,6 +83,7 @@ func (i *dispatchInbox) PostOnce(_ context.Context, v *pb.BotInboxItem, id strin
 	v.Id = id
 	v.CreatedAt = timestamppb.New(at)
 	i.items[id] = v
+	i.admitted[id] = true
 	i.posts++
 	return v, nil
 }
@@ -89,7 +93,7 @@ func dispatchFixture() (Dispatcher, DispatchInput, *fakeReader, *dispatchState, 
 	pr.ChangedFiles = 1
 	rd := &fakeReader{prs: []github.PullRequest{pr}, runs: github.CheckRuns{CheckRuns: []github.CheckRun{{ID: 1, Name: "ci", Status: "completed", Conclusion: "success", StartedAt: at(-time.Hour)}}}}
 	st := &dispatchState{now: t0}
-	inbox := &dispatchInbox{items: map[string]*pb.BotInboxItem{}}
+	inbox := &dispatchInbox{items: map[string]*pb.BotInboxItem{}, admitted: map[string]bool{}}
 	in := DispatchInput{Responsibility: &pb.ReviewResponsibility{Id: "review", Owner: "user:owner", BotId: "flint", Repositories: []string{"acme/app"}, ProfileSkill: "pr-review", ProfileVersion: "1.0.2", Mode: pb.ReviewMode_REVIEW_MODE_SHADOW, QuietPeriod: durationpb.New(30 * time.Minute), SlicePolicy: &pb.ReviewSlicePolicy{Perspectives: []string{"security"}}}, Repository: "acme/app", PR: 7, ReviewerLogin: reviewer, RulesPaths: []string{"docs/dev/README.md"}, Claims: &pb.Claims{UserId: "owner"}}
 	d := Dispatcher{Reader: rd, State: st, Inbox: inbox, Active: func() bool { return true }, Now: func() time.Time { return st.now }, Task: func(context.Context, string, string) (*pb.TaskApprovalRecord, error) {
 		return nil, errors.New("task unavailable")
@@ -192,7 +196,7 @@ func TestDispatcherCompletionRequiresRecordedReadsAndFinalPins(t *testing.T) {
 			for _, item := range inbox.items {
 				item.TaskId = "task-1"
 				var err error
-				plan, err = ParsePlan([]byte(item.CorrelationId))
+				plan, err = ParsePlan([]byte(strings.TrimPrefix(item.CorrelationId, memory.ReviewInboxPlanPrefix)))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -262,5 +266,81 @@ func TestShadowCeilingForbidsWritesDelegationAndShell(t *testing.T) {
 	}
 	if turn.CeilingRefusal(ctx, "github_file", types.RiskReversible) != "" {
 		t.Fatal("pinned file reads blocked")
+	}
+}
+
+func TestDispatcherBudgetsRenderedPlansBeforeEligibility(t *testing.T) {
+	for _, rulesFit := range []bool{true, false} {
+		t.Run(fmt.Sprint(rulesFit), func(t *testing.T) {
+			d, in, rd, st, inbox := dispatchFixture()
+			in.Responsibility.QuietPeriod = nil
+			in.Responsibility.SlicePolicy.MaxFilesPerSlice = 80
+			pr := &rd.prs[0]
+			pr.Files = nil
+			for i := range 80 {
+				pr.Files = append(pr.Files, github.ChangedFile{Filename: fmt.Sprintf("%03d-%s.go", i, strings.Repeat("a", 240)), Status: "modified"})
+			}
+			pr.ChangedFiles = len(pr.Files)
+			if !rulesFit {
+				for i := range MaxRulesPaths - 1 {
+					in.RulesPaths = append(in.RulesPaths, fmt.Sprintf("rules/%03d-%s.md", i, strings.Repeat("a", 260)))
+				}
+			}
+			out, err := d.Run(t.Context(), in)
+			if !rulesFit {
+				if err == nil || len(st.decisions) != 0 || inbox.posts != 0 {
+					t.Fatalf("oversize rules were admitted: %v", err)
+				}
+				return
+			}
+			if err != nil || !out.Decision.Eligible || inbox.posts != 2 {
+				t.Fatalf("plan was not split and queued: %+v, %v", out, err)
+			}
+			covered := 0
+			for _, item := range inbox.items {
+				if err := memory.ValidateInboxDraft(item); err != nil {
+					t.Fatal(err)
+				}
+				p, err := ParsePlan([]byte(strings.TrimPrefix(item.CorrelationId, memory.ReviewInboxPlanPrefix)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				covered += len(p.Head)
+			}
+			if covered != len(pr.Files) {
+				t.Fatalf("split lost coverage: %d of %d", covered, len(pr.Files))
+			}
+		})
+	}
+}
+
+func TestDispatcherKeepsRetiredSlicesAndHonoursNewerPins(t *testing.T) {
+	d, in, rd, st, inbox := dispatchFixture()
+	in.Responsibility.QuietPeriod = nil
+	in.Responsibility.SlicePolicy.Perspectives = []string{"quality", "security", "tests"}
+	if _, err := d.Run(t.Context(), in); err != nil {
+		t.Fatal(err)
+	}
+	for id := range inbox.items {
+		delete(inbox.items, id)
+		break
+	}
+	for _, item := range inbox.items {
+		item.TaskId = "task-1"
+	}
+	d.Task = func(context.Context, string, string) (*pb.TaskApprovalRecord, error) {
+		return &pb.TaskApprovalRecord{Id: "task-1", Owner: in.Responsibility.Owner, State: pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED}, nil
+	}
+	pr := rd.prs[0]
+	moved := pr
+	moved.Head.SHA = headA
+	rd.prs, rd.prCalls = []github.PullRequest{pr, pr, pr, moved}, 0
+	out, err := d.Run(t.Context(), in)
+	if err != nil || out.Decision.Eligible || inbox.posts != 2 || len(st.receipts) != 1 || st.receipts[0].GetStatus() != pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_PARTIAL {
+		t.Fatalf("moved head did not hold: %+v, %v, posts %d", out, err, inbox.posts)
+	}
+	rd.prs, rd.prCalls = []github.PullRequest{pr}, 0
+	if _, err := d.Run(t.Context(), in); err != nil || inbox.posts != 3 || len(inbox.items) != 2 {
+		t.Fatalf("unchanged pins should queue only the remaining slice: %v, posts %d", err, inbox.posts)
 	}
 }

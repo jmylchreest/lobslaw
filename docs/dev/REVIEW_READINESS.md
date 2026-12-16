@@ -87,7 +87,7 @@ reads find nothing and every write fails with a clear error.
 ## Contract 11
 
 `dataformat.StateVersion` 11, protocol `lobslaw-data-v11-review-state`. The 10 to 11
-migration creates the five buckets and activation is manual, like contracts 9 and
+migration creates the review state buckets and activation is manual, like contracts 9 and
 10. See [data migrations](DATA_MIGRATIONS.md) and
 [rolling upgrades](ROLLING_UPGRADES.md). Observations, receipts and decisions are
 not part of the portable archive; they are carried by Raft and physical snapshots.
@@ -96,7 +96,7 @@ not part of the portable archive; they are carried by Raft and physical snapshot
 
 All limits are named constants in `internal/memory/review_state.go`: list sizes,
 identifier and path lengths, reasons per decision, durations and retention.
-Retention of observations, receipts and retired responsibility records is not bounded by this change.
+Retention of observations, receipts, inbox admission markers and retired responsibility records is not bounded by this change.
 
 ## Tests
 
@@ -266,18 +266,18 @@ observation. Source failures, truncation, a moved head, incomplete rules and den
 repository reads cannot become an eligible dispatch.
 
 For an eligible head, plans come from the complete changed-file list, with rules at
-the base and source files at their respective pinned commits. At most two new inbox
+the base and source files at their respective pinned commits. File groups split deterministically against the rendered inbox body limit, including the rules and prompt. Required material that cannot fit in a single slice fails before eligibility is recorded. At most two new inbox
 tasks are admitted per firing. Each plan uses a deterministic inbox ULID derived
 from its slice identity and the immutable first-seen timestamp. `PostOnce` therefore
 returns the existing item after a replay or leader change; it never replaces a
-linked task. The plan is persisted in the inbox correlation field, and its identity,
+linked task. The same Raft transaction commits the inbox item and a durable admission marker. A failed admission leaves neither record, so a retry can proceed. Pruning a terminal item retains its marker and cannot cause the slice to run again. Admission markers are carried in physical snapshots. Run the dispatcher only after all voters support it. The plan is persisted in the inbox correlation field, and its identity,
 owner, bot and sender are checked before its task can produce a receipt. The task
 runs with a fixed ceiling containing only skill inspection, the clock and GitHub
 reads. Existing bot, tool and repository policy still apply; the ceiling grants
 nothing by itself. No shell, messaging, delegation or GitHub writes are allowed.
 
 Subsequent firings harvest terminal linked tasks through the existing coverage-bound
-receipt writer, with a fresh head/base recheck. A report claiming full review cannot
+receipt writer, with a fresh head/base recheck. A newer mismatch, closed PR or unavailable recheck holds further dispatch. A report claiming full review cannot
 substitute for recorded reads. Missing rules or paths stay PARTIAL, unknown execution
 stays UNCERTAIN, and every planned slice must be COMPLETE before the head is reviewed.
 Non-terminal tasks are left alone. Partial and uncertain slices are not automatically

@@ -90,7 +90,10 @@ type PlanInput struct {
 }
 
 // PlanSlices builds one slice per perspective per file group, deterministically; changed files that still exist are read at the head and removed files at the base.
-func PlanSlices(in PlanInput) ([]Plan, error) {
+func PlanSlices(in PlanInput) ([]Plan, error) { return planSlices(in, nil) }
+
+// fit receives the actual plans, including their group and perspective, before a group is accepted.
+func planSlices(in PlanInput, fit func(Plan) bool) ([]Plan, error) {
 	if in.FilesTruncated || len(in.Files) > github.MaxChangedFiles {
 		return nil, ErrPlanIncomplete
 	}
@@ -117,15 +120,34 @@ func PlanSlices(in PlanInput) ([]Plan, error) {
 	key := in.Key
 	pk := PlanKey{key.Owner, key.BotID, key.Repository, key.PRNumber, key.HeadSHA, key.BaseSHA, key.ProfileSkill, key.ProfileVersion}
 	out := make([]Plan, 0, len(groups)*len(perspectives))
-	for g, group := range groups {
+	for len(groups) > 0 {
+		group := groups[0]
+		var candidate []Plan
 		for _, perspective := range perspectives {
-			p := Plan{Version: PlanVersion, Perspective: perspective, Attempt: in.Attempt, Group: uint32(g), Revision: in.Revision, Key: pk, Head: group.head, Base: group.base, Rules: rules}
+			p := Plan{Version: PlanVersion, Perspective: perspective, Attempt: in.Attempt, Group: uint32(len(out) / len(perspectives)), Revision: in.Revision, Key: pk, Head: group.head, Base: group.base, Rules: rules}
 			p.SliceID = p.computeID()
 			if err := p.Validate(); err != nil {
 				return nil, err
 			}
-			out = append(out, p)
+			if fit != nil && !fit(p) {
+				break
+			}
+			candidate = append(candidate, p)
 		}
+		if len(candidate) != len(perspectives) {
+			size := len(group.head) + len(group.base)
+			if size <= 1 {
+				return nil, planInvalid("required paths and rules exceed the inbox body limit")
+			}
+			split := fileGroups(group.head, group.base, (size+1)/2)
+			groups = append(split, groups[1:]...)
+			continue
+		}
+		if len(out)+len(candidate) > MaxPlanSlices {
+			return nil, planInvalid("more than %d slices", MaxPlanSlices)
+		}
+		out = append(out, candidate...)
+		groups = groups[1:]
 	}
 	return out, nil
 }

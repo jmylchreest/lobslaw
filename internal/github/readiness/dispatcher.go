@@ -33,6 +33,7 @@ type DispatchState interface {
 
 // DispatchInbox admits each plan once and preserves its linked task across replays.
 type DispatchInbox interface {
+	ReviewInboxAdmitted(recipient, id string) (bool, error)
 	Get(context.Context, string, string) (*pb.BotInboxItem, error)
 	PostOnce(context.Context, *pb.BotInboxItem, string, time.Time) (*pb.BotInboxItem, error)
 }
@@ -89,7 +90,7 @@ func (d Dispatcher) Run(ctx context.Context, in DispatchInput) (DispatchResult, 
 		return out, errors.New("review dispatcher: author excluded")
 	}
 	key := memory.ReviewKey{Owner: r.Owner, BotID: r.BotId, Repository: in.Repository, PRNumber: in.PR, HeadSHA: pr.Head.SHA, BaseSHA: pr.Base.SHA, ProfileSkill: r.ProfileSkill, ProfileVersion: r.ProfileVersion}
-	plans, err := PlanSlices(PlanInput{Key: key, Revision: r.Revision, Slices: r.SlicePolicy, Files: pr.Files, FilesTruncated: pr.Truncated, RulesPaths: in.RulesPaths})
+	plans, err := planSlices(PlanInput{Key: key, Revision: r.Revision, Slices: r.SlicePolicy, Files: pr.Files, FilesTruncated: pr.Truncated, RulesPaths: in.RulesPaths}, fitsReviewInbox)
 	if err != nil {
 		return out, err
 	}
@@ -114,7 +115,7 @@ func (d Dispatcher) Run(ctx context.Context, in DispatchInput) (DispatchResult, 
 	if d.Now != nil {
 		now = d.Now()
 	}
-	existing, err := d.harvest(ctx, key, plans, planned, obs.FirstSeenAt.AsTime(), now)
+	existing, err := d.harvest(ctx, &snap, plans, planned, obs.FirstSeenAt.AsTime(), now)
 	if err != nil {
 		return out, err
 	}
@@ -123,32 +124,71 @@ func (d Dispatcher) Run(ctx context.Context, in DispatchInput) (DispatchResult, 
 		return out, err
 	}
 	out.Decision = Evaluate(policy, snap, obs, receipts, planned, now)
+	var pending []reviewDispatch
+	if out.Decision.Eligible {
+		pending, err = d.prepareDispatches(key, plans, existing, obs.FirstSeenAt.AsTime(), in.Claims)
+		if err != nil {
+			return DispatchResult{}, err
+		}
+	}
 	dec := &pb.ReviewDecision{ResponsibilityId: r.Id, Owner: key.Owner, BotId: key.BotID, Repository: key.Repository, PrNumber: key.PRNumber, HeadSha: key.HeadSHA, BaseSha: key.BaseSHA, ProfileSkill: key.ProfileSkill, ProfileVersion: key.ProfileVersion, ResponsibilityRevision: r.Revision, Mode: r.Mode, Eligible: out.Decision.Eligible, Holds: out.Decision.HoldStrings(), Releases: out.Decision.ReleaseStrings(), Unknown: out.Decision.UnknownStrings(), EvaluatedAt: timestamppb.New(now)}
 	if err = d.State.AppendDecision(ctx, dec); err != nil {
 		return out, err
 	}
-	if !out.Decision.Eligible {
-		return out, nil
+	for _, work := range pending {
+		_, err := d.Inbox.PostOnce(ctx, work.item, work.id, obs.FirstSeenAt.AsTime())
+		if errors.Is(err, memory.ErrReviewInboxRetired) {
+			continue
+		}
+		if err != nil {
+			return out, err
+		}
+		out.Queued = append(out.Queued, work.id)
 	}
+	return out, nil
+}
+
+type reviewDispatch struct {
+	id   string
+	item *pb.BotInboxItem
+}
+
+func fitsReviewInbox(p Plan) bool {
+	encoded, err := p.Marshal()
+	return err == nil && len(dispatchPrompt(p, string(encoded))) <= memory.MaxInboxBody
+}
+
+func (d Dispatcher) prepareDispatches(key memory.ReviewKey, plans []Plan, existing map[string]*pb.BotInboxItem, firstSeen time.Time, claims *pb.Claims) ([]reviewDispatch, error) {
+	var pending []reviewDispatch
 	for _, p := range plans {
 		if existing[p.SliceID] != nil {
 			continue
 		}
-		encoded, e := p.Marshal()
-		if e != nil {
-			return out, e
+		id := dispatchInboxID(p, firstSeen)
+		admitted, err := d.Inbox.ReviewInboxAdmitted(key.BotID, id)
+		if err != nil {
+			return nil, err
 		}
-		item := &pb.BotInboxItem{Recipient: key.BotID, Sender: "operator", RequestedBy: key.Owner, Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: fmt.Sprintf("Shadow review %s#%d / %s", key.Repository, key.PRNumber, p.Perspective), Body: dispatchPrompt(p, string(encoded)), CorrelationId: string(encoded), TaskClaims: proto.Clone(in.Claims).(*pb.Claims), SharedConversation: new(false), UntrustedExposure: true, ExposureClassified: true, WorkRestrictions: shadowRestrictions()}
-		id := dispatchInboxID(p, obs.FirstSeenAt.AsTime())
-		if _, e = d.Inbox.PostOnce(ctx, item, id, obs.FirstSeenAt.AsTime()); e != nil {
-			return out, e
+		if admitted {
+			continue
 		}
-		out.Queued = append(out.Queued, id)
-		if len(out.Queued) >= MaxDispatchPerRun {
+		encoded, err := p.Marshal()
+		if err != nil {
+			return nil, err
+		}
+		item := &pb.BotInboxItem{Recipient: key.BotID, Sender: "operator", RequestedBy: key.Owner, Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: fmt.Sprintf("Shadow review %s#%d / %s", key.Repository, key.PRNumber, p.Perspective), Body: dispatchPrompt(p, string(encoded)), CorrelationId: memory.ReviewInboxPlanPrefix + string(encoded), TaskClaims: proto.Clone(claims).(*pb.Claims), SharedConversation: new(false), UntrustedExposure: true, ExposureClassified: true, WorkRestrictions: shadowRestrictions()}
+		if err := memory.ValidateInboxDraft(item); err != nil {
+			return nil, err
+		}
+		if _, err := proto.Marshal(item); err != nil {
+			return nil, fmt.Errorf("encode review inbox draft: %w", err)
+		}
+		pending = append(pending, reviewDispatch{id: id, item: item})
+		if len(pending) == MaxDispatchPerRun {
 			break
 		}
 	}
-	return out, nil
+	return pending, nil
 }
 
 func (d Dispatcher) validate(in DispatchInput) error {
@@ -175,7 +215,8 @@ func (d Dispatcher) validate(in DispatchInput) error {
 	return nil
 }
 
-func (d Dispatcher) harvest(ctx context.Context, key memory.ReviewKey, plans []Plan, planned []string, firstSeen, now time.Time) (map[string]*pb.BotInboxItem, error) {
+func (d Dispatcher) harvest(ctx context.Context, snap *Snapshot, plans []Plan, planned []string, firstSeen, now time.Time) (map[string]*pb.BotInboxItem, error) {
+	key := snap.Key
 	owner, repo, _ := strings.Cut(key.Repository, "/")
 	// Harvest existing work even while CI or readiness has changed. Completion still
 	// needs its own final pin recheck; a collector failure cannot prove completion.
@@ -189,8 +230,9 @@ func (d Dispatcher) harvest(ctx context.Context, key memory.ReviewKey, plans []P
 		if e != nil {
 			return nil, e
 		}
-		saved, e := ParsePlan([]byte(item.CorrelationId))
-		if e != nil || saved.SliceID != p.SliceID || saved.ReviewKey() != key || item.RequestedBy != key.Owner || item.Recipient != key.BotID || item.Sender != "operator" {
+		encoded, reserved := strings.CutPrefix(item.CorrelationId, memory.ReviewInboxPlanPrefix)
+		saved, e := ParsePlan([]byte(encoded))
+		if !reserved || e != nil || saved.SliceID != p.SliceID || saved.ReviewKey() != key || item.RequestedBy != key.Owner || item.Recipient != key.BotID || item.Sender != "operator" {
 			return nil, errors.New("review dispatcher: inbox plan binding mismatch")
 		}
 		existing[p.SliceID] = item
@@ -209,8 +251,16 @@ func (d Dispatcher) harvest(ctx context.Context, key memory.ReviewKey, plans []P
 		}
 		recheck := Recheck{}
 		current, e := d.Reader.PullRequest(ctx, owner, repo, int(key.PRNumber))
-		if e == nil {
-			recheck = Recheck{HeadSHA: current.Head.SHA, BaseSHA: current.Base.SHA}
+		if e != nil {
+			snap.Gaps = append(snap.Gaps, Gap{Source: SourceRecheck})
+		} else {
+			snap.Stale = snap.Stale || current.Head.SHA != key.HeadSHA || current.Base.SHA != key.BaseSHA
+			if state := openState(current.State); state != TriTrue {
+				snap.RecheckOpen = state
+			}
+			if openState(current.State) == TriTrue {
+				recheck = Recheck{HeadSHA: current.Head.SHA, BaseSHA: current.Base.SHA}
+			}
 		}
 		_, e = WriteSliceReceipt(ctx, d.State, saved, planned, task, recheck, dispatch, now)
 		if e != nil && !errors.Is(e, ErrTaskNotTerminal) {
