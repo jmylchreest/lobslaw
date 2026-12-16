@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jmylchreest/lobslaw/pkg/config"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -67,6 +69,7 @@ func TestRESTPlanHappyPath(t *testing.T) {
 			Commitments: []*lobslawv1.AgentCommitment{
 				{
 					Id:     "c1",
+					Owner:  "user:anon",
 					Reason: "oven check",
 					Status: "pending",
 					DueAt:  timestamppb.New(time.Now().Add(time.Hour)),
@@ -75,6 +78,7 @@ func TestRESTPlanHappyPath(t *testing.T) {
 			ScheduledTasks: []*lobslawv1.ScheduledTaskRecord{
 				{
 					Id:         "t1",
+					Owner:      "user:anon",
 					Name:       "nightly-sync",
 					Schedule:   "0 3 * * *",
 					HandlerRef: "sync",
@@ -176,5 +180,48 @@ func TestRESTPlanUnmountedWithoutService(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("unmounted /v1/plan should 404; got %d", resp.StatusCode)
+	}
+}
+
+func TestRESTPlanShowsEachMemberOnlyTheirOwnItems(t *testing.T) {
+	t.Parallel()
+	plan := &fakePlanService{response: &lobslawv1.GetPlanResponse{
+		Window: durationpb.New(12 * time.Hour),
+		Commitments: []*lobslawv1.AgentCommitment{
+			{Id: "alice-c", Owner: "user:alice", Status: "pending", DueAt: timestamppb.Now()},
+			{Id: "unowned-c", Status: "pending", DueAt: timestamppb.Now()},
+		},
+		ScheduledTasks: []*lobslawv1.ScheduledTaskRecord{
+			{Id: "alice-t", Owner: "user:alice", Schedule: "0 3 * * *"},
+			{Id: "unowned-t", Schedule: "0 4 * * *"},
+		},
+	}}
+	s := NewServer(RESTConfig{Plan: plan, Users: []config.UserConfig{{ID: "alice"}, {ID: "bob"}}}, nil)
+	for _, user := range []string{"alice", "bob"} {
+		if err := s.logins.put(&loginSession{ID: user, UserID: user, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(user string) planResponseJSON {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "http://console/v1/plan", nil)
+		r.AddCookie(&http.Cookie{Name: LoginCookieName, Value: user})
+		w := httptest.NewRecorder()
+		s.handlePlan(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s status: %d %s", user, w.Code, w.Body)
+		}
+		var body planResponseJSON
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	alice := get("alice")
+	if len(alice.Commitments) != 1 || alice.Commitments[0].ID != "alice-c" || len(alice.ScheduledTasks) != 1 || alice.ScheduledTasks[0].ID != "alice-t" {
+		t.Errorf("owner should see only their own items: %+v", alice)
+	}
+	if bob := get("bob"); len(bob.Commitments) != 0 || len(bob.ScheduledTasks) != 0 {
+		t.Errorf("other member saw items: %+v", bob)
 	}
 }

@@ -35,7 +35,8 @@ type ScheduledTaskView struct {
 }
 
 func (s *Service) Plan(ctx context.Context, claims *types.Claims, window string) (PlanView, error) {
-	if _, err := caller(ctx, claims); err != nil {
+	owner, err := caller(ctx, claims)
+	if err != nil {
 		return PlanView{}, err
 	}
 	if s.cfg.Plan == nil {
@@ -56,6 +57,9 @@ func (s *Service) Plan(ctx context.Context, claims *types.Claims, window string)
 		WindowSeconds: resp.Window.AsDuration().Seconds(),
 	}
 	for _, c := range resp.Commitments {
+		if c.Owner != owner {
+			continue
+		}
 		out.Commitments = append(out.Commitments, CommitmentView{
 			ID:     c.Id,
 			DueAt:  c.DueAt.AsTime(),
@@ -64,6 +68,9 @@ func (s *Service) Plan(ctx context.Context, claims *types.Claims, window string)
 		})
 	}
 	for _, t := range resp.ScheduledTasks {
+		if t.Owner != owner {
+			continue
+		}
 		entry := ScheduledTaskView{
 			ID:         t.Id,
 			Name:       t.Name,
