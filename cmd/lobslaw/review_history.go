@@ -37,7 +37,7 @@ type historyReply struct {
 
 func runReviewHistory(args []string, stdout, stderr io.Writer, client *http.Client) int {
 	var o reviewCompareOptions
-	fs := flag.NewFlagSet("review history", flag.ContinueOnError)
+	fs := flagSetWithHelpOutput("review history", flag.ContinueOnError, io.Discard)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&o.bot, "bot", "", "bot ID that owns the responsibility")
 	fs.StringVar(&o.responsibility, "responsibility", "", "responsibility ID")

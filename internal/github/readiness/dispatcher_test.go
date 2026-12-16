@@ -26,6 +26,13 @@ type dispatchState struct {
 	decisions []*pb.ReviewDecision
 	now       time.Time
 	fail      error
+	heads     []*pb.ReviewHeadEntry
+	// historyOff models a store below contract 14.
+	historyOff bool
+	headsErr   error
+	// keyed receipts answer a read for exactly that key; every other key sees receipts.
+	keyed       map[memory.ReviewKey][]*pb.ReviewReceipt
+	keyedErrors map[memory.ReviewKey]error
 }
 
 func (s *dispatchState) Observe(_ context.Context, o *pb.ReviewObservation) (*pb.ReviewObservation, error) {
@@ -47,9 +54,31 @@ func (s *dispatchState) PutReceipt(_ context.Context, r *pb.ReviewReceipt) (*pb.
 	s.receipts = append(s.receipts, r)
 	return r, nil
 }
-func (s *dispatchState) Receipts(context.Context, memory.ReviewKey) iter.Seq2[*pb.ReviewReceipt, error] {
+func (s *dispatchState) ReviewHistoryActive() bool { return !s.historyOff }
+func (s *dispatchState) PRHeads(context.Context, string, string, string, uint64) iter.Seq2[*pb.ReviewHeadEntry, error] {
+	return func(yield func(*pb.ReviewHeadEntry, error) bool) {
+		if s.headsErr != nil {
+			yield(nil, s.headsErr)
+			return
+		}
+		for _, h := range s.heads {
+			if !yield(h, nil) {
+				return
+			}
+		}
+	}
+}
+func (s *dispatchState) Receipts(_ context.Context, key memory.ReviewKey) iter.Seq2[*pb.ReviewReceipt, error] {
+	list := s.receipts
+	if v, ok := s.keyed[key]; ok {
+		list = v
+	}
 	return func(yield func(*pb.ReviewReceipt, error) bool) {
-		for _, r := range s.receipts {
+		if err := s.keyedErrors[key]; err != nil {
+			yield(nil, err)
+			return
+		}
+		for _, r := range list {
 			if !yield(r, nil) {
 				return
 			}

@@ -69,6 +69,11 @@ func samePullRequest(k, o memory.ReviewKey) bool {
 	return k == o
 }
 
+// usableEarlier is whether a completed head can serve as key's earlier-head baseline: same pull request and profile, another head, a real time.
+func usableEarlier(key, earlier memory.ReviewKey, completedAt time.Time) bool {
+	return samePullRequest(key, earlier) && earlier.HeadSHA != key.HeadSHA && !completedAt.IsZero()
+}
+
 // receipts sets the reviewed-head hold and the new-head and re-request releases, and returns whether a re-request cleared them.
 func (e *evaluation) receipts(receipts []*lobslawv1.ReviewReceipt, planned []string) (rerequested bool) {
 	key := e.snap.Key
@@ -85,6 +90,15 @@ func (e *evaluation) receipts(receipts []*lobslawv1.ReviewReceipt, planned []str
 		earlier = true
 		if at := r.GetCreatedAt().AsTime(); !e.hasBaseline || at.After(e.baseline) {
 			e.baseline, e.hasBaseline = at, true
+		}
+	}
+	for _, h := range e.snap.Earlier {
+		if !usableEarlier(key, h.Key, h.CompletedAt) {
+			continue
+		}
+		earlier = true
+		if !e.hasBaseline || h.CompletedAt.After(e.baseline) {
+			e.baseline, e.hasBaseline = h.CompletedAt, true
 		}
 	}
 	if !e.hasBaseline {

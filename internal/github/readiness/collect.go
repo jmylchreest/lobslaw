@@ -189,7 +189,8 @@ func (c *collector) stack() {
 	case 0:
 		c.snap.Base = BaseState{}
 	case 1:
-		c.snap.Base = BaseState{Found: true, Merged: matches[0].MergedAt != ""}
+		m := matches[0]
+		c.snap.Base = BaseState{Found: true, Merged: m.MergedAt != "", Number: uint64(max(m.Number, 0)), HeadSHA: m.Head.SHA, BaseSHA: m.Base.SHA}
 	default:
 		c.gap(SourceBase, false)
 	}

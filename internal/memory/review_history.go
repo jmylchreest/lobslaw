@@ -699,6 +699,15 @@ func (s *ReviewStateStore) newest[T any, PT interface {
 	return out, err
 }
 
+// ReviewHistoryActive reports whether the head index and history reads are live at contract 14.
+func (s *ReviewStateStore) ReviewHistoryActive() bool {
+	if s == nil || s.store == nil {
+		return false
+	}
+	state, err := s.store.ContractState()
+	return err == nil && state.Active >= contractReviewHistory
+}
+
 // PRHeads yields the completed heads recorded for one pull request, newest first and bounded; below contract 14 it yields none.
 func (s *ReviewStateStore) PRHeads(ctx context.Context, owner, botID, repository string, pr uint64) iter.Seq2[*lobslawv1.ReviewHeadEntry, error] {
 	switch {

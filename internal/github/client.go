@@ -245,6 +245,7 @@ type PullRequestSummary struct {
 	} `json:"head"`
 	Base struct {
 		Ref string `json:"ref"`
+		SHA string `json:"sha,omitempty"`
 	} `json:"base"`
 	State     string `json:"state,omitempty"`
 	MergedAt  string `json:"merged_at,omitempty"`

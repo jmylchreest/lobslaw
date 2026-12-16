@@ -70,6 +70,16 @@ func (s *scenario) marker(head string, ago time.Duration, edit ...func(*lobslawv
 	}}, edit...)...)
 }
 
+// earlier adds an index entry for an earlier head, completed ago before now.
+func (s *scenario) earlier(head string, ago time.Duration, edit ...func(*EarlierHead)) {
+	h := EarlierHead{Key: s.snap.Key, CompletedAt: t0.Add(ago)}
+	h.Key.HeadSHA = head
+	for _, f := range edit {
+		f(&h)
+	}
+	s.snap.Earlier = append(s.snap.Earlier, h)
+}
+
 func (s *scenario) review(state string, ago time.Duration) {
 	s.snap.Reviews = append(s.snap.Reviews, github.Review{User: github.Actor{Login: "hob-bot"}, State: state, SubmittedAt: at(ago)})
 }
@@ -177,6 +187,32 @@ func TestEvaluate(t *testing.T) {
 			s.receipt(headB, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) { r.ProfileVersion = "2" })
 		}},
 		{name: "new head after a review", setup: func(s *scenario) { s.marker(headA, -3*time.Hour) }, releases: []ReleaseReason{ReleaseNewHead}},
+		{name: "an indexed earlier head releases new head", setup: func(s *scenario) { s.earlier(headA, -3*time.Hour) }, releases: []ReleaseReason{ReleaseNewHead}},
+		{name: "an indexed earlier head dates the follow-up baseline", setup: func(s *scenario) {
+			s.earlier(headA, -time.Hour)
+			s.review("CHANGES_REQUESTED", -time.Hour)
+		}, holds: []HoldReason{HoldAwaitingAuthor}, releases: []ReleaseReason{ReleaseNewHead}},
+		{name: "an indexed earlier head past the follow-up timeout releases the follow-up", setup: func(s *scenario) {
+			s.earlier(headA, -48*time.Hour)
+			s.review("CHANGES_REQUESTED", -48*time.Hour)
+		}, releases: []ReleaseReason{ReleaseFollowUpTimeout, ReleaseNewHead}},
+		{name: "an indexed earlier head dates the baseline for a re-request", setup: func(s *scenario) {
+			s.earlier(headA, -3*time.Hour)
+			s.event("review_requested", author, -time.Hour)
+		}, releases: []ReleaseReason{ReleaseReRequested, ReleaseNewHead}},
+		{name: "an indexed entry for the current head is not earlier", setup: func(s *scenario) { s.earlier(headB, -3*time.Hour) }},
+		{name: "an indexed entry for another profile version is ignored", setup: func(s *scenario) {
+			s.earlier(headA, -3*time.Hour, func(h *EarlierHead) { h.Key.ProfileVersion = "2" })
+		}},
+		{name: "an indexed entry for another owner, bot or repository is ignored", setup: func(s *scenario) {
+			s.earlier(headA, -3*time.Hour, func(h *EarlierHead) { h.Key.Owner = "mallory" })
+			s.earlier(headA, -3*time.Hour, func(h *EarlierHead) { h.Key.BotID = "other" })
+			s.earlier(headA, -3*time.Hour, func(h *EarlierHead) { h.Key.Repository = "acme/other" })
+			s.earlier(headA, -3*time.Hour, func(h *EarlierHead) { h.Key.PRNumber = 8 })
+		}},
+		{name: "an indexed entry with no completion time is ignored", setup: func(s *scenario) {
+			s.earlier(headA, 0, func(h *EarlierHead) { h.CompletedAt = time.Time{} })
+		}},
 		{name: "an earlier head with a partial receipt is no review", setup: func(s *scenario) {
 			s.marker(headA, -3*time.Hour, func(r *lobslawv1.ReviewReceipt) {
 				r.Status = lobslawv1.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_PARTIAL
