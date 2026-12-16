@@ -28,3 +28,39 @@ func TestOnlyOneSignalChannelIsAccepted(t *testing.T) {
 		t.Fatal("two signal channels accepted")
 	}
 }
+
+func validEmailChannel() GatewayChannelConfig {
+	return GatewayChannelConfig{
+		Type: "email", Address: "bot@example.net", IMAPAddr: "imap.example.net:993", SMTPAddr: "smtp.example.net:465",
+		PasswordRef: "env:MAIL_PASSWORD", TrustedAuthservIDs: []string{"mx.example.net"},
+		UserScopes: map[string]string{"alice@example.com": "owner"},
+	}
+}
+
+func TestEmailChannelValidation(t *testing.T) {
+	cases := map[string]struct {
+		edit func(*GatewayChannelConfig)
+		ok   bool
+	}{
+		"valid":              {func(*GatewayChannelConfig) {}, true},
+		"bad address":        {func(c *GatewayChannelConfig) { c.Address = "bot" }, false},
+		"imap without port":  {func(c *GatewayChannelConfig) { c.IMAPAddr = "imap.example.net" }, false},
+		"smtp missing":       {func(c *GatewayChannelConfig) { c.SMTPAddr = "" }, false},
+		"no password ref":    {func(c *GatewayChannelConfig) { c.PasswordRef = "" }, false},
+		"no trusted servers": {func(c *GatewayChannelConfig) { c.TrustedAuthservIDs = nil }, false},
+		"negative interval":  {func(c *GatewayChannelConfig) { c.PollInterval = -1 }, false},
+		"scope key not mail": {func(c *GatewayChannelConfig) { c.UserScopes = map[string]string{"alice": "owner"} }, false},
+	}
+	for name, tc := range cases {
+		ch := validEmailChannel()
+		tc.edit(&ch)
+		cfg := Config{Gateway: GatewayConfig{Channels: []GatewayChannelConfig{ch}}}
+		if err := cfg.Validate(); (err == nil) != tc.ok {
+			t.Errorf("%s: err = %v, want ok=%v", name, err, tc.ok)
+		}
+	}
+	two := Config{Gateway: GatewayConfig{Channels: []GatewayChannelConfig{validEmailChannel(), validEmailChannel()}}}
+	if err := two.Validate(); err == nil {
+		t.Error("two email channels accepted")
+	}
+}

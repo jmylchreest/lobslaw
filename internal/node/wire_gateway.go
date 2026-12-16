@@ -80,13 +80,13 @@ func (n *Node) wireGateway() error {
 				return fmt.Errorf("gateway.channels[%d] (webhook): %w", i, err)
 			}
 			webhooks = append(webhooks, h)
-		case "signal":
+		case "signal", "email":
 			if runner == nil {
-				n.log.Warn("gateway: skipping signal; no turn runner", "index", i)
+				n.log.Warn("gateway: skipping "+ch.Type+"; no turn runner", "index", i)
 				continue
 			}
-			if err := n.wireSignal(ch, runner); err != nil {
-				return fmt.Errorf("gateway.channels[%d] (signal): %w", i, err)
+			if err := n.wireLeasedChannel(ch, runner); err != nil {
+				return fmt.Errorf("gateway.channels[%d] (%s): %w", i, ch.Type, err)
 			}
 		case "rest":
 			// REST is the base HTTP surface — no separate handler
@@ -461,6 +461,14 @@ func (n *Node) buildTelegramHandler(ch config.GatewayChannelConfig, runner turn.
 		Conversation:      n.conversationConfig(),
 		TeamRouter:        n.teamRouterOrNil(),
 	}, runner)
+}
+
+// wireLeasedChannel wires a channel that runs on one node of a cluster at a time.
+func (n *Node) wireLeasedChannel(ch config.GatewayChannelConfig, runner turn.Runner) error {
+	if ch.Type == "email" {
+		return n.wireEmail(ch, runner)
+	}
+	return n.wireSignal(ch, runner)
 }
 
 // wireSignal builds the Signal handler and the supervised signal-cli it

@@ -78,6 +78,18 @@ func TestBuildSignalAddsOnlySignalServiceHosts(t *testing.T) {
 	}
 }
 
+func TestBuildEmailAddsOnlyItsMailServers(t *testing.T) {
+	t.Parallel()
+	got := Build(ACLInputs{Channels: []config.GatewayChannelConfig{{Type: "email", IMAPAddr: "imap.example.net:993", SMTPAddr: "smtp.example.net:465"}}})
+	if hosts := got.Roles[EmailRole]; !equalSet(hosts, []string{"imap.example.net", "smtp.example.net"}) {
+		t.Errorf("%s = %v", EmailRole, hosts)
+	}
+	shared := Build(ACLInputs{Channels: []config.GatewayChannelConfig{{Type: "email", IMAPAddr: "mail.example.net:993", SMTPAddr: "mail.example.net:587"}}})
+	if hosts := shared.Roles[EmailRole]; !equalSet(hosts, []string{"mail.example.net"}) {
+		t.Errorf("one server for both: %s = %v", EmailRole, hosts)
+	}
+}
+
 func TestBuildSkillsPerManifest(t *testing.T) {
 	t.Parallel()
 	in := ACLInputs{

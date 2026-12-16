@@ -1,6 +1,7 @@
 package egress
 
 import (
+	"net"
 	"net/url"
 	"slices"
 	"strings"
@@ -322,8 +323,24 @@ func addGatewayRoles(roles map[string][]string, in ACLInputs) {
 			roles["gateway/slack"] = []string{"slack.com", "*.slack.com"}
 		case "signal":
 			roles[SignalRole] = slices.Clone(SignalServiceHosts)
+		case "email":
+			roles[EmailRole] = emailHosts(ch)
 		}
 	}
+}
+
+// EmailRole is the email channel's egress role, for its IMAP and SMTP connections.
+const EmailRole = "gateway/email"
+
+// emailHosts are the hosts of an email channel's IMAP and SMTP servers, and nothing else.
+func emailHosts(ch config.GatewayChannelConfig) []string {
+	var hosts []string
+	for _, addr := range []string{ch.IMAPAddr, ch.SMTPAddr} {
+		if host, _, err := net.SplitHostPort(addr); err == nil && host != "" && !slices.Contains(hosts, host) {
+			hosts = append(hosts, host)
+		}
+	}
+	return hosts
 }
 
 // SignalRole is signal-cli's egress role.

@@ -203,7 +203,7 @@ func NewSignalHandler(cfg SignalConfig, runner turn.Runner) (*SignalHandler, err
 	}
 	var leaser SessionLeaser
 	if cfg.Leaser != nil {
-		h.leases = &retryLeaser{inner: cfg.Leaser, h: h, deadlines: make(map[string]time.Time), refused: make(map[string]bool)}
+		h.leases = &retryLeaser{inner: cfg.Leaser, pace: h, deadlines: make(map[string]time.Time), refused: make(map[string]bool)}
 		leaser = h.leases
 	}
 	h.gate = NewTurnGate(cfg.QueueMode, cfg.QueueDebounce, logger).
@@ -572,8 +572,8 @@ func (h *SignalHandler) admit(ctx context.Context, key, turnID, text string, arr
 // at least once. It records the turns it gave up on, for admit.
 type retryLeaser struct {
 	inner SessionLeaser
-	// h paces the wait, with leaseRetry.
-	h *SignalHandler
+	// pace gives the retry interval and the wait for a message with no deadline.
+	pace leasePacer
 
 	mu        sync.Mutex
 	deadlines map[string]time.Time
@@ -603,14 +603,23 @@ func (l *retryLeaser) deadline(turnID string) time.Time {
 	if d, ok := l.deadlines[turnID]; ok {
 		return d
 	}
-	return time.Now().Add(l.h.leaseWait)
+	_, wait := l.pace.leasePace()
+	return time.Now().Add(wait)
 }
+
+// leasePacer is the channel a retryLeaser waits for.
+type leasePacer interface {
+	leasePace() (retry, wait time.Duration)
+}
+
+func (h *SignalHandler) leasePace() (time.Duration, time.Duration) { return h.leaseRetry, h.leaseWait }
 
 func (l *retryLeaser) AcquireLease(ctx context.Context, key, turnID string) (LeaseHandle, error) {
 	deadline := l.deadline(turnID)
+	retry, _ := l.pace.leasePace()
 	handle, err := l.inner.AcquireLease(ctx, key, turnID)
 	for errors.Is(err, ErrLeaseUnavailable) && time.Now().Before(deadline) && ctx.Err() == nil {
-		timer := time.NewTimer(min(l.h.leaseRetry, time.Until(deadline)))
+		timer := time.NewTimer(min(retry, time.Until(deadline)))
 		select {
 		case <-timer.C:
 		case <-ctx.Done():

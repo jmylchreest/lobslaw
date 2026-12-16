@@ -162,6 +162,14 @@ Only the latest confirmation can be answered. It is cancelled, approving nothing
 
 After a restart, or once the channel has moved to another node, the answer has to quote the confirmation: reply to it, or to the message asking again, with Signal's reply (swipe the message). An answer that quotes nothing is asked again, and one that quotes a different message answers nothing.
 
+## Email
+
+Email is a `type = "email"` entry in `[[gateway.channels]]`; the [reference](./reference.md) lists its keys. It polls a mailbox you provide over IMAP and replies over SMTP, in the same thread, from `address`. Use an app password for `password_ref`: Gmail and Microsoft 365, which need OAuth, are not supported yet.
+
+Only the addresses in `user_scopes` are answered, and only when the receiving server named in `trusted_authserv_ids` vouched for the sender with DMARC, or with SPF or DKIM aligned to the sender's domain. Everything else stays unread with a line in the log. A reply to the bot's answer continues the same conversation; a new email starts a new one. Quoted earlier messages are dropped, and the rest of the email, forwarded text included, counts as untrusted content, so a turn it starts cannot act outside what untrusted content allows without asking.
+
+Not yet: attachments are noted but not read, a turn that needs confirmation stops and says so, and the channel sends no notifications.
+
 ## Commands
 
 Slash commands share one dispatcher across channels, so `/new` means the same thing everywhere. Built in: `help`, `whoami`, `status`, `new`.
