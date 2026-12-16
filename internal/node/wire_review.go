@@ -13,15 +13,18 @@ import (
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
-// reviewResponsibilities gives the console the review state store with its errors in the console's vocabulary.
-type reviewResponsibilities struct{ store *memory.ReviewStateStore }
+// reviewResponsibilities gives the console the review state store, and each responsibility's schedule, with errors in the console's vocabulary.
+type reviewResponsibilities struct {
+	store *memory.ReviewStateStore
+	reviewScheduleStore
+}
 
 // reviewStoreOrNil is nil on a node that hosts no Raft state, so the routes answer unavailable.
 func (n *Node) reviewStoreOrNil() gateway.ReviewStore {
 	if n.raft == nil || n.store == nil {
 		return nil
 	}
-	return reviewResponsibilities{store: memory.NewReviewStateStore(n.raft, n.store)}
+	return reviewResponsibilities{store: memory.NewReviewStateStore(n.raft, n.store), reviewScheduleStore: n.reviewSchedules()}
 }
 
 // reviewSkillsOrNil resolves profile skills lazily, since the registry can be populated after the gateway is wired.

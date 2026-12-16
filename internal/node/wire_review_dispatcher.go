@@ -15,10 +15,10 @@ import (
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
-// registerReviewHandler is dormant until an operator configures an explicit PR
-// schedule and shadow responsibility. It neither seeds schedules nor activates state.
+// registerReviewHandler is dormant until contract 13 is active, and the discovery schedule is only ever written by the console.
 func (n *Node) registerReviewHandler() {
 	_ = n.scheduler.Handlers().RegisterTask(readiness.HandlerRef, n.runReviewTask)
+	_ = n.scheduler.Handlers().RegisterTask(readiness.DiscoveryHandlerRef, n.runReviewDiscoveryTask)
 }
 
 func reviewScheduleInput(t *pb.ScheduledTaskRecord) (readiness.DispatchInput, error) {
@@ -41,6 +41,60 @@ func reviewScheduleInput(t *pb.ScheduledTaskRecord) (readiness.DispatchInput, er
 	return in, nil
 }
 
+// reviewRun is what both review handlers need once the schedule's responsibility and owner are verified.
+type reviewRun struct {
+	ctx    context.Context
+	state  *memory.ReviewStateStore
+	r      *pb.ReviewResponsibility
+	login  string
+	claims *pb.Claims
+}
+
+// openReviewRun resolves the live responsibility and runs as its owner's bot; a missing responsibility is memory.ErrReviewNotFound.
+func (n *Node) openReviewRun(ctx context.Context, t *pb.ScheduledTaskRecord) (reviewRun, error) {
+	var run reviewRun
+	if n.store == nil || n.raft == nil || n.githubSvc == nil || n.inboxSvc == nil {
+		return run, errors.New("review schedule: native services unavailable")
+	}
+	state := memory.NewReviewStateStore(n.raft, n.store)
+	if !state.ReviewAdmissionsActive() {
+		return run, errors.New("review schedule: data contract 13 is not active")
+	}
+	owner, bot := t.Params[readiness.ParamRequestedBy], strings.TrimPrefix(t.Owner, "bot:")
+	r, err := state.GetResponsibility(ctx, owner, bot, t.Params[readiness.ParamResponsibility])
+	if err != nil {
+		return run, err
+	}
+	if r.GetOwner() != owner || r.GetBotId() != bot {
+		return run, errors.New("review schedule: responsibility ownership changed")
+	}
+	a, err := n.resolveTeamAuthority(ctx, owner, t.Owner)
+	if err != nil {
+		return run, err
+	}
+	// Connection management runs as the human; repository reads run as the bot under the owner's App credential and the per-bot repository gate.
+	userCtx := turn.WithIdentity(ctx, turn.Identity{UserID: a.Claims.UserID, Principal: identity.Principal(owner), Roles: a.Claims.Roles, Scope: a.Claims.Scope})
+	account, err := n.githubSvc.Status(userCtx)
+	if err != nil {
+		return run, err
+	}
+	if account.Login == "" {
+		return run, errors.New("review schedule: GitHub App connection login unavailable")
+	}
+	ctx = turn.WithIdentity(ctx, turn.Identity{UserID: a.Claims.UserID, Principal: identity.Bot(bot), BotID: bot, BotOwner: identity.Principal(owner), Specialist: !a.Bot.IsCoordinator, Roles: a.Claims.Roles, Scope: a.Claims.Scope})
+	return reviewRun{ctx: ctx, state: state, r: r, login: account.Login, claims: turn.ClaimsToProto(a.Claims)}, nil
+}
+
+func (n *Node) reviewDispatcher(state *memory.ReviewStateStore) readiness.Dispatcher {
+	return readiness.Dispatcher{Reader: n.githubSvc, State: state, Inbox: n.inboxSvc, Active: state.ReviewAdmissionsActive, Task: func(ctx context.Context, owner, id string) (*pb.TaskApprovalRecord, error) {
+		got, err := n.taskApprovalAPI().GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: id, Owner: owner})
+		if err != nil {
+			return nil, err
+		}
+		return got.Record, nil
+	}}
+}
+
 func (n *Node) runReviewTask(ctx context.Context, t *pb.ScheduledTaskRecord) error {
 	if n.store == nil || n.raft == nil || n.githubSvc == nil || n.inboxSvc == nil {
 		return errors.New("review schedule: native services unavailable")
@@ -49,42 +103,12 @@ func (n *Node) runReviewTask(ctx context.Context, t *pb.ScheduledTaskRecord) err
 	if err != nil {
 		return err
 	}
-	state := memory.NewReviewStateStore(n.raft, n.store)
-	if !state.ReviewAdmissionsActive() {
-		return errors.New("review schedule: data contract 13 is not active")
-	}
-	owner, bot := t.Params["requested_by"], strings.TrimPrefix(t.Owner, "bot:")
-	r, err := state.GetResponsibility(ctx, owner, bot, t.Params["responsibility"])
+	run, err := n.openReviewRun(ctx, t)
 	if err != nil {
 		return err
 	}
-	if r.GetOwner() != owner || r.GetBotId() != bot {
-		return errors.New("review schedule: responsibility ownership changed")
-	}
-	a, err := n.resolveTeamAuthority(ctx, owner, t.Owner)
-	if err != nil {
-		return err
-	}
-	// Connection management runs as the human. Repository reads run as the bot,
-	// using that owner's App credential and the existing per-bot repository gate.
-	userCtx := turn.WithIdentity(ctx, turn.Identity{UserID: a.Claims.UserID, Principal: identity.Principal(owner), Roles: a.Claims.Roles, Scope: a.Claims.Scope})
-	account, err := n.githubSvc.Status(userCtx)
-	if err != nil {
-		return err
-	}
-	if account.Login == "" {
-		return errors.New("review schedule: GitHub App connection login unavailable")
-	}
-	ctx = turn.WithIdentity(ctx, turn.Identity{UserID: a.Claims.UserID, Principal: identity.Bot(bot), BotID: bot, BotOwner: identity.Principal(owner), Specialist: !a.Bot.IsCoordinator, Roles: a.Claims.Roles, Scope: a.Claims.Scope})
-	in.Responsibility, in.ReviewerLogin, in.Claims = r, account.Login, turn.ClaimsToProto(a.Claims)
-	d := readiness.Dispatcher{Reader: n.githubSvc, State: state, Inbox: n.inboxSvc, Active: state.ReviewAdmissionsActive, Task: func(ctx context.Context, owner, id string) (*pb.TaskApprovalRecord, error) {
-		got, err := n.taskApprovalAPI().GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: id, Owner: owner})
-		if err != nil {
-			return nil, err
-		}
-		return got.Record, nil
-	}}
-	out, err := d.Run(ctx, in)
+	in.Responsibility, in.ReviewerLogin, in.Claims = run.r, run.login, run.claims
+	out, err := n.reviewDispatcher(run.state).Run(run.ctx, in)
 	if err != nil {
 		return fmt.Errorf("native shadow review: %w", err)
 	}
