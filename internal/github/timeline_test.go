@@ -52,7 +52,7 @@ func TestPullRequestTimeline(t *testing.T) {
 		{Event: "ready_for_review", Actor: "author"},
 		{Event: "convert_to_draft", Actor: "author"},
 		{Event: "head_ref_force_pushed", Actor: "author", SHA: sha40a},
-		{Event: "committed", SHA: sha40b, CreatedAt: "2026-12-15T13:00:00Z"},
+		{Event: "committed", SHA: sha40b, CommitDate: "2026-12-15T13:00:00Z"},
 		{Event: "committed"},
 	}
 	if len(got.Events) != len(want) {
@@ -89,6 +89,9 @@ func TestPullRequestTimelineBounds(t *testing.T) {
 		"over page":     {"[" + items + "]", "exceeded limit"},
 		"invalid json":  {`{"event":`, "invalid provider response"},
 		"object":        {`{"event":"committed"}`, "invalid provider response"},
+		"null":          {`null`, "invalid provider response"},
+		"scalar":        {`7`, "invalid provider response"},
+		"string":        {`"[]"`, "invalid provider response"},
 		"oversize body": {"[" + strings.Repeat(" ", responseLimit+1) + "]", "exceeded limit"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -352,5 +355,132 @@ func TestPullRequestTimelineReviewRequester(t *testing.T) {
 	}
 	if got.Events[0].Actor != "actor" || len(got.Events) != 4 {
 		t.Fatalf("%+v", got.Events)
+	}
+}
+
+const (
+	nodeIDA = "RRE_lADOAbcdefg"
+	nodeIDB = "RRE_lADOHijklmn"
+	nodeIDC = "C_kwDOAbcdefgaNzhjYjEy"
+)
+
+// providerTimeline carries the live key sets of review_requested and committed entries.
+const providerTimeline = `[
+ {"id":9007199254740993,"node_id":"` + nodeIDA + `","url":"https://api.github.com/repos/o/r/issues/events/9007199254740993","actor":{"login":"author","id":1},"event":"review_requested","commit_id":"` + sha40a + `","commit_url":"https://api.github.com/repos/o/r/commits/` + sha40a + `","created_at":"2026-12-15T10:00:00Z","performed_via_github_app":null,"requested_reviewer":{"login":"Reviewer","id":2},"review_requester":{"login":"author","id":1}},
+ {"id":9007199254740994,"node_id":"` + nodeIDB + `","url":"https://api.github.com/repos/o/r/issues/events/9007199254740994","actor":{"login":"author","id":1},"event":"review_requested","commit_id":"` + sha40a + `","commit_url":"https://api.github.com/repos/o/r/commits/` + sha40a + `","created_at":"2026-12-15T10:00:00Z","performed_via_github_app":null,"requested_reviewer":{"login":"Reviewer","id":2},"review_requester":{"login":"author","id":1}},
+ {"sha":"` + sha40b + `","node_id":"` + nodeIDC + `","url":"https://api.github.com/repos/o/r/git/commits/` + sha40b + `","html_url":"https://github.com/o/r/commit/` + sha40b + `","author":{"name":"a","email":"a@example.com","date":"2026-12-15T09:00:00Z"},"committer":{"name":"a","email":"a@example.com","date":"2026-12-15T09:52:51Z"},"tree":{"sha":"` + sha40a + `","url":"u"},"message":"m","parents":[],"verification":{"verified":false},"event":"committed"}
+]`
+
+func TestPullRequestTimelineKeepsProviderIdentity(t *testing.T) {
+	s, _ := readFixture(t, func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, providerTimeline) })
+	got, err := s.PullRequestTimeline(aliceContext(t), "alice", "repo", 7)
+	if err != nil || len(got.Events) != 3 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Events []map[string]any `json:"events"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []struct{ id, node string }{{"9007199254740993", nodeIDA}, {"9007199254740994", nodeIDB}, {"", nodeIDC}} {
+		e := out.Events[i]
+		id, _ := e["id"].(string)
+		if id != want.id || e["node_id"] != want.node {
+			t.Errorf("event %d serialised id=%v node_id=%v, want %q %q: %s", i, e["id"], e["node_id"], want.id, want.node, raw)
+		}
+	}
+	if got.Events[0].CreatedAt != got.Events[1].CreatedAt || got.Events[0].ID == got.Events[1].ID {
+		t.Fatalf("same-second requests are not distinguishable: %+v %+v", got.Events[0], got.Events[1])
+	}
+	commit := out.Events[2]
+	if _, has := commit["created_at"]; has || commit["commit_date"] != "2026-12-15T09:52:51Z" || commit["sha"] != sha40b {
+		t.Fatalf("committed entry: %v", commit)
+	}
+}
+
+func TestPullRequestTimelineDropsInvalidIdentity(t *testing.T) {
+	long := strings.Repeat("A", maxNodeIDBytes+1)
+	for name, tc := range map[string]struct{ id, node string }{
+		"float id":       {`1.5`, `"x"`},
+		"exponent id":    {`1e3`, `"x"`},
+		"string id":      {`"12"`, `"x"`},
+		"zero id":        {`0`, `"x"`},
+		"negative id":    {`-4`, `"x"`},
+		"overflow id":    {`9223372036854775808`, `"x"`},
+		"null id":        {`null`, `null`},
+		"control node":   {`1`, `"a\nb"`},
+		"space node":     {`1`, `"a b"`},
+		"non-ascii node": {`1`, `"caf\u00e9"`},
+		"long node":      {`1`, `"` + long + `"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := readFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+				writeJSON(w, `[{"event":"review_requested","id":`+tc.id+`,"node_id":`+tc.node+`}]`)
+			})
+			got, err := s.PullRequestTimeline(aliceContext(t), "alice", "repo", 7)
+			if err != nil || len(got.Events) != 1 {
+				t.Fatalf("%+v %v", got, err)
+			}
+			e := got.Events[0]
+			wantID := ""
+			if tc.id == "1" {
+				wantID = "1"
+			}
+			wantNode := ""
+			if tc.node == `"x"` {
+				wantNode = "x"
+			}
+			if e.ID != wantID || e.NodeID != wantNode {
+				t.Fatalf("kept %+v", e)
+			}
+		})
+	}
+}
+
+func TestPullRequestTimelineRefusesNonArrayOnEveryPage(t *testing.T) {
+	for name, tc := range map[string]struct {
+		badPage int
+		link    string
+	}{
+		"first, no link": {1, ""},
+		"first, linked":  {1, `<x?page=3>; rel="last"`},
+		"last":           {3, `<x?page=3>; rel="last"`},
+		"previous":       {2, `<x?page=3>; rel="last"`},
+	} {
+		for _, body := range []string{"null", " null ", `{"event":"committed"}`, "7", `"x"`} {
+			t.Run(name+" "+body, func(t *testing.T) {
+				s, _ := readFixture(t, func(w http.ResponseWriter, r *http.Request) {
+					n := 1
+					if raw := r.URL.Query().Get("page"); raw != "" {
+						n, _ = strconv.Atoi(raw)
+					}
+					if tc.link != "" {
+						w.Header().Set("Link", tc.link)
+					}
+					if n == tc.badPage {
+						writeJSON(w, body)
+						return
+					}
+					writeJSON(w, `[{"event":"labeled"}]`)
+				})
+				got, err := s.PullRequestTimeline(aliceContext(t), "alice", "repo", 7)
+				if err == nil || !strings.Contains(err.Error(), "invalid provider response") || len(got.Events) != 0 || got.Truncated {
+					t.Fatalf("%+v %v", got, err)
+				}
+			})
+		}
+	}
+}
+
+func TestPullRequestTimelineEmptyArrayIsComplete(t *testing.T) {
+	s, _ := readFixture(t, func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, ` [ ] `) })
+	got, err := s.PullRequestTimeline(aliceContext(t), "alice", "repo", 7)
+	if err != nil || got.Truncated || got.OldestOmitted || got.Omitted != 0 || got.Events == nil || len(got.Events) != 0 {
+		t.Fatalf("%+v %v", got, err)
 	}
 }

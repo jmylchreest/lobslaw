@@ -2,6 +2,8 @@ package github
 
 import (
 	"context"
+	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"net/url"
@@ -28,14 +30,18 @@ var timelineKinds = map[string]bool{
 }
 
 // TimelineEvent is one kept event; an empty CreatedAt means GitHub gave no usable time, so it is unknown.
+// ID and NodeID are GitHub's stable event identity when present. CommitDate is commit metadata, never an event or push time.
 type TimelineEvent struct {
 	Event             string `json:"event"`
+	ID                string `json:"id,omitempty"`
+	NodeID            string `json:"node_id,omitempty"`
 	Actor             string `json:"actor,omitempty"`
 	ReviewRequester   string `json:"review_requester,omitempty"`
 	RequestedReviewer string `json:"requested_reviewer,omitempty"`
 	RequestedTeam     string `json:"requested_team,omitempty"`
 	SHA               string `json:"sha,omitempty"`
 	CreatedAt         string `json:"created_at,omitempty"`
+	CommitDate        string `json:"commit_date,omitempty"`
 }
 
 // Timeline is the newest bounded window, oldest first; Truncated alone means newer events are missing, with OldestOmitted older ones.
@@ -47,11 +53,13 @@ type Timeline struct {
 }
 
 type timelineRaw struct {
-	Event             string  `json:"event"`
-	CreatedAt         *string `json:"created_at"`
-	Actor             *Actor  `json:"actor"`
-	ReviewRequester   *Actor  `json:"review_requester"`
-	RequestedReviewer *Actor  `json:"requested_reviewer"`
+	Event             string          `json:"event"`
+	ID                json.RawMessage `json:"id"`
+	NodeID            string          `json:"node_id"`
+	CreatedAt         *string         `json:"created_at"`
+	Actor             *Actor          `json:"actor"`
+	ReviewRequester   *Actor          `json:"review_requester"`
+	RequestedReviewer *Actor          `json:"requested_reviewer"`
 	RequestedTeam     *struct {
 		Slug string `json:"slug"`
 	} `json:"requested_team"`
@@ -60,6 +68,17 @@ type timelineRaw struct {
 	Committer *struct {
 		Date *string `json:"date"`
 	} `json:"committer"`
+}
+
+// timelinePage decodes only a JSON array, so null, an object or a scalar is refused rather than read as an empty page.
+type timelinePage []timelineRaw
+
+// UnmarshalJSON rejects any top-level value that is not an array.
+func (p *timelinePage) UnmarshalJSON(data []byte) error {
+	if jsontext.Value(data).Kind() != '[' {
+		return errors.New("github: timeline page is not an array")
+	}
+	return json.Unmarshal(data, (*[]timelineRaw)(p))
 }
 
 // PullRequestTimeline reads the newest bounded window of timeline events in at most maxTimelineRequests requests.
@@ -79,7 +98,7 @@ func (s *Service) PullRequestTimeline(ctx context.Context, owner, repo string, n
 		if page > 1 {
 			path += "&page=" + strconv.Itoa(page)
 		}
-		items := []timelineRaw{}
+		items := timelinePage{}
 		link, err := s.readJSONLink(ctx, path, token, &items)
 		if err == nil && len(items) > MaxReviewItems {
 			err = errors.New("github: review response exceeded limit")
@@ -156,11 +175,15 @@ func (r timelineRaw) keep() TimelineEvent {
 	if r.RequestedTeam != nil {
 		event.RequestedTeam = boundedText(r.RequestedTeam.Slug, maxLoginBytes)
 	}
-	when := r.CreatedAt
-	if r.Event == TimelineCommitted && r.Committer != nil {
-		when = r.Committer.Date
+	event.ID = r.eventID()
+	event.NodeID = boundedOpaque(r.NodeID, maxNodeIDBytes)
+	if r.Event == TimelineCommitted {
+		if r.Committer != nil {
+			event.CommitDate = knownTime(r.Committer.Date)
+		}
+		return event
 	}
-	event.CreatedAt = knownTime(when)
+	event.CreatedAt = knownTime(r.CreatedAt)
 	return event
 }
 
@@ -180,6 +203,25 @@ func (r timelineRaw) commitSHA() string {
 		return ""
 	}
 	return sha
+}
+
+// eventID returns GitHub's numeric event id exactly as sent, or empty unless it is a positive integer within int64.
+func (r timelineRaw) eventID() string {
+	if len(r.ID) == 0 || len(r.ID) > maxEventIDBytes {
+		return ""
+	}
+	if n, err := strconv.ParseInt(string(r.ID), 10, 64); err != nil || n < 1 || strconv.FormatInt(n, 10) != string(r.ID) {
+		return ""
+	}
+	return string(r.ID)
+}
+
+// boundedOpaque keeps a short printable-ASCII identifier, or empty when it is over the limit or holds anything else.
+func boundedOpaque(s string, limit int) string {
+	if len(s) > limit || strings.ContainsFunc(s, func(r rune) bool { return r < '!' || r > '~' }) {
+		return ""
+	}
+	return s
 }
 
 func boundedText(s string, limit int) string {
