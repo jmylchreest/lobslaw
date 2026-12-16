@@ -3,8 +3,10 @@ package gateway
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -397,13 +399,13 @@ func TestEmailRetriesAReplyTheServerNeverTook(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			state := &memChannelState{}
+			cfg := EmailConfig{ChannelState: &memChannelState{}, Outbox: newMemEmailOutbox()}
 			sent := &sentMail{errs: tc.errs}
-			h := newTestEmailHandler(t, EmailConfig{ChannelState: state}, &scriptedRunner{replies: []string{"done"}}, sent)
+			h := newTestEmailHandler(t, cfg, &scriptedRunner{replies: []string{"done"}}, sent)
 			src := newFakeMailbox(emailText(emailTestOwner, "m1@example.com", emailTestPass, "do it"))
 			pollOnce(t, h, src)
 			// After a restart, from the replicated outbox.
-			restarted := newTestEmailHandler(t, EmailConfig{ChannelState: state}, &scriptedRunner{}, sent)
+			restarted := newTestEmailHandler(t, cfg, &scriptedRunner{}, sent)
 			pollOnce(t, restarted, src)
 			pollOnce(t, restarted, src)
 			sent.mu.Lock()
@@ -477,49 +479,276 @@ func TestEmailTakesDeferredMailInTurn(t *testing.T) {
 	}
 }
 
+func newMemEmailOutbox() *memEmailOutbox {
+	return &memEmailOutbox{slots: make(map[string]memEmailSlot)}
+}
+
+// testOutbox wraps an outbox: failSwap refuses chosen writes, and stale serves reads from a copy taken earlier, as a lagging replica would.
+type testOutbox struct {
+	*memEmailOutbox
+	mu       sync.Mutex
+	failSwap func(value []byte) bool
+	stale    map[string]memEmailSlot
+	largest  int
+}
+
+func (o *testOutbox) Load(ctx context.Context, slot string) ([]byte, uint64, error) {
+	o.mu.Lock()
+	stale, ok := o.stale[slot]
+	o.mu.Unlock()
+	if ok {
+		return slices.Clone(stale.value), stale.revision, nil
+	}
+	return o.memEmailOutbox.Load(ctx, slot)
+}
+
+func (o *testOutbox) Swap(ctx context.Context, slot string, revision uint64, value []byte) error {
+	o.mu.Lock()
+	fail := o.failSwap
+	o.largest = max(o.largest, len(value))
+	o.mu.Unlock()
+	if fail != nil && fail(value) {
+		return errors.New("raft apply: no leader")
+	}
+	return o.memEmailOutbox.Swap(ctx, slot, revision, value)
+}
+
+// freeze makes later reads see the outbox as it is now.
+func (o *testOutbox) freeze() {
+	o.memEmailOutbox.mu.Lock()
+	defer o.memEmailOutbox.mu.Unlock()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.stale = maps.Clone(o.slots)
+}
+
 // A reply the server accepted is not sent again when clearing it from the outbox failed.
 func TestEmailNeverResendsAnAcceptedReply(t *testing.T) {
 	t.Parallel()
-	state := &pickyState{}
-	state.failing(func(key string, value []byte) bool {
-		return strings.HasPrefix(key, emailOutboxPrefix) && len(value) == 0
-	})
+	outbox := &testOutbox{memEmailOutbox: newMemEmailOutbox(), failSwap: func(value []byte) bool { return len(value) == 0 }}
+	cfg := EmailConfig{ChannelState: &memChannelState{}, Outbox: outbox}
 	sent := &sentMail{}
 	runner := &scriptedRunner{replies: []string{"done"}}
 	src := newFakeMailbox(emailText(emailTestOwner, "m1@example.com", emailTestPass, "do it"))
-	pollOnce(t, newTestEmailHandler(t, EmailConfig{ChannelState: state}, runner, sent), src)
-	state.failing(nil)
-	restarted := newTestEmailHandler(t, EmailConfig{ChannelState: state}, runner, sent)
+	pollOnce(t, newTestEmailHandler(t, cfg, runner, sent), src)
+	outbox.mu.Lock()
+	outbox.failSwap = nil
+	outbox.mu.Unlock()
+	restarted := newTestEmailHandler(t, cfg, runner, sent)
 	pollOnce(t, restarted, src)
 	pollOnce(t, restarted, src)
 	if sent.attempts != 1 || len(sent.all()) != 1 || len(runner.runs()) != 1 {
 		t.Fatalf("attempts %d, delivered %d, runs %d", sent.attempts, len(sent.all()), len(runner.runs()))
 	}
-	if raw, _ := restarted.loadSlotRaw(t.Context(), 0); len(raw) != 0 {
+	if _, used, _ := restarted.loadSlot(t.Context(), emailOutboxSlot(0)); used {
 		t.Fatal("the uncertain reply was left in the outbox")
 	}
 }
 
-// Each kept reply is its own write, so a queue of large replies never makes one oversized proposal.
-func TestEmailOutboxWritesStayOneReplyLong(t *testing.T) {
+// A node reading the outbox from before a retry was accepted cannot claim the slot, so the reply is not sent twice.
+func TestEmailStaleOutboxReadNeverResends(t *testing.T) {
 	t.Parallel()
-	const queued = 8
-	state := &pickyState{}
+	outbox := &testOutbox{memEmailOutbox: newMemEmailOutbox()}
+	cfg := EmailConfig{ChannelState: &memChannelState{}, Outbox: outbox}
+	notSent := fmt.Errorf("%w: smtp dial: connection refused", mailbox.ErrNotSent)
+	sent := &sentMail{errs: []error{notSent}}
+	src := newFakeMailbox(emailText(emailTestOwner, "m1@example.com", emailTestPass, "do it"))
+	pollOnce(t, newTestEmailHandler(t, cfg, &scriptedRunner{replies: []string{"done"}}, sent), src)
+	// The lagging replica still sees the reply waiting for a retry.
+	outbox.freeze()
+	outbox.mu.Lock()
+	lagging := outbox.stale
+	outbox.stale = nil
+	outbox.mu.Unlock()
+	pollOnce(t, newTestEmailHandler(t, cfg, &scriptedRunner{}, sent), src)
+	if len(sent.all()) != 1 {
+		t.Fatalf("retry not delivered: %d", len(sent.all()))
+	}
+	outbox.mu.Lock()
+	outbox.stale = lagging
+	outbox.mu.Unlock()
+	pollOnce(t, newTestEmailHandler(t, cfg, &scriptedRunner{}, sent), src)
+	if sent.attempts != 2 || len(sent.all()) != 1 {
+		t.Fatalf("a stale read sent the reply again: attempts %d, delivered %d", sent.attempts, len(sent.all()))
+	}
+}
+
+// Each kept reply is its own record within emailMaxRecordBytes, however its text escapes, and is retried after a known failure.
+func TestEmailOutboxRecordsStayWithinTheirBudget(t *testing.T) {
+	t.Parallel()
+	const queued = 4
+	outbox := &testOutbox{memEmailOutbox: newMemEmailOutbox()}
 	notSent := fmt.Errorf("%w: smtp dial: connection refused", mailbox.ErrNotSent)
 	sent := &sentMail{errs: slices.Repeat([]error{notSent}, queued)}
-	runner := &scriptedRunner{replies: slices.Repeat([]string{strings.Repeat("x", 2*emailMaxReplyBytes)}, queued)}
-	h := newTestEmailHandler(t, EmailConfig{ChannelState: state}, runner, sent)
+	// Control characters are the worst case for JSON, six bytes each when escaped.
+	runner := &scriptedRunner{replies: slices.Repeat([]string{strings.Repeat("\x01", 2*emailMaxReplyBytes)}, queued)}
+	cfg := EmailConfig{ChannelState: &memChannelState{}, Outbox: outbox}
+	h := newTestEmailHandler(t, cfg, runner, sent)
 	src := newFakeMailbox()
 	for i := range queued {
 		src.add(emailText(emailTestOwner, fmt.Sprintf("m%d@example.com", i), emailTestPass, "do it"))
 	}
 	pollOnce(t, h, src)
-	for slot := range queued {
-		if out, ok, err := h.loadSlot(t.Context(), slot); err != nil || !ok || out.InFlight || out.Attempts != 1 {
-			t.Fatalf("slot %d: %+v kept %v err %v", slot, out, ok, err)
+	for n := range queued {
+		if out, used, err := h.loadSlot(t.Context(), emailOutboxSlot(n)); err != nil || !used || out.InFlight || out.Attempts != 1 {
+			t.Fatalf("slot %d: kept %v in flight %v attempts %d err %v", n, used, out.InFlight, out.Attempts, err)
 		}
 	}
-	if state.largest > emailMaxReplyBytes+emailMaxReplyBytes/4 {
-		t.Fatalf("largest outbox write %d bytes for %d queued replies", state.largest, queued)
+	if outbox.largest > emailMaxRecordBytes {
+		t.Fatalf("largest outbox record %d bytes, budget %d", outbox.largest, emailMaxRecordBytes)
+	}
+	pollOnce(t, h, src)
+	if got := sent.all(); len(got) != queued || len(got[0].Text) != emailMaxReplyBytes {
+		t.Fatalf("retried %d of %d replies", len(got), queued)
+	}
+}
+
+// A reply whose References would overflow its record keeps the thread root and the newest of them, so the next message stays in the same conversation.
+func TestEmailOutboxTrimsReferencesKeepingTheRoot(t *testing.T) {
+	t.Parallel()
+	var refs []string
+	for i := range 4000 {
+		refs = append(refs, fmt.Sprintf("<\x01%04d@example.com>", i))
+	}
+	r, raw, err := encodeOutgoing(emailOutgoing{Reply: mailbox.Reply{MessageID: "<own@example.net>", References: refs, Text: strings.Repeat("\x01", emailMaxReplyBytes)}})
+	if err != nil || len(raw) > emailMaxRecordBytes {
+		t.Fatalf("record %d bytes, err %v", len(raw), err)
+	}
+	kept := r.References
+	if len(kept) < 2 || len(kept) == len(refs) || kept[0] != refs[0] || kept[len(kept)-1] != refs[len(refs)-1] {
+		t.Fatalf("kept %d of %d references", len(kept), len(refs))
+	}
+	followUp := mailbox.Header{MessageID: "<next@example.com>", References: append(slices.Clone(kept), r.MessageID)}
+	if got, want := mailbox.ThreadKey(followUp), mailbox.ThreadKey(mailbox.Header{MessageID: "<x@example.com>", References: refs}); got != want {
+		t.Fatalf("follow-up thread %s, want %s", got, want)
+	}
+	var back emailOutgoing
+	if err := decodeOutgoing(raw, &back); err != nil || back.Reply.Text != r.Text || len(back.Reply.References) != len(kept) {
+		t.Fatalf("round trip: %v", err)
+	}
+}
+
+// legacyOutbox holds one reply as the previous release kept it in channel state.
+func legacyOutbox(t *testing.T, slot string, old emailLegacyOutgoing) *memChannelState {
+	t.Helper()
+	raw, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &memChannelState{values: map[string][]byte{ChannelEmail + ":" + slot: raw}}
+}
+
+func legacyReply(id string) mailbox.Reply {
+	return mailbox.Reply{MessageID: id, To: emailTestOwner, Subject: "Re: Quote", Text: strings.Repeat("r", 2*emailMaxReplyBytes)}
+}
+
+// A reply the previous release kept for a retry is moved across and sent once; one it had in flight is not sent again.
+func TestEmailMovesRepliesFromTheOldOutbox(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		old       emailLegacyOutgoing
+		delivered int
+	}{
+		"waiting for a retry":   {emailLegacyOutgoing{Reply: legacyReply("<a@example.net>"), Attempts: 3}, 1},
+		"in flight":             {emailLegacyOutgoing{Reply: legacyReply("<b@example.net>"), InFlight: true}, 0},
+		"marked, not yet moved": {emailLegacyOutgoing{Reply: legacyReply("<c@example.net>"), InFlight: true, Moving: true}, 1},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			state := legacyOutbox(t, emailOutboxSlot(200), tc.old)
+			sent := &sentMail{}
+			h := newTestEmailHandler(t, EmailConfig{ChannelState: state, Outbox: newMemEmailOutbox()}, &scriptedRunner{}, sent)
+			src := newFakeMailbox()
+			pollOnce(t, h, src)
+			pollOnce(t, h, src)
+			if got := sent.all(); len(got) != tc.delivered || (len(got) == 1 && (got[0].MessageID != tc.old.Reply.MessageID || len(got[0].Text) != emailMaxReplyBytes)) {
+				t.Fatalf("delivered %d, want %d", len(got), tc.delivered)
+			}
+			if raw, _ := state.Get(t.Context(), ChannelEmail, emailOutboxSlot(200)); len(raw) != 0 {
+				t.Fatal("the old outbox slot was not freed")
+			}
+		})
+	}
+}
+
+// A move interrupted after the reply reached the outbox does not place it twice.
+func TestEmailInterruptedMoveSendsOnce(t *testing.T) {
+	t.Parallel()
+	old := emailLegacyOutgoing{Reply: legacyReply("<d@example.net>"), InFlight: true, Moving: true}
+	state := legacyOutbox(t, emailOutboxSlot(7), old)
+	outbox := newMemEmailOutbox()
+	sent := &sentMail{}
+	h := newTestEmailHandler(t, EmailConfig{ChannelState: state, Outbox: outbox}, &scriptedRunner{}, sent)
+	old.Reply.Text = capEmailReply(old.Reply.Text)
+	if _, err := h.place(t.Context(), emailOutgoing{Reply: old.Reply, MovedFrom: emailOutboxSlot(7)}); err != nil {
+		t.Fatal(err)
+	}
+	src := newFakeMailbox()
+	pollOnce(t, h, src)
+	pollOnce(t, h, src)
+	if sent.attempts != 1 || len(sent.all()) != 1 {
+		t.Fatalf("attempts %d, delivered %d", sent.attempts, len(sent.all()))
+	}
+}
+
+// The mark a move leaves reads as in flight to the previous release, which then drops the reply rather than sending it.
+func TestEmailMoveMarksTheOldSlotInFlight(t *testing.T) {
+	t.Parallel()
+	state := legacyOutbox(t, emailOutboxSlot(0), emailLegacyOutgoing{Reply: legacyReply("<e@example.net>")})
+	h := newTestEmailHandler(t, EmailConfig{ChannelState: state, Outbox: newMemEmailOutbox()}, &scriptedRunner{}, &sentMail{})
+	raw, _ := state.Get(t.Context(), ChannelEmail, emailOutboxSlot(0))
+	if _, err := h.moveLegacyReply(t.Context(), emailOutboxSlot(0), raw); err != nil {
+		t.Fatal(err)
+	}
+	marked, _ := state.Get(t.Context(), ChannelEmail, emailOutboxSlot(0))
+	var previous struct {
+		InFlight bool `json:"in_flight"`
+	}
+	if err := json.Unmarshal(marked, &previous); err != nil || !previous.InFlight {
+		t.Fatalf("old slot during the move: %s", marked)
+	}
+}
+
+// A moved reply is held while its old slot cannot be freed, so it is sent once, after the old copy is gone.
+func TestEmailMovedReplyWaitsForItsOldSlotToClear(t *testing.T) {
+	t.Parallel()
+	slot := emailOutboxSlot(200)
+	raw, err := json.Marshal(emailLegacyOutgoing{Reply: legacyReply("<f@example.net>"), Attempts: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := &pickyState{values: map[string][]byte{ChannelEmail + ":" + slot: raw}}
+	state.failing(func(key string, value []byte) bool { return key == slot && len(value) == 0 })
+	cfg := EmailConfig{ChannelState: state, Outbox: newMemEmailOutbox()}
+	sent := &sentMail{}
+	src := newFakeMailbox()
+	for range 2 {
+		pollOnce(t, newTestEmailHandler(t, cfg, &scriptedRunner{}, sent), src)
+	}
+	if sent.attempts != 0 {
+		t.Fatalf("sent %d times while the old copy remained", sent.attempts)
+	}
+	state.failing(nil)
+	for range 3 {
+		pollOnce(t, newTestEmailHandler(t, cfg, &scriptedRunner{}, sent), src)
+	}
+	if sent.attempts != 1 || len(sent.all()) != 1 {
+		t.Fatalf("attempts %d, delivered %d", sent.attempts, len(sent.all()))
+	}
+}
+
+// Without a durable outbox the old outbox is left alone, so a restart cannot lose what it holds.
+func TestEmailLeavesTheOldOutboxWithoutADurableOutbox(t *testing.T) {
+	t.Parallel()
+	slot := emailOutboxSlot(3)
+	state := legacyOutbox(t, slot, emailLegacyOutgoing{Reply: legacyReply("<g@example.net>")})
+	before, _ := state.Get(t.Context(), ChannelEmail, slot)
+	sent := &sentMail{}
+	h := newTestEmailHandler(t, EmailConfig{ChannelState: state}, &scriptedRunner{}, sent)
+	pollOnce(t, h, newFakeMailbox())
+	after, _ := state.Get(t.Context(), ChannelEmail, slot)
+	if sent.attempts != 0 || !bytes.Equal(before, after) {
+		t.Fatalf("attempts %d, old slot changed %v", sent.attempts, !bytes.Equal(before, after))
 	}
 }

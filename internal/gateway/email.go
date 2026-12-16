@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -45,17 +46,31 @@ const (
 	// emailMaxSendAttempts is how many polls a reply the server never accepted is offered again before it is dropped.
 	emailMaxSendAttempts = 60
 	// emailMaxOutbox is how many outbox slots there are; a reply with none free is sent once and not kept.
-	emailMaxOutbox = 256
-	// emailMaxReplyBytes caps one outgoing message.
-	emailMaxReplyBytes = 256 << 10
+	emailMaxOutbox = 64
+	// emailLegacyOutboxSlots is how many channel-state outbox slots the previous release kept.
+	emailLegacyOutboxSlots = 256
+	// emailKeepTries bounds the free slots a reply tries, so an unreachable store does not hold the turn for every slot.
+	emailKeepTries = 3
+	// emailMaxReplyBytes caps one outgoing message, so a kept reply fits one outbox record.
+	emailMaxReplyBytes = 48 << 10
+	// emailMaxRecordBytes bounds one encoded outbox record, under the replicated store's 128 KiB.
+	emailMaxRecordBytes = 120 << 10
 	// emailKeyBytes is the length, in bytes, of the hashes that name senders, messages and conversations.
 	emailKeyBytes = 16
 	// emailLeaseWait is how long a message waits for a conversation another node still holds.
 	emailLeaseWait = DefaultHardTimeout + time.Minute
 )
 
-// emailOutboxPrefix names the outbox slots in channel state; each holds one reply, so no write grows with the queue.
+// emailOutboxPrefix names the outbox slots; each holds one reply, so no write grows with the queue.
 const emailOutboxPrefix = "outbox-"
+
+// EmailOutboxStore keeps reply slots, writing one only if it is still at the revision it was read at, so a node working from a stale read cannot send a reply again.
+type EmailOutboxStore interface {
+	// Load returns a slot's value and revision; a slot never written has neither.
+	Load(ctx context.Context, slot string) ([]byte, uint64, error)
+	// Swap writes value, empty to free the slot, only if the slot is still at revision.
+	Swap(ctx context.Context, slot string, revision uint64, value []byte) error
+}
 
 // emailTruncated ends a reply cut at emailMaxReplyBytes.
 const emailTruncated = "\n\n[reply truncated]"
@@ -111,6 +126,8 @@ type EmailConfig struct {
 
 	// ChannelState keeps the Message-IDs already handled, so mail seen again after a restart never runs a second turn. Nil keeps them in memory.
 	ChannelState ChannelStateStore
+	// Outbox keeps replies until the server takes them. Nil keeps them in memory.
+	Outbox EmailOutboxStore
 
 	Logger *slog.Logger
 }
@@ -143,10 +160,14 @@ type EmailHandler struct {
 	retryFrom   uint32
 	uidValidity uint32
 
-	// outboxMu serialises the outbox slots; outbox holds them when ChannelState is nil, and sending the replies being tried now.
+	// durableOutbox is whether Outbox survives a restart; legacyChecked is whether a node without one has looked for old-outbox replies.
+	durableOutbox bool
+	legacyChecked bool
+
+	// outboxMu guards sending, the replies being tried now; keepMu stops this node's own turns racing for one free slot.
 	outboxMu sync.Mutex
-	outbox   map[string][]byte
 	sending  map[string]bool
+	keepMu   sync.Mutex
 
 	// seenMu serialises reading and rewriting a sender's seen record; seen is that record when ChannelState is nil.
 	seenMu sync.Mutex
@@ -191,25 +212,29 @@ func NewEmailHandler(cfg EmailConfig, runner turn.Runner) (*EmailHandler, error)
 	if cfg.ChannelState == nil {
 		logger.Warn("email: no channel state store; mail seen again after a restart may be answered twice")
 	}
+	durable := cfg.Outbox != nil
+	if !durable {
+		cfg.Outbox = &memEmailOutbox{slots: make(map[string]memEmailSlot)}
+	}
 	// No folding: a message folded into another's turn is marked read before that turn is admitted.
 	if cfg.QueueMode == QueueDebounce || cfg.QueueMode == QueueSmart {
 		logger.Info("email: queue_mode applies as serial on this channel; each message is its own turn", "queue_mode", cfg.QueueMode)
 		cfg.QueueMode = QueueSerial
 	}
 	h := &EmailHandler{
-		cfg:        cfg,
-		runner:     runner,
-		log:        logger,
-		turns:      lifecycle.NewSlots(chatTurnMaxActive),
-		conv:       newConversationLog(cfg.Sessions, cfg.Compactor, cfg.Conversation, logger),
-		leaseRetry: continuationLeaseRetryInterval,
-		leaseWait:  emailLeaseWait,
-		retryMin:   emailRetryMin,
-		inflight:   make(map[string]bool),
-		deferred:   make(map[uint32]bool),
-		outbox:     make(map[string][]byte),
-		sending:    make(map[string]bool),
-		seen:       make(map[string][]emailSeen),
+		cfg:           cfg,
+		runner:        runner,
+		log:           logger,
+		turns:         lifecycle.NewSlots(chatTurnMaxActive),
+		conv:          newConversationLog(cfg.Sessions, cfg.Compactor, cfg.Conversation, logger),
+		leaseRetry:    continuationLeaseRetryInterval,
+		leaseWait:     emailLeaseWait,
+		retryMin:      emailRetryMin,
+		inflight:      make(map[string]bool),
+		durableOutbox: durable,
+		deferred:      make(map[uint32]bool),
+		sending:       make(map[string]bool),
+		seen:          make(map[string][]emailSeen),
 	}
 	var leaser SessionLeaser
 	if cfg.Leaser != nil {
@@ -317,6 +342,9 @@ func (h *EmailHandler) currentSource() EmailSource {
 
 // Poll looks at unread mail once, starting a turn for each message from a bound, authenticated sender. Its error means the connection should be replaced.
 func (h *EmailHandler) Poll(ctx context.Context, src EmailSource) error {
+	if err := h.moveLegacyOutbox(ctx); err != nil {
+		h.log.Warn("email: could not move replies from the old outbox; trying again next poll", "err", err)
+	}
 	h.flushOutbox(ctx)
 	callCtx, cancel := context.WithTimeout(ctx, emailCallTimeout)
 	defer cancel()
@@ -822,13 +850,73 @@ func (h *EmailHandler) done(id string) {
 	h.outboxMu.Unlock()
 }
 
-// emailOutgoing is a reply kept in an outbox slot.
+// emailOutgoing is a reply kept in an outbox slot, with the slot and revision it was read at.
 type emailOutgoing struct {
-	Reply    mailbox.Reply `json:"reply"`
-	Attempts int           `json:"attempts,omitempty"`
+	Reply    mailbox.Reply
+	Attempts int
 	// InFlight is recorded before each attempt and cleared only when the server certainly did not take the reply.
-	InFlight bool `json:"in_flight,omitempty"`
-	slot     int
+	InFlight bool
+	// MovedFrom names the old-outbox slot a moved reply came from; the reply is held until that slot is freed.
+	MovedFrom string
+	slot      string
+	revision  uint64
+}
+
+// emailRecord is an outbox slot as stored; the text is bytes, so JSON grows it by a third whatever it holds.
+type emailRecord struct {
+	Reply     mailbox.Reply `json:"reply"`
+	Body      []byte        `json:"body"`
+	Attempts  int           `json:"attempts,omitempty"`
+	InFlight  bool          `json:"in_flight,omitempty"`
+	MovedFrom string        `json:"moved_from,omitempty"`
+}
+
+var errEmailRecordTooLarge = errors.New("email: reply headers too large for the outbox")
+
+// encodeOutgoing encodes out within emailMaxRecordBytes, dropping References after the first until it fits, so the thread root survives; the reply to send is the one it returns.
+func encodeOutgoing(out emailOutgoing) (mailbox.Reply, []byte, error) {
+	r := out.Reply
+	rec := emailRecord{Reply: r, Body: []byte(r.Text), Attempts: out.Attempts, InFlight: out.InFlight, MovedFrom: out.MovedFrom}
+	rec.Reply.Text = ""
+	for {
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(rec); err != nil {
+			return r, nil, err
+		}
+		if buf.Len() <= emailMaxRecordBytes {
+			r.References = rec.Reply.References
+			return r, buf.Bytes(), nil
+		}
+		refs := rec.Reply.References
+		switch {
+		case len(refs) > 2:
+			// Drop roughly the excess from the oldest after the root, at least one, keeping the newest.
+			over, cut := buf.Len()-emailMaxRecordBytes, 1
+			for {
+				over -= len(refs[cut]) + len(`"",`)
+				if cut++; cut == len(refs)-1 || over <= 0 {
+					break
+				}
+			}
+			rec.Reply.References = slices.Concat(refs[:1], refs[cut:])
+		case len(refs) == 2:
+			rec.Reply.References = refs[:1]
+		default:
+			return r, nil, errEmailRecordTooLarge
+		}
+	}
+}
+
+func decodeOutgoing(raw []byte, out *emailOutgoing) error {
+	var rec emailRecord
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return err
+	}
+	out.Reply, out.Attempts, out.InFlight, out.MovedFrom = rec.Reply, rec.Attempts, rec.InFlight, rec.MovedFrom
+	out.Reply.Text = string(rec.Body)
+	return nil
 }
 
 // send makes one attempt at a reply. A kept reply the server certainly did not take goes back in its slot for the next poll; any other outcome frees the slot.
@@ -850,143 +938,304 @@ func (h *EmailHandler) send(ctx context.Context, out emailOutgoing, kept bool) {
 	if !kept {
 		return
 	}
-	if !retry {
-		h.writeSlot(ctx, out.slot, nil, "the reply stays marked in flight and will be dropped, not sent again")
-		return
+	if retry {
+		out.Attempts++
+		out.InFlight = false
+		err = h.storeSlot(ctx, &out, false)
+	} else {
+		err = h.storeSlot(ctx, &out, true)
 	}
-	out.Attempts++
-	out.InFlight = false
-	h.writeSlot(ctx, out.slot, &out, "the reply stays marked in flight and will be dropped, not sent again")
+	if err != nil {
+		h.log.Warn("email: could not update the outbox; the reply stays marked in flight and will not be sent again", "slot", out.slot, "err", err)
+	}
 }
 
 // keep puts a reply in a free outbox slot, marked in flight, before its first attempt; false means it could not be kept and gets one attempt only.
 func (h *EmailHandler) keep(ctx context.Context, r mailbox.Reply) (emailOutgoing, bool) {
-	h.outboxMu.Lock()
-	defer h.outboxMu.Unlock()
 	// In flight from here, so a flush in the meantime does not send it twice.
+	h.outboxMu.Lock()
 	h.sending[r.MessageID] = true
-	out := emailOutgoing{Reply: r, InFlight: true}
-	slot, err := h.freeSlot(ctx)
-	if err == nil {
-		out.slot = slot
-		err = h.storeSlot(ctx, slot, &out)
-	}
+	h.outboxMu.Unlock()
+	out, err := h.place(ctx, emailOutgoing{Reply: r, InFlight: true})
 	if err != nil {
 		h.log.Warn("email: could not keep the reply for a retry; sending it once", "err", err)
-		return out, false
+		return emailOutgoing{Reply: r}, false
 	}
 	return out, true
 }
 
-func (h *EmailHandler) freeSlot(ctx context.Context) (int, error) {
-	for slot := range emailMaxOutbox {
-		raw, err := h.loadSlotRaw(ctx, slot)
-		if err != nil {
-			return 0, err
+// place writes out to a free outbox slot.
+func (h *EmailHandler) place(ctx context.Context, out emailOutgoing) (emailOutgoing, error) {
+	h.keepMu.Lock()
+	defer h.keepMu.Unlock()
+	err := errors.New("outbox full")
+	tries := 0
+	for n := range emailMaxOutbox {
+		free, used, lerr := h.loadSlot(ctx, emailOutboxSlot(n))
+		if lerr != nil {
+			err = lerr
+			continue
 		}
-		if len(raw) == 0 {
-			return slot, nil
+		if used {
+			continue
+		}
+		out.slot, out.revision = free.slot, free.revision
+		if err = h.storeSlot(ctx, &out, false); err == nil || errors.Is(err, errEmailRecordTooLarge) {
+			return out, err
+		}
+		if tries++; tries == emailKeepTries {
+			break
 		}
 	}
-	return 0, errors.New("outbox full")
-}
-
-// writeSlot stores out in slot, or frees it when out is nil; failing names what that leaves behind.
-func (h *EmailHandler) writeSlot(ctx context.Context, slot int, out *emailOutgoing, failing string) bool {
-	h.outboxMu.Lock()
-	defer h.outboxMu.Unlock()
-	if err := h.storeSlot(ctx, slot, out); err != nil {
-		h.log.Warn("email: could not update the outbox; "+failing, "slot", slot, "err", err)
-		return false
-	}
-	return true
+	return out, err
 }
 
 // flushOutbox offers each kept reply again; the poller calls it, so one node sends them.
 func (h *EmailHandler) flushOutbox(ctx context.Context) {
-	for slot := range emailMaxOutbox {
+	var unreadable error
+	for n := range emailMaxOutbox {
 		if ctx.Err() != nil {
 			return
 		}
-		out, ok := h.claimSlot(ctx, slot)
-		if !ok {
+		out, used, err := h.loadSlot(ctx, emailOutboxSlot(n))
+		if err != nil {
+			unreadable = err
+			continue
+		}
+		if !used || !h.claimSend(out.Reply.MessageID) {
 			continue
 		}
 		h.resend(ctx, out)
 		h.done(out.Reply.MessageID)
 	}
+	if unreadable != nil {
+		h.log.Warn("email: could not read part of the outbox; those replies wait for a later poll", "err", unreadable)
+	}
 }
 
-// claimSlot reads a slot and claims its reply, refusing an empty slot or a reply already being tried.
-func (h *EmailHandler) claimSlot(ctx context.Context, slot int) (emailOutgoing, bool) {
+// claimSend marks a reply as being tried here, refusing one already in flight.
+func (h *EmailHandler) claimSend(id string) bool {
 	h.outboxMu.Lock()
 	defer h.outboxMu.Unlock()
-	out, ok, err := h.loadSlot(ctx, slot)
-	if err != nil {
-		h.log.Warn("email: could not read the outbox", "slot", slot, "err", err)
-		return out, false
+	if h.sending[id] {
+		return false
 	}
-	if !ok || h.sending[out.Reply.MessageID] {
-		return out, false
-	}
-	h.sending[out.Reply.MessageID] = true
-	return out, true
+	h.sending[id] = true
+	return true
 }
 
-// resend tries a kept reply again, unless its last attempt has no known outcome: then the server may already have it.
+// resend tries a kept reply again once its slot is marked in flight at the revision read; a reply already in flight may have reached the server, so it is let go.
 func (h *EmailHandler) resend(ctx context.Context, out emailOutgoing) {
+	if out.MovedFrom != "" && !h.releaseMoved(ctx, &out) {
+		return
+	}
 	if out.InFlight {
 		h.log.Error("email: reply may have been delivered; not sending it again", "attempts", out.Attempts)
-		h.writeSlot(ctx, out.slot, nil, "it will be dropped on a later poll")
+		if err := h.storeSlot(ctx, &out, true); err != nil {
+			h.log.Warn("email: could not free an outbox slot; it is tried again on a later poll", "slot", out.slot, "err", err)
+		}
 		return
 	}
 	out.InFlight = true
-	if !h.writeSlot(ctx, out.slot, &out, "trying the reply on a later poll") {
+	if err := h.storeSlot(ctx, &out, false); err != nil {
+		// The slot moved since it was read, or the store is unreachable: either way this node does not hold the reply.
+		h.log.Warn("email: outbox slot not claimed; not sending from it this poll", "slot", out.slot, "err", err)
 		return
 	}
 	h.send(ctx, out, true)
 }
 
-func emailOutboxKey(slot int) string { return emailOutboxPrefix + strconv.Itoa(slot) }
+func emailOutboxSlot(n int) string { return emailOutboxPrefix + strconv.Itoa(n) }
 
-// loadSlotRaw reads a slot; empty means free.
-func (h *EmailHandler) loadSlotRaw(ctx context.Context, slot int) ([]byte, error) {
-	if h.cfg.ChannelState == nil {
-		return h.outbox[emailOutboxKey(slot)], nil
+// loadSlot reads a slot; false means it is free.
+func (h *EmailHandler) loadSlot(ctx context.Context, slot string) (emailOutgoing, bool, error) {
+	raw, revision, err := h.cfg.Outbox.Load(ctx, slot)
+	out := emailOutgoing{slot: slot, revision: revision}
+	if err != nil || len(raw) == 0 {
+		return out, false, err
 	}
-	raw, err := h.cfg.ChannelState.Get(ctx, ChannelEmail, emailOutboxKey(slot))
+	if err := decodeOutgoing(raw, &out); err != nil {
+		return out, false, fmt.Errorf("email: outbox %s: %w", slot, err)
+	}
+	return out, true, nil
+}
+
+// storeSlot writes out, or frees its slot, at the revision it was read at, and moves out to the new revision.
+func (h *EmailHandler) storeSlot(ctx context.Context, out *emailOutgoing, free bool) error {
+	var raw []byte
+	if !free {
+		r, encoded, err := encodeOutgoing(*out)
+		if err != nil {
+			return err
+		}
+		out.Reply, raw = r, encoded
+	}
+	if err := h.cfg.Outbox.Swap(ctx, out.slot, out.revision, raw); err != nil {
+		return err
+	}
+	out.revision++
+	return nil
+}
+
+// memEmailOutbox is the outbox for one process with no replicated store.
+type memEmailOutbox struct {
+	mu    sync.Mutex
+	slots map[string]memEmailSlot
+}
+
+type memEmailSlot struct {
+	value    []byte
+	revision uint64
+}
+
+var errEmailOutboxConflict = errors.New("email: outbox slot changed since it was read")
+
+func (m *memEmailOutbox) Load(_ context.Context, slot string) ([]byte, uint64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.slots[slot]
+	return slices.Clone(s.value), s.revision, nil
+}
+
+func (m *memEmailOutbox) Swap(_ context.Context, slot string, revision uint64, value []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.slots[slot].revision != revision {
+		return errEmailOutboxConflict
+	}
+	m.slots[slot] = memEmailSlot{value: slices.Clone(value), revision: revision + 1}
+	return nil
+}
+
+// emailLegacyOutgoing is a reply as the previous release kept it in channel state; Moving is unknown to that release, which drops any reply marked in flight.
+type emailLegacyOutgoing struct {
+	Reply    mailbox.Reply `json:"reply"`
+	Attempts int           `json:"attempts,omitempty"`
+	InFlight bool          `json:"in_flight,omitempty"`
+	Moving   bool          `json:"moving,omitempty"`
+}
+
+// moveLegacyOutbox moves replies the previous release kept in channel state into the outbox, only when the outbox is durable. Each is marked in flight in the old slot first, so a node on that release taking the lease mid-move drops it, and is held in the outbox until its old slot is freed, so it is never sent while a copy remains.
+func (h *EmailHandler) moveLegacyOutbox(ctx context.Context) error {
+	if h.cfg.ChannelState == nil {
+		return nil
+	}
+	if !h.durableOutbox {
+		h.warnLegacyKept(ctx)
+		return nil
+	}
+	for n := range emailLegacyOutboxSlots {
+		slot := emailOutboxSlot(n)
+		raw, err := h.legacySlot(ctx, slot)
+		if err != nil {
+			return err
+		}
+		if len(raw) == 0 {
+			continue
+		}
+		held, err := h.moveLegacyReply(ctx, slot, raw)
+		if err != nil {
+			return err
+		}
+		if err := h.cfg.ChannelState.Put(ctx, ChannelEmail, slot, nil); err != nil {
+			return err
+		}
+		if held.MovedFrom != "" {
+			h.releaseMoved(ctx, &held)
+		}
+	}
+	return nil
+}
+
+// warnLegacyKept says once that replies wait in the old outbox, which a node without a durable outbox leaves alone rather than move them where a restart would lose them.
+func (h *EmailHandler) warnLegacyKept(ctx context.Context) {
+	if h.legacyChecked {
+		return
+	}
+	h.legacyChecked = true
+	for n := range emailLegacyOutboxSlots {
+		if raw, err := h.legacySlot(ctx, emailOutboxSlot(n)); err == nil && len(raw) > 0 {
+			h.log.Warn("email: replies wait in the old outbox; they are moved and sent once a memory key is configured")
+			return
+		}
+	}
+}
+
+func (h *EmailHandler) legacySlot(ctx context.Context, slot string) ([]byte, error) {
+	raw, err := h.cfg.ChannelState.Get(ctx, ChannelEmail, slot)
 	if errors.Is(err, types.ErrNotFound) {
 		return nil, nil
 	}
 	return raw, err
 }
 
-func (h *EmailHandler) loadSlot(ctx context.Context, slot int) (emailOutgoing, bool, error) {
-	raw, err := h.loadSlotRaw(ctx, slot)
-	if err != nil || len(raw) == 0 {
-		return emailOutgoing{}, false, err
+// moveLegacyReply places one old-outbox reply in the outbox, held, unless its outcome is unknown; a reply already placed is returned as it is.
+func (h *EmailHandler) moveLegacyReply(ctx context.Context, slot string, raw []byte) (emailOutgoing, error) {
+	var old emailLegacyOutgoing
+	if err := json.Unmarshal(raw, &old); err != nil {
+		h.log.Error("email: unreadable reply in the old outbox; dropping it", "slot", slot, "err", err)
+		return emailOutgoing{}, nil
 	}
-	out := emailOutgoing{slot: slot}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return out, false, fmt.Errorf("email: outbox slot %d: %w", slot, err)
+	if old.InFlight && !old.Moving {
+		h.log.Error("email: reply may have been delivered; not sending it again", "attempts", old.Attempts)
+		return emailOutgoing{}, nil
 	}
-	return out, true, nil
-}
-
-// storeSlot writes out to slot, or frees it when out is nil.
-func (h *EmailHandler) storeSlot(ctx context.Context, slot int, out *emailOutgoing) error {
-	var raw []byte
-	if out != nil {
-		var err error
-		if raw, err = json.Marshal(out); err != nil {
-			return err
+	if !old.Moving {
+		old.InFlight, old.Moving = true, true
+		marked, err := json.Marshal(old)
+		if err != nil {
+			return emailOutgoing{}, err
+		}
+		if err := h.cfg.ChannelState.Put(ctx, ChannelEmail, slot, marked); err != nil {
+			return emailOutgoing{}, err
 		}
 	}
-	if h.cfg.ChannelState == nil {
-		h.outbox[emailOutboxKey(slot)] = raw
-		return nil
+	if placed, found, err := h.holds(ctx, old.Reply.MessageID); err != nil || found {
+		return placed, err
 	}
-	return h.cfg.ChannelState.Put(ctx, ChannelEmail, emailOutboxKey(slot), raw)
+	old.Reply.Text = capEmailReply(old.Reply.Text)
+	placed, err := h.place(ctx, emailOutgoing{Reply: old.Reply, Attempts: old.Attempts, MovedFrom: slot})
+	if errors.Is(err, errEmailRecordTooLarge) {
+		h.log.Error("email: reply in the old outbox is too large to keep; dropping it", "err", err)
+		return emailOutgoing{}, nil
+	}
+	return placed, err
+}
+
+// releaseMoved lifts a moved reply's hold once its old slot no longer holds it, freeing that slot first if it does; false means it stays held.
+func (h *EmailHandler) releaseMoved(ctx context.Context, out *emailOutgoing) bool {
+	raw, err := h.legacySlot(ctx, out.MovedFrom)
+	if err != nil {
+		return false
+	}
+	var old emailLegacyOutgoing
+	if len(raw) > 0 && json.Unmarshal(raw, &old) == nil && old.Reply.MessageID == out.Reply.MessageID {
+		if !old.Moving || h.cfg.ChannelState.Put(ctx, ChannelEmail, out.MovedFrom, nil) != nil {
+			return false
+		}
+	}
+	held := out.MovedFrom
+	out.MovedFrom = ""
+	if err := h.storeSlot(ctx, out, false); err != nil {
+		out.MovedFrom = held
+		h.log.Warn("email: could not release a moved reply; it is tried again on a later poll", "slot", out.slot, "err", err)
+		return false
+	}
+	return true
+}
+
+// holds finds the reply with this Message-ID in the outbox.
+func (h *EmailHandler) holds(ctx context.Context, id string) (emailOutgoing, bool, error) {
+	for n := range emailMaxOutbox {
+		out, used, err := h.loadSlot(ctx, emailOutboxSlot(n))
+		if err != nil {
+			return out, false, err
+		}
+		if used && out.Reply.MessageID == id {
+			return out, true, nil
+		}
+	}
+	return emailOutgoing{}, false, nil
 }
 
 // capEmailReply cuts text to emailMaxReplyBytes on a rune boundary.
