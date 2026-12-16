@@ -156,7 +156,7 @@ func TestWatchContractDormantSnapshotStaysContract3(t *testing.T) {
 	}
 
 	before := bucketNames(t, s)
-	if err := s.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, 4) }); err != nil {
+	if err := s.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, 4, s.cipher) }); err != nil {
 		t.Fatal(err)
 	}
 	if after := bucketNames(t, s); !slices.Equal(before, after) {

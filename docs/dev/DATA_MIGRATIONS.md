@@ -42,7 +42,7 @@ pre-upgrade source using its original binary and keys instead.
 
 | Surface | Current | Historical handling |
 |---|---|---|
-| State database / physical snapshot | 11 (review state) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
+| State database / physical snapshot | 12 (review retirement) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
 | Raft command envelope | 1 | Explicit historical profile for colliding fields; additive version on new proposals |
 | Physical directory manifest | 1 | Missing manifest allowed only when historical interpretation is unambiguous or explicitly selected |
 | Portable knowledge archive | 2 | Schema 1 upgrades without inventing SourceID; owner/source mappings remain explicit |
@@ -57,8 +57,9 @@ rollout. The readable state/protocol pairs are 1 / `lobslaw-data-v1-main`,
 2 / `lobslaw-data-v2-teams`, 3 / `lobslaw-data-v3-embed-outbox`,
 4 / `lobslaw-data-v4-watch`, 5 / `lobslaw-data-v5-bot-capacity`, 6 / `lobslaw-data-v6-work-audience`, 7 / `lobslaw-data-v7-connector-provenance`,
 8 / `lobslaw-data-v8-untrusted-exposure`, 9 / `lobslaw-data-v9-exposed-actions`,
-10 / `lobslaw-data-v10-work-restrictions`, and 11 / `lobslaw-data-v11-review-state`.
-The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11,
+10 / `lobslaw-data-v10-work-restrictions`, 11 / `lobslaw-data-v11-review-state`, and
+12 / `lobslaw-data-v12-review-retirement`.
+The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12,
 but opening or migrating a contract-2 directory does not activate 3. Only an
 already-contract-3 historical directory takes that migration step. Online
 activation creates the outbox and commits its one-shot backfill with the contract
@@ -311,3 +312,15 @@ write that was refused. Observations, receipts and decisions travel in Raft and
 physical snapshots; the portable archive does not carry them. The CI
 `review-state-upgrade` job uses the genuine contract-10 binary at `e9c370ce`.
 See [REVIEW_READINESS.md](REVIEW_READINESS.md) for the record model.
+
+The 11 → 12 step creates the `review_retired_counts` bucket and backfills it, in the
+same transaction as the activation, with one count per owner taken from the
+`review_responsibilities_retired` bucket. From 12 the FSM adds one to the owner's count on
+every responsibility delete and refuses a create once the count reaches
+`MaxReviewRetiredPerOwner`; below 12 it does neither, byte for byte as under 11. The change
+adds no log payload or field, so nothing is refused or cleared before proposal, and a
+contract-11-only binary cannot join the activation because it does not report support
+for 12. Strict state validation rejects the counts bucket below 12 and any count that is not
+a fixed-width value. Activation is manual: install compatible binaries on every member, then
+prepare and finalise target 12. The CI `review-retirement-upgrade` job uses the genuine
+contract-11 binary at `eeca43ad`.

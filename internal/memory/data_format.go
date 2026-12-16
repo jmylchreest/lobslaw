@@ -63,17 +63,8 @@ func validateStateFormat(tx *bolt.Tx, cipher *crypto.Cipher, validateRecords boo
 		if string(name) == formatBucket {
 			return nil
 		}
-		if state.Active < 3 && string(name) == BucketEmbedOutbox {
-			return errors.New("contract below 3 contains embedding outbox")
-		}
-		if state.Active < 3 && string(name) == BucketRaftMeta && b.Get([]byte(embedOutboxBackfillKey)) != nil {
-			return errors.New("contract below 3 contains embedding backfill marker")
-		}
-		if state.Active < contractReviewState && isReviewBucket(string(name)) {
-			return errors.New("contract below 11 contains review state buckets")
-		}
-		if state.Active < 2 && isTeamBucket(string(name)) {
-			return errors.New("contract 1 contains team-only buckets")
+		if err := checkBucketAtContract(string(name), b, state.Active); err != nil {
+			return err
 		}
 		if !slices.Contains(allBuckets, string(name)) {
 			return fmt.Errorf("unsupported state bucket %q; use a binary supporting the source features", name)
@@ -86,15 +77,42 @@ func validateStateFormat(tx *bolt.Tx, cipher *crypto.Cipher, validateRecords boo
 			if string(name) == bucketInboxNotificationKeys || string(name) == bucketTaskHistory {
 				return nil
 			}
+			if string(name) == BucketReviewRetiredCounts && !validReviewRetiredCountKey(k) {
+				return fmt.Errorf("invalid review retired count key %q", k)
+			}
 			if validateRecords || format.Version == 0 {
-				if _, err := cipher.OpenTo(nil, v); err != nil {
+				plain, err := cipher.OpenTo(nil, v)
+				if err != nil {
 					return fmt.Errorf("validate encrypted state bucket %q: %w", name, err)
+				}
+				if string(name) == BucketReviewRetiredCounts && len(plain) != reviewRetiredCountSize {
+					return fmt.Errorf("invalid review retired count for %q", k)
 				}
 			}
 			return nil
 		})
 	})
 	return format, err
+}
+
+// checkBucketAtContract refuses a bucket the active contract does not yet allow.
+func checkBucketAtContract(name string, b *bolt.Bucket, active uint32) error {
+	if active < 3 && name == BucketEmbedOutbox {
+		return errors.New("contract below 3 contains embedding outbox")
+	}
+	if active < 3 && name == BucketRaftMeta && b.Get([]byte(embedOutboxBackfillKey)) != nil {
+		return errors.New("contract below 3 contains embedding backfill marker")
+	}
+	if active < contractReviewState && isReviewBucket(name) {
+		return errors.New("contract below 11 contains review state buckets")
+	}
+	if active < contractReviewRetirement && isReviewRetirementBucket(name) {
+		return errors.New("contract below 12 contains review retirement counts")
+	}
+	if active < 2 && isTeamBucket(name) {
+		return errors.New("contract 1 contains team-only buckets")
+	}
+	return nil
 }
 
 // upgradeStateDB runs only on a private candidate or an empty database. The
@@ -111,34 +129,37 @@ func upgradeStateDB(db *bolt.DB, cipher *crypto.Cipher) error {
 				return tx, writeStateFormat(tx, StateFormat{Version: 1, Protocol: dataformat.PreviousStateProtocol})
 			}},
 			{From: 1, To: 2, Name: "team-record-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
-				return tx, activateContract(tx, 2)
+				return tx, activateContract(tx, 2, cipher)
 			}},
 			{From: 2, To: 3, Name: "embedding-outbox-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
-				return tx, activateContract(tx, 3)
+				return tx, activateContract(tx, 3, cipher)
 			}},
 			{From: 3, To: 4, Name: "watch-state-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
-				return tx, activateContract(tx, 4)
+				return tx, activateContract(tx, 4, cipher)
 			}},
 			{From: 4, To: 5, Name: "bot-capacity-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
-				return tx, activateContract(tx, 5)
+				return tx, activateContract(tx, 5, cipher)
 			}},
 			{From: 5, To: 6, Name: "work-audience-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
-				return tx, activateContract(tx, 6)
+				return tx, activateContract(tx, 6, cipher)
 			}},
 			{From: 6, To: 7, Name: "connector-provenance-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
-				return tx, activateContract(tx, 7)
+				return tx, activateContract(tx, 7, cipher)
 			}},
 			{From: 7, To: 8, Name: "untrusted-exposure-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
-				return tx, activateContract(tx, 8)
+				return tx, activateContract(tx, 8, cipher)
 			}},
 			{From: 8, To: 9, Name: "exposed-actions-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
-				return tx, activateContract(tx, 9)
+				return tx, activateContract(tx, 9, cipher)
 			}},
 			{From: 9, To: 10, Name: "work-restrictions-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
-				return tx, activateContract(tx, 10)
+				return tx, activateContract(tx, 10, cipher)
 			}},
 			{From: 10, To: 11, Name: "review-state-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
-				return tx, activateContract(tx, 11)
+				return tx, activateContract(tx, 11, cipher)
+			}},
+			{From: 11, To: 12, Name: "review-retirement-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
+				return tx, activateContract(tx, 12, cipher)
 			}},
 		}
 

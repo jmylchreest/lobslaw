@@ -614,6 +614,35 @@ jobs:
         run: go test -p 1 -parallel 1 -count=1 -timeout 3m -run '^TestRollingReviewState$' ./internal/memory
     needs: changes
     if: needs.changes.outputs.backend == 'true'
+  review-retirement-upgrade:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: checkout candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: checkout contract-11 baseline
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: eeca43ad669b26899a12af24864a86555e85bf37
+          path: .review-retirement-baseline
+          persist-credentials: false
+      - name: setup go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: compile genuine baseline binary
+        working-directory: .review-retirement-baseline
+        run: go test -c -o "$RUNNER_TEMP/review-retirement-baseline.test" ./internal/memory
+      - name: exercise review retirement rollout
+        env:
+          LOBSLAW_REVIEW_RETIREMENT_BASELINE: ${{ runner.temp }}/review-retirement-baseline.test
+        run: go test -p 1 -parallel 1 -count=1 -timeout 5m -run '^TestRollingReviewRetirement$' ./internal/memory
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
   automatic-upgrade:
     runs-on: ubuntu-latest
     permissions:

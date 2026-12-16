@@ -353,7 +353,7 @@ func openContractNode(t *testing.T, target uint32) (string, crypto.Key) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, target) }); err != nil {
+	if err := store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, target, store.cipher) }); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Put(BucketEpisodicRecords, "kept", []byte("record")); err != nil {

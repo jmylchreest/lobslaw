@@ -177,6 +177,8 @@ func (n *Node) wireGateway() error {
 		Config:           n.consoleConfigView(),
 		Transcripts:      n.newSessionBrowser(),
 		Routines:         n.newRoutineLister(),
+		Reviews:          n.reviewStoreOrNil(),
+		ReviewSkills:     n.reviewSkillsOrNil(),
 		Memory:           n.newMemoryLister(),
 	}
 

@@ -11,7 +11,7 @@ import (
 
 func activateTestTeams(t *testing.T, s *Store) {
 	t.Helper()
-	if err := s.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, 2) }); err != nil {
+	if err := s.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, 2, s.cipher) }); err != nil {
 		t.Fatal(err)
 	}
 }
