@@ -160,6 +160,10 @@ func TestMergeHeadChangeAtDispatch(t *testing.T) {
 
 func TestReviewUsesEachUsersConnection(t *testing.T) {
 	s, alice, v, _ := writeFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSON(w, `{"head":{"sha":"`+strings.Repeat("a", 40)+`"}}`)
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/repos/alice/repo/pulls/7/reviews" {
 			t.Errorf("wrong request %s %s", r.Method, r.URL)
 		}
@@ -195,7 +199,7 @@ func TestReviewUsesEachUsersConnection(t *testing.T) {
 		ctx  context.Context
 	}{{"alice", alice}, {"bob", bob}} {
 		t.Run(tc.name, func(t *testing.T) {
-			result, err := s.Review(tc.ctx, "alice", "repo", 7, ReviewInput{Event: "APPROVE"})
+			result, err := s.Review(tc.ctx, "alice", "repo", 7, ReviewInput{Event: "APPROVE", CommitID: strings.Repeat("a", 40)})
 			if err != nil || result.User.Login != tc.name {
 				t.Fatalf("review login %+v %v", result, err)
 			}
@@ -207,6 +211,10 @@ func TestReviewEventsAndInlineValidation(t *testing.T) {
 	for _, event := range []string{"COMMENT", "APPROVE", "REQUEST_CHANGES"} {
 		t.Run(event, func(t *testing.T) {
 			s, ctx, _, _ := writeFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					writeJSON(w, `{"head":{"sha":"`+strings.Repeat("a", 40)+`"}}`)
+					return
+				}
 				var got ReviewInput
 				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 					t.Error(err)
@@ -230,6 +238,8 @@ func TestReviewEventsAndInlineValidation(t *testing.T) {
 		{"pending", ReviewInput{Event: "PENDING"}},
 		{"missing body", ReviewInput{Event: "REQUEST_CHANGES"}},
 		{"invalid sha", ReviewInput{Event: "APPROVE", CommitID: "main"}},
+		{"approve without commit", ReviewInput{Event: "APPROVE", Body: "ok"}},
+		{"request changes without commit", ReviewInput{Event: "REQUEST_CHANGES", Body: "no"}},
 		{"inline without commit", ReviewInput{Event: "APPROVE", Comments: []InlineComment{{Path: "a.go", Line: 1, Side: "RIGHT", Body: "finding"}}}},
 		{"invalid path", ReviewInput{Event: "APPROVE", CommitID: strings.Repeat("a", 40), Comments: []InlineComment{{Path: "../a", Line: 1, Side: "RIGHT", Body: "finding"}}}},
 		{"invalid line", ReviewInput{Event: "APPROVE", CommitID: strings.Repeat("a", 40), Comments: []InlineComment{{Path: "a", Side: "RIGHT", Body: "finding"}}}},
@@ -242,6 +252,35 @@ func TestReviewEventsAndInlineValidation(t *testing.T) {
 			s, ctx, _, _ := writeFixture(t, func(http.ResponseWriter, *http.Request) { t.Error("invalid review reached GitHub") })
 			if _, err := s.Review(ctx, "alice", "repo", 7, tc.input); err == nil {
 				t.Fatal("invalid review accepted")
+			}
+		})
+	}
+}
+
+func TestReviewBoundToReviewedHead(t *testing.T) {
+	head, stale := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		name, commit string
+		wantPost     bool
+	}{{"moved head refused before post", stale, false}, {"matching head posts commit_id", head, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			posted := ""
+			s, ctx, _, _ := writeFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					writeJSON(w, `{"head":{"sha":"`+head+`"}}`)
+					return
+				}
+				var got ReviewInput
+				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+					t.Error(err)
+				}
+				posted = got.CommitID
+				w.WriteHeader(http.StatusCreated)
+				writeJSON(w, `{"id":5}`)
+			})
+			_, err := s.Review(ctx, "alice", "repo", 7, ReviewInput{Event: "APPROVE", CommitID: tc.commit})
+			if tc.wantPost != (err == nil) || tc.wantPost != (posted == tc.commit) {
+				t.Fatalf("err=%v posted=%q", err, posted)
 			}
 		})
 	}

@@ -46,10 +46,10 @@ func githubWriteDefs() []*types.ToolDef {
 		case "github_review":
 			properties["event"] = map[string]any{"type": "string", "enum": []string{"COMMENT", "APPROVE", "REQUEST_CHANGES"}}
 			properties["body"] = map[string]any{"type": "string", "maxLength": github.MaxWriteBytes}
-			properties["commit_id"] = map[string]any{"type": "string", "description": "Full reviewed commit SHA; required with inline comments."}
+			properties["commit_id"] = map[string]any{"type": "string", "description": "Full reviewed head commit SHA; required for APPROVE, REQUEST_CHANGES and inline comments. The review is refused if the head has moved."}
 			properties["comments"] = map[string]any{"type": "array", "maxItems": github.MaxInlineComments, "items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"path", "line", "side", "body"}, "properties": map[string]any{"path": map[string]any{"type": "string"}, "line": map[string]any{"type": "integer", "minimum": 1}, "side": map[string]any{"type": "string", "enum": []string{"LEFT", "RIGHT"}}, "body": map[string]any{"type": "string", "maxLength": github.MaxWriteBytes}}}}
 			required = append(required, "event")
-			description = "Submit a pull request review with optional inline diff comments. COMMENT and REQUEST_CHANGES need a body."
+			description = "Submit a pull request review with optional inline diff comments. COMMENT and REQUEST_CHANGES need a body. APPROVE and REQUEST_CHANGES need commit_id, the head SHA that was reviewed."
 		case "github_merge":
 			properties["expected_head_sha"] = map[string]any{"type": "string"}
 			properties["decision"] = map[string]any{"type": "string", "maxLength": github.MaxWriteBytes, "description": "Reason for the merge decision, recorded in the audit before merging."}
