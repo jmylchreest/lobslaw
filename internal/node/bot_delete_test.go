@@ -135,3 +135,28 @@ func TestDeletingATeamLeadIsRefusedBeforeAnythingChanges(t *testing.T) {
 		t.Fatalf("a refused delete retired the bot: %v", err)
 	}
 }
+
+func TestDeletedBotQueueIsLeftAsRecorded(t *testing.T) {
+	n := scheduledContextNode(t, compute.NewMockProviderFunc(func(compute.ChatRequest, int) (compute.MockResponse, error) {
+		return compute.MockResponse{Content: "Done."}, nil
+	}))
+	ctx := t.Context()
+	if _, err := n.botSvc.Put(ctx, &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	item, err := n.inboxSvc.Post(ctx, &pb.BotInboxItem{Recipient: "worker", Sender: "operator", RequestedBy: "user:alice", Kind: pb.InboxKind_INBOX_KIND_TASK, Body: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.botSvc.Delete(ctx, "worker"); err != nil {
+		t.Fatal(err)
+	}
+	_ = n.drainRecipient(ctx, "worker")
+	got, err := n.inboxSvc.Get(ctx, "worker", item.Id)
+	if err != nil || got.Status != pb.InboxStatus_INBOX_STATUS_PENDING {
+		t.Fatalf("a deleted bot's item was worked or failed: %v, %v", got.GetStatus(), err)
+	}
+	if n.botSwitchedOff(ctx, "never-existed") {
+		t.Fatal("an unknown id must keep the old behaviour")
+	}
+}

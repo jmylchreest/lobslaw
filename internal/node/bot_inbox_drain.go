@@ -122,13 +122,16 @@ func (n *Node) drainRecipient(ctx context.Context, recipient string) error {
 	return n.drainOneInboxItem(ctx, recipient)
 }
 
-// botSwitchedOff reports a registered bot that is disabled, whose queue must wait untouched.
+// botSwitchedOff reports a disabled or retired bot, whose queue must be left exactly as recorded.
 func (n *Node) botSwitchedOff(ctx context.Context, botID string) bool {
 	if n.botSvc == nil {
 		return false
 	}
 	rec, err := n.botSvc.Get(ctx, botID)
-	return err == nil && !rec.GetEnabled()
+	if err != nil {
+		return n.botSvc.Retired(botID)
+	}
+	return !rec.GetEnabled()
 }
 
 // drainEach works each recipient in turn; a panic fails only its own recipient.

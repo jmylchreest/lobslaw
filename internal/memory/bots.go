@@ -89,6 +89,19 @@ func (s *BotService) Get(_ context.Context, id string) (*lobslawv1.BotRecord, er
 	return &rec, nil
 }
 
+// Retired reports a tombstoned identity, which Get hides as not found.
+func (s *BotService) Retired(id string) bool {
+	if s.store == nil {
+		return false
+	}
+	raw, err := s.store.Get(BucketBots, strings.TrimSpace(id))
+	if err != nil {
+		return false
+	}
+	var rec lobslawv1.BotRecord
+	return proto.Unmarshal(raw, &rec) == nil && rec.GetDeleted()
+}
+
 // List returns every bot ordered by id.
 func (s *BotService) List(_ context.Context) ([]*lobslawv1.BotRecord, error) {
 	if s.store == nil {
