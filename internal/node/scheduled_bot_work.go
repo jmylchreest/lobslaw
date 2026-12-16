@@ -28,12 +28,8 @@ func (n *Node) dispatchBotSchedule(ctx context.Context, task *pb.ScheduledTaskRe
 		return errors.New("scheduled bot work requires an inbox")
 	}
 	botID := strings.TrimPrefix(task.Owner, "bot:")
-	if n.botSwitchedOff(ctx, botID) {
-		// DECISION: a switched-off Hob's run is skipped with a nil return so the scheduler advances next_run once, with no error spam and no burst on switch-on.
-		if task.Params == nil {
-			task.Params = map[string]string{}
-		}
-		task.Params["last_dispatch_status"] = "skipped: the Hob is switched off"
+	// DECISION: a switched-off Hob's run is skipped with a nil return so the scheduler advances next_run once, with no error spam and no burst on switch-on.
+	if n.skipSwitchedOffRun(ctx, task) {
 		return nil
 	}
 	owner := task.Params["requested_by"]

@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -104,5 +105,44 @@ func TestDisabledBotScheduleSkipsWithoutQueueing(t *testing.T) {
 	}
 	if queued() != 1 {
 		t.Fatalf("after switching on, the schedule queued %d items, want 1", queued())
+	}
+}
+
+func TestSwitchedOffBotHoldsItsCommitmentsAndReviewSchedules(t *testing.T) {
+	n := scheduledContextNode(t, compute.NewMockProviderFunc(func(compute.ChatRequest, int) (compute.MockResponse, error) {
+		return compute.MockResponse{}, nil
+	}))
+	ctx := t.Context()
+	if _, err := n.botSvc.Put(ctx, &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	mine, user := &pb.AgentCommitment{Id: "c1", Owner: "bot:worker"}, &pb.AgentCommitment{Id: "c2", Owner: "user:alice"}
+	review := &pb.ScheduledTaskRecord{Id: "review", Owner: "bot:worker", Params: map[string]string{}}
+	if n.holdBotCommitment(mine) || n.holdBotCommitment(user) {
+		t.Fatal("an enabled Hob's commitment was held")
+	}
+	if err := n.runReviewTask(ctx, review); err == nil {
+		t.Fatal("test premise: an enabled Hob's review run should reach the unavailable service")
+	}
+
+	setBotEnabled(t, n, "worker", false)
+	if !n.holdBotCommitment(mine) || n.holdBotCommitment(user) {
+		t.Fatal("a switched-off Hob's commitment must be held, and only that Hob's")
+	}
+	for name, run := range map[string]func(context.Context, *pb.ScheduledTaskRecord) error{"review": n.runReviewTask, "discovery": n.runReviewDiscoveryTask} {
+		if err := run(ctx, review); err != nil {
+			t.Fatalf("%s run for a switched-off Hob must skip quietly: %v", name, err)
+		}
+	}
+
+	setBotEnabled(t, n, "worker", true)
+	if n.holdBotCommitment(mine) {
+		t.Fatal("switching on must release the commitment")
+	}
+	if err := n.botSvc.Delete(ctx, "worker"); err != nil {
+		t.Fatal(err)
+	}
+	if n.holdBotCommitment(mine) {
+		t.Fatal("a deleted Hob's commitment follows the delete path, not the hold")
 	}
 }

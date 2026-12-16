@@ -160,3 +160,32 @@ func TestDeletedBotQueueIsLeftAsRecorded(t *testing.T) {
 		t.Fatal("an unknown id must keep the old behaviour")
 	}
 }
+
+func TestDeletedBotTaskLinkedItemSurvivesADrainPass(t *testing.T) {
+	n := scheduledContextNode(t, compute.NewMockProviderFunc(func(compute.ChatRequest, int) (compute.MockResponse, error) {
+		return compute.MockResponse{Content: "Done."}, nil
+	}))
+	ctx := t.Context()
+	if _, err := n.botSvc.Put(ctx, &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	linked, err := n.inboxSvc.LinkTask(ctx, &pb.BotInboxItem{Recipient: "worker", Sender: "operator", RequestedBy: "user:alice", Kind: pb.InboxKind_INBOX_KIND_TASK, Body: "work"}, "task-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := console.New(console.Config{Bots: n.botSvc, Inbox: n.inboxSvc})
+	if err := svc.DeleteBot(ctx, &types.Claims{UserID: "alice"}, "worker"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := n.inboxSvc.Get(ctx, "worker", linked.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.drainRecipient(ctx, "worker"); err != nil {
+		t.Fatalf("drain pass: %v", err)
+	}
+	after, err := n.inboxSvc.Get(ctx, "worker", linked.Id)
+	if err != nil || !proto.Equal(before, after) || after.Status != pb.InboxStatus_INBOX_STATUS_WAITING || after.TaskId != "task-1" {
+		t.Fatalf("task-linked item changed: before %v, after %v, %v", before, after, err)
+	}
+}

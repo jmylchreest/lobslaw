@@ -79,6 +79,9 @@ type Config struct {
 
 	// Background runs handlers so node shutdown waits for them; nil leaves them untracked.
 	Background *lifecycle.Group
+
+	// HoldCommitment reports a pending commitment that must stay unclaimed for now; nil holds none.
+	HoldCommitment func(*lobslawv1.AgentCommitment) bool
 }
 
 // Raft is the subset of *memory.RaftNode the scheduler needs. Kept as
@@ -534,7 +537,7 @@ func (s *Scheduler) nextDueTime(now time.Time) (time.Time, error) {
 		if c.Status != string(statusPending) {
 			continue
 		}
-		if c.DueAt != nil {
+		if c.DueAt != nil && !s.holdCommitment(c) {
 			pick(c.DueAt.AsTime())
 		}
 	}
@@ -669,11 +672,20 @@ func (s *Scheduler) fireDue(ctx context.Context, now time.Time) {
 		if c.DueAt == nil || c.DueAt.AsTime().After(now) {
 			continue
 		}
+		if s.holdCommitment(c) {
+			s.log.Debug("scheduler: commitment held, left pending", "id", c.Id)
+			continue
+		}
 		s.log.Info("scheduler: firing commitment",
 			"id", c.Id, "handler_ref", c.HandlerRef,
 			"due_at", due, "lateness", now.Sub(due))
 		s.tryFireCommitment(ctx, c, now)
 	}
+}
+
+// holdCommitment reports a commitment the owner has asked to keep pending, so it is neither claimed nor marked done.
+func (s *Scheduler) holdCommitment(c *lobslawv1.AgentCommitment) bool {
+	return s.cfg.HoldCommitment != nil && s.cfg.HoldCommitment(c)
 }
 
 // hasTaskHandler reports whether this node registers the task's handler.

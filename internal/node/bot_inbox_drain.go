@@ -134,6 +134,34 @@ func (n *Node) botSwitchedOff(ctx context.Context, botID string) bool {
 	return !rec.GetEnabled()
 }
 
+// botDisabled reports a live bot that is switched off; a retired or unknown id is not held.
+func (n *Node) botDisabled(ctx context.Context, botID string) bool {
+	if n.botSvc == nil {
+		return false
+	}
+	rec, err := n.botSvc.Get(ctx, botID)
+	return err == nil && !rec.GetEnabled()
+}
+
+// holdBotCommitment keeps a switched-off Hob's due commitments pending so switching on delivers them late rather than never.
+func (n *Node) holdBotCommitment(c *lobslawv1.AgentCommitment) bool {
+	bot, ok := strings.CutPrefix(c.GetOwner(), "bot:")
+	return ok && n.botDisabled(context.Background(), bot)
+}
+
+// skipSwitchedOffRun records and reports a bot-owned scheduled run that must be skipped quietly.
+func (n *Node) skipSwitchedOffRun(ctx context.Context, task *lobslawv1.ScheduledTaskRecord) bool {
+	bot, ok := strings.CutPrefix(task.GetOwner(), "bot:")
+	if !ok || !n.botSwitchedOff(ctx, bot) {
+		return false
+	}
+	if task.Params == nil {
+		task.Params = map[string]string{}
+	}
+	task.Params["last_dispatch_status"] = "skipped: the Hob is switched off"
+	return true
+}
+
 // drainEach works each recipient in turn; a panic fails only its own recipient.
 func drainEach(ctx context.Context, log *slog.Logger, recipients []string, drain func(context.Context, string) error) {
 	for _, recipient := range recipients {
