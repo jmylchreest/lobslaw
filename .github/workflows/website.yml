@@ -6,6 +6,7 @@ on:
       - '.github/workflows/website.yml'
       - 'website/**'
       - 'docs/user/**'
+      - 'scripts/llms-txt.sh'
       - 'web/public/**'
       - 'web/design/hob/art/**'
   push:
