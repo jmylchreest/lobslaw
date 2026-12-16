@@ -20,6 +20,7 @@ type GitHubReviewerReads interface {
 	PullRequestCommits(context.Context, string, string, int) (github.Page[github.Commit], error)
 	PullRequestReviews(context.Context, string, string, int) (github.Page[github.Review], error)
 	PullRequestComments(context.Context, string, string, int) (github.Comments, error)
+	PullRequestTimeline(context.Context, string, string, int) (github.Timeline, error)
 	Compare(context.Context, string, string, string, string) (github.Comparison, error)
 }
 type GitHubWrites interface {
@@ -92,6 +93,8 @@ func githubAction(ctx context.Context, s GitHubOperations, name string, args map
 		return s.PullRequestReviews(ctx, owner, repo, number)
 	case "github_pull_request_comments":
 		return s.PullRequestComments(ctx, owner, repo, number)
+	case "github_pull_request_timeline":
+		return s.PullRequestTimeline(ctx, owner, repo, number)
 	case "github_comment":
 		return s.Comment(ctx, owner, repo, number, args["body"])
 	case "github_merge":
