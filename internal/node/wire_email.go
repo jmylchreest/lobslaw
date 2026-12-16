@@ -52,9 +52,10 @@ func (n *Node) wireEmail(ch config.GatewayChannelConfig, runner turn.Runner) err
 		channelState = memory.NewChannelStateService(n.raft, n.store)
 	}
 	h, err := gateway.NewEmailHandler(gateway.EmailConfig{
-		Address:            ch.Address,
-		TrustedAuthservIDs: ch.TrustedAuthservIDs,
-		UserScopes:         ch.UserScopes,
+		Address:              ch.Address,
+		TrustedAuthservIDs:   ch.TrustedAuthservIDs,
+		TrustedSenderDomains: ch.TrustedSenderDomains,
+		UserScopes:           ch.UserScopes,
 		Open: func(ctx context.Context) (gateway.EmailSource, error) {
 			m, err := mailbox.DialIMAP(ctx, imapCfg)
 			if err != nil {

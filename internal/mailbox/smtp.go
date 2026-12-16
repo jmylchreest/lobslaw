@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/smtp"
+	"net/textproto"
 	"strings"
 	"time"
 
@@ -40,8 +41,19 @@ type SMTPConfig struct {
 	TLS *tls.Config
 }
 
+// ErrNotSent reports a reply the server certainly did not accept, which can be sent again.
+var ErrNotSent = errors.New("mailbox: reply not sent")
+
+// ErrRefused reports a reply the server permanently refused; sending it again would fail the same way.
+var ErrRefused = errors.New("mailbox: reply refused")
+
+// smtpPermanentCode is the first permanent-failure reply code; 4xx replies are transient.
+const smtpPermanentCode = 500
+
 // Reply is one outgoing message in a thread.
 type Reply struct {
+	// MessageID is the reply's own ID, kept across attempts so a resend is recognisably the same mail; empty generates one.
+	MessageID  string
 	To         string
 	Subject    string
 	InReplyTo  string
@@ -51,19 +63,19 @@ type Reply struct {
 	Text      string
 }
 
-// Send delivers r and returns the Message-ID it was sent with.
+// Send delivers r and returns the Message-ID it was sent with. An error wrapping ErrNotSent may be retried; ErrRefused may not; any other error leaves acceptance uncertain.
 func Send(ctx context.Context, cfg SMTPConfig, r Reply) (string, error) {
 	msg, id, err := buildReply(cfg.From, r, time.Now())
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 	host, port, err := net.SplitHostPort(cfg.Addr)
 	if err != nil {
-		return "", fmt.Errorf("mailbox: smtp address: %w", err)
+		return "", fmt.Errorf("%w: smtp address: %w", ErrRefused, err)
 	}
 	conn, err := cfg.Dial(ctx, cfg.Addr)
 	if err != nil {
-		return "", fmt.Errorf("mailbox: smtp dial: %w", err)
+		return "", fmt.Errorf("%w: smtp dial: %w", ErrNotSent, err)
 	}
 	defer func() { _ = conn.Close() }()
 	if deadline, ok := ctx.Deadline(); ok {
@@ -76,48 +88,67 @@ func Send(ctx context.Context, cfg SMTPConfig, r Reply) (string, error) {
 		conn = tls.Client(conn, tlsCfg)
 	}
 	if err := deliver(conn, host, port != smtpTLSPort, tlsCfg, cfg, r.To, msg); err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
 		return "", fmt.Errorf("mailbox: smtp: %w", err)
 	}
 	return id, nil
 }
 
+// beforeData classes a failure before the message was handed over: never accepted, so refused if the server said so permanently, else retryable.
+func beforeData(step string, err error) error {
+	if code, ok := smtpCode(err); ok && code >= smtpPermanentCode {
+		return fmt.Errorf("%w: %s: %w", ErrRefused, step, err)
+	}
+	return fmt.Errorf("%w: %s: %w", ErrNotSent, step, err)
+}
+
+// smtpCode is the reply code of a server error, if err is one.
+func smtpCode(err error) (int, bool) {
+	if te, ok := errors.AsType[*textproto.Error](err); ok {
+		return te.Code, true
+	}
+	return 0, false
+}
+
 func deliver(conn net.Conn, host string, startTLS bool, tlsCfg *tls.Config, cfg SMTPConfig, to string, msg []byte) error {
 	c, err := smtp.NewClient(conn, host)
 	if err != nil {
-		return err
+		return beforeData("greeting", err)
 	}
 	defer func() { _ = c.Close() }()
 	if startTLS {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return errors.New("server does not offer STARTTLS; refusing to send credentials in clear")
+			return fmt.Errorf("%w: server does not offer STARTTLS; refusing to send credentials in clear", ErrRefused)
 		}
 		if err := c.StartTLS(tlsCfg); err != nil {
-			return fmt.Errorf("starttls: %w", err)
+			return beforeData("starttls", err)
 		}
 	}
 	if err := c.Auth(smtp.PlainAuth("", cfg.Username, cfg.Password, host)); err != nil {
-		return fmt.Errorf("auth: %w", err)
+		return beforeData("auth", err)
 	}
 	if err := c.Mail(cfg.From); err != nil {
-		return fmt.Errorf("mail from: %w", err)
+		return beforeData("mail from", err)
 	}
 	if err := c.Rcpt(to); err != nil {
-		return fmt.Errorf("rcpt to: %w", err)
+		return beforeData("rcpt to", err)
 	}
 	w, err := c.Data()
 	if err != nil {
-		return fmt.Errorf("data: %w", err)
+		return beforeData("data", err)
 	}
 	if _, err := w.Write(msg); err != nil {
-		return fmt.Errorf("data: %w", err)
+		return beforeData("data", err)
 	}
+	// The server answers the end of the message: a reply code is a verdict, a lost connection leaves acceptance unknown.
 	if err := w.Close(); err != nil {
-		return fmt.Errorf("data: %w", err)
+		if _, ok := smtpCode(err); ok {
+			return beforeData("end of data", err)
+		}
+		return fmt.Errorf("end of data, acceptance unknown: %w", err)
 	}
-	return c.Quit()
+	// Accepted already; a failed QUIT changes nothing.
+	_ = c.Quit()
+	return nil
 }
 
 // buildReply renders r as a UTF-8 quoted-printable text message from from, with a Message-ID carrying its thread key.
@@ -130,9 +161,11 @@ func buildReply(from string, r Reply, now time.Time) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("mailbox: to address: %w", err)
 	}
-	id, err := newMessageID(r.ThreadKey, domainOf(fromAddr.Address))
-	if err != nil {
-		return nil, "", err
+	id := r.MessageID
+	if id == "" {
+		if id, err = NewMessageID(r.ThreadKey, fromAddr.Address); err != nil {
+			return nil, "", err
+		}
 	}
 	var h mail.Header
 	h.SetDate(now)
@@ -175,8 +208,9 @@ func replySubject(subject string) string {
 	return replyPrefix + subject
 }
 
-// newMessageID returns an ID carrying the thread key, which ThreadKey reads back.
-func newMessageID(threadKey, domain string) (string, error) {
+// NewMessageID returns an ID at from's domain carrying the thread key, which ThreadKey reads back.
+func NewMessageID(threadKey, from string) (string, error) {
+	domain := domainOf(from)
 	random := make([]byte, messageIDRandomBytes)
 	if _, err := rand.Read(random); err != nil {
 		return "", fmt.Errorf("mailbox: message id: %w", err)

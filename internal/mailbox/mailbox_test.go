@@ -105,25 +105,31 @@ func TestParseHeaderNeedsOneSender(t *testing.T) {
 func TestAuthenticate(t *testing.T) {
 	t.Parallel()
 	trusted := []string{trustedServer, "*.messagingengine.com"}
+	binding := []string{"example.com"}
 	cases := map[string]struct {
+		from    string
 		results []string
 		ok      bool
 	}{
-		"dmarc pass":            {[]string{trustedServer + "; dmarc=pass header.from=example.com"}, true},
-		"aligned dkim":          {[]string{trustedServer + "; dkim=pass header.d=mail.example.com"}, true},
-		"aligned spf":           {[]string{trustedServer + "; spf=pass smtp.mailfrom=bounce@example.com"}, true},
-		"wildcard server":       {[]string{"mx6.messagingengine.com; dkim=pass header.d=example.com"}, true},
-		"unaligned dkim":        {[]string{trustedServer + "; dkim=pass header.d=attacker.org"}, false},
-		"dkim fail":             {[]string{trustedServer + "; dkim=fail header.d=example.com; spf=softfail smtp.mailfrom=example.com"}, false},
-		"untrusted server":      {[]string{"mx.attacker.org; dmarc=pass header.from=example.com"}, false},
-		"forged lower header":   {[]string{trustedServer + "; spf=fail smtp.mailfrom=example.com", trustedServer + "; dmarc=pass header.from=example.com"}, false},
-		"public suffix only":    {[]string{trustedServer + "; dkim=pass header.d=com"}, false},
-		"no results":            {nil, false},
-		"dmarc for other from":  {[]string{trustedServer + "; dmarc=pass header.from=attacker.org"}, false},
-		"wildcard not the apex": {[]string{"messagingengine.com; dmarc=pass header.from=example.com"}, false},
+		"dmarc pass, binding domain":       {"alice@example.com", []string{trustedServer + "; dmarc=pass header.from=example.com"}, true},
+		"aligned dkim, binding domain":     {"alice@example.com", []string{trustedServer + "; dkim=pass header.d=mail.example.com"}, true},
+		"aligned spf, binding domain":      {"alice@example.com", []string{trustedServer + "; spf=pass smtp.mailfrom=bounce@example.com"}, true},
+		"wildcard server":                  {"alice@example.com", []string{"mx6.messagingengine.com; dkim=pass header.d=example.com"}, true},
+		"smtp.auth for the exact mailbox":  {"bob@corp.example.org", []string{trustedServer + "; auth=pass smtp.auth=bob@corp.example.org"}, true},
+		"smtp.auth for another mailbox":    {"bob@corp.example.org", []string{trustedServer + "; auth=pass smtp.auth=eve@corp.example.org"}, false},
+		"domain pass, domain not declared": {"bob@corp.example.org", []string{trustedServer + "; dmarc=pass header.from=corp.example.org"}, false},
+		"unaligned dkim":                   {"alice@example.com", []string{trustedServer + "; dkim=pass header.d=attacker.org"}, false},
+		"dkim fail":                        {"alice@example.com", []string{trustedServer + "; dkim=fail header.d=example.com; spf=softfail smtp.mailfrom=example.com"}, false},
+		"untrusted server":                 {"alice@example.com", []string{"mx.attacker.org; dmarc=pass header.from=example.com"}, false},
+		"forged lower header":              {"alice@example.com", []string{trustedServer + "; spf=fail smtp.mailfrom=example.com", trustedServer + "; dmarc=pass header.from=example.com"}, false},
+		"forged lower smtp.auth":           {"bob@corp.example.org", []string{trustedServer + "; spf=none", trustedServer + "; auth=pass smtp.auth=bob@corp.example.org"}, false},
+		"public suffix only":               {"alice@example.com", []string{trustedServer + "; dkim=pass header.d=com"}, false},
+		"no results":                       {"alice@example.com", nil, false},
+		"dmarc for another from":           {"alice@example.com", []string{trustedServer + "; dmarc=pass header.from=attacker.org"}, false},
+		"wildcard does not match the apex": {"alice@example.com", []string{"messagingengine.com; dmarc=pass header.from=example.com"}, false},
 	}
 	for name, tc := range cases {
-		err := Authenticate(Header{From: "alice@example.com", AuthResults: tc.results}, trusted)
+		err := Authenticate(Header{From: tc.from, AuthResults: tc.results}, trusted, binding)
 		if (err == nil) != tc.ok {
 			t.Errorf("%s: err = %v, want ok=%v", name, err, tc.ok)
 		}
@@ -277,9 +283,11 @@ func TestIMAPRefusesServerWithoutTLS(t *testing.T) {
 type smtpServer struct {
 	tls      *tls.Config
 	starttls bool
-	mu       sync.Mutex
-	auth     string
-	data     string
+	// rcpt is the reply to RCPT TO; empty accepts.
+	rcpt string
+	mu   sync.Mutex
+	auth string
+	data string
 }
 
 func (s *smtpServer) serve(t *testing.T) string {
@@ -334,6 +342,8 @@ func (s *smtpServer) session(conn net.Conn) {
 			s.auth = string(raw)
 			s.mu.Unlock()
 			say("235 ok")
+		case strings.HasPrefix(cmd, "RCPT") && s.rcpt != "":
+			say(s.rcpt)
 		case strings.HasPrefix(cmd, "MAIL"), strings.HasPrefix(cmd, "RCPT"):
 			say("250 ok")
 		case cmd == "DATA":
@@ -364,7 +374,8 @@ func TestSendRequiresSTARTTLSAndThreadsTheReply(t *testing.T) {
 	serverTLS, clientTLS := tlsPair(t)
 	srv := &smtpServer{tls: serverTLS, starttls: true}
 	addr := srv.serve(t)
-	cfg := SMTPConfig{Addr: addr, Username: "bot@example.net", Password: "pw", From: "bot@example.net", Dial: dial, TLS: clientTLS}
+	pass := rand.Text()
+	cfg := SMTPConfig{Addr: addr, Username: "bot@example.net", Password: pass, From: "bot@example.net", Dial: dial, TLS: clientTLS}
 	id, err := Send(t.Context(), cfg, Reply{To: "alice@example.com", Subject: "Quote", InReplyTo: "root@example.com", References: []string{"root@example.com"}, ThreadKey: ThreadKey(Header{MessageID: "root@example.com"}), Text: "Booked."})
 	if err != nil {
 		t.Fatal(err)
@@ -372,13 +383,13 @@ func TestSendRequiresSTARTTLSAndThreadsTheReply(t *testing.T) {
 	srv.mu.Lock()
 	data, auth := srv.data, srv.auth
 	srv.mu.Unlock()
-	if !strings.Contains(auth, "pw") || !strings.Contains(data, "In-Reply-To: <root@example.com>") || !strings.Contains(data, "Message-Id: <"+id+">") {
+	if !strings.Contains(auth, pass) || !strings.Contains(data, "In-Reply-To: <root@example.com>") || !strings.Contains(data, "Message-Id: <"+id+">") {
 		t.Fatalf("auth %q, data:\n%s", auth, data)
 	}
 
 	plain := &smtpServer{}
 	cfg.Addr = plain.serve(t)
-	if _, err := Send(t.Context(), cfg, Reply{To: "alice@example.com", Subject: "x", ThreadKey: "k", Text: "y"}); err == nil || !strings.Contains(err.Error(), "STARTTLS") {
+	if _, err := Send(t.Context(), cfg, Reply{To: "alice@example.com", Subject: "x", ThreadKey: "k", Text: "y"}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "STARTTLS") {
 		t.Fatalf("sent without STARTTLS: %v", err)
 	}
 	plain.mu.Lock()
@@ -389,3 +400,26 @@ func TestSendRequiresSTARTTLSAndThreadsTheReply(t *testing.T) {
 }
 
 var _ io.Reader = literal{}
+
+// A failure the server certainly did not accept can be retried; a permanent refusal cannot.
+func TestSendClassesFailures(t *testing.T) {
+	t.Parallel()
+	serverTLS, clientTLS := tlsPair(t)
+	reply := Reply{MessageID: "lobslaw.fixed@example.net", To: "alice@example.com", Subject: "x", ThreadKey: "k", Text: "y"}
+	for rcpt, want := range map[string]error{"450 mailbox busy": ErrNotSent, "550 no such user": ErrRefused} {
+		srv := &smtpServer{tls: serverTLS, starttls: true, rcpt: rcpt}
+		cfg := SMTPConfig{Addr: srv.serve(t), Username: "bot@example.net", Password: rand.Text(), From: "bot@example.net", Dial: dial, TLS: clientTLS}
+		if _, err := Send(t.Context(), cfg, reply); !errors.Is(err, want) {
+			t.Errorf("%s: err = %v, want %v", rcpt, err, want)
+		}
+	}
+	refused := func(context.Context, string) (net.Conn, error) { return nil, errors.New("connection refused") }
+	if _, err := Send(t.Context(), SMTPConfig{Addr: "127.0.0.1:1", From: "bot@example.net", Dial: refused}, reply); !errors.Is(err, ErrNotSent) {
+		t.Errorf("unreachable server: err = %v, want ErrNotSent", err)
+	}
+	srv := &smtpServer{tls: serverTLS, starttls: true}
+	cfg := SMTPConfig{Addr: srv.serve(t), Username: "bot@example.net", Password: rand.Text(), From: "bot@example.net", Dial: dial, TLS: clientTLS}
+	if id, err := Send(t.Context(), cfg, reply); err != nil || id != reply.MessageID {
+		t.Fatalf("id = %q, err = %v; a resend must keep its Message-ID", id, err)
+	}
+}

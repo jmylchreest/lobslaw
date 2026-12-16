@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -38,8 +39,10 @@ const (
 	emailCallTimeout = time.Minute
 	// emailMaxPerPoll caps the messages looked at in one poll, so a full inbox is worked through over several.
 	emailMaxPerPoll = 50
-	// emailMaxIgnored bounds the set of messages already refused, which keeps them from being fetched every poll.
-	emailMaxIgnored = 4096
+	// emailMaxSendAttempts is how many polls a reply the server never accepted is offered again before it is dropped.
+	emailMaxSendAttempts = 60
+	// emailMaxOutbox caps replies waiting to be sent; a reply over it is sent once and not kept.
+	emailMaxOutbox = 256
 	// emailMaxReplyBytes caps one outgoing message.
 	emailMaxReplyBytes = 256 << 10
 	// emailKeyBytes is the length, in bytes, of the hashes that name senders, messages and conversations.
@@ -47,6 +50,9 @@ const (
 	// emailLeaseWait is how long a message waits for a conversation another node still holds.
 	emailLeaseWait = DefaultHardTimeout + time.Minute
 )
+
+// emailOutboxKey names the outbox in channel state.
+const emailOutboxKey = "outbox"
 
 // emailTruncated ends a reply cut at emailMaxReplyBytes.
 const emailTruncated = "\n\n[reply truncated]"
@@ -67,6 +73,8 @@ type EmailConfig struct {
 	Address string
 	// TrustedAuthservIDs name the receiving server whose Authentication-Results are believed.
 	TrustedAuthservIDs []string
+	// TrustedSenderDomains are domains that bind each account to its own address, so a domain pass names the mailbox.
+	TrustedSenderDomains []string
 	// UserScopes maps a sender address to a lobslaw scope; anyone unlisted is left unread and never answered.
 	UserScopes map[string]string
 
@@ -123,15 +131,22 @@ type EmailHandler struct {
 	srcMu sync.Mutex
 	src   EmailSource
 
-	// mu guards what the poller and turns share: messages in flight and refused UIDs.
-	mu          sync.Mutex
-	inflight    map[string]bool
-	ignored     map[uint32]bool
+	// mu guards what the poller and turns share: messages in flight, the scan cursor and messages to look at again.
+	mu       sync.Mutex
+	inflight map[string]bool
+	// cursor is the highest UID looked at under uidValidity; deferred are lower UIDs to look at again.
+	cursor      uint32
+	deferred    map[uint32]bool
 	uidValidity uint32
+
+	// outboxMu serialises the outbox of replies not yet accepted; outbox is that record when ChannelState is nil, and sending the replies being tried now.
+	outboxMu sync.Mutex
+	outbox   []emailOutgoing
+	sending  map[string]bool
 
 	// seenMu serialises reading and rewriting a sender's seen record; seen is that record when ChannelState is nil.
 	seenMu sync.Mutex
-	seen   map[string][]string
+	seen   map[string][]emailSeen
 }
 
 // NewEmailHandler builds the handler. A user_scopes key that is not an address, or two keys for one address, is refused.
@@ -187,8 +202,9 @@ func NewEmailHandler(cfg EmailConfig, runner turn.Runner) (*EmailHandler, error)
 		leaseWait:  emailLeaseWait,
 		retryMin:   emailRetryMin,
 		inflight:   make(map[string]bool),
-		ignored:    make(map[uint32]bool),
-		seen:       make(map[string][]string),
+		deferred:   make(map[uint32]bool),
+		sending:    make(map[string]bool),
+		seen:       make(map[string][]emailSeen),
 	}
 	var leaser SessionLeaser
 	if cfg.Leaser != nil {
@@ -296,61 +312,92 @@ func (h *EmailHandler) currentSource() EmailSource {
 
 // Poll looks at unread mail once, starting a turn for each message from a bound, authenticated sender. Its error means the connection should be replaced.
 func (h *EmailHandler) Poll(ctx context.Context, src EmailSource) error {
+	h.flushOutbox(ctx)
 	callCtx, cancel := context.WithTimeout(ctx, emailCallTimeout)
 	defer cancel()
 	uids, err := src.Unseen(callCtx)
 	if err != nil {
 		return fmt.Errorf("email: search: %w", err)
 	}
-	fresh := h.unconsidered(src.UIDValidity(), uids)
-	if len(fresh) == 0 {
+	candidates := h.candidates(src.UIDValidity(), uids)
+	if len(candidates) == 0 {
 		return nil
 	}
-	envs, err := src.Headers(callCtx, fresh)
+	envs, err := src.Headers(callCtx, candidates)
 	if err != nil {
 		return fmt.Errorf("email: fetch headers: %w", err)
 	}
+	slices.SortFunc(envs, func(a, b mailbox.Envelope) int { return cmp.Compare(a.UID, b.UID) })
 	for _, env := range envs {
+		h.undefer(env.UID)
 		if err := h.consider(ctx, src, env); err != nil {
 			return err
 		}
+		// Only once considered, so a dropped connection looks at the message again.
+		h.advance(env.UID)
 	}
 	return nil
 }
 
-// unconsidered drops UIDs already refused, keeping at most emailMaxPerPoll; a new UIDVALIDITY forgets every refusal.
-func (h *EmailHandler) unconsidered(uidValidity uint32, uids []uint32) []uint32 {
+// candidates picks the unread mail to look at: deferred messages still unread, then those past the cursor, at most emailMaxPerPoll. A new UIDVALIDITY starts the scan again.
+func (h *EmailHandler) candidates(uidValidity uint32, unseen []uint32) []uint32 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if uidValidity != h.uidValidity || len(h.ignored) > emailMaxIgnored {
-		h.uidValidity = uidValidity
-		clear(h.ignored)
+	if uidValidity != h.uidValidity {
+		h.uidValidity, h.cursor = uidValidity, 0
+		clear(h.deferred)
 	}
+	unread := make(map[uint32]bool, len(unseen))
 	var out []uint32
-	for _, uid := range uids {
-		if !h.ignored[uid] {
+	for _, uid := range unseen {
+		unread[uid] = true
+		if h.deferred[uid] && len(out) < emailMaxPerPoll {
 			out = append(out, uid)
 		}
+	}
+	// A deferred message read elsewhere needs nothing more.
+	maps.DeleteFunc(h.deferred, func(uid uint32, _ bool) bool { return !unread[uid] })
+	for _, uid := range unseen {
 		if len(out) == emailMaxPerPoll {
 			break
+		}
+		if uid > h.cursor && !h.deferred[uid] {
+			out = append(out, uid)
 		}
 	}
 	return out
 }
 
-// ignore leaves a message unread and stops it being fetched again while this UIDVALIDITY lasts.
-func (h *EmailHandler) ignore(uid uint32, msg string, args ...any) {
+// advance moves the scan cursor past a considered message.
+func (h *EmailHandler) advance(uid uint32) {
 	h.mu.Lock()
-	h.ignored[uid] = true
+	h.cursor = max(h.cursor, uid)
 	h.mu.Unlock()
-	h.log.Info("email: "+msg+"; left unread", args...)
+}
+
+// deferUID marks a message to be looked at again on later polls.
+func (h *EmailHandler) deferUID(uid uint32) {
+	h.mu.Lock()
+	h.deferred[uid] = true
+	h.mu.Unlock()
+}
+
+func (h *EmailHandler) undefer(uid uint32) {
+	h.mu.Lock()
+	delete(h.deferred, uid)
+	h.mu.Unlock()
+}
+
+// ignore leaves a message unread; the scan cursor moves past it, so it is not fetched again until a restart.
+func (h *EmailHandler) ignore(uid uint32, msg string, args ...any) {
+	h.log.Info("email: "+msg+"; left unread", append([]any{"uid", uid}, args...)...)
 }
 
 // consider decides whether one message becomes a turn: from a bound sender the receiving server authenticated, not automatic, not seen before.
 func (h *EmailHandler) consider(ctx context.Context, src EmailSource, env mailbox.Envelope) error {
 	hdr, err := mailbox.ParseHeader(env.Header)
 	if err != nil {
-		h.ignore(env.UID, "unreadable message", "uid", env.UID, "err", err)
+		h.ignore(env.UID, "unreadable message", "err", err)
 		return nil
 	}
 	if hdr.MessageID == "" {
@@ -358,37 +405,42 @@ func (h *EmailHandler) consider(ctx context.Context, src EmailSource, env mailbo
 	}
 	switch {
 	case hdr.From == h.cfg.Address:
-		h.ignore(env.UID, "mail from the bot's own address", "uid", env.UID)
+		h.ignore(env.UID, "mail from the bot's own address")
 		return nil
 	case hdr.Automatic:
-		h.ignore(env.UID, "automatic mail ignored", "uid", env.UID)
+		h.ignore(env.UID, "automatic mail ignored")
 		return nil
 	}
 	// Before identity resolution, which fails open to a derived id.
 	scope, ok := h.resolveScope(hdr.From)
 	if !ok {
-		h.ignore(env.UID, "sender not in user_scopes", "uid", env.UID, "sender", emailHash(hdr.From))
+		h.ignore(env.UID, "sender not in user_scopes", "sender", emailHash(hdr.From))
 		return nil
 	}
-	if err := mailbox.Authenticate(hdr, h.cfg.TrustedAuthservIDs); err != nil {
-		h.ignore(env.UID, "sender not authenticated", "uid", env.UID, "sender", emailHash(hdr.From), "err", err)
+	if err := mailbox.Authenticate(hdr, h.cfg.TrustedAuthservIDs, h.cfg.TrustedSenderDomains); err != nil {
+		h.ignore(env.UID, "sender not authenticated", "sender", emailHash(hdr.From), "err", err)
 		return nil
 	}
 	msg := emailMessage{uid: env.UID, uidValidity: src.UIDValidity(), sender: hdr.From, header: hdr, key: emailHash(hdr.MessageID), received: time.Now()}
 	if !h.claim(msg.key) {
 		return nil
 	}
-	first, err := h.firstDelivery(ctx, msg.sender, msg.key)
+	prior, err := h.recordPending(ctx, msg.sender, msg.key)
 	if err != nil {
 		h.release(msg.key)
+		h.deferUID(env.UID)
 		h.log.Error("email: could not record the message; leaving it unread to retry", "uid", env.UID, "err", err)
 		return nil
 	}
-	if !first {
+	switch prior {
+	case emailDone:
 		// Handled before, and its read flag was lost: set it now.
 		h.markSeen(ctx, msg)
 		h.release(msg.key)
 		return nil
+	case emailPending:
+		// Recorded by a poller that stopped before its turn was taken; nothing acted on it, so it runs now.
+		h.log.Info("email: picking up a message recorded but never started", "uid", env.UID)
 	}
 	callCtx, cancel := context.WithTimeout(ctx, emailCallTimeout)
 	raw, err := src.Body(callCtx, env.UID, env.Size)
@@ -396,8 +448,7 @@ func (h *EmailHandler) consider(ctx context.Context, src EmailSource, env mailbo
 	switch {
 	case errors.Is(err, mailbox.ErrTooLarge):
 		h.reply(ctx, msg, "That email is too large for me to read, so I haven't acted on it.")
-		h.markSeen(ctx, msg)
-		h.release(msg.key)
+		h.finish(ctx, msg)
 		return nil
 	case err != nil:
 		h.forget(ctx, msg.sender, msg.key)
@@ -407,8 +458,7 @@ func (h *EmailHandler) consider(ctx context.Context, src EmailSource, env mailbo
 	parsed, err := mailbox.ParseMessage(raw)
 	if err != nil || (strings.TrimSpace(parsed.Text) == "" && parsed.Attachments == 0) {
 		h.log.Info("email: message without readable text; marked read", "uid", env.UID, "err", err)
-		h.markSeen(ctx, msg)
-		h.release(msg.key)
+		h.finish(ctx, msg)
 		return nil
 	}
 	msg.text = emailTurnText(parsed)
@@ -492,22 +542,61 @@ func emailSessionID(sender, threadKey string) string {
 	return emailHash(sender + "\x00" + threadKey)
 }
 
-// firstDelivery reports whether a message is new, and records it before anything acts on it.
-func (h *EmailHandler) firstDelivery(ctx context.Context, sender, key string) (bool, error) {
+// emailSeenState is how far a recorded message got.
+type emailSeenState int
+
+const (
+	emailUnseen emailSeenState = iota
+	// emailPending is recorded before anything acts on a message; a poller that stops leaves it to be picked up.
+	emailPending
+	// emailDone is a message whose turn was taken, or that was let go on purpose.
+	emailDone
+)
+
+// emailSeen is one message in a sender's record.
+type emailSeen struct {
+	Key  string `json:"k"`
+	Done bool   `json:"d,omitempty"`
+}
+
+// recordPending records a message before anything acts on it, and reports how far an earlier record of it got.
+func (h *EmailHandler) recordPending(ctx context.Context, sender, key string) (emailSeenState, error) {
 	h.seenMu.Lock()
 	defer h.seenMu.Unlock()
 	seen, err := h.loadSeen(ctx, sender)
 	if err != nil {
-		return false, err
+		return emailUnseen, err
 	}
-	if slices.Contains(seen, key) {
-		return false, nil
+	if i := slices.IndexFunc(seen, func(e emailSeen) bool { return e.Key == key }); i >= 0 {
+		if seen[i].Done {
+			return emailDone, nil
+		}
+		return emailPending, nil
 	}
-	seen = append(seen, key)
+	seen = append(seen, emailSeen{Key: key})
 	if over := len(seen) - emailSeenPerSender; over > 0 {
 		seen = seen[over:]
 	}
-	return true, h.storeSeen(ctx, sender, seen)
+	return emailUnseen, h.storeSeen(ctx, sender, seen)
+}
+
+// recordDone marks a recorded message as handled.
+func (h *EmailHandler) recordDone(ctx context.Context, sender, key string) error {
+	h.seenMu.Lock()
+	defer h.seenMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), emailCallTimeout)
+	defer cancel()
+	seen, err := h.loadSeen(ctx, sender)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(seen, func(e emailSeen) bool { return e.Key == key })
+	if i < 0 {
+		seen = append(seen, emailSeen{Key: key, Done: true})
+	} else {
+		seen[i].Done = true
+	}
+	return h.storeSeen(ctx, sender, seen)
 }
 
 // forget takes a message the handler gave up on out of the record, so it is acted on when it is read again.
@@ -518,16 +607,17 @@ func (h *EmailHandler) forget(ctx context.Context, sender, key string) {
 	defer cancel()
 	seen, err := h.loadSeen(ctx, sender)
 	if err == nil {
-		err = h.storeSeen(ctx, sender, slices.DeleteFunc(seen, func(k string) bool { return k == key }))
+		err = h.storeSeen(ctx, sender, slices.DeleteFunc(seen, func(e emailSeen) bool { return e.Key == key }))
 	}
 	if err != nil {
-		h.log.Warn("email: could not clear a message from the record; it will not be acted on again", "sender", emailHash(sender), "err", err)
+		// Still pending, so the next poller to see it unread picks it up.
+		h.log.Warn("email: could not clear a message from the record; it stays pending and will be picked up", "sender", emailHash(sender), "err", err)
 	}
 }
 
-func (h *EmailHandler) loadSeen(ctx context.Context, sender string) ([]string, error) {
+func (h *EmailHandler) loadSeen(ctx context.Context, sender string) ([]emailSeen, error) {
 	if h.cfg.ChannelState == nil {
-		return h.seen[sender], nil
+		return slices.Clone(h.seen[sender]), nil
 	}
 	raw, err := h.cfg.ChannelState.Get(ctx, ChannelEmail, "seen-"+emailHash(sender))
 	switch {
@@ -536,14 +626,14 @@ func (h *EmailHandler) loadSeen(ctx context.Context, sender string) ([]string, e
 	case err != nil:
 		return nil, err
 	}
-	var seen []string
+	var seen []emailSeen
 	if err := json.Unmarshal(raw, &seen); err != nil {
 		return nil, fmt.Errorf("email: seen record: %w", err)
 	}
 	return seen, nil
 }
 
-func (h *EmailHandler) storeSeen(ctx context.Context, sender string, seen []string) error {
+func (h *EmailHandler) storeSeen(ctx context.Context, sender string, seen []emailSeen) error {
 	if h.cfg.ChannelState == nil {
 		h.seen[sender] = seen
 		return nil
@@ -562,20 +652,21 @@ func (h *EmailHandler) handleTurn(ctx context.Context, msg emailMessage) {
 	session := SessionRef{Channel: ChannelEmail, ChannelID: emailSessionID(msg.sender, mailbox.ThreadKey(msg.header)), UserID: msg.claims.UserID}
 
 	if name, args, ok := telegramCommand(msg.text); ok && h.commands.Has(name) {
-		h.markSeen(ctx, msg)
+		h.markHandled(ctx, msg)
 		h.reply(ctx, msg, h.commands.Dispatch(ctx, CommandRequest{Name: name, Args: args, Claims: msg.claims, Session: session}))
 		return
 	}
 
 	lease, disposition, held := h.admit(ctx, cacheKey(session), turnID, msg.text, msg.received)
 	if held {
-		// Not marked read and not kept as seen: nothing has acted on it, so the next poll tries again.
+		// Not marked read and not kept as seen: nothing has acted on it, so a later poll tries again.
 		h.log.Warn("email: conversation still held by another node; leaving the message unread", "turn_id", turnID)
 		h.forget(ctx, msg.sender, msg.key)
+		h.deferUID(msg.uid)
 		return
 	}
-	// Read only now: the message is part of a turn, or was let go on purpose.
-	h.markSeen(ctx, msg)
+	// Done and read only now: the message is part of a turn, or was let go on purpose.
+	h.markHandled(ctx, msg)
 	if disposition != Admitted {
 		h.log.Info("email: message dropped by queue policy", "turn_id", turnID, "mode", h.gate.Mode())
 		if disposition == Dropped && h.gate.Mode() == QueueOff {
@@ -670,31 +761,193 @@ func (h *EmailHandler) markSeen(ctx context.Context, msg emailMessage) {
 	defer cancel()
 	if err := src.MarkSeen(ctx, msg.uid); err != nil {
 		h.log.Warn("email: could not mark a message read; the next poll will", "uid", msg.uid, "err", err)
+		h.deferUID(msg.uid)
 	}
 }
 
-// reply answers msg in its thread. Errors are logged: the turn has happened, and there is nowhere left to report a failed delivery.
+// markHandled records the message as done, then marks it read, so a poller that takes over never runs it again.
+func (h *EmailHandler) markHandled(ctx context.Context, msg emailMessage) {
+	if err := h.recordDone(ctx, msg.sender, msg.key); err != nil {
+		h.log.Warn("email: could not record a message as handled; it is marked read, so it will not run again unless it is marked unread", "uid", msg.uid, "err", err)
+	}
+	h.markSeen(ctx, msg)
+}
+
+// finish ends a message handled without a turn.
+func (h *EmailHandler) finish(ctx context.Context, msg emailMessage) {
+	h.markHandled(ctx, msg)
+	h.release(msg.key)
+}
+
+// reply answers msg in its thread. The reply is kept in the outbox until the server accepts it, so a mail server that is down delays it rather than losing it.
 func (h *EmailHandler) reply(ctx context.Context, msg emailMessage, text string) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), emailCallTimeout)
-	defer cancel()
 	refs := slices.Clone(msg.header.References)
 	if !slices.Contains(refs, msg.header.MessageID) {
 		refs = append(refs, msg.header.MessageID)
 	}
-	_, err := h.cfg.Send(ctx, mailbox.Reply{
+	key := mailbox.ThreadKey(msg.header)
+	id, err := mailbox.NewMessageID(key, h.cfg.Address)
+	if err != nil {
+		h.log.Error("email: reply not sent", "uid", msg.uid, "err", err)
+		return
+	}
+	r := mailbox.Reply{
+		MessageID:  id,
 		To:         msg.sender,
 		Subject:    msg.header.Subject,
 		InReplyTo:  msg.header.MessageID,
 		References: refs,
-		ThreadKey:  mailbox.ThreadKey(msg.header),
+		ThreadKey:  key,
 		Text:       capEmailReply(text),
-	})
-	if err != nil {
-		h.log.Error("email: reply not delivered", "uid", msg.uid, "err", err)
 	}
+	ctx = context.WithoutCancel(ctx)
+	kept := h.keep(ctx, r)
+	h.send(ctx, emailOutgoing{Reply: r}, kept)
+	h.done(r.MessageID)
+}
+
+// claimSend marks a reply as being tried, refusing one already in flight.
+func (h *EmailHandler) claimSend(id string) bool {
+	h.outboxMu.Lock()
+	defer h.outboxMu.Unlock()
+	if h.sending[id] {
+		return false
+	}
+	h.sending[id] = true
+	return true
+}
+
+func (h *EmailHandler) done(id string) {
+	h.outboxMu.Lock()
+	delete(h.sending, id)
+	h.outboxMu.Unlock()
+}
+
+// emailOutgoing is a reply waiting in the outbox.
+type emailOutgoing struct {
+	Reply    mailbox.Reply `json:"reply"`
+	Attempts int           `json:"attempts,omitempty"`
+}
+
+// send makes one attempt at a reply. Kept replies leave the outbox once accepted, refused or of uncertain fate; one the server certainly did not take stays for the next poll.
+func (h *EmailHandler) send(ctx context.Context, out emailOutgoing, kept bool) {
+	callCtx, cancel := context.WithTimeout(ctx, emailCallTimeout)
+	_, err := h.cfg.Send(callCtx, out.Reply)
+	cancel()
+	retry := errors.Is(err, mailbox.ErrNotSent) && out.Attempts+1 < emailMaxSendAttempts
+	switch {
+	case err == nil:
+	case retry:
+		h.log.Warn("email: reply not accepted yet; it will be sent again on the next poll", "attempt", out.Attempts+1, "err", err)
+	case errors.Is(err, mailbox.ErrNotSent), errors.Is(err, mailbox.ErrRefused):
+		h.log.Error("email: reply not delivered; giving up", "attempts", out.Attempts+1, "err", err)
+	default:
+		// Sending again could deliver it twice.
+		h.log.Error("email: reply may not have been delivered; not sending it again", "err", err)
+	}
+	if !kept {
+		return
+	}
+	if retry {
+		h.updateOutbox(ctx, out.Reply.MessageID, out.Attempts+1)
+		return
+	}
+	h.updateOutbox(ctx, out.Reply.MessageID, -1)
+}
+
+// keep adds a reply to the outbox before its first attempt; false means it could not be kept and gets one attempt only.
+func (h *EmailHandler) keep(ctx context.Context, r mailbox.Reply) bool {
+	h.outboxMu.Lock()
+	defer h.outboxMu.Unlock()
+	outbox, err := h.loadOutbox(ctx)
+	if err == nil && len(outbox) >= emailMaxOutbox {
+		err = errors.New("outbox full")
+	}
+	if err == nil {
+		err = h.storeOutbox(ctx, append(outbox, emailOutgoing{Reply: r}))
+	}
+	// In flight from here, so a flush in the meantime does not send it twice.
+	h.sending[r.MessageID] = true
+	if err != nil {
+		h.log.Warn("email: could not keep the reply for a retry; sending it once", "err", err)
+		return false
+	}
+	return true
+}
+
+// updateOutbox sets a kept reply's attempt count, or removes it when attempts is negative.
+func (h *EmailHandler) updateOutbox(ctx context.Context, id string, attempts int) {
+	h.outboxMu.Lock()
+	defer h.outboxMu.Unlock()
+	outbox, err := h.loadOutbox(ctx)
+	if err == nil {
+		i := slices.IndexFunc(outbox, func(o emailOutgoing) bool { return o.Reply.MessageID == id })
+		switch {
+		case i < 0:
+		case attempts < 0:
+			outbox = slices.Delete(outbox, i, i+1)
+		default:
+			outbox[i].Attempts = attempts
+		}
+		err = h.storeOutbox(ctx, outbox)
+	}
+	if err != nil {
+		h.log.Warn("email: could not update the outbox; a reply may be sent again under the same Message-ID", "err", err)
+	}
+}
+
+// flushOutbox offers each kept reply again; the poller calls it, so one node sends them.
+func (h *EmailHandler) flushOutbox(ctx context.Context) {
+	h.outboxMu.Lock()
+	outbox, err := h.loadOutbox(ctx)
+	h.outboxMu.Unlock()
+	if err != nil {
+		h.log.Warn("email: could not read the outbox", "err", err)
+		return
+	}
+	for _, out := range outbox {
+		if ctx.Err() != nil {
+			return
+		}
+		if !h.claimSend(out.Reply.MessageID) {
+			continue
+		}
+		h.send(ctx, out, true)
+		h.done(out.Reply.MessageID)
+	}
+}
+
+func (h *EmailHandler) loadOutbox(ctx context.Context) ([]emailOutgoing, error) {
+	if h.cfg.ChannelState == nil {
+		return slices.Clone(h.outbox), nil
+	}
+	raw, err := h.cfg.ChannelState.Get(ctx, ChannelEmail, emailOutboxKey)
+	switch {
+	case errors.Is(err, types.ErrNotFound):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	var outbox []emailOutgoing
+	if err := json.Unmarshal(raw, &outbox); err != nil {
+		return nil, fmt.Errorf("email: outbox: %w", err)
+	}
+	return outbox, nil
+}
+
+func (h *EmailHandler) storeOutbox(ctx context.Context, outbox []emailOutgoing) error {
+	if h.cfg.ChannelState == nil {
+		h.outbox = outbox
+		return nil
+	}
+	raw, err := json.Marshal(outbox)
+	if err != nil {
+		return err
+	}
+	return h.cfg.ChannelState.Put(ctx, ChannelEmail, emailOutboxKey, raw)
 }
 
 // capEmailReply cuts text to emailMaxReplyBytes on a rune boundary.

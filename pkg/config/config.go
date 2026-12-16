@@ -1800,6 +1800,8 @@ type GatewayChannelConfig struct {
 	Mailbox string `koanf:"mailbox,omitempty"`
 	// TrustedAuthservIDs name the receiving server whose Authentication-Results are believed; "*.example.com" matches its subdomains.
 	TrustedAuthservIDs []string `koanf:"trusted_authserv_ids,omitempty"`
+	// TrustedSenderDomains are domains whose mail service lets each account send only as its own address; a domain pass for them stands for the mailbox.
+	TrustedSenderDomains []string `koanf:"trusted_sender_domains,omitempty"`
 	// PollInterval is how often the mailbox is checked; zero takes one minute.
 	PollInterval time.Duration `koanf:"poll_interval,omitempty"`
 }

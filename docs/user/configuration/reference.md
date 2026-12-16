@@ -742,10 +742,18 @@ mailbox      = "INBOX"                      # empty → INBOX
 poll_interval = "1m"                        # zero → 1m
 # The receiving server whose Authentication-Results header is believed.
 # Only the topmost such header counts; one from any other server, or
-# lower down, came with the message and is ignored. Mail is answered only
-# on a DMARC pass, or an SPF or DKIM pass aligned with the From domain.
+# lower down, came with the message and is ignored. That server must
+# remove Authentication-Results headers that arrive claiming its own
+# name, as the large providers do; otherwise a sender could forge one.
 # "*.messagingengine.com" matches that domain's hosts, not the domain.
 trusted_authserv_ids = ["*.messagingengine.com"]
+# A domain pass proves the domain sent the mail, not which of its
+# accounts did. A sender is believed when that server records it logged
+# in as exactly that address (smtp.auth), or when its domain is listed
+# here and passes DMARC, or SPF or DKIM aligned with it. List only
+# domains whose mail service lets each account send solely as its own
+# address, such as a personal mail provider. Empty → smtp.auth only.
+trusted_sender_domains = ["fastmail.com"]
 
 # Who may email the bot, by address. Anyone else, mail that fails the
 # check above, auto-replies, bounces, list mail and the bot's own mail
@@ -753,7 +761,9 @@ trusted_authserv_ids = ["*.messagingengine.com"]
 # apply. Each email thread from a sender is one conversation; email turns
 # count as having read untrusted content, as a fetched page does, and
 # quoted earlier messages are not part of the turn. A message is marked
-# read only once its turn is taken.
+# read only once its turn is taken. A reply the SMTP server did not take
+# is kept and sent again on later polls, with the same Message-ID, for
+# up to an hour at the default interval.
 [gateway.channels.user_scopes]
 "owner@example.com" = "owner"
 ```

@@ -12,8 +12,8 @@ import (
 // ErrNotAuthenticated reports mail whose sender the operator's receiving server did not vouch for.
 var ErrNotAuthenticated = errors.New("mailbox: sender not authenticated")
 
-// Authenticate accepts mail only on the topmost Authentication-Results header, written by a trusted server: a DMARC pass, or an SPF or DKIM pass aligned with the From domain.
-func Authenticate(h Header, trustedServers []string) error {
+// Authenticate accepts a sender only on evidence for the exact mailbox, from the topmost Authentication-Results header, written by a trusted server: its own smtp.auth for that address, or, for a domain the operator declared binds each account to its own address, a DMARC pass or an aligned SPF or DKIM pass.
+func Authenticate(h Header, trustedServers, bindingDomains []string) error {
 	if len(h.AuthResults) == 0 {
 		return fmt.Errorf("%w: no Authentication-Results header", ErrNotAuthenticated)
 	}
@@ -25,27 +25,45 @@ func Authenticate(h Header, trustedServers []string) error {
 	if !TrustedServer(server, trustedServers) {
 		return fmt.Errorf("%w: topmost Authentication-Results is from %q, not a trusted server", ErrNotAuthenticated, server)
 	}
+	for _, r := range results {
+		// The receiving server logged this account in to send it: proof of the mailbox, not just the domain.
+		if a, ok := r.(*authres.AuthResult); ok && a.Value == authres.ResultPass && strings.EqualFold(strings.TrimSpace(a.Auth), h.From) {
+			return nil
+		}
+	}
 	domain := domainOf(h.From)
 	if domain == "" {
 		return fmt.Errorf("%w: sender has no domain", ErrNotAuthenticated)
 	}
+	// A domain pass proves the domain sent it; only where the domain binds accounts to their own address does that name the mailbox.
+	if !slices.ContainsFunc(bindingDomains, func(d string) bool { return strings.EqualFold(strings.TrimSpace(d), domain) }) {
+		return fmt.Errorf("%w: no smtp.auth for this address, and %s is not in trusted_sender_domains", ErrNotAuthenticated, domain)
+	}
+	if domainPass(results, domain) {
+		return nil
+	}
+	return fmt.Errorf("%w: no DMARC pass, and no SPF or DKIM pass aligned with %s", ErrNotAuthenticated, domain)
+}
+
+// domainPass reports a DMARC pass for domain, or an SPF or DKIM pass aligned with it.
+func domainPass(results []authres.Result, domain string) bool {
 	for _, r := range results {
 		switch r := r.(type) {
 		case *authres.DMARCResult:
 			if r.Value == authres.ResultPass && strings.EqualFold(strings.TrimSpace(r.From), domain) {
-				return nil
+				return true
 			}
 		case *authres.DKIMResult:
 			if r.Value == authres.ResultPass && aligned(r.Domain, domain) {
-				return nil
+				return true
 			}
 		case *authres.SPFResult:
 			if r.Value == authres.ResultPass && aligned(domainOf(r.From), domain) {
-				return nil
+				return true
 			}
 		}
 	}
-	return fmt.Errorf("%w: no DMARC pass, and no SPF or DKIM pass aligned with %s", ErrNotAuthenticated, domain)
+	return false
 }
 
 // TrustedServer reports whether server matches an entry of trusted: exactly, or under a "*." wildcard.
@@ -76,8 +94,8 @@ func aligned(authenticated, from string) bool {
 // domainOf returns the domain of an address, or of a bare domain, lower-cased.
 func domainOf(address string) string {
 	address = strings.Trim(strings.TrimSpace(address), "<>")
-	if i := strings.LastIndexByte(address, '@'); i >= 0 {
-		address = address[i+1:]
+	if _, domain, ok := strings.CutLast(address, "@"); ok {
+		address = domain
 	}
 	return strings.ToLower(address)
 }

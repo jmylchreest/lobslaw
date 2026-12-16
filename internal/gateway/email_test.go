@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -100,17 +101,25 @@ func (m *fakeMailbox) isSeen(uid uint32) bool {
 	return m.seen[uid]
 }
 
-// sentMail records the replies a handler sends.
+// sentMail records the replies a server accepted, failing attempts with errs first.
 type sentMail struct {
-	mu      sync.Mutex
-	replies []mailbox.Reply
+	mu       sync.Mutex
+	replies  []mailbox.Reply
+	errs     []error
+	attempts int
 }
 
 func (s *sentMail) send(_ context.Context, r mailbox.Reply) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.attempts++
+	if len(s.errs) > 0 {
+		err := s.errs[0]
+		s.errs = s.errs[1:]
+		return "", err
+	}
 	s.replies = append(s.replies, r)
-	return "lobslaw." + r.ThreadKey + ".1@example.net", nil
+	return r.MessageID, nil
 }
 
 func (s *sentMail) all() []mailbox.Reply {
@@ -127,8 +136,9 @@ func newTestEmailHandler(t *testing.T, cfg EmailConfig, runner turn.Runner, sent
 	t.Helper()
 	cfg.Address = emailTestBot
 	cfg.TrustedAuthservIDs = []string{emailTestTrusted}
+	cfg.TrustedSenderDomains = []string{"example.com"}
 	if cfg.UserScopes == nil {
-		cfg.UserScopes = map[string]string{emailTestOwner: "owner"}
+		cfg.UserScopes = map[string]string{emailTestOwner: "owner", "carol@example.org": "owner"}
 	}
 	cfg.Open = func(context.Context) (EmailSource, error) { return nil, errors.New("not used") }
 	cfg.Send = sent.send
@@ -184,7 +194,7 @@ func TestEmailAnswersABoundSenderInThread(t *testing.T) {
 		t.Fatal("answered mail left unread")
 	}
 
-	ours := "lobslaw." + replies[0].ThreadKey + ".1@example.net"
+	ours := replies[0].MessageID
 	src.add(emailText(emailTestOwner, "m2@example.com", emailTestPass+"In-Reply-To: <"+ours+">\n", "Make it 10am."))
 	pollOnce(t, h, src)
 	runs = runner.runs()
@@ -201,6 +211,7 @@ func TestEmailLeavesUnboundAndUnauthenticatedMailUnread(t *testing.T) {
 		"untrusted server":      emailText(emailTestOwner, "x3@example.com", "Authentication-Results: mx.attacker.org; dmarc=pass header.from=example.com\n", "hi"),
 		"forged under the real": emailText(emailTestOwner, "x4@example.com", "Authentication-Results: mx.example.net; spf=fail smtp.mailfrom=example.com\n"+emailTestPass, "hi"),
 		"no results":            emailText(emailTestOwner, "x5@example.com", "", "hi"),
+		"undeclared domain":     emailText("carol@example.org", "x8@example.org", "Authentication-Results: mx.example.net; dmarc=pass header.from=example.org\n", "hi"),
 		"auto reply":            emailText(emailTestOwner, "x6@example.com", emailTestPass+"Auto-Submitted: auto-replied\n", "Out of office"),
 		"own address":           emailText(emailTestBot, "x7@example.net", emailTestPass, "loop"),
 	}
@@ -324,5 +335,82 @@ func TestNewEmailHandlerRefusesAmbiguousScopes(t *testing.T) {
 	}, &scriptedRunner{})
 	if err == nil {
 		t.Fatal("two scopes for one address accepted")
+	}
+}
+
+// A message recorded by a poller that stopped before its turn was taken is picked up, not taken for handled.
+func TestEmailPicksUpAMessageRecordedButNeverStarted(t *testing.T) {
+	t.Parallel()
+	state := &memChannelState{}
+	stopped := newTestEmailHandler(t, EmailConfig{ChannelState: state}, &scriptedRunner{}, &sentMail{})
+	if _, err := stopped.recordPending(t.Context(), emailTestOwner, emailHash("m1@example.com")); err != nil {
+		t.Fatal(err)
+	}
+	runner := &scriptedRunner{replies: []string{"done"}}
+	sent := &sentMail{}
+	next := newTestEmailHandler(t, EmailConfig{ChannelState: state}, runner, sent)
+	src := newFakeMailbox(emailText(emailTestOwner, "m1@example.com", emailTestPass, "do it"))
+	pollOnce(t, next, src)
+	if len(runner.runs()) != 1 || len(sent.all()) != 1 || !src.isSeen(1) {
+		t.Fatalf("runs %d, replies %d, seen %v", len(runner.runs()), len(sent.all()), src.isSeen(1))
+	}
+	pollOnce(t, newTestEmailHandler(t, EmailConfig{ChannelState: state}, runner, sent), src)
+	if len(runner.runs()) != 1 {
+		t.Fatal("a handled message ran again")
+	}
+}
+
+// Refused mail ahead of a bound sender's message, more than one poll can look at, does not stop the poll reaching it.
+func TestEmailWorksThroughAnUnreadBacklog(t *testing.T) {
+	t.Parallel()
+	runner := &scriptedRunner{replies: []string{"done"}}
+	sent := &sentMail{}
+	h := newTestEmailHandler(t, EmailConfig{}, runner, sent)
+	src := newFakeMailbox()
+	for i := range 3 * emailMaxPerPoll {
+		src.add(emailText("stranger@example.org", fmt.Sprintf("spam%d@example.org", i), "", "buy now"))
+	}
+	last := src.add(emailText(emailTestOwner, "m1@example.com", emailTestPass, "do it"))
+	for range 4 {
+		pollOnce(t, h, src)
+	}
+	if len(runner.runs()) != 1 || !src.isSeen(last) {
+		t.Fatalf("bound mail behind the backlog: runs %d, seen %v", len(runner.runs()), src.isSeen(last))
+	}
+	if src.bodies != 1 {
+		t.Fatalf("refused mail was fetched in full: %d bodies", src.bodies)
+	}
+}
+
+func TestEmailRetriesAReplyTheServerNeverTook(t *testing.T) {
+	t.Parallel()
+	notSent := fmt.Errorf("%w: smtp dial: connection refused", mailbox.ErrNotSent)
+	cases := map[string]struct {
+		errs      []error
+		delivered int
+		attempts  int
+	}{
+		"not sent, then sent": {[]error{notSent}, 1, 2},
+		"refused":             {[]error{fmt.Errorf("%w: rcpt to: 550 no such user", mailbox.ErrRefused)}, 0, 1},
+		"uncertain":           {[]error{errors.New("end of data, acceptance unknown: connection reset")}, 0, 1},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			state := &memChannelState{}
+			sent := &sentMail{errs: tc.errs}
+			h := newTestEmailHandler(t, EmailConfig{ChannelState: state}, &scriptedRunner{replies: []string{"done"}}, sent)
+			src := newFakeMailbox(emailText(emailTestOwner, "m1@example.com", emailTestPass, "do it"))
+			pollOnce(t, h, src)
+			// After a restart, from the replicated outbox.
+			restarted := newTestEmailHandler(t, EmailConfig{ChannelState: state}, &scriptedRunner{}, sent)
+			pollOnce(t, restarted, src)
+			pollOnce(t, restarted, src)
+			sent.mu.Lock()
+			defer sent.mu.Unlock()
+			if len(sent.replies) != tc.delivered || sent.attempts != tc.attempts {
+				t.Fatalf("delivered %d over %d attempts, want %d over %d", len(sent.replies), sent.attempts, tc.delivered, tc.attempts)
+			}
+		})
 	}
 }
