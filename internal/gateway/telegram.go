@@ -1197,10 +1197,21 @@ func (h *TelegramHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 	h.SendAttachments(ctx, chatID, resp.Attachments, h.cfg.ArtifactOpener)
 }
 
+// withoutLinkPreview stops Telegram fetching links in text sends, which would let a reply exfiltrate data.
+func withoutLinkPreview(method string, body any) any {
+	if method != "sendMessage" && method != "editMessageText" {
+		return body
+	}
+	if m, ok := body.(map[string]any); ok {
+		m["link_preview_options"] = map[string]bool{"is_disabled": true}
+	}
+	return body
+}
+
 // postJSON POSTs to a bot API method with a JSON body. Shared by
 // sendText and the inline-keyboard paths.
 func (h *TelegramHandler) postJSON(method string, body any) {
-	payload, err := json.Marshal(body)
+	payload, err := json.Marshal(withoutLinkPreview(method, body))
 	if err != nil {
 		h.log.Error("telegram: marshal "+method, "err", err)
 		return
@@ -1251,7 +1262,7 @@ func (h *TelegramHandler) Send(chatID int64, text string) (retErr error) {
 		"chat_id": chatID,
 		"text":    text,
 	}
-	payload, err := json.Marshal(body)
+	payload, err := json.Marshal(withoutLinkPreview("sendMessage", body))
 	if err != nil {
 		return fmt.Errorf("telegram: marshal sendMessage: %w", err)
 	}
@@ -1273,7 +1284,7 @@ func (h *TelegramHandler) sendText(chatID int64, text string) {
 		"chat_id": chatID,
 		"text":    text,
 	}
-	payload, err := json.Marshal(body)
+	payload, err := json.Marshal(withoutLinkPreview("sendMessage", body))
 	if err != nil {
 		h.log.Error("telegram: marshal sendMessage body", "err", err)
 		return
