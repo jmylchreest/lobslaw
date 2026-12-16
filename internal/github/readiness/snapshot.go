@@ -27,7 +27,7 @@ type Gap struct {
 type BaseState struct {
 	Found  bool
 	Merged bool
-	// ReviewedHead is filled by the caller from the base pull request's own receipts, never by Collect.
+	// ReviewedHead is set by the caller from BaseReviewed on the base pull request's own receipts, never by Collect.
 	ReviewedHead bool
 }
 
