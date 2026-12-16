@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
@@ -125,7 +126,8 @@ func (p Plan) readOf(r *pb.TurnToolInvocation) (readKey, window, bool) {
 		return readKey{}, window{}, false
 	}
 	var args fileArgs
-	if json.Unmarshal([]byte(r.GetArgs()), &args) != nil || !p.sameRepository(args.Owner, args.Repo) {
+	// A redacted path stands for any raw path that redacts the same way, so it proves nothing.
+	if json.Unmarshal([]byte(r.GetArgs()), &args) != nil || !p.sameRepository(args.Owner, args.Repo) || strings.Contains(args.Path, promptguard.RedactedMarker) {
 		return readKey{}, window{}, false
 	}
 	if args.Ref != p.Key.Head && args.Ref != p.Key.Base {
