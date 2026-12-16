@@ -113,10 +113,22 @@ func (n *Node) drainBotInboxes(ctx context.Context) {
 
 // drainRecipient resumes a bot's approved tasks, then works one new item.
 func (n *Node) drainRecipient(ctx context.Context, recipient string) error {
+	if n.botSwitchedOff(ctx, recipient) {
+		return nil
+	}
 	if err := n.resumeTeamTasks(ctx, recipient); err != nil {
 		n.log.Warn("inbox: resume failed", "bot", recipient, "err", err)
 	}
 	return n.drainOneInboxItem(ctx, recipient)
+}
+
+// botSwitchedOff reports a registered bot that is disabled, whose queue must wait untouched.
+func (n *Node) botSwitchedOff(ctx context.Context, botID string) bool {
+	if n.botSvc == nil {
+		return false
+	}
+	rec, err := n.botSvc.Get(ctx, botID)
+	return err == nil && !rec.GetEnabled()
 }
 
 // drainEach works each recipient in turn; a panic fails only its own recipient.
