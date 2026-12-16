@@ -418,6 +418,19 @@ func (n *Node) wireBinariesTools(builtins *tools.Builtins) (func() []promptgen.B
 	return binariesProvider, nil
 }
 
+// bootInstallSpecs splits a declaration's specs into those safe to run unattended and gh-release specs lacking a checksum or tracking latest.
+func bootInstallSpecs(decl tools.BinaryDeclaration) (allowed, unverified []binaries.InstallSpec) {
+	pinned := !strings.EqualFold(decl.Version, "latest")
+	for _, spec := range decl.Install {
+		if spec.Manager == "gh-release" && (spec.Checksum == "" || !pinned) {
+			unverified = append(unverified, spec)
+			continue
+		}
+		allowed = append(allowed, spec)
+	}
+	return allowed, unverified
+}
+
 // autoInstallBinary brings one declared [[binary]] up to the declared
 // version, in the background so boot is never blocked.
 //
@@ -438,33 +451,17 @@ func (n *Node) autoInstallBinary(ctx context.Context, satisfier *binaries.Satisf
 	ctx, cancel := context.WithTimeout(ctx, toolBootstrapTimeout)
 	defer cancel()
 
-	// Resolve version="latest" against GitHub's releases API, then
-	// substitute {{version}} and {{stripv}} into the install specs'
-	// URLs. Skip resolution if version isn't "latest" or no gh-release
-	// spec is declared.
-	declVersion := decl.Version
-	declInstall := decl.Install
+	// DECISION: boot never installs or upgrades unverified gh-release assets; operators use binary_install.
+	declInstall, unverified := bootInstallSpecs(decl)
+	if len(unverified) > 0 {
+		n.log.Warn("binary: gh-release install skipped at boot; pin version and checksum in config (or install via binary_install)",
+			"name", name, "version", decl.Version, "specs", len(unverified))
+	}
+	declVersion := strings.TrimPrefix(decl.Version, "v")
 	if strings.EqualFold(declVersion, "latest") {
-		if resolver := satisfier.LookupLatestResolver(); resolver != nil {
-			for _, spec := range declInstall {
-				if spec.Manager == "gh-release" && spec.URL != "" {
-					latest, err := resolver.ResolveLatest(ctx, spec.URL)
-					if err != nil {
-						n.log.Warn("binary: latest-resolve failed; falling back to PATH check",
-							"name", name, "err", err)
-						declVersion = ""
-						break
-					}
-					declVersion = strings.TrimPrefix(latest, "v")
-					declInstall = binaries.SubstituteVersion(declInstall, latest)
-					n.log.Info("binary: resolved latest",
-						"name", name, "version", declVersion)
-					break
-				}
-			}
-		}
-	} else if declVersion != "" {
-		declVersion = strings.TrimPrefix(declVersion, "v")
+		declVersion = ""
+	}
+	if declVersion != "" {
 		declInstall = binaries.SubstituteVersion(declInstall, declVersion)
 	}
 
@@ -530,6 +527,10 @@ func (n *Node) autoInstallBinary(ctx context.Context, satisfier *binaries.Satisf
 		n.log.Debug("binary: auto-install skip (already on PATH)", "name", name)
 		captureHelp(false)
 		applyEnvWrapper()
+		return
+	}
+	if len(declInstall) == 0 {
+		n.log.Debug("binary: no boot-installable spec", "name", name)
 		return
 	}
 	if force {
