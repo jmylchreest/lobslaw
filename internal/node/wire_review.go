@@ -81,3 +81,13 @@ func (r reviewResponsibilities) ListResponsibilities(ctx context.Context, owner,
 func (r reviewResponsibilities) DeleteResponsibility(ctx context.Context, owner, botID, id string, revision uint64) error {
 	return reviewStoreError(r.store.DeleteResponsibility(ctx, owner, botID, id, revision))
 }
+
+func (r reviewResponsibilities) Decisions(ctx context.Context, owner, botID, id string) iter.Seq2[*lobslawv1.ReviewDecision, error] {
+	return func(yield func(*lobslawv1.ReviewDecision, error) bool) {
+		for rec, err := range r.store.Decisions(ctx, owner, botID, id) {
+			if !yield(rec, reviewStoreError(err)) {
+				return
+			}
+		}
+	}
+}

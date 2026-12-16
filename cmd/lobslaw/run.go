@@ -99,6 +99,7 @@ var commandSummaries = map[string]string{
 	"skills":        "list and inspect installed skills",
 	"trace":         "what a turn did, and what it cost",
 	"learned":       "what the agent taught itself",
+	"review":        "compare native shadow review decisions with a legacy reviewer",
 	"identity":      "principals and channel aliases",
 	"policy":        "rules and pending approvals",
 	"grants":        "standing approvals a conversation gave",

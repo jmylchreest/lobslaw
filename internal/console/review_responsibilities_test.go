@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -30,8 +31,9 @@ type fakeSchedule struct {
 }
 
 type fakeReviews struct {
-	recs  map[string]*pb.ReviewResponsibility
-	calls int
+	recs      map[string]*pb.ReviewResponsibility
+	decisions map[string][]*pb.ReviewDecision
+	calls     int
 	// sched is keyed by responsibility ID, like the real store's derived schedule identity.
 	sched                     map[string]*fakeSchedule
 	schedCalls                int
@@ -114,6 +116,21 @@ func (f *fakeReviews) SaveResponsibility(_ context.Context, rec *pb.ReviewRespon
 	saved.Revision++
 	f.recs[rec.Id] = saved
 	return proto.Clone(saved).(*pb.ReviewResponsibility), nil
+}
+
+func (f *fakeReviews) Decisions(_ context.Context, owner, botID, id string) iter.Seq2[*pb.ReviewDecision, error] {
+	f.calls++
+	return func(yield func(*pb.ReviewDecision, error) bool) {
+		if rec, ok := f.recs[id]; !ok || rec.Owner != owner || rec.BotId != botID {
+			yield(nil, bots.ErrNotFound)
+			return
+		}
+		for _, d := range f.decisions[id] {
+			if !yield(proto.Clone(d).(*pb.ReviewDecision), nil) {
+				return
+			}
+		}
+	}
 }
 
 func (f *fakeReviews) liveFor(owner string) (n int) {
@@ -219,6 +236,10 @@ func TestReviewResponsibilitiesRefuseNonOwnersOnEveryOperation(t *testing.T) {
 		},
 		"delete": func(c *types.Claims) error {
 			return h.svc.DeleteReviewResponsibility(ctx, c, "worker", existing.ID, &rev)
+		},
+		"decisions": func(c *types.Claims) error {
+			_, err := h.svc.ReviewDecisions(ctx, c, "worker", existing.ID)
+			return err
 		},
 		"mode": func(c *types.Claims) error {
 			_, err := h.svc.SetReviewMode(ctx, c, "worker", existing.ID, ReviewModeChange{Mode: "active", Reason: "go", Revision: &rev})
@@ -622,5 +643,88 @@ func TestReviewScheduleNeverTouchesAnotherOwnersSchedule(t *testing.T) {
 	rev = h.store.recs[created.ID].Revision
 	if err := h.svc.DeleteReviewResponsibility(t.Context(), h.alice, "worker", created.ID, &rev); !errors.Is(err, ErrForbidden) || h.store.sched[created.ID] == nil {
 		t.Fatalf("delete removed a foreign schedule: %v", err)
+	}
+}
+
+func TestReviewDecisionsAreBoundedOrderedAndBoundToTheOwner(t *testing.T) {
+	h := newReviewHarness(t)
+	created := h.create(t)
+	head := strings.Repeat("a", 40)
+	var logged []*pb.ReviewDecision
+	for i := range MaxReviewDecisionsListed {
+		logged = append(logged, &pb.ReviewDecision{ResponsibilityId: created.ID, Repository: "acme/widgets", PrNumber: uint64(i%7 + 1), HeadSha: head, BaseSha: head, EvaluatedAt: timestamppb.New(reviewTestNow.Add(-time.Duration(i%5) * time.Minute))})
+	}
+	h.store.decisions = map[string][]*pb.ReviewDecision{created.ID: logged}
+	rows, err := h.svc.ReviewDecisions(t.Context(), h.alice, "worker", created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != MaxReviewDecisionsListed {
+		t.Fatalf("got %d rows, want %d", len(rows), MaxReviewDecisionsListed)
+	}
+	if !slices.IsSortedFunc(rows, func(a, b ReviewDecisionView) int {
+		return cmp.Or(strings.Compare(b.EvaluatedAt, a.EvaluatedAt), cmp.Compare(a.PR, b.PR))
+	}) {
+		t.Fatal("rows are not newest first, then by PR")
+	}
+	slices.Reverse(logged)
+	again, err := h.svc.ReviewDecisions(t.Context(), h.alice, "worker", created.ID)
+	if err != nil || !reflect.DeepEqual(again, rows) {
+		t.Fatalf("the same log rendered differently: %v", err)
+	}
+
+	h.store.decisions[created.ID] = append(logged, logged[0])
+	if _, err := h.svc.ReviewDecisions(t.Context(), h.alice, "worker", created.ID); err == nil {
+		t.Fatal("a log over the bound must fail rather than be cut at an arbitrary row")
+	}
+
+	// The same ID held by another owner on the same bot is invisible to alice.
+	other := proto.Clone(h.store.recs[created.ID]).(*pb.ReviewResponsibility)
+	other.Id, other.Owner = "rr-other", "user:bob"
+	h.store.recs[other.Id] = other
+	h.store.decisions[other.Id] = []*pb.ReviewDecision{{ResponsibilityId: other.Id, Repository: "bob/secret", PrNumber: 1, HeadSha: head, BaseSha: head, EvaluatedAt: timestamppb.New(reviewTestNow)}}
+	if rows, err := h.svc.ReviewDecisions(t.Context(), h.alice, "worker", other.Id); !errors.Is(err, bots.ErrNotFound) || len(rows) != 0 {
+		t.Fatalf("another owner's decisions: %v, %v", rows, err)
+	}
+	if _, err := h.svc.ReviewDecisions(t.Context(), h.alice, "worker", "rr-absent"); !errors.Is(err, bots.ErrNotFound) {
+		t.Fatalf("missing responsibility: %v", err)
+	}
+}
+
+func TestReviewCutoverThenRollbackDemoWithReadbackAfterEachStep(t *testing.T) {
+	h := newReviewHarness(t)
+	ctx := t.Context()
+	created := h.create(t)
+	readback := func(label string) ReviewResponsibilityView {
+		t.Helper()
+		v, err := h.svc.ReviewResponsibility(ctx, h.alice, "worker", created.ID)
+		if err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+		return v
+	}
+	if v := readback("start"); v.Mode != "shadow" || v.Schedule.State != "scheduled" || v.ModeChangedBy != "" {
+		t.Fatalf("a new responsibility must start in shadow with a running schedule: %+v", v)
+	}
+
+	rev := created.Revision
+	if _, err := h.svc.SetReviewMode(ctx, h.alice, "worker", created.ID, ReviewModeChange{Mode: "active", Reason: "shadow agreed on every legacy case", Revision: &rev}); err != nil {
+		t.Fatal(err)
+	}
+	cut := readback("after cutover")
+	if cut.Mode != "active" || cut.ModeChangedBy != "user:alice" || cut.ModeReason != "shadow agreed on every legacy case" || cut.ModeChangedAt != reviewTestNow.Format(rfc3339) || cut.Schedule.State != "paused" || cut.Revision != rev+1 {
+		t.Fatalf("cutover readback %+v", cut)
+	}
+
+	rev = cut.Revision
+	if _, err := h.svc.SetReviewMode(ctx, h.alice, "worker", created.ID, ReviewModeChange{Mode: "shadow", Reason: "rollback: native reviewer missed a head", Revision: &rev}); err != nil {
+		t.Fatal(err)
+	}
+	back := readback("after rollback")
+	if back.Mode != "shadow" || back.ModeReason != "rollback: native reviewer missed a head" || back.ModeChangedBy != "user:alice" || back.Schedule.State != "scheduled" || back.Revision != rev+1 {
+		t.Fatalf("rollback readback %+v", back)
+	}
+	if !slices.Equal(back.Repositories, created.Repositories) || back.ProfileVersion != created.ProfileVersion || back.QuietPeriod != created.QuietPeriod {
+		t.Fatalf("cutover and rollback changed more than the mode: %+v vs %+v", back, created)
 	}
 }

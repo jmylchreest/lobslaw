@@ -203,6 +203,162 @@ repository checks.
 
 Webhooks are not available.
 
+## Trying native review beside a legacy reviewer
+
+A responsibility tells a Hob which repositories to watch for pull requests, which
+profile skill to review against and which rules files to read. It starts in
+**shadow** mode. In shadow the Hob looks for open pull requests on a schedule,
+decides for each head whether it is ready for review, records that decision and
+reviews eligible heads with read-only GitHub tools. It posts nothing: no comment,
+review, approval or merge. Your legacy reviewer is unaffected and stays
+responsible.
+
+**Active review posting is not implemented yet.** Switching a responsibility to
+active is recorded and pauses native discovery, but nothing in lobslaw takes over
+the legacy reviewer's work. Until it does, cutover means the native reviewer
+stops and the legacy reviewer remains responsible. Do not retire the legacy
+trigger on the strength of a cutover.
+
+Your operator must have activated data contract 13 on every node first (see
+[data migrations](../../dev/DATA_MIGRATIONS.md)); until then nothing runs. The
+examples use a Bearer token for the signed-in account (the one `lobslaw login`
+takes) and call the gateway; set `LOBSLAW_URL` to its base address, `BOT` to the
+Hob's ID, `TOKEN` to the token and, once you have created a responsibility, `RID` to
+its ID. You can only use your own Hobs.
+
+### 1. Run one responsibility in shadow
+
+```
+curl -sS -X POST "$LOBSLAW_URL/v1/bots/$BOT/review-responsibilities" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"repositories":["acme/widgets"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"]}'
+```
+
+The reply carries the responsibility's `id` (starting `rr-`), `"mode":"shadow"`, its
+`revision` and a `schedule` object. `schedule.state` must be `scheduled`; if it is
+`missing`, repeat the request as a `PATCH` with `schedule` and `rules_paths`.
+Optional members are `author_include`, `author_exclude`, `required_checks`,
+`quiet_period`, `follow_up_timeout`, `stack_policy` and `slice_policy`. A
+repository with more than 50 open pull requests cannot be discovered this way.
+
+After a firing, `GET .../review-responsibilities/<id>` shows `schedule.last_outcome`
+and `schedule.last_error`.
+
+### 2. Read the decisions
+
+Each evaluation of a head is kept, newest 200 per responsibility:
+
+```
+curl -sS "$LOBSLAW_URL/v1/bots/$BOT/review-responsibilities/$RID/decisions" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Each entry gives the repository, pull request, head and base SHAs, `eligible`, the
+`holds`, `releases` and `unknown` reasons, the time, the responsibility revision and
+the profile skill and version. Newest first, then repository, PR and head. A hold
+is a reason not to review that head yet (`quiet_period`, `draft`, `checks_failing`
+and so on). Only a head with no holds and no unknown evidence is eligible. Missing,
+truncated or stale evidence is always a hold.
+
+### 3. Compare with the legacy reviewer
+
+Write down what the legacy reviewer decided for a sample of heads. The file is JSON:
+
+```
+{"cases":[
+  {"repo":"acme/widgets","pr":12,"head":"<full 40-character SHA>","expect":"eligible"},
+  {"repo":"acme/widgets","pr":14,"head":"<full 40-character SHA>","expect":"checks"}
+]}
+```
+
+`expect` is `eligible` or the group of the reason the legacy reviewer held the head
+back:
+
+| `expect` | Native hold reasons it covers |
+|---|---|
+| `eligible` | none: the head was ready for review |
+| `not_open` | `not_open` |
+| `draft` | `draft`, `draft_unknown` |
+| `own_author` | `own_author` |
+| `stacked` | `stacked_base` |
+| `quiet` | `not_observed`, `quiet_period` |
+| `reviewed` | `reviewed_head` |
+| `follow_up` | `awaiting_author`, `ambiguous_reply`, `negative_reply` |
+| `checks` | `checks_pending`, `checks_failing`, `cancelled_unsuperseded` |
+| `evidence` | `unknown_evidence`, `truncated`, `stale_snapshot` |
+
+An optional `note` is allowed for your own records and is never read or shown;
+free text is ignored. Any other member, a repeated member name or a repeated case
+is refused. The file is limited to 1 MiB and 5,000 cases, and every repository,
+pull request number and SHA is checked. Then run:
+
+```
+lobslaw review compare --bot "$BOT" --responsibility "$RID" --legacy cases.json \
+  --url "$LOBSLAW_URL" --token "$TOKEN"
+```
+
+Use `--config` instead of `--url` to reach the gateway on this machine, and
+`LOBSLAW_LOGIN_TOKEN` instead of `--token`. A remote `--url` must be `https`, so the
+token is never sent in clear text. `--json` prints one line of JSON in place of the
+table. Nothing is written anywhere.
+
+For each head the report says:
+
+- `agree`: the legacy class is one of the native decision's classes. A head with
+  several holds agrees with any of their groups. A head that was eligible at some
+  retained evaluation and then reviewed agrees with both `eligible` and `reviewed`.
+- `disagree`: native decided something else. The newest evaluation counts, so a
+  later hold such as failing checks is what the report shows.
+- `legacy_only`: the legacy file lists a head the native log has no decision for
+  (the pull request is out of scope, not yet seen, or the oldest decisions were
+  pruned).
+- `native_only`: native decided a head the legacy file does not list. This is
+  reported for information.
+
+The command exits 0 when every legacy case agrees, 3 when any case disagrees or is
+`legacy_only`, 2 for a usage error and 1 for any other failure, such as a missing
+responsibility, a refused account or a bad file. Native-only cases do not fail the
+run. Treat a disagreement as something to explain, not to ignore.
+
+### 4. Cut over one named responsibility
+
+Only after the comparison agrees on enough real heads. Read the current
+`revision`, then record the cutover:
+
+```
+curl -sS -X POST "$LOBSLAW_URL/v1/bots/$BOT/review-responsibilities/$RID/mode" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"mode":"active","reason":"shadow agreed with legacy on 40 heads","revision":3}'
+```
+
+This records who changed the mode, when and why, changes nothing else, and pauses
+the responsibility's discovery schedule. Today that is all it does: the shadow
+reviewer refuses an active responsibility, nothing is reviewed or posted, and the
+legacy reviewer is still the only one working. Read the mode back with a plain
+`GET .../review-responsibilities/$RID`: `mode` is `active`, `mode_changed_by`,
+`mode_changed_at` and `mode_reason` are set, and `schedule.state` is `paused`. A
+stale `revision` is refused with 409.
+
+### 5. Roll back
+
+```
+curl -sS -X POST "$LOBSLAW_URL/v1/bots/$BOT/review-responsibilities/$RID/mode" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"mode":"shadow","reason":"rollback: reason here","revision":4}'
+```
+
+Rollback returns the responsibility to shadow and resumes discovery from now. Read
+it back the same way: `mode` is `shadow` and `schedule.state` is `scheduled`. Only
+the latest mode change is kept on the record. To stop a responsibility entirely,
+`DELETE .../review-responsibilities/$RID?revision=N`, which removes its schedule
+first.
+
+### Retiring the legacy trigger
+
+That happens outside lobslaw, in whatever runs the legacy reviewer, and only after
+a recorded cutover of the responsibility that replaces it. Because active review
+posting does not exist yet, the legacy reviewer must keep running for now.
+
 ## Reviewer evidence and write roles
 
 `github_pull_request` includes the author (`user.login`), draft state, current

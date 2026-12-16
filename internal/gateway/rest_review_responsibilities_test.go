@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/jmylchreest/lobslaw/internal/bots"
 	"github.com/jmylchreest/lobslaw/internal/console"
@@ -23,10 +24,11 @@ import (
 )
 
 type memReviews struct {
-	recs  map[string]*pb.ReviewResponsibility
-	calls int
-	fail  error
-	sched map[string]console.ReviewScheduleSpec
+	recs      map[string]*pb.ReviewResponsibility
+	decisions map[string][]*pb.ReviewDecision
+	calls     int
+	fail      error
+	sched     map[string]console.ReviewScheduleSpec
 }
 
 func (m *memReviews) SaveResponsibility(_ context.Context, rec *pb.ReviewResponsibility) (*pb.ReviewResponsibility, error) {
@@ -77,6 +79,21 @@ func (m *memReviews) DeleteResponsibility(_ context.Context, owner, botID, id st
 	}
 	delete(m.recs, id)
 	return nil
+}
+
+func (m *memReviews) Decisions(_ context.Context, owner, botID, id string) iter.Seq2[*pb.ReviewDecision, error] {
+	m.calls++
+	return func(yield func(*pb.ReviewDecision, error) bool) {
+		if rec, ok := m.recs[id]; !ok || rec.Owner != owner || rec.BotId != botID {
+			yield(nil, bots.ErrNotFound)
+			return
+		}
+		for _, d := range m.decisions[id] {
+			if !yield(proto.Clone(d).(*pb.ReviewDecision), nil) {
+				return
+			}
+		}
+	}
 }
 
 func (m *memReviews) CheckSchedule(console.ReviewScheduleSpec) error { return nil }
@@ -166,6 +183,7 @@ func TestReviewRoutesRefuseNonOwnersAndAnonymous(t *testing.T) {
 		{http.MethodPatch, item, `{"revision":1,"quiet_period":"1m"}`},
 		{http.MethodDelete, item + "?revision=1", ""},
 		{http.MethodPost, item + "/mode", `{"mode":"active","reason":"go","revision":1}`},
+		{http.MethodGet, item + "/decisions", ""},
 	} {
 		if w := rig.do(tc.method, tc.path, rig.bob, tc.body); w.Code != http.StatusForbidden {
 			t.Errorf("non-owner %s %s: %d %s", tc.method, tc.path, w.Code, w.Body)
@@ -237,9 +255,15 @@ func TestReviewCutoverRollbackAndDeleteOverREST(t *testing.T) {
 	if active.Mode != "active" || active.ModeChangedBy != "user:alice" || active.ModeReason != "matched legacy" || active.ModeChangedAt == "" || active.QuietPeriod != "2m0s" || active.Revision != 2 {
 		t.Fatalf("cutover view %+v", active)
 	}
+	if got := decodeReview(t, rig.expect(t, "readback after cutover", http.StatusOK, http.MethodGet, item, rig.alice, "")); got.Mode != "active" || got.ModeReason != "matched legacy" || got.Revision != 2 {
+		t.Fatalf("readback after cutover %+v", got)
+	}
 	back := decodeReview(t, rig.expect(t, "rollback", http.StatusOK, http.MethodPost, item+"/mode", rig.alice, `{"mode":"shadow","reason":"too noisy","revision":2}`))
 	if back.Mode != "shadow" || back.ModeReason != "too noisy" || back.Revision != 3 {
 		t.Fatalf("rollback view %+v", back)
+	}
+	if got := decodeReview(t, rig.expect(t, "readback after rollback", http.StatusOK, http.MethodGet, item, rig.alice, "")); got.Mode != "shadow" || got.ModeReason != "too noisy" || got.Revision != 3 {
+		t.Fatalf("readback after rollback %+v", got)
 	}
 	rig.expect(t, "delete", http.StatusNoContent, http.MethodDelete, item+"?revision=3", rig.alice, "")
 	rig.expect(t, "get after delete", http.StatusNotFound, http.MethodGet, item, rig.alice, "")
@@ -260,6 +284,10 @@ func TestReviewRoutesRejectInvalidBodiesAndShapes(t *testing.T) {
 		"item method":        {http.MethodPut, reviewBase + "/rr-x", ``, http.StatusMethodNotAllowed},
 		"mode method":        {http.MethodGet, reviewBase + "/rr-x/mode", ``, http.StatusMethodNotAllowed},
 		"unknown subroute":   {http.MethodGet, reviewBase + "/rr-x/other", ``, http.StatusNotFound},
+		"decisions post":     {http.MethodPost, reviewBase + "/rr-x/decisions", `{}`, http.StatusMethodNotAllowed},
+		"decisions delete":   {http.MethodDelete, reviewBase + "/rr-x/decisions", ``, http.StatusMethodNotAllowed},
+		"decisions missing":  {http.MethodGet, reviewBase + "/rr-missing/decisions", ``, http.StatusNotFound},
+		"decisions too deep": {http.MethodGet, reviewBase + "/rr-x/decisions/more", ``, http.StatusNotFound},
 		"too deep":           {http.MethodGet, reviewBase + "/rr-x/mode/extra", ``, http.StatusNotFound},
 		"missing record":     {http.MethodGet, reviewBase + "/rr-missing", ``, http.StatusNotFound},
 		"empty id":           {http.MethodGet, reviewBase + "//mode", ``, http.StatusNotFound},
@@ -350,5 +378,43 @@ func TestReviewRoutesCarryTheScheduleFieldsAndFollowTheResponsibility(t *testing
 	rig.expect(t, "delete", http.StatusNoContent, http.MethodDelete, item+"?revision=2", rig.alice, "")
 	if _, ok := rig.store.sched[created.ID]; ok {
 		t.Fatal("delete left the schedule")
+	}
+}
+
+func TestReviewDecisionsOverRESTAreOwnerScopedOrderedAndReadOnly(t *testing.T) {
+	t.Parallel()
+	rig := newReviewRig(t)
+	created := decodeReview(t, rig.expect(t, "create", http.StatusCreated, http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"]}`))
+	at := func(min int) *timestamppb.Timestamp {
+		return timestamppb.New(time.Date(2026, 12, 16, 10, min, 0, 0, time.UTC))
+	}
+	head := strings.Repeat("a", 40)
+	rig.store.decisions = map[string][]*pb.ReviewDecision{created.ID: {
+		{ResponsibilityId: created.ID, Repository: "acme/widgets", PrNumber: 2, HeadSha: head, BaseSha: head, Holds: []string{"draft"}, EvaluatedAt: at(1), ResponsibilityRevision: 1, ProfileSkill: "pr-review", ProfileVersion: "1.2.0", Mode: pb.ReviewMode_REVIEW_MODE_SHADOW},
+		{ResponsibilityId: created.ID, Repository: "acme/widgets", PrNumber: 1, HeadSha: head, BaseSha: head, Eligible: true, EvaluatedAt: at(5), ResponsibilityRevision: 1, ProfileSkill: "pr-review", ProfileVersion: "1.2.0", Mode: pb.ReviewMode_REVIEW_MODE_SHADOW},
+	}}
+	path := reviewBase + "/" + created.ID + "/decisions"
+	w := rig.expect(t, "decisions", http.StatusOK, http.MethodGet, path, rig.alice, "")
+	var got struct {
+		Bot, Responsibility string
+		Decisions           []console.ReviewDecisionView
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Bot != "worker" || got.Responsibility != created.ID || len(got.Decisions) != 2 {
+		t.Fatalf("body %s", w.Body)
+	}
+	if first, second := got.Decisions[0], got.Decisions[1]; first.PR != 1 || !first.Eligible || first.EvaluatedAt != "2026-12-16T10:05:00Z" || first.Mode != "shadow" || first.ProfileVersion != "1.2.0" || first.ResponsibilityRevision != 1 || second.PR != 2 || second.Holds[0] != "draft" {
+		t.Fatalf("decisions not newest first or lost fields: %+v", got.Decisions)
+	}
+	again := rig.expect(t, "decisions again", http.StatusOK, http.MethodGet, path, rig.alice, "")
+	if again.Body.String() != w.Body.String() {
+		t.Fatal("the same log rendered differently")
+	}
+	before := len(rig.store.decisions[created.ID])
+	rig.expect(t, "post", http.StatusMethodNotAllowed, http.MethodPost, path, rig.alice, `{}`)
+	if len(rig.store.decisions[created.ID]) != before {
+		t.Fatal("the route wrote")
 	}
 }

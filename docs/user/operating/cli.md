@@ -41,6 +41,8 @@ lobslaw learned            # what the agent taught itself
   learned list             # artefacts it wrote for itself
   learned pending          # refinements awaiting a decision
   learned approve <id>     # let a proposal out of PROPOSED
+lobslaw review             # native pull request review
+  review compare           # diff shadow decisions with a legacy cases file (read-only)
 lobslaw audit              # the tamper-evident record
   audit query              # read entries
   audit verify             # walk the hash chain
@@ -922,3 +924,13 @@ lobslaw cluster upgrade remove --context prod --member node-3
 Transfer leadership away before stopping and removing a leader. Removal requires
 `--member`, no prepared upgrade transition, and a reachable majority of the
 remaining voters with verified identities. See [cluster membership](cluster-membership.md).
+
+## `lobslaw review compare`
+
+`lobslaw review compare --bot <id> --responsibility <id> --legacy cases.json [--json]`
+compares the native shadow decisions of one review responsibility with a file of
+cases a legacy reviewer decided. It is read-only. It signs in like `lobslaw login`
+(`--token` or `LOBSLAW_LOGIN_TOKEN`) and reaches the gateway with `--url` or the
+loopback port in `--config`. Exit status is 0 when every legacy case agrees, 3 when
+any disagrees or has no native decision, 2 for bad usage and 1 for any other
+failure. The file format and the runbook are in [GitHub](../features/github.md).
