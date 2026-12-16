@@ -7,7 +7,7 @@ import { InboxSummaryNotice } from "../components/InboxSummaryNotice";
 import { TaskEvidence } from "../components/TaskEvidence";
 import { Markdown } from "../components/Markdown";
 import { Mascot } from "../components/Mascot";
-import { MultiSelect } from "../components/MultiSelect";
+import { MultiSelect, toolOptions } from "../components/MultiSelect";
 import { Err, Spinner, useAsyncAction, useLoad, when } from "../components/ui";
 import { botVars } from "../theme";
 import { CheckIcon, Chevron, Collapse, Disclosure, StateText, StatusMark, useFeedback, useNewItems } from "../components/Motion";
@@ -1168,11 +1168,8 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
       )}
       <MultiSelect
         label="Tools"
-        options={(catalogue.data ?? []).map((t) => ({
-          value: t.name,
-          label: toolDisplayName(t.name),
-          hint: t.description,
-        }))}
+        options={toolOptions(catalogue.data)}
+        flagMissing={!!catalogue.data}
         value={tools}
         onChange={setTools}
         placeholder="Search tools…"
@@ -1212,8 +1209,9 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
             label={`Allowed tools or risk tiers for ${target}`}
             options={[
               ...["reversible", "communicating", "irreversible"].map((value) => ({ value, label: value })),
-              ...(catalogue.data ?? []).map((tool) => ({ value: tool.name, label: toolDisplayName(tool.name) })),
+              ...toolOptions(catalogue.data),
             ]}
+            flagMissing={!!catalogue.data}
             value={ceilings[target]?.allow ?? []}
             onChange={(allow) => setCeilings((previous) => ({ ...previous, [target]: { allow } }))}
             placeholder="Choose tools or tiers…"

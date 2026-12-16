@@ -10,10 +10,14 @@ type ToolCatalogue interface {
 	List() []ToolInfo
 }
 
-// ToolInfo is the wire shape for one selectable tool.
+// ToolKindProseSkill marks a catalogue entry that is an installed prose skill; an empty kind is an executable tool.
+const ToolKindProseSkill = "prose_skill"
+
+// ToolInfo is the wire shape for one selectable tool or prose skill.
 type ToolInfo struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	Kind        string `json:"kind,omitempty"`
 }
 
 func (s *Service) Tools(ctx context.Context, claims *types.Claims) ([]ToolInfo, error) {

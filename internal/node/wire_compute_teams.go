@@ -3,8 +3,10 @@ package node
 import (
 	"fmt"
 
+	"github.com/jmylchreest/lobslaw/internal/console"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/skills"
 	"github.com/jmylchreest/lobslaw/internal/tools"
 )
 
@@ -31,16 +33,38 @@ func (n *Node) toolCatalogueOrNil() gateway.ToolCatalogue {
 	if n.toolRegistry == nil {
 		return nil
 	}
-	return toolCatalogueAdapter{reg: n.toolRegistry}
+	return toolCatalogueAdapter{reg: n.toolRegistry, skills: n.skillRegistry}
 }
 
-type toolCatalogueAdapter struct{ reg *tools.Registry }
+type toolCatalogueAdapter struct {
+	reg    *tools.Registry
+	skills *skills.Registry
+}
 
 func (a toolCatalogueAdapter) List() []gateway.ToolInfo {
 	defs := a.reg.List()
 	out := make([]gateway.ToolInfo, 0, len(defs))
 	for _, d := range defs {
 		out = append(out, gateway.ToolInfo{Name: d.Name, Description: d.Description})
+	}
+	return append(out, a.proseSkills(out)...)
+}
+
+// proseSkills lists shared prose skills whose names no tool already uses; listing grants nothing.
+func (a toolCatalogueAdapter) proseSkills(taken []gateway.ToolInfo) []gateway.ToolInfo {
+	if a.skills == nil {
+		return nil
+	}
+	names := make(map[string]bool, len(taken))
+	for _, t := range taken {
+		names[t.Name] = true
+	}
+	var out []gateway.ToolInfo
+	for _, s := range a.skills.List() {
+		if s.Manifest.Runtime != skills.RuntimeProse || s.Tier == skills.TierAgent || names[s.Manifest.Name] {
+			continue
+		}
+		out = append(out, gateway.ToolInfo{Name: s.Manifest.Name, Description: s.Manifest.Description, Kind: console.ToolKindProseSkill})
 	}
 	return out
 }

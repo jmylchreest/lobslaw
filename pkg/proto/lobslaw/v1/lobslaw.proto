@@ -3038,6 +3038,7 @@ message ConsoleCapabilities {
 message ConsoleTool {
   string name = 1;
   string description = 2;
+  string kind = 3;
 }
 message ConsoleTools {
   repeated ConsoleTool tools = 1;
