@@ -9,9 +9,6 @@ import (
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
-// WholeHeadSlice is the slice ID of a receipt covering a whole head; an empty slice ID means the same until slice plans exist.
-const WholeHeadSlice = "head"
-
 // Decision is the outcome of one evaluation; Eligible is true only with no holds and no unknown evidence.
 type Decision struct {
 	Eligible bool
@@ -41,8 +38,8 @@ type evaluation struct {
 	hasBaseline bool
 }
 
-// Evaluate is pure: it decides from its arguments only, never writes, and treats unknown, truncated or stale evidence as a hold.
-func Evaluate(policy Policy, snap Snapshot, obs *lobslawv1.ReviewObservation, receipts []*lobslawv1.ReviewReceipt, now time.Time) Decision {
+// Evaluate is pure and holds on unknown, truncated or stale evidence; planned lists this head's slice IDs, and the head is reviewed only when each has a COMPLETE receipt for exactly this key.
+func Evaluate(policy Policy, snap Snapshot, obs *lobslawv1.ReviewObservation, receipts []*lobslawv1.ReviewReceipt, planned []string, now time.Time) Decision {
 	e := evaluation{policy: policy, snap: snap, now: now}
 	if !e.usable() {
 		return e.decision()
@@ -51,7 +48,7 @@ func Evaluate(policy Policy, snap Snapshot, obs *lobslawv1.ReviewObservation, re
 	e.draft()
 	e.author()
 	e.observed(obs)
-	rerequested := e.receipts(receipts)
+	rerequested := e.receipts(receipts, planned)
 	e.followUp(rerequested)
 	e.checks()
 	e.stack()

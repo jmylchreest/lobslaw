@@ -236,12 +236,12 @@ func TestCollectFeedsEvaluate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := Evaluate(s.policy, snap, s.obs, nil, s.now)
+	got := Evaluate(s.policy, snap, s.obs, nil, s.planned, s.now)
 	if !got.Eligible || len(got.Holds) != 0 {
 		t.Fatalf("a timeline gap before any review should not matter: %+v", got)
 	}
 	s.receipt(headB, -3*time.Hour)
-	if got := Evaluate(s.policy, snap, s.obs, s.receipts, s.now); got.Eligible || !slices.Contains(got.Holds, HoldTruncated) {
+	if got := Evaluate(s.policy, snap, s.obs, s.receipts, s.planned, s.now); got.Eligible || !slices.Contains(got.Holds, HoldTruncated) {
 		t.Fatalf("a timeline gap after a review must hold: %+v", got)
 	}
 }

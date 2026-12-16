@@ -171,8 +171,65 @@ Reviews, comments and the timeline matter only once a receipt exists; before the
 them is not a hold. Receipts for another owner, bot, repository, pull request, profile skill or version
 are ignored.
 
-PR4 contract: `headComplete` in `receipts.go` currently accepts a COMPLETE receipt with an empty slice ID
-or `WholeHeadSlice`. PR4 must replace it with "every planned slice has a COMPLETE receipt bound to this
-key" and pass the plan's slice IDs into `Evaluate` (or pre-fold receipts into one head result). The
-baseline time and `new_head` use the same predicate. `BaseState.ReviewedHead` is filled by the caller
-from the base pull request's receipts; `Collect` leaves it false.
+## Coverage-bound receipts
+
+A slice's receipt comes only from the task record's trusted receipts, never from a report or transcript.
+
+**Plan.** `PlanSlices` builds one `Plan` per perspective per file group, deterministically (files and
+perspectives sorted, groups of `max_files_per_slice`, default 10). Files that still exist are read at the
+head, removed files at the base, and the profile's rules paths at the base (a PR cannot weaken the rules it
+is judged by). The caller resolves the rules paths from the profile. A truncated changed-file list gives
+`ErrPlanIncomplete`: no plan, so no reviewed head. The slice ID is `s` plus a SHA-256 prefix of the key,
+perspective, attempt, group and every path, so `ParsePlan` rejects a tampered plan. The responsibility
+revision is data and not part of the ID, so a config edit keeps earlier receipts. Receipts are create-if-absent
+per slice, so a retry of a PARTIAL or UNCERTAIN slice needs a higher `Attempt` (a new ID); PR6 owns that decision.
+Plans encode with `encoding/json/v2` (`v` is the format version, deterministic output) and decode with
+duplicate names and unknown members rejected, for the inbox item's trusted metadata.
+
+**Coverage.** `CoverageFromTask(plan, receipts)` counts a receipt only when all of these hold: status
+`executed`, exit code 0 and no error, tool `github_file`, arguments naming the plan's repository and a `ref`
+equal to the exact lowercase head or base SHA (a branch name, another SHA or no ref never counts), and an
+output that is our own envelope (`[stdout]`, the untrusted wrapper, one JSON object) with `path` and `ref`
+matching the arguments, `start_line`, `end_line`, `total_lines` and `truncated` present, a consistent window
+and `truncated` equal to "not the whole file". Repository text sits inside string values and delimiters in
+it are neutralised, so it cannot add top-level fields; duplicate names make the output ambiguous and it is
+refused. A file is covered only when its windows, which must agree on the total, together span 1 to
+`total_lines`; a truncated window covers only its lines. `refused`, `approval_required`, `budget_required` and
+unrecorded statuses never count, and `outcome_unknown` marks the coverage uncertain.
+
+A per-file `github_pull_request_diff` and `github_compare` never count: they are not pinned to a SHA, so they
+cannot prove which head was read. Every required file (changed files and rules paths) needs a full pinned
+`github_file` read. A file over the file-size limit cannot be read, so its slice stays PARTIAL.
+
+**Slice receipt.** `SliceReceipt(plan, task, recheck, dispatch, now)` needs a terminal task owned by the plan's
+owner (`ErrTaskNotTerminal`, `ErrTaskMismatch` otherwise). COMPLETE needs state completed, no unknown outcome,
+every required and rules path covered, and a recheck of head and base equal to the plan's. A moved or missing
+recheck, an uncovered path or a denied, cancelled or expired task is PARTIAL with the missing list
+(`head:`, `base:` and `rules:` entries, plus `recheck:` and `task:` markers). An `outcome_unknown` task or any
+unknown tool outcome is UNCERTAIN. Equal head and base pins are allowed: reads are indexed by (commit SHA, path)
+and then mapped onto the plan's requested head, base and rules entries, so one read at that SHA credits all of them.
+
+**Dispatch contract.** `Dispatch` carries the durable inbox association: inbox ID, task ID, plan ID and attempt.
+PR6 must build it from the inbox item's trusted metadata, never from model output, and this package does not read
+the inbox. `SliceReceipt` refuses with `ErrDispatchMismatch` unless the task's ID equals `Dispatch.TaskID`, the plan's
+slice ID equals `Dispatch.PlanID`, the plan's attempt equals `Dispatch.Attempt` and the inbox ID is set; the receipt's
+inbox ID is copied only from `Dispatch`.
+
+**Head-complete marker.** `WriteSliceReceipt(ctx, store, plan, planned, task, recheck, dispatch, now)` takes the full
+planned slice ID set (sorted, unique, bounded by `MaxPlanSlices`, plan-shaped IDs only, including the plan's own;
+`ErrPlannedSlices` otherwise). After storing the slice receipt it reads that key's receipts, and when every planned
+slice is COMPLETE and no marker exists it writes one marker receipt with the reserved slice ID `HeadCompleteSlice`,
+status COMPLETE, recheck head and base equal to the key, and the sorted planned slice IDs as its covered list. It is
+create-if-absent like every receipt, so it is never written twice. The reserved ID is valid for the store's slice ID
+pattern, and a full plan (256 IDs of 33 bytes) is far inside `MaxReviewPaths` and `MaxReviewPathBytes`, so the list
+needs no hash. A marker is well formed only if it is COMPLETE, has no missing paths, rechecks its own head and base, and
+lists a non-empty sorted unique set. A marker never counts for another key, because receipts are bound by every identity field.
+
+**Head reviewed.** `HeadReviewed(key, planned, receipts)` is true only when every planned slice ID has a COMPLETE
+receipt bound to exactly the key (owner, bot, repository, PR, head, base, skill and version), with no missing
+paths and a recheck equal to its own head and base. `Evaluate` takes the head's planned slice IDs; with none the
+head is never reviewed. The current head uses only this rule and never the marker, so a marker written for a different
+plan (another attempt) cannot clear the hold. For earlier heads, only well-formed head-complete markers count: they date the previous review (the baseline for
+re-requests and follow-up) and release `new_head`; a lone completed slice never does, and nothing for an earlier head can
+clear a hold. A caller fills `BaseState.ReviewedHead` for a stacked base with `BaseReviewed`,
+which uses `HeadReviewed` on the base pull request's own key and plan and also requires the base head to equal the child's pinned base SHA.

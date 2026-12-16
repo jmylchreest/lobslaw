@@ -2,6 +2,7 @@ package readiness
 
 import (
 	"iter"
+	"slices"
 	"strings"
 	"time"
 
@@ -9,10 +10,57 @@ import (
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
-// headComplete reports a COMPLETE receipt for a whole head. PR4 replaces this with all planned slices complete.
-func headComplete(r *lobslawv1.ReviewReceipt) bool {
-	return r.GetStatus() == lobslawv1.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_COMPLETE &&
-		(r.GetSliceId() == "" || r.GetSliceId() == WholeHeadSlice) && r.GetCreatedAt().CheckValid() == nil
+// Head-complete marker vocabulary.
+const (
+	// HeadCompleteSlice is the reserved slice ID of the head-level marker written once every planned slice is COMPLETE.
+	HeadCompleteSlice = "head-complete"
+	// HeadCompletePerspective is the perspective recorded on a head-complete marker.
+	HeadCompletePerspective = "head"
+)
+
+// BaseReviewed is the value for BaseState.ReviewedHead: the base pull request's head must be the child's pinned base commit, in the same repository, owner, bot and profile, and fully reviewed.
+func BaseReviewed(child, base memory.ReviewKey, basePlanned []string, baseReceipts []*lobslawv1.ReviewReceipt) bool {
+	if base.HeadSHA != child.BaseSHA || base.PRNumber == child.PRNumber || base.Owner != child.Owner || base.BotID != child.BotID ||
+		base.Repository != child.Repository || base.ProfileSkill != child.ProfileSkill || base.ProfileVersion != child.ProfileVersion {
+		return false
+	}
+	_, ok := HeadReviewed(base, basePlanned, baseReceipts)
+	return ok
+}
+
+// sliceComplete reports a valid COMPLETE slice receipt whose recheck matches its own head and base.
+func sliceComplete(r *lobslawv1.ReviewReceipt) bool {
+	return r.GetStatus() == lobslawv1.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_COMPLETE && r.GetCreatedAt().CheckValid() == nil &&
+		len(r.GetMissingPaths()) == 0 && r.GetRecheckHeadSha() == r.GetHeadSha() && r.GetRecheckBaseSha() == r.GetBaseSha()
+}
+
+// HeadReviewed is true only when every planned slice has a COMPLETE receipt bound to exactly key; at is the newest of them.
+func HeadReviewed(key memory.ReviewKey, planned []string, receipts []*lobslawv1.ReviewReceipt) (at time.Time, ok bool) {
+	if len(planned) == 0 {
+		return time.Time{}, false
+	}
+	for _, id := range planned {
+		found := false
+		for _, r := range receipts {
+			if r.GetSliceId() != id || !sliceComplete(r) || memory.ReviewKeyOf(r) != key {
+				continue
+			}
+			found = true
+			if t := r.GetCreatedAt().AsTime(); t.After(at) {
+				at = t
+			}
+		}
+		if !found {
+			return time.Time{}, false
+		}
+	}
+	return at, true
+}
+
+// headMarker reports a well-formed head-complete marker: COMPLETE, own recheck, and a sorted unique non-empty list of planned slice IDs.
+func headMarker(r *lobslawv1.ReviewReceipt) bool {
+	covered := r.GetCoveredPaths()
+	return r.GetSliceId() == HeadCompleteSlice && sliceComplete(r) && len(covered) > 0 && slices.IsSorted(covered) && len(slices.Compact(slices.Clone(covered))) == len(covered) && !slices.Contains(covered, HeadCompleteSlice)
 }
 
 // samePullRequest compares every identity field except the head and base, which decide exact or earlier.
@@ -22,21 +70,21 @@ func samePullRequest(k, o memory.ReviewKey) bool {
 }
 
 // receipts sets the reviewed-head hold and the new-head and re-request releases, and returns whether a re-request cleared them.
-func (e *evaluation) receipts(receipts []*lobslawv1.ReviewReceipt) (rerequested bool) {
+func (e *evaluation) receipts(receipts []*lobslawv1.ReviewReceipt, planned []string) (rerequested bool) {
 	key := e.snap.Key
-	exact, earlier := false, false
+	exactAt, exact := HeadReviewed(key, planned, receipts)
+	earlier := false
+	if exact {
+		e.baseline, e.hasBaseline = exactAt, true
+	}
 	for _, r := range receipts {
 		rk := memory.ReviewKeyOf(r)
-		if !headComplete(r) || !samePullRequest(key, rk) {
+		if !headMarker(r) || !samePullRequest(key, rk) || rk.HeadSHA == key.HeadSHA {
 			continue
 		}
+		earlier = true
 		if at := r.GetCreatedAt().AsTime(); !e.hasBaseline || at.After(e.baseline) {
 			e.baseline, e.hasBaseline = at, true
-		}
-		if rk == key {
-			exact = true
-		} else if rk.HeadSHA != key.HeadSHA {
-			earlier = true
 		}
 	}
 	if !e.hasBaseline {
