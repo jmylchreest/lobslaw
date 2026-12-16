@@ -80,6 +80,9 @@ func validateStateFormat(tx *bolt.Tx, cipher *crypto.Cipher, validateRecords boo
 			if string(name) == BucketReviewRetiredCounts && !validReviewRetiredCountKey(k) {
 				return fmt.Errorf("invalid review retired count key %q", k)
 			}
+			if isReviewHistoryBucket(string(name)) && !validReviewHistoryKey(string(name), k) {
+				return fmt.Errorf("invalid %s key %q", name, k)
+			}
 			if validateRecords || format.Version == 0 {
 				plain, err := cipher.OpenTo(nil, v)
 				if err != nil {
@@ -87,6 +90,11 @@ func validateStateFormat(tx *bolt.Tx, cipher *crypto.Cipher, validateRecords boo
 				}
 				if string(name) == BucketReviewRetiredCounts && len(plain) != reviewRetiredCountSize {
 					return fmt.Errorf("invalid review retired count for %q", k)
+				}
+				if isReviewHistoryBucket(string(name)) {
+					if err := validateReviewHistoryRecord(string(name), string(k), plain); err != nil {
+						return fmt.Errorf("invalid %s record %q: %w", name, k, err)
+					}
 				}
 			}
 			return nil
@@ -108,6 +116,9 @@ func checkBucketAtContract(name string, b *bolt.Bucket, active uint32) error {
 	}
 	if active < contractReviewRetirement && isReviewRetirementBucket(name) {
 		return errors.New("contract below 12 contains review retirement counts")
+	}
+	if active < contractReviewHistory && isReviewHistoryBucket(name) {
+		return errors.New("contract below 14 contains review history buckets")
 	}
 	if active < contractReviewAdmissions && name == bucketReviewInboxAdmissions {
 		return errors.New("contract below 13 contains review inbox admissions")
@@ -166,6 +177,9 @@ func upgradeStateDB(db *bolt.DB, cipher *crypto.Cipher) error {
 			}},
 			{From: 12, To: 13, Name: "review-inbox-admissions", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
 				return tx, activateContract(tx, 13, cipher)
+			}},
+			{From: 13, To: 14, Name: "review-history-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
+				return tx, activateContract(tx, 14, cipher)
 			}},
 		}
 

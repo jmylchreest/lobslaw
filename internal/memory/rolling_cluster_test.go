@@ -149,6 +149,12 @@ func (s *rollingRPC) featureAction(action string) (*pb.ChangeUpgradeResponse, bo
 			err = errors.New("review inbox marker has not replicated")
 		}
 		resp = &pb.ChangeUpgradeResponse{}
+	case "write-review-history-before":
+		resp, err = s.writeReviewHistoryBefore()
+	case "write-review-history":
+		resp, err = s.writeReviewHistory()
+	case "test-review-history", "test-review-history-unindexed":
+		resp, err = s.verifyReviewHistory(action == "test-review-history-unindexed")
 	case "write-review-state":
 		resp, err = s.writeReviewState()
 	case "write-review-retirements":
@@ -493,6 +499,14 @@ func TestRollingReviewState(t *testing.T) {
 		t.Skip("set LOBSLAW_REVIEW_STATE_BASELINE to the genuine contract-10 test binary")
 	}
 	testRollingContracts(t, old, 10, 11)
+}
+
+func TestRollingReviewHistory(t *testing.T) {
+	old := os.Getenv("LOBSLAW_REVIEW_HISTORY_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_REVIEW_HISTORY_BASELINE to the genuine contract-13 test binary")
+	}
+	testRollingContracts(t, old, 13, 14)
 }
 
 func TestRollingReviewAdmissions(t *testing.T) {
@@ -911,6 +925,9 @@ func (rollingEmbedder) Model() string                                    { retur
 
 func (c *rollingChild) writeFeature(target uint32) error {
 	switch target {
+	case 14:
+		_, err := c.change(&pb.ChangeUpgradeRequest{Action: "write-review-history"})
+		return err
 	case 13:
 		item := &pb.BotInboxItem{Id: "rolling-review", Recipient: "rolling-worker", Sender: "operator", RequestedBy: "user:test", Body: "pinned review", CorrelationId: memory.ReviewInboxPlanPrefix + "plan", Kind: pb.InboxKind_INBOX_KIND_TASK, Status: pb.InboxStatus_INBOX_STATUS_PENDING, CreatedAt: timestamppb.Now()}
 		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_CLAIM, Id: "rolling-worker:rolling-review", ExpectedRevision: new(uint64), Payload: &pb.LogEntry_BotInbox{BotInbox: item}})
@@ -975,6 +992,15 @@ func rollingActivate(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingFeatureBeforeActivation(t *testing.T, leader *rollingChild, target uint32) {
 	t.Helper()
+	if target == 14 {
+		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "write-review-history-before"}); err != nil {
+			t.Fatal("history-bearing writes below 14 behaved differently from contract 13", err)
+		}
+		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-review-history-unindexed"}); err != nil {
+			t.Fatal("history written before activation", err)
+		}
+		return
+	}
 	if target == 12 {
 		if _, err := leader.changeWithin(&pb.ChangeUpgradeRequest{Action: "write-review-retirements"}, rollingRetirementTimeout); err != nil {
 			t.Fatal("retirements over the bound refused before activation", err)
@@ -1073,10 +1099,13 @@ func rollingVerifyWatch(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingVerifyAudience(t *testing.T, nodes []*rollingChild, target uint32) {
 	t.Helper()
-	if target != 6 && target != 7 && target != 8 && target != 9 && target != 10 && target != 11 && target != 12 && target != 13 {
+	if target != 6 && target != 7 && target != 8 && target != 9 && target != 10 && target != 11 && target != 12 && target != 13 && target != 14 {
 		return
 	}
 	action := "test-work-audience"
+	if target == 14 {
+		action = "test-review-history"
+	}
 	if target == 13 {
 		action = "test-review-inbox-admission"
 	}
@@ -1271,6 +1300,134 @@ func (s *rollingRPC) verifyReviewRetirements(uncounted bool) (*pb.ChangeUpgradeR
 	}
 	if n, err := reviews.RetiredResponsibilities(context.Background(), "user:other"); err != nil || n != 0 {
 		return nil, fmt.Errorf("other owner count = %d, %v", n, err)
+	}
+	return &pb.ChangeUpgradeResponse{}, nil
+}
+
+const rollingHistoryResponsibility = "rolling-history"
+
+func rollingHeadMarker(head string, at time.Time) *pb.ReviewReceipt {
+	k := rollingReviewKey()
+	k.HeadSHA = head
+	return &pb.ReviewReceipt{
+		Owner: k.Owner, BotId: k.BotID, Repository: k.Repository, PrNumber: k.PRNumber, HeadSha: k.HeadSHA, BaseSha: k.BaseSHA,
+		ProfileSkill: k.ProfileSkill, ProfileVersion: k.ProfileVersion, ResponsibilityRevision: 1, SliceId: "head-complete", Perspective: "head",
+		Status: pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_COMPLETE, CoveredPaths: []string{"slice-a"}, RecheckHeadSha: k.HeadSHA, RecheckBaseSha: k.BaseSHA,
+		CreatedAt: timestamppb.New(at),
+	}
+}
+
+// rollingModeSwitch saves the responsibility into mode, recorded by the owner at the given time.
+func rollingModeSwitch(ctx context.Context, reviews *memory.ReviewStateStore, rec *pb.ReviewResponsibility, mode pb.ReviewMode, at time.Time, reason string) (*pb.ReviewResponsibility, error) {
+	next := proto.Clone(rec).(*pb.ReviewResponsibility)
+	next.Mode, next.ModeChangedBy, next.ModeChangedAt, next.ModeReason = mode, rollingRetirementOwner, timestamppb.New(at), reason
+	return reviews.SaveResponsibility(ctx, next)
+}
+
+func rollingPostIntent(rec *pb.ReviewResponsibility, at time.Time) *pb.ReviewPostIntent {
+	k := rollingReviewKey()
+	return &pb.ReviewPostIntent{
+		Owner: rec.Owner, BotId: rec.BotId, Repository: k.Repository, PrNumber: k.PRNumber, HeadSha: k.HeadSHA, BaseSha: k.BaseSHA,
+		ProfileSkill: rec.ProfileSkill, ProfileVersion: rec.ProfileVersion, ResponsibilityId: rec.Id, ResponsibilityRevision: rec.Revision,
+		State: pb.ReviewPostState_REVIEW_POST_STATE_PENDING, CreatedAt: timestamppb.New(at),
+	}
+}
+
+// writeReviewHistoryBefore writes what a cutover and a completed head leave behind under contract 13, and checks a post intent is refused.
+func (s *rollingRPC) writeReviewHistoryBefore() (*pb.ChangeUpgradeResponse, error) {
+	reviews := memory.NewReviewStateStore(s.node, s.store, memory.WithReviewClock(func() time.Time { return rollingReviewTime }))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rec, err := reviews.SaveResponsibility(ctx, rollingResponsibility(rollingHistoryResponsibility, rollingRetirementOwner))
+	if err != nil {
+		return nil, err
+	}
+	if rec, err = rollingModeSwitch(ctx, reviews, rec, pb.ReviewMode_REVIEW_MODE_ACTIVE, rollingReviewTime, "rolling cutover"); err != nil {
+		return nil, err
+	}
+	if _, err := reviews.PutReceipt(ctx, rollingHeadMarker(rollingReviewKey().HeadSHA, rollingReviewTime)); err != nil {
+		return nil, err
+	}
+	if _, err := reviews.PutPostIntent(ctx, rollingPostIntent(rec, rollingReviewTime)); err == nil || !strings.Contains(err.Error(), "requires active data contract 14") {
+		return nil, fmt.Errorf("post intent before activation: %v", err)
+	}
+	return &pb.ChangeUpgradeResponse{}, nil
+}
+
+// writeReviewHistory writes after activation: another head, a rollback and a second cutover, and one posted intent.
+func (s *rollingRPC) writeReviewHistory() (*pb.ChangeUpgradeResponse, error) {
+	reviews := memory.NewReviewStateStore(s.node, s.store, memory.WithReviewClock(func() time.Time { return rollingReviewTime.Add(3 * time.Hour) }))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := reviews.PutReceipt(ctx, rollingHeadMarker(strings.Repeat("c", 40), rollingReviewTime.Add(time.Minute))); err != nil {
+		return nil, err
+	}
+	rec, err := reviews.GetResponsibility(ctx, rollingRetirementOwner, "rolling-reviewer", rollingHistoryResponsibility)
+	if err != nil {
+		return nil, err
+	}
+	if rec, err = rollingModeSwitch(ctx, reviews, rec, pb.ReviewMode_REVIEW_MODE_SHADOW, rollingReviewTime.Add(time.Hour), "rolling rollback"); err != nil {
+		return nil, err
+	}
+	if rec, err = rollingModeSwitch(ctx, reviews, rec, pb.ReviewMode_REVIEW_MODE_ACTIVE, rollingReviewTime.Add(2*time.Hour), "rolling recutover"); err != nil {
+		return nil, err
+	}
+	intent, err := reviews.PutPostIntent(ctx, rollingPostIntent(rec, rollingReviewTime.Add(3*time.Hour)))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := reviews.MarkPosted(ctx, intent.Owner, intent.BotId, memory.ReviewPostKeyOf(intent), 4242); err != nil {
+		return nil, err
+	}
+	return &pb.ChangeUpgradeResponse{}, nil
+}
+
+// verifyReviewHistory reads this member's history: none and no buckets before activation, the backfilled and later entries after.
+func (s *rollingRPC) verifyReviewHistory(unindexed bool) (*pb.ChangeUpgradeResponse, error) {
+	reviews := memory.NewReviewStateStore(s.node, s.store)
+	ctx := context.Background()
+	var heads []*pb.ReviewHeadEntry
+	for h, err := range reviews.PRHeads(ctx, rollingRetirementOwner, "rolling-reviewer", "acme/widgets", 7) {
+		if err != nil {
+			return nil, err
+		}
+		heads = append(heads, h)
+	}
+	var changes []*pb.ReviewModeChange
+	for c, err := range reviews.ModeHistory(ctx, rollingRetirementOwner, "rolling-reviewer", rollingHistoryResponsibility) {
+		if err != nil {
+			return nil, err
+		}
+		changes = append(changes, c)
+	}
+	if unindexed {
+		if len(heads) != 0 || len(changes) != 0 {
+			return nil, fmt.Errorf("history before activation: %d heads, %d changes", len(heads), len(changes))
+		}
+		for _, bucket := range []string{memory.BucketReviewPRHeads, memory.BucketReviewModeHistory, memory.BucketReviewPosts} {
+			if _, err := s.store.Get(bucket, "x"); err == nil || memory.IsNotFound(err) {
+				return nil, fmt.Errorf("%s exists before activation: %v", bucket, err)
+			}
+		}
+		return &pb.ChangeUpgradeResponse{}, nil
+	}
+	if len(heads) != 2 || heads[0].HeadSha != strings.Repeat("c", 40) || heads[1].HeadSha != rollingReviewKey().HeadSHA {
+		return nil, fmt.Errorf("heads = %v", heads)
+	}
+	if len(changes) != 3 || changes[0].Sequence != 3 || changes[1].Sequence != 2 || changes[2].Sequence != 1 ||
+		changes[2].Reason != "rolling cutover" || changes[2].From != pb.ReviewMode_REVIEW_MODE_SHADOW || changes[2].To != pb.ReviewMode_REVIEW_MODE_ACTIVE ||
+		changes[1].To != pb.ReviewMode_REVIEW_MODE_SHADOW || changes[0].To != pb.ReviewMode_REVIEW_MODE_ACTIVE {
+		return nil, fmt.Errorf("mode history = %v", changes)
+	}
+	k := rollingReviewKey()
+	intent, err := reviews.PostIntent(ctx, rollingRetirementOwner, "rolling-reviewer", memory.ReviewPostKey{
+		ResponsibilityID: rollingHistoryResponsibility, Repository: k.Repository, PRNumber: k.PRNumber, HeadSHA: k.HeadSHA, BaseSHA: k.BaseSHA, ProfileVersion: k.ProfileVersion,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if intent.State != pb.ReviewPostState_REVIEW_POST_STATE_POSTED || intent.GithubReviewId != 4242 {
+		return nil, fmt.Errorf("intent = %v", intent)
 	}
 	return &pb.ChangeUpgradeResponse{}, nil
 }

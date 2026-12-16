@@ -237,6 +237,8 @@ func validateReviewReceipt(r *lobslawv1.ReviewReceipt) error {
 		return reviewInvalid("receipt status")
 	case !validTimestamp(r.CreatedAt):
 		return reviewInvalid("created time")
+	case r.Round > MaxReviewRounds:
+		return reviewInvalid("round over %d", MaxReviewRounds)
 	case r.TaskId != "" && !plainText(r.TaskId, MaxReviewIdentityBytes), r.InboxId != "" && !plainText(r.InboxId, MaxReviewIdentityBytes):
 		return reviewInvalid("task or inbox id")
 	}

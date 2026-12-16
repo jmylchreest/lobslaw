@@ -746,6 +746,56 @@ func (ReviewReceiptStatus) EnumDescriptor() ([]byte, []int) {
 	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{12}
 }
 
+// ReviewPostState is how far an active-mode post intent has got.
+type ReviewPostState int32
+
+const (
+	ReviewPostState_REVIEW_POST_STATE_UNSPECIFIED ReviewPostState = 0
+	ReviewPostState_REVIEW_POST_STATE_PENDING     ReviewPostState = 1
+	ReviewPostState_REVIEW_POST_STATE_POSTED      ReviewPostState = 2
+)
+
+// Enum value maps for ReviewPostState.
+var (
+	ReviewPostState_name = map[int32]string{
+		0: "REVIEW_POST_STATE_UNSPECIFIED",
+		1: "REVIEW_POST_STATE_PENDING",
+		2: "REVIEW_POST_STATE_POSTED",
+	}
+	ReviewPostState_value = map[string]int32{
+		"REVIEW_POST_STATE_UNSPECIFIED": 0,
+		"REVIEW_POST_STATE_PENDING":     1,
+		"REVIEW_POST_STATE_POSTED":      2,
+	}
+)
+
+func (x ReviewPostState) Enum() *ReviewPostState {
+	p := new(ReviewPostState)
+	*p = x
+	return p
+}
+
+func (x ReviewPostState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ReviewPostState) Descriptor() protoreflect.EnumDescriptor {
+	return file_lobslaw_v1_lobslaw_proto_enumTypes[13].Descriptor()
+}
+
+func (ReviewPostState) Type() protoreflect.EnumType {
+	return &file_lobslaw_v1_lobslaw_proto_enumTypes[13]
+}
+
+func (x ReviewPostState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ReviewPostState.Descriptor instead.
+func (ReviewPostState) EnumDescriptor() ([]byte, []int) {
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{13}
+}
+
 // PromptDecision is the resolution state of a confirmation.
 type PromptDecision int32
 
@@ -786,11 +836,11 @@ func (x PromptDecision) String() string {
 }
 
 func (PromptDecision) Descriptor() protoreflect.EnumDescriptor {
-	return file_lobslaw_v1_lobslaw_proto_enumTypes[13].Descriptor()
+	return file_lobslaw_v1_lobslaw_proto_enumTypes[14].Descriptor()
 }
 
 func (PromptDecision) Type() protoreflect.EnumType {
-	return &file_lobslaw_v1_lobslaw_proto_enumTypes[13]
+	return &file_lobslaw_v1_lobslaw_proto_enumTypes[14]
 }
 
 func (x PromptDecision) Number() protoreflect.EnumNumber {
@@ -799,7 +849,7 @@ func (x PromptDecision) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PromptDecision.Descriptor instead.
 func (PromptDecision) EnumDescriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{13}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{14}
 }
 
 // PromptScope is how far an approval reaches. See R2.
@@ -843,11 +893,11 @@ func (x PromptScope) String() string {
 }
 
 func (PromptScope) Descriptor() protoreflect.EnumDescriptor {
-	return file_lobslaw_v1_lobslaw_proto_enumTypes[14].Descriptor()
+	return file_lobslaw_v1_lobslaw_proto_enumTypes[15].Descriptor()
 }
 
 func (PromptScope) Type() protoreflect.EnumType {
-	return &file_lobslaw_v1_lobslaw_proto_enumTypes[14]
+	return &file_lobslaw_v1_lobslaw_proto_enumTypes[15]
 }
 
 func (x PromptScope) Number() protoreflect.EnumNumber {
@@ -856,7 +906,7 @@ func (x PromptScope) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PromptScope.Descriptor instead.
 func (PromptScope) EnumDescriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{14}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{15}
 }
 
 // SkillTier is where a skill came from. Ordered: a higher tier wins a
@@ -897,11 +947,11 @@ func (x SkillTier) String() string {
 }
 
 func (SkillTier) Descriptor() protoreflect.EnumDescriptor {
-	return file_lobslaw_v1_lobslaw_proto_enumTypes[15].Descriptor()
+	return file_lobslaw_v1_lobslaw_proto_enumTypes[16].Descriptor()
 }
 
 func (SkillTier) Type() protoreflect.EnumType {
-	return &file_lobslaw_v1_lobslaw_proto_enumTypes[15]
+	return &file_lobslaw_v1_lobslaw_proto_enumTypes[16]
 }
 
 func (x SkillTier) Number() protoreflect.EnumNumber {
@@ -910,7 +960,7 @@ func (x SkillTier) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SkillTier.Descriptor instead.
 func (SkillTier) EnumDescriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{15}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{16}
 }
 
 type TaskApprovalState int32
@@ -967,11 +1017,11 @@ func (x TaskApprovalState) String() string {
 }
 
 func (TaskApprovalState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lobslaw_v1_lobslaw_proto_enumTypes[16].Descriptor()
+	return file_lobslaw_v1_lobslaw_proto_enumTypes[17].Descriptor()
 }
 
 func (TaskApprovalState) Type() protoreflect.EnumType {
-	return &file_lobslaw_v1_lobslaw_proto_enumTypes[16]
+	return &file_lobslaw_v1_lobslaw_proto_enumTypes[17]
 }
 
 func (x TaskApprovalState) Number() protoreflect.EnumNumber {
@@ -980,7 +1030,7 @@ func (x TaskApprovalState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TaskApprovalState.Descriptor instead.
 func (TaskApprovalState) EnumDescriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{16}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{17}
 }
 
 type TaskApprovalChoice int32
@@ -1025,11 +1075,11 @@ func (x TaskApprovalChoice) String() string {
 }
 
 func (TaskApprovalChoice) Descriptor() protoreflect.EnumDescriptor {
-	return file_lobslaw_v1_lobslaw_proto_enumTypes[17].Descriptor()
+	return file_lobslaw_v1_lobslaw_proto_enumTypes[18].Descriptor()
 }
 
 func (TaskApprovalChoice) Type() protoreflect.EnumType {
-	return &file_lobslaw_v1_lobslaw_proto_enumTypes[17]
+	return &file_lobslaw_v1_lobslaw_proto_enumTypes[18]
 }
 
 func (x TaskApprovalChoice) Number() protoreflect.EnumNumber {
@@ -1038,7 +1088,7 @@ func (x TaskApprovalChoice) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TaskApprovalChoice.Descriptor instead.
 func (TaskApprovalChoice) EnumDescriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{17}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{18}
 }
 
 type NodeInfo struct {
@@ -13918,8 +13968,10 @@ type ReviewReceipt struct {
 	RecheckHeadSha         string                 `protobuf:"bytes,18,opt,name=recheck_head_sha,json=recheckHeadSha,proto3" json:"recheck_head_sha,omitempty"`
 	RecheckBaseSha         string                 `protobuf:"bytes,19,opt,name=recheck_base_sha,json=recheckBaseSha,proto3" json:"recheck_base_sha,omitempty"`
 	CreatedAt              *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// Review round of the head-complete marker; zero until a re-request starts another round (contract 14).
+	Round         uint32 `protobuf:"varint,21,opt,name=round,proto3" json:"round,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReviewReceipt) Reset() {
@@ -14092,6 +14144,13 @@ func (x *ReviewReceipt) GetCreatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *ReviewReceipt) GetRound() uint32 {
+	if x != nil {
+		return x.Round
+	}
+	return 0
+}
+
 // ReviewDecision is one evaluation of a head. Each responsibility keeps a bounded newest-first log.
 type ReviewDecision struct {
 	state                  protoimpl.MessageState `protogen:"open.v1"`
@@ -14257,6 +14316,408 @@ func (x *ReviewDecision) GetMode() ReviewMode {
 	return ReviewMode_REVIEW_MODE_UNSPECIFIED
 }
 
+// ReviewHeadEntry is one completed head of a pull request, written by the FSM when it applies a head-complete marker (contract 14).
+type ReviewHeadEntry struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Owner          string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
+	BotId          string                 `protobuf:"bytes,2,opt,name=bot_id,json=botId,proto3" json:"bot_id,omitempty"`
+	Repository     string                 `protobuf:"bytes,3,opt,name=repository,proto3" json:"repository,omitempty"`
+	PrNumber       uint64                 `protobuf:"varint,4,opt,name=pr_number,json=prNumber,proto3" json:"pr_number,omitempty"`
+	HeadSha        string                 `protobuf:"bytes,5,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
+	BaseSha        string                 `protobuf:"bytes,6,opt,name=base_sha,json=baseSha,proto3" json:"base_sha,omitempty"`
+	ProfileSkill   string                 `protobuf:"bytes,7,opt,name=profile_skill,json=profileSkill,proto3" json:"profile_skill,omitempty"`
+	ProfileVersion string                 `protobuf:"bytes,8,opt,name=profile_version,json=profileVersion,proto3" json:"profile_version,omitempty"`
+	CompletedAt    *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
+	Round          uint32                 `protobuf:"varint,10,opt,name=round,proto3" json:"round,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ReviewHeadEntry) Reset() {
+	*x = ReviewHeadEntry{}
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[182]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReviewHeadEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReviewHeadEntry) ProtoMessage() {}
+
+func (x *ReviewHeadEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[182]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReviewHeadEntry.ProtoReflect.Descriptor instead.
+func (*ReviewHeadEntry) Descriptor() ([]byte, []int) {
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{182}
+}
+
+func (x *ReviewHeadEntry) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *ReviewHeadEntry) GetBotId() string {
+	if x != nil {
+		return x.BotId
+	}
+	return ""
+}
+
+func (x *ReviewHeadEntry) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *ReviewHeadEntry) GetPrNumber() uint64 {
+	if x != nil {
+		return x.PrNumber
+	}
+	return 0
+}
+
+func (x *ReviewHeadEntry) GetHeadSha() string {
+	if x != nil {
+		return x.HeadSha
+	}
+	return ""
+}
+
+func (x *ReviewHeadEntry) GetBaseSha() string {
+	if x != nil {
+		return x.BaseSha
+	}
+	return ""
+}
+
+func (x *ReviewHeadEntry) GetProfileSkill() string {
+	if x != nil {
+		return x.ProfileSkill
+	}
+	return ""
+}
+
+func (x *ReviewHeadEntry) GetProfileVersion() string {
+	if x != nil {
+		return x.ProfileVersion
+	}
+	return ""
+}
+
+func (x *ReviewHeadEntry) GetCompletedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CompletedAt
+	}
+	return nil
+}
+
+func (x *ReviewHeadEntry) GetRound() uint32 {
+	if x != nil {
+		return x.Round
+	}
+	return 0
+}
+
+// ReviewModeChange is one recorded mode change of a responsibility, written by the FSM when a save changes the mode (contract 14).
+type ReviewModeChange struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	ResponsibilityId string                 `protobuf:"bytes,1,opt,name=responsibility_id,json=responsibilityId,proto3" json:"responsibility_id,omitempty"`
+	Owner            string                 `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
+	BotId            string                 `protobuf:"bytes,3,opt,name=bot_id,json=botId,proto3" json:"bot_id,omitempty"`
+	From             ReviewMode             `protobuf:"varint,4,opt,name=from,proto3,enum=lobslaw.v1.ReviewMode" json:"from,omitempty"`
+	To               ReviewMode             `protobuf:"varint,5,opt,name=to,proto3,enum=lobslaw.v1.ReviewMode" json:"to,omitempty"`
+	Actor            string                 `protobuf:"bytes,6,opt,name=actor,proto3" json:"actor,omitempty"`
+	At               *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=at,proto3" json:"at,omitempty"`
+	Reason           string                 `protobuf:"bytes,8,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The responsibility revision the change produced.
+	Revision      uint64 `protobuf:"varint,9,opt,name=revision,proto3" json:"revision,omitempty"`
+	Sequence      uint64 `protobuf:"varint,10,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReviewModeChange) Reset() {
+	*x = ReviewModeChange{}
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[183]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReviewModeChange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReviewModeChange) ProtoMessage() {}
+
+func (x *ReviewModeChange) ProtoReflect() protoreflect.Message {
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[183]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReviewModeChange.ProtoReflect.Descriptor instead.
+func (*ReviewModeChange) Descriptor() ([]byte, []int) {
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{183}
+}
+
+func (x *ReviewModeChange) GetResponsibilityId() string {
+	if x != nil {
+		return x.ResponsibilityId
+	}
+	return ""
+}
+
+func (x *ReviewModeChange) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *ReviewModeChange) GetBotId() string {
+	if x != nil {
+		return x.BotId
+	}
+	return ""
+}
+
+func (x *ReviewModeChange) GetFrom() ReviewMode {
+	if x != nil {
+		return x.From
+	}
+	return ReviewMode_REVIEW_MODE_UNSPECIFIED
+}
+
+func (x *ReviewModeChange) GetTo() ReviewMode {
+	if x != nil {
+		return x.To
+	}
+	return ReviewMode_REVIEW_MODE_UNSPECIFIED
+}
+
+func (x *ReviewModeChange) GetActor() string {
+	if x != nil {
+		return x.Actor
+	}
+	return ""
+}
+
+func (x *ReviewModeChange) GetAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.At
+	}
+	return nil
+}
+
+func (x *ReviewModeChange) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *ReviewModeChange) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *ReviewModeChange) GetSequence() uint64 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+// ReviewPostIntent records that an active responsibility means to post one review for a head; PENDING becomes POSTED once with the GitHub review ID (contract 14).
+type ReviewPostIntent struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Owner            string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
+	BotId            string                 `protobuf:"bytes,2,opt,name=bot_id,json=botId,proto3" json:"bot_id,omitempty"`
+	Repository       string                 `protobuf:"bytes,3,opt,name=repository,proto3" json:"repository,omitempty"`
+	PrNumber         uint64                 `protobuf:"varint,4,opt,name=pr_number,json=prNumber,proto3" json:"pr_number,omitempty"`
+	HeadSha          string                 `protobuf:"bytes,5,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
+	BaseSha          string                 `protobuf:"bytes,6,opt,name=base_sha,json=baseSha,proto3" json:"base_sha,omitempty"`
+	ProfileSkill     string                 `protobuf:"bytes,7,opt,name=profile_skill,json=profileSkill,proto3" json:"profile_skill,omitempty"`
+	ProfileVersion   string                 `protobuf:"bytes,8,opt,name=profile_version,json=profileVersion,proto3" json:"profile_version,omitempty"`
+	ResponsibilityId string                 `protobuf:"bytes,9,opt,name=responsibility_id,json=responsibilityId,proto3" json:"responsibility_id,omitempty"`
+	Round            uint32                 `protobuf:"varint,10,opt,name=round,proto3" json:"round,omitempty"`
+	// The responsibility revision the intent was made at; posting needs the responsibility still active there.
+	ResponsibilityRevision uint64                 `protobuf:"varint,11,opt,name=responsibility_revision,json=responsibilityRevision,proto3" json:"responsibility_revision,omitempty"`
+	State                  ReviewPostState        `protobuf:"varint,12,opt,name=state,proto3,enum=lobslaw.v1.ReviewPostState" json:"state,omitempty"`
+	GithubReviewId         uint64                 `protobuf:"varint,13,opt,name=github_review_id,json=githubReviewId,proto3" json:"github_review_id,omitempty"`
+	CreatedAt              *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	PostedAt               *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=posted_at,json=postedAt,proto3" json:"posted_at,omitempty"`
+	// Record revision for compare-and-swap; the FSM sets it.
+	Revision      uint64 `protobuf:"varint,16,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReviewPostIntent) Reset() {
+	*x = ReviewPostIntent{}
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[184]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReviewPostIntent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReviewPostIntent) ProtoMessage() {}
+
+func (x *ReviewPostIntent) ProtoReflect() protoreflect.Message {
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[184]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReviewPostIntent.ProtoReflect.Descriptor instead.
+func (*ReviewPostIntent) Descriptor() ([]byte, []int) {
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{184}
+}
+
+func (x *ReviewPostIntent) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *ReviewPostIntent) GetBotId() string {
+	if x != nil {
+		return x.BotId
+	}
+	return ""
+}
+
+func (x *ReviewPostIntent) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *ReviewPostIntent) GetPrNumber() uint64 {
+	if x != nil {
+		return x.PrNumber
+	}
+	return 0
+}
+
+func (x *ReviewPostIntent) GetHeadSha() string {
+	if x != nil {
+		return x.HeadSha
+	}
+	return ""
+}
+
+func (x *ReviewPostIntent) GetBaseSha() string {
+	if x != nil {
+		return x.BaseSha
+	}
+	return ""
+}
+
+func (x *ReviewPostIntent) GetProfileSkill() string {
+	if x != nil {
+		return x.ProfileSkill
+	}
+	return ""
+}
+
+func (x *ReviewPostIntent) GetProfileVersion() string {
+	if x != nil {
+		return x.ProfileVersion
+	}
+	return ""
+}
+
+func (x *ReviewPostIntent) GetResponsibilityId() string {
+	if x != nil {
+		return x.ResponsibilityId
+	}
+	return ""
+}
+
+func (x *ReviewPostIntent) GetRound() uint32 {
+	if x != nil {
+		return x.Round
+	}
+	return 0
+}
+
+func (x *ReviewPostIntent) GetResponsibilityRevision() uint64 {
+	if x != nil {
+		return x.ResponsibilityRevision
+	}
+	return 0
+}
+
+func (x *ReviewPostIntent) GetState() ReviewPostState {
+	if x != nil {
+		return x.State
+	}
+	return ReviewPostState_REVIEW_POST_STATE_UNSPECIFIED
+}
+
+func (x *ReviewPostIntent) GetGithubReviewId() uint64 {
+	if x != nil {
+		return x.GithubReviewId
+	}
+	return 0
+}
+
+func (x *ReviewPostIntent) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *ReviewPostIntent) GetPostedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PostedAt
+	}
+	return nil
+}
+
+func (x *ReviewPostIntent) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
 type LogEntry struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Persisted envelope version; zero denotes an unversioned historical entry.
@@ -14306,6 +14767,7 @@ type LogEntry struct {
 	//	*LogEntry_ReviewObservation
 	//	*LogEntry_ReviewReceipt
 	//	*LogEntry_ReviewDecision
+	//	*LogEntry_ReviewPostIntent
 	Payload isLogEntry_Payload `protobuf_oneof:"payload"`
 	// LOG_OP_CLAIM only: the value we expect on the current record's
 	// claimed_by field before we write. Used to enforce CAS semantics.
@@ -14338,7 +14800,7 @@ type LogEntry struct {
 
 func (x *LogEntry) Reset() {
 	*x = LogEntry{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[182]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14350,7 +14812,7 @@ func (x *LogEntry) String() string {
 func (*LogEntry) ProtoMessage() {}
 
 func (x *LogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[182]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14363,7 +14825,7 @@ func (x *LogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogEntry.ProtoReflect.Descriptor instead.
 func (*LogEntry) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{182}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{185}
 }
 
 func (x *LogEntry) GetSchemaVersion() uint32 {
@@ -14745,6 +15207,15 @@ func (x *LogEntry) GetReviewDecision() *ReviewDecision {
 	return nil
 }
 
+func (x *LogEntry) GetReviewPostIntent() *ReviewPostIntent {
+	if x != nil {
+		if x, ok := x.Payload.(*LogEntry_ReviewPostIntent); ok {
+			return x.ReviewPostIntent
+		}
+	}
+	return nil
+}
+
 func (x *LogEntry) GetExpectedClaimer() string {
 	if x != nil {
 		return x.ExpectedClaimer
@@ -14941,6 +15412,11 @@ type LogEntry_ReviewDecision struct {
 	ReviewDecision *ReviewDecision `protobuf:"bytes,106,opt,name=review_decision,json=reviewDecision,proto3,oneof"`
 }
 
+type LogEntry_ReviewPostIntent struct {
+	// Review history (contract 14): the post intent. The head index and mode history are written by the FSM, never proposed.
+	ReviewPostIntent *ReviewPostIntent `protobuf:"bytes,107,opt,name=review_post_intent,json=reviewPostIntent,proto3,oneof"`
+}
+
 func (*LogEntry_PolicyRule) isLogEntry_Payload() {}
 
 func (*LogEntry_ScheduledTask) isLogEntry_Payload() {}
@@ -15019,6 +15495,8 @@ func (*LogEntry_ReviewReceipt) isLogEntry_Payload() {}
 
 func (*LogEntry_ReviewDecision) isLogEntry_Payload() {}
 
+func (*LogEntry_ReviewPostIntent) isLogEntry_Payload() {}
+
 type ExportArchiveRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -15027,7 +15505,7 @@ type ExportArchiveRequest struct {
 
 func (x *ExportArchiveRequest) Reset() {
 	*x = ExportArchiveRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[183]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15039,7 +15517,7 @@ func (x *ExportArchiveRequest) String() string {
 func (*ExportArchiveRequest) ProtoMessage() {}
 
 func (x *ExportArchiveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[183]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15052,7 +15530,7 @@ func (x *ExportArchiveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportArchiveRequest.ProtoReflect.Descriptor instead.
 func (*ExportArchiveRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{183}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{186}
 }
 
 type ExportArchiveResponse struct {
@@ -15064,7 +15542,7 @@ type ExportArchiveResponse struct {
 
 func (x *ExportArchiveResponse) Reset() {
 	*x = ExportArchiveResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[184]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15076,7 +15554,7 @@ func (x *ExportArchiveResponse) String() string {
 func (*ExportArchiveResponse) ProtoMessage() {}
 
 func (x *ExportArchiveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[184]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15089,7 +15567,7 @@ func (x *ExportArchiveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportArchiveResponse.ProtoReflect.Descriptor instead.
 func (*ExportArchiveResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{184}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *ExportArchiveResponse) GetData() []byte {
@@ -15114,7 +15592,7 @@ type ImportArchiveRequest struct {
 
 func (x *ImportArchiveRequest) Reset() {
 	*x = ImportArchiveRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[185]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15126,7 +15604,7 @@ func (x *ImportArchiveRequest) String() string {
 func (*ImportArchiveRequest) ProtoMessage() {}
 
 func (x *ImportArchiveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[185]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15139,7 +15617,7 @@ func (x *ImportArchiveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportArchiveRequest.ProtoReflect.Descriptor instead.
 func (*ImportArchiveRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{185}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *ImportArchiveRequest) GetData() []byte {
@@ -15182,7 +15660,7 @@ type ImportArchiveResponse struct {
 
 func (x *ImportArchiveResponse) Reset() {
 	*x = ImportArchiveResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[186]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15194,7 +15672,7 @@ func (x *ImportArchiveResponse) String() string {
 func (*ImportArchiveResponse) ProtoMessage() {}
 
 func (x *ImportArchiveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[186]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15207,7 +15685,7 @@ func (x *ImportArchiveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportArchiveResponse.ProtoReflect.Descriptor instead.
 func (*ImportArchiveResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{186}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{189}
 }
 
 func (x *ImportArchiveResponse) GetPlanJson() []byte {
@@ -15244,7 +15722,7 @@ type ArchiveBatch struct {
 
 func (x *ArchiveBatch) Reset() {
 	*x = ArchiveBatch{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[187]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15256,7 +15734,7 @@ func (x *ArchiveBatch) String() string {
 func (*ArchiveBatch) ProtoMessage() {}
 
 func (x *ArchiveBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[187]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15269,7 +15747,7 @@ func (x *ArchiveBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveBatch.ProtoReflect.Descriptor instead.
 func (*ArchiveBatch) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{187}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *ArchiveBatch) GetImportId() string {
@@ -15323,7 +15801,7 @@ type ArchiveMapping struct {
 
 func (x *ArchiveMapping) Reset() {
 	*x = ArchiveMapping{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[188]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15335,7 +15813,7 @@ func (x *ArchiveMapping) String() string {
 func (*ArchiveMapping) ProtoMessage() {}
 
 func (x *ArchiveMapping) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[188]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15348,7 +15826,7 @@ func (x *ArchiveMapping) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveMapping.ProtoReflect.Descriptor instead.
 func (*ArchiveMapping) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{188}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{191}
 }
 
 func (x *ArchiveMapping) GetId() string {
@@ -15415,7 +15893,7 @@ type ArchiveMutation struct {
 
 func (x *ArchiveMutation) Reset() {
 	*x = ArchiveMutation{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[189]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15427,7 +15905,7 @@ func (x *ArchiveMutation) String() string {
 func (*ArchiveMutation) ProtoMessage() {}
 
 func (x *ArchiveMutation) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[189]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15440,7 +15918,7 @@ func (x *ArchiveMutation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveMutation.ProtoReflect.Descriptor instead.
 func (*ArchiveMutation) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{189}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{192}
 }
 
 func (x *ArchiveMutation) GetKind() string {
@@ -15542,7 +16020,7 @@ type SkillRecord struct {
 
 func (x *SkillRecord) Reset() {
 	*x = SkillRecord{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[190]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15554,7 +16032,7 @@ func (x *SkillRecord) String() string {
 func (*SkillRecord) ProtoMessage() {}
 
 func (x *SkillRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[190]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15567,7 +16045,7 @@ func (x *SkillRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SkillRecord.ProtoReflect.Descriptor instead.
 func (*SkillRecord) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{190}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{193}
 }
 
 func (x *SkillRecord) GetName() string {
@@ -15670,7 +16148,7 @@ type SkillBlob struct {
 
 func (x *SkillBlob) Reset() {
 	*x = SkillBlob{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[191]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15682,7 +16160,7 @@ func (x *SkillBlob) String() string {
 func (*SkillBlob) ProtoMessage() {}
 
 func (x *SkillBlob) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[191]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15695,7 +16173,7 @@ func (x *SkillBlob) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SkillBlob.ProtoReflect.Descriptor instead.
 func (*SkillBlob) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{191}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{194}
 }
 
 func (x *SkillBlob) GetDigest() string {
@@ -15779,7 +16257,7 @@ type SessionGrant struct {
 
 func (x *SessionGrant) Reset() {
 	*x = SessionGrant{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[192]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15791,7 +16269,7 @@ func (x *SessionGrant) String() string {
 func (*SessionGrant) ProtoMessage() {}
 
 func (x *SessionGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[192]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15804,7 +16282,7 @@ func (x *SessionGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionGrant.ProtoReflect.Descriptor instead.
 func (*SessionGrant) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{192}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *SessionGrant) GetId() string {
@@ -15922,7 +16400,7 @@ type Continuation struct {
 
 func (x *Continuation) Reset() {
 	*x = Continuation{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[193]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15934,7 +16412,7 @@ func (x *Continuation) String() string {
 func (*Continuation) ProtoMessage() {}
 
 func (x *Continuation) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[193]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15947,7 +16425,7 @@ func (x *Continuation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Continuation.ProtoReflect.Descriptor instead.
 func (*Continuation) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{193}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{196}
 }
 
 func (x *Continuation) GetMessages() []*SessionMessage {
@@ -16147,7 +16625,7 @@ type PromptRecord struct {
 
 func (x *PromptRecord) Reset() {
 	*x = PromptRecord{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[194]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16159,7 +16637,7 @@ func (x *PromptRecord) String() string {
 func (*PromptRecord) ProtoMessage() {}
 
 func (x *PromptRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[194]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16172,7 +16650,7 @@ func (x *PromptRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromptRecord.ProtoReflect.Descriptor instead.
 func (*PromptRecord) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{194}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{197}
 }
 
 func (x *PromptRecord) GetId() string {
@@ -16323,7 +16801,7 @@ type PingRequest struct {
 
 func (x *PingRequest) Reset() {
 	*x = PingRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[195]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16335,7 +16813,7 @@ func (x *PingRequest) String() string {
 func (*PingRequest) ProtoMessage() {}
 
 func (x *PingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[195]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16348,7 +16826,7 @@ func (x *PingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PingRequest.ProtoReflect.Descriptor instead.
 func (*PingRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{195}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{198}
 }
 
 type PingResponse struct {
@@ -16359,7 +16837,7 @@ type PingResponse struct {
 
 func (x *PingResponse) Reset() {
 	*x = PingResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[196]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16371,7 +16849,7 @@ func (x *PingResponse) String() string {
 func (*PingResponse) ProtoMessage() {}
 
 func (x *PingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[196]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16384,7 +16862,7 @@ func (x *PingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PingResponse.ProtoReflect.Descriptor instead.
 func (*PingResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{196}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{199}
 }
 
 type TurnBudgetCaps struct {
@@ -16398,7 +16876,7 @@ type TurnBudgetCaps struct {
 
 func (x *TurnBudgetCaps) Reset() {
 	*x = TurnBudgetCaps{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[197]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16410,7 +16888,7 @@ func (x *TurnBudgetCaps) String() string {
 func (*TurnBudgetCaps) ProtoMessage() {}
 
 func (x *TurnBudgetCaps) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[197]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16423,7 +16901,7 @@ func (x *TurnBudgetCaps) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnBudgetCaps.ProtoReflect.Descriptor instead.
 func (*TurnBudgetCaps) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{197}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *TurnBudgetCaps) GetMaxToolCalls() int32 {
@@ -16458,7 +16936,7 @@ type TurnBudgetState struct {
 
 func (x *TurnBudgetState) Reset() {
 	*x = TurnBudgetState{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[198]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16470,7 +16948,7 @@ func (x *TurnBudgetState) String() string {
 func (*TurnBudgetState) ProtoMessage() {}
 
 func (x *TurnBudgetState) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[198]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16483,7 +16961,7 @@ func (x *TurnBudgetState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnBudgetState.ProtoReflect.Descriptor instead.
 func (*TurnBudgetState) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{198}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *TurnBudgetState) GetToolCalls() int32 {
@@ -16524,7 +17002,7 @@ type PreparedToolCall struct {
 
 func (x *PreparedToolCall) Reset() {
 	*x = PreparedToolCall{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[199]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16536,7 +17014,7 @@ func (x *PreparedToolCall) String() string {
 func (*PreparedToolCall) ProtoMessage() {}
 
 func (x *PreparedToolCall) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[199]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16549,7 +17027,7 @@ func (x *PreparedToolCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreparedToolCall.ProtoReflect.Descriptor instead.
 func (*PreparedToolCall) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{199}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *PreparedToolCall) GetCallId() string {
@@ -16612,7 +17090,7 @@ type PreparedApproval struct {
 
 func (x *PreparedApproval) Reset() {
 	*x = PreparedApproval{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[200]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16624,7 +17102,7 @@ func (x *PreparedApproval) String() string {
 func (*PreparedApproval) ProtoMessage() {}
 
 func (x *PreparedApproval) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[200]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16637,7 +17115,7 @@ func (x *PreparedApproval) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreparedApproval.ProtoReflect.Descriptor instead.
 func (*PreparedApproval) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{200}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{203}
 }
 
 func (x *PreparedApproval) GetAction() string {
@@ -16670,7 +17148,7 @@ type TaskOperation struct {
 
 func (x *TaskOperation) Reset() {
 	*x = TaskOperation{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[201]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16682,7 +17160,7 @@ func (x *TaskOperation) String() string {
 func (*TaskOperation) ProtoMessage() {}
 
 func (x *TaskOperation) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[201]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16695,7 +17173,7 @@ func (x *TaskOperation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskOperation.ProtoReflect.Descriptor instead.
 func (*TaskOperation) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{201}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{204}
 }
 
 func (x *TaskOperation) GetCallId() string {
@@ -16767,7 +17245,7 @@ type TaskBudget struct {
 
 func (x *TaskBudget) Reset() {
 	*x = TaskBudget{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[202]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16779,7 +17257,7 @@ func (x *TaskBudget) String() string {
 func (*TaskBudget) ProtoMessage() {}
 
 func (x *TaskBudget) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[202]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16792,7 +17270,7 @@ func (x *TaskBudget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskBudget.ProtoReflect.Descriptor instead.
 func (*TaskBudget) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{202}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *TaskBudget) GetToolCalls() int32 {
@@ -16833,7 +17311,7 @@ type TurnAttachment struct {
 
 func (x *TurnAttachment) Reset() {
 	*x = TurnAttachment{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[203]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16845,7 +17323,7 @@ func (x *TurnAttachment) String() string {
 func (*TurnAttachment) ProtoMessage() {}
 
 func (x *TurnAttachment) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[203]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16858,7 +17336,7 @@ func (x *TurnAttachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnAttachment.ProtoReflect.Descriptor instead.
 func (*TurnAttachment) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{203}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{206}
 }
 
 func (x *TurnAttachment) GetKind() string {
@@ -16939,7 +17417,7 @@ type TurnToolInvocation struct {
 
 func (x *TurnToolInvocation) Reset() {
 	*x = TurnToolInvocation{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[204]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16951,7 +17429,7 @@ func (x *TurnToolInvocation) String() string {
 func (*TurnToolInvocation) ProtoMessage() {}
 
 func (x *TurnToolInvocation) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[204]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16964,7 +17442,7 @@ func (x *TurnToolInvocation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnToolInvocation.ProtoReflect.Descriptor instead.
 func (*TurnToolInvocation) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{204}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *TurnToolInvocation) GetExecutionStatus() string {
@@ -17053,7 +17531,7 @@ type RunTurnRequest struct {
 
 func (x *RunTurnRequest) Reset() {
 	*x = RunTurnRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[205]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17065,7 +17543,7 @@ func (x *RunTurnRequest) String() string {
 func (*RunTurnRequest) ProtoMessage() {}
 
 func (x *RunTurnRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[205]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17078,7 +17556,7 @@ func (x *RunTurnRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunTurnRequest.ProtoReflect.Descriptor instead.
 func (*RunTurnRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{205}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *RunTurnRequest) GetMessage() string {
@@ -17248,7 +17726,7 @@ type ResumeTurnRequest struct {
 
 func (x *ResumeTurnRequest) Reset() {
 	*x = ResumeTurnRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[206]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17260,7 +17738,7 @@ func (x *ResumeTurnRequest) String() string {
 func (*ResumeTurnRequest) ProtoMessage() {}
 
 func (x *ResumeTurnRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[206]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17273,7 +17751,7 @@ func (x *ResumeTurnRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeTurnRequest.ProtoReflect.Descriptor instead.
 func (*ResumeTurnRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{206}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *ResumeTurnRequest) GetRequest() *RunTurnRequest {
@@ -17329,7 +17807,7 @@ type RunTurnResponse struct {
 
 func (x *RunTurnResponse) Reset() {
 	*x = RunTurnResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[207]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17341,7 +17819,7 @@ func (x *RunTurnResponse) String() string {
 func (*RunTurnResponse) ProtoMessage() {}
 
 func (x *RunTurnResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[207]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17354,7 +17832,7 @@ func (x *RunTurnResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunTurnResponse.ProtoReflect.Descriptor instead.
 func (*RunTurnResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{207}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{210}
 }
 
 func (x *RunTurnResponse) GetReply() string {
@@ -17471,7 +17949,7 @@ type ResumeTurnResponse struct {
 
 func (x *ResumeTurnResponse) Reset() {
 	*x = ResumeTurnResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[208]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17483,7 +17961,7 @@ func (x *ResumeTurnResponse) String() string {
 func (*ResumeTurnResponse) ProtoMessage() {}
 
 func (x *ResumeTurnResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[208]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17496,7 +17974,7 @@ func (x *ResumeTurnResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeTurnResponse.ProtoReflect.Descriptor instead.
 func (*ResumeTurnResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{208}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{211}
 }
 
 func (x *ResumeTurnResponse) GetResponse() *RunTurnResponse {
@@ -17517,7 +17995,7 @@ type ConsoleIdentity struct {
 
 func (x *ConsoleIdentity) Reset() {
 	*x = ConsoleIdentity{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[209]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17529,7 +18007,7 @@ func (x *ConsoleIdentity) String() string {
 func (*ConsoleIdentity) ProtoMessage() {}
 
 func (x *ConsoleIdentity) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[209]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17542,7 +18020,7 @@ func (x *ConsoleIdentity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleIdentity.ProtoReflect.Descriptor instead.
 func (*ConsoleIdentity) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{209}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *ConsoleIdentity) GetClaims() *Claims {
@@ -17567,7 +18045,7 @@ type ConsoleEmpty struct {
 
 func (x *ConsoleEmpty) Reset() {
 	*x = ConsoleEmpty{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[210]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17579,7 +18057,7 @@ func (x *ConsoleEmpty) String() string {
 func (*ConsoleEmpty) ProtoMessage() {}
 
 func (x *ConsoleEmpty) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[210]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17592,7 +18070,7 @@ func (x *ConsoleEmpty) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleEmpty.ProtoReflect.Descriptor instead.
 func (*ConsoleEmpty) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{210}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{213}
 }
 
 type ConsoleTarget struct {
@@ -17604,7 +18082,7 @@ type ConsoleTarget struct {
 
 func (x *ConsoleTarget) Reset() {
 	*x = ConsoleTarget{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[211]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17616,7 +18094,7 @@ func (x *ConsoleTarget) String() string {
 func (*ConsoleTarget) ProtoMessage() {}
 
 func (x *ConsoleTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[211]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17629,7 +18107,7 @@ func (x *ConsoleTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleTarget.ProtoReflect.Descriptor instead.
 func (*ConsoleTarget) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{211}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *ConsoleTarget) GetId() string {
@@ -17650,7 +18128,7 @@ type ConsoleList struct {
 
 func (x *ConsoleList) Reset() {
 	*x = ConsoleList{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[212]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17662,7 +18140,7 @@ func (x *ConsoleList) String() string {
 func (*ConsoleList) ProtoMessage() {}
 
 func (x *ConsoleList) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[212]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17675,7 +18153,7 @@ func (x *ConsoleList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleList.ProtoReflect.Descriptor instead.
 func (*ConsoleList) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{212}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *ConsoleList) GetId() string {
@@ -17709,7 +18187,7 @@ type ConsoleInboxTarget struct {
 
 func (x *ConsoleInboxTarget) Reset() {
 	*x = ConsoleInboxTarget{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[213]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17721,7 +18199,7 @@ func (x *ConsoleInboxTarget) String() string {
 func (*ConsoleInboxTarget) ProtoMessage() {}
 
 func (x *ConsoleInboxTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[213]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17734,7 +18212,7 @@ func (x *ConsoleInboxTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleInboxTarget.ProtoReflect.Descriptor instead.
 func (*ConsoleInboxTarget) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{213}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *ConsoleInboxTarget) GetBot() string {
@@ -17783,7 +18261,7 @@ type QueryConsoleRequest struct {
 
 func (x *QueryConsoleRequest) Reset() {
 	*x = QueryConsoleRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[214]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[217]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17795,7 +18273,7 @@ func (x *QueryConsoleRequest) String() string {
 func (*QueryConsoleRequest) ProtoMessage() {}
 
 func (x *QueryConsoleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[214]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[217]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17808,7 +18286,7 @@ func (x *QueryConsoleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueryConsoleRequest.ProtoReflect.Descriptor instead.
 func (*QueryConsoleRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{214}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{217}
 }
 
 func (x *QueryConsoleRequest) GetIdentity() *ConsoleIdentity {
@@ -18142,7 +18620,7 @@ type ConsoleCapability struct {
 
 func (x *ConsoleCapability) Reset() {
 	*x = ConsoleCapability{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[215]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[218]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18154,7 +18632,7 @@ func (x *ConsoleCapability) String() string {
 func (*ConsoleCapability) ProtoMessage() {}
 
 func (x *ConsoleCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[215]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[218]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18167,7 +18645,7 @@ func (x *ConsoleCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleCapability.ProtoReflect.Descriptor instead.
 func (*ConsoleCapability) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{215}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{218}
 }
 
 func (x *ConsoleCapability) GetSupported() bool {
@@ -18216,7 +18694,7 @@ type ConsoleCapabilities struct {
 
 func (x *ConsoleCapabilities) Reset() {
 	*x = ConsoleCapabilities{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[216]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[219]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18228,7 +18706,7 @@ func (x *ConsoleCapabilities) String() string {
 func (*ConsoleCapabilities) ProtoMessage() {}
 
 func (x *ConsoleCapabilities) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[216]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[219]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18241,7 +18719,7 @@ func (x *ConsoleCapabilities) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleCapabilities.ProtoReflect.Descriptor instead.
 func (*ConsoleCapabilities) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{216}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{219}
 }
 
 func (x *ConsoleCapabilities) GetCompute() *ConsoleCapability {
@@ -18275,7 +18753,7 @@ type ConsoleTool struct {
 
 func (x *ConsoleTool) Reset() {
 	*x = ConsoleTool{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[217]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[220]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18287,7 +18765,7 @@ func (x *ConsoleTool) String() string {
 func (*ConsoleTool) ProtoMessage() {}
 
 func (x *ConsoleTool) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[217]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[220]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18300,7 +18778,7 @@ func (x *ConsoleTool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleTool.ProtoReflect.Descriptor instead.
 func (*ConsoleTool) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{217}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{220}
 }
 
 func (x *ConsoleTool) GetName() string {
@@ -18326,7 +18804,7 @@ type ConsoleTools struct {
 
 func (x *ConsoleTools) Reset() {
 	*x = ConsoleTools{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[218]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[221]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18338,7 +18816,7 @@ func (x *ConsoleTools) String() string {
 func (*ConsoleTools) ProtoMessage() {}
 
 func (x *ConsoleTools) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[218]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[221]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18351,7 +18829,7 @@ func (x *ConsoleTools) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleTools.ProtoReflect.Descriptor instead.
 func (*ConsoleTools) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{218}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{221}
 }
 
 func (x *ConsoleTools) GetTools() []*ConsoleTool {
@@ -18386,7 +18864,7 @@ type ConsoleBot struct {
 
 func (x *ConsoleBot) Reset() {
 	*x = ConsoleBot{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[219]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18398,7 +18876,7 @@ func (x *ConsoleBot) String() string {
 func (*ConsoleBot) ProtoMessage() {}
 
 func (x *ConsoleBot) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[219]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18411,7 +18889,7 @@ func (x *ConsoleBot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleBot.ProtoReflect.Descriptor instead.
 func (*ConsoleBot) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{219}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *ConsoleBot) GetId() string {
@@ -18535,7 +19013,7 @@ type ConsoleBots struct {
 
 func (x *ConsoleBots) Reset() {
 	*x = ConsoleBots{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[220]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18547,7 +19025,7 @@ func (x *ConsoleBots) String() string {
 func (*ConsoleBots) ProtoMessage() {}
 
 func (x *ConsoleBots) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[220]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18560,7 +19038,7 @@ func (x *ConsoleBots) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleBots.ProtoReflect.Descriptor instead.
 func (*ConsoleBots) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{220}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *ConsoleBots) GetBots() []*ConsoleBot {
@@ -18587,7 +19065,7 @@ type ConsoleGroup struct {
 
 func (x *ConsoleGroup) Reset() {
 	*x = ConsoleGroup{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[221]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[224]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18599,7 +19077,7 @@ func (x *ConsoleGroup) String() string {
 func (*ConsoleGroup) ProtoMessage() {}
 
 func (x *ConsoleGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[221]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[224]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18612,7 +19090,7 @@ func (x *ConsoleGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleGroup.ProtoReflect.Descriptor instead.
 func (*ConsoleGroup) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{221}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{224}
 }
 
 func (x *ConsoleGroup) GetId() string {
@@ -18687,7 +19165,7 @@ type ConsoleGroups struct {
 
 func (x *ConsoleGroups) Reset() {
 	*x = ConsoleGroups{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[222]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[225]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18699,7 +19177,7 @@ func (x *ConsoleGroups) String() string {
 func (*ConsoleGroups) ProtoMessage() {}
 
 func (x *ConsoleGroups) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[222]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[225]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18712,7 +19190,7 @@ func (x *ConsoleGroups) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleGroups.ProtoReflect.Descriptor instead.
 func (*ConsoleGroups) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{222}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{225}
 }
 
 func (x *ConsoleGroups) GetGroups() []*ConsoleGroup {
@@ -18758,7 +19236,7 @@ type ConsoleInboxItem struct {
 
 func (x *ConsoleInboxItem) Reset() {
 	*x = ConsoleInboxItem{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[223]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[226]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18770,7 +19248,7 @@ func (x *ConsoleInboxItem) String() string {
 func (*ConsoleInboxItem) ProtoMessage() {}
 
 func (x *ConsoleInboxItem) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[223]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[226]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18783,7 +19261,7 @@ func (x *ConsoleInboxItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleInboxItem.ProtoReflect.Descriptor instead.
 func (*ConsoleInboxItem) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{223}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{226}
 }
 
 func (x *ConsoleInboxItem) GetConnectorProvenance() ConnectorProvenance {
@@ -18978,7 +19456,7 @@ type ConsoleInbox struct {
 
 func (x *ConsoleInbox) Reset() {
 	*x = ConsoleInbox{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[224]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[227]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18990,7 +19468,7 @@ func (x *ConsoleInbox) String() string {
 func (*ConsoleInbox) ProtoMessage() {}
 
 func (x *ConsoleInbox) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[224]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[227]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19003,7 +19481,7 @@ func (x *ConsoleInbox) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleInbox.ProtoReflect.Descriptor instead.
 func (*ConsoleInbox) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{224}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{227}
 }
 
 func (x *ConsoleInbox) GetBot() string {
@@ -19035,7 +19513,7 @@ type ConsoleSession struct {
 
 func (x *ConsoleSession) Reset() {
 	*x = ConsoleSession{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[225]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[228]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19047,7 +19525,7 @@ func (x *ConsoleSession) String() string {
 func (*ConsoleSession) ProtoMessage() {}
 
 func (x *ConsoleSession) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[225]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[228]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19060,7 +19538,7 @@ func (x *ConsoleSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleSession.ProtoReflect.Descriptor instead.
 func (*ConsoleSession) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{225}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{228}
 }
 
 func (x *ConsoleSession) GetId() string {
@@ -19122,7 +19600,7 @@ type ConsoleSessions struct {
 
 func (x *ConsoleSessions) Reset() {
 	*x = ConsoleSessions{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[226]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[229]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19134,7 +19612,7 @@ func (x *ConsoleSessions) String() string {
 func (*ConsoleSessions) ProtoMessage() {}
 
 func (x *ConsoleSessions) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[226]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[229]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19147,7 +19625,7 @@ func (x *ConsoleSessions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleSessions.ProtoReflect.Descriptor instead.
 func (*ConsoleSessions) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{226}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{229}
 }
 
 func (x *ConsoleSessions) GetBot() string {
@@ -19177,7 +19655,7 @@ type ConsoleMessage struct {
 
 func (x *ConsoleMessage) Reset() {
 	*x = ConsoleMessage{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[227]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[230]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19189,7 +19667,7 @@ func (x *ConsoleMessage) String() string {
 func (*ConsoleMessage) ProtoMessage() {}
 
 func (x *ConsoleMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[227]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[230]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19202,7 +19680,7 @@ func (x *ConsoleMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleMessage.ProtoReflect.Descriptor instead.
 func (*ConsoleMessage) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{227}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{230}
 }
 
 func (x *ConsoleMessage) GetSeq() uint64 {
@@ -19250,7 +19728,7 @@ type ConsoleTranscript struct {
 
 func (x *ConsoleTranscript) Reset() {
 	*x = ConsoleTranscript{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[228]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[231]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19262,7 +19740,7 @@ func (x *ConsoleTranscript) String() string {
 func (*ConsoleTranscript) ProtoMessage() {}
 
 func (x *ConsoleTranscript) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[228]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[231]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19275,7 +19753,7 @@ func (x *ConsoleTranscript) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleTranscript.ProtoReflect.Descriptor instead.
 func (*ConsoleTranscript) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{228}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{231}
 }
 
 func (x *ConsoleTranscript) GetId() string {
@@ -19308,7 +19786,7 @@ type ConsoleRoutine struct {
 
 func (x *ConsoleRoutine) Reset() {
 	*x = ConsoleRoutine{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[229]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[232]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19320,7 +19798,7 @@ func (x *ConsoleRoutine) String() string {
 func (*ConsoleRoutine) ProtoMessage() {}
 
 func (x *ConsoleRoutine) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[229]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[232]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19333,7 +19811,7 @@ func (x *ConsoleRoutine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleRoutine.ProtoReflect.Descriptor instead.
 func (*ConsoleRoutine) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{229}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{232}
 }
 
 func (x *ConsoleRoutine) GetId() string {
@@ -19401,7 +19879,7 @@ type ConsoleRoutines struct {
 
 func (x *ConsoleRoutines) Reset() {
 	*x = ConsoleRoutines{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[230]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[233]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19413,7 +19891,7 @@ func (x *ConsoleRoutines) String() string {
 func (*ConsoleRoutines) ProtoMessage() {}
 
 func (x *ConsoleRoutines) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[230]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[233]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19426,7 +19904,7 @@ func (x *ConsoleRoutines) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleRoutines.ProtoReflect.Descriptor instead.
 func (*ConsoleRoutines) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{230}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{233}
 }
 
 func (x *ConsoleRoutines) GetRoutines() []*ConsoleRoutine {
@@ -19450,7 +19928,7 @@ type ConsoleMemoryRecord struct {
 
 func (x *ConsoleMemoryRecord) Reset() {
 	*x = ConsoleMemoryRecord{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[231]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[234]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19462,7 +19940,7 @@ func (x *ConsoleMemoryRecord) String() string {
 func (*ConsoleMemoryRecord) ProtoMessage() {}
 
 func (x *ConsoleMemoryRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[231]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[234]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19475,7 +19953,7 @@ func (x *ConsoleMemoryRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleMemoryRecord.ProtoReflect.Descriptor instead.
 func (*ConsoleMemoryRecord) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{231}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{234}
 }
 
 func (x *ConsoleMemoryRecord) GetId() string {
@@ -19530,7 +20008,7 @@ type ConsoleMemory struct {
 
 func (x *ConsoleMemory) Reset() {
 	*x = ConsoleMemory{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[232]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[235]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19542,7 +20020,7 @@ func (x *ConsoleMemory) String() string {
 func (*ConsoleMemory) ProtoMessage() {}
 
 func (x *ConsoleMemory) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[232]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[235]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19555,7 +20033,7 @@ func (x *ConsoleMemory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleMemory.ProtoReflect.Descriptor instead.
 func (*ConsoleMemory) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{232}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{235}
 }
 
 func (x *ConsoleMemory) GetRecords() []*ConsoleMemoryRecord {
@@ -19587,7 +20065,7 @@ type ConsolePrompt struct {
 
 func (x *ConsolePrompt) Reset() {
 	*x = ConsolePrompt{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[233]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[236]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19599,7 +20077,7 @@ func (x *ConsolePrompt) String() string {
 func (*ConsolePrompt) ProtoMessage() {}
 
 func (x *ConsolePrompt) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[233]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[236]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19612,7 +20090,7 @@ func (x *ConsolePrompt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsolePrompt.ProtoReflect.Descriptor instead.
 func (*ConsolePrompt) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{233}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{236}
 }
 
 func (x *ConsolePrompt) GetId() string {
@@ -19676,7 +20154,7 @@ type ConsoleCommitment struct {
 
 func (x *ConsoleCommitment) Reset() {
 	*x = ConsoleCommitment{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[234]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[237]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19688,7 +20166,7 @@ func (x *ConsoleCommitment) String() string {
 func (*ConsoleCommitment) ProtoMessage() {}
 
 func (x *ConsoleCommitment) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[234]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[237]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19701,7 +20179,7 @@ func (x *ConsoleCommitment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleCommitment.ProtoReflect.Descriptor instead.
 func (*ConsoleCommitment) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{234}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{237}
 }
 
 func (x *ConsoleCommitment) GetId() string {
@@ -19745,7 +20223,7 @@ type ConsoleScheduledTask struct {
 
 func (x *ConsoleScheduledTask) Reset() {
 	*x = ConsoleScheduledTask{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[235]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[238]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19757,7 +20235,7 @@ func (x *ConsoleScheduledTask) String() string {
 func (*ConsoleScheduledTask) ProtoMessage() {}
 
 func (x *ConsoleScheduledTask) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[235]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[238]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19770,7 +20248,7 @@ func (x *ConsoleScheduledTask) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleScheduledTask.ProtoReflect.Descriptor instead.
 func (*ConsoleScheduledTask) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{235}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{238}
 }
 
 func (x *ConsoleScheduledTask) GetId() string {
@@ -19819,7 +20297,7 @@ type ConsolePlan struct {
 
 func (x *ConsolePlan) Reset() {
 	*x = ConsolePlan{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[236]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[239]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19831,7 +20309,7 @@ func (x *ConsolePlan) String() string {
 func (*ConsolePlan) ProtoMessage() {}
 
 func (x *ConsolePlan) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[236]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[239]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19844,7 +20322,7 @@ func (x *ConsolePlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsolePlan.ProtoReflect.Descriptor instead.
 func (*ConsolePlan) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{236}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{239}
 }
 
 func (x *ConsolePlan) GetWindowSeconds() float64 {
@@ -19898,7 +20376,7 @@ type QueryConsoleResponse struct {
 
 func (x *QueryConsoleResponse) Reset() {
 	*x = QueryConsoleResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[237]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[240]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19910,7 +20388,7 @@ func (x *QueryConsoleResponse) String() string {
 func (*QueryConsoleResponse) ProtoMessage() {}
 
 func (x *QueryConsoleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[237]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[240]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19923,7 +20401,7 @@ func (x *QueryConsoleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueryConsoleResponse.ProtoReflect.Descriptor instead.
 func (*QueryConsoleResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{237}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{240}
 }
 
 func (x *QueryConsoleResponse) GetResult() isQueryConsoleResponse_Result {
@@ -20231,7 +20709,7 @@ type ConsoleStrings struct {
 
 func (x *ConsoleStrings) Reset() {
 	*x = ConsoleStrings{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[238]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[241]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20243,7 +20721,7 @@ func (x *ConsoleStrings) String() string {
 func (*ConsoleStrings) ProtoMessage() {}
 
 func (x *ConsoleStrings) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[238]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[241]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20256,7 +20734,7 @@ func (x *ConsoleStrings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleStrings.ProtoReflect.Descriptor instead.
 func (*ConsoleStrings) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{238}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{241}
 }
 
 func (x *ConsoleStrings) GetValues() []string {
@@ -20275,7 +20753,7 @@ type ConsoleCeilings struct {
 
 func (x *ConsoleCeilings) Reset() {
 	*x = ConsoleCeilings{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[239]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[242]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20287,7 +20765,7 @@ func (x *ConsoleCeilings) String() string {
 func (*ConsoleCeilings) ProtoMessage() {}
 
 func (x *ConsoleCeilings) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[239]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[242]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20300,7 +20778,7 @@ func (x *ConsoleCeilings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleCeilings.ProtoReflect.Descriptor instead.
 func (*ConsoleCeilings) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{239}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{242}
 }
 
 func (x *ConsoleCeilings) GetValues() map[string]*ToolCeiling {
@@ -20331,7 +20809,7 @@ type ConsoleBotPatch struct {
 
 func (x *ConsoleBotPatch) Reset() {
 	*x = ConsoleBotPatch{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[240]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[243]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20343,7 +20821,7 @@ func (x *ConsoleBotPatch) String() string {
 func (*ConsoleBotPatch) ProtoMessage() {}
 
 func (x *ConsoleBotPatch) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[240]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[243]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20356,7 +20834,7 @@ func (x *ConsoleBotPatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleBotPatch.ProtoReflect.Descriptor instead.
 func (*ConsoleBotPatch) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{240}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{243}
 }
 
 func (x *ConsoleBotPatch) GetExposedActions() string {
@@ -20456,7 +20934,7 @@ type ConsoleGroupWrite struct {
 
 func (x *ConsoleGroupWrite) Reset() {
 	*x = ConsoleGroupWrite{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[241]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[244]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20468,7 +20946,7 @@ func (x *ConsoleGroupWrite) String() string {
 func (*ConsoleGroupWrite) ProtoMessage() {}
 
 func (x *ConsoleGroupWrite) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[241]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[244]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20481,7 +20959,7 @@ func (x *ConsoleGroupWrite) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleGroupWrite.ProtoReflect.Descriptor instead.
 func (*ConsoleGroupWrite) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{241}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{244}
 }
 
 func (x *ConsoleGroupWrite) GetId() string {
@@ -20532,7 +21010,7 @@ type ConsoleInboxPost struct {
 
 func (x *ConsoleInboxPost) Reset() {
 	*x = ConsoleInboxPost{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[242]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[245]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20544,7 +21022,7 @@ func (x *ConsoleInboxPost) String() string {
 func (*ConsoleInboxPost) ProtoMessage() {}
 
 func (x *ConsoleInboxPost) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[242]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[245]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20557,7 +21035,7 @@ func (x *ConsoleInboxPost) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleInboxPost.ProtoReflect.Descriptor instead.
 func (*ConsoleInboxPost) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{242}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{245}
 }
 
 func (x *ConsoleInboxPost) GetBot() string {
@@ -20606,7 +21084,7 @@ type ConsolePromptDecision struct {
 
 func (x *ConsolePromptDecision) Reset() {
 	*x = ConsolePromptDecision{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[243]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[246]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20618,7 +21096,7 @@ func (x *ConsolePromptDecision) String() string {
 func (*ConsolePromptDecision) ProtoMessage() {}
 
 func (x *ConsolePromptDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[243]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[246]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20631,7 +21109,7 @@ func (x *ConsolePromptDecision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsolePromptDecision.ProtoReflect.Descriptor instead.
 func (*ConsolePromptDecision) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{243}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{246}
 }
 
 func (x *ConsolePromptDecision) GetId() string {
@@ -20681,7 +21159,7 @@ type MutateConsoleRequest struct {
 
 func (x *MutateConsoleRequest) Reset() {
 	*x = MutateConsoleRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[244]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[247]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20693,7 +21171,7 @@ func (x *MutateConsoleRequest) String() string {
 func (*MutateConsoleRequest) ProtoMessage() {}
 
 func (x *MutateConsoleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[244]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[247]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20706,7 +21184,7 @@ func (x *MutateConsoleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MutateConsoleRequest.ProtoReflect.Descriptor instead.
 func (*MutateConsoleRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{244}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{247}
 }
 
 func (x *MutateConsoleRequest) GetIdentity() *ConsoleIdentity {
@@ -20948,7 +21426,7 @@ type ConsoleDecision struct {
 
 func (x *ConsoleDecision) Reset() {
 	*x = ConsoleDecision{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[245]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[248]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20960,7 +21438,7 @@ func (x *ConsoleDecision) String() string {
 func (*ConsoleDecision) ProtoMessage() {}
 
 func (x *ConsoleDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[245]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[248]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20973,7 +21451,7 @@ func (x *ConsoleDecision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleDecision.ProtoReflect.Descriptor instead.
 func (*ConsoleDecision) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{245}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{248}
 }
 
 func (x *ConsoleDecision) GetDecision() string {
@@ -21017,7 +21495,7 @@ type MutateConsoleResponse struct {
 
 func (x *MutateConsoleResponse) Reset() {
 	*x = MutateConsoleResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[246]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[249]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21029,7 +21507,7 @@ func (x *MutateConsoleResponse) String() string {
 func (*MutateConsoleResponse) ProtoMessage() {}
 
 func (x *MutateConsoleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[246]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[249]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21042,7 +21520,7 @@ func (x *MutateConsoleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MutateConsoleResponse.ProtoReflect.Descriptor instead.
 func (*MutateConsoleResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{246}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{249}
 }
 
 func (x *MutateConsoleResponse) GetResult() isMutateConsoleResponse_Result {
@@ -21209,7 +21687,7 @@ type ChatConsoleRequest struct {
 
 func (x *ChatConsoleRequest) Reset() {
 	*x = ChatConsoleRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[247]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[250]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21221,7 +21699,7 @@ func (x *ChatConsoleRequest) String() string {
 func (*ChatConsoleRequest) ProtoMessage() {}
 
 func (x *ChatConsoleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[247]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[250]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21234,7 +21712,7 @@ func (x *ChatConsoleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatConsoleRequest.ProtoReflect.Descriptor instead.
 func (*ChatConsoleRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{247}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{250}
 }
 
 func (x *ChatConsoleRequest) GetIdentity() *ConsoleIdentity {
@@ -21301,7 +21779,7 @@ type ConsoleLearnedChange struct {
 
 func (x *ConsoleLearnedChange) Reset() {
 	*x = ConsoleLearnedChange{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[248]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[251]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21313,7 +21791,7 @@ func (x *ConsoleLearnedChange) String() string {
 func (*ConsoleLearnedChange) ProtoMessage() {}
 
 func (x *ConsoleLearnedChange) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[248]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[251]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21326,7 +21804,7 @@ func (x *ConsoleLearnedChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleLearnedChange.ProtoReflect.Descriptor instead.
 func (*ConsoleLearnedChange) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{248}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{251}
 }
 
 func (x *ConsoleLearnedChange) GetDescription() string {
@@ -21383,7 +21861,7 @@ type ConsoleLearnedReview struct {
 
 func (x *ConsoleLearnedReview) Reset() {
 	*x = ConsoleLearnedReview{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[249]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[252]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21395,7 +21873,7 @@ func (x *ConsoleLearnedReview) String() string {
 func (*ConsoleLearnedReview) ProtoMessage() {}
 
 func (x *ConsoleLearnedReview) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[249]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[252]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21408,7 +21886,7 @@ func (x *ConsoleLearnedReview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleLearnedReview.ProtoReflect.Descriptor instead.
 func (*ConsoleLearnedReview) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{249}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{252}
 }
 
 func (x *ConsoleLearnedReview) GetId() string {
@@ -21497,7 +21975,7 @@ type ConsoleLearnedReviews struct {
 
 func (x *ConsoleLearnedReviews) Reset() {
 	*x = ConsoleLearnedReviews{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[250]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[253]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21509,7 +21987,7 @@ func (x *ConsoleLearnedReviews) String() string {
 func (*ConsoleLearnedReviews) ProtoMessage() {}
 
 func (x *ConsoleLearnedReviews) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[250]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[253]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21522,7 +22000,7 @@ func (x *ConsoleLearnedReviews) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleLearnedReviews.ProtoReflect.Descriptor instead.
 func (*ConsoleLearnedReviews) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{250}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{253}
 }
 
 func (x *ConsoleLearnedReviews) GetReviews() []*ConsoleLearnedReview {
@@ -21544,7 +22022,7 @@ type ConsoleLearnedDecision struct {
 
 func (x *ConsoleLearnedDecision) Reset() {
 	*x = ConsoleLearnedDecision{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[251]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[254]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21556,7 +22034,7 @@ func (x *ConsoleLearnedDecision) String() string {
 func (*ConsoleLearnedDecision) ProtoMessage() {}
 
 func (x *ConsoleLearnedDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[251]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[254]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21569,7 +22047,7 @@ func (x *ConsoleLearnedDecision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleLearnedDecision.ProtoReflect.Descriptor instead.
 func (*ConsoleLearnedDecision) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{251}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{254}
 }
 
 func (x *ConsoleLearnedDecision) GetId() string {
@@ -21609,7 +22087,7 @@ type ConsoleLearnedDecisionResult struct {
 
 func (x *ConsoleLearnedDecisionResult) Reset() {
 	*x = ConsoleLearnedDecisionResult{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[252]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[255]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21621,7 +22099,7 @@ func (x *ConsoleLearnedDecisionResult) String() string {
 func (*ConsoleLearnedDecisionResult) ProtoMessage() {}
 
 func (x *ConsoleLearnedDecisionResult) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[252]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[255]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21634,7 +22112,7 @@ func (x *ConsoleLearnedDecisionResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleLearnedDecisionResult.ProtoReflect.Descriptor instead.
 func (*ConsoleLearnedDecisionResult) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{252}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{255}
 }
 
 func (x *ConsoleLearnedDecisionResult) GetMessage() string {
@@ -21659,7 +22137,7 @@ type ConsoleToolCall struct {
 
 func (x *ConsoleToolCall) Reset() {
 	*x = ConsoleToolCall{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[253]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[256]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21671,7 +22149,7 @@ func (x *ConsoleToolCall) String() string {
 func (*ConsoleToolCall) ProtoMessage() {}
 
 func (x *ConsoleToolCall) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[253]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[256]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21684,7 +22162,7 @@ func (x *ConsoleToolCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleToolCall.ProtoReflect.Descriptor instead.
 func (*ConsoleToolCall) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{253}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{256}
 }
 
 func (x *ConsoleToolCall) GetExecutionStatus() string {
@@ -21747,7 +22225,7 @@ type ConsoleBudget struct {
 
 func (x *ConsoleBudget) Reset() {
 	*x = ConsoleBudget{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[254]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[257]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21759,7 +22237,7 @@ func (x *ConsoleBudget) String() string {
 func (*ConsoleBudget) ProtoMessage() {}
 
 func (x *ConsoleBudget) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[254]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[257]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21772,7 +22250,7 @@ func (x *ConsoleBudget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleBudget.ProtoReflect.Descriptor instead.
 func (*ConsoleBudget) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{254}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{257}
 }
 
 func (x *ConsoleBudget) GetToolCalls() int32 {
@@ -21811,7 +22289,7 @@ type ConsoleReply struct {
 
 func (x *ConsoleReply) Reset() {
 	*x = ConsoleReply{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[255]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[258]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21823,7 +22301,7 @@ func (x *ConsoleReply) String() string {
 func (*ConsoleReply) ProtoMessage() {}
 
 func (x *ConsoleReply) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[255]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[258]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21836,7 +22314,7 @@ func (x *ConsoleReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleReply.ProtoReflect.Descriptor instead.
 func (*ConsoleReply) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{255}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{258}
 }
 
 func (x *ConsoleReply) GetReply() string {
@@ -21906,7 +22384,7 @@ type ConsoleBotReply struct {
 
 func (x *ConsoleBotReply) Reset() {
 	*x = ConsoleBotReply{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[256]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[259]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21918,7 +22396,7 @@ func (x *ConsoleBotReply) String() string {
 func (*ConsoleBotReply) ProtoMessage() {}
 
 func (x *ConsoleBotReply) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[256]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[259]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21931,7 +22409,7 @@ func (x *ConsoleBotReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleBotReply.ProtoReflect.Descriptor instead.
 func (*ConsoleBotReply) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{256}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{259}
 }
 
 func (x *ConsoleBotReply) GetTranscript() []*SessionMessage {
@@ -22017,7 +22495,7 @@ type ConsoleConfirmation struct {
 
 func (x *ConsoleConfirmation) Reset() {
 	*x = ConsoleConfirmation{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[257]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[260]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22029,7 +22507,7 @@ func (x *ConsoleConfirmation) String() string {
 func (*ConsoleConfirmation) ProtoMessage() {}
 
 func (x *ConsoleConfirmation) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[257]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[260]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22042,7 +22520,7 @@ func (x *ConsoleConfirmation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleConfirmation.ProtoReflect.Descriptor instead.
 func (*ConsoleConfirmation) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{257}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{260}
 }
 
 func (x *ConsoleConfirmation) GetPromptId() string {
@@ -22091,7 +22569,7 @@ type ConsoleProgress struct {
 
 func (x *ConsoleProgress) Reset() {
 	*x = ConsoleProgress{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[258]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[261]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22103,7 +22581,7 @@ func (x *ConsoleProgress) String() string {
 func (*ConsoleProgress) ProtoMessage() {}
 
 func (x *ConsoleProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[258]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[261]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22116,7 +22594,7 @@ func (x *ConsoleProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleProgress.ProtoReflect.Descriptor instead.
 func (*ConsoleProgress) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{258}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{261}
 }
 
 func (x *ConsoleProgress) GetBot() string {
@@ -22150,7 +22628,7 @@ type ConsoleFailure struct {
 
 func (x *ConsoleFailure) Reset() {
 	*x = ConsoleFailure{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[259]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[262]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22162,7 +22640,7 @@ func (x *ConsoleFailure) String() string {
 func (*ConsoleFailure) ProtoMessage() {}
 
 func (x *ConsoleFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[259]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[262]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22175,7 +22653,7 @@ func (x *ConsoleFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleFailure.ProtoReflect.Descriptor instead.
 func (*ConsoleFailure) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{259}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{262}
 }
 
 func (x *ConsoleFailure) GetMessage() string {
@@ -22212,7 +22690,7 @@ type ChatConsoleResponse struct {
 
 func (x *ChatConsoleResponse) Reset() {
 	*x = ChatConsoleResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[260]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[263]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22224,7 +22702,7 @@ func (x *ChatConsoleResponse) String() string {
 func (*ChatConsoleResponse) ProtoMessage() {}
 
 func (x *ChatConsoleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[260]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[263]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22237,7 +22715,7 @@ func (x *ChatConsoleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatConsoleResponse.ProtoReflect.Descriptor instead.
 func (*ChatConsoleResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{260}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{263}
 }
 
 func (x *ChatConsoleResponse) GetEvent() isChatConsoleResponse_Event {
@@ -22396,7 +22874,7 @@ type TaskGrant struct {
 
 func (x *TaskGrant) Reset() {
 	*x = TaskGrant{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[261]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[264]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22408,7 +22886,7 @@ func (x *TaskGrant) String() string {
 func (*TaskGrant) ProtoMessage() {}
 
 func (x *TaskGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[261]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[264]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22421,7 +22899,7 @@ func (x *TaskGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskGrant.ProtoReflect.Descriptor instead.
 func (*TaskGrant) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{261}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{264}
 }
 
 func (x *TaskGrant) GetAction() string {
@@ -22451,7 +22929,7 @@ type TaskAdmission struct {
 
 func (x *TaskAdmission) Reset() {
 	*x = TaskAdmission{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[262]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[265]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22463,7 +22941,7 @@ func (x *TaskAdmission) String() string {
 func (*TaskAdmission) ProtoMessage() {}
 
 func (x *TaskAdmission) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[262]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[265]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22476,7 +22954,7 @@ func (x *TaskAdmission) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskAdmission.ProtoReflect.Descriptor instead.
 func (*TaskAdmission) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{262}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{265}
 }
 
 func (x *TaskAdmission) GetTask() *TaskApprovalRecord {
@@ -22556,7 +23034,7 @@ type TaskApprovalRecord struct {
 
 func (x *TaskApprovalRecord) Reset() {
 	*x = TaskApprovalRecord{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[263]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[266]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22568,7 +23046,7 @@ func (x *TaskApprovalRecord) String() string {
 func (*TaskApprovalRecord) ProtoMessage() {}
 
 func (x *TaskApprovalRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[263]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[266]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22581,7 +23059,7 @@ func (x *TaskApprovalRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskApprovalRecord.ProtoReflect.Descriptor instead.
 func (*TaskApprovalRecord) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{263}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{266}
 }
 
 func (x *TaskApprovalRecord) GetTranscript() []*SessionMessage {
@@ -22810,7 +23288,7 @@ type CreateTaskApprovalRequest struct {
 
 func (x *CreateTaskApprovalRequest) Reset() {
 	*x = CreateTaskApprovalRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[264]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[267]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22822,7 +23300,7 @@ func (x *CreateTaskApprovalRequest) String() string {
 func (*CreateTaskApprovalRequest) ProtoMessage() {}
 
 func (x *CreateTaskApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[264]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[267]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22835,7 +23313,7 @@ func (x *CreateTaskApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTaskApprovalRequest.ProtoReflect.Descriptor instead.
 func (*CreateTaskApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{264}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{267}
 }
 
 func (x *CreateTaskApprovalRequest) GetInbox() *BotInboxItem {
@@ -22914,7 +23392,7 @@ type PauseTaskApprovalRequest struct {
 
 func (x *PauseTaskApprovalRequest) Reset() {
 	*x = PauseTaskApprovalRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[265]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[268]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22926,7 +23404,7 @@ func (x *PauseTaskApprovalRequest) String() string {
 func (*PauseTaskApprovalRequest) ProtoMessage() {}
 
 func (x *PauseTaskApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[265]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[268]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22939,7 +23417,7 @@ func (x *PauseTaskApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PauseTaskApprovalRequest.ProtoReflect.Descriptor instead.
 func (*PauseTaskApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{265}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{268}
 }
 
 func (x *PauseTaskApprovalRequest) GetReceipts() []*TurnToolInvocation {
@@ -23036,7 +23514,7 @@ type GetTaskApprovalRequest struct {
 
 func (x *GetTaskApprovalRequest) Reset() {
 	*x = GetTaskApprovalRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[266]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[269]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23048,7 +23526,7 @@ func (x *GetTaskApprovalRequest) String() string {
 func (*GetTaskApprovalRequest) ProtoMessage() {}
 
 func (x *GetTaskApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[266]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[269]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23061,7 +23539,7 @@ func (x *GetTaskApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTaskApprovalRequest.ProtoReflect.Descriptor instead.
 func (*GetTaskApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{266}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{269}
 }
 
 func (x *GetTaskApprovalRequest) GetId() string {
@@ -23089,7 +23567,7 @@ type ListTaskApprovalRequest struct {
 
 func (x *ListTaskApprovalRequest) Reset() {
 	*x = ListTaskApprovalRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[267]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[270]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23101,7 +23579,7 @@ func (x *ListTaskApprovalRequest) String() string {
 func (*ListTaskApprovalRequest) ProtoMessage() {}
 
 func (x *ListTaskApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[267]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[270]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23114,7 +23592,7 @@ func (x *ListTaskApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTaskApprovalRequest.ProtoReflect.Descriptor instead.
 func (*ListTaskApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{267}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{270}
 }
 
 func (x *ListTaskApprovalRequest) GetOwner() string {
@@ -23151,7 +23629,7 @@ type DecideTaskApprovalRequest struct {
 
 func (x *DecideTaskApprovalRequest) Reset() {
 	*x = DecideTaskApprovalRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[268]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[271]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23163,7 +23641,7 @@ func (x *DecideTaskApprovalRequest) String() string {
 func (*DecideTaskApprovalRequest) ProtoMessage() {}
 
 func (x *DecideTaskApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[268]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[271]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23176,7 +23654,7 @@ func (x *DecideTaskApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideTaskApprovalRequest.ProtoReflect.Descriptor instead.
 func (*DecideTaskApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{268}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{271}
 }
 
 func (x *DecideTaskApprovalRequest) GetId() string {
@@ -23226,7 +23704,7 @@ type ClaimTaskApprovalRequest struct {
 
 func (x *ClaimTaskApprovalRequest) Reset() {
 	*x = ClaimTaskApprovalRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[269]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[272]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23238,7 +23716,7 @@ func (x *ClaimTaskApprovalRequest) String() string {
 func (*ClaimTaskApprovalRequest) ProtoMessage() {}
 
 func (x *ClaimTaskApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[269]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[272]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23251,7 +23729,7 @@ func (x *ClaimTaskApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimTaskApprovalRequest.ProtoReflect.Descriptor instead.
 func (*ClaimTaskApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{269}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{272}
 }
 
 func (x *ClaimTaskApprovalRequest) GetId() string {
@@ -23307,7 +23785,7 @@ type FinishTaskApprovalRequest struct {
 
 func (x *FinishTaskApprovalRequest) Reset() {
 	*x = FinishTaskApprovalRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[270]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[273]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23319,7 +23797,7 @@ func (x *FinishTaskApprovalRequest) String() string {
 func (*FinishTaskApprovalRequest) ProtoMessage() {}
 
 func (x *FinishTaskApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[270]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[273]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23332,7 +23810,7 @@ func (x *FinishTaskApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishTaskApprovalRequest.ProtoReflect.Descriptor instead.
 func (*FinishTaskApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{270}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{273}
 }
 
 func (x *FinishTaskApprovalRequest) GetTranscript() []*SessionMessage {
@@ -23451,7 +23929,7 @@ type CancelTaskApprovalRequest struct {
 
 func (x *CancelTaskApprovalRequest) Reset() {
 	*x = CancelTaskApprovalRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[271]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[274]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23463,7 +23941,7 @@ func (x *CancelTaskApprovalRequest) String() string {
 func (*CancelTaskApprovalRequest) ProtoMessage() {}
 
 func (x *CancelTaskApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[271]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[274]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23476,7 +23954,7 @@ func (x *CancelTaskApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelTaskApprovalRequest.ProtoReflect.Descriptor instead.
 func (*CancelTaskApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{271}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{274}
 }
 
 func (x *CancelTaskApprovalRequest) GetId() string {
@@ -23513,7 +23991,7 @@ type RecoverTaskApprovalRequest struct {
 
 func (x *RecoverTaskApprovalRequest) Reset() {
 	*x = RecoverTaskApprovalRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[272]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[275]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23525,7 +24003,7 @@ func (x *RecoverTaskApprovalRequest) String() string {
 func (*RecoverTaskApprovalRequest) ProtoMessage() {}
 
 func (x *RecoverTaskApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[272]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[275]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23538,7 +24016,7 @@ func (x *RecoverTaskApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverTaskApprovalRequest.ProtoReflect.Descriptor instead.
 func (*RecoverTaskApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{272}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{275}
 }
 
 func (x *RecoverTaskApprovalRequest) GetId() string {
@@ -23583,7 +24061,7 @@ type CheckGrantTaskApprovalRequest struct {
 
 func (x *CheckGrantTaskApprovalRequest) Reset() {
 	*x = CheckGrantTaskApprovalRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[273]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[276]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23595,7 +24073,7 @@ func (x *CheckGrantTaskApprovalRequest) String() string {
 func (*CheckGrantTaskApprovalRequest) ProtoMessage() {}
 
 func (x *CheckGrantTaskApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[273]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[276]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23608,7 +24086,7 @@ func (x *CheckGrantTaskApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckGrantTaskApprovalRequest.ProtoReflect.Descriptor instead.
 func (*CheckGrantTaskApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{273}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{276}
 }
 
 func (x *CheckGrantTaskApprovalRequest) GetId() string {
@@ -23663,7 +24141,7 @@ type CreateTaskApprovalResponse struct {
 
 func (x *CreateTaskApprovalResponse) Reset() {
 	*x = CreateTaskApprovalResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[274]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[277]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23675,7 +24153,7 @@ func (x *CreateTaskApprovalResponse) String() string {
 func (*CreateTaskApprovalResponse) ProtoMessage() {}
 
 func (x *CreateTaskApprovalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[274]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[277]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23688,7 +24166,7 @@ func (x *CreateTaskApprovalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTaskApprovalResponse.ProtoReflect.Descriptor instead.
 func (*CreateTaskApprovalResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{274}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{277}
 }
 
 func (x *CreateTaskApprovalResponse) GetInbox() *BotInboxItem {
@@ -23714,7 +24192,7 @@ type PauseTaskApprovalResponse struct {
 
 func (x *PauseTaskApprovalResponse) Reset() {
 	*x = PauseTaskApprovalResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[275]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[278]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23726,7 +24204,7 @@ func (x *PauseTaskApprovalResponse) String() string {
 func (*PauseTaskApprovalResponse) ProtoMessage() {}
 
 func (x *PauseTaskApprovalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[275]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[278]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23739,7 +24217,7 @@ func (x *PauseTaskApprovalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PauseTaskApprovalResponse.ProtoReflect.Descriptor instead.
 func (*PauseTaskApprovalResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{275}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{278}
 }
 
 func (x *PauseTaskApprovalResponse) GetRecord() *TaskApprovalRecord {
@@ -23758,7 +24236,7 @@ type GetTaskApprovalResponse struct {
 
 func (x *GetTaskApprovalResponse) Reset() {
 	*x = GetTaskApprovalResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[276]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[279]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23770,7 +24248,7 @@ func (x *GetTaskApprovalResponse) String() string {
 func (*GetTaskApprovalResponse) ProtoMessage() {}
 
 func (x *GetTaskApprovalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[276]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[279]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23783,7 +24261,7 @@ func (x *GetTaskApprovalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTaskApprovalResponse.ProtoReflect.Descriptor instead.
 func (*GetTaskApprovalResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{276}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{279}
 }
 
 func (x *GetTaskApprovalResponse) GetRecord() *TaskApprovalRecord {
@@ -23803,7 +24281,7 @@ type ListTaskApprovalResponse struct {
 
 func (x *ListTaskApprovalResponse) Reset() {
 	*x = ListTaskApprovalResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[277]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[280]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23815,7 +24293,7 @@ func (x *ListTaskApprovalResponse) String() string {
 func (*ListTaskApprovalResponse) ProtoMessage() {}
 
 func (x *ListTaskApprovalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[277]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[280]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23828,7 +24306,7 @@ func (x *ListTaskApprovalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTaskApprovalResponse.ProtoReflect.Descriptor instead.
 func (*ListTaskApprovalResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{277}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{280}
 }
 
 func (x *ListTaskApprovalResponse) GetRecords() []*TaskApprovalRecord {
@@ -23854,7 +24332,7 @@ type DecideTaskApprovalResponse struct {
 
 func (x *DecideTaskApprovalResponse) Reset() {
 	*x = DecideTaskApprovalResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[278]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[281]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23866,7 +24344,7 @@ func (x *DecideTaskApprovalResponse) String() string {
 func (*DecideTaskApprovalResponse) ProtoMessage() {}
 
 func (x *DecideTaskApprovalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[278]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[281]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23879,7 +24357,7 @@ func (x *DecideTaskApprovalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideTaskApprovalResponse.ProtoReflect.Descriptor instead.
 func (*DecideTaskApprovalResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{278}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{281}
 }
 
 func (x *DecideTaskApprovalResponse) GetRecord() *TaskApprovalRecord {
@@ -23898,7 +24376,7 @@ type ClaimTaskApprovalResponse struct {
 
 func (x *ClaimTaskApprovalResponse) Reset() {
 	*x = ClaimTaskApprovalResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[279]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[282]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23910,7 +24388,7 @@ func (x *ClaimTaskApprovalResponse) String() string {
 func (*ClaimTaskApprovalResponse) ProtoMessage() {}
 
 func (x *ClaimTaskApprovalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[279]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[282]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23923,7 +24401,7 @@ func (x *ClaimTaskApprovalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimTaskApprovalResponse.ProtoReflect.Descriptor instead.
 func (*ClaimTaskApprovalResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{279}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{282}
 }
 
 func (x *ClaimTaskApprovalResponse) GetRecord() *TaskApprovalRecord {
@@ -23942,7 +24420,7 @@ type FinishTaskApprovalResponse struct {
 
 func (x *FinishTaskApprovalResponse) Reset() {
 	*x = FinishTaskApprovalResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[280]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[283]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23954,7 +24432,7 @@ func (x *FinishTaskApprovalResponse) String() string {
 func (*FinishTaskApprovalResponse) ProtoMessage() {}
 
 func (x *FinishTaskApprovalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[280]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[283]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23967,7 +24445,7 @@ func (x *FinishTaskApprovalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishTaskApprovalResponse.ProtoReflect.Descriptor instead.
 func (*FinishTaskApprovalResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{280}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{283}
 }
 
 func (x *FinishTaskApprovalResponse) GetRecord() *TaskApprovalRecord {
@@ -23986,7 +24464,7 @@ type CancelTaskApprovalResponse struct {
 
 func (x *CancelTaskApprovalResponse) Reset() {
 	*x = CancelTaskApprovalResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[281]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[284]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23998,7 +24476,7 @@ func (x *CancelTaskApprovalResponse) String() string {
 func (*CancelTaskApprovalResponse) ProtoMessage() {}
 
 func (x *CancelTaskApprovalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[281]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[284]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24011,7 +24489,7 @@ func (x *CancelTaskApprovalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelTaskApprovalResponse.ProtoReflect.Descriptor instead.
 func (*CancelTaskApprovalResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{281}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{284}
 }
 
 func (x *CancelTaskApprovalResponse) GetRecord() *TaskApprovalRecord {
@@ -24030,7 +24508,7 @@ type RecoverTaskApprovalResponse struct {
 
 func (x *RecoverTaskApprovalResponse) Reset() {
 	*x = RecoverTaskApprovalResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[282]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[285]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24042,7 +24520,7 @@ func (x *RecoverTaskApprovalResponse) String() string {
 func (*RecoverTaskApprovalResponse) ProtoMessage() {}
 
 func (x *RecoverTaskApprovalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[282]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[285]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24055,7 +24533,7 @@ func (x *RecoverTaskApprovalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverTaskApprovalResponse.ProtoReflect.Descriptor instead.
 func (*RecoverTaskApprovalResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{282}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{285}
 }
 
 func (x *RecoverTaskApprovalResponse) GetRecord() *TaskApprovalRecord {
@@ -24074,7 +24552,7 @@ type CheckGrantTaskApprovalResponse struct {
 
 func (x *CheckGrantTaskApprovalResponse) Reset() {
 	*x = CheckGrantTaskApprovalResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[283]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[286]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24086,7 +24564,7 @@ func (x *CheckGrantTaskApprovalResponse) String() string {
 func (*CheckGrantTaskApprovalResponse) ProtoMessage() {}
 
 func (x *CheckGrantTaskApprovalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[283]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[286]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24099,7 +24577,7 @@ func (x *CheckGrantTaskApprovalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckGrantTaskApprovalResponse.ProtoReflect.Descriptor instead.
 func (*CheckGrantTaskApprovalResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{283}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{286}
 }
 
 func (x *CheckGrantTaskApprovalResponse) GetGranted() bool {
@@ -24122,7 +24600,7 @@ type ConsoleNotificationQuery struct {
 
 func (x *ConsoleNotificationQuery) Reset() {
 	*x = ConsoleNotificationQuery{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[284]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[287]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24134,7 +24612,7 @@ func (x *ConsoleNotificationQuery) String() string {
 func (*ConsoleNotificationQuery) ProtoMessage() {}
 
 func (x *ConsoleNotificationQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[284]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[287]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24147,7 +24625,7 @@ func (x *ConsoleNotificationQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleNotificationQuery.ProtoReflect.Descriptor instead.
 func (*ConsoleNotificationQuery) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{284}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{287}
 }
 
 func (x *ConsoleNotificationQuery) GetBot() string {
@@ -24181,7 +24659,7 @@ type ConsoleNotificationPage struct {
 
 func (x *ConsoleNotificationPage) Reset() {
 	*x = ConsoleNotificationPage{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[285]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[288]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24193,7 +24671,7 @@ func (x *ConsoleNotificationPage) String() string {
 func (*ConsoleNotificationPage) ProtoMessage() {}
 
 func (x *ConsoleNotificationPage) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[285]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[288]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24206,7 +24684,7 @@ func (x *ConsoleNotificationPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleNotificationPage.ProtoReflect.Descriptor instead.
 func (*ConsoleNotificationPage) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{285}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{288}
 }
 
 func (x *ConsoleNotificationPage) GetItems() []*ConsoleInboxItem {
@@ -24231,7 +24709,7 @@ type UpgradeStatusRequest struct {
 
 func (x *UpgradeStatusRequest) Reset() {
 	*x = UpgradeStatusRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[286]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[289]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24243,7 +24721,7 @@ func (x *UpgradeStatusRequest) String() string {
 func (*UpgradeStatusRequest) ProtoMessage() {}
 
 func (x *UpgradeStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[286]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[289]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24256,7 +24734,7 @@ func (x *UpgradeStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpgradeStatusRequest.ProtoReflect.Descriptor instead.
 func (*UpgradeStatusRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{286}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{289}
 }
 
 type UpgradeStatusResponse struct {
@@ -24278,7 +24756,7 @@ type UpgradeStatusResponse struct {
 
 func (x *UpgradeStatusResponse) Reset() {
 	*x = UpgradeStatusResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[287]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[290]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24290,7 +24768,7 @@ func (x *UpgradeStatusResponse) String() string {
 func (*UpgradeStatusResponse) ProtoMessage() {}
 
 func (x *UpgradeStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[287]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[290]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24303,7 +24781,7 @@ func (x *UpgradeStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpgradeStatusResponse.ProtoReflect.Descriptor instead.
 func (*UpgradeStatusResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{287}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{290}
 }
 
 func (x *UpgradeStatusResponse) GetNodeId() string {
@@ -24398,7 +24876,7 @@ type ChangeUpgradeRequest struct {
 
 func (x *ChangeUpgradeRequest) Reset() {
 	*x = ChangeUpgradeRequest{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[288]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[291]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24410,7 +24888,7 @@ func (x *ChangeUpgradeRequest) String() string {
 func (*ChangeUpgradeRequest) ProtoMessage() {}
 
 func (x *ChangeUpgradeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[288]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[291]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24423,7 +24901,7 @@ func (x *ChangeUpgradeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeUpgradeRequest.ProtoReflect.Descriptor instead.
 func (*ChangeUpgradeRequest) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{288}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{291}
 }
 
 func (x *ChangeUpgradeRequest) GetAction() string {
@@ -24476,7 +24954,7 @@ type UpgradeCommand struct {
 
 func (x *UpgradeCommand) Reset() {
 	*x = UpgradeCommand{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[289]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[292]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24488,7 +24966,7 @@ func (x *UpgradeCommand) String() string {
 func (*UpgradeCommand) ProtoMessage() {}
 
 func (x *UpgradeCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[289]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[292]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24501,7 +24979,7 @@ func (x *UpgradeCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpgradeCommand.ProtoReflect.Descriptor instead.
 func (*UpgradeCommand) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{289}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{292}
 }
 
 func (x *UpgradeCommand) GetAction() string {
@@ -24562,7 +25040,7 @@ type ChangeUpgradeResponse struct {
 
 func (x *ChangeUpgradeResponse) Reset() {
 	*x = ChangeUpgradeResponse{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[290]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[293]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24574,7 +25052,7 @@ func (x *ChangeUpgradeResponse) String() string {
 func (*ChangeUpgradeResponse) ProtoMessage() {}
 
 func (x *ChangeUpgradeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[290]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[293]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24587,7 +25065,7 @@ func (x *ChangeUpgradeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeUpgradeResponse.ProtoReflect.Descriptor instead.
 func (*ChangeUpgradeResponse) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{290}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{293}
 }
 
 func (x *ChangeUpgradeResponse) GetStatus() *UpgradeStatusResponse {
@@ -24610,7 +25088,7 @@ type EmbedOutboxRecord struct {
 
 func (x *EmbedOutboxRecord) Reset() {
 	*x = EmbedOutboxRecord{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[291]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[294]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24622,7 +25100,7 @@ func (x *EmbedOutboxRecord) String() string {
 func (*EmbedOutboxRecord) ProtoMessage() {}
 
 func (x *EmbedOutboxRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[291]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[294]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24635,7 +25113,7 @@ func (x *EmbedOutboxRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EmbedOutboxRecord.ProtoReflect.Descriptor instead.
 func (*EmbedOutboxRecord) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{291}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{294}
 }
 
 func (x *EmbedOutboxRecord) GetRecordId() string {
@@ -24679,7 +25157,7 @@ type EmbedOutboxUpdate struct {
 
 func (x *EmbedOutboxUpdate) Reset() {
 	*x = EmbedOutboxUpdate{}
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[292]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[295]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24691,7 +25169,7 @@ func (x *EmbedOutboxUpdate) String() string {
 func (*EmbedOutboxUpdate) ProtoMessage() {}
 
 func (x *EmbedOutboxUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[292]
+	mi := &file_lobslaw_v1_lobslaw_proto_msgTypes[295]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24704,7 +25182,7 @@ func (x *EmbedOutboxUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EmbedOutboxUpdate.ProtoReflect.Descriptor instead.
 func (*EmbedOutboxUpdate) Descriptor() ([]byte, []int) {
-	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{292}
+	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{295}
 }
 
 func (x *EmbedOutboxUpdate) GetEntry() *EmbedOutboxRecord {
@@ -25846,7 +26324,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x17responsibility_revision\x18\t \x01(\x04R\x16responsibilityRevision\x12>\n" +
 	"\rfirst_seen_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\vfirstSeenAt\x12F\n" +
-	"\x11source_updated_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x0fsourceUpdatedAt\"\xe3\x05\n" +
+	"\x11source_updated_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x0fsourceUpdatedAt\"\xf9\x05\n" +
 	"\rReviewReceipt\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x15\n" +
 	"\x06bot_id\x18\x02 \x01(\tR\x05botId\x12\x1e\n" +
@@ -25871,7 +26349,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x10recheck_head_sha\x18\x12 \x01(\tR\x0erecheckHeadSha\x12(\n" +
 	"\x10recheck_base_sha\x18\x13 \x01(\tR\x0erecheckBaseSha\x129\n" +
 	"\n" +
-	"created_at\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xb7\x04\n" +
+	"created_at\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x14\n" +
+	"\x05round\x18\x15 \x01(\rR\x05round\"\xb7\x04\n" +
 	"\x0eReviewDecision\x12+\n" +
 	"\x11responsibility_id\x18\x01 \x01(\tR\x10responsibilityId\x12\x14\n" +
 	"\x05owner\x18\x02 \x01(\tR\x05owner\x12\x15\n" +
@@ -25891,7 +26370,54 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\breleases\x18\r \x03(\tR\breleases\x12\x18\n" +
 	"\aunknown\x18\x0e \x03(\tR\aunknown\x12=\n" +
 	"\fevaluated_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\vevaluatedAt\x12*\n" +
-	"\x04mode\x18\x10 \x01(\x0e2\x16.lobslaw.v1.ReviewModeR\x04mode\"\xbb\x16\n" +
+	"\x04mode\x18\x10 \x01(\x0e2\x16.lobslaw.v1.ReviewModeR\x04mode\"\xd4\x02\n" +
+	"\x0fReviewHeadEntry\x12\x14\n" +
+	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x15\n" +
+	"\x06bot_id\x18\x02 \x01(\tR\x05botId\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x03 \x01(\tR\n" +
+	"repository\x12\x1b\n" +
+	"\tpr_number\x18\x04 \x01(\x04R\bprNumber\x12\x19\n" +
+	"\bhead_sha\x18\x05 \x01(\tR\aheadSha\x12\x19\n" +
+	"\bbase_sha\x18\x06 \x01(\tR\abaseSha\x12#\n" +
+	"\rprofile_skill\x18\a \x01(\tR\fprofileSkill\x12'\n" +
+	"\x0fprofile_version\x18\b \x01(\tR\x0eprofileVersion\x12=\n" +
+	"\fcompleted_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\vcompletedAt\x12\x14\n" +
+	"\x05round\x18\n" +
+	" \x01(\rR\x05round\"\xd2\x02\n" +
+	"\x10ReviewModeChange\x12+\n" +
+	"\x11responsibility_id\x18\x01 \x01(\tR\x10responsibilityId\x12\x14\n" +
+	"\x05owner\x18\x02 \x01(\tR\x05owner\x12\x15\n" +
+	"\x06bot_id\x18\x03 \x01(\tR\x05botId\x12*\n" +
+	"\x04from\x18\x04 \x01(\x0e2\x16.lobslaw.v1.ReviewModeR\x04from\x12&\n" +
+	"\x02to\x18\x05 \x01(\x0e2\x16.lobslaw.v1.ReviewModeR\x02to\x12\x14\n" +
+	"\x05actor\x18\x06 \x01(\tR\x05actor\x12*\n" +
+	"\x02at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12\x16\n" +
+	"\x06reason\x18\b \x01(\tR\x06reason\x12\x1a\n" +
+	"\brevision\x18\t \x01(\x04R\brevision\x12\x1a\n" +
+	"\bsequence\x18\n" +
+	" \x01(\x04R\bsequence\"\xe9\x04\n" +
+	"\x10ReviewPostIntent\x12\x14\n" +
+	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x15\n" +
+	"\x06bot_id\x18\x02 \x01(\tR\x05botId\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x03 \x01(\tR\n" +
+	"repository\x12\x1b\n" +
+	"\tpr_number\x18\x04 \x01(\x04R\bprNumber\x12\x19\n" +
+	"\bhead_sha\x18\x05 \x01(\tR\aheadSha\x12\x19\n" +
+	"\bbase_sha\x18\x06 \x01(\tR\abaseSha\x12#\n" +
+	"\rprofile_skill\x18\a \x01(\tR\fprofileSkill\x12'\n" +
+	"\x0fprofile_version\x18\b \x01(\tR\x0eprofileVersion\x12+\n" +
+	"\x11responsibility_id\x18\t \x01(\tR\x10responsibilityId\x12\x14\n" +
+	"\x05round\x18\n" +
+	" \x01(\rR\x05round\x127\n" +
+	"\x17responsibility_revision\x18\v \x01(\x04R\x16responsibilityRevision\x121\n" +
+	"\x05state\x18\f \x01(\x0e2\x1b.lobslaw.v1.ReviewPostStateR\x05state\x12(\n" +
+	"\x10github_review_id\x18\r \x01(\x04R\x0egithubReviewId\x129\n" +
+	"\n" +
+	"created_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x127\n" +
+	"\tposted_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\bpostedAt\x12\x1a\n" +
+	"\brevision\x18\x10 \x01(\x04R\brevision\"\x89\x17\n" +
 	"\bLogEntry\x12&\n" +
 	"\x0eschema_version\x18\xe8\a \x01(\rR\rschemaVersion\x12!\n" +
 	"\x02op\x18\x01 \x01(\x0e2\x11.lobslaw.v1.LogOpR\x02op\x12\x0e\n" +
@@ -25945,7 +26471,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x15review_responsibility\x18g \x01(\v2 .lobslaw.v1.ReviewResponsibilityH\x00R\x14reviewResponsibility\x12N\n" +
 	"\x12review_observation\x18h \x01(\v2\x1d.lobslaw.v1.ReviewObservationH\x00R\x11reviewObservation\x12B\n" +
 	"\x0ereview_receipt\x18i \x01(\v2\x19.lobslaw.v1.ReviewReceiptH\x00R\rreviewReceipt\x12E\n" +
-	"\x0freview_decision\x18j \x01(\v2\x1a.lobslaw.v1.ReviewDecisionH\x00R\x0ereviewDecision\x12)\n" +
+	"\x0freview_decision\x18j \x01(\v2\x1a.lobslaw.v1.ReviewDecisionH\x00R\x0ereviewDecision\x12L\n" +
+	"\x12review_post_intent\x18k \x01(\v2\x1c.lobslaw.v1.ReviewPostIntentH\x00R\x10reviewPostIntent\x12)\n" +
 	"\x10expected_claimer\x18\x14 \x01(\tR\x0fexpectedClaimer\x120\n" +
 	"\x11expected_revision\x18\x18 \x01(\x04H\x01R\x10expectedRevision\x88\x01\x01\x12*\n" +
 	"\x11inbox_max_pending\x184 \x01(\rR\x0finboxMaxPending\x12&\n" +
@@ -26896,7 +27423,11 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"!REVIEW_RECEIPT_STATUS_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eREVIEW_RECEIPT_STATUS_COMPLETE\x10\x01\x12!\n" +
 	"\x1dREVIEW_RECEIPT_STATUS_PARTIAL\x10\x02\x12#\n" +
-	"\x1fREVIEW_RECEIPT_STATUS_UNCERTAIN\x10\x03*\xa7\x01\n" +
+	"\x1fREVIEW_RECEIPT_STATUS_UNCERTAIN\x10\x03*q\n" +
+	"\x0fReviewPostState\x12!\n" +
+	"\x1dREVIEW_POST_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
+	"\x19REVIEW_POST_STATE_PENDING\x10\x01\x12\x1c\n" +
+	"\x18REVIEW_POST_STATE_POSTED\x10\x02*\xa7\x01\n" +
 	"\x0ePromptDecision\x12\x1f\n" +
 	"\x1bPROMPT_DECISION_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17PROMPT_DECISION_PENDING\x10\x01\x12\x1c\n" +
@@ -27053,8 +27584,8 @@ func file_lobslaw_v1_lobslaw_proto_rawDescGZIP() []byte {
 	return file_lobslaw_v1_lobslaw_proto_rawDescData
 }
 
-var file_lobslaw_v1_lobslaw_proto_enumTypes = make([]protoimpl.EnumInfo, 18)
-var file_lobslaw_v1_lobslaw_proto_msgTypes = make([]protoimpl.MessageInfo, 312)
+var file_lobslaw_v1_lobslaw_proto_enumTypes = make([]protoimpl.EnumInfo, 19)
+var file_lobslaw_v1_lobslaw_proto_msgTypes = make([]protoimpl.MessageInfo, 315)
 var file_lobslaw_v1_lobslaw_proto_goTypes = []any{
 	(Visibility)(0),                        // 0: lobslaw.v1.Visibility
 	(Retention)(0),                         // 1: lobslaw.v1.Retention
@@ -27069,912 +27600,924 @@ var file_lobslaw_v1_lobslaw_proto_goTypes = []any{
 	(ReviewMode)(0),                        // 10: lobslaw.v1.ReviewMode
 	(ReviewStackPolicy)(0),                 // 11: lobslaw.v1.ReviewStackPolicy
 	(ReviewReceiptStatus)(0),               // 12: lobslaw.v1.ReviewReceiptStatus
-	(PromptDecision)(0),                    // 13: lobslaw.v1.PromptDecision
-	(PromptScope)(0),                       // 14: lobslaw.v1.PromptScope
-	(SkillTier)(0),                         // 15: lobslaw.v1.SkillTier
-	(TaskApprovalState)(0),                 // 16: lobslaw.v1.TaskApprovalState
-	(TaskApprovalChoice)(0),                // 17: lobslaw.v1.TaskApprovalChoice
-	(*NodeInfo)(nil),                       // 18: lobslaw.v1.NodeInfo
-	(*HealthStatus)(nil),                   // 19: lobslaw.v1.HealthStatus
-	(*ComponentHealth)(nil),                // 20: lobslaw.v1.ComponentHealth
-	(*ProposeRequest)(nil),                 // 21: lobslaw.v1.ProposeRequest
-	(*ProposeResponse)(nil),                // 22: lobslaw.v1.ProposeResponse
-	(*RegisterRequest)(nil),                // 23: lobslaw.v1.RegisterRequest
-	(*RegisterResponse)(nil),               // 24: lobslaw.v1.RegisterResponse
-	(*DeregisterRequest)(nil),              // 25: lobslaw.v1.DeregisterRequest
-	(*DeregisterResponse)(nil),             // 26: lobslaw.v1.DeregisterResponse
-	(*HeartbeatRequest)(nil),               // 27: lobslaw.v1.HeartbeatRequest
-	(*HeartbeatResponse)(nil),              // 28: lobslaw.v1.HeartbeatResponse
-	(*GetPeersRequest)(nil),                // 29: lobslaw.v1.GetPeersRequest
-	(*GetPeersResponse)(nil),               // 30: lobslaw.v1.GetPeersResponse
-	(*ReloadRequest)(nil),                  // 31: lobslaw.v1.ReloadRequest
-	(*ReloadResponse)(nil),                 // 32: lobslaw.v1.ReloadResponse
-	(*AddMemberRequest)(nil),               // 33: lobslaw.v1.AddMemberRequest
-	(*AddMemberResponse)(nil),              // 34: lobslaw.v1.AddMemberResponse
-	(*ExportShareRequest)(nil),             // 35: lobslaw.v1.ExportShareRequest
-	(*ExportShareResponse)(nil),            // 36: lobslaw.v1.ExportShareResponse
-	(*InstallShareRequest)(nil),            // 37: lobslaw.v1.InstallShareRequest
-	(*ActivateShareRequest)(nil),           // 38: lobslaw.v1.ActivateShareRequest
-	(*InstallShareResponse)(nil),           // 39: lobslaw.v1.InstallShareResponse
-	(*ActivateShareResponse)(nil),          // 40: lobslaw.v1.ActivateShareResponse
-	(*ShareInstallation)(nil),              // 41: lobslaw.v1.ShareInstallation
-	(*ShareBatch)(nil),                     // 42: lobslaw.v1.ShareBatch
-	(*ShareMutation)(nil),                  // 43: lobslaw.v1.ShareMutation
-	(*ImportSkillRequest)(nil),             // 44: lobslaw.v1.ImportSkillRequest
-	(*ImportSkillResponse)(nil),            // 45: lobslaw.v1.ImportSkillResponse
-	(*ExportSkillRequest)(nil),             // 46: lobslaw.v1.ExportSkillRequest
-	(*ExportSkillResponse)(nil),            // 47: lobslaw.v1.ExportSkillResponse
-	(*ListSkillsRequest)(nil),              // 48: lobslaw.v1.ListSkillsRequest
-	(*ListSkillsResponse)(nil),             // 49: lobslaw.v1.ListSkillsResponse
-	(*RemoveSkillRequest)(nil),             // 50: lobslaw.v1.RemoveSkillRequest
-	(*RemoveSkillResponse)(nil),            // 51: lobslaw.v1.RemoveSkillResponse
-	(*ActivateSkillRequest)(nil),           // 52: lobslaw.v1.ActivateSkillRequest
-	(*ActivateSkillResponse)(nil),          // 53: lobslaw.v1.ActivateSkillResponse
-	(*ListArtefactsRequest)(nil),           // 54: lobslaw.v1.ListArtefactsRequest
-	(*ListArtefactsResponse)(nil),          // 55: lobslaw.v1.ListArtefactsResponse
-	(*ApproveArtefactRequest)(nil),         // 56: lobslaw.v1.ApproveArtefactRequest
-	(*ApproveArtefactResponse)(nil),        // 57: lobslaw.v1.ApproveArtefactResponse
-	(*DecideRevisionRequest)(nil),          // 58: lobslaw.v1.DecideRevisionRequest
-	(*DecideRevisionResponse)(nil),         // 59: lobslaw.v1.DecideRevisionResponse
-	(*ArchiveArtefactRequest)(nil),         // 60: lobslaw.v1.ArchiveArtefactRequest
-	(*ArchiveArtefactResponse)(nil),        // 61: lobslaw.v1.ArchiveArtefactResponse
-	(*RestoreArtefactRequest)(nil),         // 62: lobslaw.v1.RestoreArtefactRequest
-	(*RestoreArtefactResponse)(nil),        // 63: lobslaw.v1.RestoreArtefactResponse
-	(*ListArtefactHistoryRequest)(nil),     // 64: lobslaw.v1.ListArtefactHistoryRequest
-	(*ListArtefactHistoryResponse)(nil),    // 65: lobslaw.v1.ListArtefactHistoryResponse
-	(*RollbackArtefactRequest)(nil),        // 66: lobslaw.v1.RollbackArtefactRequest
-	(*RollbackArtefactResponse)(nil),       // 67: lobslaw.v1.RollbackArtefactResponse
-	(*ListRecordsRequest)(nil),             // 68: lobslaw.v1.ListRecordsRequest
-	(*ListRecordsResponse)(nil),            // 69: lobslaw.v1.ListRecordsResponse
-	(*GetRecordRequest)(nil),               // 70: lobslaw.v1.GetRecordRequest
-	(*GetRecordResponse)(nil),              // 71: lobslaw.v1.GetRecordResponse
-	(*ListConsolidationsRequest)(nil),      // 72: lobslaw.v1.ListConsolidationsRequest
-	(*ListConsolidationsResponse)(nil),     // 73: lobslaw.v1.ListConsolidationsResponse
-	(*SetRecordVisibilityRequest)(nil),     // 74: lobslaw.v1.SetRecordVisibilityRequest
-	(*VisibilityChange)(nil),               // 75: lobslaw.v1.VisibilityChange
-	(*SetRecordVisibilityResponse)(nil),    // 76: lobslaw.v1.SetRecordVisibilityResponse
-	(*VectorRecord)(nil),                   // 77: lobslaw.v1.VectorRecord
-	(*VectorScanEntry)(nil),                // 78: lobslaw.v1.VectorScanEntry
-	(*EpisodicRecord)(nil),                 // 79: lobslaw.v1.EpisodicRecord
-	(*StoreRequest)(nil),                   // 80: lobslaw.v1.StoreRequest
-	(*StoreResponse)(nil),                  // 81: lobslaw.v1.StoreResponse
-	(*RecallRequest)(nil),                  // 82: lobslaw.v1.RecallRequest
-	(*RecallResponse)(nil),                 // 83: lobslaw.v1.RecallResponse
-	(*SearchRequest)(nil),                  // 84: lobslaw.v1.SearchRequest
-	(*SearchResponse)(nil),                 // 85: lobslaw.v1.SearchResponse
-	(*EpisodicAddRequest)(nil),             // 86: lobslaw.v1.EpisodicAddRequest
-	(*EpisodicAddResponse)(nil),            // 87: lobslaw.v1.EpisodicAddResponse
-	(*DreamRequest)(nil),                   // 88: lobslaw.v1.DreamRequest
-	(*DreamResponse)(nil),                  // 89: lobslaw.v1.DreamResponse
-	(*ForgetRequest)(nil),                  // 90: lobslaw.v1.ForgetRequest
-	(*ForgetResponse)(nil),                 // 91: lobslaw.v1.ForgetResponse
-	(*ReembedRequest)(nil),                 // 92: lobslaw.v1.ReembedRequest
-	(*ReembedResponse)(nil),                // 93: lobslaw.v1.ReembedResponse
-	(*FindClustersRequest)(nil),            // 94: lobslaw.v1.FindClustersRequest
-	(*FindClustersResponse)(nil),           // 95: lobslaw.v1.FindClustersResponse
-	(*Cluster)(nil),                        // 96: lobslaw.v1.Cluster
-	(*ConsolidationRecord)(nil),            // 97: lobslaw.v1.ConsolidationRecord
-	(*ListSessionGrantsRequest)(nil),       // 98: lobslaw.v1.ListSessionGrantsRequest
-	(*ListSessionGrantsResponse)(nil),      // 99: lobslaw.v1.ListSessionGrantsResponse
-	(*RevokeSessionGrantsRequest)(nil),     // 100: lobslaw.v1.RevokeSessionGrantsRequest
-	(*RevokeSessionGrantsResponse)(nil),    // 101: lobslaw.v1.RevokeSessionGrantsResponse
-	(*PolicyRule)(nil),                     // 102: lobslaw.v1.PolicyRule
-	(*Condition)(nil),                      // 103: lobslaw.v1.Condition
-	(*Claims)(nil),                         // 104: lobslaw.v1.Claims
-	(*EvaluateRequest)(nil),                // 105: lobslaw.v1.EvaluateRequest
-	(*EvaluateResponse)(nil),               // 106: lobslaw.v1.EvaluateResponse
-	(*SyncRulesRequest)(nil),               // 107: lobslaw.v1.SyncRulesRequest
-	(*SyncRulesResponse)(nil),              // 108: lobslaw.v1.SyncRulesResponse
-	(*AddRuleRequest)(nil),                 // 109: lobslaw.v1.AddRuleRequest
-	(*AddRuleResponse)(nil),                // 110: lobslaw.v1.AddRuleResponse
-	(*RevokeApprovalRulesRequest)(nil),     // 111: lobslaw.v1.RevokeApprovalRulesRequest
-	(*RevokeApprovalRulesResponse)(nil),    // 112: lobslaw.v1.RevokeApprovalRulesResponse
-	(*RequestConfirmationRequest)(nil),     // 113: lobslaw.v1.RequestConfirmationRequest
-	(*RequestConfirmationResponse)(nil),    // 114: lobslaw.v1.RequestConfirmationResponse
-	(*AgentCommitment)(nil),                // 115: lobslaw.v1.AgentCommitment
-	(*WatchState)(nil),                     // 116: lobslaw.v1.WatchState
-	(*ScheduledTaskRecord)(nil),            // 117: lobslaw.v1.ScheduledTaskRecord
-	(*InFlightWork)(nil),                   // 118: lobslaw.v1.InFlightWork
-	(*CheckBack)(nil),                      // 119: lobslaw.v1.CheckBack
-	(*GetPlanRequest)(nil),                 // 120: lobslaw.v1.GetPlanRequest
-	(*GetPlanResponse)(nil),                // 121: lobslaw.v1.GetPlanResponse
-	(*AddCommitmentRequest)(nil),           // 122: lobslaw.v1.AddCommitmentRequest
-	(*AddCommitmentResponse)(nil),          // 123: lobslaw.v1.AddCommitmentResponse
-	(*CancelCommitmentRequest)(nil),        // 124: lobslaw.v1.CancelCommitmentRequest
-	(*CancelCommitmentResponse)(nil),       // 125: lobslaw.v1.CancelCommitmentResponse
-	(*AuditEntry)(nil),                     // 126: lobslaw.v1.AuditEntry
-	(*AppendRequest)(nil),                  // 127: lobslaw.v1.AppendRequest
-	(*AppendResponse)(nil),                 // 128: lobslaw.v1.AppendResponse
-	(*QueryRequest)(nil),                   // 129: lobslaw.v1.QueryRequest
-	(*QueryResponse)(nil),                  // 130: lobslaw.v1.QueryResponse
-	(*VerifyChainRequest)(nil),             // 131: lobslaw.v1.VerifyChainRequest
-	(*VerifyChainResponse)(nil),            // 132: lobslaw.v1.VerifyChainResponse
-	(*StorageMount)(nil),                   // 133: lobslaw.v1.StorageMount
-	(*AddMountRequest)(nil),                // 134: lobslaw.v1.AddMountRequest
-	(*AddMountResponse)(nil),               // 135: lobslaw.v1.AddMountResponse
-	(*RemoveMountRequest)(nil),             // 136: lobslaw.v1.RemoveMountRequest
-	(*RemoveMountResponse)(nil),            // 137: lobslaw.v1.RemoveMountResponse
-	(*ListMountsRequest)(nil),              // 138: lobslaw.v1.ListMountsRequest
-	(*ListMountsResponse)(nil),             // 139: lobslaw.v1.ListMountsResponse
-	(*ChannelStateRecord)(nil),             // 140: lobslaw.v1.ChannelStateRecord
-	(*GetSoulTuneRequest)(nil),             // 141: lobslaw.v1.GetSoulTuneRequest
-	(*GetSoulTuneResponse)(nil),            // 142: lobslaw.v1.GetSoulTuneResponse
-	(*PutSoulTuneRequest)(nil),             // 143: lobslaw.v1.PutSoulTuneRequest
-	(*PutSoulTuneResponse)(nil),            // 144: lobslaw.v1.PutSoulTuneResponse
-	(*RollbackSoulTuneRequest)(nil),        // 145: lobslaw.v1.RollbackSoulTuneRequest
-	(*RollbackSoulTuneResponse)(nil),       // 146: lobslaw.v1.RollbackSoulTuneResponse
-	(*SoulTuneRecord)(nil),                 // 147: lobslaw.v1.SoulTuneRecord
-	(*SoulTuneState)(nil),                  // 148: lobslaw.v1.SoulTuneState
-	(*EmotiveStyleTune)(nil),               // 149: lobslaw.v1.EmotiveStyleTune
-	(*ToolCeiling)(nil),                    // 150: lobslaw.v1.ToolCeiling
-	(*WorkRestrictions)(nil),               // 151: lobslaw.v1.WorkRestrictions
-	(*BotRecord)(nil),                      // 152: lobslaw.v1.BotRecord
-	(*BotBudget)(nil),                      // 153: lobslaw.v1.BotBudget
-	(*GroupRecord)(nil),                    // 154: lobslaw.v1.GroupRecord
-	(*BotInboxItem)(nil),                   // 155: lobslaw.v1.BotInboxItem
-	(*CredentialRecord)(nil),               // 156: lobslaw.v1.CredentialRecord
-	(*AllowedScopes)(nil),                  // 157: lobslaw.v1.AllowedScopes
-	(*UserPreferences)(nil),                // 158: lobslaw.v1.UserPreferences
-	(*PinnedMemory)(nil),                   // 159: lobslaw.v1.PinnedMemory
-	(*SelfTaughtRecord)(nil),               // 160: lobslaw.v1.SelfTaughtRecord
-	(*PendingRevision)(nil),                // 161: lobslaw.v1.PendingRevision
-	(*SelfTaughtUsage)(nil),                // 162: lobslaw.v1.SelfTaughtUsage
-	(*UserChannelAddress)(nil),             // 163: lobslaw.v1.UserChannelAddress
-	(*EnrolmentRecord)(nil),                // 164: lobslaw.v1.EnrolmentRecord
-	(*SubmitEnrolmentRequest)(nil),         // 165: lobslaw.v1.SubmitEnrolmentRequest
-	(*SubmitEnrolmentResponse)(nil),        // 166: lobslaw.v1.SubmitEnrolmentResponse
-	(*PollEnrolmentRequest)(nil),           // 167: lobslaw.v1.PollEnrolmentRequest
-	(*PollEnrolmentResponse)(nil),          // 168: lobslaw.v1.PollEnrolmentResponse
-	(*ListEnrolmentsRequest)(nil),          // 169: lobslaw.v1.ListEnrolmentsRequest
-	(*ListEnrolmentsResponse)(nil),         // 170: lobslaw.v1.ListEnrolmentsResponse
-	(*DecideEnrolmentRequest)(nil),         // 171: lobslaw.v1.DecideEnrolmentRequest
-	(*DecideEnrolmentResponse)(nil),        // 172: lobslaw.v1.DecideEnrolmentResponse
-	(*ListTurnsRequest)(nil),               // 173: lobslaw.v1.ListTurnsRequest
-	(*ListTurnsResponse)(nil),              // 174: lobslaw.v1.ListTurnsResponse
-	(*ReadTurnRequest)(nil),                // 175: lobslaw.v1.ReadTurnRequest
-	(*ReadTurnResponse)(nil),               // 176: lobslaw.v1.ReadTurnResponse
-	(*TraceSpan)(nil),                      // 177: lobslaw.v1.TraceSpan
-	(*RebindRequest)(nil),                  // 178: lobslaw.v1.RebindRequest
-	(*RebindResponse)(nil),                 // 179: lobslaw.v1.RebindResponse
-	(*RebindBucketChange)(nil),             // 180: lobslaw.v1.RebindBucketChange
-	(*ListSessionsRequest)(nil),            // 181: lobslaw.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),           // 182: lobslaw.v1.ListSessionsResponse
-	(*GetSessionRequest)(nil),              // 183: lobslaw.v1.GetSessionRequest
-	(*GetSessionResponse)(nil),             // 184: lobslaw.v1.GetSessionResponse
-	(*SearchSessionsRequest)(nil),          // 185: lobslaw.v1.SearchSessionsRequest
-	(*SessionSnippetProto)(nil),            // 186: lobslaw.v1.SessionSnippetProto
-	(*SessionSearchHitProto)(nil),          // 187: lobslaw.v1.SessionSearchHitProto
-	(*SearchSessionsResponse)(nil),         // 188: lobslaw.v1.SearchSessionsResponse
-	(*SessionRecord)(nil),                  // 189: lobslaw.v1.SessionRecord
-	(*SessionMessage)(nil),                 // 190: lobslaw.v1.SessionMessage
-	(*SessionToolCall)(nil),                // 191: lobslaw.v1.SessionToolCall
-	(*SessionAppendRecord)(nil),            // 192: lobslaw.v1.SessionAppendRecord
-	(*SessionLease)(nil),                   // 193: lobslaw.v1.SessionLease
-	(*IntegrationStateRecord)(nil),         // 194: lobslaw.v1.IntegrationStateRecord
-	(*ReviewSlicePolicy)(nil),              // 195: lobslaw.v1.ReviewSlicePolicy
-	(*ReviewResponsibility)(nil),           // 196: lobslaw.v1.ReviewResponsibility
-	(*ReviewObservation)(nil),              // 197: lobslaw.v1.ReviewObservation
-	(*ReviewReceipt)(nil),                  // 198: lobslaw.v1.ReviewReceipt
-	(*ReviewDecision)(nil),                 // 199: lobslaw.v1.ReviewDecision
-	(*LogEntry)(nil),                       // 200: lobslaw.v1.LogEntry
-	(*ExportArchiveRequest)(nil),           // 201: lobslaw.v1.ExportArchiveRequest
-	(*ExportArchiveResponse)(nil),          // 202: lobslaw.v1.ExportArchiveResponse
-	(*ImportArchiveRequest)(nil),           // 203: lobslaw.v1.ImportArchiveRequest
-	(*ImportArchiveResponse)(nil),          // 204: lobslaw.v1.ImportArchiveResponse
-	(*ArchiveBatch)(nil),                   // 205: lobslaw.v1.ArchiveBatch
-	(*ArchiveMapping)(nil),                 // 206: lobslaw.v1.ArchiveMapping
-	(*ArchiveMutation)(nil),                // 207: lobslaw.v1.ArchiveMutation
-	(*SkillRecord)(nil),                    // 208: lobslaw.v1.SkillRecord
-	(*SkillBlob)(nil),                      // 209: lobslaw.v1.SkillBlob
-	(*SessionGrant)(nil),                   // 210: lobslaw.v1.SessionGrant
-	(*Continuation)(nil),                   // 211: lobslaw.v1.Continuation
-	(*PromptRecord)(nil),                   // 212: lobslaw.v1.PromptRecord
-	(*PingRequest)(nil),                    // 213: lobslaw.v1.PingRequest
-	(*PingResponse)(nil),                   // 214: lobslaw.v1.PingResponse
-	(*TurnBudgetCaps)(nil),                 // 215: lobslaw.v1.TurnBudgetCaps
-	(*TurnBudgetState)(nil),                // 216: lobslaw.v1.TurnBudgetState
-	(*PreparedToolCall)(nil),               // 217: lobslaw.v1.PreparedToolCall
-	(*PreparedApproval)(nil),               // 218: lobslaw.v1.PreparedApproval
-	(*TaskOperation)(nil),                  // 219: lobslaw.v1.TaskOperation
-	(*TaskBudget)(nil),                     // 220: lobslaw.v1.TaskBudget
-	(*TurnAttachment)(nil),                 // 221: lobslaw.v1.TurnAttachment
-	(*TurnToolInvocation)(nil),             // 222: lobslaw.v1.TurnToolInvocation
-	(*RunTurnRequest)(nil),                 // 223: lobslaw.v1.RunTurnRequest
-	(*ResumeTurnRequest)(nil),              // 224: lobslaw.v1.ResumeTurnRequest
-	(*RunTurnResponse)(nil),                // 225: lobslaw.v1.RunTurnResponse
-	(*ResumeTurnResponse)(nil),             // 226: lobslaw.v1.ResumeTurnResponse
-	(*ConsoleIdentity)(nil),                // 227: lobslaw.v1.ConsoleIdentity
-	(*ConsoleEmpty)(nil),                   // 228: lobslaw.v1.ConsoleEmpty
-	(*ConsoleTarget)(nil),                  // 229: lobslaw.v1.ConsoleTarget
-	(*ConsoleList)(nil),                    // 230: lobslaw.v1.ConsoleList
-	(*ConsoleInboxTarget)(nil),             // 231: lobslaw.v1.ConsoleInboxTarget
-	(*QueryConsoleRequest)(nil),            // 232: lobslaw.v1.QueryConsoleRequest
-	(*ConsoleCapability)(nil),              // 233: lobslaw.v1.ConsoleCapability
-	(*ConsoleCapabilities)(nil),            // 234: lobslaw.v1.ConsoleCapabilities
-	(*ConsoleTool)(nil),                    // 235: lobslaw.v1.ConsoleTool
-	(*ConsoleTools)(nil),                   // 236: lobslaw.v1.ConsoleTools
-	(*ConsoleBot)(nil),                     // 237: lobslaw.v1.ConsoleBot
-	(*ConsoleBots)(nil),                    // 238: lobslaw.v1.ConsoleBots
-	(*ConsoleGroup)(nil),                   // 239: lobslaw.v1.ConsoleGroup
-	(*ConsoleGroups)(nil),                  // 240: lobslaw.v1.ConsoleGroups
-	(*ConsoleInboxItem)(nil),               // 241: lobslaw.v1.ConsoleInboxItem
-	(*ConsoleInbox)(nil),                   // 242: lobslaw.v1.ConsoleInbox
-	(*ConsoleSession)(nil),                 // 243: lobslaw.v1.ConsoleSession
-	(*ConsoleSessions)(nil),                // 244: lobslaw.v1.ConsoleSessions
-	(*ConsoleMessage)(nil),                 // 245: lobslaw.v1.ConsoleMessage
-	(*ConsoleTranscript)(nil),              // 246: lobslaw.v1.ConsoleTranscript
-	(*ConsoleRoutine)(nil),                 // 247: lobslaw.v1.ConsoleRoutine
-	(*ConsoleRoutines)(nil),                // 248: lobslaw.v1.ConsoleRoutines
-	(*ConsoleMemoryRecord)(nil),            // 249: lobslaw.v1.ConsoleMemoryRecord
-	(*ConsoleMemory)(nil),                  // 250: lobslaw.v1.ConsoleMemory
-	(*ConsolePrompt)(nil),                  // 251: lobslaw.v1.ConsolePrompt
-	(*ConsoleCommitment)(nil),              // 252: lobslaw.v1.ConsoleCommitment
-	(*ConsoleScheduledTask)(nil),           // 253: lobslaw.v1.ConsoleScheduledTask
-	(*ConsolePlan)(nil),                    // 254: lobslaw.v1.ConsolePlan
-	(*QueryConsoleResponse)(nil),           // 255: lobslaw.v1.QueryConsoleResponse
-	(*ConsoleStrings)(nil),                 // 256: lobslaw.v1.ConsoleStrings
-	(*ConsoleCeilings)(nil),                // 257: lobslaw.v1.ConsoleCeilings
-	(*ConsoleBotPatch)(nil),                // 258: lobslaw.v1.ConsoleBotPatch
-	(*ConsoleGroupWrite)(nil),              // 259: lobslaw.v1.ConsoleGroupWrite
-	(*ConsoleInboxPost)(nil),               // 260: lobslaw.v1.ConsoleInboxPost
-	(*ConsolePromptDecision)(nil),          // 261: lobslaw.v1.ConsolePromptDecision
-	(*MutateConsoleRequest)(nil),           // 262: lobslaw.v1.MutateConsoleRequest
-	(*ConsoleDecision)(nil),                // 263: lobslaw.v1.ConsoleDecision
-	(*MutateConsoleResponse)(nil),          // 264: lobslaw.v1.MutateConsoleResponse
-	(*ChatConsoleRequest)(nil),             // 265: lobslaw.v1.ChatConsoleRequest
-	(*ConsoleLearnedChange)(nil),           // 266: lobslaw.v1.ConsoleLearnedChange
-	(*ConsoleLearnedReview)(nil),           // 267: lobslaw.v1.ConsoleLearnedReview
-	(*ConsoleLearnedReviews)(nil),          // 268: lobslaw.v1.ConsoleLearnedReviews
-	(*ConsoleLearnedDecision)(nil),         // 269: lobslaw.v1.ConsoleLearnedDecision
-	(*ConsoleLearnedDecisionResult)(nil),   // 270: lobslaw.v1.ConsoleLearnedDecisionResult
-	(*ConsoleToolCall)(nil),                // 271: lobslaw.v1.ConsoleToolCall
-	(*ConsoleBudget)(nil),                  // 272: lobslaw.v1.ConsoleBudget
-	(*ConsoleReply)(nil),                   // 273: lobslaw.v1.ConsoleReply
-	(*ConsoleBotReply)(nil),                // 274: lobslaw.v1.ConsoleBotReply
-	(*ConsoleConfirmation)(nil),            // 275: lobslaw.v1.ConsoleConfirmation
-	(*ConsoleProgress)(nil),                // 276: lobslaw.v1.ConsoleProgress
-	(*ConsoleFailure)(nil),                 // 277: lobslaw.v1.ConsoleFailure
-	(*ChatConsoleResponse)(nil),            // 278: lobslaw.v1.ChatConsoleResponse
-	(*TaskGrant)(nil),                      // 279: lobslaw.v1.TaskGrant
-	(*TaskAdmission)(nil),                  // 280: lobslaw.v1.TaskAdmission
-	(*TaskApprovalRecord)(nil),             // 281: lobslaw.v1.TaskApprovalRecord
-	(*CreateTaskApprovalRequest)(nil),      // 282: lobslaw.v1.CreateTaskApprovalRequest
-	(*PauseTaskApprovalRequest)(nil),       // 283: lobslaw.v1.PauseTaskApprovalRequest
-	(*GetTaskApprovalRequest)(nil),         // 284: lobslaw.v1.GetTaskApprovalRequest
-	(*ListTaskApprovalRequest)(nil),        // 285: lobslaw.v1.ListTaskApprovalRequest
-	(*DecideTaskApprovalRequest)(nil),      // 286: lobslaw.v1.DecideTaskApprovalRequest
-	(*ClaimTaskApprovalRequest)(nil),       // 287: lobslaw.v1.ClaimTaskApprovalRequest
-	(*FinishTaskApprovalRequest)(nil),      // 288: lobslaw.v1.FinishTaskApprovalRequest
-	(*CancelTaskApprovalRequest)(nil),      // 289: lobslaw.v1.CancelTaskApprovalRequest
-	(*RecoverTaskApprovalRequest)(nil),     // 290: lobslaw.v1.RecoverTaskApprovalRequest
-	(*CheckGrantTaskApprovalRequest)(nil),  // 291: lobslaw.v1.CheckGrantTaskApprovalRequest
-	(*CreateTaskApprovalResponse)(nil),     // 292: lobslaw.v1.CreateTaskApprovalResponse
-	(*PauseTaskApprovalResponse)(nil),      // 293: lobslaw.v1.PauseTaskApprovalResponse
-	(*GetTaskApprovalResponse)(nil),        // 294: lobslaw.v1.GetTaskApprovalResponse
-	(*ListTaskApprovalResponse)(nil),       // 295: lobslaw.v1.ListTaskApprovalResponse
-	(*DecideTaskApprovalResponse)(nil),     // 296: lobslaw.v1.DecideTaskApprovalResponse
-	(*ClaimTaskApprovalResponse)(nil),      // 297: lobslaw.v1.ClaimTaskApprovalResponse
-	(*FinishTaskApprovalResponse)(nil),     // 298: lobslaw.v1.FinishTaskApprovalResponse
-	(*CancelTaskApprovalResponse)(nil),     // 299: lobslaw.v1.CancelTaskApprovalResponse
-	(*RecoverTaskApprovalResponse)(nil),    // 300: lobslaw.v1.RecoverTaskApprovalResponse
-	(*CheckGrantTaskApprovalResponse)(nil), // 301: lobslaw.v1.CheckGrantTaskApprovalResponse
-	(*ConsoleNotificationQuery)(nil),       // 302: lobslaw.v1.ConsoleNotificationQuery
-	(*ConsoleNotificationPage)(nil),        // 303: lobslaw.v1.ConsoleNotificationPage
-	(*UpgradeStatusRequest)(nil),           // 304: lobslaw.v1.UpgradeStatusRequest
-	(*UpgradeStatusResponse)(nil),          // 305: lobslaw.v1.UpgradeStatusResponse
-	(*ChangeUpgradeRequest)(nil),           // 306: lobslaw.v1.ChangeUpgradeRequest
-	(*UpgradeCommand)(nil),                 // 307: lobslaw.v1.UpgradeCommand
-	(*ChangeUpgradeResponse)(nil),          // 308: lobslaw.v1.ChangeUpgradeResponse
-	(*EmbedOutboxRecord)(nil),              // 309: lobslaw.v1.EmbedOutboxRecord
-	(*EmbedOutboxUpdate)(nil),              // 310: lobslaw.v1.EmbedOutboxUpdate
-	nil,                                    // 311: lobslaw.v1.ReloadResponse.ErrorsEntry
-	nil,                                    // 312: lobslaw.v1.InstallShareRequest.InputsEntry
-	nil,                                    // 313: lobslaw.v1.ShareInstallation.InputsEntry
-	nil,                                    // 314: lobslaw.v1.ImportSkillRequest.FilesEntry
-	nil,                                    // 315: lobslaw.v1.ExportSkillResponse.FilesEntry
-	nil,                                    // 316: lobslaw.v1.VectorRecord.MetadataEntry
-	nil,                                    // 317: lobslaw.v1.AgentCommitment.ParamsEntry
-	nil,                                    // 318: lobslaw.v1.ScheduledTaskRecord.ParamsEntry
-	nil,                                    // 319: lobslaw.v1.StorageMount.OptionsEntry
-	nil,                                    // 320: lobslaw.v1.BotRecord.MessageCeilingsEntry
-	nil,                                    // 321: lobslaw.v1.CredentialRecord.AllowedScopesPerSkillEntry
-	nil,                                    // 322: lobslaw.v1.SelfTaughtRecord.FilesEntry
-	nil,                                    // 323: lobslaw.v1.PendingRevision.FilesEntry
-	nil,                                    // 324: lobslaw.v1.SkillRecord.FilesEntry
-	nil,                                    // 325: lobslaw.v1.PreparedToolCall.ParamsEntry
-	nil,                                    // 326: lobslaw.v1.ConsoleBot.MessageCeilingsEntry
-	nil,                                    // 327: lobslaw.v1.ConsoleCeilings.ValuesEntry
-	nil,                                    // 328: lobslaw.v1.ConsoleLearnedChange.FilesEntry
-	nil,                                    // 329: lobslaw.v1.ConsoleLearnedReview.FilesEntry
-	(*timestamppb.Timestamp)(nil),          // 330: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),            // 331: google.protobuf.Duration
+	(ReviewPostState)(0),                   // 13: lobslaw.v1.ReviewPostState
+	(PromptDecision)(0),                    // 14: lobslaw.v1.PromptDecision
+	(PromptScope)(0),                       // 15: lobslaw.v1.PromptScope
+	(SkillTier)(0),                         // 16: lobslaw.v1.SkillTier
+	(TaskApprovalState)(0),                 // 17: lobslaw.v1.TaskApprovalState
+	(TaskApprovalChoice)(0),                // 18: lobslaw.v1.TaskApprovalChoice
+	(*NodeInfo)(nil),                       // 19: lobslaw.v1.NodeInfo
+	(*HealthStatus)(nil),                   // 20: lobslaw.v1.HealthStatus
+	(*ComponentHealth)(nil),                // 21: lobslaw.v1.ComponentHealth
+	(*ProposeRequest)(nil),                 // 22: lobslaw.v1.ProposeRequest
+	(*ProposeResponse)(nil),                // 23: lobslaw.v1.ProposeResponse
+	(*RegisterRequest)(nil),                // 24: lobslaw.v1.RegisterRequest
+	(*RegisterResponse)(nil),               // 25: lobslaw.v1.RegisterResponse
+	(*DeregisterRequest)(nil),              // 26: lobslaw.v1.DeregisterRequest
+	(*DeregisterResponse)(nil),             // 27: lobslaw.v1.DeregisterResponse
+	(*HeartbeatRequest)(nil),               // 28: lobslaw.v1.HeartbeatRequest
+	(*HeartbeatResponse)(nil),              // 29: lobslaw.v1.HeartbeatResponse
+	(*GetPeersRequest)(nil),                // 30: lobslaw.v1.GetPeersRequest
+	(*GetPeersResponse)(nil),               // 31: lobslaw.v1.GetPeersResponse
+	(*ReloadRequest)(nil),                  // 32: lobslaw.v1.ReloadRequest
+	(*ReloadResponse)(nil),                 // 33: lobslaw.v1.ReloadResponse
+	(*AddMemberRequest)(nil),               // 34: lobslaw.v1.AddMemberRequest
+	(*AddMemberResponse)(nil),              // 35: lobslaw.v1.AddMemberResponse
+	(*ExportShareRequest)(nil),             // 36: lobslaw.v1.ExportShareRequest
+	(*ExportShareResponse)(nil),            // 37: lobslaw.v1.ExportShareResponse
+	(*InstallShareRequest)(nil),            // 38: lobslaw.v1.InstallShareRequest
+	(*ActivateShareRequest)(nil),           // 39: lobslaw.v1.ActivateShareRequest
+	(*InstallShareResponse)(nil),           // 40: lobslaw.v1.InstallShareResponse
+	(*ActivateShareResponse)(nil),          // 41: lobslaw.v1.ActivateShareResponse
+	(*ShareInstallation)(nil),              // 42: lobslaw.v1.ShareInstallation
+	(*ShareBatch)(nil),                     // 43: lobslaw.v1.ShareBatch
+	(*ShareMutation)(nil),                  // 44: lobslaw.v1.ShareMutation
+	(*ImportSkillRequest)(nil),             // 45: lobslaw.v1.ImportSkillRequest
+	(*ImportSkillResponse)(nil),            // 46: lobslaw.v1.ImportSkillResponse
+	(*ExportSkillRequest)(nil),             // 47: lobslaw.v1.ExportSkillRequest
+	(*ExportSkillResponse)(nil),            // 48: lobslaw.v1.ExportSkillResponse
+	(*ListSkillsRequest)(nil),              // 49: lobslaw.v1.ListSkillsRequest
+	(*ListSkillsResponse)(nil),             // 50: lobslaw.v1.ListSkillsResponse
+	(*RemoveSkillRequest)(nil),             // 51: lobslaw.v1.RemoveSkillRequest
+	(*RemoveSkillResponse)(nil),            // 52: lobslaw.v1.RemoveSkillResponse
+	(*ActivateSkillRequest)(nil),           // 53: lobslaw.v1.ActivateSkillRequest
+	(*ActivateSkillResponse)(nil),          // 54: lobslaw.v1.ActivateSkillResponse
+	(*ListArtefactsRequest)(nil),           // 55: lobslaw.v1.ListArtefactsRequest
+	(*ListArtefactsResponse)(nil),          // 56: lobslaw.v1.ListArtefactsResponse
+	(*ApproveArtefactRequest)(nil),         // 57: lobslaw.v1.ApproveArtefactRequest
+	(*ApproveArtefactResponse)(nil),        // 58: lobslaw.v1.ApproveArtefactResponse
+	(*DecideRevisionRequest)(nil),          // 59: lobslaw.v1.DecideRevisionRequest
+	(*DecideRevisionResponse)(nil),         // 60: lobslaw.v1.DecideRevisionResponse
+	(*ArchiveArtefactRequest)(nil),         // 61: lobslaw.v1.ArchiveArtefactRequest
+	(*ArchiveArtefactResponse)(nil),        // 62: lobslaw.v1.ArchiveArtefactResponse
+	(*RestoreArtefactRequest)(nil),         // 63: lobslaw.v1.RestoreArtefactRequest
+	(*RestoreArtefactResponse)(nil),        // 64: lobslaw.v1.RestoreArtefactResponse
+	(*ListArtefactHistoryRequest)(nil),     // 65: lobslaw.v1.ListArtefactHistoryRequest
+	(*ListArtefactHistoryResponse)(nil),    // 66: lobslaw.v1.ListArtefactHistoryResponse
+	(*RollbackArtefactRequest)(nil),        // 67: lobslaw.v1.RollbackArtefactRequest
+	(*RollbackArtefactResponse)(nil),       // 68: lobslaw.v1.RollbackArtefactResponse
+	(*ListRecordsRequest)(nil),             // 69: lobslaw.v1.ListRecordsRequest
+	(*ListRecordsResponse)(nil),            // 70: lobslaw.v1.ListRecordsResponse
+	(*GetRecordRequest)(nil),               // 71: lobslaw.v1.GetRecordRequest
+	(*GetRecordResponse)(nil),              // 72: lobslaw.v1.GetRecordResponse
+	(*ListConsolidationsRequest)(nil),      // 73: lobslaw.v1.ListConsolidationsRequest
+	(*ListConsolidationsResponse)(nil),     // 74: lobslaw.v1.ListConsolidationsResponse
+	(*SetRecordVisibilityRequest)(nil),     // 75: lobslaw.v1.SetRecordVisibilityRequest
+	(*VisibilityChange)(nil),               // 76: lobslaw.v1.VisibilityChange
+	(*SetRecordVisibilityResponse)(nil),    // 77: lobslaw.v1.SetRecordVisibilityResponse
+	(*VectorRecord)(nil),                   // 78: lobslaw.v1.VectorRecord
+	(*VectorScanEntry)(nil),                // 79: lobslaw.v1.VectorScanEntry
+	(*EpisodicRecord)(nil),                 // 80: lobslaw.v1.EpisodicRecord
+	(*StoreRequest)(nil),                   // 81: lobslaw.v1.StoreRequest
+	(*StoreResponse)(nil),                  // 82: lobslaw.v1.StoreResponse
+	(*RecallRequest)(nil),                  // 83: lobslaw.v1.RecallRequest
+	(*RecallResponse)(nil),                 // 84: lobslaw.v1.RecallResponse
+	(*SearchRequest)(nil),                  // 85: lobslaw.v1.SearchRequest
+	(*SearchResponse)(nil),                 // 86: lobslaw.v1.SearchResponse
+	(*EpisodicAddRequest)(nil),             // 87: lobslaw.v1.EpisodicAddRequest
+	(*EpisodicAddResponse)(nil),            // 88: lobslaw.v1.EpisodicAddResponse
+	(*DreamRequest)(nil),                   // 89: lobslaw.v1.DreamRequest
+	(*DreamResponse)(nil),                  // 90: lobslaw.v1.DreamResponse
+	(*ForgetRequest)(nil),                  // 91: lobslaw.v1.ForgetRequest
+	(*ForgetResponse)(nil),                 // 92: lobslaw.v1.ForgetResponse
+	(*ReembedRequest)(nil),                 // 93: lobslaw.v1.ReembedRequest
+	(*ReembedResponse)(nil),                // 94: lobslaw.v1.ReembedResponse
+	(*FindClustersRequest)(nil),            // 95: lobslaw.v1.FindClustersRequest
+	(*FindClustersResponse)(nil),           // 96: lobslaw.v1.FindClustersResponse
+	(*Cluster)(nil),                        // 97: lobslaw.v1.Cluster
+	(*ConsolidationRecord)(nil),            // 98: lobslaw.v1.ConsolidationRecord
+	(*ListSessionGrantsRequest)(nil),       // 99: lobslaw.v1.ListSessionGrantsRequest
+	(*ListSessionGrantsResponse)(nil),      // 100: lobslaw.v1.ListSessionGrantsResponse
+	(*RevokeSessionGrantsRequest)(nil),     // 101: lobslaw.v1.RevokeSessionGrantsRequest
+	(*RevokeSessionGrantsResponse)(nil),    // 102: lobslaw.v1.RevokeSessionGrantsResponse
+	(*PolicyRule)(nil),                     // 103: lobslaw.v1.PolicyRule
+	(*Condition)(nil),                      // 104: lobslaw.v1.Condition
+	(*Claims)(nil),                         // 105: lobslaw.v1.Claims
+	(*EvaluateRequest)(nil),                // 106: lobslaw.v1.EvaluateRequest
+	(*EvaluateResponse)(nil),               // 107: lobslaw.v1.EvaluateResponse
+	(*SyncRulesRequest)(nil),               // 108: lobslaw.v1.SyncRulesRequest
+	(*SyncRulesResponse)(nil),              // 109: lobslaw.v1.SyncRulesResponse
+	(*AddRuleRequest)(nil),                 // 110: lobslaw.v1.AddRuleRequest
+	(*AddRuleResponse)(nil),                // 111: lobslaw.v1.AddRuleResponse
+	(*RevokeApprovalRulesRequest)(nil),     // 112: lobslaw.v1.RevokeApprovalRulesRequest
+	(*RevokeApprovalRulesResponse)(nil),    // 113: lobslaw.v1.RevokeApprovalRulesResponse
+	(*RequestConfirmationRequest)(nil),     // 114: lobslaw.v1.RequestConfirmationRequest
+	(*RequestConfirmationResponse)(nil),    // 115: lobslaw.v1.RequestConfirmationResponse
+	(*AgentCommitment)(nil),                // 116: lobslaw.v1.AgentCommitment
+	(*WatchState)(nil),                     // 117: lobslaw.v1.WatchState
+	(*ScheduledTaskRecord)(nil),            // 118: lobslaw.v1.ScheduledTaskRecord
+	(*InFlightWork)(nil),                   // 119: lobslaw.v1.InFlightWork
+	(*CheckBack)(nil),                      // 120: lobslaw.v1.CheckBack
+	(*GetPlanRequest)(nil),                 // 121: lobslaw.v1.GetPlanRequest
+	(*GetPlanResponse)(nil),                // 122: lobslaw.v1.GetPlanResponse
+	(*AddCommitmentRequest)(nil),           // 123: lobslaw.v1.AddCommitmentRequest
+	(*AddCommitmentResponse)(nil),          // 124: lobslaw.v1.AddCommitmentResponse
+	(*CancelCommitmentRequest)(nil),        // 125: lobslaw.v1.CancelCommitmentRequest
+	(*CancelCommitmentResponse)(nil),       // 126: lobslaw.v1.CancelCommitmentResponse
+	(*AuditEntry)(nil),                     // 127: lobslaw.v1.AuditEntry
+	(*AppendRequest)(nil),                  // 128: lobslaw.v1.AppendRequest
+	(*AppendResponse)(nil),                 // 129: lobslaw.v1.AppendResponse
+	(*QueryRequest)(nil),                   // 130: lobslaw.v1.QueryRequest
+	(*QueryResponse)(nil),                  // 131: lobslaw.v1.QueryResponse
+	(*VerifyChainRequest)(nil),             // 132: lobslaw.v1.VerifyChainRequest
+	(*VerifyChainResponse)(nil),            // 133: lobslaw.v1.VerifyChainResponse
+	(*StorageMount)(nil),                   // 134: lobslaw.v1.StorageMount
+	(*AddMountRequest)(nil),                // 135: lobslaw.v1.AddMountRequest
+	(*AddMountResponse)(nil),               // 136: lobslaw.v1.AddMountResponse
+	(*RemoveMountRequest)(nil),             // 137: lobslaw.v1.RemoveMountRequest
+	(*RemoveMountResponse)(nil),            // 138: lobslaw.v1.RemoveMountResponse
+	(*ListMountsRequest)(nil),              // 139: lobslaw.v1.ListMountsRequest
+	(*ListMountsResponse)(nil),             // 140: lobslaw.v1.ListMountsResponse
+	(*ChannelStateRecord)(nil),             // 141: lobslaw.v1.ChannelStateRecord
+	(*GetSoulTuneRequest)(nil),             // 142: lobslaw.v1.GetSoulTuneRequest
+	(*GetSoulTuneResponse)(nil),            // 143: lobslaw.v1.GetSoulTuneResponse
+	(*PutSoulTuneRequest)(nil),             // 144: lobslaw.v1.PutSoulTuneRequest
+	(*PutSoulTuneResponse)(nil),            // 145: lobslaw.v1.PutSoulTuneResponse
+	(*RollbackSoulTuneRequest)(nil),        // 146: lobslaw.v1.RollbackSoulTuneRequest
+	(*RollbackSoulTuneResponse)(nil),       // 147: lobslaw.v1.RollbackSoulTuneResponse
+	(*SoulTuneRecord)(nil),                 // 148: lobslaw.v1.SoulTuneRecord
+	(*SoulTuneState)(nil),                  // 149: lobslaw.v1.SoulTuneState
+	(*EmotiveStyleTune)(nil),               // 150: lobslaw.v1.EmotiveStyleTune
+	(*ToolCeiling)(nil),                    // 151: lobslaw.v1.ToolCeiling
+	(*WorkRestrictions)(nil),               // 152: lobslaw.v1.WorkRestrictions
+	(*BotRecord)(nil),                      // 153: lobslaw.v1.BotRecord
+	(*BotBudget)(nil),                      // 154: lobslaw.v1.BotBudget
+	(*GroupRecord)(nil),                    // 155: lobslaw.v1.GroupRecord
+	(*BotInboxItem)(nil),                   // 156: lobslaw.v1.BotInboxItem
+	(*CredentialRecord)(nil),               // 157: lobslaw.v1.CredentialRecord
+	(*AllowedScopes)(nil),                  // 158: lobslaw.v1.AllowedScopes
+	(*UserPreferences)(nil),                // 159: lobslaw.v1.UserPreferences
+	(*PinnedMemory)(nil),                   // 160: lobslaw.v1.PinnedMemory
+	(*SelfTaughtRecord)(nil),               // 161: lobslaw.v1.SelfTaughtRecord
+	(*PendingRevision)(nil),                // 162: lobslaw.v1.PendingRevision
+	(*SelfTaughtUsage)(nil),                // 163: lobslaw.v1.SelfTaughtUsage
+	(*UserChannelAddress)(nil),             // 164: lobslaw.v1.UserChannelAddress
+	(*EnrolmentRecord)(nil),                // 165: lobslaw.v1.EnrolmentRecord
+	(*SubmitEnrolmentRequest)(nil),         // 166: lobslaw.v1.SubmitEnrolmentRequest
+	(*SubmitEnrolmentResponse)(nil),        // 167: lobslaw.v1.SubmitEnrolmentResponse
+	(*PollEnrolmentRequest)(nil),           // 168: lobslaw.v1.PollEnrolmentRequest
+	(*PollEnrolmentResponse)(nil),          // 169: lobslaw.v1.PollEnrolmentResponse
+	(*ListEnrolmentsRequest)(nil),          // 170: lobslaw.v1.ListEnrolmentsRequest
+	(*ListEnrolmentsResponse)(nil),         // 171: lobslaw.v1.ListEnrolmentsResponse
+	(*DecideEnrolmentRequest)(nil),         // 172: lobslaw.v1.DecideEnrolmentRequest
+	(*DecideEnrolmentResponse)(nil),        // 173: lobslaw.v1.DecideEnrolmentResponse
+	(*ListTurnsRequest)(nil),               // 174: lobslaw.v1.ListTurnsRequest
+	(*ListTurnsResponse)(nil),              // 175: lobslaw.v1.ListTurnsResponse
+	(*ReadTurnRequest)(nil),                // 176: lobslaw.v1.ReadTurnRequest
+	(*ReadTurnResponse)(nil),               // 177: lobslaw.v1.ReadTurnResponse
+	(*TraceSpan)(nil),                      // 178: lobslaw.v1.TraceSpan
+	(*RebindRequest)(nil),                  // 179: lobslaw.v1.RebindRequest
+	(*RebindResponse)(nil),                 // 180: lobslaw.v1.RebindResponse
+	(*RebindBucketChange)(nil),             // 181: lobslaw.v1.RebindBucketChange
+	(*ListSessionsRequest)(nil),            // 182: lobslaw.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),           // 183: lobslaw.v1.ListSessionsResponse
+	(*GetSessionRequest)(nil),              // 184: lobslaw.v1.GetSessionRequest
+	(*GetSessionResponse)(nil),             // 185: lobslaw.v1.GetSessionResponse
+	(*SearchSessionsRequest)(nil),          // 186: lobslaw.v1.SearchSessionsRequest
+	(*SessionSnippetProto)(nil),            // 187: lobslaw.v1.SessionSnippetProto
+	(*SessionSearchHitProto)(nil),          // 188: lobslaw.v1.SessionSearchHitProto
+	(*SearchSessionsResponse)(nil),         // 189: lobslaw.v1.SearchSessionsResponse
+	(*SessionRecord)(nil),                  // 190: lobslaw.v1.SessionRecord
+	(*SessionMessage)(nil),                 // 191: lobslaw.v1.SessionMessage
+	(*SessionToolCall)(nil),                // 192: lobslaw.v1.SessionToolCall
+	(*SessionAppendRecord)(nil),            // 193: lobslaw.v1.SessionAppendRecord
+	(*SessionLease)(nil),                   // 194: lobslaw.v1.SessionLease
+	(*IntegrationStateRecord)(nil),         // 195: lobslaw.v1.IntegrationStateRecord
+	(*ReviewSlicePolicy)(nil),              // 196: lobslaw.v1.ReviewSlicePolicy
+	(*ReviewResponsibility)(nil),           // 197: lobslaw.v1.ReviewResponsibility
+	(*ReviewObservation)(nil),              // 198: lobslaw.v1.ReviewObservation
+	(*ReviewReceipt)(nil),                  // 199: lobslaw.v1.ReviewReceipt
+	(*ReviewDecision)(nil),                 // 200: lobslaw.v1.ReviewDecision
+	(*ReviewHeadEntry)(nil),                // 201: lobslaw.v1.ReviewHeadEntry
+	(*ReviewModeChange)(nil),               // 202: lobslaw.v1.ReviewModeChange
+	(*ReviewPostIntent)(nil),               // 203: lobslaw.v1.ReviewPostIntent
+	(*LogEntry)(nil),                       // 204: lobslaw.v1.LogEntry
+	(*ExportArchiveRequest)(nil),           // 205: lobslaw.v1.ExportArchiveRequest
+	(*ExportArchiveResponse)(nil),          // 206: lobslaw.v1.ExportArchiveResponse
+	(*ImportArchiveRequest)(nil),           // 207: lobslaw.v1.ImportArchiveRequest
+	(*ImportArchiveResponse)(nil),          // 208: lobslaw.v1.ImportArchiveResponse
+	(*ArchiveBatch)(nil),                   // 209: lobslaw.v1.ArchiveBatch
+	(*ArchiveMapping)(nil),                 // 210: lobslaw.v1.ArchiveMapping
+	(*ArchiveMutation)(nil),                // 211: lobslaw.v1.ArchiveMutation
+	(*SkillRecord)(nil),                    // 212: lobslaw.v1.SkillRecord
+	(*SkillBlob)(nil),                      // 213: lobslaw.v1.SkillBlob
+	(*SessionGrant)(nil),                   // 214: lobslaw.v1.SessionGrant
+	(*Continuation)(nil),                   // 215: lobslaw.v1.Continuation
+	(*PromptRecord)(nil),                   // 216: lobslaw.v1.PromptRecord
+	(*PingRequest)(nil),                    // 217: lobslaw.v1.PingRequest
+	(*PingResponse)(nil),                   // 218: lobslaw.v1.PingResponse
+	(*TurnBudgetCaps)(nil),                 // 219: lobslaw.v1.TurnBudgetCaps
+	(*TurnBudgetState)(nil),                // 220: lobslaw.v1.TurnBudgetState
+	(*PreparedToolCall)(nil),               // 221: lobslaw.v1.PreparedToolCall
+	(*PreparedApproval)(nil),               // 222: lobslaw.v1.PreparedApproval
+	(*TaskOperation)(nil),                  // 223: lobslaw.v1.TaskOperation
+	(*TaskBudget)(nil),                     // 224: lobslaw.v1.TaskBudget
+	(*TurnAttachment)(nil),                 // 225: lobslaw.v1.TurnAttachment
+	(*TurnToolInvocation)(nil),             // 226: lobslaw.v1.TurnToolInvocation
+	(*RunTurnRequest)(nil),                 // 227: lobslaw.v1.RunTurnRequest
+	(*ResumeTurnRequest)(nil),              // 228: lobslaw.v1.ResumeTurnRequest
+	(*RunTurnResponse)(nil),                // 229: lobslaw.v1.RunTurnResponse
+	(*ResumeTurnResponse)(nil),             // 230: lobslaw.v1.ResumeTurnResponse
+	(*ConsoleIdentity)(nil),                // 231: lobslaw.v1.ConsoleIdentity
+	(*ConsoleEmpty)(nil),                   // 232: lobslaw.v1.ConsoleEmpty
+	(*ConsoleTarget)(nil),                  // 233: lobslaw.v1.ConsoleTarget
+	(*ConsoleList)(nil),                    // 234: lobslaw.v1.ConsoleList
+	(*ConsoleInboxTarget)(nil),             // 235: lobslaw.v1.ConsoleInboxTarget
+	(*QueryConsoleRequest)(nil),            // 236: lobslaw.v1.QueryConsoleRequest
+	(*ConsoleCapability)(nil),              // 237: lobslaw.v1.ConsoleCapability
+	(*ConsoleCapabilities)(nil),            // 238: lobslaw.v1.ConsoleCapabilities
+	(*ConsoleTool)(nil),                    // 239: lobslaw.v1.ConsoleTool
+	(*ConsoleTools)(nil),                   // 240: lobslaw.v1.ConsoleTools
+	(*ConsoleBot)(nil),                     // 241: lobslaw.v1.ConsoleBot
+	(*ConsoleBots)(nil),                    // 242: lobslaw.v1.ConsoleBots
+	(*ConsoleGroup)(nil),                   // 243: lobslaw.v1.ConsoleGroup
+	(*ConsoleGroups)(nil),                  // 244: lobslaw.v1.ConsoleGroups
+	(*ConsoleInboxItem)(nil),               // 245: lobslaw.v1.ConsoleInboxItem
+	(*ConsoleInbox)(nil),                   // 246: lobslaw.v1.ConsoleInbox
+	(*ConsoleSession)(nil),                 // 247: lobslaw.v1.ConsoleSession
+	(*ConsoleSessions)(nil),                // 248: lobslaw.v1.ConsoleSessions
+	(*ConsoleMessage)(nil),                 // 249: lobslaw.v1.ConsoleMessage
+	(*ConsoleTranscript)(nil),              // 250: lobslaw.v1.ConsoleTranscript
+	(*ConsoleRoutine)(nil),                 // 251: lobslaw.v1.ConsoleRoutine
+	(*ConsoleRoutines)(nil),                // 252: lobslaw.v1.ConsoleRoutines
+	(*ConsoleMemoryRecord)(nil),            // 253: lobslaw.v1.ConsoleMemoryRecord
+	(*ConsoleMemory)(nil),                  // 254: lobslaw.v1.ConsoleMemory
+	(*ConsolePrompt)(nil),                  // 255: lobslaw.v1.ConsolePrompt
+	(*ConsoleCommitment)(nil),              // 256: lobslaw.v1.ConsoleCommitment
+	(*ConsoleScheduledTask)(nil),           // 257: lobslaw.v1.ConsoleScheduledTask
+	(*ConsolePlan)(nil),                    // 258: lobslaw.v1.ConsolePlan
+	(*QueryConsoleResponse)(nil),           // 259: lobslaw.v1.QueryConsoleResponse
+	(*ConsoleStrings)(nil),                 // 260: lobslaw.v1.ConsoleStrings
+	(*ConsoleCeilings)(nil),                // 261: lobslaw.v1.ConsoleCeilings
+	(*ConsoleBotPatch)(nil),                // 262: lobslaw.v1.ConsoleBotPatch
+	(*ConsoleGroupWrite)(nil),              // 263: lobslaw.v1.ConsoleGroupWrite
+	(*ConsoleInboxPost)(nil),               // 264: lobslaw.v1.ConsoleInboxPost
+	(*ConsolePromptDecision)(nil),          // 265: lobslaw.v1.ConsolePromptDecision
+	(*MutateConsoleRequest)(nil),           // 266: lobslaw.v1.MutateConsoleRequest
+	(*ConsoleDecision)(nil),                // 267: lobslaw.v1.ConsoleDecision
+	(*MutateConsoleResponse)(nil),          // 268: lobslaw.v1.MutateConsoleResponse
+	(*ChatConsoleRequest)(nil),             // 269: lobslaw.v1.ChatConsoleRequest
+	(*ConsoleLearnedChange)(nil),           // 270: lobslaw.v1.ConsoleLearnedChange
+	(*ConsoleLearnedReview)(nil),           // 271: lobslaw.v1.ConsoleLearnedReview
+	(*ConsoleLearnedReviews)(nil),          // 272: lobslaw.v1.ConsoleLearnedReviews
+	(*ConsoleLearnedDecision)(nil),         // 273: lobslaw.v1.ConsoleLearnedDecision
+	(*ConsoleLearnedDecisionResult)(nil),   // 274: lobslaw.v1.ConsoleLearnedDecisionResult
+	(*ConsoleToolCall)(nil),                // 275: lobslaw.v1.ConsoleToolCall
+	(*ConsoleBudget)(nil),                  // 276: lobslaw.v1.ConsoleBudget
+	(*ConsoleReply)(nil),                   // 277: lobslaw.v1.ConsoleReply
+	(*ConsoleBotReply)(nil),                // 278: lobslaw.v1.ConsoleBotReply
+	(*ConsoleConfirmation)(nil),            // 279: lobslaw.v1.ConsoleConfirmation
+	(*ConsoleProgress)(nil),                // 280: lobslaw.v1.ConsoleProgress
+	(*ConsoleFailure)(nil),                 // 281: lobslaw.v1.ConsoleFailure
+	(*ChatConsoleResponse)(nil),            // 282: lobslaw.v1.ChatConsoleResponse
+	(*TaskGrant)(nil),                      // 283: lobslaw.v1.TaskGrant
+	(*TaskAdmission)(nil),                  // 284: lobslaw.v1.TaskAdmission
+	(*TaskApprovalRecord)(nil),             // 285: lobslaw.v1.TaskApprovalRecord
+	(*CreateTaskApprovalRequest)(nil),      // 286: lobslaw.v1.CreateTaskApprovalRequest
+	(*PauseTaskApprovalRequest)(nil),       // 287: lobslaw.v1.PauseTaskApprovalRequest
+	(*GetTaskApprovalRequest)(nil),         // 288: lobslaw.v1.GetTaskApprovalRequest
+	(*ListTaskApprovalRequest)(nil),        // 289: lobslaw.v1.ListTaskApprovalRequest
+	(*DecideTaskApprovalRequest)(nil),      // 290: lobslaw.v1.DecideTaskApprovalRequest
+	(*ClaimTaskApprovalRequest)(nil),       // 291: lobslaw.v1.ClaimTaskApprovalRequest
+	(*FinishTaskApprovalRequest)(nil),      // 292: lobslaw.v1.FinishTaskApprovalRequest
+	(*CancelTaskApprovalRequest)(nil),      // 293: lobslaw.v1.CancelTaskApprovalRequest
+	(*RecoverTaskApprovalRequest)(nil),     // 294: lobslaw.v1.RecoverTaskApprovalRequest
+	(*CheckGrantTaskApprovalRequest)(nil),  // 295: lobslaw.v1.CheckGrantTaskApprovalRequest
+	(*CreateTaskApprovalResponse)(nil),     // 296: lobslaw.v1.CreateTaskApprovalResponse
+	(*PauseTaskApprovalResponse)(nil),      // 297: lobslaw.v1.PauseTaskApprovalResponse
+	(*GetTaskApprovalResponse)(nil),        // 298: lobslaw.v1.GetTaskApprovalResponse
+	(*ListTaskApprovalResponse)(nil),       // 299: lobslaw.v1.ListTaskApprovalResponse
+	(*DecideTaskApprovalResponse)(nil),     // 300: lobslaw.v1.DecideTaskApprovalResponse
+	(*ClaimTaskApprovalResponse)(nil),      // 301: lobslaw.v1.ClaimTaskApprovalResponse
+	(*FinishTaskApprovalResponse)(nil),     // 302: lobslaw.v1.FinishTaskApprovalResponse
+	(*CancelTaskApprovalResponse)(nil),     // 303: lobslaw.v1.CancelTaskApprovalResponse
+	(*RecoverTaskApprovalResponse)(nil),    // 304: lobslaw.v1.RecoverTaskApprovalResponse
+	(*CheckGrantTaskApprovalResponse)(nil), // 305: lobslaw.v1.CheckGrantTaskApprovalResponse
+	(*ConsoleNotificationQuery)(nil),       // 306: lobslaw.v1.ConsoleNotificationQuery
+	(*ConsoleNotificationPage)(nil),        // 307: lobslaw.v1.ConsoleNotificationPage
+	(*UpgradeStatusRequest)(nil),           // 308: lobslaw.v1.UpgradeStatusRequest
+	(*UpgradeStatusResponse)(nil),          // 309: lobslaw.v1.UpgradeStatusResponse
+	(*ChangeUpgradeRequest)(nil),           // 310: lobslaw.v1.ChangeUpgradeRequest
+	(*UpgradeCommand)(nil),                 // 311: lobslaw.v1.UpgradeCommand
+	(*ChangeUpgradeResponse)(nil),          // 312: lobslaw.v1.ChangeUpgradeResponse
+	(*EmbedOutboxRecord)(nil),              // 313: lobslaw.v1.EmbedOutboxRecord
+	(*EmbedOutboxUpdate)(nil),              // 314: lobslaw.v1.EmbedOutboxUpdate
+	nil,                                    // 315: lobslaw.v1.ReloadResponse.ErrorsEntry
+	nil,                                    // 316: lobslaw.v1.InstallShareRequest.InputsEntry
+	nil,                                    // 317: lobslaw.v1.ShareInstallation.InputsEntry
+	nil,                                    // 318: lobslaw.v1.ImportSkillRequest.FilesEntry
+	nil,                                    // 319: lobslaw.v1.ExportSkillResponse.FilesEntry
+	nil,                                    // 320: lobslaw.v1.VectorRecord.MetadataEntry
+	nil,                                    // 321: lobslaw.v1.AgentCommitment.ParamsEntry
+	nil,                                    // 322: lobslaw.v1.ScheduledTaskRecord.ParamsEntry
+	nil,                                    // 323: lobslaw.v1.StorageMount.OptionsEntry
+	nil,                                    // 324: lobslaw.v1.BotRecord.MessageCeilingsEntry
+	nil,                                    // 325: lobslaw.v1.CredentialRecord.AllowedScopesPerSkillEntry
+	nil,                                    // 326: lobslaw.v1.SelfTaughtRecord.FilesEntry
+	nil,                                    // 327: lobslaw.v1.PendingRevision.FilesEntry
+	nil,                                    // 328: lobslaw.v1.SkillRecord.FilesEntry
+	nil,                                    // 329: lobslaw.v1.PreparedToolCall.ParamsEntry
+	nil,                                    // 330: lobslaw.v1.ConsoleBot.MessageCeilingsEntry
+	nil,                                    // 331: lobslaw.v1.ConsoleCeilings.ValuesEntry
+	nil,                                    // 332: lobslaw.v1.ConsoleLearnedChange.FilesEntry
+	nil,                                    // 333: lobslaw.v1.ConsoleLearnedReview.FilesEntry
+	(*timestamppb.Timestamp)(nil),          // 334: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),            // 335: google.protobuf.Duration
 }
 var file_lobslaw_v1_lobslaw_proto_depIdxs = []int32{
-	330, // 0: lobslaw.v1.HealthStatus.last_seen:type_name -> google.protobuf.Timestamp
-	20,  // 1: lobslaw.v1.HealthStatus.components:type_name -> lobslaw.v1.ComponentHealth
-	18,  // 2: lobslaw.v1.RegisterRequest.node:type_name -> lobslaw.v1.NodeInfo
-	19,  // 3: lobslaw.v1.HeartbeatRequest.health:type_name -> lobslaw.v1.HealthStatus
-	18,  // 4: lobslaw.v1.GetPeersResponse.peers:type_name -> lobslaw.v1.NodeInfo
-	311, // 5: lobslaw.v1.ReloadResponse.errors:type_name -> lobslaw.v1.ReloadResponse.ErrorsEntry
-	312, // 6: lobslaw.v1.InstallShareRequest.inputs:type_name -> lobslaw.v1.InstallShareRequest.InputsEntry
-	313, // 7: lobslaw.v1.ShareInstallation.inputs:type_name -> lobslaw.v1.ShareInstallation.InputsEntry
-	330, // 8: lobslaw.v1.ShareInstallation.approved_at:type_name -> google.protobuf.Timestamp
-	43,  // 9: lobslaw.v1.ShareBatch.mutations:type_name -> lobslaw.v1.ShareMutation
-	15,  // 10: lobslaw.v1.ImportSkillRequest.tier:type_name -> lobslaw.v1.SkillTier
-	314, // 11: lobslaw.v1.ImportSkillRequest.files:type_name -> lobslaw.v1.ImportSkillRequest.FilesEntry
-	208, // 12: lobslaw.v1.ImportSkillResponse.skill:type_name -> lobslaw.v1.SkillRecord
-	315, // 13: lobslaw.v1.ExportSkillResponse.files:type_name -> lobslaw.v1.ExportSkillResponse.FilesEntry
-	208, // 14: lobslaw.v1.ListSkillsResponse.skills:type_name -> lobslaw.v1.SkillRecord
-	208, // 15: lobslaw.v1.ActivateSkillResponse.skill:type_name -> lobslaw.v1.SkillRecord
+	334, // 0: lobslaw.v1.HealthStatus.last_seen:type_name -> google.protobuf.Timestamp
+	21,  // 1: lobslaw.v1.HealthStatus.components:type_name -> lobslaw.v1.ComponentHealth
+	19,  // 2: lobslaw.v1.RegisterRequest.node:type_name -> lobslaw.v1.NodeInfo
+	20,  // 3: lobslaw.v1.HeartbeatRequest.health:type_name -> lobslaw.v1.HealthStatus
+	19,  // 4: lobslaw.v1.GetPeersResponse.peers:type_name -> lobslaw.v1.NodeInfo
+	315, // 5: lobslaw.v1.ReloadResponse.errors:type_name -> lobslaw.v1.ReloadResponse.ErrorsEntry
+	316, // 6: lobslaw.v1.InstallShareRequest.inputs:type_name -> lobslaw.v1.InstallShareRequest.InputsEntry
+	317, // 7: lobslaw.v1.ShareInstallation.inputs:type_name -> lobslaw.v1.ShareInstallation.InputsEntry
+	334, // 8: lobslaw.v1.ShareInstallation.approved_at:type_name -> google.protobuf.Timestamp
+	44,  // 9: lobslaw.v1.ShareBatch.mutations:type_name -> lobslaw.v1.ShareMutation
+	16,  // 10: lobslaw.v1.ImportSkillRequest.tier:type_name -> lobslaw.v1.SkillTier
+	318, // 11: lobslaw.v1.ImportSkillRequest.files:type_name -> lobslaw.v1.ImportSkillRequest.FilesEntry
+	212, // 12: lobslaw.v1.ImportSkillResponse.skill:type_name -> lobslaw.v1.SkillRecord
+	319, // 13: lobslaw.v1.ExportSkillResponse.files:type_name -> lobslaw.v1.ExportSkillResponse.FilesEntry
+	212, // 14: lobslaw.v1.ListSkillsResponse.skills:type_name -> lobslaw.v1.SkillRecord
+	212, // 15: lobslaw.v1.ActivateSkillResponse.skill:type_name -> lobslaw.v1.SkillRecord
 	7,   // 16: lobslaw.v1.ListArtefactsRequest.state:type_name -> lobslaw.v1.SelfTaughtState
-	160, // 17: lobslaw.v1.ListArtefactsResponse.artefacts:type_name -> lobslaw.v1.SelfTaughtRecord
-	160, // 18: lobslaw.v1.ApproveArtefactResponse.artefact:type_name -> lobslaw.v1.SelfTaughtRecord
-	160, // 19: lobslaw.v1.DecideRevisionResponse.artefact:type_name -> lobslaw.v1.SelfTaughtRecord
-	160, // 20: lobslaw.v1.RestoreArtefactResponse.artefact:type_name -> lobslaw.v1.SelfTaughtRecord
-	160, // 21: lobslaw.v1.ListArtefactHistoryResponse.current:type_name -> lobslaw.v1.SelfTaughtRecord
-	160, // 22: lobslaw.v1.ListArtefactHistoryResponse.history:type_name -> lobslaw.v1.SelfTaughtRecord
-	160, // 23: lobslaw.v1.RollbackArtefactResponse.artefact:type_name -> lobslaw.v1.SelfTaughtRecord
-	77,  // 24: lobslaw.v1.ListRecordsResponse.vectors:type_name -> lobslaw.v1.VectorRecord
-	79,  // 25: lobslaw.v1.ListRecordsResponse.episodics:type_name -> lobslaw.v1.EpisodicRecord
-	77,  // 26: lobslaw.v1.GetRecordResponse.vector:type_name -> lobslaw.v1.VectorRecord
-	79,  // 27: lobslaw.v1.GetRecordResponse.episodic:type_name -> lobslaw.v1.EpisodicRecord
-	97,  // 28: lobslaw.v1.ListConsolidationsResponse.consolidations:type_name -> lobslaw.v1.ConsolidationRecord
+	161, // 17: lobslaw.v1.ListArtefactsResponse.artefacts:type_name -> lobslaw.v1.SelfTaughtRecord
+	161, // 18: lobslaw.v1.ApproveArtefactResponse.artefact:type_name -> lobslaw.v1.SelfTaughtRecord
+	161, // 19: lobslaw.v1.DecideRevisionResponse.artefact:type_name -> lobslaw.v1.SelfTaughtRecord
+	161, // 20: lobslaw.v1.RestoreArtefactResponse.artefact:type_name -> lobslaw.v1.SelfTaughtRecord
+	161, // 21: lobslaw.v1.ListArtefactHistoryResponse.current:type_name -> lobslaw.v1.SelfTaughtRecord
+	161, // 22: lobslaw.v1.ListArtefactHistoryResponse.history:type_name -> lobslaw.v1.SelfTaughtRecord
+	161, // 23: lobslaw.v1.RollbackArtefactResponse.artefact:type_name -> lobslaw.v1.SelfTaughtRecord
+	78,  // 24: lobslaw.v1.ListRecordsResponse.vectors:type_name -> lobslaw.v1.VectorRecord
+	80,  // 25: lobslaw.v1.ListRecordsResponse.episodics:type_name -> lobslaw.v1.EpisodicRecord
+	78,  // 26: lobslaw.v1.GetRecordResponse.vector:type_name -> lobslaw.v1.VectorRecord
+	80,  // 27: lobslaw.v1.GetRecordResponse.episodic:type_name -> lobslaw.v1.EpisodicRecord
+	98,  // 28: lobslaw.v1.ListConsolidationsResponse.consolidations:type_name -> lobslaw.v1.ConsolidationRecord
 	0,   // 29: lobslaw.v1.SetRecordVisibilityRequest.visibility:type_name -> lobslaw.v1.Visibility
 	0,   // 30: lobslaw.v1.VisibilityChange.from:type_name -> lobslaw.v1.Visibility
 	0,   // 31: lobslaw.v1.VisibilityChange.to:type_name -> lobslaw.v1.Visibility
-	75,  // 32: lobslaw.v1.SetRecordVisibilityResponse.changes:type_name -> lobslaw.v1.VisibilityChange
-	316, // 33: lobslaw.v1.VectorRecord.metadata:type_name -> lobslaw.v1.VectorRecord.MetadataEntry
+	76,  // 32: lobslaw.v1.SetRecordVisibilityResponse.changes:type_name -> lobslaw.v1.VisibilityChange
+	320, // 33: lobslaw.v1.VectorRecord.metadata:type_name -> lobslaw.v1.VectorRecord.MetadataEntry
 	1,   // 34: lobslaw.v1.VectorRecord.retention:type_name -> lobslaw.v1.Retention
-	330, // 35: lobslaw.v1.VectorRecord.created_at:type_name -> google.protobuf.Timestamp
+	334, // 35: lobslaw.v1.VectorRecord.created_at:type_name -> google.protobuf.Timestamp
 	0,   // 36: lobslaw.v1.VectorRecord.visibility:type_name -> lobslaw.v1.Visibility
 	2,   // 37: lobslaw.v1.VectorRecord.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
 	1,   // 38: lobslaw.v1.VectorScanEntry.retention:type_name -> lobslaw.v1.Retention
 	0,   // 39: lobslaw.v1.VectorScanEntry.visibility:type_name -> lobslaw.v1.Visibility
-	330, // 40: lobslaw.v1.EpisodicRecord.timestamp:type_name -> google.protobuf.Timestamp
+	334, // 40: lobslaw.v1.EpisodicRecord.timestamp:type_name -> google.protobuf.Timestamp
 	1,   // 41: lobslaw.v1.EpisodicRecord.retention:type_name -> lobslaw.v1.Retention
 	0,   // 42: lobslaw.v1.EpisodicRecord.visibility:type_name -> lobslaw.v1.Visibility
 	2,   // 43: lobslaw.v1.EpisodicRecord.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
-	77,  // 44: lobslaw.v1.StoreRequest.record:type_name -> lobslaw.v1.VectorRecord
-	77,  // 45: lobslaw.v1.RecallResponse.record:type_name -> lobslaw.v1.VectorRecord
+	78,  // 44: lobslaw.v1.StoreRequest.record:type_name -> lobslaw.v1.VectorRecord
+	78,  // 45: lobslaw.v1.RecallResponse.record:type_name -> lobslaw.v1.VectorRecord
 	1,   // 46: lobslaw.v1.SearchRequest.retention_filter:type_name -> lobslaw.v1.Retention
-	77,  // 47: lobslaw.v1.SearchResponse.hits:type_name -> lobslaw.v1.VectorRecord
-	79,  // 48: lobslaw.v1.EpisodicAddRequest.record:type_name -> lobslaw.v1.EpisodicRecord
-	330, // 49: lobslaw.v1.ForgetRequest.before:type_name -> google.protobuf.Timestamp
+	78,  // 47: lobslaw.v1.SearchResponse.hits:type_name -> lobslaw.v1.VectorRecord
+	80,  // 48: lobslaw.v1.EpisodicAddRequest.record:type_name -> lobslaw.v1.EpisodicRecord
+	334, // 49: lobslaw.v1.ForgetRequest.before:type_name -> google.protobuf.Timestamp
 	1,   // 50: lobslaw.v1.FindClustersRequest.retention_filter:type_name -> lobslaw.v1.Retention
-	330, // 51: lobslaw.v1.FindClustersRequest.before:type_name -> google.protobuf.Timestamp
-	96,  // 52: lobslaw.v1.FindClustersResponse.clusters:type_name -> lobslaw.v1.Cluster
-	77,  // 53: lobslaw.v1.Cluster.records:type_name -> lobslaw.v1.VectorRecord
-	330, // 54: lobslaw.v1.ConsolidationRecord.created_at:type_name -> google.protobuf.Timestamp
-	210, // 55: lobslaw.v1.ListSessionGrantsResponse.grants:type_name -> lobslaw.v1.SessionGrant
-	103, // 56: lobslaw.v1.PolicyRule.conditions:type_name -> lobslaw.v1.Condition
-	330, // 57: lobslaw.v1.PolicyRule.created_at:type_name -> google.protobuf.Timestamp
-	330, // 58: lobslaw.v1.Claims.expires_at:type_name -> google.protobuf.Timestamp
-	330, // 59: lobslaw.v1.Claims.issued_at:type_name -> google.protobuf.Timestamp
-	104, // 60: lobslaw.v1.EvaluateRequest.claims:type_name -> lobslaw.v1.Claims
-	102, // 61: lobslaw.v1.SyncRulesResponse.rules:type_name -> lobslaw.v1.PolicyRule
-	102, // 62: lobslaw.v1.AddRuleRequest.rule:type_name -> lobslaw.v1.PolicyRule
-	331, // 63: lobslaw.v1.RequestConfirmationRequest.timeout:type_name -> google.protobuf.Duration
-	330, // 64: lobslaw.v1.AgentCommitment.due_at:type_name -> google.protobuf.Timestamp
-	317, // 65: lobslaw.v1.AgentCommitment.params:type_name -> lobslaw.v1.AgentCommitment.ParamsEntry
-	330, // 66: lobslaw.v1.AgentCommitment.claim_expires_at:type_name -> google.protobuf.Timestamp
-	116, // 67: lobslaw.v1.AgentCommitment.watch:type_name -> lobslaw.v1.WatchState
+	334, // 51: lobslaw.v1.FindClustersRequest.before:type_name -> google.protobuf.Timestamp
+	97,  // 52: lobslaw.v1.FindClustersResponse.clusters:type_name -> lobslaw.v1.Cluster
+	78,  // 53: lobslaw.v1.Cluster.records:type_name -> lobslaw.v1.VectorRecord
+	334, // 54: lobslaw.v1.ConsolidationRecord.created_at:type_name -> google.protobuf.Timestamp
+	214, // 55: lobslaw.v1.ListSessionGrantsResponse.grants:type_name -> lobslaw.v1.SessionGrant
+	104, // 56: lobslaw.v1.PolicyRule.conditions:type_name -> lobslaw.v1.Condition
+	334, // 57: lobslaw.v1.PolicyRule.created_at:type_name -> google.protobuf.Timestamp
+	334, // 58: lobslaw.v1.Claims.expires_at:type_name -> google.protobuf.Timestamp
+	334, // 59: lobslaw.v1.Claims.issued_at:type_name -> google.protobuf.Timestamp
+	105, // 60: lobslaw.v1.EvaluateRequest.claims:type_name -> lobslaw.v1.Claims
+	103, // 61: lobslaw.v1.SyncRulesResponse.rules:type_name -> lobslaw.v1.PolicyRule
+	103, // 62: lobslaw.v1.AddRuleRequest.rule:type_name -> lobslaw.v1.PolicyRule
+	335, // 63: lobslaw.v1.RequestConfirmationRequest.timeout:type_name -> google.protobuf.Duration
+	334, // 64: lobslaw.v1.AgentCommitment.due_at:type_name -> google.protobuf.Timestamp
+	321, // 65: lobslaw.v1.AgentCommitment.params:type_name -> lobslaw.v1.AgentCommitment.ParamsEntry
+	334, // 66: lobslaw.v1.AgentCommitment.claim_expires_at:type_name -> google.protobuf.Timestamp
+	117, // 67: lobslaw.v1.AgentCommitment.watch:type_name -> lobslaw.v1.WatchState
 	2,   // 68: lobslaw.v1.AgentCommitment.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
-	151, // 69: lobslaw.v1.AgentCommitment.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
-	330, // 70: lobslaw.v1.WatchState.last_checked:type_name -> google.protobuf.Timestamp
-	330, // 71: lobslaw.v1.WatchState.last_changed:type_name -> google.protobuf.Timestamp
-	331, // 72: lobslaw.v1.WatchState.interval:type_name -> google.protobuf.Duration
-	331, // 73: lobslaw.v1.WatchState.base_interval:type_name -> google.protobuf.Duration
-	330, // 74: lobslaw.v1.WatchState.expires_at:type_name -> google.protobuf.Timestamp
-	318, // 75: lobslaw.v1.ScheduledTaskRecord.params:type_name -> lobslaw.v1.ScheduledTaskRecord.ParamsEntry
-	330, // 76: lobslaw.v1.ScheduledTaskRecord.created_at:type_name -> google.protobuf.Timestamp
-	330, // 77: lobslaw.v1.ScheduledTaskRecord.last_run:type_name -> google.protobuf.Timestamp
-	330, // 78: lobslaw.v1.ScheduledTaskRecord.next_run:type_name -> google.protobuf.Timestamp
-	330, // 79: lobslaw.v1.ScheduledTaskRecord.claim_expires_at:type_name -> google.protobuf.Timestamp
+	152, // 69: lobslaw.v1.AgentCommitment.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
+	334, // 70: lobslaw.v1.WatchState.last_checked:type_name -> google.protobuf.Timestamp
+	334, // 71: lobslaw.v1.WatchState.last_changed:type_name -> google.protobuf.Timestamp
+	335, // 72: lobslaw.v1.WatchState.interval:type_name -> google.protobuf.Duration
+	335, // 73: lobslaw.v1.WatchState.base_interval:type_name -> google.protobuf.Duration
+	334, // 74: lobslaw.v1.WatchState.expires_at:type_name -> google.protobuf.Timestamp
+	322, // 75: lobslaw.v1.ScheduledTaskRecord.params:type_name -> lobslaw.v1.ScheduledTaskRecord.ParamsEntry
+	334, // 76: lobslaw.v1.ScheduledTaskRecord.created_at:type_name -> google.protobuf.Timestamp
+	334, // 77: lobslaw.v1.ScheduledTaskRecord.last_run:type_name -> google.protobuf.Timestamp
+	334, // 78: lobslaw.v1.ScheduledTaskRecord.next_run:type_name -> google.protobuf.Timestamp
+	334, // 79: lobslaw.v1.ScheduledTaskRecord.claim_expires_at:type_name -> google.protobuf.Timestamp
 	2,   // 80: lobslaw.v1.ScheduledTaskRecord.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
-	151, // 81: lobslaw.v1.ScheduledTaskRecord.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
-	330, // 82: lobslaw.v1.InFlightWork.last_progress:type_name -> google.protobuf.Timestamp
-	330, // 83: lobslaw.v1.CheckBack.scheduled_for:type_name -> google.protobuf.Timestamp
-	331, // 84: lobslaw.v1.GetPlanRequest.window:type_name -> google.protobuf.Duration
-	331, // 85: lobslaw.v1.GetPlanResponse.window:type_name -> google.protobuf.Duration
-	115, // 86: lobslaw.v1.GetPlanResponse.commitments:type_name -> lobslaw.v1.AgentCommitment
-	117, // 87: lobslaw.v1.GetPlanResponse.scheduled_tasks:type_name -> lobslaw.v1.ScheduledTaskRecord
-	118, // 88: lobslaw.v1.GetPlanResponse.in_flight:type_name -> lobslaw.v1.InFlightWork
-	119, // 89: lobslaw.v1.GetPlanResponse.check_back_threads:type_name -> lobslaw.v1.CheckBack
-	115, // 90: lobslaw.v1.AddCommitmentRequest.commitment:type_name -> lobslaw.v1.AgentCommitment
-	330, // 91: lobslaw.v1.AuditEntry.timestamp:type_name -> google.protobuf.Timestamp
-	126, // 92: lobslaw.v1.AppendRequest.entry:type_name -> lobslaw.v1.AuditEntry
-	330, // 93: lobslaw.v1.QueryRequest.since:type_name -> google.protobuf.Timestamp
-	330, // 94: lobslaw.v1.QueryRequest.until:type_name -> google.protobuf.Timestamp
-	126, // 95: lobslaw.v1.QueryResponse.entries:type_name -> lobslaw.v1.AuditEntry
-	319, // 96: lobslaw.v1.StorageMount.options:type_name -> lobslaw.v1.StorageMount.OptionsEntry
-	331, // 97: lobslaw.v1.StorageMount.poll_interval:type_name -> google.protobuf.Duration
-	133, // 98: lobslaw.v1.AddMountRequest.mount:type_name -> lobslaw.v1.StorageMount
-	133, // 99: lobslaw.v1.ListMountsResponse.mounts:type_name -> lobslaw.v1.StorageMount
-	330, // 100: lobslaw.v1.ChannelStateRecord.updated_at:type_name -> google.protobuf.Timestamp
-	147, // 101: lobslaw.v1.GetSoulTuneResponse.record:type_name -> lobslaw.v1.SoulTuneRecord
-	148, // 102: lobslaw.v1.PutSoulTuneRequest.state:type_name -> lobslaw.v1.SoulTuneState
-	147, // 103: lobslaw.v1.PutSoulTuneResponse.record:type_name -> lobslaw.v1.SoulTuneRecord
-	147, // 104: lobslaw.v1.RollbackSoulTuneResponse.record:type_name -> lobslaw.v1.SoulTuneRecord
-	148, // 105: lobslaw.v1.SoulTuneRecord.current:type_name -> lobslaw.v1.SoulTuneState
-	148, // 106: lobslaw.v1.SoulTuneRecord.history:type_name -> lobslaw.v1.SoulTuneState
-	149, // 107: lobslaw.v1.SoulTuneState.emotive_style:type_name -> lobslaw.v1.EmotiveStyleTune
-	330, // 108: lobslaw.v1.SoulTuneState.updated_at:type_name -> google.protobuf.Timestamp
-	150, // 109: lobslaw.v1.WorkRestrictions.ceilings:type_name -> lobslaw.v1.ToolCeiling
-	153, // 110: lobslaw.v1.BotRecord.budget:type_name -> lobslaw.v1.BotBudget
-	330, // 111: lobslaw.v1.BotRecord.created_at:type_name -> google.protobuf.Timestamp
-	330, // 112: lobslaw.v1.BotRecord.updated_at:type_name -> google.protobuf.Timestamp
-	320, // 113: lobslaw.v1.BotRecord.message_ceilings:type_name -> lobslaw.v1.BotRecord.MessageCeilingsEntry
-	330, // 114: lobslaw.v1.GroupRecord.created_at:type_name -> google.protobuf.Timestamp
-	330, // 115: lobslaw.v1.GroupRecord.updated_at:type_name -> google.protobuf.Timestamp
+	152, // 81: lobslaw.v1.ScheduledTaskRecord.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
+	334, // 82: lobslaw.v1.InFlightWork.last_progress:type_name -> google.protobuf.Timestamp
+	334, // 83: lobslaw.v1.CheckBack.scheduled_for:type_name -> google.protobuf.Timestamp
+	335, // 84: lobslaw.v1.GetPlanRequest.window:type_name -> google.protobuf.Duration
+	335, // 85: lobslaw.v1.GetPlanResponse.window:type_name -> google.protobuf.Duration
+	116, // 86: lobslaw.v1.GetPlanResponse.commitments:type_name -> lobslaw.v1.AgentCommitment
+	118, // 87: lobslaw.v1.GetPlanResponse.scheduled_tasks:type_name -> lobslaw.v1.ScheduledTaskRecord
+	119, // 88: lobslaw.v1.GetPlanResponse.in_flight:type_name -> lobslaw.v1.InFlightWork
+	120, // 89: lobslaw.v1.GetPlanResponse.check_back_threads:type_name -> lobslaw.v1.CheckBack
+	116, // 90: lobslaw.v1.AddCommitmentRequest.commitment:type_name -> lobslaw.v1.AgentCommitment
+	334, // 91: lobslaw.v1.AuditEntry.timestamp:type_name -> google.protobuf.Timestamp
+	127, // 92: lobslaw.v1.AppendRequest.entry:type_name -> lobslaw.v1.AuditEntry
+	334, // 93: lobslaw.v1.QueryRequest.since:type_name -> google.protobuf.Timestamp
+	334, // 94: lobslaw.v1.QueryRequest.until:type_name -> google.protobuf.Timestamp
+	127, // 95: lobslaw.v1.QueryResponse.entries:type_name -> lobslaw.v1.AuditEntry
+	323, // 96: lobslaw.v1.StorageMount.options:type_name -> lobslaw.v1.StorageMount.OptionsEntry
+	335, // 97: lobslaw.v1.StorageMount.poll_interval:type_name -> google.protobuf.Duration
+	134, // 98: lobslaw.v1.AddMountRequest.mount:type_name -> lobslaw.v1.StorageMount
+	134, // 99: lobslaw.v1.ListMountsResponse.mounts:type_name -> lobslaw.v1.StorageMount
+	334, // 100: lobslaw.v1.ChannelStateRecord.updated_at:type_name -> google.protobuf.Timestamp
+	148, // 101: lobslaw.v1.GetSoulTuneResponse.record:type_name -> lobslaw.v1.SoulTuneRecord
+	149, // 102: lobslaw.v1.PutSoulTuneRequest.state:type_name -> lobslaw.v1.SoulTuneState
+	148, // 103: lobslaw.v1.PutSoulTuneResponse.record:type_name -> lobslaw.v1.SoulTuneRecord
+	148, // 104: lobslaw.v1.RollbackSoulTuneResponse.record:type_name -> lobslaw.v1.SoulTuneRecord
+	149, // 105: lobslaw.v1.SoulTuneRecord.current:type_name -> lobslaw.v1.SoulTuneState
+	149, // 106: lobslaw.v1.SoulTuneRecord.history:type_name -> lobslaw.v1.SoulTuneState
+	150, // 107: lobslaw.v1.SoulTuneState.emotive_style:type_name -> lobslaw.v1.EmotiveStyleTune
+	334, // 108: lobslaw.v1.SoulTuneState.updated_at:type_name -> google.protobuf.Timestamp
+	151, // 109: lobslaw.v1.WorkRestrictions.ceilings:type_name -> lobslaw.v1.ToolCeiling
+	154, // 110: lobslaw.v1.BotRecord.budget:type_name -> lobslaw.v1.BotBudget
+	334, // 111: lobslaw.v1.BotRecord.created_at:type_name -> google.protobuf.Timestamp
+	334, // 112: lobslaw.v1.BotRecord.updated_at:type_name -> google.protobuf.Timestamp
+	324, // 113: lobslaw.v1.BotRecord.message_ceilings:type_name -> lobslaw.v1.BotRecord.MessageCeilingsEntry
+	334, // 114: lobslaw.v1.GroupRecord.created_at:type_name -> google.protobuf.Timestamp
+	334, // 115: lobslaw.v1.GroupRecord.updated_at:type_name -> google.protobuf.Timestamp
 	3,   // 116: lobslaw.v1.BotInboxItem.kind:type_name -> lobslaw.v1.InboxKind
 	4,   // 117: lobslaw.v1.BotInboxItem.status:type_name -> lobslaw.v1.InboxStatus
-	330, // 118: lobslaw.v1.BotInboxItem.claim_expires_at:type_name -> google.protobuf.Timestamp
-	330, // 119: lobslaw.v1.BotInboxItem.created_at:type_name -> google.protobuf.Timestamp
-	330, // 120: lobslaw.v1.BotInboxItem.completed_at:type_name -> google.protobuf.Timestamp
-	104, // 121: lobslaw.v1.BotInboxItem.task_claims:type_name -> lobslaw.v1.Claims
+	334, // 118: lobslaw.v1.BotInboxItem.claim_expires_at:type_name -> google.protobuf.Timestamp
+	334, // 119: lobslaw.v1.BotInboxItem.created_at:type_name -> google.protobuf.Timestamp
+	334, // 120: lobslaw.v1.BotInboxItem.completed_at:type_name -> google.protobuf.Timestamp
+	105, // 121: lobslaw.v1.BotInboxItem.task_claims:type_name -> lobslaw.v1.Claims
 	2,   // 122: lobslaw.v1.BotInboxItem.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
-	151, // 123: lobslaw.v1.BotInboxItem.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
-	330, // 124: lobslaw.v1.CredentialRecord.expires_at:type_name -> google.protobuf.Timestamp
-	330, // 125: lobslaw.v1.CredentialRecord.created_at:type_name -> google.protobuf.Timestamp
-	330, // 126: lobslaw.v1.CredentialRecord.last_rotated:type_name -> google.protobuf.Timestamp
-	330, // 127: lobslaw.v1.CredentialRecord.last_used:type_name -> google.protobuf.Timestamp
-	321, // 128: lobslaw.v1.CredentialRecord.allowed_scopes_per_skill:type_name -> lobslaw.v1.CredentialRecord.AllowedScopesPerSkillEntry
-	330, // 129: lobslaw.v1.CredentialRecord.refresh_deadline:type_name -> google.protobuf.Timestamp
-	163, // 130: lobslaw.v1.UserPreferences.channels:type_name -> lobslaw.v1.UserChannelAddress
-	330, // 131: lobslaw.v1.UserPreferences.created_at:type_name -> google.protobuf.Timestamp
-	330, // 132: lobslaw.v1.UserPreferences.updated_at:type_name -> google.protobuf.Timestamp
-	330, // 133: lobslaw.v1.PinnedMemory.updated_at:type_name -> google.protobuf.Timestamp
+	152, // 123: lobslaw.v1.BotInboxItem.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
+	334, // 124: lobslaw.v1.CredentialRecord.expires_at:type_name -> google.protobuf.Timestamp
+	334, // 125: lobslaw.v1.CredentialRecord.created_at:type_name -> google.protobuf.Timestamp
+	334, // 126: lobslaw.v1.CredentialRecord.last_rotated:type_name -> google.protobuf.Timestamp
+	334, // 127: lobslaw.v1.CredentialRecord.last_used:type_name -> google.protobuf.Timestamp
+	325, // 128: lobslaw.v1.CredentialRecord.allowed_scopes_per_skill:type_name -> lobslaw.v1.CredentialRecord.AllowedScopesPerSkillEntry
+	334, // 129: lobslaw.v1.CredentialRecord.refresh_deadline:type_name -> google.protobuf.Timestamp
+	164, // 130: lobslaw.v1.UserPreferences.channels:type_name -> lobslaw.v1.UserChannelAddress
+	334, // 131: lobslaw.v1.UserPreferences.created_at:type_name -> google.protobuf.Timestamp
+	334, // 132: lobslaw.v1.UserPreferences.updated_at:type_name -> google.protobuf.Timestamp
+	334, // 133: lobslaw.v1.PinnedMemory.updated_at:type_name -> google.protobuf.Timestamp
 	5,   // 134: lobslaw.v1.SelfTaughtRecord.kind:type_name -> lobslaw.v1.SelfTaughtKind
-	322, // 135: lobslaw.v1.SelfTaughtRecord.files:type_name -> lobslaw.v1.SelfTaughtRecord.FilesEntry
+	326, // 135: lobslaw.v1.SelfTaughtRecord.files:type_name -> lobslaw.v1.SelfTaughtRecord.FilesEntry
 	6,   // 136: lobslaw.v1.SelfTaughtRecord.origin:type_name -> lobslaw.v1.SelfTaughtOrigin
 	7,   // 137: lobslaw.v1.SelfTaughtRecord.state:type_name -> lobslaw.v1.SelfTaughtState
-	330, // 138: lobslaw.v1.SelfTaughtRecord.created_at:type_name -> google.protobuf.Timestamp
-	330, // 139: lobslaw.v1.SelfTaughtRecord.updated_at:type_name -> google.protobuf.Timestamp
-	330, // 140: lobslaw.v1.SelfTaughtRecord.approved_at:type_name -> google.protobuf.Timestamp
-	161, // 141: lobslaw.v1.SelfTaughtRecord.pending:type_name -> lobslaw.v1.PendingRevision
-	323, // 142: lobslaw.v1.PendingRevision.files:type_name -> lobslaw.v1.PendingRevision.FilesEntry
-	330, // 143: lobslaw.v1.PendingRevision.proposed_at:type_name -> google.protobuf.Timestamp
-	330, // 144: lobslaw.v1.SelfTaughtUsage.last_used_at:type_name -> google.protobuf.Timestamp
-	330, // 145: lobslaw.v1.SelfTaughtUsage.first_used_at:type_name -> google.protobuf.Timestamp
+	334, // 138: lobslaw.v1.SelfTaughtRecord.created_at:type_name -> google.protobuf.Timestamp
+	334, // 139: lobslaw.v1.SelfTaughtRecord.updated_at:type_name -> google.protobuf.Timestamp
+	334, // 140: lobslaw.v1.SelfTaughtRecord.approved_at:type_name -> google.protobuf.Timestamp
+	162, // 141: lobslaw.v1.SelfTaughtRecord.pending:type_name -> lobslaw.v1.PendingRevision
+	327, // 142: lobslaw.v1.PendingRevision.files:type_name -> lobslaw.v1.PendingRevision.FilesEntry
+	334, // 143: lobslaw.v1.PendingRevision.proposed_at:type_name -> google.protobuf.Timestamp
+	334, // 144: lobslaw.v1.SelfTaughtUsage.last_used_at:type_name -> google.protobuf.Timestamp
+	334, // 145: lobslaw.v1.SelfTaughtUsage.first_used_at:type_name -> google.protobuf.Timestamp
 	8,   // 146: lobslaw.v1.EnrolmentRecord.state:type_name -> lobslaw.v1.EnrolmentState
-	330, // 147: lobslaw.v1.EnrolmentRecord.created_at:type_name -> google.protobuf.Timestamp
-	330, // 148: lobslaw.v1.EnrolmentRecord.expires_at:type_name -> google.protobuf.Timestamp
-	330, // 149: lobslaw.v1.EnrolmentRecord.decided_at:type_name -> google.protobuf.Timestamp
-	330, // 150: lobslaw.v1.SubmitEnrolmentResponse.expires_at:type_name -> google.protobuf.Timestamp
+	334, // 147: lobslaw.v1.EnrolmentRecord.created_at:type_name -> google.protobuf.Timestamp
+	334, // 148: lobslaw.v1.EnrolmentRecord.expires_at:type_name -> google.protobuf.Timestamp
+	334, // 149: lobslaw.v1.EnrolmentRecord.decided_at:type_name -> google.protobuf.Timestamp
+	334, // 150: lobslaw.v1.SubmitEnrolmentResponse.expires_at:type_name -> google.protobuf.Timestamp
 	8,   // 151: lobslaw.v1.PollEnrolmentResponse.state:type_name -> lobslaw.v1.EnrolmentState
-	164, // 152: lobslaw.v1.ListEnrolmentsResponse.enrolments:type_name -> lobslaw.v1.EnrolmentRecord
-	331, // 153: lobslaw.v1.DecideEnrolmentRequest.valid_for:type_name -> google.protobuf.Duration
-	164, // 154: lobslaw.v1.DecideEnrolmentResponse.enrolment:type_name -> lobslaw.v1.EnrolmentRecord
-	177, // 155: lobslaw.v1.ReadTurnResponse.spans:type_name -> lobslaw.v1.TraceSpan
-	330, // 156: lobslaw.v1.TraceSpan.started_at:type_name -> google.protobuf.Timestamp
-	180, // 157: lobslaw.v1.RebindResponse.changes:type_name -> lobslaw.v1.RebindBucketChange
-	189, // 158: lobslaw.v1.ListSessionsResponse.sessions:type_name -> lobslaw.v1.SessionRecord
-	189, // 159: lobslaw.v1.GetSessionResponse.session:type_name -> lobslaw.v1.SessionRecord
-	190, // 160: lobslaw.v1.GetSessionResponse.messages:type_name -> lobslaw.v1.SessionMessage
-	189, // 161: lobslaw.v1.SessionSearchHitProto.session:type_name -> lobslaw.v1.SessionRecord
-	186, // 162: lobslaw.v1.SessionSearchHitProto.snippets:type_name -> lobslaw.v1.SessionSnippetProto
-	187, // 163: lobslaw.v1.SearchSessionsResponse.hits:type_name -> lobslaw.v1.SessionSearchHitProto
-	330, // 164: lobslaw.v1.SessionRecord.created_at:type_name -> google.protobuf.Timestamp
-	330, // 165: lobslaw.v1.SessionRecord.updated_at:type_name -> google.protobuf.Timestamp
-	330, // 166: lobslaw.v1.SessionRecord.summary_updated_at:type_name -> google.protobuf.Timestamp
+	165, // 152: lobslaw.v1.ListEnrolmentsResponse.enrolments:type_name -> lobslaw.v1.EnrolmentRecord
+	335, // 153: lobslaw.v1.DecideEnrolmentRequest.valid_for:type_name -> google.protobuf.Duration
+	165, // 154: lobslaw.v1.DecideEnrolmentResponse.enrolment:type_name -> lobslaw.v1.EnrolmentRecord
+	178, // 155: lobslaw.v1.ReadTurnResponse.spans:type_name -> lobslaw.v1.TraceSpan
+	334, // 156: lobslaw.v1.TraceSpan.started_at:type_name -> google.protobuf.Timestamp
+	181, // 157: lobslaw.v1.RebindResponse.changes:type_name -> lobslaw.v1.RebindBucketChange
+	190, // 158: lobslaw.v1.ListSessionsResponse.sessions:type_name -> lobslaw.v1.SessionRecord
+	190, // 159: lobslaw.v1.GetSessionResponse.session:type_name -> lobslaw.v1.SessionRecord
+	191, // 160: lobslaw.v1.GetSessionResponse.messages:type_name -> lobslaw.v1.SessionMessage
+	190, // 161: lobslaw.v1.SessionSearchHitProto.session:type_name -> lobslaw.v1.SessionRecord
+	187, // 162: lobslaw.v1.SessionSearchHitProto.snippets:type_name -> lobslaw.v1.SessionSnippetProto
+	188, // 163: lobslaw.v1.SearchSessionsResponse.hits:type_name -> lobslaw.v1.SessionSearchHitProto
+	334, // 164: lobslaw.v1.SessionRecord.created_at:type_name -> google.protobuf.Timestamp
+	334, // 165: lobslaw.v1.SessionRecord.updated_at:type_name -> google.protobuf.Timestamp
+	334, // 166: lobslaw.v1.SessionRecord.summary_updated_at:type_name -> google.protobuf.Timestamp
 	2,   // 167: lobslaw.v1.SessionRecord.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
-	191, // 168: lobslaw.v1.SessionMessage.tool_calls:type_name -> lobslaw.v1.SessionToolCall
-	330, // 169: lobslaw.v1.SessionMessage.timestamp:type_name -> google.protobuf.Timestamp
-	217, // 170: lobslaw.v1.SessionMessage.prepared_tool_call:type_name -> lobslaw.v1.PreparedToolCall
+	192, // 168: lobslaw.v1.SessionMessage.tool_calls:type_name -> lobslaw.v1.SessionToolCall
+	334, // 169: lobslaw.v1.SessionMessage.timestamp:type_name -> google.protobuf.Timestamp
+	221, // 170: lobslaw.v1.SessionMessage.prepared_tool_call:type_name -> lobslaw.v1.PreparedToolCall
 	2,   // 171: lobslaw.v1.SessionMessage.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
-	189, // 172: lobslaw.v1.SessionAppendRecord.session:type_name -> lobslaw.v1.SessionRecord
-	190, // 173: lobslaw.v1.SessionAppendRecord.messages:type_name -> lobslaw.v1.SessionMessage
-	330, // 174: lobslaw.v1.SessionLease.claim_expires_at:type_name -> google.protobuf.Timestamp
-	330, // 175: lobslaw.v1.IntegrationStateRecord.expires_at:type_name -> google.protobuf.Timestamp
-	331, // 176: lobslaw.v1.ReviewResponsibility.quiet_period:type_name -> google.protobuf.Duration
-	331, // 177: lobslaw.v1.ReviewResponsibility.follow_up_timeout:type_name -> google.protobuf.Duration
+	190, // 172: lobslaw.v1.SessionAppendRecord.session:type_name -> lobslaw.v1.SessionRecord
+	191, // 173: lobslaw.v1.SessionAppendRecord.messages:type_name -> lobslaw.v1.SessionMessage
+	334, // 174: lobslaw.v1.SessionLease.claim_expires_at:type_name -> google.protobuf.Timestamp
+	334, // 175: lobslaw.v1.IntegrationStateRecord.expires_at:type_name -> google.protobuf.Timestamp
+	335, // 176: lobslaw.v1.ReviewResponsibility.quiet_period:type_name -> google.protobuf.Duration
+	335, // 177: lobslaw.v1.ReviewResponsibility.follow_up_timeout:type_name -> google.protobuf.Duration
 	11,  // 178: lobslaw.v1.ReviewResponsibility.stack_policy:type_name -> lobslaw.v1.ReviewStackPolicy
-	195, // 179: lobslaw.v1.ReviewResponsibility.slice_policy:type_name -> lobslaw.v1.ReviewSlicePolicy
+	196, // 179: lobslaw.v1.ReviewResponsibility.slice_policy:type_name -> lobslaw.v1.ReviewSlicePolicy
 	10,  // 180: lobslaw.v1.ReviewResponsibility.mode:type_name -> lobslaw.v1.ReviewMode
-	330, // 181: lobslaw.v1.ReviewResponsibility.mode_changed_at:type_name -> google.protobuf.Timestamp
-	330, // 182: lobslaw.v1.ReviewObservation.first_seen_at:type_name -> google.protobuf.Timestamp
-	330, // 183: lobslaw.v1.ReviewObservation.source_updated_at:type_name -> google.protobuf.Timestamp
+	334, // 181: lobslaw.v1.ReviewResponsibility.mode_changed_at:type_name -> google.protobuf.Timestamp
+	334, // 182: lobslaw.v1.ReviewObservation.first_seen_at:type_name -> google.protobuf.Timestamp
+	334, // 183: lobslaw.v1.ReviewObservation.source_updated_at:type_name -> google.protobuf.Timestamp
 	12,  // 184: lobslaw.v1.ReviewReceipt.status:type_name -> lobslaw.v1.ReviewReceiptStatus
-	330, // 185: lobslaw.v1.ReviewReceipt.created_at:type_name -> google.protobuf.Timestamp
-	330, // 186: lobslaw.v1.ReviewDecision.evaluated_at:type_name -> google.protobuf.Timestamp
+	334, // 185: lobslaw.v1.ReviewReceipt.created_at:type_name -> google.protobuf.Timestamp
+	334, // 186: lobslaw.v1.ReviewDecision.evaluated_at:type_name -> google.protobuf.Timestamp
 	10,  // 187: lobslaw.v1.ReviewDecision.mode:type_name -> lobslaw.v1.ReviewMode
-	9,   // 188: lobslaw.v1.LogEntry.op:type_name -> lobslaw.v1.LogOp
-	102, // 189: lobslaw.v1.LogEntry.policy_rule:type_name -> lobslaw.v1.PolicyRule
-	117, // 190: lobslaw.v1.LogEntry.scheduled_task:type_name -> lobslaw.v1.ScheduledTaskRecord
-	115, // 191: lobslaw.v1.LogEntry.commitment:type_name -> lobslaw.v1.AgentCommitment
-	126, // 192: lobslaw.v1.LogEntry.audit_entry:type_name -> lobslaw.v1.AuditEntry
-	77,  // 193: lobslaw.v1.LogEntry.vector_record:type_name -> lobslaw.v1.VectorRecord
-	79,  // 194: lobslaw.v1.LogEntry.episodic_record:type_name -> lobslaw.v1.EpisodicRecord
-	133, // 195: lobslaw.v1.LogEntry.storage_mount:type_name -> lobslaw.v1.StorageMount
-	140, // 196: lobslaw.v1.LogEntry.channel_state:type_name -> lobslaw.v1.ChannelStateRecord
-	147, // 197: lobslaw.v1.LogEntry.soul_tune:type_name -> lobslaw.v1.SoulTuneRecord
-	156, // 198: lobslaw.v1.LogEntry.credential:type_name -> lobslaw.v1.CredentialRecord
-	158, // 199: lobslaw.v1.LogEntry.user_prefs:type_name -> lobslaw.v1.UserPreferences
-	192, // 200: lobslaw.v1.LogEntry.session_append:type_name -> lobslaw.v1.SessionAppendRecord
-	189, // 201: lobslaw.v1.LogEntry.session:type_name -> lobslaw.v1.SessionRecord
-	193, // 202: lobslaw.v1.LogEntry.session_lease:type_name -> lobslaw.v1.SessionLease
-	212, // 203: lobslaw.v1.LogEntry.prompt:type_name -> lobslaw.v1.PromptRecord
-	97,  // 204: lobslaw.v1.LogEntry.consolidation:type_name -> lobslaw.v1.ConsolidationRecord
-	159, // 205: lobslaw.v1.LogEntry.pinned:type_name -> lobslaw.v1.PinnedMemory
-	160, // 206: lobslaw.v1.LogEntry.self_taught:type_name -> lobslaw.v1.SelfTaughtRecord
-	162, // 207: lobslaw.v1.LogEntry.self_taught_usage:type_name -> lobslaw.v1.SelfTaughtUsage
-	160, // 208: lobslaw.v1.LogEntry.self_taught_history:type_name -> lobslaw.v1.SelfTaughtRecord
-	210, // 209: lobslaw.v1.LogEntry.session_grant:type_name -> lobslaw.v1.SessionGrant
-	208, // 210: lobslaw.v1.LogEntry.skill:type_name -> lobslaw.v1.SkillRecord
-	209, // 211: lobslaw.v1.LogEntry.skill_blob:type_name -> lobslaw.v1.SkillBlob
-	164, // 212: lobslaw.v1.LogEntry.enrolment:type_name -> lobslaw.v1.EnrolmentRecord
-	205, // 213: lobslaw.v1.LogEntry.archive_batch:type_name -> lobslaw.v1.ArchiveBatch
-	152, // 214: lobslaw.v1.LogEntry.bot:type_name -> lobslaw.v1.BotRecord
-	155, // 215: lobslaw.v1.LogEntry.bot_inbox:type_name -> lobslaw.v1.BotInboxItem
-	154, // 216: lobslaw.v1.LogEntry.group:type_name -> lobslaw.v1.GroupRecord
-	42,  // 217: lobslaw.v1.LogEntry.share_batch:type_name -> lobslaw.v1.ShareBatch
-	194, // 218: lobslaw.v1.LogEntry.integration_state:type_name -> lobslaw.v1.IntegrationStateRecord
-	194, // 219: lobslaw.v1.LogEntry.integration_settings:type_name -> lobslaw.v1.IntegrationStateRecord
-	281, // 220: lobslaw.v1.LogEntry.task_approval:type_name -> lobslaw.v1.TaskApprovalRecord
-	307, // 221: lobslaw.v1.LogEntry.upgrade:type_name -> lobslaw.v1.UpgradeCommand
-	280, // 222: lobslaw.v1.LogEntry.task_admission:type_name -> lobslaw.v1.TaskAdmission
-	310, // 223: lobslaw.v1.LogEntry.embed_outbox_update:type_name -> lobslaw.v1.EmbedOutboxUpdate
-	196, // 224: lobslaw.v1.LogEntry.review_responsibility:type_name -> lobslaw.v1.ReviewResponsibility
-	197, // 225: lobslaw.v1.LogEntry.review_observation:type_name -> lobslaw.v1.ReviewObservation
-	198, // 226: lobslaw.v1.LogEntry.review_receipt:type_name -> lobslaw.v1.ReviewReceipt
-	199, // 227: lobslaw.v1.LogEntry.review_decision:type_name -> lobslaw.v1.ReviewDecision
-	207, // 228: lobslaw.v1.ArchiveBatch.records:type_name -> lobslaw.v1.ArchiveMutation
-	15,  // 229: lobslaw.v1.SkillRecord.tier:type_name -> lobslaw.v1.SkillTier
-	324, // 230: lobslaw.v1.SkillRecord.files:type_name -> lobslaw.v1.SkillRecord.FilesEntry
-	330, // 231: lobslaw.v1.SkillRecord.imported_at:type_name -> google.protobuf.Timestamp
-	330, // 232: lobslaw.v1.SessionGrant.granted_at:type_name -> google.protobuf.Timestamp
-	330, // 233: lobslaw.v1.SessionGrant.expires_at:type_name -> google.protobuf.Timestamp
-	190, // 234: lobslaw.v1.Continuation.messages:type_name -> lobslaw.v1.SessionMessage
-	104, // 235: lobslaw.v1.Continuation.claims:type_name -> lobslaw.v1.Claims
-	2,   // 236: lobslaw.v1.Continuation.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
-	151, // 237: lobslaw.v1.Continuation.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
-	13,  // 238: lobslaw.v1.PromptRecord.decision:type_name -> lobslaw.v1.PromptDecision
-	14,  // 239: lobslaw.v1.PromptRecord.scope:type_name -> lobslaw.v1.PromptScope
-	330, // 240: lobslaw.v1.PromptRecord.created_at:type_name -> google.protobuf.Timestamp
-	330, // 241: lobslaw.v1.PromptRecord.expires_at:type_name -> google.protobuf.Timestamp
-	211, // 242: lobslaw.v1.PromptRecord.continuation:type_name -> lobslaw.v1.Continuation
-	330, // 243: lobslaw.v1.PromptRecord.claim_expires_at:type_name -> google.protobuf.Timestamp
-	325, // 244: lobslaw.v1.PreparedToolCall.params:type_name -> lobslaw.v1.PreparedToolCall.ParamsEntry
-	218, // 245: lobslaw.v1.PreparedToolCall.approvals:type_name -> lobslaw.v1.PreparedApproval
-	104, // 246: lobslaw.v1.RunTurnRequest.claims:type_name -> lobslaw.v1.Claims
-	190, // 247: lobslaw.v1.RunTurnRequest.conversation_history:type_name -> lobslaw.v1.SessionMessage
-	221, // 248: lobslaw.v1.RunTurnRequest.attachments:type_name -> lobslaw.v1.TurnAttachment
-	215, // 249: lobslaw.v1.RunTurnRequest.caps:type_name -> lobslaw.v1.TurnBudgetCaps
-	216, // 250: lobslaw.v1.RunTurnRequest.spent:type_name -> lobslaw.v1.TurnBudgetState
-	2,   // 251: lobslaw.v1.RunTurnRequest.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
-	151, // 252: lobslaw.v1.RunTurnRequest.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
-	223, // 253: lobslaw.v1.ResumeTurnRequest.request:type_name -> lobslaw.v1.RunTurnRequest
-	190, // 254: lobslaw.v1.ResumeTurnRequest.prior:type_name -> lobslaw.v1.SessionMessage
-	222, // 255: lobslaw.v1.RunTurnResponse.tool_calls:type_name -> lobslaw.v1.TurnToolInvocation
-	221, // 256: lobslaw.v1.RunTurnResponse.attachments:type_name -> lobslaw.v1.TurnAttachment
-	190, // 257: lobslaw.v1.RunTurnResponse.messages:type_name -> lobslaw.v1.SessionMessage
-	216, // 258: lobslaw.v1.RunTurnResponse.budget:type_name -> lobslaw.v1.TurnBudgetState
-	2,   // 259: lobslaw.v1.RunTurnResponse.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
-	151, // 260: lobslaw.v1.RunTurnResponse.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
-	225, // 261: lobslaw.v1.ResumeTurnResponse.response:type_name -> lobslaw.v1.RunTurnResponse
-	104, // 262: lobslaw.v1.ConsoleIdentity.claims:type_name -> lobslaw.v1.Claims
-	227, // 263: lobslaw.v1.QueryConsoleRequest.identity:type_name -> lobslaw.v1.ConsoleIdentity
-	228, // 264: lobslaw.v1.QueryConsoleRequest.capabilities:type_name -> lobslaw.v1.ConsoleEmpty
-	228, // 265: lobslaw.v1.QueryConsoleRequest.tools:type_name -> lobslaw.v1.ConsoleEmpty
-	228, // 266: lobslaw.v1.QueryConsoleRequest.bots:type_name -> lobslaw.v1.ConsoleEmpty
-	229, // 267: lobslaw.v1.QueryConsoleRequest.bot:type_name -> lobslaw.v1.ConsoleTarget
-	228, // 268: lobslaw.v1.QueryConsoleRequest.groups:type_name -> lobslaw.v1.ConsoleEmpty
-	229, // 269: lobslaw.v1.QueryConsoleRequest.group:type_name -> lobslaw.v1.ConsoleTarget
-	230, // 270: lobslaw.v1.QueryConsoleRequest.inbox:type_name -> lobslaw.v1.ConsoleList
-	231, // 271: lobslaw.v1.QueryConsoleRequest.inbox_item:type_name -> lobslaw.v1.ConsoleInboxTarget
-	230, // 272: lobslaw.v1.QueryConsoleRequest.activity:type_name -> lobslaw.v1.ConsoleList
-	229, // 273: lobslaw.v1.QueryConsoleRequest.sessions:type_name -> lobslaw.v1.ConsoleTarget
-	229, // 274: lobslaw.v1.QueryConsoleRequest.transcript:type_name -> lobslaw.v1.ConsoleTarget
-	229, // 275: lobslaw.v1.QueryConsoleRequest.routines:type_name -> lobslaw.v1.ConsoleTarget
-	229, // 276: lobslaw.v1.QueryConsoleRequest.memory:type_name -> lobslaw.v1.ConsoleTarget
-	229, // 277: lobslaw.v1.QueryConsoleRequest.prompt:type_name -> lobslaw.v1.ConsoleTarget
-	285, // 278: lobslaw.v1.QueryConsoleRequest.task_approvals:type_name -> lobslaw.v1.ListTaskApprovalRequest
-	284, // 279: lobslaw.v1.QueryConsoleRequest.task_approval:type_name -> lobslaw.v1.GetTaskApprovalRequest
-	228, // 280: lobslaw.v1.QueryConsoleRequest.learned_reviews:type_name -> lobslaw.v1.ConsoleEmpty
-	229, // 281: lobslaw.v1.QueryConsoleRequest.learned_review:type_name -> lobslaw.v1.ConsoleTarget
-	302, // 282: lobslaw.v1.QueryConsoleRequest.notification_candidates:type_name -> lobslaw.v1.ConsoleNotificationQuery
-	233, // 283: lobslaw.v1.ConsoleCapabilities.compute:type_name -> lobslaw.v1.ConsoleCapability
-	233, // 284: lobslaw.v1.ConsoleCapabilities.compute_teams:type_name -> lobslaw.v1.ConsoleCapability
-	233, // 285: lobslaw.v1.ConsoleCapabilities.ui_web:type_name -> lobslaw.v1.ConsoleCapability
-	235, // 286: lobslaw.v1.ConsoleTools.tools:type_name -> lobslaw.v1.ConsoleTool
-	326, // 287: lobslaw.v1.ConsoleBot.message_ceilings:type_name -> lobslaw.v1.ConsoleBot.MessageCeilingsEntry
-	237, // 288: lobslaw.v1.ConsoleBots.bots:type_name -> lobslaw.v1.ConsoleBot
-	239, // 289: lobslaw.v1.ConsoleGroups.groups:type_name -> lobslaw.v1.ConsoleGroup
-	2,   // 290: lobslaw.v1.ConsoleInboxItem.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
-	241, // 291: lobslaw.v1.ConsoleInbox.items:type_name -> lobslaw.v1.ConsoleInboxItem
-	243, // 292: lobslaw.v1.ConsoleSessions.sessions:type_name -> lobslaw.v1.ConsoleSession
-	245, // 293: lobslaw.v1.ConsoleTranscript.messages:type_name -> lobslaw.v1.ConsoleMessage
-	247, // 294: lobslaw.v1.ConsoleRoutines.routines:type_name -> lobslaw.v1.ConsoleRoutine
-	249, // 295: lobslaw.v1.ConsoleMemory.records:type_name -> lobslaw.v1.ConsoleMemoryRecord
-	252, // 296: lobslaw.v1.ConsolePlan.commitments:type_name -> lobslaw.v1.ConsoleCommitment
-	253, // 297: lobslaw.v1.ConsolePlan.scheduled_tasks:type_name -> lobslaw.v1.ConsoleScheduledTask
-	234, // 298: lobslaw.v1.QueryConsoleResponse.capabilities:type_name -> lobslaw.v1.ConsoleCapabilities
-	236, // 299: lobslaw.v1.QueryConsoleResponse.tools:type_name -> lobslaw.v1.ConsoleTools
-	238, // 300: lobslaw.v1.QueryConsoleResponse.bots:type_name -> lobslaw.v1.ConsoleBots
-	237, // 301: lobslaw.v1.QueryConsoleResponse.bot:type_name -> lobslaw.v1.ConsoleBot
-	240, // 302: lobslaw.v1.QueryConsoleResponse.groups:type_name -> lobslaw.v1.ConsoleGroups
-	239, // 303: lobslaw.v1.QueryConsoleResponse.group:type_name -> lobslaw.v1.ConsoleGroup
-	242, // 304: lobslaw.v1.QueryConsoleResponse.inbox:type_name -> lobslaw.v1.ConsoleInbox
-	241, // 305: lobslaw.v1.QueryConsoleResponse.inbox_item:type_name -> lobslaw.v1.ConsoleInboxItem
-	244, // 306: lobslaw.v1.QueryConsoleResponse.sessions:type_name -> lobslaw.v1.ConsoleSessions
-	246, // 307: lobslaw.v1.QueryConsoleResponse.transcript:type_name -> lobslaw.v1.ConsoleTranscript
-	248, // 308: lobslaw.v1.QueryConsoleResponse.routines:type_name -> lobslaw.v1.ConsoleRoutines
-	250, // 309: lobslaw.v1.QueryConsoleResponse.memory:type_name -> lobslaw.v1.ConsoleMemory
-	251, // 310: lobslaw.v1.QueryConsoleResponse.prompt:type_name -> lobslaw.v1.ConsolePrompt
-	254, // 311: lobslaw.v1.QueryConsoleResponse.plan:type_name -> lobslaw.v1.ConsolePlan
-	295, // 312: lobslaw.v1.QueryConsoleResponse.task_approvals:type_name -> lobslaw.v1.ListTaskApprovalResponse
-	294, // 313: lobslaw.v1.QueryConsoleResponse.task_approval:type_name -> lobslaw.v1.GetTaskApprovalResponse
-	268, // 314: lobslaw.v1.QueryConsoleResponse.learned_reviews:type_name -> lobslaw.v1.ConsoleLearnedReviews
-	267, // 315: lobslaw.v1.QueryConsoleResponse.learned_review:type_name -> lobslaw.v1.ConsoleLearnedReview
-	303, // 316: lobslaw.v1.QueryConsoleResponse.notification_candidates:type_name -> lobslaw.v1.ConsoleNotificationPage
-	327, // 317: lobslaw.v1.ConsoleCeilings.values:type_name -> lobslaw.v1.ConsoleCeilings.ValuesEntry
-	256, // 318: lobslaw.v1.ConsoleBotPatch.tools:type_name -> lobslaw.v1.ConsoleStrings
-	256, // 319: lobslaw.v1.ConsoleBotPatch.may_message:type_name -> lobslaw.v1.ConsoleStrings
-	257, // 320: lobslaw.v1.ConsoleBotPatch.message_ceilings:type_name -> lobslaw.v1.ConsoleCeilings
-	227, // 321: lobslaw.v1.MutateConsoleRequest.identity:type_name -> lobslaw.v1.ConsoleIdentity
-	237, // 322: lobslaw.v1.MutateConsoleRequest.create_bot:type_name -> lobslaw.v1.ConsoleBot
-	258, // 323: lobslaw.v1.MutateConsoleRequest.update_bot:type_name -> lobslaw.v1.ConsoleBotPatch
-	229, // 324: lobslaw.v1.MutateConsoleRequest.delete_bot:type_name -> lobslaw.v1.ConsoleTarget
-	259, // 325: lobslaw.v1.MutateConsoleRequest.create_group:type_name -> lobslaw.v1.ConsoleGroupWrite
-	259, // 326: lobslaw.v1.MutateConsoleRequest.update_group:type_name -> lobslaw.v1.ConsoleGroupWrite
-	229, // 327: lobslaw.v1.MutateConsoleRequest.delete_group:type_name -> lobslaw.v1.ConsoleTarget
-	260, // 328: lobslaw.v1.MutateConsoleRequest.post_inbox:type_name -> lobslaw.v1.ConsoleInboxPost
-	231, // 329: lobslaw.v1.MutateConsoleRequest.retry_inbox:type_name -> lobslaw.v1.ConsoleInboxTarget
-	231, // 330: lobslaw.v1.MutateConsoleRequest.cancel_inbox:type_name -> lobslaw.v1.ConsoleInboxTarget
-	261, // 331: lobslaw.v1.MutateConsoleRequest.resolve_prompt:type_name -> lobslaw.v1.ConsolePromptDecision
-	286, // 332: lobslaw.v1.MutateConsoleRequest.decide_task_approval:type_name -> lobslaw.v1.DecideTaskApprovalRequest
-	289, // 333: lobslaw.v1.MutateConsoleRequest.cancel_task_approval:type_name -> lobslaw.v1.CancelTaskApprovalRequest
-	290, // 334: lobslaw.v1.MutateConsoleRequest.recover_task_approval:type_name -> lobslaw.v1.RecoverTaskApprovalRequest
-	269, // 335: lobslaw.v1.MutateConsoleRequest.decide_learned_review:type_name -> lobslaw.v1.ConsoleLearnedDecision
-	237, // 336: lobslaw.v1.MutateConsoleResponse.bot:type_name -> lobslaw.v1.ConsoleBot
-	239, // 337: lobslaw.v1.MutateConsoleResponse.group:type_name -> lobslaw.v1.ConsoleGroup
-	241, // 338: lobslaw.v1.MutateConsoleResponse.inbox_item:type_name -> lobslaw.v1.ConsoleInboxItem
-	228, // 339: lobslaw.v1.MutateConsoleResponse.deleted:type_name -> lobslaw.v1.ConsoleEmpty
-	263, // 340: lobslaw.v1.MutateConsoleResponse.decision:type_name -> lobslaw.v1.ConsoleDecision
-	296, // 341: lobslaw.v1.MutateConsoleResponse.task_decision:type_name -> lobslaw.v1.DecideTaskApprovalResponse
-	299, // 342: lobslaw.v1.MutateConsoleResponse.task_cancel:type_name -> lobslaw.v1.CancelTaskApprovalResponse
-	300, // 343: lobslaw.v1.MutateConsoleResponse.task_recovery:type_name -> lobslaw.v1.RecoverTaskApprovalResponse
-	270, // 344: lobslaw.v1.MutateConsoleResponse.learned_decision:type_name -> lobslaw.v1.ConsoleLearnedDecisionResult
-	227, // 345: lobslaw.v1.ChatConsoleRequest.identity:type_name -> lobslaw.v1.ConsoleIdentity
-	328, // 346: lobslaw.v1.ConsoleLearnedChange.files:type_name -> lobslaw.v1.ConsoleLearnedChange.FilesEntry
-	329, // 347: lobslaw.v1.ConsoleLearnedReview.files:type_name -> lobslaw.v1.ConsoleLearnedReview.FilesEntry
-	266, // 348: lobslaw.v1.ConsoleLearnedReview.pending:type_name -> lobslaw.v1.ConsoleLearnedChange
-	267, // 349: lobslaw.v1.ConsoleLearnedReviews.reviews:type_name -> lobslaw.v1.ConsoleLearnedReview
-	271, // 350: lobslaw.v1.ConsoleReply.tool_calls:type_name -> lobslaw.v1.ConsoleToolCall
-	272, // 351: lobslaw.v1.ConsoleReply.budget:type_name -> lobslaw.v1.ConsoleBudget
-	190, // 352: lobslaw.v1.ConsoleBotReply.transcript:type_name -> lobslaw.v1.SessionMessage
-	222, // 353: lobslaw.v1.ConsoleBotReply.receipts:type_name -> lobslaw.v1.TurnToolInvocation
-	276, // 354: lobslaw.v1.ChatConsoleResponse.start:type_name -> lobslaw.v1.ConsoleProgress
-	276, // 355: lobslaw.v1.ChatConsoleResponse.working:type_name -> lobslaw.v1.ConsoleProgress
-	276, // 356: lobslaw.v1.ChatConsoleResponse.typing:type_name -> lobslaw.v1.ConsoleProgress
-	276, // 357: lobslaw.v1.ChatConsoleResponse.interim:type_name -> lobslaw.v1.ConsoleProgress
-	273, // 358: lobslaw.v1.ChatConsoleResponse.final:type_name -> lobslaw.v1.ConsoleReply
-	274, // 359: lobslaw.v1.ChatConsoleResponse.reply:type_name -> lobslaw.v1.ConsoleBotReply
-	275, // 360: lobslaw.v1.ChatConsoleResponse.needs_confirmation:type_name -> lobslaw.v1.ConsoleConfirmation
-	277, // 361: lobslaw.v1.ChatConsoleResponse.error:type_name -> lobslaw.v1.ConsoleFailure
-	277, // 362: lobslaw.v1.ChatConsoleResponse.accepted:type_name -> lobslaw.v1.ConsoleFailure
-	281, // 363: lobslaw.v1.TaskAdmission.task:type_name -> lobslaw.v1.TaskApprovalRecord
-	155, // 364: lobslaw.v1.TaskAdmission.inbox:type_name -> lobslaw.v1.BotInboxItem
-	190, // 365: lobslaw.v1.TaskApprovalRecord.transcript:type_name -> lobslaw.v1.SessionMessage
-	222, // 366: lobslaw.v1.TaskApprovalRecord.receipts:type_name -> lobslaw.v1.TurnToolInvocation
-	16,  // 367: lobslaw.v1.TaskApprovalRecord.state:type_name -> lobslaw.v1.TaskApprovalState
-	330, // 368: lobslaw.v1.TaskApprovalRecord.expires_at:type_name -> google.protobuf.Timestamp
-	219, // 369: lobslaw.v1.TaskApprovalRecord.operation:type_name -> lobslaw.v1.TaskOperation
-	211, // 370: lobslaw.v1.TaskApprovalRecord.continuation:type_name -> lobslaw.v1.Continuation
-	279, // 371: lobslaw.v1.TaskApprovalRecord.grants:type_name -> lobslaw.v1.TaskGrant
-	330, // 372: lobslaw.v1.TaskApprovalRecord.decided_at:type_name -> google.protobuf.Timestamp
-	330, // 373: lobslaw.v1.TaskApprovalRecord.claim_expires_at:type_name -> google.protobuf.Timestamp
-	330, // 374: lobslaw.v1.TaskApprovalRecord.created_at:type_name -> google.protobuf.Timestamp
-	220, // 375: lobslaw.v1.TaskApprovalRecord.budget_policy:type_name -> lobslaw.v1.TaskBudget
-	220, // 376: lobslaw.v1.TaskApprovalRecord.budget_limits:type_name -> lobslaw.v1.TaskBudget
-	220, // 377: lobslaw.v1.TaskApprovalRecord.budget_spent:type_name -> lobslaw.v1.TaskBudget
-	2,   // 378: lobslaw.v1.TaskApprovalRecord.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
-	151, // 379: lobslaw.v1.TaskApprovalRecord.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
-	155, // 380: lobslaw.v1.CreateTaskApprovalRequest.inbox:type_name -> lobslaw.v1.BotInboxItem
-	330, // 381: lobslaw.v1.CreateTaskApprovalRequest.expires_at:type_name -> google.protobuf.Timestamp
-	222, // 382: lobslaw.v1.PauseTaskApprovalRequest.receipts:type_name -> lobslaw.v1.TurnToolInvocation
-	219, // 383: lobslaw.v1.PauseTaskApprovalRequest.operation:type_name -> lobslaw.v1.TaskOperation
-	211, // 384: lobslaw.v1.PauseTaskApprovalRequest.continuation:type_name -> lobslaw.v1.Continuation
-	220, // 385: lobslaw.v1.PauseTaskApprovalRequest.budget_policy:type_name -> lobslaw.v1.TaskBudget
-	220, // 386: lobslaw.v1.PauseTaskApprovalRequest.budget_limits:type_name -> lobslaw.v1.TaskBudget
-	17,  // 387: lobslaw.v1.DecideTaskApprovalRequest.choice:type_name -> lobslaw.v1.TaskApprovalChoice
-	220, // 388: lobslaw.v1.DecideTaskApprovalRequest.extra_budget:type_name -> lobslaw.v1.TaskBudget
-	190, // 389: lobslaw.v1.FinishTaskApprovalRequest.transcript:type_name -> lobslaw.v1.SessionMessage
-	222, // 390: lobslaw.v1.FinishTaskApprovalRequest.receipts:type_name -> lobslaw.v1.TurnToolInvocation
-	220, // 391: lobslaw.v1.FinishTaskApprovalRequest.budget_spent:type_name -> lobslaw.v1.TaskBudget
-	2,   // 392: lobslaw.v1.FinishTaskApprovalRequest.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
-	151, // 393: lobslaw.v1.FinishTaskApprovalRequest.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
-	155, // 394: lobslaw.v1.CreateTaskApprovalResponse.inbox:type_name -> lobslaw.v1.BotInboxItem
-	281, // 395: lobslaw.v1.CreateTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	281, // 396: lobslaw.v1.PauseTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	281, // 397: lobslaw.v1.GetTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	281, // 398: lobslaw.v1.ListTaskApprovalResponse.records:type_name -> lobslaw.v1.TaskApprovalRecord
-	281, // 399: lobslaw.v1.DecideTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	281, // 400: lobslaw.v1.ClaimTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	281, // 401: lobslaw.v1.FinishTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	281, // 402: lobslaw.v1.CancelTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	281, // 403: lobslaw.v1.RecoverTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	241, // 404: lobslaw.v1.ConsoleNotificationPage.items:type_name -> lobslaw.v1.ConsoleInboxItem
-	307, // 405: lobslaw.v1.UpgradeStatusResponse.prepared:type_name -> lobslaw.v1.UpgradeCommand
-	305, // 406: lobslaw.v1.ChangeUpgradeResponse.status:type_name -> lobslaw.v1.UpgradeStatusResponse
-	330, // 407: lobslaw.v1.EmbedOutboxRecord.retry_after:type_name -> google.protobuf.Timestamp
-	309, // 408: lobslaw.v1.EmbedOutboxUpdate.entry:type_name -> lobslaw.v1.EmbedOutboxRecord
-	77,  // 409: lobslaw.v1.EmbedOutboxUpdate.vector:type_name -> lobslaw.v1.VectorRecord
-	150, // 410: lobslaw.v1.BotRecord.MessageCeilingsEntry.value:type_name -> lobslaw.v1.ToolCeiling
-	157, // 411: lobslaw.v1.CredentialRecord.AllowedScopesPerSkillEntry.value:type_name -> lobslaw.v1.AllowedScopes
-	150, // 412: lobslaw.v1.ConsoleBot.MessageCeilingsEntry.value:type_name -> lobslaw.v1.ToolCeiling
-	150, // 413: lobslaw.v1.ConsoleCeilings.ValuesEntry.value:type_name -> lobslaw.v1.ToolCeiling
-	23,  // 414: lobslaw.v1.NodeService.Register:input_type -> lobslaw.v1.RegisterRequest
-	25,  // 415: lobslaw.v1.NodeService.Deregister:input_type -> lobslaw.v1.DeregisterRequest
-	27,  // 416: lobslaw.v1.NodeService.Heartbeat:input_type -> lobslaw.v1.HeartbeatRequest
-	29,  // 417: lobslaw.v1.NodeService.GetPeers:input_type -> lobslaw.v1.GetPeersRequest
-	31,  // 418: lobslaw.v1.NodeService.Reload:input_type -> lobslaw.v1.ReloadRequest
-	33,  // 419: lobslaw.v1.NodeService.AddMember:input_type -> lobslaw.v1.AddMemberRequest
-	21,  // 420: lobslaw.v1.NodeService.Propose:input_type -> lobslaw.v1.ProposeRequest
-	35,  // 421: lobslaw.v1.SkillService.ExportShare:input_type -> lobslaw.v1.ExportShareRequest
-	37,  // 422: lobslaw.v1.SkillService.InstallShare:input_type -> lobslaw.v1.InstallShareRequest
-	38,  // 423: lobslaw.v1.SkillService.ActivateShare:input_type -> lobslaw.v1.ActivateShareRequest
-	44,  // 424: lobslaw.v1.SkillService.ImportSkill:input_type -> lobslaw.v1.ImportSkillRequest
-	46,  // 425: lobslaw.v1.SkillService.ExportSkill:input_type -> lobslaw.v1.ExportSkillRequest
-	48,  // 426: lobslaw.v1.SkillService.ListSkills:input_type -> lobslaw.v1.ListSkillsRequest
-	50,  // 427: lobslaw.v1.SkillService.RemoveSkill:input_type -> lobslaw.v1.RemoveSkillRequest
-	52,  // 428: lobslaw.v1.SkillService.ActivateSkill:input_type -> lobslaw.v1.ActivateSkillRequest
-	54,  // 429: lobslaw.v1.SelfLearningService.ListArtefacts:input_type -> lobslaw.v1.ListArtefactsRequest
-	56,  // 430: lobslaw.v1.SelfLearningService.ApproveArtefact:input_type -> lobslaw.v1.ApproveArtefactRequest
-	58,  // 431: lobslaw.v1.SelfLearningService.DecideRevision:input_type -> lobslaw.v1.DecideRevisionRequest
-	60,  // 432: lobslaw.v1.SelfLearningService.ArchiveArtefact:input_type -> lobslaw.v1.ArchiveArtefactRequest
-	62,  // 433: lobslaw.v1.SelfLearningService.RestoreArtefact:input_type -> lobslaw.v1.RestoreArtefactRequest
-	64,  // 434: lobslaw.v1.SelfLearningService.ListArtefactHistory:input_type -> lobslaw.v1.ListArtefactHistoryRequest
-	66,  // 435: lobslaw.v1.SelfLearningService.RollbackArtefact:input_type -> lobslaw.v1.RollbackArtefactRequest
-	80,  // 436: lobslaw.v1.MemoryService.Store:input_type -> lobslaw.v1.StoreRequest
-	82,  // 437: lobslaw.v1.MemoryService.Recall:input_type -> lobslaw.v1.RecallRequest
-	84,  // 438: lobslaw.v1.MemoryService.Search:input_type -> lobslaw.v1.SearchRequest
-	86,  // 439: lobslaw.v1.MemoryService.EpisodicAdd:input_type -> lobslaw.v1.EpisodicAddRequest
-	88,  // 440: lobslaw.v1.MemoryService.Dream:input_type -> lobslaw.v1.DreamRequest
-	90,  // 441: lobslaw.v1.MemoryService.Forget:input_type -> lobslaw.v1.ForgetRequest
-	92,  // 442: lobslaw.v1.MemoryService.Reembed:input_type -> lobslaw.v1.ReembedRequest
-	94,  // 443: lobslaw.v1.MemoryService.FindClusters:input_type -> lobslaw.v1.FindClustersRequest
-	68,  // 444: lobslaw.v1.MemoryService.ListRecords:input_type -> lobslaw.v1.ListRecordsRequest
-	70,  // 445: lobslaw.v1.MemoryService.GetRecord:input_type -> lobslaw.v1.GetRecordRequest
-	72,  // 446: lobslaw.v1.MemoryService.ListConsolidations:input_type -> lobslaw.v1.ListConsolidationsRequest
-	74,  // 447: lobslaw.v1.MemoryService.SetRecordVisibility:input_type -> lobslaw.v1.SetRecordVisibilityRequest
-	105, // 448: lobslaw.v1.PolicyService.Evaluate:input_type -> lobslaw.v1.EvaluateRequest
-	107, // 449: lobslaw.v1.PolicyService.SyncRules:input_type -> lobslaw.v1.SyncRulesRequest
-	109, // 450: lobslaw.v1.PolicyService.AddRule:input_type -> lobslaw.v1.AddRuleRequest
-	111, // 451: lobslaw.v1.PolicyService.RevokeApprovalRules:input_type -> lobslaw.v1.RevokeApprovalRulesRequest
-	113, // 452: lobslaw.v1.PolicyService.RequestConfirmation:input_type -> lobslaw.v1.RequestConfirmationRequest
-	98,  // 453: lobslaw.v1.PolicyService.ListSessionGrants:input_type -> lobslaw.v1.ListSessionGrantsRequest
-	100, // 454: lobslaw.v1.PolicyService.RevokeSessionGrants:input_type -> lobslaw.v1.RevokeSessionGrantsRequest
-	120, // 455: lobslaw.v1.PlanService.GetPlan:input_type -> lobslaw.v1.GetPlanRequest
-	122, // 456: lobslaw.v1.PlanService.AddCommitment:input_type -> lobslaw.v1.AddCommitmentRequest
-	124, // 457: lobslaw.v1.PlanService.CancelCommitment:input_type -> lobslaw.v1.CancelCommitmentRequest
-	127, // 458: lobslaw.v1.AuditService.Append:input_type -> lobslaw.v1.AppendRequest
-	129, // 459: lobslaw.v1.AuditService.Query:input_type -> lobslaw.v1.QueryRequest
-	131, // 460: lobslaw.v1.AuditService.VerifyChain:input_type -> lobslaw.v1.VerifyChainRequest
-	134, // 461: lobslaw.v1.StorageService.AddMount:input_type -> lobslaw.v1.AddMountRequest
-	136, // 462: lobslaw.v1.StorageService.RemoveMount:input_type -> lobslaw.v1.RemoveMountRequest
-	138, // 463: lobslaw.v1.StorageService.ListMounts:input_type -> lobslaw.v1.ListMountsRequest
-	141, // 464: lobslaw.v1.SoulTuneService.GetSoulTune:input_type -> lobslaw.v1.GetSoulTuneRequest
-	143, // 465: lobslaw.v1.SoulTuneService.PutSoulTune:input_type -> lobslaw.v1.PutSoulTuneRequest
-	145, // 466: lobslaw.v1.SoulTuneService.RollbackSoulTune:input_type -> lobslaw.v1.RollbackSoulTuneRequest
-	165, // 467: lobslaw.v1.EnrolmentService.SubmitEnrolment:input_type -> lobslaw.v1.SubmitEnrolmentRequest
-	167, // 468: lobslaw.v1.EnrolmentService.PollEnrolment:input_type -> lobslaw.v1.PollEnrolmentRequest
-	169, // 469: lobslaw.v1.EnrolmentService.ListEnrolments:input_type -> lobslaw.v1.ListEnrolmentsRequest
-	171, // 470: lobslaw.v1.EnrolmentService.DecideEnrolment:input_type -> lobslaw.v1.DecideEnrolmentRequest
-	173, // 471: lobslaw.v1.TraceService.ListTurns:input_type -> lobslaw.v1.ListTurnsRequest
-	175, // 472: lobslaw.v1.TraceService.ReadTurn:input_type -> lobslaw.v1.ReadTurnRequest
-	178, // 473: lobslaw.v1.IdentityService.Rebind:input_type -> lobslaw.v1.RebindRequest
-	181, // 474: lobslaw.v1.SessionService.ListSessions:input_type -> lobslaw.v1.ListSessionsRequest
-	183, // 475: lobslaw.v1.SessionService.GetSession:input_type -> lobslaw.v1.GetSessionRequest
-	185, // 476: lobslaw.v1.SessionService.SearchSessions:input_type -> lobslaw.v1.SearchSessionsRequest
-	201, // 477: lobslaw.v1.ArchiveService.ExportArchive:input_type -> lobslaw.v1.ExportArchiveRequest
-	203, // 478: lobslaw.v1.ArchiveService.ImportArchive:input_type -> lobslaw.v1.ImportArchiveRequest
-	223, // 479: lobslaw.v1.AgentService.RunTurn:input_type -> lobslaw.v1.RunTurnRequest
-	224, // 480: lobslaw.v1.AgentService.ResumeTurn:input_type -> lobslaw.v1.ResumeTurnRequest
-	213, // 481: lobslaw.v1.AgentService.Ping:input_type -> lobslaw.v1.PingRequest
-	282, // 482: lobslaw.v1.TaskApprovalService.CreateTaskApproval:input_type -> lobslaw.v1.CreateTaskApprovalRequest
-	283, // 483: lobslaw.v1.TaskApprovalService.PauseTaskApproval:input_type -> lobslaw.v1.PauseTaskApprovalRequest
-	284, // 484: lobslaw.v1.TaskApprovalService.GetTaskApproval:input_type -> lobslaw.v1.GetTaskApprovalRequest
-	285, // 485: lobslaw.v1.TaskApprovalService.ListTaskApproval:input_type -> lobslaw.v1.ListTaskApprovalRequest
-	286, // 486: lobslaw.v1.TaskApprovalService.DecideTaskApproval:input_type -> lobslaw.v1.DecideTaskApprovalRequest
-	287, // 487: lobslaw.v1.TaskApprovalService.ClaimTaskApproval:input_type -> lobslaw.v1.ClaimTaskApprovalRequest
-	288, // 488: lobslaw.v1.TaskApprovalService.FinishTaskApproval:input_type -> lobslaw.v1.FinishTaskApprovalRequest
-	289, // 489: lobslaw.v1.TaskApprovalService.CancelTaskApproval:input_type -> lobslaw.v1.CancelTaskApprovalRequest
-	290, // 490: lobslaw.v1.TaskApprovalService.RecoverTaskApproval:input_type -> lobslaw.v1.RecoverTaskApprovalRequest
-	291, // 491: lobslaw.v1.TaskApprovalService.CheckGrantTaskApproval:input_type -> lobslaw.v1.CheckGrantTaskApprovalRequest
-	232, // 492: lobslaw.v1.ConsoleService.QueryConsole:input_type -> lobslaw.v1.QueryConsoleRequest
-	262, // 493: lobslaw.v1.ConsoleService.MutateConsole:input_type -> lobslaw.v1.MutateConsoleRequest
-	265, // 494: lobslaw.v1.ConsoleService.ChatConsole:input_type -> lobslaw.v1.ChatConsoleRequest
-	304, // 495: lobslaw.v1.UpgradeService.UpgradeStatus:input_type -> lobslaw.v1.UpgradeStatusRequest
-	306, // 496: lobslaw.v1.UpgradeService.ChangeUpgrade:input_type -> lobslaw.v1.ChangeUpgradeRequest
-	24,  // 497: lobslaw.v1.NodeService.Register:output_type -> lobslaw.v1.RegisterResponse
-	26,  // 498: lobslaw.v1.NodeService.Deregister:output_type -> lobslaw.v1.DeregisterResponse
-	28,  // 499: lobslaw.v1.NodeService.Heartbeat:output_type -> lobslaw.v1.HeartbeatResponse
-	30,  // 500: lobslaw.v1.NodeService.GetPeers:output_type -> lobslaw.v1.GetPeersResponse
-	32,  // 501: lobslaw.v1.NodeService.Reload:output_type -> lobslaw.v1.ReloadResponse
-	34,  // 502: lobslaw.v1.NodeService.AddMember:output_type -> lobslaw.v1.AddMemberResponse
-	22,  // 503: lobslaw.v1.NodeService.Propose:output_type -> lobslaw.v1.ProposeResponse
-	36,  // 504: lobslaw.v1.SkillService.ExportShare:output_type -> lobslaw.v1.ExportShareResponse
-	39,  // 505: lobslaw.v1.SkillService.InstallShare:output_type -> lobslaw.v1.InstallShareResponse
-	40,  // 506: lobslaw.v1.SkillService.ActivateShare:output_type -> lobslaw.v1.ActivateShareResponse
-	45,  // 507: lobslaw.v1.SkillService.ImportSkill:output_type -> lobslaw.v1.ImportSkillResponse
-	47,  // 508: lobslaw.v1.SkillService.ExportSkill:output_type -> lobslaw.v1.ExportSkillResponse
-	49,  // 509: lobslaw.v1.SkillService.ListSkills:output_type -> lobslaw.v1.ListSkillsResponse
-	51,  // 510: lobslaw.v1.SkillService.RemoveSkill:output_type -> lobslaw.v1.RemoveSkillResponse
-	53,  // 511: lobslaw.v1.SkillService.ActivateSkill:output_type -> lobslaw.v1.ActivateSkillResponse
-	55,  // 512: lobslaw.v1.SelfLearningService.ListArtefacts:output_type -> lobslaw.v1.ListArtefactsResponse
-	57,  // 513: lobslaw.v1.SelfLearningService.ApproveArtefact:output_type -> lobslaw.v1.ApproveArtefactResponse
-	59,  // 514: lobslaw.v1.SelfLearningService.DecideRevision:output_type -> lobslaw.v1.DecideRevisionResponse
-	61,  // 515: lobslaw.v1.SelfLearningService.ArchiveArtefact:output_type -> lobslaw.v1.ArchiveArtefactResponse
-	63,  // 516: lobslaw.v1.SelfLearningService.RestoreArtefact:output_type -> lobslaw.v1.RestoreArtefactResponse
-	65,  // 517: lobslaw.v1.SelfLearningService.ListArtefactHistory:output_type -> lobslaw.v1.ListArtefactHistoryResponse
-	67,  // 518: lobslaw.v1.SelfLearningService.RollbackArtefact:output_type -> lobslaw.v1.RollbackArtefactResponse
-	81,  // 519: lobslaw.v1.MemoryService.Store:output_type -> lobslaw.v1.StoreResponse
-	83,  // 520: lobslaw.v1.MemoryService.Recall:output_type -> lobslaw.v1.RecallResponse
-	85,  // 521: lobslaw.v1.MemoryService.Search:output_type -> lobslaw.v1.SearchResponse
-	87,  // 522: lobslaw.v1.MemoryService.EpisodicAdd:output_type -> lobslaw.v1.EpisodicAddResponse
-	89,  // 523: lobslaw.v1.MemoryService.Dream:output_type -> lobslaw.v1.DreamResponse
-	91,  // 524: lobslaw.v1.MemoryService.Forget:output_type -> lobslaw.v1.ForgetResponse
-	93,  // 525: lobslaw.v1.MemoryService.Reembed:output_type -> lobslaw.v1.ReembedResponse
-	95,  // 526: lobslaw.v1.MemoryService.FindClusters:output_type -> lobslaw.v1.FindClustersResponse
-	69,  // 527: lobslaw.v1.MemoryService.ListRecords:output_type -> lobslaw.v1.ListRecordsResponse
-	71,  // 528: lobslaw.v1.MemoryService.GetRecord:output_type -> lobslaw.v1.GetRecordResponse
-	73,  // 529: lobslaw.v1.MemoryService.ListConsolidations:output_type -> lobslaw.v1.ListConsolidationsResponse
-	76,  // 530: lobslaw.v1.MemoryService.SetRecordVisibility:output_type -> lobslaw.v1.SetRecordVisibilityResponse
-	106, // 531: lobslaw.v1.PolicyService.Evaluate:output_type -> lobslaw.v1.EvaluateResponse
-	108, // 532: lobslaw.v1.PolicyService.SyncRules:output_type -> lobslaw.v1.SyncRulesResponse
-	110, // 533: lobslaw.v1.PolicyService.AddRule:output_type -> lobslaw.v1.AddRuleResponse
-	112, // 534: lobslaw.v1.PolicyService.RevokeApprovalRules:output_type -> lobslaw.v1.RevokeApprovalRulesResponse
-	114, // 535: lobslaw.v1.PolicyService.RequestConfirmation:output_type -> lobslaw.v1.RequestConfirmationResponse
-	99,  // 536: lobslaw.v1.PolicyService.ListSessionGrants:output_type -> lobslaw.v1.ListSessionGrantsResponse
-	101, // 537: lobslaw.v1.PolicyService.RevokeSessionGrants:output_type -> lobslaw.v1.RevokeSessionGrantsResponse
-	121, // 538: lobslaw.v1.PlanService.GetPlan:output_type -> lobslaw.v1.GetPlanResponse
-	123, // 539: lobslaw.v1.PlanService.AddCommitment:output_type -> lobslaw.v1.AddCommitmentResponse
-	125, // 540: lobslaw.v1.PlanService.CancelCommitment:output_type -> lobslaw.v1.CancelCommitmentResponse
-	128, // 541: lobslaw.v1.AuditService.Append:output_type -> lobslaw.v1.AppendResponse
-	130, // 542: lobslaw.v1.AuditService.Query:output_type -> lobslaw.v1.QueryResponse
-	132, // 543: lobslaw.v1.AuditService.VerifyChain:output_type -> lobslaw.v1.VerifyChainResponse
-	135, // 544: lobslaw.v1.StorageService.AddMount:output_type -> lobslaw.v1.AddMountResponse
-	137, // 545: lobslaw.v1.StorageService.RemoveMount:output_type -> lobslaw.v1.RemoveMountResponse
-	139, // 546: lobslaw.v1.StorageService.ListMounts:output_type -> lobslaw.v1.ListMountsResponse
-	142, // 547: lobslaw.v1.SoulTuneService.GetSoulTune:output_type -> lobslaw.v1.GetSoulTuneResponse
-	144, // 548: lobslaw.v1.SoulTuneService.PutSoulTune:output_type -> lobslaw.v1.PutSoulTuneResponse
-	146, // 549: lobslaw.v1.SoulTuneService.RollbackSoulTune:output_type -> lobslaw.v1.RollbackSoulTuneResponse
-	166, // 550: lobslaw.v1.EnrolmentService.SubmitEnrolment:output_type -> lobslaw.v1.SubmitEnrolmentResponse
-	168, // 551: lobslaw.v1.EnrolmentService.PollEnrolment:output_type -> lobslaw.v1.PollEnrolmentResponse
-	170, // 552: lobslaw.v1.EnrolmentService.ListEnrolments:output_type -> lobslaw.v1.ListEnrolmentsResponse
-	172, // 553: lobslaw.v1.EnrolmentService.DecideEnrolment:output_type -> lobslaw.v1.DecideEnrolmentResponse
-	174, // 554: lobslaw.v1.TraceService.ListTurns:output_type -> lobslaw.v1.ListTurnsResponse
-	176, // 555: lobslaw.v1.TraceService.ReadTurn:output_type -> lobslaw.v1.ReadTurnResponse
-	179, // 556: lobslaw.v1.IdentityService.Rebind:output_type -> lobslaw.v1.RebindResponse
-	182, // 557: lobslaw.v1.SessionService.ListSessions:output_type -> lobslaw.v1.ListSessionsResponse
-	184, // 558: lobslaw.v1.SessionService.GetSession:output_type -> lobslaw.v1.GetSessionResponse
-	188, // 559: lobslaw.v1.SessionService.SearchSessions:output_type -> lobslaw.v1.SearchSessionsResponse
-	202, // 560: lobslaw.v1.ArchiveService.ExportArchive:output_type -> lobslaw.v1.ExportArchiveResponse
-	204, // 561: lobslaw.v1.ArchiveService.ImportArchive:output_type -> lobslaw.v1.ImportArchiveResponse
-	225, // 562: lobslaw.v1.AgentService.RunTurn:output_type -> lobslaw.v1.RunTurnResponse
-	226, // 563: lobslaw.v1.AgentService.ResumeTurn:output_type -> lobslaw.v1.ResumeTurnResponse
-	214, // 564: lobslaw.v1.AgentService.Ping:output_type -> lobslaw.v1.PingResponse
-	292, // 565: lobslaw.v1.TaskApprovalService.CreateTaskApproval:output_type -> lobslaw.v1.CreateTaskApprovalResponse
-	293, // 566: lobslaw.v1.TaskApprovalService.PauseTaskApproval:output_type -> lobslaw.v1.PauseTaskApprovalResponse
-	294, // 567: lobslaw.v1.TaskApprovalService.GetTaskApproval:output_type -> lobslaw.v1.GetTaskApprovalResponse
-	295, // 568: lobslaw.v1.TaskApprovalService.ListTaskApproval:output_type -> lobslaw.v1.ListTaskApprovalResponse
-	296, // 569: lobslaw.v1.TaskApprovalService.DecideTaskApproval:output_type -> lobslaw.v1.DecideTaskApprovalResponse
-	297, // 570: lobslaw.v1.TaskApprovalService.ClaimTaskApproval:output_type -> lobslaw.v1.ClaimTaskApprovalResponse
-	298, // 571: lobslaw.v1.TaskApprovalService.FinishTaskApproval:output_type -> lobslaw.v1.FinishTaskApprovalResponse
-	299, // 572: lobslaw.v1.TaskApprovalService.CancelTaskApproval:output_type -> lobslaw.v1.CancelTaskApprovalResponse
-	300, // 573: lobslaw.v1.TaskApprovalService.RecoverTaskApproval:output_type -> lobslaw.v1.RecoverTaskApprovalResponse
-	301, // 574: lobslaw.v1.TaskApprovalService.CheckGrantTaskApproval:output_type -> lobslaw.v1.CheckGrantTaskApprovalResponse
-	255, // 575: lobslaw.v1.ConsoleService.QueryConsole:output_type -> lobslaw.v1.QueryConsoleResponse
-	264, // 576: lobslaw.v1.ConsoleService.MutateConsole:output_type -> lobslaw.v1.MutateConsoleResponse
-	278, // 577: lobslaw.v1.ConsoleService.ChatConsole:output_type -> lobslaw.v1.ChatConsoleResponse
-	305, // 578: lobslaw.v1.UpgradeService.UpgradeStatus:output_type -> lobslaw.v1.UpgradeStatusResponse
-	308, // 579: lobslaw.v1.UpgradeService.ChangeUpgrade:output_type -> lobslaw.v1.ChangeUpgradeResponse
-	497, // [497:580] is the sub-list for method output_type
-	414, // [414:497] is the sub-list for method input_type
-	414, // [414:414] is the sub-list for extension type_name
-	414, // [414:414] is the sub-list for extension extendee
-	0,   // [0:414] is the sub-list for field type_name
+	334, // 188: lobslaw.v1.ReviewHeadEntry.completed_at:type_name -> google.protobuf.Timestamp
+	10,  // 189: lobslaw.v1.ReviewModeChange.from:type_name -> lobslaw.v1.ReviewMode
+	10,  // 190: lobslaw.v1.ReviewModeChange.to:type_name -> lobslaw.v1.ReviewMode
+	334, // 191: lobslaw.v1.ReviewModeChange.at:type_name -> google.protobuf.Timestamp
+	13,  // 192: lobslaw.v1.ReviewPostIntent.state:type_name -> lobslaw.v1.ReviewPostState
+	334, // 193: lobslaw.v1.ReviewPostIntent.created_at:type_name -> google.protobuf.Timestamp
+	334, // 194: lobslaw.v1.ReviewPostIntent.posted_at:type_name -> google.protobuf.Timestamp
+	9,   // 195: lobslaw.v1.LogEntry.op:type_name -> lobslaw.v1.LogOp
+	103, // 196: lobslaw.v1.LogEntry.policy_rule:type_name -> lobslaw.v1.PolicyRule
+	118, // 197: lobslaw.v1.LogEntry.scheduled_task:type_name -> lobslaw.v1.ScheduledTaskRecord
+	116, // 198: lobslaw.v1.LogEntry.commitment:type_name -> lobslaw.v1.AgentCommitment
+	127, // 199: lobslaw.v1.LogEntry.audit_entry:type_name -> lobslaw.v1.AuditEntry
+	78,  // 200: lobslaw.v1.LogEntry.vector_record:type_name -> lobslaw.v1.VectorRecord
+	80,  // 201: lobslaw.v1.LogEntry.episodic_record:type_name -> lobslaw.v1.EpisodicRecord
+	134, // 202: lobslaw.v1.LogEntry.storage_mount:type_name -> lobslaw.v1.StorageMount
+	141, // 203: lobslaw.v1.LogEntry.channel_state:type_name -> lobslaw.v1.ChannelStateRecord
+	148, // 204: lobslaw.v1.LogEntry.soul_tune:type_name -> lobslaw.v1.SoulTuneRecord
+	157, // 205: lobslaw.v1.LogEntry.credential:type_name -> lobslaw.v1.CredentialRecord
+	159, // 206: lobslaw.v1.LogEntry.user_prefs:type_name -> lobslaw.v1.UserPreferences
+	193, // 207: lobslaw.v1.LogEntry.session_append:type_name -> lobslaw.v1.SessionAppendRecord
+	190, // 208: lobslaw.v1.LogEntry.session:type_name -> lobslaw.v1.SessionRecord
+	194, // 209: lobslaw.v1.LogEntry.session_lease:type_name -> lobslaw.v1.SessionLease
+	216, // 210: lobslaw.v1.LogEntry.prompt:type_name -> lobslaw.v1.PromptRecord
+	98,  // 211: lobslaw.v1.LogEntry.consolidation:type_name -> lobslaw.v1.ConsolidationRecord
+	160, // 212: lobslaw.v1.LogEntry.pinned:type_name -> lobslaw.v1.PinnedMemory
+	161, // 213: lobslaw.v1.LogEntry.self_taught:type_name -> lobslaw.v1.SelfTaughtRecord
+	163, // 214: lobslaw.v1.LogEntry.self_taught_usage:type_name -> lobslaw.v1.SelfTaughtUsage
+	161, // 215: lobslaw.v1.LogEntry.self_taught_history:type_name -> lobslaw.v1.SelfTaughtRecord
+	214, // 216: lobslaw.v1.LogEntry.session_grant:type_name -> lobslaw.v1.SessionGrant
+	212, // 217: lobslaw.v1.LogEntry.skill:type_name -> lobslaw.v1.SkillRecord
+	213, // 218: lobslaw.v1.LogEntry.skill_blob:type_name -> lobslaw.v1.SkillBlob
+	165, // 219: lobslaw.v1.LogEntry.enrolment:type_name -> lobslaw.v1.EnrolmentRecord
+	209, // 220: lobslaw.v1.LogEntry.archive_batch:type_name -> lobslaw.v1.ArchiveBatch
+	153, // 221: lobslaw.v1.LogEntry.bot:type_name -> lobslaw.v1.BotRecord
+	156, // 222: lobslaw.v1.LogEntry.bot_inbox:type_name -> lobslaw.v1.BotInboxItem
+	155, // 223: lobslaw.v1.LogEntry.group:type_name -> lobslaw.v1.GroupRecord
+	43,  // 224: lobslaw.v1.LogEntry.share_batch:type_name -> lobslaw.v1.ShareBatch
+	195, // 225: lobslaw.v1.LogEntry.integration_state:type_name -> lobslaw.v1.IntegrationStateRecord
+	195, // 226: lobslaw.v1.LogEntry.integration_settings:type_name -> lobslaw.v1.IntegrationStateRecord
+	285, // 227: lobslaw.v1.LogEntry.task_approval:type_name -> lobslaw.v1.TaskApprovalRecord
+	311, // 228: lobslaw.v1.LogEntry.upgrade:type_name -> lobslaw.v1.UpgradeCommand
+	284, // 229: lobslaw.v1.LogEntry.task_admission:type_name -> lobslaw.v1.TaskAdmission
+	314, // 230: lobslaw.v1.LogEntry.embed_outbox_update:type_name -> lobslaw.v1.EmbedOutboxUpdate
+	197, // 231: lobslaw.v1.LogEntry.review_responsibility:type_name -> lobslaw.v1.ReviewResponsibility
+	198, // 232: lobslaw.v1.LogEntry.review_observation:type_name -> lobslaw.v1.ReviewObservation
+	199, // 233: lobslaw.v1.LogEntry.review_receipt:type_name -> lobslaw.v1.ReviewReceipt
+	200, // 234: lobslaw.v1.LogEntry.review_decision:type_name -> lobslaw.v1.ReviewDecision
+	203, // 235: lobslaw.v1.LogEntry.review_post_intent:type_name -> lobslaw.v1.ReviewPostIntent
+	211, // 236: lobslaw.v1.ArchiveBatch.records:type_name -> lobslaw.v1.ArchiveMutation
+	16,  // 237: lobslaw.v1.SkillRecord.tier:type_name -> lobslaw.v1.SkillTier
+	328, // 238: lobslaw.v1.SkillRecord.files:type_name -> lobslaw.v1.SkillRecord.FilesEntry
+	334, // 239: lobslaw.v1.SkillRecord.imported_at:type_name -> google.protobuf.Timestamp
+	334, // 240: lobslaw.v1.SessionGrant.granted_at:type_name -> google.protobuf.Timestamp
+	334, // 241: lobslaw.v1.SessionGrant.expires_at:type_name -> google.protobuf.Timestamp
+	191, // 242: lobslaw.v1.Continuation.messages:type_name -> lobslaw.v1.SessionMessage
+	105, // 243: lobslaw.v1.Continuation.claims:type_name -> lobslaw.v1.Claims
+	2,   // 244: lobslaw.v1.Continuation.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
+	152, // 245: lobslaw.v1.Continuation.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
+	14,  // 246: lobslaw.v1.PromptRecord.decision:type_name -> lobslaw.v1.PromptDecision
+	15,  // 247: lobslaw.v1.PromptRecord.scope:type_name -> lobslaw.v1.PromptScope
+	334, // 248: lobslaw.v1.PromptRecord.created_at:type_name -> google.protobuf.Timestamp
+	334, // 249: lobslaw.v1.PromptRecord.expires_at:type_name -> google.protobuf.Timestamp
+	215, // 250: lobslaw.v1.PromptRecord.continuation:type_name -> lobslaw.v1.Continuation
+	334, // 251: lobslaw.v1.PromptRecord.claim_expires_at:type_name -> google.protobuf.Timestamp
+	329, // 252: lobslaw.v1.PreparedToolCall.params:type_name -> lobslaw.v1.PreparedToolCall.ParamsEntry
+	222, // 253: lobslaw.v1.PreparedToolCall.approvals:type_name -> lobslaw.v1.PreparedApproval
+	105, // 254: lobslaw.v1.RunTurnRequest.claims:type_name -> lobslaw.v1.Claims
+	191, // 255: lobslaw.v1.RunTurnRequest.conversation_history:type_name -> lobslaw.v1.SessionMessage
+	225, // 256: lobslaw.v1.RunTurnRequest.attachments:type_name -> lobslaw.v1.TurnAttachment
+	219, // 257: lobslaw.v1.RunTurnRequest.caps:type_name -> lobslaw.v1.TurnBudgetCaps
+	220, // 258: lobslaw.v1.RunTurnRequest.spent:type_name -> lobslaw.v1.TurnBudgetState
+	2,   // 259: lobslaw.v1.RunTurnRequest.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
+	152, // 260: lobslaw.v1.RunTurnRequest.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
+	227, // 261: lobslaw.v1.ResumeTurnRequest.request:type_name -> lobslaw.v1.RunTurnRequest
+	191, // 262: lobslaw.v1.ResumeTurnRequest.prior:type_name -> lobslaw.v1.SessionMessage
+	226, // 263: lobslaw.v1.RunTurnResponse.tool_calls:type_name -> lobslaw.v1.TurnToolInvocation
+	225, // 264: lobslaw.v1.RunTurnResponse.attachments:type_name -> lobslaw.v1.TurnAttachment
+	191, // 265: lobslaw.v1.RunTurnResponse.messages:type_name -> lobslaw.v1.SessionMessage
+	220, // 266: lobslaw.v1.RunTurnResponse.budget:type_name -> lobslaw.v1.TurnBudgetState
+	2,   // 267: lobslaw.v1.RunTurnResponse.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
+	152, // 268: lobslaw.v1.RunTurnResponse.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
+	229, // 269: lobslaw.v1.ResumeTurnResponse.response:type_name -> lobslaw.v1.RunTurnResponse
+	105, // 270: lobslaw.v1.ConsoleIdentity.claims:type_name -> lobslaw.v1.Claims
+	231, // 271: lobslaw.v1.QueryConsoleRequest.identity:type_name -> lobslaw.v1.ConsoleIdentity
+	232, // 272: lobslaw.v1.QueryConsoleRequest.capabilities:type_name -> lobslaw.v1.ConsoleEmpty
+	232, // 273: lobslaw.v1.QueryConsoleRequest.tools:type_name -> lobslaw.v1.ConsoleEmpty
+	232, // 274: lobslaw.v1.QueryConsoleRequest.bots:type_name -> lobslaw.v1.ConsoleEmpty
+	233, // 275: lobslaw.v1.QueryConsoleRequest.bot:type_name -> lobslaw.v1.ConsoleTarget
+	232, // 276: lobslaw.v1.QueryConsoleRequest.groups:type_name -> lobslaw.v1.ConsoleEmpty
+	233, // 277: lobslaw.v1.QueryConsoleRequest.group:type_name -> lobslaw.v1.ConsoleTarget
+	234, // 278: lobslaw.v1.QueryConsoleRequest.inbox:type_name -> lobslaw.v1.ConsoleList
+	235, // 279: lobslaw.v1.QueryConsoleRequest.inbox_item:type_name -> lobslaw.v1.ConsoleInboxTarget
+	234, // 280: lobslaw.v1.QueryConsoleRequest.activity:type_name -> lobslaw.v1.ConsoleList
+	233, // 281: lobslaw.v1.QueryConsoleRequest.sessions:type_name -> lobslaw.v1.ConsoleTarget
+	233, // 282: lobslaw.v1.QueryConsoleRequest.transcript:type_name -> lobslaw.v1.ConsoleTarget
+	233, // 283: lobslaw.v1.QueryConsoleRequest.routines:type_name -> lobslaw.v1.ConsoleTarget
+	233, // 284: lobslaw.v1.QueryConsoleRequest.memory:type_name -> lobslaw.v1.ConsoleTarget
+	233, // 285: lobslaw.v1.QueryConsoleRequest.prompt:type_name -> lobslaw.v1.ConsoleTarget
+	289, // 286: lobslaw.v1.QueryConsoleRequest.task_approvals:type_name -> lobslaw.v1.ListTaskApprovalRequest
+	288, // 287: lobslaw.v1.QueryConsoleRequest.task_approval:type_name -> lobslaw.v1.GetTaskApprovalRequest
+	232, // 288: lobslaw.v1.QueryConsoleRequest.learned_reviews:type_name -> lobslaw.v1.ConsoleEmpty
+	233, // 289: lobslaw.v1.QueryConsoleRequest.learned_review:type_name -> lobslaw.v1.ConsoleTarget
+	306, // 290: lobslaw.v1.QueryConsoleRequest.notification_candidates:type_name -> lobslaw.v1.ConsoleNotificationQuery
+	237, // 291: lobslaw.v1.ConsoleCapabilities.compute:type_name -> lobslaw.v1.ConsoleCapability
+	237, // 292: lobslaw.v1.ConsoleCapabilities.compute_teams:type_name -> lobslaw.v1.ConsoleCapability
+	237, // 293: lobslaw.v1.ConsoleCapabilities.ui_web:type_name -> lobslaw.v1.ConsoleCapability
+	239, // 294: lobslaw.v1.ConsoleTools.tools:type_name -> lobslaw.v1.ConsoleTool
+	330, // 295: lobslaw.v1.ConsoleBot.message_ceilings:type_name -> lobslaw.v1.ConsoleBot.MessageCeilingsEntry
+	241, // 296: lobslaw.v1.ConsoleBots.bots:type_name -> lobslaw.v1.ConsoleBot
+	243, // 297: lobslaw.v1.ConsoleGroups.groups:type_name -> lobslaw.v1.ConsoleGroup
+	2,   // 298: lobslaw.v1.ConsoleInboxItem.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
+	245, // 299: lobslaw.v1.ConsoleInbox.items:type_name -> lobslaw.v1.ConsoleInboxItem
+	247, // 300: lobslaw.v1.ConsoleSessions.sessions:type_name -> lobslaw.v1.ConsoleSession
+	249, // 301: lobslaw.v1.ConsoleTranscript.messages:type_name -> lobslaw.v1.ConsoleMessage
+	251, // 302: lobslaw.v1.ConsoleRoutines.routines:type_name -> lobslaw.v1.ConsoleRoutine
+	253, // 303: lobslaw.v1.ConsoleMemory.records:type_name -> lobslaw.v1.ConsoleMemoryRecord
+	256, // 304: lobslaw.v1.ConsolePlan.commitments:type_name -> lobslaw.v1.ConsoleCommitment
+	257, // 305: lobslaw.v1.ConsolePlan.scheduled_tasks:type_name -> lobslaw.v1.ConsoleScheduledTask
+	238, // 306: lobslaw.v1.QueryConsoleResponse.capabilities:type_name -> lobslaw.v1.ConsoleCapabilities
+	240, // 307: lobslaw.v1.QueryConsoleResponse.tools:type_name -> lobslaw.v1.ConsoleTools
+	242, // 308: lobslaw.v1.QueryConsoleResponse.bots:type_name -> lobslaw.v1.ConsoleBots
+	241, // 309: lobslaw.v1.QueryConsoleResponse.bot:type_name -> lobslaw.v1.ConsoleBot
+	244, // 310: lobslaw.v1.QueryConsoleResponse.groups:type_name -> lobslaw.v1.ConsoleGroups
+	243, // 311: lobslaw.v1.QueryConsoleResponse.group:type_name -> lobslaw.v1.ConsoleGroup
+	246, // 312: lobslaw.v1.QueryConsoleResponse.inbox:type_name -> lobslaw.v1.ConsoleInbox
+	245, // 313: lobslaw.v1.QueryConsoleResponse.inbox_item:type_name -> lobslaw.v1.ConsoleInboxItem
+	248, // 314: lobslaw.v1.QueryConsoleResponse.sessions:type_name -> lobslaw.v1.ConsoleSessions
+	250, // 315: lobslaw.v1.QueryConsoleResponse.transcript:type_name -> lobslaw.v1.ConsoleTranscript
+	252, // 316: lobslaw.v1.QueryConsoleResponse.routines:type_name -> lobslaw.v1.ConsoleRoutines
+	254, // 317: lobslaw.v1.QueryConsoleResponse.memory:type_name -> lobslaw.v1.ConsoleMemory
+	255, // 318: lobslaw.v1.QueryConsoleResponse.prompt:type_name -> lobslaw.v1.ConsolePrompt
+	258, // 319: lobslaw.v1.QueryConsoleResponse.plan:type_name -> lobslaw.v1.ConsolePlan
+	299, // 320: lobslaw.v1.QueryConsoleResponse.task_approvals:type_name -> lobslaw.v1.ListTaskApprovalResponse
+	298, // 321: lobslaw.v1.QueryConsoleResponse.task_approval:type_name -> lobslaw.v1.GetTaskApprovalResponse
+	272, // 322: lobslaw.v1.QueryConsoleResponse.learned_reviews:type_name -> lobslaw.v1.ConsoleLearnedReviews
+	271, // 323: lobslaw.v1.QueryConsoleResponse.learned_review:type_name -> lobslaw.v1.ConsoleLearnedReview
+	307, // 324: lobslaw.v1.QueryConsoleResponse.notification_candidates:type_name -> lobslaw.v1.ConsoleNotificationPage
+	331, // 325: lobslaw.v1.ConsoleCeilings.values:type_name -> lobslaw.v1.ConsoleCeilings.ValuesEntry
+	260, // 326: lobslaw.v1.ConsoleBotPatch.tools:type_name -> lobslaw.v1.ConsoleStrings
+	260, // 327: lobslaw.v1.ConsoleBotPatch.may_message:type_name -> lobslaw.v1.ConsoleStrings
+	261, // 328: lobslaw.v1.ConsoleBotPatch.message_ceilings:type_name -> lobslaw.v1.ConsoleCeilings
+	231, // 329: lobslaw.v1.MutateConsoleRequest.identity:type_name -> lobslaw.v1.ConsoleIdentity
+	241, // 330: lobslaw.v1.MutateConsoleRequest.create_bot:type_name -> lobslaw.v1.ConsoleBot
+	262, // 331: lobslaw.v1.MutateConsoleRequest.update_bot:type_name -> lobslaw.v1.ConsoleBotPatch
+	233, // 332: lobslaw.v1.MutateConsoleRequest.delete_bot:type_name -> lobslaw.v1.ConsoleTarget
+	263, // 333: lobslaw.v1.MutateConsoleRequest.create_group:type_name -> lobslaw.v1.ConsoleGroupWrite
+	263, // 334: lobslaw.v1.MutateConsoleRequest.update_group:type_name -> lobslaw.v1.ConsoleGroupWrite
+	233, // 335: lobslaw.v1.MutateConsoleRequest.delete_group:type_name -> lobslaw.v1.ConsoleTarget
+	264, // 336: lobslaw.v1.MutateConsoleRequest.post_inbox:type_name -> lobslaw.v1.ConsoleInboxPost
+	235, // 337: lobslaw.v1.MutateConsoleRequest.retry_inbox:type_name -> lobslaw.v1.ConsoleInboxTarget
+	235, // 338: lobslaw.v1.MutateConsoleRequest.cancel_inbox:type_name -> lobslaw.v1.ConsoleInboxTarget
+	265, // 339: lobslaw.v1.MutateConsoleRequest.resolve_prompt:type_name -> lobslaw.v1.ConsolePromptDecision
+	290, // 340: lobslaw.v1.MutateConsoleRequest.decide_task_approval:type_name -> lobslaw.v1.DecideTaskApprovalRequest
+	293, // 341: lobslaw.v1.MutateConsoleRequest.cancel_task_approval:type_name -> lobslaw.v1.CancelTaskApprovalRequest
+	294, // 342: lobslaw.v1.MutateConsoleRequest.recover_task_approval:type_name -> lobslaw.v1.RecoverTaskApprovalRequest
+	273, // 343: lobslaw.v1.MutateConsoleRequest.decide_learned_review:type_name -> lobslaw.v1.ConsoleLearnedDecision
+	241, // 344: lobslaw.v1.MutateConsoleResponse.bot:type_name -> lobslaw.v1.ConsoleBot
+	243, // 345: lobslaw.v1.MutateConsoleResponse.group:type_name -> lobslaw.v1.ConsoleGroup
+	245, // 346: lobslaw.v1.MutateConsoleResponse.inbox_item:type_name -> lobslaw.v1.ConsoleInboxItem
+	232, // 347: lobslaw.v1.MutateConsoleResponse.deleted:type_name -> lobslaw.v1.ConsoleEmpty
+	267, // 348: lobslaw.v1.MutateConsoleResponse.decision:type_name -> lobslaw.v1.ConsoleDecision
+	300, // 349: lobslaw.v1.MutateConsoleResponse.task_decision:type_name -> lobslaw.v1.DecideTaskApprovalResponse
+	303, // 350: lobslaw.v1.MutateConsoleResponse.task_cancel:type_name -> lobslaw.v1.CancelTaskApprovalResponse
+	304, // 351: lobslaw.v1.MutateConsoleResponse.task_recovery:type_name -> lobslaw.v1.RecoverTaskApprovalResponse
+	274, // 352: lobslaw.v1.MutateConsoleResponse.learned_decision:type_name -> lobslaw.v1.ConsoleLearnedDecisionResult
+	231, // 353: lobslaw.v1.ChatConsoleRequest.identity:type_name -> lobslaw.v1.ConsoleIdentity
+	332, // 354: lobslaw.v1.ConsoleLearnedChange.files:type_name -> lobslaw.v1.ConsoleLearnedChange.FilesEntry
+	333, // 355: lobslaw.v1.ConsoleLearnedReview.files:type_name -> lobslaw.v1.ConsoleLearnedReview.FilesEntry
+	270, // 356: lobslaw.v1.ConsoleLearnedReview.pending:type_name -> lobslaw.v1.ConsoleLearnedChange
+	271, // 357: lobslaw.v1.ConsoleLearnedReviews.reviews:type_name -> lobslaw.v1.ConsoleLearnedReview
+	275, // 358: lobslaw.v1.ConsoleReply.tool_calls:type_name -> lobslaw.v1.ConsoleToolCall
+	276, // 359: lobslaw.v1.ConsoleReply.budget:type_name -> lobslaw.v1.ConsoleBudget
+	191, // 360: lobslaw.v1.ConsoleBotReply.transcript:type_name -> lobslaw.v1.SessionMessage
+	226, // 361: lobslaw.v1.ConsoleBotReply.receipts:type_name -> lobslaw.v1.TurnToolInvocation
+	280, // 362: lobslaw.v1.ChatConsoleResponse.start:type_name -> lobslaw.v1.ConsoleProgress
+	280, // 363: lobslaw.v1.ChatConsoleResponse.working:type_name -> lobslaw.v1.ConsoleProgress
+	280, // 364: lobslaw.v1.ChatConsoleResponse.typing:type_name -> lobslaw.v1.ConsoleProgress
+	280, // 365: lobslaw.v1.ChatConsoleResponse.interim:type_name -> lobslaw.v1.ConsoleProgress
+	277, // 366: lobslaw.v1.ChatConsoleResponse.final:type_name -> lobslaw.v1.ConsoleReply
+	278, // 367: lobslaw.v1.ChatConsoleResponse.reply:type_name -> lobslaw.v1.ConsoleBotReply
+	279, // 368: lobslaw.v1.ChatConsoleResponse.needs_confirmation:type_name -> lobslaw.v1.ConsoleConfirmation
+	281, // 369: lobslaw.v1.ChatConsoleResponse.error:type_name -> lobslaw.v1.ConsoleFailure
+	281, // 370: lobslaw.v1.ChatConsoleResponse.accepted:type_name -> lobslaw.v1.ConsoleFailure
+	285, // 371: lobslaw.v1.TaskAdmission.task:type_name -> lobslaw.v1.TaskApprovalRecord
+	156, // 372: lobslaw.v1.TaskAdmission.inbox:type_name -> lobslaw.v1.BotInboxItem
+	191, // 373: lobslaw.v1.TaskApprovalRecord.transcript:type_name -> lobslaw.v1.SessionMessage
+	226, // 374: lobslaw.v1.TaskApprovalRecord.receipts:type_name -> lobslaw.v1.TurnToolInvocation
+	17,  // 375: lobslaw.v1.TaskApprovalRecord.state:type_name -> lobslaw.v1.TaskApprovalState
+	334, // 376: lobslaw.v1.TaskApprovalRecord.expires_at:type_name -> google.protobuf.Timestamp
+	223, // 377: lobslaw.v1.TaskApprovalRecord.operation:type_name -> lobslaw.v1.TaskOperation
+	215, // 378: lobslaw.v1.TaskApprovalRecord.continuation:type_name -> lobslaw.v1.Continuation
+	283, // 379: lobslaw.v1.TaskApprovalRecord.grants:type_name -> lobslaw.v1.TaskGrant
+	334, // 380: lobslaw.v1.TaskApprovalRecord.decided_at:type_name -> google.protobuf.Timestamp
+	334, // 381: lobslaw.v1.TaskApprovalRecord.claim_expires_at:type_name -> google.protobuf.Timestamp
+	334, // 382: lobslaw.v1.TaskApprovalRecord.created_at:type_name -> google.protobuf.Timestamp
+	224, // 383: lobslaw.v1.TaskApprovalRecord.budget_policy:type_name -> lobslaw.v1.TaskBudget
+	224, // 384: lobslaw.v1.TaskApprovalRecord.budget_limits:type_name -> lobslaw.v1.TaskBudget
+	224, // 385: lobslaw.v1.TaskApprovalRecord.budget_spent:type_name -> lobslaw.v1.TaskBudget
+	2,   // 386: lobslaw.v1.TaskApprovalRecord.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
+	152, // 387: lobslaw.v1.TaskApprovalRecord.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
+	156, // 388: lobslaw.v1.CreateTaskApprovalRequest.inbox:type_name -> lobslaw.v1.BotInboxItem
+	334, // 389: lobslaw.v1.CreateTaskApprovalRequest.expires_at:type_name -> google.protobuf.Timestamp
+	226, // 390: lobslaw.v1.PauseTaskApprovalRequest.receipts:type_name -> lobslaw.v1.TurnToolInvocation
+	223, // 391: lobslaw.v1.PauseTaskApprovalRequest.operation:type_name -> lobslaw.v1.TaskOperation
+	215, // 392: lobslaw.v1.PauseTaskApprovalRequest.continuation:type_name -> lobslaw.v1.Continuation
+	224, // 393: lobslaw.v1.PauseTaskApprovalRequest.budget_policy:type_name -> lobslaw.v1.TaskBudget
+	224, // 394: lobslaw.v1.PauseTaskApprovalRequest.budget_limits:type_name -> lobslaw.v1.TaskBudget
+	18,  // 395: lobslaw.v1.DecideTaskApprovalRequest.choice:type_name -> lobslaw.v1.TaskApprovalChoice
+	224, // 396: lobslaw.v1.DecideTaskApprovalRequest.extra_budget:type_name -> lobslaw.v1.TaskBudget
+	191, // 397: lobslaw.v1.FinishTaskApprovalRequest.transcript:type_name -> lobslaw.v1.SessionMessage
+	226, // 398: lobslaw.v1.FinishTaskApprovalRequest.receipts:type_name -> lobslaw.v1.TurnToolInvocation
+	224, // 399: lobslaw.v1.FinishTaskApprovalRequest.budget_spent:type_name -> lobslaw.v1.TaskBudget
+	2,   // 400: lobslaw.v1.FinishTaskApprovalRequest.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
+	152, // 401: lobslaw.v1.FinishTaskApprovalRequest.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
+	156, // 402: lobslaw.v1.CreateTaskApprovalResponse.inbox:type_name -> lobslaw.v1.BotInboxItem
+	285, // 403: lobslaw.v1.CreateTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	285, // 404: lobslaw.v1.PauseTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	285, // 405: lobslaw.v1.GetTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	285, // 406: lobslaw.v1.ListTaskApprovalResponse.records:type_name -> lobslaw.v1.TaskApprovalRecord
+	285, // 407: lobslaw.v1.DecideTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	285, // 408: lobslaw.v1.ClaimTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	285, // 409: lobslaw.v1.FinishTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	285, // 410: lobslaw.v1.CancelTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	285, // 411: lobslaw.v1.RecoverTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	245, // 412: lobslaw.v1.ConsoleNotificationPage.items:type_name -> lobslaw.v1.ConsoleInboxItem
+	311, // 413: lobslaw.v1.UpgradeStatusResponse.prepared:type_name -> lobslaw.v1.UpgradeCommand
+	309, // 414: lobslaw.v1.ChangeUpgradeResponse.status:type_name -> lobslaw.v1.UpgradeStatusResponse
+	334, // 415: lobslaw.v1.EmbedOutboxRecord.retry_after:type_name -> google.protobuf.Timestamp
+	313, // 416: lobslaw.v1.EmbedOutboxUpdate.entry:type_name -> lobslaw.v1.EmbedOutboxRecord
+	78,  // 417: lobslaw.v1.EmbedOutboxUpdate.vector:type_name -> lobslaw.v1.VectorRecord
+	151, // 418: lobslaw.v1.BotRecord.MessageCeilingsEntry.value:type_name -> lobslaw.v1.ToolCeiling
+	158, // 419: lobslaw.v1.CredentialRecord.AllowedScopesPerSkillEntry.value:type_name -> lobslaw.v1.AllowedScopes
+	151, // 420: lobslaw.v1.ConsoleBot.MessageCeilingsEntry.value:type_name -> lobslaw.v1.ToolCeiling
+	151, // 421: lobslaw.v1.ConsoleCeilings.ValuesEntry.value:type_name -> lobslaw.v1.ToolCeiling
+	24,  // 422: lobslaw.v1.NodeService.Register:input_type -> lobslaw.v1.RegisterRequest
+	26,  // 423: lobslaw.v1.NodeService.Deregister:input_type -> lobslaw.v1.DeregisterRequest
+	28,  // 424: lobslaw.v1.NodeService.Heartbeat:input_type -> lobslaw.v1.HeartbeatRequest
+	30,  // 425: lobslaw.v1.NodeService.GetPeers:input_type -> lobslaw.v1.GetPeersRequest
+	32,  // 426: lobslaw.v1.NodeService.Reload:input_type -> lobslaw.v1.ReloadRequest
+	34,  // 427: lobslaw.v1.NodeService.AddMember:input_type -> lobslaw.v1.AddMemberRequest
+	22,  // 428: lobslaw.v1.NodeService.Propose:input_type -> lobslaw.v1.ProposeRequest
+	36,  // 429: lobslaw.v1.SkillService.ExportShare:input_type -> lobslaw.v1.ExportShareRequest
+	38,  // 430: lobslaw.v1.SkillService.InstallShare:input_type -> lobslaw.v1.InstallShareRequest
+	39,  // 431: lobslaw.v1.SkillService.ActivateShare:input_type -> lobslaw.v1.ActivateShareRequest
+	45,  // 432: lobslaw.v1.SkillService.ImportSkill:input_type -> lobslaw.v1.ImportSkillRequest
+	47,  // 433: lobslaw.v1.SkillService.ExportSkill:input_type -> lobslaw.v1.ExportSkillRequest
+	49,  // 434: lobslaw.v1.SkillService.ListSkills:input_type -> lobslaw.v1.ListSkillsRequest
+	51,  // 435: lobslaw.v1.SkillService.RemoveSkill:input_type -> lobslaw.v1.RemoveSkillRequest
+	53,  // 436: lobslaw.v1.SkillService.ActivateSkill:input_type -> lobslaw.v1.ActivateSkillRequest
+	55,  // 437: lobslaw.v1.SelfLearningService.ListArtefacts:input_type -> lobslaw.v1.ListArtefactsRequest
+	57,  // 438: lobslaw.v1.SelfLearningService.ApproveArtefact:input_type -> lobslaw.v1.ApproveArtefactRequest
+	59,  // 439: lobslaw.v1.SelfLearningService.DecideRevision:input_type -> lobslaw.v1.DecideRevisionRequest
+	61,  // 440: lobslaw.v1.SelfLearningService.ArchiveArtefact:input_type -> lobslaw.v1.ArchiveArtefactRequest
+	63,  // 441: lobslaw.v1.SelfLearningService.RestoreArtefact:input_type -> lobslaw.v1.RestoreArtefactRequest
+	65,  // 442: lobslaw.v1.SelfLearningService.ListArtefactHistory:input_type -> lobslaw.v1.ListArtefactHistoryRequest
+	67,  // 443: lobslaw.v1.SelfLearningService.RollbackArtefact:input_type -> lobslaw.v1.RollbackArtefactRequest
+	81,  // 444: lobslaw.v1.MemoryService.Store:input_type -> lobslaw.v1.StoreRequest
+	83,  // 445: lobslaw.v1.MemoryService.Recall:input_type -> lobslaw.v1.RecallRequest
+	85,  // 446: lobslaw.v1.MemoryService.Search:input_type -> lobslaw.v1.SearchRequest
+	87,  // 447: lobslaw.v1.MemoryService.EpisodicAdd:input_type -> lobslaw.v1.EpisodicAddRequest
+	89,  // 448: lobslaw.v1.MemoryService.Dream:input_type -> lobslaw.v1.DreamRequest
+	91,  // 449: lobslaw.v1.MemoryService.Forget:input_type -> lobslaw.v1.ForgetRequest
+	93,  // 450: lobslaw.v1.MemoryService.Reembed:input_type -> lobslaw.v1.ReembedRequest
+	95,  // 451: lobslaw.v1.MemoryService.FindClusters:input_type -> lobslaw.v1.FindClustersRequest
+	69,  // 452: lobslaw.v1.MemoryService.ListRecords:input_type -> lobslaw.v1.ListRecordsRequest
+	71,  // 453: lobslaw.v1.MemoryService.GetRecord:input_type -> lobslaw.v1.GetRecordRequest
+	73,  // 454: lobslaw.v1.MemoryService.ListConsolidations:input_type -> lobslaw.v1.ListConsolidationsRequest
+	75,  // 455: lobslaw.v1.MemoryService.SetRecordVisibility:input_type -> lobslaw.v1.SetRecordVisibilityRequest
+	106, // 456: lobslaw.v1.PolicyService.Evaluate:input_type -> lobslaw.v1.EvaluateRequest
+	108, // 457: lobslaw.v1.PolicyService.SyncRules:input_type -> lobslaw.v1.SyncRulesRequest
+	110, // 458: lobslaw.v1.PolicyService.AddRule:input_type -> lobslaw.v1.AddRuleRequest
+	112, // 459: lobslaw.v1.PolicyService.RevokeApprovalRules:input_type -> lobslaw.v1.RevokeApprovalRulesRequest
+	114, // 460: lobslaw.v1.PolicyService.RequestConfirmation:input_type -> lobslaw.v1.RequestConfirmationRequest
+	99,  // 461: lobslaw.v1.PolicyService.ListSessionGrants:input_type -> lobslaw.v1.ListSessionGrantsRequest
+	101, // 462: lobslaw.v1.PolicyService.RevokeSessionGrants:input_type -> lobslaw.v1.RevokeSessionGrantsRequest
+	121, // 463: lobslaw.v1.PlanService.GetPlan:input_type -> lobslaw.v1.GetPlanRequest
+	123, // 464: lobslaw.v1.PlanService.AddCommitment:input_type -> lobslaw.v1.AddCommitmentRequest
+	125, // 465: lobslaw.v1.PlanService.CancelCommitment:input_type -> lobslaw.v1.CancelCommitmentRequest
+	128, // 466: lobslaw.v1.AuditService.Append:input_type -> lobslaw.v1.AppendRequest
+	130, // 467: lobslaw.v1.AuditService.Query:input_type -> lobslaw.v1.QueryRequest
+	132, // 468: lobslaw.v1.AuditService.VerifyChain:input_type -> lobslaw.v1.VerifyChainRequest
+	135, // 469: lobslaw.v1.StorageService.AddMount:input_type -> lobslaw.v1.AddMountRequest
+	137, // 470: lobslaw.v1.StorageService.RemoveMount:input_type -> lobslaw.v1.RemoveMountRequest
+	139, // 471: lobslaw.v1.StorageService.ListMounts:input_type -> lobslaw.v1.ListMountsRequest
+	142, // 472: lobslaw.v1.SoulTuneService.GetSoulTune:input_type -> lobslaw.v1.GetSoulTuneRequest
+	144, // 473: lobslaw.v1.SoulTuneService.PutSoulTune:input_type -> lobslaw.v1.PutSoulTuneRequest
+	146, // 474: lobslaw.v1.SoulTuneService.RollbackSoulTune:input_type -> lobslaw.v1.RollbackSoulTuneRequest
+	166, // 475: lobslaw.v1.EnrolmentService.SubmitEnrolment:input_type -> lobslaw.v1.SubmitEnrolmentRequest
+	168, // 476: lobslaw.v1.EnrolmentService.PollEnrolment:input_type -> lobslaw.v1.PollEnrolmentRequest
+	170, // 477: lobslaw.v1.EnrolmentService.ListEnrolments:input_type -> lobslaw.v1.ListEnrolmentsRequest
+	172, // 478: lobslaw.v1.EnrolmentService.DecideEnrolment:input_type -> lobslaw.v1.DecideEnrolmentRequest
+	174, // 479: lobslaw.v1.TraceService.ListTurns:input_type -> lobslaw.v1.ListTurnsRequest
+	176, // 480: lobslaw.v1.TraceService.ReadTurn:input_type -> lobslaw.v1.ReadTurnRequest
+	179, // 481: lobslaw.v1.IdentityService.Rebind:input_type -> lobslaw.v1.RebindRequest
+	182, // 482: lobslaw.v1.SessionService.ListSessions:input_type -> lobslaw.v1.ListSessionsRequest
+	184, // 483: lobslaw.v1.SessionService.GetSession:input_type -> lobslaw.v1.GetSessionRequest
+	186, // 484: lobslaw.v1.SessionService.SearchSessions:input_type -> lobslaw.v1.SearchSessionsRequest
+	205, // 485: lobslaw.v1.ArchiveService.ExportArchive:input_type -> lobslaw.v1.ExportArchiveRequest
+	207, // 486: lobslaw.v1.ArchiveService.ImportArchive:input_type -> lobslaw.v1.ImportArchiveRequest
+	227, // 487: lobslaw.v1.AgentService.RunTurn:input_type -> lobslaw.v1.RunTurnRequest
+	228, // 488: lobslaw.v1.AgentService.ResumeTurn:input_type -> lobslaw.v1.ResumeTurnRequest
+	217, // 489: lobslaw.v1.AgentService.Ping:input_type -> lobslaw.v1.PingRequest
+	286, // 490: lobslaw.v1.TaskApprovalService.CreateTaskApproval:input_type -> lobslaw.v1.CreateTaskApprovalRequest
+	287, // 491: lobslaw.v1.TaskApprovalService.PauseTaskApproval:input_type -> lobslaw.v1.PauseTaskApprovalRequest
+	288, // 492: lobslaw.v1.TaskApprovalService.GetTaskApproval:input_type -> lobslaw.v1.GetTaskApprovalRequest
+	289, // 493: lobslaw.v1.TaskApprovalService.ListTaskApproval:input_type -> lobslaw.v1.ListTaskApprovalRequest
+	290, // 494: lobslaw.v1.TaskApprovalService.DecideTaskApproval:input_type -> lobslaw.v1.DecideTaskApprovalRequest
+	291, // 495: lobslaw.v1.TaskApprovalService.ClaimTaskApproval:input_type -> lobslaw.v1.ClaimTaskApprovalRequest
+	292, // 496: lobslaw.v1.TaskApprovalService.FinishTaskApproval:input_type -> lobslaw.v1.FinishTaskApprovalRequest
+	293, // 497: lobslaw.v1.TaskApprovalService.CancelTaskApproval:input_type -> lobslaw.v1.CancelTaskApprovalRequest
+	294, // 498: lobslaw.v1.TaskApprovalService.RecoverTaskApproval:input_type -> lobslaw.v1.RecoverTaskApprovalRequest
+	295, // 499: lobslaw.v1.TaskApprovalService.CheckGrantTaskApproval:input_type -> lobslaw.v1.CheckGrantTaskApprovalRequest
+	236, // 500: lobslaw.v1.ConsoleService.QueryConsole:input_type -> lobslaw.v1.QueryConsoleRequest
+	266, // 501: lobslaw.v1.ConsoleService.MutateConsole:input_type -> lobslaw.v1.MutateConsoleRequest
+	269, // 502: lobslaw.v1.ConsoleService.ChatConsole:input_type -> lobslaw.v1.ChatConsoleRequest
+	308, // 503: lobslaw.v1.UpgradeService.UpgradeStatus:input_type -> lobslaw.v1.UpgradeStatusRequest
+	310, // 504: lobslaw.v1.UpgradeService.ChangeUpgrade:input_type -> lobslaw.v1.ChangeUpgradeRequest
+	25,  // 505: lobslaw.v1.NodeService.Register:output_type -> lobslaw.v1.RegisterResponse
+	27,  // 506: lobslaw.v1.NodeService.Deregister:output_type -> lobslaw.v1.DeregisterResponse
+	29,  // 507: lobslaw.v1.NodeService.Heartbeat:output_type -> lobslaw.v1.HeartbeatResponse
+	31,  // 508: lobslaw.v1.NodeService.GetPeers:output_type -> lobslaw.v1.GetPeersResponse
+	33,  // 509: lobslaw.v1.NodeService.Reload:output_type -> lobslaw.v1.ReloadResponse
+	35,  // 510: lobslaw.v1.NodeService.AddMember:output_type -> lobslaw.v1.AddMemberResponse
+	23,  // 511: lobslaw.v1.NodeService.Propose:output_type -> lobslaw.v1.ProposeResponse
+	37,  // 512: lobslaw.v1.SkillService.ExportShare:output_type -> lobslaw.v1.ExportShareResponse
+	40,  // 513: lobslaw.v1.SkillService.InstallShare:output_type -> lobslaw.v1.InstallShareResponse
+	41,  // 514: lobslaw.v1.SkillService.ActivateShare:output_type -> lobslaw.v1.ActivateShareResponse
+	46,  // 515: lobslaw.v1.SkillService.ImportSkill:output_type -> lobslaw.v1.ImportSkillResponse
+	48,  // 516: lobslaw.v1.SkillService.ExportSkill:output_type -> lobslaw.v1.ExportSkillResponse
+	50,  // 517: lobslaw.v1.SkillService.ListSkills:output_type -> lobslaw.v1.ListSkillsResponse
+	52,  // 518: lobslaw.v1.SkillService.RemoveSkill:output_type -> lobslaw.v1.RemoveSkillResponse
+	54,  // 519: lobslaw.v1.SkillService.ActivateSkill:output_type -> lobslaw.v1.ActivateSkillResponse
+	56,  // 520: lobslaw.v1.SelfLearningService.ListArtefacts:output_type -> lobslaw.v1.ListArtefactsResponse
+	58,  // 521: lobslaw.v1.SelfLearningService.ApproveArtefact:output_type -> lobslaw.v1.ApproveArtefactResponse
+	60,  // 522: lobslaw.v1.SelfLearningService.DecideRevision:output_type -> lobslaw.v1.DecideRevisionResponse
+	62,  // 523: lobslaw.v1.SelfLearningService.ArchiveArtefact:output_type -> lobslaw.v1.ArchiveArtefactResponse
+	64,  // 524: lobslaw.v1.SelfLearningService.RestoreArtefact:output_type -> lobslaw.v1.RestoreArtefactResponse
+	66,  // 525: lobslaw.v1.SelfLearningService.ListArtefactHistory:output_type -> lobslaw.v1.ListArtefactHistoryResponse
+	68,  // 526: lobslaw.v1.SelfLearningService.RollbackArtefact:output_type -> lobslaw.v1.RollbackArtefactResponse
+	82,  // 527: lobslaw.v1.MemoryService.Store:output_type -> lobslaw.v1.StoreResponse
+	84,  // 528: lobslaw.v1.MemoryService.Recall:output_type -> lobslaw.v1.RecallResponse
+	86,  // 529: lobslaw.v1.MemoryService.Search:output_type -> lobslaw.v1.SearchResponse
+	88,  // 530: lobslaw.v1.MemoryService.EpisodicAdd:output_type -> lobslaw.v1.EpisodicAddResponse
+	90,  // 531: lobslaw.v1.MemoryService.Dream:output_type -> lobslaw.v1.DreamResponse
+	92,  // 532: lobslaw.v1.MemoryService.Forget:output_type -> lobslaw.v1.ForgetResponse
+	94,  // 533: lobslaw.v1.MemoryService.Reembed:output_type -> lobslaw.v1.ReembedResponse
+	96,  // 534: lobslaw.v1.MemoryService.FindClusters:output_type -> lobslaw.v1.FindClustersResponse
+	70,  // 535: lobslaw.v1.MemoryService.ListRecords:output_type -> lobslaw.v1.ListRecordsResponse
+	72,  // 536: lobslaw.v1.MemoryService.GetRecord:output_type -> lobslaw.v1.GetRecordResponse
+	74,  // 537: lobslaw.v1.MemoryService.ListConsolidations:output_type -> lobslaw.v1.ListConsolidationsResponse
+	77,  // 538: lobslaw.v1.MemoryService.SetRecordVisibility:output_type -> lobslaw.v1.SetRecordVisibilityResponse
+	107, // 539: lobslaw.v1.PolicyService.Evaluate:output_type -> lobslaw.v1.EvaluateResponse
+	109, // 540: lobslaw.v1.PolicyService.SyncRules:output_type -> lobslaw.v1.SyncRulesResponse
+	111, // 541: lobslaw.v1.PolicyService.AddRule:output_type -> lobslaw.v1.AddRuleResponse
+	113, // 542: lobslaw.v1.PolicyService.RevokeApprovalRules:output_type -> lobslaw.v1.RevokeApprovalRulesResponse
+	115, // 543: lobslaw.v1.PolicyService.RequestConfirmation:output_type -> lobslaw.v1.RequestConfirmationResponse
+	100, // 544: lobslaw.v1.PolicyService.ListSessionGrants:output_type -> lobslaw.v1.ListSessionGrantsResponse
+	102, // 545: lobslaw.v1.PolicyService.RevokeSessionGrants:output_type -> lobslaw.v1.RevokeSessionGrantsResponse
+	122, // 546: lobslaw.v1.PlanService.GetPlan:output_type -> lobslaw.v1.GetPlanResponse
+	124, // 547: lobslaw.v1.PlanService.AddCommitment:output_type -> lobslaw.v1.AddCommitmentResponse
+	126, // 548: lobslaw.v1.PlanService.CancelCommitment:output_type -> lobslaw.v1.CancelCommitmentResponse
+	129, // 549: lobslaw.v1.AuditService.Append:output_type -> lobslaw.v1.AppendResponse
+	131, // 550: lobslaw.v1.AuditService.Query:output_type -> lobslaw.v1.QueryResponse
+	133, // 551: lobslaw.v1.AuditService.VerifyChain:output_type -> lobslaw.v1.VerifyChainResponse
+	136, // 552: lobslaw.v1.StorageService.AddMount:output_type -> lobslaw.v1.AddMountResponse
+	138, // 553: lobslaw.v1.StorageService.RemoveMount:output_type -> lobslaw.v1.RemoveMountResponse
+	140, // 554: lobslaw.v1.StorageService.ListMounts:output_type -> lobslaw.v1.ListMountsResponse
+	143, // 555: lobslaw.v1.SoulTuneService.GetSoulTune:output_type -> lobslaw.v1.GetSoulTuneResponse
+	145, // 556: lobslaw.v1.SoulTuneService.PutSoulTune:output_type -> lobslaw.v1.PutSoulTuneResponse
+	147, // 557: lobslaw.v1.SoulTuneService.RollbackSoulTune:output_type -> lobslaw.v1.RollbackSoulTuneResponse
+	167, // 558: lobslaw.v1.EnrolmentService.SubmitEnrolment:output_type -> lobslaw.v1.SubmitEnrolmentResponse
+	169, // 559: lobslaw.v1.EnrolmentService.PollEnrolment:output_type -> lobslaw.v1.PollEnrolmentResponse
+	171, // 560: lobslaw.v1.EnrolmentService.ListEnrolments:output_type -> lobslaw.v1.ListEnrolmentsResponse
+	173, // 561: lobslaw.v1.EnrolmentService.DecideEnrolment:output_type -> lobslaw.v1.DecideEnrolmentResponse
+	175, // 562: lobslaw.v1.TraceService.ListTurns:output_type -> lobslaw.v1.ListTurnsResponse
+	177, // 563: lobslaw.v1.TraceService.ReadTurn:output_type -> lobslaw.v1.ReadTurnResponse
+	180, // 564: lobslaw.v1.IdentityService.Rebind:output_type -> lobslaw.v1.RebindResponse
+	183, // 565: lobslaw.v1.SessionService.ListSessions:output_type -> lobslaw.v1.ListSessionsResponse
+	185, // 566: lobslaw.v1.SessionService.GetSession:output_type -> lobslaw.v1.GetSessionResponse
+	189, // 567: lobslaw.v1.SessionService.SearchSessions:output_type -> lobslaw.v1.SearchSessionsResponse
+	206, // 568: lobslaw.v1.ArchiveService.ExportArchive:output_type -> lobslaw.v1.ExportArchiveResponse
+	208, // 569: lobslaw.v1.ArchiveService.ImportArchive:output_type -> lobslaw.v1.ImportArchiveResponse
+	229, // 570: lobslaw.v1.AgentService.RunTurn:output_type -> lobslaw.v1.RunTurnResponse
+	230, // 571: lobslaw.v1.AgentService.ResumeTurn:output_type -> lobslaw.v1.ResumeTurnResponse
+	218, // 572: lobslaw.v1.AgentService.Ping:output_type -> lobslaw.v1.PingResponse
+	296, // 573: lobslaw.v1.TaskApprovalService.CreateTaskApproval:output_type -> lobslaw.v1.CreateTaskApprovalResponse
+	297, // 574: lobslaw.v1.TaskApprovalService.PauseTaskApproval:output_type -> lobslaw.v1.PauseTaskApprovalResponse
+	298, // 575: lobslaw.v1.TaskApprovalService.GetTaskApproval:output_type -> lobslaw.v1.GetTaskApprovalResponse
+	299, // 576: lobslaw.v1.TaskApprovalService.ListTaskApproval:output_type -> lobslaw.v1.ListTaskApprovalResponse
+	300, // 577: lobslaw.v1.TaskApprovalService.DecideTaskApproval:output_type -> lobslaw.v1.DecideTaskApprovalResponse
+	301, // 578: lobslaw.v1.TaskApprovalService.ClaimTaskApproval:output_type -> lobslaw.v1.ClaimTaskApprovalResponse
+	302, // 579: lobslaw.v1.TaskApprovalService.FinishTaskApproval:output_type -> lobslaw.v1.FinishTaskApprovalResponse
+	303, // 580: lobslaw.v1.TaskApprovalService.CancelTaskApproval:output_type -> lobslaw.v1.CancelTaskApprovalResponse
+	304, // 581: lobslaw.v1.TaskApprovalService.RecoverTaskApproval:output_type -> lobslaw.v1.RecoverTaskApprovalResponse
+	305, // 582: lobslaw.v1.TaskApprovalService.CheckGrantTaskApproval:output_type -> lobslaw.v1.CheckGrantTaskApprovalResponse
+	259, // 583: lobslaw.v1.ConsoleService.QueryConsole:output_type -> lobslaw.v1.QueryConsoleResponse
+	268, // 584: lobslaw.v1.ConsoleService.MutateConsole:output_type -> lobslaw.v1.MutateConsoleResponse
+	282, // 585: lobslaw.v1.ConsoleService.ChatConsole:output_type -> lobslaw.v1.ChatConsoleResponse
+	309, // 586: lobslaw.v1.UpgradeService.UpgradeStatus:output_type -> lobslaw.v1.UpgradeStatusResponse
+	312, // 587: lobslaw.v1.UpgradeService.ChangeUpgrade:output_type -> lobslaw.v1.ChangeUpgradeResponse
+	505, // [505:588] is the sub-list for method output_type
+	422, // [422:505] is the sub-list for method input_type
+	422, // [422:422] is the sub-list for extension type_name
+	422, // [422:422] is the sub-list for extension extendee
+	0,   // [0:422] is the sub-list for field type_name
 }
 
 func init() { file_lobslaw_v1_lobslaw_proto_init() }
@@ -27986,7 +28529,7 @@ func file_lobslaw_v1_lobslaw_proto_init() {
 	file_lobslaw_v1_lobslaw_proto_msgTypes[130].OneofWrappers = []any{}
 	file_lobslaw_v1_lobslaw_proto_msgTypes[131].OneofWrappers = []any{}
 	file_lobslaw_v1_lobslaw_proto_msgTypes[137].OneofWrappers = []any{}
-	file_lobslaw_v1_lobslaw_proto_msgTypes[182].OneofWrappers = []any{
+	file_lobslaw_v1_lobslaw_proto_msgTypes[185].OneofWrappers = []any{
 		(*LogEntry_PolicyRule)(nil),
 		(*LogEntry_ScheduledTask)(nil),
 		(*LogEntry_Commitment)(nil),
@@ -28026,9 +28569,10 @@ func file_lobslaw_v1_lobslaw_proto_init() {
 		(*LogEntry_ReviewObservation)(nil),
 		(*LogEntry_ReviewReceipt)(nil),
 		(*LogEntry_ReviewDecision)(nil),
+		(*LogEntry_ReviewPostIntent)(nil),
 	}
-	file_lobslaw_v1_lobslaw_proto_msgTypes[193].OneofWrappers = []any{}
-	file_lobslaw_v1_lobslaw_proto_msgTypes[214].OneofWrappers = []any{
+	file_lobslaw_v1_lobslaw_proto_msgTypes[196].OneofWrappers = []any{}
+	file_lobslaw_v1_lobslaw_proto_msgTypes[217].OneofWrappers = []any{
 		(*QueryConsoleRequest_Capabilities)(nil),
 		(*QueryConsoleRequest_Tools)(nil),
 		(*QueryConsoleRequest_Bots)(nil),
@@ -28050,7 +28594,7 @@ func file_lobslaw_v1_lobslaw_proto_init() {
 		(*QueryConsoleRequest_LearnedReview)(nil),
 		(*QueryConsoleRequest_NotificationCandidates)(nil),
 	}
-	file_lobslaw_v1_lobslaw_proto_msgTypes[237].OneofWrappers = []any{
+	file_lobslaw_v1_lobslaw_proto_msgTypes[240].OneofWrappers = []any{
 		(*QueryConsoleResponse_Capabilities)(nil),
 		(*QueryConsoleResponse_Tools)(nil),
 		(*QueryConsoleResponse_Bots)(nil),
@@ -28071,9 +28615,9 @@ func file_lobslaw_v1_lobslaw_proto_init() {
 		(*QueryConsoleResponse_LearnedReview)(nil),
 		(*QueryConsoleResponse_NotificationCandidates)(nil),
 	}
-	file_lobslaw_v1_lobslaw_proto_msgTypes[240].OneofWrappers = []any{}
-	file_lobslaw_v1_lobslaw_proto_msgTypes[241].OneofWrappers = []any{}
-	file_lobslaw_v1_lobslaw_proto_msgTypes[244].OneofWrappers = []any{
+	file_lobslaw_v1_lobslaw_proto_msgTypes[243].OneofWrappers = []any{}
+	file_lobslaw_v1_lobslaw_proto_msgTypes[244].OneofWrappers = []any{}
+	file_lobslaw_v1_lobslaw_proto_msgTypes[247].OneofWrappers = []any{
 		(*MutateConsoleRequest_CreateBot)(nil),
 		(*MutateConsoleRequest_UpdateBot)(nil),
 		(*MutateConsoleRequest_DeleteBot)(nil),
@@ -28089,7 +28633,7 @@ func file_lobslaw_v1_lobslaw_proto_init() {
 		(*MutateConsoleRequest_RecoverTaskApproval)(nil),
 		(*MutateConsoleRequest_DecideLearnedReview)(nil),
 	}
-	file_lobslaw_v1_lobslaw_proto_msgTypes[246].OneofWrappers = []any{
+	file_lobslaw_v1_lobslaw_proto_msgTypes[249].OneofWrappers = []any{
 		(*MutateConsoleResponse_Bot)(nil),
 		(*MutateConsoleResponse_Group)(nil),
 		(*MutateConsoleResponse_InboxItem)(nil),
@@ -28100,7 +28644,7 @@ func file_lobslaw_v1_lobslaw_proto_init() {
 		(*MutateConsoleResponse_TaskRecovery)(nil),
 		(*MutateConsoleResponse_LearnedDecision)(nil),
 	}
-	file_lobslaw_v1_lobslaw_proto_msgTypes[260].OneofWrappers = []any{
+	file_lobslaw_v1_lobslaw_proto_msgTypes[263].OneofWrappers = []any{
 		(*ChatConsoleResponse_Start)(nil),
 		(*ChatConsoleResponse_Working)(nil),
 		(*ChatConsoleResponse_Typing)(nil),
@@ -28116,8 +28660,8 @@ func file_lobslaw_v1_lobslaw_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobslaw_v1_lobslaw_proto_rawDesc), len(file_lobslaw_v1_lobslaw_proto_rawDesc)),
-			NumEnums:      18,
-			NumMessages:   312,
+			NumEnums:      19,
+			NumMessages:   315,
 			NumExtensions: 0,
 			NumServices:   18,
 		},

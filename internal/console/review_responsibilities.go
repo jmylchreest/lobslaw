@@ -77,6 +77,8 @@ type ReviewStore interface {
 	DeleteResponsibility(ctx context.Context, owner, botID, id string, revision uint64) error
 	// Decisions yields the retained shadow decisions of one responsibility, bound to its owner and bot.
 	Decisions(ctx context.Context, owner, botID, id string) iter.Seq2[*pb.ReviewDecision, error]
+	// ModeHistory yields the recorded mode changes of one responsibility, bound to its owner and bot.
+	ModeHistory(ctx context.Context, owner, botID, id string) iter.Seq2[*pb.ReviewModeChange, error]
 }
 
 // ReviewSkills resolves the version a profile skill is pinned to.

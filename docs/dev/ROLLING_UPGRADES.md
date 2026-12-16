@@ -399,3 +399,20 @@ transition. The CI rolling rehearsal uses pinned contract-11 baseline
 cluster retires past the bound under 11 with nothing refused or counted, snapshot
 catch-up, activation of 12, then identical backfilled counts on every member, a refused
 create, an allowed delete and other owners unaffected, again after member restarts.
+
+### Contract 14: review history
+
+`lobslaw-data-v14-review-history` adds the per-pull-request head index (`review_pr_heads`), mode
+history (`review_mode_history`) and post intents (`review_posts`), all written only inside FSM apply.
+It is a manual 13 → 14 transition. It admits one log payload (the post intent) and one receipt
+field (`round`), both refused before proposal below 14, and otherwise changes apply only: below 14
+the FSM writes no index entry and no history, which is exactly contract 13's behaviour. Activation
+backfills the head index from existing markers and seeds mode history from each live
+responsibility's latest recorded change. Install compatible binaries on every member before
+preparing target 14, because members that do not report support block the transition. The CI
+rolling rehearsal uses pinned contract-13 baseline `87d4f58e82f3a2836cc720fae2874c016bb9734c`
+(`TestRollingReviewHistory` / `LOBSLAW_REVIEW_HISTORY_BASELINE`): a mixed cluster writes a cutover and
+a completed head under 13 with nothing indexed, a post intent is refused, snapshot catch-up, activation
+of 14, then the same backfilled index and seeded history on every member, new entries, a posted
+intent, and the same readback again after member restarts.
+

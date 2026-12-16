@@ -28,6 +28,8 @@ func reviewBucketAndPayload(entry *lobslawv1.LogEntry) (bucket string, payload p
 		return BucketReviewReceipts, p.ReviewReceipt, true
 	case *lobslawv1.LogEntry_ReviewDecision:
 		return BucketReviewDecisions, p.ReviewDecision, true
+	case *lobslawv1.LogEntry_ReviewPostIntent:
+		return BucketReviewPosts, p.ReviewPostIntent, true
 	}
 	return "", nil, false
 }
@@ -38,11 +40,13 @@ func (f *FSM) applyReviewState(entry *lobslawv1.LogEntry) error {
 	case *lobslawv1.LogEntry_ReviewResponsibility:
 		return f.applyReviewResponsibility(entry, p.ReviewResponsibility)
 	case *lobslawv1.LogEntry_ReviewObservation:
-		return f.applyReviewCreate(entry, BucketReviewObservations, reviewObservationKey(p.ReviewObservation), p.ReviewObservation, validateReviewObservation(p.ReviewObservation))
+		return f.applyReviewCreate(entry, BucketReviewObservations, reviewObservationKey(p.ReviewObservation), p.ReviewObservation, validateReviewObservation(p.ReviewObservation), nil)
 	case *lobslawv1.LogEntry_ReviewReceipt:
-		return f.applyReviewCreate(entry, BucketReviewReceipts, reviewReceiptKey(p.ReviewReceipt), p.ReviewReceipt, validateReviewReceipt(p.ReviewReceipt))
+		return f.applyReviewReceipt(entry, p.ReviewReceipt)
 	case *lobslawv1.LogEntry_ReviewDecision:
 		return f.applyReviewDecision(entry, p.ReviewDecision)
+	case *lobslawv1.LogEntry_ReviewPostIntent:
+		return f.applyReviewPostIntent(entry, p.ReviewPostIntent)
 	}
 	return fmt.Errorf("%w: not a review payload", ErrReviewInvalid)
 }
@@ -57,7 +61,8 @@ func requireReviewOp(entry *lobslawv1.LogEntry, key string, want lobslawv1.LogOp
 	return nil
 }
 
-func (f *FSM) applyReviewCreate(entry *lobslawv1.LogEntry, bucket, key string, rec proto.Message, valid error) error {
+// applyReviewCreate stores a record once; extra, when set, writes alongside it in the same transaction.
+func (f *FSM) applyReviewCreate(entry *lobslawv1.LogEntry, bucket, key string, rec proto.Message, valid error, extra func(*StoreBatch) error) error {
 	if err := errors.Join(valid, requireReviewOp(entry, key, lobslawv1.LogOp_LOG_OP_PUT)); err != nil {
 		return err
 	}
@@ -70,7 +75,15 @@ func (f *FSM) applyReviewCreate(entry *lobslawv1.LogEntry, bucket, key string, r
 	if err != nil {
 		return fmt.Errorf("marshal %s payload: %w", bucket, err)
 	}
-	return f.put(bucket, key, raw)
+	if extra == nil {
+		return f.put(bucket, key, raw)
+	}
+	return f.batch(func(b *StoreBatch) error {
+		if err := b.Put(bucket, key, raw); err != nil {
+			return err
+		}
+		return extra(b)
+	})
 }
 
 // applyReviewDecision appends only for a live responsibility with the same owner and bot.
@@ -160,7 +173,19 @@ func (f *FSM) applyReviewResponsibility(entry *lobslawv1.LogEntry, rec *lobslawv
 		if err != nil {
 			return fmt.Errorf("marshal %s payload: %w", BucketReviewResponsibilities, err)
 		}
-		return f.put(BucketReviewResponsibilities, entry.Id, raw)
+		change, err := f.reviewModeChange(current, next)
+		if err != nil {
+			return err
+		}
+		if change == nil {
+			return f.put(BucketReviewResponsibilities, entry.Id, raw)
+		}
+		return f.batch(func(b *StoreBatch) error {
+			if err := b.Put(BucketReviewResponsibilities, entry.Id, raw); err != nil {
+				return err
+			}
+			return appendReviewModeChange(b, change)
+		})
 	case lobslawv1.LogOp_LOG_OP_DELETE:
 		if current == nil {
 			return fmt.Errorf("%w: review responsibility %s missing", ErrClaimConflict, entry.Id)
@@ -183,7 +208,7 @@ func (f *FSM) checkReviewResponsibilityNotRetired(id string) error {
 	return nil
 }
 
-// retireReviewResponsibility moves the record to the retired bucket and drops its decisions in one transaction; from contract 12 it also counts the owner's retirement.
+// retireReviewResponsibility moves the record to the retired bucket and drops its decisions in one transaction; from contract 12 it also counts the owner's retirement, and from 14 it drops the mode history.
 func (f *FSM) retireReviewResponsibility(current *lobslawv1.ReviewResponsibility) error {
 	raw, err := proto.Marshal(&lobslawv1.ReviewResponsibility{Id: current.Id, Owner: current.Owner, BotId: current.BotId, Revision: current.Revision})
 	if err != nil {
@@ -201,7 +226,16 @@ func (f *FSM) retireReviewResponsibility(current *lobslawv1.ReviewResponsibility
 		}
 		count = binary.BigEndian.AppendUint64(nil, retired+1)
 	}
+	historic, err := f.reviewHistoryActive()
+	if err != nil {
+		return err
+	}
 	return f.batch(func(b *StoreBatch) error {
+		if historic {
+			if err := b.DeletePrefix(BucketReviewModeHistory, reviewModePrefix(current.Id)); err != nil {
+				return err
+			}
+		}
 		if err := b.Delete(BucketReviewResponsibilities, current.Id); err != nil {
 			return err
 		}

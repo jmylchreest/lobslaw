@@ -26,6 +26,7 @@ import (
 type memReviews struct {
 	recs      map[string]*pb.ReviewResponsibility
 	decisions map[string][]*pb.ReviewDecision
+	history   map[string][]*pb.ReviewModeChange
 	calls     int
 	fail      error
 	sched     map[string]console.ReviewScheduleSpec
@@ -90,6 +91,21 @@ func (m *memReviews) Decisions(_ context.Context, owner, botID, id string) iter.
 		}
 		for _, d := range m.decisions[id] {
 			if !yield(proto.Clone(d).(*pb.ReviewDecision), nil) {
+				return
+			}
+		}
+	}
+}
+
+func (m *memReviews) ModeHistory(_ context.Context, owner, botID, id string) iter.Seq2[*pb.ReviewModeChange, error] {
+	m.calls++
+	return func(yield func(*pb.ReviewModeChange, error) bool) {
+		if rec, ok := m.recs[id]; !ok || rec.Owner != owner || rec.BotId != botID {
+			yield(nil, bots.ErrNotFound)
+			return
+		}
+		for _, c := range m.history[id] {
+			if !yield(proto.Clone(c).(*pb.ReviewModeChange), nil) {
 				return
 			}
 		}
@@ -184,6 +200,7 @@ func TestReviewRoutesRefuseNonOwnersAndAnonymous(t *testing.T) {
 		{http.MethodDelete, item + "?revision=1", ""},
 		{http.MethodPost, item + "/mode", `{"mode":"active","reason":"go","revision":1}`},
 		{http.MethodGet, item + "/decisions", ""},
+		{http.MethodGet, item + "/mode-history", ""},
 	} {
 		if w := rig.do(tc.method, tc.path, rig.bob, tc.body); w.Code != http.StatusForbidden {
 			t.Errorf("non-owner %s %s: %d %s", tc.method, tc.path, w.Code, w.Body)
@@ -288,6 +305,10 @@ func TestReviewRoutesRejectInvalidBodiesAndShapes(t *testing.T) {
 		"decisions delete":   {http.MethodDelete, reviewBase + "/rr-x/decisions", ``, http.StatusMethodNotAllowed},
 		"decisions missing":  {http.MethodGet, reviewBase + "/rr-missing/decisions", ``, http.StatusNotFound},
 		"decisions too deep": {http.MethodGet, reviewBase + "/rr-x/decisions/more", ``, http.StatusNotFound},
+		"history post":       {http.MethodPost, reviewBase + "/rr-x/mode-history", `{}`, http.StatusMethodNotAllowed},
+		"history delete":     {http.MethodDelete, reviewBase + "/rr-x/mode-history", ``, http.StatusMethodNotAllowed},
+		"history missing":    {http.MethodGet, reviewBase + "/rr-missing/mode-history", ``, http.StatusNotFound},
+		"history too deep":   {http.MethodGet, reviewBase + "/rr-x/mode-history/more", ``, http.StatusNotFound},
 		"too deep":           {http.MethodGet, reviewBase + "/rr-x/mode/extra", ``, http.StatusNotFound},
 		"missing record":     {http.MethodGet, reviewBase + "/rr-missing", ``, http.StatusNotFound},
 		"empty id":           {http.MethodGet, reviewBase + "//mode", ``, http.StatusNotFound},
@@ -417,4 +438,37 @@ func TestReviewDecisionsOverRESTAreOwnerScopedOrderedAndReadOnly(t *testing.T) {
 	if len(rig.store.decisions[created.ID]) != before {
 		t.Fatal("the route wrote")
 	}
+}
+
+func TestReviewModeHistoryOverRESTIsOwnerScopedOrderedAndReadOnly(t *testing.T) {
+	t.Parallel()
+	rig := newReviewRig(t)
+	created := decodeReview(t, rig.expect(t, "create", http.StatusCreated, http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"]}`))
+	at := func(min int) *timestamppb.Timestamp {
+		return timestamppb.New(time.Date(2026, 12, 16, 10, min, 0, 0, time.UTC))
+	}
+	rig.store.history = map[string][]*pb.ReviewModeChange{created.ID: {
+		{ResponsibilityId: created.ID, From: pb.ReviewMode_REVIEW_MODE_SHADOW, To: pb.ReviewMode_REVIEW_MODE_ACTIVE, Actor: "user:alice", Reason: "cutover", At: at(1), Revision: 2, Sequence: 1},
+		{ResponsibilityId: created.ID, From: pb.ReviewMode_REVIEW_MODE_ACTIVE, To: pb.ReviewMode_REVIEW_MODE_SHADOW, Actor: "user:alice", Reason: "rollback", At: at(5), Revision: 3, Sequence: 2},
+	}}
+	path := reviewBase + "/" + created.ID + "/mode-history"
+	w := rig.expect(t, "history", http.StatusOK, http.MethodGet, path, rig.alice, "")
+	var got struct {
+		Bot, Responsibility string
+		History             []console.ReviewModeHistoryView
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Bot != "worker" || got.Responsibility != created.ID || len(got.History) != 2 {
+		t.Fatalf("body %s", w.Body)
+	}
+	if first, second := got.History[0], got.History[1]; first.Sequence != 2 || first.From != "active" || first.To != "shadow" || first.Reason != "rollback" || first.At != "2026-12-16T10:05:00Z" || second.Sequence != 1 || second.To != "active" {
+		t.Fatalf("history not newest first or lost fields: %+v", got.History)
+	}
+	if again := rig.expect(t, "history again", http.StatusOK, http.MethodGet, path, rig.alice, ""); again.Body.String() != w.Body.String() {
+		t.Fatal("the same history rendered differently")
+	}
+	rig.expect(t, "post", http.StatusMethodNotAllowed, http.MethodPost, path, rig.alice, `{}`)
+	rig.expect(t, "other owner", http.StatusForbidden, http.MethodGet, path, rig.bob, "")
 }

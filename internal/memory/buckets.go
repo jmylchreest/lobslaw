@@ -232,6 +232,15 @@ const BucketReviewResponsibilitiesRetired = "review_responsibilities_retired"
 // BucketReviewRetiredCounts holds each owner's count of retired responsibility IDs, keyed by owner hash (contract 12).
 const BucketReviewRetiredCounts = "review_retired_counts"
 
+// BucketReviewPRHeads holds the per-pull-request index of completed heads, keyed by a hash of the pull request and the completion time (contract 14).
+const BucketReviewPRHeads = "review_pr_heads"
+
+// BucketReviewModeHistory holds each responsibility's bounded mode-change history, keyed by responsibility ID and sequence (contract 14).
+const BucketReviewModeHistory = "review_mode_history"
+
+// BucketReviewPosts holds post intents for active mode, keyed by a hash of the head and round (contract 14).
+const BucketReviewPosts = "review_posts"
+
 // bucketReviewInboxAdmissions retains shadow dispatch identities after inbox pruning.
 const bucketReviewInboxAdmissions = "review_inbox_admissions"
 
@@ -240,6 +249,9 @@ var reviewBuckets = []string{BucketReviewResponsibilities, BucketReviewObservati
 
 // reviewRetirementBuckets are created only by the 11 to 12 activation.
 var reviewRetirementBuckets = []string{BucketReviewRetiredCounts}
+
+// reviewHistoryBuckets are created only by the 13 to 14 activation.
+var reviewHistoryBuckets = []string{BucketReviewPRHeads, BucketReviewModeHistory, BucketReviewPosts}
 
 // allBuckets lists recognised state buckets, including ones created lazily.
 var allBuckets = []string{
@@ -291,4 +303,7 @@ var allBuckets = []string{
 	BucketReviewDecisions,
 	BucketReviewResponsibilitiesRetired,
 	BucketReviewRetiredCounts,
+	BucketReviewPRHeads,
+	BucketReviewModeHistory,
+	BucketReviewPosts,
 }

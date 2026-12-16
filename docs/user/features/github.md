@@ -348,8 +348,10 @@ curl -sS -X POST "$LOBSLAW_URL/v1/bots/$BOT/review-responsibilities/$RID/mode" \
 ```
 
 Rollback returns the responsibility to shadow and resumes discovery from now. Read
-it back the same way: `mode` is `shadow` and `schedule.state` is `scheduled`. Only
-the latest mode change is kept on the record. To stop a responsibility entirely,
+it back the same way: `mode` is `shadow` and `schedule.state` is `scheduled`. The
+record holds the latest mode change; once data contract 14 is active,
+`lobslaw review history --bot $BOT --responsibility $RID` lists every cutover and
+rollback. To stop a responsibility entirely,
 `DELETE .../review-responsibilities/$RID?revision=N`, which removes its schedule
 first.
 

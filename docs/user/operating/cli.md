@@ -43,6 +43,7 @@ lobslaw learned            # what the agent taught itself
   learned approve <id>     # let a proposal out of PROPOSED
 lobslaw review             # native pull request review
   review compare           # diff shadow decisions with a legacy cases file (read-only)
+  review history           # list a review responsibility's cutovers and rollbacks (read-only)
 lobslaw audit              # the tamper-evident record
   audit query              # read entries
   audit verify             # walk the hash chain
@@ -934,3 +935,14 @@ cases a legacy reviewer decided. It is read-only. It signs in like `lobslaw logi
 loopback port in `--config`. Exit status is 0 when every legacy case agrees, 3 when
 any disagrees or has no native decision, 2 for bad usage and 1 for any other
 failure. The file format and the runbook are in [GitHub](../features/github.md).
+
+## `lobslaw review history`
+
+`lobslaw review history --bot <id> --responsibility <id> [--json]` lists every recorded
+mode change of one review responsibility, newest first: the sequence, when, from and to
+(`shadow` or `active`), who changed it, the reason and the responsibility revision. It
+is read-only and uses the same sign-in and gateway options as `review compare`. Only
+the owner of the Hob can read it. Changes made before data contract 14 was activated are
+not listed, apart from the latest one, which activation records. Exit status is 0, 2 for
+bad usage and 1 for any other failure.
+

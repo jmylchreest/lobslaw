@@ -8,12 +8,13 @@ import (
 )
 
 const (
-	StateVersion    = 13
+	StateVersion    = 14
 	LogVersion      = 1
 	PhysicalVersion = 1
 	// ClusterProtocol changes when committed data cannot be read by all peers.
 	// This initial release deliberately requires a coordinated cluster upgrade.
-	ClusterProtocol                  = ReviewAdmissionsProtocol
+	ClusterProtocol                  = ReviewHistoryProtocol
+	ReviewHistoryProtocol            = "lobslaw-data-v14-review-history"
 	ReviewAdmissionsProtocol         = "lobslaw-data-v13-review-admissions"
 	ReviewRetirementProtocol         = "lobslaw-data-v12-review-retirement"
 	ReviewStateProtocol              = "lobslaw-data-v11-review-state"
@@ -59,6 +60,8 @@ func StateProtocol(version int) string {
 		return ReviewStateProtocol
 	case 12:
 		return ReviewRetirementProtocol
+	case 13:
+		return ReviewAdmissionsProtocol
 	case StateVersion:
 		return ClusterProtocol
 	}

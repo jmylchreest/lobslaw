@@ -33,6 +33,7 @@ type fakeSchedule struct {
 type fakeReviews struct {
 	recs      map[string]*pb.ReviewResponsibility
 	decisions map[string][]*pb.ReviewDecision
+	history   map[string][]*pb.ReviewModeChange
 	calls     int
 	// sched is keyed by responsibility ID, like the real store's derived schedule identity.
 	sched                     map[string]*fakeSchedule
@@ -127,6 +128,21 @@ func (f *fakeReviews) Decisions(_ context.Context, owner, botID, id string) iter
 		}
 		for _, d := range f.decisions[id] {
 			if !yield(proto.Clone(d).(*pb.ReviewDecision), nil) {
+				return
+			}
+		}
+	}
+}
+
+func (f *fakeReviews) ModeHistory(_ context.Context, owner, botID, id string) iter.Seq2[*pb.ReviewModeChange, error] {
+	f.calls++
+	return func(yield func(*pb.ReviewModeChange, error) bool) {
+		if rec, ok := f.recs[id]; !ok || rec.Owner != owner || rec.BotId != botID {
+			yield(nil, bots.ErrNotFound)
+			return
+		}
+		for _, c := range f.history[id] {
+			if !yield(proto.Clone(c).(*pb.ReviewModeChange), nil) {
 				return
 			}
 		}
@@ -687,6 +703,54 @@ func TestReviewDecisionsAreBoundedOrderedAndBoundToTheOwner(t *testing.T) {
 		t.Fatalf("another owner's decisions: %v, %v", rows, err)
 	}
 	if _, err := h.svc.ReviewDecisions(t.Context(), h.alice, "worker", "rr-absent"); !errors.Is(err, bots.ErrNotFound) {
+		t.Fatalf("missing responsibility: %v", err)
+	}
+}
+
+func TestReviewModeHistoryIsBoundedOrderedAndBoundToTheOwner(t *testing.T) {
+	h := newReviewHarness(t)
+	created := h.create(t)
+	var logged []*pb.ReviewModeChange
+	for i := range MaxReviewModeHistoryListed {
+		from, to := pb.ReviewMode_REVIEW_MODE_SHADOW, pb.ReviewMode_REVIEW_MODE_ACTIVE
+		if i%2 == 1 {
+			from, to = to, from
+		}
+		logged = append(logged, &pb.ReviewModeChange{ResponsibilityId: created.ID, From: from, To: to, Actor: "user:alice", Reason: "go", Revision: uint64(i + 2), Sequence: uint64(i + 1), At: timestamppb.New(reviewTestNow.Add(time.Duration(i) * time.Minute))})
+	}
+	h.store.history = map[string][]*pb.ReviewModeChange{created.ID: logged}
+	rows, err := h.svc.ReviewModeHistory(t.Context(), h.alice, "worker", created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != MaxReviewModeHistoryListed {
+		t.Fatalf("got %d rows, want %d", len(rows), MaxReviewModeHistoryListed)
+	}
+	if !slices.IsSortedFunc(rows, func(a, b ReviewModeHistoryView) int { return cmp.Compare(b.Sequence, a.Sequence) }) {
+		t.Fatal("rows are not newest first")
+	}
+	if first := rows[0]; first.From != "active" || first.To != "shadow" || first.Actor != "user:alice" || first.Revision != uint64(MaxReviewModeHistoryListed+1) || first.At != reviewTestNow.Add(time.Duration(MaxReviewModeHistoryListed-1)*time.Minute).Format(time.RFC3339Nano) {
+		t.Fatalf("newest row lost fields: %+v", first)
+	}
+	slices.Reverse(logged)
+	again, err := h.svc.ReviewModeHistory(t.Context(), h.alice, "worker", created.ID)
+	if err != nil || !reflect.DeepEqual(again, rows) {
+		t.Fatalf("the same history rendered differently: %v", err)
+	}
+
+	h.store.history[created.ID] = append(logged, logged[0])
+	if _, err := h.svc.ReviewModeHistory(t.Context(), h.alice, "worker", created.ID); err == nil {
+		t.Fatal("a history over the bound must fail rather than be cut at an arbitrary row")
+	}
+
+	other := proto.Clone(h.store.recs[created.ID]).(*pb.ReviewResponsibility)
+	other.Id, other.Owner = "rr-other", "user:bob"
+	h.store.recs[other.Id] = other
+	h.store.history[other.Id] = []*pb.ReviewModeChange{{ResponsibilityId: other.Id, Actor: "user:bob", Sequence: 1}}
+	if rows, err := h.svc.ReviewModeHistory(t.Context(), h.alice, "worker", other.Id); !errors.Is(err, bots.ErrNotFound) || len(rows) != 0 {
+		t.Fatalf("another owner's history: %v, %v", rows, err)
+	}
+	if _, err := h.svc.ReviewModeHistory(t.Context(), h.alice, "worker", "rr-absent"); !errors.Is(err, bots.ErrNotFound) {
 		t.Fatalf("missing responsibility: %v", err)
 	}
 }

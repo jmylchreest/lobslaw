@@ -42,7 +42,7 @@ pre-upgrade source using its original binary and keys instead.
 
 | Surface | Current | Historical handling |
 |---|---|---|
-| State database / physical snapshot | 12 (review retirement) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
+| State database / physical snapshot | 14 (review history) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
 | Raft command envelope | 1 | Explicit historical profile for colliding fields; additive version on new proposals |
 | Physical directory manifest | 1 | Missing manifest allowed only when historical interpretation is unambiguous or explicitly selected |
 | Portable knowledge archive | 2 | Schema 1 upgrades without inventing SourceID; owner/source mappings remain explicit |
@@ -57,9 +57,10 @@ rollout. The readable state/protocol pairs are 1 / `lobslaw-data-v1-main`,
 2 / `lobslaw-data-v2-teams`, 3 / `lobslaw-data-v3-embed-outbox`,
 4 / `lobslaw-data-v4-watch`, 5 / `lobslaw-data-v5-bot-capacity`, 6 / `lobslaw-data-v6-work-audience`, 7 / `lobslaw-data-v7-connector-provenance`,
 8 / `lobslaw-data-v8-untrusted-exposure`, 9 / `lobslaw-data-v9-exposed-actions`,
-10 / `lobslaw-data-v10-work-restrictions`, 11 / `lobslaw-data-v11-review-state`, and
-12 / `lobslaw-data-v12-review-retirement`.
-The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13,
+10 / `lobslaw-data-v10-work-restrictions`, 11 / `lobslaw-data-v11-review-state`,
+12 / `lobslaw-data-v12-review-retirement`, 13 / `lobslaw-data-v13-review-admissions`, and
+14 / `lobslaw-data-v14-review-history`.
+The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14,
 but opening or migrating a contract-2 directory does not activate 3. Only an
 already-contract-3 historical directory takes that migration step. Online
 activation creates the outbox and commits its one-shot backfill with the contract
@@ -336,3 +337,31 @@ every member before preparing and finalising contract 13. Rollback to a binary
 that supports only contract 12 requires a pre-activation physical backup once
 contract 13 has been activated. The rolling test uses the contract-12 binary
 from `ce1aafcb`.
+
+## Contract 14 review history
+
+The 13 → 14 step creates three encrypted buckets and admits one `LogEntry` payload and one
+receipt field. `review_pr_heads` indexes each pull request's completed heads: when the FSM
+applies a well-formed `head-complete` marker receipt it writes an entry under a hash of
+`(owner, bot, repository, pull request)` and the completion time, in the same transaction, and
+keeps the newest `MaxReviewHeadsPerPR` (32). `review_mode_history` records each mode change a
+responsibility save makes (from, to, actor, time, reason, revision) under the responsibility ID
+and a rising sequence, keeps the newest `MaxReviewModeHistory` (64) and is deleted when the
+responsibility is retired. `review_posts` holds post intents for active mode: created if
+absent for a live, active responsibility at the intent's revision, then moved once from
+`pending` to `posted` with the GitHub review ID at the intent's revision. The post intent
+payload (`LogEntry.review_post_intent`) and `ReviewReceipt.round` are refused before proposal
+below 14 with `review history requires active data contract 14`; the head index and mode
+history are written only by the FSM and have no payload of their own.
+
+Activation backfills the index from every well-formed marker already in `review_receipts`
+(bounded per pull request) and seeds one mode-history entry for each live responsibility that has
+a recorded mode change, in the activation transaction. Below 14 the FSM reads the replicated
+contract only when it applies a marker or a mode-changing save, writes nothing extra and
+produces the state contract 13 produced, byte for byte. The buckets are not created on open or
+restore below 14, strict validation refuses them there and checks every key's shape and that each
+record sits under the key its content derives, and the portable archive never carries them.
+Activation is manual: install compatible binaries on every member, then prepare and finalise
+target 14. Rollback to a binary that supports only contract 13 needs a pre-activation physical
+backup once 14 is active. The CI `review-history-upgrade` job uses the genuine contract-13 binary
+at `87d4f58e` (`TestRollingReviewHistory`). See [ROLLING_UPGRADES.md](ROLLING_UPGRADES.md).

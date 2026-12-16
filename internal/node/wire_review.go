@@ -91,3 +91,13 @@ func (r reviewResponsibilities) Decisions(ctx context.Context, owner, botID, id 
 		}
 	}
 }
+
+func (r reviewResponsibilities) ModeHistory(ctx context.Context, owner, botID, id string) iter.Seq2[*lobslawv1.ReviewModeChange, error] {
+	return func(yield func(*lobslawv1.ReviewModeChange, error) bool) {
+		for rec, err := range r.store.ModeHistory(ctx, owner, botID, id) {
+			if !yield(rec, reviewStoreError(err)) {
+				return
+			}
+		}
+	}
+}

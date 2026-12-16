@@ -22,6 +22,9 @@ or a physical snapshot restore all read back the same records.
 | `review_observations` | `ReviewObservation` | hash of the key fields | create if absent |
 | `review_receipts` | `ReviewReceipt` | hash of the key fields, `/`, slice ID | create if absent |
 | `review_decisions` | `ReviewDecision` | responsibility ID, `/`, evaluation time, short key hash | append to a live responsibility, newest `MaxReviewDecisionsPerResponsibility` kept |
+| `review_pr_heads` | `ReviewHeadEntry` | hash of owner, bot, repository and PR, `/`, completion time, short hash of head and round | written by the FSM when it applies a head-complete marker from contract 14, newest `MaxReviewHeadsPerPR` kept |
+| `review_mode_history` | `ReviewModeChange` | responsibility ID, `/`, zero-padded sequence | written by the FSM when a save changes the mode from contract 14, newest `MaxReviewModeHistory` kept, deleted with the responsibility |
+| `review_posts` | `ReviewPostIntent` | hash of responsibility, repository, PR, head, base, profile version and round | create if absent for a live active responsibility at the intent's revision; `pending` becomes `posted` once, revision-checked |
 
 Every value is encrypted at rest with the memory key by the store, like all state.
 
@@ -76,6 +79,40 @@ decision history in the same transaction, so a retired ID never leaves history b
 stored as bounded strings so the evaluator can own its reason vocabulary. An
 eligible decision cannot carry holds or unknown evidence.
 
+### Review history (contract 14)
+
+The head index, mode history and post intents are written only inside FSM apply, so every
+replica writes the same entries and a crash cannot split a marker from its index entry.
+
+**Head index.** Applying a well-formed `head-complete` marker (COMPLETE, own recheck, a sorted
+unique planned-slice list) also writes `{head, base, profile, completed_at, round}` under the pull
+request's hash prefix, then deletes that pull request's oldest entries beyond `MaxReviewHeadsPerPR`,
+all in the marker's transaction. A repeated marker is create-if-absent and writes nothing, so
+the index never gains a duplicate. `ReviewStateStore.PRHeads(owner, bot, repo, pr)` is one bounded
+prefix read, newest first, and every row is checked against the owner, bot, repository and
+number asked for, so another owner's heads are never returned.
+
+**Mode history.** A responsibility save that changes `mode` appends `{from, to, actor, at, reason,
+revision, sequence}`; the actor and time must be present and well formed or the save is refused, so
+the trail cannot be skipped. The sequence is one past the last key, never reused, and pruning keeps
+the newest `MaxReviewModeHistory`. Deleting the responsibility deletes its history. A create or an
+edit that leaves the mode alone writes nothing. `ModeHistory(owner, bot, id)` returns the entries
+newest first and fails for any responsibility that is not live and owned.
+
+**Post intents.** `PutPostIntent` is create-if-absent and returns the existing intent unchanged. The
+FSM creates one only for a live responsibility with the same owner and bot, in `active` mode, at the
+revision the intent carries, so a rollback or edit between deciding and recording makes the intent
+fail rather than post. `MarkPosted` moves `pending` to `posted` with the GitHub review ID at the
+intent's current revision; a second, different review ID is a conflict and the same one is a no-op.
+Recording a post that happened is accepted after a rollback. Intents are not deleted with the
+responsibility, because they are the exactly-once record. `PostIntent` is a point read bound to the
+owner and bot.
+
+**Activation.** The 13 to 14 step backfills the index from every well-formed marker already in
+`review_receipts` (bounded per pull request) and seeds one mode-history entry from each live
+responsibility with a recorded `mode_changed_at`, taking `from` as the other mode and the
+responsibility's revision at activation.
+
 ## Store API
 
 `memory.ReviewStateStore`: `Observe`, `GetObservation`, `PutReceipt`, `Receipts`,
@@ -101,6 +138,15 @@ retirements made under contract 11 count. Activation is manual. Contract 11 is u
 12 the apply path writes no count and checks no bound, exactly as before, so replicas on either
 side of the activation agree. The change adds no log payload or field, so there is no new
 writer to refuse; a binary that does not support 12 cannot take part in activating it.
+
+## Contract 14
+
+`dataformat.StateVersion` 14, protocol `lobslaw-data-v14-review-history`. The 13 to 14 migration
+creates `review_pr_heads`, `review_mode_history` and `review_posts`, backfills the index and seeds
+mode history. Activation is manual. The post intent payload and `ReviewReceipt.round` are refused
+before proposal below 14; the index and history have no payload of their own. Below 14 the apply
+path writes nothing extra, byte for byte as under 13, which the rolling test proves against the
+genuine contract-13 binary. The buckets are not part of the portable archive.
 
 ## Bounds
 
@@ -138,6 +184,7 @@ members are ignored.
 | `DELETE .../review-responsibilities/{rid}?revision=N` | none | 204 |
 | `POST .../review-responsibilities/{rid}/mode` | `mode` (`shadow` or `active`), `reason`, `revision` | the record |
 | `GET .../review-responsibilities/{rid}/decisions` | none | `{"bot", "responsibility", "decisions": [...]}` |
+| `GET .../review-responsibilities/{rid}/mode-history` | none | `{"bot", "responsibility", "history": [...]}` |
 
 The ID is generated by the server (`rr-` and 26 random characters) and is never taken from
 the client. A new responsibility is always `shadow`. `mode`, `mode_changed_*` and `revision`
@@ -171,6 +218,13 @@ nanoseconds), `responsibility_revision`, `profile_skill`, `profile_version` and 
 decision class is derived from `eligible` and `holds` (below), not stored. Order is fixed: newest
 first, then repository, PR, head and base, and a log over `MaxReviewDecisionsListed` (200) is an
 error rather than a silent cut. Any method but GET is 405.
+
+The mode-history route is the same shape: read-only, behind the bot owner check, bound again to
+owner, bot and responsibility by the store. Rows are `sequence`, `from`, `to`, `actor`, `at` (RFC 3339
+with nanoseconds), `reason` and `revision`, newest first, and a history over
+`MaxReviewModeHistoryListed` (64) is an error. Below contract 14 it is an empty list.
+`lobslaw review history --bot <id> --responsibility <id> [--json]` reads it with the same Bearer JWT,
+loopback rule and no-redirect rule as `review compare`.
 
 Create, edit, mode change and delete also keep the responsibility's discovery schedule in
 step, as described under "Repository discovery". The record carries a `schedule` object
@@ -564,6 +618,7 @@ usage error; 1 for any other failure. Tests: `TestReviewCompare*` in `cmd/lobsla
 Mode is a recorded switch. Active pauses the discovery schedule and `Dispatcher` refuses an
 active responsibility, so nothing is dispatched or posted in active mode: cutover currently
 means the native reviewer stops and the legacy reviewer stays responsible. Rollback resumes
-discovery from now. Only the latest mode change is on the record (`mode_changed_by`, `_at`,
-`_reason`); there is no mode history. The user runbook is in
+discovery from now. The record keeps the latest mode change (`mode_changed_by`, `_at`, `_reason`);
+from contract 14 every change is also kept in the mode history (above) and read with
+`lobslaw review history`. The user runbook is in
 [GitHub](../user/features/github.md).
