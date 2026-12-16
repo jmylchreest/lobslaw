@@ -180,7 +180,7 @@ func (h *TelegramHandler) decideLearnedCallback(ctx context.Context, q *tgCallba
 }
 
 func (h *TelegramHandler) botPost(ctx context.Context, method string, body any) error {
-	raw, err := json.Marshal(body)
+	raw, err := json.Marshal(withoutLinkPreview(method, body))
 	if err != nil {
 		return err
 	}

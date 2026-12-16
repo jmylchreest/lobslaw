@@ -100,7 +100,7 @@ type slackUserInfo struct {
 func (a *slackAPI) call(ctx context.Context, method, token string, body any) (*slackResponse, error) {
 	var rdr io.Reader
 	if body != nil {
-		b, err := json.Marshal(body)
+		b, err := json.Marshal(withoutUnfurl(method, body))
 		if err != nil {
 			return nil, fmt.Errorf("slack: marshal %s: %w", method, err)
 		}
@@ -172,6 +172,18 @@ func (a *slackAPI) authTest(ctx context.Context) (userID, teamID string, err err
 		return "", "", fmt.Errorf("slack: auth.test: %s", errOrUnknown(out.Error))
 	}
 	return out.UserID, out.TeamID, nil
+}
+
+// withoutUnfurl stops Slack fetching links in posted messages, which would let a reply exfiltrate data; chat.update takes no unfurl flags.
+func withoutUnfurl(method string, body any) any {
+	if method != "chat.postMessage" {
+		return body
+	}
+	if m, ok := body.(map[string]any); ok {
+		m["unfurl_links"] = false
+		m["unfurl_media"] = false
+	}
+	return body
 }
 
 // postMessage sends text to a channel. threadTS empty posts to the
