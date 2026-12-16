@@ -307,3 +307,43 @@ func TestABrokenManifestIsReported(t *testing.T) {
 		t.Errorf("a broken manifest was silent:\n%s", logs.String())
 	}
 }
+
+func TestImportedSkillsLoadWithSelfLearningOff(t *testing.T) {
+	t.Parallel()
+	imp, _, logs, root := importerFixture(t)
+	mountSkill(t, root, "tidy", "tidy", "1.0.0", "print('hi')")
+	if err := imp.importAll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	n := imp.node
+	n.cfg.DataDir = t.TempDir()
+	n.skillRegistry = skills.NewRegistry(n.log)
+
+	if n.selfTaught != nil {
+		t.Fatal("fixture has self-learning on")
+	}
+	if err := n.startMaterialiser(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n.materialiser == nil {
+		t.Fatal("no materialiser built with self-learning off")
+	}
+	if err := n.startSkillStoreLoader(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.skillRegistry.Get("tidy"); err != nil {
+		t.Errorf("imported skill did not reach the registry: %v", err)
+	}
+	if !strings.Contains(logs.String(), "loading imported skills from the cluster store") {
+		t.Errorf("boot log missing the loader line: %s", logs.String())
+	}
+	if n.materialiseWake != nil {
+		t.Error("self-taught reconcile wired with self-learning off")
+	}
+	if _, err := os.Stat(n.materialiser.AgentRoot()); err == nil {
+		entries, _ := os.ReadDir(n.materialiser.AgentRoot())
+		if len(entries) != 0 {
+			t.Errorf("self-taught artefacts written with self-learning off: %v", entries)
+		}
+	}
+}
