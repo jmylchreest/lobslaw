@@ -228,6 +228,8 @@ flowchart LR
 
 Handler errors are logged; the next tick retries via the regular cron schedule (for tasks) or not at all (commitments — they're one-shot).
 
+A due task whose handler ref is not registered on the leading node is left alone: it is not claimed, it adds nothing to the next-due calculation, and the scheduler logs one warning per ref every ten minutes. This keeps a handler added in a rolling upgrade, or lost in a rollback, from costing a claim and a release on every pass. The task runs as soon as a leader that registers the handler is elected. Commitments are unchanged.
+
 ### Idempotent handlers and `RetryAfter`
 
 A commitment handler registered with `Idempotent()` runs *before* its commitment is completed (at-least-once), and may return `*scheduler.RetryAfter` to leave the commitment pending: `rearmCommitment` moves `DueAt`, releases the claim and writes the record as the handler left it, all under the claim's revision CAS. `generation:poll` uses this to poll a provider job; `agent:watch` uses it to schedule its next check.
@@ -380,7 +382,7 @@ channels.
 
 `commitment_list` / `schedule_list` show only the caller's own records plus
 unowned ones, and `commitment_cancel` / `schedule_delete` / `schedule_get`
-refuse anything else. The refusal is worded identically to "no such record":
+refuse anything else, and the schedule tools see only `agent:turn` records, so a system schedule such as a review discovery task is invisible to them. The refusal is worded identically to "no such record":
 ids are handed out by the list tools and are otherwise guessable, so a
 distinguishable error would be an oracle for what other people have scheduled.
 

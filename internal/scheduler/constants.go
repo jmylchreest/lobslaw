@@ -13,4 +13,8 @@ const (
 	barrierTimeout          time.Duration = 5 * time.Second
 	// maxRunningHandlers caps running handlers; a record past it stays unclaimed for the next pass.
 	maxRunningHandlers = 8
+	// unservedLogInterval spaces the log line for a handler ref this node does not register.
+	unservedLogInterval = 10 * time.Minute
+	// maxUnservedRefs bounds the refs remembered for that rate limit.
+	maxUnservedRefs = 256
 )

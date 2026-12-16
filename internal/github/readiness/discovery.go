@@ -32,6 +32,8 @@ const (
 	discoveryScheduleIDPrefix = "review-discovery-"
 	discoveryPRState          = "open"
 	cursorSeparator           = "#"
+	// discoverySliceShare is how many slices one pull request may take per pass, so the shared budget spreads across the pull requests owed slices.
+	discoverySliceShare = 1
 )
 
 // DiscoveryScheduleID is the one scheduled task a responsibility owns; it is derived so create, update and delete need no lookup.
@@ -140,25 +142,59 @@ func (d Discovery) Run(ctx context.Context, in DiscoveryInput) (DiscoveryResult,
 	slices.SortFunc(all, compareCandidates)
 	all = slices.CompactFunc(all, func(a, b candidate) bool { return a == b })
 	out.Candidates = len(all)
-	budget := MaxDispatchPerRun
 	window := rotate(all, in.Cursor)
-	for _, c := range window[:min(len(window), MaxDiscoveredPRsPerRun)] {
+	window = window[:min(len(window), MaxDiscoveredPRsPerRun)]
+	budget := MaxDispatchPerRun
+	run := func(c candidate, share int) DispatchResult {
+		res, err := d.Dispatcher.Run(ctx, DispatchInput{Responsibility: r, Repository: c.repo, PR: c.number, ReviewerLogin: in.ReviewerLogin, RulesPaths: in.RulesPaths, Claims: in.Claims, SliceBudget: &share})
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", c.key(), err))
+		}
+		out.Queued = append(out.Queued, res.Queued...)
+		budget -= len(res.Queued)
+		return res
+	}
+	// DECISION: every window entry is visited even with no budget left, so one large pull request cannot hide the others from observation and harvest.
+	visited, starved := 0, -1
+	var owed []candidate
+	for i, c := range window {
 		if ctx.Err() != nil {
 			failures = append(failures, ctx.Err())
 			break
 		}
-		res, err := d.Dispatcher.Run(ctx, DispatchInput{Responsibility: r, Repository: c.repo, PR: c.number, ReviewerLogin: in.ReviewerLogin, RulesPaths: in.RulesPaths, Claims: in.Claims, SliceBudget: &budget})
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", c.key(), err))
-		}
+		share := min(budget, discoverySliceShare)
+		res := run(c, share)
+		visited++
 		out.Visited++
-		out.Queued = append(out.Queued, res.Queued...)
-		budget -= len(res.Queued)
-		// A pull request still waiting for a slice stays first in line, so the budget can never skip past it.
-		if res.Deferred > 0 {
-			break
+		switch {
+		case res.Deferred == 0:
+		case share == 0:
+			if starved < 0 {
+				starved = i
+			}
+		case len(res.Queued) > 0:
+			owed = append(owed, c)
 		}
-		out.Cursor = c.key()
+	}
+	// Budget left after the fair first pass goes round-robin to the pull requests that still want slices.
+	for budget > 0 && len(owed) > 0 && ctx.Err() == nil {
+		var still []candidate
+		for _, c := range owed {
+			if budget == 0 {
+				break
+			}
+			if res := run(c, min(budget, discoverySliceShare)); res.Deferred > 0 && len(res.Queued) > 0 {
+				still = append(still, c)
+			}
+		}
+		owed = still
+	}
+	// The cursor stops before the first pull request that was owed slices but got none, so the next firing serves it first.
+	switch {
+	case starved > 0:
+		out.Cursor = window[starved-1].key()
+	case starved < 0 && visited > 0:
+		out.Cursor = window[visited-1].key()
 	}
 	return out, errors.Join(failures...)
 }

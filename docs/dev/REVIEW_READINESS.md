@@ -187,7 +187,8 @@ enforced. `TestRollingReviewRetirement` runs against the pinned contract-11 base
 `TestForwardedReviewRejectionIsDefinite` runs three voters with real forwarding to show
 a leader refusal reaches a follower as a definite error.
 `TestDiscovery*` (`internal/github/readiness`) cover incomplete listings, author filters, the rotation order,
-the shared slice budget, failing pull requests, cursors and replay through the real dispatcher.
+the shared slice budget, a large pull request not starving the others, a full inbox not stalling the rotation,
+failing pull requests, cursors and replay through the real dispatcher.
 `TestReviewSchedule*` and `TestReviewDiscovery*` (`internal/node`) drive the schedule writes through
 the real FSM, including foreign tasks and a claim conflict, and the handler's self-removal.
 `TestReviewSchedule*` (`internal/console`) cover create, update, mode, delete and repair order.
@@ -263,7 +264,7 @@ head, removed files at the base, and the profile's rules paths at the base (a PR
 is judged by). The caller resolves the rules paths from the profile. A truncated changed-file list gives
 `ErrPlanIncomplete`: no plan, so no reviewed head. Stored receipts are redacted, so a path that redaction
 would change, or that already carries `[redacted]`, gives `ErrPlanUncoverable`: no receipt could prove it was
-read, and the caller holds rather than plan a slice that can never complete. The error names only the side
+read, and the caller holds rather than plan a slice that can never complete. `Dispatcher.Run` still observes the head and records a hold decision for any planning error (`truncated` for `ErrPlanIncomplete`, `unknown_evidence` otherwise), so such a pull request is visible to compare and audit. The error names only the side
 (head, base or rules), never the path, and an invalid path is quoted only in redacted form. The slice ID is `s` plus a SHA-256 prefix of the key,
 perspective, attempt, group and every path, so `ParsePlan` rejects a tampered plan. The responsibility
 revision is data and not part of the ID, so a config edit keeps earlier receipts. Receipts are create-if-absent
@@ -370,7 +371,12 @@ reads. Existing bot, tool and repository policy still apply; the ceiling grants
 nothing by itself. No shell, messaging, delegation or GitHub writes are allowed.
 
 Subsequent firings harvest terminal linked tasks through the existing coverage-bound
-receipt writer, with a fresh head/base recheck. A newer mismatch, closed PR or unavailable recheck holds further dispatch. A report claiming full review cannot
+receipt writer, with a fresh head/base recheck. A slice that already has a receipt is
+skipped without reading its task or the pull request (unless every slice is COMPLETE and the
+head-complete marker is still missing, which the write then repairs). The tasks of the
+remaining slices are read first, and one fresh head and base read taken after the last of
+them serves every receipt written in that run, so a recheck always postdates the task it
+vouches for and a run costs one extra read however many slices finished. A newer mismatch, closed PR or unavailable recheck holds further dispatch. A report claiming full review cannot
 substitute for recorded reads. Missing rules or paths stay PARTIAL, unknown execution
 stays UNCERTAIN, and every planned slice must be COMPLETE before the head is reviewed.
 Non-terminal tasks are left alone. Partial and uncertain slices are not automatically
@@ -402,16 +408,19 @@ Each firing:
    `MaxDiscoveredPRsPerRun` (8) after the `review_cursor` schedule parameter, which holds the
    last key finished. It does not wrap inside a firing, so each rotation reaches every pull
    request once; an absent, malformed or stale cursor restarts the rotation.
-4. Hands each to `Dispatcher.Run` with the firing's remaining slice budget. A firing admits at
-   most `MaxDispatchPerRun` (2) slices in total, as the one-PR form does. A pull request that
-   still has slices waiting once the budget is spent stops the window and keeps the cursor
-   before it, so it is first in line next time and no later pull request can overtake it.
-   Pull requests after the budget is spent in the same window are still observed and have
-   finished work harvested, with a budget of zero.
-5. A pull request that fails (an uncoverable path, say) is reported and the cursor moves past
-   it, so one bad pull request cannot stall the rotation. A cancelled context stops the window
-   without advancing past unvisited work. The firing has a `DiscoveryRunTimeout` of four
-   minutes, inside the scheduler's claim lease.
+4. Visits every pull request in the window, in order, whatever is left of the budget, so each
+   is observed, has its readiness recorded and has finished work harvested. A firing admits at
+   most `MaxDispatchPerRun` (2) slices in total, as the one-PR form does, spread round-robin:
+   a pull request takes at most one slice per pass (`discoverySliceShare`), and only slices
+   left over after the first pass go round again to the pull requests still owed some. One
+   large pull request therefore cannot hold the budget, or the window, against the others.
+5. A pull request that was owed slices but met an empty budget keeps its turn: the cursor stops
+   just before the first such pull request, so the next window opens with it. Each firing's
+   cursor still moves past at least the first pull request of its window, so a rotation always
+   ends. A pull request that fails (an uncoverable path, a full inbox) is reported and the
+   cursor moves past it, so one bad pull request cannot stall the rotation. A cancelled context
+   stops the window without advancing past unvisited work. The firing has a
+   `DiscoveryRunTimeout` of four minutes, inside the scheduler's claim lease.
 
 Duplicate dispatch is prevented by the existing identities, not by discovery: observations are
 create-if-absent, plans carry deterministic slice IDs, and the inbox ID is derived from the
@@ -457,6 +466,12 @@ visible and repairable and none leaves a schedule firing without a responsibilit
   against fresh state. A firing's own claim is therefore never clobbered. The schedule is read
   back by its derived ID and refused (`403`) unless its owner, handler, requester and
   responsibility all match, so one owner cannot reach another owner's task.
+- The schedule is not an agent routine. `schedule_list`, `schedule_get`, `schedule_update` and
+  `schedule_delete` act only on `agent:turn` records, so no bot turn can see, change or delete
+  it, and a refusal reads as "not found". The console is the only writer.
+- The scheduler claims a task only when its handler is registered on the leading node (see
+  [SCHEDULER.md](SCHEDULER.md)), so a schedule written before every member runs this handler
+  waits, unclaimed and free of Raft traffic, for a leader that has it.
 - As a backstop, the handler removes its own schedule when its responsibility no longer exists.
   Retired IDs are never reused, so a missing responsibility can only mean an orphan. It does
   this only for a missing responsibility, never for an inactive contract or an outage.

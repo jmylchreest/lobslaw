@@ -146,6 +146,10 @@ type Scheduler struct {
 	dueAt    time.Time
 	dueValid bool
 
+	// unservedMu guards unservedLogged, the last time each unregistered handler ref was reported.
+	unservedMu     sync.Mutex
+	unservedLogged map[string]time.Time
+
 	// fireAttempts counts calls into fireDue, and lastDecline records
 	// why the most recent one did not fire.
 	//
@@ -510,6 +514,9 @@ func (s *Scheduler) nextDueTime(now time.Time) (time.Time, error) {
 		if !t.Enabled {
 			continue
 		}
+		if !s.hasTaskHandler(t) {
+			continue
+		}
 		due, err := s.taskNextRun(t, now)
 		if err != nil {
 			s.log.Warn("scheduler: task has invalid schedule — skipping",
@@ -632,6 +639,11 @@ func (s *Scheduler) fireDue(ctx context.Context, now time.Time) {
 		if err != nil || due.IsZero() || due.After(now) {
 			continue
 		}
+		// DECISION: a task this node cannot run is left unclaimed for a node that can, so a handler added in a rolling upgrade costs no Raft entries.
+		if !s.hasTaskHandler(t) {
+			s.reportUnserved(t, now)
+			continue
+		}
 		s.tryFireTask(ctx, t, now)
 	}
 
@@ -662,6 +674,26 @@ func (s *Scheduler) fireDue(ctx context.Context, now time.Time) {
 			"due_at", due, "lateness", now.Sub(due))
 		s.tryFireCommitment(ctx, c, now)
 	}
+}
+
+// hasTaskHandler reports whether this node registers the task's handler.
+func (s *Scheduler) hasTaskHandler(t *lobslawv1.ScheduledTaskRecord) bool {
+	_, ok := s.handlers.GetTaskHandler(t.HandlerRef)
+	return ok
+}
+
+// reportUnserved logs a due task whose handler is not registered here, at most once per interval for each handler ref.
+func (s *Scheduler) reportUnserved(t *lobslawv1.ScheduledTaskRecord, now time.Time) {
+	s.unservedMu.Lock()
+	defer s.unservedMu.Unlock()
+	if last, ok := s.unservedLogged[t.HandlerRef]; ok && now.Sub(last) < unservedLogInterval {
+		return
+	}
+	if s.unservedLogged == nil || len(s.unservedLogged) >= maxUnservedRefs {
+		s.unservedLogged = make(map[string]time.Time)
+	}
+	s.unservedLogged[t.HandlerRef] = now
+	s.log.Warn("scheduler: due task left unclaimed because this node has no handler for it", "task_id", t.Id, "handler_ref", t.HandlerRef)
 }
 
 // tryFireTask attempts the CAS claim, fires the handler, then writes

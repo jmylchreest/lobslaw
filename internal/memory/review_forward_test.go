@@ -3,12 +3,17 @@ package memory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/raft"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/discovery"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
@@ -73,5 +78,24 @@ func TestForwardedReviewRejectionIsDefinite(t *testing.T) {
 	}
 	if _, err := leader.reviews.SaveResponsibility(t.Context(), testResponsibility("fwd-2")); !errors.Is(err, ErrReviewInvalid) {
 		t.Fatalf("local rejection: %v", err)
+	}
+	// A refusal at proposal time (contract 13 is not active) is as definite as one at apply.
+	raw, err := proto.Marshal(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "01J0", Payload: &pb.LogEntry_BotInbox{BotInbox: &pb.BotInboxItem{Id: "01J0", Recipient: "flint", Sender: "operator", CorrelationId: ReviewInboxPlanPrefix + "{}"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := follower.node.ApplyOrForward(t.Context(), raw, time.Second); !errors.Is(err, ErrForwardRejected) || errors.Is(err, ErrForwardUnavailable) {
+		t.Fatalf("forwarded proposal refusal looks retryable: %v", err)
+	}
+}
+
+func TestProposalRefusalIsDefiniteAndKeepsItsText(t *testing.T) {
+	err := proposalRefusedError{errors.New("review inbox requires active data contract 13")}
+	if !errors.Is(err, ErrProposalRefused) || status.Code(err) != codes.InvalidArgument || err.Error() != "review inbox requires active data contract 13" {
+		t.Fatalf("refusal not definite: %v code %v", err, status.Code(err))
+	}
+	wrapped := fmt.Errorf("apply: %w", err)
+	if !errors.Is(wrapped, ErrProposalRefused) || status.Code(wrapped) != codes.InvalidArgument {
+		t.Fatalf("wrapping lost the refusal: %v", wrapped)
 	}
 }
