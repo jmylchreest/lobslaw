@@ -5,8 +5,9 @@ import (
 	"slices"
 )
 
-// SharedRanges lists non-public IPv4 blocks that neither IsPrivate nor smokescreen's private list covers.
+// SharedRanges lists non-public IPv4 blocks (including 0.0.0.0/8) that neither IsPrivate nor smokescreen's private list covers.
 var SharedRanges = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
 	netip.MustParsePrefix("198.18.0.0/15"),
 }
@@ -17,7 +18,6 @@ var (
 
 	// embeddedDeny4 are the IPv4 blocks refused when carried inside a NAT64 or 6to4 address.
 	embeddedDeny4 = append([]netip.Prefix{
-		netip.MustParsePrefix("0.0.0.0/8"),
 		netip.MustParsePrefix("10.0.0.0/8"),
 		netip.MustParsePrefix("127.0.0.0/8"),
 		netip.MustParsePrefix("169.254.0.0/16"),
