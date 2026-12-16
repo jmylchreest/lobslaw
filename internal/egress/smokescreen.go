@@ -463,6 +463,12 @@ func buildSmokescreenConfig(p *SmokescreenProvider, remote bool) (*smokescreen.C
 	} else if err := scfg.SetDenyRanges(p.remoteAllowRanges); err != nil {
 		return nil, fmt.Errorf("egress: remote SetDenyRanges: %w", err)
 	}
+	// DECISION: explicit denies beat UnsafeAllowPrivateRanges, so skip them when private ranges are allowed; embedded IPv4 is denied per CIDR so NAT64 to public IPv4 still works.
+	if !remote && !p.allowPrivateRanges {
+		if err := scfg.SetDenyRanges(DenyRanges()); err != nil {
+			return nil, fmt.Errorf("egress: SetDenyRanges: %w", err)
+		}
+	}
 
 	if p.upstreamProxy != nil {
 		// goproxy's upstream-proxy hook works via SetUpstreamProxyAddr

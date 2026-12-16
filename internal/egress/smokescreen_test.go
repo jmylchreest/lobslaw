@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -544,6 +545,10 @@ func remotePolicyResolver(t *testing.T) *net.Resolver {
 			case question.Name.String() == "attacker-mapped.test." && question.Type == dnsmessage.TypeAAAA:
 				ip := [16]byte{10: 0xff, 11: 0xff, 12: 127, 15: 1}
 				msg.Answers = []dnsmessage.Resource{{Header: header, Body: &dnsmessage.AAAAResource{AAAA: ip}}}
+			default:
+				if ip, ok := embeddedTestHosts[question.Name.String()]; ok && question.Type == dnsmessage.TypeAAAA {
+					msg.Answers = []dnsmessage.Resource{{Header: header, Body: &dnsmessage.AAAAResource{AAAA: netip.MustParseAddr(ip).As16()}}}
+				}
 			}
 			data, err := msg.Pack()
 			if err != nil {

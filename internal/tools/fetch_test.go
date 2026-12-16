@@ -86,7 +86,7 @@ func TestFetchRejectsBadScheme(t *testing.T) {
 
 func TestFetchSSRFGuardBlocksPrivate(t *testing.T) {
 	t.Parallel()
-	cases := []string{"127.0.0.1", "10.0.0.1", "192.168.1.1", "169.254.169.254"}
+	cases := []string{"127.0.0.1", "10.0.0.1", "192.168.1.1", "169.254.169.254", "100.100.100.100", "100.64.1.2", "198.18.0.1", "64:ff9b::c0a8:101", "2002:a00:1::1", "64:ff9b::7f00:1"}
 	for _, ip := range cases {
 		if !isBlockedIP(net.ParseIP(ip)) {
 			t.Errorf("%s should be blocked", ip)
@@ -96,7 +96,7 @@ func TestFetchSSRFGuardBlocksPrivate(t *testing.T) {
 
 func TestFetchSSRFGuardAllowsPublic(t *testing.T) {
 	t.Parallel()
-	cases := []string{"1.1.1.1", "8.8.8.8", "93.184.216.34"}
+	cases := []string{"1.1.1.1", "8.8.8.8", "93.184.216.34", "64:ff9b::808:808", "2002:808:808::1"}
 	for _, ip := range cases {
 		if isBlockedIP(net.ParseIP(ip)) {
 			t.Errorf("%s should be allowed", ip)
