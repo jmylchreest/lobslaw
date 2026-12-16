@@ -43,7 +43,7 @@ func protoPromptView(v console.PromptView) *pb.ConsolePrompt {
 	return &pb.ConsolePrompt{Id: v.ID, TurnId: v.TurnID, Reason: v.Reason, Channel: v.Channel, Decision: v.Decision, CreatedAt: v.CreatedAt.Format(time.RFC3339Nano), ExpiresAt: v.ExpiresAt.Format(time.RFC3339Nano)}
 }
 func protoToolInfo(v console.ToolInfo) *pb.ConsoleTool {
-	return &pb.ConsoleTool{Name: v.Name, Description: v.Description}
+	return &pb.ConsoleTool{Name: v.Name, Description: v.Description, Kind: v.Kind}
 }
 func protoCommitmentView(v console.CommitmentView) *pb.ConsoleCommitment {
 	return &pb.ConsoleCommitment{Id: v.ID, DueAt: v.DueAt.Format(time.RFC3339Nano), Reason: v.Reason, Status: v.Status}

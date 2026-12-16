@@ -1,4 +1,6 @@
 import { useId, useState } from "react";
+import type { ToolInfo } from "../api";
+import { toolDisplayName } from "../toolNames";
 
 export interface MSOption {
   value: string;
@@ -6,6 +8,19 @@ export interface MSOption {
   label?: string;
   /** Secondary line: a tool's description, a bot's display name. */
   hint?: string;
+  /** A badge beside the label, such as "Guide" for a prose skill. */
+  tag?: string;
+  /** A value that must also be chosen for this one to be usable. */
+  requires?: string;
+}
+
+const proseRequirement = "skill_view";
+
+/** Picker options for the tool catalogue; prose skills are badged and need skill_view. */
+export function toolOptions(tools?: ToolInfo[] | null): MSOption[] {
+  return (tools ?? []).map((t) => t.kind === "prose_skill"
+    ? { value: t.name, label: t.name, hint: t.description, tag: "Guide", requires: proseRequirement }
+    : { value: t.name, label: toolDisplayName(t.name), hint: t.description });
 }
 
 /** A searchable multi-select.
@@ -15,7 +30,7 @@ export interface MSOption {
  * component library, and a native <select multiple> cannot be searched,
  * which is the whole point when there are sixty tools.
  */
-export function MultiSelect({ label, options, value, onChange, placeholder, hint, exclude }: {
+export function MultiSelect({ label, options, value, onChange, placeholder, hint, exclude, flagMissing }: {
   label: string;
   options: MSOption[];
   value: string[];
@@ -24,6 +39,8 @@ export function MultiSelect({ label, options, value, onChange, placeholder, hint
   hint?: string;
   /** Values offered elsewhere but not here — a bot cannot message itself. */
   exclude?: string[];
+  /** Show chosen values absent from the options as unavailable; set once the options have loaded. */
+  flagMissing?: boolean;
 }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
@@ -40,6 +57,12 @@ export function MultiSelect({ label, options, value, onChange, placeholder, hint
         (o.value.toLowerCase().includes(needle) ||
          (o.label ?? "").toLowerCase().includes(needle)));
 
+  const missing = new Set(flagMissing ? value.filter((v) => !byValue.has(v) && !banned.has(v)) : []);
+  const unmet = value.flatMap((v) => {
+    const need = byValue.get(v)?.requires;
+    return need && !chosen.has(need) ? [{ v, need }] : [];
+  });
+
   function add(v: string) { onChange([...value, v]); setQ(""); }
   function remove(v: string) { onChange(value.filter((x) => x !== v)); }
 
@@ -50,8 +73,10 @@ export function MultiSelect({ label, options, value, onChange, placeholder, hint
       {value.length > 0 && (
         <div className="ms-chips">
           {value.map((v) => (
-            <span key={v} className="ms-chip">
+            <span key={v} className={`ms-chip${missing.has(v) ? " ms-missing" : ""}`}>
               {byValue.get(v)?.label ?? v}
+              {byValue.get(v)?.tag && <small className="ms-tag">{byValue.get(v)?.tag}</small>}
+              {missing.has(v) && <small className="ms-tag">Unavailable</small>}
               <button type="button" aria-label={`Remove ${byValue.get(v)?.label ?? v}`} onClick={() => remove(v)}>×</button>
             </span>
           ))}
@@ -91,7 +116,7 @@ export function MultiSelect({ label, options, value, onChange, placeholder, hint
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => add(o.value)}
                   >
-                    <span className="ms-val">{o.label ?? o.value}</span>
+                    <span className="ms-val">{o.label ?? o.value}{o.tag && <small className="ms-tag">{o.tag}</small>}</span>
                     {o.hint && <span className="ms-hint">{o.hint}</span>}
                   </button>
                 ))}
@@ -99,6 +124,16 @@ export function MultiSelect({ label, options, value, onChange, placeholder, hint
         )}
       </div>
 
+      {unmet.length > 0 && (
+        <div className="hint ms-warn" role="status">
+          {unmet.map((u) => u.v).join(", ")} can only be read once {unmet[0].need} is named in this list.
+        </div>
+      )}
+      {missing.size > 0 && (
+        <div className="hint ms-warn" role="status">
+          {[...missing].join(", ")} is not installed on this node. It stays on the list until you remove it.
+        </div>
+      )}
       {hint && <div className="hint">{hint}</div>}
     </div>
   );

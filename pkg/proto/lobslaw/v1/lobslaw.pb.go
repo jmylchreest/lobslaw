@@ -18747,6 +18747,7 @@ type ConsoleTool struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -18791,6 +18792,13 @@ func (x *ConsoleTool) GetName() string {
 func (x *ConsoleTool) GetDescription() string {
 	if x != nil {
 		return x.Description
+	}
+	return ""
+}
+
+func (x *ConsoleTool) GetKind() string {
+	if x != nil {
+		return x.Kind
 	}
 	return ""
 }
@@ -26776,10 +26784,11 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x13ConsoleCapabilities\x127\n" +
 	"\acompute\x18\x01 \x01(\v2\x1d.lobslaw.v1.ConsoleCapabilityR\acompute\x12B\n" +
 	"\rcompute_teams\x18\x02 \x01(\v2\x1d.lobslaw.v1.ConsoleCapabilityR\fcomputeTeams\x124\n" +
-	"\x06ui_web\x18\x03 \x01(\v2\x1d.lobslaw.v1.ConsoleCapabilityR\x05uiWeb\"C\n" +
+	"\x06ui_web\x18\x03 \x01(\v2\x1d.lobslaw.v1.ConsoleCapabilityR\x05uiWeb\"W\n" +
 	"\vConsoleTool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\"=\n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\"=\n" +
 	"\fConsoleTools\x12-\n" +
 	"\x05tools\x18\x01 \x03(\v2\x17.lobslaw.v1.ConsoleToolR\x05tools\"\x9d\x05\n" +
 	"\n" +

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/internal/watch"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -106,6 +107,9 @@ func (a *Agent) skillAllowed(ctx context.Context, req ProcessMessageRequest, nam
 		return false
 	}
 	if req.Bot != nil && len(req.Bot.FilterTools([]Tool{{Name: name}})) == 0 {
+		return false
+	}
+	if turn.CeilingRefusal(ctx, name, "") != "" {
 		return false
 	}
 	return a.cfg.SkillAllowed == nil || a.cfg.SkillAllowed(ctx, name)
