@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -288,44 +289,89 @@ func TestAgentCapsTheReplyAtTheReserve(t *testing.T) {
 	}
 }
 
-func TestContextWindowUsesSmallestWindowInChain(t *testing.T) {
-	t.Parallel()
-	reg := NewProviderRegistry()
-	reg.Register(ProviderEntry{Label: "primary", Backup: "backup", ContextTokens: 200_000})
-	reg.Register(ProviderEntry{Label: "backup", Backup: "unknown", ContextTokens: testContextWindow})
-	reg.Register(ProviderEntry{Label: "unknown"})
-	a := &Agent{cfg: AgentConfig{Providers: reg, PrimaryLabel: "primary"}}
-	if got := a.contextWindow(t.Context()); got != testContextWindow {
-		t.Fatalf("window = %d, want the backup's %d", got, testContextWindow)
+// windowProvider records the requests it receives and fails with err.
+type windowProvider struct {
+	mu   sync.Mutex
+	err  error
+	reqs []ChatRequest
+}
+
+func (p *windowProvider) Chat(_ context.Context, req ChatRequest) (*ChatResponse, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.reqs = append(p.reqs, req)
+	if p.err != nil {
+		return nil, p.err
 	}
-	if got := (&Agent{cfg: AgentConfig{Providers: reg, PrimaryLabel: "unknown"}}).contextWindow(t.Context()); got != 0 {
-		t.Fatalf("an undeclared window should not be fitted, got %d", got)
+	return &ChatResponse{Content: "ok", FinishReason: "stop"}, nil
+}
+
+func windowChainAgent(primary, backup ProviderEntry, floor types.TrustTier) *Agent {
+	reg := NewProviderRegistry()
+	primary.Backup = backup.Label
+	reg.Register(primary)
+	reg.Register(backup)
+	return &Agent{cfg: AgentConfig{Providers: reg, PrimaryLabel: primary.Label, ContextBudget: DefaultContextBudget(),
+		Soul:   func() *types.SoulConfig { return &types.SoulConfig{MinTrustTier: floor} },
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}}
+}
+
+// A failover refits the request to the backup it actually calls, so a smaller backup never gets what only the primary could take.
+func TestDispatchFitsEachAttemptToItsOwnWindow(t *testing.T) {
+	t.Parallel()
+	primary := &windowProvider{err: Transient(errors.New("rate limited"))}
+	backup := &windowProvider{}
+	a := windowChainAgent(
+		ProviderEntry{Label: "big", TrustTier: types.TrustLocal, ContextTokens: 200_000, Client: primary},
+		ProviderEntry{Label: "small", TrustTier: types.TrustLocal, ContextTokens: testContextWindow, Client: backup},
+		types.TrustPublic)
+	msgs := evidenceConversation(120_000, 120_000)
+	res, err := a.dispatchWithBackup(t.Context(), ChatRequest{Messages: msgs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := requestTokens(primary.reqs[0].Messages, nil); got != requestTokens(msgs, nil) {
+		t.Fatalf("the primary's request was reduced to %d tokens although it fitted", got)
+	}
+	sent := backup.reqs[0]
+	if got := requestTokens(sent.Messages, nil); got > usableTokens(testContextWindow) || sent.MaxTokens != DefaultResponseReserveTokens {
+		t.Fatalf("backup got %d tokens with MaxTokens %d", got, sent.MaxTokens)
+	}
+	if res.entry.Label != "small" || requestTokens(res.sent, nil) != requestTokens(sent.Messages, nil) {
+		t.Fatal("the transcript does not record what the answering provider was sent")
 	}
 }
 
-// A backup dispatch would skip for its trust tier cannot shrink the window of the provider that will answer.
-func TestContextWindowIgnoresProvidersBelowTheTrustFloor(t *testing.T) {
+// A backup below the trust floor is never fitted or called, so it cannot refuse or shrink the primary's request.
+func TestDispatchIgnoresBackupsBelowTheTrustFloor(t *testing.T) {
 	t.Parallel()
-	reg := NewProviderRegistry()
-	reg.Register(ProviderEntry{Label: "local", Backup: "public", TrustTier: types.TrustLocal, ContextTokens: testContextWindow})
-	reg.Register(ProviderEntry{Label: "public", TrustTier: types.TrustPublic, ContextTokens: 8192})
-	a := &Agent{cfg: AgentConfig{Providers: reg, PrimaryLabel: "local",
-		Soul: func() *types.SoulConfig { return &types.SoulConfig{MinTrustTier: types.TrustPrivate} }}}
-	if got := a.contextWindow(t.Context()); got != testContextWindow {
-		t.Fatalf("window = %d, want the eligible primary's %d", got, testContextWindow)
+	primary := &windowProvider{}
+	backup := &windowProvider{}
+	a := windowChainAgent(
+		ProviderEntry{Label: "local", TrustTier: types.TrustLocal, ContextTokens: testContextWindow, Client: primary},
+		ProviderEntry{Label: "public", TrustTier: types.TrustPublic, ContextTokens: 8192, Client: backup},
+		types.TrustPrivate)
+	msgs := evidenceConversation(20_000)
+	if _, err := a.dispatchWithBackup(t.Context(), ChatRequest{Messages: msgs}); err != nil {
+		t.Fatal(err)
 	}
-	a.cfg.Soul = nil
-	if got := a.contextWindow(t.Context()); got != 8192 {
-		t.Fatalf("without a floor the backup is eligible: window = %d, want 8192", got)
+	if len(primary.reqs) != 1 || requestTokens(primary.reqs[0].Messages, nil) != requestTokens(msgs, nil) || len(backup.reqs) != 0 {
+		t.Fatalf("primary calls %d, backup calls %d", len(primary.reqs), len(backup.reqs))
 	}
 }
 
-func BenchmarkFitContextWindow(b *testing.B) {
-	in := evidenceConversation(120_000, 120_000, 8_000, 8_000, 8_000)
-	for b.Loop() {
-		if _, _, err := fitContextWindow(in, nil, testContextWindow, DefaultResponseReserveTokens); err != nil {
-			b.Fatal(err)
-		}
+// When no eligible provider can take the request, nothing is sent and the refusal is the error.
+func TestDispatchReportsARequestNoProviderCanTake(t *testing.T) {
+	t.Parallel()
+	primary := &windowProvider{}
+	backup := &windowProvider{}
+	a := windowChainAgent(
+		ProviderEntry{Label: "a", TrustTier: types.TrustLocal, ContextTokens: testContextWindow, Client: primary},
+		ProviderEntry{Label: "b", TrustTier: types.TrustLocal, ContextTokens: 8192, Client: backup},
+		types.TrustPublic)
+	_, err := a.dispatchWithBackup(t.Context(), ChatRequest{Messages: []Message{{Role: "system", Content: strings.Repeat("s", 400_000)}}})
+	if _, ok := errors.AsType[*ContextWindowError](err); !ok || len(primary.reqs)+len(backup.reqs) != 0 {
+		t.Fatalf("err %v, calls %d", err, len(primary.reqs)+len(backup.reqs))
 	}
 }
 
@@ -351,13 +397,19 @@ func TestFinishTaskReportsAContextRefusalAsIncomplete(t *testing.T) {
 		wantUnknown bool
 		wantPrefix  string
 	}{
-		"refused after reads":        {[]ToolInvocation{executed}, refusal, false, "Incomplete: "},
-		"refused after an uncertain": {[]ToolInvocation{executed, unknown}, refusal, true, "Execution outcome uncertain: "},
-		"other failure":              {[]ToolInvocation{executed}, errors.New("provider reset"), true, "Execution outcome uncertain: "},
+		"refused after reads":         {[]ToolInvocation{executed}, refusal, false, "Incomplete: "},
+		"refused after an uncertain":  {[]ToolInvocation{executed, unknown}, refusal, true, "Execution outcome uncertain: "},
+		"other failure":               {[]ToolInvocation{executed}, errors.New("provider reset"), true, "Execution outcome uncertain: "},
+		"refused after a resumed leg": {nil, refusal, true, "Execution outcome uncertain: "},
 	}
 	for name, tc := range cases {
 		backend := &recordingTaskBackend{}
-		if _, err := FinishTask(t.Context(), backend, &pb.TaskApprovalRecord{Id: "task-1"}, &ProcessMessageResponse{ToolCalls: tc.calls}, tc.err, nil); err != nil {
+		task := &pb.TaskApprovalRecord{Id: "task-1"}
+		if name == "refused after a resumed leg" {
+			// An earlier leg's unknown outcome is kept on the claimed record, not in this leg's calls.
+			task.Receipts = []*pb.TurnToolInvocation{{CallId: "c0", ToolName: "write_file", ExecutionStatus: turn.ReceiptUnknown}}
+		}
+		if _, err := FinishTask(t.Context(), backend, task, &ProcessMessageResponse{ToolCalls: tc.calls}, tc.err, nil); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		q := backend.finished

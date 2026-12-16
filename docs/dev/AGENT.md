@@ -205,11 +205,12 @@ limit; vendoring a tokenizer per model family would be false precision.
 
 The history budget cannot stop one turn outgrowing the model: tool results
 gathered during the turn are sent in full. When a provider declares
-`context_tokens`, `callLLM` fits the whole request (system prompt, tool
-definitions, history, the turn's messages and tool results) before sending it.
-The smallest window among the chain's providers that meet the turn's trust floor
-governs, so a backup never receives a request the primary would refuse, and a
-backup dispatch would skip cannot shrink it.
+`context_tokens`, `dispatchWithBackup` fits the whole request (system prompt,
+tool definitions, history, the turn's messages and tool results) to that
+provider's own window before each attempt, so a failover to a smaller backup is
+refitted for it, and a provider the trust floor skips is never fitted at all.
+The transcript keeps what the answering provider was sent. If no eligible
+provider can take the request, nothing is sent and the refusal is returned.
 
 The usable space is the window less `response_reserve_tokens` (default 4096),
 less 25% headroom for the estimate undercounting code, JSON and non-Latin text.

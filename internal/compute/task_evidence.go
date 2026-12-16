@@ -30,9 +30,10 @@ func taskTranscriptStart(task *pb.TaskApprovalRecord, response *ProcessMessageRe
 	return uint32(response.TurnStartIndex)
 }
 
-// receiptsUncertain reports whether any call's outcome is unknown.
-func receiptsUncertain(calls []ToolInvocation) bool {
-	return slices.ContainsFunc(calls, func(c ToolInvocation) bool { return c.ExecutionStatus == turn.ReceiptUnknown })
+// receiptsUncertain reports whether any call's outcome is unknown, among the receipts saved from earlier legs or this leg's calls.
+func receiptsUncertain(saved []*pb.TurnToolInvocation, calls []ToolInvocation) bool {
+	return slices.ContainsFunc(saved, func(r *pb.TurnToolInvocation) bool { return r.GetExecutionStatus() == turn.ReceiptUnknown }) ||
+		slices.ContainsFunc(calls, func(c ToolInvocation) bool { return c.ExecutionStatus == turn.ReceiptUnknown })
 }
 
 func taskReceipts(calls []ToolInvocation) []*pb.TurnToolInvocation {
@@ -62,8 +63,8 @@ func FinishTask(ctx context.Context, backend TaskApprovalBackend, task *pb.TaskA
 	if runErr != nil {
 		q.OutcomeUnknown = true
 		q.Result = "Execution outcome uncertain: " + promptguard.Redact(runErr.Error())
-		// A request refused before it was sent ran nothing, so it is incomplete rather than uncertain, unless an earlier call already was.
-		if _, ok := errors.AsType[*ContextWindowError](runErr); ok && !receiptsUncertain(response.ToolCalls) {
+		// A request refused before it was sent ran nothing, so it is incomplete rather than uncertain, unless a call in this or an earlier leg already was.
+		if _, ok := errors.AsType[*ContextWindowError](runErr); ok && !receiptsUncertain(task.Receipts, response.ToolCalls) {
 			q.OutcomeUnknown = false
 			q.Result = "Incomplete: " + contextWindowIncompleteText
 		}

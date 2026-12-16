@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jmylchreest/lobslaw/internal/trace"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -174,23 +175,25 @@ func estimateToolDefinitions(tools []Tool) int {
 // contextWindowIncompleteText tells the person a turn stopped because its request no longer fits, and how to carry on.
 const contextWindowIncompleteText = "I stopped before going further: this conversation and what I've gathered no longer fit the model's context window, so nothing more was sent or run. Start a new conversation, or ask for a narrower part of the work, to continue."
 
-// contextWindow is the smallest declared window among the providers this turn's dispatch may use, so a failover never sends what the primary would refuse.
-func (a *Agent) contextWindow(ctx context.Context) int {
-	if a.cfg.Providers == nil || a.cfg.PrimaryLabel == "" {
-		return 0
+// fitAttempt fits req to entry's context window, when it declares one, and holds the reply to the reserve left for it.
+func (a *Agent) fitAttempt(ctx context.Context, req ChatRequest, entry ProviderEntry) (ChatRequest, error) {
+	if entry.ContextTokens <= 0 {
+		return req, nil
 	}
-	floor := a.trustFloor(RouteFrom(ctx))
-	window := 0
-	for _, e := range a.cfg.Providers.Chain(a.chainStart(ctx)) {
-		// Dispatch never calls a provider below the floor, so its window cannot limit the request.
-		if !MeetsFloor(floor, e.TrustTier) {
-			continue
-		}
-		if e.ContextTokens > 0 && (window == 0 || e.ContextTokens < window) {
-			window = e.ContextTokens
-		}
+	reserve := a.cfg.ContextBudget.ResponseReserveTokens
+	fitted, fit, err := fitContextWindow(req.Messages, req.Tools, entry.ContextTokens, reserve)
+	if err != nil {
+		return req, err
 	}
-	return window
+	if fit.shortened > 0 {
+		_, turnID := trace.FromContext(ctx)
+		a.cfg.Logger.Warn("agent: tool output withheld to fit the context window",
+			"turn_id", turnID, "task_id", TaskIDFrom(ctx), "label", entry.Label, "window_tokens", fit.window, "usable_tokens", fit.usable,
+			"estimated_tokens_before", fit.estimatedBefore, "estimated_tokens_after", fit.estimatedAfter,
+			"headroom_percent", contextHeadroomPercent, "results_shortened", fit.shortened)
+	}
+	req.Messages, req.MaxTokens = fitted, reserve
+	return req, nil
 }
 
 // trustFloor is the lowest provider trust tier this turn's dispatch may use.

@@ -326,8 +326,8 @@ context_tokens     = 200000           # model's context window; unset leaves the
 #
 # With context_tokens set, every request is fitted to the window before it is sent: the oldest tool
 # results are cut, with a marker saying what was withheld, rather than sending a request the model
-# will reject. The smallest window among the chain's providers that meet the trust floor applies,
-# and the reply is capped at [compute.context] response_reserve_tokens.
+# will reject. Each attempt is fitted to the window of the provider it goes to, so a failover to
+# a smaller backup is refitted, and the reply is capped at [compute.context] response_reserve_tokens.
 
 # `driver` names the WIRE PROTOCOL, not the vendor. Qwen Cloud, Groq,
 # Together, Fireworks and a local Ollama are all `driver = "openai"`

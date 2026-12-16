@@ -1675,34 +1675,19 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 		}
 	}
 
-	maxTokens := 0
-	if window := a.contextWindow(ctx); window > 0 {
-		reserve := a.cfg.ContextBudget.ResponseReserveTokens
-		fitted, fit, err := fitContextWindow(messages, req.Tools, window, reserve)
-		if err != nil {
-			return nil, err
-		}
-		// The reserve is only room for the reply if the reply is held to it.
-		maxTokens = reserve
-		if fit.shortened > 0 {
-			a.cfg.Logger.Warn("agent: tool output withheld to fit the context window",
-				"turn_id", req.TurnID, "task_id", TaskIDFrom(ctx), "window_tokens", fit.window, "usable_tokens", fit.usable,
-				"estimated_tokens_before", fit.estimatedBefore, "estimated_tokens_after", fit.estimatedAfter,
-				"headroom_percent", contextHeadroomPercent, "results_shortened", fit.shortened)
-		}
-		messages = fitted
-	}
 	chatReq := ChatRequest{
-		Messages:  messages,
-		Model:     req.Model,
-		Tools:     req.Tools,
-		MaxTokens: maxTokens,
+		Messages: messages,
+		Model:    req.Model,
+		Tools:    req.Tools,
 	}
 	dispatched, err := a.dispatchWithBackup(ctx, chatReq)
 	if err != nil {
 		return nil, err
 	}
 	chatResp := dispatched.resp
+	if dispatched.sent != nil {
+		messages = dispatched.sent
+	}
 
 	// The cost of a turn is a function of the provider that served it,
 	// and until dispatchWithBackup returned the winning entry the
@@ -1821,6 +1806,8 @@ func (a *Agent) reportBelowFloor(label string, tier, floor types.TrustTier) {
 type dispatchResult struct {
 	resp  *ChatResponse
 	entry ProviderEntry
+	// sent is the conversation as that provider received it, after fitting to its context window; nil means unchanged.
+	sent []Message
 }
 
 // dispatchWithBackup calls the primary LLM provider; on a hard
@@ -1862,6 +1849,7 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 
 	var (
 		lastErr    error
+		lastFit    error
 		skipped    int
 		considered []TrustCandidate
 		belowFloor int
@@ -1897,8 +1885,16 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 			attempt++
 			continue
 		}
+		// Fitted here, to the provider this attempt calls, so failover and a changed trust floor cannot send what this one would refuse.
+		attemptReq, err := a.fitAttempt(ctx, req, entry)
+		if err != nil {
+			lastFit = err
+			rec.Record(trace.SkippedSpan(turnID, ids.New(), entry.Label, "request does not fit its context window", attempt))
+			attempt++
+			continue
+		}
 		started := time.Now()
-		resp, err := chatWithTimeout(ctx, entry.Client, req, a.cfg.Roles.TimeoutFor(RoleMain))
+		resp, err := chatWithTimeout(ctx, entry.Client, attemptReq, a.cfg.Roles.TimeoutFor(RoleMain))
 		elapsed := time.Since(started)
 		if err == nil {
 			a.cfg.Health.RecordSuccess(entry.Label)
@@ -1910,7 +1906,7 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 					"skipped_demoted", skipped,
 					"prior_error", ErrorText(lastErr))
 			}
-			return &dispatchResult{resp: resp, entry: entry}, nil
+			return &dispatchResult{resp: resp, entry: entry, sent: attemptReq.Messages}, nil
 		}
 		if !IsRetryableProviderError(ctx, err) {
 			rec.Record(attemptSpan(turnID, entry, elapsed, started, attempt,
@@ -1923,6 +1919,10 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 			trace.OutcomeAdvanced, nil, err))
 		attempt++
 		lastErr = err
+	}
+	// Nothing was sent because no eligible provider could take the request; the caller reports it as incomplete.
+	if lastErr == nil && lastFit != nil {
+		return nil, lastFit
 	}
 	// The floor beat the chain, and that is not an outage. Reported as
 	// its own error because waiting does not fix it and an operator
