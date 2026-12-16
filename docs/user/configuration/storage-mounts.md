@@ -47,7 +47,7 @@ Two are conventional:
 | Label | Purpose |
 |---|---|
 | `workspace` | The operator's working files. Skills with declared workspace access see this; the agent's own writes go here. |
-| `skill-tools` | Where clawhub installs skill bundles. Mounted `ro` for skills (they read their own manifest + binaries from here). |
+| `skill-tools` | Where skill directories are imported from (`[skills] storage_label`). Mounted `ro` for skills (they read their own manifest + binaries from here). |
 
 ## Mounting in skill manifests
 
