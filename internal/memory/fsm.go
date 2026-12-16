@@ -248,17 +248,7 @@ func (f *FSM) Apply(l *raft.Log) any {
 	// A storage failure is not decided: it halts without advancing, so the entry applies again after repair (#471).
 	f.applyIndex, f.applyWrote = l.Index, false
 	defer func() { f.applyIndex, f.applyWrote = 0, false }()
-	var result any
-	switch entry.Op {
-	case lobslawv1.LogOp_LOG_OP_PUT:
-		result = f.applyPut(&entry)
-	case lobslawv1.LogOp_LOG_OP_DELETE:
-		result = f.applyDelete(&entry)
-	case lobslawv1.LogOp_LOG_OP_CLAIM:
-		result = f.applyClaim(&entry)
-	default:
-		result = fmt.Errorf("unknown log op: %v", entry.Op)
-	}
+	result := f.applyOp(&entry)
 	if err, ok := result.(error); ok && errors.Is(err, ErrStorage) {
 		return f.haltStorage(l.Index, err)
 	}
@@ -297,6 +287,20 @@ func (f *FSM) Apply(l *raft.Log) any {
 		}
 	}
 	return result
+}
+
+func (f *FSM) applyOp(entry *lobslawv1.LogEntry) any {
+	switch {
+	case isReviewPayload(entry):
+		return f.applyReviewState(entry)
+	case entry.Op == lobslawv1.LogOp_LOG_OP_PUT:
+		return f.applyPut(entry)
+	case entry.Op == lobslawv1.LogOp_LOG_OP_DELETE:
+		return f.applyDelete(entry)
+	case entry.Op == lobslawv1.LogOp_LOG_OP_CLAIM:
+		return f.applyClaim(entry)
+	}
+	return fmt.Errorf("unknown log op: %v", entry.Op)
 }
 
 func (f *FSM) applyPut(entry *lobslawv1.LogEntry) error {
@@ -1000,6 +1004,9 @@ func teamBucketAndPayload(entry *lobslawv1.LogEntry) (string, proto.Message, err
 	case *lobslawv1.LogEntry_BotInbox:
 		return BucketBotInbox, p.BotInbox, nil
 	default:
+		if bucket, payload, ok := reviewBucketAndPayload(entry); ok {
+			return bucket, payload, nil
+		}
 		return "", nil, fmt.Errorf("unknown log entry payload type: %T", p)
 	}
 }

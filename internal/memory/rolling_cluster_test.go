@@ -23,6 +23,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/jmylchreest/lobslaw/internal/dataformat"
 	"github.com/jmylchreest/lobslaw/internal/grpcinterceptors"
@@ -134,25 +135,43 @@ func (s *rollingRPC) Propose(_ context.Context, r *pb.ProposeRequest) (*pb.Propo
 func (s *rollingRPC) UpgradeStatus(context.Context, *pb.UpgradeStatusRequest) (*pb.UpgradeStatusResponse, error) {
 	return s.node.UpgradeStatus()
 }
-func (s *rollingRPC) ChangeUpgrade(ctx context.Context, r *pb.ChangeUpgradeRequest) (*pb.ChangeUpgradeResponse, error) {
 
-	switch r.Action {
-	case "test-member-ready":
+// featureAction serves the per-contract write and verification actions.
+func (s *rollingRPC) featureAction(action string) (*pb.ChangeUpgradeResponse, bool, error) {
+	var resp *pb.ChangeUpgradeResponse
+	var err error
+	switch action {
+	case "write-review-state":
+		resp, err = s.writeReviewState()
+	case "test-review-state":
+		resp, err = s.verifyReviewState()
+	case "test-work-restrictions", "test-work-restrictions-omitted":
+		resp, err = s.verifyWorkRestrictions(action == "test-work-restrictions-omitted")
+	case "test-exposed-actions", "test-exposed-actions-omitted":
+		resp, err = s.verifyExposedActions(action == "test-exposed-actions-omitted")
+	case "test-untrusted-exposure", "test-untrusted-exposure-omitted":
+		resp, err = s.verifyUntrustedExposure(action == "test-untrusted-exposure-omitted")
+	case "test-connector-provenance", "test-connector-provenance-omitted":
+		resp, err = s.verifyConnectorProvenance(action == "test-connector-provenance-omitted")
+	case "test-work-audience", "test-work-audience-omitted":
+		resp, err = s.verifyWorkAudience(action == "test-work-audience-omitted")
+	default:
+		return nil, false, nil
+	}
+	return resp, true, err
+}
+
+func (s *rollingRPC) ChangeUpgrade(ctx context.Context, r *pb.ChangeUpgradeRequest) (*pb.ChangeUpgradeResponse, error) {
+	if resp, handled, err := s.featureAction(r.Action); handled {
+		return resp, err
+	}
+
+	if r.Action == "test-member-ready" {
 		if ready, status := s.node.MemberReady(); !ready {
 			return nil, errors.New(status)
 		}
 		out, err := s.node.UpgradeStatus()
 		return &pb.ChangeUpgradeResponse{Status: out}, err
-	case "test-work-restrictions", "test-work-restrictions-omitted":
-		return s.verifyWorkRestrictions(r.Action == "test-work-restrictions-omitted")
-	case "test-exposed-actions", "test-exposed-actions-omitted":
-		return s.verifyExposedActions(r.Action == "test-exposed-actions-omitted")
-	case "test-untrusted-exposure", "test-untrusted-exposure-omitted":
-		return s.verifyUntrustedExposure(r.Action == "test-untrusted-exposure-omitted")
-	case "test-connector-provenance", "test-connector-provenance-omitted":
-		return s.verifyConnectorProvenance(r.Action == "test-connector-provenance-omitted")
-	case "test-work-audience", "test-work-audience-omitted":
-		return s.verifyWorkAudience(r.Action == "test-work-audience-omitted")
 	}
 
 	if r.Action == "test-watch-state" {
@@ -448,6 +467,14 @@ func TestRollingBotCapacity(t *testing.T) {
 		t.Skip("set LOBSLAW_BOT_CAPACITY_BASELINE to the contract-4 baseline memory test binary")
 	}
 	testRollingContracts(t, old, 4, 5)
+}
+
+func TestRollingReviewState(t *testing.T) {
+	old := os.Getenv("LOBSLAW_REVIEW_STATE_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_REVIEW_STATE_BASELINE to the genuine contract-10 test binary")
+	}
+	testRollingContracts(t, old, 10, 11)
 }
 
 func TestRollingWorkRestrictions(t *testing.T) {
@@ -850,6 +877,9 @@ func (rollingEmbedder) Model() string                                    { retur
 
 func (c *rollingChild) writeFeature(target uint32) error {
 	switch target {
+	case 11:
+		_, err := c.change(&pb.ChangeUpgradeRequest{Action: "write-review-state"})
+		return err
 	case 10:
 		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-restrictions", Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{Id: "rolling-restrictions", WorkRestrictions: &pb.WorkRestrictions{Flagged: true, Ceilings: []*pb.ToolCeiling{{Allow: []string{"read_file"}, Sender: "reader", Recipient: "worker"}}}}}})
 	case 9:
@@ -994,10 +1024,13 @@ func rollingVerifyWatch(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingVerifyAudience(t *testing.T, nodes []*rollingChild, target uint32) {
 	t.Helper()
-	if target != 6 && target != 7 && target != 8 && target != 9 && target != 10 {
+	if target != 6 && target != 7 && target != 8 && target != 9 && target != 10 && target != 11 {
 		return
 	}
 	action := "test-work-audience"
+	if target == 11 {
+		action = "test-review-state"
+	}
 	if target == 10 {
 		action = "test-work-restrictions"
 	}
@@ -1063,4 +1096,47 @@ func TestRollingReadiness(t *testing.T) {
 			return err == nil
 		})
 	}
+}
+
+var rollingReviewTime = time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
+
+func rollingReviewKey() memory.ReviewKey {
+	return memory.ReviewKey{Owner: "user:test", BotID: "rolling-reviewer", Repository: "acme/widgets", PRNumber: 7, HeadSHA: strings.Repeat("a", 40), BaseSHA: strings.Repeat("b", 40), ProfileSkill: "pr-review", ProfileVersion: "1.0.0"}
+}
+
+func (s *rollingRPC) writeReviewState() (*pb.ChangeUpgradeResponse, error) {
+	reviews := memory.NewReviewStateStore(s.node, s.store, memory.WithReviewClock(func() time.Time { return rollingReviewTime }))
+	k := rollingReviewKey()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := reviews.Observe(ctx, &pb.ReviewObservation{Owner: k.Owner, BotId: k.BotID, Repository: k.Repository, PrNumber: k.PRNumber, HeadSha: k.HeadSHA, BaseSha: k.BaseSHA, ProfileSkill: k.ProfileSkill, ProfileVersion: k.ProfileVersion, ResponsibilityRevision: 1}); err != nil {
+		return nil, err
+	}
+	receipt := &pb.ReviewReceipt{Owner: k.Owner, BotId: k.BotID, Repository: k.Repository, PrNumber: k.PRNumber, HeadSha: k.HeadSHA, BaseSha: k.BaseSHA, ProfileSkill: k.ProfileSkill, ProfileVersion: k.ProfileVersion, ResponsibilityRevision: 1, SliceId: "s1", Perspective: "correctness", Status: pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_PARTIAL, MissingPaths: []string{"rules.md"}, CreatedAt: timestamppb.New(rollingReviewTime)}
+	if _, err := reviews.PutReceipt(ctx, receipt); err != nil {
+		return nil, err
+	}
+	return &pb.ChangeUpgradeResponse{}, nil
+}
+
+func (s *rollingRPC) verifyReviewState() (*pb.ChangeUpgradeResponse, error) {
+	reviews := memory.NewReviewStateStore(s.node, s.store)
+	k := rollingReviewKey()
+	obs, err := reviews.GetObservation(context.Background(), k)
+	if err != nil {
+		return nil, err
+	}
+	if !obs.FirstSeenAt.AsTime().Equal(rollingReviewTime) {
+		return nil, fmt.Errorf("first seen changed: %v", obs.FirstSeenAt.AsTime())
+	}
+	for receipt, err := range reviews.Receipts(context.Background(), k) {
+		if err != nil {
+			return nil, err
+		}
+		if receipt.SliceId != "s1" || receipt.Status != pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_PARTIAL {
+			return nil, fmt.Errorf("receipt changed: %v", receipt)
+		}
+		return &pb.ChangeUpgradeResponse{}, nil
+	}
+	return nil, errors.New("receipt lost across rollout")
 }

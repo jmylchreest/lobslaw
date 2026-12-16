@@ -69,6 +69,9 @@ func validateStateFormat(tx *bolt.Tx, cipher *crypto.Cipher, validateRecords boo
 		if state.Active < 3 && string(name) == BucketRaftMeta && b.Get([]byte(embedOutboxBackfillKey)) != nil {
 			return errors.New("contract below 3 contains embedding backfill marker")
 		}
+		if state.Active < contractReviewState && isReviewBucket(string(name)) {
+			return errors.New("contract below 11 contains review state buckets")
+		}
 		if state.Active < 2 && isTeamBucket(string(name)) {
 			return errors.New("contract 1 contains team-only buckets")
 		}
@@ -133,6 +136,9 @@ func upgradeStateDB(db *bolt.DB, cipher *crypto.Cipher) error {
 			}},
 			{From: 9, To: 10, Name: "work-restrictions-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
 				return tx, activateContract(tx, 10)
+			}},
+			{From: 10, To: 11, Name: "review-state-support", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
+				return tx, activateContract(tx, 11)
 			}},
 		}
 

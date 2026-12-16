@@ -127,6 +127,13 @@ func activateContract(tx *bolt.Tx, target uint32) error {
 			return err
 		}
 	}
+	if target >= contractReviewState {
+		for _, name := range reviewBuckets {
+			if _, err := tx.CreateBucketIfNotExists([]byte(name)); err != nil {
+				return err
+			}
+		}
+	}
 	return writeStateFormat(tx, StateFormat{Version: int(target), Protocol: protocol})
 }
 
@@ -139,7 +146,7 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 	if _, ok := entry.Payload.(*pb.LogEntry_EmbedOutboxUpdate); ok && state.Active < contractEmbedOutbox {
 		return errors.New("embedding outbox requires active data contract 3")
 	}
-	if state.Active >= contractWorkRestrictions {
+	if state.Active >= contractReviewState {
 		return nil
 	}
 	if c := fieldAbove(entry.ProtoReflect(), state.Active); c != 0 {

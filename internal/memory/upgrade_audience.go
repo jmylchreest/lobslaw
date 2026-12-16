@@ -13,7 +13,7 @@ func (s *Store) prepareWorkAudience(raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if state.Active >= contractWorkRestrictions {
+	if state.Active >= contractReviewState {
 		return raw, nil
 	}
 	var entry pb.LogEntry

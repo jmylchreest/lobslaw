@@ -29,6 +29,7 @@ For people modifying lobslaw itself. End-user docs live in [`../user/`](../user/
 - [Console operations](CONSOLE_OPERATIONS.md), [attachments](CONSOLE_ATTACHMENTS.md) and [resumable chat](RESUMABLE_CHAT.md)
 - [Task approvals](TASK_APPROVALS.md) and [logging and redaction](LOGGING.md)
 - [Google Calendar](GOOGLE_CALENDAR.md) and [GitHub](GITHUB.md)
+- [Review readiness state](REVIEW_READINESS.md)
 - [Soul format and effective state](SOUL.md)
 - [Command-risk model comparison](MODEL_COMPARISON.md)
 
