@@ -181,7 +181,8 @@ head, removed files at the base, and the profile's rules paths at the base (a PR
 is judged by). The caller resolves the rules paths from the profile. A truncated changed-file list gives
 `ErrPlanIncomplete`: no plan, so no reviewed head. Stored receipts are redacted, so a path that redaction
 would change, or that already carries `[redacted]`, gives `ErrPlanUncoverable`: no receipt could prove it was
-read, and the caller holds rather than plan a slice that can never complete. The slice ID is `s` plus a SHA-256 prefix of the key,
+read, and the caller holds rather than plan a slice that can never complete. The error names only the side
+(head, base or rules), never the path, and an invalid path is quoted only in redacted form. The slice ID is `s` plus a SHA-256 prefix of the key,
 perspective, attempt, group and every path, so `ParsePlan` rejects a tampered plan. The responsibility
 revision is data and not part of the ID, so a config edit keeps earlier receipts. Receipts are create-if-absent
 per slice, so a retry of a PARTIAL or UNCERTAIN slice needs a higher `Attempt` (a new ID); PR6 owns that decision.

@@ -1,6 +1,7 @@
 package readiness
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -100,13 +101,8 @@ func PlanSlices(in PlanInput) ([]Plan, error) {
 	slices.Sort(rules)
 	rules = slices.Compact(rules)
 	headFiles, baseFiles := splitFiles(in.Files)
-	for _, p := range slices.Concat(headFiles, baseFiles, rules) {
-		if !validPlanPath(p) {
-			return nil, planInvalid("path %q", p)
-		}
-		if !coverablePath(p) {
-			return nil, fmt.Errorf("%w: %q", ErrPlanUncoverable, p)
-		}
+	if err := cmp.Or(plannable(sideHead, headFiles), plannable(sideBase, baseFiles), plannable(sideRules, rules)); err != nil {
+		return nil, err
 	}
 	perspectives := slices.Clone(in.Slices.GetPerspectives())
 	if len(perspectives) == 0 {
@@ -209,6 +205,19 @@ func validPlanPath(p string) bool {
 	return true
 }
 
+// plannable names only the side of a refused path, and only its redacted form, since a changed filename can carry a credential.
+func plannable(side string, paths []string) error {
+	for _, p := range paths {
+		if !validPlanPath(p) {
+			return planInvalid("%s path %q", side, promptguard.Redact(p))
+		}
+		if !coverablePath(p) {
+			return fmt.Errorf("%w: a %s path", ErrPlanUncoverable, side)
+		}
+	}
+	return nil
+}
+
 // coverablePath is false when receipt redaction would alter the path or it already carries the marker, since stored receipts hold the redacted form.
 func coverablePath(p string) bool {
 	return !strings.Contains(p, promptguard.RedactedMarker) && promptguard.Redact(p) == p
@@ -229,7 +238,7 @@ func (p Plan) Validate() error {
 	}
 	for _, path := range slices.Concat(p.Head, p.Base, p.Rules) {
 		if !validPlanPath(path) {
-			return planInvalid("path %q", path)
+			return planInvalid("path %q", promptguard.Redact(path))
 		}
 	}
 	if p.SliceID != p.computeID() {

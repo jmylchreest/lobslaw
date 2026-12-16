@@ -111,16 +111,36 @@ func TestPlanSlices(t *testing.T) {
 
 func TestPlanSlicesRefusesPathsRedactionWouldHide(t *testing.T) {
 	token := "ghp_" + strings.Repeat("A", 20)
-	for name, in := range map[string]PlanInput{
-		"a token-shaped changed file": input("src/" + token + ".go"),
-		"a path carrying the marker":  input("src/[redacted].go"),
-		"a token-shaped rules path":   {Key: newScenario().snap.Key, RulesPaths: []string{"docs/" + token + ".md"}},
+	removed := input()
+	removed.Files = []github.ChangedFile{{Filename: "old/" + token + ".go", Status: statusRemoved}}
+	for _, tc := range []struct {
+		name, side string
+		in         PlanInput
+	}{
+		{"a token-shaped changed file", sideHead, input("src/" + token + ".go")},
+		{"a path carrying the marker", sideHead, input("src/[redacted].go")},
+		{"a token-shaped removed file", sideBase, removed},
+		{"a token-shaped rules path", sideRules, PlanInput{Key: newScenario().snap.Key, RulesPaths: []string{"docs/" + token + ".md"}}},
 	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := PlanSlices(in); !errors.Is(err, ErrPlanUncoverable) {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := PlanSlices(tc.in)
+			if !errors.Is(err, ErrPlanUncoverable) || !strings.Contains(err.Error(), "a "+tc.side+" path") || strings.Contains(err.Error(), token) || strings.Contains(err.Error(), "src/") {
 				t.Fatalf("got %v", err)
 			}
 		})
+	}
+}
+
+func TestPlanErrorsNeverCarryARawCredential(t *testing.T) {
+	token := "ghp_" + strings.Repeat("B", 20)
+	_, err := PlanSlices(input("/" + token + ".go"))
+	if !errors.Is(err, ErrPlanInvalid) || strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "[redacted]") {
+		t.Fatalf("PlanSlices: %v", err)
+	}
+	p := testPlan(t, []string{"a.go"}, nil, nil)
+	p.Head = []string{"/" + token + ".go"}
+	if err := p.Validate(); !errors.Is(err, ErrPlanInvalid) || strings.Contains(err.Error(), token) {
+		t.Fatalf("Validate: %v", err)
 	}
 }
 
