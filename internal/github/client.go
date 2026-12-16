@@ -237,12 +237,17 @@ type PullRequestSummary struct {
 	} `json:"user"`
 	Draft *bool `json:"draft,omitempty"`
 	Head  struct {
-		SHA string `json:"sha"`
-		Ref string `json:"ref"`
+		SHA  string `json:"sha"`
+		Ref  string `json:"ref"`
+		Repo *struct {
+			FullName string `json:"full_name"`
+		} `json:"repo,omitempty"`
 	} `json:"head"`
 	Base struct {
 		Ref string `json:"ref"`
 	} `json:"base"`
+	State     string `json:"state,omitempty"`
+	MergedAt  string `json:"merged_at,omitempty"`
 	UpdatedAt string `json:"updated_at"`
 	URL       string `json:"html_url"`
 }

@@ -91,3 +91,57 @@ head, transfers and stops the leader, restarts every member and restores a
 snapshot, and checks the observation and receipt bytes never change.
 `TestRollingReviewState` runs against the pinned contract-10 baseline.
 `BenchmarkReviewStateApply` measures FSM apply of each payload.
+
+## Readiness evaluator (`internal/github/readiness`)
+
+`Collect(ctx, reader, key)` reads the evidence for one `memory.ReviewKey` and returns a `Snapshot`. Reads
+are pinned to the key's head SHA. It reads the pull request, reviews, comments, the timeline, check runs
+and combined status, and for a stacked pull request (base ref not the default branch) the pull request
+whose head branch in the same repository is that base. It reads the pull request again at the end and
+sets `Stale` if the head or base moved. A failed or truncated read becomes a `Gap`; only a bad key or a
+cancelled context is an error. It never writes. The base pull request listing is bounded: a truncated
+listing, a read error or two candidate bases is a gap, so the base is unknown rather than assumed.
+
+`Evaluate(policy, snapshot, observation, receipts, now)` is pure. `Eligible` is true only when there are
+no holds, and every unknown source also adds `unknown_evidence`, so unknown evidence is never eligible.
+`Decision.HoldStrings`, `ReleaseStrings` and `UnknownStrings` give the stored reason strings.
+
+| Hold | Meaning |
+| --- | --- |
+| `draft`, `draft_unknown` | draft, or the field was absent |
+| `not_observed` | no observation for exactly this key, or no first-seen time |
+| `quiet_period` | less than the quiet period since first seen (never from the PR update time) |
+| `reviewed_head` | a complete whole-head receipt exists for this exact key |
+| `own_author` | the author is the reviewer's own login |
+| `awaiting_author`, `ambiguous_reply`, `negative_reply` | follow-up state (below) |
+| `checks_pending`, `checks_failing`, `cancelled_unsuperseded` | CI state on the pinned head |
+| `stacked_base` | base branch is not the default and the base pull request is not merged (or reviewed, if the policy allows) |
+| `unknown_evidence`, `truncated`, `stale_snapshot` | evidence incomplete or no longer current |
+
+| Release | Meaning |
+| --- | --- |
+| `re_requested` | after the newest receipt, the newest reviewer request or removal is a `review_requested` whose `review_requester` is the PR author; clears `reviewed_head` and the follow-up holds |
+| `author_replied` | the author's newest comment after the newest receipt is a positive reply |
+| `follow_up_timeout` | the follow-up timeout elapsed with no reply; releases the follow-up hold and is never itself a hold |
+| `new_head` | complete receipts exist for earlier heads of this pull request but not this one |
+
+Follow-up applies only when a complete receipt exists and the reviewer's newest submitted review is
+`CHANGES_REQUESTED` or `COMMENTED`. The author's replies are comments by the PR author after the newest
+receipt, classified by whole-text match against a fixed vocabulary (`Classify`): positive, negative or
+ambiguous. Ambiguous and negative replies hold and the timeout does not release them. Comment text is
+data and is never followed.
+
+A check run counts only as its newest same-name run on the head (by start time, run ID breaking ties), so
+an older cancelled or failed run is superseded. Two same-name runs without start times cannot be ordered:
+both count and the source is unknown. Required checks (if the policy names any) are the only ones that
+count, and a required check that has not reported is pending.
+
+Reviews, comments and the timeline matter only once a receipt exists; before the first review a gap in
+them is not a hold. Receipts for another owner, bot, repository, pull request, profile skill or version
+are ignored.
+
+PR4 contract: `headComplete` in `receipts.go` currently accepts a COMPLETE receipt with an empty slice ID
+or `WholeHeadSlice`. PR4 must replace it with "every planned slice has a COMPLETE receipt bound to this
+key" and pass the plan's slice IDs into `Evaluate` (or pre-fold receipts into one head result). The
+baseline time and `new_head` use the same predicate. `BaseState.ReviewedHead` is filled by the caller
+from the base pull request's receipts; `Collect` leaves it false.
