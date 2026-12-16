@@ -383,3 +383,19 @@ pinned contract-10 baseline `e9c370ce5cd3222ad574e2fec6d16647e592d416`
 (`TestRollingReviewState`), covering mixed leaders, refusal before activation,
 snapshot catch-up, and readback of the observation and receipt after activation
 and member restarts.
+
+### Contract 12: review retirement bound
+
+`lobslaw-data-v12-review-retirement` bounds how many responsibility IDs one owner can
+retire. It is a manual 11 → 12 transition that adds one encrypted bucket,
+`review_retired_counts`, and backfills it from the retired bucket during activation, so
+retirements made under 11 count. It adds no log payload or field: below 12 the FSM writes
+no count and checks no bound, which is exactly contract 11's behaviour, and from 12 it counts
+every delete and refuses a create at `MaxReviewRetiredPerOwner`. Refused creates are
+definite errors; delete is never refused. Install compatible binaries on every member
+before preparing target 12, because members that do not report support block the
+transition. The CI rolling rehearsal uses pinned contract-11 baseline
+`eeca43ad669b26899a12af24864a86555e85bf37` (`TestRollingReviewRetirement`): a mixed
+cluster retires past the bound under 11 with nothing refused or counted, snapshot
+catch-up, activation of 12, then identical backfilled counts on every member, a refused
+create, an allowed delete and other owners unaffected, again after member restarts.

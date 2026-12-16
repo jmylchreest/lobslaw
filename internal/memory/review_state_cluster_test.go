@@ -46,7 +46,7 @@ func (vs reviewVoters) start(t *testing.T, bootstrap bool) {
 			t.Fatal(err)
 		}
 		if bootstrap {
-			if err := store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, contractReviewState) }); err != nil {
+			if err := store.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, contractReviewState, store.cipher) }); err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/dataformat"
+	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -67,7 +68,7 @@ func (s *Store) applyUpgrade(c *pb.UpgradeCommand, index uint64) error {
 			return fmt.Errorf("%w: %v", ErrUpgradeConflict, err)
 		}
 		if next.Active != state.Active {
-			if err := activateContract(tx, next.Active); err != nil {
+			if err := activateContract(tx, next.Active, s.cipher); err != nil {
 				return err
 			}
 		}
@@ -109,7 +110,7 @@ func (s *Store) applyUpgrade(c *pb.UpgradeCommand, index uint64) error {
 
 // Feature branches extend this transaction with their actual schema migration.
 // Contract 4 adds no bucket: it only admits AgentCommitment.watch.
-func activateContract(tx *bolt.Tx, target uint32) error {
+func activateContract(tx *bolt.Tx, target uint32, cipher *crypto.Cipher) error {
 	if target == 1 {
 		return nil
 	}
@@ -134,6 +135,11 @@ func activateContract(tx *bolt.Tx, target uint32) error {
 			}
 		}
 	}
+	if target >= contractReviewRetirement {
+		if err := activateReviewRetirement(tx, cipher); err != nil {
+			return err
+		}
+	}
 	return writeStateFormat(tx, StateFormat{Version: int(target), Protocol: protocol})
 }
 
@@ -146,7 +152,7 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 	if _, ok := entry.Payload.(*pb.LogEntry_EmbedOutboxUpdate); ok && state.Active < contractEmbedOutbox {
 		return errors.New("embedding outbox requires active data contract 3")
 	}
-	if state.Active >= contractReviewState {
+	if state.Active >= contractReviewRetirement {
 		return nil
 	}
 	if c := fieldAbove(entry.ProtoReflect(), state.Active); c != 0 {

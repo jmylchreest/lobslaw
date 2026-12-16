@@ -143,6 +143,12 @@ func (s *rollingRPC) featureAction(action string) (*pb.ChangeUpgradeResponse, bo
 	switch action {
 	case "write-review-state":
 		resp, err = s.writeReviewState()
+	case "write-review-retirements":
+		resp, err = s.writeReviewRetirements()
+	case "write-review-retirement-bound":
+		resp, err = s.writeReviewRetirementBound()
+	case "test-review-retirements", "test-review-retirements-uncounted":
+		resp, err = s.verifyReviewRetirements(action == "test-review-retirements-uncounted")
 	case "test-review-state":
 		resp, err = s.verifyReviewState()
 	case "test-work-restrictions", "test-work-restrictions-omitted":
@@ -421,7 +427,11 @@ func rollingChange(t *testing.T, nodes []*rollingChild, req *pb.ChangeUpgradeReq
 }
 
 func (c *rollingChild) change(r *pb.ChangeUpgradeRequest) (*pb.UpgradeStatusResponse, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	return c.changeWithin(r, 12*time.Second)
+}
+
+func (c *rollingChild) changeWithin(r *pb.ChangeUpgradeRequest, timeout time.Duration) (*pb.UpgradeStatusResponse, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	reply, err := pb.NewUpgradeServiceClient(c.conn).ChangeUpgrade(ctx, r)
 	return reply.GetStatus(), err
@@ -475,6 +485,14 @@ func TestRollingReviewState(t *testing.T) {
 		t.Skip("set LOBSLAW_REVIEW_STATE_BASELINE to the genuine contract-10 test binary")
 	}
 	testRollingContracts(t, old, 10, 11)
+}
+
+func TestRollingReviewRetirement(t *testing.T) {
+	old := os.Getenv("LOBSLAW_REVIEW_RETIREMENT_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_REVIEW_RETIREMENT_BASELINE to the genuine contract-11 test binary")
+	}
+	testRollingContracts(t, old, 11, 12)
 }
 
 func TestRollingWorkRestrictions(t *testing.T) {
@@ -877,6 +895,9 @@ func (rollingEmbedder) Model() string                                    { retur
 
 func (c *rollingChild) writeFeature(target uint32) error {
 	switch target {
+	case 12:
+		_, err := c.change(&pb.ChangeUpgradeRequest{Action: "write-review-retirement-bound"})
+		return err
 	case 11:
 		_, err := c.change(&pb.ChangeUpgradeRequest{Action: "write-review-state"})
 		return err
@@ -935,6 +956,15 @@ func rollingActivate(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingFeatureBeforeActivation(t *testing.T, leader *rollingChild, target uint32) {
 	t.Helper()
+	if target == 12 {
+		if _, err := leader.changeWithin(&pb.ChangeUpgradeRequest{Action: "write-review-retirements"}, rollingRetirementTimeout); err != nil {
+			t.Fatal("retirements over the bound refused before activation", err)
+		}
+		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-review-retirements-uncounted"}); err != nil {
+			t.Fatal("retirements counted before activation", err)
+		}
+		return
+	}
 	if target == 10 {
 		if err := leader.writeFeature(target); err != nil {
 			t.Fatal("restriction-bearing write refused before activation", err)
@@ -1024,10 +1054,13 @@ func rollingVerifyWatch(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingVerifyAudience(t *testing.T, nodes []*rollingChild, target uint32) {
 	t.Helper()
-	if target != 6 && target != 7 && target != 8 && target != 9 && target != 10 && target != 11 {
+	if target != 6 && target != 7 && target != 8 && target != 9 && target != 10 && target != 11 && target != 12 {
 		return
 	}
 	action := "test-work-audience"
+	if target == 12 {
+		action = "test-review-retirements"
+	}
 	if target == 11 {
 		action = "test-review-state"
 	}
@@ -1139,4 +1172,83 @@ func (s *rollingRPC) verifyReviewState() (*pb.ChangeUpgradeResponse, error) {
 		return &pb.ChangeUpgradeResponse{}, nil
 	}
 	return nil, errors.New("receipt lost across rollout")
+}
+
+const rollingRetirementOwner = "user:test"
+
+// rollingRetirementTimeout covers a few thousand replicated proposals through the control RPC.
+const rollingRetirementTimeout = 3 * time.Minute
+
+// rollingRetirementsBeforeActivation is how many IDs the owner retires under contract 11, past the bound.
+const rollingRetirementsBeforeActivation = memory.MaxReviewRetiredPerOwner + 2
+
+func rollingResponsibility(id, owner string) *pb.ReviewResponsibility {
+	return &pb.ReviewResponsibility{Id: id, Owner: owner, BotId: "rolling-reviewer", Repositories: []string{"acme/widgets"}, ProfileSkill: "pr-review", ProfileVersion: "1.0.0", Mode: pb.ReviewMode_REVIEW_MODE_SHADOW}
+}
+
+// writeReviewRetirements retires past the bound and leaves one live responsibility, all under contract 11.
+func (s *rollingRPC) writeReviewRetirements() (*pb.ChangeUpgradeResponse, error) {
+	reviews := memory.NewReviewStateStore(s.node, s.store)
+	ctx, cancel := context.WithTimeout(context.Background(), rollingRetirementTimeout)
+	defer cancel()
+	for i := range rollingRetirementsBeforeActivation {
+		saved, err := reviews.SaveResponsibility(ctx, rollingResponsibility(fmt.Sprintf("retire-%d", i), rollingRetirementOwner))
+		if err != nil {
+			return nil, fmt.Errorf("create %d: %w", i, err)
+		}
+		if err := reviews.DeleteResponsibility(ctx, rollingRetirementOwner, saved.BotId, saved.Id, saved.Revision); err != nil {
+			return nil, fmt.Errorf("retire %d: %w", i, err)
+		}
+	}
+	if _, err := reviews.SaveResponsibility(ctx, rollingResponsibility("rolling-live", rollingRetirementOwner)); err != nil {
+		return nil, err
+	}
+	return &pb.ChangeUpgradeResponse{}, nil
+}
+
+// writeReviewRetirementBound checks the bound after activation: create refused, other owners free, delete allowed.
+func (s *rollingRPC) writeReviewRetirementBound() (*pb.ChangeUpgradeResponse, error) {
+	reviews := memory.NewReviewStateStore(s.node, s.store)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := reviews.SaveResponsibility(ctx, rollingResponsibility("rolling-over", rollingRetirementOwner)); !errors.Is(err, memory.ErrReviewInvalid) || !strings.Contains(err.Error(), "retirement limit") {
+		return nil, fmt.Errorf("create over the bound: %v", err)
+	}
+	if _, err := reviews.SaveResponsibility(ctx, rollingResponsibility("rolling-other", "user:other")); err != nil {
+		return nil, fmt.Errorf("another owner: %w", err)
+	}
+	live, err := reviews.GetResponsibility(ctx, rollingRetirementOwner, "rolling-reviewer", "rolling-live")
+	if err != nil {
+		return nil, err
+	}
+	if err := reviews.DeleteResponsibility(ctx, rollingRetirementOwner, live.BotId, live.Id, live.Revision); err != nil {
+		return nil, fmt.Errorf("delete over the bound: %w", err)
+	}
+	return &pb.ChangeUpgradeResponse{}, nil
+}
+
+// verifyReviewRetirements reads this member's count: none before activation, the backfilled and later retirements after.
+func (s *rollingRPC) verifyReviewRetirements(uncounted bool) (*pb.ChangeUpgradeResponse, error) {
+	reviews := memory.NewReviewStateStore(s.node, s.store)
+	got, err := reviews.RetiredResponsibilities(context.Background(), rollingRetirementOwner)
+	if err != nil {
+		return nil, err
+	}
+	want := uint64(rollingRetirementsBeforeActivation + 1)
+	if uncounted {
+		want = 0
+	}
+	if got != want {
+		return nil, fmt.Errorf("retired count = %d, want %d", got, want)
+	}
+	if uncounted {
+		if _, err := s.store.Get(memory.BucketReviewRetiredCounts, "x"); err == nil || memory.IsNotFound(err) {
+			return nil, fmt.Errorf("counts bucket exists before activation: %v", err)
+		}
+		return &pb.ChangeUpgradeResponse{}, nil
+	}
+	if n, err := reviews.RetiredResponsibilities(context.Background(), "user:other"); err != nil || n != 0 {
+		return nil, fmt.Errorf("other owner count = %d, %v", n, err)
+	}
+	return &pb.ChangeUpgradeResponse{}, nil
 }

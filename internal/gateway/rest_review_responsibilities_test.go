@@ -1,0 +1,308 @@
+package gateway
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"iter"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/jmylchreest/lobslaw/internal/bots"
+	"github.com/jmylchreest/lobslaw/internal/console"
+	"github.com/jmylchreest/lobslaw/pkg/config"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
+)
+
+type memReviews struct {
+	recs  map[string]*pb.ReviewResponsibility
+	calls int
+	fail  error
+}
+
+func (m *memReviews) SaveResponsibility(_ context.Context, rec *pb.ReviewResponsibility) (*pb.ReviewResponsibility, error) {
+	m.calls++
+	if m.fail != nil {
+		return nil, m.fail
+	}
+	if cur, ok := m.recs[rec.Id]; ok && cur.Revision != rec.Revision || !ok && rec.Revision != 0 {
+		return nil, fmt.Errorf("%w: stale", types.ErrConflict)
+	}
+	saved := proto.Clone(rec).(*pb.ReviewResponsibility)
+	saved.Revision++
+	m.recs[rec.Id] = saved
+	return proto.Clone(saved).(*pb.ReviewResponsibility), nil
+}
+
+func (m *memReviews) GetResponsibility(_ context.Context, owner, botID, id string) (*pb.ReviewResponsibility, error) {
+	m.calls++
+	if m.fail != nil {
+		return nil, m.fail
+	}
+	rec, ok := m.recs[id]
+	if !ok || rec.Owner != owner || rec.BotId != botID {
+		return nil, bots.ErrNotFound
+	}
+	return proto.Clone(rec).(*pb.ReviewResponsibility), nil
+}
+
+func (m *memReviews) ListResponsibilities(_ context.Context, owner, botID string) iter.Seq2[*pb.ReviewResponsibility, error] {
+	m.calls++
+	return func(yield func(*pb.ReviewResponsibility, error) bool) {
+		for _, r := range m.recs {
+			if r.Owner == owner && r.BotId == botID && !yield(proto.Clone(r).(*pb.ReviewResponsibility), nil) {
+				return
+			}
+		}
+	}
+}
+
+func (m *memReviews) DeleteResponsibility(_ context.Context, owner, botID, id string, revision uint64) error {
+	m.calls++
+	rec, ok := m.recs[id]
+	if !ok || rec.Owner != owner || rec.BotId != botID {
+		return bots.ErrNotFound
+	}
+	if rec.Revision != revision {
+		return fmt.Errorf("%w: stale", types.ErrConflict)
+	}
+	delete(m.recs, id)
+	return nil
+}
+
+type reviewSkillSet map[string]string
+
+func (s reviewSkillSet) ProfileVersion(name string) (string, bool) { v, ok := s[name]; return v, ok }
+
+type reviewRig struct {
+	srv   *Server
+	store *memReviews
+	alice string
+	bob   string
+}
+
+func newReviewRig(t *testing.T) *reviewRig {
+	t.Helper()
+	store := &memReviews{recs: map[string]*pb.ReviewResponsibility{}}
+	users := append(enrolledAlice(), config.UserConfig{ID: "bob", Channels: []config.UserChannelAddrConfig{{Type: ChannelREST, Address: "bob@idp"}}})
+	srv := NewServer(RESTConfig{
+		JWTValidator: webAuthValidator(t), Users: users, RequireAuth: true,
+		Bots:         stubBots{rec: &pb.BotRecord{Id: "worker", Owner: "user:alice", Revision: 1}},
+		Reviews:      store,
+		ReviewSkills: reviewSkillSet{"pr-review": "1.2.0"},
+	}, &captureRunner{})
+	rig := &reviewRig{srv: srv, store: store, alice: mintJWTWith(t, "alice@idp", nil), bob: mintJWTWith(t, "bob@idp", nil)}
+	for _, user := range []string{"alice", "bob"} {
+		if err := srv.logins.put(&loginSession{ID: user, UserID: user, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return rig
+}
+
+func (r *reviewRig) do(method, path, token, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	w := httptest.NewRecorder()
+	r.srv.handleBots(w, req)
+	return w
+}
+
+func decodeReview(t *testing.T, w *httptest.ResponseRecorder) console.ReviewResponsibilityView {
+	t.Helper()
+	var v console.ReviewResponsibilityView
+	if err := json.NewDecoder(io.LimitReader(w.Body, 1<<20)).Decode(&v); err != nil {
+		t.Fatalf("decode %q: %v", w.Body.String(), err)
+	}
+	return v
+}
+
+const reviewBase = "/v1/bots/worker/review-responsibilities"
+
+func TestReviewRoutesRefuseNonOwnersAndAnonymous(t *testing.T) {
+	t.Parallel()
+	rig := newReviewRig(t)
+	created := decodeReview(t, rig.do(http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review"}`))
+	item := fmt.Sprintf("%s/%s", reviewBase, created.ID)
+	calls := rig.store.calls
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodGet, reviewBase, ""},
+		{http.MethodPost, reviewBase, `{"repositories":["acme/widgets"],"profile_skill":"pr-review"}`},
+		{http.MethodGet, item, ""},
+		{http.MethodPatch, item, `{"revision":1,"quiet_period":"1m"}`},
+		{http.MethodDelete, item + "?revision=1", ""},
+		{http.MethodPost, item + "/mode", `{"mode":"active","reason":"go","revision":1}`},
+	} {
+		if w := rig.do(tc.method, tc.path, rig.bob, tc.body); w.Code != http.StatusForbidden {
+			t.Errorf("non-owner %s %s: %d %s", tc.method, tc.path, w.Code, w.Body)
+		}
+		if w := rig.do(tc.method, tc.path, "", tc.body); w.Code != http.StatusUnauthorized {
+			t.Errorf("anonymous %s %s: %d %s", tc.method, tc.path, w.Code, w.Body)
+		}
+	}
+	if rig.store.calls != calls || rig.store.recs[created.ID].Revision != created.Revision {
+		t.Fatal("a refused caller reached the store")
+	}
+}
+
+func (r *reviewRig) expect(t *testing.T, label string, want int, method, path, token, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	w := r.do(method, path, token, body)
+	if w.Code != want {
+		t.Fatalf("%s: %d want %d: %s", label, w.Code, want, w.Body)
+	}
+	return w
+}
+
+func TestReviewCreateIgnoresClientIdentityAndModeOverREST(t *testing.T) {
+	t.Parallel()
+	rig := newReviewRig(t)
+	w := rig.expect(t, "create", http.StatusCreated, http.MethodPost, reviewBase, rig.alice, `{"id":"chosen","owner":"user:bob","bot_id":"elsewhere","mode":"active","revision":9,"mode_changed_by":"user:bob","repositories":["Acme/Widgets"],"profile_skill":"pr-review"}`)
+	created := decodeReview(t, w)
+	stored := rig.store.recs[created.ID]
+	if created.ID == "chosen" || stored.Owner != "user:alice" || stored.BotId != "worker" || stored.Mode != pb.ReviewMode_REVIEW_MODE_SHADOW || stored.ModeChangedBy != "" || created.Revision != 1 {
+		t.Fatalf("client-supplied identity or mode was honoured: %+v", stored)
+	}
+	if _, ok := rig.store.recs["chosen"]; ok {
+		t.Fatal("client-chosen id was stored")
+	}
+	w = rig.expect(t, "patch", http.StatusOK, http.MethodPatch, reviewBase+"/"+created.ID, rig.alice, `{"revision":1,"quiet_period":"1m","mode":"active","owner":"user:bob"}`)
+	if patched := decodeReview(t, w); patched.Mode != "shadow" || rig.store.recs[created.ID].Owner != "user:alice" {
+		t.Fatalf("patch moved mode or owner: %+v", patched)
+	}
+}
+
+func TestReviewReadsAndRevisionChecksOverREST(t *testing.T) {
+	t.Parallel()
+	rig := newReviewRig(t)
+	created := decodeReview(t, rig.expect(t, "create", http.StatusCreated, http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review"}`))
+	item := reviewBase + "/" + created.ID
+	if w := rig.expect(t, "list", http.StatusOK, http.MethodGet, reviewBase, rig.alice, ""); !strings.Contains(w.Body.String(), created.ID) || !strings.Contains(w.Body.String(), `"responsibilities"`) {
+		t.Fatalf("list body %s", w.Body)
+	}
+	if got := decodeReview(t, rig.expect(t, "get", http.StatusOK, http.MethodGet, item, rig.alice, "")); got.ID != created.ID {
+		t.Fatalf("get returned %+v", got)
+	}
+	rig.expect(t, "stale patch", http.StatusConflict, http.MethodPatch, item, rig.alice, `{"revision":7,"quiet_period":"1m"}`)
+	rig.expect(t, "patch without revision", http.StatusConflict, http.MethodPatch, item, rig.alice, `{"quiet_period":"1m"}`)
+	rig.expect(t, "stale mode", http.StatusConflict, http.MethodPost, item+"/mode", rig.alice, `{"mode":"active","reason":"matched","revision":7}`)
+	rig.expect(t, "mode without a reason", http.StatusBadRequest, http.MethodPost, item+"/mode", rig.alice, `{"mode":"active","revision":1}`)
+	rig.expect(t, "delete without revision", http.StatusBadRequest, http.MethodDelete, item, rig.alice, "")
+	rig.expect(t, "stale delete", http.StatusConflict, http.MethodDelete, item+"?revision=7", rig.alice, "")
+	if rig.store.recs[created.ID].Revision != 1 {
+		t.Fatal("a refused request changed the record")
+	}
+}
+
+func TestReviewCutoverRollbackAndDeleteOverREST(t *testing.T) {
+	t.Parallel()
+	rig := newReviewRig(t)
+	created := decodeReview(t, rig.expect(t, "create", http.StatusCreated, http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review","quiet_period":"2m"}`))
+	item := reviewBase + "/" + created.ID
+	active := decodeReview(t, rig.expect(t, "cutover", http.StatusOK, http.MethodPost, item+"/mode", rig.alice, `{"mode":"active","reason":"matched legacy","revision":1}`))
+	if active.Mode != "active" || active.ModeChangedBy != "user:alice" || active.ModeReason != "matched legacy" || active.ModeChangedAt == "" || active.QuietPeriod != "2m0s" || active.Revision != 2 {
+		t.Fatalf("cutover view %+v", active)
+	}
+	back := decodeReview(t, rig.expect(t, "rollback", http.StatusOK, http.MethodPost, item+"/mode", rig.alice, `{"mode":"shadow","reason":"too noisy","revision":2}`))
+	if back.Mode != "shadow" || back.ModeReason != "too noisy" || back.Revision != 3 {
+		t.Fatalf("rollback view %+v", back)
+	}
+	rig.expect(t, "delete", http.StatusNoContent, http.MethodDelete, item+"?revision=3", rig.alice, "")
+	rig.expect(t, "get after delete", http.StatusNotFound, http.MethodGet, item, rig.alice, "")
+}
+
+func TestReviewRoutesRejectInvalidBodiesAndShapes(t *testing.T) {
+	t.Parallel()
+	rig := newReviewRig(t)
+	for name, tc := range map[string]struct {
+		method, path, body string
+		want               int
+	}{
+		"unknown skill":      {http.MethodPost, reviewBase, `{"repositories":["acme/widgets"],"profile_skill":"nope"}`, http.StatusBadRequest},
+		"wildcard repo":      {http.MethodPost, reviewBase, `{"repositories":["acme/*"],"profile_skill":"pr-review"}`, http.StatusBadRequest},
+		"malformed repo":     {http.MethodPost, reviewBase, `{"repositories":["acme"],"profile_skill":"pr-review"}`, http.StatusBadRequest},
+		"malformed json":     {http.MethodPost, reviewBase, `{`, http.StatusBadRequest},
+		"collection method":  {http.MethodPut, reviewBase, ``, http.StatusMethodNotAllowed},
+		"item method":        {http.MethodPut, reviewBase + "/rr-x", ``, http.StatusMethodNotAllowed},
+		"mode method":        {http.MethodGet, reviewBase + "/rr-x/mode", ``, http.StatusMethodNotAllowed},
+		"unknown subroute":   {http.MethodGet, reviewBase + "/rr-x/other", ``, http.StatusNotFound},
+		"too deep":           {http.MethodGet, reviewBase + "/rr-x/mode/extra", ``, http.StatusNotFound},
+		"missing record":     {http.MethodGet, reviewBase + "/rr-missing", ``, http.StatusNotFound},
+		"empty id":           {http.MethodGet, reviewBase + "//mode", ``, http.StatusNotFound},
+		"non numeric rev":    {http.MethodDelete, reviewBase + "/rr-x?revision=abc", ``, http.StatusBadRequest},
+		"negative revision":  {http.MethodDelete, reviewBase + "/rr-x?revision=-1", ``, http.StatusBadRequest},
+		"mode on missing id": {http.MethodPost, reviewBase + "/rr-missing/mode", `{"mode":"active","reason":"x","revision":1}`, http.StatusNotFound},
+	} {
+		if w := rig.do(tc.method, tc.path, rig.alice, tc.body); w.Code != tc.want {
+			t.Errorf("%s: %d want %d: %s", name, w.Code, tc.want, w.Body)
+		}
+	}
+	if len(rig.store.recs) != 0 {
+		t.Fatal("an invalid request stored a record")
+	}
+}
+
+func TestReviewRoutesMapStoreFailuresToDefiniteStatuses(t *testing.T) {
+	t.Parallel()
+	rig := newReviewRig(t)
+	for name, tc := range map[string]struct {
+		err  error
+		want int
+	}{
+		"rejected by the leader": {fmt.Errorf("%w: review responsibility limit reached", console.ErrInvalid), http.StatusBadRequest},
+		"no leader":              {fmt.Errorf("%w: no leader", console.ErrUnavailable), http.StatusServiceUnavailable},
+		"conflict":               {fmt.Errorf("%w: stale", types.ErrConflict), http.StatusConflict},
+		"unclassified fault":     {errors.New("disk exploded"), http.StatusInternalServerError},
+	} {
+		rig.store.fail = tc.err
+		if w := rig.do(http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review"}`); w.Code != tc.want {
+			t.Errorf("%s: %d want %d: %s", name, w.Code, tc.want, w.Body)
+		}
+	}
+}
+
+func TestReviewRoutesUnavailableWithoutState(t *testing.T) {
+	t.Parallel()
+	rig := newReviewRig(t)
+	rig.srv.cfg.Reviews = nil
+	if w := rig.do(http.MethodGet, reviewBase, rig.alice, ""); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestReviewRoutesEnforceCookieCSRF(t *testing.T) {
+	t.Parallel()
+	rig := newReviewRig(t)
+	do := func(method, origin, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://console"+reviewBase, strings.NewReader(body))
+		r.AddCookie(&http.Cookie{Name: LoginCookieName, Value: "alice"})
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		w := httptest.NewRecorder()
+		rig.srv.handleBots(w, r)
+		return w
+	}
+	const body = `{"repositories":["acme/widgets"],"profile_skill":"pr-review"}`
+	for _, origin := range []string{"", "http://elsewhere"} {
+		if w := do(http.MethodPost, origin, body); w.Code != http.StatusForbidden || len(rig.store.recs) != 0 {
+			t.Fatalf("cross-site create %q: %d %s", origin, w.Code, w.Body)
+		}
+	}
+	if w := do(http.MethodPost, "http://console", body); w.Code != http.StatusCreated {
+		t.Fatalf("same-origin create: %d %s", w.Code, w.Body)
+	}
+	if w := do(http.MethodGet, "", ""); w.Code != http.StatusOK {
+		t.Fatalf("cookie read: %d %s", w.Code, w.Body)
+	}
+}

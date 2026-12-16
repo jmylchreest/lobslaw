@@ -213,6 +213,10 @@ type RESTConfig struct {
 	Routines RoutineAPI
 	Memory   MemoryAPI
 	Hearth   HearthWorkspace
+
+	// Reviews and ReviewSkills back /v1/bots/{id}/review-responsibilities. Nil returns 503.
+	Reviews      ReviewStore
+	ReviewSkills ReviewSkills
 }
 
 // PlanService is the subset of lobslawv1.PlanServiceServer that the

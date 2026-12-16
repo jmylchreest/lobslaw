@@ -2,6 +2,7 @@ package memory
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 
@@ -182,11 +183,23 @@ func (f *FSM) checkReviewResponsibilityNotRetired(id string) error {
 	return nil
 }
 
-// retireReviewResponsibility moves the record to the retired bucket and drops its decisions in one transaction.
+// retireReviewResponsibility moves the record to the retired bucket and drops its decisions in one transaction; from contract 12 it also counts the owner's retirement.
 func (f *FSM) retireReviewResponsibility(current *lobslawv1.ReviewResponsibility) error {
 	raw, err := proto.Marshal(&lobslawv1.ReviewResponsibility{Id: current.Id, Owner: current.Owner, BotId: current.BotId, Revision: current.Revision})
 	if err != nil {
 		return fmt.Errorf("marshal %s record: %w", BucketReviewResponsibilitiesRetired, err)
+	}
+	counted, err := f.reviewRetirementActive()
+	if err != nil {
+		return err
+	}
+	var count []byte
+	if counted {
+		retired, err := f.retiredCount(current.Owner)
+		if err != nil {
+			return err
+		}
+		count = binary.BigEndian.AppendUint64(nil, retired+1)
 	}
 	return f.batch(func(b *StoreBatch) error {
 		if err := b.Delete(BucketReviewResponsibilities, current.Id); err != nil {
@@ -194,6 +207,11 @@ func (f *FSM) retireReviewResponsibility(current *lobslawv1.ReviewResponsibility
 		}
 		if err := b.Put(BucketReviewResponsibilitiesRetired, current.Id, raw); err != nil {
 			return err
+		}
+		if counted {
+			if err := b.Put(BucketReviewRetiredCounts, reviewRetiredCountKey(current.Owner), count); err != nil {
+				return err
+			}
 		}
 		return b.DeletePrefix(BucketReviewDecisions, reviewDecisionPrefix(current.Id))
 	})
@@ -236,6 +254,17 @@ func (f *FSM) checkReviewResponsibilityCapacity(owner string) error {
 	}
 	if total >= MaxReviewResponsibilities || owned >= MaxReviewResponsibilitiesPerOwner {
 		return reviewInvalid("review responsibility limit reached")
+	}
+	counted, err := f.reviewRetirementActive()
+	if err != nil || !counted {
+		return err
+	}
+	retired, err := f.retiredCount(owner)
+	if err != nil {
+		return err
+	}
+	if retired >= MaxReviewRetiredPerOwner {
+		return reviewInvalid("review responsibility retirement limit reached")
 	}
 	return nil
 }

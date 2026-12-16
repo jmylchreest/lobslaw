@@ -31,7 +31,7 @@ func newContractOutboxStore(t *testing.T, active uint32) *Store {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	if active > 1 {
-		if err := s.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, active) }); err != nil {
+		if err := s.loadDB().Update(func(tx *bolt.Tx) error { return activateContract(tx, active, s.cipher) }); err != nil {
 			t.Fatal(err)
 		}
 	}

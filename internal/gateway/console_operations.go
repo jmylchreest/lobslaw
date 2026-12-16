@@ -10,12 +10,12 @@ import (
 
 // Transport authentication supplies claims; operations repeat resource authorization.
 func (s *Server) consoleOperations() *console.Service {
-	cfg := console.Config{Bots: s.cfg.Bots, Groups: s.cfg.Groups, Inbox: s.cfg.Inbox, Transcripts: s.cfg.Transcripts, Routines: s.cfg.Routines, Memory: s.cfg.Memory, Tools: s.cfg.Tools, Plan: s.cfg.Plan, Prompts: consolePromptAdapter{s.cfg.Prompts}, Logger: s.log}
+	cfg := console.Config{Bots: s.cfg.Bots, Groups: s.cfg.Groups, Inbox: s.cfg.Inbox, Transcripts: s.cfg.Transcripts, Routines: s.cfg.Routines, Memory: s.cfg.Memory, Tools: s.cfg.Tools, Plan: s.cfg.Plan, Reviews: s.cfg.Reviews, ReviewSkills: s.cfg.ReviewSkills, Prompts: consolePromptAdapter{s.cfg.Prompts}, Logger: s.log}
 	if s.cfg.Config != nil {
 		cfg.Chains = s.cfg.Config.Compute.Chains
 	}
 	if !s.teamsReady() {
-		cfg.Bots, cfg.Groups, cfg.Inbox = nil, nil, nil
+		cfg.Bots, cfg.Groups, cfg.Inbox, cfg.Reviews = nil, nil, nil, nil
 	}
 	return console.New(cfg)
 }

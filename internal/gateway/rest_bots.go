@@ -60,9 +60,12 @@ func (s *Server) handleBots(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	botID, reviewTail, isReview := reviewRoute(rest)
 	switch {
 	case rest == "":
 		s.handleBotCollection(w, r)
+	case isReview:
+		s.handleBotReviews(w, r, botID, reviewTail)
 	case strings.HasSuffix(rest, "/inbox"):
 		s.handleBotInbox(w, r, strings.TrimSuffix(rest, "/inbox"))
 	case strings.HasSuffix(rest, "/messages"):
