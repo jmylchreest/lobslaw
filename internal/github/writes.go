@@ -110,6 +110,9 @@ func (s *Service) Review(ctx context.Context, owner, repo string, number int, in
 	if len(input.Comments) > 0 && input.CommitID == "" {
 		return WriteResult{}, errors.New("github: commit_id required for inline comments")
 	}
+	if input.Event != "COMMENT" && input.CommitID == "" {
+		return WriteResult{}, errors.New("github: commit_id required for APPROVE and REQUEST_CHANGES reviews")
+	}
 	for _, c := range input.Comments {
 		if err := validateFilePath(c.Path); err != nil {
 			return WriteResult{}, err
@@ -122,7 +125,27 @@ func (s *Service) Review(ctx context.Context, owner, repo string, number int, in
 	if err != nil {
 		return WriteResult{}, err
 	}
+	if input.CommitID != "" {
+		if err := s.requireHead(ctx, root, token, number, input.CommitID, "reviewing"); err != nil {
+			return WriteResult{}, err
+		}
+	}
 	return s.write(ctx, http.MethodPost, fmt.Sprintf("%s/pulls/%d/reviews", root, number), token, "review", owner, repo, number, input, nil)
+}
+
+func (s *Service) requireHead(ctx context.Context, root, token string, number int, want, action string) error {
+	var pr struct {
+		Head struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+	}
+	if _, err := s.readJSON(ctx, fmt.Sprintf("%s/pulls/%d", root, number), token, &pr); err != nil {
+		return err
+	}
+	if pr.Head.SHA != want {
+		return fmt.Errorf("github: pull request head changed; review the new head before %s", action)
+	}
+	return nil
 }
 
 func (s *Service) Merge(ctx context.Context, owner, repo string, number int, expectedHead, decision string) (WriteResult, error) {
@@ -136,16 +159,8 @@ func (s *Service) Merge(ctx context.Context, owner, repo string, number int, exp
 	if err != nil {
 		return WriteResult{}, err
 	}
-	var pr struct {
-		Head struct {
-			SHA string `json:"sha"`
-		} `json:"head"`
-	}
-	if _, err := s.readJSON(ctx, fmt.Sprintf("%s/pulls/%d", root, number), token, &pr); err != nil {
+	if err := s.requireHead(ctx, root, token, number, expectedHead, "merging"); err != nil {
 		return WriteResult{}, err
-	}
-	if pr.Head.SHA != expectedHead {
-		return WriteResult{}, errors.New("github: pull request head changed; review the new head before merging")
 	}
 	input := struct {
 		SHA    string `json:"sha"`
