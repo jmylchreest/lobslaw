@@ -24,6 +24,7 @@ func TestConsoleJSONBodiesAreBounded(t *testing.T) {
 		method  string
 		path    string
 		handler http.HandlerFunc
+		noAuth  bool
 	}{
 		{name: "create bot", method: http.MethodPost, path: "/v1/bots", handler: srv.handleBots},
 		{name: "patch bot", method: http.MethodPatch, path: "/v1/bots/worker", handler: srv.handleBots},
@@ -32,6 +33,7 @@ func TestConsoleJSONBodiesAreBounded(t *testing.T) {
 		{name: "create group", method: http.MethodPost, path: "/v1/groups", handler: srv.handleGroups},
 		{name: "patch group", method: http.MethodPatch, path: "/v1/groups/team", handler: srv.handleGroups},
 		{name: "sign-in code", method: http.MethodPost, path: "/v1/session/code", handler: srv.handleSessionCode},
+		{name: "sign-in without credentials", method: http.MethodPost, path: "/v1/session", handler: srv.handleSessionLogin, noAuth: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := strings.Repeat(" ", int(consoleBodyLimit)) + `{"kind":"invalid"}`
@@ -39,7 +41,9 @@ func TestConsoleJSONBodiesAreBounded(t *testing.T) {
 				req := httptest.NewRequest(tc.method, tc.path,
 					strings.NewReader(body))
 				req.ContentLength = length
-				req.Header.Set("Authorization", "Bearer "+token)
+				if !tc.noAuth {
+					req.Header.Set("Authorization", "Bearer "+token)
+				}
 				out := httptest.NewRecorder()
 				tc.handler(out, req)
 				if out.Code != http.StatusRequestEntityTooLarge {
