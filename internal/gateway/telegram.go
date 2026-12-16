@@ -331,6 +331,7 @@ type TelegramHandler struct {
 	// twice for one user intent.
 	inflightMu sync.Mutex
 	seenUpdate map[int64]time.Time // update_id → first-seen time
+	lastSweep  time.Time           // last full reap of seenUpdate
 
 	// conv is the per-chat conversation transcript feeding
 	// ProcessMessageRequest.ConversationHistory: durable when a
@@ -1291,23 +1292,22 @@ func (h *TelegramHandler) sendText(chatID int64, text string) {
 	}
 }
 
-// firstSeen returns true if update_id is new. Entries older than
-// 5 minutes are reaped during the check so the map stays bounded.
+// firstSeen reports whether update_id is new, sweeping stale entries once per TTL.
 func (h *TelegramHandler) firstSeen(updateID int64) bool {
 	h.inflightMu.Lock()
 	defer h.inflightMu.Unlock()
 
-	// Opportunistic reap. O(n) across every call which is fine for
-	// personal-scale bots (tens of updates/minute at most); upgrade
-	// to a proper LRU if a deployment ever hits tens of thousands.
 	now := time.Now()
-	for id, t := range h.seenUpdate {
-		if now.Sub(t) > telegramUnknownUserDedupTTL {
-			delete(h.seenUpdate, id)
+	if now.Sub(h.lastSweep) > telegramUnknownUserDedupTTL {
+		for id, t := range h.seenUpdate {
+			if now.Sub(t) > telegramUnknownUserDedupTTL {
+				delete(h.seenUpdate, id)
+			}
 		}
+		h.lastSweep = now
 	}
 
-	if _, seen := h.seenUpdate[updateID]; seen {
+	if t, seen := h.seenUpdate[updateID]; seen && now.Sub(t) <= telegramUnknownUserDedupTTL {
 		return false
 	}
 	h.seenUpdate[updateID] = now
