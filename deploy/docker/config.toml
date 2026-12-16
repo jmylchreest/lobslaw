@@ -258,32 +258,23 @@ priority = 20
 name        = "gog"
 description = "Google Workspace CLI for Gmail, Calendar, Drive, Contacts, Sheets, and Docs"
 detect      = "gog --version"
-# Version pinning options:
-#   "0.14.0"  — pin to that exact version. Operator bumps to
-#               upgrade; boot detects the mismatch and reinstalls.
-#   "latest"  — query the GitHub releases API at boot, resolve to
-#               the actual tag, substitute {{version}} and
-#               {{stripv}} into the install URL, install or upgrade
-#               as needed. The catch: GitHub's unauthenticated API
-#               is 60 req/hr per IP — pin specific versions in
-#               environments with many gh-release binaries.
-#   ""        — no version check. Auto-install only when missing.
-version     = "latest"
+# Pinned so boot never installs an unverified release. To upgrade, bump
+# version and both checksums together (digests are on the GitHub release
+# assets). Boot skips gh-release specs without a checksum or on "latest".
+version     = "0.49.0"
 
 # Linux amd64 prebuilt binary from the GitHub release. The
 # gh-release manager downloads the asset, extracts the binary
 # (auto-detects tar.gz/zip/bare-binary), and lands it under
 # /lobslaw/usr/local/bin/<name> with the executable bit set.
-# Optional checksum: pin sha256 of the asset for supply-chain
-# integrity (set checksum = "sha256:<hex>"); leave empty to trust
-# the release as-published.
+# checksum = "sha256:<hex>" of the asset is required for boot installs.
 [[binary.install]]
 os      = "linux"
 arch    = "amd64"
 manager = "gh-release"
 package = "gog"
 url     = "https://github.com/steipete/gogcli/releases/download/v{{version}}/gogcli_{{version}}_linux_amd64.tar.gz"
-# checksum = "sha256:..."
+checksum = "sha256:f9e382a102ea6e0a4d5138b1f756768f9bc8b08e7d9fd84e22915cbd70ab5244"
 
 [[binary.install]]
 os      = "linux"
@@ -291,6 +282,7 @@ arch    = "arm64"
 manager = "gh-release"
 package = "gog"
 url     = "https://github.com/steipete/gogcli/releases/download/v{{version}}/gogcli_{{version}}_linux_arm64.tar.gz"
+checksum = "sha256:200c935e4d9fdc52106d7e29cdd0a845cfe27a15815cb6a47d9470a204487105"
 
 [[binary.install]]
 os      = "darwin"
