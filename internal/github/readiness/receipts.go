@@ -87,6 +87,15 @@ func (e *evaluation) receipts(receipts []*lobslawv1.ReviewReceipt, planned []str
 			e.baseline, e.hasBaseline = at, true
 		}
 	}
+	for _, h := range e.snap.Earlier {
+		if !samePullRequest(key, h.Key) || h.Key.HeadSHA == key.HeadSHA || h.CompletedAt.IsZero() {
+			continue
+		}
+		earlier = true
+		if !e.hasBaseline || h.CompletedAt.After(e.baseline) {
+			e.baseline, e.hasBaseline = h.CompletedAt, true
+		}
+	}
 	if !e.hasBaseline {
 		return false
 	}

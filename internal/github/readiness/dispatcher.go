@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"iter"
 	"math"
 	"slices"
 	"strings"
@@ -28,6 +29,7 @@ const MaxDispatchPerRun = 2
 // DispatchState is the replicated contract-11 state the dispatcher consumes.
 type DispatchState interface {
 	ReceiptStore
+	PRHeads(ctx context.Context, owner, botID, repository string, pr uint64) iter.Seq2[*pb.ReviewHeadEntry, error]
 	Observe(context.Context, *pb.ReviewObservation) (*pb.ReviewObservation, error)
 	AppendDecision(context.Context, *pb.ReviewDecision) error
 }
@@ -127,6 +129,7 @@ func (d Dispatcher) Run(ctx context.Context, in DispatchInput) (DispatchResult, 
 	if err != nil {
 		return out, err
 	}
+	d.loadHistory(ctx, policy, &snap)
 	out.Decision = Evaluate(policy, snap, obs, receipts, planned, now)
 	var pending []reviewDispatch
 	if out.Decision.Eligible {
@@ -149,6 +152,39 @@ func (d Dispatcher) Run(ctx context.Context, in DispatchInput) (DispatchResult, 
 		out.Queued = append(out.Queued, work.id)
 	}
 	return out, nil
+}
+
+// loadHistory fills the earlier completed heads and the stacked base's reviewed state; a failed read leaves the old hold or adds an unknown source, never a release.
+func (d Dispatcher) loadHistory(ctx context.Context, policy Policy, snap *Snapshot) {
+	key := snap.Key
+	snap.Earlier = snap.Earlier[:0]
+	for h, err := range d.State.PRHeads(ctx, key.Owner, key.BotID, key.Repository, key.PRNumber) {
+		if err != nil {
+			snap.Earlier = nil
+			snap.Gaps = append(snap.Gaps, Gap{Source: SourceHistory})
+			break
+		}
+		if h.GetCompletedAt().CheckValid() != nil {
+			continue
+		}
+		snap.Earlier = append(snap.Earlier, EarlierHead{Key: memory.ReviewKeyOf(h), CompletedAt: h.GetCompletedAt().AsTime()})
+	}
+	snap.Base.ReviewedHead = policy.StackPolicy == pb.ReviewStackPolicy_REVIEW_STACK_POLICY_BASE_MERGED_OR_REVIEWED && d.baseReviewed(ctx, *snap)
+}
+
+// baseReviewed is true when the matched base pull request's current head has a valid head-complete marker under this profile.
+func (d Dispatcher) baseReviewed(ctx context.Context, snap Snapshot) bool {
+	key, base := snap.Key, snap.Base
+	if !snap.stacked() || !base.Found || base.Merged || base.Number == 0 {
+		return false
+	}
+	baseKey := memory.ReviewKey{Owner: key.Owner, BotID: key.BotID, Repository: key.Repository, PRNumber: base.Number, HeadSHA: base.HeadSHA, BaseSHA: base.BaseSHA, ProfileSkill: key.ProfileSkill, ProfileVersion: key.ProfileVersion}
+	receipts, err := ReceiptsOf(d.State.Receipts(ctx, baseKey))
+	if err != nil {
+		return false
+	}
+	i := slices.IndexFunc(receipts, func(r *pb.ReviewReceipt) bool { return headMarker(r) && memory.ReviewKeyOf(r) == baseKey })
+	return i >= 0 && BaseReviewed(key, baseKey, receipts[i].GetCoveredPaths(), receipts)
 }
 
 func newObservation(r *pb.ReviewResponsibility, key memory.ReviewKey) *pb.ReviewObservation {

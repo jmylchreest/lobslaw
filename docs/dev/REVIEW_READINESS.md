@@ -384,6 +384,22 @@ plan (another attempt) cannot clear the hold. For earlier heads, only well-forme
 re-requests and follow-up) and release `new_head`; a lone completed slice never does, and nothing for an earlier head can
 clear a hold. A caller fills `BaseState.ReviewedHead` for a stacked base with `BaseReviewed`,
 which uses `HeadReviewed` on the base pull request's own key and plan and also requires the base head to equal the child's pinned base SHA.
+
+**Earlier heads and reviewed bases in the dispatcher.** After harvest, the dispatcher reads the pull request's
+head index once (`PRHeads`, at most `MaxReviewHeadsPerPR` entries, one prefix read) and fills `Snapshot.Earlier`.
+`Evaluate` counts an entry only when it matches the key in every identity field except head and base, so another
+owner, bot, repository, pull request, profile skill or profile version never counts, and an entry for the current
+head is not an earlier head. Entries date the baseline for `new_head`, follow-up and re-request exactly like an
+earlier head's marker. Below contract 14 the index is empty and the decision is unchanged. A failed read adds the
+`review_history` unknown source, which holds; it never releases.
+
+`Collect` keeps the matched base pull request's number, head SHA and base SHA in `BaseState`. When the policy is
+`base_merged_or_reviewed` and the base is found and not merged, the dispatcher derives the base key (same owner,
+bot, repository, skill and version, the base pull request's number and its current head and base), reads that
+key's receipts and sets `ReviewedHead` only when a well-formed head-complete marker exists and `BaseReviewed`
+holds for the slices it lists. A base whose head moved after its review is no longer the child's pinned base, so it
+is not matched and the hold stays; a failed read leaves `ReviewedHead` false.
+
 ## Explicit shadow dispatcher
 
 `github:review-shadow` is a native scheduled-task handler. It runs only when contract
@@ -444,8 +460,7 @@ vouches for and a run costs one extra read however many slices finished. A newer
 substitute for recorded reads. Missing rules or paths stay PARTIAL, unknown execution
 stays UNCERTAIN, and every planned slice must be COMPLETE before the head is reviewed.
 Non-terminal tasks are left alone. Partial and uncertain slices are not automatically
-requeued, and author re-requests do not yet create a new attempt. Receipt history
-queries across earlier heads, automatic retry planning, base-reviewed stack release,
+requeued, and author re-requests do not yet create a new attempt. Automatic retry planning,
 active mode, owner configuration UI and production cutover remain follow-up work. An
 already completed inbox item is not reused as a fresh review.
 

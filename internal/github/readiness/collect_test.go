@@ -87,6 +87,7 @@ func summary(headRef, headRepo, mergedAt string) github.PullRequestSummary {
 		FullName string `json:"full_name"`
 	}{headRepo}
 	p.MergedAt = mergedAt
+	p.Number, p.Base.SHA = 5, headA
 	return p
 }
 
@@ -132,11 +133,11 @@ func TestCollect(t *testing.T) {
 		{name: "stacked on an open pull request", setup: func(f *fakeReader) {
 			f.prs[0].Base.Ref = "feature"
 			f.list.PullRequests = []github.PullRequestSummary{summary("feature", "ACME/app", ""), summary("other", "acme/app", "")}
-		}, base: BaseState{Found: true}, draft: TriFalse, calls: 2},
+		}, base: BaseState{Found: true, Number: 5, HeadSHA: baseSHA, BaseSHA: headA}, draft: TriFalse, calls: 2},
 		{name: "stacked on a merged pull request", setup: func(f *fakeReader) {
 			f.prs[0].Base.Ref = "feature"
 			f.list.PullRequests = []github.PullRequestSummary{summary("feature", "acme/app", "2026-12-01T00:00:00Z")}
-		}, base: BaseState{Found: true, Merged: true}, draft: TriFalse, calls: 2},
+		}, base: BaseState{Found: true, Merged: true, Number: 5, HeadSHA: baseSHA, BaseSHA: headA}, draft: TriFalse, calls: 2},
 		{name: "a fork branch with the base name is not the base", setup: func(f *fakeReader) {
 			f.prs[0].Base.Ref = "feature"
 			f.list.PullRequests = []github.PullRequestSummary{summary("feature", "mallory/app", "2026-12-01T00:00:00Z")}
@@ -158,7 +159,7 @@ func TestCollect(t *testing.T) {
 			old := summary("feature", "acme/app", "2026-12-01T00:00:00Z")
 			old.Head.SHA = headA
 			f.list.PullRequests = []github.PullRequestSummary{old, summary("feature", "acme/app", "")}
-		}, base: BaseState{Found: true}, draft: TriFalse, calls: 2},
+		}, base: BaseState{Found: true, Number: 5, HeadSHA: baseSHA, BaseSHA: headA}, draft: TriFalse, calls: 2},
 		{name: "listing error is unknown", setup: func(f *fakeReader) {
 			f.prs[0].Base.Ref = "feature"
 			f.errs = map[string]error{"list": errors.New("boom")}

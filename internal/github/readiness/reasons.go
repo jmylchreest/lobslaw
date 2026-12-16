@@ -50,6 +50,7 @@ const (
 	SourceBase        Source = "base_pull_request"
 	SourceRecheck     Source = "recheck"
 	SourceAuthor      Source = "author"
+	SourceHistory     Source = "review_history"
 )
 
 var (

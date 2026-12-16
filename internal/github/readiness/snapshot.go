@@ -2,6 +2,7 @@ package readiness
 
 import (
 	"slices"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/github"
 	"github.com/jmylchreest/lobslaw/internal/memory"
@@ -27,8 +28,18 @@ type Gap struct {
 type BaseState struct {
 	Found  bool
 	Merged bool
+	// Number, HeadSHA and BaseSHA identify the matched base pull request as the listing reported it; zero and empty when not found.
+	Number  uint64
+	HeadSHA string
+	BaseSHA string
 	// ReviewedHead is set by the caller from BaseReviewed on the base pull request's own receipts, never by Collect.
 	ReviewedHead bool
+}
+
+// EarlierHead is a completed review of an earlier head of the same pull request, as the per-PR index recorded it.
+type EarlierHead struct {
+	Key         memory.ReviewKey
+	CompletedAt time.Time
 }
 
 // Snapshot is the evidence for one pinned key; fields of a gapped source are empty and the gap says why.
@@ -50,8 +61,10 @@ type Snapshot struct {
 	Statuses           []github.CommitStatus
 	Timeline           []github.TimelineEvent
 	Base               BaseState
-	Stale              bool
-	Gaps               []Gap
+	// Earlier is filled by the caller from the head index; Evaluate ignores entries for another pull request or profile.
+	Earlier []EarlierHead
+	Stale   bool
+	Gaps    []Gap
 }
 
 func (s Snapshot) gap(src Source) (Gap, bool) {
