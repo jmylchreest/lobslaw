@@ -363,7 +363,17 @@ means newer events are missing. Consumers must hold, not release, on either.
 Kept events are `review_requested`, `review_request_removed`, `ready_for_review`,
 `convert_to_draft`, `head_ref_force_pushed` and `committed`, with actor login, `review_requester` login (the real
 requester, separate from `actor`), requested reviewer or team slug, a full 40-character lowercase SHA (`sha`, or `commit_id` for force
-pushes) and the time (`created_at`, or the committer date for commits). Every other
+pushes) and the event time (`created_at`). Every `id` (GitHub's numeric event id, kept
+as the exact decimal string, so no float rounding) must be a positive int64 and
+every `node_id` printable ASCII of at most `maxNodeIDBytes`; anything else is dropped.
+Committed entries carry a `node_id` and no `id`. For `committed` entries
+`created_at` stays empty and the committer date goes in `commit_date`, because it is
+commit metadata and not a ref-update time: an older commit pushed after a re-request
+dates before it. An ordinary push has no known time; only `head_ref_force_pushed`
+has an event time. Consumers must not order a push from `commit_date`. Every page, the first
+included, must decode to a JSON array (`timelinePage` checks the top-level token with
+`jsontext`), so `null`, an object or a scalar fails the read rather than reading as an
+empty timeline; `[]` is the only valid empty page. Every other
 type increments `omitted`. A missing, null or unparseable time is left empty, never
 filled; logins with control characters or over `maxLoginBytes` are dropped. The tool
 `github_pull_request_timeline` is a read in every role set and its output uses the
