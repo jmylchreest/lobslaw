@@ -110,6 +110,12 @@ def build(site, publish=False):
             env.setdefault("HOME_URL", "http://127.0.0.1:18742")
             env.setdefault("DOCS_URL", "http://127.0.0.1:18743")
             env.pop("R2_PUBLIC_URL", None)
+        if site == "handbook":
+            subprocess.run(
+                ["sh", str(ROOT / "scripts/llms-txt.sh"), str(dest / "docs/user"),
+                 str(dest / "themes/press"), env["DOCS_URL"]],
+                check=True,
+            )
         engine = os.getenv("COLOPHON", "colophon")
         if publish:
             route_assets(dest / "themes/press", env["R2_PUBLIC_URL"])
