@@ -68,19 +68,25 @@ func (s *Service) request(ctx context.Context, path, token, accept string) (*htt
 }
 
 func (s *Service) readJSON(ctx context.Context, path, token string, out any) (bool, error) {
+	link, err := s.readJSONLink(ctx, path, token, out)
+	return strings.Contains(link, `rel="next"`), err
+}
+
+// readJSONLink decodes a bounded response and returns its raw Link header, which callers must only parse, never follow.
+func (s *Service) readJSONLink(ctx context.Context, path, token string, out any) (string, error) {
 	resp, err := s.request(ctx, path, token, JSONAccept)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := httpbody.Read(resp.Body, responseLimit)
 	if err != nil {
-		return false, errors.New("github: response exceeded limit or could not be read")
+		return "", errors.New("github: response exceeded limit or could not be read")
 	}
 	if json.Unmarshal(body, out) != nil {
-		return false, errors.New("github: invalid provider response")
+		return "", errors.New("github: invalid provider response")
 	}
-	return strings.Contains(resp.Header.Get("Link"), `rel="next"`), nil
+	return resp.Header.Get("Link"), nil
 }
 
 // Repository describes an accessible GitHub repository.
@@ -231,12 +237,17 @@ type PullRequestSummary struct {
 	} `json:"user"`
 	Draft *bool `json:"draft,omitempty"`
 	Head  struct {
-		SHA string `json:"sha"`
-		Ref string `json:"ref"`
+		SHA  string `json:"sha"`
+		Ref  string `json:"ref"`
+		Repo *struct {
+			FullName string `json:"full_name"`
+		} `json:"repo,omitempty"`
 	} `json:"head"`
 	Base struct {
 		Ref string `json:"ref"`
 	} `json:"base"`
+	State     string `json:"state,omitempty"`
+	MergedAt  string `json:"merged_at,omitempty"`
 	UpdatedAt string `json:"updated_at"`
 	URL       string `json:"html_url"`
 }
@@ -249,6 +260,18 @@ type PullRequests struct {
 
 // PullRequests lists pull requests by most recently updated, defaulting to open.
 func (s *Service) PullRequests(ctx context.Context, owner, repo, state string) (PullRequests, error) {
+	return s.listPullRequests(ctx, owner, repo, state, "")
+}
+
+// PullRequestsFromBranch lists pull requests whose head is a branch of the same repository, so forks never match.
+func (s *Service) PullRequestsFromBranch(ctx context.Context, owner, repo, state, branch string) (PullRequests, error) {
+	if branch == "" || len(branch) > MaxBranchBytes || strings.ContainsFunc(branch, unicode.IsControl) || strings.Contains(branch, ":") {
+		return PullRequests{PullRequests: []PullRequestSummary{}}, errors.New("github: valid head branch required")
+	}
+	return s.listPullRequests(ctx, owner, repo, state, owner+":"+branch)
+}
+
+func (s *Service) listPullRequests(ctx context.Context, owner, repo, state, head string) (PullRequests, error) {
 	out := PullRequests{PullRequests: []PullRequestSummary{}}
 	if state == "" {
 		state = "open"
@@ -261,6 +284,9 @@ func (s *Service) PullRequests(ctx context.Context, owner, repo, state string) (
 		return out, err
 	}
 	path += "/pulls?state=" + state + "&sort=updated&direction=desc&per_page=" + strconv.Itoa(MaxPullRequests)
+	if head != "" {
+		path += "&head=" + url.QueryEscape(head)
+	}
 	more, err := s.readJSON(ctx, path, token, &out.PullRequests)
 	if err != nil {
 		return PullRequests{}, err

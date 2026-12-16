@@ -234,13 +234,32 @@ include up to 100 discussion and 100 inline comments. Compare includes commit
 metadata and up to 100 changed filenames, without patches. These reads carry the
 same untrusted-content and repository-scope protections as PR text and diffs.
 
+`github_pull_request_timeline` (give `owner`, `repo`, `number`) reads the newest
+100 timeline events of a PR, oldest first within that window, and keeps review
+requests and removals, ready for review, conversion to draft, force pushes and
+commits. Each has the actor, the requested reviewer or team, who made a review
+request (`review_requester`), the commit SHA where there is one, and GitHub's
+stable event identity (`id` and `node_id`) where it sends one, so repeated reads
+of the same event can be matched and two same-second requests told apart. Committed
+entries have a `node_id` but no `id`. `created_at` is always a GitHub event time and
+is empty for commits. A commit's `commit_date` is commit metadata (the committer
+date), not the time it was pushed: a commit can be older than the PR or than a
+re-request. An ordinary push therefore has no known time, and only a force push
+(`head_ref_force_pushed`, with its `created_at`) is a dated push. Other event types are only counted in `omitted`. A
+missing or null time is left out and means unknown. For a long timeline it makes at
+most three requests, so `truncated=true` with `oldest_omitted=true` means the
+oldest events were left out. `truncated=true` without it means newer events could
+not be read. Either way the result is incomplete evidence and the absence of an
+event proves nothing. This is source data for ordering re-requests and pushes; it
+does not decide readiness.
+
 Assign a named role by selecting its tools in the Hob's existing tools picker:
 
 | Role | Tools to select | Repository scope |
 |---|---|---|
-| Reviewer | All eleven GitHub reads, `github_comment`, `github_review` | Node ownership/include/exclude, optionally narrowed by caller policy |
-| Maintainer | All eleven GitHub reads, `github_merge` | The same scope, plus its merge policy |
-| Engineer | All eleven GitHub reads, `github_create_branch`, `github_commit`, `github_open_pull_request` | The same repository scope; commits only on its own unprotected branch |
+| Reviewer | All twelve GitHub reads, `github_comment`, `github_review` | Node ownership/include/exclude, optionally narrowed by caller policy |
+| Maintainer | All twelve GitHub reads, `github_merge` | The same scope, plus its merge policy |
+| Engineer | All twelve GitHub reads, `github_create_branch`, `github_commit`, `github_open_pull_request` | The same repository scope; commits only on its own unprotected branch |
 
 Tools outside the list are hidden and refused if called. An empty Hob tools list
 does not grant GitHub writes. Use explicit lists rather than `github_*` when
