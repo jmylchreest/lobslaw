@@ -80,6 +80,9 @@ func collectReview[T any](t *testing.T, seq func(func(T, error) bool)) []T {
 func TestReviewStateRefusedBelowContract11(t *testing.T) {
 	t.Parallel()
 	svc, store := newReviewStack(t, 10)
+	if store.Active() {
+		t.Fatal("review dispatcher gate opened below contract 11")
+	}
 	key := testReviewKey()
 	// Ordered: a decision needs its responsibility to exist first.
 	writes := []struct {
@@ -158,6 +161,9 @@ func TestReviewStateBucketsAbsentBelow11(t *testing.T) {
 func TestReviewObservationCreateIfAbsent(t *testing.T) {
 	t.Parallel()
 	_, store := newReviewStack(t, 11)
+	if !store.Active() {
+		t.Fatal("review state gate did not open at contract 11")
+	}
 	key := testReviewKey()
 	first, err := store.Observe(t.Context(), testObservation(key))
 	if err != nil {

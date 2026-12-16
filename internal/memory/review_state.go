@@ -346,6 +346,15 @@ func WithReviewClock(now func() time.Time) ReviewStateOption {
 	return func(s *ReviewStateStore) { s.now = now }
 }
 
+// Active reports whether durable native review records may be written.
+func (s *ReviewStateStore) Active() bool {
+	if s == nil || s.store == nil {
+		return false
+	}
+	state, err := s.store.ContractState()
+	return err == nil && state.Active >= contractReviewState
+}
+
 // NewReviewStateStore wires the review state API to a node and its store.
 func NewReviewStateStore(raft *RaftNode, store *Store, opts ...ReviewStateOption) *ReviewStateStore {
 	s := &ReviewStateStore{raft: raft, store: store, now: time.Now}

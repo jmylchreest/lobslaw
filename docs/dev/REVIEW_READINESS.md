@@ -237,3 +237,56 @@ plan (another attempt) cannot clear the hold. For earlier heads, only well-forme
 re-requests and follow-up) and release `new_head`; a lone completed slice never does, and nothing for an earlier head can
 clear a hold. A caller fills `BaseState.ReviewedHead` for a stacked base with `BaseReviewed`,
 which uses `HeadReviewed` on the base pull request's own key and plan and also requires the base head to equal the child's pinned base SHA.
+
+## Explicit shadow dispatcher
+
+`github:review-shadow` is a native scheduled-task handler. It runs only when contract
+11 is already active, the GitHub App connector and team inbox are available, and a
+live responsibility names the same owner, bot and repository in SHADOW mode. It
+never creates a responsibility, activates a contract, installs a schedule or writes
+to GitHub. Existing Warden schedules must remain running throughout acceptance.
+
+An operator-configured `ScheduledTaskRecord` uses owner `bot:<bot-id>`, handler
+`github:review-shadow`, and these parameters:
+
+| Parameter | Meaning |
+| --- | --- |
+| `requested_by` | canonical owner, `user:<id>` |
+| `responsibility` | live responsibility ID owned by that human and bot |
+| `repository` | one repository admitted by the responsibility |
+| `pr` | one explicit positive PR number |
+| `rules` | JSON array of repository rules paths declared by the operator for this profile |
+
+There is no repository discovery or model-facing configuration tool in this change.
+The operator must select the correct rules and perspectives for the pinned profile.
+Read-only queries do not stamp an observation; running this handler is an explicit
+state-writing operation. The first run persists the first-seen observation and
+honours the full quiet period, rather than treating old GitHub update times as an
+observation. Source failures, truncation, a moved head, incomplete rules and denied
+repository reads cannot become an eligible dispatch.
+
+For an eligible head, plans come from the complete changed-file list, with rules at
+the base and source files at their respective pinned commits. At most two new inbox
+tasks are admitted per firing. Each plan uses a deterministic inbox ULID derived
+from its slice identity and the immutable first-seen timestamp. `PostOnce` therefore
+returns the existing item after a replay or leader change; it never replaces a
+linked task. The plan is persisted in the inbox correlation field, and its identity,
+owner, bot and sender are checked before its task can produce a receipt. The task
+runs with a fixed ceiling containing only skill inspection, the clock and GitHub
+reads. Existing bot, tool and repository policy still apply; the ceiling grants
+nothing by itself. No shell, messaging, delegation or GitHub writes are allowed.
+
+Subsequent firings harvest terminal linked tasks through the existing coverage-bound
+receipt writer, with a fresh head/base recheck. A report claiming full review cannot
+substitute for recorded reads. Missing rules or paths stay PARTIAL, unknown execution
+stays UNCERTAIN, and every planned slice must be COMPLETE before the head is reviewed.
+Non-terminal tasks are left alone. Partial and uncertain slices are not automatically
+requeued, and author re-requests do not yet create a new attempt. Receipt history
+queries across earlier heads, automatic retry planning, base-reviewed stack release,
+profile-driven discovery, owner configuration UI and production cutover remain
+follow-up work. An already completed inbox item is not reused as a fresh review.
+
+Activation acceptance must exercise this handler on the deployed image, inspect the
+actual task receipts and decisions, and verify replay behaviour before transferring
+any responsibility away from Warden. A passing unit test or a manually written
+review report is not that acceptance result.
