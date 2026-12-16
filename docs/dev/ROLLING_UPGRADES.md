@@ -373,7 +373,7 @@ before activation and retained restrictions after member restarts and snapshots.
 
 ### Contract 11: review state
 
-`lobslaw-data-v11-review-state` adds four encrypted buckets and `LogEntry` payloads
+`lobslaw-data-v11-review-state` adds five encrypted buckets and `LogEntry` payloads
 for review responsibilities, observations, receipts and decisions. It is a manual
 10 → 11 transition that creates the buckets and backfills nothing. Before
 activation candidate binaries refuse every review write with a clear error, never

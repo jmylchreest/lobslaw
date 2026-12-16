@@ -155,7 +155,7 @@ func TestReviewStateSurvivesFailoverRestartAndSnapshot(t *testing.T) {
 				t.Fatalf("%s: %s receipt differs", stage, v.id)
 			}
 			if got := reviewResponsibilityBytes(t, v); !slices.EqualFunc(got, wantResponsibilities, bytes.Equal) {
-				t.Fatalf("%s: %s responsibility or tombstone differs", stage, v.id)
+				t.Fatalf("%s: %s responsibility or retired record differs", stage, v.id)
 			}
 		}
 	}
@@ -235,7 +235,7 @@ func seedLiveAndRetiredResponsibilities(t *testing.T, store *ReviewStateStore) {
 
 func reviewResponsibilityBytes(t *testing.T, v *reviewVoter) [][]byte {
 	t.Helper()
-	return [][]byte{reviewRaw(t, v, BucketReviewResponsibilities, "keep-1"), reviewRaw(t, v, BucketReviewResponsibilities, "gone-1")}
+	return [][]byte{reviewRaw(t, v, BucketReviewResponsibilities, "keep-1"), reviewRaw(t, v, BucketReviewResponsibilitiesRetired, "gone-1")}
 }
 
 func assertRetiredAfterRestore(t *testing.T, restored *Store) {

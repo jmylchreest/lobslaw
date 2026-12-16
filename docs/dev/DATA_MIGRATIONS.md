@@ -300,7 +300,7 @@ queued work without a ceiling retains its existing behaviour. The CI
 `work-restrictions-upgrade` job uses the genuine contract-9 binary at `148f436f`.
 
 The 10 → 11 step creates the `review_responsibilities`, `review_observations`,
-`review_receipts` and `review_decisions` buckets and admits the four review
+`review_receipts`, `review_decisions` and `review_responsibilities_retired` buckets and admits the four review
 payloads on `LogEntry`. Contract 11 is manual and performs no backfill. These
 buckets are new, so nothing can be silently cleared: below 11 every write to them
 is refused before proposal with `review state requires active data contract 11`,

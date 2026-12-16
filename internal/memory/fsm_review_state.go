@@ -82,7 +82,7 @@ func (f *FSM) applyReviewDecision(entry *lobslawv1.LogEntry, rec *lobslawv1.Revi
 	if err != nil {
 		return err
 	}
-	if current == nil || current.Deleted || current.Owner != rec.Owner || current.BotId != rec.BotId {
+	if current == nil || current.Owner != rec.Owner || current.BotId != rec.BotId {
 		return fmt.Errorf("%w: no live review responsibility %s for this owner and bot", ErrClaimConflict, rec.ResponsibilityId)
 	}
 	raw, err := proto.Marshal(rec)
@@ -142,8 +142,8 @@ func (f *FSM) applyReviewResponsibility(entry *lobslawv1.LogEntry, rec *lobslawv
 	if err != nil {
 		return err
 	}
-	if current != nil && current.Deleted {
-		return fmt.Errorf("%w: review responsibility %s is retired", ErrClaimConflict, entry.Id)
+	if err := f.checkReviewResponsibilityNotRetired(entry.Id); err != nil {
+		return err
 	}
 	switch entry.Op {
 	case lobslawv1.LogOp_LOG_OP_CLAIM:
@@ -172,14 +172,27 @@ func (f *FSM) applyReviewResponsibility(entry *lobslawv1.LogEntry, rec *lobslawv
 	return reviewInvalid("%v is not allowed for a responsibility", entry.Op)
 }
 
-// retireReviewResponsibility swaps the record for a tombstone and drops its decisions in one transaction.
+// checkReviewResponsibilityNotRetired is a point lookup, so the cost does not grow with retired records.
+func (f *FSM) checkReviewResponsibilityNotRetired(id string) error {
+	if _, err := f.store.Get(BucketReviewResponsibilitiesRetired, id); err == nil {
+		return fmt.Errorf("%w: review responsibility %s is retired", ErrClaimConflict, id)
+	} else if !IsNotFound(err) {
+		return err
+	}
+	return nil
+}
+
+// retireReviewResponsibility moves the record to the retired bucket and drops its decisions in one transaction.
 func (f *FSM) retireReviewResponsibility(current *lobslawv1.ReviewResponsibility) error {
-	raw, err := proto.Marshal(&lobslawv1.ReviewResponsibility{Id: current.Id, Owner: current.Owner, BotId: current.BotId, Revision: current.Revision, Deleted: true})
+	raw, err := proto.Marshal(&lobslawv1.ReviewResponsibility{Id: current.Id, Owner: current.Owner, BotId: current.BotId, Revision: current.Revision})
 	if err != nil {
-		return fmt.Errorf("marshal %s tombstone: %w", BucketReviewResponsibilities, err)
+		return fmt.Errorf("marshal %s record: %w", BucketReviewResponsibilitiesRetired, err)
 	}
 	return f.batch(func(b *StoreBatch) error {
-		if err := b.Put(BucketReviewResponsibilities, current.Id, raw); err != nil {
+		if err := b.Delete(BucketReviewResponsibilities, current.Id); err != nil {
+			return err
+		}
+		if err := b.Put(BucketReviewResponsibilitiesRetired, current.Id, raw); err != nil {
 			return err
 		}
 		return b.DeletePrefix(BucketReviewDecisions, reviewDecisionPrefix(current.Id))
@@ -212,9 +225,6 @@ func (f *FSM) checkReviewResponsibilityCapacity(owner string) error {
 		var r lobslawv1.ReviewResponsibility
 		if err := proto.Unmarshal(raw, &r); err != nil {
 			return err
-		}
-		if r.Deleted {
-			return nil
 		}
 		total++
 		if r.Owner == owner {
