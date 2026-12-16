@@ -112,6 +112,16 @@ func (s *Server) handleBotCollection(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleBotItem(w http.ResponseWriter, r *http.Request, id string) {
 	switch r.Method {
 	case http.MethodGet:
+		// DECISION: counts are a query on the bot, not a BotView field, so listing Hobs never scans queues and schedules.
+		if r.URL.Query().Get("impact") == "delete" {
+			impact, err := s.consoleOperations().BotDeleteImpact(r.Context(), s.consoleClaims(r), id)
+			if err != nil {
+				s.consoleOperationError(w, err, botStatusFor(err))
+				return
+			}
+			respondJSON(w, http.StatusOK, impact)
+			return
+		}
 		row, err := s.consoleOperations().Bot(r.Context(), s.consoleClaims(r), id)
 		if err != nil {
 			s.consoleOperationError(w, err, botStatusFor(err))

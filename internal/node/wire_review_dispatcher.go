@@ -96,6 +96,9 @@ func (n *Node) reviewDispatcher(state *memory.ReviewStateStore) readiness.Dispat
 }
 
 func (n *Node) runReviewTask(ctx context.Context, t *pb.ScheduledTaskRecord) error {
+	if n.skipSwitchedOffRun(ctx, t) {
+		return nil
+	}
 	if n.store == nil || n.raft == nil || n.githubSvc == nil || n.inboxSvc == nil {
 		return errors.New("review schedule: native services unavailable")
 	}

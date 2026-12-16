@@ -146,10 +146,22 @@ func (s *Service) DeleteBot(ctx context.Context, claims *types.Claims, id string
 	if _, err := s.ownedBot(ctx, claims, id); err != nil {
 		return err
 	}
+	team, err := s.leadsTeam(ctx, id)
+	if err != nil {
+		return err
+	}
+	if team != "" {
+		return fmt.Errorf("%w: %q still leads the team %q; give that team another coordinator or delete the team first", ErrConflict, id, team)
+	}
+	// DECISION: tombstone first so nothing new is claimed or fired while the cancellations land.
 	if err := s.cfg.Bots.Delete(ctx, id); err != nil {
 		return err
 	}
-	s.audit(claims, "bot:delete", id, "")
+	done, err := s.retireBotWork(ctx, id)
+	s.audit(claims, "bot:delete", id, fmt.Sprintf("cancelled %d queued jobs and %d schedules; %d jobs left to finish", done.QueuedJobs, done.Schedules, done.HeldJobs))
+	if err != nil {
+		return fmt.Errorf("bot %q is deleted but its work was not fully cancelled: %w", id, err)
+	}
 	return nil
 }
 
