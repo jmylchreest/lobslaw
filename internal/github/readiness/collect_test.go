@@ -24,6 +24,7 @@ type fakeReader struct {
 	errs      map[string]error
 	refs      []string
 	listState string
+	listHead  string
 }
 
 func (f *fakeReader) fail(name string) error { return f.errs[name] }
@@ -37,8 +38,8 @@ func (f *fakeReader) PullRequest(context.Context, string, string, int) (github.P
 	return f.prs[i], nil
 }
 
-func (f *fakeReader) PullRequests(_ context.Context, _, _, state string) (github.PullRequests, error) {
-	f.listState = state
+func (f *fakeReader) PullRequestsFromBranch(_ context.Context, _, _, state, branch string) (github.PullRequests, error) {
+	f.listState, f.listHead = state, branch
 	return f.list, f.fail("list")
 }
 
@@ -65,7 +66,7 @@ func (f *fakeReader) CombinedStatus(_ context.Context, _, _, ref string) (github
 }
 
 func pullRequest(head, base, baseRef string, draft *bool) github.PullRequest {
-	pr := github.PullRequest{Number: 7, User: github.Actor{Login: author}, Draft: draft, RequestedReviewers: []github.Actor{{Login: "hob-bot"}}}
+	pr := github.PullRequest{Number: 7, State: "open", User: github.Actor{Login: author}, Draft: draft, RequestedReviewers: []github.Actor{{Login: "hob-bot"}}}
 	pr.Head.SHA, pr.Base.SHA, pr.Base.Ref, pr.Base.Repo.DefaultBranch = head, base, baseRef, "main"
 	return pr
 }
@@ -81,7 +82,7 @@ func gapSources(s Snapshot) []Source {
 
 func summary(headRef, headRepo, mergedAt string) github.PullRequestSummary {
 	var p github.PullRequestSummary
-	p.Head.Ref = headRef
+	p.Head.Ref, p.Head.SHA = headRef, baseSHA
 	p.Head.Repo = &struct {
 		FullName string `json:"full_name"`
 	}{headRepo}
@@ -146,6 +147,18 @@ func TestCollect(t *testing.T) {
 		}, gaps: []Source{SourceBase}, draft: TriFalse, calls: 2},
 		{name: "truncated listing is unknown", setup: func(f *fakeReader) { f.prs[0].Base.Ref = "feature"; f.list.Truncated = true },
 			gaps: []Source{SourceBase}, truncMap: map[Source]bool{SourceBase: true}, draft: TriFalse, calls: 2},
+		{name: "a merged same-branch pull request with another head is not the base", setup: func(f *fakeReader) {
+			f.prs[0].Base.Ref = "feature"
+			p := summary("feature", "acme/app", "2026-12-01T00:00:00Z")
+			p.Head.SHA = headA
+			f.list.PullRequests = []github.PullRequestSummary{p}
+		}, draft: TriFalse, calls: 2},
+		{name: "only the candidate at the pinned base counts", setup: func(f *fakeReader) {
+			f.prs[0].Base.Ref = "feature"
+			old := summary("feature", "acme/app", "2026-12-01T00:00:00Z")
+			old.Head.SHA = headA
+			f.list.PullRequests = []github.PullRequestSummary{old, summary("feature", "acme/app", "")}
+		}, base: BaseState{Found: true}, draft: TriFalse, calls: 2},
 		{name: "listing error is unknown", setup: func(f *fakeReader) {
 			f.prs[0].Base.Ref = "feature"
 			f.errs = map[string]error{"list": errors.New("boom")}
@@ -180,10 +193,38 @@ func TestCollect(t *testing.T) {
 	}
 }
 
-func TestCollectListsAllStatesForAStack(t *testing.T) {
+func TestCollectRecordsPullRequestState(t *testing.T) {
+	pr := func(state string) github.PullRequest {
+		p := pullRequest(headB, baseSHA, "main", new(false))
+		p.State = state
+		return p
+	}
+	for _, tc := range []struct {
+		name          string
+		first, second string
+		open, recheck Tri
+	}{
+		{"open then open", "open", "open", TriTrue, TriTrue},
+		{"closed then closed", "closed", "closed", TriFalse, TriFalse},
+		{"open then closed", "open", "closed", TriTrue, TriFalse},
+		{"missing then open", "", "open", TriUnknown, TriTrue},
+		{"open then missing", "open", "", TriTrue, TriUnknown},
+		{"unrecognised state", "merged", "OPEN", TriUnknown, TriUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeReader{prs: []github.PullRequest{pr(tc.first), pr(tc.second)}, status: github.CombinedStatus{SHA: headB}}
+			snap, err := Collect(t.Context(), f, newScenario().snap.Key)
+			if err != nil || snap.Open != tc.open || snap.RecheckOpen != tc.recheck {
+				t.Fatalf("open=%v recheck=%v err=%v", snap.Open, snap.RecheckOpen, err)
+			}
+		})
+	}
+}
+
+func TestCollectFiltersTheStackLookupByBaseBranch(t *testing.T) {
 	f := &fakeReader{prs: []github.PullRequest{pullRequest(headB, baseSHA, "feature", new(false))}, status: github.CombinedStatus{SHA: headB}}
-	if _, err := Collect(t.Context(), f, newScenario().snap.Key); err != nil || f.listState != "all" {
-		t.Fatalf("state %q err %v", f.listState, err)
+	if _, err := Collect(t.Context(), f, newScenario().snap.Key); err != nil || f.listState != "all" || f.listHead != "feature" {
+		t.Fatalf("state %q head %q err %v", f.listState, f.listHead, err)
 	}
 }
 

@@ -47,6 +47,7 @@ func Evaluate(policy Policy, snap Snapshot, obs *lobslawv1.ReviewObservation, re
 	if !e.usable() {
 		return e.decision()
 	}
+	e.open()
 	e.draft()
 	e.author()
 	e.observed(obs)
@@ -99,6 +100,21 @@ func (e *evaluation) usable() bool {
 		return false
 	}
 	return true
+}
+
+// open holds on a closed pull request at either read, and treats a missing state as unknown evidence.
+func (e *evaluation) open() {
+	for _, read := range [...]struct {
+		state  Tri
+		source Source
+	}{{e.snap.Open, SourcePullRequest}, {e.snap.RecheckOpen, SourceRecheck}} {
+		switch read.state {
+		case TriFalse:
+			e.hold(HoldNotOpen)
+		case TriUnknown:
+			e.unknownSource(read.source)
+		}
+	}
 }
 
 func (e *evaluation) draft() {

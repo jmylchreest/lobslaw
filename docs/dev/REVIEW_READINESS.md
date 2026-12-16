@@ -97,10 +97,20 @@ snapshot, and checks the observation and receipt bytes never change.
 `Collect(ctx, reader, key)` reads the evidence for one `memory.ReviewKey` and returns a `Snapshot`. Reads
 are pinned to the key's head SHA. It reads the pull request, reviews, comments, the timeline, check runs
 and combined status, and for a stacked pull request (base ref not the default branch) the pull request
-whose head branch in the same repository is that base. It reads the pull request again at the end and
-sets `Stale` if the head or base moved. A failed or truncated read becomes a `Gap`; only a bad key or a
-cancelled context is an error. It never writes. The base pull request listing is bounded: a truncated
-listing, a read error or two candidate bases is a gap, so the base is unknown rather than assumed.
+whose head is the pinned base commit. It reads the pull request again at the end and sets `Stale` if the
+head or base moved. The pull request state is recorded at the first read and at the recheck as a tri-state
+(`Open`, `RecheckOpen`); only an explicit `open` is true, and a missing or unrecognised state is unknown. A failed or truncated read becomes a `Gap`; only a bad key or a
+cancelled context is an error. It never writes.
+
+The stack lookup asks GitHub for pull requests of any state whose head is the base branch name in the
+repository's own owner (`Service.PullRequestsFromBranch`, `head={owner}:{branch}`), so a fork branch never
+matches and the single bounded page is not spent on unrelated pull requests. The filtered page is checked
+as before: a truncated page, a read error or two candidate bases is a gap, so the base is unknown rather
+than assumed. A candidate is the base only when its head SHA equals the child's pinned base SHA (full
+lowercase hex). A merged pull request from the same branch name with another head does not count: this
+is the retained-branch case, where the branch advanced after the pull request merged. With no match the
+stacked hold stays. The listing tool `github_pull_requests` does not expose `head`; it is internal to
+`Collect`.
 
 `Evaluate(policy, snapshot, observation, receipts, now)` is pure. `Eligible` is true only when there are
 no holds, and every unknown source also adds `unknown_evidence`, so unknown evidence is never eligible.
@@ -108,6 +118,7 @@ no holds, and every unknown source also adds `unknown_evidence`, so unknown evid
 
 | Hold | Meaning |
 | --- | --- |
+| `not_open` | the pull request was not open at the first read or at the final recheck; a missing state is `unknown_evidence` instead |
 | `draft`, `draft_unknown` | draft, or the field was absent |
 | `not_observed` | no observation for exactly this key, or no first-seen time |
 | `quiet_period` | less than the quiet period since first seen (never from the PR update time) |
@@ -134,7 +145,9 @@ data and is never followed.
 A check run counts only as its newest same-name run on the head (by start time, run ID breaking ties), so
 an older cancelled or failed run is superseded. Two same-name runs without start times cannot be ordered:
 both count and the source is unknown. Required checks (if the policy names any) are the only ones that
-count, and a required check that has not reported is pending.
+count, and a required check that has not reported is pending. Optional checks are dropped before ordering,
+so an optional run (for example a queued retry with no start time) can never add `unknown_evidence`;
+unordered runs of a required check still do.
 
 Reviews, comments and the timeline matter only once a receipt exists; before the first review a gap in
 them is not a hold. Receipts for another owner, bot, repository, pull request, profile skill or version

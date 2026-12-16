@@ -120,6 +120,43 @@ func TestPullRequestsValidation(t *testing.T) {
 	}
 }
 
+// TestPullRequestsFromBranch checks the server-side head filter is the same-repository branch and is escaped.
+func TestPullRequestsFromBranch(t *testing.T) {
+	for _, branch := range []string{"feature", "feat/a&b=c#d e%2F", "stack/\u00e9"} {
+		t.Run(branch, func(t *testing.T) {
+			calls := 0
+			svc, repo := readFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				q := r.URL.Query()
+				if q.Get("head") != "alice:"+branch || q.Get("state") != "all" || len(q) != 5 || strings.Count(r.URL.RawQuery, "head=") != 1 {
+					t.Errorf("wrong filtered request: %s", r.URL.RawQuery)
+				}
+				w.Header().Set("Link", `<https://api.github.com/next>; rel="next"`)
+				writeJSON(w, `[]`)
+			})
+			out, err := svc.PullRequestsFromBranch(aliceContext(t), "alice", repo, "all", branch)
+			if err != nil || len(out.PullRequests) != 0 || !out.Truncated || calls != 1 {
+				t.Fatalf("filtered listing: %+v calls=%d %v", out, calls, err)
+			}
+		})
+	}
+}
+
+// TestPullRequestsFromBranchValidation checks that a bad branch or state never reaches GitHub.
+func TestPullRequestsFromBranchValidation(t *testing.T) {
+	svc, repo := readFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("invalid filtered listing reached API")
+	})
+	for _, branch := range []string{"", "mallory:feature", "a\nb", "a\x00b", strings.Repeat("a", MaxBranchBytes+1)} {
+		if _, err := svc.PullRequestsFromBranch(aliceContext(t), "alice", repo, "all", branch); err == nil || err.Error() != "github: valid head branch required" {
+			t.Fatalf("invalid branch %q: %v", branch, err)
+		}
+	}
+	if _, err := svc.PullRequestsFromBranch(aliceContext(t), "alice", repo, "merged", "feature"); err == nil {
+		t.Fatal("invalid state accepted")
+	}
+}
+
 // TestPullRequestsBounded checks empty, exact-fit, paginated and oversized listings.
 func TestPullRequestsBounded(t *testing.T) {
 	for _, tc := range []struct {

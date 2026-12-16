@@ -33,11 +33,14 @@ type BaseState struct {
 
 // Snapshot is the evidence for one pinned key; fields of a gapped source are empty and the gap says why.
 type Snapshot struct {
-	Key                memory.ReviewKey
-	HeadSHA            string
-	BaseSHA            string
-	Author             string
-	Draft              Tri
+	Key     memory.ReviewKey
+	HeadSHA string
+	BaseSHA string
+	Author  string
+	Draft   Tri
+	// Open and RecheckOpen are the pull request state at the first read and at the final recheck; only an explicit open is true.
+	Open               Tri
+	RecheckOpen        Tri
 	BaseRef            string
 	DefaultBranch      string
 	RequestedReviewers []string

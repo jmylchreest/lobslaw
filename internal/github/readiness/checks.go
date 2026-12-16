@@ -29,11 +29,9 @@ func (e *evaluation) required(name string) bool {
 // checks holds on pending, failing or unsuperseded cancelled checks, and on a required check that has not reported.
 func (e *evaluation) checks() {
 	seen := make(map[string]bool, len(e.snap.CheckRuns)+len(e.snap.Statuses))
-	for _, run := range e.currentRuns() {
+	for _, run := range e.currentRuns(e.requiredRuns()) {
 		seen[strings.ToLower(run.Name)] = true
-		if e.required(run.Name) {
-			e.run(run)
-		}
+		e.run(run)
 	}
 	for _, st := range e.snap.Statuses {
 		seen[strings.ToLower(st.Context)] = true
@@ -79,9 +77,16 @@ func (e *evaluation) status(st github.CommitStatus) {
 	}
 }
 
+// requiredRuns drops optional check runs before ordering, so an optional check can never add unknown evidence.
+func (e *evaluation) requiredRuns() []github.CheckRun {
+	if len(e.policy.RequiredChecks) == 0 {
+		return e.snap.CheckRuns
+	}
+	return slices.DeleteFunc(slices.Clone(e.snap.CheckRuns), func(run github.CheckRun) bool { return !e.required(run.Name) })
+}
+
 // currentRuns keeps the newest run per name, so an older cancelled run is superseded; unordered duplicates all stay current.
-func (e *evaluation) currentRuns() []github.CheckRun {
-	runs := e.snap.CheckRuns
+func (e *evaluation) currentRuns(runs []github.CheckRun) []github.CheckRun {
 	if len(runs) < 2 {
 		return runs
 	}

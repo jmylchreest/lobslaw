@@ -13,7 +13,7 @@ import (
 // Reader is the set of bounded GitHub reads Collect uses; *github.Service satisfies it.
 type Reader interface {
 	PullRequest(ctx context.Context, owner, repo string, number int) (github.PullRequest, error)
-	PullRequests(ctx context.Context, owner, repo, state string) (github.PullRequests, error)
+	PullRequestsFromBranch(ctx context.Context, owner, repo, state, branch string) (github.PullRequests, error)
 	PullRequestReviews(ctx context.Context, owner, repo string, number int) (github.Page[github.Review], error)
 	PullRequestComments(ctx context.Context, owner, repo string, number int) (github.Comments, error)
 	PullRequestTimeline(ctx context.Context, owner, repo string, number int) (github.Timeline, error)
@@ -23,7 +23,13 @@ type Reader interface {
 
 var _ Reader = (*github.Service)(nil)
 
-const prStateAll = "all"
+const (
+	prStateAll  = "all"
+	stateOpen   = "open"
+	stateClosed = "closed"
+	// shaLength is the length of a full hex commit ID.
+	shaLength = 40
+)
 
 // Collect gathers evidence pinned to key; failed or truncated reads become Gaps, a moved head or base marks it stale, and only a bad key or cancelled context errors.
 func Collect(ctx context.Context, r Reader, key memory.ReviewKey) (Snapshot, error) {
@@ -58,6 +64,7 @@ func (c *collector) run() {
 		return
 	}
 	c.snap.setPullRequest(pr)
+	c.snap.Open = openState(pr.State)
 	key := c.snap.Key
 	if pr.Head.SHA != key.HeadSHA || pr.Base.SHA != key.BaseSHA {
 		c.snap.Stale = true
@@ -69,6 +76,17 @@ func (c *collector) run() {
 	c.checks()
 	c.stack()
 	c.recheck()
+}
+
+// openState is true only for an explicit open; a missing or unrecognised state is unknown.
+func openState(state string) Tri {
+	switch state {
+	case stateOpen:
+		return TriTrue
+	case stateClosed:
+		return TriFalse
+	}
+	return TriUnknown
 }
 
 func (s *Snapshot) setPullRequest(pr github.PullRequest) {
@@ -150,12 +168,12 @@ func (c *collector) checks() {
 	}
 }
 
-// stack finds the pull request whose head branch is this pull request's base, in the same repository only.
+// stack finds the pull request whose head is the pinned base commit on this pull request's base branch, in the same repository only.
 func (c *collector) stack() {
 	if !c.snap.stacked() {
 		return
 	}
-	list, err := c.r.PullRequests(c.ctx, c.owner, c.repo, prStateAll)
+	list, err := c.r.PullRequestsFromBranch(c.ctx, c.owner, c.repo, prStateAll, c.snap.BaseRef)
 	if err != nil || list.Truncated {
 		c.gap(SourceBase, err == nil)
 		return
@@ -163,7 +181,7 @@ func (c *collector) stack() {
 	var matches []github.PullRequestSummary
 	for _, p := range list.PullRequests {
 		sameRepo := p.Head.Repo != nil && strings.EqualFold(p.Head.Repo.FullName, c.snap.Key.Repository)
-		if sameRepo && p.Head.Ref == c.snap.BaseRef {
+		if sameRepo && p.Head.Ref == c.snap.BaseRef && c.pinnedBase(p.Head.SHA) {
 			matches = append(matches, p)
 		}
 	}
@@ -177,12 +195,22 @@ func (c *collector) stack() {
 	}
 }
 
+// pinnedBase reports whether sha is the full lowercase commit this pull request targets; anything else is not its base.
+func (c *collector) pinnedBase(sha string) bool {
+	base := c.snap.Key.BaseSHA
+	if len(base) != shaLength || sha != base {
+		return false
+	}
+	return !strings.ContainsFunc(base, func(r rune) bool { return (r < '0' || r > '9') && (r < 'a' || r > 'f') })
+}
+
 func (c *collector) recheck() {
 	pr, err := c.r.PullRequest(c.ctx, c.owner, c.repo, c.number)
 	if err != nil {
 		c.gap(SourceRecheck, false)
 		return
 	}
+	c.snap.RecheckOpen = openState(pr.State)
 	if pr.Head.SHA != c.snap.Key.HeadSHA || pr.Base.SHA != c.snap.Key.BaseSHA {
 		c.snap.Stale = true
 	}

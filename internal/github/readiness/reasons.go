@@ -12,6 +12,7 @@ type Source string
 
 // Hold reasons.
 const (
+	HoldNotOpen               HoldReason = "not_open"
 	HoldDraft                 HoldReason = "draft"
 	HoldDraftUnknown          HoldReason = "draft_unknown"
 	HoldNotObserved           HoldReason = "not_observed"
@@ -53,7 +54,7 @@ const (
 
 var (
 	allHolds = []HoldReason{
-		HoldDraft, HoldDraftUnknown, HoldNotObserved, HoldQuietPeriod, HoldReviewedHead, HoldOwnAuthor, HoldAwaitingAuthor,
+		HoldNotOpen, HoldDraft, HoldDraftUnknown, HoldNotObserved, HoldQuietPeriod, HoldReviewedHead, HoldOwnAuthor, HoldAwaitingAuthor,
 		HoldAmbiguousReply, HoldNegativeReply, HoldChecksPending, HoldChecksFailing, HoldCancelledUnsuperseded,
 		HoldStackedBase, HoldUnknownEvidence, HoldStaleSnapshot, HoldTruncated,
 	}

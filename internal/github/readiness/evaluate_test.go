@@ -36,7 +36,7 @@ func newScenario() *scenario {
 	key := memory.ReviewKey{Owner: "owner", BotID: "bot", Repository: "acme/app", PRNumber: 7, HeadSHA: headB, BaseSHA: baseSHA, ProfileSkill: "review", ProfileVersion: "1"}
 	return &scenario{
 		policy: Policy{ReviewerLogin: reviewer, QuietPeriod: 30 * time.Minute, FollowUpTimeout: 24 * time.Hour},
-		snap: Snapshot{Key: key, HeadSHA: headB, BaseSHA: baseSHA, Author: author, Draft: TriFalse, BaseRef: "main", DefaultBranch: "main",
+		snap: Snapshot{Key: key, HeadSHA: headB, BaseSHA: baseSHA, Author: author, Draft: TriFalse, Open: TriTrue, RecheckOpen: TriTrue, BaseRef: "main", DefaultBranch: "main",
 			CheckRuns: []github.CheckRun{{ID: 1, Name: "ci", Status: "completed", Conclusion: "success", StartedAt: at(-time.Hour)}}},
 		obs: observation(key, -2*time.Hour),
 		now: t0,
@@ -216,6 +216,19 @@ func TestEvaluate(t *testing.T) {
 			s.policy.RequiredChecks = []string{"CI"}
 			s.run(2, "optional", "completed", "failure", -time.Minute)
 		}},
+		{name: "optional queued retry without a start time adds no unknown evidence", setup: func(s *scenario) {
+			s.policy.RequiredChecks = []string{"ci"}
+			s.snap.CheckRuns = append(s.snap.CheckRuns, github.CheckRun{ID: 5, Name: "optional", Status: "queued"}, github.CheckRun{ID: 6, Name: "optional", Status: "completed", Conclusion: "failure"})
+		}},
+		{name: "required check with unordered runs holds", setup: func(s *scenario) {
+			s.policy.RequiredChecks = []string{"ci"}
+			s.snap.CheckRuns = []github.CheckRun{{ID: 1, Name: "ci", Status: "completed", Conclusion: "success"}, {ID: 2, Name: "CI", Status: "queued"}}
+		}, holds: []HoldReason{HoldChecksPending, HoldUnknownEvidence}, unknown: []Source{SourceChecks}},
+		{name: "closed at both reads", setup: func(s *scenario) { s.snap.Open, s.snap.RecheckOpen = TriFalse, TriFalse }, holds: []HoldReason{HoldNotOpen}},
+		{name: "closed during collection", setup: func(s *scenario) { s.snap.RecheckOpen = TriFalse }, holds: []HoldReason{HoldNotOpen}},
+		{name: "closed at the first read only", setup: func(s *scenario) { s.snap.Open = TriFalse }, holds: []HoldReason{HoldNotOpen}},
+		{name: "missing state at the first read", setup: func(s *scenario) { s.snap.Open = TriUnknown }, holds: []HoldReason{HoldUnknownEvidence}, unknown: []Source{SourcePullRequest}},
+		{name: "missing state at the recheck", setup: func(s *scenario) { s.snap.RecheckOpen = TriUnknown }, holds: []HoldReason{HoldUnknownEvidence}, unknown: []Source{SourceRecheck}},
 		{name: "required check not reported yet", setup: func(s *scenario) { s.policy.RequiredChecks = []string{"ci", "e2e"} }, holds: []HoldReason{HoldChecksPending}},
 		{name: "pending status", setup: func(s *scenario) { s.snap.Statuses = []github.CommitStatus{{Context: "legacy", State: "pending"}} }, holds: []HoldReason{HoldChecksPending}},
 		{name: "failing status", setup: func(s *scenario) { s.snap.Statuses = []github.CommitStatus{{Context: "legacy", State: "error"}} }, holds: []HoldReason{HoldChecksFailing}},
