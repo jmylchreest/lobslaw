@@ -27,7 +27,9 @@ type dispatchState struct {
 	now       time.Time
 	fail      error
 	heads     []*pb.ReviewHeadEntry
-	headsErr  error
+	// historyOff models a store below contract 14.
+	historyOff bool
+	headsErr   error
 	// keyed receipts answer a read for exactly that key; every other key sees receipts.
 	keyed       map[memory.ReviewKey][]*pb.ReviewReceipt
 	keyedErrors map[memory.ReviewKey]error
@@ -52,6 +54,7 @@ func (s *dispatchState) PutReceipt(_ context.Context, r *pb.ReviewReceipt) (*pb.
 	s.receipts = append(s.receipts, r)
 	return r, nil
 }
+func (s *dispatchState) ReviewHistoryActive() bool { return !s.historyOff }
 func (s *dispatchState) PRHeads(context.Context, string, string, string, uint64) iter.Seq2[*pb.ReviewHeadEntry, error] {
 	return func(yield func(*pb.ReviewHeadEntry, error) bool) {
 		if s.headsErr != nil {

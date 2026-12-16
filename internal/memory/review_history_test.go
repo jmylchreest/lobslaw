@@ -1036,3 +1036,16 @@ func BenchmarkReviewHistoryMarkerApply(b *testing.B) {
 		}
 	})
 }
+
+func TestReviewHistoryActiveFollowsTheContract(t *testing.T) {
+	var nilStore *ReviewStateStore
+	if nilStore.ReviewHistoryActive() {
+		t.Fatal("a nil store reported history active")
+	}
+	for active, want := range map[uint32]bool{contractReviewAdmissions: false, contractReviewHistory: true} {
+		_, store := newReviewStack(t, active)
+		if store.ReviewHistoryActive() != want {
+			t.Fatalf("contract %d: history active = %v, want %v", active, !want, want)
+		}
+	}
+}

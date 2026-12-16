@@ -390,8 +390,12 @@ head index once (`PRHeads`, at most `MaxReviewHeadsPerPR` entries, one prefix re
 `Evaluate` counts an entry only when it matches the key in every identity field except head and base, so another
 owner, bot, repository, pull request, profile skill or profile version never counts, and an entry for the current
 head is not an earlier head. Entries date the baseline for `new_head`, follow-up and re-request exactly like an
-earlier head's marker. Below contract 14 the index is empty and the decision is unchanged. A failed read adds the
-`review_history` unknown source, which holds; it never releases.
+earlier head's marker. Both earlier-head history and reviewed-base release start at contract 14: below it
+(`ReviewHistoryActive` false) the dispatcher loads neither and the decision is unchanged. A failed read adds the
+`review_history` unknown source, which holds; it never releases. The index keeps the newest
+`MaxReviewHeadsPerPR` entries across all profile versions, so a full window with no entry for this profile may have
+pruned its last completion: that also adds `review_history` and holds. A matching entry in the window is newer than
+anything pruned, so the latest completion for the profile is then always present.
 
 `Collect` keeps the matched base pull request's number, head SHA and base SHA in `BaseState`. When the policy is
 `base_merged_or_reviewed` and the base is found and not merged, the dispatcher derives the base key (same owner,

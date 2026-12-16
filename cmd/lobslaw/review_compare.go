@@ -159,7 +159,7 @@ type reviewCompareOptions struct {
 
 func runReviewCompare(args []string, stdout, stderr io.Writer, client *http.Client) int {
 	var o reviewCompareOptions
-	fs := flag.NewFlagSet("review compare", flag.ContinueOnError)
+	fs := flagSetWithHelpOutput("review compare", flag.ContinueOnError, io.Discard)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&o.bot, "bot", "", "bot ID that owns the responsibility")
 	fs.StringVar(&o.responsibility, "responsibility", "", "responsibility ID")

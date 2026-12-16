@@ -28,6 +28,7 @@ const MaxDispatchPerRun = 2
 
 // DispatchState is the replicated contract-11 state the dispatcher consumes.
 type DispatchState interface {
+	ReviewHistoryActive() bool
 	ReceiptStore
 	PRHeads(ctx context.Context, owner, botID, repository string, pr uint64) iter.Seq2[*pb.ReviewHeadEntry, error]
 	Observe(context.Context, *pb.ReviewObservation) (*pb.ReviewObservation, error)
@@ -158,16 +159,30 @@ func (d Dispatcher) Run(ctx context.Context, in DispatchInput) (DispatchResult, 
 func (d Dispatcher) loadHistory(ctx context.Context, policy Policy, snap *Snapshot) {
 	key := snap.Key
 	snap.Earlier = snap.Earlier[:0]
+	if !d.State.ReviewHistoryActive() {
+		return
+	}
+	var window int
+	matched := false
 	for h, err := range d.State.PRHeads(ctx, key.Owner, key.BotID, key.Repository, key.PRNumber) {
 		if err != nil {
 			snap.Earlier = nil
 			snap.Gaps = append(snap.Gaps, Gap{Source: SourceHistory})
-			break
+			return
 		}
+		window++
 		if h.GetCompletedAt().CheckValid() != nil {
 			continue
 		}
-		snap.Earlier = append(snap.Earlier, EarlierHead{Key: memory.ReviewKeyOf(h), CompletedAt: h.GetCompletedAt().AsTime()})
+		hk := memory.ReviewKeyOf(h)
+		matched = matched || hk.ProfileSkill == key.ProfileSkill && hk.ProfileVersion == key.ProfileVersion
+		snap.Earlier = append(snap.Earlier, EarlierHead{Key: hk, CompletedAt: h.GetCompletedAt().AsTime()})
+	}
+	// A matching entry in the window is newer than anything pruned, so the latest completion for this profile is always present.
+	if window >= memory.MaxReviewHeadsPerPR && !matched {
+		snap.Earlier = nil
+		snap.Gaps = append(snap.Gaps, Gap{Source: SourceHistory})
+		return
 	}
 	snap.Base.ReviewedHead = policy.StackPolicy == pb.ReviewStackPolicy_REVIEW_STACK_POLICY_BASE_MERGED_OR_REVIEWED && d.baseReviewed(ctx, *snap)
 }

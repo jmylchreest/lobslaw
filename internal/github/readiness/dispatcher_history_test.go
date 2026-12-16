@@ -206,3 +206,68 @@ func TestDispatcherDormantHistoryMatchesToday(t *testing.T) {
 		t.Fatalf("an empty index changed the decision: %+v", out.Decision)
 	}
 }
+
+// otherVersionHeads is n entries for the fixture's pull request under another profile version.
+func otherVersionHeads(n int) []*pb.ReviewHeadEntry {
+	out := make([]*pb.ReviewHeadEntry, n)
+	for i := range out {
+		out[i] = headEntry(headA, -time.Duration(i+1)*time.Minute, func(h *pb.ReviewHeadEntry) { h.ProfileVersion = "2.0.0" })
+	}
+	return out
+}
+
+func TestDispatcherSaturatedWindowWithoutAMatchHolds(t *testing.T) {
+	outstanding := func(rd *fakeReader) {
+		rd.reviews.Items = []github.Review{{User: github.Actor{Login: reviewer}, State: "CHANGES_REQUESTED", SubmittedAt: at(-time.Hour)}}
+	}
+	cases := []struct {
+		name     string
+		heads    []*pb.ReviewHeadEntry
+		holds    []HoldReason
+		eligible bool
+	}{
+		{name: "a full window with the profile's entry evicted holds", heads: otherVersionHeads(memory.MaxReviewHeadsPerPR), holds: []HoldReason{HoldUnknownEvidence}},
+		{name: "a full window holding a matching entry still uses it", heads: append(otherVersionHeads(memory.MaxReviewHeadsPerPR-1), headEntry(headA, -time.Hour)), holds: []HoldReason{HoldAwaitingAuthor}},
+		{name: "a window that is not full behaves as a first review", heads: otherVersionHeads(memory.MaxReviewHeadsPerPR - 1), eligible: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d, in, rd, st, inbox := dispatchFixture()
+			in.Responsibility.QuietPeriod = nil
+			in.Responsibility.FollowUpTimeout = durationpb.New(24 * time.Hour)
+			outstanding(rd)
+			st.heads = tc.heads
+			out, err := d.Run(t.Context(), in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.Decision.Eligible != tc.eligible || !slices.Equal(out.Decision.Holds, tc.holds) || (tc.eligible != (inbox.posts == 1)) {
+				t.Fatalf("unexpected decision: %+v posts=%d", out.Decision, inbox.posts)
+			}
+			if tc.holds != nil && tc.holds[0] == HoldUnknownEvidence && !slices.Contains(out.Decision.Unknown, SourceHistory) {
+				t.Fatalf("the decision does not say why: %+v", out.Decision)
+			}
+		})
+	}
+}
+
+func TestDispatcherHistoryStartsAtContract14(t *testing.T) {
+	for _, off := range []bool{true, false} {
+		t.Run(map[bool]string{true: "contract 13", false: "contract 14"}[off], func(t *testing.T) {
+			d, in, _, st, key := stackFixture(pb.ReviewStackPolicy_REVIEW_STACK_POLICY_BASE_MERGED_OR_REVIEWED)
+			st.historyOff = off
+			st.keyed = map[memory.ReviewKey][]*pb.ReviewReceipt{key: baseReceipts(key)}
+			st.heads = []*pb.ReviewHeadEntry{headEntry(headA, -3*time.Hour)}
+			out, err := d.Run(t.Context(), in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if held := slices.Contains(out.Decision.Holds, HoldStackedBase); held != off {
+				t.Fatalf("stacked_base hold = %v at history off = %v: %+v", held, off, out.Decision)
+			}
+			if hasRelease(out.Decision, ReleaseNewHead) == off {
+				t.Fatalf("new_head release = %v at history off = %v", !off, off)
+			}
+		})
+	}
+}
