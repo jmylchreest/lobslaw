@@ -132,7 +132,7 @@ members are ignored.
 | Route | Body | Result |
 |---|---|---|
 | `GET .../review-responsibilities` | none | `{"bot", "responsibilities": [...]}` |
-| `POST .../review-responsibilities` | `repositories`, `profile_skill`, optional `author_include`, `author_exclude`, `required_checks`, `quiet_period`, `follow_up_timeout`, `stack_policy`, `slice_policy` | 201 and the record |
+| `POST .../review-responsibilities` | `repositories`, `profile_skill`, `rules_paths`, optional `schedule`, `author_include`, `author_exclude`, `required_checks`, `quiet_period`, `follow_up_timeout`, `stack_policy`, `slice_policy` | 201 and the record |
 | `GET .../review-responsibilities/{rid}` | none | the record |
 | `PATCH .../review-responsibilities/{rid}` | any of the create members, plus the `revision` you read | the record |
 | `DELETE .../review-responsibilities/{rid}?revision=N` | none | 204 |
@@ -162,8 +162,10 @@ per-owner limits), 403 for a bot the caller does not own, 404 for an unknown res
 the node hosts no review state, and 500 for anything else. A console-only forwarding node
 answers these routes as unsupported.
 
-The REST endpoints configure responsibilities. An operator configures the single-PR
-shadow schedule separately, as described below.
+Create, edit, mode change and delete also keep the responsibility's discovery schedule in
+step, as described under "Repository discovery". The record carries a `schedule` object
+(`state` is `scheduled`, `paused`, `missing` or `unknown`, with the cadence, rules paths, next
+run, last error and last outcome), so a responsibility with no schedule is never silent.
 
 ## Tests
 
@@ -184,6 +186,11 @@ counts after backfill, failover, restart and a snapshot restore, with the bound 
 enforced. `TestRollingReviewRetirement` runs against the pinned contract-11 baseline.
 `TestForwardedReviewRejectionIsDefinite` runs three voters with real forwarding to show
 a leader refusal reaches a follower as a definite error.
+`TestDiscovery*` (`internal/github/readiness`) cover incomplete listings, author filters, the rotation order,
+the shared slice budget, failing pull requests, cursors and replay through the real dispatcher.
+`TestReviewSchedule*` and `TestReviewDiscovery*` (`internal/node`) drive the schedule writes through
+the real FSM, including foreign tasks and a claim conflict, and the handler's self-removal.
+`TestReviewSchedule*` (`internal/console`) cover create, update, mode, delete and repair order.
 
 ## Readiness evaluator (`internal/github/readiness`)
 
@@ -331,12 +338,14 @@ An operator-configured `ScheduledTaskRecord` uses owner `bot:<bot-id>`, handler
 | `pr` | one explicit positive PR number |
 | `rules` | JSON array of repository rules paths declared by the operator for this profile |
 
-There is no repository discovery or model-facing configuration tool in this change.
-The operator must select the correct rules and perspectives for the pinned profile.
-Read-only queries do not stamp an observation; running this handler is an explicit
-state-writing operation. The first run persists the first-seen observation and
-honours the full quiet period, rather than treating old GitHub update times as an
-observation. Source failures, truncation, a moved head, incomplete rules and denied
+The explicit one-PR form is kept for operators who want to pin a single PR and for
+acceptance runs. It is not created by the console. Discovery (below) calls the same
+`Dispatcher.Run` for each pull request it finds, so both forms share one admission path,
+one inbox identity and one set of receipts. The operator must select the correct rules and
+perspectives for the pinned profile. Read-only queries do not stamp an observation; running
+this handler is an explicit state-writing operation. The first run persists the first-seen
+observation and honours the full quiet period, rather than treating old GitHub update times
+as an observation. Source failures, truncation, a moved head, incomplete rules and denied
 repository reads cannot become an eligible dispatch.
 
 For an eligible head, plans come from the complete changed-file list, with rules at
@@ -367,10 +376,108 @@ stays UNCERTAIN, and every planned slice must be COMPLETE before the head is rev
 Non-terminal tasks are left alone. Partial and uncertain slices are not automatically
 requeued, and author re-requests do not yet create a new attempt. Receipt history
 queries across earlier heads, automatic retry planning, base-reviewed stack release,
-profile-driven discovery, owner configuration UI and production cutover remain
-follow-up work. An already completed inbox item is not reused as a fresh review.
+active mode, owner configuration UI and production cutover remain follow-up work. An
+already completed inbox item is not reused as a fresh review.
 
-Activation acceptance must exercise this handler on the deployed image, inspect the
+## Repository discovery
+
+`github:review-discovery` finds the pull requests for one responsibility. It is a native
+scheduled-task handler on the same dormancy rules as `github:review-shadow`: it does nothing
+until contract 13 is active, and it refuses an active-mode responsibility before it lists
+anything. It reads only the repositories the responsibility names, through the owner's GitHub
+App connection run as the bot under the bot's repository policy, with no PAT fallback; the
+credential path is `openReviewRun`, shared with the one-PR handler. It never writes to GitHub.
+
+Each firing:
+
+1. Lists open pull requests of every repository, one bounded page of `MaxPullRequests`. A
+   failed or truncated listing makes that repository's pass incomplete: none of its pull
+   requests is considered, nothing becomes eligible from it, and the repository is named in the
+   schedule's `last_dispatch_status` and in `last_error`. Other repositories carry on. A
+   repository with more than `MaxPullRequests` open pull requests therefore cannot be
+   discovered; use the explicit one-PR form for it.
+2. Applies the responsibility's author include and exclude lists to the listed author (the same
+   `Policy.AuthorAllowed` the dispatcher applies), so filtered pull requests cost no reads.
+3. Orders the candidates by repository, then PR number, and takes at most
+   `MaxDiscoveredPRsPerRun` (8) after the `review_cursor` schedule parameter, which holds the
+   last key finished. It does not wrap inside a firing, so each rotation reaches every pull
+   request once; an absent, malformed or stale cursor restarts the rotation.
+4. Hands each to `Dispatcher.Run` with the firing's remaining slice budget. A firing admits at
+   most `MaxDispatchPerRun` (2) slices in total, as the one-PR form does. A pull request that
+   still has slices waiting once the budget is spent stops the window and keeps the cursor
+   before it, so it is first in line next time and no later pull request can overtake it.
+   Pull requests after the budget is spent in the same window are still observed and have
+   finished work harvested, with a budget of zero.
+5. A pull request that fails (an uncoverable path, say) is reported and the cursor moves past
+   it, so one bad pull request cannot stall the rotation. A cancelled context stops the window
+   without advancing past unvisited work. The firing has a `DiscoveryRunTimeout` of four
+   minutes, inside the scheduler's claim lease.
+
+Duplicate dispatch is prevented by the existing identities, not by discovery: observations are
+create-if-absent, plans carry deterministic slice IDs, and the inbox ID is derived from the
+slice ID and the immutable first-seen time. A retry, a lost completion or a leader change
+repeats the same window and finds the same items. The cursor is advisory progress, and losing
+it (a conflicting schedule edit during a firing) only repeats work that is idempotent.
+
+## Schedule lifecycle
+
+A responsibility owns exactly one scheduled task. It is created by the console and nowhere
+else, so there is no seeding and nothing for an operator to configure by hand.
+
+| Field | Value |
+| --- | --- |
+| `id` | `review-discovery-<responsibility id>`, derived, so no lookup is needed |
+| `owner` | `bot:<bot id>`, as for every bot schedule |
+| `handler_ref` | `github:review-discovery` |
+| `params` | `requested_by` (the owner), `responsibility`, `rules` (JSON), plus the handler's `review_cursor`, `last_dispatch_status` and `last_error` |
+| `schedule` | the `schedule` member (default `DefaultReviewDiscoverySchedule`, `@every 15m`), checked by `scheduler.ParseAgentSchedule` |
+| `enabled` | true only while the responsibility is shadow |
+
+`rules_paths` are the repository rules paths the profile reviews against. They live on the
+schedule, not on the responsibility, because adding a responsibility field would be a data
+contract change. They are validated by `readiness.CheckRulesPaths` (the planner's own path
+rules, so a path that cannot be proven read is refused at the door).
+
+The two writes are separate Raft entries, so the order is chosen so that every failure is
+visible and repairable and none leaves a schedule firing without a responsibility:
+
+- Create validates the cadence and rules first, saves the responsibility, then creates the
+  schedule. If only the second step fails, the error names the responsibility, the record
+  reports `schedule.state` `missing`, and a PATCH repairs it (a missing schedule needs
+  `schedule` and `rules_paths` again, since nothing else holds the rules).
+- Update and mode change save the responsibility, then reconcile the schedule. Reconcile
+  computes the whole desired schedule from the saved record, so repeating any PATCH repairs
+  drift. Switching to active pauses the schedule, since the handler would only refuse;
+  rolling back resumes it from now.
+- Delete checks the revision, removes the schedule, then retires the responsibility. A failure
+  between the two leaves a visible idle responsibility that a retried delete removes, and
+  never an orphan schedule.
+- Every schedule write is a revision-checked claim: create uses expected revision zero (only
+  when absent), edits use the revision read and the current claimer, and a conflict is retried
+  against fresh state. A firing's own claim is therefore never clobbered. The schedule is read
+  back by its derived ID and refused (`403`) unless its owner, handler, requester and
+  responsibility all match, so one owner cannot reach another owner's task.
+- As a backstop, the handler removes its own schedule when its responsibility no longer exists.
+  Retired IDs are never reused, so a missing responsibility can only mean an orphan. It does
+  this only for a missing responsibility, never for an inactive contract or an outage.
+
+A paused schedule (active mode) does not fire, so an orphan that is also paused would not
+remove itself; the console's delete order is what keeps that case from arising.
+
+Activation acceptance must exercise the handlers on the deployed image, inspect the
 actual task receipts and decisions, and verify replay behaviour before transferring
 any responsibility away from Warden. A passing unit test or a manually written
 review report is not that acceptance result.
+
+Runbook for one responsibility, after contract 13 is active on every member:
+
+1. Create it over REST with `repositories`, `profile_skill` and `rules_paths`. Confirm the
+   record's `schedule.state` is `scheduled`; `missing` means repeat a PATCH with `schedule`
+   and `rules_paths`.
+2. Wait for a firing and read `schedule.last_outcome` (pull requests visited, slices queued,
+   and any repository whose listing was incomplete) and `schedule.last_error`.
+3. Inspect the queued review tasks, then their receipts and decisions once they finish. Replay
+   by waiting for another firing: it must queue nothing new for an unchanged head.
+4. To stop, DELETE the responsibility at its revision, which removes the schedule first.
+   Switching to active also pauses discovery, but active dispatch does not exist yet, so that
+   is a cutover record and not a way to run.

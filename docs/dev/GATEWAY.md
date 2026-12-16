@@ -80,8 +80,8 @@ User-data routes (`/v1/*` except login's Bearer exchange) return **401** when `R
 | `GET  /v1/prompts/<id>` | Fetch prompt state | 200, 401, 404, 409 (expired) |
 | `POST /v1/prompts/<id>/resolve` | Approve/deny a confirmation | 200, 400, 401, 404, 409 |
 | `GET  /v1/plan` | Upcoming commitments + scheduled tasks | 200, 401, 405, 500 |
-| `GET`, `POST /v1/bots/<id>/review-responsibilities` | List or create a Hob's review responsibilities (owner only; new ones are always shadow) | 200, 201, 400, 401, 403, 500, 503 |
-| `GET`, `PATCH`, `DELETE /v1/bots/<id>/review-responsibilities/<rid>` | Read, edit or retire one at its current `revision` (`?revision=` on delete) | 200, 204, 400, 401, 403, 404, 409, 500, 503 |
+| `GET`, `POST /v1/bots/<id>/review-responsibilities` | List or create a Hob's review responsibilities and their discovery schedules (owner only; new ones are always shadow) | 200, 201, 400, 401, 403, 500, 503 |
+| `GET`, `PATCH`, `DELETE /v1/bots/<id>/review-responsibilities/<rid>` | Read, edit or retire one and its schedule at its current `revision` (`?revision=` on delete) | 200, 204, 400, 401, 403, 404, 409, 500, 503 |
 | `POST /v1/bots/<id>/review-responsibilities/<rid>/mode` | Cut over (shadow to active) or roll back with `{mode, reason, revision}` | 200, 400, 401, 403, 404, 409, 500, 503 |
 | `GET  /v1/capabilities` | Discovery flags (does not grant access) | 200, 401 |
 | `POST /v1/session` | JWT → opaque login cookie | 200, 401, 403 (not enrolled) |

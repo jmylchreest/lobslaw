@@ -1,6 +1,7 @@
 package console
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,9 +23,82 @@ const reviewTestOwnerLimit = 3
 
 var reviewTestNow = time.Date(2026, 12, 17, 10, 30, 0, 0, time.UTC)
 
+type fakeSchedule struct {
+	owner, bot, cadence string
+	rules               []string
+	enabled             bool
+}
+
 type fakeReviews struct {
 	recs  map[string]*pb.ReviewResponsibility
 	calls int
+	// sched is keyed by responsibility ID, like the real store's derived schedule identity.
+	sched                     map[string]*fakeSchedule
+	schedCalls                int
+	failReconcile, failRemove error
+	checked                   []ReviewScheduleSpec
+}
+
+func (f *fakeReviews) CheckSchedule(spec ReviewScheduleSpec) error {
+	f.checked = append(f.checked, spec)
+	if spec.Cadence == "bad" {
+		return fmt.Errorf("%w: cadence", ErrInvalid)
+	}
+	if spec.Rules != nil && (len(spec.Rules) == 0 || slices.Contains(spec.Rules, "../x")) {
+		return fmt.Errorf("%w: rules", ErrInvalid)
+	}
+	return nil
+}
+
+func (f *fakeReviews) ReconcileSchedule(_ context.Context, rec *pb.ReviewResponsibility, spec ReviewScheduleSpec) error {
+	f.schedCalls++
+	if f.failReconcile != nil {
+		return f.failReconcile
+	}
+	cur := f.sched[rec.Id]
+	if cur != nil && (cur.owner != rec.Owner || cur.bot != rec.BotId) {
+		return ErrForbidden
+	}
+	if cur == nil {
+		if spec.Cadence == "" || spec.Rules == nil {
+			return fmt.Errorf("%w: restore needs cadence and rules", ErrInvalid)
+		}
+		cur = &fakeSchedule{owner: rec.Owner, bot: rec.BotId}
+		f.sched[rec.Id] = cur
+	}
+	cur.cadence = cmp.Or(spec.Cadence, cur.cadence)
+	if spec.Rules != nil {
+		cur.rules = slices.Clone(spec.Rules)
+	}
+	cur.enabled = rec.Mode == pb.ReviewMode_REVIEW_MODE_SHADOW
+	return nil
+}
+
+func (f *fakeReviews) RemoveSchedule(_ context.Context, owner, bot, id string) error {
+	f.schedCalls++
+	if f.failRemove != nil {
+		return f.failRemove
+	}
+	if cur := f.sched[id]; cur != nil {
+		if cur.owner != owner || cur.bot != bot {
+			return ErrForbidden
+		}
+		delete(f.sched, id)
+	}
+	return nil
+}
+
+func (f *fakeReviews) ReviewSchedule(_ context.Context, owner, bot, id string) (ReviewScheduleView, error) {
+	cur := f.sched[id]
+	switch {
+	case cur == nil:
+		return ReviewScheduleView{State: "missing"}, nil
+	case cur.owner != owner || cur.bot != bot:
+		return ReviewScheduleView{}, ErrForbidden
+	case !cur.enabled:
+		return ReviewScheduleView{State: "paused", Cadence: cur.cadence, RulesPaths: cur.rules}, nil
+	}
+	return ReviewScheduleView{State: "scheduled", Cadence: cur.cadence, RulesPaths: cur.rules}, nil
 }
 
 func (f *fakeReviews) SaveResponsibility(_ context.Context, rec *pb.ReviewResponsibility) (*pb.ReviewResponsibility, error) {
@@ -104,14 +178,14 @@ type reviewHarness struct {
 
 func newReviewHarness(t *testing.T) *reviewHarness {
 	t.Helper()
-	h := &reviewHarness{store: &fakeReviews{recs: map[string]*pb.ReviewResponsibility{}}, alice: &types.Claims{UserID: "alice"}, bob: &types.Claims{UserID: "bob"}, skills: fakeSkills{"pr-review": "1.2.0", "other-review": "0.4.0"}}
+	h := &reviewHarness{store: &fakeReviews{recs: map[string]*pb.ReviewResponsibility{}, sched: map[string]*fakeSchedule{}}, alice: &types.Claims{UserID: "alice"}, bob: &types.Claims{UserID: "bob"}, skills: fakeSkills{"pr-review": "1.2.0", "other-review": "0.4.0"}}
 	botStore := &testBots{rec: &pb.BotRecord{Id: "worker", Owner: "user:alice", Revision: 3}}
 	h.svc = New(Config{Bots: botStore, Reviews: h.store, ReviewSkills: h.skills, Now: func() time.Time { return reviewTestNow }})
 	return h
 }
 
 func validInput() ReviewResponsibilityInput {
-	return ReviewResponsibilityInput{Repositories: []string{"Acme/Widgets", "acme/gears"}, ProfileSkill: "pr-review"}
+	return ReviewResponsibilityInput{Repositories: []string{"Acme/Widgets", "acme/gears"}, ProfileSkill: "pr-review", RulesPaths: []string{"docs/rules.md"}}
 }
 
 func (h *reviewHarness) create(t *testing.T) ReviewResponsibilityView {
@@ -126,7 +200,7 @@ func (h *reviewHarness) create(t *testing.T) ReviewResponsibilityView {
 func TestReviewResponsibilitiesRefuseNonOwnersOnEveryOperation(t *testing.T) {
 	h := newReviewHarness(t)
 	existing := h.create(t)
-	before := h.store.calls
+	before, beforeSched := h.store.calls, h.store.schedCalls
 	rev := existing.Revision
 	ctx := t.Context()
 	ops := map[string]func(*types.Claims) error{
@@ -158,8 +232,8 @@ func TestReviewResponsibilitiesRefuseNonOwnersOnEveryOperation(t *testing.T) {
 			}
 		}
 	}
-	if h.store.calls != before {
-		t.Fatalf("a refused caller reached the store %d times", h.store.calls-before)
+	if h.store.calls != before || h.store.schedCalls != beforeSched || len(h.store.checked) != 1 {
+		t.Fatalf("a refused caller reached the store %d times and the schedules %d times", h.store.calls-before, h.store.schedCalls-beforeSched)
 	}
 }
 
@@ -384,5 +458,169 @@ func TestReviewResponsibilitiesAreScopedToTheirBot(t *testing.T) {
 	}
 	if _, err := h.svc.ReviewResponsibility(t.Context(), h.alice, "worker", "rr-other"); !errors.Is(err, bots.ErrNotFound) {
 		t.Fatalf("another bot's record: %v", err)
+	}
+}
+
+func TestReviewScheduleCreateWritesTheScheduleAfterTheResponsibility(t *testing.T) {
+	h := newReviewHarness(t)
+	in := validInput()
+	in.RulesPaths = []string{"docs/rules.md", "docs/more.md"}
+	got, err := h.svc.CreateReviewResponsibility(t.Context(), h.alice, "worker", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sched := h.store.sched[got.ID]
+	if sched == nil || sched.cadence != DefaultReviewDiscoverySchedule || !sched.enabled || sched.owner != "user:alice" || sched.bot != "worker" || !slices.Equal(sched.rules, in.RulesPaths) {
+		t.Fatalf("schedule %+v", sched)
+	}
+	if got.Schedule == nil || got.Schedule.State != "scheduled" {
+		t.Fatalf("view omits the schedule: %+v", got.Schedule)
+	}
+	in.Schedule = "*/30 * * * *"
+	other, err := h.svc.CreateReviewResponsibility(t.Context(), h.alice, "worker", in)
+	if err != nil || h.store.sched[other.ID].cadence != "*/30 * * * *" {
+		t.Fatalf("cadence not honoured: %v", err)
+	}
+}
+
+func TestReviewScheduleCreateRefusesBadScheduleInputBeforeAnyWrite(t *testing.T) {
+	h := newReviewHarness(t)
+	for name, mutate := range map[string]func(*ReviewResponsibilityInput){
+		"no rules":  func(in *ReviewResponsibilityInput) { in.RulesPaths = nil },
+		"bad rules": func(in *ReviewResponsibilityInput) { in.RulesPaths = []string{"../x"} },
+		"bad cron":  func(in *ReviewResponsibilityInput) { in.Schedule = "bad" },
+	} {
+		in := validInput()
+		mutate(&in)
+		if _, err := h.svc.CreateReviewResponsibility(t.Context(), h.alice, "worker", in); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if len(h.store.recs) != 0 || len(h.store.sched) != 0 || h.store.schedCalls != 0 {
+		t.Fatalf("a refused create wrote: %d records, %d schedules", len(h.store.recs), len(h.store.sched))
+	}
+}
+
+func TestReviewScheduleFailureAfterCreateIsLoudAndRepairable(t *testing.T) {
+	h := newReviewHarness(t)
+	h.store.failReconcile = fmt.Errorf("%w: raft down", ErrUnavailable)
+	_, err := h.svc.CreateReviewResponsibility(t.Context(), h.alice, "worker", validInput())
+	if !errors.Is(err, ErrUnavailable) || len(h.store.recs) != 1 {
+		t.Fatalf("outage not surfaced: %v", err)
+	}
+	var id string
+	for id = range h.store.recs {
+		break
+	}
+	if !strings.Contains(err.Error(), id) || !strings.Contains(err.Error(), "PATCH") {
+		t.Fatalf("error does not name the responsibility and repair: %v", err)
+	}
+	view, err := h.svc.ReviewResponsibility(t.Context(), h.alice, "worker", id)
+	if err != nil || view.Schedule == nil || view.Schedule.State != "missing" {
+		t.Fatalf("a responsibility with no schedule must say so: %+v %v", view.Schedule, err)
+	}
+	h.store.failReconcile = nil
+	rev := view.Revision
+	if _, err = h.svc.UpdateReviewResponsibility(t.Context(), h.alice, "worker", id, ReviewResponsibilityPatch{Revision: &rev}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a repair without cadence and rules must say what it needs: %v", err)
+	}
+	rules, cadence := []string{"docs/rules.md"}, "@every 15m"
+	rev = h.store.recs[id].Revision
+	fixed, err := h.svc.UpdateReviewResponsibility(t.Context(), h.alice, "worker", id, ReviewResponsibilityPatch{Schedule: &cadence, RulesPaths: &rules, Revision: &rev})
+	if err != nil || fixed.Schedule.State != "scheduled" {
+		t.Fatalf("repair failed: %+v %v", fixed.Schedule, err)
+	}
+}
+
+func TestReviewScheduleUpdateAndModeKeepTheScheduleInStep(t *testing.T) {
+	h := newReviewHarness(t)
+	created := h.create(t)
+	cadence, rules := "*/20 * * * *", []string{"docs/new.md"}
+	rev := created.Revision
+	updated, err := h.svc.UpdateReviewResponsibility(t.Context(), h.alice, "worker", created.ID, ReviewResponsibilityPatch{Schedule: &cadence, RulesPaths: &rules, Revision: &rev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := h.store.sched[created.ID]; s.cadence != cadence || !slices.Equal(s.rules, rules) || updated.Schedule.State != "scheduled" {
+		t.Fatalf("update did not reach the schedule: %+v", s)
+	}
+	quiet := "45m"
+	rev = updated.Revision
+	kept, err := h.svc.UpdateReviewResponsibility(t.Context(), h.alice, "worker", created.ID, ReviewResponsibilityPatch{QuietPeriod: &quiet, Revision: &rev})
+	if err != nil || h.store.sched[created.ID].cadence != cadence || kept.Schedule.RulesPaths[0] != "docs/new.md" {
+		t.Fatalf("an unrelated edit disturbed the schedule: %v", err)
+	}
+	rev = kept.Revision
+	active, err := h.svc.SetReviewMode(t.Context(), h.alice, "worker", created.ID, ReviewModeChange{Mode: "active", Reason: "cutover", Revision: &rev})
+	if err != nil || active.Schedule.State != "paused" || h.store.sched[created.ID].enabled {
+		t.Fatalf("active mode must pause the discovery schedule: %+v %v", active.Schedule, err)
+	}
+	rev = active.Revision
+	back, err := h.svc.SetReviewMode(t.Context(), h.alice, "worker", created.ID, ReviewModeChange{Mode: "shadow", Reason: "rollback", Revision: &rev})
+	if err != nil || back.Schedule.State != "scheduled" {
+		t.Fatalf("rollback must resume it: %+v %v", back.Schedule, err)
+	}
+}
+
+func TestReviewScheduleRefusedUpdateLeavesRecordAndScheduleAlone(t *testing.T) {
+	h := newReviewHarness(t)
+	created := h.create(t)
+	bad, rev := "bad", created.Revision
+	if _, err := h.svc.UpdateReviewResponsibility(t.Context(), h.alice, "worker", created.ID, ReviewResponsibilityPatch{Schedule: &bad, Revision: &rev}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("bad cadence: %v", err)
+	}
+	empty := []string{}
+	if _, err := h.svc.UpdateReviewResponsibility(t.Context(), h.alice, "worker", created.ID, ReviewResponsibilityPatch{RulesPaths: &empty, Revision: &rev}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("empty rules: %v", err)
+	}
+	if h.store.recs[created.ID].Revision != rev || h.store.schedCalls != 1 {
+		t.Fatal("a refused edit wrote")
+	}
+	h.store.failReconcile = fmt.Errorf("%w: raft down", ErrUnavailable)
+	quiet := "45m"
+	_, err := h.svc.UpdateReviewResponsibility(t.Context(), h.alice, "worker", created.ID, ReviewResponsibilityPatch{QuietPeriod: &quiet, Revision: &rev})
+	if !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "repair") || h.store.recs[created.ID].Revision != rev+1 {
+		t.Fatalf("a failed schedule write after the save must be loud: %v", err)
+	}
+}
+
+func TestReviewScheduleDeleteRemovesItFirstAndRetries(t *testing.T) {
+	h := newReviewHarness(t)
+	created := h.create(t)
+	stale := created.Revision + 3
+	if err := h.svc.DeleteReviewResponsibility(t.Context(), h.alice, "worker", created.ID, &stale); !errors.Is(err, ErrConflict) || h.store.sched[created.ID] == nil {
+		t.Fatalf("a stale delete touched the schedule: %v", err)
+	}
+	h.store.failRemove = fmt.Errorf("%w: raft down", ErrUnavailable)
+	if err := h.svc.DeleteReviewResponsibility(t.Context(), h.alice, "worker", created.ID, &created.Revision); !errors.Is(err, ErrUnavailable) || len(h.store.recs) != 1 {
+		t.Fatalf("responsibility deleted while its schedule remained: %v", err)
+	}
+	h.store.failRemove = nil
+	if err := h.svc.DeleteReviewResponsibility(t.Context(), h.alice, "worker", created.ID, &created.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.store.recs) != 0 || len(h.store.sched) != 0 {
+		t.Fatalf("delete left state behind: %d records, %d schedules", len(h.store.recs), len(h.store.sched))
+	}
+	// A delete that lost the race after the schedule went leaves a visible idle record that a retry removes.
+	again := h.create(t)
+	delete(h.store.sched, again.ID)
+	if err := h.svc.DeleteReviewResponsibility(t.Context(), h.alice, "worker", again.ID, &again.Revision); err != nil || len(h.store.recs) != 0 {
+		t.Fatalf("delete with the schedule already gone: %v", err)
+	}
+}
+
+func TestReviewScheduleNeverTouchesAnotherOwnersSchedule(t *testing.T) {
+	h := newReviewHarness(t)
+	created := h.create(t)
+	h.store.sched[created.ID].owner = "user:mallory"
+	rev := created.Revision
+	quiet := "45m"
+	if _, err := h.svc.UpdateReviewResponsibility(t.Context(), h.alice, "worker", created.ID, ReviewResponsibilityPatch{QuietPeriod: &quiet, Revision: &rev}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("update reached a foreign schedule: %v", err)
+	}
+	rev = h.store.recs[created.ID].Revision
+	if err := h.svc.DeleteReviewResponsibility(t.Context(), h.alice, "worker", created.ID, &rev); !errors.Is(err, ErrForbidden) || h.store.sched[created.ID] == nil {
+		t.Fatalf("delete removed a foreign schedule: %v", err)
 	}
 }

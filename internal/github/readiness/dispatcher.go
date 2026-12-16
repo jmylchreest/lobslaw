@@ -59,12 +59,16 @@ type DispatchInput struct {
 	ReviewerLogin  string
 	RulesPaths     []string
 	Claims         *pb.Claims
+	// SliceBudget caps the slices this run admits; nil means MaxDispatchPerRun and zero observes only.
+	SliceBudget *int
 }
 
 // DispatchResult reports readiness and the inbox items admitted in this firing.
 type DispatchResult struct {
 	Decision Decision
 	Queued   []string
+	// Deferred counts eligible slices left unadmitted because the budget ran out.
+	Deferred int
 }
 
 // Run handles one explicitly configured PR. Partial and uncertain work is kept for
@@ -127,7 +131,7 @@ func (d Dispatcher) Run(ctx context.Context, in DispatchInput) (DispatchResult, 
 	out.Decision = Evaluate(policy, snap, obs, receipts, planned, now)
 	var pending []reviewDispatch
 	if out.Decision.Eligible {
-		pending, err = d.prepareDispatches(key, plans, existing, obs.FirstSeenAt.AsTime(), in.Claims)
+		pending, out.Deferred, err = d.prepareDispatches(key, plans, existing, obs.FirstSeenAt.AsTime(), in.Claims, sliceBudget(in))
 		if err != nil {
 			return DispatchResult{}, err
 		}
@@ -161,8 +165,14 @@ func fitsReviewInbox(p Plan) bool {
 	return err == nil && len(dispatchPrompt(p, string(encoded))) <= memory.MaxInboxBody
 }
 
-func (d Dispatcher) prepareDispatches(key memory.ReviewKey, plans []Plan, existing map[string]*pb.BotInboxItem, firstSeen time.Time, claims *pb.Claims) ([]reviewDispatch, error) {
-	var pending []reviewDispatch
+func sliceBudget(in DispatchInput) int {
+	if in.SliceBudget == nil {
+		return MaxDispatchPerRun
+	}
+	return *in.SliceBudget
+}
+
+func (d Dispatcher) prepareDispatches(key memory.ReviewKey, plans []Plan, existing map[string]*pb.BotInboxItem, firstSeen time.Time, claims *pb.Claims, budget int) (pending []reviewDispatch, deferred int, err error) {
 	for _, p := range plans {
 		if existing[p.SliceID] != nil {
 			continue
@@ -170,28 +180,29 @@ func (d Dispatcher) prepareDispatches(key memory.ReviewKey, plans []Plan, existi
 		id := dispatchInboxID(p, firstSeen)
 		admitted, err := d.Inbox.ReviewInboxAdmitted(key.BotID, id)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if admitted {
 			continue
 		}
+		if len(pending) >= budget {
+			deferred++
+			continue
+		}
 		encoded, err := p.Marshal()
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		item := &pb.BotInboxItem{Recipient: key.BotID, Sender: "operator", RequestedBy: key.Owner, Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: fmt.Sprintf("Shadow review %s#%d / %s", key.Repository, key.PRNumber, p.Perspective), Body: dispatchPrompt(p, string(encoded)), CorrelationId: memory.ReviewInboxPlanPrefix + string(encoded), TaskClaims: proto.Clone(claims).(*pb.Claims), SharedConversation: new(false), UntrustedExposure: true, ExposureClassified: true, WorkRestrictions: shadowRestrictions()}
 		if err := memory.ValidateInboxDraft(item); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if _, err := proto.Marshal(item); err != nil {
-			return nil, fmt.Errorf("encode review inbox draft: %w", err)
+			return nil, 0, fmt.Errorf("encode review inbox draft: %w", err)
 		}
 		pending = append(pending, reviewDispatch{id: id, item: item})
-		if len(pending) == MaxDispatchPerRun {
-			break
-		}
 	}
-	return pending, nil
+	return pending, deferred, nil
 }
 
 func (d Dispatcher) validate(in DispatchInput) error {
@@ -213,6 +224,9 @@ func (d Dispatcher) validate(in DispatchInput) error {
 	}
 	if len(in.RulesPaths) == 0 {
 		return errors.New("review dispatcher: pinned profile rules are required")
+	}
+	if b := sliceBudget(in); b < 0 || b > MaxDispatchPerRun {
+		return errors.New("review dispatcher: slice budget out of range")
 	}
 
 	return nil

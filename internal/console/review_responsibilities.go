@@ -30,13 +30,47 @@ const (
 	// MaxReviewReasonBytes mirrors the store's bound on a recorded mode-change reason.
 	MaxReviewReasonBytes = 512
 
+	// DefaultReviewDiscoverySchedule is how often a new responsibility looks for pull requests.
+	DefaultReviewDiscoverySchedule = "@every 15m"
+	scheduleStateUnknown           = "unknown"
+
 	reviewIDPrefix    = "rr-"
 	reviewModePrefix  = "REVIEW_MODE_"
 	reviewStackPrefix = "REVIEW_STACK_POLICY_"
 )
 
+// ReviewScheduleSpec is the cadence and rules paths a schedule write sets; an empty field keeps what is stored.
+type ReviewScheduleSpec struct {
+	Cadence string
+	Rules   []string
+}
+
+// ReviewScheduleView is the wire shape of a responsibility's discovery schedule.
+type ReviewScheduleView struct {
+	State       string   `json:"state"`
+	Cadence     string   `json:"cadence,omitempty"`
+	RulesPaths  []string `json:"rules_paths,omitempty"`
+	NextRun     string   `json:"next_run,omitempty"`
+	LastRun     string   `json:"last_run,omitempty"`
+	LastError   string   `json:"last_error,omitempty"`
+	LastOutcome string   `json:"last_outcome,omitempty"`
+}
+
+// ReviewSchedules owns the scheduled task of each responsibility; writes are idempotent and refuse a task the responsibility's owner does not own.
+type ReviewSchedules interface {
+	// CheckSchedule validates a spec without writing, so a bad one is refused before any record changes.
+	CheckSchedule(spec ReviewScheduleSpec) error
+	// ReconcileSchedule creates or edits the schedule to match the responsibility; repeating it is a no-op.
+	ReconcileSchedule(ctx context.Context, rec *pb.ReviewResponsibility, spec ReviewScheduleSpec) error
+	// RemoveSchedule deletes the schedule; one that is already gone is success.
+	RemoveSchedule(ctx context.Context, owner, botID, id string) error
+	// ReviewSchedule reports the schedule, or state "missing" when it does not exist.
+	ReviewSchedule(ctx context.Context, owner, botID, id string) (ReviewScheduleView, error)
+}
+
 // ReviewStore is the replicated responsibility state; the store enforces revision checks and per-owner bounds.
 type ReviewStore interface {
+	ReviewSchedules
 	SaveResponsibility(ctx context.Context, rec *pb.ReviewResponsibility) (*pb.ReviewResponsibility, error)
 	GetResponsibility(ctx context.Context, owner, botID, id string) (*pb.ReviewResponsibility, error)
 	ListResponsibilities(ctx context.Context, owner, botID string) iter.Seq2[*pb.ReviewResponsibility, error]
@@ -69,6 +103,7 @@ type ReviewResponsibilityView struct {
 	StackPolicy     string                `json:"stack_policy"`
 	SlicePolicy     ReviewSlicePolicyView `json:"slice_policy"`
 	Mode            string                `json:"mode"`
+	Schedule        *ReviewScheduleView   `json:"schedule,omitempty"`
 	ModeChangedBy   string                `json:"mode_changed_by,omitempty"`
 	ModeChangedAt   string                `json:"mode_changed_at,omitempty"`
 	ModeReason      string                `json:"mode_reason,omitempty"`
@@ -86,6 +121,9 @@ type ReviewResponsibilityInput struct {
 	RequiredChecks  []string               `json:"required_checks"`
 	StackPolicy     string                 `json:"stack_policy"`
 	SlicePolicy     *ReviewSlicePolicyView `json:"slice_policy"`
+	// Schedule is a cron expression or descriptor; RulesPaths are the repository rules the profile reviews against. Both belong to the discovery schedule.
+	Schedule   string   `json:"schedule"`
+	RulesPaths []string `json:"rules_paths"`
 }
 
 // ReviewResponsibilityPatch changes only the fields it names; naming profile_skill re-pins its version.
@@ -99,6 +137,8 @@ type ReviewResponsibilityPatch struct {
 	RequiredChecks  *[]string              `json:"required_checks"`
 	StackPolicy     *string                `json:"stack_policy"`
 	SlicePolicy     *ReviewSlicePolicyView `json:"slice_policy"`
+	Schedule        *string                `json:"schedule"`
+	RulesPaths      *[]string              `json:"rules_paths"`
 	Revision        *uint64                `json:"revision"`
 }
 
@@ -162,18 +202,28 @@ func (s *Service) ReviewResponsibilities(ctx context.Context, claims *types.Clai
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, ReviewResponsibilityViewOf(rec))
+		out = append(out, s.withSchedule(ctx, owner, ReviewResponsibilityViewOf(rec)))
 	}
 	return out, nil
 }
 
+// withSchedule adds the schedule's state, so a responsibility whose schedule is missing or paused is never silent.
+func (s *Service) withSchedule(ctx context.Context, owner string, v ReviewResponsibilityView) ReviewResponsibilityView {
+	sched, err := s.cfg.Reviews.ReviewSchedule(ctx, owner, v.BotID, v.ID)
+	if err != nil {
+		sched = ReviewScheduleView{State: scheduleStateUnknown}
+	}
+	v.Schedule = &sched
+	return v
+}
+
 // ReviewResponsibility reads one responsibility on an owned bot.
 func (s *Service) ReviewResponsibility(ctx context.Context, claims *types.Claims, botID, id string) (ReviewResponsibilityView, error) {
-	rec, _, err := s.reviewRecord(ctx, claims, botID, id)
+	rec, owner, err := s.reviewRecord(ctx, claims, botID, id)
 	if err != nil {
 		return ReviewResponsibilityView{}, err
 	}
-	return ReviewResponsibilityViewOf(rec), nil
+	return s.withSchedule(ctx, owner, ReviewResponsibilityViewOf(rec)), nil
 }
 
 func (s *Service) reviewRecord(ctx context.Context, claims *types.Claims, botID, id string) (*pb.ReviewResponsibility, string, error) {
@@ -214,22 +264,43 @@ func (s *Service) CreateReviewResponsibility(ctx context.Context, claims *types.
 		}
 	}
 	rec.SlicePolicy = slicePolicyOf(in.SlicePolicy)
+	spec := ReviewScheduleSpec{Cadence: cmp.Or(strings.TrimSpace(in.Schedule), DefaultReviewDiscoverySchedule), Rules: in.RulesPaths}
+	if len(spec.Rules) == 0 {
+		return ReviewResponsibilityView{}, fmt.Errorf("%w: rules_paths needs at least one repository rules path", ErrInvalid)
+	}
+	// Everything the schedule needs is checked before the first write, so only an outage can separate the two.
+	if err = s.cfg.Reviews.CheckSchedule(spec); err != nil {
+		return ReviewResponsibilityView{}, err
+	}
 	saved, err := s.cfg.Reviews.SaveResponsibility(ctx, rec)
 	if err != nil {
 		return ReviewResponsibilityView{}, err
 	}
 	s.audit(claims, "review:create", saved.Id, botID)
-	return ReviewResponsibilityViewOf(saved), nil
+	if err = s.cfg.Reviews.ReconcileSchedule(ctx, saved, spec); err != nil {
+		return ReviewResponsibilityView{}, fmt.Errorf("review responsibility %s was saved but its schedule was not written, so it is idle until you PATCH it again with its rules_paths: %w", saved.Id, err)
+	}
+	return s.withSchedule(ctx, owner, ReviewResponsibilityViewOf(saved)), nil
 }
 
 // UpdateReviewResponsibility applies a partial edit at the revision the caller read; mode changes go through SetReviewMode.
 func (s *Service) UpdateReviewResponsibility(ctx context.Context, claims *types.Claims, botID, id string, body ReviewResponsibilityPatch) (ReviewResponsibilityView, error) {
-	current, _, err := s.reviewRecord(ctx, claims, botID, id)
+	current, owner, err := s.reviewRecord(ctx, claims, botID, id)
 	if err != nil {
 		return ReviewResponsibilityView{}, err
 	}
 	if body.Revision == nil || *body.Revision != current.Revision {
 		return ReviewResponsibilityView{}, fmt.Errorf("%w: review responsibility changed; reload before saving", ErrConflict)
+	}
+	spec := ReviewScheduleSpec{}
+	if body.Schedule != nil {
+		spec.Cadence = strings.TrimSpace(*body.Schedule)
+	}
+	if body.RulesPaths != nil {
+		spec.Rules = *body.RulesPaths
+	}
+	if err = s.cfg.Reviews.CheckSchedule(spec); err != nil {
+		return ReviewResponsibilityView{}, err
 	}
 	next := proto.Clone(current).(*pb.ReviewResponsibility)
 	if err = applyReviewPatch(next, body); err != nil {
@@ -245,7 +316,15 @@ func (s *Service) UpdateReviewResponsibility(ctx context.Context, claims *types.
 		return ReviewResponsibilityView{}, err
 	}
 	s.audit(claims, "review:update", id, botID)
-	return ReviewResponsibilityViewOf(saved), nil
+	return s.reconciled(ctx, owner, saved, spec)
+}
+
+// reconciled brings the schedule in step with a saved responsibility; the record is already committed, so a failure names the repair.
+func (s *Service) reconciled(ctx context.Context, owner string, saved *pb.ReviewResponsibility, spec ReviewScheduleSpec) (ReviewResponsibilityView, error) {
+	if err := s.cfg.Reviews.ReconcileSchedule(ctx, saved, spec); err != nil {
+		return ReviewResponsibilityView{}, fmt.Errorf("review responsibility %s was saved at revision %d but its schedule was not updated; reload and PATCH it again to repair the schedule: %w", saved.Id, saved.Revision, err)
+	}
+	return s.withSchedule(ctx, owner, ReviewResponsibilityViewOf(saved)), nil
 }
 
 func applyReviewPatch(next *pb.ReviewResponsibility, body ReviewResponsibilityPatch) (err error) {
@@ -286,12 +365,16 @@ func applyReviewPatch(next *pb.ReviewResponsibility, body ReviewResponsibilityPa
 
 // DeleteReviewResponsibility retires a responsibility at the revision the caller read.
 func (s *Service) DeleteReviewResponsibility(ctx context.Context, claims *types.Claims, botID, id string, revision *uint64) error {
-	owner, err := s.reviewScope(ctx, claims, botID)
+	current, owner, err := s.reviewRecord(ctx, claims, botID, id)
 	if err != nil {
 		return err
 	}
-	if revision == nil {
-		return fmt.Errorf("%w: revision is required to delete a review responsibility", ErrConflict)
+	if revision == nil || *revision != current.Revision {
+		return fmt.Errorf("%w: review responsibility changed or no revision given; reload before deleting", ErrConflict)
+	}
+	// DECISION: the schedule goes first, so a failure leaves a visible idle responsibility to retry and never an orphan schedule.
+	if err = s.cfg.Reviews.RemoveSchedule(ctx, owner, botID, id); err != nil {
+		return err
 	}
 	if err = s.cfg.Reviews.DeleteResponsibility(ctx, owner, botID, id, *revision); err != nil {
 		return err
@@ -327,7 +410,7 @@ func (s *Service) SetReviewMode(ctx context.Context, claims *types.Claims, botID
 		return ReviewResponsibilityView{}, err
 	}
 	s.audit(claims, "review:mode", id, enumName(saved.Mode.String(), reviewModePrefix))
-	return ReviewResponsibilityViewOf(saved), nil
+	return s.reconciled(ctx, owner, saved, ReviewScheduleSpec{})
 }
 
 // pinProfile requires the skill to be installed and pins the version the registry resolves now.

@@ -89,6 +89,20 @@ type PlanInput struct {
 	RulesPaths     []string
 }
 
+// CheckRulesPaths returns the sorted, de-duplicated rules paths when there is at least one and every path is plannable.
+func CheckRulesPaths(paths []string) ([]string, error) {
+	rules := slices.Clone(paths)
+	slices.Sort(rules)
+	rules = slices.Compact(rules)
+	if len(rules) == 0 || len(rules) > MaxRulesPaths {
+		return nil, planInvalid("between 1 and %d rules paths are required", MaxRulesPaths)
+	}
+	if err := plannable(sideRules, rules); err != nil {
+		return nil, err
+	}
+	return rules, nil
+}
+
 // PlanSlices builds one slice per perspective per file group, deterministically; changed files that still exist are read at the head and removed files at the base.
 func PlanSlices(in PlanInput) ([]Plan, error) { return planSlices(in, nil) }
 

@@ -26,6 +26,7 @@ type memReviews struct {
 	recs  map[string]*pb.ReviewResponsibility
 	calls int
 	fail  error
+	sched map[string]console.ReviewScheduleSpec
 }
 
 func (m *memReviews) SaveResponsibility(_ context.Context, rec *pb.ReviewResponsibility) (*pb.ReviewResponsibility, error) {
@@ -76,6 +77,29 @@ func (m *memReviews) DeleteResponsibility(_ context.Context, owner, botID, id st
 	}
 	delete(m.recs, id)
 	return nil
+}
+
+func (m *memReviews) CheckSchedule(console.ReviewScheduleSpec) error { return nil }
+
+func (m *memReviews) ReconcileSchedule(_ context.Context, rec *pb.ReviewResponsibility, spec console.ReviewScheduleSpec) error {
+	if m.sched == nil {
+		m.sched = map[string]console.ReviewScheduleSpec{}
+	}
+	m.sched[rec.Id] = spec
+	return nil
+}
+
+func (m *memReviews) RemoveSchedule(_ context.Context, _, _, id string) error {
+	delete(m.sched, id)
+	return nil
+}
+
+func (m *memReviews) ReviewSchedule(_ context.Context, _, _, id string) (console.ReviewScheduleView, error) {
+	spec, ok := m.sched[id]
+	if !ok {
+		return console.ReviewScheduleView{State: "missing"}, nil
+	}
+	return console.ReviewScheduleView{State: "scheduled", Cadence: spec.Cadence, RulesPaths: spec.Rules}, nil
 }
 
 type reviewSkillSet map[string]string
@@ -132,12 +156,12 @@ const reviewBase = "/v1/bots/worker/review-responsibilities"
 func TestReviewRoutesRefuseNonOwnersAndAnonymous(t *testing.T) {
 	t.Parallel()
 	rig := newReviewRig(t)
-	created := decodeReview(t, rig.do(http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review"}`))
+	created := decodeReview(t, rig.do(http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"]}`))
 	item := fmt.Sprintf("%s/%s", reviewBase, created.ID)
 	calls := rig.store.calls
 	for _, tc := range []struct{ method, path, body string }{
 		{http.MethodGet, reviewBase, ""},
-		{http.MethodPost, reviewBase, `{"repositories":["acme/widgets"],"profile_skill":"pr-review"}`},
+		{http.MethodPost, reviewBase, `{"repositories":["acme/widgets"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"]}`},
 		{http.MethodGet, item, ""},
 		{http.MethodPatch, item, `{"revision":1,"quiet_period":"1m"}`},
 		{http.MethodDelete, item + "?revision=1", ""},
@@ -167,7 +191,7 @@ func (r *reviewRig) expect(t *testing.T, label string, want int, method, path, t
 func TestReviewCreateIgnoresClientIdentityAndModeOverREST(t *testing.T) {
 	t.Parallel()
 	rig := newReviewRig(t)
-	w := rig.expect(t, "create", http.StatusCreated, http.MethodPost, reviewBase, rig.alice, `{"id":"chosen","owner":"user:bob","bot_id":"elsewhere","mode":"active","revision":9,"mode_changed_by":"user:bob","repositories":["Acme/Widgets"],"profile_skill":"pr-review"}`)
+	w := rig.expect(t, "create", http.StatusCreated, http.MethodPost, reviewBase, rig.alice, `{"id":"chosen","owner":"user:bob","bot_id":"elsewhere","mode":"active","revision":9,"mode_changed_by":"user:bob","repositories":["Acme/Widgets"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"]}`)
 	created := decodeReview(t, w)
 	stored := rig.store.recs[created.ID]
 	if created.ID == "chosen" || stored.Owner != "user:alice" || stored.BotId != "worker" || stored.Mode != pb.ReviewMode_REVIEW_MODE_SHADOW || stored.ModeChangedBy != "" || created.Revision != 1 {
@@ -185,7 +209,7 @@ func TestReviewCreateIgnoresClientIdentityAndModeOverREST(t *testing.T) {
 func TestReviewReadsAndRevisionChecksOverREST(t *testing.T) {
 	t.Parallel()
 	rig := newReviewRig(t)
-	created := decodeReview(t, rig.expect(t, "create", http.StatusCreated, http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review"}`))
+	created := decodeReview(t, rig.expect(t, "create", http.StatusCreated, http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"]}`))
 	item := reviewBase + "/" + created.ID
 	if w := rig.expect(t, "list", http.StatusOK, http.MethodGet, reviewBase, rig.alice, ""); !strings.Contains(w.Body.String(), created.ID) || !strings.Contains(w.Body.String(), `"responsibilities"`) {
 		t.Fatalf("list body %s", w.Body)
@@ -207,7 +231,7 @@ func TestReviewReadsAndRevisionChecksOverREST(t *testing.T) {
 func TestReviewCutoverRollbackAndDeleteOverREST(t *testing.T) {
 	t.Parallel()
 	rig := newReviewRig(t)
-	created := decodeReview(t, rig.expect(t, "create", http.StatusCreated, http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review","quiet_period":"2m"}`))
+	created := decodeReview(t, rig.expect(t, "create", http.StatusCreated, http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"],"quiet_period":"2m"}`))
 	item := reviewBase + "/" + created.ID
 	active := decodeReview(t, rig.expect(t, "cutover", http.StatusOK, http.MethodPost, item+"/mode", rig.alice, `{"mode":"active","reason":"matched legacy","revision":1}`))
 	if active.Mode != "active" || active.ModeChangedBy != "user:alice" || active.ModeReason != "matched legacy" || active.ModeChangedAt == "" || active.QuietPeriod != "2m0s" || active.Revision != 2 {
@@ -229,8 +253,8 @@ func TestReviewRoutesRejectInvalidBodiesAndShapes(t *testing.T) {
 		want               int
 	}{
 		"unknown skill":      {http.MethodPost, reviewBase, `{"repositories":["acme/widgets"],"profile_skill":"nope"}`, http.StatusBadRequest},
-		"wildcard repo":      {http.MethodPost, reviewBase, `{"repositories":["acme/*"],"profile_skill":"pr-review"}`, http.StatusBadRequest},
-		"malformed repo":     {http.MethodPost, reviewBase, `{"repositories":["acme"],"profile_skill":"pr-review"}`, http.StatusBadRequest},
+		"wildcard repo":      {http.MethodPost, reviewBase, `{"repositories":["acme/*"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"]}`, http.StatusBadRequest},
+		"malformed repo":     {http.MethodPost, reviewBase, `{"repositories":["acme"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"]}`, http.StatusBadRequest},
 		"malformed json":     {http.MethodPost, reviewBase, `{`, http.StatusBadRequest},
 		"collection method":  {http.MethodPut, reviewBase, ``, http.StatusMethodNotAllowed},
 		"item method":        {http.MethodPut, reviewBase + "/rr-x", ``, http.StatusMethodNotAllowed},
@@ -265,7 +289,7 @@ func TestReviewRoutesMapStoreFailuresToDefiniteStatuses(t *testing.T) {
 		"unclassified fault":     {errors.New("disk exploded"), http.StatusInternalServerError},
 	} {
 		rig.store.fail = tc.err
-		if w := rig.do(http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review"}`); w.Code != tc.want {
+		if w := rig.do(http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"]}`); w.Code != tc.want {
 			t.Errorf("%s: %d want %d: %s", name, w.Code, tc.want, w.Body)
 		}
 	}
@@ -293,7 +317,7 @@ func TestReviewRoutesEnforceCookieCSRF(t *testing.T) {
 		rig.srv.handleBots(w, r)
 		return w
 	}
-	const body = `{"repositories":["acme/widgets"],"profile_skill":"pr-review"}`
+	const body = `{"repositories":["acme/widgets"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"]}`
 	for _, origin := range []string{"", "http://elsewhere"} {
 		if w := do(http.MethodPost, origin, body); w.Code != http.StatusForbidden || len(rig.store.recs) != 0 {
 			t.Fatalf("cross-site create %q: %d %s", origin, w.Code, w.Body)
@@ -304,5 +328,27 @@ func TestReviewRoutesEnforceCookieCSRF(t *testing.T) {
 	}
 	if w := do(http.MethodGet, "", ""); w.Code != http.StatusOK {
 		t.Fatalf("cookie read: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestReviewRoutesCarryTheScheduleFieldsAndFollowTheResponsibility(t *testing.T) {
+	t.Parallel()
+	rig := newReviewRig(t)
+	rig.expect(t, "create without rules", http.StatusBadRequest, http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review"}`)
+	created := decodeReview(t, rig.expect(t, "create", http.StatusCreated, http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"],"schedule":"@every 30m"}`))
+	item := reviewBase + "/" + created.ID
+	if spec := rig.store.sched[created.ID]; spec.Cadence != "@every 30m" || len(spec.Rules) != 1 {
+		t.Fatalf("create did not reach the schedule: %+v", spec)
+	}
+	rig.expect(t, "patch", http.StatusOK, http.MethodPatch, item, rig.alice, `{"revision":1,"schedule":"@every 1h","rules_paths":["docs/a.md","docs/b.md"]}`)
+	if spec := rig.store.sched[created.ID]; spec.Cadence != "@every 1h" || len(spec.Rules) != 2 {
+		t.Fatalf("patch did not reach the schedule: %+v", spec)
+	}
+	if w := rig.expect(t, "get", http.StatusOK, http.MethodGet, item, rig.alice, ""); !strings.Contains(w.Body.String(), `"schedule":{"state":"scheduled"`) {
+		t.Fatalf("view omits the schedule: %s", w.Body)
+	}
+	rig.expect(t, "delete", http.StatusNoContent, http.MethodDelete, item+"?revision=2", rig.alice, "")
+	if _, ok := rig.store.sched[created.ID]; ok {
+		t.Fatal("delete left the schedule")
 	}
 }
