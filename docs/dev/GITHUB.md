@@ -378,3 +378,5 @@ type increments `omitted`. A missing, null or unparseable time is left empty, ne
 filled; logins with control characters or over `maxLoginBytes` are dropped. The tool
 `github_pull_request_timeline` is a read in every role set and its output uses the
 untrusted wrapper.
+
+The readiness evaluator that consumes these reads is described in [review readiness](REVIEW_READINESS.md). `PullRequestSummary` also carries `state`, `merged_at` and the head repository so a stacked base can be matched safely.

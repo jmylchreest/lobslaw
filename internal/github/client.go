@@ -237,12 +237,17 @@ type PullRequestSummary struct {
 	} `json:"user"`
 	Draft *bool `json:"draft,omitempty"`
 	Head  struct {
-		SHA string `json:"sha"`
-		Ref string `json:"ref"`
+		SHA  string `json:"sha"`
+		Ref  string `json:"ref"`
+		Repo *struct {
+			FullName string `json:"full_name"`
+		} `json:"repo,omitempty"`
 	} `json:"head"`
 	Base struct {
 		Ref string `json:"ref"`
 	} `json:"base"`
+	State     string `json:"state,omitempty"`
+	MergedAt  string `json:"merged_at,omitempty"`
 	UpdatedAt string `json:"updated_at"`
 	URL       string `json:"html_url"`
 }
@@ -255,6 +260,18 @@ type PullRequests struct {
 
 // PullRequests lists pull requests by most recently updated, defaulting to open.
 func (s *Service) PullRequests(ctx context.Context, owner, repo, state string) (PullRequests, error) {
+	return s.listPullRequests(ctx, owner, repo, state, "")
+}
+
+// PullRequestsFromBranch lists pull requests whose head is a branch of the same repository, so forks never match.
+func (s *Service) PullRequestsFromBranch(ctx context.Context, owner, repo, state, branch string) (PullRequests, error) {
+	if branch == "" || len(branch) > MaxBranchBytes || strings.ContainsFunc(branch, unicode.IsControl) || strings.Contains(branch, ":") {
+		return PullRequests{PullRequests: []PullRequestSummary{}}, errors.New("github: valid head branch required")
+	}
+	return s.listPullRequests(ctx, owner, repo, state, owner+":"+branch)
+}
+
+func (s *Service) listPullRequests(ctx context.Context, owner, repo, state, head string) (PullRequests, error) {
 	out := PullRequests{PullRequests: []PullRequestSummary{}}
 	if state == "" {
 		state = "open"
@@ -267,6 +284,9 @@ func (s *Service) PullRequests(ctx context.Context, owner, repo, state string) (
 		return out, err
 	}
 	path += "/pulls?state=" + state + "&sort=updated&direction=desc&per_page=" + strconv.Itoa(MaxPullRequests)
+	if head != "" {
+		path += "&head=" + url.QueryEscape(head)
+	}
 	more, err := s.readJSON(ctx, path, token, &out.PullRequests)
 	if err != nil {
 		return PullRequests{}, err
