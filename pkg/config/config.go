@@ -1783,6 +1783,27 @@ type GatewayChannelConfig struct {
 	// RestartMaxBackoff caps the wait between signal-cli restarts. Zero
 	// takes five minutes.
 	RestartMaxBackoff time.Duration `koanf:"restart_max_backoff,omitempty"`
+
+	// Email channel fields. Only consulted when Type == "email"; user_scopes keys are sender addresses.
+
+	// Address is the bot's email address: replies come from it and mail from it is ignored.
+	Address string `koanf:"address,omitempty"`
+	// IMAPAddr is host:port of the mailbox's IMAP server; 993 is implicit TLS, other ports must offer STARTTLS.
+	IMAPAddr string `koanf:"imap_addr,omitempty"`
+	// SMTPAddr is host:port of the server replies are sent through; 465 is implicit TLS, other ports must offer STARTTLS.
+	SMTPAddr string `koanf:"smtp_addr,omitempty"`
+	// Username logs in to both servers; empty uses Address.
+	Username string `koanf:"username,omitempty"`
+	// PasswordRef is a secret ref for the mailbox password, usually an app password.
+	PasswordRef string `koanf:"password_ref,omitempty"`
+	// Mailbox is the IMAP folder polled; empty is INBOX.
+	Mailbox string `koanf:"mailbox,omitempty"`
+	// TrustedAuthservIDs name the receiving server whose Authentication-Results are believed; "*.example.com" matches its subdomains.
+	TrustedAuthservIDs []string `koanf:"trusted_authserv_ids,omitempty"`
+	// TrustedSenderDomains are domains whose mail service lets each account send only as its own address; a domain pass for them stands for the mailbox.
+	TrustedSenderDomains []string `koanf:"trusted_sender_domains,omitempty"`
+	// PollInterval is how often the mailbox is checked; zero takes one minute.
+	PollInterval time.Duration `koanf:"poll_interval,omitempty"`
 }
 
 // SecretsConfig is the [secrets] section: where secret references

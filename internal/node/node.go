@@ -500,6 +500,8 @@ type Node struct {
 
 	// signal supervises signal-cli for a signal channel; nil without one.
 	signal *signalChannel
+	// email polls the mailbox for an email channel; nil without one.
+	email *emailChannel
 
 	// enrolments queues operator certificate requests; enrolmentSvc
 	// is the gRPC face of it, retained so the separate enrolment
@@ -906,6 +908,7 @@ func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat start
 	}
 
 	n.startSignal(ctx)
+	n.startEmail(ctx)
 	n.automaticUpgrade.start(ctx)
 	select {
 	case err := <-errCh:
@@ -947,6 +950,7 @@ func (n *Node) Shutdown(ctx context.Context) error {
 	}
 	// While raft still runs, so the lease can be released.
 	n.stopSignal()
+	n.stopEmail()
 	if n.unprotectRaftPaths != nil {
 		defer n.unprotectRaftPaths()
 	}

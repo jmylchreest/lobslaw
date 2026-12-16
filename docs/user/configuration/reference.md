@@ -724,6 +724,49 @@ restart_max_backoff = "5m"
 # read before the turn it joined was taken.
 [gateway.channels.user_scopes]
 "6d3c1a2b-0f4e-4c5d-9a8b-7c6d5e4f3a2b" = "owner"
+
+[[gateway.channels]]
+# A mailbox the operator provides, read over IMAP and answered over SMTP,
+# through the egress proxy as role gateway/email, which may reach only
+# these two hosts. At most one channel may have type = "email", and it
+# polls on one node of a cluster at a time. Ports 993 and 465 are
+# implicit TLS; any other port must offer STARTTLS, and credentials are
+# never sent without TLS.
+type         = "email"
+address      = "assistant@example.com"     # replies come from here
+imap_addr    = "imap.fastmail.com:993"
+smtp_addr    = "smtp.fastmail.com:465"
+username     = "assistant@example.com"     # empty → address
+password_ref = "env:LOBSLAW_MAIL_PASSWORD"  # an app password
+mailbox      = "INBOX"                      # empty → INBOX
+poll_interval = "1m"                        # zero → 1m
+# The receiving server whose Authentication-Results header is believed.
+# Only the topmost such header counts; one from any other server, or
+# lower down, came with the message and is ignored. That server must
+# remove Authentication-Results headers that arrive claiming its own
+# name, as the large providers do; otherwise a sender could forge one.
+# "*.messagingengine.com" matches that domain's hosts, not the domain.
+trusted_authserv_ids = ["*.messagingengine.com"]
+# A domain pass proves the domain sent the mail, not which of its
+# accounts did. A sender is believed when that server records it logged
+# in as exactly that address (smtp.auth), or when its domain is listed
+# here and passes DMARC, or SPF or DKIM aligned with it. List only
+# domains whose mail service lets each account send solely as its own
+# address, such as a personal mail provider. Empty → smtp.auth only.
+trusted_sender_domains = ["fastmail.com"]
+
+# Who may email the bot, by address. Anyone else, mail that fails the
+# check above, auto-replies, bounces, list mail and the bot's own mail
+# get no reply and stay unread. [gateway] unknown_user_scope does not
+# apply. Each email thread from a sender is one conversation; email turns
+# count as having read untrusted content, as a fetched page does, and
+# quoted earlier messages are not part of the turn. A message is marked
+# read only once its turn is taken. A reply the SMTP server certainly did
+# not take is kept and sent again on later polls, with the same
+# Message-ID, for up to an hour at the default interval; one whose fate
+# is unknown is never sent again.
+[gateway.channels.user_scopes]
+"owner@example.com" = "owner"
 ```
 
 ## `[mcp]`
