@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/mail"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,9 +40,11 @@ const (
 	emailCallTimeout = time.Minute
 	// emailMaxPerPoll caps the messages looked at in one poll, so a full inbox is worked through over several.
 	emailMaxPerPoll = 50
+	// emailFreshShare is how many of a poll's places are kept for mail not looked at yet, so messages deferred for retry cannot crowd it out.
+	emailFreshShare = emailMaxPerPoll / 2
 	// emailMaxSendAttempts is how many polls a reply the server never accepted is offered again before it is dropped.
 	emailMaxSendAttempts = 60
-	// emailMaxOutbox caps replies waiting to be sent; a reply over it is sent once and not kept.
+	// emailMaxOutbox is how many outbox slots there are; a reply with none free is sent once and not kept.
 	emailMaxOutbox = 256
 	// emailMaxReplyBytes caps one outgoing message.
 	emailMaxReplyBytes = 256 << 10
@@ -51,8 +54,8 @@ const (
 	emailLeaseWait = DefaultHardTimeout + time.Minute
 )
 
-// emailOutboxKey names the outbox in channel state.
-const emailOutboxKey = "outbox"
+// emailOutboxPrefix names the outbox slots in channel state; each holds one reply, so no write grows with the queue.
+const emailOutboxPrefix = "outbox-"
 
 // emailTruncated ends a reply cut at emailMaxReplyBytes.
 const emailTruncated = "\n\n[reply truncated]"
@@ -134,14 +137,15 @@ type EmailHandler struct {
 	// mu guards what the poller and turns share: messages in flight, the scan cursor and messages to look at again.
 	mu       sync.Mutex
 	inflight map[string]bool
-	// cursor is the highest UID looked at under uidValidity; deferred are lower UIDs to look at again.
+	// cursor is the highest UID looked at under uidValidity; deferred are lower UIDs to look at again, taken in turn from after retryFrom.
 	cursor      uint32
 	deferred    map[uint32]bool
+	retryFrom   uint32
 	uidValidity uint32
 
-	// outboxMu serialises the outbox of replies not yet accepted; outbox is that record when ChannelState is nil, and sending the replies being tried now.
+	// outboxMu serialises the outbox slots; outbox holds them when ChannelState is nil, and sending the replies being tried now.
 	outboxMu sync.Mutex
-	outbox   []emailOutgoing
+	outbox   map[string][]byte
 	sending  map[string]bool
 
 	// seenMu serialises reading and rewriting a sender's seen record; seen is that record when ChannelState is nil.
@@ -203,6 +207,7 @@ func NewEmailHandler(cfg EmailConfig, runner turn.Runner) (*EmailHandler, error)
 		retryMin:   emailRetryMin,
 		inflight:   make(map[string]bool),
 		deferred:   make(map[uint32]bool),
+		outbox:     make(map[string][]byte),
 		sending:    make(map[string]bool),
 		seen:       make(map[string][]emailSeen),
 	}
@@ -339,33 +344,35 @@ func (h *EmailHandler) Poll(ctx context.Context, src EmailSource) error {
 	return nil
 }
 
-// candidates picks the unread mail to look at: deferred messages still unread, then those past the cursor, at most emailMaxPerPoll. A new UIDVALIDITY starts the scan again.
+// candidates picks the unread mail to look at, at most emailMaxPerPoll: deferred messages in turn, and those past the cursor, which keep at least emailFreshShare places. A new UIDVALIDITY starts the scan again.
 func (h *EmailHandler) candidates(uidValidity uint32, unseen []uint32) []uint32 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if uidValidity != h.uidValidity {
-		h.uidValidity, h.cursor = uidValidity, 0
+		h.uidValidity, h.cursor, h.retryFrom = uidValidity, 0, 0
 		clear(h.deferred)
 	}
+	unseen = slices.Sorted(slices.Values(unseen))
 	unread := make(map[uint32]bool, len(unseen))
-	var out []uint32
+	var fresh, retry []uint32
 	for _, uid := range unseen {
 		unread[uid] = true
-		if h.deferred[uid] && len(out) < emailMaxPerPoll {
-			out = append(out, uid)
+		switch {
+		case h.deferred[uid]:
+			retry = append(retry, uid)
+		case uid > h.cursor && len(fresh) < emailMaxPerPoll:
+			fresh = append(fresh, uid)
 		}
 	}
 	// A deferred message read elsewhere needs nothing more.
 	maps.DeleteFunc(h.deferred, func(uid uint32, _ bool) bool { return !unread[uid] })
-	for _, uid := range unseen {
-		if len(out) == emailMaxPerPoll {
-			break
-		}
-		if uid > h.cursor && !h.deferred[uid] {
-			out = append(out, uid)
-		}
+	next, _ := slices.BinarySearch(retry, h.retryFrom+1)
+	retry = slices.Concat(retry[next:], retry[:next])
+	retry = retry[:min(len(retry), emailMaxPerPoll-min(len(fresh), emailFreshShare))]
+	if len(retry) > 0 {
+		h.retryFrom = retry[len(retry)-1]
 	}
-	return out
+	return append(retry, fresh[:min(len(fresh), emailMaxPerPoll-len(retry))]...)
 }
 
 // advance moves the scan cursor past a considered message.
@@ -804,20 +811,9 @@ func (h *EmailHandler) reply(ctx context.Context, msg emailMessage, text string)
 		Text:       capEmailReply(text),
 	}
 	ctx = context.WithoutCancel(ctx)
-	kept := h.keep(ctx, r)
-	h.send(ctx, emailOutgoing{Reply: r}, kept)
+	out, kept := h.keep(ctx, r)
+	h.send(ctx, out, kept)
 	h.done(r.MessageID)
-}
-
-// claimSend marks a reply as being tried, refusing one already in flight.
-func (h *EmailHandler) claimSend(id string) bool {
-	h.outboxMu.Lock()
-	defer h.outboxMu.Unlock()
-	if h.sending[id] {
-		return false
-	}
-	h.sending[id] = true
-	return true
 }
 
 func (h *EmailHandler) done(id string) {
@@ -826,13 +822,16 @@ func (h *EmailHandler) done(id string) {
 	h.outboxMu.Unlock()
 }
 
-// emailOutgoing is a reply waiting in the outbox.
+// emailOutgoing is a reply kept in an outbox slot.
 type emailOutgoing struct {
 	Reply    mailbox.Reply `json:"reply"`
 	Attempts int           `json:"attempts,omitempty"`
+	// InFlight is recorded before each attempt and cleared only when the server certainly did not take the reply.
+	InFlight bool `json:"in_flight,omitempty"`
+	slot     int
 }
 
-// send makes one attempt at a reply. Kept replies leave the outbox once accepted, refused or of uncertain fate; one the server certainly did not take stays for the next poll.
+// send makes one attempt at a reply. A kept reply the server certainly did not take goes back in its slot for the next poll; any other outcome frees the slot.
 func (h *EmailHandler) send(ctx context.Context, out emailOutgoing, kept bool) {
 	callCtx, cancel := context.WithTimeout(ctx, emailCallTimeout)
 	_, err := h.cfg.Send(callCtx, out.Reply)
@@ -851,103 +850,143 @@ func (h *EmailHandler) send(ctx context.Context, out emailOutgoing, kept bool) {
 	if !kept {
 		return
 	}
-	if retry {
-		h.updateOutbox(ctx, out.Reply.MessageID, out.Attempts+1)
+	if !retry {
+		h.writeSlot(ctx, out.slot, nil, "the reply stays marked in flight and will be dropped, not sent again")
 		return
 	}
-	h.updateOutbox(ctx, out.Reply.MessageID, -1)
+	out.Attempts++
+	out.InFlight = false
+	h.writeSlot(ctx, out.slot, &out, "the reply stays marked in flight and will be dropped, not sent again")
 }
 
-// keep adds a reply to the outbox before its first attempt; false means it could not be kept and gets one attempt only.
-func (h *EmailHandler) keep(ctx context.Context, r mailbox.Reply) bool {
+// keep puts a reply in a free outbox slot, marked in flight, before its first attempt; false means it could not be kept and gets one attempt only.
+func (h *EmailHandler) keep(ctx context.Context, r mailbox.Reply) (emailOutgoing, bool) {
 	h.outboxMu.Lock()
 	defer h.outboxMu.Unlock()
-	outbox, err := h.loadOutbox(ctx)
-	if err == nil && len(outbox) >= emailMaxOutbox {
-		err = errors.New("outbox full")
-	}
-	if err == nil {
-		err = h.storeOutbox(ctx, append(outbox, emailOutgoing{Reply: r}))
-	}
 	// In flight from here, so a flush in the meantime does not send it twice.
 	h.sending[r.MessageID] = true
+	out := emailOutgoing{Reply: r, InFlight: true}
+	slot, err := h.freeSlot(ctx)
+	if err == nil {
+		out.slot = slot
+		err = h.storeSlot(ctx, slot, &out)
+	}
 	if err != nil {
 		h.log.Warn("email: could not keep the reply for a retry; sending it once", "err", err)
+		return out, false
+	}
+	return out, true
+}
+
+func (h *EmailHandler) freeSlot(ctx context.Context) (int, error) {
+	for slot := range emailMaxOutbox {
+		raw, err := h.loadSlotRaw(ctx, slot)
+		if err != nil {
+			return 0, err
+		}
+		if len(raw) == 0 {
+			return slot, nil
+		}
+	}
+	return 0, errors.New("outbox full")
+}
+
+// writeSlot stores out in slot, or frees it when out is nil; failing names what that leaves behind.
+func (h *EmailHandler) writeSlot(ctx context.Context, slot int, out *emailOutgoing, failing string) bool {
+	h.outboxMu.Lock()
+	defer h.outboxMu.Unlock()
+	if err := h.storeSlot(ctx, slot, out); err != nil {
+		h.log.Warn("email: could not update the outbox; "+failing, "slot", slot, "err", err)
 		return false
 	}
 	return true
 }
 
-// updateOutbox sets a kept reply's attempt count, or removes it when attempts is negative.
-func (h *EmailHandler) updateOutbox(ctx context.Context, id string, attempts int) {
-	h.outboxMu.Lock()
-	defer h.outboxMu.Unlock()
-	outbox, err := h.loadOutbox(ctx)
-	if err == nil {
-		i := slices.IndexFunc(outbox, func(o emailOutgoing) bool { return o.Reply.MessageID == id })
-		switch {
-		case i < 0:
-		case attempts < 0:
-			outbox = slices.Delete(outbox, i, i+1)
-		default:
-			outbox[i].Attempts = attempts
-		}
-		err = h.storeOutbox(ctx, outbox)
-	}
-	if err != nil {
-		h.log.Warn("email: could not update the outbox; a reply may be sent again under the same Message-ID", "err", err)
-	}
-}
-
 // flushOutbox offers each kept reply again; the poller calls it, so one node sends them.
 func (h *EmailHandler) flushOutbox(ctx context.Context) {
-	h.outboxMu.Lock()
-	outbox, err := h.loadOutbox(ctx)
-	h.outboxMu.Unlock()
-	if err != nil {
-		h.log.Warn("email: could not read the outbox", "err", err)
-		return
-	}
-	for _, out := range outbox {
+	for slot := range emailMaxOutbox {
 		if ctx.Err() != nil {
 			return
 		}
-		if !h.claimSend(out.Reply.MessageID) {
+		out, ok := h.claimSlot(ctx, slot)
+		if !ok {
 			continue
 		}
-		h.send(ctx, out, true)
+		h.resend(ctx, out)
 		h.done(out.Reply.MessageID)
 	}
 }
 
-func (h *EmailHandler) loadOutbox(ctx context.Context) ([]emailOutgoing, error) {
-	if h.cfg.ChannelState == nil {
-		return slices.Clone(h.outbox), nil
+// claimSlot reads a slot and claims its reply, refusing an empty slot or a reply already being tried.
+func (h *EmailHandler) claimSlot(ctx context.Context, slot int) (emailOutgoing, bool) {
+	h.outboxMu.Lock()
+	defer h.outboxMu.Unlock()
+	out, ok, err := h.loadSlot(ctx, slot)
+	if err != nil {
+		h.log.Warn("email: could not read the outbox", "slot", slot, "err", err)
+		return out, false
 	}
-	raw, err := h.cfg.ChannelState.Get(ctx, ChannelEmail, emailOutboxKey)
-	switch {
-	case errors.Is(err, types.ErrNotFound):
-		return nil, nil
-	case err != nil:
-		return nil, err
+	if !ok || h.sending[out.Reply.MessageID] {
+		return out, false
 	}
-	var outbox []emailOutgoing
-	if err := json.Unmarshal(raw, &outbox); err != nil {
-		return nil, fmt.Errorf("email: outbox: %w", err)
-	}
-	return outbox, nil
+	h.sending[out.Reply.MessageID] = true
+	return out, true
 }
 
-func (h *EmailHandler) storeOutbox(ctx context.Context, outbox []emailOutgoing) error {
+// resend tries a kept reply again, unless its last attempt has no known outcome: then the server may already have it.
+func (h *EmailHandler) resend(ctx context.Context, out emailOutgoing) {
+	if out.InFlight {
+		h.log.Error("email: reply may have been delivered; not sending it again", "attempts", out.Attempts)
+		h.writeSlot(ctx, out.slot, nil, "it will be dropped on a later poll")
+		return
+	}
+	out.InFlight = true
+	if !h.writeSlot(ctx, out.slot, &out, "trying the reply on a later poll") {
+		return
+	}
+	h.send(ctx, out, true)
+}
+
+func emailOutboxKey(slot int) string { return emailOutboxPrefix + strconv.Itoa(slot) }
+
+// loadSlotRaw reads a slot; empty means free.
+func (h *EmailHandler) loadSlotRaw(ctx context.Context, slot int) ([]byte, error) {
 	if h.cfg.ChannelState == nil {
-		h.outbox = outbox
+		return h.outbox[emailOutboxKey(slot)], nil
+	}
+	raw, err := h.cfg.ChannelState.Get(ctx, ChannelEmail, emailOutboxKey(slot))
+	if errors.Is(err, types.ErrNotFound) {
+		return nil, nil
+	}
+	return raw, err
+}
+
+func (h *EmailHandler) loadSlot(ctx context.Context, slot int) (emailOutgoing, bool, error) {
+	raw, err := h.loadSlotRaw(ctx, slot)
+	if err != nil || len(raw) == 0 {
+		return emailOutgoing{}, false, err
+	}
+	out := emailOutgoing{slot: slot}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return out, false, fmt.Errorf("email: outbox slot %d: %w", slot, err)
+	}
+	return out, true, nil
+}
+
+// storeSlot writes out to slot, or frees it when out is nil.
+func (h *EmailHandler) storeSlot(ctx context.Context, slot int, out *emailOutgoing) error {
+	var raw []byte
+	if out != nil {
+		var err error
+		if raw, err = json.Marshal(out); err != nil {
+			return err
+		}
+	}
+	if h.cfg.ChannelState == nil {
+		h.outbox[emailOutboxKey(slot)] = raw
 		return nil
 	}
-	raw, err := json.Marshal(outbox)
-	if err != nil {
-		return err
-	}
-	return h.cfg.ChannelState.Put(ctx, ChannelEmail, emailOutboxKey, raw)
+	return h.cfg.ChannelState.Put(ctx, ChannelEmail, emailOutboxKey(slot), raw)
 }
 
 // capEmailReply cuts text to emailMaxReplyBytes on a rune boundary.

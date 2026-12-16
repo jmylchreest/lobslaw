@@ -414,3 +414,112 @@ func TestEmailRetriesAReplyTheServerNeverTook(t *testing.T) {
 		})
 	}
 }
+
+// pickyState fails the writes fail picks and stores the rest, recording the largest write.
+type pickyState struct {
+	memChannelState
+	mu      sync.Mutex
+	fail    func(key string, value []byte) bool
+	largest int
+}
+
+func (s *pickyState) failing(fail func(key string, value []byte) bool) {
+	s.mu.Lock()
+	s.fail = fail
+	s.mu.Unlock()
+}
+
+func (s *pickyState) Put(ctx context.Context, channel, key string, value []byte) error {
+	s.mu.Lock()
+	fail := s.fail
+	s.largest = max(s.largest, len(value))
+	s.mu.Unlock()
+	if fail != nil && fail(key, value) {
+		return errors.New("raft apply: no leader")
+	}
+	return s.memChannelState.Put(ctx, channel, key, value)
+}
+
+// Deferred mail filling a whole poll does not hold back new mail from another sender.
+func TestEmailKeepsRoomForNewMailBesideDeferredMail(t *testing.T) {
+	t.Parallel()
+	state := &pickyState{}
+	ownerSeen := "seen-" + emailHash(emailTestOwner)
+	state.failing(func(key string, _ []byte) bool { return key == ownerSeen })
+	runner := &scriptedRunner{}
+	h := newTestEmailHandler(t, EmailConfig{ChannelState: state}, runner, &sentMail{})
+	src := newFakeMailbox()
+	for i := range emailMaxPerPoll {
+		src.add(emailText(emailTestOwner, fmt.Sprintf("m%d@example.com", i), emailTestPass, "do it"))
+	}
+	pollOnce(t, h, src)
+	carol := src.add(emailText("carol@example.org", "c1@example.org", "Authentication-Results: mx.example.net; auth=pass smtp.auth=carol@example.org\n", "hello"))
+	pollOnce(t, h, src)
+	if len(runner.runs()) != 1 || !src.isSeen(carol) {
+		t.Fatalf("new mail behind deferred mail: runs %d, seen %v", len(runner.runs()), src.isSeen(carol))
+	}
+}
+
+// Deferred messages beyond one poll's room are taken in turn, so none waits forever.
+func TestEmailTakesDeferredMailInTurn(t *testing.T) {
+	t.Parallel()
+	h := newTestEmailHandler(t, EmailConfig{}, &scriptedRunner{}, &sentMail{})
+	var unseen []uint32
+	for uid := range uint32(emailMaxPerPoll + 10) {
+		unseen = append(unseen, uid+1)
+		h.deferred[uid+1] = true
+	}
+	h.uidValidity, h.cursor = 7, emailMaxPerPoll+10
+	first := h.candidates(7, unseen)
+	second := h.candidates(7, unseen)
+	if len(first) != emailMaxPerPoll || first[0] != 1 || second[0] != emailMaxPerPoll+1 || !slices.Contains(second, 1) {
+		t.Fatalf("first poll %v, second poll %v", first, second)
+	}
+}
+
+// A reply the server accepted is not sent again when clearing it from the outbox failed.
+func TestEmailNeverResendsAnAcceptedReply(t *testing.T) {
+	t.Parallel()
+	state := &pickyState{}
+	state.failing(func(key string, value []byte) bool {
+		return strings.HasPrefix(key, emailOutboxPrefix) && len(value) == 0
+	})
+	sent := &sentMail{}
+	runner := &scriptedRunner{replies: []string{"done"}}
+	src := newFakeMailbox(emailText(emailTestOwner, "m1@example.com", emailTestPass, "do it"))
+	pollOnce(t, newTestEmailHandler(t, EmailConfig{ChannelState: state}, runner, sent), src)
+	state.failing(nil)
+	restarted := newTestEmailHandler(t, EmailConfig{ChannelState: state}, runner, sent)
+	pollOnce(t, restarted, src)
+	pollOnce(t, restarted, src)
+	if sent.attempts != 1 || len(sent.all()) != 1 || len(runner.runs()) != 1 {
+		t.Fatalf("attempts %d, delivered %d, runs %d", sent.attempts, len(sent.all()), len(runner.runs()))
+	}
+	if raw, _ := restarted.loadSlotRaw(t.Context(), 0); len(raw) != 0 {
+		t.Fatal("the uncertain reply was left in the outbox")
+	}
+}
+
+// Each kept reply is its own write, so a queue of large replies never makes one oversized proposal.
+func TestEmailOutboxWritesStayOneReplyLong(t *testing.T) {
+	t.Parallel()
+	const queued = 8
+	state := &pickyState{}
+	notSent := fmt.Errorf("%w: smtp dial: connection refused", mailbox.ErrNotSent)
+	sent := &sentMail{errs: slices.Repeat([]error{notSent}, queued)}
+	runner := &scriptedRunner{replies: slices.Repeat([]string{strings.Repeat("x", 2*emailMaxReplyBytes)}, queued)}
+	h := newTestEmailHandler(t, EmailConfig{ChannelState: state}, runner, sent)
+	src := newFakeMailbox()
+	for i := range queued {
+		src.add(emailText(emailTestOwner, fmt.Sprintf("m%d@example.com", i), emailTestPass, "do it"))
+	}
+	pollOnce(t, h, src)
+	for slot := range queued {
+		if out, ok, err := h.loadSlot(t.Context(), slot); err != nil || !ok || out.InFlight || out.Attempts != 1 {
+			t.Fatalf("slot %d: %+v kept %v err %v", slot, out, ok, err)
+		}
+	}
+	if state.largest > emailMaxReplyBytes+emailMaxReplyBytes/4 {
+		t.Fatalf("largest outbox write %d bytes for %d queued replies", state.largest, queued)
+	}
+}

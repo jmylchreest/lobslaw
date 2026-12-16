@@ -761,9 +761,10 @@ trusted_sender_domains = ["fastmail.com"]
 # apply. Each email thread from a sender is one conversation; email turns
 # count as having read untrusted content, as a fetched page does, and
 # quoted earlier messages are not part of the turn. A message is marked
-# read only once its turn is taken. A reply the SMTP server did not take
-# is kept and sent again on later polls, with the same Message-ID, for
-# up to an hour at the default interval.
+# read only once its turn is taken. A reply the SMTP server certainly did
+# not take is kept and sent again on later polls, with the same
+# Message-ID, for up to an hour at the default interval; one whose fate
+# is unknown is never sent again.
 [gateway.channels.user_scopes]
 "owner@example.com" = "owner"
 ```
