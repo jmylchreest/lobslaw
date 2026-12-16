@@ -33,8 +33,8 @@ const (
 	// emailOutboxOwner and emailOutboxKind mark the email outbox's records in integration state.
 	emailOutboxOwner = "gateway/email"
 	emailOutboxKind  = "email-outbox"
-	// emailOutboxRetention is how long an untouched outbox slot lives before the reaper removes it; every write renews it.
-	emailOutboxRetention = 30 * 24 * time.Hour
+	// emailOutboxLifetime is far enough ahead that the reaper never deletes a slot, so a slot's revision only rises and an old one can never match again.
+	emailOutboxLifetime = 100 * 365 * 24 * time.Hour
 )
 
 // emailOutbox keeps the email outbox in encrypted integration state, whose compare-and-swap the leader decides, so a stale read cannot claim a slot.
@@ -54,7 +54,7 @@ func (o emailOutbox) Load(ctx context.Context, slot string) ([]byte, uint64, err
 func (o emailOutbox) Swap(ctx context.Context, slot string, revision uint64, value []byte) error {
 	return o.store.Save(ctx, &lobslawv1.IntegrationStateRecord{
 		Id: emailOutboxOwner + "/" + slot, Owner: emailOutboxOwner, Kind: emailOutboxKind, Data: value,
-		ExpiresAt: timestamppb.New(time.Now().Add(emailOutboxRetention)), Revision: revision,
+		ExpiresAt: timestamppb.New(time.Now().Add(emailOutboxLifetime)), Revision: revision,
 	})
 }
 
@@ -85,8 +85,11 @@ func (n *Node) wireEmail(ch config.GatewayChannelConfig, runner turn.Runner) err
 		channelState = memory.NewChannelStateService(n.raft, n.store)
 	}
 	var outbox gateway.EmailOutboxStore
-	if n.integrationState != nil && n.cfg.MemoryKey != (crypto.Key{}) {
+	switch {
+	case n.integrationState != nil && n.cfg.MemoryKey != (crypto.Key{}):
 		outbox = emailOutbox{store: n.integrationState}
+	case channelState != nil:
+		n.log.Warn("email: no memory key; replies waiting for a retry are kept only in this node's memory")
 	}
 	h, err := gateway.NewEmailHandler(gateway.EmailConfig{
 		Address:              ch.Address,

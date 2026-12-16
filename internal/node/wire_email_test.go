@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/memory"
@@ -77,5 +78,34 @@ func TestEmailOutboxSwapsOnlyFromTheRevisionRead(t *testing.T) {
 	}
 	if raw, rev, err := o.Load(ctx, "outbox-0"); err != nil || len(raw) != 0 || rev != 2 {
 		t.Fatalf("freed slot: %q rev %d err %v", raw, rev, err)
+	}
+}
+
+// The reaper never deletes an outbox slot, so its revision never restarts and a delayed write from an old revision stays refused.
+func TestEmailOutboxSlotsOutliveTheReaper(t *testing.T) {
+	t.Parallel()
+	n := scheduledContextNode(t, compute.NewMockProvider())
+	key, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := memory.NewIntegrationStateStore(n.raft, n.store, key)
+	o := emailOutbox{store: store}
+	ctx := t.Context()
+	for rev := range uint64(2) {
+		if err := o.Swap(ctx, "outbox-0", rev, []byte("reply")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Sweep(ctx, time.Now().Add(10*365*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, rev, err := o.Load(ctx, "outbox-0"); err != nil || rev != 2 {
+		t.Fatalf("after the reaper: rev %d err %v", rev, err)
+	}
+	for rev := range uint64(2) {
+		if err := o.Swap(ctx, "outbox-0", rev, []byte("stale")); err == nil {
+			t.Fatalf("a write from revision %d was accepted", rev)
+		}
 	}
 }
