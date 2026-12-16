@@ -17,9 +17,10 @@ type (
 )
 
 const (
-	reviewSegment     = "review-responsibilities"
-	reviewModeSegment = "mode"
-	// reviewRouteDepth is bot, collection, id and mode.
+	reviewSegment          = "review-responsibilities"
+	reviewModeSegment      = "mode"
+	reviewDecisionsSegment = "decisions"
+	// reviewRouteDepth is bot, collection, id and a trailing member.
 	reviewRouteDepth = 4
 )
 
@@ -45,6 +46,8 @@ func (s *Server) handleBotReviews(w http.ResponseWriter, r *http.Request, botID 
 		s.handleReviewItem(w, r, botID, tail[0])
 	case len(tail) == 2 && tail[0] != "" && tail[1] == reviewModeSegment:
 		s.handleReviewMode(w, r, botID, tail[0])
+	case len(tail) == 2 && tail[0] != "" && tail[1] == reviewDecisionsSegment:
+		s.handleReviewDecisions(w, r, botID, tail[0])
 	default:
 		s.jsonErr(w, http.StatusNotFound, "no such review responsibility route")
 	}
@@ -128,6 +131,20 @@ func (s *Server) handleReviewMode(w http.ResponseWriter, r *http.Request, botID,
 		return
 	}
 	respondJSON(w, http.StatusOK, row)
+}
+
+// handleReviewDecisions serves the read-only decision log; the bot is owner-checked and the store binds the owner again.
+func (s *Server) handleReviewDecisions(w http.ResponseWriter, r *http.Request, botID, id string) {
+	if r.Method != http.MethodGet {
+		s.jsonErr(w, http.StatusMethodNotAllowed, "GET")
+		return
+	}
+	rows, err := s.consoleOperations().ReviewDecisions(r.Context(), s.consoleClaims(r), botID, id)
+	if err != nil {
+		s.reviewError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"bot": botID, "responsibility": id, "decisions": rows})
 }
 
 // reviewError maps a console error to its status; anything unrecognised is a server fault, never a retry hint.

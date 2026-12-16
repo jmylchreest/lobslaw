@@ -139,6 +139,7 @@ func topLevelDispatchers() []topLevelCommand {
 		{name: "skills", dispatch: dispatchSkills},
 		{name: "trace", dispatch: dispatchTrace},
 		{name: "learned", dispatch: dispatchLearned},
+		{name: "review", dispatch: dispatchReview},
 		{name: "identity", dispatch: dispatchIdentity},
 		{name: "policy", dispatch: dispatchPolicy},
 		{name: "grants", dispatch: dispatchGrants},
