@@ -1140,10 +1140,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			attribution.noteLLMCall(chatResp.pricing)
 		}
 		if err != nil {
-			if ctx.Err() != nil {
-				return a.interruptedLLMCall(ctx, req, messages, resp)
-			}
-			return nil, fmt.Errorf("LLM call: %w", err)
+			return a.llmCallFailed(ctx, req, messages, resp, err)
 		}
 		// The transcript keeps what the model was shown, so withheld tool output stays marked as unseen.
 		messages = chatResp.sent
@@ -1360,6 +1357,21 @@ func (a *Agent) interruptedLLMCall(ctx context.Context, req ProcessMessageReques
 		return resp, turn.ErrLeaseLost
 	}
 	return reply, err
+}
+
+// llmCallFailed ends a turn whose LLM call failed: interrupted, refused for its size, or failed outright.
+func (a *Agent) llmCallFailed(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, err error) (*ProcessMessageResponse, error) {
+	if ctx.Err() != nil {
+		return a.interruptedLLMCall(ctx, req, messages, resp)
+	}
+	// A chat turn says why it stopped; a delegated task returns the error so FinishTask records it as incomplete.
+	if _, ok := errors.AsType[*ContextWindowError](err); ok && TaskIDFrom(ctx) == "" {
+		resp.Reply = contextWindowIncompleteText
+		resp.Messages = messages
+		resp.BudgetState = req.Budget.State()
+		return resp, nil
+	}
+	return nil, fmt.Errorf("LLM call: %w", err)
 }
 
 // recordCollectedCosts charges generation costs collected by tools to the turn's budget.
@@ -1663,11 +1675,15 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 		}
 	}
 
+	maxTokens := 0
 	if window := a.contextWindow(ctx); window > 0 {
-		fitted, fit, err := fitContextWindow(messages, req.Tools, window, a.cfg.ContextBudget.ResponseReserveTokens)
+		reserve := a.cfg.ContextBudget.ResponseReserveTokens
+		fitted, fit, err := fitContextWindow(messages, req.Tools, window, reserve)
 		if err != nil {
 			return nil, err
 		}
+		// The reserve is only room for the reply if the reply is held to it.
+		maxTokens = reserve
 		if fit.shortened > 0 {
 			a.cfg.Logger.Warn("agent: tool output withheld to fit the context window",
 				"turn_id", req.TurnID, "task_id", TaskIDFrom(ctx), "window_tokens", fit.window, "usable_tokens", fit.usable,
@@ -1677,9 +1693,10 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 		messages = fitted
 	}
 	chatReq := ChatRequest{
-		Messages: messages,
-		Model:    req.Model,
-		Tools:    req.Tools,
+		Messages:  messages,
+		Model:     req.Model,
+		Tools:     req.Tools,
+		MaxTokens: maxTokens,
 	}
 	dispatched, err := a.dispatchWithBackup(ctx, chatReq)
 	if err != nil {
@@ -1841,7 +1858,7 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 	// Read once per dispatch rather than once per candidate, so a
 	// soul tuned mid-chain cannot let one turn use two different
 	// floors.
-	floor := effectiveFloor(FloorOf(a.cfg.Soul), route)
+	floor := a.trustFloor(route)
 
 	var (
 		lastErr    error

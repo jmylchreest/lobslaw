@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 const (
@@ -65,7 +67,7 @@ func fitContextWindow(messages []Message, tools []Tool, window, reserve int) ([]
 	if total <= usable {
 		return messages, fit, nil
 	}
-	out := messages
+	out, copied := messages, false
 	for i := range messages {
 		if total <= usable {
 			break
@@ -81,8 +83,8 @@ func fitContextWindow(messages []Message, tools []Tool, window, reserve int) ([]
 			if !ok {
 				break
 			}
-			if &out[0] == &messages[0] {
-				out = slices.Clone(messages)
+			if !copied {
+				out, copied = slices.Clone(messages), true
 			}
 			before := estimateTokens(out[i])
 			out[i].Content = next
@@ -169,18 +171,31 @@ func estimateToolDefinitions(tools []Tool) int {
 	return n
 }
 
-// contextWindow is the smallest declared window along this turn's provider chain, so a failover never sends what the primary would refuse.
+// contextWindowIncompleteText tells the person a turn stopped because its request no longer fits, and how to carry on.
+const contextWindowIncompleteText = "I stopped before going further: this conversation and what I've gathered no longer fit the model's context window, so nothing more was sent or run. Start a new conversation, or ask for a narrower part of the work, to continue."
+
+// contextWindow is the smallest declared window among the providers this turn's dispatch may use, so a failover never sends what the primary would refuse.
 func (a *Agent) contextWindow(ctx context.Context) int {
 	if a.cfg.Providers == nil || a.cfg.PrimaryLabel == "" {
 		return 0
 	}
+	floor := a.trustFloor(RouteFrom(ctx))
 	window := 0
 	for _, e := range a.cfg.Providers.Chain(a.chainStart(ctx)) {
+		// Dispatch never calls a provider below the floor, so its window cannot limit the request.
+		if !MeetsFloor(floor, e.TrustTier) {
+			continue
+		}
 		if e.ContextTokens > 0 && (window == 0 || e.ContextTokens < window) {
 			window = e.ContextTokens
 		}
 	}
 	return window
+}
+
+// trustFloor is the lowest provider trust tier this turn's dispatch may use.
+func (a *Agent) trustFloor(route *Route) types.TrustTier {
+	return effectiveFloor(FloorOf(a.cfg.Soul), route)
 }
 
 // chainStart is the provider label this turn's dispatch begins at.

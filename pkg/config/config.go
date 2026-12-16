@@ -762,7 +762,7 @@ type ContextConfig struct {
 	// full. Explicit 0 = replay tool output untouched.
 	HistoryToolResultBytes *int `koanf:"history_tool_result_bytes,omitempty"`
 
-	// ResponseReserveTokens is the context window space kept free for the reply on providers that set context_tokens.
+	// ResponseReserveTokens caps the reply, and is kept free in the window, on providers that set context_tokens.
 	ResponseReserveTokens *int `koanf:"response_reserve_tokens,omitempty"`
 
 	// CompactKeepMessages is how many recent messages stay verbatim.

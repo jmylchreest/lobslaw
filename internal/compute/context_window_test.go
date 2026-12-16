@@ -11,6 +11,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -249,23 +250,41 @@ func TestAgentFitsCurrentTurnEvidenceToContextWindow(t *testing.T) {
 	}
 }
 
-func TestAgentContextWindowErrorDoesNotRerunTools(t *testing.T) {
-	t.Parallel()
-	env, runs := windowAgent(t, 100, func(_ ChatRequest, call int) (MockResponse, error) {
+// oversizedSecondRound runs two tools, then asks for a request whose own tool-call arguments cannot fit.
+func oversizedSecondRound(t *testing.T) func(ChatRequest, int) (MockResponse, error) {
+	return func(_ ChatRequest, call int) (MockResponse, error) {
 		if call == 0 {
 			return MockResponse{ToolCalls: []ToolCall{{ID: "c1", Name: "read_evidence", Arguments: `{}`}, {ID: "c2", Name: "read_evidence", Arguments: `{"note":"` + strings.Repeat("n", 300_000) + `"}`}}}, nil
 		}
 		t.Error("an oversized request reached the provider")
 		return MockResponse{Content: "unreachable"}, nil
-	})
-	_, err := env.agent.RunToolCallLoop(t.Context(), ProcessMessageRequest{
+	}
+}
+
+func TestAgentContextWindowRefusalTellsTheUserWithoutRerunningTools(t *testing.T) {
+	t.Parallel()
+	env, runs := windowAgent(t, 100, oversizedSecondRound(t))
+	resp, err := env.agent.RunToolCallLoop(t.Context(), ProcessMessageRequest{
 		Message: "go", Claims: &types.Claims{UserID: "alice", Scope: "*"}, TurnID: "t1", Budget: mkBudget(t, BudgetCaps{}),
 	})
-	if _, ok := errors.AsType[*ContextWindowError](err); !ok {
-		t.Fatalf("want a context window error, got %v", err)
+	if err != nil || resp == nil || resp.Reply != contextWindowIncompleteText {
+		t.Fatalf("resp %+v, err %v", resp, err)
 	}
-	if *runs != 2 || env.mock.CallCount() != 1 {
+	if *runs != 2 || env.mock.CallCount() != 1 || len(resp.ToolCalls) != 2 {
 		t.Fatalf("tools ran %d times over %d provider calls, want 2 over 1", *runs, env.mock.CallCount())
+	}
+}
+
+func TestAgentCapsTheReplyAtTheReserve(t *testing.T) {
+	t.Parallel()
+	env, _ := windowAgent(t, 100, func(ChatRequest, int) (MockResponse, error) { return MockResponse{Content: "ok"}, nil })
+	if _, err := env.agent.RunToolCallLoop(t.Context(), ProcessMessageRequest{
+		Message: "hi", Claims: &types.Claims{UserID: "alice", Scope: "*"}, TurnID: "t1", Budget: mkBudget(t, BudgetCaps{}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := env.mock.Calls()[0].MaxTokens; got != DefaultResponseReserveTokens {
+		t.Fatalf("MaxTokens = %d, want the reserve %d", got, DefaultResponseReserveTokens)
 	}
 }
 
@@ -284,11 +303,66 @@ func TestContextWindowUsesSmallestWindowInChain(t *testing.T) {
 	}
 }
 
+// A backup dispatch would skip for its trust tier cannot shrink the window of the provider that will answer.
+func TestContextWindowIgnoresProvidersBelowTheTrustFloor(t *testing.T) {
+	t.Parallel()
+	reg := NewProviderRegistry()
+	reg.Register(ProviderEntry{Label: "local", Backup: "public", TrustTier: types.TrustLocal, ContextTokens: testContextWindow})
+	reg.Register(ProviderEntry{Label: "public", TrustTier: types.TrustPublic, ContextTokens: 8192})
+	a := &Agent{cfg: AgentConfig{Providers: reg, PrimaryLabel: "local",
+		Soul: func() *types.SoulConfig { return &types.SoulConfig{MinTrustTier: types.TrustPrivate} }}}
+	if got := a.contextWindow(t.Context()); got != testContextWindow {
+		t.Fatalf("window = %d, want the eligible primary's %d", got, testContextWindow)
+	}
+	a.cfg.Soul = nil
+	if got := a.contextWindow(t.Context()); got != 8192 {
+		t.Fatalf("without a floor the backup is eligible: window = %d, want 8192", got)
+	}
+}
+
 func BenchmarkFitContextWindow(b *testing.B) {
 	in := evidenceConversation(120_000, 120_000, 8_000, 8_000, 8_000)
 	for b.Loop() {
 		if _, _, err := fitContextWindow(in, nil, testContextWindow, DefaultResponseReserveTokens); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// recordingTaskBackend keeps the finish request a task sends.
+type recordingTaskBackend struct {
+	TaskApprovalBackend
+	finished *pb.FinishTaskApprovalRequest
+}
+
+func (b *recordingTaskBackend) FinishTaskApproval(_ context.Context, q *pb.FinishTaskApprovalRequest) (*pb.FinishTaskApprovalResponse, error) {
+	b.finished = q
+	return &pb.FinishTaskApprovalResponse{Record: &pb.TaskApprovalRecord{Id: q.Id}}, nil
+}
+
+func TestFinishTaskReportsAContextRefusalAsIncomplete(t *testing.T) {
+	t.Parallel()
+	refusal := fmt.Errorf("LLM call: %w", &ContextWindowError{Window: testContextWindow})
+	executed := ToolInvocation{CallID: "c1", ToolName: "read_evidence", ExecutionStatus: turn.ReceiptExecuted}
+	unknown := ToolInvocation{CallID: "c2", ToolName: "write_file", ExecutionStatus: turn.ReceiptUnknown}
+	cases := map[string]struct {
+		calls       []ToolInvocation
+		err         error
+		wantUnknown bool
+		wantPrefix  string
+	}{
+		"refused after reads":        {[]ToolInvocation{executed}, refusal, false, "Incomplete: "},
+		"refused after an uncertain": {[]ToolInvocation{executed, unknown}, refusal, true, "Execution outcome uncertain: "},
+		"other failure":              {[]ToolInvocation{executed}, errors.New("provider reset"), true, "Execution outcome uncertain: "},
+	}
+	for name, tc := range cases {
+		backend := &recordingTaskBackend{}
+		if _, err := FinishTask(t.Context(), backend, &pb.TaskApprovalRecord{Id: "task-1"}, &ProcessMessageResponse{ToolCalls: tc.calls}, tc.err, nil); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		q := backend.finished
+		if q.OutcomeUnknown != tc.wantUnknown || !strings.HasPrefix(q.Result, tc.wantPrefix) || len(q.Receipts) != len(tc.calls) {
+			t.Errorf("%s: outcome_unknown %v, result %q, receipts %d", name, q.OutcomeUnknown, q.Result, len(q.Receipts))
 		}
 	}
 }

@@ -326,7 +326,8 @@ context_tokens     = 200000           # model's context window; unset leaves the
 #
 # With context_tokens set, every request is fitted to the window before it is sent: the oldest tool
 # results are cut, with a marker saying what was withheld, rather than sending a request the model
-# will reject. The smallest window in a failover chain applies to the whole chain.
+# will reject. The smallest window among the chain's providers that meet the trust floor applies,
+# and the reply is capped at [compute.context] response_reserve_tokens.
 
 # `driver` names the WIRE PROTOCOL, not the vendor. Qwen Cloud, Groq,
 # Together, Fireworks and a local Ollama are all `driver = "openai"`
@@ -478,7 +479,7 @@ max_tool_calls_per_turn = 25
 # taking the default.
 tail_tokens                   = 4000   # verbatim history budget per turn
 history_tool_result_bytes     = 512    # truncate REPLAYED tool results
-response_reserve_tokens       = 4096   # room kept for the reply on providers that set context_tokens
+response_reserve_tokens       = 4096   # caps the reply on providers that set context_tokens; must be above 0
 compact_enabled               = true   # false disables compaction
 compact_keep_messages         = 40     # never summarise the recent exchange
 compact_trigger_tokens        = 1500   # aged-out volume that justifies a call

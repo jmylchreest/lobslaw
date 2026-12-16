@@ -382,8 +382,8 @@ func (n *Node) wireLLMProviders() (map[string]compute.LLMProvider, error) {
 			}); err != nil {
 				return nil, fmt.Errorf("provider %q: %w", p.Label, err)
 			}
-			if reserve := contextBudgetFromConfig(n.cfg.Compute.Context).ResponseReserveTokens; p.ContextTokens > 0 && p.ContextTokens <= reserve {
-				return nil, fmt.Errorf("provider %q: context_tokens (%d) must exceed compute.context.response_reserve_tokens (%d)", p.Label, p.ContextTokens, reserve)
+			if reserve := contextBudgetFromConfig(n.cfg.Compute.Context).ResponseReserveTokens; p.ContextTokens > 0 && (reserve == 0 || p.ContextTokens <= reserve) {
+				return nil, fmt.Errorf("provider %q: context_tokens (%d) needs a compute.context.response_reserve_tokens (%d) above zero and below it, since the reserve caps every reply", p.Label, p.ContextTokens, reserve)
 			}
 			apiKey, err := n.resolveAPIKey(p.APIKeyRef)
 			if err != nil {

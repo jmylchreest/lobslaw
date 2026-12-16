@@ -207,11 +207,15 @@ The history budget cannot stop one turn outgrowing the model: tool results
 gathered during the turn are sent in full. When a provider declares
 `context_tokens`, `callLLM` fits the whole request (system prompt, tool
 definitions, history, the turn's messages and tool results) before sending it.
-The smallest window along the turn's failover chain governs, so a backup never
-receives a request the primary would refuse.
+The smallest window among the chain's providers that meet the turn's trust floor
+governs, so a backup never receives a request the primary would refuse, and a
+backup dispatch would skip cannot shrink it.
 
 The usable space is the window less `response_reserve_tokens` (default 4096),
 less 25% headroom for the estimate undercounting code, JSON and non-Latin text.
+The reserve is also sent as the request's `MaxTokens`, so the reply cannot
+outgrow the room left for it; a provider with `context_tokens` needs a reserve
+above zero.
 If the estimate is over, the oldest tool results are cut until it fits, keeping
 at least their first 256 bytes. The cut happens inside the `<untrusted>` block,
 which stays closed, and a marker after it says how many bytes were withheld and
@@ -221,7 +225,10 @@ record what the model saw; tool invocations and receipts keep their full output.
 
 When the parts that cannot be reduced do not fit, the call fails with
 `ContextWindowError` naming the sizes involved, instead of sending the request.
-Nothing is retried, so a tool that already ran is not run again.
+Nothing is retried, so a tool that already ran is not run again. A chat turn
+replies that it stopped and how to carry on; a delegated task finishes as
+incomplete with the same guidance, and stays outcome-unknown only if an earlier
+tool call's outcome already was.
 
 ### Rolling summary
 
