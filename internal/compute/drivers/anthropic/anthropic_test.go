@@ -246,3 +246,20 @@ func TestEndpointAcceptsABaseURLLikeTheOpenAIDriver(t *testing.T) {
 		}
 	}
 }
+
+// A request's own cap reaches the wire, so a caller fitting a context window can hold the reply to the room it left.
+func TestRequestMaxTokensReachesTheWire(t *testing.T) {
+	t.Parallel()
+	f := newFakeAPI(t, http.StatusOK, okResponse)
+	d := newDriver(t, f.srv.URL)
+	if _, err := d.Chat(context.Background(), compute.ChatRequest{Messages: []compute.Message{{Role: "user", Content: "hi"}}, MaxTokens: 256}); err != nil {
+		t.Fatal(err)
+	}
+	var sent wireRequest
+	if err := json.Unmarshal(f.lastBody, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent.MaxTokens != 256 {
+		t.Fatalf("max_tokens = %d, want the request's 256", sent.MaxTokens)
+	}
+}

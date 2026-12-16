@@ -23,6 +23,8 @@ type ProviderEntry struct {
 	// EstimateCost returns zero, which is how every turn to date has
 	// reported a spend of nothing.
 	Pricing types.ProviderPricing
+	// ContextTokens is the model's context window; 0 means unknown and leaves the request unfitted.
+	ContextTokens int
 }
 
 // ProviderRegistry is the runtime label → provider lookup. Shared

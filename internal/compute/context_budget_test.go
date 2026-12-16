@@ -42,7 +42,7 @@ func TestElideTruncatesReplayedToolResults(t *testing.T) {
 	if len(got[1].Content) >= len(big) {
 		t.Errorf("tool result not elided: %d bytes", len(got[1].Content))
 	}
-	if !strings.Contains(got[1].Content, "bytes elided") {
+	if !strings.Contains(got[1].Content, "were withheld") {
 		t.Errorf("elision marker missing: %q", got[1].Content[len(got[1].Content)-80:])
 	}
 	if !strings.HasPrefix(got[1].Content, strings.Repeat("z", 512)) {

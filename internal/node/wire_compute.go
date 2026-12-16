@@ -382,6 +382,9 @@ func (n *Node) wireLLMProviders() (map[string]compute.LLMProvider, error) {
 			}); err != nil {
 				return nil, fmt.Errorf("provider %q: %w", p.Label, err)
 			}
+			if reserve := contextBudgetFromConfig(n.cfg.Compute.Context).ResponseReserveTokens; p.ContextTokens > 0 && (reserve == 0 || p.ContextTokens <= reserve) {
+				return nil, fmt.Errorf("provider %q: context_tokens (%d) needs a compute.context.response_reserve_tokens (%d) above zero and below it, since the reserve caps every reply", p.Label, p.ContextTokens, reserve)
+			}
 			apiKey, err := n.resolveAPIKey(p.APIKeyRef)
 			if err != nil {
 				return nil, fmt.Errorf("api key for provider %q: %w", p.Label, err)
@@ -399,13 +402,14 @@ func (n *Node) wireLLMProviders() (map[string]compute.LLMProvider, error) {
 			}
 			clientsByLabel[p.Label] = client
 			n.providerRegistry.Register(compute.ProviderEntry{
-				Label:        p.Label,
-				TrustTier:    p.TrustTier,
-				Capabilities: p.Capabilities,
-				Backup:       p.Backup,
-				Client:       client,
-				Model:        p.Model,
-				Pricing:      p.Pricing,
+				Label:         p.Label,
+				TrustTier:     p.TrustTier,
+				Capabilities:  p.Capabilities,
+				Backup:        p.Backup,
+				Client:        client,
+				Model:         p.Model,
+				Pricing:       p.Pricing,
+				ContextTokens: p.ContextTokens,
 			})
 			if i == 0 {
 				n.llmProvider = client
@@ -1436,6 +1440,9 @@ func contextBudgetFromConfig(cfg config.ContextConfig) compute.ContextBudget {
 	}
 	if cfg.HistoryToolResultBytes != nil {
 		out.HistoryToolResultBytes = *cfg.HistoryToolResultBytes
+	}
+	if cfg.ResponseReserveTokens != nil {
+		out.ResponseReserveTokens = *cfg.ResponseReserveTokens
 	}
 	return out
 }

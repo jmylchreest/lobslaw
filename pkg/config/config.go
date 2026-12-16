@@ -762,6 +762,9 @@ type ContextConfig struct {
 	// full. Explicit 0 = replay tool output untouched.
 	HistoryToolResultBytes *int `koanf:"history_tool_result_bytes,omitempty"`
 
+	// ResponseReserveTokens caps the reply, and is kept free in the window, on providers that set context_tokens.
+	ResponseReserveTokens *int `koanf:"response_reserve_tokens,omitempty"`
+
 	// CompactKeepMessages is how many recent messages stay verbatim.
 	// Compaction only summarises what is older, so the immediate
 	// exchange is never replaced by prose.
@@ -1176,6 +1179,9 @@ type ProviderConfig struct {
 	Capabilities []string              `koanf:"capabilities,omitempty"`
 	TrustTier    types.TrustTier       `koanf:"trust_tier"`
 	Pricing      types.ProviderPricing `koanf:"pricing,omitempty"`
+
+	// ContextTokens is the model's context window; when set, every request is fitted to it before it is sent.
+	ContextTokens int `koanf:"context_tokens,omitempty"`
 
 	// Backup is the label of the provider to fall back to when this
 	// one fails with a transient hard error (5xx, rate-limit, network

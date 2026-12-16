@@ -1140,11 +1140,10 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			attribution.noteLLMCall(chatResp.pricing)
 		}
 		if err != nil {
-			if ctx.Err() != nil {
-				return a.interruptedLLMCall(ctx, req, messages, resp)
-			}
-			return nil, fmt.Errorf("LLM call: %w", err)
+			return a.llmCallFailed(ctx, req, messages, resp, err)
 		}
+		// The transcript keeps what the model was shown, so withheld tool output stays marked as unseen.
+		messages = chatResp.sent
 
 		budgetDecision := req.Budget.RecordCostUSD(chatResp.cost)
 		// Whatever the tools spent this round-trip, recorded BEFORE the
@@ -1360,6 +1359,21 @@ func (a *Agent) interruptedLLMCall(ctx context.Context, req ProcessMessageReques
 	return reply, err
 }
 
+// llmCallFailed ends a turn whose LLM call failed: interrupted, refused for its size, or failed outright.
+func (a *Agent) llmCallFailed(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, err error) (*ProcessMessageResponse, error) {
+	if ctx.Err() != nil {
+		return a.interruptedLLMCall(ctx, req, messages, resp)
+	}
+	// A chat turn says why it stopped; a delegated task returns the error so FinishTask records it as incomplete.
+	if _, ok := errors.AsType[*ContextWindowError](err); ok && TaskIDFrom(ctx) == "" {
+		resp.Reply = contextWindowIncompleteText
+		resp.Messages = messages
+		resp.BudgetState = req.Budget.State()
+		return resp, nil
+	}
+	return nil, fmt.Errorf("LLM call: %w", err)
+}
+
 // recordCollectedCosts charges generation costs collected by tools to the turn's budget.
 func recordCollectedCosts(b *TurnBudget, costs *CostCollector) BudgetDecision {
 	var exceeded BudgetDecision
@@ -1472,6 +1486,7 @@ func (a *Agent) forceSummaryReply(
 		return resp, err
 	}
 	resp.Reply = StripReasoningTags(chatResp.Content)
+	messages = chatResp.sent[: len(chatResp.sent)-1 : len(chatResp.sent)-1]
 	messages = append(messages, Message{Role: "assistant", Content: chatResp.Content})
 	resp.Messages = messages
 	if err := turnAbandoned(ctx); err != nil {
@@ -1634,6 +1649,8 @@ type chatWithCost struct {
 	// context-carry attribution can price re-sent tokens at the same
 	// rate the turn was actually billed at.
 	pricing types.ProviderPricing
+	// sent is the conversation as the provider received it, after any context-window fitting.
+	sent []Message
 }
 
 // callLLM dispatches the LLM round-trip, fires PreLLMCall /
@@ -1668,6 +1685,9 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 		return nil, err
 	}
 	chatResp := dispatched.resp
+	if dispatched.sent != nil {
+		messages = dispatched.sent
+	}
 
 	// The cost of a turn is a function of the provider that served it,
 	// and until dispatchWithBackup returned the winning entry the
@@ -1700,7 +1720,7 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 		})
 	}
 
-	return &chatWithCost{ChatResponse: chatResp, cost: cost, pricing: dispatched.entry.Pricing}, nil
+	return &chatWithCost{ChatResponse: chatResp, cost: cost, pricing: dispatched.entry.Pricing, sent: messages}, nil
 }
 
 // ErrorText renders an error for a log attribute without panicking on
@@ -1786,6 +1806,8 @@ func (a *Agent) reportBelowFloor(label string, tier, floor types.TrustTier) {
 type dispatchResult struct {
 	resp  *ChatResponse
 	entry ProviderEntry
+	// sent is the conversation as that provider received it, after fitting to its context window; nil means unchanged.
+	sent []Message
 }
 
 // dispatchWithBackup calls the primary LLM provider; on a hard
@@ -1813,12 +1835,8 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 	// The chain decides where the walk BEGINS; the walk itself is
 	// unchanged, so the trust floor, health cooldowns and per-attempt
 	// spans all still apply to every candidate after the first.
-	start := a.cfg.PrimaryLabel
 	route := RouteFrom(ctx)
-	if route != nil && route.StartLabel != "" {
-		start = route.StartLabel
-	}
-	chain := a.cfg.Providers.Chain(start)
+	chain := a.cfg.Providers.Chain(a.chainStart(ctx))
 	if len(chain) == 0 {
 		return a.bareDispatch(ctx, req)
 	}
@@ -1827,10 +1845,11 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 	// Read once per dispatch rather than once per candidate, so a
 	// soul tuned mid-chain cannot let one turn use two different
 	// floors.
-	floor := effectiveFloor(FloorOf(a.cfg.Soul), route)
+	floor := a.trustFloor(route)
 
 	var (
 		lastErr    error
+		lastFit    error
 		skipped    int
 		considered []TrustCandidate
 		belowFloor int
@@ -1866,8 +1885,16 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 			attempt++
 			continue
 		}
+		// Fitted here, to the provider this attempt calls, so failover and a changed trust floor cannot send what this one would refuse.
+		attemptReq, err := a.fitAttempt(ctx, req, entry)
+		if err != nil {
+			lastFit = err
+			rec.Record(trace.SkippedSpan(turnID, ids.New(), entry.Label, "request does not fit its context window", attempt))
+			attempt++
+			continue
+		}
 		started := time.Now()
-		resp, err := chatWithTimeout(ctx, entry.Client, req, a.cfg.Roles.TimeoutFor(RoleMain))
+		resp, err := chatWithTimeout(ctx, entry.Client, attemptReq, a.cfg.Roles.TimeoutFor(RoleMain))
 		elapsed := time.Since(started)
 		if err == nil {
 			a.cfg.Health.RecordSuccess(entry.Label)
@@ -1879,7 +1906,7 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 					"skipped_demoted", skipped,
 					"prior_error", ErrorText(lastErr))
 			}
-			return &dispatchResult{resp: resp, entry: entry}, nil
+			return &dispatchResult{resp: resp, entry: entry, sent: attemptReq.Messages}, nil
 		}
 		if !IsRetryableProviderError(ctx, err) {
 			rec.Record(attemptSpan(turnID, entry, elapsed, started, attempt,
@@ -1892,6 +1919,10 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 			trace.OutcomeAdvanced, nil, err))
 		attempt++
 		lastErr = err
+	}
+	// Nothing was sent because no eligible provider could take the request; the caller reports it as incomplete.
+	if lastErr == nil && lastFit != nil {
+		return nil, lastFit
 	}
 	// The floor beat the chain, and that is not an outage. Reported as
 	// its own error because waiting does not fix it and an operator
