@@ -315,7 +315,7 @@ which uses `HeadReviewed` on the base pull request's own key and plan and also r
 ## Explicit shadow dispatcher
 
 `github:review-shadow` is a native scheduled-task handler. It runs only when contract
-11 is already active, the GitHub App connector and team inbox are available, and a
+13 is already active, the GitHub App connector and team inbox are available, and a
 live responsibility names the same owner, bot and repository in SHADOW mode. It
 never creates a responsibility, activates a contract, installs a schedule or writes
 to GitHub. Existing Warden schedules must remain running throughout acceptance.
@@ -340,11 +340,21 @@ observation. Source failures, truncation, a moved head, incomplete rules and den
 repository reads cannot become an eligible dispatch.
 
 For an eligible head, plans come from the complete changed-file list, with rules at
-the base and source files at their respective pinned commits. File groups split deterministically against the rendered inbox body limit, including the rules and prompt. Required material that cannot fit in a single slice fails before eligibility is recorded. At most two new inbox
-tasks are admitted per firing. Each plan uses a deterministic inbox ULID derived
-from its slice identity and the immutable first-seen timestamp. `PostOnce` therefore
-returns the existing item after a replay or leader change; it never replaces a
-linked task. The same Raft transaction commits the inbox item and a durable admission marker. A failed admission leaves neither record, so a retry can proceed. Pruning a terminal item retains its marker and cannot cause the slice to run again. Admission markers are carried in physical snapshots. Run the dispatcher only after all voters support it. The plan is persisted in the inbox correlation field, and its identity,
+the base and source files at their respective pinned commits. File groups split
+deterministically against the rendered inbox body limit, including the rules and
+prompt. Planning reserves the maximum encoded revision width so a responsibility
+revision alone keeps the existing slice identities. Required material that cannot
+fit in a single slice fails before eligibility is recorded.
+
+At most two new inbox tasks are admitted per firing. Each plan uses a deterministic
+inbox ULID derived from its slice identity and the immutable first-seen timestamp.
+`PostOnce` returns the existing item after a replay or leader change and preserves
+any linked task. The same Raft transaction commits the inbox item and a durable
+admission marker. A failed admission leaves neither record, so a retry can proceed.
+Pruning a terminal item retains its marker and prevents readmission. Physical
+snapshots carry the admission markers. Contract 13 activation verifies support on
+every member before admitting any review work. The plan is persisted in the inbox
+correlation field, and its identity,
 owner, bot and sender are checked before its task can produce a receipt. The task
 runs with a fixed ceiling containing only skill inspection, the clock and GitHub
 reads. Existing bot, tool and repository policy still apply; the ceiling grants

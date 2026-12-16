@@ -50,8 +50,8 @@ func (n *Node) runReviewTask(ctx context.Context, t *pb.ScheduledTaskRecord) err
 		return err
 	}
 	state := memory.NewReviewStateStore(n.raft, n.store)
-	if !state.Active() {
-		return errors.New("review schedule: data contract 11 is not active")
+	if !state.ReviewAdmissionsActive() {
+		return errors.New("review schedule: data contract 13 is not active")
 	}
 	owner, bot := t.Params["requested_by"], strings.TrimPrefix(t.Owner, "bot:")
 	r, err := state.GetResponsibility(ctx, owner, bot, t.Params["responsibility"])
@@ -77,7 +77,7 @@ func (n *Node) runReviewTask(ctx context.Context, t *pb.ScheduledTaskRecord) err
 	}
 	ctx = turn.WithIdentity(ctx, turn.Identity{UserID: a.Claims.UserID, Principal: identity.Bot(bot), BotID: bot, BotOwner: identity.Principal(owner), Specialist: !a.Bot.IsCoordinator, Roles: a.Claims.Roles, Scope: a.Claims.Scope})
 	in.Responsibility, in.ReviewerLogin, in.Claims = r, account.Login, turn.ClaimsToProto(a.Claims)
-	d := readiness.Dispatcher{Reader: n.githubSvc, State: state, Inbox: n.inboxSvc, Active: state.Active, Task: func(ctx context.Context, owner, id string) (*pb.TaskApprovalRecord, error) {
+	d := readiness.Dispatcher{Reader: n.githubSvc, State: state, Inbox: n.inboxSvc, Active: state.ReviewAdmissionsActive, Task: func(ctx context.Context, owner, id string) (*pb.TaskApprovalRecord, error) {
 		got, err := n.taskApprovalAPI().GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: id, Owner: owner})
 		if err != nil {
 			return nil, err

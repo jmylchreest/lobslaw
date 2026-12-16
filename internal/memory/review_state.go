@@ -358,13 +358,13 @@ func WithReviewClock(now func() time.Time) ReviewStateOption {
 	return func(s *ReviewStateStore) { s.now = now }
 }
 
-// Active reports whether durable native review records may be written.
-func (s *ReviewStateStore) Active() bool {
+// ReviewAdmissionsActive reports whether shadow review tasks can be admitted.
+func (s *ReviewStateStore) ReviewAdmissionsActive() bool {
 	if s == nil || s.store == nil {
 		return false
 	}
 	state, err := s.store.ContractState()
-	return err == nil && state.Active >= contractReviewState
+	return err == nil && state.Active >= contractReviewAdmissions
 }
 
 // NewReviewStateStore wires the review state API to a node and its store.

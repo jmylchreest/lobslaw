@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -154,6 +155,8 @@ type reviewDispatch struct {
 }
 
 func fitsReviewInbox(p Plan) bool {
+	// Revision is mutable metadata and must not change the slice boundaries.
+	p.Revision = math.MaxUint64
 	encoded, err := p.Marshal()
 	return err == nil && len(dispatchPrompt(p, string(encoded))) <= memory.MaxInboxBody
 }
@@ -194,7 +197,7 @@ func (d Dispatcher) prepareDispatches(key memory.ReviewKey, plans []Plan, existi
 func (d Dispatcher) validate(in DispatchInput) error {
 	r := in.Responsibility
 	if d.Active == nil || !d.Active() {
-		return errors.New("review dispatcher: data contract 11 is not active")
+		return errors.New("review dispatcher: data contract 13 is not active")
 	}
 	if d.Reader == nil || d.State == nil || d.Inbox == nil || d.Task == nil {
 		return errors.New("review dispatcher: dependencies unavailable")

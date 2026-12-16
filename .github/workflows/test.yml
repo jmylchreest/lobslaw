@@ -643,6 +643,35 @@ jobs:
         run: go test -p 1 -parallel 1 -count=1 -timeout 5m -run '^TestRollingReviewRetirement$' ./internal/memory
     needs: changes
     if: needs.changes.outputs.backend == 'true'
+  review-admissions-upgrade:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: checkout candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: checkout contract-12 baseline
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ce1aafcbd1877532a6099a04e64328f28b2d777a
+          path: .review-admissions-baseline
+          persist-credentials: false
+      - name: setup go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: compile genuine baseline binary
+        working-directory: .review-admissions-baseline
+        run: go test -c -o "$RUNNER_TEMP/review-admissions-baseline.test" ./internal/memory
+      - name: exercise review admissions rollout
+        env:
+          LOBSLAW_REVIEW_RETIREMENT_BASELINE: ${{ runner.temp }}/review-admissions-baseline.test
+        run: go test -p 1 -parallel 1 -count=1 -timeout 5m -run '^TestRollingReviewAdmissions$' ./internal/memory
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
   automatic-upgrade:
     runs-on: ubuntu-latest
     permissions:

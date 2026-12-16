@@ -22,10 +22,9 @@ func isReviewInbox(item *pb.BotInboxItem) bool {
 
 func (f *FSM) admitReviewInbox(id string, raw []byte) error {
 	return f.batch(func(b *StoreBatch) error {
-		// Create lazily for stores that already activated contract 11.
-		markers, err := b.tx.CreateBucketIfNotExists([]byte(bucketReviewInboxAdmissions))
-		if err != nil {
-			return err
+		markers := b.tx.Bucket([]byte(bucketReviewInboxAdmissions))
+		if markers == nil {
+			return errors.New("review inbox: admission bucket missing")
 		}
 		if markers.Get([]byte(id)) != nil {
 			return ErrReviewInboxRetired

@@ -344,3 +344,55 @@ func TestDispatcherKeepsRetiredSlicesAndHonoursNewerPins(t *testing.T) {
 		t.Fatalf("unchanged pins should queue only the remaining slice: %v, posts %d", err, inbox.posts)
 	}
 }
+
+func TestDispatcherRevisionWidthDoesNotChangeAdmittedSlices(t *testing.T) {
+	d, in, rd, _, inbox := dispatchFixture()
+	in.Responsibility.QuietPeriod = nil
+	in.Responsibility.Revision = 9
+	in.Responsibility.SlicePolicy.MaxFilesPerSlice = 80
+	pr := &rd.prs[0]
+	pr.Files = nil
+	for i := range 80 {
+		pr.Files = append(pr.Files, github.ChangedFile{Filename: fmt.Sprintf("%03d-%s.go", i, strings.Repeat("a", 180)), Status: "modified"})
+	}
+	pr.ChangedFiles = len(pr.Files)
+	key := memory.ReviewKey{Owner: in.Responsibility.Owner, BotID: in.Responsibility.BotId, Repository: in.Repository, PRNumber: in.PR, HeadSHA: headB, BaseSHA: baseSHA, ProfileSkill: in.Responsibility.ProfileSkill, ProfileVersion: in.Responsibility.ProfileVersion}
+	input := PlanInput{Key: key, Revision: 9, Slices: in.Responsibility.SlicePolicy, Files: pr.Files, RulesPaths: in.RulesPaths}
+	promptBytes := func() int {
+		plans, err := PlanSlices(input)
+		if err != nil || len(plans) != 1 {
+			t.Fatalf("expected one unbudgeted slice: %v", err)
+		}
+		p := plans[0]
+		encoded, err := p.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(dispatchPrompt(p, string(encoded)))
+	}
+	needed := memory.MaxInboxBody - promptBytes()
+	if needed <= 0 {
+		t.Fatal("expected room to pad fixture paths")
+	}
+	for i := range pr.Files {
+		add := needed / len(pr.Files)
+		if i < needed%len(pr.Files) {
+			add++
+		}
+		pr.Files[i].Filename += strings.Repeat("a", add)
+	}
+	if got := promptBytes(); got != memory.MaxInboxBody {
+		t.Fatalf("fixture at revision 9 renders %d bytes", got)
+	}
+	if _, err := d.Run(t.Context(), in); err != nil {
+		t.Fatal(err)
+	}
+	admitted := inbox.posts
+	if admitted == 0 {
+		t.Fatal("no slices admitted")
+	}
+	in.Responsibility.Revision = 10
+	if _, err := d.Run(t.Context(), in); err != nil || inbox.posts != admitted {
+		t.Fatalf("revision change queued replacement coverage: %v, posts %d → %d", err, admitted, inbox.posts)
+	}
+}

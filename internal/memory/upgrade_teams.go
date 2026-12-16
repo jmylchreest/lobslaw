@@ -11,7 +11,7 @@ var teamBuckets = []string{BucketBots, BucketGroups, BucketBotInbox, bucketTaskH
 func isTeamBucket(name string) bool { return slices.Contains(teamBuckets, name) }
 
 func isReviewBucket(name string) bool {
-	return name == bucketReviewInboxAdmissions || slices.Contains(reviewBuckets, name)
+	return slices.Contains(reviewBuckets, name)
 }
 
 func isReviewRetirementBucket(name string) bool {
@@ -20,7 +20,7 @@ func isReviewRetirementBucket(name string) bool {
 
 // bucketAbsent reports whether opening or restoring a store should skip creating a bucket.
 func bucketAbsent(name string, active uint32) bool {
-	return name == bucketReviewInboxAdmissions ||
+	return (active < contractReviewAdmissions && name == bucketReviewInboxAdmissions) ||
 		(active < contractTeams && isTeamBucket(name)) ||
 		(active < contractEmbedOutbox && name == BucketEmbedOutbox) ||
 		(active < contractReviewState && isReviewBucket(name)) ||
