@@ -47,9 +47,12 @@ const (
 var (
 	ErrUnauthenticated = errors.New("settings: a signed-in user is required")
 	ErrForbidden       = errors.New("settings: not permitted by policy")
-	ErrNoOverride      = errors.New("settings: no stored override for that key")
-	ErrUnavailable     = errors.New("settings: the cluster is not ready, retry")
-	ErrNotConfigured   = errors.New("settings: not available on this node")
+	// ErrConflict and ErrLeaderRefused are the storage errors a write can return, named here so callers need not import storage.
+	ErrConflict      = memory.ErrClaimConflict
+	ErrLeaderRefused = memory.ErrForwardRejected
+	ErrNoOverride    = errors.New("settings: no stored override for that key")
+	ErrUnavailable   = errors.New("settings: the cluster is not ready, retry")
+	ErrNotConfigured = errors.New("settings: not available on this node")
 )
 
 // Store is the cluster record the admin reads and compare-and-swaps.
