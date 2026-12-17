@@ -231,6 +231,10 @@ func runInit(ans initAnswers) error {
 		}
 	}
 
+	if err := os.MkdirAll(filepath.Join(dataDir, "backups"), 0o700); err != nil {
+		return fmt.Errorf("mkdir snapshot target: %w", err)
+	}
+
 	// 32 random bytes, base64-std. Matches what memory.Key expects
 	// from env:LOBSLAW_MEMORY_KEY resolution.
 	keyBytes := make([]byte, crypto.KeySize)

@@ -60,16 +60,24 @@ func overlaps(a, b string) bool {
 	return inside(a, b) || inside(b, a)
 }
 
-// realPath resolves symlinks, falling back to the absolute path when it does not exist yet.
+// realPath resolves symlinks in the longest existing prefix and keeps the rest as written.
 func realPath(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return "", err
 	}
-	if real, err := filepath.EvalSymlinks(abs); err == nil {
-		return real, nil
+	rest := ""
+	for cur := abs; ; {
+		if real, err := filepath.EvalSymlinks(cur); err == nil {
+			return filepath.Join(real, rest), nil
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return abs, nil
+		}
+		rest = filepath.Join(filepath.Base(cur), rest)
+		cur = parent
 	}
-	return abs, nil
 }
 
 // checkTarget refuses a mount that is, holds or sits inside a node-owned Raft directory.
@@ -104,6 +112,35 @@ func (n *Node) snapshotConfigView() gateway.ConfigSnapshotView {
 		view.KeepWithin = s.KeepWithin.String()
 	}
 	return view
+}
+
+// ensureSnapshotMountDir creates the snapshot target's local mount path when it is inside the data directory.
+func (n *Node) ensureSnapshotMountDir() {
+	label := snapshotMountLabel(n.cfg.SnapshotTarget)
+	if label == "" || n.cfg.DataDir == "" {
+		return
+	}
+	for _, m := range n.cfg.Storage.Mounts {
+		if m.Label != label || m.Type != "local" || m.Path == "" {
+			continue
+		}
+		path, err := realPath(m.Path)
+		if err != nil {
+			return
+		}
+		data, err := realPath(n.cfg.DataDir)
+		if err != nil {
+			return
+		}
+		// DECISION: only a path strictly inside the data directory is created, so a mistyped path elsewhere stays an error.
+		if rel, err := filepath.Rel(data, path); err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return
+		}
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			n.log.Warn("snapshot target directory not created", "path", path, "err", err)
+		}
+		return
+	}
 }
 
 // snapshotMountLabel accepts both "storage:<label>" and a bare label.
@@ -210,6 +247,9 @@ func (e *snapshotExporter) export(ctx context.Context, run *gateway.ConfigSnapsh
 	path := filepath.Join(root, snapshotExportDir)
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return fmt.Errorf("create %s: %w", path, err)
+	}
+	if err := e.checkTarget(path); err != nil {
+		return err
 	}
 	records, err := e.records(ctx)
 	if err != nil {

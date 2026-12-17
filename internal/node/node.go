@@ -791,6 +791,7 @@ func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat start
 	}
 
 	// Materialise existing mounts before starting consumers, then watch replicated edits.
+	n.ensureSnapshotMountDir()
 	if n.storageSvc != nil {
 		var storageCtx context.Context
 		storageCtx, n.storageCancel = context.WithCancel(ctx)

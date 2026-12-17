@@ -20,6 +20,8 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/archive"
 	"github.com/jmylchreest/lobslaw/internal/backup"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
+	"github.com/jmylchreest/lobslaw/internal/storage"
+	storagelocal "github.com/jmylchreest/lobslaw/internal/storage/local"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -368,5 +370,75 @@ func TestSnapshotExportKeepLastIsAFloorBesideKeepWithin(t *testing.T) {
 	gens, err := (backup.Repository{Path: filepath.Join(root, snapshotExportDir)}).List()
 	if err != nil || len(gens) != 2 {
 		t.Fatalf("generations = %d, %v; want the keep_last floor of 2", len(gens), err)
+	}
+}
+
+func TestSnapshotTargetDirCreatedInsideDataDirAndExports(t *testing.T) {
+	t.Parallel()
+	id, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := t.TempDir()
+	mount := filepath.Join(data, "backups")
+	n := &Node{
+		log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		cfg: Config{
+			DataDir:        data,
+			SnapshotTarget: "storage:local-snapshots",
+			Storage:        config.StorageConfig{Mounts: []config.StorageMountConfig{{Label: "local-snapshots", Type: "local", Path: mount}}},
+		},
+	}
+	n.ensureSnapshotMountDir()
+	info, err := os.Stat(mount)
+	if err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("mount dir = %v, %v; want created 0700", info, err)
+	}
+	mgr := storage.NewManager()
+	m, err := storagelocal.New(storagelocal.Config{Label: "local-snapshots", Source: mount})
+	if err != nil {
+		t.Fatalf("local mount: %v", err)
+	}
+	if err := mgr.Register(t.Context(), m); err != nil {
+		t.Fatal(err)
+	}
+	e := testExporter(t, "", id.Recipient())
+	e.resolve = mgr.Resolve
+	e.target = "storage:local-snapshots"
+	e.raftDirs = []string{filepath.Join(data, "snapshots")}
+	if err := e.runOnce(t.Context()); err != nil {
+		t.Fatalf("fresh deployment export: %v", err)
+	}
+
+	outside := filepath.Join(t.TempDir(), "typo")
+	n.cfg.Storage.Mounts[0].Path = outside
+	n.ensureSnapshotMountDir()
+	if _, err := os.Stat(outside); err == nil {
+		t.Fatal("a path outside the data directory was created")
+	}
+}
+
+func TestSnapshotExportRefusesSymlinkedSubdirectory(t *testing.T) {
+	t.Parallel()
+	id, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := t.TempDir()
+	raftDir := filepath.Join(data, "snapshots")
+	if err := os.MkdirAll(raftDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.Symlink(raftDir, filepath.Join(root, snapshotExportDir)); err != nil {
+		t.Fatal(err)
+	}
+	e := testExporter(t, root, id.Recipient())
+	e.raftDirs = []string{raftDir}
+	if err := e.runOnce(t.Context()); !errors.Is(err, errSnapshotTargetInRaftDir) {
+		t.Fatalf("runOnce = %v, want refusal", err)
+	}
+	if entries, _ := os.ReadDir(raftDir); len(entries) != 0 {
+		t.Fatalf("wrote into the Raft directory: %v", entries)
 	}
 }
