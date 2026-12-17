@@ -12,6 +12,7 @@ import { TaskApprovals } from "../routes/TaskApprovals";
 import { LearnedReviews } from "../routes/LearnedReviews";
 import { ArtifactView, Library, Shared } from "./library";
 import { GiveJob, Schedules, Settings, MonitorForm } from "./forms";
+import { SystemSettings } from "./SystemSettings";
 import { date, hearthApi, inQuietHours, labels, reportChatPath, type Artifact, type Delivery, type Snapshot } from "./model";
 import { Icon, type IconName } from "./Icon";
 import { ReportReading, readReportSections } from "./ReportReading";
@@ -373,6 +374,7 @@ export function Hearth() {
                     <Route path="/schedules/monitor" element={<MonitorForm />} />
                     <Route path="/settings" element={<Navigate to="/settings/delivery" replace />} />
                     <Route path="/settings/delivery" element={<Settings />} />
+                    <Route path="/settings/system" element={<SystemSettings />} />
                     <Route path="/bots/new" element={<NewBot hearth group={team} onCreated={loadContext} />} />
                     <Route path="/bots/:botId" element={<Conversation ready={!!user} onChanged={loadContext} />} />
                     <Route path="/approvals" element={<TaskApprovals />} />

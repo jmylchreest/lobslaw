@@ -88,6 +88,39 @@ export type Session = Require<Omit<REST<ConsoleSessionJson>, "messages"> & { mes
 export type TranscriptMessage = Require<Omit<REST<ConsoleMessageJson>, "seq"> & {seq:LegacyInt64; files?: MessageFile[]},
  "role" | "content">;
 
+export interface SettingRow {
+  key: string;
+  tier: 1 | 3;
+  kind: "int" | "bool" | "string" | "float" | "duration" | "list" | "table";
+  secret?: boolean;
+  set: boolean;
+  value?: number | boolean | string | (string | number)[] | null;
+  can_write?: boolean;
+  source: "file" | "stored";
+  min?: number;
+  max?: number;
+  default?: number;
+  file_value?: number;
+  zero_means?: "unlimited";
+  updated_by?: string;
+  updated_at?: string;
+  toml?: string;
+}
+
+export interface SettingsView {
+  revision: number;
+  can_write: boolean;
+  settings: SettingRow[];
+}
+
+export interface SettingChange {
+  key: string;
+  revision: number;
+  before: number;
+  after: number;
+  source: string;
+}
+
 // Configuration is an intentional operator-facing allowlist, not a storage schema.
 export interface NodeConfig {
   node_id: string;
@@ -358,6 +391,17 @@ export const api = {
     }),
 
   config: () => request<NodeConfig>("/v1/config"),
+
+  settings: () => request<SettingsView>("/v1/settings"),
+
+  setSetting: (key: string, value: number, revision: number) =>
+    request<SettingChange>(`/v1/settings/${encodeURIComponent(key)}`, {
+      method: "PUT",
+      body: JSON.stringify({ value, revision }),
+    }),
+
+  clearSetting: (key: string, revision: number) =>
+    request<SettingChange>(`/v1/settings/${encodeURIComponent(key)}?revision=${revision}`, { method: "DELETE" }),
 
   botSessions: (botId: string) =>
     request<{ sessions: Session[] }>(

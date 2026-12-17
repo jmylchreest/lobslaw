@@ -1262,6 +1262,23 @@ Anywhere the schema says `*_ref`:
 "literal:foo"       # inline (testing only — do not use in prod)
 ```
 
+## Live settings
+
+Four limits can be changed from Hob (Settings, then System settings) without editing `config.toml` or restarting. A change reaches turns that start after you save, on every node. A turn already running keeps the value it began with.
+
+| Key | Allowed | Notes |
+| --- | --- | --- |
+| `compute.limits.max_tool_calls_per_turn` | 1 to 500 | `config.toml` may leave it at 0, which means no cap; Hob shows "Unlimited" |
+| `compute.context.tail_tokens` | 1 to 1,000,000 | must stay above `compact_max_summary_tokens` |
+| `compute.max_recall` | 1 to 50 | |
+| `compute.max_recall_tokens` | 1 to 20,000 | |
+
+Zero is refused here, because in these settings it switches a bound off or restores the default. Set it in `config.toml` if you want that.
+
+A value saved in Hob is stored in the cluster and overrides `config.toml` on every node, so editing the file later has no effect until you choose "Use file value" in Hob. `lobslaw doctor` lists the overrides that differ from the file, but only while the node is stopped; on a running node it reports "not checked". Every other setting stays in `config.toml`; Hob lists them, and shows the TOML line to copy.
+
+Changing a setting needs the `settings:write` policy action on `settings/<key>`. By default the `default-operator-settings-write` rule allows it for the operator role only, and with no matching rule the change is refused. Everyone who is signed in can read the list, but only people who may write see the values of the settings that need a restart. Each change and reset is written to the audit log as `settings.set` or `settings.clear`, with who made it and the value before and after.
+
 ## Hot reload
 
 `SIGHUP` reloads `config.toml`:

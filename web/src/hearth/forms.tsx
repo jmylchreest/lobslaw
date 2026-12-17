@@ -979,7 +979,7 @@ export function Settings() {
   return (
     <div className="hb-page hb-delivery-settings">
       <h1>Settings</h1>
-      <p>Choose how Hob delivers reminders and what appears in chat.</p>
+      <p>Choose how Hob delivers reminders and what appears in chat. <Link to="/settings/system">System settings →</Link></p>
       <label className="hb-check hb-chat-preference">
         <input type="checkbox" checked={showDailyBrief} onChange={(e) => setShowDailyBrief(e.target.checked)} aria-describedby="brief-description" />
         <span>Show the Today panel<small id="brief-description">Keep what needs you, today’s deliveries, calendar and coming-up runs beside the main chat.</small></span>
