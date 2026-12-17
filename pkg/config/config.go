@@ -2,8 +2,12 @@ package config
 
 import (
 	"cmp"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
+
+	"filippo.io/age"
 
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -352,16 +356,63 @@ type EncryptionConfig struct {
 	KeyRef string `koanf:"key_ref"`
 }
 
-// SnapshotConfig is [memory.snapshot]. Target names a storage mount
-// to ship raft snapshots to.
-//
-// Shipping is not implemented yet — Target's only current effect is
-// on boot validation, where a memory node with neither a snapshot
-// target nor seed nodes is a single point of loss. cadence and
-// retention were removed: they described a schedule and a pruning
-// policy for a job that does not run.
+// SnapshotConfig is [memory.snapshot]: where and how often the leader exports encrypted backup generations.
 type SnapshotConfig struct {
+	// Target is the storage mount label (storage:<label>) that receives generations.
 	Target string `koanf:"target"`
+	// Recipients are age X25519 public keys; with none, the node boots but exports nothing.
+	Recipients []string `koanf:"recipients"`
+	// Interval is the export cadence; empty means 1h, minimum 5m.
+	Interval time.Duration `koanf:"interval"`
+	// KeepLast is the floor of newest generations always kept; zero means 24.
+	KeepLast int `koanf:"keep_last"`
+	// KeepWithin also keeps every generation younger than this (union with KeepLast); zero disables it.
+	KeepWithin time.Duration `koanf:"keep_within"`
+}
+
+// Snapshot export defaults and bounds.
+const (
+	DefaultSnapshotInterval = time.Hour
+	MinSnapshotInterval     = 5 * time.Minute
+	DefaultSnapshotKeepLast = 24
+)
+
+// WithDefaults fills the cadence and retention an operator left unset.
+func (c SnapshotConfig) WithDefaults() SnapshotConfig {
+	if c.Interval == 0 {
+		c.Interval = DefaultSnapshotInterval
+	}
+	if c.KeepLast == 0 {
+		c.KeepLast = DefaultSnapshotKeepLast
+	}
+	return c
+}
+
+// ParseRecipients parses Recipients as age X25519 public keys.
+func (c SnapshotConfig) ParseRecipients() ([]age.Recipient, error) {
+	out := make([]age.Recipient, 0, len(c.Recipients))
+	for i, value := range c.Recipients {
+		recipient, err := age.ParseX25519Recipient(strings.TrimSpace(value))
+		if err != nil {
+			return nil, fmt.Errorf("memory.snapshot.recipients[%d]: %w", i, err)
+		}
+		out = append(out, recipient)
+	}
+	return out, nil
+}
+
+// Validate rejects bad recipients, an interval below the minimum and negative retention.
+func (c SnapshotConfig) Validate() error {
+	if _, err := c.ParseRecipients(); err != nil {
+		return fmt.Errorf("%w: %w", types.ErrInvalidConfig, err)
+	}
+	if c.Interval != 0 && c.Interval < MinSnapshotInterval {
+		return fmt.Errorf("%w: memory.snapshot.interval %s is below the %s minimum", types.ErrInvalidConfig, c.Interval, MinSnapshotInterval)
+	}
+	if c.KeepLast < 0 || c.KeepWithin < 0 {
+		return fmt.Errorf("%w: memory.snapshot.keep_last and keep_within must not be negative", types.ErrInvalidConfig)
+	}
+	return nil
 }
 
 // DreamConfig is [memory.dream], governing the REM-sleep

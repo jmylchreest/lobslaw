@@ -231,6 +231,10 @@ func runInit(ans initAnswers) error {
 		}
 	}
 
+	if err := os.MkdirAll(filepath.Join(dataDir, "backups"), 0o700); err != nil {
+		return fmt.Errorf("mkdir snapshot target: %w", err)
+	}
+
 	// 32 random bytes, base64-std. Matches what memory.Key expects
 	// from env:LOBSLAW_MEMORY_KEY resolution.
 	keyBytes := make([]byte, crypto.KeySize)
@@ -351,11 +355,15 @@ key_ref = "env:LOBSLAW_MEMORY_KEY"
 
 [memory.snapshot]
 target    = "storage:local-snapshots"
+# Add an age public key (age1...) to enable hourly encrypted exports to the target.
+# recipients = ["age1..."]
+# interval   = "1h"
+# keep_last  = 24
 
 [[storage.mounts]]
 label = "local-snapshots"
 type  = "local"
-path  = "{{.DataDir}}/snapshots"
+path  = "{{.DataDir}}/backups"
 
 [policy]
 enabled = true

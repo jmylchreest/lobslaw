@@ -46,10 +46,11 @@ data_dir = "data"
 key_ref = "env:LOBSLAW_MEMORY_KEY"   # base64 32-byte key
 
 [memory.snapshot]
-# Boot validation only today: a memory node with neither a snapshot
-# target nor seed nodes is a single point of loss. Shipping is not
-# implemented, so there is no schedule or retention to configure.
-target = "local"
+target     = "storage:local"            # storage mount label that receives exports
+recipients = ["age1..."]                # age public keys; empty = boots, logs an error, exports nothing
+interval   = "1h"                       # export cadence (default 1h, minimum 5m)
+keep_last  = 24                         # newest generations always kept (default 24)
+keep_within = "0s"                      # also keep generations younger than this (default off)
 ```
 
 ## `[storage]`

@@ -434,7 +434,11 @@ on its own, so the benefit fades rather than fails.
   should keep that port firewalled to the cluster's private
   network. The CA-signed cert is the only auth — anyone who can
   reach the port and present a CA-signed cert is a peer.
-- **No backup of the data volume.** Raft snapshots go to
-  `/var/lobslaw/data/snapshots` (declared as `local-snapshots` in
-  `config.toml`). For off-host durability, add a `[[storage.mounts]]`
-  with type `s3` / `r2` and point `[memory.snapshot] target` at it.
+- **Exports stay on the data volume by default.** Set
+  `[memory.snapshot] recipients` to an age public key and the leader writes
+  an encrypted generation every hour to `/var/lobslaw/data/backups`
+  (declared as `local-snapshots` in `config.toml`), keeping the newest 24.
+  Without recipients nothing is exported and the node logs an error at boot.
+  For off-host durability, add a `[[storage.mounts]]` with type `s3` / `r2`
+  and point `[memory.snapshot] target` at it. Restore with
+  `lobslaw backup restore`; see `docs/user/ARCHIVE.md`.

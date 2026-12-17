@@ -27,19 +27,22 @@ key_ref = "env:LOBSLAW_MEMORY_KEY"
 
 [memory.snapshot]
 target    = "storage:local-snapshots"
+# Add an age public key (age1...) to enable hourly encrypted exports to the target.
+# recipients = ["age1..."]
+# interval   = "1h"
+# keep_last  = 24
 
 [storage]
 enabled = true
 
 # ----- Internal: cluster-private storage (snapshot target) ---------
-# Snapshot target lives inside the data volume so raft snapshots
-# land on the same persistent disk as raft.db / state.db. Off-host
-# durability is a separate concern — add an [[storage.mounts]] of
-# type "rclone"/"s3"/"r2" and re-point [memory.snapshot] target.
+# Exports land inside the data volume, the same disk as raft.db. Off-host
+# durability needs an [[storage.mounts]] of type "rclone"/"s3"/"r2" and a
+# re-pointed [memory.snapshot] target.
 [[storage.mounts]]
 label = "local-snapshots"
 type  = "local"
-path  = "/var/lobslaw/data/snapshots"
+path  = "/var/lobslaw/data/backups"
 
 # ----- Read-only system surfaces -----------------------------------
 # No mount is declared for the image's own /bin and /usr/bin: skill

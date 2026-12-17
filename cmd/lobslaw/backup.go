@@ -15,7 +15,6 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/archive"
 	"github.com/jmylchreest/lobslaw/internal/backup"
-	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 )
@@ -93,10 +92,7 @@ func backupCreate(args []string) error {
 		if err != nil {
 			return err
 		}
-		snapshot.Manifest = archive.Manifest{
-			SnapshotID: ids.New(), CreatedAt: time.Now().UTC(), SourceVersion: Version,
-			Omissions: []string{"embeddings", "credentials and certificates", "policy grants", "Raft metadata", "filesystem attachments", "execution audit history"},
-		}
+		snapshot.Manifest = memory.NewArchiveManifest(Version)
 	} else {
 		snapshot, err = exportArchiveSnapshot(&node)
 		if err != nil {

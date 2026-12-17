@@ -121,3 +121,30 @@ func TestGroupResponsesIncludeMembershipCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigServesLiveSnapshotStatus(t *testing.T) {
+	t.Parallel()
+	view := &ConfigView{
+		Snapshot: ConfigSnapshotView{Target: "storage:x", Interval: "1h0m0s", KeepLast: 24, Recipients: 0},
+		SnapshotLive: func() (bool, *ConfigSnapshotRun) {
+			return false, &ConfigSnapshotRun{OK: false, Error: "write generation: disk full"}
+		},
+	}
+	srv := NewServer(RESTConfig{Config: view}, nil)
+	w := httptest.NewRecorder()
+	srv.handleConfig(w, httptest.NewRequest(http.MethodGet, "/v1/config", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d: %s", w.Code, w.Body)
+	}
+	var got ConfigView
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	s := got.Snapshot
+	if s.Target != "storage:x" || s.Recipients != 0 || s.Active || s.Last == nil || s.Last.OK || s.Last.Error != "write generation: disk full" {
+		t.Fatalf("snapshot = %+v", s)
+	}
+	if strings.Contains(w.Body.String(), "age1") {
+		t.Fatal("recipient keys must not be served")
+	}
+}

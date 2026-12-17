@@ -1,6 +1,9 @@
 package gateway
 
-import "net/http"
+import (
+	"net/http"
+	"time"
+)
 
 // ConfigView is what the console is allowed to see of the node's
 // configuration.
@@ -21,6 +24,31 @@ type ConfigView struct {
 	Memory   ConfigMemoryView   `json:"memory"`
 	Bots     ConfigBotsView     `json:"bots"`
 	Channels []ConfigChannelRow `json:"channels"`
+	Snapshot ConfigSnapshotView `json:"snapshot"`
+
+	// SnapshotLive reports the parts of Snapshot that change at runtime; it is never serialised.
+	SnapshotLive func() (active bool, last *ConfigSnapshotRun) `json:"-"`
+}
+
+// ConfigSnapshotView is the scheduled snapshot export; recipients are a count, never the keys.
+type ConfigSnapshotView struct {
+	Target     string `json:"target,omitempty"`
+	Interval   string `json:"interval,omitempty"`
+	KeepLast   int    `json:"keep_last"`
+	KeepWithin string `json:"keep_within,omitempty"`
+	Recipients int    `json:"recipients"`
+	// Active is true when this node is the leader and will export.
+	Active bool               `json:"active"`
+	Last   *ConfigSnapshotRun `json:"last,omitempty"`
+}
+
+// ConfigSnapshotRun is the most recent export attempt on this node since it started.
+type ConfigSnapshotRun struct {
+	At              time.Time `json:"at"`
+	OK              bool      `json:"ok"`
+	Error           string    `json:"error,omitempty"`
+	GenerationID    string    `json:"generation_id,omitempty"`
+	GenerationsKept int       `json:"generations_kept,omitempty"`
 }
 
 type ConfigGatewayView struct {
@@ -93,6 +121,9 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	view := *s.cfg.Config
 	// A node with an enrolled user or a configured validator can log
 	// somebody in; a node with neither has no console credential at all.
+	if view.SnapshotLive != nil {
+		view.Snapshot.Active, view.Snapshot.Last = view.SnapshotLive()
+	}
 	view.Gateway.LoginConfigured = len(s.cfg.Users) > 0 || s.cfg.JWTValidator != nil
 	respondJSON(w, http.StatusOK, view)
 }

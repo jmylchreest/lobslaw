@@ -111,6 +111,15 @@ export interface NodeConfig {
   memory: { enabled: boolean; dream_schedule?: string; embedding_model?: string };
   bots: { max_pending: number; drain_enabled: boolean };
   channels: { type: string; enabled: boolean }[];
+  snapshot: {
+    target?: string;
+    interval?: string;
+    keep_last: number;
+    keep_within?: string;
+    recipients: number;
+    active: boolean;
+    last?: { at: string; ok: boolean; error?: string; generation_id?: string; generations_kept?: number };
+  };
 }
 
 /** ApiError carries the status so a caller can tell a conflict from a

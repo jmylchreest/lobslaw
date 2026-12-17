@@ -91,12 +91,11 @@ type Config struct {
 	// solo-bootstrap (or failing). Zero → 30s.
 	BootstrapTimeout time.Duration
 
-	// SnapshotTarget is a reference like "storage:r2-backup" to a
-	// target that receives periodic Raft snapshots. Required when the
-	// Memory function is enabled unless SeedNodes is non-empty
-	// (meaning this node will join a multi-node cluster where durability
-	// comes from replication). See lobslaw-single-node-durability.
+	// SnapshotTarget ("storage:<label>") receives leader exports; required without SeedNodes (lobslaw-single-node-durability).
 	SnapshotTarget string
+
+	// SnapshotExport holds the recipients, cadence and retention for exports to SnapshotTarget.
+	SnapshotExport config.SnapshotConfig
 
 	// MemoryDream is the [memory.dream] sub-block — controls the
 	// auto-seeded recurring Dream/REM consolidation pass. Empty
@@ -521,6 +520,9 @@ type Node struct {
 	// Constructed when this node hosts raft; nil otherwise.
 	leaderGate *singleton.LeaderGate
 
+	// snapshotExp is set once the snapshot export job is running.
+	snapshotExp atomic.Pointer[snapshotExporter]
+
 	// Audit log coordinator and gRPC surface. Present whenever at
 	// least one sink is enabled; nil otherwise (operator explicitly
 	// turned both off).
@@ -782,12 +784,14 @@ func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat start
 	}
 
 	n.startPromptSweeper(ctx)
+	n.startSnapshotExport(ctx)
 	n.startEnrolmentSweeper(ctx)
 	if err := n.startEnrolmentListener(ctx); err != nil {
 		return err
 	}
 
 	// Materialise existing mounts before starting consumers, then watch replicated edits.
+	n.ensureSnapshotMountDir()
 	if n.storageSvc != nil {
 		var storageCtx context.Context
 		storageCtx, n.storageCancel = context.WithCancel(ctx)

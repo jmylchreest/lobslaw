@@ -151,6 +151,9 @@ func (c *Config) Validate() error {
 	if c.Memory.Enabled && !c.Storage.Enabled {
 		return fmt.Errorf("%w: memory.enabled=true requires storage.enabled=true on the same node (snapshot-export targets resolve via local storage mounts)", types.ErrInvalidConfig)
 	}
+	if err := c.Memory.Snapshot.Validate(); err != nil {
+		return err
+	}
 	if err := validateProviderBackups(c.Compute.Providers); err != nil {
 		return err
 	}

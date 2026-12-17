@@ -5,6 +5,7 @@ import (
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/pkg/mtls"
@@ -68,5 +69,25 @@ func TestRunInitCertNamesLoopback(t *testing.T) {
 	}
 	if err := cert.VerifyHostname("example.com"); err == nil {
 		t.Error("node cert verifies for an unrelated hostname")
+	}
+}
+
+func TestRunInitCreatesTheSnapshotTargetDirectory(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	ans := initAnswers{Dir: dir, ProviderLabel: "openrouter", ProviderEndpoint: "https://openrouter.ai/api/v1/chat/completions", ProviderModel: "m", ProviderAPIKey: "k", SoulName: "assistant"}
+	if err := runInit(ans); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(dir, "data", "backups"))
+	if err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("backups dir = %v, %v; want 0700", info, err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), filepath.Join(dir, "data", "backups")) {
+		t.Fatalf("config does not point the snapshot mount at the created directory:\n%s", raw)
 	}
 }

@@ -310,6 +310,14 @@ func (n *Node) consoleConfigView() *gateway.ConfigView {
 			DrainEnabled: teamsOn,
 		},
 		Channels: channels,
+		Snapshot: n.snapshotConfigView(),
+		SnapshotLive: func() (bool, *gateway.ConfigSnapshotRun) {
+			e := n.snapshotExp.Load()
+			if e == nil {
+				return false, nil
+			}
+			return n.leaderGate != nil && n.leaderGate.Owned(snapshotExporterName), e.last.Load()
+		},
 	}
 }
 
