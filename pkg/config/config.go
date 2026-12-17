@@ -364,9 +364,9 @@ type SnapshotConfig struct {
 	Recipients []string `koanf:"recipients"`
 	// Interval is the export cadence; empty means 1h, minimum 5m.
 	Interval time.Duration `koanf:"interval"`
-	// KeepLast is how many newest generations to keep; zero with KeepWithin unset means 24.
+	// KeepLast is the floor of newest generations always kept; zero means 24.
 	KeepLast int `koanf:"keep_last"`
-	// KeepWithin also keeps every generation younger than this; zero disables the age window.
+	// KeepWithin also keeps every generation younger than this (union with KeepLast); zero disables it.
 	KeepWithin time.Duration `koanf:"keep_within"`
 }
 
@@ -382,7 +382,7 @@ func (c SnapshotConfig) WithDefaults() SnapshotConfig {
 	if c.Interval == 0 {
 		c.Interval = DefaultSnapshotInterval
 	}
-	if c.KeepLast == 0 && c.KeepWithin == 0 {
+	if c.KeepLast == 0 {
 		c.KeepLast = DefaultSnapshotKeepLast
 	}
 	return c

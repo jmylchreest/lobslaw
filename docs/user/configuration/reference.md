@@ -49,7 +49,7 @@ key_ref = "env:LOBSLAW_MEMORY_KEY"   # base64 32-byte key
 target     = "storage:local"            # storage mount label that receives exports
 recipients = ["age1..."]                # age public keys; empty = boots, logs an error, exports nothing
 interval   = "1h"                       # export cadence (default 1h, minimum 5m)
-keep_last  = 24                         # newest generations kept (default 24 unless keep_within is set)
+keep_last  = 24                         # newest generations always kept (default 24)
 keep_within = "0s"                      # also keep generations younger than this (default off)
 ```
 

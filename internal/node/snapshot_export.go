@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -43,6 +44,54 @@ type snapshotExporter struct {
 	sourceID   string
 	running    atomic.Bool
 	last       atomic.Pointer[gateway.ConfigSnapshotRun]
+	// raftDirs are node-owned directories an export must never be written inside or around.
+	raftDirs   []string
+	refusedLog atomic.Bool
+}
+
+var errSnapshotTargetInRaftDir = errors.New("snapshot target overlaps the Raft data directory")
+
+// overlaps reports whether a equals, contains or is inside b.
+func overlaps(a, b string) bool {
+	inside := func(parent, child string) bool {
+		rel, err := filepath.Rel(parent, child)
+		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	return inside(a, b) || inside(b, a)
+}
+
+// realPath resolves symlinks, falling back to the absolute path when it does not exist yet.
+func realPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real, nil
+	}
+	return abs, nil
+}
+
+// checkTarget refuses a mount that is, holds or sits inside a node-owned Raft directory.
+func (e *snapshotExporter) checkTarget(root string) error {
+	real, err := realPath(root)
+	if err != nil {
+		return err
+	}
+	for _, dir := range e.raftDirs {
+		guarded, err := realPath(dir)
+		if err != nil {
+			return err
+		}
+		if overlaps(real, guarded) {
+			if e.refusedLog.CompareAndSwap(false, true) {
+				e.log.Error("snapshot export refused: the target mount overlaps the Raft snapshot directory; point the mount path at a separate directory (for example <data>/backups) or an s3/r2 mount",
+					"target", e.target, "path", real, "raft_dir", guarded)
+			}
+			return fmt.Errorf("%w: %s", errSnapshotTargetInRaftDir, real)
+		}
+	}
+	return nil
 }
 
 // snapshotConfigView is the static half of the console's snapshot section.
@@ -85,6 +134,7 @@ func (n *Node) startSnapshotExport(ctx context.Context) {
 		log:        n.log,
 		target:     n.cfg.SnapshotTarget,
 		resolve:    n.storageMgr.Resolve,
+		raftDirs:   []string{filepath.Join(n.cfg.DataDir, memory.SnapshotDir)},
 		records:    n.store.ArchiveRecords,
 		recipients: recipients,
 		retention:  backup.Retention{KeepLast: snap.KeepLast, KeepWithin: snap.KeepWithin},
@@ -113,7 +163,7 @@ func (e *snapshotExporter) loop(ctx context.Context) error {
 			return nil
 		case <-timer.C:
 		}
-		if err := e.runOnce(ctx); err != nil && ctx.Err() == nil {
+		if err := e.runOnce(ctx); err != nil && ctx.Err() == nil && !errors.Is(err, errSnapshotTargetInRaftDir) {
 			e.log.Warn("snapshot export failed", "target", e.target, "err", err)
 		}
 		timer.Reset(e.interval)
@@ -153,6 +203,9 @@ func (e *snapshotExporter) export(ctx context.Context, run *gateway.ConfigSnapsh
 	root, err := e.resolve(snapshotMountLabel(e.target))
 	if err != nil {
 		return fmt.Errorf("resolve target: %w", err)
+	}
+	if err := e.checkTarget(root); err != nil {
+		return err
 	}
 	path := filepath.Join(root, snapshotExportDir)
 	if err := os.MkdirAll(path, 0o700); err != nil {

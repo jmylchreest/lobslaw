@@ -16,9 +16,9 @@ func TestSnapshotConfigDefaults(t *testing.T) {
 	if got.Interval != time.Hour || got.KeepLast != 24 || got.KeepWithin != 0 {
 		t.Fatalf("defaults = %+v, want 1h, keep_last 24, keep_within 0", got)
 	}
-	ageOnly := SnapshotConfig{KeepWithin: 72 * time.Hour}.WithDefaults()
-	if ageOnly.KeepLast != 0 {
-		t.Errorf("keep_within alone must not gain a keep_last default, got %d", ageOnly.KeepLast)
+	both := SnapshotConfig{KeepWithin: 72 * time.Hour}.WithDefaults()
+	if both.KeepLast != 24 || both.KeepWithin != 72*time.Hour {
+		t.Errorf("keep_last must stay a floor beside keep_within, got %+v", both)
 	}
 }
 

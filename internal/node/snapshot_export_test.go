@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -298,5 +299,74 @@ func TestSnapshotConfigViewCountsRecipientsOnly(t *testing.T) {
 	view := n.snapshotConfigView()
 	if view.Recipients != 1 || view.Interval != "1h0m0s" || view.KeepLast != 24 || view.Target != "storage:x" {
 		t.Fatalf("view = %+v", view)
+	}
+}
+
+func TestSnapshotExportRefusesRaftSnapshotDirectory(t *testing.T) {
+	t.Parallel()
+	id, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := t.TempDir()
+	raftDir := filepath.Join(data, "snapshots")
+	if err := os.MkdirAll(filepath.Join(raftDir, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(raftDir, link); err != nil {
+		t.Fatal(err)
+	}
+	safe := filepath.Join(data, "backups")
+	if err := os.MkdirAll(safe, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, root := range map[string]string{"same": raftDir, "inside": filepath.Join(raftDir, "nested"), "symlink": link, "parent": data} {
+		t.Run(name, func(t *testing.T) {
+			logs := &lockedBuffer{}
+			e := testExporter(t, root, id.Recipient())
+			e.log = slog.New(slog.NewTextHandler(logs, nil))
+			e.raftDirs = []string{raftDir}
+			for range 2 {
+				if err := e.runOnce(t.Context()); !errors.Is(err, errSnapshotTargetInRaftDir) {
+					t.Fatalf("runOnce = %v, want refusal", err)
+				}
+			}
+			if strings.Count(logs.String(), "level=ERROR") != 1 || !strings.Contains(logs.String(), "separate directory") {
+				t.Fatalf("want one ERROR naming the fix: %s", logs.String())
+			}
+			if last := e.last.Load(); last == nil || last.OK || last.Error == "" {
+				t.Fatalf("last = %+v", last)
+			}
+			if _, err := os.Stat(filepath.Join(root, snapshotExportDir)); err == nil {
+				t.Fatal("export directory was created")
+			}
+		})
+	}
+	e := testExporter(t, safe, id.Recipient())
+	e.raftDirs = []string{raftDir}
+	if err := e.runOnce(t.Context()); err != nil {
+		t.Fatalf("separate directory refused: %v", err)
+	}
+}
+
+func TestSnapshotExportKeepLastIsAFloorBesideKeepWithin(t *testing.T) {
+	t.Parallel()
+	id, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	e := testExporter(t, root, id.Recipient())
+	e.retention = backup.Retention{KeepLast: 2, KeepWithin: time.Nanosecond}
+	for range 4 {
+		if err := e.runOnce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	gens, err := (backup.Repository{Path: filepath.Join(root, snapshotExportDir)}).List()
+	if err != nil || len(gens) != 2 {
+		t.Fatalf("generations = %d, %v; want the keep_last floor of 2", len(gens), err)
 	}
 }

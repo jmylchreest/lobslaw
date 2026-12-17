@@ -250,8 +250,9 @@ seconds after it gains leadership and then every `interval` (default `1h`, minim
 `5m`). Generations are the format `lobslaw backup create` writes, in the
 `lobslaw-snapshots` directory of the target mount, encrypted to the configured age
 public keys. After each export the job prunes with `keep_last` (default 24) and
-`keep_within` (default off); pinned generations are never pruned. A failed run is
-logged at WARN with the target and error. With no `recipients` the node still boots,
+`keep_within` (default off). A generation survives if it is pinned, among the newest
+`keep_last`, or younger than `keep_within`, so `keep_last` is always a floor. A failed run is
+logged at WARN with the target and error. The job refuses to export when the mount is, contains or sits inside the Raft `snapshots` directory (older templates used `<data>/snapshots`); point the mount at a separate directory such as `<data>/backups`. With no `recipients` the node still boots,
 logs one error and exports nothing.
 
 ```toml
