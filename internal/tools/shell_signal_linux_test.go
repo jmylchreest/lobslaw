@@ -328,3 +328,53 @@ func TestShellLaunchRefusesAReloadedPolicyOverTheKeys(t *testing.T) {
 		}
 	}
 }
+
+// A confined shell reads the listed /etc entries but not the rest of /etc, where /etc/lobslaw holds config and node keys.
+func TestConfinedShellReadsOnlyListedEtcEntries(t *testing.T) {
+	if !sandbox.Probe().LandlockSupported {
+		t.Skip("Landlock unavailable")
+	}
+	var unlisted string
+	for _, c := range []string{"/etc/shells", "/etc/environment", "/etc/profile", "/etc/fstab", "/etc/issue"} {
+		if fi, err := os.Lstat(c); err == nil && fi.Mode().IsRegular() {
+			if f, err := os.Open(c); err == nil {
+				_ = f.Close()
+				unlisted = c
+				break
+			}
+		}
+	}
+	if unlisted == "" {
+		t.Skip("no readable regular file under /etc outside the policy")
+	}
+	for _, p := range []string{unlisted, "/etc/passwd"} {
+		if out, err := exec.Command("/bin/sh", "-c", "cat "+p).CombinedOutput(); err != nil {
+			t.Fatalf("unconfined read of %s failed, so the confined run proves nothing: %v %s", p, err, out)
+		}
+	}
+
+	builtins, registry := NewBuiltins(), NewRegistry()
+	if err := RegisterShellBuiltin(builtins, registry); err != nil {
+		t.Fatal(err)
+	}
+	registry.SetPolicy("shell_command", &sandbox.Policy{})
+	handler, _ := builtins.Get("shell_command")
+	run := func(cmd string) shellResult {
+		t.Helper()
+		out, _, err := handler(context.Background(), map[string]string{"command": cmd})
+		if err != nil {
+			t.Fatalf("%q refused before running: %v", cmd, err)
+		}
+		var r shellResult
+		if err := json.Unmarshal(out, &r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if r := run("cat /etc/passwd"); r.ExitCode != 0 || r.Stdout == "" {
+		t.Errorf("confined shell cannot read /etc/passwd: %+v", r)
+	}
+	if r := run("cat " + unlisted); r.ExitCode == 0 {
+		t.Errorf("confined shell read %s outside the listed /etc entries: %+v", unlisted, r)
+	}
+}
