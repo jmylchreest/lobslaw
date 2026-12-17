@@ -8,8 +8,6 @@ import (
 	"os/exec"
 )
 
-func osEnviron() []string { return os.Environ() }
-
 func osStat(name string) (os.FileInfo, error) { return os.Stat(name) }
 
 type pipxManager struct {
@@ -33,7 +31,7 @@ func (pipxManager) Available(_ context.Context) bool {
 
 func (m pipxManager) Install(ctx context.Context, spec InstallSpec, runner ProcessRunner, log *slog.Logger) error {
 	args := append([]string{"install", spec.Package}, spec.Args...)
-	env := prefixEnv(m.prefix, map[string]string{
+	env := installEnv(m.prefix, map[string]string{
 		"PIPX_HOME":    m.prefix + "/pipx",
 		"PIPX_BIN_DIR": m.prefix + "/bin",
 	})
@@ -62,7 +60,7 @@ func (uvxManager) Available(_ context.Context) bool {
 
 func (m uvxManager) Install(ctx context.Context, spec InstallSpec, runner ProcessRunner, log *slog.Logger) error {
 	args := append([]string{"tool", "install", spec.Package}, spec.Args...)
-	env := prefixEnv(m.prefix, map[string]string{
+	env := installEnv(m.prefix, map[string]string{
 		"UV_TOOL_BIN_DIR": m.prefix + "/bin",
 		"UV_TOOL_DIR":     m.prefix + "/uv-tools",
 	})
@@ -98,7 +96,8 @@ func (m npmManager) Install(ctx context.Context, spec InstallSpec, runner Proces
 	}
 	args = append(args, spec.Package)
 	args = append(args, spec.Args...)
-	return runManagerCmd(ctx, runner, log, "npm", false, args)
+	env := installEnv(m.prefix, map[string]string{"NPM_CONFIG_PREFIX": m.prefix})
+	return runManagerCmdEnv(ctx, runner, log, "npm", false, args, env)
 }
 
 type cargoManager struct {
@@ -124,7 +123,8 @@ func (m cargoManager) Install(ctx context.Context, spec InstallSpec, runner Proc
 	}
 	args = append(args, spec.Package)
 	args = append(args, spec.Args...)
-	return runManagerCmd(ctx, runner, log, "cargo", false, args)
+	env := installEnv(m.prefix, map[string]string{"CARGO_HOME": m.prefix + "/cargo"})
+	return runManagerCmdEnv(ctx, runner, log, "cargo", false, args, env)
 }
 
 type goInstallManager struct {
@@ -146,7 +146,7 @@ func (goInstallManager) Available(_ context.Context) bool {
 func (m goInstallManager) Install(ctx context.Context, spec InstallSpec, runner ProcessRunner, log *slog.Logger) error {
 	pkg := spec.Package
 	args := append([]string{"install", pkg}, spec.Args...)
-	env := prefixEnv(m.prefix, map[string]string{
+	env := installEnv(m.prefix, map[string]string{
 		"GOBIN": m.prefix + "/bin",
 	})
 	return runManagerCmdEnv(ctx, runner, log, "go", false, args, env)
@@ -169,19 +169,4 @@ func (apkManager) Available(_ context.Context) bool {
 func (apkManager) Install(ctx context.Context, spec InstallSpec, runner ProcessRunner, log *slog.Logger) error {
 	args := append([]string{"add", "--no-cache", spec.Package}, spec.Args...)
 	return runManagerCmd(ctx, runner, log, "apk", true, args)
-}
-
-// prefixEnv returns "KEY=VAL" entries appended to os.Environ. Returns
-// nil when prefix is empty (callers pass nil → manager runs with the
-// inherited env). Adds os.Environ first so we don't clobber inherited
-// PATH/HOME.
-func prefixEnv(prefix string, kv map[string]string) []string {
-	if prefix == "" {
-		return nil
-	}
-	env := append([]string(nil), osEnviron()...)
-	for k, v := range kv {
-		env = append(env, k+"="+v)
-	}
-	return env
 }
