@@ -71,6 +71,9 @@ effect = "allow"
 priority = 50
 ```
 
+Other operator writes (forget, rebind, policy changes) need their own grants; see
+[operator data writes](operating/cli.md#operator-data-writes).
+
 ```sh
 lobslaw archive export --context local --out local.age --recipient age1...
 lobslaw archive import local.age --context homelab --identity ./backup-key.txt \

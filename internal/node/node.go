@@ -627,6 +627,7 @@ func New(cfg Config) (*Node, error) {
 			// because a check on the client is one the attacker
 			// controls.
 			grpcinterceptors.OperatorNotAPeer(),
+			operatorDataGateInterceptor(func() *Node { return n }),
 			grpcinterceptors.DataFormat(contract),
 		),
 		grpc.ChainStreamInterceptor(

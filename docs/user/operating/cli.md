@@ -369,6 +369,39 @@ Revoking grants leaves the transcript alone. That separation is the point —
 In a chat, `/grants` shows the same thing for the conversation you are in, and
 `/grants revoke` drops them.
 
+## Operator data writes
+
+An operator certificate alone does not change data on a node. A write that goes
+through the cluster port needs all three of: an operator certificate, the
+`operator` role on that person's `[[user]]` entry, and an explicit allow rule for
+the action. Each admitted write is recorded in the audit log. Node certificates
+are not affected.
+
+| Action | Used by |
+| --- | --- |
+| `memory:store`, `memory:episodic_add` | writing a memory |
+| `memory:forget` | `memory forget` |
+| `memory:forget:all` | `memory forget` without `--requester`, as well as `memory:forget` |
+| `memory:dream`, `memory:reembed`, `memory:set_visibility` | consolidation, re-embedding, sharing a record |
+| `identity:rebind` | `identity rebind` |
+| `policy:add_rule`, `policy:revoke_approvals`, `policy:revoke_session_grants` | adding rules, revoking approvals and session grants |
+
+Memory actions apply to `memory:*`, identity to `identity:*` and policy to `policy:*`.
+For example:
+
+```toml
+[[policy.rules]]
+id = "operator-data-writes"
+subject = "role:operator"
+action = "memory:forget"
+resource = "memory:*"
+effect = "allow"
+priority = 50
+```
+
+A forget with no `--requester` reaches every person's memory, so it needs its own
+rule for `memory:forget:all` on `memory:*`. Grant it sparingly.
+
 ## `lobslaw policy`
 
 An "always" approval is a permanent widening of what the agent may do — tapped
@@ -508,7 +541,8 @@ Excludes embeddings, credentials, Raft state, worker claims, audit logs and
 filesystem attachments. Import rebuilds embeddings with the destination model and writes through Raft.
 Live export uses a consistent store transaction. Both live operations require an
 operator certificate, a configured operator data role and an explicit policy
-grant for `archive:export` or `archive:import` on `memory:*`.
+grant for `archive:export` or `archive:import` on `memory:*`. Data writes need
+their own grants (see [operator data writes](#operator-data-writes)).
 
 ```sh
 lobslaw archive import knowledge.lobarchive.age --context homelab \
