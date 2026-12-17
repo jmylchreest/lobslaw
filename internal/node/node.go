@@ -691,6 +691,10 @@ func New(cfg Config) (*Node, error) {
 // Left as-is because the natural split — per-function start helpers
 // — is the same refactor wireCompute needs and belongs with it.
 func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat startup sequence; refactor alongside wireCompute
+	detectionCtx, cancelDetection := context.WithCancel(ctx)
+	defer cancelDetection()
+	n.providerRegistry.StartContextDetection(detectionCtx, compute.ContextBudgetFromConfig(n.cfg.Compute.Context).ResponseReserveTokens)
+
 	errCh := make(chan error, 2)
 	go func() {
 		if err := n.server.Serve(n.listener); err != nil && !errors.Is(err, grpc.ErrServerStopped) {

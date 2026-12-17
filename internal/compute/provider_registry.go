@@ -23,8 +23,11 @@ type ProviderEntry struct {
 	// EstimateCost returns zero, which is how every turn to date has
 	// reported a spend of nothing.
 	Pricing types.ProviderPricing
-	// ContextTokens is the model's context window; 0 means unknown and leaves the request unfitted.
+	// ContextTokens is the explicitly configured context window.
 	ContextTokens int
+	// AutoContextTokens enables detection when ContextTokens is unset.
+	AutoContextTokens bool
+	contextDetection  *contextWindowDetection
 }
 
 // ProviderRegistry is the runtime label → provider lookup. Shared
@@ -46,6 +49,15 @@ func NewProviderRegistry() *ProviderRegistry {
 func (r *ProviderRegistry) Register(e ProviderEntry) {
 	if e.Label == "" {
 		panic("ProviderRegistry.Register: empty label")
+	}
+	if e.AutoContextTokens && e.ContextTokens <= 0 {
+		client := e.Client
+		if limited, ok := client.(*limitedChatDriver); ok {
+			client = limited.ChatDriver
+		}
+		if openAI, ok := client.(*LLMClient); ok {
+			e.contextDetection = &contextWindowDetection{client: openAI}
+		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

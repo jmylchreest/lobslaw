@@ -324,14 +324,16 @@ capabilities       = ["chat"]
 auto_capabilities  = true             # opt-in to models.dev capability discovery
 backup             = "openrouter-fallback"
 max_concurrent     = 0                # optional per-provider chat limit; 0/unset is unlimited
-context_tokens     = 200000           # model's context window; unset leaves the provider to enforce it
+context_tokens     = 200000           # explicit model window; takes precedence and skips detection
+auto_context_tokens = false           # opt in to background detection for OpenAI-compatible chat
 # All chat roles share this limit. Queued calls wait until a slot frees or the call's own timeout
 # ends, which tries the backup without cooldown; active calls hold their slot through body reads.
 #
-# With context_tokens set, every request is fitted to the window before it is sent: the oldest tool
-# results are cut, with a marker saying what was withheld, rather than sending a request the model
-# will reject. Each attempt is fitted to the window of the provider it goes to, so a failover to
-# a smaller backup is refitted, and the reply is capped at [compute.context] response_reserve_tokens.
+# A configured or detected window enables fitting on the agent's provider chain. Long tool results
+# can be shortened, starting with the oldest, and each backup attempt is fitted to its own window.
+# Fitting also caps replies at [compute.context] response_reserve_tokens (4096 by default), so
+# enabling detection can shorten replies. Omit auto_context_tokens or set it to false to disable
+# detection. With no explicit window, requests keep their previous behavior until detection succeeds.
 
 # `driver` names the WIRE PROTOCOL, not the vendor. Qwen Cloud, Groq,
 # Together, Fireworks and a local Ollama are all `driver = "openai"`
@@ -483,7 +485,7 @@ max_tool_calls_per_turn = 25
 # taking the default.
 tail_tokens                   = 4000   # verbatim history budget per turn
 history_tool_result_bytes     = 512    # truncate REPLAYED tool results
-response_reserve_tokens       = 4096   # caps the reply on providers that set context_tokens; must be above 0
+response_reserve_tokens       = 4096   # caps the reply when fitting to a configured or detected window; must be above 0 for fitting
 compact_enabled               = true   # false disables compaction
 compact_keep_messages         = 40     # never summarise the recent exchange
 compact_trigger_tokens        = 1500   # aged-out volume that justifies a call

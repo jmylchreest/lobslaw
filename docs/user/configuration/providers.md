@@ -14,6 +14,25 @@ model       = "anthropic/claude-sonnet-4"
 
 That's enough to get a working chat agent.
 
+## Context windows
+
+Set `context_tokens` to the model's context window to enable request fitting immediately.
+For OpenAI-compatible chat providers, you can instead set `auto_context_tokens = true`
+in the provider block. An explicit positive `context_tokens` takes precedence and skips
+probing. Omit `auto_context_tokens` or set it to `false` to disable detection.
+
+Detection runs in the background from startup. It looks for the exact configured model ID
+in `/v1/models` and reads its `meta.n_ctx`. It can also read `default_generation_settings.n_ctx`
+from `/props` when the response names the configured model or the model list contains only
+that model and the properties supply no alias. If detection finds no usable window, the
+provider continues as before. Lobslaw logs one warning and retries every 30 seconds. A
+successful result is cached until restart and applies to requests for the configured model.
+
+With a known window, the agent can shorten large tool results to fit a request. **Fitting also
+caps replies at `[compute.context] response_reserve_tokens` (4096 by default).** Detection
+is off by default so upgrading preserves existing reply lengths. The reserve must be
+positive and smaller than the detected window for fitting to take effect.
+
 ## Capability declaration
 
 ```toml

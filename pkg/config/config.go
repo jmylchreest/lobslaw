@@ -813,7 +813,7 @@ type ContextConfig struct {
 	// full. Explicit 0 = replay tool output untouched.
 	HistoryToolResultBytes *int `koanf:"history_tool_result_bytes,omitempty"`
 
-	// ResponseReserveTokens caps the reply, and is kept free in the window, on providers that set context_tokens.
+	// ResponseReserveTokens caps the reply, and is kept free in the window, when context fitting is active.
 	ResponseReserveTokens *int `koanf:"response_reserve_tokens,omitempty"`
 
 	// CompactKeepMessages is how many recent messages stay verbatim.
@@ -1233,6 +1233,8 @@ type ProviderConfig struct {
 
 	// ContextTokens is the model's context window; when set, every request is fitted to it before it is sent.
 	ContextTokens int `koanf:"context_tokens,omitempty"`
+	// AutoContextTokens discovers the window for OpenAI-compatible chat when ContextTokens is unset.
+	AutoContextTokens bool `koanf:"auto_context_tokens,omitempty"`
 
 	// Backup is the label of the provider to fall back to when this
 	// one fails with a transient hard error (5xx, rate-limit, network

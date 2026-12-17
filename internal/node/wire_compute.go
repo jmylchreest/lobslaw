@@ -402,14 +402,15 @@ func (n *Node) wireLLMProviders() (map[string]compute.LLMProvider, error) {
 			}
 			clientsByLabel[p.Label] = client
 			n.providerRegistry.Register(compute.ProviderEntry{
-				Label:         p.Label,
-				TrustTier:     p.TrustTier,
-				Capabilities:  p.Capabilities,
-				Backup:        p.Backup,
-				Client:        client,
-				Model:         p.Model,
-				Pricing:       p.Pricing,
-				ContextTokens: p.ContextTokens,
+				Label:             p.Label,
+				TrustTier:         p.TrustTier,
+				Capabilities:      p.Capabilities,
+				Backup:            p.Backup,
+				Client:            client,
+				Model:             p.Model,
+				Pricing:           p.Pricing,
+				ContextTokens:     p.ContextTokens,
+				AutoContextTokens: p.AutoContextTokens,
 			})
 			if i == 0 {
 				n.llmProvider = client

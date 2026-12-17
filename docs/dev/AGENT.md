@@ -205,7 +205,7 @@ limit; vendoring a tokenizer per model family would be false precision.
 
 The history budget cannot stop one turn outgrowing the model: tool results
 gathered during the turn are sent in full. When a provider declares
-`context_tokens`, `dispatchWithBackup` fits the whole request (system prompt,
+`context_tokens` or has a detected window, `dispatchWithBackup` fits the whole request (system prompt,
 tool definitions, history, the turn's messages and tool results) to that
 provider's own window before each attempt, so a failover to a smaller backup is
 refitted for it, and a provider the trust floor skips is never fitted at all.

@@ -1,0 +1,277 @@
+package compute
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestProbeContextWindow(t *testing.T) {
+	t.Parallel()
+	const (
+		modelMatch = `{"data":[{"id":"other","meta":{"n_ctx":8192}},{"id":"model","meta":{"n_ctx":65536}}]}`
+		single     = `{"data":[{"id":"model"}]}`
+		multiple   = `{"data":[{"id":"model"},{"id":"other"}]}`
+		props      = `{"default_generation_settings":{"n_ctx":65536}}`
+		namedProps = `{"model_alias":"model","default_generation_settings":{"n_ctx":65536}}`
+	)
+	cases := []struct {
+		name, models, props string
+		want                int
+	}{
+		{"exact match", modelMatch, "", 65536},
+		{"no match", `{"data":[{"id":"Model","meta":{"n_ctx":8192}}]}`, namedProps, 0},
+		{"singleton props fallback", single, props, 65536},
+		{"named props when models endpoint is absent", "", namedProps, 65536},
+		{"unidentified props when models endpoint is absent", "", props, 0},
+		{"multiple models and unidentified props", multiple, props, 0},
+		{"conflicting props alias", single, strings.ReplaceAll(namedProps, `"model"`, `"other"`), 0},
+		{"oversized body", modelMatch + strings.Repeat(" ", maxContextProbeBytes), "", 0},
+		{"malformed body", modelMatch + "{}", "", 0},
+		{"implausible window", strings.ReplaceAll(modelMatch, "65536", "10000001"), "", 0},
+		{"nonpositive window", strings.ReplaceAll(modelMatch, "65536", "-1"), "", 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer test-key" {
+					t.Error("metadata request did not use GET and the chat credential")
+				}
+				var body string
+				switch r.URL.EscapedPath() {
+				case "/proxy%2Fprefix/v1/models":
+					body = tc.models
+				case "/proxy%2Fprefix/props":
+					body = tc.props
+					if tc.name == "exact match" || tc.name == "no match" {
+						t.Errorf("unexpected props probe for %s", tc.name)
+					}
+				default:
+					t.Errorf("unexpected path %q", r.URL.EscapedPath())
+				}
+				if body == "" {
+					http.NotFound(w, r)
+					return
+				}
+				_, _ = io.WriteString(w, body)
+			}))
+			defer server.Close()
+			driver, err := OpenAIChatFactory(ChatDriverConfig{
+				Endpoint: server.URL + "/proxy%2Fprefix/v1/chat/completions", Model: "model", HTTPClient: server.Client(),
+				Credential: &StaticCredential{Value: "test-key"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := driver.(*LLMClient).probeContextWindow(t.Context()); got != tc.want {
+				t.Fatalf("window = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestProbeContextWindowTimeout(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Stall mid-body to exercise the deadline through the body read.
+		_, _ = io.WriteString(w, `{"data":[`)
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	client := contextProbeTestClient(t, server, server.URL, slog.Default())
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if got := client.probeContextWindow(ctx); got != 0 || ctx.Err() != context.DeadlineExceeded {
+		t.Fatalf("window = %d, context error = %v", got, ctx.Err())
+	}
+}
+
+func TestProbeContextWindowRejectsRedirect(t *testing.T) {
+	t.Parallel()
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("metadata probe followed a cross-origin redirect")
+		_, _ = io.WriteString(w, `{"data":[{"id":"model","meta":{"n_ctx":65536}}]}`)
+	}))
+	defer target.Close()
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, strings.Replace(target.URL, "127.0.0.1", "localhost", 1)+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer source.Close()
+	client := contextProbeTestClient(t, source, source.URL+"/v1", slog.Default())
+	if got := client.probeContextWindow(t.Context()); got != 0 {
+		t.Fatalf("redirect gave window %d", got)
+	}
+	if client.httpClient.CheckRedirect != nil {
+		t.Fatal("probe changed chat redirect policy")
+	}
+}
+
+func TestContextDetectionExplicitOrDisabled(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected probe of %q", r.URL.Path)
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	client := contextProbeTestClient(t, server, server.URL, slog.Default())
+	reg := NewProviderRegistry()
+	reg.Register(ProviderEntry{Label: "explicit", Client: client, ContextTokens: 8192, AutoContextTokens: true})
+	reg.Register(ProviderEntry{Label: "disabled", Client: client})
+	reg.Register(ProviderEntry{Label: "mock", Client: NewMockProvider(), AutoContextTokens: true})
+	reg.StartContextDetection(t.Context(), DefaultResponseReserveTokens)
+	agent := &Agent{cfg: AgentConfig{ContextBudget: DefaultContextBudget()}}
+	for _, entry := range reg.List() {
+		req, err := agent.fitAttempt(t.Context(), ChatRequest{}, entry)
+		want := 0
+		if entry.Label == "explicit" {
+			want = DefaultResponseReserveTokens
+		}
+		if err != nil || entry.contextDetection != nil || req.MaxTokens != want {
+			t.Fatalf("%s: max tokens = %d, detector attached = %t, err = %v", entry.Label, req.MaxTokens, entry.contextDetection != nil, err)
+		}
+	}
+}
+
+func TestContextDetectionRetriesAndWarnsOnce(t *testing.T) {
+	t.Parallel()
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		switch attempts.Add(1) {
+		case 1:
+			_, _ = io.WriteString(w, `{"data":[{"id":"model","meta":{"n_ctx":4096}}]}`)
+		case 2:
+			http.Error(w, "test-key", http.StatusServiceUnavailable)
+		default:
+			_, _ = io.WriteString(w, `{"data":[{"id":"model","meta":{"n_ctx":65536}}]}`)
+		}
+	}))
+	defer server.Close()
+	var logs bytes.Buffer
+	client := contextProbeTestClient(t, server, server.URL, slog.New(slog.NewTextHandler(&logs, nil)))
+	detection := &contextWindowDetection{client: client}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	detection.run(ctx, "local-llama", DefaultResponseReserveTokens, 10*time.Millisecond)
+	if got := detection.tokens.Load(); got != 65536 || attempts.Load() != 3 {
+		t.Fatalf("window = %d after %d attempts", got, attempts.Load())
+	}
+	log := logs.String()
+	if strings.Count(log, "level=WARN") != 1 || !strings.Contains(log, "local-llama") ||
+		!strings.Contains(log, "set context_tokens") || !strings.Contains(log, "does not exceed") || strings.Contains(log, "test-key") {
+		t.Fatalf("unexpected warning: %q", log)
+	}
+}
+
+func TestContextDetectionConcurrentDispatchAndFitting(t *testing.T) {
+	t.Parallel()
+	var probes atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			if probes.Add(1) == 1 {
+				close(started)
+			}
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+			_, _ = io.WriteString(w, `{"data":[{"id":"model","meta":{"n_ctx":65536}}]}`)
+		case "/v1/chat/completions":
+			var req openAIRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Errorf("decode request: %v", err)
+				http.Error(w, "invalid request", http.StatusBadRequest)
+				return
+			}
+			msg := req.Messages[0]
+			if msg.Role == "tool" && (req.MaxTokens != DefaultResponseReserveTokens ||
+				!strings.Contains(msg.Content, "were withheld") || len(msg.Content) >= 65_536*estimatedBytesPerToken) {
+				t.Error("HTTP request was not fitted to the detected window")
+			}
+			if msg.Role == "user" && req.MaxTokens != 0 {
+				t.Error("applied a reply cap before detection completed")
+			}
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`)
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	drivers := NewDriverSet()
+	drivers.RegisterChat(DriverOpenAI, OpenAIChatFactory)
+	client, err := drivers.Chat("", ChatDriverConfig{
+		Endpoint: server.URL + "/v1", Model: "model", HTTPClient: server.Client(), MaxConcurrent: 4, Logger: logger,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := NewProviderRegistry()
+	reg.Register(ProviderEntry{Label: "local", Model: "model", Client: client, AutoContextTokens: true})
+	agent := &Agent{cfg: AgentConfig{Providers: reg, PrimaryLabel: "local", ContextBudget: DefaultContextBudget(), Logger: logger}}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	reg.StartContextDetection(ctx, DefaultResponseReserveTokens)
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("probe did not start")
+	}
+	var turns sync.WaitGroup
+	for range 16 {
+		turns.Go(func() {
+			turnCtx, stop := context.WithTimeout(ctx, time.Second)
+			defer stop()
+			if _, err := agent.dispatchWithBackup(turnCtx, ChatRequest{Messages: []Message{{Role: "user", Content: "hello"}}}); err != nil {
+				t.Errorf("dispatch during probe: %v", err)
+			}
+		})
+	}
+	turns.Wait()
+	close(release)
+	entry, _ := reg.Get("local")
+	for entry.contextDetection.tokens.Load() == 0 && ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	req := ChatRequest{Messages: []Message{{Role: "tool", Content: strings.Repeat("a", 70_000*estimatedBytesPerToken)}}}
+	result, err := agent.dispatchWithBackup(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result.sent[0].Content, "were withheld") || probes.Load() != 1 {
+		t.Fatalf("expected fitted request and one probe, got %d probes", probes.Load())
+	}
+	req.Model = "other"
+	if fitted, err := agent.fitAttempt(ctx, req, entry); err != nil || fitted.MaxTokens != 0 || fitted.Messages[0].Content != req.Messages[0].Content {
+		t.Fatal("fitted an override for a different model")
+	}
+}
+
+func contextProbeTestClient(t *testing.T, server *httptest.Server, endpoint string, logger *slog.Logger) *LLMClient {
+	t.Helper()
+	client, err := NewLLMClient(LLMClientConfig{
+		Endpoint: endpoint, Model: "model", APIKey: "test-key", HTTPClient: server.Client(), Logger: logger,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
