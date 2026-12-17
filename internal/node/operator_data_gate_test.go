@@ -7,6 +7,7 @@ import (
 	"crypto/x509/pkix"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"google.golang.org/grpc"
@@ -60,9 +61,11 @@ func (h *gateHarness) call(ctx context.Context, method string, req any) error {
 
 func (h *gateHarness) allow(action string) {
 	h.t.Helper()
+	prefix, _, _ := strings.Cut(action, ":")
+	resource := prefix + ":*"
 	seedRule(h.t, h.store, &pb.PolicyRule{
 		Id: "allow-" + action, Subject: "role:operator", Action: action,
-		Resource: "*", Effect: "allow", Priority: 50,
+		Resource: resource, Effect: "allow", Priority: 50,
 	})
 }
 

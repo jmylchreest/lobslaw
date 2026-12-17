@@ -402,6 +402,10 @@ priority = 50
 A forget with no `--requester` reaches every person's memory, so it needs its own
 rule for `memory:forget:all` on `memory:*`. Grant it sparingly.
 
+Policy actions match as globs, so a rule with action `memory:*` or `memory:forget*`
+also grants `memory:forget:all`. Name actions exactly if you want the unscoped
+forget kept separate.
+
 ## `lobslaw policy`
 
 An "always" approval is a permanent widening of what the agent may do — tapped
