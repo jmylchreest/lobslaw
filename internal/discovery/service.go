@@ -207,6 +207,7 @@ const proposeTimeout = 10 * time.Second
 // method. What it does add is a path that bypasses the *service*
 // layer's validation, so it must never be reachable from the gateway:
 // entries arrive pre-marshalled and are applied as given.
+// Operator certs are refused by the OperatorNotAPeer interceptor.
 func (s *Service) Propose(ctx context.Context, req *lobslawv1.ProposeRequest) (*lobslawv1.ProposeResponse, error) {
 	if s.raft == nil {
 		return nil, status.Error(codes.Unimplemented, "this node doesn't host the Raft group")
