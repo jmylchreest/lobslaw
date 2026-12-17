@@ -40,7 +40,7 @@ func (n *Node) wireWebhookTasks(cfg *gateway.WebhookConfig, runner turn.Runner) 
 		if n.cfg.RestoreMode || owner == "" || owner != n.webhookTaskOwner() || subject != actor {
 			return compute.TaskAuthority{}, errors.New("webhook approval authority unavailable")
 		}
-		return compute.TaskAuthority{Claims: claims, Caps: compute.FromComputeConfig(n.cfg.Compute), ValidateOriginal: func(saved *types.Claims) error {
+		return compute.TaskAuthority{Claims: claims, Caps: n.budgetSource().Caps(), ValidateOriginal: func(saved *types.Claims) error {
 			if saved == nil || saved.UserID != claims.UserID || saved.Scope != claims.Scope || len(saved.Roles) != 0 {
 				return errors.New("saved webhook authority changed")
 			}

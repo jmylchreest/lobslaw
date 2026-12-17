@@ -177,6 +177,8 @@ func nodeWireStages() []WireStage {
 		// Always-on or function-gated platform stages.
 		{Name: "audit", Wire: (*Node).wireAuditStage},
 		{Name: "soul-fallback", Wire: (*Node).wireSoulFallback},
+		// Before compute and the gateway, whose turn paths read it.
+		{Name: "live-settings", Wire: (*Node).wireLiveSettings},
 		{Name: "compute", Gate: gateCompute, Wire: (*Node).wireComputeStage},
 		{Name: "compute-teams", Gate: gateComputeTeams, Wire: (*Node).wireComputeTeamsStage},
 		{Name: "policy-defaults", Wire: (*Node).wirePolicyDefaults},

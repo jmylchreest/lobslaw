@@ -203,6 +203,9 @@ type AgentConfig struct {
 	// section.
 	ContextBudget ContextBudget
 
+	// ContextBudgetSource, when set, supplies the budget for the history replayed as a turn starts, in place of ContextBudget.
+	ContextBudgetSource func() ContextBudget
+
 	// Skills routes tool-call names that match a registered skill
 	// through the skill invoker instead of the tool Executor. Nil
 	// disables skill dispatch — every tool-call goes through the
@@ -1508,13 +1511,17 @@ func (a *Agent) seedMessages(req ProcessMessageRequest) []Message {
 	// Budget the replayed history before it reaches the wire. Done
 	// here rather than at the channel so scheduler-originated turns
 	// and every future channel inherit the same policy.
-	history := a.cfg.ContextBudget.Apply(req.ConversationHistory)
+	budget := a.cfg.ContextBudget
+	if a.cfg.ContextBudgetSource != nil {
+		budget = a.cfg.ContextBudgetSource()
+	}
+	history := budget.Apply(req.ConversationHistory)
 	if dropped := len(req.ConversationHistory) - len(history); dropped > 0 {
 		a.cfg.Logger.Debug("agent: history trimmed to context budget",
 			"turn_id", req.TurnID,
 			"dropped_messages", dropped,
 			"kept_messages", len(history),
-			"budget", a.cfg.ContextBudget.String())
+			"budget", budget.String())
 	}
 	out := make([]Message, 0, len(history)+3)
 	if req.SystemPrompt != "" {

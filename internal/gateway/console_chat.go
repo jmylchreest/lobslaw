@@ -84,7 +84,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		Claims:              claims,
 		TurnID:              req.TurnID,
 		Model:               req.Model,
-		Caps:                s.cfg.DefaultBudget,
+		Caps:                s.cfg.DefaultBudget.Caps(),
 		ConversationHistory: prior.Messages,
 		ConversationSummary: prior.Summary,
 		UntrustedExposure:   prior.UntrustedExposure,

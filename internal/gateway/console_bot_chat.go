@@ -105,7 +105,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		TurnID:              turnID,
 		Channel:             botChannel,
 		ChannelID:           botID,
-		Caps:                s.cfg.DefaultBudget,
+		Caps:                s.cfg.DefaultBudget.Caps(),
 		ConversationHistory: history,
 		ConversationSummary: prior.Summary,
 		UntrustedExposure:   prior.UntrustedExposure,

@@ -86,7 +86,7 @@ type SlackConfig struct {
 	// operator bound it to.
 	Identity *identity.Resolver
 
-	DefaultBudget turn.BudgetCaps
+	DefaultBudget turn.BudgetSource
 
 	// TeamRouter picks the coordinator for this user. Nil leaves BotID empty.
 	TeamRouter TeamRouter

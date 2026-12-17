@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/jmylchreest/lobslaw/pkg/config"
 )
 
 // Context budget defaults. Both are deliberately ON by default: the
@@ -53,6 +55,21 @@ func DefaultContextBudget() ContextBudget {
 		HistoryToolResultBytes: DefaultHistoryToolResultBytes,
 		ResponseReserveTokens:  DefaultResponseReserveTokens,
 	}
+}
+
+// ContextBudgetFromConfig maps [compute.context] onto a budget; an omitted key takes the default and an explicit 0 disables it.
+func ContextBudgetFromConfig(cfg config.ContextConfig) ContextBudget {
+	out := DefaultContextBudget()
+	if cfg.TailTokens != nil {
+		out.TailTokens = *cfg.TailTokens
+	}
+	if cfg.HistoryToolResultBytes != nil {
+		out.HistoryToolResultBytes = *cfg.HistoryToolResultBytes
+	}
+	if cfg.ResponseReserveTokens != nil {
+		out.ResponseReserveTokens = *cfg.ResponseReserveTokens
+	}
+	return out
 }
 
 // Apply returns the slice of history that fits the budget: tool

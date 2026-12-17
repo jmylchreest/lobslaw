@@ -145,7 +145,7 @@ type TelegramConfig struct {
 
 	// DefaultBudget applies per message. Same field shape as the
 	// REST channel.
-	DefaultBudget turn.BudgetCaps
+	DefaultBudget turn.BudgetSource
 
 	// TypingInterval refreshes the typing indicator (Telegram
 	// clears it at ~5s). 0 disables. Default 4s applied by
@@ -704,7 +704,7 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 		Attachments:         im.Attachments,
 		Claims:              claims,
 		TurnID:              turnID,
-		Caps:                h.cfg.DefaultBudget,
+		Caps:                h.cfg.DefaultBudget.Caps(),
 		ConversationHistory: prior.Messages,
 		ConversationSummary: prior.Summary,
 		UntrustedExposure:   prior.UntrustedExposure,

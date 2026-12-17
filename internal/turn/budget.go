@@ -14,3 +14,14 @@ type BudgetState struct {
 	SpendUSD    float64
 	EgressBytes int64
 }
+
+// BudgetSource yields the caps for a turn that is starting; a nil source means no caps.
+type BudgetSource func() BudgetCaps
+
+// Caps reads the current caps once, at turn start.
+func (s BudgetSource) Caps() BudgetCaps {
+	if s == nil {
+		return BudgetCaps{}
+	}
+	return s()
+}

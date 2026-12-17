@@ -118,7 +118,7 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 		Attachments:         im.Attachments,
 		Claims:              claims,
 		TurnID:              turnID,
-		Caps:                h.cfg.DefaultBudget,
+		Caps:                h.cfg.DefaultBudget.Caps(),
 		ConversationHistory: prior.Messages,
 		ConversationSummary: prior.Summary,
 		UntrustedExposure:   prior.UntrustedExposure,

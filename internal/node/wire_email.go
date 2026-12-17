@@ -8,7 +8,6 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/mailbox"
@@ -107,7 +106,7 @@ func (n *Node) wireEmail(ch config.GatewayChannelConfig, runner turn.Runner) err
 		PollInterval:      ch.PollInterval,
 		Roles:             n.resolveUserRoles,
 		Identity:          n.identityResolver(),
-		DefaultBudget:     compute.FromComputeConfig(n.cfg.Compute),
+		DefaultBudget:     n.budgetSource(),
 		TeamRouter:        n.teamRouterOrNil(),
 		Notices:           n.notices,
 		Leaser:            n.newSessionLeaser(),
