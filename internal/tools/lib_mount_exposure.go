@@ -30,6 +30,21 @@ func (r *MountResolver) SetUntrustedRoots(paths []string) {
 	r.untrusted = roots
 }
 
+// SetInboundRoots marks directories that hold channel-delivered files as untrusted; a missing directory exposes nothing.
+func (r *MountResolver) SetInboundRoots(paths []string) {
+	roots := make([]untrustedMountRoot, 0, len(paths))
+	for _, path := range paths {
+		entry := untrustedMountRoot{root: filepath.Clean(path)}
+		if real, err := filepath.EvalSymlinks(entry.root); err == nil {
+			entry.realRoot = real
+		}
+		roots = append(roots, entry)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.inbound = roots
+}
+
 func includeMountExposure(ctx context.Context, tool, path string, recursive bool) {
 	if resolver := activeMountResolver.Load(); resolver != nil {
 		exposed, _ := resolver.pathExposure(path, recursive)
@@ -56,6 +71,24 @@ func (r *MountResolver) pathExposure(path string, recursive bool) (bool, string)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	var real string
+	for _, entry := range r.inbound {
+		if real == "" {
+			real, _ = filepath.EvalSymlinks(path)
+		}
+		// A root that does not exist yet has no files, so only an existing one can match by real path.
+		realRoot, _ := filepath.EvalSymlinks(entry.root)
+		for _, root := range [3]string{entry.root, entry.realRoot, realRoot} {
+			if root == "" {
+				continue
+			}
+			if mountContainsPath(path, root) || real != "" && mountContainsPath(real, root) {
+				return true, real
+			}
+			if recursive && (mountContainsPath(root, path) || real != "" && mountContainsPath(root, real)) {
+				return true, real
+			}
+		}
+	}
 	for _, entry := range r.untrusted {
 		if real == "" {
 			var err error

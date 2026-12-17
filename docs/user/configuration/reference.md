@@ -77,6 +77,8 @@ reads, listings and searches then expose the turn and require approval for later
 outbound or irreversible calls. The default is `false`; only operator config can
 set this flag, and runtime mounts or skill manifests cannot override it.
 
+Files that people send through a channel, saved under `gateway.incoming_dir`, are always treated as untrusted in the same way. Slack history and search results and the output of `shell_command` also count as untrusted content.
+
 ## `[security]`
 
 ```toml

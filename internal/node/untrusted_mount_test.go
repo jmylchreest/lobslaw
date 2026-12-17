@@ -15,6 +15,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/tools"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -167,4 +168,37 @@ func mountExposureAgent(t *testing.T, tool, args string) (*compute.Agent, *int) 
 		t.Fatal(err)
 	}
 	return agent, calls
+}
+
+func TestIncomingDirIsUntrustedByDefault(t *testing.T) {
+	incoming := filepath.Join(t.TempDir(), "incoming")
+	if err := os.MkdirAll(incoming, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	attachment := filepath.Join(incoming, "photo.txt")
+	ordinary := filepath.Join(t.TempDir(), "note.txt")
+	for _, path := range []string{attachment, ordinary} {
+		if err := os.WriteFile(path, []byte("text"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n := &Node{cfg: Config{Gateway: config.GatewayConfig{IncomingDir: incoming}}, log: slog.New(slog.DiscardHandler)}
+	n.refreshMountResolver()
+	t.Cleanup(func() { tools.SetActiveMountResolver(nil) })
+	n.mountResolver.Register("incoming", incoming, tools.MountMode{Read: true}, nil)
+	n.mountResolver.Register("notes", filepath.Dir(ordinary), tools.MountMode{Read: true}, nil)
+	b := tools.NewBuiltins()
+	if err := tools.RegisterStdlibBuiltins(b); err != nil {
+		t.Fatal(err)
+	}
+	read, _ := b.Get("read_file")
+	for path, want := range map[string]bool{attachment: true, ordinary: false} {
+		ctx := turn.WithProvenance(t.Context(), turn.ProvenanceClean)
+		if _, code, err := read(ctx, map[string]string{"path": path}); err != nil || code != 0 {
+			t.Fatalf("read %s: code=%d err=%v", path, code, err)
+		}
+		if got := turn.ExposureFrom(ctx); got != want {
+			t.Errorf("%s: exposed=%v, want %v", path, got, want)
+		}
+	}
 }

@@ -88,11 +88,13 @@ func TestExposureAskBotAndLaterTurn(t *testing.T) {
 func TestExposureBuiltinOutputDeclarations(t *testing.T) {
 	t.Parallel()
 	defs := []*types.ToolDef{FetchToolDef(), WebSearchToolDef(), AudioToolDef(), VisionToolDef(), PDFToolDef()}
+	defs = append(defs, ShellToolDef())
+	defs = append(defs, SlackToolDefs()...)
 	defs = append(defs, BotToolDefs()...)
 	defs = append(defs, InboxToolDefs()...)
 	for _, def := range defs {
 		switch def.Name {
-		case "fetch_url", "web_search", "read_audio", "read_image", "read_pdf", "ask_bot", "inbox_read", "inbox_list":
+		case "fetch_url", "web_search", "read_audio", "read_image", "read_pdf", "ask_bot", "inbox_read", "inbox_list", "shell_command", "slack_read_channel", "slack_search":
 			if def.OutputUntrusted == nil || !def.UntrustedOutput() {
 				t.Errorf("%s must explicitly declare untrusted output", def.Name)
 			}

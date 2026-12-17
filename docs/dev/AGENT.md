@@ -561,6 +561,10 @@ Mount checks resolve symlinks and traversal; recursive operations include nested
 untrusted mounts, and runtime mount declarations cannot change trust.
 GitHub and Calendar output is untrusted too, since issues, comments and
 invitations can be written by anyone.
+Slack history and search, and `shell_command` output (always, whatever the command
+reads), are untrusted as well. The inbound attachments directory
+(`gateway.incoming_dir`) is an untrusted root by default, so reading, listing or
+searching it exposes the turn.
 
 After hard safety and policy checks, connector-derived turns with exposure need
 approval for every communicating or irreversible call. The reason is
