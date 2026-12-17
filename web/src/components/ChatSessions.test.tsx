@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type ChatTurn } from "../api";
-import { ChatSessionsProvider, nextContextUsage, useBotChat } from "./ChatSessions";
+import { ChatSessionsProvider, discoveredContextUsage, nextContextUsage, useBotChat } from "./ChatSessions";
 
 const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], notify: vi.fn() }));
 vi.mock("react", async original => ({
@@ -90,5 +90,13 @@ describe("context meter", () => {
     ["a new reply with no known window clears it", { state: "completed", event: "final" }, undefined, undefined],
   ] as const)("%s", (_, turn, usage, want) => {
     expect(nextContextUsage(shown, turn as ChatTurn, usage)).toEqual(want);
+  });
+  it("ignores a discovery that a newer reply overtook, even one with no meter", () => {
+    expect(discoveredContextUsage(undefined, 3, 4, shown)).toBeUndefined();
+    expect(discoveredContextUsage(newer, 3, 4, shown)).toEqual(newer);
+  });
+  it("uses a discovery when nothing was shown meanwhile", () => {
+    expect(discoveredContextUsage(undefined, 0, 0, shown)).toEqual(shown);
+    expect(discoveredContextUsage(newer, 2, 2, undefined)).toEqual(newer);
   });
 });

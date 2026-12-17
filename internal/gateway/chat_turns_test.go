@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -135,57 +136,65 @@ func assertRetainedContextUsage(t *testing.T, data []byte, reply interface {
 	}
 }
 
-// The meter is dropped, never the reply, when only the meter breaks the
-// journal's limit. HTML-sensitive text triples in size once JSON-encoded.
+// The meter is dropped, never the reply, when only the meter breaks a journal limit.
+// Each case finds the largest reply that fits without the meter, then sends it with one.
 func TestChatJournalDropsContextUsageBeforeTheReply(t *testing.T) {
-	journal := newChatTurns()
-	if err := journal.open(t.Context(), filepath.Join(t.TempDir(), "auth", "browser-sessions.json")); err != nil {
-		t.Fatal(err)
-	}
-	message := strings.Repeat("<", 90_000)
-	payload := func(size int, usage bool) []byte {
-		reply := &pb.ConsoleReply{Reply: strings.Repeat("a", size)}
-		if usage {
-			reply.ContextUsage = &pb.ConsoleContextUsage{PromptTokens: 123, WindowTokens: 4096}
-		}
-		raw, err := protojson.Marshal(reply)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return raw
-	}
-	if _, _, err := journal.create("alice", chatTurnRequest{ID: "edge", Bot: "b", Message: message}, func() {}); err != nil {
-		t.Fatal(err)
-	}
-	journal.wg.Done()
-	// Measure against the stored turn itself, completed, as event will save it.
-	fits := func(size int, usage bool) bool {
-		turn := journal.get("alice", "edge")
-		turn.State, turn.Event, turn.Data = "completed", "final", payload(size, usage)
-		return chatTurnFits(turn)
-	}
-	// The largest reply that fits without its meter.
-	low, high := 0, chatTurnMaxBytes
-	for low < high {
-		mid := (low + high + 1) / 2
-		if fits(mid, false) {
-			low = mid
-		} else {
-			high = mid - 1
-		}
-	}
-	size := low
-	if size == 0 || fits(size, true) {
-		t.Fatalf("expected a reply that fits only without its meter (size %d)", size)
-	}
-	if err := journal.event("alice", "edge", "final", payload(size, true)); err != nil {
-		t.Fatalf("the reply was lost to its optional meter: %v", err)
-	}
-	got := journal.get("alice", "edge")
-	if got.State != "completed" || strings.Contains(string(got.Data), "contextUsage") || !strings.Contains(string(got.Data), strings.Repeat("a", 100)) {
-		t.Fatalf("want the reply kept without its meter, got state %q", got.State)
+	for name, tc := range map[string]struct{ message, text string }{
+		// HTML-sensitive text grows sixfold in the encrypted record, which hits the outer limit first.
+		"record": {strings.Repeat("<", 90_000), "a"},
+		// A few HTML-sensitive characters leave the record small, so the reply payload limit applies.
+		"payload": {"hello", "<&>"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			journal := newChatTurns()
+			if err := journal.open(t.Context(), filepath.Join(t.TempDir(), "auth", "browser-sessions.json")); err != nil {
+				t.Fatal(err)
+			}
+			payload := func(size int, usage bool) []byte {
+				reply := &pb.ConsoleReply{Reply: strings.Repeat(tc.text, 1000) + strings.Repeat("a", size)}
+				if usage {
+					reply.ContextUsage = &pb.ConsoleContextUsage{PromptTokens: 123, WindowTokens: 4096}
+				}
+				raw, err := protojson.Marshal(reply)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return raw
+			}
+			if _, _, err := journal.create("alice", chatTurnRequest{ID: "edge", Bot: "b", Message: tc.message}, func() {}); err != nil {
+				t.Fatal(err)
+			}
+			journal.wg.Done()
+			fits := func(size int, usage bool) (bool, bool) {
+				turn := journal.get("alice", "edge")
+				turn.State, turn.Event, turn.Data = "completed", "final", payload(size, usage)
+				_, err := journal.encode(turn)
+				return err == nil, errors.Is(err, errChatReplyTooLarge)
+			}
+			low, high := 0, chatTurnMaxBytes
+			for low < high {
+				if mid := (low + high + 1) / 2; first(fits(mid, false)) {
+					low = mid
+				} else {
+					high = mid - 1
+				}
+			}
+			ok, payloadLimit := fits(low, true)
+			if low == 0 || ok || payloadLimit != (name == "payload") {
+				t.Fatalf("size %d does not reach the %s limit only with the meter", low, name)
+			}
+			if err := journal.event("alice", "edge", "final", payload(low, true)); err != nil {
+				t.Fatalf("the reply was lost to its optional meter: %v", err)
+			}
+			got := journal.get("alice", "edge")
+			if got.State != "completed" || strings.Contains(string(got.Data), "contextUsage") || !strings.Contains(string(got.Data), tc.text) {
+				t.Fatalf("want the reply kept without its meter, got state %q", got.State)
+			}
+		})
 	}
 }
+
+func first(a, _ bool) bool { return a }
 
 func TestLatestReplyUsageIgnoresLaterStoppedTurns(t *testing.T) {
 	journal := newChatTurns()

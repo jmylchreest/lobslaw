@@ -63,6 +63,12 @@ export function nextContextUsage(previous: ContextUsage | undefined, turn: Pick<
   return turn.state === "completed" && (turn.event === "reply" || turn.event === "final") ? usage : previous;
 }
 
+/** A discovered meter applies only if no turn was shown while discovery was in flight:
+ * a newer reply, even one with no meter, has already set the meter it belongs with. */
+export function discoveredContextUsage(current: ContextUsage | undefined, shownBefore: number, shownNow: number, discovered: ContextUsage | undefined) {
+  return shownBefore === shownNow ? discovered ?? current : current;
+}
+
 /** Browser connections observe server-owned turns. Unmounting only stops polling. */
 export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const [sessions, setSessions] = useState<Record<string, ChatSession>>({});
@@ -70,6 +76,8 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   sessionsRef.current = sessions;
   const watchers = useRef(new Map<string, AbortController>());
   const discovered = useRef(new Set<string>());
+  // Turn states shown per conversation, so a slow discovery cannot overwrite newer state.
+  const shown = useRef(new Map<string, number>());
   const mounted = useRef(true);
   const conversation = useRef<string | null>(null);
   const viewing = useCallback((botId: string) => {
@@ -94,6 +102,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const apply = useCallback((botId: string, turn: ChatTurn, recovered: boolean) => {
     const at = new Date(turn.created_at).getTime();
     const replyId = `reply-${turn.id}`;
+    shown.current.set(botId, (shown.current.get(botId) ?? 0) + 1);
     update(botId, (s) => {
       let messages = s.messages;
       const data = turn.data ?? {};
@@ -171,9 +180,11 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     if (discovered.current.has(botId) || watchers.current.has(botId)) return;
     discovered.current.add(botId);
     try {
+      const before = shown.current.get(botId) ?? 0;
       const { turn, reply_context_usage: usage } = await api.latestChatTurn(botId);
       // The newest reply's meter, which a later stopped or failed turn does not replace.
-      if (usage && mounted.current) update(botId, (s) => s.contextUsage ? s : { ...s, contextUsage: usage });
+      const now = shown.current.get(botId) ?? 0;
+      if (mounted.current) update(botId, (s) => ({ ...s, contextUsage: discoveredContextUsage(s.contextUsage, before, now, usage) }));
       if (!turn || !mounted.current || watchers.current.has(botId)) return;
       const controller = new AbortController();
       watchers.current.set(botId, controller);

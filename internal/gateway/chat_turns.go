@@ -14,8 +14,12 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/jmylchreest/lobslaw/internal/atomicfile"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -213,6 +217,19 @@ func chatErrorData(message string) json.RawMessage {
 	return data
 }
 
+var errChatReplyTooLarge = errors.New("reply exceeds retention limit; inspect recorded conversation")
+
+// encode applies both retention limits, encoding the record once, as write stores it.
+func (t *chatTurns) encode(turn *chatTurn) ([]byte, error) {
+	if len(turn.Data)+len(turn.Message) > chatTurnPayloadLimit {
+		return nil, errChatReplyTooLarge
+	}
+	if t.dir == "" {
+		return nil, nil
+	}
+	return encodeChatTurn(turn)
+}
+
 func encodeChatTurn(turn *chatTurn) ([]byte, error) {
 	raw, err := json.Marshal(savedChatTurn{Version: 1, Owner: turn.Owner, Turn: turn})
 	if err == nil && len(raw) > chatTurnMaxBytes+chatPreviewRecordBytes {
@@ -221,27 +238,32 @@ func encodeChatTurn(turn *chatTurn) ([]byte, error) {
 	return raw, err
 }
 
-// chatTurnFits applies both retention limits to the record exactly as save encodes it.
-func chatTurnFits(turn *chatTurn) bool {
-	if len(turn.Data)+len(turn.Message) > chatTurnPayloadLimit {
-		return false
-	}
-	_, err := encodeChatTurn(turn)
-	return err == nil
-}
-
-// withoutContextUsage drops the optional meter from a reply payload.
-func withoutContextUsage(data json.RawMessage) (json.RawMessage, bool) {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(data, &fields) != nil {
+// withoutContextUsage drops the optional meter from a reply. It re-encodes with
+// protojson, as the reply was written, so the remaining text keeps its escaping.
+func withoutContextUsage(event string, data json.RawMessage) (json.RawMessage, bool) {
+	var reply proto.Message
+	switch event {
+	case "final":
+		reply = &pb.ConsoleReply{}
+	case "reply":
+		reply = &pb.ConsoleBotReply{}
+	default:
 		return data, false
 	}
-	if _, ok := fields["contextUsage"]; !ok {
+	if protojson.Unmarshal(data, reply) != nil {
 		return data, false
 	}
-	delete(fields, "contextUsage")
-	stripped, err := json.Marshal(fields)
-	return stripped, err == nil
+	message := reply.ProtoReflect()
+	field := message.Descriptor().Fields().ByName("context_usage")
+	if field == nil || !message.Has(field) {
+		return data, false
+	}
+	message.Clear(field)
+	stripped, err := protojson.Marshal(reply)
+	if err != nil || len(stripped) >= len(data) {
+		return data, false
+	}
+	return stripped, true
 }
 
 // latestReplyUsage is the context meter of the newest reply in a conversation,
@@ -278,6 +300,13 @@ func (t *chatTurns) save(turn *chatTurn) error {
 	raw, err := encodeChatTurn(turn)
 	if err != nil {
 		return err
+	}
+	return t.write(turn, raw)
+}
+
+func (t *chatTurns) write(turn *chatTurn, raw []byte) error {
+	if t.dir == "" {
+		return nil
 	}
 	sealed, err := t.cipher.Seal(raw)
 	if err != nil {
@@ -393,16 +422,21 @@ func (t *chatTurns) event(owner, id, event string, data json.RawMessage) error {
 		*turn = next
 		return nil
 	}
-	if !chatTurnFits(&next) {
+	raw, err := t.encode(&next)
+	if err != nil {
 		// The reply matters more than its optional context meter.
-		if stripped, ok := withoutContextUsage(next.Data); ok {
+		if stripped, ok := withoutContextUsage(event, next.Data); ok {
 			next.Data = stripped
+			raw, err = t.encode(&next)
 		}
 	}
-	if len(next.Data)+len(next.Message) > chatTurnPayloadLimit {
-		return errors.New("reply exceeds retention limit; inspect recorded conversation")
+	if errors.Is(err, errChatReplyTooLarge) {
+		return err
 	}
-	if err := t.save(&next); err != nil {
+	if err == nil {
+		err = t.write(&next, raw)
+	}
+	if err != nil {
 		// The worker cannot make this result durable. Release the in-memory
 		// conversation rather than leaving it running until Stop or restart.
 		turn.State, turn.Event = "interrupted", "error"
