@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -144,9 +145,9 @@ func runBootstrap(ctx context.Context, satisfier *Satisfier, mgrName string, cli
 		return err
 	}
 
-	env := append([]string(nil), os.Environ()...)
-	for k, v := range recipe.Env {
-		env = append(env, k+"="+v)
+	extra := maps.Clone(recipe.Env)
+	if extra == nil {
+		extra = map[string]string{}
 	}
 	// Per-manager prefix overrides:
 	// - brew: uses its hardcoded /home/linuxbrew/.linuxbrew default
@@ -155,9 +156,10 @@ func runBootstrap(ctx context.Context, satisfier *Satisfier, mgrName string, cli
 	//   install succeeds without sudo.
 	// - bun, cargo, uv: respect their respective prefix env vars.
 	if satisfier.prefix != "" && mgrName != "brew" {
-		env = append(env, "BUN_INSTALL="+satisfier.prefix)
-		env = append(env, "CARGO_HOME="+satisfier.prefix+"/cargo")
+		extra["BUN_INSTALL"] = satisfier.prefix
+		extra["CARGO_HOME"] = satisfier.prefix + "/cargo"
 	}
+	env := installEnv(satisfier.prefix, extra)
 
 	// brew/uv/bun installers all start with #!/bin/bash and use
 	// bash-only features (arrays, [[ ]], readarray, etc.). When we

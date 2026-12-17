@@ -78,13 +78,17 @@ type ShellRunner struct{}
 
 // Run executes via os/exec.
 func (ShellRunner) Run(ctx context.Context, name string, args []string, env []string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	if len(env) > 0 {
-		cmd.Env = env
+	if env == nil {
+		return "", errNilEnv
 	}
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
+
+// errNilEnv is returned when a caller passes a nil env, which exec would read as "inherit everything".
+var errNilEnv = errors.New("binaries: nil installer env refused (a nil env inherits the node's secrets)")
 
 // errSudoNotAllowed is returned when a spec requires sudo but the
 // process can't elevate (running as non-root outside a passwordless
@@ -101,17 +105,20 @@ var errSudoNotAllowed = errors.New("install requires sudo but lobslaw is not roo
 var errManagerNotAvailable = errors.New("manager binary not available on this host") //nolint:unused // sentinel not yet adopted by the managers
 
 // runManagerCmd is the typical "shell out to the manager" wrapper
-// shared by apt/brew/pacman/dnf/etc. It honours sudo, passes args,
-// and returns a tagged error on failure.
+// shared by the system managers (apt/pacman/dnf/apk). It honours sudo,
+// passes args and the allowlisted env, and returns a tagged error.
 func runManagerCmd(ctx context.Context, runner ProcessRunner, log *slog.Logger,
 	managerName string, sudo bool, args []string,
 ) error {
-	return runManagerCmdEnv(ctx, runner, log, managerName, sudo, args, nil)
+	return runManagerCmdEnv(ctx, runner, log, managerName, sudo, args, installEnv("", nil))
 }
 
 func runManagerCmdEnv(ctx context.Context, runner ProcessRunner, log *slog.Logger,
 	managerName string, sudo bool, args []string, env []string,
 ) error {
+	if env == nil {
+		return errNilEnv
+	}
 	bin := managerName
 	finalArgs := args
 	if sudo {
@@ -136,7 +143,7 @@ func runManagerCmdEnv(ctx context.Context, runner ProcessRunner, log *slog.Logge
 // works without prompting. Fails fast with errSudoNotAllowed when
 // it doesn't.
 func ensureSudoAllowed(ctx context.Context, runner ProcessRunner) error {
-	out, err := runner.Run(ctx, "sudo", []string{"-n", "true"}, nil)
+	out, err := runner.Run(ctx, "sudo", []string{"-n", "true"}, installEnv("", nil))
 	if err != nil {
 		return fmt.Errorf("%w: sudo -n probe: %v (output: %s)", errSudoNotAllowed, err, textutil.Truncate(out, "…", maxLogOutputRunes))
 	}

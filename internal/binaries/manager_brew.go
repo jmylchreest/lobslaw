@@ -74,7 +74,7 @@ func (m brewManager) Bootstrap(ctx context.Context, satisfier *Satisfier) error 
 			"clone", "--depth=1",
 			"https://github.com/Homebrew/brew",
 			repoDir,
-		}, nil)
+		}, installEnv(prefix, nil))
 		if err != nil {
 			return fmt.Errorf("brew bootstrap: git clone: %w (output: %s)", err, textutil.Truncate(out, "…", maxErrorOutputRunes))
 		}
@@ -109,14 +109,13 @@ func (m brewManager) Bootstrap(ctx context.Context, satisfier *Satisfier) error 
 // tap for formula discovery (the API endpoint serves bottle
 // metadata that doesn't apply to our prefix).
 func brewEnv(_ []string, prefix string) []string {
-	env := append([]string(nil), os.Environ()...)
-	env = append(env,
-		"HOMEBREW_NO_AUTO_UPDATE=1",
-		"HOMEBREW_NO_ANALYTICS=1",
-		"HOMEBREW_NO_INSTALL_FROM_API=1",
-	)
-	if prefix != "" {
-		env = append(env, "HOMEBREW_PREFIX="+prefix)
+	extra := map[string]string{
+		"HOMEBREW_NO_AUTO_UPDATE":      "1",
+		"HOMEBREW_NO_ANALYTICS":        "1",
+		"HOMEBREW_NO_INSTALL_FROM_API": "1",
 	}
-	return env
+	if prefix != "" {
+		extra["HOMEBREW_PREFIX"] = prefix
+	}
+	return installEnv(prefix, extra)
 }

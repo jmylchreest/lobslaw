@@ -104,7 +104,7 @@ func (m curlShManager) Install(ctx context.Context, spec InstallSpec, runner Pro
 	}
 
 	args := append([]string{tmp.Name()}, spec.Args...)
-	env := prefixEnv(m.prefix, map[string]string{
+	env := installEnv(m.prefix, map[string]string{
 		"LOBSLAW_INSTALL_PREFIX": m.prefix,
 	})
 	log.Info("binaries: curl-sh exec", "tmp", tmp.Name(), "prefix", m.prefix)
