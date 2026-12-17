@@ -476,13 +476,15 @@ func extendBudgetAndResume(t *testing.T, log *taskTestLog, store *memory.Store, 
 
 func TestSliceReceiptRejectsWithheldFileEvidence(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		sizes []int
-		pause bool
+		name       string
+		sizes      []int
+		pause      bool
+		checkpoint bool
 	}{
-		{"shortened before the first view", []int{14000}, false},
-		{"fully shown until the final request", []int{7000, 7000}, false},
-		{"withheld after durable budget resume", []int{7000, 7000}, true},
+		{"shortened before the first view", []int{14000}, false, false},
+		{"fully shown until the final request", []int{7000, 7000}, false, false},
+		{"withheld after durable budget resume", []int{7000, 7000}, true, false},
+		{"checkpoint mentions withheld file after durable budget resume", []int{7000, 7000}, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			key := memory.ReviewKey{Owner: "user:alice", BotID: "bot", Repository: "acme/app", PRNumber: 7,
@@ -500,19 +502,12 @@ func TestSliceReceiptRejectsWithheldFileEvidence(t *testing.T) {
 				t.Fatalf("plan = %v, err = %v", plans, err)
 			}
 			env := newWindowAgent(t, 8192, func(req ChatRequest, i int) (MockResponse, error) {
-				if i == 1 && len(calls) > 1 {
-					if !hasToolResult(req.Messages, calls[0].ID, strings.Repeat("x", tc.sizes[0])) {
-						t.Error("first read was not shown in full before the final round")
-					}
+				if tc.checkpoint && i >= len(calls) {
+					return checkpointCoverageReply(t, req, i == len(calls)), nil
 				}
-				if i < len(calls) {
-					return MockResponse{ToolCalls: calls[i : i+1]}, nil
-				}
-				if !hasToolResult(req.Messages, calls[0].ID, "were withheld") {
-					t.Error("final request did not withhold the oldest result")
-				}
-				return MockResponse{Content: "I reviewed every file in full."}, nil
+				return coverageWindowReply(t, req, i, calls, tc.sizes[0]), nil
 			})
+			env.agent.cfg.ContextBudget.TurnCheckpoints = tc.checkpoint
 			if err := env.reg.Register(&types.ToolDef{Name: readiness.ToolFile, Path: BuiltinScheme + readiness.ToolFile, RiskTier: types.RiskReversible}); err != nil {
 				t.Fatal(err)
 			}
@@ -594,4 +589,34 @@ func TestSliceReceiptRejectsWithheldFileEvidence(t *testing.T) {
 			}
 		})
 	}
+}
+
+func coverageWindowReply(t *testing.T, req ChatRequest, i int, calls []ToolCall, firstSize int) MockResponse {
+	t.Helper()
+	if i == 1 && len(calls) > 1 && !hasToolResult(req.Messages, calls[0].ID, strings.Repeat("x", firstSize)) {
+		t.Error("first read was not shown in full before the final round")
+	}
+	if i < len(calls) {
+		return MockResponse{ToolCalls: calls[i : i+1]}
+	}
+	if !hasToolResult(req.Messages, calls[0].ID, "were withheld") {
+		t.Error("final request did not withhold the oldest result")
+	}
+	return MockResponse{Content: "I reviewed every file in full."}
+}
+
+func checkpointCoverageReply(t *testing.T, req ChatRequest, summarizing bool) MockResponse {
+	t.Helper()
+	const finding = "f0.go: the first branch has an off-by-one error"
+	last := req.Messages[len(req.Messages)-1]
+	if summarizing {
+		if !strings.HasPrefix(last.Content, checkpointPrompt) || !hasToolResult(req.Messages, "f0.go", strings.Repeat("x", 7000)) {
+			t.Fatal("checkpoint request did not include the full early result")
+		}
+		return MockResponse{Content: finding}
+	}
+	if !isTurnCheckpoint(last) || !strings.Contains(last.Content, finding) || !hasToolResult(req.Messages, "f0.go", "were withheld") {
+		t.Fatal("final request should carry the finding and mark the early tool output as withheld")
+	}
+	return MockResponse{Content: finding}
 }

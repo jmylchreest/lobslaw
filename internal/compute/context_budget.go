@@ -45,6 +45,9 @@ type ContextBudget struct {
 
 	// ResponseReserveTokens is kept free for the reply when a provider declares its context window.
 	ResponseReserveTokens int
+
+	// TurnCheckpoints opts into saving progress before fitting withholds tool output.
+	TurnCheckpoints bool
 }
 
 // DefaultContextBudget returns the budget applied when config leaves
@@ -69,6 +72,7 @@ func ContextBudgetFromConfig(cfg config.ContextConfig) ContextBudget {
 	if cfg.ResponseReserveTokens != nil {
 		out.ResponseReserveTokens = *cfg.ResponseReserveTokens
 	}
+	out.TurnCheckpoints = cfg.TurnCheckpoints
 	return out
 }
 

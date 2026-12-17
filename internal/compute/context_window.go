@@ -58,12 +58,9 @@ type contextFit struct {
 
 // fitContextWindow withholds the oldest tool output until the whole request fits; it never mutates messages.
 func fitContextWindow(messages []Message, tools []Tool, window, reserve int) ([]Message, contextFit, error) {
-	usable := (window - reserve) * (100 - contextHeadroomPercent) / 100
+	usable := contextUsableTokens(window, reserve)
 	toolTokens := estimateToolDefinitions(tools)
-	total := toolTokens
-	for _, m := range messages {
-		total += estimateTokens(m)
-	}
+	total := toolTokens + estimateMessages(messages)
 	fit := contextFit{window: window, usable: usable, estimatedBefore: total, estimatedAfter: total}
 	if total <= usable {
 		return messages, fit, nil
@@ -101,6 +98,18 @@ func fitContextWindow(messages []Message, tools []Tool, window, reserve int) ([]
 		return nil, fit, &ContextWindowError{Window: window, Reserve: reserve, Usable: usable, Estimated: total, ToolDefinitions: toolTokens}
 	}
 	return out, fit, nil
+}
+
+func contextUsableTokens(window, reserve int) int {
+	return (window - reserve) * (100 - contextHeadroomPercent) / 100
+}
+
+func estimateMessages(messages []Message) int {
+	n := 0
+	for _, message := range messages {
+		n += estimateTokens(message)
+	}
+	return n
 }
 
 // withholdToolOutput keeps the first keep bytes of a tool result's body, inside its untrusted block, and marks the rest withheld.
@@ -178,18 +187,16 @@ const contextWindowIncompleteText = "I stopped before going further: this conver
 // fitAttempt fits req to a known context window and holds the reply to the reserve left for it.
 func (a *Agent) fitAttempt(ctx context.Context, req ChatRequest, entry ProviderEntry) (ChatRequest, error) {
 	reserve := a.cfg.ContextBudget.ResponseReserveTokens
-	window := entry.ContextTokens
-	if window <= 0 && entry.contextDetection != nil &&
-		(req.Model == "" || req.Model == entry.contextDetection.client.model) {
-		detected := int(entry.contextDetection.tokens.Load())
-		if reserve > 0 && detected > reserve {
-			window = detected
-		}
-	}
+	window := knownContextWindow(entry, req.Model, reserve)
 	if window <= 0 {
 		return req, nil
 	}
 	fitted, fit, err := fitContextWindow(req.Messages, req.Tools, window, reserve)
+	if err != nil && slices.ContainsFunc(req.Messages, isTurnCheckpoint) {
+		// A checkpoint cannot be shortened, and must not stop a request that fits without it.
+		a.cfg.Logger.Warn("agent: checkpoint left out to fit the context window", "label", entry.Label, "window_tokens", window)
+		fitted, fit, err = fitContextWindow(withoutCheckpoints(req.Messages), req.Tools, window, reserve)
+	}
 	if err != nil {
 		return req, err
 	}
@@ -202,6 +209,19 @@ func (a *Agent) fitAttempt(ctx context.Context, req ChatRequest, entry ProviderE
 	}
 	req.Messages, req.MaxTokens = fitted, reserve
 	return req, nil
+}
+
+func knownContextWindow(entry ProviderEntry, model string, reserve int) int {
+	if entry.ContextTokens > 0 {
+		return entry.ContextTokens
+	}
+	if entry.contextDetection != nil && (model == "" || model == entry.contextDetection.client.model) {
+		detected := int(entry.contextDetection.tokens.Load())
+		if reserve > 0 && detected > reserve {
+			return detected
+		}
+	}
+	return 0
 }
 
 // trustFloor is the lowest provider trust tier this turn's dispatch may use.

@@ -17,6 +17,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/logging"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/internal/watch"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 )
@@ -492,8 +493,12 @@ func toOpenAIRequest(req ChatRequest, defaultModel string) openAIRequest {
 	}
 	out.Messages = make([]openAIMessage, 0, len(req.Messages))
 	for _, m := range req.Messages {
+		role := m.Role
+		if role == turn.RoleCheckpoint {
+			role = "user"
+		}
 		msg := openAIMessage{
-			Role:       m.Role,
+			Role:       role,
 			Content:    m.Content,
 			ToolCallID: m.ToolCallID,
 		}

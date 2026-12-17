@@ -35,7 +35,7 @@ export function SourceText({ children }: { children: string }) {
 }
 
 export function TranscriptText({ role, children }: { role?: string; children: string }) {
-  return role === "user" || role === "tool" || role === "system"
+  return role === "user" || role === "tool" || role === "system" || role === "checkpoint"
     ? <SourceText>{children}</SourceText>
     : <pre className="source-literal">{children}</pre>;
 }
