@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/jmylchreest/lobslaw/internal/grpcinterceptors"
+	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/pkg/mtls"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -150,7 +151,7 @@ func bindOperatorIdentity(req any, cn string) {
 		r.DecidedBy = cn
 	case *pb.AddCommitmentRequest:
 		if r.GetCommitment() != nil {
-			r.Commitment.Owner = cn
+			r.Commitment.Owner = identity.User(cn).String()
 		}
 	}
 }

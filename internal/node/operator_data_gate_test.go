@@ -241,7 +241,11 @@ func TestOperatorAttributionComesFromTheCertificate(t *testing.T) {
 		if err := h.call(gateCtx("alice", true), tc.method, tc.req); err != nil {
 			t.Fatal(err)
 		}
-		if got := tc.got(); got != "alice" {
+		want := "alice"
+		if tc.method == "/lobslaw.v1.PlanService/AddCommitment" {
+			want = "user:alice"
+		}
+		if got := tc.got(); got != want {
 			t.Fatalf("%s attribution = %q, want the certificate identity", tc.method, got)
 		}
 	}
