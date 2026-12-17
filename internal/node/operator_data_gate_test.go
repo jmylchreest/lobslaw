@@ -100,6 +100,22 @@ func TestOperatorDataGateRequiresRoleAndGrant(t *testing.T) {
 		"/lobslaw.v1.PolicyService/AddRule":             &pb.AddRuleRequest{Rule: &pb.PolicyRule{Id: "r"}},
 		"/lobslaw.v1.PolicyService/RevokeApprovalRules": &pb.RevokeApprovalRulesRequest{},
 		"/lobslaw.v1.PolicyService/RevokeSessionGrants": &pb.RevokeSessionGrantsRequest{},
+
+		"/lobslaw.v1.EnrolmentService/DecideEnrolment":     &pb.DecideEnrolmentRequest{Id: "e"},
+		"/lobslaw.v1.SkillService/ImportSkill":             &pb.ImportSkillRequest{Name: "s"},
+		"/lobslaw.v1.SkillService/RemoveSkill":             &pb.RemoveSkillRequest{Name: "s"},
+		"/lobslaw.v1.SkillService/ActivateSkill":           &pb.ActivateSkillRequest{Name: "s"},
+		"/lobslaw.v1.StorageService/AddMount":              &pb.AddMountRequest{},
+		"/lobslaw.v1.StorageService/RemoveMount":           &pb.RemoveMountRequest{},
+		"/lobslaw.v1.SelfLearningService/ApproveArtefact":  &pb.ApproveArtefactRequest{Id: "a"},
+		"/lobslaw.v1.SelfLearningService/DecideRevision":   &pb.DecideRevisionRequest{Id: "a"},
+		"/lobslaw.v1.SelfLearningService/ArchiveArtefact":  &pb.ArchiveArtefactRequest{Id: "a"},
+		"/lobslaw.v1.SelfLearningService/RestoreArtefact":  &pb.RestoreArtefactRequest{Id: "a"},
+		"/lobslaw.v1.SelfLearningService/RollbackArtefact": &pb.RollbackArtefactRequest{Id: "a"},
+		"/lobslaw.v1.PlanService/AddCommitment":            &pb.AddCommitmentRequest{},
+		"/lobslaw.v1.PlanService/CancelCommitment":         &pb.CancelCommitmentRequest{Id: "c"},
+		"/lobslaw.v1.SoulTuneService/PutSoulTune":          &pb.PutSoulTuneRequest{},
+		"/lobslaw.v1.SoulTuneService/RollbackSoulTune":     &pb.RollbackSoulTuneRequest{},
 	}
 	if len(requests) != len(operatorDataGates) {
 		t.Fatalf("table covers %d methods, gate has %d", len(requests), len(operatorDataGates))
@@ -137,7 +153,12 @@ func TestOperatorDataGateRequiresRoleAndGrant(t *testing.T) {
 				t.Fatalf("audit entries = %d, want admitted and completed", len(got))
 			}
 
-			if err := h2.call(gateCtx("node-1", false), method, req); err != nil {
+			err := h2.call(gateCtx("node-1", false), method, req)
+			if operatorOnlyMethods[method] {
+				if err == nil {
+					t.Fatal("node certificate admitted on an operator-only decision")
+				}
+			} else if err != nil {
 				t.Fatalf("node certificate refused: %v", err)
 			}
 			if len(h2.audited(gate.action)) != 0 {
@@ -182,5 +203,57 @@ func TestOperatorDataGateIgnoresReadsAndOtherServices(t *testing.T) {
 		if err := h.call(gateCtx("alice", true), method, nil); err != nil {
 			t.Fatalf("%s gated: %v", method, err)
 		}
+	}
+}
+
+func TestOperatorAppendIsRefusedEvenWithAGrant(t *testing.T) {
+	const method = "/lobslaw.v1.AuditService/Append"
+	h := newGateHarness(t)
+	h.allow("audit:append")
+	if err := h.call(gateCtx("alice", true), method, &pb.AppendRequest{}); err == nil || h.calls != 0 {
+		t.Fatal("operator certificate appended an audit entry")
+	}
+	if err := h.call(context.Background(), method, &pb.AppendRequest{}); err == nil || h.calls != 0 {
+		t.Fatal("unverified caller appended an audit entry")
+	}
+	if err := h.call(gateCtx("node-1", false), method, &pb.AppendRequest{}); err != nil || h.calls != 1 {
+		t.Fatalf("node certificate refused: %v", err)
+	}
+}
+
+func TestOperatorAttributionComesFromTheCertificate(t *testing.T) {
+	h := newGateHarness(t)
+	imp := &pb.ImportSkillRequest{Name: "s", ImportedBy: "mallory"}
+	appr := &pb.ApproveArtefactRequest{Id: "a", ApprovedBy: "mallory"}
+	dec := &pb.DecideRevisionRequest{Id: "a", Accept: true, DecidedBy: "mallory"}
+	add := &pb.AddCommitmentRequest{Commitment: &pb.AgentCommitment{Owner: "user:mallory"}}
+	for _, tc := range []struct {
+		method string
+		req    any
+		got    func() string
+	}{
+		{"/lobslaw.v1.SkillService/ImportSkill", imp, imp.GetImportedBy},
+		{"/lobslaw.v1.SelfLearningService/ApproveArtefact", appr, appr.GetApprovedBy},
+		{"/lobslaw.v1.SelfLearningService/DecideRevision", dec, dec.GetDecidedBy},
+		{"/lobslaw.v1.PlanService/AddCommitment", add, add.GetCommitment().GetOwner},
+	} {
+		h.allow(operatorDataGates[tc.method].action)
+		if err := h.call(gateCtx("alice", true), tc.method, tc.req); err != nil {
+			t.Fatal(err)
+		}
+		want := "alice"
+		if tc.method == "/lobslaw.v1.PlanService/AddCommitment" {
+			want = "user:alice"
+		}
+		if got := tc.got(); got != want {
+			t.Fatalf("%s attribution = %q, want the certificate identity", tc.method, got)
+		}
+	}
+	nodeReq := &pb.ApproveArtefactRequest{Id: "a", ApprovedBy: "user:bob"}
+	if err := h.call(gateCtx("node-1", false), "/lobslaw.v1.SelfLearningService/ApproveArtefact", nodeReq); err != nil {
+		t.Fatal(err)
+	}
+	if nodeReq.GetApprovedBy() != "user:bob" {
+		t.Fatal("node attribution was rewritten")
 	}
 }

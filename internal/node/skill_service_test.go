@@ -508,3 +508,43 @@ func TestABundleAtTheLimitStillImports(t *testing.T) {
 		t.Errorf("a bundle at the limit was refused: %v", err)
 	}
 }
+
+func TestAnUnsignedImportCannotClaimTheSignedTier(t *testing.T) {
+	t.Parallel()
+	svc := skillSvc(t, skills.SigningOff, nil)
+	handler := "print('hi')"
+	req := bundleRequest(plainManifest(handler), handler)
+	req.Tier = lobslawv1.SkillTier_SKILL_TIER_SIGNED
+	resp, err := svc.ImportSkill(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.GetSkill().GetTier(); got != lobslawv1.SkillTier_SKILL_TIER_OPERATOR {
+		t.Fatalf("tier = %v, want the operator tier", got)
+	}
+}
+
+func TestASignedImportKeepsTheSignedTier(t *testing.T) {
+	t.Parallel()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := "print('hi')"
+	manifest := plainManifest(handler)
+	verifier := skills.NewVerifier()
+	if err := verifier.AddKey("example", pub); err != nil {
+		t.Fatal(err)
+	}
+	svc := skillSvc(t, skills.SigningRequire, verifier)
+	req := bundleRequest(manifest, handler)
+	req.Tier = lobslawv1.SkillTier_SKILL_TIER_SIGNED
+	req.ManifestSig = ed25519.Sign(priv, []byte(manifest))
+	resp, err := svc.ImportSkill(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.GetSkill().GetTier(); got != lobslawv1.SkillTier_SKILL_TIER_SIGNED {
+		t.Fatalf("tier = %v, want the signed tier", got)
+	}
+}

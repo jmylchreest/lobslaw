@@ -62,12 +62,18 @@ func (s *skillService) ImportSkill(ctx context.Context, req *lobslawv1.ImportSki
 		Signature: req.GetManifestSig(),
 		Files:     req.GetFiles(),
 	}
-	if err := s.validate(bundle); err != nil {
+	parsed, err := s.parseBundle(bundle)
+	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	// DECISION: the signed tier needs a verified signature; an unsigned bundle asking for it is stored at the operator tier, other tiers are kept.
+	tier := req.GetTier()
+	if tier == lobslawv1.SkillTier_SKILL_TIER_SIGNED && !parsed.IsSigned {
+		tier = lobslawv1.SkillTier_SKILL_TIER_OPERATOR
 	}
 
 	rec, err := s.store.Import(ctx, memory.ImportRequest{
-		Name: name, Version: version, Tier: req.GetTier(),
+		Name: name, Version: version, Tier: tier,
 		Bundle:     bundle,
 		Source:     strings.TrimSpace(req.GetSource()),
 		ImportedBy: strings.TrimSpace(req.GetImportedBy()),
@@ -143,7 +149,7 @@ func (s *skillService) RemoveSkill(ctx context.Context, req *lobslawv1.RemoveSki
 	return &lobslawv1.RemoveSkillResponse{}, nil
 }
 
-// validate parses the bundle through the REAL loader before storing
+// parseBundle parses the bundle through the REAL loader before storing
 // it.
 //
 // Written to a temporary directory and parsed, rather than
@@ -155,11 +161,6 @@ func (s *skillService) RemoveSkill(ctx context.Context, req *lobslawv1.RemoveSki
 // every node and fail to load on all of them.
 //
 // The feedback belongs at the door, where somebody is watching.
-func (s *skillService) validate(bundle *memory.Bundle) error {
-	_, err := s.parseBundle(bundle)
-	return err
-}
-
 func (s *skillService) parseBundle(bundle *memory.Bundle) (*skills.Skill, error) {
 	dir, err := os.MkdirTemp("", "lobslaw-import-")
 	if err != nil {

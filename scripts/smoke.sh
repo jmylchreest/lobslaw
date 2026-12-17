@@ -95,6 +95,18 @@ target = "local"
 
 [trace]
 enabled = true
+
+[[user]]
+id = "bootstrap"
+roles = ["operator"]
+
+[[policy.rules]]
+id = "operator-enrolment"
+subject = "role:operator"
+action = "enrolment:decide"
+resource = "enrolment:*"
+effect = "allow"
+priority = 50
 EOF
 
 say "booting"

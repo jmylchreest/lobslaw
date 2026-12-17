@@ -375,7 +375,7 @@ An operator certificate alone does not change data on a node. A write that goes
 through the cluster port needs all three of: an operator certificate, the
 `operator` role on that person's `[[user]]` entry, and an explicit allow rule for
 the action. Each admitted write is recorded in the audit log. Node certificates
-are not affected.
+are not subject to these checks, except on the two methods described below.
 
 | Action | Used by |
 | --- | --- |
@@ -385,8 +385,16 @@ are not affected.
 | `memory:dream`, `memory:reembed`, `memory:set_visibility` | consolidation, re-embedding, sharing a record |
 | `identity:rebind` | `identity rebind` |
 | `policy:add_rule`, `policy:revoke_approvals`, `policy:revoke_session_grants` | adding rules, revoking approvals and session grants |
+| `enrolment:decide` | `enrol approve` and `enrol deny` |
+| `skills:import`, `skills:remove`, `skills:activate` | `skills import`, `skills remove`, rolling a version back |
+| `storage:add_mount`, `storage:remove_mount` | adding and removing a storage mount |
+| `learning:approve`, `learning:decide_revision`, `learning:archive`, `learning:restore`, `learning:rollback` | reviewing learned artefacts |
+| `plan:add_commitment`, `plan:cancel_commitment` | adding and cancelling a commitment |
+| `soul:tune`, `soul:rollback` | changing and rolling back the soul tuning |
 
-Memory actions apply to `memory:*`, identity to `identity:*` and policy to `policy:*`.
+Memory actions apply to `memory:*`, identity to `identity:*`, policy to `policy:*`,
+enrolment to `enrolment:*`, skills to `skills:*`, storage to `storage:*`, learning
+to `learning:*`, plan to `plan:*` and soul to `soul:*`.
 For example:
 
 ```toml
@@ -405,6 +413,22 @@ rule for `memory:forget:all` on `memory:*`. Grant it sparingly.
 Policy actions match as globs, so a rule with action `memory:*` or `memory:forget*`
 also grants `memory:forget:all`. Name actions exactly if you want the unscoped
 forget kept separate.
+
+A rule with action `skills:*` also matches the skill sharing actions, but sharing is
+evaluated against an owner resource such as `user:alice`, so only a rule whose
+resource matches that too would admit them.
+
+Two methods are stricter. `DecideEnrolment` is a person's decision, so a node
+certificate is refused outright and an operator certificate still needs the role and
+the `enrolment:decide` grant (see
+[operator credentials](../security/operator-credentials.md)). `AuditService.Append`
+is for nodes only: an operator certificate is refused whatever rules exist.
+
+For an operator certificate the recorded identity comes from the certificate, not
+the request: the common name for the skill `imported_by` and the learning
+`approved_by` and `decided_by`, and `user:<common name>` for the commitment owner. An imported skill is stored
+at the signed tier only when its signature verifies; an unsigned bundle asking for it
+is stored at the operator tier.
 
 ## `lobslaw policy`
 
