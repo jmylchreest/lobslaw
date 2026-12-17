@@ -57,6 +57,12 @@ const pause = (signal: AbortSignal) => new Promise<void>((resolve) => {
   const timer = window.setTimeout(done, 1200); signal.addEventListener("abort", done, { once: true });
 });
 
+/** The meter belongs to the reply on screen: only a new reply replaces it, even with nothing.
+ * A stopped, failed or still-running turn leaves the previous reply, and its meter, in place. */
+export function nextContextUsage(previous: ContextUsage | undefined, turn: Pick<ChatTurn, "state" | "event">, usage: ContextUsage | undefined) {
+  return turn.state === "completed" && (turn.event === "reply" || turn.event === "final") ? usage : previous;
+}
+
 /** Browser connections observe server-owned turns. Unmounting only stops polling. */
 export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const [sessions, setSessions] = useState<Record<string, ChatSession>>({});
@@ -107,7 +113,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       });
       const active = turn.state === "running" || turn.state === "waiting";
       const common = { ...s, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: null,
-        liveReply: active ? { id: replyId, at: at + 1 } : null, contextUsage: active ? s.contextUsage : undefined };
+        liveReply: active ? { id: replyId, at: at + 1 } : null };
       if (turn.event === "needs_confirmation" && active) return { ...common, notice: "Your approval is needed to continue.", ask: {
         id: String(data.promptId ?? data.prompt_id ?? ""), reason: String(data.reason ?? ""), action: String(data.action ?? ""), resource: String(data.resource ?? ""),
       } };
@@ -121,7 +127,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
             tools: reply.toolsUsed, attempts: reply.toolsAttempted, tokens: Number(reply.tokensUsed ?? 0), cost: Number(reply.costUsd ?? 0),
             sessionId: reply.sessionId, transcript: reply.transcript, receipts: reply.receipts }];
         }
-        return { ...common, messages, contextUsage: reply.contextUsage, partial: "", ask: null, notice: "Reply received." };
+        return { ...common, messages, contextUsage: nextContextUsage(s.contextUsage, turn, reply.contextUsage), partial: "", ask: null, notice: "Reply received." };
       }
       if (turn.event === "accepted") return { ...common, ask: null, notice: String(data.message ?? "Message joined an active turn."), messages: [...messages.filter((m) => m.id !== replyId), { kind: "said", id: replyId, from: "bot", text: String(data.message ?? "Message accepted."), at: at + 1, notice: true, debugOnly: true }] };
       return { ...common, ask: null, notice: "Reply interrupted.", error: new Error(String(data.message ?? "The reply was interrupted. Review the conversation before sending again.")) };
@@ -165,7 +171,9 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     if (discovered.current.has(botId) || watchers.current.has(botId)) return;
     discovered.current.add(botId);
     try {
-      const { turn } = await api.latestChatTurn(botId);
+      const { turn, reply_context_usage: usage } = await api.latestChatTurn(botId);
+      // The newest reply's meter, which a later stopped or failed turn does not replace.
+      if (usage && mounted.current) update(botId, (s) => s.contextUsage ? s : { ...s, contextUsage: usage });
       if (!turn || !mounted.current || watchers.current.has(botId)) return;
       const controller = new AbortController();
       watchers.current.set(botId, controller);

@@ -213,16 +213,71 @@ func chatErrorData(message string) json.RawMessage {
 	return data
 }
 
+func encodeChatTurn(turn *chatTurn) ([]byte, error) {
+	raw, err := json.Marshal(savedChatTurn{Version: 1, Owner: turn.Owner, Turn: turn})
+	if err == nil && len(raw) > chatTurnMaxBytes+chatPreviewRecordBytes {
+		return nil, errors.New("chat turn exceeds retention limit")
+	}
+	return raw, err
+}
+
+// chatTurnFits applies both retention limits to the record exactly as save encodes it.
+func chatTurnFits(turn *chatTurn) bool {
+	if len(turn.Data)+len(turn.Message) > chatTurnPayloadLimit {
+		return false
+	}
+	_, err := encodeChatTurn(turn)
+	return err == nil
+}
+
+// withoutContextUsage drops the optional meter from a reply payload.
+func withoutContextUsage(data json.RawMessage) (json.RawMessage, bool) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil {
+		return data, false
+	}
+	if _, ok := fields["contextUsage"]; !ok {
+		return data, false
+	}
+	delete(fields, "contextUsage")
+	stripped, err := json.Marshal(fields)
+	return stripped, err == nil
+}
+
+// latestReplyUsage is the context meter of the newest reply in a conversation,
+// which a later stopped or failed turn does not replace.
+func (t *chatTurns) latestReplyUsage(owner, bot, session string) json.RawMessage {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var latest *chatTurn
+	for _, turn := range t.entries {
+		if turn.Owner != owner || turn.Bot != bot || turn.SessionID != session || time.Since(turn.CreatedAt) >= chatTurnTTL ||
+			turn.State != "completed" || (turn.Event != "reply" && turn.Event != "final") {
+			continue
+		}
+		if latest == nil || turn.CreatedAt.After(latest.CreatedAt) {
+			latest = turn
+		}
+	}
+	if latest == nil {
+		return nil
+	}
+	var reply struct {
+		ContextUsage json.RawMessage `json:"contextUsage"`
+	}
+	if json.Unmarshal(latest.Data, &reply) != nil || len(reply.ContextUsage) == 0 {
+		return nil
+	}
+	return reply.ContextUsage
+}
+
 func (t *chatTurns) save(turn *chatTurn) error {
 	if t.dir == "" {
 		return nil
 	}
-	raw, err := json.Marshal(savedChatTurn{Version: 1, Owner: turn.Owner, Turn: turn})
+	raw, err := encodeChatTurn(turn)
 	if err != nil {
 		return err
-	}
-	if len(raw) > chatTurnMaxBytes+chatPreviewRecordBytes {
-		return errors.New("chat turn exceeds retention limit")
 	}
 	sealed, err := t.cipher.Seal(raw)
 	if err != nil {
@@ -338,7 +393,13 @@ func (t *chatTurns) event(owner, id, event string, data json.RawMessage) error {
 		*turn = next
 		return nil
 	}
-	if len(data)+len(next.Message) > chatTurnPayloadLimit {
+	if !chatTurnFits(&next) {
+		// The reply matters more than its optional context meter.
+		if stripped, ok := withoutContextUsage(next.Data); ok {
+			next.Data = stripped
+		}
+	}
+	if len(next.Data)+len(next.Message) > chatTurnPayloadLimit {
 		return errors.New("reply exceeds retention limit; inspect recorded conversation")
 	}
 	if err := t.save(&next); err != nil {

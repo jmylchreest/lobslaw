@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type ChatTurn } from "../api";
-import { ChatSessionsProvider, useBotChat } from "./ChatSessions";
+import { ChatSessionsProvider, nextContextUsage, useBotChat } from "./ChatSessions";
 
 const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], notify: vi.fn() }));
 vi.mock("react", async original => ({
@@ -75,5 +75,20 @@ describe("reply notifications", () => {
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: completed });
     await chat.recover("bracken", "Bracken");
     expect(hooks.notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("context meter", () => {
+  const shown = { promptTokens: "9", windowTokens: "64" };
+  const newer = { promptTokens: "20", windowTokens: "64" };
+  it.each([
+    ["a stopped turn keeps it", { state: "cancelled", event: "error" }, undefined, shown],
+    ["a failed turn keeps it", { state: "failed", event: "error" }, undefined, shown],
+    ["a running turn keeps it", { state: "running", event: "working" }, undefined, shown],
+    ["a joined message keeps it", { state: "completed", event: "accepted" }, undefined, shown],
+    ["a new reply replaces it", { state: "completed", event: "reply" }, newer, newer],
+    ["a new reply with no known window clears it", { state: "completed", event: "final" }, undefined, undefined],
+  ] as const)("%s", (_, turn, usage, want) => {
+    expect(nextContextUsage(shown, turn as ChatTurn, usage)).toEqual(want);
   });
 });

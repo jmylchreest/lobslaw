@@ -135,16 +135,82 @@ func assertRetainedContextUsage(t *testing.T, data []byte, reply interface {
 	}
 }
 
-func TestRetainedChatKeepsReplyAtPayloadLimit(t *testing.T) {
-	reply := &pb.ConsoleReply{Reply: strings.Repeat("a", 256)}
-	legacy, err := protojson.Marshal(reply)
+// The meter is dropped, never the reply, when only the meter breaks the
+// journal's limit. HTML-sensitive text triples in size once JSON-encoded.
+func TestChatJournalDropsContextUsageBeforeTheReply(t *testing.T) {
+	journal := newChatTurns()
+	if err := journal.open(t.Context(), filepath.Join(t.TempDir(), "auth", "browser-sessions.json")); err != nil {
+		t.Fatal(err)
+	}
+	message := strings.Repeat("<", 90_000)
+	payload := func(size int, usage bool) []byte {
+		reply := &pb.ConsoleReply{Reply: strings.Repeat("a", size)}
+		if usage {
+			reply.ContextUsage = &pb.ConsoleContextUsage{PromptTokens: 123, WindowTokens: 4096}
+		}
+		raw, err := protojson.Marshal(reply)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	if _, _, err := journal.create("alice", chatTurnRequest{ID: "edge", Bot: "b", Message: message}, func() {}); err != nil {
+		t.Fatal(err)
+	}
+	journal.wg.Done()
+	// Measure against the stored turn itself, completed, as event will save it.
+	fits := func(size int, usage bool) bool {
+		turn := journal.get("alice", "edge")
+		turn.State, turn.Event, turn.Data = "completed", "final", payload(size, usage)
+		return chatTurnFits(turn)
+	}
+	// The largest reply that fits without its meter.
+	low, high := 0, chatTurnMaxBytes
+	for low < high {
+		mid := (low + high + 1) / 2
+		if fits(mid, false) {
+			low = mid
+		} else {
+			high = mid - 1
+		}
+	}
+	size := low
+	if size == 0 || fits(size, true) {
+		t.Fatalf("expected a reply that fits only without its meter (size %d)", size)
+	}
+	if err := journal.event("alice", "edge", "final", payload(size, true)); err != nil {
+		t.Fatalf("the reply was lost to its optional meter: %v", err)
+	}
+	got := journal.get("alice", "edge")
+	if got.State != "completed" || strings.Contains(string(got.Data), "contextUsage") || !strings.Contains(string(got.Data), strings.Repeat("a", 100)) {
+		t.Fatalf("want the reply kept without its meter, got state %q", got.State)
+	}
+}
+
+func TestLatestReplyUsageIgnoresLaterStoppedTurns(t *testing.T) {
+	journal := newChatTurns()
+	reply, err := protojson.Marshal(&pb.ConsoleBotReply{Text: "done", ContextUsage: &pb.ConsoleContextUsage{PromptTokens: 9, WindowTokens: 64}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply.ContextUsage = &pb.ConsoleContextUsage{PromptTokens: 123, WindowTokens: 4096}
-	raw, err := marshalRetainedChatPayload(reply, chatTurnPayloadLimit-len(legacy))
-	if err != nil || string(raw) != string(legacy) || reply.GetContextUsage() == nil {
-		t.Fatalf("oversized metadata changed the reply: %s, %v", raw, err)
+	for _, id := range []string{"answered", "stopped"} {
+		if _, _, err := journal.create("alice", chatTurnRequest{ID: id, Bot: "b", Message: id}, func() {}); err != nil {
+			t.Fatal(err)
+		}
+		journal.wg.Done()
+		if id == "answered" {
+			if err := journal.event("alice", id, "reply", reply); err != nil {
+				t.Fatal(err)
+			}
+			journal.entries[chatTurnKey("alice", id)].CreatedAt = time.Now().Add(-time.Minute)
+		}
+	}
+	journal.stop("alice", "stopped")
+	if got := string(journal.latestReplyUsage("alice", "b", "")); !strings.Contains(got, `"promptTokens":"9"`) {
+		t.Fatalf("got %s", got)
+	}
+	if got := journal.latestReplyUsage("bob", "b", ""); got != nil {
+		t.Fatalf("another owner saw %s", got)
 	}
 }
 
