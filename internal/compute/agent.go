@@ -1116,14 +1116,9 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	}
 
 	// Approval finishes the current batch without renewing this turn's round allowance.
-	usedRounds := 0
-	if resuming {
-		for i := len(messages) - 1; i >= 0 && messages[i].Role != "user"; i-- {
-			if messages[i].Role == "assistant" && len(messages[i].ToolCalls) > 0 {
-				usedRounds++
-			}
-		}
-	}
+	turnStart := currentTurnStart(messages)
+	usedRounds := resumedToolRounds(messages[turnStart:], resuming)
+	checkpoint := a.startTurnCheckpoint(messages[turnStart:], resp, attribution)
 	for loop := usedRounds; loop < a.cfg.MaxToolLoops; loop++ {
 		if err := turnAbandoned(ctx); err != nil {
 			return resp, err
@@ -1138,16 +1133,18 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 		a.cfg.Logger.Debug("agent: LLM round-trip",
 			"turn_id", req.TurnID, "loop", loop, "messages", len(messages))
 
-		chatResp, err := a.callLLM(ctx, req, messages)
-		if err == nil {
-			attribution.noteLLMCall(chatResp.pricing)
-		}
+		chatResp, sent, err := a.callTurnRound(ctx, req, messages, attribution, checkpoint)
+		// Keep the normal request's fitted view so withheld tool output stays marked as unseen.
+		messages = sent
 		if err != nil {
+			if errors.Is(err, errCheckpointBudget) {
+				resp.NeedsConfirmation = true
+				resp.ConfirmationReason = fmt.Sprintf("budget exceeded on %s", req.Budget.Check().ExceededOn)
+				resp.Messages = messages
+				return resp, nil
+			}
 			return a.llmCallFailed(ctx, req, messages, resp, err)
 		}
-		// The transcript keeps what the model was shown, so withheld tool output stays marked as unseen.
-		messages = chatResp.sent
-
 		budgetDecision := req.Budget.RecordCostUSD(chatResp.cost)
 		// Whatever the tools spent this round-trip, recorded BEFORE the
 		// exceeded check below acts on the total. A video generated on
@@ -1893,6 +1890,9 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 			continue
 		}
 		// Fitted here, to the provider this attempt calls, so failover and a changed trust floor cannot send what this one would refuse.
+		if err := a.maybeCheckpoint(ctx, &req, entry); err != nil {
+			return nil, err
+		}
 		attemptReq, err := a.fitAttempt(ctx, req, entry)
 		if err != nil {
 			lastFit = err

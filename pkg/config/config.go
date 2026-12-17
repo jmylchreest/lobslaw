@@ -816,6 +816,9 @@ type ContextConfig struct {
 	// ResponseReserveTokens caps the reply, and is kept free in the window, when context fitting is active.
 	ResponseReserveTokens *int `koanf:"response_reserve_tokens,omitempty"`
 
+	// TurnCheckpoints allows one additional model call before fitting withholds tool output.
+	TurnCheckpoints bool `koanf:"turn_checkpoints,omitempty"`
+
 	// CompactKeepMessages is how many recent messages stay verbatim.
 	// Compaction only summarises what is older, so the immediate
 	// exchange is never replaced by prose.
