@@ -206,7 +206,6 @@ var shellSystemPaths = []sandbox.PolicyMount{
 	{Path: "/usr/lib64", Read: true, Exec: true},
 	{Path: "/usr/bin", Read: true, Exec: true},
 	{Path: "/bin", Read: true, Exec: true},
-	{Path: "/etc", Read: true},
 	{Path: "/tmp", Read: true, Write: true},
 
 	// Device nodes. Landlock denies anything unlisted, so without
@@ -221,7 +220,22 @@ var shellSystemPaths = []sandbox.PolicyMount{
 	{Path: "/dev/shm", Read: true, Write: true},
 }
 
+// shellEtcPaths are the only /etc entries the shell reads, never /etc/lobslaw. DECISION: local, as installers need gitconfig, the shell needs localtime, and tools should not import binaries.
+var shellEtcPaths = []string{
+	"/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts",
+	"/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime",
+}
+
 var shellNoMountWarnOnce sync.Once
+
+// shellMounts is the system floor, the read-only /etc entries and the storage mounts.
+func shellMounts() []sandbox.PolicyMount {
+	mounts := append([]sandbox.PolicyMount(nil), shellSystemPaths...)
+	for _, p := range shellEtcPaths {
+		mounts = append(mounts, sandbox.PolicyMount{Path: p, Read: true})
+	}
+	return append(mounts, LandlockMounts()...)
+}
 
 // buildShellPolicy returns the sandbox policy for shell_command,
 // derived from the active storage mounts plus the shellSystemPaths
@@ -243,7 +257,7 @@ func buildShellPolicy(operator *sandbox.Policy) (*sandbox.Policy, error) {
 	}
 	policy := &sandbox.Policy{
 		NoNewPrivs: true,
-		Mounts:     append(append([]sandbox.PolicyMount(nil), shellSystemPaths...), LandlockMounts()...),
+		Mounts:     shellMounts(),
 	}
 	if operator != nil {
 		var err error

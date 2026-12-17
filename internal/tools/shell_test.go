@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -202,6 +203,24 @@ func TestShellPATHIsExecutableUnderTheFloor(t *testing.T) {
 	for _, dir := range shellPATH {
 		if !executable[dir] {
 			t.Errorf("%s is on the shell PATH but the floor does not grant exec on it", dir)
+		}
+	}
+}
+
+// The shell reads named /etc entries only: a blanket /etc grant exposes /etc/lobslaw config and node keys.
+func TestShellPolicyDoesNotGrantEtcOrLobslawConfig(t *testing.T) {
+	t.Parallel()
+	for _, m := range shellMounts() {
+		if m.Path == "/etc" || m.Path == "/" || strings.HasPrefix(m.Path, "/etc/lobslaw") {
+			t.Errorf("shell policy grants %s", m.Path)
+		}
+		if strings.HasPrefix(m.Path, "/etc/") && (!m.Read || m.Write || m.Exec) {
+			t.Errorf("%s must be read-only: %+v", m.Path, m)
+		}
+	}
+	for _, want := range []string{"/etc/ssl", "/etc/resolv.conf", "/etc/passwd", "/etc/localtime"} {
+		if !slices.ContainsFunc(shellMounts(), func(m sandbox.PolicyMount) bool { return m.Path == want }) {
+			t.Errorf("%s missing from the shell policy", want)
 		}
 	}
 }
