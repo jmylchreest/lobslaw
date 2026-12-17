@@ -134,3 +134,10 @@ regexes = ['''\A\x2d{5}BEGIN RSA PRIVATE KEY\x2d{5}\\n" \+ body \+ "\\n" \+ body
 func TestGitHubFileBudgetsRedactedContent\(t \*testing\.T\) \{
 	// The unredacted first line exceeds the output budget; its sanitised form fits\.
 	stub := &githubLargeFileStub\{content: "\x2d{5}BEGIN PRIVATE KEY\x2d{5}\z''']
+
+[[allowlists]]
+description = "Exact dummy credential URL in the archive redirect rejection test; reviewed fixture from PR 781, not a service credential."
+condition = "AND"
+regexTarget = "match"
+paths = ['^internal/github/commit_archive_test\.go$']
+regexes = ['^https://user:pass@codeload\.github\.com/archive"?$']
