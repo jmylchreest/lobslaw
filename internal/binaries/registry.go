@@ -43,7 +43,7 @@ func New(cfg Config) *Satisfier {
 		cfg.Logger = slog.Default()
 	}
 	if cfg.Runner == nil {
-		cfg.Runner = ShellRunner{}
+		cfg.Runner = sandboxRunner{prefix: cfg.InstallPrefix}
 	}
 	return &Satisfier{
 		managers: managersWithPrefix(cfg.HTTPClient, cfg.InstallPrefix),

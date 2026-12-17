@@ -112,7 +112,7 @@ func (m curlShManager) Install(ctx context.Context, spec InstallSpec, runner Pro
 		if err := ensureSudoAllowed(ctx, runner); err != nil {
 			return err
 		}
-		out, err := runner.Run(ctx, "sudo", append([]string{"-n", "/bin/sh"}, args...), env)
+		out, err := forPrivileged(runner).Run(ctx, "sudo", append([]string{"-n", "/bin/sh"}, args...), env)
 		if err != nil {
 			return fmt.Errorf("curl-sh: sudo sh: %w (output: %s)", err, textutil.Truncate(out, "…", maxErrorOutputRunes))
 		}

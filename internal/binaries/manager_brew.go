@@ -71,6 +71,12 @@ func (m brewManager) Bootstrap(ctx context.Context, satisfier *Satisfier) error 
 		return err
 	}
 
+	if pf, ok := satisfier.runner.(preflightRunner); ok {
+		if err := pf.preflight(); err != nil {
+			return err
+		}
+	}
+
 	repoDir := prefix + "/Homebrew"
 	env := installEnv(prefix, nil)
 	if _, err := os.Stat(repoDir); err != nil {

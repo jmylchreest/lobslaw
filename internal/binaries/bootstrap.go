@@ -148,6 +148,11 @@ func runBootstrap(ctx context.Context, satisfier *Satisfier, mgrName string, cli
 	if err := recipe.scriptPin(mgrName); err != nil {
 		return err
 	}
+	if pf, ok := satisfier.runner.(preflightRunner); ok {
+		if err := pf.preflight(); err != nil {
+			return err
+		}
+	}
 	if client == nil {
 		return fmt.Errorf("binaries: bootstrap %q requires HTTPClient on the satisfier", mgrName)
 	}

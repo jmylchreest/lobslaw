@@ -73,7 +73,7 @@ type ProcessRunner interface {
 	Run(ctx context.Context, name string, args []string, env []string) (output string, err error)
 }
 
-// ShellRunner is the production ProcessRunner.
+// ShellRunner runs commands unsandboxed with exactly the env it is given.
 type ShellRunner struct{}
 
 // Run executes via os/exec.
@@ -122,6 +122,7 @@ func runManagerCmdEnv(ctx context.Context, runner ProcessRunner, log *slog.Logge
 	bin := managerName
 	finalArgs := args
 	if sudo {
+		runner = forPrivileged(runner)
 		if err := ensureSudoAllowed(ctx, runner); err != nil {
 			return err
 		}
@@ -143,7 +144,7 @@ func runManagerCmdEnv(ctx context.Context, runner ProcessRunner, log *slog.Logge
 // works without prompting. Fails fast with errSudoNotAllowed when
 // it doesn't.
 func ensureSudoAllowed(ctx context.Context, runner ProcessRunner) error {
-	out, err := runner.Run(ctx, "sudo", []string{"-n", "true"}, installEnv("", nil))
+	out, err := forPrivileged(runner).Run(ctx, "sudo", []string{"-n", "true"}, installEnv("", nil))
 	if err != nil {
 		return fmt.Errorf("%w: sudo -n probe: %v (output: %s)", errSudoNotAllowed, err, textutil.Truncate(out, "…", maxLogOutputRunes))
 	}
