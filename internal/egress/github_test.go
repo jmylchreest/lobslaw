@@ -18,11 +18,11 @@ func TestGitHubEgress(t *testing.T) {
 	}
 	for _, api := range []string{"", "https://api.example.test/v3"} {
 		hosts := Build(ACLInputs{GitHub: config.GitHubConfig{Enabled: true, APIBaseURL: api}}).Roles["integration/github"]
-		expected := "api.github.com"
+		expected := []string{"github.com", "api.github.com", GitHubArchiveHost}
 		if api != "" {
-			expected = "api.example.test"
+			expected = []string{"github.com", "api.example.test"}
 		}
-		if len(hosts) != 2 || !slices.Contains(hosts, "github.com") || !slices.Contains(hosts, expected) {
+		if !slices.Equal(hosts, expected) {
 			t.Fatalf("hosts=%v", hosts)
 		}
 	}
