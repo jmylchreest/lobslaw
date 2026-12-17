@@ -177,8 +177,13 @@ func TestOperatorCannotAssertTurnIdentity(t *testing.T) {
 func TestOperatorIsRefusedOnNodeService(t *testing.T) {
 	t.Parallel()
 	for _, method := range []string{
-		pb.NodeService_Propose_FullMethodName,
+		pb.NodeService_Register_FullMethodName,
+		pb.NodeService_Deregister_FullMethodName,
+		pb.NodeService_Heartbeat_FullMethodName,
+		pb.NodeService_GetPeers_FullMethodName,
+		pb.NodeService_Reload_FullMethodName,
 		pb.NodeService_AddMember_FullMethodName,
+		pb.NodeService_Propose_FullMethodName,
 		persistenceEndpoint(pb.NodeService_Propose_FullMethodName),
 		persistenceEndpoint(pb.NodeService_AddMember_FullMethodName),
 	} {
@@ -278,7 +283,7 @@ func TestAnUnidentifiedCallerIsNotBlockedElsewhere(t *testing.T) {
 	t.Parallel()
 	h := func(context.Context, any) (any, error) { return "ok", nil }
 	if _, err := OperatorNotAPeer()(context.Background(), nil,
-		&grpc.UnaryServerInfo{FullMethod: "/lobslaw.v1.PolicyService/ListRules"}, h); err != nil {
+		&grpc.UnaryServerInfo{FullMethod: pb.PolicyService_Evaluate_FullMethodName}, h); err != nil {
 		t.Errorf("an ordinary call was refused: %v", err)
 	}
 }
