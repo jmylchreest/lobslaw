@@ -132,7 +132,7 @@ func TestContextDetectionExplicitOrDisabled(t *testing.T) {
 	reg.StartContextDetection(t.Context(), DefaultResponseReserveTokens)
 	agent := &Agent{cfg: AgentConfig{ContextBudget: DefaultContextBudget()}}
 	for _, entry := range reg.List() {
-		req, err := agent.fitAttempt(t.Context(), ChatRequest{}, entry)
+		req, _, err := agent.fitAttempt(t.Context(), ChatRequest{}, entry)
 		want := 0
 		if entry.Label == "explicit" {
 			want = DefaultResponseReserveTokens
@@ -260,7 +260,7 @@ func TestContextDetectionConcurrentDispatchAndFitting(t *testing.T) {
 		t.Fatalf("expected fitted request and one probe, got %d probes", probes.Load())
 	}
 	req.Model = "other"
-	if fitted, err := agent.fitAttempt(ctx, req, entry); err != nil || fitted.MaxTokens != 0 || fitted.Messages[0].Content != req.Messages[0].Content {
+	if fitted, _, err := agent.fitAttempt(ctx, req, entry); err != nil || fitted.MaxTokens != 0 || fitted.Messages[0].Content != req.Messages[0].Content {
 		t.Fatal("fitted an override for a different model")
 	}
 }

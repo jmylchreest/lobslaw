@@ -259,8 +259,9 @@ func emitBotChatResult(emit chatEmitter, claims *types.Claims, resp *turn.Respon
 	}
 
 	emit("reply", &pb.ConsoleBotReply{
-		Text:   resp.Reply,
-		TurnId: turnID,
+		Text:         resp.Reply,
+		TurnId:       turnID,
+		ContextUsage: protoContextUsage(resp.ContextUsage),
 		// Names, not a count. A count tells you a turn was busy; only
 		// the names tell you whether the thing it SAYS it did is among
 		// them — which is the check that catches a bot reporting work

@@ -551,7 +551,7 @@ function SingleChat({ computeOn }: { computeOn: boolean }) {
             : <Err error={error} />}
         </div>
       )}
-      <Composer conversation="assistant" draft={draft} onChange={(value) => setDraft("", value)} onSend={send} busy={busy} onStop={() => stop("")} disabled={!computeOn} />
+      <Composer conversation="assistant" draft={draft} onChange={(value) => setDraft("", value)} onSend={send} busy={busy} onStop={() => stop("")} disabled={!computeOn} contextUsage={session.contextUsage} />
       </div>
     </Frame>
   );

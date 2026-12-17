@@ -518,10 +518,11 @@ type confirmationRequired struct {
 }
 
 type messageResponse struct {
-	Reply              string         `json:"reply"`
-	ToolCalls          []toolCallJSON `json:"tool_calls,omitempty"`
-	NeedsConfirmation  bool           `json:"needs_confirmation,omitempty"`
-	ConfirmationReason string         `json:"confirmation_reason,omitempty"`
+	Reply              string             `json:"reply"`
+	ContextUsage       *turn.ContextUsage `json:"-"`
+	ToolCalls          []toolCallJSON     `json:"tool_calls,omitempty"`
+	NeedsConfirmation  bool               `json:"needs_confirmation,omitempty"`
+	ConfirmationReason string             `json:"confirmation_reason,omitempty"`
 	// PromptID is set for streaming clients, which resolve it via POST /v1/prompts/<id>/resolve.
 	PromptID string          `json:"prompt_id,omitempty"`
 	Budget   budgetStateJSON `json:"budget,omitempty"`

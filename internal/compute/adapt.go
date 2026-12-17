@@ -77,6 +77,7 @@ func responseToTurn(resp *ProcessMessageResponse) *turn.Response {
 	}
 	return &turn.Response{
 		Reply:                 resp.Reply,
+		ContextUsage:          resp.ContextUsage,
 		WorkRestrictions:      resp.WorkRestrictions,
 		UntrustedExposure:     resp.UntrustedExposure,
 		ConnectorProvenance:   resp.ConnectorProvenance,

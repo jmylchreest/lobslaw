@@ -5,7 +5,7 @@ import type {
  ConsoleBotJson, ConsoleGroupJson, ConsoleRoutineJson, ConsoleMemoryRecordJson,
  ConsoleInboxItemJson, ConsoleToolJson, ConsoleCapabilityJson, ConsoleSessionJson,
  ConsoleMessageJson, ConsoleLearnedChangeJson, ConsoleLearnedReviewJson,
- TaskApprovalRecordJson, SessionMessageJson, TurnToolInvocationJson, ConsoleBotReplyJson,
+ TaskApprovalRecordJson, SessionMessageJson, TurnToolInvocationJson, ConsoleBotReplyJson, ConsoleContextUsageJson,
  InboxStatusJson, InboxKindJson,
 } from "./gen/lobslaw/v1/lobslaw_pb";
 
@@ -59,6 +59,7 @@ export type TaskApproval = Require<Pick<TaskApprovalRecordJson,
 export type TaskMessage = SessionMessageJson;
 export type ToolReceipt = TurnToolInvocationJson;
 export type BotReply = ConsoleBotReplyJson;
+export type ContextUsage = ConsoleContextUsageJson;
 
 // Older, non-durable bot replies used snake-case REST counters. New evidence
 // replies use generated protobuf JSON consistently, locally and over peers.

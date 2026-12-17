@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/trace"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -185,11 +186,11 @@ func estimateToolDefinitions(tools []Tool) int {
 const contextWindowIncompleteText = "I stopped before going further: this conversation and what I've gathered no longer fit the model's context window, so nothing more was sent or run. Start a new conversation, or ask for a narrower part of the work, to continue."
 
 // fitAttempt fits req to a known context window and holds the reply to the reserve left for it.
-func (a *Agent) fitAttempt(ctx context.Context, req ChatRequest, entry ProviderEntry) (ChatRequest, error) {
+func (a *Agent) fitAttempt(ctx context.Context, req ChatRequest, entry ProviderEntry) (ChatRequest, contextFit, error) {
 	reserve := a.cfg.ContextBudget.ResponseReserveTokens
 	window := knownContextWindow(entry, req.Model, reserve)
 	if window <= 0 {
-		return req, nil
+		return req, contextFit{}, nil
 	}
 	fitted, fit, err := fitContextWindow(req.Messages, req.Tools, window, reserve)
 	if err != nil && slices.ContainsFunc(req.Messages, isTurnCheckpoint) {
@@ -198,7 +199,7 @@ func (a *Agent) fitAttempt(ctx context.Context, req ChatRequest, entry ProviderE
 		fitted, fit, err = fitContextWindow(withoutCheckpoints(req.Messages), req.Tools, window, reserve)
 	}
 	if err != nil {
-		return req, err
+		return req, fit, err
 	}
 	if fit.shortened > 0 {
 		_, turnID := trace.FromContext(ctx)
@@ -208,7 +209,35 @@ func (a *Agent) fitAttempt(ctx context.Context, req ChatRequest, entry ProviderE
 			"headroom_percent", contextHeadroomPercent, "results_shortened", fit.shortened)
 	}
 	req.Messages, req.MaxTokens = fitted, reserve
-	return req, nil
+	return req, fit, nil
+}
+
+func (fit contextFit) usage(reported int, messages []Message) *turn.ContextUsage {
+	if fit.window <= 0 {
+		return nil
+	}
+	usage := &turn.ContextUsage{
+		PromptTokens: reported,
+		WindowTokens: fit.window,
+		Approximate:  reported <= 0,
+	}
+	if usage.Approximate {
+		usage.PromptTokens = fit.estimatedAfter
+	}
+	usage.ToolOutputWithheld = fit.shortened > 0 || containsWithheldToolOutput(messages)
+	return usage
+}
+
+// Earlier rounds may already have shortened tool results that this request still carries.
+func containsWithheldToolOutput(messages []Message) bool {
+	for _, message := range messages {
+		if message.Role == "tool" {
+			if _, withheld := cutWithheldMarker(message.Content); withheld > 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func knownContextWindow(entry ProviderEntry, model string, reserve int) int {

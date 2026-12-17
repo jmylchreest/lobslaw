@@ -480,6 +480,18 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .composer-field { min-width: 0; }
 .composer .btn { min-height: 44px; flex-shrink: 0; }
 .composer-hint { max-width: 720px; margin: 7px auto 0; font-size: var(--text-caption); color: var(--low); }
+.context-gauge {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  max-width: 720px;
+  margin: 0 auto 7px;
+  color: var(--low);
+  font-size: var(--text-caption);
+}
+.context-gauge-count { font-variant-numeric: tabular-nums; }
+.context-gauge meter { width: 64px; height: 8px; accent-color: var(--brand); }
 .composer .ta { resize: none; max-height: 136px; }
 .stop-response { color: var(--mid); }
 .stop-icon { display: inline-block; width: 9px; height: 9px; border-radius: 1px; background: currentColor; }

@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
@@ -31,7 +34,7 @@ func (r *reconnectRunner) Run(ctx context.Context, request turn.Request) (*turn.
 		close(r.cancelled)
 		return nil, ctx.Err()
 	case <-r.release:
-		return &turn.Response{Reply: "Hello after reconnect", Messages: []turn.Message{{Role: "user", Content: request.Message}, {Role: "assistant", Content: "Hello after reconnect"}}}, nil
+		return &turn.Response{Reply: "Hello after reconnect", ContextUsage: &turn.ContextUsage{PromptTokens: 123, WindowTokens: 4096, Approximate: true, ToolOutputWithheld: true}, Messages: []turn.Message{{Role: "user", Content: request.Message}, {Role: "assistant", Content: "Hello after reconnect"}}}, nil
 	}
 }
 func (r *reconnectRunner) Resume(ctx context.Context, request turn.Request, _ []turn.Message) (*turn.Response, error) {
@@ -110,10 +113,38 @@ func TestRetainedChatDisconnectIdempotencyOwnershipAndCancellation(t *testing.T)
 			if !strings.Contains(string(result.Data), "Hello after reconnect") {
 				t.Fatal(string(result.Data))
 			}
+			assertRetainedContextUsage(t, result.Data, &pb.ConsoleBotReply{})
 			if runner.calls.Load() != 1 {
 				t.Fatal("reconnect ran again")
 			}
 		})
+	}
+}
+
+func assertRetainedContextUsage(t *testing.T, data []byte, reply interface {
+	proto.Message
+	GetContextUsage() *pb.ConsoleContextUsage
+}) {
+	t.Helper()
+	if err := protojson.Unmarshal(data, reply); err != nil {
+		t.Fatal(err)
+	}
+	usage := reply.GetContextUsage()
+	if usage.GetPromptTokens() != 123 || usage.GetWindowTokens() != 4096 || !usage.GetApproximate() || !usage.GetToolOutputWithheld() {
+		t.Fatalf("retained context usage = %v", usage)
+	}
+}
+
+func TestRetainedChatKeepsReplyAtPayloadLimit(t *testing.T) {
+	reply := &pb.ConsoleReply{Reply: strings.Repeat("a", 256)}
+	legacy, err := protojson.Marshal(reply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply.ContextUsage = &pb.ConsoleContextUsage{PromptTokens: 123, WindowTokens: 4096}
+	raw, err := marshalRetainedChatPayload(reply, chatTurnPayloadLimit-len(legacy))
+	if err != nil || string(raw) != string(legacy) || reply.GetContextUsage() == nil {
+		t.Fatalf("oversized metadata changed the reply: %s, %v", raw, err)
 	}
 }
 
@@ -206,7 +237,13 @@ func TestChatJournalEncryptsResultsAndMarksInterruptedWork(t *testing.T) {
 		}
 		journal.wg.Done()
 	}
-	if err := journal.event("alice", "done", "reply", json.RawMessage(`{"text":"private result"}`)); err != nil {
+	result, err := protojson.Marshal(protoMessageResponse(messageResponse{
+		Reply: "private result", ContextUsage: &turn.ContextUsage{PromptTokens: 123, WindowTokens: 4096, Approximate: true, ToolOutputWithheld: true},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.event("alice", "done", "final", result); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(journal.dir, chatTurnKey("alice", "done")+".turn")
@@ -225,9 +262,11 @@ func TestChatJournalEncryptsResultsAndMarksInterruptedWork(t *testing.T) {
 	if err := reopened.open(t.Context(), path); err != nil {
 		t.Fatal(err)
 	}
-	if got := reopened.get("alice", "done"); got == nil || got.State != "completed" || !strings.Contains(string(got.Data), "private result") {
+	got := reopened.get("alice", "done")
+	if got == nil || got.State != "completed" || !strings.Contains(string(got.Data), "private result") {
 		t.Fatal("completed result lost")
 	}
+	assertRetainedContextUsage(t, got.Data, &pb.ConsoleReply{})
 	if got := reopened.get("alice", "running"); got == nil || got.State != "interrupted" {
 		t.Fatal("unfinished turn was replayable")
 	}

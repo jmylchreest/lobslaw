@@ -91,7 +91,7 @@ func turnReq(t *testing.T) ProcessMessageRequest {
 func TestTheLastStepsOutputIsTheAnswer(t *testing.T) {
 	t.Parallel()
 	a, ctx := stepAgent(t, &echoProvider{}, "")
-	got := a.runChainSteps(ctx, turnReq(t), "the draft")
+	got, _ := a.runChainSteps(ctx, turnReq(t), "the draft", nil)
 	if got != "reviewed by reviewer" {
 		t.Errorf("answer = %q; the reviewer's output did not become the answer", got)
 	}
@@ -103,7 +103,7 @@ func TestAStepSeesThePreviousOutputAndTheQuestion(t *testing.T) {
 	t.Parallel()
 	prompts := &[]string{}
 	a, ctx := stepAgent(t, &echoProvider{prompts: prompts}, "")
-	a.runChainSteps(ctx, turnReq(t), "the draft")
+	a.runChainSteps(ctx, turnReq(t), "the draft", nil)
 
 	if len(*prompts) != 1 {
 		t.Fatalf("prompts = %v", *prompts)
@@ -121,7 +121,7 @@ func TestAStepTemplateIsRendered(t *testing.T) {
 	prompts := &[]string{}
 	a, ctx := stepAgent(t, &echoProvider{prompts: prompts},
 		"Shorten this: {{.Previous}} (asked: {{.Message}})")
-	a.runChainSteps(ctx, turnReq(t), "a long draft")
+	a.runChainSteps(ctx, turnReq(t), "a long draft", nil)
 
 	want := "Shorten this: a long draft (asked: what is a raft snapshot?)"
 	if len(*prompts) != 1 || (*prompts)[0] != want {
@@ -137,7 +137,7 @@ func TestAStepTemplateIsRendered(t *testing.T) {
 func TestAFailingStepKeepsThePreviousAnswer(t *testing.T) {
 	t.Parallel()
 	a, ctx := stepAgent(t, &echoProvider{err: errors.New("429 slow down")}, "")
-	got := a.runChainSteps(ctx, turnReq(t), "the draft")
+	got, _ := a.runChainSteps(ctx, turnReq(t), "the draft", nil)
 	if got != "the draft" {
 		t.Errorf("answer = %q; a failed step lost the answer", got)
 	}
@@ -148,7 +148,7 @@ func TestAFailingStepKeepsThePreviousAnswer(t *testing.T) {
 func TestAnEmptyStepReplyKeepsThePreviousAnswer(t *testing.T) {
 	t.Parallel()
 	a, ctx := stepAgent(t, &echoProvider{reply: "   "}, "")
-	got := a.runChainSteps(ctx, turnReq(t), "the draft")
+	got, _ := a.runChainSteps(ctx, turnReq(t), "the draft", nil)
 	if got != "the draft" {
 		t.Errorf("answer = %q; an empty step reply replaced the answer", got)
 	}
@@ -160,7 +160,7 @@ func TestAnEmptyStepReplyKeepsThePreviousAnswer(t *testing.T) {
 func TestABrokenTemplateKeepsThePreviousAnswer(t *testing.T) {
 	t.Parallel()
 	a, ctx := stepAgent(t, &echoProvider{}, "{{.Previous")
-	got := a.runChainSteps(ctx, turnReq(t), "the draft")
+	got, _ := a.runChainSteps(ctx, turnReq(t), "the draft", nil)
 	if got != "the draft" {
 		t.Errorf("answer = %q; a broken template should not change the answer", got)
 	}
@@ -170,7 +170,7 @@ func TestABrokenTemplateKeepsThePreviousAnswer(t *testing.T) {
 func TestATemplateWithAnUnknownFieldKeepsThePreviousAnswer(t *testing.T) {
 	t.Parallel()
 	a, ctx := stepAgent(t, &echoProvider{}, "{{.Nonexistent}}")
-	got := a.runChainSteps(ctx, turnReq(t), "the draft")
+	got, _ := a.runChainSteps(ctx, turnReq(t), "the draft", nil)
 	if got != "the draft" {
 		t.Errorf("answer = %q", got)
 	}
@@ -185,7 +185,7 @@ func TestASingleStepChainRunsNothingExtra(t *testing.T) {
 	route := &Route{StartLabel: "drafter", Steps: []ResolveStep{
 		{Provider: config.ProviderConfig{Label: "drafter"}, Role: "primary"},
 	}}
-	got := a.runChainSteps(WithRoute(context.Background(), route), turnReq(t), "the draft")
+	got, _ := a.runChainSteps(WithRoute(context.Background(), route), turnReq(t), "the draft", nil)
 	if got != "the draft" {
 		t.Errorf("answer = %q", got)
 	}
@@ -199,7 +199,7 @@ func TestNoRouteRunsNothingExtra(t *testing.T) {
 	t.Parallel()
 	prompts := &[]string{}
 	a, _ := stepAgent(t, &echoProvider{prompts: prompts}, "")
-	got := a.runChainSteps(context.Background(), turnReq(t), "the draft")
+	got, _ := a.runChainSteps(context.Background(), turnReq(t), "the draft", nil)
 	if got != "the draft" {
 		t.Errorf("answer = %q", got)
 	}
@@ -233,7 +233,7 @@ func TestAStepGetsNoTools(t *testing.T) {
 
 	req := turnReq(t)
 	req.Tools = []Tool{{Name: "read_file"}}
-	a.runChainSteps(ctx, req, "the draft")
+	a.runChainSteps(ctx, req, "the draft", nil)
 
 	if len(seen.Tools) != 0 {
 		t.Errorf("the step was advertised %d tools", len(seen.Tools))
@@ -420,9 +420,13 @@ func TestAStepsBackupIsNotSentTheStepsModel(t *testing.T) {
 	entry, _ := a.cfg.Providers.Get("reviewer")
 	entry.Backup = "spare"
 	a.cfg.Providers.Register(entry)
-	a.cfg.Providers.Register(ProviderEntry{Label: "spare", Model: "spare-model", TrustTier: types.TrustPrivate, Client: modelProvider{models: &models}})
-	if got := a.runChainSteps(ctx, turnReq(t), "the draft"); got != "reviewed by the spare" {
+	a.cfg.Providers.Register(ProviderEntry{Label: "spare", Model: "spare-model", TrustTier: types.TrustPrivate, Client: modelProvider{models: &models}, ContextTokens: testContextWindow})
+	got, usage := a.runChainSteps(ctx, turnReq(t), "the draft", &turn.ContextUsage{WindowTokens: 200_000})
+	if got != "reviewed by the spare" {
 		t.Fatalf("answer = %q; the step did not fail over to the spare", got)
+	}
+	if usage == nil || usage.WindowTokens != testContextWindow {
+		t.Fatalf("reply context = %+v, want the spare's window", usage)
 	}
 	if len(models) != 1 || models[0] != "" {
 		t.Fatalf("the spare was asked for model %q; it should use its own configured model", models)

@@ -228,6 +228,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		// message is one the model reads next turn and reasons about.
 		Reply: s.cfg.Notices.Append(reqCtx, "rest",
 			sessionRef.ChannelID, noticeSubject(claims), resp.Reply),
+		ContextUsage:       resp.ContextUsage,
 		NeedsConfirmation:  resp.NeedsConfirmation,
 		ConfirmationReason: confirmationReason,
 		PromptID:           lastPromptID,

@@ -26,6 +26,7 @@ const (
 	chatTurnMaxActive      = 16 // per channel handler, REST, Slack and Telegram alike
 	chatTurnMaxOwnerActive = 4
 	chatTurnMaxBytes       = 512 << 10
+	chatTurnPayloadLimit   = chatTurnMaxBytes - 4096
 )
 
 // turnCapacityReply is what a channel tells a user whose turn arrived past chatTurnMaxActive.
@@ -337,7 +338,7 @@ func (t *chatTurns) event(owner, id, event string, data json.RawMessage) error {
 		*turn = next
 		return nil
 	}
-	if len(data)+len(next.Message) > chatTurnMaxBytes-4096 {
+	if len(data)+len(next.Message) > chatTurnPayloadLimit {
 		return errors.New("reply exceeds retention limit; inspect recorded conversation")
 	}
 	if err := t.save(&next); err != nil {

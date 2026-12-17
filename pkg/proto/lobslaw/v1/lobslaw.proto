@@ -3358,6 +3358,7 @@ message ConsoleReply {
   string confirmation_reason = 5;
   string prompt_id = 6;
   ConsoleBudget budget = 7;
+  ConsoleContextUsage context_usage = 8;
 }
 message ConsoleBotReply {
   repeated SessionMessage transcript = 101;
@@ -3370,6 +3371,7 @@ message ConsoleBotReply {
   double cost_usd = 6;
   string session_id = 7;
   repeated string tools_attempted = 8;
+  ConsoleContextUsage context_usage = 9;
 }
 message ConsoleConfirmation {
   string prompt_id = 1;
@@ -3657,4 +3659,12 @@ message ChangeSettingResponse {
   int64 before = 3;
   int64 after = 4;
   string source = 5;
+}
+
+// ConsoleContextUsage describes the prompt for the provider request that produced a reply.
+message ConsoleContextUsage {
+  uint64 prompt_tokens = 1;
+  uint64 window_tokens = 2;
+  bool approximate = 3;
+  bool tool_output_withheld = 4;
 }

@@ -235,7 +235,7 @@ func (s *Server) executeChatTurn(ctx context.Context, claims *types.Claims, requ
 		if task, ok := payload.(taskEvidenceEvent); ok {
 			payload = task.ConsoleBotReply
 		}
-		raw, err := protojson.Marshal(payload)
+		raw, err := marshalRetainedChatPayload(payload, len(request.Message))
 		if err == nil {
 			err = s.chatTurns.event(claims.UserID, request.ID, event, raw)
 		}
@@ -296,6 +296,22 @@ func (s *Server) executeChatTurn(ctx context.Context, claims *types.Claims, requ
 			s.log.Error("chat journal final write failed", "err", saveErr)
 		}
 	}
+}
+
+// A reply at the retention limit takes precedence over its optional gauge.
+func marshalRetainedChatPayload(payload proto.Message, messageBytes int) ([]byte, error) {
+	raw, err := protojson.Marshal(payload)
+	if err != nil || len(raw)+messageBytes <= chatTurnPayloadLimit {
+		return raw, err
+	}
+	reply := payload.ProtoReflect()
+	field := reply.Descriptor().Fields().ByName("context_usage")
+	if field == nil || !reply.Has(field) {
+		return raw, nil
+	}
+	copy := proto.Clone(payload)
+	copy.ProtoReflect().Clear(field)
+	return protojson.Marshal(copy)
 }
 
 type retainedResponder struct{ emit chatEmitter }

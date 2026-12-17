@@ -1,5 +1,5 @@
 import { createContext, useCallback, use, useEffect, useRef, useState, type ReactNode } from "react";
-import { ApiError, api, botReply, type ChatTurn, type ReportReference, type TaskMessage, type ToolReceipt } from "../api";
+import { ApiError, api, botReply, type ChatTurn, type ContextUsage, type ReportReference, type TaskMessage, type ToolReceipt } from "../api";
 import { useFeedback } from "./Motion";
 import type { MessageFile } from "../uploads";
 import { useUploadAcceptance } from "./Uploads";
@@ -18,6 +18,7 @@ interface ChatSession {
   messages: ChatMessage[]; historyLoaded: boolean; busy: boolean; working: boolean; draft: string;
   partial: string; liveReply: { id: string; at: number } | null; turnId: string | null;
   notice: string; error: Error | null; reconnecting: boolean;
+  contextUsage?: ContextUsage;
   ask: { id: string; reason: string; action?: string; resource?: string } | null;
 }
 const empty: ChatSession = { messages: [], historyLoaded: false, busy: false, working: false, draft: "", partial: "", liveReply: null, turnId: null, notice: "", error: null, ask: null, reconnecting: false };
@@ -106,7 +107,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       });
       const active = turn.state === "running" || turn.state === "waiting";
       const common = { ...s, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: null,
-        liveReply: active ? { id: replyId, at: at + 1 } : null };
+        liveReply: active ? { id: replyId, at: at + 1 } : null, contextUsage: active ? s.contextUsage : undefined };
       if (turn.event === "needs_confirmation" && active) return { ...common, notice: "Your approval is needed to continue.", ask: {
         id: String(data.promptId ?? data.prompt_id ?? ""), reason: String(data.reason ?? ""), action: String(data.action ?? ""), resource: String(data.resource ?? ""),
       } };
@@ -120,7 +121,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
             tools: reply.toolsUsed, attempts: reply.toolsAttempted, tokens: Number(reply.tokensUsed ?? 0), cost: Number(reply.costUsd ?? 0),
             sessionId: reply.sessionId, transcript: reply.transcript, receipts: reply.receipts }];
         }
-        return { ...common, messages, partial: "", ask: null, notice: "Reply received." };
+        return { ...common, messages, contextUsage: reply.contextUsage, partial: "", ask: null, notice: "Reply received." };
       }
       if (turn.event === "accepted") return { ...common, ask: null, notice: String(data.message ?? "Message joined an active turn."), messages: [...messages.filter((m) => m.id !== replyId), { kind: "said", id: replyId, from: "bot", text: String(data.message ?? "Message accepted."), at: at + 1, notice: true, debugOnly: true }] };
       return { ...common, ask: null, notice: "Reply interrupted.", error: new Error(String(data.message ?? "The reply was interrupted. Review the conversation before sending again.")) };
