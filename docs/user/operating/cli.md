@@ -375,7 +375,7 @@ An operator certificate alone does not change data on a node. A write that goes
 through the cluster port needs all three of: an operator certificate, the
 `operator` role on that person's `[[user]]` entry, and an explicit allow rule for
 the action. Each admitted write is recorded in the audit log. Node certificates
-are not affected.
+are not subject to these checks, except on the two methods described below.
 
 | Action | Used by |
 | --- | --- |
@@ -414,18 +414,19 @@ Policy actions match as globs, so a rule with action `memory:*` or `memory:forge
 also grants `memory:forget:all`. Name actions exactly if you want the unscoped
 forget kept separate.
 
-A rule with action `skills:*` also matches the skill sharing actions
-(`skills:share:export`, `skills:share:install`, `skills:share:activate`). Name the
-actions exactly if you want sharing kept separate.
+A rule with action `skills:*` also matches the skill sharing actions, but sharing is
+evaluated against an owner resource such as `user:alice`, so only a rule whose
+resource matches that too would admit them.
 
 Two methods are stricter. `DecideEnrolment` is a person's decision, so a node
 certificate is refused outright and an operator certificate still needs the role and
-the `enrolment:decide` grant. `AuditService.Append` is for nodes only: an operator
-certificate is refused whatever rules exist.
+the `enrolment:decide` grant (see
+[operator credentials](../security/operator-credentials.md)). `AuditService.Append`
+is for nodes only: an operator certificate is refused whatever rules exist.
 
-For an operator certificate the recorded identity is the certificate's common name,
-not the value in the request. This covers the skill `imported_by`, the learning
-`approved_by` and `decided_by`, and the commitment owner. An imported skill is stored
+For an operator certificate the recorded identity comes from the certificate, not
+the request: the common name for the skill `imported_by` and the learning
+`approved_by` and `decided_by`, and `user:<common name>` for the commitment owner. An imported skill is stored
 at the signed tier only when its signature verifies; an unsigned bundle asking for it
 is stored at the operator tier.
 

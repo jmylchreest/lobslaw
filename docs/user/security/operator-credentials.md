@@ -145,6 +145,27 @@ lobslaw enrol list
 lobslaw enrol approve 4f2a9c... --fingerprint SHA256:a3:9f:...:b1
 ```
 
+Approving from the CLI needs more than the certificate. The name on that
+certificate must have a `[[user]]` entry holding the `operator` role, and a policy
+rule must allow `enrolment:decide`. This includes the first, bootstrap operator:
+
+```toml
+[[user]]
+id = "alice"
+roles = ["operator"]
+
+[[policy.rules]]
+id = "operator-enrolment"
+subject = "role:operator"
+action = "enrolment:decide"
+resource = "enrolment:*"
+effect = "allow"
+priority = 50
+```
+
+Node certificates cannot approve enrolments. See "Operator data writes" in the
+[CLI reference](../operating/cli.md) for the other actions that need a grant.
+
 The chat question goes to whoever holds the **owner** scope, and **only they can
 answer it** — the button is visible to everyone in a group chat, but a tap from
 anyone else is refused and told why. There is no "always" button: a standing
