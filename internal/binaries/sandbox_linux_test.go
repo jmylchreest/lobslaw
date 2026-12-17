@@ -46,6 +46,11 @@ func requireLandlock(t *testing.T, err error, out string) {
 
 func TestSandboxRunnerConfinesInstallers(t *testing.T) {
 	prefix, data := confinedDirs(t)
+	home, err := os.MkdirTemp("/var/tmp", "lw-home-")
+	if err != nil {
+		t.Skipf("no writable /var/tmp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	r := sandboxRunner{prefix: prefix}
 	env := installEnv(prefix, nil)
 	ctx := context.Background()
@@ -56,18 +61,24 @@ func TestSandboxRunnerConfinesInstallers(t *testing.T) {
 		t.Fatalf("write inside prefix: out=%q err=%v", out, err)
 	}
 
-	for _, script := range []string{"cat " + data + "/memory.key", "cat /proc/" + strconv.Itoa(os.Getpid()) + "/environ >/dev/null"} {
-		if out, err := (ShellRunner{}).Run(ctx, "/bin/sh", []string{"-c", script}, env); err != nil {
-			t.Fatalf("control %q fails even unsandboxed: %v (%s)", script, err, out)
-		}
-	}
-
-	for name, script := range map[string]string{
+	denied := map[string]string{
 		"write outside prefix": "echo x > " + data + "/new",
 		"read data dir":        "cat " + data + "/memory.key",
 		"read node environ":    "cat /proc/" + strconv.Itoa(os.Getpid()) + "/environ",
-		"write to home":        "echo x > /root/.x",
-	} {
+		"write to home":        "echo x > " + home + "/.x",
+		"read etc hostname":    "cat /etc/hostname",
+	}
+	for name, script := range denied {
+		if name == "read etc hostname" {
+			if _, err := os.Stat("/etc/hostname"); err != nil {
+				continue
+			}
+		}
+		if out, err := (ShellRunner{}).Run(ctx, "/bin/sh", []string{"-c", script}, env); err != nil {
+			t.Fatalf("control %q fails even unsandboxed: %v (%s)", name, err, out)
+		}
+		_ = os.Remove(data + "/new")
+		_ = os.Remove(home + "/.x")
 		t.Run(name, func(t *testing.T) {
 			out, err := r.Run(ctx, "/bin/sh", []string{"-c", script}, env)
 			if err == nil {
@@ -78,8 +89,47 @@ func TestSandboxRunnerConfinesInstallers(t *testing.T) {
 			}
 		})
 	}
-	if _, err := os.Stat(filepath.Join(data, "new")); err == nil {
-		t.Error("file was created outside the prefix")
+	for _, p := range []string{data + "/new", home + "/.x"} {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("%s was created outside the prefix", p)
+		}
+	}
+
+	for _, path := range []string{"/etc/passwd", "/etc/resolv.conf", "/etc/ssl"} {
+		if _, err := os.Stat(path); err != nil {
+			continue
+		}
+		if out, err := r.Run(ctx, "/bin/sh", []string{"-c", "test -r " + path + " && ls -d " + path}, env); err != nil {
+			t.Errorf("%s should stay readable: %v (%s)", path, err, out)
+		}
+	}
+}
+
+func TestSandboxRunnerSurvivesUnreadableCwd(t *testing.T) {
+	prefix, data := confinedDirs(t)
+	t.Chdir(data)
+	out, err := sandboxRunner{prefix: prefix}.Run(context.Background(), "/bin/sh", []string{"-c", "ls . >/dev/null && pwd"}, installEnv(prefix, nil))
+	requireLandlock(t, err, out)
+	if err != nil {
+		t.Fatalf("run from an unreadable node cwd: %v (%s)", err, out)
+	}
+	if got := strings.TrimSpace(out); got != prefix+"/home" {
+		t.Errorf("cwd = %q, want %q", got, prefix+"/home")
+	}
+}
+
+func TestCaptureHelpRunsSandboxed(t *testing.T) {
+	setSecrets(t)
+	prefix, _ := confinedDirs(t)
+	s := New(Config{InstallPrefix: prefix, Logger: quietLogger()})
+	got := s.CaptureHelp(context.Background(), "/usr/bin/env", "/usr/bin/env")
+	if got == "" {
+		t.Skip("sandbox or env unavailable here")
+	}
+	for _, n := range secretNames {
+		if strings.Contains(got, n) {
+			t.Errorf("%s visible to captured help", n)
+		}
 	}
 }
 

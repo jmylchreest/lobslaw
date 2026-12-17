@@ -17,6 +17,9 @@ func TestInstallPolicyWritablePaths(t *testing.T) {
 
 	var writable []string
 	for _, m := range p.Mounts {
+		if m.Path == "/etc" {
+			t.Error("policy grants all of /etc")
+		}
 		if m.Write {
 			writable = append(writable, m.Path)
 		}
@@ -154,5 +157,35 @@ func TestUserModeInstallsStayOnSandboxedRunner(t *testing.T) {
 	}
 	if len(r.sandboxed.calls) != 1 || len(r.privileged.calls) != 0 {
 		t.Fatalf("sandboxed=%d privileged=%d", len(r.sandboxed.calls), len(r.privileged.calls))
+	}
+}
+
+func TestInstallPolicyEtcEntriesAreSpecific(t *testing.T) {
+	for _, m := range installPolicy("/p").Mounts {
+		if strings.HasPrefix(m.Path, "/etc/") && (strings.Contains(m.Path, "lobslaw") || m.Write || m.Exec) {
+			t.Errorf("bad /etc mount %+v", m)
+		}
+	}
+}
+
+func TestCaptureHelpUsesAllowlistedEnv(t *testing.T) {
+	setSecrets(t)
+	rec := &envRecorder{out: func(string, []string) string { return " usage: x \n" }}
+	s := New(Config{InstallPrefix: t.TempDir(), Runner: rec, Logger: quietLogger()})
+	if got := s.CaptureHelp(context.Background(), "x", ""); got != "usage: x" {
+		t.Fatalf("help = %q", got)
+	}
+	if len(rec.calls) != 1 || rec.calls[0].name != "x" || !slices.Equal(rec.calls[0].args, []string{"--help"}) {
+		t.Fatalf("calls = %+v", rec.calls)
+	}
+	assertCleanEnv(t, "help", rec.calls[0].env)
+}
+
+func TestCaptureHelpSkippedWhenSandboxRefuses(t *testing.T) {
+	s := New(Config{Logger: quietLogger()})
+	for range 2 {
+		if got := s.CaptureHelp(context.Background(), "echo", "echo hi"); got != "" {
+			t.Fatalf("help ran unconfined: %q", got)
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os/exec"
 	"strings"
+	"sync"
 )
 
 // Satisfier resolves "I need binary X on PATH" against a pool of
@@ -22,6 +23,8 @@ type Satisfier struct {
 	runner   ProcessRunner
 	log      *slog.Logger
 	prefix   string
+
+	helpRefusal sync.Once
 }
 
 // Config wires the Satisfier. HTTPClient powers the curl-sh manager

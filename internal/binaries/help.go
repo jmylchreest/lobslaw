@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -15,12 +14,8 @@ import (
 // predictable.
 const MaxHelpOutput = 6 << 10 // 6 KiB
 
-// CaptureHelp runs the supplied helpCmd (default: "<name> --help"),
-// captures combined stdout+stderr, truncates to MaxHelpOutput, and
-// returns it. Errors are silenced — a non-zero exit is fine; many
-// tools print their help to stderr and return non-zero. Empty
-// output means "no help captured" and the caller skips persistence.
-func CaptureHelp(ctx context.Context, binaryName, helpCmd string) string {
+// CaptureHelp runs helpCmd (default "<name> --help") through the install runner with the allowlisted env and returns its truncated output, or "" when the sandbox refuses.
+func (s *Satisfier) CaptureHelp(ctx context.Context, binaryName, helpCmd string) string {
 	if strings.TrimSpace(helpCmd) == "" {
 		helpCmd = binaryName + " --help"
 	}
@@ -28,13 +23,17 @@ func CaptureHelp(ctx context.Context, binaryName, helpCmd string) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	cmd := exec.CommandContext(ctx, parts[0], parts[1:]...)
-	out, _ := cmd.CombinedOutput()
-	s := string(out)
-	if len(s) > MaxHelpOutput {
-		s = s[:MaxHelpOutput] + "\n…(truncated)\n"
+	out, err := s.runner.Run(ctx, parts[0], parts[1:], installEnv(s.prefix, nil))
+	if errors.Is(err, errNoInstallPrefix) || errors.Is(err, errSandboxUnavailable) {
+		s.helpRefusal.Do(func() {
+			s.log.Info("binaries: help capture skipped, the install sandbox cannot be enforced", "err", err)
+		})
+		return ""
 	}
-	return strings.TrimSpace(s)
+	if len(out) > MaxHelpOutput {
+		out = out[:MaxHelpOutput] + "\n…(truncated)\n"
+	}
+	return strings.TrimSpace(out)
 }
 
 // WriteHelp persists captured help text under the install prefix at

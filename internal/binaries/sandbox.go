@@ -29,6 +29,8 @@ func (r sandboxRunner) Run(ctx context.Context, name string, args []string, env 
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = env
+	// DECISION: start in <prefix>/home, since the node's own cwd is outside the policy and breaks tools that read ./go.mod.
+	cmd.Dir = installHome(r.prefix)
 	conf, err := sandbox.Apply(cmd, installPolicy(r.prefix))
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", errSandboxUnavailable, err)
@@ -68,6 +70,12 @@ func forPrivileged(r ProcessRunner) ProcessRunner {
 	return r
 }
 
+// installEtcPaths are the only /etc entries installers may read: CA trust, name resolution and account lookups, never the node's /etc/lobslaw.
+var installEtcPaths = []string{
+	"/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts",
+	"/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/gitconfig",
+}
+
 // installPolicy confines an installer: system trees read-only, the prefix and scratch writable, nothing of the node's data or config readable.
 func installPolicy(prefix string) *sandbox.Policy {
 	mounts := []sandbox.PolicyMount{
@@ -77,7 +85,6 @@ func installPolicy(prefix string) *sandbox.Policy {
 		{Path: "/lib", Read: true, Exec: true},
 		{Path: "/lib64", Read: true, Exec: true},
 		{Path: "/opt", Read: true, Exec: true},
-		{Path: "/etc", Read: true},
 		{Path: "/dev/zero", Read: true},
 		{Path: "/dev/random", Read: true},
 		{Path: "/dev/urandom", Read: true},
@@ -86,6 +93,9 @@ func installPolicy(prefix string) *sandbox.Policy {
 		{Path: "/dev/full", Read: true, Write: true},
 		{Path: "/dev/shm", Read: true, Write: true},
 		{Path: prefix, Read: true, Write: true, Exec: true},
+	}
+	for _, p := range installEtcPaths {
+		mounts = append(mounts, sandbox.PolicyMount{Path: p, Read: true})
 	}
 	return &sandbox.Policy{
 		NoNewPrivs: true,

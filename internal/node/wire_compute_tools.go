@@ -473,7 +473,7 @@ func (n *Node) autoInstallBinary(ctx context.Context, satisfier *binaries.Satisf
 		if !fresh && binaries.ReadHelp(n.cfg.Security.BinaryInstallPrefix, decl.Name) != "" {
 			return
 		}
-		helpOut := binaries.CaptureHelp(ctx, decl.Name, decl.HelpCommand)
+		helpOut := satisfier.CaptureHelp(ctx, decl.Name, decl.HelpCommand)
 		if helpOut == "" {
 			return
 		}

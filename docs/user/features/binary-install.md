@@ -74,7 +74,7 @@ Installers and bootstraps never inherit the node's environment. They see only `P
 On Linux every user-mode install and bootstrap also runs under Landlock with `NoNewPrivs`:
 
 - Read and execute: `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64` and `/opt`.
-- Read only: `/etc` and the harmless device nodes.
+- Read only: the CA trust, name resolution and account files under `/etc` (`/etc/ssl`, `/etc/ca-certificates`, `/etc/pki`, `/etc/resolv.conf`, `/etc/hosts`, `/etc/nsswitch.conf`, `/etc/passwd`, `/etc/group`, `/etc/gitconfig`) and the harmless device nodes. The rest of `/etc`, including `/etc/lobslaw`, is unreadable.
 - Read and write: `/tmp`, `/dev/null`, `/dev/full`, `/dev/shm` and the install prefix (also executable).
 - Nothing else. The node's data and config directories, other home directories and `/proc` are unreadable, so an install hook cannot read the memory key file, raft state or the node's own environment.
 
