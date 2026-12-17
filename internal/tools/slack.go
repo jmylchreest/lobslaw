@@ -154,7 +154,8 @@ func SlackToolDefs() []*types.ToolDef {
 				"required": ["channel"],
 				"additionalProperties": false
 			}`, maxSlackReadLimit, defaultSlackReadLimit)),
-			RiskTier: types.RiskCommunicating,
+			RiskTier:        types.RiskCommunicating,
+			OutputUntrusted: new(true),
 		},
 		{
 			Name:        "slack_search",
@@ -170,7 +171,8 @@ func SlackToolDefs() []*types.ToolDef {
 				"required": ["query"],
 				"additionalProperties": false
 			}`, maxSlackSearchLimit, defaultSlackSearchLimit)),
-			RiskTier: types.RiskCommunicating,
+			RiskTier:        types.RiskCommunicating,
+			OutputUntrusted: new(true),
 		},
 	}
 }

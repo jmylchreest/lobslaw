@@ -93,6 +93,7 @@ func (m MountMode) String() string {
 // because it knows the path. This is the storage-isolation contract.
 type MountResolver struct {
 	untrusted []untrustedMountRoot
+	inbound   []untrustedMountRoot
 	mu        sync.RWMutex
 	mounts    map[string]mountEntry
 	// roots holds each mount's directory handle, opened at Register so a later symlink swap in the root path is not followed.

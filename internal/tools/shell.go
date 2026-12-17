@@ -53,6 +53,8 @@ func ShellToolDef() *types.ToolDef {
 		// the model cannot call is one it keeps trying.
 		RecommendTools: []string{"read_file", "list_files", "glob", "grep", "edit_file", "write_file"},
 		RiskTier:       types.RiskIrreversible,
+		// Output can come from any file or network source the command touches.
+		OutputUntrusted: new(true),
 	}
 }
 

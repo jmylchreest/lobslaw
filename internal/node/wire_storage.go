@@ -76,6 +76,8 @@ func (n *Node) refreshMountResolver() {
 	}
 	// Exposure roots grant no filesystem access, including for remote mounts inside local ones.
 	n.mountResolver.SetUntrustedRoots(untrusted)
+	// Inbound attachments are written by anyone who can message the bot.
+	n.mountResolver.SetInboundRoots([]string{n.incomingDir()})
 
 	for _, m := range n.cfg.Storage.Mounts {
 		if m.Label == "" || m.Type != "local" || m.Path == "" {
