@@ -17,9 +17,7 @@ import (
 	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
-// bootstrapRecipe is one well-known manager's pinned installer. A
-// script recipe (uv) pins a versioned URL by SHA-256; a git recipe
-// (brew) pins a commit. A recipe missing its pin is refused.
+// bootstrapRecipe is one manager's pinned installer: a script by SHA-256 or a git repo by commit, refused when unpinned.
 type bootstrapRecipe struct {
 	URL            string
 	Version        string
