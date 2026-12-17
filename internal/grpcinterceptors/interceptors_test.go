@@ -21,6 +21,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/logging"
 	"github.com/jmylchreest/lobslaw/pkg/mtls"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 func TestRequestIDAttachesLoggerWithID(t *testing.T) {
@@ -173,6 +174,26 @@ func TestOperatorCannotAssertTurnIdentity(t *testing.T) {
 	}
 }
 
+func TestOperatorIsRefusedOnNodeService(t *testing.T) {
+	t.Parallel()
+	for _, method := range []string{
+		pb.NodeService_Propose_FullMethodName,
+		pb.NodeService_AddMember_FullMethodName,
+		persistenceEndpoint(pb.NodeService_Propose_FullMethodName),
+		persistenceEndpoint(pb.NodeService_AddMember_FullMethodName),
+	} {
+		info := &grpc.UnaryServerInfo{FullMethod: method}
+		called := false
+		_, err := OperatorNotAPeer()(ctxWithCert(certWithOU(t, mtls.OperatorOU)), nil, info, func(context.Context, any) (any, error) { called = true; return nil, nil })
+		if err != ErrOperatorNotAPeer || called {
+			t.Errorf("%s: operator err = %v, handler ran = %v", method, err, called)
+		}
+		if _, err := OperatorNotAPeer()(ctxWithCert(certWithOU(t)), nil, info, func(context.Context, any) (any, error) { return nil, nil }); err != nil {
+			t.Errorf("%s: node refused: %v", method, err)
+		}
+	}
+}
+
 // Raft's transport is STREAMING. Without this half the guard covers
 // nothing that matters.
 func TestAnOperatorIsRefusedOnTheRaftStream(t *testing.T) {
@@ -257,7 +278,7 @@ func TestAnUnidentifiedCallerIsNotBlockedElsewhere(t *testing.T) {
 	t.Parallel()
 	h := func(context.Context, any) (any, error) { return "ok", nil }
 	if _, err := OperatorNotAPeer()(context.Background(), nil,
-		&grpc.UnaryServerInfo{FullMethod: "/lobslaw.v1.NodeService/Health"}, h); err != nil {
+		&grpc.UnaryServerInfo{FullMethod: "/lobslaw.v1.PolicyService/ListRules"}, h); err != nil {
 		t.Errorf("an ordinary call was refused: %v", err)
 	}
 }

@@ -204,7 +204,7 @@ const proposeTimeout = 10 * time.Second
 // this gRPC server and the same cluster mTLS identity, and already
 // accepts arbitrary log replication from any member — the trust
 // boundary is cluster membership, which mTLS enforces, not this
-// method. What it does add is a path that bypasses the *service*
+// method. Operator certs are refused by the OperatorNotAPeer interceptor. What it does add is a path that bypasses the *service*
 // layer's validation, so it must never be reachable from the gateway:
 // entries arrive pre-marshalled and are applied as given.
 func (s *Service) Propose(ctx context.Context, req *lobslawv1.ProposeRequest) (*lobslawv1.ProposeResponse, error) {
