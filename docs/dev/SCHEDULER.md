@@ -134,7 +134,7 @@ The one genuine edge case where "exactly once" can break: an isolated former-lea
 
 Mitigations, in order of cost:
 
-1. **Accept it** and document. For a personal assistant, a rare duplicate on partition heal is tolerable; lease default is 250ms so the window is tiny.
+1. **Accept it** and document. For a personal assistant, a rare duplicate on partition heal is tolerable. The default Raft leader lease is 1 second.
 2. **Leader-only scheduler** — only one node walks due records. Simpler, loses the N-nodes-share-work model, and makes the leader a bottleneck.
 3. **Idempotent handlers** keyed by `(task_id, fire_timestamp)` so a duplicate dispatch is a no-op at the side-effect layer. Correct long-term answer; each handler opts in.
 

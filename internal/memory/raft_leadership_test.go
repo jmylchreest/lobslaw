@@ -224,6 +224,21 @@ func TestPublishLeadershipReconciles(t *testing.T) {
 	}
 }
 
+func TestNewRaftDefaultTimeouts(t *testing.T) {
+	t.Parallel()
+	node := newSingleNodeRaft(t, false)
+	cfg := node.Raft.ReloadableConfig()
+	if cfg.HeartbeatTimeout != time.Second || cfg.ElectionTimeout != 2*time.Second {
+		t.Fatalf("heartbeat = %v, election = %v; want 1s and 2s", cfg.HeartbeatTimeout, cfg.ElectionTimeout)
+	}
+	// Raft validates lease <= heartbeat <= election at construction.
+	// ReloadConfig keeps the live lease and revalidates it against the new heartbeat.
+	cfg.HeartbeatTimeout = 500 * time.Millisecond
+	if err := node.Raft.ReloadConfig(cfg); err == nil || !strings.Contains(err.Error(), "LeaderLeaseTimeout") {
+		t.Fatalf("Raft must reject a 500ms heartbeat because the effective leader lease is longer, got %v", err)
+	}
+}
+
 func TestWaitForLeaderReturnsOnceLeader(t *testing.T) {
 	t.Parallel()
 	if err := newSingleNodeRaft(t, true).WaitForLeader(t.Context(), time.Hour); err != nil {
