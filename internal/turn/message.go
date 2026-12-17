@@ -15,6 +15,10 @@ const (
 	ReceiptUnknown          = "outcome_unknown"
 )
 
+// RoleCheckpoint marks a note the agent saved during a turn. Providers receive it
+// as a user message, but nobody typed it, so it must never be shown as one.
+const RoleCheckpoint = "checkpoint"
+
 // Message is one turn in a conversation. Role + content match
 // OpenAI's shape; ToolCalls / ToolCallID are populated for the
 // tool-calling round-trip.
@@ -23,7 +27,7 @@ type Message struct {
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	// Retained turn identity lets edits remove tool messages without exposing it to providers.
 	TurnID string `json:"-"`
-	// Role is one of "system" | "user" | "assistant" | "tool".
+	// Role is one of "system" | "user" | "assistant" | "tool" | RoleCheckpoint.
 	Role string
 
 	// Content is the text of the message. For role="tool" this is

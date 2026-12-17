@@ -9,6 +9,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -102,6 +103,74 @@ func resumeCheckpointTestTurn(t *testing.T, agent *Agent, req ProcessMessageRequ
 	resp, err := resumed.ResumeFromConfirmation(t.Context(), restored.Request, restored.Messages)
 	if err != nil || resp.Reply != "done" || resp.BudgetState.SpendUSD != 1 {
 		t.Fatalf("want final answer with checkpoint spend preserved, got %+v, %v", resp, err)
+	}
+}
+
+// A note that does not fit is left out of the request, not allowed to stop the turn.
+func TestTurnCheckpointNeverStopsAViableTurn(t *testing.T) {
+	outcomes := map[string]int{}
+	for size := 14000; size <= 19000; size += 100 {
+		run := func(enabled bool) (*ProcessMessageResponse, *agentEnv) {
+			env := newWindowAgent(t, 8192, func(req ChatRequest, _ int) (MockResponse, error) {
+				if strings.HasPrefix(req.Messages[len(req.Messages)-1].Content, checkpointPrompt) {
+					return MockResponse{Content: strings.Repeat("n", checkpointNoteBytes)}, nil
+				}
+				return MockResponse{Content: "done"}, nil
+			})
+			env.agent.cfg.ContextBudget.TurnCheckpoints = enabled
+			budget := mkBudget(t, BudgetCaps{})
+			messages := evidenceConversation(14000)
+			// Fixed text the fitter cannot shorten.
+			messages[1].Content = strings.Repeat("q", size-6000)
+			resp, err := env.agent.runLoop(WithBudget(t.Context(), budget), ProcessMessageRequest{Budget: budget}, messages, &ProcessMessageResponse{}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return resp, env
+		}
+		off, _ := run(false)
+		on, env := run(true)
+		if off.Reply != on.Reply {
+			t.Fatalf("size %d: checkpoints changed the reply from %q to %q", size, off.Reply, on.Reply)
+		}
+		calls := env.mock.Calls()
+		saved := slices.ContainsFunc(on.Messages, isTurnCheckpoint)
+		switch {
+		case off.Reply != "done":
+			outcomes["too large"]++
+		case len(calls) == 1:
+			outcomes["skipped"]++
+		case slices.ContainsFunc(calls[len(calls)-1].Messages, isTurnCheckpoint):
+			outcomes["sent"]++
+		default:
+			outcomes["left out"]++
+			if !saved {
+				t.Fatal("a paid checkpoint must stay in the transcript, so a resumed turn does not buy another")
+			}
+		}
+	}
+	for _, want := range []string{"sent", "left out", "skipped", "too large"} {
+		if outcomes[want] == 0 {
+			t.Errorf("no size reached the %q case: %v", want, outcomes)
+		}
+	}
+}
+
+func TestRestoreCheckpointsKeepsOrder(t *testing.T) {
+	note := Message{Role: turn.RoleCheckpoint, Content: "note"}
+	before := append(evidenceConversation(10), note, Message{Role: "assistant", Content: "next"})
+	sent := withoutCheckpoints(before)
+	sent[3].Content = "shortened"
+	got := restoreCheckpoints(before, sent)
+	if len(got) != len(before) || got[3].Content != "shortened" || !isTurnCheckpoint(got[4]) || got[5].Content != "next" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestCheckpointRoleReachesProvidersAsUser(t *testing.T) {
+	out := toOpenAIRequest(ChatRequest{Messages: []Message{{Role: turn.RoleCheckpoint, Content: "note"}}}, "m")
+	if out.Messages[0].Role != "user" {
+		t.Fatalf("got role %q", out.Messages[0].Role)
 	}
 }
 

@@ -192,6 +192,11 @@ func (a *Agent) fitAttempt(ctx context.Context, req ChatRequest, entry ProviderE
 		return req, nil
 	}
 	fitted, fit, err := fitContextWindow(req.Messages, req.Tools, window, reserve)
+	if err != nil && slices.ContainsFunc(req.Messages, isTurnCheckpoint) {
+		// A checkpoint cannot be shortened, and must not stop a request that fits without it.
+		a.cfg.Logger.Warn("agent: checkpoint left out to fit the context window", "label", entry.Label, "window_tokens", window)
+		fitted, fit, err = fitContextWindow(withoutCheckpoints(req.Messages), req.Tools, window, reserve)
+	}
 	if err != nil {
 		return req, err
 	}

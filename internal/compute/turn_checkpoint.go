@@ -38,12 +38,33 @@ type turnCheckpoint struct {
 }
 
 func isTurnCheckpoint(message Message) bool {
-	return message.Role == "user" && strings.HasPrefix(message.Content, checkpointHeading+"<untrusted source=\"turn-checkpoint:")
+	return message.Role == turn.RoleCheckpoint
+}
+
+func withoutCheckpoints(messages []Message) []Message {
+	return slices.DeleteFunc(slices.Clone(messages), isTurnCheckpoint)
+}
+
+// restoreCheckpoints puts back notes that fitting left out of one request. The
+// transcript keeps them, so a resumed turn knows its checkpoint is already spent.
+func restoreCheckpoints(before, sent []Message) []Message {
+	if len(sent) == len(before) {
+		return sent
+	}
+	out := make([]Message, 0, len(before))
+	for _, message := range before {
+		if isTurnCheckpoint(message) {
+			out = append(out, message)
+		} else if len(sent) > 0 {
+			out, sent = append(out, sent[0]), sent[1:]
+		}
+	}
+	return append(out, sent...)
 }
 
 func currentTurnStart(messages []Message) int {
 	for i, message := range slices.Backward(messages) {
-		if message.Role == "user" && !isTurnCheckpoint(message) {
+		if message.Role == "user" {
 			return i
 		}
 	}
@@ -75,10 +96,10 @@ func (a *Agent) callTurnRound(ctx context.Context, req ProcessMessageRequest, me
 		ctx = context.WithValue(ctx, checkpointKey{}, checkpoint)
 	}
 	response, err := a.callLLM(ctx, req, messages)
+	if checkpoint != nil && checkpoint.record != nil {
+		messages = append(slices.Clone(messages), *checkpoint.record)
+	}
 	if err != nil {
-		if checkpoint != nil && checkpoint.record != nil {
-			messages = append(slices.Clone(messages), *checkpoint.record)
-		}
 		return nil, messages, err
 	}
 	attribution.noteLLMCall(response.pricing)
@@ -91,7 +112,7 @@ func (a *Agent) callTurnRound(ctx context.Context, req ProcessMessageRequest, me
 			checkpoint.tokenDelta = response.Usage.PromptTokens - estimated
 		}
 	}
-	return response, response.sent, nil
+	return response, restoreCheckpoints(messages, response.sent), nil
 }
 
 // maybeCheckpoint runs only for an eligible provider, before fitting its normal request.
@@ -116,6 +137,10 @@ func (a *Agent) maybeCheckpoint(ctx context.Context, req *ChatRequest, entry Pro
 	if facts == "" {
 		return nil
 	}
+	// Do not pay for a note when even the runtime facts could not be sent.
+	if _, _, err := fitContextWindow(append(slices.Clone(req.Messages), checkpointRecord(ctx, facts)), req.Tools, window, reserve); err != nil {
+		return nil
+	}
 	prompt, ok := state.buildPrompt(*req, entry.Label, window, min(reserve, checkpointMaxTokens), start+latestBatch, facts)
 	if !ok {
 		return nil
@@ -128,12 +153,7 @@ func (a *Agent) maybeCheckpoint(ctx context.Context, req *ChatRequest, entry Pro
 	}
 	state.used = true
 	note := a.requestCheckpoint(ctx, prompt, entry, state)
-	record := Message{
-		Role:                "user",
-		Content:             checkpointHeading + facts + checkpointBlock("turn-checkpoint:findings", note),
-		UntrustedExposure:   turn.ExposureFrom(ctx),
-		ConnectorProvenance: turn.ProvenanceFrom(ctx),
-	}
+	record := checkpointRecord(ctx, facts+checkpointBlock("turn-checkpoint:findings", note))
 	state.record = &record
 	req.Messages = append(slices.Clone(req.Messages), record)
 	if err := ctx.Err(); err != nil {
@@ -146,6 +166,15 @@ func (a *Agent) maybeCheckpoint(ctx context.Context, req *ChatRequest, entry Pro
 		return errCheckpointBudget
 	}
 	return nil
+}
+
+func checkpointRecord(ctx context.Context, blocks string) Message {
+	return Message{
+		Role:                turn.RoleCheckpoint,
+		Content:             checkpointHeading + blocks,
+		UntrustedExposure:   turn.ExposureFrom(ctx),
+		ConnectorProvenance: turn.ProvenanceFrom(ctx),
+	}
 }
 
 func lastCheckpointBatch(messages []Message) int {
