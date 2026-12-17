@@ -95,3 +95,20 @@ func TestInboundRootsExposeOnlyInsideTheDirectory(t *testing.T) {
 		})
 	}
 }
+
+func TestInboundRootRelativePathIsResolved(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.MkdirAll(filepath.Join("incoming", "turn1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	upload := filepath.Join(dir, "incoming", "turn1", "a.txt")
+	if err := os.WriteFile(upload, []byte("attached"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resolver := NewMountResolver()
+	resolver.SetInboundRoots([]string{"incoming"})
+	if exposed, _ := resolver.pathExposure(upload, false); !exposed {
+		t.Fatal("relative incoming dir did not expose an absolute attachment path")
+	}
+}

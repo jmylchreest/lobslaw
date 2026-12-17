@@ -34,7 +34,12 @@ func (r *MountResolver) SetUntrustedRoots(paths []string) {
 func (r *MountResolver) SetInboundRoots(paths []string) {
 	roots := make([]untrustedMountRoot, 0, len(paths))
 	for _, path := range paths {
-		entry := untrustedMountRoot{root: filepath.Clean(path)}
+		// DECISION: writers resolve a relative dir against the cwd, so Abs matches them; if Abs fails the root is dropped, as no file can be matched to it.
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			continue
+		}
+		entry := untrustedMountRoot{root: abs}
 		if real, err := filepath.EvalSymlinks(entry.root); err == nil {
 			entry.realRoot = real
 		}
