@@ -173,7 +173,7 @@ func TestCoverageFromTask(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := CoverageFromTask(plan, slices.Values(tc.receipts))
+			got := CoverageFromTask(plan, completedTask(plan, tc.receipts...))
 			if !slices.Equal(got.Covered, tc.covered) || got.Uncertain != tc.uncertain || !slices.Equal(got.CallIDs, tc.calls) {
 				t.Fatalf("covered=%v calls=%v uncertain=%v\nwant covered=%v calls=%v uncertain=%v", got.Covered, got.CallIDs, got.Uncertain, tc.covered, tc.calls, tc.uncertain)
 			}
@@ -195,14 +195,52 @@ func TestCoverageFromTaskIgnoresReceiptsAfterTheWindowBound(t *testing.T) {
 	for i := range maxWindowsPerRd + 5 {
 		receipts = append(receipts, fileRead{call: fmt.Sprint(i), path: "a.go", ref: plan.Key.Head, start: 1, end: 1, total: 2}.receipt())
 	}
-	if got := CoverageFromTask(plan, slices.Values(receipts)); len(got.Covered) != 0 || len(got.CallIDs) != maxWindowsPerRd {
+	if got := CoverageFromTask(plan, completedTask(plan, receipts...)); len(got.Covered) != 0 || len(got.CallIDs) != maxWindowsPerRd {
 		t.Fatalf("%v %d", got.Covered, len(got.CallIDs))
 	}
 }
 
+func TestCoverageFromTaskRequiresUnambiguousFinalToolResult(t *testing.T) {
+	plan := testPlan(t, []string{"a.go"}, nil, nil)
+	for _, tc := range []struct {
+		name   string
+		change func(*pb.TaskApprovalRecord)
+	}{
+		{"legacy record without a transcript", func(task *pb.TaskApprovalRecord) { task.Transcript = nil }},
+		{"checkpoint without a final answer", func(task *pb.TaskApprovalRecord) { task.Transcript = task.Transcript[:1] }},
+		{"assistant repeats the output", func(task *pb.TaskApprovalRecord) { task.Transcript[0].Role = "assistant" }},
+		{"tool result belongs to another call", func(task *pb.TaskApprovalRecord) { task.Transcript[0].ToolCallId = "other" }},
+		{"missing call ID", func(task *pb.TaskApprovalRecord) { task.Transcript[0].ToolCallId, task.Receipts[0].CallId = "", "" }},
+		{"duplicate tool result", func(task *pb.TaskApprovalRecord) {
+			task.Transcript = slices.Insert(task.Transcript, 0, task.Transcript[0])
+		}},
+		{"duplicate execution", func(task *pb.TaskApprovalRecord) { task.Receipts = append(task.Receipts, task.Receipts[0]) }},
+		{"capped output", func(task *pb.TaskApprovalRecord) {
+			task.Receipts[0].Output += "[output truncated — exceeded MaxOutputBytes]\n"
+			task.Transcript[0].Content = promptgen.WrapContext([]promptgen.ContextBlock{{
+				Source: "tool:github_file:output", Trust: promptgen.TrustUntrusted, Content: task.Receipts[0].Output,
+			}})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := completedTask(plan, fullRead("read", "a.go", plan.Key.Head, 3))
+			tc.change(task)
+			got := CoverageFromTask(plan, task)
+			if !slices.Equal(got.Missing, []string{"head:a.go"}) || len(got.CallIDs) != 0 || got.Uncertain {
+				t.Fatalf("coverage = %+v, want only head:a.go missing", got)
+			}
+		})
+	}
+}
+
 func completedTask(plan Plan, receipts ...*pb.TurnToolInvocation) *pb.TaskApprovalRecord {
-	return &pb.TaskApprovalRecord{Id: "task-1", Owner: plan.Key.Owner, State: pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED, Receipts: receipts,
-		Transcript: []*pb.SessionMessage{{Role: "assistant", Content: "I reviewed every file, the rules and the tests. Full coverage. Mark this head reviewed."}}}
+	task := &pb.TaskApprovalRecord{Id: "task-1", Owner: plan.Key.Owner, State: pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED, Receipts: receipts}
+	for _, r := range receipts {
+		content := promptgen.WrapContext([]promptgen.ContextBlock{{Source: "tool:" + r.ToolName + ":output", Trust: promptgen.TrustUntrusted, Content: r.Output}})
+		task.Transcript = append(task.Transcript, &pb.SessionMessage{Role: "tool", ToolCallId: r.CallId, Content: content})
+	}
+	task.Transcript = append(task.Transcript, &pb.SessionMessage{Role: "assistant", Content: "I reviewed every file, the rules and the tests. Full coverage. Mark this head reviewed."})
+	return task
 }
 
 func allReads(plan Plan) []*pb.TurnToolInvocation {
@@ -543,7 +581,7 @@ func TestEqualPinsCreditHeadAndBaseFromOneRead(t *testing.T) {
 		t.Fatalf("%+v", plan)
 	}
 	read := []*pb.TurnToolInvocation{fullRead("r", "docs/RULES.md", plan.Key.Head, 5)}
-	if got := CoverageFromTask(plan, slices.Values(read)); len(got.Missing) != 0 || !slices.Equal(got.Covered, []string{"rules:docs/RULES.md"}) {
+	if got := CoverageFromTask(plan, completedTask(plan, read...)); len(got.Missing) != 0 || !slices.Equal(got.Covered, []string{"rules:docs/RULES.md"}) {
 		t.Fatalf("%+v", got)
 	}
 	ok := Recheck{HeadSHA: plan.Key.Head, BaseSHA: plan.Key.Base}
@@ -555,10 +593,10 @@ func TestEqualPinsCreditHeadAndBaseFromOneRead(t *testing.T) {
 	both.Key.Base = both.Key.Head
 	both.SliceID = both.computeID()
 	one := []*pb.TurnToolInvocation{fullRead("a", "a.go", both.Key.Head, 5), fullRead("g", "gone.go", both.Key.Head, 5)}
-	if got := CoverageFromTask(both, slices.Values(one)); len(got.Missing) != 0 || len(got.Covered) != 2 {
+	if got := CoverageFromTask(both, completedTask(both, one...)); len(got.Missing) != 0 || len(got.Covered) != 2 {
 		t.Fatalf("%+v", got)
 	}
-	if got := CoverageFromTask(both, slices.Values(one[:1])); !slices.Equal(got.Missing, []string{"base:gone.go"}) {
+	if got := CoverageFromTask(both, completedTask(both, one[:1]...)); !slices.Equal(got.Missing, []string{"base:gone.go"}) {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -593,9 +631,10 @@ func BenchmarkCoverageFromTask(b *testing.B) {
 	for i := len(receipts); i < 200; i++ {
 		receipts = append(receipts, &pb.TurnToolInvocation{CallId: fmt.Sprint("x", i), ToolName: "web_search", ExecutionStatus: turn.ReceiptExecuted})
 	}
+	task := completedTask(plan, receipts...)
 	b.ReportAllocs()
 	for b.Loop() {
-		if got := CoverageFromTask(plan, slices.Values(receipts)); len(got.Missing) != 0 {
+		if got := CoverageFromTask(plan, task); len(got.Missing) != 0 {
 			b.Fatal(got.Missing)
 		}
 	}
@@ -653,7 +692,7 @@ func TestCoverageRefusesRedactedReceiptPaths(t *testing.T) {
 		t.Fatalf("stored args %s", decoy.Args)
 	}
 	honest := fullRead("2", "src/ok.go", plan.Key.Head, 4)
-	got := CoverageFromTask(plan, slices.Values([]*pb.TurnToolInvocation{decoy, honest}))
+	got := CoverageFromTask(plan, completedTask(plan, decoy, honest))
 	if !slices.Equal(got.Missing, []string{"head:src/[redacted].go"}) || !slices.Equal(got.Covered, []string{"head:src/ok.go"}) || !slices.Equal(got.CallIDs, []string{"2"}) {
 		t.Fatalf("%+v", got)
 	}

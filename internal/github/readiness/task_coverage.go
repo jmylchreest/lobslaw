@@ -3,13 +3,13 @@ package readiness
 import (
 	"cmp"
 	"encoding/json/v2"
-	"iter"
 	"slices"
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -23,7 +23,7 @@ const (
 	untrustedClose  = "\n</untrusted>\n"
 )
 
-// Coverage is what a task's trusted receipts prove it read for one plan.
+// Coverage is what a task's trusted evidence proves it read for one plan.
 type Coverage struct {
 	// Covered and Missing hold "head:path", "base:path" and "rules:path" entries in plan order.
 	Covered []string
@@ -55,8 +55,9 @@ type fileEnvelope struct {
 	Truncated  *bool  `json:"truncated"`
 }
 
-// CoverageFromTask counts only executed github_file receipts pinned to the plan's head or base SHA whose output is our own envelope; the transcript is never read.
-func CoverageFromTask(plan Plan, receipts iter.Seq[*pb.TurnToolInvocation]) Coverage {
+// CoverageFromTask counts only executed, pinned github_file reads whose full
+// output is present in the tool-loop request that produced the review.
+func CoverageFromTask(plan Plan, task *pb.TaskApprovalRecord) Coverage {
 	need := make(map[readKey]struct{}, len(plan.Head)+len(plan.Base)+len(plan.Rules))
 	for _, p := range plan.Head {
 		need[readKey{plan.Key.Head, p}] = struct{}{}
@@ -67,13 +68,25 @@ func CoverageFromTask(plan Plan, receipts iter.Seq[*pb.TurnToolInvocation]) Cove
 	var out Coverage
 	seen := make(map[readKey][]window, len(need))
 	calls := make(map[string]struct{})
-	for r := range receipts {
+	shown := finalToolResults(task.GetTranscript())
+	executions := make(map[string]int)
+	for _, r := range task.GetReceipts() {
+		if r.GetExecutionStatus() == turn.ReceiptExecuted {
+			executions[r.GetCallId()]++
+		}
+	}
+	for _, r := range task.GetReceipts() {
 		switch r.GetExecutionStatus() {
 		case turn.ReceiptUnknown:
 			out.Uncertain = true
 			continue
 		case turn.ReceiptExecuted:
 		default:
+			continue
+		}
+		id := r.GetCallId()
+		content := shown[id]
+		if content == "" || executions[id] != 1 {
 			continue
 		}
 		key, w, ok := plan.readOf(r)
@@ -83,8 +96,15 @@ func CoverageFromTask(plan Plan, receipts iter.Seq[*pb.TurnToolInvocation]) Cove
 		if _, wanted := need[key]; !wanted || len(seen[key]) >= maxWindowsPerRd {
 			continue
 		}
+		// The task receipt already has the same redaction applied by
+		// toolResultMessage. Rebuild its outer wrapper for exact comparison.
+		if content != promptgen.WrapContext([]promptgen.ContextBlock{{
+			Source: "tool:" + ToolFile + ":output", Trust: promptgen.TrustUntrusted, Content: r.GetOutput(),
+		}}) {
+			continue
+		}
 		seen[key] = append(seen[key], w)
-		calls[r.GetCallId()] = struct{}{}
+		calls[id] = struct{}{}
 	}
 	covered := make(map[readKey]bool, len(seen))
 	for key, windows := range seen {
@@ -98,6 +118,36 @@ func CoverageFromTask(plan Plan, receipts iter.Seq[*pb.TurnToolInvocation]) Cove
 	}
 	slices.Sort(out.CallIDs)
 	return out
+}
+
+func hasFinalAnswer(transcript []*pb.SessionMessage) bool {
+	if len(transcript) == 0 {
+		return false
+	}
+	last := transcript[len(transcript)-1]
+	return last.GetRole() == "assistant" && len(last.GetToolCalls()) == 0
+}
+
+// The runtime replaces the tool-loop transcript with each successful provider's
+// fitted messages before appending its answer. Only runtime tool messages are
+// evidence. Missing IDs and ambiguous duplicate results prove nothing.
+func finalToolResults(transcript []*pb.SessionMessage) map[string]string {
+	if !hasFinalAnswer(transcript) {
+		return nil
+	}
+	shown := make(map[string]string)
+	for _, message := range transcript[:len(transcript)-1] {
+		id := message.GetToolCallId()
+		if message.GetRole() != "tool" || id == "" {
+			continue
+		}
+		if _, exists := shown[id]; exists {
+			shown[id] = ""
+		} else {
+			shown[id] = message.GetContent()
+		}
+	}
+	return shown
 }
 
 func (c *Coverage) mark(plan Plan, covered map[readKey]bool) {

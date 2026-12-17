@@ -320,7 +320,8 @@ are ignored.
 
 ## Coverage-bound receipts
 
-A slice's receipt comes only from the task record's trusted receipts, never from a report or transcript.
+A slice's receipt comes from the task record's trusted execution receipts and its runtime-recorded
+tool messages. The review's prose provides no coverage evidence.
 
 **Plan.** `PlanSlices` builds one `Plan` per perspective per file group, deterministically (files and
 perspectives sorted, groups of `max_files_per_slice`, default 10). Files that still exist are read at the
@@ -336,7 +337,7 @@ per slice, so a retry of a PARTIAL or UNCERTAIN slice needs a higher `Attempt` (
 Plans encode with `encoding/json/v2` (`v` is the format version, deterministic output) and decode with
 duplicate names and unknown members rejected, for the inbox item's trusted metadata.
 
-**Coverage.** `CoverageFromTask(plan, receipts)` counts a receipt only when all of these hold: status
+**Coverage.** `CoverageFromTask(plan, task)` counts a receipt only when all of these hold: status
 `executed`, exit code 0 and no error, tool `github_file`, arguments naming the plan's repository and a `ref`
 equal to the exact lowercase head or base SHA (a branch name, another SHA or no ref never counts), and an
 output that is our own envelope (`[stdout]`, the untrusted wrapper, one JSON object) with `path` and `ref`
@@ -348,14 +349,33 @@ refused. A file is covered only when its windows, which must agree on the total,
 unrecorded statuses never count, and `outcome_unknown` marks the coverage uncertain. A receipt whose path
 carries `[redacted]` never counts, since it stands for every raw path that redacts the same way.
 
+The full redacted output of each contributing read must also match the corresponding tool message in
+the final tool-loop request. The runtime retains the request as fitted for the provider that answered,
+including after provider failover, and appends the answer. The last assistant message must end the
+tool loop. A missing call ID, duplicate execution or tool result, missing transcript or shortened
+result supplies no coverage. Earlier rounds can help the model reason, but only evidence still present
+when it produces the review contributes to COMPLETE. Optional downstream chain steps work from the
+review draft and contribute no file evidence.
+
+Approval checkpoints retain both the transcript and the receipts. On resume, the runtime sends the
+continued conversation, and completion commits its fitted transcript alongside the accumulated receipts.
+Coverage checks that committed record after restart or leader change. Execution outcomes and receipt
+history are independent of this check.
+
+This uses the existing task record and contract. Records with enough evidence can be checked across
+versions. Records lacking it leave paths missing. Old schedulers still use receipt-only coverage, so
+pause review schedules during a rolling upgrade until every node eligible to run them uses the new
+check. Previously written slice receipts and head markers retain their create-if-absent semantics.
+
 A per-file `github_pull_request_diff` and `github_compare` never count: they are not pinned to a SHA, so they
 cannot prove which head was read. Every required file (changed files and rules paths) needs a full pinned
 `github_file` read. A file over the file-size limit cannot be read, so its slice stays PARTIAL.
 
 **Slice receipt.** `SliceReceipt(plan, task, recheck, dispatch, now)` needs a terminal task owned by the plan's
-owner (`ErrTaskNotTerminal`, `ErrTaskMismatch` otherwise). COMPLETE needs state completed, no unknown outcome,
-every required and rules path covered, and a recheck of head and base equal to the plan's. A moved or missing
-recheck, an uncovered path or a denied, cancelled or expired task is PARTIAL with the missing list
+owner (`ErrTaskNotTerminal`, `ErrTaskMismatch` otherwise). COMPLETE needs state completed, a recorded final
+answer, no unknown outcome, every required and rules path covered, and a recheck of head and base equal to the
+plan's. A moved or missing recheck, an uncovered path, a missing final answer or a denied, cancelled or expired
+task is PARTIAL with the missing list
 (`head:`, `base:` and `rules:` entries, plus `recheck:` and `task:` markers). An `outcome_unknown` task or any
 unknown tool outcome is UNCERTAIN. Equal head and base pins are allowed: reads are indexed by (commit SHA, path)
 and then mapped onto the plan's requested head, base and rules entries, so one read at that SHA credits all of them.
@@ -466,7 +486,10 @@ vouches for and a run costs one extra read however many slices finished. A newer
 substitute for recorded reads. Missing rules or paths stay PARTIAL, unknown execution
 stays UNCERTAIN, and every planned slice must be COMPLETE before the head is reviewed.
 Non-terminal tasks are left alone. Partial and uncertain slices are not automatically
-requeued, and author re-requests do not yet create a new attempt. Automatic retry planning,
+requeued, and author re-requests do not yet create a new attempt. Planning limits files and inbox body
+size, but cannot ensure all required outputs fit the provider window together. A slice that cannot
+fit stays incomplete. Future automatic retry planning must bound attempts and avoid repeating the
+same infeasible slice. Automatic retry planning,
 active mode, owner configuration UI and production cutover remain follow-up work. An
 already completed inbox item is not reused as a fresh review.
 
