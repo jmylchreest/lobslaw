@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/settings"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -100,13 +99,13 @@ func (s *Server) settingsError(w http.ResponseWriter, err error) {
 		s.jsonErr(w, http.StatusUnauthorized, err.Error())
 	case errors.Is(err, settings.ErrForbidden):
 		s.jsonErr(w, http.StatusForbidden, err.Error())
-	case errors.Is(err, memory.ErrClaimConflict):
+	case errors.Is(err, settings.ErrConflict):
 		s.jsonErr(w, http.StatusConflict, err.Error())
 	case errors.Is(err, settings.ErrNoOverride):
 		s.jsonErr(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, settings.ErrNotTier1), errors.Is(err, settings.ErrOutOfBounds):
 		s.jsonErr(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, memory.ErrForwardRejected):
+	case errors.Is(err, settings.ErrLeaderRefused):
 		s.jsonErr(w, http.StatusUnprocessableEntity, "the leader refused the change")
 	case errors.Is(err, settings.ErrUnavailable):
 		w.Header().Set("Retry-After", "2")
