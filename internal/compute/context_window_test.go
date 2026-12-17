@@ -432,6 +432,48 @@ func TestFinishTaskReportsAContextRefusalAsIncomplete(t *testing.T) {
 	}
 }
 
+// hasToolResult reports whether messages carry the tool result for id with text in it.
+func hasToolResult(messages []Message, id, text string) bool {
+	return slices.ContainsFunc(messages, func(m Message) bool {
+		return m.Role == "tool" && m.ToolCallID == id && strings.Contains(m.Content, text)
+	})
+}
+
+// extendBudgetAndResume pauses task, approves one more tool call and resumes it
+// through a fresh adapter, using only the committed checkpoint.
+func extendBudgetAndResume(t *testing.T, log *taskTestLog, store *memory.Store, agent *Agent, task *pb.TaskApprovalRecord, req ProcessMessageRequest, resp *ProcessMessageResponse) (*pb.TaskApprovalRecord, *memory.TaskApprovalStore) {
+	t.Helper()
+	ctx := t.Context()
+	backend, err := memory.NewTaskApprovalStore(log, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paused, err := PauseTask(ctx, backend, task, req, resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved, err := backend.DecideTaskApproval(ctx, &pb.DecideTaskApprovalRequest{
+		Id: paused.Id, Owner: paused.Owner, Revision: paused.Revision,
+		Choice: pb.TaskApprovalChoice_TASK_APPROVAL_CHOICE_BUDGET_EXTENSION, ExtraBudget: &pb.TaskBudget{ToolCalls: 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := memory.NewTaskApprovalStore(log, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps := BudgetCaps{MaxToolCalls: 1}
+	runner := TaskRunner{Backend: fresh, Agent: agent, Resolve: func(context.Context, string, string) (TaskAuthority, error) {
+		return TaskAuthority{Claims: req.Claims, Caps: caps}, nil
+	}}
+	task, err = runner.Resume(ctx, &pb.ClaimTaskApprovalRequest{Id: task.Id, Owner: task.Owner, Actor: task.Actor, Revision: approved.Record.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task, fresh
+}
+
 func TestSliceReceiptRejectsWithheldFileEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -459,18 +501,14 @@ func TestSliceReceiptRejectsWithheldFileEvidence(t *testing.T) {
 			}
 			env := newWindowAgent(t, 8192, func(req ChatRequest, i int) (MockResponse, error) {
 				if i == 1 && len(calls) > 1 {
-					if !slices.ContainsFunc(req.Messages, func(m Message) bool {
-						return m.Role == "tool" && m.ToolCallID == calls[0].ID && strings.Contains(m.Content, strings.Repeat("x", tc.sizes[0]))
-					}) {
+					if !hasToolResult(req.Messages, calls[0].ID, strings.Repeat("x", tc.sizes[0])) {
 						t.Error("first read was not shown in full before the final round")
 					}
 				}
 				if i < len(calls) {
 					return MockResponse{ToolCalls: calls[i : i+1]}, nil
 				}
-				if !slices.ContainsFunc(req.Messages, func(m Message) bool {
-					return m.Role == "tool" && m.ToolCallID == calls[0].ID && strings.Contains(m.Content, "were withheld")
-				}) {
+				if !hasToolResult(req.Messages, calls[0].ID, "were withheld") {
 					t.Error("final request did not withhold the oldest result")
 				}
 				return MockResponse{Content: "I reviewed every file in full."}, nil
@@ -521,30 +559,7 @@ func TestSliceReceiptRejectsWithheldFileEvidence(t *testing.T) {
 				if runs != 1 {
 					t.Fatalf("ran %d tools before the budget wait, want 1", runs)
 				}
-				paused, err := PauseTask(ctx, backend, task, req, resp)
-				if err != nil {
-					t.Fatal(err)
-				}
-				approved, err := backend.DecideTaskApproval(ctx, &pb.DecideTaskApprovalRequest{
-					Id: paused.Id, Owner: paused.Owner, Revision: paused.Revision,
-					Choice: pb.TaskApprovalChoice_TASK_APPROVAL_CHOICE_BUDGET_EXTENSION, ExtraBudget: &pb.TaskBudget{ToolCalls: 1},
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				// Resume through a fresh adapter using only the committed checkpoint.
-				backend, err = memory.NewTaskApprovalStore(log, store)
-				if err != nil {
-					t.Fatal(err)
-				}
-				runner := TaskRunner{Backend: backend, Agent: env.agent, Resolve: func(context.Context, string, string) (TaskAuthority, error) {
-					return TaskAuthority{Claims: req.Claims, Caps: caps}, nil
-				}}
-				claim := &pb.ClaimTaskApprovalRequest{Id: task.Id, Owner: task.Owner, Actor: task.Actor, Revision: approved.Record.Revision}
-				task, err = runner.Resume(ctx, claim)
-				if err != nil {
-					t.Fatal(err)
-				}
+				task, backend = extendBudgetAndResume(t, log, store, env.agent, task, req, resp)
 				wantReceipts++ // The budget-required attempt is also retained.
 			} else {
 				task, err = FinishTask(ctx, backend, task, resp, nil, nil)
