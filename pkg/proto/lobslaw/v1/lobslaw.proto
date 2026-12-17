@@ -3636,3 +3636,25 @@ message EmbedOutboxUpdate {
   VectorRecord vector = 3;
   bool backfill = 4;
 }
+
+// SettingsService carries a live-settings write from the node that took the
+// request to the Raft leader, which checks policy, audits and commits it. Only
+// node peers may call; the caller's claims are those the peer verified.
+service SettingsService {
+  rpc ChangeSetting(ChangeSettingRequest) returns (ChangeSettingResponse);
+}
+message ChangeSettingRequest {
+  ConsoleIdentity identity = 1;
+  string key = 2;
+  // clear removes the stored override and ignores value.
+  bool clear = 3;
+  int64 value = 4;
+  uint64 revision = 5;
+}
+message ChangeSettingResponse {
+  string key = 1;
+  uint64 revision = 2;
+  int64 before = 3;
+  int64 after = 4;
+  string source = 5;
+}

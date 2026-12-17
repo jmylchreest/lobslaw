@@ -20,9 +20,13 @@ import (
 
 	"github.com/hashicorp/raft"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
+	"github.com/jmylchreest/lobslaw/internal/audit"
 	"github.com/jmylchreest/lobslaw/internal/discovery"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/settings"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/config"
@@ -56,8 +60,15 @@ type settingsVoter struct {
 	store  *memory.Store
 	fsm    *memory.FSM
 	live   *settings.Live
+	audit  *audit.AuditLog
+	admin  *settings.Admin
 	cancel context.CancelFunc
 	up     bool
+
+	// auditDown makes this voter's audit log refuse entries, as a failing sink would.
+	auditDown atomic.Bool
+	// noSinks makes this voter report an audit log with nothing to write to.
+	noSinks atomic.Bool
 
 	// restores counts snapshot restores applied since the last start.
 	restores atomic.Int32
@@ -172,11 +183,72 @@ func (v *settingsVoter) start(clusterKey crypto.Key) {
 	v.raft.SetLeaderDialer(func(_ context.Context, addr string) (*grpc.ClientConn, error) {
 		return grpc.NewClient(addr, grpc.WithTransportCredentials(clientCredsFor(v.t, v.certDir, v.index)))
 	})
+	v.wireSettingsAdmin(clusterKey)
 	go func() { _ = v.server.Serve(ln) }()
 	v.up = true
 	if err := v.live.Reload(); err != nil {
 		v.t.Fatalf("%s: first snapshot: %v", v.id, err)
 	}
+}
+
+// wireSettingsAdmin gives the voter a real audit log (local file then Raft, as a node builds it) and the settings admin and leader service over it.
+func (v *settingsVoter) wireSettingsAdmin(clusterKey crypto.Key) {
+	v.t.Helper()
+	local, err := audit.NewLocalSink(audit.LocalConfig{Path: filepath.Join(filepath.Dir(v.statePath), "audit", "audit.jsonl")})
+	if err != nil {
+		v.t.Fatal(err)
+	}
+	raftSink, err := audit.NewRaftSink(audit.RaftConfig{Raft: v.raft, Store: v.store})
+	if err != nil {
+		v.t.Fatal(err)
+	}
+	if v.audit, err = audit.NewAuditLog(context.Background(), audit.Config{Sinks: []audit.AuditSink{local, raftSink}}); err != nil {
+		v.t.Fatal(err)
+	}
+	v.admin = &settings.Admin{
+		File:  &config.Config{Compute: config.ComputeConfig{Limits: config.LimitsConfig{MaxToolCallsPerTurn: fileToolCalls}}},
+		Live:  v.live,
+		Store: v.settings(clusterKey),
+		Authorize: func(_ context.Context, c *types.Claims, action, resource string) (policy.Decision, error) {
+			if action == settings.ActionWrite && slices.Contains(c.Roles, "operator") {
+				return policy.Decision{Effect: types.EffectAllow, RuleID: "default-operator-settings-write"}, nil
+			}
+			return policy.Decision{Effect: types.EffectDeny}, nil
+		},
+		Audit: func(ctx context.Context, e types.AuditEntry) error {
+			if v.auditDown.Load() {
+				return errors.New("audit sink down")
+			}
+			return v.audit.Append(ctx, e)
+		},
+		IsLeader: v.raft.IsLeader,
+		Forward:  settings.NewForwarder(v.raft.LeaderConn),
+		Ready:    func() bool { return !v.noSinks.Load() && len(v.audit.Sinks()) > 0 },
+	}
+	lobslawv1.RegisterSettingsServiceServer(v.server, &settings.Server{Admin: v.admin})
+}
+
+// auditActions is every settings audit entry this voter's Raft replica holds, as "action outcome actor" lines.
+func (v *settingsVoter) auditActions() []string {
+	v.t.Helper()
+	entries, err := v.audit.Query(context.Background(), "raft", types.AuditFilter{})
+	if err != nil {
+		v.t.Fatal(err)
+	}
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.Action+" "+e.Argv[len(e.Argv)-1]+" "+e.ActorScope)
+	}
+	return out
+}
+
+func (v *settingsVoter) localEntries() int {
+	v.t.Helper()
+	entries, err := v.audit.Query(context.Background(), "local", types.AuditFilter{})
+	if err != nil {
+		v.t.Fatal(err)
+	}
+	return len(entries)
 }
 
 func (v *settingsVoter) stop() {
@@ -185,6 +257,7 @@ func (v *settingsVoter) stop() {
 	}
 	v.up = false
 	v.cancel()
+	_ = v.audit.Close()
 	_ = v.raft.Shutdown()
 	v.server.Stop()
 	_ = v.store.Close()
@@ -353,4 +426,129 @@ func TestClusterSettingsAcrossThreeVoters(t *testing.T) {
 
 func containsAny(raw []byte, needles ...string) bool {
 	return slices.ContainsFunc(needles, func(n string) bool { return bytes.Contains(raw, []byte(n)) })
+}
+
+func (c *settingsCluster) waitAudit(want []string, why string) {
+	c.t.Helper()
+	for _, v := range c.running() {
+		waitFor(c.t, settingsWait, func() bool { return slices.Equal(v.auditActions(), want) },
+			fmt.Sprintf("%s: %s has raft audit %v, want %v", why, v.id, v.auditActions(), want))
+	}
+}
+
+func (c *settingsCluster) verifyChains(why string) {
+	c.t.Helper()
+	for _, v := range c.running() {
+		results, err := v.audit.VerifyChain(context.Background(), "")
+		if err != nil {
+			c.t.Fatalf("%s: %s verify: %v", why, v.id, err)
+		}
+		for sink, r := range results {
+			if !r.OK {
+				c.t.Errorf("%s: %s %s chain broken at %s", why, v.id, sink, r.FirstBreakID)
+			}
+		}
+	}
+}
+
+func TestSettingsAdminWritesOnAFollowerAreAuditedOnceByTheLeader(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-node raft integration")
+	}
+	c := newSettingsCluster(t)
+	leader, follower := c.waitLeader(), c.follower()
+	ctx := context.Background()
+	operator := &types.Claims{UserID: "alice", Roles: []string{"operator"}}
+	member := &types.Claims{UserID: "bob"}
+
+	change, err := follower.admin.Set(ctx, operator, settings.KeyMaxToolCalls, 4, 0)
+	if err != nil || change.Revision != 1 || change.After != 4 {
+		t.Fatalf("set on a follower = %+v, %v", change, err)
+	}
+	c.waitEveryVoter(1, 4, "follower admin write")
+	c.waitAudit([]string{"settings.set outcome=admitted user:alice", "settings.set outcome=success user:alice"}, "one write")
+	if got := follower.localEntries(); got != 0 {
+		t.Fatalf("the follower wrote %d local audit entries for a write the leader owns", got)
+	}
+	if got := leader.localEntries(); got != 2 {
+		t.Fatalf("the leader has %d local audit entries, want 2", got)
+	}
+	c.verifyChains("after a forwarded write")
+
+	if _, err := follower.admin.Set(ctx, operator, settings.KeyMaxToolCalls, 5, 0); !errors.Is(err, memory.ErrClaimConflict) {
+		t.Fatalf("stale write on a follower = %v, want a conflict", err)
+	}
+	if _, err := follower.admin.Set(ctx, member, settings.KeyMaxToolCalls, 6, 1); !errors.Is(err, settings.ErrForbidden) {
+		t.Fatalf("forwarded denial = %v, want ErrForbidden", err)
+	}
+	if _, err := follower.admin.Set(ctx, operator, "compute.limits.max_tool_calls_per_turn\nforged", 6, 1); !errors.Is(err, settings.ErrNotTier1) {
+		t.Fatalf("junk key = %v, want ErrNotTier1", err)
+	}
+	c.waitAudit([]string{
+		"settings.set outcome=admitted user:alice", "settings.set outcome=success user:alice",
+		"settings.set outcome=denied user:bob",
+	}, "a conflict and a junk key are not audited, a denial is")
+
+	change, err = follower.admin.Clear(ctx, operator, settings.KeyMaxToolCalls, 1)
+	if err != nil || change.After != fileToolCalls {
+		t.Fatalf("clear on a follower = %+v, %v", change, err)
+	}
+	c.waitEveryVoter(2, fileToolCalls, "follower admin clear")
+	c.waitAudit([]string{
+		"settings.set outcome=admitted user:alice", "settings.set outcome=success user:alice",
+		"settings.set outcome=denied user:bob",
+		"settings.clear outcome=admitted user:alice", "settings.clear outcome=success user:alice",
+	}, "a clear")
+	c.verifyChains("after the clear")
+
+	conn, err := follower.raft.LeaderConn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = lobslawv1.NewSettingsServiceClient(conn).ChangeSetting(ctx, &lobslawv1.ChangeSettingRequest{
+		Identity: &lobslawv1.ConsoleIdentity{Claims: turn.ClaimsToProto(operator), Principal: "user:mallory"},
+		Key:      settings.KeyMaxToolCalls, Value: 3, Revision: 2,
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("claims that do not match their principal = %v, want InvalidArgument", err)
+	}
+}
+
+func TestSettingsWriteIsRefusedWhenTheLeaderCannotAuditIt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-node raft integration")
+	}
+	c := newSettingsCluster(t)
+	leader, follower := c.waitLeader(), c.follower()
+	operator := &types.Claims{UserID: "alice", Roles: []string{"operator"}}
+
+	leader.auditDown.Store(true)
+	if _, err := follower.admin.Set(context.Background(), operator, settings.KeyMaxToolCalls, 4, 0); !errors.Is(err, settings.ErrUnavailable) {
+		t.Fatalf("set with the leader's audit down = %v, want ErrUnavailable", err)
+	}
+	c.waitEveryVoter(0, fileToolCalls, "a refused write must change nothing")
+	c.waitAudit(nil, "a refused write is not audited")
+
+	leader.auditDown.Store(false)
+	if _, err := follower.admin.Set(context.Background(), operator, settings.KeyMaxToolCalls, 4, 0); err != nil {
+		t.Fatalf("set once the audit is back = %v", err)
+	}
+	c.waitEveryVoter(1, 4, "retry")
+}
+
+func TestSettingsAreNotServedByANodeWithNoAuditSink(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-node raft integration")
+	}
+	c := newSettingsCluster(t)
+	follower := c.follower()
+	follower.noSinks.Store(true)
+	operator := &types.Claims{UserID: "alice", Roles: []string{"operator"}}
+	if _, err := follower.admin.Set(context.Background(), operator, settings.KeyMaxToolCalls, 4, 0); !errors.Is(err, settings.ErrNotConfigured) {
+		t.Fatalf("set = %v, want ErrNotConfigured", err)
+	}
+	if _, err := follower.admin.List(context.Background(), operator); !errors.Is(err, settings.ErrNotConfigured) {
+		t.Fatalf("list = %v, want ErrNotConfigured", err)
+	}
+	c.waitEveryVoter(0, fileToolCalls, "nothing was written")
 }

@@ -164,3 +164,124 @@ func TestToolCallFileValueIsTheEffectiveCapNotTheDocumentedDefault(t *testing.T)
 		t.Fatalf("deprecated [compute.budgets] value = %d, want 9", got)
 	}
 }
+
+func TestCredentialBearingLocationsAreTreatedAsSecret(t *testing.T) {
+	for _, key := range []string{"security.egress_upstream_proxy", "trace.otlp_endpoint", "compute.embeddings.endpoint", "memory.snapshot.target", "auth.jwks_url", "compute.fetch_antibot_url", "gateway.channels.bot_token"} {
+		if !IsSecretKey(key) {
+			t.Errorf("%q may embed credentials but is not treated as secret", key)
+		}
+	}
+	for _, key := range []string{"compute.context.tail_tokens", "cluster.data_dir", "logging.level", "compute.max_recall"} {
+		if IsSecretKey(key) {
+			t.Errorf("%q is plain and must stay visible", key)
+		}
+	}
+}
+
+// reviewedStringLeaves are the string and list keys a human has read and judged to hold no credential; a writer sees their values.
+var reviewedStringLeaves = []string{
+	"audit.local.path",
+	"auth.issuer",
+	"cluster.advertise_addr",
+	"cluster.data_dir",
+	"cluster.listen_addr",
+	"cluster.mtls.ca_cert",
+	"cluster.mtls.enrol_addr",
+	"cluster.mtls.node_cert",
+	"cluster.mtls.operator_ca_cert",
+	"compute.approval_mode",
+	"compute.artifact_mount",
+	"compute.audio.provider",
+	"compute.context.compact_instructions",
+	"compute.default_chain",
+	"compute.disabled_tools",
+	"compute.embeddings.format",
+	"compute.embeddings.model",
+	"compute.embeddings.passage_prefix",
+	"compute.embeddings.query_prefix",
+	"compute.embeddings.type",
+	"compute.fetch_user_agent",
+	"compute.image.provider",
+	"compute.pdf.provider",
+	"compute.roles.command_risk.provider",
+	"compute.roles.main.provider",
+	"compute.roles.preflight.provider",
+	"compute.roles.review.provider",
+	"compute.roles.summariser.provider",
+	"compute.shell_approval.scratch_paths",
+	"compute.shell_approval.verdict_trust",
+	"compute.speak.provider",
+	"compute.video.provider",
+	"compute.vision.provider",
+	"compute.web_search.provider",
+	"compute.web_search.providers",
+	"debug.pprof_addr",
+	"debug.profile_capture.dir",
+	"discovery.broadcast_address",
+	"discovery.seed_nodes",
+	"gateway.default_timezone",
+	"gateway.incoming_dir",
+	"gateway.queue_mode",
+	"gateway.unknown_user_scope",
+	"logging.format",
+	"logging.level",
+	"memory.dream.schedule",
+	"memory.session.schedule",
+	"memory.snapshot.recipients",
+	"notify.channels",
+	"notify.subjects",
+	"sandbox.policy_dirs",
+	"sandbox.require",
+	"security.binary_install_prefix",
+	"security.clawhub_binary_hosts",
+	"security.clawhub_install_mount",
+	"security.egress_allow_ranges",
+	"security.egress_uds_path",
+	"security.fetch_url_allow_hosts",
+	"security.github.client_id",
+	"security.github.exclude",
+	"security.github.include",
+	"self_learning.mode",
+	"self_learning.notify.channels",
+	"self_learning.notify.subjects",
+	"skills.dev_source",
+	"skills.signing_policy",
+	"skills.storage_label",
+	"skills.trusted_publishers",
+	"soul.path",
+	"trace.dir",
+	"trace.service_name",
+	"ui-web.backend",
+	"ui-web.hearth_monitor_form_reads",
+	"ui-web.hearth_monitor_form_writes",
+	"ui-web.hearth_monitor_hosts",
+}
+
+func isTextual(l Leaf) bool {
+	k := kindOf(l.Type)
+	return k == "string" || k == "list"
+}
+
+func TestEveryTextLeafIsEitherSecretOrReviewed(t *testing.T) {
+	reviewed := map[string]bool{}
+	for _, k := range reviewedStringLeaves {
+		reviewed[k] = true
+	}
+	for _, l := range Leaves() {
+		if isTextual(l) && !l.Secret && !reviewed[l.Key] {
+			t.Errorf("%s is a new string or list setting that IsSecretKey does not catch: decide whether it can hold a credential, then hide it in IsSecretKey or add it to reviewedStringLeaves", l.Key)
+		}
+	}
+	leaves := leafKeys()
+	for k := range reviewed {
+		l, ok := leaves[k]
+		switch {
+		case !ok:
+			t.Errorf("reviewedStringLeaves names %s, which is no longer a config key", k)
+		case l.Secret:
+			t.Errorf("reviewedStringLeaves names %s, which IsSecretKey now hides", k)
+		case !isTextual(l):
+			t.Errorf("reviewedStringLeaves names %s, which is not a string or list", k)
+		}
+	}
+}

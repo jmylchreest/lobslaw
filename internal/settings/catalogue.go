@@ -43,6 +43,9 @@ const (
 	KeyMaxRecallTokens = "compute.max_recall_tokens"
 )
 
+// ZeroMeansUnlimited marks a key whose effective zero is no limit at all.
+const ZeroMeansUnlimited = "unlimited"
+
 // Bounds for the live limits; zero is refused as it means unlimited or default, and the upper bounds are new.
 const (
 	minToolCalls    = 1
@@ -69,9 +72,16 @@ type Entry struct {
 	Min, Max int64
 	Default  int64
 
+	// ZeroMeans names what an effective value of zero stands for, when it is not a literal zero.
+	ZeroMeans string
+
 	fileValue func(*config.ComputeConfig) int64
 	apply     func(*Snapshot, int64)
+	read      func(*Snapshot) int64
 }
+
+// Read is the value this snapshot uses for the key.
+func (e Entry) Read(s *Snapshot) int64 { return e.read(s) }
 
 // FileValue is the value config.toml gives this key, or the built-in default when it leaves it unset.
 func (e Entry) FileValue(cfg *config.ComputeConfig) int64 { return e.fileValue(cfg) }
@@ -89,9 +99,10 @@ func (e Entry) Validate(v int64, cfg *config.ComputeConfig) error {
 
 var catalogue = []Entry{
 	{
-		Key: KeyMaxToolCalls, Tier: Tier1, Kind: KindInt, Min: minToolCalls, Max: maxToolCalls, Default: compute.DefaultMaxToolCallsPerTurn,
+		Key: KeyMaxToolCalls, Tier: Tier1, Kind: KindInt, Min: minToolCalls, Max: maxToolCalls, Default: compute.DefaultMaxToolCallsPerTurn, ZeroMeans: ZeroMeansUnlimited,
 		fileValue: func(c *config.ComputeConfig) int64 { return int64(compute.FromComputeConfig(*c).MaxToolCalls) },
 		apply:     func(s *Snapshot, v int64) { s.caps.MaxToolCalls = int(v) },
+		read:      func(s *Snapshot) int64 { return int64(s.caps.MaxToolCalls) },
 	},
 	{
 		Key: KeyTailTokens, Tier: Tier1, Kind: KindInt, Min: minTailTokens, Max: maxTailTokens, Default: compute.DefaultTailTokens,
@@ -99,11 +110,13 @@ var catalogue = []Entry{
 			return int64(compute.ContextBudgetFromConfig(c.Context).TailTokens)
 		},
 		apply: func(s *Snapshot, v int64) { s.context.TailTokens = int(v) },
+		read:  func(s *Snapshot) int64 { return int64(s.context.TailTokens) },
 	},
 	{
 		Key: KeyMaxRecall, Tier: Tier1, Kind: KindInt, Min: minRecall, Max: maxRecall, Default: compute.DefaultMaxRecall,
 		fileValue: func(c *config.ComputeConfig) int64 { return positiveOr(c.MaxRecall, compute.DefaultMaxRecall) },
 		apply:     func(s *Snapshot, v int64) { s.maxRecall = int(v) },
+		read:      func(s *Snapshot) int64 { return int64(s.maxRecall) },
 	},
 	{
 		Key: KeyMaxRecallTokens, Tier: Tier1, Kind: KindInt, Min: minRecallTokens, Max: maxRecallTokens, Default: compute.DefaultMaxRecallTokens,
@@ -111,6 +124,7 @@ var catalogue = []Entry{
 			return positiveOr(c.MaxRecallTokens, compute.DefaultMaxRecallTokens)
 		},
 		apply: func(s *Snapshot, v int64) { s.maxRecallTokens = int(v) },
+		read:  func(s *Snapshot) int64 { return int64(s.maxRecallTokens) },
 	},
 }
 
@@ -147,22 +161,45 @@ type Leaf struct {
 	Key    string
 	Type   reflect.Type
 	Secret bool
+	index  []int
+}
+
+// Value reads the leaf from cfg; ok is false when a pointer on the way to it is nil.
+func (l Leaf) Value(cfg *config.Config) (v reflect.Value, ok bool) {
+	v = reflect.ValueOf(cfg).Elem()
+	for _, i := range l.index {
+		for v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				return reflect.Value{}, false
+			}
+			v = v.Elem()
+		}
+		v = v.Field(i)
+	}
+	for v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return reflect.Value{}, false
+		}
+		v = v.Elem()
+	}
+	return v, true
 }
 
 // Leaves lists every leaf key of config.Config in key order; a slice or map field is one leaf.
 var Leaves = sync.OnceValue(func() []Leaf {
 	var out []Leaf
-	walk(reflect.TypeFor[config.Config](), "", nil, &out)
+	walk(reflect.TypeFor[config.Config](), "", nil, nil, &out)
 	slices.SortFunc(out, func(a, b Leaf) int { return strings.Compare(a.Key, b.Key) })
 	return out
 })
 
-func walk(t reflect.Type, prefix string, path []reflect.Type, out *[]Leaf) {
+func walk(t reflect.Type, prefix string, path []reflect.Type, index []int, out *[]Leaf) {
 	if slices.Contains(path, t) {
 		return
 	}
 	path = append(path, t)
 	for field := range t.Fields() {
+		fieldIndex := append(slices.Clone(index), field.Index...)
 		if !field.IsExported() {
 			continue
 		}
@@ -183,10 +220,10 @@ func walk(t reflect.Type, prefix string, path []reflect.Type, out *[]Leaf) {
 			ft = ft.Elem()
 		}
 		if ft.Kind() == reflect.Struct && ft != reflect.TypeFor[time.Time]() {
-			walk(ft, key, path, out)
+			walk(ft, key, path, fieldIndex, out)
 			continue
 		}
-		*out = append(*out, Leaf{Key: key, Type: field.Type, Secret: IsSecretKey(key)})
+		*out = append(*out, Leaf{Key: key, Type: field.Type, Secret: IsSecretKey(key), index: fieldIndex})
 	}
 }
 
@@ -197,14 +234,15 @@ func join(prefix, name string) string {
 	return prefix + "." + name
 }
 
-// IsSecretKey reports whether key may hold a secret or a reference to one; it errs towards true.
+// IsSecretKey reports whether key may hold a secret, a reference to one or a URL that embeds credentials; it errs towards true.
 func IsSecretKey(key string) bool {
 	for seg := range strings.SplitSeq(strings.ToLower(key), ".") {
 		switch {
 		case strings.Contains(seg, "secret"), strings.Contains(seg, "password"), strings.Contains(seg, "passphrase"),
 			strings.Contains(seg, "bearer"), strings.Contains(seg, "credential"),
 			strings.HasSuffix(seg, "_ref"), strings.HasSuffix(seg, "_key"), seg == "key", seg == "ref",
-			seg == "token", strings.HasSuffix(seg, "_token"):
+			seg == "token", strings.HasSuffix(seg, "_token"),
+			strings.HasSuffix(seg, "_url"), strings.HasSuffix(seg, "endpoint"), strings.HasSuffix(seg, "proxy"), seg == "target":
 			return true
 		}
 	}

@@ -4,9 +4,12 @@ import (
 	"context"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/settings"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // wireLiveSettings builds the config.toml view of the live limits and, on a raft node, follows the stored overrides.
@@ -52,4 +55,39 @@ func (n *Node) recallLimitsSource() func() (int, int) {
 		return nil
 	}
 	return n.liveSettings.RecallLimits
+}
+
+// settingsPolicyDefaults lets the operator role change live settings; with no rule the change is refused.
+func settingsPolicyDefaults() []types.PolicyRule {
+	return []types.PolicyRule{
+		{ID: "default-operator-settings-write", Subject: "role:operator", Action: settings.ActionWrite, Resource: settings.ResourcePrefix + "*", Effect: types.EffectAllow, Priority: -1 << 30},
+	}
+}
+
+// wireSettingsService builds the settings admin and serves the leader's side of forwarded writes.
+func (n *Node) wireSettingsService() error {
+	if n.liveSettings == nil || n.store == nil || n.raft == nil || n.policyEngine == nil || n.auditLog == nil || n.cfg.File == nil {
+		return nil
+	}
+	n.settingsAdmin = &settings.Admin{
+		File:      n.cfg.File,
+		Live:      n.liveSettings,
+		Store:     memory.NewClusterSettingsStore(n.raft, n.store, n.cfg.MemoryKey),
+		Authorize: n.policyEngine.Evaluate,
+		Audit:     n.auditLog.Append,
+		Log:       n.log,
+		IsLeader:  n.raft.IsLeader,
+		Forward:   settings.NewForwarder(n.raft.LeaderConn),
+		Ready:     func() bool { return len(n.auditLog.Sinks()) > 0 },
+	}
+	pb.RegisterSettingsServiceServer(n.server, &settings.Server{Admin: n.settingsAdmin})
+	return nil
+}
+
+// settingsAdminOrNil serves the settings routes on a node that wired the settings admin.
+func (n *Node) settingsAdminOrNil() gateway.SettingsAdmin {
+	if n.settingsAdmin == nil {
+		return nil
+	}
+	return n.settingsAdmin
 }

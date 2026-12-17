@@ -104,6 +104,22 @@ func (n *RaftNode) SetLeaderDialer(dial LeaderDialer) {
 	n.fwd.mu.Unlock()
 }
 
+// LeaderConn is the cached mTLS connection to the current leader, for an RPC that must run there rather than replicate an entry.
+func (n *RaftNode) LeaderConn(ctx context.Context) (*grpc.ClientConn, error) {
+	addr := string(n.LeaderAddress())
+	if addr == "" {
+		return nil, ErrNoLeader
+	}
+	if n.fwd.dialer() == nil {
+		return nil, fmt.Errorf("%w: leader is %s but no dialer is wired", ErrForwardUnavailable, addr)
+	}
+	conn, err := n.fwd.get(ctx, addr)
+	if err != nil {
+		return nil, fmt.Errorf("%w: dial %s: %w", ErrForwardUnavailable, addr, err)
+	}
+	return conn, nil
+}
+
 // ApplyOrForward applies data on this node when it is the leader, and
 // otherwise forwards it to the leader for application.
 //
