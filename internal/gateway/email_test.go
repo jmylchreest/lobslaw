@@ -362,6 +362,67 @@ func TestEmailPicksUpAMessageRecordedButNeverStarted(t *testing.T) {
 	}
 }
 
+// A message whose parse began and never finished is finished as unreadable after a restart, without reading or parsing it again.
+func TestEmailFinishesAStalledParseAsUnreadable(t *testing.T) {
+	t.Parallel()
+	state := &memChannelState{}
+	key := emailHash("m1@example.com")
+	stopped := newTestEmailHandler(t, EmailConfig{ChannelState: state}, &scriptedRunner{}, &sentMail{})
+	if _, err := stopped.recordPending(t.Context(), emailTestOwner, key); err != nil {
+		t.Fatal(err)
+	}
+	if err := stopped.setParsing(t.Context(), emailTestOwner, key, true); err != nil {
+		t.Fatal(err)
+	}
+	runner := &scriptedRunner{replies: []string{"done"}}
+	sent := &sentMail{}
+	src := newFakeMailbox(emailText(emailTestOwner, "m1@example.com", emailTestPass, "do it"))
+	pollOnce(t, newTestEmailHandler(t, EmailConfig{ChannelState: state}, runner, sent), src)
+	if len(runner.runs()) != 0 || len(sent.all()) != 0 || !src.isSeen(1) || src.bodies != 0 {
+		t.Fatalf("runs %d, replies %d, seen %v, bodies %d", len(runner.runs()), len(sent.all()), src.isSeen(1), src.bodies)
+	}
+	done, err := stopped.recordPending(t.Context(), emailTestOwner, key)
+	if err != nil || done != emailDone {
+		t.Fatalf("state %v, err %v; want done", done, err)
+	}
+}
+
+// The reading mark is cleared once the parse returns, so a later stop leaves the message to run as before.
+func TestEmailClearsTheReadingMarkAfterParsing(t *testing.T) {
+	t.Parallel()
+	state := &memChannelState{}
+	runner := &scriptedRunner{replies: []string{"done"}}
+	h := newTestEmailHandler(t, EmailConfig{ChannelState: state}, runner, &sentMail{})
+	pollOnce(t, h, newFakeMailbox(emailText(emailTestOwner, "m1@example.com", emailTestPass, "do it")))
+	seen, err := h.loadSeen(t.Context(), emailTestOwner)
+	if err != nil || len(seen) != 1 || seen[0].Parsing || !seen[0].Done {
+		t.Fatalf("seen %+v, err %v", seen, err)
+	}
+}
+
+// A message nested past the parser's limit is refused quickly and finished as unreadable.
+func TestEmailRefusesADeeplyNestedMessage(t *testing.T) {
+	t.Parallel()
+	var b strings.Builder
+	const levels = 3000
+	b.WriteString("\n")
+	for i := range levels {
+		fmt.Fprintf(&b, "--b%d\nContent-Type: multipart/mixed; boundary=b%d\n\n", i, i+1)
+	}
+	runner := &scriptedRunner{replies: []string{"done"}}
+	sent := &sentMail{}
+	h := newTestEmailHandler(t, EmailConfig{}, runner, sent)
+	src := newFakeMailbox(emailText(emailTestOwner, "m1@example.com", emailTestPass+"MIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=b0\n", b.String()))
+	start := time.Now()
+	pollOnce(t, h, src)
+	if len(runner.runs()) != 0 || !src.isSeen(1) {
+		t.Fatalf("runs %d, seen %v", len(runner.runs()), src.isSeen(1))
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("poll took %v", d)
+	}
+}
+
 // Refused mail ahead of a bound sender's message, more than one poll can look at, does not stop the poll reaching it.
 func TestEmailWorksThroughAnUnreadBacklog(t *testing.T) {
 	t.Parallel()

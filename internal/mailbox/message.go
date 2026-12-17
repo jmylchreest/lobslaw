@@ -26,8 +26,10 @@ const (
 	MaxTextBytes = 64 << 10
 	// maxPartBytes caps how much of any one MIME part is read.
 	maxPartBytes = 1 << 20
-	// maxParts caps how many MIME parts one message may have before the rest are ignored.
+	// maxParts caps how many MIME parts, containers included, one message may have.
 	maxParts = 64
+	// maxDepth caps how deeply multipart containers may nest.
+	maxDepth = 12
 	// threadKeyBytes is the length of a thread key's hash, in bytes.
 	threadKeyBytes = 16
 	// textTruncated ends text cut at MaxTextBytes.
@@ -36,6 +38,9 @@ const (
 
 // ErrNoSender reports a message without exactly one From address.
 var ErrNoSender = errors.New("mailbox: message needs exactly one From address")
+
+// ErrTooComplex reports a message with more MIME parts or deeper nesting than is read.
+var ErrTooComplex = errors.New("mailbox: message has too many parts or nests too deeply")
 
 // ownIDPattern matches a Message-ID this package generated, which carries its thread key.
 var ownIDPattern = regexp.MustCompile(`^lobslaw\.([0-9a-f]{32})\.[0-9a-f]+@`)
@@ -107,49 +112,40 @@ func isAutomatic(h mail.Header) bool {
 	return strings.TrimSpace(h.Get("Return-Path")) == "<>"
 }
 
-// ParseMessage reads a whole message: its header, its new text without quoted history, and its attachment count.
+// ParseMessage reads a whole message: its header, its new text without quoted history, and its attachment count. A message nested deeper than maxDepth or with more than maxParts parts is refused with ErrTooComplex.
 func ParseMessage(raw []byte) (Message, error) {
-	r, err := mail.CreateReader(bytes.NewReader(raw))
-	if err != nil && r == nil {
+	e, err := message.Read(bytes.NewReader(raw))
+	if err != nil && !message.IsUnknownCharset(err) {
 		return Message{}, fmt.Errorf("mailbox: message: %w", err)
 	}
-	defer func() { _ = r.Close() }()
-	hdr, err := headerOf(r.Header)
+	hdr, err := headerOf(mail.Header{Header: e.Header})
 	if err != nil {
 		return Message{}, err
 	}
 	msg := Message{Header: hdr}
 	var plain, htmlText string
-	for range maxParts {
-		p, err := r.NextPart()
-		if errors.Is(err, io.EOF) {
-			break
+	err = walkParts(e, func(p *message.Entity) {
+		ct, _, _ := p.Header.ContentType()
+		disp, _, _ := p.Header.ContentDisposition()
+		if disp != "inline" && (disp == "attachment" || !strings.HasPrefix(ct, "text/")) {
+			msg.Attachments++
+			return
 		}
+		body, err := io.ReadAll(io.LimitReader(p.Body, maxPartBytes))
 		if err != nil {
-			// An undecodable part is skipped rather than failing the whole message.
-			if message.IsUnknownCharset(err) || message.IsUnknownEncoding(err) {
-				continue
-			}
-			break
+			return
 		}
-		switch ph := p.Header.(type) {
-		case *mail.InlineHeader:
-			ct, _, _ := ph.ContentType()
-			body, err := io.ReadAll(io.LimitReader(p.Body, maxPartBytes))
-			if err != nil {
-				continue
-			}
-			switch {
-			case ct == "text/plain" && plain == "":
-				plain = string(body)
-			case ct == "text/html" && htmlText == "":
-				htmlText = htmlToText(body)
-			case ct != "text/plain" && ct != "text/html":
-				msg.Attachments++
-			}
-		case *mail.AttachmentHeader:
+		switch {
+		case ct == "text/plain" && plain == "":
+			plain = string(body)
+		case ct == "text/html" && htmlText == "":
+			htmlText = htmlToText(body)
+		case ct != "text/plain" && ct != "text/html":
 			msg.Attachments++
 		}
+	})
+	if err != nil {
+		return Message{}, err
 	}
 	text := plain
 	if strings.TrimSpace(text) == "" {
@@ -273,4 +269,49 @@ func ThreadKey(h Header) string {
 	}
 	sum := sha256.Sum256([]byte(root))
 	return hex.EncodeToString(sum[:threadKeyBytes])
+}
+
+// walkParts calls visit for every leaf part of e in order, descending one container at a time so nesting and part count are bounded.
+func walkParts(e *message.Entity, visit func(*message.Entity)) error {
+	var stack []message.MultipartReader
+	defer func() {
+		for _, mr := range stack {
+			_ = mr.Close()
+		}
+	}()
+	mr := e.MultipartReader()
+	if mr == nil {
+		visit(e)
+		return nil
+	}
+	stack = append(stack, mr)
+	parts := 0
+	for len(stack) > 0 {
+		top := stack[len(stack)-1]
+		p, err := top.NextPart()
+		if errors.Is(err, io.EOF) {
+			_ = top.Close()
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		if err != nil {
+			// An undecodable part is skipped rather than failing the whole message.
+			if message.IsUnknownCharset(err) || message.IsUnknownEncoding(err) {
+				continue
+			}
+			return nil
+		}
+		if parts++; parts > maxParts {
+			return fmt.Errorf("%w: more than %d parts", ErrTooComplex, maxParts)
+		}
+		if pmr := p.MultipartReader(); pmr != nil {
+			if len(stack) >= maxDepth {
+				return fmt.Errorf("%w: nested deeper than %d levels", ErrTooComplex, maxDepth)
+			}
+			stack = append(stack, pmr)
+			continue
+		}
+		visit(p)
+	}
+	return nil
 }
