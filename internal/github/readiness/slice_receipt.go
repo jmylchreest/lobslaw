@@ -66,13 +66,13 @@ func SliceReceipt(plan Plan, task *pb.TaskApprovalRecord, recheck Recheck, dispa
 	default:
 		return nil, ErrTaskNotTerminal
 	}
-	cov := CoverageFromTask(plan, slices.Values(task.GetReceipts()))
+	cov := CoverageFromTask(plan, task)
 	missing := slices.Clone(cov.Missing)
 	status := pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_PARTIAL
 	switch {
 	case cov.Uncertain || state == pb.TaskApprovalState_TASK_APPROVAL_STATE_OUTCOME_UNKNOWN:
 		status = pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_UNCERTAIN
-	case state != pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED:
+	case state != pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED || !hasFinalAnswer(task.GetTranscript()):
 		missing = append(missing, MissingTaskIncomplete)
 	default:
 		switch {

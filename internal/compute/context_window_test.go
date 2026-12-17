@@ -2,14 +2,21 @@ package compute
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/github"
+	"github.com/jmylchreest/lobslaw/internal/github/readiness"
+	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/memory/memorytest"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -161,19 +168,25 @@ func TestFitContextWindowRefusesOversizedFixedParts(t *testing.T) {
 	}
 }
 
-// windowAgent runs a scripted turn behind a provider that declares testContextWindow.
-func windowAgent(t *testing.T, outputBytes int, script ScriptFunc) (*agentEnv, *int) {
+// newWindowAgent runs scripted turns behind a provider with a declared window.
+func newWindowAgent(t *testing.T, window int, script ScriptFunc) *agentEnv {
 	t.Helper()
 	env := newAgentEnv(t)
 	env.mock = NewMockProviderFunc(script)
 	reg := NewProviderRegistry()
-	reg.Register(ProviderEntry{Label: "small", Client: env.mock, ContextTokens: testContextWindow})
+	reg.Register(ProviderEntry{Label: "small", Client: env.mock, ContextTokens: window})
 	agent, err := NewAgent(AgentConfig{Provider: env.mock, Providers: reg, PrimaryLabel: "small", Executor: env.executor, ContextBudget: DefaultContextBudget(),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
 	env.agent = agent
+	return env
+}
+
+func windowAgent(t *testing.T, outputBytes int, script ScriptFunc) (*agentEnv, *int) {
+	t.Helper()
+	env := newWindowAgent(t, testContextWindow, script)
 	runs := new(int)
 	dispatcher := newTestDispatcher()
 	if err := env.reg.Register(&types.ToolDef{Name: "read_evidence", Path: BuiltinScheme + "read_evidence", RiskTier: types.RiskReversible}); err != nil {
@@ -416,5 +429,154 @@ func TestFinishTaskReportsAContextRefusalAsIncomplete(t *testing.T) {
 		if q.OutcomeUnknown != tc.wantUnknown || !strings.HasPrefix(q.Result, tc.wantPrefix) || len(q.Receipts) != len(tc.calls) {
 			t.Errorf("%s: outcome_unknown %v, result %q, receipts %d", name, q.OutcomeUnknown, q.Result, len(q.Receipts))
 		}
+	}
+}
+
+func TestSliceReceiptRejectsWithheldFileEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		sizes []int
+		pause bool
+	}{
+		{"shortened before the first view", []int{14000}, false},
+		{"fully shown until the final request", []int{7000, 7000}, false},
+		{"withheld after durable budget resume", []int{7000, 7000}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := memory.ReviewKey{Owner: "user:alice", BotID: "bot", Repository: "acme/app", PRNumber: 7,
+				HeadSHA: strings.Repeat("a", 40), BaseSHA: strings.Repeat("b", 40), ProfileSkill: "review", ProfileVersion: "1"}
+			in := readiness.PlanInput{Key: key}
+			var calls []ToolCall
+			for i := range tc.sizes {
+				path := fmt.Sprintf("f%d.go", i)
+				in.Files = append(in.Files, github.ChangedFile{Filename: path, Status: "modified"})
+				calls = append(calls, ToolCall{ID: path, Name: readiness.ToolFile,
+					Arguments: fmt.Sprintf(`{"owner":"acme","repo":"app","path":%q,"ref":%q}`, path, key.HeadSHA)})
+			}
+			plans, err := readiness.PlanSlices(in)
+			if err != nil || len(plans) != 1 {
+				t.Fatalf("plan = %v, err = %v", plans, err)
+			}
+			env := newWindowAgent(t, 8192, func(req ChatRequest, i int) (MockResponse, error) {
+				if i == 1 && len(calls) > 1 {
+					if !slices.ContainsFunc(req.Messages, func(m Message) bool {
+						return m.Role == "tool" && m.ToolCallID == calls[0].ID && strings.Contains(m.Content, strings.Repeat("x", tc.sizes[0]))
+					}) {
+						t.Error("first read was not shown in full before the final round")
+					}
+				}
+				if i < len(calls) {
+					return MockResponse{ToolCalls: calls[i : i+1]}, nil
+				}
+				if !slices.ContainsFunc(req.Messages, func(m Message) bool {
+					return m.Role == "tool" && m.ToolCallID == calls[0].ID && strings.Contains(m.Content, "were withheld")
+				}) {
+					t.Error("final request did not withhold the oldest result")
+				}
+				return MockResponse{Content: "I reviewed every file in full."}, nil
+			})
+			if err := env.reg.Register(&types.ToolDef{Name: readiness.ToolFile, Path: BuiltinScheme + readiness.ToolFile, RiskTier: types.RiskReversible}); err != nil {
+				t.Fatal(err)
+			}
+			runs := 0
+			builtins := newTestDispatcher()
+			if err := builtins.Register(readiness.ToolFile, func(_ context.Context, args map[string]string) ([]byte, int, error) {
+				size := tc.sizes[runs]
+				runs++
+				data, err := json.Marshal(map[string]any{"path": args["path"], "ref": args["ref"], "content": strings.Repeat("x", size),
+					"start_line": 1, "end_line": 1, "total_lines": 1, "truncated": false})
+				return []byte(wrappedToolOutput(readiness.ToolFile, string(data))), 0, err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			env.executor.SetBuiltins(builtins)
+			store := newTestEnv(t).store
+			memorytest.ActivateConnectorProvenance(t, store)
+			log := &taskTestLog{fsm: memory.NewFSM(store)}
+			backend, err := memory.NewTaskApprovalStore(log, store)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			created, err := backend.CreateTaskApproval(ctx, &pb.CreateTaskApprovalRequest{Owner: key.Owner, Actor: key.Owner})
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := created.Record
+			scope := turn.TaskScope{ID: task.Id, Owner: task.Owner, Actor: task.Actor, ClaimToken: task.ClaimedBy}
+			caps := BudgetCaps{}
+			if tc.pause {
+				caps.MaxToolCalls = 1
+			}
+			req := ProcessMessageRequest{Message: "review it", Claims: &types.Claims{UserID: "alice", Scope: "*"}, TurnID: "t1", Budget: mkBudget(t, caps)}
+			resp, err := env.agent.RunToolCallLoop(WithTaskExecution(ctx, scope, backend.CheckGrantTaskApproval), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.NeedsConfirmation != tc.pause {
+				t.Fatalf("confirmation=%v, want %v", resp.NeedsConfirmation, tc.pause)
+			}
+			wantReceipts := len(calls)
+			if tc.pause {
+				if runs != 1 {
+					t.Fatalf("ran %d tools before the budget wait, want 1", runs)
+				}
+				paused, err := PauseTask(ctx, backend, task, req, resp)
+				if err != nil {
+					t.Fatal(err)
+				}
+				approved, err := backend.DecideTaskApproval(ctx, &pb.DecideTaskApprovalRequest{
+					Id: paused.Id, Owner: paused.Owner, Revision: paused.Revision,
+					Choice: pb.TaskApprovalChoice_TASK_APPROVAL_CHOICE_BUDGET_EXTENSION, ExtraBudget: &pb.TaskBudget{ToolCalls: 1},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Resume through a fresh adapter using only the committed checkpoint.
+				backend, err = memory.NewTaskApprovalStore(log, store)
+				if err != nil {
+					t.Fatal(err)
+				}
+				runner := TaskRunner{Backend: backend, Agent: env.agent, Resolve: func(context.Context, string, string) (TaskAuthority, error) {
+					return TaskAuthority{Claims: req.Claims, Caps: caps}, nil
+				}}
+				claim := &pb.ClaimTaskApprovalRequest{Id: task.Id, Owner: task.Owner, Actor: task.Actor, Revision: approved.Record.Revision}
+				task, err = runner.Resume(ctx, claim)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantReceipts++ // The budget-required attempt is also retained.
+			} else {
+				task, err = FinishTask(ctx, backend, task, resp, nil, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			stored, err := backend.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: task.Id, Owner: key.Owner})
+			if err != nil {
+				t.Fatal(err)
+			}
+			task = stored.Record
+			if runs != len(calls) || len(task.Receipts) != wantReceipts ||
+				task.Receipts[0].ExecutionStatus != turn.ReceiptExecuted ||
+				!strings.Contains(task.Receipts[0].Output, strings.Repeat("x", tc.sizes[0])) {
+				t.Fatalf("expected %d executions and %d intact receipts, got %d runs and %d receipts", len(calls), wantReceipts, runs, len(task.Receipts))
+			}
+			plan := plans[0]
+			recheck := readiness.Recheck{HeadSHA: key.HeadSHA, BaseSHA: key.BaseSHA}
+			dispatch := readiness.Dispatch{InboxID: "inbox-1", TaskID: task.Id, PlanID: plan.SliceID}
+			got, err := readiness.SliceReceipt(plan, task, recheck, dispatch, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wantCovered []string
+			if len(calls) > 1 {
+				wantCovered = []string{"head:f1.go"}
+			}
+			if got.Status != pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_PARTIAL ||
+				!slices.Equal(got.MissingPaths, []string{"head:f0.go"}) || !slices.Equal(got.CoveredPaths, wantCovered) {
+				t.Fatalf("got %s, covered %v, missing %v; want PARTIAL, covered %v, missing head:f0.go", got.Status, got.CoveredPaths, got.MissingPaths, wantCovered)
+			}
+		})
 	}
 }
