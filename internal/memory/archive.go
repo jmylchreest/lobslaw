@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/jmylchreest/lobslaw/internal/archive"
+	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
@@ -68,6 +69,14 @@ func ReadArchiveRecords(ctx context.Context, path string, key crypto.Key) ([]arc
 		return nil, err
 	}
 	return readArchiveRecords(ctx, db, cipher)
+}
+
+// NewArchiveManifest is the one manifest (and omissions list) shared by the RPC, the CLI and the snapshot job.
+func NewArchiveManifest(sourceVersion string) archive.Manifest {
+	return archive.Manifest{
+		SnapshotID: ids.New(), CreatedAt: time.Now().UTC(), SourceVersion: sourceVersion,
+		Omissions: []string{"embeddings", "credentials and certificates", "policy grants", "Raft metadata", "filesystem attachments", "execution audit history"},
+	}
 }
 
 // ArchiveRecords reads a live store in one consistent transaction.

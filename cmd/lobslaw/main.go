@@ -547,6 +547,7 @@ func buildNodeConfig(cfg *config.Config, nodeID string, funcs []types.NodeFuncti
 		Bootstrap:        resolveBootstrap(cfg.Cluster.Bootstrap),
 		BootstrapTimeout: cfg.Cluster.BootstrapTimeout,
 		SnapshotTarget:   cfg.Memory.Snapshot.Target,
+		SnapshotExport:   cfg.Memory.Snapshot,
 		MemoryDream:      cfg.Memory.Dream,
 		RestoreMode:      cfg.Memory.RestoreMode,
 		MemorySession:    cfg.Memory.Session,

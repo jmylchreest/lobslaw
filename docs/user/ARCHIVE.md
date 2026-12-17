@@ -241,3 +241,35 @@ Failed generations without a completion manifest are ignored. After a crash,
 check that no backup process remains before removing a stale `.lock` directory.
 Keep backup identities separately, and retain deployment configuration and secret
 backups: knowledge archives exclude them and cannot replace them.
+
+## Scheduled exports
+
+A memory node with `[memory.snapshot] target` and `recipients` set writes a backup
+generation to that target on a schedule. Only the Raft leader exports, about 30
+seconds after it gains leadership and then every `interval` (default `1h`, minimum
+`5m`). Generations are the format `lobslaw backup create` writes, in the
+`lobslaw-snapshots` directory of the target mount, encrypted to the configured age
+public keys. After each export the job prunes with `keep_last` (default 24) and
+`keep_within` (default off); pinned generations are never pruned. A failed run is
+logged at WARN with the target and error. With no `recipients` the node still boots,
+logs one error and exports nothing.
+
+```toml
+[memory.snapshot]
+target     = "storage:backups"
+recipients = ["age1..."]
+interval   = "1h"
+keep_last  = 24
+```
+
+To restore, point `--repository` at `<mount path>/lobslaw-snapshots` and use the age
+identity that matches a configured recipient:
+
+```sh
+lobslaw backup list --repository /mnt/backups/lobslaw-snapshots
+lobslaw backup restore SNAPSHOT_ID --repository /mnt/backups/lobslaw-snapshots \
+  --identity ./backup-key.txt --context recovered \
+  --owner user:alice=user:alice
+```
+
+Keep the identity off the node: anyone holding it can read every generation.

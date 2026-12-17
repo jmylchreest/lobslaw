@@ -39,15 +39,19 @@ key_ref = "env:LOBSLAW_MEMORY_KEY"
 
 [memory.snapshot]
 target    = "storage:local-snapshots"
+# Add an age public key (age1...) to enable hourly encrypted exports to the target.
+# recipients = ["age1..."]
+# interval   = "1h"
+# keep_last  = 24
 
 [storage]
 enabled = true
 
-# Raft snapshots land on the same persistent disk as raft.db.
+# Snapshot exports land on the same persistent disk as raft.db.
 [[storage.mounts]]
 label = "local-snapshots"
 type  = "local"
-path  = "/var/lobslaw/data/snapshots"
+path  = "/var/lobslaw/data/backups"
 
 # Self-introspection: the agent may read its own config and soul.
 # certs/ is excluded wholesale — node-key.pem is sensitive and the agent

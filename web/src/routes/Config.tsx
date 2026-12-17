@@ -1,4 +1,4 @@
-import { api } from "../api";
+import { api, type NodeConfig } from "../api";
 import { Page } from "../App";
 import { Err, Spinner, useLoad } from "../components/ui";
 
@@ -57,6 +57,7 @@ export function Config() {
               operator debugging bad recall actually needs. */}
           <KV k="Embedding model" v={data.memory.embedding_model || "none — lexical recall"} />
         </Card>
+        {data.snapshot.target && <SnapshotCard snapshot={data.snapshot} />}
         <Card title="Compute">
           <KV k="Tool calls per turn" v={String(data.compute.max_tool_calls_per_turn)} />
           <KV k="Self-learning" v={data.compute.self_learning_mode || "off"} />
@@ -90,6 +91,38 @@ export function Config() {
         </div>
       )}
     </Page>
+  );
+}
+
+export function SnapshotCard({ snapshot: s }: { snapshot: NodeConfig["snapshot"] }) {
+  const noRecipients = s.recipients === 0;
+  return (
+    <Card title="Snapshot export">
+      {noRecipients && (
+        <div className="err">
+          <b>No export runs</b>
+          <div className="hint">
+            A target is set but no <code>[memory.snapshot] recipients</code> are configured.
+          </div>
+        </div>
+      )}
+      <KV k="Target" v={s.target ?? ""} />
+      <KV k="Interval" v={s.interval ?? ""} />
+      <KV k="Keep last" v={String(s.keep_last)} />
+      <KV k="Keep within" v={s.keep_within || "off"} />
+      <KV k="Recipients" v={String(s.recipients)} warn={noRecipients} />
+      <KV k="Exports on this node" v={s.active ? "yes (leader)" : "no"} />
+      {s.last ? (
+        <>
+          <KV k="Last run" v={new Date(s.last.at).toLocaleString()} />
+          <KV k="Outcome" v={s.last.ok ? "ok" : s.last.error ?? "failed"} warn={!s.last.ok} />
+          {s.last.generation_id && <KV k="Generation" v={s.last.generation_id} />}
+          {s.last.generations_kept !== undefined && <KV k="Generations kept" v={String(s.last.generations_kept)} />}
+        </>
+      ) : (
+        <KV k="Last run" v="none since start" />
+      )}
+    </Card>
   );
 }
 

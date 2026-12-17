@@ -351,11 +351,15 @@ key_ref = "env:LOBSLAW_MEMORY_KEY"
 
 [memory.snapshot]
 target    = "storage:local-snapshots"
+# Add an age public key (age1...) to enable hourly encrypted exports to the target.
+# recipients = ["age1..."]
+# interval   = "1h"
+# keep_last  = 24
 
 [[storage.mounts]]
 label = "local-snapshots"
 type  = "local"
-path  = "{{.DataDir}}/snapshots"
+path  = "{{.DataDir}}/backups"
 
 [policy]
 enabled = true

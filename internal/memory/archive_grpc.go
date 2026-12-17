@@ -6,14 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/jmylchreest/lobslaw/internal/archive"
-	"github.com/jmylchreest/lobslaw/internal/ids"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -57,11 +55,8 @@ func (s *ArchiveRPC) ExportArchive(_ *lobslawv1.ExportArchiveRequest, stream grp
 		return status.Error(codes.Internal, "cannot read complete archive snapshot")
 	}
 	snapshot := archive.Snapshot{
-		Records: records,
-		Manifest: archive.Manifest{
-			SnapshotID: ids.New(), CreatedAt: time.Now().UTC(),
-			Omissions: []string{"embeddings", "credentials and certificates", "policy grants", "Raft metadata", "filesystem attachments", "execution audit history"},
-		},
+		Records:  records,
+		Manifest: NewArchiveManifest(""),
 	}
 	var payload bytes.Buffer
 	if err := archive.Write(&payload, snapshot); err != nil {
