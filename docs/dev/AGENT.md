@@ -233,8 +233,12 @@ untrusted context. That call counts toward turn spend. A saved approval
 continuation carries the note and the budget counters together. The note is
 stored with the role `checkpoint`, so transcripts never show it as something the
 user wrote, and is sent to providers as a user message. If it does not fit, the
-request goes without it and the transcript keeps it. Enable this only once every
-node runs a version that knows the role.
+request goes without it and the transcript keeps it.
+
+Enable this only once every node runs a version that knows the role. Turning it
+off stops new checkpoints, but stored ones are still replayed. An older
+OpenAI-compatible client forwards the unknown role unchanged, which a provider
+may reject, so turning it off does not make it safe to go back to an older version.
 
 When the parts that cannot be reduced do not fit, the call fails with
 `ContextWindowError` naming the sizes involved, instead of sending the request.

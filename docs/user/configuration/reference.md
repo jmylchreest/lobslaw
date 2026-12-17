@@ -486,6 +486,9 @@ max_tool_calls_per_turn = 25
 tail_tokens                   = 4000   # verbatim history budget per turn
 history_tool_result_bytes     = 512    # truncate REPLAYED tool results
 response_reserve_tokens       = 4096   # caps the reply when fitting to a configured or detected window; must be above 0 for fitting
+# Upgrade every node before enabling turn_checkpoints. Turning it off stops new
+# checkpoints, but stored ones are still replayed, and older versions may send
+# them in a form the provider rejects. Turning it off does not make a downgrade safe.
 turn_checkpoints              = false  # allow one extra model call before fitting withholds tool output
 compact_enabled               = true   # false disables compaction
 compact_keep_messages         = 40     # never summarise the recent exchange
