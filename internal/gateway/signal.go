@@ -72,7 +72,7 @@ type SignalConfig struct {
 	Roles    func(userID string) []string
 	Identity *identity.Resolver
 
-	DefaultBudget turn.BudgetCaps
+	DefaultBudget turn.BudgetSource
 	TeamRouter    TeamRouter
 	Notices       *Notices
 
@@ -502,7 +502,7 @@ func (h *SignalHandler) handleTurn(ctx context.Context, msg signalMessage) {
 		Message:             body,
 		Claims:              msg.claims,
 		TurnID:              turnID,
-		Caps:                h.cfg.DefaultBudget,
+		Caps:                h.cfg.DefaultBudget.Caps(),
 		ConversationHistory: prior.Messages,
 		ConversationSummary: prior.Summary,
 		UntrustedExposure:   prior.UntrustedExposure,

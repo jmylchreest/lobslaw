@@ -99,10 +99,10 @@ type RESTConfig struct {
 	// this with the token's own scope claim.
 	DefaultScope string
 
-	// DefaultBudget is the per-turn budget applied to each message.
+	// DefaultBudget yields the per-turn budget, read as each turn starts.
 	// Zero caps mean unlimited. Callers typically pass caps derived
 	// from config.Compute.Budgets.
-	DefaultBudget turn.BudgetCaps
+	DefaultBudget turn.BudgetSource
 
 	// JWTValidator validates inbound Authorization: Bearer tokens.
 	// Nil means accept unauthenticated requests with DefaultScope

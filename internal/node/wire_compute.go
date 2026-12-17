@@ -382,7 +382,7 @@ func (n *Node) wireLLMProviders() (map[string]compute.LLMProvider, error) {
 			}); err != nil {
 				return nil, fmt.Errorf("provider %q: %w", p.Label, err)
 			}
-			if reserve := contextBudgetFromConfig(n.cfg.Compute.Context).ResponseReserveTokens; p.ContextTokens > 0 && (reserve == 0 || p.ContextTokens <= reserve) {
+			if reserve := compute.ContextBudgetFromConfig(n.cfg.Compute.Context).ResponseReserveTokens; p.ContextTokens > 0 && (reserve == 0 || p.ContextTokens <= reserve) {
 				return nil, fmt.Errorf("provider %q: context_tokens (%d) needs a compute.context.response_reserve_tokens (%d) above zero and below it, since the reserve caps every reply", p.Label, p.ContextTokens, reserve)
 			}
 			apiKey, err := n.resolveAPIKey(p.APIKeyRef)
@@ -563,6 +563,7 @@ func (n *Node) wireAgent(binariesProvider func() []promptgen.BinaryInfo) error {
 			CrossOwner:       n.crossOwnerAuthz(),
 			Logger:           n.log,
 			MaxRecall:        n.cfg.Compute.MaxRecall,
+			RecallLimits:     n.recallLimitsSource(),
 			MaxRecallTokens:  n.cfg.Compute.MaxRecallTokens,
 			MinSemanticScore: n.cfg.Compute.MinRecallScore,
 			MinLexicalScore:  n.cfg.Compute.MinLexicalRecallScore,
@@ -575,12 +576,13 @@ func (n *Node) wireAgent(binariesProvider func() []promptgen.BinaryInfo) error {
 		// Populated after this stage by wire-review-fork, which needs
 		// the RoleMap built here. Set on the agent below rather than
 		// passed in, for that ordering.
-		TimezoneResolver: n.resolveUserTimezone,
-		BinariesProvider: binariesProvider,
-		ContextBudget:    contextBudgetFromConfig(n.cfg.Compute.Context),
-		Bots:             botResolverOrNil(n.botSvc),
-		Logger:           n.log,
-		Background:       n.background,
+		TimezoneResolver:    n.resolveUserTimezone,
+		BinariesProvider:    binariesProvider,
+		ContextBudget:       compute.ContextBudgetFromConfig(n.cfg.Compute.Context),
+		ContextBudgetSource: n.contextBudgetSource(),
+		Bots:                botResolverOrNil(n.botSvc),
+		Logger:              n.log,
+		Background:          n.background,
 	})
 	if err != nil {
 		return fmt.Errorf("agent: %w", err)
@@ -1306,7 +1308,7 @@ func (n *Node) runTaskAsAgentTurn(ctx context.Context, task *lobslawv1.Scheduled
 		}
 		prompt = scheduledTaskBrief(task, previous, "")
 	}
-	budget, err := compute.NewTurnBudget(compute.FromComputeConfig(n.cfg.Compute))
+	budget, err := compute.NewTurnBudget(n.budgetSource().Caps())
 	if err != nil {
 		return fmt.Errorf("budget: %w", err)
 	}
@@ -1380,7 +1382,7 @@ func (n *Node) runCommitmentAsAgentTurn(ctx context.Context, c *lobslawv1.AgentC
 
 // commitmentTurnRequest builds the agent turn a commitment fires as, running as its owner.
 func (n *Node) commitmentTurnRequest(c *lobslawv1.AgentCommitment, prompt, turnPrefix string) (compute.ProcessMessageRequest, error) {
-	budget, err := compute.NewTurnBudget(compute.FromComputeConfig(n.cfg.Compute))
+	budget, err := compute.NewTurnBudget(n.budgetSource().Caps())
 	if err != nil {
 		return compute.ProcessMessageRequest{}, fmt.Errorf("budget: %w", err)
 	}
@@ -1428,24 +1430,6 @@ func (a *episodicIngesterAdapter) IngestTurn(ctx context.Context, t compute.Epis
 		CompletedAt:         t.CompletedAt,
 		Via:                 t.Via,
 	})
-}
-
-// contextBudgetFromConfig maps [compute.context] onto the agent's
-// budget. Each knob is a pointer in config so an omitted key takes
-// the default while an explicit 0 genuinely disables that bound —
-// operators who want the old unbounded replay have to ask for it.
-func contextBudgetFromConfig(cfg config.ContextConfig) compute.ContextBudget {
-	out := compute.DefaultContextBudget()
-	if cfg.TailTokens != nil {
-		out.TailTokens = *cfg.TailTokens
-	}
-	if cfg.HistoryToolResultBytes != nil {
-		out.HistoryToolResultBytes = *cfg.HistoryToolResultBytes
-	}
-	if cfg.ResponseReserveTokens != nil {
-		out.ResponseReserveTokens = *cfg.ResponseReserveTokens
-	}
-	return out
 }
 
 // serverToolsFromConfig converts the TOML-shaped ServerToolSpec

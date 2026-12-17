@@ -39,6 +39,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/plan"
 	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/scheduler"
+	"github.com/jmylchreest/lobslaw/internal/settings"
 	"github.com/jmylchreest/lobslaw/internal/sharing"
 	"github.com/jmylchreest/lobslaw/internal/singleton"
 	"github.com/jmylchreest/lobslaw/internal/skills"
@@ -369,6 +370,8 @@ type Node struct {
 	soul         atomic.Pointer[soul.Soul]
 	soulAdjuster *soul.Adjuster
 	soulTuneSvc  *memory.SoulTuneService
+	// liveSettings is the effective tier 1 settings, read as each turn starts.
+	liveSettings *settings.Live
 	botSvc       *memory.BotService
 	// botOwner is the unique operator unowned bots are adopted onto.
 	// Adoption is an Apply, so it waits for leadership in Start rather

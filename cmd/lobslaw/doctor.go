@@ -14,7 +14,9 @@ import (
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/egress"
+	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/secrets"
+	"github.com/jmylchreest/lobslaw/internal/settings"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	"github.com/jmylchreest/lobslaw/pkg/mtls"
@@ -84,6 +86,7 @@ func lobslawDoctor(args []string) {
 		{Name: "[[user]] roles reachable", Run: d.checkUserRolesReachable},
 		{Name: "operator role granted", Run: d.checkOperatorGrant},
 		{Name: "secret providers", Run: d.checkSecretProviders},
+		{Name: "stored setting overrides", Run: d.checkSettingsOverrides},
 		{Name: "egress fetch_url scope", Run: d.checkFetchScope},
 		{Name: "LLM provider reachable", Run: d.checkLLMReachable},
 	}
@@ -500,4 +503,39 @@ func (d doctorEnv) checkOperatorGrant() (string, error) {
 		sort.Strings(holders)
 		return fmt.Sprintf("%s hold role:%s, granted %q", strings.Join(holders, ", "), role, action), nil
 	}
+}
+
+// checkSettingsOverrides lists stored live settings that differ from config.toml; a locked state.db leaves it unchecked.
+func (d doctorEnv) checkSettingsOverrides() (string, error) {
+	o := offlineStore{configPath: d.cfgPath, recoveryReadOnly: true, cfg: d.cfg, cfgLoaded: true}
+	store, _, err := o.open()
+	if err != nil {
+		return "not checked: " + err.Error(), nil
+	}
+	defer func() { _ = store.Close() }()
+	key, err := o.resolveKey()
+	if err != nil {
+		return "", err
+	}
+	stored, err := memory.NewClusterSettingsStore(nil, store, key).Load()
+	if err != nil {
+		return "", err
+	}
+	return describeOverrides(&d.cfg.Compute, stored), nil
+}
+
+// describeOverrides is the doctor line for the stored overrides that differ from the file.
+func describeOverrides(file *config.ComputeConfig, stored memory.ClusterSettings) string {
+	diffs, ignored := settings.Differences(file, stored)
+	lines := make([]string, 0, len(diffs)+1)
+	for _, df := range diffs {
+		lines = append(lines, df.Describe())
+	}
+	if len(ignored) > 0 {
+		lines = append(lines, "ignored (not valid live settings): "+strings.Join(ignored, ", "))
+	}
+	if len(lines) == 0 {
+		return "no stored override differs from config.toml"
+	}
+	return fmt.Sprintf("%d stored override(s) differ from config.toml; %s", len(diffs), strings.Join(lines, "; "))
 }

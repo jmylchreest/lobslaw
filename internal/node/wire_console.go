@@ -35,7 +35,7 @@ func (n *Node) wireConsoleBackend() error {
 	server := gateway.NewServer(gateway.RESTConfig{
 		RequireAuth: true, Identity: n.identityResolver(), Logger: n.log,
 		DefaultScope:  n.cfg.Gateway.UnknownUserScope,
-		DefaultBudget: compute.FromComputeConfig(n.cfg.Compute),
+		DefaultBudget: n.budgetSource(),
 		QueueMode:     gateway.ParseQueueMode(n.cfg.Gateway.QueueMode),
 		QueueDebounce: n.cfg.Gateway.QueueDebounce, Leaser: n.newSessionLeaser(),
 		TypingInterval: n.cfg.Gateway.TypingInterval, HardTimeout: n.cfg.Gateway.HardTimeout,

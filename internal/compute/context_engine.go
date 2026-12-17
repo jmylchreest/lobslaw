@@ -47,6 +47,8 @@ type ContextEngine struct {
 
 	maxRecall int
 
+	recallLimits func() (maxRecall, maxRecallTokens int)
+
 	// Relevance floors, one per strategy. Two rather than one because
 	// the scores are not the same measurement: semantic is cosine
 	// between a query and a passage embedding, lexical is the fraction
@@ -90,6 +92,9 @@ type ContextEngineConfig struct {
 	// token-budgeted since ContextBudget; recall was the one input
 	// still bounded only by cardinality.
 	MaxRecallTokens int
+
+	// RecallLimits, when set, supplies both bounds as each turn starts, in place of MaxRecall and MaxRecallTokens.
+	RecallLimits func() (maxRecall, maxRecallTokens int)
 
 	// MinSemanticScore is the cosine similarity a memory must reach on
 	// the semantic path before it may enter the prompt. Zero takes
@@ -149,7 +154,24 @@ func NewContextEngine(cfg ContextEngineConfig) *ContextEngine {
 		minLexicalScore:  minLexical,
 		maxRecall:        maxRecall,
 		maxRecallTokens:  maxRecallTokens,
+		recallLimits:     cfg.RecallLimits,
 	}
+}
+
+// forTurn returns the engine to run one turn on, with the recall bounds read once so a change cannot land mid-turn.
+func (e *ContextEngine) forTurn() *ContextEngine {
+	if e.recallLimits == nil {
+		return e
+	}
+	turnEngine := *e
+	turnEngine.maxRecall, turnEngine.maxRecallTokens = e.recallLimits()
+	if turnEngine.maxRecall <= 0 {
+		turnEngine.maxRecall = DefaultMaxRecall
+	}
+	if turnEngine.maxRecallTokens <= 0 {
+		turnEngine.maxRecallTokens = DefaultMaxRecallTokens
+	}
+	return &turnEngine
 }
 
 // ContextAssembly is the output of the engine's per-turn run.
@@ -187,6 +209,7 @@ func (e *ContextEngine) Assemble(ctx context.Context, userMessage string) Contex
 	if userMessage == "" || e.store == nil {
 		return ContextAssembly{}
 	}
+	e = e.forTurn()
 
 	// Scoped to the turn's caller. This path is the reason Audience is a
 	// required argument: passive recall runs on every turn with no tool

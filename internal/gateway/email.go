@@ -105,7 +105,7 @@ type EmailConfig struct {
 	Roles    func(userID string) []string
 	Identity *identity.Resolver
 
-	DefaultBudget turn.BudgetCaps
+	DefaultBudget turn.BudgetSource
 	TeamRouter    TeamRouter
 	Notices       *Notices
 
@@ -763,7 +763,7 @@ func (h *EmailHandler) handleTurn(ctx context.Context, msg emailMessage) {
 		Message:             msg.text,
 		Claims:              msg.claims,
 		TurnID:              turnID,
-		Caps:                h.cfg.DefaultBudget,
+		Caps:                h.cfg.DefaultBudget.Caps(),
 		ConversationHistory: prior.Messages,
 		ConversationSummary: prior.Summary,
 		// An email's body and anything forwarded in it are untrusted, as a fetched page is.

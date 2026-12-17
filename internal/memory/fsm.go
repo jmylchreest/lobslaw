@@ -105,6 +105,9 @@ type FSM struct {
 	// process restart.
 	soulTuneChange func()
 
+	// integrationSettingsChange fires after each apply touching integration_settings (and a restore, with no id).
+	integrationSettingsChange func(id string)
+
 	// selfTaughtChange fires after every successful apply that touches
 	// a self-taught bucket, so a skill written on ANOTHER node
 	// materialises here when its entry replicates rather than whenever
@@ -147,6 +150,13 @@ func (f *FSM) SetSoulTuneChangeCallback(cb func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.soulTuneChange = cb
+}
+
+// SetIntegrationSettingsChangeCallback registers a callback fired after each apply touching BucketIntegrationSettings.
+func (f *FSM) SetIntegrationSettingsChangeCallback(cb func(id string)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.integrationSettingsChange = cb
 }
 
 // SetSelfTaughtChangeCallback registers a callback that fires after
@@ -275,6 +285,10 @@ func (f *FSM) Apply(l *raft.Log) any {
 			case BucketSoulTune:
 				if f.soulTuneChange != nil {
 					f.soulTuneChange()
+				}
+			case BucketIntegrationSettings:
+				if f.integrationSettingsChange != nil {
+					f.integrationSettingsChange(entry.Id)
 				}
 			case BucketSelfTaught, BucketSelfTaughtArchive:
 				// Archive too: deactivating a skill moves it out of the
@@ -1052,6 +1066,9 @@ func (f *FSM) Restore(rc io.ReadCloser) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	defer func() { _ = rc.Close() }()
+	if cb := f.integrationSettingsChange; cb != nil {
+		defer func() { cb("") }()
+	}
 
 	if err := f.Failure(); err != nil {
 		return err

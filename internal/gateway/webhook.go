@@ -52,7 +52,7 @@ type WebhookConfig struct {
 	Scope string
 
 	// DefaultBudget applies per request. Same shape as other channels.
-	DefaultBudget turn.BudgetCaps
+	DefaultBudget turn.BudgetSource
 
 	// SkipEpisodicIngest keeps this webhook's turns out of episodic memory.
 	SkipEpisodicIngest bool
@@ -162,7 +162,7 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Message: prompt,
 		Claims:  claims,
 		TurnID:  turnID,
-		Caps:    h.cfg.DefaultBudget,
+		Caps:    h.cfg.DefaultBudget.Caps(),
 
 		SkipEpisodicIngest: h.cfg.SkipEpisodicIngest,
 	}
