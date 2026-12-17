@@ -185,6 +185,7 @@ func OpenAIChatFactory(cfg ChatDriverConfig) (ChatDriver, error) {
 		Endpoint:    cfg.Endpoint,
 		APIKey:      apiKey,
 		Model:       cfg.Model,
+		HTTPClient:  cfg.HTTPClient,
 		ServerTools: cfg.ServerTools,
 		Logger:      cfg.Logger,
 	})

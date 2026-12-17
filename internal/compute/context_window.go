@@ -175,13 +175,21 @@ func estimateToolDefinitions(tools []Tool) int {
 // contextWindowIncompleteText tells the person a turn stopped because its request no longer fits, and how to carry on.
 const contextWindowIncompleteText = "I stopped before going further: this conversation and what I've gathered no longer fit the model's context window, so nothing more was sent or run. Start a new conversation, or ask for a narrower part of the work, to continue."
 
-// fitAttempt fits req to entry's context window, when it declares one, and holds the reply to the reserve left for it.
+// fitAttempt fits req to a known context window and holds the reply to the reserve left for it.
 func (a *Agent) fitAttempt(ctx context.Context, req ChatRequest, entry ProviderEntry) (ChatRequest, error) {
-	if entry.ContextTokens <= 0 {
+	reserve := a.cfg.ContextBudget.ResponseReserveTokens
+	window := entry.ContextTokens
+	if window <= 0 && entry.contextDetection != nil &&
+		(req.Model == "" || req.Model == entry.contextDetection.client.model) {
+		detected := int(entry.contextDetection.tokens.Load())
+		if reserve > 0 && detected > reserve {
+			window = detected
+		}
+	}
+	if window <= 0 {
 		return req, nil
 	}
-	reserve := a.cfg.ContextBudget.ResponseReserveTokens
-	fitted, fit, err := fitContextWindow(req.Messages, req.Tools, entry.ContextTokens, reserve)
+	fitted, fit, err := fitContextWindow(req.Messages, req.Tools, window, reserve)
 	if err != nil {
 		return req, err
 	}
