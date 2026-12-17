@@ -43,6 +43,32 @@ var operatorDataGates = map[string]operatorDataGate{
 	"/lobslaw.v1.PolicyService/AddRule":             {"policy:add_rule", "policy:*"},
 	"/lobslaw.v1.PolicyService/RevokeApprovalRules": {"policy:revoke_approvals", "policy:*"},
 	"/lobslaw.v1.PolicyService/RevokeSessionGrants": {"policy:revoke_session_grants", "policy:*"},
+
+	"/lobslaw.v1.EnrolmentService/DecideEnrolment":     {"enrolment:decide", "enrolment:*"},
+	"/lobslaw.v1.SkillService/ImportSkill":             {"skills:import", "skills:*"},
+	"/lobslaw.v1.SkillService/RemoveSkill":             {"skills:remove", "skills:*"},
+	"/lobslaw.v1.SkillService/ActivateSkill":           {"skills:activate", "skills:*"},
+	"/lobslaw.v1.StorageService/AddMount":              {"storage:add_mount", "storage:*"},
+	"/lobslaw.v1.StorageService/RemoveMount":           {"storage:remove_mount", "storage:*"},
+	"/lobslaw.v1.SelfLearningService/ApproveArtefact":  {"learning:approve", "learning:*"},
+	"/lobslaw.v1.SelfLearningService/DecideRevision":   {"learning:decide_revision", "learning:*"},
+	"/lobslaw.v1.SelfLearningService/ArchiveArtefact":  {"learning:archive", "learning:*"},
+	"/lobslaw.v1.SelfLearningService/RestoreArtefact":  {"learning:restore", "learning:*"},
+	"/lobslaw.v1.SelfLearningService/RollbackArtefact": {"learning:rollback", "learning:*"},
+	"/lobslaw.v1.PlanService/AddCommitment":            {"plan:add_commitment", "plan:*"},
+	"/lobslaw.v1.PlanService/CancelCommitment":         {"plan:cancel_commitment", "plan:*"},
+	"/lobslaw.v1.SoulTuneService/PutSoulTune":          {"soul:tune", "soul:*"},
+	"/lobslaw.v1.SoulTuneService/RollbackSoulTune":     {"soul:rollback", "soul:*"},
+}
+
+// operatorOnlyMethods refuse node certificates, because the decision belongs to a person.
+var operatorOnlyMethods = map[string]bool{
+	"/lobslaw.v1.EnrolmentService/DecideEnrolment": true,
+}
+
+// nodeOnlyMethods refuse operator certificates outright, because no grant can admit a person.
+var nodeOnlyMethods = map[string]bool{
+	"/lobslaw.v1.AuditService/Append": true,
 }
 
 // operatorDataGateInterceptor admits an operator certificate on a data write only with the operator role and a policy grant.
@@ -50,14 +76,24 @@ func operatorDataGateInterceptor(node func() *Node) grpc.UnaryServerInterceptor 
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		// DECISION: one method-keyed interceptor, not per-handler checks; it sees the Forget requester and keeps services free of node wiring.
 		gate, ok := operatorDataGates[info.FullMethod]
-		if !ok {
+		if !ok && !nodeOnlyMethods[info.FullMethod] {
 			return handler(ctx, req)
 		}
 		cert := grpcinterceptors.VerifiedPeerCert(ctx)
 		if cert == nil {
 			return nil, status.Error(codes.PermissionDenied, "data writes require a verified certificate")
 		}
-		if !mtls.IsOperatorCert(cert) {
+		isOperator := mtls.IsOperatorCert(cert)
+		if nodeOnlyMethods[info.FullMethod] {
+			if isOperator {
+				return nil, status.Error(codes.PermissionDenied, "audit entries are appended by nodes, not operator certificates")
+			}
+			return handler(ctx, req)
+		}
+		if !isOperator {
+			if operatorOnlyMethods[info.FullMethod] {
+				return nil, status.Error(codes.PermissionDenied, "this decision requires an operator certificate")
+			}
 			return handler(ctx, req)
 		}
 		n := node()
@@ -73,6 +109,7 @@ func operatorDataGateInterceptor(node func() *Node) grpc.UnaryServerInterceptor 
 		if err := n.auditOperatorData(ctx, actor, gate, decision, append(argv, "phase=admitted"), nil); err != nil {
 			return nil, status.Error(codes.Unavailable, "cannot audit data write")
 		}
+		bindOperatorIdentity(req, cert.Subject.CommonName)
 		resp, herr := handler(ctx, req)
 		if aerr := n.auditOperatorData(ctx, actor, gate, decision, append(argv, "phase=completed"), herr); aerr != nil && n.log != nil {
 			n.log.Warn("operator data audit append failed", "action", gate.action, "err", aerr)
@@ -100,6 +137,22 @@ func (n *Node) authorizeOperatorData(ctx context.Context, subject string, gate o
 		}
 	}
 	return decision, nil
+}
+
+// bindOperatorIdentity replaces caller-supplied attribution with the verified certificate identity.
+func bindOperatorIdentity(req any, cn string) {
+	switch r := req.(type) {
+	case *pb.ImportSkillRequest:
+		r.ImportedBy = cn
+	case *pb.ApproveArtefactRequest:
+		r.ApprovedBy = cn
+	case *pb.DecideRevisionRequest:
+		r.DecidedBy = cn
+	case *pb.AddCommitmentRequest:
+		if r.GetCommitment() != nil {
+			r.Commitment.Owner = cn
+		}
+	}
 }
 
 func gateArgv(req any) []string {
