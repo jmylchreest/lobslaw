@@ -115,6 +115,18 @@ func TestRetainedChatDisconnectIdempotencyOwnershipAndCancellation(t *testing.T)
 				t.Fatal(string(result.Data))
 			}
 			assertRetainedContextUsage(t, result.Data, &pb.ConsoleBotReply{})
+			discovery := doJSON(t, http.MethodGet, webBaseURL(server)+"/v1/chat-turns?bot=chief", "", auth)
+			defer func() { _ = discovery.Body.Close() }()
+			var latest chatDiscovery
+			if err := json.NewDecoder(discovery.Body).Decode(&latest); err != nil {
+				t.Fatal(err)
+			}
+			if discovery.StatusCode != http.StatusOK || latest.Turn == nil || latest.Turn.ID != result.ID ||
+				latest.ReplyID != result.ID || latest.ReplyDurableID == "" || latest.Turn.Order != result.Order ||
+				!strings.Contains(string(latest.ReplyUsage), `"promptTokens":"123"`) {
+				t.Fatalf("unexpected discovery: %+v", latest)
+			}
+
 			if runner.calls.Load() != 1 {
 				t.Fatal("reconnect ran again")
 			}
@@ -196,30 +208,43 @@ func TestChatJournalDropsContextUsageBeforeTheReply(t *testing.T) {
 
 func first(a, _ bool) bool { return a }
 
-func TestLatestReplyUsageIgnoresLaterStoppedTurns(t *testing.T) {
+func TestChatDiscoveryOrdersAttemptsAndVisibleReplies(t *testing.T) {
 	journal := newChatTurns()
 	reply, err := protojson.Marshal(&pb.ConsoleBotReply{Text: "done", ContextUsage: &pb.ConsoleContextUsage{PromptTokens: 9, WindowTokens: 64}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"answered", "stopped"} {
+	add := func(id, event string, data []byte) {
+		t.Helper()
 		if _, _, err := journal.create("alice", chatTurnRequest{ID: id, Bot: "b", Message: id}, func() {}); err != nil {
 			t.Fatal(err)
 		}
 		journal.wg.Done()
-		if id == "answered" {
-			if err := journal.event("alice", id, "reply", reply); err != nil {
-				t.Fatal(err)
-			}
-			journal.entries[chatTurnKey("alice", id)].CreatedAt = time.Now().Add(-time.Minute)
+		if event == "" {
+			journal.stop("alice", id)
+		} else if err := journal.event("alice", id, event, data); err != nil {
+			t.Fatal(err)
 		}
 	}
-	journal.stop("alice", "stopped")
-	if got := string(journal.latestReplyUsage("alice", "b", "")); !strings.Contains(got, `"promptTokens":"9"`) {
-		t.Fatalf("got %s", got)
+	add("answered", "reply", reply)
+	add("stopped", "", nil)
+	answered := journal.entries[chatTurnKey("alice", "answered")]
+	stopped := journal.entries[chatTurnKey("alice", "stopped")]
+	stopped.CreatedAt = answered.CreatedAt // Exact tie.
+	got := journal.discover("alice", "b", "")
+	if got.Turn.ID != "stopped" || got.ReplyID != "answered" || !strings.Contains(string(got.ReplyUsage), `"promptTokens":"9"`) {
+		t.Fatalf("unexpected stopped discovery: %+v", got)
 	}
-	if got := journal.latestReplyUsage("bob", "b", ""); got != nil {
-		t.Fatalf("another owner saw %s", got)
+	add("no-meter", "reply", []byte(`{"text":"new","turnId":"stored-new"}`))
+	newer := journal.entries[chatTurnKey("alice", "no-meter")]
+	newer.CreatedAt = stopped.CreatedAt.Add(-time.Minute) // Wall clock moved back.
+	add("empty", "reply", []byte(`{"contextUsage":{"promptTokens":"99"}}`))
+	got = journal.discover("alice", "b", "")
+	if got.Turn.ID != "empty" || got.ReplyID != "no-meter" || got.ReplyDurableID != "stored-new" || got.ReplyUsage != nil {
+		t.Fatalf("unexpected meterless discovery: %+v", got)
+	}
+	if got := journal.discover("bob", "b", ""); got.Turn != nil || got.ReplyID != "" {
+		t.Fatalf("another owner saw %+v", got)
 	}
 }
 

@@ -540,7 +540,7 @@ function SingleChat({ computeOn }: { computeOn: boolean }) {
           </div>
         ))}
         {busy && <div className="msg message-arrival"><Mascot id="assistant" size={30} working /><div className="waiting"><span className="dots" aria-hidden="true"><i /><i /><i /></span>{notice || "Working"}</div></div>}
-        {ask && <Approval ask={ask} onAnswered={() => answered("")} />}
+        {ask && <Approval key={ask.id} ask={ask} onAnswered={() => answered("", ask.id)} />}
         <div ref={bottom} />
       </div></div>
       <div className="sr-only" role="status" aria-live="polite">{notice}</div>

@@ -392,7 +392,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                 return divider ? [divider, entry] : [entry];
               })}
               {presentation?.pending}
-              {ask && <Approval ask={ask} onAnswered={() => answered(botId)} />}
+              {ask && <Approval key={ask.id} ask={ask} onAnswered={() => answered(botId, ask.id)} />}
               {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} /><button className="btn ghost sm" onClick={() => {
                 const last = [...said].reverse().find((message) => message.from === "me");
                 if (last) setDraft(last.text);

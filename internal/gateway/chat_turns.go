@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -64,6 +65,7 @@ type chatTurn struct {
 	State     string          `json:"state"`
 	Event     string          `json:"event,omitempty"`
 	Data      json.RawMessage `json:"data,omitempty"`
+	Order     uint64          `json:"order,omitempty"`
 	CreatedAt time.Time       `json:"created_at"`
 	UpdatedAt time.Time       `json:"updated_at"`
 	Files     []chatFile      `json:"files,omitempty"`
@@ -79,14 +81,15 @@ type savedChatTurn struct {
 // The gateway keeps a bounded, encrypted reconnect journal beside its login
 // store. It is node-local, not a work queue: interrupted execution is never replayed.
 type chatTurns struct {
-	mu      sync.Mutex
-	entries map[string]*chatTurn
-	dir     string
-	cipher  *crypto.Cipher
-	ctx     context.Context
-	closed  bool
-	wg      sync.WaitGroup
-	log     *slog.Logger
+	mu        sync.Mutex
+	entries   map[string]*chatTurn
+	lastOrder uint64
+	dir       string
+	cipher    *crypto.Cipher
+	ctx       context.Context
+	closed    bool
+	wg        sync.WaitGroup
+	log       *slog.Logger
 }
 
 func newChatTurns() *chatTurns {
@@ -141,6 +144,7 @@ func (t *chatTurns) open(ctx context.Context, loginPath string) error {
 			t.quarantine(file.Name(), err)
 			continue
 		}
+		t.lastOrder = max(t.lastOrder, turn.Order)
 		if time.Since(turn.CreatedAt) >= chatTurnTTL {
 			if err := os.Remove(filepath.Join(t.dir, file.Name())); err != nil {
 				t.log.Warn("chat journal expired record could not be removed", "record", file.Name(), "err", err)
@@ -266,31 +270,53 @@ func withoutContextUsage(event string, data json.RawMessage) (json.RawMessage, b
 	return stripped, true
 }
 
-// latestReplyUsage is the context meter of the newest reply in a conversation,
-// which a later stopped or failed turn does not replace.
-func (t *chatTurns) latestReplyUsage(owner, bot, session string) json.RawMessage {
+type chatDiscovery struct {
+	Turn           *chatTurn       `json:"turn"`
+	ReplyID        string          `json:"reply_turn_id,omitempty"`
+	ReplyDurableID string          `json:"reply_durable_turn_id,omitempty"`
+	ReplyUsage     json.RawMessage `json:"reply_context_usage,omitempty"`
+}
+
+func newerChatTurn(turn, latest *chatTurn) bool {
+	if latest == nil || turn.Order != latest.Order {
+		return latest == nil || turn.Order > latest.Order
+	}
+	// Journals written before admission order was recorded use wall time.
+	if !turn.CreatedAt.Equal(latest.CreatedAt) {
+		return turn.CreatedAt.After(latest.CreatedAt)
+	}
+	return turn.ID > latest.ID
+}
+
+// Discover the attempt and the newest visible reply from the same journal state.
+func (t *chatTurns) discover(owner, bot, session string) chatDiscovery {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	var latest *chatTurn
+	var latest, reply *chatTurn
+	var result chatDiscovery
 	for _, turn := range t.entries {
-		if turn.Owner != owner || turn.Bot != bot || turn.SessionID != session || time.Since(turn.CreatedAt) >= chatTurnTTL ||
-			turn.State != "completed" || (turn.Event != "reply" && turn.Event != "final") {
+		if turn.Owner != owner || turn.Bot != bot || turn.SessionID != session || time.Since(turn.CreatedAt) >= chatTurnTTL {
 			continue
 		}
-		if latest == nil || turn.CreatedAt.After(latest.CreatedAt) {
+		if newerChatTurn(turn, latest) {
 			latest = turn
 		}
+		if turn.State == "completed" && (turn.Event == "reply" || turn.Event == "final") && newerChatTurn(turn, reply) {
+			var body struct {
+				Text, Reply  string
+				TurnID       string          `json:"turnId"`
+				ContextUsage json.RawMessage `json:"contextUsage"`
+			}
+			if json.Unmarshal(turn.Data, &body) == nil && strings.TrimSpace(body.Text+body.Reply) != "" {
+				reply = turn
+				result.ReplyID, result.ReplyDurableID, result.ReplyUsage = turn.ID, body.TurnID, body.ContextUsage
+			}
+		}
 	}
-	if latest == nil {
-		return nil
+	if latest != nil {
+		result.Turn = copyChatTurn(latest)
 	}
-	var reply struct {
-		ContextUsage json.RawMessage `json:"contextUsage"`
-	}
-	if json.Unmarshal(latest.Data, &reply) != nil || len(reply.ContextUsage) == 0 {
-		return nil
-	}
-	return reply.ContextUsage
+	return result
 }
 
 func (t *chatTurns) save(turn *chatTurn) error {
@@ -334,24 +360,6 @@ func (t *chatTurns) get(owner, id string) *chatTurn {
 	return copyChatTurn(turn)
 }
 
-func (t *chatTurns) latest(owner, bot, session string) *chatTurn {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	var latest *chatTurn
-	for _, turn := range t.entries {
-		if turn.Owner != owner || turn.Bot != bot || turn.SessionID != session || time.Since(turn.CreatedAt) >= chatTurnTTL {
-			continue
-		}
-		if latest == nil || turn.CreatedAt.After(latest.CreatedAt) {
-			latest = turn
-		}
-	}
-	if latest == nil {
-		return nil
-	}
-	return copyChatTurn(latest)
-}
-
 // Create is idempotent before execution starts, including after a lost HTTP response.
 func (t *chatTurns) create(owner string, request chatTurnRequest, cancel context.CancelFunc, files ...chatFile) (*chatTurn, bool, error) {
 	t.mu.Lock()
@@ -386,11 +394,15 @@ func (t *chatTurns) create(owner string, request chatTurnRequest, cancel context
 		return nil, false, errors.New("chat turn capacity reached; retry later")
 	}
 	now := time.Now().UTC()
-	turn := &chatTurn{chatTurnRequest: request, Owner: owner, State: "running", CreatedAt: now, UpdatedAt: now, cancel: cancel}
+	// A persisted order survives ties and wall-clock adjustments. The time
+	// floor also gives a fresh journal an order after previously expired records.
+	order := max(t.lastOrder+1, uint64(now.UnixMicro()))
+	turn := &chatTurn{chatTurnRequest: request, Owner: owner, State: "running", Order: order, CreatedAt: now, UpdatedAt: now, cancel: cancel}
 	turn.Files = files
 	if err := t.save(turn); err != nil {
 		return nil, false, err
 	}
+	t.lastOrder = order
 	t.entries[key] = turn
 	t.wg.Add(1)
 	return copyChatTurn(turn), true, nil
