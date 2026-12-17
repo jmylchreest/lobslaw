@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strings"
 
 	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
@@ -42,16 +43,16 @@ func (m brewManager) Install(ctx context.Context, spec InstallSpec, runner Proce
 	return runManagerCmdEnv(ctx, runner, log, "brew", false, args, env)
 }
 
-// BootstrapURL is informational — the actual bootstrap path skips
-// install.sh and clones the brew repo directly because install.sh
-// hardcodes /home/linuxbrew/.linuxbrew as the prefix in
+// BootstrapURL is informational: the bootstrap skips install.sh and
+// fetches the pinned commit of the brew repo directly, because
+// install.sh hardcodes /home/linuxbrew/.linuxbrew as the prefix in
 // non-interactive mode.
-func (m brewManager) BootstrapURL() string { return "https://github.com/Homebrew/brew" }
+func (m brewManager) BootstrapURL() string { return knownBootstraps["brew"].URL }
 
 // Bootstrap installs Homebrew at the satisfier's install prefix
-// (typically /lobslaw/usr/local) by cloning the upstream repo and
-// symlinking the brew binary. Skips install.sh because it ignores
-// HOMEBREW_PREFIX on Linux non-interactive runs.
+// (typically /lobslaw/usr/local) by fetching one pinned commit of the
+// upstream repo and symlinking the brew binary. Skips install.sh
+// because it ignores HOMEBREW_PREFIX on Linux non-interactive runs.
 //
 // Trade-off: brew's pre-built bottles are linker-pinned to
 // /home/linuxbrew/.linuxbrew (or /usr/local on intel mac, etc.).
@@ -65,19 +66,24 @@ func (m brewManager) Bootstrap(ctx context.Context, satisfier *Satisfier) error 
 	if prefix == "" {
 		return errors.New("binaries: brew bootstrap requires Satisfier prefix (e.g. /lobslaw/usr/local)")
 	}
+	recipe := knownBootstraps["brew"]
+	if err := recipe.gitPin("brew"); err != nil {
+		return err
+	}
 
 	repoDir := prefix + "/Homebrew"
-	if _, err := os.Stat(repoDir); err == nil {
-		satisfier.log.Info("binaries: brew bootstrap: repo already present", "path", repoDir)
-	} else {
-		out, err := satisfier.runner.Run(ctx, "git", []string{
-			"clone", "--depth=1",
-			"https://github.com/Homebrew/brew",
-			repoDir,
-		}, installEnv(prefix, nil))
-		if err != nil {
-			return fmt.Errorf("brew bootstrap: git clone: %w (output: %s)", err, textutil.Truncate(out, "…", maxErrorOutputRunes))
+	env := installEnv(prefix, nil)
+	if _, err := os.Stat(repoDir); err != nil {
+		if err := fetchPinnedRepo(ctx, satisfier.runner, env, recipe, repoDir); err != nil {
+			_ = os.RemoveAll(repoDir)
+			return err
 		}
+	}
+	// DECISION: an existing checkout at another commit is refused, not trusted, so an unpinned tree is never linked as brew.
+	if head, err := gitHead(ctx, satisfier.runner, env, repoDir); err != nil {
+		return err
+	} else if head != recipe.Commit {
+		return fmt.Errorf("brew bootstrap: %s is at %s, pinned %s (%s); remove it to re-bootstrap", repoDir, head, recipe.Commit, recipe.Version)
 	}
 
 	binDir := prefix + "/bin"
@@ -95,11 +101,36 @@ func (m brewManager) Bootstrap(ctx context.Context, satisfier *Satisfier) error 
 		}
 	}
 
-	satisfier.log.Info("binaries: brew bootstrap ok", "prefix", prefix, "repo", repoDir, "binary", linkPath)
+	satisfier.log.Info("binaries: brew bootstrap ok", "prefix", prefix, "repo", repoDir, "binary", linkPath, "version", recipe.Version, "commit", recipe.Commit)
 	if !m.Available(ctx) {
 		return fmt.Errorf("binaries: brew bootstrap completed but %s not on PATH — verify $PATH includes %s", linkPath, binDir)
 	}
 	return nil
+}
+
+// fetchPinnedRepo fetches exactly the recipe's commit into dir with no other history.
+func fetchPinnedRepo(ctx context.Context, runner ProcessRunner, env []string, recipe bootstrapRecipe, dir string) error {
+	steps := [][]string{
+		{"init", "--quiet", dir},
+		{"-C", dir, "remote", "add", "origin", recipe.URL},
+		{"-C", dir, "fetch", "--quiet", "--depth=1", "origin", recipe.Commit},
+		{"-C", dir, "-c", "advice.detachedHead=false", "checkout", "--quiet", "FETCH_HEAD"},
+	}
+	for _, args := range steps {
+		if out, err := runner.Run(ctx, "git", args, env); err != nil {
+			return fmt.Errorf("brew bootstrap: git %s: %w (output: %s)", args[0], err, textutil.Truncate(out, "…", maxErrorOutputRunes))
+		}
+	}
+	return nil
+}
+
+// gitHead returns the full commit id HEAD points at in dir.
+func gitHead(ctx context.Context, runner ProcessRunner, env []string, dir string) (string, error) {
+	out, err := runner.Run(ctx, "git", []string{"-C", dir, "rev-parse", "HEAD"}, env)
+	if err != nil {
+		return "", fmt.Errorf("brew bootstrap: git rev-parse: %w (output: %s)", err, textutil.Truncate(out, "…", maxErrorOutputRunes))
+	}
+	return strings.TrimSpace(out), nil
 }
 
 // brewEnv returns the env brew expects when running install/upgrade

@@ -16,10 +16,16 @@ type envCall struct {
 	env  []string
 }
 
-type envRecorder struct{ calls []envCall }
+type envRecorder struct {
+	calls []envCall
+	out   func(name string, args []string) string
+}
 
 func (r *envRecorder) Run(_ context.Context, name string, args []string, env []string) (string, error) {
 	r.calls = append(r.calls, envCall{name: name, args: append([]string(nil), args...), env: env})
+	if r.out != nil {
+		return r.out(name, args), nil
+	}
 	return "", nil
 }
 
@@ -178,9 +184,7 @@ func TestBootstrapsGetAllowlistedEnv(t *testing.T) {
 	rec := &envRecorder{}
 	s := New(Config{HTTPClient: srv.Client(), Runner: rec, Logger: quietLogger(), InstallPrefix: prefix})
 
-	old := knownBootstraps["uvx"]
-	knownBootstraps["uvx"] = bootstrapRecipe{URL: srv.URL, Env: map[string]string{"UV_X": "1"}}
-	t.Cleanup(func() { knownBootstraps["uvx"] = old })
+	pinBootstrap(t, "uvx", bootstrapRecipe{URL: srv.URL, Version: "1.2.3", ChecksumPrefix: sha256Prefixed(body)})
 
 	_ = runBootstrap(context.Background(), s, "uvx", srv.Client())
 	_ = s.managers["brew"].(Bootstrappable).Bootstrap(context.Background(), s)

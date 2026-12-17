@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -11,39 +12,70 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strings"
+	"regexp"
 
 	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
-// bootstrapRecipe is one well-known manager's official curl-sh
-// installer. URL is canonical; the manager's name on PATH is the
-// key. checksumPrefix lets operators-with-strict-supply-chain pin
-// to a specific upstream-published SHA — empty means "no pin"
-// (operator opted in via the bootstrap_managers flag, accepting
-// upstream's good faith).
+// bootstrapRecipe is one well-known manager's pinned installer. A
+// script recipe (uv) pins a versioned URL by SHA-256; a git recipe
+// (brew) pins a commit. A recipe missing its pin is refused.
 type bootstrapRecipe struct {
 	URL            string
-	ChecksumPrefix string // "sha256:..."; empty = no pin
+	Version        string
+	ChecksumPrefix string // "sha256:<64 hex>" of the script at URL
+	Commit         string // 40 hex commit of the repo at URL
 	Env            map[string]string
 }
+
+const (
+	uvVersion      = "0.13.17"
+	uvInstallerSum = "sha256:36f357cce9558b7679f91d20c67afb0f8d48f5d782c377683ce72bf85f1142bc"
+	brewVersion    = "7.0.21"
+	brewCommit     = "013bf00d550d9645bbbb3bc62071157d5069ec9f"
+)
 
 // knownBootstraps lists managers we know how to install. To extend,
 // add an entry here AND wire BootstrapURL/Bootstrap on the Manager
 // implementation in manager_*.go. apt/dnf/pacman/apk are absent
-// on purpose — they're OS-level package managers, not curl-sh
-// installable.
+// on purpose, they're OS-level package managers, not installable
+// this way.
 var knownBootstraps = map[string]bootstrapRecipe{
 	"brew": {
-		URL: "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh",
-		Env: map[string]string{
-			"NONINTERACTIVE": "1",
-			"CI":             "1",
-		},
+		URL:     "https://github.com/Homebrew/brew",
+		Version: brewVersion,
+		Commit:  brewCommit,
 	},
 	"uvx": {
-		URL: "https://astral.sh/uv/install.sh",
+		URL:            "https://astral.sh/uv/" + uvVersion + "/install.sh",
+		Version:        uvVersion,
+		ChecksumPrefix: uvInstallerSum,
+		Env:            map[string]string{"UV_NO_MODIFY_PATH": "1"},
 	},
+}
+
+var (
+	sha256PinRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	commitPinRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
+
+// errUnpinned is returned for a bootstrap recipe without a valid version and pin.
+var errUnpinned = errors.New("bootstrap recipe is not pinned")
+
+// scriptPin refuses a script recipe without a version and a SHA-256 pin.
+func (r bootstrapRecipe) scriptPin(mgr string) error {
+	if r.Version == "" || !sha256PinRe.MatchString(r.ChecksumPrefix) {
+		return fmt.Errorf("binaries: bootstrap %q: %w (needs a version and a sha256 pin)", mgr, errUnpinned)
+	}
+	return nil
+}
+
+// gitPin refuses a git recipe without a version and a full commit pin.
+func (r bootstrapRecipe) gitPin(mgr string) error {
+	if r.Version == "" || !commitPinRe.MatchString(r.Commit) {
+		return fmt.Errorf("binaries: bootstrap %q: %w (needs a version and a 40-hex commit)", mgr, errUnpinned)
+	}
+	return nil
 }
 
 // DefaultInstallHosts returns the union of (a) bootstrap installer
@@ -105,13 +137,16 @@ func HostsForBootstrap() []string {
 	return out
 }
 
-// runBootstrap downloads the recipe's installer, optionally checks
+// runBootstrap downloads the recipe's pinned installer, checks its
 // SHA-256, runs it via /bin/sh with the recipe's env, and verifies
 // the manager is now Available.
 func runBootstrap(ctx context.Context, satisfier *Satisfier, mgrName string, client *http.Client) error {
 	recipe, ok := knownBootstraps[mgrName]
 	if !ok {
 		return fmt.Errorf("binaries: no bootstrap recipe for %q", mgrName)
+	}
+	if err := recipe.scriptPin(mgrName); err != nil {
+		return err
 	}
 	if client == nil {
 		return fmt.Errorf("binaries: bootstrap %q requires HTTPClient on the satisfier", mgrName)
@@ -120,12 +155,9 @@ func runBootstrap(ctx context.Context, satisfier *Satisfier, mgrName string, cli
 	if err != nil {
 		return fmt.Errorf("binaries: bootstrap %q fetch: %w", mgrName, err)
 	}
-	if recipe.ChecksumPrefix != "" {
-		got := sha256.Sum256(body)
-		expected := strings.TrimPrefix(recipe.ChecksumPrefix, "sha256:")
-		if hex.EncodeToString(got[:]) != expected {
-			return fmt.Errorf("binaries: bootstrap %q checksum mismatch", mgrName)
-		}
+	got := sha256.Sum256(body)
+	if gotSum := "sha256:" + hex.EncodeToString(got[:]); gotSum != recipe.ChecksumPrefix {
+		return fmt.Errorf("binaries: bootstrap %q checksum mismatch: got %s, pinned %s", mgrName, gotSum, recipe.ChecksumPrefix)
 	}
 
 	tmp, err := os.CreateTemp("", "lobslaw-bootstrap-*.sh")
@@ -159,6 +191,9 @@ func runBootstrap(ctx context.Context, satisfier *Satisfier, mgrName string, cli
 		extra["BUN_INSTALL"] = satisfier.prefix
 		extra["CARGO_HOME"] = satisfier.prefix + "/cargo"
 	}
+	if satisfier.prefix != "" && mgrName == "uvx" {
+		extra["UV_INSTALL_DIR"] = satisfier.prefix + "/bin"
+	}
 	env := installEnv(satisfier.prefix, extra)
 
 	// brew/uv/bun installers all start with #!/bin/bash and use
@@ -176,7 +211,7 @@ func runBootstrap(ctx context.Context, satisfier *Satisfier, mgrName string, cli
 	if err != nil {
 		return fmt.Errorf("binaries: bootstrap %q %s: %w (output: %s)", mgrName, interp, err, textutil.Truncate(out, "…", maxErrorOutputRunes))
 	}
-	satisfier.log.Info("binaries: bootstrap ok", "manager", mgrName, "url", recipe.URL, "output_head", textutil.Truncate(out, "…", maxLogOutputRunes))
+	satisfier.log.Info("binaries: bootstrap ok", "manager", mgrName, "url", recipe.URL, "version", recipe.Version, "output_head", textutil.Truncate(out, "…", maxLogOutputRunes))
 
 	target, ok := satisfier.managers[mgrName]
 	if !ok {
