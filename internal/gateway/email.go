@@ -473,6 +473,11 @@ func (h *EmailHandler) consider(ctx context.Context, src EmailSource, env mailbo
 		h.markSeen(ctx, msg)
 		h.release(msg.key)
 		return nil
+	case emailParsing:
+		// A poller stopped inside the parser; parsing it again would stall this one the same way.
+		h.log.Warn("email: a poller stopped while reading this message; finishing it as unreadable", "uid", env.UID)
+		h.finish(ctx, msg)
+		return nil
 	case emailPending:
 		// Recorded by a poller that stopped before its turn was taken; nothing acted on it, so it runs now.
 		h.log.Info("email: picking up a message recorded but never started", "uid", env.UID)
@@ -490,7 +495,17 @@ func (h *EmailHandler) consider(ctx context.Context, src EmailSource, env mailbo
 		h.release(msg.key)
 		return fmt.Errorf("email: fetch message: %w", err)
 	}
+	if err := h.setParsing(ctx, msg.sender, msg.key, true); err != nil {
+		h.release(msg.key)
+		h.deferUID(env.UID)
+		h.log.Error("email: could not record that the message is being read; leaving it unread to retry", "uid", env.UID, "err", err)
+		return nil
+	}
 	parsed, err := mailbox.ParseMessage(raw)
+	if clearErr := h.setParsing(ctx, msg.sender, msg.key, false); clearErr != nil {
+		// Left marked, a restart finishes the message as unreadable rather than running it.
+		h.log.Warn("email: could not clear the reading mark; a restart would treat the message as unreadable", "uid", env.UID, "err", clearErr)
+	}
 	if err != nil || (strings.TrimSpace(parsed.Text) == "" && parsed.Attachments == 0) {
 		h.log.Info("email: message without readable text; marked read", "uid", env.UID, "err", err)
 		h.finish(ctx, msg)
@@ -584,6 +599,8 @@ const (
 	emailUnseen emailSeenState = iota
 	// emailPending is recorded before anything acts on a message; a poller that stops leaves it to be picked up.
 	emailPending
+	// emailParsing is a message whose parse began and never finished; the parser is not run on it again.
+	emailParsing
 	// emailDone is a message whose turn was taken, or that was let go on purpose.
 	emailDone
 )
@@ -592,6 +609,8 @@ const (
 type emailSeen struct {
 	Key  string `json:"k"`
 	Done bool   `json:"d,omitempty"`
+	// Parsing is set while the message is inside the parser, so a stalled parse is not repeated after a restart.
+	Parsing bool `json:"p,omitempty"`
 }
 
 // recordPending records a message before anything acts on it, and reports how far an earlier record of it got.
@@ -605,6 +624,9 @@ func (h *EmailHandler) recordPending(ctx context.Context, sender, key string) (e
 	if i := slices.IndexFunc(seen, func(e emailSeen) bool { return e.Key == key }); i >= 0 {
 		if seen[i].Done {
 			return emailDone, nil
+		}
+		if seen[i].Parsing {
+			return emailParsing, nil
 		}
 		return emailPending, nil
 	}
@@ -629,8 +651,26 @@ func (h *EmailHandler) recordDone(ctx context.Context, sender, key string) error
 	if i < 0 {
 		seen = append(seen, emailSeen{Key: key, Done: true})
 	} else {
-		seen[i].Done = true
+		seen[i].Done, seen[i].Parsing = true, false
 	}
+	return h.storeSeen(ctx, sender, seen)
+}
+
+// setParsing sets or clears the mark that a message is inside the parser.
+func (h *EmailHandler) setParsing(ctx context.Context, sender, key string, on bool) error {
+	h.seenMu.Lock()
+	defer h.seenMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), emailCallTimeout)
+	defer cancel()
+	seen, err := h.loadSeen(ctx, sender)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(seen, func(e emailSeen) bool { return e.Key == key })
+	if i < 0 {
+		return fmt.Errorf("email: message not recorded: %w", types.ErrNotFound)
+	}
+	seen[i].Parsing = on
 	return h.storeSeen(ctx, sender, seen)
 }
 
