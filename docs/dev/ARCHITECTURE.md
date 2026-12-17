@@ -112,7 +112,7 @@ flowchart TB
 ### What's not shown
 
 - **Per-request details** (request IDs, OpenTelemetry spans, logging) — cross-cutting, documented per subsystem.
-- **Configuration flow** — `config.toml` is read once at boot; each component consumes its own section. It is watched for edits, but a reload applies only `[logging]` level and filters — every other changed section is reported as needing a restart rather than swapped underneath a running subsystem.
+- **Configuration flow** — `config.toml` is read once at boot; each component consumes its own section. It is watched for edits, but a reload applies only `[logging]` level and filters — every other changed section is reported as needing a restart rather than swapped underneath a running subsystem. The exception is a short list of tier 1 limits (`internal/settings`), which can be overridden live. An override is one sealed record in the `integration_settings` bucket, written as a compare-and-swap claim on its revision, so it replicates like any other Raft entry. Each node keeps an immutable effective snapshot (`config.toml` plus the stored overrides, stored values winning) that is rebuilt by an FSM hook when the record changes, and each turn reads it once when it starts. A write that reaches a follower is forwarded to the leader, which audits it first and refuses if the audit entry cannot be written, then saves and records the outcome.
 - **Skill + plugin system** (Phase 8) — will slot between the Channel layer and the Executor's Registry; not yet wired.
 
 ---
