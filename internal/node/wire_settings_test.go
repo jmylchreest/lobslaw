@@ -12,9 +12,11 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/settings"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 func stageIndex(t *testing.T, name string) int {
@@ -131,5 +133,49 @@ func waitForSettingsLeader(t *testing.T, r *memory.RaftNode) {
 			t.Fatal("raft leader not ready")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestSettingsPolicyDefaultAllowsOnlyTheOperatorRole(t *testing.T) {
+	t.Parallel()
+	n := &Node{policyEngine: policy.NewEngine(crossOwnerTestStore(t), slog.Default()), log: slog.Default()}
+	n.cfg.Functions = []types.NodeFunction{types.FunctionMemory}
+	if err := n.wirePolicyDefaults(); err != nil {
+		t.Fatal(err)
+	}
+	resource := settings.ResourcePrefix + settings.KeyMaxToolCalls
+	for name, tc := range map[string]struct {
+		claims *types.Claims
+		action string
+		want   types.Effect
+	}{
+		"operator":                 {&types.Claims{UserID: "alice", Roles: []string{"operator"}}, settings.ActionWrite, types.EffectAllow},
+		"member":                   {&types.Claims{UserID: "bob", Roles: []string{"member"}}, settings.ActionWrite, types.EffectDeny},
+		"no role":                  {&types.Claims{UserID: "carol"}, settings.ActionWrite, types.EffectDeny},
+		"operator, another action": {&types.Claims{UserID: "alice", Roles: []string{"operator"}}, "settings:read-secrets", types.EffectDeny},
+	} {
+		d, err := n.policyEngine.Evaluate(context.Background(), tc.claims, tc.action, resource)
+		if err != nil || d.Effect != tc.want {
+			t.Errorf("%s: effect %q (%v), want %q", name, d.Effect, err, tc.want)
+		}
+		if tc.want == types.EffectAllow && d.RuleID != "default-operator-settings-write" {
+			t.Errorf("%s: rule %q", name, d.RuleID)
+		}
+	}
+	bare := &Node{policyEngine: policy.NewEngine(crossOwnerTestStore(t), slog.Default())}
+	if d, _ := bare.policyEngine.Evaluate(context.Background(), &types.Claims{UserID: "alice", Roles: []string{"operator"}}, settings.ActionWrite, resource); d.Effect != types.EffectDeny {
+		t.Fatalf("with no defaults wired the operator got %q; no rule must mean deny", d.Effect)
+	}
+}
+
+func TestSettingsAdminIsOnlyServedWhenEveryDependencyIsWired(t *testing.T) {
+	t.Parallel()
+	if (&Node{}).settingsAdminOrNil() != nil {
+		t.Fatal("a bare node serves settings")
+	}
+	n := &Node{liveSettings: settings.NewLive(config.ComputeConfig{}, nil, slog.Default())}
+	n.cfg.File = &config.Config{}
+	if err := n.wireSettingsService(); err != nil || n.settingsAdminOrNil() != nil {
+		t.Fatal("a node with no store, policy engine or audit log serves settings")
 	}
 }

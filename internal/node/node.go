@@ -217,6 +217,9 @@ type Config struct {
 	// builds an Agent that can't make LLM calls (useful for tests).
 	Compute config.ComputeConfig
 
+	// File is the parsed config.toml, which the settings listing reads; nil leaves settings unserved.
+	File *config.Config
+
 	// Hooks is the event-to-hook-configs map for the dispatcher.
 	// Typically populated from config.Hooks.
 	Hooks config.HooksConfig
@@ -364,6 +367,8 @@ type Node struct {
 	// routed back to the same driver on a different node.
 	jobDriverMu sync.RWMutex
 	jobDrivers  map[string]compute.JobDriver
+	// settingsAdmin reads and changes live settings, and is nil on a node that cannot serve them.
+	settingsAdmin *settings.Admin
 	// Soul is held behind an atomic pointer so the config watcher
 	// can hot-swap SOUL.md edits without racing readers. Callers
 	// go through the Soul() accessor; never read soul directly.

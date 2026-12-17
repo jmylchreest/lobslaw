@@ -582,6 +582,7 @@ func buildNodeConfig(cfg *config.Config, nodeID string, funcs []types.NodeFuncti
 		Creds:               creds,
 		MemoryKey:           memKey,
 		Compute:             cfg.Compute,
+		File:                cfg,
 		Debug:               cfg.Debug,
 		Hooks:               cfg.Hooks,
 		Auth:                cfg.Auth,

@@ -175,6 +175,7 @@ func (n *Node) wireGateway() error {
 		Inbox:            n.teamInboxOrNil(),
 		TeamRouter:       n.teamRouterOrNil(),
 		Config:           n.consoleConfigView(),
+		Settings:         n.settingsAdminOrNil(),
 		Transcripts:      n.newSessionBrowser(),
 		Routines:         n.newRoutineLister(),
 		Reviews:          n.reviewStoreOrNil(),

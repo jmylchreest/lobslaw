@@ -5,7 +5,7 @@ package node
 // SetDefaults replaces the whole set: independent subsystem calls would erase
 // each other's defaults. Stored policy rules always take precedence.
 func (n *Node) wirePolicyDefaults() error {
-	defaults := upgradePolicyDefaults()
+	defaults := append(upgradePolicyDefaults(), settingsPolicyDefaults()...)
 	if gateCompute(n.cfg) {
 		defaults = append(defaults, n.wireApprovalGates()...)
 	}

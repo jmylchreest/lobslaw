@@ -204,6 +204,9 @@ type RESTConfig struct {
 	// tell "this node does not say" from "wrong path".
 	Config *ConfigView
 
+	// Settings serves /v1/settings. Nil returns 503.
+	Settings SettingsAdmin
+
 	// Transcripts is the read-only session browser the console uses to
 	// show what a bot actually did. Nil returns 503.
 	Transcripts SessionBrowser
@@ -328,6 +331,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	// node with no bots still has a configuration worth reading and a
 	// transcript store worth browsing. Both say 503 when unwired.
 	mux.HandleFunc("/v1/config", s.handleConfig)
+	mux.HandleFunc("/v1/settings", s.handleSettings)
+	mux.HandleFunc("/v1/settings/", s.handleSettings)
 	mux.HandleFunc("/v1/sessions/", s.consoleRoute(s.handleSessionTranscript))
 	if s.cfg.Telegram != nil && s.cfg.Telegram.Mode() == TelegramModeWebhook {
 		mux.Handle("/telegram", s.cfg.Telegram)

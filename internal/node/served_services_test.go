@@ -71,4 +71,5 @@ var servedServices = map[string]bool{
 	"SessionService":      true,
 	"AgentService":        true,
 	"ConsoleService":      true,
+	"SettingsService":     true,
 }

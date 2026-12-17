@@ -182,6 +182,8 @@ func nodeWireStages() []WireStage {
 		{Name: "compute", Gate: gateCompute, Wire: (*Node).wireComputeStage},
 		{Name: "compute-teams", Gate: gateComputeTeams, Wire: (*Node).wireComputeTeamsStage},
 		{Name: "policy-defaults", Wire: (*Node).wirePolicyDefaults},
+		// Before the gateway, which hands the admin to the REST routes.
+		{Name: "settings-service", Gate: gateRaft, Wire: (*Node).wireSettingsService},
 		// After compute, which builds the RoleMap the fork routes
 		// through; before gateway, which is where turns start arriving.
 		{Name: "review-fork", Gate: gateCompute, Wire: (*Node).wireReviewFork},
