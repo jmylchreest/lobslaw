@@ -20,3 +20,6 @@ const mcpRolePrefix = "mcp/"
 
 // RemoteRolePrefix names the egress role of one declared [[remote]].
 const RemoteRolePrefix = "remote/"
+
+// GitHubArchiveHost serves signed repository archive downloads.
+const GitHubArchiveHost = "codeload.github.com"

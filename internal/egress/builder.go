@@ -134,7 +134,11 @@ func Build(in ACLInputs) Rules {
 	if in.GitHub.Enabled {
 		hosts := uniqueHosts{}
 		hosts.add("github.com")
-		hosts.add(hostOf(in.GitHub.WithDefaults().APIBaseURL))
+		apiHost := hostOf(in.GitHub.WithDefaults().APIBaseURL)
+		hosts.add(apiHost)
+		if apiHost == hostOf(config.DefaultGitHubAPIBaseURL) {
+			hosts.add(GitHubArchiveHost)
+		}
 		rules.Roles["integration/github"] = hosts.list
 	}
 
