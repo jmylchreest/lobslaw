@@ -24,9 +24,9 @@ const (
 	MinImportance                 int32         = 1
 	MaxImportance                 int32         = 10
 	retainedSnapshots             int           = 2
-	DefaultRaftHeartbeatTimeout   time.Duration = 500 * time.Millisecond
-	DefaultRaftElectionTimeout    time.Duration = 500 * time.Millisecond
-	DefaultRaftLeaderLeaseTimeout time.Duration = 250 * time.Millisecond
+	DefaultRaftHeartbeatTimeout   time.Duration = time.Second
+	DefaultRaftElectionTimeout    time.Duration = 2 * time.Second
+	DefaultRaftLeaderLeaseTimeout time.Duration = time.Second // Outlast short host stalls that delay quorum contact.
 	DefaultRaftCommitTimeout      time.Duration = 50 * time.Millisecond
 	memberReadyTTL                time.Duration = time.Second
 	memberReadyProbeTimeout       time.Duration = time.Second

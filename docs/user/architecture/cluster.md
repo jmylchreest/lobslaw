@@ -80,6 +80,11 @@ Stop the node and retain copies of the canonical database and all `state.db.rest
 
 Standard raft semantics. Loss of quorum stalls writes; reads continue. New leader picks up scheduler firing where the old left off (idempotent — `last_run` in the task record prevents double-fire).
 
+Raft uses a 1-second heartbeat timeout, a 2-second election timeout, a 1-second leader
+lease, and a 50-millisecond commit timeout. The lease gives the leader time to recover
+quorum contact after a brief host stall. Failover after a leader loss can take several
+seconds, depending on the randomized timeout checks and how many election rounds are needed.
+
 ## Cluster size
 
 The common deployments:
