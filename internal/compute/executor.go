@@ -647,7 +647,7 @@ func (e *Executor) hasPreHooks(tool, turn string, claims *types.Claims) bool {
 }
 
 // confirmTurnExposure is independent of reusable policy grants and never widens a denial.
-func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef) error {
+func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef, params map[string]string) error {
 	name := tool.Name
 	if edge := turn.CeilingRefusal(ctx, name, tool.RiskTier); edge != "" {
 		return fmt.Errorf("%w: tool %q exceeds ceiling %s", ErrPolicyDenied, name, edge)
@@ -656,7 +656,7 @@ func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef)
 	builtin := strings.HasPrefix(tool.Path, BuiltinScheme)
 	private := turn.ProvenanceFrom(ctx) == turn.ProvenanceDerived
 	// DECISION: a declared flag beats naming tools here, so persistent writes opt in from their own definition.
-	risky := tool.RiskTier == types.RiskCommunicating || tool.RiskTier == types.RiskIrreversible || tool.ConfirmWhenExposed
+	risky := tool.RiskTier == types.RiskCommunicating || tool.RiskTier == types.RiskIrreversible || tool.ConfirmsOnExposure(params)
 	readOnly := tool.Effects != nil && tool.Effects.Valid() && tool.Effects.State == types.ToolReads
 	// A read from the owner's own connector account can't send data anywhere an attacker chooses.
 	connectorRead := builtin && turn.ConnectorTool(name) && readOnly && !tool.Effects.Reads
@@ -703,5 +703,5 @@ func (e *Executor) checkSkillPolicy(ctx context.Context, claims *types.Claims, n
 		unexempt.OperatorRead = false
 		tool = &unexempt
 	}
-	return e.confirmTurnExposure(ctx, tool)
+	return e.confirmTurnExposure(ctx, tool, nil)
 }

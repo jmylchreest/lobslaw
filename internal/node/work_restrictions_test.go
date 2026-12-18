@@ -27,7 +27,7 @@ func TestWorkRestrictionsDelegatedRoutineFires(t *testing.T) {
 	)
 	n := workRestrictionsNode(t, provider, &forbidden)
 	memorytest.ActivateContracts(t, n.raft, 10)
-	if _, err := n.botSvc.Put(t.Context(), &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true}, 0); err != nil {
+	if _, err := n.botSvc.Put(t.Context(), &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true, ExposedActions: "off"}, 0); err != nil {
 		t.Fatal(err)
 	}
 	restrictions := &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{{Allow: []string{"schedule_create", "read_file"}, Sender: "reader", Recipient: "worker"}}}
