@@ -168,11 +168,7 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 	if state.Active < contractReviewHistory && usesReviewHistory(entry) {
 		return errors.New("review history requires active data contract 14")
 	}
-	if state.Active < contractTaskRestart &&
-		(entry.GetTaskRestart() != nil || len(entry.GetTaskApproval().GetRestarts()) > 0 ||
-			entry.GetTaskApproval().GetInitialBudgetPolicy() != nil ||
-			entry.GetTaskAdmission().GetTask().GetInitialBudgetPolicy() != nil ||
-			entry.GetReviewReceipt().GetTaskRestartCount() > 0) {
+	if state.Active < contractTaskRestart && usesTaskRestart(entry) {
 		return errors.New("task restart requires active data contract 15")
 	}
 	if state.Active >= contractReviewRetirement {

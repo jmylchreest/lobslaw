@@ -75,8 +75,10 @@ retry. Both actions require explicit acknowledgement.
 
 **Recover for fresh approval** uses a live checkpoint and requires another
 approval. **Retry** is available with data contract 15 for an uncertain task
-without a live checkpoint whose original inbox assignment and caller authority
-are still available. It starts from the beginning with the original budget
+without a live checkpoint when the inbox contains the complete original
+assignment and the original caller's authority is still valid. Chat follow-ups
+that depend on conversation history, a summary or the original channel cannot
+be retried. Retry starts from the beginning with the original budget
 policy, subject to current limits. The task and inbox IDs stay the same.
 Hearth shows the prior result and tool receipts in the retry history. Each
 task can be retried up to three times.

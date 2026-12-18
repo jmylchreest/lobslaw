@@ -1481,7 +1481,9 @@ func (s *rollingRPC) seedTaskRestart() (*pb.ChangeUpgradeResponse, error) {
 	}
 	created, err := tasks.CreateTaskApproval(ctx, &pb.CreateTaskApprovalRequest{
 		Owner: rollingRestartOwner, Actor: "bot:" + rollingRestartBot,
-		Inbox: &pb.BotInboxItem{Recipient: rollingRestartBot, Body: "Read the assignment.", TaskClaims: &pb.Claims{UserId: "test"}},
+		Inbox: &pb.BotInboxItem{Recipient: rollingRestartBot, Sender: "operator", Kind: pb.InboxKind_INBOX_KIND_TASK,
+			Body: "Read the assignment.", TaskClaims: &pb.Claims{UserId: "test"}, SharedConversation: new(false),
+			CorrelationId: memory.ReviewInboxPlanPrefix + "plan"},
 	})
 	if err != nil {
 		return nil, err

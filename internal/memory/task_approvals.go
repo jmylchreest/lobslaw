@@ -197,6 +197,9 @@ func (s *TaskApprovalStore) CreateTaskApproval(ctx context.Context, q *pb.Create
 	}
 	if s.store.taskRestartActive() {
 		r.InitialBudgetPolicy = q.BudgetPolicy
+		if q.Inbox != nil {
+			r.SelfContainedInbox = new(q.SelfContainedInbox)
+		}
 	}
 	if q.Inbox != nil {
 		item, err := s.admit(ctx, r, q)

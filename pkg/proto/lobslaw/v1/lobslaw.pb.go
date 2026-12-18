@@ -23252,8 +23252,11 @@ type TaskApprovalRecord struct {
 	Restartable bool `protobuf:"varint,112,opt,name=restartable,proto3" json:"restartable,omitempty"`
 	// Initial policy before any budget extensions or resumed legs.
 	InitialBudgetPolicy *TaskBudget `protobuf:"bytes,113,opt,name=initial_budget_policy,json=initialBudgetPolicy,proto3" json:"initial_budget_policy,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Admission confirmed the original request can be rebuilt from the inbox assignment.
+	// Absent on pre-contract-15 admissions.
+	SelfContainedInbox *bool `protobuf:"varint,114,opt,name=self_contained_inbox,json=selfContainedInbox,proto3,oneof" json:"self_contained_inbox,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *TaskApprovalRecord) Reset() {
@@ -23517,6 +23520,13 @@ func (x *TaskApprovalRecord) GetInitialBudgetPolicy() *TaskBudget {
 	return nil
 }
 
+func (x *TaskApprovalRecord) GetSelfContainedInbox() bool {
+	if x != nil && x.SelfContainedInbox != nil {
+		return *x.SelfContainedInbox
+	}
+	return false
+}
+
 type CreateTaskApprovalRequest struct {
 	state                   protoimpl.MessageState `protogen:"open.v1"`
 	Inbox                   *BotInboxItem          `protobuf:"bytes,101,opt,name=inbox,proto3" json:"inbox,omitempty"`
@@ -23524,12 +23534,14 @@ type CreateTaskApprovalRequest struct {
 	CoordinatorConversation bool                   `protobuf:"varint,103,opt,name=coordinator_conversation,json=coordinatorConversation,proto3" json:"coordinator_conversation,omitempty"`
 	PrivateReviewOrigin     bool                   `protobuf:"varint,104,opt,name=private_review_origin,json=privateReviewOrigin,proto3" json:"private_review_origin,omitempty"`
 	BudgetPolicy            *TaskBudget            `protobuf:"bytes,105,opt,name=budget_policy,json=budgetPolicy,proto3" json:"budget_policy,omitempty"`
-	Owner                   string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
-	Actor                   string                 `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`
-	ParentId                string                 `protobuf:"bytes,3,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
-	ExpiresAt               *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// Runner assertion that the initial request was built from the inbox assignment alone.
+	SelfContainedInbox bool                   `protobuf:"varint,106,opt,name=self_contained_inbox,json=selfContainedInbox,proto3" json:"self_contained_inbox,omitempty"`
+	Owner              string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
+	Actor              string                 `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`
+	ParentId           string                 `protobuf:"bytes,3,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
+	ExpiresAt          *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CreateTaskApprovalRequest) Reset() {
@@ -23595,6 +23607,13 @@ func (x *CreateTaskApprovalRequest) GetBudgetPolicy() *TaskBudget {
 		return x.BudgetPolicy
 	}
 	return nil
+}
+
+func (x *CreateTaskApprovalRequest) GetSelfContainedInbox() bool {
+	if x != nil {
+		return x.SelfContainedInbox
+	}
+	return false
 }
 
 func (x *CreateTaskApprovalRequest) GetOwner() string {
@@ -27792,7 +27811,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\aturn_id\x18\x03 \x01(\tR\x06turnId\x12\x16\n" +
 	"\x06result\x18\x04 \x01(\tR\x06result\x12:\n" +
 	"\breceipts\x18\x05 \x03(\v2\x1e.lobslaw.v1.TurnToolInvocationR\breceipts\x129\n" +
-	"\fbudget_spent\x18\x06 \x01(\v2\x16.lobslaw.v1.TaskBudgetR\vbudgetSpent\"\xc8\f\n" +
+	"\fbudget_spent\x18\x06 \x01(\v2\x16.lobslaw.v1.TaskBudgetR\vbudgetSpent\"\x98\r\n" +
 	"\x12TaskApprovalRecord\x12:\n" +
 	"\n" +
 	"transcript\x18e \x03(\v2\x1a.lobslaw.v1.SessionMessageR\n" +
@@ -27835,13 +27854,16 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x11work_restrictions\x18n \x01(\v2\x1c.lobslaw.v1.WorkRestrictionsR\x10workRestrictions\x128\n" +
 	"\brestarts\x18o \x03(\v2\x1c.lobslaw.v1.TaskRestartAuditR\brestarts\x12 \n" +
 	"\vrestartable\x18p \x01(\bR\vrestartable\x12J\n" +
-	"\x15initial_budget_policy\x18q \x01(\v2\x16.lobslaw.v1.TaskBudgetR\x13initialBudgetPolicy\"\xa7\x03\n" +
+	"\x15initial_budget_policy\x18q \x01(\v2\x16.lobslaw.v1.TaskBudgetR\x13initialBudgetPolicy\x125\n" +
+	"\x14self_contained_inbox\x18r \x01(\bH\x00R\x12selfContainedInbox\x88\x01\x01B\x17\n" +
+	"\x15_self_contained_inbox\"\xd9\x03\n" +
 	"\x19CreateTaskApprovalRequest\x12.\n" +
 	"\x05inbox\x18e \x01(\v2\x18.lobslaw.v1.BotInboxItemR\x05inbox\x12*\n" +
 	"\x11inbox_max_pending\x18f \x01(\rR\x0finboxMaxPending\x129\n" +
 	"\x18coordinator_conversation\x18g \x01(\bR\x17coordinatorConversation\x122\n" +
 	"\x15private_review_origin\x18h \x01(\bR\x13privateReviewOrigin\x12;\n" +
-	"\rbudget_policy\x18i \x01(\v2\x16.lobslaw.v1.TaskBudgetR\fbudgetPolicy\x12\x14\n" +
+	"\rbudget_policy\x18i \x01(\v2\x16.lobslaw.v1.TaskBudgetR\fbudgetPolicy\x120\n" +
+	"\x14self_contained_inbox\x18j \x01(\bR\x12selfContainedInbox\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x1b\n" +
 	"\tparent_id\x18\x03 \x01(\tR\bparentId\x129\n" +
@@ -29351,6 +29373,7 @@ func file_lobslaw_v1_lobslaw_proto_init() {
 		(*ChatConsoleResponse_Error)(nil),
 		(*ChatConsoleResponse_Accepted)(nil),
 	}
+	file_lobslaw_v1_lobslaw_proto_msgTypes[268].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

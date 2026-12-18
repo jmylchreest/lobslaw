@@ -108,7 +108,9 @@ explicitly closes it as cancelled without executing anything. A recoverable
 uncertain task retains its reservation until recovery, expiry or explicit closure.
 
 With contract 15 active, an owner can restart uncertain inbox work without a
-live checkpoint. The latest revision and explicit duplicate-risk
+live checkpoint when the task's admission recorded a self-contained inbox
+assignment. Older tasks qualify only if their inbox item carries the reserved
+review dispatch correlation prefix. The latest revision and explicit duplicate-risk
 acknowledgement are required. Restart resets the same inbox item to pending
 and queues the same task ID in one Raft transaction. The worker claims that
 inbox item, then atomically starts a new execution leg and marks the item

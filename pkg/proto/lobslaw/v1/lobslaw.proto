@@ -3477,6 +3477,9 @@ message TaskApprovalRecord {
   bool restartable = 112;
   // Initial policy before any budget extensions or resumed legs.
   TaskBudget initial_budget_policy = 113;
+  // Admission confirmed the original request can be rebuilt from the inbox assignment.
+  // Absent on pre-contract-15 admissions.
+  optional bool self_contained_inbox = 114;
 }
 message CreateTaskApprovalRequest {
   BotInboxItem inbox = 101;
@@ -3484,6 +3487,8 @@ message CreateTaskApprovalRequest {
   bool coordinator_conversation = 103;
   bool private_review_origin = 104;
   TaskBudget budget_policy = 105;
+  // Runner assertion that the initial request was built from the inbox assignment alone.
+  bool self_contained_inbox = 106;
   string owner = 1;
   string actor = 2;
   string parent_id = 3;

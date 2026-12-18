@@ -18,10 +18,31 @@ import (
 
 const MaxTaskRestarts = 3
 
+func usesTaskRestart(entry *pb.LogEntry) bool {
+	task := entry.GetTaskApproval()
+	if task == nil {
+		task = entry.GetTaskAdmission().GetTask()
+	}
+	return entry.GetTaskRestart() != nil || entry.GetReviewReceipt().GetTaskRestartCount() > 0 ||
+		(task != nil && (task.SelfContainedInbox != nil || task.InitialBudgetPolicy != nil || len(task.Restarts) > 0))
+}
+
 func restartCandidate(task *pb.TaskApprovalRecord) bool {
 	return task.State == pb.TaskApprovalState_TASK_APPROVAL_STATE_OUTCOME_UNKNOWN &&
 		!task.Recoverable && len(task.Restarts) < MaxTaskRestarts && task.SessionId != "" &&
 		strings.HasPrefix(task.Actor, "bot:")
+}
+
+func restartInputAvailable(task *pb.TaskApprovalRecord, item *pb.BotInboxItem) bool {
+	if task.CoordinatorConversation || item.GetKind() != pb.InboxKind_INBOX_KIND_TASK {
+		return false
+	}
+	if task.SelfContainedInbox != nil {
+		return task.GetSelfContainedInbox()
+	}
+	// Before the admission marker, only the reserved review dispatch
+	// namespace establishes that the inbox supplied the entire request.
+	return isReviewInbox(item)
 }
 
 // Older tasks have no inverse inbox pointer. Look up the durable binding under
@@ -61,7 +82,7 @@ func restartDeadline(item *pb.BotInboxItem, now time.Time) (time.Time, bool) {
 func (s *TaskApprovalStore) ownerTaskMetadata(r *pb.TaskApprovalRecord) *pb.TaskApprovalRecord {
 	out := taskMetadata(r)
 	if restartCandidate(r) && s.store.taskRestartActive() {
-		if item, err := s.restartInbox(r); err == nil {
+		if item, err := s.restartInbox(r); err == nil && restartInputAvailable(r, item) {
 			_, out.Restartable = restartDeadline(item, s.now())
 		}
 	}
@@ -104,6 +125,9 @@ func (s *TaskApprovalStore) RestartTaskApproval(ctx context.Context, q *pb.Resta
 	deadline, ok := restartDeadline(item, now)
 	if !ok {
 		return nil, status.Error(codes.FailedPrecondition, "linked inbox work or its original caller authority is unavailable")
+	}
+	if !restartInputAvailable(task, item) {
+		return nil, status.Error(codes.FailedPrecondition, "original task input cannot be rebuilt from the linked inbox assignment")
 	}
 	task.Restarts = append(task.Restarts, &pb.TaskRestartAudit{
 		Owner: q.Owner, RestartedAt: timestamppb.New(now), TurnId: task.TurnId,
@@ -201,7 +225,7 @@ func (f *FSM) applyTaskRestart(restart *pb.TaskRestart) error {
 		return orStorage(err, ErrClaimConflict)
 	}
 	if previous.Revision != task.Revision-1 || previous.Owner != task.Owner || previous.Actor != task.Actor ||
-		oldItem.Revision != item.Revision-1 || oldItem.TaskId != task.Id ||
+		oldItem.Revision != item.Revision-1 || oldItem.TaskId != task.Id || !restartInputAvailable(previous, oldItem) ||
 		(item.RequestedBy != task.Owner && !turn.IsServiceInbox(item)) {
 		return ErrClaimConflict
 	}
