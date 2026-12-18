@@ -418,8 +418,8 @@ format      = "openai"
 # download_url = "https://huggingface.co/intfloat/multilingual-e5-base/resolve/main"
 
 [compute.roles]
-# main, preflight, reranker, summariser, command_risk. There is no
-# "worker" or "council" role.
+# main, preflight, summariser, review, command_risk. Any other key is
+# ignored. See providers.md for what each one does.
 main = "openrouter"
 
 # The model asked what a shell command does when the static classifier
@@ -610,7 +610,7 @@ optional model verdict.
 For `gateway.unknown_user_scope`, `denied`, `deny`, `none` and `reject` are reserved
 rejection words (case-insensitive, with surrounding whitespace ignored). They reject
 unmapped Telegram and Slack users and require authentication for REST requests, even when
-`require_auth = false`. Startup logs state that unknown users are rejected.
+[`[auth]`](#auth) `require_auth = false`. Startup logs state that unknown users are rejected.
 Other scope names grant access subject to policy, including wildcard rules; a
 scope name alone does not restrict tools. Empty or whitespace-only channel mappings
 reject the sender without falling through to the default scope. Signal does not
@@ -619,7 +619,6 @@ use `unknown_user_scope` at all: only senders listed in its channel's
 
 ```toml
 [gateway]
-require_auth        = false
 unknown_user_scope  = "public"
 
 # Where inbound attachments are written, and the ONLY directory
@@ -1191,6 +1190,22 @@ binding or the caller's own coordinator.
 This gate is independent of `[ui-web]`: enabling teams does not enable the browser
 console. For a web-only node, enable teams on its configured compute backend;
 the backend's gate controls availability of the remote team console.
+
+## `[auth]`
+
+JWT validation for REST and the web console. There is one validator per node.
+
+```toml
+[auth]
+require_auth = true
+issuer       = "https://<team>.cloudflareaccess.com"
+jwks_url     = "https://<team>.cloudflareaccess.com/cdn-cgi/access/certs"
+# Or a shared HS256 secret of at least 32 bytes instead of jwks_url:
+# allow_hs256    = true
+# jwt_secret_ref = "env:LOBSLAW_JWT_SECRET"
+```
+
+`require_auth = true` rejects REST requests without a valid token. Left false (the default), a valid token is still honoured and a text request without one runs anonymously in `[gateway] unknown_user_scope`. `[ui-web] enabled = true` refuses to load unless `require_auth = true`. See [JWT validation](channels.md#jwt-validation).
 
 ## `[ui-web]`
 

@@ -45,21 +45,25 @@ capabilities      = ["chat"]                     # explicit: text-only
 auto_capabilities = false
 ```
 
-Capabilities determine which builtins route to this provider:
+Capabilities decide which provider serves each modality builtin:
 
-- `chat` — agent loop default
-- `vision` — `read_image` builtin
-- `audio-transcription` — `read_audio` builtin
-- `pdf` — `read_pdf` builtin
-- `embedding` — embedder
-- `function-calling` — tool-using turns
+- `vision`: `read_image`
+- `audio-transcription` or `audio-multimodal`: `read_audio`
+- `pdf`: `read_pdf`
+- `speak`: `speak`
+- `image`: `generate_image`
+- `video`: `generate_video`
 
-The agent uses the most-trusted provider that has the required capability. If your council needs vision, every provider in `[compute.roles] council` either declares `capabilities = ["vision"]` or you explicitly pin per-role:
+`chat` and `function-calling` describe a provider and are shown by `list_providers`, but nothing routes on them. The embedder is configured separately in [`[compute.embeddings]`](#embeddings).
+
+Providers with the capability are tried in order of `priority`, highest first, then in declaration order, and the [trust floor](../security/trust-tiers.md) applies to each. To pin a modality to one provider instead, name it in that modality's section:
 
 ```toml
-[compute.roles]
-vision = "openrouter"   # send vision turns through openrouter regardless of default
+[compute.vision]
+provider = "openrouter"   # read_image always uses openrouter
 ```
+
+The same `provider` key works under `[compute.audio]`, `[compute.pdf]`, `[compute.speak]`, `[compute.image]` and `[compute.video]`.
 
 ## models.dev auto-discovery
 
@@ -185,20 +189,27 @@ This re-embeds every record with the new model. Without it, recall quality colla
 
 ## Roles
 
+A role names the provider used for one kind of work. Write a provider label, or a table to add a timeout:
+
 ```toml
 [compute.roles]
-worker  = "openrouter"
-council = ["openrouter", "anthropic-direct", "minimax"]
-vision  = "openrouter"
+main         = "openrouter"
+preflight    = "fast-model"
+summariser   = "fast-model"
+command_risk = { provider = "fast-model", timeout = "15s" }
 ```
 
-| Role | Used by |
-|---|---|
-| `worker` | individual research workers (parallel sub-agents) |
-| `council` | `council_review` builtin |
-| `vision` | vision turns when default provider lacks capability |
-| `audio` | audio turns |
-| `pdf` | pdf turns |
+| Role | Used by | When unset |
+|---|---|---|
+| `main` | the user-facing turn, and the research planner and synth | the first `[[compute.providers]]` entry |
+| `preflight` | judging each turn's complexity and domains for [chains](#chains), and deciding whether a message belongs with the running turn under `queue_mode = "smart"` | `main` |
+| `summariser` | conversation compaction and titles, and memory consolidation | `main` |
+| `review` | the post-turn review that decides whether anything is worth keeping | `main` |
+| `command_risk` | a second opinion on shell commands the classifier cannot read | no model is asked |
+
+These are the only roles, and any other key under `[compute.roles]` is ignored. A label that names no provider stops the node starting. A role's `timeout` overrides `[compute] model_timeout` for that role.
+
+`council_review` has no role: it asks the providers the agent names, or every configured provider in label order, up to four. Research workers run on the same agent loop as an ordinary turn. See [Council](../features/council.md) and [Research](../features/research.md).
 
 ## Chains
 
