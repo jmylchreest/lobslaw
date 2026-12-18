@@ -1821,7 +1821,7 @@ try {
     const sent = commandPage.waitForRequest(request => request.method() === "POST" && new URL(request.url()).pathname === "/v1/chat-turns");
     await commandPage.keyboard.press("End");
     await commandPage.keyboard.press("Enter");
-    await sent;
+    const { id: sentTurnId } = (await sent).postDataJSON();
     assert.equal(turns.length, 1);
 
     // Timers are faked here, so the absence of a search is checked after time has moved on, not after a pause.
@@ -1857,6 +1857,8 @@ try {
     assert.ok(await settled(limited));
     assert.deepEqual(limitedSearches, ["keep asking", "keep asking us"], "a rate-limited search was retried");
     await limited.unroute(searchSource);
+    // The held-Enter page shares this sample conversation. Finish polling for this reply before the next page freezes time.
+    await commandPage.locator(`[data-message-id="reply-${sentTurnId}"] .txt:not([aria-busy="true"])`).waitFor();
     await commandContext.close();
     // On a phone the bar fills the width, its rows and query are 44px tall, and nothing scrolls sideways.
     const phoneCommand = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block", timezoneId: "UTC", colorScheme: "light" });
@@ -1898,8 +1900,7 @@ try {
     const sendable = heldPage.getByRole("button", { name: "Send", exact: true });
     await heldPage.clock.install();
     await heldPage.goto(origin + "/");
-    // The turn sent above is still running; wait for its reply so nothing below passes just because chat is busy.
-    await heldPage.locator(".composer-hint").getByText("Enter to send", { exact: true }).waitFor();
+    await composer.waitFor();
     await heldPage.clock.pauseAt(await heldPage.evaluate(() => Date.now() + 1_000));
     for (const [opener, enter] of [["composer", "held"], ["header", "held"], ["composer", "after Shift"], ["header", "after Shift"]]) {
       const text = `deploy everything now, from the ${opener}, Enter ${enter}`;
