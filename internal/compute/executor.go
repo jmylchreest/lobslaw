@@ -655,7 +655,8 @@ func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef)
 	mode, _ := ctx.Value(exposedActionsKey{}).(types.ExposedActions)
 	builtin := strings.HasPrefix(tool.Path, BuiltinScheme)
 	private := turn.ProvenanceFrom(ctx) == turn.ProvenanceDerived
-	risky := tool.RiskTier == types.RiskCommunicating || tool.RiskTier == types.RiskIrreversible
+	// DECISION: a declared flag beats naming tools here, so persistent writes opt in from their own definition.
+	risky := tool.RiskTier == types.RiskCommunicating || tool.RiskTier == types.RiskIrreversible || tool.ConfirmWhenExposed
 	readOnly := tool.Effects != nil && tool.Effects.Valid() && tool.Effects.State == types.ToolReads
 	// A read from the owner's own connector account can't send data anywhere an attacker chooses.
 	connectorRead := builtin && turn.ConnectorTool(name) && readOnly && !tool.Effects.Reads

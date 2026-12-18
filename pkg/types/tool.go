@@ -49,6 +49,8 @@ type ToolDef struct {
 	Effects        *ToolEffects `json:"effects,omitempty"`
 	// OperatorRead exempts the tool from exposure approval only; only operator config can set it.
 	OperatorRead bool `json:"-"`
+	// ConfirmWhenExposed asks before the tool runs on an exposed turn whatever its risk tier.
+	ConfirmWhenExposed bool `json:"-"`
 }
 
 // ToolPermission is a per-tool grant attached to a role or session.

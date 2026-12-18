@@ -291,3 +291,12 @@ func TestSuccessReportsUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyPinnedRememberAsksOnExposedTurns(t *testing.T) {
+	t.Parallel()
+	for _, def := range PinnedToolDefs() {
+		if want := def.Name == "pinned_remember"; def.ConfirmWhenExposed != want {
+			t.Errorf("%s ConfirmWhenExposed = %v, want %v", def.Name, def.ConfirmWhenExposed, want)
+		}
+	}
+}

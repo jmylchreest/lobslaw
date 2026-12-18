@@ -217,7 +217,8 @@ func PinnedToolDefs() []*types.ToolDef {
 				"required": ["entry"],
 				"additionalProperties": false
 			}`),
-			RiskTier: types.RiskReversible,
+			RiskTier:           types.RiskReversible,
+			ConfirmWhenExposed: true,
 		},
 		{
 			Name:        "pinned_forget",
