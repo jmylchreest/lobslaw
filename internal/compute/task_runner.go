@@ -43,6 +43,7 @@ type TaskRunner struct {
 	Agent   TaskAgent
 	Resolve func(context.Context, string, string) (TaskAuthority, error)
 	Review  *ReviewFork
+	Inbox   *pb.BotInboxItem // The persisted inbox item, when resuming inbox work.
 }
 
 // PauseTask saves the pending invocation before reporting that work is waiting.
@@ -156,7 +157,7 @@ func (r *TaskRunner) Resume(ctx context.Context, q *pb.ClaimTaskApprovalRequest)
 	// Channel identity is deliberately absent: task grants never borrow the chat
 	// where a user happened to click approve.
 	scope := turn.TaskScope{ID: task.Id, Owner: task.Owner, Actor: task.Actor, ClaimToken: task.ClaimedBy, CoordinatorConversation: task.CoordinatorConversation}
-	ctx = WithTaskExecution(ctx, scope, r.Backend.CheckGrantTaskApproval)
+	ctx = WithReviewInbox(WithTaskExecution(ctx, scope, r.Backend.CheckGrantTaskApproval), r.Inbox, task)
 	ctx = context.WithValue(ctx, approvedTaskBudgetKey{}, true)
 	if task.Operation.RequiresBudgetExtension {
 		if decision := req.Budget.Check(); decision.Exceeded {

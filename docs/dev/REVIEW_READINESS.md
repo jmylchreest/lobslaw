@@ -371,6 +371,22 @@ A per-file `github_pull_request_diff` and `github_compare` never count: they are
 cannot prove which head was read. Every required file (changed files and rules paths) needs a full pinned
 `github_file` read. A file over the file-size limit cannot be read, so its slice stays PARTIAL.
 
+Before accepting a text-only shadow review answer, the agent loop compares the inbox plan with
+the trusted receipts and the fitted request. It can ask the model for the remaining paths up to
+twice in the same turn, using the existing tool, round, spend and deadline limits. Paths are sent
+as quoted, untrusted data. Failed reads and reads withheld by context fitting remain missing for
+coverage and are excluded from the prompt. Approval resumes retain the prompt count and receipts
+in the existing task transcript and continuation. The prompt is stored with role `continuation`.
+Task evidence and task-session history show it as a separate role with quoted source text.
+Providers receive it as a user message.
+
+As with turn checkpoints, upgrade every node before running shadow reviews with this feature.
+Pause dispatch and drain outstanding shadow review inbox work before starting a mixed-version
+rollout. Raft can replay the role as an existing string field, but an older OpenAI-compatible
+runner can send that string directly to the provider, which may reject it. Pausing dispatch after
+a continuation has been saved does not make resuming that task on an older binary safe. See
+[Rolling upgrades](ROLLING_UPGRADES.md).
+
 **Slice receipt.** `SliceReceipt(plan, task, recheck, dispatch, now)` needs a terminal task owned by the plan's
 owner (`ErrTaskNotTerminal`, `ErrTaskMismatch` otherwise). COMPLETE needs state completed, a recorded final
 answer, no unknown outcome, every required and rules path covered, and a recheck of head and base equal to the

@@ -284,7 +284,7 @@ func (d *Driver) toWire(req compute.ChatRequest, model string) wireRequest {
 			}
 			out.Messages = append(out.Messages, wireMessage{Role: "assistant", Content: blocks})
 
-		default: // user, and turn.RoleCheckpoint
+		default: // user, turn.RoleCheckpoint and turn.RoleContinuation
 			flush()
 			out.Messages = append(out.Messages, wireMessage{
 				Role: "user", Content: []wireBlock{{Type: "text", Text: m.Content}},

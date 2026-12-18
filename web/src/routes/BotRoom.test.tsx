@@ -2,11 +2,13 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BotRoom, composerCommands, modelRolePatch, type ConversationPresentation } from "./BotRoom";
+import { api } from "../api";
+import { BotRoom, composerCommands, modelRolePatch, useStoredConversation, type ConversationPresentation } from "./BotRoom";
 
-const hooks = vi.hoisted(() => ({ layout: [] as (() => void | (() => void))[], resize: undefined as (() => void) | undefined, loadIndex: 0 }));
+const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], layout: [] as (() => void | (() => void))[], resize: undefined as (() => void) | undefined, loadIndex: 0 }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
+  useEffect: (effect: () => void | (() => void)) => { hooks.effects.push(effect); },
   useLayoutEffect: (effect: () => void | (() => void)) => { hooks.layout.push(effect); },
   useEffectEvent: <T,>(handler: T) => handler,
 }));
@@ -30,6 +32,7 @@ function findThread(node: ReactElement | null): ReactElement<Record<string, unkn
 }
 
 beforeEach(() => {
+  hooks.effects = [];
   hooks.layout = [];
   hooks.resize = undefined;
   hooks.loadIndex = 0;
@@ -39,7 +42,31 @@ beforeEach(() => {
     disconnect = vi.fn();
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it("omits a stored review continuation from the bot chat thread", async () => {
+  vi.spyOn(api, "transcript").mockResolvedValue([
+    { seq: "1", role: "user", content: "Review these changes." },
+    { seq: "2", role: "continuation", content: "Read the remaining files." },
+    { seq: "3", role: "assistant", content: "Review complete." },
+  ]);
+  vi.spyOn(api, "botSessions").mockResolvedValue([]);
+  const history = vi.fn();
+  function Probe() {
+    useStoredConversation("bracken", history);
+    return null;
+  }
+  renderToStaticMarkup(<Probe />);
+  hooks.effects.forEach(effect => effect());
+  await vi.waitFor(() => expect(history).toHaveBeenCalledOnce());
+  expect(history).toHaveBeenCalledWith("bracken", [
+    expect.objectContaining({ from: "me", text: "Review these changes." }),
+    expect.objectContaining({ from: "bot", text: "Review complete." }),
+  ]);
+});
 
 function room() {
   let thread!: ReactElement<Record<string, unknown>>;

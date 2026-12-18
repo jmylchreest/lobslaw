@@ -1118,8 +1118,11 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 
 	// Approval finishes the current batch without renewing this turn's round allowance.
 	turnStart := currentTurnStart(messages)
-	usedRounds := resumedToolRounds(messages[turnStart:], resuming)
+	review := startReviewContinuation(ctx, req.TurnID, messages[turnStart:])
+	usedRounds := resumedToolRounds(messages[turnStart:], resuming) + review.usedRounds()
 	checkpoint := a.startTurnCheckpoint(messages[turnStart:], resp, attribution)
+	var fallbackMessages []Message
+	var fallbackUsage *turn.ContextUsage
 	for loop := usedRounds; loop < a.cfg.MaxToolLoops; loop++ {
 		if err := turnAbandoned(ctx); err != nil {
 			return resp, err
@@ -1143,6 +1146,10 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 				resp.ConfirmationReason = fmt.Sprintf("budget exceeded on %s", req.Budget.Check().ExceededOn)
 				resp.Messages = messages
 				return resp, nil
+			}
+			if fallbackMessages != nil && canKeepReviewAnswer(ctx, err) {
+				messages = fallbackMessages
+				return a.finishAnswer(ctx, req, messages, resp, fallbackUsage)
 			}
 			return a.llmCallFailed(ctx, req, messages, resp, err)
 		}
@@ -1177,43 +1184,18 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 		messages = append(messages, assistantMsg)
 
 		if len(chatResp.ToolCalls) == 0 {
-			// Strip reasoning-model chain-of-thought from the
-			// user-facing reply. Internal messages keep the full
-			// content so the next round-trip (including this
-			// assistant message) still shows the model its own
-			// reasoning. Only resp.Reply — what channels render
-			// — gets the stripped form.
-			// The chain's later steps run HERE, on the turn's
-			// finished answer — not on each round-trip. Step 0 was
-			// the whole tool-call loop; a reviewer applied to an
-			// intermediate call would be reviewing a decision to
-			// look something up. A no-op unless a multi-step chain
-			// routed this turn.
-			final, usage, err := a.selectedAnswer(ctx, req, chatResp.Content, chatResp.contextUsage)
-			if err != nil {
-				return resp, err
+			if next := review.continueReview(req, messages, turnStart, resp.ToolCalls, a.cfg.MaxToolLoops-loop-1, chatResp.contextWindow, a.cfg.ContextBudget.ResponseReserveTokens); next != nil {
+				if StripReasoningTags(chatResp.Content) != "" {
+					fallbackMessages, fallbackUsage = messages, chatResp.contextUsage
+				}
+				messages = next
+				continue
 			}
-			// Clone first: a provider or trace may still hold this slice, and it should keep the draft.
-			messages = slices.Clone(messages)
-			messages[len(messages)-1].Content = final
-			resp.Reply = StripReasoningTags(final)
-			resp.ContextUsage = usage
-			resp.Messages = messages
-			resp.BudgetState = req.Budget.State()
-			// Fire-and-forget episodic ingest: the model
-			// finished a turn, capture it for dream
-			// consolidation. Nil ingester is a no-op; errors are
-			// logged and swallowed because memory loss is a
-			// soft failure compared to dropping the user's
-			// reply.
-			// The FINAL answer, not step 0's draft. What the user
-			// received is what should be remembered; ingesting the
-			// draft would seed memory with a reply nobody saw.
-			a.maybeIngestTurn(ctx, req, final, resp.ToolCalls)
-			a.considerChatReview(ctx, req, resp)
-			return resp, nil
+			return a.finishAnswer(ctx, req, messages, resp, chatResp.contextUsage)
 		}
 
+		// Once this round starts invoking tools, the prior answer no longer describes the turn.
+		fallbackMessages = nil
 		// Dispatch each tool call through the Executor. Results come
 		// back as tool-role messages for the next LLM round-trip.
 		for _, tc := range chatResp.ToolCalls {
@@ -1251,6 +1233,30 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// turn with tools disabled so the user always gets a reply,
 	// even if it's "I tried X, Y, Z and couldn't finish."
 	return a.finishExhaustedLoop(ctx, req, messages, resp)
+}
+
+func canKeepReviewAnswer(ctx context.Context, err error) bool {
+	_, authorityFailed := errors.AsType[*taskExecutionCheckError](err)
+	// A PreLLMCall veto is a configured decision, not an unavailable provider: it stays the outcome.
+	return !authorityFailed && turnAbandoned(ctx) == nil && !errors.Is(err, types.ErrHookBlocked) &&
+		!errors.Is(err, context.Canceled) && !errors.Is(err, turn.ErrLeaseLost)
+}
+
+func (a *Agent) finishAnswer(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, usage *turn.ContextUsage) (*ProcessMessageResponse, error) {
+	final, usage, err := a.selectedAnswer(ctx, req, messages[len(messages)-1].Content, usage)
+	if err != nil {
+		return resp, err
+	}
+	// Keep the draft for any provider or trace that still holds the original slice.
+	messages = slices.Clone(messages)
+	messages[len(messages)-1].Content = final
+	resp.Reply = StripReasoningTags(final)
+	resp.ContextUsage = usage
+	resp.Messages = messages
+	resp.BudgetState = req.Budget.State()
+	a.maybeIngestTurn(ctx, req, final, resp.ToolCalls)
+	a.considerChatReview(ctx, req, resp)
+	return resp, nil
 }
 
 // resumeToolCalls retains the pending batch so approval never silently drops its suffix.
@@ -1314,14 +1320,17 @@ func (a *Agent) selectedAnswer(ctx context.Context, req ProcessMessageRequest, d
 	return final, usage, turnAbandoned(ctx)
 }
 
-// turnAbandoned reports a turn nobody can receive: its lease is lost, or the RPC serving it ended.
-// Over RPC the caller's deadline is the turn's, so a summary after it could never be delivered.
+// turnAbandoned reports lease loss or an expired RPC or review execution.
+// Those turns stop within the caller's deadline.
 func turnAbandoned(ctx context.Context) error {
 	if turn.LeaseLost(ctx) {
 		return turn.ErrLeaseLost
 	}
-	if remote, _ := ctx.Value(turnTransportKey{}).(bool); remote && ctx.Err() != nil {
-		return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		remote, _ := ctx.Value(turnTransportKey{}).(bool)
+		if remote || reviewExecutionFrom(ctx) != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -1656,10 +1665,16 @@ type chatWithCost struct {
 	// pricing is the winning provider's rate card, carried so the
 	// context-carry attribution can price re-sent tokens at the same
 	// rate the turn was actually billed at.
-	pricing types.ProviderPricing
+	pricing       types.ProviderPricing
+	contextWindow int
 	// sent is the conversation as the provider received it, after any context-window fitting.
 	sent []Message
 }
+
+// taskExecutionCheckError identifies a failed authority check before provider dispatch.
+type taskExecutionCheckError struct{ error }
+
+func (e *taskExecutionCheckError) Unwrap() error { return e.error }
 
 // callLLM dispatches the LLM round-trip, fires PreLLMCall /
 // PostLLMCall hooks around it, and packages the usage with a cost
@@ -1669,7 +1684,7 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 		return nil, err
 	}
 	if err := checkTaskExecution(ctx); err != nil {
-		return nil, err
+		return nil, &taskExecutionCheckError{err}
 	}
 	if a.cfg.Hooks != nil {
 		_, err := a.cfg.Hooks.Dispatch(ctx, types.HookPreLLMCall, map[string]any{
@@ -1729,7 +1744,8 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 	}
 
 	return &chatWithCost{ChatResponse: chatResp, cost: cost, pricing: dispatched.entry.Pricing, sent: messages,
-		contextUsage: dispatched.fit.usage(chatResp.Usage.PromptTokens, messages)}, nil
+		contextWindow: knownContextWindow(dispatched.entry, req.Model, a.cfg.ContextBudget.ResponseReserveTokens),
+		contextUsage:  dispatched.fit.usage(chatResp.Usage.PromptTokens, messages)}, nil
 }
 
 // ErrorText renders an error for a log attribute without panicking on

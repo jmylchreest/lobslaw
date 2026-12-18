@@ -10,6 +10,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/compute/drivertest"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
 // fakeAPI serves a canned Messages response, and records the last
@@ -158,6 +159,19 @@ func TestTranslatesTheMessagesShape(t *testing.T) {
 	// Tool definitions use input_schema, not a nested function object.
 	if len(sent.Tools) != 1 || len(sent.Tools[0].InputSchema) == 0 {
 		t.Errorf("tools not translated to input_schema form: %+v", sent.Tools)
+	}
+}
+
+func TestReviewContinuationWireRole(t *testing.T) {
+	t.Parallel()
+	message := compute.Message{Role: turn.RoleContinuation, Content: "continue the review"}
+	out := (&Driver{}).toWire(compute.ChatRequest{Messages: []compute.Message{message}}, "model")
+	if len(out.Messages) != 1 {
+		t.Fatalf("got %d messages, want one", len(out.Messages))
+	}
+	got := out.Messages[0]
+	if got.Role != "user" || len(got.Content) != 1 || got.Content[0].Type != "text" || got.Content[0].Text != message.Content {
+		t.Fatalf("got %+v, want the continuation text on role user", got)
 	}
 }
 

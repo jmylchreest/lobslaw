@@ -494,7 +494,7 @@ func toOpenAIRequest(req ChatRequest, defaultModel string) openAIRequest {
 	out.Messages = make([]openAIMessage, 0, len(req.Messages))
 	for _, m := range req.Messages {
 		role := m.Role
-		if role == turn.RoleCheckpoint {
+		if role == turn.RoleCheckpoint || role == turn.RoleContinuation {
 			role = "user"
 		}
 		msg := openAIMessage{

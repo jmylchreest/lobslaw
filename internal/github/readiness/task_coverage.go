@@ -58,6 +58,31 @@ type fileEnvelope struct {
 // CoverageFromTask counts only executed, pinned github_file reads whose full
 // output is present in the tool-loop request that produced the review.
 func CoverageFromTask(plan Plan, task *pb.TaskApprovalRecord) Coverage {
+	if !hasFinalAnswer(task.GetTranscript()) {
+		return coverageFromReads(plan, task.GetReceipts(), nil, nil)
+	}
+	return coverageFromReads(plan, task.GetReceipts(), toolResults(task.GetTranscript()), nil)
+}
+
+// UnreadFiles returns the missing planned entries that can still be requested.
+// The transcript is the fitted request, which need not have a final answer yet.
+func (p Plan) UnreadFiles(receipts []*pb.TurnToolInvocation, transcript []*pb.SessionMessage) []string {
+	unavailable := make(map[readKey]bool)
+	cov := coverageFromReads(p, receipts, toolResults(transcript), unavailable)
+	if cov.Uncertain {
+		return nil
+	}
+	return slices.DeleteFunc(cov.Missing, func(entry string) bool {
+		side, path, _ := strings.Cut(entry, ":")
+		sha := p.Key.Base
+		if side == sideHead {
+			sha = p.Key.Head
+		}
+		return unavailable[readKey{sha, path}]
+	})
+}
+
+func coverageFromReads(plan Plan, receipts []*pb.TurnToolInvocation, shown map[string]string, unavailable map[readKey]bool) Coverage {
 	need := make(map[readKey]struct{}, len(plan.Head)+len(plan.Base)+len(plan.Rules))
 	for _, p := range plan.Head {
 		need[readKey{plan.Key.Head, p}] = struct{}{}
@@ -68,39 +93,35 @@ func CoverageFromTask(plan Plan, task *pb.TaskApprovalRecord) Coverage {
 	var out Coverage
 	seen := make(map[readKey][]window, len(need))
 	calls := make(map[string]struct{})
-	shown := finalToolResults(task.GetTranscript())
 	executions := make(map[string]int)
-	for _, r := range task.GetReceipts() {
+	for _, r := range receipts {
 		if r.GetExecutionStatus() == turn.ReceiptExecuted {
 			executions[r.GetCallId()]++
 		}
 	}
-	for _, r := range task.GetReceipts() {
-		switch r.GetExecutionStatus() {
-		case turn.ReceiptUnknown:
-			out.Uncertain = true
+	for _, r := range receipts {
+		status := r.GetExecutionStatus()
+		out.Uncertain = out.Uncertain || status == turn.ReceiptUnknown
+		if status == turn.ReceiptApprovalRequired || status == turn.ReceiptBudgetRequired {
 			continue
-		case turn.ReceiptExecuted:
-		default:
+		}
+		key, ok := plan.pinnedReadKey(r)
+		if _, wanted := need[key]; !ok || !wanted {
 			continue
 		}
 		id := r.GetCallId()
-		content := shown[id]
-		if content == "" || executions[id] != 1 {
-			continue
-		}
-		key, w, ok := plan.readOf(r)
-		if !ok {
-			continue
-		}
-		if _, wanted := need[key]; !wanted || len(seen[key]) >= maxWindowsPerRd {
-			continue
-		}
+		w, ok := readWindow(r, key)
 		// The task receipt already has the same redaction applied by
 		// toolResultMessage. Rebuild its outer wrapper for exact comparison.
-		if content != promptgen.WrapContext([]promptgen.ContextBlock{{
+		if status != turn.ReceiptExecuted || !ok || executions[id] != 1 || shown[id] != promptgen.WrapContext([]promptgen.ContextBlock{{
 			Source: "tool:" + ToolFile + ":output", Trust: promptgen.TrustUntrusted, Content: r.GetOutput(),
 		}}) {
+			if unavailable != nil {
+				unavailable[key] = true
+			}
+			continue
+		}
+		if len(seen[key]) >= maxWindowsPerRd {
 			continue
 		}
 		seen[key] = append(seen[key], w)
@@ -131,12 +152,9 @@ func hasFinalAnswer(transcript []*pb.SessionMessage) bool {
 // The runtime replaces the tool-loop transcript with each successful provider's
 // fitted messages before appending its answer. Only runtime tool messages are
 // evidence. Missing IDs and ambiguous duplicate results prove nothing.
-func finalToolResults(transcript []*pb.SessionMessage) map[string]string {
-	if !hasFinalAnswer(transcript) {
-		return nil
-	}
+func toolResults(transcript []*pb.SessionMessage) map[string]string {
 	shown := make(map[string]string)
-	for _, message := range transcript[:len(transcript)-1] {
+	for _, message := range transcript {
 		id := message.GetToolCallId()
 		if message.GetRole() != "tool" || id == "" {
 			continue
@@ -170,32 +188,39 @@ func (c *Coverage) mark(plan Plan, covered map[readKey]bool) {
 	}
 }
 
-// readOf returns the file window a receipt proves, or false for anything not exactly a pinned, error-free github_file read of this repository.
-func (p Plan) readOf(r *pb.TurnToolInvocation) (readKey, window, bool) {
-	if r.GetToolName() != ToolFile || r.GetExitCode() != 0 || r.GetError() != "" {
-		return readKey{}, window{}, false
+// pinnedReadKey identifies an attempted read of one of this plan's revisions.
+func (p Plan) pinnedReadKey(r *pb.TurnToolInvocation) (readKey, bool) {
+	if r.GetToolName() != ToolFile {
+		return readKey{}, false
 	}
 	var args fileArgs
 	// A redacted path stands for any raw path that redacts the same way, so it proves nothing.
 	if json.Unmarshal([]byte(r.GetArgs()), &args) != nil || !p.sameRepository(args.Owner, args.Repo) || strings.Contains(args.Path, promptguard.RedactedMarker) {
-		return readKey{}, window{}, false
+		return readKey{}, false
 	}
 	if args.Ref != p.Key.Head && args.Ref != p.Key.Base {
-		return readKey{}, window{}, false
+		return readKey{}, false
+	}
+	return readKey{args.Ref, args.Path}, true
+}
+
+func readWindow(r *pb.TurnToolInvocation, key readKey) (window, bool) {
+	if r.GetExitCode() != 0 || r.GetError() != "" {
+		return window{}, false
 	}
 	body, ok := envelopeBody(r.GetOutput())
 	if !ok {
-		return readKey{}, window{}, false
+		return window{}, false
 	}
 	var env fileEnvelope
-	if json.Unmarshal(body, &env) != nil || env.Path != args.Path || env.Ref != args.Ref || env.StartLine == nil || env.EndLine == nil || env.TotalLines == nil || env.Truncated == nil {
-		return readKey{}, window{}, false
+	if json.Unmarshal(body, &env) != nil || env.Path != key.path || env.Ref != key.sha || env.StartLine == nil || env.EndLine == nil || env.TotalLines == nil || env.Truncated == nil {
+		return window{}, false
 	}
 	w := window{*env.StartLine, *env.EndLine, *env.TotalLines}
 	if !w.valid() || *env.Truncated != (w.start > 1 || w.end < w.total) {
-		return readKey{}, window{}, false
+		return window{}, false
 	}
-	return readKey{args.Ref, args.Path}, w, true
+	return w, true
 }
 
 func (p Plan) sameRepository(owner, repo string) bool {
