@@ -530,8 +530,7 @@ bot_token_ref  = "env:LOBSLAW_TELEGRAM_BOT_TOKEN"
 # "000000000" = "owner"
 
 [soul]
-path  = "/etc/lobslaw/SOUL.md"
-scope = "default"
+path = "/etc/lobslaw/SOUL.md"
 
 # Skills are imported from the skill-tools mount, one directory per
 # skill: docker compose cp ./<name> lobslaw:/var/lobslaw/skills/

@@ -442,8 +442,7 @@ confirmation_timeout = "{{.ConfirmationTimeout}}"
 type = "rest"
 
 [soul]
-path  = "{{.SoulPath}}"
-scope = "default"
+path = "{{.SoulPath}}"
 
 [audit.local]
 enabled     = true

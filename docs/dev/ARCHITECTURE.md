@@ -36,7 +36,6 @@ flowchart TB
   subgraph LLMLayer["LLM interpretation (Phase 5+)"]
     Summarizer["Summarizer iface<br/>(Dream consolidation)"]
     Adjudicator["Adjudicator iface<br/>(merge verdict)"]
-    Reranker["Reranker iface<br/>(hot-path recall filter)"]
   end
 
   subgraph Memory["Memory service (Phase 3)"]
@@ -44,7 +43,7 @@ flowchart TB
     MemSvc["memory.Service<br/>Store/Recall/Search/Forget/FindClusters"]
     Dream["memory.DreamRunner<br/>embedding retry + score + consolidate + merge phase"]
     Sessions["memory.SessionService<br/>durable conversation transcripts"]
-    Raft["etcd/raft/v3<br/>+ custom gRPC transport"]
+    Raft["hashicorp/raft<br/>+ gRPC transport (pkg/rafttransport)"]
   end
 
   subgraph Cluster["Cluster core (Phase 1-2)"]
@@ -85,7 +84,6 @@ flowchart TB
   Dream --> MemSvc
   Dream --> Summarizer
   Dream --> Adjudicator
-  AgentLoop --> Reranker
 
   MemSvc --> Store
   Sessions --> Store
@@ -113,7 +111,7 @@ flowchart TB
 
 - **Per-request details** (request IDs, OpenTelemetry spans, logging) — cross-cutting, documented per subsystem.
 - **Configuration flow** — `config.toml` is read once at boot; each component consumes its own section. It is watched for edits, but a reload applies only `[logging]` level and filters — every other changed section is reported as needing a restart rather than swapped underneath a running subsystem. The exception is a short list of tier 1 limits (`internal/settings`), which can be overridden live. An override is one sealed record in the `integration_settings` bucket, written as a compare-and-swap claim on its revision, so it replicates like any other Raft entry. Each node keeps an immutable effective snapshot (`config.toml` plus the stored overrides, stored values winning) that is rebuilt by an FSM hook when the record changes, and each turn reads it once when it starts. A write that reaches a follower is forwarded to the leader, which audits it first and refuses if the audit entry cannot be written, then saves and records the outcome.
-- **Skill + plugin system** (Phase 8) — will slot between the Channel layer and the Executor's Registry; not yet wired.
+- **Skills and plugins** (Phase 8): skills load from disk and Raft, the Executor dispatches them, and the model reads them through `skill_view`. The `lobslaw plugin` command installs and enables plugins, but a plugin's own `.mcp.json` is not read yet. See [SKILLS.md](SKILLS.md).
 
 ---
 
@@ -447,7 +445,7 @@ sequenceDiagram
     Node->>Raft: Bootstrap(self-only)
   else join existing
     Node->>Seed: NodeService.AddMember(me)
-    Seed->>Raft: ProposeConfChange(add voter)
+    Seed->>Raft: AddVoter
     Raft-->>Seed: committed
     Seed-->>Node: ok; Raft streams replicate
   end

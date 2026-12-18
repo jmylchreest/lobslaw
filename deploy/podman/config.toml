@@ -236,8 +236,7 @@ type = "rest"
 # "000000000" = "owner"
 
 [soul]
-path  = "/etc/lobslaw/SOUL.md"
-scope = "default"
+path = "/etc/lobslaw/SOUL.md"
 
 [policy]
 enabled = true

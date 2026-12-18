@@ -51,7 +51,7 @@ Triggered by the `research_start` builtin:
 
 ## Why fan-out?
 
-A single agent turn is rate-limited (provider RPM, context window). Five parallel turns hit the rate limit five times in parallel and finish ~5× faster. The synth turn aggregates without paying the per-question round-trip.
+Workers run one after another, not in parallel. Splitting the question still helps: each worker has its own small budget, so one stuck sub-question cannot use up the whole task.
 
 It also helps with quality: workers see only their sub-question, so they don't conflate sources. The synth has all worker outputs but is asked to compare and structure rather than re-fetch.
 
@@ -93,14 +93,7 @@ Search later via `memory_recall(query="multimodal LLM comparison")`.
 
 ## Tuning
 
-```toml
-[compute.research]
-worker_count       = 5         # default; planner can request fewer
-worker_timeout     = "2m"
-synth_timeout      = "1m"
-worker_role        = "worker"   # which provider role workers use
-synth_role         = "default"  # synth uses primary provider
-```
+There is no `[compute.research]` section. The `depth` argument to `research_start` sets how many sub-questions the planner is asked for: 1 to 10, default 3. Each worker gets 8 tool calls and 90 seconds. The planner and synth use the main provider.
 
 ## Reference
 

@@ -2019,9 +2019,7 @@ type MTLSConfig struct {
 	EnrolValidFor time.Duration `koanf:"enrol_valid_for"`
 }
 
-// SoulLoaderConfig is the [soul] section, pointing at the SOUL.md
-// that defines the agent's persona. Scope selects which portion of
-// the file applies when one file serves several deployments.
+// SoulLoaderConfig is the [soul] section, pointing at the SOUL.md that defines the agent's persona.
 type SoulLoaderConfig struct {
 	Path string `koanf:"path"`
 }

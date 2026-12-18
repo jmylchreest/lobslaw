@@ -146,7 +146,7 @@ type AgentConfig struct {
 	EpisodicIngester EpisodicIngester
 
 	// Roles is the multi-provider map so non-main workloads
-	// (preflight classification, reranker, summariser) can target
+	// (preflight classification, summariser, review) can target
 	// a different model than the primary turn. Nil → every role
 	// falls through to Provider.
 	Roles *RoleMap
