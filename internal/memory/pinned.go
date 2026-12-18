@@ -72,7 +72,7 @@ var (
 
 // PinnedStore reads and writes the always-on blocks.
 type PinnedStore struct {
-	raft  raftApplier
+	raft  raftForwarder
 	store *Store
 	caps  map[PinnedKind]int
 }
@@ -83,7 +83,7 @@ type PinnedConfig struct {
 	NotesCap   int
 }
 
-func NewPinnedStore(raft raftApplier, store *Store, cfg PinnedConfig) (*PinnedStore, error) {
+func NewPinnedStore(raft raftForwarder, store *Store, cfg PinnedConfig) (*PinnedStore, error) {
 	if raft == nil || store == nil {
 		return nil, errors.New("pinned memory: Raft and Store are both required")
 	}
@@ -211,7 +211,7 @@ func uniqueMatch(entries []string, match string) (int, error) {
 }
 
 // mutate applies a change under the cap, the guard, and a CAS.
-func (p *PinnedStore) mutate(_ context.Context, kind PinnedKind, userID string, fn func([]string) ([]string, error)) error {
+func (p *PinnedStore) mutate(ctx context.Context, kind PinnedKind, userID string, fn func([]string) ([]string, error)) error {
 	if userID == "" {
 		return errors.New("pinned memory: user id required")
 	}
@@ -262,7 +262,7 @@ func (p *PinnedStore) mutate(_ context.Context, kind PinnedKind, userID string, 
 	if err != nil {
 		return fmt.Errorf("pinned memory: marshal: %w", err)
 	}
-	res, err := p.raft.Apply(data, pinnedApplyTimeout)
+	res, err := p.raft.ApplyOrForward(ctx, data, pinnedApplyTimeout)
 	if err != nil {
 		return fmt.Errorf("pinned memory: raft apply: %w", err)
 	}

@@ -34,7 +34,7 @@ func (s *SelfTaughtStore) DecideReviewed(ctx context.Context, id string, revisio
 	switch {
 	case approve:
 		if current.Pending != nil {
-			if err := s.recordHistory(current); err != nil {
+			if err := s.recordHistory(ctx, current); err != nil {
 				return nil, err
 			}
 			updated.Body = current.Pending.Body
@@ -58,7 +58,7 @@ func (s *SelfTaughtStore) DecideReviewed(ctx context.Context, id string, revisio
 	default:
 		updated.Pending = nil
 	}
-	if err := s.applyEntry(&lobslawv1.LogEntry{
+	if err := s.applyEntry(ctx, &lobslawv1.LogEntry{
 		Op: lobslawv1.LogOp_LOG_OP_CLAIM, Id: id, ExpectedRevision: &revision,
 		ExpectedClaimer: current.ClaimedBy,
 		Payload:         &lobslawv1.LogEntry_SelfTaught{SelfTaught: updated},

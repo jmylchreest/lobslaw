@@ -19,11 +19,11 @@ import (
 )
 
 type SharingStore struct {
-	raft  raftApplier
+	raft  raftForwarder
 	store *Store
 }
 
-func NewSharingStore(raft raftApplier, store *Store) *SharingStore {
+func NewSharingStore(raft raftForwarder, store *Store) *SharingStore {
 	return &SharingStore{raft: raft, store: store}
 }
 
@@ -409,7 +409,7 @@ func (s *SharingStore) Apply(ctx context.Context, p *SharePlan, expected string)
 	if err != nil {
 		return err
 	}
-	res, err := s.raft.Apply(raw, shareApplyTimeout)
+	res, err := s.raft.ApplyOrForward(ctx, raw, shareApplyTimeout)
 	if err != nil {
 		return err
 	}

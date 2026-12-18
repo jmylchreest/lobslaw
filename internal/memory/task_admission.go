@@ -91,7 +91,7 @@ func (s *TaskApprovalStore) admit(ctx context.Context, task *pb.TaskApprovalReco
 	if err != nil {
 		return nil, err
 	}
-	result, err := s.raft.Apply(raw, taskAdmissionTimeout)
+	result, err := s.raft.ApplyOrForward(ctx, raw, taskAdmissionTimeout)
 	if err == nil {
 		if applied, ok := result.(error); ok {
 			err = applied

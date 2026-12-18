@@ -178,7 +178,7 @@ func newCommitmentCreateHandler(raft memoryRaftApplier, hearthReminders bool) co
 			CreatedFor: userID,
 			Owner:      identityOwner(ctx),
 		}
-		if err := proposeCommitment(raft, lobslawv1.LogOp_LOG_OP_PUT, c); err != nil {
+		if err := proposeCommitment(ctx, raft, lobslawv1.LogOp_LOG_OP_PUT, c); err != nil {
 			return nil, 1, fmt.Errorf("commitment_create: %w", err)
 		}
 		out, _ := json.Marshal(map[string]any{
@@ -370,14 +370,14 @@ func cancelOwnedCommitment(ctx context.Context, store *memory.Store, raft memory
 			if err != nil {
 				return err
 			}
-			result, err := raft.Apply(raw, writeApplyTimeout)
+			result, err := raft.ApplyOrForward(ctx, raw, writeApplyTimeout)
 			if err == nil {
 				err, _ = result.(error)
 			}
 			return err
 		}
 	}
-	return proposeCommitment(raft, lobslawv1.LogOp_LOG_OP_DELETE, &lobslawv1.AgentCommitment{Id: id})
+	return proposeCommitment(ctx, raft, lobslawv1.LogOp_LOG_OP_DELETE, &lobslawv1.AgentCommitment{Id: id})
 }
 
 // ownedCommitment loads a commitment this turn owns; nil when it is missing or someone else's.
@@ -400,7 +400,7 @@ func ownedCommitment(ctx context.Context, store *memory.Store, id string) (*lobs
 }
 
 // proposeCommitment writes a commitment PUT or DELETE through raft.
-func proposeCommitment(raft memoryRaftApplier, op lobslawv1.LogOp, c *lobslawv1.AgentCommitment) error {
+func proposeCommitment(ctx context.Context, raft memoryRaftApplier, op lobslawv1.LogOp, c *lobslawv1.AgentCommitment) error {
 	data, err := proto.Marshal(&lobslawv1.LogEntry{
 		Op:      op,
 		Id:      c.Id,
@@ -409,7 +409,7 @@ func proposeCommitment(raft memoryRaftApplier, op lobslawv1.LogOp, c *lobslawv1.
 	if err != nil {
 		return fmt.Errorf("marshal: %w", err)
 	}
-	resp, err := raft.Apply(data, writeApplyTimeout)
+	resp, err := raft.ApplyOrForward(ctx, data, writeApplyTimeout)
 	if err != nil {
 		return fmt.Errorf("raft apply: %w", err)
 	}

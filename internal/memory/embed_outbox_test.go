@@ -74,7 +74,7 @@ type outboxApplier struct {
 	calls int
 }
 
-func (a *outboxApplier) Apply(raw []byte, _ time.Duration) (any, error) {
+func (a *outboxApplier) ApplyOrForward(_ context.Context, raw []byte, _ time.Duration) (any, error) {
 	a.calls++
 	return a.fsm.Apply(&raft.Log{Data: raw}), nil
 }

@@ -66,7 +66,7 @@ func (s *stubSigner) sign(_ *x509.CertificateRequest, name string) ([]byte, erro
 func submit(t *testing.T, es *EnrolmentStore, name string) *lobslawv1.EnrolmentRecord {
 	t.Helper()
 	der, _ := csrFor(t, name)
-	rec, err := es.Submit(name, der)
+	rec, err := es.Submit(t.Context(), name, der)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestARequestThatDoesNotProvePossessionIsRefused(t *testing.T) {
 	der, _ := csrFor(t, "alice")
 	der[len(der)-1] ^= 0xff
 
-	if _, err := es.Submit("alice", der); err == nil {
+	if _, err := es.Submit(t.Context(), "alice", der); err == nil {
 		t.Fatal("a request that does not prove key possession was queued")
 	}
 }
@@ -110,13 +110,13 @@ func TestSubmissionNeedsANameAndARequest(t *testing.T) {
 	es := newEnrolmentStore(t)
 	der, _ := csrFor(t, "alice")
 
-	if _, err := es.Submit("", der); err == nil {
+	if _, err := es.Submit(t.Context(), "", der); err == nil {
 		t.Error("an unnamed request was queued")
 	}
-	if _, err := es.Submit("alice", nil); err == nil {
+	if _, err := es.Submit(t.Context(), "alice", nil); err == nil {
 		t.Error("a request with no CSR was queued")
 	}
-	if _, err := es.Submit("alice", []byte("not der")); err == nil {
+	if _, err := es.Submit(t.Context(), "alice", []byte("not der")); err == nil {
 		t.Error("an undecodable request was queued")
 	}
 }
@@ -144,7 +144,7 @@ func TestApprovalIssuesACertificate(t *testing.T) {
 	rec := submit(t, es, "alice")
 	signer := &stubSigner{}
 
-	out, err := es.Decide(rec.GetId(), true, "", "user:owner", signer.sign)
+	out, err := es.Decide(t.Context(), rec.GetId(), true, "", "user:owner", signer.sign)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestTheApproverCanOverrideTheRequestedName(t *testing.T) {
 	rec := submit(t, es, "root")
 	signer := &stubSigner{}
 
-	out, err := es.Decide(rec.GetId(), true, "alice", "user:owner", signer.sign)
+	out, err := es.Decide(t.Context(), rec.GetId(), true, "alice", "user:owner", signer.sign)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestAnEmptyNameAcceptsWhatWasRequested(t *testing.T) {
 	rec := submit(t, es, "alice")
 	signer := &stubSigner{}
 
-	if _, err := es.Decide(rec.GetId(), true, "", "user:owner", signer.sign); err != nil {
+	if _, err := es.Decide(t.Context(), rec.GetId(), true, "", "user:owner", signer.sign); err != nil {
 		t.Fatal(err)
 	}
 	if signer.sawName != "alice" {
@@ -201,7 +201,7 @@ func TestDenialIssuesNothing(t *testing.T) {
 	rec := submit(t, es, "alice")
 	signer := &stubSigner{}
 
-	out, err := es.Decide(rec.GetId(), false, "", "user:owner", signer.sign)
+	out, err := es.Decide(t.Context(), rec.GetId(), false, "", "user:owner", signer.sign)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,10 +224,10 @@ func TestOnlyOneApproverCanIssue(t *testing.T) {
 	rec := submit(t, es, "alice")
 	first, second := &stubSigner{}, &stubSigner{}
 
-	if _, err := es.Decide(rec.GetId(), true, "", "user:a", first.sign); err != nil {
+	if _, err := es.Decide(t.Context(), rec.GetId(), true, "", "user:a", first.sign); err != nil {
 		t.Fatal(err)
 	}
-	_, err := es.Decide(rec.GetId(), true, "", "user:b", second.sign)
+	_, err := es.Decide(t.Context(), rec.GetId(), true, "", "user:b", second.sign)
 	if !errors.Is(err, ErrEnrolmentDecided) {
 		t.Fatalf("second approval returned %v, want ErrEnrolmentDecided", err)
 	}
@@ -255,7 +255,7 @@ func TestALosingApproverIsRefusedByTheCompareAndSet(t *testing.T) {
 	}
 
 	// The first one lands.
-	if _, derr := es.Decide(rec.GetId(), true, "", "user:a", (&stubSigner{}).sign); derr != nil {
+	if _, derr := es.Decide(t.Context(), rec.GetId(), true, "", "user:a", (&stubSigner{}).sign); derr != nil {
 		t.Fatal(derr)
 	}
 
@@ -266,7 +266,7 @@ func TestALosingApproverIsRefusedByTheCompareAndSet(t *testing.T) {
 	updated.DecidedBy = "user:b"
 	updated.ClaimedBy = "user:b"
 
-	if _, cerr := es.claim(stale, updated); !errors.Is(cerr, ErrEnrolmentDecided) {
+	if _, cerr := es.claim(t.Context(), stale, updated, es.raft.ApplyOrForward); !errors.Is(cerr, ErrEnrolmentDecided) {
 		t.Fatalf("a stale write returned %v, want ErrEnrolmentDecided", cerr)
 	}
 
@@ -291,10 +291,10 @@ func TestApprovingAfterADenialIsRefused(t *testing.T) {
 	rec := submit(t, es, "alice")
 	signer := &stubSigner{}
 
-	if _, err := es.Decide(rec.GetId(), false, "", "user:a", signer.sign); err != nil {
+	if _, err := es.Decide(t.Context(), rec.GetId(), false, "", "user:a", signer.sign); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := es.Decide(rec.GetId(), true, "", "user:b", signer.sign); !errors.Is(err, ErrEnrolmentDecided) {
+	if _, err := es.Decide(t.Context(), rec.GetId(), true, "", "user:b", signer.sign); !errors.Is(err, ErrEnrolmentDecided) {
 		t.Fatalf("approving a denied request returned %v", err)
 	}
 	if signer.calls != 0 {
@@ -311,7 +311,7 @@ func TestASigningFailureLeavesTheRequestPending(t *testing.T) {
 	rec := submit(t, es, "alice")
 	signer := &stubSigner{err: errors.New("CA unavailable")}
 
-	if _, err := es.Decide(rec.GetId(), true, "", "user:owner", signer.sign); err == nil {
+	if _, err := es.Decide(t.Context(), rec.GetId(), true, "", "user:owner", signer.sign); err == nil {
 		t.Fatal("a failed signing was reported as an approval")
 	}
 	after, err := es.Get(rec.GetId())
@@ -326,7 +326,7 @@ func TestASigningFailureLeavesTheRequestPending(t *testing.T) {
 func TestDecidingAnUnknownRequestIsNotFound(t *testing.T) {
 	t.Parallel()
 	es := newEnrolmentStore(t)
-	if _, err := es.Decide("ghost", true, "", "user:owner", (&stubSigner{}).sign); !errors.Is(err, ErrEnrolmentNotFound) {
+	if _, err := es.Decide(t.Context(), "ghost", true, "", "user:owner", (&stubSigner{}).sign); !errors.Is(err, ErrEnrolmentNotFound) {
 		t.Errorf("got %v, want ErrEnrolmentNotFound", err)
 	}
 }
@@ -348,7 +348,7 @@ func TestAnExpiredRequestCannotBeApproved(t *testing.T) {
 	time.Sleep(2 * time.Millisecond)
 	signer := &stubSigner{}
 
-	if _, derr := es.Decide(rec.GetId(), true, "", "user:owner", signer.sign); derr == nil {
+	if _, derr := es.Decide(t.Context(), rec.GetId(), true, "", "user:owner", signer.sign); derr == nil {
 		t.Fatal("an expired request was approved")
 	}
 	if signer.calls != 0 {
@@ -371,7 +371,7 @@ func TestTheSweeperClosesStaleRequests(t *testing.T) {
 	rec := submit(t, es, "alice")
 	time.Sleep(2 * time.Millisecond)
 
-	closed, err := es.Sweep(time.Now())
+	closed, err := es.Sweep(t.Context(), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +393,7 @@ func TestTheSweeperLeavesLiveRequestsAlone(t *testing.T) {
 	es := newEnrolmentStore(t)
 	rec := submit(t, es, "alice")
 
-	closed, err := es.Sweep(time.Now())
+	closed, err := es.Sweep(t.Context(), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +413,7 @@ func TestPendingOnlyNarrowsTheList(t *testing.T) {
 	es := newEnrolmentStore(t)
 	open1 := submit(t, es, "alice")
 	closed := submit(t, es, "bob")
-	if _, err := es.Decide(closed.GetId(), false, "", "user:owner", (&stubSigner{}).sign); err != nil {
+	if _, err := es.Decide(t.Context(), closed.GetId(), false, "", "user:owner", (&stubSigner{}).sign); err != nil {
 		t.Fatal(err)
 	}
 

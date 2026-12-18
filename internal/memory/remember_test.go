@@ -16,7 +16,7 @@ import (
 
 type captureApplier struct{ entries []*lobslawv1.LogEntry }
 
-func (c *captureApplier) Apply(data []byte, _ time.Duration) (any, error) {
+func (c *captureApplier) ApplyOrForward(_ context.Context, data []byte, _ time.Duration) (any, error) {
 	var e lobslawv1.LogEntry
 	if err := proto.Unmarshal(data, &e); err != nil {
 		return nil, err

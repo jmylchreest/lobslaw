@@ -3,6 +3,7 @@ package policy
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -29,7 +30,7 @@ type Service struct {
 }
 
 // NewService returns a Service backed by raft — every AddRule goes
-// through raft.Apply so the rule replicates to every voter. An Engine
+// through the Raft leader so the rule replicates to every voter. An Engine
 // is constructed over the same store so Evaluate sees every Applied
 // rule immediately.
 //
@@ -92,6 +93,15 @@ func (s *Service) SyncRules(_ context.Context, _ *lobslawv1.SyncRulesRequest) (*
 // what was written (caller may pre-set req.Rule.Id or leave empty for
 // auto-generation).
 func (s *Service) AddRule(ctx context.Context, req *lobslawv1.AddRuleRequest) (*lobslawv1.AddRuleResponse, error) {
+	return s.addRule(ctx, req, s.raft.ApplyOrForward)
+}
+
+// AddRuleLeaderOnly applies a rule during leader-gated policy seeding.
+func (s *Service) AddRuleLeaderOnly(ctx context.Context, req *lobslawv1.AddRuleRequest) (*lobslawv1.AddRuleResponse, error) {
+	return s.addRule(ctx, req, s.raft.ApplyContext)
+}
+
+func (s *Service) addRule(ctx context.Context, req *lobslawv1.AddRuleRequest, apply func(context.Context, []byte, time.Duration) (any, error)) (*lobslawv1.AddRuleResponse, error) {
 	if req == nil || req.Rule == nil {
 		return nil, status.Error(codes.InvalidArgument, "rule is required")
 	}
@@ -119,7 +129,7 @@ func (s *Service) AddRule(ctx context.Context, req *lobslawv1.AddRuleRequest) (*
 		return nil, status.Errorf(codes.Internal, "marshal log entry: %v", err)
 	}
 
-	res, err := s.raft.Apply(data, policyApplyTimeout)
+	res, err := apply(ctx, data, policyApplyTimeout)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "raft apply: %v", err)
 	}

@@ -1114,7 +1114,7 @@ func (n *Node) seedSessionPruneTask(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("marshal session prune task: %w", err)
 	}
-	if _, err := n.raft.Apply(data, nodeProposalTimeout); err != nil {
+	if _, err := n.raft.ApplyLeaderOnly(data, nodeProposalTimeout); err != nil {
 		return fmt.Errorf("apply session prune task: %w", err)
 	}
 	n.log.Info("memory: seeded session prune task", "id", taskID, "schedule", schedule)

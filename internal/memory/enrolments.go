@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -43,14 +44,21 @@ const DefaultEnrolmentTTL = 30 * time.Minute
 
 // EnrolmentStore is the Raft-backed request registry.
 type EnrolmentStore struct {
-	raft  raftApplier
+	raft  enrolmentRaft
 	store *Store
 	log   *slog.Logger
 	ttl   time.Duration
 }
 
+type enrolmentRaft interface {
+	raftForwarder
+	ApplyContext(context.Context, []byte, time.Duration) (any, error)
+}
+
+type enrolmentApplyFunc func(context.Context, []byte, time.Duration) (any, error)
+
 type EnrolmentStoreConfig struct {
-	Raft  raftApplier
+	Raft  enrolmentRaft
 	Store *Store
 	TTL   time.Duration
 	Log   *slog.Logger
@@ -97,7 +105,7 @@ func Fingerprint(pub any) (string, error) {
 // The CSR is parsed HERE rather than trusted: a request that does not
 // decode, or that does not prove possession of its own key, is refused
 // before it can occupy a slot in somebody's approval queue.
-func (e *EnrolmentStore) Submit(requestedName string, csrDER []byte) (*lobslawv1.EnrolmentRecord, error) {
+func (e *EnrolmentStore) Submit(ctx context.Context, requestedName string, csrDER []byte) (*lobslawv1.EnrolmentRecord, error) {
 	name := strings.TrimSpace(requestedName)
 	if name == "" {
 		return nil, errors.New("enrolment: a requested name is required")
@@ -135,7 +143,7 @@ func (e *EnrolmentStore) Submit(requestedName string, csrDER []byte) (*lobslawv1
 		CreatedAt:     timestamppb.New(now),
 		ExpiresAt:     timestamppb.New(now.Add(e.ttl)),
 	}
-	if err := e.put(rec); err != nil {
+	if err := e.put(ctx, rec); err != nil {
 		return nil, err
 	}
 	return rec, nil
@@ -184,7 +192,7 @@ func (e *EnrolmentStore) List(pendingOnly bool) ([]*lobslawv1.EnrolmentRecord, e
 // only after the compare-and-set has been prepared, so a losing racer
 // never signs anything. Passing it in keeps the CA out of this
 // package — the store knows about requests, not about keys.
-func (e *EnrolmentStore) Decide(id string, approve bool, issuedName, by string,
+func (e *EnrolmentStore) Decide(ctx context.Context, id string, approve bool, issuedName, by string,
 	signer func(csr *x509.CertificateRequest, name string) ([]byte, error)) (
 	*lobslawv1.EnrolmentRecord, error) {
 	current, err := e.Get(id)
@@ -209,7 +217,7 @@ func (e *EnrolmentStore) Decide(id string, approve bool, issuedName, by string,
 
 	if !approve {
 		updated.State = lobslawv1.EnrolmentState_ENROLMENT_STATE_DENIED
-		return e.claim(current, updated)
+		return e.claim(ctx, current, updated, e.raft.ApplyOrForward)
 	}
 
 	name := strings.TrimSpace(issuedName)
@@ -227,7 +235,7 @@ func (e *EnrolmentStore) Decide(id string, approve bool, issuedName, by string,
 	updated.State = lobslawv1.EnrolmentState_ENROLMENT_STATE_ISSUED
 	updated.IssuedName = name
 	updated.CertPem = certPEM
-	return e.claim(current, updated)
+	return e.claim(ctx, current, updated, e.raft.ApplyOrForward)
 }
 
 // Sweep expires every request past its window and returns how many it
@@ -236,7 +244,7 @@ func (e *EnrolmentStore) Decide(id string, approve bool, issuedName, by string,
 // A sweeper rather than a timer, for the reason the prompt store gives:
 // a timer is per-process, so a request created on a node that then
 // dies would stay approvable forever.
-func (e *EnrolmentStore) Sweep(now time.Time) (int, error) {
+func (e *EnrolmentStore) Sweep(ctx context.Context, now time.Time) (int, error) {
 	pending, err := e.List(true)
 	if err != nil {
 		return 0, err
@@ -249,7 +257,8 @@ func (e *EnrolmentStore) Sweep(now time.Time) (int, error) {
 		updated := proto.Clone(rec).(*lobslawv1.EnrolmentRecord)
 		updated.State = lobslawv1.EnrolmentState_ENROLMENT_STATE_EXPIRED
 		updated.ClaimedBy = "sweeper"
-		if _, cerr := e.claim(rec, updated); cerr != nil {
+		// leader-only: the singleton sweeper owns expiry on the current leader.
+		if _, cerr := e.claim(ctx, rec, updated, e.raft.ApplyContext); cerr != nil {
 			if errors.Is(cerr, ErrClaimConflict) {
 				// Somebody answered it between the list and the write.
 				// Their answer wins.
@@ -263,7 +272,7 @@ func (e *EnrolmentStore) Sweep(now time.Time) (int, error) {
 }
 
 // claim applies the compare-and-set.
-func (e *EnrolmentStore) claim(current, updated *lobslawv1.EnrolmentRecord) (
+func (e *EnrolmentStore) claim(ctx context.Context, current, updated *lobslawv1.EnrolmentRecord, apply enrolmentApplyFunc) (
 	*lobslawv1.EnrolmentRecord, error) {
 	rev := current.GetRevision()
 	entry := &lobslawv1.LogEntry{
@@ -273,7 +282,7 @@ func (e *EnrolmentStore) claim(current, updated *lobslawv1.EnrolmentRecord) (
 		ExpectedClaimer:  current.GetClaimedBy(),
 		ExpectedRevision: &rev,
 	}
-	if err := e.apply(entry); err != nil {
+	if err := e.apply(ctx, entry, apply); err != nil {
 		// Only a refused CAS means somebody decided first. Collapsing
 		// every failure into that would report "already decided" when
 		// the truth was a raft timeout.
@@ -285,20 +294,20 @@ func (e *EnrolmentStore) claim(current, updated *lobslawv1.EnrolmentRecord) (
 	return updated, nil
 }
 
-func (e *EnrolmentStore) put(rec *lobslawv1.EnrolmentRecord) error {
-	return e.apply(&lobslawv1.LogEntry{
+func (e *EnrolmentStore) put(ctx context.Context, rec *lobslawv1.EnrolmentRecord) error {
+	return e.apply(ctx, &lobslawv1.LogEntry{
 		Op:      lobslawv1.LogOp_LOG_OP_PUT,
 		Id:      rec.GetId(),
 		Payload: &lobslawv1.LogEntry_Enrolment{Enrolment: rec},
-	})
+	}, e.raft.ApplyOrForward)
 }
 
-func (e *EnrolmentStore) apply(entry *lobslawv1.LogEntry) error {
+func (e *EnrolmentStore) apply(ctx context.Context, entry *lobslawv1.LogEntry, apply enrolmentApplyFunc) error {
 	data, err := proto.Marshal(entry)
 	if err != nil {
 		return fmt.Errorf("enrolment: marshal: %w", err)
 	}
-	res, err := e.raft.Apply(data, enrolmentApplyTimeout)
+	res, err := apply(ctx, data, enrolmentApplyTimeout)
 	if err != nil {
 		return fmt.Errorf("enrolment: raft apply: %w", err)
 	}

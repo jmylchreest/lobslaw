@@ -58,7 +58,7 @@ func (s *enrolmentService) SubmitEnrolment(ctx context.Context, req *lobslawv1.S
 	if s.store == nil {
 		return nil, status.Error(codes.FailedPrecondition, "enrolment is not configured on this node")
 	}
-	rec, err := s.store.Submit(req.GetRequestedName(), req.GetCsrDer())
+	rec, err := s.store.Submit(ctx, req.GetRequestedName(), req.GetCsrDer())
 	if err != nil {
 		// The caller's mistake in every case Submit rejects: an empty
 		// name, a request that does not decode, or one that does not
@@ -122,11 +122,10 @@ func (s *enrolmentService) Decide(ctx context.Context, id string, approve bool, 
 	if approve && (s.caCert == nil || s.caKey == nil) {
 		return errors.New("this node holds no operator CA and cannot issue certificates")
 	}
-	_, err := s.store.Decide(id, approve, "", by,
+	_, err := s.store.Decide(ctx, id, approve, "", by,
 		func(csr *x509.CertificateRequest, name string) ([]byte, error) {
 			return mtls.SignOperatorCSR(s.caCert, s.caKey, csr, name, s.validFor)
 		})
-	_ = ctx
 	return err
 }
 
@@ -230,7 +229,7 @@ func (s *enrolmentService) DecideEnrolment(ctx context.Context, req *lobslawv1.D
 		validFor = d.AsDuration()
 	}
 
-	rec, err := s.store.Decide(req.GetId(), req.GetApprove(), req.GetName(), by,
+	rec, err := s.store.Decide(ctx, req.GetId(), req.GetApprove(), req.GetName(), by,
 		func(csr *x509.CertificateRequest, name string) ([]byte, error) {
 			return mtls.SignOperatorCSR(s.caCert, s.caKey, csr, name, validFor)
 		})

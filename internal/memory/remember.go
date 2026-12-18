@@ -16,22 +16,7 @@ import (
 )
 
 // RaftApplier is what persisting a memory needs from the cluster.
-type RaftApplier interface {
-	Apply(data []byte, timeout time.Duration) (any, error)
-}
-
-// applyContext uses ApplyContext when available, so a cancelled caller never submits.
-func applyContext(ctx context.Context, raft RaftApplier, data []byte, timeout time.Duration) (any, error) {
-	if c, ok := raft.(interface {
-		ApplyContext(context.Context, []byte, time.Duration) (any, error)
-	}); ok {
-		return c.ApplyContext(ctx, data, timeout)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return raft.Apply(data, timeout)
-}
+type RaftApplier = raftForwarder
 
 // Remember persists one episodic memory and the vector that indexes it.
 //
@@ -101,7 +86,7 @@ func Remember(ctx context.Context, raft RaftApplier, embedder Embedder, timeout 
 	if err != nil {
 		return "", fmt.Errorf("remember: marshal: %w", err)
 	}
-	res, err := applyContext(ctx, raft, data, timeout)
+	res, err := raft.ApplyOrForward(ctx, data, timeout)
 	if err != nil {
 		return "", fmt.Errorf("remember: raft apply: %w", err)
 	}
@@ -167,7 +152,7 @@ func indexVector(ctx context.Context, raft RaftApplier, embedder Embedder, timeo
 		slog.Warn("remember: vector indexing failed", "record_id", rec.Id, "err", err)
 		return
 	}
-	res, err := applyContext(ctx, raft, data, timeout)
+	res, err := raft.ApplyOrForward(ctx, data, timeout)
 	if err == nil {
 		err, _ = res.(error)
 	}

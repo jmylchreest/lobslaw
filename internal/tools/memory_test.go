@@ -27,7 +27,7 @@ type fakeApplier struct {
 	err     error
 }
 
-func (f *fakeApplier) Apply(data []byte, _ time.Duration) (any, error) {
+func (f *fakeApplier) ApplyOrForward(_ context.Context, data []byte, _ time.Duration) (any, error) {
 	if f.err != nil {
 		return f.err, nil
 	}

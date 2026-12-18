@@ -175,15 +175,15 @@ func TestTaskApprovalsRefuseBroadUnclassifiedGrant(t *testing.T) {
 }
 
 type failingTaskLog struct {
-	inner raftApplier
+	inner raftForwarder
 	fail  bool
 }
 
-func (f *failingTaskLog) Apply(data []byte, timeout time.Duration) (any, error) {
+func (f *failingTaskLog) ApplyOrForward(ctx context.Context, data []byte, timeout time.Duration) (any, error) {
 	if f.fail {
 		return nil, context.DeadlineExceeded
 	}
-	return f.inner.Apply(data, timeout)
+	return f.inner.ApplyOrForward(ctx, data, timeout)
 }
 func TestTaskApprovalsFailedDecisionDoesNotLeaveGrant(t *testing.T) {
 	s := taskStore(t)

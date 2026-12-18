@@ -17,12 +17,6 @@ import (
 	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
-// raftApplier is the subset of *RaftNode the ingester uses.
-// Kept as an interface so tests can substitute a fake.
-type raftApplier interface {
-	Apply(data []byte, timeout time.Duration) (any, error)
-}
-
 // EpisodicTurn is the agent-facing shape duplicated here so this
 // package doesn't depend on internal/compute. A thin adapter wires
 // the two (see node.go).
@@ -69,7 +63,7 @@ type Embedder interface {
 // VectorRecord whose embedding indexes the turn body — that's
 // what makes memory_search's semantic strategy work.
 type EpisodicIngester struct {
-	raft     raftApplier
+	raft     raftForwarder
 	timeout  time.Duration
 	embedder Embedder
 }
@@ -78,7 +72,7 @@ type EpisodicIngester struct {
 // 5s — long enough for a healthy Raft round-trip, short enough to
 // not stall the turn's reply path. Embedder nil → substring-only
 // recall, no vector records written.
-func NewEpisodicIngester(raft raftApplier, applyTimeout time.Duration, embedder Embedder) (*EpisodicIngester, error) {
+func NewEpisodicIngester(raft raftForwarder, applyTimeout time.Duration, embedder Embedder) (*EpisodicIngester, error) {
 	if raft == nil {
 		return nil, errors.New("episodic ingester: raft applier required")
 	}

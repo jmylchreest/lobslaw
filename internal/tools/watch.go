@@ -172,7 +172,7 @@ func newWatchCreateHandler(cfg WatchConfig) compute.BuiltinFunc {
 			CreatedFor: identity.UserID,
 			Owner:      owner,
 		}
-		if err := proposeCommitment(cfg.Raft, lobslawv1.LogOp_LOG_OP_PUT, c); err != nil {
+		if err := proposeCommitment(ctx, cfg.Raft, lobslawv1.LogOp_LOG_OP_PUT, c); err != nil {
 			return nil, 1, fmt.Errorf("watch_create: %w", err)
 		}
 		out, _ := json.Marshal(map[string]any{
@@ -320,7 +320,7 @@ func newWatchCancelHandler(store *memory.Store, raft memoryRaftApplier) compute.
 		if c == nil || c.HandlerRef != watch.HandlerRef || c.Status != "pending" {
 			return nil, 2, errors.New("watch_cancel: no active watch with that id")
 		}
-		if err := proposeCommitment(raft, lobslawv1.LogOp_LOG_OP_DELETE, &lobslawv1.AgentCommitment{Id: id}); err != nil {
+		if err := proposeCommitment(ctx, raft, lobslawv1.LogOp_LOG_OP_DELETE, &lobslawv1.AgentCommitment{Id: id}); err != nil {
 			return nil, 1, fmt.Errorf("watch_cancel: %w", err)
 		}
 		out, _ := json.Marshal(map[string]any{"id": id, "cancelled": true})

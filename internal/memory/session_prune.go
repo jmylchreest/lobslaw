@@ -133,7 +133,7 @@ func (p *SessionPruner) Run(ctx context.Context) (*PruneResult, error) {
 		if err != nil {
 			return result, fmt.Errorf("marshal delete %q: %w", v.id, err)
 		}
-		if _, err := p.raft.Apply(data, applyTimeout); err != nil {
+		if _, err := p.raft.ApplyLeaderOnly(data, applyTimeout); err != nil {
 			return result, fmt.Errorf("apply delete %q: %w", v.id, err)
 		}
 		switch v.bucket {

@@ -45,7 +45,7 @@ type Service struct {
 // raftApplier is the subset of *memory.RaftNode the service uses.
 // Kept as an interface so unit tests can substitute a fake.
 type raftApplier interface {
-	Apply(data []byte, timeout time.Duration) (any, error)
+	ApplyOrForward(ctx context.Context, data []byte, timeout time.Duration) (any, error)
 }
 
 // ServiceConfig bundles the dependencies Service needs. Kept
@@ -160,7 +160,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 
 // AddMount replicates a StorageMount via Raft PUT. Label + type
 // required; backend-specific fields validated by the factory.
-func (s *Service) AddMount(_ context.Context, req *lobslawv1.AddMountRequest) (*lobslawv1.AddMountResponse, error) {
+func (s *Service) AddMount(ctx context.Context, req *lobslawv1.AddMountRequest) (*lobslawv1.AddMountResponse, error) {
 	if req == nil || req.Mount == nil {
 		return nil, status.Error(codes.InvalidArgument, "mount required")
 	}
@@ -181,7 +181,7 @@ func (s *Service) AddMount(_ context.Context, req *lobslawv1.AddMountRequest) (*
 		Id:      m.Label,
 		Payload: &lobslawv1.LogEntry_StorageMount{StorageMount: m},
 	}
-	if err := s.apply(entry); err != nil {
+	if err := s.apply(ctx, entry); err != nil {
 		return nil, status.Errorf(codes.Internal, "apply: %v", err)
 	}
 	return &lobslawv1.AddMountResponse{}, nil
@@ -190,7 +190,7 @@ func (s *Service) AddMount(_ context.Context, req *lobslawv1.AddMountRequest) (*
 // RemoveMount deletes a mount from the replicated config. The
 // FSM's DELETE apply triggers every node's reconcile loop (via the
 // storage-mounts change hook) so every node unmounts locally.
-func (s *Service) RemoveMount(_ context.Context, req *lobslawv1.RemoveMountRequest) (*lobslawv1.RemoveMountResponse, error) {
+func (s *Service) RemoveMount(ctx context.Context, req *lobslawv1.RemoveMountRequest) (*lobslawv1.RemoveMountResponse, error) {
 	if req == nil || req.Label == "" {
 		return nil, status.Error(codes.InvalidArgument, "label required")
 	}
@@ -204,7 +204,7 @@ func (s *Service) RemoveMount(_ context.Context, req *lobslawv1.RemoveMountReque
 			StorageMount: &lobslawv1.StorageMount{Label: req.Label},
 		},
 	}
-	if err := s.apply(entry); err != nil {
+	if err := s.apply(ctx, entry); err != nil {
 		return nil, status.Errorf(codes.Internal, "apply: %v", err)
 	}
 	return &lobslawv1.RemoveMountResponse{}, nil
@@ -231,12 +231,12 @@ func (s *Service) ListMounts(_ context.Context, _ *lobslawv1.ListMountsRequest) 
 
 // apply marshals + submits an entry to Raft. Translates an FSM
 // error response into a Go error.
-func (s *Service) apply(entry *lobslawv1.LogEntry) error {
+func (s *Service) apply(ctx context.Context, entry *lobslawv1.LogEntry) error {
 	data, err := proto.Marshal(entry)
 	if err != nil {
 		return fmt.Errorf("marshal: %w", err)
 	}
-	res, err := s.raft.Apply(data, s.applyTimeout)
+	res, err := s.raft.ApplyOrForward(ctx, data, s.applyTimeout)
 	if err != nil {
 		return err
 	}

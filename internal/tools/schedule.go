@@ -215,7 +215,7 @@ func newScheduleCreateHandler(raft memoryRaftApplier) compute.BuiltinFunc {
 		if err != nil {
 			return nil, 1, fmt.Errorf("schedule_create: marshal: %w", err)
 		}
-		result, err := raft.Apply(data, writeApplyTimeout)
+		result, err := raft.ApplyOrForward(ctx, data, writeApplyTimeout)
 		if err == nil {
 			err, _ = result.(error)
 		}
@@ -346,7 +346,7 @@ func newScheduleDeleteHandler(store *memory.Store, raft memoryRaftApplier) compu
 		if err != nil {
 			return nil, 1, fmt.Errorf("schedule_delete: marshal: %w", err)
 		}
-		if _, err := raft.Apply(data, writeApplyTimeout); err != nil {
+		if _, err := raft.ApplyOrForward(ctx, data, writeApplyTimeout); err != nil {
 			return nil, 1, fmt.Errorf("schedule_delete: raft apply: %w", err)
 		}
 		out, _ := json.Marshal(map[string]any{"id": id, "deleted": true})

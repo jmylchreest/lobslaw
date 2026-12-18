@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/jmylchreest/lobslaw/internal/bots"
 	"github.com/jmylchreest/lobslaw/internal/logging"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -229,6 +231,7 @@ func (s *Service) Propose(ctx context.Context, req *lobslawv1.ProposeRequest) (*
 	}); ok {
 		resp, err = contextual.ApplyContext(ctx, req.Entry, proposeTimeout)
 	} else {
+		// leader-only: Propose terminates the forward on the current leader.
 		resp, err = s.raft.Apply(req.Entry, proposeTimeout)
 	}
 	if err != nil {
@@ -239,6 +242,9 @@ func (s *Service) Propose(ctx context.Context, req *lobslawv1.ProposeRequest) (*
 		return nil, status.Errorf(codes.Internal, "raft apply: %v", err)
 	}
 	if fsmErr, ok := resp.(error); ok && fsmErr != nil {
+		if errors.Is(fsmErr, bots.ErrInboxFull) {
+			return nil, status.Error(codes.ResourceExhausted, bots.ErrInboxFull.Error())
+		}
 		if code := status.Code(fsmErr); code == codes.Aborted || code == codes.InvalidArgument {
 			return nil, status.Error(code, fsmErr.Error())
 		}

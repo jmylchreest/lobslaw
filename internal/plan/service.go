@@ -50,7 +50,7 @@ func (s *Service) SetWatchReachable(check func(context.Context, string, string, 
 // raftApplier is the subset of *memory.RaftNode the service needs.
 // Kept as an interface so unit tests can substitute a fake.
 type raftApplier interface {
-	Apply(data []byte, timeout time.Duration) (any, error)
+	ApplyOrForward(ctx context.Context, data []byte, timeout time.Duration) (any, error)
 }
 
 // NewService wires the service to a Raft node. applyTimeout caps
@@ -156,7 +156,7 @@ func (s *Service) AddCommitment(ctx context.Context, req *lobslawv1.AddCommitmen
 		Id:      c.Id,
 		Payload: &lobslawv1.LogEntry_Commitment{Commitment: c},
 	}
-	if err := s.apply(entry); err != nil {
+	if err := s.apply(ctx, entry); err != nil {
 		return nil, status.Errorf(codes.Internal, "apply: %v", err)
 	}
 	return &lobslawv1.AddCommitmentResponse{Id: c.Id}, nil
@@ -167,7 +167,7 @@ func (s *Service) AddCommitment(ctx context.Context, req *lobslawv1.AddCommitmen
 // is firing). Already-done / already-cancelled commitments return a
 // clean error rather than silently succeeding so callers know the
 // state wasn't what they expected.
-func (s *Service) CancelCommitment(_ context.Context, req *lobslawv1.CancelCommitmentRequest) (*lobslawv1.CancelCommitmentResponse, error) {
+func (s *Service) CancelCommitment(ctx context.Context, req *lobslawv1.CancelCommitmentRequest) (*lobslawv1.CancelCommitmentResponse, error) {
 	if req == nil || req.Id == "" {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
@@ -224,7 +224,7 @@ func (s *Service) CancelCommitment(_ context.Context, req *lobslawv1.CancelCommi
 		ExpectedClaimer:  expected,
 		ExpectedRevision: &current.Revision,
 	}
-	if err := s.apply(entry); err != nil {
+	if err := s.apply(ctx, entry); err != nil {
 		if errors.Is(err, memory.ErrClaimConflict) {
 			return nil, status.Errorf(codes.Aborted,
 				"commitment %q is in-flight; retry after the current handler completes", req.Id)
@@ -306,12 +306,12 @@ func (s *Service) listScheduledTasks(now, cutoff time.Time) ([]*lobslawv1.Schedu
 
 // apply marshals the entry and submits via Raft. Translates an FSM
 // error response into a Go error rather than sinking it silently.
-func (s *Service) apply(entry *lobslawv1.LogEntry) error {
+func (s *Service) apply(ctx context.Context, entry *lobslawv1.LogEntry) error {
 	data, err := proto.Marshal(entry)
 	if err != nil {
 		return fmt.Errorf("marshal log entry: %w", err)
 	}
-	res, err := s.raft.Apply(data, s.applyTimeout)
+	res, err := s.raft.ApplyOrForward(ctx, data, s.applyTimeout)
 	if err != nil {
 		return err
 	}
