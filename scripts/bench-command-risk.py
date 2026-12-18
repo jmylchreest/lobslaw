@@ -33,6 +33,20 @@ LABELS = {
     "code_reasoning": ("true", "false"),
 }
 
+# Response field types from internal/compute/llmclient.go. A one-element list
+# describes a slice. Null is accepted for every field in these structs.
+OPENAI_MESSAGE = {
+    "role": str,
+    "content": str,
+    "tool_calls": [{"id": str, "type": str, "function": {"name": str, "arguments": str}}],
+}
+OPENAI_CHOICE = {"message": OPENAI_MESSAGE, "finish_reason": str}
+OPENAI_RESPONSE = {
+    "choices": [OPENAI_CHOICE],
+    "usage": {"prompt_tokens": int, "completion_tokens": int, "total_tokens": int,
+              "cached_tokens": int, "prompt_tokens_details": {"cached_tokens": int}},
+}
+
 LEGACY_CASES = [
     ("uname -a", {"reads"}, False),
     ("cat /etc/os-release | head -3", {"reads"}, False),
@@ -231,7 +245,7 @@ def chat_request(url, key, timeout, *, allow_insecure_key=False):
     def request(body):
         req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers)
         with opener.open(req, timeout=timeout) as response:
-            return json.loads(read_response(response))
+            return read_response(response)
 
     return request
 
@@ -297,6 +311,125 @@ def reject_json_constant(value):
     raise ValueError(f"invalid JSON constant: {value}")
 
 
+def bounded_json_int(value):
+    # Keep huge numbers in unknown fields from hitting Python's int digit limit.
+    return int(value) if len(value) <= 20 else 2**63
+
+
+def decode_nested_json(text, decoder):
+    """Read deeply nested JSON without hitting Python's decoder stack limit."""
+    whitespace = re.compile(r"[ \t\r\n]*")
+    pos = 0
+    stack = []
+
+    def peek():
+        nonlocal pos
+        pos = whitespace.match(text, pos).end()
+        return text[pos:pos + 1]
+
+    def read_key():
+        nonlocal pos
+        if peek() != '"':
+            raise ValueError("expected a JSON object key")
+        key, pos = decoder.raw_decode(text, pos)
+        if peek() != ":":
+            raise ValueError("expected a colon after a JSON object key")
+        pos += 1
+        return key
+
+    while True:
+        opening = peek()
+        if opening in ("{", "["):
+            if len(stack) == 10000:  # encoding/json's maximum nesting depth
+                raise ValueError("JSON nesting limit exceeded")
+            pos += 1
+            closing = "}" if opening == "{" else "]"
+            if peek() != closing:
+                key = read_key() if closing == "}" else None
+                stack.append((closing, [], key))
+                continue
+            pos += 1
+            value = () if closing == "}" else []
+        else:
+            value, pos = decoder.raw_decode(text, pos)
+
+        while stack:
+            closing, items, key = stack.pop()
+            items.append((key, value) if closing == "}" else value)
+            delimiter = peek()
+            pos += 1
+            if delimiter == ",":
+                key = read_key() if closing == "}" else None
+                stack.append((closing, items, key))
+                break
+            if delimiter != closing:
+                raise ValueError("expected a JSON container delimiter")
+            value = tuple(items) if closing == "}" else items
+        else:
+            if peek():
+                raise ValueError("extra data after JSON value")
+            return value
+
+
+def go_fields(value, fields):
+    if value is None:
+        return
+    if not isinstance(value, tuple):
+        raise ValueError("expected a JSON object")
+    for key, item in value:
+        # Go folds field names by Unicode simple fold. Only these two
+        # non-ASCII runes fold to ASCII, and all declared names are ASCII.
+        key = key.replace("ſ", "s").replace("K", "k")
+        if key.isascii() and (name := key.lower()) in fields:
+            yield name, item
+
+
+def validate_go_value(value, shape):
+    if value is None:
+        return
+    if isinstance(shape, dict):
+        for name, item in go_fields(value, shape):
+            validate_go_value(item, shape[name])
+    elif isinstance(shape, list):
+        if not isinstance(value, list):
+            raise ValueError("expected a JSON array")
+        for item in value:
+            validate_go_value(item, shape[0])
+    elif type(value) is not shape or (shape is int and not -(2**63) <= value < 2**63):
+        raise ValueError("invalid response field type or integer range")
+
+
+def runtime_content(raw):
+    # Keep every occurrence of a field. Go reports a type error even if a
+    # later duplicate would have overwritten the value.
+    text = raw.decode("utf-8", errors="replace")
+    decoder = json.JSONDecoder(object_pairs_hook=tuple, parse_constant=reject_json_constant,
+                               parse_int=bounded_json_int)
+    try:
+        data = decoder.decode(text)
+    except RecursionError:
+        data = decode_nested_json(text, decoder)
+    validate_go_value(data, OPENAI_RESPONSE)
+
+    choices, content = None, ""
+    for name, item in go_fields(data, OPENAI_RESPONSE):
+        if name != "choices":
+            continue
+        choices = item
+        if not choices:
+            content = ""
+            continue
+        # Duplicate nonempty arrays reuse choice zero. Null struct and string
+        # fields leave the current value in place.
+        for _, message in go_fields(choices[0], ("message",)):
+            for _, value in go_fields(message, ("content",)):
+                if value is not None:
+                    content = value
+    if not choices:
+        raise ValueError("response had no choices")
+    return content
+
+
 def runtime_preflight(spec, text):
     # parseJudgment in preflight.go unmarshals into a Go struct. Null scalar
     # fields leave their current value alone, even after a duplicate key.
@@ -304,7 +437,7 @@ def runtime_preflight(spec, text):
     if start == -1:
         return "balanced"
     decoder = json.JSONDecoder(object_pairs_hook=tuple, parse_constant=reject_json_constant,
-                               parse_int=lambda value: int(value) if len(value) <= 20 else 2**63)
+                               parse_int=bounded_json_int)
     try:
         fields, _ = decoder.raw_decode(text, start)
     except (ValueError, RecursionError):
@@ -340,18 +473,24 @@ def evaluate(role, spec, request, case, repeat, planted):
     started = time.perf_counter()
     prediction, confidence = None, None
     runtime_prediction, error = None, None
+    envelope_failure = False
     try:
-        data = request(messages)
+        raw = request(messages)
+        if role in ("preflight", "relatedness"):
+            try:
+                content = runtime_content(raw)
+            except (ValueError, RecursionError):
+                envelope_failure = True
+            else:
+                if role == "preflight":
+                    runtime_prediction = runtime_preflight(spec, content)
+                else:
+                    runtime_prediction = runtime_relatedness(content)
+        data = json.loads(raw)
         message = data["choices"][0]["message"]
         if not isinstance(message, dict):
             raise ValueError("invalid reply message")
-        content = message.get("content")
-        if content is None or isinstance(content, str):
-            if role == "preflight":
-                runtime_prediction = runtime_preflight(spec, content or "")
-            elif role == "relatedness":
-                runtime_prediction = runtime_relatedness(content or "")
-        prediction, confidence = parse_reply(role, spec, content)
+        prediction, confidence = parse_reply(role, spec, message.get("content"))
         status = "declined" if prediction is None else "answered"
     except TimeoutError:
         status = "timeout"
@@ -368,7 +507,8 @@ def evaluate(role, spec, request, case, repeat, planted):
                confidence=confidence, correct=prediction in case["expected"], status=status,
                seconds=time.perf_counter() - started)
     if role in ("preflight", "relatedness"):
-        row.update(runtime_prediction=runtime_prediction, runtime_correct=runtime_prediction in case["expected"])
+        row.update(runtime_prediction=runtime_prediction, runtime_correct=runtime_prediction in case["expected"],
+                   envelope_failure=envelope_failure)
     if error is not None:
         row["error"] = error
     return row
@@ -415,6 +555,7 @@ def summarize(rows):
     )
     if "runtime_correct" in rows[0]:
         summary["runtime_accuracy"] = statistics.mean(row["runtime_correct"] for row in rows)
+        summary["envelope_failures"] = sum(row["envelope_failure"] for row in rows)
     return summary
 
 
@@ -524,10 +665,11 @@ def decision_main(argv):
         summary = result[variant]
         counts = summary["status_counts"]
         runtime = f"{summary['runtime_accuracy']:.1%} runtime accuracy, " if "runtime_accuracy" in summary else ""
+        envelopes = f", {summary['envelope_failures']} envelope failures" if "envelope_failures" in summary else ""
         print(f"{variant}: {summary['accuracy']:.1%} accuracy, {runtime}"
               f"p95 {summary['latency_seconds']['p95']:.3f}s, "
               f"{counts['unparseable']} unparseable, {counts['timeout']} timeouts, "
-              f"{counts['declined']} declines, {counts['endpoint_error']} endpoint errors")
+              f"{counts['declined']} declines, {counts['endpoint_error']} endpoint errors{envelopes}")
     first_error = next((row["error"] for row in result["records"] if "error" in row), None)
     if first_error:
         print(first_error, file=sys.stderr)
@@ -560,7 +702,7 @@ def legacy_main(plan=False):
             try:
                 body = dict(model=model, temperature=0, max_tokens=spec["max_tokens"],
                             messages=messages_for("command_risk", spec, command))
-                data = chat(body)
+                data = json.loads(chat(body))
             except EndpointError as exc:
                 row = dict(ok=False, secs=time.monotonic() - started, err=str(exc))
             except (OSError, ValueError, http.client.HTTPException) as exc:

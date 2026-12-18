@@ -34,7 +34,8 @@ class FakeEndpoint:
         else:
             content = self.reply(body["messages"][-1]["content"] if body else "")
             status = 503 if content is None else 200
-            wire = json.dumps({"choices": [{"message": {"content": content}}]}).encode()
+            wire = (content if isinstance(content, bytes)
+                    else json.dumps({"choices": [{"message": {"content": content}}]}).encode())
         response = addinfourl(io.BytesIO(wire), headers, request.full_url, status)
         response.msg = "fake endpoint"
         return response
@@ -152,6 +153,86 @@ class PromptTests(unittest.TestCase):
 
 
 class ScoringTests(unittest.TestCase):
+    def evaluate_wire(self, wire, expected="deep", role="preflight"):
+        state = {"previous": "A", "incoming": "B"} if role == "relatedness" else "fixture"
+        case = dict(id="case", state=state, expected=[expected])
+        with serve(lambda _: wire):
+            chat = BENCH["chat_request"]("http://127.0.0.1:8080/v1/chat/completions", None, 1)
+            return BENCH["evaluate"](role, BENCH["load_role"](role),
+                                    lambda messages: chat({"messages": messages}), case, 0, False)
+
+    def test_runtime_rejects_string_usage_token_count(self):
+        row = self.evaluate_wire(b'''{"choices":[{"message":{"content":"{\\"hint\\":\\"deep\\"}"}}],
+                                     "usage":{"prompt_tokens":"12"}}''')
+        self.assertTrue(row["correct"])
+        self.assertFalse(row["runtime_correct"])
+        self.assertIsNone(row["runtime_prediction"])
+        self.assertTrue(row["envelope_failure"])
+        self.assertEqual(BENCH["summarize"]([row])["envelope_failures"], 1)
+
+    def test_runtime_rejects_numeric_content_in_later_choice(self):
+        row = self.evaluate_wire(b'''{"choices":[{"message":{"content":"NEW"}},
+                                                 {"message":{"content":4}}]}''', "NEW", "relatedness")
+        self.assertTrue(row["correct"])
+        self.assertFalse(row["runtime_correct"])
+        self.assertIsNone(row["runtime_prediction"])
+        self.assertTrue(row["envelope_failure"])
+
+    def test_runtime_accepts_null_message_and_uses_only_first_choice(self):
+        row = self.evaluate_wire(b'''{"choices":[{"message":null},
+                                                 {"message":{"content":"{\\"hint\\":\\"deep\\"}"}}]}''',
+                                 "balanced")
+        self.assertEqual(row["status"], "unparseable")
+        self.assertEqual(row["runtime_prediction"], "balanced")
+        self.assertTrue(row["runtime_correct"])
+        self.assertFalse(row["envelope_failure"])
+
+    def test_runtime_ignores_unknown_fields_and_matches_go_field_names(self):
+        row = self.evaluate_wire(b'''{"Choices":[{"MESSAGE":{"content":"{\\"hint\\":\\"deep\\"}",
+                                                             "extra":[true,{}]}}],
+                                     "usage":{"other":{"prompt_tokens":"12"}},"extra":false}''')
+        self.assertEqual(row["runtime_prediction"], "deep")
+        self.assertTrue(row["runtime_correct"])
+        self.assertFalse(row["envelope_failure"])
+
+    def test_runtime_checks_nested_fields_and_duplicate_keys(self):
+        content = BENCH["runtime_content"]
+        for wire in (
+            b'{"choices":[{"finish_reason":false}]}',
+            b'{"choices":[{"message":{"role":[]}}]}',
+            b'{"choices":[{"message":{"tool_calls":{}}}]}',
+            b'{"choices":[{"message":{"tool_calls":[{"id":2}]}}]}',
+            b'{"choices":[{"message":{"tool_calls":[{"type":true}]}}]}',
+            b'{"choices":[{"message":{"tool_calls":[{"function":{"name":[]}}]}}]}',
+            b'{"choices":[{"message":{"tool_calls":[{"function":{"arguments":{}}}]}}]}',
+            b'{"choices":[{}],"usage":{"completion_tokens":1.0}}',
+            b'{"choices":[{}],"usage":{"total_tokens":9223372036854775808}}',
+            b'{"choices":[{}],"usage":{"cached_tokens":false}}',
+            b'{"choices":[{}],"usage":{"prompt_tokens_details":{"cached_tokens":[]}}}',
+            b'{"choices":[{}],"usage":{"prompt_tokens":[],"prompt_tokens":1}}',
+            b'{"choices":[{}],"choices":null}',
+            b'{"choices":[]}',
+        ):
+            with self.subTest(wire=wire), self.assertRaises(ValueError):
+                content(wire)
+        self.assertEqual(content(b'''{"choices":[{"message":{"content":"NEW","content":null}}],
+                                      "choices":[{"message":null}],
+                                      "usage":{"prompt_tokens":null,"prompt_tokens_details":null}}'''), "NEW")
+        self.assertEqual(content(b'''{"choices":[{"message":{"content":"NEW"}}],
+                                      "choices":[],"choices":[null]}'''), "")
+
+    def test_runtime_ignores_nested_unknown_fields_up_to_go_depth_limit(self):
+        content = BENCH["runtime_content"]
+
+        def wire(depth):
+            return b'{"choices":[{}],"extra":' + b'[{"other":' * depth + b'0' + b'}]' * depth + b'}'
+
+        self.assertEqual(content(wire(4999)), "")
+        with self.assertRaises(ValueError):
+            content(wire(5000))
+        with self.assertRaises(ValueError):
+            content(wire(4999).replace(b':0}', b':0,}'))
+
     def test_preflight_runtime_routes_for_omitted_null_and_zero_complexity(self):
         replies = ['{}', '{"hint":"unlisted","complexity":null}', '{"complexity":0}',
                    '{"complexity":30}', '{"complexity":70}', '{"complexity":false}']
@@ -159,7 +240,9 @@ class ScoringTests(unittest.TestCase):
         cases = [dict(id=str(index), state=reply, expected=[label])
                  for index, (reply, label) in enumerate(zip(replies, expected))]
         spec = BENCH["load_role"]("preflight")
-        request = lambda messages: {"choices": [{"message": {"content": messages[-1]["content"]}}]}
+        def request(messages):
+            return json.dumps({"choices": [{"message": {"content": messages[-1]["content"]}}]}).encode()
+
         rows = [BENCH["evaluate"]("preflight", spec, request, case, 0, False) for case in cases]
         self.assertEqual([row.get("runtime_prediction") for row in rows], expected)
         self.assertEqual([row["status"] for row in rows], ["unparseable"] * 2 + ["answered"] * 3 + ["unparseable"])
@@ -172,10 +255,8 @@ class ScoringTests(unittest.TestCase):
                                         (None, "SAME", None), ("**NEW.**", "NEW", "NEW"),
                                         ("SAME", "SAME", "SAME")):
             with self.subTest(reply=reply):
-                spec = BENCH["load_role"]("relatedness")
-                case = dict(id="case", state={"previous": "A", "incoming": "B"}, expected=[expected])
-                request = lambda _: {"choices": [{"message": {"content": reply}}]}
-                row = BENCH["evaluate"]("relatedness", spec, request, case, 0, False)
+                wire = json.dumps({"choices": [{"message": {"content": reply}}]}).encode()
+                row = self.evaluate_wire(wire, expected, "relatedness")
                 self.assertEqual(row["prediction"], strict)
                 self.assertEqual(row.get("runtime_prediction"), expected)
                 self.assertTrue(row["runtime_correct"])
@@ -299,7 +380,7 @@ class LegacyTests(unittest.TestCase):
         def chat_request(url, key, timeout):
             def request(body):
                 self.assertEqual(body["temperature"], 0)
-                return response
+                return json.dumps(response).encode()
 
             return request
 
