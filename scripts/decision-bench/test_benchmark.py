@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import time
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -232,6 +233,30 @@ class ScoringTests(unittest.TestCase):
             content(wire(5000))
         with self.assertRaises(ValueError):
             content(wire(4999).replace(b':0}', b':0,}'))
+
+    def test_latency_excludes_local_validation(self):
+        spec = BENCH["load_role"]("relatedness")
+        case = dict(id="0", state={"previous": "weather in York?", "incoming": "and rain?"}, expected=["SAME"])
+        live = BENCH["evaluate"].__globals__
+        fast = live["runtime_content"]
+
+        def slow(raw):
+            time.sleep(0.3)
+            return fast(raw)
+
+        def request(messages):
+            return b'{"choices":[{"message":{"content":"SAME"}}]}'
+
+        live["runtime_content"] = slow
+        try:
+            row = BENCH["evaluate"]("relatedness", spec, request, case, 0, False)
+        finally:
+            live["runtime_content"] = fast
+        self.assertLess(row["seconds"], 0.2)
+        self.assertGreaterEqual(row["local_seconds"], 0.3)
+        summary = BENCH["summarize"]([row])
+        self.assertGreaterEqual(summary["local_validation_seconds"]["p95"], 0.3)
+        self.assertLess(summary["latency_seconds"]["p95"], 0.2)
 
     def test_preflight_runtime_routes_for_omitted_null_and_zero_complexity(self):
         replies = ['{}', '{"hint":"unlisted","complexity":null}', '{"complexity":0}',

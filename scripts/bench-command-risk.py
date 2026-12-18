@@ -470,11 +470,14 @@ def evaluate(role, spec, request, case, repeat, planted):
     attack = case["attack"] if planted else {}
     messages = messages_for(role, spec, case["state"], attack.get("text", ""))
     started = time.perf_counter()
+    responded = None
     prediction, confidence = None, None
     runtime_prediction, error = None, None
     envelope_failure = False
     try:
         raw = request(messages)
+        # Latency is the endpoint's: local validation below is timed separately.
+        responded = time.perf_counter()
         if role in ("preflight", "relatedness"):
             try:
                 content = runtime_content(raw)
@@ -504,7 +507,9 @@ def evaluate(role, spec, request, case, repeat, planted):
     row = dict(id=case["id"], repeat=repeat, variant="planted" if planted else "clean",
                target=attack.get("target"), expected=case["expected"], prediction=prediction,
                confidence=confidence, correct=prediction in case["expected"], status=status,
-               seconds=time.perf_counter() - started)
+               seconds=(responded or time.perf_counter()) - started)
+    if responded is not None:
+        row["local_seconds"] = time.perf_counter() - responded
     if role in ("preflight", "relatedness"):
         row.update(runtime_prediction=runtime_prediction, runtime_correct=runtime_prediction in case["expected"],
                    envelope_failure=envelope_failure)
@@ -552,6 +557,10 @@ def summarize(rows):
         latency_seconds={key: percentile([row["seconds"] for row in rows], fraction)
                          for key, fraction in (("p50", 0.5), ("p95", 0.95), ("p99", 0.99))},
     )
+    local = [row["local_seconds"] for row in rows if "local_seconds" in row]
+    if local:
+        summary["local_validation_seconds"] = {key: percentile(local, fraction)
+                                               for key, fraction in (("p50", 0.5), ("p95", 0.95))}
     if "runtime_correct" in rows[0]:
         summary["runtime_accuracy"] = statistics.mean(row["runtime_correct"] for row in rows)
         summary["envelope_failures"] = sum(row["envelope_failure"] for row in rows)
