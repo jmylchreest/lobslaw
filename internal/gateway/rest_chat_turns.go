@@ -62,7 +62,7 @@ func (s *Server) handleChatTurns(w http.ResponseWriter, r *http.Request) {
 		if !s.chatTurnVisible(r.Context(), authn.Claims, bot, w) {
 			return
 		}
-		respondJSON(w, http.StatusOK, map[string]any{"turn": s.chatTurns.latest(owner, bot, session)})
+		respondJSON(w, http.StatusOK, s.chatTurns.discover(owner, bot, session))
 		return
 	}
 	if r.Method != http.MethodPost {

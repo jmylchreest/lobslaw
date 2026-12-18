@@ -243,6 +243,12 @@ func TestAgentFitsCurrentTurnEvidenceToContextWindow(t *testing.T) {
 			if len(oversized) > 0 {
 				t.Fatalf("oversized requests reached the provider: %v", oversized)
 			}
+			calls := env.mock.Calls()
+			last := calls[len(calls)-1]
+			wantUsage := turn.ContextUsage{WindowTokens: testContextWindow, PromptTokens: requestTokens(last.Messages, last.Tools), Approximate: true, ToolOutputWithheld: true}
+			if resp.ContextUsage == nil || *resp.ContextUsage != wantUsage {
+				t.Fatalf("reply context = %+v, want %+v", resp.ContextUsage, wantUsage)
+			}
 			if want := tc.rounds * tc.perRound; *runs != want || len(resp.ToolCalls) != want {
 				t.Fatalf("tools ran %d times with %d invocations recorded, want %d", *runs, len(resp.ToolCalls), want)
 			}
@@ -339,7 +345,7 @@ func TestDispatchFitsEachAttemptToItsOwnWindow(t *testing.T) {
 		ProviderEntry{Label: "small", TrustTier: types.TrustLocal, ContextTokens: testContextWindow, Client: backup},
 		types.TrustPublic)
 	msgs := evidenceConversation(120_000, 120_000)
-	res, err := a.dispatchWithBackup(t.Context(), ChatRequest{Messages: msgs})
+	res, err := a.callLLM(t.Context(), ProcessMessageRequest{}, msgs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,8 +356,48 @@ func TestDispatchFitsEachAttemptToItsOwnWindow(t *testing.T) {
 	if got := requestTokens(sent.Messages, nil); got > usableTokens(testContextWindow) || sent.MaxTokens != DefaultResponseReserveTokens {
 		t.Fatalf("backup got %d tokens with MaxTokens %d", got, sent.MaxTokens)
 	}
-	if res.entry.Label != "small" || requestTokens(res.sent, nil) != requestTokens(sent.Messages, nil) {
+	if res.cost.ProviderLabel != "small" || requestTokens(res.sent, nil) != requestTokens(sent.Messages, nil) {
 		t.Fatal("the transcript does not record what the answering provider was sent")
+	}
+	want := turn.ContextUsage{WindowTokens: testContextWindow, PromptTokens: requestTokens(sent.Messages, nil), Approximate: true, ToolOutputWithheld: true}
+	if res.contextUsage == nil || *res.contextUsage != want {
+		t.Fatalf("reply context = %+v, want %+v", res.contextUsage, want)
+	}
+}
+
+func TestReplyContextUsageWithReportedTokens(t *testing.T) {
+	t.Parallel()
+	for _, window := range []int{0, testContextWindow} {
+		env := newWindowAgent(t, window, func(ChatRequest, int) (MockResponse, error) {
+			return MockResponse{Content: "ok", Usage: Usage{PromptTokens: 123}}, nil
+		})
+		resp, err := env.agent.Run(t.Context(), turn.Request{Message: "hi", Claims: &types.Claims{UserID: "alice"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if window == 0 {
+			if resp.ContextUsage != nil {
+				t.Fatalf("unknown window supplied context usage: %+v", resp.ContextUsage)
+			}
+			continue
+		}
+		want := turn.ContextUsage{WindowTokens: window, PromptTokens: 123}
+		if resp.ContextUsage == nil || *resp.ContextUsage != want {
+			t.Fatalf("reply context = %+v, want %+v", resp.ContextUsage, want)
+		}
+	}
+}
+
+func TestReplyContextUsageIncludesPreviouslyWithheldToolOutput(t *testing.T) {
+	t.Parallel()
+	messages := evidenceConversation(10_000)
+	messages[3].Content, _ = withholdToolOutput(messages[3].Content, 1000)
+	_, fit, err := fitContextWindow(messages, nil, testContextWindow, DefaultResponseReserveTokens)
+	if err != nil || fit.shortened != 0 {
+		t.Fatalf("request should fit without further withholding: %+v, %v", fit, err)
+	}
+	if usage := fit.usage(123, messages); !usage.ToolOutputWithheld {
+		t.Fatal("reply context missed a carried-forward withheld result")
 	}
 }
 

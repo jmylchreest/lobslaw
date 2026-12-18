@@ -5,7 +5,7 @@ import type {
  ConsoleBotJson, ConsoleGroupJson, ConsoleRoutineJson, ConsoleMemoryRecordJson,
  ConsoleInboxItemJson, ConsoleToolJson, ConsoleCapabilityJson, ConsoleSessionJson,
  ConsoleMessageJson, ConsoleLearnedChangeJson, ConsoleLearnedReviewJson,
- TaskApprovalRecordJson, SessionMessageJson, TurnToolInvocationJson, ConsoleBotReplyJson,
+ TaskApprovalRecordJson, SessionMessageJson, TurnToolInvocationJson, ConsoleBotReplyJson, ConsoleContextUsageJson,
  InboxStatusJson, InboxKindJson,
 } from "./gen/lobslaw/v1/lobslaw_pb";
 
@@ -47,7 +47,7 @@ export interface ReportReference { id: string; version: number }
 export interface ChatTurn {
   id: string; bot?: string; session_id?: string; message: string;
   state: "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
-  event?: string; data?: Record<string, unknown>; created_at: string; updated_at: string;
+  order?: number; event?: string; data?: Record<string, unknown>; created_at: string; updated_at: string;
   files?: MessageFile[];
 }
 export type LearnedChange = ConsoleLearnedChangeJson;
@@ -59,6 +59,7 @@ export type TaskApproval = Require<Pick<TaskApprovalRecordJson,
 export type TaskMessage = SessionMessageJson;
 export type ToolReceipt = TurnToolInvocationJson;
 export type BotReply = ConsoleBotReplyJson;
+export type ContextUsage = ConsoleContextUsageJson;
 
 // Older, non-durable bot replies used snake-case REST counters. New evidence
 // replies use generated protobuf JSON consistently, locally and over peers.
@@ -235,7 +236,7 @@ export const api = {
   disconnectGitHub: (signal?: AbortSignal) => request<void>("/v1/github", { method: "DELETE", signal }),
   createChatTurn: (id: string, bot: string, message: string, session_id?: string, upload_ids: string[] = [], report?: ReportReference, job?: string) => request<ChatTurn>("/v1/chat-turns", { method: "POST", body: JSON.stringify({ id, bot, message, session_id, upload_ids, report, job }) }),
   chatTurn: (id: string) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`),
-  latestChatTurn: (bot: string, session_id = bot ? "" : "console") => request<{ turn: ChatTurn | null }>(`/v1/chat-turns?bot=${encodeURIComponent(bot)}&session_id=${encodeURIComponent(session_id)}`),
+  latestChatTurn: (bot: string, session_id = bot ? "" : "console") => request<{ turn: ChatTurn | null; reply_context_usage?: ContextUsage; reply_turn_id?: string; reply_durable_turn_id?: string }>(`/v1/chat-turns?bot=${encodeURIComponent(bot)}&session_id=${encodeURIComponent(session_id)}`),
   stopChatTurn: (id: string) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`, { method: "DELETE" }),
   uploadPolicy: () => request<UploadPolicy>("/v1/uploads"),
   removeUpload: (id: string) => request<void>(`/v1/uploads/${encodeURIComponent(id)}`, { method: "DELETE" }),

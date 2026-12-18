@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -10,6 +11,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -31,7 +35,7 @@ func (r *reconnectRunner) Run(ctx context.Context, request turn.Request) (*turn.
 		close(r.cancelled)
 		return nil, ctx.Err()
 	case <-r.release:
-		return &turn.Response{Reply: "Hello after reconnect", Messages: []turn.Message{{Role: "user", Content: request.Message}, {Role: "assistant", Content: "Hello after reconnect"}}}, nil
+		return &turn.Response{Reply: "Hello after reconnect", ContextUsage: &turn.ContextUsage{PromptTokens: 123, WindowTokens: 4096, Approximate: true, ToolOutputWithheld: true}, Messages: []turn.Message{{Role: "user", Content: request.Message}, {Role: "assistant", Content: "Hello after reconnect"}}}, nil
 	}
 }
 func (r *reconnectRunner) Resume(ctx context.Context, request turn.Request, _ []turn.Message) (*turn.Response, error) {
@@ -110,10 +114,142 @@ func TestRetainedChatDisconnectIdempotencyOwnershipAndCancellation(t *testing.T)
 			if !strings.Contains(string(result.Data), "Hello after reconnect") {
 				t.Fatal(string(result.Data))
 			}
+			assertRetainedContextUsage(t, result.Data, &pb.ConsoleBotReply{})
+			discovery := doJSON(t, http.MethodGet, webBaseURL(server)+"/v1/chat-turns?bot=chief", "", auth)
+			defer func() { _ = discovery.Body.Close() }()
+			var latest chatDiscovery
+			if err := json.NewDecoder(discovery.Body).Decode(&latest); err != nil {
+				t.Fatal(err)
+			}
+			if discovery.StatusCode != http.StatusOK || latest.Turn == nil || latest.Turn.ID != result.ID ||
+				latest.ReplyID != result.ID || latest.ReplyDurableID == "" || latest.Turn.Order != result.Order ||
+				!strings.Contains(string(latest.ReplyUsage), `"promptTokens":"123"`) {
+				t.Fatalf("unexpected discovery: %+v", latest)
+			}
+
 			if runner.calls.Load() != 1 {
 				t.Fatal("reconnect ran again")
 			}
 		})
+	}
+}
+
+func assertRetainedContextUsage(t *testing.T, data []byte, reply interface {
+	proto.Message
+	GetContextUsage() *pb.ConsoleContextUsage
+}) {
+	t.Helper()
+	if err := protojson.Unmarshal(data, reply); err != nil {
+		t.Fatal(err)
+	}
+	usage := reply.GetContextUsage()
+	if usage.GetPromptTokens() != 123 || usage.GetWindowTokens() != 4096 || !usage.GetApproximate() || !usage.GetToolOutputWithheld() {
+		t.Fatalf("retained context usage = %v", usage)
+	}
+}
+
+// The meter is dropped, never the reply, when only the meter breaks a journal limit.
+// Each case finds the largest reply that fits without the meter, then sends it with one.
+func TestChatJournalDropsContextUsageBeforeTheReply(t *testing.T) {
+	for name, tc := range map[string]struct{ message, text string }{
+		// HTML-sensitive text grows sixfold in the encrypted record, which hits the outer limit first.
+		"record": {strings.Repeat("<", 90_000), "a"},
+		// A few HTML-sensitive characters leave the record small, so the reply payload limit applies.
+		"payload": {"hello", "<&>"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			journal := newChatTurns()
+			if err := journal.open(t.Context(), filepath.Join(t.TempDir(), "auth", "browser-sessions.json")); err != nil {
+				t.Fatal(err)
+			}
+			payload := func(size int, usage bool) []byte {
+				reply := &pb.ConsoleReply{Reply: strings.Repeat(tc.text, 1000) + strings.Repeat("a", size)}
+				if usage {
+					reply.ContextUsage = &pb.ConsoleContextUsage{PromptTokens: 123, WindowTokens: 4096}
+				}
+				raw, err := protojson.Marshal(reply)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return raw
+			}
+			if _, _, err := journal.create("alice", chatTurnRequest{ID: "edge", Bot: "b", Message: tc.message}, func() {}); err != nil {
+				t.Fatal(err)
+			}
+			journal.wg.Done()
+			// event stamps its own completion time, and RFC 3339 drops trailing zeros.
+			// Size with the longest timestamp and test the meter with the shortest, so
+			// whatever time event writes, only the meter crosses the limit.
+			longest := time.Date(2026, 12, 17, 23, 0, 0, 123456789, time.UTC)
+			shortest := time.Date(2026, 12, 17, 23, 0, 0, 0, time.UTC)
+			fitsAt := func(updated time.Time, size int, usage bool) (bool, bool) {
+				turn := journal.get("alice", "edge")
+				turn.State, turn.Event, turn.Data, turn.UpdatedAt = "completed", "final", payload(size, usage), updated
+				_, err := journal.encode(turn)
+				return err == nil, errors.Is(err, errChatReplyTooLarge)
+			}
+			low, high := 0, chatTurnMaxBytes
+			for low < high {
+				if mid := (low + high + 1) / 2; first(fitsAt(longest, mid, false)) {
+					low = mid
+				} else {
+					high = mid - 1
+				}
+			}
+			ok, payloadLimit := fitsAt(shortest, low, true)
+			if low == 0 || ok || payloadLimit != (name == "payload") {
+				t.Fatalf("size %d does not reach the %s limit only with the meter", low, name)
+			}
+			if err := journal.event("alice", "edge", "final", payload(low, true)); err != nil {
+				t.Fatalf("the reply was lost to its optional meter: %v", err)
+			}
+			got := journal.get("alice", "edge")
+			if got.State != "completed" || strings.Contains(string(got.Data), "contextUsage") || !strings.Contains(string(got.Data), tc.text) {
+				t.Fatalf("want the reply kept without its meter, got state %q", got.State)
+			}
+		})
+	}
+}
+
+func first(a, _ bool) bool { return a }
+
+func TestChatDiscoveryOrdersAttemptsAndVisibleReplies(t *testing.T) {
+	journal := newChatTurns()
+	reply, err := protojson.Marshal(&pb.ConsoleBotReply{Text: "done", ContextUsage: &pb.ConsoleContextUsage{PromptTokens: 9, WindowTokens: 64}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(id, event string, data []byte) {
+		t.Helper()
+		if _, _, err := journal.create("alice", chatTurnRequest{ID: id, Bot: "b", Message: id}, func() {}); err != nil {
+			t.Fatal(err)
+		}
+		journal.wg.Done()
+		if event == "" {
+			journal.stop("alice", id)
+		} else if err := journal.event("alice", id, event, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("answered", "reply", reply)
+	add("stopped", "", nil)
+	answered := journal.entries[chatTurnKey("alice", "answered")]
+	stopped := journal.entries[chatTurnKey("alice", "stopped")]
+	stopped.CreatedAt = answered.CreatedAt // Exact tie.
+	got := journal.discover("alice", "b", "")
+	if got.Turn.ID != "stopped" || got.ReplyID != "answered" || !strings.Contains(string(got.ReplyUsage), `"promptTokens":"9"`) {
+		t.Fatalf("unexpected stopped discovery: %+v", got)
+	}
+	add("no-meter", "reply", []byte(`{"text":"new","turnId":"stored-new"}`))
+	newer := journal.entries[chatTurnKey("alice", "no-meter")]
+	newer.CreatedAt = stopped.CreatedAt.Add(-time.Minute) // Wall clock moved back.
+	add("empty", "reply", []byte(`{"contextUsage":{"promptTokens":"99"}}`))
+	got = journal.discover("alice", "b", "")
+	if got.Turn.ID != "empty" || got.ReplyID != "no-meter" || got.ReplyDurableID != "stored-new" || got.ReplyUsage != nil {
+		t.Fatalf("unexpected meterless discovery: %+v", got)
+	}
+	if got := journal.discover("bob", "b", ""); got.Turn != nil || got.ReplyID != "" {
+		t.Fatalf("another owner saw %+v", got)
 	}
 }
 
@@ -206,7 +342,13 @@ func TestChatJournalEncryptsResultsAndMarksInterruptedWork(t *testing.T) {
 		}
 		journal.wg.Done()
 	}
-	if err := journal.event("alice", "done", "reply", json.RawMessage(`{"text":"private result"}`)); err != nil {
+	result, err := protojson.Marshal(protoMessageResponse(messageResponse{
+		Reply: "private result", ContextUsage: &turn.ContextUsage{PromptTokens: 123, WindowTokens: 4096, Approximate: true, ToolOutputWithheld: true},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.event("alice", "done", "final", result); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(journal.dir, chatTurnKey("alice", "done")+".turn")
@@ -225,9 +367,11 @@ func TestChatJournalEncryptsResultsAndMarksInterruptedWork(t *testing.T) {
 	if err := reopened.open(t.Context(), path); err != nil {
 		t.Fatal(err)
 	}
-	if got := reopened.get("alice", "done"); got == nil || got.State != "completed" || !strings.Contains(string(got.Data), "private result") {
+	got := reopened.get("alice", "done")
+	if got == nil || got.State != "completed" || !strings.Contains(string(got.Data), "private result") {
 		t.Fatal("completed result lost")
 	}
+	assertRetainedContextUsage(t, got.Data, &pb.ConsoleReply{})
 	if got := reopened.get("alice", "running"); got == nil || got.State != "interrupted" {
 		t.Fatal("unfinished turn was replayable")
 	}

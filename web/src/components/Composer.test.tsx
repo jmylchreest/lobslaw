@@ -68,6 +68,22 @@ it("keeps busy and report context on the docked path", () => {
   expect(describedBy).toMatch(/-context .*-hint$/);
 });
 
+it("labels estimated context usage and describes withheld tool output", () => {
+  const html = render({ contextUsage: { promptTokens: "64", windowTokens: "128", approximate: true, toolOutputWithheld: true } });
+  expect(html).toContain('aria-label="Context used for the last reply"');
+  expect(html).toContain('aria-valuetext="about 64 of 128 tokens"');
+  expect(html).toMatch(/<meter[^>]+aria-describedby="([^"]+)"[^>]+max="128" value="64"><\/meter><span id="\1">Some older results no longer fit<\/span>/);
+});
+
+it("shows reported usage even above capacity, and hides the meter without a window", () => {
+  const html = render({ contextUsage: { promptTokens: "129", windowTokens: "128" } });
+  expect(html).toContain('aria-valuetext="129 of 128 tokens"');
+  expect(html).toContain('max="128" value="128"');
+  expect(html).not.toContain("Some older results no longer fit");
+  expect(render({ contextUsage: { promptTokens: "129" } })).not.toContain("<meter");
+  expect(render()).not.toContain("<meter");
+});
+
 const key = (name: string, repeat = false) => ({ key: name, shiftKey: false, repeat, nativeEvent: { isComposing: false }, preventDefault: vi.fn() });
 const SEEDED = Date.UTC(2026, 11, 9, 12);
 

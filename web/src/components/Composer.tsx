@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { FilePreview, useUploads } from "./Uploads";
+import type { ContextUsage } from "../api";
 import { formatFileSize, type MessageFile } from "../uploads";
 
 /** After a draft is dropped in for you, Enter alone won't send it for this long, unless you type or press another key first. */
@@ -7,9 +8,10 @@ export const SEEDED_SEND_GUARD_MS = 500;
 // Pressing one of these alone is not a decision about the draft, so it leaves the hold in place.
 const modifierKeys = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 
-export function Composer({ conversation, draft, seededAt, onChange, onSend, busy, onStop, disabled, context, placeholder = "Message your assistant…", label = "Message", busyHint, docked }: {
+export function Composer({ conversation, draft, seededAt, onChange, onSend, busy, onStop, disabled, context, contextUsage, placeholder = "Message your assistant…", label = "Message", busyHint, docked }: {
   conversation: string; draft: string; onChange: (value: string) => void; onSend: (ids: string[], files: MessageFile[]) => void;
   busy: boolean; onStop?: () => void; disabled?: boolean; context?: ReactNode; placeholder?: string; label?: string;
+  contextUsage?: ContextUsage;
   /** Said while the conversation is busy with a turn this composer didn't send; Send keeps its label, disabled. */
   busyHint?: string;
   /** When the draft was seeded for the reader (Date.now()); an Enter straight after belongs to the gesture that seeded it. */
@@ -84,6 +86,7 @@ export function Composer({ conversation, draft, seededAt, onChange, onSend, busy
     onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }}
     onDrop={(event) => { event.preventDefault(); setDragging(false); if (!busy && !disabled) addFiles(Array.from(event.dataTransfer.files)); }}>
     {context && <div className="composer-context" id={`${id}-context`}>{context}</div>}
+    {contextUsage && <ContextGauge usage={contextUsage} />}
     {!!selected.length && <div className="attachment-tray" aria-label="Attached files">{selected.map((entry) => <div className={`attachment-card ${entry.state}`} key={entry.id}>
       <FilePreview file={entry.file} mime={entry.mime} /><div className="grow"><b className="attachment-name">{entry.file.name}</b><span className="attachment-meta">{formatFileSize(entry.file.size)} · {entry.state === "ready" ? "Ready" : entry.state === "failed" ? "Failed" : entry.state === "queued" ? "Waiting" : `Uploading ${entry.progress}%`}</span>
       {entry.state === "uploading" && <progress value={entry.progress} max={100} aria-label={`Uploading ${entry.file.name}`} />}
@@ -110,4 +113,24 @@ export function Composer({ conversation, draft, seededAt, onChange, onSend, busy
       <div className="composer-hint">{busy ? (onStop ? "Your reply continues if you close this tab. Reopen to reconnect." : busyHint ?? "Waiting for the assistant…") : "Enter to send · Shift + Enter for a new line"}</div>
     </>}
   </form>;
+}
+
+const tokenCount = new Intl.NumberFormat();
+const decimalTokens = /^\d+$/;
+
+function ContextGauge({ usage }: { usage: ContextUsage }) {
+  const description = useId();
+  const { promptTokens = "0", windowTokens = "0" } = usage;
+  if (!decimalTokens.test(promptTokens) || !decimalTokens.test(windowTokens)) return null;
+  const prompt = BigInt(promptTokens);
+  const window = BigInt(windowTokens);
+  if (window <= 0n) return null;
+  const used = `${usage.approximate ? "about " : ""}${tokenCount.format(prompt)}`;
+  const capacity = tokenCount.format(window);
+  return <div className="context-gauge">
+    <span aria-hidden="true">Context <span className="context-gauge-count">{used} / {capacity} tokens</span></span>
+    <meter aria-label="Context used for the last reply" aria-valuetext={`${used} of ${capacity} tokens`} aria-describedby={usage.toolOutputWithheld ? description : undefined}
+      max={Number(window)} value={Number(prompt > window ? window : prompt)} />
+    {usage.toolOutputWithheld && <span id={description}>Some older results no longer fit</span>}
+  </div>;
 }

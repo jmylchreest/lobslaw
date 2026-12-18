@@ -5,6 +5,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -56,20 +57,20 @@ Reply with an improved version. Output the reply itself, with no preamble and no
 // because a reviewer's provider was rate-limited would make the chain
 // a liability, and the entire failover layer exists on the premise
 // that one provider being unavailable is not the turn's problem.
-func (a *Agent) runChainSteps(ctx context.Context, req ProcessMessageRequest, answer string) string {
+func (a *Agent) runChainSteps(ctx context.Context, req ProcessMessageRequest, answer string, usage *turn.ContextUsage) (string, *turn.ContextUsage) {
 	route := RouteFrom(ctx)
 	if route == nil || len(route.Steps) < 2 {
-		return answer
+		return answer, usage
 	}
 
 	current := answer
 	for i, step := range route.Steps[1:] {
-		out, err := a.runChainStep(ctx, req, step, current)
+		out, stepUsage, err := a.runChainStep(ctx, req, step, current)
 		if err != nil {
 			a.cfg.Logger.Warn("chain: step failed; keeping the previous answer",
 				"chain", route.ChainLabel, "step", i+1, "role", step.Role,
 				"provider", step.Provider.Label, "error", err)
-			return current
+			return current, usage
 		}
 		if strings.TrimSpace(out) == "" {
 			// An empty reply is a failure that did not announce
@@ -78,14 +79,14 @@ func (a *Agent) runChainSteps(ctx context.Context, req ProcessMessageRequest, an
 			// step at all.
 			a.cfg.Logger.Warn("chain: step returned nothing; keeping the previous answer",
 				"chain", route.ChainLabel, "step", i+1, "provider", step.Provider.Label)
-			return current
+			return current, usage
 		}
 		a.cfg.Logger.Debug("chain: step applied",
 			"chain", route.ChainLabel, "step", i+1, "role", step.Role,
 			"provider", step.Provider.Label)
-		current = out
+		current, usage = out, stepUsage
 	}
-	return current
+	return current, usage
 }
 
 // runChainStep performs one step.
@@ -99,13 +100,13 @@ func (a *Agent) runChainStep(
 	req ProcessMessageRequest,
 	step ResolveStep,
 	previous string,
-) (string, error) {
+) (string, *turn.ContextUsage, error) {
 	prompt, err := renderStepPrompt(step.PromptTemplate, stepPrompt{
 		Previous: previous,
 		Message:  req.Message,
 	})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	stepReq := req
@@ -133,12 +134,12 @@ func (a *Agent) runChainStep(
 	// context window on material the step was not asked about.
 	resp, err := a.callLLM(stepCtx, stepReq, []Message{{Role: "user", Content: prompt}})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if req.Budget != nil {
 		req.Budget.RecordCostUSD(resp.cost)
 	}
-	return StripReasoningTags(resp.Content), nil
+	return StripReasoningTags(resp.Content), resp.contextUsage, nil
 }
 
 // renderStepPrompt renders a step's template.

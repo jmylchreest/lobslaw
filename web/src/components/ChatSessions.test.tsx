@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, type ChatTurn } from "../api";
-import { ChatSessionsProvider, useBotChat } from "./ChatSessions";
+import { ApiError, api, type ChatTurn } from "../api";
+import { ChatSessionsProvider, acknowledgePrompt, retryableDiscoveryError, contextForMessages, mergeHistory, supersededTurn, useBotChat, type ChatMessage } from "./ChatSessions";
 
 const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], notify: vi.fn() }));
 vi.mock("react", async original => ({
@@ -15,11 +15,11 @@ beforeEach(() => {
   hooks.effects = [];
   hooks.notify.mockReset();
   const events = new EventTarget();
-  vi.stubGlobal("window", { location: { pathname: "/" }, dispatchEvent: events.dispatchEvent.bind(events) });
+  vi.stubGlobal("window", { location: { pathname: "/" }, dispatchEvent: events.dispatchEvent.bind(events), setTimeout });
   vi.stubGlobal("document", { visibilityState: "visible" });
   vi.spyOn(api, "latestChatTurn").mockResolvedValue({ turn: null });
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function conversation(bot: string) {
   let chat!: ReturnType<typeof useBotChat>;
@@ -75,5 +75,193 @@ describe("reply notifications", () => {
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: completed });
     await chat.recover("bracken", "Bracken");
     expect(hooks.notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("context meter", () => {
+  const usage = { promptTokens: "9", windowTokens: "64" };
+  const a = { id: "a", durableId: "durable-a", usage };
+  const b = { id: "b", durableId: "durable-b" };
+  const said = (id: string, from: ChatMessage["from"], durableTurnId?: string): ChatMessage =>
+    ({ kind: "said", id, from, durableTurnId, at: 1, text: id });
+
+  it("restores the matching meter after history arrives, even after a stopped follow-up", () => {
+    const stopped = said("message-b", "me");
+    expect(contextForMessages([stopped], undefined, a)).toEqual({ contextUsage: undefined, contextTurnId: undefined });
+    const merged = mergeHistory([said("stored-1", "bot", a.durableId)], [stopped], "b");
+    expect(contextForMessages(merged, undefined, a)).toEqual({ contextUsage: usage, contextTurnId: "a" });
+  });
+
+  it("keeps a newer meterless reply through late discovery or history", () => {
+    const newer = said("reply-b", "bot", b.durableId);
+    expect(contextForMessages([newer], b, a)).toEqual({ contextUsage: undefined, contextTurnId: "b" });
+    const history = [said("stored-1", "bot", a.durableId), said("stored-2", "bot", b.durableId)];
+    expect(contextForMessages(history, a, a)).toEqual({ contextUsage: undefined, contextTurnId: undefined });
+    const merged = mergeHistory(history, [{ ...history[0], id: "reply-a", at: 10 }], "a");
+    expect(merged.map(m => [m.id, m.at])).toEqual([["reply-a", 10], ["stored-2", 10]]);
+    expect(contextForMessages(merged, a, a).contextUsage).toBeUndefined();
+  });
+
+  it("discovers a second tab's meter for its matching stored reply", () => {
+    expect(contextForMessages([said("stored-2", "bot", b.durableId)], a, { ...b, usage })).toEqual({ contextUsage: usage, contextTurnId: "b" });
+  });
+});
+
+describe("turn ordering", () => {
+  it("rejects delayed discovery at the same timestamp and accepts a newer admission after clock rollback", () => {
+    const old = { ...completed, id: "old", order: 1 };
+    const current = { ...completed, id: "new", order: 2 };
+    expect(supersededTurn(current, old)).toBe(true);
+    expect(supersededTurn(old, { ...current, created_at: "2026-12-06T11:00:00Z" })).toBe(false);
+    expect(supersededTurn(undefined, old)).toBe(false);
+  });
+
+  it("allows approval and completion snapshots for an active turn, but never reopens a stopped turn", () => {
+    const running = { ...completed, state: "running" } as const;
+    const waiting = { ...running, state: "waiting" } as const;
+    const stopped = { ...waiting, state: "cancelled" } as const;
+    expect(supersededTurn(running, waiting)).toBe(false);
+    expect(supersededTurn(waiting, completed)).toBe(false);
+    expect(supersededTurn(stopped, waiting)).toBe(true);
+  });
+
+  it("keeps a new approval prompt when the previous acknowledgement arrives late", () => {
+    const next = { id: "next", reason: "A second action needs approval" };
+    expect(acknowledgePrompt(next, "previous")).toBe(next);
+    expect(acknowledgePrompt(next, "next")).toBeNull();
+  });
+
+  it("preserves older gateways' sub-millisecond timestamps", () => {
+    const older = { ...completed, id: "z", created_at: "2026-12-06T12:00:00.000001Z" };
+    const newer = { ...older, id: "a", created_at: "2026-12-06T12:00:00.000002Z" };
+    expect(supersededTurn(newer, older)).toBe(true);
+  });
+
+  it("refreshes discovery when history arrives with a reply while the first GET is pending", async () => {
+    let discover!: (result: Awaited<ReturnType<typeof api.latestChatTurn>>) => void;
+    vi.mocked(api.latestChatTurn)
+      .mockReturnValueOnce(new Promise(resolve => { discover = resolve; }))
+      .mockResolvedValueOnce({ turn: completed });
+    const { chat } = conversation("bracken");
+    const timer = vi.spyOn(window, "setTimeout");
+    chat.history("bracken", [{ kind: "said", id: "stored-1", from: "bot", text: "Done", at: 1 }]);
+    discover({ turn: { ...completed, id: "old", state: "waiting" } });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(2);
+    expect(timer).not.toHaveBeenCalled();
+  });
+
+  it("does not watch the invalidated attempt when the refresh fails, and reads again later", async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    let discover!: (result: Awaited<ReturnType<typeof api.latestChatTurn>>) => void;
+    const waiting = { ...completed, id: "pending", state: "waiting", event: "needs_confirmation", data: { promptId: "p1" } } as const;
+    vi.mocked(api.latestChatTurn)
+      .mockReturnValueOnce(new Promise(resolve => { discover = resolve; }))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ turn: waiting });
+    const poll = vi.spyOn(api, "chatTurn").mockReturnValue(new Promise(() => {}));
+    const { chat } = conversation("bracken");
+    chat.history("bracken", [{ kind: "said", id: "stored-1", from: "bot", text: "Done", at: 1 }]);
+    discover({ turn: { ...completed, id: "old", state: "waiting", event: "needs_confirmation" } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(2);
+    expect(poll).not.toHaveBeenCalled();
+    // A genuinely waiting attempt is found once the endpoint answers again.
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(poll).toHaveBeenCalledWith("pending");
+  });
+
+  it("retries only failures that may pass", () => {
+    for (const error of [new Error("offline"), new ApiError(408, ""), new ApiError(429, ""), new ApiError(502, "")]) expect(retryableDiscoveryError(error)).toBe(true);
+    for (const status of [400, 401, 403, 404]) expect(retryableDiscoveryError(new ApiError(status, ""))).toBe(false);
+  });
+
+  for (const status of [403, 404]) it(`does not poll a ${status} discovery, first or refresh, until the conversation is reopened`, async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    let discover!: (result: Awaited<ReturnType<typeof api.latestChatTurn>>) => void;
+    vi.mocked(api.latestChatTurn)
+      .mockRejectedValueOnce(new ApiError(status, "refused"))
+      .mockReturnValueOnce(new Promise(resolve => { discover = resolve; }))
+      .mockRejectedValueOnce(new ApiError(status, "refused"))
+      .mockResolvedValueOnce({ turn: null });
+    const { chat } = conversation("bracken");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(1);
+    // Reopening looks it up again; a refused refresh keeps the metadata and does not poll.
+    void chat.recover("bracken", "Bracken");
+    chat.history("bracken", [{ kind: "said", id: "stored-1", from: "bot", text: "Done", at: 1 }]);
+    discover({ turn: null, reply_turn_id: "earlier" });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(3);
+    void chat.recover("bracken", "Bracken");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(4);
+  });
+
+  it("retries the first discovery with backoff after a failure", async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    vi.mocked(api.latestChatTurn)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ turn: null });
+    const { chat } = conversation("bracken");
+    void chat;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(3);
+  });
+
+  it("ignores a waiting poll received after Stop and admits the next send", async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    const { chat } = conversation("bracken");
+    const running = { ...completed, state: "running", order: 1 } as const;
+    const create = vi.spyOn(api, "createChatTurn").mockResolvedValueOnce(running)
+      .mockResolvedValueOnce({ ...completed, id: "next", order: 2 });
+    let releasePoll!: (turn: ChatTurn) => void;
+    const poll = vi.spyOn(api, "chatTurn").mockReturnValue(new Promise(resolve => { releasePoll = resolve; }));
+    vi.spyOn(api, "stopChatTurn").mockResolvedValue({ ...running, state: "cancelled", event: "error" });
+    const first = chat.send("bracken", "Hello", "Bracken");
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(poll).toHaveBeenCalledExactlyOnceWith(running.id);
+    chat.stop("bracken");
+    await Promise.resolve();
+    await chat.send("bracken", "Again", "Bracken");
+    releasePoll({ ...running, state: "waiting", event: "needs_confirmation" });
+    await first;
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(hooks.notify).toHaveBeenCalledExactlyOnceWith("Bracken replied");
+  });
+
+  it("stops the newly admitted turn while its creation response is pending", async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    const { chat } = conversation("bracken");
+    let admit!: (turn: ChatTurn) => void;
+    vi.spyOn(api, "createChatTurn").mockReturnValue(new Promise(resolve => { admit = resolve; }));
+    const running = { ...completed, state: "running", event: "working" } as const;
+    const stop = vi.spyOn(api, "stopChatTurn").mockResolvedValue({ ...running, state: "cancelled", event: "error" });
+    const sending = chat.send("bracken", "Hello", "Bracken");
+    chat.stop("bracken");
+    expect(stop).not.toHaveBeenCalled();
+    admit(running);
+    await sending;
+    expect(stop).toHaveBeenCalledExactlyOnceWith(running.id);
   });
 });

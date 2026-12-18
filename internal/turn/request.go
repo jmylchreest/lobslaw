@@ -42,6 +42,7 @@ type Response struct {
 	UntrustedExposure     bool                   `json:"-"`
 	ConnectorProvenance   pb.ConnectorProvenance `json:"-"`
 	Reply                 string
+	ContextUsage          *ContextUsage `json:"-"`
 	ToolCalls             []ToolInvocation
 	Attachments           []types.Attachment
 	Messages              []Message
@@ -53,6 +54,14 @@ type Response struct {
 	ConfirmationGrantable bool
 	ConfirmationLabels    []commandrisk.RiskLabel
 	ConfirmationReason    string
+}
+
+// ContextUsage describes the provider request that produced the visible reply.
+type ContextUsage struct {
+	PromptTokens       int
+	WindowTokens       int
+	Approximate        bool
+	ToolOutputWithheld bool
 }
 
 // StreamObserver receives incremental output when a channel asked

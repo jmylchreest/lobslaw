@@ -392,7 +392,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                 return divider ? [divider, entry] : [entry];
               })}
               {presentation?.pending}
-              {ask && <Approval ask={ask} onAnswered={() => answered(botId)} />}
+              {ask && <Approval key={ask.id} ask={ask} onAnswered={() => answered(botId, ask.id)} />}
               {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} /><button className="btn ghost sm" onClick={() => {
                 const last = [...said].reverse().find((message) => message.from === "me");
                 if (last) setDraft(last.text);
@@ -404,7 +404,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
 
       <Collapse open={!settings} className="composer-reveal">
         {!opening && !busy && !draft.trim() && starters}
-        <Composer conversation={`bot:${botId}`} draft={draft} seededAt={seededAt} onChange={setDraft} onSend={(...args) => { follow.current = true; send(...args); }} busy={busy} onStop={() => stop(botId)} context={presentation?.report?.label} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`}
+        <Composer conversation={`bot:${botId}`} draft={draft} seededAt={seededAt} onChange={setDraft} onSend={(...args) => { follow.current = true; send(...args); }} busy={busy} onStop={() => stop(botId)} context={presentation?.report?.label} contextUsage={session.contextUsage} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`}
           docked={presentation ? composerCommands.map(({ label, name, to }) => <button key={label} type="button" className="hb-command" aria-label={name} onClick={() => to ? navigate(to) : presentation.onNewJob?.()}>{label}</button>) : undefined} />
       </Collapse>
     </div>

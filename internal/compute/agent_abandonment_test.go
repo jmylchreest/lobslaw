@@ -203,7 +203,7 @@ func TestAbandonedChainStopsNextStep(t *testing.T) {
 				t.Fatal(err)
 			}
 			ctx = WithRoute(ctx, &Route{Steps: []ResolveStep{{}, {Provider: config.ProviderConfig{Label: "first"}}, {Provider: config.ProviderConfig{Label: "second"}}}})
-			_, err = a.selectedAnswer(ctx, ProcessMessageRequest{Budget: mkBudget(t, BudgetCaps{})}, "draft")
+			_, _, err = a.selectedAnswer(ctx, ProcessMessageRequest{Budget: mkBudget(t, BudgetCaps{})}, "draft", nil)
 			if !errors.Is(err, want) {
 				t.Fatalf("error = %v, want %v", err, want)
 			}

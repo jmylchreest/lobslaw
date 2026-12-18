@@ -536,7 +536,8 @@ type ProcessMessageResponse struct {
 	TaskID string
 	// Reply is the assistant's final text response. Populated for
 	// normal turns; empty when NeedsConfirmation is true.
-	Reply string
+	Reply        string
+	ContextUsage *turn.ContextUsage `json:"-"`
 
 	// ToolCalls records every tool invocation performed during the
 	// turn, in order. Retained for audit and for UI that shows
@@ -1188,7 +1189,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			// intermediate call would be reviewing a decision to
 			// look something up. A no-op unless a multi-step chain
 			// routed this turn.
-			final, err := a.selectedAnswer(ctx, req, chatResp.Content)
+			final, usage, err := a.selectedAnswer(ctx, req, chatResp.Content, chatResp.contextUsage)
 			if err != nil {
 				return resp, err
 			}
@@ -1196,6 +1197,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			messages = slices.Clone(messages)
 			messages[len(messages)-1].Content = final
 			resp.Reply = StripReasoningTags(final)
+			resp.ContextUsage = usage
 			resp.Messages = messages
 			resp.BudgetState = req.Budget.State()
 			// Fire-and-forget episodic ingest: the model
@@ -1304,12 +1306,12 @@ func (a *Agent) resumeToolCalls(ctx context.Context, req ProcessMessageRequest, 
 }
 
 // selectedAnswer runs the chain's later steps, unless nobody can receive the result.
-func (a *Agent) selectedAnswer(ctx context.Context, req ProcessMessageRequest, draft string) (string, error) {
+func (a *Agent) selectedAnswer(ctx context.Context, req ProcessMessageRequest, draft string, usage *turn.ContextUsage) (string, *turn.ContextUsage, error) {
 	if err := turnAbandoned(ctx); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	final := a.runChainSteps(ctx, req, draft)
-	return final, turnAbandoned(ctx)
+	final, usage := a.runChainSteps(ctx, req, draft, usage)
+	return final, usage, turnAbandoned(ctx)
 }
 
 // turnAbandoned reports a turn nobody can receive: its lease is lost, or the RPC serving it ended.
@@ -1486,6 +1488,7 @@ func (a *Agent) forceSummaryReply(
 		return resp, err
 	}
 	resp.Reply = StripReasoningTags(chatResp.Content)
+	resp.ContextUsage = chatResp.contextUsage
 	messages = chatResp.sent[: len(chatResp.sent)-1 : len(chatResp.sent)-1]
 	messages = append(messages, Message{Role: "assistant", Content: chatResp.Content})
 	resp.Messages = messages
@@ -1648,7 +1651,8 @@ func decorateWithAttachments(text string, attachments []types.Attachment) string
 // against the budget with full attribution in one place.
 type chatWithCost struct {
 	*ChatResponse
-	cost CostRecord
+	cost         CostRecord
+	contextUsage *turn.ContextUsage
 	// pricing is the winning provider's rate card, carried so the
 	// context-carry attribution can price re-sent tokens at the same
 	// rate the turn was actually billed at.
@@ -1724,7 +1728,8 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 		})
 	}
 
-	return &chatWithCost{ChatResponse: chatResp, cost: cost, pricing: dispatched.entry.Pricing, sent: messages}, nil
+	return &chatWithCost{ChatResponse: chatResp, cost: cost, pricing: dispatched.entry.Pricing, sent: messages,
+		contextUsage: dispatched.fit.usage(chatResp.Usage.PromptTokens, messages)}, nil
 }
 
 // ErrorText renders an error for a log attribute without panicking on
@@ -1810,6 +1815,7 @@ func (a *Agent) reportBelowFloor(label string, tier, floor types.TrustTier) {
 type dispatchResult struct {
 	resp  *ChatResponse
 	entry ProviderEntry
+	fit   contextFit
 	// sent is the conversation as that provider received it, after fitting to its context window; nil means unchanged.
 	sent []Message
 }
@@ -1893,7 +1899,7 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 		if err := a.maybeCheckpoint(ctx, &req, entry); err != nil {
 			return nil, err
 		}
-		attemptReq, err := a.fitAttempt(ctx, req, entry)
+		attemptReq, fit, err := a.fitAttempt(ctx, req, entry)
 		if err != nil {
 			lastFit = err
 			rec.Record(trace.SkippedSpan(turnID, ids.New(), entry.Label, "request does not fit its context window", attempt))
@@ -1913,7 +1919,7 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 					"skipped_demoted", skipped,
 					"prior_error", ErrorText(lastErr))
 			}
-			return &dispatchResult{resp: resp, entry: entry, sent: attemptReq.Messages}, nil
+			return &dispatchResult{resp: resp, entry: entry, fit: fit, sent: attemptReq.Messages}, nil
 		}
 		if !IsRetryableProviderError(ctx, err) {
 			rec.Record(attemptSpan(turnID, entry, elapsed, started, attempt,
