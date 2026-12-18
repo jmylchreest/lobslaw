@@ -168,7 +168,7 @@ func (n *Node) seedDefaultPolicyRules(ctx context.Context) error {
 		if cur, err := storedRule(n, ruleID); err == nil && sameRule(cur, want) {
 			continue
 		}
-		if _, err := n.policySvc.AddRule(ctx, &lobslawv1.AddRuleRequest{Rule: want}); err != nil {
+		if _, err := n.policySvc.AddRuleLeaderOnly(ctx, &lobslawv1.AddRuleRequest{Rule: want}); err != nil {
 			return fmt.Errorf("seed %q: %w", ruleID, err)
 		}
 		n.log.Debug("policy: seeded default builtin rule",
@@ -202,7 +202,7 @@ func (n *Node) seedDefaultPolicyRules(ctx context.Context) error {
 			n.log.Warn("policy: marshal GC entry failed", "id", id, "err", err)
 			return
 		}
-		if _, err := n.raft.Apply(data, nodeProposalTimeout); err != nil {
+		if _, err := n.raft.ApplyLeaderOnly(data, nodeProposalTimeout); err != nil {
 			n.log.Warn("policy: GC stale seed rule failed", "id", id, "err", err)
 			return
 		}
@@ -249,7 +249,7 @@ func (n *Node) seedDefaultPolicyRules(ctx context.Context) error {
 		if cur, err := storedRule(n, r.ID); err == nil && sameRule(cur, want) {
 			continue
 		}
-		if _, err := n.policySvc.AddRule(ctx, &lobslawv1.AddRuleRequest{Rule: want}); err != nil {
+		if _, err := n.policySvc.AddRuleLeaderOnly(ctx, &lobslawv1.AddRuleRequest{Rule: want}); err != nil {
 			return fmt.Errorf("seed operator rule %q: %w", r.ID, err)
 		}
 		n.log.Info("policy: seeded operator rule",
@@ -467,7 +467,7 @@ func (n *Node) seedDreamTask(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("marshal dream task: %w", err)
 	}
-	if _, err := n.raft.Apply(data, nodeProposalTimeout); err != nil {
+	if _, err := n.raft.ApplyLeaderOnly(data, nodeProposalTimeout); err != nil {
 		return fmt.Errorf("apply dream task: %w", err)
 	}
 	n.log.Info("memory: seeded dream task", "id", dreamTaskID, "schedule", schedule)

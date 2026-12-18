@@ -145,6 +145,8 @@ func (s *Service) Reembed(ctx context.Context, req *lobslawv1.ReembedRequest) (*
 	// reports dimensions, and a second source of that number is a
 	// second thing to get out of step with the first.
 	width := 0
+	// A follower's local scan may still see the old versions of these vectors.
+	changed := make(map[string]struct{})
 	for _, j := range todo {
 		vec, eerr := s.embedder.Embed(ctx, j.text)
 		if eerr != nil {
@@ -153,16 +155,17 @@ func (s *Service) Reembed(ctx context.Context, req *lobslawv1.ReembedRequest) (*
 		if width == 0 {
 			width = len(vec)
 		}
-		if err := s.putVector(j.rec, j.text, vec, model); err != nil {
+		if err := s.putVector(ctx, j.rec, j.text, vec, model); err != nil {
 			return resp, err
 		}
 		resp.Reembedded++
 		// Deleted AFTER the replacement is in, so an interrupted run
 		// leaves a record with a superseded vector rather than none.
 		for _, old := range existing[j.rec.Id] {
-			if err := s.deleteVector(old); err != nil {
+			if err := s.deleteVector(ctx, old); err != nil {
 				return resp, err
 			}
+			changed[old] = struct{}{}
 			resp.Replaced++
 		}
 	}
@@ -175,9 +178,10 @@ func (s *Service) Reembed(ctx context.Context, req *lobslawv1.ReembedRequest) (*
 			// A current vector can keep a replaced vector's norm (#473); zero it so the FSM re-derives it.
 			if staleNorm(v) {
 				v.Norm = 0
-				if err := s.apply(&lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_PUT, Id: v.Id, Payload: &lobslawv1.LogEntry_VectorRecord{VectorRecord: v}}); err != nil {
+				if err := s.apply(ctx, &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_PUT, Id: v.Id, Payload: &lobslawv1.LogEntry_VectorRecord{VectorRecord: v}}); err != nil {
 					return resp, err
 				}
+				changed[v.Id] = struct{}{}
 				normsRepaired++
 			}
 			continue
@@ -196,17 +200,18 @@ func (s *Service) Reembed(ctx context.Context, req *lobslawv1.ReembedRequest) (*
 		v.EmbeddingModel = model
 		// The cached norm belongs to the old vector; zero makes the FSM derive it from the new one.
 		v.Norm = 0
-		if err := s.apply(&lobslawv1.LogEntry{
+		if err := s.apply(ctx, &lobslawv1.LogEntry{
 			Op:      lobslawv1.LogOp_LOG_OP_PUT,
 			Id:      v.Id,
 			Payload: &lobslawv1.LogEntry_VectorRecord{VectorRecord: v},
 		}); err != nil {
 			return resp, err
 		}
+		changed[v.Id] = struct{}{}
 		resp.Consolidations++
 	}
 
-	orphans, err := s.sweepOrphanVectors(model, width)
+	orphans, err := s.sweepOrphanVectors(ctx, model, width, changed)
 	if err != nil {
 		return resp, err
 	}
@@ -228,7 +233,7 @@ func staleNorm(v *lobslawv1.VectorRecord) bool {
 }
 
 // putVector proposes a replacement vector.
-func (s *Service) putVector(rec *lobslawv1.EpisodicRecord, text string, vec []float32, model string) error {
+func (s *Service) putVector(ctx context.Context, rec *lobslawv1.EpisodicRecord, text string, vec []float32, model string) error {
 	v := &lobslawv1.VectorRecord{
 		Id:        ids.New(),
 		Embedding: vec,
@@ -244,15 +249,15 @@ func (s *Service) putVector(rec *lobslawv1.EpisodicRecord, text string, vec []fl
 		SourceIds:      []string{rec.Id},
 		EmbeddingModel: model,
 	}
-	return s.apply(&lobslawv1.LogEntry{
+	return s.apply(ctx, &lobslawv1.LogEntry{
 		Op:      lobslawv1.LogOp_LOG_OP_PUT,
 		Id:      v.Id,
 		Payload: &lobslawv1.LogEntry_VectorRecord{VectorRecord: v},
 	})
 }
 
-func (s *Service) deleteVector(id string) error {
-	return s.apply(&lobslawv1.LogEntry{
+func (s *Service) deleteVector(ctx context.Context, id string) error {
+	return s.apply(ctx, &lobslawv1.LogEntry{
 		Op:      lobslawv1.LogOp_LOG_OP_DELETE,
 		Id:      id,
 		Payload: &lobslawv1.LogEntry_VectorRecord{VectorRecord: &lobslawv1.VectorRecord{Id: id}},
@@ -270,9 +275,12 @@ func (s *Service) deleteVector(id string) error {
 // model is current, and an unstamped vector predates the field —
 // destroying that on a guess would lose something nothing said was
 // wrong.
-func (s *Service) sweepOrphanVectors(model string, width int) (int, error) {
+func (s *Service) sweepOrphanVectors(ctx context.Context, model string, width int, changed map[string]struct{}) (int, error) {
 	var stale []string
 	if _, err := s.store.ForEachDecryptable(BucketVectorRecords, func(k string, raw []byte) error {
+		if _, ok := changed[k]; ok {
+			return nil
+		}
 		var v lobslawv1.VectorRecord
 		if err := proto.Unmarshal(raw, &v); err != nil {
 			return nil
@@ -306,19 +314,19 @@ func (s *Service) sweepOrphanVectors(model string, width int) (int, error) {
 		return 0, status.Errorf(codes.Internal, "scan vector records: %v", err)
 	}
 	for _, id := range stale {
-		if err := s.deleteVector(id); err != nil {
+		if err := s.deleteVector(ctx, id); err != nil {
 			return 0, err
 		}
 	}
 	return len(stale), nil
 }
 
-func (s *Service) apply(entry *lobslawv1.LogEntry) error {
+func (s *Service) apply(ctx context.Context, entry *lobslawv1.LogEntry) error {
 	data, err := proto.Marshal(entry)
 	if err != nil {
 		return status.Errorf(codes.Internal, "marshal log entry: %v", err)
 	}
-	if _, err := s.raft.Apply(data, reembedApplyTimeout); err != nil {
+	if _, err := s.raft.ApplyOrForward(ctx, data, reembedApplyTimeout); err != nil {
 		return status.Errorf(codes.Internal, "apply %s: %v", entry.Id, err)
 	}
 	return nil

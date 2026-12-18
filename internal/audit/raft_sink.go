@@ -29,7 +29,7 @@ type RaftSink struct {
 // raftApplier is the subset of *memory.RaftNode this sink uses.
 // Interface keeps test harnesses from needing a real Raft group.
 type raftApplier interface {
-	Apply(data []byte, timeout time.Duration) (any, error)
+	ApplyOrForward(ctx context.Context, data []byte, timeout time.Duration) (any, error)
 }
 
 // RaftConfig wires the raft + store dependencies + an apply timeout.
@@ -60,12 +60,9 @@ func NewRaftSink(cfg RaftConfig) (*RaftSink, error) {
 func (s *RaftSink) Name() string { return "raft" }
 
 // Append serialises the entry as a LogEntry_AuditEntry payload and
-// submits via Raft.Apply. Replicates to every voter before
-// returning. Failure modes: Raft not leader (operator needs a
-// cluster with a quorum), apply timeout (network partition or
-// slow follower), FSM rejected payload (shouldn't happen for a
-// valid AuditEntry).
-func (s *RaftSink) Append(_ context.Context, entry types.AuditEntry) error {
+// commits it through the current leader. Other replicas may still be
+// catching up when Append returns.
+func (s *RaftSink) Append(ctx context.Context, entry types.AuditEntry) error {
 	wire := typedToProto(entry)
 	logEntry := &lobslawv1.LogEntry{
 		Op: lobslawv1.LogOp_LOG_OP_PUT,
@@ -78,7 +75,7 @@ func (s *RaftSink) Append(_ context.Context, entry types.AuditEntry) error {
 	if err != nil {
 		return fmt.Errorf("audit.RaftSink: marshal: %w", err)
 	}
-	res, err := s.raft.Apply(data, s.applyTimeout)
+	res, err := s.raft.ApplyOrForward(ctx, data, s.applyTimeout)
 	if err != nil {
 		return fmt.Errorf("audit.RaftSink: apply: %w", err)
 	}

@@ -592,9 +592,13 @@ func (n *RaftNode) LeaderAddress() raft.ServerAddress {
 	return addr
 }
 
-// Apply serialises data through Raft consensus. Returns the FSM's
-// Apply return value on success.
+// Apply applies locally through Raft. Request paths should use ApplyOrForward.
 func (n *RaftNode) Apply(data []byte, timeout time.Duration) (any, error) {
+	return n.ApplyLeaderOnly(data, timeout)
+}
+
+// ApplyLeaderOnly serialises data through Raft on the leader and returns the FSM response.
+func (n *RaftNode) ApplyLeaderOnly(data []byte, timeout time.Duration) (any, error) {
 	return n.ApplyContext(context.Background(), data, timeout)
 }
 
@@ -623,6 +627,7 @@ func (n *RaftNode) applyControl(ctx context.Context, lease *controlLease, genera
 	}
 	var applied raft.ApplyFuture
 	future, err := n.enqueueControl(ctx, generation, func(timeout time.Duration) raft.Future {
+		// leader-only: this is the local submission after control-state validation.
 		applied = n.Raft.Apply(data, timeout)
 		return applied
 	})
@@ -641,6 +646,7 @@ func (n *RaftNode) applyRaw(data []byte, timeout time.Duration) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// leader-only: test fixtures use this to exercise raw Raft submission.
 	future := n.Raft.Apply(data, timeout)
 	if err := future.Error(); err != nil {
 		return nil, err

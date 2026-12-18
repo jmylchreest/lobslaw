@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,7 +45,7 @@ func historyPrefix(id string) string { return id + "@" }
 // block the write it was recording. Losing a rollback point is a worse
 // outcome than not writing the improvement, but only slightly — losing
 // the improvement is what the user actually notices.
-func (s *SelfTaughtStore) recordHistory(rec *lobslawv1.SelfTaughtRecord) error {
+func (s *SelfTaughtStore) recordHistory(ctx context.Context, rec *lobslawv1.SelfTaughtRecord) error {
 	if rec == nil || rec.Id == "" || rec.Version == 0 {
 		return nil
 	}
@@ -55,14 +56,14 @@ func (s *SelfTaughtStore) recordHistory(rec *lobslawv1.SelfTaughtRecord) error {
 	snapshot.Pending = nil
 	snapshot.Id = historyKey(rec.Id, rec.Version)
 
-	if err := s.applyEntry(&lobslawv1.LogEntry{
+	if err := s.applyEntry(ctx, &lobslawv1.LogEntry{
 		Op:      lobslawv1.LogOp_LOG_OP_PUT,
 		Id:      snapshot.Id,
 		Payload: &lobslawv1.LogEntry_SelfTaughtHistory{SelfTaughtHistory: snapshot},
 	}); err != nil {
 		return err
 	}
-	return s.pruneHistory(rec.Id)
+	return s.pruneHistory(ctx, rec.Id, snapshot)
 }
 
 // History lists an artefact's prior versions, newest first.
@@ -102,7 +103,7 @@ func (s *SelfTaughtStore) Rollback(ctx context.Context, id string, version uint3
 	if err := proto.Unmarshal(raw, &target); err != nil {
 		return nil, fmt.Errorf("self-taught: decode version %d: %w", version, err)
 	}
-	if err := s.recordHistory(current); err != nil {
+	if err := s.recordHistory(ctx, current); err != nil {
 		return nil, err
 	}
 
@@ -123,10 +124,15 @@ func (s *SelfTaughtStore) Rollback(ctx context.Context, id string, version uint3
 }
 
 // pruneHistory drops versions past the configured depth.
-func (s *SelfTaughtStore) pruneHistory(id string) error {
+func (s *SelfTaughtStore) pruneHistory(ctx context.Context, id string, snapshot *lobslawv1.SelfTaughtRecord) error {
 	versions, err := s.History(id)
 	if err != nil {
 		return err
+	}
+	// The snapshot is committed, but a follower may still be waiting to apply it.
+	if !slices.ContainsFunc(versions, func(v *lobslawv1.SelfTaughtRecord) bool { return v.Version == snapshot.Version }) {
+		versions = append(versions, snapshot)
+		sort.Slice(versions, func(i, j int) bool { return versions[i].Version > versions[j].Version })
 	}
 	depth := s.historyDepth
 	if depth <= 0 {
@@ -137,7 +143,7 @@ func (s *SelfTaughtStore) pruneHistory(id string) error {
 	}
 	for _, old := range versions[depth:] {
 		key := historyKey(id, old.Version)
-		if err := s.applyEntry(&lobslawv1.LogEntry{
+		if err := s.applyEntry(ctx, &lobslawv1.LogEntry{
 			Op:      lobslawv1.LogOp_LOG_OP_DELETE,
 			Id:      key,
 			Payload: &lobslawv1.LogEntry_SelfTaughtHistory{SelfTaughtHistory: &lobslawv1.SelfTaughtRecord{Id: key}},

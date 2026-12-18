@@ -24,7 +24,7 @@ import (
 // memoryRaftApplier is the subset of *memory.RaftNode the memory
 // write tool needs. Interface so tests can substitute a fake.
 type memoryRaftApplier interface {
-	Apply(data []byte, timeout time.Duration) (any, error)
+	ApplyOrForward(ctx context.Context, data []byte, timeout time.Duration) (any, error)
 }
 
 // memoryForgetter is the subset of *memory.Service needed for

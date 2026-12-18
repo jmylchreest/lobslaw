@@ -1110,6 +1110,7 @@ func (s *Scheduler) applyClaim(entry *lobslawv1.LogEntry) error {
 	if err != nil {
 		return fmt.Errorf("marshal log entry: %w", err)
 	}
+	// leader-only: claims and completions belong to the scheduler that fired the work.
 	resp, err := s.raft.Apply(data, s.cfg.RaftApplyTimeout)
 	if err != nil {
 		return fmt.Errorf("raft apply: %w", err)

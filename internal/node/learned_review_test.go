@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"strings"
@@ -20,7 +21,7 @@ import (
 
 type reviewApplier struct{ fsm *memory.FSM }
 
-func (a reviewApplier) Apply(raw []byte, _ time.Duration) (any, error) {
+func (a reviewApplier) ApplyOrForward(_ context.Context, raw []byte, _ time.Duration) (any, error) {
 	return a.fsm.Apply(&raft.Log{Data: raw}), nil
 }
 

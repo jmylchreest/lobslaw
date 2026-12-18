@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/discovery"
 	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/memory"
@@ -162,6 +163,32 @@ func assertForwardedShutdownWrite(ctx context.Context, t *testing.T, follower *N
 		_, err := follower.store.Get(memory.BucketPolicyRules, "after-shutdown")
 		return err == nil
 	})
+}
+
+func TestGenerationJobWriteForwardsFromFollower(t *testing.T) {
+	nodes := shutdownCluster(t)
+	leader, follower := nodes[0], nodes[1]
+	waitForRoutineReplication(t, func() bool { return string(follower.raft.LeaderAddress()) == "shutdown-a" })
+	if follower.raft.IsLeader() || !leader.raft.IsLeader() {
+		t.Fatal("expected the generation job to originate on a follower")
+	}
+	handle := compute.JobHandle{Driver: "test-driver", Raw: "job-1"}
+	id, err := follower.startGenerationJob(t.Context(), handle, "test-provider", "test video")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := leader.store.Get(memory.BucketCommitments, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var job pb.AgentCommitment
+	if err := proto.Unmarshal(raw, &job); err != nil {
+		t.Fatal(err)
+	}
+	got, err := compute.DecodeJobHandle(job.Params[paramJobHandle])
+	if err != nil || got != handle || job.HandlerRef != GenerationPollHandlerRef {
+		t.Fatalf("leader stored generation job %v, decoded handle %v, error %v", &job, got, err)
+	}
 }
 
 // Reuse the node forwarding fixture with three voters and the real shutdown lifecycle.

@@ -131,7 +131,7 @@ func (n *RaftNode) LeaderConn(ctx context.Context) (*grpc.ClientConn, error) {
 // which node received the request — sessions, prefs, credentials,
 // memory. It is NOT for leader-gated background work: Dream, session
 // pruning and the scheduler are singletons that should skip on a
-// follower, not relocate their work to the leader. Those keep Apply
+// follower, not relocate their work to the leader. Those use leader-only applies
 // and their own IsLeader guard.
 //
 // The returned error is ErrNoLeader during an election and
@@ -139,6 +139,9 @@ func (n *RaftNode) LeaderConn(ctx context.Context) (*grpc.ClientConn, error) {
 // both are retryable, and a caller that cannot distinguish them
 // cannot log usefully.
 func (n *RaftNode) ApplyOrForward(ctx context.Context, data []byte, timeout time.Duration) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if n.IsLeader() {
 		res, err := n.ApplyContext(ctx, data, timeout)
 		if err == nil {
@@ -189,6 +192,9 @@ func (n *RaftNode) ApplyOrForward(ctx context.Context, data []byte, timeout time
 		&lobslawv1.ProposeRequest{Entry: data}); err != nil {
 		if status.Code(err) == codes.Aborted {
 			return nil, fmt.Errorf("%w: forwarded claim rejected", ErrClaimConflict)
+		}
+		if status.Code(err) == codes.ResourceExhausted && status.Convert(err).Message() == ErrInboxFull.Error() {
+			return nil, ErrInboxFull
 		}
 		if status.Code(err) == codes.InvalidArgument {
 			return nil, fmt.Errorf("%w: %s", ErrForwardRejected, status.Convert(err).Message())

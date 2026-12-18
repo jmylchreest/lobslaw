@@ -35,7 +35,7 @@ func idleFor(t *testing.T, s *SelfTaughtStore, id string, d time.Duration) {
 	if err := s.put(context.Background(), rec); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.applyEntry(&lobslawv1.LogEntry{
+	if err := s.applyEntry(t.Context(), &lobslawv1.LogEntry{
 		Op: lobslawv1.LogOp_LOG_OP_PUT,
 		Id: id,
 		Payload: &lobslawv1.LogEntry_SelfTaughtUsage{SelfTaughtUsage: &lobslawv1.SelfTaughtUsage{

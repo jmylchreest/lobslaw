@@ -695,7 +695,7 @@ func (d *DreamRunner) applyEntry(e *lobslawv1.LogEntry) error {
 	if err != nil {
 		return fmt.Errorf("marshal log entry: %w", err)
 	}
-	resp, err := d.raft.Apply(data, applyTimeout)
+	resp, err := d.raft.ApplyLeaderOnly(data, applyTimeout)
 	if err != nil {
 		return fmt.Errorf("raft apply: %w", err)
 	}

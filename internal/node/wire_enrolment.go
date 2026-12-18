@@ -196,7 +196,7 @@ func (n *Node) sweepEnrolments(ctx context.Context, store *memory.EnrolmentStore
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticker.C:
-			closed, err := store.Sweep(time.Now())
+			closed, err := store.Sweep(ctx, time.Now())
 			if err != nil {
 				n.log.Warn("enrolment sweep failed", "err", err)
 				continue

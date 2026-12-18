@@ -34,12 +34,12 @@ const (
 // Grants and continuation transitions share one CAS record, so a failed write
 // cannot leave authority behind after a failed decision.
 type TaskApprovalStore struct {
-	raft  raftApplier
+	raft  raftForwarder
 	store *Store
 	now   func() time.Time
 }
 
-func NewTaskApprovalStore(raft raftApplier, store *Store) (*TaskApprovalStore, error) {
+func NewTaskApprovalStore(raft raftForwarder, store *Store) (*TaskApprovalStore, error) {
 	if raft == nil || store == nil {
 		return nil, errors.New("task approvals require raft and store")
 	}
@@ -115,7 +115,7 @@ func (s *TaskApprovalStore) write(ctx context.Context, previous, next *pb.TaskAp
 	if err != nil {
 		return err
 	}
-	result, err := s.raft.Apply(data, taskApprovalApplyTimeout)
+	result, err := s.raft.ApplyOrForward(ctx, data, taskApprovalApplyTimeout)
 	if err == nil {
 		if e, ok := result.(error); ok {
 			err = e

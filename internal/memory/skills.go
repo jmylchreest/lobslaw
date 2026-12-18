@@ -79,7 +79,7 @@ const (
 
 // SkillStore holds imported skills and their payloads.
 type SkillStore struct {
-	raft  raftApplier
+	raft  raftForwarder
 	store *Store
 
 	maxFileBytes  int
@@ -87,7 +87,7 @@ type SkillStore struct {
 }
 
 // NewSkillStore builds the store.
-func NewSkillStore(raft raftApplier, store *Store) (*SkillStore, error) {
+func NewSkillStore(raft raftForwarder, store *Store) (*SkillStore, error) {
 	if raft == nil || store == nil {
 		return nil, errors.New("skills: raft and store are required")
 	}
@@ -539,7 +539,7 @@ func (s *SkillStore) put(ctx context.Context, rec *lobslawv1.SkillRecord) error 
 		&lobslawv1.LogEntry_Skill{Skill: rec})
 }
 
-func (s *SkillStore) apply(_ context.Context, op lobslawv1.LogOp, id string, payload any) error {
+func (s *SkillStore) apply(ctx context.Context, op lobslawv1.LogOp, id string, payload any) error {
 	entry := &lobslawv1.LogEntry{Op: op, Id: id}
 	switch p := payload.(type) {
 	case *lobslawv1.LogEntry_Skill:
@@ -553,7 +553,7 @@ func (s *SkillStore) apply(_ context.Context, op lobslawv1.LogOp, id string, pay
 	if err != nil {
 		return fmt.Errorf("skills: marshal: %w", err)
 	}
-	res, err := s.raft.Apply(data, skillApplyTimeout)
+	res, err := s.raft.ApplyOrForward(ctx, data, skillApplyTimeout)
 	if err != nil {
 		return fmt.Errorf("skills: apply: %w", err)
 	}

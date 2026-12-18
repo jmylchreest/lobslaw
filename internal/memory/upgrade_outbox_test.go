@@ -2,6 +2,7 @@ package memory
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -205,8 +206,8 @@ func TestEmbeddingOutboxMigrationPreservesActiveContract(t *testing.T) {
 
 type failingVectorApplier struct{ captureApplier }
 
-func (a *failingVectorApplier) Apply(raw []byte, timeout time.Duration) (any, error) {
-	result, err := a.captureApplier.Apply(raw, timeout)
+func (a *failingVectorApplier) ApplyOrForward(ctx context.Context, raw []byte, timeout time.Duration) (any, error) {
+	result, err := a.captureApplier.ApplyOrForward(ctx, raw, timeout)
 	if err == nil && a.entries[len(a.entries)-1].GetVectorRecord() != nil {
 		return nil, errors.New("vector unavailable")
 	}

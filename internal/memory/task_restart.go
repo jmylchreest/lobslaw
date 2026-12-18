@@ -194,7 +194,7 @@ func (s *TaskApprovalStore) writeTaskRestart(ctx context.Context, task *pb.TaskA
 	if err != nil {
 		return err
 	}
-	result, err := s.raft.Apply(data, taskAdmissionTimeout)
+	result, err := s.raft.ApplyOrForward(ctx, data, taskAdmissionTimeout)
 	if err == nil {
 		err, _ = result.(error)
 	}

@@ -94,6 +94,7 @@ func ApplyArchiveImport(ctx context.Context, raft RebindApplier, store *Store, i
 		if err != nil {
 			return result, err
 		}
+		// leader-only: the archive RPC gates import on the leader.
 		response, err := raft.Apply(data, archiveApplyTimeout)
 		if err != nil {
 			return result, err

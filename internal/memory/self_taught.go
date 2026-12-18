@@ -109,7 +109,7 @@ const (
 
 // SelfTaughtStore holds what the agent wrote for itself.
 type SelfTaughtStore struct {
-	raft  raftApplier
+	raft  raftForwarder
 	store *Store
 	mode  SelfLearningMode
 
@@ -142,7 +142,7 @@ type pendingUsage struct {
 // NewSelfTaughtStore builds the store. Returns nil, nil when the mode
 // is off — the caller wires nothing, and every dependent is absent
 // rather than guarded.
-func NewSelfTaughtStore(raft raftApplier, store *Store, mode SelfLearningMode) (*SelfTaughtStore, error) {
+func NewSelfTaughtStore(raft raftForwarder, store *Store, mode SelfLearningMode) (*SelfTaughtStore, error) {
 	if mode == SelfLearningOff {
 		return nil, nil
 	}
@@ -315,7 +315,7 @@ func (s *SelfTaughtStore) Propose(ctx context.Context, rec *lobslawv1.SelfTaught
 		return nil, err
 	}
 
-	if err := s.putProposal(out, 0); err != nil {
+	if err := s.putProposal(ctx, out, 0); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -422,7 +422,7 @@ func (s *SelfTaughtStore) refine(ctx context.Context, rec *lobslawv1.SelfTaughtR
 		// Snapshot before the body is replaced. A refinement that
 		// turned out worse must be undoable without the original
 		// having to be rewritten from memory.
-		if err := s.recordHistory(target); err != nil {
+		if err := s.recordHistory(ctx, target); err != nil {
 			return nil, err
 		}
 		updated.Body = rec.Body
@@ -433,14 +433,14 @@ func (s *SelfTaughtStore) refine(ctx context.Context, rec *lobslawv1.SelfTaughtR
 		if err := s.embed(ctx, updated); err != nil {
 			return nil, err
 		}
-		if err := s.putProposal(updated, target.GetRevision()); err != nil {
+		if err := s.putProposal(ctx, updated, target.GetRevision()); err != nil {
 			return nil, err
 		}
 		return updated, nil
 	}
 
 	updated.Pending = pendingSelfTaught(rec, intent.Rationale, findings)
-	if err := s.putProposal(updated, target.GetRevision()); err != nil {
+	if err := s.putProposal(ctx, updated, target.GetRevision()); err != nil {
 		return nil, err
 	}
 	return updated, nil
@@ -455,7 +455,7 @@ func (s *SelfTaughtStore) ApprovePending(ctx context.Context, id, by string) (*l
 	if current.Pending == nil {
 		return nil, fmt.Errorf("%w: %s", ErrNoPendingRevision, id)
 	}
-	if err := s.recordHistory(current); err != nil {
+	if err := s.recordHistory(ctx, current); err != nil {
 		return nil, err
 	}
 	updated := proto.Clone(current).(*lobslawv1.SelfTaughtRecord)
@@ -561,7 +561,7 @@ func (s *SelfTaughtStore) Archive(ctx context.Context, id, reason string) error 
 	if err := s.put(ctx, archived); err != nil {
 		return err
 	}
-	return s.applyEntry(&lobslawv1.LogEntry{
+	return s.applyEntry(ctx, &lobslawv1.LogEntry{
 		Op:      lobslawv1.LogOp_LOG_OP_DELETE,
 		Id:      id,
 		Payload: &lobslawv1.LogEntry_SelfTaught{SelfTaught: &lobslawv1.SelfTaughtRecord{Id: id}},
@@ -738,7 +738,7 @@ func (s *SelfTaughtStore) FlushUsage(ctx context.Context) error {
 		if current.FirstUsedAt == nil {
 			current.FirstUsedAt = current.LastUsedAt
 		}
-		if err := s.applyEntry(&lobslawv1.LogEntry{
+		if err := s.applyEntry(ctx, &lobslawv1.LogEntry{
 			Op:      lobslawv1.LogOp_LOG_OP_PUT,
 			Id:      id,
 			Payload: &lobslawv1.LogEntry_SelfTaughtUsage{SelfTaughtUsage: current},
@@ -770,8 +770,8 @@ func (s *SelfTaughtStore) usageFor(id string) *lobslawv1.SelfTaughtUsage {
 	return &u
 }
 
-func (s *SelfTaughtStore) put(_ context.Context, rec *lobslawv1.SelfTaughtRecord) error {
-	return s.applyEntry(&lobslawv1.LogEntry{
+func (s *SelfTaughtStore) put(ctx context.Context, rec *lobslawv1.SelfTaughtRecord) error {
+	return s.applyEntry(ctx, &lobslawv1.LogEntry{
 		Op:      lobslawv1.LogOp_LOG_OP_PUT,
 		Id:      rec.Id,
 		Payload: &lobslawv1.LogEntry_SelfTaught{SelfTaught: rec},
@@ -780,8 +780,8 @@ func (s *SelfTaughtStore) put(_ context.Context, rec *lobslawv1.SelfTaughtRecord
 
 // Keep the ownership check valid through the Raft write, including two
 // proposals racing to claim a previously unused name.
-func (s *SelfTaughtStore) putProposal(rec *lobslawv1.SelfTaughtRecord, expected uint64) error {
-	if err := s.applyEntry(&lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_CLAIM, Id: rec.Id, ExpectedRevision: &expected,
+func (s *SelfTaughtStore) putProposal(ctx context.Context, rec *lobslawv1.SelfTaughtRecord, expected uint64) error {
+	if err := s.applyEntry(ctx, &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_CLAIM, Id: rec.Id, ExpectedRevision: &expected,
 		Payload: &lobslawv1.LogEntry_SelfTaught{SelfTaught: rec}}); err != nil {
 		return err
 	}
@@ -789,12 +789,12 @@ func (s *SelfTaughtStore) putProposal(rec *lobslawv1.SelfTaughtRecord, expected 
 	return nil
 }
 
-func (s *SelfTaughtStore) applyEntry(entry *lobslawv1.LogEntry) error {
+func (s *SelfTaughtStore) applyEntry(ctx context.Context, entry *lobslawv1.LogEntry) error {
 	data, err := proto.Marshal(entry)
 	if err != nil {
 		return fmt.Errorf("self-taught: marshal: %w", err)
 	}
-	res, err := s.raft.Apply(data, selfTaughtApplyTimeout)
+	res, err := s.raft.ApplyOrForward(ctx, data, selfTaughtApplyTimeout)
 	if err != nil {
 		return fmt.Errorf("self-taught: raft apply: %w", err)
 	}

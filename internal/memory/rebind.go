@@ -234,6 +234,7 @@ func ApplyRebindReplicated(_ context.Context, raft RebindApplier, store *Store, 
 		if merr != nil {
 			return i, fmt.Errorf("encode entry %s: %w", entry.GetId(), merr)
 		}
+		// leader-only: the rebind RPC gates the replicated rewrite on the leader.
 		res, aerr := raft.Apply(data, rebindApplyTimeout)
 		if aerr != nil {
 			// The count is returned alongside the error so the caller can

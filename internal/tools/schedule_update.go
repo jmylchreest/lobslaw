@@ -113,9 +113,14 @@ func newScheduleUpdateHandler(store *memory.Store, raft memoryRaftApplier) compu
 			if err != nil {
 				return nil, 1, err
 			}
-			if _, err = raft.Apply(data, 5*time.Second); errors.Is(err, memory.ErrClaimConflict) {
+			result, err := raft.ApplyOrForward(ctx, data, 5*time.Second)
+			if err == nil {
+				err, _ = result.(error)
+			}
+			if errors.Is(err, memory.ErrClaimConflict) {
 				continue
-			} else if err != nil {
+			}
+			if err != nil {
 				return nil, 1, err
 			}
 			out, _ := json.Marshal(map[string]any{"id": rec.Id, "enabled": rec.Enabled, "updated": true})
