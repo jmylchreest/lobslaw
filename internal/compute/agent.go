@@ -1237,7 +1237,8 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 
 func canKeepReviewAnswer(ctx context.Context, err error) bool {
 	_, authorityFailed := errors.AsType[*taskExecutionCheckError](err)
-	return !authorityFailed && turnAbandoned(ctx) == nil &&
+	// A PreLLMCall veto is a configured decision, not an unavailable provider: it stays the outcome.
+	return !authorityFailed && turnAbandoned(ctx) == nil && !errors.Is(err, types.ErrHookBlocked) &&
 		!errors.Is(err, context.Canceled) && !errors.Is(err, turn.ErrLeaseLost)
 }
 

@@ -185,6 +185,39 @@ func TestReviewContinuationPropagatesCancellationAndOwnershipLoss(t *testing.T) 
 	}
 }
 
+// vetoLaterLLMCalls allows the first PreLLMCall and blocks every later one.
+type vetoLaterLLMCalls struct{ calls int }
+
+func (h *vetoLaterLLMCalls) Dispatch(_ context.Context, event types.HookEvent, _ map[string]any) (*HookResponse, error) {
+	if event != types.HookPreLLMCall {
+		return &HookResponse{}, nil
+	}
+	h.calls++
+	if h.calls > 1 {
+		return nil, fmt.Errorf("%w: review paused by policy", types.ErrHookBlocked)
+	}
+	return &HookResponse{}, nil
+}
+
+func TestReviewContinuationKeepsAHookVeto(t *testing.T) {
+	f := newReviewContinuationFixture(t, 1)
+	env := f.agent(t, 0, func(ChatRequest, int) (MockResponse, error) {
+		return MockResponse{Content: "Partial review."}, nil
+	})
+	env.agent.cfg.Hooks = &vetoLaterLLMCalls{}
+	result, err := env.agent.RunToolCallLoop(f.ctx(t), f.request(t, BudgetCaps{}))
+	if !errors.Is(err, types.ErrHookBlocked) || env.mock.CallCount() != 1 {
+		t.Fatalf("want the veto after one provider round, got %d rounds, %v", env.mock.CallCount(), err)
+	}
+	backend := &recordingTaskBackend{}
+	if _, ferr := FinishTask(t.Context(), backend, &pb.TaskApprovalRecord{Id: "task"}, result, err, nil); ferr != nil {
+		t.Fatal(ferr)
+	}
+	if q := backend.finished; !q.OutcomeUnknown || !strings.Contains(q.Result, "hook returned block decision") {
+		t.Fatalf("the veto must stay the task outcome, got unknown=%v result %q", q.OutcomeUnknown, q.Result)
+	}
+}
+
 func TestReviewContinuationPropagatesFailureAfterToolCall(t *testing.T) {
 	f := newReviewContinuationFixture(t, 2)
 	f.outputs[f.plan.Head[1]] = "continuation evidence"
