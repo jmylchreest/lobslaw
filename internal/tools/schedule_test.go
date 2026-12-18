@@ -81,3 +81,29 @@ func TestScheduleCreateValidatesBeforeSaving(t *testing.T) {
 		})
 	}
 }
+
+func TestScheduleToolsAskOnExposedTurnsOnlyWhereTheyPersist(t *testing.T) {
+	t.Parallel()
+	for _, def := range ScheduleToolDefs() {
+		wantAlways := def.Name == "schedule_create"
+		if def.ConfirmWhenExposed != wantAlways {
+			t.Errorf("%s ConfirmWhenExposed = %v, want %v", def.Name, def.ConfirmWhenExposed, wantAlways)
+		}
+		wantArgs := def.Name == "schedule_update"
+		if got := len(def.ConfirmWhenExposedArgs) > 0; got != wantArgs {
+			t.Errorf("%s has gated args = %v, want %v", def.Name, got, wantArgs)
+		}
+		if def.Name == "schedule_update" {
+			for _, args := range []map[string]string{{"prompt": "x"}, {"when": "daily"}, {"notify_on": "never"}} {
+				if !def.ConfirmsOnExposure(args) {
+					t.Errorf("schedule_update %v not gated", args)
+				}
+			}
+			for _, args := range []map[string]string{{"id": "1"}, {"checkpoint": "x"}, {"enabled": "false"}} {
+				if def.ConfirmsOnExposure(args) {
+					t.Errorf("schedule_update %v gated", args)
+				}
+			}
+		}
+	}
+}

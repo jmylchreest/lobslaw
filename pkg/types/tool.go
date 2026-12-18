@@ -49,6 +49,10 @@ type ToolDef struct {
 	Effects        *ToolEffects `json:"effects,omitempty"`
 	// OperatorRead exempts the tool from exposure approval only; only operator config can set it.
 	OperatorRead bool `json:"-"`
+	// ConfirmWhenExposed asks before the tool runs on an exposed turn whatever its risk tier.
+	ConfirmWhenExposed bool `json:"-"`
+	// ConfirmWhenExposedArgs does the same, but only for a call that supplies one of these arguments.
+	ConfirmWhenExposedArgs []string `json:"-"`
 }
 
 // ToolPermission is a per-tool grant attached to a role or session.
@@ -58,6 +62,19 @@ type ToolPermission struct {
 	Tool         string   `json:"tool"`
 	Effect       Effect   `json:"effect"`
 	AllowedPaths []string `json:"allowed_paths,omitempty"`
+}
+
+// ConfirmsOnExposure reports whether a call with these arguments needs approval on an exposed turn.
+func (t *ToolDef) ConfirmsOnExposure(params map[string]string) bool {
+	if t.ConfirmWhenExposed {
+		return true
+	}
+	for _, name := range t.ConfirmWhenExposedArgs {
+		if _, ok := params[name]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // UntrustedOutput defaults undeclared subprocess and MCP output to untrusted.

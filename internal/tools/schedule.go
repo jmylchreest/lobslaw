@@ -81,14 +81,17 @@ func ScheduleToolDefs() []*types.ToolDef {
 				"additionalProperties": false
 			}`),
 			// A watch is what "tell me when X changes" wants: it remembers the last value.
-			RecommendTools: []string{"watch_create"},
-			RiskTier:       types.RiskReversible,
+			RecommendTools:     []string{"watch_create"},
+			RiskTier:           types.RiskReversible,
+			ConfirmWhenExposed: true,
 		},
 		{
 			Name: "schedule_update", Path: compute.BuiltinScheme + "schedule_update",
 			Description:      "Edit your recurring work: pause/resume with enabled, change when/prompt/notify_on, or save a bounded checkpoint of what you last processed. Checkpoints survive restarts and are provided to subsequent runs. Pausing stops future occurrences, not work already queued. Use schedule_get/list to inspect results and dispatch errors.",
 			ParametersSchema: []byte(`{"type":"object","properties":{"id":{"type":"string"},"enabled":{"type":"boolean"},"when":{"type":"string"},"timezone":{"type":"string"},"prompt":{"type":"string"},"notify_on":{"type":"string","enum":["always","match","never"]},"checkpoint":{"type":"string","description":"Progress to preserve across runs; maximum 4000 characters."}},"required":["id"],"additionalProperties":false}`),
 			RiskTier:         types.RiskReversible,
+			// Pausing and checkpoint saves stay unprompted; only edits to what a routine does or says need approval.
+			ConfirmWhenExposedArgs: []string{"prompt", "when", "notify_on"},
 		},
 		{
 			Name:        "schedule_list",

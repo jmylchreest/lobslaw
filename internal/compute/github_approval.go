@@ -27,7 +27,7 @@ func GitHubWriteTool(name string) bool {
 
 func (e *Executor) confirmInvocationExposure(ctx context.Context, claims *types.Claims, tool *types.ToolDef, params map[string]string) error {
 	if tool.Path != BuiltinScheme+tool.Name || !GitHubWriteTool(tool.Name) {
-		return e.confirmTurnExposure(ctx, tool)
+		return e.confirmTurnExposure(ctx, tool, params)
 	}
 	if edge := turn.CeilingRefusal(ctx, tool.Name, tool.RiskTier); edge != "" {
 		return fmt.Errorf("%w: tool %q exceeds ceiling %s", ErrPolicyDenied, tool.Name, edge)

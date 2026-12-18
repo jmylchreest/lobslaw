@@ -511,7 +511,7 @@ generic notice when none was saved. This applies to compact cards too.
 
 `Executor.confirmTurnExposure` also protects exposed turns without private data.
 The bot's `exposed_actions` defaults to `approve`; `deny` refuses outbound and
-irreversible actions, naming the setting and first exposing tool, and `off`
+irreversible actions and the flagged persistent writes (`ConfirmWhenExposed`), naming the setting and first exposing tool, and `off`
 retains ordinary policy behaviour. Unknown settings warn and require approval.
 Only communicating builtin `fetch_url` and `web_search` are exempt for research;
 workspace writes remain reversible. Private-data exposure retains its stricter

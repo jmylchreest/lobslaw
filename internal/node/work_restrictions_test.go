@@ -27,7 +27,7 @@ func TestWorkRestrictionsDelegatedRoutineFires(t *testing.T) {
 	)
 	n := workRestrictionsNode(t, provider, &forbidden)
 	memorytest.ActivateContracts(t, n.raft, 10)
-	if _, err := n.botSvc.Put(t.Context(), &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true}, 0); err != nil {
+	if _, err := n.botSvc.Put(t.Context(), &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true, ExposedActions: "off"}, 0); err != nil {
 		t.Fatal(err)
 	}
 	restrictions := &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{{Allow: []string{"schedule_create", "read_file"}, Sender: "reader", Recipient: "worker"}}}
@@ -207,4 +207,35 @@ func workRestrictionsNode(t *testing.T, provider compute.LLMProvider, forbidden 
 		t.Fatal(err)
 	}
 	return n
+}
+
+func TestDelegatedRoutineWaitsForApprovalByDefault(t *testing.T) {
+	forbidden := 0
+	provider := compute.NewMockProvider(
+		compute.MockResponse{ToolCalls: []compute.ToolCall{{ID: "create", Name: "schedule_create", Arguments: `{"name":"check","when":"every 1h","prompt":"call forbidden"}`}}},
+		compute.MockResponse{Content: "done"},
+	)
+	n := workRestrictionsNode(t, provider, &forbidden)
+	memorytest.ActivateContracts(t, n.raft, 10)
+	if _, err := n.botSvc.Put(t.Context(), &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	restrictions := &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{{Allow: []string{"schedule_create", "read_file"}, Sender: "reader", Recipient: "worker"}}}
+	_, err := n.inboxSvc.Post(t.Context(), &pb.BotInboxItem{Recipient: "worker", Sender: "bot:reader", RequestedBy: "user:alice", Kind: pb.InboxKind_INBOX_KIND_TASK, Body: "Create the recurring check", TaskClaims: turn.ClaimsToProto(&types.Claims{UserID: "alice"}), WorkRestrictions: restrictions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = n.drainOneInboxItem(t.Context(), "worker")
+	if err := n.store.ForEach(memory.BucketScheduledTasks, func(_ string, raw []byte) error {
+		var task pb.ScheduledTaskRecord
+		if err := proto.Unmarshal(raw, &task); err != nil {
+			return err
+		}
+		if task.Name == "check" {
+			t.Error("delegated routine was created without approval")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
