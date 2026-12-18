@@ -94,6 +94,121 @@ func TestReviewContinuationStopsAfterTwoPrompts(t *testing.T) {
 	}
 }
 
+func TestReviewContinuationKeepsPartialReportOnProviderFailure(t *testing.T) {
+	const report = "Partial review of the first file."
+	const draft = "<think>Draft notes.</think>" + report
+	f := newReviewContinuationFixture(t, 2)
+	f.outputs[f.plan.Head[0]] = "reviewed evidence"
+	env := f.agent(t, 8192, func(req ChatRequest, i int) (MockResponse, error) {
+		switch i {
+		case 0:
+			return MockResponse{ToolCalls: f.reads(0, 1)}, nil
+		case 1:
+			return MockResponse{Content: draft, Usage: Usage{PromptTokens: 250}}, nil
+		default:
+			assertReviewMissing(t, req, "head:"+f.plan.Head[1])
+			return MockResponse{}, errors.New("provider HTTP 503")
+		}
+	})
+	result, err := env.agent.RunToolCallLoop(f.ctx(t), f.request(t, BudgetCaps{}))
+	if err != nil {
+		t.Fatalf("expected the partial report after the optional round failed, got %v", err)
+	}
+	if result.Reply != report || env.mock.CallCount() != 3 || result.NeedsConfirmation ||
+		result.BudgetState.ToolCalls != 1 || result.BudgetState.SpendUSD != 0.25 {
+		t.Fatalf("expected the original report with one billed read, got %d rounds, %+v", env.mock.CallCount(), result)
+	}
+	if usage := result.ContextUsage; usage == nil || usage.PromptTokens != 250 || usage.WindowTokens != 8192 {
+		t.Fatalf("expected context usage from the report's round, got %+v", usage)
+	}
+	if slices.ContainsFunc(result.Messages, func(m Message) bool { return m.Role == turn.RoleContinuation }) ||
+		!hasToolResult(result.Messages, "read-0", "reviewed evidence") ||
+		result.Messages[len(result.Messages)-1].Content != draft {
+		t.Fatalf("expected the report and its evidence in the transcript, got %+v", result.Messages)
+	}
+	receipt := f.receipt(t, result)
+	if receipt.Status != pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_PARTIAL ||
+		!slices.Equal(receipt.MissingPaths, []string{"head:" + f.plan.Head[1]}) {
+		t.Fatalf("expected a partial slice with the second file unread, got %v", receipt)
+	}
+}
+
+func TestReviewContinuationPropagatesCancellationAndOwnershipLoss(t *testing.T) {
+	claimErr := errors.New("task execution is no longer authorised")
+	for _, tc := range []struct {
+		name   string
+		err    error
+		rounds int
+	}{
+		{"cancellation", context.Canceled, 2},
+		{"lease_signal", turn.ErrLeaseLost, 2},
+		{"lease_error", turn.ErrLeaseLost, 2},
+		{"task_claim", claimErr, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReviewContinuationFixture(t, 1)
+			lost := make(chan struct{})
+			ctx, cancel := context.WithCancel(turn.WithLeaseLoss(f.ctx(t), lost))
+			defer cancel()
+			draftReturned := false
+			if tc.name == "task_claim" {
+				scope := turn.TaskScope{ID: "task", Owner: "user:alice", Actor: "bot:reviewer", ClaimToken: "claim"}
+				ctx = WithTaskExecution(ctx, scope, func(context.Context, *pb.CheckGrantTaskApprovalRequest) (*pb.CheckGrantTaskApprovalResponse, error) {
+					if draftReturned {
+						return nil, claimErr
+					}
+					return &pb.CheckGrantTaskApprovalResponse{}, nil
+				})
+			}
+			env := f.agent(t, 0, func(req ChatRequest, i int) (MockResponse, error) {
+				if i == 0 {
+					draftReturned = true
+					return MockResponse{Content: "Partial review."}, nil
+				}
+				assertReviewMissing(t, req, "head:"+f.plan.Head[0])
+				switch tc.name {
+				case "cancellation":
+					cancel()
+				case "lease_signal":
+					close(lost)
+				case "lease_error":
+					return MockResponse{}, turn.ErrLeaseLost
+				}
+				// A simultaneous provider error must not mask abandonment.
+				return MockResponse{}, errors.New("provider HTTP 503")
+			})
+			result, err := env.agent.RunToolCallLoop(ctx, f.request(t, BudgetCaps{}))
+			if !errors.Is(err, tc.err) || result.Reply != "" || env.mock.CallCount() != tc.rounds {
+				t.Fatalf("expected %v after %d provider rounds, got %d rounds, %+v, %v", tc.err, tc.rounds, env.mock.CallCount(), result, err)
+			}
+		})
+	}
+}
+
+func TestReviewContinuationPropagatesFailureAfterToolCall(t *testing.T) {
+	f := newReviewContinuationFixture(t, 2)
+	f.outputs[f.plan.Head[1]] = "continuation evidence"
+	providerErr := errors.New("provider HTTP 503")
+	env := f.agent(t, 0, func(req ChatRequest, i int) (MockResponse, error) {
+		switch i {
+		case 0:
+			return MockResponse{ToolCalls: f.reads(0, 1)}, nil
+		case 1:
+			return MockResponse{Content: "Partial review."}, nil
+		case 2:
+			assertReviewMissing(t, req, "head:"+f.plan.Head[1])
+			return MockResponse{ToolCalls: f.reads(1, 2)}, nil
+		default:
+			return MockResponse{}, providerErr
+		}
+	})
+	result, err := env.agent.RunToolCallLoop(f.ctx(t), f.request(t, BudgetCaps{}))
+	if !errors.Is(err, providerErr) || result.Reply != "" || env.mock.CallCount() != 4 ||
+		len(result.ToolCalls) != 2 || !hasToolResult(result.Messages, "read-1", "continuation evidence") {
+		t.Fatalf("expected the provider error and both reads, got %d rounds, %+v, %v", env.mock.CallCount(), result, err)
+	}
+}
+
 func TestReviewContinuationStopsWhenAllFilesAreRead(t *testing.T) {
 	for _, initialReads := range []int{2, 1} {
 		t.Run(fmt.Sprintf("initial_reads_%d", initialReads), func(t *testing.T) {
