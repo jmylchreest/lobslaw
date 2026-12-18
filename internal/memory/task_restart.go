@@ -37,12 +37,12 @@ func restartInputAvailable(task *pb.TaskApprovalRecord, item *pb.BotInboxItem) b
 	if task.CoordinatorConversation || item.GetKind() != pb.InboxKind_INBOX_KIND_TASK {
 		return false
 	}
-	if task.SelfContainedInbox != nil {
-		return task.GetSelfContainedInbox()
+	// A review dispatch slice carries its whole plan in the reserved
+	// namespace, whoever admitted it and whether or not it was marked.
+	if isReviewInbox(item) {
+		return true
 	}
-	// Before the admission marker, only the reserved review dispatch
-	// namespace establishes that the inbox supplied the entire request.
-	return isReviewInbox(item)
+	return task.GetSelfContainedInbox()
 }
 
 // Older tasks have no inverse inbox pointer. Look up the durable binding under
