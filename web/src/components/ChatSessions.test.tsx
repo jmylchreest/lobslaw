@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, type ChatTurn } from "../api";
-import { ChatSessionsProvider, acknowledgePrompt, contextForMessages, mergeHistory, supersededTurn, useBotChat, type ChatMessage } from "./ChatSessions";
+import { ApiError, api, type ChatTurn } from "../api";
+import { ChatSessionsProvider, acknowledgePrompt, retryableDiscoveryError, contextForMessages, mergeHistory, supersededTurn, useBotChat, type ChatMessage } from "./ChatSessions";
 
 const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], notify: vi.fn() }));
 vi.mock("react", async original => ({
@@ -174,6 +174,35 @@ describe("turn ordering", () => {
     expect(api.latestChatTurn).toHaveBeenCalledTimes(3);
     await vi.advanceTimersByTimeAsync(1200);
     expect(poll).toHaveBeenCalledWith("pending");
+  });
+
+  it("retries only failures that may pass", () => {
+    for (const error of [new Error("offline"), new ApiError(408, ""), new ApiError(429, ""), new ApiError(502, "")]) expect(retryableDiscoveryError(error)).toBe(true);
+    for (const status of [400, 401, 403, 404]) expect(retryableDiscoveryError(new ApiError(status, ""))).toBe(false);
+  });
+
+  for (const status of [403, 404]) it(`does not poll a ${status} discovery, first or refresh, until the conversation is reopened`, async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    let discover!: (result: Awaited<ReturnType<typeof api.latestChatTurn>>) => void;
+    vi.mocked(api.latestChatTurn)
+      .mockRejectedValueOnce(new ApiError(status, "refused"))
+      .mockReturnValueOnce(new Promise(resolve => { discover = resolve; }))
+      .mockRejectedValueOnce(new ApiError(status, "refused"))
+      .mockResolvedValueOnce({ turn: null });
+    const { chat } = conversation("bracken");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(1);
+    // Reopening looks it up again; a refused refresh keeps the metadata and does not poll.
+    void chat.recover("bracken", "Bracken");
+    chat.history("bracken", [{ kind: "said", id: "stored-1", from: "bot", text: "Done", at: 1 }]);
+    discover({ turn: null, reply_turn_id: "earlier" });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(3);
+    void chat.recover("bracken", "Bracken");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(4);
   });
 
   it("retries the first discovery with backoff after a failure", async () => {

@@ -99,6 +99,12 @@ export function supersededTurn(shown: TurnSnapshot | undefined, turn: TurnSnapsh
   return a === b ? turn.id < shown.id : a < b;
 }
 
+/** Network failures, timeouts, throttling and server errors may pass. A refusal such as
+ * 401, 403 or 404 will not, so it waits for the conversation to be opened again. */
+export function retryableDiscoveryError(error: unknown) {
+  return !(error instanceof ApiError) || error.status === 408 || error.status === 429 || error.status >= 500;
+}
+
 export function acknowledgePrompt(ask: ChatSession["ask"], promptId: string) {
   return ask?.id === promptId ? null : ask;
 }
@@ -241,8 +247,14 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     update(botId, (s) => ({ ...s, discoveredReply, ...contextForMessages(s.messages, s.replyContext, discoveredReply) }));
   }, [update]);
 
-  const retryDiscovery = useCallback((botId: string, name: string) => {
+  const retryDiscovery = useCallback((botId: string, name: string, error: unknown) => {
+    // Undiscovered either way, so reopening the conversation looks it up afresh.
     discovered.current.delete(botId);
+    if (!retryableDiscoveryError(error)) {
+      window.clearTimeout(retries.current.get(botId)?.timer);
+      retries.current.delete(botId);
+      return;
+    }
     const retry = retries.current.get(botId) ?? { attempt: 0 };
     if (retry.timer !== undefined || !mounted.current) return;
     retry.timer = window.setTimeout(() => {
@@ -258,6 +270,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     discovering.current.add(botId);
     try {
       let fallback: Awaited<ReturnType<typeof api.latestChatTurn>> | undefined;
+      let refreshError: unknown;
       let refreshFailed = false;
       while (mounted.current && !discovered.current.has(botId) && !watchers.current.has(botId)) {
         discovered.current.add(botId);
@@ -266,6 +279,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
           // The invalidated answer still names the newest reply, but its attempt
           // may be stale: keep the reply metadata, watch nothing, and read again later.
           refreshFailed = true;
+          refreshError = error;
           return { ...fallback, turn: null };
         });
         if (!mounted.current) break;
@@ -275,7 +289,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         }
         restoreReply(botId, latest);
         if (refreshFailed) {
-          retryDiscovery(botId, name);
+          retryDiscovery(botId, name, refreshError);
           break;
         }
         if (retries.current.get(botId)?.timer === undefined) retries.current.delete(botId);
@@ -289,7 +303,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         watchers.current.set(botId, controller);
         await watch(botId, latest.turn, name, controller, true);
       }
-    } catch { retryDiscovery(botId, name); }
+    } catch (error) { retryDiscovery(botId, name, error); }
     finally { discovering.current.delete(botId); }
   }, [restoreReply, retryDiscovery, watch]);
   recoverRef.current = recover;
