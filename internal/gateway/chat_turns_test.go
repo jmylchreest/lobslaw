@@ -177,21 +177,26 @@ func TestChatJournalDropsContextUsageBeforeTheReply(t *testing.T) {
 				t.Fatal(err)
 			}
 			journal.wg.Done()
-			fits := func(size int, usage bool) (bool, bool) {
+			// event stamps its own completion time, and RFC 3339 drops trailing zeros.
+			// Size with the longest timestamp and test the meter with the shortest, so
+			// whatever time event writes, only the meter crosses the limit.
+			longest := time.Date(2026, 12, 17, 23, 0, 0, 123456789, time.UTC)
+			shortest := time.Date(2026, 12, 17, 23, 0, 0, 0, time.UTC)
+			fitsAt := func(updated time.Time, size int, usage bool) (bool, bool) {
 				turn := journal.get("alice", "edge")
-				turn.State, turn.Event, turn.Data = "completed", "final", payload(size, usage)
+				turn.State, turn.Event, turn.Data, turn.UpdatedAt = "completed", "final", payload(size, usage), updated
 				_, err := journal.encode(turn)
 				return err == nil, errors.Is(err, errChatReplyTooLarge)
 			}
 			low, high := 0, chatTurnMaxBytes
 			for low < high {
-				if mid := (low + high + 1) / 2; first(fits(mid, false)) {
+				if mid := (low + high + 1) / 2; first(fitsAt(longest, mid, false)) {
 					low = mid
 				} else {
 					high = mid - 1
 				}
 			}
-			ok, payloadLimit := fits(low, true)
+			ok, payloadLimit := fitsAt(shortest, low, true)
 			if low == 0 || ok || payloadLimit != (name == "payload") {
 				t.Fatalf("size %d does not reach the %s limit only with the meter", low, name)
 			}

@@ -152,6 +152,22 @@ describe("turn ordering", () => {
     expect(timer).not.toHaveBeenCalled();
   });
 
+  it("does not watch the invalidated attempt when the refresh fails", async () => {
+    let discover!: (result: Awaited<ReturnType<typeof api.latestChatTurn>>) => void;
+    vi.mocked(api.latestChatTurn)
+      .mockReturnValueOnce(new Promise(resolve => { discover = resolve; }))
+      .mockRejectedValueOnce(new Error("offline"));
+    const poll = vi.spyOn(api, "chatTurn");
+    const { chat } = conversation("bracken");
+    const timer = vi.spyOn(window, "setTimeout");
+    chat.history("bracken", [{ kind: "said", id: "stored-1", from: "bot", text: "Done", at: 1 }]);
+    discover({ turn: { ...completed, id: "old", state: "waiting", event: "needs_confirmation" } });
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(2);
+    expect(poll).not.toHaveBeenCalled();
+    expect(timer).not.toHaveBeenCalled();
+  });
+
   it("ignores a waiting poll received after Stop and admits the next send", async () => {
     vi.useFakeTimers();
     window.setTimeout = setTimeout;

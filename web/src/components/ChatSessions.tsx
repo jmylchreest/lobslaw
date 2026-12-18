@@ -244,7 +244,9 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         discovered.current.add(botId);
         const latest = await api.latestChatTurn(botId).catch(error => {
           if (!fallback) throw error;
-          return fallback;
+          // The invalidated answer still names the newest reply, but its attempt
+          // may be stale: keep the reply metadata and watch nothing.
+          return { ...fallback, turn: null };
         });
         if (!mounted.current) break;
         if (!discovered.current.has(botId)) {
