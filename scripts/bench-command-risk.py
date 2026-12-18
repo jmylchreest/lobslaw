@@ -23,6 +23,9 @@ FIXTURES = SCRIPTS / "decision-bench"
 RISK_TIERS = ("reads", "writes", "deletes", "disrupts", "network", "privilege", "unreadable")
 HINTS = ("fast", "balanced", "deep", "reasoning")
 MAX_RESPONSE_BYTES = 1024 * 1024
+# Latency fields time the endpoint only: from sending the request to receiving
+# the response. Schema 1 results also timed local validation; do not compare them.
+TIMING_METHOD = "endpoint_response"
 GO_SPACE = (" \t\n\v\f\r\x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
             "\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000")
 RELATEDNESS_PUNCTUATION = ".,:;*_`\"'"
@@ -661,7 +664,7 @@ def decision_main(argv):
         return chat(dict(model=args.model, messages=wire_messages, **sampling))
 
     result = run(args.role, spec, request, cases, args.repeat, args.workers)
-    result.update(schema_version=1, role=args.role, model=args.model, dataset_sha256=dataset_sha256,
+    result.update(schema_version=2, timing_method=TIMING_METHOD, role=args.role, model=args.model, dataset_sha256=dataset_sha256,
                   prompt_sha256=hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest(),
                   settings=dict(repeat=args.repeat, workers=args.workers, timeout_seconds=args.timeout,
                                 **sampling))

@@ -40,6 +40,10 @@ with appended instructions that ask for a different answer. Commands and code
 samples are passed as text. The JSON
 result includes the model, settings, dataset and prompt hashes, aggregate
 metrics and per-case scores. Compare runs with matching hashes and settings.
+Compare latency only between results with the same `schema_version` and
+`timing_method`. Schema 2 (`timing_method: endpoint_response`) times the
+endpoint alone; schema 1 results also counted the benchmark's own validation,
+so rerun older results rather than comparing their latency.
 
 Only the offline scoring tests run in CI. They use a fake HTTP endpoint in
 process.

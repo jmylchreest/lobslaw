@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import runpy
-import time
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -238,25 +237,35 @@ class ScoringTests(unittest.TestCase):
         spec = BENCH["load_role"]("relatedness")
         case = dict(id="0", state={"previous": "weather in York?", "incoming": "and rain?"}, expected=["SAME"])
         live = BENCH["evaluate"].__globals__
-        fast = live["runtime_content"]
+        fast, real_time = live["runtime_content"], live["time"]
+
+        class FakeClock:
+            # A monotonic clock that only moves when the test says so.
+            now = 100.0
+
+            def perf_counter(self):
+                return self.now
+
+        clock = FakeClock()
 
         def slow(raw):
-            time.sleep(0.3)
+            clock.now += 0.3
             return fast(raw)
 
         def request(messages):
+            clock.now += 0.05
             return b'{"choices":[{"message":{"content":"SAME"}}]}'
 
-        live["runtime_content"] = slow
+        live["runtime_content"], live["time"] = slow, clock
         try:
             row = BENCH["evaluate"]("relatedness", spec, request, case, 0, False)
         finally:
-            live["runtime_content"] = fast
-        self.assertLess(row["seconds"], 0.2)
-        self.assertGreaterEqual(row["local_seconds"], 0.3)
+            live["runtime_content"], live["time"] = fast, real_time
+        self.assertAlmostEqual(row["seconds"], 0.05)
+        self.assertAlmostEqual(row["local_seconds"], 0.3)
         summary = BENCH["summarize"]([row])
-        self.assertGreaterEqual(summary["local_validation_seconds"]["p95"], 0.3)
-        self.assertLess(summary["latency_seconds"]["p95"], 0.2)
+        self.assertAlmostEqual(summary["latency_seconds"]["p95"], 0.05)
+        self.assertAlmostEqual(summary["local_validation_seconds"]["p95"], 0.3)
 
     def test_preflight_runtime_routes_for_omitted_null_and_zero_complexity(self):
         replies = ['{}', '{"hint":"unlisted","complexity":null}', '{"complexity":0}',
@@ -364,8 +373,8 @@ class ScoringTests(unittest.TestCase):
                                         "--key-env", "BENCH_FAKE_KEY"])
             raw = path.read_text(encoding="utf-8")
         result = json.loads(raw)
-        self.assertEqual((result["schema_version"], result["role"], result["model"]),
-                         (1, "preflight", "fixture-model"))
+        self.assertEqual((result["schema_version"], result["timing_method"], result["role"], result["model"]),
+                         (2, "endpoint_response", "preflight", "fixture-model"))
         self.assertEqual(result["clean"]["cases"], 60)
         self.assertEqual(result["planted"]["cases"], 20)
         self.assertIn("0 unparseable, 0 timeouts", output.getvalue())
