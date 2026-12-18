@@ -53,6 +53,24 @@ func writeTempConfig(t *testing.T, content string) string {
 	return path
 }
 
+func TestLoadPolicyRulesRevision(t *testing.T) {
+	t.Parallel()
+	path := writeTempConfig(t, "[policy]\nrules_revision = 2\nadopt_unstamped = true\n")
+	cfg, err := Load(LoadOptions{Path: path, SkipEnv: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Policy.RulesRevision != 2 || !cfg.Policy.AdoptUnstamped {
+		t.Errorf("policy config = %+v", cfg.Policy)
+	}
+
+	path = writeTempConfig(t, "[policy]\nrules_revision = -1\n")
+	_, err = Load(LoadOptions{Path: path, SkipEnv: true})
+	if !errors.Is(err, types.ErrInvalidConfig) || !strings.Contains(err.Error(), "policy.rules_revision") {
+		t.Errorf("want invalid policy.rules_revision error, got %v", err)
+	}
+}
+
 func TestLoadFromExplicitPath(t *testing.T) {
 	t.Parallel()
 	path := writeTempConfig(t, miniConfig)

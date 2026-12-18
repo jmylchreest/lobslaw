@@ -965,6 +965,8 @@ message PolicyRule {
   // their own past taps in an undifferentiated rule list.
   string created_by = 9;
   google.protobuf.Timestamp created_at = 10;
+  // Revision of the operator config that seeded this rule. Zero is unversioned.
+  uint64 config_revision = 11;
 }
 
 message Condition {

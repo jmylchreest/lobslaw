@@ -145,6 +145,9 @@ func envSectionNames() map[string]string {
 // specific invariants (e.g. cert file existence, provider label
 // uniqueness) are validated by their owning packages.
 func (c *Config) Validate() error {
+	if c.Policy.RulesRevision < 0 {
+		return fmt.Errorf("%w: policy.rules_revision must be >= 0", types.ErrInvalidConfig)
+	}
 	if c.Memory.Enabled && c.Memory.Encryption.KeyRef == "" {
 		return fmt.Errorf("%w: memory.enabled=true requires memory.encryption.key_ref (e.g. env:LOBSLAW_MEMORY_KEY)", types.ErrInvalidConfig)
 	}

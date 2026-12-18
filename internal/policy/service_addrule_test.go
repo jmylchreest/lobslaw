@@ -6,9 +6,35 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
+
+func TestAddRuleLeaderOnlyPreservesNonConfigRules(t *testing.T) {
+	t.Parallel()
+	s := newRevokeService(t)
+	for _, id := range []string{mintApproval(t, s, "seed-collision"), operatorRule(t, s, "operator-rule")} {
+		before, err := s.GetRule(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		configRule := &lobslawv1.PolicyRule{Id: id, Subject: "*", Effect: "deny", CreatedBy: RuleSourceConfig}
+		result, err := s.AddRuleLeaderOnly(t.Context(), configRule, 0, false)
+		if result.Written || err != nil {
+			t.Fatalf("seeding over %q returned %+v, %v", id, result, err)
+		}
+		configRule.ConfigRevision = 2
+		result, err = s.AddRuleLeaderOnly(t.Context(), configRule, 2, true)
+		if err != nil || result.Written || result.Unstamped {
+			t.Fatalf("seeding over %q with adoption returned %+v, %v", id, result, err)
+		}
+		after, err := s.GetRule(id)
+		if err != nil || !proto.Equal(before, after) {
+			t.Errorf("rule %q changed from %v to %v, error %v", id, before, after, err)
+		}
+	}
+}
 
 // AddRule is reachable directly over gRPC by any authenticated
 // caller, not only the config-seeding and approval-minting paths that

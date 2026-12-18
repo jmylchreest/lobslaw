@@ -852,9 +852,15 @@ func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat start
 	// finishes electing itself before we Apply. Failure is warn-
 	// level, not fatal — the node still boots; the first user turn
 	// hits default-deny and the operator sees the warning.
+	var startupPolicyTerm uint64
 	if n.raft != nil {
 		if err := n.raft.WaitForLeader(ctx, startupLeaderWait); err == nil {
+			term := n.raft.Raft.CurrentTerm()
+			if n.raft.IsLeader() && n.toolRegistry != nil {
+				startupPolicyTerm = term
+			}
 			if err := n.seedDefaultPolicyRules(ctx); err != nil {
+				startupPolicyTerm = 0
 				n.log.Warn("policy: seed defaults failed", "err", err)
 			}
 			if err := n.seedStorageMountsFromConfig(ctx); err != nil {
@@ -877,6 +883,7 @@ func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat start
 		}
 	}
 	n.startStorageSeeding(ctx)
+	n.startPolicyConfigSeeding(ctx, startupPolicyTerm)
 
 	// After the seeds, so config-supplied rules are audited too, and
 	// after every RegisterCondition — a rule naming a condition this

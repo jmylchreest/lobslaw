@@ -27,6 +27,42 @@ resource    = "soul_*"
 | `action` | yes | string | `tool:exec`, `shell:run`, `memory:write`, `credentials:read`, `credentials:grant`, `oauth:start`, `clawhub:install` |
 | `resource` | yes | string | Glob — `*` matches everything; `soul_*` prefix; `*.send` suffix |
 
+## Rolling out rule changes
+
+```toml
+[policy]
+rules_revision = 1
+adopt_unstamped = false
+```
+
+Set a positive `rules_revision` to seed rules when a node gains Raft leadership.
+Increase the revision whenever you add, edit, or remove a `[[policy.rules]]`
+entry. Deploy the same rule list to every node at a given revision. The cluster
+revision is the highest revision on any stored config-owned rule. A node with
+a lower revision logs both values and skips config seeding and startup
+reconciliation, so an old config cannot overwrite newer rules on promotion.
+
+The default revision of zero keeps startup-only seeding while the cluster
+revision is zero. Startup reconciliation on a leader removes config-owned
+rules that are absent from eligible config. A leadership change alone leaves
+omitted rules in place. If all config-owned rules are removed, the stored
+revision returns to zero. Bring every node to the new configuration before
+removing the last config-owned rule so a node with an earlier revision cannot
+reintroduce rules on promotion.
+
+Upgrade all Raft members to a version that supports `rules_revision` before
+enabling it. Older binaries can read the replicated rules and continue to use
+their own startup seeding logic.
+
+Earlier releases could store config rules without provenance. A matching ID
+may also belong to a manually created rule. Lobslaw keeps unstamped collisions
+by default and logs their IDs. After verifying that each reported ID should be
+owned by config, set `adopt_unstamped = true` and start an eligible leader or
+let an eligible node gain leadership with a positive revision. The adopter
+logs each replacement and stamps it with the local revision. You can turn the
+setting off after recovery. Rules minted by approvals or with other provenance
+keep their ownership.
+
 ## Priority conventions
 
 | Range | Use |

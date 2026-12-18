@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -11,10 +12,44 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/policy"
+	"github.com/jmylchreest/lobslaw/internal/singleton"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
+
+const policyConfigSeederName = "policy-config-seeder"
+
+func (n *Node) startPolicyConfigSeeding(ctx context.Context, startupTerm uint64) {
+	if n.policySvc == nil {
+		return
+	}
+	if n.cfg.Policy.RulesRevision == 0 {
+		if len(n.cfg.Policy.Rules) > 0 {
+			n.log.Info("policy: set policy.rules_revision to enable seeding on leadership changes")
+		}
+		return
+	}
+	if n.leaderGate == nil {
+		return
+	}
+	go func() {
+		err := singleton.Run(ctx, n.leaderGate, policyConfigSeederName, n.log, func(ctx context.Context) error {
+			// Startup already ran the seeder if we still lead in that term.
+			// Reconciliation stays on the startup path.
+			if n.raft.Raft.CurrentTerm() != startupTerm {
+				if _, err := n.seedPolicyRulesFromConfig(ctx); err != nil && ctx.Err() == nil {
+					n.log.Warn("policy: seed from config failed", "err", err)
+				}
+			}
+			<-ctx.Done()
+			return nil
+		})
+		if err != nil && ctx.Err() == nil {
+			n.log.Warn("policy config seeder stopped", "err", err)
+		}
+	}()
+}
 
 func (n *Node) seedDefaultPolicyRules(ctx context.Context) error {
 	if n.raft == nil || n.store == nil || n.policySvc == nil {
@@ -33,6 +68,11 @@ func (n *Node) seedDefaultPolicyRules(ctx context.Context) error {
 	if n.toolRegistry == nil {
 		return nil
 	}
+	configIDs, err := n.seedPolicyRulesFromConfig(ctx)
+	if err != nil || configIDs == nil {
+		return err
+	}
+	revision := uint64(n.cfg.Policy.RulesRevision)
 	// defaultDenyBuiltins = builtins that need an explicit operator
 	// allow before the agent can call them. The priority=10 deny
 	// seed beats the priority=1 allow seed below; operators open
@@ -152,6 +192,9 @@ func (n *Node) seedDefaultPolicyRules(ctx context.Context) error {
 			priority = builtinDenySeedPriority
 			ruleID = "lobslaw-builtin-deny-" + td.Name
 		}
+		if configIDs[ruleID] {
+			continue
+		}
 		want := &lobslawv1.PolicyRule{
 			Id:        ruleID,
 			CreatedBy: policy.RuleSourceSeed,
@@ -168,8 +211,15 @@ func (n *Node) seedDefaultPolicyRules(ctx context.Context) error {
 		if cur, err := storedRule(n, ruleID); err == nil && sameRule(cur, want) {
 			continue
 		}
-		if _, err := n.policySvc.AddRuleLeaderOnly(ctx, &lobslawv1.AddRuleRequest{Rule: want}); err != nil {
+		result, err := n.policySvc.AddRuleLeaderOnly(ctx, want, revision, false)
+		if err != nil {
 			return fmt.Errorf("seed %q: %w", ruleID, err)
+		}
+		if n.policyConfigIsStale(result.ClusterRevision) {
+			return nil
+		}
+		if !result.Written {
+			continue
 		}
 		n.log.Debug("policy: seeded default builtin rule",
 			"tool", td.Name, "rule_id", ruleID, "effect", effect)
@@ -188,77 +238,164 @@ func (n *Node) seedDefaultPolicyRules(ctx context.Context) error {
 	//      prefix is the recognisable signature.
 	//
 	// DELETE via raft so the change replicates across the cluster.
-	gcRule := func(id string) {
-		if _, err := n.store.Get(memory.BucketPolicyRules, id); err != nil {
+	var stale bool
+	gcRule := func(id string, removable func(*lobslawv1.PolicyRule) bool) {
+		if stale || configIDs[id] {
 			return
 		}
-		entry := &lobslawv1.LogEntry{
-			Op:      lobslawv1.LogOp_LOG_OP_DELETE,
-			Id:      id,
-			Payload: &lobslawv1.LogEntry_PolicyRule{PolicyRule: &lobslawv1.PolicyRule{Id: id}},
-		}
-		data, err := proto.Marshal(entry)
-		if err != nil {
-			n.log.Warn("policy: marshal GC entry failed", "id", id, "err", err)
+		if _, err := n.store.Get(memory.BucketPolicyRules, id); errors.Is(err, types.ErrNotFound) {
 			return
 		}
-		if _, err := n.raft.ApplyLeaderOnly(data, nodeProposalTimeout); err != nil {
+		if err := n.deleteStalePolicyRule(ctx, id, removable, &stale); err != nil {
 			n.log.Warn("policy: GC stale seed rule failed", "id", id, "err", err)
-			return
 		}
-		n.log.Info("policy: removed stale seed rule", "id", id)
 	}
 	for name := range noSeedTools {
 		for _, prefix := range []string{"lobslaw-builtin-", "lobslaw-builtin-deny-"} {
-			gcRule(prefix + name)
+			gcRule(prefix+name, isBuiltinSeed)
 		}
 	}
 	for _, td := range seedTargets {
 		if defaultDenyBuiltins[td.Name] {
 			continue
 		}
-		gcRule("lobslaw-builtin-deny-" + td.Name)
+		gcRule("lobslaw-builtin-deny-"+td.Name, isBuiltinSeed)
 	}
 
-	// Operator-declared [[policy.rules]] from config.toml. These get
-	// seeded with the operator-supplied ID — re-seed is a no-op on
-	// repeat boots because we skip when the bucket already has the
-	// rule. Operator-edited rules requires explicit re-apply (delete
-	// the rule first, restart) to avoid silently overwriting.
+	n.reconcilePolicyRules(configIDs, seedIDs, gcRule)
+	return nil
+}
+
+func isBuiltinSeed(rule *lobslawv1.PolicyRule) bool {
+	return rule.CreatedBy == "" || rule.CreatedBy == policy.RuleSourceSeed
+}
+
+func (n *Node) deleteStalePolicyRule(ctx context.Context, id string, removable func(*lobslawv1.PolicyRule) bool, stale *bool) error {
+	entry := &lobslawv1.LogEntry{
+		Op:      lobslawv1.LogOp_LOG_OP_DELETE,
+		Id:      id,
+		Payload: &lobslawv1.LogEntry_PolicyRule{PolicyRule: &lobslawv1.PolicyRule{Id: id}},
+	}
+	data, err := proto.Marshal(entry)
+	if err != nil {
+		return err
+	}
+	var remove bool
+	var source string
+	result, err := n.raft.ApplyContextIf(ctx, data, nodeProposalTimeout, func() (bool, error) {
+		cur, err := n.policySvc.GetRule(id)
+		if errors.Is(err, types.ErrNotFound) {
+			return false, nil
+		}
+		if err != nil || !removable(cur) {
+			return false, err
+		}
+		cluster, err := n.policySvc.ConfigRulesRevision()
+		if err != nil {
+			return false, err
+		}
+		*stale = n.policyConfigIsStale(cluster)
+		remove = !*stale
+		source = cur.CreatedBy
+		return remove, nil
+	})
+	if err != nil {
+		return err
+	}
+	if err, ok := result.(error); ok && err != nil {
+		return err
+	}
+	if !remove {
+		return nil
+	}
+	switch source {
+	case policy.RuleSourceConfig:
+		n.log.Info("policy: removed rule deleted from config", "id", id)
+	case "":
+		n.log.Warn("policy: removed unstamped rule absent from config and builtin seeds", "id", id)
+	default:
+		n.log.Info("policy: removed stale seed rule", "id", id)
+	}
+	return nil
+}
+
+func (n *Node) checkPolicyConfigRevision(ctx context.Context) (bool, error) {
+	var allowed bool
+	_, err := n.raft.ApplyContextIf(ctx, nil, nodeProposalTimeout, func() (bool, error) {
+		cluster, err := n.policySvc.ConfigRulesRevision()
+		allowed = err == nil && !n.policyConfigIsStale(cluster)
+		return false, err
+	})
+	return allowed, err
+}
+
+func (n *Node) policyConfigIsStale(cluster uint64) bool {
+	local := uint64(n.cfg.Policy.RulesRevision)
+	if local >= cluster {
+		return false
+	}
+	n.log.Warn("config older than cluster; not seeding policy rules",
+		"rules_revision", local, "cluster_revision", cluster)
+	return true
+}
+
+// seedPolicyRulesFromConfig adds missing rules and refreshes config-owned rules.
+// It returns the configured IDs for startup reconciliation, or nil if stale.
+func (n *Node) seedPolicyRulesFromConfig(ctx context.Context) (map[string]bool, error) {
 	configIDs := make(map[string]bool, len(n.cfg.Policy.Rules))
+	var unstamped []string
+	defer func() {
+		if len(unstamped) > 0 {
+			n.log.Warn("unstamped rule shares an id with config; set policy.adopt_unstamped to adopt", "ids", unstamped)
+		}
+	}()
 	for _, r := range n.cfg.Policy.Rules {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if r.ID == "" {
 			n.log.Warn("policy: skipping operator rule without id")
 			continue
 		}
 		configIDs[r.ID] = true
 		want := &lobslawv1.PolicyRule{
-			Id:        r.ID,
-			CreatedBy: policy.RuleSourceConfig,
-			Subject:   r.Subject,
-			Action:    r.Action,
-			Resource:  r.Resource,
-			Effect:    r.Effect,
-			Priority:  r.Priority,
-			Scope:     r.Scope,
+			Id:             r.ID,
+			CreatedBy:      policy.RuleSourceConfig,
+			ConfigRevision: uint64(n.cfg.Policy.RulesRevision),
+			Subject:        r.Subject,
+			Action:         r.Action,
+			Resource:       r.Resource,
+			Effect:         r.Effect,
+			Priority:       r.Priority,
+			Scope:          r.Scope,
 		}
-		// Written every boot when it differs, rather than skipped when
-		// present. Skipping meant an operator who changed a rule's
-		// resource in config saw nothing happen and no reason why —
-		// the file said one thing and the engine enforced another.
-		if cur, err := storedRule(n, r.ID); err == nil && sameRule(cur, want) {
+		result, err := n.policySvc.AddRuleLeaderOnly(ctx, want, want.ConfigRevision, n.cfg.Policy.AdoptUnstamped)
+		if err != nil {
+			return nil, fmt.Errorf("seed operator rule %q: %w", r.ID, err)
+		}
+		if n.policyConfigIsStale(result.ClusterRevision) {
+			return nil, nil
+		}
+		if !result.Written {
+			if result.Unstamped {
+				unstamped = append(unstamped, r.ID)
+			}
 			continue
 		}
-		if _, err := n.policySvc.AddRuleLeaderOnly(ctx, &lobslawv1.AddRuleRequest{Rule: want}); err != nil {
-			return fmt.Errorf("seed operator rule %q: %w", r.ID, err)
+		if result.Unstamped {
+			n.log.Info("policy: adopted unstamped rule", "id", r.ID, "rules_revision", want.ConfigRevision)
 		}
 		n.log.Info("policy: seeded operator rule",
 			"id", r.ID, "subject", r.Subject, "action", r.Action,
 			"resource", r.Resource, "effect", r.Effect, "priority", r.Priority, "scope", r.Scope)
 	}
 
-	n.reconcilePolicyRules(configIDs, seedIDs, gcRule)
-	return nil
+	if len(configIDs) == 0 {
+		if allowed, err := n.checkPolicyConfigRevision(ctx); err != nil || !allowed {
+			return nil, err
+		}
+	}
+	return configIDs, nil
 }
 
 // storedRule reads one rule back out of the store.
@@ -275,8 +412,7 @@ func storedRule(n *Node, id string) (*lobslawv1.PolicyRule, error) {
 }
 
 // sameRule reports whether the stored rule already says what config
-// says, provenance included — an adopted rule differs from an
-// unstamped one even when every other field matches.
+// says, provenance included.
 func sameRule(a, b *lobslawv1.PolicyRule) bool {
 	return a.GetId() == b.GetId() &&
 		a.GetCreatedBy() == b.GetCreatedBy() &&
@@ -296,13 +432,11 @@ func sameRule(a, b *lobslawv1.PolicyRule) bool {
 // pinning, and it is the part that deletes things.
 func shouldRemoveRule(r *lobslawv1.PolicyRule, configIDs, seedIDs map[string]bool) bool {
 	switch {
-	case strings.HasPrefix(r.GetCreatedBy(), policy.ApprovalRulePrefix):
-		// A person tapped "always". Only they revoke it.
+	case r.CreatedBy != "" && r.CreatedBy != policy.RuleSourceConfig && r.CreatedBy != policy.RuleSourceSeed:
+		// Includes approvals and other rules managed outside seeding.
 		return false
 	case configIDs[r.GetId()] || seedIDs[r.GetId()]:
-		// Still justified by config or by a registered tool. Also the
-		// adoption case: an unstamped rule whose id we recognise is
-		// one we wrote before provenance existed.
+		// Still justified by config or by a registered tool.
 		return false
 	default:
 		return true
@@ -312,44 +446,23 @@ func shouldRemoveRule(r *lobslawv1.PolicyRule, configIDs, seedIDs map[string]boo
 // reconcilePolicyRules removes rules whose reason for existing has
 // gone.
 //
-// Three provenances survive unconditionally: an approval a person
-// tapped, a config rule still in config, and a seed for a tool still
-// registered. Everything else is a rule nothing in this process would
-// write today.
-//
-// Unstamped rules are ADOPTED first, not deleted. On the boot that
-// introduces provenance every existing rule is unstamped, including
-// every builtin's tool:exec allow — deleting on that basis would take
-// the agent's whole toolset out. A rule whose id matches config or a
-// seed target is demonstrably ours, so it is stamped and kept; what
-// remains after that is genuinely foreign.
-func (n *Node) reconcilePolicyRules(configIDs, seedIDs map[string]bool, gcRule func(string)) {
-	type orphan struct{ id, createdBy string }
-	var orphans []orphan
-
+// Keep rules managed outside seeding and every ID still in config or
+// in the registered builtin seeds.
+func (n *Node) reconcilePolicyRules(configIDs, seedIDs map[string]bool, gcRule func(string, func(*lobslawv1.PolicyRule) bool)) {
+	removable := func(rule *lobslawv1.PolicyRule) bool {
+		return shouldRemoveRule(rule, configIDs, seedIDs)
+	}
+	var orphans []string
 	_ = n.store.ForEach(memory.BucketPolicyRules, func(id string, raw []byte) error {
 		var r lobslawv1.PolicyRule
-		if err := proto.Unmarshal(raw, &r); err != nil {
-			return nil
-		}
-		if shouldRemoveRule(&r, configIDs, seedIDs) {
-			orphans = append(orphans, orphan{id: id, createdBy: r.CreatedBy})
+		if err := proto.Unmarshal(raw, &r); err == nil && removable(&r) {
+			orphans = append(orphans, id)
 		}
 		return nil
 	})
 
-	for _, o := range orphans {
-		switch o.createdBy {
-		case policy.RuleSourceConfig:
-			n.log.Info("policy: removing rule deleted from config", "id", o.id)
-		case policy.RuleSourceSeed:
-			n.log.Info("policy: removing seed for a tool that is no longer registered", "id", o.id)
-		default:
-			n.log.Warn("policy: removing a rule nothing here wrote; "+
-				"if this was added by hand, put it in [[policy.rules]] to keep it",
-				"id", o.id)
-		}
-		gcRule(o.id)
+	for _, id := range orphans {
+		gcRule(id, removable)
 	}
 }
 

@@ -172,6 +172,8 @@ See [GitHub setup](../features/github.md).
 ```toml
 [policy]
 enabled               = true
+# rules_revision      = 1     # Increase on every change to [[policy.rules]].
+# adopt_unstamped     = false # Opt in after verifying legacy rule IDs.
 
 [[policy.rules]]
 id          = "owner-soul-tools"
