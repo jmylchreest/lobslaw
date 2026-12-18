@@ -51,6 +51,10 @@ var (
 // as-is — no separate address book.
 type LeaderDialer func(ctx context.Context, addr string) (*grpc.ClientConn, error)
 
+type raftForwarder interface {
+	ApplyOrForward(context.Context, []byte, time.Duration) (any, error)
+}
+
 // leaderConns caches one connection per leader address. Leadership
 // changes rarely, so this is a small map that mostly holds one entry;
 // grpc.ClientConn is safe for concurrent use and reconnects

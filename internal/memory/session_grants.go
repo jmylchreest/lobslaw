@@ -52,13 +52,13 @@ const grantSep = "\x00"
 
 // SessionGrantStore holds conversation-scoped approvals.
 type SessionGrantStore struct {
-	raft  raftApplier
+	raft  raftForwarder
 	store *Store
 	ttl   time.Duration
 }
 
 // NewSessionGrantStore builds the store. A zero ttl takes the default.
-func NewSessionGrantStore(raft raftApplier, store *Store, ttl time.Duration) (*SessionGrantStore, error) {
+func NewSessionGrantStore(raft raftForwarder, store *Store, ttl time.Duration) (*SessionGrantStore, error) {
 	if raft == nil || store == nil {
 		return nil, errors.New("session grants: raft and store are required")
 	}
@@ -311,7 +311,7 @@ func (s *SessionGrantStore) SweepLoop(ctx context.Context, every time.Duration, 
 	}
 }
 
-func (s *SessionGrantStore) apply(_ context.Context, op lobslawv1.LogOp, grant *lobslawv1.SessionGrant) error {
+func (s *SessionGrantStore) apply(ctx context.Context, op lobslawv1.LogOp, grant *lobslawv1.SessionGrant) error {
 	data, err := proto.Marshal(&lobslawv1.LogEntry{
 		Op:      op,
 		Id:      grant.Id,
@@ -320,7 +320,7 @@ func (s *SessionGrantStore) apply(_ context.Context, op lobslawv1.LogOp, grant *
 	if err != nil {
 		return fmt.Errorf("session grants: marshal: %w", err)
 	}
-	res, err := s.raft.Apply(data, sessionGrantApplyTimeout)
+	res, err := s.raft.ApplyOrForward(ctx, data, sessionGrantApplyTimeout)
 	if err != nil {
 		return fmt.Errorf("session grants: apply: %w", err)
 	}

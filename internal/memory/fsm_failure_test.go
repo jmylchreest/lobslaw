@@ -2,6 +2,7 @@ package memory
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -360,6 +361,10 @@ func TestUnreadableRecordsInApplyScansHalt(t *testing.T) {
 type applyFunc func([]byte, time.Duration) (any, error)
 
 func (f applyFunc) Apply(data []byte, timeout time.Duration) (any, error) { return f(data, timeout) }
+
+func (f applyFunc) ApplyOrForward(_ context.Context, data []byte, timeout time.Duration) (any, error) {
+	return f(data, timeout)
+}
 
 // #508 review: a restart over an unreadable or malformed applied index halts instead of replaying from zero.
 func TestDamagedAppliedIndexHaltsBeforeReplay(t *testing.T) {

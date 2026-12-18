@@ -429,6 +429,6 @@ func TestRaftFailureIsNotReportedAsResolved(t *testing.T) {
 
 type failingApplier struct{}
 
-func (failingApplier) Apply([]byte, time.Duration) (any, error) {
+func (failingApplier) ApplyOrForward(context.Context, []byte, time.Duration) (any, error) {
 	return nil, errors.New("no leader")
 }
