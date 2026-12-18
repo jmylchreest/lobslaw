@@ -1,9 +1,21 @@
 package node
 
 import (
+	"context"
+	"io"
+	"log/slog"
+	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/hashicorp/raft"
+
+	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/singleton"
+	"github.com/jmylchreest/lobslaw/internal/storage"
 	"github.com/jmylchreest/lobslaw/pkg/config"
+	"github.com/jmylchreest/lobslaw/pkg/crypto"
+	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 // A [[storage.mounts]] entry has to arrive at the backend intact.
@@ -99,5 +111,71 @@ func TestTheNFSServerAndExportReachTheBackend(t *testing.T) {
 	}
 	if got.GetExport() != "/volume1/lobslaw" {
 		t.Errorf("export = %q; an NFS mount without one cannot start", got.GetExport())
+	}
+}
+
+// A node that was a follower at startup and wins leadership later must still record its configured mounts.
+func TestMountsAreSeededWhenLeadershipIsGainedAfterStartup(t *testing.T) {
+	dir := t.TempDir()
+	key, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := memory.OpenStore(filepath.Join(dir, "state.db"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fsm := memory.NewFSM(store)
+	_, inmem := raft.NewInmemTransport("seed-node")
+	rn, err := memory.NewRaft(memory.RaftConfig{
+		NodeID: "seed-node", LocalAddr: "seed-node",
+		DataDir: dir, Bootstrap: true, Transport: inmem,
+	}, fsm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = rn.Shutdown()
+		_ = store.Close()
+	})
+	if err := rn.WaitForLeader(t.Context(), 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	svc, err := storage.NewService(storage.ServiceConfig{
+		Raft: rn, Store: store, FSM: fsm, Manager: storage.NewManager(), Logger: log,
+		Factories: map[string]storage.BackendFactory{
+			"stub": func(cfg *lobslawv1.StorageMount) (storage.Mount, error) {
+				return &reconcileMount{label: cfg.Label, path: cfg.Path, start: func(context.Context) error { return nil }}, nil
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := singleton.NewLeaderGate(fixedLeader(false))
+	n := &Node{
+		cfg:        Config{Storage: config.StorageConfig{Mounts: []config.StorageMountConfig{{Label: "snapshots", Type: "stub", Path: "/srv/snapshots"}}}},
+		raft:       rn,
+		store:      store,
+		storageSvc: svc,
+		leaderGate: gate,
+		log:        log,
+	}
+	n.startStorageSeeding(t.Context())
+	time.Sleep(100 * time.Millisecond)
+	if _, err := store.Get(memory.BucketStorageMounts, "snapshots"); err == nil {
+		t.Fatal("mount seeded while the gate said follower")
+	}
+	gate.Publish(true)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := store.Get(memory.BucketStorageMounts, "snapshots"); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("mount was not seeded after gaining leadership")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/singleton"
 	"github.com/jmylchreest/lobslaw/internal/storage"
 	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/pkg/config"
@@ -15,6 +16,27 @@ import (
 )
 
 const storageReconcileTimeout = 30 * time.Second
+
+const storageSeederName = "storage-seeder"
+
+// startStorageSeeding re-runs the config mount seed whenever this node gains leadership, so a node that was a follower at startup still records its mounts.
+func (n *Node) startStorageSeeding(ctx context.Context) {
+	if n.storageSvc == nil || n.leaderGate == nil {
+		return
+	}
+	go func() {
+		err := singleton.Run(ctx, n.leaderGate, storageSeederName, n.log, func(ctx context.Context) error {
+			if err := n.seedStorageMountsFromConfig(ctx); err != nil {
+				n.log.Warn("storage: seed from config failed", "err", err)
+			}
+			<-ctx.Done()
+			return nil
+		})
+		if err != nil && ctx.Err() == nil {
+			n.log.Warn("storage seeder stopped", "err", err)
+		}
+	}()
+}
 
 func (n *Node) seedStorageMountsFromConfig(ctx context.Context) error {
 	// Populate the MountResolver independent of Raft leadership —

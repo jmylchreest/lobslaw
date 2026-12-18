@@ -872,6 +872,7 @@ func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat start
 			}
 		}
 	}
+	n.startStorageSeeding(ctx)
 
 	// After the seeds, so config-supplied rules are audited too, and
 	// after every RegisterCondition — a rule naming a condition this
