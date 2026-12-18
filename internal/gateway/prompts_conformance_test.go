@@ -91,8 +91,8 @@ const testPromptRaftTimeout = 60 * time.Second
 
 type conformanceApplier struct{ *memory.RaftNode }
 
-func (a conformanceApplier) Apply(raw []byte, timeout time.Duration) (any, error) {
-	return a.RaftNode.Apply(raw, max(timeout, testPromptRaftTimeout))
+func (a conformanceApplier) ApplyOrForward(ctx context.Context, raw []byte, timeout time.Duration) (any, error) {
+	return a.RaftNode.ApplyOrForward(ctx, raw, max(timeout, testPromptRaftTimeout))
 }
 
 func eachPromptImpl(t *testing.T, fn func(t *testing.T, r Prompts)) {

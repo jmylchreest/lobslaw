@@ -26,6 +26,10 @@ type taskTestLog struct {
 	fsm   *memory.FSM
 }
 
+func (l *taskTestLog) ApplyOrForward(_ context.Context, data []byte, timeout time.Duration) (any, error) {
+	return l.Apply(data, timeout)
+}
+
 func (l *taskTestLog) Apply(data []byte, _ time.Duration) (any, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

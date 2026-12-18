@@ -40,8 +40,12 @@ func retryableTestRaftError(err error) bool {
 }
 
 // Keep fixture deadlines separate from production limits without replaying writes.
-type testRaftApplier struct{ raftApplier }
+type testRaftApplier struct{ *RaftNode }
 
 func (a testRaftApplier) Apply(raw []byte, timeout time.Duration) (any, error) {
-	return a.raftApplier.Apply(raw, max(timeout, testRaftTimeout))
+	return a.RaftNode.Apply(raw, max(timeout, testRaftTimeout))
+}
+
+func (a testRaftApplier) ApplyOrForward(ctx context.Context, raw []byte, timeout time.Duration) (any, error) {
+	return a.RaftNode.ApplyOrForward(ctx, raw, max(timeout, testRaftTimeout))
 }

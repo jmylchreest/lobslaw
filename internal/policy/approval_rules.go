@@ -58,7 +58,7 @@ const (
 var ErrHardlineRule = errors.New("policy: an approval cannot grant what the hardline floor denies")
 
 type raftApplier interface {
-	Apply(data []byte, timeout time.Duration) (any, error)
+	ApplyOrForward(ctx context.Context, data []byte, timeout time.Duration) (any, error)
 }
 
 // ApprovalRules mints and revokes the rules behind "always".
@@ -96,7 +96,7 @@ type MintRequest struct {
 }
 
 // Mint records a permanent allow rule for an approved operation.
-func (a *ApprovalRules) Mint(_ context.Context, req MintRequest) (*lobslawv1.PolicyRule, error) {
+func (a *ApprovalRules) Mint(ctx context.Context, req MintRequest) (*lobslawv1.PolicyRule, error) {
 	promptID := strings.TrimSpace(req.PromptID)
 	subject := strings.TrimSpace(req.Subject)
 	action := strings.TrimSpace(req.Action)
@@ -154,7 +154,7 @@ func (a *ApprovalRules) Mint(_ context.Context, req MintRequest) (*lobslawv1.Pol
 		Priority: 1,
 	}
 
-	if err := a.apply(&lobslawv1.LogEntry{
+	if err := a.apply(ctx, &lobslawv1.LogEntry{
 		Op:      lobslawv1.LogOp_LOG_OP_PUT,
 		Id:      rule.Id,
 		Payload: &lobslawv1.LogEntry_PolicyRule{PolicyRule: rule},
@@ -201,7 +201,7 @@ func (a *ApprovalRules) Revoke(id string) error {
 	if !strings.HasPrefix(rule.CreatedBy, ApprovalRulePrefix) {
 		return fmt.Errorf("revoke %q: not an approval-minted rule (created_by=%q)", id, rule.CreatedBy)
 	}
-	return a.apply(&lobslawv1.LogEntry{
+	return a.apply(context.Background(), &lobslawv1.LogEntry{
 		Op: lobslawv1.LogOp_LOG_OP_DELETE,
 		Id: id,
 		Payload: &lobslawv1.LogEntry_PolicyRule{
@@ -235,12 +235,12 @@ func hardlineGuard(resource string) error {
 	return nil
 }
 
-func (a *ApprovalRules) apply(entry *lobslawv1.LogEntry) error {
+func (a *ApprovalRules) apply(ctx context.Context, entry *lobslawv1.LogEntry) error {
 	data, err := proto.Marshal(entry)
 	if err != nil {
 		return fmt.Errorf("approval rule: marshal: %w", err)
 	}
-	res, err := a.raft.Apply(data, policyApplyTimeout)
+	res, err := a.raft.ApplyOrForward(ctx, data, policyApplyTimeout)
 	if err != nil {
 		return fmt.Errorf("approval rule: raft apply: %w", err)
 	}

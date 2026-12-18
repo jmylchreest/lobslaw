@@ -40,14 +40,14 @@ const DefaultPromptTTL = 15 * time.Minute
 
 // PromptStore is the Raft-backed confirmation registry.
 type PromptStore struct {
-	raft  raftApplier
+	raft  raftForwarder
 	store *Store
 	log   *slog.Logger
 	ttl   time.Duration
 }
 
 type PromptStoreConfig struct {
-	Raft  raftApplier
+	Raft  raftForwarder
 	Store *Store
 	TTL   time.Duration
 	Log   *slog.Logger
@@ -84,6 +84,25 @@ func (p *PromptStore) Create(rec *lobslawv1.PromptRecord) (*lobslawv1.PromptReco
 
 	if err := p.put(out); err != nil {
 		return nil, err
+	}
+
+	// The gateway may call Wait as soon as Create returns. A forwarded
+	// write is committed on the leader before it is visible here.
+	ctx, cancel := context.WithTimeout(context.Background(), promptApplyTimeout)
+	defer cancel()
+	for {
+		rec, err := p.Get(out.Id)
+		if err == nil && rec.GetCreatedAt().AsTime().Equal(out.CreatedAt.AsTime()) {
+			break
+		}
+		if err != nil && !errors.Is(err, ErrPromptNotFound) {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("prompt %q: creation not visible locally: %w", out.Id, ctx.Err())
+		case <-time.After(DefaultPromptPollInterval):
+		}
 	}
 	return out, nil
 }
@@ -135,7 +154,7 @@ func (p *PromptStore) Resolve(id string, decision lobslawv1.PromptDecision, scop
 		ExpectedClaimer:  "",
 		ExpectedRevision: &current.Revision,
 	}
-	if err := p.apply(entry); err != nil {
+	if err := p.apply(context.Background(), entry); err != nil {
 		// Only a refused CAS means somebody answered first. Collapsing
 		// every failure into that would tell a user "someone else
 		// already decided" when the truth was a raft timeout.
@@ -175,7 +194,7 @@ func (p *PromptStore) Sweep(now time.Time) (int, error) {
 
 	var closed int
 	for _, rec := range expired {
-		if err := p.timeOut(rec, "sweeper"); err != nil {
+		if err := p.timeOut(context.Background(), rec, "sweeper"); err != nil {
 			continue
 		}
 		closed++
@@ -190,11 +209,11 @@ func (p *PromptStore) Sweep(now time.Time) (int, error) {
 // answering would use. A prompt answered by a person between the
 // caller's read and this write loses the race here, which is the
 // correct outcome: their answer counts, not the clock's.
-func (p *PromptStore) timeOut(rec *lobslawv1.PromptRecord, by string) error {
+func (p *PromptStore) timeOut(ctx context.Context, rec *lobslawv1.PromptRecord, by string) error {
 	updated := proto.Clone(rec).(*lobslawv1.PromptRecord)
 	updated.Decision = lobslawv1.PromptDecision_PROMPT_DECISION_TIMED_OUT
 	updated.ClaimedBy = by
-	return p.apply(&lobslawv1.LogEntry{
+	return p.apply(ctx, &lobslawv1.LogEntry{
 		Op:               lobslawv1.LogOp_LOG_OP_CLAIM,
 		Id:               rec.Id,
 		Payload:          &lobslawv1.LogEntry_Prompt{Prompt: updated},
@@ -261,12 +280,10 @@ func (p *PromptStore) Wait(ctx context.Context, id string, poll time.Duration) (
 		// sweep interval after the answer window had already shut,
 		// and for longer than that during an election.
 		if rec.ExpiresAt != nil && time.Now().After(rec.ExpiresAt.AsTime()) {
-			if err := p.timeOut(rec, "waiter"); err != nil && !errors.Is(err, ErrClaimConflict) {
+			if err := p.timeOut(ctx, rec, "waiter"); err != nil && !errors.Is(err, ErrClaimConflict) {
 				return nil, err
 			}
-			// Loop rather than return: on a conflict somebody resolved
-			// it first, and the next read reports what they decided.
-			continue
+			// Let the decision replicate locally before polling again.
 		}
 		select {
 		case <-ctx.Done():
@@ -277,19 +294,19 @@ func (p *PromptStore) Wait(ctx context.Context, id string, poll time.Duration) (
 }
 
 func (p *PromptStore) put(rec *lobslawv1.PromptRecord) error {
-	return p.apply(&lobslawv1.LogEntry{
+	return p.apply(context.Background(), &lobslawv1.LogEntry{
 		Op:      lobslawv1.LogOp_LOG_OP_PUT,
 		Id:      rec.Id,
 		Payload: &lobslawv1.LogEntry_Prompt{Prompt: rec},
 	})
 }
 
-func (p *PromptStore) apply(entry *lobslawv1.LogEntry) error {
+func (p *PromptStore) apply(ctx context.Context, entry *lobslawv1.LogEntry) error {
 	data, err := proto.Marshal(entry)
 	if err != nil {
 		return fmt.Errorf("prompt: marshal: %w", err)
 	}
-	res, err := p.raft.Apply(data, promptApplyTimeout)
+	res, err := p.raft.ApplyOrForward(ctx, data, promptApplyTimeout)
 	if err != nil {
 		return fmt.Errorf("prompt: raft apply: %w", err)
 	}
@@ -317,6 +334,8 @@ func (p *PromptStore) ExpireTurn(channel, sessionID, turnID string) error {
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), promptApplyTimeout)
+	defer cancel()
 	for _, id := range matches {
 		for {
 			rec, err := p.Get(id)
@@ -326,12 +345,18 @@ func (p *PromptStore) ExpireTurn(channel, sessionID, turnID string) error {
 			if rec.Decision != lobslawv1.PromptDecision_PROMPT_DECISION_PENDING && rec.Decision != lobslawv1.PromptDecision_PROMPT_DECISION_APPROVED {
 				break
 			}
-			if err := p.timeOut(rec, "superseded"); errors.Is(err, ErrClaimConflict) {
-				continue
-			} else if err != nil {
+			err = p.timeOut(ctx, rec, "superseded")
+			if err == nil {
+				break
+			}
+			if !errors.Is(err, ErrClaimConflict) {
 				return err
 			}
-			break
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(DefaultPromptPollInterval):
+			}
 		}
 	}
 	return nil

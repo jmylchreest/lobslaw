@@ -71,6 +71,43 @@ func TestFollowerWriteReachesLeader(t *testing.T) {
 	}, "session never replicated back to the writing follower")
 }
 
+func TestFollowerCreatesAndResolvesPrompt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping multi-node integration in short mode")
+	}
+	c := newForwardingCluster(t)
+	follower := c.follower(t)
+	leader := c.leader(t)
+	prompts, err := memory.NewPromptStore(memory.PromptStoreConfig{Raft: follower.raft, Store: follower.store})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	prompt, err := prompts.Create(&lobslawv1.PromptRecord{TurnId: "turn-1", Channel: "rest"})
+	if err != nil {
+		t.Fatalf("create prompt on follower: %v", err)
+	}
+	decision := lobslawv1.PromptDecision_PROMPT_DECISION_APPROVED
+	scope := lobslawv1.PromptScope_PROMPT_SCOPE_ONCE
+	if _, err := prompts.Resolve(prompt.GetId(), decision, scope, "operator"); err != nil {
+		t.Fatalf("resolve prompt on follower: %v", err)
+	}
+	promptsOnLeader, err := memory.NewPromptStore(memory.PromptStoreConfig{Raft: leader.raft, Store: leader.store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := promptsOnLeader.Get(prompt.GetId())
+	if err != nil || rec.GetDecision() != decision || rec.GetScope() != scope || rec.GetResolvedBy() != "operator" {
+		t.Fatalf("leader prompt = %v, err = %v", rec, err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	rec, err = prompts.Wait(ctx, prompt.GetId(), 0)
+	if err != nil || rec.GetDecision() != decision {
+		t.Fatalf("follower prompt = %v, err = %v", rec, err)
+	}
+}
+
 // TestForwardedWriteIsNotForwardedAgain pins the no-cycles property.
 // Propose is leader-only by construction: a follower that receives one
 // refuses rather than passing it on, so a forward is always one hop.

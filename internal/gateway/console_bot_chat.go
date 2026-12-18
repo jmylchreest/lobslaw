@@ -160,6 +160,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 			RaisedFor: userID,
 		})
 		if perr != nil {
+			s.log.Warn("console bot chat: prompt registration failed", "turn_id", turnID, "err", perr)
 			emit("error", &pb.ConsoleFailure{
 				Message: "this turn needs your approval and the prompt could not be raised: " +
 					resp.ConfirmationReason,
