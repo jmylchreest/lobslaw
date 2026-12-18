@@ -79,7 +79,7 @@ set this flag, and runtime mounts or skill manifests cannot override it.
 
 Files that people send through a channel, saved under `gateway.incoming_dir`, are always treated as untrusted in the same way. Slack history and search results and the output of `shell_command` also count as untrusted content.
 
-On a turn that has read untrusted content, `pinned_remember` also needs approval, because a pinned note reaches the system prompt of every later turn. So do `schedule_create` and a `schedule_update` that changes `prompt`, `when` or `notify_on`, because a routine keeps running after the turn ends. Pausing or resuming a routine and saving a checkpoint need none. With `exposed_actions = "deny"` they are refused. A scheduled run has nobody to ask, so it stops with an approval error.
+On a turn that has read untrusted content, `pinned_remember` also needs approval, because a pinned note reaches the system prompt of every later turn. So do `schedule_create`, `watch_create`, `commitment_create`, `task_create` and a `schedule_update` that changes `prompt`, `when` or `notify_on`, because each sets up work that runs after the turn ends. Pausing or resuming a routine and saving a checkpoint need none. With `exposed_actions = "deny"` they are refused. A scheduled run has nobody to ask, so it stops with an approval error.
 
 ## `[security]`
 

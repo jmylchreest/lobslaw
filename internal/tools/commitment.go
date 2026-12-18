@@ -69,7 +69,8 @@ func CommitmentToolDefs() []*types.ToolDef {
 				"required": ["when"],
 				"additionalProperties": false
 			}`),
-			RiskTier: types.RiskReversible,
+			RiskTier:           types.RiskReversible,
+			ConfirmWhenExposed: true,
 		},
 		{
 			Name:        "commitment_list",

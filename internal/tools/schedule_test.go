@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
@@ -104,6 +105,16 @@ func TestScheduleToolsAskOnExposedTurnsOnlyWhereTheyPersist(t *testing.T) {
 					t.Errorf("schedule_update %v gated", args)
 				}
 			}
+		}
+	}
+}
+
+func TestQueuedWorkToolsAskOnExposedTurns(t *testing.T) {
+	t.Parallel()
+	want := map[string]bool{"watch_create": true, "commitment_create": true, "task_create": true}
+	for _, def := range slices.Concat(WatchToolDefs(), CommitmentToolDefs(), InboxToolDefs()) {
+		if def.ConfirmWhenExposed != want[def.Name] || len(def.ConfirmWhenExposedArgs) > 0 {
+			t.Errorf("%s ConfirmWhenExposed = %v, want %v", def.Name, def.ConfirmWhenExposed, want[def.Name])
 		}
 	}
 }
