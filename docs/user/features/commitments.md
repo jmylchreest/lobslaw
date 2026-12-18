@@ -12,6 +12,8 @@ A **commitment** is the agent promising to do something later, then following th
 
 The agent isn't running a fixed cron job. It made a promise, scheduled the followup, and when it fired, ran a fresh agent turn with the original commitment as the prompt.
 
+If the turn that makes a commitment has read untrusted content, such as a web page or email, creating it needs your approval, because the prompt will run later unattended.
+
 ## Anatomy
 
 A commitment record:

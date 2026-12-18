@@ -14,6 +14,8 @@ A **watch** checks something on a cadence and only messages you when the answer 
 
 A scheduled task would message you every hour; a one-shot commitment would check once. A watch remembers what it saw last time and stays silent until that changes.
 
+If the turn that sets up a watch has read untrusted content, such as a web page or email, creating it needs your approval, because the prompt will run again unattended.
+
 ## How a check works
 
 Each check runs your prompt as a fresh agent turn. The turn ends by calling `watch_report` with one short canonical fact (`price: £212.00`), and lobslaw compares that fact with the previous one. Rewording is not a change: the previous fact is shown to the next check so it reports in the same shape.

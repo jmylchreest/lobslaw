@@ -71,8 +71,9 @@ func InboxToolDefs() []*types.ToolDef {
 				"required": ["body"],
 				"additionalProperties": false
 			}`),
-			RiskTier:        types.RiskReversible,
-			OutputUntrusted: new(false),
+			RiskTier:           types.RiskReversible,
+			ConfirmWhenExposed: true,
+			OutputUntrusted:    new(false),
 		},
 		{
 			Name:        "inbox_list",

@@ -72,7 +72,8 @@ func WatchToolDefs() []*types.ToolDef {
 				"additionalProperties": false
 			}`, watch.DefaultInterval, watch.MinInterval, watch.MaxInterval, watch.DefaultLifetime, watch.MaxLifetime,
 				watch.DefaultMaxFailures, watch.MaxFailuresLimit),
-			RiskTier: types.RiskReversible,
+			RiskTier:           types.RiskReversible,
+			ConfirmWhenExposed: true,
 		},
 		{
 			Name:        "watch_list",
