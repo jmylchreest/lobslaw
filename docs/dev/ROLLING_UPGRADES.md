@@ -416,3 +416,16 @@ a completed head under 13 with nothing indexed, a post intent is refused, snapsh
 of 14, then the same backfilled index and seeded history on every member, new entries, a posted
 intent, and the same readback again after member restarts.
 
+
+### Contract 15: task restart
+
+`lobslaw-data-v15-task-restart` is a manual 14 → 15 transition with no new
+buckets or backfill. It enables the atomic task/inbox restart and claim command,
+task restart history, and per-restart review receipt keys. Before activation,
+both proposal and replica validation refuse commands that use these semantics.
+The CI `TestRollingTaskRestart` rehearsal uses contract-14 baseline
+`b8b66c9947e4d5a9080ebc756c4a45f0f701f4e0` (`LOBSLAW_TASK_RESTART_BASELINE`).
+It seeds a failed linked task in a mixed cluster, verifies pre-activation
+refusal, exercises snapshot catch-up and the membership fence, and verifies
+the same task and inbox records with preserved receipts on each node after
+activation and process restart.

@@ -98,7 +98,7 @@ export function TaskCard({
     setSpend("0");
     setBytes("0");
     setError(null);
-  }, [task.revision, task.state, task.recoverable]);
+  }, [task.revision, task.state, task.recoverable, task.restartable]);
   const state = taskState(task);
   const operation = task.operation;
   function act(action: () => Promise<unknown>) {
@@ -169,7 +169,7 @@ export function TaskCard({
           <p className="task-help">{operation?.action === "tool:exposed_turn" && operation.summary ? operation.summary : "This turn read untrusted content."}</p>
         </section>
       )}
-      {stateHelp[state] && <p className="task-help">{stateHelp[state]}</p>}
+      {stateHelp[state] && <p className="task-help">{state === "ready" && task.restarts?.length && !operation ? "Waiting for the worker to retry from the beginning." : stateHelp[state]}</p>}
       {(operation?.action || operation?.resource) && (
         <section className="task-section">
           <h3 className="lbl">Requested operation</h3>
@@ -209,6 +209,13 @@ export function TaskCard({
         </section>
       )}
       <TaskEvidence transcript={task.transcript} receipts={task.receipts} />
+      {task.restarts?.map((attempt, index) => (
+        <Disclosure key={index} title={`Retry ${index + 1} history`}>
+          <p>Restart requested by {attempt.owner} at {attempt.restartedAt}.</p>
+          {attempt.result && <Markdown>{attempt.result}</Markdown>}
+          <TaskEvidence receipts={attempt.receipts} />
+        </Disclosure>
+      ))}
       {error && (
         <>
           <Err error={error} />
@@ -288,9 +295,13 @@ export function TaskCard({
         <fieldset className="task-decision" disabled={busy}>
           <legend>Outcome uncertain</legend>
           <p>The previous action may have run. Closing this task does not undo external effects.</p>
-          {task.recoverable === true ? (
+          <p>{task.recoverable
+            ? "A saved checkpoint is available. Recovery requires a new approval before resuming."
+            : task.restartable
+              ? "Retry starts from the beginning using the original inbox assignment."
+              : "No recoverable checkpoint is available."}</p>
+          {(task.recoverable || task.restartable) && (
             <>
-              <p>A saved checkpoint is available. Recovery requires a new approval before resuming.</p>
               <label className="task-ack">
                 <input type="checkbox" checked={acknowledge} onChange={(e) => setAcknowledge(e.target.checked)} />{" "}
                 <span>I acknowledge retrying may duplicate external effects.</span>
@@ -298,15 +309,11 @@ export function TaskCard({
               <button
                 className="btn"
                 disabled={!acknowledge}
-                onClick={() => act(() => api.recoverTask(task, acknowledge))}
+                onClick={() => act(() => task.recoverable ? api.recoverTask(task, acknowledge) : api.restartTask(task, acknowledge))}
               >
-                Recover for fresh approval
+                {task.recoverable ? "Recover for fresh approval" : "Retry"}
               </button>
             </>
-          ) : (
-            <p>
-              No recoverable checkpoint is available. Close this task; any further work requires a fresh assignment.
-            </p>
           )}
           <button className="btn danger" onClick={() => act(() => api.cancelTask(task))}>
             Close without replay

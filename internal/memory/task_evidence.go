@@ -40,7 +40,13 @@ func setTaskEvidence(task *pb.TaskApprovalRecord, messages []*pb.SessionMessage,
 		message.UntrustedExposure = task.UntrustedExposure || message.UntrustedExposure
 		message.ConnectorProvenance = turn.CombineProvenance(task.ConnectorProvenance, message.ConnectorProvenance)
 	}
-	if proto.Size(task) > maxTaskCheckpoint {
+	// Each archived attempt already fit under the same bound while active.
+	// Keep the current run's full evidence allowance after a restart.
+	audit := task.Restarts
+	task.Restarts = nil
+	size := proto.Size(task)
+	task.Restarts = audit
+	if size > maxTaskCheckpoint {
 		return status.Error(codes.ResourceExhausted, "task evidence exceeds bounded record size")
 	}
 	return nil

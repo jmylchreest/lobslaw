@@ -49,7 +49,7 @@ func (n *Node) startBotChatTask(ctx context.Context, request turn.Request) (*pb.
 	if request.Channel == "bot" && request.ChannelID == request.BotID {
 		item = &pb.BotInboxItem{WorkRestrictions: req.WorkRestrictions, Recipient: req.BotID, Sender: operatorInboxSender, RequestedBy: profile.Owner, Kind: pb.InboxKind_INBOX_KIND_TASK, Body: req.Message, OriginTurnId: request.TurnID, SharedConversation: new(request.SharedConversation), UntrustedExposure: request.UntrustedExposure, ExposureClassified: true, ConnectorProvenance: request.ConnectorProvenance}
 	}
-	response, err := n.startTask(leg, req, item, profile.IsCoordinator, request.Channel != "" && !request.SharedConversation)
+	response, err := n.startTask(leg, req, item, profile.IsCoordinator, request.Channel != "" && !request.SharedConversation, nil)
 	if err != nil && response == nil {
 		return nil, err
 	}
@@ -119,10 +119,10 @@ func (n *Node) startTeamTask(ctx context.Context, req compute.ProcessMessageRequ
 	if item != nil {
 		privateOrigin = item.PrivateReviewOrigin && (item.Kind == pb.InboxKind_INBOX_KIND_TASK || item.Kind == pb.InboxKind_INBOX_KIND_QUESTION)
 	}
-	return n.startTask(ctx, req, item, false, privateOrigin)
+	return n.startTask(ctx, req, item, false, privateOrigin, nil)
 }
 
-func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest, item *pb.BotInboxItem, conversation, privateOrigin bool) (*compute.ProcessMessageResponse, error) {
+func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest, item *pb.BotInboxItem, conversation, privateOrigin bool, existing *pb.ClaimTaskApprovalResponse) (*compute.ProcessMessageResponse, error) {
 	caller, _ := turn.IdentityFrom(ctx)
 	req.SharedConversation = req.SharedConversation || caller.Shared
 	if n.cfg.RestoreMode || !n.teamContractActive() || n.agent == nil || n.inboxSvc == nil || req.Bot == nil || req.Claims == nil {
@@ -146,6 +146,9 @@ func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest,
 		}
 	}
 	req.Budget.Tighten(live.Caps)
+	if existing != nil {
+		req.Budget.Tighten(compute.TaskBudgetCaps(existing.Record.BudgetPolicy))
+	}
 	if !conversation {
 		req.Bot = req.Bot.Without("ask_bot")
 	}
@@ -170,24 +173,36 @@ func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest,
 	req.SharedConversation = req.SharedConversation || turn.RestoreSharedConversation(item.SharedConversation, item.PrivateReviewOrigin)
 	item.SharedConversation = new(req.SharedConversation)
 	privateOrigin = privateOrigin && !req.SharedConversation
-	create := &pb.CreateTaskApprovalRequest{Owner: owner, Actor: actor, ParentId: compute.TaskIDFrom(ctx), Inbox: item, InboxMaxPending: n.inboxSvc.AdmissionLimit(), CoordinatorConversation: conversation, PrivateReviewOrigin: privateOrigin}
-	// Each tool checks the durable task deadline, including during the initial
-	// leg. An original token expiring sooner must shorten that authority too.
-	if !claims.ExpiresAt.IsZero() && time.Until(claims.ExpiresAt) < memory.TaskApprovalTTL {
-		create.ExpiresAt = timestamppb.New(claims.ExpiresAt)
+	var task *pb.TaskApprovalRecord
+	if existing != nil {
+		task, item = existing.Record, existing.Inbox
+	} else {
+		if item.TaskClaims == nil {
+			item.TaskClaims = turn.ClaimsToProto(req.Claims)
+		}
+		create := &pb.CreateTaskApprovalRequest{Owner: owner, Actor: actor, ParentId: compute.TaskIDFrom(ctx), Inbox: item, InboxMaxPending: n.inboxSvc.AdmissionLimit(), CoordinatorConversation: conversation, PrivateReviewOrigin: privateOrigin, BudgetPolicy: compute.TaskBudgetProto(req.Budget.Caps())}
+		// Each tool checks the durable task deadline, including during the initial
+		// leg. An original token expiring sooner must shorten that authority too.
+		if !claims.ExpiresAt.IsZero() && time.Until(claims.ExpiresAt) < memory.TaskApprovalTTL {
+			create.ExpiresAt = timestamppb.New(claims.ExpiresAt)
+		}
+		created, err := backend.CreateTaskApproval(ctx, create)
+		if err != nil {
+			return nil, err
+		}
+		task, item = created.Record, created.Inbox
 	}
-	created, err := backend.CreateTaskApproval(ctx, create)
-	if err != nil {
-		return nil, err
-	}
-	task := created.Record
+	return n.runInitialTeamTask(ctx, req, item, task)
+}
+
+func (n *Node) runInitialTeamTask(ctx context.Context, req compute.ProcessMessageRequest, item *pb.BotInboxItem, task *pb.TaskApprovalRecord) (*compute.ProcessMessageResponse, error) {
+	backend := n.taskApprovalAPI()
 	task.TurnId = req.TurnID
-	item = created.Inbox
 	if item == nil {
 		return nil, errors.New("task backend did not atomically admit work")
 	}
 	req.WorkRestrictions = turn.CombineRestrictions(req.WorkRestrictions, task.WorkRestrictions, item.WorkRestrictions)
-	ctx = compute.WithTaskExecution(ctx, turn.TaskScope{ID: task.Id, Owner: owner, Actor: actor, ClaimToken: task.ClaimedBy, CoordinatorConversation: task.CoordinatorConversation}, backend.CheckGrantTaskApproval)
+	ctx = compute.WithTaskExecution(ctx, turn.TaskScope{ID: task.Id, Owner: task.Owner, Actor: task.Actor, ClaimToken: task.ClaimedBy, CoordinatorConversation: task.CoordinatorConversation}, backend.CheckGrantTaskApproval)
 	response, err := n.agent.RunToolCallLoop(compute.WithReviewInbox(ctx, item, task), req)
 	if err != nil {
 		if response == nil {
@@ -212,6 +227,51 @@ func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest,
 		return nil, err
 	}
 	return response, n.reconcileTeamTask(ctx, item, finished)
+}
+
+// A restarted inbox item is claimed by the normal queue. Its task claim and
+// transition back to WAITING commit together before the runner invokes tools.
+func (n *Node) runRestartedInboxTask(ctx context.Context, item *pb.BotInboxItem, req compute.ProcessMessageRequest) error {
+	backend := n.taskApprovalAPI()
+	owner, actor := req.Bot.Owner, req.Bot.Principal().String()
+	got, err := backend.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: item.TaskId, Owner: owner})
+	if err != nil {
+		return err
+	}
+	task := got.Record
+	if task.State != pb.TaskApprovalState_TASK_APPROVAL_STATE_READY {
+		return n.reconcileTeamTask(ctx, item, task)
+	}
+	budget, err := compute.NewTurnBudget(compute.FromLimits(n.cfg.Compute.Limits))
+	if err != nil {
+		return err
+	}
+	budget.Tighten(req.Bot.Caps)
+	req.Budget = budget
+	claimed, err := backend.ClaimTaskApproval(ctx, &pb.ClaimTaskApprovalRequest{
+		Id: task.Id, Owner: owner, Actor: actor, Revision: task.Revision, ClaimedInbox: item,
+		BudgetPolicy: compute.TaskBudgetProto(budget.Caps()),
+	})
+	if err != nil {
+		return err
+	}
+	task = claimed.Record
+	if task.CoordinatorConversation {
+		req.Message = item.Body
+	}
+	response, runErr := n.startTask(ctx, req, claimed.Inbox, task.CoordinatorConversation, task.PrivateReviewOrigin, claimed)
+	if runErr == nil || response != nil {
+		return runErr
+	}
+	// Preflight failures must release the execution claim and project the
+	// failure just like errors after the tool loop has begun.
+	commitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), compute.TaskCommitTimeout)
+	defer cancel()
+	unknown, saveErr := compute.FinishTask(commitCtx, backend, task, &compute.ProcessMessageResponse{}, runErr, nil)
+	if saveErr == nil {
+		saveErr = n.reconcileTeamTask(commitCtx, claimed.Inbox, unknown)
+	}
+	return errors.Join(runErr, saveErr)
 }
 
 // The queue is the scheduler; TaskApprovalService is the sole execution fence.
@@ -271,7 +331,7 @@ func (n *Node) reconcileTeamTask(ctx context.Context, item *pb.BotInboxItem, tas
 		if task.Recoverable {
 			return nil
 		}
-		outcome.Err = errors.New("execution outcome uncertain; no recoverable checkpoint, no replay; owner may close the task through cancel")
+		outcome.Err = errors.New("execution outcome uncertain; no recoverable checkpoint; see task approvals")
 	case pb.TaskApprovalState_TASK_APPROVAL_STATE_DENIED, pb.TaskApprovalState_TASK_APPROVAL_STATE_EXPIRED, pb.TaskApprovalState_TASK_APPROVAL_STATE_CANCELLED:
 		outcome.Err = fmt.Errorf("task %s: %s", task.Id, task.State)
 	default:

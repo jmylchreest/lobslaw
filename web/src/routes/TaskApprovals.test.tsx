@@ -40,8 +40,8 @@ it("keeps a filtered empty state to the loaded page when there are more pages", 
 });
 
 type StateSuffix = TaskApproval["state"] extends `TASK_APPROVAL_STATE_${infer S}` ? S : never;
-function render(state: StateSuffix, operation?: TaskApproval["operation"], recoverable?: boolean) {
-  return renderToStaticMarkup(<TaskCard task={{ id: "task", actor: "bot:worker", revision: "1", state: `TASK_APPROVAL_STATE_${state}`, operation, recoverable }} reload={() => {}} />);
+function render(state: StateSuffix, operation?: TaskApproval["operation"], recoverable?: boolean, restartable?: boolean) {
+  return renderToStaticMarkup(<TaskCard task={{ id: "task", actor: "bot:worker", revision: "1", state: `TASK_APPROVAL_STATE_${state}`, operation, recoverable, restartable }} reload={() => {}} />);
 }
 
 describe("owner task approval states", () => {
@@ -64,6 +64,15 @@ describe("owner task approval states", () => {
     expect(html).toContain("disabled=\"\">Recover for fresh approval");
     expect(html).not.toContain("Approve once");
     expect(html).toContain("Close without replay");
+  });
+
+  it("offers retry and closure for restartable tasks and requires acknowledgement", () => {
+    const html = render("OUTCOME_UNKNOWN", undefined, false, true);
+    expect(html).toContain("Retry starts from the beginning");
+    expect(html).toContain('disabled="">Retry');
+    expect(html).toContain("may duplicate external effects");
+    expect(html).toContain("Close without replay");
+    expect(html).not.toContain("Recover for fresh approval");
   });
 
   it.each([false, undefined])("only offers closure when recoverable is %s", (recoverable) => {

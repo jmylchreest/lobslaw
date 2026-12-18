@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -193,5 +194,60 @@ func TestInboxPromptPromptguard(t *testing.T) {
 				t.Errorf("warning leaked message text: %s", &logs)
 			}
 		})
+	}
+}
+
+func TestInboxDrainRestartsSameUncertainTask(t *testing.T) {
+	provider := compute.NewMockProvider(
+		compute.MockResponse{Err: errors.New("provider error before checkpoint")},
+		compute.MockResponse{Content: "Completed on retry."},
+	)
+	n := scheduledContextNode(t, provider)
+	memorytest.ActivateContracts(t, n.raft, 15)
+	tasks, err := memory.NewTaskApprovalStore(n.raft, n.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.taskApprovals = &taskApprovalServer{n: n, store: tasks}
+	ctx := t.Context()
+	const owner = "user:alice"
+	const bot = "worker"
+	if _, err := n.botSvc.Put(ctx, &pb.BotRecord{Id: bot, Owner: owner, Enabled: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	item, err := n.inboxSvc.Post(ctx, &pb.BotInboxItem{
+		Recipient: bot, Sender: operatorInboxSender, RequestedBy: owner, Body: "Check these changes.",
+		TaskClaims: &pb.Claims{UserId: "alice"}, Kind: pb.InboxKind_INBOX_KIND_TASK,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.drainOneInboxItem(ctx, bot); err == nil {
+		t.Fatal("provider failure was ignored")
+	}
+	failed, err := n.inboxSvc.Get(ctx, bot, item.Id)
+	if err != nil || failed.GetStatus() != pb.InboxStatus_INBOX_STATUS_FAILED || failed.GetTaskId() == "" {
+		t.Fatalf("initial failure = %v, %v", failed, err)
+	}
+	task, err := tasks.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: failed.TaskId, Owner: owner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tasks.RestartTaskApproval(ctx, &pb.RestartTaskApprovalRequest{
+		Id: failed.TaskId, Owner: owner, Revision: task.Record.Revision, AcknowledgeDuplicateRisk: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.drainOneInboxItem(ctx, bot); err != nil {
+		t.Fatal(err)
+	}
+	done, err := n.inboxSvc.Get(ctx, bot, item.Id)
+	if err != nil || done.GetStatus() != pb.InboxStatus_INBOX_STATUS_DONE || done.GetTaskId() != failed.TaskId ||
+		done.GetResult() != "Completed on retry." || done.GetAttempts() != 1 {
+		t.Fatalf("same inbox item did not finish: %v, %v", done, err)
+	}
+	calls := provider.Calls()
+	if len(calls) != 2 || !strings.Contains(calls[1].Messages[len(calls[1].Messages)-1].Content, item.Body) {
+		t.Fatalf("restart did not run the original assignment: %v", calls)
 	}
 }

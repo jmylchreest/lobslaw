@@ -16,6 +16,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 const (
@@ -53,13 +54,12 @@ func (s *TaskApprovalStore) load(id, owner string) (*pb.TaskApprovalRecord, erro
 	if !validTaskIdentity(owner) || id == "" {
 		return nil, status.Error(codes.InvalidArgument, "task id and authenticated owner required")
 	}
-	raw, err := s.store.Get(BucketTaskApprovals, id)
-	if err != nil {
+	r, err := s.store.loadStoredTask(id)
+	if errors.Is(err, types.ErrNotFound) {
 		return nil, status.Error(codes.NotFound, "task not found")
 	}
-	r := new(pb.TaskApprovalRecord)
-	if err = proto.Unmarshal(raw, r); err != nil {
-		return nil, status.Error(codes.DataLoss, "invalid task record")
+	if err != nil {
+		return nil, err
 	}
 	if r.Owner != owner {
 		return nil, status.Error(codes.NotFound, "task not found")
@@ -68,10 +68,25 @@ func (s *TaskApprovalStore) load(id, owner string) (*pb.TaskApprovalRecord, erro
 	return r, nil
 }
 
+func (s *Store) loadStoredTask(id string) (*pb.TaskApprovalRecord, error) {
+	raw, err := s.Get(BucketTaskApprovals, id)
+	if err != nil {
+		return nil, err
+	}
+	r := new(pb.TaskApprovalRecord)
+	if err := proto.Unmarshal(raw, r); err != nil {
+		return nil, status.Error(codes.DataLoss, "invalid task record")
+	}
+	return r, nil
+}
+
 // Read-time expiry is authoritative; it cannot be delayed by a sweeper or lost
 // on restart. The next mutation persists the derived state with the same CAS.
 func (s *TaskApprovalStore) effectiveState(r *pb.TaskApprovalRecord) {
-	now := s.now()
+	effectiveTaskState(r, s.now())
+}
+
+func effectiveTaskState(r *pb.TaskApprovalRecord, now time.Time) {
 	expired := r.ExpiresAt == nil || !now.Before(r.ExpiresAt.AsTime())
 	switch r.State {
 	case pb.TaskApprovalState_TASK_APPROVAL_STATE_RUNNING, pb.TaskApprovalState_TASK_APPROVAL_STATE_RESUMING:
@@ -177,6 +192,12 @@ func (s *TaskApprovalStore) CreateTaskApproval(ctx context.Context, q *pb.Create
 	}
 	r := &pb.TaskApprovalRecord{WorkRestrictions: restrictions, UntrustedExposure: exposed, ConnectorProvenance: provenance, Id: ids.New(), Owner: q.Owner, Actor: q.Actor, ParentId: q.ParentId, State: pb.TaskApprovalState_TASK_APPROVAL_STATE_RUNNING, ExpiresAt: timestamppb.New(until), CreatedAt: timestamppb.New(now), ClaimedBy: ids.New(), ClaimExpiresAt: timestamppb.New(minTime(until, now.Add(TaskExecutionTTL)))}
 	r.PrivateReviewOrigin = q.PrivateReviewOrigin
+	if !validTaskBudget(q.BudgetPolicy) {
+		return nil, status.Error(codes.InvalidArgument, "invalid initial budget policy")
+	}
+	if s.store.taskRestartActive() {
+		r.InitialBudgetPolicy = q.BudgetPolicy
+	}
 	if q.Inbox != nil {
 		item, err := s.admit(ctx, r, q)
 		if err != nil {
@@ -282,7 +303,7 @@ func (s *TaskApprovalStore) GetTaskApproval(_ context.Context, q *pb.GetTaskAppr
 	if e != nil {
 		return nil, e
 	}
-	return &pb.GetTaskApprovalResponse{Record: taskMetadata(r)}, nil
+	return &pb.GetTaskApprovalResponse{Record: s.ownerTaskMetadata(r)}, nil
 }
 func (s *TaskApprovalStore) ListTaskApproval(_ context.Context, q *pb.ListTaskApprovalRequest) (*pb.ListTaskApprovalResponse, error) {
 	if q == nil || !validTaskIdentity(q.Owner) || q.Limit < 0 || q.Limit > MaxTaskApprovalListLimit {
@@ -293,6 +314,7 @@ func (s *TaskApprovalStore) ListTaskApproval(_ context.Context, q *pb.ListTaskAp
 		limit = int(DefaultTaskApprovalListLimit)
 	}
 	out := &pb.ListTaskApprovalResponse{}
+	pageBytes := 0
 	stop := errors.New("page complete")
 	err := s.store.ForEach(BucketTaskApprovals, func(id string, raw []byte) error {
 		if id <= q.AfterId {
@@ -305,16 +327,22 @@ func (s *TaskApprovalStore) ListTaskApproval(_ context.Context, q *pb.ListTaskAp
 		if r.Owner != q.Owner {
 			return nil
 		}
-		if len(out.Records) == limit {
+		// Count the full stored value as an upper bound on its owner view.
+		// Leave room for the response envelope and derived fields.
+		if len(out.Records) == limit || (len(out.Records) > 0 && pageBytes+len(raw)+32 > types.MaxTaskApprovalResponseBytes-1024) {
 			out.NextAfterId = out.Records[len(out.Records)-1].Id
 			return stop
 		}
 		s.effectiveState(r)
-		out.Records = append(out.Records, taskMetadata(r))
+		pageBytes += len(raw) + 32
+		out.Records = append(out.Records, r)
 		return nil
 	})
 	if err != nil && !errors.Is(err, stop) {
 		return nil, err
+	}
+	for i, r := range out.Records {
+		out.Records[i] = s.ownerTaskMetadata(r)
 	}
 	return out, nil
 }
@@ -407,6 +435,9 @@ func (s *TaskApprovalStore) ClaimTaskApproval(ctx context.Context, q *pb.ClaimTa
 	}
 	if r.State != pb.TaskApprovalState_TASK_APPROVAL_STATE_READY {
 		return nil, status.Error(codes.FailedPrecondition, "task is not approved for resumption")
+	}
+	if r.Continuation == nil && len(r.Restarts) > 0 {
+		return s.claimTaskRestart(ctx, r, q)
 	}
 	n := cloneTask(r)
 	n.State = pb.TaskApprovalState_TASK_APPROVAL_STATE_RESUMING

@@ -177,7 +177,11 @@ func (k ReviewKey) scope() string {
 func reviewObservationKey(o *lobslawv1.ReviewObservation) string { return ReviewKeyOf(o).scope() }
 
 func reviewReceiptKey(r *lobslawv1.ReviewReceipt) string {
-	return ReviewKeyOf(r).scope() + "/" + r.GetSliceId()
+	key := ReviewKeyOf(r).scope() + "/" + r.GetSliceId()
+	if r.GetTaskRestartCount() > 0 {
+		key += "/restart-" + strconv.FormatUint(uint64(r.GetTaskRestartCount()), 10)
+	}
+	return key
 }
 
 func reviewDecisionKey(d *lobslawv1.ReviewDecision) string {
@@ -237,6 +241,8 @@ func validateReviewReceipt(r *lobslawv1.ReviewReceipt) error {
 		return reviewInvalid("receipt status")
 	case !validTimestamp(r.CreatedAt):
 		return reviewInvalid("created time")
+	case r.TaskRestartCount > MaxTaskRestarts || r.TaskRestartCount > 0 && (r.SliceId == reviewHeadCompleteSlice || r.TaskId == "" || r.InboxId == ""):
+		return reviewInvalid("invalid task restart count")
 	case r.Round > MaxReviewRounds:
 		return reviewInvalid("round over %d", MaxReviewRounds)
 	case r.TaskId != "" && !plainText(r.TaskId, MaxReviewIdentityBytes), r.InboxId != "" && !plainText(r.InboxId, MaxReviewIdentityBytes):

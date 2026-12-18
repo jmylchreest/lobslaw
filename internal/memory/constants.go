@@ -85,3 +85,4 @@ const contractReviewRetirement uint32 = 12
 const contractReviewAdmissions uint32 = 13
 
 const contractReviewHistory uint32 = 14
+const contractTaskRestart uint32 = 15

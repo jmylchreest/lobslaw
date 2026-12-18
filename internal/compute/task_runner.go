@@ -86,7 +86,7 @@ func pauseTaskWithPolicy(ctx context.Context, backend TaskApprovalBackend, task 
 	wire.SpentUsd = resp.BudgetState.SpendUSD
 	wire.ToolCalls = int32(resp.BudgetState.ToolCalls)
 	wire.EgressBytes = resp.BudgetState.EgressBytes
-	out, err := backend.PauseTaskApproval(ctx, &pb.PauseTaskApprovalRequest{Id: task.Id, Owner: task.Owner, Actor: task.Actor, Revision: task.Revision, ClaimToken: task.ClaimedBy, TurnId: req.TurnID, Operation: op, Continuation: wire, BudgetPolicy: taskBudgetProto(policy), BudgetLimits: taskBudgetProto(req.Budget.Caps()), Receipts: taskReceipts(resp.ToolCalls), TranscriptStart: taskTranscriptStart(task, resp)})
+	out, err := backend.PauseTaskApproval(ctx, &pb.PauseTaskApprovalRequest{Id: task.Id, Owner: task.Owner, Actor: task.Actor, Revision: task.Revision, ClaimToken: task.ClaimedBy, TurnId: req.TurnID, Operation: op, Continuation: wire, BudgetPolicy: TaskBudgetProto(policy), BudgetLimits: TaskBudgetProto(req.Budget.Caps()), Receipts: taskReceipts(resp.ToolCalls), TranscriptStart: taskTranscriptStart(task, resp)})
 	if err != nil {
 		return nil, err
 	}

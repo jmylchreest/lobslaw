@@ -76,6 +76,8 @@ func (s *Server) handleTaskApprovals(w http.ResponseWriter, r *http.Request) {
 				out, err = api.DecideTaskApproval(r.Context(), &pb.DecideTaskApprovalRequest{Id: parts[0], Owner: owner, Revision: revision, Choice: choice, ExtraBudget: body.ExtraBudget})
 			case "cancel":
 				out, err = api.CancelTaskApproval(r.Context(), &pb.CancelTaskApprovalRequest{Id: parts[0], Owner: owner, Revision: revision})
+			case "restart":
+				out, err = api.RestartTaskApproval(r.Context(), &pb.RestartTaskApprovalRequest{Id: parts[0], Owner: owner, Revision: revision, AcknowledgeDuplicateRisk: body.AcknowledgeDuplicateRisk})
 			case "recover":
 				out, err = api.RecoverTaskApproval(r.Context(), &pb.RecoverTaskApprovalRequest{Id: parts[0], Owner: owner, Revision: revision, AcknowledgeDuplicateRisk: body.AcknowledgeDuplicateRisk})
 			default:

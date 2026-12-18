@@ -321,9 +321,17 @@ func (d Dispatcher) harvest(ctx context.Context, snap *Snapshot, plans []Plan, p
 	_, reviewed := HeadReviewed(key, planned, stored)
 	// A slice with a receipt needs no work, unless every slice is COMPLETE and the head-complete marker that write should have made is missing.
 	repair := reviewed && !slices.ContainsFunc(stored, headMarker)
-	done := make(map[string]bool, len(stored))
-	for _, r := range stored {
-		done[r.GetSliceId()] = !repair
+	type harvestAttempt struct {
+		slice, task, inbox string
+		restart            uint32
+	}
+	done := make(map[harvestAttempt]bool, len(stored))
+	complete := make(map[string]bool, len(stored))
+	if !repair {
+		for _, r := range stored {
+			done[harvestAttempt{r.SliceId, r.TaskId, r.InboxId, r.TaskRestartCount}] = true
+			complete[r.SliceId] = sliceComplete(r) || complete[r.SliceId]
+		}
 	}
 	// Harvest existing work even while CI or readiness has changed. Completion still
 	// needs its own final pin recheck; a collector failure cannot prove completion.
@@ -344,12 +352,15 @@ func (d Dispatcher) harvest(ctx context.Context, snap *Snapshot, plans []Plan, p
 			return nil, errors.New("review dispatcher: inbox plan binding mismatch")
 		}
 		existing[p.SliceID] = item
-		if item.TaskId == "" || done[p.SliceID] {
+		if item.TaskId == "" || complete[p.SliceID] {
 			continue
 		}
 		task, e := d.Task(ctx, key.Owner, item.TaskId)
 		if e != nil {
 			return nil, e
+		}
+		if done[harvestAttempt{p.SliceID, item.TaskId, id, uint32(len(task.GetRestarts()))}] {
+			continue
 		}
 		dispatch := Dispatch{InboxID: id, TaskID: item.TaskId, PlanID: saved.SliceID, Attempt: saved.Attempt}
 		if _, e = SliceReceipt(saved, task, Recheck{}, dispatch, now); errors.Is(e, ErrTaskNotTerminal) {

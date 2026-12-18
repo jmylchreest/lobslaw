@@ -321,6 +321,9 @@ func (f *FSM) applyPut(entry *lobslawv1.LogEntry) error {
 	if p, ok := entry.Payload.(*lobslawv1.LogEntry_EmbedOutboxUpdate); ok {
 		return f.applyEmbedOutbox(p.EmbedOutboxUpdate)
 	}
+	if p, ok := entry.Payload.(*lobslawv1.LogEntry_TaskRestart); ok {
+		return f.applyTaskRestart(p.TaskRestart)
+	}
 	if p, ok := entry.Payload.(*lobslawv1.LogEntry_TaskAdmission); ok {
 		return f.applyTaskAdmission(p.TaskAdmission)
 	}

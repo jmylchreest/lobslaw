@@ -108,7 +108,7 @@ func (s *Server) MutateConsole(ctx context.Context, in *pb.MutateConsoleRequest)
 	if err != nil {
 		return nil, err
 	}
-	if in.GetDecideTaskApproval() != nil || in.GetCancelTaskApproval() != nil || in.GetRecoverTaskApproval() != nil {
+	if in.GetDecideTaskApproval() != nil || in.GetCancelTaskApproval() != nil || in.GetRecoverTaskApproval() != nil || in.GetRestartTaskApproval() != nil {
 		return s.mutateConsoleTask(ctx, in)
 	}
 	if in.GetDecideLearnedReview() != nil {

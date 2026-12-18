@@ -90,7 +90,7 @@ func SliceReceipt(plan Plan, task *pb.TaskApprovalRecord, recheck Recheck, dispa
 		Owner: k.Owner, BotId: k.BotID, Repository: k.Repository, PrNumber: k.PRNumber, HeadSha: k.HeadSHA, BaseSha: k.BaseSHA,
 		ProfileSkill: k.ProfileSkill, ProfileVersion: k.ProfileVersion, ResponsibilityRevision: plan.Revision,
 		SliceId: plan.SliceID, Perspective: plan.Perspective, Status: status,
-		CoveredPaths: cov.Covered, MissingPaths: missing, TaskId: task.GetId(), InboxId: dispatch.InboxID, ReceiptCallIds: cov.CallIDs,
+		CoveredPaths: cov.Covered, MissingPaths: missing, TaskId: task.GetId(), InboxId: dispatch.InboxID, TaskRestartCount: uint32(len(task.GetRestarts())), ReceiptCallIds: cov.CallIDs,
 		RecheckHeadSha: recheck.HeadSHA, RecheckBaseSha: recheck.BaseSHA, CreatedAt: timestamppb.New(now),
 	}, nil
 }

@@ -365,3 +365,19 @@ Activation is manual: install compatible binaries on every member, then prepare 
 target 14. Rollback to a binary that supports only contract 13 needs a pre-activation physical
 backup once 14 is active. The CI `review-history-upgrade` job uses the genuine contract-13 binary
 at `87d4f58e` (`TestRollingReviewHistory`). See [ROLLING_UPGRADES.md](ROLLING_UPGRADES.md).
+
+## Contract 15 task restart
+
+The 14 → 15 step updates the state manifest. Existing records need no
+backfill. Before activation, proposal validation and replica apply refuse
+`LogEntry.task_restart`, task records with restart history, and review
+receipts carrying a task restart count. Older slice receipts keep their
+original keys. A restarted slice writes a separate receipt under the same
+review key and slice ID with the restart count appended.
+
+Restart and its execution claim each use a single Raft command and update
+the existing task and inbox records together. The command requires both
+record revisions to match. Install compatible binaries on all members before
+preparing and finalising target 15. Rolling back to a binary that supports
+only contract 14 requires a pre-activation physical backup. The CI
+`task-restart-upgrade` job uses contract-14 baseline `b8b66c99`.

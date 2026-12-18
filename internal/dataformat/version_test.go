@@ -43,6 +43,8 @@ func TestStateProtocolPairs(t *testing.T) {
 		{12, ReviewRetirementProtocol, true},
 		{13, ReviewAdmissionsProtocol, true},
 		{14, ReviewHistoryProtocol, true},
+		{15, TaskRestartProtocol, true},
+		{14, TaskRestartProtocol, false},
 		{13, ReviewHistoryProtocol, false},
 		{3, ClusterProtocol, false},
 		{4, EmbedOutboxStateProtocol, false},
@@ -53,8 +55,8 @@ func TestStateProtocolPairs(t *testing.T) {
 			t.Errorf("CompatibleState(%d, %q) = %v", test.version, test.protocol, got)
 		}
 	}
-	if StateVersion != 14 || ClusterProtocol != "lobslaw-data-v14-review-history" || ReviewAdmissionsProtocol != "lobslaw-data-v13-review-admissions" || ReviewRetirementProtocol != "lobslaw-data-v12-review-retirement" || ReviewStateProtocol != "lobslaw-data-v11-review-state" {
-		t.Fatalf("contract 14 is %d/%q", StateVersion, ClusterProtocol)
+	if StateVersion != 15 || ClusterProtocol != TaskRestartProtocol || ReviewAdmissionsProtocol != "lobslaw-data-v13-review-admissions" || ReviewRetirementProtocol != "lobslaw-data-v12-review-retirement" || ReviewStateProtocol != "lobslaw-data-v11-review-state" {
+		t.Fatalf("contract 15 is %d/%q", StateVersion, ClusterProtocol)
 	}
 }
 

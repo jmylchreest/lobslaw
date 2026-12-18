@@ -3,11 +3,13 @@ package gateway
 import (
 	"context"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // Only the owner-facing subset of TaskApprovalService is exposed. Execution
@@ -52,6 +54,11 @@ func (s *Server) mutateConsoleTask(ctx context.Context, in *pb.MutateConsoleRequ
 		request.Owner = in.Identity.Principal
 		response, err := s.cfg.TaskApprovals.RecoverTaskApproval(ctx, request)
 		return &pb.MutateConsoleResponse{Result: &pb.MutateConsoleResponse_TaskRecovery{TaskRecovery: response}}, err
+	case *pb.MutateConsoleRequest_RestartTaskApproval:
+		request := proto.Clone(q.RestartTaskApproval).(*pb.RestartTaskApprovalRequest)
+		request.Owner = in.Identity.Principal
+		response, err := s.cfg.TaskApprovals.RestartTaskApproval(ctx, request)
+		return &pb.MutateConsoleResponse{Result: &pb.MutateConsoleResponse_TaskRestart{TaskRestart: response}}, err
 	default:
 		return nil, status.Error(codes.InvalidArgument, "task decision required")
 	}
@@ -63,37 +70,45 @@ type remoteConsoleTasks struct {
 }
 
 func (c *remoteConsoleTasks) ListTaskApproval(ctx context.Context, q *pb.ListTaskApprovalRequest) (*pb.ListTaskApprovalResponse, error) {
-	out, err := c.client.QueryConsole(ctx, &pb.QueryConsoleRequest{Identity: c.identity, Query: &pb.QueryConsoleRequest_TaskApprovals{TaskApprovals: q}})
+	out, err := c.client.QueryConsole(ctx, &pb.QueryConsoleRequest{Identity: c.identity, Query: &pb.QueryConsoleRequest_TaskApprovals{TaskApprovals: q}}, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
 	if err == nil && out.GetTaskApprovals() == nil {
 		err = status.Error(codes.Internal, "missing task list")
 	}
 	return out.GetTaskApprovals(), err
 }
 func (c *remoteConsoleTasks) GetTaskApproval(ctx context.Context, q *pb.GetTaskApprovalRequest) (*pb.GetTaskApprovalResponse, error) {
-	out, err := c.client.QueryConsole(ctx, &pb.QueryConsoleRequest{Identity: c.identity, Query: &pb.QueryConsoleRequest_TaskApproval{TaskApproval: q}})
+	out, err := c.client.QueryConsole(ctx, &pb.QueryConsoleRequest{Identity: c.identity, Query: &pb.QueryConsoleRequest_TaskApproval{TaskApproval: q}}, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
 	if err == nil && out.GetTaskApproval() == nil {
 		err = status.Error(codes.Internal, "missing task")
 	}
 	return out.GetTaskApproval(), err
 }
 func (c *remoteConsoleTasks) DecideTaskApproval(ctx context.Context, q *pb.DecideTaskApprovalRequest) (*pb.DecideTaskApprovalResponse, error) {
-	out, err := c.client.MutateConsole(ctx, &pb.MutateConsoleRequest{Identity: c.identity, Operation: &pb.MutateConsoleRequest_DecideTaskApproval{DecideTaskApproval: q}})
+	out, err := c.client.MutateConsole(ctx, &pb.MutateConsoleRequest{Identity: c.identity, Operation: &pb.MutateConsoleRequest_DecideTaskApproval{DecideTaskApproval: q}}, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
 	if err == nil && out.GetTaskDecision() == nil {
 		err = status.Error(codes.Internal, "missing task decision")
 	}
 	return out.GetTaskDecision(), err
 }
 func (c *remoteConsoleTasks) CancelTaskApproval(ctx context.Context, q *pb.CancelTaskApprovalRequest) (*pb.CancelTaskApprovalResponse, error) {
-	out, err := c.client.MutateConsole(ctx, &pb.MutateConsoleRequest{Identity: c.identity, Operation: &pb.MutateConsoleRequest_CancelTaskApproval{CancelTaskApproval: q}})
+	out, err := c.client.MutateConsole(ctx, &pb.MutateConsoleRequest{Identity: c.identity, Operation: &pb.MutateConsoleRequest_CancelTaskApproval{CancelTaskApproval: q}}, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
 	if err == nil && out.GetTaskCancel() == nil {
 		err = status.Error(codes.Internal, "missing task cancellation")
 	}
 	return out.GetTaskCancel(), err
 }
 func (c *remoteConsoleTasks) RecoverTaskApproval(ctx context.Context, q *pb.RecoverTaskApprovalRequest) (*pb.RecoverTaskApprovalResponse, error) {
-	out, err := c.client.MutateConsole(ctx, &pb.MutateConsoleRequest{Identity: c.identity, Operation: &pb.MutateConsoleRequest_RecoverTaskApproval{RecoverTaskApproval: q}})
+	out, err := c.client.MutateConsole(ctx, &pb.MutateConsoleRequest{Identity: c.identity, Operation: &pb.MutateConsoleRequest_RecoverTaskApproval{RecoverTaskApproval: q}}, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
 	if err == nil && out.GetTaskRecovery() == nil {
 		err = status.Error(codes.Internal, "missing task recovery")
 	}
 	return out.GetTaskRecovery(), err
+}
+
+func (c *remoteConsoleTasks) RestartTaskApproval(ctx context.Context, q *pb.RestartTaskApprovalRequest) (*pb.RestartTaskApprovalResponse, error) {
+	out, err := c.client.MutateConsole(ctx, &pb.MutateConsoleRequest{Identity: c.identity, Operation: &pb.MutateConsoleRequest_RestartTaskApproval{RestartTaskApproval: q}}, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
+	if err == nil && out.GetTaskRestart() == nil {
+		err = status.Error(codes.Internal, "missing task restart")
+	}
+	return out.GetTaskRestart(), err
 }
