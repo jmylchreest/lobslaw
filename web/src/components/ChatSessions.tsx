@@ -110,6 +110,9 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const discovered = useRef(new Set<string>());
   const discovering = useRef(new Set<string>());
   const loadedHistory = useRef(new Set<string>());
+  // Discovery that could not read the current attempt tries again, with backoff.
+  const retries = useRef(new Map<string, { timer?: number; attempt: number }>());
+  const recoverRef = useRef<(botId: string, name: string) => Promise<void>>(async () => {});
   const newest = useRef(new Map<string, TurnSnapshot>());
   const creating = useRef(new Map<string, boolean>());
   const mounted = useRef(true);
@@ -126,8 +129,11 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     mounted.current = true;
     const active = watchers.current;
+    const pending = retries.current;
     return () => {
       mounted.current = false;
+      for (const retry of pending.values()) window.clearTimeout(retry.timer);
+      pending.clear();
       for (const controller of active.values()) controller.abort();
       active.clear();
     };
@@ -235,17 +241,31 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     update(botId, (s) => ({ ...s, discoveredReply, ...contextForMessages(s.messages, s.replyContext, discoveredReply) }));
   }, [update]);
 
+  const retryDiscovery = useCallback((botId: string, name: string) => {
+    discovered.current.delete(botId);
+    const retry = retries.current.get(botId) ?? { attempt: 0 };
+    if (retry.timer !== undefined || !mounted.current) return;
+    retry.timer = window.setTimeout(() => {
+      retry.timer = undefined;
+      if (mounted.current) void recoverRef.current(botId, name);
+    }, Math.min(1200 * 2 ** retry.attempt, 30_000));
+    retry.attempt++;
+    retries.current.set(botId, retry);
+  }, []);
+
   const recover = useCallback(async (botId: string, name: string) => {
     if (discovering.current.has(botId)) return;
     discovering.current.add(botId);
     try {
       let fallback: Awaited<ReturnType<typeof api.latestChatTurn>> | undefined;
+      let refreshFailed = false;
       while (mounted.current && !discovered.current.has(botId) && !watchers.current.has(botId)) {
         discovered.current.add(botId);
         const latest = await api.latestChatTurn(botId).catch(error => {
           if (!fallback) throw error;
           // The invalidated answer still names the newest reply, but its attempt
-          // may be stale: keep the reply metadata and watch nothing.
+          // may be stale: keep the reply metadata, watch nothing, and read again later.
+          refreshFailed = true;
           return { ...fallback, turn: null };
         });
         if (!mounted.current) break;
@@ -254,6 +274,11 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
           continue;
         }
         restoreReply(botId, latest);
+        if (refreshFailed) {
+          retryDiscovery(botId, name);
+          break;
+        }
+        if (retries.current.get(botId)?.timer === undefined) retries.current.delete(botId);
         if (watchers.current.has(botId)) {
           // Send will refresh after releasing its watcher.
           discovered.current.delete(botId);
@@ -264,9 +289,10 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         watchers.current.set(botId, controller);
         await watch(botId, latest.turn, name, controller, true);
       }
-    } catch { discovered.current.delete(botId); }
+    } catch { retryDiscovery(botId, name); }
     finally { discovering.current.delete(botId); }
-  }, [restoreReply, watch]);
+  }, [restoreReply, retryDiscovery, watch]);
+  recoverRef.current = recover;
 
   const stopTurn = useCallback((botId: string, id: string) => {
     const controller = watchers.current.get(botId);

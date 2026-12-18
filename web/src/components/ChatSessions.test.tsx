@@ -152,20 +152,50 @@ describe("turn ordering", () => {
     expect(timer).not.toHaveBeenCalled();
   });
 
-  it("does not watch the invalidated attempt when the refresh fails", async () => {
+  it("does not watch the invalidated attempt when the refresh fails, and reads again later", async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
     let discover!: (result: Awaited<ReturnType<typeof api.latestChatTurn>>) => void;
+    const waiting = { ...completed, id: "pending", state: "waiting", event: "needs_confirmation", data: { promptId: "p1" } } as const;
     vi.mocked(api.latestChatTurn)
       .mockReturnValueOnce(new Promise(resolve => { discover = resolve; }))
-      .mockRejectedValueOnce(new Error("offline"));
-    const poll = vi.spyOn(api, "chatTurn");
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ turn: waiting });
+    const poll = vi.spyOn(api, "chatTurn").mockReturnValue(new Promise(() => {}));
     const { chat } = conversation("bracken");
-    const timer = vi.spyOn(window, "setTimeout");
     chat.history("bracken", [{ kind: "said", id: "stored-1", from: "bot", text: "Done", at: 1 }]);
     discover({ turn: { ...completed, id: "old", state: "waiting", event: "needs_confirmation" } });
-    for (let i = 0; i < 4; i++) await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(0);
     expect(api.latestChatTurn).toHaveBeenCalledTimes(2);
     expect(poll).not.toHaveBeenCalled();
-    expect(timer).not.toHaveBeenCalled();
+    // A genuinely waiting attempt is found once the endpoint answers again.
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(poll).toHaveBeenCalledWith("pending");
+  });
+
+  it("retries the first discovery with backoff after a failure", async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    vi.mocked(api.latestChatTurn)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ turn: null });
+    const { chat } = conversation("bracken");
+    void chat;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(3);
   });
 
   it("ignores a waiting poll received after Stop and admits the next send", async () => {
