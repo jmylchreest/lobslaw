@@ -12,6 +12,7 @@ import (
 	"net/textproto"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/emersion/go-message"
@@ -54,6 +55,10 @@ type Header struct {
 	InReplyTo  []string
 	References []string
 	Subject    string
+	// Recipients are the To and Cc addresses, lower-cased.
+	Recipients []string
+	// Date is the Date header; zero if it was missing or unreadable.
+	Date time.Time
 	// AuthResults are the Authentication-Results values, topmost first.
 	AuthResults []string
 	// Automatic is true for auto-replies, bounces and list or bulk mail.
@@ -92,9 +97,26 @@ func headerOf(h mail.Header) (Header, error) {
 	} else {
 		out.Subject = h.Get("Subject")
 	}
+	out.Recipients = recipientsOf(h)
+	out.Date, _ = h.Date()
 	out.AuthResults = h.Values("Authentication-Results")
 	out.Automatic = isAutomatic(h)
 	return out, nil
+}
+
+// recipientsOf returns the lower-cased To and Cc addresses; an unreadable list contributes none.
+func recipientsOf(h mail.Header) []string {
+	var out []string
+	for _, field := range []string{"To", "Cc"} {
+		list, err := h.AddressList(field)
+		if err != nil {
+			continue
+		}
+		for _, a := range list {
+			out = append(out, strings.ToLower(strings.TrimSpace(a.Address)))
+		}
+	}
+	return out
 }
 
 // isAutomatic reports mail no person typed: auto-replies, bounces, and bulk or list mail.

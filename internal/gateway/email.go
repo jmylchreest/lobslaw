@@ -452,7 +452,7 @@ func (h *EmailHandler) consider(ctx context.Context, src EmailSource, env mailbo
 		h.ignore(env.UID, "sender not in user_scopes", "sender", emailHash(hdr.From))
 		return nil
 	}
-	if err := mailbox.Authenticate(hdr, h.cfg.TrustedAuthservIDs, h.cfg.TrustedSenderDomains); err != nil {
+	if err := mailbox.Authenticate(hdr, h.cfg.TrustedAuthservIDs, h.cfg.TrustedSenderDomains, h.cfg.Address, time.Now()); err != nil {
 		h.ignore(env.UID, "sender not authenticated", "sender", emailHash(hdr.From), "err", err)
 		return nil
 	}

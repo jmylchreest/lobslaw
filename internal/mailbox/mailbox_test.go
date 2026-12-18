@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -102,6 +103,62 @@ func TestParseHeaderNeedsOneSender(t *testing.T) {
 	}
 }
 
+var (
+	testOwn = "bot@example.net"
+	testNow = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+)
+
+func TestAuthenticateDomainEvidenceNeedsRecipientAndDate(t *testing.T) {
+	t.Parallel()
+	trusted := []string{trustedServer}
+	binding := []string{"example.com"}
+	domain := []string{trustedServer + "; dkim=pass header.d=example.com"}
+	auth := []string{trustedServer + "; auth=pass smtp.auth=alice@example.com"}
+	day := 24 * time.Hour
+	cases := map[string]struct {
+		results []string
+		to      []string
+		date    time.Time
+		ok      bool
+	}{
+		"fresh, in To or Cc":   {domain, []string{"bob@example.org", testOwn}, testNow.Add(-time.Hour), true},
+		"bot missing":          {domain, []string{"bob@example.org"}, testNow, false},
+		"no recipients":        {domain, nil, testNow, false},
+		"stale":                {domain, []string{testOwn}, testNow.Add(-MaxMessageAge - time.Minute), false},
+		"inside the window":    {domain, []string{testOwn}, testNow.Add(-MaxMessageAge + time.Minute), true},
+		"missing date":         {domain, []string{testOwn}, time.Time{}, false},
+		"far future":           {domain, []string{testOwn}, testNow.Add(30 * day), false},
+		"smtp.auth skips both": {auth, nil, time.Time{}, true},
+	}
+	for name, tc := range cases {
+		h := Header{From: "alice@example.com", AuthResults: tc.results, Recipients: tc.to, Date: tc.date}
+		err := Authenticate(h, trusted, binding, testOwn, testNow)
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: err = %v, want ok=%v", name, err, tc.ok)
+		}
+		if err != nil && !errors.Is(err, ErrNotAuthenticated) {
+			t.Errorf("%s: err %v is not ErrNotAuthenticated", name, err)
+		}
+	}
+}
+
+func TestParseHeaderReadsRecipientsAndDate(t *testing.T) {
+	t.Parallel()
+	h, err := ParseHeader(rawMail("From: a@example.com\nTo: B <B@Example.org>, c@example.org\nCc: Bot@Example.net\nDate: Fri, 18 Dec 2026 09:00:00 +0000\nSubject: x\n", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"b@example.org", "c@example.org", "bot@example.net"}; !slices.Equal(h.Recipients, want) {
+		t.Errorf("recipients = %v, want %v", h.Recipients, want)
+	}
+	if !h.Date.Equal(testNow) {
+		t.Errorf("date = %v, want %v", h.Date, testNow)
+	}
+	if h, _ = ParseHeader(rawMail("From: a@example.com\nDate: nonsense\n", "")); !h.Date.IsZero() {
+		t.Errorf("unreadable date = %v, want zero", h.Date)
+	}
+}
+
 func TestAuthenticate(t *testing.T) {
 	t.Parallel()
 	trusted := []string{trustedServer, "*.messagingengine.com"}
@@ -129,7 +186,7 @@ func TestAuthenticate(t *testing.T) {
 		"wildcard does not match the apex": {"alice@example.com", []string{"messagingengine.com; dmarc=pass header.from=example.com"}, false},
 	}
 	for name, tc := range cases {
-		err := Authenticate(Header{From: tc.from, AuthResults: tc.results}, trusted, binding)
+		err := Authenticate(Header{From: tc.from, AuthResults: tc.results, Recipients: []string{testOwn}, Date: testNow}, trusted, binding, testOwn, testNow)
 		if (err == nil) != tc.ok {
 			t.Errorf("%s: err = %v, want ok=%v", name, err, tc.ok)
 		}
