@@ -12,7 +12,7 @@ import (
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
-func createRestartFixture(t *testing.T, contract uint32, review bool) (*TaskApprovalStore, *InboxService, *pb.CreateTaskApprovalResponse) {
+func createRestartFixture(t *testing.T, contract uint32, review, selfContained bool) (*TaskApprovalStore, *InboxService, *pb.CreateTaskApprovalResponse) {
 	t.Helper()
 	raft, fsm := newTestRaft(t)
 	activateDirect(t, fsm.store, contract)
@@ -32,7 +32,7 @@ func createRestartFixture(t *testing.T, contract uint32, review bool) (*TaskAppr
 	}
 	created, err := tasks.CreateTaskApproval(t.Context(), &pb.CreateTaskApprovalRequest{
 		Owner: "user:alice", Actor: "bot:worker", BudgetPolicy: &pb.TaskBudget{ToolCalls: 5},
-		Inbox: item, SelfContainedInbox: true,
+		Inbox: item, SelfContainedInbox: selfContained,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func finishUncertainRestart(t *testing.T, tasks *TaskApprovalStore, inbox *Inbox
 }
 
 func TestRestartUncertainLinkedTask(t *testing.T) {
-	tasks, inbox, created := createRestartFixture(t, contractTaskRestart, false)
+	tasks, inbox, created := createRestartFixture(t, contractTaskRestart, false, true)
 	failed := finishUncertainRestart(t, tasks, inbox, created.Record, created.Inbox)
 	item, err := inbox.Get(t.Context(), created.Inbox.Recipient, created.Inbox.Id)
 	if err != nil || item.Status != pb.InboxStatus_INBOX_STATUS_FAILED || item.CompletedAt == nil {
@@ -142,7 +142,7 @@ func restartAndFailAgain(t *testing.T, tasks *TaskApprovalStore, inbox *InboxSer
 }
 
 func TestRestartRequiresMissingOrExpiredCheckpoint(t *testing.T) {
-	tasks, _, created := createRestartFixture(t, contractTaskRestart, false)
+	tasks, _, created := createRestartFixture(t, contractTaskRestart, false, true)
 	r := claimApprovalTask(t, tasks, approveTask(t, tasks, pauseTask(t, tasks, created.Record)))
 	now := time.Now().Add(TaskExecutionTTL + time.Second)
 	tasks.now = func() time.Time { return now }
@@ -170,7 +170,7 @@ func TestRestartDoesNotRefreshExpiredCallerAuthority(t *testing.T) {
 }
 
 func TestTaskRestartContractGate(t *testing.T) {
-	tasks, inbox, created := createRestartFixture(t, contractReviewHistory, true)
+	tasks, inbox, created := createRestartFixture(t, contractReviewHistory, true, true)
 	if created.Record.SelfContainedInbox != nil {
 		t.Fatal("admission marker was written before contract 15")
 	}
@@ -185,8 +185,57 @@ func TestTaskRestartContractGate(t *testing.T) {
 	}
 }
 
+func TestRestartInboxWithExplicitlyFalseSelfContainedMarker(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		review bool
+	}{
+		{name: "trusted review dispatch", review: true},
+		{name: "ordinary task", review: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			tasks, inbox, created := createRestartFixture(t, contractTaskRestart, tc.review, false)
+			failed := finishUncertainRestart(t, tasks, inbox, created.Record, created.Inbox)
+			stored, err := tasks.store.loadStoredTask(failed.Id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stored.SelfContainedInbox == nil || stored.GetSelfContainedInbox() {
+				t.Fatalf("stored SelfContainedInbox = %t (present %t), want explicit false", stored.GetSelfContainedInbox(), stored.SelfContainedInbox != nil)
+			}
+			if stored.State != pb.TaskApprovalState_TASK_APPROVAL_STATE_OUTCOME_UNKNOWN || stored.Continuation != nil || stored.Recoverable {
+				t.Fatalf("want uncertain task without a checkpoint, got %v", stored)
+			}
+			got, err := tasks.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: failed.Id, Owner: failed.Owner})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.GetRecord().GetRestartable() != tc.review {
+				t.Errorf("Restartable = %t, want %t", got.GetRecord().GetRestartable(), tc.review)
+			}
+			out, err := tasks.RestartTaskApproval(ctx, &pb.RestartTaskApprovalRequest{
+				Id: failed.Id, Owner: failed.Owner, Revision: failed.Revision, AcknowledgeDuplicateRisk: true,
+			})
+			if !tc.review {
+				if status.Code(err) != codes.FailedPrecondition {
+					t.Fatalf("ordinary task restart = %v, want FailedPrecondition", err)
+				}
+				return
+			}
+			if err != nil || out.GetRecord().GetId() != created.Record.Id || out.GetRecord().GetState() != pb.TaskApprovalState_TASK_APPROVAL_STATE_READY {
+				t.Fatalf("requeued review task = %v, %v", out, err)
+			}
+			item, err := inbox.Get(ctx, created.Inbox.Recipient, created.Inbox.Id)
+			if err != nil || item.GetId() != created.Inbox.Id || item.GetTaskId() != created.Record.Id || item.GetStatus() != pb.InboxStatus_INBOX_STATUS_PENDING {
+				t.Fatalf("requeued review inbox = %v, %v", item, err)
+			}
+		})
+	}
+}
+
 func TestUnclassifiedLegacyInboxCannotRestart(t *testing.T) {
-	tasks, inbox, created := createRestartFixture(t, contractReviewHistory, false)
+	tasks, inbox, created := createRestartFixture(t, contractReviewHistory, false, true)
 	failed := finishUncertainRestart(t, tasks, inbox, created.Record, created.Inbox)
 	activateDirect(t, tasks.store, contractTaskRestart)
 	ctx := t.Context()
