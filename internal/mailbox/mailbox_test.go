@@ -142,6 +142,35 @@ func TestAuthenticateDomainEvidenceNeedsRecipientAndDate(t *testing.T) {
 	}
 }
 
+func TestParseHeaderFlagsRepeatedAddressing(t *testing.T) {
+	t.Parallel()
+	base := "To: bot@example.net\nDate: Fri, 18 Dec 2026 09:00:00 +0000\nSubject: x\n"
+	for name, extra := range map[string]string{
+		"second Date": "Date: Fri, 18 Dec 2026 09:30:00 +0000\n",
+		"second Cc":   "Cc: bot@example.net\nCc: x@example.org\n",
+		"second To":   "To: bot@example.net\n",
+	} {
+		h, err := ParseHeader(rawMail("From: a@example.com\n"+extra+base, ""))
+		if err != nil || !h.RepeatedAddressing {
+			t.Errorf("%s: err %v, repeated %v, want repeated", name, err, h.RepeatedAddressing)
+		}
+		err = Authenticate(Header{From: "a@example.com", AuthResults: []string{trustedServer + "; dkim=pass header.d=example.com"}, Recipients: []string{testOwn}, Date: testNow, RepeatedAddressing: true}, []string{trustedServer}, []string{"example.com"}, testOwn, testNow)
+		if !errors.Is(err, ErrNotAuthenticated) {
+			t.Errorf("%s: err = %v, want refused", name, err)
+		}
+	}
+	if h, _ := ParseHeader(rawMail("From: a@example.com\n"+base, "")); h.RepeatedAddressing {
+		t.Error("single headers flagged as repeated")
+	}
+}
+
+func TestParseHeaderRefusesARepeatedFrom(t *testing.T) {
+	t.Parallel()
+	if _, err := ParseHeader(rawMail("From: eve@example.org\nFrom: alice@example.com\nSubject: x\n", "")); !errors.Is(err, ErrNoSender) {
+		t.Errorf("err = %v, want ErrNoSender", err)
+	}
+}
+
 func TestParseHeaderReadsRecipientsAndDate(t *testing.T) {
 	t.Parallel()
 	h, err := ParseHeader(rawMail("From: a@example.com\nTo: B <B@Example.org>, c@example.org\nCc: Bot@Example.net\nDate: Fri, 18 Dec 2026 09:00:00 +0000\nSubject: x\n", ""))

@@ -838,6 +838,9 @@ func TestEmailRefusesADomainSignedReplay(t *testing.T) {
 		"stale Date":           {emailTextTo(emailTestOwner, "To: "+emailTestBot, date(30*day), "r5@example.com", emailTestPass, "hi"), false},
 		"missing Date":         {emailTextTo(emailTestOwner, "To: "+emailTestBot, "", "r6@example.com", emailTestPass, "hi"), false},
 		"unreadable Date":      {emailTextTo(emailTestOwner, "To: "+emailTestBot, "yesterday-ish", "r7@example.com", emailTestPass, "hi"), false},
+		"prepended Date":       {emailTextTo(emailTestOwner, "To: "+emailTestBot, date(time.Minute)+"\nDate: "+date(30*day), "r10@example.com", emailTestPass, "hi"), false},
+		"prepended Cc":         {emailTextTo(emailTestOwner, "To: bob@example.org\nCc: "+emailTestBot+"\nCc: carol@example.org", date(time.Minute), "r11@example.com", emailTestPass, "hi"), false},
+		"prepended From":       {"From: " + emailTestOwner + "\n" + emailTextTo("eve@example.org", "To: "+emailTestBot, date(time.Minute), "r12@example.com", emailTestPass, "hi"), false},
 		"Date far ahead":       {emailTextTo(emailTestOwner, "To: "+emailTestBot, date(-30*day), "r8@example.com", emailTestPass, "hi"), false},
 	}
 	for name, tc := range cases {

@@ -55,6 +55,9 @@ func Authenticate(h Header, trustedServers, bindingDomains []string, own string,
 
 // checkAddressed refuses a domain-signed message that was not sent to own or is not recent, since a replay keeps its signature.
 func checkAddressed(h Header, own string, now time.Time) error {
+	if h.RepeatedAddressing {
+		return fmt.Errorf("%w: domain evidence needs one To, Cc and Date header each", ErrNotAuthenticated)
+	}
 	if own == "" || !slices.Contains(h.Recipients, strings.ToLower(strings.TrimSpace(own))) {
 		return fmt.Errorf("%w: domain evidence needs this mailbox in To or Cc", ErrNotAuthenticated)
 	}
