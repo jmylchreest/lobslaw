@@ -6338,10 +6338,12 @@ type PolicyRule struct {
 	// never see again: it makes listing and revoking approval-derived
 	// rules a single command, rather than asking someone to recognise
 	// their own past taps in an undifferentiated rule list.
-	CreatedBy     string                 `protobuf:"bytes,9,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CreatedBy string                 `protobuf:"bytes,9,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// Revision of the operator config that seeded this rule. Zero is unversioned.
+	ConfigRevision uint64 `protobuf:"varint,11,opt,name=config_revision,json=configRevision,proto3" json:"config_revision,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *PolicyRule) Reset() {
@@ -6442,6 +6444,13 @@ func (x *PolicyRule) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *PolicyRule) GetConfigRevision() uint64 {
+	if x != nil {
+		return x.ConfigRevision
+	}
+	return 0
 }
 
 type Condition struct {
@@ -26241,7 +26250,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\adry_run\x18\x03 \x01(\bR\x06dryRun\"T\n" +
 	"\x1bRevokeSessionGrantsResponse\x12\x18\n" +
 	"\arevoked\x18\x01 \x03(\tR\arevoked\x12\x1b\n" +
-	"\tnot_found\x18\x02 \x03(\tR\bnotFound\"\xc5\x02\n" +
+	"\tnot_found\x18\x02 \x03(\tR\bnotFound\"\xee\x02\n" +
 	"\n" +
 	"PolicyRule\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
@@ -26258,7 +26267,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"created_by\x18\t \x01(\tR\tcreatedBy\x129\n" +
 	"\n" +
 	"created_at\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"C\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12'\n" +
+	"\x0fconfig_revision\x18\v \x01(\x04R\x0econfigRevision\"C\n" +
 	"\tCondition\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x0e\n" +
 	"\x02op\x18\x02 \x01(\tR\x02op\x12\x14\n" +

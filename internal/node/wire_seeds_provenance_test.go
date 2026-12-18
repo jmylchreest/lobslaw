@@ -38,13 +38,15 @@ func TestReconcileKeepsWhatIsStillJustified(t *testing.T) {
 		{"an approval a person tapped", "approval:01ABC", policy.ApprovalRulePrefix + "01ABC", false,
 			"only the person who granted it may revoke it"},
 
-		// Adoption: unstamped, but demonstrably ours.
+		// Keep configured IDs even when provenance is unavailable.
 		{"an unstamped rule matching config", "op-allow-git", "", false,
-			"the id is in config, so we wrote it"},
+			"the id is in config and adoption requires operator consent"},
 		{"an unstamped builtin seed", "lobslaw-builtin-read_file", "", false,
 			"the id is a live seed target, so we wrote it"},
 
 		// Genuinely foreign.
+		{"an operator-managed rule matching nothing", "manual", "operator", false,
+			"only the operator manages this rule"},
 		{"an unstamped rule matching nothing", "left-over-from-a-test", "", true,
 			"nothing here would write this today"},
 	}

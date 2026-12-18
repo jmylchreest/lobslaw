@@ -20,9 +20,14 @@ func TestAddRuleLeaderOnlyPreservesNonConfigRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		configRule := &lobslawv1.PolicyRule{Id: id, Subject: "*", Effect: "deny", CreatedBy: RuleSourceConfig}
-		resp, err := s.AddRuleLeaderOnly(t.Context(), &lobslawv1.AddRuleRequest{Rule: configRule})
-		if resp != nil || err != nil {
-			t.Fatalf("seeding over %q returned %v, %v", id, resp, err)
+		result, err := s.AddRuleLeaderOnly(t.Context(), configRule, 0, false)
+		if result.Written || err != nil {
+			t.Fatalf("seeding over %q returned %+v, %v", id, result, err)
+		}
+		configRule.ConfigRevision = 2
+		result, err = s.AddRuleLeaderOnly(t.Context(), configRule, 2, true)
+		if err != nil || result.Written || result.Unstamped {
+			t.Fatalf("seeding over %q with adoption returned %+v, %v", id, result, err)
 		}
 		after, err := s.GetRule(id)
 		if err != nil || !proto.Equal(before, after) {

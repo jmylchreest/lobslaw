@@ -3,9 +3,12 @@ package node
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/hashicorp/raft"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
@@ -18,63 +21,234 @@ import (
 )
 
 func TestPolicyConfigSeedingAfterLeadershipTransfer(t *testing.T) {
-	ctx := t.Context()
-	nodes := shutdownCluster(t)
-	leader, follower := nodes[0], nodes[1]
-	leader.policySvc = policy.NewService(leader.raft)
-	follower.policySvc = policy.NewService(follower.raft)
-	follower.leaderGate = singleton.NewLeaderGate(follower.raft)
-	follower.raft.SetLeadershipCallback(follower.leaderGate.Publish)
+	nodes := policySeedCluster(t)
+	leader, newer, equal := nodes[0], nodes[1], nodes[2]
 
-	policyRule := func(id, source, effect string) *pb.PolicyRule {
-		return &pb.PolicyRule{
-			Id: id, CreatedBy: source, Effect: effect,
-			Subject: "user:alice", Action: "github:review", Resource: "*",
+	old := testPolicyRule("review", policy.RuleSourceConfig, "allow", 1)
+	omitted := testPolicyRule("omitted-rule", policy.RuleSourceConfig, "allow", 1)
+	approval := testPolicyRule("approval:manual", policy.ApprovalRulePrefix+"manual", "allow", 0)
+	manual := testPolicyRule("manual-rule", "", "allow", 0)
+	putPolicyRules(t, leader, old, omitted, approval, manual)
+
+	updated := testPolicyRule(old.Id, policy.RuleSourceConfig, "deny", 2)
+	added := testPolicyRule("new-review-rule", policy.RuleSourceConfig, "deny", 2)
+	configurePolicyRules(newer, 2, updated, approval, manual, added)
+	logs := &lockedBuffer{}
+	newer.log = slog.New(slog.NewTextHandler(logs, nil))
+	if err := newer.seedDefaultPolicyRules(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	newer.startPolicyConfigSeeding(t.Context(), 0)
+	assertPolicyRuleMissing(t, leader, added.Id)
+
+	transferPolicyLeadership(t, leader, newer, "shutdown-b")
+	waitForPolicyRules(t, nodes, updated, added, omitted, approval, manual)
+	warning := `level=WARN msg="unstamped rule shares an id with config; set policy.adopt_unstamped to adopt" ids=[manual-rule]`
+	waitForRoutineReplication(t, func() bool { return strings.Contains(logs.String(), warning) })
+
+	// The next leader has the same revision and omits the rule stamped at 2.
+	// Enable adoption here to exercise both provenance decisions on acquisition.
+	marker := testPolicyRule("equal-revision-new-rule", policy.RuleSourceConfig, "deny", 2)
+	configurePolicyRules(equal, 2, updated, approval, manual, marker)
+	equal.cfg.Policy.AdoptUnstamped = true
+	adoptionLogs := &lockedBuffer{}
+	equal.log = slog.New(slog.NewTextHandler(adoptionLogs, nil))
+	equal.startPolicyConfigSeeding(t.Context(), 0)
+	transferPolicyLeadership(t, newer, equal, "shutdown-c")
+
+	adopted := testPolicyRule(manual.Id, policy.RuleSourceConfig, "deny", 2)
+	waitForPolicyRules(t, nodes, marker, updated, added, adopted, approval)
+	if !strings.Contains(adoptionLogs.String(), `level=INFO msg="policy: adopted unstamped rule" id=manual-rule rules_revision=2`) {
+		t.Errorf("missing adoption log: %s", adoptionLogs.String())
+	}
+	// Give an acquisition-time reconciliation pass time to run after the last seed.
+	for deadline := time.Now().Add(150 * time.Millisecond); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		for _, n := range nodes {
+			got, err := storedRule(n, added.Id)
+			if err != nil || !proto.Equal(got, added) {
+				t.Fatalf("equal revision deleted %q: got %v, %v", added.Id, got, err)
+			}
 		}
 	}
-	old := policyRule("review", policy.RuleSourceConfig, "deny")
-	omitted := policyRule("newer-config-only", policy.RuleSourceConfig, "allow")
-	approval := policyRule("approval:manual", policy.ApprovalRulePrefix+"manual", "deny")
-	manual := policyRule("manual-rule", "", "deny")
-	for _, rule := range []*pb.PolicyRule{old, omitted, approval, manual} {
-		if _, err := leader.policySvc.AddRule(ctx, &pb.AddRuleRequest{Rule: rule}); err != nil {
+}
+
+func TestPolicyConfigSeedingTransferBackKeepsNewerRule(t *testing.T) {
+	nodes := policySeedCluster(t)
+	newer, older := nodes[0], nodes[1]
+	deny := testPolicyRule("review", policy.RuleSourceConfig, "deny", 2)
+	allow := testPolicyRule(deny.Id, policy.RuleSourceConfig, "allow", 1)
+	olderOnly := testPolicyRule("older-only", policy.RuleSourceConfig, "allow", 1)
+	configurePolicyRules(newer, 2, deny)
+	configurePolicyRules(older, 1, olderOnly, allow)
+	if err := newer.seedDefaultPolicyRules(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitForPolicyRules(t, nodes, deny)
+	newer.startPolicyConfigSeeding(t.Context(), newer.raft.Raft.CurrentTerm())
+
+	logs := &lockedBuffer{}
+	older.log = slog.New(slog.NewTextHandler(logs, nil))
+	older.startPolicyConfigSeeding(t.Context(), 0)
+	transferPolicyLeadership(t, newer, older, "shutdown-b")
+	warning := `level=WARN msg="config older than cluster; not seeding policy rules" rules_revision=1 cluster_revision=2`
+	waitForRoutineReplication(t, func() bool { return strings.Contains(logs.String(), warning) })
+	if strings.Count(logs.String(), warning) != 1 {
+		t.Errorf("wanted one stale-config warning: %s", logs.String())
+	}
+	for _, n := range nodes {
+		assertPolicyRuleMissing(t, n, olderOnly.Id)
+		got, err := storedRule(n, deny.Id)
+		if err != nil || !proto.Equal(got, deny) {
+			t.Fatalf("older leader changed rule: got %v, %v; want %v", got, err, deny)
+		}
+	}
+	transferPolicyLeadership(t, older, newer, "shutdown-a")
+	waitForPolicyRules(t, nodes, deny)
+}
+
+func TestPolicyConfigSeedingUnsetRevisionSkipsAcquisition(t *testing.T) {
+	nodes := policySeedCluster(t)
+	leader, follower := nodes[0], nodes[1]
+	rule := testPolicyRule("review", policy.RuleSourceConfig, "allow", 0)
+	configurePolicyRules(follower, 0, rule)
+	logs := &lockedBuffer{}
+	follower.log = slog.New(slog.NewTextHandler(logs, nil))
+	follower.startPolicyConfigSeeding(t.Context(), 0)
+	if !strings.Contains(logs.String(), `level=INFO msg="policy: set policy.rules_revision to enable seeding on leadership changes"`) {
+		t.Errorf("missing revision hint: %s", logs.String())
+	}
+	transferPolicyLeadership(t, leader, follower, "shutdown-b")
+	for deadline := time.Now().Add(150 * time.Millisecond); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		assertPolicyRuleMissing(t, follower, rule.Id)
+	}
+	// The same configuration still seeds on the leader's startup path.
+	if err := follower.seedDefaultPolicyRules(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitForPolicyRules(t, nodes, rule)
+}
+
+func TestPolicyConfigStartupReconciliationChecksRevision(t *testing.T) {
+	nodes := policySeedCluster(t)
+	leader := nodes[0]
+	kept := testPolicyRule("kept-rule", policy.RuleSourceConfig, "deny", 2)
+	omitted := testPolicyRule("omitted-rule", policy.RuleSourceConfig, "deny", 2)
+	putPolicyRules(t, leader, kept, omitted)
+	configurePolicyRules(leader, 1, kept)
+	if err := leader.seedDefaultPolicyRules(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitForPolicyRules(t, nodes, kept, omitted)
+
+	leader.cfg.Policy.RulesRevision = 2
+	if err := leader.seedDefaultPolicyRules(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range nodes {
+		waitForRoutineReplication(t, func() bool {
+			_, err := storedRule(n, omitted.Id)
+			return errors.Is(err, types.ErrNotFound)
+		})
+	}
+	waitForPolicyRules(t, nodes, kept)
+}
+
+func TestPolicyConfigStartupKeepsUnstampedBuiltinID(t *testing.T) {
+	n := scheduledContextNode(t, compute.NewMockProvider())
+	n.policySvc = policy.NewService(n.raft)
+	if err := n.toolRegistry.Register(tools.WriteToolDef()); err != nil {
+		t.Fatal(err)
+	}
+	manual := testPolicyRule("lobslaw-builtin-write_file", "", "allow", 0)
+	putPolicyRules(t, n, manual)
+	configurePolicyRules(n, 2, manual)
+	logs := &lockedBuffer{}
+	n.log = slog.New(slog.NewTextHandler(logs, nil))
+
+	if err := n.seedDefaultPolicyRules(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitForPolicyRules(t, []*Node{n}, manual)
+	if !strings.Contains(logs.String(), "ids=[lobslaw-builtin-write_file]") {
+		t.Errorf("missing collision warning: %s", logs.String())
+	}
+
+	n.cfg.Policy.AdoptUnstamped = true
+	if err := n.seedDefaultPolicyRules(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	adopted := testPolicyRule(manual.Id, policy.RuleSourceConfig, "deny", 2)
+	waitForPolicyRules(t, []*Node{n}, adopted)
+}
+
+func policySeedCluster(t *testing.T) []*Node {
+	t.Helper()
+	nodes := shutdownCluster(t)
+	for _, n := range nodes {
+		n.policySvc = policy.NewService(n.raft)
+		n.toolRegistry = tools.NewRegistry()
+		n.leaderGate = singleton.NewLeaderGate(n.raft)
+		n.raft.SetLeadershipCallback(n.leaderGate.Publish)
+	}
+	return nodes
+}
+
+func testPolicyRule(id, source, effect string, revision uint64) *pb.PolicyRule {
+	return &pb.PolicyRule{
+		Id: id, CreatedBy: source, Effect: effect, ConfigRevision: revision,
+		Subject: "user:alice", Action: "github:review", Resource: "*",
+	}
+}
+
+func configurePolicyRules(n *Node, revision int64, rules ...*pb.PolicyRule) {
+	n.cfg.Policy.RulesRevision = revision
+	for _, rule := range rules {
+		effect := rule.Effect
+		if rule.CreatedBy != policy.RuleSourceConfig {
+			effect = "deny"
+		}
+		n.cfg.Policy.Rules = append(n.cfg.Policy.Rules, config.PolicyRuleConfig{
+			ID: rule.Id, Subject: rule.Subject, Action: rule.Action, Resource: rule.Resource, Effect: effect,
+		})
+	}
+}
+
+func putPolicyRules(t *testing.T, n *Node, rules ...*pb.PolicyRule) {
+	t.Helper()
+	for _, rule := range rules {
+		if _, err := n.policySvc.AddRule(t.Context(), &pb.AddRuleRequest{Rule: rule}); err != nil {
 			t.Fatal(err)
 		}
 	}
+}
 
-	added := policyRule("new-review-rule", policy.RuleSourceConfig, "allow")
-	updated := policyRule(old.Id, policy.RuleSourceConfig, "allow")
-	for _, rule := range []*pb.PolicyRule{updated, approval, manual, added} {
-		follower.cfg.Policy.Rules = append(follower.cfg.Policy.Rules, config.PolicyRuleConfig{
-			ID: rule.Id, Subject: rule.Subject, Action: rule.Action, Resource: rule.Resource, Effect: "allow",
-		})
-	}
-	if follower.raft.IsLeader() {
-		t.Fatal("expected the seeder node to start as a follower")
-	}
-	if err := follower.seedDefaultPolicyRules(ctx); err != nil {
+func transferPolicyLeadership(t *testing.T, from, to *Node, id string) {
+	t.Helper()
+	if err := from.raft.Raft.LeadershipTransferToServer(raft.ServerID(id), raft.ServerAddress(id)).Error(); err != nil {
 		t.Fatal(err)
 	}
-	follower.startPolicyConfigSeeding(ctx)
-	if _, err := storedRule(leader, added.Id); !errors.Is(err, types.ErrNotFound) {
-		t.Fatalf("rule before leadership transfer: got %v, want not found", err)
-	}
+	waitForRoutineReplication(t, to.raft.IsLeader)
+}
 
-	if err := leader.raft.Raft.LeadershipTransferToServer("shutdown-b", "shutdown-b").Error(); err != nil {
-		t.Fatal(err)
-	}
-	waitForRoutineReplication(t, follower.raft.IsLeader)
+func waitForPolicyRules(t *testing.T, nodes []*Node, rules ...*pb.PolicyRule) {
+	t.Helper()
 	for _, n := range nodes {
 		waitForRoutineReplication(t, func() bool {
-			got, err := storedRule(n, added.Id)
-			return err == nil && proto.Equal(got, added)
-		})
-		for _, want := range []*pb.PolicyRule{updated, omitted, approval, manual} {
-			got, err := storedRule(n, want.Id)
-			if err != nil || !proto.Equal(got, want) {
-				t.Errorf("rule %q after leadership transfer: got %v, %v; want %v", want.Id, got, err, want)
+			for _, want := range rules {
+				got, err := storedRule(n, want.Id)
+				if err != nil || !proto.Equal(got, want) {
+					return false
+				}
 			}
-		}
+			return true
+		})
+	}
+}
+
+func assertPolicyRuleMissing(t *testing.T, n *Node, id string) {
+	t.Helper()
+	if _, err := storedRule(n, id); !errors.Is(err, types.ErrNotFound) {
+		t.Fatalf("rule %q: got %v, want not found", id, err)
 	}
 }
 

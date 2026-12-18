@@ -492,8 +492,13 @@ type StorageMountConfig struct {
 // policy, plus the rules seeded into raft at boot.
 type PolicyConfig struct {
 	Enabled bool `koanf:"enabled"`
+	// RulesRevision enables seeding on leadership changes when positive.
+	// Increase it whenever the operator rules change.
+	RulesRevision int64 `koanf:"rules_revision,omitempty"`
+	// AdoptUnstamped lets config replace a matching rule with no provenance.
+	AdoptUnstamped bool `koanf:"adopt_unstamped,omitempty"`
 	// Rules are operator-declared [[policy.rules]] entries seeded
-	// at boot via raft. Each rule mirrors lobslawv1.PolicyRule
+	// via raft. Each rule mirrors lobslawv1.PolicyRule
 	// fields. Subjects MUST be "kind:value" (scope:owner,
 	// user:alice, role:admin), "*", or empty (both wildcards match
 	// everyone). A bare string like "owner", an empty value like

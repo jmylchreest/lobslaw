@@ -26,6 +26,8 @@ type PolicyRule struct {
 	// the created_by column came to report nothing on a live node.
 	CreatedBy string    `json:"created_by,omitempty"`
 	CreatedAt time.Time `json:"created_at,omitzero"`
+	// ConfigRevision is the operator config revision that seeded the rule.
+	ConfigRevision uint64 `json:"config_revision,omitempty"`
 }
 
 // Condition is an additional predicate that must hold for the rule

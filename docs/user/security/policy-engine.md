@@ -452,9 +452,11 @@ Every policy evaluation that results in a `tool:exec` produces an audit record:
 
 These land in `audit/audit-YYYYMMDD.jsonl` and (if `[audit.raft]` is set) replicate via Raft to peers. See [Operating → Audit](../operating/cli.md) for retrieval.
 
-## Hot reload
+## Applying config changes
 
-`SIGHUP` reloads `config.toml`, including the `[[policy.rules]]` blocks. New rules apply on the next call; in-flight calls keep the rules they evaluated against. There is no "restart needed" workflow for policy changes.
+Restart nodes to load edits to `[[policy.rules]]`. A node with a current
+`rules_revision` seeds its local rules when it starts as leader or gains Raft
+leadership. See [rolling out rule changes](../configuration/policy-rules.md#rolling-out-rule-changes).
 
 ## Reference
 

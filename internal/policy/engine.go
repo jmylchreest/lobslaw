@@ -341,15 +341,16 @@ func protoToRule(p *lobslawv1.PolicyRule) types.PolicyRule {
 		conds = append(conds, types.Condition{Key: c.Key, Op: c.Op, Value: c.Value})
 	}
 	out := types.PolicyRule{
-		ID:         p.Id,
-		Subject:    p.Subject,
-		Action:     p.Action,
-		Resource:   p.Resource,
-		Effect:     types.Effect(p.Effect),
-		Conditions: conds,
-		Priority:   int(p.Priority),
-		Scope:      p.Scope,
-		CreatedBy:  p.CreatedBy,
+		ID:             p.Id,
+		Subject:        p.Subject,
+		Action:         p.Action,
+		Resource:       p.Resource,
+		Effect:         types.Effect(p.Effect),
+		Conditions:     conds,
+		Priority:       int(p.Priority),
+		Scope:          p.Scope,
+		CreatedBy:      p.CreatedBy,
+		ConfigRevision: p.ConfigRevision,
 	}
 	if p.CreatedAt != nil {
 		out.CreatedAt = p.CreatedAt.AsTime()

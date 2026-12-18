@@ -97,31 +97,64 @@ func (s *Service) AddRule(ctx context.Context, req *lobslawv1.AddRuleRequest) (*
 	return s.addRule(ctx, req, s.raft.ApplyOrForward)
 }
 
-// AddRuleLeaderOnly applies a rule during leader-gated policy seeding.
-// For a config seed, a nil response and nil error mean an existing rule
-// with different provenance took precedence.
-func (s *Service) AddRuleLeaderOnly(ctx context.Context, req *lobslawv1.AddRuleRequest) (*lobslawv1.AddRuleResponse, error) {
-	if req.GetRule().GetCreatedBy() != RuleSourceConfig {
-		return s.addRule(ctx, req, s.raft.ApplyContext)
-	}
-	var skipped bool
-	resp, err := s.addRule(ctx, req, func(ctx context.Context, data []byte, timeout time.Duration) (any, error) {
+type SeedRuleResult struct {
+	Written         bool
+	ClusterRevision uint64
+	Unstamped       bool
+}
+
+// AddRuleLeaderOnly applies a seed if the cluster revision and stored
+// provenance permit it. Builtin seeds retain ownership of their legacy IDs.
+func (s *Service) AddRuleLeaderOnly(ctx context.Context, rule *lobslawv1.PolicyRule, revision uint64, adoptUnstamped bool) (SeedRuleResult, error) {
+	var result SeedRuleResult
+	_, err := s.addRule(ctx, &lobslawv1.AddRuleRequest{Rule: rule}, func(ctx context.Context, data []byte, timeout time.Duration) (any, error) {
 		return s.raft.ApplyContextIf(ctx, data, timeout, func() (bool, error) {
-			cur, err := s.GetRule(req.Rule.Id)
-			if errors.Is(err, types.ErrNotFound) {
-				return true, nil
-			}
-			if err != nil {
-				return false, err
-			}
-			skipped = cur.GetCreatedBy() != RuleSourceConfig
-			return !skipped, nil
+			write, err := s.checkSeed(rule, revision, adoptUnstamped, &result)
+			result.Written = write
+			return write, err
 		})
 	})
-	if skipped {
-		return nil, nil
+	if err != nil {
+		result.Written = false
 	}
-	return resp, err
+	return result, err
+}
+
+func (s *Service) checkSeed(want *lobslawv1.PolicyRule, revision uint64, adoptUnstamped bool, result *SeedRuleResult) (bool, error) {
+	cluster, err := s.ConfigRulesRevision()
+	result.ClusterRevision = cluster
+	if err != nil || revision < cluster {
+		return false, err
+	}
+	cur, err := s.GetRule(want.Id)
+	switch {
+	case errors.Is(err, types.ErrNotFound):
+		return true, nil
+	case err != nil:
+		return false, err
+	case cur.CreatedBy == "":
+		result.Unstamped = true
+		return want.CreatedBy == RuleSourceSeed || adoptUnstamped, nil
+	default:
+		return cur.CreatedBy == want.CreatedBy && !proto.Equal(cur, want), nil
+	}
+}
+
+// ConfigRulesRevision returns the highest revision stamped on a config rule.
+// A caller using it to guard a write must hold the Raft proposal lease.
+func (s *Service) ConfigRulesRevision() (uint64, error) {
+	var revision uint64
+	err := s.raft.FSM().Store().ForEach(memory.BucketPolicyRules, func(id string, raw []byte) error {
+		var rule lobslawv1.PolicyRule
+		if err := proto.Unmarshal(raw, &rule); err != nil {
+			return fmt.Errorf("decode policy rule %q: %w", id, err)
+		}
+		if rule.CreatedBy == RuleSourceConfig {
+			revision = max(revision, rule.ConfigRevision)
+		}
+		return nil
+	})
+	return revision, err
 }
 
 func (s *Service) addRule(ctx context.Context, req *lobslawv1.AddRuleRequest, apply func(context.Context, []byte, time.Duration) (any, error)) (*lobslawv1.AddRuleResponse, error) {
@@ -208,15 +241,16 @@ func ruleToProto(r types.PolicyRule) *lobslawv1.PolicyRule {
 		conds = append(conds, &lobslawv1.Condition{Key: c.Key, Op: c.Op, Value: c.Value})
 	}
 	out := &lobslawv1.PolicyRule{
-		Id:         r.ID,
-		Subject:    r.Subject,
-		Action:     r.Action,
-		Resource:   r.Resource,
-		Effect:     string(r.Effect),
-		Conditions: conds,
-		Priority:   int32(r.Priority),
-		Scope:      r.Scope,
-		CreatedBy:  r.CreatedBy,
+		Id:             r.ID,
+		Subject:        r.Subject,
+		Action:         r.Action,
+		Resource:       r.Resource,
+		Effect:         string(r.Effect),
+		Conditions:     conds,
+		Priority:       int32(r.Priority),
+		Scope:          r.Scope,
+		CreatedBy:      r.CreatedBy,
+		ConfigRevision: r.ConfigRevision,
 	}
 	if !r.CreatedAt.IsZero() {
 		out.CreatedAt = timestamppb.New(r.CreatedAt)
