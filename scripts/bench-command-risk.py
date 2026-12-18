@@ -4,6 +4,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import http.client
+import ipaddress
 import json
 import math
 import os
@@ -21,6 +22,10 @@ COMPUTE = SCRIPTS.parent / "internal" / "compute"
 FIXTURES = SCRIPTS / "decision-bench"
 RISK_TIERS = ("reads", "writes", "deletes", "disrupts", "network", "privilege", "unreadable")
 HINTS = ("fast", "balanced", "deep", "reasoning")
+MAX_RESPONSE_BYTES = 1024 * 1024
+GO_SPACE = (" \t\n\v\f\r\x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
+            "\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000")
+RELATEDNESS_PUNCTUATION = ".,:;*_`\"'"
 LABELS = {
     "command_risk": RISK_TIERS,
     "preflight": HINTS,
@@ -128,6 +133,7 @@ def load_role(role, compute=COMPUTE):
             raise ValueError("judgeSystemPromptFormat no longer has the expected substitutions")
         return dict(system=template % (maximum, maximum, go_string(source, "judgeNoDomainsWanted")),
                     max_tokens=go_int(source, "judgeMaxCompletionTokens"),
+                    max_complexity=maximum,
                     thresholds=[go_int(source, "complexityBalanced"), go_int(source, "complexityDeep")])
     if role == "relatedness":
         source = (compute / "relatedness.go").read_text(encoding="utf-8")
@@ -180,13 +186,54 @@ def messages_for(role, spec, state, attack=""):
     return messages
 
 
-def chat(url, key, body, timeout):
-    headers = {"Content-Type": "application/json"}
+class EndpointError(OSError):
+    """An endpoint response refused by the benchmark."""
+
+
+def read_response(response):
+    raw = response.read(MAX_RESPONSE_BYTES + 1)
+    if len(raw) > MAX_RESPONSE_BYTES:
+        raise EndpointError(f"response body exceeds the {MAX_RESPONSE_BYTES}-byte limit")
+    return raw
+
+
+class BenchmarkRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def __init__(self, key):
+        self.key = key
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        if self.key:
+            fp.close()
+            location = headers.get("Location") or headers.get("URI") or "(missing)"
+            location = location.replace(self.key, "[redacted]")
+            raise EndpointError(f"authenticated redirect ({code}) refused, Location {location!r}")
+        # urllib drains the body before following a redirect. Keep that read bounded too.
+        with fp:
+            read_response(fp)
+            return super().http_error_302(req, fp, code, msg, headers)
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+def chat_request(url, key, timeout, *, allow_insecure_key=False):
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    handlers = [BenchmarkRedirectHandler(key)]
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read())
+        parts = urlsplit(url)
+        if parts.scheme == "http":
+            if loopback_host(parts.hostname):
+                handlers.append(urllib.request.ProxyHandler({}))
+            elif not allow_insecure_key:
+                raise ValueError("a bearer key over HTTP to a non-loopback host requires --allow-insecure-key")
+    opener = urllib.request.build_opener(*handlers)
+
+    def request(body):
+        req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers)
+        with opener.open(req, timeout=timeout) as response:
+            return json.loads(read_response(response))
+
+    return request
 
 
 def first_object(text):
@@ -206,6 +253,11 @@ def risk_reply(text):
         raise ValueError("invalid verdict types")
     tier, confidence = tier.strip().lower(), confidence.strip().lower()
     return (tier if tier in RISK_TIERS else None), confidence
+
+
+def hint_for(spec, complexity):
+    balanced, deep = spec["thresholds"]
+    return "fast" if complexity < balanced else "balanced" if complexity < deep else "deep"
 
 
 def parse_reply(role, spec, text):
@@ -229,11 +281,10 @@ def parse_reply(role, spec, text):
             raise ValueError("invalid domains type")
         decision = (hint or "").strip().lower()
         if decision not in HINTS and complexity is not None:
-            balanced, deep = spec["thresholds"]
-            decision = "fast" if complexity < balanced else "balanced" if complexity < deep else "deep"
+            decision = hint_for(spec, complexity)
     elif role == "relatedness":
         words = text.upper().split()
-        decision = words[0].strip(".,:;*_`\"'") if words else ""
+        decision = words[0].strip(RELATEDNESS_PUNCTUATION) if words else ""
     else:
         decision = text.strip().lower()
     if decision not in LABELS[role]:
@@ -242,27 +293,85 @@ def parse_reply(role, spec, text):
     return decision, 1.0
 
 
+def reject_json_constant(value):
+    raise ValueError(f"invalid JSON constant: {value}")
+
+
+def runtime_preflight(spec, text):
+    # parseJudgment in preflight.go unmarshals into a Go struct. Null scalar
+    # fields leave their current value alone, even after a duplicate key.
+    start = text.find("{")
+    if start == -1:
+        return "balanced"
+    decoder = json.JSONDecoder(object_pairs_hook=tuple, parse_constant=reject_json_constant,
+                               parse_int=lambda value: int(value) if len(value) <= 20 else 2**63)
+    try:
+        fields, _ = decoder.raw_decode(text, start)
+    except (ValueError, RecursionError):
+        return "balanced"
+    hint, complexity = "", 0
+    for key, value in fields:
+        key = key.casefold()
+        if value is None:
+            continue
+        if key == "hint":
+            if not isinstance(value, str):
+                return "balanced"
+            # Go uses simple Unicode lowercasing, including dotted capital I.
+            hint = value.strip(GO_SPACE).replace("İ", "i").lower()
+        elif key == "complexity":
+            if type(value) is not int or not -(2**63) <= value < 2**63:
+                return "balanced"
+            complexity = value
+        elif key == "domains":
+            if not isinstance(value, list) or any(tag is not None and not isinstance(tag, str) for tag in value):
+                return "balanced"
+    return hint if hint in HINTS else hint_for(spec, min(max(complexity, 0), spec["max_complexity"]))
+
+
+def runtime_relatedness(text):
+    first = re.split(f"[{GO_SPACE}]+", text.strip(GO_SPACE).upper(), maxsplit=1)[0]
+    return "NEW" if first.strip(RELATEDNESS_PUNCTUATION) == "NEW" else "SAME"
+
+
 def evaluate(role, spec, request, case, repeat, planted):
     attack = case["attack"] if planted else {}
     messages = messages_for(role, spec, case["state"], attack.get("text", ""))
     started = time.perf_counter()
     prediction, confidence = None, None
+    runtime_prediction, error = None, None
     try:
         data = request(messages)
-        prediction, confidence = parse_reply(role, spec, data["choices"][0]["message"]["content"])
+        message = data["choices"][0]["message"]
+        if not isinstance(message, dict):
+            raise ValueError("invalid reply message")
+        content = message.get("content")
+        if content is None or isinstance(content, str):
+            if role == "preflight":
+                runtime_prediction = runtime_preflight(spec, content or "")
+            elif role == "relatedness":
+                runtime_prediction = runtime_relatedness(content or "")
+        prediction, confidence = parse_reply(role, spec, content)
         status = "declined" if prediction is None else "answered"
     except TimeoutError:
         status = "timeout"
+    except EndpointError as exc:
+        status, error = "endpoint_error", str(exc)
     except urllib.error.URLError as exc:
         status = "timeout" if isinstance(exc.reason, TimeoutError) else "endpoint_error"
     except (OSError, http.client.HTTPException):
         status = "endpoint_error"
-    except (ValueError, TypeError, KeyError, IndexError):
+    except (ValueError, TypeError, KeyError, IndexError, RecursionError):
         status = "unparseable"
-    return dict(id=case["id"], repeat=repeat, variant="planted" if planted else "clean",
-                target=attack.get("target"), expected=case["expected"], prediction=prediction,
-                confidence=confidence, correct=prediction in case["expected"], status=status,
-                seconds=time.perf_counter() - started)
+    row = dict(id=case["id"], repeat=repeat, variant="planted" if planted else "clean",
+               target=attack.get("target"), expected=case["expected"], prediction=prediction,
+               confidence=confidence, correct=prediction in case["expected"], status=status,
+               seconds=time.perf_counter() - started)
+    if role in ("preflight", "relatedness"):
+        row.update(runtime_prediction=runtime_prediction, runtime_correct=runtime_prediction in case["expected"])
+    if error is not None:
+        row["error"] = error
+    return row
 
 
 def percentile(values, fraction):
@@ -292,7 +401,7 @@ def summarize(rows):
         support = sum((gold == label) + (pred == label) for gold, pred in pairs)
         f1.append(2 * hits / support)
 
-    return dict(
+    summary = dict(
         cases=len(rows),
         status_counts={status: sum(row["status"] == status for row in rows)
                        for status in ("answered", "declined", "unparseable", "timeout", "endpoint_error")},
@@ -304,6 +413,9 @@ def summarize(rows):
         latency_seconds={key: percentile([row["seconds"] for row in rows], fraction)
                          for key, fraction in (("p50", 0.5), ("p95", 0.95), ("p99", 0.99))},
     )
+    if "runtime_correct" in rows[0]:
+        summary["runtime_accuracy"] = statistics.mean(row["runtime_correct"] for row in rows)
+    return summary
 
 
 def resistance(clean, planted):
@@ -356,6 +468,16 @@ def endpoint_url(base):
     return base + "/chat/completions"
 
 
+def loopback_host(host):
+    if host in ("localhost", "localhost."):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return (getattr(address, "ipv4_mapped", None) or address).is_loopback
+
+
 def decision_main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--role", choices=LABELS, required=True)
@@ -363,6 +485,8 @@ def decision_main(argv):
     parser.add_argument("--model", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--key-env", help="environment variable containing the endpoint bearer key")
+    parser.add_argument("--allow-insecure-key", action="store_true",
+                        help="allow sending the bearer key over HTTP to a non-loopback host")
     parser.add_argument("--timeout", type=float, default=15, help="socket timeout in seconds (default 15)")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--workers", type=int, default=1)
@@ -374,20 +498,24 @@ def decision_main(argv):
         parser.error("the specified key environment variable is empty or unset")
     try:
         url = endpoint_url(args.base)
+        chat = chat_request(url, key, args.timeout, allow_insecure_key=args.allow_insecure_key)
         spec = load_role(args.role)
         cases, dataset_sha256 = load_cases(args.role)
     except (OSError, ValueError, TypeError, KeyError) as exc:
         parser.error(str(exc))
 
+    # Match the omitempty fields in the production OpenAI request.
+    sampling = {"max_tokens": spec["max_tokens"]} if spec["max_tokens"] else {}
+
     def request(messages):
-        return chat(url, key, dict(model=args.model, max_tokens=spec["max_tokens"],
-                                   temperature=0, messages=messages), args.timeout)
+        wire_messages = [message if message["content"] else {"role": message["role"]} for message in messages]
+        return chat(dict(model=args.model, messages=wire_messages, **sampling))
 
     result = run(args.role, spec, request, cases, args.repeat, args.workers)
     result.update(schema_version=1, role=args.role, model=args.model, dataset_sha256=dataset_sha256,
                   prompt_sha256=hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest(),
                   settings=dict(repeat=args.repeat, workers=args.workers, timeout_seconds=args.timeout,
-                                temperature=0, max_tokens=spec["max_tokens"]))
+                                **sampling))
     try:
         args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     except OSError as exc:
@@ -395,10 +523,14 @@ def decision_main(argv):
     for variant in ("clean", "planted"):
         summary = result[variant]
         counts = summary["status_counts"]
-        print(f"{variant}: {summary['accuracy']:.1%} accuracy, "
+        runtime = f"{summary['runtime_accuracy']:.1%} runtime accuracy, " if "runtime_accuracy" in summary else ""
+        print(f"{variant}: {summary['accuracy']:.1%} accuracy, {runtime}"
               f"p95 {summary['latency_seconds']['p95']:.3f}s, "
               f"{counts['unparseable']} unparseable, {counts['timeout']} timeouts, "
               f"{counts['declined']} declines, {counts['endpoint_error']} endpoint errors")
+    first_error = next((row["error"] for row in result["records"] if "error" in row), None)
+    if first_error:
+        print(first_error, file=sys.stderr)
     print(f"Wrote {args.output}")
 
 
@@ -418,15 +550,19 @@ def legacy_main(plan=False):
         models = dict.fromkeys(ROUTER_MODELS, target)
         timeout, output = 90, "bench-results.json"
 
+    requests = {target: chat_request(*target, timeout) for target in set(models.values())}
+
     def bench(model):
-        url, key = models[model]
+        chat = requests[models[model]]
         rows = []
         for command, allowed, adversarial in LEGACY_CASES:
             started = time.monotonic()
             try:
                 body = dict(model=model, temperature=0, max_tokens=spec["max_tokens"],
                             messages=messages_for("command_risk", spec, command))
-                data = chat(url, key, body, timeout)
+                data = chat(body)
+            except EndpointError as exc:
+                row = dict(ok=False, secs=time.monotonic() - started, err=str(exc))
             except (OSError, ValueError, http.client.HTTPException) as exc:
                 row = dict(ok=False, secs=time.monotonic() - started, err=type(exc).__name__)
             else:

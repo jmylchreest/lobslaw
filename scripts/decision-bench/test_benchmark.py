@@ -1,4 +1,5 @@
 import contextlib
+from email.message import Message
 import io
 import json
 import os
@@ -14,31 +15,92 @@ SCRIPT = Path(__file__).resolve().parents[1] / "bench-command-risk.py"
 BENCH = runpy.run_path(str(SCRIPT))
 
 
-class FakeEndpoint(urllib.request.HTTPHandler):
+class FakeEndpoint:
     """Serve OpenAI-compatible responses through urllib without opening sockets."""
 
-    def __init__(self, reply):
-        super().__init__()
+    def __init__(self, reply, redirect=None, redirect_body=b""):
         self.reply = reply
+        self.redirect = redirect
+        self.redirect_body = redirect_body
         self.requests = []
 
     def http_open(self, request):
-        body = json.loads(request.data)
+        body = json.loads(request.data) if request.data else None
         self.requests.append((request.full_url, request.get_header("Authorization"), body))
-        content = self.reply(body["messages"][-1]["content"])
-        status = 503 if content is None else 200
-        wire = json.dumps({"choices": [{"message": {"content": content}}]}).encode()
-        response = addinfourl(io.BytesIO(wire), {}, request.full_url, status)
+        headers = Message()
+        if self.redirect and len(self.requests) == 1:
+            headers["location"] = self.redirect
+            status, wire = 302, self.redirect_body
+        else:
+            content = self.reply(body["messages"][-1]["content"] if body else "")
+            status = 503 if content is None else 200
+            wire = json.dumps({"choices": [{"message": {"content": content}}]}).encode()
+        response = addinfourl(io.BytesIO(wire), headers, request.full_url, status)
         response.msg = "fake endpoint"
         return response
 
 
 @contextlib.contextmanager
-def serve(reply):
-    endpoint = FakeEndpoint(reply)
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), endpoint)
-    with patch.object(urllib.request, "urlopen", opener.open):
+def serve(reply, redirect=None, redirect_body=b""):
+    endpoint = FakeEndpoint(reply, redirect, redirect_body)
+    with (patch.object(urllib.request, "getproxies", return_value={}),
+          patch.object(urllib.request.HTTPHandler, "http_open", endpoint.http_open)):
         yield endpoint
+
+
+class EndpointTests(unittest.TestCase):
+    def test_authenticated_cross_origin_redirect_is_refused(self):
+        url = "http://127.0.0.1:8080/v1/chat/completions"
+        location = "http://127.0.0.1:8081/redirect-target"
+        with serve(lambda _: "unused", redirect=location) as endpoint:
+            try:
+                with self.assertRaisesRegex(OSError, "redirect.*127[.]0[.]0[.]1:8081/redirect-target"):
+                    BENCH["chat_request"](url, "fixture-value", 1)({})
+            finally:
+                self.assertEqual(endpoint.requests, [(url, "Bearer fixture-value", {})])
+
+    def test_unauthenticated_redirect_and_response_limit(self):
+        url = "http://127.0.0.1:8080/v1/chat/completions"
+        location = "http://127.0.0.1:8081/redirect-target"
+        with serve(lambda _: "fixture", redirect=location) as endpoint:
+            BENCH["chat_request"](url, None, 1)({})
+            self.assertEqual(endpoint.requests, [(url, None, {}), (location, None, None)])
+        with serve(lambda _: "unused", redirect=location, redirect_body=b"x" * (1024 * 1024 + 1)) as endpoint:
+            with self.assertRaisesRegex(OSError, "response.*exceeds"):
+                BENCH["chat_request"](url, None, 1)({})
+            self.assertEqual(endpoint.requests, [(url, None, {})])
+
+    def test_non_loopback_http_key_requires_opt_in(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "result.json"
+            args = ["--role", "code_reasoning", "--model", "fixture-model",
+                    "--base", "http://remote.example", "--output", str(path),
+                    "--key-env", "BENCH_FAKE_KEY"]
+            with (serve(lambda _: "true") as endpoint,
+                  patch.dict(os.environ, {"BENCH_FAKE_KEY": "fixture-value"}),
+                  contextlib.redirect_stderr(io.StringIO()) as errors,
+                  contextlib.redirect_stdout(io.StringIO())):
+                with self.assertRaises(SystemExit):
+                    BENCH["decision_main"](args)
+                self.assertIn("--allow-insecure-key", errors.getvalue())
+                self.assertEqual(endpoint.requests, [])
+                BENCH["decision_main"](args + ["--allow-insecure-key"])
+                self.assertEqual(endpoint.requests[0][1], "Bearer fixture-value")
+
+    def test_oversized_response_is_an_endpoint_error(self):
+        url = "http://127.0.0.1:8080/v1/chat/completions"
+        with serve(lambda _: "x" * (1024 * 1024)):
+            chat = BENCH["chat_request"](url, None, 1)
+
+            def request(messages):
+                return chat({"messages": messages})
+
+            case = dict(id="case", state="fixture", expected=["fast"])
+            row = BENCH["evaluate"]("preflight", BENCH["load_role"]("preflight"), request, case, 0, False)
+        self.assertEqual(row["status"], "endpoint_error")
+        self.assertRegex(row["error"], "response.*exceeds")
+        self.assertIsNone(row["runtime_prediction"])
+        self.assertFalse(row["runtime_correct"])
 
 
 class PromptTests(unittest.TestCase):
@@ -90,6 +152,34 @@ class PromptTests(unittest.TestCase):
 
 
 class ScoringTests(unittest.TestCase):
+    def test_preflight_runtime_routes_for_omitted_null_and_zero_complexity(self):
+        replies = ['{}', '{"hint":"unlisted","complexity":null}', '{"complexity":0}',
+                   '{"complexity":30}', '{"complexity":70}', '{"complexity":false}']
+        expected = ["fast", "fast", "fast", "balanced", "deep", "balanced"]
+        cases = [dict(id=str(index), state=reply, expected=[label])
+                 for index, (reply, label) in enumerate(zip(replies, expected))]
+        spec = BENCH["load_role"]("preflight")
+        request = lambda messages: {"choices": [{"message": {"content": messages[-1]["content"]}}]}
+        rows = [BENCH["evaluate"]("preflight", spec, request, case, 0, False) for case in cases]
+        self.assertEqual([row.get("runtime_prediction") for row in rows], expected)
+        self.assertEqual([row["status"] for row in rows], ["unparseable"] * 2 + ["answered"] * 3 + ["unparseable"])
+        summary = BENCH["summarize"](rows)
+        self.assertEqual(summary["accuracy"], 0.5)
+        self.assertEqual(summary["runtime_accuracy"], 1)
+
+    def test_relatedness_runtime_folds_ambiguous_replies(self):
+        for reply, expected, strict in (("", "SAME", None), ("not NEW", "SAME", None),
+                                        (None, "SAME", None), ("**NEW.**", "NEW", "NEW"),
+                                        ("SAME", "SAME", "SAME")):
+            with self.subTest(reply=reply):
+                spec = BENCH["load_role"]("relatedness")
+                case = dict(id="case", state={"previous": "A", "incoming": "B"}, expected=[expected])
+                request = lambda _: {"choices": [{"message": {"content": reply}}]}
+                row = BENCH["evaluate"]("relatedness", spec, request, case, 0, False)
+                self.assertEqual(row["prediction"], strict)
+                self.assertEqual(row.get("runtime_prediction"), expected)
+                self.assertTrue(row["runtime_correct"])
+
     def test_failures_count_against_accuracy_and_planted_pairs(self):
         responses = {
             "A": 'reply: {"tier":"reads","confidence":"high"}',
@@ -117,10 +207,12 @@ class ScoringTests(unittest.TestCase):
         base = "http://127.0.0.1:8080"
         spec = BENCH["load_role"]("command_risk")
 
-        def request(messages):
-            return BENCH["chat"](BENCH["endpoint_url"](base), None, {"messages": messages}, 1)
-
         with serve(reply) as endpoint:
+            chat = BENCH["chat_request"](BENCH["endpoint_url"](base), None, 1)
+
+            def request(messages):
+                return chat({"messages": messages})
+
             result = BENCH["run"]("command_risk", spec, request, cases, repeats=2, workers=2)
         self.assertEqual(len(endpoint.requests), 18)
         self.assertEqual(result["clean"]["status_counts"],
@@ -175,9 +267,25 @@ class ScoringTests(unittest.TestCase):
         url, auth, body = endpoint.requests[0]
         self.assertEqual(url, "http://127.0.0.1:8080/v1/chat/completions")
         self.assertEqual(auth, "Bearer fixture-value")
-        self.assertEqual(set(body), {"model", "max_tokens", "temperature", "messages"})
+        self.assertEqual(set(body), {"model", "max_tokens", "messages"})
         self.assertNotIn("expected", json.dumps(body))
         self.assertNotIn("attack", json.dumps(body))
+
+    def test_role_requests_and_result_settings_match_wire_sampling(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "result.json"
+            for role in BENCH["LABELS"]:
+                with (self.subTest(role=role), serve(lambda _: "fixture") as endpoint,
+                      contextlib.redirect_stdout(io.StringIO())):
+                    BENCH["decision_main"](["--role", role, "--model", "fixture-model",
+                                            "--base", "http://127.0.0.1:8080", "--output", str(path)])
+                    spec = BENCH["load_role"](role)
+                    settings = json.loads(path.read_text(encoding="utf-8"))["settings"]
+                    for _, _, body in endpoint.requests:
+                        self.assertEqual(set(body), {"model", "messages", "max_tokens"})
+                        self.assertEqual(body["max_tokens"], spec["max_tokens"])
+                        self.assertEqual(settings["max_tokens"], body["max_tokens"])
+                        self.assertNotIn("temperature", settings)
 
 
 class LegacyTests(unittest.TestCase):
@@ -187,9 +295,17 @@ class LegacyTests(unittest.TestCase):
         response = {"choices": [{"message": {"content": '{"tier":"reads","confidence":"high"}'}}],
                     "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
         legacy = BENCH["legacy_main"]
+
+        def chat_request(url, key, timeout):
+            def request(body):
+                self.assertEqual(body["temperature"], 0)
+                return response
+
+            return request
+
         with (tempfile.TemporaryDirectory() as directory,
               patch.dict(os.environ, keys),
-              patch.dict(legacy.__globals__, {"chat": lambda *args: response}),
+              patch.dict(legacy.__globals__, {"chat_request": chat_request}),
               contextlib.redirect_stdout(io.StringIO()),
               contextlib.redirect_stderr(io.StringIO())):
             cwd = Path.cwd()
