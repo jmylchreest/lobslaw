@@ -44,9 +44,7 @@ const (
 
 // RoleMap is the resolved mapping from roles to LLM clients.
 // Internal code asks RoleMap.For(RolePreflight) and gets a client
-// to call; if no specific mapping is configured, the fallback
-// chain kicks in (preflight → main, reranker → preflight →
-// main, summariser → main).
+// to call; a role with no mapping of its own falls back to main.
 type RoleMap struct {
 	clients map[Role]LLMProvider
 	main    LLMProvider
