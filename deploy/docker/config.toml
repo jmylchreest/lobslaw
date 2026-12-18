@@ -457,7 +457,6 @@ dims        = 4096
 [compute.roles]
 main      = "minimax-m2.7"
 preflight = "minimax-m2.7"
-reranker  = "minimax-m2.7"
 
 # web_search builtin. Off until a backend is declared (operator opt-in).
 # A declared api_key_ref that resolves empty refuses to boot, so set

@@ -175,7 +175,6 @@ auto_pricing = true
 [compute.roles]
 main      = "minimax"
 preflight = "minimax"
-reranker  = "minimax"
 
 # In-process embedder: no API key, no endpoint, and no egress at all,
 # so memory content never leaves the box. all-MiniLM-L6-v2 is symmetric

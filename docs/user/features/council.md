@@ -43,12 +43,7 @@ council_review(
 
 ## Provider selection
 
-```toml
-[compute.roles]
-council = ["anthropic-direct", "openrouter", "minimax"]
-```
-
-The agent calls `council_review` and the role list is the default fan-out. Override per-call:
+There is no council setting. With no `providers` argument, `council_review` asks every configured provider in label order, up to four. To choose, name them per call:
 
 ```
 council_review(question="...", providers=["openrouter", "minimax"])
