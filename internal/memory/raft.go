@@ -603,6 +603,12 @@ func (n *RaftNode) ApplyLeaderOnly(data []byte, timeout time.Duration) (any, err
 }
 
 func (n *RaftNode) ApplyContext(ctx context.Context, data []byte, timeout time.Duration) (any, error) {
+	return n.ApplyContextIf(ctx, data, timeout, nil)
+}
+
+// ApplyContextIf checks the caught-up store under the Raft proposal lease.
+// A nil check applies unconditionally. A false check skips the write.
+func (n *RaftNode) ApplyContextIf(ctx context.Context, data []byte, timeout time.Duration, check func() (bool, error)) (any, error) {
 	ctx, cancel := controlContext(ctx, timeout)
 	defer cancel()
 	lease, view, err := n.readControl(ctx)
@@ -610,6 +616,12 @@ func (n *RaftNode) ApplyContext(ctx context.Context, data []byte, timeout time.D
 		return nil, err
 	}
 	defer lease.release()
+	if check != nil {
+		ok, err := check()
+		if err != nil || !ok {
+			return nil, err
+		}
+	}
 	data, err = n.fsm.store.prepareWorkAudience(data)
 	if err != nil {
 		return nil, err

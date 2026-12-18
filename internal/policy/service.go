@@ -2,6 +2,7 @@ package policy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -97,8 +98,30 @@ func (s *Service) AddRule(ctx context.Context, req *lobslawv1.AddRuleRequest) (*
 }
 
 // AddRuleLeaderOnly applies a rule during leader-gated policy seeding.
+// For a config seed, a nil response and nil error mean an existing rule
+// with different provenance took precedence.
 func (s *Service) AddRuleLeaderOnly(ctx context.Context, req *lobslawv1.AddRuleRequest) (*lobslawv1.AddRuleResponse, error) {
-	return s.addRule(ctx, req, s.raft.ApplyContext)
+	if req.GetRule().GetCreatedBy() != RuleSourceConfig {
+		return s.addRule(ctx, req, s.raft.ApplyContext)
+	}
+	var skipped bool
+	resp, err := s.addRule(ctx, req, func(ctx context.Context, data []byte, timeout time.Duration) (any, error) {
+		return s.raft.ApplyContextIf(ctx, data, timeout, func() (bool, error) {
+			cur, err := s.GetRule(req.Rule.Id)
+			if errors.Is(err, types.ErrNotFound) {
+				return true, nil
+			}
+			if err != nil {
+				return false, err
+			}
+			skipped = cur.GetCreatedBy() != RuleSourceConfig
+			return !skipped, nil
+		})
+	})
+	if skipped {
+		return nil, nil
+	}
+	return resp, err
 }
 
 func (s *Service) addRule(ctx context.Context, req *lobslawv1.AddRuleRequest, apply func(context.Context, []byte, time.Duration) (any, error)) (*lobslawv1.AddRuleResponse, error) {

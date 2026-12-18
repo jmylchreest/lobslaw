@@ -2,16 +2,81 @@ package node
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/policy"
+	"github.com/jmylchreest/lobslaw/internal/singleton"
 	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
+
+func TestPolicyConfigSeedingAfterLeadershipTransfer(t *testing.T) {
+	ctx := t.Context()
+	nodes := shutdownCluster(t)
+	leader, follower := nodes[0], nodes[1]
+	leader.policySvc = policy.NewService(leader.raft)
+	follower.policySvc = policy.NewService(follower.raft)
+	follower.leaderGate = singleton.NewLeaderGate(follower.raft)
+	follower.raft.SetLeadershipCallback(follower.leaderGate.Publish)
+
+	policyRule := func(id, source, effect string) *pb.PolicyRule {
+		return &pb.PolicyRule{
+			Id: id, CreatedBy: source, Effect: effect,
+			Subject: "user:alice", Action: "github:review", Resource: "*",
+		}
+	}
+	old := policyRule("review", policy.RuleSourceConfig, "deny")
+	omitted := policyRule("newer-config-only", policy.RuleSourceConfig, "allow")
+	approval := policyRule("approval:manual", policy.ApprovalRulePrefix+"manual", "deny")
+	manual := policyRule("manual-rule", "", "deny")
+	for _, rule := range []*pb.PolicyRule{old, omitted, approval, manual} {
+		if _, err := leader.policySvc.AddRule(ctx, &pb.AddRuleRequest{Rule: rule}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	added := policyRule("new-review-rule", policy.RuleSourceConfig, "allow")
+	updated := policyRule(old.Id, policy.RuleSourceConfig, "allow")
+	for _, rule := range []*pb.PolicyRule{updated, approval, manual, added} {
+		follower.cfg.Policy.Rules = append(follower.cfg.Policy.Rules, config.PolicyRuleConfig{
+			ID: rule.Id, Subject: rule.Subject, Action: rule.Action, Resource: rule.Resource, Effect: "allow",
+		})
+	}
+	if follower.raft.IsLeader() {
+		t.Fatal("expected the seeder node to start as a follower")
+	}
+	if err := follower.seedDefaultPolicyRules(ctx); err != nil {
+		t.Fatal(err)
+	}
+	follower.startPolicyConfigSeeding(ctx)
+	if _, err := storedRule(leader, added.Id); !errors.Is(err, types.ErrNotFound) {
+		t.Fatalf("rule before leadership transfer: got %v, want not found", err)
+	}
+
+	if err := leader.raft.Raft.LeadershipTransferToServer("shutdown-b", "shutdown-b").Error(); err != nil {
+		t.Fatal(err)
+	}
+	waitForRoutineReplication(t, follower.raft.IsLeader)
+	for _, n := range nodes {
+		waitForRoutineReplication(t, func() bool {
+			got, err := storedRule(n, added.Id)
+			return err == nil && proto.Equal(got, added)
+		})
+		for _, want := range []*pb.PolicyRule{updated, omitted, approval, manual} {
+			got, err := storedRule(n, want.Id)
+			if err != nil || !proto.Equal(got, want) {
+				t.Errorf("rule %q after leadership transfer: got %v, %v; want %v", want.Id, got, err, want)
+			}
+		}
+	}
+}
 
 func riskSeedNode(t *testing.T, provider compute.LLMProvider) *Node {
 	t.Helper()

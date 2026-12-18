@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -11,10 +12,34 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/policy"
+	"github.com/jmylchreest/lobslaw/internal/singleton"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
+
+const policyConfigSeederName = "policy-config-seeder"
+
+func (n *Node) startPolicyConfigSeeding(ctx context.Context) {
+	if n.policySvc == nil || n.leaderGate == nil || len(n.cfg.Policy.Rules) == 0 {
+		return
+	}
+	go func() {
+		err := singleton.Run(ctx, n.leaderGate, policyConfigSeederName, n.log, func(ctx context.Context) error {
+			// Each leader can refresh config-owned rules from its local
+			// config. Keep GC at startup so an older config cannot delete
+			// newer rules on promotion.
+			if _, err := n.seedPolicyRulesFromConfig(ctx); err != nil && ctx.Err() == nil {
+				n.log.Warn("policy: seed from config failed", "err", err)
+			}
+			<-ctx.Done()
+			return nil
+		})
+		if err != nil && ctx.Err() == nil {
+			n.log.Warn("policy config seeder stopped", "err", err)
+		}
+	}()
+}
 
 func (n *Node) seedDefaultPolicyRules(ctx context.Context) error {
 	if n.raft == nil || n.store == nil || n.policySvc == nil {
@@ -220,13 +245,29 @@ func (n *Node) seedDefaultPolicyRules(ctx context.Context) error {
 		gcRule("lobslaw-builtin-deny-" + td.Name)
 	}
 
-	// Operator-declared [[policy.rules]] from config.toml. These get
-	// seeded with the operator-supplied ID — re-seed is a no-op on
-	// repeat boots because we skip when the bucket already has the
-	// rule. Operator-edited rules requires explicit re-apply (delete
-	// the rule first, restart) to avoid silently overwriting.
+	configIDs, err := n.seedPolicyRulesFromConfig(ctx)
+	if err != nil {
+		return err
+	}
+	n.reconcilePolicyRules(configIDs, seedIDs, gcRule)
+	return nil
+}
+
+// seedPolicyRulesFromConfig adds missing rules and refreshes config-owned rules.
+// It returns the configured IDs for the startup reconciliation pass.
+func (n *Node) seedPolicyRulesFromConfig(ctx context.Context) (map[string]bool, error) {
+	if len(n.cfg.Policy.Rules) == 0 {
+		return nil, nil
+	}
+	// Wait for the local FSM to catch up before checking rule provenance.
+	if err := n.raft.Barrier(nodeProposalTimeout); err != nil {
+		return nil, fmt.Errorf("wait for policy rules to catch up: %w", err)
+	}
 	configIDs := make(map[string]bool, len(n.cfg.Policy.Rules))
 	for _, r := range n.cfg.Policy.Rules {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if r.ID == "" {
 			n.log.Warn("policy: skipping operator rule without id")
 			continue
@@ -242,23 +283,26 @@ func (n *Node) seedDefaultPolicyRules(ctx context.Context) error {
 			Priority:  r.Priority,
 			Scope:     r.Scope,
 		}
-		// Written every boot when it differs, rather than skipped when
-		// present. Skipping meant an operator who changed a rule's
-		// resource in config saw nothing happen and no reason why —
-		// the file said one thing and the engine enforced another.
-		if cur, err := storedRule(n, r.ID); err == nil && sameRule(cur, want) {
+		cur, err := storedRule(n, r.ID)
+		if err != nil && !errors.Is(err, types.ErrNotFound) {
+			return nil, fmt.Errorf("read operator rule %q: %w", r.ID, err)
+		}
+		if cur != nil && (cur.GetCreatedBy() != policy.RuleSourceConfig || sameRule(cur, want)) {
 			continue
 		}
-		if _, err := n.policySvc.AddRuleLeaderOnly(ctx, &lobslawv1.AddRuleRequest{Rule: want}); err != nil {
-			return fmt.Errorf("seed operator rule %q: %w", r.ID, err)
+		result, err := n.policySvc.AddRuleLeaderOnly(ctx, &lobslawv1.AddRuleRequest{Rule: want})
+		if err != nil {
+			return nil, fmt.Errorf("seed operator rule %q: %w", r.ID, err)
+		}
+		if result == nil {
+			continue
 		}
 		n.log.Info("policy: seeded operator rule",
 			"id", r.ID, "subject", r.Subject, "action", r.Action,
 			"resource", r.Resource, "effect", r.Effect, "priority", r.Priority, "scope", r.Scope)
 	}
 
-	n.reconcilePolicyRules(configIDs, seedIDs, gcRule)
-	return nil
+	return configIDs, nil
 }
 
 // storedRule reads one rule back out of the store.
@@ -275,8 +319,7 @@ func storedRule(n *Node, id string) (*lobslawv1.PolicyRule, error) {
 }
 
 // sameRule reports whether the stored rule already says what config
-// says, provenance included — an adopted rule differs from an
-// unstamped one even when every other field matches.
+// says, provenance included.
 func sameRule(a, b *lobslawv1.PolicyRule) bool {
 	return a.GetId() == b.GetId() &&
 		a.GetCreatedBy() == b.GetCreatedBy() &&
@@ -300,9 +343,7 @@ func shouldRemoveRule(r *lobslawv1.PolicyRule, configIDs, seedIDs map[string]boo
 		// A person tapped "always". Only they revoke it.
 		return false
 	case configIDs[r.GetId()] || seedIDs[r.GetId()]:
-		// Still justified by config or by a registered tool. Also the
-		// adoption case: an unstamped rule whose id we recognise is
-		// one we wrote before provenance existed.
+		// Still justified by config or by a registered tool.
 		return false
 	default:
 		return true
@@ -317,12 +358,9 @@ func shouldRemoveRule(r *lobslawv1.PolicyRule, configIDs, seedIDs map[string]boo
 // registered. Everything else is a rule nothing in this process would
 // write today.
 //
-// Unstamped rules are ADOPTED first, not deleted. On the boot that
-// introduces provenance every existing rule is unstamped, including
-// every builtin's tool:exec allow — deleting on that basis would take
-// the agent's whole toolset out. A rule whose id matches config or a
-// seed target is demonstrably ours, so it is stamped and kept; what
-// remains after that is genuinely foreign.
+// A configured ID is kept even when the stored rule has other or
+// unknown provenance. Registered builtin seeds are stamped before
+// this pass.
 func (n *Node) reconcilePolicyRules(configIDs, seedIDs map[string]bool, gcRule func(string)) {
 	type orphan struct{ id, createdBy string }
 	var orphans []orphan
