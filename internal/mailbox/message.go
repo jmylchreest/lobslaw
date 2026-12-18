@@ -12,6 +12,7 @@ import (
 	"net/textproto"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/emersion/go-message"
@@ -54,6 +55,12 @@ type Header struct {
 	InReplyTo  []string
 	References []string
 	Subject    string
+	// Recipients are the To and Cc addresses, lower-cased.
+	Recipients []string
+	// Date is the Date header; zero if it was missing or unreadable.
+	Date time.Time
+	// RepeatedAddressing is true if To, Cc or Date appears more than once, which RFC 5322 forbids.
+	RepeatedAddressing bool
 	// AuthResults are the Authentication-Results values, topmost first.
 	AuthResults []string
 	// Automatic is true for auto-replies, bounces and list or bulk mail.
@@ -80,7 +87,8 @@ func ParseHeader(raw []byte) (Header, error) {
 
 func headerOf(h mail.Header) (Header, error) {
 	from, err := h.AddressList("From")
-	if err != nil || len(from) != 1 || from[0].Address == "" {
+	// A second From could be prepended outside a signature, so the topmost one is not trustworthy.
+	if err != nil || len(from) != 1 || from[0].Address == "" || len(h.Values("From")) != 1 {
 		return Header{}, ErrNoSender
 	}
 	out := Header{From: strings.ToLower(strings.TrimSpace(from[0].Address))}
@@ -92,9 +100,31 @@ func headerOf(h mail.Header) (Header, error) {
 	} else {
 		out.Subject = h.Get("Subject")
 	}
+	out.Recipients = recipientsOf(h)
+	out.Date, _ = h.Date()
+	for _, field := range []string{"To", "Cc", "Date"} {
+		if len(h.Values(field)) > 1 {
+			out.RepeatedAddressing = true
+		}
+	}
 	out.AuthResults = h.Values("Authentication-Results")
 	out.Automatic = isAutomatic(h)
 	return out, nil
+}
+
+// recipientsOf returns the lower-cased To and Cc addresses; an unreadable list contributes none.
+func recipientsOf(h mail.Header) []string {
+	var out []string
+	for _, field := range []string{"To", "Cc"} {
+		list, err := h.AddressList(field)
+		if err != nil {
+			continue
+		}
+		for _, a := range list {
+			out = append(out, strings.ToLower(strings.TrimSpace(a.Address)))
+		}
+	}
+	return out
 }
 
 // isAutomatic reports mail no person typed: auto-replies, bounces, and bulk or list mail.

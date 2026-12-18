@@ -131,7 +131,15 @@ func (s *sentMail) all() []mailbox.Reply {
 }
 
 func emailText(from, id, extraHeaders, body string) string {
-	return "From: " + from + "\nTo: " + emailTestBot + "\nSubject: Quote\nMessage-ID: <" + id + ">\n" + extraHeaders + "\n" + body
+	return emailTextTo(from, "To: "+emailTestBot, time.Now().Format(time.RFC1123Z), id, extraHeaders, body)
+}
+
+// emailTextTo is emailText with its recipient lines and Date chosen; an empty date leaves the header out.
+func emailTextTo(from, recipients, date, id, extraHeaders, body string) string {
+	if date != "" {
+		date = "Date: " + date + "\n"
+	}
+	return "From: " + from + "\n" + recipients + "\n" + date + "Subject: Quote\nMessage-ID: <" + id + ">\n" + extraHeaders + "\n" + body
 }
 
 func newTestEmailHandler(t *testing.T, cfg EmailConfig, runner turn.Runner, sent *sentMail) *EmailHandler {
@@ -811,5 +819,56 @@ func TestEmailLeavesTheOldOutboxWithoutADurableOutbox(t *testing.T) {
 	after, _ := state.Get(t.Context(), ChannelEmail, slot)
 	if sent.attempts != 0 || !bytes.Equal(before, after) {
 		t.Fatalf("attempts %d, old slot changed %v", sent.attempts, !bytes.Equal(before, after))
+	}
+}
+
+// A domain-signed message is only accepted if it was sent to the bot recently, so a replay of one sent elsewhere is left unread.
+func TestEmailRefusesADomainSignedReplay(t *testing.T) {
+	t.Parallel()
+	day := 24 * time.Hour
+	date := func(age time.Duration) string { return time.Now().Add(-age).Format(time.RFC1123Z) }
+	cases := map[string]struct {
+		raw string
+		ok  bool
+	}{
+		"fresh, bot in To":     {emailTextTo(emailTestOwner, "To: "+emailTestBot, date(time.Minute), "r1@example.com", emailTestPass, "hi"), true},
+		"fresh, bot in Cc":     {emailTextTo(emailTestOwner, "To: bob@example.org\nCc: Bot <"+emailTestBot+">", date(time.Minute), "r2@example.com", emailTestPass, "hi"), true},
+		"sent to someone else": {emailTextTo(emailTestOwner, "To: bob@example.org", date(time.Minute), "r3@example.com", emailTestPass, "hi"), false},
+		"no recipients":        {emailTextTo(emailTestOwner, "Subject: none", date(time.Minute), "r4@example.com", emailTestPass, "hi"), false},
+		"stale Date":           {emailTextTo(emailTestOwner, "To: "+emailTestBot, date(30*day), "r5@example.com", emailTestPass, "hi"), false},
+		"missing Date":         {emailTextTo(emailTestOwner, "To: "+emailTestBot, "", "r6@example.com", emailTestPass, "hi"), false},
+		"unreadable Date":      {emailTextTo(emailTestOwner, "To: "+emailTestBot, "yesterday-ish", "r7@example.com", emailTestPass, "hi"), false},
+		"prepended Date":       {emailTextTo(emailTestOwner, "To: "+emailTestBot, date(time.Minute)+"\nDate: "+date(30*day), "r10@example.com", emailTestPass, "hi"), false},
+		"prepended Cc":         {emailTextTo(emailTestOwner, "To: bob@example.org\nCc: "+emailTestBot+"\nCc: carol@example.org", date(time.Minute), "r11@example.com", emailTestPass, "hi"), false},
+		"prepended From":       {"From: " + emailTestOwner + "\n" + emailTextTo("eve@example.org", "To: "+emailTestBot, date(time.Minute), "r12@example.com", emailTestPass, "hi"), false},
+		"Date far ahead":       {emailTextTo(emailTestOwner, "To: "+emailTestBot, date(-30*day), "r8@example.com", emailTestPass, "hi"), false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			runner := &scriptedRunner{}
+			h := newTestEmailHandler(t, EmailConfig{}, runner, &sentMail{})
+			src := newFakeMailbox(tc.raw)
+			pollOnce(t, h, src)
+			if got := len(runner.runs()) == 1; got != tc.ok {
+				t.Fatalf("ran = %v, want %v", got, tc.ok)
+			}
+			if !tc.ok && (src.bodies != 0 || src.isSeen(1)) {
+				t.Fatalf("refused mail was fetched or marked read: bodies %d, seen %v", src.bodies, src.isSeen(1))
+			}
+		})
+	}
+}
+
+// A sender the receiving server logged in is not subject to the To and Date checks, since a replay cannot log in.
+func TestEmailSmtpAuthSkipsTheReplayChecks(t *testing.T) {
+	t.Parallel()
+	runner := &scriptedRunner{}
+	h := newTestEmailHandler(t, EmailConfig{}, runner, &sentMail{})
+	auth := "Authentication-Results: mx.example.net; auth=pass smtp.auth=" + emailTestOwner + "\n"
+	src := newFakeMailbox(emailTextTo(emailTestOwner, "To: bob@example.org", "", "r9@example.com", auth, "hi"))
+	pollOnce(t, h, src)
+	if len(runner.runs()) != 1 {
+		t.Fatalf("runs = %d, want 1", len(runner.runs()))
 	}
 }

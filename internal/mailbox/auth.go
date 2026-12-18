@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/emersion/go-msgauth/authres"
 )
@@ -12,8 +13,15 @@ import (
 // ErrNotAuthenticated reports mail whose sender the operator's receiving server did not vouch for.
 var ErrNotAuthenticated = errors.New("mailbox: sender not authenticated")
 
-// Authenticate accepts a sender only on evidence for the exact mailbox, from the topmost Authentication-Results header, written by a trusted server: its own smtp.auth for that address, or, for a domain the operator declared binds each account to its own address, a DMARC pass or an aligned SPF or DKIM pass.
-func Authenticate(h Header, trustedServers, bindingDomains []string) error {
+const (
+	// MaxMessageAge is how old a domain-authenticated message's Date may be.
+	MaxMessageAge = 3 * 24 * time.Hour
+	// maxClockSkew is how far ahead of now a message's Date may be.
+	maxClockSkew = time.Hour
+)
+
+// Authenticate accepts a sender only on evidence for the exact mailbox, from the topmost Authentication-Results header, written by a trusted server: its own smtp.auth for that address, or, for a domain the operator declared binds each account to its own address, a DMARC pass or an aligned SPF or DKIM pass, and then only if own is in To or Cc and the Date is within MaxMessageAge of now.
+func Authenticate(h Header, trustedServers, bindingDomains []string, own string, now time.Time) error {
 	if len(h.AuthResults) == 0 {
 		return fmt.Errorf("%w: no Authentication-Results header", ErrNotAuthenticated)
 	}
@@ -40,9 +48,26 @@ func Authenticate(h Header, trustedServers, bindingDomains []string) error {
 		return fmt.Errorf("%w: no smtp.auth for this address, and %s is not in trusted_sender_domains", ErrNotAuthenticated, domain)
 	}
 	if domainPass(results, domain) {
-		return nil
+		return checkAddressed(h, own, now)
 	}
 	return fmt.Errorf("%w: no DMARC pass, and no SPF or DKIM pass aligned with %s", ErrNotAuthenticated, domain)
+}
+
+// checkAddressed refuses a domain-signed message that was not sent to own or is not recent, since a replay keeps its signature.
+func checkAddressed(h Header, own string, now time.Time) error {
+	if h.RepeatedAddressing {
+		return fmt.Errorf("%w: domain evidence needs one To, Cc and Date header each", ErrNotAuthenticated)
+	}
+	if own == "" || !slices.Contains(h.Recipients, strings.ToLower(strings.TrimSpace(own))) {
+		return fmt.Errorf("%w: domain evidence needs this mailbox in To or Cc", ErrNotAuthenticated)
+	}
+	if h.Date.IsZero() {
+		return fmt.Errorf("%w: domain evidence needs a readable Date header", ErrNotAuthenticated)
+	}
+	if age := now.Sub(h.Date); age > MaxMessageAge || age < -maxClockSkew {
+		return fmt.Errorf("%w: Date is outside the accepted window", ErrNotAuthenticated)
+	}
+	return nil
 }
 
 // domainPass reports a DMARC pass for domain, or an SPF or DKIM pass aligned with it.
