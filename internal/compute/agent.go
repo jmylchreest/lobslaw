@@ -1118,7 +1118,8 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 
 	// Approval finishes the current batch without renewing this turn's round allowance.
 	turnStart := currentTurnStart(messages)
-	usedRounds := resumedToolRounds(messages[turnStart:], resuming)
+	review := startReviewContinuation(ctx, req.TurnID, messages[turnStart:])
+	usedRounds := resumedToolRounds(messages[turnStart:], resuming) + review.usedRounds()
 	checkpoint := a.startTurnCheckpoint(messages[turnStart:], resp, attribution)
 	for loop := usedRounds; loop < a.cfg.MaxToolLoops; loop++ {
 		if err := turnAbandoned(ctx); err != nil {
@@ -1177,6 +1178,10 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 		messages = append(messages, assistantMsg)
 
 		if len(chatResp.ToolCalls) == 0 {
+			if next := review.continueReview(req, messages, turnStart, resp.ToolCalls, a.cfg.MaxToolLoops-loop-1, chatResp.contextWindow, a.cfg.ContextBudget.ResponseReserveTokens); next != nil {
+				messages = next
+				continue
+			}
 			// Strip reasoning-model chain-of-thought from the
 			// user-facing reply. Internal messages keep the full
 			// content so the next round-trip (including this
@@ -1314,14 +1319,17 @@ func (a *Agent) selectedAnswer(ctx context.Context, req ProcessMessageRequest, d
 	return final, usage, turnAbandoned(ctx)
 }
 
-// turnAbandoned reports a turn nobody can receive: its lease is lost, or the RPC serving it ended.
-// Over RPC the caller's deadline is the turn's, so a summary after it could never be delivered.
+// turnAbandoned reports lease loss or an expired RPC or review execution.
+// Those turns stop within the caller's deadline.
 func turnAbandoned(ctx context.Context) error {
 	if turn.LeaseLost(ctx) {
 		return turn.ErrLeaseLost
 	}
-	if remote, _ := ctx.Value(turnTransportKey{}).(bool); remote && ctx.Err() != nil {
-		return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		remote, _ := ctx.Value(turnTransportKey{}).(bool)
+		if remote || reviewExecutionFrom(ctx) != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -1656,7 +1664,8 @@ type chatWithCost struct {
 	// pricing is the winning provider's rate card, carried so the
 	// context-carry attribution can price re-sent tokens at the same
 	// rate the turn was actually billed at.
-	pricing types.ProviderPricing
+	pricing       types.ProviderPricing
+	contextWindow int
 	// sent is the conversation as the provider received it, after any context-window fitting.
 	sent []Message
 }
@@ -1729,7 +1738,8 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 	}
 
 	return &chatWithCost{ChatResponse: chatResp, cost: cost, pricing: dispatched.entry.Pricing, sent: messages,
-		contextUsage: dispatched.fit.usage(chatResp.Usage.PromptTokens, messages)}, nil
+		contextWindow: knownContextWindow(dispatched.entry, req.Model, a.cfg.ContextBudget.ResponseReserveTokens),
+		contextUsage:  dispatched.fit.usage(chatResp.Usage.PromptTokens, messages)}, nil
 }
 
 // ErrorText renders an error for a log attribute without panicking on

@@ -509,8 +509,8 @@ export function Approval({
 
 /** One stored message as a thread entry.
  *
- * Tool and system messages are dropped: they are the turn's internal
- * workings, and the receipt already says which tools ran. An assistant
+ * Internal roles such as tool, system, checkpoint, and continuation are
+ * omitted from the chat thread. An assistant
  * message with no text is a tool-call step, which has nothing to show.
  */
 function toEntry(m: TranscriptMessage): Entry | null {

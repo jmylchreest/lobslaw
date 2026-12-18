@@ -19,6 +19,10 @@ const (
 // as a user message, but nobody typed it, so it must never be shown as one.
 const RoleCheckpoint = "checkpoint"
 
+// RoleContinuation marks a prompt the agent added to continue a review.
+// Providers receive it as a user message.
+const RoleContinuation = "continuation"
+
 // Message is one turn in a conversation. Role + content match
 // OpenAI's shape; ToolCalls / ToolCallID are populated for the
 // tool-calling round-trip.
@@ -27,7 +31,7 @@ type Message struct {
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	// Retained turn identity lets edits remove tool messages without exposing it to providers.
 	TurnID string `json:"-"`
-	// Role is one of "system" | "user" | "assistant" | "tool" | RoleCheckpoint.
+	// Role is one of "system" | "user" | "assistant" | "tool" | RoleCheckpoint | RoleContinuation.
 	Role string
 
 	// Content is the text of the message. For role="tool" this is

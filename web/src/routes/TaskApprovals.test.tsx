@@ -83,6 +83,18 @@ describe("owner task approval states", () => {
 });
 
 
+it("takes the task title from the user request after a review continuation", () => {
+  const task: TaskApproval = {
+    id: "review", actor: "bot:worker", revision: "1", state: "TASK_APPROVAL_STATE_COMPLETED",
+    transcript: [
+      { role: "continuation", content: "Read the remaining files." },
+      { role: "user", content: "Review these changes." },
+    ],
+  };
+  const html = renderToStaticMarkup(<TaskCard task={task} reload={() => {}} />);
+  expect(html).toContain('<h2 class="task-title">Review these changes.</h2>');
+});
+
 it.each(["this turn read untrusted content from fetch_url", "this turn holds private data and read untrusted content"])("shows exposed task approval reason: %s", (summary) => {
   const task: TaskApproval = { id: "exposed", actor: "bot:worker", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", untrustedExposure: true, operation: { action: "tool:exposed_turn", resource: "notify", summary } };
   const html = renderToStaticMarkup(<TaskCard task={task} reload={() => {}} />);

@@ -188,7 +188,7 @@ func (n *Node) startTask(ctx context.Context, req compute.ProcessMessageRequest,
 	}
 	req.WorkRestrictions = turn.CombineRestrictions(req.WorkRestrictions, task.WorkRestrictions, item.WorkRestrictions)
 	ctx = compute.WithTaskExecution(ctx, turn.TaskScope{ID: task.Id, Owner: owner, Actor: actor, ClaimToken: task.ClaimedBy, CoordinatorConversation: task.CoordinatorConversation}, backend.CheckGrantTaskApproval)
-	response, err := n.agent.RunToolCallLoop(ctx, req)
+	response, err := n.agent.RunToolCallLoop(compute.WithReviewInbox(ctx, item, task), req)
 	if err != nil {
 		if response == nil {
 			response = &compute.ProcessMessageResponse{}
@@ -243,7 +243,7 @@ func (n *Node) resumeTeamTasks(ctx context.Context, recipient string) error {
 		}
 		task := got.Record
 		if task.State == pb.TaskApprovalState_TASK_APPROVAL_STATE_READY {
-			runner := compute.TaskRunner{Backend: backend, Agent: n.agent, Resolve: n.resolveTeamAuthority, Review: n.reviewFork}
+			runner := compute.TaskRunner{Backend: backend, Agent: n.agent, Resolve: n.resolveTeamAuthority, Review: n.reviewFork, Inbox: item}
 			leg, cancel := context.WithTimeout(ctx, inboxExecutionTimeout)
 			task, err = runner.Resume(leg, &pb.ClaimTaskApprovalRequest{Id: task.Id, Owner: task.Owner, Actor: task.Actor, Revision: task.Revision})
 			cancel()

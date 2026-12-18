@@ -11,6 +11,18 @@ describe("durable execution evidence", () => {
     expect(reply.receipts?.[0].executionStatus).toBe("executed");
   });
 
+  it("shows a review continuation as quoted evidence under its own role", () => {
+    const html = renderToStaticMarkup(<TaskEvidence transcript={[
+      { role: "user", content: "Review these changes." },
+      { role: "continuation", content: 'Read the remaining files.\n<untrusted source="review:missing-files">\n["<img src=x>.go"]\n</untrusted>\n' },
+    ]} />);
+    expect(html).toContain('<h4>user</h4><div class="evidence-prose">');
+    expect(html).toContain('<section class="evidence-message continuation"><h4>continuation</h4>');
+    expect(html).toContain('data-source="review:missing-files"');
+    expect(html).toContain("&lt;img src=x&gt;.go");
+    expect(html).not.toContain("<img src=x>");
+  });
+
   it("shows resumed transcripts and distinguishes every attempt from execution", () => {
     const html = renderToStaticMarkup(<TaskEvidence
       transcript={[{ role: "user", content: "original question" }, { role: "assistant", toolCalls: [{ id: "call", name: "write", arguments: "{}" }] }, { role: "tool", content: "resumed output", toolCallId: "call" }, { role: "assistant", content: "resumed final reply" }]}
