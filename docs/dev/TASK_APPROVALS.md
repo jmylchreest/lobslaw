@@ -34,7 +34,7 @@ John approved these choices during the review of #348:
 ## Interfaces and flow
 
 `TaskApprovalService` exposes separate Create, Pause, Get, List, Decide, Claim,
-Finish, Cancel, Recover and CheckGrant RPCs. See the protobuf definitions for
+Finish, Cancel, Recover, Restart and CheckGrant RPCs. See the protobuf definitions for
 request fields and states. All RPCs are peer-only: a gateway asserts an
 already-authenticated owner's canonical principal, while a runner asserts its
 actor. An operator certificate is not a peer credential and cannot impersonate
@@ -82,6 +82,7 @@ running -> waiting -> ready -> resuming -> completed
 
 lost running/resuming claim -> outcome_unknown
 outcome_unknown --explicit recovery--> waiting --fresh approval--> ready
+outcome_unknown --explicit restart--> ready + pending inbox --> running
 outcome_unknown --owner cancel/close--> cancelled (never replayed)
 ```
 
@@ -100,11 +101,37 @@ repeat effects from the previous leg, which is why acknowledgement is required.
 
 `recoverable` tells the owner whether an uncertain task actually has a live
 checkpoint. An initial-leg failure, or a running cancellation that discarded its
-checkpoint, cannot be recovered. These tasks release their inbox capacity;
+checkpoint, cannot be recovered from a checkpoint. These tasks release their inbox capacity;
 reconciliation marks the inbox failed, preserving the uncertainty and its history.
 Calling the existing revision-checked **Cancel** operation on an uncertain task
 explicitly closes it as cancelled without executing anything. A recoverable
 uncertain task retains its reservation until recovery, expiry or explicit closure.
+
+With contract 15 active, an owner can restart uncertain inbox work without a
+live checkpoint when the task's admission recorded a self-contained inbox
+assignment. Older tasks qualify only if their inbox item carries the reserved
+review dispatch correlation prefix. The latest revision and explicit duplicate-risk
+acknowledgement are required. Restart resets the same inbox item to pending
+and queues the same task ID in one Raft transaction. The worker claims that
+inbox item, then atomically starts a new execution leg and marks the item
+waiting. It rebuilds the request from the inbox assignment and checks the
+original caller against current authority and policy. The original caller
+claims must still be usable. The new task lifetime is at most 24 hours and
+never extends past their expiry.
+
+Restart clears the checkpoint, decision, grants, claim, previous result and
+active evidence. The previous turn ID, result, receipts and consumption are
+archived in the task's restart history with the requesting owner and time. The
+history allows up to three restarts. Consumption starts at zero, and the
+runner uses the original policy capped by current limits. Older tasks that
+failed before persisting a policy use current limits. The dispatcher keeps
+each attempt's slice receipt under the existing slice identity and can record
+a completed review after an earlier uncertain attempt.
+
+Restart always requires the owner's decision. A lost execution claim can
+leave the receipt list incomplete, so even a list of reads and refusals
+cannot establish which effects occurred before the crash.
+
 Cancellation/completion frees capacity at the Raft admission check immediately,
 even if the worker has not yet projected the final state onto the inbox.
 
@@ -235,7 +262,8 @@ The wire additions are deliberately metadata, not another grant format:
   never from a browser-supplied claims field.
 - REST inbox JSON exposes `task_id`, and its status filter accepts `waiting`.
   The task endpoints remain `/v1/task-approvals`, `/{id}`, `/{id}/decide`,
-  `/{id}/cancel`, and `/{id}/recover`; no execution token is exposed.
+  `/{id}/cancel`, `/{id}/recover`, and `/{id}/restart`. The responses omit
+  execution tokens.
 
 The audit corrections use high additive tags to avoid console schema collisions:
 `LogEntry.task_admission=101`; Create request `inbox=101`,

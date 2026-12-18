@@ -168,6 +168,9 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 	if state.Active < contractReviewHistory && usesReviewHistory(entry) {
 		return errors.New("review history requires active data contract 14")
 	}
+	if state.Active < contractTaskRestart && usesTaskRestart(entry) {
+		return errors.New("task restart requires active data contract 15")
+	}
 	if state.Active >= contractReviewRetirement {
 		return nil
 	}

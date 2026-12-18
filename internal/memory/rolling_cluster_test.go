@@ -141,6 +141,13 @@ func (s *rollingRPC) featureAction(action string) (*pb.ChangeUpgradeResponse, bo
 	var resp *pb.ChangeUpgradeResponse
 	var err error
 	switch action {
+	case "seed-task-restart":
+		resp, err = s.seedTaskRestart()
+	case "restart-linked-task":
+		resp, err = s.restartLinkedTask()
+	case "test-task-restart":
+		_, _, err = s.rollingRestartRecords(true)
+		resp = &pb.ChangeUpgradeResponse{}
 	case "test-review-inbox-admission":
 		inbox := memory.NewInboxService(s.node, s.store, 0)
 		var admitted bool
@@ -499,6 +506,14 @@ func TestRollingReviewState(t *testing.T) {
 		t.Skip("set LOBSLAW_REVIEW_STATE_BASELINE to the genuine contract-10 test binary")
 	}
 	testRollingContracts(t, old, 10, 11)
+}
+
+func TestRollingTaskRestart(t *testing.T) {
+	old := os.Getenv("LOBSLAW_TASK_RESTART_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_TASK_RESTART_BASELINE to the genuine contract-14 test binary")
+	}
+	testRollingContracts(t, old, 14, 15)
 }
 
 func TestRollingReviewHistory(t *testing.T) {
@@ -925,6 +940,9 @@ func (rollingEmbedder) Model() string                                    { retur
 
 func (c *rollingChild) writeFeature(target uint32) error {
 	switch target {
+	case 15:
+		_, err := c.change(&pb.ChangeUpgradeRequest{Action: "restart-linked-task"})
+		return err
 	case 14:
 		_, err := c.change(&pb.ChangeUpgradeRequest{Action: "write-review-history"})
 		return err
@@ -992,6 +1010,19 @@ func rollingActivate(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingFeatureBeforeActivation(t *testing.T, leader *rollingChild, target uint32) {
 	t.Helper()
+	if target == 15 {
+		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "seed-task-restart"}); err != nil {
+			t.Fatal("seed pre-upgrade uncertain work", err)
+		}
+		if err := leader.writeFeature(target); err == nil || !strings.Contains(err.Error(), "requires active data contract 15") {
+			t.Fatal("owner restart was not gated below contract 15", err)
+		}
+		err := leader.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Payload: &pb.LogEntry_TaskRestart{TaskRestart: &pb.TaskRestart{}}})
+		if err == nil || !strings.Contains(err.Error(), "requires active data contract 15") {
+			t.Fatal("restart command was not gated below contract 15", err)
+		}
+		return
+	}
 	if target == 14 {
 		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "write-review-history-before"}); err != nil {
 			t.Fatal("history-bearing writes below 14 behaved differently from contract 13", err)
@@ -1099,10 +1130,13 @@ func rollingVerifyWatch(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingVerifyAudience(t *testing.T, nodes []*rollingChild, target uint32) {
 	t.Helper()
-	if target != 6 && target != 7 && target != 8 && target != 9 && target != 10 && target != 11 && target != 12 && target != 13 && target != 14 {
+	if target != 6 && target != 7 && target != 8 && target != 9 && target != 10 && target != 11 && target != 12 && target != 13 && target != 14 && target != 15 {
 		return
 	}
 	action := "test-work-audience"
+	if target == 15 {
+		action = "test-task-restart"
+	}
 	if target == 14 {
 		action = "test-review-history"
 	}
@@ -1430,4 +1464,76 @@ func (s *rollingRPC) verifyReviewHistory(unindexed bool) (*pb.ChangeUpgradeRespo
 		return nil, fmt.Errorf("intent = %v", intent)
 	}
 	return &pb.ChangeUpgradeResponse{}, nil
+}
+
+const rollingRestartBot = "rolling-restart-worker"
+const rollingRestartOwner = "user:test"
+
+func (s *rollingRPC) seedTaskRestart() (*pb.ChangeUpgradeResponse, error) {
+	ctx := context.Background()
+	bots := memory.NewBotService(s.node, s.store)
+	if _, err := bots.Put(ctx, &pb.BotRecord{Id: rollingRestartBot, Owner: rollingRestartOwner, Enabled: true}, 0); err != nil {
+		return nil, err
+	}
+	tasks, err := memory.NewTaskApprovalStore(s.node, s.store)
+	if err != nil {
+		return nil, err
+	}
+	created, err := tasks.CreateTaskApproval(ctx, &pb.CreateTaskApprovalRequest{
+		Owner: rollingRestartOwner, Actor: "bot:" + rollingRestartBot,
+		Inbox: &pb.BotInboxItem{Recipient: rollingRestartBot, Sender: "operator", Kind: pb.InboxKind_INBOX_KIND_TASK,
+			Body: "Read the assignment.", TaskClaims: &pb.Claims{UserId: "test"}, SharedConversation: new(false),
+			CorrelationId: memory.ReviewInboxPlanPrefix + "plan"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	r := created.Record
+	_, err = tasks.FinishTaskApproval(ctx, &pb.FinishTaskApprovalRequest{
+		Id: r.Id, Owner: r.Owner, Actor: r.Actor, Revision: r.Revision, ClaimToken: r.ClaimedBy, OutcomeUnknown: true,
+		Receipts: []*pb.TurnToolInvocation{{CallId: "read", ToolName: "github_file", ExecutionStatus: "executed"}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	inbox := memory.NewInboxService(s.node, s.store, 0)
+	_, err = inbox.Resolve(ctx, rollingRestartBot, created.Inbox.Id, memory.InboxOutcome{ClaimRevision: created.Inbox.Revision, Err: errors.New("uncertain")})
+	return &pb.ChangeUpgradeResponse{}, err
+}
+
+func (s *rollingRPC) rollingRestartRecords(restarted bool) (*memory.TaskApprovalStore, *pb.TaskApprovalRecord, error) {
+	ctx := context.Background()
+	items, err := memory.NewInboxService(s.node, s.store, 0).List(ctx, rollingRestartBot, memory.InboxFilter{})
+	if err != nil || len(items) != 1 || items[0].GetTaskId() == "" {
+		return nil, nil, fmt.Errorf("expected one linked inbox item: %v, %w", items, err)
+	}
+	tasks, err := memory.NewTaskApprovalStore(s.node, s.store)
+	if err != nil {
+		return nil, nil, err
+	}
+	response, err := tasks.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: items[0].TaskId, Owner: rollingRestartOwner})
+	if err != nil {
+		return nil, nil, err
+	}
+	task := response.Record
+	if restarted {
+		if items[0].Status != pb.InboxStatus_INBOX_STATUS_PENDING || task.State != pb.TaskApprovalState_TASK_APPROVAL_STATE_READY ||
+			len(task.Restarts) != 1 || len(task.Restarts[0].Receipts) != 1 || task.Restarts[0].Receipts[0].CallId != "read" {
+			return nil, nil, fmt.Errorf("restarted state not replicated: %v, %v", items[0], task)
+		}
+	} else if items[0].Status != pb.InboxStatus_INBOX_STATUS_FAILED || task.State != pb.TaskApprovalState_TASK_APPROVAL_STATE_OUTCOME_UNKNOWN {
+		return nil, nil, fmt.Errorf("legacy failure not replicated: %v, %v", items[0], task)
+	}
+	return tasks, task, nil
+}
+
+func (s *rollingRPC) restartLinkedTask() (*pb.ChangeUpgradeResponse, error) {
+	tasks, task, err := s.rollingRestartRecords(false)
+	if err != nil {
+		return nil, err
+	}
+	_, err = tasks.RestartTaskApproval(context.Background(), &pb.RestartTaskApprovalRequest{
+		Id: task.Id, Owner: task.Owner, Revision: task.Revision, AcknowledgeDuplicateRisk: true,
+	})
+	return &pb.ChangeUpgradeResponse{}, err
 }

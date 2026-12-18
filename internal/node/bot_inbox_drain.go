@@ -223,7 +223,7 @@ func (n *Node) drainOneInboxItem(ctx context.Context, recipient string) error {
 	}
 	workCtx, cancel := context.WithTimeout(ctx, inboxExecutionTimeout)
 	defer cancel()
-	_, runErr := n.startTeamTask(workCtx, compute.ProcessMessageRequest{
+	req := compute.ProcessMessageRequest{
 		BotID:               recipient,
 		WorkRestrictions:    item.WorkRestrictions,
 		UntrustedExposure:   item.GetSender() != operatorInboxSender || !item.GetExposureClassified() || item.GetUntrustedExposure(),
@@ -233,7 +233,11 @@ func (n *Node) drainOneInboxItem(ctx context.Context, recipient string) error {
 		Claims:              turn.ClaimsFromProto(item.TaskClaims),
 		Principal:           identity.Bot(recipient),
 		Message:             inboxPrompt(n.log, item),
-	}, item)
+	}
+	if item.TaskId != "" {
+		return n.runRestartedInboxTask(workCtx, item, req)
+	}
+	_, runErr := n.startTeamTask(workCtx, req, item)
 	if runErr != nil {
 		current, err := n.inboxSvc.Get(ctx, recipient, item.Id)
 		if err == nil && current.TaskId == "" {

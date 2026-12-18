@@ -2,8 +2,14 @@ package compute
 
 import pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 
-func taskBudgetProto(c BudgetCaps) *pb.TaskBudget {
+// TaskBudgetProto encodes the policy used by the initial inbox execution.
+func TaskBudgetProto(c BudgetCaps) *pb.TaskBudget {
 	return &pb.TaskBudget{ToolCalls: int32(c.MaxToolCalls), SpendUsd: c.MaxSpendUSD, EgressBytes: c.MaxEgressBytes}
+}
+
+// TaskBudgetCaps decodes a stored task budget policy.
+func TaskBudgetCaps(b *pb.TaskBudget) BudgetCaps {
+	return BudgetCaps{MaxToolCalls: int(b.GetToolCalls()), MaxSpendUSD: b.GetSpendUsd(), MaxEgressBytes: b.GetEgressBytes()}
 }
 
 // Approved limits apply to this task, but a newly tightened operator policy
@@ -13,7 +19,7 @@ func effectiveTaskBudget(current BudgetCaps, r *pb.TaskApprovalRecord) BudgetCap
 	if limits == nil {
 		return current
 	}
-	out := BudgetCaps{MaxToolCalls: int(limits.ToolCalls), MaxSpendUSD: limits.SpendUsd, MaxEgressBytes: limits.EgressBytes}
+	out := TaskBudgetCaps(limits)
 	if current.MaxToolCalls > 0 && (old.GetToolCalls() == 0 || current.MaxToolCalls < int(old.GetToolCalls())) {
 		out.MaxToolCalls = current.MaxToolCalls
 	}

@@ -4,14 +4,21 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/github"
+	"github.com/jmylchreest/lobslaw/internal/github/readiness"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/memory/memorytest"
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -193,5 +200,158 @@ func TestInboxPromptPromptguard(t *testing.T) {
 				t.Errorf("warning leaked message text: %s", &logs)
 			}
 		})
+	}
+}
+
+func TestInboxDrainRestartsSameUncertainTask(t *testing.T) {
+	t.Run("recorded assignment", func(t *testing.T) { testInboxDrainRestart(t, false) })
+	t.Run("legacy review dispatch", func(t *testing.T) { testInboxDrainRestart(t, true) })
+}
+
+func testInboxDrainRestart(t *testing.T, review bool) {
+	t.Helper()
+	provider := compute.NewMockProvider(
+		compute.MockResponse{Err: errors.New("provider error before checkpoint")},
+		compute.MockResponse{Content: "Completed on retry."},
+	)
+	initialContract := uint32(15)
+	if review {
+		initialContract = 14
+	}
+	n := inboxRestartNode(t, provider, initialContract)
+	tasks := n.taskApprovalAPI()
+	ctx := t.Context()
+	const owner = "user:alice"
+	const bot = "worker"
+	if _, err := n.botSvc.Put(ctx, &pb.BotRecord{Id: bot, Owner: owner, Enabled: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	draft := &pb.BotInboxItem{
+		Recipient: bot, Sender: operatorInboxSender, RequestedBy: owner, Body: "Check these changes.",
+		TaskClaims: &pb.Claims{UserId: "alice"}, Kind: pb.InboxKind_INBOX_KIND_TASK,
+	}
+	var item *pb.BotInboxItem
+	var err error
+	if review {
+		draft.Subject = "Shadow review acme/app#1"
+		draft.SharedConversation = new(false)
+		draft.UntrustedExposure, draft.ExposureClassified = true, true
+		encoded := restartReviewPlan(t, owner, bot)
+		draft.Body = "Review the paths at their pinned refs.\n\nPlan:\n" + encoded
+		draft.CorrelationId = memory.ReviewInboxPlanPrefix + encoded
+		item, err = n.inboxSvc.PostOnce(ctx, draft, "review-dispatch", time.Now())
+	} else {
+		item, err = n.inboxSvc.Post(ctx, draft)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.drainOneInboxItem(ctx, bot); err == nil {
+		t.Fatal("provider failure was ignored")
+	}
+	failed, err := n.inboxSvc.Get(ctx, bot, item.Id)
+	if err != nil || failed.GetStatus() != pb.InboxStatus_INBOX_STATUS_FAILED || failed.GetTaskId() == "" {
+		t.Fatalf("initial failure = %v, %v", failed, err)
+	}
+	memorytest.ActivateContracts(t, n.raft, 15)
+	task, err := tasks.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: failed.TaskId, Owner: owner})
+	if err != nil || !task.GetRecord().GetRestartable() {
+		t.Fatalf("assignment is missing Retry: %v, %v", task, err)
+	}
+	if marked := task.Record.SelfContainedInbox != nil; marked == review {
+		t.Fatalf("admission marker present = %t for review = %t", marked, review)
+	}
+	if _, err := tasks.RestartTaskApproval(ctx, &pb.RestartTaskApprovalRequest{
+		Id: failed.TaskId, Owner: owner, Revision: task.Record.Revision, AcknowledgeDuplicateRisk: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.drainOneInboxItem(ctx, bot); err != nil {
+		t.Fatal(err)
+	}
+	done, err := n.inboxSvc.Get(ctx, bot, item.Id)
+	if err != nil || done.GetStatus() != pb.InboxStatus_INBOX_STATUS_DONE || done.GetTaskId() != failed.TaskId ||
+		done.GetResult() != "Completed on retry." || done.GetAttempts() != 1 {
+		t.Fatalf("same inbox item did not finish: %v, %v", done, err)
+	}
+	calls := provider.Calls()
+	if len(calls) != 2 || !strings.Contains(calls[0].Messages[len(calls[0].Messages)-1].Content, item.Body) {
+		t.Fatalf("provider did not receive both assignment attempts: %v", calls)
+	}
+	if !reflect.DeepEqual(calls[0], calls[1]) {
+		t.Fatalf("provider request changed on restart\noriginal: %+v\nretry: %+v", calls[0], calls[1])
+	}
+}
+
+func inboxRestartNode(t *testing.T, provider compute.LLMProvider, contract uint32) *Node {
+	t.Helper()
+	n := scheduledContextNode(t, provider)
+	memorytest.ActivateContracts(t, n.raft, contract)
+	tasks, err := memory.NewTaskApprovalStore(n.raft, n.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.taskApprovals = &taskApprovalServer{n: n, store: tasks}
+	return n
+}
+
+func restartReviewPlan(t *testing.T, owner, bot string) string {
+	t.Helper()
+	plans, err := readiness.PlanSlices(readiness.PlanInput{
+		Key: memory.ReviewKey{Owner: owner, BotID: bot, Repository: "acme/app", PRNumber: 1,
+			HeadSHA: strings.Repeat("a", 40), BaseSHA: strings.Repeat("b", 40), ProfileSkill: "review", ProfileVersion: "1"},
+		Revision: 1, Files: []github.ChangedFile{{Filename: "report.md", Status: "modified"}},
+	})
+	if err != nil || len(plans) != 1 {
+		t.Fatalf("expected one review plan: %v, %v", plans, err)
+	}
+	encoded, err := plans[0].Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(encoded)
+}
+
+func TestContextualCoordinatorTaskRefusesRestart(t *testing.T) {
+	provider := compute.NewMockProvider(
+		compute.MockResponse{Content: "The target branch is staging."},
+		compute.MockResponse{Err: errors.New("provider error before checkpoint")},
+	)
+	n := inboxRestartNode(t, provider, 15)
+	ctx := t.Context()
+	if _, err := n.botSvc.Put(ctx, &pb.BotRecord{Id: "chief", Owner: "user:alice", Enabled: true, IsCoordinator: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	req := turn.Request{BotID: "chief", Channel: "bot", ChannelID: "chief", Claims: &types.Claims{UserID: "alice"}, Message: "Which branch should I check?"}
+	if task, err := n.startBotChatTask(ctx, req); err != nil || task.GetState() != pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED {
+		t.Fatalf("previous coordinator turn = %v, %v", task, err)
+	}
+	req.Message = "Check it again."
+	req.ConversationHistory = []turn.Message{{Role: "user", Content: "Use the report from Tuesday."}}
+	req.ConversationSummary = "Review the branch for release 42."
+	failed, err := n.startBotChatTask(ctx, req)
+	if err != nil || failed.GetState() != pb.TaskApprovalState_TASK_APPROVAL_STATE_OUTCOME_UNKNOWN ||
+		failed.GetRestartable() || failed.SelfContainedInbox == nil || failed.GetSelfContainedInbox() {
+		t.Fatalf("contextual failure exposed Retry: %v, %v", failed, err)
+	}
+	calls := provider.Calls()
+	if len(calls) != 2 {
+		t.Fatalf("expected a prior turn and a follow-up, got %d calls", len(calls))
+	}
+	for _, want := range []string{"The target branch is staging.", req.ConversationHistory[0].Content, req.ConversationSummary, req.Message} {
+		if !slices.ContainsFunc(calls[1].Messages, func(message compute.Message) bool { return strings.Contains(message.Content, want) }) {
+			t.Errorf("original follow-up request is missing %q", want)
+		}
+	}
+	if _, err := n.taskApprovalAPI().RestartTaskApproval(ctx, &pb.RestartTaskApprovalRequest{
+		Id: failed.Id, Owner: failed.Owner, Revision: failed.Revision, AcknowledgeDuplicateRisk: true,
+	}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("contextual restart = %v", err)
+	}
+	if err := n.drainOneInboxItem(ctx, req.BotID); err != nil {
+		t.Fatal(err)
+	}
+	if provider.CallCount() != 2 {
+		t.Fatal("refused restart reached the provider")
 	}
 }

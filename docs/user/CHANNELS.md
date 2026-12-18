@@ -197,7 +197,10 @@ An **outcome unknown** task may already have produced external effects. Recovery
 is offered only when a saved checkpoint is available and requires acknowledging
 possible duplicate effects, then a fresh approval. **Close without replay** closes
 an uncertain task without running it again; it cannot undo effects already made.
-If no checkpoint is available, further work needs a fresh assignment.
+When **Retry** is available, acknowledge possible duplicate effects to start
+from the beginning with the same task and inbox assignment. Hearth retains
+the earlier attempt's receipts. Retry requires data contract 15 and is
+available up to three times per task.
 Cancelling running work prevents further authorisation but cannot undo effects
 already started. Decisions are revision checked; reload a changed task before
 deciding again.

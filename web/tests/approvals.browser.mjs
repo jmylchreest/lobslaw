@@ -24,6 +24,7 @@ try {
   let teams = true;
   let showBot = false;
   let recoverCalls = 0;
+  let restartCalls = 0;
   const closed = [];
   const bot = { id: "chief", display_name: "Coordinator", is_coordinator: true, enabled: true, tools: [], may_message: [], revision: 1, group_id: "" };
   const transcript = [{ seq: "1", role: "user", content: "original coordinator question" }, { seq: "2", role: "assistant", toolCalls: [{ id: "call", name: "write_file", arguments: "{}" }] }, { seq: "3", role: "tool", toolCallId: "call", content: "resumed tool output" }, { seq: "4", role: "assistant", content: "resumed coordinator reply" }];
@@ -72,6 +73,12 @@ try {
       assert.equal(request.postDataJSON().acknowledge_duplicate_risk, true);
       task = { ...task, state: "TASK_APPROVAL_STATE_WAITING", revision: "6", operation: { summary: "Review external effects before proceeding", grantable: true } };
       json = { record: task };
+    } else if (path.endsWith("/restart")) {
+      restartCalls++;
+      assert.deepEqual(request.postDataJSON(), { revision: task.revision, acknowledge_duplicate_risk: true });
+      task = { ...task, state: "TASK_APPROVAL_STATE_READY", revision: "12", restartable: false, operation: undefined,
+        restarts: [{ owner: "user:alice", restartedAt: new Date().toISOString(), result: "First attempt failed", receipts }] };
+      json = { record: task };
     } else if (path.endsWith("/cancel")) {
       closed.push(request.postDataJSON());
       assert.deepEqual(request.postDataJSON(), { revision: task.revision });
@@ -104,16 +111,27 @@ try {
   await page.getByText("completed after resumption", { exact: true }).waitFor();
   await page.getByText("Transcript and execution receipts", { exact: true }).click();
   await page.getByText("resumed coordinator reply", { exact: true }).waitFor();
-  await page.getByText("write_file · Executed, not proof of success", { exact: true }).waitFor();
-  await page.getByText("delete_file · Refused, not executed", { exact: true }).waitFor();
+  await page.getByText("Write file (write_file) · Executed, not proof of success", { exact: true }).waitFor();
+  await page.getByText("Delete file (delete_file) · Refused, not executed", { exact: true }).waitFor();
   for (const recoverable of [false, true]) {
     task = { ...task, state: "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN", revision: recoverable ? "10" : "8", recoverable };
-    await page.getByRole("button", { name: "Refresh task", exact: true }).click();
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await page.getByRole("button", { name: "Close without replay", exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Recover for fresh approval", exact: true }).count(), recoverable ? 1 : 0);
     await page.getByRole("button", { name: "Close without replay", exact: true }).click();
     await page.locator(".task-state-badge").getByText("Cancelled", { exact: true }).waitFor();
   }
+  task = { ...task, state: "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN", revision: "11", recoverable: false, restartable: true };
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await retry.waitFor();
+  assert.equal(await retry.isDisabled(), true);
+  await page.getByRole("checkbox").check();
+  await retry.click();
+  await page.getByText("Waiting for the worker to retry from the beginning.").waitFor();
+  await page.getByText("Retry 1 history", { exact: true }).click();
+  await page.getByText("First attempt failed", { exact: true }).waitFor();
+  assert.equal(restartCalls, 1);
   assert.equal(recoverCalls, 1);
   assert.equal(closed.length, 2);
   showBot = true;
@@ -126,7 +144,7 @@ try {
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await page.locator(".thread").getByText("coordinator completed", { exact: true }).waitFor();
   await page.getByText("Transcript and execution receipts", { exact: true }).click();
-  await page.getByText("write_file · Awaiting approval, not executed", { exact: true }).waitFor();
+  await page.getByText("Write file (write_file) · Awaiting approval, not executed", { exact: true }).waitFor();
   teams = false;
   await page.goto(origin);
   await page.getByLabel("Message", { exact: true }).fill("Show the result");

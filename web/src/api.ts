@@ -54,7 +54,7 @@ export type LearnedChange = ConsoleLearnedChangeJson;
 export type LearnedReview = Require<ConsoleLearnedReviewJson, "id" | "name" | "revision" | "digest">;
 export type TaskApproval = Require<Pick<TaskApprovalRecordJson,
  "id" | "actor" | "parentId" | "state" | "revision" | "createdAt" | "expiresAt" | "result" |
- "recoverable" | "sessionId" | "coordinatorConversation" | "transcript" | "receipts" |
+ "recoverable" | "restartable" | "restarts" | "sessionId" | "coordinatorConversation" | "transcript" | "receipts" |
  "untrustedExposure" | "operation" | "budgetSpent" | "budgetLimits">, "id" | "actor" | "state" | "revision">;
 export type TaskMessage = SessionMessageJson;
 export type ToolReceipt = TurnToolInvocationJson;
@@ -261,6 +261,10 @@ export const api = {
     }),
   recoverTask: (task: TaskApproval, acknowledgeDuplicateRisk: boolean) =>
     request<{ record: TaskApproval }>(`/v1/task-approvals/${encodeURIComponent(task.id)}/recover`, {
+      method: "POST", body: JSON.stringify({ revision: task.revision, acknowledge_duplicate_risk: acknowledgeDuplicateRisk }),
+    }),
+  restartTask: (task: TaskApproval, acknowledgeDuplicateRisk: boolean) =>
+    request<{ record: TaskApproval }>(`/v1/task-approvals/${encodeURIComponent(task.id)}/restart`, {
       method: "POST", body: JSON.stringify({ revision: task.revision, acknowledge_duplicate_risk: acknowledgeDuplicateRisk }),
     }),
   session: () => request<SessionInfo>("/v1/session"),

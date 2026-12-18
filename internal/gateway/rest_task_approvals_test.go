@@ -16,6 +16,7 @@ type taskAPISpy struct {
 	owner    string
 	calls    int
 	revision uint64
+	restart  *pb.RestartTaskApprovalRequest
 }
 
 func (s *taskAPISpy) ListTaskApproval(_ context.Context, q *pb.ListTaskApprovalRequest) (*pb.ListTaskApprovalResponse, error) {
@@ -64,5 +65,27 @@ func TestTaskApprovalRESTDoesNotAcceptCallerChosenOwner(t *testing.T) {
 		if w.Code != http.StatusBadRequest || api.calls != 0 {
 			t.Fatalf("unsafe body accepted: %s %d", body, w.Code)
 		}
+	}
+}
+
+func (s *taskAPISpy) RestartTaskApproval(_ context.Context, q *pb.RestartTaskApprovalRequest) (*pb.RestartTaskApprovalResponse, error) {
+	s.restart = q
+	return &pb.RestartTaskApprovalResponse{}, nil
+}
+
+func TestTaskApprovalRESTRestartForwardsAuthenticatedOwner(t *testing.T) {
+	v, err := auth.NewValidator(auth.Config{AllowHS256: true, HS256Secret: restTestSecret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := new(taskAPISpy)
+	server := NewServer(RESTConfig{JWTValidator: v, TaskApprovals: api}, nil)
+	r := httptest.NewRequest(http.MethodPost, "/v1/task-approvals/task/restart", strings.NewReader(`{"revision":"7","acknowledge_duplicate_risk":true}`))
+	r.Header.Set("Authorization", "Bearer "+mintValidJWT(t, "owner"))
+	w := httptest.NewRecorder()
+	server.handleTaskApprovals(w, r)
+	if w.Code != http.StatusOK || api.restart.GetOwner() != "user:test-user" || api.restart.GetId() != "task" ||
+		api.restart.GetRevision() != 7 || !api.restart.GetAcknowledgeDuplicateRisk() {
+		t.Fatalf("restart request = %v, status %d %s", api.restart, w.Code, w.Body.String())
 	}
 }

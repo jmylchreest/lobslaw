@@ -3951,6 +3951,7 @@ const (
 	TaskApprovalService_ClaimTaskApproval_FullMethodName      = "/lobslaw.v1.TaskApprovalService/ClaimTaskApproval"
 	TaskApprovalService_FinishTaskApproval_FullMethodName     = "/lobslaw.v1.TaskApprovalService/FinishTaskApproval"
 	TaskApprovalService_CancelTaskApproval_FullMethodName     = "/lobslaw.v1.TaskApprovalService/CancelTaskApproval"
+	TaskApprovalService_RestartTaskApproval_FullMethodName    = "/lobslaw.v1.TaskApprovalService/RestartTaskApproval"
 	TaskApprovalService_RecoverTaskApproval_FullMethodName    = "/lobslaw.v1.TaskApprovalService/RecoverTaskApproval"
 	TaskApprovalService_CheckGrantTaskApproval_FullMethodName = "/lobslaw.v1.TaskApprovalService/CheckGrantTaskApproval"
 )
@@ -3970,6 +3971,7 @@ type TaskApprovalServiceClient interface {
 	ClaimTaskApproval(ctx context.Context, in *ClaimTaskApprovalRequest, opts ...grpc.CallOption) (*ClaimTaskApprovalResponse, error)
 	FinishTaskApproval(ctx context.Context, in *FinishTaskApprovalRequest, opts ...grpc.CallOption) (*FinishTaskApprovalResponse, error)
 	CancelTaskApproval(ctx context.Context, in *CancelTaskApprovalRequest, opts ...grpc.CallOption) (*CancelTaskApprovalResponse, error)
+	RestartTaskApproval(ctx context.Context, in *RestartTaskApprovalRequest, opts ...grpc.CallOption) (*RestartTaskApprovalResponse, error)
 	RecoverTaskApproval(ctx context.Context, in *RecoverTaskApprovalRequest, opts ...grpc.CallOption) (*RecoverTaskApprovalResponse, error)
 	CheckGrantTaskApproval(ctx context.Context, in *CheckGrantTaskApprovalRequest, opts ...grpc.CallOption) (*CheckGrantTaskApprovalResponse, error)
 }
@@ -4062,6 +4064,16 @@ func (c *taskApprovalServiceClient) CancelTaskApproval(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *taskApprovalServiceClient) RestartTaskApproval(ctx context.Context, in *RestartTaskApprovalRequest, opts ...grpc.CallOption) (*RestartTaskApprovalResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RestartTaskApprovalResponse)
+	err := c.cc.Invoke(ctx, TaskApprovalService_RestartTaskApproval_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *taskApprovalServiceClient) RecoverTaskApproval(ctx context.Context, in *RecoverTaskApprovalRequest, opts ...grpc.CallOption) (*RecoverTaskApprovalResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RecoverTaskApprovalResponse)
@@ -4097,6 +4109,7 @@ type TaskApprovalServiceServer interface {
 	ClaimTaskApproval(context.Context, *ClaimTaskApprovalRequest) (*ClaimTaskApprovalResponse, error)
 	FinishTaskApproval(context.Context, *FinishTaskApprovalRequest) (*FinishTaskApprovalResponse, error)
 	CancelTaskApproval(context.Context, *CancelTaskApprovalRequest) (*CancelTaskApprovalResponse, error)
+	RestartTaskApproval(context.Context, *RestartTaskApprovalRequest) (*RestartTaskApprovalResponse, error)
 	RecoverTaskApproval(context.Context, *RecoverTaskApprovalRequest) (*RecoverTaskApprovalResponse, error)
 	CheckGrantTaskApproval(context.Context, *CheckGrantTaskApprovalRequest) (*CheckGrantTaskApprovalResponse, error)
 }
@@ -4131,6 +4144,9 @@ func (UnimplementedTaskApprovalServiceServer) FinishTaskApproval(context.Context
 }
 func (UnimplementedTaskApprovalServiceServer) CancelTaskApproval(context.Context, *CancelTaskApprovalRequest) (*CancelTaskApprovalResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CancelTaskApproval not implemented")
+}
+func (UnimplementedTaskApprovalServiceServer) RestartTaskApproval(context.Context, *RestartTaskApprovalRequest) (*RestartTaskApprovalResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RestartTaskApproval not implemented")
 }
 func (UnimplementedTaskApprovalServiceServer) RecoverTaskApproval(context.Context, *RecoverTaskApprovalRequest) (*RecoverTaskApprovalResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RecoverTaskApproval not implemented")
@@ -4302,6 +4318,24 @@ func _TaskApprovalService_CancelTaskApproval_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _TaskApprovalService_RestartTaskApproval_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RestartTaskApprovalRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TaskApprovalServiceServer).RestartTaskApproval(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TaskApprovalService_RestartTaskApproval_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TaskApprovalServiceServer).RestartTaskApproval(ctx, req.(*RestartTaskApprovalRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _TaskApprovalService_RecoverTaskApproval_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(RecoverTaskApprovalRequest)
 	if err := dec(in); err != nil {
@@ -4376,6 +4410,10 @@ var TaskApprovalService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CancelTaskApproval",
 			Handler:    _TaskApprovalService_CancelTaskApproval_Handler,
+		},
+		{
+			MethodName: "RestartTaskApproval",
+			Handler:    _TaskApprovalService_RestartTaskApproval_Handler,
 		},
 		{
 			MethodName: "RecoverTaskApproval",

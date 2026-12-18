@@ -5,17 +5,21 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/hashicorp/raft"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/jmylchreest/lobslaw/internal/github"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/memory/memorytest"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -47,7 +51,7 @@ func (s *dispatchState) Observe(_ context.Context, o *pb.ReviewObservation) (*pb
 }
 func (s *dispatchState) PutReceipt(_ context.Context, r *pb.ReviewReceipt) (*pb.ReviewReceipt, error) {
 	for _, old := range s.receipts {
-		if old.SliceId == r.SliceId {
+		if old.SliceId == r.SliceId && old.TaskRestartCount == r.TaskRestartCount {
 			return old, nil
 		}
 	}
@@ -452,5 +456,140 @@ func TestDispatcherRecordsAHoldWhenAPullRequestCannotBePlanned(t *testing.T) {
 				t.Fatal("the raw path reached the decision record")
 			}
 		})
+	}
+}
+
+func restartDispatchRaft(t *testing.T) (*memory.RaftNode, *memory.Store) {
+	t.Helper()
+	ctx := t.Context()
+	dir := t.TempDir()
+	key, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := memory.OpenStore(filepath.Join(dir, "state.db"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	_, transport := raft.NewInmemTransport("review-restart")
+	node, err := memory.NewRaft(memory.RaftConfig{
+		NodeID: "review-restart", LocalAddr: "review-restart", DataDir: dir, Bootstrap: true, Transport: transport,
+	}, memory.NewFSM(store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = node.Shutdown() })
+	if err := node.WaitForLeader(ctx, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	memorytest.ActivateContracts(t, node, 15)
+	return node, store
+}
+
+func TestDispatcherHarvestsRestartedSlice(t *testing.T) {
+	ctx := t.Context()
+	node, store := restartDispatchRaft(t)
+	d, in, _, state, _ := dispatchFixture()
+	in.Responsibility.QuietPeriod = nil
+	bot, owner := in.Responsibility.BotId, in.Responsibility.Owner
+	if _, err := memory.NewBotService(node, store).Put(ctx, &pb.BotRecord{Id: bot, Owner: owner, Enabled: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := memory.NewTaskApprovalStore(node, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inbox := memory.NewInboxService(node, store, 0)
+	d.Inbox = inbox
+	d.Task = func(ctx context.Context, owner, id string) (*pb.TaskApprovalRecord, error) {
+		got, err := tasks.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Owner: owner, Id: id})
+		return got.GetRecord(), err
+	}
+	if _, err := d.Run(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := inbox.Claim(ctx, bot, "runner")
+	if err != nil || claim == nil {
+		t.Fatalf("dispatch claim = %v, %v", claim, err)
+	}
+	plan, err := ParsePlan([]byte(strings.TrimPrefix(claim.CorrelationId, memory.ReviewInboxPlanPrefix)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := tasks.CreateTaskApproval(ctx, &pb.CreateTaskApprovalRequest{Owner: owner, Actor: "bot:" + bot, Inbox: claim})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed, err := tasks.FinishTaskApproval(ctx, &pb.FinishTaskApprovalRequest{
+		Id: initial.Record.Id, Owner: owner, Actor: initial.Record.Actor, Revision: initial.Record.Revision,
+		ClaimToken: initial.Record.ClaimedBy, OutcomeUnknown: true, Result: "provider failed before checkpoint",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := initial.Inbox
+	if _, err := inbox.Resolve(ctx, bot, waiting.Id, memory.InboxOutcome{
+		ClaimRevision: waiting.Revision, Claimer: waiting.ClaimedBy, Err: errors.New("uncertain"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Run(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	if len(state.receipts) != 1 || state.receipts[0].Status != pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_UNCERTAIN {
+		t.Fatalf("missing initial uncertainty receipt: %v", state.receipts)
+	}
+
+	queued, err := tasks.RestartTaskApproval(ctx, &pb.RestartTaskApprovalRequest{
+		Id: failed.Record.Id, Owner: owner, Revision: failed.Record.Revision, AcknowledgeDuplicateRisk: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Run(ctx, in); err != nil || len(state.receipts) != 1 {
+		t.Fatalf("harvested queued work: %v, %v", state.receipts, err)
+	}
+	claim, err = inbox.Claim(ctx, bot, "runner")
+	if err != nil || claim.GetId() != waiting.Id {
+		t.Fatalf("restart claim = %v, %v", claim, err)
+	}
+	running, err := tasks.ClaimTaskApproval(ctx, &pb.ClaimTaskApprovalRequest{
+		Id: queued.Record.Id, Owner: owner, Actor: queued.Record.Actor, Revision: queued.Record.Revision, ClaimedInbox: claim,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := running.Record
+	evidence := completedTask(plan, allReads(plan)...)
+	finished, err := tasks.FinishTaskApproval(ctx, &pb.FinishTaskApprovalRequest{
+		Id: r.Id, Owner: owner, Actor: r.Actor, Revision: r.Revision, ClaimToken: r.ClaimedBy,
+		Result: "review complete", Receipts: evidence.Receipts, Transcript: evidence.Transcript,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inbox.Resolve(ctx, bot, waiting.Id, memory.InboxOutcome{
+		ClaimRevision: running.Inbox.Revision, Claimer: running.Inbox.ClaimedBy, Result: finished.Record.Result,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := d.Run(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertRestartedSliceHarvest(t, state.receipts, inbox, bot, initial.Record.Id, waiting.Id)
+}
+
+func assertRestartedSliceHarvest(t *testing.T, receipts []*pb.ReviewReceipt, inbox *memory.InboxService, bot, taskID, inboxID string) {
+	t.Helper()
+	if len(receipts) != 3 || receipts[1].TaskId != taskID || receipts[1].InboxId != inboxID ||
+		receipts[1].TaskRestartCount != 1 || !headMarker(receipts[2]) {
+		t.Fatalf("restart result not harvested for original slice: %v", receipts)
+	}
+	items, err := inbox.List(t.Context(), bot, memory.InboxFilter{})
+	if err != nil || len(items) != 1 || items[0].Status != pb.InboxStatus_INBOX_STATUS_DONE {
+		t.Fatalf("dispatch duplicated the restarted inbox item: %v, %v", items, err)
 	}
 }
