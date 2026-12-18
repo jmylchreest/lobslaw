@@ -73,6 +73,7 @@ Start with [installation](getting-started/index.md) or go straight to
 - [Operator credentials and the two CAs](security/operator-credentials.md)
 - [Policy Engine](security/policy-engine.md)
 - [Sandbox](security/sandbox.md)
+- [Security summary](security/summary.md)
 - [Task approvals](security/task-approvals.md)
 - [Threat Model](security/threat-model.md)
 - [Trust tiers](security/trust-tiers.md)
