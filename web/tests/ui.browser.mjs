@@ -59,10 +59,10 @@ try {
   assert.equal(await page.evaluate(() => window.isSecureContext), true);
   assert.equal(await page.getByRole("button", { name: "Install Hob" }).count(), 0, "install control appeared on login");
   await page.getByRole("heading", { name: "Sign in to Hob", exact: true }).waitFor();
-  assert.equal(await page.getByText("Your team of helpers, on your own server.", { exact: true }).isVisible(), true);
-  assert.equal(await page.locator(".login-help li").count(), 2);
-  assert.equal(await page.locator(".login-help code").innerText(), "lobslaw login");
-  assert.equal(await page.getByRole("link", { name: "Don’t have a login token yet?" }).getAttribute("href"), "https://github.com/jmylchreest/lobslaw/blob/main/docs/user/CHANNELS.md#browser-console");
+  assert.equal(await page.getByText("Give a job to an AI team on your own server. It asks before it acts.", { exact: true }).isVisible(), true);
+  assert.equal(await page.locator(".login-help li").count(), 3);
+  assert.equal(await page.locator(".login-help code").innerText(), "lobslaw login --config <path>");
+  assert.equal(await page.getByRole("link", { name: "How to get a login token" }).getAttribute("href"), "https://github.com/jmylchreest/lobslaw/blob/main/docs/user/getting-started/sign-in.md");
 
   await code.fill("123");
   assert.equal(await page.getByRole("button", { name: "Sign in with code" }).isDisabled(), true);

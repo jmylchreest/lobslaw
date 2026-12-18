@@ -1,0 +1,112 @@
+.hb.hb-terminate-theme { display: contents; }
+.hb-terminate-entry { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--hb-rule, var(--edge)); }
+.hb-terminate {
+  box-sizing: border-box;
+  width: min(410px, 100vw - 24px);
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--hb-rule);
+  border-radius: var(--hb-radius-lg);
+  box-shadow: var(--hb-shadow-float);
+  background: var(--hb-card);
+  color: var(--hb-ink);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.hb-terminate::backdrop { background: var(--hb-scrim); }
+.hb-terminate-copy { padding: 0 20px 20px; }
+.hb .hb-terminate h2 { margin: 0; font: 700 var(--hb-heading-page)/1.2 var(--hb-display); }
+.hb-terminate p { margin: 8px 0 0; color: var(--hb-body); font: 400 var(--hb-text-body)/1.5 var(--hb-sans); }
+.hb-terminate code { font: 400 var(--hb-text-control)/1.5 var(--hb-mono); }
+.hb-terminate p[role=alert] { padding: 8px; background: var(--hb-danger-light); border-radius: var(--hb-radius); }
+.hb-terminate .hb-actions { justify-content: center; margin: 18px 0 0; }
+.hb-terminate .hb-btn { max-width: 100%; min-height: 44px; padding: 8px 14px; white-space: normal; }
+.hb-terminate .hb-terminate-confirm:enabled { background: var(--hb-danger); color: var(--hb-danger-ink); }
+.hb-terminate .hb-terminate-confirm:enabled:hover { box-shadow: var(--hb-shadow-sm); filter: brightness(.95); }
+
+/* The final pose is also the reduced-motion version. */
+.hb-farewell { display: block; width: min(100%, 340px, 55dvh); margin: auto; overflow: visible; }
+.hb-farewell :is(.burst, .slash, .horrified, .peep, .silence, .puff, .sparks use, .finalShadow, .stare) { opacity: 0; }
+.hb-farewell.done :is(.peep, .silence, .finalShadow, .stare) { opacity: 1; }
+.hb-farewell.done :is(.coat, .smile, .ground) { opacity: 0; }
+.hb-farewell .hob-head { transform-origin: 160px 103px; }
+.hb-farewell .hat { transform-origin: 160px 75px; }
+.hb-farewell.done .hob-head { transform: translate(106px, 46px) rotate(346deg); }
+.hb-farewell.done .hat { transform: translate(-15px, 105px) rotate(-13deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .hb-terminate .hb-replay { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hb-farewell.done .smile { animation: hb-vanish 35ms 210ms both; }
+  .hb-farewell.done .horrified { animation: hb-surprise 1320ms 210ms both; }
+  .hb-farewell.done .hat { animation: hb-toss 1140ms 190ms linear both; }
+  .hb-farewell.done .slash { animation: hb-cut 155ms 690ms linear both; }
+  .hb-farewell.done .burst { animation: hb-pop 165ms 715ms both; }
+  .hb-farewell.done .coat { animation: hb-vanish 20ms 787ms both; }
+  .hb-farewell.done .ground { animation: hb-vanish 290ms 790ms both; }
+  .hb-farewell.done .puff { animation: hb-puff 370ms 765ms both; }
+  .hb-farewell.done .scene { animation: hb-jolt 215ms 772ms linear both; }
+  .hb-farewell.done .hob-head { animation: hb-roll 1110ms 780ms linear both; }
+  .hb-farewell.done .finalShadow { animation: hb-vanish 310ms 936ms reverse both; }
+  .hb-farewell.done .stare { animation: hb-vanish 40ms 1490ms reverse both; }
+  .hb-farewell.done .blink { transform-origin: 160px 110px; animation: hb-blink 155ms 2020ms both; }
+  .hb-farewell.done .peep { animation: hb-witness 410ms 1790ms both; }
+  .hb-terminate .hb-verdict { animation: hb-vanish 240ms 1840ms reverse both; }
+  .hb-farewell.done .silence { animation: hb-vanish 310ms 2120ms reverse both; }
+  .hb-farewell.done .sparks use { animation: hb-spark 575ms 750ms both; }
+  .hb-farewell .sparks use:nth-child(1) { --x: 56px; --y: 113px; }
+  .hb-farewell .sparks use:nth-child(2) { --x: 79px; --y: 166px; }
+  .hb-farewell .sparks use:nth-child(3) { --x: 108px; --y: 63px; }
+  .hb-farewell .sparks use:nth-child(4) { --x: 245px; --y: 56px; }
+  .hb-farewell .sparks use:nth-child(5) { --x: 297px; --y: 97px; }
+}
+@keyframes hb-vanish { from { opacity: 1; } to { opacity: 0; } }
+@keyframes hb-surprise { 4%, 97% { opacity: 1; } }
+@keyframes hb-toss {
+  from { transform: none; }
+  13% { transform: translateY(-12px) rotate(4deg); }
+  42% { transform: translateY(-4px); }
+  58% { transform: translate(-15px, -5px) rotate(-16deg); }
+  84% { transform: translate(-24px, 100px) rotate(-22deg); }
+  91% { transform: translate(-18px, 92px) rotate(-9deg); }
+}
+@keyframes hb-cut {
+  from { transform: translateX(-240px); }
+  33%, 66% { transform: translateX(0); opacity: 1; }
+  to { transform: translateX(290px); }
+}
+@keyframes hb-pop { 50% { opacity: 1; } }
+@keyframes hb-puff {
+  from { transform: translateY(11px); }
+  50% { opacity: 1; }
+  to { transform: translateY(-30px); }
+}
+@keyframes hb-jolt {
+  20% { transform: translate(4px, -3px); }
+  40% { transform: translate(-6px, 4px); }
+  60% { transform: translate(3px, 2px); }
+  80% { transform: translate(-1px, -1px); }
+}
+@keyframes hb-roll {
+  from { transform: translate(0, 0) rotate(0); }
+  17% { transform: translate(31px, -19px) rotate(48deg); }
+  39% { transform: translate(62px, 46px) rotate(136deg); }
+  52% { transform: translate(78px, 32px) rotate(198deg); }
+  66% { transform: translate(93px, 46px) rotate(268deg); }
+  87% { transform: translate(111px, 46px) rotate(364deg); }
+}
+@keyframes hb-blink { 50% { transform: scaleY(.05); } }
+@keyframes hb-witness {
+  from { opacity: 0; transform: translateY(19px); }
+  65% { opacity: 1; transform: translateY(-3px); }
+}
+@keyframes hb-spark {
+  from { transform: translate(160px, 137px) scale(.1); }
+  50% { transform: translate(var(--x), var(--y)) rotate(50deg); opacity: 1; }
+  to { transform: translate(var(--x), calc(var(--y) + 23px)) rotate(140deg) scale(.2); }
+}

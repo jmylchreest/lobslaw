@@ -25,6 +25,7 @@ import { botName, clock, deliveryKind, deliveryTag, deliveryUpdate, fileKilobyte
 import { pageTitle } from "./pageTitle";
 import { ApprovalDrawerProvider, PendingRequestCard, RequestActions, TASK_DECIDED } from "./ApprovalDrawer";
 import { Team } from "./Team";
+import { TerminationProvider, TerminateButton } from "./TerminateHob";
 import { progressForHob, progressView, serverNow } from "./progress";
 import { usePhoneLayout, WorkspaceHeader } from "./WorkspaceHeader";
 import { MoreTab } from "./MoreSheet";
@@ -113,6 +114,7 @@ export function Hearth() {
   // Outlives the dialog, so a job whose reply was lost is never started twice.
   const [jobAttempts] = useState<Attempts>(() => new Map());
   const newJob = useCallback((job?: Partial<JobDraft>) => setJobDraft(keptJob.current = { ...(keptJob.current.text.trim() ? keptJob.current : emptyDraft), ...job }), []);
+  const deleted = useRef(new Set<string>());
   const { key: visit } = useLocation();
 
   function setDebug(value: boolean) {
@@ -137,7 +139,8 @@ export function Hearth() {
   const loadContext = useCallback(async () => {
     try {
       const [bots, teams, session] = await Promise.all([api.listBots(), api.listGroups(), api.session()]);
-      setRoster(bots);
+      // A roster read started before DELETE may finish after it. IDs cannot be reused.
+      setRoster(bots.filter(bot => !deleted.current.has(bot.id)));
       setGroups(teams);
       setUser(session.user_id);
       setUserName(sessionName(session));
@@ -187,6 +190,12 @@ export function Hearth() {
     const result = await hearthApi.post<T>(path, value);
     await load();
     return result;
+  }
+
+  function removed(id: string) {
+    deleted.current.add(id);
+    setRoster(current => current.filter(bot => bot.id !== id));
+    retry();
   }
 
   function retry() {
@@ -354,6 +363,7 @@ export function Hearth() {
                 <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)} quietSample={state.demo && !state.chatStarted}
                   threadPath={id => id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(id)}`}>
                   {phone && chat && <NeedsYouBanner />}
+                  <TerminationProvider bots={bots} team={team} state={state} work={work} approvals={teamApprovals} onDeleted={removed}>
                   <Routes>
                     <Route path="/" element={<Conversation ready={!!user} onChanged={loadContext} />} />
                     <Route path="/coordinator" element={<Navigate to="/" replace />} />
@@ -382,6 +392,7 @@ export function Hearth() {
                     <Route path="/learned" element={<LearnedReviews />} />
                     <Route path="*" element={<NotFound />} />
                   </Routes>
+                  </TerminationProvider>
                   {jobDraft && <NewJob initial={jobDraft} attempts={jobAttempts} onDraft={draft => { keptJob.current = draft; }} onClose={() => setJobDraft(undefined)} />}
                 </ApprovalDrawerProvider>
                 </MascotPortrait>
@@ -638,7 +649,9 @@ function HobProfile(){
   const {botId=""}=useParams();const {bots,state,mutate,setMessage,team}=useDesk();const b=bots.find(b=>b.id===botId);const [text,setText]=useState(state.notes?.[botId]||"");
   useEffect(()=>setText(state.notes?.[botId]||""),[botId,state.notes?.[botId]]);
   if(!b)return <p className="hb-empty">This hob is not in the selected workshop.</p>;
-  return <div className="hb-page"><Link to="/hobs">← Your team</Link><div className="hb-byline hb-profile"><Portrait bot={b.id} size={75}/><div><h1>{b.display_name}</h1><p>{hobRole(b)}</p></div></div><div className="hb-actions"><Link className="hb-btn primary" to={`/bots/${encodeURIComponent(b.id)}`}>Chat with {b.display_name||b.id}</Link><Link className="hb-btn" to={`/schedules/monitor?bot=${b.id}`}>Add a monitor</Link></div><div className="hb-card stack"><h2>What {b.display_name} knows</h2><label htmlFor="hob-note">Standing notes</label><textarea id="hob-note" rows={4} maxLength={4000} value={text} onChange={e=>setText(e.target.value)}/><div><Button tone="primary" onClick={()=>void mutate("notes",{bot:b.id,team:team?.id||"",text}).then(()=>setMessage("Notes saved")).catch(e=>setMessage(e.message))}>Save notes</Button></div></div><h2>Work history</h2><ul className="hb-joblist">{(state.jobs||[]).filter(j=>j.bot===b.id).map(j=><li key={j.id}><Link to={`/jobs/${j.id}`}>{j.title}</Link> <Badge state={j.state}/></li>)}</ul></div>;
+  return <div className="hb-page"><Link to="/hobs">← Your team</Link><div className="hb-byline hb-profile"><Portrait bot={b.id} size={75}/><div><h1>{b.display_name}</h1><p>{hobRole(b)}</p></div></div><div className="hb-actions"><Link className="hb-btn primary" to={`/bots/${encodeURIComponent(b.id)}`}>Chat with {b.display_name||b.id}</Link><Link className="hb-btn" to={`/schedules/monitor?bot=${b.id}`}>Add a monitor</Link></div><div className="hb-card stack"><h2>What {b.display_name} knows</h2><label htmlFor="hob-note">Standing notes</label><textarea id="hob-note" rows={4} maxLength={4000} value={text} onChange={e=>setText(e.target.value)}/><div><Button tone="primary" onClick={()=>void mutate("notes",{bot:b.id,team:team?.id||"",text}).then(()=>setMessage("Notes saved")).catch(e=>setMessage(e.message))}>Save notes</Button></div></div><h2>Work history</h2><ul className="hb-joblist">{(state.jobs||[]).filter(j=>j.bot===b.id).map(j=><li key={j.id}><Link to={`/jobs/${j.id}`}>{j.title}</Link> <Badge state={j.state}/></li>)}</ul>
+    <TerminateButton bot={b}/>
+  </div>;
 }
 
 function JobDetail(){

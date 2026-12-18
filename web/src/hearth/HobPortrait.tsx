@@ -31,6 +31,12 @@ const characters = [
   ["#516482", "#c18562", "#352422", "stripe"],
 ];
 
+export function portraitColors(slot: number) {
+  return slot < 3 ? [
+    ["#69814e", "#f4c19a", "#674932"], ["#b5593e", "#f6c291", "#693f26"], ["#67889a", "#fcd2a2", "#634431"],
+  ][slot] : characters[(slot - 3) % characters.length];
+}
+
 export function HobPortrait({ bot, state, size = 45, slot }: {
   bot: string;
   state?: string;
@@ -47,7 +53,7 @@ export function HobPortrait({ bot, state, size = 45, slot }: {
         : state === "working" ? "hob-walking" : state === "waiting" ? "hob-listening" : "hob-face";
     return <img className={`hb-portrait ${state || ""}`} src={`/hob/${art}.webp`} alt="" width={size} height={size} />;
   }
-  const [hat, skin, hair, prop] = characters[(index - 3) % characters.length];
+  const [hat, skin, hair, prop] = portraitColors(index);
   const cap = prop === "hood" ? "M10 44Q11 8 34 3Q52 9 55 43L44 49Q42 23 32 23Q20 25 20 48Z" : prop === "stripe" ? "M8 25Q17 4 39 9L53 23L55 28Z" : "M9 29Q17 11 37 5Q48 6 53 28Z";
   return <svg className={`hb-portrait ${state||""}`} aria-hidden="true" width={size} height={size} viewBox="0 0 64 64">
     <circle cx="32" cy="32" r="32" fill="#eee1c5"/>
