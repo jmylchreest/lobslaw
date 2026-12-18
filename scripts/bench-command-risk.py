@@ -405,10 +405,9 @@ def runtime_content(raw):
     text = raw.decode("utf-8", errors="replace")
     decoder = json.JSONDecoder(object_pairs_hook=tuple, parse_constant=reject_json_constant,
                                parse_int=bounded_json_int)
-    try:
-        data = decoder.decode(text)
-    except RecursionError:
-        data = decode_nested_json(text, decoder)
+    # Always parse iteratively: whether the stdlib decoder hits RecursionError
+    # depends on the Python version, and Go's depth limit must not.
+    data = decode_nested_json(text, decoder)
     validate_go_value(data, OPENAI_RESPONSE)
 
     choices, content = None, ""
