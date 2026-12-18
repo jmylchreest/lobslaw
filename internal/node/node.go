@@ -404,11 +404,14 @@ type Node struct {
 	// when self-learning is off, and nil is the enforcement: there is
 	// no write path to guard because there is no store.
 	selfTaught *memory.SelfTaughtStore
-	// materialiser writes ACTIVE self-taught artefacts into this
-	// node's disposable skill cache. Nil when self-learning is off,
-	// for the same absence-not-a-flag reason the store is.
-	materialiser  *skills.Materialiser
-	materialiseMu sync.Mutex
+	// materialiser writes self-taught and imported skills into the
+	// node's disposable skill cache.
+	materialiser      *skills.Materialiser
+	materialiseMu     sync.Mutex
+	beforeMaterialise func() // test hook before writing the self-taught cache
+	// skillCacheMu orders admission to skillCacheWG against closing shutdownOnce.
+	skillCacheMu sync.Mutex
+	skillCacheWG sync.WaitGroup
 	// materialiseWake carries a coalesced request for a materialisation
 	// pass, sent from the FSM's self-taught change callback.
 	materialiseWake chan struct{}
@@ -537,6 +540,7 @@ type Node struct {
 	auditLog *audit.AuditLog
 	auditSvc *audit.Service
 
+	shutdownMu         sync.Mutex
 	shutdownOnce       chan struct{}
 	unprotectRaftPaths func()
 	// signalRequiresLandlock holds every sandboxed command to Landlock
@@ -942,15 +946,19 @@ func (n *Node) Start(ctx context.Context) error { //nolint:gocyclo // flat start
 }
 
 // Shutdown stops the gRPC server (graceful if possible, force if it
-// hangs), shuts Raft down, closes the store. Safe to call more than
-// once — subsequent calls are no-ops.
+// hangs), drains the skill cache writers, shuts Raft down and closes
+// the store. Concurrent callers wait for the same shutdown to finish.
 func (n *Node) Shutdown(ctx context.Context) error {
+	n.shutdownMu.Lock()
+	defer n.shutdownMu.Unlock()
 	select {
 	case <-n.shutdownOnce:
 		return nil
 	default:
 	}
+	n.skillCacheMu.Lock()
 	close(n.shutdownOnce)
+	n.skillCacheMu.Unlock()
 	n.automaticUpgrade.stop()
 	if n.raft != nil {
 		started := time.Now()
@@ -999,6 +1007,7 @@ func (n *Node) Shutdown(ctx context.Context) error {
 		}
 	}
 	n.stopBackground(ctx)
+	n.skillCacheWG.Wait()
 
 	if n.mcpLoader != nil {
 		if err := n.mcpLoader.Close(); err != nil {

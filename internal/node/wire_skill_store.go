@@ -65,6 +65,11 @@ func (n *Node) startSkillStoreLoader(ctx context.Context) error {
 	if n.skillStore == nil || n.skillRegistry == nil || n.materialiser == nil {
 		return nil
 	}
+	if !n.beginSkillCacheWork() {
+		return nil
+	}
+	defer n.skillCacheWG.Done()
+
 	// The policy and the service registration moved to
 	// wireSkillStore, which runs before Serve. Both are read from
 	// *Node here so the loaders hold exactly the stance the service
@@ -72,20 +77,25 @@ func (n *Node) startSkillStoreLoader(ctx context.Context) error {
 	if err := n.loadStoredSkills(); err != nil {
 		n.log.Error("skills: initial store load failed", "err", err)
 	}
-	go func() {
+	n.skillCacheWG.Go(func() {
 		t := time.NewTicker(materialiseInterval)
 		defer t.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-n.shutdownOnce:
+				return
 			case <-t.C:
+				if ctx.Err() != nil {
+					return
+				}
 				if err := n.loadStoredSkills(); err != nil {
 					n.log.Warn("skills: store load failed", "err", err)
 				}
 			}
 		}
-	}()
+	})
 	n.log.Info("skills: loading imported skills from the cluster store",
 		"root", n.materialiser.ImportedRoot(), "signing_policy", n.skillSigningPolicy)
 	return nil
@@ -94,6 +104,11 @@ func (n *Node) startSkillStoreLoader(ctx context.Context) error {
 // loadStoredSkills makes the imported cache and the registry match the
 // store's active set.
 func (n *Node) loadStoredSkills() error {
+	if !n.beginSkillCacheWork() {
+		return nil
+	}
+	defer n.skillCacheWG.Done()
+
 	active, err := n.skillStore.Active()
 	if err != nil {
 		return err

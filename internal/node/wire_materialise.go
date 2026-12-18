@@ -73,6 +73,20 @@ func absDataSubdir(dataDir, name string) (string, error) {
 	return root, nil
 }
 
+// beginSkillCacheWork admits a worker or reconciliation while the node
+// is running. The caller must call Done when its work is finished.
+func (n *Node) beginSkillCacheWork() bool {
+	n.skillCacheMu.Lock()
+	defer n.skillCacheMu.Unlock()
+	select {
+	case <-n.shutdownOnce:
+		return false
+	default:
+		n.skillCacheWG.Add(1)
+		return true
+	}
+}
+
 // startMaterialiser reconciles the self-taught cache on boot and then
 // on a ticker. Returns nil having started nothing when there is
 // nothing to materialise.
@@ -80,6 +94,11 @@ func (n *Node) startMaterialiser(ctx context.Context) error {
 	if (n.selfTaught == nil && n.skillStore == nil) || n.skillRegistry == nil {
 		return nil
 	}
+	if !n.beginSkillCacheWork() {
+		return nil
+	}
+	defer n.skillCacheWG.Done()
+
 	if n.cfg.DataDir == "" {
 		// Not an error: a node with no DataDir has no raft either, so
 		// there is no store to materialise from. Said out loud anyway,
@@ -134,21 +153,29 @@ func (n *Node) startMaterialiser(ctx context.Context) error {
 		n.fsm.SetSelfTaughtChangeCallback(n.notifyMaterialise)
 	}
 
-	go func() {
+	n.skillCacheWG.Go(func() {
+		if n.fsm != nil {
+			defer n.fsm.SetSelfTaughtChangeCallback(nil)
+		}
 		t := time.NewTicker(materialiseInterval)
 		defer t.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-n.shutdownOnce:
+				return
 			case <-n.materialiseWake:
 			case <-t.C:
+			}
+			if ctx.Err() != nil {
+				return
 			}
 			if err := n.materialiseOnce(); err != nil {
 				n.log.Warn("skills: materialisation failed", "err", err)
 			}
 		}
-	}()
+	})
 	n.log.Info("skills: self-taught materialiser started",
 		"root", root, "backstop_interval", materialiseInterval,
 		"on_raft_apply", n.fsm != nil)
@@ -175,9 +202,17 @@ func (n *Node) notifyMaterialise() {
 func (n *Node) materialiseOnce() error {
 	n.materialiseMu.Lock()
 	defer n.materialiseMu.Unlock()
+	if !n.beginSkillCacheWork() {
+		return nil
+	}
+	defer n.skillCacheWG.Done()
+
 	active, err := n.selfTaught.Active(lobslawv1.SelfTaughtKind_SELF_TAUGHT_KIND_SKILL)
 	if err != nil {
 		return err
+	}
+	if n.beforeMaterialise != nil {
+		n.beforeMaterialise()
 	}
 	res, err := n.materialiser.Materialise(artefactsFor(active))
 	if err != nil {
