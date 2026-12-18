@@ -597,7 +597,9 @@ setting: `approve` (default) requires per-invocation approval, `deny` refuses th
 operation, and `off` preserves ordinary policy behaviour. Unknown values require
 approval and bot-record validation logs a warning. Only builtin `fetch_url` and
 `web_search` calls are exempt from communicating risk; reversible tools, including
-workspace writes, continue normally. Retrieval has no exemption when the private
+workspace writes, continue normally unless they declare `ConfirmWhenExposed`
+(`pinned_remember`, `schedule_create`, and `schedule_update` when it changes
+`prompt`, `when` or `notify_on`), which also ask on an exposed turn. Retrieval has no exemption when the private
 data rule applies, and that rule cannot be weakened by this setting.
 
 The first exposing tool name is held in the live runner accumulator. Approval
