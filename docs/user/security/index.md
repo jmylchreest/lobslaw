@@ -2,6 +2,8 @@
 
 lobslaw's security posture is **defence-in-depth with explicit trust boundaries**. No single layer is the whole answer; every layer composes with every other.
 
+For a one-page overview of what is isolated, what needs approval and what is left to you, read the [security summary](summary.md).
+
 ## Layers, top to bottom
 
 ```
