@@ -888,10 +888,14 @@ required arguments and JSON types, including map values typed by
 `additionalProperties`, refuses keys an operation closes with
 `additionalProperties: false`, and returns the operation's schema if
 validation fails. In an object with `patternProperties`, only declared
-keys are checked: the others are left to the tool, because JSON Schema
-patterns are ECMA-262 regular expressions and are not matched here.
-`$ref`, `oneOf` and `pattern` are not checked either; such arguments
-reach the tool, which validates them as it does today. Bot tool lists and policy rules still use the original
+keys are checked, because JSON Schema patterns are ECMA-262 regular
+expressions and are not matched here. `$ref`, `oneOf` and `pattern` are
+not checked either. Arguments under constraints Lobslaw does not check
+are sent to the tool without local validation of those constraints.
+Whether the tool validates them depends on its implementation; Lobslaw
+does not enforce it.
+
+Bot tool lists and policy rules still use the original
 tool names, such as `inventory.find` and `read_file`. Each bot sees only
 its admitted operations. If a dispatcher name is already in use by a tool,
 the affected group stays flat. An MCP dispatcher named `tools` takes
