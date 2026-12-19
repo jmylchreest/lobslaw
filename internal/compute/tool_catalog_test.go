@@ -191,130 +191,173 @@ func (b *catalogTaskBackend) PauseTaskApproval(_ context.Context, req *pb.PauseT
 	return &pb.PauseTaskApprovalResponse{Record: &pb.TaskApprovalRecord{}}, nil
 }
 
+type catalogResolvedCase struct{ name, dispatcher, op, denied, deniedOp string }
+
+// catalogResolvedRun carries one case's agent and observations between
+// the pause, checkpoint and resume steps.
+type catalogResolvedRun struct {
+	a         *Agent
+	req       ProcessMessageRequest
+	paused    *ProcessMessageResponse
+	isBuiltin bool
+	executed  *int
+	params    *map[string]string
+	skill     *fakeSkillDispatcher
+	provider  *MockProvider
+	sink      *capturingSink
+	recorder  *trace.Recorder
+}
+
 func TestToolCatalogResolvedPolicyApprovalAndTrace(t *testing.T) {
-	for _, tt := range []struct{ name, dispatcher, op, denied, deniedOp string }{
+	for _, tt := range []catalogResolvedCase{
 		{"inventory.apply", "inventory", "apply", "inventory.remove", "remove"},
 		{"catalog_apply", "tools", "catalog_apply", "catalog_remove", "catalog_remove"},
 	} {
 		t.Run(tt.dispatcher, func(t *testing.T) {
-			a, executor, _ := gatedAgent(t,
-				&pb.PolicyRule{Id: "catalog-deny", Subject: "*", Action: "tool:exec", Resource: tt.denied, Effect: "deny", Priority: 50},
-				&pb.PolicyRule{Id: "catalog-confirm", Subject: "*", Action: "tool:exec", Resource: tt.name, Effect: "require_confirmation", Priority: 50},
-				&pb.PolicyRule{Id: "catalog-alias", Subject: "*", Action: "tool:exec", Resource: tt.dispatcher, Effect: "allow", Priority: 50},
-			)
-			reg := executor.registry.(*testCatalogue)
-			isBuiltin := tt.dispatcher == builtinCatalogName
-			for _, name := range []string{tt.name, tt.denied} {
-				d := &types.ToolDef{Name: name, RiskTier: types.RiskCommunicating, ParametersSchema: json.RawMessage(catalogTestSchema)}
-				if isBuiltin {
-					d.Path = BuiltinScheme + name
-				} else {
-					d.Path, d.CatalogServer = "mcp:"+name, tt.dispatcher
-				}
-				if err := reg.Register(d); err != nil {
-					t.Fatal(err)
-				}
-			}
-			var executed int
-			var params map[string]string
-			dispatcher := newTestDispatcher()
-			if err := dispatcher.Register(tt.name, func(_ context.Context, args map[string]string) ([]byte, int, error) {
-				executed++
-				params = args
-				return []byte("result"), 0, nil
-			}); err != nil {
-				t.Fatal(err)
-			}
-			executor.SetBuiltins(dispatcher)
-			skill := &fakeSkillDispatcher{known: map[string]struct{}{tt.name: {}, tt.denied: {}}}
-			if isBuiltin {
-				a.cfg.BuiltinHotTools = new([]string)
-			} else {
-				a.cfg.Skills = skill
-			}
-			_, sink, recorder := attributor(t)
-			a.cfg.Traces = recorder
-			a.cfg.Registry = reg
-			call := func(id, op string) ToolCall {
-				return ToolCall{ID: id, Name: tt.dispatcher, Arguments: fmt.Sprintf(`{"op":%q,"args":{"id":"record","limit":7}}`, op)}
-			}
-			provider := NewMockProvider(
-				MockResponse{ToolCalls: []ToolCall{call("deny", tt.deniedOp), call("ask", tt.op)}},
-				MockResponse{Content: "done"},
-			)
-			a.cfg.Provider = provider
-			req := ProcessMessageRequest{
-				TurnID: "catalog-turn", Message: "apply update",
-				Claims: &types.Claims{UserID: "catalog-test"}, Budget: mkBudget(t, BudgetCaps{}),
-			}
-			paused, err := a.RunToolCallLoop(t.Context(), req)
-			if err != nil || paused == nil || !paused.NeedsConfirmation || paused.ConfirmationAction != "tool:exec" || paused.ConfirmationResource != tt.name {
-				t.Fatalf("paused = %+v, err = %v", paused, err)
-			}
-			if executed+skill.calls != 0 || len(paused.ToolCalls) != 2 || paused.ToolCalls[0].ToolName != tt.denied ||
-				!strings.Contains(paused.ToolCalls[0].Error, ErrPolicyDenied.Error()) || paused.ToolCalls[1].ToolName != tt.name {
-				t.Fatalf("paused calls = %+v, executions = %d", paused.ToolCalls, executed+skill.calls)
-			}
-
-			backend := &catalogTaskBackend{}
-			if _, err := PauseTask(t.Context(), backend, &pb.TaskApprovalRecord{}, req, paused); err != nil {
-				t.Fatal(err)
-			}
-			if backend.pause.Operation.ToolName != tt.name || backend.pause.Receipts[1].ToolName != tt.name ||
-				backend.pause.Receipts[0].ToolName != tt.denied {
-				t.Fatalf("approval operation or audit receipts used the envelope name: %+v", backend.pause)
-			}
-			raw, err := proto.Marshal(backend.pause.Continuation)
-			if err != nil {
-				t.Fatal(err)
-			}
-			wire := &pb.Continuation{}
-			if err := proto.Unmarshal(raw, wire); err != nil {
-				t.Fatal(err)
-			}
-			saved, err := DecodeContinuation(wire, BudgetCaps{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			pending, _, found := pendingToolCall(saved.Messages)
-			if !found || pending.CatalogDispatcher == "" || pending.Name != tt.dispatcher {
-				t.Fatalf("lost the wire call in the checkpoint: %+v", pending)
-			}
-			req.Budget = saved.Request.Budget
-			approved := WithTurnApproval(t.Context(), paused.ConfirmationAction, paused.ConfirmationResource)
-			finished, err := a.ResumeFromConfirmation(approved, req, saved.Messages)
-			if err != nil || finished == nil || finished.NeedsConfirmation || finished.Reply != "done" {
-				t.Fatalf("finished = %+v, err = %v", finished, err)
-			}
-			if finished.UntrustedExposure == isBuiltin {
-				t.Fatalf("unexpected output exposure for %q: %v", tt.name, finished.UntrustedExposure)
-			}
-			if len(finished.ToolCalls) != 1 || finished.ToolCalls[0].ToolName != tt.name ||
-				finished.ToolCalls[0].ExecutionStatus != turn.ReceiptExecuted {
-				t.Fatalf("wrong execution receipts: %+v", finished.ToolCalls)
-			}
-			if executed+skill.calls != 1 || (isBuiltin && (params["id"] != "record" || params["limit"] != "7")) ||
-				(!isBuiltin && (skill.lastReq.Name != tt.name || skill.lastReq.Params["limit"] != json.Number("7"))) {
-				t.Fatalf("executions = %d, builtin params = %+v, skill request = %+v", executed+skill.calls, params, skill.lastReq)
-			}
-			calls := provider.Calls()
-			last := calls[len(calls)-1].Messages
-			if result := last[len(last)-1]; result.ToolCallID != "ask" || !strings.Contains(result.Content, "tool:"+tt.name+":output") {
-				t.Fatalf("unexpected provider result: %+v", result)
-			}
-			if err := recorder.Close(); err != nil {
-				t.Fatal(err)
-			}
-			var traceNames []string
-			for _, span := range sink.spans() {
-				if span.Kind == trace.KindToolCall {
-					traceNames = append(traceNames, span.Name)
-				}
-			}
-			if !slices.Equal(traceNames, []string{tt.denied, tt.name, tt.name}) {
-				t.Fatalf("trace tool names = %v", traceNames)
-			}
+			run := pauseCatalogResolvedCase(t, tt)
+			saved := checkpointCatalogResolvedCase(t, tt, run)
+			resumeCatalogResolvedCase(t, tt, run, saved)
 		})
+	}
+}
+
+// pauseCatalogResolvedCase runs a denied and a confirmation-gated
+// dispatcher call and checks both were judged under the resolved name.
+func pauseCatalogResolvedCase(t *testing.T, tt catalogResolvedCase) *catalogResolvedRun {
+	t.Helper()
+	a, executor, _ := gatedAgent(t,
+		&pb.PolicyRule{Id: "catalog-deny", Subject: "*", Action: "tool:exec", Resource: tt.denied, Effect: "deny", Priority: 50},
+		&pb.PolicyRule{Id: "catalog-confirm", Subject: "*", Action: "tool:exec", Resource: tt.name, Effect: "require_confirmation", Priority: 50},
+		&pb.PolicyRule{Id: "catalog-alias", Subject: "*", Action: "tool:exec", Resource: tt.dispatcher, Effect: "allow", Priority: 50},
+	)
+	reg := executor.registry.(*testCatalogue)
+	isBuiltin := tt.dispatcher == builtinCatalogName
+	for _, name := range []string{tt.name, tt.denied} {
+		d := &types.ToolDef{Name: name, RiskTier: types.RiskCommunicating, ParametersSchema: json.RawMessage(catalogTestSchema)}
+		if isBuiltin {
+			d.Path = BuiltinScheme + name
+		} else {
+			d.Path, d.CatalogServer = "mcp:"+name, tt.dispatcher
+		}
+		if err := reg.Register(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var executed int
+	var params map[string]string
+	dispatcher := newTestDispatcher()
+	if err := dispatcher.Register(tt.name, func(_ context.Context, args map[string]string) ([]byte, int, error) {
+		executed++
+		params = args
+		return []byte("result"), 0, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	executor.SetBuiltins(dispatcher)
+	skill := &fakeSkillDispatcher{known: map[string]struct{}{tt.name: {}, tt.denied: {}}}
+	if isBuiltin {
+		a.cfg.BuiltinHotTools = new([]string)
+	} else {
+		a.cfg.Skills = skill
+	}
+	_, sink, recorder := attributor(t)
+	a.cfg.Traces = recorder
+	a.cfg.Registry = reg
+	call := func(id, op string) ToolCall {
+		return ToolCall{ID: id, Name: tt.dispatcher, Arguments: fmt.Sprintf(`{"op":%q,"args":{"id":"record","limit":7}}`, op)}
+	}
+	provider := NewMockProvider(
+		MockResponse{ToolCalls: []ToolCall{call("deny", tt.deniedOp), call("ask", tt.op)}},
+		MockResponse{Content: "done"},
+	)
+	a.cfg.Provider = provider
+	req := ProcessMessageRequest{
+		TurnID: "catalog-turn", Message: "apply update",
+		Claims: &types.Claims{UserID: "catalog-test"}, Budget: mkBudget(t, BudgetCaps{}),
+	}
+	paused, err := a.RunToolCallLoop(t.Context(), req)
+	if err != nil || paused == nil || !paused.NeedsConfirmation || paused.ConfirmationAction != "tool:exec" || paused.ConfirmationResource != tt.name {
+		t.Fatalf("paused = %+v, err = %v", paused, err)
+	}
+	if executed+skill.calls != 0 || len(paused.ToolCalls) != 2 || paused.ToolCalls[0].ToolName != tt.denied ||
+		!strings.Contains(paused.ToolCalls[0].Error, ErrPolicyDenied.Error()) || paused.ToolCalls[1].ToolName != tt.name {
+		t.Fatalf("paused calls = %+v, executions = %d", paused.ToolCalls, executed+skill.calls)
+	}
+
+	return &catalogResolvedRun{a: a, req: req, paused: paused, isBuiltin: isBuiltin, executed: &executed, params: &params,
+		skill: skill, provider: provider, sink: sink, recorder: recorder}
+}
+
+// checkpointCatalogResolvedCase pauses the task and round-trips the
+// continuation, which must keep the model's envelope for replay.
+func checkpointCatalogResolvedCase(t *testing.T, tt catalogResolvedCase, run *catalogResolvedRun) *TaskContinuation {
+	t.Helper()
+	req, paused := run.req, run.paused
+	backend := &catalogTaskBackend{}
+	if _, err := PauseTask(t.Context(), backend, &pb.TaskApprovalRecord{}, req, paused); err != nil {
+		t.Fatal(err)
+	}
+	if backend.pause.Operation.ToolName != tt.name || backend.pause.Receipts[1].ToolName != tt.name ||
+		backend.pause.Receipts[0].ToolName != tt.denied {
+		t.Fatalf("approval operation or audit receipts used the envelope name: %+v", backend.pause)
+	}
+	raw, err := proto.Marshal(backend.pause.Continuation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire := &pb.Continuation{}
+	if err := proto.Unmarshal(raw, wire); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := DecodeContinuation(wire, BudgetCaps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, _, found := pendingToolCall(saved.Messages)
+	if !found || pending.CatalogDispatcher == "" || pending.Name != tt.dispatcher {
+		t.Fatalf("lost the wire call in the checkpoint: %+v", pending)
+	}
+	return saved
+}
+
+// resumeCatalogResolvedCase approves the paused call and checks the
+// execution, receipts and traces all name the resolved tool.
+func resumeCatalogResolvedCase(t *testing.T, tt catalogResolvedCase, run *catalogResolvedRun, saved *TaskContinuation) {
+	t.Helper()
+	a, req, paused, isBuiltin, skill, provider, sink, recorder := run.a, run.req, run.paused, run.isBuiltin, run.skill, run.provider, run.sink, run.recorder
+	req.Budget = saved.Request.Budget
+	approved := WithTurnApproval(t.Context(), paused.ConfirmationAction, paused.ConfirmationResource)
+	finished, err := a.ResumeFromConfirmation(approved, req, saved.Messages)
+	if err != nil || finished == nil || finished.NeedsConfirmation || finished.Reply != "done" {
+		t.Fatalf("finished = %+v, err = %v", finished, err)
+	}
+	if finished.UntrustedExposure == isBuiltin {
+		t.Fatalf("unexpected output exposure for %q: %v", tt.name, finished.UntrustedExposure)
+	}
+	if len(finished.ToolCalls) != 1 || finished.ToolCalls[0].ToolName != tt.name ||
+		finished.ToolCalls[0].ExecutionStatus != turn.ReceiptExecuted {
+		t.Fatalf("wrong execution receipts: %+v", finished.ToolCalls)
+	}
+	if *run.executed+skill.calls != 1 || (isBuiltin && ((*run.params)["id"] != "record" || (*run.params)["limit"] != "7")) ||
+		(!isBuiltin && (skill.lastReq.Name != tt.name || skill.lastReq.Params["limit"] != json.Number("7"))) {
+		t.Fatalf("executions = %d, builtin params = %+v, skill request = %+v", *run.executed+skill.calls, *run.params, skill.lastReq)
+	}
+	calls := provider.Calls()
+	last := calls[len(calls)-1].Messages
+	if result := last[len(last)-1]; result.ToolCallID != "ask" || !strings.Contains(result.Content, "tool:"+tt.name+":output") {
+		t.Fatalf("unexpected provider result: %+v", result)
+	}
+	if err := recorder.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var traceNames []string
+	for _, span := range sink.spans() {
+		if span.Kind == trace.KindToolCall {
+			traceNames = append(traceNames, span.Name)
+		}
+	}
+	if !slices.Equal(traceNames, []string{tt.denied, tt.name, tt.name}) {
+		t.Fatalf("trace tool names = %v", traceNames)
 	}
 }
 

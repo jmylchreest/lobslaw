@@ -2263,50 +2263,12 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 	}
 
 	if reply != (catalogReply{}) {
-		turn.IncludeExposure(ctx, reply.exposed, tc.Name)
-		req.Budget.RecordEgressBytes(int64(len(reply.Output) + len(reply.Error)))
-		inv := ToolInvocation{Output: reply.Output, Error: promptguard.Redact(reply.Error)}
-		if reply.Error == "" {
-			inv.ExecutionStatus = turn.ReceiptExecuted
-		}
-		return inv, nil, nil
+		return catalogInvocation(ctx, req, tc, reply), nil, nil
 	}
 
-	params, err := parseToolArgs(tc.Arguments)
-	// Inject synthetic args from the request context so builtins
-	// like commitment_create can capture the originating channel
-	// without the LLM having to reliably remember to pass them.
-	// Names are __-prefixed to avoid colliding with bot-provided
-	// args. Builtins that care look up the prefixed key; others
-	// ignore it (Go map access is forgiving). Done even on parse
-	// errors below since the resulting empty params still
-	// benefits from the synthetic context.
-	if params == nil {
-		params = make(map[string]string)
-	}
-	// Identity is NOT passed here. It travels on the context as a
-	// turn.Identity, because this map is built from the model's own JSON
-	// and anything placed in it is a value the model can also supply.
-	// The synthetic "__" keys that used to carry it are stripped rather
-	// than trusted — nothing reads them any more, and a leftover one
-	// arriving from the model should never reach a builtin that a later
-	// change teaches to look.
-	for k := range params {
-		if strings.HasPrefix(k, syntheticArgPrefix) {
-			delete(params, k)
-		}
-	}
-	if err != nil {
-		return ToolInvocation{
-			CallID:   tc.ID,
-			ToolName: tc.Name,
-			Args:     tc.Arguments,
-			Error:    fmt.Sprintf("parse args: %v", err),
-		}, nil, nil
-	}
-
-	if prepared != nil {
-		params = maps.Clone(prepared.Params)
+	params, failed := toolCallParams(tc, prepared)
+	if failed != nil {
+		return *failed, nil, nil
 	}
 	if name := strings.TrimSpace(params["name"]); tc.Name == "skill_view" && !a.skillAllowed(ctx, req, name) {
 		return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Error: SkillUnavailable(name)}, nil, nil
@@ -2403,6 +2365,60 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 	req.Budget.RecordEgressBytes(int64(len(result.Stdout) + len(result.Stderr)))
 
 	return inv, nil, nil
+}
+
+// catalogInvocation answers a dispatcher call that resolved to no tool:
+// help, an unknown operation or arguments that failed the schema.
+func catalogInvocation(ctx context.Context, req ProcessMessageRequest, tc ToolCall, reply catalogReply) ToolInvocation {
+	turn.IncludeExposure(ctx, reply.exposed, tc.Name)
+	req.Budget.RecordEgressBytes(int64(len(reply.Output) + len(reply.Error)))
+	inv := ToolInvocation{Output: reply.Output, Error: promptguard.Redact(reply.Error)}
+	if reply.Error == "" {
+		inv.ExecutionStatus = turn.ReceiptExecuted
+	}
+	return inv
+}
+
+// toolCallParams parses the model's arguments, or returns the failed
+// invocation to report when they do not parse.
+func toolCallParams(tc ToolCall, prepared *PreparedToolCall) (map[string]string, *ToolInvocation) {
+	params, err := parseToolArgs(tc.Arguments)
+	// Inject synthetic args from the request context so builtins
+	// like commitment_create can capture the originating channel
+	// without the LLM having to reliably remember to pass them.
+	// Names are __-prefixed to avoid colliding with bot-provided
+	// args. Builtins that care look up the prefixed key; others
+	// ignore it (Go map access is forgiving). Done even on parse
+	// errors below since the resulting empty params still
+	// benefits from the synthetic context.
+	if params == nil {
+		params = make(map[string]string)
+	}
+	// Identity is NOT passed here. It travels on the context as a
+	// turn.Identity, because this map is built from the model's own JSON
+	// and anything placed in it is a value the model can also supply.
+	// The synthetic "__" keys that used to carry it are stripped rather
+	// than trusted — nothing reads them any more, and a leftover one
+	// arriving from the model should never reach a builtin that a later
+	// change teaches to look.
+	for k := range params {
+		if strings.HasPrefix(k, syntheticArgPrefix) {
+			delete(params, k)
+		}
+	}
+	if err != nil {
+		return nil, &ToolInvocation{
+			CallID:   tc.ID,
+			ToolName: tc.Name,
+			Args:     tc.Arguments,
+			Error:    fmt.Sprintf("parse args: %v", err),
+		}
+	}
+
+	if prepared != nil {
+		params = maps.Clone(prepared.Params)
+	}
+	return params, nil
 }
 
 // runSkillToolCall keeps skill approval and prepared-call binding together;
