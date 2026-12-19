@@ -13668,8 +13668,10 @@ type ReviewResponsibility struct {
 	ModeChangedAt   *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=mode_changed_at,json=modeChangedAt,proto3" json:"mode_changed_at,omitempty"`
 	ModeReason      string                 `protobuf:"bytes,17,opt,name=mode_reason,json=modeReason,proto3" json:"mode_reason,omitempty"`
 	Revision        uint64                 `protobuf:"varint,18,opt,name=revision,proto3" json:"revision,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Repositories that allow own-author reviews. Empty keeps the hold everywhere.
+	OwnAuthorRepositories []string `protobuf:"bytes,19,rep,name=own_author_repositories,json=ownAuthorRepositories,proto3" json:"own_author_repositories,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *ReviewResponsibility) Reset() {
@@ -13826,6 +13828,13 @@ func (x *ReviewResponsibility) GetRevision() uint64 {
 		return x.Revision
 	}
 	return 0
+}
+
+func (x *ReviewResponsibility) GetOwnAuthorRepositories() []string {
+	if x != nil {
+		return x.OwnAuthorRepositories
+	}
+	return nil
 }
 
 // ReviewObservation is the trusted first sighting of one head. It is created once and never rewritten.
@@ -26929,7 +26938,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"claimed_by\x18\a \x01(\tR\tclaimedBy\"f\n" +
 	"\x11ReviewSlicePolicy\x12-\n" +
 	"\x13max_files_per_slice\x18\x01 \x01(\rR\x10maxFilesPerSlice\x12\"\n" +
-	"\fperspectives\x18\x02 \x03(\tR\fperspectives\"\x9a\x06\n" +
+	"\fperspectives\x18\x02 \x03(\tR\fperspectives\"\xd2\x06\n" +
 	"\x14ReviewResponsibility\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05owner\x18\x02 \x01(\tR\x05owner\x12\x15\n" +
@@ -26950,7 +26959,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x0fmode_changed_at\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\rmodeChangedAt\x12\x1f\n" +
 	"\vmode_reason\x18\x11 \x01(\tR\n" +
 	"modeReason\x12\x1a\n" +
-	"\brevision\x18\x12 \x01(\x04R\brevision\"\xc2\x03\n" +
+	"\brevision\x18\x12 \x01(\x04R\brevision\x126\n" +
+	"\x17own_author_repositories\x18\x13 \x03(\tR\x15ownAuthorRepositories\"\xc2\x03\n" +
 	"\x11ReviewObservation\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x15\n" +
 	"\x06bot_id\x18\x02 \x01(\tR\x05botId\x12\x1e\n" +

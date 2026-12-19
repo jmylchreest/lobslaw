@@ -2286,6 +2286,8 @@ message ReviewResponsibility {
   google.protobuf.Timestamp mode_changed_at = 16;
   string mode_reason = 17;
   uint64 revision = 18;
+  // Repositories that allow own-author reviews. Empty keeps the hold everywhere.
+  repeated string own_author_repositories = 19;
 }
 
 // ReviewObservation is the trusted first sighting of one head. It is created once and never rewritten.

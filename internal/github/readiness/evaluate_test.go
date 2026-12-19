@@ -102,6 +102,34 @@ func (s *scenario) reviewedEarlier(ago time.Duration) {
 	s.review("CHANGES_REQUESTED", ago)
 }
 
+func TestEvaluateOwnAuthorRepositories(t *testing.T) {
+	for _, tc := range []struct {
+		name, repo, author string
+		holds              []HoldReason
+		unknown            []Source
+	}{
+		{name: "listed", repo: "Acme/App", author: "hob-bot"},
+		{name: "unlisted", repo: "acme/app-extra", author: "hob-bot", holds: []HoldReason{HoldOwnAuthor}},
+		{name: "unknown author in listed repository", repo: "acme/app", holds: []HoldReason{HoldUnknownEvidence}, unknown: []Source{SourceAuthor}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newScenario()
+			s.snap.Key.Repository, s.snap.Author = tc.repo, tc.author
+			s.obs = observation(s.snap.Key, -2*time.Hour)
+			policy, err := PolicyOf(&lobslawv1.ReviewResponsibility{
+				Repositories: []string{"acme/app", "acme/app-extra"}, OwnAuthorRepositories: []string{"acme/app"},
+			}, reviewer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := Evaluate(policy, s.snap, s.obs, s.receipts, s.planned, s.now)
+			if got.Eligible != (len(tc.holds) == 0) || !slices.Equal(got.Holds, tc.holds) || !slices.Equal(got.Unknown, tc.unknown) {
+				t.Fatalf("decision %+v, want holds %v and unknown %v", got, tc.holds, tc.unknown)
+			}
+		})
+	}
+}
+
 func TestEvaluate(t *testing.T) {
 	cases := []struct {
 		name     string

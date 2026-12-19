@@ -10,13 +10,14 @@ import (
 
 // Policy is the evaluator's view of a responsibility; it carries no node wiring.
 type Policy struct {
-	ReviewerLogin   string
-	QuietPeriod     time.Duration
-	FollowUpTimeout time.Duration
-	RequiredChecks  []string
-	StackPolicy     lobslawv1.ReviewStackPolicy
-	AuthorInclude   []string
-	AuthorExclude   []string
+	ReviewerLogin         string
+	QuietPeriod           time.Duration
+	FollowUpTimeout       time.Duration
+	RequiredChecks        []string
+	StackPolicy           lobslawv1.ReviewStackPolicy
+	AuthorInclude         []string
+	AuthorExclude         []string
+	OwnAuthorRepositories []string
 }
 
 // PolicyOf derives a policy from a responsibility and the reviewer's GitHub login.
@@ -28,13 +29,14 @@ func PolicyOf(r *lobslawv1.ReviewResponsibility, reviewerLogin string) (Policy, 
 		return Policy{}, errors.New("readiness: reviewer login required")
 	}
 	return Policy{
-		ReviewerLogin:   reviewerLogin,
-		QuietPeriod:     r.GetQuietPeriod().AsDuration(),
-		FollowUpTimeout: r.GetFollowUpTimeout().AsDuration(),
-		RequiredChecks:  r.GetRequiredChecks(),
-		StackPolicy:     r.GetStackPolicy(),
-		AuthorInclude:   r.GetAuthorInclude(),
-		AuthorExclude:   r.GetAuthorExclude(),
+		ReviewerLogin:         reviewerLogin,
+		QuietPeriod:           r.GetQuietPeriod().AsDuration(),
+		FollowUpTimeout:       r.GetFollowUpTimeout().AsDuration(),
+		RequiredChecks:        r.GetRequiredChecks(),
+		StackPolicy:           r.GetStackPolicy(),
+		AuthorInclude:         r.GetAuthorInclude(),
+		AuthorExclude:         r.GetAuthorExclude(),
+		OwnAuthorRepositories: r.GetOwnAuthorRepositories(),
 	}, nil
 }
 
