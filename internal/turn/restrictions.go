@@ -3,6 +3,7 @@ package turn
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync/atomic"
 
 	"google.golang.org/protobuf/proto"
@@ -96,11 +97,21 @@ func CeilingRefusal(ctx context.Context, name string, risk types.RiskTier) strin
 	return ""
 }
 
-// InboxRestrictions also covers legacy items whose promptguard finding was never persisted.
+// InboxPromptguardDetectors uses the scheduler's pre-wrap scan when present.
+// Ordinary and legacy items still have their full subject and body scanned.
+func InboxPromptguardDetectors(item *pb.BotInboxItem) []string {
+	// Only the scheduler records a pre-wrap scan; any other sender is rescanned in full.
+	if scan := item.GetPromptguardScan(); scan != nil && strings.HasPrefix(item.GetSender(), "schedule:") {
+		return scan.GetDetectors()
+	}
+	return promptguard.DetectorNames(promptguard.Scan(item.GetSubject() + "\n\n" + item.GetBody()))
+}
+
+// InboxRestrictions combines local promptguard findings with inherited restrictions.
 func InboxRestrictions(item *pb.BotInboxItem) *pb.WorkRestrictions {
 	if item == nil {
 		return nil
 	}
-	flagged := len(promptguard.Scan(item.Subject+"\n\n"+item.Body)) > 0
+	flagged := len(InboxPromptguardDetectors(item)) > 0
 	return CombineRestrictions(item.WorkRestrictions, &pb.WorkRestrictions{Flagged: flagged})
 }

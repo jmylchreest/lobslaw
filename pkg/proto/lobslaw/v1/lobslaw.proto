@@ -1506,6 +1506,9 @@ message BotInboxItem {
   WorkRestrictions work_restrictions = 30;
   // Set only by a writer that classified untrusted_exposure; absent means exposed.
   bool exposure_classified = 31;
+  // Scheduler-owned scan of the subject and body text before context wrapping.
+  // Presence records a completed scan even when no detectors matched.
+  InboxPromptguardScan promptguard_scan = 32;
 }
 
 // CredentialRecord holds an OAuth (or other-provider) credential
@@ -3717,4 +3720,9 @@ message ConsoleContextUsage {
   uint64 window_tokens = 2;
   bool approximate = 3;
   bool tool_output_withheld = 4;
+}
+
+// InboxPromptguardScan records detector names from a scheduler occurrence's raw text.
+message InboxPromptguardScan {
+  repeated string detectors = 1;
 }

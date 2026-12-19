@@ -1307,7 +1307,8 @@ func (n *Node) runTaskAsAgentTurn(ctx context.Context, task *lobslawv1.Scheduled
 		if lastError := task.Params["last_error"]; lastError != "" {
 			previous = "\nPrevious error: " + lastError
 		}
-		prompt = scheduledTaskBrief(task, previous, "")
+		body, blocks := scheduledTaskBrief(task, previous, "")
+		prompt = body + promptgen.WrapContext(blocks)
 	}
 	budget, err := compute.NewTurnBudget(n.budgetSource().Caps())
 	if err != nil {

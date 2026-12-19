@@ -15,6 +15,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	"github.com/jmylchreest/lobslaw/internal/scheduler"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
@@ -101,14 +102,24 @@ func (n *Node) dispatchBotSchedule(ctx context.Context, task *pb.ScheduledTaskRe
 	if mode != "always" && mode != "never" {
 		mode = "match"
 	}
-	body := scheduledTaskBrief(task, previous, mode)
+	subject := "Routine: " + task.Name
+	body, blocks := scheduledTaskBrief(task, previous, mode)
+	// Scan the raw text together so detectors can still match across sections.
+	// Scan before wrapping, which adds our own tags and escapes any supplied tags.
+	parts := []string{subject, body}
+	for _, block := range blocks {
+		parts = append(parts, block.Content)
+	}
+	detectors := promptguard.DetectorNames(promptguard.Scan(strings.Join(parts, "\n\n")))
+	restrictions := turn.CombineRestrictions(&pb.WorkRestrictions{Flagged: len(detectors) > 0}, task.WorkRestrictions)
 	// Retain the intended occurrence even when a Raft acknowledgement is lost.
 	// The next tick checks that item before admitting overlapping work.
 	task.Params["last_item_id"] = id.String()
-	item, err := n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{WorkRestrictions: task.WorkRestrictions, UntrustedExposure: task.UntrustedExposure, ConnectorProvenance: task.ConnectorProvenance,
+	item, err := n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{WorkRestrictions: restrictions, UntrustedExposure: task.UntrustedExposure, ConnectorProvenance: task.ConnectorProvenance,
 		Recipient: botID, Sender: "schedule:" + task.Id + ":" + mode, RequestedBy: owner,
 		TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK,
-		Subject: "Routine: " + task.Name, Body: body,
+		Subject: subject, Body: body + promptgen.WrapContext(blocks),
+		PromptguardScan:    &pb.InboxPromptguardScan{Detectors: detectors},
 		SharedConversation: new(task.Params["shared"] == "true" || turn.RestoreSharedConversation(task.SharedConversation, task.Params[turn.ChatScheduleTurnParam] != "")),
 	}, id.String(), at)
 	if err != nil {
@@ -134,7 +145,7 @@ func (n *Node) reportScheduleError(ctx context.Context, task *pb.ScheduledTaskRe
 	}
 }
 
-func scheduledTaskBrief(task *pb.ScheduledTaskRecord, previous, mode string) string {
+func scheduledTaskBrief(task *pb.ScheduledTaskRecord, previous, mode string) (string, []promptgen.ContextBlock) {
 	body := fmt.Sprintf("Execute occurrence of routine %s (%s). Do not recreate the schedule.\n\n%s\n\nSave progress for the next run with schedule_update(id=%s, checkpoint=...).", task.Id, task.Name, task.Params["prompt"], task.Id)
 	if mode != "" {
 		body += fmt.Sprintf(" Previous inbox item: %s.\n", task.Params["last_item_id"])
@@ -150,6 +161,8 @@ func scheduledTaskBrief(task *pb.ScheduledTaskRecord, previous, mode string) str
 	} else {
 		body += "\n"
 	}
-	body += promptgen.WrapContext([]promptgen.ContextBlock{{Source: "routine-checkpoint", Trust: promptgen.TrustUntrusted, Content: task.Params["checkpoint"]}, {Source: "previous-occurrence", Trust: promptgen.TrustUntrusted, Content: previous}})
-	return body
+	return body, []promptgen.ContextBlock{
+		{Source: "routine-checkpoint", Trust: promptgen.TrustUntrusted, Content: task.Params["checkpoint"]},
+		{Source: "previous-occurrence", Trust: promptgen.TrustUntrusted, Content: previous},
+	}
 }
