@@ -425,3 +425,29 @@ func TestToolCatalogPreservesExposureGate(t *testing.T) {
 		t.Fatalf("exposure gate: resp = %+v, err = %v, calls = %d", resp, err, skill.calls)
 	}
 }
+
+func TestCheckCatalogSchemaMapsAndUnknownKeys(t *testing.T) {
+	const typedMap = `{"type":"object","properties":{"labels":{"type":"object","additionalProperties":{"type":"string"}}}}`
+	const closed = `{"type":"object","properties":{"id":{"type":"string"}},"additionalProperties":false}`
+	const open = `{"type":"object","properties":{"id":{"type":"string"}}}`
+	for _, tt := range []struct {
+		name, schema, args, want string
+	}{
+		{"typed map accepts its value type", typedMap, `{"labels":{"team":"red"}}`, ""},
+		{"typed map refuses another type", typedMap, `{"labels":{"team":7}}`, "args.labels.team must have type string"},
+		{"closed object refuses unknown keys", closed, `{"id":"a","extra":1}`, "args.extra is not allowed"},
+		{"closed object accepts declared keys", closed, `{"id":"a"}`, ""},
+		{"open object accepts unknown keys", open, `{"id":"a","extra":1}`, ""},
+		{"declared field is still typed", open, `{"id":1}`, "args.id must have type string"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			args, ok := catalogArgs(json.RawMessage(tt.args))
+			if !ok {
+				t.Fatalf("bad fixture %s", tt.args)
+			}
+			if got := checkCatalogSchema(json.RawMessage(tt.schema), args, "args"); got != tt.want {
+				t.Fatalf("checkCatalogSchema = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

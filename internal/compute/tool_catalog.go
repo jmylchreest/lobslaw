@@ -256,10 +256,11 @@ func catalogArgs(raw json.RawMessage) (map[string]any, bool) {
 }
 
 type catalogSchema struct {
-	Type       json.RawMessage            `json:"type"`
-	Required   []string                   `json:"required"`
-	Properties map[string]json.RawMessage `json:"properties"`
-	Items      json.RawMessage            `json:"items"`
+	Type                 json.RawMessage            `json:"type"`
+	Required             []string                   `json:"required"`
+	Properties           map[string]json.RawMessage `json:"properties"`
+	AdditionalProperties json.RawMessage            `json:"additionalProperties"`
+	Items                json.RawMessage            `json:"items"`
 }
 
 // checkCatalogSchema checks the types and required fields specified by the
@@ -305,7 +306,13 @@ func checkCatalogSchema(raw json.RawMessage, value any, path string) string {
 			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(v)) {
-			if issue := checkCatalogSchema(schema.Properties[name], v[name], path+"."+legendName(name)); issue != "" {
+			// A key with no declared property falls under additionalProperties,
+			// which may type every value of a map or refuse unknown keys.
+			property, declared := schema.Properties[name]
+			if !declared {
+				property = schema.AdditionalProperties
+			}
+			if issue := checkCatalogSchema(property, v[name], path+"."+legendName(name)); issue != "" {
 				return issue
 			}
 		}
