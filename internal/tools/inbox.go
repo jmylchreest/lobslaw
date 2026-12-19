@@ -10,7 +10,6 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/memory"
-	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -376,8 +375,7 @@ func inboxPostReceipt(item *lobslawv1.BotInboxItem, note string) map[string]any 
 		"id": item.GetId(), "recipient": item.GetRecipient(),
 		"status": memory.InboxStatusName(item.GetStatus()), "note": note,
 	}
-	if findings := promptguard.Scan(item.GetSubject() + "\n\n" + item.GetBody()); len(findings) > 0 {
-		detectors := promptguard.DetectorNames(findings)
+	if detectors := turn.InboxPromptguardDetectors(item); len(detectors) > 0 {
 		out["promptguard"] = detectors
 	}
 	return out
