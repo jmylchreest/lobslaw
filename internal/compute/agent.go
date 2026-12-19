@@ -2269,8 +2269,8 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 	if prepared != nil {
 		params = maps.Clone(prepared.Params)
 	}
-	if tc.Name == "skill_view" && !a.skillAllowed(ctx, req, strings.TrimSpace(params["name"])) {
-		return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Error: "skill is outside this actor's allowed set"}, nil, nil
+	if name := strings.TrimSpace(params["name"]); tc.Name == "skill_view" && !a.skillAllowed(ctx, req, name) {
+		return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Error: SkillUnavailable(name)}, nil, nil
 	}
 	inv := ToolInvocation{
 		CallID:   tc.ID,

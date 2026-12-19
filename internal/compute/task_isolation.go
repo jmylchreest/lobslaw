@@ -2,6 +2,7 @@ package compute
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -113,4 +114,13 @@ func (a *Agent) skillAllowed(ctx context.Context, req ProcessMessageRequest, nam
 		return false
 	}
 	return a.cfg.SkillAllowed == nil || a.cfg.SkillAllowed(ctx, name)
+}
+
+// SkillUnavailable is the refusal for a skill name the actor cannot read.
+// A name that is not installed reads the same as one outside the allowed
+// set, so the answer does not reveal which skills exist; both point the
+// model back to its own index, which lists only names it may read, instead
+// of leaving it to guess another name.
+func SkillUnavailable(name string) string {
+	return fmt.Sprintf("skill %q is not installed or is outside this actor's allowed set; use a name from the Installed Skills index", name)
 }
