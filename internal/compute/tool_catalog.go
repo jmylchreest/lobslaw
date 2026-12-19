@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -328,33 +327,18 @@ func checkCatalogSchema(raw json.RawMessage, value any, path string) string {
 	return ""
 }
 
-// checkCatalogProperty checks one object key the way JSON Schema assigns
-// it: against its declared property and every patternProperties entry
-// the key matches, and against additionalProperties only for a key
-// matched by neither. A pattern Go's regexp cannot compile (JSON Schema patterns
-// are ECMA-262) leaves the key to the tool rather than refusing a call
-// that may be valid.
+// checkCatalogProperty checks one object key. A declared property is
+// checked against its schema. An undeclared key meets additionalProperties,
+// unless the object has patternProperties: whether a key matches a
+// JSON Schema (ECMA-262) pattern is not something Go's regexp can answer
+// reliably, so those keys are left to the tool rather than checked
+// against a schema that may not apply. Declared keys are not checked
+// against patterns for the same reason.
 func checkCatalogProperty(schema catalogSchema, name string, value any, path string) string {
-	property, matched := schema.Properties[name]
-	if matched {
-		if issue := checkCatalogSchema(property, value, path); issue != "" {
-			return issue
-		}
+	if property, declared := schema.Properties[name]; declared {
+		return checkCatalogSchema(property, value, path)
 	}
-	for _, pattern := range slices.Sorted(maps.Keys(schema.PatternProperties)) {
-		re, err := regexp.Compile(pattern)
-		if err != nil {
-			return ""
-		}
-		if !re.MatchString(name) {
-			continue
-		}
-		matched = true
-		if issue := checkCatalogSchema(schema.PatternProperties[pattern], value, path); issue != "" {
-			return issue
-		}
-	}
-	if matched {
+	if len(schema.PatternProperties) > 0 {
 		return ""
 	}
 	return checkCatalogSchema(schema.AdditionalProperties, value, path)
