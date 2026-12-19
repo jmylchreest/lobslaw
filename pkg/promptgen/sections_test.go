@@ -1,6 +1,7 @@
 package promptgen
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -198,6 +199,9 @@ func TestBuildToolingEmpty(t *testing.T) {
 	if !strings.Contains(s.Body, "(none configured)") {
 		t.Errorf("empty list should say so; got %q", s.Body)
 	}
+	if got := buildTooling(nil, true); got != s {
+		t.Errorf("native mode should render the same empty section; got %q", got.Body)
+	}
 }
 
 func TestBuildToolingSortedByName(t *testing.T) {
@@ -217,6 +221,33 @@ func TestBuildToolingSortedByName(t *testing.T) {
 	}
 	if !strings.Contains(s.Body, "`low`") {
 		t.Error("risk tier should render in backticks when set")
+	}
+	if !strings.Contains(s.Body, "- **alpha** (`low`): a\n- **mid**: m\n- **zebra** (`low`): z\n") {
+		t.Errorf("expected sorted full descriptions; got %q", s.Body)
+	}
+	slices.Reverse(tools)
+	if got := BuildTooling(tools); got != s {
+		t.Errorf("full rendering changed with input order; got %q", got.Body)
+	}
+}
+
+func TestBuildToolingWithNativeSchemas(t *testing.T) {
+	t.Parallel()
+	tools := []ToolInfo{
+		{Name: "web_search", Description: "Search the web", RiskTier: "low"},
+		{Name: "zebra"},
+		{Name: "fetch_url", Description: "Fetch a URL"},
+		{Name: "alpha"},
+	}
+	want := "Quick reference (categories of tools available this turn):\n\n" +
+		"- Online / web: fetch_url, web_search\n" +
+		"- Other: alpha, zebra\n\n" +
+		"Full tool schemas are supplied with the request when tools are enabled.\n"
+	for range 2 {
+		if got := buildTooling(tools, true); got.Body != want {
+			t.Errorf("native tool section = %q; want %q", got.Body, want)
+		}
+		slices.Reverse(tools)
 	}
 }
 

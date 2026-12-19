@@ -23,6 +23,9 @@ type GenerateInput struct {
 	Tools  []ToolInfo
 	Skills []SkillInfo
 
+	// NativeToolSchemas is set when Tools also have schemas in the request.
+	NativeToolSchemas bool
+
 	// SkillProposals is how many self-taught artefacts await the
 	// owner's approval. Rendered alongside Skills because that is
 	// where somebody asks the question, and because a count with no
@@ -107,7 +110,7 @@ func Generate(in GenerateInput) string {
 		BuildPersonality(in.Soul, in.Tools),
 		BuildSoulGuidance(in.SoulBody),
 		BuildFragments(in.Soul),
-		BuildTooling(in.Tools),
+		buildTooling(in.Tools, in.NativeToolSchemas),
 		BuildSkills(in.Skills, in.SkillProposals),
 		BuildBinaries(in.Binaries),
 		// Pinned memory sits AFTER tooling and BEFORE the volatile

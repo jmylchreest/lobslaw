@@ -33,6 +33,53 @@ func TestResumeKeepsOriginalSoulPrompt(t *testing.T) {
 	}
 }
 
+func TestAgentToolPromptMatchesRequest(t *testing.T) {
+	t.Parallel()
+	const description = "Read a record matching the sample identifier."
+	schema := Tool{Name: "read_record", Description: description, Parameters: []byte(`{"type":"object"}`)}
+	reply := MockResponse{Content: "Done", FinishReason: "stop"}
+	provider := NewMockProvider(reply, reply)
+	a, err := NewAgent(AgentConfig{
+		Provider: provider,
+		Soul:     func() *types.SoulConfig { return &types.SoulConfig{} },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tools := range [][]Tool{{schema}, {}} {
+		budget, _ := NewTurnBudget(BudgetCaps{})
+		if _, err := a.RunToolCallLoop(t.Context(), ProcessMessageRequest{
+			Message: "Check the sample.", Tools: tools, Budget: budget,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		got := provider.Calls()
+		if len(got) == 0 {
+			t.Fatal("no chat request sent")
+		}
+		req := got[len(got)-1]
+		system := req.Messages[0].Content
+		if len(req.Tools) != len(tools) {
+			t.Fatalf("sent %d tools; want %d", len(req.Tools), len(tools))
+		}
+		if len(tools) == 0 {
+			if !strings.Contains(system, "(none configured)") || strings.Contains(system, "Full tool schemas are supplied") {
+				t.Error("empty tool request should render the empty tool section")
+			}
+			continue
+		}
+		if tool := req.Tools[0]; tool.Name != schema.Name || tool.Description != description || string(tool.Parameters) != string(schema.Parameters) {
+			t.Errorf("native tool definition changed: %+v", tool)
+		}
+		if !strings.Contains(system, "- Other: read_record\n") || !strings.Contains(system, "Full tool schemas are supplied") {
+			t.Error("tool request should render the compact tool section")
+		}
+		if strings.Contains(system, description) || strings.Contains(system, "Full descriptions") {
+			t.Error("prompt duplicated the native tool description")
+		}
+	}
+}
+
 func TestSoulSnapshotStaysInSystemPrompt(t *testing.T) {
 	t.Parallel()
 	const question = "What is seven times six?"
