@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -259,6 +260,7 @@ type catalogSchema struct {
 	Type                 json.RawMessage            `json:"type"`
 	Required             []string                   `json:"required"`
 	Properties           map[string]json.RawMessage `json:"properties"`
+	PatternProperties    map[string]json.RawMessage `json:"patternProperties"`
 	AdditionalProperties json.RawMessage            `json:"additionalProperties"`
 	Items                json.RawMessage            `json:"items"`
 }
@@ -306,13 +308,7 @@ func checkCatalogSchema(raw json.RawMessage, value any, path string) string {
 			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(v)) {
-			// A key with no declared property falls under additionalProperties,
-			// which may type every value of a map or refuse unknown keys.
-			property, declared := schema.Properties[name]
-			if !declared {
-				property = schema.AdditionalProperties
-			}
-			if issue := checkCatalogSchema(property, v[name], path+"."+legendName(name)); issue != "" {
+			if issue := checkCatalogProperty(schema, name, v[name], path+"."+legendName(name)); issue != "" {
 				return issue
 			}
 		}
@@ -330,6 +326,38 @@ func checkCatalogSchema(raw json.RawMessage, value any, path string) string {
 		}
 	}
 	return ""
+}
+
+// checkCatalogProperty checks one object key the way JSON Schema assigns
+// it: against its declared property and every patternProperties entry
+// the key matches, and against additionalProperties only for a key
+// matched by neither. A pattern Go's regexp cannot compile (JSON Schema patterns
+// are ECMA-262) leaves the key to the tool rather than refusing a call
+// that may be valid.
+func checkCatalogProperty(schema catalogSchema, name string, value any, path string) string {
+	property, matched := schema.Properties[name]
+	if matched {
+		if issue := checkCatalogSchema(property, value, path); issue != "" {
+			return issue
+		}
+	}
+	for _, pattern := range slices.Sorted(maps.Keys(schema.PatternProperties)) {
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return ""
+		}
+		if !re.MatchString(name) {
+			continue
+		}
+		matched = true
+		if issue := checkCatalogSchema(schema.PatternProperties[pattern], value, path); issue != "" {
+			return issue
+		}
+	}
+	if matched {
+		return ""
+	}
+	return checkCatalogSchema(schema.AdditionalProperties, value, path)
 }
 
 func catalogType(typ string, value any) bool {

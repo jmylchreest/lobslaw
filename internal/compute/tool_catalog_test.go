@@ -430,6 +430,10 @@ func TestCheckCatalogSchemaMapsAndUnknownKeys(t *testing.T) {
 	const typedMap = `{"type":"object","properties":{"labels":{"type":"object","additionalProperties":{"type":"string"}}}}`
 	const closed = `{"type":"object","properties":{"id":{"type":"string"}},"additionalProperties":false}`
 	const open = `{"type":"object","properties":{"id":{"type":"string"}}}`
+	const patterned = `{"type":"object","patternProperties":{"^label_":{"type":"string"}},"additionalProperties":false}`
+	const patternedTyped = `{"type":"object","patternProperties":{"^label_":{"type":"string"}},"additionalProperties":{"type":"number"}}`
+	const declaredAndPatterned = `{"type":"object","properties":{"label_id":{"type":"string"}},"patternProperties":{"_id$":{"type":"integer"}}}`
+	const unsupported = `{"type":"object","patternProperties":{"^(?!x)label_":{"type":"string"}},"additionalProperties":false}`
 	for _, tt := range []struct {
 		name, schema, args, want string
 	}{
@@ -439,6 +443,13 @@ func TestCheckCatalogSchemaMapsAndUnknownKeys(t *testing.T) {
 		{"closed object accepts declared keys", closed, `{"id":"a"}`, ""},
 		{"open object accepts unknown keys", open, `{"id":"a","extra":1}`, ""},
 		{"declared field is still typed", open, `{"id":1}`, "args.id must have type string"},
+		{"pattern key is not additional", patterned, `{"label_team":"red"}`, ""},
+		{"pattern key is typed by its pattern", patterned, `{"label_team":7}`, "args.label_team must have type string"},
+		{"unmatched key still falls back", patterned, `{"other":"x"}`, "args.other is not allowed"},
+		{"pattern key skips a typed fallback", patternedTyped, `{"label_team":"red"}`, ""},
+		{"unmatched key meets a typed fallback", patternedTyped, `{"other":"x"}`, "args.other must have type number"},
+		{"unsupported pattern defers to the tool", unsupported, `{"label_team":7}`, ""},
+		{"declared key also meets a matching pattern", declaredAndPatterned, `{"label_id":"abc"}`, "args.label_id must have type integer"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			args, ok := catalogArgs(json.RawMessage(tt.args))

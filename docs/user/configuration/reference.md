@@ -884,10 +884,11 @@ If a server has an operation called `help`, use `~help` to run it. Operation
 names that already start with `~` get one extra `~`.
 
 The same call format applies to the builtin dispatcher. Lobslaw checks
-required arguments and JSON types, including map values typed by
-`additionalProperties`, refuses keys an operation closes with
-`additionalProperties: false`, and returns the operation's schema if
-validation fails. `$ref`, `oneOf` and `pattern` are not checked; such
+required arguments and JSON types, including keys matched by
+`patternProperties` and map values typed by `additionalProperties`,
+refuses keys an operation closes with `additionalProperties: false`, and returns the operation's schema if
+validation fails. `$ref`, `oneOf`, `pattern`, and patterns Go's regexp cannot compile are
+not checked; such
 arguments reach the tool, which validates them as it does today. Bot tool lists and policy rules still use the original
 tool names, such as `inventory.find` and `read_file`. Each bot sees only
 its admitted operations. If a dispatcher name is already in use by a tool,
