@@ -771,13 +771,14 @@ func (a *Agent) fillDefaults(ctx context.Context, req *ProcessMessageRequest) er
 				proposals = a.cfg.ProposalsProvider(a.TurnIdentityFor(*req).Principal.String())
 			}
 			req.SystemPrompt = promptgen.Generate(promptgen.GenerateInput{
-				Soul:           &turnConfig,
-				SoulBody:       body,
-				Tools:          toPromptgenTools(req.Tools),
-				Skills:         skillIndex,
-				SkillProposals: proposals,
-				Pinned:         pinned,
-				Binaries:       bins,
+				Soul:              &turnConfig,
+				SoulBody:          body,
+				Tools:             toPromptgenTools(req.Tools),
+				NativeToolSchemas: len(req.Tools) > 0,
+				Skills:            skillIndex,
+				SkillProposals:    proposals,
+				Pinned:            pinned,
+				Binaries:          bins,
 				Runtime: promptgen.RuntimeInfo{
 					Channel:         req.Channel,
 					ChannelID:       req.ChannelID,

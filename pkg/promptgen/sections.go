@@ -389,6 +389,14 @@ type ToolInfo struct {
 // marked SidecarOnly in the registry — the caller filters before
 // passing in.
 func BuildTooling(tools []ToolInfo) Section {
+	return buildTooling(tools, false)
+}
+
+// buildTooling is BuildTooling with one choice added: when the request
+// also carries native tool schemas, the per-tool descriptions are
+// already in front of the model, so only the category summary is
+// rendered. Repeating every description doubled the catalog's prefill.
+func buildTooling(tools []ToolInfo, nativeToolSchemas bool) Section {
 	if len(tools) == 0 {
 		return Section{Title: "Available Tools", Priority: PriorityPrimary, Body: "(none configured)\n"}
 	}
@@ -408,6 +416,11 @@ func BuildTooling(tools []ToolInfo) Section {
 		b.WriteString("Quick reference (categories of tools available this turn):\n\n")
 		b.WriteString(summary)
 		b.WriteString("\n")
+	}
+
+	if nativeToolSchemas {
+		b.WriteString("Full tool schemas are supplied with the request when tools are enabled.\n")
+		return Section{Title: "Available Tools", Priority: PriorityPrimary, Body: b.String()}
 	}
 
 	b.WriteString("Full descriptions (read these before deciding which tool to call — they specify scope, e.g. local-only vs web-capable):\n\n")
