@@ -257,9 +257,14 @@ func TestReviewResponsibilityCAS(t *testing.T) {
 		t.Fatalf("second create at revision 0: %v", err)
 	}
 	saved.Mode, saved.ModeChangedBy, saved.ModeReason = pb.ReviewMode_REVIEW_MODE_ACTIVE, "user:alice", "cutover"
+	saved.OwnAuthorRepositories = []string{testReviewRepo}
 	updated, err := store.SaveResponsibility(t.Context(), saved)
 	if err != nil || updated.Revision != 2 {
 		t.Fatalf("update: %v %v", updated, err)
+	}
+	got, err := store.GetResponsibility(t.Context(), testReviewOwner, testReviewBot, "resp-1")
+	if err != nil || !proto.Equal(got, updated) {
+		t.Fatalf("read updated responsibility: %v %v, want %v", got, err, updated)
 	}
 	if _, err := store.SaveResponsibility(t.Context(), saved); !errors.Is(err, ErrClaimConflict) {
 		t.Fatalf("stale revision: %v", err)

@@ -127,7 +127,8 @@ func (e *evaluation) author() {
 	switch {
 	case e.snap.Author == "":
 		e.unknownSource(SourceAuthor)
-	case strings.EqualFold(e.snap.Author, e.policy.ReviewerLogin):
+	case strings.EqualFold(e.snap.Author, e.policy.ReviewerLogin) &&
+		!slices.Contains(e.policy.OwnAuthorRepositories, strings.ToLower(e.snap.Key.Repository)):
 		e.hold(HoldOwnAuthor)
 	}
 }

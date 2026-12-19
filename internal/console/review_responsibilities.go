@@ -94,37 +94,39 @@ type ReviewSlicePolicyView struct {
 
 // ReviewResponsibilityView is the wire shape of a responsibility.
 type ReviewResponsibilityView struct {
-	ID              string                `json:"id"`
-	BotID           string                `json:"bot_id"`
-	Repositories    []string              `json:"repositories"`
-	AuthorInclude   []string              `json:"author_include"`
-	AuthorExclude   []string              `json:"author_exclude"`
-	ProfileSkill    string                `json:"profile_skill"`
-	ProfileVersion  string                `json:"profile_version"`
-	QuietPeriod     string                `json:"quiet_period"`
-	FollowUpTimeout string                `json:"follow_up_timeout"`
-	RequiredChecks  []string              `json:"required_checks"`
-	StackPolicy     string                `json:"stack_policy"`
-	SlicePolicy     ReviewSlicePolicyView `json:"slice_policy"`
-	Mode            string                `json:"mode"`
-	Schedule        *ReviewScheduleView   `json:"schedule,omitempty"`
-	ModeChangedBy   string                `json:"mode_changed_by,omitempty"`
-	ModeChangedAt   string                `json:"mode_changed_at,omitempty"`
-	ModeReason      string                `json:"mode_reason,omitempty"`
-	Revision        uint64                `json:"revision"`
+	ID                    string                `json:"id"`
+	BotID                 string                `json:"bot_id"`
+	Repositories          []string              `json:"repositories"`
+	OwnAuthorRepositories []string              `json:"own_author_repositories"`
+	AuthorInclude         []string              `json:"author_include"`
+	AuthorExclude         []string              `json:"author_exclude"`
+	ProfileSkill          string                `json:"profile_skill"`
+	ProfileVersion        string                `json:"profile_version"`
+	QuietPeriod           string                `json:"quiet_period"`
+	FollowUpTimeout       string                `json:"follow_up_timeout"`
+	RequiredChecks        []string              `json:"required_checks"`
+	StackPolicy           string                `json:"stack_policy"`
+	SlicePolicy           ReviewSlicePolicyView `json:"slice_policy"`
+	Mode                  string                `json:"mode"`
+	Schedule              *ReviewScheduleView   `json:"schedule,omitempty"`
+	ModeChangedBy         string                `json:"mode_changed_by,omitempty"`
+	ModeChangedAt         string                `json:"mode_changed_at,omitempty"`
+	ModeReason            string                `json:"mode_reason,omitempty"`
+	Revision              uint64                `json:"revision"`
 }
 
 // ReviewResponsibilityInput is a create body; the ID, owner, bot, mode and revision are never read from it.
 type ReviewResponsibilityInput struct {
-	Repositories    []string               `json:"repositories"`
-	AuthorInclude   []string               `json:"author_include"`
-	AuthorExclude   []string               `json:"author_exclude"`
-	ProfileSkill    string                 `json:"profile_skill"`
-	QuietPeriod     string                 `json:"quiet_period"`
-	FollowUpTimeout string                 `json:"follow_up_timeout"`
-	RequiredChecks  []string               `json:"required_checks"`
-	StackPolicy     string                 `json:"stack_policy"`
-	SlicePolicy     *ReviewSlicePolicyView `json:"slice_policy"`
+	Repositories          []string               `json:"repositories"`
+	OwnAuthorRepositories []string               `json:"own_author_repositories"`
+	AuthorInclude         []string               `json:"author_include"`
+	AuthorExclude         []string               `json:"author_exclude"`
+	ProfileSkill          string                 `json:"profile_skill"`
+	QuietPeriod           string                 `json:"quiet_period"`
+	FollowUpTimeout       string                 `json:"follow_up_timeout"`
+	RequiredChecks        []string               `json:"required_checks"`
+	StackPolicy           string                 `json:"stack_policy"`
+	SlicePolicy           *ReviewSlicePolicyView `json:"slice_policy"`
 	// Schedule is a cron expression or descriptor; RulesPaths are the repository rules the profile reviews against. Both belong to the discovery schedule.
 	Schedule   string   `json:"schedule"`
 	RulesPaths []string `json:"rules_paths"`
@@ -132,18 +134,19 @@ type ReviewResponsibilityInput struct {
 
 // ReviewResponsibilityPatch changes only the fields it names; naming profile_skill re-pins its version.
 type ReviewResponsibilityPatch struct {
-	Repositories    *[]string              `json:"repositories"`
-	AuthorInclude   *[]string              `json:"author_include"`
-	AuthorExclude   *[]string              `json:"author_exclude"`
-	ProfileSkill    *string                `json:"profile_skill"`
-	QuietPeriod     *string                `json:"quiet_period"`
-	FollowUpTimeout *string                `json:"follow_up_timeout"`
-	RequiredChecks  *[]string              `json:"required_checks"`
-	StackPolicy     *string                `json:"stack_policy"`
-	SlicePolicy     *ReviewSlicePolicyView `json:"slice_policy"`
-	Schedule        *string                `json:"schedule"`
-	RulesPaths      *[]string              `json:"rules_paths"`
-	Revision        *uint64                `json:"revision"`
+	Repositories          *[]string              `json:"repositories"`
+	OwnAuthorRepositories *[]string              `json:"own_author_repositories"`
+	AuthorInclude         *[]string              `json:"author_include"`
+	AuthorExclude         *[]string              `json:"author_exclude"`
+	ProfileSkill          *string                `json:"profile_skill"`
+	QuietPeriod           *string                `json:"quiet_period"`
+	FollowUpTimeout       *string                `json:"follow_up_timeout"`
+	RequiredChecks        *[]string              `json:"required_checks"`
+	StackPolicy           *string                `json:"stack_policy"`
+	SlicePolicy           *ReviewSlicePolicyView `json:"slice_policy"`
+	Schedule              *string                `json:"schedule"`
+	RulesPaths            *[]string              `json:"rules_paths"`
+	Revision              *uint64                `json:"revision"`
 }
 
 // ReviewModeChange is a cutover (shadow to active) or rollback (active to shadow).
@@ -171,7 +174,8 @@ func parseEnum(values map[string]int32, prefix, s string) (int32, bool) {
 func ReviewResponsibilityViewOf(r *pb.ReviewResponsibility) ReviewResponsibilityView {
 	v := ReviewResponsibilityView{
 		ID: r.GetId(), BotID: r.GetBotId(), Repositories: nonNil(r.GetRepositories()),
-		AuthorInclude: nonNil(r.GetAuthorInclude()), AuthorExclude: nonNil(r.GetAuthorExclude()),
+		OwnAuthorRepositories: nonNil(r.GetOwnAuthorRepositories()),
+		AuthorInclude:         nonNil(r.GetAuthorInclude()), AuthorExclude: nonNil(r.GetAuthorExclude()),
 		ProfileSkill: r.GetProfileSkill(), ProfileVersion: r.GetProfileVersion(),
 		QuietPeriod: r.GetQuietPeriod().AsDuration().String(), FollowUpTimeout: r.GetFollowUpTimeout().AsDuration().String(),
 		RequiredChecks: nonNil(r.GetRequiredChecks()), StackPolicy: enumName(r.GetStackPolicy().String(), reviewStackPrefix),
@@ -251,6 +255,9 @@ func (s *Service) CreateReviewResponsibility(ctx context.Context, claims *types.
 		Mode: pb.ReviewMode_REVIEW_MODE_SHADOW, StackPolicy: pb.ReviewStackPolicy_REVIEW_STACK_POLICY_BASE_MERGED,
 	}
 	if rec.Repositories, err = normaliseRepositories(in.Repositories); err != nil {
+		return ReviewResponsibilityView{}, err
+	}
+	if rec.OwnAuthorRepositories, err = normaliseOwnAuthorRepositories(in.OwnAuthorRepositories, rec.Repositories); err != nil {
 		return ReviewResponsibilityView{}, err
 	}
 	if err = s.pinProfile(rec, in.ProfileSkill); err != nil {
@@ -336,6 +343,12 @@ func applyReviewPatch(next *pb.ReviewResponsibility, body ReviewResponsibilityPa
 		if next.Repositories, err = normaliseRepositories(*body.Repositories); err != nil {
 			return err
 		}
+	}
+	if body.OwnAuthorRepositories != nil {
+		next.OwnAuthorRepositories = *body.OwnAuthorRepositories
+	}
+	if next.OwnAuthorRepositories, err = normaliseOwnAuthorRepositories(next.OwnAuthorRepositories, next.Repositories); err != nil {
+		return err
 	}
 	if body.AuthorInclude != nil {
 		next.AuthorInclude = *body.AuthorInclude
@@ -445,6 +458,22 @@ func normaliseRepositories(repos []string) ([]string, error) {
 	for _, repo := range out {
 		if strings.Contains(repo, "*") || (config.GitHubConfig{Include: []string{repo}}).Validate() != nil {
 			return nil, fmt.Errorf("%w: repository %q must be an exact owner/name", ErrInvalid, repo)
+		}
+	}
+	return out, nil
+}
+
+func normaliseOwnAuthorRepositories(repos, allowed []string) ([]string, error) {
+	if len(repos) == 0 {
+		return nil, nil
+	}
+	out, err := normaliseRepositories(repos)
+	if err != nil {
+		return nil, fmt.Errorf("own_author_repositories: %w", err)
+	}
+	for _, repo := range out {
+		if !slices.Contains(allowed, repo) {
+			return nil, fmt.Errorf("%w: own_author_repositories entry %q must also be in repositories", ErrInvalid, repo)
 		}
 	}
 	return out, nil

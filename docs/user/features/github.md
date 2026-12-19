@@ -237,9 +237,16 @@ curl -sS -X POST "$LOBSLAW_URL/v1/bots/$BOT/review-responsibilities" \
 The reply carries the responsibility's `id` (starting `rr-`), `"mode":"shadow"`, its
 `revision` and a `schedule` object. `schedule.state` must be `scheduled`; if it is
 `missing`, repeat the request as a `PATCH` with `schedule` and `rules_paths`.
-Optional members are `author_include`, `author_exclude`, `required_checks`,
+Optional members are `own_author_repositories`, `author_include`, `author_exclude`, `required_checks`,
 `quiet_period`, `follow_up_timeout`, `stack_policy` and `slice_policy`. A
 repository with more than 50 open pull requests cannot be discovered this way.
+
+By default, a Hob holds pull requests authored by the GitHub login connected to it.
+To let it review your own pull requests in shadow mode, set
+`"own_author_repositories":["acme/widgets"]` on create or PATCH. Use exact
+`owner/name` entries from the responsibility's `repositories`. A PATCH requires
+the current `revision`. Set `own_author_repositories` to `[]` to restore the hold
+in every repository.
 
 After a firing, `GET .../review-responsibilities/<id>` shows `schedule.last_outcome`
 and `schedule.last_error`.

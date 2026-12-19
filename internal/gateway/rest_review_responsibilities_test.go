@@ -9,6 +9,7 @@ import (
 	"iter"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -238,6 +239,35 @@ func TestReviewCreateIgnoresClientIdentityAndModeOverREST(t *testing.T) {
 	w = rig.expect(t, "patch", http.StatusOK, http.MethodPatch, reviewBase+"/"+created.ID, rig.alice, `{"revision":1,"quiet_period":"1m","mode":"active","owner":"user:bob"}`)
 	if patched := decodeReview(t, w); patched.Mode != "shadow" || rig.store.recs[created.ID].Owner != "user:alice" {
 		t.Fatalf("patch moved mode or owner: %+v", patched)
+	}
+}
+
+func TestReviewOwnAuthorRepositoriesOverREST(t *testing.T) {
+	t.Parallel()
+	rig := newReviewRig(t)
+	created := decodeReview(t, rig.expect(t, "create", http.StatusCreated, http.MethodPost, reviewBase, rig.alice,
+		`{"repositories":["Acme/Widgets","acme/gears"],"own_author_repositories":[" Acme/Widgets ","ACME/GEARS","acme/widgets"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"]}`))
+	if want := []string{"acme/gears", "acme/widgets"}; !slices.Equal(created.OwnAuthorRepositories, want) {
+		t.Fatalf("create returned %v, want %v", created.OwnAuthorRepositories, want)
+	}
+	item := reviewBase + "/" + created.ID
+	rig.expect(t, "remove a repository with own-author reviews enabled", http.StatusBadRequest, http.MethodPatch, item, rig.alice,
+		`{"revision":1,"repositories":["acme/widgets"]}`)
+	rig.expect(t, "enable own-author reviews outside repositories", http.StatusBadRequest, http.MethodPatch, item, rig.alice,
+		`{"revision":1,"own_author_repositories":["acme/other"]}`)
+	patched := decodeReview(t, rig.expect(t, "patch both lists", http.StatusOK, http.MethodPatch, item, rig.alice,
+		`{"revision":1,"repositories":["ACME/WIDGETS"],"own_author_repositories":[" Acme/Widgets ","acme/widgets"]}`))
+	want := []string{"acme/widgets"}
+	if !slices.Equal(patched.OwnAuthorRepositories, want) || patched.Revision != 2 || patched.Mode != created.Mode {
+		t.Fatalf("patch returned %+v", patched)
+	}
+	if got := decodeReview(t, rig.expect(t, "read back", http.StatusOK, http.MethodGet, item, rig.alice, "")); !slices.Equal(got.OwnAuthorRepositories, want) {
+		t.Fatalf("get returned %v, want %v", got.OwnAuthorRepositories, want)
+	}
+	cleared := decodeReview(t, rig.expect(t, "clear", http.StatusOK, http.MethodPatch, item, rig.alice,
+		`{"revision":2,"own_author_repositories":[]}`))
+	if cleared.OwnAuthorRepositories == nil || len(cleared.OwnAuthorRepositories) != 0 {
+		t.Fatalf("clear returned %#v, want an empty array", cleared.OwnAuthorRepositories)
 	}
 }
 

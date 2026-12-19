@@ -178,7 +178,7 @@ members are ignored.
 | Route | Body | Result |
 |---|---|---|
 | `GET .../review-responsibilities` | none | `{"bot", "responsibilities": [...]}` |
-| `POST .../review-responsibilities` | `repositories`, `profile_skill`, `rules_paths`, optional `schedule`, `author_include`, `author_exclude`, `required_checks`, `quiet_period`, `follow_up_timeout`, `stack_policy`, `slice_policy` | 201 and the record |
+| `POST .../review-responsibilities` | `repositories`, `profile_skill`, `rules_paths`, optional `own_author_repositories`, `schedule`, `author_include`, `author_exclude`, `required_checks`, `quiet_period`, `follow_up_timeout`, `stack_policy`, `slice_policy` | 201 and the record |
 | `GET .../review-responsibilities/{rid}` | none | the record |
 | `PATCH .../review-responsibilities/{rid}` | any of the create members, plus the `revision` you read | the record |
 | `DELETE .../review-responsibilities/{rid}?revision=N` | none | 204 |
@@ -192,7 +192,17 @@ cannot be set by create or PATCH.
 
 Validation: `repositories` are lowercased, sorted and de-duplicated, and each must pass the
 node's GitHub scope syntax (`GitHubConfig.Validate`) as an exact `owner/name`; wildcards are
-refused. `profile_skill` must be installed on the node, and its current version is pinned
+refused. `own_author_repositories` uses the same normalization and must be a subset of
+the resulting `repositories` on create and PATCH. It defaults to `[]` and is returned
+as an array in the record. To remove a repository listed in both fields, update both
+fields in the same PATCH.
+
+`own_author_repositories` is an additive repeated protobuf field on the existing
+responsibility record. Existing records decode with an empty list. Older nodes ignore
+the field and continue to hold all own-author pull requests. No data contract activation
+or migration is required.
+
+`profile_skill` must be installed on the node, and its current version is pinned
 into `profile_version`; sending `profile_skill` again in a PATCH re-pins it. Durations are
 Go durations (`15m`): `quiet_period` defaults to `DefaultReviewQuietPeriod`,
 `follow_up_timeout` defaults to `DefaultReviewFollowUpTimeout` and must be at least
@@ -288,7 +298,7 @@ no holds, and every unknown source also adds `unknown_evidence`, so unknown evid
 | `not_observed` | no observation for exactly this key, or no first-seen time |
 | `quiet_period` | less than the quiet period since first seen (never from the PR update time) |
 | `reviewed_head` | a complete whole-head receipt exists for this exact key |
-| `own_author` | the author is the reviewer's own login |
+| `own_author` | the author is the reviewer's own login and the repository is absent from `own_author_repositories`. An empty list keeps this hold in every repository. A missing author still produces `unknown_evidence`. |
 | `awaiting_author`, `ambiguous_reply`, `negative_reply` | follow-up state (below) |
 | `checks_pending`, `checks_failing`, `cancelled_unsuperseded` | CI state on the pinned head |
 | `stacked_base` | base branch is not the default and the base pull request is not merged (or reviewed, if the policy allows) |
@@ -567,8 +577,7 @@ else, so there is no seeding and nothing for an operator to configure by hand.
 | `enabled` | true only while the responsibility is shadow |
 
 `rules_paths` are the repository rules paths the profile reviews against. They live on the
-schedule, not on the responsibility, because adding a responsibility field would be a data
-contract change. They are validated by `readiness.CheckRulesPaths` (the planner's own path
+schedule and are validated by `readiness.CheckRulesPaths` (the planner's own path
 rules, so a path that cannot be proven read is refused at the door).
 
 The two writes are separate Raft entries, so the order is chosen so that every failure is
@@ -682,3 +691,6 @@ discovery from now. The record keeps the latest mode change (`mode_changed_by`, 
 from contract 14 every change is also kept in the mode history (above) and read with
 `lobslaw review history`. The user runbook is in
 [GitHub](../user/features/github.md).
+
+Shadow tasks have a read-only tool allowlist, including when
+`own_author_repositories` admits a pull request by the reviewer's own login.

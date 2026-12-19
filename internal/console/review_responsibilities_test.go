@@ -299,20 +299,29 @@ func TestReviewResponsibilityCreateIsShadowServerOwnedAndPinned(t *testing.T) {
 	if first.AuthorInclude == nil || first.RequiredChecks == nil || first.SlicePolicy.Perspectives == nil {
 		t.Fatal("empty lists must render as arrays, not null")
 	}
+	if first.OwnAuthorRepositories == nil || len(first.OwnAuthorRepositories) != 0 {
+		t.Fatalf("own_author_repositories should default to an empty array, got %#v", first.OwnAuthorRepositories)
+	}
 }
 
 func TestReviewResponsibilityRejectsInvalidInput(t *testing.T) {
 	cases := map[string]func(*ReviewResponsibilityInput){
-		"unknown skill":       func(in *ReviewResponsibilityInput) { in.ProfileSkill = "nope" },
-		"empty skill":         func(in *ReviewResponsibilityInput) { in.ProfileSkill = "" },
-		"no repositories":     func(in *ReviewResponsibilityInput) { in.Repositories = nil },
-		"owner wildcard":      func(in *ReviewResponsibilityInput) { in.Repositories = []string{"acme/*"} },
-		"no slash":            func(in *ReviewResponsibilityInput) { in.Repositories = []string{"acme"} },
-		"dot dot":             func(in *ReviewResponsibilityInput) { in.Repositories = []string{"acme/.."} },
-		"path traversal":      func(in *ReviewResponsibilityInput) { in.Repositories = []string{"acme/widgets/../x"} },
-		"space":               func(in *ReviewResponsibilityInput) { in.Repositories = []string{"acme/wid gets"} },
-		"url":                 func(in *ReviewResponsibilityInput) { in.Repositories = []string{"https://github.com/acme/widgets"} },
-		"blank entry":         func(in *ReviewResponsibilityInput) { in.Repositories = []string{"acme/widgets", " "} },
+		"unknown skill":   func(in *ReviewResponsibilityInput) { in.ProfileSkill = "nope" },
+		"empty skill":     func(in *ReviewResponsibilityInput) { in.ProfileSkill = "" },
+		"no repositories": func(in *ReviewResponsibilityInput) { in.Repositories = nil },
+		"owner wildcard":  func(in *ReviewResponsibilityInput) { in.Repositories = []string{"acme/*"} },
+		"no slash":        func(in *ReviewResponsibilityInput) { in.Repositories = []string{"acme"} },
+		"dot dot":         func(in *ReviewResponsibilityInput) { in.Repositories = []string{"acme/.."} },
+		"path traversal":  func(in *ReviewResponsibilityInput) { in.Repositories = []string{"acme/widgets/../x"} },
+		"space":           func(in *ReviewResponsibilityInput) { in.Repositories = []string{"acme/wid gets"} },
+		"url":             func(in *ReviewResponsibilityInput) { in.Repositories = []string{"https://github.com/acme/widgets"} },
+		"blank entry":     func(in *ReviewResponsibilityInput) { in.Repositories = []string{"acme/widgets", " "} },
+		"own author outside": func(in *ReviewResponsibilityInput) {
+			in.OwnAuthorRepositories = []string{"acme/other"}
+		},
+		"own author wildcard": func(in *ReviewResponsibilityInput) {
+			in.OwnAuthorRepositories = []string{"acme/*"}
+		},
 		"unparsable quiet":    func(in *ReviewResponsibilityInput) { in.QuietPeriod = "soon" },
 		"negative quiet":      func(in *ReviewResponsibilityInput) { in.QuietPeriod = "-1m" },
 		"quiet over max":      func(in *ReviewResponsibilityInput) { in.QuietPeriod = (MaxReviewDuration + time.Second).String() },
