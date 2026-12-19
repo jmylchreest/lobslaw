@@ -592,6 +592,10 @@ type ComputeConfig struct {
 	//	disabled_tools = ["remote_scp"]          # remote_ssh on, remote_scp off
 	DisabledTools *[]string `koanf:"disabled_tools,omitempty"`
 
+	// BuiltinHotTools keeps these builtins fully typed and folds the rest
+	// into the tools dispatcher. A nil list leaves the catalogue flat.
+	BuiltinHotTools *[]string `koanf:"builtin_hot_tools,omitempty"`
+
 	// CommandClasses maps a command name to the action that governs
 	// it and how its target host is read out of the argv:
 	//
@@ -1331,6 +1335,9 @@ type MCPConfig struct {
 // (env:, file:, or a [[secrets.providers]] label) the same way every
 // other lobslaw secret does.
 type MCPServerConfig struct {
+	// Catalog controls how this server's tools are presented to the model.
+	Catalog string `koanf:"catalog,omitempty"`
+
 	// URL makes this a REMOTE server, reached over MCP's HTTP+SSE
 	// binding instead of spawned as a subprocess. Mutually exclusive
 	// with command.

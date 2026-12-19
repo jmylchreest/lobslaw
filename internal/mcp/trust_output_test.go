@@ -40,3 +40,14 @@ func TestTrustOutputOnlyFromOperatorConfig(t *testing.T) {
 		t.Error("a manifest vouched for its own output")
 	}
 }
+
+func TestCatalogModeReachesToolDefinitions(t *testing.T) {
+	l := NewLoader(LoaderConfig{})
+	l.registerServer("inventory", nil, []Tool{{Name: "find"}}, ServerConfig{Catalog: config.MCPCatalogDispatcher})
+	l.registerServer("weather", nil, []Tool{{Name: "today"}}, ServerConfig{})
+	lean, flat := l.ServerToolDefs("inventory"), l.ServerToolDefs("weather")
+	if len(lean) != 1 || lean[0].Name != "inventory.find" || lean[0].CatalogServer != "inventory" ||
+		len(flat) != 1 || flat[0].Name != "weather.today" || flat[0].CatalogServer != "" {
+		t.Fatalf("lean = %+v, flat = %+v", lean, flat)
+	}
+}

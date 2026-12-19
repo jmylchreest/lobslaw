@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/jmylchreest/lobslaw/internal/sandbox"
@@ -74,11 +75,17 @@ func (c *testCatalogue) LLMTools() []Tool {
 	out := make([]Tool, 0, len(c.defs))
 	for _, name := range slices.Sorted(maps.Keys(c.defs)) {
 		d := c.defs[name]
+		if d.SidecarOnly {
+			continue
+		}
 		schema := d.ParametersSchema
 		if len(schema) == 0 {
 			schema = []byte(`{"type":"object","properties":{}}`)
 		}
-		out = append(out, Tool{Name: d.Name, Description: d.Description, Parameters: schema})
+		out = append(out, Tool{
+			Name: d.Name, Description: d.Description, Parameters: schema,
+			CatalogServer: d.CatalogServer, Builtin: strings.HasPrefix(d.Path, BuiltinScheme),
+		})
 	}
 	return out
 }

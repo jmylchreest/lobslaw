@@ -546,6 +546,7 @@ func (n *Node) wireAgent(binariesProvider func() []promptgen.BinaryInfo) error {
 		Health:               n.providerHealth,
 		Executor:             n.executor,
 		Registry:             n.toolRegistry,
+		BuiltinHotTools:      n.cfg.BuiltinHotTools,
 		SoulSnapshot:         n.soulSnapshot,
 		SoulSnapshotFor:      n.soulSnapshotFor,
 		Soul: func() *types.SoulConfig {

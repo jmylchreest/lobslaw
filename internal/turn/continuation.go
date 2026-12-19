@@ -152,7 +152,7 @@ func MessageToProto(m Message) *lobslawv1.SessionMessage {
 	}
 	for _, tc := range m.ToolCalls {
 		out.ToolCalls = append(out.ToolCalls, &lobslawv1.SessionToolCall{
-			Id: tc.ID, Name: tc.Name, Arguments: tc.Arguments,
+			Id: tc.ID, Name: tc.Name, Arguments: tc.Arguments, CatalogDispatcher: tc.CatalogDispatcher,
 		})
 	}
 	return out
@@ -178,7 +178,7 @@ func MessageFromProto(m *lobslawv1.SessionMessage) Message {
 	}
 	for _, tc := range m.ToolCalls {
 		out.ToolCalls = append(out.ToolCalls, ToolCall{
-			ID: tc.Id, Name: tc.Name, Arguments: tc.Arguments,
+			ID: tc.Id, Name: tc.Name, Arguments: tc.Arguments, CatalogDispatcher: tc.CatalogDispatcher,
 		})
 	}
 	return out

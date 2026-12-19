@@ -113,6 +113,9 @@ type AgentConfig struct {
 	// calling unless the caller populates req.Tools manually).
 	Registry ToolCatalogue
 
+	// A non-nil hot list folds other builtins into one model-facing tool.
+	BuiltinHotTools *[]string
+
 	// Soul returns the current SoulConfig on each turn. Agent
 	// assembles the system prompt via promptgen so channels stay
 	// transport-only. Callback (not snapshot) so SOUL.md hot-
@@ -473,6 +476,8 @@ type ProcessMessageRequest struct {
 	// per-claim authorization before passing in.
 	Tools []Tool
 
+	catalogs map[string]*toolCatalog
+
 	// Model overrides the provider's default model. Empty → default.
 	Model string
 
@@ -713,6 +718,7 @@ func (a *Agent) fillDefaults(ctx context.Context, req *ProcessMessageRequest) er
 		req.Tools = a.cfg.Registry.LLMTools()
 	}
 	req.Tools = a.visibleTaskTools(ctx, *req)
+	a.foldCatalog(req)
 	guidance := botGuidance(req.Bot)
 	if req.Bot != nil && req.Bot.IsCoordinator && req.Channel == "bot" {
 		guidance = joinBotGuidance(guidance, "In this conversation you are the person's chief of staff. Answer simple questions directly. When a request benefits from specialists, divide it into clear parts and use the available team tools to delegate. If results are available, synthesize them here in plain text so the person can read them without opening a file. Say which work is still pending or needs a decision. Attach a file only when requested or useful, using an available delivery tool.")
@@ -773,7 +779,7 @@ func (a *Agent) fillDefaults(ctx context.Context, req *ProcessMessageRequest) er
 			req.SystemPrompt = promptgen.Generate(promptgen.GenerateInput{
 				Soul:              &turnConfig,
 				SoulBody:          body,
-				Tools:             toPromptgenTools(req.Tools),
+				Tools:             toPromptgenTools(req.Tools, req.catalogs),
 				NativeToolSchemas: len(req.Tools) > 0,
 				Skills:            skillIndex,
 				SkillProposals:    proposals,
@@ -974,12 +980,13 @@ func DescribeSilentTurn(resp *ProcessMessageResponse) string {
 	return "the turn produced no reply"
 }
 
-func toPromptgenTools(tools []Tool) []promptgen.ToolInfo {
+func toPromptgenTools(tools []Tool, catalogs map[string]*toolCatalog) []promptgen.ToolInfo {
 	out := make([]promptgen.ToolInfo, 0, len(tools))
 	for _, t := range tools {
 		out = append(out, promptgen.ToolInfo{
 			Name:        t.Name,
 			Description: t.Description,
+			Dispatcher:  catalogs[t.Name] != nil,
 		})
 	}
 	return out
@@ -1111,7 +1118,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// would hand the provider a transcript missing requested tool results.
 	if resuming {
 		var err error
-		messages, err = a.resumeToolCalls(ctx, req, messages, resp, costs)
+		messages, err = a.resumeToolCalls(ctx, req, messages, resp, costs, attribution)
 		if err != nil || resp.NeedsConfirmation {
 			return resp, err
 		}
@@ -1177,6 +1184,13 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 		// Append assistant response to conversation, even if it
 		// only contains tool calls — the next LLM round-trip needs
 		// to see the prior tool-call request.
+		if len(req.catalogs) > 0 {
+			chatResp.ToolCalls = slices.Clone(chatResp.ToolCalls)
+			for i := range chatResp.ToolCalls {
+				call := &chatResp.ToolCalls[i]
+				call.CatalogDispatcher = req.catalogs[call.Name].kind()
+			}
+		}
 		assistantMsg := Message{
 			Role:      "assistant",
 			Content:   chatResp.Content,
@@ -1209,7 +1223,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			resp.ToolCalls = append(resp.ToolCalls, inv)
 			if err != nil {
 				messages = append(messages, toolResultForTurn(ctx, tc, inv))
-				return nil, fmt.Errorf("tool call %q: %w", tc.Name, err)
+				return nil, fmt.Errorf("tool call %q: %w", inv.ToolName, err)
 			}
 			attribution.noteTool(inv, time.Since(toolStart), toolStart)
 			if confirmation != nil {
@@ -1261,7 +1275,7 @@ func (a *Agent) finishAnswer(ctx context.Context, req ProcessMessageRequest, mes
 }
 
 // resumeToolCalls retains the pending batch so approval never silently drops its suffix.
-func (a *Agent) resumeToolCalls(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, costs *CostCollector) ([]Message, error) {
+func (a *Agent) resumeToolCalls(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, costs *CostCollector, attribution *toolAttributor) ([]Message, error) {
 	if resumePendingInvocation(ctx, messages) {
 		if tc, idx, ok := pendingToolCall(messages); ok {
 			pending := append([]ToolCall{tc}, unansweredToolCalls(messages, idx)...)
@@ -1273,19 +1287,15 @@ func (a *Agent) resumeToolCalls(ctx context.Context, req ProcessMessageRequest, 
 					idx = len(messages)
 					messages = append(messages, Message{})
 				}
-				resumeCtx := ctx
-				// Old continuations have no prepared input. When hooks are configured,
-				// prepare afresh and ask again rather than apply an old answer to a rewrite.
-				if messages[idx].PreparedToolCall == nil && a.cfg.Executor != nil && a.cfg.Executor.hasPreHooks(tc.Name, req.TurnID, req.Claims) && (a.cfg.Skills == nil || !a.cfg.Skills.Has(tc.Name)) {
-					resumeCtx = turn.WithoutApproval(ctx)
-				}
-				inv, confirmation, err := a.runToolCallWithPrepared(resumeCtx, req, tc, messages[idx].PreparedToolCall)
+				toolStart := time.Now()
+				inv, confirmation, err := a.runModelToolCall(ctx, req, tc, messages[idx].PreparedToolCall, true)
 				recordCollectedCosts(req.Budget, costs)
 				resp.ToolCalls = append(resp.ToolCalls, inv)
 				if err != nil {
 					messages[idx] = toolResultForTurn(ctx, tc, inv)
-					return messages, fmt.Errorf("resume tool call %q: %w", tc.Name, err)
+					return messages, fmt.Errorf("resume tool call %q: %w", inv.ToolName, err)
 				}
+				attribution.noteTool(inv, time.Since(toolStart), toolStart)
 				if confirmation != nil {
 					messages[idx] = toolResultForTurn(ctx, tc, inv)
 					// Still gated — a second, different question rather
@@ -2180,10 +2190,27 @@ func (a *Agent) runToolCall(ctx context.Context, req ProcessMessageRequest, tc T
 }
 
 func (a *Agent) runToolCallWithPrepared(ctx context.Context, req ProcessMessageRequest, tc ToolCall, prepared *PreparedToolCall) (ToolInvocation, *pendingConfirmation, error) {
-	if turn.ConnectorTool(tc.Name) {
-		turn.IncludeProvenance(ctx, turn.ProvenanceDerived)
+	return a.runModelToolCall(ctx, req, tc, prepared, false)
+}
+
+func (a *Agent) runModelToolCall(ctx context.Context, req ProcessMessageRequest, tc ToolCall, prepared *PreparedToolCall, resuming bool) (ToolInvocation, *pendingConfirmation, error) {
+	var reply catalogReply
+	// Keep the model's envelope in the transcript. Every execution check
+	// below sees the resolved name and inner arguments, including on resume.
+	if tc.CatalogDispatcher != "" {
+		tc, reply = a.resolveCatalogCall(req, tc)
 	}
-	inv, pending, err := a.dispatchToolCall(ctx, req, tc, prepared)
+	if reply == (catalogReply{}) {
+		// Legacy continuations without prepared inputs must ask again after a
+		// hook rewrite. Select the hook using the resolved tool name.
+		if resuming && prepared == nil && a.cfg.Executor != nil && a.cfg.Executor.hasPreHooks(tc.Name, req.TurnID, req.Claims) && (a.cfg.Skills == nil || !a.cfg.Skills.Has(tc.Name)) {
+			ctx = turn.WithoutApproval(ctx)
+		}
+		if turn.ConnectorTool(tc.Name) {
+			turn.IncludeProvenance(ctx, turn.ProvenanceDerived)
+		}
+	}
+	inv, pending, err := a.dispatchToolCall(ctx, req, tc, prepared, reply)
 	inv.CallID, inv.ToolName = tc.ID, tc.Name
 	if inv.Confinement != nil && a.cfg.Logger != nil {
 		sandbox.WarnDegraded(a.cfg.Logger, tc.Name, *inv.Confinement)
@@ -2206,11 +2233,11 @@ func (a *Agent) runToolCallWithPrepared(ctx context.Context, req ProcessMessageR
 	return inv, pending, err
 }
 
-func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest, tc ToolCall, prepared *PreparedToolCall) (ToolInvocation, *pendingConfirmation, error) {
+func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest, tc ToolCall, prepared *PreparedToolCall, reply catalogReply) (ToolInvocation, *pendingConfirmation, error) {
 	if err := checkTaskExecution(ctx); err != nil {
 		return ToolInvocation{}, nil, err
 	}
-	if prepared != nil && (prepared.CallID != tc.ID || prepared.ToolName != tc.Name || prepared.TurnID != req.TurnID || prepared.OriginalArguments != tc.Arguments) {
+	if reply == (catalogReply{}) && prepared != nil && (prepared.CallID != tc.ID || prepared.ToolName != tc.Name || prepared.TurnID != req.TurnID || prepared.OriginalArguments != tc.Arguments) {
 		return ToolInvocation{}, nil, fmt.Errorf("prepared tool call does not match the pending call")
 	}
 
@@ -2218,8 +2245,10 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 		return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Args: tc.Arguments, Error: "budget exceeded", budgetPending: true, prepared: prepared},
 			&pendingConfirmation{Reason: fmt.Sprintf("budget exceeded on %s", dec.ExceededOn)}, nil
 	}
-	if reason := a.taskToolRestriction(ctx, req, tc.Name); reason != "" {
-		return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Args: tc.Arguments, Error: reason}, nil, nil
+	if reply == (catalogReply{}) {
+		if reason := a.taskToolRestriction(ctx, req, tc.Name); reason != "" {
+			return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Args: tc.Arguments, Error: reason}, nil, nil
+		}
 	}
 	budgetDec := req.Budget.RecordToolCall()
 	if budgetDec.Exceeded {
@@ -2231,6 +2260,16 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 			budgetPending: true,
 			prepared:      prepared,
 		}, &pendingConfirmation{Reason: fmt.Sprintf("budget exceeded on %s", budgetDec.ExceededOn)}, nil
+	}
+
+	if reply != (catalogReply{}) {
+		turn.IncludeExposure(ctx, reply.exposed, tc.Name)
+		req.Budget.RecordEgressBytes(int64(len(reply.Output) + len(reply.Error)))
+		inv := ToolInvocation{Output: reply.Output, Error: promptguard.Redact(reply.Error)}
+		if reply.Error == "" {
+			inv.ExecutionStatus = turn.ReceiptExecuted
+		}
+		return inv, nil, nil
 	}
 
 	params, err := parseToolArgs(tc.Arguments)
@@ -2642,6 +2681,10 @@ func pendingToolCall(msgs []Message) (ToolCall, int, bool) {
 }
 
 func toolResultMessage(tc ToolCall, inv ToolInvocation) Message {
+	name := inv.ToolName
+	if name == "" {
+		name = tc.Name
+	}
 	var content string
 	// Redacted on the way in. A failing command routinely echoes the
 	// argument that failed, and that argument is sometimes the key —
@@ -2650,13 +2693,13 @@ func toolResultMessage(tc ToolCall, inv ToolInvocation) Message {
 	// error readable, which truncating the message would not.
 	if inv.Error != "" {
 		content = promptgen.WrapContext([]promptgen.ContextBlock{{
-			Source:  "tool:" + tc.Name + ":error",
+			Source:  "tool:" + name + ":error",
 			Trust:   promptgen.TrustUntrusted,
 			Content: promptguard.Redact(inv.Error),
 		}})
 	} else {
 		content = promptgen.WrapContext([]promptgen.ContextBlock{{
-			Source:  "tool:" + tc.Name + ":output",
+			Source:  "tool:" + name + ":output",
 			Trust:   promptgen.TrustUntrusted,
 			Content: promptguard.Redact(inv.Output),
 		}})

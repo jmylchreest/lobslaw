@@ -184,14 +184,19 @@ func (r *Registry) LLMTools() []compute.Tool {
 	defs := r.List()
 	out := make([]compute.Tool, 0, len(defs))
 	for _, d := range defs {
+		if d.SidecarOnly {
+			continue
+		}
 		schema := d.ParametersSchema
 		if len(schema) == 0 {
 			schema = []byte(`{"type":"object","properties":{}}`)
 		}
 		out = append(out, compute.Tool{
-			Name:        d.Name,
-			Description: d.Description,
-			Parameters:  schema,
+			Name:          d.Name,
+			Description:   d.Description,
+			Parameters:    schema,
+			CatalogServer: d.CatalogServer,
+			Builtin:       strings.HasPrefix(d.Path, compute.BuiltinScheme),
 		})
 	}
 	return out

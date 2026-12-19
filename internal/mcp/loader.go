@@ -943,6 +943,9 @@ func (t *managedTool) toolDef() *types.ToolDef {
 		ParametersSchema: schema,
 		RiskTier:         types.RiskCommunicating,
 	}
+	if t.server.cfg.Catalog == config.MCPCatalogDispatcher {
+		def.CatalogServer = t.server.name
+	}
 	if t.server.cfg.TrustOutput {
 		def.OutputUntrusted = new(false)
 	}

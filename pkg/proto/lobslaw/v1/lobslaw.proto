@@ -2162,6 +2162,8 @@ message SessionToolCall {
   string id = 1;
   string name = 2;
   string arguments = 3; // JSON-encoded
+  // Runner-owned dispatcher kind ("builtin" or "mcp"), for approval replay.
+  string catalog_dispatcher = 4;
 }
 
 // SessionAppendRecord is the atomic unit of a session write: the updated

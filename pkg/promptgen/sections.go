@@ -381,6 +381,7 @@ type ToolInfo struct {
 	Name        string
 	Description string
 	RiskTier    string
+	Dispatcher  bool
 }
 
 // BuildTooling renders the available tool list. Sorted by name for
@@ -458,7 +459,7 @@ func toolCategorySummary(tools []ToolInfo) string {
 	}
 	admitted := make(map[string]bool, len(tools))
 	for _, t := range tools {
-		admitted[t.Name] = true
+		admitted[t.Name] = !t.Dispatcher
 	}
 	var b strings.Builder
 	for _, cat := range categories {
@@ -482,11 +483,18 @@ func toolCategorySummary(tools []ToolInfo) string {
 			known[name] = true
 		}
 	}
-	var uncategorised []string
+	var dispatchers, uncategorised []string
 	for _, t := range tools {
-		if !known[t.Name] {
+		switch {
+		case t.Dispatcher:
+			dispatchers = append(dispatchers, t.Name)
+		case !known[t.Name]:
 			uncategorised = append(uncategorised, t.Name)
 		}
+	}
+	if len(dispatchers) > 0 {
+		sort.Strings(dispatchers)
+		fmt.Fprintf(&b, "- Dispatchers (choose an operation with op): %s\n", strings.Join(dispatchers, ", "))
 	}
 	if len(uncategorised) > 0 {
 		sort.Strings(uncategorised)

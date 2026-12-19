@@ -241,3 +241,29 @@ func TestMCPNetworkIsolationLoadsFromTOML(t *testing.T) {
 		t.Error("network_isolation did not load")
 	}
 }
+
+func TestToolCatalogConfig(t *testing.T) {
+	cfg, err := Load(LoadOptions{Path: writeTempConfig(t, `
+[compute]
+builtin_hot_tools = []
+[mcp.servers.inventory]
+command = "inventory-mcp"
+catalog = "dispatcher"
+[mcp.servers.weather]
+command = "weather-mcp"
+`), SkipEnv: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Compute.BuiltinHotTools == nil || len(*cfg.Compute.BuiltinHotTools) != 0 ||
+		cfg.MCP.Servers["inventory"].Catalog != MCPCatalogDispatcher || cfg.MCP.Servers["weather"].Catalog != "" {
+		t.Fatalf("builtin hot tools = %v, MCP servers = %+v", cfg.Compute.BuiltinHotTools, cfg.MCP.Servers)
+	}
+	flat, err := Load(LoadOptions{Path: writeTempConfig(t, ""), SkipEnv: true})
+	if err != nil || flat.Compute.BuiltinHotTools != nil {
+		t.Fatalf("default hot tools = %v, err = %v", flat.Compute.BuiltinHotTools, err)
+	}
+	if err := (MCPServerConfig{Command: "inventory-mcp", Catalog: "typo"}).Validate(false); err == nil || !strings.Contains(err.Error(), "catalog") {
+		t.Fatalf("unexpected error for invalid catalogue: %v", err)
+	}
+}

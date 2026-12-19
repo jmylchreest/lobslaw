@@ -352,3 +352,21 @@ func TestRegistryRemoveDropsPolicy(t *testing.T) {
 		t.Errorf("Remove should drop per-tool policy, got %+v", got)
 	}
 }
+
+func TestLLMToolsOmitsHiddenCatalogOperations(t *testing.T) {
+	r := NewRegistry()
+	r.SetDisabled([]string{"inventory.disabled"})
+	for _, name := range []string{"visible", "sidecar", "disabled", "dormant"} {
+		if err := r.Register(&types.ToolDef{
+			Name: "inventory." + name, Path: "mcp:inventory." + name, CatalogServer: "inventory",
+			SidecarOnly: name == "sidecar", RiskTier: types.RiskCommunicating,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.SetAvailability("inventory.dormant", func() bool { return false })
+	got := r.LLMTools()
+	if len(got) != 1 || got[0].Name != "inventory.visible" || got[0].CatalogServer != "inventory" {
+		t.Fatalf("native tools = %+v", got)
+	}
+}
