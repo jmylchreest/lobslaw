@@ -192,6 +192,7 @@ var reviewedStringLeaves = []string{
 	"compute.approval_mode",
 	"compute.artifact_mount",
 	"compute.audio.provider",
+	"compute.builtin_hot_tools",
 	"compute.context.compact_instructions",
 	"compute.default_chain",
 	"compute.disabled_tools",
