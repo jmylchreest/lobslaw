@@ -34,6 +34,8 @@ type Manifest struct {
 // and Telegram use. Everything is a concrete string in argv/env by
 // the time the subprocess starts.
 type ServerConfig struct {
+	Catalog string `json:"-"`
+
 	// URL makes this a REMOTE server over MCP's HTTP+SSE binding
 	// rather than a spawned subprocess. Mutually exclusive with
 	// Command.

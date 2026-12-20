@@ -597,6 +597,7 @@ func buildNodeConfig(cfg *config.Config, nodeID string, funcs []types.NodeFuncti
 		Binaries:            cfg.Binaries,
 		Remotes:             cfg.Remotes,
 		DisabledTools:       cfg.Compute.DisabledTools,
+		BuiltinHotTools:     cfg.Compute.BuiltinHotTools,
 		SoulPath:            cfg.Soul.Path,
 		SandboxRequire:      cfg.Sandbox.Require,
 		Logger:              logger,

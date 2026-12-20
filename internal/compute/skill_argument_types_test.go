@@ -33,7 +33,7 @@ func TestSkillDispatchPreservesJSONArgumentTypes(t *testing.T) {
 				delete(params, "__authority")
 				prepared = &PreparedToolCall{CallID: call.ID, ToolName: call.Name, TurnID: req.TurnID, OriginalArguments: arguments, Params: params, DispatchKind: "skill"}
 			}
-			inv, pending, err := agent.dispatchToolCall(t.Context(), req, call, prepared)
+			inv, pending, err := agent.runToolCallWithPrepared(t.Context(), req, call, prepared)
 			if err != nil || pending != nil || inv.Error != "" || dispatcher.calls != 1 {
 				t.Fatalf("dispatch: invocation=%+v pending=%v calls=%d err=%v", inv, pending, dispatcher.calls, err)
 			}

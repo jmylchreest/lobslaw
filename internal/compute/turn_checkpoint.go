@@ -297,6 +297,9 @@ func checkpointFacts(messages []Message, invocations []ToolInvocation) string {
 
 func checkpointFact(call ToolCall, message Message, receipt *ToolInvocation) string {
 	outcome := "result returned"
+	if call.CatalogDispatcher != "" && receipt != nil {
+		call.Name, call.Arguments = receipt.ToolName, receipt.Args
+	}
 	switch {
 	case message.BudgetPending:
 		outcome = "budget approval pending"

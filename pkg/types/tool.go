@@ -42,11 +42,14 @@ type ToolDef struct {
 	//
 	// Names, not descriptions: the point is that the LIST is derived
 	// and the prose around it is not.
-	RecommendTools []string     `json:"recommend_tools,omitempty"`
-	AvoidTools     []string     `json:"avoid_tools,omitempty"`
-	SidecarOnly    bool         `json:"sidecar_only,omitempty"`
-	RiskTier       RiskTier     `json:"risk_tier"`
-	Effects        *ToolEffects `json:"effects,omitempty"`
+	RecommendTools []string `json:"recommend_tools,omitempty"`
+	AvoidTools     []string `json:"avoid_tools,omitempty"`
+	// CatalogServer groups this MCP operation for model advertisement only.
+	CatalogServer string `json:"-"`
+
+	SidecarOnly bool         `json:"sidecar_only,omitempty"`
+	RiskTier    RiskTier     `json:"risk_tier"`
+	Effects     *ToolEffects `json:"effects,omitempty"`
 	// OperatorRead exempts the tool from exposure approval only; only operator config can set it.
 	OperatorRead bool `json:"-"`
 	// ConfirmWhenExposed asks before the tool runs on an exposed turn whatever its risk tier.

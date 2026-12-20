@@ -27,6 +27,9 @@ const (
 // DefaultMCPTrustTier applies when none is declared: nothing is known about where arguments go.
 const DefaultMCPTrustTier = types.TrustPublic
 
+// MCPCatalogDispatcher advertises the server as one model-facing tool.
+const MCPCatalogDispatcher = "dispatcher"
+
 // mcpRemoteScheme has no loopback exemption: that is the line that reaches production.
 const mcpRemoteScheme = "https"
 
@@ -102,6 +105,9 @@ func (s MCPServerConfig) Validate(allowRemote bool) error {
 		return ErrMCPTransportConflict
 	case !remote && !local:
 		return ErrMCPNoTransport
+	}
+	if s.Catalog != "" && s.Catalog != "flat" && s.Catalog != MCPCatalogDispatcher {
+		return fmt.Errorf("mcp: catalog %q must be flat or dispatcher", s.Catalog)
 	}
 	if err := validateReadOnlyTools(s.ReadOnlyTools); err != nil {
 		return err

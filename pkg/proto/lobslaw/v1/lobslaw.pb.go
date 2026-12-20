@@ -13286,12 +13286,14 @@ func (x *SessionMessage) GetUntrustedExposure() bool {
 
 // SessionToolCall mirrors the tool-call shape on the LLM wire.
 type SessionToolCall struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Arguments     string                 `protobuf:"bytes,3,opt,name=arguments,proto3" json:"arguments,omitempty"` // JSON-encoded
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Arguments string                 `protobuf:"bytes,3,opt,name=arguments,proto3" json:"arguments,omitempty"` // JSON-encoded
+	// Runner-owned dispatcher kind ("builtin" or "mcp"), for approval replay.
+	CatalogDispatcher string `protobuf:"bytes,4,opt,name=catalog_dispatcher,json=catalogDispatcher,proto3" json:"catalog_dispatcher,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *SessionToolCall) Reset() {
@@ -13341,6 +13343,13 @@ func (x *SessionToolCall) GetName() string {
 func (x *SessionToolCall) GetArguments() string {
 	if x != nil {
 		return x.Arguments
+	}
+	return ""
+}
+
+func (x *SessionToolCall) GetCatalogDispatcher() string {
+	if x != nil {
+		return x.CatalogDispatcher
 	}
 	return ""
 }
@@ -26966,11 +26975,12 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x0ebudget_pending\x18\n" +
 	" \x01(\bR\rbudgetPending\x12R\n" +
 	"\x14connector_provenance\x18\v \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
-	"\x12untrusted_exposure\x18\f \x01(\bR\x11untrustedExposure\"S\n" +
+	"\x12untrusted_exposure\x18\f \x01(\bR\x11untrustedExposure\"\x82\x01\n" +
 	"\x0fSessionToolCall\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1c\n" +
-	"\targuments\x18\x03 \x01(\tR\targuments\"\xa1\x01\n" +
+	"\targuments\x18\x03 \x01(\tR\targuments\x12-\n" +
+	"\x12catalog_dispatcher\x18\x04 \x01(\tR\x11catalogDispatcher\"\xa1\x01\n" +
 	"\x13SessionAppendRecord\x123\n" +
 	"\asession\x18\x01 \x01(\v2\x19.lobslaw.v1.SessionRecordR\asession\x126\n" +
 	"\bmessages\x18\x02 \x03(\v2\x1a.lobslaw.v1.SessionMessageR\bmessages\x12\x1d\n" +

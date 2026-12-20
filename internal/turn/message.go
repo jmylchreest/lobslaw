@@ -86,6 +86,9 @@ type ToolCall struct {
 	ID        string
 	Name      string
 	Arguments string
+
+	// CatalogDispatcher binds a wire call to its dispatcher kind on replay.
+	CatalogDispatcher string `json:"-"`
 }
 
 // ToolInvocation records one tool call's lifecycle within a turn.

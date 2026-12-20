@@ -70,6 +70,9 @@ func pauseTaskWithPolicy(ctx context.Context, backend TaskApprovalBackend, task 
 		}
 		op.CallId = tc.ID
 		op.ToolName = tc.Name
+		if tc.CatalogDispatcher != "" {
+			op.ToolName = resp.Messages[idx].PreparedToolCall.ToolName
+		}
 		op.Action = resp.ConfirmationAction
 		op.Resource = resp.ConfirmationResource
 		op.Grantable = resp.ConfirmationGrantable

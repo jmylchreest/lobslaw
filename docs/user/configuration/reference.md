@@ -209,6 +209,11 @@ max_timeout_secs     = 3600
 
 ## `[compute]`
 
+Set `builtin_hot_tools = ["read_file", "memory_search"]` to keep those
+builtins as individual tools with their full schemas and put the other
+builtins behind the `tools` dispatcher. An empty list folds all builtins.
+Omit the setting to keep the flat catalog.
+
 ```toml
 [compute]
 default_chain = "main"
@@ -865,9 +870,36 @@ networks = ["api.minimax.chat"]
 | `network_isolation` | stdio | `true` runs the server in its own network namespace, so `networks` is enforced rather than advisory. Linux only; needs `security.egress_uds_path`, and the server must honour `HTTPS_PROXY` |
 | `install` | stdio | Runs before each start, under the server's own sandbox policy and private cache (without `network_isolation`, so it can reach the package registry, unless `[sandbox] require` lists `netns`: then it stays isolated and the registry must be in `networks`); pin the version, because this is the supply-chain boundary |
 | `disabled` | both | Declared but not started |
+| `catalog` | both | `"dispatcher"` advertises this server as one tool named after the server. Default `"flat"` advertises each tool separately |
 | `trust_tier` | both | `public` (default), `private` or `local`. Checked against `min_trust_tier` in SOUL.md before a call's arguments are sent, the same floor providers meet |
 | `trust_output` | both | `true` declares that the server returns your own data, such as device state, rather than text other people wrote. Its output then doesn't count as untrusted content, so calling it doesn't make later outbound or irreversible actions need approval. Default `false`; only this config can set it, never a plugin manifest or `mcp_add` |
 | `read_only_tools` | both | Tool names, as the server lists them, that only read your own data and change nothing. After a turn has read untrusted content they still run without approval; the server's other tools stay gated. Their risk tier is unchanged, so delegation limits and flagged-work approval apply as before. Their arguments are still sent to the server, so list only tools that change nothing. A blank or repeated name is a config error; a name the server doesn't offer is logged. Default empty; only this config can set it, never a plugin manifest or `mcp_add` |
+
+With `catalog = "dispatcher"`, the model runs `inventory.find` by calling
+`inventory` with `{"op":"find","args":{"reference":"item-23"}}`. The
+dispatcher description lists the available operations and marks
+optional arguments with `?`. Call `help` with `args = {}` for the operation
+list, or with `args = {"topic":"find"}` for the full description and schema.
+If a server has an operation called `help`, use `~help` to run it. Operation
+names that already start with `~` get one extra `~`.
+
+The same call format applies to the builtin dispatcher. Lobslaw checks
+required arguments and JSON types, including map values typed by
+`additionalProperties`, refuses keys an operation closes with
+`additionalProperties: false`, and returns the operation's schema if
+validation fails. In an object with `patternProperties`, only declared
+keys are checked, because JSON Schema patterns are ECMA-262 regular
+expressions and are not matched here. `$ref`, `oneOf` and `pattern` are
+not checked either. Arguments under constraints Lobslaw does not check
+are sent to the tool without local validation of those constraints.
+Whether the tool validates them depends on its implementation; Lobslaw
+does not enforce it.
+
+Bot tool lists and policy rules still use the original
+tool names, such as `inventory.find` and `read_file`. Each bot sees only
+its admitted operations. If a dispatcher name is already in use by a tool,
+the affected group stays flat. An MCP dispatcher named `tools` takes
+precedence over builtin folding.
 
 **A remote url is `https://` or nothing.** `http://` is refused,
 `localhost` and `127.0.0.1` included: a plaintext exemption for local

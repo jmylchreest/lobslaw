@@ -309,7 +309,8 @@ type Config struct {
 	// DisabledTools are the glob patterns from compute.disabled_tools.
 	// A pointer so "unset" and "explicitly empty" stay distinguishable
 	// all the way down — see config.ComputeConfig.DisabledTools.
-	DisabledTools *[]string
+	DisabledTools   *[]string
+	BuiltinHotTools *[]string
 
 	// APIKeyResolverForChannels overrides the secret-resolver used by
 	// channels (Telegram bot token, webhook secret, etc.). Empty means

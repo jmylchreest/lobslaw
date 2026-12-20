@@ -94,6 +94,10 @@ type Tool struct {
 	// it from the lobslaw Tool registry; shape matches OpenAI's
 	// function-tool schema.
 	Parameters json.RawMessage
+
+	// Registry metadata used only to assemble the model-facing catalogue.
+	CatalogServer string `json:"-"`
+	Builtin       bool   `json:"-"`
 }
 
 // ServerTool is a provider-side tool — the provider runs it and
