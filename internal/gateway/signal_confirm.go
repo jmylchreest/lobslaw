@@ -599,7 +599,7 @@ func (h *SignalHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 		return
 	}
 	if newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex); len(newTurn) > 0 {
-		h.conv.Append(ctx, session, cont.Request.TurnID, newTurn)
+		h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), session, cont.Request.TurnID, newTurn)
 	}
 	if resp.NeedsConfirmation {
 		h.raiseConfirmation(ctx, cont.Request, resp, session, sender)

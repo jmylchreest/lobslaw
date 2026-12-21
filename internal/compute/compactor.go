@@ -9,6 +9,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/pkg/config"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -29,6 +30,17 @@ const (
 	// prepended to every subsequent turn, so an unbounded summary
 	// just recreates the problem it exists to solve.
 	DefaultCompactMaxSummaryTokens = 600
+	// A summary rides on every later turn. Allow detail on larger models while bounding that recurring cost.
+	summaryWindowDivisor    = 40
+	minDerivedSummaryTokens = 256
+	maxDerivedSummaryTokens = 8000
+	// Tool excerpts scale at two thirds of the summary token allowance to bound each result's input cost.
+	toolExcerptNumerator      = 2
+	toolExcerptDenominator    = 3
+	minDerivedToolResultBytes = 256
+	maxDerivedToolResultBytes = 4096
+	// Leave the remaining fitted prompt budget for new turns and bursts of tool evidence.
+	compactPromptPercent = 70
 )
 
 // ConversationSummarizer folds an aged-out span of conversation into
@@ -66,10 +78,41 @@ type CompactorConfig struct {
 	KeepMessages     int
 	TriggerTokens    int
 	MaxSummaryTokens int
+	// UsePromptPressure allows the last turn's prompt usage to trigger an earlier fold.
+	UsePromptPressure bool
 	// Titler names the conversation from its summary. Nil leaves
 	// sessions untitled — searchable, just not labelled.
 	Titler Titler
 	Logger *slog.Logger
+}
+
+// CompactionSettings resolves omitted lengths against the summariser's window.
+func CompactionSettings(cfg config.ContextConfig, window int) (CompactorConfig, SummarizerConfig) {
+	compact := CompactorConfig{UsePromptPressure: cfg.CompactTriggerTokens == nil}
+	if cfg.CompactKeepMessages != nil {
+		compact.KeepMessages = *cfg.CompactKeepMessages
+	}
+	if cfg.CompactTriggerTokens != nil {
+		compact.TriggerTokens = *cfg.CompactTriggerTokens
+	}
+	summary := SummarizerConfig{ExtraInstructions: cfg.CompactInstructions}
+	if cfg.CompactMaxSummaryTokens != nil {
+		compact.MaxSummaryTokens = *cfg.CompactMaxSummaryTokens
+	} else if window > 0 {
+		compact.MaxSummaryTokens = min(maxDerivedSummaryTokens, max(minDerivedSummaryTokens, window/summaryWindowDivisor))
+	}
+	summary.MaxSummaryTokens = compact.MaxSummaryTokens
+	if cfg.CompactToolResultBytes != nil {
+		summary.ToolResultBytes = *cfg.CompactToolResultBytes
+	} else if window > 0 {
+		tokens := compact.MaxSummaryTokens
+		if tokens <= 0 {
+			tokens = DefaultCompactMaxSummaryTokens
+		}
+		excerpt := min(tokens, maxDerivedSummaryTokens) * toolExcerptNumerator / toolExcerptDenominator
+		summary.ToolResultBytes = min(maxDerivedToolResultBytes, max(minDerivedToolResultBytes, excerpt))
+	}
+	return compact, summary
 }
 
 // Compactor folds the old end of a conversation into a running
@@ -86,9 +129,10 @@ type Compactor struct {
 	titler     Titler
 	log        *slog.Logger
 
-	keepMessages     int
-	triggerTokens    int
-	maxSummaryTokens int
+	keepMessages      int
+	triggerTokens     int
+	maxSummaryTokens  int
+	usePromptPressure bool
 }
 
 // NewCompactor returns nil when either dependency is missing — a
@@ -100,13 +144,14 @@ func NewCompactor(store SessionSummaryStore, summarizer ConversationSummarizer, 
 		return nil
 	}
 	c := &Compactor{
-		store:            store,
-		summarizer:       summarizer,
-		titler:           cfg.Titler,
-		log:              cfg.Logger,
-		keepMessages:     cfg.KeepMessages,
-		triggerTokens:    cfg.TriggerTokens,
-		maxSummaryTokens: cfg.MaxSummaryTokens,
+		store:             store,
+		summarizer:        summarizer,
+		titler:            cfg.Titler,
+		log:               cfg.Logger,
+		keepMessages:      cfg.KeepMessages,
+		triggerTokens:     cfg.TriggerTokens,
+		maxSummaryTokens:  cfg.MaxSummaryTokens,
+		usePromptPressure: cfg.UsePromptPressure,
 	}
 	if c.log == nil {
 		c.log = slog.Default()
@@ -156,7 +201,7 @@ func (c *Compactor) MaybeCompact(ctx context.Context, key turn.SessionKey) (bool
 	for _, m := range msgs {
 		tokens += estimateTokens(m)
 	}
-	if tokens < c.triggerTokens {
+	if tokens < c.triggerTokens && !(c.usePromptPressure && promptUnderPressure(turn.ContextUsageFrom(ctx))) {
 		// Not enough has aged out to justify a round-trip. It stays
 		// pending and folds into the next compaction instead.
 		return false, nil
@@ -206,6 +251,14 @@ func (c *Compactor) MaybeCompact(ctx context.Context, key turn.SessionKey) (bool
 
 	c.maybeTitle(ctx, key, summary)
 	return true, nil
+}
+
+func promptUnderPressure(usage *turn.ContextUsage) bool {
+	if usage == nil {
+		return false
+	}
+	budget := contextUsableTokens(usage.WindowTokens, usage.ReserveTokens)
+	return budget > 0 && usage.PromptTokens*100 >= budget*compactPromptPercent
 }
 
 // maybeTitle names a conversation once, on its first compaction.

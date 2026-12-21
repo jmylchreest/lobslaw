@@ -640,6 +640,30 @@ document. `compute.Compactor` is the caller that composes the two.
 `LoadTranscript` returns the summary and only the messages after it, so the
 compacted head is represented once rather than twice.
 
+The first dispatch applies the replay budget for each attempted provider to
+the retained tail. The first successful request fixes the replay prefix for
+the rest of that turn. An omitted `tail_tokens` uses 12% of the configured or
+detected window (1,000–64,000 tokens). Each background compaction reads the
+summariser's current window. An omitted summary cap uses 2.5% (256–8,000 tokens)
+and an omitted tool excerpt limit uses two thirds of the summary allowance
+(256–4,096 characters). The request states the summary length budget and the
+compactor caps the stored output. Unknown windows use the fixed fallback for
+each provider's respective settings.
+
+| Window | Tail tokens | Summary tokens | Tool excerpt | 70% of fitted prompt budget with the default reserve |
+|---:|---:|---:|---:|---:|
+| Unknown | 4,000 | 600 | 400 | — |
+| 32,000 | 3,840 | 800 | 533 | 14,650 tokens |
+| 64,000 | 7,680 | 1,600 | 1,066 | 31,450 tokens |
+| 128,000 | 15,360 | 3,200 | 2,133 | 65,050 tokens |
+
+After a durable append, compaction considers messages beyond the retained
+verbatim keep count (40 by default). An omitted trigger permits an early fold
+at 70% of the turn provider's fitted prompt budget. The usage signal uses
+reported prompt tokens when available and the fitted estimate otherwise.
+The 1,500-token aged-out threshold still bounds how long eligible material
+waits. Explicit trigger values use the aged-out threshold alone.
+
 ### Search and titles
 
 `SearchTranscripts` is a **lexical** scan, not semantic. Episodic memory
@@ -894,7 +918,7 @@ have; a false negative costs recall, a false positive is the leak.
 
 ### Retention
 
-`gateway.session_max_messages` (default 200) caps messages per session; the oldest are evicted first. This is a **storage** bound — raising it costs disk and raft-snapshot size, not tokens per turn. What reaches the model is `defaultSessionTail` (100) messages, and eventually whatever conversation compaction leaves behind.
+`gateway.session_max_messages` (default 200) caps messages per session; the oldest are evicted first. This is a **storage** bound — raising it costs disk and raft-snapshot size, not tokens per turn. The gateway passes a bounded tail of messages after the summary watermark, and compute applies the turn provider’s replay budget before dispatch.
 
 Storage and context are deliberately decoupled: the store keeps the full
 retained transcript (for search and export) while only the summary plus a short

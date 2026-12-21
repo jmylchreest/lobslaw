@@ -20,6 +20,10 @@ const (
 	// reply inside a 32k window while still covering several
 	// multi-tool exchanges.
 	DefaultTailTokens = 4000
+	// Keep recent exchanges verbatim while leaving most of the window for the prompt and live work.
+	tailWindowPercent    = 12
+	minDerivedTailTokens = 1000
+	maxDerivedTailTokens = 64000
 	// DefaultHistoryToolResultBytes is how much of a REPLAYED tool
 	// result survives. The turn that produced it always sees it in
 	// full; on later turns the model needs to know what ran and
@@ -48,10 +52,12 @@ type ContextBudget struct {
 
 	// TurnCheckpoints opts into saving progress before fitting withholds tool output.
 	TurnCheckpoints bool
+
+	// A file or live override, including zero, takes precedence over window sizing.
+	deriveTail bool
 }
 
-// DefaultContextBudget returns the budget applied when config leaves
-// the section out entirely.
+// DefaultContextBudget returns the fixed fallback for an unknown window.
 func DefaultContextBudget() ContextBudget {
 	return ContextBudget{
 		TailTokens:             DefaultTailTokens,
@@ -60,9 +66,11 @@ func DefaultContextBudget() ContextBudget {
 	}
 }
 
-// ContextBudgetFromConfig maps [compute.context] onto a budget; an omitted key takes the default and an explicit 0 disables it.
+// ContextBudgetFromConfig preserves explicit replay caps, including zero,
+// and allows the dispatch window to size an omitted tail.
 func ContextBudgetFromConfig(cfg config.ContextConfig) ContextBudget {
 	out := DefaultContextBudget()
+	out.deriveTail = cfg.TailTokens == nil
 	if cfg.TailTokens != nil {
 		out.TailTokens = *cfg.TailTokens
 	}
@@ -74,6 +82,38 @@ func ContextBudgetFromConfig(cfg config.ContextConfig) ContextBudget {
 	}
 	out.TurnCheckpoints = cfg.TurnCheckpoints
 	return out
+}
+
+// WithTailTokens applies a live override with the same precedence as file config.
+func (b ContextBudget) WithTailTokens(tokens int) ContextBudget {
+	b.TailTokens = tokens
+	b.deriveTail = false
+	return b
+}
+
+func (b ContextBudget) forWindow(window int) ContextBudget {
+	if b.deriveTail && window > 0 {
+		// Above this window the clamp binds, so multiplication stays bounded.
+		window = min(window, maxDerivedTailTokens*100)
+		b.TailTokens = min(maxDerivedTailTokens, max(minDerivedTailTokens, window*tailWindowPercent/100))
+	}
+	return b
+}
+
+// initialReplay keeps the retained history available until the first provider
+// responds, so a backup can use its own budget even when the primary was smaller.
+type initialReplay struct {
+	history    []Message
+	budget     ContextBudget
+	start, end int
+}
+
+func (r *initialReplay) apply(messages []Message, window int) []Message {
+	if r == nil || window <= 0 {
+		return messages
+	}
+	history := r.budget.forWindow(window).Apply(r.history)
+	return slices.Concat(messages[:r.start], history, messages[r.end:])
 }
 
 // Apply returns the slice of history that fits the budget: tool

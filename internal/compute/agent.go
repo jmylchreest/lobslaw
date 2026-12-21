@@ -202,8 +202,7 @@ type AgentConfig struct {
 	// into each turn. Lives on the agent rather than the channel so
 	// every entry point — REST, Telegram, scheduled turns — is
 	// bounded by the same policy. Zero value disables both knobs;
-	// the node wires DefaultContextBudget() when config omits the
-	// section.
+	// the node wires ContextBudgetFromConfig to size omitted settings.
 	ContextBudget ContextBudget
 
 	// ContextBudgetSource, when set, supplies the budget for the history replayed as a turn starts, in place of ContextBudget.
@@ -412,6 +411,7 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 
 // ProcessMessageRequest is the per-turn input.
 type ProcessMessageRequest struct {
+	initialReplay       *initialReplay
 	WorkRestrictions    *pb.WorkRestrictions   `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
@@ -686,13 +686,24 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 	if err := a.fillDefaults(ctx, &req); err != nil {
 		return nil, err
 	}
-	seeded := a.seedMessages(req)
+	budget := a.replayBudget()
+	seeded := a.seedWithBudget(req, budget)
 	// The user message is the last thing seedMessages appends, so
 	// the turn starts there. When the caller sent no text (media
 	// only), the turn starts at whatever the loop appends next.
 	turnStart := len(seeded)
 	if len(seeded) > 0 && seeded[len(seeded)-1].Role == "user" {
 		turnStart = len(seeded) - 1
+	}
+	if budget.deriveTail && a.cfg.Providers != nil && len(req.ConversationHistory) > 0 {
+		prefix := 0
+		if req.SystemPrompt != "" {
+			prefix++
+		}
+		if strings.TrimSpace(req.ConversationSummary) != "" {
+			prefix++
+		}
+		req.initialReplay = &initialReplay{history: req.ConversationHistory, budget: budget, start: prefix, end: turnStart}
 	}
 	return a.runLoop(ctx, req, seeded, &ProcessMessageResponse{TurnStartIndex: turnStart}, false)
 }
@@ -1147,6 +1158,11 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 
 		chatResp, sent, err := a.callTurnRound(ctx, req, messages, attribution, checkpoint)
 		// Keep the normal request's fitted view so withheld tool output stays marked as unseen.
+		if err == nil && req.initialReplay != nil {
+			turnStart = currentTurnStart(sent)
+			resp.TurnStartIndex = turnStart
+			req.initialReplay = nil
+		}
 		messages = sent
 		if err != nil {
 			if errors.Is(err, errCheckpointBudget) {
@@ -1161,6 +1177,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			}
 			return a.llmCallFailed(ctx, req, messages, resp, err)
 		}
+		resp.ContextUsage = chatResp.contextUsage
 		budgetDecision := req.Budget.RecordCostUSD(chatResp.cost)
 		// Whatever the tools spent this round-trip, recorded BEFORE the
 		// exceeded check below acts on the total. A video generated on
@@ -1473,6 +1490,7 @@ func (a *Agent) forceSummaryReply(
 	// model cannot emit another tool-call even if it wanted to.
 	forcedReq := req
 	forcedReq.Tools = nil
+	forcedReq.initialReplay = nil
 
 	chatResp, err := a.callLLM(ctx, forcedReq, forced)
 	if err != nil {
@@ -1522,15 +1540,22 @@ func (a *Agent) forceSummaryReply(
 // a future STT MCP). The decoration is deterministic across turns
 // so prompt caches stay warm.
 func (a *Agent) seedMessages(req ProcessMessageRequest) []Message {
+	return a.seedWithBudget(req, a.replayBudget())
+}
+
+func (a *Agent) replayBudget() ContextBudget {
+	if a.cfg.ContextBudgetSource != nil {
+		return a.cfg.ContextBudgetSource()
+	}
+	return a.cfg.ContextBudget
+}
+
+func (a *Agent) seedWithBudget(req ProcessMessageRequest, budget ContextBudget) []Message {
 	// Budget the replayed history before it reaches the wire. Done
 	// here rather than at the channel so scheduler-originated turns
 	// and every future channel inherit the same policy.
-	budget := a.cfg.ContextBudget
-	if a.cfg.ContextBudgetSource != nil {
-		budget = a.cfg.ContextBudgetSource()
-	}
 	history := budget.Apply(req.ConversationHistory)
-	if dropped := len(req.ConversationHistory) - len(history); dropped > 0 {
+	if dropped := len(req.ConversationHistory) - len(history); dropped > 0 && (!budget.deriveTail || a.cfg.Providers == nil) {
 		a.cfg.Logger.Debug("agent: history trimmed to context budget",
 			"turn_id", req.TurnID,
 			"dropped_messages", dropped,
@@ -1664,6 +1689,7 @@ func decorateWithAttachments(text string, attachments []types.Attachment) string
 // for it. Agent.callLLM returns one so the caller can record spend
 // against the budget with full attribution in one place.
 type chatWithCost struct {
+	input []Message // replay and checkpoints before fitting, when the first attempt replays history
 	*ChatResponse
 	cost         CostRecord
 	contextUsage *turn.ContextUsage
@@ -1704,9 +1730,10 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 	}
 
 	chatReq := ChatRequest{
-		Messages: messages,
-		Model:    req.Model,
-		Tools:    req.Tools,
+		Messages:      messages,
+		Model:         req.Model,
+		Tools:         req.Tools,
+		initialReplay: req.initialReplay,
 	}
 	dispatched, err := a.dispatchWithBackup(ctx, chatReq)
 	if err != nil {
@@ -1748,7 +1775,7 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 		})
 	}
 
-	return &chatWithCost{ChatResponse: chatResp, cost: cost, pricing: dispatched.entry.Pricing, sent: messages,
+	return &chatWithCost{ChatResponse: chatResp, cost: cost, pricing: dispatched.entry.Pricing, sent: messages, input: dispatched.input,
 		contextWindow: knownContextWindow(dispatched.entry, req.Model, a.cfg.ContextBudget.ResponseReserveTokens),
 		contextUsage:  dispatched.fit.usage(chatResp.Usage.PromptTokens, messages)}, nil
 }
@@ -1766,6 +1793,7 @@ func ErrorText(err error) string {
 // bareDispatch is the no-registry path: one injected provider, no
 // chain, no label to attribute a cost to.
 func (a *Agent) bareDispatch(ctx context.Context, req ChatRequest) (*dispatchResult, error) {
+	req.initialReplay = nil
 	resp, err := chatWithTimeout(ctx, a.cfg.Provider, req, a.cfg.Roles.TimeoutFor(RoleMain))
 	if err != nil {
 		return nil, err
@@ -1834,6 +1862,7 @@ func (a *Agent) reportBelowFloor(label string, tier, floor types.TrustTier) {
 // know which one that was. That is why CostRecord has been built with
 // an empty label and a zero cost since it was written.
 type dispatchResult struct {
+	input []Message
 	resp  *ChatResponse
 	entry ProviderEntry
 	fit   contextFit
@@ -1920,13 +1949,16 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 		if err := a.maybeCheckpoint(ctx, &req, entry); err != nil {
 			return nil, err
 		}
-		attemptReq, fit, err := a.fitAttempt(ctx, req, entry)
+		attemptInput := req
+		attemptInput.Messages = req.initialReplay.apply(req.Messages, entry.ContextWindow(req.Model))
+		attemptReq, fit, err := a.fitAttempt(ctx, attemptInput, entry)
 		if err != nil {
 			lastFit = err
 			rec.Record(trace.SkippedSpan(turnID, ids.New(), entry.Label, "request does not fit its context window", attempt))
 			attempt++
 			continue
 		}
+		attemptReq.initialReplay = nil
 		started := time.Now()
 		resp, err := chatWithTimeout(ctx, entry.Client, attemptReq, a.cfg.Roles.TimeoutFor(RoleMain))
 		elapsed := time.Since(started)
@@ -1940,7 +1972,7 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 					"skipped_demoted", skipped,
 					"prior_error", ErrorText(lastErr))
 			}
-			return &dispatchResult{resp: resp, entry: entry, fit: fit, sent: attemptReq.Messages}, nil
+			return &dispatchResult{resp: resp, entry: entry, fit: fit, sent: attemptReq.Messages, input: attemptInput.Messages}, nil
 		}
 		if !IsRetryableProviderError(ctx, err) {
 			rec.Record(attemptSpan(turnID, entry, elapsed, started, attempt,

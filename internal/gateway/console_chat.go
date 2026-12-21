@@ -214,7 +214,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 	// turn is recorded once, complete, rather than twice in halves.
 	if req.SessionID != "" {
 		if newTurn := newTurnMessages(resp.Messages, turnStart); len(newTurn) > 0 {
-			s.conv.Append(reqCtx, sessionRef, req.TurnID, newTurn)
+			s.conv.Append(turn.WithContextUsage(reqCtx, resp.ContextUsage), sessionRef, req.TurnID, newTurn)
 		}
 	}
 

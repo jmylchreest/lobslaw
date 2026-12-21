@@ -145,7 +145,7 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 	}
 
 	if newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex); len(newTurn) > 0 {
-		h.conv.Append(ctx, sessionRef, turnID, newTurn)
+		h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), sessionRef, turnID, newTurn)
 	}
 
 	switch {

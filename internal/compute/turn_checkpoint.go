@@ -112,6 +112,9 @@ func (a *Agent) callTurnRound(ctx context.Context, req ProcessMessageRequest, me
 			checkpoint.tokenDelta = response.Usage.PromptTokens - estimated
 		}
 	}
+	if req.initialReplay != nil && response.input != nil {
+		messages = response.input
+	}
 	return response, restoreCheckpoints(messages, response.sent), nil
 }
 

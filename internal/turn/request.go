@@ -1,6 +1,8 @@
 package turn
 
 import (
+	"context"
+
 	"github.com/jmylchreest/lobslaw/internal/commandrisk"
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -60,8 +62,20 @@ type Response struct {
 type ContextUsage struct {
 	PromptTokens       int
 	WindowTokens       int
+	ReserveTokens      int
 	Approximate        bool
 	ToolOutputWithheld bool
+}
+
+type contextUsageKey struct{}
+
+func WithContextUsage(ctx context.Context, usage *ContextUsage) context.Context {
+	return context.WithValue(ctx, contextUsageKey{}, usage)
+}
+
+func ContextUsageFrom(ctx context.Context) *ContextUsage {
+	usage, _ := ctx.Value(contextUsageKey{}).(*ContextUsage)
+	return usage
 }
 
 // StreamObserver receives incremental output when a channel asked

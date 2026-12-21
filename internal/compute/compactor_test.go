@@ -442,3 +442,27 @@ func TestTruncateToTokensKeepsValidUTF8(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactorPromptPressure(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		usage      *turn.ContextUsage
+		auto, want bool
+	}{
+		{name: "below", usage: &turn.ContextUsage{PromptTokens: 4199, WindowTokens: 12000, ReserveTokens: 4000}, auto: true},
+		{name: "reported", usage: &turn.ContextUsage{PromptTokens: 4200, WindowTokens: 12000, ReserveTokens: 4000}, auto: true, want: true},
+		{name: "estimated", usage: &turn.ContextUsage{PromptTokens: 4200, WindowTokens: 12000, ReserveTokens: 4000, Approximate: true}, auto: true, want: true},
+		{name: "no window", usage: &turn.ContextUsage{PromptTokens: 4200}, auto: true},
+		{name: "explicit trigger", usage: &turn.ContextUsage{PromptTokens: 4200, WindowTokens: 12000, ReserveTokens: 4000}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newFakeSummaryStore()
+			store.add(Message{Role: "user", Content: "older"}, Message{Role: "user", Content: "recent"})
+			c := NewCompactor(store, &fakeSummarizer{}, CompactorConfig{KeepMessages: 1, UsePromptPressure: tc.auto})
+			got, err := c.MaybeCompact(turn.WithContextUsage(t.Context(), tc.usage), turn.SessionKey{})
+			if err != nil || got != tc.want {
+				t.Fatalf("compacted=%t, want %t, err=%v", got, tc.want, err)
+			}
+		})
+	}
+}
