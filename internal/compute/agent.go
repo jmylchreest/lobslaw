@@ -1331,7 +1331,7 @@ func (a *Agent) selectedAnswer(ctx context.Context, req ProcessMessageRequest, d
 	return final, usage, turnAbandoned(ctx)
 }
 
-// turnAbandoned reports lease loss or an expired RPC or review execution.
+// turnAbandoned reports lease loss or an expired RPC or durable task.
 // Those turns stop within the caller's deadline.
 func turnAbandoned(ctx context.Context) error {
 	if turn.LeaseLost(ctx) {
@@ -1339,7 +1339,7 @@ func turnAbandoned(ctx context.Context) error {
 	}
 	if err := ctx.Err(); err != nil {
 		remote, _ := ctx.Value(turnTransportKey{}).(bool)
-		if remote || reviewExecutionFrom(ctx) != nil {
+		if remote || TaskIDFrom(ctx) != "" {
 			return err
 		}
 	}
@@ -1364,12 +1364,6 @@ func (a *Agent) interruptedLLMCall(ctx context.Context, req ProcessMessageReques
 	}
 	a.cfg.Logger.Warn("agent: turn context ended during LLM call",
 		"turn_id", req.TurnID, "task_id", TaskIDFrom(ctx), "err", ctx.Err())
-	// A graceful chat reply is not evidence that assigned work
-	// completed. Return the interrupted task with its evidence so
-	// the durable runner records uncertainty instead of success.
-	if TaskIDFrom(ctx) != "" {
-		return resp, fmt.Errorf("task interrupted during LLM call: %w", ctx.Err())
-	}
 	detached, stop := turn.WithoutCancelUntilLeaseLoss(ctx)
 	defer stop()
 	summaryCtx, cancel := context.WithTimeout(detached, a.summaryReplyTimeout())

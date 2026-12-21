@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -146,6 +147,50 @@ func TestInboxClaimOnEmptyQueueIsNotAnError(t *testing.T) {
 	if item != nil {
 		t.Errorf("claimed %v from an empty queue", item.GetId())
 	}
+}
+
+func TestInboxClaimLease(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		svc := newTestInbox(t, 0)
+		ctx := t.Context()
+
+		const workTimeout = 16 * time.Minute
+		post(t, svc, "default", "ordinary work", 0)
+		now := time.Now()
+		legacy, err := svc.Claim(ctx, "default", "first")
+		if err != nil || !legacy.GetClaimExpiresAt().AsTime().Equal(now.Add(10*time.Minute)) {
+			t.Fatalf("default claim = %v, error = %v", legacy, err)
+		}
+
+		post(t, svc, "worker", "long work", 0)
+		now = time.Now()
+		claimed, err := svc.ClaimWithLease(ctx, "worker", "first", 2*workTimeout)
+		if err != nil || claimed == nil {
+			t.Fatalf("claim = %v, error = %v", claimed, err)
+		}
+		stored, err := svc.Get(ctx, "worker", claimed.Id)
+		if err != nil || !stored.GetClaimExpiresAt().AsTime().Equal(now.Add(2*workTimeout)) {
+			t.Fatalf("persisted claim = %v, error = %v", stored, err)
+		}
+
+		time.Sleep(workTimeout - time.Minute)
+		reclaimed, err := svc.ClaimWithLease(ctx, "default", "second", 2*workTimeout)
+		if err != nil || reclaimed.GetId() != legacy.Id {
+			t.Fatalf("takeover after original 10m lease = %v, error = %v", reclaimed, err)
+		}
+		if duplicate, err := svc.Claim(ctx, "worker", "second"); err != nil || duplicate != nil {
+			t.Fatalf("claim during work = %v, error = %v", duplicate, err)
+		}
+		time.Sleep(workTimeout + 2*time.Minute)
+		successor, err := svc.Claim(ctx, "worker", "second")
+		if err != nil || successor.GetId() != claimed.Id {
+			t.Fatalf("claim after expiry = %v, error = %v", successor, err)
+		}
+		_, err = svc.Resolve(ctx, "worker", claimed.Id, InboxOutcome{ClaimRevision: claimed.Revision, Claimer: claimed.ClaimedBy})
+		if !errors.Is(err, ErrClaimConflict) {
+			t.Fatalf("stale completion error = %v, want claim conflict", err)
+		}
+	})
 }
 
 // A crashed node's work has to come back. The expiry check reads a

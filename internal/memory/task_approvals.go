@@ -22,8 +22,7 @@ import (
 const (
 	// TaskApprovalTTL bounds authority even when a worker never reports completion.
 	TaskApprovalTTL = 24 * time.Hour
-	// TaskExecutionTTL bounds one execution leg. Long work must checkpoint before
-	// this deadline; losing a leg never makes it eligible for automatic replay.
+	// TaskExecutionTTL is the default lease for one execution leg.
 	TaskExecutionTTL  = 15 * time.Minute
 	maxTaskCheckpoint = 2 << 20
 	maxTaskGrants     = 128
@@ -34,9 +33,10 @@ const (
 // Grants and continuation transitions share one CAS record, so a failed write
 // cannot leave authority behind after a failed decision.
 type TaskApprovalStore struct {
-	raft  raftForwarder
-	store *Store
-	now   func() time.Time
+	raft             raftForwarder
+	store            *Store
+	now              func() time.Time
+	teamExecutionTTL time.Duration
 }
 
 func NewTaskApprovalStore(raft raftForwarder, store *Store) (*TaskApprovalStore, error) {
@@ -44,6 +44,18 @@ func NewTaskApprovalStore(raft raftForwarder, store *Store) (*TaskApprovalStore,
 		return nil, errors.New("task approvals require raft and store")
 	}
 	return &TaskApprovalStore{raft: raft, store: store, now: time.Now}, nil
+}
+
+// SetTeamExecutionTTL configures bot task leases before the service is started.
+func (s *TaskApprovalStore) SetTeamExecutionTTL(ttl time.Duration) {
+	s.teamExecutionTTL = ttl
+}
+
+func (s *TaskApprovalStore) executionTTL(actor string) time.Duration {
+	if strings.HasPrefix(actor, "bot:") {
+		return max(TaskExecutionTTL, s.teamExecutionTTL)
+	}
+	return TaskExecutionTTL
 }
 
 func validTaskIdentity(s string) bool {
@@ -190,7 +202,7 @@ func (s *TaskApprovalStore) CreateTaskApproval(ctx context.Context, q *pb.Create
 		exposed = parent.UntrustedExposure
 		restrictions = parent.WorkRestrictions
 	}
-	r := &pb.TaskApprovalRecord{WorkRestrictions: restrictions, UntrustedExposure: exposed, ConnectorProvenance: provenance, Id: ids.New(), Owner: q.Owner, Actor: q.Actor, ParentId: q.ParentId, State: pb.TaskApprovalState_TASK_APPROVAL_STATE_RUNNING, ExpiresAt: timestamppb.New(until), CreatedAt: timestamppb.New(now), ClaimedBy: ids.New(), ClaimExpiresAt: timestamppb.New(minTime(until, now.Add(TaskExecutionTTL)))}
+	r := &pb.TaskApprovalRecord{WorkRestrictions: restrictions, UntrustedExposure: exposed, ConnectorProvenance: provenance, Id: ids.New(), Owner: q.Owner, Actor: q.Actor, ParentId: q.ParentId, State: pb.TaskApprovalState_TASK_APPROVAL_STATE_RUNNING, ExpiresAt: timestamppb.New(until), CreatedAt: timestamppb.New(now), ClaimedBy: ids.New(), ClaimExpiresAt: timestamppb.New(minTime(until, now.Add(s.executionTTL(q.Actor))))}
 	r.PrivateReviewOrigin = q.PrivateReviewOrigin
 	if !validTaskBudget(q.BudgetPolicy) {
 		return nil, status.Error(codes.InvalidArgument, "invalid initial budget policy")
@@ -445,7 +457,7 @@ func (s *TaskApprovalStore) ClaimTaskApproval(ctx context.Context, q *pb.ClaimTa
 	n := cloneTask(r)
 	n.State = pb.TaskApprovalState_TASK_APPROVAL_STATE_RESUMING
 	n.ClaimedBy = ids.New()
-	n.ClaimExpiresAt = timestamppb.New(minTime(n.ExpiresAt.AsTime(), s.now().Add(TaskExecutionTTL)))
+	n.ClaimExpiresAt = timestamppb.New(minTime(n.ExpiresAt.AsTime(), s.now().Add(s.executionTTL(n.Actor))))
 	if e = s.write(ctx, r, n); e != nil {
 		return nil, e
 	}

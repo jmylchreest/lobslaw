@@ -526,7 +526,31 @@ type PolicyRuleConfig struct {
 // ComputeTeamsConfig is the [compute-teams] section. Off by default;
 // --all enables it.
 type ComputeTeamsConfig struct {
-	Enabled bool `koanf:"enabled"`
+	Enabled     bool          `koanf:"enabled"`
+	AskTimeout  time.Duration `koanf:"ask_timeout"`
+	WorkTimeout time.Duration `koanf:"work_timeout"`
+}
+
+func (c ComputeTeamsConfig) WithDefaults() ComputeTeamsConfig {
+	c.AskTimeout = cmp.Or(c.AskTimeout, DefaultTeamAskTimeout)
+	c.WorkTimeout = cmp.Or(c.WorkTimeout, DefaultTeamWorkTimeout)
+	return c
+}
+
+func (c ComputeTeamsConfig) Validate() error {
+	c = c.WithDefaults()
+	for _, setting := range []struct {
+		key   string
+		value time.Duration
+	}{
+		{"ask_timeout", c.AskTimeout},
+		{"work_timeout", c.WorkTimeout},
+	} {
+		if setting.value < minTeamTimeout || setting.value > maxTeamTimeout {
+			return fmt.Errorf("%w: compute-teams.%s must be between %s and %s", types.ErrInvalidConfig, setting.key, minTeamTimeout, maxTeamTimeout)
+		}
+	}
+	return nil
 }
 
 // UIWebConfig is the [ui-web] section. Off by default; --all enables it.

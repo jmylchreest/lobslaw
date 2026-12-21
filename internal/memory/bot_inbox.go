@@ -49,9 +49,7 @@ const (
 // into a bill.
 const DefaultInboxMaxAttempts = 3
 
-// InboxClaimTTL is how long a claim is honoured before another node
-// may take the item over. Longer than a turn's hard timeout, so a node
-// that is merely slow does not have its work stolen mid-flight.
+// InboxClaimTTL is the default and minimum inbox lease.
 const InboxClaimTTL = 10 * time.Minute
 
 // ErrInboxNotFound is returned for an unknown item id.
@@ -279,6 +277,11 @@ func (s *InboxService) List(_ context.Context, recipient string, f InboxFilter) 
 // and the FSM must produce the same result on every replica and on
 // every replay. Same split the scheduler makes for dueness.
 func (s *InboxService) Claim(ctx context.Context, recipient, nodeID string) (*lobslawv1.BotInboxItem, error) {
+	return s.ClaimWithLease(ctx, recipient, nodeID, InboxClaimTTL)
+}
+
+// ClaimWithLease writes the proposer's absolute expiry in the existing claim record.
+func (s *InboxService) ClaimWithLease(ctx context.Context, recipient, nodeID string, lease time.Duration) (*lobslawv1.BotInboxItem, error) {
 	if s.raft == nil {
 		return nil, errors.New("inbox: raft not wired")
 	}
@@ -299,7 +302,7 @@ func (s *InboxService) Claim(ctx context.Context, recipient, nodeID string) (*lo
 		claimed := proto.Clone(item).(*lobslawv1.BotInboxItem)
 		claimed.Status = lobslawv1.InboxStatus_INBOX_STATUS_CLAIMED
 		claimed.ClaimedBy = nodeID
-		claimed.ClaimExpiresAt = timestamppb.New(now.Add(InboxClaimTTL))
+		claimed.ClaimExpiresAt = timestamppb.New(now.Add(max(lease, InboxClaimTTL)))
 		claimed.Attempts = item.GetAttempts() + 1
 		claimed.Revision = item.GetRevision() + 1
 

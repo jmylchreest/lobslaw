@@ -14,19 +14,11 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
-
-// askBotTimeout bounds one delegated turn.
-//
-// Shorter than a top-level turn's budget: the caller is holding a
-// conversation open while this runs, and a person waiting on the coordinator
-// has no idea a second bot is even involved. A question that cannot be
-// answered inside ninety seconds is one that should have been handed
-// over with tell_bot.
-const askBotTimeout = 90 * time.Second
 
 // BotRegistry is the slice of memory.BotService the builtins use.
 type BotRegistry interface {
@@ -50,7 +42,8 @@ type BotConfig struct {
 	Runner AskRunner
 	// Inbox is where an ask/answer pair is journalled. Nil skips the
 	// journal; the answer still returns.
-	Inbox InboxService
+	Inbox      InboxService
+	AskTimeout time.Duration
 }
 
 // RegisterBotBuiltins installs the team-management and delegation
@@ -71,7 +64,7 @@ func RegisterBotBuiltins(b *Builtins, cfg BotConfig) error {
 	if cfg.Runner == nil {
 		return nil
 	}
-	if err := b.Register("ask_bot", newAskBotHandler(cfg.Runner, cfg.Resolver, cfg.Inbox)); err != nil {
+	if err := b.Register("ask_bot", newAskBotHandler(cfg.Runner, cfg.Resolver, cfg.Inbox, cfg.AskTimeout)); err != nil {
 		return err
 	}
 	return b.Register("tell_bot", newTellBotHandler(cfg.Inbox, cfg.Resolver))
@@ -323,7 +316,10 @@ func newBotUpdateHandler(reg BotRegistry) compute.BuiltinFunc {
 //   - The child gets its own turn id and writes no session of the
 //     caller's, keeping the one-writer-per-conversation invariant.
 //   - It is bounded in time, because somebody is waiting.
-func newAskBotHandler(runner AskRunner, bots compute.BotResolver, inbox InboxService) compute.BuiltinFunc {
+func newAskBotHandler(runner AskRunner, bots compute.BotResolver, inbox InboxService, timeout time.Duration) compute.BuiltinFunc {
+	if timeout == 0 {
+		timeout = config.DefaultTeamAskTimeout
+	}
 	return func(ctx context.Context, args map[string]string) ([]byte, int, error) {
 		me, err := callerBot(ctx)
 		if err != nil {
@@ -362,7 +358,7 @@ func newAskBotHandler(runner AskRunner, bots compute.BotResolver, inbox InboxSer
 			}
 		}
 
-		child, cancel := context.WithTimeout(ctx, askBotTimeout)
+		child, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		childBudget, err := budget.Child(profile.Caps)
 		if err != nil {

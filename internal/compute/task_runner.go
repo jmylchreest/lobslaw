@@ -46,6 +46,14 @@ type TaskRunner struct {
 	Inbox   *pb.BotInboxItem // The persisted inbox item, when resuming inbox work.
 }
 
+// WithTaskClaimDeadline leaves time to commit before the leader's claim expires.
+func WithTaskClaimDeadline(ctx context.Context, task *pb.TaskApprovalRecord) (context.Context, context.CancelFunc) {
+	if expiry := task.GetClaimExpiresAt(); expiry != nil {
+		return context.WithDeadline(ctx, expiry.AsTime().Add(-TaskCommitTimeout))
+	}
+	return context.WithCancel(ctx)
+}
+
 // PauseTask saves the pending invocation before reporting that work is waiting.
 // It accepts the runner's response, never a replacement command from an approval
 // callback. The returned metadata intentionally omits the continuation.
@@ -124,6 +132,11 @@ func (r *TaskRunner) Resume(ctx context.Context, q *pb.ClaimTaskApprovalRequest)
 	task := claimed.Record
 	if task == nil || task.Operation == nil || task.Continuation == nil {
 		return nil, errors.New("claimed task has no checkpoint")
+	}
+	if r.Inbox != nil {
+		leg, cancel := WithTaskClaimDeadline(ctx, task)
+		defer cancel()
+		ctx = leg
 	}
 	cont, err := DecodeContinuation(task.Continuation, effectiveTaskBudget(authority.Caps, task))
 	if err != nil {

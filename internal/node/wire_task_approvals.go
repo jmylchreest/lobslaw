@@ -26,6 +26,8 @@ func (n *Node) wireTaskApprovals() error {
 	if err != nil {
 		return err
 	}
+	timeouts := n.cfg.ComputeTeams.WithDefaults()
+	store.SetTeamExecutionTTL(2 * max(timeouts.AskTimeout, timeouts.WorkTimeout))
 	n.taskApprovals = &taskApprovalServer{n: n, store: store}
 	pb.RegisterTaskApprovalServiceServer(n.server, n.taskApprovals)
 	return nil

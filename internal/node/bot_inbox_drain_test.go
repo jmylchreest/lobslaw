@@ -10,8 +10,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -25,6 +27,63 @@ import (
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
+
+type inboxDeadlineProvider struct{ elapsed time.Duration }
+
+func (p *inboxDeadlineProvider) Chat(ctx context.Context, _ compute.ChatRequest) (*compute.ChatResponse, error) {
+	start := time.Now()
+	<-ctx.Done()
+	p.elapsed = time.Since(start)
+	return &compute.ChatResponse{Content: "Finished after cancellation."}, nil
+}
+
+func TestInboxDrainWorkTimeout(t *testing.T) {
+	const timeout = 17 * time.Minute
+	for _, tc := range []struct {
+		name         string
+		legacyLeader bool
+		want         time.Duration
+	}{
+		{name: "configured lease", want: timeout},
+		{name: "legacy approval lease", legacyLeader: true, want: memory.TaskExecutionTTL - compute.TaskCommitTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				provider := &inboxDeadlineProvider{}
+				n := scheduledContextNode(t, provider)
+				n.cfg.ComputeTeams.WorkTimeout = timeout
+				n.server = grpc.NewServer()
+				if err := n.wireTaskApprovals(); err != nil {
+					t.Fatal(err)
+				}
+				if tc.legacyLeader {
+					n.taskApprovals.store.SetTeamExecutionTTL(memory.TaskExecutionTTL)
+				}
+				ctx := t.Context()
+				if _, err := n.botSvc.Put(ctx, &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true}, 0); err != nil {
+					t.Fatal(err)
+				}
+				item, err := n.inboxSvc.Post(ctx, &pb.BotInboxItem{
+					Recipient: "worker", RequestedBy: "user:alice", Body: "Review the draft.",
+					TaskClaims: turn.ClaimsToProto(&types.Claims{UserID: "alice"}),
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := n.drainOneInboxItem(ctx, "worker"); !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("drain error = %v, want deadline exceeded", err)
+				}
+				if provider.elapsed != tc.want {
+					t.Fatalf("model ran for %s, want %s", provider.elapsed, tc.want)
+				}
+				stored, err := n.inboxSvc.Get(ctx, "worker", item.Id)
+				if err != nil || stored.GetStatus() != pb.InboxStatus_INBOX_STATUS_FAILED {
+					t.Fatalf("timed-out inbox item = %v, error = %v", stored, err)
+				}
+			})
+		})
+	}
+}
 
 func TestInboxDrainExposure(t *testing.T) {
 	for _, tc := range []struct {

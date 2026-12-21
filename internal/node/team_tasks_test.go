@@ -22,7 +22,25 @@ import (
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
+type teamDeadlineProvider struct {
+	compute.LLMProvider
+	t       *testing.T
+	timeout time.Duration
+}
+
+func (p teamDeadlineProvider) Chat(ctx context.Context, req compute.ChatRequest) (*compute.ChatResponse, error) {
+	deadline, ok := ctx.Deadline()
+	if remaining := time.Until(deadline); !ok || remaining > p.timeout || remaining < p.timeout-5*time.Second {
+		p.t.Errorf("model call has %s remaining, want about %s", remaining, p.timeout)
+	}
+	return p.LLMProvider.Chat(ctx, req)
+}
+
 func TestTeamTasksPauseRestartApproveAndResume(t *testing.T) {
+	const (
+		askTimeout  = 16 * time.Minute
+		workTimeout = 17 * time.Minute
+	)
 	for _, delegated := range []bool{false, true} {
 		name := "inbox"
 		if delegated {
@@ -35,11 +53,17 @@ func TestTeamTasksPauseRestartApproveAndResume(t *testing.T) {
 				t.Fatal(err)
 			}
 			cfg := Config{NodeID: "tasks", Functions: []types.NodeFunction{types.FunctionMemory, types.FunctionPolicy, types.FunctionStorage}, ListenAddr: "127.0.0.1:0", DataDir: filepath.Join(dir, "data"), Bootstrap: true, SnapshotTarget: "storage:test", Creds: soulTestCreds(t, dir, "tasks"), MemoryKey: key, Users: []config.UserConfig{{ID: "alice"}}}
+			cfg.ComputeTeams.AskTimeout = askTimeout
+			cfg.ComputeTeams.WorkTimeout = workTimeout
 			calls, forbidden := 0, 0
 			boot := func(provider compute.LLMProvider) (*Node, func()) {
 				return bootTeamTaskNode(t, cfg, provider, &calls, &forbidden)
 			}
-			n, stop := boot(compute.NewMockProvider(compute.MockResponse{ToolCalls: []compute.ToolCall{{ID: "effect", Name: "echo", Arguments: `{}`}}}))
+			initialTimeout := workTimeout
+			if delegated {
+				initialTimeout = askTimeout
+			}
+			n, stop := boot(teamDeadlineProvider{compute.NewMockProvider(compute.MockResponse{ToolCalls: []compute.ToolCall{{ID: "effect", Name: "echo", Arguments: `{}`}}}), t, initialTimeout})
 			ctx := context.Background()
 			worker, err := n.botSvc.Put(ctx, &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true, Tools: []string{"echo"}}, 0)
 			if err != nil {
@@ -78,7 +102,7 @@ func TestTeamTasksPauseRestartApproveAndResume(t *testing.T) {
 				t.Fatal(err)
 			}
 			stop()
-			n, _ = boot(compute.NewMockProvider(compute.MockResponse{ToolCalls: []compute.ToolCall{{ID: "extra", Name: "forbidden", Arguments: `{}`}}}, compute.MockResponse{Content: "done"}))
+			n, _ = boot(teamDeadlineProvider{compute.NewMockProvider(compute.MockResponse{ToolCalls: []compute.ToolCall{{ID: "extra", Name: "forbidden", Arguments: `{}`}}}, compute.MockResponse{Content: "done"}), t, workTimeout})
 			backend := n.taskApprovalAPI()
 			got, err := backend.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Id: item.TaskId, Owner: "user:alice"})
 			if err != nil {

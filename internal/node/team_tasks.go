@@ -39,7 +39,7 @@ func (n *Node) startBotChatTask(ctx context.Context, request turn.Request) (*pb.
 	if err != nil {
 		return nil, err
 	}
-	leg, cancel := context.WithTimeout(ctx, inboxExecutionTimeout)
+	leg, cancel := context.WithTimeout(ctx, n.cfg.ComputeTeams.WithDefaults().WorkTimeout)
 	defer cancel()
 	req := compute.ProcessMessageRequest{WorkRestrictions: request.WorkRestrictions, UntrustedExposure: request.UntrustedExposure || turn.MessagesExposure(request.ConversationHistory), ConnectorProvenance: turn.CombineProvenance(request.ConnectorProvenance, turn.MessagesProvenance(request.ConversationHistory)), Bot: profile, BotID: request.BotID, Claims: request.Claims, Principal: profile.Principal(), Message: request.Message, TurnID: request.TurnID, SharedConversation: request.SharedConversation}
 	if profile.IsCoordinator {
@@ -218,6 +218,8 @@ func (n *Node) runInitialTeamTask(ctx context.Context, req compute.ProcessMessag
 		return nil, errors.New("task backend did not atomically admit work")
 	}
 	req.WorkRestrictions = turn.CombineRestrictions(req.WorkRestrictions, task.WorkRestrictions, item.WorkRestrictions)
+	ctx, cancel := compute.WithTaskClaimDeadline(ctx, task)
+	defer cancel()
 	ctx = compute.WithTaskExecution(ctx, turn.TaskScope{ID: task.Id, Owner: task.Owner, Actor: task.Actor, ClaimToken: task.ClaimedBy, CoordinatorConversation: task.CoordinatorConversation}, backend.CheckGrantTaskApproval)
 	response, err := n.agent.RunToolCallLoop(compute.WithReviewInbox(ctx, item, task), req)
 	if err != nil {
@@ -317,7 +319,7 @@ func (n *Node) resumeTeamTasks(ctx context.Context, recipient string) error {
 		task := got.Record
 		if task.State == pb.TaskApprovalState_TASK_APPROVAL_STATE_READY {
 			runner := compute.TaskRunner{Backend: backend, Agent: n.agent, Resolve: n.resolveTeamAuthority, Review: n.reviewFork, Inbox: item}
-			leg, cancel := context.WithTimeout(ctx, inboxExecutionTimeout)
+			leg, cancel := context.WithTimeout(ctx, n.cfg.ComputeTeams.WithDefaults().WorkTimeout)
 			task, err = runner.Resume(leg, &pb.ClaimTaskApprovalRequest{Id: task.Id, Owner: task.Owner, Actor: task.Actor, Revision: task.Revision})
 			cancel()
 			if err != nil {

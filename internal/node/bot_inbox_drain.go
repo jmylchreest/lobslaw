@@ -27,8 +27,6 @@ import (
 // enough that an idle cluster does almost nothing.
 const inboxIdleTick = 30 * time.Second
 
-const inboxExecutionTimeout time.Duration = memory.InboxClaimTTL / 2
-
 // inboxTerminalRetention is how long a finished item stays readable.
 //
 // Long enough that "what did the devops bot do last week" is a
@@ -197,7 +195,8 @@ func (n *Node) pruneInbox(ctx context.Context) {
 }
 
 func (n *Node) drainOneInboxItem(ctx context.Context, recipient string) error {
-	item, err := n.inboxSvc.Claim(ctx, recipient, n.cfg.NodeID)
+	timeout := n.cfg.ComputeTeams.WithDefaults().WorkTimeout
+	item, err := n.inboxSvc.ClaimWithLease(ctx, recipient, n.cfg.NodeID, 2*timeout)
 	if err != nil {
 		return err
 	}
@@ -205,13 +204,20 @@ func (n *Node) drainOneInboxItem(ctx context.Context, recipient string) error {
 		return nil
 	}
 
+	deadline := time.Now().Add(timeout)
+	claimDeadline := item.ClaimExpiresAt.AsTime().Add(-compute.TaskCommitTimeout)
+	if claimDeadline.Before(deadline) {
+		deadline = claimDeadline
+	}
+	workCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
 	n.log.Info("inbox: working item",
 		"bot", recipient,
 		"item", item.GetId(),
 		"kind", memory.InboxKindName(item.GetKind()),
 		"attempt", item.GetAttempts())
 
-	profile, err := botResolverOrNil(n.botSvc).ResolveBot(ctx, recipient)
+	profile, err := botResolverOrNil(n.botSvc).ResolveBot(workCtx, recipient)
 	if err != nil {
 		_, resolveErr := n.inboxSvc.Resolve(ctx, recipient, item.Id, memory.InboxOutcome{ClaimRevision: item.Revision, Claimer: item.ClaimedBy, Err: err})
 		return errors.Join(err, resolveErr)
@@ -220,8 +226,6 @@ func (n *Node) drainOneInboxItem(ctx context.Context, recipient string) error {
 		_, err := n.inboxSvc.Resolve(ctx, recipient, item.Id, memory.InboxOutcome{ClaimRevision: item.Revision, Claimer: item.ClaimedBy, Err: errors.New("inbox owner does not match current bot owner")})
 		return err
 	}
-	workCtx, cancel := context.WithTimeout(ctx, inboxExecutionTimeout)
-	defer cancel()
 	req := compute.ProcessMessageRequest{
 		BotID:               recipient,
 		WorkRestrictions:    item.WorkRestrictions,

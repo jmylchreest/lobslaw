@@ -27,7 +27,7 @@ func TestWorkRestrictionsDelegationSnapshots(t *testing.T) {
 			var saved *pb.WorkRestrictions
 			if kind == "ask" {
 				runner := &exposureAskRunner{}
-				if _, _, err := newAskBotHandler(runner, profiles, inbox)(ctx, args); err != nil {
+				if _, _, err := newAskBotHandler(runner, profiles, inbox, 0)(ctx, args); err != nil {
 					t.Fatal(err)
 				}
 				saved = runner.input.WorkRestrictions

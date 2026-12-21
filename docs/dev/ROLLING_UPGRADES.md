@@ -429,3 +429,14 @@ It seeds a failed linked task in a mixed cluster, verifies pre-activation
 refusal, exercises snapshot catch-up and the membership fence, and verifies
 the same task and inbox records with preserved receipts on each node after
 activation and process restart.
+
+### Delegation timeouts
+
+Delegation timeouts reuse `BotInboxItem.claim_expires_at` and
+`TaskApprovalRecord.claim_expires_at`. Older workers already honor the
+replicated timestamps when checking claim expiry. Existing entries replay
+with their original timestamps. The field encodings, Raft commands and
+apply logic stay the same, so the settings require no contract transition.
+An older approval leader still issues 15-minute task leases. Upgraded workers
+cap execution against the returned expiry until an upgraded, configured
+leader can issue a longer lease.

@@ -1210,11 +1210,26 @@ Off by default. Enable explicitly with `--compute-teams` or this section;
 ```toml
 [compute-teams]
 enabled = true
+ask_timeout = "90s"
+work_timeout = "5m"
 ```
 
 | Key | Default | Purpose |
 |-----|---------|---------|
 | `enabled` | `false` | Enable team coordinators, specialist delegation and durable bot inbox processing. Implies local `compute`. |
+| `ask_timeout` | `90s` | Maximum time for one synchronous `ask_bot` child turn. |
+| `work_timeout` | `5m` | Maximum time for one queued inbox item or one execution leg of a team task. Time spent waiting for approval is separate. |
+
+Both timeouts accept durations from `1s` through `1h`. Omitted keys and `"0s"`
+use the defaults. Set the same values on workers and all Raft members so the
+timeouts take effect whichever node leads. A task can end sooner if the caller
+deadline, model timeout, or saved task authority expires first. For a slow
+model, check any configured `[compute].model_timeout` and
+`[compute.roles.main].timeout` as well.
+
+Queued work keeps its claim for at least ten minutes or twice `work_timeout`,
+whichever is longer. After a worker crashes before linking the claim to a task,
+another worker can take the item once that lease expires.
 
 Ordinary `compute` runs the single assistant without team tools, team seeding or
 inbox draining. Teams remain disabled during restore mode. Team ownership is

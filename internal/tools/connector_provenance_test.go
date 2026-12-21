@@ -49,7 +49,7 @@ func TestConnectorProvenanceAskAndQueuedWork(t *testing.T) {
 				if initial == turn.ProvenanceClean {
 					args["connector_provenance"] = "derived"
 				}
-				if _, code, err := newAskBotHandler(runner, profiles, inbox)(ctx, args); err != nil || code != 0 {
+				if _, code, err := newAskBotHandler(runner, profiles, inbox, 0)(ctx, args); err != nil || code != 0 {
 					t.Fatalf("ask: %d %v", code, err)
 				}
 				want := turn.CombineProvenance(initial, returned)

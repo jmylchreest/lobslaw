@@ -58,8 +58,9 @@ import (
 // Callers (typically cmd/lobslaw/main.go) assemble this from flags +
 // config.toml + resolved secrets.
 type Config struct {
-	NodeID    string
-	Functions []types.NodeFunction
+	NodeID       string
+	Functions    []types.NodeFunction
+	ComputeTeams config.ComputeTeamsConfig
 
 	// Version, Commit, BuildDate and BuildDirty are the build stamp
 	// from main, carried here so the running node can report what it
@@ -582,6 +583,7 @@ func New(cfg Config) (*Node, error) {
 			"deprecated", rewrote, "functions", normalised)
 	}
 	cfg.Functions = normalised
+	cfg.ComputeTeams = cfg.ComputeTeams.WithDefaults()
 
 	if err := validateConfig(cfg); err != nil {
 		return nil, err
@@ -1189,6 +1191,9 @@ func (n *Node) stopBackground(ctx context.Context) {
 }
 
 func validateConfig(cfg Config) error {
+	if err := cfg.ComputeTeams.Validate(); err != nil {
+		return err
+	}
 	if cfg.NodeID == "" {
 		return errors.New("node.Config: NodeID required")
 	}
