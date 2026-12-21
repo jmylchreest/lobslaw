@@ -78,24 +78,17 @@ func (n *Node) newSessionCompactor() gateway.SessionCompactor {
 	if cfg.CompactEnabled != nil && !*cfg.CompactEnabled {
 		return nil
 	}
-	inner := compute.NewCompactor(
-		&sessionSummaryAdapter{inner: svc},
-		compute.NewLLMSummarizer(provider, "", compute.SummarizerConfig{
-			MaxCompletionTokens: completionCapFor(derefInt(cfg.CompactMaxSummaryTokens)),
-			ToolResultBytes:     derefInt(cfg.CompactToolResultBytes),
-			ExtraInstructions:   cfg.CompactInstructions,
-		}),
-		compute.CompactorConfig{
-			KeepMessages:     derefInt(cfg.CompactKeepMessages),
-			TriggerTokens:    derefInt(cfg.CompactTriggerTokens),
-			MaxSummaryTokens: derefInt(cfg.CompactMaxSummaryTokens),
-			Titler:           titler,
-			Logger:           n.log,
-		})
-	if inner == nil {
-		return nil
-	}
-	return &compactorAdapter{inner: inner}
+	return &compactorAdapter{build: func() *compute.Compactor {
+		window := 0
+		if n.providerRegistry != nil {
+			entry, _ := n.providerRegistry.Get(n.roleMap.LabelFor(compute.RoleSummariser))
+			window = entry.ContextWindow("")
+		}
+		compact, summary := compute.CompactionSettings(cfg, window)
+		compact.Titler, compact.Logger = titler, n.log
+		summary.MaxCompletionTokens = completionCapFor(summary.MaxSummaryTokens)
+		return compute.NewCompactor(&sessionSummaryAdapter{inner: svc}, compute.NewLLMSummarizer(provider, "", summary), compact)
+	}}
 }
 
 // registerSessionTools exposes session_search / session_list /
@@ -135,6 +128,7 @@ func (n *Node) registerSessionTools() error {
 // depth and its degraded-mode cache.
 func (n *Node) conversationConfig() gateway.ConversationConfig {
 	return gateway.ConversationConfig{
+		// An omitted cap is sized after routing, so read up to the message guard.
 		TailMessages:  tailMessagesFor(derefInt(n.cfg.Compute.Context.TailTokens)),
 		CacheMessages: n.cfg.Gateway.SessionCacheMessages,
 		CacheTTL:      n.cfg.Gateway.SessionCacheTTL,
@@ -172,11 +166,11 @@ func (a *sessionStoreAdapter) LoadTranscript(ctx context.Context, ref gateway.Se
 // compactorAdapter bridges the gateway's compaction hook to the
 // compute-side Compactor, which owns the summariser.
 type compactorAdapter struct {
-	inner *compute.Compactor
+	build func() *compute.Compactor
 }
 
 func (a *compactorAdapter) MaybeCompact(ctx context.Context, ref gateway.SessionRef) (bool, error) {
-	ok, err := a.inner.MaybeCompact(ctx, turn.SessionKey{
+	ok, err := a.build().MaybeCompact(ctx, turn.SessionKey{
 		Channel:   ref.Channel,
 		ChannelID: ref.ChannelID,
 	})

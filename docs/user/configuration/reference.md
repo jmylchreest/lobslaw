@@ -489,10 +489,9 @@ max_tool_calls_per_turn = 25
 
 [compute.context]
 # How much prior conversation each turn replays, and how the rest is
-# compacted. Every value is optional; the defaults shown are applied
-# when the key is absent. An explicit 0 DISABLES a bound rather than
-# taking the default.
-tail_tokens                   = 4000   # verbatim history budget per turn
+# compacted. Every value is optional. Leave the commented lines unset
+# to use the provider-window defaults described below.
+# tail_tokens                 = 4000   # fixed verbatim history budget per turn
 history_tool_result_bytes     = 512    # truncate REPLAYED tool results
 response_reserve_tokens       = 4096   # caps the reply when fitting to a configured or detected window; must be above 0 for fitting
 # Upgrade every node before enabling turn_checkpoints. Turning it off stops new
@@ -501,9 +500,9 @@ response_reserve_tokens       = 4096   # caps the reply when fitting to a config
 turn_checkpoints              = false  # allow one extra model call before fitting withholds tool output
 compact_enabled               = true   # false disables compaction
 compact_keep_messages         = 40     # never summarise the recent exchange
-compact_trigger_tokens        = 1500   # aged-out volume that justifies a call
-compact_max_summary_tokens    = 600    # cap on the stored summary
-compact_tool_result_bytes     = 400    # tool output the summariser reads
+# compact_trigger_tokens      = 1500   # fixed aged-out volume that justifies a call
+# compact_max_summary_tokens  = 600    # fixed cap on the stored summary
+# compact_tool_result_bytes   = 400    # fixed tool excerpt limit
 # Appended to the built-in summariser prompt, not replacing it.
 compact_instructions = "Always keep ticket numbers and schema decisions."
 
@@ -527,19 +526,47 @@ session_search_snippets = 3
 session_read_messages   = 40
 ```
 
-**Sizing them.** `tail_tokens` is the one to move first: it sets what a turn
-costs. `compact_max_summary_tokens` must stay well below it — the summary is
-prepended to every turn, and config validation rejects a summary budget larger
-than the verbatim budget it is meant to make room for.
+When `tail_tokens` is omitted, the verbatim history budget is 12% of the
+turn provider's configured or detected window, clamped to 1,000–64,000 tokens.
+A fallback provider can use its own budget on the turn's first dispatch.
+Once a provider responds, the turn keeps the resulting replay history for
+subsequent rounds and approval resumes.
 
-`compact_trigger_tokens` trades LLM calls against context freshness: lower means
-more frequent, smaller summarisation calls; higher means aged-out messages sit
-un-summarised for longer and may be dropped by `tail_tokens` before they are
-ever folded in.
+The omitted `compact_max_summary_tokens` is 2.5% of the summariser's window,
+clamped to 256–8,000 tokens. The omitted `compact_tool_result_bytes` uses
+two thirds of the summary budget as its per-result excerpt limit, clamped
+to 256–4,096. The summariser's excerpt limit counts Unicode characters for
+compatibility. An unknown turn window uses a 4,000-token tail. An unknown
+summariser window uses a 600-token summary and a 400-character excerpt.
 
-Compaction needs a summariser: set `[compute.roles].summariser` to a cheap model
-so compaction doesn't run on your expensive one. With no summariser resolved,
-compaction is off and long conversations simply lose their oldest messages.
+| Window | Tail tokens | Summary tokens | Tool excerpt | Prompt pressure trigger with the default reserve |
+|---:|---:|---:|---:|---:|
+| 32,000 | 3,840 | 800 | 533 | 14,650 tokens |
+| 64,000 | 7,680 | 1,600 | 1,066 | 31,450 tokens |
+| 128,000 | 15,360 | 3,200 | 2,133 | 65,050 tokens |
+
+The turn provider supplies the window for the tail and pressure threshold.
+The summariser supplies the window for the summary and excerpt. Omit
+`compact_trigger_tokens` to allow an early background fold at 70% of the
+fitted prompt budget, using the provider's reported prompt usage when available
+and the request estimate otherwise. The fitted budget leaves the full reply
+reserve and 25% estimation headroom. Compaction still needs messages older than
+`compact_keep_messages` (40 by default). It also folds once 1,500 estimated
+tokens have aged out, which covers turns with no known window or usage.
+
+Set `compact_trigger_tokens` to use a fixed aged-out threshold. Explicit zero
+uses the fixed 1,500-token threshold. Zero also uses the fixed defaults for
+`compact_keep_messages`, `compact_max_summary_tokens`, and
+`compact_tool_result_bytes`. Zero disables the corresponding replay bound for
+`tail_tokens` and `history_tool_result_bytes`. Use `compact_enabled = false`
+to turn off background compaction. When setting both caps explicitly, keep
+`compact_max_summary_tokens` below any positive `tail_tokens`.
+`response_reserve_tokens` still reserves
+reply space and sets the request's `max_tokens` whenever fitting is active.
+
+Compaction needs a summariser. Set `[compute.roles].summariser` to choose its
+provider. With no summariser resolved, older messages can age out of replay
+without a summary.
 
 ### Classifying what a command does
 

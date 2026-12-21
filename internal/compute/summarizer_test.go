@@ -148,7 +148,7 @@ func TestSummarizerAppendsExtraInstructions(t *testing.T) {
 	if !strings.Contains(system, "always keep ticket numbers") {
 		t.Error("extra instructions missing from the system prompt")
 	}
-	if !strings.Contains(system, "Never invent detail") {
+	if !strings.Contains(system, "Use only facts supported by the input.") {
 		t.Error("extra instructions replaced the built-in prompt instead of extending it")
 	}
 }

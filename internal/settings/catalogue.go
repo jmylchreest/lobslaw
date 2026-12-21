@@ -109,7 +109,7 @@ var catalogue = []Entry{
 		fileValue: func(c *config.ComputeConfig) int64 {
 			return int64(compute.ContextBudgetFromConfig(c.Context).TailTokens)
 		},
-		apply: func(s *Snapshot, v int64) { s.context.TailTokens = int(v) },
+		apply: func(s *Snapshot, v int64) { s.context = s.context.WithTailTokens(int(v)) },
 		read:  func(s *Snapshot) int64 { return int64(s.context.TailTokens) },
 	},
 	{

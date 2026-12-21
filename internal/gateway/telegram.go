@@ -758,9 +758,9 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 	// when the cap is hit.
 	if newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex); len(newTurn) > 0 {
 		if supersede {
-			h.conv.Supersede(ctx, sessionRef, turnID, newTurn)
+			h.conv.Supersede(turn.WithContextUsage(ctx, resp.ContextUsage), sessionRef, turnID, newTurn)
 		} else {
-			h.conv.Append(ctx, sessionRef, turnID, newTurn)
+			h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), sessionRef, turnID, newTurn)
 		}
 	}
 
@@ -1183,7 +1183,7 @@ func (h *TelegramHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 	// ResumeFromConfirmation sets TurnStartIndex to the end of what
 	// it was handed — so this appends exactly the new tail.
 	if newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex); len(newTurn) > 0 {
-		h.conv.Append(ctx, session, cont.Request.TurnID, newTurn)
+		h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), session, cont.Request.TurnID, newTurn)
 	}
 
 	switch {

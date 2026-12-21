@@ -245,7 +245,7 @@ func TestAgentFitsCurrentTurnEvidenceToContextWindow(t *testing.T) {
 			}
 			calls := env.mock.Calls()
 			last := calls[len(calls)-1]
-			wantUsage := turn.ContextUsage{WindowTokens: testContextWindow, PromptTokens: requestTokens(last.Messages, last.Tools), Approximate: true, ToolOutputWithheld: true}
+			wantUsage := turn.ContextUsage{ReserveTokens: DefaultResponseReserveTokens, WindowTokens: testContextWindow, PromptTokens: requestTokens(last.Messages, last.Tools), Approximate: true, ToolOutputWithheld: true}
 			if resp.ContextUsage == nil || *resp.ContextUsage != wantUsage {
 				t.Fatalf("reply context = %+v, want %+v", resp.ContextUsage, wantUsage)
 			}
@@ -359,7 +359,7 @@ func TestDispatchFitsEachAttemptToItsOwnWindow(t *testing.T) {
 	if res.cost.ProviderLabel != "small" || requestTokens(res.sent, nil) != requestTokens(sent.Messages, nil) {
 		t.Fatal("the transcript does not record what the answering provider was sent")
 	}
-	want := turn.ContextUsage{WindowTokens: testContextWindow, PromptTokens: requestTokens(sent.Messages, nil), Approximate: true, ToolOutputWithheld: true}
+	want := turn.ContextUsage{ReserveTokens: DefaultResponseReserveTokens, WindowTokens: testContextWindow, PromptTokens: requestTokens(sent.Messages, nil), Approximate: true, ToolOutputWithheld: true}
 	if res.contextUsage == nil || *res.contextUsage != want {
 		t.Fatalf("reply context = %+v, want %+v", res.contextUsage, want)
 	}
@@ -381,7 +381,7 @@ func TestReplyContextUsageWithReportedTokens(t *testing.T) {
 			}
 			continue
 		}
-		want := turn.ContextUsage{WindowTokens: window, PromptTokens: 123}
+		want := turn.ContextUsage{ReserveTokens: DefaultResponseReserveTokens, WindowTokens: window, PromptTokens: 123}
 		if resp.ContextUsage == nil || *resp.ContextUsage != want {
 			t.Fatalf("reply context = %+v, want %+v", resp.ContextUsage, want)
 		}

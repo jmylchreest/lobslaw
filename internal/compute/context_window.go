@@ -51,6 +51,7 @@ func (e *ContextWindowError) Error() string {
 // contextFit describes how a request was reduced to fit its window.
 type contextFit struct {
 	window          int
+	reserve         int
 	usable          int
 	estimatedBefore int
 	estimatedAfter  int
@@ -62,7 +63,7 @@ func fitContextWindow(messages []Message, tools []Tool, window, reserve int) ([]
 	usable := contextUsableTokens(window, reserve)
 	toolTokens := estimateToolDefinitions(tools)
 	total := toolTokens + estimateMessages(messages)
-	fit := contextFit{window: window, usable: usable, estimatedBefore: total, estimatedAfter: total}
+	fit := contextFit{window: window, reserve: reserve, usable: usable, estimatedBefore: total, estimatedAfter: total}
 	if total <= usable {
 		return messages, fit, nil
 	}
@@ -217,9 +218,10 @@ func (fit contextFit) usage(reported int, messages []Message) *turn.ContextUsage
 		return nil
 	}
 	usage := &turn.ContextUsage{
-		PromptTokens: reported,
-		WindowTokens: fit.window,
-		Approximate:  reported <= 0,
+		PromptTokens:  reported,
+		WindowTokens:  fit.window,
+		ReserveTokens: fit.reserve,
+		Approximate:   reported <= 0,
 	}
 	if usage.Approximate {
 		usage.PromptTokens = fit.estimatedAfter
@@ -241,14 +243,9 @@ func containsWithheldToolOutput(messages []Message) bool {
 }
 
 func knownContextWindow(entry ProviderEntry, model string, reserve int) int {
-	if entry.ContextTokens > 0 {
-		return entry.ContextTokens
-	}
-	if entry.contextDetection != nil && (model == "" || model == entry.contextDetection.client.model) {
-		detected := int(entry.contextDetection.tokens.Load())
-		if reserve > 0 && detected > reserve {
-			return detected
-		}
+	window := entry.ContextWindow(model)
+	if entry.ContextTokens > 0 || reserve > 0 && window > reserve {
+		return window
 	}
 	return 0
 }
@@ -264,4 +261,15 @@ func (a *Agent) chainStart(ctx context.Context) string {
 		return route.StartLabel
 	}
 	return a.cfg.PrimaryLabel
+}
+
+// ContextWindow returns the configured window or cached detection for the provider's model.
+func (entry ProviderEntry) ContextWindow(model string) int {
+	if entry.ContextTokens > 0 {
+		return entry.ContextTokens
+	}
+	if entry.contextDetection != nil && (model == "" || model == entry.contextDetection.client.model) {
+		return int(entry.contextDetection.tokens.Load())
+	}
+	return 0
 }
