@@ -531,12 +531,14 @@ type ComputeTeamsConfig struct {
 	WorkTimeout time.Duration `koanf:"work_timeout"`
 }
 
+// WithDefaults fills in the ask and work timeouts when they are zero.
 func (c ComputeTeamsConfig) WithDefaults() ComputeTeamsConfig {
 	c.AskTimeout = cmp.Or(c.AskTimeout, DefaultTeamAskTimeout)
 	c.WorkTimeout = cmp.Or(c.WorkTimeout, DefaultTeamWorkTimeout)
 	return c
 }
 
+// Validate checks that the effective delegation timeouts are within bounds.
 func (c ComputeTeamsConfig) Validate() error {
 	c = c.WithDefaults()
 	for _, setting := range []struct {

@@ -65,10 +65,14 @@ const (
 )
 
 const (
-	DefaultTeamAskTimeout  = 90 * time.Second
+	// DefaultTeamAskTimeout caps the child turn that ask_bot waits for.
+	DefaultTeamAskTimeout = 90 * time.Second
+
+	// DefaultTeamWorkTimeout caps a leg of queued team work.
 	DefaultTeamWorkTimeout = 5 * time.Minute
-	minTeamTimeout         = time.Second
-	maxTeamTimeout         = time.Hour
+
+	minTeamTimeout = time.Second
+	maxTeamTimeout = time.Hour
 )
 
 // [debug.profile_capture] defaults: sampling at most 5% of the time, keeping over two days of captures.

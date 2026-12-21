@@ -272,8 +272,8 @@ func withoutRecall(content, recall string) string {
 			break
 		}
 		content = strings.TrimPrefix(after, "\n")
-		if strings.HasPrefix(content, "\n") {
-			return strings.TrimPrefix(content, "\n")
+		if after, ok := strings.CutPrefix(content, "\n"); ok {
+			return after
 		}
 	}
 	return content
