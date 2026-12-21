@@ -74,10 +74,11 @@ func (n *Node) wireTeamTools() error {
 		return nil
 	}
 	if err := tools.RegisterBotBuiltins(n.builtinsRegistry, tools.BotConfig{
-		Registry: n.botSvc,
-		Resolver: botResolverOrNil(n.botSvc),
-		Runner:   teamTaskRunner{n: n},
-		Inbox:    n.inboxAPI,
+		Registry:   n.botSvc,
+		Resolver:   botResolverOrNil(n.botSvc),
+		Runner:     teamTaskRunner{n: n},
+		Inbox:      n.inboxAPI,
+		AskTimeout: n.cfg.ComputeTeams.AskTimeout,
 	}); err != nil {
 		return err
 	}

@@ -7,9 +7,43 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
+
+func TestComputeTeamsTimeouts(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, settings, invalidKey string
+		ask, work                  time.Duration
+	}{
+		{name: "defaults", ask: DefaultTeamAskTimeout, work: DefaultTeamWorkTimeout},
+		{name: "custom", settings: "ask_timeout = \"12m\"\nwork_timeout = \"25m\"", ask: 12 * time.Minute, work: 25 * time.Minute},
+		{name: "bounds", settings: "ask_timeout = \"1s\"\nwork_timeout = \"1h\"", ask: time.Second, work: time.Hour},
+		{name: "zero uses defaults", settings: "ask_timeout = \"0s\"\nwork_timeout = \"0s\"", ask: DefaultTeamAskTimeout, work: DefaultTeamWorkTimeout},
+		{name: "negative", settings: "ask_timeout = \"-1s\"", invalidKey: "ask_timeout"},
+		{name: "too short", settings: "work_timeout = \"999ms\"", invalidKey: "work_timeout"},
+		{name: "too long", settings: "work_timeout = \"61m\"", invalidKey: "work_timeout"},
+		{name: "malformed", settings: "ask_timeout = \"later\"", invalidKey: "ask_timeout"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Load(LoadOptions{Path: writeTempConfig(t, "[compute-teams]\n"+tc.settings), SkipEnv: true})
+			if tc.invalidKey != "" {
+				if !errors.Is(err, types.ErrInvalidConfig) || !strings.Contains(err.Error(), tc.invalidKey) {
+					t.Fatalf("expected config error for %s, got %v", tc.invalidKey, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.ComputeTeams.AskTimeout != tc.ask || cfg.ComputeTeams.WorkTimeout != tc.work {
+				t.Fatalf("timeouts = %s and %s, want %s and %s", cfg.ComputeTeams.AskTimeout, cfg.ComputeTeams.WorkTimeout, tc.ask, tc.work)
+			}
+		})
+	}
+}
 
 const miniConfig = `
 [memory]

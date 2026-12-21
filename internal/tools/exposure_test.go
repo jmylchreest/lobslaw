@@ -30,7 +30,7 @@ func TestExposureAskBotAndLaterTurn(t *testing.T) {
 			runner := &exposureAskRunner{}
 			inbox := &provenanceInbox{}
 			profiles := messagingProfiles{"source": {ID: "source", Owner: "user:alice", MayMessage: []string{"target"}}, "target": {ID: "target", Owner: "user:alice"}}
-			if _, code, err := newAskBotHandler(runner, profiles, inbox)(ctx, map[string]string{"bot_id": "target", "question": "summarise", "untrusted_exposure": "false"}); err != nil || code != 0 {
+			if _, code, err := newAskBotHandler(runner, profiles, inbox, 0)(ctx, map[string]string{"bot_id": "target", "question": "summarise", "untrusted_exposure": "false"}); err != nil || code != 0 {
 				t.Fatalf("ask: %d %v", code, err)
 			}
 			if runner.input.UntrustedExposure != exposed || !turn.ExposureFrom(ctx) || turn.ProvenanceFrom(ctx) != turn.ProvenanceDerived {

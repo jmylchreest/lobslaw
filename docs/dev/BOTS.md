@@ -63,7 +63,22 @@ does not fall into another person's team.
 
 `ask_bot` requires both a declared edge and the same nonempty human owner at the recipient. It creates a child-local budget that also charges every expense to the parent, without changing the parent's caps. `Without("ask_bot")` is enforced at invocation as well as advertisement; an empty allowlist does not re-grant it. A child requiring confirmation returns a blocked-operation error and is not journalled as completed. Peer text is wrapped with `promptgen.WrapContext`. `TurnBudget.Tighten` runs on both `Run` and `Resume`.
 
-Team tools receive the curated builtin default grants; operators can narrow them with policy. Their handlers independently enforce record ownership. Restore mode pauses the drain. Inbox execution is bounded below the claim lease, and completion must supply the original claim revision and holder. A stale worker cannot overwrite a successor. Terminal completion and the correlated sender receipt commit atomically; read results with `inbox_list` status `all`. Synchronous exchange journals are inserted directly as terminal records, never runnable intermediate work.
+Team tools receive the curated builtin default grants; operators can narrow them with policy. Their handlers independently enforce record ownership. Restore mode pauses the drain. Terminal completion and the correlated sender receipt commit atomically; read results with `inbox_list` status `all`. Synchronous exchange journals are inserted directly as terminal records, never runnable intermediate work.
+
+`[compute-teams].ask_timeout` defaults to 90 seconds per synchronous child turn.
+`work_timeout` defaults to five minutes per queued item or team-task leg. The
+inbox worker computes `ClaimExpiresAt` before proposing the claim, using a lease
+of at least ten minutes and at least twice the work timeout. The FSM persists
+the timestamp carried in the entry. Workers check expiry before proposing a
+takeover. Completion still requires the original claim revision and holder,
+so a stale worker cannot overwrite a successor.
+
+Once a task is linked, the inbox item waits and the task approval claim fences
+execution. The approval leader issues bot task leases of at least 15 minutes
+and at least twice the larger configured timeout, subject to the saved task
+expiry. Initial and resumed inbox task legs stop before the recorded task
+claim expires, leaving time to commit their result. Set matching timeouts on
+workers and Raft members.
 
 The drain scans inbox subjects and bodies with `promptguard` before building a
 turn. Matches still arrive wrapped as untrusted, with a trusted lobslaw warning

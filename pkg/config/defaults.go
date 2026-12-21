@@ -64,6 +64,13 @@ const (
 	DefaultGatewayHTTPPort = 8443
 )
 
+const (
+	DefaultTeamAskTimeout  = 90 * time.Second
+	DefaultTeamWorkTimeout = 5 * time.Minute
+	minTeamTimeout         = time.Second
+	maxTeamTimeout         = time.Hour
+)
+
 // [debug.profile_capture] defaults: sampling at most 5% of the time, keeping over two days of captures.
 const (
 	DefaultProfileCaptureEvery    = 10 * time.Minute

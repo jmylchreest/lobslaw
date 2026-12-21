@@ -551,6 +551,7 @@ func buildNodeConfig(cfg *config.Config, nodeID string, funcs []types.NodeFuncti
 		MemoryDream:      cfg.Memory.Dream,
 		RestoreMode:      cfg.Memory.RestoreMode,
 		MemorySession:    cfg.Memory.Session,
+		ComputeTeams:     cfg.ComputeTeams,
 
 		MemoryWriteApproval:       cfg.Memory.WriteApproval,
 		MemoryPinnedProfileChars:  cfg.Memory.PinnedProfileChars,

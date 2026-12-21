@@ -118,6 +118,7 @@ func Load(opts LoadOptions) (*Config, error) {
 	if cfg.Security.BinaryInstallPrefix == "" {
 		cfg.Security.BinaryInstallPrefix = DefaultBinaryInstallPrefix
 	}
+	cfg.ComputeTeams = cfg.ComputeTeams.WithDefaults()
 
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -145,6 +146,9 @@ func envSectionNames() map[string]string {
 // specific invariants (e.g. cert file existence, provider label
 // uniqueness) are validated by their owning packages.
 func (c *Config) Validate() error {
+	if err := c.ComputeTeams.Validate(); err != nil {
+		return err
+	}
 	if c.Policy.RulesRevision < 0 {
 		return fmt.Errorf("%w: policy.rules_revision must be >= 0", types.ErrInvalidConfig)
 	}

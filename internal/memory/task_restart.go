@@ -174,7 +174,7 @@ func (s *TaskApprovalStore) claimTaskRestart(ctx context.Context, task *pb.TaskA
 	}
 	task.State = pb.TaskApprovalState_TASK_APPROVAL_STATE_RUNNING
 	task.ClaimedBy = ids.New()
-	task.ClaimExpiresAt = timestamppb.New(minTime(task.ExpiresAt.AsTime(), now.Add(TaskExecutionTTL)))
+	task.ClaimExpiresAt = timestamppb.New(minTime(task.ExpiresAt.AsTime(), now.Add(s.executionTTL(task.Actor))))
 	item.Status, item.ClaimExpiresAt = pb.InboxStatus_INBOX_STATUS_WAITING, nil
 	if err := s.writeTaskRestart(ctx, task, item); err != nil {
 		return nil, err
