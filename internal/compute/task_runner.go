@@ -154,19 +154,11 @@ func (r *TaskRunner) Resume(ctx context.Context, q *pb.ClaimTaskApprovalRequest)
 	if err := validateResumedTaskBot(req, authority.Bot, task); err != nil {
 		return nil, err
 	}
-	// Keep the original subject and scope, and never gain a role merely because
-	// the owner acquired it while this task was waiting. Live policy still runs.
-	if req.Claims == nil || (!req.Claims.ExpiresAt.IsZero() && time.Now().After(req.Claims.ExpiresAt)) {
-		return nil, errors.New("original task authority is missing or expired")
+	claims, err := restoreTaskClaims(req.Claims, authority.Claims)
+	if err != nil {
+		return nil, err
 	}
-	claims := *req.Claims
-	claims.Roles = nil
-	for _, role := range req.Claims.Roles {
-		if slices.Contains(authority.Claims.Roles, role) {
-			claims.Roles = append(claims.Roles, role)
-		}
-	}
-	req.Claims = &claims
+	req.Claims = claims
 	req.Tools = authority.Tools
 	req.Bot = resumedTaskBot(authority.Bot, task)
 	req.TurnID = task.TurnId
@@ -201,6 +193,22 @@ func (r *TaskRunner) Resume(ctx context.Context, q *pb.ClaimTaskApprovalRequest)
 		return nil, fmt.Errorf("task result could not be committed; do not automatically replay: %w", err)
 	}
 	return out, nil
+}
+
+// restoreTaskClaims keeps the original subject and scope and retains only
+// roles the owner still has. Live policy still runs on resume.
+func restoreTaskClaims(original, current *types.Claims) (*types.Claims, error) {
+	if original == nil || (!original.ExpiresAt.IsZero() && time.Now().After(original.ExpiresAt)) {
+		return nil, errors.New("original task authority is missing or expired")
+	}
+	claims := *original
+	claims.Roles = nil
+	for _, role := range original.Roles {
+		if slices.Contains(current.Roles, role) {
+			claims.Roles = append(claims.Roles, role)
+		}
+	}
+	return &claims, nil
 }
 
 func restrictTaskBot(current *BotProfile, saved *pb.Continuation) *BotProfile {

@@ -1078,15 +1078,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			resp.BudgetState = req.Budget.State()
 			result = resp
 		}
-		resp.WorkRestrictions = turn.RestrictionsFrom(ctx)
-		resp.UntrustedExposure = turn.ExposureFrom(ctx)
-		resp.ConnectorProvenance = turn.ProvenanceFrom(ctx)
-		// Stamp a copy: the provider and its callers may still hold the original messages.
-		resp.Messages = slices.Clone(resp.Messages)
-		for i := max(0, resp.TurnStartIndex); i < len(resp.Messages); i++ {
-			resp.Messages[i].UntrustedExposure = resp.Messages[i].UntrustedExposure || resp.UntrustedExposure
-			resp.Messages[i].ConnectorProvenance = resp.ConnectorProvenance
-		}
+		stampTurnMetadata(ctx, resp)
 	}()
 	// Every exit from this loop — normal, budget-exceeded, confirmation
 	// or hard-timeout — must carry whatever files the turn produced.
@@ -1266,6 +1258,18 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// turn with tools disabled so the user always gets a reply,
 	// even if it's "I tried X, Y, Z and couldn't finish."
 	return a.finishExhaustedLoop(ctx, req, messages, resp)
+}
+
+func stampTurnMetadata(ctx context.Context, resp *ProcessMessageResponse) {
+	resp.WorkRestrictions = turn.RestrictionsFrom(ctx)
+	resp.UntrustedExposure = turn.ExposureFrom(ctx)
+	resp.ConnectorProvenance = turn.ProvenanceFrom(ctx)
+	// Stamp a copy: the provider and its callers may still hold the original messages.
+	resp.Messages = slices.Clone(resp.Messages)
+	for i := max(0, resp.TurnStartIndex); i < len(resp.Messages); i++ {
+		resp.Messages[i].UntrustedExposure = resp.Messages[i].UntrustedExposure || resp.UntrustedExposure
+		resp.Messages[i].ConnectorProvenance = resp.ConnectorProvenance
+	}
 }
 
 func canKeepReviewAnswer(ctx context.Context, err error) bool {
