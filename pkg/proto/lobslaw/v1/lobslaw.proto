@@ -2978,6 +2978,7 @@ message RunTurnResponse {
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 14;
   WorkRestrictions work_restrictions = 15;
+  ConsoleContextUsage context_usage = 16;
 }
 
 message ResumeTurnResponse {
@@ -3722,9 +3723,21 @@ message ConsoleContextUsage {
   uint64 window_tokens = 2;
   bool approximate = 3;
   bool tool_output_withheld = 4;
+  uint64 reserve_tokens = 5;
+  ContextOverflowBreakdown overflow = 6;
 }
 
 // InboxPromptguardScan records detector names from a scheduler occurrence's raw text.
 message InboxPromptguardScan {
   repeated string detectors = 1;
+}
+
+// Estimated prompt components after any tool output or checkpoints were withheld.
+message ContextOverflowBreakdown {
+  uint64 system_prompt = 1;
+  uint64 tool_definitions = 2;
+  uint64 recalled_context = 3;
+  uint64 summary = 4;
+  uint64 replayed_history = 5;
+  uint64 live_evidence = 6;
 }

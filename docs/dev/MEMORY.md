@@ -664,6 +664,13 @@ reported prompt tokens when available and the fitted estimate otherwise.
 The 1,500-token aged-out threshold still bounds how long eligible material
 waits. Explicit trigger values use the aged-out threshold alone.
 
+A failed fit logs the estimated system prompt, tool definitions, recalled
+context, summary, replayed history, and live turn evidence after withholding,
+along with the window and reply reserve. The component counts sum to the
+estimated prompt total. The gateway caches the last refusal for `/status`;
+clearing or expiring the conversation cache removes the diagnostic.
+The peer turn RPC carries the same counts for a gateway on a separate node.
+
 ### Search and titles
 
 `SearchTranscripts` is a **lexical** scan, not semantic. Episodic memory

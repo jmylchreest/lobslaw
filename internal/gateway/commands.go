@@ -283,6 +283,12 @@ func RegisterBuiltinCommands(cs *CommandSet, conv ConversationResetter) {
 			} else {
 				b.WriteString("summary:      none yet\n")
 			}
+			if usage := t.ContextOverflow; usage != nil {
+				split := usage.Overflow
+				fmt.Fprintf(&b, "last context overflow (estimated tokens): %d prompt, %d reply reserve, %d window\n", usage.PromptTokens, usage.ReserveTokens, usage.WindowTokens)
+				fmt.Fprintf(&b, "system prompt: %d, tool definitions: %d, recalled context: %d, summary: %d, replayed history: %d, live evidence: %d\n",
+					split.SystemPrompt, split.ToolDefinitions, split.RecalledContext, split.Summary, split.ReplayedHistory, split.LiveEvidence)
+			}
 			return b.String(), nil
 		},
 	})

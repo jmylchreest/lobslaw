@@ -213,9 +213,8 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 	// Persisted after the confirmation loop so an approved-and-resumed
 	// turn is recorded once, complete, rather than twice in halves.
 	if req.SessionID != "" {
-		if newTurn := newTurnMessages(resp.Messages, turnStart); len(newTurn) > 0 {
-			s.conv.Append(turn.WithContextUsage(reqCtx, resp.ContextUsage), sessionRef, req.TurnID, newTurn)
-		}
+		newTurn := newTurnMessages(resp.Messages, turnStart)
+		s.conv.Append(turn.WithContextUsage(reqCtx, resp.ContextUsage), sessionRef, req.TurnID, newTurn)
 	}
 
 	confirmationReason := resp.ConfirmationReason

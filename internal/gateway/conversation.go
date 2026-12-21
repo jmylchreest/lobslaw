@@ -66,7 +66,8 @@ type Transcript struct {
 	// Empty until the thread is long enough to need compacting.
 	Summary string
 	// Messages are the verbatim tail, oldest first.
-	Messages []turn.Message
+	Messages        []turn.Message
+	ContextOverflow *turn.ContextUsage `json:"-"`
 }
 
 // SessionCompactor folds aged-out conversation into the running
@@ -143,11 +144,12 @@ func (c *conversationLog) Load(ctx context.Context, ref SessionRef) Transcript {
 			c.log.Warn("session: durable load failed; falling back to in-memory history",
 				"err", err, "channel", ref.Channel, "channel_id", ref.ChannelID)
 		case len(t.Messages) > 0 || t.Summary != "":
+			t.ContextOverflow = c.cache.contextOverflow(cacheKey(ref))
 			return t
 		}
 	}
 	messages := c.cache.Load(cacheKey(ref))
-	return Transcript{Messages: messages, UntrustedExposure: turn.MessagesExposure(messages), ConnectorProvenance: turn.MessagesProvenance(messages)}
+	return Transcript{Messages: messages, UntrustedExposure: turn.MessagesExposure(messages), ConnectorProvenance: turn.MessagesProvenance(messages), ContextOverflow: c.cache.contextOverflow(cacheKey(ref))}
 }
 
 // Append records a turn in both tiers. Never returns an error: losing
@@ -162,7 +164,11 @@ func (c *conversationLog) Supersede(ctx context.Context, ref SessionRef, turnID 
 }
 
 func (c *conversationLog) appendTurn(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message, supersede bool) {
-	if turn.LeaseLost(ctx) || len(msgs) == 0 {
+	if c == nil || turn.LeaseLost(ctx) {
+		return
+	}
+	c.cache.recordContextUsage(cacheKey(ref), turn.ContextUsageFrom(ctx))
+	if len(msgs) == 0 {
 		return
 	}
 	msgs = append([]turn.Message(nil), msgs...)
@@ -245,8 +251,9 @@ type chatHistory struct {
 }
 
 type historyBucket struct {
-	messages []turn.Message
-	lastUsed time.Time
+	messages        []turn.Message
+	lastUsed        time.Time
+	contextOverflow *turn.ContextUsage
 }
 
 func newChatHistory(maxMessages int, ttl time.Duration) *chatHistory {
@@ -322,6 +329,33 @@ func (h *chatHistory) appendLocked(key string, msgs []turn.Message) {
 		b.messages = append(b.messages[:0], b.messages[drop:]...)
 	}
 	b.lastUsed = time.Now()
+}
+
+// Keep the most recent refusal with the cached conversation, even when
+// a resumed turn stopped before it added transcript rows.
+func (h *chatHistory) recordContextUsage(key string, usage *turn.ContextUsage) {
+	if usage == nil || usage.Overflow == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.evictStaleLocked()
+	b := h.buckets[key]
+	if b == nil {
+		b = &historyBucket{}
+		h.buckets[key] = b
+	}
+	b.contextOverflow = usage
+	b.lastUsed = time.Now()
+}
+
+func (h *chatHistory) contextOverflow(key string) *turn.ContextUsage {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if b := h.buckets[key]; b != nil && time.Since(b.lastUsed) <= h.ttl {
+		return b.contextOverflow
+	}
+	return nil
 }
 
 // Forget drops the conversation's history.

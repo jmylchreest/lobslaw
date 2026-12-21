@@ -756,12 +756,11 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 	// total messages (not turns) so a single multi-tool turn
 	// doesn't permanently swamp the buffer; oldest messages drop
 	// when the cap is hit.
-	if newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex); len(newTurn) > 0 {
-		if supersede {
-			h.conv.Supersede(turn.WithContextUsage(ctx, resp.ContextUsage), sessionRef, turnID, newTurn)
-		} else {
-			h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), sessionRef, turnID, newTurn)
-		}
+	newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex)
+	if supersede {
+		h.conv.Supersede(turn.WithContextUsage(ctx, resp.ContextUsage), sessionRef, turnID, newTurn)
+	} else {
+		h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), sessionRef, turnID, newTurn)
 	}
 
 	switch {
@@ -1182,9 +1181,8 @@ func (h *TelegramHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 	// confirmation was persisted when the turn first stopped, and
 	// ResumeFromConfirmation sets TurnStartIndex to the end of what
 	// it was handed — so this appends exactly the new tail.
-	if newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex); len(newTurn) > 0 {
-		h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), session, cont.Request.TurnID, newTurn)
-	}
+	newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex)
+	h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), session, cont.Request.TurnID, newTurn)
 
 	switch {
 	case resp.NeedsConfirmation:

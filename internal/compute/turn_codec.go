@@ -106,6 +106,7 @@ func responseToProto(resp *turn.Response) *lobslawv1.RunTurnResponse {
 	}
 	out := &lobslawv1.RunTurnResponse{
 		Reply:                 resp.Reply,
+		ContextUsage:          resp.ContextUsage.Proto(),
 		WorkRestrictions:      resp.WorkRestrictions,
 		UntrustedExposure:     resp.UntrustedExposure,
 		ConnectorProvenance:   resp.ConnectorProvenance,
@@ -150,6 +151,7 @@ func responseFromProto(p *lobslawv1.RunTurnResponse) *turn.Response {
 	}
 	out := &turn.Response{
 		Reply:                 p.Reply,
+		ContextUsage:          turn.ContextUsageFromProto(p.ContextUsage),
 		WorkRestrictions:      p.WorkRestrictions,
 		UntrustedExposure:     p.UntrustedExposure,
 		ConnectorProvenance:   p.ConnectorProvenance,

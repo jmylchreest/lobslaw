@@ -598,9 +598,8 @@ func (h *SignalHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 		h.reply(ctx, sender, classifyAgentError(err))
 		return
 	}
-	if newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex); len(newTurn) > 0 {
-		h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), session, cont.Request.TurnID, newTurn)
-	}
+	newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex)
+	h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), session, cont.Request.TurnID, newTurn)
 	if resp.NeedsConfirmation {
 		h.raiseConfirmation(ctx, cont.Request, resp, session, sender)
 		return
