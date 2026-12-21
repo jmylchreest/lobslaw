@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -179,5 +180,35 @@ func TestSlackChannelIsDM(t *testing.T) {
 		if slackChannelIsDM(id) {
 			t.Errorf("%q was treated as a DM", id)
 		}
+	}
+}
+
+func TestStatusReportsContextOverflow(t *testing.T) {
+	conv := newConversationLog(nil, nil, ConversationConfig{}, discardLogger())
+	cs := newTestSet(true, conv)
+	ref := SessionRef{Channel: "slack", ChannelID: "thread"}
+	usage := &turn.ContextUsage{
+		PromptTokens: 21000, WindowTokens: 32000, ReserveTokens: 4096, Approximate: true,
+		Overflow: &turn.ContextBreakdown{
+			SystemPrompt: 11000, ToolDefinitions: 5000, RecalledContext: 1000,
+			Summary: 800, ReplayedHistory: 3000, LiveEvidence: 200,
+		},
+	}
+	conv.Append(turn.WithContextUsage(t.Context(), usage), ref, "turn", nil)
+	status := cs.Dispatch(t.Context(), CommandRequest{Name: "status", Session: ref})
+	for _, want := range []string{
+		"21000 prompt, 4096 reply reserve, 32000 window", "system prompt: 11000",
+		"tool definitions: 5000", "recalled context: 1000", "summary: 800",
+		"replayed history: 3000", "live evidence: 200",
+	} {
+		if !strings.Contains(status, want) {
+			t.Errorf("status missing %q: %s", want, status)
+		}
+	}
+	if err := conv.Forget(t.Context(), ref); err != nil {
+		t.Fatal(err)
+	}
+	if status := cs.Dispatch(t.Context(), CommandRequest{Name: "status", Session: ref}); strings.Contains(status, "overflow") {
+		t.Fatalf("reset kept overflow: %s", status)
 	}
 }

@@ -58,13 +58,60 @@ type Response struct {
 	ConfirmationReason    string
 }
 
-// ContextUsage describes the provider request that produced the visible reply.
+// ContextUsage describes a provider request or a request refused during context fitting.
 type ContextUsage struct {
 	PromptTokens       int
 	WindowTokens       int
 	ReserveTokens      int
+	Overflow           *ContextBreakdown
 	Approximate        bool
 	ToolOutputWithheld bool
+}
+
+// ContextBreakdown partitions the estimated prompt tokens in a refused request.
+type ContextBreakdown struct {
+	SystemPrompt    int
+	ToolDefinitions int
+	RecalledContext int
+	Summary         int
+	ReplayedHistory int
+	LiveEvidence    int
+}
+
+func (u *ContextUsage) Proto() *pb.ConsoleContextUsage {
+	if u == nil {
+		return nil
+	}
+	out := &pb.ConsoleContextUsage{
+		PromptTokens: uint64(u.PromptTokens), WindowTokens: uint64(u.WindowTokens), ReserveTokens: uint64(u.ReserveTokens),
+		Approximate: u.Approximate, ToolOutputWithheld: u.ToolOutputWithheld,
+	}
+	if b := u.Overflow; b != nil {
+		out.Overflow = &pb.ContextOverflowBreakdown{
+			SystemPrompt: uint64(b.SystemPrompt), ToolDefinitions: uint64(b.ToolDefinitions),
+			RecalledContext: uint64(b.RecalledContext), Summary: uint64(b.Summary),
+			ReplayedHistory: uint64(b.ReplayedHistory), LiveEvidence: uint64(b.LiveEvidence),
+		}
+	}
+	return out
+}
+
+func ContextUsageFromProto(p *pb.ConsoleContextUsage) *ContextUsage {
+	if p == nil {
+		return nil
+	}
+	out := &ContextUsage{
+		PromptTokens: int(p.PromptTokens), WindowTokens: int(p.WindowTokens), ReserveTokens: int(p.ReserveTokens),
+		Approximate: p.Approximate, ToolOutputWithheld: p.ToolOutputWithheld,
+	}
+	if b := p.Overflow; b != nil {
+		out.Overflow = &ContextBreakdown{
+			SystemPrompt: int(b.SystemPrompt), ToolDefinitions: int(b.ToolDefinitions),
+			RecalledContext: int(b.RecalledContext), Summary: int(b.Summary),
+			ReplayedHistory: int(b.ReplayedHistory), LiveEvidence: int(b.LiveEvidence),
+		}
+	}
+	return out
 }
 
 type contextUsageKey struct{}

@@ -209,9 +209,8 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 
 	// Persisted once, complete, after the confirmation loop so an
 	// approved-and-resumed turn is not recorded twice in halves.
-	if newTurn := newTurnMessages(resp.Messages, turnStart); len(newTurn) > 0 {
-		s.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), sessionRef, turnID, newTurn)
-	}
+	newTurn := newTurnMessages(resp.Messages, turnStart)
+	s.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), sessionRef, turnID, newTurn)
 
 	emitBotChatResult(emit, claims, resp, turnID, botID)
 	return nil
@@ -262,7 +261,7 @@ func emitBotChatResult(emit chatEmitter, claims *types.Claims, resp *turn.Respon
 	emit("reply", &pb.ConsoleBotReply{
 		Text:         resp.Reply,
 		TurnId:       turnID,
-		ContextUsage: protoContextUsage(resp.ContextUsage),
+		ContextUsage: resp.ContextUsage.Proto(),
 		// Names, not a count. A count tells you a turn was busy; only
 		// the names tell you whether the thing it SAYS it did is among
 		// them — which is the check that catches a bot reporting work

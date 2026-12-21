@@ -40,6 +40,7 @@ type ContextWindowError struct {
 	Usable          int
 	Estimated       int
 	ToolDefinitions int
+	Breakdown       turn.ContextBreakdown
 }
 
 func (e *ContextWindowError) Error() string {
@@ -97,7 +98,7 @@ func fitContextWindow(messages []Message, tools []Tool, window, reserve int) ([]
 	}
 	fit.estimatedAfter = total
 	if total > usable {
-		return nil, fit, &ContextWindowError{Window: window, Reserve: reserve, Usable: usable, Estimated: total, ToolDefinitions: toolTokens}
+		return out, fit, &ContextWindowError{Window: window, Reserve: reserve, Usable: usable, Estimated: total, ToolDefinitions: toolTokens}
 	}
 	return out, fit, nil
 }
@@ -199,7 +200,22 @@ func (a *Agent) fitAttempt(ctx context.Context, req ChatRequest, entry ProviderE
 		a.cfg.Logger.Warn("agent: checkpoint left out to fit the context window", "label", entry.Label, "window_tokens", window)
 		fitted, fit, err = fitContextWindow(withoutCheckpoints(req.Messages), req.Tools, window, reserve)
 	}
-	if err != nil {
+	if windowErr, ok := err.(*ContextWindowError); ok {
+		live := fitted
+		if req.contextFollowup {
+			// A forced wrap-up appends a user-role nudge to the active turn.
+			live = live[:len(live)-1]
+		}
+		windowErr.Breakdown = promptBreakdown(fitted, windowErr.ToolDefinitions, currentTurnStart(live), req.recalledContext)
+		split := windowErr.Breakdown
+		_, turnID := trace.FromContext(ctx)
+		a.cfg.Logger.Warn("agent: request exceeds context window",
+			"turn_id", turnID, "task_id", TaskIDFrom(ctx), "label", entry.Label,
+			"window_tokens", fit.window, "reserve_tokens", fit.reserve, "usable_tokens", fit.usable,
+			"estimated_prompt_tokens", fit.estimatedAfter, "system_prompt_tokens", split.SystemPrompt,
+			"tool_definition_tokens", split.ToolDefinitions, "recalled_context_tokens", split.RecalledContext,
+			"summary_tokens", split.Summary, "replayed_history_tokens", split.ReplayedHistory,
+			"live_evidence_tokens", split.LiveEvidence)
 		return req, fit, err
 	}
 	if fit.shortened > 0 {
@@ -211,6 +227,63 @@ func (a *Agent) fitAttempt(ctx context.Context, req ChatRequest, entry ProviderE
 	}
 	req.Messages, req.MaxTokens = fitted, reserve
 	return req, fit, nil
+}
+
+// promptBreakdown uses the same estimator as fitting, after any tool output
+// and checkpoints have been withheld. Recall shares the live user message's
+// framing, so only the incremental token cost is assigned to recall.
+func promptBreakdown(messages []Message, tools, start int, recall string) turn.ContextBreakdown {
+	split := turn.ContextBreakdown{ToolDefinitions: tools}
+	prefix := 0
+	if len(messages) > 0 && messages[0].Role == "system" {
+		split.SystemPrompt = estimateTokens(messages[0])
+		prefix++
+	}
+	if prefix < start && strings.HasPrefix(messages[prefix].Content, replaySummaryPrefix) {
+		split.Summary = estimateTokens(messages[prefix])
+		prefix++
+	}
+	split.ReplayedHistory = estimateMessages(messages[prefix:max(prefix, start)])
+	split.LiveEvidence = estimateMessages(messages[max(prefix, start):])
+	if start < len(messages) && messages[start].Role == "user" {
+		live := messages[start]
+		before := estimateTokens(live)
+		live.Content = withoutRecall(live.Content, recall)
+		split.RecalledContext = before - estimateTokens(live)
+		split.LiveEvidence -= split.RecalledContext
+	}
+	return split
+}
+
+func withoutRecall(content, recall string) string {
+	if recall != "" {
+		if content == recall {
+			return ""
+		}
+		if after, ok := strings.CutPrefix(content, recall+"\n\n"); ok {
+			return after
+		}
+	}
+	// An approval resume can render fresh recall that differs from the
+	// saved request. The original injected memory blocks carry their source.
+	for strings.HasPrefix(content, `<untrusted source="memory:recall `) {
+		_, after, ok := strings.Cut(content, "\n</untrusted>")
+		if !ok {
+			break
+		}
+		content = strings.TrimPrefix(after, "\n")
+		if strings.HasPrefix(content, "\n") {
+			return strings.TrimPrefix(content, "\n")
+		}
+	}
+	return content
+}
+
+func (e *ContextWindowError) usage() *turn.ContextUsage {
+	return &turn.ContextUsage{
+		PromptTokens: e.Estimated, WindowTokens: e.Window, ReserveTokens: e.Reserve,
+		Approximate: true, Overflow: &e.Breakdown,
+	}
 }
 
 func (fit contextFit) usage(reported int, messages []Message) *turn.ContextUsage {

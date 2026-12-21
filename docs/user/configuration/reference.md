@@ -568,6 +568,12 @@ Compaction needs a summariser. Set `[compute.roles].summariser` to choose its
 provider. With no summariser resolved, older messages can age out of replay
 without a summary.
 
+When a request still exceeds its window after fitting, the warning log and
+the conversation's `/status` show estimated tokens for the system prompt,
+tool definitions, recalled context, summary, replayed history, and live turn
+evidence alongside the reserve and window. The status entry describes the
+last refusal on the node and expires with the conversation cache.
+
 ### Classifying what a command does
 
 ```toml

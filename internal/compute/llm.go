@@ -41,7 +41,9 @@ func serverToolsDisabled(ctx context.Context) bool {
 // is a thin translator; the mock provider accepts the same shape
 // and returns scripted responses.
 type ChatRequest struct {
-	initialReplay *initialReplay
+	initialReplay   *initialReplay
+	recalledContext string
+	contextFollowup bool
 
 	// Messages is the conversation in order. First message is
 	// typically the system prompt from promptgen; subsequent

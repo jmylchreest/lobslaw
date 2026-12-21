@@ -290,6 +290,9 @@ func TestAgentContextWindowRefusalTellsTheUserWithoutRerunningTools(t *testing.T
 	if err != nil || resp == nil || resp.Reply != contextWindowIncompleteText {
 		t.Fatalf("resp %+v, err %v", resp, err)
 	}
+	if resp.ContextUsage == nil || resp.ContextUsage.Overflow == nil || resp.ContextUsage.Overflow.LiveEvidence == 0 {
+		t.Fatal("refused turn did not carry its context breakdown")
+	}
 	if *runs != 2 || env.mock.CallCount() != 1 || len(resp.ToolCalls) != 2 {
 		t.Fatalf("tools ran %d times over %d provider calls, want 2 over 1", *runs, env.mock.CallCount())
 	}
@@ -665,4 +668,49 @@ func checkpointCoverageReply(t *testing.T, req ChatRequest, summarizing bool) Mo
 		t.Fatal("final request should carry the finding and mark the early tool output as withheld")
 	}
 	return MockResponse{Content: finding}
+}
+
+func TestContextOverflowBreakdown(t *testing.T) {
+	for _, tc := range []struct {
+		name, recall      string
+		includeCheckpoint bool
+	}{
+		{name: "without recall"},
+		{name: "with recall", recall: "recalled facts"},
+		{name: "after omitting checkpoint", recall: "recalled facts", includeCheckpoint: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			system := Message{Role: "system", Content: strings.Repeat("fixed prompt ", 4000)}
+			summary := Message{Role: "user", Content: replaySummaryPrefix + "Earlier notes"}
+			history := Message{Role: "assistant", Content: "Earlier reply"}
+			live := Message{Role: "user", Content: "Current question"}
+			user := live
+			if tc.recall != "" {
+				user.Content = tc.recall + "\n\n" + user.Content
+			}
+			messages := []Message{system, summary, history, user}
+			if tc.includeCheckpoint {
+				messages = append(messages, Message{Role: turn.RoleCheckpoint, Content: "checkpoint"})
+			}
+			req := ChatRequest{Messages: messages, Tools: []Tool{{Name: "lookup"}}, recalledContext: tc.recall}
+			a := windowChainAgent(ProviderEntry{Label: "small"}, ProviderEntry{Label: "large"}, types.TrustPrivate)
+			_, fit, err := a.fitAttempt(t.Context(), req, ProviderEntry{ContextTokens: 8192})
+			refused, ok := errors.AsType[*ContextWindowError](err)
+			if !ok {
+				t.Fatalf("expected overflow, got %v", err)
+			}
+			want := turn.ContextBreakdown{
+				SystemPrompt: estimateTokens(system), ToolDefinitions: estimateToolDefinitions(req.Tools),
+				RecalledContext: estimateTokens(user) - estimateTokens(live), Summary: estimateTokens(summary),
+				ReplayedHistory: estimateTokens(history), LiveEvidence: estimateTokens(live),
+			}
+			if refused.Breakdown != want || fit.estimatedAfter != requestTokens(messages[:4], req.Tools) {
+				t.Fatalf("overflow = %+v, want %+v", refused, want)
+			}
+			usage := responseFromProto(responseToProto(&turn.Response{ContextUsage: refused.usage()})).ContextUsage
+			if *usage.Overflow != want || usage.WindowTokens != 8192 || usage.ReserveTokens != DefaultResponseReserveTokens {
+				t.Fatalf("overflow lost its breakdown or window in transit: %+v", usage)
+			}
+		})
+	}
 }
