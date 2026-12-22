@@ -348,6 +348,9 @@ func finishReasonOrEmpty(r *openAIResponse) string {
 // classifyHTTPError turns a non-2xx response into the right sentinel
 // wrapped with enough context (status + body excerpt) for triage.
 func classifyHTTPError(status int, body []byte, excerpt string) error {
+	if (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) && contextLengthCode(body) {
+		return Permanent(errProviderContextLength)
+	}
 	var err error
 	switch status {
 	case http.StatusTooManyRequests:
@@ -368,6 +371,19 @@ func classifyHTTPError(status int, body []byte, excerpt string) error {
 	// would silently disable failover for exactly the outages it
 	// exists to cover.
 	return &DriverError{Class: ClassifyHTTPStatus(status, string(body)), Err: err}
+}
+
+func contextLengthCode(body []byte) bool {
+	var payload struct {
+		Error struct {
+			Code string
+			Type string
+		}
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return false
+	}
+	return payload.Error.Code == "context_length_exceeded" || payload.Error.Type == "context_length_exceeded"
 }
 
 const maxDiagnosticBodyBytes = 64 << 10

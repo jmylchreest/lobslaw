@@ -24,7 +24,7 @@ const (
 	checkpointTimeout = 90 * time.Second
 )
 
-var errCheckpointBudget = errors.New("budget exceeded after turn checkpoint")
+var errPromptPreparationBudget = errors.New("budget exceeded while preparing the request")
 
 type checkpointKey struct{}
 
@@ -112,7 +112,10 @@ func (a *Agent) callTurnRound(ctx context.Context, req ProcessMessageRequest, me
 			checkpoint.tokenDelta = response.Usage.PromptTokens - estimated
 		}
 	}
-	if req.replay != nil && response.input != nil {
+	if response.keepInput {
+		return response, response.input, nil
+	}
+	if response.input != nil {
 		messages = response.input
 	}
 	return response, restoreCheckpoints(messages, response.sent), nil
@@ -166,7 +169,7 @@ func (a *Agent) maybeCheckpoint(ctx context.Context, req *ChatRequest, entry Pro
 		return err
 	}
 	if BudgetFrom(ctx).Check().Exceeded {
-		return errCheckpointBudget
+		return errPromptPreparationBudget
 	}
 	return nil
 }

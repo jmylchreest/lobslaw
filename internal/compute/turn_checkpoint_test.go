@@ -130,14 +130,16 @@ func TestTurnCheckpointNeverStopsAViableTurn(t *testing.T) {
 		}
 		off, _ := run(false)
 		on, env := run(true)
-		if off.Reply != on.Reply {
-			t.Fatalf("size %d: checkpoints changed the reply from %q to %q", size, off.Reply, on.Reply)
+		if off.Reply == "done" && on.Reply != "done" {
+			t.Fatalf("size %d: checkpoint stopped a viable turn with %q", size, on.Reply)
 		}
 		calls := env.mock.Calls()
 		saved := slices.ContainsFunc(on.Messages, isTurnCheckpoint)
 		switch {
-		case off.Reply != "done":
+		case on.Reply != "done":
 			outcomes["too large"]++
+		case off.Reply != "done":
+			outcomes["recovered"]++
 		case len(calls) == 1:
 			outcomes["skipped"]++
 		case slices.ContainsFunc(calls[len(calls)-1].Messages, isTurnCheckpoint):
@@ -149,7 +151,7 @@ func TestTurnCheckpointNeverStopsAViableTurn(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"sent", "left out", "skipped", "too large"} {
+	for _, want := range []string{"sent", "left out", "skipped", "too large", "recovered"} {
 		if outcomes[want] == 0 {
 			t.Errorf("no size reached the %q case: %v", want, outcomes)
 		}

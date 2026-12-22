@@ -33,17 +33,21 @@ var withheldMarkerPattern = regexp.MustCompile(`\[(\d+) bytes of this tool resul
 // untrustedClosers are the closing lines toolResultMessage can end a tool result with.
 var untrustedClosers = []string{"\n</untrusted>\n", "\n</untrusted-user>\n"}
 
-// ContextWindowError reports a request whose non-reducible parts cannot fit the provider's context window.
+// ContextWindowError reports a fit refusal or an upstream context-length rejection.
 type ContextWindowError struct {
-	Window          int
-	Reserve         int
-	Usable          int
-	Estimated       int
-	ToolDefinitions int
-	Breakdown       turn.ContextBreakdown
+	Window           int
+	Reserve          int
+	Usable           int
+	Estimated        int
+	ToolDefinitions  int
+	Breakdown        turn.ContextBreakdown
+	ProviderRejected bool
 }
 
 func (e *ContextWindowError) Error() string {
+	if e.ProviderRejected {
+		return fmt.Sprintf("provider rejected the request length (estimated %d prompt tokens)", e.Estimated)
+	}
 	return fmt.Sprintf("request needs about %d tokens but only %d fit a %d-token context window after %d reserved for the reply and %d%% estimation headroom; "+
 		"tool definitions take about %d and every tool result is already reduced, so shorten the system prompt or compute.context.tail_tokens, offer fewer tools, or raise the provider's context_tokens",
 		e.Estimated, e.Usable, e.Window, e.Reserve, contextHeadroomPercent, e.ToolDefinitions)
@@ -73,7 +77,7 @@ func fitContextWindow(messages []Message, tools []Tool, window, reserve int) ([]
 		if total <= usable {
 			break
 		}
-		if messages[i].Role != "tool" {
+		if messages[i].Role != "tool" || pendingRecoveryResult(messages[i]) {
 			continue
 		}
 		// Repeats because the marker and per-token rounding can leave the first cut a few tokens short.
@@ -307,7 +311,7 @@ func (fit contextFit) usage(reported int, messages []Message) *turn.ContextUsage
 func containsWithheldToolOutput(messages []Message) bool {
 	for _, message := range messages {
 		if message.Role == "tool" {
-			if _, withheld := cutWithheldMarker(message.Content); withheld > 0 {
+			if _, withheld := cutWithheldMarker(message.Content); withheld > 0 || toolResultBody(message.Content) == recoveredToolResultMarker {
 				return true
 			}
 		}
