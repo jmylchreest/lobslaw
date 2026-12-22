@@ -1413,6 +1413,9 @@ func (a *Agent) llmCallFailed(ctx context.Context, req ProcessMessageRequest, me
 		return resp, nil
 	}
 	if interrupted, ok := errors.AsType[*recoveryInterrupted](err); ok {
+		if errors.Is(interrupted, context.DeadlineExceeded) && ctx.Err() == context.DeadlineExceeded {
+			return a.interruptedLLMCall(ctx, req, messages, resp)
+		}
 		return resp, interrupted.Unwrap()
 	}
 	if fallbackMessages != nil && canKeepReviewAnswer(ctx, err) {

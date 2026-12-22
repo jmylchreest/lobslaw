@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -292,21 +294,161 @@ func TestContextRecoveryStopsWhenFixedPromptOverflows(t *testing.T) {
 	}
 }
 
+func TestContextRecoveryDeadlineWrapUp(t *testing.T) {
+	t.Parallel()
+	for _, phase := range []string{"ordinary call", "fold", "retry"} {
+		for _, remote := range []bool{false, true} {
+			name := phase
+			if remote {
+				name += "/remote"
+			}
+			t.Run(name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					ctx, cancel := context.WithTimeout(context.WithValue(t.Context(), turnTransportKey{}, remote), time.Second)
+					defer cancel()
+					var calls []string
+					provider := deadlineProvider(func(callCtx context.Context, req ChatRequest) (*ChatResponse, error) {
+						last := req.Messages[len(req.Messages)-1].Content
+						stage := "ordinary call"
+						switch {
+						case strings.HasPrefix(last, "This turn has run too long."):
+							stage = "wrap-up"
+						case req.Messages[0].Content == recoveryPrompt:
+							stage = "fold"
+						case strings.HasPrefix(req.Messages[1].Content, replaySummaryPrefix):
+							stage = "retry"
+						}
+						calls = append(calls, stage)
+						if stage == phase {
+							<-callCtx.Done()
+							return nil, callCtx.Err()
+						}
+						switch stage {
+						case "ordinary call":
+							return nil, Permanent(errProviderContextLength)
+						case "fold":
+							return &ChatResponse{Content: "Earlier discussion covered the plan."}, nil
+						case "wrap-up":
+							deadline, ok := callCtx.Deadline()
+							if callCtx.Err() != nil || !ok || time.Until(deadline) != 2*time.Second || len(req.Tools) != 0 {
+								t.Fatal("wrap-up needs a fresh, bounded context and no tools")
+							}
+							return &ChatResponse{Content: "Progress before timeout."}, nil
+						default:
+							t.Fatalf("unexpected call sequence: %v", calls)
+							return nil, nil
+						}
+					})
+					registry := NewProviderRegistry()
+					registry.Register(ProviderEntry{Label: "small", Client: provider, ContextTokens: 8192})
+					agent, err := NewAgent(AgentConfig{Provider: provider, Providers: registry, PrimaryLabel: "small",
+						ContextBudget: DefaultContextBudget(), SummaryTimeout: 2 * time.Second, Logger: quietLog()})
+					if err != nil {
+						t.Fatal(err)
+					}
+					resp, err := agent.RunToolCallLoop(ctx, ProcessMessageRequest{
+						SystemPrompt: "Answer concisely.", Message: "Continue.", Budget: mkBudget(t, BudgetCaps{}),
+						Tools:               []Tool{{Name: "read"}},
+						ConversationHistory: []Message{{Role: "user", Seq: 1, Content: strings.Repeat("Earlier request. ", 150)}},
+					})
+					if remote {
+						if !errors.Is(err, context.DeadlineExceeded) || (resp != nil && resp.Reply != "") || calls[len(calls)-1] != phase {
+							t.Fatalf("abandoned turn returned reply %+v, error %v, calls %v", resp, err, calls)
+						}
+					} else if err != nil || resp == nil || resp.Reply != "Progress before timeout." ||
+						len(calls) < 2 || calls[len(calls)-2] != phase || calls[len(calls)-1] != "wrap-up" {
+						t.Fatalf("timeout returned reply %+v, error %v, calls %v", resp, err, calls)
+					}
+				})
+			})
+		}
+	}
+}
+
+func TestContextRecoveryFitsFoldNote(t *testing.T) {
+	t.Parallel()
+	const window = 8192
+	latest := strings.Repeat("current request. ", 690)
+	for _, note := range []struct {
+		name, text string
+	}{
+		{"short", "Earlier plan."},
+		{"long", "Earlier plan. " + strings.Repeat("More detail about the plan. ", 65)},
+	} {
+		t.Run(note.name, func(t *testing.T) {
+			env := newWindowAgent(t, window, func(req ChatRequest, index int) (MockResponse, error) {
+				switch index {
+				case 0:
+					if req.Messages[0].Content != recoveryPrompt || len(note.text) >= req.MaxTokens*estimatedBytesPerToken {
+						t.Fatal("expected local overflow and a fold response within its allowance")
+					}
+					return MockResponse{Content: note.text}, nil
+				case 1:
+					if req.Messages[len(req.Messages)-1].Content != latest || !strings.Contains(req.Messages[1].Content, "Earlier plan.") ||
+						requestTokens(req.Messages, req.Tools) > usableTokens(window) {
+						t.Fatal("retry lost the latest request or a fitting fold note")
+					}
+					if note.name == "long" && strings.Contains(req.Messages[1].Content, strings.TrimSpace(note.text)) {
+						t.Fatal("long note did not need shortening")
+					}
+					return MockResponse{Content: "Done."}, nil
+				default:
+					t.Fatal("expected one fold and one retry")
+					return MockResponse{}, nil
+				}
+			})
+			resp, err := env.agent.RunToolCallLoop(t.Context(), ProcessMessageRequest{
+				SystemPrompt: "Answer concisely.", Message: latest, Budget: mkBudget(t, BudgetCaps{}),
+				ConversationHistory: []Message{{Role: "user", Content: strings.Repeat("Earlier request. ", 200)}},
+			})
+			if err != nil || resp == nil {
+				t.Fatalf("recovery with %s note failed: %v", note.name, err)
+			}
+			if resp.Reply != "Done." || env.mock.CallCount() != 2 {
+				t.Fatalf("recovery with %s note returned %q after %d calls", note.name, resp.Reply, env.mock.CallCount())
+			}
+		})
+	}
+}
+
+func TestRecoveryFitsCompletedResultQuotingConfirmation(t *testing.T) {
+	t.Parallel()
+	const window = 8192
+	call := ToolCall{ID: "manual", Name: "read"}
+	for _, body := range []string{"Ordinary output. ", ErrRequireConfirm.Error() + ": example policy. "} {
+		result := toolResultMessage(call, ToolInvocation{Output: body + strings.Repeat("reference material ", 800)})
+		messages := []Message{
+			{Role: "user", Content: "Read the manual."},
+			{Role: "assistant", ToolCalls: []ToolCall{call}},
+			result,
+		}
+		fitted, fit, err := fitContextWindow(messages, nil, window, DefaultResponseReserveTokens)
+		if err != nil || fit.shortened != 1 || fitted[2].Content == result.Content || pendingRecoveryResult(result) {
+			t.Fatalf("completed output beginning %q should fit with withholding, fit %+v, error %v", body, fit, err)
+		}
+	}
+}
+
 func TestRecoveryKeepsPendingRound(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []string{"budget", "prepared approval"} {
+	for _, kind := range []string{"budget", "prepared approval", "saved refusal"} {
 		t.Run(kind, func(t *testing.T) {
 			latest := Message{Role: "user", Content: "  Exact latest request\nそのまま  "}
 			call := Message{Role: "assistant", ToolCalls: []ToolCall{{ID: "pending", Arguments: `{"value": "original"}`}}}
 			pending := Message{Role: "tool", ToolCallID: "pending", Content: strings.Repeat("Exact approval prompt. ", 200)}
-			if kind == "budget" {
+			switch kind {
+			case "budget":
 				pending.BudgetPending = true
-			} else {
+			case "prepared approval":
 				pending.PreparedToolCall = &turn.PreparedToolCall{
 					CallID: "pending", OriginalArguments: call.ToolCalls[0].Arguments,
 					Params:    map[string]string{"value": "prepared"},
 					Approvals: []turn.PreparedApproval{{Action: "invoke", Resource: "example"}},
 				}
+			case "saved refusal":
+				pending = toolResultMessage(call.ToolCalls[0], ToolInvocation{
+					Error: ErrRequireConfirm.Error() + ": " + pending.Content,
+				})
 			}
 			messages := []Message{
 				{Role: "user", Content: strings.Repeat("history", 300)},

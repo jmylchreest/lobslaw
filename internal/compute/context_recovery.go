@@ -152,8 +152,20 @@ func (a *Agent) foldAndRetry(ctx context.Context, state *turnRecovery, req ChatR
 	if summary == "" {
 		return nil, nil, refusal
 	}
-	plan.after[recoverySummaryIndex(plan.after)] = recoverySummary(summary)
+	index := recoverySummaryIndex(plan.after)
+	summary = promptgen.NeutraliseDelimiters(summary)
+	plan.after[index] = recoverySummary(summary)
 	reduced, _ := plan.apply(req.Messages)
+	if refusal.Window > 0 {
+		// Measure the rendered note, including its framing, after the fitter
+		// has withheld whatever tool output it can. Trim any remaining excess.
+		_, fit, err := fitContextWindow(withoutCheckpoints(reduced), req.Tools, refusal.Window, refusal.Reserve)
+		if err != nil {
+			excessBytes := (fit.estimatedAfter - fit.usable) * estimatedBytesPerToken
+			plan.after[index] = recoverySummary(truncateAtRune(summary, len(summary)-excessBytes))
+			reduced[index] = plan.after[index]
+		}
+	}
 	if estimateMessages(reduced) >= estimateMessages(req.Messages) {
 		return nil, nil, refusal
 	}
@@ -295,7 +307,14 @@ func recoverableRounds(fold *recoveryFold, messages []Message, start int) int {
 }
 
 func pendingRecoveryResult(result Message) bool {
-	return result.BudgetPending || result.PreparedToolCall != nil || strings.Contains(result.Content, ErrRequireConfirm.Error())
+	if result.BudgetPending || result.PreparedToolCall != nil {
+		return true
+	}
+	// Older confirmations and gates that run before preparation use the
+	// saved error envelope. A completed result has an output envelope.
+	header, body, _ := splitToolResult(result.Content)
+	return strings.HasPrefix(header, `<untrusted source="tool:`) && strings.HasSuffix(header, ":error\">\n") &&
+		(body == ErrRequireConfirm.Error() || strings.HasPrefix(body, ErrRequireConfirm.Error()+": "))
 }
 
 func providerContextRejected(err error) bool {
