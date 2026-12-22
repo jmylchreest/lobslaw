@@ -19,6 +19,8 @@ describe("generated console contracts", () => {
    '{"id":"reader","messageCeilings":{}}',
    '{"id":"reader","messageCeilings":{"values":{"worker":{}}}}',
    '{"id":"reader","messageCeilings":{"values":{"worker":{"allow":["read_file","reversible"]}}}}',
+   '{"id":"reader","notifyOwnerWhenExposed":false}',
+   '{"id":"reader","notifyOwnerWhenExposed":true,"messageCeilings":{"values":{"worker":{"trustedHandoff":true}}}}',
   ]) {
    const patch = fromJsonString(ConsoleBotPatchSchema, raw);
    const restored = fromBinary(ConsoleBotPatchSchema, toBinary(ConsoleBotPatchSchema, patch));

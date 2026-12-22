@@ -410,6 +410,16 @@ and archive validation reject it. Reapply the setting after activation. There is
 no backfill or new bucket. Each turn resolves its own bot setting, including
 resumed tasks and delegated work, so one bot's `deny` does not affect another.
 
+### Notify the owner from an exposed turn
+
+Owners can set `notify_owner_when_exposed` on their bot through the console API.
+It defaults to false. When enabled, builtin `notify` skips the exposure
+confirmation if `user_id` is omitted or is the bot owner's canonical user ID.
+For an exempt call, delivery uses the owner's bound address for the channel
+when there is an inbound conversation. Other destinations follow the usual
+exposure rules. Promptguard findings still require confirmation, and
+`exposed_actions = "deny"` still refuses the call.
+
 ### Model chain
 
 `BotRecord.model_role` names a `[[compute.chains]]` label the bot's turns run on.
@@ -457,3 +467,14 @@ an oversized or malformed inherited conjunction becomes a deny-all ceiling.
 Reading or listing legacy inbox items derives a missing promptguard finding before
 returning content, so working an item through an inbox tool retains the same
 write and execution approval requirement as ordinary task admission.
+
+### Trusted hand-off edges
+
+Owners can set `trusted_handoff: true` on a recipient's entry in the sending
+bot's `message_ceilings` map. Builtin `inbox_post` skips exposure confirmation
+only for that exact, same-owner recipient on an existing `may_message` edge.
+Other destinations and tools follow their usual rules. Promptguard findings
+still require confirmation, and `exposed_actions = "deny"` still refuses the
+call. The recipient inherits the ceiling, exposure and connector provenance.
+An empty `allow` still denies every tool, and the recipient's own actions remain
+subject to its normal approval rules.

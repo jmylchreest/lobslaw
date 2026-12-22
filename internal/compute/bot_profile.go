@@ -16,11 +16,12 @@ import (
 // Resolved once at the start of a turn and never re-read, so a bot
 // re-instructed mid-turn finishes under the brief it started with.
 type BotProfile struct {
-	MessageCeilings map[string]*pb.ToolCeiling
-	ExposedActions  types.ExposedActions
-	ID              string
-	DisplayName     string
-	Instructions    string
+	NotifyOwnerWhenExposed bool
+	MessageCeilings        map[string]*pb.ToolCeiling
+	ExposedActions         types.ExposedActions
+	ID                     string
+	DisplayName            string
+	Instructions           string
 	// Owner is the human principal this bot serves — "user:alice".
 	Owner         string
 	IsCoordinator bool
@@ -119,6 +120,7 @@ type BotResolver interface {
 var ErrBotDisabled = errors.New("bot is disabled")
 
 type exposedActionsKey struct{}
+type notifyOwnerWhenExposedKey struct{}
 
 // Each turn replaces inherited settings so a parent's choice cannot weaken a child bot.
 func withExposedActions(ctx context.Context, bot *BotProfile) context.Context {
@@ -129,5 +131,10 @@ func withExposedActions(ctx context.Context, bot *BotProfile) context.Context {
 			mode = bot.ExposedActions
 		}
 	}
-	return context.WithValue(ctx, exposedActionsKey{}, mode)
+	ctx = context.WithValue(ctx, exposedActionsKey{}, mode)
+	botID := ""
+	if bot != nil && bot.NotifyOwnerWhenExposed {
+		botID = bot.ID
+	}
+	return context.WithValue(ctx, notifyOwnerWhenExposedKey{}, botID)
 }

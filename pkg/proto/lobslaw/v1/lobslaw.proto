@@ -1363,6 +1363,8 @@ message ToolCeiling {
   repeated string allow = 1;
   string sender = 2;
   string recipient = 3;
+  // Sender-owned opt-in on message_ceilings for an exposed inbox_post.
+  bool trusted_handoff = 4;
 }
 
 // Runner-owned restrictions are conjunctive and survive every work handoff.
@@ -1412,6 +1414,7 @@ message BotRecord {
   // Contract 9: approve (default), deny or off; unknown values require approval.
   string exposed_actions = 19;
   map<string, ToolCeiling> message_ceilings = 20;
+  bool notify_owner_when_exposed = 21;
 }
 
 // BotBudget caps one of this bot's turns. Zero on a field takes the
@@ -3078,6 +3081,7 @@ message ConsoleBot {
   string model_role = 15;
   // The chains the node holding this bot accepts for model_role.
   repeated string model_role_choices = 16;
+  bool notify_owner_when_exposed = 17;
 }
 message ConsoleBots {
   repeated ConsoleBot bots = 1;
@@ -3249,6 +3253,7 @@ message ConsoleBotPatch {
   ConsoleCeilings message_ceilings = 11;
   // A [[compute.chains]] label; empty keeps the node's routing.
   optional string model_role = 12;
+  optional bool notify_owner_when_exposed = 13;
 }
 message ConsoleGroupWrite {
   string id = 1;

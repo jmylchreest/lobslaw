@@ -9524,12 +9524,14 @@ func (x *EmotiveStyleTune) GetEmojiUsage() string {
 // not a second authorisation system. Empty means the node default.
 // Operator-declared alternatives within one ceiling; an empty list permits no tools.
 type ToolCeiling struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Allow         []string               `protobuf:"bytes,1,rep,name=allow,proto3" json:"allow,omitempty"`
-	Sender        string                 `protobuf:"bytes,2,opt,name=sender,proto3" json:"sender,omitempty"`
-	Recipient     string                 `protobuf:"bytes,3,opt,name=recipient,proto3" json:"recipient,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Allow     []string               `protobuf:"bytes,1,rep,name=allow,proto3" json:"allow,omitempty"`
+	Sender    string                 `protobuf:"bytes,2,opt,name=sender,proto3" json:"sender,omitempty"`
+	Recipient string                 `protobuf:"bytes,3,opt,name=recipient,proto3" json:"recipient,omitempty"`
+	// Sender-owned opt-in on message_ceilings for an exposed inbox_post.
+	TrustedHandoff bool `protobuf:"varint,4,opt,name=trusted_handoff,json=trustedHandoff,proto3" json:"trusted_handoff,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ToolCeiling) Reset() {
@@ -9581,6 +9583,13 @@ func (x *ToolCeiling) GetRecipient() string {
 		return x.Recipient
 	}
 	return ""
+}
+
+func (x *ToolCeiling) GetTrustedHandoff() bool {
+	if x != nil {
+		return x.TrustedHandoff
+	}
+	return false
 }
 
 // Runner-owned restrictions are conjunctive and survive every work handoff.
@@ -9676,10 +9685,11 @@ type BotRecord struct {
 	// retain this principal. Tombstones travel with portable bot archives.
 	Deleted bool `protobuf:"varint,18,opt,name=deleted,proto3" json:"deleted,omitempty"`
 	// Contract 9: approve (default), deny or off; unknown values require approval.
-	ExposedActions  string                  `protobuf:"bytes,19,opt,name=exposed_actions,json=exposedActions,proto3" json:"exposed_actions,omitempty"`
-	MessageCeilings map[string]*ToolCeiling `protobuf:"bytes,20,rep,name=message_ceilings,json=messageCeilings,proto3" json:"message_ceilings,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	ExposedActions         string                  `protobuf:"bytes,19,opt,name=exposed_actions,json=exposedActions,proto3" json:"exposed_actions,omitempty"`
+	MessageCeilings        map[string]*ToolCeiling `protobuf:"bytes,20,rep,name=message_ceilings,json=messageCeilings,proto3" json:"message_ceilings,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	NotifyOwnerWhenExposed bool                    `protobuf:"varint,21,opt,name=notify_owner_when_exposed,json=notifyOwnerWhenExposed,proto3" json:"notify_owner_when_exposed,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *BotRecord) Reset() {
@@ -9850,6 +9860,13 @@ func (x *BotRecord) GetMessageCeilings() map[string]*ToolCeiling {
 		return x.MessageCeilings
 	}
 	return nil
+}
+
+func (x *BotRecord) GetNotifyOwnerWhenExposed() bool {
+	if x != nil {
+		return x.NotifyOwnerWhenExposed
+	}
+	return false
 }
 
 // BotBudget caps one of this bot's turns. Zero on a field takes the
@@ -18945,9 +18962,10 @@ type ConsoleBot struct {
 	MessageCeilings map[string]*ToolCeiling `protobuf:"bytes,14,rep,name=message_ceilings,json=messageCeilings,proto3" json:"message_ceilings,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	ModelRole       string                  `protobuf:"bytes,15,opt,name=model_role,json=modelRole,proto3" json:"model_role,omitempty"`
 	// The chains the node holding this bot accepts for model_role.
-	ModelRoleChoices []string `protobuf:"bytes,16,rep,name=model_role_choices,json=modelRoleChoices,proto3" json:"model_role_choices,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	ModelRoleChoices       []string `protobuf:"bytes,16,rep,name=model_role_choices,json=modelRoleChoices,proto3" json:"model_role_choices,omitempty"`
+	NotifyOwnerWhenExposed bool     `protobuf:"varint,17,opt,name=notify_owner_when_exposed,json=notifyOwnerWhenExposed,proto3" json:"notify_owner_when_exposed,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *ConsoleBot) Reset() {
@@ -19090,6 +19108,13 @@ func (x *ConsoleBot) GetModelRoleChoices() []string {
 		return x.ModelRoleChoices
 	}
 	return nil
+}
+
+func (x *ConsoleBot) GetNotifyOwnerWhenExposed() bool {
+	if x != nil {
+		return x.NotifyOwnerWhenExposed
+	}
+	return false
 }
 
 type ConsoleBots struct {
@@ -20890,9 +20915,10 @@ type ConsoleBotPatch struct {
 	GroupId         *string                `protobuf:"bytes,9,opt,name=group_id,json=groupId,proto3,oneof" json:"group_id,omitempty"`
 	MessageCeilings *ConsoleCeilings       `protobuf:"bytes,11,opt,name=message_ceilings,json=messageCeilings,proto3" json:"message_ceilings,omitempty"`
 	// A [[compute.chains]] label; empty keeps the node's routing.
-	ModelRole     *string `protobuf:"bytes,12,opt,name=model_role,json=modelRole,proto3,oneof" json:"model_role,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ModelRole              *string `protobuf:"bytes,12,opt,name=model_role,json=modelRole,proto3,oneof" json:"model_role,omitempty"`
+	NotifyOwnerWhenExposed *bool   `protobuf:"varint,13,opt,name=notify_owner_when_exposed,json=notifyOwnerWhenExposed,proto3,oneof" json:"notify_owner_when_exposed,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *ConsoleBotPatch) Reset() {
@@ -21007,6 +21033,13 @@ func (x *ConsoleBotPatch) GetModelRole() string {
 		return *x.ModelRole
 	}
 	return ""
+}
+
+func (x *ConsoleBotPatch) GetNotifyOwnerWhenExposed() bool {
+	if x != nil && x.NotifyOwnerWhenExposed != nil {
+		return *x.NotifyOwnerWhenExposed
+	}
+	return false
 }
 
 type ConsoleGroupWrite struct {
@@ -26723,14 +26756,15 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\n" +
 	"\b_sarcasmB\b\n" +
 	"\x06_humorB\x0e\n" +
-	"\f_emoji_usage\"Y\n" +
+	"\f_emoji_usage\"\x82\x01\n" +
 	"\vToolCeiling\x12\x14\n" +
 	"\x05allow\x18\x01 \x03(\tR\x05allow\x12\x16\n" +
 	"\x06sender\x18\x02 \x01(\tR\x06sender\x12\x1c\n" +
-	"\trecipient\x18\x03 \x01(\tR\trecipient\"a\n" +
+	"\trecipient\x18\x03 \x01(\tR\trecipient\x12'\n" +
+	"\x0ftrusted_handoff\x18\x04 \x01(\bR\x0etrustedHandoff\"a\n" +
 	"\x10WorkRestrictions\x123\n" +
 	"\bceilings\x18\x01 \x03(\v2\x17.lobslaw.v1.ToolCeilingR\bceilings\x12\x18\n" +
-	"\aflagged\x18\x02 \x01(\bR\aflagged\"\xc2\x06\n" +
+	"\aflagged\x18\x02 \x01(\bR\aflagged\"\xfd\x06\n" +
 	"\tBotRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12 \n" +
@@ -26758,7 +26792,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x05owner\x18\x11 \x01(\tR\x05owner\x12\x18\n" +
 	"\adeleted\x18\x12 \x01(\bR\adeleted\x12'\n" +
 	"\x0fexposed_actions\x18\x13 \x01(\tR\x0eexposedActions\x12U\n" +
-	"\x10message_ceilings\x18\x14 \x03(\v2*.lobslaw.v1.BotRecord.MessageCeilingsEntryR\x0fmessageCeilings\x1a[\n" +
+	"\x10message_ceilings\x18\x14 \x03(\v2*.lobslaw.v1.BotRecord.MessageCeilingsEntryR\x0fmessageCeilings\x129\n" +
+	"\x19notify_owner_when_exposed\x18\x15 \x01(\bR\x16notifyOwnerWhenExposed\x1a[\n" +
 	"\x14MessageCeilingsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
 	"\x05value\x18\x02 \x01(\v2\x17.lobslaw.v1.ToolCeilingR\x05value:\x028\x01\"\x7f\n" +
@@ -27623,7 +27658,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x12\n" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\"=\n" +
 	"\fConsoleTools\x12-\n" +
-	"\x05tools\x18\x01 \x03(\v2\x17.lobslaw.v1.ConsoleToolR\x05tools\"\x9d\x05\n" +
+	"\x05tools\x18\x01 \x03(\v2\x17.lobslaw.v1.ConsoleToolR\x05tools\"\xd8\x05\n" +
 	"\n" +
 	"ConsoleBot\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
@@ -27646,7 +27681,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x10message_ceilings\x18\x0e \x03(\v2+.lobslaw.v1.ConsoleBot.MessageCeilingsEntryR\x0fmessageCeilings\x12\x1d\n" +
 	"\n" +
 	"model_role\x18\x0f \x01(\tR\tmodelRole\x12,\n" +
-	"\x12model_role_choices\x18\x10 \x03(\tR\x10modelRoleChoices\x1a[\n" +
+	"\x12model_role_choices\x18\x10 \x03(\tR\x10modelRoleChoices\x129\n" +
+	"\x19notify_owner_when_exposed\x18\x11 \x01(\bR\x16notifyOwnerWhenExposed\x1a[\n" +
 	"\x14MessageCeilingsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
 	"\x05value\x18\x02 \x01(\v2\x17.lobslaw.v1.ToolCeilingR\x05value:\x028\x01\"9\n" +
@@ -27804,7 +27840,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x06values\x18\x01 \x03(\v2'.lobslaw.v1.ConsoleCeilings.ValuesEntryR\x06values\x1aR\n" +
 	"\vValuesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
-	"\x05value\x18\x02 \x01(\v2\x17.lobslaw.v1.ToolCeilingR\x05value:\x028\x01\"\xfd\x04\n" +
+	"\x05value\x18\x02 \x01(\v2\x17.lobslaw.v1.ToolCeilingR\x05value:\x028\x01\"\xdb\x05\n" +
 	"\x0fConsoleBotPatch\x12,\n" +
 	"\x0fexposed_actions\x18\n" +
 	" \x01(\tH\x00R\x0eexposedActions\x88\x01\x01\x12\x0e\n" +
@@ -27820,7 +27856,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\bgroup_id\x18\t \x01(\tH\x06R\agroupId\x88\x01\x01\x12F\n" +
 	"\x10message_ceilings\x18\v \x01(\v2\x1b.lobslaw.v1.ConsoleCeilingsR\x0fmessageCeilings\x12\"\n" +
 	"\n" +
-	"model_role\x18\f \x01(\tH\aR\tmodelRole\x88\x01\x01B\x12\n" +
+	"model_role\x18\f \x01(\tH\aR\tmodelRole\x88\x01\x01\x12>\n" +
+	"\x19notify_owner_when_exposed\x18\r \x01(\bH\bR\x16notifyOwnerWhenExposed\x88\x01\x01B\x12\n" +
 	"\x10_exposed_actionsB\v\n" +
 	"\t_revisionB\x0f\n" +
 	"\r_display_nameB\x0e\n" +
@@ -27829,7 +27866,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\n" +
 	"\b_enabledB\v\n" +
 	"\t_group_idB\r\n" +
-	"\v_model_role\"\xb5\x01\n" +
+	"\v_model_roleB\x1c\n" +
+	"\x1a_notify_owner_when_exposed\"\xb5\x01\n" +
 	"\x11ConsoleGroupWrite\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +

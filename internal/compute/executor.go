@@ -55,6 +55,9 @@ type InvokeResult struct {
 // ExecutorConfig tunes executor behaviour. Zero values take safe
 // defaults.
 type ExecutorConfig struct {
+	// Bots resolves owner-managed inbox edges for exposure confirmation.
+	Bots BotResolver
+
 	// PolicyFallback evaluates explicitly supported operations when this node
 	// has no local policy engine. Unavailable or unsupported operations must fail.
 	PolicyFallback func(context.Context, *types.Claims, string, string) (policy.Decision, error)
@@ -243,7 +246,8 @@ func (e *Executor) Invoke(ctx context.Context, req InvokeRequest) (result *Invok
 	if err := e.PolicyAllow(ctx, req.Claims, "tool:exec", tool.Name); err != nil {
 		return nil, err
 	}
-	if err := e.confirmInvocationExposure(ctx, req.Claims, tool, req.Params); err != nil {
+	ctx, err = e.confirmInvocationExposure(ctx, req.Claims, tool, req.Params)
+	if err != nil {
 		return nil, err
 	}
 	// A sensitive-but-not-secret path escalates a policy allow to a
@@ -647,10 +651,10 @@ func (e *Executor) hasPreHooks(tool, turn string, claims *types.Claims) bool {
 }
 
 // confirmTurnExposure is independent of reusable policy grants and never widens a denial.
-func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef, params map[string]string) error {
+func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef, params map[string]string) (context.Context, error) {
 	name := tool.Name
 	if edge := turn.CeilingRefusal(ctx, name, tool.RiskTier); edge != "" {
-		return fmt.Errorf("%w: tool %q exceeds ceiling %s", ErrPolicyDenied, name, edge)
+		return ctx, fmt.Errorf("%w: tool %q exceeds ceiling %s", ErrPolicyDenied, name, edge)
 	}
 	mode, _ := ctx.Value(exposedActionsKey{}).(types.ExposedActions)
 	builtin := strings.HasPrefix(tool.Path, BuiltinScheme)
@@ -674,7 +678,10 @@ func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef,
 		}
 		// Deny applies to the stricter private-data case too; off never disables it.
 		if mode == types.ExposedActionsDeny {
-			return fmt.Errorf("%w: exposed_actions=%q refuses %s: %s", ErrPolicyDenied, mode, name, reason)
+			return ctx, fmt.Errorf("%w: exposed_actions=%q refuses %s: %s", ErrPolicyDenied, mode, name, reason)
+		}
+		if exemptCtx, ok := e.exposureExemption(ctx, tool, params); ok {
+			return exemptCtx, nil
 		}
 	}
 	// Undeclared effects cannot prove an external tool read-only; execution always needs approval.
@@ -682,9 +689,9 @@ func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef,
 		reason = flaggedWorkReason
 	}
 	if reason == "" || turnApproved(ctx, turnExposureAction, name) {
-		return nil
+		return ctx, nil
 	}
-	return &ConfirmationRequest{inner: ErrRequireConfirm, Action: turnExposureAction, Resource: name, Summary: reason}
+	return ctx, &ConfirmationRequest{inner: ErrRequireConfirm, Action: turnExposureAction, Resource: name, Summary: reason}
 }
 
 // Skills have no builtin risk declaration, so sending their arguments counts as communication.
@@ -703,5 +710,6 @@ func (e *Executor) checkSkillPolicy(ctx context.Context, claims *types.Claims, n
 		unexempt.OperatorRead = false
 		tool = &unexempt
 	}
-	return e.confirmTurnExposure(ctx, tool, nil)
+	_, err := e.confirmTurnExposure(ctx, tool, nil)
+	return err
 }

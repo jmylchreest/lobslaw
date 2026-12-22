@@ -81,6 +81,21 @@ Files that people send through a channel, saved under `gateway.incoming_dir`, ar
 
 On a turn that has read untrusted content, `pinned_remember` also needs approval, because a pinned note reaches the system prompt of every later turn. So do `schedule_create`, `watch_create`, `commitment_create`, `task_create` and a `schedule_update` that changes `prompt`, `when` or `notify_on`, because each sets up work that runs after the turn ends. Pausing or resuming a routine and saving a checkpoint need none. With `exposed_actions = "deny"` they are refused. A scheduled run has nobody to ask, so it stops with an approval error.
 
+Owners can opt in to two exceptions through the bot console API.
+
+- Set `trusted_handoff` on a `message_ceilings` entry to skip exposure approval
+  for builtin `inbox_post` to that exact same-owner bot on a permitted edge.
+  The posted work keeps its ceiling, exposure and connector provenance, so the
+  recipient's own actions still face the usual gates. An empty `allow` permits
+  no tools.
+- Set `notify_owner_when_exposed` to skip exposure approval for builtin `notify`
+  to the bot's own owner. Omit `user_id` to reach the owner, or supply the owner's
+  canonical user ID explicitly.
+
+Both settings default to false. Other destinations follow the usual exposure
+rules. Explicit `exposed_actions = "deny"` still refuses the call, and promptguard
+findings still require approval.
+
 ## `[security]`
 
 ```toml

@@ -11,15 +11,17 @@ import (
 
 // Edge settings are trusted operator data; model arguments cannot supply or replace a ceiling.
 func messageRestrictions(ctx context.Context, bots compute.BotResolver, sender, recipient string) (*lobslawv1.WorkRestrictions, error) {
-	profile, err := bots.ResolveBot(ctx, sender)
-	if err != nil {
-		return nil, fmt.Errorf("resolve sender ceiling: %w", err)
+	edge := compute.TrustedHandoffCeiling(ctx, sender, recipient)
+	if edge == nil {
+		profile, err := bots.ResolveBot(ctx, sender)
+		if err != nil {
+			return nil, fmt.Errorf("resolve sender ceiling: %w", err)
+		}
+		ceiling, ok := profile.MessageCeilings[recipient]
+		if !ok {
+			return turn.RestrictionsFrom(ctx), nil
+		}
+		edge = &lobslawv1.ToolCeiling{Allow: append([]string(nil), ceiling.GetAllow()...), Sender: sender, Recipient: recipient}
 	}
-	inherited := turn.RestrictionsFrom(ctx)
-	ceiling, ok := profile.MessageCeilings[recipient]
-	if !ok {
-		return inherited, nil
-	}
-	edge := &lobslawv1.ToolCeiling{Allow: append([]string(nil), ceiling.GetAllow()...), Sender: sender, Recipient: recipient}
-	return turn.CombineRestrictions(inherited, &lobslawv1.WorkRestrictions{Ceilings: []*lobslawv1.ToolCeiling{edge}}), nil
+	return turn.CombineRestrictions(turn.RestrictionsFrom(ctx), &lobslawv1.WorkRestrictions{Ceilings: []*lobslawv1.ToolCeiling{edge}}), nil
 }

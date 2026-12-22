@@ -122,7 +122,7 @@ func (n *Node) wireCompute() error {
 	// listed and then loses mid-run is worse than one that was never
 	// there — so the only correct moment is here.
 	n.toolRegistry.SetDisabled(disabledToolPatterns(n.cfg.DisabledTools))
-	n.executor = compute.NewExecutor(n.toolRegistry, n.policyEngine, n.hooksDisp, compute.ExecutorConfig{PolicyFallback: n.remoteSoulPolicy}, n.log)
+	n.executor = compute.NewExecutor(n.toolRegistry, n.policyEngine, n.hooksDisp, compute.ExecutorConfig{PolicyFallback: n.remoteSoulPolicy, Bots: botResolverOrNil(n.botSvc)}, n.log)
 	// One store, shared: the channel records "approve for this chat"
 	// and the executor spends it. Two instances would mean the user
 	// approves and is asked again anyway.

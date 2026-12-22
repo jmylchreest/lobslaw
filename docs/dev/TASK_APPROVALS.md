@@ -546,6 +546,14 @@ workspace writes remain reversible. Private-data exposure retains its stricter
 reason and rule, including retrieval. Neither always rules nor session grants
 satisfy an exposure confirmation: approval covers one invocation.
 
+The owner can also opt in to an exact same-owner `inbox_post` edge with
+`trusted_handoff`, or let a bot notify its owner with
+`notify_owner_when_exposed`. Both skips are logged. Explicit exposure denial,
+promptguard restrictions and ordinary tool policy still apply. Handed-off work
+retains its ceiling, exposure and connector provenance. See
+[Bots](BOTS.md#trusted-hand-off-edges) and
+[Notify the owner](BOTS.md#notify-the-owner-from-an-exposed-turn).
+
 GitHub writes use the same prepared-call and once-approval flow, with the
 repository and action in the question. Their only unattended exception is a
 winning allow that exactly names the trusted bot, lowercase repository and

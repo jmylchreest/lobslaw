@@ -69,18 +69,7 @@ func NotifyToolDefs() []*types.ToolDef {
 func newNotifyHandler(svc Notifier) compute.BuiltinFunc {
 	return func(ctx context.Context, args map[string]string) ([]byte, int, error) {
 		identity, _ := turn.IdentityFrom(ctx)
-		// An explicit user_id is a routing argument the model may
-		// legitimately set — "tell alice her build finished". Falling
-		// back to the turn's caller is the common case. The fallback
-		// comes from the context, never from the args: this decides
-		// whose devices ring, and the model does not get to pick.
-		userID := strings.TrimSpace(args["user_id"])
-		if userID == "" {
-			userID = identity.UserID
-			if !identity.BotOwner.IsZero() {
-				userID = strings.TrimPrefix(identity.BotOwner.String(), "user:")
-			}
-		}
+		userID := identity.NotifyRecipient(args["user_id"])
 		if userID == "" {
 			return nil, 2, errors.New("notify: user_id is required (this turn has no caller identity to fall back on)")
 		}
@@ -95,6 +84,10 @@ func newNotifyHandler(svc Notifier) compute.BuiltinFunc {
 			Body:              text,
 			OriginatorChannel: identity.Channel,
 			OriginatorID:      identity.ChannelID,
+		}
+		// DECISION: an exempt call may use the owner's binding without falling back to the inbound chat.
+		if compute.ExposedOwnerNotification(ctx, userID) {
+			n.OriginatorID = ""
 		}
 		if raw := strings.TrimSpace(args["ttl_seconds"]); raw != "" {
 			secs, err := parseTTL(raw)

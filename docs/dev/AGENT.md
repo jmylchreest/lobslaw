@@ -622,7 +622,9 @@ satisfy it. Skills use the same executor gate, defaulting to communicating risk
 where there is no registered tool definition. A builtin read from the owner's own
 GitHub or Calendar account is not gated, because it can't send data anywhere an
 attacker chooses. Approval resumes through the
-existing conversation continuation or durable task flow.
+existing conversation continuation or durable task flow. Owner opt-ins can skip
+this confirmation for [a trusted inbox edge](BOTS.md#trusted-hand-off-edges) or
+[a notification to the bot's owner](BOTS.md#notify-the-owner-from-an-exposed-turn).
 
 Without private connector data, the same gate applies the bot's `exposed_actions`
 setting: `approve` (default) requires per-invocation approval, `deny` refuses the
