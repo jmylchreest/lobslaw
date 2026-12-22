@@ -11,8 +11,13 @@ flowchart TB
   subgraph Turn["One turn"]
     A[Channel receives user message] --> B["RunToolCallLoop<br/>(ProcessMessageRequest)"]
     B --> C[Seed messages:<br/>system + history + user]
-    C --> D[["LLM round-trip"]]
-    D --> E{Response has<br/>ToolCalls?}
+    C --> D[["Fit and dispatch to an eligible provider"]]
+    D -- Response --> E{Response has<br/>ToolCalls?}
+    D -- Context overflow --> R{Recovery available?}
+    R -- Yes --> S[Fold a bounded batch and retry once]
+    S -- Response --> E
+    R -- No --> X[Try another eligible provider or report overflow]
+    S -- Still too large --> X
     E -- No --> N[Run later chain steps]
     N --> O[Store selected answer in final assistant message]
     O --> F[Return assistant Reply]
@@ -111,6 +116,13 @@ sequenceDiagram
 
   loop until text-only response or MaxToolLoops
     Note over Agent: PreLLMCall hook (if wired)
+    Note over Agent: Fit the request to the selected provider
+    opt Fit refuses or the provider rejects the prompt length
+      Agent->>LLM: Fold a bounded batch using chat with tools disabled
+      LLM-->>Agent: Derived notes
+      Agent->>Budget: Charge the fold before retrying
+      Note over Agent: Rebuild the request with the notes and preserved live user input
+    end
     Agent->>LLM: Chat(messages + tools)
     Note over LLM: Optional shared provider slot: queued until free or the attempt times out, held through body consumption
     LLM-->>Agent: ChatResponse{content, tool_calls, usage}
@@ -185,8 +197,8 @@ Two knobs, both on by default:
 
 | Knob | Default | Effect |
 |---|---|---|
-| `tail_tokens` | 4000 | Estimated-token cap on replayed history; oldest messages drop first |
-| `history_tool_result_bytes` | 512 | Truncates *replayed* tool results; the turn that produced one always sees it whole |
+| `tail_tokens` | 12% of a known window, otherwise 4,000 | Soft target for replayed history. A durable row stays eligible until a summary covers it. |
+| `history_tool_result_bytes` | 512 | Truncates replayed tool results before planning the replay boundary. |
 
 ```toml
 [compute.context]
@@ -209,8 +221,8 @@ gathered during the turn are sent in full. When a provider declares
 tool definitions, history, the turn's messages and tool results) to that
 provider's own window before each attempt, so a failover to a smaller backup is
 refitted for it, and a provider the trust floor skips is never fitted at all.
-The transcript keeps what the answering provider was sent. If no eligible
-provider can take the request, nothing is sent and the refusal is returned.
+When a request fits normally, the transcript keeps the answering provider's
+view of tool output.
 
 The usable space is the window less `response_reserve_tokens` (default 4096),
 less 25% headroom for the estimate undercounting code, JSON and non-Latin text.
@@ -220,9 +232,14 @@ above zero.
 If the estimate is over, the oldest tool results are cut until it fits, keeping
 at least their first 256 bytes. The cut happens inside the `<untrusted>` block,
 which stays closed, and a marker after it says how many bytes were withheld and
-not shown. Messages are never dropped, so tool-call pairing and
-`TurnStartIndex` hold. The transcript keeps the reduced form, because it should
-record what the model saw; tool invocations and receipts keep their full output.
+not shown. This initial fit keeps the messages and their tool-call pairing.
+The transcript keeps the reduced form to record what the model saw. Tool
+invocations and receipts keep their full output.
+
+If eliding tool results cannot make uncovered replay fit while summary
+coverage is pending, replay drops the oldest complete groups from the
+request. The durable transcript keeps those rows available for background
+compaction.
 
 With `[compute.context] turn_checkpoints = true`, the loop can make one
 extra call before a known window would withhold tool output. The call keeps the
@@ -240,18 +257,34 @@ off stops new checkpoints, but stored ones are still replayed. An older
 OpenAI-compatible client forwards the unknown role unchanged, which a provider
 may reject, so turning it off does not make it safe to go back to an older version.
 
-When the parts that cannot be reduced do not fit, the call fails with
-`ContextWindowError` naming the sizes involved, instead of sending the request.
-Nothing is retried, so a tool that already ran is not run again. A chat turn
-replies that it stopped and how to carry on; a delegated task finishes as
-incomplete with the same guidance, and stays outcome-unknown only if an earlier
-tool call's outcome already was.
+If fitting still fails after replay preparation, or the provider rejects the
+prompt length, the loop can make one recovery attempt per eligible provider
+in the current execution leg. It folds
+complete older groups from the prepared replay into a short, untrusted note,
+using any existing summary as input. Later requests to the same provider can
+reuse the projection before another replay cut. The fold runs on the admitted
+provider, disables tools, charges the turn budget and has a 20-second deadline.
+With turn checkpoints enabled, the projection can also substitute the note
+for completed live tool batches.
+Pending approvals and the latest user input stay exact. The retry uses the
+existing tool loop and preserves its receipts. Tool results represented by
+the note are marked as folded in the transcript, so review coverage cannot
+treat the full output as shown. After a recovery retry, the loop ignores
+repeated completed call IDs across provider failover.
+
+When the system prompt, tool definitions and recall already exhaust the
+window, the refusal goes directly to the existing overflow report. A provider
+that still cannot handle the recovered request yields to the next eligible
+provider. If none succeeds, chat reports the overflow and a delegated task
+finishes as incomplete, retaining any earlier uncertainty about tool outcomes.
 
 ### Rolling summary
 
-The budget above *drops* old messages. Compaction is what stops that being
-amnesia: material aging past the verbatim window is folded into a running
-summary stored on the `SessionRecord`, and injected as its own system message.
+Replay and background compaction use the same complete turn and tool-round
+boundaries. The summary replaces the durable prefix once the coverage
+watermark advances and is injected as untrusted conversation history. See
+[session compaction](MEMORY.md#compaction) for retention and data contract
+details.
 
 Every knob is in `[compute.context]` — see the
 [configuration reference](../user/configuration/reference.md#compute) for the
@@ -260,8 +293,8 @@ full list and sizing guidance. The compaction ones:
 | Knob | Default | Effect |
 |---|---|---|
 | `compact_enabled` | on | Off disables compaction without unsetting the summariser role |
-| `compact_keep_messages` | 40 | Never summarise the recent exchange |
-| `compact_trigger_tokens` | 1500 | How much must age out to justify a call |
+| `compact_keep_messages` | 40 | Target for the aged-out trigger. Replay or retention pressure can trigger an earlier fold. |
+| `compact_trigger_tokens` | 1,500 | Estimated aged-out tokens for the regular threshold. |
 | `compact_max_summary_tokens` | 600 | Cap on the stored summary — it rides on every later turn |
 | `compact_tool_result_bytes` | 400 | How much tool output the summariser reads |
 | `compact_instructions` | — | Appended to the built-in prompt, not replacing it |
@@ -289,21 +322,20 @@ Three properties worth preserving if this is ever rewritten:
   content and invites the model to treat one as a correction of the other.
 
 The summariser runs on `RoleSummariser`, so operators can point compaction at a
-cheap model while turns run on a better one. No summariser role resolved → no
-compactor → long conversations lose their head to the budget, as before.
+separate model for durable folds. Without a summariser role, durable rows
+stay eligible for replay until retention reaches its hard cap.
 
-`SessionService.PutSummary` refuses to move `summary_through_seq` backwards: a
-stale compaction landing after a newer one would resurrect messages the newer
-summary already folded in. `Append` and `PutSummary` are serialised for the same
-reason — both are read-modify-write on the same record.
+`SessionService.PutSummary` requires the session index read with the fold
+input. Contract 16 checks that snapshot at Raft apply, preventing a concurrent
+append, reset or competing fold from publishing stale coverage.
 
 ### Two traps this code exists to avoid
 
 **Orphaned tool results.** Trimming from the oldest end routinely cuts an
 assistant message while keeping the tool results that answered it.
 OpenAI-compatible providers reject a `tool_call_id` no preceding message claims,
-so every later turn in that conversation becomes a 400. `dropOrphanedToolResults`
-sweeps them after trimming.
+so every later turn in that conversation becomes a 400. Replay filters orphaned
+results and incomplete tool batches left by retention or an interrupted turn.
 
 **The turn boundary.** Once the agent can drop history, a channel can no longer
 compute where a turn starts — "system + the history I passed in" lands past the

@@ -1130,6 +1130,8 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	review := startReviewContinuation(ctx, req.TurnID, messages[turnStart:])
 	usedRounds := resumedToolRounds(messages[turnStart:], resuming) + review.usedRounds()
 	checkpoint := a.startTurnCheckpoint(messages[turnStart:], resp, attribution)
+	recovery := &turnRecovery{providers: make(map[string]*recoveryPlan)}
+	ctx = context.WithValue(ctx, recoveryKey{}, recovery)
 	var fallbackMessages []Message
 	var fallbackUsage *turn.ContextUsage
 	for loop := usedRounds; loop < a.cfg.MaxToolLoops; loop++ {
@@ -1160,17 +1162,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 		}
 		messages = sent
 		if err != nil {
-			if errors.Is(err, errCheckpointBudget) {
-				resp.NeedsConfirmation = true
-				resp.ConfirmationReason = fmt.Sprintf("budget exceeded on %s", req.Budget.Check().ExceededOn)
-				resp.Messages = messages
-				return resp, nil
-			}
-			if fallbackMessages != nil && canKeepReviewAnswer(ctx, err) {
-				messages = fallbackMessages
-				return a.finishAnswer(ctx, req, messages, resp, fallbackUsage)
-			}
-			return a.llmCallFailed(ctx, req, messages, resp, err)
+			return a.llmCallFailed(ctx, req, messages, resp, fallbackMessages, fallbackUsage, err)
 		}
 		resp.ContextUsage = chatResp.contextUsage
 		budgetDecision := req.Budget.RecordCostUSD(chatResp.cost)
@@ -1191,6 +1183,18 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			resp.BudgetState = budgetDecision.Current
 			resp.Messages = messages
 			return resp, nil
+		}
+
+		if recovery.retried && len(chatResp.ToolCalls) > 0 {
+			calls := slices.DeleteFunc(slices.Clone(chatResp.ToolCalls), func(call ToolCall) bool {
+				return recovery.hasRecordedResult(messages[turnStart:], call.ID)
+			})
+			if len(calls) == 0 {
+				messages = append(messages, Message{Role: turn.RoleContinuation,
+					Content: "Use the existing tool results or recovery summary. Repeating a completed call ID does not run the tool again."})
+				continue
+			}
+			chatResp.ToolCalls = calls
 		}
 
 		// Append assistant response to conversation, even if it
@@ -1400,7 +1404,20 @@ func (a *Agent) interruptedLLMCall(ctx context.Context, req ProcessMessageReques
 }
 
 // llmCallFailed ends a turn whose LLM call failed: interrupted, refused for its size, or failed outright.
-func (a *Agent) llmCallFailed(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, err error) (*ProcessMessageResponse, error) {
+func (a *Agent) llmCallFailed(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse,
+	fallbackMessages []Message, fallbackUsage *turn.ContextUsage, err error) (*ProcessMessageResponse, error) {
+	if errors.Is(err, errPromptPreparationBudget) {
+		resp.NeedsConfirmation = true
+		resp.ConfirmationReason = fmt.Sprintf("budget exceeded on %s", req.Budget.Check().ExceededOn)
+		resp.Messages = messages
+		return resp, nil
+	}
+	if interrupted, ok := errors.AsType[*recoveryInterrupted](err); ok {
+		return resp, interrupted.Unwrap()
+	}
+	if fallbackMessages != nil && canKeepReviewAnswer(ctx, err) {
+		return a.finishAnswer(ctx, req, fallbackMessages, resp, fallbackUsage)
+	}
 	if ctx.Err() != nil {
 		return a.interruptedLLMCall(ctx, req, messages, resp)
 	}
@@ -1532,7 +1549,13 @@ func (a *Agent) forceSummaryReply(
 	}
 	resp.Reply = StripReasoningTags(chatResp.Content)
 	resp.ContextUsage = chatResp.contextUsage
-	sent := chatResp.sent[: len(chatResp.sent)-1 : len(chatResp.sent)-1]
+	sent := chatResp.sent
+	if chatResp.keepInput {
+		sent = chatResp.input
+	} else if chatResp.input != nil {
+		sent = restoreCheckpoints(chatResp.input, sent)
+	}
+	sent = sent[: len(sent)-1 : len(sent)-1]
 	if req.replay != nil {
 		resp.TurnStartIndex += currentTurnStart(sent) - currentTurnStart(messages)
 	}
@@ -1706,7 +1729,8 @@ func decorateWithAttachments(text string, attachments []types.Attachment) string
 // for it. Agent.callLLM returns one so the caller can record spend
 // against the budget with full attribution in one place.
 type chatWithCost struct {
-	input []Message // replay and checkpoints before fitting, when the first attempt replays history
+	input     []Message // replay and checkpoints before fitting, when the first attempt replays history
+	keepInput bool      // recovery changed only the provider request, so keep the canonical transcript
 	*ChatResponse
 	cost         CostRecord
 	contextUsage *turn.ContextUsage
@@ -1794,7 +1818,7 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 		})
 	}
 
-	return &chatWithCost{ChatResponse: chatResp, cost: cost, pricing: dispatched.entry.Pricing, sent: messages, input: dispatched.input,
+	return &chatWithCost{ChatResponse: chatResp, cost: cost, pricing: dispatched.entry.Pricing, sent: messages, input: dispatched.input, keepInput: dispatched.keepInput,
 		contextWindow: knownContextWindow(dispatched.entry, req.Model, a.cfg.ContextBudget.ResponseReserveTokens),
 		contextUsage:  dispatched.fit.usage(chatResp.Usage.PromptTokens, messages)}, nil
 }
@@ -1812,14 +1836,8 @@ func ErrorText(err error) string {
 // bareDispatch is the no-registry path: one injected provider, no
 // chain, no label to attribute a cost to.
 func (a *Agent) bareDispatch(ctx context.Context, req ChatRequest) (*dispatchResult, error) {
-	req.replay = nil
-	req.recalledContext = ""
-	req.contextFollowup = false
-	resp, err := chatWithTimeout(ctx, a.cfg.Provider, req, a.cfg.Roles.TimeoutFor(RoleMain))
-	if err != nil {
-		return nil, err
-	}
-	return &dispatchResult{resp: resp}, nil
+	attempt := 0
+	return a.dispatchProvider(ctx, req, ProviderEntry{Client: a.cfg.Provider}, &attempt)
 }
 
 // attemptSpan records one provider attempt.
@@ -1883,10 +1901,11 @@ func (a *Agent) reportBelowFloor(label string, tier, floor types.TrustTier) {
 // know which one that was. That is why CostRecord has been built with
 // an empty label and a zero cost since it was written.
 type dispatchResult struct {
-	input []Message
-	resp  *ChatResponse
-	entry ProviderEntry
-	fit   contextFit
+	keepInput bool
+	input     []Message
+	resp      *ChatResponse
+	entry     ProviderEntry
+	fit       contextFit
 	// sent is the conversation as that provider received it, after fitting to its context window; nil means unchanged.
 	sent []Message
 }
@@ -1966,46 +1985,24 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 			attempt++
 			continue
 		}
-		// Fitted here, to the provider this attempt calls, so failover and a changed trust floor cannot send what this one would refuse.
 		if err := a.maybeCheckpoint(ctx, &req, entry); err != nil {
 			return nil, err
 		}
-		attemptInput := a.prepareReplay(ctx, req, entry)
-		attemptReq, fit, err := a.fitAttempt(ctx, attemptInput, entry)
-		if err != nil {
-			lastFit = err
-			rec.Record(trace.SkippedSpan(turnID, ids.New(), entry.Label, "request does not fit its context window", attempt))
-			attempt++
-			continue
-		}
-		attemptReq.replay = nil
-		attemptReq.recalledContext = ""
-		attemptReq.contextFollowup = false
-		started := time.Now()
-		resp, err := chatWithTimeout(ctx, entry.Client, attemptReq, a.cfg.Roles.TimeoutFor(RoleMain))
-		elapsed := time.Since(started)
+		result, err := a.dispatchProvider(ctx, req, entry, &attempt)
 		if err == nil {
-			a.cfg.Health.RecordSuccess(entry.Label)
-			rec.Record(attemptSpan(turnID, entry, elapsed, started, attempt,
-				trace.OutcomeOK, resp, nil))
 			if lastErr != nil || skipped > 0 {
 				a.cfg.Logger.Info("agent: provider backup succeeded",
-					"used_label", entry.Label,
-					"skipped_demoted", skipped,
-					"prior_error", ErrorText(lastErr))
+					"used_label", entry.Label, "skipped_demoted", skipped, "prior_error", ErrorText(lastErr))
 			}
-			return &dispatchResult{resp: resp, entry: entry, fit: fit, sent: attemptReq.Messages, input: attemptInput.Messages}, nil
+			return result, nil
+		}
+		if _, overflow := errors.AsType[*ContextWindowError](err); overflow {
+			lastFit = err
+			continue
 		}
 		if !IsRetryableProviderError(ctx, err) {
-			rec.Record(attemptSpan(turnID, entry, elapsed, started, attempt,
-				trace.OutcomeAborted, nil, err))
 			return nil, err
 		}
-		a.cfg.Health.RecordFailure(entry.Label, ClassifyFailure(err))
-		LogProviderFailure(a.cfg.Logger, err, "failed_label", entry.Label)
-		rec.Record(attemptSpan(turnID, entry, elapsed, started, attempt,
-			trace.OutcomeAdvanced, nil, err))
-		attempt++
 		lastErr = err
 	}
 	// Nothing was sent because no eligible provider could take the request; the caller reports it as incomplete.
