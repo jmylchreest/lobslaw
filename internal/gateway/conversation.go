@@ -366,6 +366,14 @@ func (h *chatHistory) mergeTranscript(key string, t Transcript) []turn.Message {
 	if t.Position.NextSeq == 0 && t.Summary == "" && len(t.Messages) == 0 {
 		return cachedMessages(b)
 	}
+	if t.Position.NextSeq != 0 {
+		// A forwarded first append can have a receipt before this replica
+		// has observed any generation. Retire mismatches even in that case.
+		b.messages = slices.DeleteFunc(b.messages, func(m cachedMessage) bool {
+			return m.write != nil && m.write.committed.NextSeq != 0 &&
+				!m.write.committed.CreatedAt.Equal(t.Position.CreatedAt)
+		})
+	}
 	messages := t.Messages
 	for i := range b.messages {
 		m := &b.messages[i]

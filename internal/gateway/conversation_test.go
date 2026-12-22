@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -283,6 +284,52 @@ func TestConversationLogKeepsAnsweredTurnDuringFollowerLag(t *testing.T) {
 			store.transcript = Transcript{}
 			if got := log.Load(ctx, ref); len(got.Messages) != 0 {
 				t.Fatalf("old conversation resurfaced after reset: %+v", got)
+			}
+		})
+	}
+}
+
+func TestConversationLogReconcilesFirstForwardedAppend(t *testing.T) {
+	for _, reset := range []bool{false, true} {
+		t.Run(fmt.Sprint("reset=", reset), func(t *testing.T) {
+			ref, ctx := testRef(), t.Context()
+			store := &laggingSessionStore{written: SessionPosition{CreatedAt: time.Now(), NextSeq: 3}}
+			log := newConversationLog(store, nil, ConversationConfig{}, discardLogger())
+			_ = log.Load(ctx, ref)
+			log.Append(ctx, ref, "first", []compute.Message{
+				{Role: "user", Content: "first question"},
+				{Role: "assistant", Content: "first answer", UntrustedExposure: true},
+			})
+			if got := log.Load(ctx, ref); len(got.Messages) != 2 || got.Messages[1].Content != "first answer" || !got.UntrustedExposure {
+				t.Fatalf("empty replica hid the forwarded turn: %+v", got)
+			}
+
+			// The first nonempty read either observes the write or skips straight
+			// to a session recreated on another node.
+			store.transcript = Transcript{
+				Position: store.written,
+				Messages: []compute.Message{
+					{Seq: 1, TurnID: "first", Role: "user", Content: "first question"},
+					{Seq: 2, TurnID: "first", Role: "assistant", Content: "first answer", UntrustedExposure: true},
+				},
+				UntrustedExposure: true,
+			}
+			if reset {
+				store.transcript.Position.CreatedAt = store.written.CreatedAt.Add(time.Second)
+				store.transcript.Messages = []compute.Message{
+					{Seq: 1, TurnID: "replacement", Role: "user", Content: "new question"},
+					{Seq: 2, TurnID: "replacement", Role: "assistant", Content: "new answer"},
+				}
+				store.transcript.UntrustedExposure = false
+			}
+			for range 2 {
+				got := log.Load(ctx, ref)
+				if !reflect.DeepEqual(got.Messages, store.transcript.Messages) || got.UntrustedExposure != store.transcript.UntrustedExposure {
+					t.Fatalf("want only the durable turn from the observed generation, got %+v", got)
+				}
+			}
+			if reset && len(log.cache.Load(cacheKey(ref))) != 0 {
+				t.Fatal("forgotten turn still available for cache fallback")
 			}
 		})
 	}
