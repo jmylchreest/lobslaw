@@ -41,7 +41,7 @@ func serverToolsDisabled(ctx context.Context) bool {
 // is a thin translator; the mock provider accepts the same shape
 // and returns scripted responses.
 type ChatRequest struct {
-	initialReplay   *initialReplay
+	replay          *turnReplay
 	recalledContext string
 	contextFollowup bool
 

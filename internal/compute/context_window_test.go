@@ -184,9 +184,9 @@ func newWindowAgent(t *testing.T, window int, script ScriptFunc) *agentEnv {
 	return env
 }
 
-func windowAgent(t *testing.T, outputBytes int, script ScriptFunc) (*agentEnv, *int) {
+func windowAgent(t *testing.T, window, outputBytes int, script ScriptFunc) (*agentEnv, *int) {
 	t.Helper()
-	env := newWindowAgent(t, testContextWindow, script)
+	env := newWindowAgent(t, window, script)
 	runs := new(int)
 	dispatcher := newTestDispatcher()
 	if err := env.reg.Register(&types.ToolDef{Name: "read_evidence", Path: BuiltinScheme + "read_evidence", RiskTier: types.RiskReversible}); err != nil {
@@ -210,6 +210,53 @@ func evidenceCalls(round, n int) []ToolCall {
 	return calls
 }
 
+func TestAgentTrimsUncoveredReplayAsLiveEvidenceGrows(t *testing.T) {
+	t.Parallel()
+	var history []Message
+	for i := range 30 {
+		id := fmt.Sprint(i)
+		history = append(history,
+			Message{Seq: uint64(i*2 + 1), TurnID: id, Role: "user", Content: strings.Repeat("Routine status? ", 70)},
+			Message{Seq: uint64(i*2 + 2), TurnID: id, Role: "assistant", Content: strings.Repeat("Routine checks passed. ", 70)},
+		)
+	}
+	const toolCount = 8
+	env, runs := windowAgent(t, 16_384, 10_000, func(_ ChatRequest, call int) (MockResponse, error) {
+		if call == 0 {
+			return MockResponse{ToolCalls: evidenceCalls(0, toolCount)}, nil
+		}
+		return MockResponse{Content: "The checks passed."}, nil
+	})
+	req := ProcessMessageRequest{
+		Message: "Check again.", SystemPrompt: "Answer the user.", ConversationHistory: history,
+		Claims: &types.Claims{UserID: "test-user", Scope: "*"}, Budget: mkBudget(t, BudgetCaps{}),
+	}
+	resp, err := env.agent.RunToolCallLoop(t.Context(), req)
+	calls := env.mock.Calls()
+	if err != nil || resp.Reply != "The checks passed." || len(calls) != 2 || *runs != toolCount {
+		t.Fatalf("expected one tool round and an answer: %v, %v, calls=%d, tools=%d", resp, err, len(calls), *runs)
+	}
+	first, second := calls[0].Messages[1], calls[1].Messages[1]
+	if second.Seq <= first.Seq || second.Role != "user" {
+		t.Fatalf("tool round did not make room by dropping whole exchanges: first seq=%d, second seq=%d (%s)", first.Seq, second.Seq, second.Role)
+	}
+	live := resp.Messages[resp.TurnStartIndex:]
+	if len(live) != toolCount+3 || live[0].Content != "Check again." || len(live[1].ToolCalls) != toolCount {
+		t.Fatalf("turn boundary or tool round lost: %+v", live)
+	}
+
+	// Simulate an approval resume whose saved replay has yet to be trimmed
+	// for the tool results. Only the new answer should be appended.
+	prior := slices.Concat(calls[0].Messages, live[1:len(live)-1])
+	resumed, err := env.agent.ResumeFromConfirmation(t.Context(), req, prior)
+	if err != nil || resumed.Reply != "The checks passed." || len(env.mock.Calls()) != 3 || *runs != toolCount {
+		t.Fatalf("resume failed: %v, %v, calls=%d, tools=%d", resumed, err, len(env.mock.Calls()), *runs)
+	}
+	if got := resumed.Messages[resumed.TurnStartIndex:]; len(got) != 1 || got[0].Role != "assistant" {
+		t.Fatalf("resume appended saved messages: %+v", got)
+	}
+}
+
 func TestAgentFitsCurrentTurnEvidenceToContextWindow(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
@@ -224,7 +271,7 @@ func TestAgentFitsCurrentTurnEvidenceToContextWindow(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			var oversized []int
-			env, runs := windowAgent(t, tc.outputBytes, func(req ChatRequest, call int) (MockResponse, error) {
+			env, runs := windowAgent(t, testContextWindow, tc.outputBytes, func(req ChatRequest, call int) (MockResponse, error) {
 				if tokens := requestTokens(req.Messages, req.Tools); tokens > usableTokens(testContextWindow) {
 					oversized = append(oversized, tokens)
 				}
@@ -283,7 +330,7 @@ func oversizedSecondRound(t *testing.T) func(ChatRequest, int) (MockResponse, er
 
 func TestAgentContextWindowRefusalTellsTheUserWithoutRerunningTools(t *testing.T) {
 	t.Parallel()
-	env, runs := windowAgent(t, 100, oversizedSecondRound(t))
+	env, runs := windowAgent(t, testContextWindow, 100, oversizedSecondRound(t))
 	resp, err := env.agent.RunToolCallLoop(t.Context(), ProcessMessageRequest{
 		Message: "go", Claims: &types.Claims{UserID: "alice", Scope: "*"}, TurnID: "t1", Budget: mkBudget(t, BudgetCaps{}),
 	})
@@ -300,7 +347,7 @@ func TestAgentContextWindowRefusalTellsTheUserWithoutRerunningTools(t *testing.T
 
 func TestAgentCapsTheReplyAtTheReserve(t *testing.T) {
 	t.Parallel()
-	env, _ := windowAgent(t, 100, func(ChatRequest, int) (MockResponse, error) { return MockResponse{Content: "ok"}, nil })
+	env, _ := windowAgent(t, testContextWindow, 100, func(ChatRequest, int) (MockResponse, error) { return MockResponse{Content: "ok"}, nil })
 	if _, err := env.agent.RunToolCallLoop(t.Context(), ProcessMessageRequest{
 		Message: "hi", Claims: &types.Claims{UserID: "alice", Scope: "*"}, TurnID: "t1", Budget: mkBudget(t, BudgetCaps{}),
 	}); err != nil {

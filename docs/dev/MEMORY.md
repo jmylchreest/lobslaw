@@ -641,8 +641,8 @@ document. `compute.Compactor` is the caller that composes the two.
 compacted head is represented once rather than twice.
 
 The first dispatch applies the replay budget for each attempted provider to
-the retained tail. The first successful request fixes the replay prefix for
-the rest of that turn. An omitted `tail_tokens` uses 12% of the configured or
+the retained tail. The first successful request chooses the history carried
+into later rounds. An omitted `tail_tokens` uses 12% of the configured or
 detected window (1,000–64,000 tokens). Each background compaction reads the
 summariser's current window. An omitted summary cap uses 2.5% (256–8,000 tokens)
 and an omitted tool excerpt limit uses two thirds of the summary allowance
@@ -658,9 +658,11 @@ each provider's respective settings.
 | 128,000 | 15,360 | 3,200 | 2,133 | 65,050 tokens |
 
 Replay and compaction use the same turn and tool-round boundaries, costed
-after replay elision. A soft replay cut keeps uncovered rows available
-until a summary advances the watermark. The index and rows are read in one
-snapshot.
+after replay elision. Replay can exceed the soft target while uncovered rows
+await a fold. If the request still exceeds the provider's fitted budget after
+tool output is shortened, compute omits the oldest replay groups for that
+request and logs the pending summary coverage. The omitted rows stay on disk
+for later folds. The index and rows are read in one snapshot.
 
 After a durable append, the gateway coalesces compaction requests by session
 and spaces the start of successive jobs by at least 15 seconds. A fold can
@@ -938,12 +940,16 @@ have; a false negative costs recall, a false positive is the leak.
 
 ### Retention
 
-`gateway.session_max_messages` (default 200) caps messages per session; the oldest are evicted first. This is a **storage** bound — raising it costs disk and raft-snapshot size, not tokens per turn. The gateway passes a bounded tail of messages after the summary watermark, and compute applies the turn provider’s replay budget before dispatch.
+`gateway.session_max_messages` (default 200) sets the per-session retention
+target. The store evicts covered rows first and allows uncovered rows to build
+up to twice the target before evicting the oldest. The gateway supplies all
+retained rows after the summary watermark. Raising retention can increase
+disk use, Raft snapshot size and the replay sent while coverage is pending.
+Each request with a known provider window still fits against that window's
+budget.
 
-Storage and context are deliberately decoupled: the store keeps the full
-retained transcript (for search and export) while only the summary plus a short
-verbatim tail reaches the model. Idle sessions are still never expired — the
-message cap is the only storage bound today.
+The retained transcript remains available for search and export. Idle
+sessions have no age-based expiry.
 
 ---
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -27,8 +28,8 @@ const (
 )
 
 // ErrSessionUnavailable marks a durable-store failure the channel can
-// safely ride out on its in-memory cache — principally a write
-// attempted on a raft follower, which is expected rather than broken.
+// safely ride out on its in-memory cache, such as a leader-only edit
+// attempted on a Raft follower.
 // The node-side adapter maps memory.ErrNotLeader onto this so the
 // gateway needn't import the memory package.
 var ErrSessionUnavailable = errors.New("gateway: durable session store unavailable")
@@ -48,22 +49,30 @@ type SessionStore interface {
 	// LoadTranscript returns the running summary plus the messages that
 	// follow it. An absent conversation returns an empty transcript.
 	LoadTranscript(ctx context.Context, ref SessionRef) (Transcript, error)
-	Append(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message) error
+	// Append returns the committed position even if the local read replica is behind.
+	Append(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message) (SessionPosition, error)
 	Supersede(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message) error
 	Forget(ctx context.Context, ref SessionRef) error
 }
 
 // Transcript is a conversation prepared for a turn.
 type Transcript struct {
+	Position            SessionPosition        `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	SummarisedTurnIDs   []string
 	// Summary stands in for the compacted head of the conversation.
 	// Empty until the thread is long enough to need compacting.
 	Summary string
-	// Messages are the verbatim tail, oldest first.
+	// Messages hold the durable tail followed by any pending local replay.
 	Messages        []turn.Message
 	ContextOverflow *turn.ContextUsage `json:"-"`
+}
+
+// SessionPosition identifies a generation and its next transcript sequence.
+type SessionPosition struct {
+	CreatedAt time.Time
+	NextSeq   uint64
 }
 
 // SessionCompactor folds aged-out conversation into the running
@@ -75,12 +84,8 @@ type SessionCompactor interface {
 // conversationLog is what channels actually talk to: a durable store
 // fronted by an in-memory cache.
 //
-// The cache is not an optimisation, it's the degraded mode. Session
-// writes are leader-only (no forwarding layer exists in this
-// codebase), so a turn handled on a follower cannot persist. Rather
-// than fail the user's message, the cache keeps that conversation
-// coherent for the life of the process and the durable copy resumes
-// when leadership settles.
+// Appends may be forwarded while reads use the local replica. The cache
+// bridges lag or failed writes so the next turn can see recent replies.
 //
 // With no durable store wired at all — a gateway-only node, or a
 // test — this degrades to exactly the old in-memory behaviour.
@@ -120,26 +125,25 @@ func newConversationLog(durable SessionStore, compactor SessionCompactor, cfg Co
 }
 
 // Load returns prior conversation context for a turn.
-//
-// A durable read that succeeds but comes back empty falls through to
-// the cache: that's the follower case, where earlier turns in this
-// conversation only ever made it into memory. Preferring the cache
-// there is what stops a leadership change mid-conversation from
-// looking like amnesia to the user.
 func (c *conversationLog) Load(ctx context.Context, ref SessionRef) Transcript {
+	key := cacheKey(ref)
 	if c.durable != nil {
 		t, err := c.durable.LoadTranscript(ctx, ref)
-		switch {
-		case err != nil:
+		if err != nil {
 			c.log.Warn("session: durable load failed; falling back to in-memory history",
 				"err", err, "channel", ref.Channel, "channel_id", ref.ChannelID)
-		case len(t.Messages) > 0 || t.Summary != "":
-			t.ContextOverflow = c.cache.contextOverflow(cacheKey(ref))
+		} else {
+			durableRows := len(t.Messages)
+			t.Messages = c.cache.mergeTranscript(key, t)
+			cached := t.Messages[durableRows:]
+			t.UntrustedExposure = t.UntrustedExposure || turn.MessagesExposure(cached)
+			t.ConnectorProvenance = turn.CombineProvenance(t.ConnectorProvenance, turn.MessagesProvenance(cached))
+			t.ContextOverflow = c.cache.contextOverflow(key)
 			return t
 		}
 	}
-	messages := c.cache.Load(cacheKey(ref))
-	return Transcript{Messages: messages, UntrustedExposure: turn.MessagesExposure(messages), ConnectorProvenance: turn.MessagesProvenance(messages), ContextOverflow: c.cache.contextOverflow(cacheKey(ref))}
+	messages := c.cache.Load(key)
+	return Transcript{Messages: messages, UntrustedExposure: turn.MessagesExposure(messages), ConnectorProvenance: turn.MessagesProvenance(messages), ContextOverflow: c.cache.contextOverflow(key)}
 }
 
 // Append records a turn in both tiers. Never returns an error: losing
@@ -157,7 +161,8 @@ func (c *conversationLog) appendTurn(ctx context.Context, ref SessionRef, turnID
 	if c == nil || turn.LeaseLost(ctx) {
 		return
 	}
-	c.cache.recordContextUsage(cacheKey(ref), turn.ContextUsageFrom(ctx))
+	key := cacheKey(ref)
+	c.cache.recordContextUsage(key, turn.ContextUsageFrom(ctx))
 	if len(msgs) == 0 {
 		return
 	}
@@ -165,19 +170,25 @@ func (c *conversationLog) appendTurn(ctx context.Context, ref SessionRef, turnID
 	for i := range msgs {
 		msgs[i].TurnID = turnID
 	}
-	if supersede {
-		c.cache.Replace(cacheKey(ref), turnID, msgs)
-	} else {
-		c.cache.Append(cacheKey(ref), msgs...)
+	var err error
+	switch {
+	case supersede:
+		c.cache.Replace(key, turnID, msgs)
+		if c.durable != nil {
+			err = c.durable.Supersede(ctx, ref, turnID, msgs)
+		}
+	case c.durable != nil:
+		write := c.cache.appendPending(key, msgs)
+		position, appendErr := c.durable.Append(ctx, ref, turnID, msgs)
+		c.cache.markWritten(write, position)
+		err = appendErr
+	default:
+		c.cache.Append(key, msgs...)
 	}
 	if c.durable == nil {
 		return
 	}
-	appendTurn := c.durable.Append
-	if supersede {
-		appendTurn = c.durable.Supersede
-	}
-	if err := appendTurn(ctx, ref, turnID, msgs); err != nil {
+	if err != nil {
 		if errors.Is(err, ErrSessionUnavailable) {
 			c.log.Debug("session: not persisted (node is not the raft leader); in-memory history retained",
 				"channel", ref.Channel, "channel_id", ref.ChannelID, "turn_id", turnID)
@@ -280,9 +291,21 @@ type chatHistory struct {
 }
 
 type historyBucket struct {
-	messages        []turn.Message
+	messages        []cachedMessage
+	position        SessionPosition
 	lastUsed        time.Time
 	contextOverflow *turn.ContextUsage
+}
+
+type cachedMessage struct {
+	turn.Message
+	// A nil write is either visible in the local transcript or cache-only.
+	write *cachedWrite
+}
+
+type cachedWrite struct {
+	from      uint64
+	committed SessionPosition
 }
 
 func newChatHistory(maxMessages int, ttl time.Duration) *chatHistory {
@@ -311,9 +334,64 @@ func (h *chatHistory) Load(key string) []turn.Message {
 		return nil
 	}
 	b.lastUsed = time.Now()
-	out := make([]turn.Message, len(b.messages))
-	copy(out, b.messages)
+	return cachedMessages(b)
+}
+
+func cachedMessages(b *historyBucket) []turn.Message {
+	out := make([]turn.Message, 0, len(b.messages))
+	for _, m := range b.messages {
+		out = append(out, m.Message)
+	}
 	return out
+}
+
+// Keep only the unobserved writes in the replay overlay. Once a write
+// is visible, later compaction or retention must not bring it back.
+func (h *chatHistory) mergeTranscript(key string, t Transcript) []turn.Message {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.evictStaleLocked()
+	b := h.buckets[key]
+	if b == nil {
+		if t.Position.NextSeq != 0 {
+			h.buckets[key] = &historyBucket{position: t.Position, lastUsed: time.Now()}
+		}
+		return t.Messages
+	}
+	if b.position.NextSeq != 0 && (t.Position.NextSeq == 0 || !b.position.CreatedAt.Equal(t.Position.CreatedAt)) {
+		delete(h.buckets, key)
+		return t.Messages
+	}
+	b.position, b.lastUsed = t.Position, time.Now()
+	if t.Position.NextSeq == 0 && t.Summary == "" && len(t.Messages) == 0 {
+		return cachedMessages(b)
+	}
+	messages := t.Messages
+	for i := range b.messages {
+		m := &b.messages[i]
+		if m.write == nil {
+			continue
+		}
+		if m.write.visible(m.Message, t) {
+			m.write = nil
+		} else {
+			messages = append(messages, m.Message)
+		}
+	}
+	return messages
+}
+
+func (w *cachedWrite) visible(cached turn.Message, t Transcript) bool {
+	position := w.committed
+	if position.NextSeq != 0 {
+		return t.Position.CreatedAt.Equal(position.CreatedAt) && t.Position.NextSeq >= position.NextSeq
+	}
+	// A transport error can hide a commit. A partial turn with the same ID
+	// can already exist after an approval pause, so compare the message too.
+	return slices.ContainsFunc(t.Messages, func(m turn.Message) bool {
+		return m.Seq >= w.from && m.TurnID == cached.TurnID && m.Role == cached.Role && m.Content == cached.Content &&
+			m.ToolCallID == cached.ToolCallID && slices.Equal(m.ToolCalls, cached.ToolCalls)
+	})
 }
 
 // Append adds a turn's messages to the buffer, truncating the oldest
@@ -326,7 +404,24 @@ func (h *chatHistory) Append(key string, msgs ...turn.Message) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.appendLocked(key, msgs)
+	h.appendLocked(key, msgs, nil)
+}
+
+func (h *chatHistory) appendPending(key string, msgs []turn.Message) *cachedWrite {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	write := new(cachedWrite)
+	if b := h.buckets[key]; b != nil {
+		write.from = b.position.NextSeq
+	}
+	h.appendLocked(key, msgs, write)
+	return write
+}
+
+func (h *chatHistory) markWritten(write *cachedWrite, position SessionPosition) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	write.committed = position
 }
 
 // Replace swaps a turn's messages for msgs under one lock, so no reader sees the turn missing.
@@ -334,28 +429,28 @@ func (h *chatHistory) Replace(key, turnID string, msgs []turn.Message) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if b, ok := h.buckets[key]; ok {
-		b.messages = withoutTurn(b.messages, turnID)
+		b.messages = slices.DeleteFunc(b.messages, func(m cachedMessage) bool { return m.TurnID == turnID })
 	}
-	h.appendLocked(key, msgs)
+	h.appendLocked(key, msgs, nil)
 }
 
-func (h *chatHistory) appendLocked(key string, msgs []turn.Message) {
+func (h *chatHistory) appendLocked(key string, msgs []turn.Message, write *cachedWrite) {
 	b, ok := h.buckets[key]
 	if !ok {
 		b = &historyBucket{}
 		h.buckets[key] = b
 	}
-	provenance := turn.MessagesProvenance(b.messages)
-	provenance = turn.CombineProvenance(provenance, turn.MessagesProvenance(msgs))
-	exposed := turn.MessagesExposure(b.messages) || turn.MessagesExposure(msgs)
+	before := cachedMessages(b)
+	provenance := turn.CombineProvenance(turn.MessagesProvenance(before), turn.MessagesProvenance(msgs))
+	exposed := turn.MessagesExposure(before) || turn.MessagesExposure(msgs)
 	for i := range msgs {
 		msgs[i].UntrustedExposure = exposed
 		msgs[i].ConnectorProvenance = provenance
+		b.messages = append(b.messages, cachedMessage{Message: msgs[i], write: write})
 	}
-	b.messages = append(b.messages, msgs...)
 	if len(b.messages) > h.maxMessages {
 		drop := len(b.messages) - h.maxMessages
-		b.messages = append(b.messages[:0], b.messages[drop:]...)
+		b.messages = slices.Delete(b.messages, 0, drop)
 	}
 	b.lastUsed = time.Now()
 }

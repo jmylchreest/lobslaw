@@ -159,16 +159,16 @@ func (f *fakeSessionStore) LoadTranscript(_ context.Context, ref SessionRef) (Tr
 	}, nil
 }
 
-func (f *fakeSessionStore) Append(_ context.Context, ref SessionRef, _ string, msgs []compute.Message) error {
+func (f *fakeSessionStore) Append(_ context.Context, ref SessionRef, _ string, msgs []compute.Message) (SessionPosition, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.appends++
 	if f.appendErr != nil {
-		return f.appendErr
+		return SessionPosition{}, f.appendErr
 	}
 	k := cacheKey(ref)
 	f.msgs[k] = append(f.msgs[k], msgs...)
-	return nil
+	return SessionPosition{}, nil
 }
 
 func (f *fakeSessionStore) Forget(_ context.Context, ref SessionRef) error {
@@ -228,6 +228,63 @@ func TestConversationLogFallsBackWhenNotLeader(t *testing.T) {
 	got := c.Load(context.Background(), ref).Messages
 	if len(got) != 1 || got[0].Content != "on a follower" {
 		t.Errorf("Load = %+v; want the cached message despite the failed durable write", got)
+	}
+}
+
+type laggingSessionStore struct {
+	SessionStore
+	transcript Transcript
+	written    SessionPosition
+	appendErr  error
+}
+
+func (s *laggingSessionStore) LoadTranscript(context.Context, SessionRef) (Transcript, error) {
+	return s.transcript, nil
+}
+
+func (s *laggingSessionStore) Append(context.Context, SessionRef, string, []compute.Message) (SessionPosition, error) {
+	return s.written, s.appendErr
+}
+
+func TestConversationLogKeepsAnsweredTurnDuringFollowerLag(t *testing.T) {
+	for _, rejected := range []bool{false, true} {
+		t.Run(fmt.Sprint("rejected=", rejected), func(t *testing.T) {
+			ref, ctx := testRef(), t.Context()
+			created := time.Now()
+			store := &laggingSessionStore{transcript: Transcript{
+				Position: SessionPosition{CreatedAt: created, NextSeq: 2},
+				Messages: []compute.Message{{Seq: 1, TurnID: "paused", Role: "user", Content: "first leg"}},
+			}}
+			if rejected {
+				store.appendErr = errors.New("forwarded claim rejected")
+			} else {
+				store.written = SessionPosition{CreatedAt: created, NextSeq: 3}
+			}
+			log := newConversationLog(store, nil, ConversationConfig{}, discardLogger())
+			_ = log.Load(ctx, ref)
+			answer := compute.Message{Role: "assistant", Content: "finished", UntrustedExposure: true}
+			log.Append(ctx, ref, "paused", []compute.Message{answer})
+			got := log.Load(ctx, ref)
+			if len(got.Messages) != 2 || got.Messages[1].Content != answer.Content || !got.UntrustedExposure {
+				t.Fatalf("lagging follower hid the answered leg: %+v", got)
+			}
+			if !rejected {
+				// The replica has caught up and already folded the turn.
+				store.transcript = Transcript{
+					Position: store.written,
+					Summary:  "both legs",
+				}
+				got = log.Load(ctx, ref)
+				if got.Summary != "both legs" || len(got.Messages) != 0 {
+					t.Fatalf("covered rows replayed from cache: %+v", got)
+				}
+			}
+			// A reset observed on the replica retires the old generation's cache.
+			store.transcript = Transcript{}
+			if got := log.Load(ctx, ref); len(got.Messages) != 0 {
+				t.Fatalf("old conversation resurfaced after reset: %+v", got)
+			}
+		})
 	}
 }
 

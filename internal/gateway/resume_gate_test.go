@@ -36,7 +36,7 @@ func (s continuationSessionStore) Append(
 	ref SessionRef,
 	turnID string,
 	msgs []turn.Message,
-) error {
+) (SessionPosition, error) {
 	s.appendLeg(ref, turnID, msgs)
 	return s.SessionStore.Append(ctx, ref, turnID, msgs)
 }

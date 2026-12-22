@@ -31,6 +31,11 @@ import (
 // degrades to its in-memory buffer when this fails.
 const sessionApplyTimeout = 5 * time.Second
 
+const (
+	sessionCatchUpTimeout = 500 * time.Millisecond
+	sessionCatchUpPoll    = 20 * time.Millisecond
+)
+
 // Retention counts storage rows. Each tool call and result consumes a row in
 // addition to the user and assistant messages. The grace multiplier bounds
 // storage while compaction works through uncovered rows.
@@ -420,19 +425,46 @@ func (s *SessionService) appendTurn(ctx context.Context, ref SessionRef, turnID 
 	if err == nil || ctx.Err() != nil {
 		return written, err
 	}
-	// A fold or contract activation can race the append. Replan once
-	// with the active contract and only within the same conversation.
+	// Retry only definite rejections. An unavailable leader may have
+	// committed the turn before its response was lost.
 	conflict := errors.Is(err, ErrClaimConflict)
 	legacyRejected := errors.Is(err, ErrProposalRefused) || errors.Is(err, ErrForwardRejected)
-	if (conditional && !conflict) || (!conditional && ((!conflict && !legacyRejected) || !s.SummaryWritesEnabled())) {
+	if !conflict && (conditional || !legacyRejected) {
 		return nil, err
 	}
-	fresh, readErr := s.loadRecord(id)
-	if readErr != nil || (rec == nil) != (fresh == nil) ||
-		!proto.Equal(rec.GetCreatedAt(), fresh.GetCreatedAt()) || (conditional && proto.Equal(rec, fresh)) {
-		return nil, err
+	fresh, retry := s.retryAppendSnapshot(ctx, id, rec, conditional)
+	if retry {
+		return s.appendSnapshot(ctx, ref, id, turnID, msgs, supersede, true, fresh)
 	}
-	return s.appendSnapshot(ctx, ref, id, turnID, msgs, supersede, true, fresh)
+	return nil, err
+}
+
+// A forwarded conflict is resolved on the leader before the follower
+// necessarily sees the winning write. Give the local view a bounded
+// chance to advance before replanning once, within the same conversation.
+func (s *SessionService) retryAppendSnapshot(ctx context.Context, id string, prior *lobslawv1.SessionRecord, conditional bool) (*lobslawv1.SessionRecord, bool) {
+	wait, cancel := context.WithTimeout(ctx, sessionCatchUpTimeout)
+	defer cancel()
+	ticker := time.NewTicker(sessionCatchUpPoll)
+	defer ticker.Stop()
+	for wait.Err() == nil {
+		fresh, err := s.loadRecord(id)
+		if err != nil || (prior == nil) != (fresh == nil) ||
+			!proto.Equal(prior.GetCreatedAt(), fresh.GetCreatedAt()) {
+			return nil, false
+		}
+		if (conditional && !proto.Equal(prior, fresh)) || (!conditional && s.SummaryWritesEnabled()) {
+			return fresh, true
+		}
+		if s.raft.IsLeader() {
+			break
+		}
+		select {
+		case <-wait.Done():
+		case <-ticker.C:
+		}
+	}
+	return nil, false
 }
 
 func (s *SessionService) appendSnapshot(ctx context.Context, ref SessionRef, id, turnID string, msgs []TranscriptMessage, supersede, conditional bool, rec *lobslawv1.SessionRecord) (*lobslawv1.SessionRecord, error) {

@@ -91,10 +91,7 @@ func TestEitherNodeCanServeTheNextTurn(t *testing.T) {
 	}
 }
 
-// A node whose durable write failed keeps its own turn in cache — and
-// must NOT then serve that cache in place of the fuller durable
-// history once the store is reachable again. Otherwise a brief
-// follower period leaves one node permanently behind.
+// A failed write should supplement the durable history on this node.
 func TestACacheDoesNotShadowARicherDurableHistory(t *testing.T) {
 	t.Parallel()
 	store := newFakeSessionStore()
@@ -115,11 +112,11 @@ func TestACacheDoesNotShadowARicherDurableHistory(t *testing.T) {
 	})
 
 	got := node.Load(context.Background(), ref).Messages
-	if len(got) != 2 {
-		t.Fatalf("the follower's cache shadowed the durable history: %d messages\n%+v", len(got), got)
+	if len(got) != 3 {
+		t.Fatalf("expected the durable history and the cached turn: %+v", got)
 	}
-	if got[0].Content != "recorded durably" {
-		t.Errorf("got %+v; the durable history should win once it is available", got)
+	if got[0].Content != "recorded durably" || got[2].Content != "written while a follower" {
+		t.Errorf("unexpected merged history: %+v", got)
 	}
 }
 

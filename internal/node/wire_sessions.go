@@ -152,6 +152,7 @@ func (a *sessionStoreAdapter) LoadTranscript(ctx context.Context, ref gateway.Se
 		return gateway.Transcript{}, err
 	}
 	return gateway.Transcript{
+		Position:            sessionPosition(t.Record),
 		Summary:             t.Summary,
 		UntrustedExposure:   t.UntrustedExposure,
 		ConnectorProvenance: t.ConnectorProvenance,
@@ -345,15 +346,23 @@ func toComputeMessages(in []memory.TranscriptMessage) []compute.Message {
 	return out
 }
 
-func (a *sessionStoreAdapter) Append(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message) error {
+func (a *sessionStoreAdapter) Append(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message) (gateway.SessionPosition, error) {
 	return a.appendTurn(ctx, ref, turnID, msgs, false)
 }
 
 func (a *sessionStoreAdapter) Supersede(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message) error {
-	return a.appendTurn(ctx, ref, turnID, msgs, true)
+	_, err := a.appendTurn(ctx, ref, turnID, msgs, true)
+	return err
 }
 
-func (a *sessionStoreAdapter) appendTurn(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message, supersede bool) error {
+func sessionPosition(rec *lobslawv1.SessionRecord) gateway.SessionPosition {
+	if rec == nil {
+		return gateway.SessionPosition{}
+	}
+	return gateway.SessionPosition{CreatedAt: rec.GetCreatedAt().AsTime(), NextSeq: rec.GetNextSeq()}
+}
+
+func (a *sessionStoreAdapter) appendTurn(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message, supersede bool) (gateway.SessionPosition, error) {
 	out := make([]memory.TranscriptMessage, 0, len(msgs))
 	for _, m := range msgs {
 		out = append(out, memory.TranscriptMessage{
@@ -369,8 +378,8 @@ func (a *sessionStoreAdapter) appendTurn(ctx context.Context, ref gateway.Sessio
 	if supersede {
 		appendTurn = a.inner.Supersede
 	}
-	_, err := appendTurn(ctx, toMemoryRef(ref), turnID, out)
-	return translateSessionErr(err)
+	rec, err := appendTurn(ctx, toMemoryRef(ref), turnID, out)
+	return sessionPosition(rec), translateSessionErr(err)
 }
 
 // Forget drops the transcript AND the conversation's approval grants.

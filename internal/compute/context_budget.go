@@ -1,11 +1,13 @@
 package compute
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/jmylchreest/lobslaw/internal/trace"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 )
 
@@ -38,8 +40,8 @@ const (
 // Being approximately right cheaply beats being exactly right by
 // vendoring a tokenizer per model family.
 type ContextBudget struct {
-	// TailTokens caps the estimated tokens of replayed history.
-	// Oldest messages are dropped first. 0 disables trimming.
+	// TailTokens is the soft target for estimated replay tokens.
+	// 0 disables the soft cut.
 	TailTokens int
 
 	// HistoryToolResultBytes truncates replayed tool results to this
@@ -100,20 +102,64 @@ func (b ContextBudget) forWindow(window int) ContextBudget {
 	return b
 }
 
-// initialReplay keeps the retained history available until the first provider
-// responds, so a backup can use its own budget even when the primary was smaller.
-type initialReplay struct {
+// turnReplay locates the replay prefix. The full history is available
+// until a provider responds, so a backup can apply its own soft target.
+type turnReplay struct {
 	history    []Message
 	budget     ContextBudget
 	start, end int
 }
 
-func (r *initialReplay) apply(messages []Message, window int) []Message {
-	if r == nil || window <= 0 {
-		return messages
+func replayStart(prefix []Message) int {
+	start := 0
+	if len(prefix) > 0 && prefix[0].Role == "system" {
+		start++
 	}
-	history := r.budget.forWindow(window).Apply(r.history)
-	return slices.Concat(messages[:r.start], history, messages[r.end:])
+	if start < len(prefix) && prefix[start].Seq == 0 && prefix[start].TurnID == "" &&
+		strings.HasPrefix(prefix[start].Content, replaySummaryPrefix) {
+		start++
+	}
+	return start
+}
+
+func (a *Agent) prepareReplay(ctx context.Context, req ChatRequest, entry ProviderEntry) ChatRequest {
+	r := req.replay
+	window := entry.ContextWindow(req.Model)
+	if r == nil || window <= 0 {
+		return req
+	}
+	history := req.Messages[r.start:r.end]
+	if r.budget.deriveTail {
+		history = r.budget.forWindow(window).Apply(r.history)
+		req.Messages = slices.Concat(req.Messages[:r.start], history, req.Messages[r.end:])
+	}
+	reserve := a.cfg.ContextBudget.ResponseReserveTokens
+	window = knownContextWindow(entry, req.Model, reserve)
+	if window <= 0 || !slices.ContainsFunc(history, func(m Message) bool { return m.Seq != 0 }) ||
+		estimateMessages(req.Messages)+estimateToolDefinitions(req.Tools) <= contextUsableTokens(window, reserve) {
+		return req
+	}
+	// Give tool output elision a chance before omitting uncovered history.
+	fitted, fit, err := fitContextWindow(req.Messages, req.Tools, window, reserve)
+	if err == nil {
+		return req
+	}
+	end := r.start + len(history)
+	plan := (ContextBudget{}).planHistory(fitted[r.start:end])
+	remaining := fit.estimatedAfter
+	cut := 0
+	for _, group := range plan.groups {
+		if remaining <= fit.usable {
+			break
+		}
+		cut = group.end
+		remaining -= group.tokens
+	}
+	_, turnID := trace.FromContext(ctx)
+	a.cfg.Logger.Warn("agent: replay trimmed to fit the context window while summary coverage is pending",
+		"turn_id", turnID, "label", entry.Label, "window_tokens", window, "dropped_messages", cut)
+	req.Messages = slices.Concat(req.Messages[:r.start], history[cut:], req.Messages[end:])
+	return req
 }
 
 // Apply elides replayed tool output, then trims complete groups. Durable
