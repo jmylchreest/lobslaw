@@ -411,6 +411,53 @@ func TestContextRecoveryFitsFoldNote(t *testing.T) {
 	}
 }
 
+// Near the window limit the fold note has to shrink to fit the retry. Every
+// size either answers from a note that still carries the recovered fact or
+// keeps the original refusal: never a retry that has lost both the history
+// and the note.
+func TestContextRecoveryNeverRetriesWithoutNote(t *testing.T) {
+	t.Parallel()
+	const window = 8192
+	note := "Ticket LOB-42 is the one to fix. " + strings.Repeat("More detail about the plan. ", 65)
+	var answered, refused int
+	for n := 690; n <= 730; n++ {
+		latest := strings.Repeat("current request. ", n)
+		var retries []ChatRequest
+		env := newWindowAgent(t, window, func(req ChatRequest, index int) (MockResponse, error) {
+			if index == 0 {
+				return MockResponse{Content: note}, nil
+			}
+			retries = append(retries, req)
+			return MockResponse{Content: "Done."}, nil
+		})
+		resp, err := env.agent.RunToolCallLoop(t.Context(), ProcessMessageRequest{
+			SystemPrompt: "Answer concisely.", Message: latest, Budget: mkBudget(t, BudgetCaps{}),
+			ConversationHistory: []Message{{Role: "user", Content: strings.Repeat("Earlier request. ", 200)}},
+		})
+		if err != nil || resp == nil {
+			t.Fatalf("n=%d: %v", n, err)
+		}
+		switch {
+		case len(retries) == 1:
+			sent := retries[0].Messages
+			if sent[len(sent)-1].Content != latest || !strings.Contains(sent[1].Content, "LOB-42") {
+				t.Fatalf("n=%d: retry lost the latest request or the recovered note", n)
+			}
+			answered++
+		case len(retries) == 0 && resp.Reply == contextWindowIncompleteText:
+			if env.mock.CallCount() != 0 {
+				t.Fatalf("n=%d: paid for a fold with no room for its note", n)
+			}
+			refused++
+		default:
+			t.Fatalf("n=%d: unexpected outcome %q after %d calls", n, resp.Reply, env.mock.CallCount())
+		}
+	}
+	if answered == 0 || refused == 0 {
+		t.Fatalf("boundary not crossed: %d answered, %d refused", answered, refused)
+	}
+}
+
 func TestRecoveryFitsCompletedResultQuotingConfirmation(t *testing.T) {
 	t.Parallel()
 	const window = 8192

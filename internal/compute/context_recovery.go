@@ -162,7 +162,13 @@ func (a *Agent) foldAndRetry(ctx context.Context, state *turnRecovery, req ChatR
 		_, fit, err := fitContextWindow(withoutCheckpoints(reduced), req.Tools, refusal.Window, refusal.Reserve)
 		if err != nil {
 			excessBytes := (fit.estimatedAfter - fit.usable) * estimatedBytesPerToken
-			plan.after[index] = recoverySummary(truncateAtRune(summary, len(summary)-excessBytes))
+			clipped := strings.TrimSpace(truncateAtRune(summary, len(summary)-excessBytes))
+			if clipped == "" {
+				// Retrying without the history and without a note would
+				// answer from nothing. Keep the original refusal.
+				return nil, nil, refusal
+			}
+			plan.after[index] = recoverySummary(clipped)
 			reduced[index] = plan.after[index]
 		}
 	}
@@ -180,13 +186,23 @@ func (a *Agent) foldAndRetry(ctx context.Context, state *turnRecovery, req ChatR
 	return result, plan, nil
 }
 
+// recoveryNoteFloorTokens is the smallest note worth folding for. A retry
+// that has room for less than this would carry almost none of what the
+// fold recovered.
+const recoveryNoteFloorTokens = 8
+
 // The user request alone can consume the remaining space. Check the
-// smallest projection before paying for a fold that could not help.
+// smallest useful projection, with room for a short note, before paying
+// for a fold that could not help.
 func canFitRecovery(req ChatRequest, plan *recoveryPlan, refusal *ContextWindowError) bool {
 	if refusal.Window <= 0 {
 		return true
 	}
+	index := recoverySummaryIndex(plan.after)
+	placeholder := plan.after[index]
+	plan.after[index] = recoverySummary(strings.Repeat("x", recoveryNoteFloorTokens*estimatedBytesPerToken))
 	messages, _ := plan.apply(req.Messages)
+	plan.after[index] = placeholder
 	_, _, err := fitContextWindow(withoutCheckpoints(messages), req.Tools, refusal.Window, refusal.Reserve)
 	return err == nil
 }
