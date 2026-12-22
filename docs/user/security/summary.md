@@ -63,7 +63,9 @@ Some protections fail closed only when you turn them on:
 - **Actions after reading outside text.** Once a conversation has read
   something from outside, such as a web page, an email or a pull request,
   tools that send messages or make lasting changes ask before they run. A
-  bot's `exposed_actions` setting can refuse them instead.
+  bot's `exposed_actions` setting can refuse them. Owners can opt in to a
+  specific same-owner inbox hand-off or a notification to the bot's owner.
+  See [Configuration reference](../configuration/reference.md).
 - **GitHub writes.** Every comment, review, merge, commit or pull request asks
   for that exact call, unless you add a narrow allow rule for one bot, action
   and repository. See [GitHub](../features/github.md).

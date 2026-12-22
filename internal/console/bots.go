@@ -14,17 +14,18 @@ import (
 )
 
 type BotPatch struct {
-	MessageCeilings *map[string]*pb.ToolCeiling `json:"message_ceilings"`
-	ExposedActions  *string                     `json:"exposed_actions"`
-	ModelRole       *string                     `json:"model_role"`
-	Revision        *uint64                     `json:"revision"`
-	DisplayName     *string                     `json:"display_name"`
-	Description     *string                     `json:"description"`
-	Instructions    *string                     `json:"instructions"`
-	Tools           *[]string                   `json:"tools"`
-	MayMessage      *[]string                   `json:"may_message"`
-	Enabled         *bool                       `json:"enabled"`
-	GroupID         *string                     `json:"group_id"`
+	NotifyOwnerWhenExposed *bool                       `json:"notify_owner_when_exposed"`
+	MessageCeilings        *map[string]*pb.ToolCeiling `json:"message_ceilings"`
+	ExposedActions         *string                     `json:"exposed_actions"`
+	ModelRole              *string                     `json:"model_role"`
+	Revision               *uint64                     `json:"revision"`
+	DisplayName            *string                     `json:"display_name"`
+	Description            *string                     `json:"description"`
+	Instructions           *string                     `json:"instructions"`
+	Tools                  *[]string                   `json:"tools"`
+	MayMessage             *[]string                   `json:"may_message"`
+	Enabled                *bool                       `json:"enabled"`
+	GroupID                *string                     `json:"group_id"`
 }
 
 func (s *Service) Bots(ctx context.Context, claims *types.Claims) ([]BotView, error) {
@@ -80,7 +81,7 @@ func (s *Service) CreateBot(ctx context.Context, claims *types.Claims, body BotV
 	if err = s.checkModelRole(body.ModelRole); err != nil {
 		return BotView{}, err
 	}
-	rec, err := s.cfg.Bots.Put(ctx, &pb.BotRecord{MessageCeilings: body.MessageCeilings, Id: body.ID, ExposedActions: body.ExposedActions, ModelRole: body.ModelRole, DisplayName: body.DisplayName, Description: body.Description, Instructions: body.Instructions, Tools: body.Tools, MayMessage: body.MayMessage, Enabled: true, GroupId: groupID, Owner: owner, CreatedBy: owner}, 0)
+	rec, err := s.cfg.Bots.Put(ctx, &pb.BotRecord{NotifyOwnerWhenExposed: body.NotifyOwnerWhenExposed, MessageCeilings: body.MessageCeilings, Id: body.ID, ExposedActions: body.ExposedActions, ModelRole: body.ModelRole, DisplayName: body.DisplayName, Description: body.Description, Instructions: body.Instructions, Tools: body.Tools, MayMessage: body.MayMessage, Enabled: true, GroupId: groupID, Owner: owner, CreatedBy: owner}, 0)
 	if err != nil {
 		return BotView{}, err
 	}
@@ -98,6 +99,9 @@ func (s *Service) UpdateBot(ctx context.Context, claims *types.Claims, id string
 	current := proto.Clone(rec).(*pb.BotRecord)
 	if body.MessageCeilings != nil {
 		current.MessageCeilings = *body.MessageCeilings
+	}
+	if body.NotifyOwnerWhenExposed != nil {
+		current.NotifyOwnerWhenExposed = *body.NotifyOwnerWhenExposed
 	}
 	if body.ExposedActions != nil {
 		current.ExposedActions = *body.ExposedActions

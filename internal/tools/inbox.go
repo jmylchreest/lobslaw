@@ -308,7 +308,7 @@ func newInboxPostHandler(svc InboxService, bots compute.BotResolver) compute.Bui
 		if err != nil {
 			return nil, 2, fmt.Errorf("inbox_post: %w", err)
 		}
-		target := strings.TrimSpace(args["bot_id"])
+		target := turn.InboxPostRecipient(args["bot_id"])
 		if target == "" {
 			return nil, 2, errors.New("inbox_post: bot_id is required")
 		}

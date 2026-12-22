@@ -29,7 +29,7 @@ func TestOperatorReadSkipsOnlyExposureApproval(t *testing.T) {
 			env := newAgentEnv(t)
 			ctx := turn.WithRestrictions(turn.WithProvenance(t.Context(), turn.ProvenanceClean), tc.restrictions)
 			turn.IncludeExposure(ctx, true, "web")
-			err := env.executor.confirmTurnExposure(ctx, tc.tool, nil)
+			_, err := env.executor.confirmTurnExposure(ctx, tc.tool, nil)
 			if (tc.want == nil && err != nil) || (tc.want != nil && !errors.Is(err, tc.want)) {
 				t.Fatalf("confirmTurnExposure = %v, want %v", err, tc.want)
 			}

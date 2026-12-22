@@ -1213,7 +1213,7 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
             ]}
             flagMissing={!!catalogue.data}
             value={ceilings[target]?.allow ?? []}
-            onChange={(allow) => setCeilings((previous) => ({ ...previous, [target]: { allow } }))}
+            onChange={(allow) => setCeilings((previous) => ({ ...previous, [target]: { ...previous[target], allow } }))}
             placeholder="Choose tools or tiers…"
             hint="Empty permits no tools. Only tools the recipient already has can run. Queued work keeps its saved limit."
           />}

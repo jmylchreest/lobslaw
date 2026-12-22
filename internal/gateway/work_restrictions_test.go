@@ -3,6 +3,9 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -20,21 +23,24 @@ func TestWorkRestrictionsConsolePatchAndView(t *testing.T) {
 			backend := NewServer(RESTConfig{Bots: bots}, nil)
 			claims := &types.Claims{UserID: "alice"}
 			ctx := context.WithValue(t.Context(), forwardedConsoleIdentity{}, claims)
-			ceilings := map[string]*pb.ToolCeiling{"worker": {Allow: []string{"read_file", "reversible"}}}
+			ceilings := map[string]*pb.ToolCeiling{"worker": {Allow: []string{"read_file", "reversible"}, TrustedHandoff: true}}
 			var view *pb.ConsoleBot
 			if direct {
-				out, err := backend.mutateConsoleOperations(ctx, &pb.MutateConsoleRequest{Operation: &pb.MutateConsoleRequest_UpdateBot{UpdateBot: &pb.ConsoleBotPatch{Id: "reader", Revision: new(uint64(1)), MessageCeilings: &pb.ConsoleCeilings{Values: ceilings}}}})
+				out, err := backend.mutateConsoleOperations(ctx, &pb.MutateConsoleRequest{Operation: &pb.MutateConsoleRequest_UpdateBot{UpdateBot: &pb.ConsoleBotPatch{Id: "reader", Revision: new(uint64(1)), NotifyOwnerWhenExposed: new(true), MessageCeilings: &pb.ConsoleCeilings{Values: ceilings}}}})
 				if err != nil {
 					t.Fatal(err)
 				}
 				view = out.GetBot()
 			} else {
-				var patch console.BotPatch
-				if err := json.Unmarshal([]byte(`{"revision":1,"message_ceilings":{"worker":{"allow":["read_file","reversible"]}}}`), &patch); err != nil {
-					t.Fatal(err)
+				body := strings.NewReader(`{"revision":1,"notify_owner_when_exposed":true,"message_ceilings":{"worker":{"allow":["read_file","reversible"],"trusted_handoff":true}}}`)
+				req := httptest.NewRequestWithContext(ctx, http.MethodPatch, "/v1/bots/reader", body)
+				response := httptest.NewRecorder()
+				backend.handleBots(response, req)
+				if response.Code != http.StatusOK {
+					t.Fatalf("PATCH returned %d: %s", response.Code, response.Body)
 				}
-				out, err := backend.consoleOperations().UpdateBot(ctx, claims, "reader", patch)
-				if err != nil {
+				var out console.BotView
+				if err := json.Unmarshal(response.Body.Bytes(), &out); err != nil {
 					t.Fatal(err)
 				}
 				view = protoBotView(out)
@@ -42,13 +48,25 @@ func TestWorkRestrictionsConsolePatchAndView(t *testing.T) {
 			if !proto.Equal(view.MessageCeilings["worker"], ceilings["worker"]) || !proto.Equal(bots.recs["reader"].MessageCeilings["worker"], ceilings["worker"]) {
 				t.Fatal("console lost edge ceiling")
 			}
+			if !view.GetNotifyOwnerWhenExposed() || !bots.recs["reader"].GetNotifyOwnerWhenExposed() {
+				t.Fatal("console lost notify setting")
+			}
 			other := &types.Claims{UserID: "bob"}
-			if _, err := backend.consoleOperations().UpdateBot(ctx, other, "reader", console.BotPatch{Revision: new(bots.recs["reader"].Revision), MessageCeilings: &ceilings}); err == nil {
-				t.Fatal("another owner changed ceiling")
+			if _, err := backend.consoleOperations().UpdateBot(ctx, other, "reader", console.BotPatch{Revision: new(bots.recs["reader"].Revision), MessageCeilings: &ceilings, NotifyOwnerWhenExposed: new(false)}); err == nil {
+				t.Fatal("another owner changed exemption settings")
 			}
 			empty := map[string]*pb.ToolCeiling{}
 			if _, err := backend.consoleOperations().UpdateBot(ctx, claims, "reader", console.BotPatch{Revision: new(bots.recs["reader"].Revision), MessageCeilings: &empty}); err != nil {
 				t.Fatal(err)
+			}
+			if !bots.recs["reader"].GetNotifyOwnerWhenExposed() {
+				t.Fatal("omitting notify setting cleared it")
+			}
+			if direct {
+				out, err := backend.mutateConsoleOperations(ctx, &pb.MutateConsoleRequest{Operation: &pb.MutateConsoleRequest_UpdateBot{UpdateBot: &pb.ConsoleBotPatch{Id: "reader", Revision: new(bots.recs["reader"].Revision), NotifyOwnerWhenExposed: new(false)}}})
+				if err != nil || out.GetBot().GetNotifyOwnerWhenExposed() {
+					t.Fatalf("explicitly disabling notify exemption: %v, %v", out, err)
+				}
 			}
 			if len(bots.recs["reader"].MessageCeilings) != 0 {
 				t.Fatal("explicit removal failed")

@@ -17,3 +17,15 @@ func TestBotProfileCarriesExposedActions(t *testing.T) {
 		})
 	}
 }
+
+func TestBotProfileCarriesExposureExemptions(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		profile := botProfileFrom(&pb.BotRecord{
+			Id: "source", Owner: "user:alice", NotifyOwnerWhenExposed: enabled,
+			MessageCeilings: map[string]*pb.ToolCeiling{"worker": {TrustedHandoff: enabled}},
+		})
+		if profile.NotifyOwnerWhenExposed != enabled || profile.MessageCeilings["worker"].GetTrustedHandoff() != enabled {
+			t.Fatalf("opt-in %t dropped from resolved profile: %+v", enabled, profile)
+		}
+	}
+}

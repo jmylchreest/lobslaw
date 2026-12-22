@@ -25,14 +25,14 @@ func GitHubWriteTool(name string) bool {
 	}
 }
 
-func (e *Executor) confirmInvocationExposure(ctx context.Context, claims *types.Claims, tool *types.ToolDef, params map[string]string) error {
+func (e *Executor) confirmInvocationExposure(ctx context.Context, claims *types.Claims, tool *types.ToolDef, params map[string]string) (context.Context, error) {
 	if tool.Path != BuiltinScheme+tool.Name || !GitHubWriteTool(tool.Name) {
 		return e.confirmTurnExposure(ctx, tool, params)
 	}
 	if edge := turn.CeilingRefusal(ctx, tool.Name, tool.RiskTier); edge != "" {
-		return fmt.Errorf("%w: tool %q exceeds ceiling %s", ErrPolicyDenied, tool.Name, edge)
+		return ctx, fmt.Errorf("%w: tool %q exceeds ceiling %s", ErrPolicyDenied, tool.Name, edge)
 	}
-	return e.checkGitHubWrite(ctx, claims, tool.Name, params)
+	return ctx, e.checkGitHubWrite(ctx, claims, tool.Name, params)
 }
 
 func (e *Executor) checkGitHubWrite(ctx context.Context, claims *types.Claims, name string, params map[string]string) error {
