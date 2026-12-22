@@ -31,6 +31,8 @@ type Message struct {
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	// Retained turn identity lets edits remove tool messages without exposing it to providers.
 	TurnID string `json:"-"`
+	// Seq marks a retained transcript row, whose removal requires coverage.
+	Seq uint64 `json:"-"`
 	// Role is one of "system" | "user" | "assistant" | "tool" | RoleCheckpoint | RoleContinuation.
 	Role string
 

@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/raft"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/dataformat"
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/memory/memorytest"
@@ -51,7 +52,7 @@ func TestConnectorProvenanceDurableTaskAndInbox(t *testing.T) {
 			if err := n.raft.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 				t.Fatal(err)
 			}
-			memorytest.ActivateContracts(t, n.raft, 8)
+			memorytest.ActivateContracts(t, n.raft, dataformat.StateVersion)
 			n.botSvc = memory.NewBotService(n.raft, store)
 			n.inboxSvc = memory.NewInboxService(n.raft, store, 0)
 			backend, err := memory.NewTaskApprovalStore(n.raft, store)
@@ -112,6 +113,11 @@ func checkCompactedProvenance(t *testing.T, n *Node, task *pb.TaskApprovalRecord
 	if _, err := sessions.Append(t.Context(), ref, "task", messages); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := sessions.Append(t.Context(), ref, "tail", []memory.TranscriptMessage{
+		{Role: "user", Content: "next turn", ConnectorProvenance: turn.ProvenanceClean},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	adapter := &sessionSummaryAdapter{inner: sessions}
 	summariser := compute.NewLLMSummarizer(compute.NewMockProvider(compute.MockResponse{Content: "stored summary"}), "", compute.SummarizerConfig{})
 	compactor := compute.NewCompactor(adapter, summariser, compute.CompactorConfig{KeepMessages: 1, TriggerTokens: 1})
@@ -119,10 +125,12 @@ func checkCompactedProvenance(t *testing.T, n *Node, task *pb.TaskApprovalRecord
 	if ran, err := compactor.MaybeCompact(t.Context(), sessionKey); err != nil || !ran {
 		t.Fatalf("compaction ran=%v: %v", ran, err)
 	}
-	summary, provenance, exposed, through, _, err := adapter.Pending(t.Context(), sessionKey)
-	if err != nil || summary != "stored summary" || provenance != want || exposed != task.UntrustedExposure || through == 0 {
-		t.Fatalf("pending summary=%q provenance=%v through=%d: %v", summary, provenance, through, err)
+	record, _, err := adapter.Pending(t.Context(), sessionKey)
+	if err != nil || record.GetSummary() != "stored summary" || record.GetConnectorProvenance() != want ||
+		record.GetUntrustedExposure() != task.UntrustedExposure || record.GetSummaryThroughSeq() == 0 {
+		t.Fatalf("wrong compacted session metadata: %v, %v", record, err)
 	}
+	summary, provenance := record.Summary, record.ConnectorProvenance
 	ingester, err := memory.NewEpisodicIngester(n.raft, 0, nil)
 	if err != nil {
 		t.Fatal(err)

@@ -22,11 +22,8 @@ import (
 const (
 	defaultHistoryMaxMessages = 100
 	defaultHistoryTTL         = 30 * time.Minute
-	// defaultSessionTail bounds how much of a durable transcript is
-	// replayed into a turn. The store retains more than this (see
-	// memory.DefaultSessionMaxMessages) so that search and export have
-	// something to work with; only the recent tail goes to the model.
-	defaultSessionTail = 100
+	compactionInterval        = 15 * time.Second
+	compactionTimeout         = 90 * time.Second
 )
 
 // ErrSessionUnavailable marks a durable-store failure the channel can
@@ -48,10 +45,9 @@ type SessionRef struct {
 // interface (like ChannelStateStore) so channels stay decoupled from
 // the memory package and are trivially fakeable in tests.
 type SessionStore interface {
-	// LoadTranscript returns the running summary plus the messages
-	// that follow it, capped at n verbatim messages (0 = all). An
-	// absent conversation returns an empty transcript and no error.
-	LoadTranscript(ctx context.Context, ref SessionRef, n int) (Transcript, error)
+	// LoadTranscript returns the running summary plus the messages that
+	// follow it. An absent conversation returns an empty transcript.
+	LoadTranscript(ctx context.Context, ref SessionRef) (Transcript, error)
 	Append(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message) error
 	Supersede(ctx context.Context, ref SessionRef, turnID string, msgs []turn.Message) error
 	Forget(ctx context.Context, ref SessionRef) error
@@ -71,8 +67,7 @@ type Transcript struct {
 }
 
 // SessionCompactor folds aged-out conversation into the running
-// summary. Optional — nil means no compaction, and long threads lose
-// their head to the context budget instead of being summarised.
+// summary.
 type SessionCompactor interface {
 	MaybeCompact(ctx context.Context, ref SessionRef) (bool, error)
 }
@@ -90,19 +85,18 @@ type SessionCompactor interface {
 // With no durable store wired at all — a gateway-only node, or a
 // test — this degrades to exactly the old in-memory behaviour.
 type conversationLog struct {
-	durable    SessionStore
-	compactor  SessionCompactor
-	cache      *chatHistory
-	log        *slog.Logger
-	tail       int
-	background *lifecycle.Group
+	durable     SessionStore
+	compactor   SessionCompactor
+	cache       *chatHistory
+	log         *slog.Logger
+	compactMu   sync.Mutex
+	compactions map[string]*compactionJob
+	background  *lifecycle.Group
 }
 
 // ConversationConfig tunes what a channel replays and how much the
 // degraded-mode cache holds. Zero values take the defaults.
 type ConversationConfig struct {
-	// TailMessages caps how many stored messages are read per turn.
-	TailMessages int
 	// CacheMessages and CacheTTL size the in-memory buffer used when
 	// the durable store is unavailable (typically a raft follower).
 	CacheMessages int
@@ -115,17 +109,13 @@ func newConversationLog(durable SessionStore, compactor SessionCompactor, cfg Co
 	if logger == nil {
 		logger = slog.Default()
 	}
-	tail := cfg.TailMessages
-	if tail <= 0 {
-		tail = defaultSessionTail
-	}
 	return &conversationLog{
-		durable:    durable,
-		compactor:  compactor,
-		cache:      newChatHistory(cfg.CacheMessages, cfg.CacheTTL),
-		log:        logger,
-		tail:       tail,
-		background: cfg.Background,
+		durable:     durable,
+		compactor:   compactor,
+		cache:       newChatHistory(cfg.CacheMessages, cfg.CacheTTL),
+		log:         logger,
+		compactions: make(map[string]*compactionJob),
+		background:  cfg.Background,
 	}
 }
 
@@ -138,7 +128,7 @@ func newConversationLog(durable SessionStore, compactor SessionCompactor, cfg Co
 // looking like amnesia to the user.
 func (c *conversationLog) Load(ctx context.Context, ref SessionRef) Transcript {
 	if c.durable != nil {
-		t, err := c.durable.LoadTranscript(ctx, ref, c.tail)
+		t, err := c.durable.LoadTranscript(ctx, ref)
 		switch {
 		case err != nil:
 			c.log.Warn("session: durable load failed; falling back to in-memory history",
@@ -200,27 +190,66 @@ func (c *conversationLog) appendTurn(ctx context.Context, ref SessionRef, turnID
 	c.compact(ctx, ref)
 }
 
-// compact runs compaction off the reply path. The user has already
-// been answered by the time a turn is appended, and summarising is an
-// LLM round-trip — making them wait for it would trade the tokens we
-// saved for latency they can feel.
-//
-// context.WithoutCancel because the caller's context dies with the
-// HTTP request or the Telegram update; the compaction it triggered
-// should still finish.
+type compactionJob struct {
+	pending bool
+	usage   *turn.ContextUsage
+}
+
+// Keep one job per session. Appends during a fold coalesce into one
+// recheck, which reads the current transcript after the cooldown.
 func (c *conversationLog) compact(ctx context.Context, ref SessionRef) {
 	if c.compactor == nil {
 		return
 	}
-	c.background.Go(context.WithoutCancel(ctx), func(ctx context.Context) {
-		if _, err := c.compactor.MaybeCompact(ctx, ref); err != nil {
-			if errors.Is(err, ErrSessionUnavailable) {
-				return
-			}
-			c.log.Warn("session: compaction failed; conversation keeps replaying verbatim",
+	key := cacheKey(ref)
+	usage := turn.ContextUsageFrom(ctx)
+	c.compactMu.Lock()
+	defer c.compactMu.Unlock()
+	if job := c.compactions[key]; job != nil {
+		job.pending, job.usage = true, usage
+		return
+	}
+	job := new(compactionJob)
+	c.compactions[key] = job
+	if !c.background.Go(context.WithoutCancel(ctx), func(ctx context.Context) {
+		c.runCompaction(ctx, ref, key, job, usage)
+	}) {
+		delete(c.compactions, key)
+	}
+}
+
+func (c *conversationLog) runCompaction(ctx context.Context, ref SessionRef, key string, job *compactionJob, usage *turn.ContextUsage) {
+	defer func() {
+		c.compactMu.Lock()
+		defer c.compactMu.Unlock()
+		if c.compactions[key] == job {
+			delete(c.compactions, key)
+		}
+	}()
+	for {
+		start := time.Now()
+		foldCtx, cancel := context.WithTimeout(turn.WithContextUsage(ctx, usage), compactionTimeout)
+		_, err := c.compactor.MaybeCompact(foldCtx, ref)
+		cancel()
+		if err != nil && !errors.Is(err, ErrSessionUnavailable) && ctx.Err() == nil {
+			c.log.Warn("session: compaction failed; uncovered rows remain eligible for replay",
 				"err", err, "channel", ref.Channel, "channel_id", ref.ChannelID)
 		}
-	})
+		timer := time.NewTimer(time.Until(start.Add(compactionInterval)))
+		select {
+		case <-ctx.Done():
+		case <-timer.C:
+		}
+		timer.Stop()
+		c.compactMu.Lock()
+		if !job.pending || ctx.Err() != nil {
+			delete(c.compactions, key)
+			c.compactMu.Unlock()
+			return
+		}
+		usage, job.pending = job.usage, false
+		c.compactMu.Unlock()
+	}
 }
 
 // Forget clears a conversation from both tiers. The cache is always

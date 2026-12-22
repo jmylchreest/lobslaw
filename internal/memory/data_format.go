@@ -184,6 +184,9 @@ func upgradeStateDB(db *bolt.DB, cipher *crypto.Cipher) error {
 			{From: 14, To: 15, Name: "task-restart", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
 				return tx, activateContract(tx, 15, cipher)
 			}},
+			{From: 15, To: 16, Name: "conditional-session-writes", Apply: func(_ context.Context, tx *bolt.Tx) (*bolt.Tx, error) {
+				return tx, activateContract(tx, 16, cipher)
+			}},
 		}
 
 		target := max(1, format.Version)

@@ -270,3 +270,57 @@ func TestFSMSessionBatchReplay(t *testing.T) {
 		t.Fatal("replay resurrected purged session or changed last-applied index")
 	}
 }
+
+func TestConditionalSessionAppendAcrossActivation(t *testing.T) {
+	t.Parallel()
+	const id = "rest:conversation"
+	store := newContractOutboxStore(t, contractSessionCAS-1)
+	fsm := NewFSM(store)
+	record := &lobslawv1.SessionAppendRecord{
+		Session:  &lobslawv1.SessionRecord{Id: id, FirstSeq: 1, NextSeq: 2},
+		Messages: []*lobslawv1.SessionMessage{{SessionId: id, Seq: 1, Content: "first"}},
+	}
+	raw := func(index uint64) *raft.Log {
+		t.Helper()
+		data, err := proto.Marshal(&lobslawv1.LogEntry{
+			Op: lobslawv1.LogOp_LOG_OP_PUT, Id: id,
+			Payload: &lobslawv1.LogEntry_SessionAppend{SessionAppend: record},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &raft.Log{Index: index, Data: data}
+	}
+	node := &RaftNode{fsm: fsm}
+	legacy := raw(1)
+	if err := node.validateProposal(legacy.Data); err != nil {
+		t.Fatal(err)
+	}
+	if result := fsm.Apply(legacy); result != nil {
+		t.Fatalf("old-format append below activation: %v", result)
+	}
+	record.ExpectedSession = proto.CloneOf(record.Session)
+	record.Session.Summary, record.Session.SummaryThroughSeq = "first message", 1
+	record.Messages = nil
+	conditional := raw(3)
+	if err := node.validateProposal(conditional.Data); !errors.Is(err, ErrProposalRefused) {
+		t.Fatalf("conditional proposal below activation: %v", err)
+	}
+	if err := store.update(func(tx *bolt.Tx) error { return activateContract(tx, contractSessionCAS, store.cipher) }); err != nil {
+		t.Fatal(err)
+	}
+	legacy.Index = 2
+	if result := fsm.Apply(legacy); result != ErrClaimConflict {
+		t.Fatalf("legacy entry racing activation: %v", result)
+	}
+	if got := storedLastApplied(t, store); got != legacy.Index {
+		t.Fatalf("conflict left the apply watermark at %d, want %d", got, legacy.Index)
+	}
+	if result := fsm.Apply(conditional); result != nil {
+		t.Fatalf("conditional summary after activation: %v", result)
+	}
+	got, err := NewSessionService(nil, store, SessionConfig{}).LoadTranscript(t.Context(), SessionRef{Channel: "rest", ChannelID: "conversation"})
+	if err != nil || got.Summary != "first message" || got.SummaryThroughSeq != 1 || len(got.Messages) != 0 {
+		t.Fatalf("transcript after activation: %+v, %v", got, err)
+	}
+}

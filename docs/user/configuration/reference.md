@@ -718,9 +718,9 @@ max_age  = "24h"
 # record.
 schedule = "@hourly"
 
-# Conversation storage. session_max_messages is a STORAGE bound — it
-# sets what is kept on disk for search and export, not what is sent to
-# the model (that is [compute.context]).
+# Conversation storage target for search and export. Rows outside the
+# running summary can stay up to twice this target while compaction catches up.
+# See [compute.context] for the prompt budget.
 session_max_messages  = 200
 # The in-memory buffer that fronts the durable store. It is the
 # degraded mode for turns handled on a raft follower, since session

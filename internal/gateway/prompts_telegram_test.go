@@ -358,7 +358,7 @@ func TestTelegramResumePersistsApprovedHalfOfTurn(t *testing.T) {
 	}
 	handler.resumeAfterApproval(context.Background(), p)
 
-	tr, lerr := store.LoadTranscript(context.Background(), ref, 0)
+	tr, lerr := store.LoadTranscript(context.Background(), ref)
 	if lerr != nil {
 		t.Fatalf("LoadTranscript: %v", lerr)
 	}

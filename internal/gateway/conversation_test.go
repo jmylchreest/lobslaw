@@ -146,16 +146,13 @@ func newFakeSessionStore() *fakeSessionStore {
 	return &fakeSessionStore{msgs: map[string][]compute.Message{}, summaries: map[string]string{}}
 }
 
-func (f *fakeSessionStore) LoadTranscript(_ context.Context, ref SessionRef, n int) (Transcript, error) {
+func (f *fakeSessionStore) LoadTranscript(_ context.Context, ref SessionRef) (Transcript, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.loadErr != nil {
 		return Transcript{}, f.loadErr
 	}
 	all := f.msgs[cacheKey(ref)]
-	if n > 0 && len(all) > n {
-		all = all[len(all)-n:]
-	}
 	return Transcript{
 		Summary:  f.summaries[cacheKey(ref)],
 		Messages: append([]compute.Message(nil), all...),
@@ -264,7 +261,7 @@ func TestConversationLogForgetClearsBothTiers(t *testing.T) {
 	if got := c.Load(context.Background(), ref).Messages; len(got) != 0 {
 		t.Errorf("Load after Forget = %d; want 0", len(got))
 	}
-	if got, _ := store.LoadTranscript(context.Background(), ref, 0); len(got.Messages) != 0 {
+	if got, _ := store.LoadTranscript(context.Background(), ref); len(got.Messages) != 0 {
 		t.Errorf("durable store still holds %d messages after Forget", len(got.Messages))
 	}
 }
@@ -279,18 +276,18 @@ func TestConversationLogSkipsEmptyAppend(t *testing.T) {
 	}
 }
 
-func TestConversationLogHonoursConfiguredTail(t *testing.T) {
+func TestConversationLogLoadsAllUncoveredRows(t *testing.T) {
 	t.Parallel()
 	store := newFakeSessionStore()
 	ref := testRef()
-	c := newConversationLog(store, nil, ConversationConfig{TailMessages: 3}, nil)
+	c := newConversationLog(store, nil, ConversationConfig{}, nil)
 	for i := range 10 {
 		c.Append(context.Background(), ref, "t", []compute.Message{
 			{Role: "user", Content: fmt.Sprintf("m%d", i)},
 		})
 	}
-	if got := c.Load(context.Background(), ref).Messages; len(got) != 3 {
-		t.Errorf("loaded %d messages, want the configured tail of 3", len(got))
+	if got := c.Load(context.Background(), ref).Messages; len(got) != 10 {
+		t.Errorf("loaded %d messages, want all 10 uncovered rows", len(got))
 	}
 }
 

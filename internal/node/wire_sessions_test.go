@@ -1,7 +1,6 @@
 package node
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -116,8 +115,8 @@ func TestTelegramTranscriptAdapterPreservesSummaryCoverage(t *testing.T) {
 		put(memory.BucketSessionMessages, fmt.Sprintf("telegram:42:%020d", seq+1), &lobslawv1.SessionMessage{Seq: uint64(seq + 1), TurnId: turnID, Role: "user", Content: turnID})
 	}
 	adapter := &sessionStoreAdapter{inner: memory.NewSessionService(nil, store, memory.SessionConfig{})}
-	got, err := adapter.LoadTranscript(t.Context(), gateway.SessionRef{Channel: "telegram", ChannelID: "42"}, 1)
-	if err != nil || got.Summary != rec.Summary || !reflect.DeepEqual(got.SummarisedTurnIDs, []string{"tg-6", "tg-7"}) || len(got.Messages) != 1 || got.Messages[0].TurnID != "tg-7" {
+	got, err := adapter.LoadTranscript(t.Context(), gateway.SessionRef{Channel: "telegram", ChannelID: "42"})
+	if err != nil || got.Summary != rec.Summary || !reflect.DeepEqual(got.SummarisedTurnIDs, []string{"tg-6", "tg-7"}) || len(got.Messages) != 1 || got.Messages[0].TurnID != "tg-7" || got.Messages[0].Seq != 3 {
 		t.Fatalf("summary coverage was lost: %+v, %v", got, err)
 	}
 }
@@ -145,68 +144,11 @@ func summaryAdapterFixture(t *testing.T, rec *lobslawv1.SessionRecord) (*session
 	return &sessionSummaryAdapter{inner: memory.NewSessionService(nil, store, memory.SessionConfig{})}, store
 }
 
-func TestSessionSummaryAdapterMetadataDoesNotDecodeMessages(t *testing.T) {
+func TestSessionSummaryAdapterWaitsForContract(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		rec  *lobslawv1.SessionRecord
-	}{
-		{"missing", nil},
-		{"legacy unknown", &lobslawv1.SessionRecord{Id: "rest:1", NextSeq: 2}},
-		{"derived and exposed", &lobslawv1.SessionRecord{Id: "rest:1", FirstSeq: 2, NextSeq: 5, SummaryThroughSeq: 3, Summary: "earlier context", Title: "A title", ConnectorProvenance: turn.ProvenanceDerived, UntrustedExposure: true}},
-		{"clean", &lobslawv1.SessionRecord{Id: "rest:1", NextSeq: 2, ConnectorProvenance: turn.ProvenanceClean}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			adapter, store := summaryAdapterFixture(t, tc.rec)
-			key := turn.SessionKey{Channel: "rest", ChannelID: "1"}
-			want, err := adapter.inner.LoadTranscript(t.Context(), toMemoryKey(key))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := store.Put(memory.BucketSessionMessages, "rest:1:00000000000000000001", []byte{0xff}); err != nil {
-				t.Fatal(err)
-			}
-			summary, provenance, exposed, through, next, err := adapter.Pending(t.Context(), key)
-			if err != nil || summary != want.Summary || provenance != want.ConnectorProvenance || exposed != want.UntrustedExposure || through != want.SummaryThroughSeq || next != want.NextSeq {
-				t.Errorf("Pending = %q, %v, %v, %d, %d, %v; want %+v", summary, provenance, exposed, through, next, err, want)
-			}
-			title, err := adapter.Title(t.Context(), key)
-			if err != nil || title != want.Title {
-				t.Errorf("Title = %q, %v; want %q", title, err, want.Title)
-			}
-		})
-	}
-}
-
-type unexpectedCompactionSummarizer struct {
-	t *testing.T
-}
-
-func (s unexpectedCompactionSummarizer) SummarizeConversation(context.Context, string, []compute.Message) (string, error) {
-	s.t.Error("idle poll called the summariser")
-	return "", errors.New("unexpected compaction")
-}
-
-func TestSessionSummaryAdapterIdlePollDoesNotDecodeMessages(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name    string
-		next    uint64
-		through uint64
-	}{
-		{"within verbatim window", 2, 0},
-		{"already summarised", 100, 97},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			adapter, store := summaryAdapterFixture(t, &lobslawv1.SessionRecord{Id: "rest:1", NextSeq: tc.next, SummaryThroughSeq: tc.through})
-			if err := store.Put(memory.BucketSessionMessages, "rest:1:00000000000000000001", []byte{0xff}); err != nil {
-				t.Fatal(err)
-			}
-			compactor := compute.NewCompactor(adapter, unexpectedCompactionSummarizer{t}, compute.CompactorConfig{KeepMessages: 2})
-			compacted, err := compactor.MaybeCompact(t.Context(), turn.SessionKey{Channel: "rest", ChannelID: "1"})
-			if err != nil || compacted {
-				t.Fatalf("idle poll = %v, %v; want false, nil", compacted, err)
-			}
-		})
+	adapter, _ := summaryAdapterFixture(t, &lobslawv1.SessionRecord{Id: "rest:1", NextSeq: 3})
+	record, rows, err := adapter.Pending(t.Context(), turn.SessionKey{Channel: "rest", ChannelID: "1"})
+	if err != nil || record != nil || len(rows) != 0 {
+		t.Fatalf("mixed-cluster compaction input = %v, %v, %v", record, rows, err)
 	}
 }

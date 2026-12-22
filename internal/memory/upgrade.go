@@ -91,6 +91,9 @@ func (n *RaftNode) validateProposal(raw []byte) error {
 	if err != nil {
 		return err
 	}
+	if sessionAppendNeedsExpectation(&entry, state) {
+		return proposalRefusedError{errors.New("session append requires an expected session at data contract 16")}
+	}
 	if err = validateContractEntry(&entry, state); err != nil {
 		return proposalRefusedError{err}
 	}

@@ -116,28 +116,90 @@ func (r *initialReplay) apply(messages []Message, window int) []Message {
 	return slices.Concat(messages[:r.start], history, messages[r.end:])
 }
 
-// Apply returns the slice of history that fits the budget: tool
-// results elided first (cheap, lossless for intent), then whole
-// messages dropped from the oldest end until the estimate fits.
-//
-// Elision runs before trimming on purpose. Shrinking a 4 KB tool
-// result to 512 bytes often saves enough that no message has to be
-// dropped at all — keeping the shape of the conversation intact is
-// worth more to the model than the bytes it lost.
-//
-// The input slice is never mutated.
+// Apply elides replayed tool output, then trims complete groups. Durable
+// rows arrived after the stored summary watermark, so they survive a soft cut.
 func (b ContextBudget) Apply(history []Message) []Message {
-	if len(history) == 0 {
-		return history
+	plan := b.planHistory(history)
+	cut := plan.tailCut(b.TailTokens)
+	for i, m := range history[:cut] {
+		if m.Seq != 0 {
+			cut = plan.groupStart(i)
+			break
+		}
 	}
-	out := history
+	return completeToolRounds(plan.messages[cut:])
+}
+
+type historyGroup struct {
+	start, end, tokens int
+}
+
+type historyPlan struct {
+	messages []Message
+	groups   []historyGroup
+}
+
+func (b ContextBudget) planHistory(history []Message) historyPlan {
+	plan := historyPlan{messages: history}
 	if b.HistoryToolResultBytes > 0 {
-		out = elideToolResults(out, b.HistoryToolResultBytes)
+		plan.messages = elideToolResults(history, b.HistoryToolResultBytes)
 	}
-	if b.TailTokens > 0 {
-		out = trimToTokens(out, b.TailTokens)
+	for start := 0; start < len(history); {
+		end := start + 1
+		if id := history[start].TurnID; id != "" {
+			for end < len(history) && history[end].TurnID == id {
+				end++
+			}
+		} else {
+			// Legacy tool results can extend an untagged group. A tagged
+			// row starts its own group even if retention left it orphaned.
+			for end < len(history) && history[end].TurnID == "" && history[end].Role == "tool" {
+				end++
+			}
+		}
+		plan.groups = append(plan.groups, historyGroup{
+			start: start, end: end, tokens: estimateMessages(completeToolRounds(plan.messages[start:end])),
+		})
+		start = end
 	}
-	return dropOrphanedToolResults(out)
+	return plan
+}
+
+func (p historyPlan) tailCut(tokens int) int {
+	if tokens <= 0 {
+		return 0
+	}
+	for _, group := range slices.Backward(p.groups) {
+		tokens -= group.tokens
+		if tokens < 0 {
+			// Keep at least the latest group even when it alone crosses the soft target.
+			if group.end == len(p.messages) {
+				return group.start
+			}
+			return group.end
+		}
+	}
+	return 0
+}
+
+func (p historyPlan) groupStart(index int) int {
+	for _, group := range p.groups {
+		if index < group.end {
+			return group.start
+		}
+	}
+	return len(p.messages)
+}
+
+// prefix returns the last complete group at or below the given row count.
+func (p historyPlan) prefix(limit int) (end, tokens int) {
+	for _, group := range p.groups {
+		if group.end > limit {
+			break
+		}
+		end, tokens = group.end, tokens+group.tokens
+	}
+	return end, tokens
 }
 
 // elideToolResults copies history, truncating oversized tool-result
@@ -168,67 +230,45 @@ func elideToolResults(history []Message, maxBytes int) []Message {
 	return out
 }
 
-// trimToTokens keeps the newest messages that fit the budget. Walks
-// backwards from the most recent message because recency is what
-// makes "what did I just say" work; the older context is what the
-// summary and semantic recall tiers are for.
-//
-// A single message larger than the whole budget is still kept when
-// it would otherwise leave nothing — an over-budget turn beats an
-// empty one, and the provider's own limit is the real backstop.
-func trimToTokens(history []Message, budget int) []Message {
-	total := 0
-	cut := 0
-	for i, h := range slices.Backward(history) {
-		total += estimateTokens(h)
-		if total > budget {
-			cut = i + 1
-			break
-		}
-	}
-	if cut == 0 {
-		return history
-	}
-	if cut >= len(history) {
-		return history[len(history)-1:]
-	}
-	return history[cut:]
-}
-
-// dropOrphanedToolResults removes tool-result messages whose
-// originating assistant tool call is no longer in the window.
-//
-// This is not cosmetic. OpenAI-compatible providers reject a message
-// with a tool_call_id that no preceding assistant message claims —
-// so a trim that cuts an assistant message but keeps its results
-// turns every subsequent turn into a 400. Trimming from the oldest
-// end makes exactly that shape, every time it lands mid-turn.
-func dropOrphanedToolResults(history []Message) []Message {
-	seen := make(map[string]bool)
+// completeToolRounds removes orphan results and incomplete batches left by
+// legacy retention or a stopped turn. The original rows remain available to fold.
+func completeToolRounds(messages []Message) []Message {
 	var out []Message
-	dropped := false
-	for i, m := range history {
-		for _, tc := range m.ToolCalls {
-			seen[tc.ID] = true
-		}
-		if m.Role == "tool" && !seen[m.ToolCallID] {
-			if !dropped {
-				// First orphan: everything before it was fine, so
-				// take it as the starting point and copy from here.
-				out = make([]Message, i, len(history))
-				copy(out, history[:i])
-				dropped = true
+	for i := 0; i < len(messages); {
+		message := messages[i]
+		switch {
+		case message.Role == "tool":
+			i++
+		case len(message.ToolCalls) != 0:
+			end := i + 1
+			for end < len(messages) && messages[end].Role == "tool" && messages[end].TurnID == message.TurnID {
+				end++
 			}
-			continue
+			if results, ok := toolRoundResults(message, messages[i+1:end]); ok {
+				out = append(out, message)
+				out = append(out, results...)
+			} else if message.Content != "" {
+				message.ToolCalls = nil
+				out = append(out, message)
+			}
+			i = end
+		default:
+			out = append(out, message)
+			i++
 		}
-		if dropped {
-			out = append(out, m)
-		}
-	}
-	if !dropped {
-		return history
 	}
 	return out
+}
+
+func toolRoundResults(call Message, results []Message) ([]Message, bool) {
+	var matched []Message
+	for _, result := range results {
+		if slices.ContainsFunc(call.ToolCalls, func(c ToolCall) bool { return c.ID == result.ToolCallID && c.ID != "" }) &&
+			!slices.ContainsFunc(matched, func(m Message) bool { return m.ToolCallID == result.ToolCallID }) {
+			matched = append(matched, result)
+		}
+	}
+	return matched, len(matched) == len(call.ToolCalls)
 }
 
 // truncateAtRune clips s to at most n bytes, backing off to the last

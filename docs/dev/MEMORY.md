@@ -657,12 +657,25 @@ each provider's respective settings.
 | 64,000 | 7,680 | 1,600 | 1,066 | 31,450 tokens |
 | 128,000 | 15,360 | 3,200 | 2,133 | 65,050 tokens |
 
-After a durable append, compaction considers messages beyond the retained
-verbatim keep count (40 by default). An omitted trigger permits an early fold
-at 70% of the turn provider's fitted prompt budget. The usage signal uses
-reported prompt tokens when available and the fitted estimate otherwise.
-The 1,500-token aged-out threshold still bounds how long eligible material
-waits. Explicit trigger values use the aged-out threshold alone.
+Replay and compaction use the same turn and tool-round boundaries, costed
+after replay elision. A soft replay cut keeps uncovered rows available
+until a summary advances the watermark. The index and rows are read in one
+snapshot.
+
+After a durable append, the gateway coalesces compaction requests by session
+and spaces the start of successive jobs by at least 15 seconds. A fold can
+be due at the planned replay cut or when uncovered rows exceed the retention
+target. It can also fold complete groups older than the verbatim keep count
+(40 by default), using the configured aged-out token trigger. The default
+trigger also reacts at 70% of the fitted prompt budget, using reported usage
+when available and the fitted estimate otherwise.
+
+Retention prefers evicting covered rows. Uncovered rows can stay up to twice
+the configured message target to give compaction another opportunity. At the
+hard cap, the store evicts the oldest rows and logs if they were uncovered.
+A fold commits only if the current session index still matches its input
+snapshot. A reset, edit, append or already committed fold invalidates that
+snapshot. Durable compaction resumes when data contract 16 is active.
 
 A failed fit logs the estimated system prompt, tool definitions, recalled
 context, summary, replayed history, and live turn evidence after withholding,

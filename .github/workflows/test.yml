@@ -730,6 +730,35 @@ jobs:
         run: go test -p 1 -parallel 1 -count=1 -timeout 5m -run '^TestRollingTaskRestart$' ./internal/memory
     needs: changes
     if: needs.changes.outputs.backend == 'true'
+  conditional-session-upgrade:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: checkout candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: checkout contract-15 baseline
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: a3a04eeced050fe729780fa86fea3a7a72ff1e47
+          path: .session-cas-baseline
+          persist-credentials: false
+      - name: setup go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: compile genuine baseline binary
+        working-directory: .session-cas-baseline
+        run: go test -p 1 -c -o "$RUNNER_TEMP/session-cas-baseline.test" ./internal/memory
+      - name: exercise conditional session write rollout
+        env:
+          LOBSLAW_SESSION_CAS_BASELINE: ${{ runner.temp }}/session-cas-baseline.test
+        run: go test -p 1 -parallel 1 -count=1 -timeout 5m -run '^TestRollingConditionalSessionWrites$' ./internal/memory
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
   automatic-upgrade:
     runs-on: ubuntu-latest
     permissions:

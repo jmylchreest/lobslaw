@@ -90,7 +90,7 @@ func TestExposureAllSchemaFieldsRequireEight(t *testing.T) {
 	}
 }
 
-func TestExposureSessionSummaryAndStaleWrite(t *testing.T) {
+func TestExposureSessionSummaryAndConditionalWrite(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)
 	activateProvenanceContract(t, svc, 8)
@@ -101,7 +101,7 @@ func TestExposureSessionSummaryAndStaleWrite(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := sessions.PutSummary(t.Context(), ref, "summary", 2, turn.ProvenanceClean, false); err != nil {
+	if err := putTestSummary(t, sessions, ref, "summary", 2, turn.ProvenanceClean, false); err != nil {
 		t.Fatal(err)
 	}
 	transcript, err := sessions.LoadTranscript(t.Context(), ref)
@@ -111,8 +111,10 @@ func TestExposureSessionSummaryAndStaleWrite(t *testing.T) {
 	if !transcript.UntrustedExposure || transcript.ConnectorProvenance != turn.ProvenanceDerived {
 		t.Fatal("trim or summary cleared trust markers")
 	}
-	entry := &pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Payload: &pb.LogEntry_SessionAppend{SessionAppend: &pb.SessionAppendRecord{Session: &pb.SessionRecord{Id: "rest:exposure", ConnectorProvenance: turn.ProvenanceClean}}}}
-	if err := svc.applyEntry(t.Context(), entry); err != nil {
+	current := transcript.Record
+	replacement := proto.CloneOf(current)
+	replacement.ConnectorProvenance, replacement.UntrustedExposure = turn.ProvenanceClean, false
+	if err := sessions.writeSession(t.Context(), &pb.SessionAppendRecord{Session: replacement, ExpectedSession: current}, false); err != nil {
 		t.Fatal(err)
 	}
 	transcript, err = sessions.LoadTranscript(t.Context(), ref)
@@ -120,7 +122,7 @@ func TestExposureSessionSummaryAndStaleWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !transcript.UntrustedExposure || transcript.ConnectorProvenance != turn.ProvenanceDerived {
-		t.Fatal("stale session write cleared committed trust markers")
+		t.Fatal("conditional session write cleared committed trust markers")
 	}
 }
 

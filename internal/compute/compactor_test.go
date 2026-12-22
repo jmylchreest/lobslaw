@@ -34,43 +34,33 @@ func (f *fakeSummaryStore) add(msgs ...Message) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, m := range msgs {
+		m.Seq = f.nextSeq
 		f.messages[f.nextSeq] = m
 		f.nextSeq++
 	}
 }
 
-func (f *fakeSummaryStore) Pending(context.Context, turn.SessionKey) (string, pb.ConnectorProvenance, bool, uint64, uint64, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.summary, f.provenance, f.exposed, f.through, f.nextSeq, nil
-}
-
-func (f *fakeSummaryStore) Range(_ context.Context, _ turn.SessionKey, after, through uint64) ([]Message, error) {
+func (f *fakeSummaryStore) Pending(context.Context, turn.SessionKey) (*pb.SessionRecord, []Message, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []Message
-	for seq := after + 1; seq <= through; seq++ {
+	for seq := f.through + 1; seq < f.nextSeq; seq++ {
 		if m, ok := f.messages[seq]; ok {
 			out = append(out, m)
 		}
 	}
-	return out, nil
+	return &pb.SessionRecord{Summary: f.summary, SummaryThroughSeq: f.through,
+		ConnectorProvenance: f.provenance, UntrustedExposure: f.exposed, NextSeq: f.nextSeq, Title: f.title}, out, nil
 }
 
-func (f *fakeSummaryStore) Title(context.Context, turn.SessionKey) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.title, nil
-}
-
-func (f *fakeSummaryStore) PutTitle(_ context.Context, _ turn.SessionKey, title string) error {
+func (f *fakeSummaryStore) PutSummaryTitle(_ context.Context, _ turn.SessionKey, _ *pb.SessionRecord, _ uint64, title string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.title = title
 	return nil
 }
 
-func (f *fakeSummaryStore) PutSummary(_ context.Context, _ turn.SessionKey, summary string, through uint64, provenance pb.ConnectorProvenance, exposed bool) error {
+func (f *fakeSummaryStore) PutSummary(_ context.Context, _ turn.SessionKey, _ *pb.SessionRecord, summary string, through uint64, provenance pb.ConnectorProvenance, exposed bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.putErr != nil {
@@ -464,5 +454,38 @@ func TestCompactorPromptPressure(t *testing.T) {
 				t.Fatalf("compacted=%t, want %t, err=%v", got, tc.want, err)
 			}
 		})
+	}
+}
+
+func TestCompactionCoversReplayCut(t *testing.T) {
+	t.Parallel()
+	store := newFakeSummaryStore()
+	store.add(
+		Message{TurnID: "old", Role: "user", Content: "original request"},
+		Message{TurnID: "old", Role: "assistant", ToolCalls: []ToolCall{{ID: "call"}}},
+		Message{TurnID: "old", Role: "tool", ToolCallID: "call", Content: strings.Repeat("result ", 100)},
+		Message{TurnID: "new", Role: "user", Content: "new request"},
+		Message{TurnID: "new", Role: "assistant", Content: "new answer"},
+	)
+	budget := ContextBudget{TailTokens: 30, HistoryToolResultBytes: 32}
+	key := turn.SessionKey{}
+	_, before, err := store.Pending(t.Context(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cut := budget.planHistory(before).tailCut(budget.TailTokens); cut != 3 {
+		t.Fatalf("replay cut = %d, want the complete old round", cut)
+	}
+	if got := budget.Apply(before); len(got) != 5 {
+		t.Fatalf("replay lost uncovered history: %v", got)
+	}
+	summarizer := &fakeSummarizer{}
+	c := NewCompactor(store, summarizer, CompactorConfig{Replay: budget, KeepMessages: 100, TriggerTokens: 1000})
+	if ran, err := c.MaybeCompact(t.Context(), key); err != nil || !ran {
+		t.Fatalf("fold = %v, %v", ran, err)
+	}
+	record, after, err := store.Pending(t.Context(), key)
+	if err != nil || record.SummaryThroughSeq != 3 || len(after) != 2 || after[0].Seq != 4 {
+		t.Fatalf("coverage and replay disagree: %v, %v, %v", record, after, err)
 	}
 }

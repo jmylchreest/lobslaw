@@ -92,7 +92,10 @@ func TestSessionSupersedeTwoNodesReadSameTranscript(t *testing.T) {
 	if _, err := svc.Supersede(ctx, ref, "tg-7", []memory.TranscriptMessage{{Role: "user", Content: "corrected"}, {Role: "assistant", Content: "new answer"}}); err != nil {
 		t.Fatal(err)
 	}
-	want := []memory.TranscriptMessage{{TurnID: "tg-7", Role: "user", Content: "corrected"}, {TurnID: "tg-7", Role: "assistant", Content: "new answer"}}
+	want := []memory.TranscriptMessage{
+		{Seq: 3, TurnID: "tg-7", Role: "user", Content: "corrected"},
+		{Seq: 4, TurnID: "tg-7", Role: "assistant", Content: "new answer"},
+	}
 	for _, node := range nodes {
 		reader := memory.NewSessionService(node.raft, node.store, memory.SessionConfig{})
 		deadline := time.Now().Add(5 * time.Second)

@@ -200,7 +200,7 @@ type editTranscriptStore struct {
 	prior Transcript
 }
 
-func (s editTranscriptStore) LoadTranscript(context.Context, SessionRef, int) (Transcript, error) {
+func (s editTranscriptStore) LoadTranscript(context.Context, SessionRef) (Transcript, error) {
 	return s.prior, nil
 }
 
