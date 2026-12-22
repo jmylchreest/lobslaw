@@ -155,13 +155,25 @@ func (n *RaftNode) readControl(ctx context.Context) (*controlLease, controlView,
 	if err != nil {
 		return nil, view, err
 	}
-	future, err := n.enqueueControl(ctx, view.generation, func(timeout time.Duration) raft.Future { return n.Raft.Barrier(timeout) })
+	future, err := n.enqueueControl(ctx, view.generation, func(timeout time.Duration) raft.Future {
+		if n.controlBarrier != nil {
+			return n.controlBarrier(timeout)
+		}
+		return n.Raft.Barrier(timeout)
+	})
 	if err != nil {
 		return nil, view, err
 	}
 	if err := lease.wait(ctx, future); err != nil {
 		return nil, view, err
 	}
+	// The pinned Raft implementation returns an IndexFuture for Barrier.
+	// Its FSM can complete the barrier before the Raft loop updates AppliedIndex.
+	barrier, indexed := future.(raft.IndexFuture)
+	if !indexed {
+		return nil, view, errors.New("raft barrier did not return an index")
+	}
+	view.index = barrier.Index()
 	view.state, err = n.fsm.store.ContractState()
 	if err != nil {
 		return nil, view, err
@@ -171,7 +183,6 @@ func (n *RaftNode) readControl(ctx context.Context) (*controlLease, controlView,
 		return nil, view, err
 	}
 	view.servers = cfg.Configuration().Servers
-	view.index = n.Raft.AppliedIndex()
 	view.applied = n.fsm.lastApplied()
 	if generation, err := n.controlGeneration(ctx); err != nil || generation != view.generation {
 		return nil, view, errControlChanged
