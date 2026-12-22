@@ -1,7 +1,6 @@
 package node
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -116,8 +115,8 @@ func TestTelegramTranscriptAdapterPreservesSummaryCoverage(t *testing.T) {
 		put(memory.BucketSessionMessages, fmt.Sprintf("telegram:42:%020d", seq+1), &lobslawv1.SessionMessage{Seq: uint64(seq + 1), TurnId: turnID, Role: "user", Content: turnID})
 	}
 	adapter := &sessionStoreAdapter{inner: memory.NewSessionService(nil, store, memory.SessionConfig{})}
-	got, err := adapter.LoadTranscript(t.Context(), gateway.SessionRef{Channel: "telegram", ChannelID: "42"}, 1)
-	if err != nil || got.Summary != rec.Summary || !reflect.DeepEqual(got.SummarisedTurnIDs, []string{"tg-6", "tg-7"}) || len(got.Messages) != 1 || got.Messages[0].TurnID != "tg-7" {
+	got, err := adapter.LoadTranscript(t.Context(), gateway.SessionRef{Channel: "telegram", ChannelID: "42"})
+	if err != nil || got.Summary != rec.Summary || !reflect.DeepEqual(got.SummarisedTurnIDs, []string{"tg-6", "tg-7"}) || len(got.Messages) != 1 || got.Messages[0].TurnID != "tg-7" || got.Messages[0].Seq != 3 {
 		t.Fatalf("summary coverage was lost: %+v, %v", got, err)
 	}
 }
@@ -145,67 +144,96 @@ func summaryAdapterFixture(t *testing.T, rec *lobslawv1.SessionRecord) (*session
 	return &sessionSummaryAdapter{inner: memory.NewSessionService(nil, store, memory.SessionConfig{})}, store
 }
 
-func TestSessionSummaryAdapterMetadataDoesNotDecodeMessages(t *testing.T) {
+func TestSessionSummaryAdapterWaitsForContract(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		rec  *lobslawv1.SessionRecord
-	}{
-		{"missing", nil},
-		{"legacy unknown", &lobslawv1.SessionRecord{Id: "rest:1", NextSeq: 2}},
-		{"derived and exposed", &lobslawv1.SessionRecord{Id: "rest:1", FirstSeq: 2, NextSeq: 5, SummaryThroughSeq: 3, Summary: "earlier context", Title: "A title", ConnectorProvenance: turn.ProvenanceDerived, UntrustedExposure: true}},
-		{"clean", &lobslawv1.SessionRecord{Id: "rest:1", NextSeq: 2, ConnectorProvenance: turn.ProvenanceClean}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			adapter, store := summaryAdapterFixture(t, tc.rec)
-			key := turn.SessionKey{Channel: "rest", ChannelID: "1"}
-			want, err := adapter.inner.LoadTranscript(t.Context(), toMemoryKey(key))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := store.Put(memory.BucketSessionMessages, "rest:1:00000000000000000001", []byte{0xff}); err != nil {
-				t.Fatal(err)
-			}
-			summary, provenance, exposed, through, next, err := adapter.Pending(t.Context(), key)
-			if err != nil || summary != want.Summary || provenance != want.ConnectorProvenance || exposed != want.UntrustedExposure || through != want.SummaryThroughSeq || next != want.NextSeq {
-				t.Errorf("Pending = %q, %v, %v, %d, %d, %v; want %+v", summary, provenance, exposed, through, next, err, want)
-			}
-			title, err := adapter.Title(t.Context(), key)
-			if err != nil || title != want.Title {
-				t.Errorf("Title = %q, %v; want %q", title, err, want.Title)
-			}
-		})
+	adapter, _ := summaryAdapterFixture(t, &lobslawv1.SessionRecord{Id: "rest:1", NextSeq: 3})
+	record, rows, err := adapter.Pending(t.Context(), turn.SessionKey{Channel: "rest", ChannelID: "1"})
+	if err != nil || record != nil || len(rows) != 0 {
+		t.Fatalf("mixed-cluster compaction input = %v, %v, %v", record, rows, err)
 	}
 }
 
-type unexpectedCompactionSummarizer struct {
-	t *testing.T
-}
-
-func (s unexpectedCompactionSummarizer) SummarizeConversation(context.Context, string, []compute.Message) (string, error) {
-	s.t.Error("idle poll called the summariser")
-	return "", errors.New("unexpected compaction")
-}
-
-func TestSessionSummaryAdapterIdlePollDoesNotDecodeMessages(t *testing.T) {
-	t.Parallel()
+func TestSessionReplayFitsWithoutCompaction(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		next    uint64
-		through uint64
+		name     string
+		contract uint32
+		enabled  bool
 	}{
-		{"within verbatim window", 2, 0},
-		{"already summarised", 100, 97},
+		{name: "disabled", contract: 16},
+		{name: "paused", contract: 15, enabled: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			adapter, store := summaryAdapterFixture(t, &lobslawv1.SessionRecord{Id: "rest:1", NextSeq: tc.next, SummaryThroughSeq: tc.through})
-			if err := store.Put(memory.BucketSessionMessages, "rest:1:00000000000000000001", []byte{0xff}); err != nil {
+			ctx := t.Context()
+			n, _ := pinnedNode(t)
+			for target := uint32(2); target <= tc.contract; target++ {
+				for _, action := range []string{"prepare", "finalize"} {
+					if _, err := n.raft.ChangeUpgrade(ctx, &lobslawv1.ChangeUpgradeRequest{
+						Action: action, TransitionId: fmt.Sprint("contract-", target), Target: target, ExpectedEpoch: uint64(target - 2),
+					}); err != nil {
+						t.Fatalf("%s contract %d: %v", action, target, err)
+					}
+				}
+			}
+			n.cfg.Compute.Context.CompactEnabled = new(tc.enabled)
+			n.cfg.Compute.Context.CompactKeepMessages = new(2)
+			const window, exchanges = 16_384, 30
+			provider := compute.NewMockProvider(compute.MockResponse{Content: "The follow-up fits."})
+			var err error
+			n.roleMap, err = compute.NewRoleMap(provider, nil)
+			if err != nil {
 				t.Fatal(err)
 			}
-			compactor := compute.NewCompactor(adapter, unexpectedCompactionSummarizer{t}, compute.CompactorConfig{KeepMessages: 2})
-			compacted, err := compactor.MaybeCompact(t.Context(), turn.SessionKey{Channel: "rest", ChannelID: "1"})
-			if err != nil || compacted {
-				t.Fatalf("idle poll = %v, %v; want false, nil", compacted, err)
+			store := n.newSessionStore()
+			ref := gateway.SessionRef{Channel: "rest", ChannelID: "replay"}
+			for i := range exchanges {
+				if _, err := store.Append(ctx, ref, fmt.Sprint(i), []turn.Message{
+					{Role: "user", Content: strings.Repeat("What is the status of the routine checks? ", 32)},
+					{Role: "assistant", Content: strings.Repeat("The routine checks passed as expected. ", 32)},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			compactor := n.newSessionCompactor()
+			if (compactor != nil) != tc.enabled {
+				t.Fatalf("compactor wired = %t", compactor != nil)
+			}
+			if compactor != nil {
+				if folded, err := compactor.MaybeCompact(ctx, ref); err != nil || folded || len(provider.Calls()) != 0 {
+					t.Fatalf("fold during contract %d: %t, %v", tc.contract, folded, err)
+				}
+			}
+			prior, err := store.LoadTranscript(ctx, ref)
+			if err != nil || prior.Summary != "" || len(prior.Messages) != exchanges*2 {
+				t.Fatalf("fixture transcript: %d rows, summary %q, %v", len(prior.Messages), prior.Summary, err)
+			}
+			reg := compute.NewProviderRegistry()
+			reg.Register(compute.ProviderEntry{Label: "main", Client: provider, ContextTokens: window})
+			agent, err := compute.NewAgent(compute.AgentConfig{
+				Provider: provider, Providers: reg, PrimaryLabel: "main",
+				ContextBudget: compute.ContextBudgetFromConfig(n.cfg.Compute.Context), Logger: n.log,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			const followUp = "And today?"
+			resp, err := agent.Run(ctx, turn.Request{
+				SystemPrompt: "Answer the user's follow-up.", Message: followUp, ConversationHistory: prior.Messages,
+			})
+			if err != nil || resp.Reply != "The follow-up fits." || len(provider.Calls()) != 1 {
+				t.Fatalf("turn did not answer with one call: %v, %v, calls=%d", resp, err, len(provider.Calls()))
+			}
+			sent := provider.Calls()[0].Messages
+			history := sent[1 : len(sent)-1]
+			if len(history) == 0 || len(history) >= exchanges*2 || len(history)%2 != 0 ||
+				history[0].Role != "user" || history[len(history)-1].Seq != exchanges*2 {
+				t.Fatalf("expected a bounded suffix of complete exchanges, got %d replayed rows", len(history))
+			}
+			if got := resp.Messages[resp.TurnStartIndex:]; len(got) != 2 || got[0].Content != followUp {
+				t.Fatalf("incorrect durable append boundary: %+v", got)
+			}
+			after, err := store.LoadTranscript(ctx, ref)
+			if err != nil || !reflect.DeepEqual(prior, after) {
+				t.Fatalf("fitting changed the durable transcript: %v", err)
 			}
 		})
 	}

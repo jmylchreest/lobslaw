@@ -137,6 +137,8 @@ func (c *Continuation) RestoreAudience(shared bool) {
 
 func MessageToProto(m Message) *lobslawv1.SessionMessage {
 	out := &lobslawv1.SessionMessage{
+		Seq:                 m.Seq,
+		TurnId:              m.TurnID,
 		Role:                m.Role,
 		UntrustedExposure:   m.UntrustedExposure,
 		ConnectorProvenance: m.ConnectorProvenance,
@@ -163,6 +165,8 @@ func MessageFromProto(m *lobslawv1.SessionMessage) Message {
 		return Message{}
 	}
 	out := Message{
+		Seq:                 m.Seq,
+		TurnID:              m.TurnId,
 		Role:                m.Role,
 		UntrustedExposure:   m.UntrustedExposure,
 		ConnectorProvenance: m.ConnectorProvenance,

@@ -24,6 +24,18 @@ func testSessionService(t *testing.T, maxMessages int) *SessionService {
 	return NewSessionService(svc.raft, svc.store, SessionConfig{MaxMessages: maxMessages})
 }
 
+func putTestSummary(t *testing.T, s *SessionService, ref SessionRef, summary string, through uint64, provenance lobslawv1.ConnectorProvenance, exposed bool) error {
+	t.Helper()
+	if !s.SummaryWritesEnabled() {
+		activateProvenanceContract(t, &Service{raft: s.raft, store: s.store}, contractSessionCAS)
+	}
+	current, err := s.Describe(t.Context(), ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.PutSummary(t.Context(), ref, current, summary, through, provenance, exposed)
+}
+
 func userMsg(text string) TranscriptMessage {
 	return TranscriptMessage{ConnectorProvenance: turn.ProvenanceClean, Role: "user", Content: text}
 }
@@ -132,7 +144,7 @@ func TestSessionOrderingSurvivesDigitRollover(t *testing.T) {
 	}
 }
 
-func TestSessionTrimsToMaxMessages(t *testing.T) {
+func TestSessionTrimsToHardCap(t *testing.T) {
 	t.Parallel()
 	s := testSessionService(t, 4)
 	ctx := context.Background()
@@ -151,11 +163,11 @@ func TestSessionTrimsToMaxMessages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if len(got) != 4 {
-		t.Fatalf("got %d messages, want 4 (the cap)", len(got))
+	if len(got) != 8 {
+		t.Fatalf("got %d messages, want 8 (the hard cap)", len(got))
 	}
 	// Oldest dropped, newest kept.
-	want := []string{"q3", "a3", "q4", "a4"}
+	want := []string{"q1", "a1", "q2", "a2", "q3", "a3", "q4", "a4"}
 	for i, w := range want {
 		if got[i].Content != w {
 			t.Errorf("position %d = %q, want %q", i, got[i].Content, w)
@@ -173,10 +185,12 @@ func TestSessionTrimDeletesEvictedRecords(t *testing.T) {
 	ctx := context.Background()
 	ref := SessionRef{Channel: "telegram", ChannelID: "leak"}
 
+	var incoming []TranscriptMessage
 	for i := range 6 {
-		if _, err := s.Append(ctx, ref, "t", []TranscriptMessage{userMsg(fmt.Sprintf("m%d", i))}); err != nil {
-			t.Fatalf("Append %d: %v", i, err)
-		}
+		incoming = append(incoming, userMsg(fmt.Sprintf("m%d", i)))
+	}
+	if _, err := s.Append(ctx, ref, "t", incoming); err != nil {
+		t.Fatal(err)
 	}
 
 	var stored int
@@ -187,8 +201,8 @@ func TestSessionTrimDeletesEvictedRecords(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ForEachPrefix: %v", err)
 	}
-	if stored != 2 {
-		t.Errorf("%d message records on disk, want 2 — evicted records leaked", stored)
+	if stored != 4 {
+		t.Errorf("%d message records on disk, want 4 — evicted records leaked", stored)
 	}
 }
 
@@ -408,7 +422,7 @@ func TestSessionSummaryRoundTrip(t *testing.T) {
 			t.Fatalf("Append %d: %v", i, err)
 		}
 	}
-	if err := s.PutSummary(ctx, ref, "the user counted to five", 4, turn.ProvenanceClean, false); err != nil {
+	if err := putTestSummary(t, s, ref, "the user counted to five", 4, turn.ProvenanceClean, false); err != nil {
 		t.Fatalf("PutSummary: %v", err)
 	}
 
@@ -445,11 +459,11 @@ func TestSessionSummaryNeverGoesBackwards(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.PutSummary(ctx, ref, "newer", 8, turn.ProvenanceClean, false); err != nil {
+	if err := putTestSummary(t, s, ref, "newer", 8, turn.ProvenanceClean, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PutSummary(ctx, ref, "stale", 3, turn.ProvenanceClean, false); err != nil {
-		t.Fatalf("stale write should be ignored, not error: %v", err)
+	if err := putTestSummary(t, s, ref, "stale", 3, turn.ProvenanceClean, false); !errors.Is(err, ErrClaimConflict) {
+		t.Fatalf("stale write = %v, want conflict", err)
 	}
 	tr, err := s.LoadTranscript(ctx, ref)
 	if err != nil {
@@ -470,7 +484,7 @@ func TestSessionAppendPreservesSummary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.PutSummary(ctx, ref, "keep me", 3, turn.ProvenanceClean, false); err != nil {
+	if err := putTestSummary(t, s, ref, "keep me", 3, turn.ProvenanceClean, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Append(ctx, ref, "t2", []TranscriptMessage{userMsg("after")}); err != nil {
@@ -728,7 +742,7 @@ func TestPutTitlePreservesSummary(t *testing.T) {
 	for range 6 {
 		seedSession(t, s, ref, "x")
 	}
-	if err := s.PutSummary(ctx, ref, "the summary", 3, turn.ProvenanceClean, false); err != nil {
+	if err := putTestSummary(t, s, ref, "the summary", 3, turn.ProvenanceClean, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.PutTitle(ctx, ref, "the title"); err != nil {
@@ -880,5 +894,61 @@ func TestSessionDescribeReportsOwner(t *testing.T) {
 	}
 	if absent != nil {
 		t.Errorf("got %+v, want nil", absent)
+	}
+}
+
+func TestSessionSummaryRejectsResetSnapshot(t *testing.T) {
+	t.Parallel()
+	s := testSessionService(t, 2)
+	activateProvenanceContract(t, &Service{raft: s.raft, store: s.store}, contractSessionCAS)
+	ctx := t.Context()
+	ref := SessionRef{Channel: "rest", ChannelID: "reset"}
+	old, err := s.Append(ctx, ref, "old", []TranscriptMessage{userMsg("forgotten")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Forget(ctx, ref); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Append(ctx, ref, "new", []TranscriptMessage{userMsg("new")}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.PutSummary(ctx, ref, old, "stale", 1, turn.ProvenanceClean, false); !errors.Is(err, ErrClaimConflict) {
+		t.Fatalf("stale summary = %v, want conflict", err)
+	}
+	// A proposal planned on a stale replica must independently lose at Raft apply.
+	next := proto.CloneOf(old)
+	next.Summary, next.SummaryThroughSeq = "stale", 1
+	if err := s.writeSession(ctx, &lobslawv1.SessionAppendRecord{Session: next, ExpectedSession: old}, false); !errors.Is(err, ErrClaimConflict) {
+		t.Fatalf("stale Raft entry = %v, want conflict", err)
+	}
+	got, err := s.LoadTranscript(ctx, ref)
+	if err != nil || got.Summary != "" || len(got.Messages) != 1 || got.Messages[0].Content != "new" {
+		t.Fatalf("reset transcript = %+v, %v", got, err)
+	}
+}
+
+func TestSessionRetentionPrefersCoveredRows(t *testing.T) {
+	t.Parallel()
+	s := testSessionService(t, 2)
+	ctx := t.Context()
+	ref := SessionRef{Channel: "rest", ChannelID: "grace"}
+	for _, name := range []string{"first", "second", "third"} {
+		if _, err := s.Append(ctx, ref, name, []TranscriptMessage{userMsg(name)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rows, err := s.Load(ctx, ref); err != nil || len(rows) != 3 {
+		t.Fatalf("uncovered rows were evicted inside grace: %v, %v", rows, err)
+	}
+	if err := putTestSummary(t, s, ref, "older history", 2, turn.ProvenanceClean, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Append(ctx, ref, "fourth", []TranscriptMessage{userMsg("fourth")}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := s.Load(ctx, ref); err != nil || len(rows) != 2 || rows[0].Seq != 3 {
+		t.Fatalf("covered rows were not trimmed to soft target: %v, %v", rows, err)
 	}
 }

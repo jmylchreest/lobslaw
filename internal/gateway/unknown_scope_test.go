@@ -92,7 +92,7 @@ func TestSlackUnknownUserRejectionScopes(t *testing.T) {
 					ref := SessionRef{Channel: ChannelSlack, ChannelID: conversationID(ev.Event),
 						UserID: h.principalFor(context.Background(), ev.TeamID, ev.Event.User)}
 					prior := []compute.Message{{Role: "user", Content: "earlier message"}}
-					if err := store.Append(context.Background(), ref, "earlier-turn", prior); err != nil {
+					if _, err := store.Append(context.Background(), ref, "earlier-turn", prior); err != nil {
 						t.Fatal(err)
 					}
 					var commandScope string

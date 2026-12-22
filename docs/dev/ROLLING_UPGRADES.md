@@ -440,3 +440,32 @@ apply logic stay the same, so the settings require no contract transition.
 An older approval leader still issues 15-minute task leases. Upgraded workers
 cap execution against the returned expiry until an upgraded, configured
 leader can issue a longer lease.
+
+
+### Contract 16 (conditional session writes)
+
+`lobslaw-data-v16-session-cas` is a manual 15 → 16 transition without new
+buckets or a backfill. It admits `SessionAppendRecord.expected_session` (field 4).
+Install a compatible binary on every member before preparing and finalizing.
+While 15 is active, upgraded nodes continue appending and editing with the
+old log shape and pause durable summary folds. Existing summaries still replay.
+Proposal and replica validation reject the new field while 15 is active.
+
+At 16, the FSM compares the expected index, including its creation timestamp
+and summary watermark, in the same transaction as the index and transcript
+write. A stale snapshot is a conflict and advances the replay watermark with
+no transcript change. An unguarded append committed across the activation
+boundary also returns a conflict. Older binaries cannot open the activated
+format.
+
+
+The `conditional-session-upgrade` CI job runs
+`TestRollingConditionalSessionWrites` against the contract-15 baseline at
+`a3a04eeced050fe729780fa86fea3a7a72ff1e47`. It verifies the old append shape
+under the new leader before activation, proposal refusal for the new field,
+snapshot catch-up, the membership fence, and conditional writes after
+activation. The old binary refuses the activated format.
+
+```sh
+LOBSLAW_SESSION_CAS_BASELINE=/tmp/lobslaw-contract-15.test go test -p 1 -parallel 1 -run '^TestRollingConditionalSessionWrites$' ./internal/memory
+```

@@ -135,7 +135,8 @@ func TestConnectorProvenanceCompactedToolNames(t *testing.T) {
 			if ran, err := testCompactor(store, &fakeSummarizer{}, 1, 1).MaybeCompact(t.Context(), turn.SessionKey{}); err != nil || !ran {
 				t.Fatalf("compaction ran=%v: %v", ran, err)
 			}
-			summary, provenance, _, through, _, err := store.Pending(t.Context(), turn.SessionKey{})
+			record, _, err := store.Pending(t.Context(), turn.SessionKey{})
+			summary, provenance, through := record.Summary, record.ConnectorProvenance, record.SummaryThroughSeq
 			want := turn.ProvenanceDerived
 			if name == "echo" {
 				want = turn.ProvenanceUnknown

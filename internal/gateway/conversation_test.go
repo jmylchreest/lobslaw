@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -146,32 +147,29 @@ func newFakeSessionStore() *fakeSessionStore {
 	return &fakeSessionStore{msgs: map[string][]compute.Message{}, summaries: map[string]string{}}
 }
 
-func (f *fakeSessionStore) LoadTranscript(_ context.Context, ref SessionRef, n int) (Transcript, error) {
+func (f *fakeSessionStore) LoadTranscript(_ context.Context, ref SessionRef) (Transcript, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.loadErr != nil {
 		return Transcript{}, f.loadErr
 	}
 	all := f.msgs[cacheKey(ref)]
-	if n > 0 && len(all) > n {
-		all = all[len(all)-n:]
-	}
 	return Transcript{
 		Summary:  f.summaries[cacheKey(ref)],
 		Messages: append([]compute.Message(nil), all...),
 	}, nil
 }
 
-func (f *fakeSessionStore) Append(_ context.Context, ref SessionRef, _ string, msgs []compute.Message) error {
+func (f *fakeSessionStore) Append(_ context.Context, ref SessionRef, _ string, msgs []compute.Message) (SessionPosition, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.appends++
 	if f.appendErr != nil {
-		return f.appendErr
+		return SessionPosition{}, f.appendErr
 	}
 	k := cacheKey(ref)
 	f.msgs[k] = append(f.msgs[k], msgs...)
-	return nil
+	return SessionPosition{}, nil
 }
 
 func (f *fakeSessionStore) Forget(_ context.Context, ref SessionRef) error {
@@ -234,6 +232,109 @@ func TestConversationLogFallsBackWhenNotLeader(t *testing.T) {
 	}
 }
 
+type laggingSessionStore struct {
+	SessionStore
+	transcript Transcript
+	written    SessionPosition
+	appendErr  error
+}
+
+func (s *laggingSessionStore) LoadTranscript(context.Context, SessionRef) (Transcript, error) {
+	return s.transcript, nil
+}
+
+func (s *laggingSessionStore) Append(context.Context, SessionRef, string, []compute.Message) (SessionPosition, error) {
+	return s.written, s.appendErr
+}
+
+func TestConversationLogKeepsAnsweredTurnDuringFollowerLag(t *testing.T) {
+	for _, rejected := range []bool{false, true} {
+		t.Run(fmt.Sprint("rejected=", rejected), func(t *testing.T) {
+			ref, ctx := testRef(), t.Context()
+			created := time.Now()
+			store := &laggingSessionStore{transcript: Transcript{
+				Position: SessionPosition{CreatedAt: created, NextSeq: 2},
+				Messages: []compute.Message{{Seq: 1, TurnID: "paused", Role: "user", Content: "first leg"}},
+			}}
+			if rejected {
+				store.appendErr = errors.New("forwarded claim rejected")
+			} else {
+				store.written = SessionPosition{CreatedAt: created, NextSeq: 3}
+			}
+			log := newConversationLog(store, nil, ConversationConfig{}, discardLogger())
+			_ = log.Load(ctx, ref)
+			answer := compute.Message{Role: "assistant", Content: "finished", UntrustedExposure: true}
+			log.Append(ctx, ref, "paused", []compute.Message{answer})
+			got := log.Load(ctx, ref)
+			if len(got.Messages) != 2 || got.Messages[1].Content != answer.Content || !got.UntrustedExposure {
+				t.Fatalf("lagging follower hid the answered leg: %+v", got)
+			}
+			if !rejected {
+				// The replica has caught up and already folded the turn.
+				store.transcript = Transcript{
+					Position: store.written,
+					Summary:  "both legs",
+				}
+				got = log.Load(ctx, ref)
+				if got.Summary != "both legs" || len(got.Messages) != 0 {
+					t.Fatalf("covered rows replayed from cache: %+v", got)
+				}
+			}
+			// A reset observed on the replica retires the old generation's cache.
+			store.transcript = Transcript{}
+			if got := log.Load(ctx, ref); len(got.Messages) != 0 {
+				t.Fatalf("old conversation resurfaced after reset: %+v", got)
+			}
+		})
+	}
+}
+
+func TestConversationLogReconcilesFirstForwardedAppend(t *testing.T) {
+	for _, reset := range []bool{false, true} {
+		t.Run(fmt.Sprint("reset=", reset), func(t *testing.T) {
+			ref, ctx := testRef(), t.Context()
+			store := &laggingSessionStore{written: SessionPosition{CreatedAt: time.Now(), NextSeq: 3}}
+			log := newConversationLog(store, nil, ConversationConfig{}, discardLogger())
+			_ = log.Load(ctx, ref)
+			log.Append(ctx, ref, "first", []compute.Message{
+				{Role: "user", Content: "first question"},
+				{Role: "assistant", Content: "first answer", UntrustedExposure: true},
+			})
+			if got := log.Load(ctx, ref); len(got.Messages) != 2 || got.Messages[1].Content != "first answer" || !got.UntrustedExposure {
+				t.Fatalf("empty replica hid the forwarded turn: %+v", got)
+			}
+
+			// The first nonempty read either observes the write or skips straight
+			// to a session recreated on another node.
+			store.transcript = Transcript{
+				Position: store.written,
+				Messages: []compute.Message{
+					{Seq: 1, TurnID: "first", Role: "user", Content: "first question"},
+					{Seq: 2, TurnID: "first", Role: "assistant", Content: "first answer", UntrustedExposure: true},
+				},
+				UntrustedExposure: true,
+			}
+			if reset {
+				store.transcript.Position.CreatedAt = store.written.CreatedAt.Add(time.Second)
+				store.transcript.Messages = []compute.Message{
+					{Seq: 1, TurnID: "replacement", Role: "user", Content: "new question"},
+					{Seq: 2, TurnID: "replacement", Role: "assistant", Content: "new answer"},
+				}
+				store.transcript.UntrustedExposure = false
+			}
+			for range 2 {
+				got := log.Load(ctx, ref)
+				if !reflect.DeepEqual(got.Messages, store.transcript.Messages) || got.UntrustedExposure != store.transcript.UntrustedExposure {
+					t.Fatalf("want only the durable turn from the observed generation, got %+v", got)
+				}
+			}
+			if reset && len(log.cache.Load(cacheKey(ref))) != 0 {
+				t.Fatal("forgotten turn still available for cache fallback")
+			}
+		})
+	}
+}
+
 func TestConversationLogFallsBackWhenDurableReadFails(t *testing.T) {
 	t.Parallel()
 	store := newFakeSessionStore()
@@ -264,7 +365,7 @@ func TestConversationLogForgetClearsBothTiers(t *testing.T) {
 	if got := c.Load(context.Background(), ref).Messages; len(got) != 0 {
 		t.Errorf("Load after Forget = %d; want 0", len(got))
 	}
-	if got, _ := store.LoadTranscript(context.Background(), ref, 0); len(got.Messages) != 0 {
+	if got, _ := store.LoadTranscript(context.Background(), ref); len(got.Messages) != 0 {
 		t.Errorf("durable store still holds %d messages after Forget", len(got.Messages))
 	}
 }
@@ -279,18 +380,18 @@ func TestConversationLogSkipsEmptyAppend(t *testing.T) {
 	}
 }
 
-func TestConversationLogHonoursConfiguredTail(t *testing.T) {
+func TestConversationLogLoadsAllUncoveredRows(t *testing.T) {
 	t.Parallel()
 	store := newFakeSessionStore()
 	ref := testRef()
-	c := newConversationLog(store, nil, ConversationConfig{TailMessages: 3}, nil)
+	c := newConversationLog(store, nil, ConversationConfig{}, nil)
 	for i := range 10 {
 		c.Append(context.Background(), ref, "t", []compute.Message{
 			{Role: "user", Content: fmt.Sprintf("m%d", i)},
 		})
 	}
-	if got := c.Load(context.Background(), ref).Messages; len(got) != 3 {
-		t.Errorf("loaded %d messages, want the configured tail of 3", len(got))
+	if got := c.Load(context.Background(), ref).Messages; len(got) != 10 {
+		t.Errorf("loaded %d messages, want all 10 uncovered rows", len(got))
 	}
 }
 

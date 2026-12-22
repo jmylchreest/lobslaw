@@ -258,7 +258,11 @@ func (f *FSM) Apply(l *raft.Log) any {
 	// A storage failure is not decided: it halts without advancing, so the entry applies again after repair (#471).
 	f.applyIndex, f.applyWrote = l.Index, false
 	defer func() { f.applyIndex, f.applyWrote = 0, false }()
-	result := f.applyOp(&entry)
+	// A legacy proposal can race activation. Reject it without halting a replica.
+	result := any(ErrClaimConflict)
+	if !sessionAppendNeedsExpectation(&entry, state) {
+		result = f.applyOp(&entry)
+	}
 	if err, ok := result.(error); ok && errors.Is(err, ErrStorage) {
 		return f.haltStorage(l.Index, err)
 	}
@@ -584,18 +588,10 @@ func (f *FSM) applySessionAppend(rec *lobslawv1.SessionAppendRecord) error {
 	if rec.Session.Id == "" {
 		return fmt.Errorf("PUT %s: empty session id", BucketSessions)
 	}
-	// Separate session writers can race, so the replicated aggregate must never lose provenance.
-	if raw, err := f.store.Get(BucketSessions, rec.Session.Id); err == nil {
-		var current lobslawv1.SessionRecord
-		if err := proto.Unmarshal(raw, &current); err != nil {
+	return f.batch(func(batch *StoreBatch) error {
+		if err := checkSessionAppend(batch, rec); err != nil {
 			return err
 		}
-		rec.Session.UntrustedExposure = current.UntrustedExposure || rec.Session.UntrustedExposure
-		rec.Session.ConnectorProvenance = turn.CombineProvenance(current.ConnectorProvenance, rec.Session.ConnectorProvenance)
-	} else if !IsNotFound(err) {
-		return err
-	}
-	return f.batch(func(batch *StoreBatch) error {
 		for _, key := range rec.EvictKeys {
 			if err := batch.Delete(BucketSessionMessages, key); err != nil {
 				return fmt.Errorf("evict %s/%s: %w", BucketSessionMessages, key, err)
@@ -620,6 +616,32 @@ func (f *FSM) applySessionAppend(rec *lobslawv1.SessionAppendRecord) error {
 		}
 		return batch.Put(BucketSessions, rec.Session.Id, bytes)
 	})
+}
+
+// Check the snapshot in the transaction that will publish the replacement index and rows.
+func checkSessionAppend(batch *StoreBatch, rec *lobslawv1.SessionAppendRecord) error {
+	expected := rec.ExpectedSession
+	raw := batch.tx.Bucket([]byte(BucketSessions)).Get([]byte(rec.Session.Id))
+	if raw == nil {
+		if expected != nil && !proto.Equal(expected, &lobslawv1.SessionRecord{}) {
+			return ErrClaimConflict
+		}
+		return nil
+	}
+	data, err := batch.store.openStored(nil, raw)
+	if err != nil {
+		return fmt.Errorf("%w: read current session: %w", ErrStorage, err)
+	}
+	var current lobslawv1.SessionRecord
+	if err := proto.Unmarshal(data, &current); err != nil {
+		return fmt.Errorf("%w: decode current session: %w", ErrStorage, err)
+	}
+	if expected != nil && !proto.Equal(expected, &current) {
+		return ErrClaimConflict
+	}
+	rec.Session.UntrustedExposure = current.UntrustedExposure || rec.Session.UntrustedExposure
+	rec.Session.ConnectorProvenance = turn.CombineProvenance(current.ConnectorProvenance, rec.Session.ConnectorProvenance)
+	return nil
 }
 
 // purgeSession drops a session's index record and every message in

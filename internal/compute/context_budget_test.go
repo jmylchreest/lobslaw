@@ -357,3 +357,38 @@ func TestTruncateAtRune(t *testing.T) {
 		})
 	}
 }
+
+func TestReplayKeepsCompleteBatchesOnly(t *testing.T) {
+	t.Parallel()
+	history := []Message{
+		{Role: "user", TurnID: "old", Seq: 1, Content: "old user request"},
+		{Role: "assistant", TurnID: "old", Seq: 2, ToolCalls: []ToolCall{{ID: "missing"}, {ID: "one"}}},
+		{Role: "tool", TurnID: "old", Seq: 3, ToolCallID: "one", Content: "partial result"},
+		{Role: "user", TurnID: "new", Seq: 4, Content: "new user request"},
+		{Role: "assistant", TurnID: "new", Seq: 5, ToolCalls: []ToolCall{{ID: "one"}}},
+		{Role: "tool", TurnID: "new", Seq: 6, ToolCallID: "one", Content: "complete result"},
+		{Role: "tool", TurnID: "other", Seq: 7, ToolCallID: "one", Content: "unrelated result"},
+	}
+	got := (ContextBudget{TailTokens: 20}).Apply(history)
+	if len(got) != 4 || got[0].Seq != 1 || got[1].Seq != 4 || got[2].Seq != 5 || got[3].Seq != 6 {
+		t.Fatalf("replay changed a complete batch or included an orphan: %+v", got)
+	}
+}
+
+func TestReplayBoundaryKeepsTaggedTurnTogetherAfterLegacyHistory(t *testing.T) {
+	t.Parallel()
+	history := []Message{
+		{Role: "assistant", Content: "An older untagged reply."},
+		{Role: "tool", TurnID: "retained", Seq: 9, ToolCallID: "missing", Content: "orphan"},
+		{Role: "assistant", TurnID: "retained", Seq: 10, Content: "The rest of the retained turn."},
+	}
+	budget := ContextBudget{TailTokens: estimateTokens(history[2])}
+	plan := budget.planHistory(history)
+	if cut := plan.tailCut(budget.TailTokens); cut != 1 {
+		t.Fatalf("cut = %d, want the start of the retained turn", cut)
+	}
+	got := budget.Apply(history)
+	if len(got) != 1 || got[0].Seq != 10 {
+		t.Fatalf("replay = %+v, want the retained reply without the orphan", got)
+	}
+}

@@ -36,7 +36,7 @@ func (s continuationSessionStore) Append(
 	ref SessionRef,
 	turnID string,
 	msgs []turn.Message,
-) error {
+) (SessionPosition, error) {
 	s.appendLeg(ref, turnID, msgs)
 	return s.SessionStore.Append(ctx, ref, turnID, msgs)
 }
@@ -140,7 +140,7 @@ func TestChannelResumeHoldsConversationGateThroughPersistence(t *testing.T) {
 					if !nextAdmitted || !handles[last].released.Load() {
 						t.Error("resume did not release the conversation")
 					}
-					tr, err := store.LoadTranscript(context.Background(), ref, 0)
+					tr, err := store.LoadTranscript(context.Background(), ref)
 					if err != nil || !reflect.DeepEqual(tr.Messages, persisted) {
 						t.Errorf("persisted transcript: %v, %v", tr.Messages, err)
 					}

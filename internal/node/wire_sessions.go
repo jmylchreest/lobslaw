@@ -51,12 +51,8 @@ func (n *Node) newSessionStore() gateway.SessionStore {
 	}
 }
 
-// newSessionCompactor builds the compaction hook. Returns nil when
-// anything it needs is missing — no raft/store (nothing to compact),
-// or no summariser role resolved (nothing to compact with). A nil
-// compactor means long conversations lose their head to the context
-// budget instead of being summarised, which is the pre-compaction
-// behaviour rather than a failure.
+// newSessionCompactor wires durable folds when storage and the summariser
+// role are available. Uncovered replay still gets retention grace without it.
 func (n *Node) newSessionCompactor() gateway.SessionCompactor {
 	if n.raft == nil || n.store == nil || n.roleMap == nil {
 		return nil
@@ -85,6 +81,13 @@ func (n *Node) newSessionCompactor() gateway.SessionCompactor {
 			window = entry.ContextWindow("")
 		}
 		compact, summary := compute.CompactionSettings(cfg, window)
+		if source := n.contextBudgetSource(); source != nil {
+			compact.Replay = source()
+		}
+		compact.RetentionMessages = n.cfg.Gateway.SessionMaxMessages
+		if compact.RetentionMessages <= 0 {
+			compact.RetentionMessages = memory.DefaultSessionMaxMessages
+		}
 		compact.Titler, compact.Logger = titler, n.log
 		summary.MaxCompletionTokens = completionCapFor(summary.MaxSummaryTokens)
 		return compute.NewCompactor(&sessionSummaryAdapter{inner: svc}, compute.NewLLMSummarizer(provider, "", summary), compact)
@@ -128,8 +131,6 @@ func (n *Node) registerSessionTools() error {
 // depth and its degraded-mode cache.
 func (n *Node) conversationConfig() gateway.ConversationConfig {
 	return gateway.ConversationConfig{
-		// An omitted cap is sized after routing, so read up to the message guard.
-		TailMessages:  tailMessagesFor(derefInt(n.cfg.Compute.Context.TailTokens)),
 		CacheMessages: n.cfg.Gateway.SessionCacheMessages,
 		CacheTTL:      n.cfg.Gateway.SessionCacheTTL,
 		Background:    n.background,
@@ -145,21 +146,18 @@ func derefInt(v *int) int {
 	return *v
 }
 
-func (a *sessionStoreAdapter) LoadTranscript(ctx context.Context, ref gateway.SessionRef, n int) (gateway.Transcript, error) {
+func (a *sessionStoreAdapter) LoadTranscript(ctx context.Context, ref gateway.SessionRef) (gateway.Transcript, error) {
 	t, err := a.inner.LoadTranscript(ctx, toMemoryRef(ref))
 	if err != nil {
 		return gateway.Transcript{}, err
 	}
-	msgs := t.Messages
-	if n > 0 && len(msgs) > n {
-		msgs = msgs[len(msgs)-n:]
-	}
 	return gateway.Transcript{
+		Position:            sessionPosition(t.Record),
 		Summary:             t.Summary,
 		UntrustedExposure:   t.UntrustedExposure,
 		ConnectorProvenance: t.ConnectorProvenance,
 		SummarisedTurnIDs:   t.SummarisedTurnIDs,
-		Messages:            toComputeMessages(msgs),
+		Messages:            toComputeMessages(t.Messages),
 	}, nil
 }
 
@@ -188,39 +186,23 @@ func toMemoryKey(k turn.SessionKey) memory.SessionRef {
 	return memory.SessionRef{Channel: k.Channel, ChannelID: k.ChannelID}
 }
 
-func (a *sessionSummaryAdapter) Pending(ctx context.Context, k turn.SessionKey) (string, lobslawv1.ConnectorProvenance, bool, uint64, uint64, error) {
-	t, err := a.inner.Describe(ctx, toMemoryKey(k))
+func (a *sessionSummaryAdapter) Pending(ctx context.Context, k turn.SessionKey) (*lobslawv1.SessionRecord, []compute.Message, error) {
+	if !a.inner.SummaryWritesEnabled() {
+		return nil, nil, nil
+	}
+	t, err := a.inner.LoadTranscript(ctx, toMemoryKey(k))
 	if err != nil {
-		return "", turn.ProvenanceUnknown, false, 0, 0, err
+		return nil, nil, err
 	}
-	if t == nil {
-		return "", turn.ProvenanceClean, false, 0, 0, nil
-	}
-	return t.Summary, t.ConnectorProvenance, t.UntrustedExposure, t.SummaryThroughSeq, t.NextSeq, nil
+	return t.Record, toComputeMessages(t.Messages), nil
 }
 
-func (a *sessionSummaryAdapter) Range(ctx context.Context, k turn.SessionKey, after, through uint64) ([]compute.Message, error) {
-	msgs, err := a.inner.LoadRange(ctx, toMemoryKey(k), after, through)
-	if err != nil {
-		return nil, err
-	}
-	return toComputeMessages(msgs), nil
+func (a *sessionSummaryAdapter) PutSummary(ctx context.Context, k turn.SessionKey, expected *lobslawv1.SessionRecord, summary string, through uint64, provenance lobslawv1.ConnectorProvenance, exposed bool) error {
+	return a.inner.PutSummary(ctx, toMemoryKey(k), expected, summary, through, provenance, exposed)
 }
 
-func (a *sessionSummaryAdapter) PutSummary(ctx context.Context, k turn.SessionKey, summary string, through uint64, provenance lobslawv1.ConnectorProvenance, exposed bool) error {
-	return a.inner.PutSummary(ctx, toMemoryKey(k), summary, through, provenance, exposed)
-}
-
-func (a *sessionSummaryAdapter) Title(ctx context.Context, k turn.SessionKey) (string, error) {
-	t, err := a.inner.Describe(ctx, toMemoryKey(k))
-	if err != nil {
-		return "", err
-	}
-	return t.GetTitle(), nil
-}
-
-func (a *sessionSummaryAdapter) PutTitle(ctx context.Context, k turn.SessionKey, title string) error {
-	return a.inner.PutTitle(ctx, toMemoryKey(k), title)
+func (a *sessionSummaryAdapter) PutSummaryTitle(ctx context.Context, k turn.SessionKey, source *lobslawv1.SessionRecord, through uint64, title string) error {
+	return a.inner.PutSummaryTitle(ctx, toMemoryKey(k), source, through, title)
 }
 
 // sessionBrowserAdapter exposes the read side of the transcript store
@@ -351,6 +333,7 @@ func toComputeMessages(in []memory.TranscriptMessage) []compute.Message {
 	out := make([]compute.Message, 0, len(in))
 	for _, m := range in {
 		out = append(out, compute.Message{
+			Seq:                 m.Seq,
 			TurnID:              m.TurnID,
 			Role:                m.Role,
 			UntrustedExposure:   m.UntrustedExposure,
@@ -363,15 +346,23 @@ func toComputeMessages(in []memory.TranscriptMessage) []compute.Message {
 	return out
 }
 
-func (a *sessionStoreAdapter) Append(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message) error {
+func (a *sessionStoreAdapter) Append(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message) (gateway.SessionPosition, error) {
 	return a.appendTurn(ctx, ref, turnID, msgs, false)
 }
 
 func (a *sessionStoreAdapter) Supersede(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message) error {
-	return a.appendTurn(ctx, ref, turnID, msgs, true)
+	_, err := a.appendTurn(ctx, ref, turnID, msgs, true)
+	return err
 }
 
-func (a *sessionStoreAdapter) appendTurn(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message, supersede bool) error {
+func sessionPosition(rec *lobslawv1.SessionRecord) gateway.SessionPosition {
+	if rec == nil {
+		return gateway.SessionPosition{}
+	}
+	return gateway.SessionPosition{CreatedAt: rec.GetCreatedAt().AsTime(), NextSeq: rec.GetNextSeq()}
+}
+
+func (a *sessionStoreAdapter) appendTurn(ctx context.Context, ref gateway.SessionRef, turnID string, msgs []compute.Message, supersede bool) (gateway.SessionPosition, error) {
 	out := make([]memory.TranscriptMessage, 0, len(msgs))
 	for _, m := range msgs {
 		out = append(out, memory.TranscriptMessage{
@@ -387,8 +378,8 @@ func (a *sessionStoreAdapter) appendTurn(ctx context.Context, ref gateway.Sessio
 	if supersede {
 		appendTurn = a.inner.Supersede
 	}
-	_, err := appendTurn(ctx, toMemoryRef(ref), turnID, out)
-	return translateSessionErr(err)
+	rec, err := appendTurn(ctx, toMemoryRef(ref), turnID, out)
+	return sessionPosition(rec), translateSessionErr(err)
 }
 
 // Forget drops the transcript AND the conversation's approval grants.
@@ -536,41 +527,6 @@ func (n *Node) newSessionLeaser() gateway.SessionLeaser {
 	})}
 }
 
-// Two derived caps, where there used to be two more settings.
-//
-// A second cap on a thing another setting already caps can contradict
-// it, and the tighter of the two wins SILENTLY: a tail_messages of 5
-// beside a generous tail_tokens truncates history for a reason nobody
-// can see in the config. Deriving them means an operator cannot set
-// the pair to disagree — better than a validation error, which only
-// tells them after they already have.
-
-// tailMessagesFor bounds how many stored messages are read per turn.
-//
-// This was never a preference; it is an I/O guard, so that reading ten
-// thousand messages to then discard all but forty is not paid for on
-// every turn. What an operator actually means is tail_tokens, so the
-// guard follows from it — generously, so the TOKEN cap is always the
-// one that binds and the message cap only stops absurd reads.
-func tailMessagesFor(tailTokens int) int {
-	if tailTokens <= 0 {
-		// Explicit 0 is "unbounded tokens". The read still needs a
-		// ceiling or a long conversation loads entirely into memory
-		// before anything trims it.
-		return maxTailMessages
-	}
-	n := tailTokens / minTokensPerMessage
-
-	if n < minTailMessages {
-		return minTailMessages
-	}
-
-	if n > maxTailMessages {
-		return maxTailMessages
-	}
-	return n
-}
-
 // completionCapFor bounds what the summariser may generate.
 //
 // Distinct from the summary cap only in being a safety margin on it:
@@ -584,14 +540,3 @@ func completionCapFor(maxSummaryTokens int) int {
 	}
 	return maxSummaryTokens * 2
 }
-
-const (
-	// minTokensPerMessage is the assumed floor for a stored message.
-	// Deliberately small: it makes the derived message cap generous,
-	// which is what keeps the token budget the binding constraint.
-	// At the defaults (4000 tail tokens) it reproduces the 100 the
-	// message cap used to default to.
-	minTokensPerMessage = 40
-	minTailMessages     = 20
-	maxTailMessages     = 500
-)

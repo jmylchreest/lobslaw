@@ -2180,6 +2180,9 @@ message SessionAppendRecord {
   SessionRecord session = 1;
   repeated SessionMessage messages = 2;
   repeated string evict_keys = 3;
+  // A conditional write compares the full index read before planning.
+  // An empty record means the session must still be absent.
+  SessionRecord expected_session = 4;
 }
 
 // -----------------------------------------------------------------------------

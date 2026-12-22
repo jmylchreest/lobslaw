@@ -491,7 +491,7 @@ max_tool_calls_per_turn = 25
 # How much prior conversation each turn replays, and how the rest is
 # compacted. Every value is optional. Leave the commented lines unset
 # to use the provider-window defaults described below.
-# tail_tokens                 = 4000   # fixed verbatim history budget per turn
+# tail_tokens                 = 4000   # soft target for verbatim replay
 history_tool_result_bytes     = 512    # truncate REPLAYED tool results
 response_reserve_tokens       = 4096   # caps the reply when fitting to a configured or detected window; must be above 0 for fitting
 # Upgrade every node before enabling turn_checkpoints. Turning it off stops new
@@ -526,11 +526,15 @@ session_search_snippets = 3
 session_read_messages   = 40
 ```
 
-When `tail_tokens` is omitted, the verbatim history budget is 12% of the
+When `tail_tokens` is omitted, the verbatim replay target is 12% of the
 turn provider's configured or detected window, clamped to 1,000–64,000 tokens.
-A fallback provider can use its own budget on the turn's first dispatch.
-Once a provider responds, the turn keeps the resulting replay history for
-subsequent rounds and approval resumes.
+A fallback provider can use its own target on the turn's first dispatch.
+Uncovered messages can exceed the target while they await compaction. If the
+replay would overflow a known provider window, the oldest replay groups can
+be left out of the request while their rows remain available for a later
+fold. Later rounds and approval resumes can omit more history as the live
+turn grows. Setting `tail_tokens` to zero disables the soft cut. The provider
+window still bounds dispatch.
 
 The omitted `compact_max_summary_tokens` is 2.5% of the summariser's window,
 clamped to 256–8,000 tokens. The omitted `compact_tool_result_bytes` uses
@@ -557,9 +561,9 @@ tokens have aged out, which covers turns with no known window or usage.
 Set `compact_trigger_tokens` to use a fixed aged-out threshold. Explicit zero
 uses the fixed 1,500-token threshold. Zero also uses the fixed defaults for
 `compact_keep_messages`, `compact_max_summary_tokens`, and
-`compact_tool_result_bytes`. Zero disables the corresponding replay bound for
-`tail_tokens` and `history_tool_result_bytes`. Use `compact_enabled = false`
-to turn off background compaction. When setting both caps explicitly, keep
+`compact_tool_result_bytes`. Zero for `history_tool_result_bytes` disables
+the per-result replay excerpt limit. Use `compact_enabled = false`
+to turn off background compaction. When setting both values explicitly, keep
 `compact_max_summary_tokens` below any positive `tail_tokens`.
 `response_reserve_tokens` still reserves
 reply space and sets the request's `max_tokens` whenever fitting is active.
@@ -718,9 +722,9 @@ max_age  = "24h"
 # record.
 schedule = "@hourly"
 
-# Conversation storage. session_max_messages is a STORAGE bound — it
-# sets what is kept on disk for search and export, not what is sent to
-# the model (that is [compute.context]).
+# Conversation storage target for search and export. Rows outside the
+# running summary can stay up to twice this target while compaction catches up.
+# See [compute.context] for the prompt budget.
 session_max_messages  = 200
 # The in-memory buffer that fronts the durable store. It is the
 # degraded mode for turns handled on a raft follower, since session

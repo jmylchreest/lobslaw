@@ -153,6 +153,11 @@ func activateContract(tx *bolt.Tx, target uint32, cipher *crypto.Cipher) error {
 	return writeStateFormat(tx, StateFormat{Version: int(target), Protocol: protocol})
 }
 
+func sessionAppendNeedsExpectation(entry *pb.LogEntry, state dataformat.ContractState) bool {
+	record := entry.GetSessionAppend()
+	return state.Active >= contractSessionCAS && record != nil && record.ExpectedSession == nil
+}
+
 // validateContractEntry runs before proposal as well as on every replica. Feature
 // branches add explicit new-payload gates here, including nested archive batches.
 func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) error {
@@ -170,6 +175,9 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 	}
 	if state.Active < contractTaskRestart && usesTaskRestart(entry) {
 		return errors.New("task restart requires active data contract 15")
+	}
+	if state.Active < contractSessionCAS && entry.GetSessionAppend().GetExpectedSession() != nil {
+		return errors.New("conditional session writes require active data contract 16")
 	}
 	if state.Active >= contractReviewRetirement {
 		return nil

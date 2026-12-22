@@ -389,7 +389,7 @@ WARN telegram: no scope authorised for user — dropping user_id=6972251926 user
 
 ### Conversation memory
 
-Each Telegram chat is one durable conversation, automatically — no setup. The transcript is stored in the cluster, so the bot still remembers the thread after a restart, an upgrade, or a failover to another node. Older messages are trimmed once a chat passes `gateway.session_max_messages` (default 200).
+Each Telegram chat is one durable conversation, automatically — no setup. The transcript is stored in the cluster, so the bot still remembers the thread after a restart, an upgrade, or a failover to another node. Retention targets `gateway.session_max_messages` (default 200). Messages outside the running summary can stay until the chat reaches twice that target, giving compaction time to catch up.
 
 Two caveats worth knowing:
 

@@ -508,6 +508,14 @@ func TestRollingReviewState(t *testing.T) {
 	testRollingContracts(t, old, 10, 11)
 }
 
+func TestRollingConditionalSessionWrites(t *testing.T) {
+	old := os.Getenv("LOBSLAW_SESSION_CAS_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_SESSION_CAS_BASELINE to the genuine contract-15 test binary")
+	}
+	testRollingContracts(t, old, 15, 16)
+}
+
 func TestRollingTaskRestart(t *testing.T) {
 	old := os.Getenv("LOBSLAW_TASK_RESTART_BASELINE")
 	if old == "" {
@@ -940,6 +948,8 @@ func (rollingEmbedder) Model() string                                    { retur
 
 func (c *rollingChild) writeFeature(target uint32) error {
 	switch target {
+	case 16:
+		return c.writeSessionAppend("rest:rolling-conditional", &pb.SessionRecord{})
 	case 15:
 		_, err := c.change(&pb.ChangeUpgradeRequest{Action: "restart-linked-task"})
 		return err
@@ -976,6 +986,17 @@ func (c *rollingChild) writeFeature(target uint32) error {
 	return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-watch", Payload: &pb.LogEntry_Commitment{Commitment: &pb.AgentCommitment{Id: "rolling-watch", Status: "pending", HandlerRef: "agent:watch", Watch: &pb.WatchState{Digest: "d", Observation: "£212.00"}}}})
 }
 
+func (c *rollingChild) writeSessionAppend(id string, expected *pb.SessionRecord) error {
+	return c.propose(&pb.LogEntry{
+		Op: pb.LogOp_LOG_OP_PUT, Id: id,
+		Payload: &pb.LogEntry_SessionAppend{SessionAppend: &pb.SessionAppendRecord{
+			Session:         &pb.SessionRecord{Id: id, FirstSeq: 1, NextSeq: 2},
+			Messages:        []*pb.SessionMessage{{SessionId: id, Seq: 1, Role: "user", Content: "before and after activation"}},
+			ExpectedSession: expected,
+		}},
+	})
+}
+
 func (c *rollingChild) propose(entry *pb.LogEntry) error {
 	raw, err := proto.Marshal(entry)
 	if err != nil {
@@ -1010,6 +1031,15 @@ func rollingActivate(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingFeatureBeforeActivation(t *testing.T, leader *rollingChild, target uint32) {
 	t.Helper()
+	if target == 16 {
+		if err := leader.writeSessionAppend("rest:rolling-legacy", nil); err != nil {
+			t.Fatal("old-format append refused by a new leader before activation", err)
+		}
+		if err := leader.writeFeature(target); err == nil || !strings.Contains(err.Error(), "conditional session writes require active data contract 16") {
+			t.Fatal("conditional session append was not gated below contract 16", err)
+		}
+		return
+	}
 	if target == 15 {
 		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "seed-task-restart"}); err != nil {
 			t.Fatal("seed pre-upgrade uncertain work", err)
@@ -1041,39 +1071,14 @@ func rollingFeatureBeforeActivation(t *testing.T, leader *rollingChild, target u
 		}
 		return
 	}
-	if target == 10 {
+	if feature, ok := map[uint32]string{
+		7: "connector-provenance", 8: "untrusted-exposure", 9: "exposed-actions", 10: "work-restrictions",
+	}[target]; ok {
 		if err := leader.writeFeature(target); err != nil {
-			t.Fatal("restriction-bearing write refused before activation", err)
+			t.Fatalf("%s write refused before activation: %v", feature, err)
 		}
-		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-work-restrictions-omitted"}); err != nil {
-			t.Fatal("restrictions not omitted before activation", err)
-		}
-		return
-	}
-	if target == 9 {
-		if err := leader.writeFeature(target); err != nil {
-			t.Fatal("exposed-actions write refused before activation", err)
-		}
-		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-exposed-actions-omitted"}); err != nil {
-			t.Fatal("exposed actions not omitted before activation", err)
-		}
-		return
-	}
-	if target == 8 {
-		if err := leader.writeFeature(target); err != nil {
-			t.Fatal("exposure-bearing write refused before activation", err)
-		}
-		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-untrusted-exposure-omitted"}); err != nil {
-			t.Fatal("exposure was not omitted before activation", err)
-		}
-		return
-	}
-	if target == 7 {
-		if err := leader.writeFeature(target); err != nil {
-			t.Fatal("provenance-bearing write refused before activation", err)
-		}
-		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-connector-provenance-omitted"}); err != nil {
-			t.Fatal("provenance was not omitted before activation", err)
+		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-" + feature + "-omitted"}); err != nil {
+			t.Fatalf("%s retained before activation: %v", feature, err)
 		}
 		return
 	}

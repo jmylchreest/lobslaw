@@ -32,7 +32,7 @@ func TestSessionSupersedeUsesAppendEntryAndSurvivesRestart(t *testing.T) {
 	if _, err := svc.Append(ctx, ref, "tg-8", []TranscriptMessage{userMsg("keep"), assistantMsg("keep answer")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.PutSummary(ctx, ref, "original in summary", 4, turn.ProvenanceClean, false); err != nil {
+	if err := putTestSummary(t, svc, ref, "original in summary", 4, turn.ProvenanceClean, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, corrected := range []string{"first edit", "corrected"} {
@@ -52,7 +52,12 @@ func TestSessionSupersedeUsesAppendEntryAndSurvivesRestart(t *testing.T) {
 	if appendEntry == nil || len(appendEntry.EvictKeys) != 2 || len(appendEntry.Messages) != 2 {
 		t.Fatalf("replacement was not one existing append entry: %v", &entry)
 	}
-	want := []TranscriptMessage{{TurnID: "tg-8", Role: "user", Content: "keep"}, {TurnID: "tg-8", Role: "assistant", Content: "keep answer"}, {TurnID: "tg-7", Role: "user", Content: "corrected"}, {TurnID: "tg-7", Role: "assistant", Content: "new answer"}}
+	want := []TranscriptMessage{
+		{Seq: 5, TurnID: "tg-8", Role: "user", Content: "keep"},
+		{Seq: 6, TurnID: "tg-8", Role: "assistant", Content: "keep answer"},
+		{Seq: 9, TurnID: "tg-7", Role: "user", Content: "corrected", ConnectorProvenance: turn.ProvenanceClean},
+		{Seq: 10, TurnID: "tg-7", Role: "assistant", Content: "new answer", ConnectorProvenance: turn.ProvenanceClean},
+	}
 	assertTranscript := func(service *SessionService) {
 		t.Helper()
 		got, err := service.Load(ctx, ref)
@@ -114,7 +119,7 @@ func TestSessionSupersedeClearsSummaryOfAlreadyTrimmedTurn(t *testing.T) {
 	if _, err := svc.Append(ctx, ref, "tg-7", []TranscriptMessage{userMsg("original"), assistantMsg("old answer")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.PutSummary(ctx, ref, "original question and answer", 2, turn.ProvenanceClean, false); err != nil {
+	if err := putTestSummary(t, svc, ref, "original question and answer", 2, turn.ProvenanceClean, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Append(ctx, ref, "tg-8", []TranscriptMessage{userMsg("unrelated"), assistantMsg("unrelated answer")}); err != nil {
@@ -124,7 +129,7 @@ func TestSessionSupersedeClearsSummaryOfAlreadyTrimmedTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := svc.LoadTranscript(ctx, ref)
-	if err != nil || got.Summary != "" || len(got.Messages) != 2 || got.Messages[0].Content != "corrected" {
+	if err != nil || got.Summary != "" || len(got.Messages) != 4 || got.Messages[0].Content != "unrelated" || got.Messages[2].Content != "corrected" {
 		t.Fatalf("trimmed original survived in summary: %+v, %v", got, err)
 	}
 }
@@ -139,7 +144,7 @@ func TestSessionSupersedeKeepsSummaryOfEarlierTurns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := svc.PutSummary(ctx, ref, "tg-7 summarised", 2, turn.ProvenanceClean, false); err != nil {
+	if err := putTestSummary(t, svc, ref, "tg-7 summarised", 2, turn.ProvenanceClean, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Supersede(ctx, ref, "tg-8", []TranscriptMessage{userMsg("corrected"), assistantMsg("new answer")}); err != nil {

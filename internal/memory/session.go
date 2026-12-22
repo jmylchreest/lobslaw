@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	bolt "go.etcd.io/bbolt"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -30,17 +31,17 @@ import (
 // degrades to its in-memory buffer when this fails.
 const sessionApplyTimeout = 5 * time.Second
 
-// Session retention defaults. The cap is in MESSAGES, not turns: one
-// user→assistant exchange that calls four tools produces ~10 messages
-// (user + 5 assistant + 4 tool results), so 200 covers roughly 20
-// multi-tool exchanges of replayable context.
-//
-// This is a STORAGE bound, not a context-window bound. What actually
-// goes to the LLM is whatever the caller asks for via LoadTail, and
-// eventually what compaction leaves behind; the cap only stops a
-// long-lived chat grinding through disk forever.
 const (
-	DefaultSessionMaxMessages = 200
+	sessionCatchUpTimeout = 500 * time.Millisecond
+	sessionCatchUpPoll    = 20 * time.Millisecond
+)
+
+// Retention counts storage rows. Each tool call and result consumes a row in
+// addition to the user and assistant messages. The grace multiplier bounds
+// storage while compaction works through uncovered rows.
+const (
+	DefaultSessionMaxMessages       = 200
+	sessionRetentionGraceMultiplier = 2
 	// sessionSeqWidth zero-pads sequence numbers in message keys so
 	// bbolt's lexical key order matches numeric sequence order. 20
 	// digits covers the full uint64 range, so ordering never breaks.
@@ -59,6 +60,7 @@ var ErrNotLeader = errors.New("memory: not the raft leader")
 // A thin adapter wires the two at the gateway boundary, the same way
 // EpisodicTurn does.
 type TranscriptMessage struct {
+	Seq                 uint64                        `json:"-"`
 	UntrustedExposure   bool                          `json:"-"`
 	ConnectorProvenance lobslawv1.ConnectorProvenance `json:"-"`
 	TurnID              string
@@ -86,31 +88,22 @@ type SessionRef struct {
 	UserID string
 }
 
-// SessionService is the raft-backed durable transcript store.
-//
-// Reads are local (straight off the FSM's bbolt), so any node can
-// replay a conversation. Writes go through raft and are leader-only,
-// matching every other write path in this package — there is no
-// forwarding layer, so a follower-hosted turn gets ErrNotLeader and
-// the caller decides whether that's fatal.
+// SessionService reads the local transcript and writes through Raft. Edits
+// that compute replacement keys must run on the leader.
 type SessionService struct {
 	raft        *RaftNode
 	store       *Store
 	maxMessages int
 
-	// writeMu serialises the read-modify-write of a session's index
-	// record. Append and PutSummary both load the record, mutate it
-	// and propose it; interleaved, a compaction that lands between
-	// another writer's load and apply is silently discarded and the
-	// summarised messages get replayed again. Writes are leader-only
-	// and roughly one per turn, so a single lock is cheap enough.
+	// Serialise plans on this service. The replicated comparison handles
+	// writers on other services and nodes.
 	writeMu sync.Mutex
 }
 
 // SessionConfig tunes the service. Zero values take the defaults.
 type SessionConfig struct {
-	// MaxMessages caps retained messages per session. Trimming drops
-	// the oldest first. <= 0 takes DefaultSessionMaxMessages.
+	// MaxMessages is the target retention per session. Uncovered rows get
+	// extra room for compaction. <= 0 takes DefaultSessionMaxMessages.
 	MaxMessages int
 }
 
@@ -199,6 +192,7 @@ func (s *SessionService) LoadTail(_ context.Context, ref SessionRef, n int) ([]T
 // summary of everything already compacted, plus the messages that
 // are still replayed verbatim.
 type Transcript struct {
+	Record              *lobslawv1.SessionRecord      `json:"-"`
 	UntrustedExposure   bool                          `json:"-"`
 	ConnectorProvenance lobslawv1.ConnectorProvenance `json:"-"`
 	SummarisedTurnIDs   []string
@@ -224,7 +218,7 @@ type Transcript struct {
 // stands in for them. Replaying both would pay for the same content
 // twice and invite the model to treat one as a correction of the
 // other.
-func (s *SessionService) LoadTranscript(_ context.Context, ref SessionRef) (*Transcript, error) {
+func (s *SessionService) LoadTranscript(ctx context.Context, ref SessionRef) (*Transcript, error) {
 	if s.store == nil {
 		return nil, errors.New("session: store not wired")
 	}
@@ -232,32 +226,53 @@ func (s *SessionService) LoadTranscript(_ context.Context, ref SessionRef) (*Tra
 	if err != nil {
 		return nil, err
 	}
-	rec, err := s.loadRecord(id)
-	if err != nil {
-		return nil, err
-	}
 	out := &Transcript{ConnectorProvenance: turn.ProvenanceClean}
-	if rec != nil {
-		out.UntrustedExposure = out.UntrustedExposure || rec.UntrustedExposure
+	// Read the index and rows in one snapshot so a concurrent reset or append
+	// cannot pair a summary from one generation with rows from another.
+	err = s.store.view(func(tx *bolt.Tx) error {
+		raw := tx.Bucket([]byte(BucketSessions)).Get([]byte(id))
+		if raw == nil {
+			return nil
+		}
+		data, err := s.store.openStored(nil, raw)
+		if err != nil {
+			return err
+		}
+		rec := new(lobslawv1.SessionRecord)
+		if err := proto.Unmarshal(data, rec); err != nil {
+			return err
+		}
+		out.Record = rec
+		out.UntrustedExposure = rec.UntrustedExposure
 		out.ConnectorProvenance = rec.ConnectorProvenance
 		out.Summary = rec.Summary
 		out.SummaryThroughSeq = rec.SummaryThroughSeq
 		out.NextSeq = rec.NextSeq
 		out.Title = rec.Title
-	}
-	err = s.store.ForEachPrefix(BucketSessionMessages, sessionMessagePrefix(id),
-		func(key string, raw []byte) error {
+
+		prefix := []byte(sessionMessagePrefix(id))
+		cursor := tx.Bucket([]byte(BucketSessionMessages)).Cursor()
+		var buf []byte
+		for key, raw := cursor.Seek(prefix); bytes.HasPrefix(key, prefix); key, raw = cursor.Next() {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			buf, err = s.store.openStored(buf, raw)
+			if err != nil {
+				return err
+			}
 			var msg lobslawv1.SessionMessage
-			if err := proto.Unmarshal(raw, &msg); err != nil {
+			if err := proto.Unmarshal(buf, &msg); err != nil {
 				return fmt.Errorf("session: unmarshal %s: %w", key, err)
 			}
-			if msg.Seq <= out.SummaryThroughSeq {
+			if msg.Seq <= rec.SummaryThroughSeq {
 				out.SummarisedTurnIDs = append(out.SummarisedTurnIDs, msg.TurnId)
-				return nil
+			} else {
+				out.Messages = append(out.Messages, fromProtoMessage(&msg))
 			}
-			out.Messages = append(out.Messages, fromProtoMessage(&msg))
-			return nil
-		})
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -298,13 +313,17 @@ func (s *SessionService) LoadRange(_ context.Context, ref SessionRef, afterSeq, 
 	return out, nil
 }
 
-// PutSummary stores a compaction result: the new running summary and
-// the sequence it covers through.
-//
-// throughSeq must not go backwards — a stale compaction landing after
-// a newer one would resurrect messages the newer summary already
-// folded in, and the transcript would replay them a second time.
-func (s *SessionService) PutSummary(ctx context.Context, ref SessionRef, summary string, throughSeq uint64, provenance lobslawv1.ConnectorProvenance, exposed bool) error {
+// SummaryWritesEnabled keeps conditional folds off mixed-version clusters.
+func (s *SessionService) SummaryWritesEnabled() bool {
+	if s.store == nil {
+		return false
+	}
+	state, err := s.store.ContractState()
+	return err == nil && state.Active >= contractSessionCAS
+}
+
+// PutSummary commits only against the snapshot that provided the fold input.
+func (s *SessionService) PutSummary(ctx context.Context, ref SessionRef, expected *lobslawv1.SessionRecord, summary string, throughSeq uint64, provenance lobslawv1.ConnectorProvenance, exposed bool) error {
 	if s.store == nil {
 		return errors.New("session: store not wired")
 	}
@@ -315,17 +334,17 @@ func (s *SessionService) PutSummary(ctx context.Context, ref SessionRef, summary
 	if s.raft == nil {
 		return fmt.Errorf("%w: raft not wired", ErrNotLeader)
 	}
+	if expected == nil || expected.Id != id || throughSeq <= expected.SummaryThroughSeq || throughSeq >= expected.NextSeq {
+		return ErrClaimConflict
+	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	rec, err := s.loadRecord(id)
 	if err != nil {
 		return err
 	}
-	if rec == nil {
-		return fmt.Errorf("session: %s does not exist", id)
-	}
-	if throughSeq <= rec.SummaryThroughSeq {
-		return nil
+	if !proto.Equal(expected, rec) {
+		return ErrClaimConflict
 	}
 	now := timestamppb.Now()
 	rec.UntrustedExposure = rec.UntrustedExposure || exposed
@@ -334,20 +353,29 @@ func (s *SessionService) PutSummary(ctx context.Context, ref SessionRef, summary
 	rec.SummaryThroughSeq = throughSeq
 	rec.SummaryUpdatedAt = now
 	rec.UpdatedAt = now
+	return s.writeSession(ctx, &lobslawv1.SessionAppendRecord{Session: rec, ExpectedSession: expected}, false)
+}
 
+func (s *SessionService) writeSession(ctx context.Context, appendRecord *lobslawv1.SessionAppendRecord, leaderOnly bool) error {
 	entry := &lobslawv1.LogEntry{
-		Op: lobslawv1.LogOp_LOG_OP_PUT,
-		Id: id,
-		Payload: &lobslawv1.LogEntry_SessionAppend{
-			SessionAppend: &lobslawv1.SessionAppendRecord{Session: rec},
-		},
+		Op:      lobslawv1.LogOp_LOG_OP_PUT,
+		Id:      appendRecord.Session.Id,
+		Payload: &lobslawv1.LogEntry_SessionAppend{SessionAppend: appendRecord},
 	}
 	data, err := proto.Marshal(entry)
 	if err != nil {
 		return fmt.Errorf("session: marshal: %w", err)
 	}
-	if _, err := s.raft.ApplyOrForward(ctx, data, sessionApplyTimeout); err != nil {
+	apply := s.raft.ApplyOrForward
+	if leaderOnly {
+		apply = s.raft.ApplyContext
+	}
+	result, err := apply(ctx, data, sessionApplyTimeout)
+	if err != nil {
 		return fmt.Errorf("session: raft apply: %w", err)
+	}
+	if rejected, ok := result.(error); ok {
+		return fmt.Errorf("session: raft apply: %w", rejected)
 	}
 	return nil
 }
@@ -388,12 +416,69 @@ func (s *SessionService) appendTurn(ctx context.Context, ref SessionRef, turnID 
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
+	conditional := s.SummaryWritesEnabled()
 	rec, err := s.loadRecord(id)
 	if err != nil {
 		return nil, err
 	}
+	written, err := s.appendSnapshot(ctx, ref, id, turnID, msgs, supersede, conditional, rec)
+	if err == nil || ctx.Err() != nil {
+		return written, err
+	}
+	// Retry only definite rejections. An unavailable leader may have
+	// committed the turn before its response was lost.
+	conflict := errors.Is(err, ErrClaimConflict)
+	legacyRejected := errors.Is(err, ErrProposalRefused) || errors.Is(err, ErrForwardRejected)
+	if !conflict && (conditional || !legacyRejected) {
+		return nil, err
+	}
+	fresh, retry := s.retryAppendSnapshot(ctx, id, rec, conditional)
+	if retry {
+		return s.appendSnapshot(ctx, ref, id, turnID, msgs, supersede, true, fresh)
+	}
+	return nil, err
+}
+
+// A forwarded conflict is resolved on the leader before the follower
+// necessarily sees the winning write. Give the local view a bounded
+// chance to advance before replanning once, within the same conversation.
+func (s *SessionService) retryAppendSnapshot(ctx context.Context, id string, prior *lobslawv1.SessionRecord, conditional bool) (*lobslawv1.SessionRecord, bool) {
+	wait, cancel := context.WithTimeout(ctx, sessionCatchUpTimeout)
+	defer cancel()
+	ticker := time.NewTicker(sessionCatchUpPoll)
+	defer ticker.Stop()
+	for wait.Err() == nil {
+		fresh, err := s.loadRecord(id)
+		if err != nil || (prior == nil) != (fresh == nil) ||
+			!proto.Equal(prior.GetCreatedAt(), fresh.GetCreatedAt()) {
+			return nil, false
+		}
+		if (conditional && !proto.Equal(prior, fresh)) || (!conditional && s.SummaryWritesEnabled()) {
+			return fresh, true
+		}
+		if s.raft.IsLeader() {
+			break
+		}
+		select {
+		case <-wait.Done():
+		case <-ticker.C:
+		}
+	}
+	return nil, false
+}
+
+func (s *SessionService) appendSnapshot(ctx context.Context, ref SessionRef, id, turnID string, msgs []TranscriptMessage, supersede, conditional bool, rec *lobslawv1.SessionRecord) (*lobslawv1.SessionRecord, error) {
+	var expected *lobslawv1.SessionRecord
+	if conditional {
+		expected = new(lobslawv1.SessionRecord)
+		if rec != nil {
+			expected = rec
+		}
+	}
 	now := timestamppb.Now()
-	if rec == nil {
+	if rec != nil {
+		rec = proto.CloneOf(rec)
+	} else {
 		rec = &lobslawv1.SessionRecord{
 			Id:                  id,
 			Channel:             ref.Channel,
@@ -453,36 +538,39 @@ func (s *SessionService) appendTurn(ctx context.Context, ref SessionRef, turnID 
 		return rec, nil
 	}
 
-	// Retained range is [FirstSeq, NextSeq). Advance FirstSeq until
-	// it fits the cap, collecting the keys the FSM should drop.
-	for rec.NextSeq-rec.FirstSeq > uint64(s.maxMessages) {
-		evict = append(evict, sessionMessageKey(id, rec.FirstSeq))
-		rec.FirstSeq++
-	}
-
-	entry := &lobslawv1.LogEntry{
-		Op: lobslawv1.LogOp_LOG_OP_PUT,
-		Id: id,
-		Payload: &lobslawv1.LogEntry_SessionAppend{
-			SessionAppend: &lobslawv1.SessionAppendRecord{
-				Session:   rec,
-				Messages:  out,
-				EvictKeys: evict,
-			},
-		},
-	}
-	data, err := proto.Marshal(entry)
-	if err != nil {
-		return nil, fmt.Errorf("session: marshal: %w", err)
-	}
-	apply := s.raft.ApplyOrForward
-	if supersede {
-		apply = s.raft.ApplyContext
-	}
-	if _, err := apply(ctx, data, sessionApplyTimeout); err != nil {
-		return nil, fmt.Errorf("session: raft apply: %w", err)
+	evict = append(evict, s.retentionEvictions(ref, rec)...)
+	// Rows evicted from this very append must never be inserted.
+	out = slices.DeleteFunc(out, func(m *lobslawv1.SessionMessage) bool { return m.Seq < rec.FirstSeq })
+	if err := s.writeSession(ctx, &lobslawv1.SessionAppendRecord{
+		Session: rec, Messages: out, EvictKeys: evict, ExpectedSession: expected,
+	}, supersede); err != nil {
+		return nil, err
 	}
 	return rec, nil
+}
+
+// retentionEvictions gives uncovered rows another retention window for an asynchronous fold.
+func (s *SessionService) retentionEvictions(ref SessionRef, rec *lobslawv1.SessionRecord) []string {
+	soft := uint64(s.maxMessages)
+	hard := soft * sessionRetentionGraceMultiplier
+	first := rec.FirstSeq
+	var evict []string
+	for rec.NextSeq-rec.FirstSeq > soft {
+		if rec.FirstSeq > rec.SummaryThroughSeq && rec.NextSeq-rec.FirstSeq <= hard {
+			break
+		}
+		evict = append(evict, sessionMessageKey(rec.Id, rec.FirstSeq))
+		rec.FirstSeq++
+	}
+	switch {
+	case rec.FirstSeq > first && rec.FirstSeq-1 > rec.SummaryThroughSeq:
+		slog.Warn("session: retention reached hard cap before compaction", "channel", ref.Channel,
+			"first_seq", rec.FirstSeq, "summary_through_seq", rec.SummaryThroughSeq)
+	case rec.NextSeq-rec.FirstSeq > soft:
+		slog.Debug("session: deferring retention for compaction", "channel", ref.Channel,
+			"first_seq", rec.FirstSeq, "summary_through_seq", rec.SummaryThroughSeq)
+	}
+	return evict
 }
 
 // Forget drops a conversation and its whole transcript. Used by
@@ -593,6 +681,7 @@ func toProtoMessage(id string, seq uint64, turnID string, now *timestamppb.Times
 
 func fromProtoMessage(msg *lobslawv1.SessionMessage) TranscriptMessage {
 	out := TranscriptMessage{
+		Seq:                 msg.Seq,
 		TurnID:              msg.TurnId,
 		Role:                msg.Role,
 		UntrustedExposure:   msg.UntrustedExposure,
@@ -946,6 +1035,15 @@ func alignRuneStart(s []byte, i int) int {
 // advisory — nothing keys off them — so an empty or duplicate title
 // is not an error.
 func (s *SessionService) PutTitle(ctx context.Context, ref SessionRef, title string) error {
+	return s.putTitle(ctx, ref, title, nil, 0)
+}
+
+// PutSummaryTitle labels the session while the fold that generated the title is current.
+func (s *SessionService) PutSummaryTitle(ctx context.Context, ref SessionRef, source *lobslawv1.SessionRecord, through uint64, title string) error {
+	return s.putTitle(ctx, ref, title, source, through)
+}
+
+func (s *SessionService) putTitle(ctx context.Context, ref SessionRef, title string, source *lobslawv1.SessionRecord, through uint64) error {
 	if s.store == nil {
 		return errors.New("session: store not wired")
 	}
@@ -958,6 +1056,7 @@ func (s *SessionService) PutTitle(ctx context.Context, ref SessionRef, title str
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	conditional := s.SummaryWritesEnabled()
 	rec, err := s.loadRecord(id)
 	if err != nil {
 		return err
@@ -965,21 +1064,14 @@ func (s *SessionService) PutTitle(ctx context.Context, ref SessionRef, title str
 	if rec == nil {
 		return fmt.Errorf("session: %s does not exist", id)
 	}
+	if source != nil && (!conditional || !proto.Equal(source.CreatedAt, rec.CreatedAt) || rec.SummaryThroughSeq != through || rec.Title != "") {
+		return ErrClaimConflict
+	}
+	var expected *lobslawv1.SessionRecord
+	if conditional {
+		expected = proto.CloneOf(rec)
+	}
 	rec.Title = strings.TrimSpace(title)
 	rec.UpdatedAt = timestamppb.Now()
-	entry := &lobslawv1.LogEntry{
-		Op: lobslawv1.LogOp_LOG_OP_PUT,
-		Id: id,
-		Payload: &lobslawv1.LogEntry_SessionAppend{
-			SessionAppend: &lobslawv1.SessionAppendRecord{Session: rec},
-		},
-	}
-	data, err := proto.Marshal(entry)
-	if err != nil {
-		return fmt.Errorf("session: marshal: %w", err)
-	}
-	if _, err := s.raft.ApplyOrForward(ctx, data, sessionApplyTimeout); err != nil {
-		return fmt.Errorf("session: raft apply: %w", err)
-	}
-	return nil
+	return s.writeSession(ctx, &lobslawv1.SessionAppendRecord{Session: rec, ExpectedSession: expected}, false)
 }

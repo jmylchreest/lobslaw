@@ -58,26 +58,20 @@ type ConversationSummarizer interface {
 // needs. Narrow on purpose so internal/compute doesn't take a
 // dependency on the whole memory service, and so tests can fake it.
 type SessionSummaryStore interface {
-	// Pending reports what is eligible for compaction: the existing
-	// summary, the sequence it covers through, and the highest
-	// sequence currently stored.
-	Pending(ctx context.Context, ref turn.SessionKey) (summary string, provenance pb.ConnectorProvenance, exposed bool, throughSeq, nextSeq uint64, err error)
-	// Range returns messages in (afterSeq, throughSeq].
-	Range(ctx context.Context, ref turn.SessionKey, afterSeq, throughSeq uint64) ([]Message, error)
-	// PutSummary stores a compaction result.
-	PutSummary(ctx context.Context, ref turn.SessionKey, summary string, throughSeq uint64, provenance pb.ConnectorProvenance, exposed bool) error
-	// Title reports the session's current label, and PutTitle sets
-	// it. Titles are derived from the summary, so they ride along
-	// with compaction rather than needing their own trigger.
-	Title(ctx context.Context, ref turn.SessionKey) (string, error)
-	PutTitle(ctx context.Context, ref turn.SessionKey, title string) error
+	// Pending returns a consistent snapshot of the index and its uncovered rows.
+	Pending(ctx context.Context, ref turn.SessionKey) (*pb.SessionRecord, []Message, error)
+	PutSummary(ctx context.Context, ref turn.SessionKey, expected *pb.SessionRecord, summary string, throughSeq uint64, provenance pb.ConnectorProvenance, exposed bool) error
+	// PutSummaryTitle sets the first title only while its source summary is current.
+	PutSummaryTitle(ctx context.Context, ref turn.SessionKey, source *pb.SessionRecord, through uint64, title string) error
 }
 
 // CompactorConfig tunes when and how hard compaction runs.
 type CompactorConfig struct {
-	KeepMessages     int
-	TriggerTokens    int
-	MaxSummaryTokens int
+	Replay            ContextBudget
+	RetentionMessages int
+	KeepMessages      int
+	TriggerTokens     int
+	MaxSummaryTokens  int
 	// UsePromptPressure allows the last turn's prompt usage to trigger an earlier fold.
 	UsePromptPressure bool
 	// Titler names the conversation from its summary. Nil leaves
@@ -88,7 +82,7 @@ type CompactorConfig struct {
 
 // CompactionSettings resolves omitted lengths against the summariser's window.
 func CompactionSettings(cfg config.ContextConfig, window int) (CompactorConfig, SummarizerConfig) {
-	compact := CompactorConfig{UsePromptPressure: cfg.CompactTriggerTokens == nil}
+	compact := CompactorConfig{Replay: ContextBudgetFromConfig(cfg), UsePromptPressure: cfg.CompactTriggerTokens == nil}
 	if cfg.CompactKeepMessages != nil {
 		compact.KeepMessages = *cfg.CompactKeepMessages
 	}
@@ -129,6 +123,8 @@ type Compactor struct {
 	titler     Titler
 	log        *slog.Logger
 
+	replay            ContextBudget
+	retentionMessages int
 	keepMessages      int
 	triggerTokens     int
 	maxSummaryTokens  int
@@ -148,6 +144,8 @@ func NewCompactor(store SessionSummaryStore, summarizer ConversationSummarizer, 
 		summarizer:        summarizer,
 		titler:            cfg.Titler,
 		log:               cfg.Logger,
+		replay:            cfg.Replay,
+		retentionMessages: cfg.RetentionMessages,
 		keepMessages:      cfg.KeepMessages,
 		triggerTokens:     cfg.TriggerTokens,
 		maxSummaryTokens:  cfg.MaxSummaryTokens,
@@ -177,36 +175,34 @@ func (c *Compactor) MaybeCompact(ctx context.Context, key turn.SessionKey) (bool
 	if c == nil {
 		return false, nil
 	}
-	prior, provenance, exposed, through, next, err := c.store.Pending(ctx, key)
+	rec, history, err := c.store.Pending(ctx, key)
 	if err != nil {
 		return false, fmt.Errorf("compact: read pending: %w", err)
 	}
-	// Everything at or below this sequence is old enough to fold in.
-	if next <= uint64(c.keepMessages) {
+	if rec == nil || len(history) == 0 {
 		return false, nil
 	}
-	boundary := next - 1 - uint64(c.keepMessages)
-	if boundary <= through {
+	usage := turn.ContextUsageFrom(ctx)
+	replay := c.replay.forWindow(usageWindow(usage))
+	plan := replay.planHistory(history)
+	cut := plan.tailCut(replay.TailTokens)
+	// Retention and the replay target can both require a fold earlier than
+	// the normal aged-out trigger. Neither cuts through a group.
+	retentionCut := 0
+	if c.retentionMessages > 0 && len(history) > c.retentionMessages {
+		retentionCut = plan.groupStart(len(history) - max(1, c.retentionMessages/2))
+	}
+	aged, agedTokens := plan.prefix(len(history) - c.keepMessages)
+	if agedTokens < c.triggerTokens && !(c.usePromptPressure && promptUnderPressure(usage)) {
+		aged = 0
+	}
+	end := max(cut, aged, retentionCut)
+	if end == 0 {
 		return false, nil
 	}
-
-	msgs, err := c.store.Range(ctx, key, through, boundary)
-	if err != nil {
-		return false, fmt.Errorf("compact: read range: %w", err)
-	}
-	if len(msgs) == 0 {
-		return false, nil
-	}
-	var tokens int
-	for _, m := range msgs {
-		tokens += estimateTokens(m)
-	}
-	if tokens < c.triggerTokens && !(c.usePromptPressure && promptUnderPressure(turn.ContextUsageFrom(ctx))) {
-		// Not enough has aged out to justify a round-trip. It stays
-		// pending and folds into the next compaction instead.
-		return false, nil
-	}
-
+	msgs := history[:end]
+	through := msgs[len(msgs)-1].Seq
+	prior, provenance, exposed := rec.Summary, rec.ConnectorProvenance, rec.UntrustedExposure
 	summary, err := c.summarizer.SummarizeConversation(ctx, prior, msgs)
 	if err != nil {
 		return false, fmt.Errorf("compact: summarize: %w", err)
@@ -238,19 +234,26 @@ func (c *Compactor) MaybeCompact(ctx context.Context, key turn.SessionKey) (bool
 
 	// Folded tool calls may no longer be retained, so the summary must carry their marker.
 	provenance = turn.CombineProvenance(provenance, turn.MessagesProvenance(msgs))
-	if err := c.store.PutSummary(ctx, key, summary, boundary, provenance, exposed || turn.MessagesExposure(msgs)); err != nil {
+	if err := c.store.PutSummary(ctx, key, rec, summary, through, provenance, exposed || turn.MessagesExposure(msgs)); err != nil {
 		return false, fmt.Errorf("compact: store summary: %w", err)
 	}
 	c.log.Info("session compacted",
 		"channel", key.Channel,
 		"channel_id", key.ChannelID,
 		"messages_folded", len(msgs),
-		"tokens_folded", tokens,
-		"through_seq", boundary,
+		"tokens_folded", estimateMessages(plan.messages[:end]),
+		"through_seq", through,
 		"summary_bytes", len(summary))
 
-	c.maybeTitle(ctx, key, summary)
+	c.maybeTitle(ctx, key, rec, through, summary)
 	return true, nil
+}
+
+func usageWindow(usage *turn.ContextUsage) int {
+	if usage == nil {
+		return 0
+	}
+	return usage.WindowTokens
 }
 
 func promptUnderPressure(usage *turn.ContextUsage) bool {
@@ -271,16 +274,8 @@ func promptUnderPressure(usage *turn.ContextUsage) bool {
 //
 // Failure is logged and swallowed: an untitled session is a cosmetic
 // loss, and the compaction that preceded it already succeeded.
-func (c *Compactor) maybeTitle(ctx context.Context, key turn.SessionKey, summary string) {
-	if c.titler == nil {
-		return
-	}
-	existing, err := c.store.Title(ctx, key)
-	if err != nil {
-		c.log.Debug("session: title lookup failed", "err", err)
-		return
-	}
-	if strings.TrimSpace(existing) != "" {
+func (c *Compactor) maybeTitle(ctx context.Context, key turn.SessionKey, source *pb.SessionRecord, through uint64, summary string) {
+	if c.titler == nil || strings.TrimSpace(source.Title) != "" {
 		return
 	}
 	title, err := c.titler.Title(ctx, summary)
@@ -291,7 +286,7 @@ func (c *Compactor) maybeTitle(ctx context.Context, key turn.SessionKey, summary
 	if title == "" {
 		return
 	}
-	if err := c.store.PutTitle(ctx, key, title); err != nil {
+	if err := c.store.PutSummaryTitle(ctx, key, source, through, title); err != nil {
 		c.log.Warn("session: storing title failed", "err", err)
 		return
 	}

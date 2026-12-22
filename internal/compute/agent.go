@@ -411,7 +411,7 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 
 // ProcessMessageRequest is the per-turn input.
 type ProcessMessageRequest struct {
-	initialReplay       *initialReplay
+	replay              *turnReplay
 	contextFollowup     bool
 	WorkRestrictions    *pb.WorkRestrictions   `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
@@ -696,15 +696,8 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 	if len(seeded) > 0 && seeded[len(seeded)-1].Role == "user" {
 		turnStart = len(seeded) - 1
 	}
-	if budget.deriveTail && a.cfg.Providers != nil && len(req.ConversationHistory) > 0 {
-		prefix := 0
-		if req.SystemPrompt != "" {
-			prefix++
-		}
-		if strings.TrimSpace(req.ConversationSummary) != "" {
-			prefix++
-		}
-		req.initialReplay = &initialReplay{history: req.ConversationHistory, budget: budget, start: prefix, end: turnStart}
+	if a.cfg.Providers != nil && len(req.ConversationHistory) > 0 {
+		req.replay = &turnReplay{history: req.ConversationHistory, budget: budget, start: replayStart(seeded[:turnStart]), end: turnStart}
 	}
 	return a.runLoop(ctx, req, seeded, &ProcessMessageResponse{TurnStartIndex: turnStart}, false)
 }
@@ -1059,6 +1052,10 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	}
 	msgs := make([]Message, len(priorMessages))
 	copy(msgs, priorMessages)
+	if end := currentTurnStart(msgs); end > 0 {
+		start := replayStart(msgs[:end])
+		req.replay = &turnReplay{start: start, end: end}
+	}
 	// Everything handed in was already recorded when the turn
 	// stopped for confirmation; only what the resumed leg appends
 	// is new.
@@ -1151,10 +1148,15 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 
 		chatResp, sent, err := a.callTurnRound(ctx, req, messages, attribution, checkpoint)
 		// Keep the normal request's fitted view so withheld tool output stays marked as unseen.
-		if err == nil && req.initialReplay != nil {
-			turnStart = currentTurnStart(sent)
-			resp.TurnStartIndex = turnStart
-			req.initialReplay = nil
+		if err == nil && req.replay != nil {
+			nextStart := currentTurnStart(sent)
+			// On resume the append boundary is after the saved leg, not at
+			// the user message. Move both boundaries by the replay change.
+			resp.TurnStartIndex += nextStart - turnStart
+			turnStart = nextStart
+			// Later rounds can shed more history as live tool evidence grows.
+			// Keep the provider's chosen replay in place after its first reply.
+			req.replay = &turnReplay{start: req.replay.start, end: turnStart}
 		}
 		messages = sent
 		if err != nil {
@@ -1496,7 +1498,6 @@ func (a *Agent) forceSummaryReply(
 	// model cannot emit another tool-call even if it wanted to.
 	forcedReq := req
 	forcedReq.Tools = nil
-	forcedReq.initialReplay = nil
 	forcedReq.contextFollowup = true
 
 	chatResp, err := a.callLLM(ctx, forcedReq, forced)
@@ -1531,7 +1532,11 @@ func (a *Agent) forceSummaryReply(
 	}
 	resp.Reply = StripReasoningTags(chatResp.Content)
 	resp.ContextUsage = chatResp.contextUsage
-	messages = chatResp.sent[: len(chatResp.sent)-1 : len(chatResp.sent)-1]
+	sent := chatResp.sent[: len(chatResp.sent)-1 : len(chatResp.sent)-1]
+	if req.replay != nil {
+		resp.TurnStartIndex += currentTurnStart(sent) - currentTurnStart(messages)
+	}
+	messages = sent
 	messages = append(messages, Message{Role: "assistant", Content: chatResp.Content})
 	resp.Messages = messages
 	if err := turnAbandoned(ctx); err != nil {
@@ -1745,7 +1750,7 @@ func (a *Agent) callLLM(ctx context.Context, req ProcessMessageRequest, messages
 		Messages:        messages,
 		Model:           req.Model,
 		Tools:           req.Tools,
-		initialReplay:   req.initialReplay,
+		replay:          req.replay,
 		recalledContext: strings.TrimSpace(req.RecalledContext),
 		contextFollowup: req.contextFollowup,
 	}
@@ -1807,7 +1812,7 @@ func ErrorText(err error) string {
 // bareDispatch is the no-registry path: one injected provider, no
 // chain, no label to attribute a cost to.
 func (a *Agent) bareDispatch(ctx context.Context, req ChatRequest) (*dispatchResult, error) {
-	req.initialReplay = nil
+	req.replay = nil
 	req.recalledContext = ""
 	req.contextFollowup = false
 	resp, err := chatWithTimeout(ctx, a.cfg.Provider, req, a.cfg.Roles.TimeoutFor(RoleMain))
@@ -1965,8 +1970,7 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 		if err := a.maybeCheckpoint(ctx, &req, entry); err != nil {
 			return nil, err
 		}
-		attemptInput := req
-		attemptInput.Messages = req.initialReplay.apply(req.Messages, entry.ContextWindow(req.Model))
+		attemptInput := a.prepareReplay(ctx, req, entry)
 		attemptReq, fit, err := a.fitAttempt(ctx, attemptInput, entry)
 		if err != nil {
 			lastFit = err
@@ -1974,7 +1978,7 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 			attempt++
 			continue
 		}
-		attemptReq.initialReplay = nil
+		attemptReq.replay = nil
 		attemptReq.recalledContext = ""
 		attemptReq.contextFollowup = false
 		started := time.Now()
