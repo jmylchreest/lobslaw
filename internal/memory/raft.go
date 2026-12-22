@@ -65,6 +65,8 @@ type RaftNode struct {
 	upgradeProbe    func(context.Context, raft.Server) (*UpgradePeer, error)
 	automaticReady  func() bool
 	memberReadiness memberReadiness
+	// controlBarrier replaces Raft.Barrier in control reads. Tests only.
+	controlBarrier func(time.Duration) raft.Future
 
 	Raft      *raft.Raft
 	transport raft.Transport

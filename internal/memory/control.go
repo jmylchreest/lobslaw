@@ -155,7 +155,12 @@ func (n *RaftNode) readControl(ctx context.Context) (*controlLease, controlView,
 	if err != nil {
 		return nil, view, err
 	}
-	future, err := n.enqueueControl(ctx, view.generation, func(timeout time.Duration) raft.Future { return n.Raft.Barrier(timeout) })
+	future, err := n.enqueueControl(ctx, view.generation, func(timeout time.Duration) raft.Future {
+		if n.controlBarrier != nil {
+			return n.controlBarrier(timeout)
+		}
+		return n.Raft.Barrier(timeout)
+	})
 	if err != nil {
 		return nil, view, err
 	}
