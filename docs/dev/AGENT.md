@@ -551,8 +551,9 @@ and tool arguments. `turn.ConnectorTool` is the single connector-family check.
 An attempted connector call marks its turn derived before dispatch; later clean
 input cannot clear that restriction. Unknown metadata retains the legacy
 tool-name rules.
-`ask_bot` passes the current marker to the child and combines the returned marker
-before exposing the answer. Inbox reads and bot-chat work context do the same.
+`ask_bot` passes the current marker to the child, raised to derived when the turn
+has read the owner's stored data, and combines the returned marker before exposing
+the answer. That private-read flag lives only in the turn and is never stored. Inbox reads and bot-chat work context do the same.
 
 Responses, every newly produced transcript message, RPCs, continuations and task
 records retain the combined state. The full history contributes before context
