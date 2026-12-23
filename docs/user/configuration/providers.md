@@ -33,6 +33,46 @@ caps replies at `[compute.context] response_reserve_tokens` (4096 by default).**
 is off by default so upgrading preserves existing reply lengths. The reserve must be
 positive and smaller than the detected window for fitting to take effect.
 
+## Reasoning and thinking
+
+OpenAI-compatible chat providers accept two optional settings. Leave them unset to preserve the endpoint's defaults. Values and support depend on the upstream model. Native Anthropic and mock drivers ignore these settings.
+
+```toml
+[[compute.providers]]
+label = "local-quick"
+endpoint = "http://localhost:8080/v1"
+model = "qwen4-35b"
+trust_tier = "local"
+context_tokens = 131072
+reasoning_effort = "low"
+
+[[compute.providers]]
+label = "local-deep"
+endpoint = "http://localhost:8080/v1"
+model = "qwen4-35b"
+trust_tier = "local"
+context_tokens = 131072
+reasoning_effort = "high"
+
+[compute.roles]
+main = "local-deep"
+preflight = "local-quick"
+
+[[compute.chains]]
+label = "quick"
+steps = [{ provider = "local-quick" }]
+
+[[compute.chains]]
+label = "deep"
+steps = [{ provider = "local-deep" }]
+```
+
+Assign a Hob the `quick` or `deep` chain through its model selection (`model_role` in the API). Both profiles use the same server and loaded model. These settings apply to every chat request made through that provider entry, including tool turns. Backup providers use their own settings. Separate entries have separate concurrency limits even when they share an endpoint.
+
+`reasoning_effort` is sent as the top-level API field. For a Qwen template that supports disabling thinking, set `enable_thinking = false` on a provider entry to send `chat_template_kwargs = {"enable_thinking": false}`. Explicit `true` is also supported. An omitted value sends no template override. Check your model template's supported values before configuring them. On the inspected Qwen setup, `reasoning_effort = "off"` retained high reasoning, so use `enable_thinking = false` when you intend to disable it.
+
+These are operator-controlled provider settings. They do not change a Hob's tool permissions, trust floor or approval requirements. Configure each endpoint explicitly because reasoning parameters are not supported by every OpenAI-compatible service.
+
 ## Capability declaration
 
 ```toml

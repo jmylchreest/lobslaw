@@ -1230,6 +1230,13 @@ func (e EmbeddingsConfig) Configured() bool {
 //
 // Higher Priority wins ties; declaration order breaks Priority ties.
 type ProviderConfig struct {
+	// ReasoningEffort is passed through to OpenAI-compatible chat endpoints.
+	// Empty preserves the endpoint default. Supported values depend on the model.
+	ReasoningEffort string `koanf:"reasoning_effort,omitempty"`
+	// EnableThinking controls chat_template_kwargs.enable_thinking on compatible
+	// local servers. Nil omits it, preserving the model template default.
+	EnableThinking *bool `koanf:"enable_thinking,omitempty"`
+
 	Label string `koanf:"label"`
 	// MaxConcurrent caps in-flight chat calls across roles; zero leaves them unlimited.
 	MaxConcurrent int `koanf:"max_concurrent,omitempty"`

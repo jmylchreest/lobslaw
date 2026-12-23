@@ -56,18 +56,25 @@ var (
 // LLMClient is the real OpenAI-compatible HTTP client. Stateless
 // per call; safe to share across goroutines. Implements LLMProvider.
 type LLMClient struct {
-	endpoint    string // resolved full URL to /chat/completions
-	apiKey      string // sent as "Authorization: Bearer ..."
-	model       string // default model when ChatRequest.Model is empty
-	serverTools []ServerTool
-	httpClient  *http.Client
-	timeout     time.Duration
-	log         *slog.Logger
+	reasoningEffort    string
+	chatTemplateKwargs *openAIChatTemplateKwargs
+	endpoint           string // resolved full URL to /chat/completions
+	apiKey             string // sent as "Authorization: Bearer ..."
+	model              string // default model when ChatRequest.Model is empty
+	serverTools        []ServerTool
+	httpClient         *http.Client
+	timeout            time.Duration
+	log                *slog.Logger
 }
 
 // LLMClientConfig tunes client construction. Zero-value is usable
 // for the common case (provider defaults, 120s timeout).
 type LLMClientConfig struct {
+	// ReasoningEffort is an optional OpenAI-compatible endpoint setting.
+	ReasoningEffort string
+	// EnableThinking is optional template control for compatible local servers.
+	EnableThinking *bool
+
 	// Endpoint is the provider base URL (e.g.
 	// "https://openrouter.ai/api/v1") or the full chat-completions
 	// URL (e.g. ".../v1/chat/completions"). Both are accepted — the
@@ -165,14 +172,20 @@ func NewLLMClient(cfg LLMClientConfig) (*LLMClient, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	var kwargs *openAIChatTemplateKwargs
+	if cfg.EnableThinking != nil {
+		kwargs = &openAIChatTemplateKwargs{EnableThinking: *cfg.EnableThinking}
+	}
 	return &LLMClient{
-		endpoint:    endpoint,
-		apiKey:      cfg.APIKey,
-		model:       cfg.Model,
-		serverTools: cfg.ServerTools,
-		httpClient:  hc,
-		timeout:     orDefault(cfg.Timeout, DefaultLLMTimeout),
-		log:         logger,
+		reasoningEffort:    cfg.ReasoningEffort,
+		chatTemplateKwargs: kwargs,
+		endpoint:           endpoint,
+		apiKey:             cfg.APIKey,
+		model:              cfg.Model,
+		serverTools:        cfg.ServerTools,
+		httpClient:         hc,
+		timeout:            orDefault(cfg.Timeout, DefaultLLMTimeout),
+		log:                logger,
 	}, nil
 }
 
@@ -182,9 +195,11 @@ func NewLLMClient(cfg LLMClientConfig) (*LLMClient, error) {
 // at node startup).
 func NewLLMClientFromProvider(p config.ProviderConfig, apiKey string) (*LLMClient, error) {
 	return NewLLMClient(LLMClientConfig{
-		Endpoint: p.Endpoint,
-		APIKey:   apiKey,
-		Model:    p.Model,
+		ReasoningEffort: p.ReasoningEffort,
+		EnableThinking:  p.EnableThinking,
+		Endpoint:        p.Endpoint,
+		APIKey:          apiKey,
+		Model:           p.Model,
 	})
 }
 
@@ -236,7 +251,10 @@ func (c *LLMClient) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, e
 		req.ServerTools = slices.DeleteFunc(req.ServerTools, func(t ServerTool) bool { return !taskToolAllowed(ctx, t.Type) })
 	}
 
-	body, err := json.Marshal(toOpenAIRequest(req, c.model))
+	wire := toOpenAIRequest(req, c.model)
+	wire.ReasoningEffort = c.reasoningEffort
+	wire.ChatTemplateKwargs = c.chatTemplateKwargs
+	body, err := json.Marshal(wire)
 	if err != nil {
 		return nil, fmt.Errorf("llm: marshal request: %w", err)
 	}
@@ -409,11 +427,17 @@ func truncateBody(body []byte) string {
 // would share llm.go's types but define its own wire shapes.
 // ---------------------------------------------------------------
 
+type openAIChatTemplateKwargs struct {
+	EnableThinking bool `json:"enable_thinking"`
+}
+
 type openAIRequest struct {
-	Model       string          `json:"model"`
-	Messages    []openAIMessage `json:"messages"`
-	MaxTokens   int             `json:"max_tokens,omitempty"`
-	Temperature float32         `json:"temperature,omitempty"`
+	ReasoningEffort    string                    `json:"reasoning_effort,omitempty"`
+	ChatTemplateKwargs *openAIChatTemplateKwargs `json:"chat_template_kwargs,omitempty"`
+	Model              string                    `json:"model"`
+	Messages           []openAIMessage           `json:"messages"`
+	MaxTokens          int                       `json:"max_tokens,omitempty"`
+	Temperature        float32                   `json:"temperature,omitempty"`
 	// Tools is typed as []any so function-calling tools (openAITool)
 	// and provider server tools (OpenRouter's
 	// openrouter:web_search — flat {type, parameters}) can coexist
