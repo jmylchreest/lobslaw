@@ -125,16 +125,15 @@ func (s *Service) RegisterSink(sink Sink) error {
 // for retry vs. drop logic.
 var ErrExpired = errors.New("notify: notification expired before delivery")
 
-// ErrUserUnbound surfaces when prefs has no record for the target
-// user_id, OR has a record without channel addresses for any
-// registered sink, OR the originator channel has no registered sink.
-// Different from delivery failure (where a sink returned an error mid-deliver).
+// ErrUserUnbound means routing found no channel to try: no bound address
+// for any registered sink and no outbound-capable originator. A missing
+// prefs row alone is not unbound. Different from delivery failure.
 var ErrUserUnbound = errors.New("notify: user has no reachable channel addresses")
 
 // ErrExternalUndelivered means the Hob inbox has the notification but no external channel took it.
 var ErrExternalUndelivered = errors.New("notify: stored in the Hob inbox but no external channel accepted it")
 
-// ErrUndelivered means no sink took the message; sink errors stay in logs as they can quote URLs.
+// ErrUndelivered means no sink took the message; logs keep only a failure category and HTTP status.
 var ErrUndelivered = errors.New("notify: no channel accepted the message")
 
 // StatusError reports a sink's HTTP status without its address.
