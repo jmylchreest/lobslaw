@@ -18,7 +18,11 @@ import (
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
-func TestScheduledRoutineDoesNotCarryItsOwnEdgeCeiling(t *testing.T) {
+// A routine that ran on an earlier release can already carry its outgoing
+// ceiling in both durable records. lobslaw cannot tell that apart from a
+// genuinely inherited ceiling, so dispatch keeps it: restrictions are never
+// silently widened on dispatch. See docs/dev/BOTS.md for the recovery steps.
+func TestScheduledRoutineKeepsPersistedOwnEdgeCeiling(t *testing.T) {
 	n := scheduledContextNode(t, compute.NewMockProviderFunc(func(compute.ChatRequest, int) (compute.MockResponse, error) {
 		return compute.MockResponse{Content: "Done."}, nil
 	}))
@@ -28,24 +32,24 @@ func TestScheduledRoutineDoesNotCarryItsOwnEdgeCeiling(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
-		name   string
-		sender string
-		kept   bool
+		name, sender, recipient string
 	}{
-		{name: "own-edge-ceiling", sender: "worker"},
-		{name: "other-sender-ceiling", sender: "boss", kept: true},
+		{name: "own-edge-ceiling", sender: "worker", recipient: "peer"},
+		{name: "other-sender-ceiling", sender: "boss", recipient: "worker"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			ceiling := &pb.ToolCeiling{Allow: []string{"read_file"}, Sender: test.sender, Recipient: test.recipient}
 			previous, err := n.inboxSvc.Journal(ctx, &pb.BotInboxItem{
 				Recipient: "worker", Sender: "bot:peer", RequestedBy: "user:alice", Kind: pb.InboxKind_INBOX_KIND_TASK,
 				Body: "Previous outcome.", Result: "Done.",
-				WorkRestrictions: &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{{Allow: []string{"read_file"}, Sender: test.sender, Recipient: "worker"}}},
+				WorkRestrictions: &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{ceiling}},
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
 			task := &pb.ScheduledTaskRecord{Id: "routine-" + test.name, Name: "Check", Owner: "bot:worker", NextRun: timestamppb.Now(),
-				Params: map[string]string{"prompt": "Check revisions.", "requested_by": "user:alice", "roles": "[]", "last_item_id": previous.Id}}
+				WorkRestrictions: &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{ceiling}},
+				Params:           map[string]string{"prompt": "Check revisions.", "requested_by": "user:alice", "roles": "[]", "last_item_id": previous.Id}}
 			if err := n.dispatchBotSchedule(ctx, task); err != nil {
 				t.Fatal(err)
 			}
@@ -54,12 +58,8 @@ func TestScheduledRoutineDoesNotCarryItsOwnEdgeCeiling(t *testing.T) {
 				t.Fatal(err)
 			}
 			ceilings := item.GetWorkRestrictions().GetCeilings()
-			if test.kept {
-				if len(ceilings) != 1 || ceilings[0].GetSender() != "boss" {
-					t.Fatalf("other sender's ceiling was not carried into the next occurrence: %v", ceilings)
-				}
-			} else if len(ceilings) != 0 {
-				t.Fatalf("routine re-inherited its own edge ceiling: %v", ceilings)
+			if len(ceilings) != 1 || ceilings[0].GetSender() != test.sender || ceilings[0].GetRecipient() != test.recipient {
+				t.Fatalf("persisted %s ceiling was not carried into the next occurrence: %v", test.sender, ceilings)
 			}
 		})
 	}

@@ -78,26 +78,6 @@ func TestReaderRestrictionsDropsOwnEdgeCeilings(t *testing.T) {
 	}
 }
 
-func TestWithoutOwnEdges(t *testing.T) {
-	t.Parallel()
-	own := &pb.ToolCeiling{Allow: []string{"read"}, Sender: "worker", Recipient: "peer"}
-	other := &pb.ToolCeiling{Allow: []string{"write"}, Sender: "boss", Recipient: "worker"}
-	if got := WithoutOwnEdges(nil, "worker"); got != nil {
-		t.Fatalf("WithoutOwnEdges(nil) = %v, want nil", got)
-	}
-	if got := WithoutOwnEdges(&pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{own}}, ""); got == nil || len(got.GetCeilings()) != 1 {
-		t.Fatalf("empty bot name dropped ceilings: %v", got)
-	}
-	got := WithoutOwnEdges(&pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{own, other}}, "worker")
-	if !ceilingsEqual(got.GetCeilings(), []*pb.ToolCeiling{other}) {
-		t.Fatalf("WithoutOwnEdges = %+v, want only the other sender's ceiling", got)
-	}
-	flagged := WithoutOwnEdges(&pb.WorkRestrictions{Flagged: true, Ceilings: []*pb.ToolCeiling{own}}, "worker")
-	if flagged == nil || !flagged.GetFlagged() || len(flagged.GetCeilings()) != 0 {
-		t.Fatalf("WithoutOwnEdges lost the flag: %+v", flagged)
-	}
-}
-
 func ceilingsEqual(got, want []*pb.ToolCeiling) bool {
 	if len(got) != len(want) {
 		return false

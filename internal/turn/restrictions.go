@@ -142,22 +142,3 @@ func ReaderRestrictions(item *pb.BotInboxItem, reader string) *pb.WorkRestrictio
 	}
 	return value
 }
-
-// WithoutOwnEdges drops ceilings the bot itself set on its outgoing edges.
-func WithoutOwnEdges(value *pb.WorkRestrictions, bot string) *pb.WorkRestrictions {
-	if value == nil || bot == "" || len(value.Ceilings) == 0 {
-		return value
-	}
-	kept := make([]*pb.ToolCeiling, 0, len(value.Ceilings))
-	for _, ceiling := range value.Ceilings {
-		if ceiling.GetSender() == bot {
-			continue
-		}
-		kept = append(kept, ceiling)
-	}
-	value.Ceilings = kept
-	if len(kept) == 0 && !value.Flagged {
-		return nil
-	}
-	return value
-}

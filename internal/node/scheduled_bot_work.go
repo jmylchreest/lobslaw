@@ -86,8 +86,7 @@ func (n *Node) dispatchBotSchedule(ctx context.Context, task *pb.ScheduledTaskRe
 				task.Params["last_dispatch_status"] = "skipped: previous occurrence is still active"
 				return nil
 			}
-			// DECISION: a routine never runs under a ceiling its own bot set on an outgoing edge.
-			task.WorkRestrictions = turn.CombineRestrictions(task.WorkRestrictions, turn.WithoutOwnEdges(turn.InboxRestrictions(item), botID))
+			task.WorkRestrictions = turn.CombineRestrictions(task.WorkRestrictions, item.WorkRestrictions)
 			task.UntrustedExposure = task.UntrustedExposure || item.UntrustedExposure
 			task.ConnectorProvenance = turn.CombineProvenance(task.ConnectorProvenance, item.ConnectorProvenance)
 			previous = item.Result
