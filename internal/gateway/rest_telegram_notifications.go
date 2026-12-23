@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/notify"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -29,12 +30,20 @@ func (s *Server) validateNotificationBot(ctx context.Context, owner, botID strin
 	return nil
 }
 
+// A complete empty page can retire receipts for events no longer active; cleanup applies age/count thresholds.
+func (s *Server) telegramNotificationPage(ctx context.Context, owner, cursor string) (notify.EventPage, error) {
+	if s.cfg.Hearth != nil && s.cfg.Hearth.Quiet(owner, time.Now()) {
+		return notify.EventPage{Incomplete: true}, nil
+	}
+	return s.notificationEventPage(ctx, owner, cursor)
+}
+
 func (s *Server) runTelegramNotifications(ctx context.Context) {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
 		leg, cancel := context.WithTimeout(ctx, 30*time.Second)
-		err := s.cfg.Telegram.DispatchNotificationPages(leg, s.notificationEventPage)
+		err := s.cfg.Telegram.DispatchNotificationPages(leg, s.telegramNotificationPage)
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			s.log.Warn("telegram: task notification delivery deferred", "err", err)

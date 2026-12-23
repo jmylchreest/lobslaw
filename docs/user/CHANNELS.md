@@ -318,6 +318,10 @@ thread. These messages are conversation, not an approval of a pending task;
 use the linked console for task decisions. Ordinary unthreaded Telegram messages
 continue to reach the user's coordinator.
 
+During the owner's Hearth quiet hours, task notices are held rather than sent.
+When quiet hours end, only notices that are still eligible are delivered; ones
+that have expired or are older than a day in the meantime are not.
+
 Notification receipts and bounded reply mappings use the persistent channel-state
 store; task notices require that store on the Telegram gateway. Only the leader
 delivers when a leader gate is available. Normal restarts do not replay saved

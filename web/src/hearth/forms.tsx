@@ -1030,7 +1030,7 @@ export function Settings() {
             <section className="hb-pref-line">
               <div>
                 <strong id="quiet-hours-label">Quiet hours</strong>
-                <p>Hold browser alerts and delivery sounds while work continues.</p>
+                <p>Hold browser alerts, delivery sounds and Telegram task notices while work continues.</p>
               </div>
               <Switch aria-labelledby="quiet-hours-label" checked={quietHours} onChange={(on) => setPrefs((p) => ({ ...p, ...(on ? defaultQuietHours : { quietStart: "", quietEnd: "" }) }))} />
             </section>
