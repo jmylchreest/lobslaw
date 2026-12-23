@@ -25,6 +25,8 @@ const telegramNoticeChannel = "telegram-notifications"
 const telegramNoticeRetention = 30 * 24 * time.Hour
 const maxTelegramNoticeRecords = 1000
 
+var errNoticeHeld = errors.New("telegram notice held for quiet hours")
+
 type telegramNoticeRef struct {
 	Owner    string
 	BotID    string
@@ -163,6 +165,10 @@ func (h *TelegramHandler) dispatchChatPages(ctx context.Context, chat int64, own
 		for _, event := range page.Events {
 			live[noticeHash(event.ID)] = true
 			if err := h.deliverChatNotice(ctx, chat, owner, event, state); err != nil {
+				// A held notice stops the walk incomplete, so receipts are never retired.
+				if errors.Is(err, errNoticeHeld) {
+					return nil
+				}
 				return err
 			}
 		}
@@ -213,6 +219,10 @@ func (h *TelegramHandler) deliverChatNotice(ctx context.Context, chat int64, own
 	}
 	ref := telegramNoticeRef{Owner: owner, BotID: event.BotID, TaskID: event.TaskID, ThreadID: thread, URL: event.URL, Context: event.Title + "\n" + event.Body + "\nTask: " + event.TaskID + "\nOwn inbox item (inbox_read): " + event.InboxID, At: time.Now(), UntrustedExposure: event.UntrustedExposure}
 	text := event.Title + "\n\n" + event.Body + "\n\nReply to this message to discuss it with this agent. Open the console for details and task decisions."
+	// Quiet hours can begin while a page read is in flight, so recheck the hold at send time.
+	if h.cfg.NotificationHold != nil && h.cfg.NotificationHold(owner, time.Now()) {
+		return errNoticeHeld
+	}
 	id, err := h.sendNoticeMessage(ctx, chat, 0, text, event.URL)
 	h.notificationMu.Lock()
 	defer h.notificationMu.Unlock()

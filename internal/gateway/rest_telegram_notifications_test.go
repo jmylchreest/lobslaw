@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/hearth"
+	"github.com/jmylchreest/lobslaw/internal/notify"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 )
 
@@ -37,5 +39,55 @@ func TestTelegramNotificationPageHonoursQuietHours(t *testing.T) {
 	page, err = s.telegramNotificationPage(t.Context(), owner, "")
 	if err != nil || !page.Incomplete || len(page.Events) != 0 || page.Next != "" {
 		t.Fatalf("quiet hours must yield an incomplete empty page: %+v, %v", page, err)
+	}
+}
+
+// Quiet hours starting mid-page-read hold the notice until quiet hours end.
+func TestTelegramNoticeHeldWhenQuietStartsMidWalk(t *testing.T) {
+	sends := 0
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		sends++
+		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":77}}`))
+	}))
+	defer api.Close()
+	held := false
+	reads := 0
+	h, err := NewTelegramHandler(TelegramConfig{BotToken: "123:test", Mode: TelegramModePoll, APIBase: api.URL, HTTPClient: api.Client(), NotifyTasks: true, ConsoleURL: "http://127.0.0.1:8443", ChannelState: &noticeStateStore{}, NotificationRecipients: map[int64]string{42: "user:alice"}, NotificationBotCheck: func(context.Context, string, string) error { return nil }, NotificationHold: func(string, time.Time) bool { return held }}, &captureRunner{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := func(context.Context, string, string) (notify.EventPage, error) {
+		reads++
+		if reads == 1 {
+			held = true // Quiet hours began while the page read was in flight.
+		}
+		return notify.EventPage{Events: []notify.Event{{ID: "task-1", BotID: "tester", URL: "/bots/tester", At: time.Now(), Attention: true}}}, nil
+	}
+	if err := h.DispatchNotificationPages(t.Context(), source); err != nil {
+		t.Fatal(err)
+	}
+	if sends != 0 {
+		t.Fatalf("notice sent during quiet hours: %d sends", sends)
+	}
+	state, err := h.loadNoticeState(t.Context(), 42, "user:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Sent) != 0 || len(state.Replies) != 0 {
+		t.Fatalf("held walk changed receipt state: sent=%v replies=%v", state.Sent, state.Replies)
+	}
+	held = false
+	if err := h.DispatchNotificationPages(t.Context(), source); err != nil {
+		t.Fatal(err)
+	}
+	if sends != 1 {
+		t.Fatalf("notice still held after quiet hours ended: %d sends, want 1", sends)
+	}
+	state, err = h.loadNoticeState(t.Context(), 42, "user:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Sent[noticeHash("task-1")].IsZero() || len(state.Replies) != 1 {
+		t.Fatalf("notice delivered after quiet hours left no receipt: sent=%v replies=%v", len(state.Sent), len(state.Replies))
 	}
 }

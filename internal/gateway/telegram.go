@@ -57,6 +57,8 @@ type TelegramConfig struct {
 	ConsoleURL             string
 	NotificationRecipients map[int64]string
 	NotificationBotCheck   func(context.Context, string, string) error
+	// NotificationHold is true while the owner's notices must be held (hearth quiet hours).
+	NotificationHold func(owner string, now time.Time) bool
 	// BotToken is the full Telegram Bot API token. Resolved from
 	// config.toml via env:TELEGRAM_BOT_TOKEN or similar.
 	BotToken string

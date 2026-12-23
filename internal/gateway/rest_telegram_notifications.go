@@ -30,7 +30,7 @@ func (s *Server) validateNotificationBot(ctx context.Context, owner, botID strin
 	return nil
 }
 
-// A complete empty page retires sent receipts, re-sending notices after quiet hours end.
+// A complete empty page can retire receipts for events no longer active; cleanup applies age/count thresholds.
 func (s *Server) telegramNotificationPage(ctx context.Context, owner, cursor string) (notify.EventPage, error) {
 	if s.cfg.Hearth != nil && s.cfg.Hearth.Quiet(owner, time.Now()) {
 		return notify.EventPage{Incomplete: true}, nil

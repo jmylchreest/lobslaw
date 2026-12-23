@@ -375,6 +375,9 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	if s.cfg.Telegram != nil && s.cfg.Telegram.NotificationsEnabled() {
 		s.cfg.Telegram.cfg.NotificationBotCheck = s.validateNotificationBot
+		if s.cfg.Hearth != nil {
+			s.cfg.Telegram.cfg.NotificationHold = s.cfg.Hearth.Quiet
+		}
 	}
 	handler := s.Handler()
 
