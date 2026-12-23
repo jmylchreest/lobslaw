@@ -41,6 +41,9 @@ type DriverSet struct {
 // per-driver config type, which puts the vendor's shape back into the
 // wiring layer that this exists to keep clean.
 type ChatDriverConfig struct {
+	ReasoningEffort string
+	EnableThinking  *bool
+
 	Endpoint      string
 	Model         string
 	Credential    Credential
@@ -182,12 +185,14 @@ func OpenAIChatFactory(cfg ChatDriverConfig) (ChatDriver, error) {
 		apiKey = sc.Value
 	}
 	return NewLLMClient(LLMClientConfig{
-		Endpoint:    cfg.Endpoint,
-		APIKey:      apiKey,
-		Model:       cfg.Model,
-		HTTPClient:  cfg.HTTPClient,
-		ServerTools: cfg.ServerTools,
-		Logger:      cfg.Logger,
+		ReasoningEffort: cfg.ReasoningEffort,
+		EnableThinking:  cfg.EnableThinking,
+		Endpoint:        cfg.Endpoint,
+		APIKey:          apiKey,
+		Model:           cfg.Model,
+		HTTPClient:      cfg.HTTPClient,
+		ServerTools:     cfg.ServerTools,
+		Logger:          cfg.Logger,
 	})
 }
 

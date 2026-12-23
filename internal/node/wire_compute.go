@@ -390,12 +390,14 @@ func (n *Node) wireLLMProviders() (map[string]compute.LLMProvider, error) {
 				return nil, fmt.Errorf("api key for provider %q: %w", p.Label, err)
 			}
 			client, err := n.drivers().Chat(p.Driver, compute.ChatDriverConfig{
-				MaxConcurrent: p.MaxConcurrent,
-				Endpoint:      p.Endpoint,
-				Model:         p.Model,
-				Credential:    credentialFor(p, apiKey),
-				ServerTools:   serverToolsFromConfig(p.ServerTools),
-				Logger:        n.log,
+				ReasoningEffort: p.ReasoningEffort,
+				EnableThinking:  p.EnableThinking,
+				MaxConcurrent:   p.MaxConcurrent,
+				Endpoint:        p.Endpoint,
+				Model:           p.Model,
+				Credential:      credentialFor(p, apiKey),
+				ServerTools:     serverToolsFromConfig(p.ServerTools),
+				Logger:          n.log,
 			})
 			if err != nil {
 				return nil, fmt.Errorf("provider %q: %w", p.Label, err)

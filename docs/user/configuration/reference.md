@@ -350,6 +350,9 @@ backup             = "openrouter-fallback"
 max_concurrent     = 0                # optional per-provider chat limit; 0/unset is unlimited
 context_tokens     = 200000           # explicit model window; takes precedence and skips detection
 auto_context_tokens = false           # opt in to background detection for OpenAI-compatible chat
+# Optional OpenAI-compatible reasoning controls. Omit to retain endpoint defaults.
+# reasoning_effort = "low"            # supported values depend on the model
+# enable_thinking = false             # sends chat_template_kwargs.enable_thinking
 # All chat roles share this limit. Queued calls wait until a slot frees or the call's own timeout
 # ends, which tries the backup without cooldown; active calls hold their slot through body reads.
 #
