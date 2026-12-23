@@ -104,6 +104,15 @@ func newNotifyHandler(svc Notifier) compute.BuiltinFunc {
 			if errors.Is(err, notify.ErrUserUnbound) {
 				return nil, 1, fmt.Errorf("notify: user %q has no reachable channel addresses; ask the operator to bind one", userID)
 			}
+			if errors.Is(err, notify.ErrExternalUndelivered) {
+				// Resending would duplicate the inbox item, so report the partial delivery instead of an error.
+				out, _ := json.Marshal(map[string]any{
+					"user_id":   userID,
+					"delivered": "inbox_only",
+					"warning":   "stored in the owner's Hob inbox; external delivery failed, do not resend",
+				})
+				return out, 0, nil
+			}
 			return nil, 1, fmt.Errorf("notify: %w", err)
 		}
 		out, _ := json.Marshal(map[string]any{

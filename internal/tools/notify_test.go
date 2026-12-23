@@ -3,7 +3,9 @@ package tools
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 
@@ -164,6 +166,23 @@ func TestRESTNotifyNeverReachesBoundChannels(t *testing.T) {
 		if err == nil || code != 1 || tg.count() != 0 {
 			t.Errorf("REST notify to %q: exit %d, %v, %d Telegram messages; want the REST refusal and nothing sent", recipient, code, err, tg.count())
 		}
+	}
+}
+
+// A journaled-but-externally-failed delivery is a success with a warning:
+// an error would make the model resend and duplicate the inbox item.
+func TestNotifyExternalUndeliveredReportsInboxOnly(t *testing.T) {
+	t.Parallel()
+
+	fn := notifyTool(t, &stubNotifier{err: fmt.Errorf("%w: boom", notify.ErrExternalUndelivered)})
+	out, code, err := fn(context.Background(), map[string]string{
+		"user_id": "user:alice", "text": "hello",
+	})
+	if err != nil || code != 0 {
+		t.Fatalf("inbox-only delivery reported failure: code=%d err=%v", code, err)
+	}
+	if !strings.Contains(string(out), "inbox_only") {
+		t.Errorf("output missing inbox_only marker: %s", out)
 	}
 }
 

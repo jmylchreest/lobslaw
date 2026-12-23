@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -183,6 +184,22 @@ func TestSendBroadcastErrorsWhenNoChannelsBound(t *testing.T) {
 	err := svc.Send(context.Background(), Notification{UserID: "alice", Body: "hi"})
 	if !errors.Is(err, ErrUserUnbound) {
 		t.Errorf("expected ErrUserUnbound; got %v", err)
+	}
+}
+
+func TestSendBroadcastFailsDistinctFromUnbound(t *testing.T) {
+	t.Parallel()
+	prefs := &stubPrefs{records: map[string]*lobslawv1.UserPreferences{
+		"alice": {UserId: "alice", Channels: []*lobslawv1.UserChannelAddress{{Type: "telegram", Address: "111"}}},
+	}}
+	svc := NewService(prefs, nil)
+	_ = svc.RegisterSink(&fakeSink{channelType: "telegram", err: errors.New("telegram unreachable")})
+	err := svc.Send(context.Background(), Notification{UserID: "alice", Body: "hi"})
+	if errors.Is(err, ErrUserUnbound) {
+		t.Errorf("failed delivery should not surface as ErrUserUnbound: %v", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "telegram unreachable") {
+		t.Errorf("expected error containing the sink's failure text; got %v", err)
 	}
 }
 

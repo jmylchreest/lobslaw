@@ -129,6 +129,9 @@ var ErrExpired = errors.New("notify: notification expired before delivery")
 // returned an error mid-deliver).
 var ErrUserUnbound = errors.New("notify: user has no reachable channel addresses")
 
+// ErrExternalUndelivered means the Hob inbox has the notification but no external channel took it.
+var ErrExternalUndelivered = errors.New("notify: stored in the Hob inbox but no external channel accepted it")
+
 // Send dispatches n. Behaviour:
 //
 //   - Expired ⇒ return ErrExpired without touching any sink.
@@ -141,7 +144,8 @@ var ErrUserUnbound = errors.New("notify: user has no reachable channel addresses
 // Per-sink failures are logged and continue (one bad channel
 // shouldn't block the rest). Returns nil iff at least one sink
 // successfully delivered, OR ErrUserUnbound when no sink could
-// be matched, OR ErrExpired.
+// be matched, OR ErrExpired, OR an error wrapping the sink
+// failures when no sink accepted the message.
 func (s *Service) Send(ctx context.Context, n Notification) error {
 	if strings.TrimSpace(n.UserID) == "" {
 		return errors.New("notify: user_id required")
@@ -262,19 +266,22 @@ func (s *Service) broadcastTargets(n Notification, prefs *lobslawv1.UserPreferen
 }
 
 // broadcast continues past per-sink errors — partial delivery is
-// better than zero delivery — and returns ErrUserUnbound when none took it.
+// better than zero delivery — and when none took it returns an error
+// wrapping the per-sink failures, distinct from ErrUserUnbound.
 func (s *Service) broadcast(ctx context.Context, n Notification, targets []target) error {
+	var errs []error
 	delivered := 0
 	for _, t := range targets {
 		if err := t.sink.Deliver(ctx, t.address, n.Body); err != nil {
 			s.logger.Warn("notify: sink delivery failed",
 				"user", n.UserID, "channel", t.channel, "err", err)
+			errs = append(errs, err)
 			continue
 		}
 		delivered++
 	}
 	if delivered == 0 {
-		return ErrUserUnbound
+		return fmt.Errorf("notify: no channel accepted the message: %w", errors.Join(errs...))
 	}
 	return nil
 }

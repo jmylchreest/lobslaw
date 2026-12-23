@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -48,10 +49,18 @@ func (b botNotifier) Send(ctx context.Context, message notify.Notification) erro
 	}
 	if b.fallback != nil {
 		err := b.fallback.Send(ctx, message)
-		if err != nil && !delivered {
-			return err
-		}
-		if err == nil {
+		if err != nil {
+			if !delivered {
+				return err
+			}
+			// No bound channel is fine: the journaled inbox item is the delivery.
+			if !errors.Is(err, notify.ErrUserUnbound) {
+				if b.n.log != nil {
+					b.n.log.Warn("notify: external delivery failed; message kept in the inbox only", "err", err)
+				}
+				return fmt.Errorf("%w: %w", notify.ErrExternalUndelivered, err)
+			}
+		} else {
 			delivered = true
 		}
 	}
