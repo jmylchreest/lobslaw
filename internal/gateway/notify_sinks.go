@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/jmylchreest/lobslaw/internal/notify"
 )
 
 // TelegramSink adapts a TelegramHandler to the notify.Sink
@@ -147,6 +149,10 @@ func (s *CallbackSink) Deliver(ctx context.Context, address, body string) error 
 
 	resp, err := s.Client.Do(req)
 	if err != nil {
+		// url.Error quotes the full URL, so keep only its cause.
+		if urlErr, ok := errors.AsType[*url.Error](err); ok {
+			err = urlErr.Err
+		}
 		return fmt.Errorf("callback sink: post to %s: %w", u.Host, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -155,7 +161,8 @@ func (s *CallbackSink) Deliver(ctx context.Context, address, body string) error 
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, notifyResponseDrainBytes))
 
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("callback sink: %s answered HTTP %d", u.Host, resp.StatusCode)
+		// The typed error carries the status alone; the URL path stays out of the error.
+		return fmt.Errorf("callback sink: %s: %w", u.Host, &notify.StatusError{Code: resp.StatusCode})
 	}
 	return nil
 }

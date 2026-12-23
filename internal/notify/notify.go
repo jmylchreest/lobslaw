@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // DefaultTTL is the expiry window applied to notifications that
@@ -123,11 +125,39 @@ func (s *Service) RegisterSink(sink Sink) error {
 // for retry vs. drop logic.
 var ErrExpired = errors.New("notify: notification expired before delivery")
 
-// ErrUserUnbound surfaces when prefs has no record for the target
-// user_id, OR has a record without channel addresses for any
-// registered sink. Different from delivery failure (where a sink
-// returned an error mid-deliver).
+// ErrUserUnbound means routing found no channel to try: no bound address
+// for any registered sink and no outbound-capable originator. A missing
+// prefs row alone is not unbound. Different from delivery failure.
 var ErrUserUnbound = errors.New("notify: user has no reachable channel addresses")
+
+// ErrExternalUndelivered means the Hob inbox has the notification but no external channel took it.
+var ErrExternalUndelivered = errors.New("notify: stored in the Hob inbox but no external channel accepted it")
+
+// ErrUndelivered means no sink took the message; logs keep only a failure category and HTTP status.
+var ErrUndelivered = errors.New("notify: no channel accepted the message")
+
+// StatusError reports a sink's HTTP status without its address.
+type StatusError struct{ Code int }
+
+func (e *StatusError) Error() string { return fmt.Sprintf("sink answered HTTP %d", e.Code) }
+
+// Only these fixed categories are logged, because sink errors can quote private URLs.
+func failureKind(err error) (kind string, status int) {
+	var statusErr *StatusError
+	var netErr net.Error
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout", 0
+	case errors.Is(err, context.Canceled):
+		return "canceled", 0
+	case errors.As(err, &netErr) && netErr.Timeout():
+		return "timeout", 0
+	case errors.As(err, &statusErr):
+		return "http_status", statusErr.Code
+	default:
+		return "failed", 0
+	}
+}
 
 // Send dispatches n. Behaviour:
 //
@@ -141,7 +171,8 @@ var ErrUserUnbound = errors.New("notify: user has no reachable channel addresses
 // Per-sink failures are logged and continue (one bad channel
 // shouldn't block the rest). Returns nil iff at least one sink
 // successfully delivered, OR ErrUserUnbound when no sink could
-// be matched, OR ErrExpired.
+// be matched, OR ErrExpired, OR ErrUndelivered when no sink
+// accepted the message.
 func (s *Service) Send(ctx context.Context, n Notification) error {
 	if strings.TrimSpace(n.UserID) == "" {
 		return errors.New("notify: user_id required")
@@ -164,7 +195,16 @@ func (s *Service) Send(ctx context.Context, n Notification) error {
 	}
 	if reply {
 		// The user is expecting a reply on this exact channel, so its failure is the result.
-		return targets[0].sink.Deliver(ctx, targets[0].address, n.Body)
+		if err := targets[0].sink.Deliver(ctx, targets[0].address, n.Body); err != nil {
+			kind, status := failureKind(err)
+			attrs := []any{"user", n.UserID, "channel", targets[0].channel, "failure", kind}
+			if status != 0 {
+				attrs = append(attrs, "status", status)
+			}
+			s.logger.Warn("notify: sink delivery failed", attrs...)
+			return ErrUndelivered
+		}
+		return nil
 	}
 	return s.broadcast(ctx, n, targets)
 }
@@ -205,6 +245,10 @@ func (s *Service) lookupPrefs(ctx context.Context, userID string) (*lobslawv1.Us
 	}
 	prefs, err := s.prefs.Get(ctx, userID)
 	if err != nil {
+		// A missing row is empty preferences; routing decides whether any channel is reachable.
+		if errors.Is(err, types.ErrNotFound) {
+			return &lobslawv1.UserPreferences{UserId: userID}, nil
+		}
 		return nil, fmt.Errorf("notify: lookup prefs for %s: %w", userID, err)
 	}
 	return prefs, nil
@@ -229,8 +273,9 @@ func (s *Service) originatorTarget(n Notification, prefs *lobslawv1.UserPreferen
 			ErrUserUnbound, n.OriginatorChannel)
 	}
 	sink := s.sinkFor(n.OriginatorChannel)
-	if sink == nil {
-		return nil, fmt.Errorf("notify: no sink registered for channel %q", n.OriginatorChannel)
+	if sink == nil || !dialsOut(sink) {
+		// A channel with no outbound sink is nowhere to send, just like a missing binding.
+		return nil, fmt.Errorf("%w (no outbound sink for channel %q)", ErrUserUnbound, n.OriginatorChannel)
 	}
 	return []target{{sink: sink, channel: n.OriginatorChannel, address: addr}}, nil
 }
@@ -262,19 +307,23 @@ func (s *Service) broadcastTargets(n Notification, prefs *lobslawv1.UserPreferen
 }
 
 // broadcast continues past per-sink errors — partial delivery is
-// better than zero delivery — and returns ErrUserUnbound when none took it.
+// better than zero delivery — and returns ErrUndelivered when none took it.
 func (s *Service) broadcast(ctx context.Context, n Notification, targets []target) error {
 	delivered := 0
 	for _, t := range targets {
 		if err := t.sink.Deliver(ctx, t.address, n.Body); err != nil {
-			s.logger.Warn("notify: sink delivery failed",
-				"user", n.UserID, "channel", t.channel, "err", err)
+			kind, status := failureKind(err)
+			attrs := []any{"user", n.UserID, "channel", t.channel, "failure", kind}
+			if status != 0 {
+				attrs = append(attrs, "status", status)
+			}
+			s.logger.Warn("notify: sink delivery failed", attrs...)
 			continue
 		}
 		delivered++
 	}
 	if delivered == 0 {
-		return ErrUserUnbound
+		return ErrUndelivered
 	}
 	return nil
 }

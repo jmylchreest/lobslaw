@@ -84,3 +84,18 @@ func TestCallbackSinkNeedsAClient(t *testing.T) {
 		t.Error("want an error when no client is wired")
 	}
 }
+
+// A transport failure must not quote the callback path, which can carry a secret.
+func TestCallbackSinkTransportErrorOmitsPath(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	addr := srv.URL + "/private/callback/path"
+	srv.Close()
+
+	err := (&CallbackSink{Client: &http.Client{}}).Deliver(context.Background(), addr, "x")
+	if err == nil {
+		t.Fatal("want a transport error from a closed server")
+	}
+	if strings.Contains(err.Error(), "/private/callback/path") {
+		t.Errorf("transport error quotes the callback path: %v", err)
+	}
+}

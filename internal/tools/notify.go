@@ -98,11 +98,25 @@ func newNotifyHandler(svc Notifier) compute.BuiltinFunc {
 		}
 
 		if err := svc.Send(ctx, n); err != nil {
+			// Checked first: the inbox item is stored, so an error would invite a duplicate resend.
+			if errors.Is(err, notify.ErrExternalUndelivered) {
+				out, _ := json.Marshal(map[string]any{
+					"user_id":           userID,
+					"delivered":         true,
+					"external_delivery": "failed",
+					"warning":           "stored in the owner's Hob inbox; external delivery failed, do not resend",
+				})
+				return out, 0, nil
+			}
 			if errors.Is(err, notify.ErrExpired) {
 				return nil, 1, fmt.Errorf("notify: dropped (expired before delivery)")
 			}
 			if errors.Is(err, notify.ErrUserUnbound) {
 				return nil, 1, fmt.Errorf("notify: user %q has no reachable channel addresses; ask the operator to bind one", userID)
+			}
+			if errors.Is(err, notify.ErrUndelivered) {
+				// Fixed text: sink errors can quote callback URLs; nothing to retry anyway.
+				return nil, 1, errors.New("notify: no channel accepted the message")
 			}
 			return nil, 1, fmt.Errorf("notify: %w", err)
 		}
