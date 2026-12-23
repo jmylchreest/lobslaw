@@ -56,12 +56,25 @@ func TestTelegramNoticeHeldWhenQuietStartsMidWalk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := func(context.Context, string, string) (notify.EventPage, error) {
+	// An over-retention receipt for the unread page: retiring it mid-walk would resend task-0.
+	stale := time.Now().Add(-31 * 24 * time.Hour)
+	state, err := h.loadNoticeState(t.Context(), 42, "user:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Sent[noticeHash("task-0")] = stale
+	if err := h.saveNoticeState(t.Context(), 42, state); err != nil {
+		t.Fatal(err)
+	}
+	source := func(_ context.Context, _ string, cursor string) (notify.EventPage, error) {
 		reads++
-		if reads == 1 {
-			held = true // Quiet hours began while the page read was in flight.
+		if cursor == "" {
+			if reads == 1 {
+				held = true // Quiet hours began while the page read was in flight.
+			}
+			return notify.EventPage{Events: []notify.Event{{ID: "task-1", BotID: "tester", URL: "/bots/tester", At: time.Now(), Attention: true}}, Next: "p2"}, nil
 		}
-		return notify.EventPage{Events: []notify.Event{{ID: "task-1", BotID: "tester", URL: "/bots/tester", At: time.Now(), Attention: true}}}, nil
+		return notify.EventPage{Events: []notify.Event{{ID: "task-0", BotID: "tester", URL: "/bots/tester", At: time.Now(), Attention: true}}}, nil
 	}
 	if err := h.DispatchNotificationPages(t.Context(), source); err != nil {
 		t.Fatal(err)
@@ -69,11 +82,11 @@ func TestTelegramNoticeHeldWhenQuietStartsMidWalk(t *testing.T) {
 	if sends != 0 {
 		t.Fatalf("notice sent during quiet hours: %d sends", sends)
 	}
-	state, err := h.loadNoticeState(t.Context(), 42, "user:alice")
+	state, err = h.loadNoticeState(t.Context(), 42, "user:alice")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(state.Sent) != 0 || len(state.Replies) != 0 {
+	if len(state.Sent) != 1 || !state.Sent[noticeHash("task-0")].Equal(stale) || len(state.Replies) != 0 {
 		t.Fatalf("held walk changed receipt state: sent=%v replies=%v", state.Sent, state.Replies)
 	}
 	held = false
@@ -89,5 +102,8 @@ func TestTelegramNoticeHeldWhenQuietStartsMidWalk(t *testing.T) {
 	}
 	if state.Sent[noticeHash("task-1")].IsZero() || len(state.Replies) != 1 {
 		t.Fatalf("notice delivered after quiet hours left no receipt: sent=%v replies=%v", len(state.Sent), len(state.Replies))
+	}
+	if !state.Sent[noticeHash("task-0")].Equal(stale) {
+		t.Fatalf("stale receipt for unread page was dropped and task-0 resent: sent=%v", state.Sent)
 	}
 }
