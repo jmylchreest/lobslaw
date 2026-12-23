@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"slices"
 	"strings"
 	"sync"
@@ -136,6 +137,29 @@ var ErrExternalUndelivered = errors.New("notify: stored in the Hob inbox but no 
 // ErrUndelivered means no sink took the message; sink errors stay in logs as they can quote URLs.
 var ErrUndelivered = errors.New("notify: no channel accepted the message")
 
+// StatusError reports a sink's HTTP status without its address.
+type StatusError struct{ Code int }
+
+func (e *StatusError) Error() string { return fmt.Sprintf("sink answered HTTP %d", e.Code) }
+
+// Only these fixed categories are logged, because sink errors can quote private URLs.
+func failureKind(err error) (kind string, status int) {
+	var statusErr *StatusError
+	var netErr net.Error
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout", 0
+	case errors.Is(err, context.Canceled):
+		return "canceled", 0
+	case errors.As(err, &netErr) && netErr.Timeout():
+		return "timeout", 0
+	case errors.As(err, &statusErr):
+		return "http_status", statusErr.Code
+	default:
+		return "failed", 0
+	}
+}
+
 // Send dispatches n. Behaviour:
 //
 //   - Expired ⇒ return ErrExpired without touching any sink.
@@ -173,8 +197,12 @@ func (s *Service) Send(ctx context.Context, n Notification) error {
 	if reply {
 		// The user is expecting a reply on this exact channel, so its failure is the result.
 		if err := targets[0].sink.Deliver(ctx, targets[0].address, n.Body); err != nil {
-			s.logger.Warn("notify: sink delivery failed",
-				"user", n.UserID, "channel", targets[0].channel, "err", err)
+			kind, status := failureKind(err)
+			attrs := []any{"user", n.UserID, "channel", targets[0].channel, "failure", kind}
+			if status != 0 {
+				attrs = append(attrs, "status", status)
+			}
+			s.logger.Warn("notify: sink delivery failed", attrs...)
 			return ErrUndelivered
 		}
 		return nil
@@ -218,9 +246,9 @@ func (s *Service) lookupPrefs(ctx context.Context, userID string) (*lobslawv1.Us
 	}
 	prefs, err := s.prefs.Get(ctx, userID)
 	if err != nil {
-		// No record means no bound channels; other errors are real lookup failures.
+		// A missing row is empty preferences; routing decides whether any channel is reachable.
 		if errors.Is(err, types.ErrNotFound) {
-			return nil, ErrUserUnbound
+			return &lobslawv1.UserPreferences{UserId: userID}, nil
 		}
 		return nil, fmt.Errorf("notify: lookup prefs for %s: %w", userID, err)
 	}
@@ -285,8 +313,12 @@ func (s *Service) broadcast(ctx context.Context, n Notification, targets []targe
 	delivered := 0
 	for _, t := range targets {
 		if err := t.sink.Deliver(ctx, t.address, n.Body); err != nil {
-			s.logger.Warn("notify: sink delivery failed",
-				"user", n.UserID, "channel", t.channel, "err", err)
+			kind, status := failureKind(err)
+			attrs := []any{"user", n.UserID, "channel", t.channel, "failure", kind}
+			if status != 0 {
+				attrs = append(attrs, "status", status)
+			}
+			s.logger.Warn("notify: sink delivery failed", attrs...)
 			continue
 		}
 		delivered++

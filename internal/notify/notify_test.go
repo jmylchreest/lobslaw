@@ -1,8 +1,11 @@
 package notify
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -234,6 +237,25 @@ func TestSendMissingPrefsRecordIsUnbound(t *testing.T) {
 	}
 }
 
+// A missing prefs row is empty preferences, not a dead end: the live
+// OriginatorID from the inbound message still routes the reply.
+func TestMissingPrefsRowStillUsesLiveOriginator(t *testing.T) {
+	t.Parallel()
+	tg := &fakeSink{channelType: "telegram"}
+	svc := NewService(&stubPrefs{}, nil)
+	_ = svc.RegisterSink(tg)
+	n := Notification{UserID: "ghost", Body: "reply", OriginatorChannel: "telegram", OriginatorID: "697225"}
+	if err := svc.Reachable(t.Context(), n); err != nil {
+		t.Fatalf("Reachable = %v; want reachable via the live originator id", err)
+	}
+	if err := svc.Send(t.Context(), n); err != nil {
+		t.Fatal(err)
+	}
+	if calls := tg.calls(); len(calls) != 1 || calls[0].address != "697225" {
+		t.Errorf("deliveries %+v; want exactly one to the live originator id", calls)
+	}
+}
+
 // The reply path must not leak sink error text either, as it can quote the callback URL.
 func TestSendOriginatorFailureReturnsErrUndelivered(t *testing.T) {
 	t.Parallel()
@@ -248,6 +270,58 @@ func TestSendOriginatorFailureReturnsErrUndelivered(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "secret") {
 		t.Errorf("sink error text leaked into the returned error: %v", err)
+	}
+}
+
+// Sink errors can quote the callback URL, so the log carries a failure
+// category, never the error text. Covers the reply and broadcast paths.
+func TestSendLogsNoSinkErrorText(t *testing.T) {
+	t.Parallel()
+	const secret = "/private/callback/path"
+	for _, test := range []struct {
+		name string
+		n    Notification
+	}{
+		{"reply", Notification{UserID: "alice", Body: "hi", OriginatorChannel: "callback", OriginatorID: "chat-1"}},
+		{"broadcast", Notification{UserID: "alice", Body: "hi"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			svc := NewService(&stubPrefs{records: map[string]*lobslawv1.UserPreferences{
+				"alice": {UserId: "alice", Channels: []*lobslawv1.UserChannelAddress{{Type: "callback", Address: "https://ops.example" + secret}}},
+			}}, slog.New(slog.NewJSONHandler(&logs, nil)))
+			_ = svc.RegisterSink(&fakeSink{channelType: "callback", err: errors.New(`Post "https://ops.example` + secret + `": dial tcp`)})
+			if err := svc.Send(t.Context(), test.n); !errors.Is(err, ErrUndelivered) {
+				t.Fatalf("want ErrUndelivered, got %v", err)
+			}
+			out := logs.String()
+			if strings.Contains(out, secret) {
+				t.Errorf("sink error text leaked into the log: %s", out)
+			}
+			if !strings.Contains(out, `"channel":"callback"`) || !strings.Contains(out, `"failure":"failed"`) {
+				t.Errorf("log lacks the channel and failure category: %s", out)
+			}
+			if strings.Contains(out, `"status"`) {
+				t.Errorf("log carries a status for a non-HTTP failure: %s", out)
+			}
+		})
+	}
+}
+
+// An HTTP-status sink failure logs its status as a field, never the raw error.
+func TestSendHTTPStatusLogged(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	svc := NewService(&stubPrefs{records: map[string]*lobslawv1.UserPreferences{
+		"alice": {UserId: "alice", Channels: []*lobslawv1.UserChannelAddress{{Type: "callback", Address: "https://ops.example/hook"}}},
+	}}, slog.New(slog.NewJSONHandler(&logs, nil)))
+	_ = svc.RegisterSink(&fakeSink{channelType: "callback", err: fmt.Errorf("x: %w", &StatusError{Code: 503})})
+	if err := svc.Send(t.Context(), Notification{UserID: "alice", Body: "hi"}); !errors.Is(err, ErrUndelivered) {
+		t.Fatalf("want ErrUndelivered, got %v", err)
+	}
+	if out := logs.String(); !strings.Contains(out, `"failure":"http_status"`) || !strings.Contains(out, `"status":503`) {
+		t.Errorf("log lacks the HTTP status category: %s", out)
 	}
 }
 
