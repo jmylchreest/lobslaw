@@ -18,10 +18,11 @@ import (
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
-// A routine that ran on an earlier release can already carry its outgoing
-// ceiling in both durable records. lobslaw cannot tell that apart from a
-// genuinely inherited ceiling, so dispatch keeps it: restrictions are never
-// silently widened on dispatch. See docs/dev/BOTS.md for the recovery steps.
+// A routine can arrive at a later run already carrying its outgoing ceiling
+// in durable records: on the stored schedule, on the previous occurrence's
+// inbox item, or in both. lobslaw cannot tell that apart from a genuinely
+// inherited ceiling, so dispatch keeps it: restrictions are never silently
+// widened on dispatch. See docs/dev/BOTS.md for the recovery steps.
 func TestScheduledRoutineKeepsPersistedOwnEdgeCeiling(t *testing.T) {
 	n := scheduledContextNode(t, compute.NewMockProviderFunc(func(compute.ChatRequest, int) (compute.MockResponse, error) {
 		return compute.MockResponse{Content: "Done."}, nil
@@ -33,9 +34,11 @@ func TestScheduledRoutineKeepsPersistedOwnEdgeCeiling(t *testing.T) {
 	}
 	for _, test := range []struct {
 		name, sender, recipient string
+		bothSources             bool
 	}{
-		{name: "own-edge-ceiling", sender: "worker", recipient: "peer"},
-		{name: "other-sender-ceiling", sender: "boss", recipient: "worker"},
+		{name: "occurrence-only", sender: "worker", recipient: "peer"},
+		{name: "both-sources", sender: "worker", recipient: "peer", bothSources: true},
+		{name: "other-sender-occurrence-only", sender: "boss", recipient: "worker"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ceiling := &pb.ToolCeiling{Allow: []string{"read_file"}, Sender: test.sender, Recipient: test.recipient}
@@ -48,12 +51,20 @@ func TestScheduledRoutineKeepsPersistedOwnEdgeCeiling(t *testing.T) {
 				t.Fatal(err)
 			}
 			task := &pb.ScheduledTaskRecord{Id: "routine-" + test.name, Name: "Check", Owner: "bot:worker", NextRun: timestamppb.Now(),
-				WorkRestrictions: &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{ceiling}},
-				Params:           map[string]string{"prompt": "Check revisions.", "requested_by": "user:alice", "roles": "[]", "last_item_id": previous.Id}}
+				Params: map[string]string{"prompt": "Check revisions.", "requested_by": "user:alice", "roles": "[]", "last_item_id": previous.Id}}
+			if test.bothSources {
+				task.WorkRestrictions = &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{ceiling}}
+			}
+			putTestSchedule(t, n, task)
+			task = scheduleRecord(t, n, task.Id)
 			if err := n.dispatchBotSchedule(ctx, task); err != nil {
 				t.Fatal(err)
 			}
-			item, err := n.inboxSvc.Get(ctx, "worker", task.Params["last_item_id"])
+			occurrence := task.Params["last_item_id"]
+			if occurrence == "" || occurrence == previous.Id {
+				t.Fatalf("dispatch did not create a new inbox item after %q: last_item_id = %q", previous.Id, occurrence)
+			}
+			item, err := n.inboxSvc.Get(ctx, "worker", occurrence)
 			if err != nil {
 				t.Fatal(err)
 			}
