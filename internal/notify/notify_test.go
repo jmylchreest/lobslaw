@@ -9,6 +9,7 @@ import (
 	"time"
 
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 type fakeSink struct {
@@ -49,7 +50,8 @@ type stubPrefs struct {
 func (s *stubPrefs) Get(_ context.Context, userID string) (*lobslawv1.UserPreferences, error) {
 	p, ok := s.records[userID]
 	if !ok {
-		return nil, errors.New("not found")
+		// Match the real UserPrefsService, which reports misses as types.ErrNotFound.
+		return nil, types.ErrNotFound
 	}
 	return p, nil
 }
@@ -136,6 +138,20 @@ func TestSendOriginatorOnlyDeliversOnThatChannel(t *testing.T) {
 	}
 }
 
+// A channel with no registered sink is nowhere to send, so it reports ErrUserUnbound like a missing binding.
+func TestSendOriginatorWithoutSinkIsUnbound(t *testing.T) {
+	t.Parallel()
+	prefs := &stubPrefs{records: map[string]*lobslawv1.UserPreferences{
+		"alice": {UserId: "alice", Channels: []*lobslawv1.UserChannelAddress{{Type: "telegram", Address: "111"}}},
+	}}
+	svc := NewService(prefs, nil)
+	_ = svc.RegisterSink(&fakeSink{channelType: "telegram"})
+	err := svc.Send(t.Context(), Notification{UserID: "alice", Body: "reply", OriginatorChannel: "console", OriginatorID: "chat-1"})
+	if !errors.Is(err, ErrUserUnbound) {
+		t.Errorf("a sinkless originator channel should report ErrUserUnbound; got %v", err)
+	}
+}
+
 func TestSendOriginatorFallsBackToOriginatorID(t *testing.T) {
 	t.Parallel()
 	// User has no prefs binding for telegram, but the inbound
@@ -198,8 +214,40 @@ func TestSendBroadcastFailsDistinctFromUnbound(t *testing.T) {
 	if errors.Is(err, ErrUserUnbound) {
 		t.Errorf("failed delivery should not surface as ErrUserUnbound: %v", err)
 	}
-	if err == nil || !strings.Contains(err.Error(), "telegram unreachable") {
-		t.Errorf("expected error containing the sink's failure text; got %v", err)
+	if !errors.Is(err, ErrUndelivered) {
+		t.Errorf("expected ErrUndelivered; got %v", err)
+	}
+	// Sink text can quote endpoints and tokens, so it must not reach callers.
+	if err != nil && strings.Contains(err.Error(), "telegram unreachable") {
+		t.Errorf("sink failure text leaked to the caller: %v", err)
+	}
+}
+
+// A missing prefs record means no channel bound, not a lookup failure.
+func TestSendMissingPrefsRecordIsUnbound(t *testing.T) {
+	t.Parallel()
+	svc := NewService(&stubPrefs{}, nil)
+	_ = svc.RegisterSink(&fakeSink{channelType: "telegram"})
+	err := svc.Send(t.Context(), Notification{UserID: "ghost", Body: "hi"})
+	if !errors.Is(err, ErrUserUnbound) {
+		t.Errorf("missing prefs record should be ErrUserUnbound; got %v", err)
+	}
+}
+
+// The reply path must not leak sink error text either, as it can quote the callback URL.
+func TestSendOriginatorFailureReturnsErrUndelivered(t *testing.T) {
+	t.Parallel()
+	prefs := &stubPrefs{records: map[string]*lobslawv1.UserPreferences{
+		"alice": {UserId: "alice", Channels: []*lobslawv1.UserChannelAddress{{Type: "callback", Address: "https://example.com/hook?token=secret"}}},
+	}}
+	svc := NewService(prefs, nil)
+	_ = svc.RegisterSink(&fakeSink{channelType: "callback", err: errors.New(`Post "https://example.com/hook?token=secret": dial tcp`)})
+	err := svc.Send(t.Context(), Notification{UserID: "alice", Body: "reply", OriginatorChannel: "callback"})
+	if !errors.Is(err, ErrUndelivered) {
+		t.Fatalf("originator delivery failure should surface ErrUndelivered; got %v", err)
+	}
+	if strings.Contains(err.Error(), "secret") {
+		t.Errorf("sink error text leaked into the returned error: %v", err)
 	}
 }
 
@@ -325,18 +373,17 @@ func TestInboundOnlyOriginatorFallsBackToBoundChannels(t *testing.T) {
 	_ = svc.RegisterSink(tg)
 	_ = svc.RegisterSink(rest)
 
-	// Without the opt-in the originator is answered as before, so a model-chosen recipient rings nothing new.
+	// Without the opt-in an InboundOnly originator cannot ring; it reads as unbound.
 	plain := Notification{UserID: "bound", Body: "hello", OriginatorChannel: "rest", OriginatorID: "console-7"}
-	if err := svc.Reachable(context.Background(), plain); err != nil {
-		t.Fatal(err)
+	if err := svc.Reachable(context.Background(), plain); !errors.Is(err, ErrUserUnbound) {
+		t.Errorf("plain originator on an inbound-only sink: Reachable = %v; want ErrUserUnbound", err)
 	}
-	if err := svc.Send(context.Background(), plain); err != nil {
-		t.Fatal(err)
+	if err := svc.Send(context.Background(), plain); !errors.Is(err, ErrUserUnbound) || len(rest.calls()) != 0 {
+		t.Errorf("Send = %v, rest deliveries %d; want ErrUserUnbound and nothing rung on REST", err, len(rest.calls()))
 	}
-	if len(tg.calls()) != 0 || len(rest.calls()) != 1 || rest.calls()[0].address != "x" {
-		t.Fatalf("without FallbackToBound: telegram %+v, rest %+v; want only the originator", tg.calls(), rest.calls())
+	if len(tg.calls()) != 0 {
+		t.Errorf("telegram deliveries %+v; want none without the fallback opt-in", tg.calls())
 	}
-	rest.delivered = nil
 
 	fromREST := Notification{UserID: "bound", Body: "fare dropped", OriginatorChannel: "rest", OriginatorID: "console-7", FallbackToBound: true}
 	if err := svc.Reachable(context.Background(), fromREST); err != nil {

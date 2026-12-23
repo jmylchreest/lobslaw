@@ -53,16 +53,21 @@ func (b botNotifier) Send(ctx context.Context, message notify.Notification) erro
 			if !delivered {
 				return err
 			}
-			// No bound channel is fine: the journaled inbox item is the delivery.
-			if !errors.Is(err, notify.ErrUserUnbound) {
-				if b.n.log != nil {
-					b.n.log.Warn("notify: external delivery failed; message kept in the inbox only", "err", err)
-				}
-				return fmt.Errorf("%w: %w", notify.ErrExternalUndelivered, err)
+			// Nowhere to send is not a failure: the journaled inbox item stands as the delivery.
+			if errors.Is(err, notify.ErrUserUnbound) {
+				return nil
 			}
-		} else {
-			delivered = true
+			// Any other failure risks the owner's bound channel missing it, so warn and surface the miss.
+			warning := "notify: external routing failed; message kept in the inbox only"
+			if errors.Is(err, notify.ErrUndelivered) {
+				warning = "notify: external delivery failed; message kept in the inbox only"
+			}
+			if b.n.log != nil {
+				b.n.log.Warn(warning, "err", err)
+			}
+			return fmt.Errorf("%w: %w", notify.ErrExternalUndelivered, err)
 		}
+		delivered = true
 	}
 	if !delivered {
 		return notify.ErrUserUnbound

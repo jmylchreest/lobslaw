@@ -165,12 +165,13 @@ func TestRESTNotifyNeverReachesBoundChannels(t *testing.T) {
 		_, code, err := notifyTool(t, svc)(turn.WithIdentity(context.Background(), id), args)
 		if err == nil || code != 1 || tg.count() != 0 {
 			t.Errorf("REST notify to %q: exit %d, %v, %d Telegram messages; want the REST refusal and nothing sent", recipient, code, err, tg.count())
+		} else if !strings.Contains(err.Error(), "no reachable channel addresses") {
+			t.Errorf("REST notify to %q: refusal should name the unbound addresses, got %v", recipient, err)
 		}
 	}
 }
 
-// A journaled-but-externally-failed delivery is a success with a warning:
-// an error would make the model resend and duplicate the inbox item.
+// Inbox-only delivery is a success with a warning, so the model does not resend.
 func TestNotifyExternalUndeliveredReportsInboxOnly(t *testing.T) {
 	t.Parallel()
 
@@ -181,8 +182,65 @@ func TestNotifyExternalUndeliveredReportsInboxOnly(t *testing.T) {
 	if err != nil || code != 0 {
 		t.Fatalf("inbox-only delivery reported failure: code=%d err=%v", code, err)
 	}
-	if !strings.Contains(string(out), "inbox_only") {
-		t.Errorf("output missing inbox_only marker: %s", out)
+	if !strings.Contains(string(out), `"delivered":true`) || !strings.Contains(string(out), `"external_delivery":"failed"`) {
+		t.Errorf("output missing the inbox-only marker: %s", out)
+	}
+	if !strings.Contains(string(out), "do not resend") {
+		t.Errorf("output missing the do-not-resend warning: %s", out)
+	}
+}
+
+// Inbox-only wins over an expiry wrapped with it, as the inbox item is already stored.
+func TestNotifyInboxOnlyOutranksWrappedExpired(t *testing.T) {
+	t.Parallel()
+
+	fn := notifyTool(t, &stubNotifier{err: fmt.Errorf("%w: %w", notify.ErrExternalUndelivered, notify.ErrExpired)})
+	out, code, err := fn(t.Context(), map[string]string{
+		"user_id": "user:alice", "text": "hello",
+	})
+	if err != nil || code != 0 {
+		t.Fatalf("inbox-only result reported failure: code=%d err=%v", code, err)
+	}
+	if !strings.Contains(string(out), `"external_delivery":"failed"`) {
+		t.Errorf("inbox-only marker missing from result: %s", out)
+	}
+}
+
+// A plain expiry still reports expiry, not the inbox-only success.
+func TestNotifyExpiryStillReportsExpiry(t *testing.T) {
+	t.Parallel()
+
+	fn := notifyTool(t, &stubNotifier{err: fmt.Errorf("wrapped: %w", notify.ErrExpired)})
+	_, code, err := fn(t.Context(), map[string]string{
+		"user_id": "user:alice", "text": "hello",
+	})
+	if err == nil || code != 1 {
+		t.Fatalf("expiry reported as success: code=%d err=%v", code, err)
+	}
+	if !strings.Contains(err.Error(), "expired") {
+		t.Errorf("want an expiry error, got %v", err)
+	}
+}
+
+// Delivery failure is fixed text, never sink detail that can quote callback URLs.
+func TestNotifyUndeliveredHidesSinkDetail(t *testing.T) {
+	t.Parallel()
+
+	fn := notifyTool(t, &stubNotifier{err: fmt.Errorf(`Post "https://example.com/hook?token=secret": %w`, notify.ErrUndelivered)})
+	out, code, err := fn(t.Context(), map[string]string{
+		"user_id": "user:alice", "text": "hello",
+	})
+	if err == nil || code != 1 {
+		t.Fatalf("want a delivery failure, got code=%d err=%v out=%s", code, err, out)
+	}
+	if !strings.Contains(err.Error(), "no channel accepted") {
+		t.Errorf("want the fixed delivery-failure message, got %v", err)
+	}
+	if strings.Contains(err.Error(), "secret") || strings.Contains(string(out), "secret") {
+		t.Errorf("callback URL leaked to the model: err=%v out=%s", err, out)
+	}
+	if strings.Contains(err.Error(), "try again later") {
+		t.Errorf("delivery failure tells the model to retry: %v", err)
 	}
 }
 
