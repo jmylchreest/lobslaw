@@ -96,6 +96,17 @@ Both settings default to false. Other destinations follow the usual exposure
 rules. Explicit `exposed_actions = "deny"` still refuses the call, and promptguard
 findings still require approval.
 
+Reading the answer to your own post no longer narrows your bot by that edge
+(fixed in this release). A routine that ran on an earlier release may already
+have the outgoing ceiling stored in its schedule record and its last occurrence;
+lobslaw can't tell that apart from a genuinely inherited ceiling, so it keeps
+it. The symptom is the routine's tools being refused with
+`exceeds ceiling <bot> → <recipient>`. To recover, delete the routine and create
+it again from a clean turn: ask the bot in a conversation, or post it an owner
+task, to `schedule_delete` the routine and `schedule_create` it with the same
+name, schedule, prompt and params. A routine created this way starts with no
+inherited restrictions; old records are not repaired automatically.
+
 ## `[security]`
 
 ```toml

@@ -190,7 +190,8 @@ func newInboxListHandler(svc InboxService) compute.BuiltinFunc {
 		out := make([]map[string]any, 0, len(items))
 		for _, item := range items {
 			turn.IncludeExposure(ctx, true)
-			turn.IncludeRestrictions(ctx, turn.InboxRestrictions(item))
+			// DECISION: the answer to the reader's own post doesn't narrow the reader by that edge.
+			turn.IncludeRestrictions(ctx, turn.ReaderRestrictions(item, me))
 			turn.IncludeProvenance(ctx, item.ConnectorProvenance)
 			out = append(out, inboxSummary(item))
 		}
@@ -214,7 +215,8 @@ func newInboxReadHandler(svc InboxService) compute.BuiltinFunc {
 			return nil, 1, fmt.Errorf("inbox_read: %w", err)
 		}
 		turn.IncludeExposure(ctx, true)
-		turn.IncludeRestrictions(ctx, turn.InboxRestrictions(item))
+		// DECISION: the answer to the reader's own post doesn't narrow the reader by that edge.
+		turn.IncludeRestrictions(ctx, turn.ReaderRestrictions(item, me))
 		turn.IncludeProvenance(ctx, item.ConnectorProvenance)
 		full := inboxSummary(item)
 		full["body"] = item.GetBody()

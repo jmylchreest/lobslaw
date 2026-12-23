@@ -104,6 +104,92 @@ func TestWorkRestrictionsCommitmentAndWatchCreation(t *testing.T) {
 	}
 }
 
+func TestInboxReadDoesNotNarrowReaderWithOwnEdge(t *testing.T) {
+	t.Parallel()
+	profiles := messagingProfiles{
+		"source": {ID: "source", Owner: "user:alice", MayMessage: []string{"worker"}, MessageCeilings: map[string]*pb.ToolCeiling{"worker": {Allow: []string{"read_file"}}}},
+		"worker": {ID: "worker", Owner: "user:alice", MayMessage: []string{"source"}},
+	}
+	sourceCtx := func() context.Context {
+		return turn.WithIdentity(turn.WithRestrictions(t.Context(), nil), turn.Identity{BotID: "source", Principal: identity.Bot("source"), BotOwner: identity.User("alice")})
+	}
+	// The edge ceiling source→worker rides the posted work to the worker.
+	inbox := &provenanceInbox{}
+	if _, _, err := newInboxPostHandler(inbox, profiles)(sourceCtx(), map[string]string{"bot_id": "worker", "body": "check the release notes"}); err != nil {
+		t.Fatal(err)
+	}
+	delegated := inbox.items[0].GetWorkRestrictions()
+	if len(delegated.GetCeilings()) != 1 || delegated.GetCeilings()[0].GetSender() != "source" {
+		t.Fatalf("posted item lost the source→worker ceiling: %v", delegated)
+	}
+	boss := &pb.ToolCeiling{Allow: []string{"read_file"}, Sender: "boss", Recipient: "source"}
+	for _, test := range []struct {
+		name       string
+		restricts  *pb.WorkRestrictions
+		wantNarrow bool
+	}{
+		{name: "own delegated edge", restricts: delegated},
+		{name: "another sender's edge", restricts: &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{boss}}, wantNarrow: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, read := range []string{"inbox_read", "inbox_list"} {
+				// The real answer shape the FSM mints: Id "<correlationId>-result", Kind ANSWER, sent by the bot the edge bounded.
+				answer := &pb.BotInboxItem{Id: "work-result", CorrelationId: "work", Kind: pb.InboxKind_INBOX_KIND_ANSWER, Recipient: "source", Sender: "bot:worker", Subject: "Done", Body: "The work is done.", WorkRestrictions: test.restricts}
+				svc := &provenanceInbox{item: answer}
+				handler := newInboxReadHandler(svc)
+				if read == "inbox_list" {
+					handler = newInboxListHandler(svc)
+				}
+				ctx := sourceCtx()
+				if _, _, err := handler(ctx, map[string]string{"id": "answer"}); err != nil {
+					t.Fatal(err)
+				}
+				refusal := turn.CeilingRefusal(ctx, "notify", types.RiskReversible)
+				if (refusal != "") != test.wantNarrow {
+					t.Fatalf("%s: refusal after %s = %q, want narrowed=%v", test.name, read, refusal, test.wantNarrow)
+				}
+			}
+		})
+	}
+}
+
+// TestInboxReadKeepsBouncedBackTaskEdge covers the escape the answer-shape check closes:
+// worker, working under the source→worker ceiling, posts a TASK back to source;
+// the ceiling rides along but is not an answer receipt, so reading it must keep narrowing source.
+func TestInboxReadKeepsBouncedBackTaskEdge(t *testing.T) {
+	t.Parallel()
+	profiles := messagingProfiles{
+		"source": {ID: "source", Owner: "user:alice", MayMessage: []string{"worker"}},
+		"worker": {ID: "worker", Owner: "user:alice", MayMessage: []string{"source"}},
+	}
+	edge := &pb.ToolCeiling{Allow: []string{"read_file"}, Sender: "source", Recipient: "worker"}
+	// The edge source→worker was delegated to worker, so worker works under it.
+	workerCtx := turn.WithIdentity(turn.WithRestrictions(t.Context(), &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{edge}}),
+		turn.Identity{BotID: "worker", Principal: identity.Bot("worker"), BotOwner: identity.User("alice")})
+	inbox := &provenanceInbox{}
+	if _, _, err := newInboxPostHandler(inbox, profiles)(workerCtx, map[string]string{"bot_id": "source", "kind": "task", "body": "back with more work"}); err != nil {
+		t.Fatal(err)
+	}
+	bounced := inbox.items[0]
+	if bounced.GetKind() != pb.InboxKind_INBOX_KIND_TASK {
+		t.Fatalf("bounced item kind = %v, want TASK", bounced.GetKind())
+	}
+	if len(bounced.GetWorkRestrictions().GetCeilings()) != 1 || bounced.GetWorkRestrictions().GetCeilings()[0].GetSender() != "source" {
+		t.Fatalf("bounced task lost the source→worker ceiling: %v", bounced.GetWorkRestrictions())
+	}
+	sourceCtx := turn.WithIdentity(turn.WithRestrictions(t.Context(), nil), turn.Identity{BotID: "source", Principal: identity.Bot("source"), BotOwner: identity.User("alice")})
+	svc := &provenanceInbox{item: bounced}
+	if _, _, err := newInboxReadHandler(svc)(sourceCtx, map[string]string{"id": bounced.GetId()}); err != nil {
+		t.Fatal(err)
+	}
+	if refusal := turn.CeilingRefusal(sourceCtx, "notify", types.RiskReversible); refusal == "" {
+		t.Fatal("reading a bounced-back task dropped the source→worker ceiling; restricted work escaped")
+	}
+	if refusal := turn.CeilingRefusal(sourceCtx, "read_file", types.RiskReversible); refusal != "" {
+		t.Fatalf("kept edge over-narrowed: %q", refusal)
+	}
+}
+
 func TestWorkRestrictionsLegacyInboxFinding(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"read", "list"} {

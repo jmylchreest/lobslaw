@@ -468,6 +468,18 @@ Reading or listing legacy inbox items derives a missing promptguard finding befo
 returning content, so working an item through an inbox tool retains the same
 write and execution approval requirement as ordinary task admission.
 
+Reading the answer to a bot's own post no longer narrows that bot by its own
+outgoing edge (fixed in this release). Limitation: a routine that ran on an
+earlier release may already have the outgoing ceiling stored in its schedule
+record and its last occurrence, where lobslaw cannot tell it apart from a
+genuinely inherited ceiling, so it keeps it. The symptom is the routine's tools
+being refused with `exceeds ceiling <bot> → <recipient>`. Recovery: have the bot
+`schedule_delete` the routine and `schedule_create` it again from a clean turn —
+for example by asking the bot in a conversation or posting it an owner task —
+with the same name, schedule, prompt and params. A routine recreated that way
+starts with no inherited restrictions; lobslaw does not repair old records
+automatically.
+
 ### Trusted hand-off edges
 
 Owners can set `trusted_handoff: true` on a recipient's entry in the sending

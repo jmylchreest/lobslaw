@@ -115,3 +115,30 @@ func InboxRestrictions(item *pb.BotInboxItem) *pb.WorkRestrictions {
 	flagged := len(InboxPromptguardDetectors(item)) > 0
 	return CombineRestrictions(item.WorkRestrictions, &pb.WorkRestrictions{Flagged: flagged})
 }
+
+// ReaderRestrictions is InboxRestrictions, less the reader's own edge on the answer to its own post.
+func ReaderRestrictions(item *pb.BotInboxItem, reader string) *pb.WorkRestrictions {
+	value := InboxRestrictions(item)
+	if value == nil || reader == "" || len(value.Ceilings) == 0 {
+		return value
+	}
+	// DECISION: only an FSM-minted answer sheds the edge; anything else bounced back keeps it.
+	if item.GetKind() != pb.InboxKind_INBOX_KIND_ANSWER || item.GetCorrelationId() == "" || item.GetId() != item.GetCorrelationId()+"-result" {
+		return value
+	}
+	kept := make([]*pb.ToolCeiling, 0, len(value.Ceilings))
+	for _, ceiling := range value.Ceilings {
+		if ceiling.GetSender() == reader && "bot:"+ceiling.GetRecipient() == item.GetSender() {
+			continue
+		}
+		kept = append(kept, ceiling)
+	}
+	if len(kept) == len(value.Ceilings) {
+		return value
+	}
+	value.Ceilings = kept
+	if len(kept) == 0 && !value.Flagged {
+		return nil
+	}
+	return value
+}
