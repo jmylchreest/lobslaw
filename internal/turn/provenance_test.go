@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -75,6 +76,11 @@ func TestCombineProvenancePrecedence(t *testing.T) {
 
 func TestMessagesPrivateRead(t *testing.T) {
 	t.Parallel()
+	toolResult := func(source, body string) Message {
+		return Message{Role: "tool", ToolCallID: "1", ConnectorProvenance: ProvenanceClean,
+			Content: promptgen.WrapContext([]promptgen.ContextBlock{{Source: source, Trust: promptgen.TrustUntrusted, Content: body}})}
+	}
+	read := toolResult("tool:memory_search:output", "[stdout]\nthe starter is fed on tuesdays")
 	for _, tc := range []struct {
 		name     string
 		messages []Message
@@ -83,13 +89,14 @@ func TestMessagesPrivateRead(t *testing.T) {
 	}{
 		{"plain conversation stays clean", []Message{{Role: "user", Content: "hi", ConnectorProvenance: ProvenanceClean}, {Role: "assistant", Content: "hello", ConnectorProvenance: ProvenanceClean}}, false, ProvenanceClean},
 		{"system role never contributes", []Message{{Role: "system", Content: "instructions", ToolCalls: []ToolCall{{ID: "s1", Name: "read_file"}}}}, false, ProvenanceClean},
-		{"a private read never marks the transcript", []Message{{Role: "assistant", Content: "done", ConnectorProvenance: ProvenanceClean, ToolCalls: []ToolCall{{ID: "1", Name: "memory_search"}, {ID: "2", Name: "read_file"}}}}, true, ProvenanceClean},
-		{"fetch only is not a private read", []Message{{Role: "assistant", Content: "ok", ConnectorProvenance: ProvenanceClean, ToolCalls: []ToolCall{{ID: "1", Name: "fetch_url"}}}}, false, ProvenanceClean},
-		{"connector data beats private reads", []Message{{Role: "assistant", ToolCalls: []ToolCall{{ID: "1", Name: "read_file"}, {ID: "2", Name: "calendar_events"}}}}, true, ProvenanceDerived},
-		{"stamped provenance still combines", []Message{{Role: "tool", Content: "x", ConnectorProvenance: ProvenanceUnknown, ToolCalls: []ToolCall{{ID: "1", Name: "grep"}}}}, true, ProvenanceUnknown},
-		{"catalog dispatch to a private read", []Message{{Role: "assistant", ConnectorProvenance: ProvenanceClean, ToolCalls: []ToolCall{{ID: "1", Name: "tools", Arguments: `{"op":"memory_search","args":{}}`}}}}, true, ProvenanceClean},
-		{"catalog dispatch to retrieval is not a private read", []Message{{Role: "assistant", ConnectorProvenance: ProvenanceClean, ToolCalls: []ToolCall{{ID: "1", Name: "tools", Arguments: `{"op":"fetch_url"}`}}}}, false, ProvenanceClean},
-		{"malformed catalog arguments are not a private read", []Message{{Role: "assistant", ConnectorProvenance: ProvenanceClean, ToolCalls: []ToolCall{{ID: "1", Name: "tools", Arguments: `{"op":`}}}}, false, ProvenanceClean},
+		{"a stored result with stdout proves the read", []Message{read}, true, ProvenanceClean},
+		{"a failed read proved nothing", []Message{{Role: "assistant", Content: "done", ConnectorProvenance: ProvenanceClean, ToolCalls: []ToolCall{{ID: "1", Name: "memory_search"}}}, toolResult("tool:memory_search:error", "boom")}, false, ProvenanceClean},
+		{"output without a stdout body proves nothing", []Message{toolResult("tool:memory_search:output", "[stderr]\nno match")}, false, ProvenanceClean},
+		{"a public fetch is not a private read", []Message{toolResult("tool:fetch_url:output", "[stdout]\npublic page")}, false, ProvenanceClean},
+		{"a proposed call with no result proves nothing", []Message{{Role: "assistant", Content: "done", ConnectorProvenance: ProvenanceClean, ToolCalls: []ToolCall{{ID: "1", Name: "memory_search"}, {ID: "2", Name: "read_file"}}}}, false, ProvenanceClean},
+		{"a mimicked header outside a tool message proves nothing", []Message{{Role: "assistant", Content: read.Content, ConnectorProvenance: ProvenanceClean}}, false, ProvenanceClean},
+		{"connector calls still mark the transcript derived", []Message{{Role: "assistant", ToolCalls: []ToolCall{{ID: "1", Name: "read_file"}, {ID: "2", Name: "calendar_events"}}}}, false, ProvenanceDerived},
+		{"stamped provenance still combines", []Message{{Role: "tool", ToolCallID: "1", Content: read.Content, ConnectorProvenance: ProvenanceUnknown}}, true, ProvenanceUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := MessagesPrivateRead(tc.messages); got != tc.wantRead {

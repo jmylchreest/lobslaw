@@ -142,6 +142,18 @@ func TestPublicWebFetchStillExemptWhenProvenanceClean(t *testing.T) {
 	}
 }
 
+// historyRead seeds history with a proposed call plus the tool result the
+// live runner would have stored for it, exposure-stamped like a real turn.
+func historyRead(call ToolCall, inv ToolInvocation) []Message {
+	result := toolResultMessage(call, inv)
+	result.UntrustedExposure = true
+	result.ConnectorProvenance = turn.ProvenanceClean
+	return []Message{
+		{Role: "assistant", ConnectorProvenance: turn.ProvenanceClean, ToolCalls: []ToolCall{call}},
+		result,
+	}
+}
+
 // A private read in history gates the current turn without stored provenance.
 func TestHistoryPrivateReadGatesExposedFetch(t *testing.T) {
 	t.Parallel()
@@ -149,10 +161,9 @@ func TestHistoryPrivateReadGatesExposedFetch(t *testing.T) {
 	req := confirmRequest(t)
 	req.Message = "continue"
 	req.ConnectorProvenance = turn.ProvenanceClean
-	req.ConversationHistory = []Message{
-		{Role: "assistant", ConnectorProvenance: turn.ProvenanceClean, ToolCalls: []ToolCall{{ID: "m1", Name: "memory_search", Arguments: `{"query":"notes"}`}}},
-		{Role: "tool", ToolCallID: "m1", Content: "old private note", UntrustedExposure: true, ConnectorProvenance: turn.ProvenanceClean},
-	}
+	req.ConversationHistory = historyRead(
+		ToolCall{ID: "m1", Name: "memory_search", Arguments: `{"query":"notes"}`},
+		ToolInvocation{ToolName: "memory_search", Output: "[stdout]\nold private note"})
 	resp, err := env.agent.RunToolCallLoop(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -166,6 +177,48 @@ func TestHistoryPrivateReadGatesExposedFetch(t *testing.T) {
 	}
 	if resp.ConnectorProvenance != turn.ProvenanceClean {
 		t.Fatalf("history private read was stored as provenance: %+v", resp)
+	}
+}
+
+// A failed private read stored no output, so the rebuilt flag stays clear and the fetch runs.
+func TestHistoryFailedPrivateReadDoesNotHoldFetch(t *testing.T) {
+	t.Parallel()
+	env, calls := exposureEnvironment(t, exposureCall("fetch_url"), MockResponse{Content: "done"})
+	req := confirmRequest(t)
+	req.Message = "continue"
+	req.ConnectorProvenance = turn.ProvenanceClean
+	req.ConversationHistory = historyRead(
+		ToolCall{ID: "m1", Name: "memory_search", Arguments: `{"query":"notes"}`},
+		ToolInvocation{ToolName: "memory_search", Error: "boom"})
+	resp, err := env.agent.RunToolCallLoop(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls["fetch_url"] != 1 || resp.NeedsConfirmation {
+		t.Fatalf("a failed history read still held the fetch: %v / %+v", calls, resp)
+	}
+}
+
+// The stored result of a catalog-dispatched read carries the resolved name, so the rebuild still sees it.
+func TestHistoryCatalogPrivateReadGatesExposedFetch(t *testing.T) {
+	t.Parallel()
+	env, calls := exposureEnvironment(t, exposureCall("fetch_url"), MockResponse{Content: "done"})
+	req := confirmRequest(t)
+	req.Message = "continue"
+	req.ConnectorProvenance = turn.ProvenanceClean
+	req.ConversationHistory = historyRead(
+		ToolCall{ID: "m1", Name: "tools", Arguments: `{"op":"memory_search","args":{"query":"notes"}}`, CatalogDispatcher: "builtin"},
+		ToolInvocation{ToolName: "memory_search", Output: "[stdout]\nold private note"})
+	resp, err := env.agent.RunToolCallLoop(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls["fetch_url"] != 0 || !resp.NeedsConfirmation {
+		t.Fatalf("the history's catalog private read did not gate the fetch: %v / %+v", calls, resp)
+	}
+	if resp.ConfirmationAction != turnExposureAction || resp.ConfirmationResource != "fetch_url" ||
+		!strings.Contains(resp.ConfirmationReason, turnExposureReason) || !resp.UntrustedExposure {
+		t.Fatalf("the catalog history read lost its gate markers: %+v", resp)
 	}
 }
 

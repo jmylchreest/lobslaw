@@ -2,7 +2,6 @@ package turn
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"sync/atomic"
 
@@ -148,26 +147,27 @@ func PrivateReadFrom(ctx context.Context) bool {
 	return false
 }
 
-// MessagesPrivateRead reports whether any non-system message called a private-read builtin.
+// MessagesPrivateRead reports a stored private-read result that returned output; a proposed or failed call does not count.
 func MessagesPrivateRead(messages []Message) bool {
 	for _, message := range messages {
-		if message.Role == "system" {
+		if message.Role != "tool" {
 			continue
 		}
-		for _, call := range message.ToolCalls {
-			if PrivateReadTool(call.Name) {
-				return true
-			}
-			// Catalog dispatchers keep the envelope name; the real tool is the op.
-			var envelope struct {
-				Op string `json:"op"`
-			}
-			if json.Unmarshal([]byte(call.Arguments), &envelope) == nil && PrivateReadTool(envelope.Op) {
-				return true
-			}
+		if name, ok := toolResultStdoutName(message.Content); ok && PrivateReadTool(name) {
+			return true
 		}
 	}
 	return false
+}
+
+// toolResultStdoutName parses a stored result header; only a [stdout] body proves output.
+func toolResultStdoutName(content string) (string, bool) {
+	header, body, ok := strings.Cut(content, "\n")
+	if !ok || !strings.HasPrefix(header, `<untrusted source="tool:`) || !strings.HasSuffix(header, `:output">`) {
+		return "", false
+	}
+	name := strings.TrimSuffix(strings.TrimPrefix(header, `<untrusted source="tool:`), `:output">`)
+	return name, name != "" && strings.HasPrefix(body, "[stdout]")
 }
 
 // ExposureToolFrom retains the first source only for the lifetime of this runner context.
