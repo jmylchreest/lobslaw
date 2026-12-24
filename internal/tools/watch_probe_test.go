@@ -208,16 +208,16 @@ func TestProbeOnlyReadsThePublicWebAndReports(t *testing.T) {
 	}
 
 	// The same calls outside a probe do run, so the refusals above are the probe's and not the fixture's.
-	// Exposure gating is tested elsewhere, so the reads that expose the turn run last here.
-	exposing := func(c compute.ToolCall) bool {
+	// The skill exposes a turn its private reads made private, so the fetch and calendar read run before it.
+	deferred := func(c compute.ToolCall) bool {
 		return c.Name == probeSkill || c.Name == "fetch_url" || c.Name == "calendar_list"
 	}
-	calls := slices.DeleteFunc(slices.Clone(script[0].ToolCalls), exposing)
+	calls := slices.DeleteFunc(slices.Clone(script[0].ToolCalls), deferred)
 	controlScript := slices.Clone(script)
 	byName := func(name string) compute.ToolCall {
 		return script[0].ToolCalls[slices.IndexFunc(script[0].ToolCalls, func(c compute.ToolCall) bool { return c.Name == name })]
 	}
-	controlScript[0].ToolCalls = slices.Concat(calls, []compute.ToolCall{byName(probeSkill), byName("fetch_url"), byName("calendar_list")})
+	controlScript[0].ToolCalls = slices.Concat(calls, []compute.ToolCall{byName("fetch_url"), byName("calendar_list"), byName(probeSkill)})
 	control := newProbeEnv(t, controlScript...)
 	control.addRuntimeMCP(t)
 	control.run(probeTurn("ordinary"), t, "ordinary")

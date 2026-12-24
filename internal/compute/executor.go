@@ -651,6 +651,12 @@ func (e *Executor) hasPreHooks(tool, turn string, claims *types.Claims) bool {
 }
 
 // confirmTurnExposure is independent of reusable policy grants and never widens a denial.
+// exposureHeld is true when the turn's data must not leave without asking.
+// A private read holds only retrieval; other risky tools follow the owner's exposed_actions mode.
+func exposureHeld(ctx context.Context, retrieval bool) bool {
+	return turn.ProvenanceFrom(ctx) == turn.ProvenanceDerived || (retrieval && turn.PrivateReadFrom(ctx))
+}
+
 func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef, params map[string]string) (context.Context, error) {
 	name := tool.Name
 	if edge := turn.CeilingRefusal(ctx, name, tool.RiskTier); edge != "" {
@@ -658,7 +664,6 @@ func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef,
 	}
 	mode, _ := ctx.Value(exposedActionsKey{}).(types.ExposedActions)
 	builtin := strings.HasPrefix(tool.Path, BuiltinScheme)
-	private := turn.ProvenanceFrom(ctx) == turn.ProvenanceDerived
 	// DECISION: a declared flag beats naming tools here, so persistent writes opt in from their own definition.
 	risky := tool.RiskTier == types.RiskCommunicating || tool.RiskTier == types.RiskIrreversible || tool.ConfirmsOnExposure(params)
 	readOnly := tool.Effects != nil && tool.Effects.Valid() && tool.Effects.State == types.ToolReads
@@ -666,11 +671,12 @@ func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef,
 	connectorRead := builtin && turn.ConnectorTool(name) && readOnly && !tool.Effects.Reads
 	// Retrieval is exempt only on the builtin dispatch path, never by an external tool's name.
 	retrieval := builtin && tool.RiskTier == types.RiskCommunicating && (name == "fetch_url" || name == "web_search")
+	held := exposureHeld(ctx, retrieval)
 	exposed := turn.ExposureFrom(ctx) && risky && !connectorRead && !tool.OperatorRead
 	reason := ""
-	if exposed && (private || (!retrieval && mode != types.ExposedActionsOff)) {
+	if exposed && (held || (!retrieval && mode != types.ExposedActionsOff)) {
 		reason = turnExposureReason
-		if !private {
+		if !held {
 			reason = exposedActionsReason
 			if source := turn.ExposureToolFrom(ctx); source != "" {
 				reason += " from " + source

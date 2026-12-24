@@ -416,6 +416,8 @@ type ProcessMessageRequest struct {
 	WorkRestrictions    *pb.WorkRestrictions   `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
+	// PrivateRead carries the parent's turn-only private-read flag to an in-process child; never stored or sent.
+	PrivateRead bool `json:"-"`
 	// Message is the user's text for this turn.
 	Message string
 
@@ -668,6 +670,9 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 	// is how the recall came to be unscoped in the first place.
 	ctx = turn.WithProvenance(ctx, turn.CombineProvenance(req.ConnectorProvenance, turn.MessagesProvenance(req.ConversationHistory)))
 	turn.IncludeExposure(ctx, req.UntrustedExposure || turn.MessagesExposure(req.ConversationHistory) || len(req.Attachments) > 0)
+	if req.PrivateRead || turn.MessagesPrivateRead(req.ConversationHistory) {
+		turn.IncludePrivateRead(ctx)
+	}
 	ctx = turn.WithRestrictions(ctx, req.WorkRestrictions)
 	ctx = withExposedActions(ctx, req.Bot)
 	ctx = turn.WithIdentity(ctx, a.TurnIdentityFor(req))
@@ -1027,6 +1032,9 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	}
 	ctx = turn.WithProvenance(ctx, turn.CombineProvenance(req.ConnectorProvenance, turn.MessagesProvenance(priorMessages)))
 	turn.IncludeExposure(ctx, req.UntrustedExposure || turn.MessagesExposure(priorMessages) || len(req.Attachments) > 0)
+	if req.PrivateRead || turn.MessagesPrivateRead(priorMessages) {
+		turn.IncludePrivateRead(ctx)
+	}
 	ctx = turn.WithRestrictions(ctx, req.WorkRestrictions)
 	ctx = withExposedActions(ctx, req.Bot)
 	ctx = turn.WithIdentity(ctx, a.TurnIdentityFor(req))
@@ -2278,6 +2286,10 @@ func (a *Agent) runModelToolCall(ctx context.Context, req ProcessMessageRequest,
 			inv.ExecutionStatus = turn.ReceiptBudgetRequired
 		}
 	}
+	// Only [stdout] output proves the read saw content; refusals and failed reads read nothing.
+	if turn.PrivateReadTool(tc.Name) && inv.ExecutionStatus == turn.ReceiptExecuted && strings.HasPrefix(inv.Output, "[stdout]") {
+		turn.IncludePrivateRead(ctx)
+	}
 	return inv, pending, err
 }
 
@@ -2500,7 +2512,8 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		previous = prepared.Approvals
 	}
 	ctx, approvals := withInvocationApprovals(ctx, previous)
-	needsExposureGate := turn.ExposureFrom(ctx) && (turn.ProvenanceFrom(ctx) == turn.ProvenanceDerived || ctx.Value(exposedActionsKey{}) != types.ExposedActionsOff)
+	provenance := turn.ProvenanceFrom(ctx)
+	needsExposureGate := turn.ExposureFrom(ctx) && (provenance == turn.ProvenanceDerived || ctx.Value(exposedActionsKey{}) != types.ExposedActionsOff)
 	if a.cfg.Executor == nil && needsExposureGate {
 		inv.Error = ErrNoPolicyEngine.Error()
 		return inv, nil, nil

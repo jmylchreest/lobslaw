@@ -380,6 +380,7 @@ func newAskBotHandler(runner AskRunner, bots compute.BotResolver, inbox InboxSer
 			WorkRestrictions:    restrictions,
 			UntrustedExposure:   turn.ExposureFrom(ctx),
 			ConnectorProvenance: turn.ProvenanceFrom(ctx),
+			PrivateRead:         turn.PrivateReadFrom(ctx),
 			Message: me + " asks:\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{
 				Source:  "ask_bot:" + me,
 				Trust:   promptgen.TrustUntrusted,

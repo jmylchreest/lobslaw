@@ -12,12 +12,14 @@ import (
 )
 
 type provenanceAskRunner struct {
-	input  pb.ConnectorProvenance
-	output pb.ConnectorProvenance
+	input       pb.ConnectorProvenance
+	privateRead bool
+	output      pb.ConnectorProvenance
 }
 
 func (r *provenanceAskRunner) RunToolCallLoop(_ context.Context, req compute.ProcessMessageRequest) (*compute.ProcessMessageResponse, error) {
 	r.input = req.ConnectorProvenance
+	r.privateRead = req.PrivateRead
 	return &compute.ProcessMessageResponse{ConnectorProvenance: r.output, Reply: "delegated result"}, nil
 }
 
@@ -71,6 +73,40 @@ func TestConnectorProvenanceAskAndQueuedWork(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The flag is never sent, so a private parent hands the child the flag, not provenance.
+func TestAskBotPassesPrivateReadToChild(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		privateRead bool
+		want        bool
+	}{
+		{"private parent passes the flag", true, true},
+		{"clean parent passes no flag", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := turn.WithIdentity(turn.WithProvenance(t.Context(), turn.ProvenanceClean), turn.Identity{BotID: "source", BotOwner: identity.User("alice"), Principal: identity.Bot("source")})
+			if tc.privateRead {
+				turn.IncludePrivateRead(ctx)
+			}
+			runner := &provenanceAskRunner{output: turn.ProvenanceClean}
+			profiles := messagingProfiles{"source": {ID: "source", Owner: "user:alice", MayMessage: []string{"target"}}, "target": {ID: "target", Owner: "user:alice"}}
+			if _, code, err := newAskBotHandler(runner, profiles, &provenanceInbox{}, 0)(ctx, map[string]string{"bot_id": "target", "question": "what did you find"}); err != nil || code != 0 {
+				t.Fatalf("ask: %d %v", code, err)
+			}
+			if runner.privateRead != tc.want {
+				t.Fatalf("child PrivateRead = %v, want %v", runner.privateRead, tc.want)
+			}
+			if runner.input != turn.ProvenanceClean {
+				t.Fatalf("child provenance = %v, want clean", runner.input)
+			}
+			if turn.ProvenanceFrom(ctx) != turn.ProvenanceClean || turn.PrivateReadFrom(ctx) != tc.privateRead {
+				t.Fatalf("parent lost its clean provenance or private flag: %v / %v", turn.ProvenanceFrom(ctx), turn.PrivateReadFrom(ctx))
+			}
+		})
 	}
 }
 

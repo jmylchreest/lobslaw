@@ -13,15 +13,34 @@ func ConnectorTool(name string) bool {
 	return strings.HasPrefix(name, "calendar_") || strings.HasPrefix(name, "github_")
 }
 
-// CombineProvenance preserves unknown origin and makes connector derivation irreversible.
+// PrivateReadTool names builtins that read the owner's stored data; such a turn is gated but never stored as private.
+func PrivateReadTool(name string) bool {
+	switch name {
+	case "memory_search", "memory_recent",
+		"inbox_list", "inbox_read",
+		"read_file", "list_files", "glob", "grep",
+		"session_search", "session_list", "session_read",
+		"commitment_list", "schedule_list", "schedule_get", "learned_list",
+		"dream_recap", "watch_list", "soul_get", "slack_search", "slack_read_channel",
+		// A delegated reply can carry the owner's data back into this turn.
+		"ask_bot":
+		return true
+	}
+	return false
+}
+
+// CombineProvenance keeps the strictest tier: derived, then unknown, then clean.
 func CombineProvenance(values ...pb.ConnectorProvenance) pb.ConnectorProvenance {
 	out := ProvenanceClean
 	for _, value := range values {
-		if value == ProvenanceDerived {
+		switch value {
+		case ProvenanceDerived:
 			return ProvenanceDerived
-		}
-		if value != ProvenanceClean {
-			out = ProvenanceUnknown
+		case ProvenanceClean:
+		default:
+			if out == ProvenanceClean {
+				out = ProvenanceUnknown
+			}
 		}
 	}
 	return out
@@ -46,8 +65,9 @@ func MessagesProvenance(messages []Message) pb.ConnectorProvenance {
 
 type provenanceKey struct{}
 type provenanceState struct {
-	value   atomic.Int32
-	exposed atomic.Pointer[string]
+	value       atomic.Int32
+	exposed     atomic.Pointer[string]
+	privateRead atomic.Bool
 }
 
 // WithProvenance gives each turn its own accumulator; children explicitly return their state.
@@ -110,6 +130,44 @@ func MessagesExposure(messages []Message) bool {
 		}
 	}
 	return false
+}
+
+// IncludePrivateRead flags the turn as having read owner data; it can only make a turn stricter.
+func IncludePrivateRead(ctx context.Context) {
+	if state, ok := ctx.Value(provenanceKey{}).(*provenanceState); ok {
+		state.privateRead.Store(true)
+	}
+}
+
+// PrivateReadFrom reports the turn-scoped private read flag; false when the context has no turn state.
+func PrivateReadFrom(ctx context.Context) bool {
+	if state, ok := ctx.Value(provenanceKey{}).(*provenanceState); ok {
+		return state.privateRead.Load()
+	}
+	return false
+}
+
+// MessagesPrivateRead reports a stored private-read result that returned output; a proposed or failed call does not count.
+func MessagesPrivateRead(messages []Message) bool {
+	for _, message := range messages {
+		if message.Role != "tool" {
+			continue
+		}
+		if name, ok := toolResultStdoutName(message.Content); ok && PrivateReadTool(name) {
+			return true
+		}
+	}
+	return false
+}
+
+// toolResultStdoutName parses a stored result header; only a [stdout] body proves output.
+func toolResultStdoutName(content string) (string, bool) {
+	header, body, ok := strings.Cut(content, "\n")
+	if !ok || !strings.HasPrefix(header, `<untrusted source="tool:`) || !strings.HasSuffix(header, `:output">`) {
+		return "", false
+	}
+	name := strings.TrimSuffix(strings.TrimPrefix(header, `<untrusted source="tool:`), `:output">`)
+	return name, name != "" && strings.HasPrefix(body, "[stdout]")
 }
 
 // ExposureToolFrom retains the first source only for the lifetime of this runner context.
