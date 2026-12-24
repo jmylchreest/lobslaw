@@ -2995,7 +2995,7 @@ try {
     deletePage.setDefaultTimeout(18000);
     const deleteErrors = [];
     deletePage.on("pageerror", e => deleteErrors.push(e.message));
-    const pip = { enabled: true, revision: 1, deleted: false, listFails: false, holdList: null, staleBots: null };
+    const pip = { enabled: true, revision: 1, deleted: false, listFails: false, holdList: null, staleBots: null, marker: "", captured: null };
     const pipBot = () => ({ id: "pip", display_name: "Pip", description: "Writing and reports", enabled: pip.enabled, is_coordinator: false, group_id: "hollow", instructions: "", tools: [], may_message: [], revision: pip.revision });
     const hobs = [
       { id: "bracken", display_name: "Bracken", description: "Briefs & triage", enabled: true, is_coordinator: true, group_id: "hollow", instructions: "", tools: [], may_message: [], revision: 1 },
@@ -3005,7 +3005,8 @@ try {
     await deletePage.route(url => url.pathname === "/v1/bots", async route => {
       // Only the first read is held; later reads fall through to the failed or normal branch.
       const hold = pip.holdList; pip.holdList = null;
-      if (hold) { await hold; await route.fulfill({ json: { bots: pip.staleBots } }); }
+      // Signal arrival before waiting on the hold, so the write starts with the read in flight.
+      if (hold) { pip.captured?.(); await hold; await route.fulfill({ json: { bots: pip.staleBots } }); }
       else if (pip.listFails) await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "roster unavailable" }) });
       else await route.fulfill({ json: { bots: pip.deleted ? hobs : [...hobs, pipBot()] } });
     });
@@ -3027,13 +3028,30 @@ try {
         await route.fallback();
       }
     });
+    // Renaming the seeded group while the marker is set marks the read that carried it.
+    await deletePage.route(url => url.pathname === "/v1/groups", async route => {
+      const response = await route.fetch();
+      const original = await response.json();
+      const groups = original.groups.map(g => g.id === "hollow" ? { ...g, name: pip.marker || g.name } : g);
+      await route.fulfill({ response, json: { ...original, groups } });
+    });
     // The snapshot is taken before the write, so the read that lands after one carries the older roster.
+    // Each hold sets a unique marker; settle() waits for it to prove the stale read applied.
+    let heldReads = 0;
     const holdStaleRead = async () => {
       let release;
       pip.staleBots = pip.deleted ? hobs : [...hobs, pipBot()];
+      pip.marker = `Hollow ${++heldReads}`;
+      const captured = new Promise(resolve => { pip.captured = resolve; });
       pip.holdList = new Promise(r => { release = r; });
       await deletePage.evaluate(() => window.dispatchEvent(new Event("lobslaw:chat-completed")));
-      return release;
+      await captured;
+      return async () => {
+        release();
+        // The marker shows only once the held read's loadContext has committed its groups.
+        await deletePage.locator(".hb-workshop-name").filter({ hasText: pip.marker }).waitFor();
+        pip.marker = "";
+      };
     };
     await deletePage.goto(origin + "/hobs/pip");
     const working = deletePage.locator('[aria-labelledby="hob-working"]');
@@ -3041,13 +3059,12 @@ try {
     await expect(working).toHaveAttribute("aria-checked", "true");
     // A failed roster re-read must not clobber the switch state the write itself reported.
     pip.listFails = true;
-    const releaseSwitch = await holdStaleRead();
+    const settleSwitch = await holdStaleRead();
     // The switch must reflect the write's own result, and the second write must carry the revision the server just issued.
     await working.click();
     await expect(working).toHaveAttribute("aria-checked", "false");
     // The stale read lands only now, after the write landed; the switch must not flip back on.
-    releaseSwitch();
-    await deletePage.waitForTimeout(500);
+    await settleSwitch();
     await expect(working).toHaveAttribute("aria-checked", "false");
     pip.listFails = false;
     await working.click();
@@ -3057,12 +3074,11 @@ try {
     await deletePage.getByRole("button", { name: "Delete hob…", exact: true }).click();
     await expect(deletePage.getByText("2 queued jobs and 1 schedule will be cancelled")).toBeVisible();
     await expect(deletePage.getByText("1 job already under way is left to finish")).toBeVisible();
-    const releaseDelete = await holdStaleRead();
+    const settleDelete = await holdStaleRead();
     await deletePage.getByRole("button", { name: "Delete hob", exact: true }).click();
     await deletePage.waitForURL(origin + "/hobs");
     // The stale read lands only now, after the delete landed; the hob must not return to the team.
-    releaseDelete();
-    await deletePage.waitForTimeout(500);
+    await settleDelete();
     await expect(deletePage.locator('article[aria-labelledby="team-pip"]')).toHaveCount(0);
     // Going back to the deleted hob's profile in the same session must not bring it back either.
     await deletePage.goBack();
