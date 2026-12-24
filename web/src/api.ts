@@ -230,6 +230,9 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return text ? (JSON.parse(text) as T) : (undefined as T);
 }
 
+// What deleting a hob cancels; claimed or task-linked work is held back and left to finish, so queued is not the whole story.
+export interface BotDeleteImpact { queued_jobs: number; schedules: number; held_jobs: number }
+
 export const api = {
   githubStatus: (signal?: AbortSignal) => request<GitHubStatus>("/v1/github", { signal }),
   connectGitHub: (signal?: AbortSignal) => request<GitHubConnectInfo>("/v1/github", { method: "POST", signal }),
@@ -310,6 +313,9 @@ export const api = {
 
   deleteBot: (id: string) =>
     request<void>(`/v1/bots/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  botDeleteImpact: (id: string) =>
+    request<BotDeleteImpact>(`/v1/bots/${encodeURIComponent(id)}?impact=delete`),
 
   listInbox: (botId: string, status?: string) => {
     const q = status && status !== "all" ? `?status=${status}` : "?status=all";

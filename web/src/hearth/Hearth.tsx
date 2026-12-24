@@ -25,6 +25,7 @@ import { botName, clock, deliveryKind, deliveryTag, deliveryUpdate, fileKilobyte
 import { pageTitle } from "./pageTitle";
 import { ApprovalDrawerProvider, PendingRequestCard, RequestActions, TASK_DECIDED } from "./ApprovalDrawer";
 import { Team } from "./Team";
+import { HobManage, removeHob, setWorking } from "./HobManage";
 import { progressForHob, progressView, serverNow } from "./progress";
 import { usePhoneLayout, WorkspaceHeader } from "./WorkspaceHeader";
 import { MoreTab } from "./MoreSheet";
@@ -54,7 +55,7 @@ import "./styles/thread.css";
 import "./styles/board.css";
 import "./styles/phone.css";
 
-interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void; threads:JobThread[]; newJob:(job?:Partial<JobDraft>)=>void; topActions:HTMLDivElement|null }
+interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; setRoster:(update:(bots:Bot[])=>Bot[])=>void; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void; threads:JobThread[]; newJob:(job?:Partial<JobDraft>)=>void; topActions:HTMLDivElement|null }
 const Context = createContext<Desk | null>(null);
 export const useDesk = () => use(Context)!;
 export function Badge({state}:{state:string}) {return <span className={`hb-badge ${state}`}>{labels[state]||state}</span>}
@@ -74,7 +75,7 @@ function excerpt(text:string) {
   const plain=plainText(text).split(/\n\s*\n/)[0].replace(/^[ \t]*[-+] /gm,"").replace(/\s*\n\s*/g," · ");
   return plain.length>102?plain.slice(0,100).replace(/\s+\S*$/,"…"):plain;
 }
-export function Button({children,onClick,tone="",pressed}:{children:ReactNode;onClick:()=>void;tone?:string;pressed?:boolean}){return <button className={`hb-btn ${tone}`} type="button" aria-pressed={pressed} onClick={onClick}>{children}</button>}
+export function Button({children,onClick,tone="",pressed,disabled}:{children:ReactNode;onClick:()=>void;tone?:string;pressed?:boolean;disabled?:boolean}){return <button className={`hb-btn ${tone}`} type="button" aria-pressed={pressed} disabled={disabled} onClick={onClick}>{children}</button>}
 let audio:AudioContext|undefined;
 export async function chime(){try{audio ||= new AudioContext();await audio.resume();for(const [i,n] of [485,625].entries()){const t=audio.currentTime+i*.11,o=audio.createOscillator(),g=audio.createGain();o.frequency.value=n;g.gain.setValueAtTime(.035,t);g.gain.exponentialRampToValueAtTime(.0001,t+.2);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.21)}}catch{/* This browser doesn't allow sound. */}}
 
@@ -87,6 +88,8 @@ export function Hearth() {
   const [work, setWork] = useState<InboxItem[]>([]);
   const [state, setState] = useState<Snapshot>();
   const [roster, setRoster] = useState<Bot[]>([]);
+  // Hob writes bump this epoch, so a read in flight when one lands knows its list is stale.
+  const rosterEpoch = useRef(0);
   const [groups, setGroups] = useState<Group[]>([]);
   const [user, setUser] = useState("");
   const [userName, setUserName] = useState("");
@@ -135,9 +138,10 @@ export function Hearth() {
   }, []);
 
   const loadContext = useCallback(async () => {
+    const epoch = rosterEpoch.current;
     try {
       const [bots, teams, session] = await Promise.all([api.listBots(), api.listGroups(), api.session()]);
-      setRoster(bots);
+      if (epoch === rosterEpoch.current) setRoster(bots);
       setGroups(teams);
       setUser(session.user_id);
       setUserName(sessionName(session));
@@ -145,6 +149,9 @@ export function Hearth() {
       setError((e as Error).message);
     }
   }, []);
+
+  // Roster writes go through here so the epoch above marks reads that started before them.
+  const updateRoster = useCallback((update: (bots: Bot[]) => Bot[]) => { rosterEpoch.current++; setRoster(update); }, []);
 
   useEffect(() => {
     void loadContext();
@@ -349,7 +356,7 @@ export function Hearth() {
             {state?.prefs.checksPaused && !onSchedules && <p className="hb-notice hb-paused-note">Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
             {message && <div className="hb-receipt" role="status">{message}<button onClick={() => setMessage("")} aria-label="Dismiss message">×</button></div>}
             {!state ? (!error && <p className="hb-loading">Opening your workspace…</p>) : (
-              <Context value={{ inbox: summary, work, state, bots, team, user, reload: load, mutate, setMessage, coordinator, approvals: teamApprovals, taskRecords: approvals, debug, setDebug, showDailyBrief, setShowDailyBrief, threads, newJob, topActions }}>
+              <Context value={{ inbox: summary, work, state, bots, team, user, reload: load, setRoster: updateRoster, mutate, setMessage, coordinator, approvals: teamApprovals, taskRecords: approvals, debug, setDebug, showDailyBrief, setShowDailyBrief, threads, newJob, topActions }}>
                 <MascotPortrait value={renderHearthPortrait}>
                 <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)} quietSample={state.demo && !state.chatStarted}
                   threadPath={id => id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(id)}`}>
@@ -635,10 +642,11 @@ function Inbox(){
 }
 
 function HobProfile(){
-  const {botId=""}=useParams();const {bots,state,mutate,setMessage,team}=useDesk();const b=bots.find(b=>b.id===botId);const [text,setText]=useState(state.notes?.[botId]||"");
+  const {botId=""}=useParams();const {bots,state,mutate,reload,setRoster,setMessage,team}=useDesk();const b=bots.find(b=>b.id===botId);const navigate=useNavigate();const [text,setText]=useState(state.notes?.[botId]||"");
+  // The write's own response updates the roster, so a list read that cannot complete leaves no stale switch or ghost hob.
   useEffect(()=>setText(state.notes?.[botId]||""),[botId,state.notes?.[botId]]);
   if(!b)return <p className="hb-empty">This hob is not in the selected workshop.</p>;
-  return <div className="hb-page"><Link to="/hobs">← Your team</Link><div className="hb-byline hb-profile"><Portrait bot={b.id} size={75}/><div><h1>{b.display_name}</h1><p>{hobRole(b)}</p></div></div><div className="hb-actions"><Link className="hb-btn primary" to={`/bots/${encodeURIComponent(b.id)}`}>Chat with {b.display_name||b.id}</Link><Link className="hb-btn" to={`/schedules/monitor?bot=${b.id}`}>Add a monitor</Link></div><div className="hb-card stack"><h2>What {b.display_name} knows</h2><label htmlFor="hob-note">Standing notes</label><textarea id="hob-note" rows={4} maxLength={4000} value={text} onChange={e=>setText(e.target.value)}/><div><Button tone="primary" onClick={()=>void mutate("notes",{bot:b.id,team:team?.id||"",text}).then(()=>setMessage("Notes saved")).catch(e=>setMessage(e.message))}>Save notes</Button></div></div><h2>Work history</h2><ul className="hb-joblist">{(state.jobs||[]).filter(j=>j.bot===b.id).map(j=><li key={j.id}><Link to={`/jobs/${j.id}`}>{j.title}</Link> <Badge state={j.state}/></li>)}</ul></div>;
+  return <div className="hb-page"><Link to="/hobs">← Your team</Link><div className="hb-byline hb-profile"><Portrait bot={b.id} size={75}/><div><h1>{b.display_name}</h1><p>{hobRole(b)}</p></div></div><div className="hb-actions"><Link className="hb-btn primary" to={`/bots/${encodeURIComponent(b.id)}`}>Chat with {b.display_name||b.id}</Link><Link className="hb-btn" to={`/schedules/monitor?bot=${b.id}`}>Add a monitor</Link></div><div className="hb-card stack"><h2>What {b.display_name} knows</h2><label htmlFor="hob-note">Standing notes</label><textarea id="hob-note" rows={4} maxLength={4000} value={text} onChange={e=>setText(e.target.value)}/><div><Button tone="primary" onClick={()=>void mutate("notes",{bot:b.id,team:team?.id||"",text}).then(()=>setMessage("Notes saved")).catch(e=>setMessage(e.message))}>Save notes</Button></div></div><HobManage bot={b} leadsTeam={team?.coordinator_bot_id===b.id?team.name:undefined} loadImpact={()=>api.botDeleteImpact(b.id)} onWorking={enabled=>setWorking(b,enabled,{updateBot:api.updateBot,reload,saved:bot=>setRoster(bots=>bots.map(x=>x.id===bot.id?bot:x)),setMessage})} onDelete={()=>removeHob(b,{deleteBot:api.deleteBot,reload,removed:()=>setRoster(bots=>bots.filter(x=>x.id!==b.id)),navigate,setMessage})}/><h2>Work history</h2><ul className="hb-joblist">{(state.jobs||[]).filter(j=>j.bot===b.id).map(j=><li key={j.id}><Link to={`/jobs/${j.id}`}>{j.title}</Link> <Badge state={j.state}/></li>)}</ul></div>;
 }
 
 function JobDetail(){
