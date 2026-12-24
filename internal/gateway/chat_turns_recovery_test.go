@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 )
 
@@ -216,5 +218,17 @@ func TestRetainedChatQueuedSurvivesHeartbeats(t *testing.T) {
 	}
 	if got := journal.get("alice", "wait"); got.Event != "started" || got.State != "running" {
 		t.Fatalf("after start = %s/%s, want running/started", got.State, got.Event)
+	}
+}
+
+func TestQueueNoticesStopBeforeTheResponseEnds(t *testing.T) {
+	var sent []int
+	ctx, stop := queueNotices(t.Context(), func(ahead int) { sent = append(sent, ahead) })
+	notice := turn.QueueNoticeFrom(ctx)
+	notice(1)
+	stop()
+	notice(-1)
+	if !slices.Equal(sent, []int{1}) {
+		t.Fatalf("sent = %v, want [1]: nothing may reach a finished response", sent)
 	}
 }

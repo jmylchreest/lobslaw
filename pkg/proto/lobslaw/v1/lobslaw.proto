@@ -3426,6 +3426,9 @@ message ChatConsoleResponse {
     ConsoleConfirmation needs_confirmation = 7;
     ConsoleFailure error = 8;
     ConsoleFailure accepted = 9;
+    // Waiting for the model, with ahead set; started follows when the request gets its slot.
+    ConsoleProgress queued = 10;
+    ConsoleProgress started = 11;
   }
 }
 

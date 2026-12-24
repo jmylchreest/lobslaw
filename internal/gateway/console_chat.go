@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -106,13 +107,14 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 	// stalls before it.
 	responder := begin()
 	// A queued notice tells the chat how many requests are ahead; -1 means started.
-	queuedCtx := turn.WithQueueNotice(reqCtx, func(ahead int) {
+	queuedCtx, stopQueue := queueNotices(reqCtx, func(ahead int) {
 		if ahead < 0 {
 			_ = responder.event("started", &pb.ConsoleProgress{TurnId: req.TurnID})
 			return
 		}
 		_ = responder.event("queued", &pb.ConsoleProgress{TurnId: req.TurnID, Ahead: int32(ahead)})
 	})
+	defer stopQueue()
 	turnCtx, stopGuards := startResponsiveness(queuedCtx, responder, ResponsivenessConfig{
 		TypingInterval: s.cfg.TypingInterval,
 		InterimTimeout: s.cfg.InterimTimeout,
@@ -266,4 +268,24 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 	responder.Close()
 
 	return out, nil
+}
+
+// queueNotices attaches a queue notice that delivers through send until stop
+// returns. The limiter delivers asynchronously, so stop keeps a late notice from
+// writing to a response whose handler has already finished.
+func queueNotices(ctx context.Context, send func(ahead int)) (context.Context, func()) {
+	var mu sync.Mutex
+	stopped := false
+	notice := func(ahead int) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !stopped {
+			send(ahead)
+		}
+	}
+	return turn.WithQueueNotice(ctx, notice), func() {
+		mu.Lock()
+		defer mu.Unlock()
+		stopped = true
+	}
 }

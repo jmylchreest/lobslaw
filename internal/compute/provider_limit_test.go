@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -357,15 +356,75 @@ func TestProviderConcurrencyUnlimitedNeverNotices(t *testing.T) {
 	})
 }
 
-func TestQueueNoticeDropsStaleRenumbers(t *testing.T) {
+func TestQueueNoticeNothingFollowsTheStart(t *testing.T) {
 	t.Parallel()
-	var got []int
-	w := &queueWaiter{notice: func(ahead int) { got = append(got, ahead) }}
-	w.send(2, 1)
-	w.send(math.MaxInt, -1)
-	w.send(3, 2)
-	w.send(1, 3)
-	if !slices.Equal(got, []int{1, -1}) {
-		t.Fatalf("notices = %v, want [1 -1]: a late renumber must not follow the start", got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		var got []int
+		box := newNoticeBox(func(ahead int) {
+			mu.Lock()
+			defer mu.Unlock()
+			got = append(got, ahead)
+		})
+		box.post(2)
+		synctest.Wait()
+		box.post(1)
+		box.post(-1)
+		box.post(3)
+		synctest.Wait()
+		mu.Lock()
+		defer mu.Unlock()
+		// The undelivered 1 collapses into the start; the late 3 is dropped.
+		if !slices.Equal(got, []int{2, -1}) {
+			t.Fatalf("notices = %v, want [2 -1]", got)
+		}
+	})
+}
+
+func TestProviderConcurrencySlowNoticeDoesNotHoldRelease(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		releaseFirst, unblockNotice := make(chan struct{}), make(chan struct{})
+		var calls atomic.Int32
+		driver := newLimitedTestDriver(t, 1, func(context.Context, ChatRequest) (*ChatResponse, error) {
+			if calls.Add(1) == 1 {
+				<-releaseFirst
+			}
+			return &ChatResponse{}, nil
+		})
+		firstDone, secondDone := make(chan error, 1), make(chan error, 1)
+		go func() { _, err := driver.Chat(t.Context(), ChatRequest{}); firstDone <- err }()
+		synctest.Wait()
+		// The waiter's progress sink stalls, as a blocked SSE or gRPC write would.
+		var seen atomic.Int32
+		slow := turn.WithQueueNotice(t.Context(), func(int) {
+			seen.Add(1)
+			<-unblockNotice
+		})
+		go func() { _, err := driver.Chat(slow, ChatRequest{}); secondDone <- err }()
+		synctest.Wait()
+		close(releaseFirst)
+		synctest.Wait()
+		select {
+		case err := <-firstDone:
+			if err != nil {
+				t.Fatal(err)
+			}
+		default:
+			t.Fatal("the finished call waited for another chat's progress sink")
+		}
+		select {
+		case err := <-secondDone:
+			if err != nil {
+				t.Fatal(err)
+			}
+		default:
+			t.Fatal("the waiter did not run while its own sink was stalled")
+		}
+		close(unblockNotice)
+		synctest.Wait()
+		if seen.Load() < 1 {
+			t.Fatal("the waiter was never told its position")
+		}
+	})
 }

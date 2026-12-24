@@ -66,13 +66,14 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 	}
 	emit("start", &pb.ConsoleProgress{Bot: botID, TurnId: turnID})
 	// A queued notice tells the chat how many requests are ahead; -1 means started.
-	ctx = turn.WithQueueNotice(ctx, func(ahead int) {
+	ctx, stopQueue := queueNotices(ctx, func(ahead int) {
 		if ahead < 0 {
 			emit("started", &pb.ConsoleProgress{Bot: botID, TurnId: turnID})
 			return
 		}
 		emit("queued", &pb.ConsoleProgress{Bot: botID, TurnId: turnID, Ahead: int32(ahead)})
 	})
+	defer stopQueue()
 
 	// A heartbeat while the turn runs. The console shows it as
 	// "working", and it also keeps an idle-timeout proxy from closing a

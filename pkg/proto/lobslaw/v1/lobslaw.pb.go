@@ -22861,6 +22861,8 @@ type ChatConsoleResponse struct {
 	//	*ChatConsoleResponse_NeedsConfirmation
 	//	*ChatConsoleResponse_Error
 	//	*ChatConsoleResponse_Accepted
+	//	*ChatConsoleResponse_Queued
+	//	*ChatConsoleResponse_Started
 	Event         isChatConsoleResponse_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -22984,6 +22986,24 @@ func (x *ChatConsoleResponse) GetAccepted() *ConsoleFailure {
 	return nil
 }
 
+func (x *ChatConsoleResponse) GetQueued() *ConsoleProgress {
+	if x != nil {
+		if x, ok := x.Event.(*ChatConsoleResponse_Queued); ok {
+			return x.Queued
+		}
+	}
+	return nil
+}
+
+func (x *ChatConsoleResponse) GetStarted() *ConsoleProgress {
+	if x != nil {
+		if x, ok := x.Event.(*ChatConsoleResponse_Started); ok {
+			return x.Started
+		}
+	}
+	return nil
+}
+
 type isChatConsoleResponse_Event interface {
 	isChatConsoleResponse_Event()
 }
@@ -23024,6 +23044,15 @@ type ChatConsoleResponse_Accepted struct {
 	Accepted *ConsoleFailure `protobuf:"bytes,9,opt,name=accepted,proto3,oneof"`
 }
 
+type ChatConsoleResponse_Queued struct {
+	// Waiting for the model, with ahead set; started follows when the request gets its slot.
+	Queued *ConsoleProgress `protobuf:"bytes,10,opt,name=queued,proto3,oneof"`
+}
+
+type ChatConsoleResponse_Started struct {
+	Started *ConsoleProgress `protobuf:"bytes,11,opt,name=started,proto3,oneof"`
+}
+
 func (*ChatConsoleResponse_Start) isChatConsoleResponse_Event() {}
 
 func (*ChatConsoleResponse_Working) isChatConsoleResponse_Event() {}
@@ -23041,6 +23070,10 @@ func (*ChatConsoleResponse_NeedsConfirmation) isChatConsoleResponse_Event() {}
 func (*ChatConsoleResponse_Error) isChatConsoleResponse_Event() {}
 
 func (*ChatConsoleResponse_Accepted) isChatConsoleResponse_Event() {}
+
+func (*ChatConsoleResponse_Queued) isChatConsoleResponse_Event() {}
+
+func (*ChatConsoleResponse_Started) isChatConsoleResponse_Event() {}
 
 type TaskGrant struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -28036,7 +28069,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x05ahead\x18\x04 \x01(\x05R\x05ahead\"@\n" +
 	"\x0eConsoleFailure\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error\"\xa3\x04\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\"\x93\x05\n" +
 	"\x13ChatConsoleResponse\x123\n" +
 	"\x05start\x18\x01 \x01(\v2\x1b.lobslaw.v1.ConsoleProgressH\x00R\x05start\x127\n" +
 	"\aworking\x18\x02 \x01(\v2\x1b.lobslaw.v1.ConsoleProgressH\x00R\aworking\x125\n" +
@@ -28046,7 +28079,10 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x05reply\x18\x06 \x01(\v2\x1b.lobslaw.v1.ConsoleBotReplyH\x00R\x05reply\x12P\n" +
 	"\x12needs_confirmation\x18\a \x01(\v2\x1f.lobslaw.v1.ConsoleConfirmationH\x00R\x11needsConfirmation\x122\n" +
 	"\x05error\x18\b \x01(\v2\x1a.lobslaw.v1.ConsoleFailureH\x00R\x05error\x128\n" +
-	"\baccepted\x18\t \x01(\v2\x1a.lobslaw.v1.ConsoleFailureH\x00R\bacceptedB\a\n" +
+	"\baccepted\x18\t \x01(\v2\x1a.lobslaw.v1.ConsoleFailureH\x00R\baccepted\x125\n" +
+	"\x06queued\x18\n" +
+	" \x01(\v2\x1b.lobslaw.v1.ConsoleProgressH\x00R\x06queued\x127\n" +
+	"\astarted\x18\v \x01(\v2\x1b.lobslaw.v1.ConsoleProgressH\x00R\astartedB\a\n" +
 	"\x05event\"?\n" +
 	"\tTaskGrant\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x12\x1a\n" +
@@ -29266,246 +29302,248 @@ var file_lobslaw_v1_lobslaw_proto_depIdxs = []int32{
 	279, // 376: lobslaw.v1.ChatConsoleResponse.needs_confirmation:type_name -> lobslaw.v1.ConsoleConfirmation
 	281, // 377: lobslaw.v1.ChatConsoleResponse.error:type_name -> lobslaw.v1.ConsoleFailure
 	281, // 378: lobslaw.v1.ChatConsoleResponse.accepted:type_name -> lobslaw.v1.ConsoleFailure
-	287, // 379: lobslaw.v1.TaskAdmission.task:type_name -> lobslaw.v1.TaskApprovalRecord
-	156, // 380: lobslaw.v1.TaskAdmission.inbox:type_name -> lobslaw.v1.BotInboxItem
-	287, // 381: lobslaw.v1.TaskRestart.task:type_name -> lobslaw.v1.TaskApprovalRecord
-	156, // 382: lobslaw.v1.TaskRestart.inbox:type_name -> lobslaw.v1.BotInboxItem
-	343, // 383: lobslaw.v1.TaskRestartAudit.restarted_at:type_name -> google.protobuf.Timestamp
-	226, // 384: lobslaw.v1.TaskRestartAudit.receipts:type_name -> lobslaw.v1.TurnToolInvocation
-	224, // 385: lobslaw.v1.TaskRestartAudit.budget_spent:type_name -> lobslaw.v1.TaskBudget
-	191, // 386: lobslaw.v1.TaskApprovalRecord.transcript:type_name -> lobslaw.v1.SessionMessage
-	226, // 387: lobslaw.v1.TaskApprovalRecord.receipts:type_name -> lobslaw.v1.TurnToolInvocation
-	17,  // 388: lobslaw.v1.TaskApprovalRecord.state:type_name -> lobslaw.v1.TaskApprovalState
-	343, // 389: lobslaw.v1.TaskApprovalRecord.expires_at:type_name -> google.protobuf.Timestamp
-	223, // 390: lobslaw.v1.TaskApprovalRecord.operation:type_name -> lobslaw.v1.TaskOperation
-	215, // 391: lobslaw.v1.TaskApprovalRecord.continuation:type_name -> lobslaw.v1.Continuation
-	283, // 392: lobslaw.v1.TaskApprovalRecord.grants:type_name -> lobslaw.v1.TaskGrant
-	343, // 393: lobslaw.v1.TaskApprovalRecord.decided_at:type_name -> google.protobuf.Timestamp
-	343, // 394: lobslaw.v1.TaskApprovalRecord.claim_expires_at:type_name -> google.protobuf.Timestamp
-	343, // 395: lobslaw.v1.TaskApprovalRecord.created_at:type_name -> google.protobuf.Timestamp
-	224, // 396: lobslaw.v1.TaskApprovalRecord.budget_policy:type_name -> lobslaw.v1.TaskBudget
-	224, // 397: lobslaw.v1.TaskApprovalRecord.budget_limits:type_name -> lobslaw.v1.TaskBudget
-	224, // 398: lobslaw.v1.TaskApprovalRecord.budget_spent:type_name -> lobslaw.v1.TaskBudget
-	2,   // 399: lobslaw.v1.TaskApprovalRecord.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
-	152, // 400: lobslaw.v1.TaskApprovalRecord.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
-	286, // 401: lobslaw.v1.TaskApprovalRecord.restarts:type_name -> lobslaw.v1.TaskRestartAudit
-	224, // 402: lobslaw.v1.TaskApprovalRecord.initial_budget_policy:type_name -> lobslaw.v1.TaskBudget
-	156, // 403: lobslaw.v1.CreateTaskApprovalRequest.inbox:type_name -> lobslaw.v1.BotInboxItem
-	224, // 404: lobslaw.v1.CreateTaskApprovalRequest.budget_policy:type_name -> lobslaw.v1.TaskBudget
-	343, // 405: lobslaw.v1.CreateTaskApprovalRequest.expires_at:type_name -> google.protobuf.Timestamp
-	226, // 406: lobslaw.v1.PauseTaskApprovalRequest.receipts:type_name -> lobslaw.v1.TurnToolInvocation
-	223, // 407: lobslaw.v1.PauseTaskApprovalRequest.operation:type_name -> lobslaw.v1.TaskOperation
-	215, // 408: lobslaw.v1.PauseTaskApprovalRequest.continuation:type_name -> lobslaw.v1.Continuation
-	224, // 409: lobslaw.v1.PauseTaskApprovalRequest.budget_policy:type_name -> lobslaw.v1.TaskBudget
-	224, // 410: lobslaw.v1.PauseTaskApprovalRequest.budget_limits:type_name -> lobslaw.v1.TaskBudget
-	18,  // 411: lobslaw.v1.DecideTaskApprovalRequest.choice:type_name -> lobslaw.v1.TaskApprovalChoice
-	224, // 412: lobslaw.v1.DecideTaskApprovalRequest.extra_budget:type_name -> lobslaw.v1.TaskBudget
-	156, // 413: lobslaw.v1.ClaimTaskApprovalRequest.claimed_inbox:type_name -> lobslaw.v1.BotInboxItem
-	224, // 414: lobslaw.v1.ClaimTaskApprovalRequest.budget_policy:type_name -> lobslaw.v1.TaskBudget
-	191, // 415: lobslaw.v1.FinishTaskApprovalRequest.transcript:type_name -> lobslaw.v1.SessionMessage
-	226, // 416: lobslaw.v1.FinishTaskApprovalRequest.receipts:type_name -> lobslaw.v1.TurnToolInvocation
-	224, // 417: lobslaw.v1.FinishTaskApprovalRequest.budget_spent:type_name -> lobslaw.v1.TaskBudget
-	2,   // 418: lobslaw.v1.FinishTaskApprovalRequest.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
-	152, // 419: lobslaw.v1.FinishTaskApprovalRequest.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
-	287, // 420: lobslaw.v1.RestartTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	156, // 421: lobslaw.v1.CreateTaskApprovalResponse.inbox:type_name -> lobslaw.v1.BotInboxItem
-	287, // 422: lobslaw.v1.CreateTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	287, // 423: lobslaw.v1.PauseTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	287, // 424: lobslaw.v1.GetTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	287, // 425: lobslaw.v1.ListTaskApprovalResponse.records:type_name -> lobslaw.v1.TaskApprovalRecord
-	287, // 426: lobslaw.v1.DecideTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	156, // 427: lobslaw.v1.ClaimTaskApprovalResponse.inbox:type_name -> lobslaw.v1.BotInboxItem
-	287, // 428: lobslaw.v1.ClaimTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	287, // 429: lobslaw.v1.FinishTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	287, // 430: lobslaw.v1.CancelTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	287, // 431: lobslaw.v1.RecoverTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
-	245, // 432: lobslaw.v1.ConsoleNotificationPage.items:type_name -> lobslaw.v1.ConsoleInboxItem
-	315, // 433: lobslaw.v1.UpgradeStatusResponse.prepared:type_name -> lobslaw.v1.UpgradeCommand
-	313, // 434: lobslaw.v1.ChangeUpgradeResponse.status:type_name -> lobslaw.v1.UpgradeStatusResponse
-	343, // 435: lobslaw.v1.EmbedOutboxRecord.retry_after:type_name -> google.protobuf.Timestamp
-	317, // 436: lobslaw.v1.EmbedOutboxUpdate.entry:type_name -> lobslaw.v1.EmbedOutboxRecord
-	78,  // 437: lobslaw.v1.EmbedOutboxUpdate.vector:type_name -> lobslaw.v1.VectorRecord
-	231, // 438: lobslaw.v1.ChangeSettingRequest.identity:type_name -> lobslaw.v1.ConsoleIdentity
-	323, // 439: lobslaw.v1.ConsoleContextUsage.overflow:type_name -> lobslaw.v1.ContextOverflowBreakdown
-	151, // 440: lobslaw.v1.BotRecord.MessageCeilingsEntry.value:type_name -> lobslaw.v1.ToolCeiling
-	158, // 441: lobslaw.v1.CredentialRecord.AllowedScopesPerSkillEntry.value:type_name -> lobslaw.v1.AllowedScopes
-	151, // 442: lobslaw.v1.ConsoleBot.MessageCeilingsEntry.value:type_name -> lobslaw.v1.ToolCeiling
-	151, // 443: lobslaw.v1.ConsoleCeilings.ValuesEntry.value:type_name -> lobslaw.v1.ToolCeiling
-	24,  // 444: lobslaw.v1.NodeService.Register:input_type -> lobslaw.v1.RegisterRequest
-	26,  // 445: lobslaw.v1.NodeService.Deregister:input_type -> lobslaw.v1.DeregisterRequest
-	28,  // 446: lobslaw.v1.NodeService.Heartbeat:input_type -> lobslaw.v1.HeartbeatRequest
-	30,  // 447: lobslaw.v1.NodeService.GetPeers:input_type -> lobslaw.v1.GetPeersRequest
-	32,  // 448: lobslaw.v1.NodeService.Reload:input_type -> lobslaw.v1.ReloadRequest
-	34,  // 449: lobslaw.v1.NodeService.AddMember:input_type -> lobslaw.v1.AddMemberRequest
-	22,  // 450: lobslaw.v1.NodeService.Propose:input_type -> lobslaw.v1.ProposeRequest
-	36,  // 451: lobslaw.v1.SkillService.ExportShare:input_type -> lobslaw.v1.ExportShareRequest
-	38,  // 452: lobslaw.v1.SkillService.InstallShare:input_type -> lobslaw.v1.InstallShareRequest
-	39,  // 453: lobslaw.v1.SkillService.ActivateShare:input_type -> lobslaw.v1.ActivateShareRequest
-	45,  // 454: lobslaw.v1.SkillService.ImportSkill:input_type -> lobslaw.v1.ImportSkillRequest
-	47,  // 455: lobslaw.v1.SkillService.ExportSkill:input_type -> lobslaw.v1.ExportSkillRequest
-	49,  // 456: lobslaw.v1.SkillService.ListSkills:input_type -> lobslaw.v1.ListSkillsRequest
-	51,  // 457: lobslaw.v1.SkillService.RemoveSkill:input_type -> lobslaw.v1.RemoveSkillRequest
-	53,  // 458: lobslaw.v1.SkillService.ActivateSkill:input_type -> lobslaw.v1.ActivateSkillRequest
-	55,  // 459: lobslaw.v1.SelfLearningService.ListArtefacts:input_type -> lobslaw.v1.ListArtefactsRequest
-	57,  // 460: lobslaw.v1.SelfLearningService.ApproveArtefact:input_type -> lobslaw.v1.ApproveArtefactRequest
-	59,  // 461: lobslaw.v1.SelfLearningService.DecideRevision:input_type -> lobslaw.v1.DecideRevisionRequest
-	61,  // 462: lobslaw.v1.SelfLearningService.ArchiveArtefact:input_type -> lobslaw.v1.ArchiveArtefactRequest
-	63,  // 463: lobslaw.v1.SelfLearningService.RestoreArtefact:input_type -> lobslaw.v1.RestoreArtefactRequest
-	65,  // 464: lobslaw.v1.SelfLearningService.ListArtefactHistory:input_type -> lobslaw.v1.ListArtefactHistoryRequest
-	67,  // 465: lobslaw.v1.SelfLearningService.RollbackArtefact:input_type -> lobslaw.v1.RollbackArtefactRequest
-	81,  // 466: lobslaw.v1.MemoryService.Store:input_type -> lobslaw.v1.StoreRequest
-	83,  // 467: lobslaw.v1.MemoryService.Recall:input_type -> lobslaw.v1.RecallRequest
-	85,  // 468: lobslaw.v1.MemoryService.Search:input_type -> lobslaw.v1.SearchRequest
-	87,  // 469: lobslaw.v1.MemoryService.EpisodicAdd:input_type -> lobslaw.v1.EpisodicAddRequest
-	89,  // 470: lobslaw.v1.MemoryService.Dream:input_type -> lobslaw.v1.DreamRequest
-	91,  // 471: lobslaw.v1.MemoryService.Forget:input_type -> lobslaw.v1.ForgetRequest
-	93,  // 472: lobslaw.v1.MemoryService.Reembed:input_type -> lobslaw.v1.ReembedRequest
-	95,  // 473: lobslaw.v1.MemoryService.FindClusters:input_type -> lobslaw.v1.FindClustersRequest
-	69,  // 474: lobslaw.v1.MemoryService.ListRecords:input_type -> lobslaw.v1.ListRecordsRequest
-	71,  // 475: lobslaw.v1.MemoryService.GetRecord:input_type -> lobslaw.v1.GetRecordRequest
-	73,  // 476: lobslaw.v1.MemoryService.ListConsolidations:input_type -> lobslaw.v1.ListConsolidationsRequest
-	75,  // 477: lobslaw.v1.MemoryService.SetRecordVisibility:input_type -> lobslaw.v1.SetRecordVisibilityRequest
-	106, // 478: lobslaw.v1.PolicyService.Evaluate:input_type -> lobslaw.v1.EvaluateRequest
-	108, // 479: lobslaw.v1.PolicyService.SyncRules:input_type -> lobslaw.v1.SyncRulesRequest
-	110, // 480: lobslaw.v1.PolicyService.AddRule:input_type -> lobslaw.v1.AddRuleRequest
-	112, // 481: lobslaw.v1.PolicyService.RevokeApprovalRules:input_type -> lobslaw.v1.RevokeApprovalRulesRequest
-	114, // 482: lobslaw.v1.PolicyService.RequestConfirmation:input_type -> lobslaw.v1.RequestConfirmationRequest
-	99,  // 483: lobslaw.v1.PolicyService.ListSessionGrants:input_type -> lobslaw.v1.ListSessionGrantsRequest
-	101, // 484: lobslaw.v1.PolicyService.RevokeSessionGrants:input_type -> lobslaw.v1.RevokeSessionGrantsRequest
-	121, // 485: lobslaw.v1.PlanService.GetPlan:input_type -> lobslaw.v1.GetPlanRequest
-	123, // 486: lobslaw.v1.PlanService.AddCommitment:input_type -> lobslaw.v1.AddCommitmentRequest
-	125, // 487: lobslaw.v1.PlanService.CancelCommitment:input_type -> lobslaw.v1.CancelCommitmentRequest
-	128, // 488: lobslaw.v1.AuditService.Append:input_type -> lobslaw.v1.AppendRequest
-	130, // 489: lobslaw.v1.AuditService.Query:input_type -> lobslaw.v1.QueryRequest
-	132, // 490: lobslaw.v1.AuditService.VerifyChain:input_type -> lobslaw.v1.VerifyChainRequest
-	135, // 491: lobslaw.v1.StorageService.AddMount:input_type -> lobslaw.v1.AddMountRequest
-	137, // 492: lobslaw.v1.StorageService.RemoveMount:input_type -> lobslaw.v1.RemoveMountRequest
-	139, // 493: lobslaw.v1.StorageService.ListMounts:input_type -> lobslaw.v1.ListMountsRequest
-	142, // 494: lobslaw.v1.SoulTuneService.GetSoulTune:input_type -> lobslaw.v1.GetSoulTuneRequest
-	144, // 495: lobslaw.v1.SoulTuneService.PutSoulTune:input_type -> lobslaw.v1.PutSoulTuneRequest
-	146, // 496: lobslaw.v1.SoulTuneService.RollbackSoulTune:input_type -> lobslaw.v1.RollbackSoulTuneRequest
-	166, // 497: lobslaw.v1.EnrolmentService.SubmitEnrolment:input_type -> lobslaw.v1.SubmitEnrolmentRequest
-	168, // 498: lobslaw.v1.EnrolmentService.PollEnrolment:input_type -> lobslaw.v1.PollEnrolmentRequest
-	170, // 499: lobslaw.v1.EnrolmentService.ListEnrolments:input_type -> lobslaw.v1.ListEnrolmentsRequest
-	172, // 500: lobslaw.v1.EnrolmentService.DecideEnrolment:input_type -> lobslaw.v1.DecideEnrolmentRequest
-	174, // 501: lobslaw.v1.TraceService.ListTurns:input_type -> lobslaw.v1.ListTurnsRequest
-	176, // 502: lobslaw.v1.TraceService.ReadTurn:input_type -> lobslaw.v1.ReadTurnRequest
-	179, // 503: lobslaw.v1.IdentityService.Rebind:input_type -> lobslaw.v1.RebindRequest
-	182, // 504: lobslaw.v1.SessionService.ListSessions:input_type -> lobslaw.v1.ListSessionsRequest
-	184, // 505: lobslaw.v1.SessionService.GetSession:input_type -> lobslaw.v1.GetSessionRequest
-	186, // 506: lobslaw.v1.SessionService.SearchSessions:input_type -> lobslaw.v1.SearchSessionsRequest
-	205, // 507: lobslaw.v1.ArchiveService.ExportArchive:input_type -> lobslaw.v1.ExportArchiveRequest
-	207, // 508: lobslaw.v1.ArchiveService.ImportArchive:input_type -> lobslaw.v1.ImportArchiveRequest
-	227, // 509: lobslaw.v1.AgentService.RunTurn:input_type -> lobslaw.v1.RunTurnRequest
-	228, // 510: lobslaw.v1.AgentService.ResumeTurn:input_type -> lobslaw.v1.ResumeTurnRequest
-	217, // 511: lobslaw.v1.AgentService.Ping:input_type -> lobslaw.v1.PingRequest
-	288, // 512: lobslaw.v1.TaskApprovalService.CreateTaskApproval:input_type -> lobslaw.v1.CreateTaskApprovalRequest
-	289, // 513: lobslaw.v1.TaskApprovalService.PauseTaskApproval:input_type -> lobslaw.v1.PauseTaskApprovalRequest
-	290, // 514: lobslaw.v1.TaskApprovalService.GetTaskApproval:input_type -> lobslaw.v1.GetTaskApprovalRequest
-	291, // 515: lobslaw.v1.TaskApprovalService.ListTaskApproval:input_type -> lobslaw.v1.ListTaskApprovalRequest
-	292, // 516: lobslaw.v1.TaskApprovalService.DecideTaskApproval:input_type -> lobslaw.v1.DecideTaskApprovalRequest
-	293, // 517: lobslaw.v1.TaskApprovalService.ClaimTaskApproval:input_type -> lobslaw.v1.ClaimTaskApprovalRequest
-	294, // 518: lobslaw.v1.TaskApprovalService.FinishTaskApproval:input_type -> lobslaw.v1.FinishTaskApprovalRequest
-	295, // 519: lobslaw.v1.TaskApprovalService.CancelTaskApproval:input_type -> lobslaw.v1.CancelTaskApprovalRequest
-	296, // 520: lobslaw.v1.TaskApprovalService.RestartTaskApproval:input_type -> lobslaw.v1.RestartTaskApprovalRequest
-	298, // 521: lobslaw.v1.TaskApprovalService.RecoverTaskApproval:input_type -> lobslaw.v1.RecoverTaskApprovalRequest
-	299, // 522: lobslaw.v1.TaskApprovalService.CheckGrantTaskApproval:input_type -> lobslaw.v1.CheckGrantTaskApprovalRequest
-	236, // 523: lobslaw.v1.ConsoleService.QueryConsole:input_type -> lobslaw.v1.QueryConsoleRequest
-	266, // 524: lobslaw.v1.ConsoleService.MutateConsole:input_type -> lobslaw.v1.MutateConsoleRequest
-	269, // 525: lobslaw.v1.ConsoleService.ChatConsole:input_type -> lobslaw.v1.ChatConsoleRequest
-	312, // 526: lobslaw.v1.UpgradeService.UpgradeStatus:input_type -> lobslaw.v1.UpgradeStatusRequest
-	314, // 527: lobslaw.v1.UpgradeService.ChangeUpgrade:input_type -> lobslaw.v1.ChangeUpgradeRequest
-	319, // 528: lobslaw.v1.SettingsService.ChangeSetting:input_type -> lobslaw.v1.ChangeSettingRequest
-	25,  // 529: lobslaw.v1.NodeService.Register:output_type -> lobslaw.v1.RegisterResponse
-	27,  // 530: lobslaw.v1.NodeService.Deregister:output_type -> lobslaw.v1.DeregisterResponse
-	29,  // 531: lobslaw.v1.NodeService.Heartbeat:output_type -> lobslaw.v1.HeartbeatResponse
-	31,  // 532: lobslaw.v1.NodeService.GetPeers:output_type -> lobslaw.v1.GetPeersResponse
-	33,  // 533: lobslaw.v1.NodeService.Reload:output_type -> lobslaw.v1.ReloadResponse
-	35,  // 534: lobslaw.v1.NodeService.AddMember:output_type -> lobslaw.v1.AddMemberResponse
-	23,  // 535: lobslaw.v1.NodeService.Propose:output_type -> lobslaw.v1.ProposeResponse
-	37,  // 536: lobslaw.v1.SkillService.ExportShare:output_type -> lobslaw.v1.ExportShareResponse
-	40,  // 537: lobslaw.v1.SkillService.InstallShare:output_type -> lobslaw.v1.InstallShareResponse
-	41,  // 538: lobslaw.v1.SkillService.ActivateShare:output_type -> lobslaw.v1.ActivateShareResponse
-	46,  // 539: lobslaw.v1.SkillService.ImportSkill:output_type -> lobslaw.v1.ImportSkillResponse
-	48,  // 540: lobslaw.v1.SkillService.ExportSkill:output_type -> lobslaw.v1.ExportSkillResponse
-	50,  // 541: lobslaw.v1.SkillService.ListSkills:output_type -> lobslaw.v1.ListSkillsResponse
-	52,  // 542: lobslaw.v1.SkillService.RemoveSkill:output_type -> lobslaw.v1.RemoveSkillResponse
-	54,  // 543: lobslaw.v1.SkillService.ActivateSkill:output_type -> lobslaw.v1.ActivateSkillResponse
-	56,  // 544: lobslaw.v1.SelfLearningService.ListArtefacts:output_type -> lobslaw.v1.ListArtefactsResponse
-	58,  // 545: lobslaw.v1.SelfLearningService.ApproveArtefact:output_type -> lobslaw.v1.ApproveArtefactResponse
-	60,  // 546: lobslaw.v1.SelfLearningService.DecideRevision:output_type -> lobslaw.v1.DecideRevisionResponse
-	62,  // 547: lobslaw.v1.SelfLearningService.ArchiveArtefact:output_type -> lobslaw.v1.ArchiveArtefactResponse
-	64,  // 548: lobslaw.v1.SelfLearningService.RestoreArtefact:output_type -> lobslaw.v1.RestoreArtefactResponse
-	66,  // 549: lobslaw.v1.SelfLearningService.ListArtefactHistory:output_type -> lobslaw.v1.ListArtefactHistoryResponse
-	68,  // 550: lobslaw.v1.SelfLearningService.RollbackArtefact:output_type -> lobslaw.v1.RollbackArtefactResponse
-	82,  // 551: lobslaw.v1.MemoryService.Store:output_type -> lobslaw.v1.StoreResponse
-	84,  // 552: lobslaw.v1.MemoryService.Recall:output_type -> lobslaw.v1.RecallResponse
-	86,  // 553: lobslaw.v1.MemoryService.Search:output_type -> lobslaw.v1.SearchResponse
-	88,  // 554: lobslaw.v1.MemoryService.EpisodicAdd:output_type -> lobslaw.v1.EpisodicAddResponse
-	90,  // 555: lobslaw.v1.MemoryService.Dream:output_type -> lobslaw.v1.DreamResponse
-	92,  // 556: lobslaw.v1.MemoryService.Forget:output_type -> lobslaw.v1.ForgetResponse
-	94,  // 557: lobslaw.v1.MemoryService.Reembed:output_type -> lobslaw.v1.ReembedResponse
-	96,  // 558: lobslaw.v1.MemoryService.FindClusters:output_type -> lobslaw.v1.FindClustersResponse
-	70,  // 559: lobslaw.v1.MemoryService.ListRecords:output_type -> lobslaw.v1.ListRecordsResponse
-	72,  // 560: lobslaw.v1.MemoryService.GetRecord:output_type -> lobslaw.v1.GetRecordResponse
-	74,  // 561: lobslaw.v1.MemoryService.ListConsolidations:output_type -> lobslaw.v1.ListConsolidationsResponse
-	77,  // 562: lobslaw.v1.MemoryService.SetRecordVisibility:output_type -> lobslaw.v1.SetRecordVisibilityResponse
-	107, // 563: lobslaw.v1.PolicyService.Evaluate:output_type -> lobslaw.v1.EvaluateResponse
-	109, // 564: lobslaw.v1.PolicyService.SyncRules:output_type -> lobslaw.v1.SyncRulesResponse
-	111, // 565: lobslaw.v1.PolicyService.AddRule:output_type -> lobslaw.v1.AddRuleResponse
-	113, // 566: lobslaw.v1.PolicyService.RevokeApprovalRules:output_type -> lobslaw.v1.RevokeApprovalRulesResponse
-	115, // 567: lobslaw.v1.PolicyService.RequestConfirmation:output_type -> lobslaw.v1.RequestConfirmationResponse
-	100, // 568: lobslaw.v1.PolicyService.ListSessionGrants:output_type -> lobslaw.v1.ListSessionGrantsResponse
-	102, // 569: lobslaw.v1.PolicyService.RevokeSessionGrants:output_type -> lobslaw.v1.RevokeSessionGrantsResponse
-	122, // 570: lobslaw.v1.PlanService.GetPlan:output_type -> lobslaw.v1.GetPlanResponse
-	124, // 571: lobslaw.v1.PlanService.AddCommitment:output_type -> lobslaw.v1.AddCommitmentResponse
-	126, // 572: lobslaw.v1.PlanService.CancelCommitment:output_type -> lobslaw.v1.CancelCommitmentResponse
-	129, // 573: lobslaw.v1.AuditService.Append:output_type -> lobslaw.v1.AppendResponse
-	131, // 574: lobslaw.v1.AuditService.Query:output_type -> lobslaw.v1.QueryResponse
-	133, // 575: lobslaw.v1.AuditService.VerifyChain:output_type -> lobslaw.v1.VerifyChainResponse
-	136, // 576: lobslaw.v1.StorageService.AddMount:output_type -> lobslaw.v1.AddMountResponse
-	138, // 577: lobslaw.v1.StorageService.RemoveMount:output_type -> lobslaw.v1.RemoveMountResponse
-	140, // 578: lobslaw.v1.StorageService.ListMounts:output_type -> lobslaw.v1.ListMountsResponse
-	143, // 579: lobslaw.v1.SoulTuneService.GetSoulTune:output_type -> lobslaw.v1.GetSoulTuneResponse
-	145, // 580: lobslaw.v1.SoulTuneService.PutSoulTune:output_type -> lobslaw.v1.PutSoulTuneResponse
-	147, // 581: lobslaw.v1.SoulTuneService.RollbackSoulTune:output_type -> lobslaw.v1.RollbackSoulTuneResponse
-	167, // 582: lobslaw.v1.EnrolmentService.SubmitEnrolment:output_type -> lobslaw.v1.SubmitEnrolmentResponse
-	169, // 583: lobslaw.v1.EnrolmentService.PollEnrolment:output_type -> lobslaw.v1.PollEnrolmentResponse
-	171, // 584: lobslaw.v1.EnrolmentService.ListEnrolments:output_type -> lobslaw.v1.ListEnrolmentsResponse
-	173, // 585: lobslaw.v1.EnrolmentService.DecideEnrolment:output_type -> lobslaw.v1.DecideEnrolmentResponse
-	175, // 586: lobslaw.v1.TraceService.ListTurns:output_type -> lobslaw.v1.ListTurnsResponse
-	177, // 587: lobslaw.v1.TraceService.ReadTurn:output_type -> lobslaw.v1.ReadTurnResponse
-	180, // 588: lobslaw.v1.IdentityService.Rebind:output_type -> lobslaw.v1.RebindResponse
-	183, // 589: lobslaw.v1.SessionService.ListSessions:output_type -> lobslaw.v1.ListSessionsResponse
-	185, // 590: lobslaw.v1.SessionService.GetSession:output_type -> lobslaw.v1.GetSessionResponse
-	189, // 591: lobslaw.v1.SessionService.SearchSessions:output_type -> lobslaw.v1.SearchSessionsResponse
-	206, // 592: lobslaw.v1.ArchiveService.ExportArchive:output_type -> lobslaw.v1.ExportArchiveResponse
-	208, // 593: lobslaw.v1.ArchiveService.ImportArchive:output_type -> lobslaw.v1.ImportArchiveResponse
-	229, // 594: lobslaw.v1.AgentService.RunTurn:output_type -> lobslaw.v1.RunTurnResponse
-	230, // 595: lobslaw.v1.AgentService.ResumeTurn:output_type -> lobslaw.v1.ResumeTurnResponse
-	218, // 596: lobslaw.v1.AgentService.Ping:output_type -> lobslaw.v1.PingResponse
-	300, // 597: lobslaw.v1.TaskApprovalService.CreateTaskApproval:output_type -> lobslaw.v1.CreateTaskApprovalResponse
-	301, // 598: lobslaw.v1.TaskApprovalService.PauseTaskApproval:output_type -> lobslaw.v1.PauseTaskApprovalResponse
-	302, // 599: lobslaw.v1.TaskApprovalService.GetTaskApproval:output_type -> lobslaw.v1.GetTaskApprovalResponse
-	303, // 600: lobslaw.v1.TaskApprovalService.ListTaskApproval:output_type -> lobslaw.v1.ListTaskApprovalResponse
-	304, // 601: lobslaw.v1.TaskApprovalService.DecideTaskApproval:output_type -> lobslaw.v1.DecideTaskApprovalResponse
-	305, // 602: lobslaw.v1.TaskApprovalService.ClaimTaskApproval:output_type -> lobslaw.v1.ClaimTaskApprovalResponse
-	306, // 603: lobslaw.v1.TaskApprovalService.FinishTaskApproval:output_type -> lobslaw.v1.FinishTaskApprovalResponse
-	307, // 604: lobslaw.v1.TaskApprovalService.CancelTaskApproval:output_type -> lobslaw.v1.CancelTaskApprovalResponse
-	297, // 605: lobslaw.v1.TaskApprovalService.RestartTaskApproval:output_type -> lobslaw.v1.RestartTaskApprovalResponse
-	308, // 606: lobslaw.v1.TaskApprovalService.RecoverTaskApproval:output_type -> lobslaw.v1.RecoverTaskApprovalResponse
-	309, // 607: lobslaw.v1.TaskApprovalService.CheckGrantTaskApproval:output_type -> lobslaw.v1.CheckGrantTaskApprovalResponse
-	259, // 608: lobslaw.v1.ConsoleService.QueryConsole:output_type -> lobslaw.v1.QueryConsoleResponse
-	268, // 609: lobslaw.v1.ConsoleService.MutateConsole:output_type -> lobslaw.v1.MutateConsoleResponse
-	282, // 610: lobslaw.v1.ConsoleService.ChatConsole:output_type -> lobslaw.v1.ChatConsoleResponse
-	313, // 611: lobslaw.v1.UpgradeService.UpgradeStatus:output_type -> lobslaw.v1.UpgradeStatusResponse
-	316, // 612: lobslaw.v1.UpgradeService.ChangeUpgrade:output_type -> lobslaw.v1.ChangeUpgradeResponse
-	320, // 613: lobslaw.v1.SettingsService.ChangeSetting:output_type -> lobslaw.v1.ChangeSettingResponse
-	529, // [529:614] is the sub-list for method output_type
-	444, // [444:529] is the sub-list for method input_type
-	444, // [444:444] is the sub-list for extension type_name
-	444, // [444:444] is the sub-list for extension extendee
-	0,   // [0:444] is the sub-list for field type_name
+	280, // 379: lobslaw.v1.ChatConsoleResponse.queued:type_name -> lobslaw.v1.ConsoleProgress
+	280, // 380: lobslaw.v1.ChatConsoleResponse.started:type_name -> lobslaw.v1.ConsoleProgress
+	287, // 381: lobslaw.v1.TaskAdmission.task:type_name -> lobslaw.v1.TaskApprovalRecord
+	156, // 382: lobslaw.v1.TaskAdmission.inbox:type_name -> lobslaw.v1.BotInboxItem
+	287, // 383: lobslaw.v1.TaskRestart.task:type_name -> lobslaw.v1.TaskApprovalRecord
+	156, // 384: lobslaw.v1.TaskRestart.inbox:type_name -> lobslaw.v1.BotInboxItem
+	343, // 385: lobslaw.v1.TaskRestartAudit.restarted_at:type_name -> google.protobuf.Timestamp
+	226, // 386: lobslaw.v1.TaskRestartAudit.receipts:type_name -> lobslaw.v1.TurnToolInvocation
+	224, // 387: lobslaw.v1.TaskRestartAudit.budget_spent:type_name -> lobslaw.v1.TaskBudget
+	191, // 388: lobslaw.v1.TaskApprovalRecord.transcript:type_name -> lobslaw.v1.SessionMessage
+	226, // 389: lobslaw.v1.TaskApprovalRecord.receipts:type_name -> lobslaw.v1.TurnToolInvocation
+	17,  // 390: lobslaw.v1.TaskApprovalRecord.state:type_name -> lobslaw.v1.TaskApprovalState
+	343, // 391: lobslaw.v1.TaskApprovalRecord.expires_at:type_name -> google.protobuf.Timestamp
+	223, // 392: lobslaw.v1.TaskApprovalRecord.operation:type_name -> lobslaw.v1.TaskOperation
+	215, // 393: lobslaw.v1.TaskApprovalRecord.continuation:type_name -> lobslaw.v1.Continuation
+	283, // 394: lobslaw.v1.TaskApprovalRecord.grants:type_name -> lobslaw.v1.TaskGrant
+	343, // 395: lobslaw.v1.TaskApprovalRecord.decided_at:type_name -> google.protobuf.Timestamp
+	343, // 396: lobslaw.v1.TaskApprovalRecord.claim_expires_at:type_name -> google.protobuf.Timestamp
+	343, // 397: lobslaw.v1.TaskApprovalRecord.created_at:type_name -> google.protobuf.Timestamp
+	224, // 398: lobslaw.v1.TaskApprovalRecord.budget_policy:type_name -> lobslaw.v1.TaskBudget
+	224, // 399: lobslaw.v1.TaskApprovalRecord.budget_limits:type_name -> lobslaw.v1.TaskBudget
+	224, // 400: lobslaw.v1.TaskApprovalRecord.budget_spent:type_name -> lobslaw.v1.TaskBudget
+	2,   // 401: lobslaw.v1.TaskApprovalRecord.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
+	152, // 402: lobslaw.v1.TaskApprovalRecord.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
+	286, // 403: lobslaw.v1.TaskApprovalRecord.restarts:type_name -> lobslaw.v1.TaskRestartAudit
+	224, // 404: lobslaw.v1.TaskApprovalRecord.initial_budget_policy:type_name -> lobslaw.v1.TaskBudget
+	156, // 405: lobslaw.v1.CreateTaskApprovalRequest.inbox:type_name -> lobslaw.v1.BotInboxItem
+	224, // 406: lobslaw.v1.CreateTaskApprovalRequest.budget_policy:type_name -> lobslaw.v1.TaskBudget
+	343, // 407: lobslaw.v1.CreateTaskApprovalRequest.expires_at:type_name -> google.protobuf.Timestamp
+	226, // 408: lobslaw.v1.PauseTaskApprovalRequest.receipts:type_name -> lobslaw.v1.TurnToolInvocation
+	223, // 409: lobslaw.v1.PauseTaskApprovalRequest.operation:type_name -> lobslaw.v1.TaskOperation
+	215, // 410: lobslaw.v1.PauseTaskApprovalRequest.continuation:type_name -> lobslaw.v1.Continuation
+	224, // 411: lobslaw.v1.PauseTaskApprovalRequest.budget_policy:type_name -> lobslaw.v1.TaskBudget
+	224, // 412: lobslaw.v1.PauseTaskApprovalRequest.budget_limits:type_name -> lobslaw.v1.TaskBudget
+	18,  // 413: lobslaw.v1.DecideTaskApprovalRequest.choice:type_name -> lobslaw.v1.TaskApprovalChoice
+	224, // 414: lobslaw.v1.DecideTaskApprovalRequest.extra_budget:type_name -> lobslaw.v1.TaskBudget
+	156, // 415: lobslaw.v1.ClaimTaskApprovalRequest.claimed_inbox:type_name -> lobslaw.v1.BotInboxItem
+	224, // 416: lobslaw.v1.ClaimTaskApprovalRequest.budget_policy:type_name -> lobslaw.v1.TaskBudget
+	191, // 417: lobslaw.v1.FinishTaskApprovalRequest.transcript:type_name -> lobslaw.v1.SessionMessage
+	226, // 418: lobslaw.v1.FinishTaskApprovalRequest.receipts:type_name -> lobslaw.v1.TurnToolInvocation
+	224, // 419: lobslaw.v1.FinishTaskApprovalRequest.budget_spent:type_name -> lobslaw.v1.TaskBudget
+	2,   // 420: lobslaw.v1.FinishTaskApprovalRequest.connector_provenance:type_name -> lobslaw.v1.ConnectorProvenance
+	152, // 421: lobslaw.v1.FinishTaskApprovalRequest.work_restrictions:type_name -> lobslaw.v1.WorkRestrictions
+	287, // 422: lobslaw.v1.RestartTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	156, // 423: lobslaw.v1.CreateTaskApprovalResponse.inbox:type_name -> lobslaw.v1.BotInboxItem
+	287, // 424: lobslaw.v1.CreateTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	287, // 425: lobslaw.v1.PauseTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	287, // 426: lobslaw.v1.GetTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	287, // 427: lobslaw.v1.ListTaskApprovalResponse.records:type_name -> lobslaw.v1.TaskApprovalRecord
+	287, // 428: lobslaw.v1.DecideTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	156, // 429: lobslaw.v1.ClaimTaskApprovalResponse.inbox:type_name -> lobslaw.v1.BotInboxItem
+	287, // 430: lobslaw.v1.ClaimTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	287, // 431: lobslaw.v1.FinishTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	287, // 432: lobslaw.v1.CancelTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	287, // 433: lobslaw.v1.RecoverTaskApprovalResponse.record:type_name -> lobslaw.v1.TaskApprovalRecord
+	245, // 434: lobslaw.v1.ConsoleNotificationPage.items:type_name -> lobslaw.v1.ConsoleInboxItem
+	315, // 435: lobslaw.v1.UpgradeStatusResponse.prepared:type_name -> lobslaw.v1.UpgradeCommand
+	313, // 436: lobslaw.v1.ChangeUpgradeResponse.status:type_name -> lobslaw.v1.UpgradeStatusResponse
+	343, // 437: lobslaw.v1.EmbedOutboxRecord.retry_after:type_name -> google.protobuf.Timestamp
+	317, // 438: lobslaw.v1.EmbedOutboxUpdate.entry:type_name -> lobslaw.v1.EmbedOutboxRecord
+	78,  // 439: lobslaw.v1.EmbedOutboxUpdate.vector:type_name -> lobslaw.v1.VectorRecord
+	231, // 440: lobslaw.v1.ChangeSettingRequest.identity:type_name -> lobslaw.v1.ConsoleIdentity
+	323, // 441: lobslaw.v1.ConsoleContextUsage.overflow:type_name -> lobslaw.v1.ContextOverflowBreakdown
+	151, // 442: lobslaw.v1.BotRecord.MessageCeilingsEntry.value:type_name -> lobslaw.v1.ToolCeiling
+	158, // 443: lobslaw.v1.CredentialRecord.AllowedScopesPerSkillEntry.value:type_name -> lobslaw.v1.AllowedScopes
+	151, // 444: lobslaw.v1.ConsoleBot.MessageCeilingsEntry.value:type_name -> lobslaw.v1.ToolCeiling
+	151, // 445: lobslaw.v1.ConsoleCeilings.ValuesEntry.value:type_name -> lobslaw.v1.ToolCeiling
+	24,  // 446: lobslaw.v1.NodeService.Register:input_type -> lobslaw.v1.RegisterRequest
+	26,  // 447: lobslaw.v1.NodeService.Deregister:input_type -> lobslaw.v1.DeregisterRequest
+	28,  // 448: lobslaw.v1.NodeService.Heartbeat:input_type -> lobslaw.v1.HeartbeatRequest
+	30,  // 449: lobslaw.v1.NodeService.GetPeers:input_type -> lobslaw.v1.GetPeersRequest
+	32,  // 450: lobslaw.v1.NodeService.Reload:input_type -> lobslaw.v1.ReloadRequest
+	34,  // 451: lobslaw.v1.NodeService.AddMember:input_type -> lobslaw.v1.AddMemberRequest
+	22,  // 452: lobslaw.v1.NodeService.Propose:input_type -> lobslaw.v1.ProposeRequest
+	36,  // 453: lobslaw.v1.SkillService.ExportShare:input_type -> lobslaw.v1.ExportShareRequest
+	38,  // 454: lobslaw.v1.SkillService.InstallShare:input_type -> lobslaw.v1.InstallShareRequest
+	39,  // 455: lobslaw.v1.SkillService.ActivateShare:input_type -> lobslaw.v1.ActivateShareRequest
+	45,  // 456: lobslaw.v1.SkillService.ImportSkill:input_type -> lobslaw.v1.ImportSkillRequest
+	47,  // 457: lobslaw.v1.SkillService.ExportSkill:input_type -> lobslaw.v1.ExportSkillRequest
+	49,  // 458: lobslaw.v1.SkillService.ListSkills:input_type -> lobslaw.v1.ListSkillsRequest
+	51,  // 459: lobslaw.v1.SkillService.RemoveSkill:input_type -> lobslaw.v1.RemoveSkillRequest
+	53,  // 460: lobslaw.v1.SkillService.ActivateSkill:input_type -> lobslaw.v1.ActivateSkillRequest
+	55,  // 461: lobslaw.v1.SelfLearningService.ListArtefacts:input_type -> lobslaw.v1.ListArtefactsRequest
+	57,  // 462: lobslaw.v1.SelfLearningService.ApproveArtefact:input_type -> lobslaw.v1.ApproveArtefactRequest
+	59,  // 463: lobslaw.v1.SelfLearningService.DecideRevision:input_type -> lobslaw.v1.DecideRevisionRequest
+	61,  // 464: lobslaw.v1.SelfLearningService.ArchiveArtefact:input_type -> lobslaw.v1.ArchiveArtefactRequest
+	63,  // 465: lobslaw.v1.SelfLearningService.RestoreArtefact:input_type -> lobslaw.v1.RestoreArtefactRequest
+	65,  // 466: lobslaw.v1.SelfLearningService.ListArtefactHistory:input_type -> lobslaw.v1.ListArtefactHistoryRequest
+	67,  // 467: lobslaw.v1.SelfLearningService.RollbackArtefact:input_type -> lobslaw.v1.RollbackArtefactRequest
+	81,  // 468: lobslaw.v1.MemoryService.Store:input_type -> lobslaw.v1.StoreRequest
+	83,  // 469: lobslaw.v1.MemoryService.Recall:input_type -> lobslaw.v1.RecallRequest
+	85,  // 470: lobslaw.v1.MemoryService.Search:input_type -> lobslaw.v1.SearchRequest
+	87,  // 471: lobslaw.v1.MemoryService.EpisodicAdd:input_type -> lobslaw.v1.EpisodicAddRequest
+	89,  // 472: lobslaw.v1.MemoryService.Dream:input_type -> lobslaw.v1.DreamRequest
+	91,  // 473: lobslaw.v1.MemoryService.Forget:input_type -> lobslaw.v1.ForgetRequest
+	93,  // 474: lobslaw.v1.MemoryService.Reembed:input_type -> lobslaw.v1.ReembedRequest
+	95,  // 475: lobslaw.v1.MemoryService.FindClusters:input_type -> lobslaw.v1.FindClustersRequest
+	69,  // 476: lobslaw.v1.MemoryService.ListRecords:input_type -> lobslaw.v1.ListRecordsRequest
+	71,  // 477: lobslaw.v1.MemoryService.GetRecord:input_type -> lobslaw.v1.GetRecordRequest
+	73,  // 478: lobslaw.v1.MemoryService.ListConsolidations:input_type -> lobslaw.v1.ListConsolidationsRequest
+	75,  // 479: lobslaw.v1.MemoryService.SetRecordVisibility:input_type -> lobslaw.v1.SetRecordVisibilityRequest
+	106, // 480: lobslaw.v1.PolicyService.Evaluate:input_type -> lobslaw.v1.EvaluateRequest
+	108, // 481: lobslaw.v1.PolicyService.SyncRules:input_type -> lobslaw.v1.SyncRulesRequest
+	110, // 482: lobslaw.v1.PolicyService.AddRule:input_type -> lobslaw.v1.AddRuleRequest
+	112, // 483: lobslaw.v1.PolicyService.RevokeApprovalRules:input_type -> lobslaw.v1.RevokeApprovalRulesRequest
+	114, // 484: lobslaw.v1.PolicyService.RequestConfirmation:input_type -> lobslaw.v1.RequestConfirmationRequest
+	99,  // 485: lobslaw.v1.PolicyService.ListSessionGrants:input_type -> lobslaw.v1.ListSessionGrantsRequest
+	101, // 486: lobslaw.v1.PolicyService.RevokeSessionGrants:input_type -> lobslaw.v1.RevokeSessionGrantsRequest
+	121, // 487: lobslaw.v1.PlanService.GetPlan:input_type -> lobslaw.v1.GetPlanRequest
+	123, // 488: lobslaw.v1.PlanService.AddCommitment:input_type -> lobslaw.v1.AddCommitmentRequest
+	125, // 489: lobslaw.v1.PlanService.CancelCommitment:input_type -> lobslaw.v1.CancelCommitmentRequest
+	128, // 490: lobslaw.v1.AuditService.Append:input_type -> lobslaw.v1.AppendRequest
+	130, // 491: lobslaw.v1.AuditService.Query:input_type -> lobslaw.v1.QueryRequest
+	132, // 492: lobslaw.v1.AuditService.VerifyChain:input_type -> lobslaw.v1.VerifyChainRequest
+	135, // 493: lobslaw.v1.StorageService.AddMount:input_type -> lobslaw.v1.AddMountRequest
+	137, // 494: lobslaw.v1.StorageService.RemoveMount:input_type -> lobslaw.v1.RemoveMountRequest
+	139, // 495: lobslaw.v1.StorageService.ListMounts:input_type -> lobslaw.v1.ListMountsRequest
+	142, // 496: lobslaw.v1.SoulTuneService.GetSoulTune:input_type -> lobslaw.v1.GetSoulTuneRequest
+	144, // 497: lobslaw.v1.SoulTuneService.PutSoulTune:input_type -> lobslaw.v1.PutSoulTuneRequest
+	146, // 498: lobslaw.v1.SoulTuneService.RollbackSoulTune:input_type -> lobslaw.v1.RollbackSoulTuneRequest
+	166, // 499: lobslaw.v1.EnrolmentService.SubmitEnrolment:input_type -> lobslaw.v1.SubmitEnrolmentRequest
+	168, // 500: lobslaw.v1.EnrolmentService.PollEnrolment:input_type -> lobslaw.v1.PollEnrolmentRequest
+	170, // 501: lobslaw.v1.EnrolmentService.ListEnrolments:input_type -> lobslaw.v1.ListEnrolmentsRequest
+	172, // 502: lobslaw.v1.EnrolmentService.DecideEnrolment:input_type -> lobslaw.v1.DecideEnrolmentRequest
+	174, // 503: lobslaw.v1.TraceService.ListTurns:input_type -> lobslaw.v1.ListTurnsRequest
+	176, // 504: lobslaw.v1.TraceService.ReadTurn:input_type -> lobslaw.v1.ReadTurnRequest
+	179, // 505: lobslaw.v1.IdentityService.Rebind:input_type -> lobslaw.v1.RebindRequest
+	182, // 506: lobslaw.v1.SessionService.ListSessions:input_type -> lobslaw.v1.ListSessionsRequest
+	184, // 507: lobslaw.v1.SessionService.GetSession:input_type -> lobslaw.v1.GetSessionRequest
+	186, // 508: lobslaw.v1.SessionService.SearchSessions:input_type -> lobslaw.v1.SearchSessionsRequest
+	205, // 509: lobslaw.v1.ArchiveService.ExportArchive:input_type -> lobslaw.v1.ExportArchiveRequest
+	207, // 510: lobslaw.v1.ArchiveService.ImportArchive:input_type -> lobslaw.v1.ImportArchiveRequest
+	227, // 511: lobslaw.v1.AgentService.RunTurn:input_type -> lobslaw.v1.RunTurnRequest
+	228, // 512: lobslaw.v1.AgentService.ResumeTurn:input_type -> lobslaw.v1.ResumeTurnRequest
+	217, // 513: lobslaw.v1.AgentService.Ping:input_type -> lobslaw.v1.PingRequest
+	288, // 514: lobslaw.v1.TaskApprovalService.CreateTaskApproval:input_type -> lobslaw.v1.CreateTaskApprovalRequest
+	289, // 515: lobslaw.v1.TaskApprovalService.PauseTaskApproval:input_type -> lobslaw.v1.PauseTaskApprovalRequest
+	290, // 516: lobslaw.v1.TaskApprovalService.GetTaskApproval:input_type -> lobslaw.v1.GetTaskApprovalRequest
+	291, // 517: lobslaw.v1.TaskApprovalService.ListTaskApproval:input_type -> lobslaw.v1.ListTaskApprovalRequest
+	292, // 518: lobslaw.v1.TaskApprovalService.DecideTaskApproval:input_type -> lobslaw.v1.DecideTaskApprovalRequest
+	293, // 519: lobslaw.v1.TaskApprovalService.ClaimTaskApproval:input_type -> lobslaw.v1.ClaimTaskApprovalRequest
+	294, // 520: lobslaw.v1.TaskApprovalService.FinishTaskApproval:input_type -> lobslaw.v1.FinishTaskApprovalRequest
+	295, // 521: lobslaw.v1.TaskApprovalService.CancelTaskApproval:input_type -> lobslaw.v1.CancelTaskApprovalRequest
+	296, // 522: lobslaw.v1.TaskApprovalService.RestartTaskApproval:input_type -> lobslaw.v1.RestartTaskApprovalRequest
+	298, // 523: lobslaw.v1.TaskApprovalService.RecoverTaskApproval:input_type -> lobslaw.v1.RecoverTaskApprovalRequest
+	299, // 524: lobslaw.v1.TaskApprovalService.CheckGrantTaskApproval:input_type -> lobslaw.v1.CheckGrantTaskApprovalRequest
+	236, // 525: lobslaw.v1.ConsoleService.QueryConsole:input_type -> lobslaw.v1.QueryConsoleRequest
+	266, // 526: lobslaw.v1.ConsoleService.MutateConsole:input_type -> lobslaw.v1.MutateConsoleRequest
+	269, // 527: lobslaw.v1.ConsoleService.ChatConsole:input_type -> lobslaw.v1.ChatConsoleRequest
+	312, // 528: lobslaw.v1.UpgradeService.UpgradeStatus:input_type -> lobslaw.v1.UpgradeStatusRequest
+	314, // 529: lobslaw.v1.UpgradeService.ChangeUpgrade:input_type -> lobslaw.v1.ChangeUpgradeRequest
+	319, // 530: lobslaw.v1.SettingsService.ChangeSetting:input_type -> lobslaw.v1.ChangeSettingRequest
+	25,  // 531: lobslaw.v1.NodeService.Register:output_type -> lobslaw.v1.RegisterResponse
+	27,  // 532: lobslaw.v1.NodeService.Deregister:output_type -> lobslaw.v1.DeregisterResponse
+	29,  // 533: lobslaw.v1.NodeService.Heartbeat:output_type -> lobslaw.v1.HeartbeatResponse
+	31,  // 534: lobslaw.v1.NodeService.GetPeers:output_type -> lobslaw.v1.GetPeersResponse
+	33,  // 535: lobslaw.v1.NodeService.Reload:output_type -> lobslaw.v1.ReloadResponse
+	35,  // 536: lobslaw.v1.NodeService.AddMember:output_type -> lobslaw.v1.AddMemberResponse
+	23,  // 537: lobslaw.v1.NodeService.Propose:output_type -> lobslaw.v1.ProposeResponse
+	37,  // 538: lobslaw.v1.SkillService.ExportShare:output_type -> lobslaw.v1.ExportShareResponse
+	40,  // 539: lobslaw.v1.SkillService.InstallShare:output_type -> lobslaw.v1.InstallShareResponse
+	41,  // 540: lobslaw.v1.SkillService.ActivateShare:output_type -> lobslaw.v1.ActivateShareResponse
+	46,  // 541: lobslaw.v1.SkillService.ImportSkill:output_type -> lobslaw.v1.ImportSkillResponse
+	48,  // 542: lobslaw.v1.SkillService.ExportSkill:output_type -> lobslaw.v1.ExportSkillResponse
+	50,  // 543: lobslaw.v1.SkillService.ListSkills:output_type -> lobslaw.v1.ListSkillsResponse
+	52,  // 544: lobslaw.v1.SkillService.RemoveSkill:output_type -> lobslaw.v1.RemoveSkillResponse
+	54,  // 545: lobslaw.v1.SkillService.ActivateSkill:output_type -> lobslaw.v1.ActivateSkillResponse
+	56,  // 546: lobslaw.v1.SelfLearningService.ListArtefacts:output_type -> lobslaw.v1.ListArtefactsResponse
+	58,  // 547: lobslaw.v1.SelfLearningService.ApproveArtefact:output_type -> lobslaw.v1.ApproveArtefactResponse
+	60,  // 548: lobslaw.v1.SelfLearningService.DecideRevision:output_type -> lobslaw.v1.DecideRevisionResponse
+	62,  // 549: lobslaw.v1.SelfLearningService.ArchiveArtefact:output_type -> lobslaw.v1.ArchiveArtefactResponse
+	64,  // 550: lobslaw.v1.SelfLearningService.RestoreArtefact:output_type -> lobslaw.v1.RestoreArtefactResponse
+	66,  // 551: lobslaw.v1.SelfLearningService.ListArtefactHistory:output_type -> lobslaw.v1.ListArtefactHistoryResponse
+	68,  // 552: lobslaw.v1.SelfLearningService.RollbackArtefact:output_type -> lobslaw.v1.RollbackArtefactResponse
+	82,  // 553: lobslaw.v1.MemoryService.Store:output_type -> lobslaw.v1.StoreResponse
+	84,  // 554: lobslaw.v1.MemoryService.Recall:output_type -> lobslaw.v1.RecallResponse
+	86,  // 555: lobslaw.v1.MemoryService.Search:output_type -> lobslaw.v1.SearchResponse
+	88,  // 556: lobslaw.v1.MemoryService.EpisodicAdd:output_type -> lobslaw.v1.EpisodicAddResponse
+	90,  // 557: lobslaw.v1.MemoryService.Dream:output_type -> lobslaw.v1.DreamResponse
+	92,  // 558: lobslaw.v1.MemoryService.Forget:output_type -> lobslaw.v1.ForgetResponse
+	94,  // 559: lobslaw.v1.MemoryService.Reembed:output_type -> lobslaw.v1.ReembedResponse
+	96,  // 560: lobslaw.v1.MemoryService.FindClusters:output_type -> lobslaw.v1.FindClustersResponse
+	70,  // 561: lobslaw.v1.MemoryService.ListRecords:output_type -> lobslaw.v1.ListRecordsResponse
+	72,  // 562: lobslaw.v1.MemoryService.GetRecord:output_type -> lobslaw.v1.GetRecordResponse
+	74,  // 563: lobslaw.v1.MemoryService.ListConsolidations:output_type -> lobslaw.v1.ListConsolidationsResponse
+	77,  // 564: lobslaw.v1.MemoryService.SetRecordVisibility:output_type -> lobslaw.v1.SetRecordVisibilityResponse
+	107, // 565: lobslaw.v1.PolicyService.Evaluate:output_type -> lobslaw.v1.EvaluateResponse
+	109, // 566: lobslaw.v1.PolicyService.SyncRules:output_type -> lobslaw.v1.SyncRulesResponse
+	111, // 567: lobslaw.v1.PolicyService.AddRule:output_type -> lobslaw.v1.AddRuleResponse
+	113, // 568: lobslaw.v1.PolicyService.RevokeApprovalRules:output_type -> lobslaw.v1.RevokeApprovalRulesResponse
+	115, // 569: lobslaw.v1.PolicyService.RequestConfirmation:output_type -> lobslaw.v1.RequestConfirmationResponse
+	100, // 570: lobslaw.v1.PolicyService.ListSessionGrants:output_type -> lobslaw.v1.ListSessionGrantsResponse
+	102, // 571: lobslaw.v1.PolicyService.RevokeSessionGrants:output_type -> lobslaw.v1.RevokeSessionGrantsResponse
+	122, // 572: lobslaw.v1.PlanService.GetPlan:output_type -> lobslaw.v1.GetPlanResponse
+	124, // 573: lobslaw.v1.PlanService.AddCommitment:output_type -> lobslaw.v1.AddCommitmentResponse
+	126, // 574: lobslaw.v1.PlanService.CancelCommitment:output_type -> lobslaw.v1.CancelCommitmentResponse
+	129, // 575: lobslaw.v1.AuditService.Append:output_type -> lobslaw.v1.AppendResponse
+	131, // 576: lobslaw.v1.AuditService.Query:output_type -> lobslaw.v1.QueryResponse
+	133, // 577: lobslaw.v1.AuditService.VerifyChain:output_type -> lobslaw.v1.VerifyChainResponse
+	136, // 578: lobslaw.v1.StorageService.AddMount:output_type -> lobslaw.v1.AddMountResponse
+	138, // 579: lobslaw.v1.StorageService.RemoveMount:output_type -> lobslaw.v1.RemoveMountResponse
+	140, // 580: lobslaw.v1.StorageService.ListMounts:output_type -> lobslaw.v1.ListMountsResponse
+	143, // 581: lobslaw.v1.SoulTuneService.GetSoulTune:output_type -> lobslaw.v1.GetSoulTuneResponse
+	145, // 582: lobslaw.v1.SoulTuneService.PutSoulTune:output_type -> lobslaw.v1.PutSoulTuneResponse
+	147, // 583: lobslaw.v1.SoulTuneService.RollbackSoulTune:output_type -> lobslaw.v1.RollbackSoulTuneResponse
+	167, // 584: lobslaw.v1.EnrolmentService.SubmitEnrolment:output_type -> lobslaw.v1.SubmitEnrolmentResponse
+	169, // 585: lobslaw.v1.EnrolmentService.PollEnrolment:output_type -> lobslaw.v1.PollEnrolmentResponse
+	171, // 586: lobslaw.v1.EnrolmentService.ListEnrolments:output_type -> lobslaw.v1.ListEnrolmentsResponse
+	173, // 587: lobslaw.v1.EnrolmentService.DecideEnrolment:output_type -> lobslaw.v1.DecideEnrolmentResponse
+	175, // 588: lobslaw.v1.TraceService.ListTurns:output_type -> lobslaw.v1.ListTurnsResponse
+	177, // 589: lobslaw.v1.TraceService.ReadTurn:output_type -> lobslaw.v1.ReadTurnResponse
+	180, // 590: lobslaw.v1.IdentityService.Rebind:output_type -> lobslaw.v1.RebindResponse
+	183, // 591: lobslaw.v1.SessionService.ListSessions:output_type -> lobslaw.v1.ListSessionsResponse
+	185, // 592: lobslaw.v1.SessionService.GetSession:output_type -> lobslaw.v1.GetSessionResponse
+	189, // 593: lobslaw.v1.SessionService.SearchSessions:output_type -> lobslaw.v1.SearchSessionsResponse
+	206, // 594: lobslaw.v1.ArchiveService.ExportArchive:output_type -> lobslaw.v1.ExportArchiveResponse
+	208, // 595: lobslaw.v1.ArchiveService.ImportArchive:output_type -> lobslaw.v1.ImportArchiveResponse
+	229, // 596: lobslaw.v1.AgentService.RunTurn:output_type -> lobslaw.v1.RunTurnResponse
+	230, // 597: lobslaw.v1.AgentService.ResumeTurn:output_type -> lobslaw.v1.ResumeTurnResponse
+	218, // 598: lobslaw.v1.AgentService.Ping:output_type -> lobslaw.v1.PingResponse
+	300, // 599: lobslaw.v1.TaskApprovalService.CreateTaskApproval:output_type -> lobslaw.v1.CreateTaskApprovalResponse
+	301, // 600: lobslaw.v1.TaskApprovalService.PauseTaskApproval:output_type -> lobslaw.v1.PauseTaskApprovalResponse
+	302, // 601: lobslaw.v1.TaskApprovalService.GetTaskApproval:output_type -> lobslaw.v1.GetTaskApprovalResponse
+	303, // 602: lobslaw.v1.TaskApprovalService.ListTaskApproval:output_type -> lobslaw.v1.ListTaskApprovalResponse
+	304, // 603: lobslaw.v1.TaskApprovalService.DecideTaskApproval:output_type -> lobslaw.v1.DecideTaskApprovalResponse
+	305, // 604: lobslaw.v1.TaskApprovalService.ClaimTaskApproval:output_type -> lobslaw.v1.ClaimTaskApprovalResponse
+	306, // 605: lobslaw.v1.TaskApprovalService.FinishTaskApproval:output_type -> lobslaw.v1.FinishTaskApprovalResponse
+	307, // 606: lobslaw.v1.TaskApprovalService.CancelTaskApproval:output_type -> lobslaw.v1.CancelTaskApprovalResponse
+	297, // 607: lobslaw.v1.TaskApprovalService.RestartTaskApproval:output_type -> lobslaw.v1.RestartTaskApprovalResponse
+	308, // 608: lobslaw.v1.TaskApprovalService.RecoverTaskApproval:output_type -> lobslaw.v1.RecoverTaskApprovalResponse
+	309, // 609: lobslaw.v1.TaskApprovalService.CheckGrantTaskApproval:output_type -> lobslaw.v1.CheckGrantTaskApprovalResponse
+	259, // 610: lobslaw.v1.ConsoleService.QueryConsole:output_type -> lobslaw.v1.QueryConsoleResponse
+	268, // 611: lobslaw.v1.ConsoleService.MutateConsole:output_type -> lobslaw.v1.MutateConsoleResponse
+	282, // 612: lobslaw.v1.ConsoleService.ChatConsole:output_type -> lobslaw.v1.ChatConsoleResponse
+	313, // 613: lobslaw.v1.UpgradeService.UpgradeStatus:output_type -> lobslaw.v1.UpgradeStatusResponse
+	316, // 614: lobslaw.v1.UpgradeService.ChangeUpgrade:output_type -> lobslaw.v1.ChangeUpgradeResponse
+	320, // 615: lobslaw.v1.SettingsService.ChangeSetting:output_type -> lobslaw.v1.ChangeSettingResponse
+	531, // [531:616] is the sub-list for method output_type
+	446, // [446:531] is the sub-list for method input_type
+	446, // [446:446] is the sub-list for extension type_name
+	446, // [446:446] is the sub-list for extension extendee
+	0,   // [0:446] is the sub-list for field type_name
 }
 
 func init() { file_lobslaw_v1_lobslaw_proto_init() }
@@ -29645,6 +29683,8 @@ func file_lobslaw_v1_lobslaw_proto_init() {
 		(*ChatConsoleResponse_NeedsConfirmation)(nil),
 		(*ChatConsoleResponse_Error)(nil),
 		(*ChatConsoleResponse_Accepted)(nil),
+		(*ChatConsoleResponse_Queued)(nil),
+		(*ChatConsoleResponse_Started)(nil),
 	}
 	file_lobslaw_v1_lobslaw_proto_msgTypes[268].OneofWrappers = []any{}
 	type x struct{}
