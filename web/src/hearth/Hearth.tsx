@@ -88,6 +88,8 @@ export function Hearth() {
   const [work, setWork] = useState<InboxItem[]>([]);
   const [state, setState] = useState<Snapshot>();
   const [roster, setRoster] = useState<Bot[]>([]);
+  // Hob writes bump this epoch, so a read in flight when one lands knows its list is stale.
+  const rosterEpoch = useRef(0);
   const [groups, setGroups] = useState<Group[]>([]);
   const [user, setUser] = useState("");
   const [userName, setUserName] = useState("");
@@ -136,9 +138,10 @@ export function Hearth() {
   }, []);
 
   const loadContext = useCallback(async () => {
+    const epoch = rosterEpoch.current;
     try {
       const [bots, teams, session] = await Promise.all([api.listBots(), api.listGroups(), api.session()]);
-      setRoster(bots);
+      if (epoch === rosterEpoch.current) setRoster(bots);
       setGroups(teams);
       setUser(session.user_id);
       setUserName(sessionName(session));
@@ -146,6 +149,9 @@ export function Hearth() {
       setError((e as Error).message);
     }
   }, []);
+
+  // Roster writes go through here so the epoch above marks reads that started before them.
+  const updateRoster = useCallback((update: (bots: Bot[]) => Bot[]) => { rosterEpoch.current++; setRoster(update); }, []);
 
   useEffect(() => {
     void loadContext();
@@ -350,7 +356,7 @@ export function Hearth() {
             {state?.prefs.checksPaused && !onSchedules && <p className="hb-notice hb-paused-note">Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
             {message && <div className="hb-receipt" role="status">{message}<button onClick={() => setMessage("")} aria-label="Dismiss message">×</button></div>}
             {!state ? (!error && <p className="hb-loading">Opening your workspace…</p>) : (
-              <Context value={{ inbox: summary, work, state, bots, team, user, reload: load, setRoster, mutate, setMessage, coordinator, approvals: teamApprovals, taskRecords: approvals, debug, setDebug, showDailyBrief, setShowDailyBrief, threads, newJob, topActions }}>
+              <Context value={{ inbox: summary, work, state, bots, team, user, reload: load, setRoster: updateRoster, mutate, setMessage, coordinator, approvals: teamApprovals, taskRecords: approvals, debug, setDebug, showDailyBrief, setShowDailyBrief, threads, newJob, topActions }}>
                 <MascotPortrait value={renderHearthPortrait}>
                 <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)} quietSample={state.demo && !state.chatStarted}
                   threadPath={id => id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(id)}`}>
