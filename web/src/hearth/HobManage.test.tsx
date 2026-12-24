@@ -1,23 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Bot } from "../api";
-import type { Job } from "./model";
-import { HobManage, openJobCount, removeHob, setWorking } from "./HobManage";
+import { HobManage, impactText, removeHob, setWorking } from "./HobManage";
 
 const fern = { id: "fern", display_name: "Fern", enabled: true, revision: 3 } as Bot;
-const job = (id: string, bot: string, state: string) => ({ id, bot, state }) as Job;
-
-describe("openJobCount", () => {
-  it("counts only this hob's unfinished jobs", () => {
-    const jobs = [
-      job("j1", "fern", "queued"), job("j2", "fern", "admitted"), job("j3", "fern", "working"), job("j4", "fern", "waiting"),
-      job("j5", "fern", "delivered"), job("j6", "fern", "failed"), job("j7", "fern", "cancelled"), job("j8", "fern", "denied"),
-      job("j9", "oak", "queued"),
-    ];
-    expect(openJobCount(jobs, "fern")).toBe(4);
-    expect(openJobCount([], "fern")).toBe(0);
-  });
-});
 
 describe("setWorking", () => {
   it("updates the bot with its revision, then reloads and reports being switched off", async () => {
@@ -58,17 +44,35 @@ describe("removeHob", () => {
   });
 });
 
+describe("impactText", () => {
+  it("names only what the delete cancels when nothing is held", () => {
+    expect(impactText("Fern", { queued_jobs: 2, schedules: 1, held_jobs: 0 }))
+      .toEqual(["Delete Fern? 2 queued jobs and 1 schedule will be cancelled."]);
+  });
+
+  it("names the held jobs separately when the delete leaves them to finish", () => {
+    expect(impactText("Fern", { queued_jobs: 2, schedules: 1, held_jobs: 1 }))
+      .toEqual(["Delete Fern? 2 queued jobs and 1 schedule will be cancelled.", "1 job already under way is left to finish."]);
+  });
+
+  it("counts singular and plural", () => {
+    expect(impactText("Fern", { queued_jobs: 1, schedules: 1, held_jobs: 2 }))
+      .toEqual(["Delete Fern? 1 queued job and 1 schedule will be cancelled.", "2 jobs already under way are left to finish."]);
+  });
+});
+
 describe("HobManage", () => {
   const noop = async () => {};
+  const noImpact = async () => ({ queued_jobs: 0, schedules: 0, held_jobs: 0 });
 
   it("hides delete for the hob that leads the team", () => {
-    const html = renderToStaticMarkup(<HobManage bot={fern} leadsTeam="Garden" openJobs={3} schedules={1} onWorking={noop} onDelete={noop} />);
+    const html = renderToStaticMarkup(<HobManage bot={fern} leadsTeam="Garden" loadImpact={noImpact} onWorking={noop} onDelete={noop} />);
     expect(html).toContain("Fern leads Garden; give that team another lead");
     expect(html).not.toContain("Delete hob");
   });
 
   it("offers delete behind a confirmation for everyone else", () => {
-    const html = renderToStaticMarkup(<HobManage bot={fern} openJobs={3} schedules={1} onWorking={noop} onDelete={noop} />);
+    const html = renderToStaticMarkup(<HobManage bot={fern} loadImpact={noImpact} onWorking={noop} onDelete={noop} />);
     expect(html).toContain("Delete hob…");
     expect(html).not.toContain("leads");
   });

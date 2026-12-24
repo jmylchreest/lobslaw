@@ -2988,6 +2988,60 @@ try {
   assert.deepEqual(cspViolations, []);
 
   console.log("Hob workspace: starter catalog, schedule receipts, daily brief, live job cards, teach once, chat, catch-up, approvals, files, sharing and recurring work passed.");
+  // A stubbed Pip with mutable state stands in for the server: a write carrying a stale revision gets a 409,
+  // so switching off and back on only works if the roster was refreshed between the two writes.
+  {
+    const deletePage = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
+    deletePage.setDefaultTimeout(18000);
+    const deleteErrors = [];
+    deletePage.on("pageerror", e => deleteErrors.push(e.message));
+    const pip = { enabled: true, revision: 1, deleted: false };
+    const pipBot = () => ({ id: "pip", display_name: "Pip", description: "Writing and reports", enabled: pip.enabled, is_coordinator: false, group_id: "hollow", instructions: "", tools: [], may_message: [], revision: pip.revision });
+    const hobs = [
+      { id: "bracken", display_name: "Bracken", description: "Briefs & triage", enabled: true, is_coordinator: true, group_id: "hollow", instructions: "", tools: [], may_message: [], revision: 1 },
+      { id: "fern", display_name: "Fern", description: "Research", enabled: true, is_coordinator: false, group_id: "hollow", instructions: "", tools: [], may_message: [], revision: 1 },
+    ];
+    const revisions = [];
+    await deletePage.route(url => url.pathname === "/v1/bots", route => route.fulfill({ json: { bots: pip.deleted ? hobs : [...hobs, pipBot()] } }));
+    await deletePage.route(url => url.pathname === "/v1/bots/pip", async route => {
+      const request = route.request();
+      if (request.method() === "GET" && new URL(request.url()).searchParams.get("impact") === "delete") {
+        await route.fulfill({ json: { queued_jobs: 2, schedules: 1, held_jobs: 1 } });
+      } else if (request.method() === "GET") {
+        await route.fulfill({ json: pipBot() });
+      } else if (request.method() === "PATCH") {
+        const patch = JSON.parse(request.postData() || "{}");
+        revisions.push(patch.revision);
+        if (patch.revision !== pip.revision) await route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "revision clash" }) });
+        else { pip.enabled = patch.enabled ?? pip.enabled; pip.revision += 1; await route.fulfill({ json: pipBot() }); }
+      } else if (request.method() === "DELETE") {
+        pip.deleted = true;
+        await route.fulfill({ status: 204 });
+      } else {
+        await route.fallback();
+      }
+    });
+    await deletePage.goto(origin + "/hobs/pip");
+    const working = deletePage.locator('[aria-labelledby="hob-working"]');
+    await working.waitFor();
+    await expect(working).toHaveAttribute("aria-checked", "true");
+    // The switch must reflect the refreshed roster, and the second write must carry the revision the server just issued.
+    await working.click();
+    await expect(working).toHaveAttribute("aria-checked", "false");
+    await working.click();
+    await expect(working).toHaveAttribute("aria-checked", "true");
+    assert.deepEqual(revisions, [1, 2], "switching back on sent a stale revision");
+    // Deleting must state what the server really cancels: queued work and schedules, with held work left to finish.
+    await deletePage.getByRole("button", { name: "Delete hob…", exact: true }).click();
+    await expect(deletePage.getByText("2 queued jobs and 1 schedule will be cancelled")).toBeVisible();
+    await expect(deletePage.getByText("1 job already under way is left to finish")).toBeVisible();
+    await deletePage.getByRole("button", { name: "Delete hob", exact: true }).click();
+    await deletePage.waitForURL(origin + "/hobs");
+    await expect(deletePage.locator('article[aria-labelledby="team-pip"]')).toHaveCount(0);
+    assert.deepEqual(deleteErrors, []);
+    assert.deepEqual(cspViolations, []);
+    await deletePage.close();
+  }
 } finally {
   await browser?.close();
   if (server.exitCode === null) { const done = once(server, "exit"); server.kill(); await done; }
