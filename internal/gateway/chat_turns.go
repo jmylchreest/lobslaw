@@ -424,7 +424,7 @@ func (t *chatTurns) event(owner, id, event string, data json.RawMessage) error {
 		next.State = "completed"
 	case "error":
 		next.State = "failed"
-	case "working", "typing", "interim":
+	case "working", "typing", "interim", "queued":
 		// Preserve the pending confirmation across heartbeat ticks.
 		// Interim counts too: it fires 30 s in, while the prompt may still be being read.
 		if turn.State == "waiting" {

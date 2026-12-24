@@ -4,12 +4,17 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
 type limitTestDriver func(context.Context, ChatRequest) (*ChatResponse, error)
@@ -237,4 +242,130 @@ func TestProviderConcurrencyReleasesOnEarlyBodyClose(t *testing.T) {
 			t.Fatalf("early close leaked slot: %v", err)
 		}
 	})
+}
+
+func TestProviderConcurrencyQueueNotice(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// The first two calls hold their slots so the third caller waits behind both.
+		releaseFirst, releaseSecond := make(chan struct{}), make(chan struct{})
+		var calls atomic.Int32
+		driver := newLimitedTestDriver(t, 1, func(context.Context, ChatRequest) (*ChatResponse, error) {
+			switch calls.Add(1) {
+			case 1:
+				<-releaseFirst
+			case 2:
+				<-releaseSecond
+			}
+			return &ChatResponse{}, nil
+		})
+		var mu sync.Mutex
+		notices := map[string][]int{}
+		record := func(who string, ahead int) {
+			mu.Lock()
+			defer mu.Unlock()
+			notices[who] = append(notices[who], ahead)
+		}
+		saw := func(who string) []int {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(notices[who])
+		}
+		firstDone, secondDone, thirdDone := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+		go func() {
+			_, err := driver.Chat(turn.WithQueueNotice(t.Context(), func(ahead int) { record("first", ahead) }), ChatRequest{})
+			firstDone <- err
+		}()
+		synctest.Wait()
+		go func() {
+			_, err := driver.Chat(turn.WithQueueNotice(t.Context(), func(ahead int) { record("second", ahead) }), ChatRequest{})
+			secondDone <- err
+		}()
+		synctest.Wait()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go func() {
+			_, err := driver.Chat(turn.WithQueueNotice(ctx, func(ahead int) { record("third", ahead) }), ChatRequest{})
+			thirdDone <- err
+		}()
+		synctest.Wait()
+		// The slot holder is never queued; the waiters count requests ahead of them.
+		if got := saw("first"); len(got) != 0 {
+			t.Errorf("slot holder was notified: %v", got)
+		}
+		if got := saw("second"); !slices.Equal(got, []int{1}) {
+			t.Errorf("first waiter notices = %v, want [1]", got)
+		}
+		if got := saw("third"); !slices.Equal(got, []int{2}) {
+			t.Errorf("second waiter notices = %v, want [2]", got)
+		}
+		close(releaseFirst)
+		synctest.Wait()
+		if got := saw("second"); !slices.Equal(got, []int{1, -1}) {
+			t.Errorf("first waiter notices after release = %v, want [1 -1]", got)
+		}
+		if got := saw("third"); !slices.Equal(got, []int{2, 1}) {
+			t.Errorf("second waiter notices after release = %v, want [2 1]", got)
+		}
+		// Cancelling a waiter leaves the slot accounting intact.
+		cancel()
+		if err := <-thirdDone; !errors.Is(err, errProviderBusy) || !errors.Is(err, context.Canceled) {
+			t.Errorf("cancelled waiter: %v", err)
+		}
+		close(releaseSecond)
+		if err := <-secondDone; err != nil {
+			t.Fatal(err)
+		}
+		fourthDone := make(chan error, 1)
+		go func() {
+			_, err := driver.Chat(turn.WithQueueNotice(t.Context(), func(ahead int) { record("fourth", ahead) }), ChatRequest{})
+			fourthDone <- err
+		}()
+		synctest.Wait()
+		if err := <-fourthDone; err != nil {
+			t.Fatalf("fourth call after the cancel: %v", err)
+		}
+		if got := saw("fourth"); len(got) != 0 {
+			t.Errorf("fourth call queued behind nobody: %v", got)
+		}
+	})
+}
+
+func TestProviderConcurrencyUnlimitedNeverNotices(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var notices atomic.Int32
+		driver := newLimitedTestDriver(t, 0, func(context.Context, ChatRequest) (*ChatResponse, error) {
+			return &ChatResponse{}, nil
+		})
+		done := make(chan error, 3)
+		for range 3 {
+			go func() {
+				_, err := driver.Chat(turn.WithQueueNotice(t.Context(), func(int) { notices.Add(1) }), ChatRequest{})
+				done <- err
+			}()
+		}
+		synctest.Wait()
+		for range 3 {
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := notices.Load(); got != 0 {
+			t.Errorf("unlimited provider sent %d queue notices, want 0", got)
+		}
+	})
+}
+
+func TestQueueNoticeDropsStaleRenumbers(t *testing.T) {
+	t.Parallel()
+	var got []int
+	w := &queueWaiter{notice: func(ahead int) { got = append(got, ahead) }}
+	w.send(2, 1)
+	w.send(math.MaxInt, -1)
+	w.send(3, 2)
+	w.send(1, 3)
+	if !slices.Equal(got, []int{1, -1}) {
+		t.Fatalf("notices = %v, want [1 -1]: a late renumber must not follow the start", got)
+	}
 }

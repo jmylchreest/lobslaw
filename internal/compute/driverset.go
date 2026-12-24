@@ -8,8 +8,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-
-	"golang.org/x/sync/semaphore"
 )
 
 // A DriverSet is the name → constructor table that turns
@@ -101,7 +99,7 @@ func (s *DriverSet) Chat(name string, cfg ChatDriverConfig) (ChatDriver, error) 
 		return nil, err
 	}
 	if cfg.MaxConcurrent > 0 {
-		driver = &limitedChatDriver{ChatDriver: driver, slots: semaphore.NewWeighted(int64(cfg.MaxConcurrent))}
+		driver = &limitedChatDriver{ChatDriver: driver, slots: newProviderLimiter(cfg.MaxConcurrent)}
 	}
 	return driver, nil
 }

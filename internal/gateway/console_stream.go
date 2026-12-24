@@ -129,7 +129,7 @@ func (w *consoleEvents) sendLocked(name string, payload any) error {
 		switch name {
 		case "start":
 			out.Event = &pb.ChatConsoleResponse_Start{Start: p}
-		case "working":
+		case "working", "queued":
 			out.Event = &pb.ChatConsoleResponse_Working{Working: p}
 		case "typing":
 			out.Event = &pb.ChatConsoleResponse_Typing{Typing: p}

@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -104,7 +105,15 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 	// that stalls after approval should hit the same cap as one that
 	// stalls before it.
 	responder := begin()
-	turnCtx, stopGuards := startResponsiveness(reqCtx, responder, ResponsivenessConfig{
+	// A queued notice tells the chat how many requests are ahead; -1 means started.
+	queuedCtx := turn.WithQueueNotice(reqCtx, func(ahead int) {
+		if ahead < 0 {
+			_ = responder.event("working", &pb.ConsoleProgress{TurnId: req.TurnID})
+			return
+		}
+		_ = responder.event("queued", &pb.ConsoleProgress{TurnId: req.TurnID, Ahead: int32(ahead)})
+	})
+	turnCtx, stopGuards := startResponsiveness(queuedCtx, responder, ResponsivenessConfig{
 		TypingInterval: s.cfg.TypingInterval,
 		InterimTimeout: s.cfg.InterimTimeout,
 		HardTimeout:    s.cfg.HardTimeout,

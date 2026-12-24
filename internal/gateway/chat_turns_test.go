@@ -289,7 +289,7 @@ func TestRetainedChatPendingConfirmationSurvivesReconnect(t *testing.T) {
 		t.Fatal("missing pending confirmation")
 	}
 	// A heartbeat cannot replace the prompt needed by the reopened browser.
-	for _, progress := range []string{"working", "typing", "interim"} {
+	for _, progress := range []string{"working", "typing", "interim", "queued"} {
 		if err := server.chatTurns.event("alice", "approval", progress, json.RawMessage(`{"text":"still working"}`)); err != nil {
 			t.Fatal(err)
 		}
