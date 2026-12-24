@@ -1280,6 +1280,8 @@ type ProviderConfig struct {
 	ContextTokens int `koanf:"context_tokens,omitempty"`
 	// AutoContextTokens discovers the window for OpenAI-compatible chat when ContextTokens is unset.
 	AutoContextTokens bool `koanf:"auto_context_tokens,omitempty"`
+	// LeanTools folds builtins outside compute.builtin_hot_tools behind the tools dispatcher for turns starting here.
+	LeanTools bool `koanf:"lean_tools,omitempty"`
 
 	// Backup is the label of the provider to fall back to when this
 	// one fails with a transient hard error (5xx, rate-limit, network

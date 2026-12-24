@@ -480,6 +480,8 @@ type ProcessMessageRequest struct {
 	Tools []Tool
 
 	catalogs map[string]*toolCatalog
+	// leanTools keeps builtins folded on a resume once the turn has called the tools dispatcher.
+	leanTools bool
 
 	// Model overrides the provider's default model. Empty → default.
 	Model string
@@ -728,7 +730,7 @@ func (a *Agent) fillDefaults(ctx context.Context, req *ProcessMessageRequest) er
 		req.Tools = a.cfg.Registry.LLMTools()
 	}
 	req.Tools = a.visibleTaskTools(ctx, *req)
-	a.foldCatalog(req)
+	a.foldCatalog(ctx, req)
 	guidance := botGuidance(req.Bot)
 	if req.Bot != nil && req.Bot.IsCoordinator && req.Channel == "bot" {
 		guidance = joinBotGuidance(guidance, "In this conversation you are the person's chief of staff. Answer simple questions directly. When a request benefits from specialists, divide it into clear parts and use the available team tools to delegate. If results are available, synthesize them here in plain text so the person can read them without opening a file. Say which work is still pending or needs a decision. Attach a file only when requested or useful, using an available delivery tool.")
@@ -1055,6 +1057,7 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 		}
 	}
 
+	req.leanTools = calledBuiltinCatalog(priorMessages[currentTurnStart(priorMessages):])
 	if err := a.fillDefaults(ctx, &req); err != nil {
 		return nil, err
 	}

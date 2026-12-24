@@ -21,6 +21,11 @@ For OpenAI-compatible chat providers, you can instead set `auto_context_tokens =
 in the provider block. An explicit positive `context_tokens` takes precedence and skips
 probing. Omit `auto_context_tokens` or set it to `false` to disable detection.
 
+Set `lean_tools = true` on a provider to fold built-ins not named in
+`compute.builtin_hot_tools` behind the `tools` dispatcher on turns that start on
+that provider, shrinking the wire tool list. An explicit `builtin_hot_tools` list
+always takes precedence.
+
 Detection runs in the background from startup. It looks for the exact configured model ID
 in `/v1/models` and reads its `meta.n_ctx`. It can also read `default_generation_settings.n_ctx`
 from `/props` when the response names the configured model or the model list contains only
