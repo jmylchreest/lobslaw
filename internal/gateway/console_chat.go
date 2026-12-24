@@ -108,7 +108,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 	// A queued notice tells the chat how many requests are ahead; -1 means started.
 	queuedCtx := turn.WithQueueNotice(reqCtx, func(ahead int) {
 		if ahead < 0 {
-			_ = responder.event("working", &pb.ConsoleProgress{TurnId: req.TurnID})
+			_ = responder.event("started", &pb.ConsoleProgress{TurnId: req.TurnID})
 			return
 		}
 		_ = responder.event("queued", &pb.ConsoleProgress{TurnId: req.TurnID, Ahead: int32(ahead)})

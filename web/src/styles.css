@@ -480,6 +480,8 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .composer-field { min-width: 0; }
 .composer .btn { min-height: 44px; flex-shrink: 0; }
 .composer-hint { max-width: 720px; margin: 7px auto 0; font-size: var(--text-caption); color: var(--low); }
+/* Queue position sits above the composer's own padding, so it adds that padding back to keep the column lined up. */
+.queue-line { max-width: 760px; margin: 0 auto; padding: 7px 20px 0; font-size: var(--text-caption); color: var(--low); }
 .context-gauge {
   display: flex;
   align-items: center;

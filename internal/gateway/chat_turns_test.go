@@ -397,3 +397,43 @@ func TestChatJournalCreationFailureDoesNotAdmitWork(t *testing.T) {
 		t.Fatal("failed persistence admitted work")
 	}
 }
+
+// queueRunner reports a queue position through the turn's context, then waits to be released.
+type queueRunner struct{ queued, release chan struct{} }
+
+func (r *queueRunner) Run(ctx context.Context, request turn.Request) (*turn.Response, error) {
+	if notice := turn.QueueNoticeFrom(ctx); notice != nil {
+		notice(2)
+	}
+	close(r.queued)
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-r.release:
+		return &turn.Response{Reply: "done", Messages: []turn.Message{{Role: "user", Content: request.Message}, {Role: "assistant", Content: "done"}}}, nil
+	}
+}
+
+func (r *queueRunner) Resume(ctx context.Context, request turn.Request, _ []turn.Message) (*turn.Response, error) {
+	return r.Run(ctx, request)
+}
+
+func TestRetainedBotChatShowsQueuePosition(t *testing.T) {
+	runner := &queueRunner{queued: make(chan struct{}), release: make(chan struct{})}
+	server := startWebREST(t, runner, func(c *RESTConfig) {
+		c.Bots = stubBots{rec: &pb.BotRecord{Id: "chief", Owner: "user:alice", Enabled: true}}
+	})
+	auth := http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice@idp", nil)}}
+	response := doJSON(t, http.MethodPost, webBaseURL(server)+"/v1/chat-turns", `{"id":"line","bot":"chief","message":"hello"}`, auth)
+	_ = response.Body.Close()
+	<-runner.queued
+	got := server.chatTurns.get("alice", "line")
+	var progress struct {
+		Ahead int `json:"ahead"`
+	}
+	if got == nil || got.Event != "queued" || json.Unmarshal(got.Data, &progress) != nil || progress.Ahead != 2 {
+		t.Fatalf("bot chat turn = %+v, want a queued event with 2 ahead", got)
+	}
+	close(runner.release)
+	awaitChatTurn(t, server, "line", "completed", auth)
+}

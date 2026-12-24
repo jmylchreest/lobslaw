@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api, type ChatTurn } from "../api";
-import { ChatSessionsProvider, acknowledgePrompt, retryableDiscoveryError, contextForMessages, mergeHistory, supersededTurn, useBotChat, type ChatMessage } from "./ChatSessions";
+import { ChatSessionsProvider, acknowledgePrompt, retryableDiscoveryError, contextForMessages, mergeHistory, queuePosition, supersededTurn, useBotChat, type ChatMessage } from "./ChatSessions";
 
 const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], notify: vi.fn() }));
 vi.mock("react", async original => ({
@@ -263,5 +263,17 @@ describe("turn ordering", () => {
     admit(running);
     await sending;
     expect(stop).toHaveBeenCalledExactlyOnceWith(running.id);
+  });
+});
+
+describe("queuePosition", () => {
+  it("shows only how many requests are ahead", () => {
+    expect(queuePosition({ ahead: 2 })).toEqual({ ahead: 2, notice: "Waiting for the model: 2 requests ahead of yours." });
+    expect(queuePosition({ ahead: 1 }).notice).toBe("Waiting for the model: 1 request ahead of yours.");
+    expect(queuePosition({ turnId: "t" })).toEqual({ ahead: 0, notice: "Waiting for the model: 0 requests ahead of yours." });
+  });
+
+  it("treats an unreadable count as working", () => {
+    for (const ahead of [-1, 1.5, "x"]) expect(queuePosition({ ahead })).toEqual({ ahead: null, notice: "Working on a reply. You can safely close this tab." });
   });
 });

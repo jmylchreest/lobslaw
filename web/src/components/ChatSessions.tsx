@@ -23,6 +23,8 @@ interface ChatSession {
   messages: ChatMessage[]; historyLoaded: boolean; busy: boolean; working: boolean; draft: string;
   partial: string; liveReply: { id: string; at: number } | null; turnId: string | null;
   notice: string; error: Error | null; reconnecting: boolean;
+  /** How many requests the model works through before ours; null unless a "queued" event says otherwise. */
+  ahead: number | null;
   contextUsage?: ContextUsage;
   /** The turn whose reply the meter describes. */
   contextTurnId?: string;
@@ -30,7 +32,16 @@ interface ChatSession {
   discoveredReply?: ReplyContext;
   ask: { id: string; reason: string; action?: string; resource?: string } | null;
 }
-const empty: ChatSession = { messages: [], historyLoaded: false, busy: false, working: false, draft: "", partial: "", liveReply: null, turnId: null, notice: "", error: null, ask: null, reconnecting: false };
+const empty: ChatSession = { messages: [], historyLoaded: false, busy: false, working: false, draft: "", partial: "", liveReply: null, turnId: null, notice: "", ahead: null, error: null, ask: null, reconnecting: false };
+
+const workingNotice = "Working on a reply. You can safely close this tab.";
+
+/** A queued turn's position: only the count, never whose requests are ahead; an unreadable count reads as working. */
+export function queuePosition(data: Record<string, unknown>): { ahead: number | null; notice: string } {
+  const queued = Number(data.ahead ?? 0);
+  if (!Number.isInteger(queued) || queued < 0) return { ahead: null, notice: workingNotice };
+  return { ahead: queued, notice: `Waiting for the model: ${queued} ${queued === 1 ? "request" : "requests"} ahead of yours.` };
+}
 
 /** Keep local attachments and receipts, but display each durable message once. */
 export function mergeHistory(history: ChatMessage[], live: ChatMessage[], latest: string | null) {
@@ -178,13 +189,14 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         });
       }
       const active = activeTurn(turn);
-      const common = { ...s, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: null,
+      const common = { ...s, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: null, ahead: null,
         partial: active && !newAttempt ? s.partial : "",
         liveReply: active ? { id: replyId, at: nextMessageTime(messages, at + 1) } : null };
       if (turn.event === "needs_confirmation" && active) return { ...common, notice: "Your approval is needed to continue.", ask: {
         id: String(data.promptId ?? data.prompt_id ?? ""), reason: String(data.reason ?? ""), action: String(data.action ?? ""), resource: String(data.resource ?? ""),
       } };
-      if (active) return { ...common, ask: null, partial: turn.event === "delta" ? String(data.text ?? "") : common.partial, notice: "Working on a reply. You can safely close this tab." };
+      if (active && turn.event === "queued") return { ...common, ask: null, ...queuePosition(data) };
+      if (active) return { ...common, ask: null, partial: turn.event === "delta" ? String(data.text ?? "") : common.partial, notice: workingNotice };
       if (turn.event === "reply" || turn.event === "final") {
         const reply = botReply(data);
         const text = String(reply.text ?? data.reply ?? "");
