@@ -361,20 +361,26 @@ func TestQueueNoticeNothingFollowsTheStart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var mu sync.Mutex
 		var got []int
+		hold := make(chan struct{})
 		box := newNoticeBox(func(ahead int) {
+			if ahead == 2 {
+				<-hold
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			got = append(got, ahead)
 		})
 		box.post(2)
 		synctest.Wait()
+		// With the first notice still being delivered, 1 is replaced by the
+		// start and the 3 that follows the start is dropped.
 		box.post(1)
 		box.post(-1)
 		box.post(3)
+		close(hold)
 		synctest.Wait()
 		mu.Lock()
 		defer mu.Unlock()
-		// The undelivered 1 collapses into the start; the late 3 is dropped.
 		if !slices.Equal(got, []int{2, -1}) {
 			t.Fatalf("notices = %v, want [2 -1]", got)
 		}
