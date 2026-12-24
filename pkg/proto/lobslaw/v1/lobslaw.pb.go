@@ -22728,10 +22728,12 @@ func (x *ConsoleConfirmation) GetExpiresInSeconds() int32 {
 }
 
 type ConsoleProgress struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Bot           string                 `protobuf:"bytes,1,opt,name=bot,proto3" json:"bot,omitempty"`
-	TurnId        string                 `protobuf:"bytes,2,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
-	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Bot    string                 `protobuf:"bytes,1,opt,name=bot,proto3" json:"bot,omitempty"`
+	TurnId string                 `protobuf:"bytes,2,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	Text   string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	// Requests ahead of this one for the same model on this node; set on "queued" events only.
+	Ahead         int32 `protobuf:"varint,4,opt,name=ahead,proto3" json:"ahead,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -22785,6 +22787,13 @@ func (x *ConsoleProgress) GetText() string {
 		return x.Text
 	}
 	return ""
+}
+
+func (x *ConsoleProgress) GetAhead() int32 {
+	if x != nil {
+		return x.Ahead
+	}
+	return 0
 }
 
 type ConsoleFailure struct {
@@ -28019,11 +28028,12 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x16\n" +
 	"\x06action\x18\x03 \x01(\tR\x06action\x12\x1a\n" +
 	"\bresource\x18\x04 \x01(\tR\bresource\x12,\n" +
-	"\x12expires_in_seconds\x18\x05 \x01(\x05R\x10expiresInSeconds\"P\n" +
+	"\x12expires_in_seconds\x18\x05 \x01(\x05R\x10expiresInSeconds\"f\n" +
 	"\x0fConsoleProgress\x12\x10\n" +
 	"\x03bot\x18\x01 \x01(\tR\x03bot\x12\x17\n" +
 	"\aturn_id\x18\x02 \x01(\tR\x06turnId\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text\"@\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12\x14\n" +
+	"\x05ahead\x18\x04 \x01(\x05R\x05ahead\"@\n" +
 	"\x0eConsoleFailure\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\"\xa3\x04\n" +

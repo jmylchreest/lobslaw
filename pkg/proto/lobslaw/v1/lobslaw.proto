@@ -3408,6 +3408,8 @@ message ConsoleProgress {
   string bot = 1;
   string turn_id = 2;
   string text = 3;
+  // Requests ahead of this one for the same model on this node; set on "queued" events only.
+  int32 ahead = 4;
 }
 message ConsoleFailure {
   string message = 1;
