@@ -5,11 +5,15 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
 type limitTestDriver func(context.Context, ChatRequest) (*ChatResponse, error)
@@ -235,6 +239,198 @@ func TestProviderConcurrencyReleasesOnEarlyBodyClose(t *testing.T) {
 		}
 		if err := <-secondDone; err != nil {
 			t.Fatalf("early close leaked slot: %v", err)
+		}
+	})
+}
+
+func TestProviderConcurrencyQueueNotice(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// The first two calls hold their slots so the third caller waits behind both.
+		releaseFirst, releaseSecond := make(chan struct{}), make(chan struct{})
+		var calls atomic.Int32
+		driver := newLimitedTestDriver(t, 1, func(context.Context, ChatRequest) (*ChatResponse, error) {
+			switch calls.Add(1) {
+			case 1:
+				<-releaseFirst
+			case 2:
+				<-releaseSecond
+			}
+			return &ChatResponse{}, nil
+		})
+		var mu sync.Mutex
+		notices := map[string][]int{}
+		record := func(who string, ahead int) {
+			mu.Lock()
+			defer mu.Unlock()
+			notices[who] = append(notices[who], ahead)
+		}
+		saw := func(who string) []int {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(notices[who])
+		}
+		firstDone, secondDone, thirdDone := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+		go func() {
+			_, err := driver.Chat(turn.WithQueueNotice(t.Context(), func(ahead int) { record("first", ahead) }), ChatRequest{})
+			firstDone <- err
+		}()
+		synctest.Wait()
+		go func() {
+			_, err := driver.Chat(turn.WithQueueNotice(t.Context(), func(ahead int) { record("second", ahead) }), ChatRequest{})
+			secondDone <- err
+		}()
+		synctest.Wait()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go func() {
+			_, err := driver.Chat(turn.WithQueueNotice(ctx, func(ahead int) { record("third", ahead) }), ChatRequest{})
+			thirdDone <- err
+		}()
+		synctest.Wait()
+		// The slot holder is never queued; the waiters count requests ahead of them.
+		if got := saw("first"); len(got) != 0 {
+			t.Errorf("slot holder was notified: %v", got)
+		}
+		if got := saw("second"); !slices.Equal(got, []int{1}) {
+			t.Errorf("first waiter notices = %v, want [1]", got)
+		}
+		if got := saw("third"); !slices.Equal(got, []int{2}) {
+			t.Errorf("second waiter notices = %v, want [2]", got)
+		}
+		close(releaseFirst)
+		synctest.Wait()
+		if got := saw("second"); !slices.Equal(got, []int{1, -1}) {
+			t.Errorf("first waiter notices after release = %v, want [1 -1]", got)
+		}
+		if got := saw("third"); !slices.Equal(got, []int{2, 1}) {
+			t.Errorf("second waiter notices after release = %v, want [2 1]", got)
+		}
+		// Cancelling a waiter leaves the slot accounting intact.
+		cancel()
+		if err := <-thirdDone; !errors.Is(err, errProviderBusy) || !errors.Is(err, context.Canceled) {
+			t.Errorf("cancelled waiter: %v", err)
+		}
+		close(releaseSecond)
+		if err := <-secondDone; err != nil {
+			t.Fatal(err)
+		}
+		fourthDone := make(chan error, 1)
+		go func() {
+			_, err := driver.Chat(turn.WithQueueNotice(t.Context(), func(ahead int) { record("fourth", ahead) }), ChatRequest{})
+			fourthDone <- err
+		}()
+		synctest.Wait()
+		if err := <-fourthDone; err != nil {
+			t.Fatalf("fourth call after the cancel: %v", err)
+		}
+		if got := saw("fourth"); len(got) != 0 {
+			t.Errorf("fourth call queued behind nobody: %v", got)
+		}
+	})
+}
+
+func TestProviderConcurrencyUnlimitedNeverNotices(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var notices atomic.Int32
+		driver := newLimitedTestDriver(t, 0, func(context.Context, ChatRequest) (*ChatResponse, error) {
+			return &ChatResponse{}, nil
+		})
+		done := make(chan error, 3)
+		for range 3 {
+			go func() {
+				_, err := driver.Chat(turn.WithQueueNotice(t.Context(), func(int) { notices.Add(1) }), ChatRequest{})
+				done <- err
+			}()
+		}
+		synctest.Wait()
+		for range 3 {
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := notices.Load(); got != 0 {
+			t.Errorf("unlimited provider sent %d queue notices, want 0", got)
+		}
+	})
+}
+
+func TestQueueNoticeNothingFollowsTheStart(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		var got []int
+		hold := make(chan struct{})
+		box := newNoticeBox(func(ahead int) {
+			if ahead == 2 {
+				<-hold
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			got = append(got, ahead)
+		})
+		box.post(2)
+		synctest.Wait()
+		// With the first notice still being delivered, 1 is replaced by the
+		// start and the 3 that follows the start is dropped.
+		box.post(1)
+		box.post(-1)
+		box.post(3)
+		close(hold)
+		synctest.Wait()
+		mu.Lock()
+		defer mu.Unlock()
+		if !slices.Equal(got, []int{2, -1}) {
+			t.Fatalf("notices = %v, want [2 -1]", got)
+		}
+	})
+}
+
+func TestProviderConcurrencySlowNoticeDoesNotHoldRelease(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		releaseFirst, unblockNotice := make(chan struct{}), make(chan struct{})
+		var calls atomic.Int32
+		driver := newLimitedTestDriver(t, 1, func(context.Context, ChatRequest) (*ChatResponse, error) {
+			if calls.Add(1) == 1 {
+				<-releaseFirst
+			}
+			return &ChatResponse{}, nil
+		})
+		firstDone, secondDone := make(chan error, 1), make(chan error, 1)
+		go func() { _, err := driver.Chat(t.Context(), ChatRequest{}); firstDone <- err }()
+		synctest.Wait()
+		// The waiter's progress sink stalls, as a blocked SSE or gRPC write would.
+		var seen atomic.Int32
+		slow := turn.WithQueueNotice(t.Context(), func(int) {
+			seen.Add(1)
+			<-unblockNotice
+		})
+		go func() { _, err := driver.Chat(slow, ChatRequest{}); secondDone <- err }()
+		synctest.Wait()
+		close(releaseFirst)
+		synctest.Wait()
+		select {
+		case err := <-firstDone:
+			if err != nil {
+				t.Fatal(err)
+			}
+		default:
+			t.Fatal("the finished call waited for another chat's progress sink")
+		}
+		select {
+		case err := <-secondDone:
+			if err != nil {
+				t.Fatal(err)
+			}
+		default:
+			t.Fatal("the waiter did not run while its own sink was stalled")
+		}
+		close(unblockNotice)
+		synctest.Wait()
+		if seen.Load() < 1 {
+			t.Fatal("the waiter was never told its position")
 		}
 	})
 }

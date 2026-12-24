@@ -3408,6 +3408,8 @@ message ConsoleProgress {
   string bot = 1;
   string turn_id = 2;
   string text = 3;
+  // Requests ahead of this one for the same model on this node; set on "queued" events only.
+  int32 ahead = 4;
 }
 message ConsoleFailure {
   string message = 1;
@@ -3424,6 +3426,9 @@ message ChatConsoleResponse {
     ConsoleConfirmation needs_confirmation = 7;
     ConsoleFailure error = 8;
     ConsoleFailure accepted = 9;
+    // Waiting for the model, with ahead set; started follows when the request gets its slot.
+    ConsoleProgress queued = 10;
+    ConsoleProgress started = 11;
   }
 }
 

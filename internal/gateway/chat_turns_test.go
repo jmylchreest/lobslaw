@@ -289,7 +289,7 @@ func TestRetainedChatPendingConfirmationSurvivesReconnect(t *testing.T) {
 		t.Fatal("missing pending confirmation")
 	}
 	// A heartbeat cannot replace the prompt needed by the reopened browser.
-	for _, progress := range []string{"working", "typing", "interim"} {
+	for _, progress := range []string{"working", "typing", "interim", "queued"} {
 		if err := server.chatTurns.event("alice", "approval", progress, json.RawMessage(`{"text":"still working"}`)); err != nil {
 			t.Fatal(err)
 		}
@@ -395,5 +395,87 @@ func TestChatJournalCreationFailureDoesNotAdmitWork(t *testing.T) {
 	_, created, err := journal.create("alice", chatTurnRequest{ID: "fail", Message: "test"}, func() {})
 	if err == nil || created || len(journal.entries) != 0 {
 		t.Fatal("failed persistence admitted work")
+	}
+}
+
+// queueRunner reports a queue position, then the start, through the turn's context.
+type queueRunner struct{ queued, start, release chan struct{} }
+
+func (r *queueRunner) Run(ctx context.Context, request turn.Request) (*turn.Response, error) {
+	notice := turn.QueueNoticeFrom(ctx)
+	if notice != nil {
+		notice(2)
+	}
+	close(r.queued)
+	<-r.start
+	if notice != nil {
+		notice(-1)
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-r.release:
+		return &turn.Response{Reply: "done", Messages: []turn.Message{{Role: "user", Content: request.Message}, {Role: "assistant", Content: "done"}}}, nil
+	}
+}
+
+func (r *queueRunner) Resume(ctx context.Context, request turn.Request, _ []turn.Message) (*turn.Response, error) {
+	return r.Run(ctx, request)
+}
+
+// awaitTurnEvent polls the journal until the turn's latest event is want.
+func awaitTurnEvent(t *testing.T, server *Server, id, want string) *chatTurn {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := server.chatTurns.get("alice", id); got != nil && got.Event == want {
+			return got
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("turn %s never reached %q: %+v", id, want, server.chatTurns.get("alice", id))
+	return nil
+}
+
+func TestRetainedBotChatShowsQueuePosition(t *testing.T) {
+	t.Parallel()
+	for _, remote := range []bool{false, true} {
+		name := "local"
+		if remote {
+			name = "forwarded"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			runner := &queueRunner{queued: make(chan struct{}), start: make(chan struct{}), release: make(chan struct{})}
+			backend := startWebREST(t, runner, func(c *RESTConfig) {
+				c.Bots = stubBots{rec: &pb.BotRecord{Id: "chief", Owner: "user:alice", Enabled: true}}
+			})
+			front := backend
+			if remote {
+				client := testConsoleClient(t, backend)
+				front = startWebREST(t, nil, func(c *RESTConfig) { c.RemoteConsole = client })
+			}
+			auth := http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice@idp", nil)}}
+			response := doJSON(t, http.MethodPost, webBaseURL(front)+"/v1/chat-turns", `{"id":"line","bot":"chief","message":"hello"}`, auth)
+			_ = response.Body.Close()
+			<-runner.queued
+			got := awaitTurnEvent(t, front, "line", "queued")
+			var progress struct {
+				Ahead int `json:"ahead"`
+			}
+			if json.Unmarshal(got.Data, &progress) != nil || progress.Ahead != 2 {
+				t.Fatalf("queued data = %s, want 2 ahead", got.Data)
+			}
+			if err := front.chatTurns.event("alice", "line", "working", json.RawMessage(`{}`)); err != nil {
+				t.Fatal(err)
+			}
+			if got := front.chatTurns.get("alice", "line"); got.Event != "queued" {
+				t.Fatalf("a heartbeat replaced the queue position: %s", got.Event)
+			}
+			close(runner.start)
+			awaitTurnEvent(t, front, "line", "started")
+			close(runner.release)
+			awaitChatTurn(t, front, "line", "completed", auth)
+		})
 	}
 }

@@ -131,7 +131,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // this screen is that these read as people.
   const { data: roster } = useLoad(() => api.listBots(), []);
   const { session, send: sendMessage, stop, history, answered, draft: saveDraft, showsReplies } = useBotChat(botId);
-  const { messages: said, draft, busy, working, partial, notice, error: sendErr, ask, liveReply, reconnecting } = session;
+  const { messages: said, draft, busy, working, partial, notice, error: sendErr, ask, liveReply, reconnecting, ahead } = session;
   const setDraft = (value: string) => saveDraft(botId, value);
   // The company view's "Ask for a briefing" arrives as a query
   // parameter rather than a sent message: it drops the words in the
@@ -404,6 +404,8 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
 
       <Collapse open={!settings} className="composer-reveal">
         {!opening && !busy && !draft.trim() && starters}
+        {/* The queue position is a status, so the live region above already reads it out; this line is for the eye. */}
+        {busy && ahead !== null && <div className="queue-line">Waiting for the model · {ahead} ahead of you</div>}
         <Composer conversation={`bot:${botId}`} draft={draft} seededAt={seededAt} onChange={setDraft} onSend={(...args) => { follow.current = true; send(...args); }} busy={busy} onStop={() => stop(botId)} context={presentation?.report?.label} contextUsage={session.contextUsage} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`}
           docked={presentation ? composerCommands.map(({ label, name, to }) => <button key={label} type="button" className="hb-command" aria-label={name} onClick={() => to ? navigate(to) : presentation.onNewJob?.()}>{label}</button>) : undefined} />
       </Collapse>

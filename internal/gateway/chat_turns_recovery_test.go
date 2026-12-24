@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 )
 
@@ -188,5 +190,45 @@ func TestChatTurnHeartbeatDoesNotRewriteTheJournal(t *testing.T) {
 	}
 	if final, err := os.ReadFile(path); err != nil || bytes.Equal(final, before) {
 		t.Fatalf("the completion was not made durable: %v", err)
+	}
+}
+
+func TestRetainedChatQueuedSurvivesHeartbeats(t *testing.T) {
+	journal := newChatTurns()
+	if err := journal.open(t.Context(), filepath.Join(t.TempDir(), "auth", "browser-sessions.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, created, err := journal.create("alice", chatTurnRequest{ID: "wait", Bot: "chief", Message: "hello"}, func() {}); err != nil || !created {
+		t.Fatalf("create: %v", err)
+	}
+	defer journal.wg.Done()
+	if err := journal.event("alice", "wait", "queued", json.RawMessage(`{"ahead":2}`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tick := range []string{"typing", "working", "interim"} {
+		if err := journal.event("alice", "wait", tick, json.RawMessage(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+		if got := journal.get("alice", "wait"); got.Event != "queued" || string(got.Data) != `{"ahead":2}` {
+			t.Fatalf("%s replaced the queue position: %s %s", tick, got.Event, got.Data)
+		}
+	}
+	if err := journal.event("alice", "wait", "started", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := journal.get("alice", "wait"); got.Event != "started" || got.State != "running" {
+		t.Fatalf("after start = %s/%s, want running/started", got.State, got.Event)
+	}
+}
+
+func TestQueueNoticesStopBeforeTheResponseEnds(t *testing.T) {
+	var sent []int
+	ctx, stop := queueNotices(t.Context(), func(ahead int) { sent = append(sent, ahead) })
+	notice := turn.QueueNoticeFrom(ctx)
+	notice(1)
+	stop()
+	notice(-1)
+	if !slices.Equal(sent, []int{1}) {
+		t.Fatalf("sent = %v, want [1]: nothing may reach a finished response", sent)
 	}
 }
