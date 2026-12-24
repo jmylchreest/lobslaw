@@ -150,6 +150,115 @@ func TestToolCatalogAdmission(t *testing.T) {
 	}
 }
 
+func TestToolCatalogLeanProvider(t *testing.T) {
+	tools := []Tool{
+		{Name: "current_time", Builtin: true},
+		{Name: "list_files", Builtin: true},
+		{Name: "external"},
+	}
+	leanProvider := func(t *testing.T, lean bool, hot *[]string) (*Agent, *MockProvider) {
+		t.Helper()
+		provider := NewMockProvider(MockResponse{Content: "done"})
+		registry := NewProviderRegistry()
+		registry.Register(ProviderEntry{Label: "small", Client: provider, LeanTools: lean})
+		a, err := NewAgent(AgentConfig{
+			Provider:        provider,
+			Providers:       registry,
+			PrimaryLabel:    "small",
+			BuiltinHotTools: hot,
+			Soul:            func() *types.SoulConfig { return &types.SoulConfig{} },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a, provider
+	}
+	wireTools := func(t *testing.T, a *Agent, provider *MockProvider) []string {
+		t.Helper()
+		if _, err := a.RunToolCallLoop(t.Context(), ProcessMessageRequest{
+			Message: "check tools", Tools: tools, Budget: mkBudget(t, BudgetCaps{}),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		calls := provider.Calls()
+		if len(calls) != 1 {
+			t.Fatalf("provider calls = %d, want 1", len(calls))
+		}
+		var names []string
+		for _, tool := range calls[0].Tools {
+			names = append(names, tool.Name)
+		}
+		return names
+	}
+
+	t.Run("lean folds cold builtins", func(t *testing.T) {
+		a, provider := leanProvider(t, true, nil)
+		if got := wireTools(t, a, provider); !slices.Equal(got, []string{"external", "tools"}) {
+			t.Fatalf("wire tools = %v", got)
+		}
+	})
+	t.Run("provider without lean keeps the flat catalogue", func(t *testing.T) {
+		a, provider := leanProvider(t, false, nil)
+		if got := wireTools(t, a, provider); !slices.Equal(got, []string{"current_time", "list_files", "external"}) {
+			t.Fatalf("wire tools = %v", got)
+		}
+	})
+	t.Run("configured hot tools win over lean", func(t *testing.T) {
+		a, provider := leanProvider(t, true, new([]string{"current_time"}))
+		if got := wireTools(t, a, provider); !slices.Equal(got, []string{"current_time", "external", "tools"}) {
+			t.Fatalf("wire tools = %v", got)
+		}
+	})
+	t.Run("lean dispatcher calls resolve to builtins", func(t *testing.T) {
+		a, executor, _ := gatedAgent(t,
+			&pb.PolicyRule{Id: "lean-allow", Subject: "*", Action: "tool:exec", Resource: "list_files", Effect: "allow", Priority: 50},
+		)
+		reg := executor.registry.(*testCatalogue)
+		if err := reg.Register(&types.ToolDef{
+			Name: "list_files", Path: BuiltinScheme + "list_files", RiskTier: types.RiskReversible,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var executed int
+		dispatcher := newTestDispatcher()
+		if err := dispatcher.Register("list_files", func(_ context.Context, _ map[string]string) ([]byte, int, error) {
+			executed++
+			return []byte("result"), 0, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		executor.SetBuiltins(dispatcher)
+
+		provider := NewMockProvider(
+			MockResponse{ToolCalls: []ToolCall{
+				{ID: "call-1", Name: "tools", Arguments: `{"op":"list_files","args":{}}`},
+			}},
+			MockResponse{Content: "done"},
+		)
+		registry := NewProviderRegistry()
+		registry.Register(ProviderEntry{Label: "small", Client: provider, LeanTools: true})
+		_, _, recorder := attributor(t)
+		a.cfg.Provider = provider
+		a.cfg.Providers = registry
+		a.cfg.PrimaryLabel = "small"
+		a.cfg.Registry = reg
+		a.cfg.Traces = recorder
+
+		resp, err := a.RunToolCallLoop(t.Context(), ProcessMessageRequest{
+			TurnID: "lean-turn", Message: "list files", Claims: &types.Claims{UserID: "lean-test"},
+			Tools:  []Tool{{Name: "list_files", Builtin: true}},
+			Budget: mkBudget(t, BudgetCaps{}),
+		})
+		if err != nil || resp.NeedsConfirmation {
+			t.Fatalf("resp = %+v, err = %v", resp, err)
+		}
+		if executed != 1 || len(resp.ToolCalls) != 1 || resp.ToolCalls[0].ToolName != "list_files" ||
+			resp.ToolCalls[0].ExecutionStatus != turn.ReceiptExecuted {
+			t.Fatalf("executed = %d, receipts = %+v", executed, resp.ToolCalls)
+		}
+	})
+}
+
 func TestToolCatalogFlatAndCollisions(t *testing.T) {
 	flat := []Tool{{Name: "inventory.find"}, {Name: "current_time", Builtin: true}}
 	got, groups := foldToolCatalog(flat, nil, nil)

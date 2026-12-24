@@ -728,7 +728,7 @@ func (a *Agent) fillDefaults(ctx context.Context, req *ProcessMessageRequest) er
 		req.Tools = a.cfg.Registry.LLMTools()
 	}
 	req.Tools = a.visibleTaskTools(ctx, *req)
-	a.foldCatalog(req)
+	a.foldCatalog(ctx, req)
 	guidance := botGuidance(req.Bot)
 	if req.Bot != nil && req.Bot.IsCoordinator && req.Channel == "bot" {
 		guidance = joinBotGuidance(guidance, "In this conversation you are the person's chief of staff. Answer simple questions directly. When a request benefits from specialists, divide it into clear parts and use the available team tools to delegate. If results are available, synthesize them here in plain text so the person can read them without opening a file. Say which work is still pending or needs a decision. Attach a file only when requested or useful, using an available delivery tool.")

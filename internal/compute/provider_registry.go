@@ -27,7 +27,9 @@ type ProviderEntry struct {
 	ContextTokens int
 	// AutoContextTokens enables detection when ContextTokens is unset.
 	AutoContextTokens bool
-	contextDetection  *contextWindowDetection
+	// LeanTools folds this provider's cold builtins behind the tools dispatcher on turns starting here.
+	LeanTools        bool
+	contextDetection *contextWindowDetection
 }
 
 // ProviderRegistry is the runtime label → provider lookup. Shared

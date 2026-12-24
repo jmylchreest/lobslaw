@@ -2,6 +2,7 @@ package compute
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -31,8 +32,13 @@ type toolCatalog struct {
 	mcp   bool
 }
 
-func (a *Agent) foldCatalog(req *ProcessMessageRequest) {
-	req.Tools, req.catalogs = foldToolCatalog(req.Tools, a.cfg.BuiltinHotTools, func(name string) bool {
+func (a *Agent) foldCatalog(ctx context.Context, req *ProcessMessageRequest) {
+	// A configured hot list wins; otherwise a lean starting provider folds every builtin.
+	hot := a.cfg.BuiltinHotTools
+	if hot == nil && a.leanStart(ctx) {
+		hot = new([]string)
+	}
+	req.Tools, req.catalogs = foldToolCatalog(req.Tools, hot, func(name string) bool {
 		if a.cfg.Skills != nil && a.cfg.Skills.Has(name) {
 			return true
 		}
@@ -42,6 +48,15 @@ func (a *Agent) foldCatalog(req *ProcessMessageRequest) {
 		}
 		return false
 	})
+}
+
+// leanStart reports whether the turn's starting provider asked for a short tool list.
+func (a *Agent) leanStart(ctx context.Context) bool {
+	if a.cfg.Providers == nil {
+		return false
+	}
+	entry, ok := a.cfg.Providers.Get(a.chainStart(ctx))
+	return ok && entry.LeanTools
 }
 
 // foldToolCatalog consumes the admitted list. A colliding group stays flat so

@@ -413,6 +413,7 @@ func (n *Node) wireLLMProviders() (map[string]compute.LLMProvider, error) {
 				Pricing:           p.Pricing,
 				ContextTokens:     p.ContextTokens,
 				AutoContextTokens: p.AutoContextTokens,
+				LeanTools:         p.LeanTools,
 			})
 			if i == 0 {
 				n.llmProvider = client
