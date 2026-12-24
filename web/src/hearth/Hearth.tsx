@@ -25,6 +25,7 @@ import { botName, clock, deliveryKind, deliveryTag, deliveryUpdate, fileKilobyte
 import { pageTitle } from "./pageTitle";
 import { ApprovalDrawerProvider, PendingRequestCard, RequestActions, TASK_DECIDED } from "./ApprovalDrawer";
 import { Team } from "./Team";
+import { HobManage, openJobCount, removeHob, setWorking } from "./HobManage";
 import { progressForHob, progressView, serverNow } from "./progress";
 import { usePhoneLayout, WorkspaceHeader } from "./WorkspaceHeader";
 import { MoreTab } from "./MoreSheet";
@@ -74,7 +75,7 @@ function excerpt(text:string) {
   const plain=plainText(text).split(/\n\s*\n/)[0].replace(/^[ \t]*[-+] /gm,"").replace(/\s*\n\s*/g," · ");
   return plain.length>102?plain.slice(0,100).replace(/\s+\S*$/,"…"):plain;
 }
-export function Button({children,onClick,tone="",pressed}:{children:ReactNode;onClick:()=>void;tone?:string;pressed?:boolean}){return <button className={`hb-btn ${tone}`} type="button" aria-pressed={pressed} onClick={onClick}>{children}</button>}
+export function Button({children,onClick,tone="",pressed,disabled}:{children:ReactNode;onClick:()=>void;tone?:string;pressed?:boolean;disabled?:boolean}){return <button className={`hb-btn ${tone}`} type="button" aria-pressed={pressed} disabled={disabled} onClick={onClick}>{children}</button>}
 let audio:AudioContext|undefined;
 export async function chime(){try{audio ||= new AudioContext();await audio.resume();for(const [i,n] of [485,625].entries()){const t=audio.currentTime+i*.11,o=audio.createOscillator(),g=audio.createGain();o.frequency.value=n;g.gain.setValueAtTime(.035,t);g.gain.exponentialRampToValueAtTime(.0001,t+.2);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.21)}}catch{/* This browser doesn't allow sound. */}}
 
@@ -635,10 +636,10 @@ function Inbox(){
 }
 
 function HobProfile(){
-  const {botId=""}=useParams();const {bots,state,mutate,setMessage,team}=useDesk();const b=bots.find(b=>b.id===botId);const [text,setText]=useState(state.notes?.[botId]||"");
+  const {botId=""}=useParams();const {bots,state,mutate,reload,setMessage,team}=useDesk();const b=bots.find(b=>b.id===botId);const navigate=useNavigate();const [text,setText]=useState(state.notes?.[botId]||"");
   useEffect(()=>setText(state.notes?.[botId]||""),[botId,state.notes?.[botId]]);
   if(!b)return <p className="hb-empty">This hob is not in the selected workshop.</p>;
-  return <div className="hb-page"><Link to="/hobs">← Your team</Link><div className="hb-byline hb-profile"><Portrait bot={b.id} size={75}/><div><h1>{b.display_name}</h1><p>{hobRole(b)}</p></div></div><div className="hb-actions"><Link className="hb-btn primary" to={`/bots/${encodeURIComponent(b.id)}`}>Chat with {b.display_name||b.id}</Link><Link className="hb-btn" to={`/schedules/monitor?bot=${b.id}`}>Add a monitor</Link></div><div className="hb-card stack"><h2>What {b.display_name} knows</h2><label htmlFor="hob-note">Standing notes</label><textarea id="hob-note" rows={4} maxLength={4000} value={text} onChange={e=>setText(e.target.value)}/><div><Button tone="primary" onClick={()=>void mutate("notes",{bot:b.id,team:team?.id||"",text}).then(()=>setMessage("Notes saved")).catch(e=>setMessage(e.message))}>Save notes</Button></div></div><h2>Work history</h2><ul className="hb-joblist">{(state.jobs||[]).filter(j=>j.bot===b.id).map(j=><li key={j.id}><Link to={`/jobs/${j.id}`}>{j.title}</Link> <Badge state={j.state}/></li>)}</ul></div>;
+  return <div className="hb-page"><Link to="/hobs">← Your team</Link><div className="hb-byline hb-profile"><Portrait bot={b.id} size={75}/><div><h1>{b.display_name}</h1><p>{hobRole(b)}</p></div></div><div className="hb-actions"><Link className="hb-btn primary" to={`/bots/${encodeURIComponent(b.id)}`}>Chat with {b.display_name||b.id}</Link><Link className="hb-btn" to={`/schedules/monitor?bot=${b.id}`}>Add a monitor</Link></div><div className="hb-card stack"><h2>What {b.display_name} knows</h2><label htmlFor="hob-note">Standing notes</label><textarea id="hob-note" rows={4} maxLength={4000} value={text} onChange={e=>setText(e.target.value)}/><div><Button tone="primary" onClick={()=>void mutate("notes",{bot:b.id,team:team?.id||"",text}).then(()=>setMessage("Notes saved")).catch(e=>setMessage(e.message))}>Save notes</Button></div></div><HobManage bot={b} leadsTeam={team?.coordinator_bot_id===b.id?team.name:undefined} openJobs={openJobCount(state.jobs||[],b.id)} schedules={(state.schedules||[]).filter(r=>r.bot===b.id).length} onWorking={enabled=>setWorking(b,enabled,{updateBot:api.updateBot,reload,setMessage})} onDelete={()=>removeHob(b,{deleteBot:api.deleteBot,reload,navigate,setMessage})}/><h2>Work history</h2><ul className="hb-joblist">{(state.jobs||[]).filter(j=>j.bot===b.id).map(j=><li key={j.id}><Link to={`/jobs/${j.id}`}>{j.title}</Link> <Badge state={j.state}/></li>)}</ul></div>;
 }
 
 function JobDetail(){
