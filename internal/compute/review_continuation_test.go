@@ -110,6 +110,26 @@ func TestReviewContinuationWithFoldedFileTool(t *testing.T) {
 	}
 }
 
+func TestReviewContinuationIgnoresAnMCPToolsCatalogue(t *testing.T) {
+	f := newReviewContinuationFixture(t, 10)
+	env := f.agent(t, 0, func(_ ChatRequest, i int) (MockResponse, error) {
+		if i > 0 {
+			t.Fatalf("round %d: a continuation asked for files through another integration", i)
+		}
+		return MockResponse{Content: "No files read."}, nil
+	})
+	entry, _ := env.agent.cfg.Providers.Get("small")
+	entry.LeanTools = true
+	env.agent.cfg.Providers.Register(entry)
+	req := f.request(t, BudgetCaps{})
+	// Only an MCP server named "tools" with a github_file operation is admitted; the GitHub reader is not.
+	req.Tools = []Tool{{Name: builtinCatalogName + "." + readiness.ToolFile, CatalogServer: builtinCatalogName}}
+	result, err := env.agent.RunToolCallLoop(f.ctx(t), req)
+	if err != nil || result.Reply != "No files read." || env.mock.CallCount() != 1 {
+		t.Fatalf("expected one round, got %d rounds, %+v, %v", env.mock.CallCount(), result, err)
+	}
+}
+
 func TestReviewContinuationStopsAfterTwoPrompts(t *testing.T) {
 	f := newReviewContinuationFixture(t, 1)
 	env := f.agent(t, 0, func(req ChatRequest, i int) (MockResponse, error) {

@@ -57,10 +57,11 @@ func calledBuiltinCatalog(messages []Message) bool {
 	})
 }
 
-// builtinFolded reports whether the turn can call name through the builtin dispatcher.
+// builtinFolded reports whether the turn can call the builtin name through the builtin dispatcher.
+// An MCP catalogue may hold the same dispatcher and operation names, so it never counts.
 func builtinFolded(req ProcessMessageRequest, name string) bool {
 	catalog := req.catalogs[builtinCatalogName]
-	if catalog == nil {
+	if catalog.kind() != "builtin" {
 		return false
 	}
 	_, ok := catalog.ops[name]
