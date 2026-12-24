@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Switch } from "../components/ui";
 // Hearth's Button carries the hb-btn tones (incl. danger); components/ui has none.
 import { Button } from "./Hearth";
 import type { Bot, BotDeleteImpact } from "../api";
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+// A stale read must not arm a later confirmation, so only the latest read is applied.
+export function latestOnly() { let current = 0; return { start() { const id = ++current; return { current: () => id === current }; }, cancel() { current++; } }; }
 
 // The server counts what a delete cancels; held work is left to finish, so it is named separately.
 export function impactText(name: string, impact: BotDeleteImpact): string[] {
@@ -13,10 +16,12 @@ export function impactText(name: string, impact: BotDeleteImpact): string[] {
   return lines;
 }
 
-export async function setWorking(bot: Bot, enabled: boolean, deps: {updateBot: (id: string, patch: Partial<Bot>) => Promise<unknown>; reload: () => Promise<void>; setMessage: (m: string) => void}): Promise<void> {
+export async function setWorking(bot: Bot, enabled: boolean, deps: {updateBot: (id: string, patch: Partial<Bot>) => Promise<Bot>; reload: () => Promise<void>; saved: (bot: Bot) => void; setMessage: (m: string) => void}): Promise<void> {
   const name = bot.display_name || bot.id;
   try {
-    await deps.updateBot(bot.id, {revision: bot.revision, enabled});
+    // The PATCH response is the saved bot, so the roster takes it directly instead of a re-read.
+    const saved = await deps.updateBot(bot.id, {revision: bot.revision, enabled});
+    deps.saved(saved);
     await deps.reload();
     deps.setMessage(enabled ? `${name} is back at work` : `${name} is switched off`);
   } catch (error) {
@@ -24,10 +29,11 @@ export async function setWorking(bot: Bot, enabled: boolean, deps: {updateBot: (
   }
 }
 
-export async function removeHob(bot: Bot, deps: {deleteBot: (id: string) => Promise<unknown>; reload: () => Promise<void>; navigate: (to: string) => void; setMessage: (m: string) => void}): Promise<void> {
+export async function removeHob(bot: Bot, deps: {deleteBot: (id: string) => Promise<unknown>; reload: () => Promise<void>; removed: () => void; navigate: (to: string) => void; setMessage: (m: string) => void}): Promise<void> {
   const name = bot.display_name || bot.id;
   try {
     await deps.deleteBot(bot.id);
+    deps.removed();
     await deps.reload();
     deps.navigate("/hobs");
     deps.setMessage(`${name} deleted`);
@@ -41,13 +47,19 @@ export function HobManage({bot, leadsTeam, loadImpact, onWorking, onDelete}: {bo
   const [confirming, setConfirming] = useState(false);
   const [impact, setImpact] = useState<BotDeleteImpact>();
   const [impactError, setImpactError] = useState("");
+  const reads = useRef(latestOnly());
   const name = bot.display_name || bot.id;
-  // The counts come from the server only after the ask, so Delete stays disabled until they land.
+  useEffect(() => { reads.current.cancel(); setConfirming(false); setImpact(undefined); setImpactError(""); }, [bot.id]);
+  // The counts come from the server only after the ask, so Delete stays disabled until they land; a superseded read is dropped.
   const askImpact = () => {
     setConfirming(true);
     setImpact(undefined);
     setImpactError("");
-    loadImpact().then(setImpact, error => setImpactError(error instanceof Error ? error.message : String(error)));
+    const read = reads.current.start();
+    loadImpact().then(
+      result => { if (read.current()) setImpact(result); },
+      error => { if (read.current()) setImpactError(error instanceof Error ? error.message : String(error)); },
+    );
   };
   return (
     <div className="hb-card stack">
@@ -64,7 +76,7 @@ export function HobManage({bot, leadsTeam, loadImpact, onWorking, onDelete}: {bo
              : impactError ? <p role="alert">{impactError}</p>
              : <p>Checking what this cancels…</p>}
            <Button tone="danger" disabled={busy || !impact} onClick={() => { setBusy(true); void onDelete().finally(() => setBusy(false)); }}>Delete hob</Button>
-           <Button onClick={() => setConfirming(false)}>Keep</Button></div>
+           <Button onClick={() => { reads.current.cancel(); setConfirming(false); }}>Keep</Button></div>
        : <div><Button onClick={askImpact}>Delete hob…</Button></div>}
     </div>
   );

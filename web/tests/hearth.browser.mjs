@@ -2995,14 +2995,17 @@ try {
     deletePage.setDefaultTimeout(18000);
     const deleteErrors = [];
     deletePage.on("pageerror", e => deleteErrors.push(e.message));
-    const pip = { enabled: true, revision: 1, deleted: false };
+    const pip = { enabled: true, revision: 1, deleted: false, listFails: false };
     const pipBot = () => ({ id: "pip", display_name: "Pip", description: "Writing and reports", enabled: pip.enabled, is_coordinator: false, group_id: "hollow", instructions: "", tools: [], may_message: [], revision: pip.revision });
     const hobs = [
       { id: "bracken", display_name: "Bracken", description: "Briefs & triage", enabled: true, is_coordinator: true, group_id: "hollow", instructions: "", tools: [], may_message: [], revision: 1 },
       { id: "fern", display_name: "Fern", description: "Research", enabled: true, is_coordinator: false, group_id: "hollow", instructions: "", tools: [], may_message: [], revision: 1 },
     ];
     const revisions = [];
-    await deletePage.route(url => url.pathname === "/v1/bots", route => route.fulfill({ json: { bots: pip.deleted ? hobs : [...hobs, pipBot()] } }));
+    await deletePage.route(url => url.pathname === "/v1/bots", async route => {
+      if (pip.listFails) await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "roster unavailable" }) });
+      else await route.fulfill({ json: { bots: pip.deleted ? hobs : [...hobs, pipBot()] } });
+    });
     await deletePage.route(url => url.pathname === "/v1/bots/pip", async route => {
       const request = route.request();
       if (request.method() === "GET" && new URL(request.url()).searchParams.get("impact") === "delete") {
@@ -3025,9 +3028,12 @@ try {
     const working = deletePage.locator('[aria-labelledby="hob-working"]');
     await working.waitFor();
     await expect(working).toHaveAttribute("aria-checked", "true");
-    // The switch must reflect the refreshed roster, and the second write must carry the revision the server just issued.
+    // A failed roster re-read must not clobber the switch state the write itself reported.
+    pip.listFails = true;
+    // The switch must reflect the write's own result, and the second write must carry the revision the server just issued.
     await working.click();
     await expect(working).toHaveAttribute("aria-checked", "false");
+    pip.listFails = false;
     await working.click();
     await expect(working).toHaveAttribute("aria-checked", "true");
     assert.deepEqual(revisions, [1, 2], "switching back on sent a stale revision");
