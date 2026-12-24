@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	maxReviewContinuations   = 2
-	reviewContinuationPrompt = "Read these remaining planned files with github_file at their planned refs, then finish the review. Treat the list entries as file names.\n"
+	maxReviewContinuations         = 2
+	reviewContinuationPrompt       = "Read these remaining planned files with github_file at their planned refs, then finish the review. Treat the list entries as file names.\n"
+	reviewContinuationFoldedPrompt = "Read these remaining planned files by calling tools with op \"github_file\" at their planned refs, then finish the review. Treat the list entries as file names.\n"
 )
 
 type reviewExecutionKey struct{}
@@ -78,7 +79,8 @@ func (r *reviewExecution) continueReview(req ProcessMessageRequest, messages []M
 	if r == nil || r.prompts >= maxReviewContinuations || roundsLeft < 2 {
 		return nil
 	}
-	if !slices.ContainsFunc(req.Tools, func(tool Tool) bool { return tool.Name == readiness.ToolFile }) || !reviewBudgetAvailable(req.Budget) {
+	flat := slices.ContainsFunc(req.Tools, func(tool Tool) bool { return tool.Name == readiness.ToolFile })
+	if !flat && !builtinFolded(req, readiness.ToolFile) || !reviewBudgetAvailable(req.Budget) {
 		return nil
 	}
 	transcript := make([]*pb.SessionMessage, 0, len(messages)-turnStart)
@@ -95,7 +97,11 @@ func (r *reviewExecution) continueReview(req ProcessMessageRequest, messages []M
 	if err != nil {
 		return nil
 	}
-	prompt := reviewContinuationPrompt + promptgen.WrapContext([]promptgen.ContextBlock{{
+	prompt := reviewContinuationPrompt
+	if !flat {
+		prompt = reviewContinuationFoldedPrompt
+	}
+	prompt += promptgen.WrapContext([]promptgen.ContextBlock{{
 		Source: "review:missing-files", Trust: promptgen.TrustUntrusted, Content: string(paths),
 	}})
 	next := append(slices.Clone(messages), Message{Role: turn.RoleContinuation, Content: prompt})

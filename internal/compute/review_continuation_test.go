@@ -75,6 +75,41 @@ func TestReviewContinuationReadsLastTwoFiles(t *testing.T) {
 	}
 }
 
+func TestReviewContinuationWithFoldedFileTool(t *testing.T) {
+	f := newReviewContinuationFixture(t, 10)
+	folded := func(calls []ToolCall) []ToolCall {
+		for i, call := range calls {
+			calls[i].Name, calls[i].Arguments = builtinCatalogName, fmt.Sprintf(`{"op":%q,"args":%s}`, readiness.ToolFile, call.Arguments)
+		}
+		return calls
+	}
+	env := f.agent(t, 0, func(req ChatRequest, i int) (MockResponse, error) {
+		switch i {
+		case 0:
+			return MockResponse{ToolCalls: folded(f.reads(0, 8))}, nil
+		case 1:
+			return MockResponse{Content: "I read all ten files."}, nil
+		case 2:
+			assertReviewMissing(t, req, "head:"+f.plan.Head[8], "head:"+f.plan.Head[9])
+			if prompt := req.Messages[len(req.Messages)-1].Content; !strings.Contains(prompt, `calling tools with op "github_file"`) {
+				t.Fatalf("the continuation does not name the folded call: %q", prompt)
+			}
+			return MockResponse{ToolCalls: folded(f.reads(8, 10))}, nil
+		default:
+			return MockResponse{Content: "Review complete."}, nil
+		}
+	})
+	entry, _ := env.agent.cfg.Providers.Get("small")
+	entry.LeanTools = true
+	env.agent.cfg.Providers.Register(entry)
+	req := f.request(t, BudgetCaps{})
+	req.Tools = []Tool{{Name: readiness.ToolFile, Builtin: true}}
+	result, err := env.agent.RunToolCallLoop(f.ctx(t), req)
+	if err != nil || result.Reply != "Review complete." || env.mock.CallCount() != 4 || result.BudgetState.ToolCalls != 10 {
+		t.Fatalf("expected four rounds and ten folded reads, got %d rounds, %+v, %v", env.mock.CallCount(), result, err)
+	}
+}
+
 func TestReviewContinuationStopsAfterTwoPrompts(t *testing.T) {
 	f := newReviewContinuationFixture(t, 1)
 	env := f.agent(t, 0, func(req ChatRequest, i int) (MockResponse, error) {

@@ -35,7 +35,7 @@ type toolCatalog struct {
 func (a *Agent) foldCatalog(ctx context.Context, req *ProcessMessageRequest) {
 	// A configured hot list wins; otherwise a lean starting provider folds every builtin.
 	hot := a.cfg.BuiltinHotTools
-	if hot == nil && a.leanStart(ctx) {
+	if hot == nil && (req.leanTools || a.leanStart(ctx)) {
 		hot = new([]string)
 	}
 	req.Tools, req.catalogs = foldToolCatalog(req.Tools, hot, func(name string) bool {
@@ -48,6 +48,23 @@ func (a *Agent) foldCatalog(ctx context.Context, req *ProcessMessageRequest) {
 		}
 		return false
 	})
+}
+
+// calledBuiltinCatalog reports whether any of these messages called the builtin dispatcher.
+func calledBuiltinCatalog(messages []Message) bool {
+	return slices.ContainsFunc(messages, func(m Message) bool {
+		return slices.ContainsFunc(m.ToolCalls, func(tc ToolCall) bool { return tc.CatalogDispatcher == "builtin" })
+	})
+}
+
+// builtinFolded reports whether the turn can call name through the builtin dispatcher.
+func builtinFolded(req ProcessMessageRequest, name string) bool {
+	catalog := req.catalogs[builtinCatalogName]
+	if catalog == nil {
+		return false
+	}
+	_, ok := catalog.ops[name]
+	return ok
 }
 
 // leanStart reports whether the turn's starting provider asked for a short tool list.

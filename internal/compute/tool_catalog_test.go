@@ -511,6 +511,52 @@ func TestToolCatalogResumeCannotRunACollidingTool(t *testing.T) {
 	}
 }
 
+func TestToolCatalogLeanResumeKeepsTheFold(t *testing.T) {
+	a, executor, _ := gatedAgent(t,
+		&pb.PolicyRule{Id: "lean-confirm", Subject: "*", Action: "tool:exec", Resource: "list_files", Effect: "require_confirmation", Priority: 50},
+	)
+	reg := executor.registry.(*testCatalogue)
+	if err := reg.Register(&types.ToolDef{Name: "list_files", Path: BuiltinScheme + "list_files", RiskTier: types.RiskReversible}); err != nil {
+		t.Fatal(err)
+	}
+	var executed int
+	dispatcher := newTestDispatcher()
+	if err := dispatcher.Register("list_files", func(context.Context, map[string]string) ([]byte, int, error) {
+		executed++
+		return []byte("result"), 0, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	executor.SetBuiltins(dispatcher)
+	provider := NewMockProvider(
+		MockResponse{ToolCalls: []ToolCall{{ID: "call-1", Name: builtinCatalogName, Arguments: `{"op":"list_files","args":{}}`}}},
+		MockResponse{Content: "done"},
+	)
+	providers := NewProviderRegistry()
+	providers.Register(ProviderEntry{Label: "small", Client: provider, LeanTools: true})
+	a.cfg.Provider, a.cfg.Providers, a.cfg.PrimaryLabel, a.cfg.Registry = provider, providers, "small", reg
+	req := ProcessMessageRequest{
+		TurnID: "lean-turn", Message: "list files", Claims: &types.Claims{UserID: "lean-test"},
+		Tools: []Tool{{Name: "list_files", Builtin: true}}, Budget: mkBudget(t, BudgetCaps{}),
+	}
+	paused, err := a.RunToolCallLoop(t.Context(), req)
+	if err != nil || paused == nil || !paused.NeedsConfirmation || executed != 0 {
+		t.Fatalf("paused = %+v, err = %v, executed = %d", paused, err, executed)
+	}
+	// The resume starts on a flat provider, as a hinted turn does once its route is gone.
+	providers.Register(ProviderEntry{Label: "small", Client: provider})
+	ctx := WithTurnApproval(t.Context(), paused.ConfirmationAction, paused.ConfirmationResource)
+	finished, err := a.ResumeFromConfirmation(ctx, req, paused.Messages)
+	if err != nil || finished == nil || finished.NeedsConfirmation || executed != 1 {
+		t.Fatalf("finished = %+v, err = %v, executed = %d", finished, err, executed)
+	}
+	if !slices.ContainsFunc(finished.ToolCalls, func(call ToolInvocation) bool {
+		return call.ToolName == "list_files" && call.ExecutionStatus == turn.ReceiptExecuted
+	}) {
+		t.Fatalf("receipts = %+v", finished.ToolCalls)
+	}
+}
+
 func TestToolCatalogPreservesExposureGate(t *testing.T) {
 	const name = "inventory.update"
 	a, executor, _ := gatedAgent(t, &pb.PolicyRule{

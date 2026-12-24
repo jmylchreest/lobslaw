@@ -480,6 +480,8 @@ type ProcessMessageRequest struct {
 	Tools []Tool
 
 	catalogs map[string]*toolCatalog
+	// leanTools keeps builtins folded on a resume once the turn has called the tools dispatcher.
+	leanTools bool
 
 	// Model overrides the provider's default model. Empty → default.
 	Model string
@@ -1055,6 +1057,7 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 		}
 	}
 
+	req.leanTools = calledBuiltinCatalog(priorMessages[currentTurnStart(priorMessages):])
 	if err := a.fillDefaults(ctx, &req); err != nil {
 		return nil, err
 	}
