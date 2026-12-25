@@ -19,6 +19,7 @@ Each code works once. You stay signed in on that browser for 30 days.
 ## If it doesn't work
 
 - **"That code didn't work"**: the code was used already or is more than five minutes old. Run `lobslaw login` again for a new one.
+- **The console still asks for six digits**: it is a page from before the upgrade. Reload the tab, or choose **Reload to update** in Hob, then enter the new 16-digit code.
 - **A wrong code**: you can simply try again; there is no limit on attempts. Repeated wrong codes are logged as a warning on the server.
 - **`login: cannot reach the node`**: run the command on the server itself, and check the server is running. It asks the server at `127.0.0.1` on the gateway HTTP port.
 - **`login: ... required`**: the command needs both the token and `--config`.
