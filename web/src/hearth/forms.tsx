@@ -489,6 +489,8 @@ export function Schedules() {
     .map((m) => m.next)
     .sort()[0];
   const scheduleList = (state.schedules || []).filter((a) => !team || a.team === team.id);
+  // Older runs can outlive their jobs, which the workspace prunes; only link to jobs still kept.
+  const keptJobs = new Set((state.jobs || []).map((j) => j.id));
   const nextRun = scheduleList
     .filter((s) => !s.paused && !s.completed)
     .map((s) => s.next)
@@ -542,7 +544,9 @@ export function Schedules() {
                     <li key={`${h.at}-${i}`}>
                       {date(h.at)} · {h.outcome}
                       {h.manual && " · by hand"}
-                      {h.job && <> · <Link className="hb-text-btn" to={`/jobs/${encodeURIComponent(h.job)}`}>Job</Link></>}
+                      {h.job && (keptJobs.has(h.job)
+                        ? <> · <Link className="hb-text-btn" to={`/jobs/${encodeURIComponent(h.job)}`}>Job</Link></>
+                        : " · job no longer kept")}
                     </li>
                   ))}
                 </ul>

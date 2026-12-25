@@ -199,12 +199,14 @@ it("shows a display name as written and tidies only an id", () => {
 it("shows a schedule's run history newest first, links its job and marks runs by hand", () => {
   const withHistory = (history?: Routine["history"]) => render("/schedules", {
     ...state,
+    jobs: [{ id: "job-9", bot: "bracken", team: "ours", state: "done", title: "Daily brief", created: "2026-12-06T11:30:00Z" }],
     schedules: [{ id: "brief", title: "Daily brief", outcome: "A note to the workshop", bot: "bracken", team: "ours", context: "", formats: [],
       cadence: "daily", time: "08:00", timezone: "UTC", paused: false, next: "2026-12-07T08:00:00Z", status: "Queued", history }],
   } as unknown as Snapshot);
   const html = withHistory([
     { at: "2026-12-06T11:30:00Z", outcome: "Queued", job: "job-9" },
     { at: "2026-12-05T08:00:00Z", outcome: "Skipped; the previous run is still running", manual: true },
+    { at: "2026-12-04T08:00:00Z", outcome: "Queued", job: "job-pruned" },
   ]);
   const rows = html.match(/<details class="hb-schedule-history">.*?<\/details>/s)![0];
   expect(rows).toContain("Run history");
@@ -214,5 +216,8 @@ it("shows a schedule's run history newest first, links its job and marks runs by
   // The server lists history newest first, and the page keeps that order.
   expect(rows.indexOf("Queued")).toBeLessThan(rows.indexOf("Skipped"));
   expect(html).toContain('href="/jobs/job-9"');
+  // A run whose job the workspace has since pruned keeps its outcome but loses the dead link.
+  expect(html).not.toContain("job-pruned");
+  expect(rows).toContain("job no longer kept");
   expect(withHistory(undefined)).not.toContain("Run history");
 });
