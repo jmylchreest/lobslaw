@@ -38,6 +38,7 @@ func TestRESTAnonymousPromptOwnership(t *testing.T) {
 					}
 					request := func(path string) *httptest.ResponseRecorder {
 						req := httptest.NewRequest(method, path, strings.NewReader(`{"approve":true}`))
+						req.RemoteAddr = "127.0.0.1:1234" // anonymous prompt access is loopback-only
 						if token != "" {
 							req.Header.Set("Authorization", "Bearer "+token)
 						}
@@ -104,6 +105,7 @@ func TestRESTTokenCannotClaimTheAnonymousID(t *testing.T) {
 		for _, required := range []bool{true, false} {
 			srv := NewServer(RESTConfig{JWTValidator: validator, RequireAuth: required, DefaultScope: "public"}, nil)
 			req := httptest.NewRequest(http.MethodGet, "/v1/prompts/x", nil).WithContext(context.Background())
+			req.RemoteAddr = "127.0.0.1:1234" // the reserved-id fallback is loopback-gated
 			req.Header.Set("Authorization", "Bearer "+sign(subject))
 			claims, err := srv.authenticate(req, required)
 			if required {

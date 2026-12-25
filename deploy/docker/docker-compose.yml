@@ -111,7 +111,8 @@ services:
       - ${HOME}/.config/lobslaw/workspace:/workspace:rw,U
     ports:
       - "${LOBSLAW_CLUSTER_PORT:-7443}:7443"
-      - "${LOBSLAW_GATEWAY_PORT:-8443}:8443"
+      # Host loopback only: REST without auth must not be reachable from the network (#699).
+      - "127.0.0.1:${LOBSLAW_GATEWAY_PORT:-8443}:8443"
     depends_on:
       cert-init:
         condition: service_completed_successfully

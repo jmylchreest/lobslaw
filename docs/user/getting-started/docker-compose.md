@@ -124,8 +124,13 @@ curl -sX POST localhost:8443/v1/messages \
   -d '{"message":"hello"}'
 ```
 
-It is plaintext HTTP with no authentication in front of it, so keep it
-on a trusted interface or terminate TLS ahead of it.
+It is plaintext HTTP with no authentication in front of it, so the compose
+file publishes it on the host's `127.0.0.1` only. Requests reach the container
+from the Docker bridge address rather than loopback, so the shipped
+`config.toml` sets `allow_remote_anonymous = true` and leaves the restriction
+to that port binding. To reach it from other machines, turn on `[auth]
+require_auth` and set `allow_remote_anonymous = false` before publishing the
+port more widely, or terminate TLS and authenticate in a proxy ahead of it.
 
 To use Telegram instead, uncomment the telegram channel in
 `config.toml`, put your numeric user id in

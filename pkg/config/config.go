@@ -1677,6 +1677,9 @@ type GatewayConfig struct {
 	ConfirmationTimeout time.Duration          `koanf:"confirmation_timeout"`
 	UnknownUserScope    string                 `koanf:"unknown_user_scope"`
 
+	// AllowRemoteAnonymous admits tokenless REST peers off this machine, for a proxy that authenticates.
+	AllowRemoteAnonymous bool `koanf:"allow_remote_anonymous"`
+
 	// HTTP server timers for the REST listener. Zero takes a default.
 	//
 	// WriteTimeout is the one that bites. It bounds the whole
