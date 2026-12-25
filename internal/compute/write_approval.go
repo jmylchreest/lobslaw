@@ -213,7 +213,7 @@ func (e *Executor) CheckGate(ctx context.Context, claims *types.Claims, tool str
 	}
 	req := &ConfirmationRequest{
 		inner: err, Action: action, Resource: resource, Grantable: grantable,
-		Labels: labels,
+		Labels: labels, AlwaysWithheld: alwaysWithheld(err),
 	}
 	if gate.summarise != nil {
 		req.Summary = gate.summarise(ctx, params)

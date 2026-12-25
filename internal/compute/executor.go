@@ -484,10 +484,24 @@ func (e *Executor) PolicyAllow(ctx context.Context, claims *types.Claims, action
 				"action", action, "resource", resource)
 			return nil
 		}
-		return fmt.Errorf("%w: %s", ErrRequireConfirm, dec.Reason)
+		return &ConfirmationRequest{inner: fmt.Errorf("%w: %s", ErrRequireConfirm, dec.Reason), AlwaysWithheld: !e.alwaysWouldWaive(ctx, claims, action, resource)}
 	default:
 		return fmt.Errorf("%w: %s", ErrPolicyDenied, dec.Reason)
 	}
+}
+
+// alwaysWouldWaive reports whether the exact grant "always" saves would stop this prompt; a rule
+// ahead of it would leave a grant that reads as though it works and doesn't. Unknown counts as no.
+func (e *Executor) alwaysWouldWaive(ctx context.Context, claims *types.Claims, action, resource string) bool {
+	if e.policy == nil {
+		return false
+	}
+	ok, err := e.policy.GrantWouldWaive(ctx, claims, action, resource)
+	if err != nil {
+		e.logger.Warn("policy: could not tell whether always would take effect", "action", action, "resource", resource, "err", err)
+		return false
+	}
+	return ok
 }
 
 // resolveToolPath returns the canonicalised, symlink-resolved path
@@ -756,13 +770,6 @@ func (e *Executor) confirmIrreversibleExternal(ctx context.Context, claims *type
 		return nil
 	}
 	// Conversation approval always works here; "always" only when a saved grant would stop the asking.
-	withheld := true
-	if e.policy != nil {
-		works, err := e.policy.GrantWouldWaive(ctx, claims, "tool:exec", tool.Name)
-		if err != nil {
-			return err
-		}
-		withheld = !works
-	}
-	return &ConfirmationRequest{inner: ErrRequireConfirm, Action: "tool:exec", Resource: tool.Name, Summary: irreversibleMCPReason, Grantable: true, AlwaysWithheld: withheld}
+	return &ConfirmationRequest{inner: ErrRequireConfirm, Action: "tool:exec", Resource: tool.Name, Summary: irreversibleMCPReason, Grantable: true,
+		AlwaysWithheld: !e.alwaysWouldWaive(ctx, claims, "tool:exec", tool.Name)}
 }

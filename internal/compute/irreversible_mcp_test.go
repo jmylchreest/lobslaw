@@ -157,3 +157,37 @@ func TestAlwaysWithheldCrossesTheTurnWire(t *testing.T) {
 		}
 	}
 }
+
+// An operator's confirmation rule asks for any tool; "always" saves a priority-1 exact allow, so
+// it is offered only where that allow would come first, and then it does stop the asking.
+func TestStoredConfirmationOffersAlwaysOnlyWhenTheGrantWouldWin(t *testing.T) {
+	t.Parallel()
+	claims := &types.Claims{UserID: "alice"}
+	minted := &lobslawv1.PolicyRule{Id: policy.ApprovalRulePrefix + "p1", Subject: "user:alice", Action: "tool:exec", Resource: "write_file", Effect: "allow", Priority: policy.ApprovalRulePriority}
+	for _, tc := range []struct {
+		name     string
+		priority int32
+		withheld bool
+	}{{name: "rule above the grant", priority: 20, withheld: true}, {name: "rule beneath the grant", priority: 0, withheld: false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e, store := gateExecutorWithStore(t)
+			seedRuleForTest(t, store, &lobslawv1.PolicyRule{Id: "confirm-writes", Subject: "*", Action: "tool:exec", Resource: "write_file", Effect: "require_confirmation", Priority: tc.priority})
+			err := e.PolicyAllow(t.Context(), claims, "tool:exec", "write_file")
+			if !errors.Is(err, ErrRequireConfirm) {
+				t.Fatalf("PolicyAllow = %v, want a confirmation", err)
+			}
+			if _, _, grantable, _ := confirmationOperation(err, "write_file"); !grantable {
+				t.Fatal("prompt withheld scoped approvals")
+			}
+			if got := alwaysWithheld(err); got != tc.withheld {
+				t.Fatalf("always withheld = %v, want %v", got, tc.withheld)
+			}
+			seedRuleForTest(t, store, minted)
+			err = e.PolicyAllow(t.Context(), claims, "tool:exec", "write_file")
+			if stops := err == nil; stops == tc.withheld {
+				t.Fatalf("after saving always the call returned %v; withheld was %v", err, tc.withheld)
+			}
+		})
+	}
+}

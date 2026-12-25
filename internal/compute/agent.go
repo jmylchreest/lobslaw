@@ -2822,6 +2822,12 @@ func scopeOfClaims(c *types.Claims) string {
 	return c.Scope
 }
 
+// alwaysWithheld reports a gate's finding that a remembered "always" grant would not stop it.
+func alwaysWithheld(err error) bool {
+	cr, ok := errors.AsType[*ConfirmationRequest](err)
+	return ok && cr.AlwaysWithheld
+}
+
 // confirmationReason renders a require-confirmation error as the text
 // a channel shows the user. The sentinel prefix is stripped: "tool
 // invocation requires confirmation: rule \"x\" matched" tells the
@@ -2852,12 +2858,6 @@ func confirmationReason(err error) string {
 // tool:exec check returned require_confirmation because an operator
 // wrote a rule about this tool, and a grant about the tool is what they
 // were asking to be able to give.
-// alwaysWithheld reports a gate's finding that a remembered "always" grant would not stop it.
-func alwaysWithheld(err error) bool {
-	cr, ok := errors.AsType[*ConfirmationRequest](err)
-	return ok && cr.AlwaysWithheld
-}
-
 func confirmationOperation(err error, toolName string) (action, resource string, grantable bool, labels []commandrisk.RiskLabel) {
 	var cr *ConfirmationRequest
 	if errors.As(err, &cr) && cr.Action != "" {
