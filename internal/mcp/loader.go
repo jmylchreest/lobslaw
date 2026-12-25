@@ -433,19 +433,50 @@ func (l *Loader) reconnect(ctx context.Context, name string) error {
 	old := srv.client
 	// Tools are re-registered by startServerLocked; dropping them
 	// first keeps the collision check from rejecting its own entries.
+	// Each tier is recorded before deletion: the rebuild may list different annotations.
+	before := make(map[string]types.RiskTier)
 	for qualified, mt := range l.tools {
 		if mt.server == srv {
+			before[qualified] = mt.risk()
 			delete(l.tools, qualified)
 		}
 	}
 	delete(l.servers, name)
 	err := l.startServerLocked(ctx, name, cfg)
+	if err == nil {
+		l.logRiskChanges(name, before)
+	}
 	l.mu.Unlock()
 
 	if old != nil {
 		_ = old.Close()
 	}
 	return err
+}
+
+// logRiskChanges warns about tiers the rebuild moved. Caller must hold l.mu.
+func (l *Loader) logRiskChanges(server string, before map[string]types.RiskTier) {
+	// The rebuild built a new managedServer, so match by name, not pointer.
+	matching := make(map[string]*managedTool, len(before))
+	for qualified, mt := range l.tools {
+		if mt.server.name == server {
+			matching[qualified] = mt
+		}
+	}
+	for _, qualified := range slices.Sorted(maps.Keys(matching)) {
+		mt := matching[qualified]
+		old, known := before[qualified]
+		now := mt.risk()
+		// A tool new on the server is a change of catalogue, not a moved tier.
+		if !known || now == old {
+			continue
+		}
+		if now.Above(old) {
+			l.log.Warn("mcp: tool risk raised after reconnect", "server", server, "tool", mt.rawName, "from", old, "to", now)
+		} else {
+			l.log.Warn("mcp: tool risk lowered after reconnect; check the server's annotations", "server", server, "tool", mt.rawName, "from", old, "to", now)
+		}
+	}
 }
 
 // recordCallOutcome is what health is derived from.
