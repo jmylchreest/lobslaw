@@ -393,7 +393,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
               })}
               {presentation?.pending}
               {ask && <Approval key={ask.id} ask={ask} onAnswered={() => answered(botId, ask.id)} />}
-              {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} />{interrupted && !busy && <button className="btn sm" onClick={() => { void sendMessage(botId, CONTINUE_INTERRUPTED, name); }}>Continue</button>}<button className="btn ghost sm" onClick={() => {
+              {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} />{interrupted && !busy && <button className="btn sm" onClick={() => { void sendMessage(botId, CONTINUE_INTERRUPTED, name, [], [], undefined, undefined, true); }}>Continue</button>}<button className="btn ghost sm" onClick={() => {
                 const last = [...said].reverse().find((message) => message.from === "me");
                 if (last) setDraft(last.text);
               }}>Use last message again</button></div>}

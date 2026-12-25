@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api, type ChatTurn } from "../api";
-import { ChatSessionsProvider, acknowledgePrompt, retryableDiscoveryError, contextForMessages, mergeHistory, queuePosition, supersededTurn, useBotChat, type ChatMessage } from "./ChatSessions";
+import { CONTINUE_INTERRUPTED, ChatSessionsProvider, acknowledgePrompt, retryableDiscoveryError, contextForMessages, mergeHistory, queuePosition, supersededTurn, useBotChat, type ChatMessage } from "./ChatSessions";
 
 // Static rendering discards state updates, so the provider's single useState is
 // captured here: every setSessions updater lands on hooks.sessions for the tests
@@ -119,6 +119,18 @@ describe("interrupted turns", () => {
     expect(hooks.sessions.bracken?.interrupted).toBe(false);
     admit(completed);
     await sending;
+  });
+
+  it("keeps unsent composer text when continuing", async () => {
+    const { chat } = conversation("fern");
+    chat.draft("bracken", "half-written");
+    vi.spyOn(api, "createChatTurn").mockResolvedValue(completed);
+    await chat.send("bracken", CONTINUE_INTERRUPTED, "Bracken", [], [], undefined, undefined, true);
+    expect(api.createChatTurn).toHaveBeenCalledOnce();
+    expect((hooks.sessions.bracken as unknown as { draft: string }).draft).toBe("half-written");
+    chat.draft("bracken", "typed");
+    await chat.send("bracken", "typed", "Bracken");
+    expect((hooks.sessions.bracken as unknown as { draft: string }).draft).toBe("");
   });
 });
 

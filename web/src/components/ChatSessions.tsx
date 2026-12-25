@@ -69,7 +69,8 @@ export function mergeHistory(history: ChatMessage[], live: ChatMessage[], latest
 }
 const ChatContext = createContext<{
   sessions: Record<string, ChatSession>;
-  send: (botId: string, text: string, name: string, uploadIDs?: string[], files?: MessageFile[], report?: ReportReference, job?: string) => Promise<void>;
+  /** `keepDraft` leaves the composer alone, for a send that is not the composer's text. */
+  send: (botId: string, text: string, name: string, uploadIDs?: string[], files?: MessageFile[], report?: ReportReference, job?: string, keepDraft?: boolean) => Promise<void>;
   stop: (botId: string) => void;
   recover: (botId: string, name: string) => Promise<void>;
   history: (botId: string, messages: ChatMessage[]) => void;
@@ -340,7 +341,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     });
   }, [apply, update]);
 
-  const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = [], report?: ReportReference, job?: string) => {
+  const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = [], report?: ReportReference, job?: string, keepDraft = false) => {
     if ((!text.trim() && !uploadIDs.length) || watchers.current.has(botId)) return;
     const controller = new AbortController();
     watchers.current.set(botId, controller);
@@ -370,7 +371,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       const shouldStop = creating.current.get(botId);
       creating.current.delete(botId);
       acceptUploads(botId ? `bot:${botId}` : "assistant", uploadIDs);
-      update(botId, (s) => ({ ...s, draft: "", messages: [...s.messages, { kind: "said", id: `message-${turn.id}`, from: "me", text, at: nextMessageTime(s.messages, Date.parse(turn.created_at)), animate: true, files, job }] }));
+      update(botId, (s) => ({ ...s, draft: keepDraft ? s.draft : "", messages: [...s.messages, { kind: "said", id: `message-${turn.id}`, from: "me", text, at: nextMessageTime(s.messages, Date.parse(turn.created_at)), animate: true, files, job }] }));
       const watching = watch(botId, turn, name, controller, false);
       if (shouldStop && activeTurn(turn)) stopTurn(botId, turn.id);
       await watching;

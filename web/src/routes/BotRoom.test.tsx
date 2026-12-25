@@ -187,7 +187,7 @@ describe("interrupted replies", () => {
     expect(button).toBeDefined();
     (button!.props.onClick as () => void)();
     // The draft stays as typed: only the fixed continuation is sent.
-    expect(chat.send).toHaveBeenCalledExactlyOnceWith("bracken", CONTINUE_INTERRUPTED, "Bracken");
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith("bracken", CONTINUE_INTERRUPTED, "Bracken", [], [], undefined, undefined, true);
     expect(chat.saveDraft).not.toHaveBeenCalled();
   });
 
