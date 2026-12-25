@@ -25,26 +25,42 @@ import (
 // it refuses the write outright, because there the undoing is certain.
 
 // errOfflineSnapshot marks a write refused because a raft snapshot would
-// replace state.db at the next start and undo it.
+// replace state.db at the next start and undo it. The refusal carries no
+// advice of its own: each command is pointed at a recovery that exists,
+// via offlineRecovery.
 var errOfflineSnapshot = errors.New("refused: this node has a raft snapshot, " +
 	"which replaces state.db on its next start, so a direct write would be " +
-	"undone; run the command against the running node instead")
+	"undone")
 
 // refuseOfflineWriteWithSnapshot refuses an offline write when the node's
 // data directory holds a completed raft snapshot. The next start restores
 // that snapshot over the whole of state.db, so the write would be undone
 // silently; refusing is kinder than a write that unwinds itself. The check
 // is read-only and fails closed: if the snapshot directory cannot be read,
-// the write is refused too rather than guessed at.
+// the write is refused too rather than guessed at. The refusal closes with
+// a recovery pointing at something that actually exists for the command.
 func refuseOfflineWriteWithSnapshot(statePath, subcommand string) error {
 	present, err := memory.RaftSnapshotPresent(filepath.Dir(statePath))
 	if err != nil {
 		return fmt.Errorf("%s: cannot check for a raft snapshot: %w", subcommand, err)
 	}
 	if present {
-		return fmt.Errorf("%s: %w", subcommand, errOfflineSnapshot)
+		return fmt.Errorf("%s: %w; %s", subcommand, errOfflineSnapshot, offlineRecovery(subcommand))
 	}
 	return nil
+}
+
+// offlineRecovery is the next move a refused command should be told about.
+// Most offline writers have a live counterpart, so "run it against the
+// running node" is the answer; learned discard is the exception — it has
+// no live form, so sending the operator to one sends them round the loop.
+// Its archive counterpart does have a live form, so that is named instead.
+func offlineRecovery(subcommand string) string {
+	if subcommand == "learned discard" {
+		return "discard has no live form — archive each artefact on a running " +
+			"node instead: lobslaw learned archive <id> <reason>"
+	}
+	return "run the command against the running node instead"
 }
 
 // warnOfflineWrite prints the durability caveat for a direct write.

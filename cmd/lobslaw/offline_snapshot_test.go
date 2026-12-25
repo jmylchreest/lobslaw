@@ -2,10 +2,12 @@ package main
 
 import (
 	"errors"
-	"os"
+	"io"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/hashicorp/raft"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
@@ -13,19 +15,28 @@ import (
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
-// withSnapshot plants a completed raft snapshot — a subdirectory of
-// snapshots/ carrying a meta.json, the shape hashicorp's file snapshot
-// store leaves behind — beside the store's state.db. On the next start
-// raft restores that snapshot over the whole database, so any write
-// made offline since it was taken is undone.
+// withSnapshot leaves a real completed snapshot beside the store's
+// state.db, laid down by the raft library itself exactly as NewRaft's
+// store does — the layout hashicorp's file snapshot store writes, nested
+// one "snapshots" directory below the base. On the next start raft
+// restores that snapshot over the whole database, so any write made
+// offline since it was taken is undone.
 func withSnapshot(t *testing.T, ts *testStore) {
 	t.Helper()
-	snap := filepath.Join(filepath.Dir(ts.path), "snapshots", "1-2-3")
-	if err := os.MkdirAll(snap, 0o755); err != nil {
-		t.Fatalf("mkdir snapshot: %v", err)
+	base := filepath.Join(filepath.Dir(ts.path), memory.SnapshotDir)
+	store, err := raft.NewFileSnapshotStore(base, 1, io.Discard)
+	if err != nil {
+		t.Fatalf("create snapshot store: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(snap, "meta.json"), []byte("{}"), 0o600); err != nil {
-		t.Fatalf("write meta.json: %v", err)
+	sink, err := store.Create(raft.SnapshotVersionMax, 6, 5, raft.Configuration{}, 0, nil)
+	if err != nil {
+		t.Fatalf("create snapshot: %v", err)
+	}
+	if _, err := sink.Write([]byte("snapshot body")); err != nil {
+		t.Fatalf("write snapshot: %v", err)
+	}
+	if err := sink.Close(); err != nil {
+		t.Fatalf("close snapshot: %v", err)
 	}
 }
 
@@ -107,6 +118,36 @@ func TestOfflineWritersRefuseWithSnapshot(t *testing.T) {
 				t.Fatalf("%s --apply with a raft snapshot: got %v, want errOfflineSnapshot refusal", tc.name, err)
 			}
 		})
+	}
+}
+
+// TestOfflineRefusalAdviceNamesARealRecovery: a refusal is only useful
+// when the recovery it points at exists. Every offline writer except
+// learned discard has a live counterpart, so "run it against the running
+// node" is a real instruction for them; discard has no live form, so its
+// refusal names the archive command that does.
+func TestOfflineRefusalAdviceNamesARealRecovery(t *testing.T) {
+	ts := newTestStore(t)
+	seedCascade(t, ts)
+	withSnapshot(t, ts)
+
+	err := learnedDiscard(ts.flags("--apply"))
+	if !errors.Is(err, errOfflineSnapshot) {
+		t.Fatalf("learned discard --apply with a raft snapshot: got %v, want errOfflineSnapshot refusal", err)
+	}
+	if !strings.Contains(err.Error(), "lobslaw learned archive <id> <reason>") {
+		t.Errorf("discard refusal does not name a command that exists: %v", err)
+	}
+	if strings.Contains(err.Error(), "run the command against the running node") {
+		t.Errorf("discard refusal points at a live form that does not exist: %v", err)
+	}
+
+	err = memoryForget(ts.flags("--id", "src-1", "--apply"))
+	if !errors.Is(err, errOfflineSnapshot) {
+		t.Fatalf("memory forget --apply with a raft snapshot: got %v, want errOfflineSnapshot refusal", err)
+	}
+	if !strings.Contains(err.Error(), "run the command against the running node") {
+		t.Errorf("memory forget refusal lost the running-node advice: %v", err)
 	}
 }
 

@@ -29,22 +29,28 @@ const (
 	// being installed sits beside it as <id>.tmp and carries no
 	// completed snapshot.
 	snapshotMetaFile = "meta.json"
+	// librarySnapshotDir is hashicorp's own "snapshots" component, nested
+	// beneath the base NewRaft hands NewFileSnapshotStore.
+	librarySnapshotDir = "snapshots"
 )
 
 // RaftSnapshotPresent reports whether dataDir holds at least one
-// completed raft snapshot: a directory under <dataDir>/snapshots whose
-// meta.json marker is present. A *.tmp directory is an install still in
-// progress and does not count; neither does a node that has never
-// snapshotted, whose missing snapshots directory is not an error. Other
-// read failures are returned rather than read as "none", so callers can
-// fail closed instead of writing into a state a snapshot would replace
-// at the next start.
+// completed raft snapshot. The store's base is <dataDir>/snapshots, but
+// hashicorp's file snapshot store nests its own "snapshots" folder below
+// that base, so completed snapshots sit at
+// <dataDir>/snapshots/snapshots/<id>/ with their meta.json marker inside.
+// A *.tmp directory is an install still in progress and does not count;
+// neither does a node that has never snapshotted, whose missing outer or
+// inner directory is not an error. Other read failures — including a
+// path that exists but is not a directory — are returned rather than
+// read as "none", so callers fail closed instead of writing into a state
+// a snapshot would replace at the next start.
 //
 // Deliberately does not use raft.NewFileSnapshotStore: that creates the
 // directory as a side effect, and every caller here is a read-only
 // check that must not disturb the node's data directory.
 func RaftSnapshotPresent(dataDir string) (bool, error) {
-	snapDir := filepath.Join(dataDir, SnapshotDir)
+	snapDir := filepath.Join(dataDir, SnapshotDir, librarySnapshotDir)
 	entries, err := os.ReadDir(snapDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
