@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -132,7 +133,28 @@ type Schedule struct {
 	Last      string         `json:"last,omitempty"`
 	Status    string         `json:"status,omitempty"`
 	Completed time.Time      `json:"completed,omitzero"` // CadenceOnce: when its single run was dispatched or skipped
+	History   []ScheduleRun  `json:"history,omitempty"`  // newest first, at most scheduleHistoryLimit
 }
+
+// ScheduleRun is one occurrence of a schedule: when it came due, what happened and the job it queued, if any.
+type ScheduleRun struct {
+	At      time.Time `json:"at"`
+	Outcome string    `json:"outcome"`
+	Job     string    `json:"job,omitempty"`
+	Manual  bool      `json:"manual,omitempty"`
+}
+
+// scheduleHistoryLimit bounds the kept runs so a frequent schedule cannot grow the workspace file.
+const scheduleHistoryLimit = 20
+
+// record prepends one occurrence, dropping the oldest beyond scheduleHistoryLimit.
+func (a *Schedule) record(run ScheduleRun) {
+	a.History = slices.Insert(a.History, 0, run)
+	if over := len(a.History) - scheduleHistoryLimit; over > 0 {
+		a.History = a.History[:scheduleHistoryLimit]
+	}
+}
+
 type Monitor struct {
 	ID            string        `json:"id"`
 	Name          string        `json:"name"`

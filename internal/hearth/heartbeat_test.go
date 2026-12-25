@@ -364,6 +364,119 @@ func TestPostScheduleCadenceFields(t *testing.T) {
 	}
 }
 
+func TestScheduleKeepsARunHistory(t *testing.T) {
+	s, err := Open(t.TempDir(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := time.Now().UTC().Add(-time.Minute)
+	if err := s.edit(testOwner, func(w *workspace) error {
+		w.Jobs["active"] = &Job{ID: "active", Bot: "fern", State: "working"}
+		w.Schedules["daily"] = &Schedule{ID: "daily", JobInput: JobInput{Title: "Summary", Outcome: "Summarise", Bot: "fern"}, Cadence: CadenceDaily, Time: "08:00", Timezone: "UTC", Next: due, Last: "active"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.Tick(t.Context())
+	a := s.state[testOwner].Schedules["daily"]
+	if len(a.History) != 1 || a.History[0].Outcome != "Skipped; previous run is still active" || a.History[0].Job != "" || a.History[0].Manual {
+		t.Fatalf("the skip was not recorded: %+v", a.History)
+	}
+	deliver := func(job string) {
+		t.Helper()
+		if err := s.edit(testOwner, func(w *workspace) error {
+			w.Jobs[job].State = "delivered"
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deliver("active")
+	// Make the schedule due again so the next tick queues a job behind the delivered one.
+	if err := s.edit(testOwner, func(w *workspace) error {
+		w.Schedules["daily"].Next = time.Now().UTC().Add(-time.Minute)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.Tick(t.Context())
+	a = s.state[testOwner].Schedules["daily"]
+	queued := a.Last
+	if queued == "" || queued == "active" || len(a.History) != 2 || a.History[1].Outcome != "Skipped; previous run is still active" || a.History[0].Outcome != "Queued" || a.History[0].Job != queued || a.History[0].Manual {
+		t.Fatalf("the queued run was not recorded newest first: %+v", a.History)
+	}
+	deliver(queued)
+	if err := s.runSchedule(t.Context(), testOwner, "daily", true); err != nil {
+		t.Fatal(err)
+	}
+	a = s.state[testOwner].Schedules["daily"]
+	if len(a.History) != 3 || !a.History[0].Manual || a.History[0].Outcome != "Queued" || a.History[0].Job != a.Last {
+		t.Fatalf("the manual run was not recorded: %+v", a.History)
+	}
+	// Fill past the limit: every further manual run must end with exactly scheduleHistoryLimit entries.
+	for range scheduleHistoryLimit {
+		deliver(s.state[testOwner].Schedules["daily"].Last)
+		if err := s.runSchedule(t.Context(), testOwner, "daily", true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a = s.state[testOwner].Schedules["daily"]
+	if len(a.History) != scheduleHistoryLimit {
+		t.Fatalf("history kept %d runs, want %d", len(a.History), scheduleHistoryLimit)
+	}
+	for i, run := range a.History {
+		if !run.Manual || run.Outcome != "Queued" || run.Job == "" {
+			t.Fatalf("run %d is %+v, want a queued manual run", i, run)
+		}
+		if i+1 < len(a.History) && run.At.Before(a.History[i+1].At) {
+			t.Fatalf("run %d at %v is older than run %d at %v", i, run.At, i+1, a.History[i+1].At)
+		}
+	}
+	if a.History[0].Job != a.Last {
+		t.Fatalf("newest run %q is not the last job %q", a.History[0].Job, a.Last)
+	}
+}
+
+func TestScheduleHistoryIsNotClientSettable(t *testing.T) {
+	s, err := Open(t.TempDir(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const job = `"title":"Pricing watch","outcome":"Check pricing","bot":"pip","team":"team-1","cadence":"daily","time":"07:00","timezone":"Europe/London"`
+	const forged = `"history":[{"at":"2020-01-01T00:00:00Z","outcome":"Hacked","job":"job-9","manual":true}]`
+	code, body := postSchedule(t, s, "schedules", `{`+job+`}`)
+	if code != http.StatusOK {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	var created Schedule
+	if err := json.Unmarshal(body, &created); err != nil {
+		t.Fatal(err)
+	}
+	if a := s.state[testOwner].Schedules[created.ID]; a == nil || len(a.History) != 0 {
+		t.Fatalf("a new schedule did not start without history: %+v", a)
+	}
+	// The API decodes strict request bodies, so a forged history is refused rather than stored.
+	if code, body = postSchedule(t, s, "schedules", `{`+job+`,`+forged+`}`); code != http.StatusBadRequest {
+		t.Fatalf("create with history: %d %s", code, body)
+	}
+	if len(s.state[testOwner].Schedules) != 1 {
+		t.Fatalf("the forged create stored %d schedules", len(s.state[testOwner].Schedules))
+	}
+	if err := s.edit(testOwner, func(w *workspace) error {
+		w.Schedules[created.ID].History = []ScheduleRun{{At: cadenceNow, Outcome: "Queued", Job: "job-1"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body = postSchedule(t, s, "schedules/"+created.ID, `{"action":"pause",`+forged+`}`); code != http.StatusBadRequest {
+		t.Fatalf("edit with history: %d %s", code, body)
+	}
+	a := s.state[testOwner].Schedules[created.ID]
+	if a.Paused || !slices.Equal(a.History, []ScheduleRun{{At: cadenceNow, Outcome: "Queued", Job: "job-1"}}) {
+		t.Fatalf("the edit changed the stored history: %+v", a)
+	}
+}
+
 // memWorkspaceStore is a WorkspaceStore with the replicated store's revision check.
 type memWorkspaceStore struct {
 	records map[string]WorkspaceRecord
