@@ -2,11 +2,10 @@ package config
 
 import (
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/BurntSushi/toml"
@@ -44,29 +43,23 @@ func TestDockerManifestsKeepAnonymousRESTOnLoopback(t *testing.T) {
 	}
 }
 
-// The check must see every TCP spelling of the gateway target, short or long syntax.
+// Only the literal shapes the manifests use are read; anything else fails rather than being interpreted.
 func TestExposedGatewayPorts(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, ports string
 		want        int
 	}{
-		{name: "loopback", ports: `["127.0.0.1:8443:8443"]`},
-		{name: "loopback with tcp and a variable port", ports: `["127.0.0.1:${P:-8443}:8443/tcp"]`},
-		{name: "ipv6 loopback", ports: `["[::1]:8443:8443"]`},
-		{name: "every interface", ports: `["8443:8443"]`, want: 1},
-		{name: "bare target", ports: `["8443"]`, want: 1},
-		{name: "mixed with explicit tcp", ports: `["127.0.0.1:8443:8443", "9443:8443/tcp"]`, want: 1},
-		{name: "explicit any address", ports: `["0.0.0.0:8443:8443"]`, want: 1},
-		{name: "udp is not REST", ports: `["8443:8443/udp", "127.0.0.1:8443:8443"]`},
-		{name: "other target", ports: `["7443:7443"]`, want: 1},
-		{name: "long syntax open", ports: `[{target: 8443, published: "8443", protocol: tcp}]`, want: 1},
-		{name: "long syntax loopback", ports: `[{target: 8443, published: "8443", host_ip: 127.0.0.1}]`},
-		{name: "loopback range", ports: `["127.0.0.1:8440-8450:8440-8450"]`},
-		{name: "open range beside a single loopback mapping", ports: `["127.0.0.1:8443:8443", "9440-9450:8440-8450/tcp"]`, want: 1},
-		{name: "range without the target", ports: `["7440-7450:7440-7450"]`, want: 1},
-		{name: "unreadable target fails", ports: `["127.0.0.1:8443:8443", "9443:${TARGET}"]`, want: 1},
-		{name: "long syntax range", ports: `[{target: "8440-8450", published: "8440-8450"}]`, want: 1},
+		{name: "shipped loopback", ports: `["127.0.0.1:${LOBSLAW_GATEWAY_PORT:-8443}:8443", "${LOBSLAW_CLUSTER_PORT:-7443}:7443"]`},
+		{name: "literal loopback", ports: `["127.0.0.1:8443:8443"]`},
+		{name: "every interface", ports: `["${LOBSLAW_GATEWAY_PORT:-8443}:8443"]`, want: 1},
+		{name: "another address is refused", ports: `["0.0.0.0:8443:8443"]`, want: 2},
+		{name: "published twice", ports: `["127.0.0.1:8443:8443", "127.0.0.1:9443:8443"]`, want: 1},
+		{name: "not published", ports: `["7443:7443"]`, want: 1},
+		{name: "protocol suffix is refused", ports: `["127.0.0.1:8443:8443", "9443:8443/tcp"]`, want: 1},
+		{name: "interpolated protocol is refused", ports: `["127.0.0.1:8443:8443/${PORT_PROTOCOL:-tcp}"]`, want: 2},
+		{name: "range is refused", ports: `["127.0.0.1:8443:8443", "9440-9450:8440-8450"]`, want: 1},
+		{name: "long syntax is refused", ports: `["127.0.0.1:8443:8443", {target: 8443, published: "9443"}]`, want: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -78,8 +71,12 @@ func TestExposedGatewayPorts(t *testing.T) {
 	}
 }
 
-// exposedGatewayPorts lists each TCP publication of the gateway target that is not bound to
-// loopback, or one problem when no service publishes the target at all.
+// portEntry is every shape the shipped manifests use: an optional loopback address, a literal or
+// defaulted published port, and a literal container port; nothing else is interpreted.
+var portEntry = regexp.MustCompile(`^(127\.0\.0\.1:)?(?:\d+|\$\{[A-Z_]+:-\d+\}):(\d+)$`)
+
+// exposedGatewayPorts reports unreadable port entries, a gateway publication off loopback, and a
+// manifest that does not publish the gateway exactly once.
 func exposedGatewayPorts(t *testing.T, manifest []byte, target string) []string {
 	t.Helper()
 	var compose struct {
@@ -94,65 +91,23 @@ func exposedGatewayPorts(t *testing.T, manifest []byte, target string) []string 
 	published := 0
 	for name, svc := range compose.Services {
 		for _, entry := range svc.Ports {
-			host, port, protocol := publication(entry)
-			if protocol != "" && protocol != "tcp" {
+			spec, _ := entry.(string)
+			match := portEntry.FindStringSubmatch(spec)
+			if match == nil {
+				problems = append(problems, fmt.Sprintf("service %s has port %v in a form this check does not read; use [127.0.0.1:]PUBLISHED:TARGET", name, entry))
 				continue
 			}
-			covers, ok := targetCovers(port, target)
-			if !ok {
-				problems = append(problems, fmt.Sprintf("service %s has port %v this check cannot read; extend it rather than skip the entry", name, entry))
-				continue
-			}
-			if !covers {
+			if match[2] != target {
 				continue
 			}
 			published++
-			if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-				problems = append(problems, fmt.Sprintf("service %s publishes the gateway as %v; with allow_remote_anonymous and no auth it must bind loopback", name, entry))
+			if match[1] == "" {
+				problems = append(problems, fmt.Sprintf("service %s publishes the gateway as %q; with allow_remote_anonymous and no auth it must bind 127.0.0.1", name, spec))
 			}
 		}
 	}
-	if published == 0 {
-		problems = append(problems, "no service publishes gateway port "+target+"; update this test if the layout changed")
+	if published != 1 {
+		problems = append(problems, fmt.Sprintf("the gateway port %s is published %d times; expected exactly once, on 127.0.0.1", target, published))
 	}
 	return problems
-}
-
-// targetCovers reports whether a container target, a port or a "low-high" range, includes port.
-func targetCovers(spec, port string) (covers, ok bool) {
-	want, err := strconv.Atoi(port)
-	if err != nil {
-		return false, false
-	}
-	lowText, highText, isRange := strings.Cut(spec, "-")
-	low, err := strconv.Atoi(lowText)
-	if err != nil {
-		return false, false
-	}
-	high := low
-	if isRange {
-		if high, err = strconv.Atoi(highText); err != nil || high < low {
-			return false, false
-		}
-	}
-	return low <= want && want <= high, true
-}
-
-// publication splits a Compose port entry into host address, container port and protocol.
-func publication(entry any) (host, target, protocol string) {
-	if long, ok := entry.(map[string]any); ok {
-		host, _ = long["host_ip"].(string)
-		protocol, _ = long["protocol"].(string)
-		return host, fmt.Sprint(long["target"]), strings.ToLower(protocol)
-	}
-	spec := fmt.Sprint(entry)
-	spec, protocol, _ = strings.Cut(spec, "/")
-	target = spec[strings.LastIndex(spec, ":")+1:]
-	// The address leads the entry; a published port such as ${P:-8443} has colons of its own.
-	if strings.HasPrefix(spec, "[") {
-		host, _, _ = strings.Cut(spec[1:], "]")
-	} else if first, _, ok := strings.Cut(spec, ":"); ok && net.ParseIP(first) != nil {
-		host = first
-	}
-	return host, target, strings.ToLower(protocol)
 }
