@@ -59,6 +59,9 @@ func TestExposedGatewayPorts(t *testing.T) {
 		{name: "protocol suffix is refused", ports: `["127.0.0.1:8443:8443", "9443:8443/tcp"]`, want: 1},
 		{name: "interpolated protocol is refused", ports: `["127.0.0.1:8443:8443/${PORT_PROTOCOL:-tcp}"]`, want: 2},
 		{name: "range is refused", ports: `["127.0.0.1:8443:8443", "9440-9450:8440-8450"]`, want: 1},
+		{name: "zero-padded target alone is refused", ports: `["127.0.0.1:8443:08443"]`, want: 2},
+		{name: "zero-padded target beside the canonical one is refused", ports: `["127.0.0.1:8443:8443", "127.0.0.1:9443:08443"]`, want: 1},
+		{name: "zero-padded published port is refused", ports: `["127.0.0.1:${LOBSLAW_GATEWAY_PORT:-08443}:8443"]`, want: 2},
 		{name: "long syntax is refused", ports: `["127.0.0.1:8443:8443", {target: 8443, published: "9443"}]`, want: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -72,8 +75,8 @@ func TestExposedGatewayPorts(t *testing.T) {
 }
 
 // portEntry is every shape the shipped manifests use: an optional loopback address, a literal or
-// defaulted published port, and a literal container port; nothing else is interpreted.
-var portEntry = regexp.MustCompile(`^(127\.0\.0\.1:)?(?:\d+|\$\{[A-Z_]+:-\d+\}):(\d+)$`)
+// defaulted published port and a literal target, all canonical decimals so equal ports compare equal.
+var portEntry = regexp.MustCompile(`^(127\.0\.0\.1:)?(?:[1-9]\d*|\$\{[A-Z_]+:-[1-9]\d*\}):([1-9]\d*)$`)
 
 // exposedGatewayPorts reports unreadable port entries, a gateway publication off loopback, and a
 // manifest that does not publish the gateway exactly once.
