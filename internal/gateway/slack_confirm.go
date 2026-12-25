@@ -53,7 +53,7 @@ func (h *SlackHandler) sendConfirmationBlocks(ctx context.Context, r *slackRespo
 	}
 
 	subject := grantSubject(req.Claims)
-	options, scoped := confirmationOptions(resp, subject, h.cfg.ApprovalRules != nil, "Approve here")
+	options, scoped := confirmationOptions(resp, subject, h.cfg.ApprovalRules != nil && !resp.ConfirmationAlwaysWithheld, "Approve here")
 	if scoped {
 		h.pendingScopeMu.Lock()
 		h.pendingScope[p.ID] = scopedOperation{

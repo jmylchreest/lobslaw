@@ -118,16 +118,7 @@ func (e *Engine) Evaluate(ctx context.Context, claims *types.Claims, action, res
 	}
 
 	for _, rule := range rules {
-		if !subjectMatches(rule.Subject, claims) {
-			continue
-		}
-		if !patternMatches(rule.Action, action) {
-			continue
-		}
-		if !patternMatches(rule.Resource, resource) {
-			continue
-		}
-		if rule.Scope != "" && rule.Scope != claims.Scope {
+		if !selects(rule, claims, action, resource) {
 			continue
 		}
 		if ok, err := e.conditionsHold(ctx, rule.Conditions); err != nil {
@@ -171,6 +162,58 @@ func (e *Engine) Evaluate(ctx context.Context, claims *types.Claims, action, res
 	}, nil
 }
 
+// selects reports whether rule's subject, action, resource and scope cover the request.
+func selects(rule types.PolicyRule, claims *types.Claims, action, resource string) bool {
+	return subjectMatches(rule.Subject, claims) && patternMatches(rule.Action, action) &&
+		patternMatches(rule.Resource, resource) && (rule.Scope == "" || rule.Scope == claims.Scope)
+}
+
+// ExactAllow reports whether an allow rule naming resource exactly applies before any deny or
+// confirmation does. Broader allows are passed over, so a per-tool grant beneath a wildcard allow
+// still counts; a deny or confirmation above it does not let it through.
+func (e *Engine) ExactAllow(ctx context.Context, claims *types.Claims, action, resource string) (bool, error) {
+	if claims == nil {
+		return false, nil
+	}
+	rules, err := e.loadRules()
+	if err != nil {
+		return false, fmt.Errorf("load rules: %w", err)
+	}
+	return e.exactAllowIn(ctx, claims, action, resource, rules)
+}
+
+// GrantWouldWaive reports whether an exact allow saved as a remembered approval would satisfy
+// ExactAllow, so a prompt offers "always" only when saving it would stop the prompting.
+func (e *Engine) GrantWouldWaive(ctx context.Context, claims *types.Claims, action, resource string) (bool, error) {
+	if claims == nil {
+		return false, nil
+	}
+	stored, err := e.storedRules()
+	if err != nil {
+		return false, fmt.Errorf("load rules: %w", err)
+	}
+	// The last ID among equal priorities, so a tie is judged as the grant losing.
+	grant := types.PolicyRule{ID: ApprovalRulePrefix + "\uffff", Subject: "*", Action: action, Resource: resource, Effect: types.EffectAllow, Priority: ApprovalRulePriority}
+	return e.exactAllowIn(ctx, claims, action, resource, e.withDefaults(sortRules(append(stored, grant))))
+}
+
+func (e *Engine) exactAllowIn(ctx context.Context, claims *types.Claims, action, resource string, rules []types.PolicyRule) (bool, error) {
+	for _, rule := range rules {
+		if !selects(rule, claims, action, resource) {
+			continue
+		}
+		ok, err := e.conditionsHold(ctx, rule.Conditions)
+		// As in Evaluate: a restrictive rule applies even when its conditions can't be evaluated.
+		if rule.Effect != types.EffectAllow && (ok || err != nil) {
+			return false, nil
+		}
+		if ok && err == nil && rule.Resource == resource {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // SetDefaults installs shipped or config-derived fallback rules.
 //
 // Replaces rather than appends, so a reload cannot accumulate
@@ -187,6 +230,14 @@ func (e *Engine) SetDefaults(rules []types.PolicyRule) {
 // with FSM-driven invalidation can land later if measurement warrants.
 
 func (e *Engine) loadRules() ([]types.PolicyRule, error) {
+	rules, err := e.storedRules()
+	if err != nil {
+		return nil, err
+	}
+	return e.withDefaults(rules), nil
+}
+
+func (e *Engine) storedRules() ([]types.PolicyRule, error) {
 	var rules []types.PolicyRule
 	err := e.store.ForEach(memory.BucketPolicyRules, func(_ string, raw []byte) error {
 		var p lobslawv1.PolicyRule
@@ -199,23 +250,27 @@ func (e *Engine) loadRules() ([]types.PolicyRule, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Higher priority first; ties broken by rule ID for determinism.
+	return sortRules(rules), nil
+}
+
+// sortRules orders higher priority first; ties broken by rule ID for determinism.
+func sortRules(rules []types.PolicyRule) []types.PolicyRule {
 	sort.Slice(rules, func(i, j int) bool {
 		if rules[i].Priority != rules[j].Priority {
 			return rules[i].Priority > rules[j].Priority
 		}
 		return rules[i].ID < rules[j].ID
 	})
+	return rules
+}
 
-	// Appended after the sort rather than sorted in with everything
-	// else. Sorting them together would let a default with an
-	// unluckily high priority beat an operator rule, and the whole
-	// point of a default is that it is what applies when nobody said
-	// otherwise.
+// withDefaults appends the defaults after the sorted rules rather than sorting them in.
+// Sorting them together would let a default with an unluckily high priority beat an operator
+// rule, and the whole point of a default is that it is what applies when nobody said otherwise.
+func (e *Engine) withDefaults(rules []types.PolicyRule) []types.PolicyRule {
 	e.defaultMu.RLock()
-	rules = append(rules, e.defaults...)
-	e.defaultMu.RUnlock()
-	return rules, nil
+	defer e.defaultMu.RUnlock()
+	return append(rules, e.defaults...)
 }
 
 // conditionsHold returns true when ALL conditions are satisfied.

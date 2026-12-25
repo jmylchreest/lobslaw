@@ -213,7 +213,7 @@ func (e *Executor) CheckGate(ctx context.Context, claims *types.Claims, tool str
 	}
 	req := &ConfirmationRequest{
 		inner: err, Action: action, Resource: resource, Grantable: grantable,
-		Labels: labels,
+		Labels: labels, AlwaysWithheld: alwaysWithheld(err),
 	}
 	if gate.summarise != nil {
 		req.Summary = gate.summarise(ctx, params)
@@ -260,7 +260,10 @@ type ConfirmationRequest struct {
 	//
 	// Empty for a gate that does not classify, in which case no tier
 	// button is offered.
-	Labels []commandrisk.RiskLabel
+	// AlwaysWithheld: a remembered "always" grant would not stop this prompt, so channels offer
+	// only the narrower answers. Decided here, by the node whose policy raised the prompt.
+	AlwaysWithheld bool
+	Labels         []commandrisk.RiskLabel
 }
 
 func (c *ConfirmationRequest) Error() string {

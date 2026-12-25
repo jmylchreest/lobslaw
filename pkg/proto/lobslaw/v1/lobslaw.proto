@@ -2985,6 +2985,9 @@ message RunTurnResponse {
   bool untrusted_exposure = 14;
   WorkRestrictions work_restrictions = 15;
   ConsoleContextUsage context_usage = 16;
+  // The executing node found that a remembered "always" grant would not stop this prompt, so a
+  // channel offers only the narrower answers. Absent from older nodes, which keeps "always" offered.
+  bool confirmation_always_withheld = 17;
 }
 
 message ResumeTurnResponse {

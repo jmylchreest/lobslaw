@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -300,5 +301,35 @@ func TestRefusedMintDoesNotClaimSuccess(t *testing.T) {
 	replies := sendMessageTexts(t, h.capturedCalls())
 	if anyContains(replies, "won't ask") {
 		t.Errorf("promised a permanent grant that was never recorded; replies were %q", replies)
+	}
+}
+
+// The node that raised the prompt decides whether a remembered grant would stop it, since a
+// gateway's own policy view can lag or lack an evaluator; the channel follows that answer and
+// keeps the conversation option either way.
+func TestAlwaysButtonFollowsTheExecutingNode(t *testing.T) {
+	t.Parallel()
+	for _, withheld := range []bool{false, true} {
+		t.Run(fmt.Sprintf("withheld=%v", withheld), func(t *testing.T) {
+			t.Parallel()
+			rules, _ := newApprovalRulesForGateway(t)
+			h := newTGPromptHarness(t, newAgentFor(t), TelegramConfig{
+				UnknownUserScope: "public",
+				Approvals:        compute.NewSessionApprovals(),
+				ApprovalRules:    rules,
+			})
+			h.handler.sendConfirmationKeyboard(99,
+				turn.Request{TurnID: "turn-1", Claims: &types.Claims{UserID: "tg-@alice"}},
+				&turn.Response{ConfirmationReason: "do the thing?", ConfirmationAction: "tool:exec", ConfirmationResource: "house.unlock_door",
+					ConfirmationGrantable: true, ConfirmationAlwaysWithheld: withheld},
+				SessionRef{Channel: "telegram", ChannelID: "99", UserID: "tg-@alice"})
+			texts := buttonTexts(t, h.capturedCalls())
+			if got := anyContains(texts, "always"); got == withheld {
+				t.Errorf("always offered = %v with withheld = %v; buttons were %v", got, withheld, texts)
+			}
+			if !anyContains(texts, "this chat") {
+				t.Errorf("conversation approval withheld; buttons were %v", texts)
+			}
+		})
 	}
 }

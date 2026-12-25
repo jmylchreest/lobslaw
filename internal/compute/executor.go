@@ -484,10 +484,24 @@ func (e *Executor) PolicyAllow(ctx context.Context, claims *types.Claims, action
 				"action", action, "resource", resource)
 			return nil
 		}
-		return fmt.Errorf("%w: %s", ErrRequireConfirm, dec.Reason)
+		return &ConfirmationRequest{inner: fmt.Errorf("%w: %s", ErrRequireConfirm, dec.Reason), AlwaysWithheld: !e.alwaysWouldWaive(ctx, claims, action, resource)}
 	default:
 		return fmt.Errorf("%w: %s", ErrPolicyDenied, dec.Reason)
 	}
+}
+
+// alwaysWouldWaive reports whether the exact grant "always" saves would stop this prompt; a rule
+// ahead of it would leave a grant that reads as though it works and doesn't. Unknown counts as no.
+func (e *Executor) alwaysWouldWaive(ctx context.Context, claims *types.Claims, action, resource string) bool {
+	if e.policy == nil {
+		return false
+	}
+	ok, err := e.policy.GrantWouldWaive(ctx, claims, action, resource)
+	if err != nil {
+		e.logger.Warn("policy: could not tell whether always would take effect", "action", action, "resource", resource, "err", err)
+		return false
+	}
+	return ok
 }
 
 // resolveToolPath returns the canonicalised, symlink-resolved path
@@ -722,6 +736,40 @@ func (e *Executor) checkSkillPolicy(ctx context.Context, claims *types.Claims, n
 		raised.RiskTier = live
 		tool = &raised
 	}
-	_, err := e.confirmTurnExposure(ctx, tool, nil)
-	return err
+	// Denials come first: a ceiling or exposure refusal must not soften into a question.
+	if _, err := e.confirmTurnExposure(ctx, tool, nil); err != nil {
+		return err
+	}
+	// A wildcard over the whole server is not an answer about this tool; irreversible MCP tools ask.
+	if tool.RiskTier == types.RiskIrreversible && strings.HasPrefix(tool.Path, "mcp:") {
+		return e.confirmIrreversibleExternal(ctx, claims, tool)
+	}
+	return nil
+}
+
+// exactAllow reports whether a rule naming the tool exactly allows it, even beneath a broader allow.
+func (e *Executor) exactAllow(ctx context.Context, claims *types.Claims, name string) (bool, error) {
+	if e.policy != nil {
+		return e.policy.ExactAllow(ctx, claims, "tool:exec", name)
+	}
+	// A fallback evaluator offers only its winning rule.
+	dec, err := e.policyDecision(ctx, claims, "tool:exec", name)
+	return dec.Effect == types.EffectAllow && dec.Resource == name, err
+}
+
+// confirmIrreversibleExternal waives only an exact grant or an answer already given.
+func (e *Executor) confirmIrreversibleExternal(ctx context.Context, claims *types.Claims, tool *types.ToolDef) error {
+	exact, err := e.exactAllow(ctx, claims, tool.Name)
+	if err != nil {
+		return err
+	}
+	if exact {
+		return nil
+	}
+	if turnApproved(ctx, "tool:exec", tool.Name) || e.approvalGranted(ctx, "tool:exec", tool.Name) {
+		return nil
+	}
+	// Conversation approval always works here; "always" only when a saved grant would stop the asking.
+	return &ConfirmationRequest{inner: ErrRequireConfirm, Action: "tool:exec", Resource: tool.Name, Summary: irreversibleMCPReason, Grantable: true,
+		AlwaysWithheld: !e.alwaysWouldWaive(ctx, claims, "tool:exec", tool.Name)}
 }

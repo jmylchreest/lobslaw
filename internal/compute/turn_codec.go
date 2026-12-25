@@ -105,17 +105,18 @@ func responseToProto(resp *turn.Response) *lobslawv1.RunTurnResponse {
 		return nil
 	}
 	out := &lobslawv1.RunTurnResponse{
-		Reply:                 resp.Reply,
-		ContextUsage:          resp.ContextUsage.Proto(),
-		WorkRestrictions:      resp.WorkRestrictions,
-		UntrustedExposure:     resp.UntrustedExposure,
-		ConnectorProvenance:   resp.ConnectorProvenance,
-		TurnStartIndex:        int32(resp.TurnStartIndex),
-		NeedsConfirmation:     resp.NeedsConfirmation,
-		ConfirmationAction:    resp.ConfirmationAction,
-		ConfirmationResource:  resp.ConfirmationResource,
-		ConfirmationGrantable: resp.ConfirmationGrantable,
-		ConfirmationReason:    resp.ConfirmationReason,
+		Reply:                      resp.Reply,
+		ContextUsage:               resp.ContextUsage.Proto(),
+		WorkRestrictions:           resp.WorkRestrictions,
+		UntrustedExposure:          resp.UntrustedExposure,
+		ConnectorProvenance:        resp.ConnectorProvenance,
+		TurnStartIndex:             int32(resp.TurnStartIndex),
+		NeedsConfirmation:          resp.NeedsConfirmation,
+		ConfirmationAction:         resp.ConfirmationAction,
+		ConfirmationResource:       resp.ConfirmationResource,
+		ConfirmationGrantable:      resp.ConfirmationGrantable,
+		ConfirmationAlwaysWithheld: resp.ConfirmationAlwaysWithheld,
+		ConfirmationReason:         resp.ConfirmationReason,
 		Budget: &lobslawv1.TurnBudgetState{
 			ToolCalls:   int32(resp.BudgetState.ToolCalls),
 			SpendUsd:    resp.BudgetState.SpendUSD,
@@ -150,17 +151,18 @@ func responseFromProto(p *lobslawv1.RunTurnResponse) *turn.Response {
 		return nil
 	}
 	out := &turn.Response{
-		Reply:                 p.Reply,
-		ContextUsage:          turn.ContextUsageFromProto(p.ContextUsage),
-		WorkRestrictions:      p.WorkRestrictions,
-		UntrustedExposure:     p.UntrustedExposure,
-		ConnectorProvenance:   p.ConnectorProvenance,
-		TurnStartIndex:        int(p.TurnStartIndex),
-		NeedsConfirmation:     p.NeedsConfirmation,
-		ConfirmationAction:    p.ConfirmationAction,
-		ConfirmationResource:  p.ConfirmationResource,
-		ConfirmationGrantable: p.ConfirmationGrantable,
-		ConfirmationReason:    p.ConfirmationReason,
+		Reply:                      p.Reply,
+		ContextUsage:               turn.ContextUsageFromProto(p.ContextUsage),
+		WorkRestrictions:           p.WorkRestrictions,
+		UntrustedExposure:          p.UntrustedExposure,
+		ConnectorProvenance:        p.ConnectorProvenance,
+		TurnStartIndex:             int(p.TurnStartIndex),
+		NeedsConfirmation:          p.NeedsConfirmation,
+		ConfirmationAction:         p.ConfirmationAction,
+		ConfirmationResource:       p.ConfirmationResource,
+		ConfirmationGrantable:      p.ConfirmationGrantable,
+		ConfirmationAlwaysWithheld: p.ConfirmationAlwaysWithheld,
+		ConfirmationReason:         p.ConfirmationReason,
 	}
 	if p.Budget != nil {
 		out.BudgetState = turn.BudgetState{

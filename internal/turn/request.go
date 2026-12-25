@@ -54,8 +54,10 @@ type Response struct {
 	ConfirmationAction    string
 	ConfirmationResource  string
 	ConfirmationGrantable bool
-	ConfirmationLabels    []commandrisk.RiskLabel
-	ConfirmationReason    string
+	// ConfirmationAlwaysWithheld: a remembered "always" grant would not stop this prompt.
+	ConfirmationAlwaysWithheld bool
+	ConfirmationLabels         []commandrisk.RiskLabel
+	ConfirmationReason         string
 }
 
 // ContextUsage describes a provider request or a request refused during context fitting.
