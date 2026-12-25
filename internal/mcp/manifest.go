@@ -93,6 +93,9 @@ type ServerConfig struct {
 
 	// Only the operator's config can declare a tool read-only; a manifest never can.
 	ReadOnlyTools []string `json:"-"`
+
+	// Only the operator's config can raise a tool's tier; a manifest never can.
+	ToolRisk map[string]types.RiskTier `json:"-"`
 }
 
 // asConfig shares config's rules; the conversion stops compiling if the two shapes drift.

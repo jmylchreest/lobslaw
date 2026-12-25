@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"os/exec"
 	"slices"
@@ -355,6 +356,10 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 	}
 	for _, raw := range unofferedTools(cfg.ReadOnlyTools, tools) {
 		l.log.Warn("mcp: read_only_tools names a tool the server does not offer", "server", name, "tool", raw)
+	}
+	// A tool_risk key the server never lists is a typo, so it gets the same warning.
+	for _, raw := range unofferedTools(slices.Sorted(maps.Keys(cfg.ToolRisk)), tools) {
+		l.log.Warn("mcp: tool_risk names a tool the server does not offer", "server", name, "tool", raw)
 	}
 	l.log.Info("mcp: server ready",
 		"name", name, "server_name", client.ServerInfo().Name,
@@ -936,12 +941,20 @@ func (t *managedTool) toolDef() *types.ToolDef {
 	if len(t.tool.InputSchema) > 0 {
 		schema = []byte(t.tool.InputSchema)
 	}
+	// The tier only rises: default, destructiveHint and tool_risk each argue up, never down.
+	risk := types.RiskCommunicating
+	if t.tool.Annotations != nil && t.tool.Annotations.DestructiveHint != nil && *t.tool.Annotations.DestructiveHint {
+		risk = types.RiskIrreversible
+	}
+	if declared, ok := t.server.cfg.ToolRisk[t.rawName]; ok && riskRank(declared) > riskRank(risk) {
+		risk = declared
+	}
 	def := &types.ToolDef{
 		Name:             t.tool.Name,
 		Path:             "mcp:" + t.tool.Name,
 		Description:      t.tool.Description,
 		ParametersSchema: schema,
-		RiskTier:         types.RiskCommunicating,
+		RiskTier:         risk,
 	}
 	if t.server.cfg.Catalog == config.MCPCatalogDispatcher {
 		def.CatalogServer = t.server.name
@@ -951,6 +964,18 @@ func (t *managedTool) toolDef() *types.ToolDef {
 	}
 	def.OperatorRead = slices.Contains(t.server.cfg.ReadOnlyTools, t.rawName)
 	return def
+}
+
+// riskRank orders tiers least to most consequential; an unknown one ranks lowest and never raises.
+func riskRank(tier types.RiskTier) int {
+	switch tier {
+	case types.RiskIrreversible:
+		return 2
+	case types.RiskCommunicating:
+		return 1
+	default:
+		return 0
+	}
 }
 
 // Compile-time check that *Loader satisfies compute.SkillDispatcher

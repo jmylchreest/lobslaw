@@ -108,6 +108,15 @@ type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
+
+	// Annotations are the server's own hints; only destructiveHint is used, and only to raise a tier.
+	Annotations *ToolAnnotations `json:"annotations,omitempty"`
+}
+
+// ToolAnnotations are a server's hints: destructiveHint may raise a tier; readOnlyHint is ignored.
+type ToolAnnotations struct {
+	DestructiveHint *bool `json:"destructiveHint,omitempty"`
+	ReadOnlyHint    *bool `json:"readOnlyHint,omitempty"`
 }
 
 // ListToolsResult is the tools/list response shape.
