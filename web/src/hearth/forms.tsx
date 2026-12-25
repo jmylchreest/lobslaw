@@ -533,6 +533,21 @@ export function Schedules() {
                 {a.paused ? "Resume" : "Pause"}
               </Button>
             </div>
+            {/* The server lists runs newest first, so unlike monitor checks this stays as it comes. */}
+            {!!a.history?.length && (
+              <details className="hb-schedule-history">
+                <summary>Run history</summary>
+                <ul className="hb-joblist">
+                  {a.history.map((h, i) => (
+                    <li key={`${h.at}-${i}`}>
+                      {date(h.at)} · {h.outcome}
+                      {h.manual && " · by hand"}
+                      {h.job && <> · <Link className="hb-text-btn" to={`/jobs/${encodeURIComponent(h.job)}`}>Job</Link></>}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </div>
         ))}
       </section>}

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Hearth } from "./Hearth";
 import { MoreSheet } from "./MoreSheet";
 import { AccountMenu, sessionName } from "./WorkspaceIdentity";
-import type { Snapshot } from "./model";
+import type { Routine, Snapshot } from "./model";
 
 const harness = vi.hoisted(() => ({ index: 0, values: [] as unknown[] }));
 vi.mock("react", async original => ({
@@ -17,7 +17,7 @@ vi.mock("react", async original => ({
 vi.mock("../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {} }) }));
 vi.mock(import("../routes/BotRoom"), async importOriginal => ({ ...await importOriginal(), BotRoom: () => null }));
 vi.mock("../routes/TaskApprovals", () => ({ TaskApprovals: () => null }));
-vi.mock("./forms", () => ({ GiveJob: () => null, Schedules: () => null, Settings: () => null, MonitorForm: () => null }));
+vi.mock("./forms", async importOriginal => ({ ...await importOriginal(), GiveJob: () => null, Settings: () => null, MonitorForm: () => null }));
 vi.mock("./ScheduleReceiptCard", () => ({ ScheduleReceiptCard: () => null, useScheduleReceipts: () => ({ receipts: [] }) }));
 
 const state = {
@@ -194,4 +194,25 @@ it("shows a display name as written and tidies only an id", () => {
   harness.values = [];
   const sheet = renderToStaticMarkup(<MemoryRouter><MoreSheet name="e.e. cummings" demo={false} onClose={vi.fn()} onSearch={vi.fn()}/></MemoryRouter>);
   expect(sheet).toContain("Signed in as e.e. cummings");
+});
+
+it("shows a schedule's run history newest first, links its job and marks runs by hand", () => {
+  const withHistory = (history?: Routine["history"]) => render("/schedules", {
+    ...state,
+    schedules: [{ id: "brief", title: "Daily brief", outcome: "A note to the workshop", bot: "bracken", team: "ours", context: "", formats: [],
+      cadence: "daily", time: "08:00", timezone: "UTC", paused: false, next: "2026-12-07T08:00:00Z", status: "Queued", history }],
+  } as unknown as Snapshot);
+  const html = withHistory([
+    { at: "2026-12-06T11:30:00Z", outcome: "Queued", job: "job-9" },
+    { at: "2026-12-05T08:00:00Z", outcome: "Skipped; the previous run is still running", manual: true },
+  ]);
+  const rows = html.match(/<details class="hb-schedule-history">.*?<\/details>/s)![0];
+  expect(rows).toContain("Run history");
+  expect(rows).toContain("Queued");
+  expect(rows).toContain("Skipped; the previous run is still running");
+  expect(rows).toContain("by hand");
+  // The server lists history newest first, and the page keeps that order.
+  expect(rows.indexOf("Queued")).toBeLessThan(rows.indexOf("Skipped"));
+  expect(html).toContain('href="/jobs/job-9"');
+  expect(withHistory(undefined)).not.toContain("Run history");
 });

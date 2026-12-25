@@ -81,7 +81,7 @@ const cadences: Record<Cadence, true> = { quick: true, daily: true, weekdays: tr
 const routineShape: Shape<Routine> = {
  id: "required", title: "required", outcome: "required", bot: "required", team: "required", context: "required", formats: "required",
  cadence: "required", time: "required", timezone: "required", date: "optional", days: "optional", paused: "required",
- next: "required", last: "optional", status: "optional", completed: "optional",
+ next: "required", last: "optional", status: "optional", completed: "optional", history: "optional",
 };
 const previewShape: Shape<SchedulePreview> = { ...routineShape, runs: "required" };
 
