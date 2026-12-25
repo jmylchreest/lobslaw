@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -134,5 +135,70 @@ func TestAHintAddedOnReconnectRaisesTheLiveTier(t *testing.T) {
 	}
 	if _, _, ok := l.RiskTier("house.gone"); ok {
 		t.Error("an unknown tool reported a tier")
+	}
+}
+
+// A reconnect re-lists the server, so this proves each tier move leaves one named WARN line.
+func TestReconnectLogsRiskChanges(t *testing.T) {
+	t.Parallel()
+	l := houseLoader(t)
+	var logs syncBuffer
+	l.log = slog.New(slog.NewTextHandler(&logs, nil))
+	before := make(map[string]types.RiskTier, len(l.tools))
+	for qualified, mt := range l.tools {
+		before[qualified] = mt.risk()
+	}
+	// The relist a reconnect leaves: fresh server, wipe's hint dropped, status's hint added, and a new tool.
+	srv := &managedServer{name: "house", cfg: l.tools["house.status"].server.cfg}
+	relisted := make(map[string]*managedTool, len(l.tools)+1)
+	for qualified, mt := range l.tools {
+		copied := *mt
+		copied.server = srv
+		relisted[qualified] = &copied
+	}
+	relisted["house.wipe"].tool.Annotations = nil
+	relisted["house.status"].tool.Annotations = &ToolAnnotations{DestructiveHint: new(true)}
+	relisted["house.fresh"] = &managedTool{tool: Tool{Name: "house.fresh"}, rawName: "fresh", server: srv}
+	l.tools = relisted
+
+	l.logRiskChanges("house", before)
+
+	out := logs.String()
+	if n := strings.Count(out, "level=WARN"); n != 2 {
+		t.Fatalf("got %d WARN lines, want 2: %s", n, out)
+	}
+	for _, want := range [...]string{
+		`tool=status from=communicating to=irreversible`,
+		`tool=wipe from=irreversible to=communicating`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the log is missing %q: %s", want, out)
+		}
+	}
+	if raised, lowered := strings.Index(out, "risk raised"), strings.Index(out, "risk lowered"); raised > lowered {
+		t.Errorf("lines are not in sorted qualified-name order: %s", out)
+	}
+	for _, quiet := range []string{"unlock_door", "temperature", "fresh"} {
+		if strings.Contains(out, quiet) {
+			t.Errorf("%s was logged but its tier did not move: %s", quiet, out)
+		}
+	}
+}
+
+// Through the real reconnect: a server that adds then drops destructiveHint moves the live tier, and each move is logged.
+func TestReconnectWarnsWhenAHintMovesTheTier(t *testing.T) {
+	s := newListingServer(t, []Tool{sendTool})
+	hinted := sendTool
+	hinted.Annotations = &ToolAnnotations{DestructiveHint: new(true)}
+	s.relist([]Tool{hinted})
+	if tier, _, ok := s.l.RiskTier("srv.send"); !ok || tier != types.RiskIrreversible {
+		t.Fatalf("tier after the hint = %s, %v; want irreversible", tier, ok)
+	}
+	if !strings.Contains(s.logs.String(), "tool risk raised after reconnect") || !strings.Contains(s.logs.String(), "tool=send from=communicating to=irreversible") {
+		t.Fatalf("no raise logged: %s", s.logs.String())
+	}
+	s.relist([]Tool{sendTool})
+	if !strings.Contains(s.logs.String(), "tool=send from=irreversible to=communicating") {
+		t.Fatalf("no drop logged: %s", s.logs.String())
 	}
 }
