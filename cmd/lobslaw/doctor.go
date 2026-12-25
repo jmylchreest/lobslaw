@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"flag"
@@ -10,16 +11,19 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/secrets"
 	"github.com/jmylchreest/lobslaw/internal/settings"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	"github.com/jmylchreest/lobslaw/pkg/mtls"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // dispatchDoctor handles `lobslaw doctor`. Returns true if handled.
@@ -88,6 +92,7 @@ func lobslawDoctor(args []string) {
 		{Name: "secret providers", Run: d.checkSecretProviders},
 		{Name: "stored setting overrides", Run: d.checkSettingsOverrides},
 		{Name: "egress fetch_url scope", Run: d.checkFetchScope},
+		{Name: "irreversible MCP tools", Run: d.checkIrreversibleMCPRules},
 		{Name: "LLM provider reachable", Run: d.checkLLMReachable},
 	}
 
@@ -332,6 +337,103 @@ func (d doctorEnv) checkFetchScope() (string, error) {
 		return "permissive (any public host; tighten via [security].fetch_url_allow_hosts)", nil
 	}
 	return fmt.Sprintf("%d host(s) allowlisted", len(d.cfg.Security.FetchURLAllowHosts)), nil
+}
+
+// checkIrreversibleMCPRules reports, from config rules alone, irreversible tool_risk tools that
+// will ask on every call, are denied, or whose waiver depends on the caller. A server's own
+// destructiveHint is only known once connected, so only tool_risk is checked here.
+func (d doctorEnv) checkIrreversibleMCPRules() (string, error) {
+	var names []string
+	for server, srv := range d.cfg.MCP.Servers {
+		for tool, tier := range srv.ToolRisk {
+			if tier == types.RiskIrreversible {
+				names = append(names, server+"."+tool)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return "no MCP tool marked irreversible in tool_risk", nil
+	}
+	sort.Strings(names)
+	var notes []string
+	for _, name := range names {
+		if note := irreversibleRuleNote(d.cfg.Policy.Rules, name); note != "" {
+			notes = append(notes, name+": "+note)
+		}
+	}
+	// Asking, or being refused, is the safe outcome, so this is information, never a failure.
+	if len(notes) == 0 {
+		return fmt.Sprintf("%d irreversible MCP tool(s); no config rule makes one ask or refuse it", len(names)), nil
+	}
+	return strings.Join(notes, "; "), nil
+}
+
+// irreversibleRuleNote walks the config rules that match name in the engine's order (priority,
+// then ID) and says what an irreversible call meets; "" when no prompt or refusal is predicted.
+func irreversibleRuleNote(rules []config.PolicyRuleConfig, name string) string {
+	var matching []config.PolicyRuleConfig
+	for _, r := range rules {
+		// Config seeding skips a rule without an ID, so the engine never sees it.
+		if r.ID != "" && policy.PatternMatches(r.Action, "tool:exec") && policy.PatternMatches(r.Resource, name) {
+			matching = append(matching, r)
+		}
+	}
+	slices.SortStableFunc(matching, func(a, b config.PolicyRuleConfig) int {
+		return cmp.Or(cmp.Compare(b.Priority, a.Priority), cmp.Compare(a.ID, b.ID))
+	})
+	// A rule for some callers only is noted, not followed: the verdict below is for everyone else.
+	var callerDependent []string
+	var top string
+	for _, r := range matching {
+		if (r.Subject != "" && r.Subject != "*") || r.Scope != "" {
+			callerDependent = append(callerDependent, r.ID)
+			continue
+		}
+		// The first rule for everyone is Evaluate's decision; only an allow reaches the irreversible gate.
+		if top == "" {
+			top = r.ID
+			switch r.Effect {
+			case "deny":
+				return "denied by rule " + r.ID + callerNote(callerDependent)
+			case "allow":
+			default:
+				return "asks on every call: rule " + r.ID + " requires confirmation" + callerNote(callerDependent)
+			}
+		}
+		// The gate then walks on: a rule naming the tool waives the prompt unless a deny or confirmation comes first.
+		if r.Effect != "allow" {
+			return "asks on every call: rule " + r.ID + " sits ahead of any rule naming the tool" + callerNote(callerDependent)
+		}
+		if r.Resource == name {
+			if len(callerDependent) > 0 {
+				return "runs without asking under rule " + r.ID + callerNote(callerDependent)
+			}
+			return ""
+		}
+	}
+	if top == "" {
+		if len(callerDependent) > 0 {
+			return "depends on the caller: matched only by " + ruleList(callerDependent) + ", each for some callers only; callers none of them select fall to the default policy"
+		}
+		return ""
+	}
+	return "asks on every call: only wildcard rule " + top + " allows it; add an allow rule naming the tool to run it without asking" + callerNote(callerDependent)
+}
+
+// callerNote qualifies a verdict that rules for some callers only could change.
+func callerNote(ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	return " (for some callers only, " + ruleList(ids) + " may decide otherwise)"
+}
+
+// ruleList names rule IDs in the engine's order: "rule a" or "rules a, b".
+func ruleList(ids []string) string {
+	if len(ids) == 1 {
+		return "rule " + ids[0]
+	}
+	return "rules " + strings.Join(ids, ", ")
 }
 
 func (d doctorEnv) checkLLMReachable() (string, error) {
