@@ -32,6 +32,10 @@ import (
 // The full value is ApprovalRulePrefix + the prompt id.
 const ApprovalRulePrefix = "approval:"
 
+// ApprovalRulePriority is below any operator-authored deny. An approval is the user answering one
+// prompt; it should not outrank a rule somebody wrote deliberately.
+const ApprovalRulePriority = 1
+
 // Provenance for the rules lobslaw writes itself.
 //
 // Every automatic writer stamps one of these, so a rule carrying
@@ -148,10 +152,7 @@ func (a *ApprovalRules) Mint(ctx context.Context, req MintRequest) (*lobslawv1.P
 		Effect:    "allow",
 		CreatedBy: ApprovalRulePrefix + promptID,
 		CreatedAt: timestamppb.Now(),
-		// Below any operator-authored deny. An approval is the user
-		// answering one prompt; it should not outrank a rule somebody
-		// wrote deliberately.
-		Priority: 1,
+		Priority:  ApprovalRulePriority,
 	}
 
 	if err := a.apply(ctx, &lobslawv1.LogEntry{

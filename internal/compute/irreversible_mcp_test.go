@@ -50,16 +50,19 @@ func TestIrreversibleMCPMintedGrantBeneathAWildcard(t *testing.T) {
 	wildcard := &lobslawv1.PolicyRule{Id: "allow-house", Subject: "*", Action: "tool:exec", Resource: "house.*", Effect: "allow", Priority: 20}
 	minted := &lobslawv1.PolicyRule{Id: policy.ApprovalRulePrefix + "p1", Subject: "user:alice", Action: "tool:exec", Resource: "house.unlock_door", Effect: "allow", Priority: 1}
 	for _, tc := range []struct {
-		name  string
-		rules []*lobslawv1.PolicyRule
-		want  error
+		name      string
+		rules     []*lobslawv1.PolicyRule
+		want      error
+		grantable bool
 	}{
-		{name: "wildcard alone asks", rules: []*lobslawv1.PolicyRule{wildcard}, want: ErrRequireConfirm},
+		{name: "wildcard alone asks and offers always", rules: []*lobslawv1.PolicyRule{wildcard}, want: ErrRequireConfirm, grantable: true},
 		{name: "minted grant beneath the wildcard runs", rules: []*lobslawv1.PolicyRule{wildcard, minted}},
 		{name: "deny above everything refuses", want: ErrPolicyDenied, rules: []*lobslawv1.PolicyRule{wildcard, minted,
 			{Id: "deny-unlock", Subject: "*", Action: "tool:exec", Resource: "house.unlock_door", Effect: "deny", Priority: 30}}},
-		{name: "deny between the wildcard and the grant still asks", want: ErrRequireConfirm, rules: []*lobslawv1.PolicyRule{wildcard, minted,
+		{name: "deny between the wildcard and the grant asks without always", want: ErrRequireConfirm, rules: []*lobslawv1.PolicyRule{wildcard, minted,
 			{Id: "deny-house", Subject: "*", Action: "tool:exec", Resource: "house.*", Effect: "deny", Priority: 10}}},
+		{name: "confirmation between the wildcard and the grant asks without always", want: ErrRequireConfirm, rules: []*lobslawv1.PolicyRule{wildcard,
+			{Id: "confirm-house", Subject: "*", Action: "tool:exec", Resource: "house.*", Effect: "require_confirmation", Priority: 10}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -70,6 +73,10 @@ func TestIrreversibleMCPMintedGrantBeneathAWildcard(t *testing.T) {
 			err := e.checkSkillPolicy(t.Context(), claims, "house.unlock_door", false, "")
 			if (tc.want == nil && err != nil) || (tc.want != nil && !errors.Is(err, tc.want)) {
 				t.Fatalf("checkSkillPolicy = %v, want %v", err, tc.want)
+			}
+			// "Always" is offered only when the saved grant would stop the asking.
+			if _, _, grantable, _ := confirmationOperation(err, "house.unlock_door"); errors.Is(err, ErrRequireConfirm) && grantable != tc.grantable {
+				t.Fatalf("always offered = %v, want %v", grantable, tc.grantable)
 			}
 		})
 	}
