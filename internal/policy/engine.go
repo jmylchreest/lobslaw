@@ -118,16 +118,7 @@ func (e *Engine) Evaluate(ctx context.Context, claims *types.Claims, action, res
 	}
 
 	for _, rule := range rules {
-		if !subjectMatches(rule.Subject, claims) {
-			continue
-		}
-		if !patternMatches(rule.Action, action) {
-			continue
-		}
-		if !patternMatches(rule.Resource, resource) {
-			continue
-		}
-		if rule.Scope != "" && rule.Scope != claims.Scope {
+		if !selects(rule, claims, action, resource) {
 			continue
 		}
 		if ok, err := e.conditionsHold(ctx, rule.Conditions); err != nil {
@@ -169,6 +160,39 @@ func (e *Engine) Evaluate(ctx context.Context, claims *types.Claims, action, res
 		Effect: types.EffectDeny,
 		Reason: "no rule matched (default-deny)",
 	}, nil
+}
+
+// selects reports whether rule's subject, action, resource and scope cover the request.
+func selects(rule types.PolicyRule, claims *types.Claims, action, resource string) bool {
+	return subjectMatches(rule.Subject, claims) && patternMatches(rule.Action, action) &&
+		patternMatches(rule.Resource, resource) && (rule.Scope == "" || rule.Scope == claims.Scope)
+}
+
+// ExactAllow reports whether an allow rule naming resource exactly applies before any deny or
+// confirmation does. Broader allows are passed over, so a per-tool grant beneath a wildcard allow
+// still counts; a deny or confirmation above it does not let it through.
+func (e *Engine) ExactAllow(ctx context.Context, claims *types.Claims, action, resource string) (bool, error) {
+	if claims == nil {
+		return false, nil
+	}
+	rules, err := e.loadRules()
+	if err != nil {
+		return false, fmt.Errorf("load rules: %w", err)
+	}
+	for _, rule := range rules {
+		if !selects(rule, claims, action, resource) {
+			continue
+		}
+		ok, err := e.conditionsHold(ctx, rule.Conditions)
+		// As in Evaluate: a restrictive rule applies even when its conditions can't be evaluated.
+		if rule.Effect != types.EffectAllow && (ok || err != nil) {
+			return false, nil
+		}
+		if ok && err == nil && rule.Resource == resource {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // SetDefaults installs shipped or config-derived fallback rules.

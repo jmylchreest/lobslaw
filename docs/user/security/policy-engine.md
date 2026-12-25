@@ -397,7 +397,7 @@ action   = "tool:exec"
 resource = "gws-workspace.*"
 ```
 
-An `irreversible` MCP tool — classified by its `tool_risk` declaration or the server's `destructiveHint` — asks for confirmation before it runs unless an allow rule names it exactly, such as `resource = "house.unlock_door"`. A wildcard such as `house.*` no longer waives that confirmation, and answering "always" adds the exact rule for you.
+An `irreversible` MCP tool — classified by its `tool_risk` declaration or the server's `destructiveHint` — asks for confirmation before it runs unless an allow rule names it exactly, such as `resource = "house.unlock_door"`. A wildcard such as `house.*` no longer waives that confirmation. An exact allow counts at any priority, even beneath the wildcard, unless a deny or confirmation rule that matches the tool sits above it. Answering "always" adds that exact rule for you, so later calls run without asking.
 
 ### Upgrade note
 

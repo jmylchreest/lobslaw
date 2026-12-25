@@ -733,13 +733,23 @@ func (e *Executor) checkSkillPolicy(ctx context.Context, claims *types.Claims, n
 	return nil
 }
 
+// exactAllow reports whether a rule naming the tool exactly allows it, even beneath a broader allow.
+func (e *Executor) exactAllow(ctx context.Context, claims *types.Claims, name string) (bool, error) {
+	if e.policy != nil {
+		return e.policy.ExactAllow(ctx, claims, "tool:exec", name)
+	}
+	// A fallback evaluator offers only its winning rule.
+	dec, err := e.policyDecision(ctx, claims, "tool:exec", name)
+	return dec.Effect == types.EffectAllow && dec.Resource == name, err
+}
+
 // confirmIrreversibleExternal waives only an exact grant or an answer already given.
 func (e *Executor) confirmIrreversibleExternal(ctx context.Context, claims *types.Claims, tool *types.ToolDef) error {
-	dec, err := e.policyDecision(ctx, claims, "tool:exec", tool.Name)
+	exact, err := e.exactAllow(ctx, claims, tool.Name)
 	if err != nil {
 		return err
 	}
-	if dec.Effect == types.EffectAllow && dec.Resource == tool.Name {
+	if exact {
 		return nil
 	}
 	if turnApproved(ctx, "tool:exec", tool.Name) || e.approvalGranted(ctx, "tool:exec", tool.Name) {

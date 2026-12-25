@@ -4,7 +4,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/policy"
+	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -14,6 +16,14 @@ import (
 // order, so a narrower rule must be listed ahead of the wildcard it
 // overrides.
 func gateExecutor(t *testing.T, rules ...types.PolicyRule) *Executor {
+	t.Helper()
+	e, _ := gateExecutorWithStore(t, rules...)
+	return e
+}
+
+// gateExecutorWithStore also returns the store, so a test can add operator and minted rules,
+// which the engine orders by priority.
+func gateExecutorWithStore(t *testing.T, rules ...types.PolicyRule) (*Executor, *memory.Store) {
 	t.Helper()
 	reg := newTestCatalogue()
 	for _, def := range []types.ToolDef{
@@ -26,9 +36,43 @@ func gateExecutor(t *testing.T, rules ...types.PolicyRule) *Executor {
 			t.Fatal(err)
 		}
 	}
-	eng := policy.NewEngine(newMemoryStoreForTest(t), nil)
+	store := newMemoryStoreForTest(t)
+	eng := policy.NewEngine(store, nil)
 	eng.SetDefaults(rules)
-	return NewExecutor(reg, eng, nil, ExecutorConfig{}, nil)
+	return NewExecutor(reg, eng, nil, ExecutorConfig{}, nil), store
+}
+
+// "Always" mints an exact allow at priority 1; it must take effect beneath the documented
+// priority-20 wildcard, and must never let the tool past a deny.
+func TestIrreversibleMCPMintedGrantBeneathAWildcard(t *testing.T) {
+	t.Parallel()
+	claims := &types.Claims{UserID: "alice"}
+	wildcard := &lobslawv1.PolicyRule{Id: "allow-house", Subject: "*", Action: "tool:exec", Resource: "house.*", Effect: "allow", Priority: 20}
+	minted := &lobslawv1.PolicyRule{Id: policy.ApprovalRulePrefix + "p1", Subject: "user:alice", Action: "tool:exec", Resource: "house.unlock_door", Effect: "allow", Priority: 1}
+	for _, tc := range []struct {
+		name  string
+		rules []*lobslawv1.PolicyRule
+		want  error
+	}{
+		{name: "wildcard alone asks", rules: []*lobslawv1.PolicyRule{wildcard}, want: ErrRequireConfirm},
+		{name: "minted grant beneath the wildcard runs", rules: []*lobslawv1.PolicyRule{wildcard, minted}},
+		{name: "deny above everything refuses", want: ErrPolicyDenied, rules: []*lobslawv1.PolicyRule{wildcard, minted,
+			{Id: "deny-unlock", Subject: "*", Action: "tool:exec", Resource: "house.unlock_door", Effect: "deny", Priority: 30}}},
+		{name: "deny between the wildcard and the grant still asks", want: ErrRequireConfirm, rules: []*lobslawv1.PolicyRule{wildcard, minted,
+			{Id: "deny-house", Subject: "*", Action: "tool:exec", Resource: "house.*", Effect: "deny", Priority: 10}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e, store := gateExecutorWithStore(t)
+			for _, r := range tc.rules {
+				seedRuleForTest(t, store, r)
+			}
+			err := e.checkSkillPolicy(t.Context(), claims, "house.unlock_door", false, "")
+			if (tc.want == nil && err != nil) || (tc.want != nil && !errors.Is(err, tc.want)) {
+				t.Fatalf("checkSkillPolicy = %v, want %v", err, tc.want)
+			}
+		})
+	}
 }
 
 // An irreversible MCP tool asks unless a rule names it exactly: a
