@@ -496,6 +496,7 @@
 .hb-schedule-table .hb-table-row { min-height: 66px; }
 .hb-schedule-table .hb-actions { justify-content: flex-end; }
 .hb-schedule-table .hb-actions .hb-btn { min-height: 32px; padding: 4px 8px; font-size: var(--hb-text-small); }
+.hb-schedule-table .hb-schedule-history { grid-column: 1/-1; }
 .hb-schedule-spread,.hb-settings-spread { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); align-items: start; gap: clamp(20px,3.5vw,56px); margin-top: 21px; }
 .hb-schedule-spread { align-items: stretch; }
 .hb-schedule-quiet { padding: 19px 0; color: var(--hb-muted); }
