@@ -116,7 +116,7 @@ func TestWorkRestrictionsExternalDispatch(t *testing.T) {
 			if _, err := env.executor.Invoke(ctx, InvokeRequest{ToolName: "notify", Claims: &types.Claims{UserID: "alice"}}); !errors.Is(err, ErrPolicyDenied) {
 				t.Fatalf("external tool bypassed ceiling: %v", err)
 			}
-			if err := env.executor.checkSkillPolicy(ctx, &types.Claims{UserID: "alice"}, "notify", false); !errors.Is(err, ErrPolicyDenied) {
+			if err := env.executor.checkSkillPolicy(ctx, &types.Claims{UserID: "alice"}, "notify", false, ""); !errors.Is(err, ErrPolicyDenied) {
 				t.Fatalf("skill bypassed ceiling: %v", err)
 			}
 		})
@@ -158,4 +158,25 @@ func TestWorkRestrictionsRunnerAndResume(t *testing.T) {
 		}
 	})
 
+}
+
+// The registry keeps the startup tier; a dispatcher's live tier that is higher must reach the ceiling.
+func TestSkillCeilingUsesTheLiveTier(t *testing.T) {
+	t.Parallel()
+	env, _ := exposureEnvironment(t)
+	if err := env.reg.Replace(&types.ToolDef{Name: "house.status", Path: "mcp:house.status", RiskTier: types.RiskCommunicating}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := turn.WithRestrictions(t.Context(), workCeiling("communicating"))
+	claims := &types.Claims{UserID: "alice"}
+	if err := env.executor.checkSkillPolicy(ctx, claims, "house.status", false, types.RiskCommunicating); err != nil {
+		t.Fatalf("communicating tool refused under a communicating ceiling: %v", err)
+	}
+	if err := env.executor.checkSkillPolicy(ctx, claims, "house.status", false, types.RiskIrreversible); !errors.Is(err, ErrPolicyDenied) {
+		t.Fatalf("live irreversible tier passed a communicating ceiling: %v", err)
+	}
+	// A lower live tier never lowers the registry's.
+	if err := env.executor.checkSkillPolicy(turn.WithRestrictions(t.Context(), workCeiling("reversible")), claims, "house.status", false, types.RiskReversible); !errors.Is(err, ErrPolicyDenied) {
+		t.Fatalf("a lower live tier widened the ceiling: %v", err)
+	}
 }

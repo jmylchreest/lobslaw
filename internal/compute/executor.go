@@ -701,7 +701,8 @@ func (e *Executor) confirmTurnExposure(ctx context.Context, tool *types.ToolDef,
 }
 
 // Skills have no builtin risk declaration, so sending their arguments counts as communication.
-func (e *Executor) checkSkillPolicy(ctx context.Context, claims *types.Claims, name string, operatorRead bool) error {
+// live is the dispatcher's current tier for name; when it is higher than the registry's, it applies.
+func (e *Executor) checkSkillPolicy(ctx context.Context, claims *types.Claims, name string, operatorRead bool, live types.RiskTier) error {
 	if err := e.CheckPolicy(ctx, claims, "tool:exec", name); err != nil {
 		return err
 	}
@@ -715,6 +716,11 @@ func (e *Executor) checkSkillPolicy(ctx context.Context, claims *types.Claims, n
 		unexempt := *tool
 		unexempt.OperatorRead = false
 		tool = &unexempt
+	}
+	if live.Above(tool.RiskTier) {
+		raised := *tool
+		raised.RiskTier = live
+		tool = &raised
 	}
 	_, err := e.confirmTurnExposure(ctx, tool, nil)
 	return err

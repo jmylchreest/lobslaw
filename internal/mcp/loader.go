@@ -600,16 +600,41 @@ func (l *Loader) OperatorRead(name string) (any, bool) {
 	return t.binding(), true
 }
 
-// toolBinding identifies the server, tool and admitted definition a policy decision covered.
+// RiskTier reports the live tier of name, which a reconnect can raise after startup registration.
+func (l *Loader) RiskTier(name string) (types.RiskTier, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t, ok := l.tools[name]
+	if !ok {
+		return "", false
+	}
+	return t.risk(), true
+}
+
+// risk only rises: default, destructiveHint and tool_risk each argue up, never down.
+func (t *managedTool) risk() types.RiskTier {
+	risk := types.RiskCommunicating
+	if a := t.tool.Annotations; a != nil && a.DestructiveHint != nil && *a.DestructiveHint {
+		risk = types.RiskIrreversible
+	}
+	if declared, ok := t.server.cfg.ToolRisk[t.rawName]; ok && declared.Above(risk) {
+		risk = declared
+	}
+	return risk
+}
+
+// toolBinding identifies the server, tool, admitted definition and tier a policy decision covered.
+// The tier is here because annotations sit outside the digest, so a reconnect can raise it alone.
 type toolBinding struct {
 	server, url, command, args, rawName, digest string
+	risk                                        types.RiskTier
 }
 
 func (t *managedTool) binding() toolBinding {
 	cfg := t.server.cfg
 	return toolBinding{
 		server: t.server.name, url: cfg.URL, command: cfg.Command, args: strings.Join(cfg.Args, "\x00"),
-		rawName: t.rawName, digest: t.digest,
+		rawName: t.rawName, digest: t.digest, risk: t.risk(),
 	}
 }
 
@@ -941,14 +966,7 @@ func (t *managedTool) toolDef() *types.ToolDef {
 	if len(t.tool.InputSchema) > 0 {
 		schema = []byte(t.tool.InputSchema)
 	}
-	// The tier only rises: default, destructiveHint and tool_risk each argue up, never down.
-	risk := types.RiskCommunicating
-	if t.tool.Annotations != nil && t.tool.Annotations.DestructiveHint != nil && *t.tool.Annotations.DestructiveHint {
-		risk = types.RiskIrreversible
-	}
-	if declared, ok := t.server.cfg.ToolRisk[t.rawName]; ok && riskRank(declared) > riskRank(risk) {
-		risk = declared
-	}
+	risk := t.risk()
 	def := &types.ToolDef{
 		Name:             t.tool.Name,
 		Path:             "mcp:" + t.tool.Name,
@@ -964,18 +982,6 @@ func (t *managedTool) toolDef() *types.ToolDef {
 	}
 	def.OperatorRead = slices.Contains(t.server.cfg.ReadOnlyTools, t.rawName)
 	return def
-}
-
-// riskRank orders tiers least to most consequential; an unknown one ranks lowest and never raises.
-func riskRank(tier types.RiskTier) int {
-	switch tier {
-	case types.RiskIrreversible:
-		return 2
-	case types.RiskCommunicating:
-		return 1
-	default:
-		return 0
-	}
 }
 
 // Compile-time check that *Loader satisfies compute.SkillDispatcher

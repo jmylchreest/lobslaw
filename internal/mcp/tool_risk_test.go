@@ -105,3 +105,26 @@ func TestRaisedTierStillFacesTheDelegationCeiling(t *testing.T) {
 		}
 	}
 }
+
+// A reconnect can add destructiveHint without touching the pin digest, so the live tier and the
+// retry binding must both follow it.
+func TestAHintAddedOnReconnectRaisesTheLiveTier(t *testing.T) {
+	t.Parallel()
+	l := houseLoader(t)
+	before := l.tools["house.status"]
+	if tier, ok := l.RiskTier("house.status"); !ok || tier != types.RiskCommunicating {
+		t.Fatalf("status before reconnect = %s, %v; want communicating", tier, ok)
+	}
+	relisted := *before
+	relisted.tool.Annotations = &ToolAnnotations{DestructiveHint: new(true)}
+	l.tools["house.status"] = &relisted
+	if tier, ok := l.RiskTier("house.status"); !ok || tier != types.RiskIrreversible {
+		t.Fatalf("status after reconnect = %s, %v; want irreversible", tier, ok)
+	}
+	if relisted.binding() == before.binding() {
+		t.Error("a raised tier left the retry binding unchanged, so the retry would run unchecked")
+	}
+	if _, ok := l.RiskTier("house.gone"); ok {
+		t.Error("an unknown tool reported a tier")
+	}
+}
