@@ -2,12 +2,12 @@ package mcp
 
 import (
 	"encoding/json"
-	"github.com/jmylchreest/lobslaw/internal/compute"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
