@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -300,5 +301,42 @@ func TestRefusedMintDoesNotClaimSuccess(t *testing.T) {
 	replies := sendMessageTexts(t, h.capturedCalls())
 	if anyContains(replies, "won't ask") {
 		t.Errorf("promised a permanent grant that was never recorded; replies were %q", replies)
+	}
+}
+
+// A saved grant that a rule ahead of it would block must not be offered as "Always": the
+// conversation answer still works, so it stays, and only the permanent one goes.
+func TestAlwaysButtonHiddenWhenTheGrantWouldNotTakeEffect(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		works  bool
+		always bool
+	}{{name: "grant would take effect", works: true, always: true}, {name: "rule ahead blocks the grant", works: false, always: false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rules, _ := newApprovalRulesForGateway(t)
+			var asked *types.Claims
+			rules.SetGrantCheck(func(_ context.Context, claims *types.Claims, action, resource string) (bool, error) {
+				asked = claims
+				return tc.works && action == "tool:exec" && resource == "house.unlock_door", nil
+			})
+			h := newTGPromptHarness(t, newAgentFor(t), TelegramConfig{
+				UnknownUserScope: "public",
+				Approvals:        compute.NewSessionApprovals(),
+				ApprovalRules:    rules,
+			})
+			raiseConfirmation(t, h, "tool:exec", "house.unlock_door")
+			texts := buttonTexts(t, h.capturedCalls())
+			if got := anyContains(texts, "always"); got != tc.always {
+				t.Errorf("always offered = %v, want %v; buttons were %v", got, tc.always, texts)
+			}
+			if !anyContains(texts, "this chat") {
+				t.Errorf("conversation approval withheld; buttons were %v", texts)
+			}
+			if asked == nil || asked.UserID != "tg-@alice" {
+				t.Errorf("grant check did not see the caller's claims: %+v", asked)
+			}
+		})
 	}
 }

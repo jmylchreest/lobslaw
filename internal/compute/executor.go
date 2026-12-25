@@ -755,13 +755,5 @@ func (e *Executor) confirmIrreversibleExternal(ctx context.Context, claims *type
 	if turnApproved(ctx, "tool:exec", tool.Name) || e.approvalGranted(ctx, "tool:exec", tool.Name) {
 		return nil
 	}
-	// Offer "always" only when the saved grant would stop the asking; a rule between the
-	// wildcard and the grant would leave it saved but ineffective.
-	grantable := false
-	if e.policy != nil {
-		if grantable, err = e.policy.GrantWouldWaive(ctx, claims, "tool:exec", tool.Name); err != nil {
-			return err
-		}
-	}
-	return &ConfirmationRequest{inner: ErrRequireConfirm, Action: "tool:exec", Resource: tool.Name, Summary: irreversibleMCPReason, Grantable: grantable}
+	return fmt.Errorf("%w: %s", ErrRequireConfirm, irreversibleMCPReason)
 }

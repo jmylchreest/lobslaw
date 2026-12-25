@@ -384,3 +384,23 @@ func TestTheWildcardRefusalStillHolds(t *testing.T) {
 		}
 	}
 }
+
+func TestOffersAlwaysOnlyWhereAGrantCanBeKeptAndWouldWork(t *testing.T) {
+	t.Parallel()
+	var none *ApprovalRules
+	if none.Offers(t.Context(), &types.Claims{UserID: "alice"}, "tool:exec", "x") {
+		t.Error("offered always with nowhere to record it")
+	}
+	a, _ := newApprovalRules(t)
+	if !a.Offers(t.Context(), &types.Claims{UserID: "alice"}, "tool:exec", "x") {
+		t.Error("withheld always with no check attached")
+	}
+	a.SetGrantCheck(func(context.Context, *types.Claims, string, string) (bool, error) { return false, nil })
+	if a.Offers(t.Context(), &types.Claims{UserID: "alice"}, "tool:exec", "x") {
+		t.Error("offered always when the grant would not take effect")
+	}
+	a.SetGrantCheck(func(context.Context, *types.Claims, string, string) (bool, error) { return true, errors.New("store") })
+	if a.Offers(t.Context(), &types.Claims{UserID: "alice"}, "tool:exec", "x") {
+		t.Error("offered always when the check failed")
+	}
+}

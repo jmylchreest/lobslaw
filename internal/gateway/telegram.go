@@ -869,7 +869,7 @@ func (h *TelegramHandler) sendConfirmationKeyboard(chatID int64, req turn.Reques
 	}
 
 	subject := grantSubject(req.Claims)
-	options, scoped := confirmationOptions(resp, subject, h.cfg.ApprovalRules != nil, "Approve for this chat")
+	options, scoped := confirmationOptions(resp, subject, h.cfg.ApprovalRules.Offers(context.Background(), req.Claims, resp.ConfirmationAction, resp.ConfirmationResource), "Approve for this chat")
 	if scoped {
 		h.pendingScopeMu.Lock()
 		h.pendingScope[p.ID] = scopedOperation{
