@@ -122,7 +122,8 @@ services:
       # Only node-1's gateway is published on the host; nodes 2 and 3
       # are reachable via `podman compose exec` if you want to test
       # gateway behaviour on followers.
-      - "${LOBSLAW_GATEWAY_PORT:-8443}:8443"
+      # Host loopback only: the shared config.toml admits anonymous REST callers (#699).
+      - "127.0.0.1:${LOBSLAW_GATEWAY_PORT:-8443}:8443"
     # NOTE: depends_on with `service_completed_successfully` is omitted
     # because podman 5.x + podman-compose treat Exited(0) deps as
     # "improper state" and refuse to start the lobslaw container even
