@@ -115,7 +115,8 @@ func InboxToolDefs() []*types.ToolDef {
 					"subject":  {"type": "string", "description": "One-line summary. Defaults to the body's first line."},
 					"body":     {"type": "string", "description": "The instruction, question or report."},
 					"kind":     {"type": "string", "description": "task | question | result | fyi. Default task."},
-					"priority": {"type": "integer", "description": "Higher is worked first. Default 0."}
+					"priority": {"type": "integer", "description": "Higher is worked first. Default 0."},
+					"tools":    {"type": "string", "description": "Optional. Comma-separated tools or risk tiers the recipient may use for this work, e.g. \"calendar_list, read\". It can only narrow what the recipient is already allowed."}
 				},
 				"required": ["bot_id", "body"],
 				"additionalProperties": false
@@ -320,7 +321,7 @@ func newInboxPostHandler(svc InboxService, bots compute.BotResolver) compute.Bui
 		if err := checkMayMessage(ctx, bots, me, target); err != nil {
 			return nil, 2, fmt.Errorf("inbox_post: %w", err)
 		}
-		restrictions, err := messageRestrictions(ctx, bots, me, target)
+		restrictions, err := messageRestrictions(ctx, bots, me, target, args["tools"])
 		if err != nil {
 			return nil, 2, err
 		}

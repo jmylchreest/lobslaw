@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -58,6 +59,94 @@ func TestWorkRestrictionsDelegationSnapshots(t *testing.T) {
 				t.Fatal("two-hop ceilings were unioned")
 			}
 		})
+	}
+}
+
+// TestHandoffToolsOnlyNarrow covers the handoff tools argument: it may only
+// narrow the edge ceiling, never widen it, and a malformed list must stop the
+// handoff before anything is queued or asked.
+func TestHandoffToolsOnlyNarrow(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"post", "tell", "ask"} {
+		for _, test := range []struct {
+			name     string
+			omit     bool
+			tools    string
+			wantErr  string
+			ceilings int
+			allowed  string
+			refused  string
+		}{
+			{name: "narrow", tools: "read", ceilings: 2, allowed: "read", refused: "write"},
+			{name: "outside the edge", tools: "read, shell", ceilings: 2, allowed: "read", refused: "shell"},
+			{name: "blank entries", tools: " , ", wantErr: "name at least one tool"},
+			{name: "no tools key", omit: true, ceilings: 1, allowed: "read", refused: "shell"},
+		} {
+			t.Run(kind+"/"+test.name, func(t *testing.T) {
+				profiles := messagingProfiles{
+					"source": {ID: "source", Owner: "user:alice", MayMessage: []string{"target"}, MessageCeilings: map[string]*pb.ToolCeiling{"target": {Allow: []string{"read", "write"}}}},
+					"target": {ID: "target", Owner: "user:alice"},
+				}
+				ctx := turn.WithIdentity(turn.WithRestrictions(t.Context(), nil), turn.Identity{BotID: "source", Principal: identity.Bot("source"), BotOwner: identity.User("alice")})
+				args := map[string]string{"bot_id": "target", "body": "do work", "question": "do work"}
+				if !test.omit {
+					args["tools"] = test.tools
+				}
+				inbox := &provenanceInbox{}
+				var saved *pb.WorkRestrictions
+				if kind == "ask" {
+					runner := &exposureAskRunner{}
+					_, code, err := newAskBotHandler(runner, profiles, inbox, 0)(ctx, args)
+					if test.wantErr != "" {
+						if err == nil || !strings.Contains(err.Error(), test.wantErr) || code != 2 {
+							t.Fatalf("ask: err = %v (code %d), want exit code 2 containing %q", err, code, test.wantErr)
+						}
+						if runner.input.TurnID != "" || len(inbox.items) != 0 {
+							t.Fatal("ask ran despite rejecting the tools argument")
+						}
+						return
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					saved = runner.input.WorkRestrictions
+				} else {
+					handler := newInboxPostHandler(inbox, profiles)
+					if kind == "tell" {
+						handler = newTellBotHandler(inbox, profiles)
+					}
+					_, code, err := handler(ctx, args)
+					if test.wantErr != "" {
+						if err == nil || !strings.Contains(err.Error(), test.wantErr) || code != 2 {
+							t.Fatalf("%s: err = %v (code %d), want exit code 2 containing %q", kind, err, code, test.wantErr)
+						}
+						if len(inbox.items) != 0 {
+							t.Fatalf("%s queued work despite rejecting the tools argument", kind)
+						}
+						return
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					saved = inbox.items[0].WorkRestrictions
+				}
+				if len(saved.GetCeilings()) != test.ceilings {
+					t.Fatalf("%s: saved %d ceilings, want %d", kind, len(saved.GetCeilings()), test.ceilings)
+				}
+				for _, ceiling := range saved.GetCeilings() {
+					if ceiling.GetTrustedHandoff() {
+						t.Fatalf("%s: the request must never mint a trusted handoff", kind)
+					}
+				}
+				child := turn.WithIdentity(turn.WithRestrictions(t.Context(), saved), turn.Identity{BotID: "target", Principal: identity.Bot("target"), BotOwner: identity.User("alice")})
+				if turn.CeilingRefusal(child, test.allowed, types.RiskReversible) != "" {
+					t.Fatalf("%s: %q was refused", kind, test.allowed)
+				}
+				if turn.CeilingRefusal(child, test.refused, types.RiskReversible) == "" {
+					t.Fatalf("%s: %q was not refused", kind, test.refused)
+				}
+			})
+		}
 	}
 }
 

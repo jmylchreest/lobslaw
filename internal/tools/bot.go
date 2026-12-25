@@ -140,7 +140,8 @@ func BotToolDefs() []*types.ToolDef {
 				"type": "object",
 				"properties": {
 					"bot_id": {"type": "string", "description": "Which bot to tell."},
-					"body":   {"type": "string", "description": "The instruction or report."}
+					"body":   {"type": "string", "description": "The instruction or report."},
+					"tools":  {"type": "string", "description": "Optional. Comma-separated tools or risk tiers the recipient may use for this work, e.g. \"calendar_list, read\". It can only narrow what the recipient is already allowed."}
 				},
 				"required": ["bot_id", "body"],
 				"additionalProperties": false
@@ -156,7 +157,8 @@ func BotToolDefs() []*types.ToolDef {
 				"type": "object",
 				"properties": {
 					"bot_id":   {"type": "string", "description": "Which bot to ask."},
-					"question": {"type": "string", "description": "One clear, self-contained question. The bot does not see your conversation."}
+					"question": {"type": "string", "description": "One clear, self-contained question. The bot does not see your conversation."},
+					"tools":    {"type": "string", "description": "Optional. Comma-separated tools or risk tiers the recipient may use for this work, e.g. \"calendar_list, read\". It can only narrow what the recipient is already allowed."}
 				},
 				"required": ["bot_id", "question"],
 				"additionalProperties": false
@@ -339,7 +341,7 @@ func newAskBotHandler(runner AskRunner, bots compute.BotResolver, inbox InboxSer
 		if err := checkMayMessage(ctx, bots, me, target); err != nil {
 			return nil, 2, fmt.Errorf("ask_bot: %w", err)
 		}
-		restrictions, err := messageRestrictions(ctx, bots, me, target)
+		restrictions, err := messageRestrictions(ctx, bots, me, target, args["tools"])
 		if err != nil {
 			return nil, 2, err
 		}
@@ -491,7 +493,7 @@ func newTellBotHandler(inbox InboxService, bots compute.BotResolver) compute.Bui
 		if err := checkMayMessage(ctx, bots, me, target); err != nil {
 			return nil, 2, fmt.Errorf("tell_bot: %w", err)
 		}
-		restrictions, err := messageRestrictions(ctx, bots, me, target)
+		restrictions, err := messageRestrictions(ctx, bots, me, target, args["tools"])
 		if err != nil {
 			return nil, 2, err
 		}

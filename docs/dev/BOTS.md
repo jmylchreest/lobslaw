@@ -135,6 +135,14 @@ The marker is not a tool parameter or parsed message convention. Contract 7
 admits the persisted fields; earlier contracts omit them before proposal while
 unknown provenance retains the legacy learning rules.
 
+### Narrowing a handoff
+
+`ask_bot`, `tell_bot` and `inbox_post` take an optional `tools` argument: a
+comma-separated list of tool names or risk tiers the recipient may use for this
+work. It adds one ceiling for that edge, so it intersects with the operator's
+`message_ceilings` and anything already inherited; it cannot widen what the
+recipient may do, and like any other ceiling it is kept with the queued work.
+
 ### Service-origin inbox work
 
 Service items retain `Sender` and `RequestedBy` as `service:<name>` throughout
