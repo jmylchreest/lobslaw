@@ -106,6 +106,10 @@ func identityRebind(args []string) error {
 		return err
 	}
 	if *apply && plan.Total() > 0 {
+		if err := refuseOfflineWriteWithSnapshot(path, "identity rebind"); err != nil {
+			return err
+		}
+		warnOfflineWrite(os.Stdout, "identity rebind")
 		if err := memory.ApplyRebindOffline(s, from, to); err != nil {
 			return err
 		}

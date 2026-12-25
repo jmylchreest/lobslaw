@@ -1,43 +1,71 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
+
+	"github.com/jmylchreest/lobslaw/internal/memory"
 )
 
 // Writing to a stopped node's state.db is not the same as writing
 // through the node.
 //
-// The node rebuilds its state from the raft log on boot, so a direct
-// write survives only if the log holds nothing later about the same
-// record: a PUT is overwritten by whatever the log replays, and a
-// DELETE is resurrected by it. The asymmetry is the trap — the write
-// appears to have worked, and unwinds itself at the next start.
+// The write reaches this node's state.db only, and whether it survives
+// the next start turns on the raft snapshot. With a snapshot on disk the
+// node restores that snapshot over the whole database at boot, and the
+// direct write is gone, after the tool reported success. Without one the
+// FSM skips the log entries it has already applied, so the write stays.
 //
 // This has been learned twice at the cost of a wrong conclusion each
 // time (see the lobslaw-durable-writes-go-through-raft decision), and
-// both times the tool reported success. Every offline form that
-// mutates now says so before it does, because the live forms exist
-// now: choosing the offline one is a decision, and a decision needs
-// its consequence on the page.
+// both times the tool reported success. Every offline form that mutates
+// now says so before it does — and where a snapshot is already on disk
+// it refuses the write outright, because there the undoing is certain.
+
+// errOfflineSnapshot marks a write refused because a raft snapshot would
+// replace state.db at the next start and undo it.
+var errOfflineSnapshot = errors.New("refused: this node has a raft snapshot, " +
+	"which replaces state.db on its next start, so a direct write would be " +
+	"undone; run the command against the running node instead")
+
+// refuseOfflineWriteWithSnapshot refuses an offline write when the node's
+// data directory holds a completed raft snapshot. The next start restores
+// that snapshot over the whole of state.db, so the write would be undone
+// silently; refusing is kinder than a write that unwinds itself. The check
+// is read-only and fails closed: if the snapshot directory cannot be read,
+// the write is refused too rather than guessed at.
+func refuseOfflineWriteWithSnapshot(statePath, subcommand string) error {
+	present, err := memory.RaftSnapshotPresent(filepath.Dir(statePath))
+	if err != nil {
+		return fmt.Errorf("%s: cannot check for a raft snapshot: %w", subcommand, err)
+	}
+	if present {
+		return fmt.Errorf("%s: %w", subcommand, errOfflineSnapshot)
+	}
+	return nil
+}
 
 // warnOfflineWrite prints the durability caveat for a direct write.
 //
 // Printed before the write rather than after, so somebody reading the
 // output as it scrolls sees the warning above the thing it is about.
-// Not a refusal: a cluster that will not start is exactly when this is
-// the only way in, and refusing would remove the recourse it exists to
-// provide.
+// Not itself a refusal: a cluster that will not start is exactly when
+// this is the only way in, and refusing would remove the recourse it
+// exists to provide. A snapshot already on disk is the exception — there
+// refuseOfflineWriteWithSnapshot stops the write before it begins.
 func warnOfflineWrite(w io.Writer, subcommand string) {
 	_, _ = fmt.Fprintf(w, "WARNING: %s is writing directly to state.db.\n", subcommand)
 	_, _ = fmt.Fprintln(w,
-		"  The node rebuilds from the raft log on boot, so this write is undone if the")
+		"  The write reaches this node's state.db only, and survives the next start")
 	_, _ = fmt.Fprintln(w,
-		"  log still holds a later entry for the same record — a PUT is overwritten and")
+		"  only while the node holds no raft snapshot: with a snapshot on disk the")
 	_, _ = fmt.Fprintln(w,
-		"  a DELETE comes back. Durable only while the node stays down or the entry has")
+		"  node restores it over the whole database at boot and the write is gone.")
 	_, _ = fmt.Fprintln(w,
-		"  been compacted away. Run the same command against a running node to write")
-	_, _ = fmt.Fprintln(w, "  through raft instead.")
+		"  Where a snapshot is already present this command refuses instead.")
+	_, _ = fmt.Fprintln(w,
+		"  Run the same command against a running node to write through raft.")
 	_, _ = fmt.Fprintln(w)
 }

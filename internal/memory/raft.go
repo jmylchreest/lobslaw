@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,7 +24,49 @@ const (
 	// SnapshotDir is the directory lobslaw hands to
 	// raft.NewFileSnapshotStore, directly under DataDir.
 	SnapshotDir = "snapshots"
+	// snapshotMetaFile is the marker hashicorp's file snapshot store
+	// writes into each completed snapshot directory. A directory still
+	// being installed sits beside it as <id>.tmp and carries no
+	// completed snapshot.
+	snapshotMetaFile = "meta.json"
 )
+
+// RaftSnapshotPresent reports whether dataDir holds at least one
+// completed raft snapshot: a directory under <dataDir>/snapshots whose
+// meta.json marker is present. A *.tmp directory is an install still in
+// progress and does not count; neither does a node that has never
+// snapshotted, whose missing snapshots directory is not an error. Other
+// read failures are returned rather than read as "none", so callers can
+// fail closed instead of writing into a state a snapshot would replace
+// at the next start.
+//
+// Deliberately does not use raft.NewFileSnapshotStore: that creates the
+// directory as a side effect, and every caller here is a read-only
+// check that must not disturb the node's data directory.
+func RaftSnapshotPresent(dataDir string) (bool, error) {
+	snapDir := filepath.Join(dataDir, SnapshotDir)
+	entries, err := os.ReadDir(snapDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("read %s: %w", snapDir, err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasSuffix(entry.Name(), ".tmp") {
+			continue
+		}
+		metaPath := filepath.Join(snapDir, entry.Name(), snapshotMetaFile)
+		if _, statErr := os.Stat(metaPath); statErr != nil {
+			if !errors.Is(statErr, os.ErrNotExist) {
+				return false, fmt.Errorf("stat %s: %w", metaPath, statErr)
+			}
+			continue
+		}
+		return true, nil
+	}
+	return false, nil
+}
 
 // RaftConfig holds the parameters for constructing a Raft node.
 type RaftConfig struct {
