@@ -148,7 +148,9 @@ func TestAnonymousSessionCarriesNoDisplayName(t *testing.T) {
 	users := []config.UserConfig{{ID: "ANON", DisplayName: "Someone enrolled", Channels: []config.UserChannelAddrConfig{{Type: ChannelREST, Address: types.AnonymousUserID}}}}
 	s := NewServer(RESTConfig{Users: users, DefaultScope: "public"}, nil)
 	w := httptest.NewRecorder()
-	s.handleSessionGet(w, httptest.NewRequest(http.MethodGet, "/v1/session", nil))
+	req := httptest.NewRequest(http.MethodGet, "/v1/session", nil)
+	req.RemoteAddr = "127.0.0.1:1234" // anonymous session reads are loopback-only now
+	s.handleSessionGet(w, req)
 	var info map[string]string
 	if err := json.NewDecoder(w.Body).Decode(&info); err != nil {
 		t.Fatalf("status %d: %v", w.Code, err)

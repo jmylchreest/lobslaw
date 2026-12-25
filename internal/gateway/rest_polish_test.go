@@ -63,7 +63,9 @@ func TestConfigDerivesLoginConfigured(t *testing.T) {
 			}
 			srv := NewServer(cfg, nil)
 			w := httptest.NewRecorder()
-			srv.handleConfig(w, httptest.NewRequest(http.MethodGet, "/v1/config", nil))
+			req := httptest.NewRequest(http.MethodGet, "/v1/config", nil)
+			req.RemoteAddr = "127.0.0.1:1234" // anonymous config reads are loopback-only now
+			srv.handleConfig(w, req)
 			if w.Code != http.StatusOK {
 				t.Fatalf("status=%d: %s", w.Code, w.Body)
 			}
@@ -132,7 +134,9 @@ func TestConfigServesLiveSnapshotStatus(t *testing.T) {
 	}
 	srv := NewServer(RESTConfig{Config: view}, nil)
 	w := httptest.NewRecorder()
-	srv.handleConfig(w, httptest.NewRequest(http.MethodGet, "/v1/config", nil))
+	req := httptest.NewRequest(http.MethodGet, "/v1/config", nil)
+	req.RemoteAddr = "127.0.0.1:1234" // anonymous config reads are loopback-only now
+	srv.handleConfig(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status=%d: %s", w.Code, w.Body)
 	}

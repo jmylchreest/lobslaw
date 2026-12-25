@@ -53,6 +53,7 @@ func TestRESTJSONConfirmationRequiresStreaming(t *testing.T) {
 						writer = struct{ http.ResponseWriter }{w}
 					}
 					r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"message":"write","session_id":"chat"}`))
+					r.RemoteAddr = "127.0.0.1:1234" // httptest defaults to a remote peer; anonymous confirmation must be loopback
 					r.Header.Set("Accept", tc.accept)
 					if tc.authenticated {
 						r.Header.Set("Authorization", "Bearer "+mintJWTWith(t, "alice", nil))
@@ -563,6 +564,7 @@ func TestRESTAnonymousSSEConfirmationRequiresAuthentication(t *testing.T) {
 		s := NewServer(RESTConfig{Prompts: registry, TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}, runner)
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"message":"write"}`))
+		r.RemoteAddr = "127.0.0.1:1234" // anonymous SSE confirmation requires a loopback peer
 		r.Header.Set("Accept", "text/event-stream")
 		started := time.Now()
 		s.handleMessages(w, r)

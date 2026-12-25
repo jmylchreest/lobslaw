@@ -65,6 +65,16 @@ func isLoopbackBind(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// isLoopbackPeer trusts only the transport peer, never a header; anything unparsable counts as remote.
+func isLoopbackPeer(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 func describeBind(addr string) string {
 	if strings.TrimSpace(addr) == "" {
 		return "every interface"

@@ -43,6 +43,7 @@ func TestMayModifyBotFailsClosedOnGroupLookupMiss(t *testing.T) {
 		Groups: stubGroups{err: errGroupMissing},
 	}}
 	req, _ := http.NewRequest(http.MethodDelete, "/v1/bots/eng", nil)
+	req.RemoteAddr = "127.0.0.1:1234" // local peer: the anonymous gate must not refuse this authz-only probe
 	if srv.mayModifyBot(req, "eng") {
 		t.Fatal("group lookup miss must fail closed")
 	}
@@ -54,6 +55,7 @@ func TestMayUseGroupFailsClosedOnMissingDestination(t *testing.T) {
 		Groups: stubGroups{err: errGroupMissing},
 	}}
 	req, _ := http.NewRequest(http.MethodPost, "/v1/bots", nil)
+	req.RemoteAddr = "127.0.0.1:1234" // local peer: the anonymous gate must not refuse this authz-only probe
 	if srv.mayUseGroup(req, "someone-elses-team") {
 		t.Fatal("POST into an unreadable team must fail closed")
 	}

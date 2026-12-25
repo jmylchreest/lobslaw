@@ -507,6 +507,11 @@ preflight = "minimax-m2.7"
 enabled              = true
 http_port            = 8443
 confirmation_timeout = "5m"
+# Host requests reach the container from the bridge address, and docker-compose.yml and
+# cluster.yml both publish 8443 on the host's loopback only, so the port binding does the
+# restricting. Turn this off once [auth] require_auth is on, and before publishing the
+# port beyond 127.0.0.1 (pkg/config's deploy test checks both manifests).
+allow_remote_anonymous = true
 
 [[gateway.channels]]
 type = "rest"

@@ -722,6 +722,12 @@ queue_mode     = "serial"
 # Fold window for queue_mode = "debounce". Ignored otherwise. 0 → 3s.
 queue_debounce = "3s"
 
+# Anonymous (tokenless) REST requests are accepted only from this
+# machine. Set to true when an authenticating proxy terminates TLS and
+# verifies callers in front of the listener, so that remote anonymous
+# access is the proxy's decision, not the node's.
+allow_remote_anonymous = false
+
 [identity]
 # Maps the per-channel user ids lobslaw receives onto cluster-wide
 # principals. Only needed when one person reaches the node under more

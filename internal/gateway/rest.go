@@ -115,6 +115,9 @@ type RESTConfig struct {
 	// (anything reachable from the public internet) set this true.
 	RequireAuth bool
 
+	// AllowRemoteAnonymous admits tokenless peers off this machine, for a proxy that authenticates.
+	AllowRemoteAnonymous bool
+
 	// LoginSessionFile persists browser sessions on this gateway's local disk.
 	// Empty uses an ephemeral store (primarily for tests).
 	LoginSessionFile string
@@ -277,6 +280,9 @@ func NewServer(cfg RESTConfig, runner turn.Runner) *Server {
 	}
 	if rejectsUnknownUsers(cfg.DefaultScope) {
 		cfg.Logger.Info("rest: unknown users are rejected")
+	}
+	if cfg.AllowRemoteAnonymous && !cfg.RequireAuth {
+		cfg.Logger.Warn("rest: anonymous requests are accepted from any address; only safe behind an authenticating proxy")
 	}
 	chatTurns := newChatTurns()
 	chatTurns.log = cfg.Logger
@@ -752,13 +758,18 @@ func (s *Server) jsonErr(w http.ResponseWriter, status int, reason string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": reason})
 }
 
+// ErrRemoteAnonymous refuses anonymous access that did not come from this machine.
+var ErrRemoteAnonymous = errors.New("anonymous requests are accepted only from this machine; use a token (require_auth) or set gateway.allow_remote_anonymous behind an authenticating proxy")
+
 // authenticate extracts + validates the Authorization: Bearer JWT,
 // if one is present, and returns a *types.Claims. Behaviour when
 // no token or an invalid token is presented depends on required. Uploads and
 // media messages always require authentication; text messages use RequireAuth:
 //
 //   - RequireAuth=false + no/invalid token → synthetic "anon" claims
-//     with DefaultScope. Good for localhost / behind reverse proxy.
+//     with DefaultScope — but only for a loopback peer, unless
+//     AllowRemoteAnonymous says a front proxy authenticates callers.
+//     Good for localhost / behind reverse proxy.
 //   - RequireAuth=true  + no/invalid token → 401 error returned to
 //     the caller via jsonErr. Good for internet-reachable deployments.
 //
@@ -774,13 +785,13 @@ func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, er
 		if required {
 			return nil, fmt.Errorf("auth required but no validator configured")
 		}
-		return anonClaims(s.cfg.DefaultScope), nil
+		return s.anonymousClaims(r)
 	}
 	if token == "" {
 		if required {
 			return nil, fmt.Errorf("missing bearer token")
 		}
-		return anonClaims(s.cfg.DefaultScope), nil
+		return s.anonymousClaims(r)
 	}
 
 	claims, err := s.validateUserToken(token)
@@ -790,7 +801,7 @@ func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, er
 		}
 		s.log.Warn("jwt validation failed; falling back to anon",
 			"err", err, "remote", r.RemoteAddr)
-		return anonClaims(s.cfg.DefaultScope), nil
+		return s.anonymousClaims(r)
 	}
 	if strings.HasPrefix(claims.UserID, "service:") {
 		return nil, errServiceCredential
@@ -799,7 +810,7 @@ func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, er
 		if required {
 			return nil, fmt.Errorf("token subject %q is reserved", claims.UserID)
 		}
-		return anonClaims(s.cfg.DefaultScope), nil
+		return s.anonymousClaims(r)
 	}
 	if claims.Scope == "" {
 		claims.Scope = s.cfg.DefaultScope
@@ -815,6 +826,15 @@ func anonClaims(scope string) *types.Claims {
 		UserID: types.AnonymousUserID,
 		Scope:  scope,
 	}
+}
+
+// anonymousClaims refuses a peer off this machine unless AllowRemoteAnonymous is set.
+func (s *Server) anonymousClaims(r *http.Request) (*types.Claims, error) {
+	if !s.cfg.AllowRemoteAnonymous && !isLoopbackPeer(r.RemoteAddr) {
+		s.log.Warn("rest: refusing anonymous access from a remote peer", "remote", r.RemoteAddr)
+		return nil, ErrRemoteAnonymous
+	}
+	return anonClaims(s.cfg.DefaultScope), nil
 }
 
 // handlePrompt serves two sub-routes under /v1/prompts/:
