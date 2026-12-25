@@ -13,4 +13,5 @@ const (
 	exposedActionsReason       = "this turn read untrusted content"
 	turnExposureAction         = "tool:exposed_turn"
 	turnExposureReason         = "this turn holds private data and read untrusted content"
+	irreversibleMCPReason      = "Irreversible tool; only a policy rule naming it exactly runs it without asking"
 )

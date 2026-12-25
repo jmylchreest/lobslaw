@@ -397,6 +397,8 @@ action   = "tool:exec"
 resource = "gws-workspace.*"
 ```
 
+An `irreversible` MCP tool — classified by its `tool_risk` declaration or the server's `destructiveHint` — asks for confirmation before it runs unless an allow rule names it exactly, such as `resource = "house.unlock_door"`. A wildcard such as `house.*` no longer waives that confirmation, and answering "always" adds the exact rule for you.
+
 ### Upgrade note
 
 Existing irreversible allow seeds become confirmation seeds on restart. To retain the old

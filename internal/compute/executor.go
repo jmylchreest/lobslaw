@@ -722,6 +722,28 @@ func (e *Executor) checkSkillPolicy(ctx context.Context, claims *types.Claims, n
 		raised.RiskTier = live
 		tool = &raised
 	}
-	_, err := e.confirmTurnExposure(ctx, tool, nil)
-	return err
+	// Denials come first: a ceiling or exposure refusal must not soften into a question.
+	if _, err := e.confirmTurnExposure(ctx, tool, nil); err != nil {
+		return err
+	}
+	// A wildcard over the whole server is not an answer about this tool; irreversible MCP tools ask.
+	if tool.RiskTier == types.RiskIrreversible && strings.HasPrefix(tool.Path, "mcp:") {
+		return e.confirmIrreversibleExternal(ctx, claims, tool)
+	}
+	return nil
+}
+
+// confirmIrreversibleExternal waives only an exact grant or an answer already given.
+func (e *Executor) confirmIrreversibleExternal(ctx context.Context, claims *types.Claims, tool *types.ToolDef) error {
+	dec, err := e.policyDecision(ctx, claims, "tool:exec", tool.Name)
+	if err != nil {
+		return err
+	}
+	if dec.Effect == types.EffectAllow && dec.Resource == tool.Name {
+		return nil
+	}
+	if turnApproved(ctx, "tool:exec", tool.Name) || e.approvalGranted(ctx, "tool:exec", tool.Name) {
+		return nil
+	}
+	return fmt.Errorf("%w: %s", ErrRequireConfirm, irreversibleMCPReason)
 }
