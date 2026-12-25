@@ -382,12 +382,11 @@ func irreversibleRuleNote(rules []config.PolicyRuleConfig, name string) string {
 		return cmp.Or(cmp.Compare(b.Priority, a.Priority), cmp.Compare(a.ID, b.ID))
 	})
 	// A rule for some callers only is noted, not followed: the verdict below is for everyone else.
-	var callerDependent, top string
+	var callerDependent []string
+	var top string
 	for _, r := range matching {
 		if (r.Subject != "" && r.Subject != "*") || r.Scope != "" {
-			if callerDependent == "" {
-				callerDependent = r.ID
-			}
+			callerDependent = append(callerDependent, r.ID)
 			continue
 		}
 		// The first rule for everyone is Evaluate's decision; only an allow reaches the irreversible gate.
@@ -406,27 +405,35 @@ func irreversibleRuleNote(rules []config.PolicyRuleConfig, name string) string {
 			return "asks on every call: rule " + r.ID + " sits ahead of any rule naming the tool" + callerNote(callerDependent)
 		}
 		if r.Resource == name {
-			if callerDependent != "" {
+			if len(callerDependent) > 0 {
 				return "runs without asking under rule " + r.ID + callerNote(callerDependent)
 			}
 			return ""
 		}
 	}
 	if top == "" {
-		if callerDependent != "" {
-			return "depends on the caller: only rule " + callerDependent + ", for some callers only, matches it; others fall to the default policy"
+		if len(callerDependent) > 0 {
+			return "depends on the caller: matched only by " + ruleList(callerDependent) + ", each for some callers only; callers none of them select fall to the default policy"
 		}
 		return ""
 	}
 	return "asks on every call: only wildcard rule " + top + " allows it; add an allow rule naming the tool to run it without asking" + callerNote(callerDependent)
 }
 
-// callerNote qualifies a verdict that a rule for some callers only could change.
-func callerNote(id string) string {
-	if id == "" {
+// callerNote qualifies a verdict that rules for some callers only could change.
+func callerNote(ids []string) string {
+	if len(ids) == 0 {
 		return ""
 	}
-	return " (rule " + id + " applies to some callers only, so for them it may differ)"
+	return " (for some callers only, " + ruleList(ids) + " may decide otherwise)"
+}
+
+// ruleList names rule IDs in the engine's order: "rule a" or "rules a, b".
+func ruleList(ids []string) string {
+	if len(ids) == 1 {
+		return "rule " + ids[0]
+	}
+	return "rules " + strings.Join(ids, ", ")
 }
 
 func (d doctorEnv) checkLLMReachable() (string, error) {
