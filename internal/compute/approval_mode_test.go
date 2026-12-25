@@ -394,3 +394,53 @@ func TestStrictInstallsNoRules(t *testing.T) {
 		t.Errorf("priority = %d, want the floor", rule.Priority)
 	}
 }
+
+// The command gate wraps the policy's confirmation in its own request, and channels read the
+// outer one, so "always" must be withheld there when a saved priority-1 grant would lose to the
+// rule that asked; scoped approval stays either way.
+func TestCommandGateWithholdsAlwaysTheGrantWouldNotWin(t *testing.T) {
+	t.Parallel()
+	const cmd = "touch /tmp/.probe"
+	confirmWrites := func(priority int32, risk string) *lobslawv1.PolicyRule {
+		return &lobslawv1.PolicyRule{
+			Id: "operator-confirm", Subject: "*", Action: ShellAction, Resource: "*",
+			Effect: "require_confirmation", Priority: priority,
+			Conditions: []*lobslawv1.Condition{{Key: CommandRiskCondition, Op: "in", Value: risk}},
+		}
+	}
+	for _, tc := range []struct {
+		name     string
+		rule     *lobslawv1.PolicyRule
+		withheld bool
+	}{
+		{name: "matching rule above the grant", rule: confirmWrites(20, "writes"), withheld: true},
+		{name: "matching rule beneath the grant", rule: confirmWrites(0, "writes"), withheld: false},
+		{name: "nonmatching rule above the grant", rule: confirmWrites(20, "reads"), withheld: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := turn.WithIdentity(t.Context(), turn.Identity{Channel: "telegram", ChannelID: "42"})
+			e, _ := modeGatedExecutor(t, []string{"strict"}, tc.rule)
+			err := checkShell(ctx, t, e, cmd)
+			if !errors.Is(err, ErrRequireConfirm) {
+				t.Fatalf("the write did not ask: %v", err)
+			}
+			action, resource, grantable, _ := confirmationOperation(err, "shell_command")
+			if !grantable || action == "" || resource == "" {
+				t.Fatalf("scoped approval withheld: %q %q grantable=%v", action, resource, grantable)
+			}
+			if got := alwaysWithheld(err); got != tc.withheld {
+				t.Fatalf("always withheld = %v, want %v", got, tc.withheld)
+			}
+			// What "always" would save, then a fresh call: it stops the asking exactly when offered.
+			saved, _ := modeGatedExecutor(t, []string{"strict"}, tc.rule, &lobslawv1.PolicyRule{
+				Id: policy.ApprovalRulePrefix + "p1", Subject: "user:alice", Action: action, Resource: resource,
+				Effect: "allow", Priority: policy.ApprovalRulePriority,
+			})
+			err = checkShell(ctx, t, saved, cmd)
+			if stops := err == nil; stops == tc.withheld {
+				t.Fatalf("with the saved grant the call returned %v; withheld was %v", err, tc.withheld)
+			}
+		})
+	}
+}
