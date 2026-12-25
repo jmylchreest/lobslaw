@@ -1692,7 +1692,7 @@ try {
       const box = await target.boundingBox();
       assert.ok(box && box.y >= 0 && box.y + box.height <= height, `${await target.evaluate(el => el.id || el.textContent)} is out of view at ${width}px`);
     }
-    await code.fill("123456");
+    await code.fill("1234567890123456");
     await signIn.click();
     const error = page.getByRole("alert");
     await expect(error).toHaveText("That code didn’t work. Codes work once and expire after five minutes.");

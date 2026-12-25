@@ -271,3 +271,39 @@ func TestSignInCodeRoundTrip(t *testing.T) {
 		t.Errorf("reused code = %d, want 401", again.StatusCode)
 	}
 }
+
+func TestValidCodeWorksAfterManyWrongOnes(t *testing.T) {
+	t.Parallel()
+	srv := startWebREST(t, &captureRunner{}, nil)
+	base := webBaseURL(srv)
+
+	mint := doJSON(t, http.MethodPost, base+"/v1/session/code", `{}`, http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice@idp", nil)}})
+	if mint.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(mint.Body)
+		t.Fatalf("mint code %d body=%s", mint.StatusCode, body)
+	}
+	var out struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(mint.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+
+	// 25 wrong codes cross the warn-once threshold; none of them may become a 429.
+	for range 25 {
+		resp := doJSON(t, http.MethodPost, base+"/v1/session", `{"code":"0000000000000000"}`, nil)
+		if resp.StatusCode != http.StatusUnauthorized {
+			body, _ := io.ReadAll(resp.Body)
+			t.Fatalf("wrong code = %d body=%s, want 401 not 429", resp.StatusCode, body)
+		}
+	}
+
+	login := doJSON(t, http.MethodPost, base+"/v1/session", `{"code":"`+out.Code+`"}`, nil)
+	if login.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(login.Body)
+		t.Fatalf("valid code after 25 wrong codes = %d body=%s", login.StatusCode, body)
+	}
+	if loginCookie(login) == nil {
+		t.Fatal("valid code login did not Set-Cookie")
+	}
+}

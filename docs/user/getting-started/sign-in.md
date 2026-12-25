@@ -11,7 +11,7 @@ Hob has no self-signup. The person who runs the server adds you, then you sign i
    LOBSLAW_LOGIN_TOKEN='your-login-token' lobslaw login --config '/etc/lobslaw/config.toml'
    ```
 
-   Replace `your-login-token` with your token, and the path with where the server's `config.toml` is. Keep the quotes. It prints a six-digit code, such as `482 913`. You can pass the token with `--token` instead.
+   Replace `your-login-token` with your token, and the path with where the server's `config.toml` is. Keep the quotes. It prints a 16-digit code in groups of four, such as `4829 1307 5561 2048`. You can pass the token with `--token` instead.
 3. **Enter the code** on the Hob sign-in page within five minutes.
 
 Each code works once. You stay signed in on that browser for 30 days.
@@ -19,7 +19,7 @@ Each code works once. You stay signed in on that browser for 30 days.
 ## If it doesn't work
 
 - **"That code didn't work"**: the code was used already or is more than five minutes old. Run `lobslaw login` again for a new one.
-- **"Too many tries"**: wait a minute. Each web node allows ten attempts a minute.
+- **A wrong code**: you can simply try again; there is no limit on attempts. Repeated wrong codes are logged as a warning on the server.
 - **`login: cannot reach the node`**: run the command on the server itself, and check the server is running. It asks the server at `127.0.0.1` on the gateway HTTP port.
 - **`login: ... required`**: the command needs both the token and `--config`.
 - **With separate web and compute nodes**, get the code on the web node you sign in to. Codes and sessions belong to one web node.

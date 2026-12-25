@@ -89,13 +89,13 @@ func (s *Server) loginWithJWT(w http.ResponseWriter, r *http.Request, token stri
 }
 
 func (s *Server) loginWithCode(w http.ResponseWriter, r *http.Request, code string) {
-	if !s.logins.allowCodeAttempt(time.Now()) {
-		s.jsonErr(w, http.StatusTooManyRequests, "too many sign-in attempts; try again later")
-		return
-	}
+	// The code is checked first: a valid code is never refused for past failures.
 	userID, roles, scope, ok := s.logins.consumeCode(code)
 	if !ok {
-		s.log.Warn("rest: sign-in code rejected", "remote", r.RemoteAddr, "digits", len(code))
+		s.log.Debug("rest: sign-in code rejected", "remote", r.RemoteAddr, "digits", len(code))
+		if s.logins.noteFailedCode(time.Now()) {
+			s.log.Warn("rest: many wrong sign-in codes; someone may be guessing", "remote", r.RemoteAddr, "window", loginCodeAttemptWindow)
+		}
 		s.jsonErr(w, http.StatusUnauthorized, "that code is wrong or has expired — run `lobslaw login` again")
 		return
 	}
@@ -106,19 +106,15 @@ func (s *Server) loginWithCode(w http.ResponseWriter, r *http.Request, code stri
 const loginCodeAttemptLimit int = 10
 const loginCodeAttemptWindow time.Duration = time.Minute
 
-// Global and bounded: neither spoofed forwarding headers nor rotating source
-// addresses can multiply the online guessing budget.
-func (s *loginStore) allowCodeAttempt(now time.Time) bool {
+// The counter only raises a warning; code length bounds guessing, so no one is locked out.
+func (s *loginStore) noteFailedCode(now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !now.Before(s.codeWindow.Add(loginCodeAttemptWindow)) {
 		s.codeWindow, s.codeAttempts = now, 0
 	}
-	if s.codeAttempts >= loginCodeAttemptLimit {
-		return false
-	}
 	s.codeAttempts++
-	return true
+	return s.codeAttempts == loginCodeAttemptLimit
 }
 
 func (s *Server) issueLoginCookie(w http.ResponseWriter, r *http.Request, user config.UserConfig, scope string) {

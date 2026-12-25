@@ -80,8 +80,12 @@ func lobslawLogin(args []string) {
 		exitWith("login: node replied without a code")
 	}
 	pretty := out.Code
-	if len(pretty) == 6 {
-		pretty = pretty[:3] + " " + pretty[3:]
+	if len(pretty)%4 == 0 {
+		groups := make([]string, 0, len(pretty)/4)
+		for i := 0; i < len(pretty); i += 4 {
+			groups = append(groups, pretty[i:i+4])
+		}
+		pretty = strings.Join(groups, " ")
 	}
 	_, _ = fmt.Fprintf(os.Stdout, "Sign-in code for %s (expires in %ds):\n\n  %s\n\nEnter it in the console. It works once.\n",
 		out.UserID, out.ExpiresIn, pretty)
