@@ -356,6 +356,16 @@ func TestPatternMatches(t *testing.T) {
 	}
 }
 
+func TestPatternMatchesExported(t *testing.T) {
+	t.Parallel()
+	if !PatternMatches("house.*", "house.unlock_door") {
+		t.Error(`PatternMatches("house.*", "house.unlock_door") = false, want true`)
+	}
+	if PatternMatches("house.*", "garage.open") {
+		t.Error(`PatternMatches("house.*", "garage.open") = true, want false`)
+	}
+}
+
 func TestSubjectMatches(t *testing.T) {
 	t.Parallel()
 	claims := &types.Claims{

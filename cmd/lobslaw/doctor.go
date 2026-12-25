@@ -15,11 +15,13 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/secrets"
 	"github.com/jmylchreest/lobslaw/internal/settings"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	"github.com/jmylchreest/lobslaw/pkg/mtls"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // dispatchDoctor handles `lobslaw doctor`. Returns true if handled.
@@ -88,6 +90,7 @@ func lobslawDoctor(args []string) {
 		{Name: "secret providers", Run: d.checkSecretProviders},
 		{Name: "stored setting overrides", Run: d.checkSettingsOverrides},
 		{Name: "egress fetch_url scope", Run: d.checkFetchScope},
+		{Name: "irreversible MCP tools", Run: d.checkIrreversibleMCPRules},
 		{Name: "LLM provider reachable", Run: d.checkLLMReachable},
 	}
 
@@ -332,6 +335,54 @@ func (d doctorEnv) checkFetchScope() (string, error) {
 		return "permissive (any public host; tighten via [security].fetch_url_allow_hosts)", nil
 	}
 	return fmt.Sprintf("%d host(s) allowlisted", len(d.cfg.Security.FetchURLAllowHosts)), nil
+}
+
+// A server's own destructiveHint is only known once connected, so only tool_risk is checked here.
+func (d doctorEnv) checkIrreversibleMCPRules() (string, error) {
+	var names []string
+	for server, srv := range d.cfg.MCP.Servers {
+		for tool, tier := range srv.ToolRisk {
+			if tier == types.RiskIrreversible {
+				names = append(names, server+"."+tool)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return "no MCP tool marked irreversible in tool_risk", nil
+	}
+	sort.Strings(names)
+
+	// The runtime gate waives an irreversible call only on an exact allow rule, never a wildcard.
+	var reported []string
+	for _, name := range names {
+		named, wildcard, haveWildcard := false, "", false
+		for _, r := range d.cfg.Policy.Rules {
+			if r.Effect != "allow" || !policy.PatternMatches(r.Action, "tool:exec") {
+				continue
+			}
+			if r.Resource == name {
+				named = true
+				break
+			}
+			if !haveWildcard && policy.PatternMatches(r.Resource, name) {
+				haveWildcard, wildcard = true, r.ID
+			}
+		}
+		// A tool no allow rule matches is the default policy's to decide, so it isn't listed.
+		if named || !haveWildcard {
+			continue
+		}
+		if wildcard == "" {
+			wildcard = "(no id)"
+		}
+		reported = append(reported, name+" (rule "+wildcard+")")
+	}
+	// Asking on every call is safe, so this is information, never a failure.
+	if len(reported) == 0 {
+		return fmt.Sprintf("%d irreversible MCP tool(s); none allowed only by a wildcard rule", len(names)), nil
+	}
+	return fmt.Sprintf("asks on every call (only a wildcard rule allows it): %s; "+
+		"add an allow rule naming the tool to run it without asking", strings.Join(reported, ", ")), nil
 }
 
 func (d doctorEnv) checkLLMReachable() (string, error) {

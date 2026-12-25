@@ -387,6 +387,9 @@ func patternMatches(pattern, value string) bool {
 	return true
 }
 
+// PatternMatches reports whether a rule's action or resource pattern matches value, as Evaluate does.
+func PatternMatches(pattern, value string) bool { return patternMatches(pattern, value) }
+
 // protoToRule converts the proto-wire PolicyRule into the typed
 // internal form. Effect is passed through verbatim — if a rule carries
 // an unknown effect string, IsValid() would catch it at write time.

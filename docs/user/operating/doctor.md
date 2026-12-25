@@ -36,6 +36,7 @@ PASS  audit dir writable     audit/
 | `raft` | Listen address binds; raft data dir writable |
 | `bolt` | state.db opens; magic bytes match; not corrupted |
 | `audit` | Audit dir exists, writable, rotates as expected |
+| `mcp` | Lists `tool_risk` tools marked `irreversible` that only a wildcard allow rule covers, since those ask on every call; config rules only |
 
 ## Filtering
 
