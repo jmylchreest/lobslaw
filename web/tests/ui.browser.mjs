@@ -68,7 +68,7 @@ try {
   assert.equal(await page.getByRole("button", { name: "Sign in with code" }).isDisabled(), true);
   await code.press("Enter");
   assert.equal(submissions.length, 0, "incomplete code was submitted");
-  await code.fill("123 456");
+  await code.fill("1234 5678 9012 3456");
   await code.press("Enter");
   await page.waitForFunction(() => document.querySelector(".login-form")?.getAttribute("aria-busy") === "true");
   await page.getByRole("button", { name: "Signing in…", exact: true }).waitFor();
@@ -85,8 +85,8 @@ try {
   assert.equal(await signInError.getByRole("button").count(), 0);
   assert.equal(await page.evaluate(() => localStorage.getItem("hob:signed-in:v1")), null);
   assert.equal(submissions.length, 1);
-  assert.deepEqual(submissions[0].body, { code: "123456" });
-  assert.equal(await code.inputValue(), "123 456", "failed sign-in lost the entered code");
+  assert.deepEqual(submissions[0].body, { code: "1234567890123456" });
+  assert.equal(await code.inputValue(), "1234 5678 9012 3456", "failed sign-in lost the entered code");
   await code.focus();
   rejectCode = false;
   await code.press("Enter");

@@ -73,7 +73,7 @@ export function SignIn({ onIn, error, onClearError }: {
   const tokenInput = useRef<HTMLTextAreaElement>(null);
   const tokenToggle = useRef<HTMLButtonElement>(null);
   const normalizedCode = code.replace(/\s/g, "");
-  const codeReady = /^\d{6}$/.test(normalizedCode);
+  const codeReady = /^\d{16}$/.test(normalizedCode);
   const [formError, signIn, busy] = useActionState<Error | null, FormData>(async (_previous, data) => {
     try {
       if (data.has("code")) {
@@ -152,11 +152,11 @@ export function SignIn({ onIn, error, onClearError }: {
                 disabled={busy}
                 aria-describedby={errorAt === "code" ? "code-hint code-error" : "code-hint"}
                 aria-invalid={errorAt === "code" || undefined}
-                placeholder="000 000"
+                placeholder="0000 0000 0000 0000"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
               />
-              <div className="hint" id="code-hint">Enter your six-digit sign-in code. It works once.</div>
+              <div className="hint" id="code-hint">Enter your 16-digit sign-in code. It works once.</div>
               {errorAt === "code" && errorNote}
             </div>
             <SubmitButton

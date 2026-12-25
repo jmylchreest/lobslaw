@@ -30,8 +30,8 @@ const (
 	// LoginCodeTTL is how long a console sign-in code lasts.
 	LoginCodeTTL = 5 * time.Minute
 
-	// LoginCodeDigits is the length of a console sign-in code.
-	LoginCodeDigits = 6
+	// LoginCodeDigits is the length of a console sign-in code. The length itself bounds online guessing, so no counter can be spent to lock people out.
+	LoginCodeDigits = 16
 )
 
 // loginSessionIDPrefix distinguishes login-session ids from user ids,

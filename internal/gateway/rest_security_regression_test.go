@@ -98,20 +98,29 @@ func TestProxyCannotEnrollWithoutCredentials(t *testing.T) {
 	}
 }
 
-func TestCodeGuessBudgetCannotBeMultipliedByClientAddress(t *testing.T) {
+func TestWrongCodesWarnOncePerWindow(t *testing.T) {
 	t.Parallel()
 	store := newLoginStore()
 	now := time.Now()
-	for range loginCodeAttemptLimit {
-		if !store.allowCodeAttempt(now) {
-			t.Fatal("allowance ended early")
+	for i := range loginCodeAttemptLimit {
+		if got := store.noteFailedCode(now); got != (i == loginCodeAttemptLimit-1) {
+			t.Fatalf("call %d in first window: noteFailedCode = %v, want true only on call %d", i+1, got, loginCodeAttemptLimit)
 		}
 	}
-	if store.allowCodeAttempt(now) {
-		t.Fatal("unlimited online code guesses")
+	if store.noteFailedCode(now) {
+		t.Fatal("warning fired twice inside one window")
 	}
-	if !store.allowCodeAttempt(now.Add(loginCodeAttemptWindow)) {
-		t.Fatal("guess window did not reset")
+	next := now.Add(loginCodeAttemptWindow)
+	if store.noteFailedCode(next) {
+		t.Fatal("first wrong code of a new window must not warn")
+	}
+	for i := 1; i < loginCodeAttemptLimit-1; i++ {
+		if store.noteFailedCode(next) {
+			t.Fatalf("wrong code %d of the new window warned early", i+1)
+		}
+	}
+	if !store.noteFailedCode(next) {
+		t.Fatal("the tenth wrong code of a window must warn")
 	}
 }
 
