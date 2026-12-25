@@ -36,7 +36,7 @@ PASS  audit dir writable     audit/
 | `raft` | Listen address binds; raft data dir writable |
 | `bolt` | state.db opens; magic bytes match; not corrupted |
 | `audit` | Audit dir exists, writable, rotates as expected |
-| `mcp` | Lists `tool_risk` tools marked `irreversible` that only a wildcard allow rule covers, since those ask on every call; config rules only |
+| `mcp` | For each `tool_risk` tool marked `irreversible`, says from config rules (in the engine's order) whether it is refused, asks on every call (only a wildcard allows it, or a deny or confirmation sits ahead of the rule naming it) or depends on a rule for some callers only |
 
 ## Filtering
 

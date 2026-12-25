@@ -8,83 +8,58 @@ import (
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
-// The irreversible gate asks on every call unless an allow rule names the tool exactly (issue #724).
+// The irreversible gate asks unless an allow rule naming the tool comes before any deny or
+// confirmation; the check must predict that from config, in the engine's order.
 func TestDoctorIrreversibleMCPRules(t *testing.T) {
 	t.Parallel()
-	wildcard := config.PolicyRuleConfig{ID: "allow-house", Action: "tool:exec", Resource: "house.*", Effect: "allow"}
-	house := config.MCPServerConfig{ToolRisk: map[string]types.RiskTier{"unlock_door": types.RiskIrreversible}}
-	cases := []struct {
+	house := map[string]config.MCPServerConfig{"house": {ToolRisk: map[string]types.RiskTier{"unlock_door": types.RiskIrreversible}}}
+	rule := func(id, subject, resource, effect string, priority int32) config.PolicyRuleConfig {
+		return config.PolicyRuleConfig{ID: id, Subject: subject, Action: "tool:exec", Resource: resource, Effect: effect, Priority: priority}
+	}
+	wildcard := rule("allow-house", "*", "house.*", "allow", 20)
+	for _, tc := range []struct {
 		name    string
 		servers map[string]config.MCPServerConfig
 		rules   []config.PolicyRuleConfig
 		want    []string
 		avoid   []string
 	}{
-		{
-			name:    "no tool_risk",
-			servers: map[string]config.MCPServerConfig{"house": {}},
-			want:    []string{"no MCP tool marked irreversible"},
-			avoid:   []string{"asks on every call"},
-		},
-		{
-			name:    "wildcard-only allow",
-			servers: map[string]config.MCPServerConfig{"house": house},
-			rules:   []config.PolicyRuleConfig{wildcard},
-			want:    []string{"asks on every call", "house.unlock_door (rule allow-house)"},
-			avoid:   []string{"none allowed only by a wildcard"},
-		},
-		{
-			name:    "exact allow beside wildcard",
-			servers: map[string]config.MCPServerConfig{"house": house},
-			rules: []config.PolicyRuleConfig{wildcard,
-				{ID: "allow-door", Action: "tool:exec", Resource: "house.unlock_door", Effect: "allow"}},
-			want:  []string{"none allowed only by a wildcard"},
-			avoid: []string{"asks on every call"},
-		},
-		{
-			name:    "no rule at all is left to the default policy",
-			servers: map[string]config.MCPServerConfig{"house": house},
-			want:    []string{"1 irreversible MCP tool(s); none allowed only by a wildcard"},
-			avoid:   []string{"asks on every call"},
-		},
-		{
-			name:    "deny rule does not count as an allow",
-			servers: map[string]config.MCPServerConfig{"house": house},
-			rules: []config.PolicyRuleConfig{
-				{ID: "deny-house", Action: "tool:exec", Resource: "house.*", Effect: "deny"}},
-			avoid: []string{"asks on every call"},
-		},
-		{
-			name:    "allow under another action does not count",
-			servers: map[string]config.MCPServerConfig{"house": house},
-			rules: []config.PolicyRuleConfig{
-				{ID: "allow-memory", Action: "memory:read", Resource: "*", Effect: "allow"}},
-			avoid: []string{"asks on every call"},
-		},
-		{
-			name:    "communicating tier is not irreversible",
-			servers: map[string]config.MCPServerConfig{"house": {ToolRisk: map[string]types.RiskTier{"shout": types.RiskCommunicating}}},
-			want:    []string{"no MCP tool marked irreversible"},
-			avoid:   []string{"asks on every call"},
-		},
-	}
-	for _, tc := range cases {
+		{name: "no tool_risk", servers: map[string]config.MCPServerConfig{"house": {}}, want: []string{"no MCP tool marked irreversible"}},
+		{name: "communicating is not irreversible", servers: map[string]config.MCPServerConfig{"house": {ToolRisk: map[string]types.RiskTier{"shout": types.RiskCommunicating}}},
+			rules: []config.PolicyRuleConfig{wildcard}, want: []string{"no MCP tool marked irreversible"}},
+		{name: "wildcard only", servers: house, rules: []config.PolicyRuleConfig{wildcard},
+			want: []string{"house.unlock_door: asks on every call: only wildcard rule allow-house", "add an allow rule naming the tool"}},
+		{name: "a rule naming it beneath the wildcard", servers: house, rules: []config.PolicyRuleConfig{wildcard, rule("allow-door", "", "house.unlock_door", "allow", 1)},
+			want: []string{"no config rule makes one ask or refuse it"}},
+		{name: "a deny between the wildcard and the rule naming it", servers: house,
+			rules: []config.PolicyRuleConfig{wildcard, rule("deny-house", "*", "house.*", "deny", 10), rule("allow-door", "*", "house.unlock_door", "allow", 1)},
+			want:  []string{"asks on every call: rule deny-house sits ahead of any rule naming the tool"}, avoid: []string{"denied"}},
+		{name: "a confirmation between them", servers: house,
+			rules: []config.PolicyRuleConfig{wildcard, rule("confirm-house", "*", "house.*", "require_confirmation", 10), rule("allow-door", "*", "house.unlock_door", "allow", 1)},
+			want:  []string{"rule confirm-house sits ahead"}},
+		{name: "a deny above the wildcard refuses", servers: house, rules: []config.PolicyRuleConfig{wildcard, rule("deny-door", "*", "house.unlock_door", "deny", 30)},
+			want: []string{"house.unlock_door: denied by rule deny-door"}, avoid: []string{"asks on every call", "add an allow rule"}},
+		{name: "a rule naming it for one role only", servers: house, rules: []config.PolicyRuleConfig{wildcard, rule("allow-admin", "role:admin", "house.unlock_door", "allow", 1)},
+			want: []string{"only wildcard rule allow-house", "rule allow-admin applies to some callers only"}},
+		{name: "a rule without an ID is never seeded", servers: house, rules: []config.PolicyRuleConfig{rule("", "*", "house.*", "allow", 20)},
+			want: []string{"no config rule makes one ask or refuse it"}},
+		{name: "an allow under another action", servers: house, rules: []config.PolicyRuleConfig{{ID: "allow-memory", Action: "memory:read", Resource: "*", Effect: "allow"}},
+			want: []string{"no config rule makes one ask or refuse it"}},
+		{name: "no rule at all is left to the default policy", servers: house, want: []string{"1 irreversible MCP tool(s); no config rule"}},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			detail, err := env(&config.Config{
-				MCP:    config.MCPConfig{Servers: tc.servers},
-				Policy: config.PolicyConfig{Rules: tc.rules},
-			}).checkIrreversibleMCPRules()
+			detail, err := env(&config.Config{MCP: config.MCPConfig{Servers: tc.servers}, Policy: config.PolicyConfig{Rules: tc.rules}}).checkIrreversibleMCPRules()
 			if err != nil {
-				t.Fatalf("%s: check must never fail: %v", tc.name, err)
+				t.Fatalf("the check must never fail: %v", err)
 			}
 			for _, w := range tc.want {
 				if !strings.Contains(detail, w) {
-					t.Errorf("%s: detail %q missing %q", tc.name, detail, w)
+					t.Errorf("detail %q is missing %q", detail, w)
 				}
 			}
 			for _, a := range tc.avoid {
 				if strings.Contains(detail, a) {
-					t.Errorf("%s: detail %q must not contain %q", tc.name, detail, a)
+					t.Errorf("detail %q must not contain %q", detail, a)
 				}
 			}
 		})
