@@ -97,6 +97,23 @@ func validateReadOnlyTools(names []string) error {
 	return nil
 }
 
+// validateToolRisk refuses blank names and tiers that cannot raise a tool.
+func validateToolRisk(m map[string]types.RiskTier) error {
+	for _, name := range slices.Sorted(maps.Keys(m)) {
+		tier := m[name]
+		if strings.TrimSpace(name) == "" || name != strings.TrimSpace(name) {
+			return fmt.Errorf("mcp: tool_risk entry %q must be a tool name without spaces", name)
+		}
+		if !tier.IsValid() {
+			return fmt.Errorf("mcp: tool_risk %q is %q; use communicating or irreversible", name, string(tier))
+		}
+		if tier == types.RiskReversible {
+			return fmt.Errorf("mcp: tool_risk %q can only raise a tool to irreversible; use read_only_tools for reads", name)
+		}
+	}
+	return nil
+}
+
 // Validate refuses neither shape, both shapes, or remote without allow_remote.
 func (s MCPServerConfig) Validate(allowRemote bool) error {
 	remote, local := s.Remote(), strings.TrimSpace(s.Command) != ""
@@ -111,6 +128,15 @@ func (s MCPServerConfig) Validate(allowRemote bool) error {
 	}
 	if err := validateReadOnlyTools(s.ReadOnlyTools); err != nil {
 		return err
+	}
+	if err := validateToolRisk(s.ToolRisk); err != nil {
+		return err
+	}
+	// A tool can't both change nothing and be irreversible, so one of the two is a mistake.
+	for _, n := range s.ReadOnlyTools {
+		if s.ToolRisk[n] == types.RiskIrreversible {
+			return fmt.Errorf("mcp: %q is in read_only_tools and tool_risk irreversible; keep one", n)
+		}
 	}
 	if s.TrustTier != types.TrustUnset && !s.TrustTier.IsValid() {
 		return fmt.Errorf("mcp: trust_tier %d is out of range; use 1..%d or a name (public, private, local)",

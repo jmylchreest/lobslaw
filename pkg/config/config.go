@@ -1451,6 +1451,9 @@ type MCPServerConfig struct {
 	// ReadOnlyTools names tools, as the server lists them, that only read the operator's own
 	// data and change nothing, so an exposed turn may call them without approval.
 	ReadOnlyTools []string `koanf:"read_only_tools,omitempty"`
+
+	// ToolRisk raises named tools, as the server lists them, to a higher risk tier, e.g. "unlock_door" = "irreversible".
+	ToolRisk map[string]types.RiskTier `koanf:"tool_risk,omitempty"`
 }
 
 // CommandClassConfig is one entry of [compute.command_classes].

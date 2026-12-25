@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"os/exec"
 	"slices"
@@ -356,6 +357,10 @@ func (l *Loader) startServerLocked(ctx context.Context, name string, cfg ServerC
 	for _, raw := range unofferedTools(cfg.ReadOnlyTools, tools) {
 		l.log.Warn("mcp: read_only_tools names a tool the server does not offer", "server", name, "tool", raw)
 	}
+	// A tool_risk key the server never lists is a typo, so it gets the same warning.
+	for _, raw := range unofferedTools(slices.Sorted(maps.Keys(cfg.ToolRisk)), tools) {
+		l.log.Warn("mcp: tool_risk names a tool the server does not offer", "server", name, "tool", raw)
+	}
 	l.log.Info("mcp: server ready",
 		"name", name, "server_name", client.ServerInfo().Name,
 		"tools", len(tools))
@@ -595,16 +600,42 @@ func (l *Loader) OperatorRead(name string) (any, bool) {
 	return t.binding(), true
 }
 
-// toolBinding identifies the server, tool and admitted definition a policy decision covered.
+// RiskTier reports the live tier of name, which a reconnect can raise after startup registration,
+// and binds the entry it read so Invoke can refuse a different one.
+func (l *Loader) RiskTier(name string) (types.RiskTier, any, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t, ok := l.tools[name]
+	if !ok {
+		return "", nil, false
+	}
+	return t.risk(), t.binding(), true
+}
+
+// risk only rises: default, destructiveHint and tool_risk each argue up, never down.
+func (t *managedTool) risk() types.RiskTier {
+	risk := types.RiskCommunicating
+	if a := t.tool.Annotations; a != nil && a.DestructiveHint != nil && *a.DestructiveHint {
+		risk = types.RiskIrreversible
+	}
+	if declared, ok := t.server.cfg.ToolRisk[t.rawName]; ok && declared.Above(risk) {
+		risk = declared
+	}
+	return risk
+}
+
+// toolBinding identifies the server, tool, admitted definition and tier a policy decision covered.
+// The tier is here because annotations sit outside the digest, so a reconnect can raise it alone.
 type toolBinding struct {
 	server, url, command, args, rawName, digest string
+	risk                                        types.RiskTier
 }
 
 func (t *managedTool) binding() toolBinding {
 	cfg := t.server.cfg
 	return toolBinding{
 		server: t.server.name, url: cfg.URL, command: cfg.Command, args: strings.Join(cfg.Args, "\x00"),
-		rawName: t.rawName, digest: t.digest,
+		rawName: t.rawName, digest: t.digest, risk: t.risk(),
 	}
 }
 
@@ -631,7 +662,8 @@ func (l *Loader) Invoke(ctx context.Context, req compute.SkillInvokeRequest) (*c
 		return nil, l.missingToolErr(req.Name)
 	}
 	// A replacement entry, even another declared read, must not receive arguments policy passed for this one.
-	if !t.holds(req.OperatorReadBinding) {
+	// A relist between the policy check and here may have swapped the entry or raised its tier.
+	if !t.holds(req.OperatorReadBinding) || (req.CheckedBinding != nil && req.CheckedBinding != any(t.binding())) {
 		return nil, fmt.Errorf("mcp: %q changed after it was checked; ask again", req.Name)
 	}
 	// Checked per call: the soul's floor is tunable at runtime.
@@ -936,12 +968,13 @@ func (t *managedTool) toolDef() *types.ToolDef {
 	if len(t.tool.InputSchema) > 0 {
 		schema = []byte(t.tool.InputSchema)
 	}
+	risk := t.risk()
 	def := &types.ToolDef{
 		Name:             t.tool.Name,
 		Path:             "mcp:" + t.tool.Name,
 		Description:      t.tool.Description,
 		ParametersSchema: schema,
-		RiskTier:         types.RiskCommunicating,
+		RiskTier:         risk,
 	}
 	if t.server.cfg.Catalog == config.MCPCatalogDispatcher {
 		def.CatalogServer = t.server.name

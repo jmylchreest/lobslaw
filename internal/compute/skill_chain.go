@@ -3,6 +3,8 @@ package compute
 import (
 	"context"
 	"fmt"
+
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // SkillDispatcherChain composes multiple SkillDispatcher
@@ -51,6 +53,12 @@ func (c *SkillDispatcherChain) Target(name string) SkillDispatcher {
 // The binding names the exact entry checked, for Invoke to hold the call to.
 type operatorReader interface {
 	OperatorRead(name string) (binding any, read bool)
+}
+
+// riskReader reports a dispatcher's live tier for name, which can rise after the registry copy was taken,
+// with a binding to the entry it read so the call can refuse any other.
+type riskReader interface {
+	RiskTier(name string) (tier types.RiskTier, binding any, ok bool)
 }
 
 // Invoke routes to the first dispatcher that claims name. If none

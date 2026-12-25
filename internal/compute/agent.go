@@ -329,6 +329,8 @@ type SkillInvokeRequest struct {
 	TurnID string
 	// OperatorReadBinding is the entry policy passed as a declared read; the dispatcher refuses to call any other.
 	OperatorReadBinding any
+	// CheckedBinding is the entry whose tier policy checked; the dispatcher refuses to call any other.
+	CheckedBinding any
 }
 
 // SkillInvokeResult is the subprocess outcome. Matches the relevant
@@ -2509,7 +2511,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		return inv, nil, nil
 	}
 	operatorRead := false
-	var readBinding any
+	var readBinding, checkedBinding any
 	var previous []PreparedApproval
 	if prepared != nil {
 		previous = prepared.Approvals
@@ -2525,7 +2527,16 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		if reader, ok := target.(operatorReader); ok {
 			readBinding, operatorRead = reader.OperatorRead(tc.Name)
 		}
-		if err := a.cfg.Executor.checkSkillPolicy(ctx, req.Claims, tc.Name, operatorRead); err != nil {
+		var live types.RiskTier
+		if reader, ok := target.(riskReader); ok {
+			var found bool
+			// A reconnect can drop the entry for a moment; with nothing live to check, refuse rather than fall back.
+			if live, checkedBinding, found = reader.RiskTier(tc.Name); !found {
+				inv.Error = fmt.Sprintf("tool %q is no longer available", tc.Name)
+				return inv, nil, nil
+			}
+		}
+		if err := a.cfg.Executor.checkSkillPolicy(ctx, req.Claims, tc.Name, operatorRead, live); err != nil {
 			inv.Error = err.Error()
 			if errors.Is(err, ErrRequireConfirm) {
 				inv.prepared = &PreparedToolCall{CallID: tc.ID, ToolName: tc.Name, TurnID: req.TurnID, OriginalArguments: tc.Arguments, Params: maps.Clone(params), DispatchKind: "skill", Approvals: approvals.snapshot()}
@@ -2554,6 +2565,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		Claims:              req.Claims,
 		TurnID:              req.TurnID,
 		OperatorReadBinding: readBinding,
+		CheckedBinding:      checkedBinding,
 	})
 	exposed := true
 	if a.cfg.Executor != nil {

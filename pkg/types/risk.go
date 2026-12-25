@@ -19,6 +19,21 @@ const (
 	RiskIrreversible RiskTier = "irreversible"
 )
 
+// Above reports whether r is more consequential than o; an unknown tier is below every known one.
+func (r RiskTier) Above(o RiskTier) bool { return r.rank() > o.rank() }
+
+func (r RiskTier) rank() int {
+	switch r {
+	case RiskIrreversible:
+		return 3
+	case RiskCommunicating:
+		return 2
+	case RiskReversible:
+		return 1
+	}
+	return 0
+}
+
 // IsValid reports whether r is one of the three known tiers, so an
 // unrecognised risk in a tool manifest fails loudly at load time
 // instead of defaulting into the permissive tier.
