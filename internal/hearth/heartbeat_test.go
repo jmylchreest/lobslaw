@@ -440,6 +440,37 @@ func TestScheduleHistoryRecordsTheDueTime(t *testing.T) {
 	}
 }
 
+func TestScheduleHistoryIsOrderedByTime(t *testing.T) {
+	// A manual run before the heartbeat reaches an overdue occurrence stays newest.
+	due := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	s := historySchedule(t, due)
+	deliverJob(t, s, "active")
+	if err := s.runSchedule(t.Context(), testOwner, "daily", true); err != nil {
+		t.Fatal(err)
+	}
+	s.Tick(t.Context())
+	got := s.state[testOwner].Schedules["daily"].History
+	if len(got) != 2 || !got[0].Manual || got[1].Manual || !got[1].At.Equal(due) {
+		t.Fatalf("history not newest first by time: %+v", got)
+	}
+	reopened, err := Open(s.dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again := reopened.state[testOwner].Schedules["daily"].History; !reflect.DeepEqual(again, got) {
+		t.Fatalf("reload changed the order: %+v", again)
+	}
+	// At the limit an older run drops off rather than a newer one.
+	var a Schedule
+	for i := range scheduleHistoryLimit {
+		a.record(ScheduleRun{At: due.Add(time.Duration(i) * time.Minute), Outcome: "Queued"})
+	}
+	a.record(ScheduleRun{At: due.Add(-time.Minute), Outcome: "late"})
+	if len(a.History) != scheduleHistoryLimit || slices.ContainsFunc(a.History, func(r ScheduleRun) bool { return r.Outcome == "late" }) {
+		t.Fatalf("an older run displaced a newer one at the limit: %+v", a.History[len(a.History)-1])
+	}
+}
+
 func TestScheduleHistoryKeepsTheNewestRuns(t *testing.T) {
 	s := historySchedule(t, time.Now().UTC().Add(time.Hour))
 	deliverJob(t, s, "active")
