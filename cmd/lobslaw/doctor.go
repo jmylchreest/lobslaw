@@ -413,6 +413,9 @@ func irreversibleRuleNote(rules []config.PolicyRuleConfig, name string) string {
 		}
 	}
 	if top == "" {
+		if callerDependent != "" {
+			return "depends on the caller: only rule " + callerDependent + ", for some callers only, matches it; others fall to the default policy"
+		}
 		return ""
 	}
 	return "asks on every call: only wildcard rule " + top + " allows it; add an allow rule naming the tool to run it without asking" + callerNote(callerDependent)
