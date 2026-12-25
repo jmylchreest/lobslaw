@@ -62,6 +62,11 @@ func TestExposedGatewayPorts(t *testing.T) {
 		{name: "other target", ports: `["7443:7443"]`, want: 1},
 		{name: "long syntax open", ports: `[{target: 8443, published: "8443", protocol: tcp}]`, want: 1},
 		{name: "long syntax loopback", ports: `[{target: 8443, published: "8443", host_ip: 127.0.0.1}]`},
+		{name: "loopback range", ports: `["127.0.0.1:8440-8450:8440-8450"]`},
+		{name: "open range beside a single loopback mapping", ports: `["127.0.0.1:8443:8443", "9440-9450:8440-8450/tcp"]`, want: 1},
+		{name: "range without the target", ports: `["7440-7450:7440-7450"]`, want: 1},
+		{name: "unreadable target fails", ports: `["127.0.0.1:8443:8443", "9443:${TARGET}"]`, want: 1},
+		{name: "long syntax range", ports: `[{target: "8440-8450", published: "8440-8450"}]`, want: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -90,7 +95,15 @@ func exposedGatewayPorts(t *testing.T, manifest []byte, target string) []string 
 	for name, svc := range compose.Services {
 		for _, entry := range svc.Ports {
 			host, port, protocol := publication(entry)
-			if port != target || (protocol != "" && protocol != "tcp") {
+			if protocol != "" && protocol != "tcp" {
+				continue
+			}
+			covers, ok := targetCovers(port, target)
+			if !ok {
+				problems = append(problems, fmt.Sprintf("service %s has port %v this check cannot read; extend it rather than skip the entry", name, entry))
+				continue
+			}
+			if !covers {
 				continue
 			}
 			published++
@@ -103,6 +116,26 @@ func exposedGatewayPorts(t *testing.T, manifest []byte, target string) []string 
 		problems = append(problems, "no service publishes gateway port "+target+"; update this test if the layout changed")
 	}
 	return problems
+}
+
+// targetCovers reports whether a container target, a port or a "low-high" range, includes port.
+func targetCovers(spec, port string) (covers, ok bool) {
+	want, err := strconv.Atoi(port)
+	if err != nil {
+		return false, false
+	}
+	lowText, highText, isRange := strings.Cut(spec, "-")
+	low, err := strconv.Atoi(lowText)
+	if err != nil {
+		return false, false
+	}
+	high := low
+	if isRange {
+		if high, err = strconv.Atoi(highText); err != nil || high < low {
+			return false, false
+		}
+	}
+	return low <= want && want <= high, true
 }
 
 // publication splits a Compose port entry into host address, container port and protocol.
