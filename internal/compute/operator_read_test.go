@@ -126,7 +126,7 @@ func TestSkillCallCarriesTheBindingPolicyChecked(t *testing.T) {
 	if err := env.reg.Register(&types.ToolDef{Name: "house.status", Path: "mcp:house.status", RiskTier: types.RiskCommunicating}); err != nil {
 		t.Fatal(err)
 	}
-	mcp := &riskDispatcher{fakeSkillDispatcher: fakeSkillDispatcher{known: map[string]struct{}{"house.status": {}}}}
+	mcp := &riskDispatcher{known: map[string]struct{}{"house.status": {}}}
 	env.agent.SetSkillDispatcher(mcp)
 	if _, err := env.agent.RunToolCallLoop(t.Context(), confirmRequest(t)); err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestSkillCallStopsWhenTheLiveEntryIsMissing(t *testing.T) {
 	if err := env.reg.Register(&types.ToolDef{Name: "house.status", Path: "mcp:house.status", RiskTier: types.RiskCommunicating}); err != nil {
 		t.Fatal(err)
 	}
-	mcp := &riskDispatcher{fakeSkillDispatcher: fakeSkillDispatcher{known: map[string]struct{}{"house.status": {}}}, gone: true}
+	mcp := &riskDispatcher{known: map[string]struct{}{"house.status": {}}, gone: true}
 	env.agent.SetSkillDispatcher(mcp)
 	if _, err := env.agent.RunToolCallLoop(t.Context(), confirmRequest(t)); err != nil {
 		t.Fatal(err)
