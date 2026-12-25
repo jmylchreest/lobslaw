@@ -321,9 +321,12 @@ func newInboxPostHandler(svc InboxService, bots compute.BotResolver) compute.Bui
 		if err := checkMayMessage(ctx, bots, me, target); err != nil {
 			return nil, 2, fmt.Errorf("inbox_post: %w", err)
 		}
-		restrictions, err := messageRestrictions(ctx, bots, me, target, args["tools"])
+		restrictions, err := messageRestrictions(ctx, bots, me, target, args)
+		if err == nil {
+			err = queuedToolsKept(svc, args)
+		}
 		if err != nil {
-			return nil, 2, err
+			return nil, 2, fmt.Errorf("inbox_post: %w", err)
 		}
 		body := args["body"]
 		if strings.TrimSpace(body) == "" {

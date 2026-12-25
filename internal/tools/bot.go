@@ -341,9 +341,9 @@ func newAskBotHandler(runner AskRunner, bots compute.BotResolver, inbox InboxSer
 		if err := checkMayMessage(ctx, bots, me, target); err != nil {
 			return nil, 2, fmt.Errorf("ask_bot: %w", err)
 		}
-		restrictions, err := messageRestrictions(ctx, bots, me, target, args["tools"])
+		restrictions, err := messageRestrictions(ctx, bots, me, target, args)
 		if err != nil {
-			return nil, 2, err
+			return nil, 2, fmt.Errorf("ask_bot: %w", err)
 		}
 
 		identity, _ := turn.IdentityFrom(ctx)
@@ -493,9 +493,12 @@ func newTellBotHandler(inbox InboxService, bots compute.BotResolver) compute.Bui
 		if err := checkMayMessage(ctx, bots, me, target); err != nil {
 			return nil, 2, fmt.Errorf("tell_bot: %w", err)
 		}
-		restrictions, err := messageRestrictions(ctx, bots, me, target, args["tools"])
+		restrictions, err := messageRestrictions(ctx, bots, me, target, args)
+		if err == nil {
+			err = queuedToolsKept(inbox, args)
+		}
 		if err != nil {
-			return nil, 2, err
+			return nil, 2, fmt.Errorf("tell_bot: %w", err)
 		}
 		body := args["body"]
 		if strings.TrimSpace(body) == "" {

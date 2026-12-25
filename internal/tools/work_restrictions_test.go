@@ -80,6 +80,8 @@ func TestHandoffToolsOnlyNarrow(t *testing.T) {
 			{name: "narrow", tools: "read", ceilings: 2, allowed: "read", refused: "write"},
 			{name: "outside the edge", tools: "read, shell", ceilings: 2, allowed: "read", refused: "shell"},
 			{name: "blank entries", tools: " , ", wantErr: "name at least one tool"},
+			{name: "empty", tools: "", wantErr: "name at least one tool"},
+			{name: "whitespace", tools: "   ", wantErr: "name at least one tool"},
 			{name: "no tools key", omit: true, ceilings: 1, allowed: "read", refused: "shell"},
 		} {
 			t.Run(kind+"/"+test.name, func(t *testing.T) {
@@ -300,5 +302,34 @@ func TestWorkRestrictionsLegacyInboxFinding(t *testing.T) {
 				t.Fatal("finding changed message text")
 			}
 		})
+	}
+}
+
+type ceilingDroppingInbox struct{ provenanceInbox }
+
+func (*ceilingDroppingInbox) WorkRestrictionsActive() bool { return false }
+
+func TestQueuedHandoffToolsNeedDurableCeilings(t *testing.T) {
+	t.Parallel()
+	profiles := messagingProfiles{
+		"source": {ID: "source", Owner: "user:alice", MayMessage: []string{"target"}, MessageCeilings: map[string]*pb.ToolCeiling{"target": {Allow: []string{"read", "write"}}}},
+		"target": {ID: "target", Owner: "user:alice"},
+	}
+	ctx := turn.WithIdentity(turn.WithRestrictions(t.Context(), nil), turn.Identity{BotID: "source", Principal: identity.Bot("source"), BotOwner: identity.User("alice")})
+	for _, kind := range []string{"post", "tell"} {
+		inbox := &ceilingDroppingInbox{}
+		handler := newInboxPostHandler(inbox, profiles)
+		if kind == "tell" {
+			handler = newTellBotHandler(inbox, profiles)
+		}
+		if _, _, err := handler(ctx, map[string]string{"bot_id": "target", "body": "do work", "tools": "read"}); err == nil || !strings.Contains(err.Error(), "data contract 10") {
+			t.Fatalf("%s: narrowed handoff before contract 10: err = %v", kind, err)
+		}
+		if len(inbox.items) != 0 {
+			t.Fatalf("%s: refused handoff was queued", kind)
+		}
+		if _, _, err := handler(ctx, map[string]string{"bot_id": "target", "body": "do work"}); err != nil || len(inbox.items) != 1 {
+			t.Fatalf("%s: unnarrowed handoff before contract 10: err = %v, queued %d", kind, err, len(inbox.items))
+		}
 	}
 }

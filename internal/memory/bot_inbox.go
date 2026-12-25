@@ -73,6 +73,12 @@ type InboxService struct {
 	maxPending int
 }
 
+// WorkRestrictionsActive reports whether posted work keeps its ceilings; below contract 10 they are stripped before proposal.
+func (s *InboxService) WorkRestrictionsActive() bool {
+	state, err := s.store.ContractState()
+	return err == nil && state.Active >= contractWorkRestrictions
+}
+
 // NewInboxService wires the queue. maxPending <= 0 takes the default.
 func NewInboxService(raft *RaftNode, store *Store, maxPending int) *InboxService {
 	if maxPending <= 0 {

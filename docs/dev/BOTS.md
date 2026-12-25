@@ -142,6 +142,9 @@ comma-separated list of tool names or risk tiers the recipient may use for this
 work. It adds one ceiling for that edge, so it intersects with the operator's
 `message_ceilings` and anything already inherited; it cannot widen what the
 recipient may do, and like any other ceiling it is kept with the queued work.
+Queued work keeps ceilings only from active data contract 10, so before then
+`tell_bot` and `inbox_post` refuse a `tools` argument rather than queue work
+without it; leaving it out works as before. A supplied but empty list is refused.
 
 ### Service-origin inbox work
 

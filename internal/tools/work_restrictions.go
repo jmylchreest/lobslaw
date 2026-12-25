@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
@@ -12,8 +13,8 @@ import (
 )
 
 // Edge settings are trusted operator data; model arguments cannot supply or replace a ceiling.
-func messageRestrictions(ctx context.Context, bots compute.BotResolver, sender, recipient, requested string) (*lobslawv1.WorkRestrictions, error) {
-	asked, err := requestedCeiling(sender, recipient, requested)
+func messageRestrictions(ctx context.Context, bots compute.BotResolver, sender, recipient string, args map[string]string) (*lobslawv1.WorkRestrictions, error) {
+	asked, err := requestedCeiling(sender, recipient, args)
 	if err != nil {
 		return nil, err
 	}
@@ -38,32 +39,43 @@ func messageRestrictions(ctx context.Context, bots compute.BotResolver, sender, 
 	return restrictions, nil
 }
 
-// requestedCeiling turns a handoff's tools argument into one more ceiling; empty means no change.
-func requestedCeiling(sender, recipient, raw string) (*lobslawv1.ToolCeiling, error) {
-	if strings.TrimSpace(raw) == "" {
+// requestedCeiling turns a handoff's tools argument into one more ceiling; an omitted argument means no change.
+func requestedCeiling(sender, recipient string, args map[string]string) (*lobslawv1.ToolCeiling, error) {
+	raw, ok := args["tools"]
+	if !ok {
 		return nil, nil
 	}
-	allow := make([]string, 0)
-	seen := make(map[string]struct{})
-	for _, entry := range strings.Split(raw, ",") {
-		if entry = strings.TrimSpace(entry); entry != "" {
-			if _, duplicate := seen[entry]; !duplicate {
-				seen[entry] = struct{}{}
-				allow = append(allow, entry)
-			}
+	var allow []string
+	for entry := range strings.SplitSeq(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" || slices.Contains(allow, entry) {
+			continue
 		}
+		if len(entry) > turn.MaxCeilingEntryBytes {
+			return nil, errors.New("tools: a tool name is too long")
+		}
+		if len(allow) == turn.MaxCeilingEntries {
+			return nil, fmt.Errorf("tools: at most %d tools", turn.MaxCeilingEntries)
+		}
+		allow = append(allow, entry)
 	}
 	if len(allow) == 0 {
 		return nil, errors.New("tools: name at least one tool, or leave it out")
 	}
-	if len(allow) > turn.MaxCeilingEntries {
-		return nil, fmt.Errorf("tools: at most %d tools", turn.MaxCeilingEntries)
-	}
-	for _, entry := range allow {
-		if len(entry) > turn.MaxCeilingEntryBytes {
-			return nil, errors.New("tools: a tool name is too long")
-		}
-	}
 	// Never a trusted handoff: the sender is asking, not authorising.
 	return &lobslawv1.ToolCeiling{Allow: allow, Sender: sender, Recipient: recipient}, nil
+}
+
+// restrictionsStore reports whether queued work keeps its ceilings once stored.
+type restrictionsStore interface{ WorkRestrictionsActive() bool }
+
+// queuedToolsKept refuses a narrowed handoff the store would save without its ceiling.
+func queuedToolsKept(svc InboxService, args map[string]string) error {
+	if _, ok := args["tools"]; !ok {
+		return nil
+	}
+	if store, ok := svc.(restrictionsStore); ok && !store.WorkRestrictionsActive() {
+		return errors.New("tools: needs active data contract 10 so queued work keeps it; leave it out until the upgrade completes")
+	}
+	return nil
 }
