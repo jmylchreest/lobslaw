@@ -109,13 +109,14 @@ func TestOperatorReadRunsTheTargetItChecked(t *testing.T) {
 	}
 }
 
-// riskDispatcher reports a live tier with a binding, as the MCP loader does.
+// riskDispatcher reports a live tier with a binding, as the MCP loader does; gone hides the live entry.
 type riskDispatcher struct {
 	fakeSkillDispatcher
+	gone bool
 }
 
 func (d *riskDispatcher) RiskTier(name string) (types.RiskTier, any, bool) {
-	return types.RiskCommunicating, "checked:" + name, d.Has(name)
+	return types.RiskCommunicating, "checked:" + name, d.Has(name) && !d.gone
 }
 
 // The entry whose tier policy checked must be the one the dispatcher is told to call.
@@ -125,12 +126,29 @@ func TestSkillCallCarriesTheBindingPolicyChecked(t *testing.T) {
 	if err := env.reg.Register(&types.ToolDef{Name: "house.status", Path: "mcp:house.status", RiskTier: types.RiskCommunicating}); err != nil {
 		t.Fatal(err)
 	}
-	mcp := &riskDispatcher{fakeSkillDispatcher{known: map[string]struct{}{"house.status": {}}}}
+	mcp := &riskDispatcher{fakeSkillDispatcher: fakeSkillDispatcher{known: map[string]struct{}{"house.status": {}}}}
 	env.agent.SetSkillDispatcher(mcp)
 	if _, err := env.agent.RunToolCallLoop(t.Context(), confirmRequest(t)); err != nil {
 		t.Fatal(err)
 	}
 	if mcp.calls != 1 || mcp.lastReq.CheckedBinding != "checked:house.status" {
 		t.Fatalf("call did not carry the checked binding: calls=%d binding=%v", mcp.calls, mcp.lastReq.CheckedBinding)
+	}
+}
+
+// A live lookup that finds nothing, as mid-reconnect, must stop the call before dispatch.
+func TestSkillCallStopsWhenTheLiveEntryIsMissing(t *testing.T) {
+	t.Parallel()
+	env := newAgentEnv(t, MockResponse{ToolCalls: []ToolCall{{ID: "c1", Name: "house.status", Arguments: `{}`}}}, MockResponse{Content: "done"})
+	if err := env.reg.Register(&types.ToolDef{Name: "house.status", Path: "mcp:house.status", RiskTier: types.RiskCommunicating}); err != nil {
+		t.Fatal(err)
+	}
+	mcp := &riskDispatcher{fakeSkillDispatcher: fakeSkillDispatcher{known: map[string]struct{}{"house.status": {}}}, gone: true}
+	env.agent.SetSkillDispatcher(mcp)
+	if _, err := env.agent.RunToolCallLoop(t.Context(), confirmRequest(t)); err != nil {
+		t.Fatal(err)
+	}
+	if mcp.calls != 0 {
+		t.Fatalf("call dispatched with no live entry checked: calls=%d", mcp.calls)
 	}
 }

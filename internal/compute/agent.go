@@ -2529,7 +2529,12 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		}
 		var live types.RiskTier
 		if reader, ok := target.(riskReader); ok {
-			live, checkedBinding, _ = reader.RiskTier(tc.Name)
+			var found bool
+			// A reconnect can drop the entry for a moment; with nothing live to check, refuse rather than fall back.
+			if live, checkedBinding, found = reader.RiskTier(tc.Name); !found {
+				inv.Error = fmt.Sprintf("tool %q is no longer available", tc.Name)
+				return inv, nil, nil
+			}
 		}
 		if err := a.cfg.Executor.checkSkillPolicy(ctx, req.Claims, tc.Name, operatorRead, live); err != nil {
 			inv.Error = err.Error()
