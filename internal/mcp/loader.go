@@ -600,15 +600,16 @@ func (l *Loader) OperatorRead(name string) (any, bool) {
 	return t.binding(), true
 }
 
-// RiskTier reports the live tier of name, which a reconnect can raise after startup registration.
-func (l *Loader) RiskTier(name string) (types.RiskTier, bool) {
+// RiskTier reports the live tier of name, which a reconnect can raise after startup registration,
+// and binds the entry it read so Invoke can refuse a different one.
+func (l *Loader) RiskTier(name string) (types.RiskTier, any, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	t, ok := l.tools[name]
 	if !ok {
-		return "", false
+		return "", nil, false
 	}
-	return t.risk(), true
+	return t.risk(), t.binding(), true
 }
 
 // risk only rises: default, destructiveHint and tool_risk each argue up, never down.
@@ -661,7 +662,8 @@ func (l *Loader) Invoke(ctx context.Context, req compute.SkillInvokeRequest) (*c
 		return nil, l.missingToolErr(req.Name)
 	}
 	// A replacement entry, even another declared read, must not receive arguments policy passed for this one.
-	if !t.holds(req.OperatorReadBinding) {
+	// A relist between the policy check and here may have swapped the entry or raised its tier.
+	if !t.holds(req.OperatorReadBinding) || (req.CheckedBinding != nil && req.CheckedBinding != any(t.binding())) {
 		return nil, fmt.Errorf("mcp: %q changed after it was checked; ask again", req.Name)
 	}
 	// Checked per call: the soul's floor is tunable at runtime.

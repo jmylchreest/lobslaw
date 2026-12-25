@@ -329,6 +329,8 @@ type SkillInvokeRequest struct {
 	TurnID string
 	// OperatorReadBinding is the entry policy passed as a declared read; the dispatcher refuses to call any other.
 	OperatorReadBinding any
+	// CheckedBinding is the entry whose tier policy checked; the dispatcher refuses to call any other.
+	CheckedBinding any
 }
 
 // SkillInvokeResult is the subprocess outcome. Matches the relevant
@@ -2509,7 +2511,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		return inv, nil, nil
 	}
 	operatorRead := false
-	var readBinding any
+	var readBinding, checkedBinding any
 	var previous []PreparedApproval
 	if prepared != nil {
 		previous = prepared.Approvals
@@ -2527,7 +2529,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		}
 		var live types.RiskTier
 		if reader, ok := target.(riskReader); ok {
-			live, _ = reader.RiskTier(tc.Name)
+			live, checkedBinding, _ = reader.RiskTier(tc.Name)
 		}
 		if err := a.cfg.Executor.checkSkillPolicy(ctx, req.Claims, tc.Name, operatorRead, live); err != nil {
 			inv.Error = err.Error()
@@ -2558,6 +2560,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 		Claims:              req.Claims,
 		TurnID:              req.TurnID,
 		OperatorReadBinding: readBinding,
+		CheckedBinding:      checkedBinding,
 	})
 	exposed := true
 	if a.cfg.Executor != nil {

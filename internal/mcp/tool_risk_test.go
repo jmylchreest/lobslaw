@@ -2,8 +2,10 @@ package mcp
 
 import (
 	"encoding/json"
+	"github.com/jmylchreest/lobslaw/internal/compute"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -106,25 +108,31 @@ func TestRaisedTierStillFacesTheDelegationCeiling(t *testing.T) {
 	}
 }
 
-// A reconnect can add destructiveHint without touching the pin digest, so the live tier and the
-// retry binding must both follow it.
+// A reconnect can add destructiveHint without touching the pin digest, so the live tier, the
+// binding policy checked and the retry binding must all follow it.
 func TestAHintAddedOnReconnectRaisesTheLiveTier(t *testing.T) {
 	t.Parallel()
 	l := houseLoader(t)
 	before := l.tools["house.status"]
-	if tier, ok := l.RiskTier("house.status"); !ok || tier != types.RiskCommunicating {
+	tier, checked, ok := l.RiskTier("house.status")
+	if !ok || tier != types.RiskCommunicating {
 		t.Fatalf("status before reconnect = %s, %v; want communicating", tier, ok)
 	}
 	relisted := *before
 	relisted.tool.Annotations = &ToolAnnotations{DestructiveHint: new(true)}
 	l.tools["house.status"] = &relisted
-	if tier, ok := l.RiskTier("house.status"); !ok || tier != types.RiskIrreversible {
+	if tier, _, ok := l.RiskTier("house.status"); !ok || tier != types.RiskIrreversible {
 		t.Fatalf("status after reconnect = %s, %v; want irreversible", tier, ok)
 	}
 	if relisted.binding() == before.binding() {
 		t.Error("a raised tier left the retry binding unchanged, so the retry would run unchecked")
 	}
-	if _, ok := l.RiskTier("house.gone"); ok {
+	// The relist landed between the policy check and the call: the call must not reach the server.
+	_, err := l.Invoke(t.Context(), compute.SkillInvokeRequest{Name: "house.status", CheckedBinding: checked})
+	if err == nil || !strings.Contains(err.Error(), "changed after it was checked") {
+		t.Fatalf("call checked at communicating ran against the raised entry: %v", err)
+	}
+	if _, _, ok := l.RiskTier("house.gone"); ok {
 		t.Error("an unknown tool reported a tier")
 	}
 }

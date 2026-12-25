@@ -55,9 +55,10 @@ type operatorReader interface {
 	OperatorRead(name string) (binding any, read bool)
 }
 
-// riskReader reports a dispatcher's live tier for name, which can rise after the registry copy was taken.
+// riskReader reports a dispatcher's live tier for name, which can rise after the registry copy was taken,
+// with a binding to the entry it read so the call can refuse any other.
 type riskReader interface {
-	RiskTier(name string) (types.RiskTier, bool)
+	RiskTier(name string) (tier types.RiskTier, binding any, ok bool)
 }
 
 // Invoke routes to the first dispatcher that claims name. If none
