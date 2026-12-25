@@ -49,9 +49,6 @@ func (n *Node) wirePrompts() error {
 	if err != nil {
 		return fmt.Errorf("approval rules: %w", err)
 	}
-	if n.policyEngine != nil {
-		rules.SetGrantCheck(n.policyEngine.GrantWouldWaive)
-	}
 	n.approvalRules = rules
 
 	grants, err := memory.NewSessionGrantStore(n.raft, n.store, n.cfg.SessionGrantTTL)

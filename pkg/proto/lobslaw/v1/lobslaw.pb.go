@@ -17891,8 +17891,11 @@ type RunTurnResponse struct {
 	UntrustedExposure bool                 `protobuf:"varint,14,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
 	WorkRestrictions  *WorkRestrictions    `protobuf:"bytes,15,opt,name=work_restrictions,json=workRestrictions,proto3" json:"work_restrictions,omitempty"`
 	ContextUsage      *ConsoleContextUsage `protobuf:"bytes,16,opt,name=context_usage,json=contextUsage,proto3" json:"context_usage,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// The executing node found that a remembered "always" grant would not stop this prompt, so a
+	// channel offers only the narrower answers. Absent from older nodes, which keeps "always" offered.
+	ConfirmationAlwaysWithheld bool `protobuf:"varint,17,opt,name=confirmation_always_withheld,json=confirmationAlwaysWithheld,proto3" json:"confirmation_always_withheld,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *RunTurnResponse) Reset() {
@@ -18035,6 +18038,13 @@ func (x *RunTurnResponse) GetContextUsage() *ConsoleContextUsage {
 		return x.ContextUsage
 	}
 	return nil
+}
+
+func (x *RunTurnResponse) GetConfirmationAlwaysWithheld() bool {
+	if x != nil {
+		return x.ConfirmationAlwaysWithheld
+	}
+	return false
 }
 
 type ResumeTurnResponse struct {
@@ -27618,7 +27628,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\arequest\x18\x01 \x01(\v2\x1a.lobslaw.v1.RunTurnRequestR\arequest\x120\n" +
 	"\x05prior\x18\x02 \x03(\v2\x1a.lobslaw.v1.SessionMessageR\x05prior\x12'\n" +
 	"\x0fapproval_action\x18\x03 \x01(\tR\x0eapprovalAction\x12+\n" +
-	"\x11approval_resource\x18\x04 \x01(\tR\x10approvalResource\"\xfd\x06\n" +
+	"\x11approval_resource\x18\x04 \x01(\tR\x10approvalResource\"\xbf\a\n" +
 	"\x0fRunTurnResponse\x12\x14\n" +
 	"\x05reply\x18\x01 \x01(\tR\x05reply\x12=\n" +
 	"\n" +
@@ -27637,7 +27647,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x14connector_provenance\x18\r \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
 	"\x12untrusted_exposure\x18\x0e \x01(\bR\x11untrustedExposure\x12I\n" +
 	"\x11work_restrictions\x18\x0f \x01(\v2\x1c.lobslaw.v1.WorkRestrictionsR\x10workRestrictions\x12D\n" +
-	"\rcontext_usage\x18\x10 \x01(\v2\x1f.lobslaw.v1.ConsoleContextUsageR\fcontextUsage\"M\n" +
+	"\rcontext_usage\x18\x10 \x01(\v2\x1f.lobslaw.v1.ConsoleContextUsageR\fcontextUsage\x12@\n" +
+	"\x1cconfirmation_always_withheld\x18\x11 \x01(\bR\x1aconfirmationAlwaysWithheld\"M\n" +
 	"\x12ResumeTurnResponse\x127\n" +
 	"\bresponse\x18\x01 \x01(\v2\x1b.lobslaw.v1.RunTurnResponseR\bresponse\"[\n" +
 	"\x0fConsoleIdentity\x12*\n" +

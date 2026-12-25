@@ -1,7 +1,7 @@
 package gateway
 
 import (
-	"context"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -304,38 +304,31 @@ func TestRefusedMintDoesNotClaimSuccess(t *testing.T) {
 	}
 }
 
-// A saved grant that a rule ahead of it would block must not be offered as "Always": the
-// conversation answer still works, so it stays, and only the permanent one goes.
-func TestAlwaysButtonHiddenWhenTheGrantWouldNotTakeEffect(t *testing.T) {
+// The node that raised the prompt decides whether a remembered grant would stop it, since a
+// gateway's own policy view can lag or lack an evaluator; the channel follows that answer and
+// keeps the conversation option either way.
+func TestAlwaysButtonFollowsTheExecutingNode(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name   string
-		works  bool
-		always bool
-	}{{name: "grant would take effect", works: true, always: true}, {name: "rule ahead blocks the grant", works: false, always: false}} {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, withheld := range []bool{false, true} {
+		t.Run(fmt.Sprintf("withheld=%v", withheld), func(t *testing.T) {
 			t.Parallel()
 			rules, _ := newApprovalRulesForGateway(t)
-			var asked *types.Claims
-			rules.SetGrantCheck(func(_ context.Context, claims *types.Claims, action, resource string) (bool, error) {
-				asked = claims
-				return tc.works && action == "tool:exec" && resource == "house.unlock_door", nil
-			})
 			h := newTGPromptHarness(t, newAgentFor(t), TelegramConfig{
 				UnknownUserScope: "public",
 				Approvals:        compute.NewSessionApprovals(),
 				ApprovalRules:    rules,
 			})
-			raiseConfirmation(t, h, "tool:exec", "house.unlock_door")
+			h.handler.sendConfirmationKeyboard(99,
+				turn.Request{TurnID: "turn-1", Claims: &types.Claims{UserID: "tg-@alice"}},
+				&turn.Response{ConfirmationReason: "do the thing?", ConfirmationAction: "tool:exec", ConfirmationResource: "house.unlock_door",
+					ConfirmationGrantable: true, ConfirmationAlwaysWithheld: withheld},
+				SessionRef{Channel: "telegram", ChannelID: "99", UserID: "tg-@alice"})
 			texts := buttonTexts(t, h.capturedCalls())
-			if got := anyContains(texts, "always"); got != tc.always {
-				t.Errorf("always offered = %v, want %v; buttons were %v", got, tc.always, texts)
+			if got := anyContains(texts, "always"); got == withheld {
+				t.Errorf("always offered = %v with withheld = %v; buttons were %v", got, withheld, texts)
 			}
 			if !anyContains(texts, "this chat") {
 				t.Errorf("conversation approval withheld; buttons were %v", texts)
-			}
-			if asked == nil || asked.UserID != "tg-@alice" {
-				t.Errorf("grant check did not see the caller's claims: %+v", asked)
 			}
 		})
 	}

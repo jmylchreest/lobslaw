@@ -12,7 +12,6 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
-	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // Every confirmation used to be one-shot, so the same question came
@@ -70,27 +69,6 @@ type raftApplier interface {
 type ApprovalRules struct {
 	raft  raftApplier
 	store *memory.Store
-	// waives reports whether a saved grant would stop the prompt; nil assumes it would.
-	waives func(ctx context.Context, claims *types.Claims, action, resource string) (bool, error)
-}
-
-// SetGrantCheck attaches the policy check Offers uses, normally Engine.GrantWouldWaive.
-func (a *ApprovalRules) SetGrantCheck(check func(ctx context.Context, claims *types.Claims, action, resource string) (bool, error)) {
-	a.waives = check
-}
-
-// Offers reports whether "always" may be offered: there is somewhere to record it and, with a
-// check attached, the saved rule would stop the prompting. A rule ahead of it would leave a grant
-// that reads as though it works and doesn't, so it is withheld; scoped approvals are unaffected.
-func (a *ApprovalRules) Offers(ctx context.Context, claims *types.Claims, action, resource string) bool {
-	if a == nil {
-		return false
-	}
-	if a.waives == nil || action == "" || resource == "" {
-		return true
-	}
-	ok, err := a.waives(ctx, claims, action, resource)
-	return err == nil && ok
 }
 
 func NewApprovalRules(raft raftApplier, store *memory.Store) (*ApprovalRules, error) {

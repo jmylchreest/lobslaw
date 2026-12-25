@@ -6,6 +6,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/policy"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -78,13 +79,12 @@ func TestIrreversibleMCPMintedGrantBeneathAWildcard(t *testing.T) {
 				return
 			}
 			// A conversation approval always works here, so the prompt stays grantable;
-			// whether a saved "always" grant would stop the asking is the channel's question.
+			// this node also says whether a saved "always" grant would stop the asking.
 			if _, _, grantable, _ := confirmationOperation(err, "house.unlock_door"); !grantable {
 				t.Fatal("prompt withheld scoped approvals")
 			}
-			works, werr := e.policy.GrantWouldWaive(t.Context(), claims, "tool:exec", "house.unlock_door")
-			if werr != nil || works != tc.alwaysWorks {
-				t.Fatalf("saved grant would waive = %v (%v), want %v", works, werr, tc.alwaysWorks)
+			if withheld := alwaysWithheld(err); withheld == tc.alwaysWorks {
+				t.Fatalf("always withheld = %v, want %v", withheld, !tc.alwaysWorks)
 			}
 		})
 	}
@@ -145,4 +145,15 @@ func TestIrreversibleMCPAsksUnderWildcardAllow(t *testing.T) {
 			t.Fatalf("dispatcher live tier did not force the ask: %v", err)
 		}
 	})
+}
+
+// A gateway on another node renders the prompt, so the executing node's finding must survive the wire.
+func TestAlwaysWithheldCrossesTheTurnWire(t *testing.T) {
+	t.Parallel()
+	for _, withheld := range []bool{false, true} {
+		got := responseFromProto(responseToProto(&turn.Response{NeedsConfirmation: true, ConfirmationGrantable: true, ConfirmationAlwaysWithheld: withheld}))
+		if got.ConfirmationAlwaysWithheld != withheld || !got.ConfirmationGrantable {
+			t.Fatalf("withheld %v came back as %+v", withheld, got)
+		}
+	}
 }

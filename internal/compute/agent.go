@@ -602,6 +602,10 @@ type ProcessMessageResponse struct {
 	// button would mint something that matches nothing.
 	ConfirmationGrantable bool
 
+	// ConfirmationAlwaysWithheld is set when this node's policy says a remembered "always"
+	// grant would not stop the prompt, so a channel offers only the narrower answers.
+	ConfirmationAlwaysWithheld bool
+
 	// ConfirmationRisk is the tier the operation classified into, so a
 	// channel can offer a grant covering the TIER as well as one
 	// covering this exact command.
@@ -1261,6 +1265,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 				resp.ConfirmationAction = confirmation.Action
 				resp.ConfirmationResource = confirmation.Resource
 				resp.ConfirmationGrantable = confirmation.Grantable
+				resp.ConfirmationAlwaysWithheld = confirmation.AlwaysWithheld
 				resp.ConfirmationLabels = confirmation.Labels
 				resp.BudgetState = req.Budget.State()
 				messages = append(messages, toolResultForTurn(ctx, tc, inv))
@@ -1347,6 +1352,7 @@ func (a *Agent) resumeToolCalls(ctx context.Context, req ProcessMessageRequest, 
 					resp.ConfirmationAction = confirmation.Action
 					resp.ConfirmationResource = confirmation.Resource
 					resp.ConfirmationGrantable = confirmation.Grantable
+					resp.ConfirmationAlwaysWithheld = confirmation.AlwaysWithheld
 					resp.ConfirmationLabels = confirmation.Labels
 					resp.BudgetState = req.Budget.State()
 					resp.Messages = messages
@@ -2198,6 +2204,8 @@ type pendingConfirmation struct {
 	// Grantable is whether a channel may offer to remember the answer.
 	// False for an operation that has no stable form to remember.
 	Grantable bool
+	// AlwaysWithheld: a remembered "always" grant would not stop this prompt.
+	AlwaysWithheld bool
 	// Risk is the tier the operation classified into. Empty for a gate
 	// that does not classify — a memory write, a budget.
 	Labels []commandrisk.RiskLabel
@@ -2405,7 +2413,7 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 			action, resource, grantable, labels := confirmationOperation(err, tc.Name)
 			return inv, &pendingConfirmation{
 				Reason: confirmationReason(err), Action: action,
-				Resource: resource, Grantable: grantable, Labels: labels,
+				Resource: resource, Grantable: grantable, Labels: labels, AlwaysWithheld: alwaysWithheld(err),
 			}, nil
 		}
 		inv.Error = err.Error()
@@ -2543,7 +2551,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 				action, resource, grantable, labels := confirmationOperation(err, tc.Name)
 				return inv, &pendingConfirmation{
 					Reason: confirmationReason(err), Action: action,
-					Resource: resource, Grantable: grantable, Labels: labels,
+					Resource: resource, Grantable: grantable, Labels: labels, AlwaysWithheld: alwaysWithheld(err),
 				}, nil
 			}
 			return inv, nil, nil
@@ -2844,6 +2852,12 @@ func confirmationReason(err error) string {
 // tool:exec check returned require_confirmation because an operator
 // wrote a rule about this tool, and a grant about the tool is what they
 // were asking to be able to give.
+// alwaysWithheld reports a gate's finding that a remembered "always" grant would not stop it.
+func alwaysWithheld(err error) bool {
+	cr, ok := errors.AsType[*ConfirmationRequest](err)
+	return ok && cr.AlwaysWithheld
+}
+
 func confirmationOperation(err error, toolName string) (action, resource string, grantable bool, labels []commandrisk.RiskLabel) {
 	var cr *ConfirmationRequest
 	if errors.As(err, &cr) && cr.Action != "" {

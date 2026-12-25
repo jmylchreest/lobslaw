@@ -755,5 +755,14 @@ func (e *Executor) confirmIrreversibleExternal(ctx context.Context, claims *type
 	if turnApproved(ctx, "tool:exec", tool.Name) || e.approvalGranted(ctx, "tool:exec", tool.Name) {
 		return nil
 	}
-	return fmt.Errorf("%w: %s", ErrRequireConfirm, irreversibleMCPReason)
+	// Conversation approval always works here; "always" only when a saved grant would stop the asking.
+	withheld := true
+	if e.policy != nil {
+		works, err := e.policy.GrantWouldWaive(ctx, claims, "tool:exec", tool.Name)
+		if err != nil {
+			return err
+		}
+		withheld = !works
+	}
+	return &ConfirmationRequest{inner: ErrRequireConfirm, Action: "tool:exec", Resource: tool.Name, Summary: irreversibleMCPReason, Grantable: true, AlwaysWithheld: withheld}
 }
