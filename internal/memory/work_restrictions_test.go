@@ -86,3 +86,28 @@ func TestWorkRestrictionsContractWrites(t *testing.T) {
 		t.Fatal("contract 10 must be manual")
 	}
 }
+
+func TestInboxReportsWhetherPostedCeilingsAreKept(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceStack(t)
+	inbox := NewInboxService(svc.raft, svc.store, 0)
+	restrictions := &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{{Allow: []string{"read"}, Sender: "source", Recipient: "worker"}}}
+	for _, active := range []uint32{9, 10} {
+		activateProvenanceContract(t, svc, active)
+		if inbox.WorkRestrictionsActive() != (active == 10) {
+			t.Fatalf("contract %d: WorkRestrictionsActive = %v", active, inbox.WorkRestrictionsActive())
+		}
+		posted, err := inbox.Post(t.Context(), &pb.BotInboxItem{Recipient: "worker", Sender: "source", Body: "work", WorkRestrictions: restrictions})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored, err := inbox.Get(t.Context(), "worker", posted.GetId())
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The tools refuse a narrowed handoff exactly when this would lose its ceiling.
+		if kept := len(stored.GetWorkRestrictions().GetCeilings()) == 1; kept != inbox.WorkRestrictionsActive() {
+			t.Fatalf("contract %d: stored ceilings %d, but WorkRestrictionsActive = %v", active, len(stored.GetWorkRestrictions().GetCeilings()), inbox.WorkRestrictionsActive())
+		}
+	}
+}

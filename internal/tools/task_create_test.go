@@ -17,6 +17,8 @@ type taskCreateInbox struct {
 	items []*pb.BotInboxItem
 }
 
+func (*taskCreateInbox) WorkRestrictionsActive() bool { return true }
+
 func (s *taskCreateInbox) Post(_ context.Context, item *pb.BotInboxItem) (*pb.BotInboxItem, error) {
 	item.Id = "queued-task"
 	item.Status = pb.InboxStatus_INBOX_STATUS_PENDING
