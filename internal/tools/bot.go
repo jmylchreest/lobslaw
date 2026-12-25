@@ -342,6 +342,10 @@ func newAskBotHandler(runner AskRunner, bots compute.BotResolver, inbox InboxSer
 			return nil, 2, fmt.Errorf("ask_bot: %w", err)
 		}
 		restrictions, err := messageRestrictions(ctx, bots, me, target, args)
+		if err == nil {
+			// An answer can wait on approval, and a resumed task reads its ceilings from storage.
+			err = queuedToolsKept(inbox, args)
+		}
 		if err != nil {
 			return nil, 2, fmt.Errorf("ask_bot: %w", err)
 		}

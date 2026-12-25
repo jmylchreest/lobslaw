@@ -69,12 +69,12 @@ func requestedCeiling(sender, recipient string, args map[string]string) (*lobsla
 // restrictionsStore reports whether queued work keeps its ceilings once stored.
 type restrictionsStore interface{ WorkRestrictionsActive() bool }
 
-// queuedToolsKept refuses a narrowed handoff the store would save without its ceiling.
+// queuedToolsKept refuses a narrowed handoff the store would save without its ceiling, or cannot say.
 func queuedToolsKept(svc InboxService, args map[string]string) error {
 	if _, ok := args["tools"]; !ok {
 		return nil
 	}
-	if store, ok := svc.(restrictionsStore); ok && !store.WorkRestrictionsActive() {
+	if store, ok := svc.(restrictionsStore); !ok || !store.WorkRestrictionsActive() {
 		return errors.New("tools: needs active data contract 10 so queued work keeps it; leave it out until the upgrade completes")
 	}
 	return nil

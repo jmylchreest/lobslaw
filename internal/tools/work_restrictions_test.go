@@ -309,27 +309,40 @@ type ceilingDroppingInbox struct{ provenanceInbox }
 
 func (*ceilingDroppingInbox) WorkRestrictionsActive() bool { return false }
 
-func TestQueuedHandoffToolsNeedDurableCeilings(t *testing.T) {
+// unknownInbox cannot say whether it keeps ceilings.
+type unknownInbox struct{ InboxService }
+
+func TestHandoffToolsNeedDurableCeilings(t *testing.T) {
 	t.Parallel()
 	profiles := messagingProfiles{
 		"source": {ID: "source", Owner: "user:alice", MayMessage: []string{"target"}, MessageCeilings: map[string]*pb.ToolCeiling{"target": {Allow: []string{"read", "write"}}}},
 		"target": {ID: "target", Owner: "user:alice"},
 	}
 	ctx := turn.WithIdentity(turn.WithRestrictions(t.Context(), nil), turn.Identity{BotID: "source", Principal: identity.Bot("source"), BotOwner: identity.User("alice")})
-	for _, kind := range []string{"post", "tell"} {
+	for _, kind := range []string{"post", "tell", "ask"} {
 		inbox := &ceilingDroppingInbox{}
+		runner := &exposureAskRunner{}
 		handler := newInboxPostHandler(inbox, profiles)
-		if kind == "tell" {
+		switch kind {
+		case "tell":
 			handler = newTellBotHandler(inbox, profiles)
+		case "ask":
+			handler = newAskBotHandler(runner, profiles, inbox, 0)
 		}
-		if _, _, err := handler(ctx, map[string]string{"bot_id": "target", "body": "do work", "tools": "read"}); err == nil || !strings.Contains(err.Error(), "data contract 10") {
+		args := map[string]string{"bot_id": "target", "body": "do work", "question": "do work", "tools": "read"}
+		if _, _, err := handler(ctx, args); err == nil || !strings.Contains(err.Error(), "data contract 10") {
 			t.Fatalf("%s: narrowed handoff before contract 10: err = %v", kind, err)
 		}
-		if len(inbox.items) != 0 {
-			t.Fatalf("%s: refused handoff was queued", kind)
+		if len(inbox.items) != 0 || runner.input.Message != "" {
+			t.Fatalf("%s: refused handoff was admitted", kind)
 		}
-		if _, _, err := handler(ctx, map[string]string{"bot_id": "target", "body": "do work"}); err != nil || len(inbox.items) != 1 {
-			t.Fatalf("%s: unnarrowed handoff before contract 10: err = %v, queued %d", kind, err, len(inbox.items))
+		delete(args, "tools")
+		if _, _, err := handler(ctx, args); err != nil {
+			t.Fatalf("%s: unnarrowed handoff before contract 10: %v", kind, err)
 		}
+	}
+	unknown := map[string]string{"bot_id": "target", "body": "do work", "tools": "read"}
+	if _, _, err := newTellBotHandler(unknownInbox{}, profiles)(ctx, unknown); err == nil || !strings.Contains(err.Error(), "data contract 10") {
+		t.Fatalf("an inbox that cannot report durability accepted a narrowed handoff: %v", err)
 	}
 }
