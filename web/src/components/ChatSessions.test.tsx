@@ -1,12 +1,23 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api, type ChatTurn } from "../api";
-import { ChatSessionsProvider, acknowledgePrompt, retryableDiscoveryError, contextForMessages, mergeHistory, queuePosition, supersededTurn, useBotChat, type ChatMessage } from "./ChatSessions";
+import { CONTINUE_INTERRUPTED, ChatSessionsProvider, acknowledgePrompt, retryableDiscoveryError, contextForMessages, mergeHistory, queuePosition, supersededTurn, useBotChat, type ChatMessage } from "./ChatSessions";
 
-const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], notify: vi.fn() }));
+// Static rendering discards state updates, so the provider's single useState is
+// captured here: every setSessions updater lands on hooks.sessions for the tests
+// to read. The provider renders before Probe, which uses no hooks of its own.
+const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], notify: vi.fn(), sessions: {} as Record<string, { interrupted: boolean }> }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
   useEffect: (effect: () => void | (() => void)) => { hooks.effects.push(effect); },
+  useState: (initial: unknown) => {
+    hooks.sessions = initial as Record<string, { interrupted: boolean }>;
+    return [hooks.sessions, (update: unknown) => {
+      hooks.sessions = typeof update === "function"
+        ? (update as (previous: Record<string, { interrupted: boolean }>) => Record<string, { interrupted: boolean }>)(hooks.sessions)
+        : update as Record<string, { interrupted: boolean }>;
+    }];
+  },
 }));
 vi.mock("./Motion", () => ({ useFeedback: () => hooks.notify }));
 vi.mock("./Uploads", () => ({ useUploadAcceptance: () => () => {} }));
@@ -75,6 +86,51 @@ describe("reply notifications", () => {
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: completed });
     await chat.recover("bracken", "Bracken");
     expect(hooks.notify).not.toHaveBeenCalled();
+  });
+});
+
+// Recovery targets a bot other than the one the probe opens: opening a
+// conversation marks it discovered, and recovery skips discovered bots.
+describe("interrupted turns", () => {
+  const stopped = (state: ChatTurn["state"], id: string) => ({ ...completed, id, state, event: "error" as const });
+
+  it("marks a recovered interrupted turn as continuable", async () => {
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: stopped("interrupted", "turn-i") });
+    await chat.recover("bracken", "Bracken");
+    expect(hooks.sessions.bracken?.interrupted).toBe(true);
+  });
+
+  it.each(["failed", "cancelled"] as const)("marks a %s turn as an ordinary failure", async state => {
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: stopped(state, `turn-${state}`) });
+    await chat.recover("bracken", "Bracken");
+    expect(hooks.sessions.bracken?.interrupted).toBe(false);
+  });
+
+  it("clears the flag when a new send begins", async () => {
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: stopped("interrupted", "turn-i") });
+    await chat.recover("bracken", "Bracken");
+    expect(hooks.sessions.bracken?.interrupted).toBe(true);
+    let admit!: (turn: ChatTurn) => void;
+    vi.spyOn(api, "createChatTurn").mockReturnValue(new Promise(resolve => { admit = resolve; }));
+    const sending = chat.send("bracken", "carry on", "Bracken");
+    expect(hooks.sessions.bracken?.interrupted).toBe(false);
+    admit(completed);
+    await sending;
+  });
+
+  it("keeps unsent composer text when continuing", async () => {
+    const { chat } = conversation("fern");
+    chat.draft("bracken", "half-written");
+    vi.spyOn(api, "createChatTurn").mockResolvedValue(completed);
+    await chat.send("bracken", CONTINUE_INTERRUPTED, "Bracken", [], [], undefined, undefined, true);
+    expect(api.createChatTurn).toHaveBeenCalledOnce();
+    expect((hooks.sessions.bracken as unknown as { draft: string }).draft).toBe("half-written");
+    chat.draft("bracken", "typed");
+    await chat.send("bracken", "typed", "Bracken");
+    expect((hooks.sessions.bracken as unknown as { draft: string }).draft).toBe("");
   });
 });
 
