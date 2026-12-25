@@ -364,37 +364,44 @@ func TestPostScheduleCadenceFields(t *testing.T) {
 	}
 }
 
-func TestScheduleKeepsARunHistory(t *testing.T) {
+// historySchedule opens a workspace with a daily schedule due at due, behind a job still working.
+func historySchedule(t *testing.T, due time.Time) *Service {
+	t.Helper()
 	s, err := Open(t.TempDir(), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	due := time.Now().UTC().Add(-time.Minute)
 	if err := s.edit(testOwner, func(w *workspace) error {
 		w.Jobs["active"] = &Job{ID: "active", Bot: "fern", State: "working"}
-		w.Schedules["daily"] = &Schedule{ID: "daily", JobInput: JobInput{Title: "Summary", Outcome: "Summarise", Bot: "fern"}, Cadence: CadenceDaily, Time: "08:00", Timezone: "UTC", Next: due, Last: "active"}
+		w.Schedules["daily"] = &Schedule{ID: "daily", Title: "Summary", Outcome: "Summarise", Bot: "fern", Cadence: CadenceDaily, Time: "08:00", Timezone: "UTC", Next: due, Last: "active"}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
+	return s
+}
+
+func deliverJob(t *testing.T, s *Service, job string) {
+	t.Helper()
+	if err := s.edit(testOwner, func(w *workspace) error {
+		w.Jobs[job].State = "delivered"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScheduleKeepsARunHistory(t *testing.T) {
+	due := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
+	s := historySchedule(t, due)
 	s.Tick(t.Context())
 	a := s.state[testOwner].Schedules["daily"]
 	if len(a.History) != 1 || a.History[0].Outcome != "Skipped; previous run is still active" || a.History[0].Job != "" || a.History[0].Manual {
 		t.Fatalf("the skip was not recorded: %+v", a.History)
 	}
-	deliver := func(job string) {
-		t.Helper()
-		if err := s.edit(testOwner, func(w *workspace) error {
-			w.Jobs[job].State = "delivered"
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	deliver("active")
-	// Make the schedule due again so the next tick queues a job behind the delivered one.
+	deliverJob(t, s, "active")
 	if err := s.edit(testOwner, func(w *workspace) error {
-		w.Schedules["daily"].Next = time.Now().UTC().Add(-time.Minute)
+		w.Schedules["daily"].Next = due
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -405,7 +412,7 @@ func TestScheduleKeepsARunHistory(t *testing.T) {
 	if queued == "" || queued == "active" || len(a.History) != 2 || a.History[1].Outcome != "Skipped; previous run is still active" || a.History[0].Outcome != "Queued" || a.History[0].Job != queued || a.History[0].Manual {
 		t.Fatalf("the queued run was not recorded newest first: %+v", a.History)
 	}
-	deliver(queued)
+	deliverJob(t, s, queued)
 	if err := s.runSchedule(t.Context(), testOwner, "daily", true); err != nil {
 		t.Fatal(err)
 	}
@@ -413,27 +420,43 @@ func TestScheduleKeepsARunHistory(t *testing.T) {
 	if len(a.History) != 3 || !a.History[0].Manual || a.History[0].Outcome != "Queued" || a.History[0].Job != a.Last {
 		t.Fatalf("the manual run was not recorded: %+v", a.History)
 	}
-	// Fill past the limit: every further manual run must end with exactly scheduleHistoryLimit entries.
-	for range scheduleHistoryLimit {
-		deliver(s.state[testOwner].Schedules["daily"].Last)
+}
+
+func TestScheduleHistoryRecordsTheDueTime(t *testing.T) {
+	// A tick an hour late still records the occurrence it handled.
+	due := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	s := historySchedule(t, due)
+	s.Tick(t.Context())
+	if got := s.state[testOwner].Schedules["daily"].History; len(got) != 1 || !got[0].At.Equal(due) {
+		t.Fatalf("late run recorded at %+v, want %v", got, due)
+	}
+	deliverJob(t, s, "active")
+	before := time.Now().UTC()
+	if err := s.runSchedule(t.Context(), testOwner, "daily", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.state[testOwner].Schedules["daily"].History[0]; got.At.Before(before) {
+		t.Fatalf("manual run recorded at %v, before it was asked for at %v", got.At, before)
+	}
+}
+
+func TestScheduleHistoryKeepsTheNewestRuns(t *testing.T) {
+	s := historySchedule(t, time.Now().UTC().Add(time.Hour))
+	deliverJob(t, s, "active")
+	for range scheduleHistoryLimit + 3 {
 		if err := s.runSchedule(t.Context(), testOwner, "daily", true); err != nil {
 			t.Fatal(err)
 		}
+		deliverJob(t, s, s.state[testOwner].Schedules["daily"].Last)
 	}
-	a = s.state[testOwner].Schedules["daily"]
-	if len(a.History) != scheduleHistoryLimit {
-		t.Fatalf("history kept %d runs, want %d", len(a.History), scheduleHistoryLimit)
+	a := s.state[testOwner].Schedules["daily"]
+	if len(a.History) != scheduleHistoryLimit || a.History[0].Job != a.Last {
+		t.Fatalf("history kept %d runs (newest %q, last job %q), want %d", len(a.History), a.History[0].Job, a.Last, scheduleHistoryLimit)
 	}
-	for i, run := range a.History {
-		if !run.Manual || run.Outcome != "Queued" || run.Job == "" {
-			t.Fatalf("run %d is %+v, want a queued manual run", i, run)
+	for i := 1; i < len(a.History); i++ {
+		if a.History[i-1].At.Before(a.History[i].At) {
+			t.Fatalf("run %d is older than run %d", i-1, i)
 		}
-		if i+1 < len(a.History) && run.At.Before(a.History[i+1].At) {
-			t.Fatalf("run %d at %v is older than run %d at %v", i, run.At, i+1, a.History[i+1].At)
-		}
-	}
-	if a.History[0].Job != a.Last {
-		t.Fatalf("newest run %q is not the last job %q", a.History[0].Job, a.Last)
 	}
 }
 

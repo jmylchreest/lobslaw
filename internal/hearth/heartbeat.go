@@ -255,18 +255,23 @@ func (s *Service) runSchedule(ctx context.Context, owner, id string, manual bool
 		if !manual && (a.Paused || !a.Completed.IsZero() || a.Next.After(now)) {
 			return nil
 		}
+		// An automatic run is recorded at the occurrence it handles, however late the tick; a manual one when asked.
+		at := now
+		if !manual {
+			at = a.Next
+		}
 		if validation != nil {
 			if manual {
 				return validation
 			}
 			a.Status = "Cannot dispatch: assigned hob is unavailable"
-			a.record(ScheduleRun{At: now, Outcome: a.Status, Manual: manual})
+			a.record(ScheduleRun{At: at, Outcome: a.Status, Manual: manual})
 		} else if old := w.Jobs[a.Last]; old != nil && !terminal(old.State) {
 			if manual {
 				return errConflict
 			}
 			a.Status = "Skipped; previous run is still active"
-			a.record(ScheduleRun{At: now, Outcome: a.Status, Manual: manual})
+			a.record(ScheduleRun{At: at, Outcome: a.Status, Manual: manual})
 		} else {
 			j := Job{ID: newID(), JobInput: a.JobInput, Created: now, State: "queued", Origin: "schedule:" + id}
 			if err := queue(w, j); err != nil {
@@ -274,11 +279,11 @@ func (s *Service) runSchedule(ctx context.Context, owner, id string, manual bool
 					return err
 				}
 				a.Status = "Skipped; job limit reached"
-				a.record(ScheduleRun{At: now, Outcome: a.Status, Manual: manual})
+				a.record(ScheduleRun{At: at, Outcome: a.Status, Manual: manual})
 			} else {
 				a.Last = j.ID
 				a.Status = "Queued"
-				a.record(ScheduleRun{At: now, Outcome: a.Status, Job: j.ID, Manual: manual})
+				a.record(ScheduleRun{At: at, Outcome: a.Status, Job: j.ID, Manual: manual})
 			}
 		}
 		if !manual && a.Cadence == CadenceOnce {
