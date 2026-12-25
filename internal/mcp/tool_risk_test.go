@@ -184,3 +184,21 @@ func TestReconnectLogsRiskChanges(t *testing.T) {
 		}
 	}
 }
+
+// Through the real reconnect: a server that adds then drops destructiveHint moves the live tier, and each move is logged.
+func TestReconnectWarnsWhenAHintMovesTheTier(t *testing.T) {
+	s := newListingServer(t, []Tool{sendTool})
+	hinted := sendTool
+	hinted.Annotations = &ToolAnnotations{DestructiveHint: new(true)}
+	s.relist([]Tool{hinted})
+	if tier, _, ok := s.l.RiskTier("srv.send"); !ok || tier != types.RiskIrreversible {
+		t.Fatalf("tier after the hint = %s, %v; want irreversible", tier, ok)
+	}
+	if !strings.Contains(s.logs.String(), "tool risk raised after reconnect") || !strings.Contains(s.logs.String(), "tool=send from=communicating to=irreversible") {
+		t.Fatalf("no raise logged: %s", s.logs.String())
+	}
+	s.relist([]Tool{sendTool})
+	if !strings.Contains(s.logs.String(), "tool=send from=irreversible to=communicating") {
+		t.Fatalf("no drop logged: %s", s.logs.String())
+	}
+}
