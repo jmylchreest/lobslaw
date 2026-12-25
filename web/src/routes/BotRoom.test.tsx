@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
+import { CONTINUE_INTERRUPTED } from "../components/ChatSessions";
 import { BotRoom, composerCommands, modelRolePatch, useStoredConversation, type ConversationPresentation } from "./BotRoom";
 
 const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], layout: [] as (() => void | (() => void))[], resize: undefined as (() => void) | undefined, loadIndex: 0 }));
@@ -16,7 +17,17 @@ vi.mock("../components/ui", async original => ({
   ...await original<typeof import("../components/ui")>(),
   useLoad: () => ({ data: hooks.loadIndex++ % 4 === 0 ? { id: "bracken", display_name: "Bracken", enabled: true } : [], loading: false }),
 }));
-vi.mock("../components/ChatSessions", () => ({ useBotChat: () => ({ session: { messages: [], draft: "" }, showsReplies: () => undefined }) }));
+// Only useBotChat is faked; the real module still loads, so CONTINUE_INTERRUPTED
+// below is the shipped constant, not a copy the test could drift from.
+const chat = vi.hoisted(() => ({
+  session: { messages: [] as never[], draft: "", busy: false, interrupted: false, error: null as Error | null },
+  send: vi.fn(),
+  saveDraft: vi.fn(),
+}));
+vi.mock("../components/ChatSessions", async original => ({
+  ...await original<typeof import("../components/ChatSessions")>(),
+  useBotChat: () => ({ session: chat.session, send: chat.send, draft: chat.saveDraft, showsReplies: () => undefined }),
+}));
 
 // The room is rendered without its children so the test can supply measured DOM geometry.
 function findThread(node: ReactElement | null): ReactElement<Record<string, unknown>> | undefined {
@@ -68,10 +79,25 @@ it("omits a stored review continuation from the bot chat thread", async () => {
   ]);
 });
 
+// The error row's buttons sit in the same element tree; find them the same way.
+function findButton(node: ReactElement | null, label: string): ReactElement<Record<string, unknown>> | undefined {
+  if (!node) return;
+  const props = node.props as { children?: unknown };
+  if (node.type === "button" && props.children === label) return node as ReactElement<Record<string, unknown>>;
+  for (const child of [props.children].flat(Infinity)) {
+    if (child && typeof child === "object" && "props" in child) {
+      const found = findButton(child as ReactElement, label);
+      if (found) return found;
+    }
+  }
+}
+
 function room() {
   let thread!: ReactElement<Record<string, unknown>>;
+  let tree!: ReturnType<typeof BotRoom>;
   function Probe() {
-    thread = findThread(BotRoom({ onChanged: () => {}, conversationId: "bracken", presentation: { publications: [] } as unknown as ConversationPresentation }))!;
+    tree = BotRoom({ onChanged: () => {}, conversationId: "bracken", presentation: { publications: [] } as unknown as ConversationPresentation });
+    thread = findThread(tree)!;
     return null;
   }
   renderToStaticMarkup(<MemoryRouter><Probe /></MemoryRouter>);
@@ -79,7 +105,7 @@ function room() {
   (thread.props.ref as (element: unknown) => void)(pane);
   const onScroll = thread.props.onScroll as (event: { currentTarget: typeof pane }) => void;
   hooks.layout.forEach(effect => effect());
-  return { pane, onScroll };
+  return { pane, onScroll, tree };
 }
 
 describe("thread following", () => {
@@ -144,5 +170,38 @@ describe("model choice", () => {
     expect(modelRolePatch(undefined, "")).toEqual({});
     expect(modelRolePatch(undefined, "claude")).toEqual({ model_role: "claude" });
     expect(modelRolePatch("claude", "")).toEqual({ model_role: "" });
+  });
+});
+
+describe("interrupted replies", () => {
+  beforeEach(() => {
+    chat.session = { messages: [], draft: "half-written", busy: false, interrupted: false, error: new Error("the gateway went away") };
+    chat.send.mockReset();
+    chat.saveDraft.mockReset();
+  });
+
+  it("offers Continue for an interrupted turn and sends the fixed continuation", () => {
+    chat.session.interrupted = true;
+    const { tree } = room();
+    const button = findButton(tree!, "Continue");
+    expect(button).toBeDefined();
+    (button!.props.onClick as () => void)();
+    // The draft stays as typed: only the fixed continuation is sent.
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith("bracken", CONTINUE_INTERRUPTED, "Bracken");
+    expect(chat.saveDraft).not.toHaveBeenCalled();
+  });
+
+  it("keeps the resend button and hides Continue for an ordinary error", () => {
+    const { tree } = room();
+    expect(findButton(tree!, "Continue")).toBeUndefined();
+    expect(findButton(tree!, "Use last message again")).toBeDefined();
+  });
+
+  it("hides Continue while the bot is still busy", () => {
+    chat.session.interrupted = true;
+    chat.session.busy = true;
+    const { tree } = room();
+    expect(findButton(tree!, "Continue")).toBeUndefined();
+    expect(findButton(tree!, "Use last message again")).toBeDefined();
   });
 });
