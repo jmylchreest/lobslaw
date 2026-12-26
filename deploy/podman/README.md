@@ -71,13 +71,27 @@ Then:
 curl -s localhost:8443/healthz
 ```
 
-`ask` sends no token. The config gives anonymous REST callers the `public`
-scope, and the gateway accepts them only from a loopback peer, as before. If
-your networking backend presents host requests from another address and `ask`
-is refused, set up `[auth]` and sign in rather than allowing remote anonymous
-access. A config written by an older `lobslaw-local` is kept on upgrade: if
-`ask` now returns 401 where it used to work, add `anonymous_rest_scope = "public"`
-under `[gateway]`.
+`ask` never sends a token or cookie. The config gives anonymous REST callers
+the `public` scope, and the gateway accepts them only when it sees a loopback
+peer, as before.
+
+If your networking backend presents host requests from another address, `ask`
+gets 401 and cannot work in that setup, even after signing in. Set up `[auth]`
+and send messages with a bearer token instead, as in
+[Conversations over REST](../../docs/user/CHANNELS.md#conversations-over-rest),
+over plain HTTP on the published port:
+
+```bash
+curl -s -X POST "http://127.0.0.1:${LOBSLAW_GATEWAY_PORT:-8443}/v1/messages" \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $LOBSLAW_TOKEN" \
+  -d '{"message": "what tools do you have?"}'
+```
+
+A config written by an older `lobslaw-local` is kept on upgrade. If `ask` now
+returns 401 where it used to work, add `anonymous_rest_scope = "public"` under
+`[gateway]`. That restores access only where the gateway sees a loopback peer;
+it does not help when host requests arrive from another address.
 
 ## Day to day
 
