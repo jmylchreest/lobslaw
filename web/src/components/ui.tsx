@@ -5,6 +5,22 @@ import { botVars, initials } from "../theme";
 import { StateText, StatusMark } from "./Motion";
 
 /** Keep the lock synchronous: another click can arrive before pending renders. */
+// pollSerially runs load now and again `ms` after each run settles, so reads never overlap; load handles its own errors.
+export function pollSerially(load: () => Promise<void>, ms: number) {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const run = () => {
+    void load().catch(() => undefined).then(() => {
+      if (!stopped) timer = setTimeout(run, ms);
+    });
+  };
+  run();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
+
 export function useAsyncAction() {
   const [pending, startTransition] = useTransition();
   const running = useRef(false);
@@ -46,39 +62,30 @@ export function SubmitButton({ children, pendingLabel, busy = false, disabled, .
  * wrong renders an empty list when the node is unreachable — and "no
  * bots yet" and "the API is down" need different responses from the
  * person reading it. */
-// latestOnly tells a load whether it is still the newest, so a slow earlier response cannot overwrite a later one.
-export function latestOnly() {
-  let current = 0;
-  return {
-    start: () => { const request = ++current; return () => request === current; },
-    cancel: () => { current++; },
-  };
-}
-
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [loading, setLoading] = useState(true);
   const live = useRef(false);
-  const generation = useRef(latestOnly());
+  const generation = useRef(0);
 
   const reload = useCallback(async () => {
-    const latest = generation.current.start();
+    const request = ++generation.current;
     setLoading(true);
     try {
       const value = await fn();
-      if (live.current && latest()) { setData(value); setError(null); }
+      if (live.current && request === generation.current) { setData(value); setError(null); }
     } catch (e) {
-      if (live.current && latest()) setError(e as Error);
+      if (live.current && request === generation.current) setError(e as Error);
     } finally {
-      if (live.current && latest()) setLoading(false);
+      if (live.current && request === generation.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 
   useEffect(() => {
     live.current = true; void reload();
-    return () => { live.current = false; generation.current.cancel(); };
+    return () => { live.current = false; generation.current++; };
   }, [reload]);
   return { data, error, loading, reload };
 }

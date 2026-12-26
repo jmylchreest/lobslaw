@@ -1,6 +1,6 @@
 import { useActionState, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { SubmitButton, Switch, useAsyncAction, useLoad } from "../components/ui";
+import { pollSerially, SubmitButton, Switch, useAsyncAction } from "../components/ui";
 import { api, request } from "../api";
 import { PushControls } from "../components/PushControls";
 import { InstallApp } from "../components/Pwa";
@@ -457,13 +457,27 @@ const routineHistoryPollMs = 30_000;
 export function Schedules() {
   const { state, team, bots, mutate, setMessage } = useDesk();
   const workspaceZone = scheduleZone(state.prefs.timezone);
-  const { data: loadedHistories, error: historyError, reload: reloadHistories } = useLoad(() => request<RoutineHistory[]>("/v1/hearth/routine-history"));
-  const histories = historyError ? [] : loadedHistories ?? [];
-  // Routine history changes at most once per run, so it polls slowly rather than on every snapshot.
+  const [histories, setHistories] = useState<RoutineHistory[]>([]);
+  const [historyError, setHistoryError] = useState(false);
+  // Routine history changes at most once per run, so it polls slowly, one read at a time.
   useEffect(() => {
-    const timer = window.setInterval(() => void reloadHistories(), routineHistoryPollMs);
-    return () => window.clearInterval(timer);
-  }, [reloadHistories]);
+    const controller = new AbortController();
+    const stop = pollSerially(async () => {
+      try {
+        setHistories(await request<RoutineHistory[]>("/v1/hearth/routine-history", { signal: controller.signal }));
+        setHistoryError(false);
+      } catch {
+        if (!controller.signal.aborted) {
+          setHistories([]);
+          setHistoryError(true);
+        }
+      }
+    }, routineHistoryPollMs);
+    return () => {
+      stop();
+      controller.abort();
+    };
+  }, []);
   const botRoutines = histories.filter(row => row.source === "bot" && (!team || !row.team || row.team === team.id));
 
   const { run } = useAsyncAction();

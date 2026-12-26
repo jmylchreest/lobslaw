@@ -5,9 +5,9 @@ import { Schedules } from "./forms";
 import type { RoutineHistory } from "./model";
 
 const fixture = vi.hoisted(() => ({ histories: [] as RoutineHistory[] }));
-vi.mock("../components/ui", async original => ({
-  ...await original<typeof import("../components/ui")>(),
-  useLoad: () => ({ data: fixture.histories, error: null, loading: false, reload: vi.fn() }),
+vi.mock("react", async original => ({
+  ...await original<typeof import("react")>(),
+  useState: (initial: unknown) => [Array.isArray(initial) ? fixture.histories : initial, vi.fn()],
 }));
 vi.mock("./Hearth", () => ({
   useDesk: () => ({
