@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
@@ -33,6 +34,9 @@ var errOfflineSnapshot = errors.New("refused: this node has a raft snapshot, " +
 	"which replaces state.db on its next start, so a direct write would be " +
 	"undone")
 
+// errOfflineHardLink marks a write refused because hard links hide the owning data directory.
+var errOfflineHardLink = errors.New("refused: state.db has multiple hard links")
+
 // refuseOfflineWriteWithSnapshot refuses an offline write when the node's
 // data directory holds a completed raft snapshot. The next start restores
 // that snapshot over the whole of state.db, so the write would be undone
@@ -40,18 +44,23 @@ var errOfflineSnapshot = errors.New("refused: this node has a raft snapshot, " +
 // is read-only and fails closed: if the snapshot directory cannot be read,
 // the write is refused too rather than guessed at. The refusal closes with
 // a recovery pointing at something that actually exists for the command.
+// Multiple hard links also cause refusal: the path cannot establish the owning data directory.
+// File metadata errors also fail closed because the link count cannot then be checked.
 func refuseOfflineWriteWithSnapshot(statePath, subcommand string) error {
 	suppliedDir := filepath.Dir(statePath)
+	resolvedPath := statePath
 	present, err := memory.RaftSnapshotPresent(suppliedDir)
 	if err != nil {
 		return fmt.Errorf("%s: cannot check for a raft snapshot: %w", subcommand, err)
 	}
 	if !present {
 		// --state-db may be a symlink: bbolt writes the real file, so check its directory too.
-		resolvedPath, resolveErr := filepath.EvalSymlinks(statePath)
+		var resolveErr error
+		resolvedPath, resolveErr = filepath.EvalSymlinks(statePath)
 		switch {
 		case errors.Is(resolveErr, fs.ErrNotExist):
 			// Nothing to resolve; the supplied directory above is the whole check.
+			resolvedPath = statePath
 		case resolveErr != nil:
 			return fmt.Errorf("%s: cannot check for a raft snapshot: %w", subcommand, resolveErr)
 		case filepath.Dir(resolvedPath) != suppliedDir:
@@ -63,6 +72,20 @@ func refuseOfflineWriteWithSnapshot(statePath, subcommand string) error {
 	}
 	if present {
 		return fmt.Errorf("%s: %w; %s", subcommand, errOfflineSnapshot, offlineRecovery(subcommand))
+	}
+	info, err := os.Stat(resolvedPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("%s: cannot check for a raft snapshot: %w", subcommand, err)
+	}
+	linked, ok := offlineHardLinked(info)
+	if !ok {
+		return fmt.Errorf("%s: cannot check for a raft snapshot: cannot read the link count of %s", subcommand, resolvedPath)
+	}
+	if linked {
+		return fmt.Errorf("%s: %w, so the node's data directory and its raft snapshots cannot be found; remove the extra links, or %s", subcommand, errOfflineHardLink, offlineRecovery(subcommand))
 	}
 	return nil
 }

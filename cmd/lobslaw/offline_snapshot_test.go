@@ -87,6 +87,78 @@ func TestOfflineForgetRefusedThroughSymlinkedStateDB(t *testing.T) {
 	})
 }
 
+// A hard link hides the snapshot repository, so refusal must protect the original database.
+func TestOfflineForgetRefusedThroughHardLinkedStateDB(t *testing.T) {
+	ts := newTestStore(t)
+	seedCascade(t, ts)
+	withSnapshot(t, ts)
+
+	linkPath := filepath.Join(t.TempDir(), "state.db")
+	if err := os.Link(ts.path, linkPath); err != nil {
+		t.Fatalf("hard link state.db: %v", err)
+	}
+
+	err := memoryForget([]string{"--state-db", linkPath, "--memory-key-ref", "env:TEST_MEMORY_KEY", "--id", "src-1", "--apply"})
+	if !errors.Is(err, errOfflineHardLink) {
+		t.Errorf("memory forget --apply through a hard-linked state.db: got %v, want errOfflineHardLink refusal", err)
+	}
+
+	ts.with(t, func(store *memory.Store) {
+		if rec := mustLoad(t, store, "src-1"); rec == nil {
+			t.Error("src-1 was deleted from the original database despite the refusal")
+		}
+	})
+
+	// A known snapshot must retain its specific recovery advice even when hard links exist.
+	if err := memoryForget(ts.flags("--id", "src-1", "--apply")); !errors.Is(err, errOfflineSnapshot) {
+		t.Errorf("memory forget --apply at the original path: got %v, want errOfflineSnapshot refusal", err)
+	}
+}
+
+// Dry runs through a hard link remain available because they cannot undo the original data.
+func TestOfflineForgetDryRunAllowedThroughHardLinkedStateDB(t *testing.T) {
+	ts := newTestStore(t)
+	seedCascade(t, ts)
+	withSnapshot(t, ts)
+
+	linkPath := filepath.Join(t.TempDir(), "state.db")
+	if err := os.Link(ts.path, linkPath); err != nil {
+		t.Fatalf("hard link state.db: %v", err)
+	}
+
+	if err := memoryForget([]string{"--state-db", linkPath, "--memory-key-ref", "env:TEST_MEMORY_KEY", "--id", "src-1"}); err != nil {
+		t.Fatalf("dry run through a hard-linked state.db: %v", err)
+	}
+
+	ts.with(t, func(store *memory.Store) {
+		if rec := mustLoad(t, store, "src-1"); rec == nil {
+			t.Error("src-1 was deleted from the original database by a dry run")
+		}
+	})
+}
+
+// Even without a snapshot, a hard link cannot establish which directory owns the database.
+func TestOfflineForgetRefusedThroughHardLinkedStateDBWithoutSnapshot(t *testing.T) {
+	ts := newTestStore(t)
+	seedCascade(t, ts)
+
+	linkPath := filepath.Join(t.TempDir(), "state.db")
+	if err := os.Link(ts.path, linkPath); err != nil {
+		t.Fatalf("hard link state.db: %v", err)
+	}
+
+	err := memoryForget([]string{"--state-db", linkPath, "--memory-key-ref", "env:TEST_MEMORY_KEY", "--id", "src-1", "--apply"})
+	if !errors.Is(err, errOfflineHardLink) {
+		t.Errorf("memory forget --apply through a hard link without a snapshot: got %v, want errOfflineHardLink refusal", err)
+	}
+
+	ts.with(t, func(store *memory.Store) {
+		if rec := mustLoad(t, store, "src-1"); rec == nil {
+			t.Error("src-1 was deleted from the original database despite the refusal")
+		}
+	})
+}
+
 // TestOfflineForgetDryRunAllowedWithSnapshot: a dry run writes nothing,
 // so a snapshot must not block it.
 func TestOfflineForgetDryRunAllowedWithSnapshot(t *testing.T) {
