@@ -15,6 +15,12 @@ The agent loop knows nothing about HTTP or Telegram. Each channel is a thin adap
 
 ## Request flow — REST
 
+Empty or blank `DefaultScope` requires authentication, including on loopback.
+`AllowRemoteAnonymous` only relaxes the peer check for a non-empty anonymous scope.
+`lobslaw init` accepts explicit asymmetric issuer/JWKS inputs; otherwise it disables
+the gateway and omits REST unless `--anonymous-rest` enables loopback development access.
+REST is the gateway's base HTTP surface: omitting its channel entry alone does not disable it.
+
 ```mermaid
 sequenceDiagram
   autonumber
@@ -31,7 +37,7 @@ sequenceDiagram
   else Bearer JWT
     Server->>Auth: Validate(token)
   end
-  alt missing/invalid + RequireAuth
+  alt missing/invalid + (RequireAuth or strict default scope)
     Server-->>Client: 401
   else ok
     Server->>Runner: Run(req with Claims)

@@ -97,6 +97,7 @@ type RESTConfig struct {
 	// DefaultScope is the security scope assigned to unauthenticated
 	// requests. A valid JWT (Authorization: Bearer ...) supersedes
 	// this with the token's own scope claim.
+	// Empty or blank scopes require authentication, including on loopback.
 	DefaultScope string
 
 	// DefaultBudget yields the per-turn budget, read as each turn starts.
@@ -108,6 +109,7 @@ type RESTConfig struct {
 	// Nil means accept unauthenticated requests with DefaultScope
 	// attribution — acceptable for localhost / reverse-proxy-
 	// terminated deployments, but loud in logs so operators see it.
+	// A strict DefaultScope still requires authentication when this is nil.
 	JWTValidator *auth.Validator
 
 	// RequireAuth flips "missing or bad token" from "use DefaultScope"
@@ -281,7 +283,7 @@ func NewServer(cfg RESTConfig, runner turn.Runner) *Server {
 	if rejectsUnknownUsers(cfg.DefaultScope) {
 		cfg.Logger.Info("rest: unknown users are rejected")
 	}
-	if cfg.AllowRemoteAnonymous && !cfg.RequireAuth {
+	if cfg.AllowRemoteAnonymous && !cfg.RequireAuth && !rejectsUnknownUsers(cfg.DefaultScope) {
 		cfg.Logger.Warn("rest: anonymous requests are accepted from any address; only safe behind an authenticating proxy")
 	}
 	chatTurns := newChatTurns()
@@ -774,7 +776,9 @@ var ErrRemoteAnonymous = errors.New("anonymous requests are accepted only from t
 //     the caller via jsonErr. Good for internet-reachable deployments.
 //
 // A required request without a configured validator is refused.
+// Anonymous fallback above also requires a non-empty, non-rejecting DefaultScope.
 func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, error) {
+	// Strict scope requires credentials even for loopback and remote-anonymous opt-ins.
 	required = required || rejectsUnknownUsers(s.cfg.DefaultScope)
 	token := auth.ExtractBearer(r.Header.Get("Authorization"))
 	if s.serviceForToken(token) != nil {
@@ -797,7 +801,8 @@ func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, er
 	claims, err := s.validateUserToken(token)
 	if err != nil {
 		if required {
-			return nil, fmt.Errorf("token validation failed: %w", err)
+			s.log.Warn("rest: token validation failed", "err", err)
+			return nil, errors.New("token validation failed")
 		}
 		s.log.Warn("jwt validation failed; falling back to anon",
 			"err", err, "remote", r.RemoteAddr)

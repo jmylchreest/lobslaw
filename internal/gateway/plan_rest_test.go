@@ -45,8 +45,9 @@ func (f *fakePlanService) GetPlan(_ context.Context, req *lobslawv1.GetPlanReque
 func startRESTWithPlan(t *testing.T, plan PlanService) string {
 	t.Helper()
 	srv := NewServer(RESTConfig{
-		Addr: "127.0.0.1:0",
-		Plan: plan,
+		Addr:         "127.0.0.1:0",
+		Plan:         plan,
+		DefaultScope: "public",
 	}, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

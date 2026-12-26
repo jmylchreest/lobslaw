@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/pkg/config"
 )
 
 type scopeTransport struct{ calls atomic.Int64 }
@@ -172,5 +173,22 @@ func TestUnknownUserRejectionScopes(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestRESTScopeDoesNotAdmitMessagingUsers(t *testing.T) {
+	t.Parallel()
+	loaded, err := config.Load(config.LoadOptions{Path: "../../deploy/docker/config.toml", SkipEnv: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := loaded.Gateway
+	slack := &SlackHandler{cfg: SlackConfig{UnknownUserScope: cfg.UnknownUserScope}}
+	telegram := &TelegramHandler{cfg: TelegramConfig{UnknownUserScope: cfg.UnknownUserScope}}
+	if _, ok := slack.resolveScope("unmapped"); ok {
+		t.Error("unmapped Slack user admitted")
+	}
+	if _, ok := telegram.resolveScope(&tgUser{ID: 999}); ok {
+		t.Error("unmapped Telegram user admitted")
 	}
 }

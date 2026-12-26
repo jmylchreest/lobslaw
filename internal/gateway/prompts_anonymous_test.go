@@ -26,7 +26,7 @@ func TestRESTAnonymousPromptOwnership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			srv := NewServer(RESTConfig{Prompts: reg, JWTValidator: webAuthValidator(t)}, nil)
+			srv := NewServer(RESTConfig{DefaultScope: "public", Prompts: reg, JWTValidator: webAuthValidator(t)}, nil)
 			want := http.StatusNotFound
 			for _, token := range []string{"", "invalid", mintJWTWith(t, types.AnonymousUserID, nil)} {
 				for _, method := range []string{http.MethodGet, http.MethodPost} {

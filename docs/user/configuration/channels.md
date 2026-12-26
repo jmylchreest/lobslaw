@@ -324,7 +324,7 @@ jwt_secret_ref = "env:LOBSLAW_JWT_SECRET"
 
 The validator verifies the signature and expiry. When `issuer` is set, a token's `iss` must equal it, and a token with no `iss` is rejected. The audience (`aud`) is not checked, so with a shared identity provider such as Cloudflare Access, any application's token from that issuer is accepted. The token's `sub` names the user: it must equal a `[[user.channels]]` `type = "rest"` address (see [User scopes](#user-scopes)).
 
-`require_auth = true` rejects requests without a valid token. With it false, a valid token is still honoured and requests without one run anonymously in the default scope, as user `anon`. The user id `anon` cannot be a bearer identity: its tokens are refused when auth is required and treated as anonymous otherwise.
+`require_auth = true` rejects requests without a valid token. With it false, a valid token is still honoured. Anonymous requests require a non-empty effective REST scope (`anonymous_rest_scope`, falling back to `unknown_user_scope`) and a loopback peer unless `allow_remote_anonymous = true`. Empty or blank scope requires authentication even on loopback and cannot be overridden by `allow_remote_anonymous`. The user id `anon` cannot be a bearer identity: its tokens are refused when auth is required and treated as anonymous otherwise.
 
 Reading or answering a prompt over REST needs an authenticated caller who owns it. Anonymous callers receive 404 for every prompt, and anonymous turns needing approval end without registering one. Retained prompts with empty owners or `anon` owners are visible to nobody, including after a restart or upgrade.
 
@@ -361,9 +361,16 @@ resume, including when the budget is exhausted.
 
 ## User scopes
 
-For `gateway.unknown_user_scope`, `denied`, `deny`, `none` and `reject` are reserved
-rejection words (case-insensitive, with surrounding whitespace ignored). They reject
-unmapped Telegram and Slack users and require authentication for REST requests, even when
+`[gateway] anonymous_rest_scope` overrides `unknown_user_scope` for REST only
+when non-empty. When omitted or empty, REST uses `unknown_user_scope` for backwards
+compatibility. Whitespace-only overrides select strict mode. Telegram and Slack
+always use `unknown_user_scope`, so a REST-only `public` scope does not admit
+unmapped messaging users. `require_auth = true` still requires authentication.
+
+Empty or blank `gateway.unknown_user_scope` enables strict mode for messaging channels
+and for REST when `anonymous_rest_scope` is not set. The values
+`denied`, `deny`, `none` and `reject` are reserved rejection words (case-insensitive, with surrounding whitespace ignored). They reject
+unmapped Telegram and Slack users and require authentication for REST requests using that fallback, even when
 `require_auth = false`. Startup logs state that unknown users are rejected.
 Other scope names grant access subject to policy, including wildcard rules; a
 scope name alone does not restrict tools. Empty or whitespace-only channel mappings

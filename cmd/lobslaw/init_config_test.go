@@ -1,13 +1,17 @@
 package main
 
 import (
+	"errors"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/jmylchreest/lobslaw/internal/audit"
 	"github.com/jmylchreest/lobslaw/internal/compute"
@@ -214,5 +218,151 @@ func TestInitConfigUsesTheCompiledInPorts(t *testing.T) {
 	if cfg.Gateway.HTTPPort != config.DefaultGatewayHTTPPort {
 		t.Errorf("generated http_port = %d, want %d (config.DefaultGatewayHTTPPort)",
 			cfg.Gateway.HTTPPort, config.DefaultGatewayHTTPPort)
+	}
+}
+
+func TestInitConfigOmitsRESTWithoutAuth(t *testing.T) {
+	t.Parallel()
+	_, path := renderInitConfig(t)
+	cfg, err := config.Load(config.LoadOptions{Path: path, SkipEnv: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Gateway.Enabled {
+		t.Fatal("init enabled the gateway without authentication")
+	}
+	for _, channel := range cfg.Gateway.Channels {
+		if channel.Type == "rest" {
+			t.Fatal("init enabled REST without authentication")
+		}
+	}
+}
+
+func TestRunInitAsymmetricAuth(t *testing.T) {
+	for _, tc := range []struct {
+		name, auth string
+		wantErr    bool
+	}{
+		{"configured", "issuer = 'https://issuer.example'\njwks_url = 'https://issuer.example/jwks'", false},
+		{"issuer only", "issuer = 'https://issuer.example'", true},
+		{"jwks only", "jwks_url = 'https://issuer.example/jwks'", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var input struct {
+				Auth struct {
+					Issuer  string `toml:"issuer"`
+					JWKSURL string `toml:"jwks_url"`
+				} `toml:"auth"`
+			}
+			if _, err := toml.Decode("[auth]\n"+tc.auth, &input); err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			err := runInit(initAnswers{Dir: dir, ProviderLabel: "fast", Auth: config.AuthConfig{Issuer: input.Auth.Issuer, JWKSURL: input.Auth.JWKSURL}})
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("partial authentication configuration accepted")
+				}
+				if _, err := os.Stat(filepath.Join(dir, "config.toml")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("init wrote config despite invalid auth")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := config.Load(config.LoadOptions{Path: filepath.Join(dir, "config.toml"), SkipEnv: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Auth.Issuer != "https://issuer.example" || cfg.Auth.JWKSURL != "https://issuer.example/jwks" || !cfg.Auth.RequireAuth || cfg.Auth.AllowHS256 || cfg.Auth.JWTSecretRef != "" {
+				t.Fatalf("asymmetric authentication was not preserved: %+v", cfg.Auth)
+			}
+			if !cfg.Gateway.Enabled || len(cfg.Gateway.Channels) != 1 || cfg.Gateway.Channels[0].Type != "rest" || cfg.Gateway.UnknownUserScope != "" || cfg.Gateway.AllowRemoteAnonymous {
+				t.Fatalf("unexpected gateway: %+v", cfg.Gateway)
+			}
+		})
+	}
+}
+
+func TestInitAnonymousRESTFlag(t *testing.T) {
+	if dir := os.Getenv("LOBSLAW_TEST_INIT_DIR"); dir != "" {
+		args := []string{"--dir", dir, "--non-interactive", "--anonymous-rest"}
+		if os.Getenv("LOBSLAW_TEST_AUTH") != "" {
+			args = append(args, "--auth-issuer", "https://issuer.example", "--auth-jwks-url", "https://issuer.example/jwks")
+		}
+		lobslawInit(args)
+		return
+	}
+	for _, tc := range []struct {
+		name, auth string
+		wantErr    bool
+	}{
+		{"explicit development", "", false},
+		{"existing authentication", "issuer = 'https://issuer.example'\njwks_url = 'https://issuer.example/jwks'", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := filepath.Join(t.TempDir(), "auth.toml")
+			if err := os.WriteFile(source, []byte("[auth]\n"+tc.auth), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestInitAnonymousRESTFlag$")
+			cmd.Env = append(os.Environ(), "LOBSLAW_TEST_INIT_DIR="+dir, "LOBSLAW_TEST_AUTH="+tc.auth, "LOBSLAW_CONFIG="+source,
+				"LOBSLAW_INIT_PROVIDER_ENDPOINT=https://provider.example/v1", "LOBSLAW_INIT_PROVIDER_MODEL=test", "LOBSLAW_INIT_PROVIDER_API_KEY=test")
+			output, err := cmd.CombinedOutput()
+			if tc.wantErr {
+				if err == nil || !strings.Contains(string(output), "conflicts with authentication") {
+					t.Fatalf("expected auth conflict: err=%v output=%s", err, output)
+				}
+				if _, err := os.Stat(filepath.Join(dir, "config.toml")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("init wrote config despite auth conflict")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("init: %v\n%s", err, output)
+			}
+			cfg, err := config.Load(config.LoadOptions{Path: filepath.Join(dir, "config.toml"), SkipEnv: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !cfg.Gateway.Enabled || len(cfg.Gateway.Channels) != 1 || cfg.Gateway.Channels[0].Type != "rest" || cfg.Gateway.AnonymousRESTScope != "public" || cfg.Gateway.UnknownUserScope != "" || cfg.Gateway.AllowRemoteAnonymous || cfg.Auth.RequireAuth || cfg.Auth.AllowHS256 || cfg.Auth.JWTSecretRef != "" {
+				t.Fatalf("unexpected development config: %+v; auth=%+v", cfg.Gateway, cfg.Auth)
+			}
+		})
+	}
+}
+
+func TestInitIgnoresDiscoveredConfig(t *testing.T) {
+	broken := filepath.Join(t.TempDir(), "broken.toml")
+	if err := os.WriteFile(broken, []byte("[broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LOBSLAW_CONFIG", broken)
+	t.Setenv("LOBSLAW__AUTH__ISSUER", "unrelated")
+	if err := runInit(initAnswers{Dir: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestInitAuthFromEnv(t *testing.T) {
+	t.Setenv("LOBSLAW_INIT_PROVIDER_ENDPOINT", "https://provider.example")
+	t.Setenv("LOBSLAW_INIT_PROVIDER_MODEL", "test")
+	t.Setenv("LOBSLAW_INIT_PROVIDER_API_KEY", "test")
+	t.Setenv("LOBSLAW_INIT_AUTH_ISSUER", " https://issuer.example ")
+	t.Setenv("LOBSLAW_INIT_AUTH_JWKS_URL", " https://issuer.example/jwks ")
+	ans := initAnswers{Dir: t.TempDir()}
+	if err := fillFromEnv(&ans); err != nil {
+		t.Fatal(err)
+	}
+	if err := runInit(ans); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(config.LoadOptions{Path: filepath.Join(ans.Dir, "config.toml"), SkipEnv: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Auth.Issuer != "https://issuer.example" || cfg.Auth.JWKSURL != "https://issuer.example/jwks" {
+		t.Fatalf("auth=%+v", cfg.Auth)
 	}
 }

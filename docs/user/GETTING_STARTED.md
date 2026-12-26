@@ -30,6 +30,39 @@ Interactive prompts produce:
 - `audit/` — JSONL audit log.
 - `certs/` — mTLS material (generated next).
 
+The gateway is disabled and REST is omitted by default. Supply both trimmed auth
+inputs explicitly to enable authenticated REST:
+
+```bash
+lobslaw init --auth-issuer https://issuer.example \
+  --auth-jwks-url https://issuer.example/.well-known/jwks.json
+```
+
+In `--non-interactive` mode, init reads `LOBSLAW_INIT_AUTH_ISSUER` and
+`LOBSLAW_INIT_AUTH_JWKS_URL`; explicit flags override those answers. Init never
+loads existing configuration files or `LOBSLAW__` runtime overrides for these inputs.
+A broken or overwritten configuration file therefore cannot block initialisation.
+
+Init copies these asymmetric settings into `[auth]`, sets `require_auth = true`,
+and adds the REST channel. Both settings are required together. Obtain a valid JWT
+from that issuer; init does not issue user credentials or generate JWT signing keys.
+See [REST and browser sign-in](CHANNELS.md) for token use and account enrolment.
+Without JWT configuration, init prints instructions for adding `[auth]` and the
+REST channel later, then enabling `[gateway]`. You can still configure Telegram as described below.
+
+For explicit anonymous development access on this machine, use:
+
+```bash
+lobslaw init --anonymous-rest
+```
+
+This writes `anonymous_rest_scope = "public"` and `allow_remote_anonymous = false`.
+Remote peers are refused. Do not put this mode behind a proxy or forward its port:
+loopback is checked against the direct connection, so a local proxy can appear local.
+Explicit authentication inputs conflict with this flag and cause init to stop.
+`anonymous_rest_scope` applies only to REST. `unknown_user_scope` remains empty,
+so unmapped Telegram and Slack users remain rejected.
+
 ## 2. mTLS bootstrap
 
 ```bash
@@ -54,9 +87,13 @@ This lets netns-isolated subprocesses dial the proxy. Skills without netns isola
 
 ## 4. Telegram channel
 
-In `config.toml`:
+In `config.toml`, enable the gateway and add the channel. REST remains strict with
+an empty `unknown_user_scope`; the gateway always mounts its base HTTP surface.
 
 ```toml
+[gateway]
+enabled = true
+
 [[gateway.channels]]
 type = "telegram"
 token_ref = "env:TELEGRAM_BOT_TOKEN"

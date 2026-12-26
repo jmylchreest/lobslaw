@@ -4,16 +4,38 @@ lobslaw exposes the agent loop to users through **channels**. Today there are RE
 
 ## REST
 
-Default. Mounts on the gateway HTTP port (8443 by default) at:
+Enable the gateway and configure authentication for REST. It mounts on the gateway HTTP port (8443 by default) at:
 
 - `POST /v1/uploads` — upload image/audio bytes with a valid JWT; return an upload ID
 - `POST /v1/messages` — send a message, get a reply
-- `GET /v1/plan` — see what's scheduled and in-flight (401 when `require_auth` is on and you are not signed in)
+- `GET /v1/plan` — see what's scheduled and in-flight (401 without authentication when `require_auth` is on or the default scope is empty)
 - `GET /v1/prompts/{id}` / `POST /v1/prompts/{id}/resolve` — inspect or answer a confirmation
 - `GET /v1/capabilities` — which surfaces this node has (does not grant access)
 - `POST /v1/session` — exchange a JWT for a login cookie; `DELETE /v1/session` revokes it
 - `GET /healthz`, `GET /readyz` — health probes (ungated)
 - `GET /readyz/raft` — ungated readiness probe for orchestrators; applies `/readyz` checks, then requires a local Raft voter with a known leader. Followers must successfully probe the current leader with a matching member ID and have a durable FSM watermark at least as high as the leader’s reported durable FSM watermark. Missing or failed probes fail closed. Leaders must have completed a post-election Raft barrier in their current term. Results are cached for up to one second; leader probes have a one-second timeout. Returns 200 with `{"status":"ready"}` or 503 with a status word (`starting`, `agent-not-configured`, `not-voter`, `no-leader` or `catching-up`), without indexes, member IDs or addresses. Nodes without local Raft use the same checks as `/readyz`.
+
+`lobslaw init` enables the gateway only when you supply explicit asymmetric JWT settings,
+or when you explicitly pass `--anonymous-rest` for local development.
+For authenticated REST, configure your issuer and its JWKS endpoint:
+
+```toml
+[gateway]
+enabled = true
+
+[[gateway.channels]]
+type = "rest"
+
+[auth]
+issuer = "https://issuer.example"
+jwks_url = "https://issuer.example/.well-known/jwks.json"
+require_auth = true
+allow_hs256 = false
+```
+
+Obtain a JWT from that issuer and set `LOBSLAW_TOKEN` for the curl examples below.
+Init creates no JWT signing keys or user credentials. See
+[init setup](GETTING_STARTED.md#1-lobslaw-init) for explicit flags and non-interactive environment variables.
 
 A body field named `user_id` is ignored. Who you are comes from the Bearer token or the login cookie, resolved to `[[user]].id`. To enrol a browser user, declare them under `[[user]]` with `[[user.channels]] type = "rest"` and `address` equal to their JWT `sub`. Logging in does not make them an operator.
 
@@ -26,16 +48,18 @@ To hold an actual conversation, pass a `session_id`. Requests sharing one get th
 ```bash
 curl -X POST https://localhost:8443/v1/messages \
   -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $LOBSLAW_TOKEN" \
   -d '{"message": "my name is james", "session_id": "cli-42"}'
 
 curl -X POST https://localhost:8443/v1/messages \
   -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $LOBSLAW_TOKEN" \
   -d '{"message": "what is my name?", "session_id": "cli-42"}'
 ```
 
 Pick the id yourself — anything stable and unique per conversation, containing no `:` or `/` (both are rejected with a 400). Reusing an id resumes that conversation; a fresh id starts a new one.
 
-Session ids are scoped to the authenticated caller, so two users who both pick `default` get two separate conversations and neither can read the other's. On a node with `require_auth = false` every caller is the same anonymous identity, and so shares one namespace — if REST is reachable by more than one person, authenticate it. Anonymous (tokenless) requests are accepted only from this machine; requests from other hosts are refused with a 401 unless you set `allow_remote_anonymous = true` under `[gateway]`, which is meant for nodes fronted by an authenticating proxy that verifies callers itself.
+Session ids are scoped to the authenticated caller, so two users who both pick `default` get two separate conversations and neither can read the other's. Anonymous callers share one identity and namespace — if REST is reachable by more than one person, authenticate it. Anonymous access requires `require_auth = false` and an explicit non-empty `gateway.anonymous_rest_scope` such as `public`. An empty or blank effective REST scope requires authentication even from loopback; `allow_remote_anonymous` cannot override it. Anonymous (tokenless) requests are accepted only from this machine; requests from other hosts are refused with a 401 unless you set `allow_remote_anonymous = true` under `[gateway]`, which is meant for nodes fronted by an authenticating proxy that verifies callers itself.
 
 ## Browser console
 
@@ -360,9 +384,16 @@ By default, the gateway rejects Telegram users who aren't explicitly allowed. Yo
 "1234567890"  = "family"
 ```
 
-For `gateway.unknown_user_scope`, `denied`, `deny`, `none` and `reject` are reserved
-rejection words (case-insensitive, with surrounding whitespace ignored). They reject
-unmapped Telegram and Slack users and require authentication for REST requests, even when
+`[gateway] anonymous_rest_scope` overrides `unknown_user_scope` for REST only
+when non-empty. When omitted or empty, REST uses `unknown_user_scope` for backwards
+compatibility. Whitespace-only overrides select strict mode. Telegram and Slack
+always use `unknown_user_scope`, so a REST-only `public` scope does not admit
+unmapped messaging users. `require_auth = true` still requires authentication.
+
+Empty or blank `gateway.unknown_user_scope` enables strict mode for messaging channels
+and for REST when `anonymous_rest_scope` is not set. The values
+`denied`, `deny`, `none` and `reject` are reserved rejection words (case-insensitive, with surrounding whitespace ignored). They reject
+unmapped Telegram and Slack users and require authentication for REST requests using that fallback, even when
 `require_auth = false`. Startup logs state that unknown users are rejected.
 Other scope names grant access subject to policy, including wildcard rules; a
 scope name alone does not restrict tools. Empty or whitespace-only channel mappings

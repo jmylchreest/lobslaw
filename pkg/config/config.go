@@ -1675,7 +1675,9 @@ type GatewayConfig struct {
 	HTTPPort            int                    `koanf:"http_port"`
 	Channels            []GatewayChannelConfig `koanf:"channels"`
 	ConfirmationTimeout time.Duration          `koanf:"confirmation_timeout"`
-	UnknownUserScope    string                 `koanf:"unknown_user_scope"`
+	// AnonymousRESTScope overrides the shared fallback for REST without admitting channel users.
+	AnonymousRESTScope string `koanf:"anonymous_rest_scope"`
+	UnknownUserScope   string `koanf:"unknown_user_scope"`
 
 	// AllowRemoteAnonymous admits tokenless REST peers off this machine, for a proxy that authenticates.
 	AllowRemoteAnonymous bool `koanf:"allow_remote_anonymous"`

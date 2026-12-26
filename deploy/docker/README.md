@@ -3,6 +3,18 @@
 Single-node compose deployment: a one-shot init container that signs
 this node's mTLS cert, the node itself, and a shell sidecar.
 
+The quick start deliberately enables anonymous development REST with
+`anonymous_rest_scope = "public"` and `allow_remote_anonymous = true`: Docker bridge
+connections appear remote to the process. Both Compose manifests publish the gateway
+on host loopback only. Keep that publication restricted; do not forward it or expose
+it through an unauthenticated proxy. An empty scope now requires authentication even
+on loopback and cannot be overridden by `allow_remote_anonymous`.
+
+The REST scope leaves `unknown_user_scope` empty, so unmapped Telegram and Slack
+users remain rejected. Before sharing the deployment, configure asymmetric `[auth]`
+with `require_auth = true`, clear `anonymous_rest_scope`, and set
+`allow_remote_anonymous = false`. See [channel authentication](../../docs/user/CHANNELS.md).
+
 ## Updating the container
 
 The node checks its persistent data format during normal startup. For compatible

@@ -46,6 +46,8 @@ type initAnswers struct {
 	ProviderAPIKey   string
 	SoulName         string
 	SoulPreset       string
+	AnonymousREST    bool
+	Auth             config.AuthConfig
 }
 
 func lobslawInit(args []string) {
@@ -53,10 +55,13 @@ func lobslawInit(args []string) {
 	dir := fs.String("dir", defaultInitDir(), "where to write config.toml, .env, SOUL.md, certs/")
 	nonInteractive := fs.Bool("non-interactive", envOr("LOBSLAW_NONINTERACTIVE", "") != "", "skip prompts; read values from LOBSLAW_INIT_* env vars")
 	force := fs.Bool("force", false, "overwrite existing files in --dir")
+	authIssuer := fs.String("auth-issuer", "", "existing JWT issuer for REST authentication")
+	authJWKSURL := fs.String("auth-jwks-url", "", "existing asymmetric JWT JWKS endpoint")
+	anonymousREST := fs.Bool("anonymous-rest", false, "enable anonymous REST development access from loopback only")
 	_ = fs.Parse(args)
 
 	// Collect answers.
-	ans := initAnswers{Dir: *dir}
+	ans := initAnswers{Dir: *dir, AnonymousREST: *anonymousREST}
 	if *nonInteractive {
 		if err := fillFromEnv(&ans); err != nil {
 			exitWith(fmt.Sprintf("init --non-interactive: %v", err))
@@ -66,6 +71,15 @@ func lobslawInit(args []string) {
 			exitWith(fmt.Sprintf("init: %v", err))
 		}
 	}
+
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "auth-issuer":
+			ans.Auth.Issuer = *authIssuer
+		case "auth-jwks-url":
+			ans.Auth.JWKSURL = *authJWKSURL
+		}
+	})
 
 	// Abort before clobbering, unless --force.
 	if !*force {
@@ -161,6 +175,8 @@ func fillFromEnv(ans *initAnswers) error {
 	ans.ProviderAPIKey = os.Getenv("LOBSLAW_INIT_PROVIDER_API_KEY")
 	ans.SoulName = envOr("LOBSLAW_INIT_SOUL_NAME", soul.DefaultName)
 	ans.SoulPreset = os.Getenv("LOBSLAW_INIT_SOUL_PRESET")
+	ans.Auth.Issuer = os.Getenv("LOBSLAW_INIT_AUTH_ISSUER")
+	ans.Auth.JWKSURL = os.Getenv("LOBSLAW_INIT_AUTH_JWKS_URL")
 
 	missing := []string{}
 	if ans.ProviderEndpoint == "" {
@@ -213,6 +229,14 @@ func promptSecret(r *bufio.Reader, question string) string {
 // runInit does the actual file writes + cert generation after
 // answers are collected.
 func runInit(ans initAnswers) error {
+	ans.Auth.Issuer = strings.TrimSpace(ans.Auth.Issuer)
+	ans.Auth.JWKSURL = strings.TrimSpace(ans.Auth.JWKSURL)
+	if (ans.Auth.Issuer == "") != (ans.Auth.JWKSURL == "") {
+		return errors.New("init REST authentication needs both auth.issuer and auth.jwks_url")
+	}
+	if ans.AnonymousREST && (ans.Auth.RequireAuth || ans.Auth.Issuer != "" || ans.Auth.AllowHS256 || ans.Auth.JWTSecretRef != "") {
+		return errors.New("anonymous REST conflicts with authentication inputs")
+	}
 	preset, err := soul.LookupVoicePreset(ans.SoulPreset)
 	if err != nil {
 		return err
@@ -312,6 +336,10 @@ func runInit(ans initAnswers) error {
 		return fmt.Errorf("write SOUL.md: %w", err)
 	}
 
+	if ans.Auth.JWKSURL == "" && !ans.AnonymousREST {
+		fmt.Println("REST is disabled. Set [auth] issuer and jwks_url for your existing JWT issuer, require_auth = true, then add [[gateway.channels]] type = \"rest\".")
+		fmt.Println("Set [gateway] enabled = true and use a valid JWT from that issuer; see docs/user/CHANNELS.md. For loopback-only development, rerun init with --anonymous-rest.")
+	}
 	return nil
 }
 
@@ -320,6 +348,7 @@ func runInit(ans initAnswers) error {
 // trip the "memory without snapshot target" guard in validateConfig.
 // Policy + scheduler + audit + gateway are all on; operators trim
 // anything they don't want after review.
+// The gateway stays off until asymmetric auth or explicit anonymous development is supplied.
 //
 // Where a default is a SECURITY posture rather than a convenience, the
 // template writes it out explicitly with the alternatives beside it —
@@ -434,12 +463,25 @@ capabilities = ["function-calling"]
 max_tool_calls_per_turn = {{.MaxToolCallsPerTurn}}
 
 [gateway]
-enabled              = true
+enabled              = {{.RESTEnabled}}
 http_port            = {{.GatewayHTTPPort}}
 confirmation_timeout = "{{.ConfirmationTimeout}}"
+{{if .AnonymousREST}}anonymous_rest_scope = "public"
+allow_remote_anonymous = false
+{{end}}
 
+{{if .RESTEnabled}}
 [[gateway.channels]]
 type = "rest"
+{{end}}
+
+{{if .AuthEnabled}}
+[auth]
+issuer = {{.AuthIssuer}}
+jwks_url = {{.AuthJWKSURL}}
+require_auth = true
+allow_hs256 = false
+{{end}}
 
 [soul]
 path = "{{.SoulPath}}"
@@ -490,7 +532,12 @@ func writeConfigTOML(path string, ans initAnswers, dataDir, auditDir, caCert, no
 		return fmt.Errorf("create %q: %w", path, err)
 	}
 	defer func() { _ = f.Close() }()
-	if err := tmpl.Execute(f, map[string]string{
+	if err := tmpl.Execute(f, map[string]any{
+		"RESTEnabled":      ans.AnonymousREST || ans.Auth.JWKSURL != "",
+		"AnonymousREST":    ans.AnonymousREST,
+		"AuthEnabled":      ans.Auth.JWKSURL != "",
+		"AuthIssuer":       strconv.Quote(ans.Auth.Issuer),
+		"AuthJWKSURL":      strconv.Quote(ans.Auth.JWKSURL),
 		"DataDir":          dataDir,
 		"AuditDir":         auditDir,
 		"CACert":           caCert,
