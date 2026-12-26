@@ -39,14 +39,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '26'
-      - name: Install verified Colophon and locked website dependencies
+      - name: Install Colophon
+        uses: jmylchreest/colophon@994f681b6ba39da8a4a610c0e855c4e262b6da08 # v0.0.53
+        with:
+          version: latest
+      - name: Install locked website dependencies
         run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 https://github.com/jmylchreest/colophon/releases/download/v0.0.40/colophon_0.0.40_linux_amd64.tar.gz -o colophon.tar.gz
-          echo '2548770469c521741a4a26a6670be73068e350d1250b9c4c25e8ec6582be23f0  colophon.tar.gz' | sha256sum -c -
-          tar -xzf colophon.tar.gz colophon
-          echo "COLOPHON=$RUNNER_TEMP/colophon" >> "$GITHUB_ENV"
-          cd "$GITHUB_WORKSPACE/website"
           npm ci --ignore-scripts
           echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Check both sites and the component gallery
