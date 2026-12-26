@@ -218,8 +218,9 @@ enabled              = true
 http_port            = 8443
 confirmation_timeout = "5m"
 # Local development: anonymous REST callers (lobslaw-local ask) get this
-# scope. The port is published on 127.0.0.1 only; remove this line and
-# sign in before exposing the gateway further.
+# scope. lobslaw-local also lets the host's requests in from the port
+# forwarder, but only while the port is published on loopback; remove
+# this line and sign in before exposing the gateway further.
 anonymous_rest_scope = "public"
 
 # Plaintext HTTP — no [gateway] TLS cert is configured and the port is
