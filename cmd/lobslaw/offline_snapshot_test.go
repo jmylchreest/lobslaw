@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -53,6 +54,30 @@ func TestOfflineForgetRefusedWithSnapshot(t *testing.T) {
 	err := memoryForget(ts.flags("--id", "src-1", "--apply"))
 	if !errors.Is(err, errOfflineSnapshot) {
 		t.Fatalf("memory forget --apply with a raft snapshot: got %v, want errOfflineSnapshot refusal", err)
+	}
+
+	ts.with(t, func(store *memory.Store) {
+		if rec := mustLoad(t, store, "src-1"); rec == nil {
+			t.Error("src-1 was deleted despite the refusal")
+		}
+	})
+}
+
+// TestOfflineForgetRefusedThroughSymlinkedStateDB: a symlinked --state-db must not dodge the guard.
+func TestOfflineForgetRefusedThroughSymlinkedStateDB(t *testing.T) {
+	ts := newTestStore(t)
+	seedCascade(t, ts)
+	withSnapshot(t, ts)
+
+	linkDir := t.TempDir()
+	linkPath := filepath.Join(linkDir, "state.db")
+	if err := os.Symlink(ts.path, linkPath); err != nil {
+		t.Fatalf("symlink state.db: %v", err)
+	}
+
+	err := memoryForget([]string{"--state-db", linkPath, "--memory-key-ref", "env:TEST_MEMORY_KEY", "--id", "src-1", "--apply"})
+	if !errors.Is(err, errOfflineSnapshot) {
+		t.Fatalf("memory forget --apply through a symlinked state.db with a raft snapshot: got %v, want errOfflineSnapshot refusal", err)
 	}
 
 	ts.with(t, func(store *memory.Store) {

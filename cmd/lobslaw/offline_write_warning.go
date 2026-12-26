@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path/filepath"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
@@ -40,9 +41,25 @@ var errOfflineSnapshot = errors.New("refused: this node has a raft snapshot, " +
 // the write is refused too rather than guessed at. The refusal closes with
 // a recovery pointing at something that actually exists for the command.
 func refuseOfflineWriteWithSnapshot(statePath, subcommand string) error {
-	present, err := memory.RaftSnapshotPresent(filepath.Dir(statePath))
+	suppliedDir := filepath.Dir(statePath)
+	present, err := memory.RaftSnapshotPresent(suppliedDir)
 	if err != nil {
 		return fmt.Errorf("%s: cannot check for a raft snapshot: %w", subcommand, err)
+	}
+	if !present {
+		// --state-db may be a symlink: bbolt writes the real file, so check its directory too.
+		resolvedPath, resolveErr := filepath.EvalSymlinks(statePath)
+		switch {
+		case errors.Is(resolveErr, fs.ErrNotExist):
+			// Nothing to resolve; the supplied directory above is the whole check.
+		case resolveErr != nil:
+			return fmt.Errorf("%s: cannot check for a raft snapshot: %w", subcommand, resolveErr)
+		case filepath.Dir(resolvedPath) != suppliedDir:
+			present, err = memory.RaftSnapshotPresent(filepath.Dir(resolvedPath))
+			if err != nil {
+				return fmt.Errorf("%s: cannot check for a raft snapshot: %w", subcommand, err)
+			}
+		}
 	}
 	if present {
 		return fmt.Errorf("%s: %w; %s", subcommand, errOfflineSnapshot, offlineRecovery(subcommand))
