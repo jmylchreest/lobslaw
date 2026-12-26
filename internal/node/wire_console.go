@@ -165,6 +165,9 @@ func (a *routineAdapter) TasksForOwners(owners []string) (map[string][]*lobslawv
 	for _, owner := range owners {
 		out[owner] = nil
 	}
+	if len(out) == 0 {
+		return out, nil
+	}
 	err := a.store.ForEach(memory.BucketScheduledTasks, func(_ string, raw []byte) error {
 		var rec lobslawv1.ScheduledTaskRecord
 		if err := proto.Unmarshal(raw, &rec); err != nil {

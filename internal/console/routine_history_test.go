@@ -140,3 +140,19 @@ func TestRoutineHistoryResolvesOwnerTaskState(t *testing.T) {
 		})
 	}
 }
+
+type failingRoutines struct{ RoutineAPI }
+
+func (failingRoutines) TasksForOwners([]string) (map[string][]*pb.ScheduledTaskRecord, error) {
+	return nil, errors.New("schedules unavailable")
+}
+
+// A caller with no bots needs no schedule read, so a failing store cannot hide their Hearth history.
+func TestRoutineHistorySkipsScheduleReadWithoutOwnedBots(t *testing.T) {
+	t.Parallel()
+	svc := New(Config{Bots: &testBots{rec: &pb.BotRecord{Id: "worker", Owner: "user:bob"}}, Routines: failingRoutines{}})
+	rows, err := historyReader(t, svc).RoutineHistory(t.Context(), &types.Claims{UserID: "alice"})
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("history without owned bots: %v %v", rows, err)
+	}
+}

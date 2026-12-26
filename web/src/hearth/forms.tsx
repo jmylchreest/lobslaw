@@ -1,6 +1,6 @@
 import { useActionState, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { SubmitButton, Switch, useAsyncAction } from "../components/ui";
+import { SubmitButton, Switch, useAsyncAction, useLoad } from "../components/ui";
 import { api, request } from "../api";
 import { PushControls } from "../components/PushControls";
 import { InstallApp } from "../components/Pwa";
@@ -457,27 +457,13 @@ const routineHistoryPollMs = 30_000;
 export function Schedules() {
   const { state, team, bots, mutate, setMessage } = useDesk();
   const workspaceZone = scheduleZone(state.prefs.timezone);
-  const [histories, setHistories] = useState<RoutineHistory[]>([]);
-  const [historyError, setHistoryError] = useState(false);
+  const { data: loadedHistories, error: historyError, reload: reloadHistories } = useLoad(() => request<RoutineHistory[]>("/v1/hearth/routine-history"));
+  const histories = historyError ? [] : loadedHistories ?? [];
+  // Routine history changes at most once per run, so it polls slowly rather than on every snapshot.
   useEffect(() => {
-    const controller = new AbortController();
-    const load = () => request<RoutineHistory[]>("/v1/hearth/routine-history", { signal: controller.signal }).then(rows => {
-      setHistories(rows);
-      setHistoryError(false);
-    }).catch(() => {
-      if (!controller.signal.aborted) {
-        setHistories([]);
-        setHistoryError(true);
-      }
-    });
-    void load();
-    // Routine history changes at most once per run, so it polls slowly rather than on every snapshot.
-    const timer = window.setInterval(() => void load(), routineHistoryPollMs);
-    return () => {
-      controller.abort();
-      window.clearInterval(timer);
-    };
-  }, []);
+    const timer = window.setInterval(() => void reloadHistories(), routineHistoryPollMs);
+    return () => window.clearInterval(timer);
+  }, [reloadHistories]);
   const botRoutines = histories.filter(row => row.source === "bot" && (!team || !row.team || row.team === team.id));
 
   const { run } = useAsyncAction();

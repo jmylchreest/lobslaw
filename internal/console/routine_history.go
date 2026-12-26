@@ -29,11 +29,14 @@ func (s *Service) RoutineHistory(ctx context.Context, claims *types.Claims) ([]t
 			owners = append(owners, "bot:"+bot.Id)
 		}
 	}
+	out := []types.RoutineHistory{}
+	if len(owners) == 0 {
+		return out, nil
+	}
 	byOwner, err := s.cfg.Routines.TasksForOwners(owners)
 	if err != nil {
 		return nil, fmt.Errorf("list bot routines: %w", err)
 	}
-	out := []types.RoutineHistory{}
 	for _, bot := range bots {
 		if bot.Owner != owner {
 			continue
