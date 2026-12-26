@@ -49,6 +49,7 @@ export interface ChatTurn {
   state: "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
   order?: number; event?: string; data?: Record<string, unknown>; created_at: string; updated_at: string;
   files?: MessageFile[];
+  checkpoint_available?: boolean; checkpoint_uncertain?: boolean;
 }
 export type LearnedChange = ConsoleLearnedChangeJson;
 export type LearnedReview = Require<ConsoleLearnedReviewJson, "id" | "name" | "revision" | "digest">;
@@ -241,6 +242,7 @@ export const api = {
   chatTurn: (id: string) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`),
   latestChatTurn: (bot: string, session_id = bot ? "" : "console") => request<{ turn: ChatTurn | null; reply_context_usage?: ContextUsage; reply_turn_id?: string; reply_durable_turn_id?: string }>(`/v1/chat-turns?bot=${encodeURIComponent(bot)}&session_id=${encodeURIComponent(session_id)}`),
   stopChatTurn: (id: string) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  resumeChatTurn: (id: string) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}/resume`, { method: "POST" }),
   uploadPolicy: () => request<UploadPolicy>("/v1/uploads"),
   removeUpload: (id: string) => request<void>(`/v1/uploads/${encodeURIComponent(id)}`, { method: "DELETE" }),
   pushConfig: () => request<{ public_key: string }>("/v1/push"),

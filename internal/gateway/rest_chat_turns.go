@@ -10,10 +10,13 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/lifecycle"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -34,11 +37,16 @@ func (s *Server) handleChatTurns(w http.ResponseWriter, r *http.Request) {
 	owner := authn.Claims.UserID
 	id := strings.TrimPrefix(r.URL.Path, "/v1/chat-turns")
 	if id != "" {
-		if !strings.HasPrefix(id, "/") || !chatRequestID.MatchString(id[1:]) {
+		if !strings.HasPrefix(id, "/") {
 			s.jsonErr(w, http.StatusNotFound, "turn not found")
 			return
 		}
-		id = id[1:]
+		// A trailing /resume claims the turn's checkpoint instead of reading it.
+		id, resume := strings.CutSuffix(id[1:], "/resume")
+		if !chatRequestID.MatchString(id) {
+			s.jsonErr(w, http.StatusNotFound, "turn not found")
+			return
+		}
 		turn := s.chatTurns.get(owner, id)
 		if turn == nil {
 			s.jsonErr(w, http.StatusNotFound, "turn not found")
@@ -47,10 +55,16 @@ func (s *Server) handleChatTurns(w http.ResponseWriter, r *http.Request) {
 		if !s.chatTurnVisible(r.Context(), authn.Claims, turn.Bot, w) {
 			return
 		}
-		switch r.Method {
-		case http.MethodGet:
+		switch {
+		case resume:
+			if r.Method != http.MethodPost {
+				s.jsonErr(w, http.StatusMethodNotAllowed, "POST required")
+				return
+			}
+			s.resumeChatTurn(w, r, authn, id)
+		case r.Method == http.MethodGet:
 			respondJSON(w, http.StatusOK, turn)
-		case http.MethodDelete:
+		case r.Method == http.MethodDelete:
 			respondJSON(w, http.StatusOK, s.chatTurns.stop(owner, id))
 		default:
 			s.jsonErr(w, http.StatusMethodNotAllowed, "GET or DELETE required")
@@ -70,6 +84,157 @@ func (s *Server) handleChatTurns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.createRetainedChatTurn(w, r, authn)
+}
+
+// chatTurnContext bounds a retained turn's execution: the journal's parent,
+// the execution ceiling, the credential expiry deadline and stream tracking.
+func (s *Server) chatTurnContext(authn requestAuth) (context.Context, context.CancelFunc) {
+	ctx, timeout := context.WithTimeout(s.chatTurns.ctx, chatTurnTimeout)
+	expiry := authn.Claims.ExpiresAt
+	if authn.LoginID != "" {
+		if login := s.logins.get(authn.LoginID); login != nil {
+			expiry = login.ExpiresAt
+		} else {
+			expiry = time.Now()
+		}
+	}
+	if !expiry.IsZero() {
+		var deadline context.CancelFunc
+		ctx, deadline = context.WithDeadline(ctx, expiry)
+		old := timeout
+		timeout = func() { deadline(); old() }
+	}
+	ctx, untrack := s.bindStream(ctx, authn.LoginID)
+	return ctx, func() { untrack(); timeout() }
+}
+
+// chatResumeFailed is the fixed client text when a claimed checkpoint cannot start a resumed run.
+const chatResumeFailed = "This reply could not be resumed. Review the conversation and send a new message."
+
+// localCheckpoints reports whether this node runs turns itself, so a checkpoint saved here can
+// be resumed here. A remote console or a remote runner continues elsewhere.
+func (s *Server) localCheckpoints() bool {
+	remote, ok := s.runner.(interface{ RunsElsewhere() bool })
+	return s.cfg.RemoteConsole == nil && (!ok || !remote.RunsElsewhere())
+}
+
+// resumeChatTurn claims an interrupted turn's checkpoint for a resumed reply.
+func (s *Server) resumeChatTurn(w http.ResponseWriter, r *http.Request, authn requestAuth, id string) {
+	owner := authn.Claims.UserID
+	saved := s.chatTurns.get(owner, id)
+	if saved == nil {
+		s.jsonErr(w, http.StatusNotFound, "chat turn not found")
+		return
+	}
+	if !s.localCheckpoints() {
+		s.jsonErr(w, http.StatusConflict, "This node cannot resume replies. Review the conversation and send a new message.")
+		return
+	}
+	// Re-resolve the saved request's context before claiming: a refusal must
+	// leave the interrupted turn untouched with its checkpoint intact.
+	job, ok := s.retainedChatJob(w, owner, saved.chatTurnRequest)
+	if !ok {
+		return
+	}
+	report, ok := s.retainedChatReport(w, owner, saved.chatTurnRequest)
+	if !ok {
+		return
+	}
+	// The resumed run reads the files the checkpoint transcript points at, so
+	// they must still exist: a restart sweeps unpinned uploads.
+	attachments, releaseUploads, err := s.uploads.acquire(owner, saved.UploadIDs, time.Now())
+	if err != nil {
+		s.jsonErr(w, http.StatusConflict, "The attached files are no longer available. Send the message again.")
+		return
+	}
+	ctx, stop := s.chatTurnContext(authn)
+	claimed, checkpoint, generation, err := s.chatTurns.claimResume(owner, id, stop)
+	if err != nil {
+		stop()
+		releaseUploads()
+		switch {
+		case errors.Is(err, errChatNotInterrupted):
+			s.jsonErr(w, http.StatusConflict, "This reply is not interrupted.")
+		case errors.Is(err, errChatNoCheckpoint):
+			s.jsonErr(w, http.StatusConflict, "This reply has no checkpoint to resume from.")
+		case errors.Is(err, errChatResumeExpired):
+			s.jsonErr(w, http.StatusConflict, "This reply is too old to resume. Review the conversation and send a new message.")
+		case errors.Is(err, errChatUncertainCheckpoint):
+			s.jsonErr(w, http.StatusConflict, "An action may have run after the last checkpoint. Review the conversation and send a new message.")
+		case errors.Is(err, errChatConversationBusy), errors.Is(err, errChatCapacity):
+			s.jsonErr(w, http.StatusConflict, err.Error())
+		default:
+			s.log.Error("chat checkpoint claim failed", "turn", id, "err", err)
+			s.jsonErr(w, http.StatusInternalServerError, chatResumeFailed)
+		}
+		return
+	}
+	var savedCheckpoint pb.Continuation
+	if err := proto.Unmarshal(checkpoint, &savedCheckpoint); err != nil {
+		s.failResume(w, owner, id, stop, releaseUploads, err)
+		return
+	}
+	continuation, err := turn.DecodeContinuation(&savedCheckpoint, s.cfg.DefaultBudget.Caps())
+	if err != nil {
+		s.failResume(w, owner, id, stop, releaseUploads, err)
+		return
+	}
+	ctx = context.WithValue(ctx, resumeClaimKey{}, resumeClaim{owner: owner, bot: claimed.Bot, session: claimed.SessionID, generation: generation, historySeq: claimed.historySeq})
+	go s.executeChatTurn(ctx, authn.Claims, claimed.chatTurnRequest, report, job, attachments, releaseUploads, stop, continuation)
+	respondJSON(w, http.StatusAccepted, claimed)
+}
+
+type resumeClaimKey struct{}
+
+// resumeClaim names the conversation a resume claimed and how many fresh turns it had then.
+type resumeClaim struct {
+	owner, bot, session string
+	generation          uint64
+	historySeq          uint64
+}
+
+// errResumeOvertaken stops a resumed run whose conversation took a newer message while it waited.
+// startedFrom checks a turn's stored history once it holds the conversation. A fresh turn
+// records the newest stored message; a resume stops if the shared transcript has gained one
+// since, for example a message answered through another gateway node.
+func (s *Server) startedFrom(ctx context.Context, owner string, stored []turn.Message) error {
+	var newest uint64
+	for _, m := range stored {
+		newest = max(newest, m.Seq)
+	}
+	if claim, ok := ctx.Value(resumeClaimKey{}).(resumeClaim); ok {
+		if newest > claim.historySeq {
+			return errResumeOvertaken
+		}
+		return nil
+	}
+	if id, ok := ctx.Value(retainedTurnKey{}).(string); ok {
+		s.chatTurns.noteHistory(owner, id, newest)
+	}
+	return nil
+}
+
+// retainedTurnKey carries the retained turn's id to the paths that start it.
+type retainedTurnKey struct{}
+
+var errResumeOvertaken = status.Error(codes.Aborted, "This conversation moved on, so the reply was not resumed. Review the conversation and send a new message.")
+
+// resumeOvertaken reports, once the resumed run holds the conversation's lease, whether a
+// fresh turn started after the claim.
+func (s *Server) resumeOvertaken(ctx context.Context) bool {
+	claim, ok := ctx.Value(resumeClaimKey{}).(resumeClaim)
+	return ok && s.chatTurns.movedOn(claim.owner, claim.bot, claim.session, claim.generation)
+}
+
+// failResume ends a turn the resume already claimed: it fails with the fixed text, the
+// decode detail reaches only the log, and the claim's cancel, uploads and wait group are released.
+func (s *Server) failResume(w http.ResponseWriter, owner, id string, stop context.CancelFunc, releaseUploads func(), err error) {
+	_ = s.chatTurns.event(owner, id, "error", chatErrorData(chatResumeFailed))
+	stop()
+	releaseUploads()
+	s.chatTurns.wg.Done()
+	s.log.Error("chat checkpoint resume failed", "turn", id, "err", err)
+	s.jsonErr(w, http.StatusInternalServerError, chatResumeFailed)
 }
 
 func (s *Server) createRetainedChatTurn(w http.ResponseWriter, r *http.Request, authn requestAuth) {
@@ -126,23 +291,7 @@ func (s *Server) createRetainedChatTurn(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	files := retainedChatFiles(attachments)
-	ctx, timeout := context.WithTimeout(s.chatTurns.ctx, chatTurnTimeout)
-	expiry := authn.Claims.ExpiresAt
-	if authn.LoginID != "" {
-		if login := s.logins.get(authn.LoginID); login != nil {
-			expiry = login.ExpiresAt
-		} else {
-			expiry = time.Now()
-		}
-	}
-	if !expiry.IsZero() {
-		var deadline context.CancelFunc
-		ctx, deadline = context.WithDeadline(ctx, expiry)
-		old := timeout
-		timeout = func() { deadline(); old() }
-	}
-	ctx, untrack := s.bindStream(ctx, authn.LoginID)
-	stop := func() { untrack(); timeout() }
+	ctx, stop := s.chatTurnContext(authn)
 	turn, created, err := s.chatTurns.create(owner, request, stop, files...)
 	if err != nil {
 		stop()
@@ -154,7 +303,7 @@ func (s *Server) createRetainedChatTurn(w http.ResponseWriter, r *http.Request, 
 		stop()
 		releaseUploads()
 	} else {
-		go s.executeChatTurn(ctx, authn.Claims, request, report, job, attachments, releaseUploads, stop)
+		go s.executeChatTurn(ctx, authn.Claims, request, report, job, attachments, releaseUploads, stop, nil)
 	}
 	respondJSON(w, http.StatusAccepted, turn)
 }
@@ -221,10 +370,16 @@ func (s *Server) chatTurnVisible(ctx context.Context, claims *types.Claims, bot 
 	return true
 }
 
-func (s *Server) executeChatTurn(ctx context.Context, claims *types.Claims, request chatTurnRequest, report string, job botChatJob, attachments []types.Attachment, releaseUploads func(), stop context.CancelFunc) {
+func (s *Server) executeChatTurn(ctx context.Context, claims *types.Claims, request chatTurnRequest, report string, job botChatJob, attachments []types.Attachment, releaseUploads func(), stop context.CancelFunc, resume *turn.Continuation) {
 	defer s.chatTurns.wg.Done()
 	defer stop()
 	defer releaseUploads()
+	if s.localCheckpoints() && s.chatTurns.dir != "" {
+		ctx = turn.WithCheckpointSink(ctx, func(checkpoint *pb.Continuation) error {
+			return s.chatTurns.checkpoint(claims.UserID, request.ID, checkpoint)
+		})
+		ctx = context.WithValue(ctx, retainedTurnKey{}, request.ID)
+	}
 	if strings.TrimSpace(request.Message) == "" {
 		request.Message = "Please examine the attached files."
 	}
@@ -269,10 +424,10 @@ func (s *Server) executeChatTurn(ctx context.Context, claims *types.Claims, requ
 				}
 			}
 		case request.Bot != "":
-			err = s.runBotChat(ctx, claims, request.Bot, request.Message, report, job, attachments, func() (chatEmitter, error) { return emit, nil })
+			err = s.runBotChat(ctx, claims, request.Bot, request.Message, report, job, attachments, func() (chatEmitter, error) { return emit, nil }, resume)
 		default:
 			var result messageResponse
-			result, err = s.runConsoleChat(ctx, claims, messageRequest{Message: request.Message, SessionID: request.SessionID, TurnID: request.ID}, attachments, func() chatResponder { return &retainedResponder{emit: emit} })
+			result, err = s.runConsoleChat(ctx, claims, messageRequest{Message: request.Message, SessionID: request.SessionID, TurnID: request.ID}, attachments, func() chatResponder { return &retainedResponder{emit: emit} }, resume)
 			if err == nil {
 				emit("final", protoMessageResponse(result))
 			}
@@ -290,9 +445,24 @@ func (s *Server) executeChatTurn(ctx context.Context, claims *types.Claims, requ
 	if turn != nil && activeChatTurn(turn.State) {
 		message := "The reply ended without a result. Review the conversation before sending again."
 		if err != nil {
-			message = "The reply was interrupted: " + err.Error()
+			s.log.Warn("retained chat turn interrupted", "turn", request.ID, "err", err)
+			message = "The reply was interrupted. Review the conversation before sending again; actions may already have run."
+			// A lost lease has fixed text, so the reader can see why the reply stopped.
+			switch {
+			case leaseLost(ctx, err):
+				message = "The reply was interrupted: " + ErrLeaseLost.Error() + ". Review the conversation before sending again; actions may already have run."
+			case errors.Is(err, errResumeOvertaken):
+				message = status.Convert(errResumeOvertaken).Message()
+			}
 		}
-		if saveErr := s.chatTurns.event(claims.UserID, request.ID, "error", chatErrorData(message)); saveErr != nil {
+		// Only a shutting-down journal interrupts a reply so it can be resumed. A
+		// timeout or credential expiry is an ordinary failure, and a lost lease
+		// means another node may own the conversation, so neither offers a resume.
+		event := "error"
+		if s.chatTurns.isClosed() && !leaseLost(ctx, err) {
+			event = "interrupted"
+		}
+		if saveErr := s.chatTurns.event(claims.UserID, request.ID, event, chatErrorData(message)); saveErr != nil {
 			s.log.Error("chat journal final write failed", "err", saveErr)
 		}
 	}
@@ -321,4 +491,13 @@ func (r *retainedResponder) event(name string, payload any) error {
 		return nil
 	}
 	return errors.New("unsupported retained chat event")
+}
+
+// leaseLost reports a lost conversation lease, locally or as the remote console's Aborted status.
+func leaseLost(ctx context.Context, err error) bool {
+	if errors.Is(err, ErrLeaseLost) || errors.Is(context.Cause(ctx), ErrLeaseLost) {
+		return true
+	}
+	st, ok := status.FromError(err)
+	return ok && st.Code() == codes.Aborted && strings.HasPrefix(st.Message(), ErrLeaseLost.Error())
 }

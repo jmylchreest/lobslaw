@@ -21,7 +21,8 @@ flowchart TB
     E -- No --> N[Run later chain steps]
     N --> O[Store selected answer in final assistant message]
     O --> F[Return assistant Reply]
-    E -- Yes --> G{For each<br/>ToolCall}
+    E -- Yes --> U[Mark saved continuation uncertain]
+    U --> G{For each<br/>ToolCall}
     G --> H[Budget.RecordToolCall]
     H --> I{Exceeded?}
     I -- Yes --> J[Return NeedsConfirmation with audience in continuation]
@@ -29,7 +30,8 @@ flowchart TB
     K --> L[Record egress bytes]
     L --> GC[Drain generation costs<br/>into turn budget]
     GC --> M[Append tool-role msg<br/>with ToolCallID]
-    M -.loop.-> D
+    M --> CP[Save private continuation after the complete batch]
+    CP -.loop.-> D
   end
 ```
 
@@ -133,6 +135,7 @@ sequenceDiagram
       Note over Agent: Run later chain steps; store selected answer in final assistant message
       Agent-->>Channel: Reply + BudgetState
     else tool_calls
+      Note over Agent: Mark any private continuation uncertain before dispatch
       loop each tool call
         Agent->>Budget: RecordToolCall
         alt budget exceeded
@@ -175,6 +178,7 @@ sequenceDiagram
           Note over Agent: append tool-role message<br/>with ToolCallID + wrap-untrusted(output)
         end
       end
+      Note over Agent: Save private continuation after the complete batch
       Note over Agent: loop back to LLM
     end
   end
@@ -184,6 +188,17 @@ sequenceDiagram
 ```
 
 ## Context budget
+
+Browser turns with a local journal attach a server-owned `turn.CheckpointSink`.
+The loop saves `EncodeContinuation` after each complete tool batch, independently
+of the optional model-generated context notes below. This carries the exact
+messages, spent budget, bot restrictions, audience and runtime provenance. A
+failed journal write stops execution. Before another batch or approval resume,
+the loop durably marks the previous snapshot uncertain, so a crash cannot hide
+possible later effects. Partial batches never replace it. The loop consumes the
+context sink before dispatching tools, preventing child turns from replacing the
+parent's snapshot. This context-only sink does not cross remote runner RPCs.
+See [resumable chat](RESUMABLE_CHAT.md) for retention and recovery limits.
 
 Replayed history is bounded before it reaches the wire, by
 `compute.ContextBudget` in `seedMessages`. It lives on the agent rather than the

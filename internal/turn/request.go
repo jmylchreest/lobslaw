@@ -36,6 +36,8 @@ type Request struct {
 	BotID               string
 	Stream              StreamObserver
 	SkipEpisodicIngest  bool
+	// CheckpointResume: this request continues a saved checkpoint, not an approved confirmation.
+	CheckpointResume bool
 }
 
 // Response is the per-turn output a channel renders.

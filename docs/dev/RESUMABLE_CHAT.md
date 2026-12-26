@@ -17,8 +17,26 @@ request-bound behavior for other clients.
 - `GET /v1/chat-turns/<id>`: state, latest event, public payload, timestamps and
   submitted message. States are running, waiting, completed, failed, cancelled,
   and interrupted.
+  Interrupted turns include `checkpoint_available: true` when a private execution
+  snapshot exists. `checkpoint_uncertain: true` means another tool batch began
+  after that snapshot without a durably recorded completion. These flags also
+  appear in discovery; neither flag grants execution authority.
 - `DELETE /v1/chat-turns/<id>`: explicit Stop. Cancels the runner and retains a
   cancellation receipt; already performed external effects are not undone.
+- `POST /v1/chat-turns/<id>/resume`: continues an interrupted turn from its
+  saved checkpoint, answering `202` with the turn JSON in state `running`.
+  Refusals are `409` with a fixed message (not interrupted, no checkpoint, an
+  action may have run after the checkpoint, the attached files are gone, the
+  record is too close to expiry, or this node runs turns remotely); an unknown
+  turn is `404`, and an unusable checkpoint `500` with a fixed message that
+  fails the turn. The claim consumes the checkpoint, so a retry never replays
+  it; a resumed turn keeps the saved spend and only ever narrows restrictions.
+  If a newer message starts in the conversation before the resumed run holds
+  it, or the shared transcript holds a message newer than the one the turn
+  started from (one answered through another gateway node), the resumed run stops instead of
+  continuing a stale transcript. Calls that ran before the interruption are
+  reported as attempted with an unknown outcome, since their results were not
+  saved.
 
 Authentication and cookie CSRF checks apply to every route. IDs are scoped to the
 authenticated owner. Bot ownership is checked on submission and retrieval,
@@ -36,18 +54,41 @@ messages/results. Creation is persisted before execution begins; results and
 pending confirmations are persisted before being served to reconnecting clients.
 The browser stores no transcript or bearer credential in localStorage.
 
-The journal retains up to 128 records for 24 hours, at most 512 KiB per record,
+The journal retains up to 128 records for 24 hours, at most 512 KiB of public state per record,
 with 16 concurrent turns globally and four per owner. There is one active turn
 per owner/conversation and a 15-minute execution ceiling, additionally bounded
 by credential expiry and existing runner budgets. Expired records are reaped on
 admission or startup. Capacity failures happen before execution.
 
+For local execution, each completed tool batch can add a private continuation of
+up to 2 MiB before JSON encoding to the encrypted record. The existing 512 KiB
+public record bound remains separate. The snapshot contains messages, spent
+budgets, restrictions and provenance, and never appears in public turn payloads.
+It is replaced atomically with the rest of the journal. Completion, failure,
+explicit Stop and a newer message in the same conversation remove it; expiry
+removes the whole record. The run retires its checkpoint before any reply is
+recorded, so a recorded reply is never replayed. A checkpoint write or size
+failure after the tool batch allows the turn to continue without a resumable
+checkpoint, since the checkpoint was already retired before any tool ran. If a
+final result or Stop cannot be saved, the stored record is removed so a restart
+cannot offer its older checkpoint. Remote
+console and remote runner RPCs do not carry this context-only sink.
+
 This journal belongs to the web gateway, including when execution is proxied to
 another node through `ChatConsole`. Reconnect to the same gateway. It is not a
 replicated work queue or cross-gateway failover mechanism.
 
-On a gateway restart, completed results remain readable. Unfinished records are
-marked interrupted and **never automatically executed again**: their external
+Only a gateway shutdown or crash leaves a turn interrupted; a timeout, expired
+credentials or a lost lease fail it. On a gateway restart, completed results
+remain readable. Unfinished records are marked interrupted and **never automatically executed again**: their external
 effects may already have occurred. The console directs the person to inspect the
 recorded conversation before starting new work. A backend disconnect is likewise
 reported as an interrupted reply rather than a silent empty message.
+
+Resume above is the explicit owner-triggered recovery: it re-resolves the saved
+request's authority before claiming, retains the strictest saved restrictions,
+charges the saved spend against the resuming node's current caps and rechecks
+policy. It refuses uncertain effects instead of replaying tools. Continue still
+sends the existing follow-up message; it does not load private execution state.
+The uncertainty flag records the post-checkpoint batch gap, not proof that every
+earlier tool succeeded or that a later provider call incurred no cost.

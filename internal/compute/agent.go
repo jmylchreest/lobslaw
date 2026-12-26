@@ -413,8 +413,10 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 
 // ProcessMessageRequest is the per-turn input.
 type ProcessMessageRequest struct {
-	replay              *turnReplay
-	contextFollowup     bool
+	replay          *turnReplay
+	contextFollowup bool
+	// checkpointResume marks a checkpoint resume, not an approval: keep its caps and turn start.
+	checkpointResume    bool
 	WorkRestrictions    *pb.WorkRestrictions   `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
@@ -1076,10 +1078,48 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	// Everything handed in was already recorded when the turn
 	// stopped for confirmation; only what the resumed leg appends
 	// is new.
-	return a.runLoop(ctx, req, msgs, &ProcessMessageResponse{TurnStartIndex: len(msgs)}, true)
+	turnStart := len(msgs)
+	resp := &ProcessMessageResponse{TurnStartIndex: turnStart}
+	if req.checkpointResume {
+		// Nothing of a checkpointed turn was recorded; point at the user message so the caller re-saves it.
+		resp.TurnStartIndex = currentTurnStart(msgs)
+		resp.ToolCalls = checkpointedInvocations(msgs[resp.TurnStartIndex:])
+	}
+	return a.runLoop(ctx, req, msgs, resp, true)
 }
 
 func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, resuming bool) (result *ProcessMessageResponse, runErr error) {
+	ctx, checkpointSink := turn.TakeCheckpointSink(ctx)
+	// settle retires the checkpoint once the run produces an answer: from then on the caller
+	// records the turn (transcript, memory, review), so replaying from the last tool round
+	// would repeat it. It runs before the answer's side effects, not after.
+	retired := false
+	if inner := checkpointSink; inner != nil {
+		checkpointSink = func(c *pb.Continuation) error {
+			err := inner(c)
+			if err == nil {
+				retired = c == nil
+			}
+			return err
+		}
+	}
+	settle := func() error {
+		if checkpointSink == nil || retired {
+			return nil
+		}
+		if err := checkpointSink(nil); err != nil {
+			return fmt.Errorf("mark turn checkpoint uncertain: %w", err)
+		}
+		return nil
+	}
+	// Any other exit that hands back a response (a confirmation pause, a budget stop) is
+	// recorded too. A failure here is backstopped by the journal clearing the checkpoint
+	// when the turn's final event is saved.
+	defer func() {
+		if result != nil && runErr == nil {
+			_ = settle()
+		}
+	}()
 	defer func() {
 		if err := turnAbandoned(ctx); err != nil {
 			runErr = err
@@ -1135,10 +1175,18 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// A pending batch also retains its untouched suffix: dropping those calls
 	// would hand the provider a transcript missing requested tool results.
 	if resuming {
+		if err := settle(); err != nil {
+			return resp, err
+		}
 		var err error
 		messages, err = a.resumeToolCalls(ctx, req, messages, resp, costs, attribution)
 		if err != nil || resp.NeedsConfirmation {
 			return resp, err
+		}
+		if err := saveDurableCheckpoint(ctx, checkpointSink, req, messages); err != nil {
+			// As after a tool round: the checkpoint was retired before these calls ran.
+			a.cfg.Logger.Warn("agent: durable checkpoint save failed after resumed calls; continuing without one",
+				"turn_id", req.TurnID, "err", err)
 		}
 	}
 
@@ -1156,6 +1204,9 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			return resp, err
 		}
 		if dec := req.Budget.Check(); dec.Exceeded {
+			if err := settle(); err != nil {
+				return resp, err
+			}
 			resp.NeedsConfirmation = true
 			resp.ConfirmationReason = fmt.Sprintf("budget exceeded on %s", dec.ExceededOn)
 			resp.BudgetState = req.Budget.State()
@@ -1179,6 +1230,9 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 		}
 		messages = sent
 		if err != nil {
+			if settleErr := settle(); settleErr != nil {
+				return resp, settleErr
+			}
 			return a.llmCallFailed(ctx, req, messages, resp, fallbackMessages, fallbackUsage, err)
 		}
 		resp.ContextUsage = chatResp.contextUsage
@@ -1195,6 +1249,9 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			return resp, err
 		}
 		if budgetDecision.Exceeded {
+			if err := settle(); err != nil {
+				return resp, err
+			}
 			resp.NeedsConfirmation = true
 			resp.ConfirmationReason = fmt.Sprintf("budget exceeded on %s", budgetDecision.ExceededOn)
 			resp.BudgetState = budgetDecision.Current
@@ -1239,11 +1296,18 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 				messages = next
 				continue
 			}
+			if err := settle(); err != nil {
+				return resp, err
+			}
 			return a.finishAnswer(ctx, req, messages, resp, chatResp.contextUsage)
 		}
 
 		// Once this round starts invoking tools, the prior answer no longer describes the turn.
 		fallbackMessages = nil
+		// Persist uncertainty before dispatch so a crash cannot make an old snapshot replayable.
+		if err := settle(); err != nil {
+			return resp, err
+		}
 		// Dispatch each tool call through the Executor. Results come
 		// back as tool-role messages for the next LLM round-trip.
 		for _, tc := range chatResp.ToolCalls {
@@ -1274,6 +1338,11 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			}
 			messages = append(messages, toolResultForTurn(ctx, tc, inv))
 		}
+		if err := saveDurableCheckpoint(ctx, checkpointSink, req, messages); err != nil {
+			// The checkpoint was retired before the tools ran, so a lost save costs only resumability.
+			a.cfg.Logger.Warn("agent: durable checkpoint save failed after tool round; continuing without one",
+				"turn_id", req.TurnID, "err", err)
+		}
 	}
 
 	// Loop exhausted without the LLM choosing to stop calling tools.
@@ -1281,6 +1350,9 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// swallowed, and the user saw nothing. Force a final summary
 	// turn with tools disabled so the user always gets a reply,
 	// even if it's "I tried X, Y, Z and couldn't finish."
+	if err := settle(); err != nil {
+		return resp, err
+	}
 	return a.finishExhaustedLoop(ctx, req, messages, resp)
 }
 

@@ -134,6 +134,78 @@ describe("interrupted turns", () => {
   });
 });
 
+describe("resumable turns", () => {
+  const interrupted = (overrides: Partial<ChatTurn> = {}): ChatTurn =>
+    ({ ...completed, id: "turn-i", state: "interrupted", event: "error", checkpoint_available: true, ...overrides });
+  const session = (bot: string) => hooks.sessions[bot] as unknown as
+    { busy: boolean; error: Error | null; resumable: boolean; messages: ChatMessage[] };
+
+  it("marks a checkpointed interrupted turn resumable, an uncertain one is not", async () => {
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    expect(session("bracken").resumable).toBe(true);
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted({ id: "turn-u", checkpoint_uncertain: true }) });
+    await chat.recover("bracken-2", "Bracken");
+    expect(session("bracken-2").resumable).toBe(false);
+  });
+
+  it("resumes an interrupted turn once and follows it to completion", async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    expect(session("bracken").resumable).toBe(true);
+    const resume = vi.spyOn(api, "resumeChatTurn").mockResolvedValue({ ...interrupted(), state: "running", event: "working", updated_at: "2026-12-06T12:01:00Z" });
+    vi.spyOn(api, "chatTurn").mockResolvedValue({ ...completed, id: "turn-i" });
+    const resuming = chat.resume("bracken", "Bracken");
+    await vi.advanceTimersByTimeAsync(1200);
+    await resuming;
+    expect(resume).toHaveBeenCalledExactlyOnceWith("turn-i");
+    const after = session("bracken");
+    expect(after.busy).toBe(false);
+    expect(after.error).toBeNull();
+    expect(after.resumable).toBe(false);
+    expect(after.messages.filter(m => m.from === "me")).toHaveLength(1);
+    expect(after.messages.at(-1)).toMatchObject({ id: "reply-turn-i", from: "bot", text: "Done" });
+  });
+
+  it("stops a resumed turn when Stop was pressed while the resume was pending", async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    const running = { ...interrupted(), state: "running", event: "working", updated_at: "2026-12-06T12:01:00Z" } as const;
+    let answer!: (turn: ChatTurn) => void;
+    vi.spyOn(api, "resumeChatTurn").mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    const stop = vi.spyOn(api, "stopChatTurn").mockResolvedValue({ ...running, state: "cancelled", event: "error" });
+    vi.spyOn(api, "chatTurn").mockResolvedValue({ ...running, state: "cancelled", event: "error" });
+    const resuming = chat.resume("bracken", "Bracken");
+    chat.stop("bracken");
+    expect(stop).not.toHaveBeenCalled();
+    answer(running);
+    await vi.advanceTimersByTimeAsync(1200);
+    await resuming;
+    expect(stop).toHaveBeenCalledExactlyOnceWith("turn-i");
+  });
+
+  it("shows the refusal and stays idle when resume is refused", async () => {
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new ApiError(409, "This reply has no checkpoint to resume from."));
+    await chat.resume("bracken", "Bracken");
+    const after = session("bracken");
+    expect(after.busy).toBe(false);
+    expect(after.resumable).toBe(false);
+    expect(after.error?.message).toBe("This reply has no checkpoint to resume from.");
+  });
+});
+
 describe("context meter", () => {
   const usage = { promptTokens: "9", windowTokens: "64" };
   const a = { id: "a", durableId: "durable-a", usage };
@@ -179,6 +251,9 @@ describe("turn ordering", () => {
     expect(supersededTurn(running, waiting)).toBe(false);
     expect(supersededTurn(waiting, completed)).toBe(false);
     expect(supersededTurn(stopped, waiting)).toBe(true);
+    const interrupted = { ...running, state: "interrupted" } as const;
+    expect(supersededTurn(interrupted, running)).toBe(false);
+    expect(supersededTurn(interrupted, completed)).toBe(true);
   });
 
   it("keeps a new approval prompt when the previous acknowledgement arrives late", () => {

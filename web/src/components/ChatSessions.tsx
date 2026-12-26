@@ -25,6 +25,8 @@ interface ChatSession {
   notice: string; error: Error | null; reconnecting: boolean;
   /** The last turn stopped before finishing (restart or lost journal), so it can be continued rather than resent. */
   interrupted: boolean;
+  /** The interrupted turn has a usable checkpoint, so its reply can be resumed instead of resent. */
+  resumable: boolean;
   /** How many requests the model works through before ours; null unless a "queued" event says otherwise. */
   ahead: number | null;
   contextUsage?: ContextUsage;
@@ -34,7 +36,7 @@ interface ChatSession {
   discoveredReply?: ReplyContext;
   ask: { id: string; reason: string; action?: string; resource?: string } | null;
 }
-const empty: ChatSession = { messages: [], historyLoaded: false, busy: false, working: false, draft: "", partial: "", liveReply: null, turnId: null, notice: "", ahead: null, error: null, interrupted: false, ask: null, reconnecting: false };
+const empty: ChatSession = { messages: [], historyLoaded: false, busy: false, working: false, draft: "", partial: "", liveReply: null, turnId: null, notice: "", ahead: null, error: null, interrupted: false, resumable: false, ask: null, reconnecting: false };
 
 const workingNotice = "Working on a reply. You can safely close this tab.";
 
@@ -71,6 +73,8 @@ const ChatContext = createContext<{
   sessions: Record<string, ChatSession>;
   /** `keepDraft` leaves the composer alone, for a send that is not the composer's text. */
   send: (botId: string, text: string, name: string, uploadIDs?: string[], files?: MessageFile[], report?: ReportReference, job?: string, keepDraft?: boolean) => Promise<void>;
+  /** Continues an interrupted turn from its saved checkpoint instead of resending the message. */
+  resume: (botId: string, name: string) => Promise<void>;
   stop: (botId: string) => void;
   recover: (botId: string, name: string) => Promise<void>;
   history: (botId: string, messages: ChatMessage[]) => void;
@@ -107,7 +111,8 @@ const activeTurn = (turn: Pick<ChatTurn, "state">) => turn.state === "running" |
 
 export function supersededTurn(shown: TurnSnapshot | undefined, turn: TurnSnapshot) {
   if (!shown) return false;
-  if (shown.id === turn.id) return !activeTurn(shown);
+  // A resumed reply keeps its id, so an interrupted copy yields to the running one.
+  if (shown.id === turn.id) return !activeTurn(shown) && !(shown.state === "interrupted" && activeTurn(turn));
   if (shown.order || turn.order) return (turn.order ?? 0) < (shown.order ?? 0);
   // Older gateways supplied only a wall-clock timestamp. Their UTC strings
   // retain sub-millisecond precision, unlike Date.parse.
@@ -195,7 +200,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         });
       }
       const active = activeTurn(turn);
-      const common = { ...s, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: null, interrupted: false, ahead: null,
+      const common = { ...s, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: null, interrupted: false, resumable: false, ahead: null,
         partial: active && !newAttempt ? s.partial : "",
         liveReply: active ? { id: replyId, at: nextMessageTime(messages, at + 1) } : null };
       if (turn.event === "needs_confirmation" && active) return { ...common, notice: "Your approval is needed to continue.", ask: {
@@ -220,7 +225,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         return { ...common, messages, replyContext, ...contextForMessages(messages, replyContext, s.discoveredReply), ask: null, notice: "Reply received." };
       }
       if (turn.event === "accepted") return { ...common, ask: null, notice: String(data.message ?? "Message joined an active turn."), messages: [...messages.filter((m) => m.id !== replyId), { kind: "said", id: replyId, from: "bot", text: String(data.message ?? "Message accepted."), at: at + 1, notice: true, debugOnly: true }] };
-      return { ...common, ask: null, notice: "Reply interrupted.", interrupted: turn.state === "interrupted", error: new Error(String(data.message ?? "The reply was interrupted. Review the conversation before sending again.")) };
+      return { ...common, ask: null, notice: "Reply interrupted.", interrupted: turn.state === "interrupted", resumable: turn.state === "interrupted" && !!turn.checkpoint_available && !turn.checkpoint_uncertain, error: new Error(String(data.message ?? "The reply was interrupted. Review the conversation before sending again.")) };
     });
     return true;
   }, [update]);
@@ -250,7 +255,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       catch (error) {
         if (controller.signal.aborted || !mounted.current) break;
         if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
-          update(botId, (s) => ({ ...s, busy: false, working: false, liveReply: null, ask: null, error, interrupted: false, reconnecting: false }));
+          update(botId, (s) => ({ ...s, busy: false, working: false, liveReply: null, ask: null, error, interrupted: false, resumable: false, reconnecting: false }));
           break;
         }
         update(botId, (s) => ({ ...s, reconnecting: true, notice: "Reconnecting… your reply continues on the server." }));
@@ -336,7 +341,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     }).catch((error: Error) => {
       const latest = newest.current.get(botId);
       if (watchers.current.get(botId) === controller && latest?.id === id && activeTurn(latest)) {
-        update(botId, (s) => ({ ...s, error, interrupted: false }));
+        update(botId, (s) => ({ ...s, error, interrupted: false, resumable: false }));
       }
     });
   }, [apply, update]);
@@ -346,7 +351,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     watchers.current.set(botId, controller);
     creating.current.set(botId, false);
-    update(botId, (s) => ({ ...s, turnId: null, busy: true, working: true, ask: null, error: null, interrupted: false, notice: "Sending your message…" }));
+    update(botId, (s) => ({ ...s, turnId: null, busy: true, working: true, ask: null, error: null, interrupted: false, resumable: false, notice: "Sending your message…" }));
     const id = requestID();
     try {
       // Retrying the same id recovers a lost creation response, never a second turn.
@@ -386,6 +391,37 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     }
   }, [update, watch, acceptUploads, recover, restoreReply, stopTurn]);
 
+  const resume = useCallback(async (botId: string, name: string) => {
+    if (watchers.current.has(botId)) return;
+    const turn = newest.current.get(botId);
+    if (!turn) return;
+    const controller = new AbortController();
+    watchers.current.set(botId, controller);
+    // Stop pressed before the resume answers is remembered, as for a new message.
+    creating.current.set(botId, false);
+    update(botId, (s) => ({ ...s, busy: true, working: true, ask: null, error: null, resumable: false, notice: "Resuming your reply…" }));
+    try {
+      const resumed = await api.resumeChatTurn(turn.id);
+      if (!mounted.current) return;
+      const shouldStop = creating.current.get(botId);
+      creating.current.delete(botId);
+      // A resumed turn keeps its id, so adopt it before the watch; a terminal
+      // snapshot under the same id would otherwise be treated as superseded.
+      newest.current.set(botId, resumed);
+      const watching = watch(botId, resumed, name, controller, false);
+      if (shouldStop && activeTurn(resumed)) stopTurn(botId, resumed.id);
+      await watching;
+    } catch (error) {
+      if (mounted.current) update(botId, (s) => ({ ...s, busy: false, working: false, resumable: false, error: error as Error }));
+    } finally {
+      if (watchers.current.get(botId) === controller) {
+        watchers.current.delete(botId);
+        creating.current.delete(botId);
+      }
+      if (mounted.current) void recover(botId, name);
+    }
+  }, [update, watch, recover, stopTurn]);
+
   const stop = useCallback((botId: string) => {
     if (creating.current.has(botId)) {
       creating.current.set(botId, true);
@@ -410,7 +446,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const answered = useCallback((botId: string, promptId: string) => update(botId, (s) => ({ ...s, ask: acknowledgePrompt(s.ask, promptId) })), [update]);
   const draft = useCallback((botId: string, value: string) => update(botId, (s) => ({ ...s, draft: value })), [update]);
   return (
-    <ChatContext value={{ sessions, send, stop, recover, history, answered, draft, viewing }}>
+    <ChatContext value={{ sessions, send, resume, stop, recover, history, answered, draft, viewing }}>
       {children}
     </ChatContext>
   );

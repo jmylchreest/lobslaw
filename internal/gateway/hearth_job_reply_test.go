@@ -14,9 +14,12 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/jmylchreest/lobslaw/internal/hearth"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // injectedStep is hob-authored progress text that tries to close the untrusted block.
@@ -185,5 +188,28 @@ func TestJobReplyRequestMatchesTheContractFixture(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("re-encoded %s", out)
+	}
+}
+
+// A resumed job reply runs under a new turn id; the job's thread must follow it there.
+func TestResumedJobReplyMovesTheJobThread(t *testing.T) {
+	h, err := hearth.Open(t.TempDir(), hearth.Options{Submit: func(context.Context, string, hearth.Job) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := hearthJob(t, h, "user:alice", "fern", "Pricing scan")
+	s := NewServer(RESTConfig{Hearth: h, Bots: &memBots{recs: map[string]*pb.BotRecord{"fern": {Id: "fern", Owner: "user:alice", Enabled: true}}}}, &resumeRecorder{})
+	reply := botChatJob{ID: job.ID, Request: "reply-1"}
+	if err := s.noteJobReply("alice", reply, "first-turn"); err != nil {
+		t.Fatal(err)
+	}
+	saved := &turn.Continuation{Messages: []turn.Message{{Role: "assistant", Content: "halfway"}}}
+	emit := func(string, proto.Message) {}
+	if err := s.runBotChat(t.Context(), &types.Claims{UserID: "alice"}, "fern", "Can you include March?", "", reply, nil, func() (chatEmitter, error) { return emit, nil }, saved); err != nil {
+		t.Fatal(err)
+	}
+	replies := hearthSnapshotJob(t, h, "user:alice", job.ID).Replies
+	if len(replies) != 1 || replies[0].ID != "reply-1" || replies[0].Turn == "first-turn" || replies[0].Turn == "" {
+		t.Fatalf("the job thread did not follow the resumed turn: %+v", replies)
 	}
 }

@@ -119,7 +119,7 @@ func (s *Server) handleBotChat(w http.ResponseWriter, r *http.Request, botID str
 		}
 
 		return emit, nil
-	})
+	}, nil)
 	if err != nil {
 		s.chatHTTPError(w, err)
 	}

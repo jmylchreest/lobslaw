@@ -130,8 +130,8 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // Marketing" is a sentence about a colleague, and the whole point of
   // this screen is that these read as people.
   const { data: roster } = useLoad(() => api.listBots(), []);
-  const { session, send: sendMessage, stop, history, answered, draft: saveDraft, showsReplies } = useBotChat(botId);
-  const { messages: said, draft, busy, working, partial, notice, error: sendErr, ask, liveReply, reconnecting, ahead, interrupted } = session;
+  const { session, send: sendMessage, resume: resumeTurn, stop, history, answered, draft: saveDraft, showsReplies } = useBotChat(botId);
+  const { messages: said, draft, busy, working, partial, notice, error: sendErr, ask, liveReply, reconnecting, ahead, interrupted, resumable } = session;
   const setDraft = (value: string) => saveDraft(botId, value);
   // The company view's "Ask for a briefing" arrives as a query
   // parameter rather than a sent message: it drops the words in the
@@ -393,7 +393,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
               })}
               {presentation?.pending}
               {ask && <Approval key={ask.id} ask={ask} onAnswered={() => answered(botId, ask.id)} />}
-              {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} />{interrupted && !busy && <button className="btn sm" onClick={() => { void sendMessage(botId, CONTINUE_INTERRUPTED, name, [], [], undefined, undefined, true); }}>Continue</button>}<button className="btn ghost sm" onClick={() => {
+              {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} />{interrupted && !busy && resumable && <button className="btn sm" onClick={() => { void resumeTurn(botId, name); }}>Resume</button>}{interrupted && !busy && !resumable && <button className="btn sm" onClick={() => { void sendMessage(botId, CONTINUE_INTERRUPTED, name, [], [], undefined, undefined, true); }}>Continue</button>}<button className="btn ghost sm" onClick={() => {
                 const last = [...said].reverse().find((message) => message.from === "me");
                 if (last) setDraft(last.text);
               }}>Use last message again</button></div>}

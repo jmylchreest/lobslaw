@@ -49,14 +49,14 @@ func (s *Server) ChatConsole(in *pb.ChatConsoleRequest, stream grpc.ServerStream
 	if in.GetBot() != "" {
 		err = s.runBotChat(ctx, claims, in.Bot, in.Message, "", botChatJob{}, nil, func() (chatEmitter, error) {
 			return func(name string, payload proto.Message) { _ = sink.event(name, payload) }, nil
-		})
+		}, nil)
 	} else {
 		req := messageRequest{Message: in.Message, SessionID: in.SessionId, TurnID: in.TurnId, Model: in.Model}
 		if req.TurnID == "" {
 			req.TurnID = "rest-" + ids.New()
 		}
 		var out messageResponse
-		out, err = s.runConsoleChat(ctx, claims, req, nil, func() chatResponder { return sink })
+		out, err = s.runConsoleChat(ctx, claims, req, nil, func() chatResponder { return sink }, nil)
 		if err == nil {
 			err = sink.send("final", protoMessageResponse(out))
 		}

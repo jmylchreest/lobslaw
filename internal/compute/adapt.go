@@ -29,7 +29,8 @@ func (a *Agent) Resume(ctx context.Context, req turn.Request, prior []turn.Messa
 	if err != nil {
 		return nil, err
 	}
-	if creq.Budget != nil {
+	// A checkpoint resume keeps its caps; only a just-approved confirmation relaxes them.
+	if creq.Budget != nil && !creq.checkpointResume {
 		creq.Budget.Relax()
 	}
 	resp, err := a.ResumeFromConfirmation(ctx, creq, prior)
@@ -45,6 +46,7 @@ func requestFromTurn(req turn.Request) (ProcessMessageRequest, error) {
 	return ProcessMessageRequest{
 		Message:             req.Message,
 		Claims:              req.Claims,
+		checkpointResume:    req.CheckpointResume,
 		Principal:           req.Principal,
 		TurnID:              req.TurnID,
 		Channel:             req.Channel,

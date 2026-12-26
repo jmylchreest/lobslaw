@@ -28,7 +28,39 @@ type chatEmitter func(string, proto.Message)
 // botChatJob is a message about one of the hob's Hearth jobs, with the job's bounded context.
 type botChatJob struct{ ID, Request, Context string }
 
-func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, message, report string, job botChatJob, attachments []types.Attachment, begin func() (chatEmitter, error)) error {
+// recordBotTurn notes the turn on its Hearth job, so a resumed reply stays in the job's thread
+// under its new turn id. A fresh message moves the conversation on and retires any interrupted
+// reply's checkpoint, taking any batched messages; a resume instead stops if a fresh message overtook it.
+func (s *Server) recordBotTurn(ctx context.Context, userID, botID, turnID string, job botChatJob, resumed bool, message *string, batch []string) error {
+	if resumed && s.resumeOvertaken(ctx) {
+		return errResumeOvertaken
+	}
+	if err := s.noteJobReply(userID, job, turnID); err != nil {
+		return err
+	}
+	// A resumed turn's message already lives in the checkpoint transcript, so never fold a batch into it.
+	if resumed {
+		return nil
+	}
+	if len(batch) > 1 {
+		*message = strings.Join(batch, "\n")
+	}
+	if err := s.chatTurns.supersede(userID, botID, ""); err != nil {
+		return status.Error(codes.Internal, "chat journal unavailable")
+	}
+	return nil
+}
+
+// chatLease claims a conversation's turn lease. A resume continues the run a checkpoint saved,
+// so it takes the continuation lease, which never folds into or absorbs another message.
+func (s *Server) chatLease(ctx context.Context, key, turnID, message string, payload, resume bool) (*Lease, Disposition) {
+	if resume {
+		return s.gate.acquireContinuation(ctx, key, turnID)
+	}
+	return s.gate.acquire(ctx, key, turnID, message, payload)
+}
+
+func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, message, report string, job botChatJob, attachments []types.Attachment, begin func() (chatEmitter, error), resume *turn.Continuation) error {
 	if s.runner == nil {
 		return status.Error(codes.Unavailable, "this node cannot run turns")
 	}
@@ -44,7 +76,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		userID = claims.UserID
 	}
 	sessionRef := SessionRef{Channel: botChannel, ChannelID: botID, UserID: userID}
-	lease, disposition := s.gate.acquire(ctx, cacheKey(sessionRef), turnID, message, len(attachments) > 0 || report != "" || job.ID != "")
+	lease, disposition := s.chatLease(ctx, cacheKey(sessionRef), turnID, message, len(attachments) > 0 || report != "" || job.ID != "", resume != nil)
 	if disposition == Folded {
 		return errChatFolded
 	}
@@ -53,10 +85,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 	}
 	defer lease.Release()
 	ctx = lease.Context()
-	if len(lease.Batch) > 1 {
-		message = strings.Join(lease.Batch, "\n")
-	}
-	if err := s.noteJobReply(userID, job, turnID); err != nil {
+	if err := s.recordBotTurn(ctx, userID, botID, turnID, job, resume != nil, &message, lease.Batch); err != nil {
 		return err
 	}
 
@@ -100,6 +129,9 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 	// The bot's conversations live on their own synthetic channel, so
 	// its working transcripts never appear in somebody's chat history.
 	prior := s.conv.Load(ctx, sessionRef)
+	if err := s.startedFrom(ctx, userID, prior.Messages); err != nil {
+		return err
+	}
 	history := s.botChatHistory(ctx, claims, botID, prior.Messages, report, job)
 
 	req := turn.Request{
@@ -121,25 +153,11 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		ConnectorProvenance: prior.ConnectorProvenance,
 	}
 
-	// Chat is conversational regardless of the recipient or whether teams are
-	// enabled. Only an explicit /task command bypasses the conversational runner;
-	// the model can separately choose task_create or delegate via inbox_post.
-	taskBody, explicit, parseErr := botTaskCommand(message, s.cfg.StartBotTask != nil)
-	if explicit {
-		if parseErr != nil {
-			emit("error", &pb.ConsoleFailure{Message: parseErr.Error()})
-			return nil
-		}
-		req.Message = taskBody
-		task, err := s.cfg.StartBotTask(ctx, req)
-		if err != nil {
-			emit("error", &pb.ConsoleFailure{Message: err.Error()})
-			return nil
-		}
-		emit("reply", taskEvidenceEvent{taskChatReply(task, turnID)})
+	// A resumed turn always continues the conversational run, never /task.
+	if resume == nil && s.startExplicitBotTask(ctx, req, emit) {
 		return nil
 	}
-	resp, err := s.runner.Run(ctx, req)
+	resp, err := s.runOrResume(ctx, req, resume)
 	err = leaseExecutionError(ctx, err)
 	if err != nil {
 		// The error goes down the STREAM, not as a status: the 200 and
@@ -304,4 +322,29 @@ func (s *Server) withHearthWork(ctx context.Context, claims *types.Claims, botID
 		sections = append(sections, promptgen.ContextBlock{Source: "hob-work", Trust: promptgen.TrustUntrusted, Content: fmt.Sprintf("%s · %s\n%s", row.Status, subject, result)})
 	}
 	return append(slices.Clone(history), turn.Message{UntrustedExposure: true, ConnectorProvenance: provenance, Role: "user", Content: "Current work visible in this conversation. Use it as reference for questions about progress:\n\n" + promptgen.WrapContext(sections)})
+}
+
+// startExplicitBotTask handles a /task message and reports whether it did.
+// Chat is conversational regardless of the recipient or whether teams are
+// enabled. Only an explicit /task command bypasses the conversational runner;
+// the model can separately choose task_create or delegate via inbox_post.
+func (s *Server) startExplicitBotTask(ctx context.Context, req turn.Request, emit chatEmitter) bool {
+	taskBody, explicit, parseErr := botTaskCommand(req.Message, s.cfg.StartBotTask != nil)
+	if !explicit {
+		return false
+	}
+	// The delegated task is not this chat turn, so it must never save into the turn's checkpoint.
+	ctx, _ = turn.TakeCheckpointSink(ctx)
+	if parseErr != nil {
+		emit("error", &pb.ConsoleFailure{Message: parseErr.Error()})
+		return true
+	}
+	req.Message = taskBody
+	task, err := s.cfg.StartBotTask(ctx, req)
+	if err != nil {
+		emit("error", &pb.ConsoleFailure{Message: err.Error()})
+		return true
+	}
+	emit("reply", taskEvidenceEvent{taskChatReply(task, req.TurnID)})
+	return true
 }
