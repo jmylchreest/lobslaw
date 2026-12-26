@@ -67,6 +67,11 @@ func sanitiseCustomCredentialURL(raw string) string {
 	return u.String()
 }
 
+// SanitizeField applies credential-key rules as well as text redaction to a value.
+func SanitizeField(key, value string) string {
+	return sanitizer.SanitiseAttr(nil, slog.String(key, value)).Value.String()
+}
+
 func SanitizeText(s string) string { return sanitizer.SanitiseText(s) }
 func SafeError(err error) error    { return logfilter.SanitiseError(err, sanitizer) }
 

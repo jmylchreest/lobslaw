@@ -12,6 +12,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/memory/memorytest"
+	"github.com/jmylchreest/lobslaw/internal/policy"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -227,5 +228,127 @@ func TestTaskSkillCheckpointPreservesDispatchAndParameters(t *testing.T) {
 	agent.cfg.Skills = nil
 	if _, _, e = agent.runToolCallWithPrepared(context.Background(), req, tc, inv.prepared); e == nil {
 		t.Fatal("skill approval moved to executor dispatch")
+	}
+}
+
+type changedCheckpointBackend struct {
+	TaskApprovalBackend
+	change func(*pb.TaskApprovalRecord)
+}
+
+func (b changedCheckpointBackend) ClaimTaskApproval(ctx context.Context, q *pb.ClaimTaskApprovalRequest) (*pb.ClaimTaskApprovalResponse, error) {
+	out, err := b.TaskApprovalBackend.ClaimTaskApproval(ctx, q)
+	if err == nil {
+		b.change(out.Record)
+	}
+	return out, err
+}
+
+func TestTaskRunnerRefusesChangedApprovalAuthorityAndInput(t *testing.T) {
+	for _, scenario := range []string{"unchanged", "revoked access", "changed ownership", "changed target", "changed secret", "missing binding"} {
+		t.Run(scenario, func(t *testing.T) {
+			env := newTestEnv(t)
+			memorytest.ActivateConnectorProvenance(t, env.store)
+			backend, err := memory.NewTaskApprovalStore(&taskTestLog{fsm: memory.NewFSM(env.store)}, env.store)
+			if err != nil {
+				t.Fatal(err)
+			}
+			created, err := backend.CreateTaskApproval(t.Context(), &pb.CreateTaskApprovalRequest{Owner: "user:alice", Actor: "bot:worker"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			agent, executor, _ := gatedAgent(t, &pb.PolicyRule{Id: "device-approval", Subject: "*", Action: "tool:exec", Resource: "device_set", Effect: "require_confirmation", Priority: 100})
+			reg := newTestCatalogue()
+			executor.registry = reg
+			if err := reg.Register(&types.ToolDef{Name: "device_set", Path: BuiltinScheme + "device_set", RiskTier: types.RiskReversible}); err != nil {
+				t.Fatal(err)
+			}
+			profile := &BotProfile{ID: "worker", Owner: "user:alice", IsCoordinator: true}
+			agent.cfg.Bots = staticBotResolver{p: profile}
+			agent.cfg.Provider = NewMockProvider(MockResponse{Content: "done"})
+			calls := 0
+			dispatcher := newTestDispatcher()
+			if err := dispatcher.Register("device_set", func(context.Context, map[string]string) ([]byte, int, error) { calls++; return []byte("saved"), 0, nil }); err != nil {
+				t.Fatal(err)
+			}
+			executor.SetBuiltins(dispatcher)
+			req := confirmRequest(t)
+			tc := ToolCall{ID: "device-call", Name: "device_set", Arguments: `{"target":"light.kitchen","state":"on"}`}
+			req.Bot, req.BotID, req.Principal = profile, profile.ID, profile.Principal()
+			req.Claims.UserID = "bot:worker"
+			inv, pending, err := agent.runToolCall(t.Context(), req, tc)
+			if err != nil || pending == nil {
+				t.Fatalf("prepare: %v %v", pending, err)
+			}
+			inv.prepared.Params["target"] = "light.kitchen"
+			inv.prepared.Params["password"] = "original-" + strings.Repeat("s", 6)
+			paused, err := PauseTask(t.Context(), backend, created.Record, req, &ProcessMessageResponse{NeedsConfirmation: true, ConfirmationAction: pending.Action, ConfirmationResource: pending.Resource, Messages: []Message{{Role: "assistant", ToolCalls: []ToolCall{tc}}, toolResultMessage(tc, inv)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			approved, err := backend.DecideTaskApproval(t.Context(), &pb.DecideTaskApprovalRequest{Id: paused.Id, Owner: paused.Owner, Revision: paused.Revision, Choice: pb.TaskApprovalChoice_TASK_APPROVAL_CHOICE_ONCE})
+			if err != nil {
+				t.Fatal(err)
+			}
+			runner := TaskRunner{Backend: backend, Agent: agent, Resolve: func(context.Context, string, string) (TaskAuthority, error) {
+				live := *profile
+				if scenario == "changed ownership" {
+					live.Owner = "user:bob"
+				}
+				return TaskAuthority{Claims: &types.Claims{UserID: "alice"}, Bot: &live, Caps: BudgetCaps{MaxToolCalls: 10}}, nil
+			}}
+			if scenario == "revoked access" {
+				executor.policy = nil
+				executor.cfg.PolicyFallback = func(context.Context, *types.Claims, string, string) (policy.Decision, error) {
+					return policy.Decision{Effect: types.EffectDeny, Reason: "revoked"}, nil
+				}
+			}
+			if scenario == "changed target" || scenario == "changed secret" || scenario == "missing binding" {
+				runner.Backend = changedCheckpointBackend{TaskApprovalBackend: backend, change: changeApprovalCheckpoint(scenario)}
+			}
+			result, err := runner.Resume(t.Context(), &pb.ClaimTaskApprovalRequest{Id: paused.Id, Owner: paused.Owner, Actor: paused.Actor, Revision: approved.Record.Revision})
+			checkChangedApprovalResume(t, scenario, calls, result, err)
+		})
+	}
+}
+
+// changeApprovalCheckpoint alters a stored approval the way each scenario's stale or tampered record would.
+func changeApprovalCheckpoint(scenario string) func(*pb.TaskApprovalRecord) {
+	return func(record *pb.TaskApprovalRecord) {
+		if scenario == "missing binding" {
+			record.Operation.PreparedFingerprint = ""
+			return
+		}
+		for _, message := range record.Continuation.Messages {
+			if p := message.PreparedToolCall; p != nil {
+				if scenario == "changed target" {
+					p.Params["target"] = "light.bedroom"
+				} else {
+					p.Params["password"] = "different-" + strings.Repeat("s", 6)
+				}
+			}
+		}
+	}
+}
+
+func checkChangedApprovalResume(t *testing.T, scenario string, calls int, result any, err error) {
+	t.Helper()
+	if scenario == "unchanged" {
+		if err != nil || calls != 1 {
+			t.Fatalf("unchanged approval did not dispatch: calls=%d err=%v result=%v", calls, err, result)
+		}
+		return
+	}
+	if calls != 0 {
+		t.Fatalf("changed authority/input dispatched %d calls", calls)
+	}
+	if scenario == "missing binding" && (err == nil || err.Error() != "this request was made before approvals showed exact parameters; it must be asked for again") {
+		t.Fatalf("legacy approval needs its own owner-facing message: %v", err)
+	}
+	if (scenario == "changed target" || scenario == "changed secret") && (err == nil || err.Error() != "approved task prepared call changed") {
+		t.Fatalf("changed call needs a distinct refusal: %v", err)
+	}
+	if scenario != "revoked access" && err == nil {
+		t.Fatal("changed authority/input was accepted")
 	}
 }

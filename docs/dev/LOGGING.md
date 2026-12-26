@@ -53,6 +53,8 @@ or output. The bounded prefix is used only for internal failover classification.
   pass through normal filtering. CLI `noticef` progress/confirmation messages are
   Info too: warn/error-only configurations intentionally suppress them. Successful
   progress is not promoted to Warning merely to bypass a configured level.
+- `logging.SanitizeField` applies credential-key rules to prepared approval
+  parameters as well as sanitising their values, including nested JSON and URLs.
 - `logging.SafeError` sanitizes errors returned from Telegram APIs, including
   transport errors, download URLs and HTTP response diagnostics. It retains
   `errors.Is` and `errors.As`; trusted code can unwrap the original error, so do

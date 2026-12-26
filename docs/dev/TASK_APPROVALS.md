@@ -47,13 +47,19 @@ these assertions. Owner-facing HTTP never accepts an owner from the body.
    the initial leg as well as resumed legs. Every child gets a new task scope.
 3. On `NeedsConfirmation`, call `compute.PauseTask` with the response and request.
    It saves the prepared invocation, transcript, supplied context, counters,
-   limits and pending operation before returning waiting metadata.
+   limits and pending operation before returning waiting metadata. The operation
+   includes effective parameters from the frozen prepared call, redacted with the
+   shared logging policy. A private fingerprint binds all prepared inputs,
+   including credentials hidden in that projection; owner metadata omits it.
 4. An owner lists or retrieves waiting tasks, then makes a revision-checked
    decision. Operation/risk grants and the decision commit in the same record.
    A decision cannot substitute new command arguments.
 5. A worker calls `TaskRunner.Resume`. The runner resolves **current** claims,
    tools and budget policy, claims the checkpoint, decodes it and resumes the
    saved turn. It preserves hook-rewritten parameters and rechecks policy.
+   A missing or changed prepared-call fingerprint refuses execution under the
+   saved approval. Legacy checkpoints without a binding need a fresh checkpoint;
+   an old approval never supplies a binding after the fact.
    Connector provenance and untrusted exposure survive the checkpoint; a private,
    exposed turn asks for approval before communicating or irreversible tools,
    even when a broad policy rule allows them. The pending operation names
@@ -494,14 +500,14 @@ sequenceDiagram
   Owner->>Web: GET task-approvals (login cookie)
   Web->>Backend: QueryConsole.task_approvals (verified identity)
   Backend->>Approval: ListTaskApproval (canonical owner)
-  Approval-->>Owner: Owner-visible state, operation, revision and budgets
+  Approval-->>Owner: State, redacted effective parameters, revision and budgets
   Owner->>Web: POST decide (revision, choice, bounded extra budget)
   Web->>Web: Authenticate and check Origin
   Web->>Backend: MutateConsole.decide_task_approval
   Backend->>Approval: DecideTaskApproval (owner from assertion)
   Approval-->>Owner: Ready, denied, or revision conflict
   Worker->>Approval: Claim ready checkpoint through shared runner
-  Worker->>Worker: Recheck current authority and resume saved operation
+  Worker->>Worker: Recheck current authority and prepared fingerprint, resume saved call
   Owner->>Web: Refresh task state independently of chat
   Approval-->>Owner: Result, transcript, receipts and recoverable flag
   alt outcome unknown with recoverable checkpoint

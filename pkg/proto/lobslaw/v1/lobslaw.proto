@@ -2894,6 +2894,9 @@ message TaskOperation {
   bool grantable = 6;
   repeated string labels = 7;
   bool requires_budget_extension = 8;
+  map<string, string> parameters = 9;
+  // Private binding is omitted from owner-facing metadata.
+  string prepared_fingerprint = 10;
 }
 
 // Zero means no extension in a decision; in limits it retains the existing
