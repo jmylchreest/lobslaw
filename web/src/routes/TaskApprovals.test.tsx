@@ -118,3 +118,23 @@ it("shows a generic reason when persisted exposure has no exposing tool", () => 
   expect(html).toContain("Exposed turn");
   expect(html).toContain("This turn read untrusted content.");
 });
+
+it("shows the frozen target and effective redacted parameters with once approval", () => {
+ const html = render("WAITING", { toolName: "device_set", action: "device:set", resource: "light.kitchen", parameters: { target: "light.kitchen", state: "on", brightness: "42", password: "[REDACTED]" } });
+ expect(html).toContain("light.kitchen");
+ expect(html).toContain("Effective parameters");
+ expect(html).toContain("brightness");
+ expect(html).toContain("42");
+ expect(html).toContain("[REDACTED]");
+ expect(html).toContain("Credentials and secrets are redacted.");
+ expect(html).toContain("Approve once");
+ expect(html).not.toContain("Allow this operation");
+ expect(html).not.toContain("for this task</button>");
+});
+
+it("omits effective parameters for an empty protobuf map", () => {
+  const html = render("WAITING", { action: "device:set", resource: "light.kitchen", parameters: {} });
+  expect(html).toContain("Requested operation");
+  expect(html).not.toContain("Effective parameters");
+  expect(html).not.toContain("Credentials and secrets are redacted.");
+});

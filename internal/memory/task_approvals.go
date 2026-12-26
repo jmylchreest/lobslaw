@@ -14,6 +14,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/commandrisk"
 	"github.com/jmylchreest/lobslaw/internal/ids"
+	"github.com/jmylchreest/lobslaw/internal/logging"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -169,6 +170,11 @@ func cloneTask(r *pb.TaskApprovalRecord) *pb.TaskApprovalRecord {
 }
 func taskMetadata(r *pb.TaskApprovalRecord) *pb.TaskApprovalRecord {
 	r = cloneTask(r)
+	if r.Operation != nil {
+		r.Operation.PreparedFingerprint = ""
+		r.Operation.Resource = logging.SanitizeText(r.Operation.Resource)
+		r.Operation.Summary = logging.SanitizeText(r.Operation.Summary)
+	}
 	r.Continuation = nil
 	r.Grants = nil
 	r.ClaimedBy = ""
@@ -282,6 +288,17 @@ func (s *TaskApprovalStore) PauseTaskApproval(ctx context.Context, q *pb.PauseTa
 	n.State = pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING
 	n.Operation = proto.Clone(q.Operation).(*pb.TaskOperation)
 	n.Continuation = proto.Clone(q.Continuation).(*pb.Continuation)
+	if !n.Operation.RequiresBudgetExtension {
+		for _, message := range n.Continuation.Messages {
+			p := message.PreparedToolCall
+			if p != nil && p.CallId == n.Operation.CallId && p.ToolName == n.Operation.ToolName && p.TurnId == q.TurnId {
+				if err := turn.ProjectTaskOperation(n.Operation, p); err != nil {
+					return nil, err
+				}
+				break
+			}
+		}
+	}
 	n.WorkRestrictions = turn.CombineRestrictions(n.WorkRestrictions, q.Continuation.WorkRestrictions)
 	n.Continuation.WorkRestrictions = n.WorkRestrictions
 	n.UntrustedExposure = n.UntrustedExposure || q.Continuation.UntrustedExposure

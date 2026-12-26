@@ -176,6 +176,11 @@ export function TaskCard({
           <pre className="task-operation">
             {operation.action} {operation.resource}
           </pre>
+          {operation.parameters && Object.keys(operation.parameters).length > 0 && <>
+            <h3 className="lbl">Effective parameters</h3>
+            <pre className="task-operation">{JSON.stringify(operation.parameters, null, 2)}</pre>
+            <p className="meta">Credentials and secrets are redacted.</p>
+          </>}
         </section>
       )}
       {(task.budgetSpent || task.budgetLimits) && (
