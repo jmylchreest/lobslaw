@@ -146,7 +146,8 @@ func (n *Node) wireGateway() error {
 		Soul:                 n.soulProvider,
 		TLSCert:              tlsCert,
 		TLSKey:               tlsKey,
-		DefaultScope:         gatewayRESTScope(n.cfg.Gateway),
+		DefaultScope:         n.cfg.Gateway.UnknownUserScope,
+		AnonymousScope:       n.cfg.Gateway.AnonymousRESTScope,
 		DefaultBudget:        n.budgetSource(),
 		JWTValidator:         n.jwtValidator,
 		RequireAuth:          n.cfg.Auth.RequireAuth,
@@ -775,12 +776,4 @@ func (n *Node) ReloadGatewayServices(services []config.GatewayServiceConfig) err
 		n.gatewaySrv.ReloadServices(resolved)
 	}
 	return nil
-}
-
-// gatewayRESTScope keeps REST development access separate from messaging channel authorisation.
-func gatewayRESTScope(cfg config.GatewayConfig) string {
-	if cfg.AnonymousRESTScope != "" {
-		return cfg.AnonymousRESTScope
-	}
-	return cfg.UnknownUserScope
 }

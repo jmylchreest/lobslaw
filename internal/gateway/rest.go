@@ -100,6 +100,10 @@ type RESTConfig struct {
 	// Empty or blank scopes require authentication, including on loopback.
 	DefaultScope string
 
+	// AnonymousScope, when set, replaces DefaultScope for tokenless callers only, so
+	// opening anonymous REST never changes the scope signed-in callers fall back to.
+	AnonymousScope string
+
 	// DefaultBudget yields the per-turn budget, read as each turn starts.
 	// Zero caps mean unlimited. Callers typically pass caps derived
 	// from config.Compute.Budgets.
@@ -280,10 +284,10 @@ func NewServer(cfg RESTConfig, runner turn.Runner) *Server {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	if rejectsUnknownUsers(cfg.DefaultScope) {
+	if rejectsUnknownUsers(cfg.anonymousScope()) {
 		cfg.Logger.Info("rest: unknown users are rejected")
 	}
-	if cfg.AllowRemoteAnonymous && !cfg.RequireAuth && !rejectsUnknownUsers(cfg.DefaultScope) {
+	if cfg.AllowRemoteAnonymous && !cfg.RequireAuth && !rejectsUnknownUsers(cfg.anonymousScope()) {
 		cfg.Logger.Warn("rest: anonymous requests are accepted from any address; only safe behind an authenticating proxy")
 	}
 	chatTurns := newChatTurns()
@@ -776,10 +780,10 @@ var ErrRemoteAnonymous = errors.New("anonymous requests are accepted only from t
 //     the caller via jsonErr. Good for internet-reachable deployments.
 //
 // A required request without a configured validator is refused.
-// Anonymous fallback above also requires a non-empty, non-rejecting DefaultScope.
+// Anonymous fallback above also requires a non-empty, non-rejecting anonymous scope.
 func (s *Server) authenticate(r *http.Request, required bool) (*types.Claims, error) {
 	// Strict scope requires credentials even for loopback and remote-anonymous opt-ins.
-	required = required || rejectsUnknownUsers(s.cfg.DefaultScope)
+	required = required || rejectsUnknownUsers(s.cfg.anonymousScope())
 	token := auth.ExtractBearer(r.Header.Get("Authorization"))
 	if s.serviceForToken(token) != nil {
 		return nil, errServiceCredential
@@ -839,7 +843,15 @@ func (s *Server) anonymousClaims(r *http.Request) (*types.Claims, error) {
 		s.log.Warn("rest: refusing anonymous access from a remote peer", "remote", r.RemoteAddr)
 		return nil, ErrRemoteAnonymous
 	}
-	return anonClaims(s.cfg.DefaultScope), nil
+	return anonClaims(s.cfg.anonymousScope()), nil
+}
+
+// anonymousScope is the scope a tokenless caller gets: AnonymousScope when set, else DefaultScope.
+func (c RESTConfig) anonymousScope() string {
+	if c.AnonymousScope != "" {
+		return c.AnonymousScope
+	}
+	return c.DefaultScope
 }
 
 // handlePrompt serves two sub-routes under /v1/prompts/:

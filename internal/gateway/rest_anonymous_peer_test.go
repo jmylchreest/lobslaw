@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	jwtlib "github.com/golang-jwt/jwt/v5"
+
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -124,5 +126,42 @@ func TestRESTBlankScopeRequiresAuthentication(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestAnonymousRESTScopeLeavesSignedInScope(t *testing.T) {
+	t.Parallel()
+	runner := &captureRunner{}
+	srv := startWebREST(t, runner, func(cfg *RESTConfig) {
+		cfg.RequireAuth = false
+		cfg.DefaultScope = "family"
+		cfg.AnonymousScope = "public"
+	})
+	base := webBaseURL(srv)
+	send := func(h http.Header) string {
+		t.Helper()
+		resp := doJSON(t, http.MethodPost, base+"/v1/messages", `{"message":"hi"}`, h)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("messages: %d", resp.StatusCode)
+		}
+		return runner.lastRequest().Claims.Scope
+	}
+	if got := send(nil); got != "public" {
+		t.Fatalf("anonymous scope=%q want public", got)
+	}
+	if got := send(http.Header{"Authorization": []string{"Bearer " + mintJWTWith(t, "alice@idp", jwtlib.MapClaims{"scope": "owner"})}}); got != "owner" {
+		t.Fatalf("scoped token scope=%q want owner", got)
+	}
+	unscoped := mintJWTWith(t, "alice@idp", jwtlib.MapClaims{"scope": nil})
+	if got := send(http.Header{"Authorization": []string{"Bearer " + unscoped}}); got != "family" {
+		t.Fatalf("unscoped token scope=%q want family", got)
+	}
+	login := doJSON(t, http.MethodPost, base+"/v1/session", "", http.Header{"Authorization": []string{"Bearer " + unscoped}})
+	cookie := loginCookie(login)
+	if cookie == nil {
+		t.Fatal("missing login cookie")
+	}
+	if got := send(cookieHeader(cookie, originFor(base))); got != "family" {
+		t.Fatalf("unscoped session scope=%q want family", got)
 	}
 }

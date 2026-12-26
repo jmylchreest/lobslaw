@@ -223,6 +223,7 @@ var reviewedStringLeaves = []string{
 	"gateway.default_timezone",
 	"gateway.incoming_dir",
 	"gateway.queue_mode",
+	"gateway.anonymous_rest_scope",
 	"gateway.unknown_user_scope",
 	"logging.format",
 	"logging.level",

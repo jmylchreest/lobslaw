@@ -681,11 +681,17 @@ optional model verdict.
 
 ## `[gateway]`
 
-`[gateway] anonymous_rest_scope` overrides `unknown_user_scope` for REST only
-when non-empty. When omitted or empty, REST uses `unknown_user_scope` for backwards
+`[gateway] anonymous_rest_scope` overrides `unknown_user_scope` for anonymous REST
+callers only, when non-empty. A signed-in caller whose token or session carries no
+scope still gets `unknown_user_scope`, so opening anonymous REST never changes what
+signed-in callers can do. When omitted or empty, REST uses `unknown_user_scope` for backwards
 compatibility. Whitespace-only overrides select strict mode. Telegram and Slack
 always use `unknown_user_scope`, so a REST-only `public` scope does not admit
 unmapped messaging users. `require_auth = true` still requires authentication.
+
+Upgrading: an existing config that leaves `unknown_user_scope` empty and relied on
+anonymous loopback REST now gets 401. Sign in, or set
+`anonymous_rest_scope = "public"` to keep the old local behaviour.
 
 Empty or blank `gateway.unknown_user_scope` enables strict mode for messaging channels
 and for REST when `anonymous_rest_scope` is not set. The values
