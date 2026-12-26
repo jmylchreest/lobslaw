@@ -1,4 +1,5 @@
 """Exercise the real Colophon publish split using only local directories."""
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -43,6 +44,12 @@ environments:
         assets = build.OUTPUT / "themes/press"
         expected = {"orchard-assets/" + p.name for p in assets.iterdir()
                     if p.suffix in {".webp", ".woff2", ".png", ".ico"}}
+        # Colophon records publisher compatibility on both destinations.
+        manifest = ".well-known/colophon.json"
+        for destination in (objects, worker):
+            metadata = json.loads((destination / manifest).read_text())
+            assert metadata["version"] and 0 < metadata["minimum_writer"] <= metadata["format"]
+        actual.remove(manifest)
         assert actual == expected and actual, actual ^ expected
         cover = worker / ("docs/v/current/index.html" if site == "handbook" else "index.html")
         assert f'{origin}/orchard-assets/wordmark-hob.webp' in cover.read_text()

@@ -4,7 +4,7 @@ One Colophon Press overlay builds [gethob.io](https://gethob.io) and [docs.getho
 
 ## Preview
 
-Use Node 26, Python 3.10+ and [Colophon v0.0.40](https://github.com/jmylchreest/colophon/releases/tag/v0.0.40). Set COLOPHON to an absolute executable path if the version on PATH differs. Run these commands from website/.
+Use Node 26, Python 3.10+ and [the latest stable Colophon release](https://github.com/jmylchreest/colophon/releases/latest). Set COLOPHON to an absolute executable path if the version on PATH differs. Run these commands from website/.
 
 ```sh
 npm ci

@@ -131,7 +131,7 @@ def build(site, publish=False):
         if site == "handbook":
             manifest = public / "docs/v/current/manifest.json"
             if not manifest.exists() or len(json.loads(manifest.read_text())) != count:
-                raise SystemExit("Incomplete manual. Use Colophon v0.0.40.")
+                raise SystemExit("Incomplete manual. Check the manifest and your Colophon version.")
         target = OUTPUT / site
         if target.exists():
             shutil.rmtree(target)
