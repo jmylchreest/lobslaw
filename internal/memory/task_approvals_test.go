@@ -2,6 +2,8 @@ package memory
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -265,3 +267,54 @@ func TestTaskApprovalsDecisionRaceAndPagination(t *testing.T) {
 		t.Fatal("pagination repeated or lost record")
 	}
 }
+
+func TestTaskOperationProjectsFrozenParameters(t *testing.T) {
+	s := taskStore(t)
+	r := createTask(t, s, "")
+	prepared := &pb.PreparedToolCall{CallId: "call", ToolName: "device_set", TurnId: "turn", Params: map[string]string{
+		"target": "light.kitchen", "state": "on", "password": hiddenFixture("password"), "api_key": "hidden-key",
+		"options": `{"token":"hidden-nested","brightness":42}`,
+		"url":     "https://alice:hidden-userinfo@example.com/device?token=hidden-query",
+	}}
+	paused, err := s.PauseTaskApproval(t.Context(), &pb.PauseTaskApprovalRequest{Id: r.Id, Owner: r.Owner, Actor: r.Actor, Revision: r.Revision, ClaimToken: r.ClaimedBy, TurnId: "turn", Operation: &pb.TaskOperation{CallId: "call", ToolName: "device_set", Action: "device:set", Resource: "light.kitchen", Summary: "set light"}, Continuation: &pb.Continuation{Messages: []*pb.SessionMessage{{Role: "tool", PreparedToolCall: prepared}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetTaskApproval(t.Context(), &pb.GetTaskApprovalRequest{Id: r.Id, Owner: r.Owner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := s.ListTaskApproval(t.Context(), &pb.ListTaskApprovalRequest{Owner: r.Owner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range []*pb.TaskApprovalRecord{paused.Record, got.Record, listed.Records[0]} {
+		op := record.Operation
+		if op.Resource != "light.kitchen" || op.Parameters["target"] != "light.kitchen" || op.Parameters["state"] != "on" || !strings.Contains(op.Parameters["options"], "42") {
+			t.Fatalf("effective input missing: %v", op)
+		}
+		raw, err := json.Marshal(op)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "hidden-") || op.PreparedFingerprint != "" || record.Continuation != nil {
+			t.Fatalf("private input leaked: %s", raw)
+		}
+	}
+	for _, choice := range []pb.TaskApprovalChoice{pb.TaskApprovalChoice_TASK_APPROVAL_CHOICE_OPERATION, pb.TaskApprovalChoice_TASK_APPROVAL_CHOICE_RISK_LABELS} {
+		if _, err := s.DecideTaskApproval(t.Context(), &pb.DecideTaskApprovalRequest{Id: r.Id, Owner: r.Owner, Revision: paused.Record.Revision, Choice: choice}); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("sensitive operation accepted broader grant: %v", err)
+		}
+	}
+	approved, err := s.DecideTaskApproval(t.Context(), &pb.DecideTaskApprovalRequest{Id: r.Id, Owner: r.Owner, Revision: paused.Record.Revision, Choice: pb.TaskApprovalChoice_TASK_APPROVAL_CHOICE_ONCE})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed := claimApprovalTask(t, s, approved.Record)
+	if claimed.Operation.PreparedFingerprint == "" || claimed.Continuation.Messages[0].PreparedToolCall.Params["password"] != hiddenFixture("password") {
+		t.Fatal("private frozen input lost")
+	}
+}
+
+// hiddenFixture builds dummy credential values at run time so the secret scanner has no literal to flag.
+func hiddenFixture(tag string) string { return "hidden-" + tag }

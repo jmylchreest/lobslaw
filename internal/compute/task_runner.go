@@ -92,6 +92,12 @@ func pauseTaskWithPolicy(ctx context.Context, backend TaskApprovalBackend, task 
 	req.UntrustedExposure = req.UntrustedExposure || resp.UntrustedExposure
 	req.ConnectorProvenance = resp.ConnectorProvenance
 	wire := EncodeContinuation(&TaskContinuation{Request: req, Messages: resp.Messages})
+	if !op.RequiresBudgetExtension {
+		_, idx, _ := pendingToolCall(resp.Messages)
+		if err := turn.ProjectTaskOperation(op, wire.Messages[idx].PreparedToolCall); err != nil {
+			return nil, err
+		}
+	}
 	// The response's counters are authoritative, including remote runners whose
 	// request budget object did not see the execution.
 	wire.SpentUsd = resp.BudgetState.SpendUSD
@@ -173,6 +179,9 @@ func (r *TaskRunner) Resume(ctx context.Context, q *pb.ClaimTaskApprovalRequest)
 			return pauseTaskWithPolicy(ctx, r.Backend, task, req, response, authority.Caps)
 		}
 	} else {
+		if err := checkApprovedPreparedCall(task, cont.Messages); err != nil {
+			return nil, err
+		}
 		ctx = WithTurnApproval(ctx, task.Operation.Action, task.Operation.Resource)
 	}
 	response, err := r.Agent.ResumeFromConfirmation(ctx, req, cont.Messages)
@@ -239,7 +248,29 @@ func resumedTaskBot(current *BotProfile, task *pb.TaskApprovalRecord) *BotProfil
 	return profile
 }
 
+// checkApprovedPreparedCall ties an approval to the frozen call the owner saw, so a changed call cannot run under it.
+func checkApprovedPreparedCall(task *pb.TaskApprovalRecord, messages []Message) error {
+	tc, idx, ok := pendingToolCall(messages)
+	if !ok || messages[idx].PreparedToolCall == nil || tc.ID != task.Operation.CallId {
+		return errors.New("approved task has no matching prepared call")
+	}
+	fingerprint, err := turn.PreparedFingerprint(task.Continuation.Messages[idx].PreparedToolCall)
+	if err != nil {
+		return err
+	}
+	if task.Operation.PreparedFingerprint == "" {
+		return errors.New("this request was made before approvals showed exact parameters; it must be asked for again")
+	}
+	if task.Operation.PreparedFingerprint != fingerprint {
+		return errors.New("approved task prepared call changed")
+	}
+	return nil
+}
+
 func validateResumedTaskBot(req ProcessMessageRequest, current *BotProfile, task *pb.TaskApprovalRecord) error {
+	if current != nil && current.Owner != task.Owner {
+		return errors.New("task bot ownership changed")
+	}
 	if current != nil && req.BotID != current.ID {
 		return errors.New("saved task bot changed")
 	}
