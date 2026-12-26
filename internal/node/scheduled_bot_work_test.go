@@ -151,6 +151,9 @@ func exerciseScheduledOccurrence(t *testing.T, n *Node, task *pb.ScheduledTaskRe
 	if task.Params["last_item_id"] == "" {
 		t.Fatal("scheduler did not admit visible work")
 	}
+	if len(task.History) != 1 || task.History[0].Outcome != "queued" || task.History[0].InboxItemId != task.Params["last_item_id"] {
+		t.Fatalf("scheduler lost durable occurrence: %v", task.History)
+	}
 	occurrence := task.Params["last_item_id"]
 	replay := proto.Clone(task).(*pb.ScheduledTaskRecord)
 	replay.NextRun = timestamppb.New(task.LastRun.AsTime())
@@ -196,4 +199,81 @@ func TestScheduledWorkRejectsChangedOwnerAndExplicitNotifyIsDurable(t *testing.T
 	if err := (botNotifier{n: n}).Send(t.Context(), notify.Notification{BotID: "worker", UserID: "bob", Body: "private"}); err == nil {
 		t.Fatal("bot notified another owner")
 	}
+}
+
+func TestBotRoutineHistoryTracksDispatchOutcomes(t *testing.T) {
+	n := scheduledContextNode(t, compute.NewMockProviderFunc(func(compute.ChatRequest, int) (compute.MockResponse, error) {
+		return compute.MockResponse{Content: "Done."}, nil
+	}))
+	if _, err := n.botSvc.Put(t.Context(), &pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	handlers := scheduler.NewHandlerRegistry()
+	if err := handlers.RegisterTask(scheduler.AgentTurnHandlerRef, n.runTaskAsAgentTurn); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC().Add(-time.Hour)
+	task := &pb.ScheduledTaskRecord{Id: "history", Name: "Check", Owner: "bot:worker", HandlerRef: scheduler.AgentTurnHandlerRef, Schedule: "0 9 * * *", Enabled: true, Params: map[string]string{"requested_by": "user:alice", "roles": "[]", "prompt": "Check.", "notify_on": "never"}}
+	fire := func(i int, want string) {
+		t.Helper()
+		sch, err := scheduler.NewScheduler(scheduler.Config{NodeID: n.cfg.NodeID, MaxSleep: 10 * time.Millisecond}, n.raft, handlers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		due := at.Add(time.Duration(i) * time.Minute)
+		task.NextRun, task.LastRun = timestamppb.New(due), nil
+		putTestSchedule(t, n, task)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- sch.Run(ctx) }()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			task = scheduleRecord(t, n, task.Id)
+			if task.LastRun != nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if len(task.History) != i+1 || task.History[0].Outcome != want || !task.History[0].At.AsTime().Equal(due) {
+			t.Fatalf("occurrence %d: %v", i, task.History)
+		}
+	}
+	fire(0, "queued")
+	if task.History[0].InboxItemId == "" {
+		t.Fatal("queued occurrence lost its inbox reference")
+	}
+	caller := turn.WithIdentity(t.Context(), turn.Identity{Principal: identity.Bot("worker"), BotID: "worker", BotOwner: identity.User("alice"), UserID: "alice"})
+	update, _ := n.builtinsRegistry.Get("schedule_update")
+	before := proto.Clone(task.History[0]).(*pb.ScheduledTaskRun)
+	if _, _, err := update(caller, map[string]string{"id": task.Id, "checkpoint": "keep", "history": `[{"outcome":"forged"}]`}); err != nil {
+		t.Fatal(err)
+	}
+	task = scheduleRecord(t, n, task.Id)
+	if len(task.History) != 1 || !proto.Equal(task.History[0], before) || task.Params["checkpoint"] != "keep" {
+		t.Fatal("client edit replaced server-written history")
+	}
+	create, _ := n.builtinsRegistry.Get("schedule_create")
+	out, _, err := create(caller, map[string]string{"name": "Cannot forge history", "when": "every 1h", "prompt": "Check.", "history": `[{"outcome":"forged"}]`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(out, &created); err != nil {
+		t.Fatal(err)
+	}
+	if len(scheduleRecord(t, n, created.ID).History) != 0 {
+		t.Fatal("client seeded occurrence history")
+	}
+	fire(1, "skipped: previous occurrence is still active")
+	setBotEnabled(t, n, "worker", false)
+	fire(2, "skipped: the Hob is switched off")
+	setBotEnabled(t, n, "worker", true)
+	task.Params["requested_by"] = "user:removed"
+	fire(3, "dispatch failed")
 }

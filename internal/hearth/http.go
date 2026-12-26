@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"sort"
@@ -130,6 +131,16 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, owner string) {
 				s.seed(owner)
 			}
 			result(w, s.snapshot(owner), nil)
+			return
+		}
+		if path == "routine-history" {
+			rows, err := s.RoutineHistory(r.Context(), owner)
+			if err != nil {
+				slog.Warn("routine history read failed", "err", err)
+				respond(w, http.StatusServiceUnavailable, map[string]string{"error": "routine history is unavailable"})
+				return
+			}
+			result(w, rows, nil)
 			return
 		}
 		if path == "search" {

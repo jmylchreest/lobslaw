@@ -79,6 +79,7 @@ User-data routes (`/v1/*` except login's Bearer exchange) return **401** when `R
 | `GET  /readyz` | Readiness — server bound + agent configured | 200, 503 |
 | `GET  /v1/prompts/<id>` | Fetch prompt state | 200, 401, 404, 409 (expired) |
 | `POST /v1/prompts/<id>/resolve` | Approve/deny a confirmation | 200, 400, 401, 404, 409 |
+| `GET /v1/hearth/routine-history` | Owner-authorised Hearth and bot occurrence histories, with referenced execution and approvals | 200, 401, 503 |
 | `GET  /v1/plan` | Upcoming commitments + scheduled tasks | 200, 401, 405, 500 |
 | `GET`, `POST /v1/bots/<id>/review-responsibilities` | List or create a Hob's review responsibilities and their discovery schedules (owner only; new ones are always shadow) | 200, 201, 400, 401, 403, 500, 503 |
 | `GET`, `PATCH`, `DELETE /v1/bots/<id>/review-responsibilities/<rid>` | Read, edit or retire one and its schedule at its current `revision` (`?revision=` on delete) | 200, 204, 400, 401, 403, 404, 409, 500, 503 |
