@@ -328,6 +328,9 @@ func mutateLearned(name string, args []string, fn func(*memory.OfflineSelfTaught
 
 	fmt.Printf("%s\n", path)
 	if *apply {
+		if err := refuseOfflineWriteWithSnapshot(path, name); err != nil {
+			return err
+		}
 		warnOfflineWrite(os.Stdout, name)
 	}
 	if err := fn(memory.NewOfflineSelfTaught(s), positional, *apply); err != nil {
@@ -515,6 +518,10 @@ func learnedRollback(args []string) error {
 		fmt.Println("\nDRY RUN — nothing was written. Re-run with --apply.")
 		return nil
 	}
+	if err := refuseOfflineWriteWithSnapshot(path, "learned rollback"); err != nil {
+		return err
+	}
+	warnOfflineWrite(os.Stdout, "learned rollback")
 	if err := st.Rollback(current, uint32(version)); err != nil {
 		return err
 	}

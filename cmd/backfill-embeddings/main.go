@@ -20,21 +20,26 @@
 // will not start at all — the one case where an offline path is the
 // only path.
 //
-// DELETIONS DO NOT SURVIVE A NODE RESTART. Writing straight to the
-// store bypasses raft, and the node rebuilds state from its log on
-// boot — so a PUT still in the log re-applies and resurrects any key
-// this tool deleted. New records survive (fresh ids, nothing in the
-// log contradicts them); removals come back.
+// WRITES REACH THIS NODE ONLY, AND THE NODE'S SNAPSHOT HAS THE LAST
+// WORD. Writing straight to the store bypasses raft: the write lands
+// in this node's state.db and survives the next start only while no
+// raft snapshot exists. Once a snapshot is on disk, the node restores
+// it over the whole database at boot and anything this tool wrote
+// since the snapshot was taken is undone without a word — which is
+// why the lobslaw CLI's offline subcommands refuse --apply once a
+// snapshot is present.
 //
 // Measured on the e2e rig: two --force runs back to back converge to
 // zero orphans, and a node restart between them brings the same five
-// keys back every time.
+// keys back every time — the restart restores the node's snapshot
+// over state.db, undoing the run before it.
 //
 // The consequence is narrow but real. Re-embedding works — every
-// record gets a current vector — but vectors stamped with the previous
-// model can reappear. They are unreachable by recall once their source
-// records are gone, so nothing returns them; they are simply litter
-// that a `memory forget` through raft, or a snapshot, would clear.
+// record gets a current vector — but a snapshot restored after the
+// run undoes it, and vectors stamped with the previous model come
+// back with the restored state. They are unreachable by recall once
+// their source records are gone, so nothing returns them; they are
+// simply litter that a `memory forget` through raft would clear.
 package main
 
 import (

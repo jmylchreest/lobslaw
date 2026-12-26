@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,7 +24,55 @@ const (
 	// SnapshotDir is the directory lobslaw hands to
 	// raft.NewFileSnapshotStore, directly under DataDir.
 	SnapshotDir = "snapshots"
+	// snapshotMetaFile is the marker hashicorp's file snapshot store
+	// writes into each completed snapshot directory. A directory still
+	// being installed sits beside it as <id>.tmp and carries no
+	// completed snapshot.
+	snapshotMetaFile = "meta.json"
+	// librarySnapshotDir is hashicorp's own "snapshots" component, nested
+	// beneath the base NewRaft hands NewFileSnapshotStore.
+	librarySnapshotDir = "snapshots"
 )
+
+// RaftSnapshotPresent reports whether dataDir holds at least one
+// completed raft snapshot. The store's base is <dataDir>/snapshots, but
+// hashicorp's file snapshot store nests its own "snapshots" folder below
+// that base, so completed snapshots sit at
+// <dataDir>/snapshots/snapshots/<id>/ with their meta.json marker inside.
+// A *.tmp directory is an install still in progress and does not count;
+// neither does a node that has never snapshotted, whose missing outer or
+// inner directory is not an error. Other read failures — including a
+// path that exists but is not a directory — are returned rather than
+// read as "none", so callers fail closed instead of writing into a state
+// a snapshot would replace at the next start.
+//
+// Deliberately does not use raft.NewFileSnapshotStore: that creates the
+// directory as a side effect, and every caller here is a read-only
+// check that must not disturb the node's data directory.
+func RaftSnapshotPresent(dataDir string) (bool, error) {
+	snapDir := filepath.Join(dataDir, SnapshotDir, librarySnapshotDir)
+	entries, err := os.ReadDir(snapDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("read %s: %w", snapDir, err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasSuffix(entry.Name(), ".tmp") {
+			continue
+		}
+		metaPath := filepath.Join(snapDir, entry.Name(), snapshotMetaFile)
+		if _, statErr := os.Stat(metaPath); statErr != nil {
+			if !errors.Is(statErr, os.ErrNotExist) {
+				return false, fmt.Errorf("stat %s: %w", metaPath, statErr)
+			}
+			continue
+		}
+		return true, nil
+	}
+	return false, nil
+}
 
 // RaftConfig holds the parameters for constructing a Raft node.
 type RaftConfig struct {

@@ -580,7 +580,11 @@ func policyRevokeApprovals(args []string) error {
 		}
 	}
 
-	if *apply {
+	if *apply && len(target) > 0 {
+		if err := refuseOfflineWriteWithSnapshot(path, "policy revoke-approvals"); err != nil {
+			return err
+		}
+		warnOfflineWrite(os.Stdout, "policy revoke-approvals")
 		for _, r := range target {
 			if err := s.Delete(memory.BucketPolicyRules, r.Id); err != nil {
 				return fmt.Errorf("delete %s: %w", r.Id, err)
