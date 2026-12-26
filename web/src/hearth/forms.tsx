@@ -1,6 +1,6 @@
 import { useActionState, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { SubmitButton, Switch, useAsyncAction } from "../components/ui";
+import { pollSerially, SubmitButton, Switch, useAsyncAction } from "../components/ui";
 import { api, request } from "../api";
 import { PushControls } from "../components/PushControls";
 import { InstallApp } from "../components/Pwa";
@@ -8,7 +8,8 @@ import { Button, chime, Portrait, useDesk } from "./Hearth";
 import { HobPicker, jobTaker } from "./HobPicker";
 import { carriedJob } from "./newJobDraft";
 import { botName } from "./presentation";
-import { date, hearthApi, previewSchedule, type JobInput, type Prefs, type ScheduleRequest } from "./model";
+import { date, hearthApi, previewSchedule, type JobInput, type Prefs, type ScheduleRequest, type RoutineHistory } from "./model";
+import { ScheduleHistory } from "./ScheduleHistory";
 import { Icon } from "./Icon";
 import { GitHubPanel } from "./GitHubPanel";
 import { browserTimeZone, isTimeZone, timeZoneOrBrowser } from "./timezone";
@@ -451,9 +452,34 @@ export function GiveJob() {
   );
 }
 
+const routineHistoryPollMs = 30_000;
+
 export function Schedules() {
   const { state, team, bots, mutate, setMessage } = useDesk();
   const workspaceZone = scheduleZone(state.prefs.timezone);
+  const [histories, setHistories] = useState<RoutineHistory[]>([]);
+  const [historyError, setHistoryError] = useState(false);
+  // Routine history changes at most once per run, so it polls slowly, one read at a time.
+  useEffect(() => {
+    const controller = new AbortController();
+    const stop = pollSerially(async () => {
+      try {
+        setHistories(await request<RoutineHistory[]>("/v1/hearth/routine-history", { signal: controller.signal }));
+        setHistoryError(false);
+      } catch {
+        if (!controller.signal.aborted) {
+          setHistories([]);
+          setHistoryError(true);
+        }
+      }
+    }, routineHistoryPollMs);
+    return () => {
+      stop();
+      controller.abort();
+    };
+  }, []);
+  const botRoutines = histories.filter(row => row.source === "bot" && (!team || !row.team || row.team === team.id));
+
   const { run } = useAsyncAction();
   function acts(section: string, id: string, action: string) {
     run(async () => {
@@ -489,11 +515,13 @@ export function Schedules() {
     .map((m) => m.next)
     .sort()[0];
   const scheduleList = (state.schedules || []).filter((a) => !team || a.team === team.id);
+  const hearthHistories = new Map(histories.filter(row => row.source === "hearth").map(row => [row.id, row]));
   // Older runs can outlive their jobs, which the workspace prunes; only link to jobs still kept.
   const keptJobs = new Set((state.jobs || []).map((j) => j.id));
   const nextRun = scheduleList
     .filter((s) => !s.paused && !s.completed)
     .map((s) => s.next)
+    .concat(botRoutines.filter(row => !row.paused && row.nextRun).map(row => row.nextRun!))
     .sort()[0];
   return (
     <div className="hb-page hb-schedules">
@@ -518,7 +546,7 @@ export function Schedules() {
             <div>
               <b>{a.title}</b>
               <small>
-                {botName(bots, a.bot)} · {(a.formats || []).map((f) => f.toUpperCase()).join(" / ") || "Inbox report"}
+                {botName(bots, a.bot)} · Hearth schedule{hearthHistories.get(a.id)?.owner && ` · ${hearthHistories.get(a.id)?.owner}`} · {(a.formats || []).map((f) => f.toUpperCase()).join(" / ") || "Inbox report"}
               </small>
             </div>
             <span className="hb-schedule-frequency">{routineFrequency(a, workspaceZone)}</span>
@@ -536,22 +564,22 @@ export function Schedules() {
               </Button>
             </div>
             {/* The server lists runs newest first, so unlike monitor checks this stays as it comes. */}
-            {!!a.history?.length && (
-              <details className="hb-schedule-history">
-                <summary>Run history</summary>
-                <ul className="hb-joblist">
-                  {a.history.map((h, i) => (
-                    <li key={`${h.at}-${i}`}>
-                      {date(h.at)} · {h.outcome}
-                      {h.manual && " · by hand"}
-                      {h.job && (keptJobs.has(h.job)
-                        ? <> · <Link className="hb-text-btn" to={`/jobs/${encodeURIComponent(h.job)}`}>Job</Link></>
-                        : " · job no longer kept")}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
+            <ScheduleHistory history={hearthHistories.get(a.id)?.history ?? a.history} keptJobs={keptJobs} />
+          </div>
+        ))}
+      </section>}
+
+      {historyError && <p role="status">Routine history is unavailable. Try again shortly.</p>}
+      {!!botRoutines.length && <section className="hb-table hb-schedule-table" aria-label="Bot routines">
+        <h2>Bot routines</h2>
+        {botRoutines.map(row => (
+          <div className="hb-table-row" key={row.id}>
+            <div><b>{row.title}</b><small>{botName(bots, row.bot)} · {row.owner}</small></div>
+            <span>{row.schedule} · {row.timezone}</span>
+            <span>{row.paused || !row.nextRun ? "—" : date(row.nextRun)}</span>
+            <span className="hb-version-label">{row.paused ? "Paused" : "Active"}</span>
+            <Link className="hb-text-btn" to={`/bots/${encodeURIComponent(row.bot)}`}>Open hob</Link>
+            <ScheduleHistory history={row.history} keptJobs={keptJobs} />
           </div>
         ))}
       </section>}

@@ -128,3 +128,22 @@ when it matches the retained unversioned log history; never guess mixed historie
 source, restore-mode acknowledgement and coordinated cluster upgrade. No fresh
 store or deletion is required for a supported history. Team state uses format 2;
 format 1 main stores upgrade through the same ordered migration registry.
+
+## Routine history
+
+`GET /v1/hearth/routine-history` combines the current owner's Hearth schedules
+with their bots' routines using `types.RoutineHistory`. It carries the source,
+owner, bot/team, time zone, next run, occurrence time and job/inbox/task references.
+`console.Service.RoutineHistory` requires both current bot ownership and the saved
+human requester; missing requesters and transferred routines stay hidden.
+
+References resolve only against the owner's workspace and matching inbox sender,
+recipient and requester. Owner-bound task reads supply execution and pending
+approval state without returning task results, grants or continuations. Missing,
+pruned or unreadable evidence stays unknown. A kept Hearth delivery proves only
+storage in Inbox; neither queue admission nor a completed task proves transport
+acceptance or human receipt. Delivery remains unknown without evidence.
+
+The web page shares `ScheduleHistory` for both sources. Recurrence and overlap
+remain with the existing schedulers; no merged scheduler or new event ledger is
+introduced. See aide decision `routine-occurrence-history`.

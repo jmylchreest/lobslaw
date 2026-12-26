@@ -5,6 +5,22 @@ import { botVars, initials } from "../theme";
 import { StateText, StatusMark } from "./Motion";
 
 /** Keep the lock synchronous: another click can arrive before pending renders. */
+// pollSerially runs load now and again `ms` after each run settles, so reads never overlap; load handles its own errors.
+export function pollSerially(load: () => Promise<void>, ms: number) {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const run = () => {
+    void load().catch(() => undefined).then(() => {
+      if (!stopped) timer = setTimeout(run, ms);
+    });
+  };
+  run();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
+
 export function useAsyncAction() {
   const [pending, startTransition] = useTransition();
   const running = useRef(false);

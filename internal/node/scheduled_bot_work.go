@@ -115,6 +115,7 @@ func (n *Node) dispatchBotSchedule(ctx context.Context, task *pb.ScheduledTaskRe
 	// Retain the intended occurrence even when a Raft acknowledgement is lost.
 	// The next tick checks that item before admitting overlapping work.
 	task.Params["last_item_id"] = id.String()
+	task.Params["last_dispatch_status"] = "dispatching"
 	item, err := n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{WorkRestrictions: restrictions, UntrustedExposure: task.UntrustedExposure, ConnectorProvenance: task.ConnectorProvenance,
 		Recipient: botID, Sender: "schedule:" + task.Id + ":" + mode, RequestedBy: owner,
 		TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK,

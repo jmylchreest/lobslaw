@@ -23,6 +23,8 @@ The header holds the tabs **Chat**, **Board**, **Inbox**, **Schedules**, **Files
 
 **Team** shows each hob’s status and current work: a request waiting on you, its progress, or its last delivery. An Activity timeline lists recent steps, pauses and deliveries. Hobs show their configured role description on Team; idle hobs are **Available**, including after a delivery.
 
+**Schedules** also lists your bot routines beside Hearth schedules. Expand **Run history** for recent dispatches, skips, execution and pending approvals. **Stored in Inbox** is workspace evidence; **Delivery: unknown** means there is no delivery evidence for that occurrence.
+
 **Appearance** in Settings switches between **System**, **Light** and **Dark**. System follows the device; the choice is saved in this browser.
 
 On a phone, the header has a **Chat** and **Board** switch and a row of hobs and open jobs. A banner names the first request that needs you; **Review** opens it. The bottom bar holds **Chat**, **Board**, **Inbox**, **Schedules** and **More**, which has Team, Files, All jobs, Settings, Search and Help.

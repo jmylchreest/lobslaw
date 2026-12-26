@@ -144,9 +144,6 @@ type ScheduleRun struct {
 	Manual  bool      `json:"manual,omitempty"`
 }
 
-// scheduleHistoryLimit bounds the kept runs so a frequent schedule cannot grow the workspace file.
-const scheduleHistoryLimit = 20
-
 // record keeps History ordered by At, newest first, so a late automatic run lands behind a newer manual one.
 // Among equal times the later-recorded run comes first. The oldest beyond scheduleHistoryLimit drop off.
 func (a *Schedule) record(run ScheduleRun) {

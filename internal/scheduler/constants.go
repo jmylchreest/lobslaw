@@ -4,6 +4,8 @@ import "time"
 
 // Package policy defaults, resource limits, and protocol bounds.
 const (
+	// taskHistoryLimit bounds server-written bot routine occurrence evidence.
+	taskHistoryLimit                      = 20
 	DefaultClaimTTL         time.Duration = 5 * time.Minute
 	DefaultMaxSleep         time.Duration = 60 * time.Second
 	DefaultWakeDebounce     time.Duration = 50 * time.Millisecond

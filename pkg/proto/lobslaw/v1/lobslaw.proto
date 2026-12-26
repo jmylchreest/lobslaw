@@ -1134,6 +1134,8 @@ message ScheduledTaskRecord {
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 17;
   WorkRestrictions work_restrictions = 18;
+  // Scheduler-owned occurrences; client mutation paths preserve this evidence.
+  repeated ScheduledTaskRun history = 19;
 }
 
 message InFlightWork {
@@ -3759,4 +3761,10 @@ message ContextOverflowBreakdown {
   uint64 summary = 4;
   uint64 replayed_history = 5;
   uint64 live_evidence = 6;
+}
+
+message ScheduledTaskRun {
+  google.protobuf.Timestamp at = 1;
+  string outcome = 2;
+  string inbox_item_id = 3;
 }

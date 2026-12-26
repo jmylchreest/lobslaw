@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -793,12 +794,33 @@ func (s *Scheduler) runTaskHandler(ctx context.Context, t *lobslawv1.ScheduledTa
 	if t.Params == nil {
 		t.Params = map[string]string{}
 	}
-	if err := lifecycle.Recover(s.log, func() error { return handler(ctx, t) }); err != nil {
+	at, atErr := s.taskNextRun(t, firedAt)
+	if atErr != nil {
+		at = firedAt
+	}
+	if strings.HasPrefix(t.Owner, "bot:") {
+		t.Params["last_dispatch_status"] = ""
+	}
+	err := lifecycle.Recover(s.log, func() error { return handler(ctx, t) })
+	if err != nil {
 		t.Params["last_error"] = err.Error()
 		s.log.Error("scheduler: task handler error",
 			"task_id", t.Id, "handler_ref", t.HandlerRef, "err", err)
 	} else {
 		t.Params["last_error"] = ""
+	}
+	if strings.HasPrefix(t.Owner, "bot:") {
+		outcome := t.Params["last_dispatch_status"]
+		if err != nil {
+			outcome = "dispatch failed"
+		} else if outcome == "" {
+			outcome = "dispatched"
+		}
+		run := &lobslawv1.ScheduledTaskRun{At: timestamppb.New(at), Outcome: outcome}
+		if status := t.Params["last_dispatch_status"]; status == "queued" || status == "dispatching" {
+			run.InboxItemId = t.Params["last_item_id"]
+		}
+		t.History = mergeTaskHistory(t.History, []*lobslawv1.ScheduledTaskRun{run})
 	}
 	s.completeTask(ctx, t, firedAt)
 }
@@ -868,6 +890,7 @@ func (s *Scheduler) completeTask(ctx context.Context, t *lobslawv1.ScheduledTask
 				merged.Params[key] = value
 			}
 		}
+		merged.History = mergeTaskHistory(current.History, t.History)
 		merged.LastRun = timestamppb.New(firedAt)
 		// A cadence edit/resume may have moved NextRun while the handler ran.
 		// Only advance the old slot if those scheduling fields are unchanged.

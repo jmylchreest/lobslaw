@@ -115,6 +115,7 @@ sequenceDiagram
   FSM->>FSM: current=A, expected="" → ErrClaimConflict
   FSM-->>B: error (claim lost)
   A->>A: dispatch handler
+  A->>Raft: Complete task, retaining bot occurrence history (revision CAS)
   Note over B: skip — loop continues
 ```
 
@@ -202,6 +203,20 @@ failure and clears on success. Bot tasks instead read the previous inbox item's
 result and error through `Params["last_item_id"]`. No new result field is stored.
 Checkpoint updates use the owner's ordinary tool authority; scheduler completion
 preserves them when merging a concurrent schedule update.
+
+Bot schedules retain the newest 20 occurrences in `ScheduledTaskRecord.history`.
+The scheduler records due time, a fixed dispatch outcome and the occurrence inbox
+reference after the handler, including overlap skips, switched-off skips and errors.
+Occurrence time is the retry key; completion merges history through its revision
+CAS retries while retaining concurrent operator edits. Schedule tools construct or
+edit allowlisted fields, so callers cannot supply or replace this evidence. The
+limit lives in `internal/scheduler/constants.go`; Hearth keeps its own limit in
+`internal/hearth/constants.go`.
+
+The Schedules page reads both histories through an owner-authorised projection.
+This leaves cron anchoring, Hearth cadence and both overlap rules unchanged.
+See [console operations](CONSOLE_OPERATIONS.md#routine-history) and the
+`routine-occurrence-history` aide decision.
 
 Bot briefs retain their inbox reference and `notify_on` instructions. User
 notification behaviour is unchanged: their handler has no automatic outcome
