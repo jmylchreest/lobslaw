@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	jwtlib "github.com/golang-jwt/jwt/v5"
+
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -36,7 +38,7 @@ func TestAnonymousPeerGate(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			cfg := RESTConfig{AllowRemoteAnonymous: tc.allowRemote}
+			cfg := RESTConfig{DefaultScope: "public", AllowRemoteAnonymous: tc.allowRemote}
 			if tc.validator {
 				cfg.JWTValidator = webAuthValidator(t)
 			}
@@ -69,7 +71,7 @@ func TestAnonymousPeerGate(t *testing.T) {
 // A remote anonymous POST /v1/messages gets 401 with the fixed message and never the peer address.
 func TestAnonymousPeerRemoteRefused(t *testing.T) {
 	t.Parallel()
-	srv := NewServer(RESTConfig{}, &captureRunner{})
+	srv := NewServer(RESTConfig{DefaultScope: "public"}, &captureRunner{})
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"message":"write"}`))
 	// httptest.NewRequest defaults RemoteAddr to 192.0.2.1:1234 — a remote peer.
@@ -83,5 +85,83 @@ func TestAnonymousPeerRemoteRefused(t *testing.T) {
 	}
 	if strings.Contains(body, "192.0.2.1") {
 		t.Fatalf("peer address leaked into the response: %s", body)
+	}
+}
+
+func TestRESTBlankScopeRequiresAuthentication(t *testing.T) {
+	t.Parallel()
+	for _, scope := range []string{"", " \t\n"} {
+		for _, remote := range []string{"127.0.0.1:5000", "[::1]:5000", "192.168.1.20:5000"} {
+			for _, allowRemote := range []bool{false, true} {
+				for _, validator := range []bool{false, true} {
+					cfg := RESTConfig{DefaultScope: scope, AllowRemoteAnonymous: allowRemote}
+					if validator {
+						cfg.JWTValidator = webAuthValidator(t)
+					}
+					runner := &captureRunner{}
+					srv := NewServer(cfg, runner)
+					for _, token := range []string{"", "Bearer invalid"} {
+						r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"message":"hello"}`))
+						r.RemoteAddr = remote
+						r.Header.Set("Authorization", token)
+						w := httptest.NewRecorder()
+						srv.handleMessages(w, r)
+						if validator && token != "" && w.Body.String() != "{\"error\":\"token validation failed\"}\n" {
+							t.Errorf("token validation details reached the response: %s", w.Body.String())
+						}
+						if w.Code != http.StatusUnauthorized || runner.lastRequest().Message != "" {
+							t.Errorf("scope=%q remote=%s allowRemote=%v validator=%v token=%q: status=%d; turn=%q", scope, remote, allowRemote, validator, token, w.Code, runner.lastRequest().Message)
+						}
+					}
+					if validator {
+						r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"message":"hello"}`))
+						r.RemoteAddr = remote
+						r.Header.Set("Authorization", "Bearer "+mintJWTWith(t, "alice", nil))
+						w := httptest.NewRecorder()
+						srv.handleMessages(w, r)
+						if w.Code != http.StatusOK || runner.lastRequest().Claims.UserID != "alice" {
+							t.Errorf("valid token refused: status=%d body=%s", w.Code, w.Body.String())
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestAnonymousRESTScopeLeavesSignedInScope(t *testing.T) {
+	t.Parallel()
+	runner := &captureRunner{}
+	srv := startWebREST(t, runner, func(cfg *RESTConfig) {
+		cfg.RequireAuth = false
+		cfg.DefaultScope = "family"
+		cfg.AnonymousScope = "public"
+	})
+	base := webBaseURL(srv)
+	send := func(h http.Header) string {
+		t.Helper()
+		resp := doJSON(t, http.MethodPost, base+"/v1/messages", `{"message":"hi"}`, h)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("messages: %d", resp.StatusCode)
+		}
+		return runner.lastRequest().Claims.Scope
+	}
+	if got := send(nil); got != "public" {
+		t.Fatalf("anonymous scope=%q want public", got)
+	}
+	if got := send(http.Header{"Authorization": []string{"Bearer " + mintJWTWith(t, "alice@idp", jwtlib.MapClaims{"scope": "owner"})}}); got != "owner" {
+		t.Fatalf("scoped token scope=%q want owner", got)
+	}
+	unscoped := mintJWTWith(t, "alice@idp", jwtlib.MapClaims{"scope": nil})
+	if got := send(http.Header{"Authorization": []string{"Bearer " + unscoped}}); got != "family" {
+		t.Fatalf("unscoped token scope=%q want family", got)
+	}
+	login := doJSON(t, http.MethodPost, base+"/v1/session", "", http.Header{"Authorization": []string{"Bearer " + unscoped}})
+	cookie := loginCookie(login)
+	if cookie == nil {
+		t.Fatal("missing login cookie")
+	}
+	if got := send(cookieHeader(cookie, originFor(base))); got != "family" {
+		t.Fatalf("unscoped session scope=%q want family", got)
 	}
 }

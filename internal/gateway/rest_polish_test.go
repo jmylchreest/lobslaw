@@ -54,7 +54,7 @@ func TestConfigDerivesLoginConfigured(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			view := &ConfigView{Gateway: ConfigGatewayView{LoginConfigured: !tc.want}}
-			cfg := RESTConfig{Config: view}
+			cfg := RESTConfig{DefaultScope: "public", Config: view}
 			if tc.users {
 				cfg.Users = enrolledAlice()
 			}
@@ -132,7 +132,7 @@ func TestConfigServesLiveSnapshotStatus(t *testing.T) {
 			return false, &ConfigSnapshotRun{OK: false, Error: "write generation: disk full"}
 		},
 	}
-	srv := NewServer(RESTConfig{Config: view}, nil)
+	srv := NewServer(RESTConfig{DefaultScope: "public", Config: view}, nil)
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/v1/config", nil)
 	req.RemoteAddr = "127.0.0.1:1234" // anonymous config reads are loopback-only now

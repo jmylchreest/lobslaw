@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/BurntSushi/toml"
@@ -19,8 +20,10 @@ func TestDockerManifestsKeepAnonymousRESTOnLoopback(t *testing.T) {
 	dir := filepath.Join("..", "..", "deploy", "docker")
 	var shipped struct {
 		Gateway struct {
-			HTTPPort             int  `toml:"http_port"`
-			AllowRemoteAnonymous bool `toml:"allow_remote_anonymous"`
+			AnonymousRESTScope   string `toml:"anonymous_rest_scope"`
+			UnknownUserScope     string `toml:"unknown_user_scope"`
+			HTTPPort             int    `toml:"http_port"`
+			AllowRemoteAnonymous bool   `toml:"allow_remote_anonymous"`
 		} `toml:"gateway"`
 		Auth struct {
 			RequireAuth bool `toml:"require_auth"`
@@ -31,6 +34,9 @@ func TestDockerManifestsKeepAnonymousRESTOnLoopback(t *testing.T) {
 	}
 	if !shipped.Gateway.AllowRemoteAnonymous || shipped.Auth.RequireAuth {
 		t.Skip("the shipped config no longer relies on the port binding")
+	}
+	if strings.TrimSpace(shipped.Gateway.AnonymousRESTScope) == "" || shipped.Gateway.UnknownUserScope != "" {
+		t.Fatal("Docker quick start has a strict scope but no authentication")
 	}
 	for _, manifest := range []string{"docker-compose.yml", "cluster.yml"} {
 		raw, err := os.ReadFile(filepath.Join(dir, manifest))

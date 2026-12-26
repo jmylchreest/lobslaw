@@ -23,6 +23,10 @@ import (
 func startRESTWith(t *testing.T, cfg RESTConfig, agent *compute.Agent) string {
 	t.Helper()
 	cfg.Addr = "127.0.0.1:0"
+	// These tests exercise streaming, not auth: run as the anonymous loopback caller.
+	if cfg.DefaultScope == "" {
+		cfg.DefaultScope = "public"
+	}
 	srv := NewServer(cfg, compute.Adapt(agent))
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup

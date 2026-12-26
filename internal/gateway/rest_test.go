@@ -39,7 +39,7 @@ func TestRESTJSONConfirmationRequiresStreaming(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				registry := NewPromptRegistry()
 				runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1)}
-				cfg := RESTConfig{JWTValidator: webAuthValidator(t), QueueMode: QueueOff, TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}
+				cfg := RESTConfig{DefaultScope: "public", JWTValidator: webAuthValidator(t), QueueMode: QueueOff, TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}
 				if tc.configured {
 					cfg.Prompts = registry
 				}
@@ -152,7 +152,7 @@ func TestRESTSSEConfirmationResumes(t *testing.T) {
 // function for cleanup.
 func startREST(t *testing.T, agent *compute.Agent) (string, func()) {
 	t.Helper()
-	srv := NewServer(RESTConfig{Addr: "127.0.0.1:0"}, compute.Adapt(agent))
+	srv := NewServer(RESTConfig{Addr: "127.0.0.1:0", DefaultScope: "public"}, compute.Adapt(agent))
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -328,6 +328,7 @@ func startRESTWithAuth(t *testing.T, agent *compute.Agent, requireAuth bool) (st
 		Addr:         "127.0.0.1:0",
 		JWTValidator: validator,
 		RequireAuth:  requireAuth,
+		DefaultScope: "public",
 	}, agent)
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
@@ -561,7 +562,7 @@ func TestRESTAnonymousSSEConfirmationRequiresAuthentication(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		registry := NewPromptRegistry()
 		runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1)}
-		s := NewServer(RESTConfig{Prompts: registry, TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}, runner)
+		s := NewServer(RESTConfig{DefaultScope: "public", Prompts: registry, TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}, runner)
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"message":"write"}`))
 		r.RemoteAddr = "127.0.0.1:1234" // anonymous SSE confirmation requires a loopback peer

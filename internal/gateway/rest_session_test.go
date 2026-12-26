@@ -20,7 +20,7 @@ import (
 // a test can assert what survives across server instances.
 func startRESTWithSessions(t *testing.T, agent *compute.Agent, sessions SessionStore) string {
 	t.Helper()
-	srv := NewServer(RESTConfig{Addr: "127.0.0.1:0", Sessions: sessions}, agent)
+	srv := NewServer(RESTConfig{Addr: "127.0.0.1:0", DefaultScope: "public", Sessions: sessions}, agent)
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Go(func() {

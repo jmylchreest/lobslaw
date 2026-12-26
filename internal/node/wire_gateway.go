@@ -147,6 +147,7 @@ func (n *Node) wireGateway() error {
 		TLSCert:              tlsCert,
 		TLSKey:               tlsKey,
 		DefaultScope:         n.cfg.Gateway.UnknownUserScope,
+		AnonymousScope:       n.cfg.Gateway.AnonymousRESTScope,
 		DefaultBudget:        n.budgetSource(),
 		JWTValidator:         n.jwtValidator,
 		RequireAuth:          n.cfg.Auth.RequireAuth,

@@ -39,8 +39,9 @@ func (s stubGroups) Delete(context.Context, string) error { return s.err }
 func TestMayModifyBotFailsClosedOnGroupLookupMiss(t *testing.T) {
 	t.Parallel()
 	srv := &Server{cfg: RESTConfig{
-		Bots:   stubBots{rec: &lobslawv1.BotRecord{Id: "eng", GroupId: "missing"}},
-		Groups: stubGroups{err: errGroupMissing},
+		DefaultScope: "public",
+		Bots:         stubBots{rec: &lobslawv1.BotRecord{Id: "eng", GroupId: "missing"}},
+		Groups:       stubGroups{err: errGroupMissing},
 	}}
 	req, _ := http.NewRequest(http.MethodDelete, "/v1/bots/eng", nil)
 	req.RemoteAddr = "127.0.0.1:1234" // local peer: the anonymous gate must not refuse this authz-only probe
@@ -52,7 +53,8 @@ func TestMayModifyBotFailsClosedOnGroupLookupMiss(t *testing.T) {
 func TestMayUseGroupFailsClosedOnMissingDestination(t *testing.T) {
 	t.Parallel()
 	srv := &Server{cfg: RESTConfig{
-		Groups: stubGroups{err: errGroupMissing},
+		DefaultScope: "public",
+		Groups:       stubGroups{err: errGroupMissing},
 	}}
 	req, _ := http.NewRequest(http.MethodPost, "/v1/bots", nil)
 	req.RemoteAddr = "127.0.0.1:1234" // local peer: the anonymous gate must not refuse this authz-only probe

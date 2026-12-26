@@ -512,6 +512,8 @@ confirmation_timeout = "5m"
 # restricting. Turn this off once [auth] require_auth is on, and before publishing the
 # port beyond 127.0.0.1 (pkg/config's deploy test checks both manifests).
 allow_remote_anonymous = true
+# Explicit anonymous development scope; empty requires authentication even on loopback.
+anonymous_rest_scope = "public"
 
 [[gateway.channels]]
 type = "rest"

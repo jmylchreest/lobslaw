@@ -681,9 +681,22 @@ optional model verdict.
 
 ## `[gateway]`
 
-For `gateway.unknown_user_scope`, `denied`, `deny`, `none` and `reject` are reserved
-rejection words (case-insensitive, with surrounding whitespace ignored). They reject
-unmapped Telegram and Slack users and require authentication for REST requests, even when
+`[gateway] anonymous_rest_scope` overrides `unknown_user_scope` for anonymous REST
+callers only, when non-empty. A signed-in caller whose token or session carries no
+scope still gets `unknown_user_scope`, so opening anonymous REST never changes what
+signed-in callers can do. When omitted or empty, REST uses `unknown_user_scope` for backwards
+compatibility. Whitespace-only overrides select strict mode. Telegram and Slack
+always use `unknown_user_scope`, so a REST-only `public` scope does not admit
+unmapped messaging users. `require_auth = true` still requires authentication.
+
+Upgrading: an existing config that leaves `unknown_user_scope` empty and relied on
+anonymous loopback REST now gets 401. Sign in, or set
+`anonymous_rest_scope = "public"` to keep the old local behaviour.
+
+Empty or blank `gateway.unknown_user_scope` enables strict mode for messaging channels
+and for REST when `anonymous_rest_scope` is not set. The values
+`denied`, `deny`, `none` and `reject` are reserved rejection words (case-insensitive, with surrounding whitespace ignored). They reject
+unmapped Telegram and Slack users and require authentication for REST requests using that fallback, even when
 [`[auth]`](#auth) `require_auth = false`. Startup logs state that unknown users are rejected.
 Other scope names grant access subject to policy, including wildcard rules; a
 scope name alone does not restrict tools. Empty or whitespace-only channel mappings
@@ -1328,7 +1341,7 @@ jwks_url     = "https://<team>.cloudflareaccess.com/cdn-cgi/access/certs"
 # jwt_secret_ref = "env:LOBSLAW_JWT_SECRET"
 ```
 
-`require_auth = true` rejects REST requests without a valid token. Left false (the default), a valid token is still honoured and a text request without one runs anonymously in `[gateway] unknown_user_scope`. `[ui-web] enabled = true` refuses to load unless `require_auth = true`. See [JWT validation](channels.md#jwt-validation).
+`require_auth = true` rejects REST requests without a valid token. Left false (the default), a valid token is still honoured; anonymous text requests require a non-empty effective REST scope (`anonymous_rest_scope`, falling back to `unknown_user_scope`) and a loopback peer unless `allow_remote_anonymous = true`. An empty or blank scope requires authentication even on loopback, regardless of `allow_remote_anonymous`. `[ui-web] enabled = true` refuses to load unless `require_auth = true`. See [JWT validation](channels.md#jwt-validation).
 
 ## `[ui-web]`
 
