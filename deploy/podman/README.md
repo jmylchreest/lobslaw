@@ -71,12 +71,13 @@ Then:
 curl -s localhost:8443/healthz
 ```
 
-`ask` needs no token: the config gives anonymous REST callers the `public`
-scope, and while `LOBSLAW_BIND` is loopback `lobslaw-local` accepts the host's
-requests however the rootless port forwarder presents them. With any other bind
-the gateway only accepts anonymous requests from inside the container, so set up
-`[auth]` first. A config written by an older `lobslaw-local` is kept on upgrade:
-if `ask` now returns 401, add `anonymous_rest_scope = "public"` under `[gateway]`.
+`ask` sends no token. The config gives anonymous REST callers the `public`
+scope, and the gateway accepts them only from a loopback peer, as before. If
+your networking backend presents host requests from another address and `ask`
+is refused, set up `[auth]` and sign in rather than allowing remote anonymous
+access. A config written by an older `lobslaw-local` is kept on upgrade: if
+`ask` now returns 401 where it used to work, add `anonymous_rest_scope = "public"`
+under `[gateway]`.
 
 ## Day to day
 

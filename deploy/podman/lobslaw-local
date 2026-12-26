@@ -134,18 +134,6 @@ network_args() {
 # loopback is the host's own and binding it is both sufficient and
 # tighter.
 #
-# gateway_env lets the host's own requests in anonymously. A published
-# port reaches the container from the forwarder's address, which is not
-# loopback on every rootless backend, so the publish on a loopback $BIND
-# does the restricting. Any other bind, or --network=host, keeps the
-# loopback-peer check.
-gateway_env() {
-  [ "$NETWORK" != host ] || return 0
-  case "$BIND" in
-    127.0.0.1|::1|localhost) printf '%s\n' "-e" "LOBSLAW__GATEWAY__ALLOW_REMOTE_ANONYMOUS=true" ;;
-  esac
-}
-
 # Sets [debug] pprof_addr via the config overlay; LOBSLAW_PPROF_ADDR alone cannot enable pprof (#307).
 pprof_env() {
   [ -n "$PPROF_PORT" ] || return 0
@@ -426,7 +414,6 @@ cmd_up() {
   mapfile -t _mounts < <(mount_args)
   mapfile -t _net < <(network_args)
   mapfile -t _pprof < <(pprof_env)
-  mapfile -t _gateway < <(gateway_env)
 
   info "starting $CONTAINER"
   podman run -d \
@@ -440,7 +427,7 @@ cmd_up() {
     -e "LOBSLAW_LOG_LEVEL=$LOG_LEVEL" \
     -e "LOBSLAW_LOG_FORMAT=$LOG_FORMAT" \
     -e "TZ=${TZ:-UTC}" \
-    "${_net[@]}" "${_pprof[@]}" "${_gateway[@]}" \
+    "${_net[@]}" "${_pprof[@]}" \
     "$IMAGE" run --config /etc/lobslaw/config.toml >/dev/null
 
   info "gateway  $(gateway_url)   (health: /healthz, chat: POST /v1/messages)"
