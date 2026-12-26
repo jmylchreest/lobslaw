@@ -153,6 +153,10 @@ func (fakeRoutines) TasksForOwner(string) ([]*lobslawv1.ScheduledTaskRecord, err
 	return nil, nil
 }
 
+func (fakeRoutines) TasksForOwners([]string) (map[string][]*lobslawv1.ScheduledTaskRecord, error) {
+	return nil, nil
+}
+
 type fakeMemory struct{}
 
 func (fakeMemory) RecordsForOwner(_ context.Context, _ string, _ int) ([]MemoryRecordView, int, error) {

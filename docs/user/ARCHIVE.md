@@ -32,6 +32,11 @@ learned artefacts and their history, pinned/soul settings, sessions and messages
 preferences, cron schedules and commitments. Schedules retain their intended
 enabled state as content; exporting does not execute or modify them.
 
+Export with the binary that last wrote the store, or a newer one. An older binary
+refuses a record holding fields it does not know, such as a bot routine's run
+history, rather than exporting it without them. After rolling back, export with
+the newer binary.
+
 Excluded: embedding vectors and model stamps, worker claims, credentials,
 certificates, policy grants, Raft state, audit logs, model files, external
 workspace attachments and learned usage counters. The manifest records omissions.

@@ -26,6 +26,14 @@ func (s routineHistoryStore) TasksForOwner(string) ([]*pb.ScheduledTaskRecord, e
 	return s.tasks, s.err
 }
 
+func (s routineHistoryStore) TasksForOwners(owners []string) (map[string][]*pb.ScheduledTaskRecord, error) {
+	out := map[string][]*pb.ScheduledTaskRecord{}
+	for _, owner := range owners {
+		out[owner] = s.tasks
+	}
+	return out, s.err
+}
+
 func TestCommonRoutineHistoryOwnerRead(t *testing.T) {
 	t.Parallel()
 	h, err := hearth.Open(t.TempDir(), hearth.Options{})

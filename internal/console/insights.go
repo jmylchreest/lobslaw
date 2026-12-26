@@ -48,6 +48,8 @@ func SessionViewOf(rec *lobslawv1.SessionRecord) SessionView {
 
 type RoutineAPI interface {
 	TasksForOwner(owner string) ([]*lobslawv1.ScheduledTaskRecord, error)
+	// TasksForOwners reads every listed owner's tasks in one pass, keyed by owner.
+	TasksForOwners(owners []string) (map[string][]*lobslawv1.ScheduledTaskRecord, error)
 }
 
 type routineControl interface {

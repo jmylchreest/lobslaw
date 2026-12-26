@@ -14,8 +14,17 @@ import (
 
 type historyRoutines struct{ tasks []*pb.ScheduledTaskRecord }
 
+// TasksForOwner fails so routine history must read every owned bot in one pass.
 func (r historyRoutines) TasksForOwner(string) ([]*pb.ScheduledTaskRecord, error) {
-	return r.tasks, nil
+	return nil, errors.New("routine history scanned the schedules once per bot")
+}
+
+func (r historyRoutines) TasksForOwners(owners []string) (map[string][]*pb.ScheduledTaskRecord, error) {
+	out := map[string][]*pb.ScheduledTaskRecord{}
+	for _, owner := range owners {
+		out[owner] = r.tasks
+	}
+	return out, nil
 }
 
 type historyInbox struct {

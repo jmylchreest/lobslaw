@@ -452,6 +452,8 @@ export function GiveJob() {
   );
 }
 
+const routineHistoryPollMs = 30_000;
+
 export function Schedules() {
   const { state, team, bots, mutate, setMessage } = useDesk();
   const workspaceZone = scheduleZone(state.prefs.timezone);
@@ -459,7 +461,7 @@ export function Schedules() {
   const [historyError, setHistoryError] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    request<RoutineHistory[]>("/v1/hearth/routine-history", { signal: controller.signal }).then(rows => {
+    const load = () => request<RoutineHistory[]>("/v1/hearth/routine-history", { signal: controller.signal }).then(rows => {
       setHistories(rows);
       setHistoryError(false);
     }).catch(() => {
@@ -468,8 +470,14 @@ export function Schedules() {
         setHistoryError(true);
       }
     });
-    return () => controller.abort();
-  }, [state.now]);
+    void load();
+    // Routine history changes at most once per run, so it polls slowly rather than on every snapshot.
+    const timer = window.setInterval(() => void load(), routineHistoryPollMs);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, []);
   const botRoutines = histories.filter(row => row.source === "bot" && (!team || !row.team || row.team === team.id));
 
   const { run } = useAsyncAction();

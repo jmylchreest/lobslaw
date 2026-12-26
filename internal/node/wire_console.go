@@ -156,22 +156,32 @@ func (a *routineAdapter) SetRoutineEnabled(ctx context.Context, owner, bot, id s
 }
 
 func (a *routineAdapter) TasksForOwner(owner string) ([]*lobslawv1.ScheduledTaskRecord, error) {
-	var out []*lobslawv1.ScheduledTaskRecord
+	byOwner, err := a.TasksForOwners([]string{owner})
+	return byOwner[owner], err
+}
+
+func (a *routineAdapter) TasksForOwners(owners []string) (map[string][]*lobslawv1.ScheduledTaskRecord, error) {
+	out := make(map[string][]*lobslawv1.ScheduledTaskRecord, len(owners))
+	for _, owner := range owners {
+		out[owner] = nil
+	}
 	err := a.store.ForEach(memory.BucketScheduledTasks, func(_ string, raw []byte) error {
 		var rec lobslawv1.ScheduledTaskRecord
 		if err := proto.Unmarshal(raw, &rec); err != nil {
 			return nil
 		}
-		if rec.GetOwner() != owner {
+		if _, ok := out[rec.GetOwner()]; !ok {
 			return nil
 		}
-		out = append(out, &rec)
+		out[rec.GetOwner()] = append(out[rec.GetOwner()], &rec)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].GetId() < out[j].GetId() })
+	for _, tasks := range out {
+		sort.Slice(tasks, func(i, j int) bool { return tasks[i].GetId() < tasks[j].GetId() })
+	}
 	return out, nil
 }
 
