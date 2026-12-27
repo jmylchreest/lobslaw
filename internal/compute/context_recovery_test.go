@@ -536,3 +536,53 @@ func TestClassifyProviderContextLength(t *testing.T) {
 		t.Fatalf("rate limit was mistaken for a context rejection: %v", err)
 	}
 }
+
+func TestContextRecoveryProjectionFitsAWindowShrunkAfterTheFold(t *testing.T) {
+	t.Parallel()
+	const latest = "Continue with the current request."
+	detection := &contextWindowDetection{client: &LLMClient{}}
+	detection.tokens.Store(16384)
+	env, runs := windowAgent(t, 16384, 30_000, func(req ChatRequest, index int) (MockResponse, error) {
+		switch index {
+		case 0:
+			return MockResponse{}, Permanent(errProviderContextLength)
+		case 1:
+			if req.Messages[0].Content != recoveryPrompt {
+				t.Fatal("first rejection did not fold")
+			}
+			return MockResponse{Content: "Recovered notes."}, nil
+		case 2:
+			detection.tokens.Store(8192)
+			return MockResponse{ToolCalls: []ToolCall{{ID: "read", Name: "read_evidence", Arguments: `{}`}}}, nil
+		case 3:
+			if req.Messages[0].Content == recoveryPrompt {
+				t.Fatal("the shrink caused a second fold")
+			}
+			if !strings.Contains(req.Messages[1].Content, "Recovered notes.") || req.Messages[2].Content != latest {
+				t.Fatal("the projected request lost the fold or the exact user message")
+			}
+			if got := estimateMessages(req.Messages) + estimateToolDefinitions(req.Tools); got > usableTokens(8192) {
+				t.Fatalf("projected request is %d tokens, over the %d the shrunk window allows", got, usableTokens(8192))
+			}
+			return MockResponse{Content: "Done."}, nil
+		default:
+			t.Fatal("unexpected provider call")
+			return MockResponse{}, nil
+		}
+	})
+	env.agent.cfg.Providers.Register(ProviderEntry{Label: "small", Client: env.mock, contextDetection: detection})
+	resp, err := env.agent.RunToolCallLoop(t.Context(), ProcessMessageRequest{
+		SystemPrompt: "Answer concisely.", Message: latest, TurnID: "current",
+		Claims: &types.Claims{UserID: "test-user", Scope: "*"}, Budget: mkBudget(t, BudgetCaps{}),
+		ConversationHistory: []Message{
+			{Role: "user", Seq: 1, TurnID: "old", Content: strings.Repeat("o", 6000)},
+			{Role: "assistant", Seq: 2, TurnID: "old", Content: strings.Repeat("a", 6000)},
+		},
+	})
+	if err != nil || resp.Reply != "Done." || env.mock.CallCount() != 4 || *runs != 1 {
+		t.Fatalf("turn = %+v, err = %v, provider calls = %d, tool runs = %d", resp, err, env.mock.CallCount(), *runs)
+	}
+	if !resp.ContextUsage.ToolOutputWithheld {
+		t.Fatal("the shrunk window did not withhold tool output")
+	}
+}

@@ -373,6 +373,8 @@ lean_tools         = false            # fold builtins behind one tools dispatche
 # Fitting also caps replies at [compute.context] response_reserve_tokens (4096 by default), so
 # enabling detection can shorten replies. Omit auto_context_tokens or set it to false to disable
 # detection. With no explicit window, requests keep their previous behavior until detection succeeds.
+# Detection then re-checks every 5 minutes. A check with no usable window keeps the last one;
+# a detected window at or below the reserve clears it and retries every 30 seconds.
 
 # `driver` names the WIRE PROTOCOL, not the vendor. Qwen Cloud, Groq,
 # Together, Fireworks and a local Ollama are all `driver = "openai"`

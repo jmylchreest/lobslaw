@@ -400,6 +400,8 @@ func (a *Agent) sendProviderAttempt(ctx context.Context, req ChatRequest, entry 
 }
 
 func (a *Agent) dispatchProvider(ctx context.Context, req ChatRequest, entry ProviderEntry, attempt *int) (*dispatchResult, error) {
+	// Replay, fitting and recovery in this attempt share one window reading.
+	entry = entry.pinContextWindow(req.Model)
 	state, _ := ctx.Value(recoveryKey{}).(*turnRecovery)
 	if state != nil {
 		// The existing projection already folds replay and can fold live

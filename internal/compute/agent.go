@@ -2034,6 +2034,8 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 			attempt++
 			continue
 		}
+		// The checkpoint and the attempt it precedes must fit to the same window reading.
+		entry = entry.pinContextWindow(req.Model)
 		if err := a.maybeCheckpoint(ctx, &req, entry); err != nil {
 			return nil, err
 		}

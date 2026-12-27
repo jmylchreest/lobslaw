@@ -340,6 +340,14 @@ func (a *Agent) chainStart(ctx context.Context) string {
 	return a.cfg.PrimaryLabel
 }
 
+// pinContextWindow fixes a detected window for one attempt, so a recheck cannot split its stages across two budgets.
+func (entry ProviderEntry) pinContextWindow(model string) ProviderEntry {
+	if entry.ContextTokens <= 0 && entry.contextDetection != nil {
+		entry.ContextTokens, entry.contextDetection = entry.ContextWindow(model), nil
+	}
+	return entry
+}
+
 // ContextWindow returns the configured window or cached detection for the provider's model.
 func (entry ProviderEntry) ContextWindow(model string) int {
 	if entry.ContextTokens > 0 {
