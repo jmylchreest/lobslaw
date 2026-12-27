@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -164,9 +165,10 @@ func TestContextDetectionRetriesAndWarnsOnce(t *testing.T) {
 	var logs bytes.Buffer
 	client := contextProbeTestClient(t, server, server.URL, slog.New(slog.NewTextHandler(&logs, nil)))
 	detection := &contextWindowDetection{client: client}
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
-	detection.run(ctx, "local-llama", DefaultResponseReserveTokens, 10*time.Millisecond)
+	// A long recheck interval ends the run on the deadline, not on more probes.
+	detection.run(ctx, "local-llama", DefaultResponseReserveTokens, 10*time.Millisecond, time.Hour)
 	if got := detection.tokens.Load(); got != 65536 || attempts.Load() != 3 {
 		t.Fatalf("window = %d after %d attempts", got, attempts.Load())
 	}
@@ -174,6 +176,243 @@ func TestContextDetectionRetriesAndWarnsOnce(t *testing.T) {
 	if strings.Count(log, "level=WARN") != 1 || !strings.Contains(log, "local-llama") ||
 		!strings.Contains(log, "set context_tokens") || !strings.Contains(log, "does not exceed") || strings.Contains(log, "test-key") {
 		t.Fatalf("unexpected warning: %q", log)
+	}
+}
+
+func TestContextDetectionWindowGrowsAndShrinks(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		n := calls.Add(1)
+		tokens := 12288
+		switch {
+		case n <= 2:
+			tokens = 8192
+		case n <= 4:
+			tokens = 16384
+		}
+		_, _ = io.WriteString(w, fmt.Sprintf(`{"data":[{"id":"model","meta":{"n_ctx":%d}}]}`, tokens))
+	}))
+	defer server.Close()
+	var logs bytes.Buffer
+	client := contextProbeTestClient(t, server, server.URL, slog.New(slog.NewTextHandler(&logs, nil)))
+	detection := &contextWindowDetection{client: client}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		detection.run(ctx, "local-llama", 4096, 5*time.Millisecond, 5*time.Millisecond)
+		close(done)
+	}()
+	defer cancel()
+	if !waitForProbeTokens(t, detection, 12288) {
+		t.Fatalf("window = %d, want it to follow the server through 8192, 16384 and back down", detection.tokens.Load())
+	}
+	cancel()
+	waitForRunDone(t, done)
+	log := logs.String()
+	if got := strings.Count(log, "context window changed"); got != 2 {
+		t.Fatalf("want one info log per change, got %d in %q", got, log)
+	}
+	if !strings.Contains(log, "from=8192 to=16384") || !strings.Contains(log, "from=16384 to=12288") {
+		t.Fatalf("logs missing the grow and shrink changes: %q", log)
+	}
+	if strings.Contains(log, "level=WARN") {
+		t.Fatalf("unexpected warning: %q", log)
+	}
+}
+
+func TestContextDetectionRecheckFailureKeepsLastValue(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		if calls.Add(1) > 1 {
+			http.Error(w, "metadata unavailable", http.StatusInternalServerError)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":[{"id":"model","meta":{"n_ctx":65536}}]}`)
+	}))
+	defer server.Close()
+	var logs bytes.Buffer
+	client := contextProbeTestClient(t, server, server.URL, slog.New(slog.NewTextHandler(&logs, nil)))
+	detection := &contextWindowDetection{client: client}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		detection.run(ctx, "local-llama", 4096, 5*time.Millisecond, 5*time.Millisecond)
+		close(done)
+	}()
+	defer cancel()
+	if !waitForProbeTokens(t, detection, 65536) {
+		t.Fatalf("window = %d, want 65536 from the first probe", detection.tokens.Load())
+	}
+	if !waitForProbeCount(t, &calls, 4) {
+		t.Fatal("rechecks did not run against the failing server")
+	}
+	if got := detection.tokens.Load(); got != 65536 {
+		t.Fatalf("window = %d after failing rechecks, want 65536 kept", got)
+	}
+	cancel()
+	waitForRunDone(t, done)
+	log := logs.String()
+	if strings.Contains(log, "level=WARN") || strings.Contains(log, "context window changed") {
+		t.Fatalf("failed rechecks must stay silent above debug: %q", log)
+	}
+}
+
+func TestContextDetectionWindowDropsToReserveAndRecovers(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		tokens := 65536
+		if n := calls.Add(1); n > 1 && n <= 3 {
+			tokens = 1024
+		}
+		_, _ = io.WriteString(w, fmt.Sprintf(`{"data":[{"id":"model","meta":{"n_ctx":%d}}]}`, tokens))
+	}))
+	defer server.Close()
+	var logs bytes.Buffer
+	client := contextProbeTestClient(t, server, server.URL, slog.New(slog.NewTextHandler(&logs, nil)))
+	detection := &contextWindowDetection{client: client}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		detection.run(ctx, "local-llama", 4096, 5*time.Millisecond, 5*time.Millisecond)
+		close(done)
+	}()
+	defer cancel()
+	if !waitForProbeTokens(t, detection, 65536) {
+		t.Fatalf("window = %d, want 65536 from the first probe", detection.tokens.Load())
+	}
+	if !waitForProbeCount(t, &calls, 5) {
+		t.Fatal("rechecks did not run")
+	}
+	if got := detection.tokens.Load(); got != 65536 {
+		t.Fatalf("window = %d after recovery, want 65536 stored again", got)
+	}
+	cancel()
+	waitForRunDone(t, done)
+	log := logs.String()
+	if got := strings.Count(log, "context fitting inactive"); got != 1 {
+		t.Fatalf("want one warning for the low window, got %d in %q", got, log)
+	}
+	if !strings.Contains(log, "does not exceed") || !strings.Contains(log, "from=0 to=65536") {
+		t.Fatalf("logs missing the low-window warning or the recovery change: %q", log)
+	}
+}
+
+func TestContextDetectionLostWindowRetriesAtTheFasterRate(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		tokens := 32768
+		switch calls.Add(1) {
+		case 1:
+			tokens = 65536
+		case 2:
+			tokens = 1024
+		}
+		_, _ = io.WriteString(w, fmt.Sprintf(`{"data":[{"id":"model","meta":{"n_ctx":%d}}]}`, tokens))
+	}))
+	defer server.Close()
+	client := contextProbeTestClient(t, server, server.URL, slog.New(slog.DiscardHandler))
+	detection := &contextWindowDetection{client: client}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	const recheck = 2 * time.Second
+	go func() {
+		detection.run(ctx, "local-llama", 4096, 5*time.Millisecond, recheck)
+		close(done)
+	}()
+	defer cancel()
+	if !waitForProbeCount(t, &calls, 2) {
+		t.Fatal("the first recheck did not run")
+	}
+	lostAt := time.Now()
+	if !waitForProbeTokens(t, detection, 32768) {
+		t.Fatalf("window = %d, want the recovered 32768", detection.tokens.Load())
+	}
+	if waited := time.Since(lostAt); waited >= recheck/2 {
+		t.Fatalf("recovery took %v; a lost window should be retried at the retry interval, not the recheck one", waited)
+	}
+	cancel()
+	waitForRunDone(t, done)
+}
+
+func TestContextDetectionCancellationStopsLoop(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":[{"id":"model","meta":{"n_ctx":65536}}]}`)
+	}))
+	defer server.Close()
+	client := contextProbeTestClient(t, server, server.URL, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	detection := &contextWindowDetection{client: client}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		detection.run(ctx, "local-llama", 4096, 5*time.Millisecond, time.Hour)
+		close(done)
+	}()
+	defer cancel()
+	if !waitForProbeTokens(t, detection, 65536) {
+		t.Fatalf("window = %d, want 65536 before cancelling", detection.tokens.Load())
+	}
+	cancel()
+	waitForRunDone(t, done)
+}
+
+// waitForProbeTokens polls until the detected window reaches want or the deadline passes.
+func waitForProbeTokens(t *testing.T, detection *contextWindowDetection, want int32) bool {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if detection.tokens.Load() == want {
+			return true
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return false
+}
+
+// waitForProbeCount polls until the metadata server has served want probes.
+func waitForProbeCount(t *testing.T, calls *atomic.Int32, want int32) bool {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if calls.Load() >= want {
+			return true
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return false
+}
+
+// waitForRunDone fails the test if the run goroutine has not returned after cancellation.
+func waitForRunDone(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not return after the context was cancelled")
 	}
 }
 

@@ -14,7 +14,9 @@ import (
 const (
 	contextProbeTimeout  = 2 * time.Second
 	contextProbeInterval = 30 * time.Second
-	maxContextProbeBytes = 1 << 20
+	// Re-probe a stored window so a restarted server's new --ctx-size takes effect.
+	contextRecheckInterval = 5 * time.Minute
+	maxContextProbeBytes   = 1 << 20
 	// Allow multi-million-token windows while rejecting absurd metadata.
 	maxDetectedContextTokens = 10_000_000
 )
@@ -32,13 +34,13 @@ func (r *ProviderRegistry) StartContextDetection(ctx context.Context, reserve in
 	}
 	for _, entry := range r.List() {
 		if entry.contextDetection != nil {
-			go entry.contextDetection.run(ctx, entry.Label, reserve, contextProbeInterval)
+			go entry.contextDetection.run(ctx, entry.Label, reserve, contextProbeInterval, contextRecheckInterval)
 		}
 	}
 }
 
-func (d *contextWindowDetection) run(ctx context.Context, label string, reserve int, interval time.Duration) {
-	warned := false
+func (d *contextWindowDetection) run(ctx context.Context, label string, reserve int, retry, recheck time.Duration) {
+	warned, found, lost := false, false, false
 	for ctx.Err() == nil {
 		probeCtx, cancel := context.WithTimeout(ctx, contextProbeTimeout)
 		window := d.client.probeContextWindow(probeCtx)
@@ -46,20 +48,35 @@ func (d *contextWindowDetection) run(ctx context.Context, label string, reserve 
 		if ctx.Err() != nil {
 			return
 		}
-		if reserve > 0 && window > reserve {
-			d.tokens.Store(int32(window))
-			return
-		}
-		if !warned {
-			reason := "no usable context window metadata for the configured model"
-			if reserve <= 0 {
-				reason = "compute.context.response_reserve_tokens must be positive"
-			} else if window > 0 {
-				reason = "detected window does not exceed compute.context.response_reserve_tokens"
+		switch {
+		case reserve > 0 && window > reserve:
+			// Rechecks may see a restarted server's new window; report only real changes.
+			if old := d.tokens.Swap(int32(window)); (found || lost) && old != int32(window) {
+				d.client.log.Info("compute: context window changed", "provider", label, "from", old, "to", window)
 			}
-			d.client.log.Warn("compute: context fitting inactive; set context_tokens for this provider",
-				"provider", label, "reason", reason)
-			warned = true
+			found, lost, warned = true, false, false
+		case found && window == 0:
+			// A failed recheck keeps the last good window; only debugging needs to know.
+			d.client.log.Debug("compute: context window probe failed; keeping last value", "provider", label)
+		default:
+			// A window too small to fit anything is a real reading: drop it and go back to the faster retry.
+			found, lost = false, lost || found
+			d.tokens.Store(0)
+			if !warned {
+				reason := "no usable context window metadata for the configured model"
+				if reserve <= 0 {
+					reason = "compute.context.response_reserve_tokens must be positive"
+				} else if window > 0 {
+					reason = "detected window does not exceed compute.context.response_reserve_tokens"
+				}
+				d.client.log.Warn("compute: context fitting inactive; set context_tokens for this provider",
+					"provider", label, "reason", reason)
+				warned = true
+			}
+		}
+		interval := retry
+		if found {
+			interval = recheck
 		}
 		timer := time.NewTimer(interval)
 		select {

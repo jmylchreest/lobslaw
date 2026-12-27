@@ -31,7 +31,12 @@ in `/v1/models` and reads its `meta.n_ctx`. It can also read `default_generation
 from `/props` when the response names the configured model or the model list contains only
 that model and the properties supply no alias. If detection finds no usable window, the
 provider continues as before. Lobslaw logs one warning and retries every 30 seconds. A
-successful result is cached until restart and applies to requests for the configured model.
+successful result applies to requests for the configured model and is re-checked every
+5 minutes, so a restarted server's new window takes effect. A re-check that finds no usable
+window keeps the last good one, so a server that stops reporting the model's window (for
+example after a restart under a different alias) keeps its old window until the node
+restarts. A detected window at or below the reserve turns fitting off and retries every
+30 seconds.
 
 With a known window, the agent can shorten large tool results to fit a request. **Fitting also
 caps replies at `[compute.context] response_reserve_tokens` (4096 by default).** Detection
