@@ -354,6 +354,72 @@ func TestContextDetectionLostWindowRetriesAtTheFasterRate(t *testing.T) {
 	waitForRunDone(t, done)
 }
 
+func TestPinnedContextWindowIgnoresLaterRechecks(t *testing.T) {
+	t.Parallel()
+	detection := &contextWindowDetection{client: &LLMClient{model: "model"}}
+	detection.tokens.Store(16384)
+	entry := ProviderEntry{Label: "local", contextDetection: detection}
+	pinned := entry.pinContextWindow("model")
+	detection.tokens.Store(8192)
+	if got := pinned.ContextWindow("model"); got != 16384 {
+		t.Fatalf("pinned window = %d after a recheck, want the 16384 read when the attempt began", got)
+	}
+	if got := entry.ContextWindow("model"); got != 8192 {
+		t.Fatalf("unpinned window = %d, want the rechecked 8192", got)
+	}
+	if got := entry.pinContextWindow("other").ContextWindow("other"); got != 0 {
+		t.Fatalf("window for another model = %d, want 0", got)
+	}
+	explicit := ProviderEntry{ContextTokens: 4096, contextDetection: detection}.pinContextWindow("model")
+	if explicit.ContextWindow("model") != 4096 {
+		t.Fatal("an explicit context_tokens must win over detection")
+	}
+}
+
+func TestTurnKeepsItsFirstContextWindowReading(t *testing.T) {
+	t.Parallel()
+	detection := &contextWindowDetection{client: &LLMClient{model: "model"}}
+	entry := ProviderEntry{Label: "local", contextDetection: detection}
+	turn := context.WithValue(t.Context(), recoveryKey{}, &turnRecovery{providers: map[string]*recoveryPlan{}, windows: map[string]int{}})
+	if got := turnContextWindow(turn, entry, "model").ContextWindow("model"); got != 0 {
+		t.Fatalf("reading before detection = %d, want 0", got)
+	}
+	detection.tokens.Store(16384)
+	if got := turnContextWindow(turn, entry, "model").ContextWindow("model"); got != 16384 {
+		t.Fatalf("first reading = %d, want 16384", got)
+	}
+	detection.tokens.Store(8192)
+	// Recovery plans built this turn assume its first window, so later rounds must keep it.
+	if got := turnContextWindow(turn, entry, "model").ContextWindow("model"); got != 16384 {
+		t.Fatalf("later round in the same turn = %d, want the turn's 16384", got)
+	}
+	next := context.WithValue(t.Context(), recoveryKey{}, &turnRecovery{providers: map[string]*recoveryPlan{}, windows: map[string]int{}})
+	if got := turnContextWindow(next, entry, "model").ContextWindow("model"); got != 8192 {
+		t.Fatalf("next turn = %d, want the rechecked 8192", got)
+	}
+}
+
+func TestDispatchProviderUsesOneWindowReading(t *testing.T) {
+	t.Parallel()
+	detection := &contextWindowDetection{client: &LLMClient{model: "model"}}
+	detection.tokens.Store(16384)
+	provider := NewMockProviderFunc(func(ChatRequest, int) (MockResponse, error) {
+		// A recheck publishing a smaller window mid-attempt must not reach this attempt's later stages.
+		detection.tokens.Store(8192)
+		return MockResponse{Content: "ok"}, nil
+	})
+	a := &Agent{cfg: AgentConfig{ContextBudget: DefaultContextBudget(), Logger: slog.New(slog.DiscardHandler)}}
+	attempt := 0
+	result, err := a.dispatchProvider(t.Context(), ChatRequest{Model: "model", Messages: []Message{{Role: "user", Content: "hi"}}},
+		ProviderEntry{Label: "local", contextDetection: detection, Client: provider}, &attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.entry.ContextWindow("model"); got != 16384 || result.fit.window != 16384 {
+		t.Fatalf("attempt window = %d (fit %d), want the 16384 read when it began", got, result.fit.window)
+	}
+}
+
 func TestContextDetectionCancellationStopsLoop(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

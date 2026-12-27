@@ -1163,7 +1163,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	review := startReviewContinuation(ctx, req.TurnID, messages[turnStart:])
 	usedRounds := resumedToolRounds(messages[turnStart:], resuming) + review.usedRounds()
 	checkpoint := a.startTurnCheckpoint(messages[turnStart:], resp, attribution)
-	recovery := &turnRecovery{providers: make(map[string]*recoveryPlan)}
+	recovery := &turnRecovery{providers: make(map[string]*recoveryPlan), windows: make(map[string]int)}
 	ctx = context.WithValue(ctx, recoveryKey{}, recovery)
 	var fallbackMessages []Message
 	var fallbackUsage *turn.ContextUsage
@@ -2034,6 +2034,8 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 			attempt++
 			continue
 		}
+		// The checkpoint and the attempt it precedes must fit to the same window reading.
+		entry = turnContextWindow(ctx, entry, req.Model)
 		if err := a.maybeCheckpoint(ctx, &req, entry); err != nil {
 			return nil, err
 		}
