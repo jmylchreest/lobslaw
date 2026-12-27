@@ -162,7 +162,7 @@ func (s *Server) resumeChatTurn(w http.ResponseWriter, r *http.Request, authn re
 		case errors.Is(err, errChatUncertainCheckpoint):
 			s.jsonErr(w, http.StatusConflict, "An action may have run after the last checkpoint. Review the conversation and send a new message.")
 		case errors.Is(err, errChatConversationBusy), errors.Is(err, errChatCapacity):
-			s.jsonErr(w, http.StatusConflict, err.Error())
+			s.jsonErr(w, http.StatusTooManyRequests, err.Error())
 		default:
 			s.log.Error("chat checkpoint claim failed", "turn", id, "err", err)
 			s.jsonErr(w, http.StatusInternalServerError, chatResumeFailed)

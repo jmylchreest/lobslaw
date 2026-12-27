@@ -1023,6 +1023,34 @@ func TestRetainedChatResumeCorruptCheckpointFailsTheTurn(t *testing.T) {
 	assertResumeRefused(t, restarted, auth, "This reply is not interrupted.")
 }
 
+func TestRetainedChatResumeTemporaryLimits(t *testing.T) {
+	for _, busy := range []bool{true, false} {
+		t.Run(fmt.Sprintf("busy=%t", busy), func(t *testing.T) {
+			server := checkpointChatServer(t, nil, func(*RESTConfig) {})
+			auth := http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice@idp", nil)}}
+			request := chatTurnRequest{ID: "checkpoint", Message: "hello", SessionID: "console"}
+			server.chatTurns.entries[chatTurnKey("alice", "checkpoint")] = &chatTurn{
+				chatTurnRequest: request,
+				Owner:           "alice", State: "interrupted", checkpoint: []byte{1}, CreatedAt: time.Now(),
+			}
+			message := "chat turn capacity reached; retry later"
+			if busy {
+				request.ID = "newer"
+				server.chatTurns.entries[chatTurnKey("alice", "newer")] = &chatTurn{
+					chatTurnRequest: request, Owner: "alice", State: "running",
+				}
+				message = "a reply is already running for this conversation"
+			} else {
+				server.chatTurns.closed = true
+			}
+			response := resumeCheckpoint(t, server, auth)
+			if body := readChatTurnError(t, response); response.StatusCode != http.StatusTooManyRequests || body != message {
+				t.Fatalf("temporary resume refusal returned %d %q, want 429 %q", response.StatusCode, body, message)
+			}
+		})
+	}
+}
+
 func TestRetainedChatResumeRespectsRunningLimits(t *testing.T) {
 	interrupted := func() *chatTurn {
 		request := chatTurnRequest{ID: "checkpoint", Message: "hello", SessionID: "console"}

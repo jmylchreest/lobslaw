@@ -28,7 +28,8 @@ request-bound behavior for other clients.
   Refusals are `409` with a fixed message (not interrupted, no checkpoint, an
   action may have run after the checkpoint, the attached files are gone, the
   record is too close to expiry, or this node runs turns remotely); an unknown
-  turn is `404`, and an unusable checkpoint `500` with a fixed message that
+  turn is `404`. A busy conversation or exhausted turn capacity returns `429`
+  with its temporary refusal message; turn creation keeps its existing status codes. An unusable checkpoint returns `500` with a fixed message that
   fails the turn. The claim consumes the checkpoint, so a retry never replays
   it; a resumed turn keeps the saved spend and only ever narrows restrictions.
   If a newer message starts in the conversation before the resumed run holds
@@ -44,22 +45,37 @@ authenticated owner. Bot ownership is checked on submission and retrieval,
 including through `QueryConsole` on remote backends. Browser logout cancels its
 outstanding execution; credential expiry and gateway shutdown also bound it.
 Network reconnects never resubmit a message. A lost creation response can safely
-be retried with the identical request ID. The gateway's own refusal of a resume
-(400, 401, 403, 404 or 409) triggers one read-only check: a strictly newer snapshot
-is adopted, including a reply completed in another tab, while an unchanged
-checkpoint keeps the refusal error and Resume hidden. Any other failure, such as
-a lost response or a proxy's 408 or 504, triggers up to six read-only checks, with
-backoff starting at 1.2 seconds and doubling (about 38 seconds in total). The
-browser never retries the resume POST. A strictly newer snapshot ends these
-checks early and is followed in any state; older snapshots are ignored. If the
-checks end with an unchanged snapshot as the last usable read, the browser shows
-it and offers Resume according to the server's checkpoint state.
+be retried with the identical request ID. The browser never retries a resume POST.
+Each bot keeps one record of its latest explicit Resume: the interrupted turn's ID and version, any gateway
+refusal (400, 401, 403, 404 or 409), and pending Stop intent. Both read-back checks
+and ordinary discovery compare snapshots against that version: older copies are
+ignored; a strictly newer copy is adopted in any state; an unchanged copy keeps
+the refusal visible and Resume hidden, or, without a refusal, offers Resume
+according to the server's checkpoint flags.
 
-Stop pressed while the resume POST or its checks are pending is remembered and
-applied when the same turn is observed running or waiting. If no usable read
-succeeds, Resume stays hidden, an explicit error says the resume could not be
-confirmed (and that Stop was not applied if pressed), and ordinary discovery is
-allowed to read again with its usual backoff. Unmounting stops the checks.
+An unchanged read cannot prove that a claim never landed. The record therefore
+survives unchanged or failed reads without an expiry, and clears only when a
+newer snapshot of that turn or a different turn is adopted, or a new send or
+Resume starts. A permanent refusal or temporary `429` gets one read-only check. A `429`
+is never recorded as a permanent refusal: its message stays visible and Resume
+remains offered according to the checkpoint flags, including after unchanged
+discovery. Neither path repeats the POST. Other failures, including a
+lost response or proxy 408 or 504, get up to six with exponential backoff from
+1.2 seconds. The whole check phase has a 40-second elapsed-time budget, each
+read has a deadline of at most five seconds, and unmount aborts reads and checks.
+Unresolved checks release the session and allow ordinary discovery again.
+
+Stop pressed before the resume answers or during its bounded checks applies only
+while that Resume call is reconciling. Adopting a newer running or waiting
+snapshot during reconciliation sends Stop for that ID exactly once; a completed
+reply is rendered without sending Stop. While checks run, both the visible
+error/status and live region say “Stop will apply if the reply resumes.”
+When reconciliation ends with undelivered Stop, its intent is cleared before
+ordinary discovery starts. Both fields then say “Couldn't confirm the resume,
+so Stop wasn't applied. Press Stop again if the reply is running.” This applies
+to unchanged and unreadable outcomes. Later discovery can adopt a reply resumed
+on another device, but never cancels it automatically. A different turn never
+inherits Stop intent.
 
 ## Persistence and bounds
 
