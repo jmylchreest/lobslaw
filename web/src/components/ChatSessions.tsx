@@ -113,7 +113,7 @@ const precise = (value: string) => value.replace(/(?:\.(\d+))?Z$/, (_, fraction 
 const resumedSince = (turn: ChatTurn, after?: string) => !!after && precise(turn.updated_at) > precise(after);
 // The gateway's own refusals of a resume; anything else, a proxy's 408 or 504 included, may hide a claim.
 const resumeRefused = (error: unknown) => error instanceof ApiError && [400, 401, 403, 404, 409].includes(error.status);
-// How long discovery keeps looking for an unconfirmed resume before treating it as never claimed.
+// How long discovery automatically looks for an unconfirmed resume.
 const RESUME_PENDING_MS = 120_000;
 const activeTurn = (turn: Pick<ChatTurn, "state">) => turn.state === "running" || turn.state === "waiting";
 
@@ -282,12 +282,10 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     update(botId, (s) => ({ ...s, discoveredReply, ...contextForMessages(s.messages, s.replyContext, discoveredReply) }));
   }, [update]);
 
-  // An unconfirmed resume whose window closed counts as never claimed. Resume returns only when a
-  // read confirmed the unchanged interrupted copy; reopening the conversation discovers it afresh.
+  // Keep the resume identity after retries expire so a later discovery can still reconcile it.
   const settleResume = useCallback((botId: string) => {
     const pending = pendingResumes.current.get(botId);
     if (!pending || Date.now() < pending.until) return false;
-    pendingResumes.current.delete(botId);
     discovered.current.delete(botId);
     window.clearTimeout(retries.current.get(botId)?.timer);
     retries.current.delete(botId);
@@ -350,7 +348,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         if (pending && !claimed && latest.turn?.id === pending.id && !watchers.current.has(botId)) {
           if (latest.turn.state === "interrupted" && latest.turn.updated_at === pending.after) pending.unchanged = latest.turn;
           // The claim may still land: keep looking, with backoff, rather than settling on the old copy.
-          // Past the window it counts as never claimed; an older snapshot is still never adopted.
+          // After expiry only an explicit discovery reconciles it; older snapshots are still ignored.
           if (!settleResume(botId)) retryDiscovery(botId, name, new TypeError("resume outcome unknown"));
           break;
         }
@@ -367,6 +365,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         const controller = new AbortController();
         watchers.current.set(botId, controller);
         const watching = watch(botId, latest.turn, name, controller, true);
+        // Honour an earlier Stop even after expiry: the user asked to stop this turn.
         if (claimed && pending?.stop && activeTurn(latest.turn)) stopTurnRef.current(botId, latest.turn.id);
         await watching;
       }

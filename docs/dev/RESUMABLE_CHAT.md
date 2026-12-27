@@ -50,9 +50,11 @@ a proxy's 408 or 504, is not retried: the browser reads the turn back, and disco
 keeps checking with backoff for up to two minutes. Once the turn shows a change newer
 than the interrupted copy, in any state, the browser adopts it, applying a Stop
 pressed in the meantime; older snapshots are ignored. When the window closes, even
-on repeated discovery errors, the browser stops checking. If a read confirmed the
-turn unchanged with its checkpoint, it offers Resume again; reopening the
-conversation discovers it afresh.
+on repeated discovery errors, automatic checks stop, but the browser remembers the
+unconfirmed resume for later discovery, including any Stop pressed during the window.
+A later discovery still adopts a newer snapshot and ignores older ones. At or after
+the deadline, Resume returns only once a read has confirmed the unchanged interrupted
+turn with a usable checkpoint.
 
 ## Persistence and bounds
 
