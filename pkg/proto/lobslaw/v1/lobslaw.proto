@@ -1373,6 +1373,8 @@ message ToolCeiling {
 message WorkRestrictions {
   repeated ToolCeiling ceilings = 1;
   bool flagged = 2;
+  // local_only keeps the work on local providers through every resume, retry and handoff.
+  bool local_only = 3;
 }
 
 message BotRecord {
