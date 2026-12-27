@@ -154,7 +154,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const newest = useRef(new Map<string, TurnSnapshot>());
   const creating = useRef(new Map<string, boolean>());
   // A resume whose outcome is unknown waits for discovery, with any Stop pressed meanwhile.
-  const pendingResumes = useRef(new Map<string, { id: string; after?: string; stop: boolean; until: number }>());
+  const pendingResumes = useRef(new Map<string, { id: string; after?: string; stop: boolean; until: number; unchanged?: ChatTurn }>());
   const mounted = useRef(true);
   const conversation = useRef<string | null>(null);
   const viewing = useCallback((botId: string) => {
@@ -282,9 +282,26 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     update(botId, (s) => ({ ...s, discoveredReply, ...contextForMessages(s.messages, s.replyContext, discoveredReply) }));
   }, [update]);
 
+  // An unconfirmed resume whose window closed counts as never claimed. Resume returns only when a
+  // read confirmed the unchanged interrupted copy; reopening the conversation discovers it afresh.
+  const settleResume = useCallback((botId: string) => {
+    const pending = pendingResumes.current.get(botId);
+    if (!pending || Date.now() < pending.until) return false;
+    pendingResumes.current.delete(botId);
+    discovered.current.delete(botId);
+    window.clearTimeout(retries.current.get(botId)?.timer);
+    retries.current.delete(botId);
+    const turn = pending.unchanged;
+    if (turn && newest.current.get(botId)?.id === turn.id && turn.checkpoint_available && !turn.checkpoint_uncertain) {
+      update(botId, (s) => ({ ...s, interrupted: true, resumable: true }));
+    }
+    return true;
+  }, [update]);
+
   const retryDiscovery = useCallback((botId: string, name: string, error: unknown) => {
     // Undiscovered either way, so reopening the conversation looks it up afresh.
     discovered.current.delete(botId);
+    if (settleResume(botId)) return;
     if (!retryableDiscoveryError(error)) {
       window.clearTimeout(retries.current.get(botId)?.timer);
       retries.current.delete(botId);
@@ -292,13 +309,14 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     }
     const retry = retries.current.get(botId) ?? { attempt: 0 };
     if (retry.timer !== undefined || !mounted.current) return;
+    const until = pendingResumes.current.get(botId)?.until;
     retry.timer = window.setTimeout(() => {
       retry.timer = undefined;
-      if (mounted.current) void recoverRef.current(botId, name);
-    }, Math.min(1200 * 2 ** retry.attempt, 30_000));
+      if (mounted.current && !settleResume(botId)) void recoverRef.current(botId, name);
+    }, Math.min(1200 * 2 ** retry.attempt, 30_000, until === undefined ? Infinity : Math.max(0, until - Date.now())));
     retry.attempt++;
     retries.current.set(botId, retry);
-  }, []);
+  }, [settleResume]);
 
   const recover = useCallback(async (botId: string, name: string) => {
     if (discovering.current.has(botId)) return;
@@ -330,10 +348,10 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         const pending = pendingResumes.current.get(botId);
         const claimed = !!pending && !!latest.turn && latest.turn.id === pending.id && resumedSince(latest.turn, pending.after);
         if (pending && !claimed && latest.turn?.id === pending.id && !watchers.current.has(botId)) {
+          if (latest.turn.state === "interrupted" && latest.turn.updated_at === pending.after) pending.unchanged = latest.turn;
           // The claim may still land: keep looking, with backoff, rather than settling on the old copy.
-          if (Date.now() < pending.until) retryDiscovery(botId, name, new TypeError("resume outcome unknown"));
-          // Past the window the resume counts as never claimed; an older snapshot is still never adopted.
-          else pendingResumes.current.delete(botId);
+          // Past the window it counts as never claimed; an older snapshot is still never adopted.
+          if (!settleResume(botId)) retryDiscovery(botId, name, new TypeError("resume outcome unknown"));
           break;
         }
         if (retries.current.get(botId)?.timer === undefined) retries.current.delete(botId);
@@ -354,7 +372,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       }
     } catch (error) { retryDiscovery(botId, name, error); }
     finally { discovering.current.delete(botId); }
-  }, [restoreReply, retryDiscovery, watch]);
+  }, [restoreReply, retryDiscovery, settleResume, watch]);
   recoverRef.current = recover;
 
   const stopTurn = useCallback((botId: string, id: string) => {
@@ -453,7 +471,8 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       else {
         if (!definite) {
           // Still unknown: discovery keeps reading the turn, with backoff, and keeps any Stop.
-          pendingResumes.current.set(botId, { id: turn.id, after: turn.updated_at, stop: !!creating.current.get(botId), until: Date.now() + RESUME_PENDING_MS });
+          const unchanged = committed?.state === "interrupted" && committed.updated_at === turn.updated_at ? committed : undefined;
+          pendingResumes.current.set(botId, { id: turn.id, after: turn.updated_at, stop: !!creating.current.get(botId), until: Date.now() + RESUME_PENDING_MS, unchanged });
           discovered.current.delete(botId);
         }
         update(botId, (s) => ({ ...s, busy: false, working: false, resumable: false, error: error as Error }));

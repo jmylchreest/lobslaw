@@ -49,7 +49,10 @@ be retried with the identical request ID. Only the gateway's own refusal of a re
 a proxy's 408 or 504, is not retried: the browser reads the turn back, and discovery
 keeps checking with backoff for up to two minutes. Once the turn shows a change newer
 than the interrupted copy, in any state, the browser adopts it, applying a Stop
-pressed in the meantime; older snapshots are ignored.
+pressed in the meantime; older snapshots are ignored. When the window closes, even
+on repeated discovery errors, the browser stops checking. If a read confirmed the
+turn unchanged with its checkpoint, it offers Resume again; reopening the
+conversation discovers it afresh.
 
 ## Persistence and bounds
 

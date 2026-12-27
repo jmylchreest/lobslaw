@@ -355,6 +355,56 @@ describe("resumable turns", () => {
     await sending;
   });
 
+  it("stops retrying discovery for an unconfirmed resume once its window closes", async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new ApiError(504, "Gateway Timeout"));
+    vi.spyOn(api, "chatTurn").mockRejectedValue(new ApiError(503, "Service Unavailable"));
+    vi.mocked(api.latestChatTurn).mockClear();
+    vi.mocked(api.latestChatTurn).mockRejectedValue(new ApiError(503, "Service Unavailable"));
+    await chat.resume("bracken", "Bracken");
+    await vi.advanceTimersByTimeAsync(121_000);
+    const atDeadline = vi.mocked(api.latestChatTurn).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect(vi.mocked(api.latestChatTurn).mock.calls.length).toBe(atDeadline);
+    expect(atDeadline).toBeGreaterThan(1);
+  });
+
+  it("offers Resume again when an unclaimed resume's window closes on the unchanged turn", async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    const post = vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.spyOn(api, "chatTurn").mockResolvedValue(interrupted());
+    await chat.resume("bracken", "Bracken");
+    expect(session("bracken").resumable).toBe(false);
+    await vi.advanceTimersByTimeAsync(125_000);
+    expect(session("bracken").resumable).toBe(true);
+    expect(post).toHaveBeenCalledOnce();
+  });
+
+  it("does not offer Resume when an unconfirmed resume was never read back", async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.spyOn(api, "chatTurn").mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.mocked(api.latestChatTurn).mockRejectedValue(new TypeError("Failed to fetch"));
+    await chat.resume("bracken", "Bracken");
+    await vi.advanceTimersByTimeAsync(125_000);
+    expect(session("bracken").resumable).toBe(false);
+  });
+
   it("reads back a resume answered by a proxy 408", async () => {
     const { chat } = conversation("fern");
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
