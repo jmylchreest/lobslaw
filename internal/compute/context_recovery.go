@@ -38,27 +38,6 @@ type turnRecovery struct {
 	// Once a reduced request is sent, even a fallback provider can repeat
 	// an invocation from before recovery.
 	retried bool
-	// windows holds each provider's first detected window this turn; plans above were built for it.
-	windows map[string]int
-}
-
-// turnContextWindow pins a detected window for the whole turn, or for one attempt outside a turn.
-func turnContextWindow(ctx context.Context, entry ProviderEntry, model string) ProviderEntry {
-	state, _ := ctx.Value(recoveryKey{}).(*turnRecovery)
-	if state == nil || state.windows == nil || entry.ContextTokens > 0 || entry.contextDetection == nil {
-		return entry.pinContextWindow(model)
-	}
-	key := entry.Label + "\x00" + model
-	window, ok := state.windows[key]
-	if !ok {
-		window = entry.ContextWindow(model)
-		// An unknown window is pinned for this attempt only, so a detection mid-turn still applies from the next round.
-		if window > 0 {
-			state.windows[key] = window
-		}
-	}
-	entry.ContextTokens, entry.contextDetection = window, nil
-	return entry
 }
 
 type recoveryPlan struct {
@@ -421,8 +400,8 @@ func (a *Agent) sendProviderAttempt(ctx context.Context, req ChatRequest, entry 
 }
 
 func (a *Agent) dispatchProvider(ctx context.Context, req ChatRequest, entry ProviderEntry, attempt *int) (*dispatchResult, error) {
-	// Replay, fitting and recovery must share the window this turn's plans were built for.
-	entry = turnContextWindow(ctx, entry, req.Model)
+	// Replay, fitting and recovery in this attempt share one window reading.
+	entry = entry.pinContextWindow(req.Model)
 	state, _ := ctx.Value(recoveryKey{}).(*turnRecovery)
 	if state != nil {
 		// The existing projection already folds replay and can fold live

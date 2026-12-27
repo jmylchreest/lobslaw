@@ -14,6 +14,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/pkg/config"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 func TestProbeContextWindow(t *testing.T) {
@@ -376,26 +380,46 @@ func TestPinnedContextWindowIgnoresLaterRechecks(t *testing.T) {
 	}
 }
 
-func TestTurnKeepsItsFirstContextWindowReading(t *testing.T) {
+func TestForcedFollowUpUsesAWindowShrunkBetweenRounds(t *testing.T) {
 	t.Parallel()
-	detection := &contextWindowDetection{client: &LLMClient{model: "model"}}
-	entry := ProviderEntry{Label: "local", contextDetection: detection}
-	turn := context.WithValue(t.Context(), recoveryKey{}, &turnRecovery{providers: map[string]*recoveryPlan{}, windows: map[string]int{}})
-	if got := turnContextWindow(turn, entry, "model").ContextWindow("model"); got != 0 {
-		t.Fatalf("reading before detection = %d, want 0", got)
+	// The forced final reply must be fitted to the window published after the first round, as a fresh turn would be.
+	lastCall := func(first, later int32) int {
+		detection := &contextWindowDetection{client: &LLMClient{model: "model"}}
+		detection.tokens.Store(first)
+		provider := NewMockProviderFunc(func(req ChatRequest, call int) (MockResponse, error) {
+			if call == 0 {
+				detection.tokens.Store(later)
+				return MockResponse{ToolCalls: []ToolCall{{ID: "call", Name: "missing_tool", Arguments: `{}`}}}, nil
+			}
+			return MockResponse{Content: "summary"}, nil
+		})
+		reg := NewProviderRegistry()
+		reg.Register(ProviderEntry{Label: "local", Model: "model", contextDetection: detection, Client: provider, TrustTier: types.TrustPrivate})
+		a := &Agent{cfg: AgentConfig{Providers: reg, PrimaryLabel: "local", ContextBudget: ContextBudgetFromConfig(config.ContextConfig{}),
+			MaxToolLoops: 1, Logger: slog.New(slog.DiscardHandler),
+			Soul: func() *types.SoulConfig { return &types.SoulConfig{MinTrustTier: types.TrustPrivate} }}}
+		var history []Message
+		for i := range 150 {
+			history = append(history, Message{Role: "assistant", Seq: uint64(i + 1), Content: fmt.Sprintf("%03d%397s", i, "")})
+		}
+		if _, err := a.RunToolCallLoop(t.Context(), ProcessMessageRequest{
+			Message: "hello", SystemPrompt: strings.Repeat("system ", 700), ConversationSummary: "prior summary",
+			ConversationHistory: history, Budget: mkBudget(t, BudgetCaps{}), ConnectorProvenance: turn.ProvenanceClean,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		calls := provider.Calls()
+		if len(calls) != 2 {
+			return -len(calls)
+		}
+		return len(calls[1].Messages)
 	}
-	detection.tokens.Store(16384)
-	if got := turnContextWindow(turn, entry, "model").ContextWindow("model"); got != 16384 {
-		t.Fatalf("first reading = %d, want 16384", got)
+	large, small, shrunk := lastCall(16384, 16384), lastCall(8192, 8192), lastCall(16384, 8192)
+	if large == small {
+		t.Fatalf("fixture does not separate the windows: %d messages at both", large)
 	}
-	detection.tokens.Store(8192)
-	// Recovery plans built this turn assume its first window, so later rounds must keep it.
-	if got := turnContextWindow(turn, entry, "model").ContextWindow("model"); got != 16384 {
-		t.Fatalf("later round in the same turn = %d, want the turn's 16384", got)
-	}
-	next := context.WithValue(t.Context(), recoveryKey{}, &turnRecovery{providers: map[string]*recoveryPlan{}, windows: map[string]int{}})
-	if got := turnContextWindow(next, entry, "model").ContextWindow("model"); got != 8192 {
-		t.Fatalf("next turn = %d, want the rechecked 8192", got)
+	if shrunk != small {
+		t.Fatalf("forced reply after a shrink sent %d messages, want the %d a steady 8192 window sends (16384 sends %d)", shrunk, small, large)
 	}
 }
 
