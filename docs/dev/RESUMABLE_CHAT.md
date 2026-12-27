@@ -44,14 +44,22 @@ authenticated owner. Bot ownership is checked on submission and retrieval,
 including through `QueryConsole` on remote backends. Browser logout cancels its
 outstanding execution; credential expiry and gateway shutdown also bound it.
 Network reconnects never resubmit a message. A lost creation response can safely
-be retried with the identical request ID. Only the gateway's own refusal of a resume
-(400, 401, 403, 404 or 409) is final. Any other failure, such as a lost response or
-a proxy's 408 or 504, makes the browser read the turn once. It adopts newer
-snapshots in any state and offers Resume again for an unchanged interrupted turn
-with a usable checkpoint. If the read fails, Resume stays hidden until ordinary
-discovery or reopening reads the turn again; discovery uses its usual backoff,
-and older snapshots are ignored.
-If a resume response is lost after the server claims it and Stop is pressed before the browser sees it running, the reply runs until the browser shows it, when Stop works again.
+be retried with the identical request ID. The gateway's own refusal of a resume
+(400, 401, 403, 404 or 409) triggers one read-only check: a strictly newer snapshot
+is adopted, including a reply completed in another tab, while an unchanged
+checkpoint keeps the refusal error and Resume hidden. Any other failure, such as
+a lost response or a proxy's 408 or 504, triggers up to six read-only checks, with
+backoff starting at 1.2 seconds and doubling (about 38 seconds in total). The
+browser never retries the resume POST. A strictly newer snapshot ends these
+checks early and is followed in any state; older snapshots are ignored. If the
+checks end with an unchanged snapshot as the last usable read, the browser shows
+it and offers Resume according to the server's checkpoint state.
+
+Stop pressed while the resume POST or its checks are pending is remembered and
+applied when the same turn is observed running or waiting. If no usable read
+succeeds, Resume stays hidden, an explicit error says the resume could not be
+confirmed (and that Stop was not applied if pressed), and ordinary discovery is
+allowed to read again with its usual backoff. Unmounting stops the checks.
 
 ## Persistence and bounds
 

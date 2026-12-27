@@ -36,8 +36,8 @@ function conversation(bot: string) {
   let chat!: ReturnType<typeof useBotChat>;
   function Probe() { chat = useBotChat(bot); return null; }
   renderToStaticMarkup(<ChatSessionsProvider><Probe /></ChatSessionsProvider>);
-  hooks.effects.forEach(effect => effect());
-  return { chat, show: () => chat.showsReplies({} as HTMLElement) };
+  const cleanups = hooks.effects.map(effect => effect());
+  return { chat, show: () => chat.showsReplies({} as HTMLElement), unmount: () => cleanups.forEach(cleanup => cleanup?.()) };
 }
 
 const completed = { id: "turn", bot_id: "bracken", state: "completed", event: "reply", message: "Hello", data: { text: "Done" }, created_at: "2026-12-06T12:00:00Z", updated_at: "2026-12-06T12:00:01Z" } as ChatTurn;
@@ -135,6 +135,16 @@ describe("interrupted turns", () => {
 });
 
 describe("resumable turns", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+  });
+  const finishChecks = async (resuming: Promise<void>) => {
+    // Exhaust the five backoffs so an unchanged or missing snapshot cannot end recovery early.
+    await vi.advanceTimersByTimeAsync(37_200);
+    await resuming;
+  };
   const interrupted = (overrides: Partial<ChatTurn> = {}): ChatTurn =>
     ({ ...completed, id: "turn-i", state: "interrupted", event: "error", checkpoint_available: true, ...overrides });
   const session = (bot: string) => hooks.sessions[bot] as unknown as
@@ -151,9 +161,6 @@ describe("resumable turns", () => {
   });
 
   it("resumes an interrupted turn once and follows it to completion", async () => {
-    vi.useFakeTimers();
-    window.setTimeout = setTimeout;
-    window.clearTimeout = clearTimeout;
     const { chat } = conversation("fern");
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
     await chat.recover("bracken", "Bracken");
@@ -182,9 +189,6 @@ describe("resumable turns", () => {
   });
 
   it("stops a resumed turn when Stop was pressed while the resume was pending", async () => {
-    vi.useFakeTimers();
-    window.setTimeout = setTimeout;
-    window.clearTimeout = clearTimeout;
     const { chat } = conversation("fern");
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
     await chat.recover("bracken", "Bracken");
@@ -203,9 +207,6 @@ describe("resumable turns", () => {
   });
 
   it.each([false, true])("watches a lost resume response with an in-flight Stop of %s", async shouldStop => {
-    vi.useFakeTimers();
-    window.setTimeout = setTimeout;
-    window.clearTimeout = clearTimeout;
     const { chat } = conversation("fern");
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
     await chat.recover("bracken", "Bracken");
@@ -225,9 +226,6 @@ describe("resumable turns", () => {
   });
 
   it("reads back a resume answered by a proxy 504 and keeps a pending Stop", async () => {
-    vi.useFakeTimers();
-    window.setTimeout = setTimeout;
-    window.clearTimeout = clearTimeout;
     const { chat } = conversation("fern");
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
     await chat.recover("bracken", "Bracken");
@@ -253,7 +251,7 @@ describe("resumable turns", () => {
     vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new TypeError("Failed to fetch"));
     vi.spyOn(api, "chatTurn").mockRejectedValue(new TypeError("Failed to fetch"));
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: { ...completed, id: "turn-i", data: { text: "Finished." }, updated_at: "2026-12-06T12:02:00Z" } });
-    await chat.resume("bracken", "Bracken");
+    await finishChecks(chat.resume("bracken", "Bracken"));
     await vi.waitFor(() => expect(session("bracken").messages.some(m => m.from === "bot" && m.text === "Finished.")).toBe(true));
     expect(session("bracken").error).toBeNull();
   });
@@ -269,9 +267,6 @@ describe("resumable turns", () => {
   });
 
   it("does not adopt a stale snapshot of an unconfirmed resume", async () => {
-    vi.useFakeTimers();
-    window.setTimeout = setTimeout;
-    window.clearTimeout = clearTimeout;
     const { chat } = conversation("fern");
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
     await chat.recover("bracken", "Bracken");
@@ -280,26 +275,30 @@ describe("resumable turns", () => {
     const stale = { ...interrupted(), state: "running", event: "working", updated_at: "2026-12-06T11:59:00Z" } as const;
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: stale });
     const stop = vi.spyOn(api, "stopChatTurn");
-    await chat.resume("bracken", "Bracken");
+    await finishChecks(chat.resume("bracken", "Bracken"));
     chat.stop("bracken");
     await vi.advanceTimersByTimeAsync(5000);
     expect(stop).not.toHaveBeenCalled();
     expect(session("bracken").busy).toBe(false);
   });
 
-  it("ignores a stale read-back even with an in-flight Stop", async () => {
+  it.each(["running", "completed", "interrupted"] as const)("ignores a stale %s read-back even with an in-flight Stop", async state => {
     const { chat } = conversation("fern");
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
     await chat.recover("bracken", "Bracken");
     let lose!: (error: Error) => void;
     vi.spyOn(api, "resumeChatTurn").mockReturnValue(new Promise((_, reject) => { lose = reject; }));
-    vi.spyOn(api, "chatTurn").mockResolvedValue(interrupted({ state: "running", updated_at: "2026-12-06T11:59:00Z" }));
+    const stale = interrupted({ state, data: { text: "Stale reply." }, updated_at: "2026-12-06T11:59:00Z" });
+    vi.spyOn(api, "chatTurn").mockResolvedValue(stale);
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: stale });
     const stop = vi.spyOn(api, "stopChatTurn").mockResolvedValue(interrupted({ state: "cancelled" }));
     const resuming = chat.resume("bracken", "Bracken");
     chat.stop("bracken");
     lose(new ApiError(504, "Gateway Timeout"));
-    await resuming;
+    await finishChecks(resuming);
     expect(session("bracken").busy).toBe(false);
+    expect(session("bracken").resumable).toBe(false);
+    expect(session("bracken").messages.some(m => m.text === "Stale reply.")).toBe(false);
     expect(stop).not.toHaveBeenCalled();
   });
 
@@ -309,7 +308,7 @@ describe("resumable turns", () => {
     await chat.recover("bracken", "Bracken");
     vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new ApiError(504, "Gateway Timeout"));
     vi.spyOn(api, "chatTurn").mockResolvedValue(interrupted());
-    await chat.resume("bracken", "Bracken");
+    await finishChecks(chat.resume("bracken", "Bracken"));
     const running = { ...completed, id: "next", state: "running", event: "working", created_at: "2026-12-06T12:05:00Z", updated_at: "2026-12-06T12:05:00Z" } as const;
     let admit!: (turn: ChatTurn) => void;
     vi.spyOn(api, "createChatTurn").mockReturnValue(new Promise(resolve => { admit = resolve; }));
@@ -323,32 +322,56 @@ describe("resumable turns", () => {
     await sending;
   });
 
-  it("offers Resume immediately after a 504 reads back the unchanged checkpoint", async () => {
+  it("offers Resume after bounded checks keep reading the unchanged checkpoint", async () => {
     const { chat } = conversation("fern");
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
     await chat.recover("bracken", "Bracken");
     const post = vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new ApiError(504, "Gateway Timeout"));
     const read = vi.spyOn(api, "chatTurn").mockResolvedValue(interrupted());
-    await chat.resume("bracken", "Bracken");
+    const resuming = chat.resume("bracken", "Bracken");
+    await vi.advanceTimersByTimeAsync(0);
+    for (let check = 1; check < 6; check++) {
+      expect(session("bracken").busy).toBe(true);
+      expect(session("bracken").resumable).toBe(false);
+      await vi.advanceTimersByTimeAsync(1200 * 2 ** (check - 1) - 1);
+      expect(read).toHaveBeenCalledTimes(check);
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    await resuming;
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(session("bracken").resumable).toBe(true);
     expect(post).toHaveBeenCalledOnce();
-    expect(read).toHaveBeenCalledExactlyOnceWith("turn-i");
+    expect(read).toHaveBeenCalledTimes(6);
+    expect(read.mock.calls.every(([id]) => id === "turn-i")).toBe(true);
+  });
+
+  it.each(["failed", "stale"])("keeps the last usable checkpoint when later checks are %s", async result => {
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    const post = vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new ApiError(504, "Gateway Timeout"));
+    const read = vi.spyOn(api, "chatTurn").mockResolvedValueOnce(interrupted());
+    if (result === "failed") read.mockRejectedValue(new TypeError("Failed to fetch"));
+    else read.mockResolvedValue(interrupted({ state: "completed", data: { text: "Stale reply." }, updated_at: "2026-12-06T11:59:00Z" }));
+    await finishChecks(chat.resume("bracken", "Bracken"));
+    expect(read).toHaveBeenCalledTimes(6);
+    expect(post).toHaveBeenCalledExactlyOnceWith("turn-i");
+    expect(session("bracken").busy).toBe(false);
+    expect(session("bracken").resumable).toBe(true);
+    expect(session("bracken").messages.some(m => m.from === "bot")).toBe(false);
   });
 
   it.each(["completed", "failed", "interrupted", "unchanged", "stale"] as const)("reconciles %s discovery after a 504 and failed read-back", async state => {
-    vi.useFakeTimers();
-    window.setTimeout = setTimeout;
-    window.clearTimeout = clearTimeout;
     const { chat } = conversation("fern");
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
     await chat.recover("bracken", "Bracken");
     const post = vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new ApiError(504, "Gateway Timeout"));
     vi.spyOn(api, "chatTurn").mockRejectedValue(new TypeError("Failed to fetch"));
     vi.mocked(api.latestChatTurn).mockRejectedValue(new ApiError(503, "Service Unavailable"));
-    await chat.resume("bracken", "Bracken");
+    await finishChecks(chat.resume("bracken", "Bracken"));
     await vi.advanceTimersByTimeAsync(0);
     expect(session("bracken").resumable).toBe(false);
-    expect(session("bracken").error?.message).toBe("Couldn't confirm the resume. Checking the conversation…");
+    expect(session("bracken").error?.message).toBe("Couldn't confirm the resume. Check the conversation before trying again.");
     const stop = vi.spyOn(api, "stopChatTurn");
     chat.stop("bracken");
     expect(stop).not.toHaveBeenCalled();
@@ -372,16 +395,13 @@ describe("resumable turns", () => {
   });
 
   it("only stops a discovered running resume once it is visible", async () => {
-    vi.useFakeTimers();
-    window.setTimeout = setTimeout;
-    window.clearTimeout = clearTimeout;
     const { chat } = conversation("fern");
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
     await chat.recover("bracken", "Bracken");
     vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new ApiError(504, "Gateway Timeout"));
     vi.spyOn(api, "chatTurn").mockRejectedValue(new TypeError("Failed to fetch"));
     vi.mocked(api.latestChatTurn).mockRejectedValue(new ApiError(503, "Service Unavailable"));
-    await chat.resume("bracken", "Bracken");
+    await finishChecks(chat.resume("bracken", "Bracken"));
     await vi.advanceTimersByTimeAsync(0);
     chat.stop("bracken");
     const running = interrupted({ state: "running", event: "working", updated_at: "2026-12-06T12:02:00Z" });
@@ -398,23 +418,127 @@ describe("resumable turns", () => {
   });
 
   it("keeps a later definite refusal over an earlier unconfirmed resume", async () => {
-    vi.useFakeTimers();
-    window.setTimeout = setTimeout;
-    window.clearTimeout = clearTimeout;
     const { chat } = conversation("fern");
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
     await chat.recover("bracken", "Bracken");
     const post = vi.spyOn(api, "resumeChatTurn").mockRejectedValueOnce(new ApiError(504, "Gateway Timeout"));
     vi.spyOn(api, "chatTurn").mockResolvedValue(interrupted());
-    await chat.resume("bracken", "Bracken");
+    await finishChecks(chat.resume("bracken", "Bracken"));
     expect(session("bracken").resumable).toBe(true);
     post.mockRejectedValueOnce(new ApiError(409, "The attached files are no longer available. Send the message again."));
     await chat.resume("bracken", "Bracken");
     await vi.advanceTimersByTimeAsync(5000);
-    expect(api.chatTurn).toHaveBeenCalledOnce();
+    expect(api.chatTurn).toHaveBeenCalledTimes(7);
     expect(post).toHaveBeenCalledTimes(2);
     expect(session("bracken").resumable).toBe(false);
     expect(session("bracken").error?.message).toContain("no longer available");
+  });
+
+  it.each(["completed", "unchanged"] as const)("refreshes a second-tab 409 after a 504 with the %s snapshot", async state => {
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    const post = vi.spyOn(api, "resumeChatTurn").mockRejectedValueOnce(new ApiError(504, "Gateway Timeout"));
+    const read = vi.spyOn(api, "chatTurn").mockResolvedValue(interrupted());
+    await finishChecks(chat.resume("bracken", "Bracken"));
+    expect(session("bracken").resumable).toBe(true);
+    expect(session("bracken").messages.some(m => m.from === "bot")).toBe(false);
+    read.mockClear();
+    const done = interrupted({ state: "completed", event: "reply", data: { text: "Finished in another tab." }, updated_at: "2026-12-06T12:02:00Z" });
+    read.mockResolvedValue(state === "completed" ? done : interrupted());
+    post.mockRejectedValueOnce(new ApiError(409, "This reply is not interrupted."));
+    await chat.resume("bracken", "Bracken");
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(session("bracken").busy).toBe(false);
+    expect(session("bracken").resumable).toBe(false);
+    if (state === "completed") {
+      expect(session("bracken").messages.at(-1)).toMatchObject({ id: "reply-turn-i", from: "bot", text: "Finished in another tab." });
+      expect(session("bracken").error).toBeNull();
+    } else {
+      expect(session("bracken").messages.some(m => m.from === "bot")).toBe(false);
+      expect(session("bracken").error?.message).toBe("This reply is not interrupted.");
+    }
+    expect(read).toHaveBeenCalledExactlyOnceWith("turn-i");
+  });
+
+  it("finds a late claim after a 504 and an unchanged first read without re-posting", async () => {
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    const post = vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new ApiError(504, "Gateway Timeout"));
+    const read = vi.spyOn(api, "chatTurn").mockResolvedValueOnce(interrupted())
+      .mockResolvedValue(interrupted({ state: "completed", event: "reply", data: { text: "Late reply." }, updated_at: "2026-12-06T12:02:00Z" }));
+    const resuming = chat.resume("bracken", "Bracken");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toHaveBeenCalledExactlyOnceWith("turn-i");
+    expect.soft(session("bracken").busy).toBe(true);
+    expect.soft(session("bracken").resumable).toBe(false);
+    await vi.advanceTimersByTimeAsync(1199);
+    expect(read).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    await resuming;
+    expect(session("bracken").messages.at(-1)).toMatchObject({ from: "bot", text: "Late reply." });
+    expect(session("bracken").error).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenCalledExactlyOnceWith("turn-i");
+  });
+
+  it.each([false, true])("keeps Stop pressed before a 504 when all checks fail: %s", async allFail => {
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    let lose!: (error: Error) => void;
+    const post = vi.spyOn(api, "resumeChatTurn").mockReturnValue(new Promise((_, reject) => { lose = reject; }));
+    const running = interrupted({ state: "running", event: "working", updated_at: "2026-12-06T12:02:00Z" });
+    const cancelled = { ...running, state: "cancelled", event: "error" } as const;
+    const read = vi.spyOn(api, "chatTurn").mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    if (allFail) read.mockRejectedValue(new TypeError("Failed to fetch"));
+    else read.mockResolvedValueOnce(running).mockResolvedValue(cancelled);
+    const stop = vi.spyOn(api, "stopChatTurn").mockResolvedValue(cancelled);
+    // The old path hands this claim to discovery after losing the pending Stop.
+    if (allFail) vi.mocked(api.latestChatTurn).mockRejectedValue(new ApiError(503, "Service Unavailable"));
+    else vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: running });
+    const resuming = chat.resume("bracken", "Bracken");
+    expect(session("bracken").busy).toBe(true);
+    chat.stop("bracken");
+    expect(stop).not.toHaveBeenCalled();
+    lose(new ApiError(504, "Gateway Timeout"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toHaveBeenCalledExactlyOnceWith("turn-i");
+    expect(stop).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(allFail ? 37_200 : 1200);
+    await resuming;
+    expect(post).toHaveBeenCalledExactlyOnceWith("turn-i");
+    if (allFail) {
+      expect(stop).not.toHaveBeenCalled();
+      expect(session("bracken").error?.message).toContain("Stop wasn't applied");
+      expect(read).toHaveBeenCalledTimes(6);
+      expect(session("bracken").resumable).toBe(false);
+      expect(api.latestChatTurn).toHaveBeenCalledTimes(3);
+    } else {
+      expect(stop).toHaveBeenCalledExactlyOnceWith("turn-i");
+      expect(read).toHaveBeenCalledTimes(2);
+    }
+    expect(session("bracken").busy).toBe(false);
+  });
+
+  it("stops resume checks when unmounted during the backoff", async () => {
+    const { chat, unmount } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    const post = vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new ApiError(504, "Gateway Timeout"));
+    const read = vi.spyOn(api, "chatTurn").mockResolvedValue(interrupted());
+    const resuming = chat.resume("bracken", "Bracken");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toHaveBeenCalledExactlyOnceWith("turn-i");
+    const before = session("bracken");
+    unmount();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await resuming;
+    expect(read).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledOnce();
+    expect(api.latestChatTurn).toHaveBeenCalledTimes(2);
+    expect(session("bracken")).toBe(before);
   });
 
   it("reads back a resume answered by a proxy 408", async () => {
@@ -447,9 +571,9 @@ describe("resumable turns", () => {
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
     await chat.recover("bracken", "Bracken");
     vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new ApiError(409, "This reply has no checkpoint to resume from."));
-    const read = vi.spyOn(api, "chatTurn");
+    const read = vi.spyOn(api, "chatTurn").mockResolvedValue(interrupted());
     await chat.resume("bracken", "Bracken");
-    expect(read).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledExactlyOnceWith("turn-i");
     const after = session("bracken");
     expect(after.busy).toBe(false);
     expect(after.resumable).toBe(false);

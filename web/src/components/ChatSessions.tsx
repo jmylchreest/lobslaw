@@ -87,9 +87,9 @@ function requestID() {
   const bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
   return `chat-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
-const pause = (signal: AbortSignal) => new Promise<void>((resolve) => {
+const pause = (signal: AbortSignal, ms = 1200) => new Promise<void>((resolve) => {
   const done = () => { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); };
-  const timer = window.setTimeout(done, 1200); signal.addEventListener("abort", done, { once: true });
+  const timer = window.setTimeout(done, ms); signal.addEventListener("abort", done, { once: true });
 });
 
 function nextMessageTime(messages: ChatMessage[], at: number) {
@@ -111,6 +111,10 @@ type TurnSnapshot = Pick<ChatTurn, "id" | "created_at" | "state" | "order"> & Pa
 const precise = (value: string) => value.replace(/(?:\.(\d+))?Z$/, (_, fraction = "") => `.${fraction.padEnd(9, "0")}Z`);
 // The gateway's own refusals of a resume; anything else, a proxy's 408 or 504 included, may hide a claim.
 const resumeRefused = (error: unknown) => error instanceof ApiError && [400, 401, 403, 404, 409].includes(error.status);
+// Read-only checks after an unconfirmed resume, with backoff from 1.2 s: about 38 s in all, covering a late claim.
+const RESUME_CHECKS = 6;
+const newerSnapshot = (read: ChatTurn, shown: TurnSnapshot) =>
+  shown.updated_at ? precise(read.updated_at) > precise(shown.updated_at) : read.state !== "interrupted";
 const activeTurn = (turn: Pick<ChatTurn, "state">) => turn.state === "running" || turn.state === "waiting";
 
 export function supersededTurn(shown: TurnSnapshot | undefined, turn: TurnSnapshot) {
@@ -421,14 +425,28 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       await follow(resumed);
     } catch (error) {
       const definite = resumeRefused(error);
-      update(botId, (s) => ({ ...s, busy: false, working: false, resumable: false,
-        error: definite ? error as Error : new Error("Couldn't confirm the resume. Checking the conversation…") }));
-      if (!definite) {
-        // A lost response may hide a claim; read once and let ordinary discovery handle failures.
-        const snapshot = await api.chatTurn(turn.id).catch(() => undefined);
-        if (!mounted.current) return;
-        if (snapshot) await follow(snapshot);
-        else discovered.current.delete(botId);
+      // Keep Stop pending while read-only checks reconcile a refusal or a claim still landing.
+      if (!definite) update(botId, (s) => ({ ...s, notice: "Couldn't confirm the resume. Checking the conversation…" }));
+      let snapshot: ChatTurn | undefined;
+      for (let check = 0; check < (definite ? 1 : RESUME_CHECKS) && mounted.current && !controller.signal.aborted; check++) {
+        if (check) await pause(controller.signal, 1200 * 2 ** (check - 1));
+        // Unmount also wakes the backoff, but must not start another read.
+        if (!mounted.current || controller.signal.aborted) return;
+        const read = await api.chatTurn(turn.id).catch(() => undefined);
+        // An older copy cannot confirm the claim or displace a usable read.
+        if (read && !supersededTurn(turn, read)) snapshot = read;
+        if (snapshot && newerSnapshot(snapshot, turn)) break;
+      }
+      if (!mounted.current) return;
+      if (snapshot && newerSnapshot(snapshot, turn)) await follow(snapshot);
+      // A refused checkpoint stays unavailable; an unconfirmed one shows what the server reports.
+      else if (snapshot && !definite) await follow(snapshot);
+      else {
+        const stopLost = !definite && creating.current.get(botId);
+        update(botId, (s) => ({ ...s, busy: false, working: false, resumable: false, error: definite ? error as Error
+          : new Error(stopLost ? "Couldn't confirm the resume, so Stop wasn't applied. Check the conversation and press Stop again if the reply is running."
+            : "Couldn't confirm the resume. Check the conversation before trying again.") }));
+        if (!snapshot) discovered.current.delete(botId);
       }
     } finally {
       if (watchers.current.get(botId) === controller) {
