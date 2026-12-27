@@ -51,7 +51,9 @@ refusal (400, 401, 403, 404 or 409), and pending Stop intent. Both read-back che
 and ordinary discovery compare snapshots against that version: older copies are
 ignored; a strictly newer copy is adopted in any state; an unchanged copy keeps
 the refusal visible and Resume hidden, or, without a refusal, offers Resume
-according to the server's checkpoint flags.
+according to the server's checkpoint flags. A successful resume response is the
+claim itself, so it is followed without that comparison: a gateway clock that
+stepped back cannot make it look stale.
 
 An unchanged read cannot prove that a claim never landed. The record therefore
 survives unchanged or failed reads without an expiry, and clears only when a
@@ -74,8 +76,9 @@ When reconciliation ends with undelivered Stop, its intent is cleared before
 ordinary discovery starts. Both fields then say “Couldn't confirm the resume,
 so Stop wasn't applied. Press Stop again if the reply is running.” This applies
 to unchanged and unreadable outcomes. Later discovery can adopt a reply resumed
-on another device, but never cancels it automatically. A different turn never
-inherits Stop intent.
+on another device, but never cancels it automatically; while that reply runs,
+each snapshot keeps the warning until it finishes or the user presses Stop.
+A different turn never inherits Stop intent.
 
 ## Persistence and bounds
 

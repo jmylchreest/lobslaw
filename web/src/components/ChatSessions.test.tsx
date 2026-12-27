@@ -653,9 +653,36 @@ describe("resumable turns", () => {
     await vi.advanceTimersByTimeAsync(1);
     await resuming;
     expect(read).toHaveBeenCalledTimes(6);
+    await vi.advanceTimersByTimeAsync(0);
+    // Discovery shows the running reply but must keep saying Stop was not sent.
+    expect(session("bracken").busy).toBe(true);
+    expect(session("bracken").error?.message).toContain("Stop wasn't applied");
+    expect(session("bracken").notice).toBe(session("bracken").error?.message);
+    // Later progress of the same reply keeps the warning until the user presses Stop.
+    read.mockResolvedValue({ ...running(), updated_at: "2026-12-06T12:09:00Z" });
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(read).toHaveBeenCalledTimes(7);
+    expect(session("bracken").error?.message).toContain("Stop wasn't applied");
     expect(stop).not.toHaveBeenCalled();
+    chat.stop("bracken");
+    expect(stop).toHaveBeenCalledExactlyOnceWith("turn-i");
     expect(post).toHaveBeenCalledExactlyOnceWith("turn-i");
     unmount();
+  });
+
+  it("follows an acknowledged resume stamped before the cached interruption", async () => {
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted({ updated_at: "2026-12-06T12:05:00Z" }) });
+    await chat.recover("bracken", "Bracken");
+    // The gateway clock stepped back: the claim is older than the copy on screen.
+    vi.spyOn(api, "resumeChatTurn").mockResolvedValue({ ...interrupted(), state: "running", event: "working", updated_at: "2026-12-06T12:01:00Z" });
+    const read = vi.spyOn(api, "chatTurn").mockResolvedValue({ ...completed, id: "turn-i", updated_at: "2026-12-06T12:02:00Z" });
+    const resuming = chat.resume("bracken", "Bracken");
+    await vi.advanceTimersByTimeAsync(1200);
+    await resuming;
+    expect(read).toHaveBeenCalled();
+    expect(session("bracken").busy).toBe(false);
+    expect(session("bracken").messages.at(-1)?.text).toBe("Done");
   });
 
   it("aborts an exact read on unmount without any further API calls", async () => {

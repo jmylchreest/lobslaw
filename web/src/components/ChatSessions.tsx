@@ -278,7 +278,10 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     // Attempt snapshots use their pinned version instead of the cached interrupted copy.
     if (kind === "newer" || kind === "unchanged") newest.current.delete(botId);
     if (!apply(botId, turn, recovered)) return false;
-    if (kind === "newer" || kind === "other") {
+    if (kind === "newer" && attempt?.stopUnapplied && activeTurn(turn)) {
+      // Keep the attempt while this reply runs, so every snapshot still says Stop was never sent.
+      update(botId, s => ({ ...s, error: new Error(unappliedStopNotice), notice: unappliedStopNotice }));
+    } else if (kind === "newer" || kind === "other") {
       attempts.current.delete(botId);
       if (kind === "newer" && attempt?.stop && activeTurn(turn)) stopTurn(botId, turn.id);
       if (attempt) attempt.stop = false;
@@ -456,7 +459,14 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     try {
       const resumed = await api.resumeChatTurn(turn.id);
       if (!mounted.current) return;
-      await watch(botId, resumed, name, controller, false);
+      // An acknowledged claim is authoritative whatever the gateway's clock says, unlike a read-back.
+      const stop = attempt.stop;
+      attempt.stop = false;
+      attempts.current.delete(botId);
+      newest.current.delete(botId);
+      const watching = watch(botId, resumed, name, controller, false);
+      if (stop && activeTurn(resumed)) stopTurn(botId, resumed.id);
+      await watching;
     } catch (error) {
       if (!mounted.current || controller.signal.aborted) return;
       if (resumeRefused(error)) attempt.refused = error as Error;
@@ -496,12 +506,14 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       if (attempts.current.has(botId)) discovered.current.delete(botId);
       if (mounted.current) void recover(botId, name);
     }
-  }, [update, watch, recover]);
+  }, [update, watch, recover, stopTurn]);
 
   const stop = useCallback((botId: string) => {
     const attempt = attempts.current.get(botId);
     const shown = newest.current.get(botId);
-    if (attempt?.reconciling && (!shown || !activeTurn(shown))) {
+    // Pressing Stop again answers the warning that the earlier one was not sent.
+    if (attempt?.stopUnapplied && shown && activeTurn(shown)) attempts.current.delete(botId);
+    else if (attempt?.reconciling && (!shown || !activeTurn(shown))) {
       attempt.stop = true;
       update(botId, s => ({ ...s, error: new Error(pendingStopNotice), notice: pendingStopNotice }));
       return;
