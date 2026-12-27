@@ -46,15 +46,12 @@ outstanding execution; credential expiry and gateway shutdown also bound it.
 Network reconnects never resubmit a message. A lost creation response can safely
 be retried with the identical request ID. Only the gateway's own refusal of a resume
 (400, 401, 403, 404 or 409) is final. Any other failure, such as a lost response or
-a proxy's 408 or 504, is not retried: the browser reads the turn back, and discovery
-keeps checking with backoff for up to two minutes. Once the turn shows a change newer
-than the interrupted copy, in any state, the browser adopts it, applying a Stop
-pressed in the meantime; older snapshots are ignored. When the window closes, even
-on repeated discovery errors, automatic checks stop, but the browser remembers the
-unconfirmed resume for later discovery, including any Stop pressed during the window.
-A later discovery still adopts a newer snapshot and ignores older ones. At or after
-the deadline, Resume returns only once a read has confirmed the unchanged interrupted
-turn with a usable checkpoint.
+a proxy's 408 or 504, makes the browser read the turn once. It adopts newer
+snapshots in any state and offers Resume again for an unchanged interrupted turn
+with a usable checkpoint. If the read fails, Resume stays hidden until ordinary
+discovery or reopening reads the turn again; discovery uses its usual backoff,
+and older snapshots are ignored.
+If a resume response is lost after the server claims it and Stop is pressed before the browser sees it running, the reply runs until the browser shows it, when Stop works again.
 
 ## Persistence and bounds
 
