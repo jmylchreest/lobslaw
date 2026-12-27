@@ -441,6 +441,8 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     if (watchers.current.has(botId)) return;
     const turn = newest.current.get(botId);
     if (!turn) return;
+    // A new attempt retires the previous one's record, so its answer cannot be overridden by it.
+    pendingResumes.current.delete(botId);
     const controller = new AbortController();
     watchers.current.set(botId, controller);
     // Stop pressed before the resume answers is remembered, as for a new message.

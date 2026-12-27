@@ -499,6 +499,26 @@ describe("resumable turns", () => {
     expect(session("bracken").resumable).toBe(false);
   });
 
+  it("keeps a later definite refusal over an earlier unconfirmed resume", async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    const post = vi.spyOn(api, "resumeChatTurn").mockRejectedValueOnce(new ApiError(504, "Gateway Timeout"));
+    vi.spyOn(api, "chatTurn").mockResolvedValue(interrupted());
+    await chat.resume("bracken", "Bracken");
+    await vi.advanceTimersByTimeAsync(125_000);
+    expect(session("bracken").resumable).toBe(true);
+    post.mockRejectedValueOnce(new ApiError(409, "The attached files are no longer available. Send the message again."));
+    await chat.resume("bracken", "Bracken");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(session("bracken").resumable).toBe(false);
+    expect(session("bracken").error?.message).toContain("no longer available");
+  });
+
   it("reads back a resume answered by a proxy 408", async () => {
     const { chat } = conversation("fern");
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
