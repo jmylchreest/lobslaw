@@ -516,6 +516,14 @@ func TestRollingConditionalSessionWrites(t *testing.T) {
 	testRollingContracts(t, old, 15, 16)
 }
 
+func TestRollingLocalOnly(t *testing.T) {
+	old := os.Getenv("LOBSLAW_LOCAL_ONLY_BASELINE")
+	if old == "" {
+		t.Skip("set LOBSLAW_LOCAL_ONLY_BASELINE to the genuine contract-16 test binary")
+	}
+	testRollingContracts(t, old, 16, 17)
+}
+
 func TestRollingTaskRestart(t *testing.T) {
 	old := os.Getenv("LOBSLAW_TASK_RESTART_BASELINE")
 	if old == "" {
@@ -948,6 +956,8 @@ func (rollingEmbedder) Model() string                                    { retur
 
 func (c *rollingChild) writeFeature(target uint32) error {
 	switch target {
+	case 17:
+		return c.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-local-only", Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{Id: "rolling-local-only", WorkRestrictions: &pb.WorkRestrictions{LocalOnly: true}}}})
 	case 16:
 		return c.writeSessionAppend("rest:rolling-conditional", &pb.SessionRecord{})
 	case 15:
@@ -1031,6 +1041,12 @@ func rollingActivate(t *testing.T, nodes []*rollingChild, target uint32) {
 
 func rollingFeatureBeforeActivation(t *testing.T, leader *rollingChild, target uint32) {
 	t.Helper()
+	if target == 17 {
+		if err := leader.writeFeature(target); err == nil || !strings.Contains(err.Error(), "local-only work requires active data contract 17") {
+			t.Fatal("local-only work was not gated below contract 17", err)
+		}
+		return
+	}
 	if target == 16 {
 		if err := leader.writeSessionAppend("rest:rolling-legacy", nil); err != nil {
 			t.Fatal("old-format append refused by a new leader before activation", err)

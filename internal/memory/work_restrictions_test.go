@@ -144,6 +144,69 @@ func TestLocalOnlyContractGatesField(t *testing.T) {
 	}
 }
 
+func TestLocalOnlyArchiveAndShareGate(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceStack(t)
+	activateProvenanceContract(t, svc, contractSessionCAS) // 16
+	localOnlyRestrictions := &pb.WorkRestrictions{LocalOnly: true}
+	scheduleRecord := &pb.ScheduledTaskRecord{Id: "scheduled-1", Name: "test", WorkRestrictions: localOnlyRestrictions}
+
+	// Archive batch with local-only task refused at contract 16.
+	payload, err := proto.Marshal(scheduleRecord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveBatch := &pb.LogEntry_ArchiveBatch{
+		ArchiveBatch: &pb.ArchiveBatch{
+			ImportId: "imp-1", BatchId: "batch-1",
+			Records: []*pb.ArchiveMutation{{Kind: "scheduled-tasks", Id: "scheduled-1", Payload: payload}},
+			Receipt: []byte("receipt-1"),
+		},
+	}
+	entry := &pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "archive-batch", Payload: archiveBatch}
+	if err := validateContractEntry(entry, dataformat.ContractState{Active: contractSessionCAS}); err == nil {
+		t.Fatal("ArchiveBatch with local_only task accepted at contract 16")
+	}
+
+	// Share batch with local-only task refused at contract 16.
+	shareBatch := &pb.LogEntry_ShareBatch{
+		ShareBatch: &pb.ShareBatch{
+			ExpectedState: "digest-1",
+			Mutations:     []*pb.ShareMutation{{Kind: "scheduled-tasks", Id: "shared-1", Payload: payload}},
+		},
+	}
+	entry = &pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "share-batch", Payload: shareBatch}
+	if err := validateContractEntry(entry, dataformat.ContractState{Active: contractSessionCAS}); err == nil {
+		t.Fatal("ShareBatch with local_only task accepted at contract 16")
+	}
+
+	// At contract 17: both are accepted.
+	activateProvenanceContract(t, svc, contractLocalOnly) // 17
+	if err := validateContractEntry(entry, dataformat.ContractState{Active: contractLocalOnly}); err != nil {
+		t.Fatalf("contract 17 refused ShareBatch local_only: %v", err)
+	}
+	if err := validateContractEntry(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "archive-batch", Payload: archiveBatch}, dataformat.ContractState{Active: contractLocalOnly}); err != nil {
+		t.Fatalf("contract 17 refused ArchiveBatch local_only: %v", err)
+	}
+
+	// At contract 16: a task without local_only is accepted.
+	plainRecord := &pb.ScheduledTaskRecord{Id: "plain-1", Name: "test", WorkRestrictions: &pb.WorkRestrictions{Flagged: true}}
+	plainPayload, err := proto.Marshal(plainRecord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainArchiveBatch := &pb.LogEntry_ArchiveBatch{
+		ArchiveBatch: &pb.ArchiveBatch{
+			ImportId: "imp-2", BatchId: "batch-2",
+			Records: []*pb.ArchiveMutation{{Kind: "scheduled-tasks", Id: "plain-1", Payload: plainPayload}},
+			Receipt: []byte("receipt-2"),
+		},
+	}
+	if err := validateContractEntry(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "plain-archive", Payload: plainArchiveBatch}, dataformat.ContractState{Active: contractSessionCAS}); err != nil {
+		t.Fatalf("contract 16 refused ArchiveBatch without local_only: %v", err)
+	}
+}
+
 func TestInboxReportsWhetherPostedCeilingsAreKept(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)

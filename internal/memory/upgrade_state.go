@@ -179,9 +179,14 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 	if state.Active < contractSessionCAS && entry.GetSessionAppend().GetExpectedSession() != nil {
 		return errors.New("conditional session writes require active data contract 16")
 	}
-	// Contracts 12 and later skip the generic field walk below, so local-only is gated here.
+	// Contracts 12 and later skip the generic field walk below, so local-only is gated here, payloads included.
 	if state.Active < contractLocalOnly && fieldAbove(entry.ProtoReflect(), state.Active) >= contractLocalOnly {
 		return errors.New("local-only work requires active data contract 17")
+	}
+	if state.Active < contractLocalOnly {
+		if c := payloadRecordAbove(entry, state.Active); c >= contractLocalOnly {
+			return errors.New("local-only work requires active data contract 17")
+		}
 	}
 	if state.Active >= contractReviewRetirement {
 		return nil
@@ -205,6 +210,35 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 		}
 	}
 	return nil
+}
+
+// payloadRecordAbove decodes opaque archive and share batch payloads, which the generic field walk cannot see, to the highest gated contract they carry.
+func payloadRecordAbove(entry *pb.LogEntry, active uint32) uint32 {
+	var highest uint32
+	switch p := entry.Payload.(type) {
+	case *pb.LogEntry_ArchiveBatch:
+		for _, r := range p.ArchiveBatch.Records {
+			highest = max(highest, archiveRecordAbove(r, active))
+		}
+	case *pb.LogEntry_ShareBatch:
+		for _, m := range p.ShareBatch.Mutations {
+			highest = max(highest, shareMutationAbove(m, active))
+		}
+	}
+	return highest
+}
+
+// shareMutationAbove mirrors archiveRecordAbove for share batch payloads, which never enter the archive bucket.
+func shareMutationAbove(mutation *pb.ShareMutation, active uint32) uint32 {
+	kind, err := findArchiveKind(mutation.Kind)
+	if err != nil {
+		return 0
+	}
+	msg := proto.Clone(kind.message)
+	if proto.Unmarshal(mutation.Payload, msg) != nil {
+		return 0
+	}
+	return fieldAbove(msg.ProtoReflect(), active)
 }
 
 // archiveRecordAbove walks an imported payload: a gated one halts a replica at apply, as contract 2's do; an unreadable one stays the import's own error.
