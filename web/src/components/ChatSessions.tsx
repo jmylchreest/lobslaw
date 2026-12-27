@@ -141,8 +141,11 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   // Discovery that could not read the current attempt tries again, with backoff.
   const retries = useRef(new Map<string, { timer?: number; attempt: number }>());
   const recoverRef = useRef<(botId: string, name: string) => Promise<void>>(async () => {});
+  const stopTurnRef = useRef<(botId: string, id: string) => void>(() => {});
   const newest = useRef(new Map<string, TurnSnapshot>());
   const creating = useRef(new Map<string, boolean>());
+  // A Stop pressed during a resume whose outcome could not be read waits for discovery.
+  const pendingStops = useRef(new Map<string, string>());
   const mounted = useRef(true);
   const conversation = useRef<string | null>(null);
   const viewing = useCallback((botId: string) => {
@@ -321,10 +324,14 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
           discovered.current.delete(botId);
           break;
         }
+        const stopId = pendingStops.current.get(botId);
+        pendingStops.current.delete(botId);
         if (!latest.turn || supersededTurn(newest.current.get(botId), latest.turn)) break;
         const controller = new AbortController();
         watchers.current.set(botId, controller);
-        await watch(botId, latest.turn, name, controller, true);
+        const watching = watch(botId, latest.turn, name, controller, true);
+        if (stopId === latest.turn.id && activeTurn(latest.turn)) stopTurnRef.current(botId, stopId);
+        await watching;
       }
     } catch (error) { retryDiscovery(botId, name, error); }
     finally { discovering.current.delete(botId); }
@@ -345,6 +352,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       }
     });
   }, [apply, update]);
+  stopTurnRef.current = stopTurn;
 
   const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = [], report?: ReportReference, job?: string, keepDraft = false) => {
     if ((!text.trim() && !uploadIDs.length) || watchers.current.has(botId)) return;
@@ -400,19 +408,33 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     // Stop pressed before the resume answers is remembered, as for a new message.
     creating.current.set(botId, false);
     update(botId, (s) => ({ ...s, busy: true, working: true, ask: null, error: null, resumable: false, notice: "Resuming your reply…" }));
-    try {
-      const resumed = await api.resumeChatTurn(turn.id);
-      if (!mounted.current) return;
+    const follow = async (resumed: ChatTurn) => {
       const shouldStop = creating.current.get(botId);
       creating.current.delete(botId);
-      // A resumed turn keeps its id, so adopt it before the watch; a terminal
-      // snapshot under the same id would otherwise be treated as superseded.
-      newest.current.set(botId, resumed);
+      // A resumed turn keeps its id: forget the interrupted copy so the watch adopts
+      // any snapshot of it, terminal ones included, rather than treating it as superseded.
+      newest.current.delete(botId);
       const watching = watch(botId, resumed, name, controller, false);
       if (shouldStop && activeTurn(resumed)) stopTurn(botId, resumed.id);
       await watching;
+    };
+    try {
+      const resumed = await api.resumeChatTurn(turn.id);
+      if (!mounted.current) return;
+      await follow(resumed);
     } catch (error) {
-      if (mounted.current) update(botId, (s) => ({ ...s, busy: false, working: false, resumable: false, error: error as Error }));
+      // A lost response may hide a committed resume: a turn no longer interrupted was claimed.
+      const committed = error instanceof ApiError ? undefined : await api.chatTurn(turn.id).catch(() => undefined);
+      if (!mounted.current) return;
+      if (committed && committed.state !== "interrupted") await follow(committed);
+      else {
+        if (!(error instanceof ApiError) && !committed) {
+          // Unknown outcome: read the turn again through discovery, which retries, keeping Stop.
+          if (creating.current.get(botId)) pendingStops.current.set(botId, turn.id);
+          discovered.current.delete(botId);
+        }
+        update(botId, (s) => ({ ...s, busy: false, working: false, resumable: false, error: error as Error }));
+      }
     } finally {
       if (watchers.current.get(botId) === controller) {
         watchers.current.delete(botId);

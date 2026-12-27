@@ -1032,7 +1032,7 @@ func TestRetainedChatResumeRespectsRunningLimits(t *testing.T) {
 	journal.entries[chatTurnKey("alice", "checkpoint")] = interrupted()
 	busy := chatTurnRequest{ID: "newer", Message: "again", SessionID: "console"}
 	journal.entries[chatTurnKey("alice", "newer")] = &chatTurn{chatTurnRequest: busy, Owner: "alice", State: "running"}
-	if _, _, _, err := journal.claimResume("alice", "checkpoint", func() {}); !errors.Is(err, errChatConversationBusy) {
+	if _, _, err := journal.claimResume("alice", "checkpoint", func() {}); !errors.Is(err, errChatConversationBusy) {
 		t.Fatalf("claim beside a running reply in the same conversation = %v, want busy", err)
 	}
 	if left := journal.entries[chatTurnKey("alice", "checkpoint")]; left.State != "interrupted" || len(left.checkpoint) == 0 {
@@ -1042,7 +1042,7 @@ func TestRetainedChatResumeRespectsRunningLimits(t *testing.T) {
 	closed := newChatTurns()
 	closed.entries[chatTurnKey("alice", "checkpoint")] = interrupted()
 	closed.closed = true
-	if _, _, _, err := closed.claimResume("alice", "checkpoint", func() {}); !errors.Is(err, errChatCapacity) {
+	if _, _, err := closed.claimResume("alice", "checkpoint", func() {}); !errors.Is(err, errChatCapacity) {
 		t.Fatalf("claim after shutdown = %v, want capacity refusal", err)
 	}
 }
@@ -1333,7 +1333,7 @@ func TestChatJournalRefusesResumeNearExpiry(t *testing.T) {
 	request := chatTurnRequest{ID: "old", Message: "hello", SessionID: "console"}
 	journal.entries[chatTurnKey("alice", "old")] = &chatTurn{chatTurnRequest: request, Owner: "alice", State: "interrupted", checkpoint: []byte{1},
 		CreatedAt: time.Now().Add(-chatTurnTTL + chatTurnTimeout/2)}
-	if _, _, _, err := journal.claimResume("alice", "old", func() {}); !errors.Is(err, errChatResumeExpired) {
+	if _, _, err := journal.claimResume("alice", "old", func() {}); !errors.Is(err, errChatResumeExpired) {
 		t.Fatalf("a resume that could outlive the record = %v, want expired", err)
 	}
 }
@@ -1457,31 +1457,43 @@ func TestChatJournalUnsavedFailureCannotBeResumedAfterRestart(t *testing.T) {
 }
 
 // A message recorded by another gateway node never touches this node's journal, so the resume
-// also checks the shared transcript and stops when it gained a message the checkpoint never saw.
+// also checks the shared transcript and stops when it gained a message the checkpoint never saw,
+// or when the shared transcript cannot be read and the local fallback proves nothing.
 func TestRetainedChatResumeStopsWhenTranscriptMovedOn(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "auth", "sessions.json")
-	configure := func(c *RESTConfig) { c.LoginSessionFile = path }
-	interruptedChatTurn(t, `{"id":"checkpoint","session_id":"s1","message":"hello"}`, configure)
-	resumed := &blockingResumeRunner{entered: make(chan struct{}), release: make(chan struct{})}
-	restarted := checkpointChatServer(t, resumed, configure)
-	t.Cleanup(func() { close(resumed.release) })
-	// Another node answered in the shared, durable transcript after the checkpoint was saved.
-	restarted.conv = newConversationLog(&laggingSessionStore{transcript: Transcript{Position: SessionPosition{CreatedAt: time.Now(), NextSeq: 3},
-		Messages: []turn.Message{{Seq: 1, Role: "user", Content: "newer"}, {Seq: 2, Role: "assistant", Content: "answered elsewhere"}}}}, nil, ConversationConfig{}, discardLogger())
-	auth := http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice@idp", nil)}}
-	response := resumeCheckpoint(t, restarted, auth)
-	if response.StatusCode != http.StatusAccepted {
-		t.Fatalf("resume returned %d %q, want 202", response.StatusCode, readChatTurnError(t, response))
-	}
-	_ = response.Body.Close()
-	var got chatTurn
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && got.State != "failed" {
-		got = readChatTurn(t, checkpointChatRequest(t, restarted, http.MethodGet, "/v1/chat-turns/checkpoint", "", auth))
-		time.Sleep(5 * time.Millisecond)
-	}
-	if got.State != "failed" || resumed.resumes != 0 || !strings.Contains(string(got.Data), "moved on") {
-		t.Fatalf("a resume continued past a newer transcript: state=%s resumes=%d data=%s", got.State, resumed.resumes, got.Data)
+	for _, tc := range []struct {
+		name  string
+		store *laggingSessionStore
+		want  string
+	}{
+		// Another node answered in the shared, durable transcript after the checkpoint was saved.
+		{"newer", &laggingSessionStore{transcript: Transcript{Position: SessionPosition{CreatedAt: time.Now(), NextSeq: 3},
+			Messages: []turn.Message{{Seq: 1, Role: "user", Content: "newer"}, {Seq: 2, Role: "assistant", Content: "answered elsewhere"}}}}, "moved on"},
+		{"unreadable", &laggingSessionStore{loadErr: errors.New("store unavailable")}, "could not be checked"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "auth", "sessions.json")
+			configure := func(c *RESTConfig) { c.LoginSessionFile = path }
+			interruptedChatTurn(t, `{"id":"checkpoint","session_id":"s1","message":"hello"}`, configure)
+			resumed := &blockingResumeRunner{entered: make(chan struct{}), release: make(chan struct{})}
+			restarted := checkpointChatServer(t, resumed, configure)
+			t.Cleanup(func() { close(resumed.release) })
+			restarted.conv = newConversationLog(tc.store, nil, ConversationConfig{}, discardLogger())
+			auth := http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice@idp", nil)}}
+			response := resumeCheckpoint(t, restarted, auth)
+			if response.StatusCode != http.StatusAccepted {
+				t.Fatalf("resume returned %d %q, want 202", response.StatusCode, readChatTurnError(t, response))
+			}
+			_ = response.Body.Close()
+			var got chatTurn
+			deadline := time.Now().Add(2 * time.Second)
+			for time.Now().Before(deadline) && got.State != "failed" {
+				got = readChatTurn(t, checkpointChatRequest(t, restarted, http.MethodGet, "/v1/chat-turns/checkpoint", "", auth))
+				time.Sleep(5 * time.Millisecond)
+			}
+			if got.State != "failed" || resumed.resumes != 0 || !strings.Contains(string(got.Data), tc.want) {
+				t.Fatalf("a resume continued without a current transcript: state=%s resumes=%d data=%s", got.State, resumed.resumes, got.Data)
+			}
+		})
 	}
 }
 
@@ -1491,14 +1503,38 @@ func TestResumeComparesTheStartingHistoryNotTheCheckpointView(t *testing.T) {
 		return context.WithValue(t.Context(), resumeClaimKey{}, resumeClaim{owner: "alice", historySeq: seq})
 	}
 	// The checkpoint's own messages may have been trimmed to nothing; the recorded start counts.
-	if err := s.startedFrom(claim(4), "alice", []turn.Message{{Seq: 3}, {Seq: 4}}); err != nil {
+	if err := s.startedFrom(claim(4), "alice", Transcript{Messages: []turn.Message{{Seq: 3}, {Seq: 4}}}); err != nil {
 		t.Fatalf("an unchanged transcript counted as moved on: %v", err)
 	}
-	if err := s.startedFrom(claim(4), "alice", []turn.Message{{Seq: 4}, {Seq: 5}}); !errors.Is(err, errResumeOvertaken) {
+	if err := s.startedFrom(claim(4), "alice", Transcript{Messages: []turn.Message{{Seq: 4}, {Seq: 5}}}); !errors.Is(err, errResumeOvertaken) {
 		t.Fatalf("a newer stored message was missed: %v", err)
 	}
 	s.chatTurns.entries[chatTurnKey("alice", "fresh")] = &chatTurn{State: "running"}
-	if err := s.startedFrom(context.WithValue(t.Context(), retainedTurnKey{}, "fresh"), "alice", []turn.Message{{Seq: 7}}); err != nil || s.chatTurns.entries[chatTurnKey("alice", "fresh")].historySeq != 7 {
+	if err := s.startedFrom(context.WithValue(t.Context(), retainedTurnKey{}, "fresh"), "alice", Transcript{Messages: []turn.Message{{Seq: 7}}}); err != nil || s.chatTurns.entries[chatTurnKey("alice", "fresh")].historySeq != 7 {
 		t.Fatalf("a fresh turn did not record where it started: %v", err)
+	}
+}
+
+// Overtaking is tracked on the claimed record itself, so fresh conversations add no state.
+func TestFreshTurnOvertakesOnlyAClaimedResume(t *testing.T) {
+	journal := newChatTurns()
+	for _, id := range []string{"resumed", "fresh"} {
+		record := &chatTurn{Owner: "alice", State: "running", resuming: id == "resumed"}
+		record.SessionID = "s1"
+		journal.entries[chatTurnKey("alice", id)] = record
+	}
+	for i := range 100 {
+		if err := journal.supersede("alice", "", fmt.Sprint("other-", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if journal.movedOn("alice", "resumed") || len(journal.entries) != 2 {
+		t.Fatalf("other conversations overtook the resume or added state: %d records", len(journal.entries))
+	}
+	if err := journal.supersede("alice", "", "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if !journal.movedOn("alice", "resumed") || journal.movedOn("alice", "fresh") {
+		t.Fatal("a fresh turn did not overtake only the claimed resume")
 	}
 }

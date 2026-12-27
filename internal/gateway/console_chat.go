@@ -107,7 +107,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		}
 
 		prior = s.conv.Load(reqCtx, sessionRef)
-		if err := s.startedFrom(reqCtx, userID, prior.Messages); err != nil {
+		if err := s.startedFrom(reqCtx, userID, prior); err != nil {
 			return messageResponse{}, err
 		}
 		s.log.Debug("rest: conversation history loaded",

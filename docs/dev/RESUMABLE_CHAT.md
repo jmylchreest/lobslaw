@@ -34,7 +34,8 @@ request-bound behavior for other clients.
   If a newer message starts in the conversation before the resumed run holds
   it, or the shared transcript holds a message newer than the one the turn
   started from (one answered through another gateway node), the resumed run stops instead of
-  continuing a stale transcript. Calls that ran before the interruption are
+  continuing a stale transcript. It also stops when the shared transcript cannot be
+  read, since the local cache cannot show that nothing newer exists. Calls that ran before the interruption are
   reported as attempted with an unknown outcome, since their results were not
   saved.
 
@@ -43,7 +44,9 @@ authenticated owner. Bot ownership is checked on submission and retrieval,
 including through `QueryConsole` on remote backends. Browser logout cancels its
 outstanding execution; credential expiry and gateway shutdown also bound it.
 Network reconnects never resubmit a message. A lost creation response can safely
-be retried with the identical request ID.
+be retried with the identical request ID. A lost resume response is not retried:
+the browser reads the turn back and watches it if it is no longer interrupted,
+keeping a Stop pressed in the meantime.
 
 ## Persistence and bounds
 

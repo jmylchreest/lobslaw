@@ -193,6 +193,62 @@ describe("resumable turns", () => {
     expect(stop).toHaveBeenCalledExactlyOnceWith("turn-i");
   });
 
+  it("watches a committed resume whose response was lost, keeping a pending Stop", async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    const running = { ...interrupted(), state: "running", event: "working", updated_at: "2026-12-06T12:01:00Z" } as const;
+    let lose!: (error: Error) => void;
+    vi.spyOn(api, "resumeChatTurn").mockReturnValue(new Promise((_, reject) => { lose = reject; }));
+    const stop = vi.spyOn(api, "stopChatTurn").mockResolvedValue({ ...running, state: "cancelled", event: "error" });
+    vi.spyOn(api, "chatTurn").mockResolvedValueOnce(running).mockResolvedValue({ ...running, state: "cancelled", event: "error" });
+    const resuming = chat.resume("bracken", "Bracken");
+    chat.stop("bracken");
+    lose(new TypeError("Failed to fetch"));
+    await vi.advanceTimersByTimeAsync(1200);
+    await resuming;
+    expect(api.chatTurn).toHaveBeenCalledWith("turn-i");
+    expect(stop).toHaveBeenCalledExactlyOnceWith("turn-i");
+  });
+
+  it("keeps a pending Stop when neither the resume nor its read-back answers", async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    const running = { ...interrupted(), state: "running", event: "working", updated_at: "2026-12-06T12:01:00Z" } as const;
+    let lose!: (error: Error) => void;
+    vi.spyOn(api, "resumeChatTurn").mockReturnValue(new Promise((_, reject) => { lose = reject; }));
+    const stop = vi.spyOn(api, "stopChatTurn").mockResolvedValue({ ...running, state: "cancelled", event: "error" });
+    vi.spyOn(api, "chatTurn").mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue({ ...running, state: "cancelled", event: "error" });
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: running });
+    const resuming = chat.resume("bracken", "Bracken");
+    chat.stop("bracken");
+    lose(new TypeError("Failed to fetch"));
+    await resuming;
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(stop).toHaveBeenCalledExactlyOnceWith("turn-i");
+  });
+
+  it("shows a committed resume that finished while its response was lost", async () => {
+    const { chat } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    const done = { ...completed, id: "turn-i", data: { text: "Finished." }, updated_at: "2026-12-06T12:02:00Z" };
+    vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.spyOn(api, "chatTurn").mockResolvedValue(done);
+    await chat.resume("bracken", "Bracken");
+    const after = session("bracken");
+    expect(after.busy).toBe(false);
+    expect(after.error).toBeNull();
+    expect(after.messages.some(m => m.from === "bot" && m.text === "Finished.")).toBe(true);
+  });
+
   it("shows the refusal and stays idle when resume is refused", async () => {
     const { chat } = conversation("fern");
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });

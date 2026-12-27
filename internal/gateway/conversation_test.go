@@ -237,10 +237,11 @@ type laggingSessionStore struct {
 	transcript Transcript
 	written    SessionPosition
 	appendErr  error
+	loadErr    error
 }
 
 func (s *laggingSessionStore) LoadTranscript(context.Context, SessionRef) (Transcript, error) {
-	return s.transcript, nil
+	return s.transcript, s.loadErr
 }
 
 func (s *laggingSessionStore) Append(context.Context, SessionRef, string, []compute.Message) (SessionPosition, error) {

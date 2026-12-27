@@ -79,6 +79,9 @@ type chatTurn struct {
 	// historySeq is the newest stored message the turn started from, so a resume can tell
 	// whether the shared transcript moved on even when the checkpoint's own view was trimmed.
 	historySeq uint64
+	// resuming and overtaken track a claimed resume, so a fresh turn in its conversation
+	// stops it without per-conversation state that outlives the journal's records.
+	resuming, overtaken bool
 }
 
 type savedChatTurn struct {
@@ -105,8 +108,6 @@ type chatTurns struct {
 	// logOversizedCheckpoint makes the oversized-checkpoint warning fire once
 	// per journal, not once per oversized checkpoint.
 	logOversizedCheckpoint sync.Once
-	// generations counts fresh turns per conversation, so a resume can tell it was overtaken.
-	generations map[string]uint64
 }
 
 func newChatTurns() *chatTurns {
@@ -408,38 +409,39 @@ var (
 // The claim consumes the checkpoint under the lock, so a second claim is always refused.
 // A successful claim arms the turn with the resuming run's cancel func and counts it, so
 // Stop and shutdown can reach it; the caller must balance that count if it never runs.
-func (t *chatTurns) claimResume(owner, id string, cancel context.CancelFunc) (*chatTurn, []byte, uint64, error) {
+func (t *chatTurns) claimResume(owner, id string, cancel context.CancelFunc) (*chatTurn, []byte, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	turn := t.entries[chatTurnKey(owner, id)]
 	if turn == nil {
-		return nil, nil, 0, errors.New("chat turn no longer exists")
+		return nil, nil, errors.New("chat turn no longer exists")
 	}
 	switch {
 	case turn.State != "interrupted":
-		return nil, nil, 0, errChatNotInterrupted
+		return nil, nil, errChatNotInterrupted
 	case len(turn.checkpoint) == 0:
-		return nil, nil, 0, errChatNoCheckpoint
+		return nil, nil, errChatNoCheckpoint
 	case turn.isCheckpointUncertain:
-		return nil, nil, 0, errChatUncertainCheckpoint
+		return nil, nil, errChatUncertainCheckpoint
 	case time.Since(turn.CreatedAt) > chatTurnTTL-chatTurnTimeout:
 		// A resumed run must finish before the record expires, or it would run unseen.
-		return nil, nil, 0, errChatResumeExpired
+		return nil, nil, errChatResumeExpired
 	}
 	if err := t.admitLocked(owner, turn.chatTurnRequest); err != nil {
-		return nil, nil, 0, err
+		return nil, nil, err
 	}
 	next := *turn
 	checkpoint := next.checkpoint
 	next.checkpoint, next.isCheckpointUncertain, next.State = nil, false, "running"
+	next.resuming, next.overtaken = true, false
 	next.UpdatedAt = time.Now().UTC()
 	if err := t.save(&next); err != nil {
-		return nil, nil, 0, fmt.Errorf("save chat checkpoint claim: %w", err)
+		return nil, nil, fmt.Errorf("save chat checkpoint claim: %w", err)
 	}
 	next.cancel = cancel
 	*turn = next
 	t.wg.Add(1)
-	return copyChatTurn(turn), checkpoint, t.generations[conversationKey(owner, turn.Bot, turn.SessionID)], nil
+	return copyChatTurn(turn), checkpoint, nil
 }
 
 func (t *chatTurns) write(turn *chatTurn, raw []byte) error {
@@ -661,12 +663,15 @@ func (t *chatTurns) supersede(owner, bot, session string) error {
 }
 
 func (t *chatTurns) supersedeLocked(owner, bot, session string, now time.Time) error {
-	if t.generations == nil {
-		t.generations = map[string]uint64{}
-	}
-	t.generations[conversationKey(owner, bot, session)]++
 	for _, stale := range t.entries {
-		if stale.State != "interrupted" || stale.Owner != owner || stale.Bot != bot || stale.SessionID != session {
+		if stale.Owner != owner || stale.Bot != bot || stale.SessionID != session {
+			continue
+		}
+		if stale.resuming && activeChatTurn(stale.State) {
+			stale.overtaken = true
+			continue
+		}
+		if stale.State != "interrupted" {
 			continue
 		}
 		if len(stale.checkpoint) == 0 && !stale.isCheckpointUncertain {
@@ -683,16 +688,13 @@ func (t *chatTurns) supersedeLocked(owner, bot, session string, now time.Time) e
 	return nil
 }
 
-func conversationKey(owner, bot, session string) string {
-	return owner + "\x00" + bot + "\x00" + session
-}
-
-// movedOn reports whether a fresh turn started in a conversation since a resume claimed it
-// at generation: the resumed run would then continue a transcript that no longer ends there.
-func (t *chatTurns) movedOn(owner, bot, session string, generation uint64) bool {
+// movedOn reports whether a fresh turn started in the conversation since this resume was
+// claimed: the resumed run would then continue a transcript that no longer ends there.
+func (t *chatTurns) movedOn(owner, id string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.generations[conversationKey(owner, bot, session)] != generation
+	turn := t.entries[chatTurnKey(owner, id)]
+	return turn != nil && turn.overtaken
 }
 
 // isClosed reports whether the journal is shutting down, which interrupts every running turn.

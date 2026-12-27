@@ -129,7 +129,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 	// The bot's conversations live on their own synthetic channel, so
 	// its working transcripts never appear in somebody's chat history.
 	prior := s.conv.Load(ctx, sessionRef)
-	if err := s.startedFrom(ctx, userID, prior.Messages); err != nil {
+	if err := s.startedFrom(ctx, userID, prior); err != nil {
 		return err
 	}
 	history := s.botChatHistory(ctx, claims, botID, prior.Messages, report, job)

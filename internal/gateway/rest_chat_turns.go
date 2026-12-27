@@ -148,7 +148,7 @@ func (s *Server) resumeChatTurn(w http.ResponseWriter, r *http.Request, authn re
 		return
 	}
 	ctx, stop := s.chatTurnContext(authn)
-	claimed, checkpoint, generation, err := s.chatTurns.claimResume(owner, id, stop)
+	claimed, checkpoint, err := s.chatTurns.claimResume(owner, id, stop)
 	if err != nil {
 		stop()
 		releaseUploads()
@@ -179,30 +179,33 @@ func (s *Server) resumeChatTurn(w http.ResponseWriter, r *http.Request, authn re
 		s.failResume(w, owner, id, stop, releaseUploads, err)
 		return
 	}
-	ctx = context.WithValue(ctx, resumeClaimKey{}, resumeClaim{owner: owner, bot: claimed.Bot, session: claimed.SessionID, generation: generation, historySeq: claimed.historySeq})
+	ctx = context.WithValue(ctx, resumeClaimKey{}, resumeClaim{owner: owner, id: id, historySeq: claimed.historySeq})
 	go s.executeChatTurn(ctx, authn.Claims, claimed.chatTurnRequest, report, job, attachments, releaseUploads, stop, continuation)
 	respondJSON(w, http.StatusAccepted, claimed)
 }
 
 type resumeClaimKey struct{}
 
-// resumeClaim names the conversation a resume claimed and how many fresh turns it had then.
+// resumeClaim names the turn a resume claimed and the newest stored message it started from.
 type resumeClaim struct {
-	owner, bot, session string
-	generation          uint64
-	historySeq          uint64
+	owner, id  string
+	historySeq uint64
 }
 
 // errResumeOvertaken stops a resumed run whose conversation took a newer message while it waited.
 // startedFrom checks a turn's stored history once it holds the conversation. A fresh turn
 // records the newest stored message; a resume stops if the shared transcript has gained one
-// since, for example a message answered through another gateway node.
-func (s *Server) startedFrom(ctx context.Context, owner string, stored []turn.Message) error {
+// since, for example a message answered through another gateway node. A resume needs the
+// shared transcript itself: a local fallback cannot show that no newer message exists.
+func (s *Server) startedFrom(ctx context.Context, owner string, prior Transcript) error {
 	var newest uint64
-	for _, m := range stored {
+	for _, m := range prior.Messages {
 		newest = max(newest, m.Seq)
 	}
 	if claim, ok := ctx.Value(resumeClaimKey{}).(resumeClaim); ok {
+		if prior.unchecked {
+			return errResumeUnchecked
+		}
 		if newest > claim.historySeq {
 			return errResumeOvertaken
 		}
@@ -219,11 +222,13 @@ type retainedTurnKey struct{}
 
 var errResumeOvertaken = status.Error(codes.Aborted, "This conversation moved on, so the reply was not resumed. Review the conversation and send a new message.")
 
+var errResumeUnchecked = status.Error(codes.Unavailable, "The conversation's history could not be checked, so the reply was not resumed. Review the conversation and send a new message.")
+
 // resumeOvertaken reports, once the resumed run holds the conversation's lease, whether a
 // fresh turn started after the claim.
 func (s *Server) resumeOvertaken(ctx context.Context) bool {
 	claim, ok := ctx.Value(resumeClaimKey{}).(resumeClaim)
-	return ok && s.chatTurns.movedOn(claim.owner, claim.bot, claim.session, claim.generation)
+	return ok && s.chatTurns.movedOn(claim.owner, claim.id)
 }
 
 // failResume ends a turn the resume already claimed: it fails with the fixed text, the
@@ -451,8 +456,8 @@ func (s *Server) executeChatTurn(ctx context.Context, claims *types.Claims, requ
 			switch {
 			case leaseLost(ctx, err):
 				message = "The reply was interrupted: " + ErrLeaseLost.Error() + ". Review the conversation before sending again; actions may already have run."
-			case errors.Is(err, errResumeOvertaken):
-				message = status.Convert(errResumeOvertaken).Message()
+			case errors.Is(err, errResumeOvertaken), errors.Is(err, errResumeUnchecked):
+				message = status.Convert(err).Message()
 			}
 		}
 		// Only a shutting-down journal interrupts a reply so it can be resumed. A

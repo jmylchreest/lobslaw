@@ -192,10 +192,11 @@ sequenceDiagram
 Browser turns with a local journal attach a server-owned `turn.CheckpointSink`.
 The loop saves `EncodeContinuation` after each complete tool batch, independently
 of the optional model-generated context notes below. This carries the exact
-messages, spent budget, bot restrictions, audience and runtime provenance. A
-failed journal write stops execution. Before another batch or approval resume,
-the loop durably marks the previous snapshot uncertain, so a crash cannot hide
-possible later effects. Partial batches never replace it. The loop consumes the
+messages, spent budget, bot restrictions, audience and runtime provenance. Before
+another batch or approval resume, the loop durably marks the previous snapshot
+uncertain, so a crash cannot hide possible later effects; if that write fails,
+execution stops. A failed save after a batch is only logged: the snapshot is
+already retired, so the turn continues without a resume point. Partial batches never replace it. The loop consumes the
 context sink before dispatching tools, preventing child turns from replacing the
 parent's snapshot. This context-only sink does not cross remote runner RPCs.
 See [resumable chat](RESUMABLE_CHAT.md) for retention and recovery limits.
