@@ -8,12 +8,13 @@ import (
 )
 
 const (
-	StateVersion    = 16
+	StateVersion    = 17
 	LogVersion      = 1
 	PhysicalVersion = 1
 	// ClusterProtocol changes when committed data cannot be read by all peers.
 	// This initial release deliberately requires a coordinated cluster upgrade.
-	ClusterProtocol                  = SessionCASProtocol
+	ClusterProtocol                  = LocalOnlyProtocol
+	LocalOnlyProtocol                = "lobslaw-data-v17-local-only"
 	SessionCASProtocol               = "lobslaw-data-v16-session-cas"
 	TaskRestartProtocol              = "lobslaw-data-v15-task-restart"
 	ReviewHistoryProtocol            = "lobslaw-data-v14-review-history"
@@ -68,6 +69,8 @@ func StateProtocol(version int) string {
 		return ReviewHistoryProtocol
 	case 15:
 		return TaskRestartProtocol
+	case 16:
+		return SessionCASProtocol
 	case StateVersion:
 		return ClusterProtocol
 	}

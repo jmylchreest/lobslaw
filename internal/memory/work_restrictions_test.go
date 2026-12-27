@@ -87,6 +87,63 @@ func TestWorkRestrictionsContractWrites(t *testing.T) {
 	}
 }
 
+func TestLocalOnlyContractGatesField(t *testing.T) {
+	t.Parallel()
+	// fieldContract must gate local_only at 17 and keep work_restrictions at 10.
+	msg := pb.File_lobslaw_v1_lobslaw_proto.Messages().ByName("WorkRestrictions")
+	if msg == nil {
+		t.Fatal("WorkRestrictions message not found")
+	}
+	if f := msg.Fields().ByName("local_only"); f == nil || fieldContract(f) != contractLocalOnly {
+		t.Fatalf("WorkRestrictions.local_only contract = %d, want %d", f, contractLocalOnly)
+	}
+	task := pb.File_lobslaw_v1_lobslaw_proto.Messages().ByName("ScheduledTaskRecord")
+	if task == nil {
+		t.Fatal("ScheduledTaskRecord message not found")
+	}
+	if f := task.Fields().ByName("work_restrictions"); f == nil || fieldContract(f) != contractWorkRestrictions {
+		t.Fatalf("ScheduledTaskRecord.work_restrictions contract = %d, want %d", f, contractWorkRestrictions)
+	}
+
+	svc := newTestServiceStack(t)
+	activateProvenanceContract(t, svc, contractSessionCAS) // 16
+
+	// At contract 16: local_only is refused; ceilings-only is still accepted.
+	for _, tc := range []struct {
+		name         string
+		restrictions *pb.WorkRestrictions
+		expectReject bool
+	}{
+		{"local-only-only", &pb.WorkRestrictions{LocalOnly: true}, true},
+		{"ceilings-only", &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{{Allow: []string{"read"}, Sender: "s", Recipient: "r"}}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entry := &pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "routine:" + tc.name,
+				Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{
+					Id: "routine:" + tc.name, WorkRestrictions: tc.restrictions,
+				}}}
+			err := validateContractEntry(entry, dataformat.ContractState{Active: contractSessionCAS})
+			if (err != nil) != tc.expectReject {
+				t.Fatalf("active=16 reject=%v want=%v: %v", err != nil, tc.expectReject, err)
+			}
+		})
+	}
+
+	// At contract 17: local_only is accepted.
+	activateProvenanceContract(t, svc, contractLocalOnly) // 17
+	entry := &pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "routine:local-only-only",
+		Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{
+			Id: "routine:local-only-only", WorkRestrictions: &pb.WorkRestrictions{LocalOnly: true},
+		}}}
+	if err := validateContractEntry(entry, dataformat.ContractState{Active: contractLocalOnly}); err != nil {
+		t.Fatalf("contract 17 refused local_only: %v", err)
+	}
+	// Contract 17 must be manual (no automatic step from 16).
+	if step, _ := (dataformat.ContractState{Active: contractSessionCAS}).AutomaticStep(); step.Target != 0 {
+		t.Fatal("contract 17 must be manual")
+	}
+}
+
 func TestInboxReportsWhetherPostedCeilingsAreKept(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)

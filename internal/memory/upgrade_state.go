@@ -179,6 +179,10 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 	if state.Active < contractSessionCAS && entry.GetSessionAppend().GetExpectedSession() != nil {
 		return errors.New("conditional session writes require active data contract 16")
 	}
+	// Contracts 12 and later skip the generic field walk below, so local-only is gated here.
+	if state.Active < contractLocalOnly && fieldAbove(entry.ProtoReflect(), state.Active) >= contractLocalOnly {
+		return errors.New("local-only work requires active data contract 17")
+	}
 	if state.Active >= contractReviewRetirement {
 		return nil
 	}

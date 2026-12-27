@@ -469,3 +469,13 @@ activation. The old binary refuses the activated format.
 ```sh
 LOBSLAW_SESSION_CAS_BASELINE=/tmp/lobslaw-contract-15.test go test -p 1 -parallel 1 -run '^TestRollingConditionalSessionWrites$' ./internal/memory
 ```
+
+### Contract 17 (local-only work)
+
+`lobslaw-data-v17-local-only` is a manual 16 → 17 transition without new
+buckets or a backfill. It admits `WorkRestrictions.local_only` (field 3), which
+keeps work on local providers through resume, retry and handoff. An older
+binary would rebuild restrictions without the field and drop the requirement,
+so install a compatible binary on every member before preparing and
+finalizing. While 16 is active, proposal and replica validation reject the
+field, and nothing may store it until 17 is active.
