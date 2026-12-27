@@ -44,9 +44,12 @@ authenticated owner. Bot ownership is checked on submission and retrieval,
 including through `QueryConsole` on remote backends. Browser logout cancels its
 outstanding execution; credential expiry and gateway shutdown also bound it.
 Network reconnects never resubmit a message. A lost creation response can safely
-be retried with the identical request ID. A lost resume response is not retried:
-the browser reads the turn back and watches it if it is no longer interrupted,
-keeping a Stop pressed in the meantime.
+be retried with the identical request ID. Only the gateway's own refusal of a resume
+(400, 401, 403, 404 or 409) is final. Any other failure, such as a lost response or
+a proxy's 408 or 504, is not retried: the browser reads the turn back, and discovery
+keeps checking with backoff for up to two minutes. Once the turn shows a change newer
+than the interrupted copy, in any state, the browser adopts it, applying a Stop
+pressed in the meantime; older snapshots are ignored.
 
 ## Persistence and bounds
 

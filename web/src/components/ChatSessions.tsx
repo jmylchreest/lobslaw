@@ -106,17 +106,26 @@ export function contextForMessages(messages: ChatMessage[], shown?: ReplyContext
   return { contextUsage: reply?.usage, contextTurnId: reply?.id };
 }
 
-type TurnSnapshot = Pick<ChatTurn, "id" | "created_at" | "state" | "order">;
+type TurnSnapshot = Pick<ChatTurn, "id" | "created_at" | "state" | "order"> & Partial<Pick<ChatTurn, "updated_at">>;
+// UTC strings from the gateway retain sub-millisecond precision, unlike Date.parse.
+const precise = (value: string) => value.replace(/(?:\.(\d+))?Z$/, (_, fraction = "") => `.${fraction.padEnd(9, "0")}Z`);
+// A resume that could not be confirmed is accepted once its turn shows a newer change.
+const resumedSince = (turn: ChatTurn, after?: string) => !!after && precise(turn.updated_at) > precise(after);
+// The gateway's own refusals of a resume; anything else, a proxy's 408 or 504 included, may hide a claim.
+const resumeRefused = (error: unknown) => error instanceof ApiError && [400, 401, 403, 404, 409].includes(error.status);
+// How long discovery keeps looking for an unconfirmed resume before treating it as never claimed.
+const RESUME_PENDING_MS = 120_000;
 const activeTurn = (turn: Pick<ChatTurn, "state">) => turn.state === "running" || turn.state === "waiting";
 
 export function supersededTurn(shown: TurnSnapshot | undefined, turn: TurnSnapshot) {
   if (!shown) return false;
-  // A resumed reply keeps its id, so an interrupted copy yields to the running one.
-  if (shown.id === turn.id) return !activeTurn(shown) && !(shown.state === "interrupted" && activeTurn(turn));
+  if (shown.id === turn.id) {
+    // A resumed reply keeps its id, so an interrupted copy yields to a newer running one.
+    const newer = !shown.updated_at || !turn.updated_at || precise(turn.updated_at) > precise(shown.updated_at);
+    return !activeTurn(shown) && !(shown.state === "interrupted" && activeTurn(turn) && newer);
+  }
   if (shown.order || turn.order) return (turn.order ?? 0) < (shown.order ?? 0);
-  // Older gateways supplied only a wall-clock timestamp. Their UTC strings
-  // retain sub-millisecond precision, unlike Date.parse.
-  const precise = (value: string) => value.replace(/(?:\.(\d+))?Z$/, (_, fraction = "") => `.${fraction.padEnd(9, "0")}Z`);
+  // Older gateways supplied only a wall-clock timestamp.
   const a = precise(turn.created_at), b = precise(shown.created_at);
   return a === b ? turn.id < shown.id : a < b;
 }
@@ -144,8 +153,8 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const stopTurnRef = useRef<(botId: string, id: string) => void>(() => {});
   const newest = useRef(new Map<string, TurnSnapshot>());
   const creating = useRef(new Map<string, boolean>());
-  // A Stop pressed during a resume whose outcome could not be read waits for discovery.
-  const pendingStops = useRef(new Map<string, string>());
+  // A resume whose outcome is unknown waits for discovery, with any Stop pressed meanwhile.
+  const pendingResumes = useRef(new Map<string, { id: string; after?: string; stop: boolean; until: number }>());
   const mounted = useRef(true);
   const conversation = useRef<string | null>(null);
   const viewing = useCallback((botId: string) => {
@@ -318,19 +327,29 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
           retryDiscovery(botId, name, refreshError);
           break;
         }
+        const pending = pendingResumes.current.get(botId);
+        const claimed = !!pending && !!latest.turn && latest.turn.id === pending.id && resumedSince(latest.turn, pending.after);
+        if (pending && !claimed && latest.turn?.id === pending.id && !watchers.current.has(botId)) {
+          // The claim may still land: keep looking, with backoff, rather than settling on the old copy.
+          if (Date.now() < pending.until) retryDiscovery(botId, name, new TypeError("resume outcome unknown"));
+          // Past the window the resume counts as never claimed; an older snapshot is still never adopted.
+          else pendingResumes.current.delete(botId);
+          break;
+        }
         if (retries.current.get(botId)?.timer === undefined) retries.current.delete(botId);
         if (watchers.current.has(botId)) {
           // Send will refresh after releasing its watcher.
           discovered.current.delete(botId);
           break;
         }
-        const stopId = pendingStops.current.get(botId);
-        pendingStops.current.delete(botId);
+        pendingResumes.current.delete(botId);
+        // The newer snapshot replaces the cached interrupted copy, whatever its state.
+        if (claimed) newest.current.delete(botId);
         if (!latest.turn || supersededTurn(newest.current.get(botId), latest.turn)) break;
         const controller = new AbortController();
         watchers.current.set(botId, controller);
         const watching = watch(botId, latest.turn, name, controller, true);
-        if (stopId === latest.turn.id && activeTurn(latest.turn)) stopTurnRef.current(botId, stopId);
+        if (claimed && pending?.stop && activeTurn(latest.turn)) stopTurnRef.current(botId, latest.turn.id);
         await watching;
       }
     } catch (error) { retryDiscovery(botId, name, error); }
@@ -356,6 +375,8 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
 
   const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = [], report?: ReportReference, job?: string, keepDraft = false) => {
     if ((!text.trim() && !uploadIDs.length) || watchers.current.has(botId)) return;
+    // A new message supersedes a resume still awaiting confirmation, and Stop now targets it.
+    pendingResumes.current.delete(botId);
     const controller = new AbortController();
     watchers.current.set(botId, controller);
     creating.current.set(botId, false);
@@ -423,14 +444,16 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       if (!mounted.current) return;
       await follow(resumed);
     } catch (error) {
-      // A lost response may hide a committed resume: a turn no longer interrupted was claimed.
-      const committed = error instanceof ApiError ? undefined : await api.chatTurn(turn.id).catch(() => undefined);
+      // Only the gateway's refusal is definite. Any other failure may hide a committed resume,
+      // so read the turn back instead of retrying: a newer snapshot means it was claimed.
+      const definite = resumeRefused(error);
+      const committed = definite ? undefined : await api.chatTurn(turn.id).catch(() => undefined);
       if (!mounted.current) return;
-      if (committed && committed.state !== "interrupted") await follow(committed);
+      if (committed && resumedSince(committed, turn.updated_at)) await follow(committed);
       else {
-        if (!(error instanceof ApiError) && !committed) {
-          // Unknown outcome: read the turn again through discovery, which retries, keeping Stop.
-          if (creating.current.get(botId)) pendingStops.current.set(botId, turn.id);
+        if (!definite) {
+          // Still unknown: discovery keeps reading the turn, with backoff, and keeps any Stop.
+          pendingResumes.current.set(botId, { id: turn.id, after: turn.updated_at, stop: !!creating.current.get(botId), until: Date.now() + RESUME_PENDING_MS });
           discovered.current.delete(botId);
         }
         update(botId, (s) => ({ ...s, busy: false, working: false, resumable: false, error: error as Error }));
@@ -447,6 +470,12 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const stop = useCallback((botId: string) => {
     if (creating.current.has(botId)) {
       creating.current.set(botId, true);
+      return;
+    }
+    const pending = pendingResumes.current.get(botId);
+    if (pending && !watchers.current.has(botId) && Date.now() < pending.until) {
+      // Discovery applies it once the unconfirmed resume shows up.
+      pending.stop = true;
       return;
     }
     const turn = newest.current.get(botId);
