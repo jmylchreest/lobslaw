@@ -670,6 +670,28 @@ describe("resumable turns", () => {
     unmount();
   });
 
+  it("shows a finished reply stamped before the interruption after the unsent-Stop warning", async () => {
+    const { chat, unmount } = conversation("fern");
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted() });
+    await chat.recover("bracken", "Bracken");
+    vi.spyOn(api, "resumeChatTurn").mockRejectedValue(new ApiError(504, "Gateway Timeout"));
+    const read = vi.spyOn(api, "chatTurn").mockResolvedValueOnce(interrupted())
+      .mockRejectedValue(new ApiError(503, "Service Unavailable"));
+    vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: running() });
+    const resuming = chat.resume("bracken", "Bracken");
+    chat.stop("bracken");
+    await finishChecks(resuming);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session("bracken").error?.message).toContain("Stop wasn't applied");
+    // The gateway clock stepped back before it wrote the final reply.
+    read.mockResolvedValue({ ...completed, id: "turn-i", updated_at: "2026-12-06T11:59:00Z" });
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(session("bracken").busy).toBe(false);
+    expect(session("bracken").error).toBeNull();
+    expect(session("bracken").messages.at(-1)?.text).toBe("Done");
+    unmount();
+  });
+
   it("follows an acknowledged resume stamped before the cached interruption", async () => {
     const { chat } = conversation("fern");
     vi.mocked(api.latestChatTurn).mockResolvedValue({ turn: interrupted({ updated_at: "2026-12-06T12:05:00Z" }) });

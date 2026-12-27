@@ -160,6 +160,8 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const recoverRef = useRef<(botId: string, name: string) => Promise<void>>(async () => {});
   const newest = useRef(new Map<string, ChatTurn>());
   const attempts = useRef(new Map<string, ResumeAttempt>());
+  // The running reply an undelivered Stop was meant for, kept apart from the attempt's stale-read check.
+  const unsentStop = useRef(new Map<string, string>());
   const creating = useRef(new Map<string, boolean>());
   const mounted = useRef(true);
   const conversation = useRef<string | null>(null);
@@ -278,10 +280,8 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     // Attempt snapshots use their pinned version instead of the cached interrupted copy.
     if (kind === "newer" || kind === "unchanged") newest.current.delete(botId);
     if (!apply(botId, turn, recovered)) return false;
-    if (kind === "newer" && attempt?.stopUnapplied && activeTurn(turn)) {
-      // Keep the attempt while this reply runs, so every snapshot still says Stop was never sent.
-      update(botId, s => ({ ...s, error: new Error(unappliedStopNotice), notice: unappliedStopNotice }));
-    } else if (kind === "newer" || kind === "other") {
+    if (kind === "newer" && attempt?.stopUnapplied) unsentStop.current.set(botId, turn.id);
+    if (kind === "newer" || kind === "other") {
       attempts.current.delete(botId);
       if (kind === "newer" && attempt?.stop && activeTurn(turn)) stopTurn(botId, turn.id);
       if (attempt) attempt.stop = false;
@@ -290,6 +290,9 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       const error = notice ? new Error(notice) : attempt.deferred;
       if (error) update(botId, s => ({ ...s, error, notice: notice ?? error.message }));
     }
+    // Every snapshot of that running reply still says Stop was never sent, until it ends.
+    if (unsentStop.current.get(botId) === turn.id && activeTurn(turn)) update(botId, s => ({ ...s, error: new Error(unappliedStopNotice), notice: unappliedStopNotice }));
+    else unsentStop.current.delete(botId);
     return true;
   }, [apply, stopTurn, update]);
 
@@ -404,6 +407,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = [], report?: ReportReference, job?: string, keepDraft = false) => {
     if ((!text.trim() && !uploadIDs.length) || watchers.current.has(botId)) return;
     attempts.current.delete(botId);
+    unsentStop.current.delete(botId);
     const controller = new AbortController();
     watchers.current.set(botId, controller);
     creating.current.set(botId, false);
@@ -455,6 +459,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     watchers.current.set(botId, controller);
     const attempt: ResumeAttempt = { id: turn.id, version: turn.updated_at, stop: false, reconciling: true };
     attempts.current.set(botId, attempt);
+    unsentStop.current.delete(botId);
     update(botId, (s) => ({ ...s, busy: true, working: true, ask: null, error: null, resumable: false, notice: "Resuming your reply…" }));
     try {
       const resumed = await api.resumeChatTurn(turn.id);
@@ -512,8 +517,8 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     const attempt = attempts.current.get(botId);
     const shown = newest.current.get(botId);
     // Pressing Stop again answers the warning that the earlier one was not sent.
-    if (attempt?.stopUnapplied && shown && activeTurn(shown)) attempts.current.delete(botId);
-    else if (attempt?.reconciling && (!shown || !activeTurn(shown))) {
+    unsentStop.current.delete(botId);
+    if (attempt?.reconciling && (!shown || !activeTurn(shown))) {
       attempt.stop = true;
       update(botId, s => ({ ...s, error: new Error(pendingStopNotice), notice: pendingStopNotice }));
       return;
