@@ -125,7 +125,7 @@ func TestGarbageRoutesOnTheDefault(t *testing.T) {
 // preflight provider was configured.
 func TestANilJudgeIsUsable(t *testing.T) {
 	t.Parallel()
-	if NewJudge(nil, "", nil, 0, nil) != nil {
+	if NewJudge(nil, "", nil, 0, 0, nil) != nil {
 		t.Fatal("a nil provider should give a nil judge")
 	}
 	var j *Judge

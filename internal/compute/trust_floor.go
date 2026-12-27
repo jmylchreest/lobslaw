@@ -1,10 +1,12 @@
 package compute
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -102,4 +104,12 @@ func FloorOf(soul func() *types.SoulConfig) types.TrustTier {
 		return TrustUnsetFloor
 	}
 	return s.MinTrustTier
+}
+
+// roleMaySend reports whether tier may receive the turn; a local-only one never leaves the host.
+func roleMaySend(ctx context.Context, tier types.TrustTier) bool {
+	if turn.RestrictionsFrom(ctx).GetLocalOnly() {
+		return tier.AtLeast(types.TrustLocal)
+	}
+	return true
 }

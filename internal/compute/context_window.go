@@ -328,8 +328,8 @@ func knownContextWindow(entry ProviderEntry, model string, reserve int) int {
 }
 
 // trustFloor is the lowest provider trust tier this turn's dispatch may use.
-func (a *Agent) trustFloor(route *Route) types.TrustTier {
-	return effectiveFloor(FloorOf(a.cfg.Soul), route)
+func (a *Agent) trustFloor(ctx context.Context, route *Route) types.TrustTier {
+	return effectiveFloor(ctx, FloorOf(a.cfg.Soul), route)
 }
 
 // chainStart is the provider label this turn's dispatch begins at.

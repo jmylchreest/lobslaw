@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // The routing signal.
@@ -152,6 +154,8 @@ type Judge struct {
 	// this role. Zero keeps the constant.
 	timeout time.Duration
 	log     *slog.Logger
+	// providerTrust is the provider's tier; local-only turns skip judges below TrustLocal.
+	providerTrust types.TrustTier
 }
 
 // NewJudge wires a judge to the preflight provider. A nil provider
@@ -161,7 +165,8 @@ type Judge struct {
 // because the resolver is what MATCHES the tags: one reading of the
 // chains, so the list the model is offered cannot drift from the list a
 // chain can route on. Once is enough, as [compute] takes a restart.
-func NewJudge(provider LLMProvider, model string, routes *Resolver, timeout time.Duration, log *slog.Logger) *Judge {
+// providerTrust is fixed at wiring; a local-only turn never reaches a judge below TrustLocal.
+func NewJudge(provider LLMProvider, model string, routes *Resolver, providerTrust types.TrustTier, timeout time.Duration, log *slog.Logger) *Judge {
 	if provider == nil {
 		return nil
 	}
@@ -170,12 +175,13 @@ func NewJudge(provider LLMProvider, model string, routes *Resolver, timeout time
 	}
 	domains := newDomainSet(routes.DomainVocabulary())
 	return &Judge{
-		provider: provider,
-		model:    model,
-		domains:  domains,
-		prompt:   judgeSystemPrompt(domains.sorted()),
-		timeout:  timeout,
-		log:      log,
+		provider:      provider,
+		model:         model,
+		domains:       domains,
+		prompt:        judgeSystemPrompt(domains.sorted()),
+		timeout:       timeout,
+		log:           log,
+		providerTrust: providerTrust,
 	}
 }
 
@@ -190,6 +196,10 @@ func (j *Judge) Judge(ctx context.Context, text string, explicit Hint) Judgment 
 		return Judgment{Complexity: complexityOf(explicit), Hint: explicit}
 	}
 	if j == nil || strings.TrimSpace(text) == "" {
+		return NeutralJudgment()
+	}
+	// A local-only turn never reaches a judge below TrustLocal: content would leave the host.
+	if !roleMaySend(ctx, j.providerTrust) {
 		return NeutralJudgment()
 	}
 
