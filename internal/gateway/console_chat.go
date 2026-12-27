@@ -28,7 +28,41 @@ func callerCannotAnswerPrompts(claims *types.Claims) bool {
 	return claims == nil || claims.UserID == "" || claims.UserID == types.AnonymousUserID
 }
 
-func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, req messageRequest, attachments []types.Attachment, begin func() chatResponder) (messageResponse, error) {
+// runOrResume carries a checkpoint's spend, narrowest restrictions and risk flags into a resumed turn.
+func (s *Server) runOrResume(ctx context.Context, req turn.Request, resume *turn.Continuation) (*turn.Response, error) {
+	if resume == nil {
+		return s.runner.Run(ctx, req)
+	}
+	req.Spent = resume.Request.Spent
+	req.WorkRestrictions = turn.CombineRestrictions(resume.Request.WorkRestrictions, req.WorkRestrictions)
+	// A checkpoint resume is not an approval: keep the caps and carry the checkpoint's risk flags.
+	req.CheckpointResume = true
+	req.UntrustedExposure = req.UntrustedExposure || resume.Request.UntrustedExposure
+	req.ConnectorProvenance = turn.CombineProvenance(req.ConnectorProvenance, resume.Request.ConnectorProvenance)
+	return s.runner.Resume(ctx, req, resume.Messages)
+}
+
+// startSessionTurn runs once a turn holds its session's lease. A resume stops if a fresh
+// message overtook it, and never folds a batch: its message already lives in the checkpoint
+// transcript. A fresh turn takes the batched messages and, since the conversation moves on,
+// retires any interrupted reply's checkpoint.
+func (s *Server) startSessionTurn(ctx context.Context, userID string, req *messageRequest, batch []string, resumed bool) error {
+	if resumed {
+		if s.resumeOvertaken(ctx) {
+			return errResumeOvertaken
+		}
+		return nil
+	}
+	if len(batch) > 1 {
+		req.Message = strings.Join(batch, "\n")
+	}
+	if err := s.chatTurns.supersede(userID, "", req.SessionID); err != nil {
+		return status.Error(codes.Internal, "chat journal unavailable")
+	}
+	return nil
+}
+
+func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, req messageRequest, attachments []types.Attachment, begin func() chatResponder, resume *turn.Continuation) (messageResponse, error) {
 	if err := reqCtx.Err(); err != nil {
 		return messageResponse{}, consoleRPCError(err)
 	}
@@ -54,7 +88,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		// Telegram path does: Load → run → Append is not atomic, and
 		// each request is its own goroutine. Only sessioned requests
 		// need it — a session-less call has no transcript to corrupt.
-		lease, disposition := s.gate.acquire(reqCtx, cacheKey(sessionRef), req.TurnID, req.Message, len(attachments) > 0)
+		lease, disposition := s.chatLease(reqCtx, cacheKey(sessionRef), req.TurnID, req.Message, len(attachments) > 0, resume != nil)
 		switch disposition {
 		case Folded:
 			// Another in-flight turn absorbed this message and will
@@ -68,11 +102,14 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		defer lease.Release()
 		reqCtx = lease.Context()
 
-		if len(lease.Batch) > 1 {
-			req.Message = strings.Join(lease.Batch, "\n")
+		if err := s.startSessionTurn(reqCtx, userID, &req, lease.Batch, resume != nil); err != nil {
+			return messageResponse{}, err
 		}
 
 		prior = s.conv.Load(reqCtx, sessionRef)
+		if err := s.startedFrom(reqCtx, userID, prior); err != nil {
+			return messageResponse{}, err
+		}
 		s.log.Debug("rest: conversation history loaded",
 			"turn_id", req.TurnID,
 			"session_id", req.SessionID,
@@ -123,7 +160,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 	})
 	defer stopGuards()
 
-	resp, err := s.runner.Run(turnCtx, agentReq)
+	resp, err := s.runOrResume(turnCtx, agentReq, resume)
 	err = leaseExecutionError(turnCtx, err)
 	if err != nil {
 		s.log.Error("agent error", "turn_id", req.TurnID, "err", err)

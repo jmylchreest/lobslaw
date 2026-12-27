@@ -660,7 +660,7 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 	out, err := s.runConsoleChat(reqCtx, claims, req, attachments, func() chatResponder {
 		responder = newRESTResponder(w, r)
 		return responder
-	})
+	}, nil)
 	if err != nil {
 		if responder != nil && responder.Streaming() {
 			_ = responder.sendError(err.Error())

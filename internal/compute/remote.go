@@ -28,6 +28,9 @@ func NewRemoteRunner(conn grpc.ClientConnInterface) *RemoteRunner {
 	return &RemoteRunner{client: lobslawv1.NewAgentServiceClient(conn)}
 }
 
+// RunsElsewhere reports that turns run on another node, where this node's checkpoints cannot reach.
+func (*RemoteRunner) RunsElsewhere() bool { return true }
+
 func (r *RemoteRunner) Run(ctx context.Context, req turn.Request) (*turn.Response, error) {
 	resp, err := r.client.RunTurn(ctx, requestToProto(req))
 	if err != nil {

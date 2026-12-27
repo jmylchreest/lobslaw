@@ -67,6 +67,8 @@ type Transcript struct {
 	// Messages hold the durable tail followed by any pending local replay.
 	Messages        []turn.Message
 	ContextOverflow *turn.ContextUsage `json:"-"`
+	// unchecked marks a local fallback after the shared transcript could not be read.
+	unchecked bool
 }
 
 // SessionPosition identifies a generation and its next transcript sequence.
@@ -143,7 +145,7 @@ func (c *conversationLog) Load(ctx context.Context, ref SessionRef) Transcript {
 		}
 	}
 	messages := c.cache.Load(key)
-	return Transcript{Messages: messages, UntrustedExposure: turn.MessagesExposure(messages), ConnectorProvenance: turn.MessagesProvenance(messages), ContextOverflow: c.cache.contextOverflow(key)}
+	return Transcript{Messages: messages, UntrustedExposure: turn.MessagesExposure(messages), ConnectorProvenance: turn.MessagesProvenance(messages), ContextOverflow: c.cache.contextOverflow(key), unchecked: c.durable != nil}
 }
 
 // Append records a turn in both tiers. Never returns an error: losing

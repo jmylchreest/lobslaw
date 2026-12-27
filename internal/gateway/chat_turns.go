@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -70,12 +71,26 @@ type chatTurn struct {
 	UpdatedAt time.Time       `json:"updated_at"`
 	Files     []chatFile      `json:"files,omitempty"`
 	cancel    context.CancelFunc
+
+	CheckpointAvailable   bool `json:"checkpoint_available,omitempty"`
+	CheckpointUncertain   bool `json:"checkpoint_uncertain,omitempty"`
+	checkpoint            []byte
+	isCheckpointUncertain bool
+	// historySeq is the newest stored message the turn started from, so a resume can tell
+	// whether the shared transcript moved on even when the checkpoint's own view was trimmed.
+	historySeq uint64
+	// resuming and overtaken track a claimed resume, so a fresh turn in its conversation
+	// stops it without per-conversation state that outlives the journal's records.
+	resuming, overtaken bool
 }
 
 type savedChatTurn struct {
-	Version int
-	Owner   string
-	Turn    *chatTurn
+	Version             int
+	Owner               string
+	Turn                *chatTurn
+	Checkpoint          []byte `json:",omitempty"`
+	CheckpointUncertain bool   `json:",omitempty"`
+	HistorySeq          uint64 `json:",omitempty"`
 }
 
 // The gateway keeps a bounded, encrypted reconnect journal beside its login
@@ -90,6 +105,9 @@ type chatTurns struct {
 	closed    bool
 	wg        sync.WaitGroup
 	log       *slog.Logger
+	// logOversizedCheckpoint makes the oversized-checkpoint warning fire once
+	// per journal, not once per oversized checkpoint.
+	logOversizedCheckpoint sync.Once
 }
 
 func newChatTurns() *chatTurns {
@@ -173,7 +191,7 @@ func (t *chatTurns) readRecord(file os.DirEntry) (*chatTurn, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > chatTurnMaxBytes+chatPreviewRecordBytes+128 {
+	if !info.Mode().IsRegular() || info.Size() > chatTurnMaxBytes+chatPreviewRecordBytes+chatCheckpointRecordBytes+128 {
 		return nil, errors.New("chat journal record is not a bounded regular file")
 	}
 	sealed, err := os.ReadFile(filepath.Join(t.dir, file.Name()))
@@ -192,6 +210,12 @@ func (t *chatTurns) readRecord(file os.DirEntry) (*chatTurn, error) {
 		return nil, errors.New("invalid chat journal record")
 	}
 	record.Turn.Owner = record.Owner
+	if len(record.Checkpoint) > chatCheckpointMaxBytes {
+		return nil, errors.New("chat checkpoint exceeds retention limit")
+	}
+	record.Turn.checkpoint = record.Checkpoint
+	record.Turn.historySeq = record.HistorySeq
+	record.Turn.isCheckpointUncertain = record.CheckpointUncertain
 	return record.Turn, nil
 }
 
@@ -235,11 +259,14 @@ func (t *chatTurns) encode(turn *chatTurn) ([]byte, error) {
 }
 
 func encodeChatTurn(turn *chatTurn) ([]byte, error) {
-	raw, err := json.Marshal(savedChatTurn{Version: 1, Owner: turn.Owner, Turn: turn})
+	raw, err := json.Marshal(savedChatTurn{Version: 1, Owner: turn.Owner, Turn: turn, HistorySeq: turn.historySeq})
 	if err == nil && len(raw) > chatTurnMaxBytes+chatPreviewRecordBytes {
 		return nil, errors.New("chat turn exceeds retention limit")
 	}
-	return raw, err
+	if err != nil || len(turn.checkpoint) == 0 {
+		return raw, err
+	}
+	return json.Marshal(savedChatTurn{Version: 1, Owner: turn.Owner, Turn: turn, Checkpoint: turn.checkpoint, CheckpointUncertain: turn.isCheckpointUncertain, HistorySeq: turn.historySeq})
 }
 
 // withoutContextUsage drops the optional meter from a reply. It re-encodes with
@@ -330,6 +357,93 @@ func (t *chatTurns) save(turn *chatTurn) error {
 	return t.write(turn, raw)
 }
 
+// checkpoint shares the encrypted record so completion and retention remove private state too.
+func (t *chatTurns) checkpoint(owner, id string, continuation *pb.Continuation) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	turn := t.entries[chatTurnKey(owner, id)]
+	// Once the journal is shutting down the saved checkpoint is final: refusing
+	// here stops the run before it marks it uncertain or writes a fallback reply.
+	if turn == nil || !activeChatTurn(turn.State) || t.closed || (t.ctx != nil && t.ctx.Err() != nil) {
+		return errors.New("chat checkpoint no longer active")
+	}
+	next := *turn
+	if continuation == nil {
+		if len(next.checkpoint) == 0 || next.isCheckpointUncertain {
+			return nil
+		}
+		next.isCheckpointUncertain = true
+	} else {
+		if proto.Size(continuation) > chatCheckpointMaxBytes {
+			// An oversized checkpoint is dropped, not fatal: the turn keeps running
+			// and simply cannot be resumed from it. Log once per journal.
+			t.logOversizedCheckpoint.Do(func() {
+				t.log.Warn("chat checkpoint exceeds retention limit; dropped, turn is not resumable",
+					"turn", id, "bytes", proto.Size(continuation))
+			})
+			next.checkpoint, next.isCheckpointUncertain = nil, false
+		} else {
+			raw, err := proto.Marshal(continuation)
+			if err != nil {
+				return fmt.Errorf("encode chat checkpoint: %w", err)
+			}
+			next.checkpoint, next.isCheckpointUncertain = raw, false
+		}
+	}
+	if err := t.save(&next); err != nil {
+		return fmt.Errorf("save chat checkpoint: %w", err)
+	}
+	*turn = next
+	return nil
+}
+
+// The three resume refusals; the REST handler maps each to a fixed client message.
+var (
+	errChatNotInterrupted      = errors.New("chat turn is not interrupted")
+	errChatNoCheckpoint        = errors.New("chat turn has no checkpoint")
+	errChatUncertainCheckpoint = errors.New("chat turn checkpoint is uncertain")
+	errChatResumeExpired       = errors.New("chat turn is too old to resume")
+)
+
+// claimResume consumes an interrupted turn's checkpoint and marks the turn running again.
+// The claim consumes the checkpoint under the lock, so a second claim is always refused.
+// A successful claim arms the turn with the resuming run's cancel func and counts it, so
+// Stop and shutdown can reach it; the caller must balance that count if it never runs.
+func (t *chatTurns) claimResume(owner, id string, cancel context.CancelFunc) (*chatTurn, []byte, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	turn := t.entries[chatTurnKey(owner, id)]
+	if turn == nil {
+		return nil, nil, errors.New("chat turn no longer exists")
+	}
+	switch {
+	case turn.State != "interrupted":
+		return nil, nil, errChatNotInterrupted
+	case len(turn.checkpoint) == 0:
+		return nil, nil, errChatNoCheckpoint
+	case turn.isCheckpointUncertain:
+		return nil, nil, errChatUncertainCheckpoint
+	case time.Since(turn.CreatedAt) > chatTurnTTL-chatTurnTimeout:
+		// A resumed run must finish before the record expires, or it would run unseen.
+		return nil, nil, errChatResumeExpired
+	}
+	if err := t.admitLocked(owner, turn.chatTurnRequest); err != nil {
+		return nil, nil, err
+	}
+	next := *turn
+	checkpoint := next.checkpoint
+	next.checkpoint, next.isCheckpointUncertain, next.State = nil, false, "running"
+	next.resuming, next.overtaken = true, false
+	next.UpdatedAt = time.Now().UTC()
+	if err := t.save(&next); err != nil {
+		return nil, nil, fmt.Errorf("save chat checkpoint claim: %w", err)
+	}
+	next.cancel = cancel
+	*turn = next
+	t.wg.Add(1)
+	return copyChatTurn(turn), checkpoint, nil
+}
+
 func (t *chatTurns) write(turn *chatTurn, raw []byte) error {
 	if t.dir == "" {
 		return nil
@@ -341,8 +455,22 @@ func (t *chatTurns) write(turn *chatTurn, raw []byte) error {
 	return atomicfile.WritePrivate(filepath.Join(t.dir, chatTurnKey(turn.Owner, turn.ID)+".turn"), sealed)
 }
 
+// discard removes a record whose latest state could not be saved, so a restart cannot bring
+// back an older copy that still offers its checkpoint.
+func (t *chatTurns) discard(turn *chatTurn) {
+	if t.dir == "" {
+		return
+	}
+	if err := os.Remove(filepath.Join(t.dir, chatTurnKey(turn.Owner, turn.ID)+".turn")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.log.Warn("chat journal: cannot remove a record that failed to save", "err", err)
+	}
+}
+
 func copyChatTurn(turn *chatTurn) *chatTurn {
 	copy := *turn
+	copy.CheckpointAvailable = turn.State == "interrupted" && len(turn.checkpoint) > 0
+	copy.CheckpointUncertain = copy.CheckpointAvailable && turn.isCheckpointUncertain
+	copy.checkpoint = nil
 	copy.Data = append(json.RawMessage(nil), turn.Data...)
 	copy.UploadIDs = append([]string(nil), turn.UploadIDs...)
 	copy.Files = append([]chatFile(nil), turn.Files...)
@@ -361,6 +489,32 @@ func (t *chatTurns) get(owner, id string) *chatTurn {
 }
 
 // Create is idempotent before execution starts, including after a lost HTTP response.
+var (
+	errChatConversationBusy = errors.New("a reply is already running for this conversation")
+	errChatCapacity         = errors.New("chat turn capacity reached; retry later")
+)
+
+// admitLocked applies the running-turn limits shared by new and resumed turns.
+func (t *chatTurns) admitLocked(owner string, request chatTurnRequest) error {
+	active, own := 0, 0
+	for _, turn := range t.entries {
+		if !activeChatTurn(turn.State) {
+			continue
+		}
+		active++
+		if turn.Owner == owner {
+			own++
+			if turn.Bot == request.Bot && turn.SessionID == request.SessionID {
+				return errChatConversationBusy
+			}
+		}
+	}
+	if t.closed || active >= chatTurnMaxActive || own >= chatTurnMaxOwnerActive {
+		return errChatCapacity
+	}
+	return nil
+}
+
 func (t *chatTurns) create(owner string, request chatTurnRequest, cancel context.CancelFunc, files ...chatFile) (*chatTurn, bool, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -371,17 +525,8 @@ func (t *chatTurns) create(owner string, request chatTurnRequest, cancel context
 		}
 		return copyChatTurn(old), false, nil
 	}
-	active, own := 0, 0
 	for key, turn := range t.entries {
-		if activeChatTurn(turn.State) {
-			active++
-			if turn.Owner == owner {
-				own++
-				if turn.Bot == request.Bot && turn.SessionID == request.SessionID {
-					return nil, false, errors.New("a reply is already running for this conversation")
-				}
-			}
-		} else if time.Since(turn.CreatedAt) >= chatTurnTTL {
+		if !activeChatTurn(turn.State) && time.Since(turn.CreatedAt) >= chatTurnTTL {
 			if t.dir != "" {
 				if err := os.Remove(filepath.Join(t.dir, key+".turn")); err != nil {
 					return nil, false, err
@@ -390,10 +535,16 @@ func (t *chatTurns) create(owner string, request chatTurnRequest, cancel context
 			delete(t.entries, key)
 		}
 	}
-	if t.closed || active >= chatTurnMaxActive || own >= chatTurnMaxOwnerActive || len(t.entries) >= chatTurnMaxRecords {
-		return nil, false, errors.New("chat turn capacity reached; retry later")
+	if err := t.admitLocked(owner, request); err != nil {
+		return nil, false, err
+	}
+	if len(t.entries) >= chatTurnMaxRecords {
+		return nil, false, errChatCapacity
 	}
 	now := time.Now().UTC()
+	if err := t.supersedeLocked(owner, request.Bot, request.SessionID, now); err != nil {
+		return nil, false, err
+	}
 	// A persisted order survives ties and wall-clock adjustments. The time
 	// floor also gives a fresh journal an order after previously expired records.
 	order := max(t.lastOrder+1, uint64(now.UnixMicro()))
@@ -422,8 +573,13 @@ func (t *chatTurns) event(owner, id, event string, data json.RawMessage) error {
 		next.State = "waiting"
 	case "reply", "final", "accepted":
 		next.State = "completed"
+		next.checkpoint, next.isCheckpointUncertain = nil, false
 	case "error":
+		// A failed turn never resumes, so its private checkpoint goes too.
 		next.State = "failed"
+		next.checkpoint, next.isCheckpointUncertain = nil, false
+	case "interrupted":
+		next.State, next.Event = "interrupted", "error"
 	case "working", "typing", "interim", "queued", "started":
 		// Preserve the pending confirmation across heartbeat ticks.
 		// Interim counts too: it fires 30 s in, while the prompt may still be being read.
@@ -456,8 +612,11 @@ func (t *chatTurns) event(owner, id, event string, data json.RawMessage) error {
 		// The worker cannot make this result durable. Release the in-memory
 		// conversation rather than leaving it running until Stop or restart.
 		turn.State, turn.Event = "interrupted", "error"
+		// The run may have finished, so its checkpoint can no longer be resumed safely.
+		turn.checkpoint, turn.isCheckpointUncertain = nil, false
 		turn.Data = chatErrorData("Cannot retain the reply. Inspect the recorded conversation before sending again.")
 		turn.UpdatedAt = next.UpdatedAt
+		t.discard(turn)
 		return err
 	}
 	*turn = next
@@ -473,15 +632,76 @@ func (t *chatTurns) stop(owner, id string) *chatTurn {
 	}
 	if activeChatTurn(turn.State) {
 		turn.State, turn.Event, turn.Data = "cancelled", "error", chatErrorData("Response stopped. Any actions already performed are not undone.")
+		turn.checkpoint, turn.isCheckpointUncertain = nil, false
 		turn.UpdatedAt = time.Now().UTC()
 		if err := t.save(turn); err != nil {
 			turn.State = "interrupted"
+			t.discard(turn)
 		}
 		if turn.cancel != nil {
 			turn.cancel()
 		}
 	}
 	return copyChatTurn(turn)
+}
+
+// noteHistory records the newest stored message a running turn started from.
+func (t *chatTurns) noteHistory(owner, id string, seq uint64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if turn := t.entries[chatTurnKey(owner, id)]; turn != nil && activeChatTurn(turn.State) {
+		turn.historySeq = seq
+	}
+}
+
+// supersede retires the checkpoints of interrupted turns in a conversation that has moved on:
+// a resume would continue a transcript that no longer ends where the checkpoint does.
+func (t *chatTurns) supersede(owner, bot, session string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.supersedeLocked(owner, bot, session, time.Now().UTC())
+}
+
+func (t *chatTurns) supersedeLocked(owner, bot, session string, now time.Time) error {
+	for _, stale := range t.entries {
+		if stale.Owner != owner || stale.Bot != bot || stale.SessionID != session {
+			continue
+		}
+		if stale.resuming && activeChatTurn(stale.State) {
+			stale.overtaken = true
+			continue
+		}
+		if stale.State != "interrupted" {
+			continue
+		}
+		if len(stale.checkpoint) == 0 && !stale.isCheckpointUncertain {
+			continue
+		}
+		next := *stale
+		next.checkpoint, next.isCheckpointUncertain = nil, false
+		next.UpdatedAt = now
+		if err := t.save(&next); err != nil {
+			return err
+		}
+		*stale = next
+	}
+	return nil
+}
+
+// movedOn reports whether a fresh turn started in the conversation since this resume was
+// claimed: the resumed run would then continue a transcript that no longer ends there.
+func (t *chatTurns) movedOn(owner, id string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	turn := t.entries[chatTurnKey(owner, id)]
+	return turn != nil && turn.overtaken
+}
+
+// isClosed reports whether the journal is shutting down, which interrupts every running turn.
+func (t *chatTurns) isClosed() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.closed || (t.ctx != nil && t.ctx.Err() != nil)
 }
 
 func (t *chatTurns) close() {

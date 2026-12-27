@@ -413,8 +413,10 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 
 // ProcessMessageRequest is the per-turn input.
 type ProcessMessageRequest struct {
-	replay              *turnReplay
-	contextFollowup     bool
+	replay          *turnReplay
+	contextFollowup bool
+	// checkpointResume marks a checkpoint resume, not an approval: keep its caps and turn start.
+	checkpointResume    bool
 	WorkRestrictions    *pb.WorkRestrictions   `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
@@ -1076,10 +1078,20 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	// Everything handed in was already recorded when the turn
 	// stopped for confirmation; only what the resumed leg appends
 	// is new.
-	return a.runLoop(ctx, req, msgs, &ProcessMessageResponse{TurnStartIndex: len(msgs)}, true)
+	turnStart := len(msgs)
+	resp := &ProcessMessageResponse{TurnStartIndex: turnStart}
+	if req.checkpointResume {
+		// Nothing of a checkpointed turn was recorded; point at the user message so the caller re-saves it.
+		resp.TurnStartIndex = currentTurnStart(msgs)
+		resp.ToolCalls = checkpointedInvocations(msgs[resp.TurnStartIndex:])
+	}
+	return a.runLoop(ctx, req, msgs, resp, true)
 }
 
 func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, resuming bool) (result *ProcessMessageResponse, runErr error) {
+	ctx, sink := turn.TakeCheckpointSink(ctx)
+	cp := &durableCheckpoint{sink: sink, logger: a.cfg.Logger, turnID: req.TurnID}
+	defer func() { cp.finish(result, runErr) }()
 	defer func() {
 		if err := turnAbandoned(ctx); err != nil {
 			runErr = err
@@ -1135,11 +1147,15 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// A pending batch also retains its untouched suffix: dropping those calls
 	// would hand the provider a transcript missing requested tool results.
 	if resuming {
+		if err := cp.settle(); err != nil {
+			return resp, err
+		}
 		var err error
 		messages, err = a.resumeToolCalls(ctx, req, messages, resp, costs, attribution)
 		if err != nil || resp.NeedsConfirmation {
 			return resp, err
 		}
+		cp.save(ctx, req, messages)
 	}
 
 	// Approval finishes the current batch without renewing this turn's round allowance.
@@ -1156,11 +1172,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			return resp, err
 		}
 		if dec := req.Budget.Check(); dec.Exceeded {
-			resp.NeedsConfirmation = true
-			resp.ConfirmationReason = fmt.Sprintf("budget exceeded on %s", dec.ExceededOn)
-			resp.BudgetState = req.Budget.State()
-			resp.Messages = messages
-			return resp, nil
+			return cp.budgetStop(resp, messages, dec.ExceededOn, req.Budget.State())
 		}
 		a.cfg.Logger.Debug("agent: LLM round-trip",
 			"turn_id", req.TurnID, "loop", loop, "messages", len(messages))
@@ -1179,7 +1191,9 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 		}
 		messages = sent
 		if err != nil {
-			return a.llmCallFailed(ctx, req, messages, resp, fallbackMessages, fallbackUsage, err)
+			return cp.settleThen(resp, func() (*ProcessMessageResponse, error) {
+				return a.llmCallFailed(ctx, req, messages, resp, fallbackMessages, fallbackUsage, err)
+			})
 		}
 		resp.ContextUsage = chatResp.contextUsage
 		budgetDecision := req.Budget.RecordCostUSD(chatResp.cost)
@@ -1195,11 +1209,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 			return resp, err
 		}
 		if budgetDecision.Exceeded {
-			resp.NeedsConfirmation = true
-			resp.ConfirmationReason = fmt.Sprintf("budget exceeded on %s", budgetDecision.ExceededOn)
-			resp.BudgetState = budgetDecision.Current
-			resp.Messages = messages
-			return resp, nil
+			return cp.budgetStop(resp, messages, budgetDecision.ExceededOn, budgetDecision.Current)
 		}
 
 		if recovery.retried && len(chatResp.ToolCalls) > 0 {
@@ -1239,40 +1249,18 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 				messages = next
 				continue
 			}
-			return a.finishAnswer(ctx, req, messages, resp, chatResp.contextUsage)
+			return cp.settleThen(resp, func() (*ProcessMessageResponse, error) {
+				return a.finishAnswer(ctx, req, messages, resp, chatResp.contextUsage)
+			})
 		}
 
 		// Once this round starts invoking tools, the prior answer no longer describes the turn.
 		fallbackMessages = nil
-		// Dispatch each tool call through the Executor. Results come
-		// back as tool-role messages for the next LLM round-trip.
-		for _, tc := range chatResp.ToolCalls {
-			if err := turnAbandoned(ctx); err != nil {
-				return resp, err
-			}
-			toolStart := time.Now()
-			inv, confirmation, err := a.runToolCall(ctx, req, tc)
-			recordCollectedCosts(req.Budget, costs)
-			resp.ToolCalls = append(resp.ToolCalls, inv)
-			if err != nil {
-				messages = append(messages, toolResultForTurn(ctx, tc, inv))
-				return nil, fmt.Errorf("tool call %q: %w", inv.ToolName, err)
-			}
-			attribution.noteTool(inv, time.Since(toolStart), toolStart)
-			if confirmation != nil {
-				resp.NeedsConfirmation = true
-				resp.ConfirmationReason = confirmation.Reason
-				resp.ConfirmationAction = confirmation.Action
-				resp.ConfirmationResource = confirmation.Resource
-				resp.ConfirmationGrantable = confirmation.Grantable
-				resp.ConfirmationAlwaysWithheld = confirmation.AlwaysWithheld
-				resp.ConfirmationLabels = confirmation.Labels
-				resp.BudgetState = req.Budget.State()
-				messages = append(messages, toolResultForTurn(ctx, tc, inv))
-				resp.Messages = messages
-				return resp, nil
-			}
-			messages = append(messages, toolResultForTurn(ctx, tc, inv))
+		var out *ProcessMessageResponse
+		var stop bool
+		messages, out, stop, err = a.dispatchToolRound(ctx, req, chatResp.ToolCalls, messages, resp, costs, attribution, cp)
+		if stop {
+			return out, err
 		}
 	}
 
@@ -1281,7 +1269,9 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	// swallowed, and the user saw nothing. Force a final summary
 	// turn with tools disabled so the user always gets a reply,
 	// even if it's "I tried X, Y, Z and couldn't finish."
-	return a.finishExhaustedLoop(ctx, req, messages, resp)
+	return cp.settleThen(resp, func() (*ProcessMessageResponse, error) {
+		return a.finishExhaustedLoop(ctx, req, messages, resp)
+	})
 }
 
 func stampTurnMetadata(ctx context.Context, resp *ProcessMessageResponse) {
@@ -1321,6 +1311,43 @@ func (a *Agent) finishAnswer(ctx context.Context, req ProcessMessageRequest, mes
 }
 
 // resumeToolCalls retains the pending batch so approval never silently drops its suffix.
+// dispatchToolRound runs one round's tool calls through the Executor, appending their results
+// for the next LLM round-trip. stop reports that the run ends here with (out, err).
+func (a *Agent) dispatchToolRound(ctx context.Context, req ProcessMessageRequest, calls []ToolCall, messages []Message, resp *ProcessMessageResponse, costs *CostCollector, attribution *toolAttributor, cp *durableCheckpoint) (_ []Message, out *ProcessMessageResponse, stop bool, err error) {
+	// Persist uncertainty before dispatch so a crash cannot make an old snapshot replayable.
+	if err := cp.settle(); err != nil {
+		return messages, resp, true, err
+	}
+	for _, tc := range calls {
+		if err := turnAbandoned(ctx); err != nil {
+			return messages, resp, true, err
+		}
+		toolStart := time.Now()
+		inv, confirmation, err := a.runToolCall(ctx, req, tc)
+		recordCollectedCosts(req.Budget, costs)
+		resp.ToolCalls = append(resp.ToolCalls, inv)
+		messages = append(messages, toolResultForTurn(ctx, tc, inv))
+		if err != nil {
+			return messages, nil, true, fmt.Errorf("tool call %q: %w", inv.ToolName, err)
+		}
+		attribution.noteTool(inv, time.Since(toolStart), toolStart)
+		if confirmation != nil {
+			resp.NeedsConfirmation = true
+			resp.ConfirmationReason = confirmation.Reason
+			resp.ConfirmationAction = confirmation.Action
+			resp.ConfirmationResource = confirmation.Resource
+			resp.ConfirmationGrantable = confirmation.Grantable
+			resp.ConfirmationAlwaysWithheld = confirmation.AlwaysWithheld
+			resp.ConfirmationLabels = confirmation.Labels
+			resp.BudgetState = req.Budget.State()
+			resp.Messages = messages
+			return messages, resp, true, nil
+		}
+	}
+	cp.save(ctx, req, messages)
+	return messages, nil, false, nil
+}
+
 func (a *Agent) resumeToolCalls(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, costs *CostCollector, attribution *toolAttributor) ([]Message, error) {
 	if resumePendingInvocation(ctx, messages) {
 		if tc, idx, ok := pendingToolCall(messages); ok {

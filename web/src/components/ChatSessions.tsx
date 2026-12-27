@@ -25,6 +25,8 @@ interface ChatSession {
   notice: string; error: Error | null; reconnecting: boolean;
   /** The last turn stopped before finishing (restart or lost journal), so it can be continued rather than resent. */
   interrupted: boolean;
+  /** The interrupted turn has a usable checkpoint, so its reply can be resumed instead of resent. */
+  resumable: boolean;
   /** How many requests the model works through before ours; null unless a "queued" event says otherwise. */
   ahead: number | null;
   contextUsage?: ContextUsage;
@@ -34,7 +36,7 @@ interface ChatSession {
   discoveredReply?: ReplyContext;
   ask: { id: string; reason: string; action?: string; resource?: string } | null;
 }
-const empty: ChatSession = { messages: [], historyLoaded: false, busy: false, working: false, draft: "", partial: "", liveReply: null, turnId: null, notice: "", ahead: null, error: null, interrupted: false, ask: null, reconnecting: false };
+const empty: ChatSession = { messages: [], historyLoaded: false, busy: false, working: false, draft: "", partial: "", liveReply: null, turnId: null, notice: "", ahead: null, error: null, interrupted: false, resumable: false, ask: null, reconnecting: false };
 
 const workingNotice = "Working on a reply. You can safely close this tab.";
 
@@ -71,6 +73,8 @@ const ChatContext = createContext<{
   sessions: Record<string, ChatSession>;
   /** `keepDraft` leaves the composer alone, for a send that is not the composer's text. */
   send: (botId: string, text: string, name: string, uploadIDs?: string[], files?: MessageFile[], report?: ReportReference, job?: string, keepDraft?: boolean) => Promise<void>;
+  /** Continues an interrupted turn from its saved checkpoint instead of resending the message. */
+  resume: (botId: string, name: string) => Promise<void>;
   stop: (botId: string) => void;
   recover: (botId: string, name: string) => Promise<void>;
   history: (botId: string, messages: ChatMessage[]) => void;
@@ -83,9 +87,9 @@ function requestID() {
   const bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
   return `chat-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
-const pause = (signal: AbortSignal) => new Promise<void>((resolve) => {
+const pause = (signal: AbortSignal, ms = 1200) => new Promise<void>((resolve) => {
   const done = () => { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); };
-  const timer = window.setTimeout(done, 1200); signal.addEventListener("abort", done, { once: true });
+  const timer = window.setTimeout(done, ms); signal.addEventListener("abort", done, { once: true });
 });
 
 function nextMessageTime(messages: ChatMessage[], at: number) {
@@ -102,16 +106,33 @@ export function contextForMessages(messages: ChatMessage[], shown?: ReplyContext
   return { contextUsage: reply?.usage, contextTurnId: reply?.id };
 }
 
-type TurnSnapshot = Pick<ChatTurn, "id" | "created_at" | "state" | "order">;
+type TurnSnapshot = Pick<ChatTurn, "id" | "created_at" | "state" | "order"> & Partial<Pick<ChatTurn, "updated_at">>;
+// UTC strings from the gateway retain sub-millisecond precision, unlike Date.parse.
+const precise = (value: string) => value.replace(/(?:\.(\d+))?Z$/, (_, fraction = "") => `.${fraction.padEnd(9, "0")}Z`);
+// Only permanent refusals suppress Resume; 429 leaves the checkpoint available.
+const resumeRefused = (error: unknown) => error instanceof ApiError && [400, 401, 403, 404, 409].includes(error.status);
+const RESUME_CHECKS = 6;
+const RESUME_BUDGET = 40_000;
+const RESUME_READ_TIMEOUT = 5_000;
+interface ResumeAttempt { id: string; version: string; refused?: Error; deferred?: Error; stop: boolean; reconciling?: boolean; stopUnapplied?: boolean }
+export function classifyResume(attempt: ResumeAttempt, snapshot: ChatTurn) {
+  if (snapshot.id !== attempt.id) return "other";
+  const version = precise(snapshot.updated_at), original = precise(attempt.version);
+  return version > original ? "newer" : version === original ? "unchanged" : "older";
+}
+const pendingStopNotice = "Stop will apply if the reply resumes.";
+const unappliedStopNotice = "Couldn't confirm the resume, so Stop wasn't applied. Press Stop again if the reply is running.";
 const activeTurn = (turn: Pick<ChatTurn, "state">) => turn.state === "running" || turn.state === "waiting";
 
 export function supersededTurn(shown: TurnSnapshot | undefined, turn: TurnSnapshot) {
   if (!shown) return false;
-  if (shown.id === turn.id) return !activeTurn(shown);
+  if (shown.id === turn.id) {
+    // A resumed reply keeps its id, so interrupted copies yield to newer snapshots in any state.
+    const newer = !shown.updated_at || !turn.updated_at || precise(turn.updated_at) > precise(shown.updated_at);
+    return !activeTurn(shown) && !(shown.state === "interrupted" && (newer || turn.state === "interrupted" && turn.updated_at === shown.updated_at));
+  }
   if (shown.order || turn.order) return (turn.order ?? 0) < (shown.order ?? 0);
-  // Older gateways supplied only a wall-clock timestamp. Their UTC strings
-  // retain sub-millisecond precision, unlike Date.parse.
-  const precise = (value: string) => value.replace(/(?:\.(\d+))?Z$/, (_, fraction = "") => `.${fraction.padEnd(9, "0")}Z`);
+  // Older gateways supplied only a wall-clock timestamp.
   const a = precise(turn.created_at), b = precise(shown.created_at);
   return a === b ? turn.id < shown.id : a < b;
 }
@@ -132,11 +153,15 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const watchers = useRef(new Map<string, AbortController>());
   const discovered = useRef(new Set<string>());
   const discovering = useRef(new Set<string>());
+  const discoveryReads = useRef(new Map<string, AbortController>());
   const loadedHistory = useRef(new Set<string>());
   // Discovery that could not read the current attempt tries again, with backoff.
   const retries = useRef(new Map<string, { timer?: number; attempt: number }>());
   const recoverRef = useRef<(botId: string, name: string) => Promise<void>>(async () => {});
-  const newest = useRef(new Map<string, TurnSnapshot>());
+  const newest = useRef(new Map<string, ChatTurn>());
+  const attempts = useRef(new Map<string, ResumeAttempt>());
+  // The running reply an undelivered Stop was meant for, kept apart from the attempt's stale-read check.
+  const unsentStop = useRef(new Map<string, string>());
   const creating = useRef(new Map<string, boolean>());
   const mounted = useRef(true);
   const conversation = useRef<string | null>(null);
@@ -153,12 +178,15 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     mounted.current = true;
     const active = watchers.current;
     const pending = retries.current;
+    const reads = discoveryReads.current;
     return () => {
       mounted.current = false;
       for (const retry of pending.values()) window.clearTimeout(retry.timer);
       pending.clear();
       for (const controller of active.values()) controller.abort();
       active.clear();
+      for (const controller of reads.values()) controller.abort();
+      reads.clear();
     };
   }, []);
 
@@ -195,7 +223,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         });
       }
       const active = activeTurn(turn);
-      const common = { ...s, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: null, interrupted: false, ahead: null,
+      const common = { ...s, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: null, interrupted: false, resumable: false, ahead: null,
         partial: active && !newAttempt ? s.partial : "",
         liveReply: active ? { id: replyId, at: nextMessageTime(messages, at + 1) } : null };
       if (turn.event === "needs_confirmation" && active) return { ...common, notice: "Your approval is needed to continue.", ask: {
@@ -220,10 +248,53 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         return { ...common, messages, replyContext, ...contextForMessages(messages, replyContext, s.discoveredReply), ask: null, notice: "Reply received." };
       }
       if (turn.event === "accepted") return { ...common, ask: null, notice: String(data.message ?? "Message joined an active turn."), messages: [...messages.filter((m) => m.id !== replyId), { kind: "said", id: replyId, from: "bot", text: String(data.message ?? "Message accepted."), at: at + 1, notice: true, debugOnly: true }] };
-      return { ...common, ask: null, notice: "Reply interrupted.", interrupted: turn.state === "interrupted", error: new Error(String(data.message ?? "The reply was interrupted. Review the conversation before sending again.")) };
+      return { ...common, ask: null, notice: "Reply interrupted.", interrupted: turn.state === "interrupted", resumable: turn.state === "interrupted" && !!turn.checkpoint_available && !turn.checkpoint_uncertain, error: new Error(String(data.message ?? "The reply was interrupted. Review the conversation before sending again.")) };
     });
     return true;
   }, [update]);
+
+  const stopTurn = useCallback((botId: string, id: string) => {
+    const controller = watchers.current.get(botId);
+    void api.stopChatTurn(id).then((turn) => {
+      if (watchers.current.get(botId) !== controller || !apply(botId, turn, false)) return;
+      controller?.abort();
+      watchers.current.delete(botId);
+      window.dispatchEvent(new CustomEvent("lobslaw:chat-completed", { detail: botId }));
+    }).catch((error: Error) => {
+      const latest = newest.current.get(botId);
+      if (watchers.current.get(botId) === controller && latest?.id === id && activeTurn(latest)) {
+        update(botId, (s) => ({ ...s, error, interrupted: false, resumable: false }));
+      }
+    });
+  }, [apply, update]);
+
+  const adopt = useCallback((botId: string, turn: ChatTurn, recovered: boolean) => {
+    const attempt = attempts.current.get(botId);
+    const kind = attempt && classifyResume(attempt, turn);
+    if (kind === "older") return false;
+    if (kind === "unchanged" && attempt?.refused) {
+      update(botId, s => ({ ...s, busy: false, working: false, resumable: false, error: attempt.stopUnapplied ? new Error(unappliedStopNotice) : attempt.stop ? new Error(pendingStopNotice) : attempt.refused!,
+        notice: attempt.stopUnapplied ? unappliedStopNotice : attempt.stop ? pendingStopNotice : "Reply interrupted." }));
+      return false;
+    }
+    // Attempt snapshots use their pinned version instead of the cached interrupted copy.
+    if (kind === "newer" || kind === "unchanged") newest.current.delete(botId);
+    if (!apply(botId, turn, recovered)) return false;
+    if (kind === "newer" && attempt?.stopUnapplied) unsentStop.current.set(botId, turn.id);
+    if (kind === "newer" || kind === "other") {
+      attempts.current.delete(botId);
+      if (kind === "newer" && attempt?.stop && activeTurn(turn)) stopTurn(botId, turn.id);
+      if (attempt) attempt.stop = false;
+    } else if (attempt) {
+      const notice = attempt.stopUnapplied ? unappliedStopNotice : attempt.stop ? pendingStopNotice : undefined;
+      const error = notice ? new Error(notice) : attempt.deferred;
+      if (error) update(botId, s => ({ ...s, error, notice: notice ?? error.message }));
+    }
+    // Every snapshot of that running reply still says Stop was never sent, until it ends.
+    if (unsentStop.current.get(botId) === turn.id && activeTurn(turn)) update(botId, s => ({ ...s, error: new Error(unappliedStopNotice), notice: unappliedStopNotice }));
+    else unsentStop.current.delete(botId);
+    return true;
+  }, [apply, stopTurn, update]);
 
   const watch = useCallback(async (botId: string, initial: ChatTurn, name: string, controller: AbortController, recovered: boolean) => {
     let turn = initial;
@@ -231,7 +302,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     while (!controller.signal.aborted && mounted.current) {
       const version = `${turn.updated_at}:${turn.state}:${turn.event}:${turn.data?.promptId ?? turn.data?.prompt_id ?? ""}`;
       if (displayed !== version) {
-        if (!apply(botId, turn, recovered)) break;
+        if (!adopt(botId, turn, recovered)) break;
         displayed = version;
       }
       if (!activeTurn(turn)) {
@@ -243,21 +314,21 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       await pause(controller.signal);
       if (controller.signal.aborted) break;
       try {
-        turn = await api.chatTurn(turn.id);
+        turn = await api.chatTurn(turn.id, controller.signal);
         if (controller.signal.aborted || !mounted.current) break;
         update(botId, (s) => s.reconnecting ? { ...s, reconnecting: false } : s);
       }
       catch (error) {
         if (controller.signal.aborted || !mounted.current) break;
         if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
-          update(botId, (s) => ({ ...s, busy: false, working: false, liveReply: null, ask: null, error, interrupted: false, reconnecting: false }));
+          update(botId, (s) => ({ ...s, busy: false, working: false, liveReply: null, ask: null, error, interrupted: false, resumable: false, reconnecting: false }));
           break;
         }
         update(botId, (s) => ({ ...s, reconnecting: true, notice: "Reconnecting… your reply continues on the server." }));
       }
     }
     if (watchers.current.get(botId) === controller) watchers.current.delete(botId);
-  }, [apply, notify, update]);
+  }, [adopt, notify, update]);
 
   const restoreReply = useCallback((botId: string, latest: Awaited<ReturnType<typeof api.latestChatTurn>>) => {
     if (!latest.reply_turn_id) return;
@@ -286,13 +357,15 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const recover = useCallback(async (botId: string, name: string) => {
     if (discovering.current.has(botId)) return;
     discovering.current.add(botId);
+    const reading = new AbortController();
+    discoveryReads.current.set(botId, reading);
     try {
       let fallback: Awaited<ReturnType<typeof api.latestChatTurn>> | undefined;
       let refreshError: unknown;
       let refreshFailed = false;
       while (mounted.current && !discovered.current.has(botId) && !watchers.current.has(botId)) {
         discovered.current.add(botId);
-        const latest = await api.latestChatTurn(botId).catch(error => {
+        const latest = await api.latestChatTurn(botId, undefined, reading.signal).catch(error => {
           if (!fallback) throw error;
           // The invalidated answer still names the newest reply, but its attempt
           // may be stale: keep the reply metadata, watch nothing, and read again later.
@@ -316,37 +389,29 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
           discovered.current.delete(botId);
           break;
         }
-        if (!latest.turn || supersededTurn(newest.current.get(botId), latest.turn)) break;
+        if (!latest.turn) break;
         const controller = new AbortController();
         watchers.current.set(botId, controller);
         await watch(botId, latest.turn, name, controller, true);
+        if (watchers.current.get(botId) === controller) watchers.current.delete(botId);
+        if (attempts.current.has(botId)) {
+          discovered.current.delete(botId);
+          break;
+        }
       }
     } catch (error) { retryDiscovery(botId, name, error); }
-    finally { discovering.current.delete(botId); }
+    finally { discovering.current.delete(botId); discoveryReads.current.delete(botId); }
   }, [restoreReply, retryDiscovery, watch]);
   recoverRef.current = recover;
 
-  const stopTurn = useCallback((botId: string, id: string) => {
-    const controller = watchers.current.get(botId);
-    void api.stopChatTurn(id).then((turn) => {
-      if (watchers.current.get(botId) !== controller || !apply(botId, turn, false)) return;
-      controller?.abort();
-      watchers.current.delete(botId);
-      window.dispatchEvent(new CustomEvent("lobslaw:chat-completed", { detail: botId }));
-    }).catch((error: Error) => {
-      const latest = newest.current.get(botId);
-      if (watchers.current.get(botId) === controller && latest?.id === id && activeTurn(latest)) {
-        update(botId, (s) => ({ ...s, error, interrupted: false }));
-      }
-    });
-  }, [apply, update]);
-
   const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = [], report?: ReportReference, job?: string, keepDraft = false) => {
     if ((!text.trim() && !uploadIDs.length) || watchers.current.has(botId)) return;
+    attempts.current.delete(botId);
+    unsentStop.current.delete(botId);
     const controller = new AbortController();
     watchers.current.set(botId, controller);
     creating.current.set(botId, false);
-    update(botId, (s) => ({ ...s, turnId: null, busy: true, working: true, ask: null, error: null, interrupted: false, notice: "Sending your message…" }));
+    update(botId, (s) => ({ ...s, turnId: null, busy: true, working: true, ask: null, error: null, interrupted: false, resumable: false, notice: "Sending your message…" }));
     const id = requestID();
     try {
       // Retrying the same id recovers a lost creation response, never a second turn.
@@ -386,14 +451,85 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     }
   }, [update, watch, acceptUploads, recover, restoreReply, stopTurn]);
 
+  const resume = useCallback(async (botId: string, name: string) => {
+    if (watchers.current.has(botId)) return;
+    const turn = newest.current.get(botId);
+    if (!turn) return;
+    const controller = new AbortController();
+    watchers.current.set(botId, controller);
+    const attempt: ResumeAttempt = { id: turn.id, version: turn.updated_at, stop: false, reconciling: true };
+    attempts.current.set(botId, attempt);
+    unsentStop.current.delete(botId);
+    update(botId, (s) => ({ ...s, busy: true, working: true, ask: null, error: null, resumable: false, notice: "Resuming your reply…" }));
+    try {
+      const resumed = await api.resumeChatTurn(turn.id);
+      if (!mounted.current) return;
+      // An acknowledged claim is authoritative whatever the gateway's clock says, unlike a read-back.
+      const stop = attempt.stop;
+      attempt.stop = false;
+      attempts.current.delete(botId);
+      newest.current.delete(botId);
+      const watching = watch(botId, resumed, name, controller, false);
+      if (stop && activeTurn(resumed)) stopTurn(botId, resumed.id);
+      await watching;
+    } catch (error) {
+      if (!mounted.current || controller.signal.aborted) return;
+      if (resumeRefused(error)) attempt.refused = error as Error;
+      else if (error instanceof ApiError && error.status === 429) attempt.deferred = error;
+      else update(botId, (s) => ({ ...s, notice: attempt.stop ? pendingStopNotice : "Couldn't confirm the resume. Checking the conversation…" }));
+      const deadline = Date.now() + RESUME_BUDGET;
+      let snapshot: ChatTurn | undefined;
+      for (let check = 0; check < (attempt.refused || attempt.deferred ? 1 : RESUME_CHECKS); check++) {
+        if (Date.now() >= deadline) break;
+        if (check) await pause(controller.signal, Math.min(1200 * 2 ** (check - 1), Math.max(0, deadline - Date.now())));
+        if (!mounted.current || controller.signal.aborted || Date.now() >= deadline) break;
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(Math.min(RESUME_READ_TIMEOUT, deadline - Date.now()))]);
+        const read = await api.chatTurn(turn.id, signal).catch(() => undefined);
+        if (!mounted.current || controller.signal.aborted) return;
+        const kind = read && classifyResume(attempt, read);
+        if (!read || kind === "older") continue;
+        snapshot = read;
+        if (kind !== "unchanged") break;
+      }
+      if (!mounted.current || controller.signal.aborted) return;
+      if (!snapshot && attempt.deferred) snapshot = turn;
+      if (snapshot) await watch(botId, snapshot, name, controller, false);
+      else update(botId, (s) => ({ ...s, busy: false, working: false, resumable: false,
+        notice: attempt.stop ? pendingStopNotice : s.notice,
+        error: attempt.refused ?? attempt.deferred ?? new Error("Couldn't confirm the resume. Check the conversation before trying again.") }));
+    } finally {
+      // Stop belongs only to this reconciliation, never to a later resume on another device.
+      attempt.reconciling = false;
+      if (attempt.stop) {
+        attempt.stop = false;
+        attempt.stopUnapplied = true;
+        update(botId, s => ({ ...s, error: new Error(unappliedStopNotice), notice: unappliedStopNotice }));
+      }
+      if (watchers.current.get(botId) === controller) {
+        watchers.current.delete(botId);
+      }
+      if (attempts.current.has(botId)) discovered.current.delete(botId);
+      if (mounted.current) void recover(botId, name);
+    }
+  }, [update, watch, recover, stopTurn]);
+
   const stop = useCallback((botId: string) => {
+    const attempt = attempts.current.get(botId);
+    const shown = newest.current.get(botId);
+    // Pressing Stop again answers the warning that the earlier one was not sent.
+    unsentStop.current.delete(botId);
+    if (attempt?.reconciling && (!shown || !activeTurn(shown))) {
+      attempt.stop = true;
+      update(botId, s => ({ ...s, error: new Error(pendingStopNotice), notice: pendingStopNotice }));
+      return;
+    }
     if (creating.current.has(botId)) {
       creating.current.set(botId, true);
       return;
     }
     const turn = newest.current.get(botId);
     if (turn && activeTurn(turn)) stopTurn(botId, turn.id);
-  }, [stopTurn]);
+  }, [stopTurn, update]);
   const history = useCallback((botId: string, messages: ChatMessage[]) => {
     if (loadedHistory.current.has(botId) || !mounted.current) return;
     loadedHistory.current.add(botId);
@@ -410,7 +546,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const answered = useCallback((botId: string, promptId: string) => update(botId, (s) => ({ ...s, ask: acknowledgePrompt(s.ask, promptId) })), [update]);
   const draft = useCallback((botId: string, value: string) => update(botId, (s) => ({ ...s, draft: value })), [update]);
   return (
-    <ChatContext value={{ sessions, send, stop, recover, history, answered, draft, viewing }}>
+    <ChatContext value={{ sessions, send, resume, stop, recover, history, answered, draft, viewing }}>
       {children}
     </ChatContext>
   );

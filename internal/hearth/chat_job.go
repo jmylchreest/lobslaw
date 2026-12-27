@@ -108,6 +108,13 @@ func (s *Service) NoteJobReply(owner, id string, r JobReply) error {
 }
 
 func addJobReply(j *Job, r JobReply) {
+	// The same request noted again is a resumed reply under a new turn: it replaces the old one.
+	for i := range j.Replies {
+		if j.Replies[i].ID == r.ID {
+			j.Replies[i] = r
+			return
+		}
+	}
 	if len(j.Replies) >= jobReplyLimit {
 		j.Replies = j.Replies[len(j.Replies)-jobReplyLimit+1:]
 	}

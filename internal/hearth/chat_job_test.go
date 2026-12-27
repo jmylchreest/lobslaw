@@ -114,6 +114,21 @@ func TestNoteJobReplyKeepsTheLatestReplies(t *testing.T) {
 	if len(replies) != jobReplyLimit || replies[0].ID != fmt.Sprintf("chat-%02d", sent-jobReplyLimit) || replies[len(replies)-1].ID != fmt.Sprintf("chat-%02d", sent-1) || replies[0].At.IsZero() {
 		t.Fatalf("kept %d replies from %s to %s", len(replies), replies[0].ID, replies[len(replies)-1].ID)
 	}
+	// A resumed reply notes the same request under its new turn: it replaces the old entry.
+	last := replies[len(replies)-1].ID
+	if err := s.NoteJobReply(testOwner, "job-1", JobReply{ID: last, Turn: "turn-resumed"}); err != nil {
+		t.Fatal(err)
+	}
+	replies = s.state[testOwner].Jobs["job-1"].Replies
+	same := 0
+	for _, r := range replies {
+		if r.ID == last {
+			same++
+		}
+	}
+	if same != 1 || replies[len(replies)-1].Turn != "turn-resumed" {
+		t.Fatalf("a resumed reply was not recorded in place: %d entries for %s", same, last)
+	}
 	if err := s.NoteJobReply("user:bob", "job-1", JobReply{ID: "chat-x", Turn: "turn-x"}); !errors.Is(err, errNotFound) {
 		t.Fatalf("another owner recorded a reply: %v", err)
 	}

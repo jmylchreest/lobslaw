@@ -5,6 +5,9 @@ import (
 )
 
 const (
+	chatCheckpointMaxBytes    = 2 << 20
+	chatCheckpointRecordBytes = (chatCheckpointMaxBytes + 2) / 3 * 4
+
 	DefaultTelegramEditWindow      = 15 * time.Minute
 	continuationLeaseRetryInterval = time.Second
 	// DefaultPromptTTL bounds unanswered confirmations across all channels.
