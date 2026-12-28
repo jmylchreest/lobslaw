@@ -92,10 +92,10 @@ the operator to resume normal operation using the preserved task state.
 ## Encrypted backup repository generations
 
 `lobslaw backup restore` continues to restore portable knowledge archives. It does
-not restore a physical Raft directory, credentials or cluster identity. Schema 1
-archives are normalized to schema 2 in memory after full authentication, while
-explicit source identity and owner mappings remain required. Original backup
-files stay unchanged. Continue using the existing preview/apply workflow in
+not restore a physical Raft directory, credentials or cluster identity. Older
+schema archives are normalized to the current schema (3) in memory after full
+authentication, while explicit source identity and owner mappings remain
+required. Original backup files stay unchanged. Continue using the existing preview/apply workflow in
 restore mode.
 
 An unsupported source format, missing encryption key, unknown feature bucket or

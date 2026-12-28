@@ -23,7 +23,8 @@ import (
 const (
 	Format = "lobslaw-knowledge"
 	// SchemaVersion is the manifest schema an archive is written with.
-	SchemaVersion = 2
+	// Schema 3 may carry local-only restrictions, so older builds refuse it rather than drop them.
+	SchemaVersion = 3
 	// MinSchemaVersion is the oldest manifest schema a reader still accepts.
 	// Raising it drops support for generations written before the last bump.
 	MinSchemaVersion       = 1

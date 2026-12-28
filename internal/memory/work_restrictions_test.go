@@ -344,45 +344,98 @@ func TestInboxReportsWhetherPostedCeilingsAreKept(t *testing.T) {
 	}
 }
 
-// TestForwardLocalOnlyFromLaggingFollowerIsRetryable covers the rolling-upgrade case a
-// definite refusal gets wrong: a follower that has not applied contract 17 yet cannot know
-// whether the leader has. Refusing local-only work as a definite proposal refusal would
-// drop writes the upgraded leader would accept, so the follower must report a retryable
-// outage and leave the entry unforwarded.
+// TestForwardLocalOnlyFromLaggingFollowerIsRetryable covers how a follower that has not
+// applied contract 17 yet answers a forwarded local-only write. The answer depends on whether
+// this follower is itself mid-upgrade: a follower with a prepared 16→17 transition may yet
+// reach contract 17, so it must report a retryable outage and leave the entry unforwarded; a
+// follower settled on 16 with no transition toward 17 will never accept the write, so it must
+// report the definite proposal refusal instead of looping forever retrying.
 func TestForwardLocalOnlyFromLaggingFollowerIsRetryable(t *testing.T) {
 	t.Parallel()
-	nodes := controlCluster(t)
-	// nodes[0] leads; nodes[1] is a follower still on the pre-17 contract a rolling
-	// upgrade leaves behind.
-	follower := nodes[1]
-	proposed := false
-	follower.SetLeaderDialer(func(context.Context, string) (*grpc.ClientConn, error) {
-		intercept := func(_ context.Context, _ string, _ any, _ any, _ *grpc.ClientConn, _ grpc.UnaryInvoker, _ ...grpc.CallOption) error {
-			proposed = true
-			return status.Error(codes.Unimplemented, "lagging follower must not forward local-only work")
-		}
-		return grpc.NewClient("passthrough:///lagging-follower", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithUnaryInterceptor(intercept))
-	})
 
-	entry := &pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "routine:lagging",
+	localOnly := &pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "routine:lagging",
 		Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{
 			Id: "routine:lagging", WorkRestrictions: &pb.WorkRestrictions{LocalOnly: true},
 		}}}
-	raw, err := proto.Marshal(entry)
+	raw, err := proto.Marshal(localOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = follower.ApplyOrForward(t.Context(), raw, time.Second)
-	if !errors.Is(err, ErrForwardUnavailable) {
-		t.Fatalf("lagging follower returned %v for local-only work, want retryable ErrForwardUnavailable", err)
+
+	// forwardFollower returns a follower that forwards to a dialer which records any Propose.
+	forwardFollower := func(t *testing.T) (*RaftNode, *bool) {
+		t.Helper()
+		nodes := controlCluster(t)
+		follower := nodes[1]
+		proposed := false
+		follower.SetLeaderDialer(func(context.Context, string) (*grpc.ClientConn, error) {
+			intercept := func(_ context.Context, _ string, _ any, _ any, _ *grpc.ClientConn, _ grpc.UnaryInvoker, _ ...grpc.CallOption) error {
+				proposed = true
+				return status.Error(codes.Unimplemented, "lagging follower must not forward local-only work")
+			}
+			return grpc.NewClient("passthrough:///lagging-follower", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithUnaryInterceptor(intercept))
+		})
+		return follower, &proposed
 	}
-	if errors.Is(err, ErrProposalRefused) {
-		t.Fatalf("lagging follower turned contract lag into a definite refusal: %v", err)
-	}
-	if !errors.Is(err, errLocalOnlyBeforeContract) {
-		t.Fatalf("retryable error lost its contract-17 cause: %v", err)
-	}
-	if proposed {
-		t.Fatal("lagging follower forwarded local-only work to the leader")
-	}
+
+	// A follower with a prepared 16→17 transition is itself moving toward the contract that
+	// admits local-only work, so it cannot yet know whether the leader has applied it.
+	t.Run("prepared-transition-retries", func(t *testing.T) {
+		follower, proposed := forwardFollower(t)
+		store := follower.fsm.store
+		activateDirect(t, store, contractSessionCAS)
+		prepare := &pb.UpgradeCommand{Action: "prepare", TransitionId: "lagging-follower-17", Target: contractLocalOnly,
+			ExpectedEpoch: 0, MembershipIndex: 1, MemberIds: []string{"a", "b", "c", "d"}}
+		if err := store.applyUpgrade(prepare, 1); err != nil {
+			t.Fatal(err)
+		}
+		state, err := store.ContractState()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state.Active != contractSessionCAS || state.Prepared == nil || state.Prepared.Target != contractLocalOnly {
+			t.Fatalf("follower contract state = %+v, want active 16 with prepared 17", state)
+		}
+
+		_, err = follower.ApplyOrForward(t.Context(), raw, time.Second)
+		if !errors.Is(err, ErrForwardUnavailable) {
+			t.Fatalf("prepared follower returned %v for local-only work, want retryable ErrForwardUnavailable", err)
+		}
+		if errors.Is(err, ErrProposalRefused) {
+			t.Fatalf("prepared follower turned contract lag into a definite refusal: %v", err)
+		}
+		if !errors.Is(err, errLocalOnlyBeforeContract) {
+			t.Fatalf("retryable error lost its contract-17 cause: %v", err)
+		}
+		if *proposed {
+			t.Fatal("prepared follower forwarded local-only work to the leader")
+		}
+	})
+
+	// A follower settled on contract 16 with no transition toward 17 will never accept the
+	// write, so it must report the definite proposal refusal, not loop retrying forever.
+	t.Run("steady-lagging-follower-refuses-definitely", func(t *testing.T) {
+		follower, proposed := forwardFollower(t)
+		store := follower.fsm.store
+		activateDirect(t, store, contractSessionCAS)
+		if state, err := store.ContractState(); err != nil {
+			t.Fatal(err)
+		} else if state.Active != contractSessionCAS || state.Prepared != nil {
+			t.Fatalf("follower contract state = %+v, want active 16 with no prepared transition", state)
+		}
+
+		_, err := follower.ApplyOrForward(t.Context(), raw, time.Second)
+		if !errors.Is(err, ErrProposalRefused) {
+			t.Fatalf("steady lagging follower returned %v for local-only work, want definite ErrProposalRefused", err)
+		}
+		if errors.Is(err, ErrForwardUnavailable) {
+			t.Fatalf("steady lagging follower reported a retryable outage for a contract it will never reach: %v", err)
+		}
+		if !errors.Is(err, errLocalOnlyBeforeContract) {
+			t.Fatalf("refusal lost its contract-17 cause: %v", err)
+		}
+		if *proposed {
+			t.Fatal("steady lagging follower forwarded local-only work to the leader")
+		}
+	})
 }

@@ -85,7 +85,7 @@ func TestArchiveRejectsInvalidSchemaInventoryAndPaths(t *testing.T) {
 	changes := map[string]func(*tar.Header, []byte) []byte{
 		"schema": func(h *tar.Header, b []byte) []byte {
 			if h.Name == manifestName {
-				return bytes.Replace(b, []byte(`"schema_version":2`), []byte(`"schema_version":999`), 1)
+				return bytes.Replace(b, []byte(fmt.Sprintf(`"schema_version":%d`, SchemaVersion)), []byte(`"schema_version":999`), 1)
 			}
 			return b
 		},
@@ -243,10 +243,31 @@ func TestSupportsSchemaGovernsImport(t *testing.T) {
 	}
 }
 
+func TestWriteEmitsCurrentSchemaVersion(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	if err := Write(&out, fixture()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Read(bytes.NewReader(out.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Manifest.SchemaVersion != SchemaVersion {
+		t.Fatalf("Write emitted schema %d, want %d", got.Manifest.SchemaVersion, SchemaVersion)
+	}
+	// Schema 3 is the version gate that keeps pre-local-only builds from importing
+	// archives that may carry local-only work: this build must reject any schema
+	// newer than the one it writes.
+	if err := CheckSchema(SchemaVersion + 1); err == nil {
+		t.Fatalf("CheckSchema(%d) accepted a schema newer than this build writes", SchemaVersion+1)
+	}
+}
+
 func TestArchiveReadsLegacySchemaWithoutSourceIdentity(t *testing.T) {
 	data := rewriteArchive(t, func(h *tar.Header, data []byte) []byte {
 		if h.Name == manifestName {
-			return bytes.Replace(data, []byte(`"schema_version":2`), []byte(`"schema_version":1`), 1)
+			return bytes.Replace(data, []byte(fmt.Sprintf(`"schema_version":%d`, SchemaVersion)), []byte(`"schema_version":1`), 1)
 		}
 		return data
 	})

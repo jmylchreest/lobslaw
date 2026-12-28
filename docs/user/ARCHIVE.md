@@ -177,8 +177,10 @@ flowchart TD
     F -->|Yes| H[Atomically replace original, retire copy and retarget mapping]
 ```
 
-Writers emit schema 2; readers also accept schema 1. Schema 2 adds optional source
-identity and portable import provenance. Older binaries cannot read schema 2.
+Writers emit schema 3; readers also accept schemas 1 and 2. Schema 2 adds optional
+source identity and portable import provenance. Schema 3 may carry local-only work
+restrictions, so older binaries refuse it rather than drop them; this includes
+backups written by this build.
 
 ### Interrupted imports
 
