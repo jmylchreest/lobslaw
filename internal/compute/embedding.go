@@ -13,6 +13,9 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
+// ErrLocalOnly marks a refusal forced by a LocalOnly turn: the operation would send data off-device.
+var ErrLocalOnly = errors.New("unavailable for local-only work")
+
 // EmbeddingProvider returns a vector embedding for an input string.
 // Implementations hit an OpenAI-compat /embeddings endpoint; the
 // one Provider interface keeps memory_search + context-engine free
@@ -175,10 +178,9 @@ func (c *EmbeddingClient) EmbedBatch(ctx context.Context, texts []string) ([][]f
 		}
 		return [][]float32{vec}, nil
 	}
-	// Multi-item batches must also check LocalOnly before dispatch,
-	// even if single-item delegation already guards Embed.
+	// Batch dispatch re-checks LocalOnly: single-item delegation only guards Embed.
 	if turn.RestrictionsFrom(ctx).GetLocalOnly() {
-		return nil, errors.New("remote embedding unavailable under LocalOnly restriction")
+		return nil, fmt.Errorf("remote embedding: %w", ErrLocalOnly)
 	}
 	// Filter empty strings — they fail on the single-Embed path
 	// and there's no sensible vector for a zero-norm input.
@@ -247,12 +249,10 @@ func (c *EmbeddingClient) Embed(ctx context.Context, text string) ([]float32, er
 // on top of the query one ("passage: query: where do I live") and
 // embeds the query as neither.
 //
-// LocalOnly text must never leave the machine; a remote embedding provider
-// is not trusted to keep it. Builtin embedders stay in-process and are not
-// guarded here because embedding.go only handles the remote client.
+// Local-only text never goes to a remote embedder; a provider is not trusted to keep it.
 func (c *EmbeddingClient) embedPrefixed(ctx context.Context, prefix, text string) ([]float32, error) {
 	if turn.RestrictionsFrom(ctx).GetLocalOnly() {
-		return nil, errors.New("remote embedding unavailable under LocalOnly restriction")
+		return nil, fmt.Errorf("remote embedding: %w", ErrLocalOnly)
 	}
 
 	trimmed := strings.TrimSpace(text)

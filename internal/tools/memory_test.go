@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -323,8 +324,8 @@ func TestLocalOnlyMemoryWriteRefused(t *testing.T) {
 	_ = RegisterMemoryBuiltins(b, MemoryConfig{Store: newMemoryStoreForTest(t), Raft: applier})
 	fn, _ := b.Get("memory_write")
 	_, code, err := fn(ctx, map[string]string{"event": "secret note"})
-	if err == nil {
-		t.Fatal("memory_write succeeded under LocalOnly; the text could reach the embedding outbox")
+	if !errors.Is(err, compute.ErrLocalOnly) {
+		t.Fatalf("memory_write under LocalOnly = %v; want ErrLocalOnly (the text would reach the outbox)", err)
 	}
 	if code != 2 {
 		t.Errorf("exit code = %d; want 2 (usage/refusal)", code)
@@ -343,8 +344,8 @@ func TestLocalOnlyMemoryCorrectRefused(t *testing.T) {
 	ctx := localOnlyTurn()
 	h := newMemoryCorrectHandler(store, &fakeApplier{}, forgetter, nil, nil)
 	_, code, err := h(ctx, map[string]string{"id": "old-1", "new_event": "corrected text"})
-	if err == nil {
-		t.Fatal("memory_correct succeeded under LocalOnly; a correction written here would re-enter the outbox")
+	if !errors.Is(err, compute.ErrLocalOnly) {
+		t.Fatalf("memory_correct under LocalOnly = %v; want ErrLocalOnly (a correction would re-enter the outbox)", err)
 	}
 	if code != 2 {
 		t.Errorf("exit code = %d; want 2 (usage/refusal)", code)

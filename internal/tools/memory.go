@@ -250,7 +250,7 @@ func newMemorySearchHandler(store *memory.Store, embedder compute.EmbeddingProvi
 func newMemoryWriteHandler(raft memoryRaftApplier, embedder compute.EmbeddingProvider) compute.BuiltinFunc {
 	return func(ctx context.Context, args map[string]string) ([]byte, int, error) {
 		if turn.RestrictionsFrom(ctx).GetLocalOnly() {
-			return nil, 2, errors.New("memory_write unavailable under LocalOnly restriction")
+			return nil, 2, fmt.Errorf("memory_write: %w", compute.ErrLocalOnly)
 		}
 		event := strings.TrimSpace(args["event"])
 		if event == "" {
@@ -518,7 +518,7 @@ func correctedRetention(prior *lobslawv1.EpisodicRecord) lobslawv1.Retention {
 func newMemoryCorrectHandler(store *memory.Store, raft memoryRaftApplier, forgetter memoryForgetter, crossOwner compute.CrossOwnerAuthorizer, embedder compute.EmbeddingProvider) compute.BuiltinFunc {
 	return func(ctx context.Context, args map[string]string) ([]byte, int, error) {
 		if turn.RestrictionsFrom(ctx).GetLocalOnly() {
-			return nil, 2, errors.New("memory_correct unavailable under LocalOnly restriction")
+			return nil, 2, fmt.Errorf("memory_correct: %w", compute.ErrLocalOnly)
 		}
 		oldID := strings.TrimSpace(args["id"])
 		if oldID == "" {

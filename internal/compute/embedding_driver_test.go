@@ -346,14 +346,14 @@ func TestLocalOnlyEmbeddingMethods(t *testing.T) {
 	}
 
 	ctx := turn.WithRestrictions(t.Context(), &pb.WorkRestrictions{LocalOnly: true})
-	if _, err := c.Embed(ctx, "secret"); err == nil {
-		t.Error("Embed succeeded under LocalOnly; the secret left the machine")
+	if _, err := c.Embed(ctx, "secret"); !errors.Is(err, ErrLocalOnly) {
+		t.Errorf("Embed under LocalOnly = %v; want ErrLocalOnly (the secret would leave the machine)", err)
 	}
-	if _, err := c.EmbedQuery(ctx, "query"); err == nil {
-		t.Error("EmbedQuery succeeded under LocalOnly")
+	if _, err := c.EmbedQuery(ctx, "query"); !errors.Is(err, ErrLocalOnly) {
+		t.Errorf("EmbedQuery under LocalOnly = %v; want ErrLocalOnly", err)
 	}
-	if _, err := c.EmbedBatch(ctx, []string{"a", "b"}); err == nil {
-		t.Error("EmbedBatch succeeded under LocalOnly")
+	if _, err := c.EmbedBatch(ctx, []string{"a", "b"}); !errors.Is(err, ErrLocalOnly) {
+		t.Errorf("EmbedBatch under LocalOnly = %v; want ErrLocalOnly", err)
 	}
 	if requests != 0 {
 		t.Errorf("%d HTTP requests were dispatched; LocalOnly must refuse before dispatch", requests)
