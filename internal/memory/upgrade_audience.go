@@ -14,13 +14,14 @@ func (s *Store) prepareWorkAudience(raw []byte) ([]byte, error) {
 		return nil, err
 	}
 	// Refuse local-only: the strip below drops it, and contract-16 members run the work without it.
+	// Refusals stay proposalRefusedError so callers treat them as definite, not retryable outages.
 	if state.Active < contractLocalOnly {
 		var entry pb.LogEntry
 		if err := proto.Unmarshal(raw, &entry); err != nil {
-			return nil, err
+			return nil, proposalRefusedError{err}
 		}
 		if err := localOnlyRefused(&entry, state.Active); err != nil {
-			return nil, err
+			return nil, proposalRefusedError{err}
 		}
 	}
 	if state.Active >= contractReviewRetirement {

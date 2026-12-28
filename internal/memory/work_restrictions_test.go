@@ -2,8 +2,11 @@ package memory
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -270,8 +273,26 @@ func TestPrepareWorkAudienceRefusesLocalOnlyBeforeContract17(t *testing.T) {
 	// At contract 16 the early return used to pass local-only straight to an old leader.
 	t.Run("contract 16 refuses local-only", func(t *testing.T) {
 		activateProvenanceContract(t, svc, contractSessionCAS) // 16
-		if _, err := svc.store.prepareWorkAudience(localOnlyRaw); err == nil {
+		_, err := svc.store.prepareWorkAudience(localOnlyRaw)
+		if err == nil {
 			t.Fatal("contract 16 prepareWorkAudience forwarded local-only work instead of refusing it")
+		}
+		// The refusal must read as definite: retried writes cannot succeed, so callers must
+		// not mistake it for a retryable outage (codes.InvalidArgument keeps forwarding followers in ErrForwardRejected).
+		if !errors.Is(err, ErrProposalRefused) || status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("contract 16 local-only refusal is not a definite proposal refusal: %v", err)
+		}
+	})
+
+	// Bytes that fail proto.Unmarshal below contract 17 must read as a definite refusal too,
+	// as validateProposal's fast path already did before this gate existed.
+	t.Run("contract 16 refuses corrupt entries as definite refusals", func(t *testing.T) {
+		_, err := svc.store.prepareWorkAudience([]byte{0xff})
+		if err == nil {
+			t.Fatal("contract 16 prepareWorkAudience accepted a corrupt entry")
+		}
+		if !errors.Is(err, ErrProposalRefused) || status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("contract 16 corrupt-entry refusal is not a definite proposal refusal: %v", err)
 		}
 	})
 

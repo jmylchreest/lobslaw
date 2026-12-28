@@ -481,7 +481,10 @@ finalizing. While 16 is active, proposal validation, replica validation,
 archive import and share validation all reject the field, and nothing may
 store it until 17 is active. A forwarding producer likewise refuses
 local-only entries before forwarding, so no strip can silently drop the
-requirement in flight.
+requirement in flight. An older contract-16 leader can still commit an
+imported archive whose records carry the field, so do not import an archive
+exported from a contract-17 cluster until every member runs a contract-17
+binary; a new replica would otherwise halt on apply.
 The `local-only-upgrade` CI job runs `TestRollingLocalOnly` against the
 contract-16 baseline at `ef2932a21c9d9d54886494ef9d3ace22641aacf1`. It verifies
 the old work shape under the new leader before activation, proposal refusal
