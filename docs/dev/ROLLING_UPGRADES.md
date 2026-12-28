@@ -507,7 +507,7 @@ hearth versions without the flag and silently drop it, so treat restricted
 deliveries as safe only once every member runs a build that preserves them.
 
 Install a compatible binary on every member before preparing and finalizing.
-While 17 is active the hearth submit and schedule paths refuse local-only
-requests with a "data contract 18" message and persist nothing, so no
-local-only delivery can reach a store that older builds cannot protect. Plain
-jobs never touch the gate.
+While 17 is active the hearth submit, schedule and delivery paths refuse
+local-only requests with a "data contract 18" message and persist nothing, so
+no local-only delivery can reach a store that older builds cannot protect.
+Plain jobs never touch the gate.

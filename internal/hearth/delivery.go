@@ -32,7 +32,7 @@ func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, ta
 	if turnID == "" || len(text) > 12000 || strings.TrimSpace(text) == "" && encoded == "" {
 		return "", errors.New("supply a note or an attachment")
 	}
-	if err := s.validateJob(ctx, owner, JobInput{Title: title, Outcome: "Post a delivery", Bot: bot, Team: team}); err != nil {
+	if err := s.validateJob(ctx, owner, JobInput{Title: title, Outcome: "Post a delivery", Bot: bot, Team: team, LocalOnly: localOnly}); err != nil {
 		return "", err
 	}
 	sum := sha256.Sum256([]byte(bot + "\x00" + turnID))
@@ -68,7 +68,7 @@ func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, ta
 			return errNoChange
 		}
 		now := time.Now().UTC()
-		d := Delivery{ID: id, Title: title, Text: text, Bot: bot, Team: team, Kind: kind, Date: now, Turn: turnID, Task: task}
+		d := Delivery{ID: id, Title: title, Text: text, Bot: bot, Team: team, Kind: kind, Date: now, Turn: turnID, Task: task, LocalOnly: localOnly}
 		if file.Blob != "" {
 			if w.Blobs == nil {
 				w.Blobs = map[string][]byte{}

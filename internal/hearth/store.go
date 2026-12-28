@@ -87,6 +87,8 @@ type Delivery struct {
 	Task     string    `json:"task,omitempty"` // task approval ID of the hob turn that posted it
 	Read     bool      `json:"read"`
 	Archived bool      `json:"archived"`
+	// LocalOnly marks a delivery posted from local-only work.
+	LocalOnly bool `json:"localOnly,omitempty"`
 }
 type Preferences struct {
 	Sound        bool   `json:"sound"`

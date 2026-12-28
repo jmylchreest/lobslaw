@@ -312,6 +312,10 @@ func (s *Server) withHearthWork(ctx context.Context, claims *types.Claims, botID
 	provenance := turn.ProvenanceClean
 	sections := make([]promptgen.ContextBlock, 0, len(rows))
 	for _, row := range rows {
+		// Skip local-only work from chat context; it must never leak to the runner.
+		if row.LocalOnly {
+			continue
+		}
 		provenance = turn.CombineProvenance(provenance, row.ConnectorProvenance)
 		subject := strings.ToValidUTF8(row.Subject[:min(320, len(row.Subject))], "")
 		result := row.Result

@@ -98,5 +98,6 @@ const ContractLocalOnly = contractLocalOnly
 // cannot silently drop the flag while replicating hearth artifacts.
 const contractHearthLocalOnly uint32 = 18
 
-// ContractHearthLocalOnly is the data contract that admits local-only hearth deliveries.
+// ContractHearthLocalOnly is the data contract that admits local-only hearth
+// deliveries and jobs.
 const ContractHearthLocalOnly = contractHearthLocalOnly
