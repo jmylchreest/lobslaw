@@ -494,3 +494,20 @@ work after activation. The old binary refuses the activated format.
 ```sh
 LOBSLAW_LOCAL_ONLY_BASELINE=/tmp/lobslaw-contract-16.test go test -p 1 -parallel 1 -run '^TestRollingLocalOnly$' ./internal/memory
 ```
+
+### Contract 18 (hearth local-only)
+
+`lobslaw-data-v18-hearth-local-only` is a manual 17 → 18 transition without
+new buckets or a backfill. It admits local-only hearth report versions: a
+report posted from a local-only turn stores `Version.LocalOnly` on its artifact
+version so chat can refuse to discuss it. Contract 18 is a capability gate
+rather than a schema change; the flag travels inside hearth's own replicated
+state, opaque to the memory log. An older binary at contract 17 would rebuild
+hearth versions without the flag and silently drop it, so treat restricted
+deliveries as safe only once every member runs a build that preserves them.
+
+Install a compatible binary on every member before preparing and finalizing.
+While 17 is active the hearth submit and schedule paths refuse local-only
+requests with a "data contract 18" message and persist nothing, so no
+local-only delivery can reach a store that older builds cannot protect. Plain
+jobs never touch the gate.

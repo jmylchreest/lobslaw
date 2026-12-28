@@ -3,6 +3,7 @@ package node
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,7 +27,7 @@ func TestHearthLocalOnlyAdmission(t *testing.T) {
 		return compute.MockResponse{Content: "local result"}, nil
 	})
 	n := scheduledContextNode(t, provider)
-	memorytest.ActivateContracts(t, n.raft, 17)
+	memorytest.ActivateContracts(t, n.raft, 18)
 	n.cfg.DataDir = t.TempDir()
 	key, err := crypto.GenerateKey()
 	if err != nil {
@@ -96,9 +97,9 @@ func TestHearthLocalOnlyAdmission(t *testing.T) {
 	}
 }
 
-// TestHearthLocalOnlyContractGate checks the contract-17 gate on hearth job and
-// schedule creation: below 17 a local-only request is refused with the upgrade
-// message and nothing is persisted; at 17 local-only requests succeed; plain jobs
+// TestHearthLocalOnlyContractGate checks the contract-18 gate on hearth job and
+// schedule creation: below 18 a local-only request is refused with the upgrade
+// message and nothing is persisted; at 18 local-only requests succeed; plain jobs
 // never hit the gate.
 func TestHearthLocalOnlyContractGate(t *testing.T) {
 	provider := compute.NewMockProviderFunc(func(compute.ChatRequest, int) (compute.MockResponse, error) {
@@ -148,24 +149,28 @@ func TestHearthLocalOnlyContractGate(t *testing.T) {
 		return snap
 	}
 
-	t.Run("local-only refused below 17", func(t *testing.T) {
-		_, h := newNode(t, 16)
-		res := post(t, h, "jobs", map[string]any{"request": "refused-job", "title": "Sensitive analysis", "outcome": "Analyse local data only", "bot": "worker", "localOnly": true})
-		if res.Code == http.StatusOK {
-			t.Fatalf("local-only job at contract 16 was accepted: %s", res.Body)
-		}
-		if !strings.Contains(res.Body.String(), "local-only jobs need data contract 17") {
-			t.Fatalf("local-only job at contract 16: wrong error %q", res.Body)
-		}
-		res = post(t, h, "schedules", map[string]any{"title": "Sensitive schedule", "outcome": "Analyse local data only", "bot": "worker", "localOnly": true, "cadence": "weekly", "time": "09:00", "timezone": "UTC"})
-		if res.Code == http.StatusOK {
-			t.Fatalf("local-only schedule at contract 16 was accepted: %s", res.Body)
-		}
-		if !strings.Contains(res.Body.String(), "local-only jobs need data contract 17") {
-			t.Fatalf("local-only schedule at contract 16: wrong error %q", res.Body)
-		}
-		if snap := snapshot(t, h); len(snap.Jobs) != 0 || len(snap.Schedules) != 0 {
-			t.Fatalf("refused local-only work was persisted: jobs=%d schedules=%d", len(snap.Jobs), len(snap.Schedules))
+	t.Run("local-only refused below 18", func(t *testing.T) {
+		for _, contract := range []uint32{16, 17} {
+			t.Run(fmt.Sprintf("contract %d", contract), func(t *testing.T) {
+				_, h := newNode(t, contract)
+				res := post(t, h, "jobs", map[string]any{"request": "refused-job", "title": "Sensitive analysis", "outcome": "Analyse local data only", "bot": "worker", "localOnly": true})
+				if res.Code == http.StatusOK {
+					t.Fatalf("local-only job at contract %d was accepted: %s", contract, res.Body)
+				}
+				if !strings.Contains(res.Body.String(), "local-only jobs need data contract 18") {
+					t.Fatalf("local-only job at contract %d: wrong error %q", contract, res.Body)
+				}
+				res = post(t, h, "schedules", map[string]any{"title": "Sensitive schedule", "outcome": "Analyse local data only", "bot": "worker", "localOnly": true, "cadence": "weekly", "time": "09:00", "timezone": "UTC"})
+				if res.Code == http.StatusOK {
+					t.Fatalf("local-only schedule at contract %d was accepted: %s", contract, res.Body)
+				}
+				if !strings.Contains(res.Body.String(), "local-only jobs need data contract 18") {
+					t.Fatalf("local-only schedule at contract %d: wrong error %q", contract, res.Body)
+				}
+				if snap := snapshot(t, h); len(snap.Jobs) != 0 || len(snap.Schedules) != 0 {
+					t.Fatalf("refused local-only work was persisted: jobs=%d schedules=%d", len(snap.Jobs), len(snap.Schedules))
+				}
+			})
 		}
 	})
 
@@ -177,15 +182,15 @@ func TestHearthLocalOnlyContractGate(t *testing.T) {
 		}
 	})
 
-	t.Run("local-only allowed at 17", func(t *testing.T) {
-		_, h := newNode(t, 17)
+	t.Run("local-only allowed at 18", func(t *testing.T) {
+		_, h := newNode(t, 18)
 		res := post(t, h, "jobs", map[string]any{"request": "allowed-job", "title": "Local analysis", "outcome": "Analyse local data only", "bot": "worker", "localOnly": true})
 		if res.Code != http.StatusOK {
-			t.Fatalf("local-only job at contract 17 refused: %d %s", res.Code, res.Body)
+			t.Fatalf("local-only job at contract 18 refused: %d %s", res.Code, res.Body)
 		}
 		res = post(t, h, "schedules", map[string]any{"title": "Local schedule", "outcome": "Analyse local data only", "bot": "worker", "localOnly": true, "cadence": "weekly", "time": "09:00", "timezone": "UTC"})
 		if res.Code != http.StatusOK {
-			t.Fatalf("local-only schedule at contract 17 refused: %d %s", res.Code, res.Body)
+			t.Fatalf("local-only schedule at contract 18 refused: %d %s", res.Code, res.Body)
 		}
 	})
 }

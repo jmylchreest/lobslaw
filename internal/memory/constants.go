@@ -93,3 +93,10 @@ const contractLocalOnly uint32 = 17
 
 // ContractLocalOnly is the data contract that admits local-only work, for producers outside memory.
 const ContractLocalOnly = contractLocalOnly
+
+// contractHearthLocalOnly gates local-only hearth report versions so an old binary
+// cannot silently drop the flag while replicating hearth artifacts.
+const contractHearthLocalOnly uint32 = 18
+
+// ContractHearthLocalOnly is the data contract that admits local-only hearth deliveries.
+const ContractHearthLocalOnly = contractHearthLocalOnly

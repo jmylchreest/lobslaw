@@ -79,8 +79,8 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 		if in.LocalOnly {
 			state, err := n.store.ContractState()
 			// Fail closed: an unknown contract cannot prove it still carries local-only restrictions.
-			if err != nil || state.Active < memory.ContractLocalOnly {
-				return errors.New("local-only jobs need data contract 17; finish the cluster upgrade first")
+			if err != nil || state.Active < memory.ContractHearthLocalOnly {
+				return errors.New("local-only jobs need data contract 18; finish the cluster upgrade first")
 			}
 		}
 		b, e := n.botSvc.Get(ctx, in.Bot)
@@ -204,7 +204,7 @@ func (n *Node) registerHearthDelivery(h *hearth.Service) error {
 		if err != nil || bot.GetOwner() != owner {
 			return nil, 2, errors.New("delivery owner mismatch")
 		}
-		key, err := h.PostDelivery(ctx, owner, id.BotID, bot.GroupId, id.TurnID, compute.TaskIDFrom(ctx), args["title"], args["text"], args["filename"], args["file_base64"])
+		key, err := h.PostDelivery(ctx, owner, id.BotID, bot.GroupId, id.TurnID, compute.TaskIDFrom(ctx), args["title"], args["text"], args["filename"], args["file_base64"], turn.RestrictionsFrom(ctx).GetLocalOnly())
 		if err != nil {
 			return nil, 2, err
 		}

@@ -14,16 +14,18 @@ import (
 )
 
 // PostDelivery accepts one bounded delivery per named agent turn. The caller
-// derives owner, actor, and turn ID from trusted execution identity.
-func (s *Service) PostDelivery(ctx context.Context, owner, bot, team, turnID, task, title, text, filename, encoded string) (string, error) {
-	return s.postDelivery(ctx, owner, bot, team, turnID, task, title, text, filename, encoded, "update")
+// derives owner, actor, turn ID, and the local-only restriction from the
+// trusted execution identity. localOnly stamps Version.LocalOnly so the gate
+// refuses chat and reports for versions that must stay local.
+func (s *Service) PostDelivery(ctx context.Context, owner, bot, team, turnID, task, title, text, filename, encoded string, localOnly bool) (string, error) {
+	return s.postDelivery(ctx, owner, bot, team, turnID, task, title, text, filename, encoded, "update", localOnly)
 }
 
 func (s *Service) PostReminder(ctx context.Context, owner, bot, team, id, text string) (string, error) {
-	return s.postDelivery(ctx, owner, bot, team, "reminder-"+id, "", "Reminder", text, "", "", "reminder")
+	return s.postDelivery(ctx, owner, bot, team, "reminder-"+id, "", "Reminder", text, "", "", "reminder", false)
 }
 
-func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, task, title, text, filename, encoded, kind string) (string, error) {
+func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, task, title, text, filename, encoded, kind string, localOnly bool) (string, error) {
 	if err := s.ready(ctx); err != nil {
 		return "", err
 	}
@@ -72,7 +74,7 @@ func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, ta
 				w.Blobs = map[string][]byte{}
 			}
 			w.Blobs[id] = data
-			w.Artifacts[id] = &Artifact{ID: id, Title: title, Bot: bot, Team: team, Versions: []Version{{Number: 1, Text: text, Date: now, Files: []File{file}}}}
+			w.Artifacts[id] = &Artifact{ID: id, Title: title, Bot: bot, Team: team, Versions: []Version{{Number: 1, Text: text, Date: now, Files: []File{file}, LocalOnly: localOnly}}}
 			d.Artifact = id
 			d.Version = 1
 		}

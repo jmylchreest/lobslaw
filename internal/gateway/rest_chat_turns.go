@@ -328,6 +328,10 @@ func (s *Server) retainedChatReport(w http.ResponseWriter, owner string, request
 	}
 	report, err := s.cfg.Hearth.ChatReport(canonicalUserPrincipal(owner), request.Bot, *request.Report)
 	if err != nil {
+		if errors.Is(err, hearth.ErrLocalOnlyChat) {
+			s.jsonErr(w, http.StatusConflict, "local-only jobs cannot be discussed in chat yet")
+			return "", false
+		}
 		s.jsonErr(w, http.StatusNotFound, "report version unavailable in this conversation")
 		return "", false
 	}

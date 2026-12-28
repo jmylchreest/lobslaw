@@ -8,12 +8,13 @@ import (
 )
 
 const (
-	StateVersion    = 17
+	StateVersion    = 18
 	LogVersion      = 1
 	PhysicalVersion = 1
 	// ClusterProtocol changes when committed data cannot be read by all peers.
 	// This initial release deliberately requires a coordinated cluster upgrade.
-	ClusterProtocol                  = LocalOnlyProtocol
+	ClusterProtocol                  = HearthLocalOnlyProtocol
+	HearthLocalOnlyProtocol          = "lobslaw-data-v18-hearth-local-only"
 	LocalOnlyProtocol                = "lobslaw-data-v17-local-only"
 	SessionCASProtocol               = "lobslaw-data-v16-session-cas"
 	TaskRestartProtocol              = "lobslaw-data-v15-task-restart"
@@ -71,6 +72,8 @@ func StateProtocol(version int) string {
 		return TaskRestartProtocol
 	case 16:
 		return SessionCASProtocol
+	case 17:
+		return LocalOnlyProtocol
 	case StateVersion:
 		return ClusterProtocol
 	}

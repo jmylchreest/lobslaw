@@ -214,7 +214,7 @@ func TestDeliveryRecordsItsTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := s.PostDelivery(t.Context(), testOwner, "fern", "hollow", "turn-1", "task-1", "Halfway notes", "Two of three read.", "", "")
+	id, err := s.PostDelivery(t.Context(), testOwner, "fern", "hollow", "turn-1", "task-1", "Halfway notes", "Two of three read.", "", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
