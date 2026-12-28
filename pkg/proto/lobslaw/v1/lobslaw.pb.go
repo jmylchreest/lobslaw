@@ -9606,7 +9606,7 @@ type WorkRestrictions struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Ceilings []*ToolCeiling         `protobuf:"bytes,1,rep,name=ceilings,proto3" json:"ceilings,omitempty"`
 	Flagged  bool                   `protobuf:"varint,2,opt,name=flagged,proto3" json:"flagged,omitempty"`
-	// local_only keeps the work on local providers through every resume, retry and handoff.
+	// local_only asks that the work run only on local providers; storing it needs data contract 17, and compute enforces it.
 	LocalOnly     bool `protobuf:"varint,3,opt,name=local_only,json=localOnly,proto3" json:"local_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

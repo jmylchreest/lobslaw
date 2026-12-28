@@ -7576,7 +7576,7 @@ export type WorkRestrictions = Message<"lobslaw.v1.WorkRestrictions"> & {
   flagged: boolean;
 
   /**
-   * local_only keeps the work on local providers through every resume, retry and handoff.
+   * local_only asks that the work run only on local providers; storing it needs data contract 17, and compute enforces it.
    *
    * @generated from field: bool local_only = 3;
    */
@@ -7600,7 +7600,7 @@ export type WorkRestrictionsJson = {
   flagged?: boolean;
 
   /**
-   * local_only keeps the work on local providers through every resume, retry and handoff.
+   * local_only asks that the work run only on local providers; storing it needs data contract 17, and compute enforces it.
    *
    * @generated from field: bool local_only = 3;
    */
