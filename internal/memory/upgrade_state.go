@@ -215,6 +215,9 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 // localOnlyField identifies the gated field by descriptor rather than by name strings.
 var localOnlyField = (&pb.WorkRestrictions{}).ProtoReflect().Descriptor().Fields().ByName("local_only")
 
+// sessionLocalOnlyField is the sticky local-only marker on a session.
+var sessionLocalOnlyField = (&pb.SessionRecord{}).ProtoReflect().Descriptor().Fields().ByName("local_only")
+
 // localOnlyRefused refuses local-only work below contract 17; unknown fields halt every new replica.
 func localOnlyRefused(entry *pb.LogEntry, active uint32) error {
 	if active >= contractLocalOnly {
@@ -236,7 +239,7 @@ func containsLocalOnly(message protoreflect.Message) bool {
 		if found {
 			return false
 		}
-		if field == localOnlyField {
+		if field == localOnlyField || field == sessionLocalOnlyField {
 			found = true
 			return false
 		}

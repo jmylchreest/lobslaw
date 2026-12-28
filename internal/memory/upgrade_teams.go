@@ -66,6 +66,9 @@ func fieldContract(field protoreflect.FieldDescriptor) uint32 {
 	if field.ContainingMessage().Name() == "WorkRestrictions" && field.Name() == "local_only" {
 		return contractLocalOnly
 	}
+	if field.ContainingMessage().Name() == "SessionRecord" && field.Name() == "local_only" {
+		return contractLocalOnly
+	}
 	if field.Name() == "work_restrictions" || field.Name() == "message_ceilings" {
 		return contractWorkRestrictions
 	}
