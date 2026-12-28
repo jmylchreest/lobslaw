@@ -421,6 +421,14 @@ format      = "openai"
 # prefixing makes retrieval worse rather than better.
 # query_prefix   = "query: "
 # passage_prefix = "passage: "
+# trust_tier declares where this embedder sits on the trust scale
+# (public, private, or local — higher is more trusted). A local-only
+# turn may embed only through an embedder explicitly at "local": an
+# unset, invalid, or weaker tier refuses local-only work, because a
+# hosted endpoint would send the text off-device. Leave it unset for
+# hosted providers; set "local" when the endpoint never leaves the
+# machine (type = "builtin", or a server on localhost).
+# trust_tier = "local"
 
 # The builtin form instead. No endpoint, no API key, and no egress at
 # query time: memory content never leaves the node. Note that

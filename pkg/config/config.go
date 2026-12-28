@@ -1196,6 +1196,9 @@ type EmbeddingsConfig struct {
 	// somebody renamed a directory.
 	QueryPrefix   string `koanf:"query_prefix,omitempty"`
 	PassagePrefix string `koanf:"passage_prefix,omitempty"`
+
+	// TrustTier "local" lets this endpoint serve local-only turns; unset or lower refuses them.
+	TrustTier types.TrustTier `koanf:"trust_tier,omitempty"`
 }
 
 // Builtin reports whether embeddings are computed in-process.

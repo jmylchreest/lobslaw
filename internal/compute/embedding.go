@@ -11,10 +11,11 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
-// ErrLocalOnly marks a refusal forced by a LocalOnly turn: the operation would send data off-device.
-var ErrLocalOnly = errors.New("unavailable for local-only work")
+// ErrLocalOnly is turn.ErrLocalOnly, kept so existing compute callers keep their name for it.
+var ErrLocalOnly = turn.ErrLocalOnly
 
 // EmbeddingProvider returns a vector embedding for an input string.
 // Implementations hit an OpenAI-compat /embeddings endpoint; the
@@ -67,6 +68,9 @@ type EmbeddingClientConfig struct {
 	// mismatch errors downstream.
 	Dims int
 
+	// TrustTier must be at least TrustLocal for this embedder to serve local-only work; unset refuses.
+	TrustTier types.TrustTier
+
 	// DriverFactory builds the wire protocol.
 	//
 	// A FACTORY rather than a built driver, because the endpoint
@@ -91,6 +95,7 @@ type EmbeddingClient struct {
 	model                      string
 	queryPrefix, passagePrefix string
 	dims                       int
+	trustTier                  types.TrustTier
 	driver                     EmbeddingDriver
 	httpClient                 *http.Client
 	log                        *slog.Logger
@@ -151,6 +156,7 @@ func NewEmbeddingClient(cfg EmbeddingClientConfig) (*EmbeddingClient, error) {
 		apiKey:     cfg.APIKey,
 		model:      cfg.Model,
 		dims:       cfg.Dims,
+		trustTier:  cfg.TrustTier,
 		driver:     driver,
 		httpClient: hc,
 		log:        logger,
@@ -179,7 +185,7 @@ func (c *EmbeddingClient) EmbedBatch(ctx context.Context, texts []string) ([][]f
 		return [][]float32{vec}, nil
 	}
 	// Batch dispatch re-checks LocalOnly: single-item delegation only guards Embed.
-	if turn.RestrictionsFrom(ctx).GetLocalOnly() {
+	if turn.RestrictionsFrom(ctx).GetLocalOnly() && !c.localOnlyTrusted() {
 		return nil, fmt.Errorf("remote embedding: %w", ErrLocalOnly)
 	}
 	// Filter empty strings — they fail on the single-Embed path
@@ -222,6 +228,11 @@ func (c *EmbeddingClient) EmbedBatch(ctx context.Context, texts []string) ([][]f
 	return out, nil
 }
 
+// localOnlyTrusted reports whether the embedder was declared local; an unset or invalid tier is not.
+func (c *EmbeddingClient) localOnlyTrusted() bool {
+	return c.trustTier.IsValid() && c.trustTier.AtLeast(types.TrustLocal)
+}
+
 // WithPrefixes sets the asymmetric query and passage prefixes, and
 // returns the client so it can be chained onto a constructor.
 func (c *EmbeddingClient) WithPrefixes(query, passage string) *EmbeddingClient {
@@ -249,9 +260,9 @@ func (c *EmbeddingClient) Embed(ctx context.Context, text string) ([]float32, er
 // on top of the query one ("passage: query: where do I live") and
 // embeds the query as neither.
 //
-// Local-only text never goes to a remote embedder; a provider is not trusted to keep it.
+// Local-only text goes only to an embedder declared local.
 func (c *EmbeddingClient) embedPrefixed(ctx context.Context, prefix, text string) ([]float32, error) {
-	if turn.RestrictionsFrom(ctx).GetLocalOnly() {
+	if turn.RestrictionsFrom(ctx).GetLocalOnly() && !c.localOnlyTrusted() {
 		return nil, fmt.Errorf("remote embedding: %w", ErrLocalOnly)
 	}
 

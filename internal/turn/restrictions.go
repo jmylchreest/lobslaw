@@ -2,6 +2,7 @@ package turn
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -12,6 +13,9 @@ import (
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
+
+// ErrLocalOnly marks a refusal forced by a LocalOnly turn: the operation would send data off-device.
+var ErrLocalOnly = errors.New("unavailable for local-only work")
 
 type restrictionsKey struct{}
 type restrictionsState struct {

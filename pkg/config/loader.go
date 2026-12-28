@@ -170,6 +170,9 @@ func (c *Config) Validate() error {
 	if err := validateTrustTiers(c.Compute.Providers); err != nil {
 		return err
 	}
+	if err := validateEmbeddingsTrustTier(c.Compute.Embeddings); err != nil {
+		return err
+	}
 	if err := validateContextConfig(c.Compute.Context); err != nil {
 		return err
 	}
@@ -360,6 +363,19 @@ func validateTrustTiers(providers []ProviderConfig) error {
 					"or a name (public, private, local), where higher is more trusted",
 				types.ErrInvalidConfig, p.Label, int(p.TrustTier), int(types.MaxTrustTier))
 		}
+	}
+	return nil
+}
+
+func validateEmbeddingsTrustTier(e EmbeddingsConfig) error {
+	if e.TrustTier == types.TrustUnset {
+		return nil
+	}
+	if !e.TrustTier.IsValid() {
+		return fmt.Errorf(
+			"%w: compute.embeddings has trust_tier %d, which is out of range; use 1..%d "+
+				"or a name (public, private, local), where higher is more trusted",
+			types.ErrInvalidConfig, int(e.TrustTier), int(types.MaxTrustTier))
 	}
 	return nil
 }
