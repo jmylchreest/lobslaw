@@ -2065,7 +2065,7 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 	// sent to the logs looking for a provider problem would find a
 	// healthy one.
 	if lastErr == nil && belowFloor > 0 && belowFloor+skipped == len(chain) {
-		return nil, &ErrBelowTrustFloor{Floor: floor, Considered: considered}
+		return nil, &ErrBelowTrustFloor{Floor: floor, Considered: considered, LocalOnly: isLocalOnly(ctx)}
 	}
 	if lastErr == nil {
 		// Every provider was skipped as demoted and none was actually

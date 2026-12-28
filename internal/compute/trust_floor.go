@@ -10,6 +10,11 @@ import (
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
+// isLocalOnly reports whether ctx carries a per-turn local-only restriction.
+func isLocalOnly(ctx context.Context) bool {
+	return turn.RestrictionsFrom(ctx).GetLocalOnly()
+}
+
 // The trust floor is enforced at EVERY candidate in the backup walk,
 // not just the first.
 //
@@ -34,10 +39,15 @@ const TrustUnsetFloor = types.TrustUnset
 type ErrBelowTrustFloor struct {
 	Floor      types.TrustTier
 	Considered []TrustCandidate
+	// LocalOnly records a floor raised by the turn restriction; lowering the soul's min_trust_tier does not lift it.
+	LocalOnly bool
 }
 
 func (e *ErrBelowTrustFloor) Error() string {
 	if len(e.Considered) == 0 {
+		if e.LocalOnly {
+			return "no local provider is configured for a local-only turn; add a provider that runs locally with trust_tier: local"
+		}
 		return fmt.Sprintf("no provider is configured at or above the trust floor %q", e.Floor)
 	}
 	parts := make([]string, 0, len(e.Considered))
@@ -48,6 +58,12 @@ func (e *ErrBelowTrustFloor) Error() string {
 	// Every candidate is named with its tier, because "nothing meets
 	// the floor" without the list leaves an operator diffing their own
 	// config against a number they cannot see.
+	if e.LocalOnly {
+		return fmt.Sprintf(
+			"work restricted to local providers; considered %s — configure a provider that actually runs locally, "+
+				"set trust_tier: local on it, and include it in the chain",
+			strings.Join(parts, ", "))
+	}
 	return fmt.Sprintf(
 		"no provider meets the trust floor %q; considered %s — raise a provider's trust_tier "+
 			"or lower min_trust_tier in SOUL.md",

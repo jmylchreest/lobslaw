@@ -139,12 +139,14 @@ func TestLocalOnlyWithheldSummaryLeavesStoreUntouched(t *testing.T) {
 // A local-tier summariser still serves local-only; any tier still serves unrestricted turns.
 func TestLocalOnlySummariserStillRuns(t *testing.T) {
 	t.Parallel()
+	// Local-tier provider must serve a local-only turn.
 	p := &countingSummariserProvider{reply: "a fresh summary"}
 	s := NewLLMSummarizer(p, "m", SummarizerConfig{ProviderTrust: types.TrustLocal})
-	if got, err := s.SummarizeConversation(t.Context(), "prior", []Message{{Role: "user", Content: "content"}}); err != nil || got != "a fresh summary" || p.calls != 1 {
-		t.Fatalf("local-tier summariser: got %q, %v, %d calls", got, err, p.calls)
+	if got, err := s.SummarizeConversation(localOnly(t), "prior", []Message{{Role: "user", Content: "content"}}); err != nil || got != "a fresh summary" || p.calls != 1 {
+		t.Fatalf("local-tier summariser under local-only: got %q, %v, %d calls", got, err, p.calls)
 	}
 
+	// Public-tier provider serves an unrestricted turn as normal.
 	p2 := &countingSummariserProvider{reply: "a fresh summary"}
 	s2 := NewLLMSummarizer(p2, "m", SummarizerConfig{ProviderTrust: types.TrustPublic})
 	if got, err := s2.SummarizeConversation(t.Context(), "prior", []Message{{Role: "user", Content: "content"}}); err != nil || got != "a fresh summary" || p2.calls != 1 {
