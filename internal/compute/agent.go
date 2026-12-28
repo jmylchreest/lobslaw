@@ -861,7 +861,7 @@ func (a *Agent) recallContext(ctx context.Context, req *ProcessMessageRequest) {
 // turn is preferable to dropping the user's reply for a backend
 // hiccup.
 func (a *Agent) maybeIngestTurn(ctx context.Context, req ProcessMessageRequest, reply string, calls []ToolInvocation) {
-	if turnAbandoned(ctx) != nil || turn.ProvenanceFrom(ctx) == turn.ProvenanceDerived || a.cfg.EpisodicIngester == nil || reply == "" || req.SkipEpisodicIngest || req.Bot.IsSpecialist() || isolatedTask(ctx, req) {
+	if turnAbandoned(ctx) != nil || turn.ProvenanceFrom(ctx) == turn.ProvenanceDerived || a.cfg.EpisodicIngester == nil || reply == "" || req.SkipEpisodicIngest || req.Bot.IsSpecialist() || isolatedTask(ctx, req) || turn.RestrictionsFrom(ctx).GetLocalOnly() {
 		return
 	}
 	// Channel and ChatID come from the request, which is where they

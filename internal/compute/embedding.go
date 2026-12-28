@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/egress"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
 // EmbeddingProvider returns a vector embedding for an input string.
@@ -174,6 +175,11 @@ func (c *EmbeddingClient) EmbedBatch(ctx context.Context, texts []string) ([][]f
 		}
 		return [][]float32{vec}, nil
 	}
+	// Multi-item batches must also check LocalOnly before dispatch,
+	// even if single-item delegation already guards Embed.
+	if turn.RestrictionsFrom(ctx).GetLocalOnly() {
+		return nil, errors.New("remote embedding unavailable under LocalOnly restriction")
+	}
 	// Filter empty strings — they fail on the single-Embed path
 	// and there's no sensible vector for a zero-norm input.
 	nonEmpty := make([]string, 0, len(texts))
@@ -240,7 +246,15 @@ func (c *EmbeddingClient) Embed(ctx context.Context, text string) ([]float32, er
 // Layering them — EmbedQuery calling Embed — stacks the passage prefix
 // on top of the query one ("passage: query: where do I live") and
 // embeds the query as neither.
+//
+// LocalOnly text must never leave the machine; a remote embedding provider
+// is not trusted to keep it. Builtin embedders stay in-process and are not
+// guarded here because embedding.go only handles the remote client.
 func (c *EmbeddingClient) embedPrefixed(ctx context.Context, prefix, text string) ([]float32, error) {
+	if turn.RestrictionsFrom(ctx).GetLocalOnly() {
+		return nil, errors.New("remote embedding unavailable under LocalOnly restriction")
+	}
+
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
 		// Checked BEFORE the prefix: "passage: " alone is not empty,

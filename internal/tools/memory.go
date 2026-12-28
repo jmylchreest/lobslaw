@@ -249,6 +249,9 @@ func newMemorySearchHandler(store *memory.Store, embedder compute.EmbeddingProvi
 
 func newMemoryWriteHandler(raft memoryRaftApplier, embedder compute.EmbeddingProvider) compute.BuiltinFunc {
 	return func(ctx context.Context, args map[string]string) ([]byte, int, error) {
+		if turn.RestrictionsFrom(ctx).GetLocalOnly() {
+			return nil, 2, errors.New("memory_write unavailable under LocalOnly restriction")
+		}
 		event := strings.TrimSpace(args["event"])
 		if event == "" {
 			return nil, 2, errors.New("memory_write: event is required")
@@ -514,6 +517,9 @@ func correctedRetention(prior *lobslawv1.EpisodicRecord) lobslawv1.Retention {
 // write and the forget, preserving the correction trail.
 func newMemoryCorrectHandler(store *memory.Store, raft memoryRaftApplier, forgetter memoryForgetter, crossOwner compute.CrossOwnerAuthorizer, embedder compute.EmbeddingProvider) compute.BuiltinFunc {
 	return func(ctx context.Context, args map[string]string) ([]byte, int, error) {
+		if turn.RestrictionsFrom(ctx).GetLocalOnly() {
+			return nil, 2, errors.New("memory_correct unavailable under LocalOnly restriction")
+		}
 		oldID := strings.TrimSpace(args["id"])
 		if oldID == "" {
 			return nil, 2, errors.New("memory_correct: id is required")

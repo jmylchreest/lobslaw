@@ -9,6 +9,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 // The embedding path had five switch sites on an EmbeddingFormat and
@@ -322,5 +325,37 @@ func TestNoAPIKeyMeansNoAuthorizationHeader(t *testing.T) {
 	}
 	if *auth != "" {
 		t.Errorf("Authorization = %q with no API key configured", *auth)
+	}
+}
+
+// LocalOnly must refuse remote embedding calls before dispatch.
+func TestLocalOnlyEmbeddingMethods(t *testing.T) {
+	t.Parallel()
+	var requests int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := NewEmbeddingClient(EmbeddingClientConfig{
+		Endpoint: srv.URL, Model: "m", Dims: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := turn.WithRestrictions(t.Context(), &pb.WorkRestrictions{LocalOnly: true})
+	if _, err := c.Embed(ctx, "secret"); err == nil {
+		t.Error("Embed succeeded under LocalOnly; the secret left the machine")
+	}
+	if _, err := c.EmbedQuery(ctx, "query"); err == nil {
+		t.Error("EmbedQuery succeeded under LocalOnly")
+	}
+	if _, err := c.EmbedBatch(ctx, []string{"a", "b"}); err == nil {
+		t.Error("EmbedBatch succeeded under LocalOnly")
+	}
+	if requests != 0 {
+		t.Errorf("%d HTTP requests were dispatched; LocalOnly must refuse before dispatch", requests)
 	}
 }

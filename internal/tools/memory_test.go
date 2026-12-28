@@ -311,3 +311,50 @@ func memTurn() context.Context {
 		Principal: identity.User("alice"),
 	})
 }
+
+// A LocalOnly turn must refuse memory_write before touching Raft or
+// embedding — writing here would queue the record for the embedding
+// outbox, which exports to remote providers.
+func TestLocalOnlyMemoryWriteRefused(t *testing.T) {
+	t.Parallel()
+	ctx := localOnlyTurn()
+	applier := &fakeApplier{}
+	b := NewBuiltins()
+	_ = RegisterMemoryBuiltins(b, MemoryConfig{Store: newMemoryStoreForTest(t), Raft: applier})
+	fn, _ := b.Get("memory_write")
+	_, code, err := fn(ctx, map[string]string{"event": "secret note"})
+	if err == nil {
+		t.Fatal("memory_write succeeded under LocalOnly; the text could reach the embedding outbox")
+	}
+	if code != 2 {
+		t.Errorf("exit code = %d; want 2 (usage/refusal)", code)
+	}
+	if len(applier.entries) != 0 {
+		t.Errorf("raft applied %d entries; LocalOnly must refuse before mutation", len(applier.entries))
+	}
+}
+
+// memory_correct likewise refuses before writing the correction or
+// forgetting the original.
+func TestLocalOnlyMemoryCorrectRefused(t *testing.T) {
+	t.Parallel()
+	store := newMemoryStoreForTest(t)
+	forgetter := &recordingForgetter{}
+	ctx := localOnlyTurn()
+	h := newMemoryCorrectHandler(store, &fakeApplier{}, forgetter, nil, nil)
+	_, code, err := h(ctx, map[string]string{"id": "old-1", "new_event": "corrected text"})
+	if err == nil {
+		t.Fatal("memory_correct succeeded under LocalOnly; a correction written here would re-enter the outbox")
+	}
+	if code != 2 {
+		t.Errorf("exit code = %d; want 2 (usage/refusal)", code)
+	}
+	if forgetter.last != nil {
+		t.Error("forget step ran under LocalOnly; correction must refuse before any step")
+	}
+}
+
+// localOnlyTurn is memTurn with the LocalOnly restriction applied.
+func localOnlyTurn() context.Context {
+	return turn.WithRestrictions(memTurn(), &lobslawv1.WorkRestrictions{LocalOnly: true})
+}
