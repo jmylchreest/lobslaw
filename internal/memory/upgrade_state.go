@@ -20,6 +20,9 @@ const contractKey = "cluster_contract"
 
 var ErrUpgradeConflict = errors.New("upgrade transition conflict")
 
+// errLocalOnlyBeforeContract marks the pre-17 local-only refusal a lagging follower may retry later.
+var errLocalOnlyBeforeContract = errors.New("local-only work requires active data contract 17")
+
 func readContract(tx *bolt.Tx) (dataformat.ContractState, error) {
 	state := dataformat.ContractState{Active: 1}
 	for _, name := range teamBuckets {
@@ -218,10 +221,10 @@ func localOnlyRefused(entry *pb.LogEntry, active uint32) error {
 		return nil
 	}
 	if containsLocalOnly(entry.ProtoReflect()) {
-		return errors.New("local-only work requires active data contract 17")
+		return fmt.Errorf("%w: work carries local-only restriction", errLocalOnlyBeforeContract)
 	}
 	if hasLocalOnlyPayload(entry) {
-		return errors.New("local-only work requires active data contract 17")
+		return fmt.Errorf("%w: batch carries local-only payload", errLocalOnlyBeforeContract)
 	}
 	return nil
 }

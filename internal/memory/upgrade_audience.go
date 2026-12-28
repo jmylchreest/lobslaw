@@ -14,7 +14,7 @@ func (s *Store) prepareWorkAudience(raw []byte) ([]byte, error) {
 		return nil, err
 	}
 	// Refuse local-only: the strip below drops it, and contract-16 members run the work without it.
-	// Refusals stay proposalRefusedError so callers treat them as definite, not retryable outages.
+	// Refusals are definite here; ApplyOrForward makes the pre-17 case retryable for a lagging follower.
 	if state.Active < contractLocalOnly {
 		var entry pb.LogEntry
 		if err := proto.Unmarshal(raw, &entry); err != nil {

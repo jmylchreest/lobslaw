@@ -182,6 +182,10 @@ func (n *RaftNode) ApplyOrForward(ctx context.Context, data []byte, timeout time
 
 	data, err := n.fsm.store.prepareWorkAudience(data)
 	if err != nil {
+		// A lagging follower cannot know whether the leader has contract 17, so this is retryable.
+		if errors.Is(err, errLocalOnlyBeforeContract) {
+			return nil, fmt.Errorf("%w: node has not applied data contract 17 yet: %w", ErrForwardUnavailable, errors.Unwrap(err))
+		}
 		return nil, err
 	}
 	conn, err := n.fwd.get(ctx, addr)

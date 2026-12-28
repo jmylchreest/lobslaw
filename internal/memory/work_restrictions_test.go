@@ -2,10 +2,14 @@ package memory
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"testing"
+	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -337,5 +341,48 @@ func TestInboxReportsWhetherPostedCeilingsAreKept(t *testing.T) {
 		if kept := len(stored.GetWorkRestrictions().GetCeilings()) == 1; kept != inbox.WorkRestrictionsActive() {
 			t.Fatalf("contract %d: stored ceilings %d, but WorkRestrictionsActive = %v", active, len(stored.GetWorkRestrictions().GetCeilings()), inbox.WorkRestrictionsActive())
 		}
+	}
+}
+
+// TestForwardLocalOnlyFromLaggingFollowerIsRetryable covers the rolling-upgrade case a
+// definite refusal gets wrong: a follower that has not applied contract 17 yet cannot know
+// whether the leader has. Refusing local-only work as a definite proposal refusal would
+// drop writes the upgraded leader would accept, so the follower must report a retryable
+// outage and leave the entry unforwarded.
+func TestForwardLocalOnlyFromLaggingFollowerIsRetryable(t *testing.T) {
+	t.Parallel()
+	nodes := controlCluster(t)
+	// nodes[0] leads; nodes[1] is a follower still on the pre-17 contract a rolling
+	// upgrade leaves behind.
+	follower := nodes[1]
+	proposed := false
+	follower.SetLeaderDialer(func(context.Context, string) (*grpc.ClientConn, error) {
+		intercept := func(_ context.Context, _ string, _ any, _ any, _ *grpc.ClientConn, _ grpc.UnaryInvoker, _ ...grpc.CallOption) error {
+			proposed = true
+			return status.Error(codes.Unimplemented, "lagging follower must not forward local-only work")
+		}
+		return grpc.NewClient("passthrough:///lagging-follower", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithUnaryInterceptor(intercept))
+	})
+
+	entry := &pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "routine:lagging",
+		Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{
+			Id: "routine:lagging", WorkRestrictions: &pb.WorkRestrictions{LocalOnly: true},
+		}}}
+	raw, err := proto.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = follower.ApplyOrForward(t.Context(), raw, time.Second)
+	if !errors.Is(err, ErrForwardUnavailable) {
+		t.Fatalf("lagging follower returned %v for local-only work, want retryable ErrForwardUnavailable", err)
+	}
+	if errors.Is(err, ErrProposalRefused) {
+		t.Fatalf("lagging follower turned contract lag into a definite refusal: %v", err)
+	}
+	if !errors.Is(err, errLocalOnlyBeforeContract) {
+		t.Fatalf("retryable error lost its contract-17 cause: %v", err)
+	}
+	if proposed {
+		t.Fatal("lagging follower forwarded local-only work to the leader")
 	}
 }
