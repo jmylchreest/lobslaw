@@ -52,10 +52,10 @@ func runTurn(t *testing.T, a *Agent, localOnly bool, req ProcessMessageRequest) 
 	return a.RunToolCallLoop(ctx, req)
 }
 
-// A chain with a public step, chosen by bot or by hint, runs as configured unrestricted and refuses under local-only.
+// A chain with a public step is not selected under local-only, even when its first step is local; pub stays the primary.
 func TestRunnerMixedChainUnderLocalOnly(t *testing.T) {
 	t.Parallel()
-	mixed := config.ChainConfig{Label: "mixed", Trigger: config.ChainTriggerConfig{MinComplexity: 70}, Steps: []config.ChainStepConfig{{Provider: "pub"}, {Provider: "loc"}}}
+	mixed := config.ChainConfig{Label: "mixed", Trigger: config.ChainTriggerConfig{MinComplexity: 70}, Steps: []config.ChainStepConfig{{Provider: "loc"}, {Provider: "pub"}}}
 	for _, tc := range []struct {
 		name string
 		req  ProcessMessageRequest
@@ -69,8 +69,8 @@ func TestRunnerMixedChainUnderLocalOnly(t *testing.T) {
 
 			a, calls := chainAgent(t, entries, mixed)
 			resp, err := runTurn(t, a, false, tc.req)
-			if err != nil || !slices.Equal(*calls, []string{"pub", "loc"}) || !strings.Contains(resp.Reply, "loc") {
-				t.Fatalf("unrestricted: calls = %v, err = %v; want the chain pub then loc", *calls, err)
+			if err != nil || !slices.Equal(*calls, []string{"loc", "pub"}) || !strings.Contains(resp.Reply, "pub") {
+				t.Fatalf("unrestricted: calls = %v, err = %v; want the chain loc then pub", *calls, err)
 			}
 
 			a, calls = chainAgent(t, entries, mixed)
