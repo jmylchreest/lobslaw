@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"bytes"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -205,6 +206,92 @@ func TestLocalOnlyArchiveAndShareGate(t *testing.T) {
 	if err := validateContractEntry(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "plain-archive", Payload: plainArchiveBatch}, dataformat.ContractState{Active: contractSessionCAS}); err != nil {
 		t.Fatalf("contract 16 refused ArchiveBatch without local_only: %v", err)
 	}
+}
+
+func TestPrepareWorkAudienceRefusesLocalOnlyBeforeContract17(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceStack(t)
+
+	localOnlyEntry := &pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "routine:local",
+		Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{
+			Id: "routine:local", WorkRestrictions: &pb.WorkRestrictions{LocalOnly: true},
+		}}}
+	ceilingsEntry := &pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "routine:ceilings",
+		Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{
+			Id: "routine:ceilings", WorkRestrictions: &pb.WorkRestrictions{Flagged: true, Ceilings: []*pb.ToolCeiling{{Allow: []string{"read"}, Sender: "s", Recipient: "r"}}},
+		}}}
+	localOnlyRaw, err := proto.Marshal(localOnlyEntry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ceilingsRaw, err := proto.Marshal(ceilingsEntry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schedulePayload, err := proto.Marshal(&pb.ScheduledTaskRecord{Id: "sched-1", Name: "task", WorkRestrictions: &pb.WorkRestrictions{LocalOnly: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveRaw, err := proto.Marshal(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "archive-local",
+		Payload: &pb.LogEntry_ArchiveBatch{ArchiveBatch: &pb.ArchiveBatch{
+			ImportId: "imp-1", BatchId: "batch-1",
+			Records: []*pb.ArchiveMutation{{Kind: "scheduled-tasks", Id: "sched-1", Payload: schedulePayload}},
+			Receipt: []byte("receipt-1"),
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Subtests share one stack and activate contracts in ascending order; they run sequentially.
+	// Below contract 10 the strip would silently drop local-only; the gate must refuse first.
+	t.Run("contract 9 refuses local-only", func(t *testing.T) {
+		activateProvenanceContract(t, svc, contractExposedActions) // 9
+		if _, err := svc.store.prepareWorkAudience(localOnlyRaw); err == nil {
+			t.Fatal("contract 9 prepareWorkAudience forwarded local-only work instead of refusing it")
+		}
+	})
+
+	// Ceilings-only is not local-only: it still passes and keeps the existing strip at 9.
+	t.Run("contract 9 keeps stripping ceilings-only work", func(t *testing.T) {
+		stripped, err := svc.store.prepareWorkAudience(ceilingsRaw)
+		if err != nil {
+			t.Fatalf("contract 9 prepareWorkAudience refused ceilings-only work: %v", err)
+		}
+		var got pb.LogEntry
+		if err := proto.Unmarshal(stripped, &got); err != nil {
+			t.Fatal(err)
+		}
+		if fieldAbove(got.ProtoReflect(), contractExposedActions) != 0 {
+			t.Fatalf("contract 9 stopped stripping ceilings-only restrictions: %v", &got)
+		}
+	})
+
+	// At contract 16 the early return used to pass local-only straight to an old leader.
+	t.Run("contract 16 refuses local-only", func(t *testing.T) {
+		activateProvenanceContract(t, svc, contractSessionCAS) // 16
+		if _, err := svc.store.prepareWorkAudience(localOnlyRaw); err == nil {
+			t.Fatal("contract 16 prepareWorkAudience forwarded local-only work instead of refusing it")
+		}
+	})
+
+	t.Run("contract 16 refuses archive batch with local-only record", func(t *testing.T) {
+		if _, err := svc.store.prepareWorkAudience(archiveRaw); err == nil {
+			t.Fatal("contract 16 prepareWorkAudience forwarded an ArchiveBatch carrying local-only work")
+		}
+	})
+
+	// At contract 17 the entry must pass through untouched by the fast path.
+	t.Run("contract 17 passes local-only through unchanged", func(t *testing.T) {
+		activateProvenanceContract(t, svc, contractLocalOnly) // 17
+		passed, err := svc.store.prepareWorkAudience(localOnlyRaw)
+		if err != nil {
+			t.Fatalf("contract 17 prepareWorkAudience refused local-only work: %v", err)
+		}
+		if !bytes.Equal(passed, localOnlyRaw) {
+			t.Fatal("contract 17 prepareWorkAudience altered a local-only entry it should pass through")
+		}
+	})
 }
 
 func TestInboxReportsWhetherPostedCeilingsAreKept(t *testing.T) {

@@ -13,6 +13,16 @@ func (s *Store) prepareWorkAudience(raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Refuse local-only: the strip below drops it, and contract-16 members run the work without it.
+	if state.Active < contractLocalOnly {
+		var entry pb.LogEntry
+		if err := proto.Unmarshal(raw, &entry); err != nil {
+			return nil, err
+		}
+		if err := localOnlyRefused(&entry, state.Active); err != nil {
+			return nil, err
+		}
+	}
 	if state.Active >= contractReviewRetirement {
 		return raw, nil
 	}

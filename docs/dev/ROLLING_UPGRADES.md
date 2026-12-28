@@ -479,7 +479,9 @@ binary would rebuild restrictions without the field and drop the requirement,
 so install a compatible binary on every member before preparing and
 finalizing. While 16 is active, proposal validation, replica validation,
 archive import and share validation all reject the field, and nothing may
-store it until 17 is active.
+store it until 17 is active. A forwarding producer likewise refuses
+local-only entries before forwarding, so no strip can silently drop the
+requirement in flight.
 The `local-only-upgrade` CI job runs `TestRollingLocalOnly` against the
 contract-16 baseline at `ef2932a21c9d9d54886494ef9d3ace22641aacf1`. It verifies
 the old work shape under the new leader before activation, proposal refusal
