@@ -66,6 +66,71 @@ func TestTickRetriesAndDeliversOnceAfterRestart(t *testing.T) {
 	}
 }
 
+func TestLocalOnlyJobSurvivesRestartAndRetry(t *testing.T) {
+	dir := t.TempDir()
+	var submissions []string
+	opts := Options{
+		Submit: func(_ context.Context, _ string, j Job) error {
+			submissions = append(submissions, j.ID)
+			return fmt.Errorf("attempt %d", len(submissions))
+		},
+		Read: func(context.Context, string, Job) (Outcome, error) {
+			return Outcome{State: "done", Task: "task-1", Text: "Report"}, nil
+		},
+	}
+	open := func() *Service {
+		t.Helper()
+		s, err := Open(dir, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	// Create a local-only job.
+	s := open()
+	input := JobInput{Bot: "fern", Title: "Sensitive", Outcome: "Local analysis", LocalOnly: true}
+	job, err := s.create(t.Context(), testOwner, "req-local", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !job.LocalOnly {
+		t.Fatal("expected job to be local-only")
+	}
+
+	// Restart and verify LocalOnly survives.
+	s = open()
+	if record := s.state[testOwner].Jobs[job.ID]; record.LocalOnly != true {
+		t.Fatalf("LocalOnly not preserved after restart: %+v", record)
+	}
+
+	// Retry the job and verify it is still local-only. The job must be in a
+	// terminal state (cancelled, failed, denied) to be retried; simulate failure first.
+	if err := s.edit(testOwner, func(w *workspace) error {
+		if j := w.Jobs[job.ID]; j != nil {
+			j.State = "failed"
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	code, _ := postHearth(t, s, "jobs/"+job.ID, `{"action":"retry"}`)
+	if code != 200 {
+		t.Fatalf("retry failed with code %d", code)
+	}
+	s = open()
+	// Find the retried job by checking for a job with LocalOnly set.
+	for _, j := range s.state[testOwner].Jobs {
+		if j.Origin == "retry:"+job.ID {
+			if !j.LocalOnly {
+				t.Fatal("LocalOnly not preserved on retry")
+			}
+			return
+		}
+	}
+	t.Fatal("retried job not found")
+}
+
 func TestTickSkipsAnOverlappingSchedule(t *testing.T) {
 	s, err := Open(t.TempDir(), Options{})
 	if err != nil {

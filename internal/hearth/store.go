@@ -20,12 +20,13 @@ import (
 )
 
 type JobInput struct {
-	Title   string   `json:"title"`
-	Outcome string   `json:"outcome"`
-	Bot     string   `json:"bot"`
-	Team    string   `json:"team"`
-	Formats []string `json:"formats"`
-	Context string   `json:"context"`
+	Title     string   `json:"title"`
+	Outcome   string   `json:"outcome"`
+	Bot       string   `json:"bot"`
+	Team      string   `json:"team"`
+	Formats   []string `json:"formats"`
+	Context   string   `json:"context"`
+	LocalOnly bool     `json:"localOnly,omitempty"`
 }
 
 type Job struct {
