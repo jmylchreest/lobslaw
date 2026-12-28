@@ -161,7 +161,7 @@ func TestRevisePreservesLocalOnly(t *testing.T) {
 	}
 
 	// Tick until delivered (artifact version created with Job reference).
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		s.Tick(t.Context())
 	}
 	s = open()
@@ -334,7 +334,7 @@ func TestRevisePreservesLocalOnlyAfterProducerDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		s.Tick(t.Context())
 	}
 	s = open()
