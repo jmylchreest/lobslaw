@@ -29,6 +29,19 @@ func addTestJob(t *testing.T, s *Service, owner string, j Job) {
 	}
 }
 
+func TestChatJobRefusesLocalOnlyJobs(t *testing.T) {
+	s := chatJobService(t, Options{})
+	addTestJob(t, s, testOwner, Job{ID: "job-local", Title: "Private scan", Outcome: "Compare three vendors", Bot: "fern", State: "working", LocalOnly: true})
+	addTestJob(t, s, testOwner, Job{ID: "job-shared", Title: "Public scan", Outcome: "Compare three vendors", Bot: "fern", State: "working"})
+
+	if _, err := s.ChatJob(testOwner, "fern", "job-local"); !errors.Is(err, ErrLocalOnlyChat) {
+		t.Fatalf("local-only job did not refuse chat: %v", err)
+	}
+	if _, err := s.ChatJob(testOwner, "fern", "job-shared"); err != nil {
+		t.Fatalf("shared job was refused: %v", err)
+	}
+}
+
 func TestChatJobIsOwnerAndHobScoped(t *testing.T) {
 	s := chatJobService(t, Options{})
 	addTestJob(t, s, testOwner, Job{ID: "job-1", Title: "Pricing scan", Outcome: "Compare three vendors", Bot: "fern", State: "working"})

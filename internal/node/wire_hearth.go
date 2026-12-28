@@ -16,6 +16,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/hearth"
+	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -74,6 +75,13 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 	validate := func(ctx context.Context, owner string, in hearth.JobInput) error {
 		if !n.teamsActive() || !enrolled(owner) {
 			return errors.New("team services or account unavailable")
+		}
+		if in.LocalOnly {
+			state, err := n.store.ContractState()
+			// Fail closed: an unknown contract cannot prove it still carries local-only restrictions.
+			if err != nil || state.Active < memory.ContractLocalOnly {
+				return errors.New("local-only jobs need data contract 17; finish the cluster upgrade first")
+			}
 		}
 		b, e := n.botSvc.Get(ctx, in.Bot)
 		if e != nil || b.GetOwner() != owner || b.GetGroupId() != in.Team || !b.GetEnabled() {

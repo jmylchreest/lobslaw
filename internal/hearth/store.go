@@ -63,6 +63,8 @@ type Version struct {
 	Job    string    `json:"job"`
 	Base   int       `json:"base,omitempty"`
 	Files  []File    `json:"files"`
+	// LocalOnly marks a version produced by a job that required local-only processing.
+	LocalOnly bool `json:"localOnly,omitempty"`
 }
 type File struct {
 	Name   string `json:"name"`

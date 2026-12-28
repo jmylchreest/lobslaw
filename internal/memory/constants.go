@@ -90,3 +90,6 @@ const contractSessionCAS uint32 = 16
 
 // contractLocalOnly gates WorkRestrictions.local_only so an old binary cannot silently drop it.
 const contractLocalOnly uint32 = 17
+
+// ContractLocalOnly is the data contract that admits local-only work, for producers outside memory.
+const ContractLocalOnly = contractLocalOnly

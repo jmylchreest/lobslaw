@@ -299,7 +299,7 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 			r.Error = "This artifact reached its version limit."
 			return nil
 		}
-		v := Version{Number: len(a.Versions) + 1, Text: o.Text, Date: time.Now().UTC(), Job: r.ID, Base: r.Base, Files: []File{}}
+		v := Version{Number: len(a.Versions) + 1, Text: o.Text, Date: time.Now().UTC(), Job: r.ID, Base: r.Base, Files: []File{}, LocalOnly: r.LocalOnly}
 		for _, format := range r.Formats {
 			b, _ := renderFile(a.Title, v, format)
 			if w.Blobs == nil {

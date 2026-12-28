@@ -36,7 +36,9 @@ func (notFound) Is(target error) bool { return target == errNotFound }
 
 var (
 	errJobUnavailable = notFound("job unavailable in this conversation")
-	errJobReply       = errors.New("reply to a job in its hob's conversation")
+	// ErrLocalOnlyChat refuses chat context for a local-only job whose report must stay on the cluster.
+	ErrLocalOnlyChat = errors.New("local-only jobs cannot be discussed in chat yet")
+	errJobReply      = errors.New("reply to a job in its hob's conversation")
 )
 
 // jobForChat is the owner's job, only for a conversation with the job's hob.
@@ -62,6 +64,10 @@ func (s *Service) ChatJob(owner, bot, id string) (string, error) {
 	if err != nil {
 		s.mu.Unlock()
 		return "", err
+	}
+	if j.LocalOnly {
+		s.mu.Unlock()
+		return "", ErrLocalOnlyChat
 	}
 	var step *Progress
 	for _, p := range s.liveProgress(owner, w, time.Now().UTC()) {

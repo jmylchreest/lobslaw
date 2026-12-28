@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/jmylchreest/lobslaw/internal/hearth"
 	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -348,6 +349,10 @@ func (s *Server) retainedChatJob(w http.ResponseWriter, owner string, request ch
 	}
 	context, err := s.cfg.Hearth.ChatJob(canonicalUserPrincipal(owner), request.Bot, request.Job)
 	if err != nil {
+		if errors.Is(err, hearth.ErrLocalOnlyChat) {
+			s.jsonErr(w, http.StatusConflict, "local-only jobs cannot be discussed in chat yet")
+			return botChatJob{}, false
+		}
 		s.jsonErr(w, http.StatusNotFound, "job unavailable in this conversation")
 		return botChatJob{}, false
 	}

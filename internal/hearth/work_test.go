@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -129,6 +130,268 @@ func TestLocalOnlyJobSurvivesRestartAndRetry(t *testing.T) {
 		}
 	}
 	t.Fatal("retried job not found")
+}
+
+func TestRevisePreservesLocalOnly(t *testing.T) {
+	dir := t.TempDir()
+	var submissions []string
+	opts := Options{
+		Submit: func(_ context.Context, _ string, j Job) error {
+			submissions = append(submissions, j.ID)
+			return nil
+		},
+		Read: func(context.Context, string, Job) (Outcome, error) {
+			return Outcome{State: "done", Task: "task-1", Text: "Local report"}, nil
+		},
+	}
+	open := func() *Service {
+		t.Helper()
+		s, err := Open(dir, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	s := open()
+	input := JobInput{Bot: "fern", Title: "Local analysis", Outcome: "Sensitive output", LocalOnly: true}
+	job, err := s.create(t.Context(), testOwner, "req-local", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Tick until delivered (artifact version created with Job reference).
+	for i := 0; i < 5; i++ {
+		s.Tick(t.Context())
+	}
+	s = open()
+	w := s.state[testOwner]
+	if w.Jobs[job.ID].State != "delivered" {
+		t.Fatalf("job not delivered: %+v", w.Jobs[job.ID])
+	}
+	artifactID := w.Jobs[job.ID].Artifact
+	if artifactID == "" {
+		t.Fatal("no artifact created")
+	}
+	a := w.Artifacts[artifactID]
+	if len(a.Versions) == 0 {
+		t.Fatal("no versions on artifact")
+	}
+	if a.Versions[0].Job != job.ID {
+		t.Fatalf("version job id mismatch: got %q, want %q", a.Versions[0].Job, job.ID)
+	}
+	if !a.Versions[0].LocalOnly {
+		t.Fatal("version should have LocalOnly=true when produced by a local-only job")
+	}
+
+	// Revise the artifact with a local-only producer; expect the new job to keep LocalOnly.
+	err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, artifactID, artifactAction{Action: "revise", Version: 1, Text: "Refine the analysis"})
+	if err != nil {
+		t.Fatalf("revise failed: %v", err)
+	}
+	s = open()
+	w = s.state[testOwner]
+	foundRevise := false
+	for _, j := range w.Jobs {
+		if j.Origin == "revise:"+artifactID {
+			foundRevise = true
+			if !j.LocalOnly {
+				t.Fatal("revise did not preserve LocalOnly")
+			}
+			if j.Title != a.Title {
+				t.Fatalf("revise title mismatch: got %q, want %q", j.Title, a.Title)
+			}
+		}
+	}
+	if !foundRevise {
+		t.Fatal("revise job not found")
+	}
+
+	// Handoff to another bot; LocalOnly must still propagate.
+	err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, artifactID, artifactAction{Action: "handoff", Version: 1, Text: "Handoff text", Bot: "pip"})
+	if err != nil {
+		t.Fatalf("handoff failed: %v", err)
+	}
+	s = open()
+	w = s.state[testOwner]
+	foundHandoff := false
+	for _, j := range w.Jobs {
+		if j.Origin == "handoff:"+artifactID {
+			foundHandoff = true
+			if !j.LocalOnly {
+				t.Fatal("handoff did not preserve LocalOnly")
+			}
+			if j.Bot != "pip" {
+				t.Fatalf("handoff bot mismatch: got %q, want pip", j.Bot)
+			}
+		}
+	}
+	if !foundHandoff {
+		t.Fatal("handoff job not found")
+	}
+}
+
+func TestReviseHandoffWithPrunedProducer(t *testing.T) {
+	dir := t.TempDir()
+	opts := Options{
+		Submit: func(_ context.Context, _ string, j Job) error { return nil },
+		Read:   func(context.Context, string, Job) (Outcome, error) { return Outcome{State: "done"}, nil },
+	}
+	open := func() *Service {
+		t.Helper()
+		srv, err := Open(dir, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return srv
+	}
+
+	var err error
+	s := open()
+	err = s.edit(testOwner, func(w *workspace) error {
+		w.Artifacts["orphan"] = &Artifact{
+			ID:       "orphan",
+			Title:    "Orphan artifact",
+			Bot:      "fern",
+			Team:     "team-1",
+			Versions: []Version{{Number: 1, Text: "Some text", Job: "pruned-producer-id"}},
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, "orphan", artifactAction{Action: "revise", Version: 1, Text: "Try to revise"})
+	if err != nil {
+		t.Fatalf("revise should succeed even when producer job is pruned, got error: %v", err)
+	}
+	s = open()
+	w := s.state[testOwner]
+	foundRevise := false
+	for _, j := range w.Jobs {
+		if j.Origin == "revise:orphan" {
+			foundRevise = true
+			if j.LocalOnly {
+				t.Fatal("revise job should not be local-only when version has no LocalOnly flag")
+			}
+			if j.Title != "Orphan artifact" {
+				t.Fatalf("revise title mismatch: got %q, want %q", j.Title, "Orphan artifact")
+			}
+		}
+	}
+	if !foundRevise {
+		t.Fatal("revise job not found")
+	}
+
+	err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, "orphan", artifactAction{Action: "handoff", Version: 1, Text: "Handoff text", Bot: "pip"})
+	if err != nil {
+		t.Fatalf("handoff should succeed even when producer job is pruned, got error: %v", err)
+	}
+	s = open()
+	w = s.state[testOwner]
+	foundHandoff := false
+	for _, j := range w.Jobs {
+		if j.Origin == "handoff:orphan" {
+			foundHandoff = true
+			if j.LocalOnly {
+				t.Fatal("handoff job should not be local-only when version has no LocalOnly flag")
+			}
+			if j.Title != "Follow-up: Orphan artifact" {
+				t.Fatalf("handoff title mismatch: got %q, want %q", j.Title, "Follow-up: Orphan artifact")
+			}
+		}
+	}
+	if !foundHandoff {
+		t.Fatal("handoff job not found")
+	}
+}
+
+func TestRevisePreservesLocalOnlyAfterProducerDeleted(t *testing.T) {
+	dir := t.TempDir()
+	var submissions []string
+	opts := Options{
+		Submit: func(_ context.Context, _ string, j Job) error {
+			submissions = append(submissions, j.ID)
+			return nil
+		},
+		Read: func(context.Context, string, Job) (Outcome, error) {
+			return Outcome{State: "done", Task: "task-1", Text: "Local report"}, nil
+		},
+	}
+	open := func() *Service {
+		t.Helper()
+		s, err := Open(dir, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	s := open()
+	input := JobInput{Bot: "fern", Title: "Local analysis", Outcome: "Sensitive output", LocalOnly: true}
+	job, err := s.create(t.Context(), testOwner, "req-local", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < 5; i++ {
+		s.Tick(t.Context())
+	}
+	s = open()
+	w := s.state[testOwner]
+	artifactID := w.Jobs[job.ID].Artifact
+	if artifactID == "" {
+		t.Fatal("no artifact created")
+	}
+
+	err = s.edit(testOwner, func(w *workspace) error {
+		delete(w.Jobs, job.ID)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, artifactID, artifactAction{Action: "revise", Version: 1, Text: "Refine the analysis"})
+	if err != nil {
+		t.Fatalf("revise should succeed after producer job is pruned: %v", err)
+	}
+	s = open()
+	w = s.state[testOwner]
+	foundRevise := false
+	for _, j := range w.Jobs {
+		if j.Origin == "revise:"+artifactID {
+			foundRevise = true
+			if !j.LocalOnly {
+				t.Fatal("revise after producer deleted should still be LocalOnly from version")
+			}
+		}
+	}
+	if !foundRevise {
+		t.Fatal("revise job not found")
+	}
+
+	err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, artifactID, artifactAction{Action: "handoff", Version: 1, Text: "Handoff text", Bot: "pip"})
+	if err != nil {
+		t.Fatalf("handoff should succeed after producer job is pruned: %v", err)
+	}
+	s = open()
+	w = s.state[testOwner]
+	foundHandoff := false
+	for _, j := range w.Jobs {
+		if j.Origin == "handoff:"+artifactID {
+			foundHandoff = true
+			if !j.LocalOnly {
+				t.Fatal("handoff after producer deleted should still be LocalOnly from version")
+			}
+			if j.Bot != "pip" {
+				t.Fatalf("handoff bot mismatch: got %q, want pip", j.Bot)
+			}
+		}
+	}
+	if !foundHandoff {
+		t.Fatal("handoff job not found")
+	}
 }
 
 func TestTickSkipsAnOverlappingSchedule(t *testing.T) {
