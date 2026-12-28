@@ -490,6 +490,8 @@ func (s *SessionService) appendSnapshot(ctx context.Context, ref SessionRef, id,
 			ConnectorProvenance: turn.ProvenanceClean,
 		}
 	}
+	// Sticky marker: once a turn ran local-only the session stays so; only Forget clears it.
+	rec.LocalOnly = rec.LocalOnly || turn.RestrictionsFrom(ctx).GetLocalOnly()
 	var evict []string
 	if supersede {
 		if !s.raft.IsLeader() {
