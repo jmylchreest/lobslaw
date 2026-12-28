@@ -2130,6 +2130,9 @@ message SessionRecord {
   ConnectorProvenance connector_provenance = 13;
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 14;
+  // Sticky: set once any local-only turn is appended and kept until the session is deleted, so every
+  // fold and title of it stays on local providers. Gated behind data contract 17.
+  bool local_only = 15;
 }
 
 // SessionMessage is one message in a transcript — the persisted form of
@@ -2751,6 +2754,8 @@ message Continuation {
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 20;
   WorkRestrictions work_restrictions = 21;
+  // Execution floor of the provider chain the paused turn ran on (a TrustTier name), restored before resuming.
+  string routing_min_trust_tier = 22;
 }
 
 // PromptRecord is one pending confirmation, in Raft rather than in a
@@ -2963,6 +2968,8 @@ message RunTurnRequest {
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 21;
   WorkRestrictions work_restrictions = 22;
+  // Saved execution floor of the chain that ran the turn (a TrustTier name); routing only, not a work restriction.
+  string routing_min_trust_tier = 23;
 }
 
 message ResumeTurnRequest {
@@ -2995,6 +3002,8 @@ message RunTurnResponse {
   // The executing node found that a remembered "always" grant would not stop this prompt, so a
   // channel offers only the narrower answers. Absent from older nodes, which keeps "always" offered.
   bool confirmation_always_withheld = 17;
+  // Execution floor of the provider chain that ran this turn (a TrustTier name), so a resume stays on it.
+  string routing_min_trust_tier = 18;
 }
 
 message ResumeTurnResponse {
