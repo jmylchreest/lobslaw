@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // Models add what they're told not to: quotes, a "Title:" prefix,
@@ -43,7 +45,7 @@ func TestCleanTitleTruncatesAtWordBoundary(t *testing.T) {
 func TestTitlerReturnsEmptyForEmptySummary(t *testing.T) {
 	t.Parallel()
 	provider := NewMockProvider()
-	tl := NewLLMTitler(provider, "m", 60)
+	tl := NewLLMTitler(provider, "m", types.TrustPublic, 60)
 	got, err := tl.Title(context.Background(), "   ")
 	if err != nil || got != "" {
 		t.Errorf("got %q, %v; want empty and no provider call", got, err)
@@ -56,7 +58,7 @@ func TestTitlerReturnsEmptyForEmptySummary(t *testing.T) {
 func TestTitlerUsesTheSummary(t *testing.T) {
 	t.Parallel()
 	provider := NewMockProvider(MockResponse{Content: "Raft snapshot corruption"})
-	tl := NewLLMTitler(provider, "m", 60)
+	tl := NewLLMTitler(provider, "m", types.TrustPublic, 60)
 	got, err := tl.Title(context.Background(), "the user debugged a corrupt raft snapshot on node B")
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +73,26 @@ func TestTitlerUsesTheSummary(t *testing.T) {
 
 func TestNewLLMTitlerNilWithoutProvider(t *testing.T) {
 	t.Parallel()
-	if tl := NewLLMTitler(nil, "m", 60); tl != nil {
+	if tl := NewLLMTitler(nil, "m", types.TrustPublic, 60); tl != nil {
 		t.Error("no provider should mean no titler")
+	}
+}
+
+func TestTitlerWithheldUnderLocalOnly(t *testing.T) {
+	t.Parallel()
+	provider := NewMockProvider(MockResponse{Content: "Raft snapshot corruption"})
+	tl := NewLLMTitler(provider, "m", types.TrustPublic, 60)
+	got, err := tl.Title(localOnly(t), "the user debugged a corrupt raft snapshot")
+	if err != nil || got != "" {
+		t.Errorf("got %q, %v; want withheld with no error", got, err)
+	}
+	if provider.CallCount() != 0 {
+		t.Error("titler called the provider under local-only; the summary left the host")
+	}
+
+	local := NewLLMTitler(provider, "m", types.TrustLocal, 60)
+	got, err = local.Title(localOnly(t), "the user debugged a corrupt raft snapshot")
+	if err != nil || got != "Raft snapshot corruption" {
+		t.Errorf("got %q, %v; a TrustLocal titler must still serve a local-only turn", got, err)
 	}
 }

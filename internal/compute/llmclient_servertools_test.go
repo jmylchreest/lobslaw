@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // TestServerToolsMergedIntoRequest — server tools supplied to
@@ -137,7 +139,7 @@ func TestBackgroundCallsWithoutServerTools(t *testing.T) {
 			return err
 		}},
 		{"titler", func(ctx context.Context, client *LLMClient) error {
-			_, err := NewLLMTitler(client, "test", 0).Title(ctx, "a conversation summary")
+			_, err := NewLLMTitler(client, "test", types.TrustPublic, 0).Title(ctx, "a conversation summary")
 			return err
 		}},
 		{"request-supplied server tools", func(ctx context.Context, client *LLMClient) error {

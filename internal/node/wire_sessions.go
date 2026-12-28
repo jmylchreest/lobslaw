@@ -14,6 +14,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // sessionStoreAdapter adapts memory.SessionService to the
@@ -61,12 +62,6 @@ func (n *Node) newSessionCompactor() gateway.SessionCompactor {
 	if provider == nil {
 		return nil
 	}
-	var titler compute.Titler
-	if te := n.cfg.Compute.Context.TitlesEnabled; te == nil || *te {
-		// 0 takes the titler's own default. A title's length does not
-		// vary by deployment, so it is a constant rather than a setting.
-		titler = compute.NewLLMTitler(provider, "", 0)
-	}
 	svc := memory.NewSessionService(n.raft, n.store, memory.SessionConfig{
 		MaxMessages: n.cfg.Gateway.SessionMaxMessages,
 	})
@@ -76,9 +71,11 @@ func (n *Node) newSessionCompactor() gateway.SessionCompactor {
 	}
 	return &compactorAdapter{build: func() *compute.Compactor {
 		window := 0
+		var tier types.TrustTier
 		if n.providerRegistry != nil {
 			entry, _ := n.providerRegistry.Get(n.roleMap.LabelFor(compute.RoleSummariser))
 			window = entry.ContextWindow("")
+			tier = entry.TrustTier
 		}
 		compact, summary := compute.CompactionSettings(cfg, window)
 		if source := n.contextBudgetSource(); source != nil {
@@ -87,6 +84,14 @@ func (n *Node) newSessionCompactor() gateway.SessionCompactor {
 		compact.RetentionMessages = n.cfg.Gateway.SessionMaxMessages
 		if compact.RetentionMessages <= 0 {
 			compact.RetentionMessages = memory.DefaultSessionMaxMessages
+		}
+		// The tier rides with both clients: a local-only turn never leaves the host.
+		summary.ProviderTrust = tier
+		var titler compute.Titler
+		if te := cfg.TitlesEnabled; te == nil || *te {
+			// 0 takes the titler's own default. A title's length does not
+			// vary by deployment, so it is a constant rather than a setting.
+			titler = compute.NewLLMTitler(provider, "", tier, 0)
 		}
 		compact.Titler, compact.Logger = titler, n.log
 		summary.MaxCompletionTokens = completionCapFor(summary.MaxSummaryTokens)

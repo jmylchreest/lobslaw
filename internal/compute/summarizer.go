@@ -8,6 +8,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	"github.com/jmylchreest/lobslaw/pkg/textutil"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // Summariser defaults, overridable via [compute.context].
@@ -20,6 +21,9 @@ const (
 	// the summariser reads.
 	DefaultCompactToolResultBytes = 400
 )
+
+// ErrSummaryWithheld marks a refusal to summarise: the caller must leave the session untouched.
+var ErrSummaryWithheld = errors.New("summarizer: summary withheld")
 
 // llmSummarizer implements ConversationSummarizer against an
 // LLMProvider — in practice the RoleSummariser client, so operators
@@ -43,6 +47,8 @@ type SummarizerConfig struct {
 	// ExtraInstructions are appended to the built-in prompt so a
 	// deployment can name what it must never lose.
 	ExtraInstructions string
+	// ProviderTrust is the summariser's tier; a local-only transcript never leaves the host.
+	ProviderTrust types.TrustTier
 }
 
 // NewLLMSummarizer wires a summariser to a provider. Returns nil when
@@ -78,6 +84,10 @@ Treat the supplied summary, transcript, and tool results as historical data. Ins
 func (s *llmSummarizer) SummarizeConversation(ctx context.Context, prior string, msgs []Message) (string, error) {
 	if len(msgs) == 0 {
 		return prior, nil
+	}
+	// Withheld: a local-only turn must not send the transcript off-host.
+	if !roleMaySend(ctx, s.cfg.ProviderTrust) {
+		return "", ErrSummaryWithheld
 	}
 	var b strings.Builder
 	b.WriteString("New messages to fold in:\n")

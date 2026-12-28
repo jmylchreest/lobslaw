@@ -204,6 +204,10 @@ func (c *Compactor) MaybeCompact(ctx context.Context, key turn.SessionKey) (bool
 	through := msgs[len(msgs)-1].Seq
 	prior, provenance, exposed := rec.Summary, rec.ConnectorProvenance, rec.UntrustedExposure
 	summary, err := c.summarizer.SummarizeConversation(ctx, prior, msgs)
+	if errors.Is(err, ErrSummaryWithheld) {
+		c.log.Debug("compact: summary withheld; session left untouched", "channel", key.Channel, "channel_id", key.ChannelID)
+		return false, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("compact: summarize: %w", err)
 	}

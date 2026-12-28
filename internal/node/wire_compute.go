@@ -314,13 +314,15 @@ func (n *Node) newJudge() *compute.Judge {
 		label = n.primaryProviderLabel()
 	}
 	var model string
+	var tier types.TrustTier
 	for _, p := range n.cfg.Compute.Providers {
 		if p.Label == label {
 			model = p.Model
+			tier = p.TrustTier
 			break
 		}
 	}
-	return compute.NewJudge(n.roleMap.For(compute.RolePreflight), model, n.resolver,
+	return compute.NewJudge(n.roleMap.For(compute.RolePreflight), model, n.resolver, tier,
 		n.roleMap.TimeoutFor(compute.RolePreflight), n.log)
 }
 
@@ -337,9 +339,11 @@ func (n *Node) newRiskJudge() *compute.RiskJudge {
 		return nil
 	}
 	var model string
+	var tier types.TrustTier
 	for _, p := range n.cfg.Compute.Providers {
 		if p.Label == label {
 			model = p.Model
+			tier = p.TrustTier
 			break
 		}
 	}
@@ -351,7 +355,7 @@ func (n *Node) newRiskJudge() *compute.RiskJudge {
 		n.log.Error("compute: unrecognised verdict_trust; using the safe setting",
 			"error", err, "using", trust)
 	}
-	judge := compute.NewRiskJudge(n.roleMap.For(compute.RoleCommandRisk), model, trust,
+	judge := compute.NewRiskJudge(n.roleMap.For(compute.RoleCommandRisk), model, trust, tier,
 		n.roleMap.TimeoutFor(compute.RoleCommandRisk), n.log)
 	if judge != nil {
 		n.log.Info("compute: unreadable shell commands get a second opinion",

@@ -3,6 +3,8 @@ package compute
 import (
 	"context"
 	"strings"
+
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // Title defaults.
@@ -33,24 +35,30 @@ type llmTitler struct {
 	provider LLMProvider
 	model    string
 	maxChars int
+	// providerTrust is the provider's tier; local-only turns stay on-host.
+	providerTrust types.TrustTier
 }
 
 // NewLLMTitler wires a titler to a provider, typically the same cheap
 // RoleSummariser model compaction uses. Nil provider → nil titler,
 // which leaves sessions untitled rather than failing anything.
-func NewLLMTitler(provider LLMProvider, model string, maxChars int) Titler {
+func NewLLMTitler(provider LLMProvider, model string, providerTrust types.TrustTier, maxChars int) Titler {
 	if provider == nil {
 		return nil
 	}
 	if maxChars <= 0 {
 		maxChars = DefaultTitleMaxChars
 	}
-	return &llmTitler{provider: provider, model: model, maxChars: maxChars}
+	return &llmTitler{provider: provider, model: model, maxChars: maxChars, providerTrust: providerTrust}
 }
 
 func (t *llmTitler) Title(ctx context.Context, summary string) (string, error) {
 	summary = strings.TrimSpace(summary)
 	if summary == "" {
+		return "", nil
+	}
+	// Withheld: a local-only turn must not send its summary off-host.
+	if !roleMaySend(ctx, t.providerTrust) {
 		return "", nil
 	}
 	resp, err := t.provider.Chat(WithoutServerTools(ctx), ChatRequest{

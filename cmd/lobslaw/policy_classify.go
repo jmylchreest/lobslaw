@@ -206,7 +206,7 @@ func classifyWithModel(configPath, command string, static commandrisk.RiskVerdic
 		diagnosticf("%v; using %q\n", terr, trust)
 	}
 
-	judge := compute.NewRiskJudge(client, pc.Model, trust, timeout, slog.New(slog.DiscardHandler))
+	judge := compute.NewRiskJudge(client, pc.Model, trust, pc.TrustTier, timeout, slog.New(slog.DiscardHandler))
 	started := time.Now()
 	out := compute.AdjudicateWith(context.Background(), static, command, judge)
 	elapsed := time.Since(started)

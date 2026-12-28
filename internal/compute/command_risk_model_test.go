@@ -174,12 +174,12 @@ func TestNilRiskJudgeDeclines(t *testing.T) {
 	if j.Trust() != RiskTrustAdvisory {
 		t.Error("a nil judge reported a permissive trust setting")
 	}
-	if NewRiskJudge(nil, "m", RiskTrustResolveUnknown, 0, nil) != nil {
+	if NewRiskJudge(nil, "m", RiskTrustResolveUnknown, 0, 0, nil) != nil {
 		t.Error("a judge was built without a provider")
 	}
 	// An unrecognised trust setting falls back to the safe one rather
 	// than being stored as-is.
-	if j := NewRiskJudge(stubRiskProvider{}, "m", RiskTrust("yolo"), 0, nil); j.Trust() != RiskTrustAdvisory {
+	if j := NewRiskJudge(stubRiskProvider{}, "m", RiskTrust("yolo"), 0, 0, nil); j.Trust() != RiskTrustAdvisory {
 		t.Errorf("trust = %q, want advisory", j.Trust())
 	}
 }

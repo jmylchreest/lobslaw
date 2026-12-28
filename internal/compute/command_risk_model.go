@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/commandrisk"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // Asking a model what a command does, without letting it decide.
@@ -139,12 +140,14 @@ type RiskJudge struct {
 	// this role. Zero keeps the constant.
 	timeout time.Duration
 	log     *slog.Logger
+	// providerTrust is the provider's tier; local-only turns stay fail-closed below TrustLocal.
+	providerTrust types.TrustTier
 }
 
 // NewRiskJudge wires a judge. A nil provider gives a nil judge:
 // absence rather than a disabled flag. An unrecognised trust setting
 // falls back to advisory rather than to the permissive one.
-func NewRiskJudge(provider LLMProvider, model string, trust RiskTrust, timeout time.Duration, log *slog.Logger) *RiskJudge {
+func NewRiskJudge(provider LLMProvider, model string, trust RiskTrust, providerTrust types.TrustTier, timeout time.Duration, log *slog.Logger) *RiskJudge {
 	if provider == nil {
 		return nil
 	}
@@ -154,7 +157,7 @@ func NewRiskJudge(provider LLMProvider, model string, trust RiskTrust, timeout t
 	if log == nil {
 		log = slog.Default()
 	}
-	return &RiskJudge{provider: provider, model: model, trust: trust, timeout: timeout, log: log}
+	return &RiskJudge{provider: provider, model: model, trust: trust, timeout: timeout, log: log, providerTrust: providerTrust}
 }
 
 // Trust reports what this judge is permitted to move.
@@ -172,6 +175,10 @@ func (j *RiskJudge) Trust() RiskTrust {
 func (j *RiskJudge) Classify(ctx context.Context, command string) (commandrisk.RiskLabel, bool) {
 	cmd := strings.TrimSpace(command)
 	if j == nil || j.provider == nil || cmd == "" || len(cmd) > riskCommandMax {
+		return "", false
+	}
+	// Fail closed: a local-only turn keeps the static verdict rather than leaving the host.
+	if !roleMaySend(ctx, j.providerTrust) {
 		return "", false
 	}
 

@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -61,13 +62,13 @@ func (a *Agent) resolveRoute(ctx context.Context, req ProcessMessageRequest) *Ro
 	if a.cfg.Resolver == nil {
 		return nil
 	}
-	if route := a.botRoute(req); route != nil {
+	if route := a.botRoute(ctx, req); route != nil {
 		return route
 	}
 
 	judgment := a.cfg.Judge.Judge(ctx, req.Message, req.Hint)
 
-	floor := a.routeFloor()
+	floor := a.routeFloor(ctx)
 	decision, err := a.cfg.Resolver.Resolve(ResolveRequest{
 		Complexity:   judgment.Complexity,
 		Domains:      judgment.Domains,
@@ -135,11 +136,11 @@ func (a *Agent) resolveRoute(ctx context.Context, req ProcessMessageRequest) *Ro
 }
 
 // botRoute runs a bot on the chain its owner chose, without asking the preflight to judge the turn.
-func (a *Agent) botRoute(req ProcessMessageRequest) *Route {
+func (a *Agent) botRoute(ctx context.Context, req ProcessMessageRequest) *Route {
 	if a.cfg.Resolver == nil || req.Bot == nil || req.Bot.ModelRole == "" {
 		return nil
 	}
-	decision, err := a.cfg.Resolver.ResolveNamed(req.Bot.ModelRole, ResolveRequest{Scope: scopeOf(req.Claims), MinTrustTier: a.routeFloor()})
+	decision, err := a.cfg.Resolver.ResolveNamed(req.Bot.ModelRole, ResolveRequest{Scope: scopeOf(req.Claims), MinTrustTier: a.routeFloor(ctx)})
 	if err != nil || len(decision.Steps) == 0 {
 		// The backup walk still enforces the floor, so routing as usual lowers nothing.
 		a.cfg.Logger.Warn("routing: bot chain did not resolve; routing as usual", "bot", req.Bot.ID, "chain", req.Bot.ModelRole, "error", err)
@@ -148,20 +149,21 @@ func (a *Agent) botRoute(req ProcessMessageRequest) *Route {
 	return &Route{StartLabel: decision.Steps[0].Provider.Label, ChainLabel: decision.ChainLabel, Reason: decision.TriggerReason, Steps: decision.Steps, Judgment: NeutralJudgment(), MinTrustTier: decision.Floor}
 }
 
-func (a *Agent) routeFloor() types.TrustTier {
-	if a.cfg.Soul == nil {
-		return types.TrustUnset
-	}
-	return FloorOf(a.cfg.Soul)
+func (a *Agent) routeFloor(ctx context.Context) types.TrustTier {
+	return effectiveFloor(ctx, FloorOf(a.cfg.Soul), nil)
 }
 
-// effectiveFloor is the soul's floor, raised to the route's chain floor when that is set and stronger.
-func effectiveFloor(soul types.TrustTier, route *Route) types.TrustTier {
-	if route == nil || !route.MinTrustTier.IsValid() {
-		return soul
+// effectiveFloor is the soul's floor raised by a stronger chain floor or a local-only turn.
+func effectiveFloor(ctx context.Context, soul types.TrustTier, route *Route) types.TrustTier {
+	floor := soul
+	if route != nil && route.MinTrustTier.IsValid() {
+		if floor == TrustUnsetFloor || route.MinTrustTier.AtLeast(floor) {
+			floor = route.MinTrustTier
+		}
 	}
-	if soul == TrustUnsetFloor || route.MinTrustTier.AtLeast(soul) {
-		return route.MinTrustTier
+	// Local-only work never leaves the host, so the floor rises to TrustLocal.
+	if turn.RestrictionsFrom(ctx).GetLocalOnly() && !floor.AtLeast(types.TrustLocal) {
+		floor = types.TrustLocal
 	}
-	return soul
+	return floor
 }
