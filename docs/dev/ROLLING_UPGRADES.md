@@ -473,14 +473,15 @@ LOBSLAW_SESSION_CAS_BASELINE=/tmp/lobslaw-contract-15.test go test -p 1 -paralle
 ### Contract 17 (local-only work)
 
 `lobslaw-data-v17-local-only` is a manual 16 → 17 transition without new
-buckets or a backfill. It admits `WorkRestrictions.local_only` (field 3), which
-keeps work on local providers through resume, retry and handoff. An older
-binary would rebuild restrictions without the field and drop the requirement,
-so install a compatible binary on every member before preparing and
-finalizing. While 16 is active, proposal validation, replica validation,
-archive import and share validation all reject the field, and nothing may
-store it until 17 is active. A forwarding producer likewise refuses
-local-only entries before forwarding, so no strip can silently drop the
+buckets or a backfill. It admits `WorkRestrictions.local_only` (field 3).
+Contract 17 covers storage only: it lets the cluster keep and carry the bit,
+and compute enforces it. Treat restricted work as local only once every
+executor runs a build with local-only routing. An older binary would rebuild restrictions without the field and
+drop the requirement, so install a compatible binary on every member before
+preparing and finalizing. While 16 is active, proposal validation, replica
+validation, archive import and share validation all reject the field, and
+nothing may store it until 17 is active. A forwarding producer likewise
+refuses local-only entries before forwarding, so no strip can silently drop the
 requirement in flight. Archives written by this build use manifest schema 3,
 which older builds refuse to import, so a contract-17 archive cannot reach an
 older leader or an older cluster.

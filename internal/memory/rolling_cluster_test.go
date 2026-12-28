@@ -174,6 +174,10 @@ func (s *rollingRPC) featureAction(action string) (*pb.ChangeUpgradeResponse, bo
 		resp, err = s.verifyReviewState()
 	case "test-work-restrictions", "test-work-restrictions-omitted":
 		resp, err = s.verifyWorkRestrictions(action == "test-work-restrictions-omitted")
+	case "test-local-only":
+		resp, err = s.verifyLocalOnly()
+	case "test-restrictions-pre":
+		resp, err = s.verifyRestrictionsPre()
 	case "test-exposed-actions", "test-exposed-actions-omitted":
 		resp, err = s.verifyExposedActions(action == "test-exposed-actions-omitted")
 	case "test-untrusted-exposure", "test-untrusted-exposure-omitted":
@@ -690,6 +694,9 @@ func testRollingContracts(t *testing.T, old string, active, target uint32) {
 	nodes[2].stop()
 	nodes[2].refuseOld(t, old)
 	nodes[2].start(t, candidate)
+	if target == 17 {
+		rollingVerifyLocalOnly(t, nodes)
+	}
 	rollingVerifyWatch(t, nodes, target)
 	rollingVerifyAudience(t, nodes, target)
 
@@ -1042,6 +1049,13 @@ func rollingActivate(t *testing.T, nodes []*rollingChild, target uint32) {
 func rollingFeatureBeforeActivation(t *testing.T, leader *rollingChild, target uint32) {
 	t.Helper()
 	if target == 17 {
+		// Restrictions without local_only still store at 16.
+		if err := leader.propose(&pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "rolling-restrictions-pre", Payload: &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{Id: "rolling-restrictions-pre", WorkRestrictions: &pb.WorkRestrictions{Flagged: true}}}}); err != nil {
+			t.Fatal("restriction-bearing record refused before activation", err)
+		}
+		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-restrictions-pre"}); err != nil {
+			t.Fatal("pre-activation restrictions not readable from leader", err)
+		}
 		if err := leader.writeFeature(target); err == nil || !strings.Contains(err.Error(), "local-only work requires active data contract 17") {
 			t.Fatal("local-only work was not gated below contract 17", err)
 		}
@@ -1205,6 +1219,51 @@ func (s *rollingRPC) verifyWorkRestrictions(omitted bool) (*pb.ChangeUpgradeResp
 		}
 	} else if !rec.GetWorkRestrictions().GetFlagged() || len(rec.GetWorkRestrictions().GetCeilings()) != 1 || rec.WorkRestrictions.Ceilings[0].Sender != "reader" {
 		return nil, errors.New("work restrictions lost across rollout")
+	}
+	return &pb.ChangeUpgradeResponse{}, nil
+}
+
+// rollingVerifyLocalOnly reads the local-only record back on every member,
+// including the one just restarted.
+func rollingVerifyLocalOnly(t *testing.T, nodes []*rollingChild) {
+	t.Helper()
+	for _, n := range nodes {
+		rollingWait(t, func() bool {
+			_, err := n.change(&pb.ChangeUpgradeRequest{Action: "test-local-only"})
+			return err == nil
+		})
+	}
+}
+
+func (s *rollingRPC) verifyLocalOnly() (*pb.ChangeUpgradeResponse, error) {
+	raw, err := s.store.Get(memory.BucketScheduledTasks, "rolling-local-only")
+	if err != nil {
+		return nil, err
+	}
+	var rec pb.ScheduledTaskRecord
+	if err := proto.Unmarshal(raw, &rec); err != nil {
+		return nil, err
+	}
+	if !rec.GetWorkRestrictions().GetLocalOnly() {
+		return nil, errors.New("local-only work bit lost across rollout")
+	}
+	return &pb.ChangeUpgradeResponse{}, nil
+}
+
+func (s *rollingRPC) verifyRestrictionsPre() (*pb.ChangeUpgradeResponse, error) {
+	raw, err := s.store.Get(memory.BucketScheduledTasks, "rolling-restrictions-pre")
+	if err != nil {
+		return nil, err
+	}
+	var rec pb.ScheduledTaskRecord
+	if err := proto.Unmarshal(raw, &rec); err != nil {
+		return nil, err
+	}
+	if !rec.GetWorkRestrictions().GetFlagged() {
+		return nil, errors.New("pre-activation restrictions lost across rollout")
+	}
+	if rec.GetWorkRestrictions().GetLocalOnly() {
+		return nil, errors.New("local-only bit present before contract 17 activation")
 	}
 	return &pb.ChangeUpgradeResponse{}, nil
 }

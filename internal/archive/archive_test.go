@@ -249,12 +249,13 @@ func TestWriteEmitsCurrentSchemaVersion(t *testing.T) {
 	if err := Write(&out, fixture()); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Read(bytes.NewReader(out.Bytes()))
-	if err != nil {
+	if _, err := Read(bytes.NewReader(out.Bytes())); err != nil {
 		t.Fatal(err)
 	}
-	if got.Manifest.SchemaVersion != SchemaVersion {
-		t.Fatalf("Write emitted schema %d, want %d", got.Manifest.SchemaVersion, SchemaVersion)
+	// Pin the wire value, not the constant, so bumping the constant alone fails.
+	manifest := manifestBytes(t, out.Bytes())
+	if !bytes.Contains(manifest, []byte(`"schema_version":3`)) {
+		t.Fatalf("manifest does not pin schema_version 3: %s", manifest)
 	}
 	// Schema 3 is the version gate that keeps pre-local-only builds from importing
 	// archives that may carry local-only work: this build must reject any schema
@@ -262,6 +263,65 @@ func TestWriteEmitsCurrentSchemaVersion(t *testing.T) {
 	if err := CheckSchema(SchemaVersion + 1); err == nil {
 		t.Fatalf("CheckSchema(%d) accepted a schema newer than this build writes", SchemaVersion+1)
 	}
+	// A schema 2 archive still reads and upgrades to 3 with every record.
+	legacyArchive := rewriteArchive(t, func(h *tar.Header, b []byte) []byte {
+		if h.Name == manifestName {
+			return bytes.Replace(b, []byte(`"schema_version":3`), []byte(`"schema_version":2`), 1)
+		}
+		return b
+	})
+	legacySnap, err := Read(bytes.NewReader(legacyArchive))
+	if err != nil {
+		t.Fatalf("schema 2 archive rejected: %v", err)
+	}
+	if legacySnap.Manifest.SchemaVersion != 2 {
+		t.Fatalf("schema 2 archive reported schema %d", legacySnap.Manifest.SchemaVersion)
+	}
+	upgraded, err := Upgrade(t.Context(), legacySnap)
+	if err != nil {
+		t.Fatalf("schema 2 upgrade failed: %v", err)
+	}
+	if upgraded.Manifest.SchemaVersion != 3 || len(upgraded.Records) != len(legacySnap.Records) {
+		t.Fatalf("schema 2 upgrade produced schema %d with %d records", upgraded.Manifest.SchemaVersion, len(upgraded.Records))
+	}
+	// A manifest newer than this build is refused, as older builds refuse schema 3.
+	if _, err := Read(bytes.NewReader(rewriteArchive(t, func(h *tar.Header, b []byte) []byte {
+		if h.Name == manifestName {
+			return bytes.Replace(b, []byte(`"schema_version":3`), []byte(`"schema_version":4`), 1)
+		}
+		return b
+	}))); err == nil {
+		t.Fatal("a newer-than-this-build manifest was accepted")
+	}
+}
+
+// manifestBytes returns the raw manifest member of an archive.
+func manifestBytes(t *testing.T, data []byte) []byte {
+	t.Helper()
+	gz, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gz.Close() }()
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Name == manifestName {
+			raw, err := io.ReadAll(tr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return raw
+		}
+	}
+	t.Fatal("archive carries no manifest")
+	return nil
 }
 
 func TestArchiveReadsLegacySchemaWithoutSourceIdentity(t *testing.T) {
