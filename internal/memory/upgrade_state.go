@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	bolt "go.etcd.io/bbolt"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/jmylchreest/lobslaw/internal/dataformat"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
@@ -17,6 +19,9 @@ import (
 const contractKey = "cluster_contract"
 
 var ErrUpgradeConflict = errors.New("upgrade transition conflict")
+
+// errLocalOnlyBeforeContract marks the pre-17 local-only refusal a lagging follower may retry later.
+var errLocalOnlyBeforeContract = errors.New("local-only work requires active data contract 17")
 
 func readContract(tx *bolt.Tx) (dataformat.ContractState, error) {
 	state := dataformat.ContractState{Active: 1}
@@ -179,6 +184,10 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 	if state.Active < contractSessionCAS && entry.GetSessionAppend().GetExpectedSession() != nil {
 		return errors.New("conditional session writes require active data contract 16")
 	}
+	// Contracts 12 and later skip the generic field walk below, so local-only is gated here, payloads included.
+	if err := localOnlyRefused(entry, state.Active); err != nil {
+		return err
+	}
 	if state.Active >= contractReviewRetirement {
 		return nil
 	}
@@ -203,17 +212,104 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 	return nil
 }
 
+// localOnlyField identifies the gated field by descriptor rather than by name strings.
+var localOnlyField = (&pb.WorkRestrictions{}).ProtoReflect().Descriptor().Fields().ByName("local_only")
+
+// localOnlyRefused refuses local-only work below contract 17; unknown fields halt every new replica.
+func localOnlyRefused(entry *pb.LogEntry, active uint32) error {
+	if active >= contractLocalOnly {
+		return nil
+	}
+	if containsLocalOnly(entry.ProtoReflect()) {
+		return fmt.Errorf("%w: work carries local-only restriction", errLocalOnlyBeforeContract)
+	}
+	if hasLocalOnlyPayload(entry) {
+		return fmt.Errorf("%w: batch carries local-only payload", errLocalOnlyBeforeContract)
+	}
+	return nil
+}
+
+// containsLocalOnly walks the entire tree for local_only; fieldAbove stops at the first gated field.
+func containsLocalOnly(message protoreflect.Message) bool {
+	found := false
+	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		if found {
+			return false
+		}
+		if field == localOnlyField {
+			found = true
+			return false
+		}
+		switch {
+		case field.IsMap():
+			if field.MapValue().Kind() == protoreflect.MessageKind {
+				value.Map().Range(func(_ protoreflect.MapKey, v protoreflect.Value) bool {
+					found = containsLocalOnly(v.Message())
+					return !found
+				})
+			}
+		case field.IsList():
+			if field.Kind() == protoreflect.MessageKind {
+				list := value.List()
+				for i := 0; i < list.Len() && !found; i++ {
+					found = containsLocalOnly(list.Get(i).Message())
+				}
+			}
+		case field.Kind() == protoreflect.MessageKind:
+			found = containsLocalOnly(value.Message())
+		}
+		return !found
+	})
+	return found
+}
+
+// hasLocalOnlyPayload decodes opaque archive and share batch payloads looking for local_only work.
+func hasLocalOnlyPayload(entry *pb.LogEntry) bool {
+	switch p := entry.Payload.(type) {
+	case *pb.LogEntry_ArchiveBatch:
+		return slices.ContainsFunc(p.ArchiveBatch.Records, containsLocalOnlyRecord)
+	case *pb.LogEntry_ShareBatch:
+		return slices.ContainsFunc(p.ShareBatch.Mutations, containsLocalOnlyMutation)
+	}
+	return false
+}
+
+// decodeArchivePayload resolves an opaque mutation payload; bool false marks an unknown kind or corrupt payload.
+func decodeArchivePayload(kind string, payload []byte) (protoreflect.Message, bool) {
+	resolved, err := findArchiveKind(kind)
+	if err != nil {
+		return nil, false
+	}
+	msg := proto.Clone(resolved.message)
+	if proto.Unmarshal(payload, msg) != nil {
+		return nil, false
+	}
+	return msg.ProtoReflect(), true
+}
+
+func containsLocalOnlyRecord(record *pb.ArchiveMutation) bool {
+	if record.Delete {
+		return false
+	}
+	msg, ok := decodeArchivePayload(record.Kind, record.Payload)
+	return ok && containsLocalOnly(msg)
+}
+
+func containsLocalOnlyMutation(mutation *pb.ShareMutation) bool {
+	msg, ok := decodeArchivePayload(mutation.Kind, mutation.Payload)
+	return ok && containsLocalOnly(msg)
+}
+
 // archiveRecordAbove walks an imported payload: a gated one halts a replica at apply, as contract 2's do; an unreadable one stays the import's own error.
 func archiveRecordAbove(record *pb.ArchiveMutation, active uint32) uint32 {
-	kind, err := findArchiveKind(record.Kind)
-	if err != nil || record.Delete {
+	if record.Delete {
 		return 0
 	}
-	msg := proto.Clone(kind.message)
-	if proto.Unmarshal(record.Payload, msg) != nil {
+	msg, ok := decodeArchivePayload(record.Kind, record.Payload)
+	if !ok {
 		return 0
 	}
-	return fieldAbove(msg.ProtoReflect(), active)
+	return fieldAbove(msg, active)
 }
 
 // WatchStateActive reads the replicated contract before anything writes watch state.

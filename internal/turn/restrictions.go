@@ -20,31 +20,33 @@ type restrictionsState struct {
 
 // CombineRestrictions preserves alternatives within each ceiling and intersects across ceilings.
 func CombineRestrictions(values ...*pb.WorkRestrictions) *pb.WorkRestrictions {
-	out := &pb.WorkRestrictions{}
+	// Both flags come from every value, so an early fail-closed return cannot drop a later one.
+	localOnly := slices.ContainsFunc(values, func(v *pb.WorkRestrictions) bool { return v.GetLocalOnly() })
+	flagged := slices.ContainsFunc(values, func(v *pb.WorkRestrictions) bool { return v.GetFlagged() })
+	out := &pb.WorkRestrictions{Flagged: flagged, LocalOnly: localOnly}
 	for _, value := range values {
 		if value == nil {
 			continue
 		}
-		out.Flagged = out.Flagged || value.Flagged
 		if len(value.Ceilings) > MaxWorkCeilings {
-			return &pb.WorkRestrictions{Flagged: out.Flagged, Ceilings: []*pb.ToolCeiling{{}}}
+			return &pb.WorkRestrictions{Flagged: flagged, LocalOnly: localOnly, Ceilings: []*pb.ToolCeiling{{}}}
 		}
 		for _, ceiling := range value.Ceilings {
 			if slices.ContainsFunc(out.Ceilings, func(c *pb.ToolCeiling) bool { return proto.Equal(c, ceiling) }) {
 				continue
 			}
 			if ceiling == nil || len(out.Ceilings) >= MaxWorkCeilings || len(ceiling.Allow) > MaxCeilingEntries {
-				return &pb.WorkRestrictions{Flagged: out.Flagged || value.Flagged, Ceilings: []*pb.ToolCeiling{{}}}
+				return &pb.WorkRestrictions{Flagged: flagged, LocalOnly: localOnly, Ceilings: []*pb.ToolCeiling{{}}}
 			}
 			for _, entry := range ceiling.Allow {
 				if len(entry) > MaxCeilingEntryBytes {
-					return &pb.WorkRestrictions{Flagged: out.Flagged, Ceilings: []*pb.ToolCeiling{{}}}
+					return &pb.WorkRestrictions{Flagged: flagged, LocalOnly: localOnly, Ceilings: []*pb.ToolCeiling{{}}}
 				}
 			}
 			out.Ceilings = append(out.Ceilings, proto.Clone(ceiling).(*pb.ToolCeiling))
 		}
 	}
-	if len(out.Ceilings) == 0 && !out.Flagged {
+	if len(out.Ceilings) == 0 && !out.Flagged && !out.LocalOnly {
 		return nil
 	}
 	return out
@@ -137,7 +139,7 @@ func ReaderRestrictions(item *pb.BotInboxItem, reader string) *pb.WorkRestrictio
 		return value
 	}
 	value.Ceilings = kept
-	if len(kept) == 0 && !value.Flagged {
+	if len(kept) == 0 && !value.Flagged && !value.LocalOnly {
 		return nil
 	}
 	return value

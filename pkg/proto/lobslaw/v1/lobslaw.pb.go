@@ -9603,9 +9603,11 @@ func (x *ToolCeiling) GetTrustedHandoff() bool {
 
 // Runner-owned restrictions are conjunctive and survive every work handoff.
 type WorkRestrictions struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Ceilings      []*ToolCeiling         `protobuf:"bytes,1,rep,name=ceilings,proto3" json:"ceilings,omitempty"`
-	Flagged       bool                   `protobuf:"varint,2,opt,name=flagged,proto3" json:"flagged,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Ceilings []*ToolCeiling         `protobuf:"bytes,1,rep,name=ceilings,proto3" json:"ceilings,omitempty"`
+	Flagged  bool                   `protobuf:"varint,2,opt,name=flagged,proto3" json:"flagged,omitempty"`
+	// local_only asks that the work run only on local providers; storing it needs data contract 17, and compute enforces it.
+	LocalOnly     bool `protobuf:"varint,3,opt,name=local_only,json=localOnly,proto3" json:"local_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9650,6 +9652,13 @@ func (x *WorkRestrictions) GetCeilings() []*ToolCeiling {
 func (x *WorkRestrictions) GetFlagged() bool {
 	if x != nil {
 		return x.Flagged
+	}
+	return false
+}
+
+func (x *WorkRestrictions) GetLocalOnly() bool {
+	if x != nil {
+		return x.LocalOnly
 	}
 	return false
 }
@@ -26900,10 +26909,12 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x05allow\x18\x01 \x03(\tR\x05allow\x12\x16\n" +
 	"\x06sender\x18\x02 \x01(\tR\x06sender\x12\x1c\n" +
 	"\trecipient\x18\x03 \x01(\tR\trecipient\x12'\n" +
-	"\x0ftrusted_handoff\x18\x04 \x01(\bR\x0etrustedHandoff\"a\n" +
+	"\x0ftrusted_handoff\x18\x04 \x01(\bR\x0etrustedHandoff\"\x80\x01\n" +
 	"\x10WorkRestrictions\x123\n" +
 	"\bceilings\x18\x01 \x03(\v2\x17.lobslaw.v1.ToolCeilingR\bceilings\x12\x18\n" +
-	"\aflagged\x18\x02 \x01(\bR\aflagged\"\xfd\x06\n" +
+	"\aflagged\x18\x02 \x01(\bR\aflagged\x12\x1d\n" +
+	"\n" +
+	"local_only\x18\x03 \x01(\bR\tlocalOnly\"\xfd\x06\n" +
 	"\tBotRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12 \n" +

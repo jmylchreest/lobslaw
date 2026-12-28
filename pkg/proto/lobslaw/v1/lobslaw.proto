@@ -1373,6 +1373,8 @@ message ToolCeiling {
 message WorkRestrictions {
   repeated ToolCeiling ceilings = 1;
   bool flagged = 2;
+  // local_only asks that the work run only on local providers; storing it needs data contract 17, and compute enforces it.
+  bool local_only = 3;
 }
 
 message BotRecord {

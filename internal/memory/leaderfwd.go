@@ -182,6 +182,12 @@ func (n *RaftNode) ApplyOrForward(ctx context.Context, data []byte, timeout time
 
 	data, err := n.fsm.store.prepareWorkAudience(data)
 	if err != nil {
+		// Retryable only while 16→17 is prepared; a cluster settled on 16 refuses for good.
+		if errors.Is(err, errLocalOnlyBeforeContract) {
+			if state, serr := n.fsm.store.ContractState(); serr == nil && state.Prepared != nil && state.Prepared.Target >= contractLocalOnly {
+				return nil, fmt.Errorf("%w: node has not applied data contract 17 yet: %w", ErrForwardUnavailable, errors.Unwrap(err))
+			}
+		}
 		return nil, err
 	}
 	conn, err := n.fwd.get(ctx, addr)

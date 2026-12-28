@@ -17,12 +17,19 @@ func Upgrade(ctx context.Context, source Snapshot) (Snapshot, error) {
 		copy.Records[i] = r
 		copy.Records[i].Data = append(json.RawMessage(nil), r.Data...)
 	}
-	steps := []dataformat.Step[Snapshot]{{From: 1, To: 2, Name: "optional-stable-source-identity", Apply: func(_ context.Context, s Snapshot) (Snapshot, error) {
-		// Version 2 introduced optional SourceID. Never invent identity for v1: the
-		// existing import service still requires an explicit operator mapping.
-		s.Manifest.SchemaVersion = 2
-		return s, nil
-	}}}
+	steps := []dataformat.Step[Snapshot]{
+		{From: 1, To: 2, Name: "optional-stable-source-identity", Apply: func(_ context.Context, s Snapshot) (Snapshot, error) {
+			// Version 2 introduced optional SourceID. Never invent identity for v1: the
+			// existing import service still requires an explicit operator mapping.
+			s.Manifest.SchemaVersion = 2
+			return s, nil
+		}},
+		{From: 2, To: 3, Name: "local-only-restrictions", Apply: func(_ context.Context, s Snapshot) (Snapshot, error) {
+			// Version gate only: records are unchanged.
+			s.Manifest.SchemaVersion = 3
+			return s, nil
+		}},
+	}
 	if err := validateManifest(source.Manifest); err != nil {
 		return Snapshot{}, err
 	}

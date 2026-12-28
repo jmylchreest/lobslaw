@@ -87,3 +87,6 @@ const contractReviewAdmissions uint32 = 13
 const contractReviewHistory uint32 = 14
 const contractTaskRestart uint32 = 15
 const contractSessionCAS uint32 = 16
+
+// contractLocalOnly gates WorkRestrictions.local_only so an old binary cannot silently drop it.
+const contractLocalOnly uint32 = 17
