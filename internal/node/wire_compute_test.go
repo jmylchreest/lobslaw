@@ -64,7 +64,7 @@ func (n *researchNotification) Notify(_ context.Context, _, _, body string) erro
 func TestResearchLocalOnlySkipsPersistenceAndReportsUnsaved(t *testing.T) {
 	report := strings.Repeat("Research findings. ", 300)
 	provider := compute.NewMockProvider(compute.MockResponse{Content: `["one question"]`}, compute.MockResponse{Content: "worker finding"}, compute.MockResponse{Content: report})
-	n := scheduledContextNode(t, provider)
+	n := scheduledContextNodeWithTrust(t, provider, types.TrustLocal)
 	writer := &researchCountingMemory{svc: memory.NewService(n.raft, n.store, nil)}
 	notify := &researchNotification{}
 	coord := research.NewCoordinator(research.Config{Agent: n.agent, LLMProvider: provider, Memory: writer, Notify: notify})
