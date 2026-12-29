@@ -217,7 +217,7 @@ func TestRemoveFragmentRetainedText(t *testing.T) {
 		{"ambiguous raw substring", []string{"likes (rugby)", "likes [rugby]"}, "rugby", "", []string{"likes (rugby)", "likes [rugby]"}, ErrAmbiguousFragment.Error()},
 		{"raw exact before substring", []string{"likes rugby a lot", " likes rugby "}, " LIKES RUGBY ", " likes rugby ", []string{"likes rugby a lot"}, ""},
 		{"cleaned exact before raw substring", []string{"likes <rugby>", "likes (rugby) a lot"}, "likes (rugby)", "likes <rugby>", []string{"likes (rugby) a lot"}, ""},
-		{"identical fragments removes first", []string{"likes rugby", " LIKES RUGBY "}, "likes rugby", "likes rugby", []string{" LIKES RUGBY "}, ""},
+		{"identical fragments removes all", []string{"likes rugby", " LIKES RUGBY "}, "likes rugby", "likes rugby", []string{}, ""},
 		{"İzmir trip exact match", []string{"\u0130zmir trip", "\u0130zmir trip planning"}, "\u0130zmir trip", "\u0130zmir trip", []string{"\u0130zmir trip planning"}, ""},
 		{"ambiguous cleaned exact", []string{"likes <rugby>", "likes [rugby]", "likes (rugby) a lot"}, "likes (rugby)", "", []string{"likes <rugby>", "likes [rugby]", "likes (rugby) a lot"}, ErrAmbiguousFragment.Error()},
 		{"literal before empty cleaning", []string{"likes `rugby`"}, "`", "likes `rugby`", []string{}, ""},
@@ -261,6 +261,71 @@ func TestRemoveFragmentRetainedText(t *testing.T) {
 				t.Errorf("rejected removal wrote revision %d, was %d", persisted.Revision, before.Revision)
 			}
 		})
+	}
+}
+
+func TestRemoveFragmentRemovesAllIdenticalCopies(t *testing.T) {
+	t.Parallel()
+	a, store := newTestAdjuster(t)
+	fragments := []string{"likes rugby", " LIKES RUGBY ", "likes tea"}
+	if err := store.Put(t.Context(), &TuneState{Fragments: &fragments}); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := a.RemoveFragment(t.Context(), "likes rugby")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed != "likes rugby" {
+		t.Errorf("removed = %q, want %q", removed, "likes rugby")
+	}
+	persisted, err := store.Get(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted == nil || persisted.Fragments == nil || len(*persisted.Fragments) != 1 || (*persisted.Fragments)[0] != "likes tea" {
+		t.Fatalf("stored fragments = %+v, want [likes tea]", persisted)
+	}
+}
+
+func TestRemoveFragmentFoldsFinalSigma(t *testing.T) {
+	t.Parallel()
+	a, store := newTestAdjuster(t)
+	fragments := []string{"ΤΟ ΣΠΙΤΙ ΜΑΣ"}
+	if err := store.Put(t.Context(), &TuneState{Fragments: &fragments}); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := a.RemoveFragment(t.Context(), "το σπιτι μας")
+	if err != nil {
+		t.Fatalf("final-sigma needle should match: %v", err)
+	}
+	if removed != "ΤΟ ΣΠΙΤΙ ΜΑΣ" {
+		t.Errorf("removed = %q, want %q", removed, "ΤΟ ΣΠΙΤΙ ΜΑΣ")
+	}
+	persisted, err := store.Get(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted == nil || persisted.Fragments == nil || len(*persisted.Fragments) != 0 {
+		t.Errorf("stored fragments = %+v, want empty", persisted)
+	}
+}
+
+func TestAddFragmentFoldsDottedCapitalI(t *testing.T) {
+	t.Parallel()
+	a, store := newTestAdjuster(t)
+	fragments := []string{"İzmir trip"}
+	if err := store.Put(t.Context(), &TuneState{Fragments: &fragments}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.AddFragment(t.Context(), "izmir trip"); err == nil || err.Error() != "fragment already present" {
+		t.Fatalf("expected duplicate rejection, got %v", err)
+	}
+	persisted, err := store.Get(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted == nil || persisted.Fragments == nil || len(*persisted.Fragments) != 1 || (*persisted.Fragments)[0] != "İzmir trip" {
+		t.Errorf("duplicate rejection changed stored fragments: %+v", persisted)
 	}
 }
 
