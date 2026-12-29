@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // fakeTaskApprovalClient is only handed to the remote func; calling a method would panic.
@@ -119,7 +120,7 @@ func TestForwardTaskApproval(t *testing.T) {
 		var localCalls int
 		var gotClient pb.TaskApprovalServiceClient
 		var sawMarker bool
-		var gotOpts int
+		var gotOpts []grpc.CallOption
 		got, err := forwardTaskApproval(t.Context(), func(context.Context) (pb.TaskApprovalServiceClient, func(), error) {
 			return fake, func() { closed = true }, nil
 		}, req,
@@ -129,7 +130,7 @@ func TestForwardTaskApproval(t *testing.T) {
 			},
 			func(client pb.TaskApprovalServiceClient, ctx context.Context, q *pb.CreateTaskApprovalRequest, opts ...grpc.CallOption) (*pb.CreateTaskApprovalResponse, error) {
 				gotClient = client
-				gotOpts = len(opts)
+				gotOpts = opts
 				md, _ := metadata.FromOutgoingContext(ctx)
 				sawMarker = len(md["task-approval-forwarded"]) > 0
 				return nil, remoteErr
@@ -149,8 +150,15 @@ func TestForwardTaskApproval(t *testing.T) {
 		if !sawMarker {
 			t.Error("remote did not receive the forwarded marker on the outgoing context")
 		}
-		if gotOpts != 1 {
-			t.Errorf("remote got %d call options, want the response-size limit", gotOpts)
+		if len(gotOpts) != 1 {
+			t.Fatalf("remote got %d call options, want exactly the response-size limit", len(gotOpts))
+		}
+		size, ok := gotOpts[0].(grpc.MaxRecvMsgSizeCallOption)
+		if !ok {
+			t.Fatalf("remote got call option of type %T, want grpc.MaxRecvMsgSizeCallOption", gotOpts[0])
+		}
+		if size.MaxRecvMsgSize != types.MaxTaskApprovalResponseBytes {
+			t.Errorf("response size limit = %d, want %d", size.MaxRecvMsgSize, types.MaxTaskApprovalResponseBytes)
 		}
 		if !closed {
 			t.Error("backend connection was not closed")
