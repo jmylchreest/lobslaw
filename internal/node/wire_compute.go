@@ -1357,8 +1357,13 @@ func (n *Node) runTaskAsAgentTurn(ctx context.Context, task *lobslawv1.Scheduled
 // via natural-language "remind me to check the oven in 2 hours"
 // round-trip the description as the prompt body).
 func (n *Node) runCommitmentAsAgentTurn(ctx context.Context, c *lobslawv1.AgentCommitment) error {
+	if c.GetWorkRestrictions().GetLocalOnly() || turn.RestrictionsFrom(ctx).GetLocalOnly() {
+		if err := n.checkHearthLocalOnlyContract(); err != nil {
+			return err
+		}
+	}
 	if text := c.Params["reminder"]; text != "" {
-		return n.deliverHearthReminder(ctx, c, text, c.GetWorkRestrictions().GetLocalOnly())
+		return n.deliverHearthReminder(ctx, c, text, c.GetWorkRestrictions().GetLocalOnly() || turn.RestrictionsFrom(ctx).GetLocalOnly())
 	}
 	prompt := c.Params["prompt"]
 	if prompt == "" {

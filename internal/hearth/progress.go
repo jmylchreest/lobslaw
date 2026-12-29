@@ -97,7 +97,7 @@ func (s *Service) PostProgress(ctx context.Context, owner, bot, team, task, turn
 	if percent != nil && (*percent < 0 || *percent > ProgressPercentMax) {
 		return errProgressPercent
 	}
-	if err := s.validateJob(ctx, owner, JobInput{Title: "Progress", Outcome: "Report progress", Bot: bot, Team: team, LocalOnly: localOnly}); err != nil {
+	if err := s.validateJob(ctx, owner, JobInput{Title: "Progress", Outcome: "Report progress", Bot: bot, Team: team}); err != nil {
 		return err
 	}
 	if task != "" {

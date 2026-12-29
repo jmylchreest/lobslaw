@@ -44,7 +44,12 @@ type Job struct {
 	Delivery string     `json:"delivery,omitempty"`
 	Replies  []JobReply `json:"replies,omitempty"` // newest last, at most jobReplyLimit
 	Number   int        `json:"number,omitempty"`  // per-owner, issued once, never reused
+
+	WorkerLocalOnly bool `json:"workerLocalOnly,omitempty"`
 }
+
+// IsLocalOnly includes worker escalation without changing the accepted request input.
+func (j Job) IsLocalOnly() bool { return j.LocalOnly || j.WorkerLocalOnly }
 
 type Outcome struct {
 	State, Task, Text, Error string

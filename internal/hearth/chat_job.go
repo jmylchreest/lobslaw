@@ -65,7 +65,7 @@ func (s *Service) ChatJob(owner, bot, id string) (string, error) {
 		s.mu.Unlock()
 		return "", err
 	}
-	if j.LocalOnly {
+	if j.IsLocalOnly() {
 		s.mu.Unlock()
 		return "", ErrLocalOnlyChat
 	}

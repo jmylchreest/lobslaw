@@ -38,7 +38,7 @@ func (s *Service) ChatReport(owner, bot string, ref types.ReportReference) (stri
 	if v.LocalOnly {
 		return "", ErrLocalOnlyChat
 	}
-	if j := w.Jobs[v.Job]; j != nil && j.LocalOnly {
+	if j := w.Jobs[v.Job]; j != nil && j.IsLocalOnly() {
 		return "", ErrLocalOnlyChat
 	}
 	const bodyLimit = 16 << 10

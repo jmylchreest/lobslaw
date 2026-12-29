@@ -60,6 +60,25 @@ func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment,
 	return err
 }
 
+// ErrHearthLocalOnlyContract refuses persistence when members may discard local-only flags.
+var ErrHearthLocalOnlyContract = errors.New("local-only jobs need data contract 18; finish the cluster upgrade first")
+
+func (n *Node) checkHearthLocalOnlyContract() error {
+	if n.store == nil {
+		return ErrHearthLocalOnlyContract
+	}
+	state, err := n.store.ContractState()
+	// Fail closed: an unknown contract cannot prove it still carries local-only restrictions.
+	if err != nil {
+		n.log.Warn("hearth: reading data contract failed", "err", err)
+		return ErrHearthLocalOnlyContract
+	}
+	if state.Active < memory.ContractHearthLocalOnly {
+		return ErrHearthLocalOnlyContract
+	}
+	return nil
+}
+
 func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error) {
 	if n.store == nil || n.raft == nil {
 		return nil, errors.New("hearth requires replicated memory")
@@ -77,10 +96,8 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 			return errors.New("team services or account unavailable")
 		}
 		if in.LocalOnly {
-			state, err := n.store.ContractState()
-			// Fail closed: an unknown contract cannot prove it still carries local-only restrictions.
-			if err != nil || state.Active < memory.ContractHearthLocalOnly {
-				return errors.New("local-only jobs need data contract 18; finish the cluster upgrade first")
+			if err := n.checkHearthLocalOnlyContract(); err != nil {
+				return err
 			}
 		}
 		b, e := n.botSvc.Get(ctx, in.Bot)
@@ -109,7 +126,9 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 			return n.executor.CheckPolicy(ctx, a.Claims, "hearth:monitor:write", resource)
 		},
 		Submit: func(ctx context.Context, owner string, j hearth.Job) error {
-			if err := validate(ctx, owner, j.JobInput); err != nil {
+			input := j.JobInput
+			input.LocalOnly = j.IsLocalOnly()
+			if err := validate(ctx, owner, input); err != nil {
 				return err
 			}
 			authority, err := n.resolveTeamAuthority(ctx, owner, "bot:"+j.Bot)
@@ -123,7 +142,7 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 			// A local-only job must keep its restriction even when the console request
 			// that created it carried none; combine so a stricter request context wins.
 			restrictions := turn.RestrictionsFrom(ctx)
-			if j.LocalOnly {
+			if j.IsLocalOnly() {
 				restrictions = turn.CombineRestrictions(restrictions, &pb.WorkRestrictions{LocalOnly: true})
 			}
 			if _, err = n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{WorkRestrictions: restrictions, UntrustedExposure: turn.ExposureFrom(ctx) || j.Context != "", ExposureClassified: true, ConnectorProvenance: turn.ProvenanceFrom(ctx), Recipient: j.Bot, Sender: operatorInboxSender, RequestedBy: owner, TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: j.Title, Body: body}, hearthInboxID(j), j.Created); err == nil {

@@ -564,7 +564,7 @@ func (s *Service) changeArtifact(r *http.Request, owner, id string, in artifactA
 				b = in.Bot
 			}
 			producer := w.Jobs[v.Job]
-			localOnly := v.LocalOnly || (producer != nil && producer.LocalOnly)
+			localOnly := v.LocalOnly || (producer != nil && producer.IsLocalOnly())
 			j := Job{ID: newID(), Created: time.Now().UTC(), State: "queued", Origin: in.Action + ":" + id, Title: a.Title, Outcome: in.Text, Bot: b, Team: a.Team, Context: trimBytes(v.Text, 20000), LocalOnly: localOnly}
 			for _, f := range v.Files {
 				if f.Format == "pdf" || f.Format == "csv" || f.Format == "md" {
@@ -618,7 +618,9 @@ func (s *Service) jobAction(r *http.Request, owner, id, action string) error {
 		if j.State != "cancelled" && j.State != "failed" && j.State != "denied" {
 			return errConflict
 		}
-		if err := s.validateJob(r.Context(), owner, j.JobInput); err != nil {
+		input := j.JobInput
+		input.LocalOnly = j.IsLocalOnly()
+		if err := s.validateJob(r.Context(), owner, input); err != nil {
 			return err
 		}
 		return s.edit(owner, func(w *workspace) error {

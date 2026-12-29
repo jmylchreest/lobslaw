@@ -510,7 +510,14 @@ Install a compatible binary on every member before preparing and finalizing.
 While 17 is active the hearth submit, schedule and delivery paths refuse
 local-only requests with a "data contract 18" message and persist nothing, so
 no local-only delivery can reach a store that older builds cannot protect.
-Plain jobs never touch the gate.
+Plain jobs never touch the gate unless their worker escalates to local-only.
+Worker escalation is saved separately from the accepted job input and applies to
+every outcome. Restricted outcomes wait in the worker inbox until contract 18;
+revise, handoff and retry retain the restriction. Transient progress stays in
+memory and needs no contract gate. Known local-only commitments are refused
+before running the agent below 18. Existing restricted reminders are also refused
+below 18: neither unflagged Hearth storage nor a non-local notification fallback
+is safe. Recreate refused one-shot commitments after upgrading.
 
 Earlier deliveries already stored at contract 17 are not retroactively marked
 local-only; treat them as unrestricted and re-send or restrict going forward.

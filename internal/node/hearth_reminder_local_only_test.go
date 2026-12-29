@@ -119,3 +119,28 @@ func TestCommitmentEscalatedToLocalOnlyReminder(t *testing.T) {
 		}
 	})
 }
+
+func TestCommitmentLocalOnlyRefusedBeforeAgent(t *testing.T) {
+	for _, source := range []string{"record", "context"} {
+		t.Run(source, func(t *testing.T) {
+			provider := compute.NewMockProviderFunc(func(compute.ChatRequest, int) (compute.MockResponse, error) {
+				return compute.MockResponse{Content: "SECRET"}, nil
+			})
+			n := scheduledContextNode(t, provider)
+			memorytest.ActivateContracts(t, n.raft, 17)
+			ctx := t.Context()
+			c := &pb.AgentCommitment{Id: "local-17", Owner: "user:alice", Reason: "Compare"}
+			if source == "record" {
+				c.WorkRestrictions = &pb.WorkRestrictions{LocalOnly: true}
+			} else {
+				ctx = turn.WithRestrictions(ctx, &pb.WorkRestrictions{LocalOnly: true})
+			}
+			if err := n.runCommitmentAsAgentTurn(ctx, c); err == nil {
+				t.Errorf("contract refusal: %v", err)
+			}
+			if calls := len(provider.Calls()); calls != 0 {
+				t.Fatalf("agent ran %d times before contract refusal", calls)
+			}
+		})
+	}
+}

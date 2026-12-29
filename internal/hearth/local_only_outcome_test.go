@@ -87,7 +87,7 @@ func TestPlainJobWithLocalOnlyOutcomeStampsVersionAndJob(t *testing.T) {
 	if !v.LocalOnly {
 		t.Fatalf("version not stamped local-only: %+v", v)
 	}
-	if !r.LocalOnly {
+	if !r.IsLocalOnly() {
 		t.Fatal("plain job not marked local-only when outcome carried LocalOnly")
 	}
 }
