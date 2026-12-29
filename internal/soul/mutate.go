@@ -103,7 +103,7 @@ func (a *Adjuster) RemoveFragment(ctx context.Context, needle string) (string, e
 	// Match with foldCase, not EqualFold: EqualFold does not fold İ (U+0130) to i,
 	// and foldCase also collapses Greek final sigma, so case- and script-variant
 	// duplicates are found on both sides of every comparison.
-	for _, matches := range []func(string) bool{
+	for step, matches := range []func(string) bool{
 		func(f string) bool { return strings.TrimSpace(f) == strings.TrimSpace(rawNeedle) },
 		func(f string) bool { return foldCase(strings.TrimSpace(f)) == needle },
 		func(f string) bool {
@@ -139,6 +139,17 @@ func (a *Adjuster) RemoveFragment(ctx context.Context, needle string) (string, e
 		// EqualFold-identical copies are one logical fragment: drop every
 		// matched copy in a single store write, not just the first.
 		removed := current[matched[0]]
+		if step == 0 {
+			matched = matched[:0]
+			for i, f := range current {
+				if err := ctx.Err(); err != nil {
+					return "", err
+				}
+				if strings.EqualFold(strings.TrimSpace(f), strings.TrimSpace(removed)) {
+					matched = append(matched, i)
+				}
+			}
+		}
 		drop := make(map[int]struct{}, len(matched))
 		for _, idx := range matched {
 			drop[idx] = struct{}{}

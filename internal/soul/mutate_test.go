@@ -298,24 +298,29 @@ func TestRemoveFragmentRetainedText(t *testing.T) {
 
 func TestRemoveFragmentRemovesAllIdenticalCopies(t *testing.T) {
 	t.Parallel()
-	a, store := newTestAdjuster(t)
-	fragments := []string{"likes rugby", " LIKES RUGBY ", "likes tea"}
-	if err := store.Put(t.Context(), &TuneState{Fragments: &fragments}); err != nil {
-		t.Fatal(err)
-	}
-	removed, err := a.RemoveFragment(t.Context(), "Likes Rugby")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if removed != "likes rugby" {
-		t.Errorf("removed = %q, want %q", removed, "likes rugby")
-	}
-	persisted, err := store.Get(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if persisted == nil || persisted.Fragments == nil || len(*persisted.Fragments) != 1 || (*persisted.Fragments)[0] != "likes tea" {
-		t.Fatalf("stored fragments = %+v, want [likes tea]", persisted)
+	for _, needle := range []string{"likes rugby", "Likes Rugby"} {
+		t.Run(needle, func(t *testing.T) {
+			t.Parallel()
+			a, store := newTestAdjuster(t)
+			fragments := []string{"likes rugby", " LIKES RUGBY ", "likes tea"}
+			if err := store.Put(t.Context(), &TuneState{Fragments: &fragments}); err != nil {
+				t.Fatal(err)
+			}
+			removed, err := a.RemoveFragment(t.Context(), needle)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if removed != "likes rugby" {
+				t.Errorf("removed = %q, want %q", removed, "likes rugby")
+			}
+			persisted, err := store.Get(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if persisted == nil || persisted.Fragments == nil || len(*persisted.Fragments) != 1 || (*persisted.Fragments)[0] != "likes tea" {
+				t.Fatalf("stored fragments = %+v, want [likes tea]", persisted)
+			}
+		})
 	}
 }
 
