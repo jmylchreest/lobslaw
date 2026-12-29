@@ -454,7 +454,7 @@ func (h *SlackHandler) resumeAfterApproval(ctx context.Context, p *Prompt, threa
 	}
 
 	newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex)
-	h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), session, cont.Request.TurnID, newTurn)
+	h.conv.Append(responseContext(ctx, resp), session, cont.Request.TurnID, newTurn)
 
 	switch {
 	case resp.NeedsConfirmation:

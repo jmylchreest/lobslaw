@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 func TestChatHistoryAppendAndLoad(t *testing.T) {
@@ -420,4 +422,77 @@ func (f *fakeSessionStore) Supersede(_ context.Context, ref SessionRef, turnID s
 	key := cacheKey(ref)
 	f.msgs[key] = append(withoutTurn(f.msgs[key], turnID), msgs...)
 	return nil
+}
+
+// recordingStore records the work restrictions each durable write actually
+// carried, so a test can prove what crossed into persistent storage.
+type recordingStore struct {
+	*fakeSessionStore
+	recMu        sync.Mutex
+	restrictions []*pb.WorkRestrictions
+}
+
+func (r *recordingStore) record(ctx context.Context) {
+	r.recMu.Lock()
+	defer r.recMu.Unlock()
+	r.restrictions = append(r.restrictions, turn.RestrictionsFrom(ctx))
+}
+
+func (r *recordingStore) Append(ctx context.Context, ref SessionRef, turnID string, msgs []compute.Message) (SessionPosition, error) {
+	r.record(ctx)
+	return r.fakeSessionStore.Append(ctx, ref, turnID, msgs)
+}
+
+func (r *recordingStore) Supersede(ctx context.Context, ref SessionRef, turnID string, msgs []compute.Message) error {
+	r.record(ctx)
+	return r.fakeSessionStore.Supersede(ctx, ref, turnID, msgs)
+}
+
+func (r *recordingStore) lastRestrictions() *pb.WorkRestrictions {
+	r.recMu.Lock()
+	defer r.recMu.Unlock()
+	if len(r.restrictions) == 0 {
+		return nil
+	}
+	return r.restrictions[len(r.restrictions)-1]
+}
+
+// TestConversationWritesCarryResponseRestrictions proves the restrictions a
+// turn finished under reach the durable store. The gateway context carries no
+// restrictions of its own; the runner's response does, and the write context
+// must carry them so the session record keeps the local-only marker. Ordinary,
+// confirmation-resume and supersede writes all take the same path.
+func TestConversationWritesCarryResponseRestrictions(t *testing.T) {
+	t.Parallel()
+	msgs := []compute.Message{{Role: "user", Content: "hi"}, {Role: "assistant", Content: "hello"}}
+	resp := &turn.Response{WorkRestrictions: &pb.WorkRestrictions{LocalOnly: true}}
+	cases := []struct {
+		name        string
+		base        context.Context
+		resp        *turn.Response
+		write       func(log *conversationLog, ctx context.Context)
+		wantLocal   bool
+		wantFlagged bool
+	}{
+		{name: "ordinary append carries response restrictions", base: context.Background(), resp: resp, write: func(log *conversationLog, ctx context.Context) { log.Append(ctx, testRef(), "turn-1", msgs) }, wantLocal: true},
+		{name: "confirmation append keeps inherited restrictions", base: turn.WithRestrictions(context.Background(), &pb.WorkRestrictions{Flagged: true}), resp: resp, write: func(log *conversationLog, ctx context.Context) { log.Append(ctx, testRef(), "turn-1", msgs) }, wantLocal: true, wantFlagged: true},
+		{name: "supersede carries response restrictions", base: context.Background(), resp: resp, write: func(log *conversationLog, ctx context.Context) { log.Supersede(ctx, testRef(), "turn-1", msgs) }, wantLocal: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &recordingStore{fakeSessionStore: newFakeSessionStore()}
+			log := newConversationLog(store, nil, ConversationConfig{}, nil)
+			tc.write(log, responseContext(tc.base, tc.resp))
+			got := store.lastRestrictions()
+			if got == nil {
+				t.Fatalf("%s: durable write saw no restrictions", tc.name)
+			}
+			if got.GetLocalOnly() != tc.wantLocal {
+				t.Errorf("%s: local-only = %v, want %v", tc.name, got.GetLocalOnly(), tc.wantLocal)
+			}
+			if got.GetFlagged() != tc.wantFlagged {
+				t.Errorf("%s: flagged = %v, want %v", tc.name, got.GetFlagged(), tc.wantFlagged)
+			}
+		})
+	}
 }

@@ -148,6 +148,11 @@ func (c *conversationLog) Load(ctx context.Context, ref SessionRef) Transcript {
 	return Transcript{Messages: messages, UntrustedExposure: turn.MessagesExposure(messages), ConnectorProvenance: turn.MessagesProvenance(messages), ContextOverflow: c.cache.contextOverflow(key), unchecked: c.durable != nil}
 }
 
+// responseContext carries a turn's token usage and the restrictions it ran under into its transcript write.
+func responseContext(ctx context.Context, resp *turn.Response) context.Context {
+	return turn.WithRestrictions(turn.WithContextUsage(ctx, resp.ContextUsage), resp.WorkRestrictions)
+}
+
 // Append records a turn in both tiers. Never returns an error: losing
 // history is bad, but failing a turn the agent already completed —
 // after tools ran and the user got a reply — is worse.

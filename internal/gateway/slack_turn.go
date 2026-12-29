@@ -145,7 +145,7 @@ func (h *SlackHandler) handleMessage(ctx context.Context, teamID string, ev slac
 	}
 
 	newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex)
-	h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), sessionRef, turnID, newTurn)
+	h.conv.Append(responseContext(ctx, resp), sessionRef, turnID, newTurn)
 
 	switch {
 	case resp.NeedsConfirmation && h.cfg.Prompts != nil:

@@ -784,7 +784,7 @@ func (h *EmailHandler) handleTurn(ctx context.Context, msg emailMessage) {
 		return
 	}
 	newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex)
-	h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), session, turnID, newTurn)
+	h.conv.Append(responseContext(ctx, resp), session, turnID, newTurn)
 	if resp.NeedsConfirmation {
 		h.reply(ctx, msg, emailConfirmationText(resp.ConfirmationReason))
 		return

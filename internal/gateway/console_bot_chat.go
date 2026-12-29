@@ -237,7 +237,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 	// Persisted once, complete, after the confirmation loop so an
 	// approved-and-resumed turn is not recorded twice in halves.
 	newTurn := newTurnMessages(resp.Messages, turnStart)
-	s.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), sessionRef, turnID, newTurn)
+	s.conv.Append(responseContext(ctx, resp), sessionRef, turnID, newTurn)
 
 	emitBotChatResult(emit, claims, resp, turnID, botID)
 	return nil
