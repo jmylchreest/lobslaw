@@ -2131,9 +2131,9 @@ message SessionRecord {
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 14;
   // Sticky: set once any local-only turn is appended and kept until the session is deleted, so every
-  // fold and title of it stays on local providers. Gated behind data contract 17.
+  // fold and title of it stays on local providers. Gated behind data contract 19.
   bool local_only = 15;
-  // Sticky execution floor survives retained content until deletion; needs data contract 17.
+  // Sticky execution floor survives retained content until deletion; needs data contract 19.
   string routing_floor = 16;
 }
 

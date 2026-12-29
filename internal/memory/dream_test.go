@@ -860,7 +860,7 @@ func TestDreamConsolidationPreservesSameTimestampAttempts(t *testing.T) {
 func TestDreamDigestExcludesLocalOnlyCommitments(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceStack(t)
-	activateProvenanceContract(t, svc, contractLocalOnly)
+	activateProvenanceContract(t, svc, contractSessionFloor)
 	now := fixedNow()
 	for _, id := range []string{"plain", "local"} {
 		c := &lobslawv1.AgentCommitment{Id: id, Owner: "user:alice", Status: "done", DueAt: timestamppb.New(now.Add(-48 * time.Hour)), Reason: id + " findings"}

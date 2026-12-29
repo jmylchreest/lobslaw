@@ -28,7 +28,7 @@ func TestSessionCompactorRestoresStoredRoutingFloor(t *testing.T) {
 	for _, sumTier := range []types.TrustTier{types.TrustPrivate, types.TrustLocal} {
 		t.Run(sumTier.String(), func(t *testing.T) {
 			n, _ := pinnedNode(t)
-			memorytest.ActivateContracts(t, n.raft, 17)
+			memorytest.ActivateContracts(t, n.raft, memory.ContractSessionFloor)
 			sessions := memory.NewSessionService(n.raft, n.store, memory.SessionConfig{})
 			ref := memory.SessionRef{Channel: "rest", ChannelID: "floor"}
 			ctx := turn.WithRoutingFloor(t.Context(), types.TrustLocal)

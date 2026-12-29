@@ -11246,14 +11246,14 @@ export type SessionRecord = Message<"lobslaw.v1.SessionRecord"> & {
 
   /**
    * Sticky: set once any local-only turn is appended and kept until the session is deleted, so every
-   * fold and title of it stays on local providers. Gated behind data contract 17.
+   * fold and title of it stays on local providers. Gated behind data contract 19.
    *
    * @generated from field: bool local_only = 15;
    */
   localOnly: boolean;
 
   /**
-   * Sticky execution floor survives retained content until deletion; needs data contract 17.
+   * Sticky execution floor survives retained content until deletion; needs data contract 19.
    *
    * @generated from field: string routing_floor = 16;
    */
@@ -11371,14 +11371,14 @@ export type SessionRecordJson = {
 
   /**
    * Sticky: set once any local-only turn is appended and kept until the session is deleted, so every
-   * fold and title of it stays on local providers. Gated behind data contract 17.
+   * fold and title of it stays on local providers. Gated behind data contract 19.
    *
    * @generated from field: bool local_only = 15;
    */
   localOnly?: boolean;
 
   /**
-   * Sticky execution floor survives retained content until deletion; needs data contract 17.
+   * Sticky execution floor survives retained content until deletion; needs data contract 19.
    *
    * @generated from field: string routing_floor = 16;
    */

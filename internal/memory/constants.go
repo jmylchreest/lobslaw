@@ -101,3 +101,9 @@ const contractHearthLocalOnly uint32 = 18
 // ContractHearthLocalOnly is the data contract that admits local-only hearth
 // deliveries and jobs.
 const ContractHearthLocalOnly = contractHearthLocalOnly
+
+// contractSessionFloor gates persisted session and continuation execution floors.
+const contractSessionFloor uint32 = 19
+
+// ContractSessionFloor admits session execution floors for producers outside memory.
+const ContractSessionFloor = contractSessionFloor

@@ -124,7 +124,7 @@ func TestSessionAppendPreservesOrderAcrossTurns(t *testing.T) {
 func TestSessionLocalOnlyStickyLifecycle(t *testing.T) {
 	t.Parallel()
 	s := testSessionService(t, 2)
-	activateProvenanceContract(t, &Service{raft: s.raft, store: s.store}, contractLocalOnly)
+	activateProvenanceContract(t, &Service{raft: s.raft, store: s.store}, contractSessionFloor)
 	ref := SessionRef{Channel: "rest", ChannelID: "sticky-local-only"}
 	ctx := t.Context()
 
@@ -1068,7 +1068,7 @@ func TestSessionRetentionPrefersCoveredRows(t *testing.T) {
 func TestSessionAppendRejectsInvalidStoredRoutingFloor(t *testing.T) {
 	t.Parallel()
 	s := testSessionService(t, 0)
-	activateProvenanceContract(t, &Service{raft: s.raft, store: s.store}, contractLocalOnly)
+	activateProvenanceContract(t, &Service{raft: s.raft, store: s.store}, contractSessionFloor)
 	ref := SessionRef{Channel: "rest", ChannelID: "invalid-floor"}
 	rec, err := s.Append(t.Context(), ref, "one", []TranscriptMessage{userMsg("secret")})
 	if err != nil {

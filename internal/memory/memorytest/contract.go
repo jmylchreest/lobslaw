@@ -139,3 +139,9 @@ func ActivateLocalOnly(t testing.TB, store *memory.Store) {
 	t.Helper()
 	activateWorkContract(t, store, 17)
 }
+
+// ActivateSessionFloor constructs a fixture whose contract admits persisted session and continuation floors.
+func ActivateSessionFloor(t testing.TB, store *memory.Store) {
+	t.Helper()
+	activateWorkContract(t, store, memory.ContractSessionFloor)
+}

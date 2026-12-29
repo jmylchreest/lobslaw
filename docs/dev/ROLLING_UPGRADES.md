@@ -472,12 +472,6 @@ LOBSLAW_SESSION_CAS_BASELINE=/tmp/lobslaw-contract-15.test go test -p 1 -paralle
 
 ### Contract 17 (local-only work)
 
-`Continuation.routing_min_trust_tier`, `SessionRecord.local_only` (field 15) and
-`SessionRecord.routing_floor` (field 16) also require contract 17, so replicas
-cannot silently drop persisted execution restrictions. The session floor ratchets
-on append and survives folding and retention until Forget deletes the session;
-summary and title generation restore it from the loaded snapshot.
-
 `lobslaw-data-v17-local-only` is a manual 16 → 17 transition without new
 buckets or a backfill. It admits `WorkRestrictions.local_only` (field 3).
 Contract 17 covers storage only: it lets the cluster keep and carry the bit,
@@ -527,3 +521,24 @@ is safe. Recreate refused one-shot commitments after upgrading.
 
 Earlier deliveries already stored at contract 17 are not retroactively marked
 local-only; treat them as unrestricted and re-send or restrict going forward.
+
+### Contract 19 (session execution floor)
+
+`lobslaw-data-v19-session-floor` is a manual 18 → 19 transition without new
+buckets or a backfill. `Continuation.routing_min_trust_tier` (field 22),
+`SessionRecord.local_only` (field 15) and `SessionRecord.routing_floor` (field 16)
+require contract 19, so replicas
+cannot silently drop persisted execution restrictions. The session floor ratchets
+on append and survives folding and retention until Forget deletes the session;
+summary and title generation restore it from the loaded snapshot.
+
+Clusters already at contract 17 or 18 refuse session appends, direct session
+writes and saved continuations carrying these fields until 19 is active,
+including archive and share payloads. Older readers may retain unknown bytes
+but cannot enforce the floor when compacting retained text. Work restrictions
+remain gated at 17; RPC-only `RunTurnRequest.routing_min_trust_tier` and
+`RunTurnResponse.routing_min_trust_tier` carry routing metadata.
+
+Use `cluster upgrade status`, then manual `prepare` and `finalize` with
+`--target 19` after every member advertises support. A cluster at 17 must first
+complete the 18 transition. Contract 19 is not an automatic target.

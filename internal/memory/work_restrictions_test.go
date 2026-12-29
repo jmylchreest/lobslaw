@@ -440,7 +440,7 @@ func TestForwardLocalOnlyFromLaggingFollowerIsRetryable(t *testing.T) {
 	})
 }
 
-// SessionRecord.local_only needs contract 17 on every write path, and producers refuse rather than strip it.
+// SessionRecord.local_only needs contract 19 on every write path, and producers refuse rather than strip it.
 func TestSessionLocalOnlyContractGates(t *testing.T) {
 	t.Parallel()
 
@@ -452,8 +452,8 @@ func TestSessionLocalOnlyContractGates(t *testing.T) {
 	if field == nil {
 		t.Fatal("SessionRecord.local_only field not found")
 	}
-	if c := fieldContract(field); c != contractLocalOnly {
-		t.Fatalf("SessionRecord.local_only contract = %d, want %d", c, contractLocalOnly)
+	if c := fieldContract(field); c != contractSessionFloor {
+		t.Fatalf("SessionRecord.local_only contract = %d, want %d", c, contractSessionFloor)
 	}
 
 	record := &pb.SessionRecord{
@@ -462,7 +462,7 @@ func TestSessionLocalOnlyContractGates(t *testing.T) {
 		ChannelId: "chan-1",
 		LocalOnly: true,
 	}
-	if !containsLocalOnly(record.ProtoReflect()) {
+	if !containsLocalOnly(record.ProtoReflect(), 0) {
 		t.Fatal("containsLocalOnly failed to detect SessionRecord.LocalOnly")
 	}
 
@@ -471,7 +471,7 @@ func TestSessionLocalOnlyContractGates(t *testing.T) {
 		Channel:   "test",
 		ChannelId: "chan-1",
 	}
-	if containsLocalOnly(recordNoLocalOnly.ProtoReflect()) {
+	if containsLocalOnly(recordNoLocalOnly.ProtoReflect(), 0) {
 		t.Fatal("containsLocalOnly false positive on SessionRecord without LocalOnly")
 	}
 
@@ -565,24 +565,24 @@ func TestSessionLocalOnlyContractGates(t *testing.T) {
 		t.Fatal("contract 16 prepareWorkAudience accepted local_only session instead of refusing")
 	}
 
-	activateProvenanceContract(t, svc, contractLocalOnly)
+	activateProvenanceContract(t, svc, contractSessionFloor)
 
-	if err := validateContractEntry(directRecord, dataformat.ContractState{Active: contractLocalOnly}); err != nil {
-		t.Fatalf("contract 17 refused a direct SessionRecord with LocalOnly: %v", err)
+	if err := validateContractEntry(directRecord, dataformat.ContractState{Active: contractSessionFloor}); err != nil {
+		t.Fatalf("contract 19 refused a direct SessionRecord with LocalOnly: %v", err)
 	}
-	if err := validateContractEntry(directLocalOnly, dataformat.ContractState{Active: contractLocalOnly}); err != nil {
-		t.Fatalf("contract 17 refused SessionRecord with LocalOnly: %v", err)
+	if err := validateContractEntry(directLocalOnly, dataformat.ContractState{Active: contractSessionFloor}); err != nil {
+		t.Fatalf("contract 19 refused SessionRecord with LocalOnly: %v", err)
 	}
-	if err := validateContractEntry(archiveBatch, dataformat.ContractState{Active: contractLocalOnly}); err != nil {
-		t.Fatalf("contract 17 refused ArchiveBatch with local_only session: %v", err)
+	if err := validateContractEntry(archiveBatch, dataformat.ContractState{Active: contractSessionFloor}); err != nil {
+		t.Fatalf("contract 19 refused ArchiveBatch with local_only session: %v", err)
 	}
-	if err := validateContractEntry(shareBatch, dataformat.ContractState{Active: contractLocalOnly}); err != nil {
-		t.Fatalf("contract 17 refused ShareBatch with local_only session: %v", err)
+	if err := validateContractEntry(shareBatch, dataformat.ContractState{Active: contractSessionFloor}); err != nil {
+		t.Fatalf("contract 19 refused ShareBatch with local_only session: %v", err)
 	}
 
 	passed, err := svc.store.prepareWorkAudience(marshalRaw)
 	if err != nil {
-		t.Fatalf("contract 17 prepareWorkAudience refused local_only session: %v", err)
+		t.Fatalf("contract 19 prepareWorkAudience refused local_only session: %v", err)
 	}
 	var got pb.LogEntry
 	if err := proto.Unmarshal(passed, &got); err != nil {
@@ -590,9 +590,9 @@ func TestSessionLocalOnlyContractGates(t *testing.T) {
 	}
 	sessionAppend := got.GetSessionAppend()
 	if sessionAppend == nil || sessionAppend.GetSession() == nil {
-		t.Fatal("contract 17 prepareWorkAudience stripped the session append")
+		t.Fatal("contract 19 prepareWorkAudience stripped the session append")
 	}
 	if !sessionAppend.GetSession().GetLocalOnly() {
-		t.Fatal("contract 17 prepareWorkAudience stripped local_only flag")
+		t.Fatal("contract 19 prepareWorkAudience stripped local_only flag")
 	}
 }

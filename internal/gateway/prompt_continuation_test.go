@@ -408,7 +408,7 @@ func TestLegacyContinuationSeesEffectiveArguments(t *testing.T) {
 
 func TestConfirmationAndCheckpointKeepRoutingFloor(t *testing.T) {
 	t.Parallel()
-	asker, answerer := twoNodesAtContract(t, turn.BudgetCaps{}, 17)
+	asker, answerer := twoNodesAtContract(t, turn.BudgetCaps{}, memory.ContractSessionFloor)
 	t.Run("console approval", func(t *testing.T) {
 		runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1), floor: types.TrustLocal}
 		prompts := NewPromptRegistry()

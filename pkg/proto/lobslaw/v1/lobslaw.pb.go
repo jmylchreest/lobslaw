@@ -13039,9 +13039,9 @@ type SessionRecord struct {
 	// Runner-owned exposure survives derived work and cannot be cleared by model input.
 	UntrustedExposure bool `protobuf:"varint,14,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
 	// Sticky: set once any local-only turn is appended and kept until the session is deleted, so every
-	// fold and title of it stays on local providers. Gated behind data contract 17.
+	// fold and title of it stays on local providers. Gated behind data contract 19.
 	LocalOnly bool `protobuf:"varint,15,opt,name=local_only,json=localOnly,proto3" json:"local_only,omitempty"`
-	// Sticky execution floor survives retained content until deletion; needs data contract 17.
+	// Sticky execution floor survives retained content until deletion; needs data contract 19.
 	RoutingFloor  string `protobuf:"bytes,16,opt,name=routing_floor,json=routingFloor,proto3" json:"routing_floor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

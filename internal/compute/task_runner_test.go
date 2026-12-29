@@ -358,7 +358,7 @@ func TestTaskPauseRetainsRoutingFloor(t *testing.T) {
 	for _, floors := range [][2]types.TrustTier{{types.TrustUnset, types.TrustLocal}, {types.TrustLocal, types.TrustPrivate}} {
 		t.Run(floors[0].String()+"_request_"+floors[1].String()+"_response", func(t *testing.T) {
 			env := newTestEnv(t)
-			memorytest.ActivateLocalOnly(t, env.store)
+			memorytest.ActivateSessionFloor(t, env.store)
 			backend, err := memory.NewTaskApprovalStore(&taskTestLog{fsm: memory.NewFSM(env.store)}, env.store)
 			if err != nil {
 				t.Fatal(err)

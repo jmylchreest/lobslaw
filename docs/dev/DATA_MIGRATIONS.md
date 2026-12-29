@@ -42,7 +42,7 @@ pre-upgrade source using its original binary and keys instead.
 
 | Surface | Current | Historical handling |
 |---|---|---|
-| State database / physical snapshot | 14 (review history) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
+| State database / physical snapshot | 19 (session execution floor) | Unversioned known buckets: validate, preserve encrypted records, add manifest |
 | Raft command envelope | 1 | Explicit historical profile for colliding fields; additive version on new proposals |
 | Physical directory manifest | 1 | Missing manifest allowed only when historical interpretation is unambiguous or explicitly selected |
 | Portable knowledge archive | 2 | Schema 1 upgrades without inventing SourceID; owner/source mappings remain explicit |
@@ -58,9 +58,11 @@ rollout. The readable state/protocol pairs are 1 / `lobslaw-data-v1-main`,
 4 / `lobslaw-data-v4-watch`, 5 / `lobslaw-data-v5-bot-capacity`, 6 / `lobslaw-data-v6-work-audience`, 7 / `lobslaw-data-v7-connector-provenance`,
 8 / `lobslaw-data-v8-untrusted-exposure`, 9 / `lobslaw-data-v9-exposed-actions`,
 10 / `lobslaw-data-v10-work-restrictions`, 11 / `lobslaw-data-v11-review-state`,
-12 / `lobslaw-data-v12-review-retirement`, 13 / `lobslaw-data-v13-review-admissions`, and
-14 / `lobslaw-data-v14-review-history`.
-The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14,
+12 / `lobslaw-data-v12-review-retirement`, 13 / `lobslaw-data-v13-review-admissions`,
+14 / `lobslaw-data-v14-review-history`, 15 / `lobslaw-data-v15-task-restart`,
+16 / `lobslaw-data-v16-session-cas`, 17 / `lobslaw-data-v17-local-only`,
+18 / `lobslaw-data-v18-hearth-local-only`, and 19 / `lobslaw-data-v19-session-floor`.
+The ordered migration registry is 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14 → 15 → 16,
 but opening or migrating a contract-2 directory does not activate 3. Only an
 already-contract-3 historical directory takes that migration step. Online
 activation creates the outbox and commits its one-shot backfill with the contract

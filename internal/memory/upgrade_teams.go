@@ -52,6 +52,7 @@ var contractFeatures = map[uint32]string{
 	contractReviewRetirement:    "review retirement bound",
 	contractLocalOnly:           "local-only work",
 	contractHearthLocalOnly:     "hearth local-only",
+	contractSessionFloor:        "session execution floor",
 }
 
 // LogEntry payload field numbers of the review records.
@@ -65,10 +66,12 @@ const (
 // cyclomatic complexity under the linter ceiling; the lookup runs ahead of
 // the number ranges below, so precedence is unchanged.
 var namedFieldContracts = map[[2]string]uint32{
-	{"WorkRestrictions", "local_only"}:         contractLocalOnly,
-	{"SessionRecord", "routing_floor"}:         contractLocalOnly,
-	{"SessionRecord", "local_only"}:            contractLocalOnly,
-	{"Continuation", "routing_min_trust_tier"}: contractLocalOnly,
+	{"WorkRestrictions", "local_only"}:            contractLocalOnly,
+	{"SessionRecord", "routing_floor"}:            contractSessionFloor,
+	{"SessionRecord", "local_only"}:               contractSessionFloor,
+	{"Continuation", "routing_min_trust_tier"}:    contractSessionFloor,
+	{"RunTurnRequest", "routing_min_trust_tier"}:  contractSessionFloor,
+	{"RunTurnResponse", "routing_min_trust_tier"}: contractSessionFloor,
 }
 
 // fieldContract is the contract that introduced a field. These change
