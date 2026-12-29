@@ -48,7 +48,7 @@ func hearthInboxID(j hearth.Job) string {
 	return id.String()
 }
 
-func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment, text string) error {
+func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment, text string, localOnly bool) error {
 	if n.hearth == nil || c.Params["channel"] != "bot" || c.Owner != "bot:"+c.Params["chat_id"] {
 		return errors.New("reminder has no owned Hob conversation")
 	}
@@ -56,7 +56,7 @@ func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment,
 	if err != nil || bot.GetOwner() == "" || n.identityResolver().Resolve(c.CreatedFor).String() != bot.GetOwner() {
 		return errors.New("reminder no longer belongs to this workspace")
 	}
-	_, err = n.hearth.PostReminder(ctx, bot.GetOwner(), bot.GetId(), bot.GetGroupId(), c.Id, strings.TrimSpace(text), c.GetWorkRestrictions().GetLocalOnly())
+	_, err = n.hearth.PostReminder(ctx, bot.GetOwner(), bot.GetId(), bot.GetGroupId(), c.Id, strings.TrimSpace(text), localOnly)
 	return err
 }
 

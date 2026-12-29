@@ -1358,7 +1358,7 @@ func (n *Node) runTaskAsAgentTurn(ctx context.Context, task *lobslawv1.Scheduled
 // round-trip the description as the prompt body).
 func (n *Node) runCommitmentAsAgentTurn(ctx context.Context, c *lobslawv1.AgentCommitment) error {
 	if text := c.Params["reminder"]; text != "" {
-		return n.deliverHearthReminder(ctx, c, text)
+		return n.deliverHearthReminder(ctx, c, text, c.GetWorkRestrictions().GetLocalOnly())
 	}
 	prompt := c.Params["prompt"]
 	if prompt == "" {
@@ -1379,7 +1379,9 @@ func (n *Node) runCommitmentAsAgentTurn(ctx context.Context, c *lobslawv1.AgentC
 		return fmt.Errorf("commitment %q requires interactive approval; scheduled run did not complete: %s", c.Id, resp.ConfirmationReason)
 	}
 	if n.hearth != nil && c.Params["channel"] == "bot" && strings.TrimSpace(resp.Reply) != "" {
-		return n.deliverHearthReminder(ctx, c, resp.Reply)
+		// A turn that escalated to local-only mid-flight must keep that restriction on its reply.
+		localOnly := c.GetWorkRestrictions().GetLocalOnly() || resp.WorkRestrictions.GetLocalOnly()
+		return n.deliverHearthReminder(ctx, c, resp.Reply, localOnly)
 	}
 	n.log.Info("scheduler: agent commitment completed",
 		"commitment_id", c.Id,
