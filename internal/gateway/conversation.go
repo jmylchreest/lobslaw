@@ -11,6 +11,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // chatHistoryDefaults chosen so a chatty user gets several rounds of
@@ -212,8 +213,10 @@ func (c *conversationLog) appendTurn(ctx context.Context, ref SessionRef, turnID
 }
 
 type compactionJob struct {
-	pending bool
-	usage   *turn.ContextUsage
+	pending      bool
+	usage        *turn.ContextUsage
+	floor        types.TrustTier
+	restrictions *pb.WorkRestrictions
 }
 
 // Keep one job per session. Appends during a fold coalesce into one
@@ -228,9 +231,11 @@ func (c *conversationLog) compact(ctx context.Context, ref SessionRef) {
 	defer c.compactMu.Unlock()
 	if job := c.compactions[key]; job != nil {
 		job.pending, job.usage = true, usage
+		job.floor = turn.StrongerFloor(job.floor, turn.RoutingFloorFrom(ctx))
+		job.restrictions = turn.CombineRestrictions(job.restrictions, turn.RestrictionsFrom(ctx))
 		return
 	}
-	job := new(compactionJob)
+	job := &compactionJob{floor: turn.RoutingFloorFrom(ctx), restrictions: turn.RestrictionsFrom(ctx)}
 	c.compactions[key] = job
 	if !c.background.Go(context.WithoutCancel(ctx), func(ctx context.Context) {
 		c.runCompaction(ctx, ref, key, job, usage)
@@ -269,6 +274,7 @@ func (c *conversationLog) runCompaction(ctx context.Context, ref SessionRef, key
 			return
 		}
 		usage, job.pending = job.usage, false
+		ctx = turn.WithRoutingFloor(turn.WithRestrictions(ctx, job.restrictions), job.floor)
 		c.compactMu.Unlock()
 	}
 }
