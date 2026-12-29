@@ -1,19 +1,16 @@
 package gateway
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/bots"
 	"github.com/jmylchreest/lobslaw/internal/console"
-	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -148,27 +145,6 @@ func (s *Server) handleBotItem(w http.ResponseWriter, r *http.Request, id string
 // indistinguishable from "set instructions to empty", and clearing a
 // bot's brief by editing its display name is the kind of surprise a
 // GUI should be incapable of.
-// mayUseGroup reports whether the caller may put a bot into a team.
-//
-// The destination half of the question. mayModifyBot answers "may you
-// touch this bot", which is about where it IS — and on a move the
-// interesting team is the one it is going TO. Without this, creating
-// a bot inside somebody else's team, or moving one into it, both
-// walked straight past the guard that exists to stop exactly that.
-func (s *Server) mayUseGroup(r *http.Request, groupID string) bool {
-	if s.cfg.Groups == nil {
-		return false
-	}
-	if strings.TrimSpace(groupID) == "" {
-		return false
-	}
-	group, err := s.cfg.Groups.Get(r.Context(), groupID)
-	if err != nil {
-		return false
-	}
-	return groupMayModify(group, s.principalOf(r))
-}
-
 // Bot ownership is authoritative even when the group record is unavailable.
 // Group membership must never make an unowned bot public.
 func (s *Server) mayModifyBot(r *http.Request, botID string) bool {
@@ -336,42 +312,6 @@ func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"items": rows})
-}
-
-func sortInboxDescending(items []inboxItemJSON) {
-	slices.SortFunc(items, func(a, b inboxItemJSON) int { return cmp.Compare(b.ID, a.ID) })
-}
-
-// Keep only the newest candidates between bounded batches, including when an
-// InboxAPI implementation returns more than the requested per-bot limit.
-func collectActivity(out []inboxItemJSON, items []*lobslawv1.ConsoleInboxItem, limit int) []inboxItemJSON {
-	for len(items) > 0 {
-		n := min(limit, len(items))
-		for _, item := range items[:n] {
-			out = append(out, inboxSummaryToJSON(item))
-		}
-		sortInboxDescending(out)
-		if len(out) > limit {
-			clear(out[limit:])
-			out = out[:limit]
-		}
-		items = items[n:]
-	}
-	return out
-}
-
-func inboxSummaryToJSON(item *lobslawv1.ConsoleInboxItem) inboxItemJSON {
-	return inboxItemJSON{
-		ID: item.GetId(), Recipient: item.GetRecipient(), Sender: item.GetSender(),
-		Kind: item.GetKind(), Subject: item.GetSubject(), Priority: item.GetPriority(),
-		Status: item.GetStatus(), Result: item.GetResult(), Error: item.GetError(),
-		Attempts: item.GetAttempts(), CorrelationID: item.GetCorrelationId(),
-		SessionID: item.GetSessionId(), TaskID: item.GetTaskId(), RequestedBy: item.GetRequestedBy(),
-		OriginTurnID: item.GetOriginTurnId(),
-		ToolsUsed:    item.GetToolsUsed(), TokensUsed: item.GetTokensUsed(), CostUSD: item.GetCostUsd(),
-		CreatedAt: item.GetCreatedAt(), CompletedAt: item.GetCompletedAt(),
-		Revision: item.GetRevision(), TruncatedFields: item.GetTruncatedFields(), DetailPath: item.GetDetailPath(),
-	}
 }
 
 func respondJSON(w http.ResponseWriter, status int, body any) {

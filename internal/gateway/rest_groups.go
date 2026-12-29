@@ -5,10 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/jmylchreest/lobslaw/internal/bots"
 	"github.com/jmylchreest/lobslaw/internal/console"
 	"github.com/jmylchreest/lobslaw/internal/identity"
-	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 // GroupAPI is the teams registry as the gateway needs it.
@@ -125,14 +123,6 @@ func groupStatusFor(err error) int {
 	default:
 		return http.StatusInternalServerError
 	}
-}
-
-// groupMayModify mirrors bots.MayModifyGroup, which fails closed: an
-// empty principal is nobody and an empty owner is nobody, so an
-// unowned team is inaccessible rather than public. Ownership must have
-// been established explicitly (see ensureOwnersTeam).
-func groupMayModify(rec *lobslawv1.GroupRecord, principal string) bool {
-	return bots.MayModifyGroup(rec, principal)
 }
 
 // principalOf is who is making this request, or empty for an
