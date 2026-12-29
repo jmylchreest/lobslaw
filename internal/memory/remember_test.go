@@ -38,6 +38,25 @@ func ownedCtx() context.Context {
 	})
 }
 
+// LocalOnly is the one door check: Remember refuses before any raft apply
+// or outbox write, so a local-only turn cannot leak its memory to a remote
+// embedder through a background context carrying no restriction.
+func TestRememberRefusesLocalOnly(t *testing.T) {
+	t.Parallel()
+
+	raft := &captureApplier{}
+	ctx := turn.WithRestrictions(ownedCtx(), &lobslawv1.WorkRestrictions{LocalOnly: true})
+	_, err := Remember(ctx, raft, fixedEmbedder{}, 0, &lobslawv1.EpisodicRecord{
+		Event: "secret meeting", Context: "The CEO said the deal is off.",
+	})
+	if !errors.Is(err, turn.ErrLocalOnly) {
+		t.Fatalf("Remember under LocalOnly = %v; want ErrLocalOnly", err)
+	}
+	if len(raft.entries) != 0 {
+		t.Errorf("LocalOnly turn applied %d entries; must refuse before raft apply or outbox write", len(raft.entries))
+	}
+}
+
 // Everything a complete memory needs, in one place.
 //
 // There used to be three doors — conversation ingest, Service.EpisodicAdd

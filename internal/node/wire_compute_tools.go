@@ -223,6 +223,7 @@ func (n *Node) wireEmbedder() (compute.EmbeddingProvider, error) {
 		APIKey:        embKey,
 		Model:         n.cfg.Compute.Embeddings.Model,
 		Dims:          n.cfg.Compute.Embeddings.Dims,
+		TrustTier:     n.cfg.Compute.Embeddings.TrustTier,
 		Logger:        n.log,
 	})
 	if err != nil {

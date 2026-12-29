@@ -9,6 +9,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // The embedding path had five switch sites on an EmbeddingFormat and
@@ -322,5 +326,100 @@ func TestNoAPIKeyMeansNoAuthorizationHeader(t *testing.T) {
 	}
 	if *auth != "" {
 		t.Errorf("Authorization = %q with no API key configured", *auth)
+	}
+}
+
+// LocalOnly must refuse remote embedding calls before dispatch.
+func TestLocalOnlyEmbeddingMethods(t *testing.T) {
+	t.Parallel()
+	var requests int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := NewEmbeddingClient(EmbeddingClientConfig{
+		Endpoint: srv.URL, Model: "m", Dims: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := turn.WithRestrictions(t.Context(), &pb.WorkRestrictions{LocalOnly: true})
+	if _, err := c.Embed(ctx, "secret"); !errors.Is(err, ErrLocalOnly) {
+		t.Errorf("Embed under LocalOnly = %v; want ErrLocalOnly (the secret would leave the machine)", err)
+	}
+	if _, err := c.EmbedQuery(ctx, "query"); !errors.Is(err, ErrLocalOnly) {
+		t.Errorf("EmbedQuery under LocalOnly = %v; want ErrLocalOnly", err)
+	}
+	if _, err := c.EmbedBatch(ctx, []string{"a", "b"}); !errors.Is(err, ErrLocalOnly) {
+		t.Errorf("EmbedBatch under LocalOnly = %v; want ErrLocalOnly", err)
+	}
+	if requests != 0 {
+		t.Errorf("%d HTTP requests were dispatched; LocalOnly must refuse before dispatch", requests)
+	}
+}
+
+// The LocalOnly guard is tier-aware: an embedder explicitly declared
+// "local" may serve a local-only turn because its traffic never leaves
+// the machine either. Everything else — unset (the backward-compatible
+// default), public, between the named tiers, out of range — still
+// refuses, because an unset tier is unknown trust and fails closed.
+func TestLocalOnlyEmbeddingMethodsRespectTrustTier(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		tier       types.TrustTier
+		wantRefuse bool
+	}{
+		{name: "unset refuses", tier: types.TrustUnset, wantRefuse: true},
+		{name: "public refuses", tier: types.TrustPublic, wantRefuse: true},
+		{name: "below-local refuses", tier: types.TrustTier(50), wantRefuse: true},
+		{name: "out-of-range refuses", tier: types.MaxTrustTier + 1, wantRefuse: true},
+		{name: "local serves", tier: types.TrustLocal, wantRefuse: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests int
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests++
+				_, _ = w.Write([]byte(`{"data":[{"index":0,"embedding":[0.5,0.6]},{"index":1,"embedding":[0.7,0.8]}]}`))
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := NewEmbeddingClient(EmbeddingClientConfig{
+				Endpoint: srv.URL, Model: "m", Dims: 2, TrustTier: tc.tier,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := turn.WithRestrictions(t.Context(), &pb.WorkRestrictions{LocalOnly: true})
+
+			if _, err := c.Embed(ctx, "secret"); errors.Is(err, ErrLocalOnly) != tc.wantRefuse {
+				t.Errorf("Embed at tier %d = %v; wantRefuse = %v", int(tc.tier), err, tc.wantRefuse)
+			}
+			vecs, err := c.EmbedBatch(ctx, []string{"secret", "secret"})
+			if errors.Is(err, ErrLocalOnly) != tc.wantRefuse {
+				t.Errorf("EmbedBatch at tier %d = %v; wantRefuse = %v", int(tc.tier), err, tc.wantRefuse)
+			}
+			if tc.wantRefuse {
+				if vecs != nil {
+					t.Errorf("%d vectors returned under a refusal at tier %d", len(vecs), int(tc.tier))
+				}
+				if requests != 0 {
+					t.Errorf("%d HTTP requests dispatched at tier %d; LocalOnly must refuse before dispatch", requests, int(tc.tier))
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("an embedder declared local still refused: %v", err)
+				}
+				if len(vecs) != 2 {
+					t.Errorf("EmbedBatch at TrustLocal returned %d vectors, want 2", len(vecs))
+				}
+				if requests == 0 {
+					t.Error("an embedder declared local dispatched nothing under LocalOnly")
+				}
+			}
+		})
 	}
 }

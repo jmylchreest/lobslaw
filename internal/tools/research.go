@@ -53,7 +53,7 @@ func ResearchToolDefs() []*types.ToolDef {
 		{
 			Name:        "research_start",
 			Path:        compute.BuiltinScheme + "research_start",
-			Description: fmt.Sprintf("Run a multi-step deep-research task in the background. Use for 'find me everything about X', 'compare these approaches', 'what's the current state of Y' — questions that need multiple searches + cross-referencing. For single quick lookups, prefer web_search; for one specific page, prefer fetch_url. Pipeline: planner decomposes the question into sub-questions, workers run web_search + fetch_url per sub-question, a synthesiser writes the report to memory (tagged research:<id>) and notifies the user on the originating channel when done (typically 1–3 minutes). Pass question (free text) and optional depth (1-%d, default %d — controls sub-question count + total tool budget). Returns the task id.\n\nResearch tasks are stored as commitments. Track their status with commitment_list (filter by handler='research:run' or look at the Reason field starting with 'deep-research run for:'); cancel one with commitment_cancel(id=<task_id>). The completed report lands in memory and is searchable via memory_search; reference it by the memory_id returned in the completion notification.", research.MaxDepth, research.DefaultDepth),
+			Description: fmt.Sprintf("Run a multi-step deep-research task in the background. Unavailable in local-only turns; otherwise reports are saved to memory. Use for 'find me everything about X', 'compare these approaches', 'what's the current state of Y' — questions that need multiple searches + cross-referencing. For single quick lookups, prefer web_search; for one specific page, prefer fetch_url. Pipeline: planner decomposes the question into sub-questions, workers run web_search + fetch_url per sub-question, a synthesiser writes the report to memory (tagged research:<id>) and notifies the user on the originating channel when done (typically 1–3 minutes). Pass question (free text) and optional depth (1-%d, default %d — controls sub-question count + total tool budget). Returns the task id.\n\nResearch tasks are stored as commitments. Track their status with commitment_list (filter by handler='research:run' or look at the Reason field starting with 'deep-research run for:'); cancel one with commitment_cancel(id=<task_id>). The completed report lands in memory and is searchable via memory_search; reference it by the memory_id returned in the completion notification.", research.MaxDepth, research.DefaultDepth),
 			ParametersSchema: []byte(fmt.Sprintf(`{
 				"type": "object",
 				"properties": {
@@ -70,6 +70,9 @@ func ResearchToolDefs() []*types.ToolDef {
 
 func newResearchStartHandler(raft memoryRaftApplier) compute.BuiltinFunc {
 	return func(ctx context.Context, args map[string]string) ([]byte, int, error) {
+		if turn.RestrictionsFrom(ctx).GetLocalOnly() {
+			return nil, 2, fmt.Errorf("research_start: research cannot run for local-only work yet: %w", compute.ErrLocalOnly)
+		}
 		question := strings.TrimSpace(args["question"])
 		if question == "" {
 			return nil, 2, errors.New("research_start: question is required")

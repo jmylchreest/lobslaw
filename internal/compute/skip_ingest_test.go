@@ -32,6 +32,26 @@ func TestSkipEpisodicIngestStoresNothing(t *testing.T) {
 	}
 }
 
+// A LocalOnly turn must not be ingested at all: ingestion queues the
+// turn's text into the embedding outbox, which drains to the remote
+// provider. Suppressing at the turn boundary is what keeps the text
+// local; a suppression downstream of the queue would come too late.
+func TestSkipEpisodicIngestLocalOnlyStoresNothing(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ingester := newCapturingIngester()
+		a := &Agent{cfg: AgentConfig{EpisodicIngester: ingester}}
+		ctx := turn.WithProvenance(localOnly(t), turn.ProvenanceClean)
+		a.maybeIngestTurn(ctx, ProcessMessageRequest{Message: "secret"}, "reply", nil)
+		synctest.Wait()
+		select {
+		case <-ingester.got:
+			t.Fatal("a LocalOnly turn was ingested; its text could reach the embedding outbox")
+		default:
+		}
+	})
+}
+
 func TestSkipEpisodicIngestSurvivesTheRemoteRunner(t *testing.T) {
 	t.Parallel()
 	if !requestFromProto(requestToProto(turn.Request{SkipEpisodicIngest: true})).SkipEpisodicIngest {

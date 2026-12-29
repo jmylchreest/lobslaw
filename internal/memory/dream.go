@@ -556,7 +556,8 @@ func (d *DreamRunner) digestCommitments(now time.Time) (int, int, error) {
 		}
 		// Stamped browser reminders are also chat receipts. Keep their
 		// original turn association and terminal status out of digestion.
-		if c.ConnectorProvenance == turn.ProvenanceDerived || c.Status != "done" || chatCommitmentScope(&c) != "" {
+		// Digests enter the embedding outbox, which cannot retain a commitment's local-only restriction.
+		if c.GetWorkRestrictions().GetLocalOnly() || c.ConnectorProvenance == turn.ProvenanceDerived || c.Status != "done" || chatCommitmentScope(&c) != "" {
 			return nil
 		}
 		if c.DueAt == nil {

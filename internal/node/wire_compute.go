@@ -1168,6 +1168,9 @@ func (n *Node) registerResearchHandler() {
 // to the research.Coordinator. Tool list captured at fire time so
 // any MCP tools registered after boot are picked up.
 func (n *Node) runResearchCommitment(ctx context.Context, c *lobslawv1.AgentCommitment) error {
+	if c.GetWorkRestrictions().GetLocalOnly() {
+		return fmt.Errorf("research: research cannot run for local-only work yet: %w", compute.ErrLocalOnly)
+	}
 	question := c.Params["question"]
 	if question == "" {
 		return fmt.Errorf("research: commitment %q missing question", c.Id)

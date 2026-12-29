@@ -37,6 +37,15 @@ type RaftApplier = raftForwarder
 // is what makes the door hard to use wrongly: a caller that forgets
 // gets the right answer rather than a silent hole.
 func Remember(ctx context.Context, raft RaftApplier, embedder Embedder, timeout time.Duration, rec *lobslawv1.EpisodicRecord) (string, error) {
+	// Every episodic write reaches the embed outbox, so local-only work is refused here, whatever wrote it.
+	if turn.RestrictionsFrom(ctx).GetLocalOnly() {
+		return "", fmt.Errorf("remember: %w", turn.ErrLocalOnly)
+	}
+	return remember(ctx, raft, embedder, timeout, rec)
+}
+
+// remember shares persistence with Dream, whose merge inputs are already stored memories.
+func remember(ctx context.Context, raft RaftApplier, embedder Embedder, timeout time.Duration, rec *lobslawv1.EpisodicRecord) (string, error) {
 	if raft == nil {
 		return "", errors.New("remember: no raft")
 	}

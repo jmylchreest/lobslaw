@@ -11,6 +11,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/hearth"
 	"github.com/jmylchreest/lobslaw/internal/identity"
+	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/memory/memorytest"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -22,8 +23,7 @@ import (
 // so a delivery made from a local-only turn cannot surface in chat.
 func TestHobDeliveryStampsLocalOnlyVersion(t *testing.T) {
 	n := bootHearthProgressNode(t, compute.NewMockProvider())
-	// The delivery gate refuses local-only work below data contract 18.
-	memorytest.ActivateContracts(t, n.raft, 18)
+	memorytest.ActivateContracts(t, n.raft, memory.ContractHearthLocalOnly)
 	tool, ok := n.builtinsRegistry.Get("post_hob_delivery")
 	if !ok {
 		t.Fatal("post_hob_delivery is not registered")

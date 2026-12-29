@@ -856,3 +856,53 @@ func TestDreamConsolidationPreservesSameTimestampAttempts(t *testing.T) {
 		t.Fatalf("attempt summaries were overwritten: %v", seen)
 	}
 }
+
+func TestDreamDigestExcludesLocalOnlyCommitments(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceStack(t)
+	activateProvenanceContract(t, svc, contractLocalOnly)
+	now := fixedNow()
+	for _, id := range []string{"plain", "local"} {
+		c := &lobslawv1.AgentCommitment{Id: id, Owner: "user:alice", Status: "done", DueAt: timestamppb.New(now.Add(-48 * time.Hour)), Reason: id + " findings"}
+		if id == "local" {
+			c.WorkRestrictions = &lobslawv1.WorkRestrictions{LocalOnly: true}
+		}
+		raw, err := proto.Marshal(&lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_PUT, Id: id, Payload: &lobslawv1.LogEntry_Commitment{Commitment: c}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := svc.raft.ApplyOrForward(t.Context(), raw, applyTimeout)
+		if err != nil || res != nil {
+			t.Fatalf("seed commitment: %v %v", res, err)
+		}
+	}
+	d := NewDreamRunner(svc.raft, svc.store, nil, DreamConfig{Now: fixedNow}, nil)
+	deleted, digests, err := d.digestCommitments(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 1 || digests != 1 {
+		t.Errorf("deleted=%d digests=%d, want only the plain commitment digested", deleted, digests)
+	}
+	if _, err := svc.store.Get(BucketCommitments, "local"); err != nil {
+		t.Errorf("local commitment lost: %v", err)
+	}
+	if _, err := svc.store.Get(BucketCommitments, "plain"); !IsNotFound(err) {
+		t.Errorf("plain commitment survived: %v", err)
+	}
+	embedder := &outboxEmbedder{embed: func(_ context.Context, text string) ([]float32, error) {
+		if strings.Contains(text, "local findings") || !strings.Contains(text, "plain findings") {
+			t.Errorf("remote embedder received wrong digest: %s", text)
+		}
+		return []float32{1, 0}, nil
+	}}
+	d.embedder = embedder
+	requireOutboxStats(t, svc.store, 1, 0)
+	if err := d.drainEmbeddings(t.Context(), now); err != nil {
+		t.Fatal(err)
+	}
+	if embedder.calls != 1 {
+		t.Errorf("embed calls=%d, want one plain digest", embedder.calls)
+	}
+	requireOutboxStats(t, svc.store, 0, 0)
+}

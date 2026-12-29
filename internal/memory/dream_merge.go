@@ -223,7 +223,8 @@ func (d *DreamRunner) mergeCluster(
 		Owner:               owner,
 		Visibility:          strictestClusterVisibility(c),
 	}
-	id, err := Remember(ctx, d.raft, d.embedder, applyTimeout, merged)
+	// Only stored cluster content enters a merge; retain the turn context for embedding and cancellation.
+	id, err := remember(ctx, d.raft, d.embedder, applyTimeout, merged)
 	if err != nil {
 		return "", fmt.Errorf("write consolidated memory: %w", err)
 	}
