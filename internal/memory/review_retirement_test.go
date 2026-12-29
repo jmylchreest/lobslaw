@@ -229,29 +229,7 @@ func TestReviewRetirementBucketAbsentBelow12(t *testing.T) {
 }
 
 func TestReviewRetirementStateIsIdenticalAcrossVoters(t *testing.T) {
-	voters := reviewVoters{{id: "a"}, {id: "b"}, {id: "c"}}
-	for _, v := range voters {
-		v.dir = t.TempDir()
-		var err error
-		if v.key, err = crypto.GenerateKey(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	voters.start(t, true)
-	t.Cleanup(func() {
-		for _, v := range voters {
-			if v.node != nil {
-				v.stop()
-			}
-		}
-	})
-	waitTestRaftLeader(t, voters[0].node)
-	for _, v := range voters[1:] {
-		if err := voters[0].node.AddVoter(raft.ServerID(v.id), raft.ServerAddress(v.id)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	waitTestRaftLeader(t, voters[0].node)
+	voters := newReviewVoters(t)
 
 	// Every voter starts at contract 11 with the same history, then retires through Raft.
 	for _, v := range voters {

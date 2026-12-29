@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/raft"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -16,34 +15,13 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/discovery"
-	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // TestForwardedReviewRejectionIsDefinite pins that a leader refusal other than a conflict is not reported as a retryable forwarding failure.
 func TestForwardedReviewRejectionIsDefinite(t *testing.T) {
-	voters := reviewVoters{{id: "a"}, {id: "b"}, {id: "c"}}
-	for _, v := range voters {
-		v.dir = t.TempDir()
-		var err error
-		if v.key, err = crypto.GenerateKey(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	voters.start(t, true)
-	t.Cleanup(func() {
-		for _, v := range voters {
-			v.stop()
-		}
-	})
-	waitTestRaftLeader(t, voters[0].node)
-	for _, v := range voters[1:] {
-		if err := voters[0].node.AddVoter(raft.ServerID(v.id), raft.ServerAddress(v.id)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	waitTestRaftLeader(t, voters[0].node)
+	voters := newReviewVoters(t)
 
 	listen := map[string]string{}
 	for _, v := range voters {
