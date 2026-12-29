@@ -86,6 +86,30 @@ func TestSanitiseNamePreservesCurlyApostrophe(t *testing.T) {
 	}
 }
 
+func TestSanitiseNamePreservesJoiners(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"گل\u200cناز", "گل\u200dناز"} {
+		got, err := SanitiseName(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != name {
+			t.Errorf("got %q, want %q", got, name)
+		}
+	}
+}
+
+func TestSanitiseNameCleansWhitespaceControlsAndBackticks(t *testing.T) {
+	t.Parallel()
+	got, err := SanitiseName(" \t`Ada`\x00\n O’Brien  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "Ada O’Brien" {
+		t.Errorf("got %q, want %q", got, "Ada O’Brien")
+	}
+}
+
 func TestSanitiseNameRejectsMarkdown(t *testing.T) {
 	t.Parallel()
 	if _, err := SanitiseName("[Lobs](evil.com)"); err == nil {

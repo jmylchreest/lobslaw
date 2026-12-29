@@ -2,8 +2,10 @@ package soul
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -196,6 +198,64 @@ func TestRemoveFragmentSubstring(t *testing.T) {
 	}
 	if got := a.ListFragments(); len(got) != 1 || got[0] != "prefers tea" {
 		t.Errorf("post-remove fragments wrong: %v", got)
+	}
+}
+
+func TestRemoveFragmentRetainedText(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		fragments []string
+		needle    string
+		removed   string
+		want      []string
+		wantErr   string
+	}{
+		{"literal first", []string{"likes (rugby)", "likes [rugby]"}, " [RUGBY] ", "likes [rugby]", []string{"likes (rugby)"}, ""},
+		{"ambiguous cleaned", []string{"likes (rugby)", "likes [rugby]"}, "<rugby>", "", []string{"likes (rugby)", "likes [rugby]"}, "multiple fragments matched; use a more specific needle"},
+		{"unique cleaned", []string{"likes (rugby)", "likes tea"}, "[rugby]", "likes (rugby)", []string{"likes tea"}, ""},
+		{"first literal", []string{"likes rugby", "plays rugby"}, "rugby", "likes rugby", []string{"plays rugby"}, ""},
+		{"literal before empty cleaning", []string{"likes `rugby`"}, "`", "likes `rugby`", []string{}, ""},
+		{"no match", []string{"likes tea"}, "rugby", "", []string{"likes tea"}, "no fragment matched"},
+		{"empty list", []string{}, "rugby", "", []string{}, "no fragment matched"},
+		{"empty needle", []string{"likes rugby"}, " \t ", "", []string{"likes rugby"}, "needle empty"},
+		{"cleaned empty", []string{"likes rugby"}, "`", "", []string{"likes rugby"}, "needle empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a, store := newTestAdjuster(t)
+			if err := store.Put(t.Context(), &TuneState{Fragments: &tc.fragments}); err != nil {
+				t.Fatal(err)
+			}
+			before, err := store.Get(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			removed, err := a.RemoveFragment(t.Context(), tc.needle)
+			if tc.wantErr != "" {
+				if err == nil || err.Error() != tc.wantErr {
+					t.Fatalf("error = %v, want %q", err, tc.wantErr)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantErr == ErrAmbiguousFragment.Error() && !errors.Is(err, ErrAmbiguousFragment) {
+				t.Errorf("error = %v, want ErrAmbiguousFragment", err)
+			}
+			if removed != tc.removed {
+				t.Errorf("removed = %q, want %q", removed, tc.removed)
+			}
+			persisted, err := store.Get(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if persisted == nil || persisted.Fragments == nil || !slices.Equal(*persisted.Fragments, tc.want) {
+				t.Fatalf("stored fragments = %+v, want %v", persisted, tc.want)
+			}
+			if tc.wantErr != "" && persisted.Revision != before.Revision {
+				t.Errorf("rejected removal wrote revision %d, was %d", persisted.Revision, before.Revision)
+			}
+		})
 	}
 }
 

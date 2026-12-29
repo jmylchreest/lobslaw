@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 )
@@ -42,9 +43,23 @@ func SanitiseFragment(in string) (string, error) {
 // single spaces, no markdown anywhere.
 func SanitiseName(in string) (string, error) {
 	const maxNameLen = 30
-	cleaned, err := SanitiseFragment(in)
-	if err != nil {
-		return "", fmt.Errorf("name: %w", err)
+	if in == "" {
+		return "", errors.New("name: fragment empty")
+	}
+	// Names are quoted labels, so preserve joiners rather than applying fragment normalisation.
+	cleaned := strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsControl(r), unicode.IsSpace(r):
+			return ' '
+		case r == '`':
+			return -1
+		default:
+			return r
+		}
+	}, in)
+	cleaned = strings.Join(strings.Fields(cleaned), " ")
+	if cleaned == "" {
+		return "", errors.New("name: fragment empty after sanitisation")
 	}
 	if strings.ContainsAny(cleaned, "*_~[](){}<>#|") {
 		return "", errors.New("name contains markdown control characters")
