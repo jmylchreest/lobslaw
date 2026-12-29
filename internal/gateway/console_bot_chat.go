@@ -219,10 +219,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 			return nil
 		}
 
-		req.Spent = resp.BudgetState
-		req.WorkRestrictions = turn.CombineRestrictions(req.WorkRestrictions, resp.WorkRestrictions)
-		req.UntrustedExposure = req.UntrustedExposure || resp.UntrustedExposure
-		req.ConnectorProvenance = turn.CombineProvenance(req.ConnectorProvenance, resp.ConnectorProvenance)
+		req = continuationRequest(req, resp)
 		resumeCtx := turn.WithTurnApproval(ctx, resp.ConfirmationAction, resp.ConfirmationResource)
 		resumed, rerr := s.runner.Resume(resumeCtx, req, resp.Messages)
 		rerr = leaseExecutionError(resumeCtx, rerr)

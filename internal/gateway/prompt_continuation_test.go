@@ -1,11 +1,13 @@
 package gateway
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/hashicorp/raft"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/identity"
@@ -13,6 +15,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/memory/memorytest"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -26,6 +29,11 @@ import (
 // second also stands in for the same node after a restart: it shares
 // no in-process state with the first.
 func twoNodes(t *testing.T, caps compute.BudgetCaps) (asker, answerer *RaftPrompts) {
+	t.Helper()
+	return twoNodesAtContract(t, caps, 2)
+}
+
+func twoNodesAtContract(t *testing.T, caps turn.BudgetCaps, contract uint32) (*RaftPrompts, *RaftPrompts) {
 	t.Helper()
 	dataDir := t.TempDir()
 	key, err := crypto.GenerateKey()
@@ -52,6 +60,7 @@ func twoNodes(t *testing.T, caps compute.BudgetCaps) (asker, answerer *RaftPromp
 	if err := node.WaitForLeader(t.Context(), 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
+	memorytest.ActivateContracts(t, node, contract)
 	mk := func(id string) *RaftPrompts {
 		ps, err := memory.NewPromptStore(memory.PromptStoreConfig{Raft: node, Store: store})
 		if err != nil {
@@ -394,5 +403,123 @@ func TestLegacyContinuationSeesEffectiveArguments(t *testing.T) {
 	}
 	if legacy.Messages[1].ToolCalls[0].Arguments != `{"path":"rewritten"}` {
 		t.Fatal("legacy resume lost effective input")
+	}
+}
+
+func TestConfirmationAndCheckpointKeepRoutingFloor(t *testing.T) {
+	t.Parallel()
+	asker, answerer := twoNodesAtContract(t, turn.BudgetCaps{}, 17)
+	t.Run("console approval", func(t *testing.T) {
+		runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1), floor: types.TrustLocal}
+		prompts := NewPromptRegistry()
+		server := NewServer(RESTConfig{
+			Prompts: prompts,
+			Bots:    &memBots{recs: map[string]*pb.BotRecord{"worker": {Id: "worker", Owner: "user:alice", Enabled: true}}},
+		}, runner)
+		emit := func(name string, event proto.Message) {
+			if name == "needs_confirmation" {
+				id := event.(*pb.ConsoleConfirmation).GetPromptId()
+				if err := prompts.Resolve(id, PromptApproved, PromptScopeOnce); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		err := server.runBotChat(t.Context(), &types.Claims{UserID: "alice"}, "worker", "write", "", botChatJob{}, nil, func() (chatEmitter, error) { return emit, nil }, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case req := <-runner.resumed:
+			if req.RoutingFloor != types.TrustLocal {
+				t.Fatalf("console approval lost routing floor: %v", req.RoutingFloor)
+			}
+		default:
+			t.Fatal("console approval did not resume")
+		}
+	})
+
+	for _, tc := range []struct {
+		name                     string
+		saved, current, response types.TrustTier
+		want                     types.TrustTier
+	}{
+		{"response raises floor", types.TrustUnset, types.TrustUnset, types.TrustLocal, types.TrustLocal},
+		{"saved floor survives", types.TrustLocal, types.TrustUnset, types.TrustUnset, types.TrustLocal},
+		{"response cannot lower floor", types.TrustLocal, types.TrustUnset, types.TrustPrivate, types.TrustLocal},
+		{"current floor raises checkpoint", types.TrustPrivate, types.TrustLocal, types.TrustUnset, types.TrustLocal},
+		{"unrestricted stays unset", types.TrustUnset, types.TrustUnset, types.TrustUnset, types.TrustUnset},
+	} {
+		for _, localOnly := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/local_only=%t", tc.name, localOnly), func(t *testing.T) {
+				restrictions := turn.CombineRestrictions(&pb.WorkRestrictions{LocalOnly: localOnly})
+				req := turn.Request{RoutingFloor: tc.saved, WorkRestrictions: restrictions}
+				resp := &turn.Response{RoutingFloor: tc.response, Messages: pausedTurn().Messages}
+				created, err := asker.Create(NewPrompt{
+					TurnID: "floor-turn", Channel: "telegram", TTL: time.Minute,
+					Continuation: &Continuation{Request: continuationRequest(req, resp), Messages: resp.Messages},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				restored, err := answerer.Get(created.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantSaved := turn.StrongerFloor(tc.saved, tc.response)
+				if got := restored.Continuation.Request.RoutingFloor; got != wantSaved {
+					t.Errorf("confirmation restored floor = %v, want %v", got, wantSaved)
+				}
+				if err := answerer.Resolve(created.ID, PromptApproved, PromptScopeOnce); err != nil {
+					t.Fatal(err)
+				}
+				runner := &resumeRecorder{}
+				if _, err := runner.Resume(t.Context(), restored.Continuation.Request, restored.Continuation.Messages); err != nil {
+					t.Fatal(err)
+				}
+				if runner.request.RoutingFloor != wantSaved {
+					t.Errorf("confirmation resumed floor = %v, want %v", runner.request.RoutingFloor, wantSaved)
+				}
+				checkpoint := continuationToProto(&Continuation{Request: req, Messages: resp.Messages})
+				data, err := proto.Marshal(checkpoint)
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkpoint = new(pb.Continuation)
+				if err := proto.Unmarshal(data, checkpoint); err != nil {
+					t.Fatal(err)
+				}
+				cont, err := continuationFromProto(checkpoint, turn.BudgetCaps{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				server := &Server{runner: runner}
+				resumed, err := server.runOrResume(t.Context(), turn.Request{RoutingFloor: tc.current}, cont)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantResume := turn.StrongerFloor(tc.saved, tc.current)
+				if runner.request.RoutingFloor != wantResume {
+					t.Errorf("checkpoint resumed floor = %v, want %v", runner.request.RoutingFloor, wantResume)
+				}
+				if !proto.Equal(runner.request.WorkRestrictions, restrictions) {
+					t.Errorf("checkpoint restrictions = %v, want %v", runner.request.WorkRestrictions, restrictions)
+				}
+				resumed.RoutingFloor = tc.response
+				paused := continuationToProto(&Continuation{Request: continuationRequest(runner.request, resumed), Messages: runner.prior})
+				again, err := continuationFromProto(paused, turn.BudgetCaps{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if again.Request.RoutingFloor != tc.want {
+					t.Errorf("paused again floor = %v, want %v", again.Request.RoutingFloor, tc.want)
+				}
+				if !proto.Equal(again.Request.WorkRestrictions, restrictions) {
+					t.Errorf("paused again restrictions = %v, want %v", again.Request.WorkRestrictions, restrictions)
+				}
+			})
+		}
+	}
+	if got := continuationRequest(turn.Request{RoutingFloor: types.TrustLocal}, nil); got.RoutingFloor != types.TrustLocal {
+		t.Fatal("nil response lost the saved floor")
 	}
 }

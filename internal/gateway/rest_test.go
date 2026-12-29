@@ -19,6 +19,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/auth"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 func TestRESTJSONConfirmationRequiresStreaming(t *testing.T) {
@@ -106,7 +107,7 @@ func TestRESTSSEConfirmationResumes(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		registry := NewPromptRegistry()
-		runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1)}
+		runner := &approvalConsoleRunner{resumed: make(chan turn.Request, 1), floor: types.TrustLocal}
 		s := NewServer(RESTConfig{Prompts: registry, JWTValidator: webAuthValidator(t), TypingInterval: -1, InterimTimeout: -1, HardTimeout: time.Minute}, runner)
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"message":"write"}`))
@@ -141,7 +142,15 @@ func TestRESTSSEConfirmationResumes(t *testing.T) {
 			t.Fatalf("owner could not answer: %d %s", answer.Code, answer.Body.String())
 		}
 		<-done
-		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/event-stream" || !strings.Contains(w.Body.String(), `"reply":"done"`) || len(runner.resumed) != 1 {
+		select {
+		case req := <-runner.resumed:
+			if req.RoutingFloor != types.TrustLocal {
+				t.Fatalf("approval lost routing floor: %v", req.RoutingFloor)
+			}
+		default:
+			t.Fatal("SSE approval did not resume")
+		}
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/event-stream" || !strings.Contains(w.Body.String(), `"reply":"done"`) || len(runner.resumed) != 0 {
 			t.Fatalf("SSE approval did not resume: %d %s", w.Code, w.Body.String())
 		}
 	})
