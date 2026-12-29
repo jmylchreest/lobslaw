@@ -788,38 +788,6 @@ func TestReviewHistoryKeysAreFixedShape(t *testing.T) {
 	}
 }
 
-// newHistoryVoters starts three voters at contract 13 with one leader and both followers added.
-func newHistoryVoters(t *testing.T) reviewVoters {
-	t.Helper()
-	voters := reviewVoters{{id: "a"}, {id: "b"}, {id: "c"}}
-	for _, v := range voters {
-		v.dir = t.TempDir()
-		var err error
-		if v.key, err = crypto.GenerateKey(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	voters.start(t, true)
-	t.Cleanup(func() {
-		for _, v := range voters {
-			if v.node != nil {
-				v.stop()
-			}
-		}
-	})
-	waitTestRaftLeader(t, voters[0].node)
-	for _, v := range voters[1:] {
-		if err := voters[0].node.AddVoter(raft.ServerID(v.id), raft.ServerAddress(v.id)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	waitTestRaftLeader(t, voters[0].node)
-	for _, v := range voters {
-		activateDirect(t, v.store, contractReviewAdmissions)
-	}
-	return voters
-}
-
 type historyCell struct{ bucket, key string }
 
 // historyCells are the stored cells the voters must agree on: five heads, three mode changes and two intents.
@@ -875,7 +843,10 @@ func continueModeSequence(t *testing.T, restored *Store, reactivated *pb.ReviewR
 }
 
 func TestReviewHistoryIsIdenticalAcrossVoters(t *testing.T) {
-	voters := newHistoryVoters(t)
+	voters := newReviewVoters(t)
+	for _, v := range voters {
+		activateDirect(t, v.store, contractReviewAdmissions)
+	}
 
 	// History written under 13 is backfilled and seeded when every voter activates 14.
 	first := voters[0].reviews

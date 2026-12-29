@@ -104,7 +104,10 @@ func reviewRaw(t *testing.T, v *reviewVoter, bucket, key string) []byte {
 	return raw
 }
 
-func TestReviewStateSurvivesFailoverRestartAndSnapshot(t *testing.T) {
+// newReviewVoters starts three voters a/b/c with directories and keys, bootstraps the
+// cluster with a leader, then adds the two followers and waits for convergence.
+func newReviewVoters(t *testing.T) reviewVoters {
+	t.Helper()
 	voters := reviewVoters{{id: "a"}, {id: "b"}, {id: "c"}}
 	for _, v := range voters {
 		v.dir = t.TempDir()
@@ -128,6 +131,11 @@ func TestReviewStateSurvivesFailoverRestartAndSnapshot(t *testing.T) {
 		}
 	}
 	waitTestRaftLeader(t, voters[0].node)
+	return voters
+}
+
+func TestReviewStateSurvivesFailoverRestartAndSnapshot(t *testing.T) {
+	voters := newReviewVoters(t)
 
 	key := testReviewKey()
 	first := voters[0].reviews
