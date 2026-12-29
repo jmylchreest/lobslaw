@@ -127,6 +127,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		Caps:                s.cfg.DefaultBudget.Caps(),
 		ConversationHistory: prior.Messages,
 		ConversationSummary: prior.Summary,
+		WorkRestrictions:    turn.CombineRestrictions(turn.RestrictionsFrom(reqCtx), &pb.WorkRestrictions{LocalOnly: prior.LocalOnly}),
 		UntrustedExposure:   prior.UntrustedExposure,
 		ConnectorProvenance: prior.ConnectorProvenance,
 		Channel:             sessionRef.Channel,

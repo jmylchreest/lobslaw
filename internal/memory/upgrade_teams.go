@@ -60,14 +60,21 @@ const (
 	reviewPayloadLast  protoreflect.FieldNumber = 106
 )
 
+// namedFieldContracts pins the contract of fields identified by message and
+// name rather than by field number. Hoisted out of fieldContract to keep its
+// cyclomatic complexity under the linter ceiling; the lookup runs ahead of
+// the number ranges below, so precedence is unchanged.
+var namedFieldContracts = map[[2]string]uint32{
+	{"WorkRestrictions", "local_only"}:         contractLocalOnly,
+	{"SessionRecord", "local_only"}:            contractLocalOnly,
+	{"Continuation", "routing_min_trust_tier"}: contractLocalOnly,
+}
+
 // fieldContract is the contract that introduced a field. These change
 // behaviour, not presentation: an older runner would silently ignore them.
 func fieldContract(field protoreflect.FieldDescriptor) uint32 {
-	if field.ContainingMessage().Name() == "WorkRestrictions" && field.Name() == "local_only" {
-		return contractLocalOnly
-	}
-	if field.ContainingMessage().Name() == "SessionRecord" && field.Name() == "local_only" {
-		return contractLocalOnly
+	if c, ok := namedFieldContracts[[2]string{string(field.ContainingMessage().Name()), string(field.Name())}]; ok {
+		return c
 	}
 	if field.Name() == "work_restrictions" || field.Name() == "message_ceilings" {
 		return contractWorkRestrictions

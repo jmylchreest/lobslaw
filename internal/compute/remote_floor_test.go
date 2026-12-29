@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -26,6 +27,11 @@ func (m *mockRPCClient) ResumeTurn(ctx context.Context, in *lobslawv1.ResumeTurn
 }
 
 func (m *mockRPCClient) Ping(ctx context.Context, in *lobslawv1.PingRequest, opts ...grpc.CallOption) (*lobslawv1.PingResponse, error) {
+	for _, opt := range opts {
+		if header, ok := opt.(grpc.HeaderCallOption); ok {
+			*header.HeaderAddr = metadata.Pairs(routingFloorCapability, routingFloorCapabilityVersion)
+		}
+	}
 	return &lobslawv1.PingResponse{}, nil
 }
 

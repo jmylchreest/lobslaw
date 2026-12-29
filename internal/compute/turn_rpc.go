@@ -3,8 +3,11 @@ package compute
 import (
 	"context"
 	"errors"
+	"log/slog"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
@@ -28,9 +31,13 @@ func NewTurnServer(runner turn.Runner) *TurnServer {
 	return &TurnServer{runner: runner}
 }
 
-func (s *TurnServer) Ping(context.Context, *lobslawv1.PingRequest) (*lobslawv1.PingResponse, error) {
+func (s *TurnServer) Ping(ctx context.Context, _ *lobslawv1.PingRequest) (*lobslawv1.PingResponse, error) {
 	if s == nil || s.runner == nil {
 		return nil, status.Error(codes.FailedPrecondition, "this node has no local compute")
+	}
+	if err := grpc.SetHeader(ctx, metadata.Pairs(routingFloorCapability, routingFloorCapabilityVersion)); err != nil {
+		slog.WarnContext(ctx, "compute: cannot advertise routing floor capability", "error", err)
+		return nil, status.Error(codes.Internal, "compute capability unavailable")
 	}
 	return &lobslawv1.PingResponse{}, nil
 }

@@ -41,9 +41,14 @@ type ErrBelowTrustFloor struct {
 	Considered []TrustCandidate
 	// LocalOnly records a floor raised by the turn restriction; lowering the soul's min_trust_tier does not lift it.
 	LocalOnly bool
+	// PausedFloor keeps guidance from suggesting a policy change that cannot lower saved state.
+	PausedFloor bool
 }
 
 func (e *ErrBelowTrustFloor) Error() string {
+	if e.PausedFloor {
+		return "no provider meets the routing floor saved by the paused turn; configure an eligible provider or restore its chain"
+	}
 	if len(e.Considered) == 0 {
 		if e.LocalOnly {
 			return "no local provider is configured for a local-only turn; add a provider that runs locally with trust_tier: local"

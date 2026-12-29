@@ -1070,8 +1070,12 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	ctx = a.withSkillAccess(ctx, req)
 	ctx = a.withTaskToolAccess(ctx, req)
 	ctx = WithBudget(ctx, req.Budget)
-	// A resumed turn keeps its bot's chain; triggered chains are not re-judged here.
-	ctx = WithRoute(ctx, a.botRoute(ctx, req))
+	// A resumed turn keeps its bot's chain; otherwise current triggers resolve under its saved floor.
+	route := a.botRoute(ctx, req)
+	if route == nil && req.RoutingFloor != types.TrustUnset {
+		route = a.resolveRoute(ctx, req)
+	}
+	ctx = WithRoute(ctx, route)
 	ctx = turn.WithRoutingFloor(ctx, a.trustFloor(ctx, RouteFrom(ctx)))
 	// This is the same turn. Its system prompt is already part of the
 	// continuation; refreshing the soul here would assemble an unused prompt
@@ -1105,7 +1109,12 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 		resp.TurnStartIndex = currentTurnStart(msgs)
 		resp.ToolCalls = checkpointedInvocations(msgs[resp.TurnStartIndex:])
 	}
-	return a.runLoop(ctx, req, msgs, resp, true)
+	result, err := a.runLoop(ctx, req, msgs, resp, true)
+	if below, ok := errors.AsType[*ErrBelowTrustFloor](err); ok && req.RoutingFloor != types.TrustUnset {
+		below.PausedFloor = true
+		return result, below
+	}
+	return result, err
 }
 
 func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, resuming bool) (result *ProcessMessageResponse, runErr error) {

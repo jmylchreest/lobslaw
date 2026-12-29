@@ -218,6 +218,9 @@ var localOnlyField = (&pb.WorkRestrictions{}).ProtoReflect().Descriptor().Fields
 // sessionLocalOnlyField is the sticky local-only marker on a session.
 var sessionLocalOnlyField = (&pb.SessionRecord{}).ProtoReflect().Descriptor().Fields().ByName("local_only")
 
+// continuationFloorField identifies execution metadata that older replicas must not drop.
+var continuationFloorField = (&pb.Continuation{}).ProtoReflect().Descriptor().Fields().ByName("routing_min_trust_tier")
+
 // localOnlyRefused refuses local-only work below contract 17; unknown fields halt every new replica.
 func localOnlyRefused(entry *pb.LogEntry, active uint32) error {
 	if active >= contractLocalOnly {
@@ -239,7 +242,7 @@ func containsLocalOnly(message protoreflect.Message) bool {
 		if found {
 			return false
 		}
-		if field == localOnlyField || field == sessionLocalOnlyField {
+		if field == localOnlyField || field == sessionLocalOnlyField || field == continuationFloorField {
 			found = true
 			return false
 		}

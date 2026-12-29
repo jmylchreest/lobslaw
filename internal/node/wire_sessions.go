@@ -159,6 +159,7 @@ func (a *sessionStoreAdapter) LoadTranscript(ctx context.Context, ref gateway.Se
 	return gateway.Transcript{
 		Position:            sessionPosition(t.Record),
 		Summary:             t.Summary,
+		LocalOnly:           t.LocalOnly,
 		UntrustedExposure:   t.UntrustedExposure,
 		ConnectorProvenance: t.ConnectorProvenance,
 		SummarisedTurnIDs:   t.SummarisedTurnIDs,

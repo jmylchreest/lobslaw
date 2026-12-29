@@ -472,6 +472,9 @@ LOBSLAW_SESSION_CAS_BASELINE=/tmp/lobslaw-contract-15.test go test -p 1 -paralle
 
 ### Contract 17 (local-only work)
 
+`Continuation.routing_min_trust_tier` and `SessionRecord.local_only` also require
+contract 17, so replicas cannot silently drop persisted execution restrictions.
+
 `lobslaw-data-v17-local-only` is a manual 16 → 17 transition without new
 buckets or a backfill. It admits `WorkRestrictions.local_only` (field 3).
 Contract 17 covers storage only: it lets the cluster keep and carry the bit,

@@ -149,6 +149,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		Caps:                s.cfg.DefaultBudget.Caps(),
 		ConversationHistory: history,
 		ConversationSummary: prior.Summary,
+		WorkRestrictions:    turn.CombineRestrictions(turn.RestrictionsFrom(ctx), &pb.WorkRestrictions{LocalOnly: prior.LocalOnly}),
 		UntrustedExposure:   prior.UntrustedExposure,
 		ConnectorProvenance: prior.ConnectorProvenance,
 	}

@@ -58,6 +58,7 @@ type SessionStore interface {
 // Transcript is a conversation prepared for a turn.
 type Transcript struct {
 	Position            SessionPosition        `json:"-"`
+	LocalOnly           bool                   `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	SummarisedTurnIDs   []string
@@ -137,6 +138,7 @@ func (c *conversationLog) Load(ctx context.Context, ref SessionRef) Transcript {
 		} else {
 			durableRows := len(t.Messages)
 			t.Messages = c.cache.mergeTranscript(key, t)
+			t.LocalOnly = c.cache.localOnly(key, t.LocalOnly)
 			cached := t.Messages[durableRows:]
 			t.UntrustedExposure = t.UntrustedExposure || turn.MessagesExposure(cached)
 			t.ConnectorProvenance = turn.CombineProvenance(t.ConnectorProvenance, turn.MessagesProvenance(cached))
@@ -145,12 +147,12 @@ func (c *conversationLog) Load(ctx context.Context, ref SessionRef) Transcript {
 		}
 	}
 	messages := c.cache.Load(key)
-	return Transcript{Messages: messages, UntrustedExposure: turn.MessagesExposure(messages), ConnectorProvenance: turn.MessagesProvenance(messages), ContextOverflow: c.cache.contextOverflow(key), unchecked: c.durable != nil}
+	return Transcript{LocalOnly: c.cache.localOnly(key, false), Messages: messages, UntrustedExposure: turn.MessagesExposure(messages), ConnectorProvenance: turn.MessagesProvenance(messages), ContextOverflow: c.cache.contextOverflow(key), unchecked: c.durable != nil}
 }
 
 // responseContext carries a turn's token usage and the restrictions it ran under into its transcript write.
 func responseContext(ctx context.Context, resp *turn.Response) context.Context {
-	return turn.WithRestrictions(turn.WithContextUsage(ctx, resp.ContextUsage), resp.WorkRestrictions)
+	return turn.WithRoutingFloor(turn.WithRestrictions(turn.WithContextUsage(ctx, resp.ContextUsage), resp.WorkRestrictions), resp.RoutingFloor)
 }
 
 // Append records a turn in both tiers. Never returns an error: losing
@@ -177,6 +179,7 @@ func (c *conversationLog) appendTurn(ctx context.Context, ref SessionRef, turnID
 	for i := range msgs {
 		msgs[i].TurnID = turnID
 	}
+	c.cache.localOnly(key, turn.RestrictionsFrom(ctx).GetLocalOnly())
 	var err error
 	switch {
 	case supersede:
@@ -298,6 +301,7 @@ type chatHistory struct {
 }
 
 type historyBucket struct {
+	localOnly       bool
 	messages        []cachedMessage
 	position        SessionPosition
 	lastUsed        time.Time
@@ -495,6 +499,23 @@ func (h *chatHistory) contextOverflow(key string) *turn.ContextUsage {
 		return b.contextOverflow
 	}
 	return nil
+}
+
+// Keep the restriction with cached rows when a write fails or the read replica lags.
+func (h *chatHistory) localOnly(key string, restricted bool) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.evictStaleLocked()
+	b := h.buckets[key]
+	if b == nil {
+		if !restricted {
+			return false
+		}
+		b = &historyBucket{lastUsed: time.Now()}
+		h.buckets[key] = b
+	}
+	b.localOnly = b.localOnly || restricted
+	return b.localOnly
 }
 
 // Forget drops the conversation's history.

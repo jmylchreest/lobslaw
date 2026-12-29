@@ -58,9 +58,14 @@ func TestRemoteResumeTransfersApprovalOnce(t *testing.T) {
 
 func startTurnRPC(t *testing.T, runner turn.Runner) lobslawv1.AgentServiceClient {
 	t.Helper()
+	return startTurnServiceRPC(t, NewTurnServer(runner))
+}
+
+func startTurnServiceRPC(t *testing.T, server lobslawv1.AgentServiceServer) lobslawv1.AgentServiceClient {
+	t.Helper()
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
-	lobslawv1.RegisterAgentServiceServer(srv, NewTurnServer(runner))
+	lobslawv1.RegisterAgentServiceServer(srv, server)
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 	conn, err := grpc.NewClient("passthrough:///turn-rpc",

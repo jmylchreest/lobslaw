@@ -192,6 +192,7 @@ func (s *SessionService) LoadTail(_ context.Context, ref SessionRef, n int) ([]T
 // summary of everything already compacted, plus the messages that
 // are still replayed verbatim.
 type Transcript struct {
+	LocalOnly           bool                          `json:"-"`
 	Record              *lobslawv1.SessionRecord      `json:"-"`
 	UntrustedExposure   bool                          `json:"-"`
 	ConnectorProvenance lobslawv1.ConnectorProvenance `json:"-"`
@@ -243,6 +244,7 @@ func (s *SessionService) LoadTranscript(ctx context.Context, ref SessionRef) (*T
 			return err
 		}
 		out.Record = rec
+		out.LocalOnly = rec.LocalOnly
 		out.UntrustedExposure = rec.UntrustedExposure
 		out.ConnectorProvenance = rec.ConnectorProvenance
 		out.Summary = rec.Summary
@@ -813,6 +815,9 @@ func (s *SessionService) SearchTranscripts(ctx context.Context, q SessionSearchQ
 	for _, rec := range records {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if rec.LocalOnly && !turn.RestrictionsFrom(ctx).GetLocalOnly() {
+			continue
 		}
 		if q.Channel != "" && rec.Channel != q.Channel {
 			continue

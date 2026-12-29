@@ -566,8 +566,10 @@ combine the saved floor with current policy before rebuilding routing or calling
 models. Removing or renaming a chain cannot lower that floor, including for
 auxiliary roles and backup candidates. Genuine `local_only` restrictions remain
 unchanged. Historical continuations without a floor cannot recover an earlier
-triggered-chain decision; upgrade every potential executor before relying on this
-metadata, since older compute binaries ignore it.
+triggered-chain decision. A resume without a bot route re-resolves current triggers
+under the saved floor; if no route qualifies, refusal identifies the paused turn.
+Remote runners probe Ping for routing-floor support before sending any turn or
+continuation, refusing older compute nodes that cannot preserve this metadata.
 
 Bare provider dispatch checks the effective floor against `AgentConfig.ProviderTrust`
 before any provider call. Node wiring uses the selected main provider's tier,
