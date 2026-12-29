@@ -182,6 +182,10 @@ func (c *Compactor) MaybeCompact(ctx context.Context, key turn.SessionKey) (bool
 	if rec == nil || len(history) == 0 {
 		return false, nil
 	}
+	// The record's sticky local-only marker binds fold roles, whatever the caller's context allows.
+	if rec.GetLocalOnly() {
+		ctx = turn.WithRestrictions(ctx, &pb.WorkRestrictions{LocalOnly: true})
+	}
 	usage := turn.ContextUsageFrom(ctx)
 	replay := c.replay.forWindow(usageWindow(usage))
 	plan := replay.planHistory(history)
