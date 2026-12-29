@@ -117,6 +117,17 @@ func TestSanitiseNameRejectsMarkdown(t *testing.T) {
 	}
 }
 
+func TestSanitiseNamePreservesQuoteMarks(t *testing.T) {
+	t.Parallel()
+	got, err := SanitiseName("„Cortana“")
+	if err != nil {
+		t.Fatalf("SanitiseName failed: %v", err)
+	}
+	if got != "„Cortana“" {
+		t.Errorf("got %q, want %q", got, "„Cortana“")
+	}
+}
+
 func TestSanitiseNameDropsFormatCharacters(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"Ada\u202e", "Ada\U000e0061"} {

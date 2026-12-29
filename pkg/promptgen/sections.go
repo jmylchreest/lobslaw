@@ -367,9 +367,10 @@ func CleanFragment(in string) string {
 			// Backticks open code fences and inline-code spans —
 			// both can break out of the bullet rendering. Drop.
 			return -1
-		case unicode.Is(unicode.Ps, r), strings.ContainsRune("<＜﹤˂‹«", r):
+		// Quotation marks (Ps/Pe quote punctuation) are not brackets — preserve them as-is
+		case unicode.Is(unicode.Ps, r) && !strings.ContainsRune("‘’“”‛‚„‟‹›«»", r), strings.ContainsRune("<＜﹤˂‹«", r):
 			return '('
-		case unicode.Is(unicode.Pe, r), strings.ContainsRune(">＞﹥˃›»", r):
+		case unicode.Is(unicode.Pe, r) && !strings.ContainsRune("‘’“”‛‚„‟‹›«»", r), strings.ContainsRune(">＞﹥˃›»", r):
 			return ')'
 		default:
 			return r

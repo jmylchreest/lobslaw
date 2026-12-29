@@ -92,26 +92,43 @@ func (a *Adjuster) RemoveFragment(ctx context.Context, needle string) (string, e
 	cleanedNeedle := strings.ToLower(promptgen.CleanFragment(needle))
 	match := -1
 	// Literal exact matches take precedence because distinct retained fragments can clean identically.
+	// Match with ToLower, not EqualFold: EqualFold does not fold İ (U+0130) to i,
+	// while the needle and cleaned forms here are already ToLower-normalised, so the
+	// two must use the same folding to compare like with like.
 	for _, matches := range []func(string) bool{
-		func(f string) bool { return strings.EqualFold(strings.TrimSpace(f), needle) },
+		func(f string) bool { return strings.ToLower(strings.TrimSpace(f)) == needle },
 		func(f string) bool {
-			return cleanedNeedle != "" && strings.EqualFold(promptgen.CleanFragment(f), cleanedNeedle)
+			return cleanedNeedle != "" && strings.ToLower(promptgen.CleanFragment(f)) == cleanedNeedle
 		},
 		func(f string) bool { return strings.Contains(strings.ToLower(f), needle) },
 		func(f string) bool {
 			return cleanedNeedle != "" && strings.Contains(strings.ToLower(promptgen.CleanFragment(f)), cleanedNeedle)
 		},
 	} {
+		var matched []int
 		for i, f := range current {
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
 			if matches(f) {
-				if match >= 0 {
-					return "", ErrAmbiguousFragment
-				}
-				match = i
+				matched = append(matched, i)
 			}
+		}
+		if len(matched) > 1 {
+			ambiguous := false
+			first := strings.ToLower(strings.TrimSpace(current[matched[0]]))
+			for _, idx := range matched {
+				if strings.ToLower(strings.TrimSpace(current[idx])) != first {
+					ambiguous = true
+					break
+				}
+			}
+			if ambiguous {
+				return "", ErrAmbiguousFragment
+			}
+			match = matched[0]
+		} else if len(matched) == 1 {
+			match = matched[0]
 		}
 		if match >= 0 {
 			break
