@@ -41,6 +41,11 @@ func Remember(ctx context.Context, raft RaftApplier, embedder Embedder, timeout 
 	if turn.RestrictionsFrom(ctx).GetLocalOnly() {
 		return "", fmt.Errorf("remember: %w", turn.ErrLocalOnly)
 	}
+	return remember(ctx, raft, embedder, timeout, rec)
+}
+
+// remember shares persistence with Dream, whose merge inputs are already stored memories.
+func remember(ctx context.Context, raft RaftApplier, embedder Embedder, timeout time.Duration, rec *lobslawv1.EpisodicRecord) (string, error) {
 	if raft == nil {
 		return "", errors.New("remember: no raft")
 	}

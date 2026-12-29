@@ -391,3 +391,53 @@ func TestRunReportsTheMergeOutcome(t *testing.T) {
 		t.Error("a keep-distinct verdict is invisible in the result the callers read")
 	}
 }
+
+func TestDreamMergeLocalOnlyConsolidatesStoredDuplicates(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceStack(t)
+	seedPair(t, svc.store, "a", "user:test", "john lives in leeds", []float32{1, 0, 0}, fixedNow())
+	seedPair(t, svc.store, "b", "user:test", "john's home is leeds", []float32{1, 0, 0}, fixedNow())
+
+	adj := &stubAdjudicator{verdict: &Adjudication{
+		Verdict:      VerdictMerge,
+		Reason:       "the same fact twice",
+		Consolidated: "John lives in Leeds.",
+	}}
+	d := mergeRunner(t, svc, adj)
+
+	out, err := d.mergePhase(turn.WithRestrictions(t.Context(), &lobslawv1.WorkRestrictions{LocalOnly: true}), fixedNow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Merged != 1 {
+		t.Fatalf("merged %d clusters, want 1 (clusters=%d)", out.Merged, out.Clusters)
+	}
+	for _, id := range []string{"a", "b"} {
+		if _, err := svc.store.Get(BucketEpisodicRecords, id); !IsNotFound(err) {
+			t.Errorf("source %q after merge: %v; want not found", id, err)
+		}
+	}
+
+	log, err := ListConsolidations(svc.store, ConsolidationQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(log) != 1 || log[0].Verdict != string(VerdictMerge) {
+		t.Fatalf("consolidation log = %+v; want one merge verdict", log)
+	}
+	// The replacement must retain ownership so merging cannot make the memories unreadable.
+	raw, err := svc.store.Get(BucketEpisodicRecords, log[0].ResultId)
+	if err != nil {
+		t.Fatalf("merged memory is not in the store: %v", err)
+	}
+	var merged lobslawv1.EpisodicRecord
+	if err := proto.Unmarshal(raw, &merged); err != nil {
+		t.Fatal(err)
+	}
+	if merged.Owner != "user:test" {
+		t.Errorf("merged memory owner = %q; an unowned merge is a memory nobody can read", merged.Owner)
+	}
+	if merged.Visibility != lobslawv1.Visibility_VISIBILITY_PRIVATE {
+		t.Errorf("merged visibility = %v; a summary of private records is private", merged.Visibility)
+	}
+}

@@ -398,7 +398,7 @@ findClusters(threshold 0.92, long-term)   deterministic, per owner
         ↓  clusters not already decided
 adjudicator.AdjudicateMerge(cluster)      one LLM call per cluster
         ↓
-merge         → Remember(consolidated) then forget the sources
+merge         → remember(consolidated) then forget the sources
 supersedes    → both kept, verdict indexed
 conflict      → both kept, verdict indexed, raised as a challenge
 keep_distinct → recorded, so the cluster is never re-asked
@@ -417,9 +417,14 @@ and a merge derives its owner from the cluster: a summary of two
 people's memories would be owned by neither, and no read-side filter
 can undo that afterwards.
 
-**Merges go through `Remember`.** The single write door exists so a
-new writer cannot repeat the two mistakes the old ones made — an
+**Merges share `Remember`'s persistence implementation.** The single write
+door exists so a new writer cannot repeat the two mistakes the old ones made — an
 unowned record nobody can read, and an unindexed one nothing can find.
+New local-only turn content is refused by `Remember`; Dream merges only
+already-stored cluster content and uses the shared internal write path.
+It retains the caller's context for embedding restrictions and cancellation.
+Local-only commitments stay outside digests because digests enter the
+embedding outbox without their source work restrictions.
 
 **Only duplicates are resolved automatically.** A conflict is never
 merged, never silently resolved in favour of the newer record, and
@@ -1409,7 +1414,7 @@ flowchart LR
     Turn[Turn provenance] --> Ingest{Derived or connector tool names?}
     Ingest -->|no| Episode[Episodic record and paired vector]
     Ingest -->|yes| Skip[No automatic memory]
-    Stored[Stored records and commitments] --> DreamGate{Derived or existing tool-name check?}
+    Stored[Stored records and commitments] --> DreamGate{Derived, existing tool-name check or local-only commitment?}
     DreamGate -->|no| Dream[Score, summarise, merge or digest]
     DreamGate -->|yes| Leave[Leave outside learning]
 ```

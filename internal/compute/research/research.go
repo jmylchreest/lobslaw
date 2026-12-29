@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -208,9 +209,13 @@ func (c *Coordinator) Run(ctx context.Context, req Request) (*Result, error) {
 		"research:" + req.TaskID,
 		"report",
 	}
-	memID, err := c.memory.WriteEpisodic(ctx, report, tags)
-	if err != nil {
-		c.log.Warn("research: failed to persist report", "task_id", req.TaskID, "err", err)
+	var memID string
+	if !turn.RestrictionsFrom(ctx).GetLocalOnly() {
+		memID, err = c.memory.WriteEpisodic(ctx, report, tags)
+		if err != nil {
+			memID = ""
+			c.log.Warn("research: failed to persist report", "task_id", req.TaskID, "err", err)
+		}
 	}
 
 	if req.OriginatorChannel != "" && c.notify != nil {
@@ -338,6 +343,9 @@ func (c *Coordinator) runWorkers(ctx context.Context, req Request, subqs []strin
 		// is logged but not fatal — the in-memory `findings` slice
 		// still feeds the synth step, so the user gets the answer
 		// even if memory write times out.
+		if turn.RestrictionsFrom(ctx).GetLocalOnly() {
+			continue
+		}
 		if _, werr := c.memory.WriteEpisodic(ctx, resp.Reply, []string{
 			"research:" + req.TaskID,
 			fmt.Sprintf("sub:%d", i),
@@ -403,15 +411,15 @@ func buildNotification(question, report, memID string) string {
 	b.WriteString("Research complete: ")
 	b.WriteString(question)
 	b.WriteString("\n\n")
-	// Truncate the body for chat — full report is in memory.
+	// Truncate the body for chat — full report is in memory only when persistence succeeded.
 	max := notificationReportMaxBytes
 	if len(report) > max {
 		b.WriteString(report[:max])
-		b.WriteString("\n\n…(truncated; full report in memory")
-		if memID != "" {
-			fmt.Fprintf(&b, " id=%s", memID)
+		if memID == "" {
+			b.WriteString("\n\n…(truncated; report was not saved to memory)")
+		} else {
+			fmt.Fprintf(&b, "\n\n…(truncated; full report in memory id=%s)", memID)
 		}
-		b.WriteString(")")
 	} else {
 		b.WriteString(report)
 	}

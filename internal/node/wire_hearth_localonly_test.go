@@ -2,6 +2,7 @@ package node
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -153,6 +154,13 @@ func TestHearthLocalOnlyContractGate(t *testing.T) {
 		for _, contract := range []uint32{16, 17} {
 			t.Run(fmt.Sprintf("contract %d", contract), func(t *testing.T) {
 				_, h := newNode(t, contract)
+				id, err := h.PostDelivery(t.Context(), "user:alice", "worker", "", "local-delivery", "task", "Local report", "Private findings", "report.md", base64.StdEncoding.EncodeToString([]byte("Private findings")), true)
+				if err == nil || id != "" || err.Error() != "local-only jobs need data contract 18; finish the cluster upgrade first" {
+					t.Errorf("local-only delivery at contract %d: id=%q err=%v", contract, id, err)
+				}
+				if snap := snapshot(t, h); len(snap.Deliveries) != 0 || len(snap.Artifacts) != 0 {
+					t.Errorf("refused delivery persisted: %+v", snap)
+				}
 				res := post(t, h, "jobs", map[string]any{"request": "refused-job", "title": "Sensitive analysis", "outcome": "Analyse local data only", "bot": "worker", "localOnly": true})
 				if res.Code == http.StatusOK {
 					t.Fatalf("local-only job at contract %d was accepted: %s", contract, res.Body)
@@ -184,6 +192,12 @@ func TestHearthLocalOnlyContractGate(t *testing.T) {
 
 	t.Run("local-only allowed at 18", func(t *testing.T) {
 		_, h := newNode(t, 18)
+		if _, err := h.PostDelivery(t.Context(), "user:alice", "worker", "", "local-delivery", "task", "Local report", "Private findings", "report.md", base64.StdEncoding.EncodeToString([]byte("Private findings")), true); err != nil {
+			t.Fatal(err)
+		}
+		if snap := snapshot(t, h); len(snap.Artifacts) != 1 || !snap.Artifacts[0].Versions[0].LocalOnly {
+			t.Fatalf("local-only delivery lost its restriction: %+v", snap.Artifacts)
+		}
 		res := post(t, h, "jobs", map[string]any{"request": "allowed-job", "title": "Local analysis", "outcome": "Analyse local data only", "bot": "worker", "localOnly": true})
 		if res.Code != http.StatusOK {
 			t.Fatalf("local-only job at contract 18 refused: %d %s", res.Code, res.Body)
