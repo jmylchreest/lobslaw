@@ -192,6 +192,7 @@ func (s *SessionService) LoadTail(_ context.Context, ref SessionRef, n int) ([]T
 // summary of everything already compacted, plus the messages that
 // are still replayed verbatim.
 type Transcript struct {
+	RoutingFloor        string                        `json:"-"`
 	LocalOnly           bool                          `json:"-"`
 	Record              *lobslawv1.SessionRecord      `json:"-"`
 	UntrustedExposure   bool                          `json:"-"`
@@ -245,6 +246,7 @@ func (s *SessionService) LoadTranscript(ctx context.Context, ref SessionRef) (*T
 		}
 		out.Record = rec
 		out.LocalOnly = rec.LocalOnly
+		out.RoutingFloor = rec.RoutingFloor
 		out.UntrustedExposure = rec.UntrustedExposure
 		out.ConnectorProvenance = rec.ConnectorProvenance
 		out.Summary = rec.Summary
@@ -494,6 +496,13 @@ func (s *SessionService) appendSnapshot(ctx context.Context, ref SessionRef, id,
 	}
 	// Sticky marker: once a turn ran local-only the session stays so; only Forget clears it.
 	rec.LocalOnly = rec.LocalOnly || turn.RestrictionsFrom(ctx).GetLocalOnly()
+	floor, err := turn.RoutingFloorWire(rec.RoutingFloor)
+	if err != nil {
+		return nil, turn.ErrInvalidFloor
+	}
+	if floor = turn.StrongerFloor(floor, turn.RoutingFloorFrom(ctx)); floor.IsValid() {
+		rec.RoutingFloor = floor.String()
+	}
 	var evict []string
 	if supersede {
 		if !s.raft.IsLeader() {

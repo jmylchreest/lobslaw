@@ -472,8 +472,11 @@ LOBSLAW_SESSION_CAS_BASELINE=/tmp/lobslaw-contract-15.test go test -p 1 -paralle
 
 ### Contract 17 (local-only work)
 
-`Continuation.routing_min_trust_tier` and `SessionRecord.local_only` also require
-contract 17, so replicas cannot silently drop persisted execution restrictions.
+`Continuation.routing_min_trust_tier`, `SessionRecord.local_only` (field 15) and
+`SessionRecord.routing_floor` (field 16) also require contract 17, so replicas
+cannot silently drop persisted execution restrictions. The session floor ratchets
+on append and survives folding and retention until Forget deletes the session;
+summary and title generation restore it from the loaded snapshot.
 
 `lobslaw-data-v17-local-only` is a manual 16 → 17 transition without new
 buckets or a backfill. It admits `WorkRestrictions.local_only` (field 3).

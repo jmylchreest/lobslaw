@@ -13040,7 +13040,9 @@ type SessionRecord struct {
 	UntrustedExposure bool `protobuf:"varint,14,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
 	// Sticky: set once any local-only turn is appended and kept until the session is deleted, so every
 	// fold and title of it stays on local providers. Gated behind data contract 17.
-	LocalOnly     bool `protobuf:"varint,15,opt,name=local_only,json=localOnly,proto3" json:"local_only,omitempty"`
+	LocalOnly bool `protobuf:"varint,15,opt,name=local_only,json=localOnly,proto3" json:"local_only,omitempty"`
+	// Sticky execution floor survives retained content until deletion; needs data contract 17.
+	RoutingFloor  string `protobuf:"bytes,16,opt,name=routing_floor,json=routingFloor,proto3" json:"routing_floor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -13178,6 +13180,13 @@ func (x *SessionRecord) GetLocalOnly() bool {
 		return x.LocalOnly
 	}
 	return false
+}
+
+func (x *SessionRecord) GetRoutingFloor() string {
+	if x != nil {
+		return x.RoutingFloor
+	}
+	return ""
 }
 
 // SessionMessage is one message in a transcript — the persisted form of
@@ -27280,7 +27289,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\amatches\x18\x02 \x01(\x05R\amatches\x12;\n" +
 	"\bsnippets\x18\x03 \x03(\v2\x1f.lobslaw.v1.SessionSnippetProtoR\bsnippets\"O\n" +
 	"\x16SearchSessionsResponse\x125\n" +
-	"\x04hits\x18\x01 \x03(\v2!.lobslaw.v1.SessionSearchHitProtoR\x04hits\"\xeb\x04\n" +
+	"\x04hits\x18\x01 \x03(\v2!.lobslaw.v1.SessionSearchHitProtoR\x04hits\"\x90\x05\n" +
 	"\rSessionRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\achannel\x18\x02 \x01(\tR\achannel\x12\x1d\n" +
@@ -27301,7 +27310,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x14connector_provenance\x18\r \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
 	"\x12untrusted_exposure\x18\x0e \x01(\bR\x11untrustedExposure\x12\x1d\n" +
 	"\n" +
-	"local_only\x18\x0f \x01(\bR\tlocalOnly\"\x96\x04\n" +
+	"local_only\x18\x0f \x01(\bR\tlocalOnly\x12#\n" +
+	"\rrouting_floor\x18\x10 \x01(\tR\froutingFloor\"\x96\x04\n" +
 	"\x0eSessionMessage\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x10\n" +

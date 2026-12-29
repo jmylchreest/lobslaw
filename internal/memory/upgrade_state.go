@@ -218,6 +218,9 @@ var localOnlyField = (&pb.WorkRestrictions{}).ProtoReflect().Descriptor().Fields
 // sessionLocalOnlyField is the sticky local-only marker on a session.
 var sessionLocalOnlyField = (&pb.SessionRecord{}).ProtoReflect().Descriptor().Fields().ByName("local_only")
 
+// sessionFloorField prevents forwarding producers from stripping the stored execution floor.
+var sessionFloorField = (&pb.SessionRecord{}).ProtoReflect().Descriptor().Fields().ByName("routing_floor")
+
 // continuationFloorField identifies execution metadata that older replicas must not drop.
 var continuationFloorField = (&pb.Continuation{}).ProtoReflect().Descriptor().Fields().ByName("routing_min_trust_tier")
 
@@ -242,7 +245,7 @@ func containsLocalOnly(message protoreflect.Message) bool {
 		if found {
 			return false
 		}
-		if field == localOnlyField || field == sessionLocalOnlyField || field == continuationFloorField {
+		if field == localOnlyField || field == sessionLocalOnlyField || field == sessionFloorField || field == continuationFloorField {
 			found = true
 			return false
 		}

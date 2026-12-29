@@ -645,6 +645,11 @@ document. `compute.Compactor` is the caller that composes the two.
 `LoadTranscript` returns the summary and only the messages after it, so the
 compacted head is represented once rather than twice.
 
+At contract 17, each append ratchets `SessionRecord.routing_floor` alongside the
+sticky `local_only` marker. Both survive retention and folding until Forget.
+Compaction restores the snapshot's restrictions before summary and title calls;
+the queue's context merge independently protects coalesced jobs.
+
 The first dispatch applies the replay budget for each attempted provider to
 the retained tail. The first successful request chooses the history carried
 into later rounds. An omitted `tail_tokens` uses 12% of the configured or

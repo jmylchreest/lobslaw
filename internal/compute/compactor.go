@@ -186,6 +186,12 @@ func (c *Compactor) MaybeCompact(ctx context.Context, key turn.SessionKey) (bool
 	if rec.GetLocalOnly() {
 		ctx = turn.WithRestrictions(ctx, &pb.WorkRestrictions{LocalOnly: true})
 	}
+	floor, err := turn.RoutingFloorWire(rec.GetRoutingFloor())
+	if err != nil {
+		return false, turn.ErrInvalidFloor
+	}
+	// The snapshot's floor binds both the summary and its title after the triggering job ends.
+	ctx = turn.WithRoutingFloor(ctx, turn.StrongerFloor(turn.RoutingFloorFrom(ctx), floor))
 	usage := turn.ContextUsageFrom(ctx)
 	replay := c.replay.forWindow(usageWindow(usage))
 	plan := replay.planHistory(history)

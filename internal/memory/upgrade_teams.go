@@ -66,6 +66,7 @@ const (
 // the number ranges below, so precedence is unchanged.
 var namedFieldContracts = map[[2]string]uint32{
 	{"WorkRestrictions", "local_only"}:         contractLocalOnly,
+	{"SessionRecord", "routing_floor"}:         contractLocalOnly,
 	{"SessionRecord", "local_only"}:            contractLocalOnly,
 	{"Continuation", "routing_min_trust_tier"}: contractLocalOnly,
 }

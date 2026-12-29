@@ -2133,6 +2133,8 @@ message SessionRecord {
   // Sticky: set once any local-only turn is appended and kept until the session is deleted, so every
   // fold and title of it stays on local providers. Gated behind data contract 17.
   bool local_only = 15;
+  // Sticky execution floor survives retained content until deletion; needs data contract 17.
+  string routing_floor = 16;
 }
 
 // SessionMessage is one message in a transcript — the persisted form of

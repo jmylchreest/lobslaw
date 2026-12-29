@@ -11,11 +11,14 @@ import (
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
-func TestContinuationRoutingFloorContract(t *testing.T) {
+func TestStoredRoutingFloorContract(t *testing.T) {
 	t.Parallel()
 	for _, floor := range []string{"", "local"} {
 		continuation := &pb.Continuation{RoutingMinTrustTier: floor}
+		record := &pb.SessionRecord{Id: "session", RoutingFloor: floor}
 		entries := []*pb.LogEntry{
+			{Op: pb.LogOp_LOG_OP_PUT, Id: "session", Payload: &pb.LogEntry_Session{Session: record}},
+			{Op: pb.LogOp_LOG_OP_PUT, Id: "session", Payload: &pb.LogEntry_SessionAppend{SessionAppend: &pb.SessionAppendRecord{Session: record}}},
 			{Op: pb.LogOp_LOG_OP_PUT, Id: "prompt", Payload: &pb.LogEntry_Prompt{Prompt: &pb.PromptRecord{Id: "prompt", Continuation: continuation}}},
 			{Op: pb.LogOp_LOG_OP_PUT, Id: "task", Payload: &pb.LogEntry_TaskApproval{TaskApproval: &pb.TaskApprovalRecord{Id: "task", Continuation: continuation}}},
 		}
@@ -42,7 +45,7 @@ func TestContinuationRoutingFloorContract(t *testing.T) {
 			}
 			fsm := NewFSM(store)
 			if result := fsm.Apply(&raft.Log{Index: 1, Data: raw}); result == nil || !errors.Is(fsm.Failure(), ErrFSMUnsupported) {
-				t.Fatal("FSM accepted a continuation whose routing floor it cannot preserve")
+				t.Fatal("FSM accepted content whose routing floor it cannot preserve")
 			}
 		}
 	}

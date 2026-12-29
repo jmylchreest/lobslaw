@@ -26,6 +26,8 @@ type fakeSummaryStore struct {
 	puts       int
 	putErr     error
 	localOnly  bool
+
+	routingFloor string
 }
 
 func newFakeSummaryStore() *fakeSummaryStore {
@@ -53,7 +55,7 @@ func (f *fakeSummaryStore) Pending(context.Context, turn.SessionKey) (*pb.Sessio
 	}
 	return &pb.SessionRecord{Summary: f.summary, SummaryThroughSeq: f.through,
 		ConnectorProvenance: f.provenance, UntrustedExposure: f.exposed, NextSeq: f.nextSeq, Title: f.title,
-		LocalOnly: f.localOnly}, out, nil
+		LocalOnly: f.localOnly, RoutingFloor: f.routingFloor}, out, nil
 }
 
 func (f *fakeSummaryStore) PutSummaryTitle(_ context.Context, _ turn.SessionKey, _ *pb.SessionRecord, _ uint64, title string) error {
@@ -494,12 +496,13 @@ func TestCompactionCoversReplayCut(t *testing.T) {
 }
 
 // The record's sticky local-only marker withholds public fold roles even without caller restrictions.
-func TestCompactorUsesStickyLocalOnly(t *testing.T) {
+func TestCompactorUsesStickySessionRestrictions(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name      string
 		localOnly bool
+		floor     string
 		sumTier   types.TrustTier
 		titTier   types.TrustTier
 		wantSum   int
@@ -507,16 +510,20 @@ func TestCompactorUsesStickyLocalOnly(t *testing.T) {
 		wantRan   bool
 		wantTitle bool
 	}{
-		{"marker unset, public summariser and titler", false, types.TrustPublic, types.TrustPublic, 1, 1, true, true},
-		{"marker set, public summariser and titler both withheld", true, types.TrustPublic, types.TrustPublic, 0, 0, false, false},
-		{"marker set, local summariser allowed, public titler withheld", true, types.TrustLocal, types.TrustPublic, 1, 0, true, false},
-		{"marker set, local summariser and titler allowed", true, types.TrustLocal, types.TrustLocal, 1, 1, true, true},
+		{"marker unset, public summariser and titler", false, "", types.TrustPublic, types.TrustPublic, 1, 1, true, true},
+		{"marker set, public summariser and titler both withheld", true, "", types.TrustPublic, types.TrustPublic, 0, 0, false, false},
+		{"marker set, local summariser allowed, public titler withheld", true, "", types.TrustLocal, types.TrustPublic, 1, 0, true, false},
+		{"marker set, local summariser and titler allowed", true, "", types.TrustLocal, types.TrustLocal, 1, 1, true, true},
+		{"stored floor withholds summariser", false, "local", types.TrustPrivate, types.TrustPublic, 0, 0, false, false},
+		{"stored floor withholds titler", false, "local", types.TrustLocal, types.TrustPrivate, 1, 0, true, false},
+		{"stored floor allows both roles", false, "local", types.TrustLocal, types.TrustLocal, 1, 1, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			store := newFakeSummaryStore()
 			store.localOnly = tc.localOnly
+			store.routingFloor = tc.floor
 			store.summary = "prior"
 			// Enough aged material to trigger compaction (keep window is 5).
 			for range 20 {
@@ -567,5 +574,20 @@ func TestCompactorUsesStickyLocalOnly(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCompactorRejectsInvalidStoredRoutingFloor(t *testing.T) {
+	t.Parallel()
+	store := newFakeSummaryStore()
+	store.routingFloor = "invalid saved floor"
+	store.add(fatMessage("secret"), fatMessage("tail"))
+	provider := &countingSummariserProvider{reply: "unsafe summary"}
+	c := NewCompactor(store, NewLLMSummarizer(provider, "", SummarizerConfig{ProviderTrust: types.TrustLocal}), CompactorConfig{KeepMessages: 1, TriggerTokens: 1})
+	if ran, err := c.MaybeCompact(t.Context(), turn.SessionKey{}); ran || !errors.Is(err, turn.ErrInvalidFloor) {
+		t.Fatalf("ran=%v err=%v", ran, err)
+	}
+	if provider.calls != 0 || store.puts != 0 {
+		t.Fatalf("invalid floor reached provider or store: calls=%d puts=%d", provider.calls, store.puts)
 	}
 }
