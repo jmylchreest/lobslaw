@@ -194,18 +194,6 @@ func TestHistoryOrdersPastTenVersions(t *testing.T) {
 	}
 }
 
-func TestHistoryKeyRoundTrips(t *testing.T) {
-	t.Parallel()
-	key := historyKey("skill:tidy", 7)
-	id, version, ok := parseHistoryKey(key)
-	if !ok || id != "skill:tidy" || version != 7 {
-		t.Errorf("parseHistoryKey(%q) = %q, %d, %v", key, id, version, ok)
-	}
-	if _, _, ok := parseHistoryKey("no-at-sign"); ok {
-		t.Error("a key with no version parsed")
-	}
-}
-
 // --- size limits ---------------------------------------------------
 
 // Every raft apply replicates to every node and lives in snapshots

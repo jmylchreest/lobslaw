@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strconv"
-	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -152,18 +150,4 @@ func (s *SelfTaughtStore) pruneHistory(ctx context.Context, id string, snapshot 
 		}
 	}
 	return nil
-}
-
-// parseHistoryKey splits a history key back into its parts. Used by
-// the offline CLI, which reads the bucket directly.
-func parseHistoryKey(key string) (id string, version uint32, ok bool) {
-	id, raw, found := strings.CutLast(key, "@")
-	if !found {
-		return "", 0, false
-	}
-	n, err := strconv.ParseUint(raw, 10, 32)
-	if err != nil {
-		return "", 0, false
-	}
-	return id, uint32(n), true
 }

@@ -148,14 +148,6 @@ func Lookup(key string) (Entry, bool) {
 	return Entry{}, false
 }
 
-// TierOf is the tier of key; a key the catalogue does not list is tier 3.
-func TierOf(key string) Tier {
-	if e, ok := Lookup(key); ok {
-		return e.Tier
-	}
-	return Tier3
-}
-
 // Leaf is one settable key found by walking config.Config.
 type Leaf struct {
 	Key    string
