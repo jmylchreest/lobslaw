@@ -74,39 +74,6 @@ func TestLoadManifestRejectsSeparatorInName(t *testing.T) {
 	}
 }
 
-func TestDiscoverManifestsHappyPath(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	for _, name := range []string{"alpha", "bravo"} {
-		writeManifest(t, filepath.Join(root, name, ".mcp.json"),
-			`{"mcpServers":{"srv":{"command":"mcp-`+name+`"}}}`)
-	}
-	// Non-MCP plugin dir — no .mcp.json.
-	_ = os.Mkdir(filepath.Join(root, "charlie"), 0o755)
-
-	list, err := DiscoverManifests(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list) != 2 {
-		t.Fatalf("len=%d", len(list))
-	}
-	if !strings.HasSuffix(list[0].PluginDir, "alpha") {
-		t.Errorf("expected alpha first; got %q", list[0].PluginDir)
-	}
-}
-
-func TestDiscoverManifestsMissingRoot(t *testing.T) {
-	t.Parallel()
-	list, err := DiscoverManifests(filepath.Join(t.TempDir(), "does-not-exist"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list) != 0 {
-		t.Errorf("expected empty result for missing root; got %+v", list)
-	}
-}
-
 func TestResolvedEnvPlainAndSecrets(t *testing.T) {
 	t.Parallel()
 	cfg := ServerConfig{

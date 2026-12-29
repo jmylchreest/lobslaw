@@ -65,21 +65,3 @@ func TestSanitiseNameRejectsMarkdown(t *testing.T) {
 		t.Error("expected name to reject markdown link syntax")
 	}
 }
-
-func TestRenderFragmentsEmitsDelimitedBlock(t *testing.T) {
-	t.Parallel()
-	out := RenderFragments([]string{"likes coffee", "supports Liverpool"})
-	if !strings.Contains(out, FragmentRenderStartMarker) || !strings.Contains(out, FragmentRenderEndMarker) {
-		t.Errorf("missing markers: %q", out)
-	}
-	if !strings.Contains(out, "- likes coffee") || !strings.Contains(out, "- supports Liverpool") {
-		t.Errorf("fragments not rendered as bullets: %q", out)
-	}
-}
-
-func TestRenderFragmentsEmptyList(t *testing.T) {
-	t.Parallel()
-	if got := RenderFragments(nil); got != "" {
-		t.Errorf("expected empty render for nil; got %q", got)
-	}
-}

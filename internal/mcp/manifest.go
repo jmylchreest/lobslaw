@@ -7,7 +7,6 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -128,44 +127,6 @@ func LoadManifest(path string) (*Manifest, error) {
 		}
 	}
 	return &m, nil
-}
-
-// DiscoverManifests walks pluginsRoot for .mcp.json files one level
-// deep — each plugin directory gets a single .mcp.json. Returns the
-// parsed manifests paired with the directory they came from, sorted
-// by directory so the resulting tool-name collisions are resolved
-// deterministically across replicas.
-func DiscoverManifests(pluginsRoot string) ([]DiscoveredManifest, error) {
-	entries, err := os.ReadDir(pluginsRoot)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("mcp: scan %q: %w", pluginsRoot, err)
-	}
-	var out []DiscoveredManifest
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		manifestPath := filepath.Join(pluginsRoot, e.Name(), ManifestFile)
-		if _, err := os.Stat(manifestPath); err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return nil, err
-		}
-		m, err := LoadManifest(manifestPath)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, DiscoveredManifest{
-			PluginDir: filepath.Join(pluginsRoot, e.Name()),
-			Manifest:  m,
-		})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].PluginDir < out[j].PluginDir })
-	return out, nil
 }
 
 // DiscoveredManifest pairs a parsed .mcp.json with the plugin dir

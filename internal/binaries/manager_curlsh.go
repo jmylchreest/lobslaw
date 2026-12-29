@@ -25,15 +25,8 @@ type curlShManager struct {
 	prefix string
 }
 
-// NewCurlShManager returns a curl-sh manager wired to the given
-// HTTP client. The client must be the egress-aware client for the
-// "binaries-install" role so the script download flows through
-// smokescreen; a nil client makes Install fail closed rather than
-// falling back to a direct, unproxied fetch.
-func NewCurlShManager(client *http.Client) Manager {
-	return curlShManager{client: client}
-}
-
+// newCurlShManagerWithPrefix requires the egress-aware "binaries-install" client so downloads flow through smokescreen.
+// A nil client makes Install fail closed rather than falling back to a direct, unproxied fetch.
 func newCurlShManagerWithPrefix(client *http.Client, prefix string) Manager {
 	return curlShManager{client: client, prefix: prefix}
 }

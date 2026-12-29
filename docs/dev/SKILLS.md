@@ -343,7 +343,7 @@ Connection, initialisation and tool discovery share a 30-second deadline
 A timeout logs an unavailable server and boot continues; runtime additions and
 reconnects use the same deadline. The loader mutex is released during connection.
 
-Tool name collisions across servers: the first server wins; subsequent servers advertising the same tool name log a warn and are skipped. Deterministic because `DiscoverManifests` sorts by plugin directory.
+Tool name collisions across servers: the first server wins; subsequent servers advertising the same tool name log a warn and are skipped.
 
 The loader owns server lifetimes, including servers added by `mcp_add`: ending
 the adding turn does not kill them. Removal and node shutdown close the servers

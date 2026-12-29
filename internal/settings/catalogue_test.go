@@ -69,12 +69,12 @@ func TestEveryReferenceLeafIsSecret(t *testing.T) {
 
 func TestUnlistedKeysAreTier3(t *testing.T) {
 	for _, key := range []string{"gateway.channels", "cluster.data_dir", "no.such.key", "memory.encryption.key_ref"} {
-		if got := TierOf(key); got != Tier3 {
-			t.Errorf("TierOf(%q) = %d, want 3", key, got)
+		if e, ok := Lookup(key); ok {
+			t.Errorf("Lookup(%q) = %+v; want not-found", key, e)
 		}
 	}
-	if got := TierOf(KeyMaxToolCalls); got != Tier1 {
-		t.Errorf("TierOf(%q) = %d, want 1", KeyMaxToolCalls, got)
+	if e, ok := Lookup(KeyMaxToolCalls); !ok || e.Tier != Tier1 {
+		t.Errorf("Lookup(%q) = %+v, %v; want tier 1", KeyMaxToolCalls, e, ok)
 	}
 }
 
