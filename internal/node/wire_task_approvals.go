@@ -62,202 +62,71 @@ func (s *taskApprovalServer) backend(ctx context.Context) (pb.TaskApprovalServic
 	return nil, nil, status.Error(codes.Unavailable, "no reachable task approval leader")
 }
 
-func (s *taskApprovalServer) CreateTaskApproval(ctx context.Context, q *pb.CreateTaskApprovalRequest) (*pb.CreateTaskApprovalResponse, error) {
+// forwardTaskApproval forwards once to the leader or runs locally; backend is a parameter so tests need no cluster.
+func forwardTaskApproval[Q, R any](ctx context.Context, backend func(context.Context) (pb.TaskApprovalServiceClient, func(), error), q Q,
+	local func(context.Context, Q) (R, error),
+	remote func(pb.TaskApprovalServiceClient, context.Context, Q, ...grpc.CallOption) (R, error)) (R, error) {
 	ctx, cancel := context.WithTimeout(ctx, taskApprovalRPCTimeout)
 	defer cancel()
-	client, closeConn, err := s.backend(ctx)
+	client, closeConn, err := backend(ctx)
 	if err != nil {
-		return nil, err
+		var zero R
+		return zero, err
 	}
 	defer closeConn()
 	if client != nil {
 		if len(metadata.ValueFromIncomingContext(ctx, "task-approval-forwarded")) > 0 {
-			return nil, status.Error(codes.Unavailable, "task approval leader changed; refresh")
+			var zero R
+			return zero, status.Error(codes.Unavailable, "task approval leader changed; refresh")
 		}
 		ctx = metadata.AppendToOutgoingContext(ctx, "task-approval-forwarded", "1")
-		return client.CreateTaskApproval(ctx, q, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
+		return remote(client, ctx, q, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
 	}
-	return s.store.CreateTaskApproval(ctx, q)
+	return local(ctx, q)
+}
+
+func (s *taskApprovalServer) CreateTaskApproval(ctx context.Context, q *pb.CreateTaskApprovalRequest) (*pb.CreateTaskApprovalResponse, error) {
+	return forwardTaskApproval(ctx, s.backend, q, s.store.CreateTaskApproval, pb.TaskApprovalServiceClient.CreateTaskApproval)
 }
 
 func (s *taskApprovalServer) PauseTaskApproval(ctx context.Context, q *pb.PauseTaskApprovalRequest) (*pb.PauseTaskApprovalResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, taskApprovalRPCTimeout)
-	defer cancel()
-	client, closeConn, err := s.backend(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer closeConn()
-	if client != nil {
-		if len(metadata.ValueFromIncomingContext(ctx, "task-approval-forwarded")) > 0 {
-			return nil, status.Error(codes.Unavailable, "task approval leader changed; refresh")
-		}
-		ctx = metadata.AppendToOutgoingContext(ctx, "task-approval-forwarded", "1")
-		return client.PauseTaskApproval(ctx, q, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
-	}
-	return s.store.PauseTaskApproval(ctx, q)
+	return forwardTaskApproval(ctx, s.backend, q, s.store.PauseTaskApproval, pb.TaskApprovalServiceClient.PauseTaskApproval)
 }
 
 func (s *taskApprovalServer) GetTaskApproval(ctx context.Context, q *pb.GetTaskApprovalRequest) (*pb.GetTaskApprovalResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, taskApprovalRPCTimeout)
-	defer cancel()
-	client, closeConn, err := s.backend(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer closeConn()
-	if client != nil {
-		if len(metadata.ValueFromIncomingContext(ctx, "task-approval-forwarded")) > 0 {
-			return nil, status.Error(codes.Unavailable, "task approval leader changed; refresh")
-		}
-		ctx = metadata.AppendToOutgoingContext(ctx, "task-approval-forwarded", "1")
-		return client.GetTaskApproval(ctx, q, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
-	}
-	return s.store.GetTaskApproval(ctx, q)
+	return forwardTaskApproval(ctx, s.backend, q, s.store.GetTaskApproval, pb.TaskApprovalServiceClient.GetTaskApproval)
 }
 
 func (s *taskApprovalServer) ListTaskApproval(ctx context.Context, q *pb.ListTaskApprovalRequest) (*pb.ListTaskApprovalResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, taskApprovalRPCTimeout)
-	defer cancel()
-	client, closeConn, err := s.backend(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer closeConn()
-	if client != nil {
-		if len(metadata.ValueFromIncomingContext(ctx, "task-approval-forwarded")) > 0 {
-			return nil, status.Error(codes.Unavailable, "task approval leader changed; refresh")
-		}
-		ctx = metadata.AppendToOutgoingContext(ctx, "task-approval-forwarded", "1")
-		return client.ListTaskApproval(ctx, q, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
-	}
-	return s.store.ListTaskApproval(ctx, q)
+	return forwardTaskApproval(ctx, s.backend, q, s.store.ListTaskApproval, pb.TaskApprovalServiceClient.ListTaskApproval)
 }
 
 func (s *taskApprovalServer) DecideTaskApproval(ctx context.Context, q *pb.DecideTaskApprovalRequest) (*pb.DecideTaskApprovalResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, taskApprovalRPCTimeout)
-	defer cancel()
-	client, closeConn, err := s.backend(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer closeConn()
-	if client != nil {
-		if len(metadata.ValueFromIncomingContext(ctx, "task-approval-forwarded")) > 0 {
-			return nil, status.Error(codes.Unavailable, "task approval leader changed; refresh")
-		}
-		ctx = metadata.AppendToOutgoingContext(ctx, "task-approval-forwarded", "1")
-		return client.DecideTaskApproval(ctx, q, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
-	}
-	return s.store.DecideTaskApproval(ctx, q)
+	return forwardTaskApproval(ctx, s.backend, q, s.store.DecideTaskApproval, pb.TaskApprovalServiceClient.DecideTaskApproval)
 }
 
 func (s *taskApprovalServer) ClaimTaskApproval(ctx context.Context, q *pb.ClaimTaskApprovalRequest) (*pb.ClaimTaskApprovalResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, taskApprovalRPCTimeout)
-	defer cancel()
-	client, closeConn, err := s.backend(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer closeConn()
-	if client != nil {
-		if len(metadata.ValueFromIncomingContext(ctx, "task-approval-forwarded")) > 0 {
-			return nil, status.Error(codes.Unavailable, "task approval leader changed; refresh")
-		}
-		ctx = metadata.AppendToOutgoingContext(ctx, "task-approval-forwarded", "1")
-		return client.ClaimTaskApproval(ctx, q, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
-	}
-	return s.store.ClaimTaskApproval(ctx, q)
+	return forwardTaskApproval(ctx, s.backend, q, s.store.ClaimTaskApproval, pb.TaskApprovalServiceClient.ClaimTaskApproval)
 }
 
 func (s *taskApprovalServer) FinishTaskApproval(ctx context.Context, q *pb.FinishTaskApprovalRequest) (*pb.FinishTaskApprovalResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, taskApprovalRPCTimeout)
-	defer cancel()
-	client, closeConn, err := s.backend(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer closeConn()
-	if client != nil {
-		if len(metadata.ValueFromIncomingContext(ctx, "task-approval-forwarded")) > 0 {
-			return nil, status.Error(codes.Unavailable, "task approval leader changed; refresh")
-		}
-		ctx = metadata.AppendToOutgoingContext(ctx, "task-approval-forwarded", "1")
-		return client.FinishTaskApproval(ctx, q, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
-	}
-	return s.store.FinishTaskApproval(ctx, q)
+	return forwardTaskApproval(ctx, s.backend, q, s.store.FinishTaskApproval, pb.TaskApprovalServiceClient.FinishTaskApproval)
 }
 
 func (s *taskApprovalServer) CancelTaskApproval(ctx context.Context, q *pb.CancelTaskApprovalRequest) (*pb.CancelTaskApprovalResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, taskApprovalRPCTimeout)
-	defer cancel()
-	client, closeConn, err := s.backend(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer closeConn()
-	if client != nil {
-		if len(metadata.ValueFromIncomingContext(ctx, "task-approval-forwarded")) > 0 {
-			return nil, status.Error(codes.Unavailable, "task approval leader changed; refresh")
-		}
-		ctx = metadata.AppendToOutgoingContext(ctx, "task-approval-forwarded", "1")
-		return client.CancelTaskApproval(ctx, q, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
-	}
-	return s.store.CancelTaskApproval(ctx, q)
+	return forwardTaskApproval(ctx, s.backend, q, s.store.CancelTaskApproval, pb.TaskApprovalServiceClient.CancelTaskApproval)
 }
 
 func (s *taskApprovalServer) RecoverTaskApproval(ctx context.Context, q *pb.RecoverTaskApprovalRequest) (*pb.RecoverTaskApprovalResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, taskApprovalRPCTimeout)
-	defer cancel()
-	client, closeConn, err := s.backend(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer closeConn()
-	if client != nil {
-		if len(metadata.ValueFromIncomingContext(ctx, "task-approval-forwarded")) > 0 {
-			return nil, status.Error(codes.Unavailable, "task approval leader changed; refresh")
-		}
-		ctx = metadata.AppendToOutgoingContext(ctx, "task-approval-forwarded", "1")
-		return client.RecoverTaskApproval(ctx, q, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
-	}
-	return s.store.RecoverTaskApproval(ctx, q)
+	return forwardTaskApproval(ctx, s.backend, q, s.store.RecoverTaskApproval, pb.TaskApprovalServiceClient.RecoverTaskApproval)
 }
 
 func (s *taskApprovalServer) RestartTaskApproval(ctx context.Context, q *pb.RestartTaskApprovalRequest) (*pb.RestartTaskApprovalResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, taskApprovalRPCTimeout)
-	defer cancel()
-	client, closeConn, err := s.backend(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer closeConn()
-	if client != nil {
-		if len(metadata.ValueFromIncomingContext(ctx, "task-approval-forwarded")) > 0 {
-			return nil, status.Error(codes.Unavailable, "task approval leader changed; refresh")
-		}
-		ctx = metadata.AppendToOutgoingContext(ctx, "task-approval-forwarded", "1")
-		return client.RestartTaskApproval(ctx, q, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
-	}
-	return s.store.RestartTaskApproval(ctx, q)
+	return forwardTaskApproval(ctx, s.backend, q, s.store.RestartTaskApproval, pb.TaskApprovalServiceClient.RestartTaskApproval)
 }
 
 func (s *taskApprovalServer) CheckGrantTaskApproval(ctx context.Context, q *pb.CheckGrantTaskApprovalRequest) (*pb.CheckGrantTaskApprovalResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, taskApprovalRPCTimeout)
-	defer cancel()
-	client, closeConn, err := s.backend(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer closeConn()
-	if client != nil {
-		if len(metadata.ValueFromIncomingContext(ctx, "task-approval-forwarded")) > 0 {
-			return nil, status.Error(codes.Unavailable, "task approval leader changed; refresh")
-		}
-		ctx = metadata.AppendToOutgoingContext(ctx, "task-approval-forwarded", "1")
-		return client.CheckGrantTaskApproval(ctx, q, grpc.MaxCallRecvMsgSize(types.MaxTaskApprovalResponseBytes))
-	}
-	return s.store.CheckGrantTaskApproval(ctx, q)
+	return forwardTaskApproval(ctx, s.backend, q, s.store.CheckGrantTaskApproval, pb.TaskApprovalServiceClient.CheckGrantTaskApproval)
 }
 
 func (n *Node) taskApprovalAPI() *taskApprovalServer {
