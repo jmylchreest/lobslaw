@@ -41,6 +41,9 @@ func requestToProto(req turn.Request) *lobslawv1.RunTurnRequest {
 			EgressBytes: req.Spent.EgressBytes,
 		},
 	}
+	if req.RoutingFloor.IsValid() {
+		out.RoutingMinTrustTier = req.RoutingFloor.String()
+	}
 	if out.Principal == "" && req.Claims != nil {
 		out.Principal = identity.User(req.Claims.UserID).String()
 	}
@@ -76,6 +79,10 @@ func requestFromProto(p *lobslawv1.RunTurnRequest) turn.Request {
 		RecalledContext:     p.RecalledContext,
 		BotID:               p.BotId,
 		SkipEpisodicIngest:  p.SkipEpisodicIngest,
+	}
+	// Callers have already refused an unparseable floor, so an error here cannot occur.
+	if tier, err := turn.RoutingFloorWire(p.GetRoutingMinTrustTier()); err == nil {
+		out.RoutingFloor = tier
 	}
 	if p.Caps != nil {
 		out.Caps = turn.BudgetCaps{
@@ -123,6 +130,9 @@ func responseToProto(resp *turn.Response) *lobslawv1.RunTurnResponse {
 			EgressBytes: resp.BudgetState.EgressBytes,
 		},
 	}
+	if resp.RoutingFloor.IsValid() {
+		out.RoutingMinTrustTier = resp.RoutingFloor.String()
+	}
 	for _, tc := range resp.ToolCalls {
 		out.ToolCalls = append(out.ToolCalls, &lobslawv1.TurnToolInvocation{
 			ExecutionStatus: tc.ExecutionStatus,
@@ -163,6 +173,10 @@ func responseFromProto(p *lobslawv1.RunTurnResponse) *turn.Response {
 		ConfirmationGrantable:      p.ConfirmationGrantable,
 		ConfirmationAlwaysWithheld: p.ConfirmationAlwaysWithheld,
 		ConfirmationReason:         p.ConfirmationReason,
+	}
+	// Callers have already refused an unparseable floor, so an error here cannot occur.
+	if tier, err := turn.RoutingFloorWire(p.GetRoutingMinTrustTier()); err == nil {
+		out.RoutingFloor = tier
 	}
 	if p.Budget != nil {
 		out.BudgetState = turn.BudgetState{

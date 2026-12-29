@@ -101,5 +101,9 @@ func authenticatedRequest(req *lobslawv1.RunTurnRequest) (turn.Request, error) {
 		return turn.Request{}, status.Error(codes.InvalidArgument,
 			"claims.user_id is required — the peer node is not the user")
 	}
+	if _, err := turn.RoutingFloorWire(req.GetRoutingMinTrustTier()); err != nil {
+		return turn.Request{}, status.Error(codes.InvalidArgument,
+			"routing_min_trust_tier is not a known trust tier")
+	}
 	return requestFromProto(req), nil
 }

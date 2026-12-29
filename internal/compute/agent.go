@@ -539,6 +539,9 @@ type ProcessMessageRequest struct {
 	// on ProviderConfig.Capabilities including "vision"); today's
 	// path is text-decoration + tool-driven inspection.
 	Attachments []types.Attachment
+
+	// RoutingFloor is the minimum trust tier this turn must run on; set on resume, never invented.
+	RoutingFloor types.TrustTier
 }
 
 // ProcessMessageResponse is the per-turn output.
@@ -620,6 +623,9 @@ type ProcessMessageResponse struct {
 	ConfirmationLabels []commandrisk.RiskLabel
 
 	ConfirmationReason string
+
+	// RoutingFloor is the execution floor after this turn; a resume stays at or above it.
+	RoutingFloor types.TrustTier
 }
 
 // ToolInvocation records one tool call's lifecycle within a turn.

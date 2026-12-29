@@ -36,6 +36,9 @@ func (r *RemoteRunner) Run(ctx context.Context, req turn.Request) (*turn.Respons
 	if err != nil {
 		return nil, fmt.Errorf("remote turn: %w", err)
 	}
+	if _, err := turn.RoutingFloorWire(resp.GetRoutingMinTrustTier()); err != nil {
+		return nil, fmt.Errorf("remote turn: %w", err)
+	}
 	return responseFromProto(resp), nil
 }
 
@@ -51,6 +54,9 @@ func (r *RemoteRunner) Resume(ctx context.Context, req turn.Request, prior []tur
 	}
 	if resp == nil {
 		return nil, nil
+	}
+	if _, err := turn.RoutingFloorWire(resp.GetResponse().GetRoutingMinTrustTier()); err != nil {
+		return nil, fmt.Errorf("remote resume: %w", err)
 	}
 	return responseFromProto(resp.Response), nil
 }
