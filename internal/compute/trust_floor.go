@@ -124,8 +124,5 @@ func FloorOf(soul func() *types.SoulConfig) types.TrustTier {
 
 // roleMaySend reports whether tier may receive the turn; a local-only one never leaves the host.
 func roleMaySend(ctx context.Context, tier types.TrustTier) bool {
-	if turn.RestrictionsFrom(ctx).GetLocalOnly() {
-		return tier.AtLeast(types.TrustLocal)
-	}
-	return true
+	return MeetsFloor(effectiveFloor(ctx, types.TrustUnset, nil), tier)
 }

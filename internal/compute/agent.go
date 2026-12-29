@@ -72,6 +72,8 @@ type AgentConfig struct {
 	// Provider is the LLM the agent calls. Required — nil yields
 	// ErrNoLLMProvider at Run time.
 	Provider LLMProvider
+	// ProviderTrust belongs to Provider; a bare client cannot establish its own tier.
+	ProviderTrust types.TrustTier
 
 	// SummaryTimeout bounds the graceful reply produced after a hard
 	// timeout. That reply needs a context the expired one cannot
@@ -674,6 +676,11 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 	if req.Budget == nil {
 		return nil, errors.New("RunToolCallLoop: req.Budget is required")
 	}
+	if req.RoutingFloor != types.TrustUnset && !req.RoutingFloor.IsValid() {
+		return nil, turn.ErrInvalidFloor
+	}
+	ctx = turn.WithRoutingFloor(ctx, req.RoutingFloor)
+	ctx = turn.WithRoutingFloor(ctx, FloorOf(a.cfg.Soul))
 	if err := a.resolveBot(ctx, &req); err != nil {
 		return nil, err
 	}
@@ -705,6 +712,7 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 	// round-trip and could route one turn two different ways
 	// mid-conversation.
 	ctx = WithRoute(ctx, a.resolveRoute(ctx, req))
+	ctx = turn.WithRoutingFloor(ctx, a.trustFloor(ctx, RouteFrom(ctx)))
 	if err := a.fillDefaults(ctx, &req); err != nil {
 		return nil, err
 	}
@@ -1040,6 +1048,11 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	if len(priorMessages) == 0 {
 		return nil, errors.New("ResumeFromConfirmation: priorMessages is empty — nothing to resume from")
 	}
+	if req.RoutingFloor != types.TrustUnset && !req.RoutingFloor.IsValid() {
+		return nil, turn.ErrInvalidFloor
+	}
+	ctx = turn.WithRoutingFloor(ctx, req.RoutingFloor)
+	ctx = turn.WithRoutingFloor(ctx, FloorOf(a.cfg.Soul))
 	if err := a.resolveBot(ctx, &req); err != nil {
 		return nil, err
 	}
@@ -1059,6 +1072,7 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	ctx = WithBudget(ctx, req.Budget)
 	// A resumed turn keeps its bot's chain; triggered chains are not re-judged here.
 	ctx = WithRoute(ctx, a.botRoute(ctx, req))
+	ctx = turn.WithRoutingFloor(ctx, a.trustFloor(ctx, RouteFrom(ctx)))
 	// This is the same turn. Its system prompt is already part of the
 	// continuation; refreshing the soul here would assemble an unused prompt
 	// and could prevent resumption when a remote store is unavailable.
@@ -1281,6 +1295,7 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 }
 
 func stampTurnMetadata(ctx context.Context, resp *ProcessMessageResponse) {
+	resp.RoutingFloor = turn.RoutingFloorFrom(ctx)
 	resp.WorkRestrictions = turn.RestrictionsFrom(ctx)
 	resp.UntrustedExposure = turn.ExposureFrom(ctx)
 	resp.ConnectorProvenance = turn.ProvenanceFrom(ctx)
@@ -1891,8 +1906,12 @@ func ErrorText(err error) string {
 // bareDispatch is the no-registry path: one injected provider, no
 // chain, no label to attribute a cost to.
 func (a *Agent) bareDispatch(ctx context.Context, req ChatRequest) (*dispatchResult, error) {
+	floor := a.trustFloor(ctx, RouteFrom(ctx))
+	if !MeetsFloor(floor, a.cfg.ProviderTrust) {
+		return nil, &ErrBelowTrustFloor{Floor: floor, Considered: []TrustCandidate{{Tier: a.cfg.ProviderTrust}}, LocalOnly: isLocalOnly(ctx)}
+	}
 	attempt := 0
-	return a.dispatchProvider(ctx, req, ProviderEntry{Client: a.cfg.Provider}, &attempt)
+	return a.dispatchProvider(ctx, req, ProviderEntry{Client: a.cfg.Provider, TrustTier: a.cfg.ProviderTrust}, &attempt)
 }
 
 // attemptSpan records one provider attempt.
@@ -1979,10 +1998,10 @@ func (a *Agent) dispatchWithBackup(ctx context.Context, req ChatRequest) (*dispa
 		return nil, err
 	}
 	// Single-provider mode: no registry wired, no chain to walk. The
-	// floor cannot be enforced here — there is no tier to read, only a
-	// bare LLMProvider — so boot-time validation is what covers this
-	// path, and it refuses to start rather than letting a turn run
-	// unchecked.
+	// injected client's explicit tier is checked before dispatch, since a
+	// bare LLMProvider exposes no tier of its own. Boot-time validation
+	// cannot cover saved floors or policy changes made after startup.
+	// The same check applies when a configured chain cannot be rebuilt.
 	if a.cfg.Providers == nil || a.cfg.PrimaryLabel == "" {
 		return a.bareDispatch(ctx, req)
 	}

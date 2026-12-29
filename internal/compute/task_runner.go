@@ -88,6 +88,7 @@ func pauseTaskWithPolicy(ctx context.Context, backend TaskApprovalBackend, task 
 			op.Labels = append(op.Labels, string(l))
 		}
 	}
+	req.RoutingFloor = turn.StrongerFloor(req.RoutingFloor, resp.RoutingFloor)
 	req.WorkRestrictions = turn.CombineRestrictions(req.WorkRestrictions, resp.WorkRestrictions, task.WorkRestrictions)
 	req.UntrustedExposure = req.UntrustedExposure || resp.UntrustedExposure
 	req.ConnectorProvenance = resp.ConnectorProvenance
