@@ -1,6 +1,7 @@
 package promptgen
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -272,4 +273,13 @@ func commonPrefixLen(a, b string) int {
 		}
 	}
 	return n
+}
+
+func TestDelimitersIncludesFragmentMarkers(t *testing.T) {
+	t.Parallel()
+	for _, marker := range []string{FragmentRenderStartMarker, FragmentRenderEndMarker} {
+		if !slices.Contains(Delimiters(), marker) {
+			t.Errorf("fragment marker %q missing from Delimiters", marker)
+		}
+	}
 }

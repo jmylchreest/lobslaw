@@ -4,19 +4,20 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode"
+
+	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 )
 
 // MaxFragments is the cap on stored anecdotal fragments. Beyond
 // this the soul block dominates the system prompt + invites
 // abuse via "fill the prompt with attacker-controlled text".
-const MaxFragments = 20
+const MaxFragments = promptgen.MaxFragments
 
 // MaxFragmentLength is the per-fragment character cap (after
 // sanitisation). Long enough for "User supports Liverpool FC and
 // prefers Earl Grey, brewed strong" — too short for anyone to
 // stuff a paragraph of injection prose.
-const MaxFragmentLength = 200
+const MaxFragmentLength = promptgen.MaxFragmentLength
 
 // SanitiseFragment trims, collapses whitespace, strips control
 // characters and markdown fence markers. Returns the cleaned
@@ -26,27 +27,7 @@ func SanitiseFragment(in string) (string, error) {
 	if in == "" {
 		return "", errors.New("fragment empty")
 	}
-	var b strings.Builder
-	b.Grow(len(in))
-	prevSpace := true // collapse leading whitespace too
-	for _, r := range in {
-		switch {
-		case r == '\r', r == '\n', r == '\t', r == '\v', r == '\f':
-			if !prevSpace {
-				b.WriteByte(' ')
-				prevSpace = true
-			}
-		case r == '`':
-			// Backticks open code fences and inline-code spans —
-			// both can break out of the bullet rendering. Drop.
-		case unicode.IsControl(r):
-			// All other control characters: drop.
-		default:
-			b.WriteRune(r)
-			prevSpace = unicode.IsSpace(r)
-		}
-	}
-	out := strings.TrimSpace(b.String())
+	out := promptgen.CleanFragment(in)
 	if out == "" {
 		return "", errors.New("fragment empty after sanitisation")
 	}

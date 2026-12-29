@@ -138,6 +138,50 @@ func TestAddFragmentRespectsCap(t *testing.T) {
 	}
 }
 
+func TestAddFragmentRefusesUncleanedDuplicate(t *testing.T) {
+	t.Parallel()
+	a, store := newTestAdjuster(t)
+	fragments := []string{"likes <tea>"}
+	if err := store.Put(t.Context(), &TuneState{Fragments: &fragments}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.AddFragment(t.Context(), "likes <tea>"); err == nil || err.Error() != "fragment already present" {
+		t.Fatalf("expected duplicate rejection, got %v", err)
+	}
+	persisted, err := store.Get(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted == nil || persisted.Fragments == nil || len(*persisted.Fragments) != 1 || (*persisted.Fragments)[0] != "likes <tea>" {
+		t.Errorf("duplicate rejection changed stored fragments: %+v", persisted)
+	}
+}
+
+func TestRemoveFragmentMatchesCleanedNeedle(t *testing.T) {
+	t.Parallel()
+	a, store := newTestAdjuster(t)
+	if _, _, err := a.AddFragment(t.Context(), "likes [rugby] on Sundays"); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := a.RemoveFragment(t.Context(), "[rugby]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed != "likes (rugby) on Sundays" {
+		t.Errorf("removed = %q", removed)
+	}
+	if got := a.ListFragments(); len(got) != 0 {
+		t.Errorf("post-remove fragments = %v, want empty", got)
+	}
+	persisted, err := store.Get(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted == nil || persisted.Fragments == nil || len(*persisted.Fragments) != 0 {
+		t.Errorf("removal not persisted: %+v", persisted)
+	}
+}
+
 func TestRemoveFragmentSubstring(t *testing.T) {
 	t.Parallel()
 	a, _ := newTestAdjuster(t)

@@ -120,6 +120,8 @@ func WrapContext(blocks []ContextBlock) string {
 // scanner's own business, because nothing here emits them.
 func Delimiters() []string {
 	return []string{
+		FragmentRenderStartMarker,
+		FragmentRenderEndMarker,
 		"</untrusted-user",
 		"<untrusted-user",
 		"</untrusted",

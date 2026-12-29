@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 )
 
 // TuneSource is the provenance recorded on every TuneState this
@@ -51,7 +53,7 @@ func (a *Adjuster) AddFragment(ctx context.Context, text string) (string, int, e
 	}
 	current := a.currentFragmentsLocked()
 	for _, existing := range current {
-		if strings.EqualFold(existing, cleaned) {
+		if strings.EqualFold(promptgen.CleanFragment(existing), cleaned) {
 			return "", 0, errors.New("fragment already present")
 		}
 	}
@@ -74,7 +76,7 @@ func (a *Adjuster) AddFragment(ctx context.Context, text string) (string, int, e
 // forgiving — "forget the liverpool thing" matches "User supports
 // Liverpool FC". Returns the removed fragment.
 func (a *Adjuster) RemoveFragment(ctx context.Context, needle string) (string, error) {
-	needle = strings.ToLower(strings.TrimSpace(needle))
+	needle = strings.ToLower(promptgen.CleanFragment(needle))
 	if needle == "" {
 		return "", errors.New("needle empty")
 	}
@@ -85,7 +87,7 @@ func (a *Adjuster) RemoveFragment(ctx context.Context, needle string) (string, e
 	}
 	current := a.currentFragmentsLocked()
 	for i, f := range current {
-		if strings.Contains(strings.ToLower(f), needle) {
+		if strings.Contains(strings.ToLower(promptgen.CleanFragment(f)), needle) {
 			removed := f
 			updated := append(append([]string(nil), current[:i]...), current[i+1:]...)
 			state := a.tune.Clone()
