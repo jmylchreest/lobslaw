@@ -317,6 +317,37 @@ func TestOneOffScheduleActions(t *testing.T) {
 	}
 }
 
+func TestLocalOnlyScheduleCopiesRequirement(t *testing.T) {
+	s, err := Open(t.TempDir(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	past := now.Add(-time.Hour).Truncate(time.Minute)
+	input := JobInput{Title: "Secret analysis", Outcome: "Run locally", Bot: "fern", LocalOnly: true}
+	sched := &Schedule{ID: "local-sched", JobInput: input, Cadence: CadenceDaily, Time: "08:00", Timezone: "UTC", Next: past}
+	if err := s.edit(testOwner, func(w *workspace) error {
+		w.Schedules["local-sched"] = sched
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.runSchedule(t.Context(), testOwner, "local-sched", true); err != nil {
+		t.Fatal(err)
+	}
+	a := s.state[testOwner].Schedules["local-sched"]
+	if a == nil || a.Last == "" {
+		t.Fatalf("schedule did not create a job: %+v", a)
+	}
+	j := s.state[testOwner].Jobs[a.Last]
+	if j == nil {
+		t.Fatalf("schedule ran but job missing: %s", a.Last)
+	}
+	if !j.LocalOnly {
+		t.Fatalf("local-only schedule did not propagate LocalOnly to job: %+v", j)
+	}
+}
+
 func TestPostScheduleCadenceFields(t *testing.T) {
 	s, err := Open(t.TempDir(), Options{})
 	if err != nil {

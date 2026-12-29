@@ -50,6 +50,8 @@ type InboxItemView struct {
 	Attempts            int32                         `json:"attempts"`
 	CorrelationID       string                        `json:"correlation_id,omitempty"`
 	SessionID           string                        `json:"session_id,omitempty"`
+	// LocalOnly marks work that must stay local; chat must not see it.
+	LocalOnly bool `json:"local_only,omitempty"`
 	// Who asked for this, as against who put it in the queue.
 	RequestedBy string `json:"requested_by,omitempty"`
 	// What the turn actually did, as against what its result claims.
@@ -124,6 +126,7 @@ func InboxViewOf(item *lobslawv1.BotInboxItem, withBody bool) InboxItemView {
 		ToolsUsed:           item.GetToolsUsed(),
 		TokensUsed:          item.GetTokensUsed(),
 		CostUSD:             item.GetCostUsd(),
+		LocalOnly:           item.GetWorkRestrictions().GetLocalOnly(),
 	}
 	if withBody {
 		out.Body = item.GetBody()

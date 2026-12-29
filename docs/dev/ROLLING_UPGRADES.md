@@ -494,3 +494,30 @@ work after activation. The old binary refuses the activated format.
 ```sh
 LOBSLAW_LOCAL_ONLY_BASELINE=/tmp/lobslaw-contract-16.test go test -p 1 -parallel 1 -run '^TestRollingLocalOnly$' ./internal/memory
 ```
+
+### Contract 18 (hearth local-only)
+
+`lobslaw-data-v18-hearth-local-only` is a manual 17 → 18 transition without
+new buckets or a backfill. It admits local-only hearth report versions: a
+report posted from a local-only turn stores `Version.LocalOnly` on its artifact
+version so chat can refuse to discuss it. Contract 18 is a capability gate
+rather than a schema change; the flag travels inside hearth's own replicated
+state, opaque to the memory log. An older binary at contract 17 would rebuild
+hearth versions without the flag and silently drop it, so treat restricted
+deliveries as safe only once every member runs a build that preserves them.
+
+Install a compatible binary on every member before preparing and finalizing.
+While 17 is active the hearth submit, schedule and delivery paths refuse
+local-only requests with a "data contract 18" message and persist nothing, so
+no local-only delivery can reach a store that older builds cannot protect.
+Plain jobs never touch the gate unless their worker escalates to local-only.
+Worker escalation is saved separately from the accepted job input and applies to
+every outcome. Restricted outcomes wait in the worker inbox until contract 18;
+revise, handoff and retry retain the restriction. Transient progress stays in
+memory and needs no contract gate. Known local-only commitments are refused
+before running the agent below 18. Existing restricted reminders are also refused
+below 18: neither unflagged Hearth storage nor a non-local notification fallback
+is safe. Recreate refused one-shot commitments after upgrading.
+
+Earlier deliveries already stored at contract 17 are not retroactively marked
+local-only; treat them as unrestricted and re-send or restrict going forward.

@@ -381,7 +381,7 @@ func (s *Service) advanceSampleChat(ctx context.Context, owner string, v sampleT
 	}
 	if sampleDelegates(v) {
 		text = "In this example, Fern checked the notebook and Pip pulled the findings together. **The next step is to confirm the date**, then prepare the brief from the latest notes. You can open either hob’s conversation to see the handoff."
-		_, err := s.PostDelivery(ctx, owner, "bracken", "hollow", v.ID, "", "Workshop brief", "Sample summary from Fern and Pip.", "workshop-brief.md", base64.StdEncoding.EncodeToString([]byte("# Workshop brief\n\nConfirm the date, then prepare the brief from the latest notes.\n")))
+		_, err := s.PostDelivery(ctx, owner, "bracken", "hollow", v.ID, "", "Workshop brief", "Sample summary from Fern and Pip.", "workshop-brief.md", base64.StdEncoding.EncodeToString([]byte("# Workshop brief\n\nConfirm the date, then prepare the brief from the latest notes.\n")), false)
 		if err == nil {
 			text += " I’ve attached a copy here as well."
 		}

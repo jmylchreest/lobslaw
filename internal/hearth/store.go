@@ -20,12 +20,13 @@ import (
 )
 
 type JobInput struct {
-	Title   string   `json:"title"`
-	Outcome string   `json:"outcome"`
-	Bot     string   `json:"bot"`
-	Team    string   `json:"team"`
-	Formats []string `json:"formats"`
-	Context string   `json:"context"`
+	Title     string   `json:"title"`
+	Outcome   string   `json:"outcome"`
+	Bot       string   `json:"bot"`
+	Team      string   `json:"team"`
+	Formats   []string `json:"formats"`
+	Context   string   `json:"context"`
+	LocalOnly bool     `json:"localOnly,omitempty"`
 }
 
 type Job struct {
@@ -43,9 +44,18 @@ type Job struct {
 	Delivery string     `json:"delivery,omitempty"`
 	Replies  []JobReply `json:"replies,omitempty"` // newest last, at most jobReplyLimit
 	Number   int        `json:"number,omitempty"`  // per-owner, issued once, never reused
+
+	WorkerLocalOnly bool `json:"workerLocalOnly,omitempty"`
 }
 
-type Outcome struct{ State, Task, Text, Error string }
+// IsLocalOnly includes worker escalation without changing the accepted request input.
+func (j Job) IsLocalOnly() bool { return j.LocalOnly || j.WorkerLocalOnly }
+
+type Outcome struct {
+	State, Task, Text, Error string
+	// LocalOnly reports the worker result's restrictions so the version can be stamped.
+	LocalOnly bool
+}
 type Artifact struct {
 	ID       string         `json:"id"`
 	Title    string         `json:"title"`
@@ -62,6 +72,8 @@ type Version struct {
 	Job    string    `json:"job"`
 	Base   int       `json:"base,omitempty"`
 	Files  []File    `json:"files"`
+	// LocalOnly marks a version produced by a job that required local-only processing.
+	LocalOnly bool `json:"localOnly,omitempty"`
 }
 type File struct {
 	Name   string `json:"name"`
@@ -84,6 +96,8 @@ type Delivery struct {
 	Task     string    `json:"task,omitempty"` // task approval ID of the hob turn that posted it
 	Read     bool      `json:"read"`
 	Archived bool      `json:"archived"`
+	// LocalOnly marks a delivery posted from local-only work.
+	LocalOnly bool `json:"localOnly,omitempty"`
 }
 type Preferences struct {
 	Sound        bool   `json:"sound"`
@@ -223,6 +237,9 @@ type Options struct {
 	MonitorHTTP   *http.Client
 	AuthorizeFix  func(context.Context, string, Monitor) error
 	Sample        bool
+
+	// LocalOnlyContract gates outcome persistence without rechecking job admission.
+	LocalOnlyContract func() error
 }
 type Service struct {
 	mu       sync.Mutex

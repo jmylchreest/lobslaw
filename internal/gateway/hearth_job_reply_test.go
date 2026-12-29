@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -73,7 +74,7 @@ func TestJobReplyReachesOnlyItsHobWithUntrustedContext(t *testing.T) {
 	for range 2 {
 		h.Tick(t.Context())
 	}
-	if err := h.PostProgress(t.Context(), "user:alice", "fern", "", "task-1", "", injectedStep, nil); err != nil {
+	if err := h.PostProgress(t.Context(), "user:alice", "fern", "", "task-1", "", injectedStep, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	waiting := hearthSnapshotJob(t, h, "user:alice", job.ID)
@@ -155,6 +156,83 @@ func TestJobReplyReachesOnlyItsHobWithUntrustedContext(t *testing.T) {
 	}
 	if other := hearthSnapshotJob(t, h, "user:bob", bobs.ID); len(other.Replies) != 0 {
 		t.Fatalf("another owner's job recorded a reply: %+v", other.Replies)
+	}
+}
+
+func TestJobReplyRefusesLocalOnlyJobs(t *testing.T) {
+	h, err := hearth.Open(t.TempDir(), hearth.Options{
+		Submit: func(context.Context, string, hearth.Job) error { return nil },
+		Read: func(context.Context, string, hearth.Job) (hearth.Outcome, error) {
+			return hearth.Outcome{State: "waiting", Task: "task-1"}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]any{"request": "request-local", "title": "Private scan", "outcome": "Compare three vendors", "bot": "fern", "localOnly": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	h.Serve(rec, httptest.NewRequest(http.MethodPost, "/v1/hearth/jobs", bytes.NewReader(body)), "user:alice")
+	var j hearth.Job
+	if err := json.Unmarshal(rec.Body.Bytes(), &j); err != nil || rec.Code != http.StatusOK || !j.LocalOnly {
+		t.Fatalf("create local-only job: %d %s", rec.Code, rec.Body)
+	}
+
+	runner := hearthReportRunner{requests: make(chan turn.Request, 2)}
+	s := startWebREST(t, runner, func(c *RESTConfig) {
+		c.Hearth = h
+		c.Bots = &memBots{recs: map[string]*pb.BotRecord{"fern": {Id: "fern", Owner: "user:alice", Enabled: true}}}
+	})
+	auth := http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice@idp", nil)}}
+	request := map[string]any{"id": "reply-local", "bot": "fern", "message": "What did you find?", "job": j.ID}
+	data, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := doJSON(t, http.MethodPost, webBaseURL(s)+"/v1/chat-turns", string(data), auth)
+	defer func() { _ = response.Body.Close() }()
+	responseBody, _ := io.ReadAll(response.Body)
+	if response.StatusCode != http.StatusConflict || !strings.Contains(string(responseBody), "local-only jobs cannot be discussed in chat yet") {
+		t.Fatalf("local-only job reply: %d %s", response.StatusCode, responseBody)
+	}
+}
+
+func TestChatRefusesLocalOnlyReportVersion(t *testing.T) {
+	h, err := hearth.Open(t.TempDir(), hearth.Options{
+		Submit: func(context.Context, string, hearth.Job) error { return nil },
+		Read: func(context.Context, string, hearth.Job) (hearth.Outcome, error) {
+			return hearth.Outcome{State: "done"}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A delivery with an attachment creates the report version; the local-only
+	// flag from the delivering turn must stamp it so chat refuses the version.
+	encoded := base64.StdEncoding.EncodeToString([]byte("Private text"))
+	reportID, err := h.PostDelivery(t.Context(), "user:alice", "fern", "", "turn-local", "", "Local report", "Private text", "report.md", encoded, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runner := hearthReportRunner{requests: make(chan turn.Request, 2)}
+	s := startWebREST(t, runner, func(c *RESTConfig) {
+		c.Hearth = h
+		c.Bots = &memBots{recs: map[string]*pb.BotRecord{"fern": {Id: "fern", Owner: "user:alice", Enabled: true}}}
+	})
+	auth := http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice@idp", nil)}}
+	request := map[string]any{"id": "report-local", "bot": "fern", "message": "What does the report say?", "report": map[string]any{"id": reportID, "version": 1}}
+	data, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := doJSON(t, http.MethodPost, webBaseURL(s)+"/v1/chat-turns", string(data), auth)
+	defer func() { _ = response.Body.Close() }()
+	responseBody, _ := io.ReadAll(response.Body)
+	if response.StatusCode != http.StatusConflict || !strings.Contains(string(responseBody), "local-only jobs cannot be discussed in chat yet") {
+		t.Fatalf("local-only report version: %d %s", response.StatusCode, responseBody)
 	}
 }
 

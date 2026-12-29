@@ -51,6 +51,7 @@ var contractFeatures = map[uint32]string{
 	contractReviewState:         "review state",
 	contractReviewRetirement:    "review retirement bound",
 	contractLocalOnly:           "local-only work",
+	contractHearthLocalOnly:     "hearth local-only",
 }
 
 // LogEntry payload field numbers of the review records.

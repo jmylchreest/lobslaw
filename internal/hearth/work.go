@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -257,14 +258,11 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 		}
 		j.State, j.Error = "working", ""
 	}
-	if s.opts.Read == nil {
+	o, ok := s.readJobOutcome(ctx, owner, j)
+	if !ok {
 		return
 	}
-	o, err := s.opts.Read(ctx, owner, j)
-	if err != nil || o.State == "" {
-		return
-	}
-	if o.State != "done" && o.State == j.State && o.Task == j.Task && o.Error == j.Error {
+	if o.State != "done" && o.State == j.State && o.Task == j.Task && o.Error == j.Error && (!o.LocalOnly || j.WorkerLocalOnly) {
 		return
 	}
 	_ = s.edit(owner, func(w *workspace) error {
@@ -272,6 +270,8 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 		if r == nil || terminal(r.State) {
 			return errNoChange
 		}
+		// A local-only outcome marks the job too, so chat refuses its report afterwards.
+		r.WorkerLocalOnly = r.WorkerLocalOnly || o.LocalOnly
 		r.State, r.Task, r.Error = o.State, o.Task, o.Error
 		if o.State != "done" {
 			if terminal(o.State) {
@@ -299,7 +299,7 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 			r.Error = "This artifact reached its version limit."
 			return nil
 		}
-		v := Version{Number: len(a.Versions) + 1, Text: o.Text, Date: time.Now().UTC(), Job: r.ID, Base: r.Base, Files: []File{}}
+		v := Version{Number: len(a.Versions) + 1, Text: o.Text, Date: time.Now().UTC(), Job: r.ID, Base: r.Base, Files: []File{}, LocalOnly: r.IsLocalOnly()}
 		for _, format := range r.Formats {
 			b, _ := renderFile(a.Title, v, format)
 			if w.Blobs == nil {
@@ -317,6 +317,23 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 		}
 		return nil
 	})
+}
+
+func (s *Service) readJobOutcome(ctx context.Context, owner string, j Job) (Outcome, bool) {
+	if s.opts.Read == nil {
+		return Outcome{}, false
+	}
+	o, err := s.opts.Read(ctx, owner, j)
+	if err != nil || o.State == "" {
+		return Outcome{}, false
+	}
+	if (j.IsLocalOnly() || o.LocalOnly) && s.opts.LocalOnlyContract != nil {
+		if err := s.opts.LocalOnlyContract(); err != nil {
+			slog.Warn("hearth: local-only outcome awaits data contract", "job", j.ID, "err", err)
+			return Outcome{}, false
+		}
+	}
+	return o, true
 }
 
 func renderFile(title string, v Version, format string) ([]byte, string) {

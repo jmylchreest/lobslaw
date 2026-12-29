@@ -14,23 +14,25 @@ import (
 )
 
 // PostDelivery accepts one bounded delivery per named agent turn. The caller
-// derives owner, actor, and turn ID from trusted execution identity.
-func (s *Service) PostDelivery(ctx context.Context, owner, bot, team, turnID, task, title, text, filename, encoded string) (string, error) {
-	return s.postDelivery(ctx, owner, bot, team, turnID, task, title, text, filename, encoded, "update")
+// derives owner, actor, turn ID, and the local-only restriction from the
+// trusted execution identity. localOnly stamps Version.LocalOnly so the gate
+// refuses chat and reports for versions that must stay local.
+func (s *Service) PostDelivery(ctx context.Context, owner, bot, team, turnID, task, title, text, filename, encoded string, localOnly bool) (string, error) {
+	return s.postDelivery(ctx, owner, bot, team, turnID, task, title, text, filename, encoded, "update", localOnly)
 }
 
-func (s *Service) PostReminder(ctx context.Context, owner, bot, team, id, text string) (string, error) {
-	return s.postDelivery(ctx, owner, bot, team, "reminder-"+id, "", "Reminder", text, "", "", "reminder")
+func (s *Service) PostReminder(ctx context.Context, owner, bot, team, id, text string, localOnly bool) (string, error) {
+	return s.postDelivery(ctx, owner, bot, team, "reminder-"+id, "", "Reminder", text, "", "", "reminder", localOnly)
 }
 
-func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, task, title, text, filename, encoded, kind string) (string, error) {
+func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, task, title, text, filename, encoded, kind string, localOnly bool) (string, error) {
 	if err := s.ready(ctx); err != nil {
 		return "", err
 	}
 	if turnID == "" || len(text) > 12000 || strings.TrimSpace(text) == "" && encoded == "" {
 		return "", errors.New("supply a note or an attachment")
 	}
-	if err := s.validateJob(ctx, owner, JobInput{Title: title, Outcome: "Post a delivery", Bot: bot, Team: team}); err != nil {
+	if err := s.validateJob(ctx, owner, JobInput{Title: title, Outcome: "Post a delivery", Bot: bot, Team: team, LocalOnly: localOnly}); err != nil {
 		return "", err
 	}
 	sum := sha256.Sum256([]byte(bot + "\x00" + turnID))
@@ -66,13 +68,13 @@ func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, ta
 			return errNoChange
 		}
 		now := time.Now().UTC()
-		d := Delivery{ID: id, Title: title, Text: text, Bot: bot, Team: team, Kind: kind, Date: now, Turn: turnID, Task: task}
+		d := Delivery{ID: id, Title: title, Text: text, Bot: bot, Team: team, Kind: kind, Date: now, Turn: turnID, Task: task, LocalOnly: localOnly}
 		if file.Blob != "" {
 			if w.Blobs == nil {
 				w.Blobs = map[string][]byte{}
 			}
 			w.Blobs[id] = data
-			w.Artifacts[id] = &Artifact{ID: id, Title: title, Bot: bot, Team: team, Versions: []Version{{Number: 1, Text: text, Date: now, Files: []File{file}}}}
+			w.Artifacts[id] = &Artifact{ID: id, Title: title, Bot: bot, Team: team, Versions: []Version{{Number: 1, Text: text, Date: now, Files: []File{file}, LocalOnly: localOnly}}}
 			d.Artifact = id
 			d.Version = 1
 		}

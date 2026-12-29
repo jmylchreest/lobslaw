@@ -109,7 +109,7 @@ func TestPostProgressRejectsBadInput(t *testing.T) {
 		{name: "hob not in the workshop", bot: "fern", task: "t", step: "Reading", want: unavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := s.PostProgress(t.Context(), testOwner, tc.bot, "team-1", tc.task, tc.turn, tc.step, tc.percent)
+			err := s.PostProgress(t.Context(), testOwner, tc.bot, "team-1", tc.task, tc.turn, tc.step, tc.percent, false)
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
@@ -118,7 +118,7 @@ func TestPostProgressRejectsBadInput(t *testing.T) {
 	if got := getSnapshot(t, s, testOwner).Progress; len(got) != 0 {
 		t.Fatalf("rejected progress was kept: %+v", got)
 	}
-	if err := s.PostProgress(t.Context(), testOwner, "pip", "team-1", "t", "", strings.Repeat("é", ProgressStepMaxRunes), nil); err != nil {
+	if err := s.PostProgress(t.Context(), testOwner, "pip", "team-1", "t", "", strings.Repeat("é", ProgressStepMaxRunes), nil, false); err != nil {
 		t.Fatalf("a step at the cap was rejected: %v", err)
 	}
 }
@@ -127,11 +127,11 @@ func TestProgressKeepsTheLatestEntryPerTaskOrTurn(t *testing.T) {
 	s := progressService(t, Options{})
 	sixty := 60
 	for _, step := range []string{"Reading three pages", "Comparing three pricing pages"} {
-		if err := s.PostProgress(t.Context(), testOwner, "pip", "team-1", "task-1", "turn-1", step, &sixty); err != nil {
+		if err := s.PostProgress(t.Context(), testOwner, "pip", "team-1", "task-1", "turn-1", step, &sixty, false); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.PostProgress(t.Context(), testOwner, "fern", "team-1", "", "turn-2", " Reading your calendar ", nil); err != nil {
+	if err := s.PostProgress(t.Context(), testOwner, "fern", "team-1", "", "turn-2", " Reading your calendar ", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	got := getSnapshot(t, s, testOwner).Progress
@@ -155,7 +155,7 @@ func TestProgressStaysBoundedUnderRepeatedCalls(t *testing.T) {
 	s := progressService(t, Options{})
 	const calls = 10000
 	for i := range calls {
-		if err := s.PostProgress(t.Context(), testOwner, "pip", "team-1", fmt.Sprintf("task-%d", i), "", "Working", nil); err != nil {
+		if err := s.PostProgress(t.Context(), testOwner, "pip", "team-1", fmt.Sprintf("task-%d", i), "", "Working", nil, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -206,7 +206,7 @@ func TestProgressJoinsItsJobAndClearsWhenTheJobEnds(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.PostProgress(t.Context(), testOwner, "pip", "team-1", "task-1", "", "Comparing", nil); err != nil {
+			if err := s.PostProgress(t.Context(), testOwner, "pip", "team-1", "task-1", "", "Comparing", nil, false); err != nil {
 				t.Fatal(err)
 			}
 			// Progress posted before admission links once the heartbeat copies the task ID.
@@ -235,7 +235,7 @@ func TestProgressJoinsItsJobAndClearsWhenTheJobEnds(t *testing.T) {
 
 func TestProgressIsOwnerScopedAndSnapshotHasServerTime(t *testing.T) {
 	s := progressService(t, Options{})
-	if err := s.PostProgress(t.Context(), testOwner, "pip", "team-1", "task-1", "", "Comparing", nil); err != nil {
+	if err := s.PostProgress(t.Context(), testOwner, "pip", "team-1", "task-1", "", "Comparing", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	before := time.Now().UTC()

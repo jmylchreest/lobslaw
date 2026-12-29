@@ -29,6 +29,19 @@ func addTestJob(t *testing.T, s *Service, owner string, j Job) {
 	}
 }
 
+func TestChatJobRefusesLocalOnlyJobs(t *testing.T) {
+	s := chatJobService(t, Options{})
+	addTestJob(t, s, testOwner, Job{ID: "job-local", Title: "Private scan", Outcome: "Compare three vendors", Bot: "fern", State: "working", LocalOnly: true})
+	addTestJob(t, s, testOwner, Job{ID: "job-shared", Title: "Public scan", Outcome: "Compare three vendors", Bot: "fern", State: "working"})
+
+	if _, err := s.ChatJob(testOwner, "fern", "job-local"); !errors.Is(err, ErrLocalOnlyChat) {
+		t.Fatalf("local-only job did not refuse chat: %v", err)
+	}
+	if _, err := s.ChatJob(testOwner, "fern", "job-shared"); err != nil {
+		t.Fatalf("shared job was refused: %v", err)
+	}
+}
+
 func TestChatJobIsOwnerAndHobScoped(t *testing.T) {
 	s := chatJobService(t, Options{})
 	addTestJob(t, s, testOwner, Job{ID: "job-1", Title: "Pricing scan", Outcome: "Compare three vendors", Bot: "fern", State: "working"})
@@ -201,11 +214,11 @@ func TestDeliveryRecordsItsTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := s.PostDelivery(t.Context(), testOwner, "fern", "hollow", "turn-1", "task-1", "Halfway notes", "Two of three read.", "", "")
+	id, err := s.PostDelivery(t.Context(), testOwner, "fern", "hollow", "turn-1", "task-1", "Halfway notes", "Two of three read.", "", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reminder, err := s.PostReminder(t.Context(), testOwner, "fern", "hollow", "r1", "Stretch")
+	reminder, err := s.PostReminder(t.Context(), testOwner, "fern", "hollow", "r1", "Stretch", false)
 	if err != nil {
 		t.Fatal(err)
 	}

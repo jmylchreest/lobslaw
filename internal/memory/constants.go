@@ -90,3 +90,14 @@ const contractSessionCAS uint32 = 16
 
 // contractLocalOnly gates WorkRestrictions.local_only so an old binary cannot silently drop it.
 const contractLocalOnly uint32 = 17
+
+// ContractLocalOnly is the data contract that admits local-only work, for producers outside memory.
+const ContractLocalOnly = contractLocalOnly
+
+// contractHearthLocalOnly gates local-only hearth report versions so an old binary
+// cannot silently drop the flag while replicating hearth artifacts.
+const contractHearthLocalOnly uint32 = 18
+
+// ContractHearthLocalOnly is the data contract that admits local-only hearth
+// deliveries and jobs.
+const ContractHearthLocalOnly = contractHearthLocalOnly

@@ -16,6 +16,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/egress"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/hearth"
+	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -47,7 +48,7 @@ func hearthInboxID(j hearth.Job) string {
 	return id.String()
 }
 
-func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment, text string) error {
+func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment, text string, localOnly bool) error {
 	if n.hearth == nil || c.Params["channel"] != "bot" || c.Owner != "bot:"+c.Params["chat_id"] {
 		return errors.New("reminder has no owned Hob conversation")
 	}
@@ -55,8 +56,27 @@ func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment,
 	if err != nil || bot.GetOwner() == "" || n.identityResolver().Resolve(c.CreatedFor).String() != bot.GetOwner() {
 		return errors.New("reminder no longer belongs to this workspace")
 	}
-	_, err = n.hearth.PostReminder(ctx, bot.GetOwner(), bot.GetId(), bot.GetGroupId(), c.Id, strings.TrimSpace(text))
+	_, err = n.hearth.PostReminder(ctx, bot.GetOwner(), bot.GetId(), bot.GetGroupId(), c.Id, strings.TrimSpace(text), localOnly)
 	return err
+}
+
+// ErrHearthLocalOnlyContract refuses persistence when members may discard local-only flags.
+var ErrHearthLocalOnlyContract = errors.New("local-only jobs need data contract 18; finish the cluster upgrade first")
+
+func (n *Node) checkHearthLocalOnlyContract() error {
+	if n.store == nil {
+		return ErrHearthLocalOnlyContract
+	}
+	state, err := n.store.ContractState()
+	// Fail closed: an unknown contract cannot prove it still carries local-only restrictions.
+	if err != nil {
+		n.log.Warn("hearth: reading data contract failed", "err", err)
+		return ErrHearthLocalOnlyContract
+	}
+	if state.Active < memory.ContractHearthLocalOnly {
+		return ErrHearthLocalOnlyContract
+	}
+	return nil
 }
 
 func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error) {
@@ -75,6 +95,11 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 		if !n.teamsActive() || !enrolled(owner) {
 			return errors.New("team services or account unavailable")
 		}
+		if in.LocalOnly {
+			if err := n.checkHearthLocalOnlyContract(); err != nil {
+				return err
+			}
+		}
 		b, e := n.botSvc.Get(ctx, in.Bot)
 		if e != nil || b.GetOwner() != owner || b.GetGroupId() != in.Team || !b.GetEnabled() {
 			return errors.New("the selected hob is not available in this workshop")
@@ -82,6 +107,8 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 		return nil
 	}
 	return hearth.OpenReplicated(filepath.Join(n.cfg.DataDir, "hearth"), hearth.Options{
+		LocalOnlyContract: n.checkHearthLocalOnlyContract,
+
 		ProposeSkill: n.hearthSkillProposer(),
 		Validate:     validate, ShareAccount: enrolled, AllowedHosts: n.cfg.UIWeb.HearthMonitorHosts, MonitorWrites: n.cfg.UIWeb.HearthMonitorWrites,
 		FormReads: n.cfg.UIWeb.HearthMonitorFormReads, FormWrites: n.cfg.UIWeb.HearthMonitorFormWrites,
@@ -101,7 +128,9 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 			return n.executor.CheckPolicy(ctx, a.Claims, "hearth:monitor:write", resource)
 		},
 		Submit: func(ctx context.Context, owner string, j hearth.Job) error {
-			if err := validate(ctx, owner, j.JobInput); err != nil {
+			input := j.JobInput
+			input.LocalOnly = j.IsLocalOnly()
+			if err := validate(ctx, owner, input); err != nil {
 				return err
 			}
 			authority, err := n.resolveTeamAuthority(ctx, owner, "bot:"+j.Bot)
@@ -112,7 +141,13 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 			if j.Context != "" {
 				body += "\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{Source: "job-material", Trust: promptgen.TrustUntrusted, Content: j.Context}})
 			}
-			if _, err = n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{WorkRestrictions: turn.RestrictionsFrom(ctx), UntrustedExposure: turn.ExposureFrom(ctx) || j.Context != "", ExposureClassified: true, ConnectorProvenance: turn.ProvenanceFrom(ctx), Recipient: j.Bot, Sender: operatorInboxSender, RequestedBy: owner, TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: j.Title, Body: body}, hearthInboxID(j), j.Created); err == nil {
+			// A local-only job must keep its restriction even when the console request
+			// that created it carried none; combine so a stricter request context wins.
+			restrictions := turn.RestrictionsFrom(ctx)
+			if j.IsLocalOnly() {
+				restrictions = turn.CombineRestrictions(restrictions, &pb.WorkRestrictions{LocalOnly: true})
+			}
+			if _, err = n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{WorkRestrictions: restrictions, UntrustedExposure: turn.ExposureFrom(ctx) || j.Context != "", ExposureClassified: true, ConnectorProvenance: turn.ProvenanceFrom(ctx), Recipient: j.Bot, Sender: operatorInboxSender, RequestedBy: owner, TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: j.Title, Body: body}, hearthInboxID(j), j.Created); err == nil {
 				n.wakeInboxDrain()
 			}
 			return err
@@ -166,7 +201,7 @@ func (n *Node) readHearthJob(ctx context.Context, tasks gateway.TaskApprovalAPI,
 			}
 		}
 	}
-	return hearth.Outcome{State: state, Task: i.TaskId, Text: i.Result, Error: i.Error}, nil
+	return hearth.Outcome{State: state, Task: i.TaskId, Text: i.Result, Error: i.Error, LocalOnly: i.GetWorkRestrictions().GetLocalOnly()}, nil
 }
 
 func (n *Node) registerHearthDelivery(h *hearth.Service) error {
@@ -190,7 +225,7 @@ func (n *Node) registerHearthDelivery(h *hearth.Service) error {
 		if err != nil || bot.GetOwner() != owner {
 			return nil, 2, errors.New("delivery owner mismatch")
 		}
-		key, err := h.PostDelivery(ctx, owner, id.BotID, bot.GroupId, id.TurnID, compute.TaskIDFrom(ctx), args["title"], args["text"], args["filename"], args["file_base64"])
+		key, err := h.PostDelivery(ctx, owner, id.BotID, bot.GroupId, id.TurnID, compute.TaskIDFrom(ctx), args["title"], args["text"], args["filename"], args["file_base64"], turn.RestrictionsFrom(ctx).GetLocalOnly())
 		if err != nil {
 			return nil, 2, err
 		}
@@ -264,7 +299,7 @@ func (n *Node) registerHearthProgress(h *hearth.Service) error {
 		if err != nil {
 			return nil, 2, err
 		}
-		if err := h.PostProgress(ctx, owner, id.BotID, bot.GetGroupId(), compute.TaskIDFrom(ctx), id.BotChatTurnID(), args[stepArg], percent); err != nil {
+		if err := h.PostProgress(ctx, owner, id.BotID, bot.GetGroupId(), compute.TaskIDFrom(ctx), id.BotChatTurnID(), args[stepArg], percent, turn.RestrictionsFrom(ctx).GetLocalOnly()); err != nil {
 			return nil, 2, err
 		}
 		return []byte(`{"recorded":true}`), 0, nil

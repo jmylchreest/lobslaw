@@ -78,7 +78,7 @@ func TestRetainedHearthReportReachesOnlyAuthorizedConversation(t *testing.T) {
 	}
 	const finding = "Quarterly plan comparison: the annual plan costs 20% less."
 	const question = "What did you find?"
-	id, err := h.PostDelivery(t.Context(), "user:alice", "fern", "hollow", "turn-1", "", "Pricing scan", finding, "scan.md", base64.StdEncoding.EncodeToString([]byte(finding)))
+	id, err := h.PostDelivery(t.Context(), "user:alice", "fern", "hollow", "turn-1", "", "Pricing scan", finding, "scan.md", base64.StdEncoding.EncodeToString([]byte(finding)), false)
 	if err != nil {
 		t.Fatal(err)
 	}

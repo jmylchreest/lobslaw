@@ -36,7 +36,9 @@ func (notFound) Is(target error) bool { return target == errNotFound }
 
 var (
 	errJobUnavailable = notFound("job unavailable in this conversation")
-	errJobReply       = errors.New("reply to a job in its hob's conversation")
+	// ErrLocalOnlyChat refuses chat context for a local-only job whose report must stay on the cluster.
+	ErrLocalOnlyChat = errors.New("local-only jobs cannot be discussed in chat yet")
+	errJobReply      = errors.New("reply to a job in its hob's conversation")
 )
 
 // jobForChat is the owner's job, only for a conversation with the job's hob.
@@ -63,9 +65,13 @@ func (s *Service) ChatJob(owner, bot, id string) (string, error) {
 		s.mu.Unlock()
 		return "", err
 	}
+	if j.IsLocalOnly() {
+		s.mu.Unlock()
+		return "", ErrLocalOnlyChat
+	}
 	var step *Progress
 	for _, p := range s.liveProgress(owner, w, time.Now().UTC()) {
-		if p.Job == j.ID {
+		if p.Job == j.ID && !p.LocalOnly {
 			step = &p
 			break
 		}
@@ -84,7 +90,9 @@ func (s *Service) ChatJob(owner, bot, id string) (string, error) {
 	// The report goes only to its author's conversation, as with ChatReport.
 	if a := w.Artifacts[j.Artifact]; a != nil && a.Bot == bot && len(a.Versions) > 0 {
 		v := a.Versions[len(a.Versions)-1]
-		fmt.Fprintf(&b, "\nLatest report: %s (version %d)\n%s\n", trimBytes(a.Title, chatTitleBytes), v.Number, excerpt(v.Text, jobContextReportBytes, "[Report excerpt ends here.]"))
+		if !v.LocalOnly {
+			fmt.Fprintf(&b, "\nLatest report: %s (version %d)\n%s\n", trimBytes(a.Title, chatTitleBytes), v.Number, excerpt(v.Text, jobContextReportBytes, "[Report excerpt ends here.]"))
+		}
 	}
 	return b.String(), nil
 }

@@ -233,7 +233,7 @@ func checkJobReplyRequest(t *testing.T, job, raw json.RawMessage) {
 func checkDeliveryWithTask(t *testing.T, raw json.RawMessage) {
 	want := strictRoundTrip[Delivery](t, raw)
 	s := chatJobService(t, Options{})
-	if _, err := s.PostDelivery(t.Context(), testOwner, want.Bot, want.Team, want.Turn, want.Task, want.Title, want.Text, "", ""); err != nil {
+	if _, err := s.PostDelivery(t.Context(), testOwner, want.Bot, want.Team, want.Turn, want.Task, want.Title, want.Text, "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	got := getSnapshot(t, s, testOwner).Deliveries[0]

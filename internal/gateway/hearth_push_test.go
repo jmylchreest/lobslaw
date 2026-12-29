@@ -27,7 +27,7 @@ func TestPushNotificationPageIncludesHearthReminderOnceAndHonorsQuietHours(t *te
 		t.Fatal(err)
 	}
 	const owner = "user:alice"
-	id, err := h.PostReminder(t.Context(), owner, "fern", "workshop", "stretch", "Time to stretch.")
+	id, err := h.PostReminder(t.Context(), owner, "fern", "workshop", "stretch", "Time to stretch.", false)
 	if err != nil {
 		t.Fatal(err)
 	}
