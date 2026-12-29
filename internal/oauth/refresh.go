@@ -2,14 +2,12 @@ package oauth
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 
-	"github.com/jmylchreest/lobslaw/internal/httpbody"
 	"github.com/jmylchreest/lobslaw/pkg/textutil"
 )
 
@@ -43,27 +41,9 @@ func RefreshToken(ctx context.Context, p ProviderConfig, refreshToken string) (*
 	form.Set("refresh_token", refreshToken)
 	form.Set("grant_type", "refresh_token")
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		p.TokenEndpoint, strings.NewReader(form.Encode()))
+	out, status, body, err := postTokenForm(ctx, p, form, "refresh")
 	if err != nil {
 		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-
-	client := p.httpClient()
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("oauth: refresh POST: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := httpbody.Read(resp.Body, maxResponseBytes)
-	if err != nil {
-		return nil, fmt.Errorf("oauth: read refresh body: %w", err)
-	}
-	var out TokenResponse
-	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, fmt.Errorf("oauth: parse refresh response: %w", err)
 	}
 	switch out.Error {
 	case "":
@@ -73,12 +53,12 @@ func RefreshToken(ctx context.Context, p ProviderConfig, refreshToken string) (*
 	default:
 		return nil, fmt.Errorf("oauth: refresh error %q: %s", out.Error, out.ErrorDescription)
 	}
-	if resp.StatusCode != http.StatusOK {
+	if status != http.StatusOK {
 		return nil, fmt.Errorf("oauth: refresh HTTP %d: %s",
-			resp.StatusCode, textutil.Truncate(string(body), "…", maxErrorPreviewRunes))
+			status, textutil.Truncate(string(body), "…", maxErrorPreviewRunes))
 	}
 	if out.AccessToken == "" {
 		return nil, errors.New("oauth: refresh response missing access_token")
 	}
-	return &out, nil
+	return out, nil
 }
