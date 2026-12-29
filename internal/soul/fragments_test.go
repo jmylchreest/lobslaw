@@ -155,3 +155,16 @@ func TestSanitiseNameRejectsBracketLookalikes(t *testing.T) {
 		})
 	}
 }
+
+func TestSanitiseNameRejectsOnlyJoiners(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"\u200c\u200d", "\u200d \u200c"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := SanitiseName(name)
+			if err == nil || err.Error() != "name: fragment empty after sanitisation" || got != "" {
+				t.Errorf("SanitiseName(%q) = %q, %v, want empty-name rejection", name, got, err)
+			}
+		})
+	}
+}

@@ -64,7 +64,7 @@ func SanitiseName(in string) (string, error) {
 		}
 	}, in)
 	cleaned = strings.Join(strings.Fields(cleaned), " ")
-	if cleaned == "" {
+	if strings.TrimSpace(strings.NewReplacer("\u200c", "", "\u200d", "").Replace(cleaned)) == "" {
 		return "", errors.New("name: fragment empty after sanitisation")
 	}
 	if strings.ContainsAny(cleaned, "*_~[](){}<>#|") {

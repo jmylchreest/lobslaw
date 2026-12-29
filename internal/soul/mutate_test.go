@@ -74,6 +74,36 @@ func TestSetNamePersistsToStore(t *testing.T) {
 	}
 }
 
+func TestSetNameJoiners(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"\u200c\u200d", "\u200d \u200c", "گل\u200cناز"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, store := newTestAdjuster(t)
+			got, err := a.SetName(t.Context(), name)
+			persisted, storeErr := store.Get(t.Context())
+			if storeErr != nil {
+				t.Fatal(storeErr)
+			}
+			if name != "گل\u200cناز" {
+				if err == nil || err.Error() != "name: fragment empty after sanitisation" || got != "" {
+					t.Errorf("SetName(%q) = %q, %v, want empty-name rejection", name, got, err)
+				}
+				if persisted != nil || a.Soul().Config.Name != "bot" {
+					t.Errorf("rejected name changed stored or effective state: %+v", persisted)
+				}
+				return
+			}
+			if err != nil || got != name {
+				t.Fatalf("SetName(%q) = %q, %v", name, got, err)
+			}
+			if persisted == nil || persisted.Name == nil || *persisted.Name != name || a.Soul().Config.Name != name {
+				t.Errorf("name failed to round-trip: %+v", persisted)
+			}
+		})
+	}
+}
+
 func TestTuneClampsToBaselineDrift(t *testing.T) {
 	t.Parallel()
 	a, _ := newTestAdjuster(t)
@@ -217,7 +247,9 @@ func TestRemoveFragmentRetainedText(t *testing.T) {
 		{"ambiguous raw substring", []string{"likes (rugby)", "likes [rugby]"}, "rugby", "", []string{"likes (rugby)", "likes [rugby]"}, ErrAmbiguousFragment.Error()},
 		{"raw exact before substring", []string{"likes rugby a lot", " likes rugby "}, " LIKES RUGBY ", " likes rugby ", []string{"likes rugby a lot"}, ""},
 		{"cleaned exact before raw substring", []string{"likes <rugby>", "likes (rugby) a lot"}, "likes (rugby)", "likes <rugby>", []string{"likes (rugby) a lot"}, ""},
-		{"identical fragments removes all", []string{"likes rugby", " LIKES RUGBY "}, "likes rugby", "likes rugby", []string{}, ""},
+		{"identical fragments removes all", []string{"likes rugby", " LIKES RUGBY "}, "Likes Rugby", "likes rugby", []string{}, ""},
+		{"literal dotless i", []string{"Note: kil", "Note: kıl"}, "Note: kıl", "Note: kıl", []string{"Note: kil"}, ""},
+		{"ambiguous lossy fold", []string{"kil", "KİL"}, "KIL", "", []string{"kil", "KİL"}, ErrAmbiguousFragment.Error()},
 		{"İzmir trip exact match", []string{"\u0130zmir trip", "\u0130zmir trip planning"}, "\u0130zmir trip", "\u0130zmir trip", []string{"\u0130zmir trip planning"}, ""},
 		{"ambiguous cleaned exact", []string{"likes <rugby>", "likes [rugby]", "likes (rugby) a lot"}, "likes (rugby)", "", []string{"likes <rugby>", "likes [rugby]", "likes (rugby) a lot"}, ErrAmbiguousFragment.Error()},
 		{"literal before empty cleaning", []string{"likes `rugby`"}, "`", "likes `rugby`", []string{}, ""},
@@ -271,7 +303,7 @@ func TestRemoveFragmentRemovesAllIdenticalCopies(t *testing.T) {
 	if err := store.Put(t.Context(), &TuneState{Fragments: &fragments}); err != nil {
 		t.Fatal(err)
 	}
-	removed, err := a.RemoveFragment(t.Context(), "likes rugby")
+	removed, err := a.RemoveFragment(t.Context(), "Likes Rugby")
 	if err != nil {
 		t.Fatal(err)
 	}

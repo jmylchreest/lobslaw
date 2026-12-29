@@ -138,7 +138,7 @@ func SoulToolDefs() []*types.ToolDef {
 		{
 			Name:        "soul_fragment_remove",
 			Path:        compute.BuiltinScheme + "soul_fragment_remove",
-			Description: "Remove a fragment by substring match (case-insensitive). 'forget the liverpool thing' → call soul_fragment_remove(needle=\"liverpool\"). Returns the removed fragment.",
+			Description: "Remove a fragment: literal exact matches win before case-insensitive exact and substring matches. An ambiguous needle removes nothing. 'forget the liverpool thing' → call soul_fragment_remove(needle=\"liverpool\"). Returns the removed fragment.",
 			ParametersSchema: []byte(`{
 				"type": "object",
 				"properties": {

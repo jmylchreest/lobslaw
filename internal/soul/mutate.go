@@ -81,12 +81,13 @@ func (a *Adjuster) AddFragment(ctx context.Context, text string) (string, int, e
 	return cleaned, len(updated), nil
 }
 
-// RemoveFragment tries raw exact, cleaned exact, raw substring, then cleaned substring matches.
-// Each step requires an unambiguous match, and identical duplicates are
+// RemoveFragment gives literal exact matches priority over folded exact and substring matches.
+// An ambiguous needle removes nothing; identical copies at the winning step are
 // removed together. Substring match keeps the UX
 // forgiving — "forget the liverpool thing" matches "User supports
 // Liverpool FC". Returns the removed fragment.
 func (a *Adjuster) RemoveFragment(ctx context.Context, needle string) (string, error) {
+	rawNeedle := needle
 	needle = foldCase(strings.TrimSpace(needle))
 	if needle == "" {
 		return "", errors.New("needle empty")
@@ -101,8 +102,9 @@ func (a *Adjuster) RemoveFragment(ctx context.Context, needle string) (string, e
 	// Literal exact matches take precedence because distinct retained fragments can clean identically.
 	// Match with foldCase, not EqualFold: EqualFold does not fold İ (U+0130) to i,
 	// and foldCase also collapses Greek final sigma, so case- and script-variant
-	// duplicates compare equal on both sides of every comparison.
+	// duplicates are found on both sides of every comparison.
 	for _, matches := range []func(string) bool{
+		func(f string) bool { return strings.TrimSpace(f) == strings.TrimSpace(rawNeedle) },
 		func(f string) bool { return foldCase(strings.TrimSpace(f)) == needle },
 		func(f string) bool {
 			return cleanedNeedle != "" && foldCase(promptgen.CleanFragment(f)) == cleanedNeedle
@@ -124,17 +126,17 @@ func (a *Adjuster) RemoveFragment(ctx context.Context, needle string) (string, e
 		if len(matched) == 0 {
 			continue
 		}
-		// Several matches are only safe when they fold to one identical text;
+		// Several matches are only safe when EqualFold considers their trimmed text identical;
 		// otherwise the needle is ambiguous and nothing is removed.
 		if len(matched) > 1 {
-			first := foldCase(strings.TrimSpace(current[matched[0]]))
+			first := strings.TrimSpace(current[matched[0]])
 			for _, idx := range matched {
-				if foldCase(strings.TrimSpace(current[idx])) != first {
+				if !strings.EqualFold(strings.TrimSpace(current[idx]), first) {
 					return "", ErrAmbiguousFragment
 				}
 			}
 		}
-		// Identical-after-fold copies are one logical fragment: drop every
+		// EqualFold-identical copies are one logical fragment: drop every
 		// matched copy in a single store write, not just the first.
 		removed := current[matched[0]]
 		drop := make(map[int]struct{}, len(matched))
