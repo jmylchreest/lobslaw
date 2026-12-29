@@ -142,27 +142,9 @@ func PollToken(ctx context.Context, p ProviderConfig, deviceCode string) (*Token
 	form.Set("device_code", deviceCode)
 	form.Set("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		p.TokenEndpoint, strings.NewReader(form.Encode()))
+	out, status, body, err := postTokenForm(ctx, p, form, "token")
 	if err != nil {
 		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-
-	client := p.httpClient()
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("oauth: token POST: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := httpbody.Read(resp.Body, maxResponseBytes)
-	if err != nil {
-		return nil, fmt.Errorf("oauth: read token body: %w", err)
-	}
-	var out TokenResponse
-	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, fmt.Errorf("oauth: parse token response: %w", err)
 	}
 	switch out.Error {
 	case "":
@@ -178,14 +160,14 @@ func PollToken(ctx context.Context, p ProviderConfig, deviceCode string) (*Token
 	default:
 		return nil, fmt.Errorf("oauth: token error %q: %s", out.Error, out.ErrorDescription)
 	}
-	if resp.StatusCode != http.StatusOK {
+	if status != http.StatusOK {
 		return nil, fmt.Errorf("oauth: token HTTP %d: %s",
-			resp.StatusCode, textutil.Truncate(string(body), "…", maxErrorPreviewRunes))
+			status, textutil.Truncate(string(body), "…", maxErrorPreviewRunes))
 	}
 	if out.AccessToken == "" {
 		return nil, errors.New("oauth: token response missing access_token")
 	}
-	return &out, nil
+	return out, nil
 }
 
 // PollUntilGrant runs the polling loop until the user authorises,
