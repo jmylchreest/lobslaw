@@ -50,22 +50,6 @@ func TestMayModifyBotFailsClosedOnGroupLookupMiss(t *testing.T) {
 	}
 }
 
-func TestMayUseGroupFailsClosedOnMissingDestination(t *testing.T) {
-	t.Parallel()
-	srv := &Server{cfg: RESTConfig{
-		DefaultScope: "public",
-		Groups:       stubGroups{err: errGroupMissing},
-	}}
-	req, _ := http.NewRequest(http.MethodPost, "/v1/bots", nil)
-	req.RemoteAddr = "127.0.0.1:1234" // local peer: the anonymous gate must not refuse this authz-only probe
-	if srv.mayUseGroup(req, "someone-elses-team") {
-		t.Fatal("POST into an unreadable team must fail closed")
-	}
-	if srv.mayUseGroup(req, "") {
-		t.Fatal("empty destination must not fall through to a shared default")
-	}
-}
-
 // memGroups is a stateful stub so ensureOwnersTeam can be tested for
 // the thing that matters: it creates the caller's own team once, and
 // then reuses it rather than creating a second.

@@ -75,6 +75,65 @@ func TestBotPatchPreservesPresenceAndRejectsStaleRevision(t *testing.T) {
 		t.Fatalf("patch presence lost: %+v", out)
 	}
 }
+
+type failGroups struct{}
+
+func (failGroups) List(context.Context) ([]*pb.GroupRecord, error) {
+	return nil, errors.New("groups unavailable")
+}
+func (failGroups) Get(context.Context, string) (*pb.GroupRecord, error) {
+	return nil, errors.New("groups unavailable")
+}
+func (failGroups) Put(context.Context, *pb.GroupRecord, uint64) (*pb.GroupRecord, error) {
+	return nil, errors.New("groups unavailable")
+}
+func (failGroups) Delete(context.Context, string) error { return errors.New("groups unavailable") }
+
+type sharedDefaultGroups struct{}
+
+func (sharedDefaultGroups) List(context.Context) ([]*pb.GroupRecord, error) {
+	return nil, errors.New("groups unavailable")
+}
+func (sharedDefaultGroups) Get(_ context.Context, id string) (*pb.GroupRecord, error) {
+	if id == "" {
+		return &pb.GroupRecord{Id: "shared-default", Owner: "user:alice"}, nil
+	}
+	return nil, errors.New("group not found")
+}
+func (sharedDefaultGroups) Put(context.Context, *pb.GroupRecord, uint64) (*pb.GroupRecord, error) {
+	return nil, errors.New("groups unavailable")
+}
+func (sharedDefaultGroups) Delete(context.Context, string) error {
+	return errors.New("groups unavailable")
+}
+
+func TestCreateBotFailClosedWhenGroupUnreadable(t *testing.T) {
+	store := &testBots{rec: &pb.BotRecord{Id: "worker", Owner: "user:alice"}}
+	svc := New(Config{Bots: store, Groups: failGroups{}})
+	if _, err := svc.CreateBot(context.Background(), &types.Claims{UserID: "alice"}, BotView{ID: "worker", GroupID: "someone-elses-team"}); err == nil {
+		t.Fatal("CreateBot accepted a bot into an unreadable team")
+	}
+	if store.writes != 0 {
+		t.Fatal("CreateBot wrote to the bot store despite unreadable team")
+	}
+}
+
+// A CreateBot that swallowed the ensureOwnersTeam error would fall through to
+// ownedGroup("") and, against a lenient store that resolves an empty id to a
+// caller-owned group, write the bot anyway. This store fails List (so team
+// resolution always fails) but Get("") succeeds, so the fall-through lands in a
+// writable group and the test fails unless the error is checked.
+func TestCreateBotEmptyDestinationDoesNotFallThroughToSharedDefault(t *testing.T) {
+	store := &testBots{rec: &pb.BotRecord{Id: "worker", Owner: "user:alice"}}
+	svc := New(Config{Bots: store, Groups: sharedDefaultGroups{}})
+	if _, err := svc.CreateBot(t.Context(), &types.Claims{UserID: "alice"}, BotView{ID: "worker", GroupID: ""}); err == nil {
+		t.Fatal("CreateBot with empty GroupID must fail closed when team resolution fails")
+	}
+	if store.writes != 0 {
+		t.Fatal("CreateBot with empty GroupID wrote to bot store despite unresolved team")
+	}
+}
+
 func TestCancelledOperationDoesNotReachStorage(t *testing.T) {
 	store := &testBots{rec: &pb.BotRecord{Id: "worker", Owner: "user:alice"}}
 	svc := New(Config{Bots: store})
