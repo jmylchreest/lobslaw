@@ -327,11 +327,9 @@ func (s *Service) readJobOutcome(ctx context.Context, owner string, j Job) (Outc
 	if err != nil || o.State == "" {
 		return Outcome{}, false
 	}
-	if j.IsLocalOnly() || o.LocalOnly {
-		in := j.JobInput
-		in.LocalOnly = true
-		if err := s.validateJob(ctx, owner, in); err != nil {
-			slog.Warn("hearth: local-only outcome awaits validation", "job", j.ID, "err", err)
+	if (j.IsLocalOnly() || o.LocalOnly) && s.opts.LocalOnlyContract != nil {
+		if err := s.opts.LocalOnlyContract(); err != nil {
+			slog.Warn("hearth: local-only outcome awaits data contract", "job", j.ID, "err", err)
 			return Outcome{}, false
 		}
 	}

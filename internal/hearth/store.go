@@ -237,6 +237,9 @@ type Options struct {
 	MonitorHTTP   *http.Client
 	AuthorizeFix  func(context.Context, string, Monitor) error
 	Sample        bool
+
+	// LocalOnlyContract gates outcome persistence without rechecking job admission.
+	LocalOnlyContract func() error
 }
 type Service struct {
 	mu       sync.Mutex
