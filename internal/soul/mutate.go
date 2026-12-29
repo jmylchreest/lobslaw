@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 )
 
 // TuneSource is the provenance recorded on every TuneState this
@@ -13,6 +15,16 @@ import (
 // rather than a background pass — keep it in step with the builtin's
 // registered name in internal/compute/builtin_soul.go.
 const TuneSource = "soul_tune"
+
+// ErrAmbiguousFragment prevents an ambiguous needle from removing an arbitrary retained fragment.
+var ErrAmbiguousFragment = errors.New("multiple fragments matched; use a more specific needle")
+
+// foldCase normalises case for fragment comparison. Go's strings.ToLower alone
+// leaves Greek final sigma (ς) un-folded, while strings.EqualFold does not fold
+// İ (U+0130) to i. ToUpper-then-lower folds both: ς→σ, İ→i, ſ→s, K→k.
+func foldCase(s string) string {
+	return strings.ToLower(strings.ToUpper(s))
+}
 
 // SetName replaces the soul's name after sanitisation. Persists via
 // the TuneStore (raft in prod). Returns the cleaned name on success.
@@ -51,7 +63,7 @@ func (a *Adjuster) AddFragment(ctx context.Context, text string) (string, int, e
 	}
 	current := a.currentFragmentsLocked()
 	for _, existing := range current {
-		if strings.EqualFold(existing, cleaned) {
+		if foldCase(promptgen.CleanFragment(existing)) == foldCase(cleaned) {
 			return "", 0, errors.New("fragment already present")
 		}
 	}
@@ -69,12 +81,14 @@ func (a *Adjuster) AddFragment(ctx context.Context, text string) (string, int, e
 	return cleaned, len(updated), nil
 }
 
-// RemoveFragment removes the first fragment whose lower-cased text
-// contains needle (lower-cased). Substring match keeps the UX
+// RemoveFragment gives literal exact matches priority over folded exact and substring matches.
+// An ambiguous needle removes nothing; identical copies at the winning step are
+// removed together. Substring match keeps the UX
 // forgiving — "forget the liverpool thing" matches "User supports
 // Liverpool FC". Returns the removed fragment.
 func (a *Adjuster) RemoveFragment(ctx context.Context, needle string) (string, error) {
-	needle = strings.ToLower(strings.TrimSpace(needle))
+	rawNeedle := needle
+	needle = foldCase(strings.TrimSpace(needle))
 	if needle == "" {
 		return "", errors.New("needle empty")
 	}
@@ -84,19 +98,79 @@ func (a *Adjuster) RemoveFragment(ctx context.Context, needle string) (string, e
 		return "", err
 	}
 	current := a.currentFragmentsLocked()
-	for i, f := range current {
-		if strings.Contains(strings.ToLower(f), needle) {
-			removed := f
-			updated := append(append([]string(nil), current[:i]...), current[i+1:]...)
-			state := a.tune.Clone()
-			state.Fragments = &updated
-			state.UpdatedBy = TuneSource
-			if err := a.store.Put(ctx, state); err != nil {
+	cleanedNeedle := foldCase(promptgen.CleanFragment(needle))
+	// Literal exact matches take precedence because distinct retained fragments can clean identically.
+	// Match with foldCase, not EqualFold: EqualFold does not fold İ (U+0130) to i,
+	// and foldCase also collapses Greek final sigma, so case- and script-variant
+	// duplicates are found on both sides of every comparison.
+	for step, matches := range []func(string) bool{
+		func(f string) bool { return strings.TrimSpace(f) == strings.TrimSpace(rawNeedle) },
+		func(f string) bool { return foldCase(strings.TrimSpace(f)) == needle },
+		func(f string) bool {
+			return cleanedNeedle != "" && foldCase(promptgen.CleanFragment(f)) == cleanedNeedle
+		},
+		func(f string) bool { return strings.Contains(foldCase(f), needle) },
+		func(f string) bool {
+			return cleanedNeedle != "" && strings.Contains(foldCase(promptgen.CleanFragment(f)), cleanedNeedle)
+		},
+	} {
+		var matched []int
+		for i, f := range current {
+			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			a.tune = state
-			return removed, nil
+			if matches(f) {
+				matched = append(matched, i)
+			}
 		}
+		if len(matched) == 0 {
+			continue
+		}
+		// Several matches are only safe when EqualFold considers their trimmed text identical;
+		// otherwise the needle is ambiguous and nothing is removed.
+		if len(matched) > 1 {
+			first := strings.TrimSpace(current[matched[0]])
+			for _, idx := range matched {
+				if !strings.EqualFold(strings.TrimSpace(current[idx]), first) {
+					return "", ErrAmbiguousFragment
+				}
+			}
+		}
+		// EqualFold-identical copies are one logical fragment: drop every
+		// matched copy in a single store write, not just the first.
+		removed := current[matched[0]]
+		if step == 0 {
+			matched = matched[:0]
+			for i, f := range current {
+				if err := ctx.Err(); err != nil {
+					return "", err
+				}
+				if strings.EqualFold(strings.TrimSpace(f), strings.TrimSpace(removed)) {
+					matched = append(matched, i)
+				}
+			}
+		}
+		drop := make(map[int]struct{}, len(matched))
+		for _, idx := range matched {
+			drop[idx] = struct{}{}
+		}
+		updated := make([]string, 0, len(current)-len(matched))
+		for i, f := range current {
+			if _, ok := drop[i]; !ok {
+				updated = append(updated, f)
+			}
+		}
+		state := a.tune.Clone()
+		state.Fragments = &updated
+		state.UpdatedBy = TuneSource
+		if err := a.store.Put(ctx, state); err != nil {
+			return "", err
+		}
+		a.tune = state
+		return removed, nil
+	}
+	if cleanedNeedle == "" {
+		return "", errors.New("needle empty")
 	}
 	return "", errors.New("no fragment matched")
 }

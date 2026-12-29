@@ -5,18 +5,20 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 )
 
 // MaxFragments is the cap on stored anecdotal fragments. Beyond
 // this the soul block dominates the system prompt + invites
 // abuse via "fill the prompt with attacker-controlled text".
-const MaxFragments = 20
+const MaxFragments = promptgen.MaxFragments
 
 // MaxFragmentLength is the per-fragment character cap (after
 // sanitisation). Long enough for "User supports Liverpool FC and
 // prefers Earl Grey, brewed strong" — too short for anyone to
 // stuff a paragraph of injection prose.
-const MaxFragmentLength = 200
+const MaxFragmentLength = promptgen.MaxFragmentLength
 
 // SanitiseFragment trims, collapses whitespace, strips control
 // characters and markdown fence markers. Returns the cleaned
@@ -26,27 +28,7 @@ func SanitiseFragment(in string) (string, error) {
 	if in == "" {
 		return "", errors.New("fragment empty")
 	}
-	var b strings.Builder
-	b.Grow(len(in))
-	prevSpace := true // collapse leading whitespace too
-	for _, r := range in {
-		switch {
-		case r == '\r', r == '\n', r == '\t', r == '\v', r == '\f':
-			if !prevSpace {
-				b.WriteByte(' ')
-				prevSpace = true
-			}
-		case r == '`':
-			// Backticks open code fences and inline-code spans —
-			// both can break out of the bullet rendering. Drop.
-		case unicode.IsControl(r):
-			// All other control characters: drop.
-		default:
-			b.WriteRune(r)
-			prevSpace = unicode.IsSpace(r)
-		}
-	}
-	out := strings.TrimSpace(b.String())
+	out := promptgen.CleanFragment(in)
 	if out == "" {
 		return "", errors.New("fragment empty after sanitisation")
 	}
@@ -61,9 +43,29 @@ func SanitiseFragment(in string) (string, error) {
 // single spaces, no markdown anywhere.
 func SanitiseName(in string) (string, error) {
 	const maxNameLen = 30
-	cleaned, err := SanitiseFragment(in)
-	if err != nil {
-		return "", fmt.Errorf("name: %w", err)
+	if in == "" {
+		return "", errors.New("name: fragment empty")
+	}
+	// Names are quoted labels, so preserve joiners rather than applying fragment normalisation.
+	cleaned := strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsControl(r), unicode.IsSpace(r):
+			return ' '
+		case r == '`':
+			return -1
+		case unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d':
+			return -1
+		default:
+			// Reuse fragment bracket mapping so look-alikes reach the markdown rejection below.
+			if mapped := promptgen.CleanFragment(string(r)); mapped == "(" || mapped == ")" {
+				return rune(mapped[0])
+			}
+			return r
+		}
+	}, in)
+	cleaned = strings.Join(strings.Fields(cleaned), " ")
+	if strings.TrimSpace(strings.NewReplacer("\u200c", "", "\u200d", "").Replace(cleaned)) == "" {
+		return "", errors.New("name: fragment empty after sanitisation")
 	}
 	if strings.ContainsAny(cleaned, "*_~[](){}<>#|") {
 		return "", errors.New("name contains markdown control characters")
