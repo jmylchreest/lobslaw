@@ -2,11 +2,14 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/compute/research"
+	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 )
@@ -100,5 +103,19 @@ func TestResearchNeedsRaft(t *testing.T) {
 
 	if err := RegisterResearchBuiltins(NewBuiltins(), ResearchConfig{}); err == nil {
 		t.Error("research_start registered with no raft behind it")
+	}
+}
+
+func TestResearchStartRefusesLocalOnly(t *testing.T) {
+	t.Parallel()
+
+	fn, applier := researchTool(t)
+	ctx := turn.WithRestrictions(t.Context(), &pb.WorkRestrictions{LocalOnly: true})
+	out, code, err := fn(ctx, map[string]string{"question": "private question"})
+	if !errors.Is(err, compute.ErrLocalOnly) || code != 2 || len(out) != 0 {
+		t.Errorf("research_start: out=%q code=%d err=%v; want local-only refusal", out, code, err)
+	}
+	if len(applier.entries) != 0 {
+		t.Errorf("refused research wrote %d commitments", len(applier.entries))
 	}
 }

@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -75,5 +76,27 @@ func TestResearchLocalOnlySkipsPersistenceAndReportsUnsaved(t *testing.T) {
 	}
 	if strings.Contains(notify.body, "full report in memory") || !strings.Contains(notify.body, "not saved") {
 		t.Errorf("unsaved report notification is misleading: %s", notify.body)
+	}
+}
+
+func TestResearchCommitmentRefusesLocalOnly(t *testing.T) {
+	provider := compute.NewMockProvider(compute.MockResponse{Content: `["one question"]`}, compute.MockResponse{Content: "worker finding"}, compute.MockResponse{Content: strings.Repeat("Research findings. ", 300)})
+	n := scheduledContextNode(t, provider)
+	n.llmProvider = provider
+	n.memorySvc = memory.NewService(n.raft, n.store, nil)
+	c := &pb.AgentCommitment{Id: "local-research", Params: map[string]string{"question": "private question", "depth": "1"}, WorkRestrictions: &pb.WorkRestrictions{LocalOnly: true}}
+	if err := n.runResearchCommitment(t.Context(), c); !errors.Is(err, compute.ErrLocalOnly) {
+		t.Errorf("research commitment: err=%v; want local-only refusal", err)
+	}
+	if calls := provider.CallCount(); calls != 0 {
+		t.Errorf("refused research made %d provider calls", calls)
+	}
+	for _, bucket := range []string{memory.BucketEpisodicRecords, memory.BucketVectorRecords, memory.BucketEmbedOutbox} {
+		if err := n.store.ForEach(bucket, func(id string, _ []byte) error {
+			t.Errorf("refused research wrote %s/%s", bucket, id)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
