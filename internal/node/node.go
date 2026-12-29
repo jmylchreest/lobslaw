@@ -240,6 +240,9 @@ type Config struct {
 	// MockProvider without touching the real HTTP path).
 	LLMProvider compute.LLMProvider
 
+	// LLMProviderTrust describes the injected client; unset refuses turns with a trust floor.
+	LLMProviderTrust types.TrustTier
+
 	// Auth configures JWT validation for channels. Empty Issuer +
 	// AllowHS256=false means no validator is constructed (channels
 	// run in anonymous mode unless they explicitly require auth).

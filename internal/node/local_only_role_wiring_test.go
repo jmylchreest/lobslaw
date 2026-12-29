@@ -2,11 +2,13 @@ package node
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/commandrisk"
 	"github.com/jmylchreest/lobslaw/internal/compute"
+	"github.com/jmylchreest/lobslaw/internal/tools"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -98,5 +100,57 @@ func TestWiredRiskJudgeIsFailClosedUnderLocalOnly(t *testing.T) {
 	}
 	if !got.FromModel {
 		t.Errorf("got %+v; the local judge's answer should stand", got)
+	}
+}
+
+func TestWiredBareProviderTrustFollowsMainRole(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		first, main types.TrustTier
+		override    bool
+		injected    bool
+		allowed     bool
+	}{
+		{name: "default local", first: types.TrustLocal, allowed: true},
+		{name: "injected client cannot borrow local tier", first: types.TrustLocal, injected: true},
+		{name: "public override of local", first: types.TrustLocal, main: types.TrustPublic, override: true},
+		{name: "local override of public", first: types.TrustPublic, main: types.TrustLocal, override: true, allowed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			first := compute.NewMockProvider(compute.MockResponse{Content: "first"})
+			main := compute.NewMockProvider(compute.MockResponse{Content: "main"})
+			n := &Node{store: crossOwnerTestStore(t), log: slog.New(slog.DiscardHandler), llmProvider: first, toolRegistry: tools.NewRegistry()}
+			n.cfg.Compute.Providers = []config.ProviderConfig{{Label: "first", TrustTier: tc.first}, {Label: "main", TrustTier: tc.main}}
+			if tc.override {
+				n.cfg.Compute.Roles.Main.Provider = "main"
+			}
+			if tc.injected {
+				n.cfg.LLMProvider = first
+			}
+			if err := n.wireRoleMap(map[string]compute.LLMProvider{"first": first, "main": main}); err != nil {
+				t.Fatal(err)
+			}
+			if err := n.wireAgent(nil); err != nil {
+				t.Fatal(err)
+			}
+			budget, err := compute.NewTurnBudget(compute.BudgetCaps{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := n.agent.RunToolCallLoop(t.Context(), compute.ProcessMessageRequest{Message: "private", SystemPrompt: "test", RoutingFloor: types.TrustLocal, Budget: budget, Claims: &types.Claims{UserID: "alice"}})
+			if !tc.allowed {
+				if _, ok := errors.AsType[*compute.ErrBelowTrustFloor](err); !ok || first.CallCount() != 0 || main.CallCount() != 0 {
+					t.Fatalf("public main override borrowed the first provider's tier: first=%d main=%d err=%v", first.CallCount(), main.CallCount(), err)
+				}
+				return
+			}
+			want, firstCalls, mainCalls := "first", 1, 0
+			if tc.override {
+				want, firstCalls, mainCalls = "main", 0, 1
+			}
+			if err != nil || resp == nil || resp.Reply != want || first.CallCount() != firstCalls || main.CallCount() != mainCalls {
+				t.Fatalf("local main provider lost its tier: first=%d main=%d resp=%+v err=%v", first.CallCount(), main.CallCount(), resp, err)
+			}
+		})
 	}
 }
