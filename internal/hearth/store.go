@@ -46,7 +46,11 @@ type Job struct {
 	Number   int        `json:"number,omitempty"`  // per-owner, issued once, never reused
 }
 
-type Outcome struct{ State, Task, Text, Error string }
+type Outcome struct {
+	State, Task, Text, Error string
+	// LocalOnly reports the worker result's restrictions so the version can be stamped.
+	LocalOnly bool
+}
 type Artifact struct {
 	ID       string         `json:"id"`
 	Title    string         `json:"title"`

@@ -218,7 +218,7 @@ func TestDeliveryRecordsItsTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reminder, err := s.PostReminder(t.Context(), testOwner, "fern", "hollow", "r1", "Stretch")
+	reminder, err := s.PostReminder(t.Context(), testOwner, "fern", "hollow", "r1", "Stretch", false)
 	if err != nil {
 		t.Fatal(err)
 	}

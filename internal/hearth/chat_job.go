@@ -71,7 +71,7 @@ func (s *Service) ChatJob(owner, bot, id string) (string, error) {
 	}
 	var step *Progress
 	for _, p := range s.liveProgress(owner, w, time.Now().UTC()) {
-		if p.Job == j.ID {
+		if p.Job == j.ID && !p.LocalOnly {
 			step = &p
 			break
 		}
@@ -90,7 +90,9 @@ func (s *Service) ChatJob(owner, bot, id string) (string, error) {
 	// The report goes only to its author's conversation, as with ChatReport.
 	if a := w.Artifacts[j.Artifact]; a != nil && a.Bot == bot && len(a.Versions) > 0 {
 		v := a.Versions[len(a.Versions)-1]
-		fmt.Fprintf(&b, "\nLatest report: %s (version %d)\n%s\n", trimBytes(a.Title, chatTitleBytes), v.Number, excerpt(v.Text, jobContextReportBytes, "[Report excerpt ends here.]"))
+		if !v.LocalOnly {
+			fmt.Fprintf(&b, "\nLatest report: %s (version %d)\n%s\n", trimBytes(a.Title, chatTitleBytes), v.Number, excerpt(v.Text, jobContextReportBytes, "[Report excerpt ends here.]"))
+		}
 	}
 	return b.String(), nil
 }

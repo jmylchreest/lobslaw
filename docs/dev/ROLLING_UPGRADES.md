@@ -511,3 +511,6 @@ While 17 is active the hearth submit, schedule and delivery paths refuse
 local-only requests with a "data contract 18" message and persist nothing, so
 no local-only delivery can reach a store that older builds cannot protect.
 Plain jobs never touch the gate.
+
+Earlier deliveries already stored at contract 17 are not retroactively marked
+local-only; treat them as unrestricted and re-send or restrict going forward.

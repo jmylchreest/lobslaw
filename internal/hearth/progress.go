@@ -32,14 +32,15 @@ var (
 
 // Progress is a hob's latest self-reported step on one task or private turn, held in memory only.
 type Progress struct {
-	Task    string    `json:"task,omitempty"` // task approval ID; joins Job.task and InboxItem.task_id
-	Turn    string    `json:"turn,omitempty"` // private bot chat turn ID, only when there is no task
-	Job     string    `json:"job,omitempty"`  // Hearth job whose Job.Task == Task, filled when the snapshot is built
-	Bot     string    `json:"bot"`
-	Team    string    `json:"team"`
-	Step    string    `json:"step"`
-	Percent *int      `json:"percent,omitempty"`
-	Updated time.Time `json:"updated"`
+	Task      string    `json:"task,omitempty"` // task approval ID; joins Job.task and InboxItem.task_id
+	Turn      string    `json:"turn,omitempty"` // private bot chat turn ID, only when there is no task
+	Job       string    `json:"job,omitempty"`  // Hearth job whose Job.Task == Task, filled when the snapshot is built
+	Bot       string    `json:"bot"`
+	Team      string    `json:"team"`
+	Step      string    `json:"step"`
+	Percent   *int      `json:"percent,omitempty"`
+	LocalOnly bool      `json:"localOnly,omitempty"` // step came from a local-only turn; chat must not show it
+	Updated   time.Time `json:"updated"`
 }
 
 func (p Progress) key() string {
@@ -82,7 +83,7 @@ func validProgressStep(step string) bool {
 }
 
 // PostProgress records a hob's latest step; callers pass trusted identity, and a task ID wins over a turn ID.
-func (s *Service) PostProgress(ctx context.Context, owner, bot, team, task, turnID, step string, percent *int) error {
+func (s *Service) PostProgress(ctx context.Context, owner, bot, team, task, turnID, step string, percent *int, localOnly bool) error {
 	if err := s.ready(ctx); err != nil {
 		return err
 	}
@@ -96,13 +97,13 @@ func (s *Service) PostProgress(ctx context.Context, owner, bot, team, task, turn
 	if percent != nil && (*percent < 0 || *percent > ProgressPercentMax) {
 		return errProgressPercent
 	}
-	if err := s.validateJob(ctx, owner, JobInput{Title: "Progress", Outcome: "Report progress", Bot: bot, Team: team}); err != nil {
+	if err := s.validateJob(ctx, owner, JobInput{Title: "Progress", Outcome: "Report progress", Bot: bot, Team: team, LocalOnly: localOnly}); err != nil {
 		return err
 	}
 	if task != "" {
 		turnID = ""
 	}
-	s.recordProgress(owner, Progress{Task: task, Turn: turnID, Bot: bot, Team: team, Step: step, Percent: percent, Updated: time.Now().UTC()})
+	s.recordProgress(owner, Progress{Task: task, Turn: turnID, Bot: bot, Team: team, Step: step, Percent: percent, LocalOnly: localOnly, Updated: time.Now().UTC()})
 	return nil
 }
 

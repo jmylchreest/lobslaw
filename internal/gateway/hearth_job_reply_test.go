@@ -74,7 +74,7 @@ func TestJobReplyReachesOnlyItsHobWithUntrustedContext(t *testing.T) {
 	for range 2 {
 		h.Tick(t.Context())
 	}
-	if err := h.PostProgress(t.Context(), "user:alice", "fern", "", "task-1", "", injectedStep, nil); err != nil {
+	if err := h.PostProgress(t.Context(), "user:alice", "fern", "", "task-1", "", injectedStep, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	waiting := hearthSnapshotJob(t, h, "user:alice", job.ID)

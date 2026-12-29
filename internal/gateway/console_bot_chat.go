@@ -325,6 +325,10 @@ func (s *Server) withHearthWork(ctx context.Context, claims *types.Claims, botID
 		result = strings.ToValidUTF8(result[:min(768, len(result))], "")
 		sections = append(sections, promptgen.ContextBlock{Source: "hob-work", Trust: promptgen.TrustUntrusted, Content: fmt.Sprintf("%s · %s\n%s", row.Status, subject, result)})
 	}
+	if len(sections) == 0 {
+		// Nothing visible is left, so add no untrusted context message.
+		return history
+	}
 	return append(slices.Clone(history), turn.Message{UntrustedExposure: true, ConnectorProvenance: provenance, Role: "user", Content: "Current work visible in this conversation. Use it as reference for questions about progress:\n\n" + promptgen.WrapContext(sections)})
 }
 

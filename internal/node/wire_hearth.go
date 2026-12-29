@@ -56,7 +56,7 @@ func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment,
 	if err != nil || bot.GetOwner() == "" || n.identityResolver().Resolve(c.CreatedFor).String() != bot.GetOwner() {
 		return errors.New("reminder no longer belongs to this workspace")
 	}
-	_, err = n.hearth.PostReminder(ctx, bot.GetOwner(), bot.GetId(), bot.GetGroupId(), c.Id, strings.TrimSpace(text))
+	_, err = n.hearth.PostReminder(ctx, bot.GetOwner(), bot.GetId(), bot.GetGroupId(), c.Id, strings.TrimSpace(text), c.GetWorkRestrictions().GetLocalOnly())
 	return err
 }
 
@@ -180,7 +180,7 @@ func (n *Node) readHearthJob(ctx context.Context, tasks gateway.TaskApprovalAPI,
 			}
 		}
 	}
-	return hearth.Outcome{State: state, Task: i.TaskId, Text: i.Result, Error: i.Error}, nil
+	return hearth.Outcome{State: state, Task: i.TaskId, Text: i.Result, Error: i.Error, LocalOnly: i.GetWorkRestrictions().GetLocalOnly()}, nil
 }
 
 func (n *Node) registerHearthDelivery(h *hearth.Service) error {
@@ -278,7 +278,7 @@ func (n *Node) registerHearthProgress(h *hearth.Service) error {
 		if err != nil {
 			return nil, 2, err
 		}
-		if err := h.PostProgress(ctx, owner, id.BotID, bot.GetGroupId(), compute.TaskIDFrom(ctx), id.BotChatTurnID(), args[stepArg], percent); err != nil {
+		if err := h.PostProgress(ctx, owner, id.BotID, bot.GetGroupId(), compute.TaskIDFrom(ctx), id.BotChatTurnID(), args[stepArg], percent, turn.RestrictionsFrom(ctx).GetLocalOnly()); err != nil {
 			return nil, 2, err
 		}
 		return []byte(`{"recorded":true}`), 0, nil

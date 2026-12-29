@@ -21,8 +21,8 @@ func (s *Service) PostDelivery(ctx context.Context, owner, bot, team, turnID, ta
 	return s.postDelivery(ctx, owner, bot, team, turnID, task, title, text, filename, encoded, "update", localOnly)
 }
 
-func (s *Service) PostReminder(ctx context.Context, owner, bot, team, id, text string) (string, error) {
-	return s.postDelivery(ctx, owner, bot, team, "reminder-"+id, "", "Reminder", text, "", "", "reminder", false)
+func (s *Service) PostReminder(ctx context.Context, owner, bot, team, id, text string, localOnly bool) (string, error) {
+	return s.postDelivery(ctx, owner, bot, team, "reminder-"+id, "", "Reminder", text, "", "", "reminder", localOnly)
 }
 
 func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, task, title, text, filename, encoded, kind string, localOnly bool) (string, error) {

@@ -299,6 +299,8 @@ func (s *Service) stepJob(ctx context.Context, owner string, j Job) {
 			r.Error = "This artifact reached its version limit."
 			return nil
 		}
+		// A local-only outcome marks the job too, so chat refuses its report afterwards.
+		r.LocalOnly = r.LocalOnly || o.LocalOnly
 		v := Version{Number: len(a.Versions) + 1, Text: o.Text, Date: time.Now().UTC(), Job: r.ID, Base: r.Base, Files: []File{}, LocalOnly: r.LocalOnly}
 		for _, format := range r.Formats {
 			b, _ := renderFile(a.Title, v, format)
