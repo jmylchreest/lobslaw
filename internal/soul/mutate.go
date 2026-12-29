@@ -16,7 +16,7 @@ import (
 // registered name in internal/compute/builtin_soul.go.
 const TuneSource = "soul_tune"
 
-// ErrAmbiguousFragment prevents a cleaned needle from removing an arbitrary retained fragment.
+// ErrAmbiguousFragment prevents an ambiguous needle from removing an arbitrary retained fragment.
 var ErrAmbiguousFragment = errors.New("multiple fragments matched; use a more specific needle")
 
 // SetName replaces the soul's name after sanitisation. Persists via
@@ -74,8 +74,8 @@ func (a *Adjuster) AddFragment(ctx context.Context, text string) (string, int, e
 	return cleaned, len(updated), nil
 }
 
-// RemoveFragment removes the first fragment whose lower-cased text
-// contains needle (lower-cased). Substring match keeps the UX
+// RemoveFragment tries raw exact, cleaned exact, raw substring, then cleaned substring matches.
+// Each step requires a unique match. Substring match keeps the UX
 // forgiving — "forget the liverpool thing" matches "User supports
 // Liverpool FC". Returns the removed fragment.
 func (a *Adjuster) RemoveFragment(ctx context.Context, needle string) (string, error) {
@@ -89,35 +89,38 @@ func (a *Adjuster) RemoveFragment(ctx context.Context, needle string) (string, e
 		return "", err
 	}
 	current := a.currentFragmentsLocked()
+	cleanedNeedle := strings.ToLower(promptgen.CleanFragment(needle))
 	match := -1
-	for i, f := range current {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		if strings.Contains(strings.ToLower(f), needle) {
-			match = i
-			break
-		}
-	}
-	// Literal matches take precedence because distinct retained fragments can clean identically.
-	if match < 0 {
-		needle = promptgen.CleanFragment(needle)
-		if needle == "" {
-			return "", errors.New("needle empty")
-		}
+	// Literal exact matches take precedence because distinct retained fragments can clean identically.
+	for _, matches := range []func(string) bool{
+		func(f string) bool { return strings.EqualFold(strings.TrimSpace(f), needle) },
+		func(f string) bool {
+			return cleanedNeedle != "" && strings.EqualFold(promptgen.CleanFragment(f), cleanedNeedle)
+		},
+		func(f string) bool { return strings.Contains(strings.ToLower(f), needle) },
+		func(f string) bool {
+			return cleanedNeedle != "" && strings.Contains(strings.ToLower(promptgen.CleanFragment(f)), cleanedNeedle)
+		},
+	} {
 		for i, f := range current {
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			if strings.Contains(strings.ToLower(promptgen.CleanFragment(f)), needle) {
+			if matches(f) {
 				if match >= 0 {
 					return "", ErrAmbiguousFragment
 				}
 				match = i
 			}
 		}
+		if match >= 0 {
+			break
+		}
 	}
 	if match < 0 {
+		if cleanedNeedle == "" {
+			return "", errors.New("needle empty")
+		}
 		return "", errors.New("no fragment matched")
 	}
 	removed := current[match]

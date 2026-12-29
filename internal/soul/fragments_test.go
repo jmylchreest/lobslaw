@@ -116,3 +116,31 @@ func TestSanitiseNameRejectsMarkdown(t *testing.T) {
 		t.Error("expected name to reject markdown link syntax")
 	}
 }
+
+func TestSanitiseNameDropsFormatCharacters(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"Ada\u202e", "Ada\U000e0061"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := SanitiseName(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != "Ada" {
+				t.Errorf("got %q, want Ada", got)
+			}
+		})
+	}
+}
+
+func TestSanitiseNameRejectsBracketLookalikes(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"Ada＜x＞", "Ada﹤x﹥", "Ada˂x˃", "Ada‹x›", "Ada«x»", "Ada【x】"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := SanitiseName(name); err == nil {
+				t.Errorf("expected rejection for bracket look-alikes in %q", name)
+			}
+		})
+	}
+}

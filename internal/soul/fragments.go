@@ -53,7 +53,13 @@ func SanitiseName(in string) (string, error) {
 			return ' '
 		case r == '`':
 			return -1
+		case unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d':
+			return -1
 		default:
+			// Reuse fragment bracket mapping so look-alikes reach the markdown rejection below.
+			if mapped := promptgen.CleanFragment(string(r)); mapped == "(" || mapped == ")" {
+				return rune(mapped[0])
+			}
 			return r
 		}
 	}, in)
