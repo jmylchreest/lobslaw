@@ -87,7 +87,7 @@ export function HomeDay() {
   </>;
 
   return <ScenePage title={words.title} intro={words.intro} note={today.note} actions={<CatchUp said={today.said} onCheck={today.check} />}
-    more={requests.length > cards.length && !phone && <Link to={listed ? "/approvals" : "/threads"}>See all {requests.length} requests</Link>}>
+    more={requests.length > cards.length && !phone && <Link to={listed ? "/approvals" : "/jobs"}>See all {requests.length} requests</Link>}>
     <KeepFocus>
       {requestCards}
       {phone && lead && <AskBox label={`Message ${botName(bots, lead)}`} placeholder="Ask for anything" send="Open in chat" onSend={ask} />}

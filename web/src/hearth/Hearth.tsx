@@ -27,7 +27,6 @@ import "./styles/schedule.css";
 import "./styles/command-bar.css";
 import "./styles/progress.css";
 import "./styles/thread.css";
-import "./styles/board.css";
 import "./styles/phone.css";
 
 export function Badge({state}:{state:string}) {return <span className={`hb-badge ${state}`}>{labels[state]||state}</span>}

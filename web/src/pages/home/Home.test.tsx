@@ -49,8 +49,8 @@ it("shows two of many requests and links to all, or one at a time on a phone", (
   const jobs = ["a", "b", "c", "d", "e"].map(id => job(id)) as Snapshot["jobs"];
   const desk = main(render("/", { jobs }));
   expect(desk.match(/class="hb-request-card"/g)).toHaveLength(2);
-  // Jobs with no approval record are not on the approvals list, so All jobs holds them.
-  expect(desk).toMatch(/href="\/threads"[^>]*>See all 5 requests</);
+  // Jobs with no approval record are not on the approvals list, so Jobs holds them.
+  expect(desk).toMatch(/href="\/jobs"[^>]*>See all 5 requests</);
   expect(desk).not.toContain(">Later</button>");
   harness.phone = true;
   const phone = main(render("/", { jobs }));

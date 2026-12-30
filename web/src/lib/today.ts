@@ -74,6 +74,12 @@ function timeIn(value: string, zone?: string) {
   catch { return new Date(value).toLocaleTimeString([], options); }
 }
 
+/** A run's time, with its weekday when it is not today. */
+export function runTime(next: string, now: number, zone: string) {
+  if (agendaDay(Date.parse(next), zone) === agendaDay(now, zone)) return timeIn(next, zone);
+  return `${new Date(next).toLocaleDateString([], { weekday: "short", timeZone: zone })} ${timeIn(next, zone)}`;
+}
+
 /** Calendar events and scheduled runs in time order, titled for what they cover. */
 export function laterRows(state: Snapshot, team: string | undefined, agenda: DailyAgenda | undefined, now: number, zone: string) {
   const today = agendaDay(now, zone);
@@ -92,8 +98,7 @@ export function laterRows(state: Snapshot, team: string | undefined, agenda: Dai
     return {
       order: Date.parse(run.next), earlier: false, today: sameDay,
       row: {
-        key: `run-${run.id}`, at: run.next, label: run.title, to: "/schedules",
-        time: sameDay ? timeIn(run.next, zone) : `${new Date(run.next).toLocaleDateString([], { weekday: "short", timeZone: zone })} ${timeIn(run.next, zone)}`,
+        key: `run-${run.id}`, at: run.next, label: run.title, to: "/schedules", time: runTime(run.next, now, zone),
       } as DayRow,
     };
   });

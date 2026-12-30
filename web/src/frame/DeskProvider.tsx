@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
 import { useChatAsks } from "../components/ChatSessions";
 import { TASK_DECIDED } from "../hearth/ApprovalDrawer";
@@ -31,8 +31,6 @@ export interface Desk {
   setDebug: (value: boolean) => void;
   showDailyBrief: boolean;
   setShowDailyBrief: (value: boolean) => void;
-  dock: boolean;
-  setDock: Dispatch<SetStateAction<boolean>>;
   /** Where a chat puts its buttons on phones. */
   topActions: HTMLDivElement | null;
 }
@@ -73,7 +71,6 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const [group, setGroup] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [dock, setDock] = useState(false);
   const seen = useRef<Set<string> | null>(null);
   const [jobDraft, setJobDraft] = useState<JobDraft>();
   // Keeps what was typed when New job closes.
@@ -178,7 +175,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     state, user, team, bots, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads,
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob,
     debug, setDebug, // Both go with the Settings switch for the old panel.
-    showDailyBrief: true, setShowDailyBrief: (_: boolean) => {}, dock, setDock, topActions, setTopActions,
+    showDailyBrief: true, setShowDailyBrief: (_: boolean) => {}, topActions, setTopActions,
     error, retry, message, groups, setGroup, userName,
     jobDraft, jobAttempts, keepJob: (draft: JobDraft) => { keptJob.current = draft; }, closeJob: () => setJobDraft(undefined),
   };

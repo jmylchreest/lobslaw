@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InboxItem } from "../api";
-import { boardAge, boardCard, boardColumn, boardColumns, boardHasHob, boardHob, inBoardTime, isDockShortcut } from "./boardCards";
+import { boardAge, boardCard, boardColumn, boardColumns, boardHasHob, boardHob, inBoardTime } from "./boardCards";
 import { jobThreads, type JobThread } from "./jobThreads";
 import type { LiveJob } from "./liveJobs";
 import type { Job, Progress } from "./model";
@@ -25,17 +25,17 @@ describe("the Board's columns", () => {
     for (const state of ["failed", "cancelled", "denied"]) expect(boardColumn(one({ state }))).toBe("done");
   });
 
-  it("keeps a chat turn waiting on any step in Needs you", () => {
+  it("keeps a chat turn waiting on any step among the waiting", () => {
     const [thread] = threadsOf([], [live([{ item: item({}), status: "done" }, { item: item({ id: "j", recipient: "pip" }), status: "waiting" }])]);
     expect(boardColumn(thread)).toBe("needs");
   });
 });
 
-describe("the Board's filters", () => {
-  it("narrows by when the work started: today, the last seven days, or ever", () => {
-    const today = one({ created: iso(local(10, 0, 1)) });
-    const lastWeek = one({ created: iso(local(4, 10)) });
-    const older = one({ created: iso(local(1, 10)) });
+describe("the job filters", () => {
+  it("narrows finished work by when it ended, and never hides an open job", () => {
+    const endedAt = (ended: number) => one({ state: "delivered", created: iso(local(1, 8)), ended: iso(ended) });
+    const today = endedAt(local(10, 0, 1)), lastWeek = endedAt(local(4, 10)), older = endedAt(local(1, 10));
+    expect(inBoardTime(one({ created: iso(local(1, 8)) }), "today", now)).toBe(true);
     expect([today, lastWeek, older].map(t => inBoardTime(t, "today", now))).toEqual([true, false, false]);
     expect([today, lastWeek, older].map(t => inBoardTime(t, "week", now))).toEqual([true, true, false]);
     expect([today, lastWeek, older].map(t => inBoardTime(t, "all", now))).toEqual([true, true, true]);
@@ -72,14 +72,14 @@ describe("the Board's filters", () => {
       job({ id: "done-late", state: "delivered", created: iso(local(10, 5)) }),
     ]);
     const ids = (columns: ReturnType<typeof boardColumns>) => Object.fromEntries(Object.entries(columns).map(([key, cards]) => [key, cards.map(card => card.thread.id)]));
-    expect(ids(boardColumns(threads, { time: "week", hob: "", now }))).toEqual({ needs: ["new-wait", "old-wait"], progress: ["pip-work"], done: ["done-late", "done-early"] });
+    expect(ids(boardColumns(threads, { time: "week", hob: "", now }))).toEqual({ needs: ["new-wait", "old-wait"], progress: ["pip-work", "month-old"], done: ["done-late", "done-early"] });
     expect(ids(boardColumns(threads, { time: "all", hob: "", now })).progress).toEqual(["pip-work", "month-old"]);
-    expect(ids(boardColumns(threads, { time: "today", hob: "", now }))).toEqual({ needs: ["new-wait"], progress: ["pip-work"], done: ["done-late", "done-early"] });
+    expect(ids(boardColumns(threads, { time: "today", hob: "", now }))).toEqual({ needs: ["new-wait", "old-wait"], progress: ["pip-work", "month-old"], done: ["done-late", "done-early"] });
     expect(ids(boardColumns(threads, { time: "all", hob: "pip", now }))).toEqual({ needs: [], progress: ["pip-work"], done: [] });
   });
 });
 
-describe("a Board card", () => {
+describe("a listed job", () => {
   const report = (fields: Partial<Progress>): Progress => ({ bot: "pip", team: "hollow", step: "section 2 of 3", updated: iso(now - 12_000), ...fields });
 
   it("carries the server's job number, and none for work started in chat", () => {
@@ -113,13 +113,5 @@ describe("a Board card", () => {
 
   it("ages in short words", () => {
     expect([0, 12_000, 3 * 60_000, 2 * 3_600_000, 4 * 86_400_000].map(ago => boardAge(now - ago, now))).toEqual(["now", "12s ago", "3m ago", "2h ago", "4d ago"]);
-  });
-});
-
-describe("the chat dock", () => {
-  it("toggles on ⌘J or Ctrl+J only", () => {
-    const key = (fields: Partial<KeyboardEvent>) => ({ key: "j", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...fields });
-    expect([key({ metaKey: true }), key({ ctrlKey: true }), key({ ctrlKey: true, key: "J" })].map(isDockShortcut)).toEqual([true, true, true]);
-    expect([key({}), key({ metaKey: true, shiftKey: true }), key({ ctrlKey: true, altKey: true }), key({ metaKey: true, key: "k" })].map(isDockShortcut)).toEqual([false, false, false, false]);
   });
 });

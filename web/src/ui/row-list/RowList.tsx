@@ -6,7 +6,7 @@ export function RowList({ children }: { children: ReactNode }) {
   return <ul className="hb-rows">{children}</ul>;
 }
 
-/** A lead picture, a title and detail, and an end slot. Children open under the title. */
+/** One row; children open under the title. */
 export function Row({ lead, title, detail, end, children }: { lead?: ReactNode; title: string; detail?: ReactNode; end?: ReactNode; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const more = useId();

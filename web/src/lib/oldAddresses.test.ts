@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { inboxAddress, isOldChatLink } from "./oldAddresses";
+import { inboxAddress, jobsAddress, isOldChatLink } from "./oldAddresses";
 
 it("sends every old Inbox list address somewhere", () => {
   expect(["", "?filter=all", "?filter=unread", "?filter=needs", "?filter=archived", "?filter=nonsense"].map(inboxAddress))
@@ -14,4 +14,9 @@ it("keeps other query values", () => {
 it("knows an old link into the main chat", () => {
   expect(["?report=a&version=1", "?work=w", "?brief=1"].every(isOldChatLink)).toBe(true);
   expect(isOldChatLink("?from=push")).toBe(false);
+});
+
+it("sends the old job lists to Jobs, and the Board's open job to its page", () => {
+  expect([jobsAddress(""), jobsAddress("?from=push"), jobsAddress("?job=a%2Fb"), jobsAddress("?job=scan&from=push")])
+    .toEqual(["/jobs", "/jobs?from=push", "/threads/a%2Fb", "/threads/scan?from=push"]);
 });

@@ -8,7 +8,7 @@ const SHOWN = 4;
 
 /** What is running now, with the latest each hob reported. */
 export function RunningCard({ jobs }: { jobs: readonly UnderwayJob[] }) {
-  return <Card title="Running" foot={<Link to="/threads">See all jobs</Link>}>
+  return <Card title="Running" foot={<Link to="/jobs">See all jobs</Link>}>
     {jobs.length ? <ul className="hb-running">
       {jobs.slice(0, SHOWN).map(job => {
         const said = job.percent !== undefined ? `${job.percent}%` : job.step;

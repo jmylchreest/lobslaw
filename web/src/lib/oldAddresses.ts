@@ -8,6 +8,15 @@ export function inboxAddress(search: string) {
   return `${filter === "needs" ? "/" : "/artifacts"}${rest ? `?${rest}` : ""}`;
 }
 
+/** Where the old Board and All jobs land. The Board's open job becomes its own page. */
+export function jobsAddress(search: string) {
+  const query = new URLSearchParams(search);
+  const job = query.get("job");
+  query.delete("job");
+  const rest = query.toString();
+  return `${job ? `/threads/${encodeURIComponent(job)}` : "/jobs"}${rest ? `?${rest}` : ""}`;
+}
+
 const chatQueries = ["report", "work", "brief"];
 
 /** The main chat lived at "/", so an old link with a chat query goes to the lead. */
