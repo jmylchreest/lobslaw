@@ -25,19 +25,18 @@ function BoardPage() {
   return <Board dock={!phone && dock} onDock={setDock} />;
 }
 
-// A new key each visit, or a cleared draft, reads the draft afresh.
+// Each visit reads what arrived; tidying its address is the same visit.
 function NewJobPage() {
-  const { key } = useLocation();
-  const { jobForm } = useDesk();
-  return <NewJob key={`${key}:${jobForm.round}`} />;
+  const { key, state } = useLocation();
+  return <NewJob key={(state as { visit?: string } | null)?.visit ?? key} />;
 }
 
 function OldSchedulePage() {
-  const { search, state } = useLocation();
+  const { search } = useLocation();
   const query = new URLSearchParams(search);
   // New schedule meant a daily one unless it said otherwise.
   if (!query.has("cadence") && !query.has("example")) query.set("cadence", "daily");
-  return <Navigate to={{ pathname: "/jobs/new", search: `?${query}` }} state={state} replace />;
+  return <Navigate to={{ pathname: "/jobs/new", search: `?${query}` }} replace />;
 }
 
 function WatchPage() {

@@ -44,6 +44,14 @@ describe("new job", () => {
     expect(newJobForm({ ...draft, title: " Prices ", context: "a.txt" }, from).job).toMatchObject({ title: "Prices", context: "a.txt" });
   });
 
+  it.each(["价".repeat(100), "a".repeat(100)])("gives %s the same title now and on a schedule", text => {
+    const form = newJobForm({ text, bot: "", when: "daily" }, from);
+    expect(form.schedule.title).toBe(form.job.title);
+    expect(new TextEncoder().encode(form.job.title).length).toBeLessThanOrEqual(180);
+    const typed = newJobForm({ text: "x", title: text.repeat(2), bot: "" }, from);
+    expect(new TextEncoder().encode(typed.job.title).length).toBeLessThanOrEqual(180);
+  });
+
   it.each(["", "Local"])("starts from the browser's zone when the saved zone is %o", saved => {
     const zone = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "America/Chicago" } as Intl.ResolvedDateTimeFormatOptions);
     try {

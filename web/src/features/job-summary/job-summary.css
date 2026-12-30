@@ -22,9 +22,12 @@
   .hb-job-summary, .hb-job-summary-body { display: contents; }
   .hb .hb-job-summary-body > p, .hb-job-summary ul { padding: 0 4px; }
   .hb .hb-job-actions { position: sticky; z-index: 1; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); padding: 8px; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-bar); }
-  .hb-job-actions .hb-inline { flex-wrap: nowrap; }
-  .hb .hb-job-actions .hb-inline > .hb-btn { flex: 1 1 0; min-width: 0; padding: 0 10px; }
-  /* Keeps a focused field clear of the bar. */
-  .hb-columns:has(.hb-job-actions) :is(input, textarea, select, button, summary) { scroll-margin-bottom: 160px; }
+  /* While typing, the buttons wait at the end of the form. */
+  .hb-columns:has(:is(textarea, input:not([type="radio"], [type="checkbox"], [type="file"]), select):focus) .hb-job-actions { position: static; }
+  .hb-job-actions .hb-filter-row { flex-wrap: nowrap; }
+  .hb .hb-job-actions .hb-filter-row > .hb-btn { flex: 1 1 0; min-width: 0; padding: 0 10px; }
+  /* Scrolls a focused field clear of the menu. */
+  #root:has(.hb-job-actions) { scroll-padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px)); }
+  .hb-columns:has(.hb-job-actions) :is(input, textarea, select, button, summary) { scroll-margin-bottom: 80px; }
 }
 @media (forced-colors: active) { .hb-job-summary, .hb-job-summary li { border: 1px solid CanvasText; } }

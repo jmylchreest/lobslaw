@@ -6,9 +6,11 @@ const KINDS = [
   { kind: "watch", label: "Watch for a change", to: "/schedules/monitor" },
 ] as const;
 
-/** The two ways to start something. */
-export function StartKind({ current, search = "" }: { current: "job" | "watch"; search?: string }) {
+/** The two ways to start something; the current one isn't a link. */
+export function StartKind({ current }: { current: "job" | "watch" }) {
   return <nav className="hb-start-kind" aria-label="What to start">
-    {KINDS.map(k => <Link key={k.kind} to={k.kind === current ? { search } : k.to} aria-current={k.kind === current ? "page" : undefined}>{k.label}</Link>)}
+    {KINDS.map(k => k.kind === current
+      ? <span key={k.kind} aria-current="page">{k.label}</span>
+      : <Link key={k.kind} to={k.to}>{k.label}</Link>)}
   </nav>;
 }

@@ -14,9 +14,8 @@ vi.mock("../../frame/DeskProvider", () => ({
   }),
 }));
 
-const kept = (draft: FormDraft = emptyDraft) => ({ draft, attempts: new Map(), read: new Set<string>() });
-const render = (address = "/jobs/new", state?: unknown) => renderToStaticMarkup(
-  <MemoryRouter initialEntries={[{ pathname: address.split("?")[0], search: address.split("?")[1] ?? "", state }]}><NewJob /></MemoryRouter>);
+const kept = (draft: FormDraft = emptyDraft, handover?: { text?: string; bot?: string }) => ({ draft, handover, attempts: new Map(), lost: new Map() });
+const render = (address = "/jobs/new") => renderToStaticMarkup(<MemoryRouter initialEntries={[address]}><NewJob /></MemoryRouter>);
 const chosen = (html: string) => [...html.matchAll(/<input type="radio" name="[^"]+"( checked="")? value="([^"]*)"/g)].filter(match => match[1]).map(match => match[2]);
 
 beforeEach(() => { desk.memory = kept(); desk.sending = false; });
@@ -30,8 +29,10 @@ it("opens on Now with a PDF, and can't start with nothing written", () => {
   expect(html).toContain("Describe the job first.");
 });
 
-it("fills from a button's router state, a link and the kept draft", () => {
-  expect(render("/jobs/new", { job: { text: "Scan the prices", bot: "fern" } })).toMatch(/<textarea[^>]*>Scan the prices<\/textarea>/);
+it("fills from a button's handover, a link and the kept draft", () => {
+  desk.memory = kept(emptyDraft, { text: "Scan the prices", bot: "fern" });
+  expect(render()).toMatch(/<textarea[^>]*>Scan the prices<\/textarea>/);
+  desk.memory = kept();
   const linked = render("/jobs/new?example=Weekly+GitHub+summary&bot=fern");
   expect(linked).toContain('value="Weekly GitHub summary"');
   expect(chosen(linked)).toEqual(["fern", "weekly"]);
@@ -42,11 +43,20 @@ it("fills from a button's router state, a link and the kept draft", () => {
   expect(chosen(back)).toEqual(["fern", "weekdays"]);
 });
 
-it("reads each history entry once, so later edits stay", () => {
-  const memory = kept({ text: "Edited since", bot: "" });
-  memory.read.add("default");
-  desk.memory = memory;
-  expect(render("/jobs/new?outcome=Old+words")).toContain("Edited since");
+it.each(["cadence=hourly", "example=Gone", "schedule", "from=gone"])("opens /jobs/new?%s as a daily schedule", query => {
+  expect(chosen(render(`/jobs/new?${query}`))).toEqual(["", "daily"]);
+});
+
+it("keeps a schedule's timing when nothing new arrives, written or not", () => {
+  desk.memory = kept({ ...emptyDraft, when: "daily", time: "07:15" });
+  const html = render();
+  expect(chosen(html)).toEqual(["", "daily"]);
+  expect(html).toContain('value="07:15"');
+});
+
+it("names an attached file on its closed section", () => {
+  desk.memory = kept({ text: "x", bot: "", context: "prices.csv\na,b", filename: "prices.csv" });
+  expect(render()).toContain("Name, files and links (prices.csv attached)");
 });
 
 it("names the zone and offers no empty one", () => {

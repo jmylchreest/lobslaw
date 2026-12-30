@@ -15,7 +15,13 @@ import { chime } from "../lib/chime";
 /** What outlives the New job page. */
 export interface JobForm {
   /** Held in a ref, so typing redraws nothing else. */
-  memory: { draft: FormDraft; attempts: Attempts; read: Set<string> };
+  memory: {
+    draft: FormDraft; attempts: Attempts;
+    /** What a button brought, until New job reads it. Never kept in history. */
+    handover?: Partial<JobDraft>;
+    /** Schedules whose reply was lost, with the ones there before. */
+    lost: Map<string, string[]>;
+  };
   sending: boolean;
   setSending: (sending: boolean) => void;
   /** Goes up when the draft is cleared, to redraw the page. */
@@ -87,11 +93,14 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const [dock, setDock] = useState(false);
   const seen = useRef<Set<string> | null>(null);
   // Attempts stop a job starting twice if its reply is lost.
-  const [memory] = useState<JobForm["memory"]>(() => ({ draft: emptyDraft, attempts: new Map(), read: new Set() }));
+  const [memory] = useState<JobForm["memory"]>(() => ({ draft: emptyDraft, attempts: new Map(), lost: new Map() }));
   const [sending, setSending] = useState(false);
   const [round, setRound] = useState(0);
   const navigate = useNavigate();
-  const newJob = useCallback((job: Partial<JobDraft> = {}) => navigate("/jobs/new", { state: { job } }), [navigate]);
+  const newJob = useCallback((job: Partial<JobDraft> = {}) => {
+    memory.handover = job;
+    navigate("/jobs/new");
+  }, [memory, navigate]);
   const jobForm: JobForm = {
     memory, sending, setSending, round,
     clear: text => {

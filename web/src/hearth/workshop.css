@@ -358,8 +358,6 @@
 .hb-schedule-receipt-meta .hb-eyebrow { color: var(--hb-moss); }
 .hb-schedule-receipt small { display: block; margin-top: 5px; color: var(--hb-ember); }
 .hb-schedule-receipt > button { flex: none; }
-/* Segmented control: native radios carry the semantics, the label carries the look and the focus ring. */
-/* The label draws the ring; the radio itself is hidden. */
 @media (max-width: 660px) {
   .hb-chat-workspace .hb-layout > main { height: 100%; }
   .hb-chat-handoff { margin-left: 0; width: 100%; }

@@ -6,25 +6,27 @@ import { useDesk } from "../../frame/DeskProvider";
 import { HobPortrait } from "../../hearth/HobPortrait";
 import { jobTaker } from "../../hearth/jobTaker";
 import { threadPath } from "../../hearth/jobThreads";
-import { previewSchedule, type Job, type ScheduleRequest } from "../../hearth/model";
-import { carriedJob, jobRequest, openingDraft, type FormDraft } from "../../hearth/newJobDraft";
+import { hearthApi, previewSchedule, type Job, type Routine, type ScheduleRequest, type Snapshot } from "../../hearth/model";
+import { alreadyStarted, arrival, attemptKey, jobRequest, openingDraft, type FormDraft } from "../../hearth/newJobDraft";
 import { botName } from "../../hearth/presentation";
 import {
   cadenceOptions, deliveryFormats, nowSentence, ONCE_MAX_DAYS, runLabel, scheduleSentence, scheduleSuggestions,
   weekdays, zoneDate, zoneOptions,
 } from "../../hearth/schedule";
+import { saveOnce } from "../../hearth/saveOnce";
 import { browserTimeZone, isTimeZone } from "../../hearth/timezone";
 import { moveFocus } from "../../lib/focus";
 import { PanelPage } from "../../templates/panel-page";
 import { Button } from "../../ui/button";
+import { ButtonLink } from "../../ui/button-link";
 import { Columns } from "../../ui/columns";
 import { Disclosure } from "../../ui/disclosure";
 import { Field } from "../../ui/field";
-import { Inline } from "../../ui/inline";
 import { Notice } from "../../ui/notice";
 import { PillChoice, PillToggles } from "../../ui/pills";
 import { SelectPill } from "../../ui/select-pill";
 import { Stack } from "../../ui/stack";
+import { Toolbar } from "../../ui/toolbar";
 import { newJobForm } from "./newJobForm";
 
 // Long enough that typing the job does not ask the server for runs on every keystroke.
@@ -33,32 +35,15 @@ const PREVIEW_DELAY_MS = 500;
 type RunsPreview = { key: string; runs?: string[]; error?: string };
 
 export function NewJob() {
-  const { state, bots, team, mutate, setMessage, jobForm } = useDesk();
-  const { memory, sending, setSending } = jobForm;
+  const { state, bots, team, mutate, reload, setMessage, jobForm } = useDesk();
+  const { memory, sending, setSending, round } = jobForm;
   const navigate = useNavigate();
   const location = useLocation();
   const [query] = useSearchParams();
-  const source = state.jobs?.find(job => job.id === query.get("from") && job.state === "delivered" && (!team || job.team === team.id));
-  // An example picked on the empty Schedules page fills the form.
-  const example = scheduleSuggestions.find(suggestion => suggestion.title === query.get("example"));
-  const asked = cadenceOptions.find(option => option.value === query.get("cadence") && (!option.sampleOnly || state.demo))?.value
-    ?? example?.cadence ?? (source || query.has("schedule") ? "daily" : undefined);
 
   const [opening] = useState(() => {
-    // Each history entry fills the form once, so Back keeps later edits.
-    if (memory.read.has(location.key)) return { draft: memory.draft, focus: false };
-    const carried = carriedJob(location.state);
-    const brought: Partial<FormDraft> = {
-      // Chat's words come by router state, as they may be too private for an address.
-      text: source
-        ? state.demo ? source.outcome.replaceAll("[sample approval]", "").trim() : source.outcome
-        : carried.text || example?.outcome || query.get("outcome") || undefined,
-      title: source?.title ?? example?.title,
-      bot: source && bots.some(b => b.id === source.bot && b.enabled) ? source.bot : carried.bot ?? query.get("bot") ?? undefined,
-      formats: source?.formats,
-    };
-    const draft = openingDraft(memory.draft, brought);
-    return { draft: asked ? { ...draft, when: undefined } : draft, focus: !!(location.state as { job?: unknown } | null)?.job };
+    const brought = arrival(query, memory.handover, { jobs: state.jobs ?? [], team: team?.id, demo: state.demo });
+    return { draft: openingDraft(memory.draft, brought), focus: !!memory.handover };
   });
   const [draft, setDraft] = useState(opening.draft);
   const [runs, setRuns] = useState<RunsPreview>();
@@ -66,26 +51,48 @@ export function NewJob() {
   const [error, setError] = useState("");
   const [fileError, setFileError] = useState("");
   const [doing, setDoing] = useState<"submit" | "try">();
+  // A job that had already started when it was sent again.
+  const [begun, setBegun] = useState<{ number: number; text: string; forget: () => void }>();
+  const [shown, setShown] = useState(round);
   const field = useRef<HTMLTextAreaElement>(null);
   const live = useRef(true);
   const running = useRef(false);
   const statusId = useId();
 
+  // A send that finished while away clears this page too.
+  if (shown !== round) {
+    setShown(round);
+    setDraft(memory.draft);
+    setError("");
+    setFileError("");
+    setBegun(undefined);
+  }
+
   useEffect(() => {
     live.current = true;
-    memory.read.add(location.key);
     memory.draft = opening.draft;
+    delete memory.handover;
+    // What arrived is read once, so Back and reload can't bring it again.
+    if (location.search) navigate({ pathname: location.pathname }, { replace: true, state: { visit: location.key } });
     if (opening.focus) moveFocus(document.activeElement, field.current);
     return () => { live.current = false; };
   }, []);
 
-  const form = newJobForm(draft, { bots, team, notes: state.notes, timezone: state.prefs.timezone, asked });
+  // Whatever had focus may have gone with the draft.
+  const first = useRef(round);
+  useEffect(() => {
+    if (shown !== first.current) moveFocus(null, field.current);
+  }, [shown]);
+
+  const form = newJobForm(draft, { bots, team, notes: state.notes, timezone: state.prefs.timezone });
   const { when, zone, timing, bot, title, formats, taker, problem, missing } = form;
   const hobs = bots.filter(b => b.enabled);
   const who = taker ? botName(bots, taker) : "";
   const previewKey = when !== "now" && !missing && !problem ? JSON.stringify(form.schedule) : "";
   const current = runs && runs.key === previewKey ? runs : undefined;
   const busy = sending;
+  const source = state.jobs?.find(job => job.id === draft.from);
+  const startedJob = begun && state.jobs?.find(job => job.number === begun.number);
 
   useEffect(() => {
     if (!previewKey) return;
@@ -107,6 +114,7 @@ export function NewJob() {
     memory.draft = { ...memory.draft, ...patch };
     setDraft(memory.draft);
     setError("");
+    setBegun(undefined);
   }
 
   async function send(kind: "submit" | "try", action: () => Promise<void>) {
@@ -129,8 +137,18 @@ export function NewJob() {
   // The same request ID until the job is known to have started, so it never starts twice.
   async function start(keep: boolean) {
     const sent = draft.text;
-    const { request, started } = jobRequest(memory.attempts, { text: sent, bot: draft.bot, team: team?.id });
-    const job = await mutate<Job>("jobs", { ...form.job, request });
+    const { request, started } = jobRequest(memory.attempts, { text: form.job.outcome, bot: draft.bot, team: team?.id });
+    let job: Job;
+    try {
+      job = await mutate<Job>("jobs", { ...form.job, request });
+    } catch (error) {
+      const number = alreadyStarted(error);
+      if (!number) throw error;
+      await reload();
+      if (live.current) setBegun({ number, text: sent, forget: started });
+      else setMessage(`This had already started as HOB-${number}.`);
+      return;
+    }
     started();
     if (live.current) navigate(threadPath(job.id));
     else setMessage("Job started.");
@@ -139,8 +157,18 @@ export function NewJob() {
 
   async function save() {
     const sent = draft.text;
-    await mutate("schedules", form.schedule);
-    setMessage("Schedule saved.");
+    const { outcome, bot, team: room } = form.schedule;
+    const earlier = await saveOnce<Routine>({
+      lost: memory.lost,
+      key: attemptKey({ text: outcome, bot: draft.bot, team: team?.id }),
+      held: state.schedules ?? [],
+      read: async () => (await hearthApi.get<Snapshot>()).schedules ?? [],
+      same: item => item.outcome === outcome && item.bot === bot && item.team === room,
+      send: () => mutate("schedules", form.schedule),
+      where: "Schedules",
+    });
+    if (earlier) await reload();
+    setMessage(earlier ? "Your first try had already saved this schedule. Check its time here." : "Schedule saved.");
     if (live.current) navigate("/schedules");
     jobForm.clear(sent);
   }
@@ -178,7 +206,7 @@ export function NewJob() {
   const lead = jobTaker(bots, "", undefined, null).bot;
 
   return (
-    <PanelPage title="New job" actions={<StartKind current="job" search={location.search} />}>
+    <PanelPage title="New job" actions={<StartKind current="job" />}>
       {source && (
         <p>Drafted from <Link to={`/jobs/${encodeURIComponent(source.id)}`}>{source.title}</Link>. Edit the reusable steps and timing before saving.</p>
       )}
@@ -190,9 +218,13 @@ export function NewJob() {
                 placeholder="Compare our prices with three competitors." value={draft.text} onChange={e => change({ text: e.target.value })} />}
             </Field>
             {!draft.text && (
-              <Inline label="Try">
-                {scheduleSuggestions.map(s => <Button key={s.title} onClick={() => change({ title: s.title, text: s.outcome })}>{s.title}</Button>)}
-              </Inline>
+              <Toolbar label="Try">
+                {scheduleSuggestions.map(s => <Button key={s.title} onClick={() => {
+                  change({ title: s.title, text: s.outcome });
+                  // The pressed suggestion leaves with the empty box.
+                  moveFocus(document.activeElement, field.current);
+                }}>{s.title}</Button>)}
+              </Toolbar>
             )}
             <PillChoice label="Who does it?" hint={bot ? undefined : lead ? `With Anyone, ${botName(bots, lead)} picks.` : "No hob is on duty."}
               options={[{ value: "", label: "Anyone" }, ...hobs.map(b => ({ value: b.id, label: botName(bots, b.id), art: <HobPortrait bot={b.id} size={40} /> }))]}
@@ -200,7 +232,7 @@ export function NewJob() {
             <PillChoice label="When?" value={when} onChange={when => change({ when })}
               options={[{ value: "now" as const, label: "Now" }, ...cadenceOptions.filter(o => !o.sampleOnly || state.demo)]} />
             {when !== "now" && (
-              <Inline>
+              <Toolbar>
                 {when !== "quick" && (
                   <Field label="At">
                     {props => <input {...props} type="time" required value={timing.time} onChange={e => change({ time: e.target.value })} />}
@@ -215,7 +247,7 @@ export function NewJob() {
                 <SelectPill label="Time zone" icon="clock" value={zone} onChange={zone => change({ zone })}
                   options={zoneOptions(zone).map(z => ({ value: z, label: z }))} />
                 <span>{zoneOrigin}</span>
-              </Inline>
+              </Toolbar>
             )}
             {when === "custom" && (
               <PillToggles label="Days" selected={timing.days.map(String)}
@@ -228,36 +260,51 @@ export function NewJob() {
             <PillToggles label="What do you want back?" fixed="A note, always" hint="Files are attached to the note and saved to your library."
               options={deliveryFormats} selected={formats as (typeof deliveryFormats)[number]["value"][]}
               onToggle={format => change({ formats: deliveryFormats.map(f => f.value).filter(f => (f === format) !== formats.includes(f)) })} />
-            <Disclosure summary="Name, files and links">
+            <Disclosure summary={draft.filename ? `Name, files and links (${draft.filename} attached)` : "Name, files and links"}>
               <Field label="Job title (optional)">
                 {props => <input {...props} maxLength={180} value={draft.title ?? ""} onChange={e => change({ title: e.target.value })} />}
               </Field>
               <Field label="Add a text or CSV file" hint={draft.filename && `Added ${draft.filename}.`} error={fileError}>
-                {props => <input {...props} type="file" accept=".txt,.md,.csv,.json" onChange={e => void addFile(e.target.files?.[0])} />}
+                {props => <input {...props} key={round} type="file" accept=".txt,.md,.csv,.json" onChange={e => {
+                  void addFile(e.target.files?.[0]);
+                  // So the same file can be chosen again.
+                  e.target.value = "";
+                }} />}
               </Field>
               <Field label="Context or reference links">
-                {props => <textarea {...props} maxLength={28000} rows={2} value={draft.context ?? ""} onChange={e => change({ context: e.target.value })} />}
+                {props => <textarea {...props} maxLength={28000} rows={2} value={draft.context ?? ""}
+                  onChange={e => change({ context: e.target.value, ...(!e.target.value.trim() && { filename: undefined }) })} />}
               </Field>
             </Disclosure>
             {state.demo && (
               <Disclosure summary="Sample jobs">
-                <Inline>
+                <Toolbar>
                   <Button onClick={() => change({ title: "Morning workshop brief", text: "Summarise the sample support queue and give me the next steps." })}>
                     Use sample brief
                   </Button>
                   <Button onClick={() => change({ title: "Check the orchard notebook", text: "Check the notebook for changed dates. [sample approval]", bot: "fern" })}>
                     Try an approval
                   </Button>
-                </Inline>
+                </Toolbar>
               </Disclosure>
             )}
           </Stack>
           <JobSummary bot={taker} sentence={sentence} status={status} statusId={statusId}
             runs={current?.runs?.map((at, i, all) => ({ at, label: runLabel(at, zone, timing.cadence, all[i - 1]) }))}
             note={`${who || "Your hob"} asks before opening a source for the first time or taking an action that needs approval.`}>
-            {current?.error && <Inline><Button onClick={() => { setRuns(undefined); setRetry(retry + 1); }}>Try the runs again</Button></Inline>}
+            {current?.error && <Toolbar><Button onClick={() => {
+              // This button leaves while the answer is read out above.
+              moveFocus(document.activeElement, document.getElementById(statusId));
+              setRuns(undefined);
+              setRetry(retry + 1);
+            }}>Try the runs again</Button></Toolbar>}
             {error && <Notice>{error}</Notice>}
-            <Inline>
+            {begun && (
+              <Notice action={startedJob && <ButtonLink to={threadPath(startedJob.id)} onClick={() => { begun.forget(); jobForm.clear(begun.text); }}>Open HOB-{begun.number}</ButtonLink>}>
+                This has already started as HOB-{begun.number}. Starting it again would run it twice.
+              </Notice>
+            )}
+            <Toolbar>
               <Button submit tone="primary" busy={busy} disabled={!!blocked} describedBy={blocked ? statusId : undefined}>
                 {busy && doing === "submit" ? when === "now" ? "Starting…" : "Saving…" : when === "now" ? "Start now" : "Start the schedule"}
               </Button>
@@ -266,7 +313,7 @@ export function NewJob() {
                   {busy && doing === "try" ? "Starting…" : "Try it once"}
                 </Button>
               )}
-            </Inline>
+            </Toolbar>
           </JobSummary>
         </Columns>
       </form>

@@ -1,23 +1,23 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { StartKind } from "../../features/start-kind";
 import { useDesk } from "../../frame/DeskProvider";
-import { hearthApi } from "../../hearth/model";
+import { hearthApi, type Monitor, type Snapshot } from "../../hearth/model";
 import { botName } from "../../hearth/presentation";
+import { saveOnce } from "../../hearth/saveOnce";
 import { ScenePage } from "../../templates/scene-page";
 import { Button } from "../../ui/button";
 import { Disclosure } from "../../ui/disclosure";
-import { Inline } from "../../ui/inline";
 import { Notice } from "../../ui/notice";
 import { Blank, Sentence } from "../../ui/sentence";
 import { Surface } from "../../ui/surface";
+import { Toolbar } from "../../ui/toolbar";
 import { Connection } from "./Connection";
-import { blankWatch, sampleWatch, testSentence, watchRequest, type WatchFields } from "./watchFields";
+import { blankWatch, sampleWatch, sectionFilled, testSentence, watchRequest, type WatchFields } from "./watchFields";
 
 export function Watch() {
-  const { state, team, bots, mutate, setMessage } = useDesk();
+  const { state, team, bots, mutate, reload, setMessage } = useDesk();
   const navigate = useNavigate();
-  const location = useLocation();
   const [query] = useSearchParams();
   const [fields, setFields] = useState<WatchFields>(() => ({ ...blankWatch, bot: query.get("bot") ?? "" }));
   // Kept with what was asked, so a late answer can't describe newer fields.
@@ -26,6 +26,7 @@ export function Watch() {
   const [doing, setDoing] = useState<"test" | "save">();
   const running = useRef(false);
   const live = useRef(true);
+  const lost = useRef(new Map<string, string[]>());
   useEffect(() => {
     live.current = true;
     return () => { live.current = false; };
@@ -61,8 +62,18 @@ export function Watch() {
     event.preventDefault();
     void run("save", async () => {
       try {
-        await mutate("monitors", payload);
-        setMessage("Monitor saved. The Hearth will check it in the background.");
+        const { url, field, bot: taker, team: room, name } = payload;
+        const earlier = await saveOnce<Monitor>({
+          lost: lost.current,
+          key: JSON.stringify([url, field, taker, room, name]),
+          held: state.monitors ?? [],
+          read: async () => (await hearthApi.get<Snapshot>()).monitors ?? [],
+          same: item => item.url === url && item.field === field && item.bot === taker && item.team === room && item.name === name,
+          send: () => mutate("monitors", payload),
+          where: "Schedules",
+        });
+        if (earlier) await reload();
+        setMessage(earlier ? "Your first try had already saved this watch." : "Monitor saved. The Hearth will check it in the background.");
         if (live.current) navigate("/schedules");
       } catch (error) {
         if (live.current) setError((error as Error).message);
@@ -83,20 +94,20 @@ export function Watch() {
 
   const match = fields.match;
   return (
-    <ScenePage title="Watch for a change" actions={<StartKind current="watch" search={location.search} />}>
+    <ScenePage title="Watch for a change" actions={<StartKind current="watch" />}>
       <form onSubmit={save} aria-busy={doing !== undefined || undefined}>
         <Surface foot={<>
           <p role="status">{result?.value !== undefined && testSentence(result.value, match, who)}</p>
-          <Inline>
+          <Toolbar>
             <Button busy={doing !== undefined} onClick={test}>{doing === "test" ? "Trying…" : result ? "Try again" : "Try it now"}</Button>
             <Button submit tone="primary" busy={doing !== undefined} disabled={!bot}>{doing === "save" ? "Saving…" : "Start watching"}</Button>
-          </Inline>
+          </Toolbar>
         </>}>
-          {state.demo && <Inline><Button onClick={() => set(sampleWatch)}>Fill sample connection</Button></Inline>}
+          {state.demo && <Toolbar><Button onClick={() => set(sampleWatch)}>Fill sample connection</Button></Toolbar>}
           <Sentence>
             <span>Every</span>
             <Blank label="Minutes between checks" chars={3}>
-              {props => <input {...props} type="number" required min={1} max={1440} value={fields.interval} onChange={e => set({ interval: Number(e.target.value) })} />}
+              {props => <input {...props} type="number" required min={1} max={1440} value={fields.interval} onChange={e => set({ interval: e.target.value })} />}
             </Blank>
             <span>minutes, look at</span>
             <Blank label="Address to read" chars={26}>
@@ -125,7 +136,7 @@ export function Watch() {
             </Blank>
           </Sentence>
           {!state.demo && <p>Allowed API hosts: {state.hosts?.join(", ") || "none configured"}</p>}
-          <Disclosure summary="Needs a password or a fix?">
+          <Disclosure summary="Needs a password or a fix?" reveal={sectionFilled(fields) ? error || result?.error : undefined}>
             <Connection fields={fields} set={set} sample={!!state.demo} />
           </Disclosure>
           {error && <Notice>{error}</Notice>}

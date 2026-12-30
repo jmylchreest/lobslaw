@@ -151,7 +151,7 @@ export function Board({ dock, onDock }: { dock: boolean; onDock: (open: boolean)
         <ChoiceMenu label="Time" value={time} options={BOARD_TIMES} onChange={setTime} className="hb-board-time-filter" />
         <span className="hb-board-spacer" />
         <ChoiceMenu label="Hob" value={hob} options={hobOptions} onChange={setHob} className="hb-btn hb-board-filter" />
-        <button type="button" className="hb-btn primary hb-board-new" aria-haspopup="dialog" onClick={() => newJob()}>New job</button>
+        <button type="button" className="hb-btn primary hb-board-new" onClick={() => newJob()}>New job</button>
       </div>
       <div className="hb-board-columns" ref={grid}>
         {BOARD_COLUMNS.map(({ id, title, empty }) => <BoardList key={id} column={id} title={title} empty={empty} cards={columns[id].map(card => cardView(card, { bots, taskRecords, demo: state.demo, now }))} open={dock ? openCard?.thread.id : undefined} onOpen={show} />)}

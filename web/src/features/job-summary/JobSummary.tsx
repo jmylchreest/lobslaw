@@ -17,7 +17,7 @@ export function JobSummary({ bot, sentence, runs, status, statusId, note, childr
     <div className="hb-job-summary-body">
       <h2 id={title}>Summary</h2>
       <p className="hb-job-summary-sentence">{sentence.map((part, i) => part.strong ? <b key={i}>{part.text}</b> : part.text)}</p>
-      <p className="hb-job-summary-status" id={statusId} role="status">{status}</p>
+      <p className="hb-job-summary-status" id={statusId} role="status" tabIndex={-1}>{status}</p>
       {!!runs?.length && <ul aria-label="Next runs">{runs.map(run => <li key={run.at}><time dateTime={run.at}>{run.label}</time></li>)}</ul>}
       <p className="hb-job-summary-note">{note}</p>
       <div className="hb-job-actions">{children}</div>

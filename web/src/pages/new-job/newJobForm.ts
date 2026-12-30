@@ -21,12 +21,13 @@ export function newJobForm(draft: FormDraft, { bots, team, notes, timezone, aske
   const text = draft.text.trim();
   const title = draft.title?.trim() ?? "";
   const formats = draft.formats ?? ["pdf"];
-  const work = { ...taker, context: draft.context || taker.context, formats };
+  // Starting and scheduling send the same job, under one title rule.
+  const job = { ...taker, context: draft.context || taker.context, formats, title: jobTitle(title || text), outcome: text };
   return {
     when, zone, timing, bot, title, formats,
     taker: taker.bot,
-    job: { ...work, title: title || jobTitle(text), outcome: text },
-    schedule: scheduleRequest({ ...work, title: title || text.split(/\n/)[0].slice(0, 76), outcome: draft.text }, timing),
+    job,
+    schedule: scheduleRequest(job, timing),
     problem: when === "now" ? "" : timingProblem(timing),
     missing: !text ? "Describe the job first." : !taker.bot ? "No hob is on duty." : "",
   };
