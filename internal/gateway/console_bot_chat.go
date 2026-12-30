@@ -149,6 +149,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		Caps:                s.cfg.DefaultBudget.Caps(),
 		ConversationHistory: history,
 		ConversationSummary: prior.Summary,
+		WorkRestrictions:    turn.CombineRestrictions(turn.RestrictionsFrom(ctx), &pb.WorkRestrictions{LocalOnly: prior.LocalOnly}),
 		UntrustedExposure:   prior.UntrustedExposure,
 		ConnectorProvenance: prior.ConnectorProvenance,
 	}
@@ -219,10 +220,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 			return nil
 		}
 
-		req.Spent = resp.BudgetState
-		req.WorkRestrictions = turn.CombineRestrictions(req.WorkRestrictions, resp.WorkRestrictions)
-		req.UntrustedExposure = req.UntrustedExposure || resp.UntrustedExposure
-		req.ConnectorProvenance = turn.CombineProvenance(req.ConnectorProvenance, resp.ConnectorProvenance)
+		req = continuationRequest(req, resp)
 		resumeCtx := turn.WithTurnApproval(ctx, resp.ConfirmationAction, resp.ConfirmationResource)
 		resumed, rerr := s.runner.Resume(resumeCtx, req, resp.Messages)
 		rerr = leaseExecutionError(resumeCtx, rerr)
@@ -237,7 +235,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 	// Persisted once, complete, after the confirmation loop so an
 	// approved-and-resumed turn is not recorded twice in halves.
 	newTurn := newTurnMessages(resp.Messages, turnStart)
-	s.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), sessionRef, turnID, newTurn)
+	s.conv.Append(responseContext(ctx, resp), sessionRef, turnID, newTurn)
 
 	emitBotChatResult(emit, claims, resp, turnID, botID)
 	return nil

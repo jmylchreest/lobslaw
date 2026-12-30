@@ -156,10 +156,18 @@ func (a *Agent) routeFloor(ctx context.Context) types.TrustTier {
 // effectiveFloor is the soul's floor raised by a stronger chain floor or a local-only turn.
 func effectiveFloor(ctx context.Context, soul types.TrustTier, route *Route) types.TrustTier {
 	floor := soul
-	if route != nil && route.MinTrustTier.IsValid() {
-		if floor == TrustUnsetFloor || route.MinTrustTier.AtLeast(floor) {
-			floor = route.MinTrustTier
+	chain := types.TrustUnset
+	if route != nil {
+		chain = route.MinTrustTier
+	}
+	for _, candidate := range []types.TrustTier{turn.RoutingFloorFrom(ctx), chain} {
+		if candidate != types.TrustUnset && !candidate.IsValid() {
+			return candidate
 		}
+		if floor != types.TrustUnset && !floor.IsValid() {
+			return floor
+		}
+		floor = turn.StrongerFloor(floor, candidate)
 	}
 	// Local-only work never leaves the host, so the floor rises to TrustLocal.
 	if turn.RestrictionsFrom(ctx).GetLocalOnly() && !floor.AtLeast(types.TrustLocal) {

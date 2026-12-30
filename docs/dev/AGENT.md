@@ -30,7 +30,7 @@ flowchart TB
     K --> L[Record egress bytes]
     L --> GC[Drain generation costs<br/>into turn budget]
     GC --> M[Append tool-role msg<br/>with ToolCallID]
-    M --> CP[Save private continuation after the complete batch]
+    M --> CP[Save private continuation and routing floor after the complete batch]
     CP -.loop.-> D
   end
 ```
@@ -178,7 +178,7 @@ sequenceDiagram
           Note over Agent: append tool-role message<br/>with ToolCallID + wrap-untrusted(output)
         end
       end
-      Note over Agent: Save private continuation after the complete batch
+      Note over Agent: Save private continuation and routing floor after the complete batch
       Note over Agent: loop back to LLM
     end
   end
@@ -192,7 +192,7 @@ sequenceDiagram
 Browser turns with a local journal attach a server-owned `turn.CheckpointSink`.
 The loop saves `EncodeContinuation` after each complete tool batch, independently
 of the optional model-generated context notes below. This carries the exact
-messages, spent budget, bot restrictions, audience and runtime provenance. Before
+messages, spent budget, bot restrictions, audience, routing floor and runtime provenance. Before
 another batch or approval resume, the loop durably marks the previous snapshot
 uncertain, so a crash cannot hide possible later effects; if that write fails,
 execution stops. A failed save after a batch is only logged: the snapshot is
@@ -559,6 +559,22 @@ Telegram and Slack can recover a private origin from authenticated prompt metada
 and durable tasks can use their existing `private_review_origin`. Saved shared
 state always wins over private origin metadata. Approval grants do not change the
 audience or grant connector access to shared work.
+
+Saved routing floors are execution metadata, separate from work restrictions. Initial
+routing installs the selected chain's floor; checkpoint and confirmation resumes
+combine the saved floor with current policy before rebuilding routing or calling
+models. Removing or renaming a chain cannot lower that floor, including for
+auxiliary roles and backup candidates. Genuine `local_only` restrictions remain
+unchanged. Historical continuations without a floor cannot recover an earlier
+triggered-chain decision. A resume without a bot route re-resolves current triggers
+under the saved floor; if no route qualifies, refusal identifies the paused turn.
+Remote runners probe Ping for routing-floor support before sending any turn or
+continuation, refusing older compute nodes that cannot preserve this metadata.
+
+Bare provider dispatch checks the effective floor against `AgentConfig.ProviderTrust`
+before any provider call. Node wiring uses the selected main provider's tier,
+including main-role overrides; injected node clients have no declared tier and
+fail closed under any set floor. An unset floor keeps the existing behaviour.
 
 ## Connector provenance
 

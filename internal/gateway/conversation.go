@@ -11,6 +11,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // chatHistoryDefaults chosen so a chatty user gets several rounds of
@@ -58,6 +59,7 @@ type SessionStore interface {
 // Transcript is a conversation prepared for a turn.
 type Transcript struct {
 	Position            SessionPosition        `json:"-"`
+	LocalOnly           bool                   `json:"-"`
 	UntrustedExposure   bool                   `json:"-"`
 	ConnectorProvenance pb.ConnectorProvenance `json:"-"`
 	SummarisedTurnIDs   []string
@@ -137,6 +139,7 @@ func (c *conversationLog) Load(ctx context.Context, ref SessionRef) Transcript {
 		} else {
 			durableRows := len(t.Messages)
 			t.Messages = c.cache.mergeTranscript(key, t)
+			t.LocalOnly = c.cache.localOnly(key, t.LocalOnly)
 			cached := t.Messages[durableRows:]
 			t.UntrustedExposure = t.UntrustedExposure || turn.MessagesExposure(cached)
 			t.ConnectorProvenance = turn.CombineProvenance(t.ConnectorProvenance, turn.MessagesProvenance(cached))
@@ -145,7 +148,12 @@ func (c *conversationLog) Load(ctx context.Context, ref SessionRef) Transcript {
 		}
 	}
 	messages := c.cache.Load(key)
-	return Transcript{Messages: messages, UntrustedExposure: turn.MessagesExposure(messages), ConnectorProvenance: turn.MessagesProvenance(messages), ContextOverflow: c.cache.contextOverflow(key), unchecked: c.durable != nil}
+	return Transcript{LocalOnly: c.cache.localOnly(key, false), Messages: messages, UntrustedExposure: turn.MessagesExposure(messages), ConnectorProvenance: turn.MessagesProvenance(messages), ContextOverflow: c.cache.contextOverflow(key), unchecked: c.durable != nil}
+}
+
+// responseContext carries a turn's token usage and the restrictions it ran under into its transcript write.
+func responseContext(ctx context.Context, resp *turn.Response) context.Context {
+	return turn.WithRoutingFloor(turn.WithRestrictions(turn.WithContextUsage(ctx, resp.ContextUsage), resp.WorkRestrictions), resp.RoutingFloor)
 }
 
 // Append records a turn in both tiers. Never returns an error: losing
@@ -172,6 +180,7 @@ func (c *conversationLog) appendTurn(ctx context.Context, ref SessionRef, turnID
 	for i := range msgs {
 		msgs[i].TurnID = turnID
 	}
+	c.cache.localOnly(key, turn.RestrictionsFrom(ctx).GetLocalOnly())
 	var err error
 	switch {
 	case supersede:
@@ -204,8 +213,10 @@ func (c *conversationLog) appendTurn(ctx context.Context, ref SessionRef, turnID
 }
 
 type compactionJob struct {
-	pending bool
-	usage   *turn.ContextUsage
+	pending      bool
+	usage        *turn.ContextUsage
+	floor        types.TrustTier
+	restrictions *pb.WorkRestrictions
 }
 
 // Keep one job per session. Appends during a fold coalesce into one
@@ -220,9 +231,11 @@ func (c *conversationLog) compact(ctx context.Context, ref SessionRef) {
 	defer c.compactMu.Unlock()
 	if job := c.compactions[key]; job != nil {
 		job.pending, job.usage = true, usage
+		job.floor = turn.StrongerFloor(job.floor, turn.RoutingFloorFrom(ctx))
+		job.restrictions = turn.CombineRestrictions(job.restrictions, turn.RestrictionsFrom(ctx))
 		return
 	}
-	job := new(compactionJob)
+	job := &compactionJob{floor: turn.RoutingFloorFrom(ctx), restrictions: turn.RestrictionsFrom(ctx)}
 	c.compactions[key] = job
 	if !c.background.Go(context.WithoutCancel(ctx), func(ctx context.Context) {
 		c.runCompaction(ctx, ref, key, job, usage)
@@ -261,6 +274,7 @@ func (c *conversationLog) runCompaction(ctx context.Context, ref SessionRef, key
 			return
 		}
 		usage, job.pending = job.usage, false
+		ctx = turn.WithRoutingFloor(turn.WithRestrictions(ctx, job.restrictions), job.floor)
 		c.compactMu.Unlock()
 	}
 }
@@ -293,6 +307,7 @@ type chatHistory struct {
 }
 
 type historyBucket struct {
+	localOnly       bool
 	messages        []cachedMessage
 	position        SessionPosition
 	lastUsed        time.Time
@@ -490,6 +505,23 @@ func (h *chatHistory) contextOverflow(key string) *turn.ContextUsage {
 		return b.contextOverflow
 	}
 	return nil
+}
+
+// Keep the restriction with cached rows when a write fails or the read replica lags.
+func (h *chatHistory) localOnly(key string, restricted bool) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.evictStaleLocked()
+	b := h.buckets[key]
+	if b == nil {
+		if !restricted {
+			return false
+		}
+		b = &historyBucket{lastUsed: time.Now()}
+		h.buckets[key] = b
+	}
+	b.localOnly = b.localOnly || restricted
+	return b.localOnly
 }
 
 // Forget drops the conversation's history.

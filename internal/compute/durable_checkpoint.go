@@ -72,6 +72,7 @@ func saveDurableCheckpoint(ctx context.Context, sink turn.CheckpointSink, req Pr
 		return nil
 	}
 	// Runtime accumulators include tool discoveries that the original request did not carry.
+	req.RoutingFloor = turn.StrongerFloor(req.RoutingFloor, turn.RoutingFloorFrom(ctx))
 	req.WorkRestrictions = turn.CombineRestrictions(req.WorkRestrictions, turn.RestrictionsFrom(ctx))
 	req.UntrustedExposure = req.UntrustedExposure || turn.ExposureFrom(ctx)
 	req.ConnectorProvenance = turn.CombineProvenance(req.ConnectorProvenance, turn.ProvenanceFrom(ctx))

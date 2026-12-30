@@ -2,9 +2,12 @@ package compute
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -138,5 +141,83 @@ func TestTheFloorErrorReadsWithNoCandidates(t *testing.T) {
 	msg := (&ErrBelowTrustFloor{Floor: types.TrustLocal}).Error()
 	if !strings.Contains(msg, "local") || strings.Contains(msg, "considered ") {
 		t.Errorf("err = %q", msg)
+	}
+}
+
+func TestBareDispatchEnforcesTrustFloor(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"no registry", "no primary", "empty chain"} {
+		for _, source := range []string{"unset", "public", "private", "local", "invalid", "saved", "chain", "work"} {
+			for _, tier := range []types.TrustTier{types.TrustUnset, types.TrustPublic, types.TrustPrivate, types.TrustTier(75), types.TrustLocal, types.TrustTier(-1), types.TrustTier(101)} {
+				t.Run(fmt.Sprintf("%s/%s/%s", path, source, tier), func(t *testing.T) {
+					t.Parallel()
+					provider := NewMockProvider(MockResponse{Content: "served"})
+					cfg := AgentConfig{Provider: provider, ProviderTrust: tier}
+					ctx := t.Context()
+					floor := types.TrustUnset
+					switch source {
+					case "public":
+						floor = types.TrustPublic
+					case "private":
+						floor = types.TrustPrivate
+					case "local", "saved", "chain", "work":
+						floor = types.TrustLocal
+					case "invalid":
+						floor = types.TrustTier(-1)
+					}
+					switch source {
+					case "saved":
+						ctx = turn.WithRoutingFloor(ctx, floor)
+					case "chain":
+						ctx = WithRoute(ctx, &Route{MinTrustTier: floor})
+					case "work":
+						ctx = turn.WithRestrictions(ctx, &pb.WorkRestrictions{LocalOnly: true})
+					default:
+						cfg.Soul = func() *types.SoulConfig { return &types.SoulConfig{MinTrustTier: floor} }
+					}
+					if path != "no registry" {
+						cfg.Providers = NewProviderRegistry()
+						// A registry entry's tier must never be borrowed for an unrelated bare client.
+						cfg.Providers.Register(ProviderEntry{Label: "unrelated", Client: NewMockProvider(), TrustTier: types.TrustLocal})
+					}
+					if path != "no primary" {
+						cfg.PrimaryLabel = "missing"
+					}
+					a, err := NewAgent(cfg)
+					if err != nil {
+						t.Fatal(err)
+					}
+					result, err := a.dispatchWithBackup(ctx, ChatRequest{})
+					allowed := source == "unset" || source != "invalid" && tier.IsValid() && tier.AtLeast(floor)
+					if !allowed {
+						below, ok := errors.AsType[*ErrBelowTrustFloor](err)
+						if !ok || result != nil || provider.CallCount() != 0 {
+							t.Fatalf("refusal dispatched: result=%+v calls=%d err=%v", result, provider.CallCount(), err)
+						}
+						if below.Floor != floor || below.LocalOnly != (source == "work") || len(below.Considered) != 1 || below.Considered[0].Tier != tier {
+							t.Fatalf("wrong floor refusal: %+v", below)
+						}
+						return
+					}
+					if err != nil || result == nil || provider.CallCount() != 1 || result.entry.TrustTier != tier || result.entry.Client != provider {
+						t.Fatalf("permitted dispatch lost client metadata: result=%+v calls=%d err=%v", result, provider.CallCount(), err)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestBareDispatchAdmittedProviderFailure(t *testing.T) {
+	t.Parallel()
+	failure := errors.New("transport failed")
+	provider := NewMockProvider(MockResponse{Err: failure})
+	a, err := NewAgent(AgentConfig{Provider: provider, ProviderTrust: types.TrustLocal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.dispatchWithBackup(turn.WithRoutingFloor(t.Context(), types.TrustLocal), ChatRequest{})
+	if !errors.Is(err, failure) || provider.CallCount() != 1 {
+		t.Fatalf("admitted provider failure changed: calls=%d err=%v", provider.CallCount(), err)
 	}
 }

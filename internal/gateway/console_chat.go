@@ -34,6 +34,7 @@ func (s *Server) runOrResume(ctx context.Context, req turn.Request, resume *turn
 		return s.runner.Run(ctx, req)
 	}
 	req.Spent = resume.Request.Spent
+	req.RoutingFloor = turn.StrongerFloor(req.RoutingFloor, resume.Request.RoutingFloor)
 	req.WorkRestrictions = turn.CombineRestrictions(resume.Request.WorkRestrictions, req.WorkRestrictions)
 	// A checkpoint resume is not an approval: keep the caps and carry the checkpoint's risk flags.
 	req.CheckpointResume = true
@@ -126,6 +127,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		Caps:                s.cfg.DefaultBudget.Caps(),
 		ConversationHistory: prior.Messages,
 		ConversationSummary: prior.Summary,
+		WorkRestrictions:    turn.CombineRestrictions(turn.RestrictionsFrom(reqCtx), &pb.WorkRestrictions{LocalOnly: prior.LocalOnly}),
 		UntrustedExposure:   prior.UntrustedExposure,
 		ConnectorProvenance: prior.ConnectorProvenance,
 		Channel:             sessionRef.Channel,
@@ -239,10 +241,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		// The turn approval is the policy half of the same idea: the
 		// operation the user just answered for does not get asked again
 		// inside the turn they answered it in.
-		agentReq.Spent = resp.BudgetState
-		agentReq.WorkRestrictions = turn.CombineRestrictions(agentReq.WorkRestrictions, resp.WorkRestrictions)
-		agentReq.UntrustedExposure = agentReq.UntrustedExposure || resp.UntrustedExposure
-		agentReq.ConnectorProvenance = turn.CombineProvenance(agentReq.ConnectorProvenance, resp.ConnectorProvenance)
+		agentReq = continuationRequest(agentReq, resp)
 		resumeCtx := turn.WithTurnApproval(turnCtx, resp.ConfirmationAction, resp.ConfirmationResource)
 		resumed, rerr := s.runner.Resume(resumeCtx, agentReq, resp.Messages)
 		rerr = leaseExecutionError(resumeCtx, rerr)
@@ -262,7 +261,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 	// turn is recorded once, complete, rather than twice in halves.
 	if req.SessionID != "" {
 		newTurn := newTurnMessages(resp.Messages, turnStart)
-		s.conv.Append(turn.WithContextUsage(reqCtx, resp.ContextUsage), sessionRef, req.TurnID, newTurn)
+		s.conv.Append(responseContext(reqCtx, resp), sessionRef, req.TurnID, newTurn)
 	}
 
 	confirmationReason := resp.ConfirmationReason

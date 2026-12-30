@@ -166,13 +166,6 @@ func renderStepPrompt(tmpl string, data stepPrompt) (string, error) {
 
 // chainFloor keeps the chain's floor on a step's own backup walk, raised by local-only restrictions.
 func chainFloor(ctx context.Context) types.TrustTier {
-	floor := types.TrustUnset
-	if route := RouteFrom(ctx); route != nil {
-		floor = route.MinTrustTier
-	}
 	// Local-only work never leaves the host, so the floor rises to TrustLocal.
-	if turn.RestrictionsFrom(ctx).GetLocalOnly() && !floor.AtLeast(types.TrustLocal) {
-		floor = types.TrustLocal
-	}
-	return floor
+	return effectiveFloor(ctx, types.TrustUnset, RouteFrom(ctx))
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -709,6 +710,7 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 		Caps:                h.cfg.DefaultBudget.Caps(),
 		ConversationHistory: prior.Messages,
 		ConversationSummary: prior.Summary,
+		WorkRestrictions:    turn.CombineRestrictions(turn.RestrictionsFrom(ctx), &pb.WorkRestrictions{LocalOnly: prior.LocalOnly}),
 		UntrustedExposure:   prior.UntrustedExposure,
 		ConnectorProvenance: prior.ConnectorProvenance,
 		Channel:             "telegram",
@@ -760,9 +762,9 @@ func (h *TelegramHandler) handleTurn(ctx context.Context, msg *tgMessage, supers
 	// when the cap is hit.
 	newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex)
 	if supersede {
-		h.conv.Supersede(turn.WithContextUsage(ctx, resp.ContextUsage), sessionRef, turnID, newTurn)
+		h.conv.Supersede(responseContext(ctx, resp), sessionRef, turnID, newTurn)
 	} else {
-		h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), sessionRef, turnID, newTurn)
+		h.conv.Append(responseContext(ctx, resp), sessionRef, turnID, newTurn)
 	}
 
 	switch {
@@ -1184,7 +1186,7 @@ func (h *TelegramHandler) resumeAfterApproval(ctx context.Context, p *Prompt) {
 	// ResumeFromConfirmation sets TurnStartIndex to the end of what
 	// it was handed — so this appends exactly the new tail.
 	newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex)
-	h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), session, cont.Request.TurnID, newTurn)
+	h.conv.Append(responseContext(ctx, resp), session, cont.Request.TurnID, newTurn)
 
 	switch {
 	case resp.NeedsConfirmation:

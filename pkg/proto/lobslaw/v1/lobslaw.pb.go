@@ -13038,8 +13038,13 @@ type SessionRecord struct {
 	ConnectorProvenance ConnectorProvenance `protobuf:"varint,13,opt,name=connector_provenance,json=connectorProvenance,proto3,enum=lobslaw.v1.ConnectorProvenance" json:"connector_provenance,omitempty"`
 	// Runner-owned exposure survives derived work and cannot be cleared by model input.
 	UntrustedExposure bool `protobuf:"varint,14,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Sticky: set once any local-only turn is appended and kept until the session is deleted, so every
+	// fold and title of it stays on local providers. Gated behind data contract 19.
+	LocalOnly bool `protobuf:"varint,15,opt,name=local_only,json=localOnly,proto3" json:"local_only,omitempty"`
+	// Sticky execution floor survives retained content until deletion; needs data contract 19.
+	RoutingFloor  string `protobuf:"bytes,16,opt,name=routing_floor,json=routingFloor,proto3" json:"routing_floor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SessionRecord) Reset() {
@@ -13168,6 +13173,20 @@ func (x *SessionRecord) GetUntrustedExposure() bool {
 		return x.UntrustedExposure
 	}
 	return false
+}
+
+func (x *SessionRecord) GetLocalOnly() bool {
+	if x != nil {
+		return x.LocalOnly
+	}
+	return false
+}
+
+func (x *SessionRecord) GetRoutingFloor() string {
+	if x != nil {
+		return x.RoutingFloor
+	}
+	return ""
 }
 
 // SessionMessage is one message in a transcript — the persisted form of
@@ -16501,8 +16520,10 @@ type Continuation struct {
 	// Runner-owned exposure survives derived work and cannot be cleared by model input.
 	UntrustedExposure bool              `protobuf:"varint,20,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
 	WorkRestrictions  *WorkRestrictions `protobuf:"bytes,21,opt,name=work_restrictions,json=workRestrictions,proto3" json:"work_restrictions,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Execution floor of the provider chain the paused turn ran on (a TrustTier name), restored before resuming.
+	RoutingMinTrustTier string `protobuf:"bytes,22,opt,name=routing_min_trust_tier,json=routingMinTrustTier,proto3" json:"routing_min_trust_tier,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Continuation) Reset() {
@@ -16680,6 +16701,13 @@ func (x *Continuation) GetWorkRestrictions() *WorkRestrictions {
 		return x.WorkRestrictions
 	}
 	return nil
+}
+
+func (x *Continuation) GetRoutingMinTrustTier() string {
+	if x != nil {
+		return x.RoutingMinTrustTier
+	}
+	return ""
 }
 
 // PromptRecord is one pending confirmation, in Raft rather than in a
@@ -17649,8 +17677,10 @@ type RunTurnRequest struct {
 	// Runner-owned exposure survives derived work and cannot be cleared by model input.
 	UntrustedExposure bool              `protobuf:"varint,21,opt,name=untrusted_exposure,json=untrustedExposure,proto3" json:"untrusted_exposure,omitempty"`
 	WorkRestrictions  *WorkRestrictions `protobuf:"bytes,22,opt,name=work_restrictions,json=workRestrictions,proto3" json:"work_restrictions,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Saved execution floor of the chain that ran the turn (a TrustTier name); routing only, not a work restriction.
+	RoutingMinTrustTier string `protobuf:"bytes,23,opt,name=routing_min_trust_tier,json=routingMinTrustTier,proto3" json:"routing_min_trust_tier,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *RunTurnRequest) Reset() {
@@ -17837,6 +17867,13 @@ func (x *RunTurnRequest) GetWorkRestrictions() *WorkRestrictions {
 	return nil
 }
 
+func (x *RunTurnRequest) GetRoutingMinTrustTier() string {
+	if x != nil {
+		return x.RoutingMinTrustTier
+	}
+	return ""
+}
+
 type ResumeTurnRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Request *RunTurnRequest        `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
@@ -17929,8 +17966,10 @@ type RunTurnResponse struct {
 	// The executing node found that a remembered "always" grant would not stop this prompt, so a
 	// channel offers only the narrower answers. Absent from older nodes, which keeps "always" offered.
 	ConfirmationAlwaysWithheld bool `protobuf:"varint,17,opt,name=confirmation_always_withheld,json=confirmationAlwaysWithheld,proto3" json:"confirmation_always_withheld,omitempty"`
-	unknownFields              protoimpl.UnknownFields
-	sizeCache                  protoimpl.SizeCache
+	// Execution floor of the provider chain that ran this turn (a TrustTier name), so a resume stays on it.
+	RoutingMinTrustTier string `protobuf:"bytes,18,opt,name=routing_min_trust_tier,json=routingMinTrustTier,proto3" json:"routing_min_trust_tier,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *RunTurnResponse) Reset() {
@@ -18080,6 +18119,13 @@ func (x *RunTurnResponse) GetConfirmationAlwaysWithheld() bool {
 		return x.ConfirmationAlwaysWithheld
 	}
 	return false
+}
+
+func (x *RunTurnResponse) GetRoutingMinTrustTier() string {
+	if x != nil {
+		return x.RoutingMinTrustTier
+	}
+	return ""
 }
 
 type ResumeTurnResponse struct {
@@ -27243,7 +27289,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\amatches\x18\x02 \x01(\x05R\amatches\x12;\n" +
 	"\bsnippets\x18\x03 \x03(\v2\x1f.lobslaw.v1.SessionSnippetProtoR\bsnippets\"O\n" +
 	"\x16SearchSessionsResponse\x125\n" +
-	"\x04hits\x18\x01 \x03(\v2!.lobslaw.v1.SessionSearchHitProtoR\x04hits\"\xcc\x04\n" +
+	"\x04hits\x18\x01 \x03(\v2!.lobslaw.v1.SessionSearchHitProtoR\x04hits\"\x90\x05\n" +
 	"\rSessionRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\achannel\x18\x02 \x01(\tR\achannel\x12\x1d\n" +
@@ -27262,7 +27308,10 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x13summary_through_seq\x18\v \x01(\x04R\x11summaryThroughSeq\x12H\n" +
 	"\x12summary_updated_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x10summaryUpdatedAt\x12R\n" +
 	"\x14connector_provenance\x18\r \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
-	"\x12untrusted_exposure\x18\x0e \x01(\bR\x11untrustedExposure\"\x96\x04\n" +
+	"\x12untrusted_exposure\x18\x0e \x01(\bR\x11untrustedExposure\x12\x1d\n" +
+	"\n" +
+	"local_only\x18\x0f \x01(\bR\tlocalOnly\x12#\n" +
+	"\rrouting_floor\x18\x10 \x01(\tR\froutingFloor\"\x96\x04\n" +
 	"\x0eSessionMessage\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x10\n" +
@@ -27582,7 +27631,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\brevision\x18\t \x01(\x04R\brevision\x12\x1d\n" +
 	"\n" +
 	"claimed_by\x18\n" +
-	" \x01(\tR\tclaimedBy\"\xf6\x06\n" +
+	" \x01(\tR\tclaimedBy\"\xab\a\n" +
 	"\fContinuation\x126\n" +
 	"\bmessages\x18\x01 \x03(\v2\x1a.lobslaw.v1.SessionMessageR\bmessages\x12\x1b\n" +
 	"\tspent_usd\x18\x02 \x01(\x01R\bspentUsd\x12\x1d\n" +
@@ -27607,7 +27656,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x13shared_conversation\x18\x12 \x01(\bH\x00R\x12sharedConversation\x88\x01\x01\x12R\n" +
 	"\x14connector_provenance\x18\x13 \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
 	"\x12untrusted_exposure\x18\x14 \x01(\bR\x11untrustedExposure\x12I\n" +
-	"\x11work_restrictions\x18\x15 \x01(\v2\x1c.lobslaw.v1.WorkRestrictionsR\x10workRestrictionsB\x16\n" +
+	"\x11work_restrictions\x18\x15 \x01(\v2\x1c.lobslaw.v1.WorkRestrictionsR\x10workRestrictions\x123\n" +
+	"\x16routing_min_trust_tier\x18\x16 \x01(\tR\x13routingMinTrustTierB\x16\n" +
 	"\x14_shared_conversation\"\xeb\x05\n" +
 	"\fPromptRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
@@ -27704,7 +27754,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x04args\x18\x03 \x01(\tR\x04args\x12\x16\n" +
 	"\x06output\x18\x04 \x01(\tR\x06output\x12\x1b\n" +
 	"\texit_code\x18\x05 \x01(\x05R\bexitCode\x12\x14\n" +
-	"\x05error\x18\x06 \x01(\tR\x05error\"\xd0\a\n" +
+	"\x05error\x18\x06 \x01(\tR\x05error\"\x85\b\n" +
 	"\x0eRunTurnRequest\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12*\n" +
 	"\x06claims\x18\x02 \x01(\v2\x12.lobslaw.v1.ClaimsR\x06claims\x12\x1c\n" +
@@ -27729,12 +27779,13 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x14skip_episodic_ingest\x18\x13 \x01(\bR\x12skipEpisodicIngest\x12R\n" +
 	"\x14connector_provenance\x18\x14 \x01(\x0e2\x1f.lobslaw.v1.ConnectorProvenanceR\x13connectorProvenance\x12-\n" +
 	"\x12untrusted_exposure\x18\x15 \x01(\bR\x11untrustedExposure\x12I\n" +
-	"\x11work_restrictions\x18\x16 \x01(\v2\x1c.lobslaw.v1.WorkRestrictionsR\x10workRestrictions\"\xd1\x01\n" +
+	"\x11work_restrictions\x18\x16 \x01(\v2\x1c.lobslaw.v1.WorkRestrictionsR\x10workRestrictions\x123\n" +
+	"\x16routing_min_trust_tier\x18\x17 \x01(\tR\x13routingMinTrustTier\"\xd1\x01\n" +
 	"\x11ResumeTurnRequest\x124\n" +
 	"\arequest\x18\x01 \x01(\v2\x1a.lobslaw.v1.RunTurnRequestR\arequest\x120\n" +
 	"\x05prior\x18\x02 \x03(\v2\x1a.lobslaw.v1.SessionMessageR\x05prior\x12'\n" +
 	"\x0fapproval_action\x18\x03 \x01(\tR\x0eapprovalAction\x12+\n" +
-	"\x11approval_resource\x18\x04 \x01(\tR\x10approvalResource\"\xbf\a\n" +
+	"\x11approval_resource\x18\x04 \x01(\tR\x10approvalResource\"\xf4\a\n" +
 	"\x0fRunTurnResponse\x12\x14\n" +
 	"\x05reply\x18\x01 \x01(\tR\x05reply\x12=\n" +
 	"\n" +
@@ -27754,7 +27805,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x12untrusted_exposure\x18\x0e \x01(\bR\x11untrustedExposure\x12I\n" +
 	"\x11work_restrictions\x18\x0f \x01(\v2\x1c.lobslaw.v1.WorkRestrictionsR\x10workRestrictions\x12D\n" +
 	"\rcontext_usage\x18\x10 \x01(\v2\x1f.lobslaw.v1.ConsoleContextUsageR\fcontextUsage\x12@\n" +
-	"\x1cconfirmation_always_withheld\x18\x11 \x01(\bR\x1aconfirmationAlwaysWithheld\"M\n" +
+	"\x1cconfirmation_always_withheld\x18\x11 \x01(\bR\x1aconfirmationAlwaysWithheld\x123\n" +
+	"\x16routing_min_trust_tier\x18\x12 \x01(\tR\x13routingMinTrustTier\"M\n" +
 	"\x12ResumeTurnResponse\x127\n" +
 	"\bresponse\x18\x01 \x01(\v2\x1b.lobslaw.v1.RunTurnResponseR\bresponse\"[\n" +
 	"\x0fConsoleIdentity\x12*\n" +

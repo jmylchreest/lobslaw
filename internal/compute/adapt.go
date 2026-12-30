@@ -66,6 +66,7 @@ func requestFromTurn(req turn.Request) (ProcessMessageRequest, error) {
 		Attachments:         req.Attachments,
 		BotID:               req.BotID,
 		SkipEpisodicIngest:  req.SkipEpisodicIngest,
+		RoutingFloor:        req.RoutingFloor,
 	}, nil
 }
 
@@ -95,5 +96,6 @@ func responseToTurn(resp *ProcessMessageResponse) *turn.Response {
 		ConfirmationAlwaysWithheld: resp.ConfirmationAlwaysWithheld,
 		ConfirmationLabels:         resp.ConfirmationLabels,
 		ConfirmationReason:         resp.ConfirmationReason,
+		RoutingFloor:               resp.RoutingFloor,
 	}
 }

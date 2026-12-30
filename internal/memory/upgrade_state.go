@@ -20,8 +20,16 @@ const contractKey = "cluster_contract"
 
 var ErrUpgradeConflict = errors.New("upgrade transition conflict")
 
-// errLocalOnlyBeforeContract marks the pre-17 local-only refusal a lagging follower may retry later.
-var errLocalOnlyBeforeContract = errors.New("local-only work requires active data contract 17")
+// errLocalOnlyBeforeContract marks a contract refusal that a lagging follower may retry later.
+var errLocalOnlyBeforeContract = errors.New("local-only work requires a newer active data contract")
+
+// localOnlyContractError carries the contract a follower must reach before retrying a refusal.
+type localOnlyContractError struct {
+	error
+	required uint32
+}
+
+func (e localOnlyContractError) Unwrap() error { return e.error }
 
 func readContract(tx *bolt.Tx) (dataformat.ContractState, error) {
 	state := dataformat.ContractState{Active: 1}
@@ -215,28 +223,40 @@ func validateContractEntry(entry *pb.LogEntry, state dataformat.ContractState) e
 // localOnlyField identifies the gated field by descriptor rather than by name strings.
 var localOnlyField = (&pb.WorkRestrictions{}).ProtoReflect().Descriptor().Fields().ByName("local_only")
 
-// localOnlyRefused refuses local-only work below contract 17; unknown fields halt every new replica.
+// sessionLocalOnlyField is the sticky local-only marker on a session.
+var sessionLocalOnlyField = (&pb.SessionRecord{}).ProtoReflect().Descriptor().Fields().ByName("local_only")
+
+// sessionFloorField prevents forwarding producers from stripping the stored execution floor.
+var sessionFloorField = (&pb.SessionRecord{}).ProtoReflect().Descriptor().Fields().ByName("routing_floor")
+
+// continuationFloorField identifies execution metadata that older replicas must not drop.
+var continuationFloorField = (&pb.Continuation{}).ProtoReflect().Descriptor().Fields().ByName("routing_min_trust_tier")
+
+// localOnlyRefused gates work restrictions at 17 and persisted execution floors at 19.
 func localOnlyRefused(entry *pb.LogEntry, active uint32) error {
-	if active >= contractLocalOnly {
-		return nil
-	}
-	if containsLocalOnly(entry.ProtoReflect()) {
-		return fmt.Errorf("%w: work carries local-only restriction", errLocalOnlyBeforeContract)
-	}
-	if hasLocalOnlyPayload(entry) {
-		return fmt.Errorf("%w: batch carries local-only payload", errLocalOnlyBeforeContract)
+	// Check the highest requirement first so a prepared lower contract cannot make a mixed write retryable.
+	for _, required := range []uint32{contractSessionFloor, contractLocalOnly} {
+		if active >= required {
+			continue
+		}
+		if containsLocalOnly(entry.ProtoReflect(), required-1) {
+			return localOnlyContractError{fmt.Errorf("%w: work carries local-only restriction", errLocalOnlyBeforeContract), required}
+		}
+		if hasLocalOnlyPayload(entry, required-1) {
+			return localOnlyContractError{fmt.Errorf("%w: batch carries local-only payload", errLocalOnlyBeforeContract), required}
+		}
 	}
 	return nil
 }
 
 // containsLocalOnly walks the entire tree for local_only; fieldAbove stops at the first gated field.
-func containsLocalOnly(message protoreflect.Message) bool {
+func containsLocalOnly(message protoreflect.Message, active uint32) bool {
 	found := false
 	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
 		if found {
 			return false
 		}
-		if field == localOnlyField {
+		if (field == localOnlyField || field == sessionLocalOnlyField || field == sessionFloorField || field == continuationFloorField) && fieldContract(field) > active {
 			found = true
 			return false
 		}
@@ -244,7 +264,7 @@ func containsLocalOnly(message protoreflect.Message) bool {
 		case field.IsMap():
 			if field.MapValue().Kind() == protoreflect.MessageKind {
 				value.Map().Range(func(_ protoreflect.MapKey, v protoreflect.Value) bool {
-					found = containsLocalOnly(v.Message())
+					found = containsLocalOnly(v.Message(), active)
 					return !found
 				})
 			}
@@ -252,11 +272,11 @@ func containsLocalOnly(message protoreflect.Message) bool {
 			if field.Kind() == protoreflect.MessageKind {
 				list := value.List()
 				for i := 0; i < list.Len() && !found; i++ {
-					found = containsLocalOnly(list.Get(i).Message())
+					found = containsLocalOnly(list.Get(i).Message(), active)
 				}
 			}
 		case field.Kind() == protoreflect.MessageKind:
-			found = containsLocalOnly(value.Message())
+			found = containsLocalOnly(value.Message(), active)
 		}
 		return !found
 	})
@@ -264,12 +284,12 @@ func containsLocalOnly(message protoreflect.Message) bool {
 }
 
 // hasLocalOnlyPayload decodes opaque archive and share batch payloads looking for local_only work.
-func hasLocalOnlyPayload(entry *pb.LogEntry) bool {
+func hasLocalOnlyPayload(entry *pb.LogEntry, active uint32) bool {
 	switch p := entry.Payload.(type) {
 	case *pb.LogEntry_ArchiveBatch:
-		return slices.ContainsFunc(p.ArchiveBatch.Records, containsLocalOnlyRecord)
+		return slices.ContainsFunc(p.ArchiveBatch.Records, func(r *pb.ArchiveMutation) bool { return containsLocalOnlyRecord(r, active) })
 	case *pb.LogEntry_ShareBatch:
-		return slices.ContainsFunc(p.ShareBatch.Mutations, containsLocalOnlyMutation)
+		return slices.ContainsFunc(p.ShareBatch.Mutations, func(m *pb.ShareMutation) bool { return containsLocalOnlyMutation(m, active) })
 	}
 	return false
 }
@@ -287,17 +307,17 @@ func decodeArchivePayload(kind string, payload []byte) (protoreflect.Message, bo
 	return msg.ProtoReflect(), true
 }
 
-func containsLocalOnlyRecord(record *pb.ArchiveMutation) bool {
+func containsLocalOnlyRecord(record *pb.ArchiveMutation, active uint32) bool {
 	if record.Delete {
 		return false
 	}
 	msg, ok := decodeArchivePayload(record.Kind, record.Payload)
-	return ok && containsLocalOnly(msg)
+	return ok && containsLocalOnly(msg, active)
 }
 
-func containsLocalOnlyMutation(mutation *pb.ShareMutation) bool {
+func containsLocalOnlyMutation(mutation *pb.ShareMutation, active uint32) bool {
 	msg, ok := decodeArchivePayload(mutation.Kind, mutation.Payload)
-	return ok && containsLocalOnly(msg)
+	return ok && containsLocalOnly(msg, active)
 }
 
 // archiveRecordAbove walks an imported payload: a gated one halts a replica at apply, as contract 2's do; an unreadable one stays the import's own error.

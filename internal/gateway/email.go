@@ -23,6 +23,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/lifecycle"
 	"github.com/jmylchreest/lobslaw/internal/mailbox"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -766,6 +767,7 @@ func (h *EmailHandler) handleTurn(ctx context.Context, msg emailMessage) {
 		Caps:                h.cfg.DefaultBudget.Caps(),
 		ConversationHistory: prior.Messages,
 		ConversationSummary: prior.Summary,
+		WorkRestrictions:    turn.CombineRestrictions(turn.RestrictionsFrom(ctx), &pb.WorkRestrictions{LocalOnly: prior.LocalOnly}),
 		// An email's body and anything forwarded in it are untrusted, as a fetched page is.
 		UntrustedExposure:   true,
 		ConnectorProvenance: prior.ConnectorProvenance,
@@ -784,7 +786,7 @@ func (h *EmailHandler) handleTurn(ctx context.Context, msg emailMessage) {
 		return
 	}
 	newTurn := newTurnMessages(resp.Messages, resp.TurnStartIndex)
-	h.conv.Append(turn.WithContextUsage(ctx, resp.ContextUsage), session, turnID, newTurn)
+	h.conv.Append(responseContext(ctx, resp), session, turnID, newTurn)
 	if resp.NeedsConfirmation {
 		h.reply(ctx, msg, emailConfirmationText(resp.ConfirmationReason))
 		return

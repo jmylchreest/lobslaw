@@ -52,6 +52,7 @@ var contractFeatures = map[uint32]string{
 	contractReviewRetirement:    "review retirement bound",
 	contractLocalOnly:           "local-only work",
 	contractHearthLocalOnly:     "hearth local-only",
+	contractSessionFloor:        "session execution floor",
 }
 
 // LogEntry payload field numbers of the review records.
@@ -60,11 +61,24 @@ const (
 	reviewPayloadLast  protoreflect.FieldNumber = 106
 )
 
+// namedFieldContracts pins the contract of fields identified by message and
+// name rather than by field number. Hoisted out of fieldContract to keep its
+// cyclomatic complexity under the linter ceiling; the lookup runs ahead of
+// the number ranges below, so precedence is unchanged.
+var namedFieldContracts = map[[2]string]uint32{
+	{"WorkRestrictions", "local_only"}:            contractLocalOnly,
+	{"SessionRecord", "routing_floor"}:            contractSessionFloor,
+	{"SessionRecord", "local_only"}:               contractSessionFloor,
+	{"Continuation", "routing_min_trust_tier"}:    contractSessionFloor,
+	{"RunTurnRequest", "routing_min_trust_tier"}:  contractSessionFloor,
+	{"RunTurnResponse", "routing_min_trust_tier"}: contractSessionFloor,
+}
+
 // fieldContract is the contract that introduced a field. These change
 // behaviour, not presentation: an older runner would silently ignore them.
 func fieldContract(field protoreflect.FieldDescriptor) uint32 {
-	if field.ContainingMessage().Name() == "WorkRestrictions" && field.Name() == "local_only" {
-		return contractLocalOnly
+	if c, ok := namedFieldContracts[[2]string{string(field.ContainingMessage().Name()), string(field.Name())}]; ok {
+		return c
 	}
 	if field.Name() == "work_restrictions" || field.Name() == "message_ceilings" {
 		return contractWorkRestrictions

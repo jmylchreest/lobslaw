@@ -24,6 +24,7 @@ func EncodeContinuation(c *TaskContinuation) *lobslawv1.Continuation {
 		WorkRestrictions:    c.Request.WorkRestrictions,
 		UntrustedExposure:   c.Request.UntrustedExposure,
 		ConnectorProvenance: c.Request.ConnectorProvenance,
+		RoutingFloor:        c.Request.RoutingFloor,
 	}
 	if c.Request.Budget != nil {
 		req.Spent = c.Request.Budget.State()

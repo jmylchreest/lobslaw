@@ -11,6 +11,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 type fakeSummaryStore struct {
@@ -24,6 +25,9 @@ type fakeSummaryStore struct {
 	nextSeq    uint64
 	puts       int
 	putErr     error
+	localOnly  bool
+
+	routingFloor string
 }
 
 func newFakeSummaryStore() *fakeSummaryStore {
@@ -50,7 +54,8 @@ func (f *fakeSummaryStore) Pending(context.Context, turn.SessionKey) (*pb.Sessio
 		}
 	}
 	return &pb.SessionRecord{Summary: f.summary, SummaryThroughSeq: f.through,
-		ConnectorProvenance: f.provenance, UntrustedExposure: f.exposed, NextSeq: f.nextSeq, Title: f.title}, out, nil
+		ConnectorProvenance: f.provenance, UntrustedExposure: f.exposed, NextSeq: f.nextSeq, Title: f.title,
+		LocalOnly: f.localOnly, RoutingFloor: f.routingFloor}, out, nil
 }
 
 func (f *fakeSummaryStore) PutSummaryTitle(_ context.Context, _ turn.SessionKey, _ *pb.SessionRecord, _ uint64, title string) error {
@@ -487,5 +492,102 @@ func TestCompactionCoversReplayCut(t *testing.T) {
 	record, after, err := store.Pending(t.Context(), key)
 	if err != nil || record.SummaryThroughSeq != 3 || len(after) != 2 || after[0].Seq != 4 {
 		t.Fatalf("coverage and replay disagree: %v, %v, %v", record, after, err)
+	}
+}
+
+// The record's sticky local-only marker withholds public fold roles even without caller restrictions.
+func TestCompactorUsesStickySessionRestrictions(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		localOnly bool
+		floor     string
+		sumTier   types.TrustTier
+		titTier   types.TrustTier
+		wantSum   int
+		wantTit   int
+		wantRan   bool
+		wantTitle bool
+	}{
+		{"marker unset, public summariser and titler", false, "", types.TrustPublic, types.TrustPublic, 1, 1, true, true},
+		{"marker set, public summariser and titler both withheld", true, "", types.TrustPublic, types.TrustPublic, 0, 0, false, false},
+		{"marker set, local summariser allowed, public titler withheld", true, "", types.TrustLocal, types.TrustPublic, 1, 0, true, false},
+		{"marker set, local summariser and titler allowed", true, "", types.TrustLocal, types.TrustLocal, 1, 1, true, true},
+		{"stored floor withholds summariser", false, "local", types.TrustPrivate, types.TrustPublic, 0, 0, false, false},
+		{"stored floor withholds titler", false, "local", types.TrustLocal, types.TrustPrivate, 1, 0, true, false},
+		{"stored floor allows both roles", false, "local", types.TrustLocal, types.TrustLocal, 1, 1, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newFakeSummaryStore()
+			store.localOnly = tc.localOnly
+			store.routingFloor = tc.floor
+			store.summary = "prior"
+			// Enough aged material to trigger compaction (keep window is 5).
+			for range 20 {
+				store.add(fatMessage("local secret"))
+			}
+
+			sumProvider := &countingSummariserProvider{reply: "fresh summary"}
+			titProvider := &countingSummariserProvider{reply: "fresh title"}
+
+			c := NewCompactor(store,
+				NewLLMSummarizer(sumProvider, "model", SummarizerConfig{ProviderTrust: tc.sumTier}),
+				CompactorConfig{KeepMessages: 5, TriggerTokens: 50,
+					Titler: NewLLMTitler(titProvider, "model", tc.titTier, 100)})
+
+			ran, err := c.MaybeCompact(t.Context(), turn.SessionKey{Channel: "test", ChannelID: "1"})
+			if err != nil {
+				t.Fatalf("MaybeCompact: %v", err)
+			}
+			if ran != tc.wantRan {
+				t.Errorf("ran = %v, want %v", ran, tc.wantRan)
+			}
+
+			// Call counts, asserted independently of the stored state.
+			if sumProvider.calls != tc.wantSum {
+				t.Errorf("summariser called %d times, want %d", sumProvider.calls, tc.wantSum)
+			}
+			if titProvider.calls != tc.wantTit {
+				t.Errorf("titler called %d times, want %d", titProvider.calls, tc.wantTit)
+			}
+
+			// Stored state, asserted independently of the call counts.
+			if tc.wantRan {
+				if store.summary != "fresh summary" {
+					t.Errorf("summary = %q, want %q", store.summary, "fresh summary")
+				}
+				if store.puts != 1 {
+					t.Errorf("puts = %d; expected exactly one summary write", store.puts)
+				}
+				if tc.wantTitle != (store.title == "fresh title") {
+					t.Errorf("title = %q; want titled = %v", store.title, tc.wantTitle)
+				}
+			} else {
+				if store.summary != "prior" {
+					t.Errorf("summary changed to %q; want %q (original)", store.summary, "prior")
+				}
+				if store.puts != 0 || store.title != "" {
+					t.Errorf("store touched despite withheld fold: puts = %d, title = %q", store.puts, store.title)
+				}
+			}
+		})
+	}
+}
+
+func TestCompactorRejectsInvalidStoredRoutingFloor(t *testing.T) {
+	t.Parallel()
+	store := newFakeSummaryStore()
+	store.routingFloor = "invalid saved floor"
+	store.add(fatMessage("secret"), fatMessage("tail"))
+	provider := &countingSummariserProvider{reply: "unsafe summary"}
+	c := NewCompactor(store, NewLLMSummarizer(provider, "", SummarizerConfig{ProviderTrust: types.TrustLocal}), CompactorConfig{KeepMessages: 1, TriggerTokens: 1})
+	if ran, err := c.MaybeCompact(t.Context(), turn.SessionKey{}); ran || !errors.Is(err, turn.ErrInvalidFloor) {
+		t.Fatalf("ran=%v err=%v", ran, err)
+	}
+	if provider.calls != 0 || store.puts != 0 {
+		t.Fatalf("invalid floor reached provider or store: calls=%d puts=%d", provider.calls, store.puts)
 	}
 }

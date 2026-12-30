@@ -28,6 +28,12 @@ import (
 
 func scheduledContextNode(t *testing.T, provider compute.LLMProvider) *Node {
 	t.Helper()
+	return scheduledContextNodeWithTrust(t, provider, types.TrustUnset)
+}
+
+// scheduledContextNodeWithTrust sets the agent provider's trust tier, for tests that need local-only work to run.
+func scheduledContextNodeWithTrust(t *testing.T, provider compute.LLMProvider, trust types.TrustTier) *Node {
+	t.Helper()
 	store := crossOwnerTestStore(t)
 	activateTeamFixture(t, store)
 	_, transport := raft.NewInmemTransport("schedule-context")
@@ -51,7 +57,7 @@ func scheduledContextNode(t *testing.T, provider compute.LLMProvider) *Node {
 	engine.SetDefaults([]types.PolicyRule{{ID: "allow", Subject: "*", Action: "tool:exec", Resource: "*", Effect: types.EffectAllow}})
 	executor := compute.NewExecutor(n.toolRegistry, engine, nil, compute.ExecutorConfig{}, n.log)
 	executor.SetBuiltins(n.builtinsRegistry)
-	n.agent, err = compute.NewAgent(compute.AgentConfig{Provider: provider, Registry: n.toolRegistry, Executor: executor})
+	n.agent, err = compute.NewAgent(compute.AgentConfig{Provider: provider, ProviderTrust: trust, Registry: n.toolRegistry, Executor: executor})
 	if err != nil {
 		t.Fatal(err)
 	}

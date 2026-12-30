@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/raft"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/memory/memorytest"
@@ -350,5 +351,78 @@ func checkChangedApprovalResume(t *testing.T, scenario string, calls int, result
 	}
 	if scenario != "revoked access" && err == nil {
 		t.Fatal("changed authority/input was accepted")
+	}
+}
+
+func TestTaskPauseRetainsRoutingFloor(t *testing.T) {
+	for _, floors := range [][2]types.TrustTier{{types.TrustUnset, types.TrustLocal}, {types.TrustLocal, types.TrustPrivate}} {
+		t.Run(floors[0].String()+"_request_"+floors[1].String()+"_response", func(t *testing.T) {
+			env := newTestEnv(t)
+			memorytest.ActivateSessionFloor(t, env.store)
+			backend, err := memory.NewTaskApprovalStore(&taskTestLog{fsm: memory.NewFSM(env.store)}, env.store)
+			if err != nil {
+				t.Fatal(err)
+			}
+			created, err := backend.CreateTaskApproval(t.Context(), &pb.CreateTaskApprovalRequest{Owner: "user:alice", Actor: "user:alice"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := confirmRequest(t)
+			req.RoutingFloor = floors[0]
+			req.Budget = mkBudget(t, BudgetCaps{MaxToolCalls: 3})
+			req.Budget.Restore(BudgetState{ToolCalls: 4})
+			paused, err := PauseTask(t.Context(), backend, created.Record, req, &ProcessMessageResponse{RoutingFloor: floors[1], NeedsConfirmation: true, Messages: []Message{{Role: "user", Content: "finish"}}, BudgetState: req.Budget.State()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Reread the actual encrypted store rather than trusting the pause return value.
+			readStored := func(id string) *pb.TaskApprovalRecord {
+				t.Helper()
+				raw, err := env.store.Get(memory.BucketTaskApprovals, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				stored := new(pb.TaskApprovalRecord)
+				if err := proto.Unmarshal(raw, stored); err != nil {
+					t.Fatal(err)
+				}
+				return stored
+			}
+			stored := readStored(paused.Id)
+			if stored.Continuation.RoutingMinTrustTier != "local" || stored.Continuation.WorkRestrictions.GetLocalOnly() || stored.WorkRestrictions.GetLocalOnly() {
+				t.Fatalf("pause lost floor or invented LocalOnly: %v", stored.Continuation)
+			}
+			approved, err := backend.DecideTaskApproval(t.Context(), &pb.DecideTaskApprovalRequest{Id: paused.Id, Owner: paused.Owner, Revision: paused.Revision, Choice: pb.TaskApprovalChoice_TASK_APPROVAL_CHOICE_BUDGET_EXTENSION, ExtraBudget: &pb.TaskBudget{ToolCalls: 2}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			dispatcher := newTestDispatcher()
+			if err := dispatcher.Register("echo", func(context.Context, map[string]string) ([]byte, int, error) { calls++; return []byte("ok"), 0, nil }); err != nil {
+				t.Fatal(err)
+			}
+			env.executor.SetBuiltins(dispatcher)
+			if err := env.reg.Register(&types.ToolDef{Name: "echo", Path: BuiltinScheme + "echo"}); err != nil {
+				t.Fatal(err)
+			}
+			provider := NewMockProvider(MockResponse{ToolCalls: []ToolCall{{ID: "1", Name: "echo", Arguments: `{}`}}}, MockResponse{ToolCalls: []ToolCall{{ID: "2", Name: "echo", Arguments: `{}`}}}, MockResponse{ToolCalls: []ToolCall{{ID: "3", Name: "echo", Arguments: `{}`}}})
+			providers := NewProviderRegistry()
+			providers.Register(ProviderEntry{Label: "local", TrustTier: types.TrustLocal, Client: provider})
+			agent, err := NewAgent(AgentConfig{Provider: provider, Providers: providers, PrimaryLabel: "local", Executor: env.executor})
+			if err != nil {
+				t.Fatal(err)
+			}
+			runner := TaskRunner{Backend: backend, Agent: agent, Resolve: func(context.Context, string, string) (TaskAuthority, error) {
+				return TaskAuthority{Claims: &types.Claims{UserID: "alice", Scope: "owner"}, Caps: BudgetCaps{MaxToolCalls: 3}}, nil
+			}}
+			next, err := runner.Resume(t.Context(), &pb.ClaimTaskApprovalRequest{Id: paused.Id, Owner: paused.Owner, Actor: paused.Actor, Revision: approved.Record.Revision})
+			if err != nil {
+				t.Fatal(err)
+			}
+			stored = readStored(next.Id)
+			if calls != 2 || next.State != pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING || stored.Continuation.RoutingMinTrustTier != "local" || stored.Continuation.WorkRestrictions.GetLocalOnly() || stored.WorkRestrictions.GetLocalOnly() {
+				t.Fatalf("resume/re-pause lost floor: calls=%d task=%v", calls, stored)
+			}
+		})
 	}
 }

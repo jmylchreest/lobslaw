@@ -192,6 +192,8 @@ func (s *SessionService) LoadTail(_ context.Context, ref SessionRef, n int) ([]T
 // summary of everything already compacted, plus the messages that
 // are still replayed verbatim.
 type Transcript struct {
+	RoutingFloor        string                        `json:"-"`
+	LocalOnly           bool                          `json:"-"`
 	Record              *lobslawv1.SessionRecord      `json:"-"`
 	UntrustedExposure   bool                          `json:"-"`
 	ConnectorProvenance lobslawv1.ConnectorProvenance `json:"-"`
@@ -243,6 +245,8 @@ func (s *SessionService) LoadTranscript(ctx context.Context, ref SessionRef) (*T
 			return err
 		}
 		out.Record = rec
+		out.LocalOnly = rec.LocalOnly
+		out.RoutingFloor = rec.RoutingFloor
 		out.UntrustedExposure = rec.UntrustedExposure
 		out.ConnectorProvenance = rec.ConnectorProvenance
 		out.Summary = rec.Summary
@@ -489,6 +493,15 @@ func (s *SessionService) appendSnapshot(ctx context.Context, ref SessionRef, id,
 			CreatedAt:           now,
 			ConnectorProvenance: turn.ProvenanceClean,
 		}
+	}
+	// Sticky marker: once a turn ran local-only the session stays so; only Forget clears it.
+	rec.LocalOnly = rec.LocalOnly || turn.RestrictionsFrom(ctx).GetLocalOnly()
+	floor, err := turn.RoutingFloorWire(rec.RoutingFloor)
+	if err != nil {
+		return nil, turn.ErrInvalidFloor
+	}
+	if floor = turn.StrongerFloor(floor, turn.RoutingFloorFrom(ctx)); floor.IsValid() {
+		rec.RoutingFloor = floor.String()
 	}
 	var evict []string
 	if supersede {
@@ -811,6 +824,9 @@ func (s *SessionService) SearchTranscripts(ctx context.Context, q SessionSearchQ
 	for _, rec := range records {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if rec.LocalOnly && !turn.RestrictionsFrom(ctx).GetLocalOnly() {
+			continue
 		}
 		if q.Channel != "" && rec.Channel != q.Channel {
 			continue

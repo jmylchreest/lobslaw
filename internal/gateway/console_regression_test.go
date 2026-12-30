@@ -24,16 +24,20 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/mtls"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 func consoleTestIdentity() *pb.ConsoleIdentity {
 	return &pb.ConsoleIdentity{Claims: &pb.Claims{UserId: "alice", Roles: []string{"owner"}, Scope: "personal"}, Principal: "user:alice"}
 }
 
-type approvalConsoleRunner struct{ resumed chan turn.Request }
+type approvalConsoleRunner struct {
+	resumed chan turn.Request
+	floor   types.TrustTier
+}
 
-func (*approvalConsoleRunner) Run(context.Context, turn.Request) (*turn.Response, error) {
-	return &turn.Response{NeedsConfirmation: true, ConfirmationReason: "write needs approval", ConfirmationAction: "tool:exec", ConfirmationResource: "write_file", ToolCalls: []turn.ToolInvocation{{ToolName: "write_file", Error: "requires confirmation"}}}, nil
+func (r *approvalConsoleRunner) Run(context.Context, turn.Request) (*turn.Response, error) {
+	return &turn.Response{RoutingFloor: r.floor, NeedsConfirmation: true, ConfirmationReason: "write needs approval", ConfirmationAction: "tool:exec", ConfirmationResource: "write_file", ToolCalls: []turn.ToolInvocation{{ToolName: "write_file", Error: "requires confirmation"}}}, nil
 }
 func (r *approvalConsoleRunner) Resume(ctx context.Context, req turn.Request, _ []turn.Message) (*turn.Response, error) {
 	action, resource := turn.TakeApproval(ctx)

@@ -38,6 +38,8 @@ type Request struct {
 	SkipEpisodicIngest  bool
 	// CheckpointResume: this request continues a saved checkpoint, not an approved confirmation.
 	CheckpointResume bool
+	// RoutingFloor is the minimum trust tier this turn must run on; set on resume, never invented.
+	RoutingFloor types.TrustTier
 }
 
 // Response is the per-turn output a channel renders.
@@ -60,6 +62,8 @@ type Response struct {
 	ConfirmationAlwaysWithheld bool
 	ConfirmationLabels         []commandrisk.RiskLabel
 	ConfirmationReason         string
+	// RoutingFloor is the execution floor after this turn; a resume stays at or above it.
+	RoutingFloor types.TrustTier
 }
 
 // ContextUsage describes a provider request or a request refused during context fitting.

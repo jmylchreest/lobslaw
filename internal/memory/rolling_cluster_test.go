@@ -1056,7 +1056,7 @@ func rollingFeatureBeforeActivation(t *testing.T, leader *rollingChild, target u
 		if _, err := leader.change(&pb.ChangeUpgradeRequest{Action: "test-restrictions-pre"}); err != nil {
 			t.Fatal("pre-activation restrictions not readable from leader", err)
 		}
-		if err := leader.writeFeature(target); err == nil || !strings.Contains(err.Error(), "local-only work requires active data contract 17") {
+		if err := leader.writeFeature(target); err == nil || (!strings.Contains(err.Error(), "local-only work requires active data contract 17") && !strings.Contains(err.Error(), "local-only work requires a newer active data contract")) {
 			t.Fatal("local-only work was not gated below contract 17", err)
 		}
 		return

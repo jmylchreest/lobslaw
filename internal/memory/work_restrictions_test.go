@@ -439,3 +439,160 @@ func TestForwardLocalOnlyFromLaggingFollowerIsRetryable(t *testing.T) {
 		}
 	})
 }
+
+// SessionRecord.local_only needs contract 19 on every write path, and producers refuse rather than strip it.
+func TestSessionLocalOnlyContractGates(t *testing.T) {
+	t.Parallel()
+
+	msg := pb.File_lobslaw_v1_lobslaw_proto.Messages().ByName("SessionRecord")
+	if msg == nil {
+		t.Fatal("SessionRecord message not found")
+	}
+	field := msg.Fields().ByName("local_only")
+	if field == nil {
+		t.Fatal("SessionRecord.local_only field not found")
+	}
+	if c := fieldContract(field); c != contractSessionFloor {
+		t.Fatalf("SessionRecord.local_only contract = %d, want %d", c, contractSessionFloor)
+	}
+
+	record := &pb.SessionRecord{
+		Id:        "test-session",
+		Channel:   "test",
+		ChannelId: "chan-1",
+		LocalOnly: true,
+	}
+	if !containsLocalOnly(record.ProtoReflect(), 0) {
+		t.Fatal("containsLocalOnly failed to detect SessionRecord.LocalOnly")
+	}
+
+	recordNoLocalOnly := &pb.SessionRecord{
+		Id:        "test-session",
+		Channel:   "test",
+		ChannelId: "chan-1",
+	}
+	if containsLocalOnly(recordNoLocalOnly.ProtoReflect(), 0) {
+		t.Fatal("containsLocalOnly false positive on SessionRecord without LocalOnly")
+	}
+
+	svc := newTestServiceStack(t)
+
+	activateProvenanceContract(t, svc, contractSessionCAS)
+
+	directLocalOnly := &pb.LogEntry{
+		Op: pb.LogOp_LOG_OP_PUT,
+		Id: "session:chan-1:test-session",
+		Payload: &pb.LogEntry_SessionAppend{
+			SessionAppend: &pb.SessionAppendRecord{
+				Session: &pb.SessionRecord{
+					Id:        "chan-1:test-session",
+					Channel:   "test",
+					ChannelId: "chan-1",
+					LocalOnly: true,
+				},
+				Messages: []*pb.SessionMessage{
+					{Role: "user", Content: "test"},
+				},
+			},
+		},
+	}
+
+	err := validateContractEntry(directLocalOnly, dataformat.ContractState{Active: contractSessionCAS})
+	if err == nil {
+		t.Fatal("contract 16 accepted SessionRecord with LocalOnly in SessionAppend")
+	}
+	directRecord := &pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: record.GetId(), Payload: &pb.LogEntry_Session{Session: record}}
+	if err := validateContractEntry(directRecord, dataformat.ContractState{Active: contractSessionCAS}); err == nil {
+		t.Fatal("contract 16 accepted a direct SessionRecord with LocalOnly")
+	}
+
+	archivePayload, err := proto.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveBatch := &pb.LogEntry{
+		Op: pb.LogOp_LOG_OP_PUT,
+		Id: "archive-test",
+		Payload: &pb.LogEntry_ArchiveBatch{
+			ArchiveBatch: &pb.ArchiveBatch{
+				ImportId: "imp-1",
+				BatchId:  "batch-1",
+				Records: []*pb.ArchiveMutation{
+					{
+						Kind:    "sessions",
+						Id:      "chan-1:test-session",
+						Payload: archivePayload,
+					},
+				},
+				Receipt: []byte("receipt-1"),
+			},
+		},
+	}
+
+	err = validateContractEntry(archiveBatch, dataformat.ContractState{Active: contractSessionCAS})
+	if err == nil {
+		t.Fatal("contract 16 accepted ArchiveBatch with local_only session")
+	}
+
+	shareBatch := &pb.LogEntry{
+		Op: pb.LogOp_LOG_OP_PUT,
+		Id: "share-test",
+		Payload: &pb.LogEntry_ShareBatch{
+			ShareBatch: &pb.ShareBatch{
+				ExpectedState: "digest-1",
+				Mutations: []*pb.ShareMutation{
+					{
+						Kind:    "sessions",
+						Id:      "chan-1:test-session",
+						Payload: archivePayload,
+					},
+				},
+			},
+		},
+	}
+
+	err = validateContractEntry(shareBatch, dataformat.ContractState{Active: contractSessionCAS})
+	if err == nil {
+		t.Fatal("contract 16 accepted ShareBatch with local_only session")
+	}
+
+	marshalRaw, err := proto.Marshal(directLocalOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.store.prepareWorkAudience(marshalRaw)
+	if err == nil {
+		t.Fatal("contract 16 prepareWorkAudience accepted local_only session instead of refusing")
+	}
+
+	activateProvenanceContract(t, svc, contractSessionFloor)
+
+	if err := validateContractEntry(directRecord, dataformat.ContractState{Active: contractSessionFloor}); err != nil {
+		t.Fatalf("contract 19 refused a direct SessionRecord with LocalOnly: %v", err)
+	}
+	if err := validateContractEntry(directLocalOnly, dataformat.ContractState{Active: contractSessionFloor}); err != nil {
+		t.Fatalf("contract 19 refused SessionRecord with LocalOnly: %v", err)
+	}
+	if err := validateContractEntry(archiveBatch, dataformat.ContractState{Active: contractSessionFloor}); err != nil {
+		t.Fatalf("contract 19 refused ArchiveBatch with local_only session: %v", err)
+	}
+	if err := validateContractEntry(shareBatch, dataformat.ContractState{Active: contractSessionFloor}); err != nil {
+		t.Fatalf("contract 19 refused ShareBatch with local_only session: %v", err)
+	}
+
+	passed, err := svc.store.prepareWorkAudience(marshalRaw)
+	if err != nil {
+		t.Fatalf("contract 19 prepareWorkAudience refused local_only session: %v", err)
+	}
+	var got pb.LogEntry
+	if err := proto.Unmarshal(passed, &got); err != nil {
+		t.Fatal(err)
+	}
+	sessionAppend := got.GetSessionAppend()
+	if sessionAppend == nil || sessionAppend.GetSession() == nil {
+		t.Fatal("contract 19 prepareWorkAudience stripped the session append")
+	}
+	if !sessionAppend.GetSession().GetLocalOnly() {
+		t.Fatal("contract 19 prepareWorkAudience stripped local_only flag")
+	}
+}

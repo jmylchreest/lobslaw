@@ -15,6 +15,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/turn"
 
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 func testSessionService(t *testing.T, maxMessages int) *SessionService {
@@ -113,6 +114,117 @@ func TestSessionAppendPreservesOrderAcrossTurns(t *testing.T) {
 		if want := fmt.Sprintf("a%d", i); got[i*2+1].Content != want {
 			t.Errorf("message %d = %q, want %q", i*2+1, got[i*2+1].Content, want)
 		}
+	}
+}
+
+// TestSessionLocalOnlyStickyLifecycle covers the whole lifecycle of the
+// local-only marker: a restricted turn stamps the session, ordinary
+// appends, supersede, summary and title writes and retention keep the
+// stamp, a reopened service still sees it, and only Forget clears it.
+func TestSessionLocalOnlyStickyLifecycle(t *testing.T) {
+	t.Parallel()
+	s := testSessionService(t, 2)
+	activateProvenanceContract(t, &Service{raft: s.raft, store: s.store}, contractSessionFloor)
+	ref := SessionRef{Channel: "rest", ChannelID: "sticky-local-only"}
+	ctx := t.Context()
+
+	// A restricted turn stamps the record it writes, not just its own messages.
+	restricted := turn.WithRoutingFloor(turn.WithRestrictions(ctx, &lobslawv1.WorkRestrictions{LocalOnly: true}), types.TrustLocal)
+	rec, err := s.Append(restricted, ref, "turn-1", []TranscriptMessage{userMsg("private")})
+	if err != nil {
+		t.Fatalf("restricted Append: %v", err)
+	}
+	assertSessionRestrictions(t, rec, true, "local")
+	stored, err := s.Describe(ctx, ref)
+	if err != nil {
+		t.Fatalf("Describe: %v", err)
+	}
+	assertSessionRestrictions(t, stored, true, "local")
+
+	// An ordinary turn must not clear the stamp.
+	if _, err := s.Append(turn.WithRoutingFloor(ctx, types.TrustPrivate), ref, "turn-2", []TranscriptMessage{userMsg("q"), assistantMsg("a")}); err != nil {
+		t.Fatalf("ordinary Append: %v", err)
+	}
+	if stored, err = s.Describe(ctx, ref); err != nil {
+		t.Fatalf("Describe after ordinary append: %v", err)
+	}
+	assertSessionRestrictions(t, stored, true, "local")
+	// Supersede replaces messages but keeps the stamp.
+	if _, err := s.Supersede(ctx, ref, "turn-2", []TranscriptMessage{assistantMsg("a2")}); err != nil {
+		t.Fatalf("Supersede: %v", err)
+	}
+	if stored, err = s.Describe(ctx, ref); err != nil {
+		t.Fatalf("Describe after supersede: %v", err)
+	}
+	assertSessionRestrictions(t, stored, true, "local")
+	// Summary writes keep the stamp.
+	if err := putTestSummary(t, s, ref, "turns 1-2", 4, turn.ProvenanceClean, false); err != nil {
+		t.Fatalf("PutSummary: %v", err)
+	}
+	stored, err = s.Describe(ctx, ref)
+	if err != nil {
+		t.Fatalf("Describe after PutSummary: %v", err)
+	}
+	assertSessionRestrictions(t, stored, true, "local")
+
+	// Title writes keep the stamp.
+	if err := s.PutSummaryTitle(ctx, ref, stored, stored.SummaryThroughSeq, "local chat"); err != nil {
+		t.Fatalf("PutSummaryTitle: %v", err)
+	}
+	stored, err = s.Describe(ctx, ref)
+	if err != nil {
+		t.Fatalf("Describe after PutSummaryTitle: %v", err)
+	}
+	assertSessionRestrictions(t, stored, true, "local")
+	if stored.Title != "local chat" {
+		t.Fatalf("title = %q, want local chat", stored.Title)
+	}
+
+	// Retention evicts the summarised rows; the stamp must outlive them.
+	if _, err := s.Append(ctx, ref, "turn-3", []TranscriptMessage{userMsg("q2"), assistantMsg("a3")}); err != nil {
+		t.Fatalf("Append after summary: %v", err)
+	}
+
+	reopened := NewSessionService(s.raft, s.store, SessionConfig{})
+	stored, err = reopened.Describe(ctx, ref)
+	if err != nil {
+		t.Fatalf("Describe after reopen: %v", err)
+	}
+	assertSessionRestrictions(t, stored, true, "local")
+	if stored.FirstSeq <= 1 {
+		t.Fatalf("retention evicted nothing (FirstSeq = %d), test proves less than it claims", stored.FirstSeq)
+	}
+
+	transcript, err := reopened.LoadTranscript(ctx, ref)
+	if err != nil || transcript.RoutingFloor != "local" {
+		t.Fatalf("loaded transcript lost routing floor: %+v, %v", transcript, err)
+	}
+
+	if err := s.Forget(ctx, ref); err != nil {
+		t.Fatalf("Forget: %v", err)
+	}
+	stored, err = reopened.Describe(ctx, ref)
+	if err != nil {
+		t.Fatalf("Describe after Forget: %v", err)
+	}
+	if stored != nil {
+		t.Fatalf("Forget left the record behind: %+v", stored)
+	}
+	// Only deleting the session clears the marker; a recreated one starts clean.
+	if _, err := s.Append(ctx, ref, "turn-4", []TranscriptMessage{userMsg("fresh")}); err != nil {
+		t.Fatalf("Append after Forget: %v", err)
+	}
+	stored, err = reopened.Describe(ctx, ref)
+	if err != nil {
+		t.Fatalf("Describe after recreate: %v", err)
+	}
+	assertSessionRestrictions(t, stored, false, "")
+}
+
+func assertSessionRestrictions(t *testing.T, rec *lobslawv1.SessionRecord, localOnly bool, floor string) {
+	t.Helper()
+	if rec.GetLocalOnly() != localOnly || rec.GetRoutingFloor() != floor {
+		t.Fatalf("session restrictions: local_only=%v floor=%q, want %v %q", rec.GetLocalOnly(), rec.GetRoutingFloor(), localOnly, floor)
 	}
 }
 
@@ -950,5 +1062,31 @@ func TestSessionRetentionPrefersCoveredRows(t *testing.T) {
 	}
 	if rows, err := s.Load(ctx, ref); err != nil || len(rows) != 2 || rows[0].Seq != 3 {
 		t.Fatalf("covered rows were not trimmed to soft target: %v, %v", rows, err)
+	}
+}
+
+func TestSessionAppendRejectsInvalidStoredRoutingFloor(t *testing.T) {
+	t.Parallel()
+	s := testSessionService(t, 0)
+	activateProvenanceContract(t, &Service{raft: s.raft, store: s.store}, contractSessionFloor)
+	ref := SessionRef{Channel: "rest", ChannelID: "invalid-floor"}
+	rec, err := s.Append(t.Context(), ref, "one", []TranscriptMessage{userMsg("secret")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.RoutingFloor = "invalid saved floor"
+	raw, err := proto.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.Put(BucketSessions, rec.Id, raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Append(t.Context(), ref, "two", []TranscriptMessage{userMsg("tail")}); !errors.Is(err, turn.ErrInvalidFloor) || err.Error() != turn.ErrInvalidFloor.Error() {
+		t.Fatalf("Append did not refuse with a fixed sentinel: %v", err)
+	}
+	stored, err := s.Describe(t.Context(), ref)
+	if err != nil || !proto.Equal(rec, stored) {
+		t.Fatalf("refused append changed the session: %v, %v", stored, err)
 	}
 }

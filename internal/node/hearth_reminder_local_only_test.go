@@ -39,8 +39,9 @@ func TestCommitmentEscalatedToLocalOnlyReminder(t *testing.T) {
 		provider := compute.NewMockProviderFunc(func(compute.ChatRequest, int) (compute.MockResponse, error) {
 			return compute.MockResponse{Content: "Checked the logs; everything looks nominal."}, nil
 		})
-		n, _ := bootTeamTaskNode(t, cfg, provider, &calls, &forbidden, func(n *Node, _ *compute.AgentConfig) {
+		n, _ := bootTeamTaskNode(t, cfg, provider, &calls, &forbidden, func(n *Node, ac *compute.AgentConfig) {
 			n.cfg.Functions = append(n.cfg.Functions, types.FunctionComputeTeams)
+			ac.ProviderTrust = types.TrustLocal
 		})
 		memorytest.ActivateContracts(t, n.raft, contract)
 		ctx := t.Context()

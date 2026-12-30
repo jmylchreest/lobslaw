@@ -535,10 +535,17 @@ func (n *Node) wireAgent(binariesProvider func() []promptgen.BinaryInfo) error {
 		episodicIngester = &episodicIngesterAdapter{inner: ingester}
 	}
 	primaryLabel := n.primaryProviderLabel()
+	var providerTrust types.TrustTier
+	if n.cfg.LLMProvider != nil {
+		providerTrust = n.cfg.LLMProviderTrust
+	} else if p := n.findProvider(primaryLabel); p != nil {
+		providerTrust = p.TrustTier
+	}
 	a, err := compute.NewAgent(compute.AgentConfig{
-		Provider:     n.llmProvider,
-		PrimaryLabel: primaryLabel,
-		Traces:       n.traces,
+		Provider:      n.llmProvider,
+		ProviderTrust: providerTrust,
+		PrimaryLabel:  primaryLabel,
+		Traces:        n.traces,
 		// So the assistant can answer truthfully when asked what it
 		// is configured to do, rather than from the shape of its tool
 		// list.

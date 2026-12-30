@@ -13,9 +13,9 @@ func (s *Store) prepareWorkAudience(raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Refuse local-only: the strip below drops it, and contract-16 members run the work without it.
-	// Refusals are definite here; ApplyOrForward makes the pre-17 case retryable for a lagging follower.
-	if state.Active < contractLocalOnly {
+	// Refuse fields newer than the active contract: older members would drop them and run the work without them.
+	// Refusals are definite here; ApplyOrForward makes the pre-contract case retryable for a lagging follower.
+	if state.Active < contractSessionFloor {
 		var entry pb.LogEntry
 		if err := proto.Unmarshal(raw, &entry); err != nil {
 			return nil, proposalRefusedError{err}

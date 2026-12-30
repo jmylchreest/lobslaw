@@ -2,6 +2,7 @@ package turn
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -50,6 +51,9 @@ func EncodeContinuation(c *Continuation) *lobslawv1.Continuation {
 	out.SpentUsd = state.SpendUSD
 	out.ToolCalls = int32(state.ToolCalls)
 	out.EgressBytes = state.EgressBytes
+	if c.Request.RoutingFloor.IsValid() {
+		out.RoutingMinTrustTier = c.Request.RoutingFloor.String()
+	}
 	for _, m := range c.Messages {
 		out.Messages = append(out.Messages, MessageToProto(m))
 	}
@@ -89,6 +93,11 @@ func DecodeContinuation(p *lobslawv1.Continuation, caps BudgetCaps) (*Continuati
 		EgressBytes: p.EgressBytes,
 	}
 
+	floor, err := RoutingFloorWire(p.GetRoutingMinTrustTier())
+	if err != nil {
+		return nil, fmt.Errorf("turn: decode continuation: %w", err)
+	}
+
 	out := &Continuation{
 		legacyAudience: p.SharedConversation == nil,
 		Request: Request{
@@ -107,6 +116,7 @@ func DecodeContinuation(p *lobslawv1.Continuation, caps BudgetCaps) (*Continuati
 			RecalledContext:     p.RecalledContext,
 			Caps:                caps,
 			Spent:               spent,
+			RoutingFloor:        floor,
 		},
 	}
 	for _, m := range p.Messages {
