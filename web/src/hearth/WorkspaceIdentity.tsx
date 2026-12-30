@@ -31,8 +31,10 @@ export function WorkspaceIdentity({ groups, team, onGroupChange }: {
 }
 
 /** Who is signed in, with Settings, help, the sample label and signing out. */
-export function AccountMenu({ name, demo, groups, team, onGroupChange }: {
+export function AccountMenu({ name, demo, groups, team, onGroupChange, settled }: {
   name: string; demo: boolean; groups: Group[]; team?: Group; onGroupChange: (id: string) => void;
+  /** Waits for preferences still being saved. */
+  settled: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [signingOut, startSignOut] = useTransition();
@@ -59,6 +61,7 @@ export function AccountMenu({ name, demo, groups, team, onGroupChange }: {
   // Same as Sign out in Settings: a failed logout leaves the session as it was.
   const signOut = () => startSignOut(async () => {
     try {
+      await settled();
       await api.logout();
       window.location.reload();
     } catch (error) {
