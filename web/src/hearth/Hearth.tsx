@@ -1,5 +1,5 @@
 import { use, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Markdown } from "../components/Markdown";
 import { useChatSessions } from "../components/ChatSessions";
@@ -25,10 +25,8 @@ import "../ui/styles/tokens.css";
 import "./workshop.css";
 import "./styles/today.css";
 import "./styles/drawer.css";
-import "./styles/new-job.css";
 import "./styles/inbox.css";
 import "./styles/team.css";
-import "./styles/schedule.css";
 import "./styles/command-bar.css";
 import "./styles/progress.css";
 import "./styles/thread.css";
@@ -55,12 +53,6 @@ export function NotFound() {
       <Link className="hb-btn" to="/artifacts">Look in Files</Link>
     </div>
   </GatePage>;
-}
-
-export function LegacyAssignment(){
-  const [params]=useSearchParams();const {bots}=useDesk();const bot=bots.find(b=>b.id===params.get("bot"));
-  if(params.has("schedule"))return <Navigate to="/schedules/new" replace/>;
-  return <Navigate to={bot?`/bots/${encodeURIComponent(bot.id)}`:"/"} replace/>;
 }
 
 export function Conversation(){

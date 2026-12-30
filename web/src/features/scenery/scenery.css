@@ -3,7 +3,7 @@
 .hb-scenery {
   --scene-width: max(100vw, 160vh);
   --scene-height: max(62.5vw, 100vh);
-  position: fixed; inset: 0; z-index: -1; overflow: hidden; background: var(--verge-low, #27405a); pointer-events: none;
+  position: fixed; inset: 0; z-index: -1; overflow: hidden; background: linear-gradient(var(--sky-top, #27405a) 50%, var(--verge-low, #27405a) 50%); pointer-events: none;
 }
 @media print { .hb-scenery { display: none; } }
 /* Narrow windows slide the picture so the house stays in view. */

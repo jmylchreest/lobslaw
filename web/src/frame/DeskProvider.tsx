@@ -1,15 +1,28 @@
 import { createContext, use, useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useNavigate } from "react-router-dom";
 import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
 import { useChatAsks } from "../components/ChatSessions";
 import { TASK_DECIDED } from "../hearth/ApprovalDrawer";
 import { jobThreads, type JobThread } from "../hearth/jobThreads";
 import { liveJobsForRoom } from "../hearth/liveJobs";
 import { hearthApi, inQuietHours, type Snapshot } from "../hearth/model";
-import { emptyDraft, type Attempts, type JobDraft } from "../hearth/newJobDraft";
+import { emptyDraft, type Attempts, type FormDraft, type JobDraft } from "../hearth/newJobDraft";
 import { inboxSummary, type InboxSummary } from "../hearth/presentation";
 import { useTodayPanelVisibility } from "../hearth/TodayPanel";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
+
+/** What outlives the New job page. */
+export interface JobForm {
+  /** Held in a ref, so typing redraws nothing else. */
+  memory: { draft: FormDraft; attempts: Attempts; read: Set<string> };
+  sending: boolean;
+  setSending: (sending: boolean) => void;
+  /** Goes up when the draft is cleared, to redraw the page. */
+  round: number;
+  /** Clears the draft, unless it has changed since these words were sent. */
+  clear: (text: string) => void;
+}
 
 export interface Desk {
   state: Snapshot;
@@ -28,6 +41,7 @@ export interface Desk {
   mutate: <T = unknown>(path: string, value: unknown) => Promise<T>;
   setMessage: (value: string) => void;
   newJob: (job?: Partial<JobDraft>) => void;
+  jobForm: JobForm;
   debug: boolean;
   setDebug: (value: boolean) => void;
   showDailyBrief: boolean;
@@ -48,10 +62,6 @@ export interface FrameDesk extends Omit<Desk, "state"> {
   setGroup: (id: string) => void;
   userName: string;
   setTopActions: (slot: HTMLDivElement | null) => void;
-  jobDraft?: JobDraft;
-  jobAttempts: Attempts;
-  keepJob: (draft: JobDraft) => void;
-  closeJob: () => void;
 }
 
 const Context = createContext<FrameDesk | null>(null);
@@ -76,12 +86,20 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const [message, setMessage] = useState("");
   const [dock, setDock] = useState(false);
   const seen = useRef<Set<string> | null>(null);
-  const [jobDraft, setJobDraft] = useState<JobDraft>();
-  // Keeps what was typed when New job closes.
-  const keptJob = useRef(emptyDraft);
-  // Stops a job starting twice if its reply is lost.
-  const [jobAttempts] = useState<Attempts>(() => new Map());
-  const newJob = useCallback((job?: Partial<JobDraft>) => setJobDraft(keptJob.current = { ...(keptJob.current.text.trim() ? keptJob.current : emptyDraft), ...job }), []);
+  // Attempts stop a job starting twice if its reply is lost.
+  const [memory] = useState<JobForm["memory"]>(() => ({ draft: emptyDraft, attempts: new Map(), read: new Set() }));
+  const [sending, setSending] = useState(false);
+  const [round, setRound] = useState(0);
+  const navigate = useNavigate();
+  const newJob = useCallback((job: Partial<JobDraft> = {}) => navigate("/jobs/new", { state: { job } }), [navigate]);
+  const jobForm: JobForm = {
+    memory, sending, setSending, round,
+    clear: text => {
+      if (memory.draft.text !== text) return;
+      memory.draft = emptyDraft;
+      setRound(r => r + 1);
+    },
+  };
 
   function setDebug(value: boolean) {
     localStorage.setItem("hob-chat-debug", String(value));
@@ -178,10 +196,9 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const desk = {
     state, user, team, bots, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads,
-    reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob,
+    reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob, jobForm,
     debug, setDebug, showDailyBrief, setShowDailyBrief, dock, setDock, topActions, setTopActions,
     error, retry, message, groups, setGroup, userName,
-    jobDraft, jobAttempts, keepJob: (draft: JobDraft) => { keptJob.current = draft; }, closeJob: () => setJobDraft(undefined),
   };
   return <Context value={desk}>{children}</Context>;
 }

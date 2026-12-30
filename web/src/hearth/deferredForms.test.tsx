@@ -1,20 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GiveJob, MonitorForm } from "./forms";
 import { Report } from "../pages/report/Report";
-import { hearthApi } from "./model";
 
 const harness = vi.hoisted(() => ({
-  search: "outcome=Review+the+queue&bot=fern",
-  carried: undefined as unknown,
+  search: "",
   actions: [] as (() => Promise<void>)[],
   forms: [] as { action?: unknown; onSubmit?: (event: { preventDefault: () => void }) => void }[],
-  buttons: [] as { children?: unknown; onClick?: () => void }[],
-  tasks: [] as Promise<void>[],
   setters: [] as ReturnType<typeof vi.fn>[],
   pending: -1,
-  previewPending: false,
-  demo: true,
   values: [] as unknown[],
   stateIndex: 0,
   navigate: vi.fn(),
@@ -41,7 +34,6 @@ vi.mock("react", async (original) => ({
     harness.setters.push(setter);
     return [value, setter];
   },
-  useTransition: () => [harness.previewPending, (action: () => Promise<void>) => harness.tasks.push(action())],
   useActionState: (action: () => Promise<void>, initial: unknown) => {
     const index = harness.actions.length;
     harness.actions.push(action);
@@ -52,7 +44,6 @@ vi.mock("react/jsx-runtime", async (original) => {
   const actual = await original<typeof import("react/jsx-runtime")>();
   function capture(type: unknown, props: Record<string, unknown>, key?: string) {
     if (type === "form") harness.forms.push(props as (typeof harness.forms)[number]);
-    if (type === "button") harness.buttons.push(props as (typeof harness.buttons)[number]);
     return actual.jsx(type as never, props, key);
   }
   return { ...actual, jsx: capture, jsxs: capture };
@@ -61,7 +52,6 @@ vi.mock("react/jsx-dev-runtime", async (original) => {
   const actual = await original<typeof import("react/jsx-dev-runtime")>();
   const jsxDEV: typeof actual.jsxDEV = (type, props, key, isStaticChildren, source, self) => {
     if (type === "form") harness.forms.push(props as (typeof harness.forms)[number]);
-    if (type === "button") harness.buttons.push(props as (typeof harness.buttons)[number]);
     return actual.jsxDEV(type, props, key, isStaticChildren, source, self);
   };
   return { ...actual, jsxDEV };
@@ -73,14 +63,14 @@ vi.mock("react-router-dom", () => ({
     </a>
   ),
   useNavigate: () => harness.navigate,
-  useLocation: () => ({ state: harness.carried }),
+  useLocation: () => ({ state: undefined }),
   useParams: () => ({ artifactId: harness.artifact.id }),
   useSearchParams: () => [new URLSearchParams(harness.search), vi.fn()],
 }));
 vi.mock("../frame/DeskProvider", () => ({
   useDesk: () => ({
     state: {
-      demo: harness.demo,
+      demo: true,
       prefs: harness.prefs,
       artifacts: [harness.artifact],
       deliveries: [],
@@ -110,17 +100,12 @@ vi.mock("./Hearth", () => ({
 vi.mock("./ReportReading", () => ({ ReportReading: () => null, readReportSections: () => undefined }));
 
 beforeEach(() => {
-  harness.search = "outcome=Review+the+queue&bot=fern";
-  harness.carried = undefined;
+  harness.search = "";
   vi.restoreAllMocks();
   harness.actions = [];
   harness.forms = [];
-  harness.buttons = [];
-  harness.tasks = [];
   harness.setters = [];
   harness.pending = -1;
-  harness.previewPending = false;
-  harness.demo = true;
   harness.values = [];
   harness.stateIndex = 0;
   harness.mutate.mockReset().mockResolvedValue({});
@@ -129,54 +114,6 @@ beforeEach(() => {
 });
 
 const cases = [
-  {
-    name: "recurring schedule",
-    Component: GiveJob,
-    action: 0,
-    path: "schedules",
-    errorIndex: 9,
-    payload: {
-      title: "Review the queue",
-      outcome: "Review the queue",
-      bot: "fern",
-      team: "team",
-      context: "",
-      formats: ["pdf"],
-      cadence: "daily",
-      time: "06:30",
-      timezone: "Europe/London",
-    },
-    label: "Saving…",
-    message: "Schedule saved.",
-  },
-  {
-    name: "standing brief",
-    Component: MonitorForm,
-    action: 0,
-    path: "monitors",
-    errorIndex: 2,
-    payload: {
-      name: "",
-      bot: "fern",
-      url: "",
-      header: "Authorization",
-      protocol: "",
-      readAction: "",
-      fixAction: "",
-      investigation: "",
-      identifier: "",
-      field: "status",
-      match: "",
-      key: "",
-      fixUrl: "",
-      fixBody: "",
-      interval: 15,
-      consent: false,
-      team: "team",
-    },
-    label: "Save standing brief",
-    message: "Monitor saved. The Hearth will check it in the background.",
-  },
   {
     name: "artifact follow-up",
     Component: Report,
@@ -215,8 +152,6 @@ for (const entry of cases) {
       await harness.actions[entry.action]();
       expect(harness.mutate).toHaveBeenCalledExactlyOnceWith(entry.path, entry.payload);
       expect(harness.message).toHaveBeenCalledWith(entry.message);
-      if (entry.path === "schedules" || entry.path === "monitors")
-        expect(harness.navigate).toHaveBeenCalledWith("/schedules");
     });
 
     it("keeps the original error and permits a retry without navigating on failure", async () => {
@@ -248,67 +183,6 @@ for (const entry of cases) {
       await harness.actions[entry.action]();
       begin({ preventDefault });
       expect(preventDefault).toHaveBeenCalledOnce();
-    });
-  });
-}
-
-const previews = [
-  {
-    Component: GiveJob,
-    label: "Preview first run",
-    path: "preview-schedule",
-    result: { next: "2026-12-06T06:30:00Z", runs: ["2026-12-06T06:30:00Z", "2026-12-07T06:30:00Z"] },
-    valueIndex: 8,
-    errorIndex: 9,
-  },
-  {
-    Component: MonitorForm,
-    label: "Test read-only check",
-    path: "test-monitor",
-    result: { value: "healthy" },
-    valueIndex: 3,
-    errorIndex: 2,
-  },
-];
-
-for (const { Component, label, path, result, valueIndex, errorIndex } of previews) {
-  describe(label, () => {
-    it("uses its own action, blocks duplicate clicks and keeps the submit locked", async () => {
-      const post = vi.spyOn(hearthApi, "post").mockResolvedValue(result);
-      renderToStaticMarkup(<Component />);
-      const preview = harness.buttons.find((button) => button.children === label)!;
-      preview.onClick!();
-      preview.onClick!();
-      const preventDefault = vi.fn();
-      harness.forms[0].onSubmit!({ preventDefault });
-      expect(preventDefault).toHaveBeenCalledOnce();
-      await Promise.all(harness.tasks);
-      expect(post).toHaveBeenCalledOnce();
-      expect(post.mock.calls[0][0]).toBe(path);
-      expect(post.mock.calls[0][1]).toEqual(cases[Component === GiveJob ? 0 : 1].payload);
-      expect(harness.setters[valueIndex]).toHaveBeenCalledWith(
-        expect.stringMatching(/^(First run:|Read-only check succeeded: healthy)/),
-      );
-      expect(harness.mutate).not.toHaveBeenCalled();
-      expect(harness.navigate).not.toHaveBeenCalled();
-    });
-
-    it("shows a preview failure and releases the shared lock", async () => {
-      vi.spyOn(hearthApi, "post").mockRejectedValue(new Error("Read denied"));
-      renderToStaticMarkup(<Component />);
-      harness.buttons.find((button) => button.children === label)!.onClick!();
-      await Promise.all(harness.tasks);
-      expect(harness.setters[errorIndex]).toHaveBeenCalledWith("Read denied");
-      const preventDefault = vi.fn();
-      harness.forms[0].onSubmit!({ preventDefault });
-      expect(preventDefault).not.toHaveBeenCalled();
-    });
-
-    it("does not give the save button a preview pending label", () => {
-      harness.previewPending = true;
-      const html = renderToStaticMarkup(<Component />);
-      expect(html).toMatch(new RegExp(`<button[^>]*disabled=""[^>]*aria-busy="true"[^>]*>${label}</button>`));
-      expect(html).not.toContain("Saving…");
     });
   });
 }
@@ -345,27 +219,6 @@ it("normalises the sharing account without clearing the follow-up draft", async 
   expect(harness.setters[0]).not.toHaveBeenCalled();
 });
 
-it("keeps the exact consented monitor fix in the save and read-only test payloads", async () => {
-  const fields = {
-    ...cases[1].payload,
-    name: "Source watch",
-    url: "https://example.test/status",
-    key: "test-only-token",
-    fixUrl: "https://example.test/reset",
-    fixBody: '{"reset":true}',
-    consent: true,
-  };
-  harness.values[0] = fields;
-  harness.values[1] = true;
-  const post = vi.spyOn(hearthApi, "post").mockResolvedValue({ value: "healthy" });
-  renderToStaticMarkup(<MonitorForm />);
-  harness.buttons.find((button) => button.children === "Test read-only check")!.onClick!();
-  await Promise.all(harness.tasks);
-  expect(post).toHaveBeenCalledExactlyOnceWith("test-monitor", fields);
-  await harness.actions[0]();
-  expect(harness.mutate).toHaveBeenCalledExactlyOnceWith("monitors", fields);
-});
-
 it("locks both artifact forms together and releases them after a failed save", async () => {
   harness.search = "section=share";
   harness.mutate.mockRejectedValueOnce(new Error("Revision conflict"));
@@ -381,98 +234,3 @@ it("locks both artifact forms together and releases them after a failed save", a
   await harness.actions[1]();
   expect(harness.message).toHaveBeenLastCalledWith("Access granted. Send them the link.");
 });
-
-it.each([
-  { Component: GiveJob, errorIndex: 9 },
-  { Component: MonitorForm, errorIndex: 2 },
-])("renders server errors as text in $Component.name", ({ Component, errorIndex }) => {
-  harness.values[errorIndex] = '<img src="x" onerror="alert(1)">';
-  const html = renderToStaticMarkup(<Component />);
-  expect(html).toContain("&lt;img");
-  expect(html).not.toContain('<img src="x"');
-});
-
-describe("schedule builder", () => {
-  const timingIndex = 5;
-  const zonePickerIndex = 6;
-  const job = { title: "Review the queue", outcome: "Review the queue", bot: "fern", team: "team", context: "", formats: ["pdf"] };
-
-  it.each([
-    [{ cadence: "once", time: "09:00", date: "2026-12-24", days: [1], zone: "Asia/Tokyo" }, { cadence: "once", time: "09:00", date: "2026-12-24", timezone: "Asia/Tokyo" }],
-    [{ cadence: "custom", time: "07:15", date: "2026-12-24", days: [5, 1], zone: "Europe/London" }, { cadence: "custom", time: "07:15", days: [1, 5], timezone: "Europe/London" }],
-    [{ cadence: "weekly", time: "06:30", date: "2026-12-24", days: [2], zone: "Europe/London" }, { cadence: "weekly", time: "06:30", timezone: "Europe/London" }],
-  ])("saves %o as its own request body", async (timing, body) => {
-    harness.values[timingIndex] = timing;
-    renderToStaticMarkup(<GiveJob />);
-    await harness.actions[0]();
-    expect(harness.mutate).toHaveBeenCalledExactlyOnceWith("schedules", { ...job, ...body });
-  });
-
-  it("will not save a custom schedule with no days", async () => {
-    harness.values[timingIndex] = { cadence: "custom", time: "07:00", date: "", days: [], zone: "Europe/London" };
-    renderToStaticMarkup(<GiveJob />);
-    const preventDefault = vi.fn();
-    harness.forms[0].onSubmit!({ preventDefault });
-    expect(preventDefault).toHaveBeenCalledOnce();
-    expect(harness.setters[9]).toHaveBeenCalledWith("Choose at least one day.");
-  });
-
-  it("starts with a PDF alongside the Inbox note, marked with a check", () => {
-    const html = renderToStaticMarkup(<GiveJob />);
-    expect(html).toMatch(/<button type="button" class="hb-sb-option mono" aria-pressed="true"><svg[^>]*>.*?<\/svg>PDF<\/button>/);
-    expect(html).toContain('<button type="button" class="hb-sb-option mono" aria-pressed="false">CSV</button>');
-    expect(html).toContain('<span class="hb-sb-always">Inbox note, always</span>');
-  });
-
-  it("opens with Once chosen when New job is scheduled for later, and with Daily otherwise", () => {
-    const chosen = (html: string) => [...html.matchAll(/<input type="radio" name="cadence"( checked="")? value="([a-z]+)"/g)].filter(match => match[1]).map(match => match[2]);
-    harness.search = "cadence=once";
-    const once = renderToStaticMarkup(<GiveJob />);
-    expect(chosen(once)).toEqual(["once"]);
-    expect(once).toMatch(/<label class="hb-sb-option"><input type="radio" name="cadence" checked="" value="once"\/><svg[^>]*>.*?<\/svg>Once<\/label>/);
-    expect(once).toContain('id="hb-date"');
-    for (const search of ["", "cadence=hourly"]) {
-      harness.search = search;
-      expect(chosen(renderToStaticMarkup(<GiveJob />)), search).toEqual(["daily"]);
-    }
-  });
-
-  it("starts from the job New job carried over", () => {
-    harness.search = "cadence=once";
-    harness.carried = { job: { text: "Scan the prices", bot: "fern" } };
-    const html = renderToStaticMarkup(<GiveJob />);
-    expect(html).toMatch(/<textarea id="hb-outcome"[^>]*>Scan the prices<\/textarea>/);
-    expect(html).toContain('<input type="radio" name="hob" checked="" value="fern"/>');
-  });
-
-  it("disables preview and save while the timing is incomplete, and says why", () => {
-    harness.values[timingIndex] = { cadence: "once", time: "09:00", date: "", days: [], zone: "Europe/London" };
-    const html = renderToStaticMarkup(<GiveJob />);
-    expect(html).toContain('<p class="hb-sb-runs-note" id="hb-runs-note">Choose a date.</p>');
-    for (const label of ["Preview first run", "Create schedule"])
-      expect(html).toMatch(new RegExp(`<button(?=[^>]*disabled="")(?=[^>]*aria-describedby="hb-runs-note")[^>]*>${label}</button>`));
-  });
-
-  it("names the zone in the Summary and offers no empty zone", () => {
-    harness.values[zonePickerIndex] = true;
-    const html = renderToStaticMarkup(<GiveJob />);
-    expect(html).toContain("Europe/London time");
-    expect(html).toMatch(/<select id="hb-zone">/);
-    expect(html).toContain('<option value="Europe/London" selected="">Europe/London</option>');
-    expect(html).not.toContain('<option value="">');
-  });
-
-  it.each(["", "Local"])("starts from the browser's zone when the saved zone is %o", (saved) => {
-    const prefs = harness.prefs;
-    harness.prefs = { ...prefs, timezone: saved };
-    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "America/Chicago" } as Intl.ResolvedDateTimeFormatOptions);
-    try {
-      const html = renderToStaticMarkup(<GiveJob />);
-      expect(html).toContain("<span>America/Chicago</span><span> · from this browser · </span>");
-      expect(html).toContain("America/Chicago time");
-    } finally {
-      harness.prefs = prefs;
-    }
-  });
-});
-

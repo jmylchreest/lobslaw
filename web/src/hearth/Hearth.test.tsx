@@ -44,7 +44,7 @@ it.each(["/approvals", "/approvals/request"])("highlights Inbox on %s without ca
   expect(inbox).not.toContain("aria-current");
 });
 
-it.each(["/", "/bots/fern", "/inbox", "/inbox/delivery", "/hobs/fern", "/artifacts/report", "/schedules/new"])("highlights only its own section at %s", path => {
+it.each(["/", "/bots/fern", "/inbox", "/inbox/delivery", "/hobs/fern", "/artifacts/report", "/schedules/monitor"])("highlights only its own section at %s", path => {
   const links = [...workspace(path).matchAll(/<a [^>]*class="[^"]*\bactive\b[^"]*"[^>]*>/g)].map(match => match[0]);
   expect(links).toHaveLength(1);
   expect(links[0]).toContain(`href="${path === "/" || path.startsWith("/bots") ? "/" : "/" + path.split("/")[1]}"`);

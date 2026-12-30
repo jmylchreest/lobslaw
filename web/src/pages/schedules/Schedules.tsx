@@ -99,7 +99,7 @@ export function Schedules() {
   }
 
   const watch = <ButtonLink to="/schedules/monitor">Watch something</ButtonLink>;
-  const add = <ButtonLink to="/schedules/new" icon="plus" iconOnly={phone} tone="primary">New schedule</ButtonLink>;
+  const add = <ButtonLink to="/jobs/new?cadence=daily" icon="plus" iconOnly={phone} tone="primary">New schedule</ButtonLink>;
   return <PanelPage title={phone ? "Schedules" : "The week ahead"}
     actions={phone ? add : <RowActions>{watch}{add}</RowActions>}
     banner={paused && <NoticeBar title="Watches are paused." action={<Button ref={resumeButton} onClick={() => setChecksPaused(false)}>Start watching again</Button>}>
@@ -129,7 +129,7 @@ export function Schedules() {
           })}
         </RowList> : <RowList>
           {scheduleSuggestions.map(s => <Row key={s.title} title={s.title} detail={s.outcome}
-            end={<ButtonLink to={`/schedules/new?example=${encodeURIComponent(s.title)}`} label={`Use ${s.title}`}>Use this</ButtonLink>} />)}
+            end={<ButtonLink to={`/jobs/new?example=${encodeURIComponent(s.title)}`} label={`Use ${s.title}`}>Use this</ButtonLink>} />)}
         </RowList>}
         {historyError && <p role="status">Routine history is unavailable. Try again shortly.</p>}
         {!!botRoutines.length && <Section title="Bot routines">

@@ -1,0 +1,2 @@
+.hb label.hb-tick { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; }
+.hb-tick input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--hb-moss); }

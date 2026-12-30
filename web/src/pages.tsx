@@ -1,20 +1,21 @@
 import { Navigate, useLocation } from "react-router-dom";
 import { useDesk } from "./frame/DeskProvider";
 import type { Page } from "./frame/page";
-import { Conversation, HobProfile, Inbox, JobDetail, LegacyAssignment, NotFound } from "./hearth/Hearth";
+import { Conversation, HobProfile, Inbox, JobDetail, NotFound } from "./hearth/Hearth";
 import { Board } from "./hearth/Board";
-import { GiveJob, MonitorForm } from "./hearth/forms";
 import { AllJobs, JobThreadView } from "./hearth/JobThread";
 import { BOARD_PATH } from "./hearth/phone";
 import { Team } from "./hearth/Team";
 import { usePhoneLayout } from "./hearth/WorkspaceHeader";
 import { LearnedReviews } from "./routes/LearnedReviews";
 import { Files } from "./pages/files/Files";
+import { NewJob } from "./pages/new-job/NewJob";
 import { Report } from "./pages/report/Report";
 import { SharedReport } from "./pages/report/SharedReport";
 import { Schedules } from "./pages/schedules/Schedules";
 import { Settings } from "./pages/settings/Settings";
 import { SystemSettings } from "./pages/system-settings/SystemSettings";
+import { Watch } from "./pages/watch/Watch";
 import { NewBot } from "./routes/NewBot";
 import { TaskApprovals } from "./routes/TaskApprovals";
 
@@ -24,10 +25,24 @@ function BoardPage() {
   return <Board dock={!phone && dock} onDock={setDock} />;
 }
 
-// A new key each visit clears the form.
-function NewSchedulePage() {
+// A new key each visit, or a cleared draft, reads the draft afresh.
+function NewJobPage() {
   const { key } = useLocation();
-  return <GiveJob key={key} />;
+  const { jobForm } = useDesk();
+  return <NewJob key={`${key}:${jobForm.round}`} />;
+}
+
+function OldSchedulePage() {
+  const { search, state } = useLocation();
+  const query = new URLSearchParams(search);
+  // New schedule meant a daily one unless it said otherwise.
+  if (!query.has("cadence") && !query.has("example")) query.set("cadence", "daily");
+  return <Navigate to={{ pathname: "/jobs/new", search: `?${query}` }} state={state} replace />;
+}
+
+function WatchPage() {
+  const { search } = useLocation();
+  return <Watch key={search} />;
 }
 
 function AddHobPage() {
@@ -52,8 +67,8 @@ export const pages: readonly Page[] = [
   { path: "/threads/:threadId", title: "Jobs", element: <JobThreadView />, layout: "chat", parent: "/" },
   { path: "/artifacts/:artifactId", title: "Files", element: <Report />, parent: "/artifacts", detail: true, chat: ({ artifactId }, desk) => desk.state.artifacts?.find(artifact => artifact.id === artifactId)?.bot },
   { path: "/shared/:artifactId", title: "Files", element: <SharedReport /> },
-  { path: "/schedules/new", title: "Schedules", element: <NewSchedulePage />, parent: "/schedules" },
-  { path: "/schedules/monitor", title: "Schedules", element: <MonitorForm />, parent: "/schedules" },
+  { path: "/jobs/new", title: "New job", element: <NewJobPage />, parent: BOARD_PATH, chat: () => undefined },
+  { path: "/schedules/monitor", title: "Watch for a change", element: <WatchPage />, parent: "/schedules", chat: () => undefined },
   { path: "/settings/system", title: "Settings", element: <SystemSettings />, chat: () => undefined, parent: "/settings/delivery" },
   { path: "/bots/new", title: "Add a hob", element: <AddHobPage /> },
   { path: "/bots/:botId", element: <Conversation />, layout: "chat", parent: "/" },
@@ -63,7 +78,7 @@ export const pages: readonly Page[] = [
 
   // Old addresses.
   { path: "/coordinator", element: <Navigate to="/" replace /> },
-  { path: "/jobs/new", element: <LegacyAssignment /> },
+  { path: "/schedules/new", element: <OldSchedulePage /> },
   { path: "/settings", element: <Navigate to="/settings/delivery" replace /> },
 
   { path: "*", element: <NotFound />, bare: true },
