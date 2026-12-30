@@ -7,7 +7,6 @@ const sharedCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8"
 const chatCss = readFileSync(new URL("./styles/conversation.css", import.meta.url), "utf8");
 const drawerCss = readFileSync(new URL("./styles/drawer.css", import.meta.url), "utf8");
 const scheduleCss = readFileSync(new URL("./styles/schedule.css", import.meta.url), "utf8");
-const teamCss = readFileSync(new URL("./styles/team.css", import.meta.url), "utf8");
 const commandCss = readFileSync(new URL("./styles/command-bar.css", import.meta.url), "utf8");
 const progressCss = readFileSync(new URL("./styles/progress.css", import.meta.url), "utf8");
 
@@ -169,13 +168,6 @@ describe("Hob contrast", () => {
         const pills = readFileSync(new URL("../ui/pills/pills.css", import.meta.url), "utf8");
         expect(pills).toMatch(/\.hb-pill-choice label:has\(:checked\) \{[^}]*box-shadow: inset 0 0 0 1px var\(--hb-control\)/);
       });
-      it("keeps Team chips readable", () => {
-        for (const selector of [".hb-team-chip", ".hb-team-chip.asks", ".hb-team-chip.working", ".hb-team-tag", ".hb-team-tag.delivered", ".hb-team-tag.asks", ".hb-team-time"]) {
-          expect(contrast(declaration(selector, "color", teamCss), declaration(selector, "background", teamCss), values), selector).toBeGreaterThanOrEqual(4.5);
-        }
-        // Card portraits ring the hob's status across a 2px gap of the card colour.
-        expect(declaration(".hb-team-portrait.asks", "box-shadow", teamCss)).toBe("0 0 0 2px var(--hb-raised), 0 0 0 4px var(--hb-ember-ring)");
-      });
       it("keeps hob progress readable wherever it shows", () => {
         // The fill shows the percent against its track, in the bar and in a job card's step segment.
         expect(contrast(declaration(".hb-progress-bar > i", "background", progressCss), declaration(".hb-progress-bar", "background", progressCss), values)).toBeGreaterThanOrEqual(3);
@@ -194,7 +186,6 @@ describe("Hob contrast", () => {
           expect(contrast(declaration(".hb-channel-status", "color"), hb(surface), values), `status on ${surface}`).toBeGreaterThanOrEqual(4.5);
           expect(contrast(declaration(".hb-channel-percent", "color"), hb(surface), values), `percent on ${surface}`).toBeGreaterThanOrEqual(4.5);
         }
-        expect(contrast(declaration(".hb-team-percent", "color", teamCss), hb("raised"), values)).toBeGreaterThanOrEqual(4.5);
       });
     });
   }

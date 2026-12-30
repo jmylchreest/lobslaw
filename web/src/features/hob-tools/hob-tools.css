@@ -1,0 +1,2 @@
+.hb-hob-tools { display: grid; min-width: 0; }
+.hb-hob-tools .hb-setting-hint { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

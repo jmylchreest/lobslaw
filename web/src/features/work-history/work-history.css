@@ -1,0 +1,6 @@
+.hb-work-history { display: grid; min-width: 0; }
+.hb .hb-work-history ul { margin: 0; padding: 0; list-style: none; }
+.hb-work-history li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 4px 0; border-top: 1px solid var(--hb-rule); }
+.hb .hb-work-history a { display: inline-flex; align-items: center; min-height: 36px; min-width: 0; color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px; }
+.hb-work-history li span { color: var(--hb-muted); }
+@media (max-width: 660px) { .hb .hb-work-history a { min-height: 44px; } }

@@ -1,0 +1,5 @@
+.hb-hob-art { display: flex; align-items: flex-end; justify-content: center; height: 226px; min-height: 0; overflow: hidden; }
+.hb-hob-art[data-tint="green"] { background: #dbe8cf; }
+.hb-hob-art[data-tint="peach"] { background: #fbdccb; }
+.hb-hob-art[data-tint="blue"] { background: #d6e3f0; }
+.hb-hob-art img { display: block; max-width: 85%; max-height: 94%; }

@@ -31,10 +31,10 @@ function workspace(path: string) {
   return html.match(/<nav class="hb-tabs" aria-label="Sections">(.*?)<\/nav>/s)![1];
 }
 
-it("puts Home, Board, Schedules, Files and Team in the header tabs, in that order", () => {
+it("puts Home, Board, Schedules, Files and Hobs in the header tabs, in that order", () => {
   expect([...workspace("/hobs").matchAll(/<a [^>]*href="([^"]+)"/g)].map(match => match[1])).toEqual(["/", "/board", "/schedules", "/artifacts", "/hobs"]);
   const link = workspace("/hobs").match(/<a [^>]*href="\/hobs"[^>]*>.*?<\/a>/s)![0];
-  expect(link).toContain("<span>Team</span>");
+  expect(link).toContain("<span>Hobs</span>");
   expect(link).toContain('aria-current="page"');
 });
 

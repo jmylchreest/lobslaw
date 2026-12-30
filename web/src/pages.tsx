@@ -1,16 +1,17 @@
 import { Navigate, useLocation, useParams } from "react-router-dom";
 import { useDesk } from "./frame/DeskProvider";
 import type { Page } from "./frame/page";
-import { Conversation, HobProfile, JobDetail, LegacyAssignment, NotFound } from "./hearth/Hearth";
+import { Conversation, JobDetail, LegacyAssignment, NotFound } from "./hearth/Hearth";
 import { Board } from "./hearth/Board";
 import { GiveJob, MonitorForm } from "./hearth/forms";
 import { AllJobs, JobThreadView } from "./hearth/JobThread";
 import { BOARD_PATH } from "./hearth/phone";
-import { Team } from "./hearth/Team";
 import { usePhoneLayout } from "./hearth/WorkspaceHeader";
 import { LearnedReviews } from "./routes/LearnedReviews";
 import { inboxAddress, isOldChatLink } from "./lib/oldAddresses";
 import { Files } from "./pages/files/Files";
+import { Hob } from "./pages/hob/Hob";
+import { Hobs } from "./pages/hobs/Hobs";
 import { Home } from "./pages/home/Home";
 import { DeliveryNote } from "./pages/report/DeliveryNote";
 import { Report } from "./pages/report/Report";
@@ -61,14 +62,14 @@ function AddHobPage() {
 export const pages: readonly Page[] = [
   { path: "/", title: "Home", element: <HomeAddress />, detail: true, chat: () => undefined, menu: { icon: "home", label: "Home", tab: 1 } },
   { path: BOARD_PATH, title: "Board", element: <BoardPage />, menu: { icon: "board", label: "Board", tab: 2 } },
-  { path: "/hobs", title: "Team", element: <Team />, menu: { icon: "hobs", label: "Team", tab: 5 } },
+  { path: "/hobs", title: "Hobs", element: <Hobs />, chat: () => undefined, menu: { icon: "hobs", label: "Hobs", tab: 5 } },
   { path: "/artifacts", title: "Files", element: <Files />, chat: () => undefined, menu: { icon: "files", label: "Files", tab: 4 } },
   { path: "/schedules", title: "Schedules", element: <Schedules />, chat: () => undefined, menu: { icon: "clock", label: "Schedules", tab: 3 } },
   { path: "/threads", title: "Jobs", element: <AllJobs />, layout: "jobs", menu: { icon: "chat", label: "All jobs", search: false } },
   { path: "/settings/delivery", title: "Settings", element: <Settings />, chat: () => undefined, menu: { icon: "settings", label: "Settings" } },
 
   { path: "/inbox/:deliveryId", title: "Files", element: <DeliveryAddress />, parent: "/artifacts", detail: true, chat: ({ deliveryId }, desk) => desk.state.deliveries?.find(d => d.id === deliveryId)?.bot },
-  { path: "/hobs/:botId", title: "Team", element: <HobProfile />, parent: "/hobs", detail: true },
+  { path: "/hobs/:botId", title: "Hobs", element: <Hob />, parent: "/hobs", detail: true, chat: ({ botId }) => botId },
   { path: "/jobs/:jobId", title: "Jobs", element: <JobDetail />, layout: "jobs", detail: true },
   { path: "/threads/:threadId", title: "Jobs", element: <JobThreadView />, layout: "chat", parent: "/" },
   { path: "/artifacts/:artifactId", title: "Files", element: <Report />, parent: "/artifacts", detail: true, chat: ({ artifactId }, desk) => desk.state.artifacts?.find(artifact => artifact.id === artifactId)?.bot },

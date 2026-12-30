@@ -42,7 +42,7 @@ function render(path: string, snapshot = state) {
   return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><Hearth pages={pages}/></MemoryRouter>);
 }
 
-it("keeps the brand, workshop and account in the header, identical across Home, Files, Team, Schedules, Settings and Approvals", () => {
+it("keeps the brand, workshop and account in the header, identical across Home, Files, Hobs, Schedules, Settings and Approvals", () => {
   const pages = ["/", "/artifacts", "/hobs", "/schedules", "/settings/delivery", "/approvals"].map(path => render(path));
   const brands = pages.map(html => html.match(/<div class="hb-brand">.*?<nav /s)![0]);
   expect(brands[0]).toContain('aria-label="Hob home"');
