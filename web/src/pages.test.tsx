@@ -16,7 +16,7 @@ vi.mock("react", async original => ({
     return [index in harness.values ? harness.values[index] : typeof initial === "function" ? initial() : initial, vi.fn()];
   },
 }));
-vi.mock("./components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {} }) }));
+vi.mock("./components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {} }), useChatAsks: () => ({}) }));
 vi.mock("./hearth/WorkspaceHeader", async original => ({ ...await original<typeof import("./hearth/WorkspaceHeader")>(), usePhoneLayout: () => harness.phone }));
 
 const sample: Page = { path: "/sample-page", title: "Sample page", menu: { icon: "files", label: "Sample page", tab: 7 }, element: <h1>Sample page body</h1> };

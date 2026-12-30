@@ -13,6 +13,7 @@ import { botVars } from "../theme";
 import { CheckIcon, Chevron, Collapse, Disclosure, StateText, StatusMark, useFeedback, useNewItems } from "../components/Motion";
 import { CONTINUE_INTERRUPTED, useBotChat, type ChatMessage } from "../components/ChatSessions";
 import { Composer } from "../components/Composer";
+import { toComposer } from "../features/chat-panel";
 import { TranscriptText } from "../components/SourceContent";
 import { MessageFiles } from "../components/Uploads";
 import { legacyChatFiles, type MessageFile } from "../uploads";
@@ -51,6 +52,8 @@ type Entry =
 type RoomPortrait = (id: string, size: number, state?: "working" | "waiting") => ReactNode;
 export interface ConversationPresentation {
   portrait: RoomPortrait;
+  /** Beside a page: the panel has its own heading, without settings. */
+  panel?: boolean;
   publications: { id: string; at: number; node: ReactNode; turn?: string }[];
   role?: string;
   example?: string;
@@ -322,7 +325,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   </div>;
   return (
     <div ref={room} className={`chat${presentation ? " hb-room" : ""}`} style={presentation ? undefined : botVars(bot.id)}>
-      <header className={`room-head${presentation?.actionsSlot ? " sr-only" : ""}`}>
+      {!presentation?.panel && <header className={`room-head${presentation?.actionsSlot ? " sr-only" : ""}`}>
         {portrait?.(bot.id, 24, ask ? "waiting" : busy || (work ?? []).some(item => item.status === "claimed") ? "working" : undefined) ?? <Mascot id={bot.id} size={30} dim={!bot.enabled} working={busy || (work ?? []).some((item) => item.status === "claimed")} />}
         <div className="grow">
           <div className="room-nm">
@@ -334,7 +337,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
             : <div className="meta">{bot.description || `bot:${bot.id}`}</div>}
         </div>
         {(slot => slot ? createPortal(actions, slot) : actions)(presentation?.actionsSlot)}
-      </header>
+      </header>}
 
       {/* What a screen reader is told, and the only thing on this
           screen that is live.
@@ -392,8 +395,8 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                 return divider ? [divider, entry] : [entry];
               })}
               {presentation?.pending}
-              {ask && <Approval key={ask.id} ask={ask} onAnswered={() => answered(botId, ask.id)} />}
-              {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} />{interrupted && !busy && resumable && <button className="btn sm" onClick={() => { void resumeTurn(botId, name); }}>Resume</button>}{interrupted && !busy && !resumable && <button className="btn sm" onClick={() => { void sendMessage(botId, CONTINUE_INTERRUPTED, name, [], [], undefined, undefined, true); }}>Continue</button>}<button className="btn ghost sm" onClick={() => {
+              {ask && <Approval key={ask.id} ask={ask} quiet={presentation?.panel} onAnswered={() => answered(botId, ask.id)} />}
+              {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} />{interrupted && !busy && resumable && <button className="btn sm" onClick={() => { toComposer(room.current); void resumeTurn(botId, name); }}>Resume</button>}{interrupted && !busy && !resumable && <button className="btn sm" onClick={() => { toComposer(room.current); void sendMessage(botId, CONTINUE_INTERRUPTED, name, [], [], undefined, undefined, true); }}>Continue</button>}<button className="btn ghost sm" onClick={() => {
                 const last = [...said].reverse().find((message) => message.from === "me");
                 if (last) setDraft(last.text);
               }}>Use last message again</button></div>}
@@ -406,7 +409,12 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
         {!opening && !busy && !draft.trim() && starters}
         {/* The queue position is a status, so the live region above already reads it out; this line is for the eye. */}
         {busy && ahead !== null && <div className="queue-line">Waiting for the model · {ahead} ahead of you</div>}
-        <Composer conversation={`bot:${botId}`} draft={draft} seededAt={seededAt} onChange={setDraft} onSend={(...args) => { follow.current = true; send(...args); }} busy={busy} onStop={() => stop(botId)} context={presentation?.report?.label} contextUsage={session.contextUsage} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`}
+        <Composer conversation={`bot:${botId}`} draft={draft} seededAt={seededAt} onChange={setDraft} onSend={(...args) => {
+          // Send turns into Stop, so a pressed button hands focus back.
+          if (document.activeElement?.matches(".composer-send")) toComposer(room.current);
+          follow.current = true;
+          send(...args);
+        }} busy={busy} onStop={() => { toComposer(room.current); stop(botId); }} context={presentation?.report?.label} contextUsage={session.contextUsage} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`}
           docked={presentation ? composerCommands.map(({ label, name, to }) => <button key={label} type="button" className="hb-command" aria-label={name} onClick={() => to ? navigate(to) : presentation.onNewJob?.()}>{label}</button>) : undefined} />
       </Collapse>
     </div>
@@ -423,10 +431,14 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
 export function Approval({
   ask,
   onAnswered,
+  quiet,
 }: {
   ask: { id: string; reason: string; action?: string; resource?: string };
   onAnswered: () => void;
+  /** Beside a page: takes focus only from its own chat. */
+  quiet?: boolean;
 }) {
+  const group = useRef<HTMLDivElement>(null);
   const { pending, run } = useAsyncAction();
   const [answered, setAnswered] = useState(false);
   const busy = pending || answered;
@@ -444,16 +456,21 @@ export function Approval({
   // action of the pair, and both are one Tab apart. Neither fires on
   // Enter without the button being focused first.
   useEffect(() => {
-    approve.current?.focus();
+    if (!quiet || approve.current?.closest(".chat")?.contains(document.activeElement)) approve.current?.focus();
   }, [ask.id]);
 
   function answer(approve: boolean) {
     if (answered || pending) return;
     setError(null);
+    // The buttons switch off, so the question holds focus meanwhile.
+    group.current?.focus();
     run(async () => {
       try {
         await api.resolvePrompt(ask.id, approve);
         setAnswered(true);
+        // Only if still here and nothing else has taken focus.
+        const box = group.current;
+        if (box && (document.activeElement === document.body || box.contains(document.activeElement))) toComposer(box);
         onAnswered();
       } catch (e) {
         setError(e as Error);
@@ -468,7 +485,7 @@ export function Approval({
     // dialog would promise a focus trap and an Escape-to-dismiss that
     // do not exist — and should not, because dismissing the question
     // is not the same as answering it.
-    <div className="ask" role="group" aria-labelledby={`ask-${ask.id}-title`} aria-describedby={`ask-${ask.id}-reason`}>
+    <div ref={group} tabIndex={-1} className="ask" role="group" aria-labelledby={`ask-${ask.id}-title`} aria-describedby={`ask-${ask.id}-reason`}>
       {/* Announced the moment it arrives, for anyone not watching. */}
       <div className="ask-hd" id={`ask-${ask.id}-title`} role="status">
         Needs your approval

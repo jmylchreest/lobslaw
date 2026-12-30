@@ -48,11 +48,13 @@ export async function answerSample({ decide, announce, moveFocus }: {
 }
 
 /** Focuses the reader's new message in the open thread once it shows, so the question is what the reader lands on. */
-function focusQuestion(before: Set<string>, onThread: () => boolean, deadline = Date.now() + ASK_FOCUS_MS) {
+function focusQuestion(before: Set<string>, onThread: () => boolean, free: () => boolean, deadline = Date.now() + ASK_FOCUS_MS) {
   return new Promise<void>(resolve => {
     const look = () => {
       const added = onThread() ? [...document.querySelectorAll<HTMLElement>('.thread .msg.me[data-message-id^="message-"]')].find(el => !before.has(el.dataset.messageId ?? "")) : undefined;
       if (added) {
+        // Whoever has since taken focus keeps it.
+        if (!free()) return resolve();
         added.tabIndex = -1;
         added.focus();
         return resolve();
@@ -65,12 +67,14 @@ function focusQuestion(before: Set<string>, onThread: () => boolean, deadline = 
 }
 
 /** Where focus goes when the control that had it was answered away: the next request on the same surface, else the Today heading, else the page. */
-function focusAfterAnswer(from: HTMLElement, surface: Element | null, frame = 0) {
+function focusAfterAnswer(from: HTMLElement, surface: Element | null, at: string, frame = 0) {
   if (from.isConnected && frame < REMOVAL_FRAMES) {
-    requestAnimationFrame(() => focusAfterAnswer(from, surface, frame + 1));
+    requestAnimationFrame(() => focusAfterAnswer(from, surface, at, frame + 1));
     return;
   }
   if (from.isConnected) return;
+  // A late answer leaves a newer view, and anyone typing, alone.
+  if (at !== window.location.pathname || !surface?.isConnected || document.activeElement !== document.body) return;
   const next = surface?.querySelector<HTMLElement>(".hb-request-actions :is(button, a[href]):not(:disabled)")
     ?? document.querySelector<HTMLElement>(".hb-today-head h2")
     ?? document.getElementById("hearth-main");
@@ -94,6 +98,7 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, thread
   const latest = useRef(sessions);
   latest.current = sessions;
   const inFlight = useRef(new Set<string>());
+  const opener = useRef<Element | null>(null);
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const askWhy = useCallback((asked: AskWhyRequest) => {
     const { bot } = asked;
@@ -101,22 +106,25 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, thread
     inFlight.current.add(bot);
     setSending(new Set(inFlight.current));
     const path = threadPath(bot);
+    const asker = document.activeElement;
+    // Still ours on the page, the drawer's opener, or the thread around the button.
+    const free = () => [document.body, document.getElementById("hearth-main"), opener.current].includes(document.activeElement as HTMLElement) || !!document.activeElement?.contains(asker);
     const before = new Set((latest.current[bot]?.messages ?? []).map(message => message.id));
     if (here.current !== path) navigate(path);
-    void Promise.race([sendAskWhy(send, asked), focusQuestion(before, () => here.current === path)]).finally(() => {
+    void Promise.race([sendAskWhy(send, asked), focusQuestion(before, () => here.current === path, free)]).finally(() => {
       inFlight.current.delete(bot);
       setSending(new Set(inFlight.current));
     });
   }, [navigate, send, threadPath]);
   const asking = useCallback((bot: string) => sending.has(bot) ? "sending" as const : sessions[bot]?.busy ? "busy" as const : undefined, [sending, sessions]);
-  const opener = useRef<Element | null>(null);
   const open = useCallback((next: DrawerRequest) => {
     opener.current = document.activeElement;
     setRequest(next);
   }, []);
   const answer = useCallback((job: string, action: SampleAction, from: HTMLElement) => {
     const surface = from.closest("aside, main");
-    return answerSample({ decide: () => decideSample(job, action), announce, moveFocus: () => focusAfterAnswer(from, surface) }, action);
+    const at = window.location.pathname;
+    return answerSample({ decide: () => decideSample(job, action), announce, moveFocus: () => focusAfterAnswer(from, surface, at) }, action);
   }, [decideSample, announce]);
   const close = (answered: boolean) => {
     setRequest(undefined);

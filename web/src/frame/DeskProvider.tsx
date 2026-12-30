@@ -1,6 +1,6 @@
 import { createContext, use, useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
-import { useChatSessions } from "../components/ChatSessions";
+import { useChatAsks } from "../components/ChatSessions";
 import { TASK_DECIDED } from "../hearth/ApprovalDrawer";
 import { jobThreads, type JobThread } from "../hearth/jobThreads";
 import { liveJobsForRoom } from "../hearth/liveJobs";
@@ -60,7 +60,7 @@ export const useFrameDesk = () => use(Context)!;
 export const useDesk = () => use(Context) as Desk;
 
 export function DeskProvider({ children }: { children: ReactNode }) {
-  const { sessions } = useChatSessions();
+  const sessions = useChatAsks();
   const [debug, setDebugMode] = useState(() => localStorage.getItem("hob-chat-debug") === "true");
   const [approvals, setApprovals] = useState<TaskApproval[]>([]);
   const [work, setWork] = useState<InboxItem[]>([]);

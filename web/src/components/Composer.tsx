@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { FilePreview, useUploads } from "./Uploads";
+import { toComposer } from "../features/chat-panel";
 import type { ContextUsage } from "../api";
 import { formatFileSize, type MessageFile } from "../uploads";
 
@@ -92,7 +93,7 @@ export function Composer({ conversation, draft, seededAt, onChange, onSend, busy
       {entry.state === "uploading" && <progress value={entry.progress} max={100} aria-label={`Uploading ${entry.file.name}`} />}
       {entry.error && <span className="attachment-error" role="alert">{entry.error}</span>}
       {(entry.state === "failed" || (entry.uploaded && Date.parse(entry.uploaded.expires_at) <= Date.now())) && <button className="btn ghost sm" type="button" disabled={busy} onClick={() => retryFile(entry.id)}>Retry upload</button>}
-      </div><button className="btn ghost sm attachment-remove" type="button" aria-label={`Remove ${entry.file.name}`} disabled={busy} onClick={() => removeFile(entry.id)}>×</button>
+      </div><button className="btn ghost sm attachment-remove" type="button" aria-label={`Remove ${entry.file.name}`} disabled={busy} onClick={event => { toComposer(event.currentTarget); removeFile(entry.id); }}>×</button>
     </div>)}</div>}
     {error && <div className="upload-error" role="alert">{error}</div>}
     {expired && <div className="upload-error" role="alert">An upload expired. Retry it before sending.</div>}

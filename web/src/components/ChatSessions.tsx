@@ -1,4 +1,4 @@
-import { createContext, useCallback, use, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, api, botReply, type ChatTurn, type ContextUsage, type ReportReference, type TaskMessage, type ToolReceipt } from "../api";
 import { useFeedback } from "./Motion";
 import type { MessageFile } from "../uploads";
@@ -82,6 +82,8 @@ const ChatContext = createContext<{
   draft: (botId: string, value: string) => void;
   viewing: (botId: string) => () => void;
 } | null>(null);
+
+const AskContext = createContext<Record<string, Pick<ChatSession, "ask">>>({});
 
 function requestID() {
   const bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
@@ -545,13 +547,17 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   }, [recover, update]);
   const answered = useCallback((botId: string, promptId: string) => update(botId, (s) => ({ ...s, ask: acknowledgePrompt(s.ask, promptId) })), [update]);
   const draft = useCallback((botId: string, value: string) => update(botId, (s) => ({ ...s, draft: value })), [update]);
+  const waiting = JSON.stringify(Object.entries(sessions).flatMap(([id, { ask }]) => ask ? [[id, ask]] : []));
+  const asks = useMemo(() => Object.fromEntries((JSON.parse(waiting) as [string, ChatSession["ask"]][]).map(([id, ask]) => [id, { ask }])), [waiting]);
   return (
     <ChatContext value={{ sessions, send, resume, stop, recover, history, answered, draft, viewing }}>
-      {children}
+      <AskContext value={asks}>{children}</AskContext>
     </ChatContext>
   );
 }
 
+/** Waiting questions only, so typing does not redraw the frame. */
+export const useChatAsks = () => use(AskContext);
 export function useChatSessions() {
   const value = use(ChatContext);
   if (!value) throw new Error("ChatSessionsProvider is required");

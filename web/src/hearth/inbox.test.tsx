@@ -13,7 +13,7 @@ vi.mock("react", async original => ({
     return [index in harness.values ? harness.values[index] : typeof initial === "function" ? initial() : initial, vi.fn()];
   },
 }));
-vi.mock("../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {} }) }));
+vi.mock("../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {} }), useChatAsks: () => ({}) }));
 vi.mock("../routes/BotRoom", () => ({ BotRoom: () => null }));
 
 beforeEach(() => vi.stubGlobal("localStorage", { getItem: () => null }));
