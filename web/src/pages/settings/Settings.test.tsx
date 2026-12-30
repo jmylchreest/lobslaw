@@ -9,6 +9,7 @@ vi.mock("../../frame/DeskProvider", () => ({
   useDesk: () => ({
     state: { demo: desk.demo, prefs: desk.prefs, deliveries: [] },
     user: "user:owner", bots: [], team: undefined,
+    prefSaving: { pending: {}, status: {}, save: () => {}, watch: () => () => {} },
   }),
 }));
 vi.mock("../../components/Pwa", () => ({ InstallApp: () => null }));
