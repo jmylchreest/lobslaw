@@ -1,2 +1,2 @@
-.hb-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); align-items: start; gap: 28px 40px; }
+.hb-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(min(340px, 100%), calc((100% - 40px) / 2)), 1fr)); align-items: start; gap: 28px 40px; }
 .hb-columns > * { min-width: 0; }

@@ -3,11 +3,13 @@
 /* No hob list here, so the pause note shows at every width. */
 .hb .hb-layout > main:has(> .hb-scene-page) > .hb-paused-note { display: block; }
 .hb-scene-page { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+/* Above the heading’s haze. */
+.hb-scene-note { position: relative; z-index: 1; }
 .hb-scene-note:empty { position: absolute; }
 .hb .hb-scene-note p { margin: 0 0 var(--hb-gap); padding: 14px 18px; border-radius: var(--hb-radius-lg); background: var(--hb-amber); color: var(--hb-ink); }
 .hb-scene-page .hb-page-layout { display: flex; flex: 1; flex-direction: column; gap: 16px; }
 .hb-scene-page .hb-page-head { align-items: flex-end; padding: 36px 12px 0; }
-.hb-scene-page .hb-page-head > div:first-child { max-width: 100%; min-width: 0; border-radius: var(--hb-radius-lg); background: var(--sky-haze); box-shadow: 0 0 64px 56px var(--sky-haze); overflow-wrap: anywhere; }
+.hb-scene-page .hb-page-head > div:first-child { max-width: 100%; min-width: 0; border-radius: var(--hb-radius-lg); background: var(--sky-haze); box-shadow: 0 0 16px 16px var(--sky-haze), 0 0 64px 56px var(--sky-haze); overflow-wrap: anywhere; }
 .hb .hb-scene-page .hb-page-title { color: var(--sky-ink); font-size: clamp(40px, 4.5vw, 64px); line-height: 1.08; text-wrap: balance; }
 .hb .hb-scene-page .hb-page-intro { margin-top: 14px; color: var(--sky-ink); font-size: 20px; font-weight: 500; }
 .hb .hb-scene-page .hb-page-head .hb-btn { background-color: var(--hb-card); }

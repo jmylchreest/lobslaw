@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { matchPage } from "../../frame/page";
 import { Hearth } from "../../hearth/Hearth";
 import type { Snapshot } from "../../hearth/model";
+import type { Reads } from "../../lib/standing";
 import { pages } from "../../pages";
 
 const harness = vi.hoisted(() => ({ index: 0, values: [] as unknown[], phone: false }));
@@ -21,12 +22,14 @@ beforeEach(() => vi.stubGlobal("localStorage", { getItem: () => null }));
 afterEach(() => { harness.phone = false; vi.unstubAllGlobals(); });
 
 const bots = [{ id: "bracken", display_name: "Bracken", enabled: true, is_coordinator: true, group_id: "ours" }, { id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }];
+const current = { workspace: true, hobs: true, approvals: true, activity: true };
 const job = (id: string, task = "task-1") => ({ id, bot: "fern", team: "ours", state: "waiting", task, title: id, created: "2026-12-06T12:00:00Z" });
 
-function render(path: string, fields: Partial<Snapshot> = {}, roster: unknown[] = bots) {
+function render(path: string, fields: Partial<Snapshot> = {}, roster: unknown[] = bots, read: Reads = current) {
   const snapshot = { jobs: [], artifacts: [], deliveries: [], schedules: [], monitors: [], last: "", now: "", demo: false, prefs: { timezone: "UTC" }, ...fields };
   harness.index = 0;
   harness.values = [false, [], [], snapshot, roster, [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
+  harness.values[11] = read;
   return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><Hearth pages={pages} /></MemoryRouter>);
 }
 const main = (html: string) => html.match(/<main[^>]*>(.*?)<\/main>/s)![1];
@@ -83,4 +86,17 @@ it("has a page for every old Inbox address", () => {
   for (const [pathname, path] of [["/inbox", "/inbox"], ["/inbox/", "/inbox"], ["/inbox/abc", "/inbox/:deliveryId"], ["/inbox/a%20b", "/inbox/:deliveryId"]]) {
     expect(matchPage(pages, { pathname })?.page.path, pathname).toBe(path);
   }
+});
+
+const headline = (read: Reads, fields: Partial<Snapshot> = {}) => main(render("/", fields, bots, read)).match(/<h1[^>]*>(.*?)<\/h1>/)![1];
+
+it("calls nothing clear while a read is unanswered or failed", () => {
+  for (const source of ["workspace", "hobs", "approvals"] as const) {
+    expect(headline({ ...current, [source]: false }), source).toBe("Not everything loaded.");
+    expect(headline({ ...current, [source]: undefined }), source).toBe("Checking the house.");
+  }
+  const failed = main(render("/", {}, bots, { ...current, approvals: false, activity: false }));
+  expect(failed).toContain("Some records did not load: task approvals, recent hob activity.");
+  expect(failed).toContain("Couldn’t check what is running.");
+  expect(failed).not.toContain("Nothing running.");
 });

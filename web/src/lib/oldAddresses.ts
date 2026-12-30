@@ -1,9 +1,13 @@
+const chatQueries = ["report", "work", "brief"];
+
 /** Where an old Inbox list address lands now, keeping any other query values. */
 export function inboxAddress(search: string) {
   const query = new URLSearchParams(search);
   const filter = query.get("filter");
   query.delete("filter");
-  if (filter !== "needs") query.set("show", filter === "archived" ? "archived" : "unread");
+  // With these, Home would take it for an old chat link.
+  if (filter === "needs") for (const name of [...chatQueries, "version"]) query.delete(name);
+  if (filter === "unread" || filter === "archived") query.set("show", filter);
   const rest = query.toString();
   return `${filter === "needs" ? "/" : "/artifacts"}${rest ? `?${rest}` : ""}`;
 }
@@ -18,8 +22,6 @@ export function jobsAddress(path: string, search: string) {
   const rest = query.toString();
   return `${job ? `/threads/${encodeURIComponent(job)}` : "/jobs"}${rest ? `?${rest}` : ""}`;
 }
-
-const chatQueries = ["report", "work", "brief"];
 
 /** The main chat lived at "/", so an old link with a chat query goes to the lead. */
 export const isOldChatLink = (search: string) => {

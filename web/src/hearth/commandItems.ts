@@ -61,12 +61,12 @@ function actions(hobsOnDuty: boolean, demo: boolean, theme: Theme): CommandOptio
 }
 
 const resultIcons: Record<SearchKind, IconName> = { artifact: "files", delivery: "inbox", job: "pulse", schedule: "clock" };
-const resultKinds: Record<SearchKind, string> = { artifact: "File", delivery: "Inbox", job: "Job", schedule: "Schedule" };
+const resultKinds: Record<SearchKind, string> = { artifact: "File", delivery: "Note", job: "Job", schedule: "Schedule" };
 
 const fold = (text: string) => text.toLocaleLowerCase();
 const matches = (query: string, ...fields: string[]) => fields.some(field => fold(field).includes(query));
 
-/** The bar's groups for a query: local items, hobs from the loaded bot list, the workspace (dated as the Inbox dates them), then the Ask row. */
+/** The bar's groups for a query: local items, hobs from the loaded bot list, the workspace (dated as lists date them), then the Ask row. */
 export function commandGroups({ pages, text, bots, demo, theme, workspace, dateLabel = listTime }: {
   pages: readonly Page[]; text: string; bots: Bot[]; demo: boolean; theme: Theme; workspace: WorkspaceState; dateLabel?: (date: string) => string;
 }): CommandGroup[] {
@@ -141,8 +141,6 @@ export const isCommandShortcut = (event: Pick<KeyboardEvent, "key" | "metaKey" |
 
 /** How many animation frames Ask waits, for the key's release and for main chat's seeded composer: about a second at 60 Hz. */
 export const COMPOSER_WAIT_FRAMES = 60;
-/** Where Ask sends the reader. */
-export const MAIN_CHAT_PATH = "/";
 
 type Listening = Pick<EventTarget, "addEventListener" | "removeEventListener">;
 export type DraftFocusEnv = {
@@ -162,8 +160,8 @@ const browserEnv = (): DraftFocusEnv => ({
   frame: next => void requestAnimationFrame(next),
 });
 
-/** After Ask, focus main chat's composer holding exactly the asked text, once the choosing key is up; it gives up on blur, a hidden page, leaving chat or the frame budget. */
-export function focusDraftAfterRelease(text: string, heldKey: string | undefined, env: DraftFocusEnv = browserEnv()) {
+/** After Ask, focus the lead chat's composer holding exactly the asked text, once the choosing key is up; it gives up on blur, a hidden page, leaving chat or the frame budget. */
+export function focusDraftAfterRelease(text: string, heldKey: string | undefined, chat: string, env: DraftFocusEnv = browserEnv()) {
   let released = !heldKey, arrived = false, framesLeft = COMPOSER_WAIT_FRAMES, done = false;
   const release = (event: Event) => {
     if ((event as KeyboardEvent).key === heldKey) released = true;
@@ -176,7 +174,7 @@ export function focusDraftAfterRelease(text: string, heldKey: string | undefined
   };
   const step = () => {
     if (done) return;
-    const inChat = env.path() === MAIN_CHAT_PATH;
+    const inChat = env.path() === chat;
     if (inChat) arrived = true;
     else if (arrived) return stop();
     const composer = inChat && released ? env.composer() : null;

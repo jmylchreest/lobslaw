@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type FocusEvent, type ReactNode, type RefObject } from "react";
+import { moveFocus } from "../../lib/focus";
 import "./keep-focus.css";
 
 const CONTROLS = "a[href], button, summary";
@@ -14,7 +15,11 @@ function heading(root: Element) {
   return title;
 }
 
-interface Held { el: HTMLElement; root: Element; parent: Element; row: Element | undefined; href: string | null; index: number; place: number }
+interface Held {
+  el: HTMLElement; root: Element; parent: Element; href: string | null; index: number;
+  /** Its row, the rows after it, then the rows before, nearest first. */
+  rows: Element[];
+}
 
 /** Keeps keyboard focus nearby when the control holding it goes. */
 export function KeepFocus({ children, fallback }: { children: ReactNode; fallback?: RefObject<HTMLElement | null> }) {
@@ -23,10 +28,10 @@ export function KeepFocus({ children, fallback }: { children: ReactNode; fallbac
 
   function hold({ target }: FocusEvent<HTMLElement>) {
     if (!target.matches(CONTROLS)) return;
-    const row = rows(root.current!).find(item => item.contains(target));
+    const all = rows(root.current!), at = all.findIndex(row => row.contains(target));
     held.current = {
-      el: target, root: root.current!, parent: root.current!.parentElement!, row, href: target.getAttribute("href"),
-      index: shown(root.current!, "a[href]").indexOf(target), place: row ? rows(root.current!).indexOf(row) : -1,
+      el: target, root: root.current!, parent: root.current!.parentElement!, href: target.getAttribute("href"),
+      index: shown(root.current!, "a[href]").indexOf(target), rows: at < 0 ? [] : [...all.slice(at), ...all.slice(0, at).reverse()],
     };
   }
   function release({ target }: FocusEvent<HTMLElement>) {
@@ -39,18 +44,11 @@ export function KeepFocus({ children, fallback }: { children: ReactNode; fallbac
     held.current = undefined;
     // A whole page leaving is for the router to handle.
     if (!last.parent.isConnected || document.activeElement !== document.body) return;
-    let to: HTMLElement | null | undefined;
-    if (last.href !== null) {
-      // The same link elsewhere, else the one now in its place.
-      const links = shown(last.root, "a[href]");
-      to = links.find(link => link.getAttribute("href") === last.href) ?? links[last.index] ?? links.at(-1);
-    } else if (last.row) {
-      // The same row, else the one now in its place.
-      const all = rows(last.root);
-      const row = last.row.isConnected ? last.row : all[last.place] ?? all.at(-1);
-      to = row && shown(row, CONTROLS)[0];
-    }
-    (to ?? fallback?.current ?? (last.root.isConnected ? heading(last.root) : null) ?? document.getElementById("hearth-main"))?.focus();
+    // The same link elsewhere, else the nearest row still here, else the link now in its place.
+    const links = last.href === null ? [] : shown(last.root, "a[href]"), row = last.rows.find(row => row.isConnected);
+    const to = links.find(link => link.getAttribute("href") === last.href)
+      ?? (last.rows.length ? row && shown(row, CONTROLS)[0] : links[last.index] ?? links.at(-1));
+    moveFocus(null, to ?? fallback?.current ?? (last.root.isConnected ? heading(last.root) : null) ?? document.getElementById("hearth-main"));
   }
   useLayoutEffect(settle);
   // The whole list can go too; look after the redraw.

@@ -1,6 +1,7 @@
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import { useAsyncAction } from "./ui";
+import "./pwa.css";
 
 interface InstallPrompt extends Event {
   prompt(): Promise<void>;

@@ -9,6 +9,11 @@ import { emptyDraft, type Attempts, type JobDraft } from "../hearth/newJobDraft"
 import { inboxSummary, type InboxSummary } from "../hearth/presentation";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
+import { loadApprovals } from "../lib/loadApprovals";
+import type { Reads } from "../lib/standing";
+import { usePrefSaving } from "./usePrefSaving";
+
+const ACTIVITY_LIMIT = 200;
 
 export interface Desk {
   state: Snapshot;
@@ -21,6 +26,10 @@ export interface Desk {
   taskRecords: TaskApproval[];
   work: InboxItem[];
   threads: JobThread[];
+  /** Whether each read is current. */
+  read: Reads;
+  /** Reads everything again. */
+  check: () => Promise<void>;
   reload: () => Promise<void>;
   reloadTeam: () => Promise<void>;
   setRoster: (update: (bots: Bot[]) => Bot[]) => void;
@@ -29,10 +38,9 @@ export interface Desk {
   newJob: (job?: Partial<JobDraft>) => void;
   debug: boolean;
   setDebug: (value: boolean) => void;
-  showDailyBrief: boolean;
-  setShowDailyBrief: (value: boolean) => void;
   /** Where a chat puts its buttons on phones. */
   topActions: HTMLDivElement | null;
+  prefSaving: ReturnType<typeof usePrefSaving>;
 }
 
 /** Adds what only the frame uses. State may still be loading. */
@@ -71,6 +79,12 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const [group, setGroup] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [read, setRead] = useState<Reads>({});
+  const mark = useCallback((source: keyof Reads, current: boolean) => setRead(now => now[source] === current ? now : { ...now, [source]: current }), []);
+  // A failed hob list is asked for again with each poll.
+  const hobsFailed = useRef(false);
+  const rounds = useRef(0);
+  const answered = useRef({ approvals: 0, activity: 0 });
   const seen = useRef<Set<string> | null>(null);
   const [jobDraft, setJobDraft] = useState<JobDraft>();
   // Keeps what was typed when New job closes.
@@ -84,19 +98,35 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     setDebugMode(value);
   }
 
+  // An older answer must not replace a newer one.
+  const asked = useRef(0);
+  const shown = useRef(0);
+
   const load = useCallback(async () => {
+    const turn = ++asked.current;
     try {
       const data = await hearthApi.get<Snapshot>();
+      if (turn < shown.current) return;
+      shown.current = turn;
       setState(data);
       setError("");
+      mark("workspace", true);
       const ids = new Set((data.deliveries || []).filter(d => d.kind === "result").map(d => d.id));
       const fresh = seen.current && [...ids].some(id => !seen.current!.has(id));
       if (fresh && !document.hidden && data.prefs.sound && !inQuietHours(data.prefs)) void chime();
       seen.current = ids;
     } catch (e) {
+      if (turn < shown.current) return;
       setError((e as Error).message);
+      mark("workspace", false);
     }
+  }, [mark]);
+
+  const acceptPrefs = useCallback((prefs: Snapshot["prefs"]) => {
+    shown.current = ++asked.current;
+    setState(now => now && { ...now, prefs });
   }, []);
+  const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
   const loadContext = useCallback(async () => {
     const epoch = rosterEpoch.current;
@@ -106,10 +136,14 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       setGroups(teams);
       setUser(session.user_id);
       setUserName(sessionName(session));
+      hobsFailed.current = false;
+      mark("hobs", true);
     } catch (e) {
       setError((e as Error).message);
+      hobsFailed.current = true;
+      mark("hobs", false);
     }
-  }, []);
+  }, [mark]);
 
   const updateRoster = useCallback((update: (bots: Bot[]) => Bot[]) => { rosterEpoch.current++; setRoster(update); }, []);
 
@@ -117,38 +151,52 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     void loadContext();
     void load();
     const timer = setInterval(() => {
-      if (!document.hidden) void load();
+      if (document.hidden) return;
+      void load();
+      if (hobsFailed.current) void loadContext();
     }, 2200);
     return () => clearInterval(timer);
   }, [load, loadContext]);
 
+  const refresh = useCallback(async () => {
+    const turn = ++rounds.current;
+    // An older answer arriving late is dropped.
+    const latest = (source: "approvals" | "activity") => turn >= answered.current[source] && !!(answered.current[source] = turn);
+    await Promise.all([
+      loadApprovals().then(({ records, partial }) => {
+        if (!latest("approvals")) return;
+        // A cut-short read keeps what was already known.
+        setApprovals(before => partial ? [...records, ...before.filter(old => !records.some(r => r.id === old.id))] : records);
+        mark("approvals", !partial);
+      }, () => { if (latest("approvals")) mark("approvals", false); }),
+      api.activity(ACTIVITY_LIMIT).then(items => {
+        if (!latest("activity")) return;
+        setWork(items);
+        mark("activity", items.length < ACTIVITY_LIMIT);
+      }, () => { if (latest("activity")) mark("activity", false); }),
+    ]);
+  }, [mark]);
+
   useEffect(() => {
-    let live = true;
-    const refresh = () => {
-      void api.taskApprovals().then(data => {
-        if (live) setApprovals(data.records || []);
-      }).catch(() => {});
-      void api.activity(120).then(data => {
-        if (live) setWork(data);
-      }).catch(() => {});
-    };
-    refresh();
+    void refresh();
     const interval = setInterval(() => {
-      if (!document.hidden) refresh();
+      if (!document.hidden) void refresh();
     }, 7000);
     const completed = () => {
-      refresh();
+      void refresh();
       void loadContext();
     };
+    const decided = () => void refresh();
     window.addEventListener("lobslaw:chat-completed", completed);
-    window.addEventListener(TASK_DECIDED, refresh);
+    window.addEventListener(TASK_DECIDED, decided);
     return () => {
-      live = false;
       clearInterval(interval);
       window.removeEventListener("lobslaw:chat-completed", completed);
-      window.removeEventListener(TASK_DECIDED, refresh);
+      window.removeEventListener(TASK_DECIDED, decided);
     };
-  }, [loadContext]);
+  }, [refresh, loadContext]);
+
+  const check = useCallback(async () => { await Promise.all([load(), loadContext(), refresh()]); }, [load, loadContext, refresh]);
 
   async function mutate<T,>(path: string, value: unknown) {
     const result = await hearthApi.post<T>(path, value);
@@ -172,10 +220,9 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const [topActions, setTopActions] = useState<HTMLDivElement | null>(null);
 
   const desk = {
-    state, user, team, bots, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads,
+    state, user, team, bots, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob,
-    debug, setDebug, // Both go with the Settings switch for the old panel.
-    showDailyBrief: true, setShowDailyBrief: (_: boolean) => {}, topActions, setTopActions,
+    debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,
     jobDraft, jobAttempts, keepJob: (draft: JobDraft) => { keptJob.current = draft; }, closeJob: () => setJobDraft(undefined),
   };
