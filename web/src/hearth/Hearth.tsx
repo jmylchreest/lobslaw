@@ -1,4 +1,4 @@
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Markdown } from "../components/Markdown";
@@ -14,7 +14,7 @@ import { HobChat } from "./HobChat";
 import { PutBackButton } from "../features/chat-panel";
 import { Beside } from "../frame/beside";
 import { TeachOnce } from "./TeachOnce";
-import { botName, clock, hobRole, isActiveJob, isSampleRequest, requestCopy } from "./presentation";
+import { botName, chatPath, clock, hobRole, isActiveJob, isSampleRequest, requestCopy } from "./presentation";
 import { RequestActions } from "./ApprovalDrawer";
 import { HobManage, removeHob, setWorking } from "./HobManage";
 import "../ui/styles/tokens.css";
@@ -53,13 +53,17 @@ export function LegacyAssignment(){
 }
 
 export function Conversation(){
-  const {botId}=useParams();const {bots,user,inbox,topActions}=useDesk();
+  const {botId}=useParams();const {bots,user,inbox,topActions,team,coordinator}=useDesk();
   const ready=!!user;
   const [,setParams]=useSearchParams();
   const location=useLocation();const beside=use(Beside);
   // Set when this page was opened from the panel.
   const from=(location.state as {panelFrom?:string}|null)?.panelFrom;
   const bot=bots.find(b=>b.id===botId);
+  // Which workshop this conversation was last seen in.
+  const seen=useRef<{bot?:string;team?:string}>({});
+  useEffect(()=>{if(bot)seen.current={bot:bot.id,team:team?.id}},[bot?.id,team?.id]);
+  if(!bot&&ready&&seen.current.bot===botId&&seen.current.team!==team?.id)return <Navigate to={chatPath(coordinator?.id)} replace/>;
   if(!bot)return <div className="hb-page"><h1>{ready?"Conversation unavailable":"Opening the conversation…"}</h1>{ready&&<Link className="hb-btn primary" to="/">Back to Home</Link>}</div>;
   const detach=()=>setParams(current=>{const next=new URLSearchParams(current);next.delete("report");next.delete("version");return next},{replace:true,state:location.state});
   const decisions=inbox.needsYou>0?<Link className="hb-decision-pill" to="/">{inbox.needsYou} {inbox.needsYou===1?"decision":"decisions"} waiting</Link>:undefined;

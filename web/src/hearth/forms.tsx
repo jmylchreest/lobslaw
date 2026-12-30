@@ -338,7 +338,7 @@ export function GiveJob() {
           <fieldset className="hb-sb-field hb-sb-deliver">
             <legend>Deliver as</legend>
             <div className="hb-sb-pills">
-              <span className="hb-sb-always">Inbox note, always</span>
+              <span className="hb-sb-always">Note in Files, always</span>
               {deliveryFormats.map((format) => (
                 <button
                   type="button"

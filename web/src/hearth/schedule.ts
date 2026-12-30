@@ -19,7 +19,7 @@ export const cadenceOptions: readonly { value: Cadence; label: string; sampleOnl
   { value: "quick", label: "Every 30 seconds · test", sampleOnly: true },
 ];
 
-/** File formats a schedule can attach; none means a note in the Inbox. */
+/** File formats a schedule can attach; none means a note in Files. */
 export const deliveryFormats = [{ value: "pdf", label: "PDF" }, { value: "csv", label: "CSV" }, { value: "md", label: "Markdown" }] as const;
 
 const dailyBrief = hobStarters.find(starter => starter.name === "Daily Brief")!;
@@ -96,12 +96,12 @@ export function cadencePhrase(form: Pick<ScheduleTimingForm, "cadence" | "time" 
   }
 }
 
-/** What lands in the Inbox: a note, or the chosen files. */
+/** What lands in Files: a note, or the chosen files. */
 export function deliveryPhrase(formats: readonly string[]) {
   const names = deliveryFormats.filter(f => formats.includes(f.value)).map(f => f.label);
-  if (!names.length) return "a note in your Inbox";
-  if (names.length > 1) return `${list(names)} files in your Inbox`;
-  return names[0] === "Markdown" ? "a Markdown file in your Inbox" : `a ${names[0]} in your Inbox`;
+  if (!names.length) return "a note in Files";
+  if (names.length > 1) return `${list(names)} files in Files`;
+  return names[0] === "Markdown" ? "a Markdown file in Files" : `a ${names[0]} in Files`;
 }
 
 export type SentencePart = { text: string; strong?: boolean };

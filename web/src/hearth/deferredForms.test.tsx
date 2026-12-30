@@ -93,7 +93,6 @@ vi.mock("../frame/DeskProvider", () => ({
     mutate: harness.mutate,
     setMessage: harness.message,
     setDebug: vi.fn(),
-    setShowDailyBrief: vi.fn(),
   }),
 }));
 vi.mock("../ui/button", () => ({
@@ -417,11 +416,11 @@ describe("schedule builder", () => {
     expect(harness.setters[9]).toHaveBeenCalledWith("Choose at least one day.");
   });
 
-  it("starts with a PDF alongside the Inbox note, marked with a check", () => {
+  it("starts with a PDF alongside the note in Files, marked with a check", () => {
     const html = renderToStaticMarkup(<GiveJob />);
     expect(html).toMatch(/<button type="button" class="hb-sb-option mono" aria-pressed="true"><svg[^>]*>.*?<\/svg>PDF<\/button>/);
     expect(html).toContain('<button type="button" class="hb-sb-option mono" aria-pressed="false">CSV</button>');
-    expect(html).toContain('<span class="hb-sb-always">Inbox note, always</span>');
+    expect(html).toContain('<span class="hb-sb-always">Note in Files, always</span>');
   });
 
   it("opens with Once chosen when New job is scheduled for later, and with Daily otherwise", () => {
