@@ -19,7 +19,6 @@
   .hb-thread-group .hb-channel-link { display: flex; align-items: center; min-height: 44px; }
 }
 
-
 .hb-job-thread .room-nm { min-width: 0; }
 .hb-job-thread .room-nm h1 { min-width: 0; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
 .hb-thread-id { flex: none; color: var(--hb-muted); font: 400 var(--hb-text-small)/1 var(--hb-mono); }

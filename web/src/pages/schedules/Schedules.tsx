@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import { request } from "../../api";
-import { pollSerially, Switch, useAsyncAction } from "../../components/ui";
+import { useRef } from "react";
+import { Switch, useAsyncAction } from "../../components/ui";
 import { RunHistory } from "../../features/run-history";
 import { WeekColumns, WeekList, type WeekColumn } from "../../features/week-ahead";
 import { useDesk } from "../../frame/DeskProvider";
 import { HobPortrait } from "../../hearth/HobPortrait";
-import { date, type Monitor, type RoutineHistory } from "../../hearth/model";
+import { date, type Monitor } from "../../hearth/model";
 import { botName } from "../../hearth/presentation";
 import { cadenceShort, routineFrequency, scheduleSuggestions, scheduleZone, weekAhead } from "../../hearth/schedule";
 import { receiptCadence } from "../../hearth/scheduleReceiptTime";
 import { usePhoneLayout } from "../../hearth/WorkspaceHeader";
+import { useRoutineHistories } from "../../hearth/useRoutineHistories";
 import { moveFocus } from "../../lib/focus";
 import { PanelPage } from "../../templates/panel-page";
 import { Button } from "../../ui/button";
@@ -20,33 +20,11 @@ import { NoticeBar } from "../../ui/notice-bar";
 import { Row, RowActions, RowList } from "../../ui/row-list";
 import { Section } from "../../ui/section";
 
-const routineHistoryPollMs = 30_000;
-
 export function Schedules() {
   const { state, team, bots, mutate, setMessage } = useDesk();
   const phone = usePhoneLayout();
   const zone = scheduleZone(state.prefs.timezone);
-  const [histories, setHistories] = useState<RoutineHistory[]>([]);
-  const [historyError, setHistoryError] = useState(false);
-  // Routine history changes at most once per run, so it polls slowly, one read at a time.
-  useEffect(() => {
-    const controller = new AbortController();
-    const stop = pollSerially(async () => {
-      try {
-        setHistories(await request<RoutineHistory[]>("/v1/hearth/routine-history", { signal: controller.signal }));
-        setHistoryError(false);
-      } catch {
-        if (!controller.signal.aborted) {
-          setHistories([]);
-          setHistoryError(true);
-        }
-      }
-    }, routineHistoryPollMs);
-    return () => {
-      stop();
-      controller.abort();
-    };
-  }, []);
+  const { histories, failed: historyError } = useRoutineHistories();
 
   // The server lists these in no fixed order.
   const schedules = (state.schedules || []).filter(a => !team || a.team === team.id).sort((a, b) => a.time.localeCompare(b.time) || a.title.localeCompare(b.title));

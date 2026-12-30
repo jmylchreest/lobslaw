@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { InboxItem, TaskApproval } from "../api";
 import type { DailyAgenda, Delivery, Job, Routine, Snapshot } from "../hearth/model";
-import { comingUp, laterRows, newForYou, underway } from "./today";
+import { comingUp, laterRows, newForYou, runTime, underway } from "./today";
 
 const now = Date.parse("2026-12-09T12:00:00Z");
 const job = (id: string, fields: Partial<Job> = {}): Job => ({ id, title: id, outcome: "", bot: "fern", team: "ours", context: "", formats: [], created: "2026-12-09T11:50:00Z", state: "waiting", ...fields });
@@ -96,4 +96,18 @@ it("offers unread work first, then what arrived today", () => {
   const read = newForYou(snapshot({ deliveries: [delivery("faq", { title: "Questions", read: true }), delivery("old", { read: true, date: "2026-12-07T07:00:00Z" })] }), "ours", now);
   expect([read.title, read.unread, read.items.map(item => item.key)]).toEqual(["Delivered today", false, ["faq"]]);
   expect(newForYou(snapshot(), "ours", now).items).toEqual([]);
+});
+
+it("leaves a one-off that has already run out of what is coming up", () => {
+  const state = snapshot({ schedules: [
+    routine("ran", "2026-12-01T09:00:00Z", { cadence: "once", completed: "2026-12-01T09:00:05Z" }),
+    routine("zero", "2026-12-10T09:00:00Z", { completed: "0001-01-01T00:00:00Z" }),
+    routine("next", "2026-12-11T09:00:00Z"),
+  ] });
+  expect(comingUp(state, "ours").map(run => run.id)).toEqual(["zero", "next"]);
+});
+
+it("dates a run a week or more away, where a weekday would mislead", () => {
+  expect(runTime("2026-12-15T06:30:00Z", now, "UTC")).toBe("Tue 06:30");
+  expect(runTime("2026-12-16T06:30:00Z", now, "UTC")).toBe("16 Dec 06:30");
 });

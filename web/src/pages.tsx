@@ -30,7 +30,8 @@ function InboxAddress() {
 }
 
 function OldJobsAddress() {
-  return <Navigate to={jobsAddress(useLocation().search)} replace />;
+  const { pathname, search } = useLocation();
+  return <Navigate to={jobsAddress(pathname, search)} replace />;
 }
 
 /** A delivery with a saved file reads as that report. */

@@ -8,7 +8,7 @@ import { PendingRequestCard } from "./ApprovalDrawer";
 import { useDesk } from "../frame/DeskProvider";
 import { HobPortrait as Portrait } from "./HobPortrait";
 import type { MessageFile } from "../uploads";
-import { chatRequests, chatWorkEntries, hearthJobEntries, safeTitle, sendReply, threadLabel, threadName, threadPath, type JobThread, type ThreadEntry } from "./jobThreads";
+import { chatRequests, chatWorkEntries, hearthJobEntries, safeTitle, sendReply, threadLabel, threadName, threadPath, type JobThread, type ThreadEntry, ALL_JOBS_PATH } from "./jobThreads";
 import { botName, deliveryKind, deliveryTag, fileKilobytes, listTime, plainText } from "./presentation";
 import { personName } from "./WorkspaceIdentity";
 
@@ -29,7 +29,7 @@ export function JobThreadRows({ threads, current, labelId }: { threads: readonly
   return <div className="hb-thread-group" role="group" aria-labelledby={labelId}>
     <div className="hb-eyebrow" id={labelId}>Job threads</div>
     {threads.map(thread => <ThreadRow key={thread.id} thread={thread} current={thread.id === current} />)}
-    <Link className="hb-channel-link" to="/jobs">All jobs</Link>
+    <Link className="hb-channel-link" to={ALL_JOBS_PATH}>All jobs</Link>
   </div>;
 }
 
@@ -38,7 +38,7 @@ export function JobThreadView() {
   const { threadId = "" } = useParams();
   const { threads } = useDesk();
   const thread = threads.find(t => t.id === threadId);
-  if (!thread) return <div className="hb-page"><h1>Job not found</h1><p>This job isn’t in the workshop now.</p><Link className="hb-btn primary" to="/jobs">All jobs</Link></div>;
+  if (!thread) return <div className="hb-page"><h1>Job not found</h1><p>This job isn’t in the workshop now.</p><Link className="hb-btn primary" to={ALL_JOBS_PATH}>All jobs</Link></div>;
   return <ThreadRoom key={thread.id} thread={thread} />;
 }
 

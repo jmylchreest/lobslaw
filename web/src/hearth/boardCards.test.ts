@@ -15,6 +15,8 @@ const live = (steps: LiveJob["steps"], id = "turn-1"): LiveJob => ({ id, steps, 
 const threadsOf = (jobs: Job[], work: LiveJob[] = []) => jobThreads({ jobs, live: work, lead: "bracken", deliveries: [] });
 const one = (fields: Partial<Job>) => threadsOf([job(fields)])[0];
 
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 describe("the Board's columns", () => {
   it("puts waiting work in Needs you, open work in In progress and finished work, however it ended, in Finished", () => {
     expect(boardColumn(one({ state: "waiting", task: "t" }))).toBe("needs");
@@ -35,10 +37,16 @@ describe("the job filters", () => {
   it("narrows finished work by when it ended, and never hides an open job", () => {
     const endedAt = (ended: number) => one({ state: "delivered", created: iso(local(1, 8)), ended: iso(ended) });
     const today = endedAt(local(10, 0, 1)), lastWeek = endedAt(local(4, 10)), older = endedAt(local(1, 10));
-    expect(inBoardTime(one({ created: iso(local(1, 8)) }), "today", now)).toBe(true);
-    expect([today, lastWeek, older].map(t => inBoardTime(t, "today", now))).toEqual([true, false, false]);
-    expect([today, lastWeek, older].map(t => inBoardTime(t, "week", now))).toEqual([true, true, false]);
-    expect([today, lastWeek, older].map(t => inBoardTime(t, "all", now))).toEqual([true, true, true]);
+    expect(inBoardTime(one({ created: iso(local(1, 8)) }), "today", now, zone)).toBe(true);
+    expect([today, lastWeek, older].map(t => inBoardTime(t, "today", now, zone))).toEqual([true, false, false]);
+    expect([today, lastWeek, older].map(t => inBoardTime(t, "week", now, zone))).toEqual([true, true, false]);
+    expect([today, lastWeek, older].map(t => inBoardTime(t, "all", now, zone))).toEqual([true, true, true]);
+  });
+
+  it("takes today from the workspace's zone, not the browser's", () => {
+    const at = Date.parse("2026-12-09T12:00:00Z"), ended = Date.parse("2026-12-08T23:30:00Z");
+    expect(inBoardTime({ ended }, "today", at, "Asia/Tokyo")).toBe(true);
+    expect(inBoardTime({ ended }, "today", at, "UTC")).toBe(false);
   });
 
   it("narrows finished work by when it ended, and keeps how it ended", () => {
@@ -49,7 +57,7 @@ describe("the job filters", () => {
       job({ id: "done-today", state: "delivered", created: iso(local(10, 6)), ended: iso(local(10, 7)) }),
       job({ id: "still-open", created: iso(local(1, 8)) }),
     ]);
-    const done = (time: "today" | "week" | "all") => boardColumns(threads, { time, hob: "", now }).done.map(({ thread }) => [thread.id, thread.state]);
+    const done = (time: "today" | "week" | "all") => boardColumns(threads, { time, hob: "", now, zone }).done.map(({ thread }) => [thread.id, thread.state]);
     const today = [["denied-today", "denied"], ["done-today", "done"]], week = [...today, ["failed-tuesday", "failed"]];
     expect(done("today")).toEqual(today);
     expect(done("week")).toEqual(week);
@@ -72,10 +80,10 @@ describe("the job filters", () => {
       job({ id: "done-late", state: "delivered", created: iso(local(10, 5)) }),
     ]);
     const ids = (columns: ReturnType<typeof boardColumns>) => Object.fromEntries(Object.entries(columns).map(([key, cards]) => [key, cards.map(card => card.thread.id)]));
-    expect(ids(boardColumns(threads, { time: "week", hob: "", now }))).toEqual({ needs: ["new-wait", "old-wait"], progress: ["pip-work", "month-old"], done: ["done-late", "done-early"] });
-    expect(ids(boardColumns(threads, { time: "all", hob: "", now })).progress).toEqual(["pip-work", "month-old"]);
-    expect(ids(boardColumns(threads, { time: "today", hob: "", now }))).toEqual({ needs: ["new-wait", "old-wait"], progress: ["pip-work", "month-old"], done: ["done-late", "done-early"] });
-    expect(ids(boardColumns(threads, { time: "all", hob: "pip", now }))).toEqual({ needs: [], progress: ["pip-work"], done: [] });
+    expect(ids(boardColumns(threads, { time: "week", hob: "", now, zone }))).toEqual({ needs: ["new-wait", "old-wait"], progress: ["pip-work", "month-old"], done: ["done-late", "done-early"] });
+    expect(ids(boardColumns(threads, { time: "all", hob: "", now, zone })).progress).toEqual(["pip-work", "month-old"]);
+    expect(ids(boardColumns(threads, { time: "today", hob: "", now, zone }))).toEqual({ needs: ["new-wait", "old-wait"], progress: ["pip-work", "month-old"], done: ["done-late", "done-early"] });
+    expect(ids(boardColumns(threads, { time: "all", hob: "pip", now, zone }))).toEqual({ needs: [], progress: ["pip-work"], done: [] });
   });
 });
 

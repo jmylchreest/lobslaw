@@ -84,6 +84,9 @@ export function jobThreads({ jobs, live, lead, deliveries }: {
   return threads.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
 }
 
+/** Every job, finished ones of any age included. */
+export const ALL_JOBS_PATH = "/jobs?time=all";
+
 /** A thread's address in the console. */
 export const threadPath = (id: string) => `/threads/${encodeURIComponent(id)}`;
 

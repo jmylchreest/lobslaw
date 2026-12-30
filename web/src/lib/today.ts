@@ -3,6 +3,7 @@ import type { DailyAgenda, Snapshot } from "../hearth/model";
 import { jobProgress, jobStepTitle, liveJobsForRoom } from "../hearth/liveJobs";
 import { groupDeliveries, isActiveJob } from "../hearth/presentation";
 import { progressForWork, progressView, serverNow } from "../hearth/progress";
+import { runWhen } from "./when";
 
 /** Operators connect Google Calendar on the node; Home links to their guide. */
 export const CALENDAR_GUIDE = "https://github.com/jmylchreest/lobslaw/blob/main/docs/user/features/google-calendar.md";
@@ -34,7 +35,7 @@ export function newForYou(state: Snapshot, team: string | undefined, now: number
 
 export function comingUp(state: Snapshot, team: string | undefined) {
   return (state.schedules ?? [])
-    .filter(schedule => !schedule.paused && (!team || schedule.team === team) && !schedule.next.startsWith("0001") && Number.isFinite(Date.parse(schedule.next)))
+    .filter(schedule => !schedule.paused && (!schedule.completed || schedule.completed.startsWith("0001")) && (!team || schedule.team === team) && !schedule.next.startsWith("0001") && Number.isFinite(Date.parse(schedule.next)))
     .sort((a, b) => Date.parse(a.next) - Date.parse(b.next));
 }
 
@@ -74,11 +75,8 @@ function timeIn(value: string, zone?: string) {
   catch { return new Date(value).toLocaleTimeString([], options); }
 }
 
-/** A run's time, with its weekday when it is not today. */
-export function runTime(next: string, now: number, zone: string) {
-  if (agendaDay(Date.parse(next), zone) === agendaDay(now, zone)) return timeIn(next, zone);
-  return `${new Date(next).toLocaleDateString([], { weekday: "short", timeZone: zone })} ${timeIn(next, zone)}`;
-}
+/** A run's time, with its weekday or date when it is not today. */
+export const runTime = (next: string, now: number, zone: string) => runWhen(Date.parse(next), now, zone);
 
 /** Calendar events and scheduled runs in time order, titled for what they cover. */
 export function laterRows(state: Snapshot, team: string | undefined, agenda: DailyAgenda | undefined, now: number, zone: string) {

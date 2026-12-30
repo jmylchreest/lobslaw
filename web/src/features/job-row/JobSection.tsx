@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { Fragment, useId, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { HobPortrait } from "../../hearth/HobPortrait";
 import type { JobRow } from "../../lib/jobRows";
@@ -19,7 +19,7 @@ function Row({ row: { bot, hob, title, to, detail, end, tone } }: { row: JobRow 
   return <li className={`hb-job-row${tone ? ` ${tone}` : ""}`}>
     <Link to={to} aria-labelledby={`${id}-title`} aria-describedby={`${id}-detail ${id}-end ${id}-hob`}>
       <HobPortrait bot={bot} size={40} />
-      <span className="hb-job-words"><strong id={`${id}-title`}><bdi>{title}</bdi></strong><span id={`${id}-detail`}><bdi>{detail}</bdi></span></span>
+      <span className="hb-job-words"><strong id={`${id}-title`}><bdi>{title}</bdi></strong><span id={`${id}-detail`}>{detail.map((part, i) => <Fragment key={i}>{i > 0 && " · "}<bdi>{part}</bdi></Fragment>)}</span></span>
       <span className="hb-job-end" id={`${id}-end`}>{end}</span>
       <span className="sr-only" id={`${id}-hob`}>{hob}</span>
     </Link>

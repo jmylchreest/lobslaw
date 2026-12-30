@@ -9,10 +9,12 @@ export function inboxAddress(search: string) {
 }
 
 /** Where the old Board and All jobs land. The Board's open job becomes its own page. */
-export function jobsAddress(search: string) {
+export function jobsAddress(path: string, search: string) {
   const query = new URLSearchParams(search);
   const job = query.get("job");
   query.delete("job");
+  // All jobs listed every job, so it opens on all time.
+  if (!job && path.startsWith("/threads")) query.set("time", "all");
   const rest = query.toString();
   return `${job ? `/threads/${encodeURIComponent(job)}` : "/jobs"}${rest ? `?${rest}` : ""}`;
 }
