@@ -24,7 +24,7 @@ async function freePort() {
 // Runs the checks against a fresh workshop, then fails on any page error or blocked script.
 export async function workshop(checks) {
   const listen = `127.0.0.1:${await freePort()}`, origin = `http://${listen}`;
-  const data = await mkdtemp(join(tmpdir(), "hob-flow-"));
+  const data = await mkdtemp(join(process.env.HOB_FLOW_DATA ?? tmpdir(), "hob-flow-"));
   const server = spawn(process.env.HOB_PREVIEW_BIN || fromRepo("bin/hob-preview"), ["-listen", listen, "-data", data, "-assets", fromRepo("internal/gateway/ui/dist")], { stdio: "inherit" });
   // Runs however the script ends, Ctrl+C included.
   process.on("exit", () => {
