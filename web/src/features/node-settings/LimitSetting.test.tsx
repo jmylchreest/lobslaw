@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type SettingRow } from "../../api";
-import { applyChange, idle, unlimited } from "./change";
+import { applyChange, idle, seen, underway, unlimited } from "./change";
 import { FileSetting } from "./FileSetting";
 import { LimitSetting } from "./LimitSetting";
 
@@ -60,7 +60,7 @@ describe("applyChange", () => {
     api.setSetting.mockImplementation(async () => { order.push("put"); return { revision: 10 }; });
     const accept = vi.fn(() => order.push("accept"));
     const out = await change(tools, "save", "40", accept, vi.fn(async () => { order.push("reload"); }));
-    expect(api.setSetting).toHaveBeenCalledWith(tools.key, 40, 9);
+    expect(api.setSetting).toHaveBeenCalledWith(tools.key, 40, 9, expect.any(AbortSignal));
     expect(accept).toHaveBeenCalledWith({ key: tools.key, value: 40, source: "stored" });
     expect(order).toEqual(["put", "accept", "reload"]);
     expect(out).toMatchObject({ status: "saved" });
@@ -96,6 +96,44 @@ describe("applyChange", () => {
     expect(out).toMatchObject({ status: "error", message: expect.stringContaining("Someone else changed this first") });
   });
 
+  it("takes a lost answer as saved when the value is there", async () => {
+    const row = { ...tools, value: 31 };
+    let now: SettingRow = row;
+    api.settings.mockImplementation(async () => ({ revision: 3, can_write: true, settings: [now] }));
+    api.setSetting.mockImplementation(async (_key, value) => { now = { ...row, value, source: "stored" }; throw new TypeError("Failed to fetch"); });
+    expect(await change(row, "save", "40")).toMatchObject({ status: "saved" });
+  });
+
+  it("does not blame anyone for our own write found on a second try", async () => {
+    const row = { ...tools, value: 32 };
+    let down = false, now: SettingRow = row;
+    api.settings.mockImplementation(async () => { if (down) throw new TypeError("Failed to fetch"); return { revision: 3, can_write: true, settings: [now] }; });
+    api.setSetting.mockImplementationOnce(async (_key, value) => { now = { ...row, value, source: "stored" }; down = true; throw new TypeError("Failed to fetch"); });
+    expect(await change(row, "save", "40")).toMatchObject({ status: "error", message: "Could not reach this node. Try again in a moment." });
+    down = false;
+    expect(await change(row, "save", "45")).toMatchObject({ status: "saved" });
+  });
+
+  it("warns again once someone else's value has been seen", async () => {
+    const row = { ...tools, value: 33 };
+    reads(3, row);
+    await change(row, "save", "50");
+    const theirs: SettingRow = { ...row, value: 60, source: "stored" };
+    seen([theirs]);
+    reads(5, { ...theirs, value: 50 });
+    expect(await change(theirs, "save", "70")).toMatchObject({ status: "error", message: expect.stringContaining("Someone else changed this first") });
+  });
+
+  it("knows when a write is on its way", async () => {
+    const row = { ...tools, value: 34 };
+    reads(3, row);
+    const saving = change(row, "save", "40");
+    expect(underway()).toBeDefined();
+    await saving;
+    await Promise.resolve();
+    expect(underway()).toBeUndefined();
+  });
+
   it("says the range in plain words without calling the node", async () => {
     for (const value of ["900", "0"]) {
       expect(await change(tools, "save", value)).toMatchObject({ status: "error", invalid: true, draft: value, message: "Enter a whole number from 1 to 500." });
@@ -108,7 +146,7 @@ describe("applyChange", () => {
     const row = { ...tools, value: 28, min: 0 };
     reads(4, row);
     await change(row, "save", "");
-    expect(api.setSetting).toHaveBeenCalledWith(row.key, 0, 4);
+    expect(api.setSetting).toHaveBeenCalledWith(row.key, 0, 4, expect.any(AbortSignal));
     expect(unlimited(tools)).toBe(false);
     expect(unlimited({ ...tools, value: 0 })).toBe(true);
   });
@@ -129,7 +167,7 @@ describe("applyChange", () => {
     reads(5, stored);
     const accept = vi.fn();
     const out = await change(stored, "reset", "", accept);
-    expect(api.clearSetting).toHaveBeenCalledWith(stored.key, 5);
+    expect(api.clearSetting).toHaveBeenCalledWith(stored.key, 5, expect.any(AbortSignal));
     expect(accept).toHaveBeenCalledWith({ key: stored.key, value: 25, source: "file" });
     expect(out).toMatchObject({ status: "saved", message: "Back to the config.toml value." });
   });

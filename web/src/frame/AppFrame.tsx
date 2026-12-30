@@ -26,7 +26,7 @@ import { useChatBeside } from "./useChatBeside";
 const applePlatform = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function AppFrame({ pages }: { pages: readonly Page[] }) {
-  const { state, error, retry, message, setMessage, groups, team, setGroup, userName, bots, coordinator, inbox: summary, approvals: teamApprovals, work, threads, mutate, newJob, jobDraft, jobAttempts, keepJob, closeJob, setDock, dock, setTopActions } = useFrameDesk();
+  const { state, error, retry, message, setMessage, groups, team, setGroup, userName, bots, coordinator, inbox: summary, approvals: teamApprovals, work, threads, mutate, newJob, jobDraft, jobAttempts, keepJob, closeJob, setDock, dock, setTopActions, prefSaving } = useFrameDesk();
   // Schedules has its own pause note.
   const onSchedules = !!useMatch({ path: "/schedules", end: true });
   const [commandOpen, setCommandOpen] = useState(false);
@@ -94,7 +94,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
               {docking && <button type="button" className="hb-dock-toggle" aria-pressed={dock} aria-keyshortcuts="Meta+J Control+J" onClick={() => setDock(open => !open)}>
                 <Icon name="chat" size={14}/><span>Chat</span><kbd aria-hidden="true">{applePlatform() ? "⌘J" : "Ctrl J"}</kbd>
               </button>}
-              <AccountMenu name={userName} demo={state.demo} groups={groups} team={team} onGroupChange={setGroup}/>
+              <AccountMenu name={userName} demo={state.demo} groups={groups} team={team} onGroupChange={setGroup} settled={prefSaving.settled}/>
             </div>
           </header>
         )}

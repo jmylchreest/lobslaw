@@ -34,7 +34,7 @@ export interface Snapshot { jobs:Job[]|null; artifacts:Artifact[]|null; deliveri
 
 export const hearthApi = {
   get: <T>(path = "", signal?: AbortSignal) => request<T>(`/v1/hearth${path ? `/${path}` : ""}`, { signal }),
-  post: <T>(path:string, value:unknown) => request<T>(`/v1/hearth/${path}`,{method:"POST",body:JSON.stringify(value)}),
+  post: <T>(path:string, value:unknown, signal?: AbortSignal) => request<T>(`/v1/hearth/${path}`,{method:"POST",body:JSON.stringify(value),signal}),
 };
 export const previewSchedule = (input:ScheduleRequest) => hearthApi.post<SchedulePreview>("preview-schedule", input);
 export const searchWorkspace = (q:string, signal?:AbortSignal) => hearthApi.get<SearchResponse>(`search?${new URLSearchParams({ q })}`, signal);
