@@ -7,7 +7,7 @@ import "./running-card.css";
 const SHOWN = 4;
 
 /** What is running now, with the latest each hob reported. */
-export function RunningCard({ jobs }: { jobs: readonly UnderwayJob[] }) {
+export function RunningCard({ jobs, empty = "Nothing running." }: { jobs: readonly UnderwayJob[]; empty?: string }) {
   return <Card title="Running" foot={<Link to="/threads">See all jobs</Link>}>
     {jobs.length ? <ul className="hb-running">
       {jobs.slice(0, SHOWN).map(job => {
@@ -17,7 +17,7 @@ export function RunningCard({ jobs }: { jobs: readonly UnderwayJob[] }) {
           {job.percent !== undefined && <ProgressBar percent={job.percent} label={`${job.title} progress`} />}
         </li>;
       })}
-    </ul> : <p>Nothing running.</p>}
+    </ul> : <p>{empty}</p>}
     {jobs.length > SHOWN && <p>And {jobs.length - SHOWN} more.</p>}
   </Card>;
 }

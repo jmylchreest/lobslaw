@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { PushControls } from "../../components/PushControls";
 import { useAsyncAction } from "../../components/ui";
 import { useDesk } from "../../frame/DeskProvider";
@@ -8,7 +8,7 @@ import { Button } from "../../ui/button";
 import { Field } from "../../ui/field";
 import { Section } from "../../ui/section";
 import { SelectPill } from "../../ui/select-pill";
-import { SettingRow, type ControlProps } from "../../ui/setting-row";
+import { Extras, SettingRow, type ControlProps } from "../../ui/setting-row";
 import { Toggle } from "../../ui/toggle";
 import { finished, quietProblem, type Typed } from "./typed";
 import { usePreferences } from "./usePreferences";
@@ -21,6 +21,7 @@ export function ReachingYou() {
   // Typed fields save on leaving them, not on each keystroke.
   const [typed, setTyped] = useState<Typed>({});
   const [held, setHeld] = useState("");
+  const quietNote = useId();
   const { run: runSound } = useAsyncAction();
   const quiet = !!(prefs.quietStart || prefs.quietEnd);
   const zone = timeZoneOrBrowser(prefs.timezone);
@@ -39,7 +40,7 @@ export function ReachingYou() {
     if (keys.includes("quietStart")) setHeld(patch ? "" : quietProblem({ ...prefs, ...typed }));
     if (!patch) return;
     setTyped(now => Object.fromEntries(Object.entries(now).filter(([key]) => !keys.includes(key as keyof Typed))));
-    if (keys.some(key => patch[key] !== prefs[key])) save(keys[0] === "timezone" ? "timezone" : "quiet", patch);
+    if (keys.some(key => patch[key] !== undefined && patch[key] !== prefs[key])) save(keys[0] === "timezone" ? "timezone" : "quiet", patch);
   }
 
   // A finished value is saved when the page goes, as with Back.
@@ -62,6 +63,8 @@ export function ReachingYou() {
     };
   }
 
+  const heldProps = { "aria-invalid": !!held || undefined, "aria-describedby": held ? quietNote : undefined };
+
   function takeZone() {
     save("timezone", { timezone: zone });
     // The button goes once the zone is saved.
@@ -73,22 +76,22 @@ export function ReachingYou() {
     : <input ref={zoneList} required {...ids} {...typedProps("timezone")} />;
 
   return <Section title="Reaching you">
-    <SettingRow label="In-app Inbox" hint="Every file and decision stays here." control={<span>Always on</span>} />
+    <SettingRow label="In the app" hint="Files stay in Files, and decisions wait on Home." control={<span>Always on</span>} />
     <SettingRow label="Push notifications" hint="Notify this device when a job needs attention."
       control={ids => state.demo ? <span>Sample</span> : <PushControls userId={user} labelledBy={ids["aria-labelledby"]} />} />
     <Toggle label="Quiet hours" hint="Hold browser alerts, delivery sounds and Telegram task notices while work continues."
-      status={held ? { error: held } : status.quiet ?? {}} checked={quiet}
+      status={held && quiet ? { error: held } : status.quiet ?? {}} statusId={quietNote} checked={quiet}
       onChange={on => { setTyped({}); setHeld(""); save("quiet", on ? defaultQuietHours : { quietStart: "", quietEnd: "" }); }}>
       {quiet && <>
-        <Field label="Quiet from">{field => <input type="time" {...field} {...typedProps("quietStart")} />}</Field>
-        <Field label="Quiet until">{field => <input type="time" {...field} {...typedProps("quietEnd")} />}</Field>
+        <Field label="Quiet from">{field => <input type="time" {...field} {...heldProps} {...typedProps("quietStart")} />}</Field>
+        <Field label="Quiet until">{field => <input type="time" {...field} {...heldProps} {...typedProps("quietEnd")} />}</Field>
       </>}
     </Toggle>
     <SettingRow label="Time zone" hint="Schedules and quiet hours follow this zone." status={status.timezone ?? {}} control={zoneControl}>
-      {!saved.timezone && <>
+      {!saved.timezone && <Extras back={zoneList}>
         <span>Not saved yet. This is your browser’s zone.</span>
         <Button onClick={takeZone}>Use this zone</Button>
-      </>}
+      </Extras>}
     </SettingRow>
     <Toggle label="Delivery sound" hint="Play a soft sound for new deliveries." status={status.sound ?? {}}
       checked={prefs.sound} onChange={sound => save("sound", { sound })}>

@@ -342,5 +342,115 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await page.getByRole("heading", { name: "System settings", level: 1 }).waitFor({ timeout: 2000 });
   }, { live: true });
 
+  // Long waits are cut short, so a request with no answer is given up soon.
+  const hasty = page => page.addInitScript(() => {
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = ms => real(Math.min(ms, 1500));
+  });
+
+  await check("21 a save that gets no answer does not hold up the next", async ({ page, toggle, alert }) => {
+    await hasty(page);
+    let first = true;
+    await page.route("**/v1/hearth/settings", async route => {
+      if (!first) return route.continue();
+      first = false;
+    });
+    await page.reload();
+    await toggle("Delivery sound").click();
+    await toggle("Quiet hours").click();
+    await page.getByRole("status").filter({ hasText: "Saving…" }).first().waitFor();
+    await alert("This may not be saved. Could not reach this node.").waitFor();
+    await expect(toggle("Delivery sound")).toBeChecked();
+    await expect.poll(async () => (await prefs()).quietStart).toBe("");
+    assert.equal((await prefs()).sound, true);
+  });
+
+  await check("22 a limit that gets no answer does not hold the settings pages", async ({ page, row, away }) => {
+    await page.route(url => url.pathname.startsWith("/v1/settings/"), () => {});
+    const number = row("Tool calls in one turn").getByRole("spinbutton");
+    await number.fill("40");
+    await number.press("Enter");
+    await away();
+    await page.getByRole("region", { name: "Restart needed (config.toml)" }).waitFor({ timeout: 4000 });
+  }, { live: true });
+
+  await check("23 signing out waits for a save on its way", async ({ page, toggle, prefWrites }) => {
+    const writes = await prefWrites();
+    writes.delay = 700;
+    let out = false;
+    await page.route("**/v1/session", async route => {
+      if (route.request().method() !== "DELETE") return route.continue();
+      out = (await prefs()).quietStart === "";
+      await route.fulfill({ json: { status: "ok" } });
+    });
+    await toggle("Delivery sound").click();
+    await toggle("Quiet hours").click();
+    const reloaded = page.waitForEvent("load");
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await reloaded;
+    assert.ok(out, "signed out before the changes were saved");
+    assert.equal((await prefs()).sound, false);
+  }, { live: true });
+
+  await check("24 one quiet time leaves the other as someone else set it", async ({ page, from }) => {
+    await page.route(url => url.pathname === "/v1/hearth", async route => {
+      const response = await route.fetch(), body = await response.json();
+      // This tab has not seen the new end time yet.
+      await route.fulfill({ response, json: page.fresh ? body : { ...body, prefs: { ...body.prefs, quietEnd: "07:00" } } }).catch(() => {});
+    });
+    await page.reload();
+    await from.waitFor();
+    await post("/v1/hearth/settings", { ...usual, quietEnd: "08:00" });
+    page.fresh = true;
+    await from.fill("23:00");
+    await from.press("Enter");
+    await expect.poll(async () => (await prefs()).quietStart).toBe("23:00");
+    assert.equal((await prefs()).quietEnd, "08:00");
+  });
+
+  await check("25 a zone saved alongside hands focus to the list", async ({ page, toggle, zone, prefWrites }) => {
+    const writes = await prefWrites();
+    writes.delay = 700;
+    await toggle("Delivery sound").click();
+    await page.getByRole("button", { name: "Use this zone" }).focus();
+    await expect(page.getByRole("button", { name: "Use this zone" })).toHaveCount(0);
+    await expect(zone).toBeFocused();
+  }, { saved: { timezone: "" } });
+
+  await check("26 the page holds still where GitHub is not set up", async ({ page, toggle }) => {
+    await page.route("**/v1/github", async route => { await sleep(1000); await route.fulfill({ status: 404, json: { error: "not found" } }).catch(() => {}); });
+    await page.reload();
+    await page.getByText("Checking your connection…").waitFor();
+    const before = await toggle("Show the Today panel").boundingBox();
+    await page.getByText("GitHub is not set up on this node.").waitFor();
+    assert.deepEqual(await toggle("Show the Today panel").boundingBox(), before);
+  }, { live: true });
+
+  await check("27 a held quiet time is tied to its fields, and goes with them", async ({ from, until, alert }) => {
+    await from.fill("07:00");
+    await until.focus();
+    await alert("Start and end must be different.").waitFor();
+    for (const field of [from, until]) {
+      await expect(field).toHaveAttribute("aria-invalid", "true");
+      await expect(field).toHaveAccessibleDescription(/Start and end must be different\./);
+    }
+    await post("/v1/hearth/settings", { ...usual, quietStart: "", quietEnd: "" });
+    await expect(from).toHaveCount(0);
+    await expect(alert("Start and end must be different.")).toHaveCount(0);
+  });
+
+  await check("28 a limit whose answer is lost is still saved", async ({ page, row, limits }) => {
+    await page.route(url => url.pathname.startsWith("/v1/settings/"), async route => {
+      const { value } = route.request().postDataJSON();
+      limits.rows = limits.rows.map(r => r.key === toolsKey ? { ...r, value, source: "stored" } : r);
+      await route.abort();
+    });
+    const tools = row("Tool calls in one turn"), number = tools.getByRole("spinbutton");
+    await number.fill("40");
+    await number.press("Enter");
+    await tools.getByText("Saved. New turns will use it.").waitFor();
+    await expect(number).toHaveValue("40");
+  });
+
   assert.deepEqual(failures, []);
 });

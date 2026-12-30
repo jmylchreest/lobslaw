@@ -84,4 +84,3 @@ describe("impactText", () => {
       .toEqual(["Delete Fern? 1 queued job and 1 schedule will be cancelled.", "2 jobs already under way are left to finish."]);
   });
 });
-

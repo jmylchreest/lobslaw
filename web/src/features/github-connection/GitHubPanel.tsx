@@ -14,16 +14,19 @@ const flowMessages = {
 };
 
 export function GitHubPanel({ demo }: { demo: boolean }) {
-  if (demo) return <Section title="Connected to"><section className="hb-github" aria-label="GitHub connection">
-    <SettingRow label="GitHub" hint="Not connected"><p>Available in a live workshop</p></SettingRow>
+  return demo ? <Unavailable>Available in a live workshop</Unavailable> : <GitHubConnection/>;
+}
+
+function Unavailable({ children }: { children: string }) {
+  return <Section title="Connected to"><section className="hb-github" aria-label="GitHub connection">
+    <SettingRow label="GitHub" hint="Not connected"><p>{children}</p></SettingRow>
   </section></Section>;
-  return <GitHubConnection/>;
 }
 
 function GitHubConnection() {
   const [status, setStatus] = useState<GitHubStatus>();
   const [info, setInfo] = useState<GitHubConnectInfo>();
-  const [hidden, setHidden] = useState(false);
+  const [absent, setAbsent] = useState(false);
   // Not a transition, which would hold back leaving the page.
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -47,7 +50,7 @@ function GitHubConnection() {
         else setInfo(undefined);
       } catch (err) {
         if (controller.signal.aborted) return;
-        if (err instanceof ApiError && err.status === 404) setHidden(true);
+        if (err instanceof ApiError && err.status === 404) setAbsent(true);
         else setCheckError("Could not check your GitHub connection. Retry to check its status.");
       }
     }
@@ -100,7 +103,7 @@ function GitHubConnection() {
   // Disconnect and Retry go once they work, taking focus with them.
   useEffect(() => { if (pressed.current) moveFocus(null, connect.current); }, [linked, checkError]);
 
-  if (hidden) return null;
+  if (absent) return <Unavailable>GitHub is not set up on this node.</Unavailable>;
   const message =
     status?.flow && status.flow in flowMessages ? flowMessages[status.flow as keyof typeof flowMessages] : "";
   return (

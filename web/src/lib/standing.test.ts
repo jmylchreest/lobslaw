@@ -1,0 +1,50 @@
+import { expect, it } from "vitest";
+import type { TaskApproval } from "../api";
+import type { Job, Snapshot } from "../hearth/model";
+import { inboxSummary } from "../hearth/presentation";
+import { standing, type StandingFacts } from "./standing";
+
+const job = (id: string, fields: Partial<Job> = {}): Job => ({ id, title: id, outcome: "", bot: "fern", team: "ours", context: "", formats: [], created: "2026-12-09T11:50:00Z", state: "waiting", ...fields });
+const task = (id: string, state: TaskApproval["state"]): TaskApproval => ({ id, actor: "bot:fern", revision: "1", state });
+const state = (jobs: Job[] = []) => ({ jobs, deliveries: [], demo: false, now: "2026-12-09T12:00:00Z" }) as unknown as Snapshot;
+const bots = [{ id: "fern", enabled: true, group_id: "ours" }] as StandingFacts["bots"];
+const read = { workspace: true, hobs: true, approvals: true, activity: true };
+const of = (facts: Partial<StandingFacts> = {}) => standing({ state: state(), team: "ours", bots, approvals: [], activity: [], sessions: {}, read, ...facts });
+
+it("lists a task that may or may not have run", () => {
+  const approvals = [task("lost", "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN")];
+  expect(of({ approvals }).requests.map(r => r.key)).toEqual(["task:lost"]);
+  expect(inboxSummary(state(), "ours", bots, approvals, {}).needsYou).toBe(1);
+});
+
+it("counts a decided task's job as running, not as waiting on the reader", () => {
+  for (const decided of ["TASK_APPROVAL_STATE_READY", "TASK_APPROVAL_STATE_RUNNING", "TASK_APPROVAL_STATE_RESUMING"] as const) {
+    const result = of({ state: state([job("scan", { task: "a" })]), approvals: [task("a", decided)] });
+    expect(result.requests).toEqual([]);
+    expect(result.running.map(j => j.id)).toEqual(["scan"]);
+  }
+  const over = of({ state: state([job("scan", { task: "a" })]), approvals: [task("a", "TASK_APPROVAL_STATE_DENIED")] });
+  expect([over.requests, over.running]).toEqual([[], []]);
+});
+
+it("does not also call a job running while its task waits", () => {
+  const result = of({ state: state([job("scan", { task: "a", state: "working" })]), approvals: [task("a", "TASK_APPROVAL_STATE_WAITING")] });
+  expect(result.requests.map(r => r.key)).toEqual(["task:a"]);
+  expect(result.running).toEqual([]);
+});
+
+it("says what is known, and names what failed", () => {
+  expect(of()).toMatchObject({ needsKnown: true, runningKnown: true, checking: false, notes: [] });
+  expect(of({ read: { ...read, approvals: false } })).toMatchObject({ needsKnown: false, runningKnown: true, notes: ["Some records did not load: task approvals."] });
+  expect(of({ read: { ...read, activity: false } })).toMatchObject({ needsKnown: true, runningKnown: false });
+  expect(of({ read: { ...read, hobs: undefined } })).toMatchObject({ needsKnown: false, checking: true, notes: [] });
+  expect(of({ read: { ...read, activity: "part" } })).toMatchObject({ runningKnown: false, notes: ["Only the latest hob activity was checked."] });
+});
+
+it("says when nothing is running the schedules", () => {
+  const at = (last: string) => of({ state: { ...state(), last } as Snapshot }).notes;
+  expect(at("2026-12-09T11:59:30Z")).toEqual([]);
+  expect(at("2026-12-09T11:50:00Z")).toEqual(["Schedules and watches have stopped running."]);
+  // A new workshop has not checked anything yet.
+  expect(at("0001-01-01T00:00:00Z")).toEqual([]);
+});

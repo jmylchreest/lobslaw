@@ -32,14 +32,14 @@ export function AgendaCard({ title, rows, agenda, loading, failed, moreEvents, n
       <time dateTime={row.at}>{row.time}</time>
       {row.to ? <Link to={row.to}>{row.label}</Link> : row.href ? <a href={row.href} target="_blank" rel="noopener noreferrer">{row.label}</a> : <span>{row.label}</span>}
     </li>)}</ul>}
-    {failed && !agenda ? <div className="hb-agenda-failed" role="alert">
+    {failed ? <div className="hb-agenda-failed" role="alert">
       <p>Calendar couldn’t be refreshed.</p>
       <Button onClick={onRetry}>Try again</Button>
     </div> : !agenda ? <p>Loading the calendar…</p>
       : missing ? <p>No calendar connected. <a href={CALENDAR_GUIDE} target="_blank" rel="noopener noreferrer">How to connect<span className="sr-only"> (opens the guide in a new tab)</span></a></p>
         : <>
           {!agenda.complete && <p>{agenda.warning || "Some calendar data was unavailable."}</p>}
-          {!rows.length && <p>Nothing else in today’s diary.</p>}
+          {agenda.complete && !rows.length && <p>Nothing else in today’s diary.</p>}
         </>}
     {noSchedules && <p>No schedules yet.</p>}
   </Card>;
