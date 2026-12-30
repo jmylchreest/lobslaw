@@ -3386,6 +3386,109 @@ try {
     assert.deepEqual(chatErrors, []);
     await chatPage.close();
   }
+  // The panel follows the page's hob, and closing, widening or switching keeps the reader's place.
+  {
+    const besideContext = await browser.newContext({ viewport: { width: 1280, height: 700 }, serviceWorkers: "block" });
+    const besidePage = await besideContext.newPage();
+    besidePage.on("pageerror", e => errors.push(e.message));
+    const text = Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1} of the brief.`).join("\n\n"), date = new Date().toISOString();
+    const brief = { id: "long-brief", title: "Long brief", bot: "bracken", team: "hollow", approved: 0, versions: [{ number: 1, base: 0, text, date, job: "", files: [] }] };
+    const entry = { id: "long-brief-1", kind: "result", title: "Long brief", text: "", artifact: "long-brief", version: 1, bot: "bracken", team: "hollow", date, read: true, archived: false };
+    await besideContext.route(url => url.pathname === "/v1/hearth", async route => {
+      const response = await route.fetch(), body = await response.json();
+      await route.fulfill({ response, json: { ...body, artifacts: [...body.artifacts, brief], deliveries: [...body.deliveries, entry] } });
+    });
+    let extra = 0;
+    await besideContext.route(url => url.pathname === "/v1/bots", async route => {
+      const response = await route.fetch(), body = await response.json();
+      const more = bots => [...bots, ...Array.from({ length: extra }, (_, i) => ({ ...bots.find(bot => bot.id === "fern"), id: `extra-${i}`, display_name: `Extra ${i}` }))];
+      await route.fulfill({ response, json: Array.isArray(body) ? more(body) : { ...body, bots: more(body.bots) } });
+    });
+    const panel = besidePage.getByRole("complementary", { name: "Chat", exact: true });
+    const main = besidePage.getByRole("main"), hobName = panel.getByRole("heading", { level: 2 }).first();
+    const inPanel = name => panel.getByRole("button", { name, exact: true });
+    const place = (root, words) => root.getByText(words, { exact: true }).evaluate(el => Math.round(el.getBoundingClientRect().top));
+    const near = (words, before, why) => expect.poll(async () => Math.abs(await place(main, words) - before) <= 3, why).toBe(true);
+
+    // A hob picked on Files gives way to a report's own hob, even when that is the lead.
+    await besidePage.goto(origin + "/artifacts");
+    await inPanel("Chat with Fern").click();
+    await expect(hobName).toHaveText("Fern");
+    await main.getByRole("link", { name: /Long brief/ }).click();
+    await expect(hobName).toHaveText("Bracken");
+
+    // Closing leaves the report where it was.
+    await main.getByText("Paragraph 30 of the brief.", { exact: true }).scrollIntoViewIfNeeded();
+    const reading = await place(main, "Paragraph 30 of the brief.");
+    await inPanel("Close chat").click();
+    await expect(besidePage.getByRole("button", { name: "Chat with Bracken", exact: true })).toBeFocused();
+    await near("Paragraph 30 of the brief.", reading, "closing the chat moved the report");
+    await besidePage.keyboard.press("Control+j");
+
+    // The chat comes back where it was read to.
+    const line = "Paragraph 12 of the brief.";
+    await panel.getByText(line, { exact: true }).waitFor();
+    await panel.getByLabel("Conversation", { exact: true }).evaluate((pane, words) => {
+      const row = [...pane.querySelectorAll("p")].find(el => el.textContent === words);
+      pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top - 40;
+    }, line);
+    // Measured from the panel, as the page behind it can scroll.
+    const lineTop = async () => await place(panel, line) - Math.round((await panel.boundingBox()).y);
+    const read = await lineTop();
+    const kept = why => expect.poll(async () => Math.abs(await lineTop() - read) <= 3, why).toBe(true);
+    await besidePage.waitForTimeout(100);
+    await inPanel("Close chat").click();
+    await besidePage.keyboard.press("Control+j");
+    await kept("reopening the chat lost its place");
+    await inPanel("Chat with Pip").click();
+    await inPanel("Chat with Bracken").click();
+    await kept("switching hob and back lost the chat's place");
+    await inPanel("Widen chat").click();
+    await besidePage.getByRole("button", { name: "Put chat back beside the page", exact: true }).click();
+    await kept("widening and back lost the chat's place");
+    await near("Paragraph 30 of the brief.", reading, "putting the chat back moved the report");
+
+    // A report removed on the full page stays removed.
+    await main.getByRole("button", { name: "Ask Bracken", exact: true }).click();
+    await panel.getByText("Asking about", { exact: true }).waitFor();
+    await inPanel("Widen chat").click();
+    await besidePage.getByRole("button", { name: "Remove report context", exact: true }).click();
+    await expect(besidePage.getByText("Asking about", { exact: true })).toHaveCount(0);
+    await besidePage.goBack();
+    await besidePage.waitForURL(url => url.pathname === "/artifacts/long-brief");
+    await expect(hobName).toHaveText("Bracken");
+    await expect(panel.getByText("Asking about", { exact: true })).toHaveCount(0);
+
+    // Asking one hob why, then opening another's chat, leaves focus there.
+    await panel.getByRole("textbox", { name: "Message", exact: true }).fill("Hello from the report");
+    await inPanel("Send").click();
+    await panel.locator(".msg.me").filter({ hasText: "Hello from the report" }).waitFor();
+    await inPanel("Send").waitFor({ timeout: 30000 });
+    await inPanel("Chat with Fern").click();
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await besideContext.route(url => url.pathname === "/v1/chat-turns", async route => {
+      if (route.request().method() === "POST") await held;
+      await route.fallback();
+    });
+    await inPanel("Ask Fern why").click();
+    await inPanel("Chat with Bracken").click();
+    await besidePage.waitForTimeout(500);
+    await expect(hobName, "a question for one hob took focus in another's chat").toBeFocused();
+    release();
+    await besidePage.waitForTimeout(500);
+    await expect(hobName).toBeFocused();
+
+    // Any number of hobs leaves room for the message box.
+    extra = 40;
+    await besidePage.setViewportSize({ width: 1280, height: 600 });
+    await besidePage.reload();
+    await inPanel("Chat with Extra 39").waitFor({ state: "attached" });
+    const card = await panel.boundingBox(), send = await inPanel("Send").boundingBox();
+    assert.ok(send.y + send.height <= card.y + card.height, "many hobs pushed Send out of the panel");
+    assert.deepEqual(errors, []);
+    await besideContext.close();
+  }
   console.log("Hob workspace: starter catalog, schedule receipts, daily brief, live job cards, teach once, chat, catch-up, approvals, files, sharing and recurring work passed.");
   // A stubbed Pip with mutable state stands in for the server: a write carrying a stale revision gets a 409,
   // so switching off and back on only works if the roster was refreshed between the two writes.

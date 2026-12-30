@@ -1,8 +1,12 @@
 import { createContext } from "react";
 import type { Attached } from "../hearth/HobChat";
 
-/** What pages can ask of the panel, where it fits. */
+/** What pages can ask of the chat panel. */
 export const Beside = createContext<{
-  ask: (bot: string, report: Attached) => void;
-  putBack: (from: string, bot: string, report: Attached) => void;
-} | undefined>(undefined);
+  /** Missing where the panel does not fit. */
+  room?: {
+    ask: (bot: string, report: Attached) => void;
+    putBack: (from: string, bot: string, report: Attached) => void;
+  };
+  detach: () => void;
+}>({ detach: () => {} });

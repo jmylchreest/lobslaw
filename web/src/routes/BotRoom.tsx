@@ -50,7 +50,13 @@ type Entry =
   | { kind: "posted"; id: string; at: number; node: ReactNode };
 
 type RoomPortrait = (id: string, size: number, state?: "working" | "waiting") => ReactNode;
+/** Where a reader had scrolled to in each conversation, as a line and its distance from the top. */
+const places = new Map<string, { line: number; offset: number }>();
+const lines = (pane: Element) => [...pane.querySelectorAll(".thread-in :is(.msg, p, li, pre, tr, h1, h2, h3, h4)")];
+
 export interface ConversationPresentation {
+  /** Names the conversation, so the panel and the full page share a scroll position. */
+  place?: string;
   portrait: RoomPortrait;
   /** Beside a page: the panel has its own heading, without settings. */
   panel?: boolean;
@@ -166,10 +172,15 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   const arrivals = useNewItems(work, botId);
   const threadPane = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const place = presentation?.place;
+  const kept = useRef(place ? places.get(place) : undefined);
   const lastScrollTop = useRef(0);
   const focusedWork = useRef<string | null>(null);
   const holdWork = useRef(false);
-  useEffect(() => { follow.current = true; lastScrollTop.current = 0; }, [botId]);
+  useEffect(() => {
+    follow.current = !kept.current;
+    lastScrollTop.current = threadPane.current?.scrollTop ?? 0;
+  }, [botId]);
 
   // A new bot is a new room. Carrying the spoken lines across would
   // show a conversation the bot you just opened has never had.
@@ -209,6 +220,12 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       lastScrollTop.current = pane.scrollTop;
       return;
     }
+    if (!ask && kept.current && !selectedWork) {
+      const line = lines(pane)[kept.current.line];
+      if (line) pane.scrollTop += line.getBoundingClientRect().top - pane.getBoundingClientRect().top - kept.current.offset;
+      lastScrollTop.current = pane.scrollTop;
+      return;
+    }
     if (!follow.current && !ask || selectedWork && focusedWork.current !== selectedWork) return;
     // Instant, because smooth scrolls lag behind text that is still streaming in.
     pane.scrollTo({ top: pane.scrollHeight, behavior: "instant" });
@@ -225,7 +242,14 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     const observer = new ResizeObserver(() => pin());
     observer.observe(content);
     observer.observe(pane);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (!place || kept.current || !pane.isConnected) return;
+      const top = pane.getBoundingClientRect().top, tops = lines(pane).map(line => line.getBoundingClientRect().top - top);
+      const line = tops.findIndex(offset => offset >= 0);
+      if (follow.current || line < 0) places.delete(place);
+      else places.set(place, { line, offset: tops[line] });
+    };
   }, [threadMounted]);
   useEffect(() => {
     if (!selectedWork) { focusedWork.current = null; holdWork.current = false; return; }
@@ -355,6 +379,8 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
         const el = event.currentTarget;
         if (el.scrollTop === lastScrollTop.current) return;
         holdWork.current = false;
+        if (kept.current) follow.current = false;
+        kept.current = undefined;
         if (el.scrollHeight - el.clientHeight - el.scrollTop < bottomThreshold) follow.current = true;
         else if (el.scrollTop < lastScrollTop.current) follow.current = false;
         lastScrollTop.current = el.scrollTop;
@@ -413,6 +439,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           // Send turns into Stop, so a pressed button hands focus back.
           if (document.activeElement?.matches(".composer-send")) toComposer(room.current);
           follow.current = true;
+          kept.current = undefined;
           send(...args);
         }} busy={busy} onStop={() => { toComposer(room.current); stop(botId); }} context={presentation?.report?.label} contextUsage={session.contextUsage} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`}
           docked={presentation ? composerCommands.map(({ label, name, to }) => <button key={label} type="button" className="hb-command" aria-label={name} onClick={() => to ? navigate(to) : presentation.onNewJob?.()}>{label}</button>) : undefined} />

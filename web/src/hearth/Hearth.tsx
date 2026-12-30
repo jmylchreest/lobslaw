@@ -84,7 +84,7 @@ export function Conversation(){
   useEffect(()=>{if(column)setSheet(false)},[column]);
   if(!bot)return <div className="hb-page"><h1>{ready?botId?"Conversation unavailable":"Meet your first hob":"Opening the conversation…"}</h1>{ready&&<Link className="hb-btn primary" to={botId?"/":"/bots/new"}>{botId?"Back to main chat":"Add a hob"}</Link>}</div>;
   const attached={id:params.get("report"),version:Number(params.get("version"))};
-  const detach=()=>setParams(current=>{const next=new URLSearchParams(current);next.delete("report");next.delete("version");return next},{replace:true,state:location.state});
+  const detach=()=>{beside.detach();setParams(current=>{const next=new URLSearchParams(current);next.delete("report");next.delete("version");return next},{replace:true,state:location.state})};
   const prompts=bots.flatMap(({id})=>sessions[id]?.ask ? [{...sessions[id].ask,bot:id}] : []);
   const catchUp=()=>setRefresh(value=>value+1);
   const today=(headingId?:string,onRefresh?:()=>void)=><TodayPanel key={JSON.stringify([user,team?.id])} state={state} bots={bots} team={team?.id} approvals={taskRecords} activity={work} prompts={prompts}
@@ -95,7 +95,7 @@ export function Conversation(){
   return <div className={`hb-conversation${column?" with-today":""}`}><HobChat bot={bot} attached={attached} onDetach={detach} actionsSlot={topActions}
     headerActions={<>{decisions}{main&&(column?<CatchUpButton onClick={catchUp}/>
       :<button ref={todayButton} type="button" className="hb-btn hb-head-btn" aria-haspopup="dialog" aria-expanded={sheet} onClick={()=>setSheet(true)}>Today</button>)}
-      {beside&&from&&<PutBackButton onClick={()=>beside.putBack(from,bot.id,attached)}/>}</>}/>
+      {beside.room&&from&&<PutBackButton onClick={()=>beside.room?.putBack(from,bot.id,attached)}/>}</>}/>
   {column&&today()}
   {sheet&&!column&&<TodaySheet onClose={closeSheet}>{headingId=>today(headingId,catchUp)}</TodaySheet>}
   </div>;

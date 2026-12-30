@@ -30,7 +30,7 @@ export function ChatPanel({ ref, hob, others, onPick, onWiden, onClose, children
   useLayoutEffect(() => () => waiting.current?.(), [hob.id]);
   useLayoutEffect(() => {
     const panel = root.current;
-    return () => { if (panel?.contains(document.activeElement)) document.getElementById("hearth-main")?.focus(); };
+    return () => { if (panel?.contains(document.activeElement)) document.getElementById("hearth-main")?.focus({ preventScroll: true }); };
   }, []);
   return <aside ref={root} className="hb-chat-panel" aria-label="Chat">
     <header className="hb-chat-panel-head">

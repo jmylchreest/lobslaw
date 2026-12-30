@@ -118,6 +118,8 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, thread
   const latest = useRef(sessions);
   latest.current = sessions;
   const inFlight = useRef(new Set<string>());
+  const pathTo = useRef(threadPath);
+  pathTo.current = threadPath;
   const handedBack = useRef<Element | null>(null);
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const askWhy = useCallback((asked: AskWhyRequest) => {
@@ -134,7 +136,7 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, thread
     };
     const before = new Set((latest.current[bot]?.messages ?? []).map(message => message.id));
     if (here.current !== path) navigate(path);
-    void Promise.race([sendAskWhy(send, asked), focusQuestion(before, () => here.current === path, free)]).finally(() => {
+    void Promise.race([sendAskWhy(send, asked), focusQuestion(before, () => here.current === pathTo.current(bot), free)]).finally(() => {
       inFlight.current.delete(bot);
       setSending(new Set(inFlight.current));
     });
