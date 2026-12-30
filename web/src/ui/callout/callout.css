@@ -1,10 +1,7 @@
-.hb-callout { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 18px; border-radius: 18px; background: #152230; color: #fff; }
+.hb-callout { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 18px; border-radius: 18px; background: var(--hb-callout); color: var(--hb-callout-ink); }
 .hb .hb-callout p { display: grid; margin: 0; }
-.hb[data-theme="dark"] .hb-callout { background: var(--hb-ground); color: var(--hb-ink); }
-.hb .hb-callout .hb-btn { background-color: #e8edf1; color: #152230; }
+.hb .hb-callout .hb-btn { background-color: var(--hb-callout-button); color: var(--hb-callout-button-ink); }
+.hb .hb-callout .hb-btn:hover { background-color: var(--hb-callout-button-hover); }
 /* The page's focus ring is too dark for this card. */
-.hb .hb-callout .hb-btn:focus-visible { outline-color: #7cc4e4; }
-.hb .hb-callout .hb-btn:hover { background-color: #d8e0e6; }
-.hb[data-theme="dark"] .hb-callout .hb-btn { background-color: var(--hb-tonal); color: var(--hb-ink); }
-.hb[data-theme="dark"] .hb-callout .hb-btn:hover { background-color: var(--hb-tonal-hover); }
+.hb .hb-callout .hb-btn:focus-visible { outline-color: var(--hb-callout-focus); }
 @media (forced-colors: active) { .hb-callout { border: 1px solid; } }

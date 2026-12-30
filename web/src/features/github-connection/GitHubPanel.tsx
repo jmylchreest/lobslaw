@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type GitHubConnectInfo, type GitHubStatus } from "../../api";
-import { useAsyncAction } from "../../components/ui";
 import { moveFocus } from "../../lib/focus";
 import { Button } from "../../ui/button";
 import { Section } from "../../ui/section";
@@ -25,7 +24,8 @@ function GitHubConnection() {
   const [status, setStatus] = useState<GitHubStatus>();
   const [info, setInfo] = useState<GitHubConnectInfo>();
   const [hidden, setHidden] = useState(false);
-  const { pending: busy, run } = useAsyncAction();
+  // Not a transition, which would hold back leaving the page.
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [checkError, setCheckError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -62,13 +62,14 @@ function GitHubConnection() {
     if (action.current) return;
     pressed.current = true;
     setError("");
-    run(() => updateConnection(connect));
+    void updateConnection(connect);
   }
 
   async function updateConnection(connect: boolean) {
     if (action.current) return;
     const controller = new AbortController();
     action.current = controller;
+    setBusy(true);
     try {
       if (connect) {
         const result = await api.connectGitHub(controller.signal);
@@ -91,6 +92,7 @@ function GitHubConnection() {
         setError(err instanceof Error ? err.message : "Could not update your GitHub connection.");
     } finally {
       action.current = null;
+      setBusy(false);
     }
   }
 
@@ -98,12 +100,12 @@ function GitHubConnection() {
   // Disconnect and Retry go once they work, taking focus with them.
   useEffect(() => { if (pressed.current) moveFocus(null, connect.current); }, [linked, checkError]);
 
-  if (hidden || (!status && !checkError)) return null;
+  if (hidden) return null;
   const message =
     status?.flow && status.flow in flowMessages ? flowMessages[status.flow as keyof typeof flowMessages] : "";
   return (
     <Section title="Connected to"><section className="hb-github" aria-label="GitHub connection" aria-busy={busy}>
-      <SettingRow label="GitHub" hint={status && (status.connected ? `Connected as ${status.login}` : "Not connected")}
+      <SettingRow label="GitHub" hint={status ? (status.connected ? `Connected as ${status.login}` : "Not connected") : !checkError && "Checking your connection…"}
         control={<div className="hb-github-actions">
           <Button ref={connect} tone={linked ? "" : "primary"} busy={busy || !status || status.pending} onClick={() => manage(true)}>Connect GitHub</Button>
           {linked && <Button busy={busy} onClick={() => manage(false)}>Disconnect</Button>}

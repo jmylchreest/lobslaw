@@ -160,7 +160,16 @@
 .hb .switch > span { width: 50px; height: 28px; border-radius: var(--hb-radius-pill); background: var(--hb-control); }
 .hb .switch > span::before { width: 22px; height: 22px; }
 .hb .switch[aria-checked=true] > span { background: var(--hb-moss); }
+.hb .switch[aria-disabled="true"] { cursor: wait; }
+.hb .switch[aria-disabled="true"] > span { opacity: .55; }
 .hb .switch[aria-checked=true] > span::before { transform: translateX(22px); }
+/* Forced colours drop fills, so the switch is drawn in system colours. */
+@media (forced-colors: active) {
+  .hb .switch > span { padding: 2px; border: 1px solid ButtonText; background: Canvas; }
+  .hb .switch > span::before { background: ButtonText; }
+  .hb .switch[aria-checked=true] > span { border-color: Highlight; background: Highlight; }
+  .hb .switch[aria-checked=true] > span::before { background: HighlightText; }
+}
 .hb .wrap :is(.btn, .chip) { min-height: 36px; padding: 0 14px; border: 1px solid transparent; border-radius: var(--hb-radius-pill); background: var(--hb-tonal); color: var(--hb-ink); font: 600 var(--hb-text-control)/1.3 var(--hb-sans); box-shadow: none; }
 .hb .wrap > .btn { margin: 14px 0; }
 .hb .wrap :is(.btn.primary, .chip.on) { background: var(--hb-button); color: var(--primary-ink); }
@@ -283,7 +292,7 @@
 .hb-layout > main > :is(.hb-notice, .hb-receipt) { margin: 16px 16px 0; }
 .hb-layout > main:has(> :is(.hb-board-layout.docked, .hb-team-page)) > :is(.hb-notice, .hb-receipt) { margin: 0 0 var(--hb-gap); }
 
-.hb-empty,.hb-loading { padding: 18px 21px; color: var(--hb-muted); }
+.hb-empty { padding: 18px 21px; color: var(--hb-muted); }
 .hb-empty > p,.hb-empty > .hb-btn { margin-top: 8px; }
 
 .hb-pref-line { min-height: 70px; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--hb-rule); }
