@@ -10,6 +10,7 @@ import { useRoutineHistories } from "../../hearth/useRoutineHistories";
 import { usePhoneLayout } from "../../hearth/WorkspaceHeader";
 import { homeRequests } from "../../lib/homeRequests";
 import { jobList, runList } from "../../lib/jobRows";
+import { known } from "../../lib/standing";
 import { PanelPage } from "../../templates/panel-page";
 import { Button } from "../../ui/button";
 import { Columns } from "../../ui/columns";
@@ -22,7 +23,7 @@ const SHORT = { needs: "Waiting", progress: "Running", done: "Finished" };
 const NONE_FINISHED = { today: "today", week: "this week" };
 
 export function Jobs() {
-  const { state, team, bots, threads, taskRecords, inbox, newJob } = useDesk();
+  const { state, team, bots, threads, taskRecords, inbox, read, newJob } = useDesk();
   const sessions = useChatAsks();
   const routines = useRoutineHistories();
   const [params, setParams] = useSearchParams();
@@ -57,12 +58,15 @@ export function Jobs() {
   const nothingScheduled = routines.failed ? "No schedules are due, but bot routines could not be read."
     : !routines.loaded ? "Checking bot routines." : name ? `Nothing is scheduled for ${name}.` : "Nothing is scheduled.";
 
+  const { needsKnown, runningKnown, checking, notes } = known(state, read);
+  const unsure = (what: string) => checking ? `Checking ${what}.` : `Couldn’t check ${what}.`;
+
   const section = (column: BoardColumn) => {
     if (show !== "all" && show !== column) return;
     if (column === "needs") return <JobSection title="Waiting for you" count={lists.waiting.length} rows={lists.waiting}
-      empty={name ? `Nothing from ${name} is waiting on you.` : "Nothing is waiting on you."} foot={others(lists.hidden.waiting, "waiting")} />;
+      empty={!needsKnown ? unsure("what is waiting on you") : name ? `Nothing from ${name} is waiting on you.` : "Nothing is waiting on you."} foot={others(lists.hidden.waiting, "waiting")} />;
     if (column === "progress") return <JobSection title="Running" count={lists.running.length} rows={lists.running}
-      empty={name ? `${name} has no jobs running.` : "No jobs running. Start one with New job."} foot={others(lists.hidden.running, "running")} />;
+      empty={!runningKnown ? unsure("everything that is running") : name ? `${name} has no jobs running.` : "No jobs running. Start one with New job."} foot={others(lists.hidden.running, "running")} />;
     return <JobSection title="Finished" count={lists.finished.length} rows={lists.finished} empty={noneFinished}
       foot={older > 0 && <p>{older} older finished {older === 1 ? "job is" : "jobs are"} hidden. {widen("time", "all", DEFAULT_BOARD_TIME, "Show all time")}</p>} />;
   };
@@ -75,7 +79,7 @@ export function Jobs() {
   // Phone counts cover every hob, so a filter hides nothing from them.
   const counts = { needs: lists.waiting.length + lists.hidden.waiting, progress: lists.running.length + lists.hidden.running, done: undefined };
 
-  return <PanelPage title="Jobs" actions={phone ? add : <Toolbar>{filters}{add}</Toolbar>}>
+  return <PanelPage title="Jobs" note={notes.join(" ") || undefined} actions={phone ? add : <Toolbar>{filters}{add}</Toolbar>}>
     {phone && <Pills label="Show" value={show} onChange={value => choose("show", value, "all")}
       options={[{ value: "all", label: "All" }, ...BOARD_COLUMNS.map(({ id }) => ({ value: id, label: SHORT[id], count: counts[id] }))]} />}
     {phone && <Toolbar>{filters}</Toolbar>}

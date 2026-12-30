@@ -34,6 +34,15 @@ function notes(state: Snapshot, read: Reads) {
   ].filter(note => typeof note === "string");
 }
 
+/** What may be claimed, and what to say about the rest. */
+export const known = (state: Snapshot, read: Reads) => ({
+  needsKnown: !!(read.workspace && read.hobs && read.approvals),
+  runningKnown: !!(read.workspace && read.hobs && read.activity === true),
+  hobsKnown: read.hobs !== false,
+  checking: keys.some(key => read[key] === undefined),
+  notes: notes(state, read),
+});
+
 /** What needs the reader, what is running, and what can't be said. */
 export function standing({ state, team, bots, lead = "", approvals, activity, sessions, read }: StandingFacts) {
   const inbox = inboxSummary(state, team, bots, approvals, sessions as Record<string, { ask?: unknown }>);
@@ -41,10 +50,6 @@ export function standing({ state, team, bots, lead = "", approvals, activity, se
     requests: homeRequests(inbox, approvals, Object.fromEntries(bots.map(bot => [bot.id, sessions[bot.id]?.ask?.reason])), state.demo),
     questions: inbox.prompts.length,
     running: underway(state, team, lead, bots.map(bot => bot.id), activity, approvals),
-    needsKnown: !!(read.workspace && read.hobs && read.approvals),
-    runningKnown: !!(read.workspace && read.hobs && read.activity === true),
-    hobsKnown: read.hobs !== false,
-    checking: keys.some(key => read[key] === undefined),
-    notes: notes(state, read),
+    ...known(state, read),
   };
 }
