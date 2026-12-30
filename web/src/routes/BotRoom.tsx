@@ -25,6 +25,7 @@ import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../hearth/liv
 import type { Progress } from "../hearth/model";
 import { jobCommand } from "../hearth/newJobDraft";
 import { clock } from "../hearth/presentation";
+import { placedLine, type Place } from "../lib/place";
 
 /** One bot, one room.
  *
@@ -51,7 +52,7 @@ type Entry =
 
 type RoomPortrait = (id: string, size: number, state?: "working" | "waiting") => ReactNode;
 /** Where a reader had scrolled to in each conversation, as a line and its distance from the top. */
-const places = new Map<string, { line: number; offset: number }>();
+const places = new Map<string, Place>();
 const lines = (pane: Element) => [...pane.querySelectorAll(".thread-in :is(.msg, p, li, pre, tr, h1, h2, h3, h4)")];
 
 export interface ConversationPresentation {
@@ -221,7 +222,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       return;
     }
     if (!ask && kept.current && !selectedWork) {
-      const line = lines(pane)[kept.current.line];
+      const line = placedLine(lines(pane), kept.current);
       if (line) pane.scrollTop += line.getBoundingClientRect().top - pane.getBoundingClientRect().top - kept.current.offset;
       lastScrollTop.current = pane.scrollTop;
       return;
@@ -247,10 +248,10 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     return () => {
       observer.disconnect();
       if (!place || kept.current || !pane.isConnected) return;
-      const top = pane.getBoundingClientRect().top, tops = lines(pane).map(line => line.getBoundingClientRect().top - top);
+      const top = pane.getBoundingClientRect().top, all = lines(pane), tops = all.map(line => line.getBoundingClientRect().top - top);
       const line = tops.findIndex(offset => offset >= 0);
       if (follow.current || line < 0) places.delete(place);
-      else places.set(place, { line, offset: tops[line] });
+      else places.set(place, { line, text: all[line].textContent, offset: tops[line] });
     };
   }, [threadMounted]);
   useEffect(() => {

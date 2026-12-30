@@ -3439,6 +3439,15 @@ try {
       const response = await route.fetch(), body = await response.json();
       await route.fulfill({ response, json: { ...body, artifacts: [...body.artifacts, brief], deliveries: [...body.deliveries, entry] } });
     });
+    // An earlier job sits above the brief, and can be made to load late.
+    const early = new Date(Date.now() - 3600_000).toISOString();
+    const earlier = { id: "earlier-job", recipient: "bracken", sender: "operator", kind: "task", status: "done", priority: 0, attempts: 1, subject: "An earlier job", result: "One.\n\nTwo.\n\nThree.", created_at: early, completed_at: early };
+    let loads = Promise.resolve();
+    await besideContext.route(url => url.pathname === "/v1/bots/bracken/inbox", async route => {
+      const response = await route.fetch(), body = await response.json();
+      await loads;
+      await route.fulfill({ response, json: { ...body, items: [...body.items ?? [], earlier] } });
+    });
     let extra = 0;
     await besideContext.route(url => url.pathname === "/v1/bots", async route => {
       const response = await route.fetch(), body = await response.json();
@@ -3469,6 +3478,7 @@ try {
     // The chat comes back where it was read to.
     const line = "Paragraph 12 of the brief.";
     await panel.getByText(line, { exact: true }).waitFor();
+    await panel.getByText("An earlier job").first().waitFor();
     await panel.getByLabel("Conversation", { exact: true }).evaluate((pane, words) => {
       const row = [...pane.querySelectorAll("p")].find(el => el.textContent === words);
       pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top - 40;
@@ -3484,6 +3494,16 @@ try {
     await inPanel("Chat with Pip").click();
     await inPanel("Chat with Bracken").click();
     await kept("switching hob and back lost the chat's place");
+    let loaded;
+    loads = new Promise(resolve => { loaded = resolve; });
+    await inPanel("Chat with Pip").click();
+    await inPanel("Chat with Bracken").click();
+    await panel.getByText(line, { exact: true }).waitFor();
+    await expect(panel.getByText("An earlier job")).toHaveCount(0);
+    await kept("the chat lost its place while an earlier job loaded");
+    loaded();
+    await panel.getByText("An earlier job").first().waitFor();
+    await kept("an earlier job moved the chat when it loaded");
     await inPanel("Widen chat").click();
     await besidePage.getByRole("button", { name: "Put chat back beside the page", exact: true }).click();
     await kept("widening and back lost the chat's place");
