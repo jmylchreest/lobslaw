@@ -8,9 +8,10 @@ import type { MenuItem } from "../../ui/menu";
 export function useReportDeliveries(artifact: string | undefined, version: number | undefined) {
   const { state, mutate, setMessage } = useDesk();
   const [updating, startUpdate] = useTransition();
-  const opened = useRef(false);
-  const seen = useRef(new Set<string>());
-  const byHand = useRef(new Set<string>());
+  const atOpening = useRef<Set<string>>(undefined);
+  /** Read, or marked by hand, for this visit. Only a write that worked counts. */
+  const settled = useRef(new Set<string>());
+  const sending = useRef(new Set<string>());
   const deliveries = artifact ? (state.deliveries || []).filter(d => d.artifact === artifact) : [];
 
   async function update(targets: Delivery[], value: { read?: boolean; archived?: boolean }, said?: string) {
@@ -26,21 +27,28 @@ export function useReportDeliveries(artifact: string | undefined, version: numbe
     }
   }
 
-  // Everything on opening, then each new version once it is on screen. Anything marked by hand is left alone.
+  // Everything there on opening, then each new version once it is on screen. A refused write is tried again on the next change.
   useEffect(() => {
     if (!artifact) return;
-    const fresh = deliveries.filter(d => !seen.current.has(d.id) && !byHand.current.has(d.id) && (!opened.current || d.version === version));
-    opened.current = true;
-    for (const d of fresh) seen.current.add(d.id);
-    // A refused write is tried again the next time that version is shown.
-    void update(fresh.filter(d => !d.read), { read: true }).then(done => { if (!done) for (const d of fresh) seen.current.delete(d.id); });
+    atOpening.current ??= new Set(deliveries.map(d => d.id));
+    const due = deliveries.filter(d => (atOpening.current!.has(d.id) || d.version === version) && !settled.current.has(d.id) && !sending.current.has(d.id));
+    const unread = due.filter(d => !d.read);
+    for (const d of due) (d.read ? settled : sending).current.add(d.id);
+    void update(unread, { read: true }).then(done => {
+      for (const d of unread) {
+        sending.current.delete(d.id);
+        if (done) settled.current.add(d.id);
+      }
+    });
   }, [artifact, version, deliveries.map(d => d.id).join()]);
 
   const read = deliveries.every(d => d.read);
   const archived = deliveries.every(d => d.archived);
   function set(key: "read" | "archived", value: boolean, said: string) {
-    if (key === "read") for (const d of deliveries) byHand.current.add(d.id);
-    startUpdate(async () => void await update(deliveries.filter(d => d[key] !== value), { [key]: value }, said));
+    startUpdate(async () => {
+      const done = await update(deliveries.filter(d => d[key] !== value), { [key]: value }, said);
+      if (done && key === "read") for (const d of deliveries) settled.current.add(d.id);
+    });
   }
   const items: MenuItem[] = !deliveries.length ? [] : [
     { label: read ? "Mark unread" : "Mark read", icon: "mail", disabled: updating, onSelect: () => set("read", !read, read ? "Marked unread." : "Marked read.") },
