@@ -1,8 +1,10 @@
 import { useActionState, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError, api } from "../api";
-import { Err, Spinner, SubmitButton } from "./ui";
+import { Opening, Unreachable } from "../frame/gates";
+import { Stage } from "../frame/Stage";
+import { GatePage } from "../templates/gate-page";
+import { Err, SubmitButton } from "./ui";
 import { clearLocalPush } from "../pushBinding";
-import { useHearthTheme } from "../hearth/hearthTheme";
 
 const signInFlag = "hob:signed-in:v1";
 const tryHob = "https://github.com/jmylchreest/lobslaw#try-the-workshop";
@@ -48,12 +50,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
   }, []);
 
   if (needLogin) return <SignIn onIn={refresh} error={error} onClearError={() => setError(null)} />;
-  if (!userId && error) return <div className="center"><div className="empty" role="status">
-    <b>{navigator.onLine ? "Node did not answer" : "You’re offline"}</b>
-    <span>Reconnect to load your conversations. Your sign-in will be checked when the node is reachable.</span>
-    <button className="btn" onClick={refresh}>Retry connection</button>
-  </div></div>;
-  if (!userId) return <div className="center"><Spinner /></div>;
+  if (!userId) return <Stage>{error ? <Unreachable onRetry={refresh} /> : <Opening />}</Stage>;
   return <>{children}</>;
 }
 
@@ -62,7 +59,6 @@ export function SignIn({ onIn, error, onClearError }: {
   error: Error | null;
   onClearError: () => void;
 }) {
-  const { theme } = useHearthTheme();
   const [code, setCode] = useState("");
   const [returning] = useState(hasSignedIn);
   const [signInForm, setSignInForm] = useState<"code" | "token">("code");
@@ -92,7 +88,7 @@ export function SignIn({ onIn, error, onClearError }: {
   }, null);
   const shown = (!busy ? formError : null) || error;
   const errorAt = shown ? signInForm : undefined;
-  const errorNote = shown && <div className="login-error" id={`${signInForm}-error`} role="alert"><Err error={shown} signIn={signInForm} /></div>;
+  const errorNote = shown && <div id={`${signInForm}-error`} role="alert"><Err error={shown} signIn={signInForm} /></div>;
 
   useEffect(() => {
     if (showJwt) tokenInput.current?.focus();
@@ -123,104 +119,66 @@ export function SignIn({ onIn, error, onClearError }: {
   }
 
   return (
-    <div className="hb hb-signin login" data-theme={theme}>
+    <Stage className="hb-signin">
       <title>Sign in · Hob</title>
-      <div className="login-layout">
-        <section className="login-card" aria-labelledby="login-title">
-          <div className="login-brand">
-            {/* Same wordmark as the Hearth header. */}
-            <span className="hb-wordmark" role="img" aria-label="Hob"><img src="/hob/wordmark-hob.webp" width={74} alt="" /></span>
-            <div className="login-kicker">The Hearth</div>
-          </div>
-          <div className="login-intro">
-            <h1 id="login-title">{returning ? "Welcome back" : "Sign in to Hob"}</h1>
-            <p className="sub">Give a job to an AI team on your own server. It asks before it acts.</p>
-            <a className="login-more" href={tryHob}>See how Hob works</a>
-          </div>
-
-          <form className="login-form" aria-busy={busy} action={signIn} onSubmit={beginSignIn}>
-            <div className="field">
-              <label htmlFor="code">One-time code</label>
-              <input
-                id="code"
-                name="code"
-                ref={codeInput}
-                className="in login-code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                autoFocus
-                disabled={busy}
-                aria-describedby={errorAt === "code" ? "code-hint code-error" : "code-hint"}
-                aria-invalid={errorAt === "code" || undefined}
-                placeholder="0000 0000 0000 0000"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-              />
-              <div className="hint" id="code-hint">Enter your 16-digit sign-in code. It works once.</div>
-              {errorAt === "code" && errorNote}
-            </div>
-            <SubmitButton
-              className="btn primary login-wide"
-              busy={busy}
-              disabled={!codeReady}
-              pendingLabel={<><span className="btn-spinner" aria-hidden="true" />Signing in…</>}
-            >
-              Sign in with code <span aria-hidden="true">→</span>
-            </SubmitButton>
+      <GatePage title={returning ? "Welcome back" : "Come on in"}>
+        {!returning && <p>Give a job to an AI team on your own server. It asks before it acts. <a href={tryHob}>See how Hob works</a></p>}
+        <form className="hb-sign-in" aria-busy={busy} action={signIn} onSubmit={beginSignIn}>
+          <label htmlFor="code">One-time code</label>
+          <input
+            id="code"
+            name="code"
+            ref={codeInput}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            autoFocus
+            disabled={busy}
+            aria-describedby={errorAt === "code" ? "code-hint code-error" : "code-hint"}
+            aria-invalid={errorAt === "code" || undefined}
+            placeholder="0000 0000 0000 0000"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+          <p id="code-hint">16 digits. It works once, for five minutes.</p>
+          {errorAt === "code" && errorNote}
+          <SubmitButton
+            className="hb-btn primary wide"
+            busy={busy}
+            disabled={!codeReady}
+            pendingLabel={<><span className="btn-spinner" aria-hidden="true" />Signing in…</>}
+          >
+            Sign in
+          </SubmitButton>
+        </form>
+        <p>No code? On the server, run <code>lobslaw login --config &lt;path&gt;</code> with your login token.</p>
+        <div className="hb-gate-links">
+          <a href={signInGuide}>Get a login token</a>
+          <button ref={tokenToggle} type="button" disabled={busy} aria-expanded={showJwt} aria-controls="token-sign-in" onClick={() => setShowJwt((v) => !v)}>
+            {showJwt ? "Hide token sign-in" : "Sign in with a token"}
+          </button>
+        </div>
+        {showJwt && (
+          <form id="token-sign-in" className="hb-sign-in" aria-busy={busy} action={signIn} onSubmit={beginSignIn} onKeyDown={handleTokenKeyDown}>
+            <label htmlFor="jwt">Login token</label>
+            <textarea
+              id="jwt"
+              name="jwt"
+              ref={tokenInput}
+              aria-describedby={errorAt === "token" ? "token-hint token-error" : "token-hint"}
+              aria-invalid={errorAt === "token" || undefined}
+              rows={3}
+              value={jwt}
+              autoComplete="off"
+              spellCheck={false}
+              disabled={busy}
+              onChange={(e) => setJwt(e.target.value.trim())}
+            />
+            <p id="token-hint">From whoever runs your server.</p>
+            {errorAt === "token" && errorNote}
+            <SubmitButton className="hb-btn wide" busy={busy} disabled={!jwt} pendingLabel="Signing in…">Sign in with token</SubmitButton>
           </form>
-
-          <div className="login-help">
-            <ol>
-              <li>Ask the server’s owner to add you and give you a login token.</li>
-              <li>On the server, run <code>lobslaw login --config &lt;path&gt;</code> with your login token.</li>
-              <li>Enter the code here within five minutes.</li>
-            </ol>
-            <a href={signInGuide}>How to get a login token</a>
-          </div>
-
-          <div className="login-alternative">
-            <button ref={tokenToggle} className="btn ghost login-wide" type="button" disabled={busy} aria-expanded={showJwt} aria-controls="token-sign-in" onClick={() => setShowJwt((v) => !v)}>
-              {showJwt ? "Hide token sign-in" : "Sign in with a token (advanced)"}
-            </button>
-            {showJwt && (
-              <form id="token-sign-in" className="field login-token" aria-busy={busy} action={signIn} onSubmit={beginSignIn} onKeyDown={handleTokenKeyDown}>
-                <label htmlFor="jwt">Token</label>
-                <textarea
-                  id="jwt"
-                  name="jwt"
-                  ref={tokenInput}
-                  className="ta"
-                  aria-describedby={errorAt === "token" ? "token-hint token-error" : "token-hint"}
-                  aria-invalid={errorAt === "token" || undefined}
-                  rows={3}
-                  value={jwt}
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={busy}
-                  onChange={(e) => setJwt(e.target.value.trim())}
-                />
-                <div className="hint" id="token-hint">
-                  Use a login token from your server’s operator. The code above is the easiest way to sign in.
-                </div>
-                {errorAt === "token" && errorNote}
-                <SubmitButton
-                  className="btn login-wide"
-                  busy={busy}
-                  disabled={!jwt}
-                  pendingLabel="Signing in…"
-                >
-                  Sign in with token
-                </SubmitButton>
-              </form>
-            )}
-          </div>
-        </section>
-        {/* Wide screens only: a phone keeps the code field in view. Lazy, so a hidden picture is never fetched. */}
-        <figure className="login-showcase">
-          <img src={`/hob/sign-in-${theme}.webp`} width={1200} height={750} loading="lazy" alt="The sample workshop: Bracken hands a job to Fern and Pip, and Fern asks before opening a notebook." />
-          <figcaption>The sample workshop</figcaption>
-        </figure>
-      </div>
-    </div>
+        )}
+      </GatePage>
+    </Stage>
   );
 }

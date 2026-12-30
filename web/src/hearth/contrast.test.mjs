@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
 const css = readFileSync(new URL("./workshop.css", import.meta.url), "utf8");
+const tokensCss = readFileSync(new URL("../ui/styles/tokens.css", import.meta.url), "utf8");
 const sharedCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 const todayCss = readFileSync(new URL("./styles/today.css", import.meta.url), "utf8");
 const drawerCss = readFileSync(new URL("./styles/drawer.css", import.meta.url), "utf8");
@@ -18,10 +19,10 @@ function scopeTokens(stylesheet, selector) {
 }
 
 const defaults = scopeTokens(sharedCss, ":root");
-const tokens = { ...defaults, ...scopeTokens(css, ".hb") };
+const tokens = { ...defaults, ...scopeTokens(tokensCss, ".hb") };
 // Each theme scope overrides the light tokens on the same .hb element, so its aliases resolve against it.
 const themes = [["light", tokens]];
-const dark = scopeTokens(css, '.hb[data-theme="dark"]');
+const dark = scopeTokens(tokensCss, '.hb[data-theme="dark"]');
 if (Object.keys(dark).length) themes.push(["dark", { ...tokens, ...dark }]);
 
 function resolve(value, values = tokens) {
@@ -58,7 +59,7 @@ const textTokens = ["ink", "body", "muted", "faint", "moss", "leaf", "moss-deep"
 describe("Hob contrast", () => {
   it("themes shared text roles without changing the dark console's sizes", () => {
     const roles = [
-      ["small", "11.5px", [".st", ".ms-hint", ".login-help code", ".ev-meta", ".ev-act",
+      ["small", "11.5px", [".st", ".ms-hint", ".ev-meta", ".ev-act",
         ".ev.handoff .ev-meta b", ".panel-empty code", ".task-state-badge", ".source-caption",
         ".source-name", ".source-original .disclosure-toggle"]],
       ["caption", "11px", [".composer-hint", ".attachment-meta", ".message-file small",
@@ -165,10 +166,11 @@ describe("Hob contrast", () => {
           const background = selector === ".hb-version-chip" ? hb("card") : declaration(selector, "background", inboxCss);
           expect(contrast(declaration(selector, "color", inboxCss), background, values), selector).toBeGreaterThanOrEqual(4.5);
         }
-        // A selected row keeps its moss-light fill under the pointer, with the leading bar as its 3:1 cue.
+        // A selected row keeps its fill under the pointer, with heavier text.
         expect(declaration(".hb-inbox-row.on:hover, .hb-inbox-row.on:active", "background-image", inboxCss)).toBe("none");
         expect(declaration(".hb-inbox-row.on", "background-color", inboxCss)).toBe(hb("moss-light"));
-        expect(declaration(".hb-inbox-row.on", "box-shadow", inboxCss)).toBe("var(--hb-active-indicator)");
+        expect(declaration(".hb-inbox-row.on .hb-row-top strong", "font-weight", inboxCss)).toBe("700");
+        expect(inboxCss).toContain("@media (forced-colors: active) { .hb-inbox-row.on { outline: 2px solid Highlight;");
         expect(contrast(hb("focus"), hb("moss-light"), values)).toBeGreaterThanOrEqual(3);
         // The pressed Archived icon takes the selected segment's card fill and control ring, 3:1 on the list ground.
         const narrow = inboxCss.slice(inboxCss.indexOf("@media (max-width: 875px)"));
@@ -215,9 +217,9 @@ describe("Hob contrast", () => {
     expect(contrast(declaration(".btn.primary", "color", sharedCss),
       declaration(".btn.primary", "background", sharedCss))).toBeGreaterThanOrEqual(4.5);
   });
-  it("marks the command bar's active option with a bar that stays above 3:1 on the press fill", () => {
-    expect(tokens["--hb-active-indicator"]).toBe("inset 3px 0 0 0 var(--hb-focus)");
-    expect(declaration(".hb-command-option[aria-selected=true]", "box-shadow", commandCss)).toBe("var(--hb-active-indicator)");
+  it("marks the command bar's active option with a fill, weight and forced-colours outline", () => {
+    expect(declaration(".hb-command-option[aria-selected=true]", "font-weight", commandCss)).toBe("600");
+    expect(commandCss).toContain("@media (forced-colors: active) { .hb-command-option[aria-selected=true] { outline: 2px solid Highlight;");
     expect(declaration(".hb-command-option[aria-selected=true]", "background-image", commandCss)).toBe("linear-gradient(var(--hb-press), var(--hb-press))");
     expect(declaration(".hb-command-bar", "background", commandCss)).toBe("var(--hb-raised)");
     // --hb-press is ink mixed in at a percentage over the surface; blend it over the bar's raised surface.
@@ -241,6 +243,7 @@ describe("Hob contrast", () => {
     expect(todayCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(drawerCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(scheduleCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
+    expect(tokensCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(commandCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
   });
 });

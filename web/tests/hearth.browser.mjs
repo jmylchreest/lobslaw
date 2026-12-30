@@ -534,9 +534,14 @@ try {
   await page.goto(origin + "/no-such-page");
   const notFound = page.getByRole("region", { name: "Nothing here", exact: true });
   await notFound.getByRole("heading", { name: "Nothing here", exact: true, level: 1 }).waitFor();
-  assert.equal(await notFound.getByRole("link", { name: "Back to chat", exact: true }).getAttribute("href"), "/");
-  assert.equal(await notFound.getByRole("link", { name: "Back to Inbox", exact: true }).getAttribute("href"), "/inbox");
+  assert.equal(await notFound.getByRole("link", { name: "Go home", exact: true }).getAttribute("href"), "/");
+  assert.equal(await notFound.getByRole("link", { name: "Look in Files", exact: true }).getAttribute("href"), "/artifacts");
   await assertHobAccessibility(page);
+  // This page has no search bar, so its shortcut must not open one on the next page.
+  await page.keyboard.press("Control+k");
+  await notFound.getByRole("link", { name: "Look in Files", exact: true }).click();
+  await page.getByRole("heading", { name: "Files", exact: true, level: 1 }).waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0, "a shortcut pressed on the last page opened search");
   await page.goto(origin + "/settings");
   await page.waitForURL(origin + "/settings/delivery");
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
@@ -613,7 +618,7 @@ try {
   await workspace.getByRole("link", { name: "Chat", exact: true }).click();
   await page.waitForURL(origin + "/");
   // The greeting fades in; contrast is read once it has settled.
-  await page.evaluate(() => Promise.allSettled(document.getAnimations().map(animation => animation.finished)));
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().filter(animation => animation.effect.getTiming().iterations !== Infinity).map(animation => animation.finished)));
   await keepsChannels();
   await openSettings();
   await page.waitForURL(origin + "/settings/delivery");
@@ -1661,33 +1666,58 @@ try {
   await settingsTab.reload();
   await expect(settingsTab.locator(".hb")).toHaveAttribute("data-theme", "dark");
   assert.ok(await themeChoice("System").isChecked(), "System was not kept after a reload");
+  // The scenery's two settings are kept in this browser.
+  const moving = () => settingsTab.locator(".hb-scenery").evaluate(el => el.getAnimations({ subtree: true }).filter(animation => animation.playState === "running").length);
+  const houseMoves = settingsTab.getByLabel("Let the house move"), followsClock = settingsTab.getByLabel("Follow my time of day");
+  assert.ok(await moving() > 0, "the house stood still by default");
+  await houseMoves.uncheck();
+  await followsClock.uncheck();
+  assert.equal(await moving(), 0, "the house kept moving when told not to");
+  await settingsTab.reload();
+  await expect(houseMoves).not.toBeChecked();
+  await expect(followsClock).not.toBeChecked();
+  await houseMoves.check();
+  await settingsTab.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await moving(), 0, "the house moved for someone who asked for less motion");
   await themed.close();
 
+  // Loading text has its own sky; a failed start offers another go.
+  for (const [width, height, detail] of [[2560, 720, "starting"], [390, 720, "diagnostic".repeat(60)]]) {
+    const startContext = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block", reducedMotion: "reduce" });
+    const page = await startContext.newPage();
+    page.on("pageerror", e => errors.push(e.message));
+    let answer;
+    const asked = new Promise(resolve => { answer = resolve; });
+    await page.route("**/v1/capabilities", async route => { await asked; await route.fulfill({ status: 503, json: { error: detail } }); });
+    await page.goto(origin);
+    await page.getByText("Opening the workshop", { exact: true }).waitFor();
+    await assertHobAccessibility(page, ".hb-opening");
+    answer();
+    await page.getByRole("heading", { name: "We can’t reach Hob", level: 1, exact: true }).waitFor();
+    await expect(page.locator(".hb-scenery")).toHaveCount(1);
+    await assertHobAccessibility(page);
+    const again = page.getByRole("button", { name: "Try now", exact: true });
+    const box = await again.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= width, `Try now is off the side at ${width}px`);
+    await page.unroute("**/v1/capabilities");
+    // Coming back online tries again without a press.
+    if (width === 390) await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    else await again.click();
+    await page.locator(".hb-tabs, .hb-tabbar").first().waitFor();
+    await startContext.close();
+  }
   // Sign-in tells a stranger what Hob is, and explains a wrong code under the field it belongs to.
   for (const [width, height, theme] of [[1440, 900, "light"], [1440, 900, "dark"], [390, 844, "light"]]) {
     const signInContext = await browser.newContext({ viewport: { width, height }, colorScheme: theme, serviceWorkers: "block", reducedMotion: "reduce" });
     const page = await signInContext.newPage();
     page.on("pageerror", e => errors.push(e.message));
-    const pictures = [];
-    page.on("request", request => { if (request.url().includes("/hob/sign-in-")) pictures.push(new URL(request.url()).pathname); });
     await page.route("**/v1/session", route => route.fulfill({ status: 401, json: { error: route.request().method() === "POST" ? "invalid or expired login code" : "unauthorized" } }));
     await page.goto(origin);
     await expect(page.getByText("Give a job to an AI team on your own server. It asks before it acts.")).toBeVisible();
     await expect(page.getByRole("link", { name: "See how Hob works" })).toHaveAttribute("href", "https://github.com/jmylchreest/lobslaw#try-the-workshop");
-    await expect(page.getByRole("link", { name: "How to get a login token" })).toBeVisible();
-    // The picture is for wide screens, in the page's theme; a phone never downloads it and keeps the code field and button in view.
-    const picture = page.getByRole("img", { name: /^The sample workshop/ });
-    if (width > 1100) {
-      await expect(picture).toBeVisible();
-      await expect.poll(() => picture.evaluate(img => img.complete && img.naturalWidth)).toBe(1200);
-      assert.deepEqual(pictures, [`/hob/sign-in-${theme}.webp`], `the ${theme} page loaded the wrong picture`);
-    } else {
-      await expect(picture).toBeHidden();
-      await page.waitForLoadState("networkidle");
-      assert.deepEqual(pictures, [], "a phone downloaded the workshop picture");
-    }
+    await expect(page.getByRole("link", { name: "Get a login token" })).toBeVisible();
     const code = page.getByLabel("One-time code");
-    const signIn = page.getByRole("button", { name: /Sign in with code/ });
+    const signIn = page.getByRole("button", { name: "Sign in", exact: true });
     for (const target of [code, signIn]) {
       const box = await target.boundingBox();
       assert.ok(box && box.y >= 0 && box.y + box.height <= height, `${await target.evaluate(el => el.id || el.textContent)} is out of view at ${width}px`);
@@ -1699,7 +1729,7 @@ try {
     await expect(code).toBeFocused();
     await expect(code).toHaveAttribute("aria-invalid", "true");
     assert.equal(await code.getAttribute("aria-describedby"), "code-hint code-error");
-    assert.ok(await error.evaluate(el => !!el.closest(".field")?.querySelector("#code")), "the error is not under the code field");
+    assert.ok(await error.evaluate(el => !!el.closest(".hb-sign-in")?.querySelector("#code")), "the error is not under the code field");
     await assertHobAccessibility(page);
     await signInContext.close();
   }
@@ -1773,7 +1803,7 @@ try {
     const turns = [];
     commandPage.on("request", request => { if (request.method() === "POST" && new URL(request.url()).pathname === "/v1/chat-turns") turns.push(request.url()); });
     await commandPage.goto(origin + "/schedules");
-    await commandPage.getByRole("heading", { level: 1 }).waitFor();
+    await commandPage.getByRole("heading", { name: "A rhythm for your Hobs.", level: 1, exact: true }).waitFor();
     await commandPage.keyboard.press("ControlOrMeta+k");
     await query.fill("what changed overnight?");
     await commandPage.keyboard.press("End");
@@ -2251,11 +2281,18 @@ try {
   // Pip's task is mocked: first an ordinary request, later one that needs more budget.
   const drawerTask = { id: "drawer-task", actor: "bot:pip", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
     operation: { action: "tool:web_fetch", resource: "https://example.com/prices", summary: "Open the pricing page", grantable: true, labels: ["network"] } };
-  let pipTask = drawerTask;
-  await approvalsContext.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [pipTask] } }));
-  await approvalsContext.route(url => url.pathname === "/v1/task-approvals/drawer-task", route => route.fulfill({ json: { record: pipTask } }));
-  await approvalsContext.route("**/v1/task-approvals/drawer-task/decide", route => {
+  let pipTask = drawerTask, held = Promise.resolve(), rereadFails = false;
+  const otherTasks = [];
+  await approvalsContext.route("**/v1/task-approvals?**", async route => {
+    // Once answered, the list catches up after the drawer has closed.
+    if (pipTask.revision === "2") await new Promise(resolve => setTimeout(resolve, 300));
+    await route.fulfill({ json: { records: [pipTask, ...otherTasks] } });
+  });
+  await approvalsContext.route(url => url.pathname === "/v1/task-approvals/drawer-task", route => route.fulfill(rereadFails && pipTask.revision === "2" ? { status: 503, body: "unavailable" } : { json: { record: pipTask } }));
+  await approvalsContext.route(url => url.pathname === "/v1/task-approvals/other-task", route => route.fulfill({ json: { record: otherTasks[0] } }));
+  await approvalsContext.route("**/v1/task-approvals/drawer-task/decide", async route => {
     assert.deepEqual(route.request().postDataJSON(), { revision: "1", choice: "once" });
+    await held;
     pipTask = { ...drawerTask, revision: "2", state: "TASK_APPROVAL_STATE_READY" };
     return route.fulfill({ json: { record: pipTask } });
   });
@@ -2313,6 +2350,52 @@ try {
   await drawer.waitFor({ state: "detached" });
   await reviewToday.getByText("Nothing needs you.", { exact: true }).waitFor();
   assert.ok(await approvalsPage.evaluate(() => document.activeElement?.id === "hearth-main"), "focus was lost after the request was answered");
+  // An answer that lands late never closes the next request, or drops focus.
+  for (const late of ["with the next request open", "with nothing open", "when reading it back fails", "from someone else"]) {
+    const next = late === "with the next request open", elsewhere = late === "from someone else";
+    rereadFails = late === "when reading it back fails";
+    pipTask = drawerTask;
+    otherTasks.splice(0, 1, ...(next ? [{ ...drawerTask, id: "other-task", actor: "bot:bracken" }] : []));
+    let release;
+    held = new Promise(resolve => { release = resolve; });
+    await approvalsPage.reload();
+    const card = name => reviewToday.getByRole("listitem").filter({ hasText: `${name} needs your approval` });
+    await card("Pip").getByRole("button", { name: "Review", exact: true }).click();
+    await drawer.getByRole("button", { name: "Approve once", exact: true }).waitFor();
+    const answered = elsewhere || approvalsPage.waitForResponse("**/v1/task-approvals/drawer-task/decide");
+    if (!elsewhere) await drawer.getByRole("button", { name: "Approve once", exact: true }).click();
+    await approvalsPage.keyboard.press("Escape");
+    await drawer.waitFor({ state: "detached" });
+    const nextDrawer = approvalsPage.getByRole("dialog", { name: "Bracken needs your approval", exact: true });
+    if (next) {
+      await card("Bracken").getByRole("button", { name: "Review", exact: true }).click();
+      await nextDrawer.getByRole("button", { name: "Approve once", exact: true }).waitFor();
+    }
+    release();
+    await answered;
+    if (elsewhere) {
+      pipTask = { ...drawerTask, revision: "2", state: "TASK_APPROVAL_STATE_READY" };
+      await approvalsPage.evaluate(() => window.dispatchEvent(new Event("lobslaw:task-decided")));
+    }
+    await expect(card("Pip")).toHaveCount(0);
+    if (next) await expect(nextDrawer.getByRole("heading", { name: "Bracken needs your approval", exact: true }), "a late answer closed the next request").toBeFocused();
+    else await expect(reviewToday.getByRole("heading", { level: 2 }).first(), `an answer ${late} dropped focus`).toBeFocused();
+  }
+  rereadFails = false;
+  held = Promise.resolve();
+  otherTasks.length = 0;
+  // The Today sheet stays open under the drawer, so focus stays in the sheet.
+  await approvalsPage.setViewportSize({ width: 1024, height: 950 });
+  pipTask = drawerTask;
+  await approvalsPage.reload();
+  await approvalsPage.getByRole("button", { name: "Today", exact: true }).click();
+  const todaySheet = approvalsPage.getByRole("dialog", { name: "Today", exact: true });
+  await todaySheet.getByRole("listitem").filter({ hasText: "Pip needs your approval" }).getByRole("button", { name: "Review", exact: true }).click();
+  await drawer.getByRole("button", { name: "Approve once", exact: true }).click();
+  await drawer.waitFor({ state: "detached" });
+  await todaySheet.getByText("Nothing needs you.", { exact: true }).waitFor();
+  await expect(todaySheet.getByRole("heading", { name: "Today", exact: true }), "answering from the Today sheet dropped focus").toBeFocused();
+  await approvalsPage.setViewportSize({ width: 1440, height: 950 });
   // A budget extension ends on number fields and a disabled Extend button; Tab still goes round inside.
   pipTask = { ...drawerTask, operation: { ...drawerTask.operation, requiresBudgetExtension: true } };
   await approvalsPage.reload();

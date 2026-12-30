@@ -134,10 +134,10 @@ try {
 
   sessionStatus = 503;
   await page.reload();
-  await page.getByText("Node did not answer", { exact: true }).waitFor();
+  await page.getByText("We can’t reach Hob", { exact: true }).waitFor();
   assert.equal(await page.getByLabel("One-time code").count(), 0);
   sessionStatus = 401;
-  await page.getByRole("button", { name: "Retry connection" }).click();
+  await page.getByRole("button", { name: "Try now" }).click();
   await page.getByLabel("One-time code").waitFor();
   assert.deepEqual(errors, []);
   console.log("PWA: manifest, push rendering, stable notification tags and safe links, offline deep links, API isolation, reconnect and non-disruptive updates passed");

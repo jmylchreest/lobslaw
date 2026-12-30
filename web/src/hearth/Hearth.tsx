@@ -10,6 +10,7 @@ import { AppFrame } from "../frame/AppFrame";
 import { DeskProvider, useDesk } from "../frame/DeskProvider";
 import type { Page } from "../frame/page";
 import { pulseStatus } from "../frame/pulseStatus";
+import { GatePage } from "../templates/gate-page";
 import { Button } from "../ui/button";
 import { date, labels, reportChatPath, type Artifact, type Delivery } from "./model";
 import { Icon } from "./Icon";
@@ -26,6 +27,7 @@ import { serverNow } from "./progress";
 import { personName } from "./WorkspaceIdentity";
 import { threadLabel } from "./jobThreads";
 import "./styles/system-settings.css";
+import "../ui/styles/tokens.css";
 import "./workshop.css";
 import "./styles/today.css";
 import "./styles/drawer.css";
@@ -51,18 +53,14 @@ export function Hearth({ pages }: { pages: readonly Page[] }) {
   return <DeskProvider><AppFrame pages={pages}/></DeskProvider>;
 }
 
-export function NotFound(){
-  return <section className="hb-page hb-not-found" aria-labelledby="not-found-title">
-    <div className="hb-card elevated">
-      <span className="hb-eyebrow">Page not found</span>
-      <h1 id="not-found-title">Nothing here</h1>
-      <p>This address doesn’t match a page in your workshop. It may have moved, or the link may be mistyped.</p>
-      <div className="hb-actions">
-        <Link className="hb-btn primary" to="/"><Icon name="chat" size={16}/> Back to chat</Link>
-        <Link className="hb-btn" to="/inbox"><Icon name="inbox" size={16}/> Back to Inbox</Link>
-      </div>
+export function NotFound() {
+  return <GatePage title="Nothing here">
+    <p>The link may be old or mistyped. Your work is safe.</p>
+    <div className="hb-actions">
+      <Link className="hb-btn primary" to="/">Go home</Link>
+      <Link className="hb-btn" to="/artifacts">Look in Files</Link>
     </div>
-  </section>;
+  </GatePage>;
 }
 
 export function LegacyAssignment(){
