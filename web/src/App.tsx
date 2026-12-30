@@ -38,6 +38,12 @@ export function App() {
  */
 function Console() {
   const caps = useLoad(() => api.capabilities());
+  const { error: capsError, reload: checkCaps } = caps;
+  useEffect(() => {
+    if (!capsError) return;
+    window.addEventListener("online", checkCaps);
+    return () => window.removeEventListener("online", checkCaps);
+  }, [capsError, checkCaps]);
   if (caps.loading) return <Stage><Opening /></Stage>;
   if (caps.error) return <Stage><Unreachable detail={caps.error.message} onRetry={caps.reload} /></Stage>;
   if (!caps.data) return null;

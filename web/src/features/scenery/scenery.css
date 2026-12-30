@@ -5,6 +5,7 @@
   --scene-height: max(62.5vw, 100vh);
   position: fixed; inset: 0; z-index: -1; overflow: hidden; background: var(--verge-low, #27405a); pointer-events: none;
 }
+@media print { .hb-scenery { display: none; } }
 /* Narrow windows slide the picture so the house stays in view. */
 .hb-scenery > svg {
   position: absolute; top: calc((100vh - var(--scene-height)) / 2 - var(--scene-lift, 0px)); right: min(0px, 50vw - .299 * var(--scene-width));

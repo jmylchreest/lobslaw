@@ -537,6 +537,11 @@ try {
   assert.equal(await notFound.getByRole("link", { name: "Go home", exact: true }).getAttribute("href"), "/");
   assert.equal(await notFound.getByRole("link", { name: "Look in Files", exact: true }).getAttribute("href"), "/artifacts");
   await assertHobAccessibility(page);
+  // This page has no search bar, so its shortcut must not open one on the next page.
+  await page.keyboard.press("Control+k");
+  await notFound.getByRole("link", { name: "Look in Files", exact: true }).click();
+  await page.getByRole("heading", { name: "Files", exact: true, level: 1 }).waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0, "a shortcut pressed on the last page opened search");
   await page.goto(origin + "/settings");
   await page.waitForURL(origin + "/settings/delivery");
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
@@ -866,6 +871,38 @@ try {
   await page.waitForURL(url => url.pathname === "/inbox");
   await link("Files").click();
   await page.getByRole("heading", { name: "Files", exact: true, level: 1 }).waitFor();
+  // Opening in a new tab reads a file too, and focus stays in the list as it leaves Unread.
+  {
+    const filesContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block" });
+    const filesPage = await filesContext.newPage();
+    filesPage.on("pageerror", e => errors.push(e.message));
+    const notes = ["First", "Second", "Third"].map((name, i) => ({ id: `note-${i}`, kind: "update", title: `${name} note`, text: "", bot: "pip", team: "hollow", date: new Date(Date.now() - i * 1000).toISOString(), read: false, archived: false }));
+    await filesContext.route(url => url.pathname === "/v1/hearth", async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), artifacts: [], deliveries: notes } });
+    });
+    await filesContext.route("**/v1/hearth/deliveries/*", route => {
+      notes.find(note => route.request().url().endsWith(note.id)).read = true;
+      return route.fulfill({ json: {} });
+    });
+    await filesPage.goto(origin + "/artifacts?show=unread");
+    const card = name => filesPage.getByRole("main").getByRole("link", { name: new RegExp(`${name} note`) });
+    const newTab = async open => {
+      const tab = filesContext.waitForEvent("page");
+      await open();
+      await (await tab).close();
+    };
+    await newTab(() => card("First").click({ button: "middle" }));
+    await expect(card("First")).toHaveCount(0);
+    await card("Second").focus();
+    await newTab(() => filesPage.keyboard.press("ControlOrMeta+Enter"));
+    await expect(card("Second")).toHaveCount(0);
+    await expect(card("Third"), "focus was lost with the file that was read").toBeFocused();
+    await newTab(() => filesPage.keyboard.press("ControlOrMeta+Enter"));
+    await filesPage.getByRole("status").getByText("Nothing unread.", { exact: true }).waitFor();
+    await expect(filesPage.locator("#hearth-main"), "focus was lost with the last unread file").toBeFocused();
+    await filesContext.close();
+  }
   // Archiving hides the report from All and Unread, but keeps it.
   const shelved = page.getByRole("main").getByRole("link", { name: /What people keep asking us/ });
   const show = page.getByRole("group", { name: "Show", exact: true });
@@ -1845,7 +1882,9 @@ try {
     const box = await again.boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= width, `Try now is off the side at ${width}px`);
     await page.unroute("**/v1/capabilities");
-    await again.click();
+    // Coming back online tries again without a press.
+    if (width === 390) await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    else await again.click();
     await page.locator(".hb-tabs, .hb-tabbar").first().waitFor();
     await startContext.close();
   }
@@ -2527,6 +2566,18 @@ try {
   rereadFails = false;
   held = Promise.resolve();
   otherTasks.length = 0;
+  // The Today sheet stays open under the drawer, so focus stays in the sheet.
+  await approvalsPage.setViewportSize({ width: 1024, height: 950 });
+  pipTask = drawerTask;
+  await approvalsPage.reload();
+  await approvalsPage.getByRole("button", { name: "Today", exact: true }).click();
+  const todaySheet = approvalsPage.getByRole("dialog", { name: "Today", exact: true });
+  await todaySheet.getByRole("listitem").filter({ hasText: "Pip needs your approval" }).getByRole("button", { name: "Review", exact: true }).click();
+  await drawer.getByRole("button", { name: "Approve once", exact: true }).click();
+  await drawer.waitFor({ state: "detached" });
+  await todaySheet.getByText("Nothing needs you.", { exact: true }).waitFor();
+  await expect(todaySheet.getByRole("heading", { name: "Today", exact: true }), "answering from the Today sheet dropped focus").toBeFocused();
+  await approvalsPage.setViewportSize({ width: 1440, height: 950 });
   // A budget extension ends on number fields and a disabled Extend button; Tab still goes round inside.
   pipTask = { ...drawerTask, operation: { ...drawerTask.operation, requiresBudgetExtension: true } };
   await approvalsPage.reload();
