@@ -1431,7 +1431,7 @@ Anywhere the schema says `*_ref`:
 
 ## Live settings
 
-Four limits can be changed from Hob (Settings, then System settings) without editing `config.toml` or restarting. A change reaches turns that start after you save, on every node. A turn already running keeps the value it began with.
+Four limits can be changed from Hob (Settings, under How hard they work) without editing `config.toml` or restarting. A change reaches turns that start after you save, on every node. A turn already running keeps the value it began with.
 
 | Key | Allowed | Notes |
 | --- | --- | --- |
