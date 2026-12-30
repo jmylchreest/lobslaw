@@ -45,7 +45,7 @@ describe("server limits", () => {
 describe("result grouping", () => {
   it("offers only Go to and Actions for an empty query", () => {
     expect(shape("")).toEqual([
-      ["Go to", ["go-chat", "go-board", "go-inbox", "go-team", "go-files", "go-schedules", "go-settings", "go-help"]],
+      ["Go to", ["page:/", "page:/board", "page:/inbox", "page:/hobs", "page:/artifacts", "page:/schedules", "page:/settings/delivery", "go-help"]],
       ["Actions", ["act-job", "act-schedule", "act-monitor", "act-theme"]],
     ]);
   });
@@ -56,7 +56,7 @@ describe("result grouping", () => {
   });
 
   it("matches local items and hobs below the server minimum, without a Workspace group", () => {
-    expect(shape("f")).toEqual([["Go to", ["go-files"]], ["Hobs", ["hob-bracken", "hob-fern"]]]);
+    expect(shape("f")).toEqual([["Go to", ["page:/artifacts"]], ["Hobs", ["hob-bracken", "hob-fern"]]]);
   });
 
   it("matches hobs by name, id or role, and sends the lead to main chat", () => {

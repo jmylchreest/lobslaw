@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { menuPages, morePages, type Page } from "./frame/page";
-import { commandGroups } from "./hearth/commandItems";
+import { commandGroups, commandKey } from "./hearth/commandItems";
 import { Hearth } from "./hearth/Hearth";
 import { MoreSheet } from "./hearth/MoreSheet";
 import type { Snapshot } from "./hearth/model";
@@ -53,7 +53,16 @@ it("puts it under More on a phone, past the four tabs the bar holds", () => {
 it("lists it under Go to in the search bar", () => {
   const [goTo] = commandGroups({ pages: withSample, text: "sample", bots: [], demo: true, theme: "light", workspace: { status: "idle" } });
   expect(goTo.label).toBe("Go to");
-  expect(goTo.options).toMatchObject([{ key: "go-sample-page", label: "Sample page", to: "/sample-page" }]);
+  expect(goTo.options).toMatchObject([{ key: "page:/sample-page", label: "Sample page", to: "/sample-page" }]);
+});
+
+it("keeps pages with near-identical labels apart in search", () => {
+  const twins: Page[] = ["Job Report", "Job-Report"].map((label, i) => ({ ...sample, path: `/report-${i}`, menu: { icon: "files", label } }));
+  const [goTo] = commandGroups({ pages: twins, text: "job", bots: [], demo: true, theme: "light", workspace: { status: "idle" } });
+  const [first, second] = goTo.options;
+  expect(commandKey("ArrowDown", goTo.options, first.key)).toEqual({ active: second.key });
+  expect(commandKey("Enter", goTo.options, second.key)).toEqual({ activate: second });
+  expect(second).toMatchObject({ to: "/report-1" });
 });
 
 it("gives each page its own address and each parent a place in the menu", () => {

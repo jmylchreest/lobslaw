@@ -45,7 +45,7 @@ const help: CommandOption = { kind: "link", key: "go-help", label: "Help", icon:
 
 const goTo = (pages: readonly Page[]): CommandOption[] => [
   ...menuPages(pages).flatMap(({ path, menu: { icon, label, search } }): CommandOption[] => search === false ? [] : [
-    { kind: "go", key: `go-${label.toLowerCase().replaceAll(" ", "-")}`, label: search ?? label, icon, to: path },
+    { kind: "go", key: `page:${path}`, label: search ?? label, icon, to: path },
   ]),
   help,
 ];
