@@ -147,7 +147,8 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 			if j.IsLocalOnly() {
 				restrictions = turn.CombineRestrictions(restrictions, &pb.WorkRestrictions{LocalOnly: true})
 			}
-			if _, err = n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{WorkRestrictions: restrictions, UntrustedExposure: turn.ExposureFrom(ctx) || j.Context != "", ExposureClassified: true, ConnectorProvenance: turn.ProvenanceFrom(ctx), Recipient: j.Bot, Sender: operatorInboxSender, RequestedBy: owner, TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: j.Title, Body: body}, hearthInboxID(j), j.Created); err == nil {
+			exposed := turn.ExposureFrom(ctx) || hearthJobExposed(j)
+			if _, err = n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{WorkRestrictions: restrictions, UntrustedExposure: exposed, ExposureClassified: true, ConnectorProvenance: turn.ProvenanceFrom(ctx), SharedConversation: new(exposed), Recipient: j.Bot, Sender: operatorInboxSender, RequestedBy: owner, TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: j.Title, Body: body}, hearthInboxID(j), j.Created); err == nil {
 				n.wakeInboxDrain()
 			}
 			return err
@@ -319,4 +320,13 @@ func (n *Node) registerHearthProgress(h *hearth.Service) error {
 		return err
 	}
 	return n.toolRegistry.Register(&types.ToolDef{Name: hearthProgressTool, Path: compute.BuiltinScheme + hearthProgressTool, RiskTier: types.RiskReversible, Description: "Show the owner what you are working on during a Hob job; it appears live on the job card. Call it when you start a new step, not for every action. Only your latest step is kept. Skip it for short replies.", ParametersSchema: schema})
+}
+
+// hearthJobExposed reports work carrying text the owner did not write.
+// Owner-written jobs (console create, schedule) are private; everything else
+// — monitor, revise, handoff, retry of legacy jobs, and any job with attached
+// Context — is shared and exposed. Legacy jobs without the OwnerWritten flag
+// fail closed to shared.
+func hearthJobExposed(j hearth.Job) bool {
+	return !j.OwnerWritten || j.Context != ""
 }

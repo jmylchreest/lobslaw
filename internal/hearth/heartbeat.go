@@ -273,7 +273,7 @@ func (s *Service) runSchedule(ctx context.Context, owner, id string, manual bool
 			a.Status = "Skipped; previous run is still active"
 			a.record(ScheduleRun{At: at, Outcome: a.Status, Manual: manual})
 		} else {
-			j := Job{ID: newID(), JobInput: a.JobInput, Created: now, State: "queued", Origin: "schedule:" + id}
+			j := Job{ID: newID(), JobInput: a.JobInput, Created: now, State: "queued", Origin: "schedule:" + id, OwnerWritten: true}
 			if err := queue(w, j); err != nil {
 				if manual {
 					return err

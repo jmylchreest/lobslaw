@@ -161,7 +161,7 @@ func (s *Service) create(ctx context.Context, owner, request string, in JobInput
 	if err := s.validateJob(ctx, owner, in); err != nil {
 		return Job{}, err
 	}
-	j := Job{ID: newID(), JobInput: in, Request: request, Created: time.Now().UTC(), State: "queued"}
+	j := Job{ID: newID(), JobInput: in, Request: request, Created: time.Now().UTC(), State: "queued", OwnerWritten: true}
 	err = s.edit(owner, func(w *workspace) error {
 		prior, err := accepted(w, request, in, j.Created)
 		if prior != nil {

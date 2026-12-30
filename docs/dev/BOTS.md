@@ -51,6 +51,7 @@ flowchart TB
   Channel[Telegram / Slack / REST] -->|BotID on turn.Request| Agent
   Channel -->|binding or this user's coordinator| Groups
   Tools -->|snapshot edge and inherited ceilings; return promptguard detectors in receipt| Inbox
+  Workspace[Authenticated Hearth owner workspace] -->|private audience unless the job carries outside material| Inbox
   Drain -->|scan and persist finding; restore ceiling and audience; mint recipient principal and claims| Agent
   Agent -->|original claim revision and holder| Completion[Raft completion]
   Completion -->|one transaction| Receipt[terminal result in sender inbox]
@@ -119,6 +120,14 @@ no audience. Unknown inbox work runs shared unless `private_review_origin`
 proves an authenticated private origin; an explicit shared field still wins.
 Terminal reply items retain the originating audience. New audience fields require
 active data contract 6; older contracts refuse these writes.
+
+Hearth jobs created by the owner (via console or scheduled runs) are recorded as
+owner-written and classified as private. All other jobs — monitor, revise,
+handoff, and retries of legacy jobs without owner-written classification — are
+recorded as shared and exposed when they carry attached material or when they
+were admitted before the owner-written flag existed. New inbox classification
+applies only to newly admitted items; legacy jobs saved before this change fail
+closed and become shared by default.
 
 ### Connector provenance across handoffs
 
