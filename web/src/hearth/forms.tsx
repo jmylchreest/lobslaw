@@ -1,6 +1,6 @@
-import { useActionState, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { pollSerially, SubmitButton, Switch, useAsyncAction } from "../components/ui";
+import { SubmitButton, Switch, useAsyncAction } from "../components/ui";
 import { api, request } from "../api";
 import { PushControls } from "../components/PushControls";
 import { InstallApp } from "../components/Pwa";
@@ -11,12 +11,11 @@ import { Portrait } from "./Hearth";
 import { HobPicker, jobTaker } from "./HobPicker";
 import { carriedJob } from "./newJobDraft";
 import { botName } from "./presentation";
-import { date, hearthApi, previewSchedule, type JobInput, type Prefs, type ScheduleRequest, type RoutineHistory } from "./model";
-import { ScheduleHistory } from "./ScheduleHistory";
+import { hearthApi, previewSchedule, type JobInput, type Prefs, type ScheduleRequest } from "./model";
 import { Icon } from "./Icon";
 import { GitHubPanel } from "./GitHubPanel";
 import { browserTimeZone, isTimeZone, timeZoneOrBrowser } from "./timezone";
-import { cadenceOptions, deliveryFormats, ONCE_MAX_DAYS, routineFrequency, runLabel, scheduleRequest, scheduleSentence, scheduleSuggestions, scheduleZone, timingProblem, weekdays, zoneDate, zoneOptions, type ScheduleTimingForm } from "./schedule";
+import { cadenceOptions, deliveryFormats, ONCE_MAX_DAYS, runLabel, scheduleRequest, scheduleSentence, scheduleSuggestions, scheduleZone, timingProblem, weekdays, zoneDate, zoneOptions, type ScheduleTimingForm } from "./schedule";
 import { useScenerySettings } from "../features/scenery";
 import { themePreferences, useHearthTheme, type ThemePreference } from "./hearthTheme";
 
@@ -452,255 +451,6 @@ export function GiveJob() {
           </div>
         </aside>
       </form>
-    </div>
-  );
-}
-
-const routineHistoryPollMs = 30_000;
-
-export function Schedules() {
-  const { state, team, bots, mutate, setMessage } = useDesk();
-  const workspaceZone = scheduleZone(state.prefs.timezone);
-  const [histories, setHistories] = useState<RoutineHistory[]>([]);
-  const [historyError, setHistoryError] = useState(false);
-  // Routine history changes at most once per run, so it polls slowly, one read at a time.
-  useEffect(() => {
-    const controller = new AbortController();
-    const stop = pollSerially(async () => {
-      try {
-        setHistories(await request<RoutineHistory[]>("/v1/hearth/routine-history", { signal: controller.signal }));
-        setHistoryError(false);
-      } catch {
-        if (!controller.signal.aborted) {
-          setHistories([]);
-          setHistoryError(true);
-        }
-      }
-    }, routineHistoryPollMs);
-    return () => {
-      stop();
-      controller.abort();
-    };
-  }, []);
-  const botRoutines = histories.filter(row => row.source === "bot" && (!team || !row.team || row.team === team.id));
-
-  const { run } = useAsyncAction();
-  function acts(section: string, id: string, action: string) {
-    run(async () => {
-      try {
-        await mutate(`${section}/${encodeURIComponent(id)}`, { action });
-        setMessage(action === "run" ? "Run queued" : action === "check" ? "Check complete" : "Saved");
-      } catch (error) {
-        setMessage((error as Error).message);
-      }
-    });
-  }
-  function toggleHeartbeat() {
-    run(async () => {
-      try {
-        await mutate("heartbeat", { paused: !state.prefs.checksPaused });
-      } catch (error) {
-        setMessage((error as Error).message);
-      }
-    });
-  }
-  function sample(value: string) {
-    run(async () => {
-      try {
-        await mutate("sample", { value });
-        setMessage(value === "failure" ? "Sample source now reports failure." : "Sample source is healthy.");
-      } catch (error) {
-        console.error(error);
-      }
-    });
-  }
-  const next = (state.monitors || [])
-    .filter((m) => !m.paused && (!team || m.team === team.id))
-    .map((m) => m.next)
-    .sort()[0];
-  const scheduleList = (state.schedules || []).filter((a) => !team || a.team === team.id);
-  const hearthHistories = new Map(histories.filter(row => row.source === "hearth").map(row => [row.id, row]));
-  // Older runs can outlive their jobs, which the workspace prunes; only link to jobs still kept.
-  const keptJobs = new Set((state.jobs || []).map((j) => j.id));
-  const nextRun = scheduleList
-    .filter((s) => !s.paused && !s.completed)
-    .map((s) => s.next)
-    .concat(botRoutines.filter(row => !row.paused && row.nextRun).map(row => row.nextRun!))
-    .sort()[0];
-  return (
-    <div className="hb-page hb-schedules">
-      <h1>A rhythm for your Hobs.</h1>
-      <p>Recurring jobs run on their schedule. The heartbeat checks for work that needs another look.</p>
-      <div className="hb-schedule-toolbar">
-        <p>{nextRun ? `Next run · ${date(nextRun)}` : "No upcoming runs"}</p>
-        <Link className="hb-btn primary" to="/schedules/new">
-          <Icon name="plus" size={15} /> New schedule
-        </Link>
-      </div>
-      {!!scheduleList.length && <section className="hb-table hb-schedule-table" aria-label="Recurring jobs">
-        <div className="hb-table-head" aria-hidden="true">
-          <span>Job</span>
-          <span>When</span>
-          <span>Next run</span>
-          <span>Status</span>
-          <span />
-        </div>
-        {scheduleList.map((a) => (
-          <div className="hb-table-row" key={a.id}>
-            <div>
-              <b>{a.title}</b>
-              <small>
-                {botName(bots, a.bot)} · Hearth schedule{hearthHistories.get(a.id)?.owner && ` · ${hearthHistories.get(a.id)?.owner}`} · {(a.formats || []).map((f) => f.toUpperCase()).join(" / ") || "Inbox report"}
-              </small>
-            </div>
-            <span className="hb-schedule-frequency">{routineFrequency(a, workspaceZone)}</span>
-            <span>{a.paused || a.completed ? "—" : date(a.next)}</span>
-            <span className="hb-version-label">{a.paused ? "Paused" : a.status || "Active"}</span>
-            <div className="hb-actions">
-              {a.last && (
-                <Link className="hb-text-btn" to={`/jobs/${encodeURIComponent(a.last)}`}>
-                  Last job
-                </Link>
-              )}
-              <Button onClick={() => acts("schedules", a.id, "run")}>Run now</Button>
-              <Button onClick={() => acts("schedules", a.id, a.paused ? "resume" : "pause")}>
-                {a.paused ? "Resume" : "Pause"}
-              </Button>
-            </div>
-            {/* The server lists runs newest first, so unlike monitor checks this stays as it comes. */}
-            <ScheduleHistory history={hearthHistories.get(a.id)?.history ?? a.history} keptJobs={keptJobs} />
-          </div>
-        ))}
-      </section>}
-
-      {historyError && <p role="status">Routine history is unavailable. Try again shortly.</p>}
-      {!!botRoutines.length && <section className="hb-table hb-schedule-table" aria-label="Bot routines">
-        <h2>Bot routines</h2>
-        {botRoutines.map(row => (
-          <div className="hb-table-row" key={row.id}>
-            <div><b>{row.title}</b><small>{botName(bots, row.bot)} · {row.owner}</small></div>
-            <span>{row.schedule} · {row.timezone}</span>
-            <span>{row.paused || !row.nextRun ? "—" : date(row.nextRun)}</span>
-            <span className="hb-version-label">{row.paused ? "Paused" : "Active"}</span>
-            <Link className="hb-text-btn" to={`/bots/${encodeURIComponent(row.bot)}`}>Open hob</Link>
-            <ScheduleHistory history={row.history} keptJobs={keptJobs} />
-          </div>
-        ))}
-      </section>}
-      {!scheduleList.length && (
-        <section className="hb-schedule-examples" aria-labelledby="hb-schedule-examples">
-          <h2 id="hb-schedule-examples">Start with an example</h2>
-          <ul>
-            {scheduleSuggestions.map((suggestion) => (
-              <li key={suggestion.title}>
-                <b>{suggestion.title}</b>
-                <p>{suggestion.outcome}</p>
-                <Link className="hb-btn" to={`/schedules/new?example=${encodeURIComponent(suggestion.title)}`} aria-label={`Use ${suggestion.title}`}>
-                  Use this
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {/* Until there is a schedule, how the heartbeat and quiet hours work is one click away rather than in the way. */}
-      <AboutSchedules folded={!scheduleList.length}>
-      <div className="hb-schedule-spread">
-        <section className="hb-form-aside">
-          <h2>The Hearth’s heartbeat</h2>
-          <p>A light check-in. Your hobs pick up work when there’s something to do.</p>
-          <p className="hb-health">
-            <Icon name="pulse" size={17} /> Last heartbeat · {date(state.last)}
-          </p>
-          <p>{state.prefs.checksPaused ? "Automatic source checks paused." : next ? `Next source check · ${date(next)}` : "No sources to check yet"}</p>
-          <div className="hb-actions">
-            <Button onClick={toggleHeartbeat}>
-              {state.prefs.checksPaused ? "Resume automatic source checks" : "Pause automatic source checks"}
-            </Button>
-          </div>
-        </section>
-        <section className="hb-schedule-quiet">
-          <h2>Quiet doesn’t mean stopped</h2>
-          <p>
-            Jobs and check-ins continue overnight. Quiet hours hold browser alerts while finished work goes straight to
-            your Inbox.
-          </p>
-          <p>
-            Pausing a schedule stops future runs. An already-running job keeps going unless you stop it from its record.
-          </p>
-          <Link className="hb-btn" to="/settings/delivery">
-            Settings <Icon name="arrow" size={15} />
-          </Link>
-        </section>
-      </div>
-      </AboutSchedules>
-      <div className="hb-schedule-toolbar hb-monitor-heading">
-        <h2>Standing briefs</h2>
-        <Link className="hb-btn" to="/schedules/monitor">
-          <Icon name="plus" size={15} /> Add a monitor
-        </Link>
-      </div>
-      {(state.monitors || [])
-        .filter((a) => !team || a.team === team.id)
-        .map((a) => (
-          <article key={a.id} className="hb-card stack">
-            <div className="hb-byline">
-              <h3>{a.name}</h3>
-              <span>
-                {a.paused ? "Paused" : "Active"} · {botName(bots, a.bot)}
-              </span>
-            </div>
-            <p>
-              {a.status || "Waiting for the first check"} · Last {date(a.last)} · Next {date(a.next)}
-            </p>
-            <details>
-              <summary>Saved procedure</summary>
-              <p>
-                {a.protocol === "form" ? `Run ${a.readAction} on` : "GET"} {a.url}; observe <code>{a.field}</code>
-                {a.match ? ` for “${a.match}”` : " for changes"} every {a.interval} min.
-              </p>
-              {a.fixUrl && <p>When matched, POST to {a.fixUrl} and verify the field again.</p>}
-              {a.investigation && <p>On a match: {a.investigation}</p>}
-            </details>
-            {!!a.history?.length && (
-              <details>
-                <summary>Check history</summary>
-                <ul className="hb-joblist">
-                  {[...a.history].reverse().map((h) => (
-                    <li key={h.at}>
-                      {date(h.at)} · {h.status}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            <div className="hb-actions">
-              <Button onClick={() => acts("monitors", a.id, "check")}>Check now</Button>
-              <Button onClick={() => acts("monitors", a.id, a.paused ? "resume" : "pause")}>
-                {a.paused ? "Resume" : "Pause"}
-              </Button>
-              <Button
-                onClick={() => {
-                  if (window.confirm("Remove this monitor and its stored credential?"))
-                    acts("monitors", a.id, "delete");
-                }}
-              >
-                Remove
-              </Button>
-            </div>
-          </article>
-        ))}
-      {!state.monitors?.length && <p className="hb-empty">No standing briefs yet.</p>}
-      {state.demo && (
-        <div className="hb-card stack">
-          <h3>Test source</h3>
-          <p>Change the sample status, then use Check now on a saved monitor.</p>
-          <div className="hb-actions">
-            <Button onClick={() => sample("failure")}>Simulate a failure</Button>
-            <Button onClick={() => sample("healthy")}>Reset sample state</Button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -1171,7 +921,3 @@ export function Settings() {
   );
 }
 async function apiLogout(){await api.logout();window.location.reload()}
-
-function AboutSchedules({ folded, children }: { folded: boolean; children: ReactNode }) {
-  return folded ? <details className="hb-schedule-about"><summary>How the heartbeat and quiet hours work</summary>{children}</details> : children;
-}

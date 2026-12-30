@@ -1,0 +1,2 @@
+.hb-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); align-items: start; gap: 24px 36px; }
+.hb-columns > * { min-width: 0; }

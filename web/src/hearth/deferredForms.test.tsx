@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GiveJob, MonitorForm, Schedules, Settings } from "./forms";
+import { GiveJob, MonitorForm, Settings } from "./forms";
 import { Report } from "../pages/report/Report";
 import { api } from "../api";
 import { hearthApi } from "./model";
@@ -491,17 +491,6 @@ describe("schedule builder", () => {
   });
 });
 
-it("keeps a failed sample button action from escaping the transition", async () => {
-  const error = new Error("Sample unavailable");
-  harness.mutate.mockRejectedValue(error);
-  const report = vi.spyOn(console, "error").mockImplementation(() => {});
-  renderToStaticMarkup(<Schedules />);
-  harness.buttons.find((button) => button.children === "Simulate a failure")!.onClick!();
-  await expect(Promise.all(harness.tasks)).resolves.toBeDefined();
-  expect(report).toHaveBeenCalledWith(error);
-  expect(harness.message).not.toHaveBeenCalled();
-});
-
 it("keeps a sign-out failure from escaping the transition or reporting success", async () => {
   harness.demo = false;
   const error = new Error("Sign-out unavailable");
@@ -573,12 +562,4 @@ describe("Settings controls", () => {
     expect(html).toContain("Delivery and quiet hours");
     expect(html).not.toContain("hb-badge");
   });
-});
-
-
-it("explains an empty source-check schedule and names what pausing stops", () => {
-  const html = renderToStaticMarkup(<Schedules/>);
-  expect(html).toContain("No sources to check yet");
-  expect(html).toContain("Pause automatic source checks");
-  expect(html).not.toContain("Next source check · —");
 });

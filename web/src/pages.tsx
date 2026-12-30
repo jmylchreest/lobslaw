@@ -3,7 +3,7 @@ import { useDesk } from "./frame/DeskProvider";
 import type { Page } from "./frame/page";
 import { Conversation, HobProfile, Inbox, JobDetail, LegacyAssignment, NotFound } from "./hearth/Hearth";
 import { Board } from "./hearth/Board";
-import { GiveJob, MonitorForm, Schedules, Settings } from "./hearth/forms";
+import { GiveJob, MonitorForm, Settings } from "./hearth/forms";
 import { AllJobs, JobThreadView } from "./hearth/JobThread";
 import { BOARD_PATH } from "./hearth/phone";
 import { Team } from "./hearth/Team";
@@ -13,6 +13,7 @@ import { LearnedReviews } from "./routes/LearnedReviews";
 import { Files } from "./pages/files/Files";
 import { Report } from "./pages/report/Report";
 import { SharedReport } from "./pages/report/SharedReport";
+import { Schedules } from "./pages/schedules/Schedules";
 import { NewBot } from "./routes/NewBot";
 import { TaskApprovals } from "./routes/TaskApprovals";
 
@@ -40,7 +41,7 @@ export const pages: readonly Page[] = [
   { path: "/inbox", title: "Inbox", element: <Inbox />, menu: { icon: "inbox", label: "Inbox", tab: 3 } },
   { path: "/hobs", title: "Team", element: <Team />, menu: { icon: "hobs", label: "Team", tab: 6 } },
   { path: "/artifacts", title: "Files", element: <Files />, chat: () => undefined, menu: { icon: "files", label: "Files", tab: 5 } },
-  { path: "/schedules", title: "Schedules", element: <Schedules />, menu: { icon: "clock", label: "Schedules", tab: 4 } },
+  { path: "/schedules", title: "Schedules", element: <Schedules />, chat: () => undefined, menu: { icon: "clock", label: "Schedules", tab: 4 } },
   { path: "/threads", title: "Jobs", element: <AllJobs />, layout: "jobs", menu: { icon: "chat", label: "All jobs", search: false } },
   { path: "/settings/delivery", title: "Settings", element: <Settings />, menu: { icon: "settings", label: "Settings" } },
 

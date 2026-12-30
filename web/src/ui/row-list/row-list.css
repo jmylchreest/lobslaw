@@ -1,0 +1,14 @@
+.hb .hb-rows { margin: 0; padding: 0; border-top: 1px solid var(--hb-rule); list-style: none; }
+.hb-row + .hb-row { border-top: 1px solid var(--hb-rule); }
+.hb-row-line { display: flex; align-items: center; gap: 10px; min-height: 66px; padding: 8px 0; }
+.hb-row-line > img, .hb-row-line > svg { flex: none; border-radius: 50%; }
+.hb .hb-row-main { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: var(--hb-radius-xs); background: none; color: inherit; font: inherit; text-align: left; }
+.hb button.hb-row-main { cursor: pointer; }
+.hb-row-main > svg { flex: none; color: var(--hb-muted); }
+.hb-row-main[aria-expanded="true"] > svg { transform: rotate(90deg); }
+.hb-row-words { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hb-row-detail { color: var(--hb-muted); }
+.hb-row-more { display: grid; gap: 8px; padding: 0 0 12px; overflow-wrap: anywhere; }
+.hb-row-more[hidden] { display: none; }
+.hb .hb-row-more p { margin: 0; }
+.hb-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

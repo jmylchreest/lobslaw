@@ -210,7 +210,7 @@ it("shows a schedule's run history newest first, links its job and marks runs by
     { at: "2026-12-05T08:00:00Z", outcome: "Skipped; the previous run is still running", manual: true },
     { at: "2026-12-04T08:00:00Z", outcome: "Queued", job: "job-pruned" },
   ]);
-  const rows = html.match(/<details class="hb-schedule-history">.*?<\/details>/s)![0];
+  const rows = html.match(/<details class="hb-run-history">.*?<\/details>/s)![0];
   expect(rows).toContain("Run history");
   expect(rows).toContain("Queued");
   expect(rows).toContain("Skipped; the previous run is still running");

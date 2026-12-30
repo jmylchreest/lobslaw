@@ -128,30 +128,30 @@ describe("the time zone control", () => {
 describe("schedule labels", () => {
   type Listed = Pick<Routine, "cadence" | "time" | "date" | "days" | "timezone">;
   it.each<[Listed, string]>([
-    [{ cadence: "quick", time: "06:30", timezone: "Europe/London" }, "Every 30 seconds"],
-    [{ cadence: "daily", time: "06:30", timezone: "Europe/London" }, "Every day · 06:30"],
-    [{ cadence: "weekdays", time: "06:30", timezone: "Europe/London" }, "Weekdays · 06:30"],
-    [{ cadence: "weekly", time: "06:30", timezone: "Europe/London" }, "Mondays · 06:30"],
-    [{ cadence: "once", time: "06:30", date: "2026-12-24", timezone: "Europe/London" }, "Once · Thu 24 Dec · 06:30"],
-    [{ cadence: "custom", time: "07:00", days: [0, 1, 3], timezone: "Europe/London" }, "Mon, Wed, Sun · 07:00"],
+    [{ cadence: "quick", time: "06:30", timezone: "Europe/London" }, "Every 30 seconds, as a test"],
+    [{ cadence: "daily", time: "06:30", timezone: "Europe/London" }, "Every day at 06:30"],
+    [{ cadence: "weekdays", time: "06:30", timezone: "Europe/London" }, "Every weekday at 06:30"],
+    [{ cadence: "weekly", time: "06:30", timezone: "Europe/London" }, "Every Monday at 06:30"],
+    [{ cadence: "once", time: "06:30", date: "2026-12-24", timezone: "Europe/London" }, "Once, on Thursday 24 December 2026, at 06:30"],
+    [{ cadence: "custom", time: "07:00", days: [0, 1, 3], timezone: "Europe/London" }, "On Mondays, Wednesdays and Sundays at 07:00"],
   ])("lists %o in the workspace's zone as %s", (routine, label) => {
     expect(routineFrequency(routine, "Europe/London")).toBe(label);
   });
 
   it.each<[Listed, string]>([
-    [{ cadence: "daily", time: "06:30", timezone: "Asia/Tokyo" }, "Every day · 06:30 · Asia/Tokyo"],
-    [{ cadence: "once", time: "09:00", date: "2027-01-15", timezone: "America/Chicago" }, "Once · Fri 15 Jan · 09:00 · America/Chicago"],
-    [{ cadence: "custom", time: "07:15", days: [4, 1], timezone: "America/Chicago" }, "Mon, Thu · 07:15 · America/Chicago"],
+    [{ cadence: "daily", time: "06:30", timezone: "Asia/Tokyo" }, "Every day at 06:30 · Asia/Tokyo"],
+    [{ cadence: "once", time: "09:00", date: "2027-01-15", timezone: "America/Chicago" }, "Once, on Friday 15 January 2027, at 09:00 · America/Chicago"],
+    [{ cadence: "custom", time: "07:15", days: [4, 1], timezone: "America/Chicago" }, "On Mondays and Thursdays at 07:15 · America/Chicago"],
     // The server reads an unset zone as UTC.
-    [{ cadence: "weekdays", time: "06:30", timezone: "" }, "Weekdays · 06:30 · UTC"],
+    [{ cadence: "weekdays", time: "06:30", timezone: "" }, "Every weekday at 06:30 · UTC"],
     // Quick runs have no time of day to misread.
-    [{ cadence: "quick", time: "06:30", timezone: "Asia/Tokyo" }, "Every 30 seconds"],
+    [{ cadence: "quick", time: "06:30", timezone: "Asia/Tokyo" }, "Every 30 seconds, as a test"],
   ])("names a different zone: %o as %s", (routine, label) => {
     expect(routineFrequency(routine, "Europe/London")).toBe(label);
   });
 
   it("does not name UTC when the workspace is on UTC too", () => {
-    expect(routineFrequency({ cadence: "daily", time: "06:30", timezone: "" }, "UTC")).toBe("Every day · 06:30");
+    expect(routineFrequency({ cadence: "daily", time: "06:30", timezone: "" }, "UTC")).toBe("Every day at 06:30");
   });
 
   it("shows runs in the schedule's zone", () => {
