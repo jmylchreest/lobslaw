@@ -37,7 +37,9 @@ function OldJobsAddress() {
 
 /** The old address of the lead's chat. */
 function CoordinatorAddress() {
-  const { coordinator } = useDesk();
+  const { coordinator, read } = useDesk();
+  // The lead is not known until the hobs load.
+  if (!coordinator && read.hobs === undefined) return null;
   return <Navigate to={`${chatPath(coordinator?.id)}${useLocation().search}`} replace />;
 }
 

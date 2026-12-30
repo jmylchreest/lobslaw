@@ -9,11 +9,17 @@ import { emptyDraft, type Attempts, type JobDraft } from "../hearth/newJobDraft"
 import { inboxSummary, type InboxSummary } from "../hearth/presentation";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
-import { loadApprovals } from "../lib/loadApprovals";
+import { approvalReader } from "../lib/approvalReader";
+import { inTime } from "../lib/inTime";
 import type { Reads } from "../lib/standing";
+import { takingTurns } from "../lib/takingTurns";
 import { usePrefSaving } from "./usePrefSaving";
 
 const ACTIVITY_LIMIT = 200;
+// No task outlives a day, so older work can't be running.
+const TASK_LIFE = 24 * 60 * 60_000;
+const reachesBack = (items: readonly InboxItem[]) =>
+  items.length < ACTIVITY_LIMIT || items.some(item => Date.parse(item.created_at ?? "") < Date.now() - TASK_LIFE);
 
 export interface Desk {
   state: Snapshot;
@@ -77,14 +83,13 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState("");
   const [userName, setUserName] = useState("");
   const [group, setGroup] = useState("");
-  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [message, setMessage] = useState("");
   const [read, setRead] = useState<Reads>({});
-  const mark = useCallback((source: keyof Reads, current: boolean) => setRead(now => now[source] === current ? now : { ...now, [source]: current }), []);
+  const mark = useCallback(<K extends keyof Reads>(source: K, current: Reads[K]) => setRead(now => now[source] === current ? now : { ...now, [source]: current }), []);
+  const [contextError, setContextError] = useState("");
   // A failed hob list is asked for again with each poll.
   const hobsFailed = useRef(false);
-  const rounds = useRef(0);
-  const answered = useRef({ approvals: 0, activity: 0 });
   const seen = useRef<Set<string> | null>(null);
   const [jobDraft, setJobDraft] = useState<JobDraft>();
   // Keeps what was typed when New job closes.
@@ -105,11 +110,11 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const load = useCallback(async () => {
     const turn = ++asked.current;
     try {
-      const data = await hearthApi.get<Snapshot>();
+      const data = await hearthApi.get<Snapshot>("", inTime());
       if (turn < shown.current) return;
       shown.current = turn;
       setState(data);
-      setError("");
+      setLoadError("");
       mark("workspace", true);
       const ids = new Set((data.deliveries || []).filter(d => d.kind === "result").map(d => d.id));
       const fresh = seen.current && [...ids].some(id => !seen.current!.has(id));
@@ -117,7 +122,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       seen.current = ids;
     } catch (e) {
       if (turn < shown.current) return;
-      setError((e as Error).message);
+      setLoadError((e as Error).message);
       mark("workspace", false);
     }
   }, [mark]);
@@ -137,9 +142,10 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       setUser(session.user_id);
       setUserName(sessionName(session));
       hobsFailed.current = false;
+      setContextError("");
       mark("hobs", true);
     } catch (e) {
-      setError((e as Error).message);
+      setContextError((e as Error).message);
       hobsFailed.current = true;
       mark("hobs", false);
     }
@@ -158,45 +164,62 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(timer);
   }, [load, loadContext]);
 
-  const refresh = useCallback(async () => {
-    const turn = ++rounds.current;
-    // An older answer arriving late is dropped.
-    const latest = (source: "approvals" | "activity") => turn >= answered.current[source] && !!(answered.current[source] = turn);
-    await Promise.all([
-      loadApprovals().then(({ records, partial }) => {
-        if (!latest("approvals")) return;
-        // A cut-short read keeps what was already known.
-        setApprovals(before => partial ? [...records, ...before.filter(old => !records.some(r => r.id === old.id))] : records);
+  const [readApprovals] = useState(() => {
+    const read = approvalReader();
+    return takingTurns(async everything => {
+      try {
+        const { records, partial } = await read(everything);
+        setApprovals(records);
         mark("approvals", !partial);
-      }, () => { if (latest("approvals")) mark("approvals", false); }),
-      api.activity(ACTIVITY_LIMIT).then(items => {
-        if (!latest("activity")) return;
-        setWork(items);
-        mark("activity", items.length < ACTIVITY_LIMIT);
-      }, () => { if (latest("activity")) mark("activity", false); }),
-    ]);
-  }, [mark]);
+      } catch {
+        mark("approvals", false);
+      }
+    });
+  });
+  const [readActivity] = useState(() => takingTurns(async () => {
+    try {
+      const items = await api.activity(ACTIVITY_LIMIT, inTime());
+      setWork(items);
+      mark("activity", reachesBack(items) || "part");
+    } catch {
+      mark("activity", false);
+    }
+  }));
+  const refresh = useCallback(async (pressing = false) => { await Promise.all([readApprovals(pressing), readActivity(pressing)]); }, [readApprovals, readActivity]);
 
   useEffect(() => {
     void refresh();
-    const interval = setInterval(() => {
-      if (!document.hidden) void refresh();
-    }, 7000);
+    const poll = () => { if (!document.hidden) void refresh(); };
+    const interval = setInterval(poll, 7000);
+    const back = () => { if (!document.hidden) { void load(); void refresh(); } };
     const completed = () => {
-      void refresh();
+      void refresh(true);
       void loadContext();
     };
-    const decided = () => void refresh();
+    const decided = () => void refresh(true);
+    document.addEventListener("visibilitychange", back);
     window.addEventListener("lobslaw:chat-completed", completed);
     window.addEventListener(TASK_DECIDED, decided);
     return () => {
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", back);
       window.removeEventListener("lobslaw:chat-completed", completed);
       window.removeEventListener(TASK_DECIDED, decided);
     };
-  }, [refresh, loadContext]);
+  }, [refresh, load, loadContext]);
 
-  const check = useCallback(async () => { await Promise.all([load(), loadContext(), refresh()]); }, [load, loadContext, refresh]);
+  // A hob added elsewhere may be asking. Deleted ones are looked for once.
+  const lookedFor = useRef(new Set<string>());
+  const strangers = read.hobs ? [...new Set([...approvals.map(task => task.actor.replace(/^bot:/, "")), ...(state?.jobs ?? []).map(job => job.bot)])]
+    .filter(id => id && !id.includes(":") && !roster.some(bot => bot.id === id)).sort().join() : "";
+  useEffect(() => {
+    const fresh = strangers.split(",").filter(id => id && !lookedFor.current.has(id));
+    if (!fresh.length) return;
+    for (const id of fresh) lookedFor.current.add(id);
+    void loadContext();
+  }, [strangers, loadContext]);
+
+  const check = useCallback(async () => { await Promise.all([load(), loadContext(), refresh(true)]); }, [load, loadContext, refresh]);
 
   async function mutate<T,>(path: string, value: unknown) {
     const result = await hearthApi.post<T>(path, value);
@@ -209,6 +232,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     void loadContext();
   }
 
+  const error = loadError || contextError;
   const team = groups.find(g => g.id === group) || groups.find(g => g.is_default) || groups[0];
   const bots = roster.filter(b => !team || b.group_id === team.id);
   const coordinator = bots.find(b => b.is_coordinator && b.enabled) || bots.find(b => b.enabled);

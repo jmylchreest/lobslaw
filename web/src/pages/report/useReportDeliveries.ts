@@ -4,7 +4,7 @@ import type { Delivery } from "../../hearth/model";
 import { deliveryUpdate } from "../../hearth/presentation";
 import type { MenuItem } from "../../ui/menu";
 
-const RETRY = 10_000;
+const RETRY = 10_000, TRIES = 5;
 
 /** Marks a report or note read when seen, and offers its actions while its entry lasts. */
 export function useReportDeliveries(artifact: string | undefined, version: number | undefined, note?: string) {
@@ -35,7 +35,7 @@ export function useReportDeliveries(artifact: string | undefined, version: numbe
     }
   }
 
-  // Everything there on opening, then each new version once it is on screen. A refused write is tried again shortly.
+  // Everything there on opening, then each new version once it is on screen. A failed write is tried again, a few times.
   useEffect(() => {
     if (!shown) return;
     atOpening.current ??= new Set(deliveries.map(d => d.id));
@@ -47,7 +47,7 @@ export function useReportDeliveries(artifact: string | undefined, version: numbe
         sending.current.delete(d.id);
         if (done) settled.current.add(d.id);
       }
-      if (done) return;
+      if (done || attempt >= TRIES) return;
       clearTimeout(again.current);
       again.current = setTimeout(() => setAttempt(count => count + 1), RETRY);
     });

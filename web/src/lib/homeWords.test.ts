@@ -28,6 +28,7 @@ it("says the day is done only in the evening with the diary read and nothing ahe
 it("claims nothing it has not read", () => {
   expect(words({ checking: true, needsKnown: false }).title).toBe("Checking the house.");
   expect(words({ needsKnown: false, running: 1 })).toEqual({ title: "Not everything loaded.", intro: "Nothing needs you in what did load. One job still running." });
+  expect(words({ needsKnown: false, hobsKnown: false }).intro).toBe("Couldn’t check what needs you.");
   expect(words({ runningKnown: false, hour: 19 })).toEqual({ title: "Nobody needs you.", intro: "Couldn’t check what is running." });
   // What did load and needs you is still said.
   expect(words({ needs: 1, needsKnown: false, runningKnown: false, hour: 19 })).toEqual({ title: "One thing needs you.", intro: "One request. There may be more." });
