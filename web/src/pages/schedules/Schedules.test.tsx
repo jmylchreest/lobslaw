@@ -4,11 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RoutineHistory, Snapshot } from "../../hearth/model";
 import { Schedules } from "./Schedules";
 
-const fixture = vi.hoisted(() => ({ histories: [] as RoutineHistory[], state: {} as object }));
+const fixture = vi.hoisted(() => ({ histories: [] as RoutineHistory[], state: {} as object, phone: false }));
 vi.mock("react", async original => {
   const react = await original<typeof import("react")>();
   return { ...react, useState: (initial: unknown) => [Array.isArray(initial) ? fixture.histories : initial, vi.fn()] };
 });
+vi.mock("../../hearth/WorkspaceHeader", () => ({ usePhoneLayout: () => fixture.phone }));
 vi.mock("../../frame/DeskProvider", () => ({
   useDesk: () => ({ state: fixture.state, bots: [], team: { id: "ours" }, mutate: vi.fn(), setMessage: vi.fn() }),
 }));
@@ -24,7 +25,7 @@ function render(state: object = {}, histories: RoutineHistory[] = []) {
 }
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-26T10:00:00Z")); });
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); fixture.phone = false; });
 
 it("lists owner-authorised bot routines, their next run and their history", () => {
   const html = render({}, [{ id: "routine", source: "bot", owner: "user:alice", bot: "worker", title: "Morning brief", timezone: "Europe/London", schedule: "0 9 * * *", nextRun: "2026-12-27T09:00:00Z", paused: false,
@@ -66,6 +67,14 @@ it("shows only this team's schedules and watches", () => {
   expect(html).toContain("Nothing being watched yet.");
 });
 
+it("does not call a day empty before bot routines have loaded", () => {
+  fixture.phone = true;
+  // It is Saturday, and this runs on Mondays.
+  const html = render({ schedules: [{ ...schedule, cadence: "weekly", date: "2026-12-28", next: "2026-12-28T09:00:00Z" }] });
+  expect(html).toContain("No known runs on this day.");
+  expect(html).not.toContain("Nothing on this day.");
+});
+
 it("has no switch for a finished one-off", () => {
   const html = render({ schedules: [{ ...schedule, cadence: "once", date: "2026-12-20", completed: "2026-12-20T09:00:00Z" }] });
   expect(html).toContain("Finished");
@@ -76,4 +85,43 @@ it("has no switch for a finished one-off", () => {
 it("says how quiet hours stand", () => {
   expect(render({ prefs: { timezone: "UTC", quietStart: "22:00", quietEnd: "07:00" } })).toContain("Quiet from 22:00 to 07:00");
   expect(render()).toContain("No quiet hours");
+});
+
+const botRoutine: RoutineHistory = { id: "b", source: "bot", owner: "jo", bot: "fern", title: "Bot digest", timezone: "unknown", schedule: "0 9 * * *", nextRun: "2026-12-27T09:00:00Z", paused: false, history: [] };
+
+it("still shows the page for timings the browser can't read", () => {
+  const html = render({ schedules: [{ ...schedule, time: "9:00" }, { ...schedule, id: "z", title: "Odd zone", timezone: "Factory" }] });
+  expect(html).toContain("Every day at 09:00");
+  expect(html).toContain("Schedules in zones this browser can’t read show their next run only.");
+});
+
+it("says bot routines show their next run only", () => {
+  expect(render({}, [botRoutine])).toContain("Bot routines show their next run only.");
+  expect(render({}, [{ ...botRoutine, paused: true }])).not.toContain("next run only");
+});
+
+it("leaves out a zone the server doesn't know", () => {
+  const html = render({}, [botRoutine]);
+  expect(html).toContain("Daily at 09:00");
+  expect(html).not.toContain("unknown");
+});
+
+it("gives every time in the workspace zone, and names it when the browser's differs", () => {
+  const html = render({ prefs: { timezone: "Pacific/Auckland" }, schedules: [schedule] });
+  expect(html).toContain("Times are in Pacific/Auckland.");
+  // 09:00 UTC is 22:00 in Auckland.
+  expect(html).toMatch(/Next run [^<]*(22:00|10:00)/);
+});
+
+it("says a run past its time is due", () => {
+  const html = render({ schedules: [{ ...schedule, cadence: "once", date: "2026-12-26", next: "2026-12-26T09:00:00Z" }] });
+  expect(html).toContain("A run is due now.");
+  expect(html).toContain("Due now");
+  expect(html).not.toContain("Next run");
+});
+
+it("counts one minute as one, and calls a watch a watch", () => {
+  const html = render({ demo: true, monitors: [{ ...monitor, interval: 1 }] });
+  expect(html).toContain("Every minute");
+  expect(html).not.toMatch(/1 minutes|every 1 min|saved monitor/);
 });

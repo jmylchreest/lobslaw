@@ -11,4 +11,5 @@
 .hb-row-more { display: grid; gap: 8px; padding: 0 0 12px; overflow-wrap: anywhere; }
 .hb-row-more[hidden] { display: none; }
 .hb .hb-row-more p { margin: 0; }
+.hb-row-more summary { min-height: 44px; align-content: center; cursor: pointer; }
 .hb-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

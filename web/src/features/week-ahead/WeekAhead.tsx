@@ -31,7 +31,7 @@ export function WeekColumns({ days }: { days: WeekColumn[] }) {
 }
 
 /** The phone form: pick a day, read it as a list. */
-export function WeekList({ days }: { days: WeekColumn[] }) {
+export function WeekList({ days, partial }: { days: WeekColumn[]; partial?: boolean }) {
   const [picked, setPicked] = useState("");
   // The day picked may be over.
   const day = days.find(d => d.date === picked) ?? days[0];
@@ -48,6 +48,6 @@ export function WeekList({ days }: { days: WeekColumn[] }) {
         <HobPortrait bot={entry.bot} size={36} />
         <span><strong>{entry.title}</strong><span>{entry.often}{entry.paused && " · Paused"}</span></span>
       </li>)}
-    </ul> : <p>Nothing on this day.</p>}
+    </ul> : <p>{partial ? "No known runs on this day." : "Nothing on this day."}</p>}
   </div>;
 }

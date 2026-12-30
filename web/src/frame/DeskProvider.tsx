@@ -11,6 +11,7 @@ import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
 import { loadApprovals } from "../lib/loadApprovals";
 import type { Reads } from "../lib/standing";
+import { usePrefSaving } from "./usePrefSaving";
 
 const ACTIVITY_LIMIT = 200;
 
@@ -41,6 +42,7 @@ export interface Desk {
   setDock: Dispatch<SetStateAction<boolean>>;
   /** Where a chat puts its buttons on phones. */
   topActions: HTMLDivElement | null;
+  prefSaving: ReturnType<typeof usePrefSaving>;
 }
 
 /** Adds what only the frame uses. State may still be loading. */
@@ -83,7 +85,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const mark = useCallback((source: keyof Reads, current: boolean) => setRead(now => now[source] === current ? now : { ...now, [source]: current }), []);
   // A failed hob list is asked for again with each poll.
   const hobsFailed = useRef(false);
-  const asked = useRef(0);
+  const rounds = useRef(0);
   const answered = useRef({ approvals: 0, activity: 0 });
   const [dock, setDock] = useState(false);
   const seen = useRef<Set<string> | null>(null);
@@ -99,9 +101,16 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     setDebugMode(value);
   }
 
+  // An older answer must not replace a newer one.
+  const asked = useRef(0);
+  const shown = useRef(0);
+
   const load = useCallback(async () => {
+    const turn = ++asked.current;
     try {
       const data = await hearthApi.get<Snapshot>();
+      if (turn < shown.current) return;
+      shown.current = turn;
       setState(data);
       setError("");
       mark("workspace", true);
@@ -110,10 +119,17 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       if (fresh && !document.hidden && data.prefs.sound && !inQuietHours(data.prefs)) void chime();
       seen.current = ids;
     } catch (e) {
+      if (turn < shown.current) return;
       setError((e as Error).message);
       mark("workspace", false);
     }
   }, [mark]);
+
+  const acceptPrefs = useCallback((prefs: Snapshot["prefs"]) => {
+    shown.current = ++asked.current;
+    setState(now => now && { ...now, prefs });
+  }, []);
+  const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
   const loadContext = useCallback(async () => {
     const epoch = rosterEpoch.current;
@@ -146,7 +162,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   }, [load, loadContext]);
 
   const refresh = useCallback(async () => {
-    const turn = ++asked.current;
+    const turn = ++rounds.current;
     // An older answer arriving late is dropped.
     const latest = (source: "approvals" | "activity") => turn >= answered.current[source] && !!(answered.current[source] = turn);
     await Promise.all([
@@ -209,7 +225,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const desk = {
     state, user, team, bots, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob,
-    debug, setDebug, dock, setDock, topActions, setTopActions,
+    debug, setDebug, dock, setDock, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,
     jobDraft, jobAttempts, keepJob: (draft: JobDraft) => { keptJob.current = draft; }, closeJob: () => setJobDraft(undefined),
   };
